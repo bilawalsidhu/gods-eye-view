@@ -708,9 +708,18 @@ function lateFloorFixture() {
 function historyHarness(
   rows,
   groundFloor,
-  { liveFixes = [], nowMs = (rows[rows.length - 1][0] + 300) * 1000 } = {},
+  {
+    liveFixes = [],
+    nowMs = (rows[rows.length - 1][0] + 300) * 1000,
+    keepCourse = false,
+  } = {},
 ) {
-  const records = normalizeAircraftTrack(rows);
+  // These rows' tracks are placeholders that do not follow their positions:
+  // without them each leg is straight, and a segment's length is its reports.
+  const records = normalizeAircraftTrack(rows).map((record) => ({
+    ...record,
+    courseDeg: keepCourse ? record.courseDeg : null,
+  }));
   return trackedHarness({
     nowMs,
     liveFixes,
@@ -1733,4 +1742,42 @@ test('a run with no altitude next to a ground report joins it only within 3 km, 
       Math.abs(Cesium.Cartographic.fromCartesian(position).height - floorM) <
         0.01,
     );
+});
+
+test("a circling helicopter's loaded history is drawn along its turns, without corners", async () => {
+  // An AS350's real reports: seconds, latitude, longitude, track.
+  const rows = [
+    [0, 36.16026, -115.08425, 205.4],
+    [2, 36.15964, -115.0843, 186.1],
+    [6, 36.15848, -115.08385, 154.2],
+    [15, 36.15788, -115.0807, 78],
+    [19, 36.15884, -115.07933, 38.9],
+    [24, 36.16049, -115.07875, 358.6],
+    [29, 36.16215, -115.07986, 315.5],
+    [34, 36.16262, -115.08196, 276],
+    [39, 36.16187, -115.08372, 230.5],
+    [44, 36.16034, -115.08453, 188.8],
+  ].map(([s, lat, lon, track]) => [T0_S + s, lat, lon, 650, track, false]);
+  const { groundFloor } = floorFixture({ floorM: FIELD_M });
+  const harness = historyHarness(rows, groundFloor, { keepCourse: true });
+  harness.tracking._startTrail('abc123');
+  await settle();
+  const segments = harness.trail.last();
+  assert.equal(segments.length, 1);
+  const points = segments[0];
+  const leg = (a, b) => ({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
+  const size = (v) => Math.hypot(v.x, v.y, v.z);
+  let sharpest = 0;
+  for (let k = 2; k < points.length; k++) {
+    const a = leg(points[k - 2], points[k - 1]);
+    const b = leg(points[k - 1], points[k]);
+    if (size(a) < 0.5 || size(b) < 0.5) continue;
+    const cos = (a.x * b.x + a.y * b.y + a.z * b.z) / (size(a) * size(b));
+    sharpest = Math.max(
+      sharpest,
+      (Math.acos(Math.min(1, cos)) * 180) / Math.PI,
+    );
+  }
+  // Straight legs between these reports would turn 40 degrees and more.
+  assert.ok(sharpest < 10, `${sharpest}`);
 });

@@ -7,6 +7,10 @@ import {
 } from '../data/headingDegrees.js';
 import { kilometreDigits } from '../data/distanceFormat.js';
 
+/** An aircraft's name on the HUD: callsign, else registration, else hex. */
+export const aircraftCallsign = (info) =>
+  info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
+
 export const COCKPIT_HEADING_SLEW_DPS = 28;
 
 export const COCKPIT_FORWARD_OFFSET_M = 7;
@@ -27,11 +31,11 @@ export const COCKPIT_UTILITY_REC_GAP_PX = 12;
 
 export const COCKPIT_UTILITY_SIGNAL_GAP_PX = 8;
 
-// Display and Radio start where the left rail does (max(206px, 22vh) in
+// Display and Radio start where the left rail does (the left rail's top in
 // cockpit-panels.css), so the two rails' tops line up.
-export const COCKPIT_UTILITY_MIN_TOP_PX = 206;
+export const COCKPIT_UTILITY_MIN_TOP_PX = 238;
 
-export const COCKPIT_UTILITY_MIN_TOP_RATIO = 0.22;
+export const COCKPIT_UTILITY_MIN_TOP_RATIO = 0.24;
 
 export const COCKPIT_UTILITY_LAUNCHER_MIN_HEIGHT_PX = 50;
 

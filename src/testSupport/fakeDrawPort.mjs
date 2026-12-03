@@ -96,6 +96,7 @@ export function fakeDrawPort() {
         cb(id, message);
     },
     clampState: () => 'draped',
+    setPrefixAlpha: () => false,
     on: () => () => {},
     atlas() {},
     /** The `views(id, sheet)` registrations, in order, as `[id, sheet]`. */

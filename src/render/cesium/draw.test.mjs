@@ -107,6 +107,18 @@ function timeFrames(t) {
   t.mock.method(performance, 'now', () => frameClock.ms);
 }
 
+// The sky turns about 0.0042°/s, past a 1e-6 tolerance within 14 ms, so hold
+// the wall clock still for a slow run to read the expected time.
+function holdWallClock(t, at = Date.UTC(2026, 0, 1, 12)) {
+  const wall = { ms: at };
+  t.mock.method(Date, 'now', () => wall.ms);
+  return wall;
+}
+const skyTurnAt = (ms) =>
+  Cesium.Transforms.computeTemeToPseudoFixedMatrix(
+    Cesium.JulianDate.fromDate(new Date(ms)),
+  );
+
 function drawOver(scene = fakeScene()) {
   const viewer = { scene };
   const draw = drawOf(viewer);
@@ -4421,15 +4433,13 @@ test('the vessels layer draws its ships as one GPU icon set that holds them on c
     const tau = set.seconds(Cesium.JulianDate.now());
     assert.equal(set.course(row, tau), 90, 'held on its heading');
     assert.equal(set.course(set.row('244000002'), tau), 200, 'or its course');
-    assert.equal(set.width(row), 32);
+    assert.equal(set.width(row), 20);
+    // Scaled by kind, not speed: an untyped vessel draws at the 'other'
+    // class scale whatever its speed, so a moored ship keeps its size.
+    assert.ok(Math.abs(set.scale(row) - 0.65) < 1e-6, 'class scale');
     assert.ok(
-      Math.abs(set.scale(row) - (0.6 + (0.78 - 0.6) * ((12 - 6) / (20 - 6)))) <
-        1e-6,
-      'scaled smoothly by speed over 6–20 kn',
-    );
-    assert.ok(
-      Math.abs(set.scale(set.row('244000002')) - 0.6) < 1e-6,
-      'clamped to 0.6 below 6 kn',
+      Math.abs(set.scale(set.row('244000002')) - 0.65) < 1e-6,
+      'speed does not change it',
     );
     assert.equal(set.flags(row) & ICON_ROTATES, ICON_ROTATES);
     assert.equal(set.flags(row) & ICON_CULL_LIFT, ICON_CULL_LIFT);
@@ -8408,8 +8418,9 @@ test('meshes draw their triangles in the frame at their origin', () =>
     set.dispose();
   }));
 
-test('an inertial line with a depth-fail style draws behind the surface too, turned with the sky', () =>
+test('an inertial line with a depth-fail style draws behind the surface too, turned with the sky', (t) =>
   withImageClasses(() => {
+    const wall = holdWallClock(t);
     const { scene, draw } = drawOver();
     const set = draw.lines({ id: 'sky-deep' });
     set.set([
@@ -8436,7 +8447,7 @@ test('an inertial line with a depth-fail style draws behind the surface too, tur
     assert.equal(found.length, 1);
     assert.ok(found[0].depthFailAppearance, 'drawn behind the surface');
     const expected = Cesium.Matrix3.multiplyByVector(
-      Cesium.Transforms.computeTemeToPseudoFixedMatrix(Cesium.JulianDate.now()),
+      skyTurnAt(wall.ms),
       Cesium.Cartesian3.UNIT_X,
       new Cesium.Cartesian3(),
     );
@@ -8452,6 +8463,7 @@ test('an inertial line with a depth-fail style draws behind the surface too, tur
 test('a pattern line draws its image along it, repeated, and an inertial line turns with the sky', (t) =>
   withImageClasses(() => {
     timeFrames(t);
+    const wall = holdWallClock(t);
     const { scene, draw, frame } = drawOver();
     const set = draw.lines({ id: 'orbit-rings' });
     const ring = [
@@ -8491,7 +8503,7 @@ test('a pattern line draws its image along it, repeated, and an inertial line tu
         new Cesium.Cartesian3(),
       );
     const expected = Cesium.Matrix3.multiplyByVector(
-      Cesium.Transforms.computeTemeToPseudoFixedMatrix(Cesium.JulianDate.now()),
+      skyTurnAt(wall.ms),
       Cesium.Cartesian3.UNIT_X,
       new Cesium.Cartesian3(),
     );
@@ -8499,19 +8511,13 @@ test('a pattern line draws its image along it, repeated, and an inertial line tu
       Cesium.Cartesian3.equalsEpsilon(turnedTo(), expected, 1e-6),
       'turned as Cesium turns TEME',
     );
-    const realNow = Date.now;
-    try {
-      const at = realNow();
-      Date.now = () => at + 3_600_000;
-      frame();
-      const later = turnedTo();
-      // An hour turns the frame about 15 degrees about the pole.
-      const angle = Cesium.Cartesian3.angleBetween(later, expected);
-      assert.ok(Math.abs(Cesium.Math.toDegrees(angle) - 15.04) < 0.05);
-      assert.ok(Math.abs(later.z) < 1e-9);
-    } finally {
-      Date.now = realNow;
-    }
+    wall.ms += 3_600_000;
+    frame();
+    const anHourOn = turnedTo();
+    // An hour turns the frame about 15 degrees about the pole.
+    const angle = Cesium.Cartesian3.angleBetween(anHourOn, expected);
+    assert.ok(Math.abs(Cesium.Math.toDegrees(angle) - 15.04) < 0.05);
+    assert.ok(Math.abs(anHourOn.z) < 1e-9);
     // Never settled into a static batch; shown and hidden in place. A
     // hidden line that never settles leaves its collection, which would
     // draw it on regardless, until it shows again.

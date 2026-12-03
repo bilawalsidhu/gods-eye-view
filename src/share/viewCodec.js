@@ -641,9 +641,10 @@ export const SHARE_VIEW_STYLE_DEFAULTS = Object.freeze(
           hudVisible: preset.hudVisible ?? g.hudVisible,
           detectionMode: detection.enabled ? detection.profile : 'OFF',
           detectionDensity: detection.densityPct,
-          detectionAllocation: normalizeAllocationStrategy(
-            g.detectionAllocation,
-          ),
+          // Frozen historical style default: compact share links authored
+          // before the first-run default moved to WEIGHTED omitted `da`
+          // expecting ELASTIC.
+          detectionAllocation: 'ELASTIC',
           detectionFadePct: g.detectionFadePct,
           detectionOutsideOpacityPct: g.detectionOutsideOpacityPct,
           // Leaving Normal switches the ring off (VisualSettings.setStyle).

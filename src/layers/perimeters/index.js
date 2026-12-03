@@ -24,6 +24,7 @@ import {
   isCurrentPublication,
 } from './inciweb.js';
 import { msg, onLocaleChange, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { knownAt } from './records.js';
 export {
@@ -136,6 +137,7 @@ export function createFirePerimetersLayer({
   inciwebSource = null,
   inciwebPublications = null,
   openExternal = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Fire perimeters require a snapshot source');
@@ -442,7 +444,10 @@ export function createFirePerimetersLayer({
       const picked = event.topHit;
       const incidentId = picked ? pickedIncidentId(event.drawHit) : null;
       if (incidentId) {
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
         selectFire(incidentId);
+        openContextCard?.({ layerId: layer.id, id: incidentId });
         return;
       }
       // A pick that belongs to a sibling layer (e.g. an aircraft) is not

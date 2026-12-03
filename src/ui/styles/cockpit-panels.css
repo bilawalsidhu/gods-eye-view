@@ -27,6 +27,119 @@
   height: min(27vh, 260px);
 }
 
+#cockpit-context[data-state='contact-standby'] {
+  height: auto;
+}
+
+/* The orbital view keeps the shared window and its own scrollable instruments. */
+.cockpit-orbital-readout.cockpit-context-window {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+.cockpit-orbital-summary {
+  flex: none;
+}
+
+.cockpit-orbital-readout.cockpit-context-window[data-collapsed='true'] {
+  min-width: min(248px, calc(100vw - 24px));
+}
+
+#cockpit-orbital-details {
+  min-height: 0;
+  overflow-y: auto;
+  padding-block-start: 5px;
+}
+
+@media (max-width: 560px) {
+  .cockpit-orbital-readout.cockpit-context-window {
+    bottom: 284px;
+    width: min(280px, calc(100vw - 24px));
+    height: auto;
+    max-height: min(27vh, calc(100dvh - 284px));
+  }
+}
+
+/* Airline flights, standby and Contact data unavailable all use a single
+   right-aligned footer control; the airline list also has a compact row per
+   flight. */
+.cockpit-context-window[data-state='civilian'] .cockpit-context-footer,
+.cockpit-context-window[data-state='standby'] .cockpit-context-footer,
+.cockpit-context-window[data-state='contact-standby'] .cockpit-context-footer {
+  grid-template-columns: auto;
+  justify-content: end;
+}
+
+.cockpit-context-window[data-state='civilian']:not([data-collapsed='true']) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.cockpit-context-window[data-state='civilian']:not([data-collapsed='true']):has(
+    #cockpit-contact-route .cockpit-route-card:not([hidden])
+  ) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.cockpit-context-airlines {
+  overflow-y: auto;
+}
+
+.cockpit-context-airlines ol,
+.cockpit-context-airlines p {
+  margin: 0;
+  padding: 0;
+  font-size: 11px;
+}
+
+.cockpit-context-airlines li {
+  list-style: none;
+}
+
+.cockpit-context-airlines .cockpit-context-range-label {
+  padding: 3px 6px;
+  color: var(--text-secondary);
+  font-size: 9px;
+}
+
+:is(.cockpit-context-flight, .cockpit-orbital-contact) {
+  display: flex;
+  width: 100%;
+  min-height: 24px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #e0ecf2;
+  font: 500 11px/1.2 var(--font-mono);
+  text-align: start;
+  cursor: pointer;
+}
+
+:is(.cockpit-context-flight, .cockpit-orbital-contact) span:last-child {
+  flex: none;
+  color: rgba(224, 236, 242, 0.78);
+}
+
+:is(.cockpit-context-flight, .cockpit-orbital-contact):hover,
+:is(.cockpit-context-flight, .cockpit-orbital-contact):focus-visible {
+  border-color: rgba(0, 212, 255, 0.45);
+  background: rgba(0, 212, 255, 0.1);
+}
+
+.cockpit-signal-window .cockpit-brief-stage {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cockpit-context-window[data-collapsed='true'] .cockpit-context-airlines {
+  display: none;
+}
+
 /* Contact's header: the buttons share the kicker's row, so the subject runs
    the full width on at most two lines instead of wrapping beside them. */
 .cockpit-context-window:not([data-collapsed='true'])
@@ -79,6 +192,16 @@
 /* Headers: a quiet hairline like the panel headers. */
 .cockpit-card-header {
   border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Compact action pair in the radar header and the orbital summary. */
+:is(.cockpit-radar-header, .cockpit-orbital-summary) .cockpit-card-actions {
+  gap: 4px;
+}
+:is(.cockpit-radar-header, .cockpit-orbital-summary)
+  .cockpit-card-actions
+  > button {
+  inline-size: 24px;
 }
 
 .cockpit-card-actions button {
@@ -248,7 +371,8 @@
    edges line up; the cockpit layout pass places Display and Radio at the
    same height (COCKPIT_UTILITY_MIN_TOP_PX / _RATIO in cockpitPresentation.js). */
 :root body.cockpit-mode:not(.mobile-shell) #left-panel-stack {
-  top: max(206px, 22vh) !important;
+  --left-stack-x: calc(40px + var(--panel-rail-clearance));
+  top: max(238px, 24vh) !important;
 }
 
 /* Bottom HUD readouts: scale from their foot, and drop the three-line right
@@ -513,7 +637,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   grid-column: 2;
   grid-row: 1;
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: stretch;
   pointer-events: auto;
 }
@@ -526,7 +650,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   gap: 12px;
   padding: 4px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
+  border-radius: calc(var(--btn-radius) + 4px);
   background: rgba(16, 20, 28, 0.82);
   box-shadow:
     0 6px 20px rgba(0, 0, 0, 0.45),
@@ -571,7 +695,7 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   height: 32px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--btn-radius);
   background: transparent;
   color: var(--text-secondary, rgba(206, 232, 239, 0.75));
   cursor: pointer;
@@ -652,9 +776,9 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   color: var(--text-primary, #fff);
 }
 
-/* Mirror the left rail's 52px inset, clear of the HUD's vertical readouts. */
+/* Mirror the left rail while leaving room for the HUD's vertical readouts. */
 :root body.cockpit-mode:not(.mobile-shell) .cockpit-utility-controls {
-  right: 52px;
+  right: 40px;
 }
 
 /* Like the cockpit's other windows (rtl.css), the rail keeps its physical

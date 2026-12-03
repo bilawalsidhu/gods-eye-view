@@ -1195,3 +1195,73 @@ test('a rebuild between an invalidation and its frame keeps it: the readout stil
     f.restore();
   }
 });
+
+test('AUTO chip appears only when owned and on, calls pinLayer on click, and repaints on ownership change', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  container.id = 'data-toggles';
+  const autoIds = new Set(['flights', 'earthquakes']);
+  const pinned = [];
+  const layers = [
+    {
+      id: 'flights',
+      name: 'Live Flights',
+      icon: '✈',
+      source: 'S',
+      enabled: true,
+      showInTogglePanel: true,
+      stats: {},
+    },
+    {
+      id: 'earthquakes',
+      name: 'Earthquakes (24h)',
+      icon: '●',
+      source: 'S',
+      enabled: false,
+      showInTogglePanel: true,
+      stats: {},
+    },
+  ];
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: (id) => layers.find((l) => l.id === id)?.enabled === true,
+    setEnabled() {},
+    setLayerParams() {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+    isAutoLayer: (id) => autoIds.has(id),
+    pinLayer: (id) => {
+      pinned.push(id);
+      autoIds.delete(id);
+      panel.invalidate(id);
+    },
+  });
+  panel.mount(container);
+  const frame = () =>
+    new Promise((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0)),
+    );
+  await frame();
+
+  const flightsRow = container.querySelector('[data-layer-id="flights"]');
+  const quakesRow = container.querySelector('[data-layer-id="earthquakes"]');
+  const chip = flightsRow.querySelector('.data-auto-chip');
+  assert.ok(chip, 'enabled auto layer shows AUTO chip');
+  assert.equal(chip.textContent, 'AUTO');
+  assert.equal(
+    quakesRow.querySelector('.data-auto-chip'),
+    null,
+    'off layer hides AUTO chip',
+  );
+
+  chip.click();
+  await frame();
+  assert.deepEqual(pinned, ['flights']);
+  assert.equal(
+    flightsRow.querySelector('.data-auto-chip'),
+    null,
+    'chip disappears after pin invalidates row',
+  );
+  panel.destroy();
+});
