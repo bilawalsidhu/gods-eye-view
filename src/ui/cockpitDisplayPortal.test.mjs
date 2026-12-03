@@ -149,6 +149,44 @@ test('Display groups return to their exact home with independent scroll position
   }
 });
 
+test('a scroll the returning groups cause is not kept as the surface’s position', () => {
+  const f = fixture();
+  try {
+    const owner = f.create();
+    const scrollTo = (surface, top) => {
+      surface.scrollTop = top;
+      surface.dispatchEvent(new Event('scroll'));
+    };
+    owner.setActive(true);
+    // Groups arriving above the popover's position shift it.
+    scrollTo(f.cockpit, 140);
+    f.flush();
+    assert.equal(f.cockpit.scrollTop, 19);
+    owner.setActive(false);
+    // The look tiles return above the place the panel was scrolled to, and
+    // the browser re-anchors the scroll by their height.
+    scrollTo(f.standard, 208);
+    f.flush();
+    assert.equal(f.standard.scrollTop, 71);
+    // A person's own scroll, once the move has settled, is the position.
+    scrollTo(f.standard, 40);
+    owner.setActive(true);
+    f.flush();
+    scrollTo(f.cockpit, 33);
+    owner.setActive(false);
+    f.standard.scrollTop = 0;
+    f.flush();
+    assert.equal(f.standard.scrollTop, 40);
+    owner.setActive(true);
+    f.cockpit.scrollTop = 0;
+    f.flush();
+    assert.equal(f.cockpit.scrollTop, 33);
+    owner.destroy();
+  } finally {
+    f.restore();
+  }
+});
+
 test('the surfaces are laid out and scrolled once the groups have rendered', () => {
   const f = fixture();
   try {
