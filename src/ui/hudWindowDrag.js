@@ -33,7 +33,11 @@ export const HUD_WINDOW_DRAG_MEDIA = '(max-width: 720px)';
  * which is the merge. */
 export const HUD_WINDOW_DRAG_SPECS = Object.freeze([
   Object.freeze({ id: 'top-left', selector: '.hud-top-left', band: 'top' }),
-  Object.freeze({ id: 'telemetry', selector: '.hud-bottom-center', band: 'bottom' }),
+  Object.freeze({
+    id: 'telemetry',
+    selector: '.hud-bottom-center',
+    band: 'bottom',
+  }),
 ]);
 
 /** A press has to travel this far before it counts as a drag, not a tap. */
@@ -74,7 +78,8 @@ export function createHudWindowDrag({
   const windows = [];
   for (const spec of HUD_WINDOW_DRAG_SPECS) {
     const el = hud.querySelector(spec.selector);
-    if (el) windows.push({ id: spec.id, el, band: spec.band ?? null, x: 0, y: 0 });
+    if (el)
+      windows.push({ id: spec.id, el, band: spec.band ?? null, x: 0, y: 0 });
   }
   if (!windows.length) return null;
   const byElement = new Map(windows.map((entry) => [entry.el, entry]));
@@ -109,10 +114,15 @@ export function createHudWindowDrag({
     const maxX = width - EDGE_MARGIN_PX - box.width - box.left;
     let minY = EDGE_MARGIN_PX - box.top;
     let maxY = height - EDGE_MARGIN_PX - box.height - box.top;
-    if (band === 'top') maxY = Math.min(maxY, height * 0.45 - box.height - box.top);
+    if (band === 'top')
+      maxY = Math.min(maxY, height * 0.45 - box.height - box.top);
     if (band === 'bottom') minY = Math.max(minY, height * 0.5 - box.top);
     const inside = (value, min, max) =>
-      min > max ? (band === 'bottom' ? max : min) : Math.min(Math.max(value, min), max);
+      min > max
+        ? band === 'bottom'
+          ? max
+          : min
+        : Math.min(Math.max(value, min), max);
     return { x: inside(x, minX, maxX), y: inside(y, minY, maxY) };
   };
 
@@ -153,7 +163,9 @@ export function createHudWindowDrag({
         x: Number.isFinite(stored?.x) ? stored.x : 0,
         y: Number.isFinite(stored?.y) ? stored.y : 0,
       };
-      const target = box ? clampTo(box, wanted.x, wanted.y, entry.band) : wanted;
+      const target = box
+        ? clampTo(box, wanted.x, wanted.y, entry.band)
+        : wanted;
       if (target.x !== wanted.x || target.y !== wanted.y) {
         offsets[entry.id] = { x: target.x, y: target.y };
         clampedAny = true;

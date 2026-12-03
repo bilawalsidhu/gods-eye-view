@@ -253,21 +253,6 @@ export function createBrowserViteConfig({
         })(),
       ),
     },
-    build: {
-      chunkSizeWarningLimit: 1500,
-      rollupOptions: {
-        // Two documents, two entries. `index.html` is the app; `gev-nav.html`
-        // is the navigation front end. It used to live in `public/`, which Vite
-        // copies verbatim: its `/src/main-gev-nav.js` and `/style.css` then
-        // named paths a production build never emits, so the page worked under
-        // `vite dev` and nowhere else. As an input it is processed like the app
-        // document — templates expanded, script and stylesheet rewritten to the
-        // emitted, hashed files.
-        input: {
-          main: 'index.html',
-          'gev-nav': 'gev-nav.html',
-        },
-      },
-    },
+    build: { chunkSizeWarningLimit: 1500 },
   };
 }

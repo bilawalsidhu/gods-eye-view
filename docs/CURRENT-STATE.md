@@ -6778,34 +6778,7 @@ socket it opened into `wss://stream.aisstream.io`, the two maps it filled, and
 `vesselsResponse` — went with them: once the shim answered neither route, nothing
 called it, and a bundle carrying a socket it cannot key is a key-shaped hole.
 
-## GEV NAV
-
-`gev-nav.html`, `src/main-gev-nav.js` and `src/standalone/gev-nav.js` give the
-standalone application a second document and entry, and
-`src/standalone/layerSources.js` gains the four layers the shell answers itself —
-fires, wind, weather, cyclones — beside the 21 sources already listed, none
-dropped. The page runs the one catalog the standalone application builds; it
-has no reduced navigation catalog of its own. That catalog cannot be built on
-the current control surface: `createApplicationCatalog` composes every layer
-from a single fixed list and `createLayerCatalog` requires the metadata to match
-it exactly, while `catalogControlServices` binds fourteen of those layers by id
-before the controls start. Trimming the registry to the globe and routing would
-make startup throw, not make a leaner page, so QA registration is the only
-difference this entry keeps. The page sits beside `index.html` and `build/vite.js` carries it as a
-second Rollup input (`main: index.html`, `gev-nav: gev-nav.html`), so Vite treats
-it as a build entry rather than a verbatim copy from `public/`: the component
-templates are expanded, `/src/main-gev-nav.js` becomes `assets/gev-nav-<hash>.js`
-and `/style.css` the emitted stylesheet, both present in `dist/` and referenced
-by `dist/gev-nav.html`. Because it left `public/`, the file is listed among the
-shared release inputs in `scripts/check-platform-contracts.mjs` and in the three
-publisher workflows, so a change to it still rebuilds the APK, the IPA and the
-installer.
-
-The earlier `src/standalone/gev-nav-catalog.js`, whose source overrides re-enabled
-every default layer and whose return value `gev-nav.js` discarded, is gone rather
-than wired.
-
-Two smaller pieces travel with it. `MainActivity` reads `lat`, `lng` and `mi`
+Two smaller pieces travel with the branch. `MainActivity` reads `lat`, `lng` and `mi`
 from the launch intent so an external caller can open a location, and the HUD
 gains `hudWindowDrag.js` with its test plus the compact and provider-settings
 stylesheets, where the key-setup header no longer pushes its close button onto a
