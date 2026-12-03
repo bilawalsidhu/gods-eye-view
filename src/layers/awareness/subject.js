@@ -265,7 +265,7 @@ export function createSubject({ state: layerState, services, parts }) {
               : SUBJECT_PRESENCE.UNCHECKED,
         };
       }
-      // Cockpit already materializes its tracked position on a fixed 20 Hz loop.
+      // Cockpit already materializes its tracked position every rendered frame.
       // If that frame-owned cache is temporarily unavailable, keep the last
       // awareness position instead of allocating/scanning up to 1,000 contacts.
       if (!allowCollectionMaterialization) {
