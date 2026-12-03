@@ -27,6 +27,7 @@ on:
     branches: [android-shell, main, ios-shell]
     paths:
       - 'ios/**'
+      - 'scripts/build-clock.mjs'
       - 'scripts/prepare-ios-payload.mjs'
       - 'src/**'
       - 'public/**'
