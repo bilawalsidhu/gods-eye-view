@@ -6,9 +6,9 @@ import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
 // would spend optional API quotas, surprise returning operators, and fight share
 // links. A new visitor instead gets one compact, explicit choice after startup.
 //
-// SHOW POLICY (owner ruling, 2026-08-23). The launcher is NOT one-shot. A new
-// operator needs the map explained more than once, so it returns every fresh
-// browser session until they say otherwise:
+// SHOW POLICY. The launcher is NOT one-shot. A new operator needs the map
+// explained more than once, so it returns every fresh browser session until
+// they say otherwise:
 //
 //   - a share link never sees it — its author already chose the experience;
 //   - `?welcome=0` suppresses, `?welcome=1` replays (it outranks BOTH the
@@ -22,15 +22,9 @@ import { createSurfaceKeyboard } from './ui/surfaceKeyboard.js';
 // is enthusiasm, not "never show me this again".
 
 import { t, msg } from './i18n/index.js';
-import { EXCLUSIVE_SURFACE_CLASSES } from './exclusiveSurfaces.js';
-import { environmentalLabel } from './firstRunCopy.js';
+import { exclusiveSurfaceActive } from './exclusiveSurfaces.js';
 import { useFirstRunStore } from './ui/stores/firstRun.js';
 import { applicationPinia } from './ui/vueRuntime.js';
-
-export {
-  ENVIRONMENTAL_LABEL_CHOICE,
-  environmentalLabel,
-} from './firstRunCopy.js';
 
 /** Launchers already wired, so a second call is a no-op. */
 const initializedLaunchers = new WeakSet();
@@ -43,7 +37,7 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
 /*
  * MISSION → APP STATE, AND WHAT IT IS ALLOWED TO PERSIST
  * ─────────────────────────────────────────────────────────────────────────────
- * Owner ruling: picking a mission carries the same weight as clicking the
+ * Picking a mission carries the same weight as clicking the
  * toggles it represents — durable where those clicks are durable — but it must
  * never write a preference the visitor did not effectively choose by picking it.
  * Layer enablement IS durable in this app (`gev:layer-state:v2`, written by
@@ -52,10 +46,10 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
  *   TOUCHED, DURABLE      layer enables for the mission's OWN layers, at
  *                         `origin: 'user'` — identical to clicking those rows.
  *                         Choosing ENVIRONMENTAL *is* choosing those layers.
- *   TOUCHED, DURABLE      the Space Missions panel, which opens as it does when
- *                         its layer is switched on from its Data Layers row.
- *                         No mission reveals the Context panel, and the globe
- *                         missions open no panel at all — nothing there needs
+ *   TOUCHED, DURABLE      the Space Missions list, which opens in Context as it
+ *                         does when its layer is switched on from its Data
+ *                         Layers row.
+ *                         The globe missions open no panel at all — nothing there needs
  *                         explaining, and a panel-collapse write is a pref
  *                         nobody chose.
  *   TOUCHED, SESSION      the camera. Never persisted by anything.
@@ -82,8 +76,8 @@ export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
 /** @type {Readonly<Record<string, object>>} */
 export const FIRST_RUN_MISSIONS = Object.freeze({
   'space-missions': Object.freeze({
-    // An ordinary layer with its own panel: no camera flight, and its panel
-    // opens as it does for a click on its Data Layers row.
+    // An ordinary layer with a list: no camera flight, and its list opens in
+    // Context as it does for a click on its Data Layers row.
     kind: 'layer',
     layerIds: Object.freeze(['rocket-launches']),
     busyKey: msg('Opening space missions…'),
@@ -91,8 +85,8 @@ export const FIRST_RUN_MISSIONS = Object.freeze({
   environmental: Object.freeze({
     kind: 'globe',
     // Live USGS earthquakes AND NASA FIRMS active fires. The launcher optimizes
-    // for the FULLY CONFIGURED experience (owner ruling, 2026-08-23): the tile
-    // promises both, so it turns on both, and the subcopy in index.html says so.
+    // for the FULLY CONFIGURED experience: the tile promises both, so it turns
+    // on both, and the subcopy in index.html says so.
     //
     // Keyless, FIRMS says so: its layer row reads
     // "UNAVAILABLE · NASA FIRMS · LIVE · KEY REQUIRED", the global status chip
@@ -280,24 +274,6 @@ export async function runFirstRunChoice(
 }
 
 /**
- * Body classes that mean "another surface owns the screen". Each of these also
- * hides the launcher in CSS, and the observer below turns that into a yield —
- * see the ESC ARBITRATION note on initFirstRunExperience.
- */
-export { EXCLUSIVE_SURFACE_CLASSES };
-
-/**
- * Is some other surface currently claiming the screen?
- * @param {Document} [documentRef]
- * @returns {boolean}
- */
-export function exclusiveSurfaceActive(documentRef = globalThis.document) {
-  const list = documentRef?.body?.classList;
-  if (!list) return false;
-  return EXCLUSIVE_SURFACE_CLASSES.some((name) => list.contains(name));
-}
-
-/**
  * Wire and reveal the mission launcher.
  * @param {object} input
  * @param {object} input.styleManager Initialized StyleManager.
@@ -333,12 +309,6 @@ export function initFirstRunExperience({
     busy: null,
     // Empty until a mission reports progress or an error.
     status: '',
-    // The tile name is owner-switchable from one constant, so paint it from
-    // the module rather than trusting the markup to match.
-    environmentalTitle: environmentalLabel().title,
-    environmentalSub: t(
-      'Live earthquakes and active fires, from USGS and NASA',
-    ),
     scrollable: null,
   };
   let signature = '';

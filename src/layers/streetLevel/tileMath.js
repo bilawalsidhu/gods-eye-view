@@ -1,15 +1,12 @@
 /** Web-Mercator tile math for Street Level coverage, without Cesium. */
 
+import { wrapLon } from '../../geoDistance.js';
+export { wrapLon };
+
 const MAX_LAT = 85.05112878;
 
 function clampLat(lat) {
   return Math.max(-MAX_LAT, Math.min(MAX_LAT, lat));
-}
-
-/** Wrap a longitude, or a difference of two, into [-180, 180]: the short way round. */
-export function wrapLon(lon) {
-  if (lon >= -180 && lon <= 180) return lon;
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
 }
 
 /** Fractional tile column of a longitude in [-180, 180] at zoom z. */
@@ -142,12 +139,14 @@ export function tileLocalToLonLat(px, py, extent, x, y, z) {
   return [lon, lat];
 }
 
-/** Sequence-tile zoom for a camera height above ground (m); Mapillary stops at z14. */
-export function coverageZoomForHeight(heightM) {
+/**
+ * Coverage-tile zoom for a camera height above ground (m): the zoom of the
+ * first `[maxHeightM, zoom]` band (lowest first) the height is at or under;
+ * null above the last band, or for a height that is not finite.
+ */
+export function zoomForHeight(heightM, bands) {
   if (!Number.isFinite(heightM)) return null;
-  if (heightM > 60_000) return null;
-  if (heightM > 12_000) return 11;
-  if (heightM > 5_000) return 12;
-  if (heightM > 1_800) return 13;
-  return 14;
+  for (const [maxHeightM, zoom] of bands)
+    if (heightM <= maxHeightM) return zoom;
+  return null;
 }

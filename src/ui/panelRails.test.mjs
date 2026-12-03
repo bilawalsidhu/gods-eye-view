@@ -555,7 +555,8 @@ test('natural height includes visible content, margins and wrapper chrome, exclu
 function thrashingRightRail({
   focused = false,
   weatherOpen = false,
-  tallId = 'cctv-panel',
+  // An open Context panel takes the full column.
+  tallId = 'global-context-panel',
 } = {}) {
   const f = fixture('right');
   f.options.windowRef.innerHeight = 920;
@@ -567,9 +568,12 @@ function thrashingRightRail({
     height: 444,
     collapsed: !weatherOpen,
   });
-  const context = element('global-context-panel', { collapsed: true });
+  const context =
+    tallId === 'global-context-panel'
+      ? null
+      : element('global-context-panel', { collapsed: true });
   if (!weatherOpen) weather.classList.add('layout-auto-collapsed');
-  f.stack.children = [display, cctv, weather, context];
+  f.stack.children = [display, cctv, weather, context].filter(Boolean);
   f.stack.classList.toggle('layout-focus', focused);
   f.options.preferredPanelId = cctv.id;
   f.options.displayPanel = display;
@@ -670,7 +674,7 @@ test('right rail enters focus only above available height and leaves below the f
   assert.equal(f.stack.classList.contains('layout-focus'), false);
 });
 
-test('an open CCTV panel takes the full column however short its content', () => {
+test('an open Context panel takes the full column however short its content', () => {
   const f = thrashingRightRail();
   f.cctv.intrinsicHeight = 200;
   f.run();
@@ -803,12 +807,7 @@ function flatRules(block) {
 
 test('narrow-screen rails pin every hosted panel glow inside its panel box', () => {
   const css = readStylesheet(new URL('../../style.css', import.meta.url));
-  for (const panel of [
-    'data-panel',
-    'utilities-panel',
-    'scene-panel',
-    'cctv-panel',
-  ]) {
+  for (const panel of ['data-panel', 'utilities-panel', 'scene-panel']) {
     // The glow rule may be shared: `#data-panel .panel-glow, #utilities-panel .panel-glow {`.
     assert.match(
       css,
@@ -989,4 +988,48 @@ test('the right rail is laid out again when the Stories card can appear or go', 
     true,
   );
   assert.equal(movesStoriesCard(bodyClass('a', ['b'])), false);
+});
+
+test('open Context fills the available lane as its results change', () => {
+  const f = fixture('right', { hud: { visible: true, variant: 'minimal' } });
+  f.first.id = 'global-context-panel';
+  const height = () =>
+    parseFloat(
+      f.first.style.getPropertyValue('--right-panel-allocated-height'),
+    );
+  f.expand(f.first, 180);
+  f.run();
+  const available =
+    Number(f.options.stack.dataset.safeBottom) -
+    Number(f.options.stack.dataset.safeTop);
+  assert.ok(available > 360);
+  assert.ok(Math.abs(height() - available) <= 0.1);
+  f.expand(f.first, 360);
+  f.run();
+  assert.ok(Math.abs(height() - available) <= 0.1);
+});
+
+test('a moving Context keeps the lone panel aligned until its new height settles', () => {
+  const f = fixture('right', { hud: { visible: true, variant: 'minimal' } });
+  f.first.id = 'global-context-panel';
+  f.stack.children = [f.first];
+  const rail = element('rail-buttons');
+  f.stack.querySelector = (selector) =>
+    selector === '.ui-rail--sole-open' ? rail : null;
+  f.stack.computed.getPropertyValue = f.stack.style.getPropertyValue;
+  f.expand(f.first, 300);
+  f.run();
+  assert.equal(f.stack.dataset.soleTop, 'aligned');
+  const alignedTop = Number(f.stack.dataset.safeTop);
+
+  f.first.setAttribute('data-context-moving', 'true');
+  f.expand(f.first, 2000);
+  f.run();
+  assert.equal(f.stack.dataset.soleTop, 'aligned');
+  assert.equal(Number(f.stack.dataset.safeTop), alignedTop);
+
+  f.first.removeAttribute('data-context-moving');
+  f.run();
+  assert.equal(f.stack.dataset.soleTop, 'raised');
+  assert.ok(Number(f.stack.dataset.safeTop) < alignedTop);
 });

@@ -9,7 +9,7 @@ import {
   optionSpecs,
 } from '../data/layerState.js';
 import { VIEW_FOLLOW_KINDS, VIEW_MAPS, VIEW_STYLES } from '../view/index.js';
-import { HUD_LAYOUTS } from '../hudLayoutPolicy.js';
+import { HUD_LAYOUTS } from '../hudLayouts.js';
 import { ALLOCATION_STRATEGIES } from '../data/detectionPolicy.js';
 import { BLOOM_INTENSITY_DEFAULT, BLOOM_SCALE_VERSION } from '../bloom.js';
 import {
@@ -582,24 +582,24 @@ test('the field registry is well formed and permanent', () => {
     normal: { ...common, styleParams: null },
     retro: {
       ...common,
-      styleParams: { pixelation: 1, distortion: 0, instability: 0.42 },
+      styleParams: { pixelation: 3.5, distortion: 0, instability: 0.42 },
     },
     surveillance: {
       ...common,
       styleParams: {
-        gain: 0.18,
-        bloom: 0.22,
-        scanlineStr: 0.96,
-        pixelation: 1,
+        gain: 0.24,
+        bloom: 0.16,
+        scanlineStr: 0.65,
+        pixelation: 1.5,
       },
     },
     thermal: {
       ...common,
       styleParams: {
-        sensitivity: 0.85,
-        bloom: 0.2,
+        sensitivity: 0.78,
+        bloom: 0.18,
         mode: 0.33,
-        pixelation: 1,
+        pixelation: 1.25,
         palette: 0,
       },
     },
@@ -701,6 +701,28 @@ test('layer sets: absent, explicitly empty and populated stay distinct', () => {
   const all = createDefaultLayerState();
   all.enabledLayerIds = [...REGISTERED_LAYER_IDS];
   assertRoundTrip({ layerState: all });
+});
+
+test('the Flights airline and type filter travels in a link; one without it filters nothing', () => {
+  const filtered = createDefaultLayerState();
+  filtered.enabledLayerIds = ['flights'];
+  filtered.options.flights = {
+    ...filtered.options.flights,
+    airlines: 'DAL-UAL',
+    types: 'A320',
+  };
+  const decoded = decodeOk(encodeShareView({ layerState: filtered })).state
+    .layerState;
+  assert.equal(decoded.options.flights.airlines, 'DAL-UAL');
+  assert.equal(decoded.options.flights.types, 'A320');
+  // A link written before the filter (or with none) carries neither key:
+  // it reads as no filter, whatever was set before it was opened.
+  const plain = createDefaultLayerState();
+  plain.enabledLayerIds = ['flights'];
+  const older = decodeOk(encodeShareView({ layerState: plain })).state
+    .layerState;
+  assert.equal(older.options.flights.airlines, '');
+  assert.equal(older.options.flights.types, '');
 });
 
 test('panels: only differences from the frozen layout are written', () => {

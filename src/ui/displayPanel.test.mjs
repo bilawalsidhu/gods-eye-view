@@ -198,6 +198,12 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
   ])
     assert.equal($(id).classList.contains('visible'), true, id);
   assert.equal($('detection-density-slider').value, '75', 'nearest stop');
+  assert.equal($('detection-density-slider').getAttribute('aria-label'), 'Detection density');
+  assert.equal($('detection-density-slider').getAttribute('aria-valuetext'), 'Dense');
+  assert.equal(
+    $('detection-density-slider').getAttribute('title'),
+    'How many contacts get a box, and how many of those get a label',
+  );
   assert.equal($('detection-density-value').textContent, '75%');
   assert.equal(engine.tuning.densityPct, 75);
 
@@ -212,8 +218,20 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
   const elastic = $('detection-allocation-elastic');
   assert.equal(weighted.classList.contains('active'), true);
   assert.equal(weighted.getAttribute('aria-checked'), 'true');
+  assert.equal(
+    weighted.getAttribute('title'),
+    'Layers that matter most at this altitude get more',
+  );
   assert.equal(elastic.classList.contains('active'), false);
   assert.equal(elastic.getAttribute('aria-checked'), 'false');
+  assert.equal(
+    elastic.getAttribute('title'),
+    'Every layer gets an equal share of boxes and labels',
+  );
+  assert.equal(
+    $('detection-allocation-row').querySelector('[role="radiogroup"]').getAttribute('aria-label'),
+    'Detection allocation',
+  );
   assert.deepEqual(owner.getDetectionState(), {
     detectionMode: 'DENSE',
     densityPct: 75,
@@ -298,6 +316,9 @@ test('the HUD and Sonar controls render what VisualSettings shows', async (t) =>
       true,
       name,
     );
+  // Whole steps, so the browser never snaps an accepted integer away.
+  for (const name of ['rings', 'range', 'intensity', 'opacity', 'sector'])
+    assert.equal($(`cyber-sonar-${name}`).getAttribute('step'), '1', name);
 });
 
 test('Scope and Celestial render what VisualSettings shows', async (t) => {
@@ -433,14 +454,11 @@ test('the 3D aircraft group renders what AircraftDisplay shows', async (t) => {
     'true',
   );
 
-  // The button leaves the row to its own sync.
+  // The button and the mode row show the same switch.
   owner._setModels3dEnabled(false);
   await nextTick();
   assert.equal(coreClasses(button), 'pp-toggle-btn');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
-  assert.equal(row.classList.contains('visible'), true);
-  owner._syncModels3dModeRow();
-  await nextTick();
   assert.equal(row.classList.contains('visible'), false);
 
   owner._setModels3dMode('all');

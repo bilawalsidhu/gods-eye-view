@@ -209,12 +209,16 @@ export type Capability =
   | 'courseGlide'
   /** Icons drawn from a sheet of views, by where the eye is (`ViewSheet`). */
   | 'viewSheets'
+  /** Smooth true-size scaling, wall-clock dissolve, tint match and plane alignment on icons. */
+  | 'iconTrueSize'
   /** Lines that fade with the age of their points (`LineItem.ageFade`). */
   | 'lineAgeFade'
   /** Lines drawn only within a span of the scene clock (`LineAgeFade.showMs`). */
   | 'lineTimeWindow'
   /** Lines drawn as several runs, not joined across their breaks (`LineItem.breaks`). */
   | 'lineBreaks'
+  /** Shape and line sets that say when their latest write is drawn (`DrawnSet.on('drawn')`). */
+  | 'setDrawn'
   /** Screen-space clustering of icons. */
   | 'cluster'
   /** Post-processing styles. */

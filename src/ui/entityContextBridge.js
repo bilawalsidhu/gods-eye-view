@@ -1,13 +1,32 @@
+import { ref, shallowRef, watch } from 'vue';
 import {
   ACARTIA_PRECISION_DEG,
   OBSCURED_CELL_DEG,
 } from '../layers/wildlifeSightings/records.js';
-import { ref, shallowRef, watch } from 'vue';
 import { resolvePickedContext } from '../data/pickedContext.js';
+import { destinationPoint } from '../geoDistance.js';
+import { isStreetViewerExpanded } from './streetLevelViewerPlacement.js';
+import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
+import {
+  ESCAPE_OWNING_DIALOGS,
+  CONTEXT_SHOW_VIEW_EVENT,
+} from './contextEvents.js';
+import {
+  STREET_LEVEL_LAYER,
+  STREET_LEVEL_PHOTO_EVENT,
+  STREET_LEVEL_PHOTO_REQUEST_EVENT,
+  streetLevelCardKey,
+} from './streetLevelEvents.js';
 import { onScreen } from '../data/locate.js';
 import { clickCard } from '../data/pickRegistry.js';
-import { followedOf, onFollowChanged } from '../data/followed.js';
-import { currentSelection } from '../data/clickSelect.js';
+import {
+  followedOf,
+  isFollowing,
+  onFollowChanged,
+  stopFollowing,
+} from '../data/followed.js';
+import { currentSelection, onSelectionChanged } from '../data/clickSelect.js';
+import { _connectContextCard, _mapSelectionChanged } from './contextCard.js';
 import { fromDegreesInto } from '../geo/ellipsoid.js';
 import { inputFor } from '../input/dispatcher.js';
 import {
@@ -15,15 +34,23 @@ import {
   isTrackingSelectionGesture,
 } from '../data/trackingClickGesture.js';
 import { applicationHooksOf } from '../render/applicationHooks.js';
-import { findCamera, rendererOf } from '../render/rendererOf.js';
+import { findCamera, findGlobe, rendererOf } from '../render/rendererOf.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
+import { heightsOf } from '../queries/heights.js';
+import { t } from '../i18n/index.js';
+import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
+import { useDockedStore } from './stores/docked.js';
 import { isGlobeView, useEntityCardStore } from './stores/entityCard.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
+import { useSceneStore } from './stores/scenes.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
+import {
+  isContextRailCovered,
+  isContextSurfaceVisible,
+} from './mobileSheets.js';
 import { useVoiceStore } from './stores/voice.js';
-import { inspectorHasLayers } from './layerRowState.js';
 import { createViewWeather } from './viewWeather.js';
 
 /** Camera distance (m) that frames an item of each kind. */
@@ -67,7 +94,11 @@ const FOLLOWABLE = new Set([
  * @param {(lat: number, lon: number, options?: {signal?: AbortSignal}) => Promise<object>} [options.spotWeather]
  *   The weather-only service for the unselected view.
  * @param {(fly: () => void) => unknown} [options.navigateToSelection] Hand an explicit row flight to the navigation owner.
- * @param {{counts: object}} [options.inspector] The Inspector count owner (createLayerCounts).
+ * @param {() => number} [options.manualCameraInputCount] The globe input revision.
+ * @param {object} [options.inspector] The Inspector count owner and optional weather clock.
+ * @param {() => void} [options.revealContext] Reveal Context on the mobile shell.
+ * @param {() => void} [options.supersedeDeferredNavigation] Retire older navigation before a card's explicit flight.
+ * @param {() => void} [options.creditAirports] Show the OurAirports credit once an airport's card opens.
  * @returns {() => void} disconnects
  */
 export function installEntityContext({
@@ -77,19 +108,30 @@ export function installEntityContext({
   pickWorld,
   regionalBrief,
   spotWeather,
+  manualCameraInputCount,
   inspector,
-  navigateToSelection = (fly) => fly(),
+  navigateToSelection,
+  revealContext,
+  exitContextSelectionView,
+  supersedeDeferredNavigation,
+  creditAirports,
 }) {
   const store = useEntityCardStore(pinia);
   const omnibar = useOmnibarStore(pinia);
   const voice = useVoiceStore(pinia);
+  const docked = useDockedStore(pinia);
   const cockpitStore = useCockpitStore(pinia);
   const chrome = usePanelChromeStore(pinia);
+  const scenes = useSceneStore(pinia);
   /** Whether Context is open. (readView also reads while the Omnibar is focused.) */
   const isOpen = () =>
     chrome.panels['global-context-panel']?.collapsed === false;
+  const context = useContextStore(pinia);
+  const inspectOpen = () => isOpen() && context.inspectorTab === 'inspect';
   const doc = globalThis.document;
+  const contextShown = () => isOpen() && isContextSurfaceVisible(doc?.body);
   let disposed = false;
+  let dockedCardPick = null;
   // The renderer's camera; looked up on use, as a renderer can be bound
   // after Context is installed.
   const camera = () => findCamera(viewer);
@@ -102,28 +144,34 @@ export function installEntityContext({
   const inCockpit = () =>
     Boolean(doc?.body?.classList.contains('cockpit-mode'));
 
-  function openPanel() {
+  /**
+   * Show Context's rail item and, when requested, its phone sheet.
+   */
+  function openPanel({ reveal = true } = {}) {
+    if (reveal && exitContextSelectionView?.() === false) return;
     const button = doc?.querySelector(
       '.ui-rail--right .ui-rail__item[data-rail-item="global-context-panel"]',
     );
-    if (button && button.getAttribute('aria-pressed') !== 'true')
+    // The store updates before the rail's aria-pressed value renders.
+    if (!isOpen() && button && button.getAttribute('aria-pressed') !== 'true')
       button.click();
+    if (reveal) revealContext?.();
   }
 
-  /**
-   * The flight that frames `card`'s item at its kind's range, or null when
-   * there is no camera or the card has no place.
-   */
+  function revealCurrentCard() {
+    openPanel();
+    globalThis.dispatchEvent?.(new Event(CONTEXT_SHOW_VIEW_EVENT));
+  }
+
   function framingFlight(card) {
     const port = camera();
     if (!port || !Number.isFinite(card?.lat) || !Number.isFinite(card?.lon))
       return null;
     const height = card.pinHeightM ?? card.altitudeM ?? 0;
     const framing = card.obscured ? WORLD_FOCUS_FRAMING['sighting-area'] : null;
-    const pitchDeg =
-      framing?.pitchDeg ?? (card.kind === 'satellite' ? -90 : -45);
+    const pitch = framing?.pitchDeg ?? (card.kind === 'satellite' ? -90 : -45);
     const range = framing?.rangeM ?? FRAME_RANGE[card.kind] ?? DEFAULT_RANGE;
-    const fly = () =>
+    return () => {
       port.flyToBounds(
         {
           center: fromDegreesInto(card.lon, card.lat, Math.max(0, height), {
@@ -136,19 +184,49 @@ export function installEntityContext({
         {
           offset: {
             heading: port.pose().heading,
-            pitch: (pitchDeg * Math.PI) / 180,
+            pitch: (pitch * Math.PI) / 180,
             range,
           },
           durationS: 2,
         },
       );
-    return fly;
+      return true;
+    };
   }
 
-  function flyTo(card, { fromSelection = false } = {}) {
-    const fly = framingFlight(card);
-    if (!fly) return;
-    if (fromSelection) return navigateToSelection(fly);
+  function flyTo(card, { explicit = false, fromSelection = false } = {}) {
+    const manager = getDataManager();
+    const layer = manager?.layers?.get?.(card?.layerId)?.module;
+    const id = card?.identity?.id;
+    if (card?.layerId === 'cctv') {
+      if (inCockpit()) return 'cockpit-active';
+      if (isFollowing(viewer)) return 'tracking-holds-view';
+      // Live cards use the camera layer's focus policy and framing. With
+      // the layer off, the card flies to its saved location without waking
+      // the layer.
+      if (manager?.isEnabled?.('cctv')) {
+        const result = layer?.focusCamera?.(id);
+        if (result != null && result !== 'no-active-camera') {
+          if (explicit && result === 'focused') supersedeDeferredNavigation?.();
+          return result;
+        }
+      }
+    }
+    const enabled = manager?.isEnabled?.(card?.layerId);
+    const canFocusTrain =
+      enabled && card.layerId === 'rail' && layer?.focusTrain;
+    if (enabled && card.layerId === 'ais-live-vessels') layer?.selectById?.(id);
+    if (enabled && card.layerId === 'transit') layer?.focusVehicle?.(id);
+    const frame = framingFlight(card);
+    if (!canFocusTrain && !frame) return;
+    const fly = () => {
+      if (canFocusTrain && layer.focusTrain(id)) return true;
+      return frame?.();
+    };
+    if ((fromSelection || (canFocusTrain && explicit)) && navigateToSelection) {
+      return navigateToSelection(fly) !== false;
+    }
+    if (explicit) supersedeDeferredNavigation?.();
     return fly();
   }
 
@@ -188,18 +266,25 @@ export function installEntityContext({
   // (gone from its feed, its layer off) is framed all the same. True when
   // its layer can take picks.
   function pick(card) {
-    const module = getDataManager()?.layers?.get?.(card?.layerId)?.module;
+    const manager = getDataManager();
+    const module = manager?.layers?.get?.(card?.layerId)?.module;
     const id = card?.identity?.id;
     if (typeof module?.pickById !== 'function' || !id) return false;
+    if (manager?.isEnabled?.(card.layerId) === false) return false;
     const fly = framingFlight(card);
-    navigateToSelection(() => {
+    const selectAndFrame = () => {
       try {
         module.pickById(id, { origin: 'user', center: false });
       } catch {
         // A layer going away meanwhile has nothing to select.
       }
       return fly?.();
-    });
+    };
+    if (navigateToSelection) navigateToSelection(selectAndFrame);
+    else {
+      supersedeDeferredNavigation?.();
+      selectAndFrame();
+    }
     return true;
   }
 
@@ -209,13 +294,17 @@ export function installEntityContext({
   function letGo(card) {
     if (!followsCard(card) && !selectsCard(card)) return;
     // Only the card's own layer lets go, as the person's own action; other
-    // layers' selections stay as they are.
+    // layers' selections stay as they are. A layer that takes `globeView`
+    // (satellites) brings a camera that followed the item back to the globe.
     const layer = getDataManager()?.layers?.get?.(card.layerId);
     try {
       const module = layer?.module;
       if (typeof module?.stopTracking === 'function')
-        module.stopTracking({ origin: 'user' });
-      else module?.clearSelection?.();
+        module.stopTracking({ origin: 'user', globeView: true });
+      else {
+        if (card.layerId === 'rail' && followsCard(card)) stopFollowing(viewer);
+        module?.clearSelection?.();
+      }
     } catch {
       // A layer going away meanwhile has nothing left to let go of.
     }
@@ -240,6 +329,16 @@ export function installEntityContext({
   // track the craft, then enter Cockpit on it. Only layers the tracking
   // action can follow are offered (local ADS-B cannot be tracked).
   const COCKPIT_LAYERS = new Set(['flights', 'military', 'satellites']);
+  // Only a satellite whose class can be ridden offers the orbital view
+  // (debris cannot); the satellites layer says, by NORAD id.
+  function satelliteRideable(card) {
+    const layer = getDataManager()?.layers?.get?.('satellites');
+    try {
+      return layer?.module?.cockpitEnterable?.(card.identity?.id) === true;
+    } catch {
+      return false;
+    }
+  }
   async function cockpit(card) {
     try {
       await enterCockpit(card);
@@ -247,16 +346,37 @@ export function installEntityContext({
       // The craft left the feed or tracking failed; the card stays as it is.
     }
   }
+  // Anything else that moves has its own first-person view (a vessel's
+  // bridge, a train's or a bus's cab) once its layer says the picked item can
+  // be entered: the same check the entry itself makes.
+  function rideOffered(card) {
+    const presence = cockpitStore.presence;
+    return Boolean(
+      presence?.entryAvailable &&
+      presence.entryLayerId &&
+      presence.entryLayerId === card?.layerId &&
+      presence.entryId === String(card?.identity?.id),
+    );
+  }
   async function enterCockpit(card) {
     const run = omnibar.runner;
-    if (!run || !COCKPIT_LAYERS.has(card.layerId)) return;
-    await run('track_entity', {
+    if (!COCKPIT_LAYERS.has(card.layerId)) {
+      if (rideOffered(card)) cockpitStore.act('enter', card.identity);
+      return;
+    }
+    if (!run) return;
+    const generation = store.selectionGeneration();
+    const tracked = await run('track_entity', {
       query: card.identity.id || card.title,
       layerId: card.layerId,
     });
-    if (disposed) return;
+    const isCurrent = () =>
+      !disposed &&
+      store.card?.key === card.key &&
+      store.selectionGeneration() === generation;
+    if (tracked?.ok !== true || !isCurrent()) return;
     if (card.layerId !== 'satellites') {
-      await run('control_cockpit', { action: 'enter' });
+      cockpitStore.act('enter', card.identity);
       return;
     }
     // A satellite is ridden through the app's own Cockpit entry, which offers
@@ -264,83 +384,294 @@ export function installEntityContext({
     // if it never does (a class that cannot be ridden), nothing is entered.
     for (let tries = 0; tries < 40; tries++) {
       // Another pick or a closed card in the meantime calls the ride off.
-      if (disposed || store.card?.key !== card.key) return;
+      if (!isCurrent()) return;
       const presence = cockpitStore.presence;
-      if (presence?.entryAvailable && presence.entryKind === 'satellite') {
-        doc?.getElementById('cockpit-entry')?.click();
+      if (
+        presence?.entryAvailable &&
+        presence.entryKind === 'satellite' &&
+        presence.entryId === String(card.identity.id)
+      ) {
+        cockpitStore.act('enter', card.identity);
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
 
-  function askText(prompt, reference, resolveReference) {
+  function askText(prompt) {
     voice.controls?.emit('chat-restore');
-    voice.controls?.emit(
-      'chat-prompt',
-      reference ? { text: prompt, reference, resolveReference } : prompt,
-    );
+    voice.controls?.emit('chat-prompt', prompt);
     voice.controls?.emit('chat-submit');
   }
 
-  function mapItemReference(card) {
-    // A sighting gone from the feed, or no longer confirmed, may have been hidden.
-    const hidden = store.locationWithheld;
-    // Acartia rounds observation coordinates to ACARTIA_PRECISION_DEG.
-    const rounded = !hidden && card.source === 'Acartia';
-    const digits = rounded ? 2 : 3;
-    const coordinates = {
-      ...(rounded && { roundedToDegrees: ACARTIA_PRECISION_DEG }),
-      lat:
-        !hidden && Number.isFinite(card.lat)
-          ? Number(card.lat.toFixed(digits))
-          : null,
-      lon:
-        !hidden && Number.isFinite(card.lon)
-          ? Number(card.lon.toFixed(digits))
-          : null,
-    };
-    return {
-      name: card.title,
-      kind: card.kind,
+  // The card's Ask icon opens the Chat with the item already attached; the
+  // person writes the question.
+  function ask(card, title = card.title) {
+    voice.controls?.emit('chat-restore');
+    voice.controls?.emit('chat-item', {
+      key: card.key,
+      name: title,
+      itemKind: card.kind,
       layer: card.layerName,
-      ...(!hidden && card.obscured
-        ? {
-            approximateCellCenter: {
-              ...coordinates,
-              cellSizeDegrees: OBSCURED_CELL_DEG,
-            },
-          }
-        : coordinates),
-    };
+      resolveLocation: () => {
+        store.refresh({ forAction: true });
+        const current = store.card;
+        if (current?.key !== card.key || store.locationWithheld) return null;
+        if (
+          current.layerId === 'wildlife-sightings' &&
+          getDataManager()?.isEnabled?.(current.layerId) !== true
+        )
+          return null;
+        if (!Number.isFinite(current.lat) || !Number.isFinite(current.lon))
+          return null;
+        const rounded = current.source === 'Acartia';
+        const digits = rounded ? 2 : 3;
+        const publicEventTitle =
+          current.layerId === 'earthquakes' &&
+          current.basis === 'record' &&
+          !current.titleWords &&
+          current.title !== String(current.identity?.id) &&
+          current.title !== current.key
+            ? current.title
+            : null;
+        const coordinates = {
+          lat: Number(current.lat.toFixed(digits)),
+          lon: Number(current.lon.toFixed(digits)),
+          ...(rounded && { roundedToDegrees: ACARTIA_PRECISION_DEG }),
+        };
+        return current.obscured
+          ? {
+              approximateCellCenter: {
+                ...coordinates,
+                cellSizeDegrees: OBSCURED_CELL_DEG,
+              },
+            }
+          : publicEventTitle
+            ? { ...coordinates, name: publicEventTitle }
+            : coordinates;
+      },
+    });
   }
 
-  function ask(card) {
-    const reference = mapItemReference(card);
-    // Read the card again at send time. Once another card is open, omit the position.
-    const resolveReference = () => {
-      store.refresh({ forAction: true });
-      return store.card?.key === card.key
-        ? mapItemReference(store.card)
-        : {
-            name: reference.name,
-            kind: reference.kind,
-            layer: reference.layer,
-          };
-    };
-    askText(
-      'Tell me about this map item and what is around it.',
-      reference,
-      resolveReference,
-    );
+  // A pinned view: back to the camera as it was, its position and its
+  // heading, pitch and roll.
+  function flyToPose(pose) {
+    const port = camera();
+    if (!port || ![pose?.lat, pose?.lon, pose?.height].every(Number.isFinite))
+      return;
+    const fly = () =>
+      port.flyTo(
+        { lon: pose.lon, lat: pose.lat, height: pose.height },
+        {
+          orientation: {
+            heading: pose.heading || 0,
+            pitch: Number.isFinite(pose.pitch) ? pose.pitch : -Math.PI / 2,
+            roll: pose.roll || 0,
+          },
+          durationS: 2,
+        },
+      );
+    if (navigateToSelection) return navigateToSelection(fly);
+    supersedeDeferredNavigation?.();
+    return fly();
   }
+
+  /** Dock a street-level photo in place of the docked one. */
+  function dockStreetPhoto(identity) {
+    const found = store.describe(identity);
+    const title =
+      !found || found.titleWords ? t('Street-level photo') : found.title;
+    docked.dock({
+      key: streetLevelCardKey(identity.id),
+      kind: 'street',
+      icon: found?.icon || 'streetview',
+      title,
+      identity: { ...identity, label: title },
+    });
+  }
+
+  // The selected item's dashed amber ring redraws only when its centre,
+  // height or radius changes, so a parked view asks for no frames.
+  const RING_AIR_CEILING_M = 30000;
+  const ringHeightM = (altitudeM) =>
+    Number.isFinite(altitudeM) &&
+    altitudeM > 0 &&
+    altitudeM < RING_AIR_CEILING_M
+      ? altitudeM
+      : 0;
+  const RING_COLOR = '#ffb020';
+  let ringCentre = null;
+  let ringCovered = false;
+  let radiusRing = null;
+  let ringPositions = null;
+  let ringRadiusKm = null;
+  let ringPlaceKey = '';
+  let ringHeight = 0;
+  let ringOwned = false;
+  function drawRing() {
+    if (ringCovered || !ringPositions) {
+      radiusRing?.dispose();
+      radiusRing = null;
+      rendererOf(viewer)?.requestRender?.();
+      return;
+    }
+    radiusRing ??= rendererOf(viewer)?.draw?.lines?.({
+      id: 'context-radius-ring',
+      pickable: false,
+    });
+    if (!radiusRing) return;
+    radiusRing.upsert([
+      {
+        id: 'radius',
+        // Draped on the ground, or a line in the air at an aircraft's level.
+        mode: ringHeight > 0 ? 'geodesic' : 'draped',
+        positions: ringPositions,
+        widthPx: 2,
+        style: {
+          kind: 'dash',
+          color: RING_COLOR,
+          length: 16,
+          pattern16: 0xff00,
+        },
+      },
+    ]);
+    rendererOf(viewer)?.requestRender?.();
+  }
+  function coverRadiusRing(covered) {
+    if (ringCovered === Boolean(covered)) return;
+    ringCovered = Boolean(covered);
+    drawRing();
+  }
+  // Aircraft and satellites can be drawn ahead of their last reported fix.
+  function trackedCentre(card) {
+    if (!card?.moving) return null;
+    const id = String(card.identity?.id ?? '');
+    const live = store.layerModule?.(card.layerId)?.getTrackedInfo?.();
+    if (
+      !live ||
+      !id ||
+      String(live.icao24 ?? live.noradId ?? live.id ?? '') !== id ||
+      !Number.isFinite(live.latitude) ||
+      !Number.isFinite(live.longitude)
+    )
+      return null;
+    return {
+      lat: live.latitude,
+      lon: live.longitude,
+      altitudeM: live.altitudeM,
+      onGround: live.onGround === true,
+    };
+  }
+  function recordCentre(card) {
+    const fresh = store.describe(card.identity);
+    if (
+      fresh?.key !== card.key ||
+      fresh.basis !== 'record' ||
+      !Number.isFinite(fresh.lat) ||
+      !Number.isFinite(fresh.lon)
+    )
+      return null;
+    return {
+      lat: fresh.lat,
+      lon: fresh.lon,
+      altitudeM: fresh.altitudeM,
+      onGround: fresh.onGround === true,
+    };
+  }
+  function setRadiusRing(centre, radiusKm, { owned } = {}) {
+    if (owned !== undefined) ringOwned = owned;
+    // A hand-over of ownership alone leaves the ring as it is.
+    if (centre === undefined) return syncRingFollow();
+    if (!centre) {
+      ringOwned = false;
+      ringCentre = null;
+      radiusRing?.dispose();
+      radiusRing = null;
+      ringPositions = null;
+      ringRadiusKm = null;
+      ringPlaceKey = '';
+      syncRingFollow();
+      return;
+    }
+    // Prefer a moving item's tracked position, then its latest record.
+    const card = store.card;
+    centre =
+      trackedCentre(card) ??
+      (card?.moving ? recordCentre(card) : null) ??
+      centre;
+    ringCentre = centre;
+    const height = centre.onGround ? 0 : ringHeightM(centre.altitudeM);
+    const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}`;
+    if (ringPositions && placeKey === ringPlaceKey && radiusKm === ringRadiusKm)
+      return syncRingFollow();
+    ringPlaceKey = placeKey;
+    ringHeight = height;
+    const segments = 96;
+    ringRadiusKm = radiusKm;
+    ringPositions = Array.from({ length: segments + 1 }, (_, index) => {
+      const bearing = ((index % segments) * 360) / segments;
+      const { lat, lon } = destinationPoint(
+        centre.lat,
+        centre.lon,
+        bearing,
+        radiusKm * 1000,
+      );
+      return fromDegreesInto(lon, lat, height, {});
+    });
+    drawRing();
+    syncRingFollow();
+  }
+
+  // Every 4 s, open or collapsed, follow a moving item's tracked position or
+  // latest record, redrawing only when it moves.
+  const RING_FOLLOW_MS = 4000;
+  let ringFollowTimer = null;
+  function followRing() {
+    if (!ringPositions || !ringCentre || !store.card?.moving) return;
+    setRadiusRing(ringCentre, ringRadiusKm);
+  }
+  function syncRingFollow() {
+    const wanted = Boolean(ringPositions) && Boolean(store.card?.moving);
+    if (wanted && !ringFollowTimer)
+      ringFollowTimer = setInterval(followRing, RING_FOLLOW_MS);
+    else if (!wanted && ringFollowTimer) {
+      clearInterval(ringFollowTimer);
+      ringFollowTimer = null;
+    }
+  }
+  const stopRingFollow = watch(
+    () => [store.card?.key, Boolean(store.locationWithheld)],
+    ([key, withheld], [previous] = []) => {
+      // Gone, withheld, or a new pick no open view has drawn for: the ring
+      // goes with it.
+      if (!key || withheld || (key !== previous && !ringOwned))
+        setRadiusRing(null);
+    },
+  );
+  // The Cockpit takes the screen: the ring and its follow timer go. When the
+  // Cockpit ends with Context open, Context draws the ring again.
+  const stopRingCockpit = watch(
+    () => Boolean(cockpitStore.presence?.active),
+    (active) => {
+      if (active) setRadiusRing(null);
+    },
+  );
 
   store.connect({
     dataManager: getDataManager,
+    creditAirports,
     openPanel,
     flyTo,
     pick,
+    flyToPose,
+    setRadiusRing,
+    coverRadiusRing,
     follow,
+    unfollow(card) {
+      if (!followsCard(card)) return;
+      stopFollowing(viewer);
+      store.following = null;
+    },
     letGo,
     reselect,
     // Whether the camera shows the card's item; null when it cannot tell.
@@ -356,6 +687,32 @@ export function installEntityContext({
       );
     },
     isOpen,
+    replaceDockedPhoto(identity, { fromPin }) {
+      const current = docked.view;
+      if (current?.kind !== 'street' || current.identity.id === identity.id)
+        return;
+      const layer = getDataManager()?.layers?.get(STREET_LEVEL_LAYER)?.module;
+      if (docked.stowed) return false;
+      if (!layer?.hasDockedPhoto?.()) return;
+      if (layer.canPresentDockedPhoto?.() === false) return false;
+      // Show an inactive source's saved pin in Inspect alongside the dock.
+      // Opening the pin does not authorize a provider switch or a frame request.
+      if (fromPin && !layer.providerStatus?.(identity.id.split(':', 1)[0])?.on)
+        return;
+      // The restore already announces itself and keeps ownership of the card.
+      if (layer.dockedPhotoRestoring?.()) return false;
+      const pick = {
+        id: identity.id,
+        fromPin,
+        generation: store.selectionGeneration(),
+      };
+      dockedCardPick = pick;
+      const clearPick = () => {
+        if (dockedCardPick === pick) dockedCardPick = null;
+      };
+      layer.openPhoto(identity.id, { frame: true }).then(clearPick, clearPick);
+      return true;
+    },
     regionalBrief,
     spotWeather,
     // The renderer's card previews, when it has them.
@@ -364,8 +721,15 @@ export function installEntityContext({
     askText,
     cockpit,
     canCockpit: (card) =>
-      Boolean(omnibar.runner) && COCKPIT_LAYERS.has(card?.layerId),
-    canFollow: (card) => FOLLOWABLE.has(card?.layerId),
+      !store.layerOff(card?.layerId) &&
+      (COCKPIT_LAYERS.has(card?.layerId)
+        ? Boolean(omnibar.runner) &&
+          (card.layerId !== 'satellites' || satelliteRideable(card))
+        : rideOffered(card)),
+    canFollow: (card, { auto = false } = {}) =>
+      FOLLOWABLE.has(card?.layerId) &&
+      !store.layerOff(card.layerId) &&
+      (!auto || Boolean(omnibar.runner)),
     // Where the camera is, so a search prefers what is close by.
     here: () => {
       const pose = camera()?.pose();
@@ -377,13 +741,101 @@ export function installEntityContext({
 
   // What the camera shows, for the Context panel to describe when nothing is
   // picked: the ground under the middle of the screen, the view's bounds and
-  // the height. Read when the camera settles and at most once a second while it
-  // moves. A read taken during movement has `settled` false.
+  // the height. Read when the camera settles, not every frame. `settled` is
+  // false for a read taken while the camera is still moving.
   let hasCameraSnapshot = false;
   const motionPending = ref(false);
+  let groundPoint = null;
+  let groundRead = 0;
+  const usableHeight = (height) =>
+    Number.isFinite(height) && height > -500 && height < 9000;
+  function readGround(settled) {
+    const read = ++groundRead;
+    if (!groundPoint) return null;
+    const heights = heightsOf(viewer);
+    const sampled = heights.now(groundPoint, { against: 'terrain' });
+    if (sampled !== 0) return usableHeight(sampled) ? sampled : null;
+    // The ellipsoid also reports zero. At a settled point, ask for a sample
+    // that distinguishes measured sea level from the ellipsoid fallback.
+    if (settled && inspectOpen()) {
+      heights
+        .batch([groundPoint], { against: 'terrain', ellipsoidMisses: true })
+        .then(([height]) => {
+          if (
+            disposed ||
+            read !== groundRead ||
+            motionPending.value ||
+            !inspectOpen() ||
+            !store.view ||
+            !usableHeight(height) ||
+            store.view.groundM === height
+          )
+            return;
+          store.setView({ ...store.view, groundM: height });
+        })
+        .catch(() => {});
+    }
+    return null;
+  }
+  function readScreenCorners() {
+    const corners = [
+      [0, 0],
+      [0, 1],
+      [1, 1],
+      [1, 0],
+    ].map(([x, y]) => {
+      const hit = pickWorld?.(viewer, x, y);
+      return hit ? { lat: hit.lat, lon: hit.lon } : null;
+    });
+    // A hit lower on a side keeps its plane. The horizon supplies the top edge.
+    if (corners[1] && corners[2]) {
+      for (const [i, x] of [
+        [0, 0],
+        [3, 1],
+      ]) {
+        if (corners[i]) continue;
+        for (const y of [0.25, 0.5, 0.75]) {
+          const hit = pickWorld?.(viewer, x, y);
+          if (!hit) continue;
+          corners[i] = { lat: hit.lat, lon: hit.lon, edge: true };
+          break;
+        }
+      }
+    }
+    return corners.every(Boolean) ? corners : null;
+  }
+  const vector = (v) =>
+    [v?.x, v?.y, v?.z].every(Number.isFinite)
+      ? { x: v.x, y: v.y, z: v.z }
+      : null;
+  function viewFrustum(pose) {
+    if (
+      pose.frameIsIdentity === false ||
+      !Number.isFinite(pose.fovy) ||
+      !Number.isFinite(pose.aspectRatio)
+    )
+      return null;
+    const [position, direction, right, up] = [
+      pose.position,
+      pose.direction,
+      pose.right,
+      pose.up,
+    ].map(vector);
+    if (!position || !direction || !right || !up) return null;
+    const tanY = Math.tan(pose.fovy / 2);
+    return {
+      position,
+      direction,
+      right,
+      up,
+      tanY,
+      tanX: tanY * pose.aspectRatio,
+    };
+  }
   const readView = ({ settled = !moving && quiet === null } = {}) => {
     const port = camera();
-    if (!port || (!isOpen() && doc?.activeElement?.id !== 'gev-omnibar-input'))
+    const inspect = inspectOpen();
+    if (!port || (!inspect && doc?.activeElement?.id !== 'gev-omnibar-input'))
       return;
     const pose = port.pose();
     // An invalid pose keeps the previous snapshot and leaves the motion fence set.
@@ -392,20 +844,37 @@ export function installEntityContext({
     const center = middle
       ? { lat: middle.lat, lon: middle.lon }
       : { lat: pose.lat, lon: pose.lon };
-    const rect = port.viewRectangle() ?? {
+    const footprint = port.viewRectangle();
+    const rect = footprint ?? {
       west: -180,
       south: -90,
       east: 180,
       north: 90,
     };
+    groundPoint = inspect && middle ? center : null;
     hasCameraSnapshot = true;
     store.setView(
       {
         center,
         rect,
+        groundFootprint: footprint != null || middle != null,
+        corners: inspect ? readScreenCorners() : null,
         heightM: pose.height,
-        // The horizon is measured from the camera, independently of screen center.
+        groundM: readGround(settled),
+        // Horizon tests use the camera position even when the view is tilted.
         eye: { lat: pose.lat, lon: pose.lon },
+        // The camera's frame, for aircraft in a view with only sky in it.
+        frustum: inspect ? viewFrustum(pose) : null,
+        manualInputCount: manualCameraInputCount?.() ?? 0,
+        // Keep the camera's orientation so the view can be pinned.
+        pose: {
+          lon: pose.lon,
+          lat: pose.lat,
+          height: pose.height,
+          heading: pose.heading,
+          pitch: pose.pitch,
+          roll: pose.roll,
+        },
       },
       { settled },
     );
@@ -466,6 +935,31 @@ export function installEntityContext({
       }),
       port.on('changed', onChanged),
     ];
+    const globe = findGlobe(viewer);
+    if (globe?.on) {
+      let pending = globe.isSettled?.('terrain') === false;
+      let version = globe.surfaceVersion?.();
+      cameraOff.push(
+        globe.on('progress', ({ terrainPending }) => {
+          const nextVersion = globe.surfaceVersion?.();
+          const changed =
+            nextVersion !== version || (pending && terrainPending === 0);
+          pending = terrainPending > 0;
+          version = nextVersion;
+          if (
+            !changed ||
+            !groundPoint ||
+            motionPending.value ||
+            !inspectOpen() ||
+            !store.view
+          )
+            return;
+          const groundM = readGround(true);
+          if (groundM !== store.view.groundM)
+            store.setView({ ...store.view, groundM });
+        }),
+      );
+    }
   };
   listen();
   const firstRead = setTimeout(() => {
@@ -478,12 +972,13 @@ export function installEntityContext({
     if (event.target?.id === 'gev-omnibar-input') readView();
   };
   doc?.addEventListener('focusin', onSearchFocus);
-  // Opening the panel describes the view as it is now.
-  let wasOpen = isOpen();
-  const offChrome = chrome.$subscribe(() => {
-    const open = isOpen();
-    if (open && !wasOpen) readView();
-    wasOpen = open;
+  // Returning to Inspect refreshes its footprint even if the camera is now still.
+  const stopViewWatch = watch(inspectOpen, (shown) => {
+    if (shown) readView();
+    else {
+      groundPoint = null;
+      groundRead++;
+    }
   });
 
   const stopInspectorWatchers = [];
@@ -497,7 +992,7 @@ export function installEntityContext({
       void store.managerVersion;
       return getDataManager?.() ?? null;
     };
-    const globe = () => isGlobeView(store.view);
+    const globe = () => store.scopeTier?.globe ?? isGlobeView(store.view);
     const countInputs = [
       shown,
       () => store.layerRevision,
@@ -511,12 +1006,13 @@ export function installEntityContext({
     const readCurrentInput = () => ({
       center: hasCameraSnapshot && !globe() ? store.view?.center : null,
       moving: motionPending.value,
-      shown: store.inspector.shown,
+      shown: store.readViewContextShown(),
       mountId: mountId(),
     });
     store.publishInspectorRows([]);
     store.publishViewWeather(null);
     weather = createViewWeather({
+      ...inspector.weatherClock,
       read: store.readWeather,
       readCurrentInput,
       publish: store.publishViewWeather,
@@ -524,44 +1020,54 @@ export function installEntityContext({
 
     stopInspectorWatchers.push(
       watch(
-        [countSample, ...metadataInputs],
-        ([sample, ...live]) => {
-          if (!sample || sample === appliedSample) return;
-          const { inputs, rows } = sample;
-          // A preceding post-flush callback may make the sample stale.
-          // Let the pre-flush publisher sample the latest inputs first.
-          if (inputs.some((value, index) => value !== live[index])) return;
-          const [visible, , missionsEnabled] = inputs;
-          appliedSample = sample;
-          if (!visible || !store.inspector.shown) {
-            inspector.counts.update({ shown: false, nothingOn: false });
-            return;
-          }
-          inspector.counts.update({
-            shown: true,
-            nothingOn: !inspectorHasLayers(rows, missionsEnabled),
+        countSample,
+        (sample) => {
+          // Finish the current flush before admitting a count request: a
+          // post-flush callback can still replace the manager or view.
+          queueMicrotask(() => {
+            if (
+              disposed ||
+              !sample ||
+              sample !== countSample.value ||
+              sample === appliedSample
+            )
+              return;
+            const { inputs } = sample;
+            const live = metadataInputs.map((read) => read());
+            if (inputs[countInputs.length] !== live[countInputs.length]) {
+              store.syncDataManager();
+              return;
+            }
+            if (inputs.some((value, index) => value !== live[index])) return;
+            const [visible] = inputs;
+            appliedSample = sample;
+            if (!visible || !store.readViewContextShown()) {
+              inspector.counts.update({ shown: false });
+              return;
+            }
+            // The worldwide summary shows in every view: a shown panel asks.
+            inspector.counts.update({ shown: true });
           });
         },
         { flush: 'post' },
       ),
-      // Rows are published pre-flush for rendering and focus recovery. Only
-      // shown, layers, Space Missions and pulse changes take a new count
-      // sample. Manager and globe changes only republish rows.
+      // Render and focus recovery share a pre-flush sample when visibility,
+      // layers, the pulse or globe scale changes. Only the latest is applied.
       watch(
         [metadataReady, ...metadataInputs],
         ([, ...inputs], [initialized, ...previous]) => {
-          const rows = inputs[0] ? store.allLayers() : [];
-          if (inputs[0]) store.publishInspectorRows(rows);
+          if (inputs[0]) store.publishInspectorRows(store.allLayers());
           const pending =
             countSample.value && countSample.value !== appliedSample;
           if (
             !initialized ||
             pending ||
+            inputs.at(-1) !== previous.at(-1) ||
             inputs
               .slice(0, countInputs.length)
               .some((value, index) => value !== previous[index])
           )
-            countSample.value = { inputs, rows };
+            countSample.value = { inputs };
         },
       ),
       watch(
@@ -610,6 +1116,14 @@ export function installEntityContext({
     }, 250);
   });
 
+  // Custom layers open the card through ui/contextCard.js.
+  const offSelection = onSelectionChanged(_mapSelectionChanged);
+  const offCard = _connectContextCard({
+    // Nothing opens in Cockpit, as for a click.
+    select: (item) => !inCockpit() && store.select(item),
+    clear: () => store.clear(),
+  });
+
   // A click on anything a layer can identify opens its card. The input
   // dispatcher hands every subscriber the same click, picked once before
   // any layer acts on it, and only while no tool holds the pointer.
@@ -620,38 +1134,212 @@ export function installEntityContext({
     // A card or label painted on top is its layer's click, read once per
     // click so every layer agrees: Context names nothing under it and keeps
     // its own card as it is.
-    if (clickCard(event)) return;
+    const claimed = clickCard(event);
+    if (claimed) {
+      // A click on the current item's own label reveals it without a new
+      // selection. A feed refreshing the same item has no click to reveal.
+      if (
+        store.card &&
+        claimed.sourceId === store.card.layerId &&
+        claimed.entryId === store.card.identity?.id
+      )
+        revealCurrentCard();
+      return;
+    }
     const identity = resolvePickedContext(event.hit, {
       dataManager: getDataManager(),
     });
     if (identity) {
+      if (identity.layerId === STREET_LEVEL_LAYER) return;
       // The layer's own click selects and centres it; the card only opens
       // (src/data/clickSelect.js).
       const picked =
         identity.layerId === 'ais-live-vessels'
           ? { ...identity, vesselId: identity.id }
           : identity;
-      store.select(picked);
+      store.select(picked, { follow: false });
       return;
     }
     // A click on open ground, sea or sky lets go of what was selected. A
     // click on something else Context cannot describe (a label, a trail)
     // leaves the card as it is.
-    // Only a clean click lets go, as the layers' own clicks do.
+    // Only a clean click lets go, as the layers' own clicks do; Context then
+    // describes the view (its place header pins the view itself).
     if (event.surface && isTrackingClickGesture(event.gesture)) store.clear();
   });
+
+  // A camera pick brings its card forward in Context's Inspect view.
+  const onCameraPicked = ({ detail }) => {
+    const id = detail?.cameraId;
+    if (!id || inCockpit()) return;
+    if (store.card?.layerId === 'cctv' && store.card.identity?.id === id) {
+      revealCurrentCard();
+      return;
+    }
+    store.select({ layerId: 'cctv', id: String(id) });
+  };
+  doc?.addEventListener(CCTV_SELECTED_EVENT, onCameraPicked);
+
+  // An accepted photo pick reveals its card. Viewer steps advance their
+  // existing card without changing the visible panel or phone sheet.
+  let photoRequest = null;
+  // The generation of the bridge's own last photo card.
+  let photoCardGeneration = null;
+  const onStreetPhotoRequest = ({ detail }) => {
+    photoRequest = {
+      id: detail.requestId,
+      cover: detail.cover,
+      generation: store.selectionGeneration(),
+      ownsPick: store.claimDeferredPick(),
+    };
+  };
+  const onStreetPhoto = ({ detail }) => {
+    const id = detail?.id;
+    if (!id || inCockpit()) return;
+    const requestId = detail.requestId;
+    const requestGeneration =
+      requestId != null &&
+      photoRequest?.id === requestId &&
+      photoRequest.ownsPick()
+        ? photoRequest.generation
+        : null;
+    const key = streetLevelCardKey(id);
+    const identity = {
+      layerId: STREET_LEVEL_LAYER,
+      id: String(id),
+      lat: detail.lat,
+      lon: detail.lon,
+    };
+    const priorDock = docked.view?.kind === 'street' ? docked.view : null;
+    if (priorDock && priorDock.key !== key) dockStreetPhoto(identity);
+    // Bring the selected photo forward in Inspect.
+    const showInspector = () =>
+      globalThis.dispatchEvent?.(
+        new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { inspect: true } }),
+      );
+    function selectAcceptedPick() {
+      if (requestGeneration !== store.selectionGeneration()) return;
+      if (
+        isContextRailCovered(doc?.body) &&
+        exitContextSelectionView?.(photoRequest.cover) !== true
+      )
+        return;
+      const reveal = !contextShown();
+      if (store.card?.key === key) {
+        if (reveal) openPanel();
+      } else if (!store.select(identity, { reveal })) return;
+      showInspector();
+      photoCardGeneration = store.selectionGeneration();
+    }
+    // A restored link owns its final reveal. Acceptance alone must not switch tabs.
+    if (
+      detail.origin === 'programmatic' &&
+      !detail.explicit &&
+      !doc?.body?.classList.contains('ui-embed')
+    )
+      return;
+    // The person selected a different surface while a row OPEN was pending.
+    if (detail.revealFromOpen === false) return;
+    if (
+      detail.revealFromOpen === true &&
+      !doc?.body?.classList.contains('ui-embed')
+    )
+      return selectAcceptedPick();
+    // A voice request to show Street Level names the photo already open:
+    // its card comes up while Context is on screen.
+    if (detail.explicit === true) {
+      if (contextShown()) {
+        showInspector();
+        if (
+          store.card?.key !== key &&
+          store.select(identity, { reveal: false })
+        )
+          photoCardGeneration = store.selectionGeneration();
+      }
+      return;
+    }
+    if (priorDock) {
+      if (priorDock.key === key) return;
+      if (
+        dockedCardPick?.generation === store.selectionGeneration() &&
+        dockedCardPick.id === detail.cardPhotoId
+      ) {
+        store.select(identity, {
+          fromPin: dockedCardPick.fromPin,
+          follow: false,
+        });
+        photoCardGeneration = store.selectionGeneration();
+        return;
+      }
+      if (store.card?.key !== priorDock.key) return;
+      if (requestId == null) {
+        if (store.advance(identity))
+          photoCardGeneration = store.selectionGeneration();
+        return;
+      }
+    }
+    const now = store.selectionGeneration();
+    if (requestId == null) {
+      if (store.card?.key === key) {
+        if (isContextSurfaceVisible(doc?.body)) photoCardGeneration = now;
+      } else if (
+        store.card?.layerId === STREET_LEVEL_LAYER &&
+        photoCardGeneration === now
+      ) {
+        store.advance(identity);
+      }
+      return;
+    }
+    if (
+      requestGeneration != null &&
+      detail.cardPhotoId &&
+      store.card?.key === streetLevelCardKey(detail.cardPhotoId)
+    ) {
+      if (store.card.key === key || store.advance(identity))
+        photoCardGeneration = now;
+      return;
+    }
+    selectAcceptedPick();
+  };
+  doc?.addEventListener(STREET_LEVEL_PHOTO_REQUEST_EVENT, onStreetPhotoRequest);
+  doc?.addEventListener(STREET_LEVEL_PHOTO_EVENT, onStreetPhoto);
+
+  // The quake's selected marker is independent of the moving-layer pick.
+  // Clear it when its Context card leaves, provided the layer has not just
+  // picked a different quake and published that card.
+  const offQuakeCard = watch(
+    () =>
+      store.card?.layerId === 'earthquakes' ? store.card.identity?.id : null,
+    (_id, previous) => {
+      if (!previous) return;
+      const module = getDataManager()?.layers?.get?.('earthquakes')?.module;
+      if (module?.isSelected?.(previous)) module.clearSelection?.();
+    },
+    { flush: 'sync' },
+  );
 
   // Layers that select through the context store (GeoJSON sites, fires,
   // installations) announce it; their selection opens the card too.
   const onSelected = ({ detail: record }) => {
     if (!record?.layerId || inCockpit()) return;
+    if (record.layerId === 'news' && record.fromNewsList) return;
     const vesselId =
       record.layerId === 'ais-live-vessels'
         ? record.properties?.vesselId
         : null;
+
+    const id = vesselId ? String(vesselId) : record.id;
+    // A layer can echo a card selection. Keep pin ownership and Back history.
+    const currentId = store.card?.identity?.id;
+    if (
+      store.card?.layerId === record.layerId &&
+      (currentId === id ||
+        (record.layerId === 'earthquakes' && id === `earthquake:${currentId}`))
+    )
+      return;
     store.select({
       layerId: record.layerId,
-      id: vesselId ? String(vesselId) : record.id,
+      id,
       ...(vesselId ? { vesselId: String(vesselId) } : {}),
       label: record.label || record.properties?.name,
       lat: record.latitude,
@@ -660,9 +1348,56 @@ export function installEntityContext({
   };
   globalThis.addEventListener?.('gev:entity-selected', onSelected);
 
+  // Esc on the map itself (focus on the page or the globe) clears the pick
+  // first, as it does inside Context. Every other Esc owner keeps its own:
+  // Cockpit, dialogs (a camera's enlarged view among them), a control that
+  // takes its own Esc (data-owns-escape), a phone sheet (which closes
+  // first), panels and fields. Pins stay until unpinned.
+  const onKey = (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing)
+      return;
+    if (
+      !store.card ||
+      inCockpit() ||
+      scenes.panel?.running ||
+      isStreetViewerExpanded()
+    )
+      return;
+    const target = event.target;
+    if (target?.closest?.('[data-owns-escape], dialog, [role="dialog"]'))
+      return;
+    const onMap =
+      !target ||
+      target === doc?.body ||
+      target === doc?.documentElement ||
+      Boolean(target.closest?.('canvas, .cesium-widget'));
+    if (!onMap) return;
+    if (doc?.body?.hasAttribute?.('data-mobile-sheet')) return;
+    if (doc?.querySelector?.(ESCAPE_OWNING_DIALOGS)) return;
+    event.preventDefault();
+    store.clear();
+  };
+  doc?.addEventListener?.('keydown', onKey);
+
+  // Deliberate programmatic clears (stop_tracking, Escape, layer clear) clear
+  // the Inspector card too; feed evictions keep last-known values on screen.
+  const onSelectionCleared = ({ detail }) => {
+    if (!detail?.layerId || detail.reason === 'evicted') return;
+    if (store.card?.layerId === detail.layerId) store.clear();
+  };
+  globalThis.addEventListener?.(
+    'gev:entity-selection-cleared',
+    onSelectionCleared,
+  );
+
   return () => {
     if (disposed) return;
     disposed = true;
+    stopRingFollow();
+    stopRingCockpit();
+    clearInterval(ringFollowTimer);
+    ringFollowTimer = null;
+    setRadiusRing(null);
     for (const stop of stopInspectorWatchers) stop();
     weather?.stop();
     inspector?.counts.stop();
@@ -672,14 +1407,28 @@ export function installEntityContext({
     }
     clearTimeout(firstRead);
     offClick();
+    offCard();
+    offSelection();
     for (const off of cameraOff) off?.();
     clearTimeout(trailing);
     clearTimeout(quiet);
     offFollow();
-    offChrome();
+    stopViewWatch();
+    offQuakeCard();
     doc?.removeEventListener('focusin', onSearchFocus);
     clearTimeout(followCheck);
     globalThis.removeEventListener?.('gev:entity-selected', onSelected);
+    doc?.removeEventListener?.(CCTV_SELECTED_EVENT, onCameraPicked);
+    doc?.removeEventListener?.(STREET_LEVEL_PHOTO_EVENT, onStreetPhoto);
+    doc?.removeEventListener?.(
+      STREET_LEVEL_PHOTO_REQUEST_EVENT,
+      onStreetPhotoRequest,
+    );
+    doc?.removeEventListener?.('keydown', onKey);
+    globalThis.removeEventListener?.(
+      'gev:entity-selection-cleared',
+      onSelectionCleared,
+    );
     store.connect(null);
   };
 }

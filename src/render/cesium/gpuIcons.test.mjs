@@ -8,8 +8,10 @@ import { IconSetPrimitive } from './iconSetPrimitive.js';
 import { MAX_ICON_SLOTS } from '../../data/iconAtlas.js';
 import {
   ICON_CULL_LIFT,
+  ICON_GROUND_PLANE,
   ICON_RECEDES,
   ICON_ROTATES,
+  ICON_TINT_TO_MODEL,
   ICON_VIEWS,
 } from '../../data/iconSet.js';
 import { AIRCRAFT_VIEWS } from '../../data/aircraftViews.js';
@@ -19,33 +21,10 @@ import {
   iconPosition,
   motionPosition,
 } from '../motion/iconMotion.js';
-
-/** A scene with what the draw port touches, and a frame time to set. */
-function fakeScene() {
-  const added = [];
-  return {
-    added,
-    renders: 0,
-    camera: { positionWC: new Cesium.Cartesian3(2e7, 0, 0) },
-    frameState: { time: Cesium.JulianDate.now() },
-    primitives: {
-      add: (primitive) => (added.push(primitive), primitive),
-      remove: (primitive) => {
-        const at = added.indexOf(primitive);
-        if (at >= 0) added.splice(at, 1);
-        return at >= 0;
-      },
-      length: 0,
-    },
-    requestRender() {
-      this.renders += 1;
-    },
-    isDestroyed: () => false,
-  };
-}
+import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
 
 function drawOver(options = {}) {
-  const scene = fakeScene();
+  const scene = fakeDrawScene();
   const part = createCesiumDraw({
     scene,
     report: (error) => assert.fail(error),
@@ -1086,9 +1065,8 @@ test('an SVG takes the atlas at its own size, other images at the item’s', asy
 });
 
 test('an image switch in CSS pixels stands for the aircraft layers’ 76 device pixels', async () => {
-  const { NEAR_IMAGE_DEVICE_PX, nearImageSwitchPx } =
+  const { nearImageSwitchPx } =
     await import('../../data/iconAtlas.js');
-  assert.equal(NEAR_IMAGE_DEVICE_PX, 76);
   assert.equal(nearImageSwitchPx(2), 38);
   const display = globalThis.devicePixelRatio;
   globalThis.devicePixelRatio = 2;
@@ -1451,14 +1429,51 @@ test('view rows load with their sheet: loading until it is ready, failed when it
   set.dispose();
 });
 
-test('view sheets are offered on WebGL 2, not on WebGL 1', () => {
-  // A row that draws views is on the GPU, where WebGL 1 has no extras: a
-  // layer whose icons carry a display range would lose them to the sheet.
-  assert.ok(
-    gpuIconCapabilities({ context: { webgl2: true } }).includes('viewSheets'),
-  );
+test('view sheets and iconTrueSize are offered on WebGL 2, not on WebGL 1', () => {
+  // A row that draws views or true-size sprites is on the GPU, where WebGL 1
+  // has no extras: a layer whose icons carry a display range would lose them.
+  const webgl2 = gpuIconCapabilities({ context: { webgl2: true } });
+  assert.ok(webgl2.includes('viewSheets'));
+  assert.ok(webgl2.includes('iconTrueSize'));
   assert.ok(gpuIconCapabilities().includes('viewSheets'), 'no scene: a test');
+  assert.ok(gpuIconCapabilities().includes('iconTrueSize'), 'no scene: a test');
   const webgl1 = gpuIconCapabilities({ context: { webgl2: false } });
   assert.equal(webgl1.includes('viewSheets'), false);
+  assert.equal(webgl1.includes('iconTrueSize'), false);
   assert.deepEqual(webgl1, ['columns', 'motionSegments', 'courseGlide']);
+});
+
+test('trueSizeM, dissolve, tintToModel and alignGroundPlane write to style4 and lift the set onto the GPU', () => {
+  const { scene, part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:true-size' });
+  const startedAtMs = Date.now() - 50;
+  set.set([
+    icon('plane', {
+      trueSizeM: 41.05,
+      tintToModel: true,
+      dissolve: { startedAtMs, durationMs: 180, direction: 'out' },
+    }),
+    icon('ship', {
+      trueSizeM: 334.9,
+      alignGroundPlane: true,
+      dissolve: { startedAtMs, durationMs: 200, direction: 'in' },
+    }),
+  ]);
+  assert.ok(scene.added[0] instanceof IconSetPrimitive, 'lifted onto GPU');
+  const { set: s } = rows(part, 'gpu:true-size');
+  const plane = s.row('plane');
+  assert.ok(Math.abs(s.trueSize(plane) - 41.05) < 1e-4);
+  assert.equal(s.trueSizeFlags(plane), ICON_TINT_TO_MODEL);
+  assert.ok(Math.abs(s.dissolveRate(plane) + 1 / 0.18) < 1e-3);
+  const ship = s.row('ship');
+  assert.ok(Math.abs(s.trueSize(ship) - 334.9) < 1e-3);
+  assert.equal(s.trueSizeFlags(ship), ICON_GROUND_PLANE);
+  assert.ok(Math.abs(s.dissolveRate(ship) - 1 / 0.2) < 1e-3);
+
+  // Clearing dissolve resets rate to 0; dropping flags clears them.
+  set.upsert([icon('plane', { trueSizeM: 41.05 })]);
+  assert.equal(s.dissolveT0(plane), 0);
+  assert.equal(s.dissolveRate(plane), 0);
+  assert.equal(s.trueSizeFlags(plane), 0);
+  set.dispose();
 });

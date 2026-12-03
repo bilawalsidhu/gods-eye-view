@@ -1,15 +1,17 @@
 import { onFollowChanged } from '../data/followed.js';
 import { isExplicitLayerStateOrigin } from '../data/layerState.js';
 import {
-  registerCctvFocusRequestListener,
+  CCTV_FOCUS_REQUEST_EVENT,
   routeCctvFocusRequest,
 } from '../cctvFocusRequest.js';
 import {
+  WORLD_FOCUS_REQUEST_EVENT,
   flyToWorldTarget,
-  registerWorldFocusRequestListener,
+  registerFocusRequestListener,
   routeWorldFocusRequest,
 } from '../worldFocus.js';
 import { registerNavigationAuthorityListener } from '../navigationPolicy.js';
+import { WEATHER_PANEL_LAYER_IDS } from './weatherPanel.js';
 /** Own manager subscriptions and the camera-entry events that outlive controls. */
 export class LayerBindings {
   constructor({
@@ -70,8 +72,9 @@ export class LayerBindings {
         (cameraId, durationSec) =>
           this.services.cctvLayer.focusCamera(cameraId, durationSec),
       );
-    this._removeCctvRequestFocusListener = registerCctvFocusRequestListener(
+    this._removeCctvRequestFocusListener = registerFocusRequestListener(
       window,
+      CCTV_FOCUS_REQUEST_EVENT,
       this._cctvRequestFocusHandler,
     );
     this._worldRequestFocusHandler = (event) =>
@@ -80,8 +83,9 @@ export class LayerBindings {
         (detail, fly) => this._runExplicitWorldFocus(detail, fly),
         (detail) => flyToWorldTarget(this.viewer, detail),
       );
-    this._removeWorldRequestFocusListener = registerWorldFocusRequestListener(
+    this._removeWorldRequestFocusListener = registerFocusRequestListener(
       window,
+      WORLD_FOCUS_REQUEST_EVENT,
       this._worldRequestFocusHandler,
     );
     this._navigationOwnerChangedRemover = onFollowChanged(
@@ -129,12 +133,10 @@ export class LayerBindings {
     for (const layer of this._weatherShellModules)
       layer.attachShellServices?.(null);
     this._weatherShellModules = [];
+    // Air Quality attaches last, as it did before the shared id list, so the
+    // imagery host sees the same redraw order when layers are already on.
     for (const id of [
-      'wind',
-      'weather-radar',
-      'weather-satellite',
-      'weather-lightning',
-      'weather-cyclones',
+      ...WEATHER_PANEL_LAYER_IDS.filter((id) => id !== 'air-quality'),
       'air-quality',
     ]) {
       const layer = this._dataManager?.layers?.get(id)?.module;
@@ -260,13 +262,41 @@ export class LayerBindings {
       this._dataManagerUnsubscribe();
       this._dataManagerUnsubscribe = null;
     }
+    if (this._dataManagerActivityUnsubscribe) {
+      this._dataManagerActivityUnsubscribe();
+      this._dataManagerActivityUnsubscribe = null;
+    }
     this._contextControls.connect(this._dataManager);
     this._spaceMissionsControls?.connect(this._dataManager);
+    this.services?.registerDetectionLayers?.(
+      this._dataManager?.layers ?? new Map(),
+    );
     if (typeof this._dataManager?.subscribe === 'function') {
       this._dataManagerUnsubscribe = this._dataManager.subscribe((change) => {
+        if (
+          this._dataManager?.layers &&
+          (change?.type === 'registered' || change?.type === 'unregistered')
+        ) {
+          this.services?.registerDetectionLayers?.(this._dataManager.layers);
+        }
+        this.services?.markDetectionSourcesChanged?.(
+          change?.layerId || 'layer-change',
+        );
         this._feedback._loadingFeedbackEvent = change;
         this._updateGlobalLoadingFeedback(performance.now());
       });
+    }
+    if (typeof this._dataManager?.subscribeActivity === 'function') {
+      this._dataManagerActivityUnsubscribe =
+        this._dataManager.subscribeActivity((event) => {
+          if (event?.type !== 'registrations') return;
+          if (this._dataManager?.layers) {
+            this.services?.registerDetectionLayers?.(this._dataManager.layers);
+          }
+          this.services?.markDetectionSourcesChanged?.(
+            event?.layerId || 'registrations',
+          );
+        });
     }
     this._updateGlobalLoadingFeedback(performance.now());
     this._syncContextModeButtons();
@@ -324,6 +354,9 @@ export class LayerBindings {
   disconnect() {
     this._dataManagerUnsubscribe?.();
     this._dataManagerUnsubscribe = null;
+    this._dataManagerActivityUnsubscribe?.();
+    this._dataManagerActivityUnsubscribe = null;
+    this.services?.registerDetectionLayers?.(new Map());
     this._directionsShellModule?.attachShellServices?.(null);
     this._directionsShellModule = null;
     this._dataManager = null;

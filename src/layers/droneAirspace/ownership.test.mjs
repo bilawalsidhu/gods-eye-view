@@ -15,7 +15,10 @@ const liveSet = (draw, suffix) =>
     (record) => !record.disposed && record.spec.id.endsWith(suffix),
   );
 
-function harness(source, { pick = () => null, cardHit = () => null } = {}) {
+function harness(
+  source,
+  { pick = () => null, cardHit = () => null, openContextCard } = {},
+) {
   const overlay = { entries: new Map(), visible: null };
   const owners = new Map();
   const viewer = { scene: { pick } };
@@ -23,6 +26,15 @@ function harness(source, { pick = () => null, cardHit = () => null } = {}) {
   const input = fakeInputUnderLabel(viewer);
   const clicks = {
     handler: (click) => input.click(click.position),
+    // A camera drag that returns to its start before the button lifts.
+    drag(position = { x: 10, y: 10 }) {
+      const far = { x: position.x + 120, y: position.y + 80 };
+      input.down(position);
+      input.move(far, position);
+      input.move(position, far);
+      input.up(position);
+      input.click(position);
+    },
     // Only the label's own overlay handler is left.
     get destroyed() {
       return input.input.subscriberCount() === 1 ? 1 : 0;
@@ -30,6 +42,7 @@ function harness(source, { pick = () => null, cardHit = () => null } = {}) {
   };
   const layer = createDroneAirspaceLayer({
     source,
+    openContextCard,
     overlayHost: {
       setEntries(sourceId, entries) {
         overlay.entries.set(sourceId, entries);
@@ -95,10 +108,12 @@ const row = {
 
 test('each zone polygon draws as one clamped fill with its draped boundary', async () => {
   const h = harness({
-    getSnapshot: async () => [
-      row,
-      { ...row, stableId: '400', typeCode: 'R', polygons: [[ring], [ring]] },
-    ],
+    getSnapshot: async () => ({
+      rows: [
+        row,
+        { ...row, stableId: '400', typeCode: 'R', polygons: [[ring], [ring]] },
+      ],
+    }),
   });
   assert.equal(await h.layer.update(h.viewer), true);
   const ids = [
@@ -123,9 +138,13 @@ test('each zone polygon draws as one clamped fill with its draped boundary', asy
 
 test('clicking a zone publishes its card; empty space clears it', async () => {
   let pickResult = null;
+  const contextPicks = [];
   const h = harness(
-    { getSnapshot: async () => [row] },
-    { pick: () => pickResult },
+    { getSnapshot: async () => ({ rows: [row] }) },
+    {
+      pick: () => pickResult,
+      openContextCard: (pick) => contextPicks.push(pick),
+    },
   );
   await h.layer.update(h.viewer);
   assert.equal(h.clicks.destroyed, 0, 'click handler missing');
@@ -138,6 +157,8 @@ test('clicking a zone publishes its card; empty space clears it', async () => {
   assert.equal(entries[0].id, 'drone-airspace-card:310');
   assert.equal(entries[0].title, 'PROHIBITED · P-56');
   assert.ok(entries[0].position, 'card must carry a world anchor');
+  const [zone] = h.layer.getAnalystRecords();
+  assert.deepEqual(contextPicks, [{ layerId: 'drone-airspace', id: zone.id }]);
 
   pickResult = { id: 'other-layer:aircraft-1' };
   h.clicks.handler({ position: { x: 10, y: 10 } });
@@ -150,13 +171,14 @@ test('clicking a zone publishes its card; empty space clears it', async () => {
   pickResult = null;
   h.clicks.handler({ position: { x: 10, y: 10 } });
   assert.equal(h.overlay.entries.get('drone-airspace')?.length ?? 0, 0);
+  assert.equal(contextPicks.length, 1);
 });
 
 test('a click on a mission label over the open zone card keeps it open and takes no zone beneath', async () => {
   let pickResult = null;
   let cardHitResult = null;
   const h = harness(
-    { getSnapshot: async () => [row] },
+    { getSnapshot: async () => ({ rows: [row] }) },
     { pick: () => pickResult, cardHit: () => cardHitResult },
   );
   await h.layer.update(h.viewer);
@@ -192,7 +214,7 @@ test("another layer's overlay on top keeps a click off the area", async () => {
   let pickResult = null;
   let foreignOnTop = false;
   const h = harness(
-    { getSnapshot: async () => [row] },
+    { getSnapshot: async () => ({ rows: [row] }) },
     {
       pick: () => pickResult,
       // Unfiltered: the topmost entry of any source.
@@ -247,7 +269,7 @@ test('late refresh cannot publish after disable or destroy', async () => {
     h.layer[action](h.viewer);
     assert.equal(signal.aborted, true);
     if (action === 'disable') h.layer.enable(h.viewer);
-    resolve([row]);
+    resolve({ rows: [row] });
     assert.equal(await pending, false);
     assert.equal(h.layer.getStats().count, 0);
     h.layer.destroy(h.viewer);
@@ -256,10 +278,12 @@ test('late refresh cannot publish after disable or destroy', async () => {
 
 test('the row legend names prohibited and restricted with the disclaimer', async () => {
   const h = harness({
-    getSnapshot: async () => [
-      row,
-      { ...row, stableId: '400', typeCode: 'R', type: 'Restricted' },
-    ],
+    getSnapshot: async () => ({
+      rows: [
+        row,
+        { ...row, stableId: '400', typeCode: 'R', type: 'Restricted' },
+      ],
+    }),
   });
   await h.layer.update(h.viewer);
   const legend = h.layer.getRowControls().legend;
@@ -274,8 +298,7 @@ test('a stale snapshot reads STALE, dated by its own fetch, and a fresh one clea
   const fetchedAt = Date.now() - 3 * 60 * 60 * 1000;
   let snapshot = { rows: [row], stale: true, fetchedAt };
   const h = harness({
-    getSnapshot: async () => snapshot.rows,
-    getSnapshotDetail: async () => snapshot,
+    getSnapshot: async () => snapshot,
   });
   await h.layer.update(h.viewer);
   assert.equal(h.layer.getStats().stale, true);
@@ -291,8 +314,7 @@ test('a stale snapshot reads STALE, dated by its own fetch, and a fresh one clea
 test('a failed refresh after a stale snapshot reads as the failure, not stale', async () => {
   let fail = false;
   const h = harness({
-    getSnapshot: async () => [row],
-    getSnapshotDetail: async () => {
+    getSnapshot: async () => {
       if (fail) throw new Error('FAA SUA HTTP 502');
       return { rows: [row], stale: true, fetchedAt: Date.now() - 60_000 };
     },
@@ -309,7 +331,7 @@ test('a failed refresh after a stale snapshot reads as the failure, not stale', 
 test('a boundary change alone redraws the zone; identical geometry does not', async () => {
   const moved = ring.map(([lon, lat]) => [lon + 0.5, lat]);
   let rows = [row];
-  const h = harness({ getSnapshot: async () => rows });
+  const h = harness({ getSnapshot: async () => ({ rows }) });
   await h.layer.update(h.viewer);
   const [first] = h.lines().items.values();
   rows = [{ ...row, polygons: [[ring.map((point) => [...point])]] }];
@@ -321,4 +343,21 @@ test('a boundary change alone redraws the zone; identical geometry does not', as
   assert.notEqual(redrawn, first, 'moved boundary must redraw');
   assert.notDeepEqual(redrawn.positions, first.positions);
   assert.ok(h.layer.getAnalystRecords()[0].lon > -76.6);
+});
+
+test('a camera drag ending over a zone neither selects it nor opens Context', async () => {
+  const contextPicks = [];
+  const h = harness(
+    { getSnapshot: async () => ({ rows: [row] }) },
+    {
+      pick: () => zonePick('drone-airspace:310:0'),
+      openContextCard: (pick) => contextPicks.push(pick),
+    },
+  );
+  await h.layer.update(h.viewer);
+  h.clicks.drag();
+  assert.equal(h.overlay.entries.get('drone-airspace')?.length ?? 0, 0);
+  assert.deepEqual(contextPicks, []);
+  h.clicks.handler({ position: { x: 10, y: 10 } });
+  assert.equal(contextPicks.length, 1, 'a plain click still opens Context');
 });

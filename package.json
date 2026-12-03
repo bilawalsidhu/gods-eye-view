@@ -49,10 +49,8 @@
     "opensky:import": "./scripts/opensky-import-client.sh",
     "build": "vite build",
     "build:panel": "node scripts/build-panel.mjs",
-    "build:aircraft-views": "node scripts/build-aircraft-views.mjs",
     "preview": "vite preview",
     "test": "node scripts/run-unit-tests.mjs",
-    "test:blender": "node scripts/test-blender.mjs",
     "test:perf": "node scripts/run-perf-tests.mjs",
     "test:track": "node scripts/track-regression.mjs",
     "qa:stub-boot": "node scripts/qa-stub-boot.mjs",
@@ -120,6 +118,7 @@
       "node": "./server/providers/places.js"
     },
     "./sources/places": "./src/data/placeProviderPayloads.js",
+    "./sources/nominatim-outlines": "./src/sources/nominatimOutlines.js",
     "./server/providers/space": {
       "node": "./server/providers/space.js"
     },
@@ -179,6 +178,7 @@
     "./ui/radio": "./src/ui/radio.js",
     "./ui/cctv": "./src/ui/cctv.js",
     "./ui/context": "./src/ui/context.js",
+    "./ui/context/card": "./src/ui/contextCard.js",
     "./ui/context/policy": "./src/contextModePolicy.js",
     "./ui/cockpit": "./src/ui/cockpit.js",
     "./ui/cockpit/math": "./src/cockpitMath.js",
@@ -255,6 +255,7 @@
     "./application/layers": "./src/app/constructCatalog.js",
     "./application/operations": "./src/app/operations.js",
     "./data/entity-records": "./src/data/entityRecords.js",
+    "./data/sprite-order": "./src/data/spriteOrder.js",
     "./input": "./src/input/dispatcher.js",
     "./queries/heights": "./src/queries/heights.js",
     "./data/lifecycle": "./src/data/lifecycle.js",
@@ -299,6 +300,8 @@
     "./sources/http-body": "./src/sources/httpBody.js",
     "./sources/library": "./src/library/proxy.js",
     "./sources/overpass": "./src/sources/overpass.js",
+    "./sources/osm-features": "./src/sources/osmFeatures.js",
+    "./sources/osm-feature-query": "./server/providers/overpass/osmFeatures.js",
     "./search/nominatim": "./src/search/nominatim.js",
     "./sources/nominatim": "./src/sources/nominatim.js",
     "./server/providers/transit": {
@@ -347,6 +350,7 @@
     "./render/stub/harness": "./src/render/stub/harness.js",
     "./render/motion": "./src/render/motion/iconMotion.js",
     "./render/iconSegment": "./src/data/iconSegment.js",
+    "./render/iconTrueSize": "./src/data/iconTrueSize.js",
     "./render/recession": "./src/render/recession.js",
     "./render/modelParts": "./src/render/modelParts.js",
     "./render/windStreamlines": "./src/layers/wind/streamlines.js",

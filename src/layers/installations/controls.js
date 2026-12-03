@@ -1,4 +1,5 @@
 import { installationFeedback } from '../../data/installationFeedback.js';
+import { installationClassLabel, installationTitle } from './classLabel.js';
 import {
   LAYER_ID,
   DISTANCE_PREFILTER_MARGIN_M,
@@ -9,6 +10,8 @@ import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { surfaceDistance } from '../../geo/geodesic.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { cameraOf } from '../../render/rendererOf.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { approximateSurfaceDistanceM } from './model.js';
 
 export function createControls({
   state: layerState,
@@ -17,6 +20,28 @@ export function createControls({
   source,
   overlayHost,
 }) {
+  async function searchNearbyFromRow() {
+    if (
+      layerState.nearbySearchBusy ||
+      !layerState.enabled ||
+      layerState.contextAnchor
+    )
+      return;
+    layerState.nearbySearchBusy = true;
+    layerState.panel?.invalidate();
+    try {
+      await methods.searchNearby();
+    } catch (error) {
+      console.warn('[Installations] nearby search failed:', error);
+    } finally {
+      layerState.nearbySearchBusy = false;
+      layerState.panel?.invalidate();
+    }
+  }
+
+  const detectResult = [];
+  const detectPool = [];
+
   const methods = {
     id: LAYER_ID,
 
@@ -28,16 +53,37 @@ export function createControls({
 
     updateInterval: 0,
 
-    statsRefreshInterval: 1000,
-
     visitNamedMarkers(visitor) {
       parts.namedMarkers.visit(visitor);
     },
 
     /** Request a one-shot Google Maps Places search around the current map view. */
     searchNearby() {
-      layerState.googleSearchRequested = true;
-      return parts.ingestion.loadInstallations();
+      if (!layerState.enabled || layerState.contextAnchor) return;
+      return parts.ingestion.loadInstallations({ searchPlaces: true });
+    },
+
+    /**
+     * The Data Layers row offers the one-shot nearby search while the layer
+     * is on. One search runs at a time; the row repaints when it settles.
+     */
+    getRowControls() {
+      if (!layerState.enabled) return null;
+      return {
+        chips: [
+          {
+            id: 'search-nearby',
+            label: t('Search nearby sites'),
+            title: t('Search for mapped sites around the current view'),
+            icon: 'travel_explore',
+            action: true,
+            disabled: Boolean(
+              layerState.nearbySearchBusy || layerState.contextAnchor,
+            ),
+            onClick: () => void searchNearbyFromRow(),
+          },
+        ],
+      };
     },
 
     /**
@@ -77,12 +123,13 @@ export function createControls({
       if (!next) {
         if (!previous) return false;
         layerState.contextAnchor = null;
+        layerState.panel?.invalidate();
         parts.viewport.scheduleLoad();
         return true;
       }
       if (
         previous &&
-        parts.model.approximateSurfaceDistanceM(
+        approximateSurfaceDistanceM(
           toRadians(previous.latitude),
           toRadians(previous.longitude),
           next.latitude,
@@ -91,6 +138,7 @@ export function createControls({
       )
         return false;
       layerState.contextAnchor = next;
+      if (!previous) layerState.panel?.invalidate();
       parts.viewport.scheduleLoad();
       return true;
     },
@@ -107,7 +155,7 @@ export function createControls({
       for (const record of layerState.records) {
         if (record.kind !== 'installation') continue;
         if (
-          parts.model.approximateSurfaceDistanceM(
+          approximateSurfaceDistanceM(
             centerCartographic.lat,
             centerCartographic.lon,
             record.latitude,
@@ -135,7 +183,7 @@ export function createControls({
       nearby.sort((a, b) => a.distanceM - b.distanceM);
       return nearby.slice(
         0,
-        Number.isFinite(maxCount) ? Math.max(1, Math.floor(maxCount)) : 50,
+        analystRecordLimit(maxCount, { fallback: 50, min: 1 }),
       );
     },
 
@@ -213,11 +261,11 @@ export function createControls({
       if (!parts.selection.selectRecord(record.id)) return false;
       cameraOf(layerState.viewer).flyToBounds(
         {
-          center: {
-            lon: record.longitude,
-            lat: record.latitude,
-            height: parts.rendering.installationSurfaceHeightM(record),
-          },
+          center: fromDegrees(
+            record.longitude,
+            record.latitude,
+            parts.rendering.installationSurfaceHeightM(record),
+          ),
           radius: 18000,
         },
         { durationS: 1.4 },
@@ -252,6 +300,61 @@ export function createControls({
         });
       }
       return result;
+    },
+
+    /**
+     * Detection-overlay seam: exposes visible named installations as pooled
+     * site fixtures (`type: 'SITE'`, `tier: 'site'`) coordinated with
+     * `military-installations` overlay cards so brackets never double-label.
+     * @param {{maxCount?: number}} [options]
+     * @returns {Array<object>}
+     */
+    getDetectableObjects(options = {}) {
+      detectResult.length = 0;
+      if (!layerState.enabled || !parts.namedMarkers?.visit) {
+        return detectResult;
+      }
+      const maxCount = Number.isFinite(options.maxCount)
+        ? Math.max(1, Math.floor(options.maxCount))
+        : 400;
+      parts.namedMarkers.visit((recordId, point) => {
+        if (detectResult.length >= maxCount) return;
+        if (!point?.position || point.show === false) return;
+        const record = layerState.recordById.get(recordId);
+        const shortName = record
+          ? installationTitle(record.name)
+          : String(recordId);
+        const metric = record?.class
+          ? installationClassLabel(record.class)
+          : '';
+        const slot = detectResult.length;
+        let obj = detectPool[slot];
+        if (!obj) {
+          obj = {
+            sourceId: '',
+            position: null,
+            id: '',
+            metric: '',
+            type: 'SITE',
+            tier: 'site',
+            cardSourceId: LAYER_ID,
+            cardEntryId: '',
+            skipLabel: false,
+          };
+          detectPool[slot] = obj;
+        }
+        obj.sourceId = String(recordId);
+        obj.position = point.position;
+        obj.id = shortName;
+        obj.metric = metric;
+        obj.type = 'SITE';
+        obj.tier = 'site';
+        obj.cardSourceId = LAYER_ID;
+        obj.cardEntryId = String(recordId);
+        obj.skipLabel = recordId === layerState.selectedId;
+        detectResult.push(obj);
+      });
+      return detectResult;
     },
 
     getStats() {

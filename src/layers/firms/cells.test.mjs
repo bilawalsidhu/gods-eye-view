@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
-import { createFirmsHeatmapLayer } from '../../data/firmsHeatmap.js';
+import { createFirmsHeatmapLayer } from '../../testSupport/firmsLayer.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
@@ -163,7 +163,7 @@ test('far out, one heatmap is draped through the globe port and the markers unde
   try {
     h.layer.init(h.viewer);
     await h.layer.enable(h.viewer);
-    assert.equal(h.cells().items.size, 0, 'no heat rectangles any more');
+    assert.equal(h.cells(), undefined, 'no heat rectangles any more');
     const [heat] = h.globe.imagery.list();
     assert.equal(h.globe.imagery.list().length, 1);
     assert.equal(heat.spec.kind, 'single-image');
@@ -203,8 +203,8 @@ for (const sceneFromViewer of [false, true]) {
       const [heat] = h.globe.imagery.list();
       assert.equal(heat.alpha, 1);
       assert.equal(h.icons().show, false);
-      // Half way through the hand-off (3,600 to 5,400 km): both show.
-      moveTo(h, 4_500_000);
+      // Half way through the hand-off (2,500 to 5,000 km): both show.
+      moveTo(h, 3_750_000);
       assert.equal(heat.alpha, 0.5);
       assert.equal(h.icons().show, true);
       assert.equal([...h.icons().items.values()][0].alpha, 0.5);

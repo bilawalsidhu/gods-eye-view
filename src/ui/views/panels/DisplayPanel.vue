@@ -6,7 +6,6 @@ import { vPanelState } from '../../rail/panelState.js';
 import { vClassToggle } from '../../rail/classToggle.js';
 import PanelCollapseButton from '../../rail/PanelCollapseButton.vue';
 import UiPanelEdge from '../../kit/UiPanelEdge.vue';
-import { availableTabs, tabTarget } from '../../contextLayerTabs.js';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import UiSlider from '../../kit/UiSlider.js';
 import { useDisplayStore } from '../../stores/display.js';
@@ -15,6 +14,7 @@ import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import UiSelect from '../../kit/UiSelect.js';
 import { StyleParameterRows } from '../../styleParameters.js';
+import { canonicalizeDensity } from '../../../data/detectionPolicy.js';
 import VisualPresets from './VisualPresets.vue';
 
 // The Display panel. VisualSettings presents the HUD, Sonar, Scope,
@@ -23,11 +23,9 @@ import VisualPresets from './VisualPresets.vue';
 // Draw and Import live in UTILITIES (LayerPanelsView).
 const display = useDisplayStore();
 const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate } = storeToRefs(display);
-// Cockpit takes these controls first; otherwise, while a layer they act on is
-// on, they move into that layer's tab in Context.
-const inContext = (id) => availableTabs.value.some((tab) => tab.id === id);
-const detectionTarget = computed(() => cockpitPortal.value?.detection ?? (inContext('labels') ? tabTarget('labels') : null));
-const modelsTarget = computed(() => cockpitPortal.value?.models3d ?? (inContext('aircraft') ? tabTarget('aircraft') : null));
+// Cockpit borrows these controls while it is open; otherwise they stay here.
+const detectionTarget = computed(() => cockpitPortal.value?.detection ?? null);
+const modelsTarget = computed(() => cockpitPortal.value?.models3d ?? null);
 // A control's change goes to its owner (DisplayBindings).
 const act = (name, ...args) => display.act(name, ...args);
 const pct = (value) => `${value}%`;
@@ -44,7 +42,15 @@ const sonar = computed(() => view.value?.sonar ?? null);
 const sonarOn = computed(() => sonar.value?.enabled ?? false);
 const detection = computed(() => view.value?.detection ?? null);
 const detectButton = computed(() => detection.value?.button ?? null);
-const allocation = computed(() => detection.value?.allocation ?? 'ELASTIC');
+const allocation = computed(() => detection.value?.allocation ?? 'WEIGHTED');
+const densityStopText = (value) => {
+  const stop = canonicalizeDensity(value);
+  if (stop === 0) return t('Min');
+  if (stop === 25) return t('Sparse');
+  if (stop === 50) return t('Balanced');
+  if (stop === 75) return t('Dense');
+  return t('Max');
+};
 const scopeOn = computed(() => view.value?.scope.enabled ?? true);
 const scopeFeather = computed(() => view.value?.scope.featherPct ?? 100);
 const scopeOpacity = computed(() => view.value?.scope.opacityPct ?? 100);
@@ -68,8 +74,24 @@ const modelsOptions = computed(() => [
   { value: 'all', label: t('All'), attrs: { id: 'models3d-mode-all', 'data-mode': 'all' } },
 ]);
 const allocationOptions = computed(() => [
-  { value: 'ELASTIC', label: t('Elastic'), attrs: { id: 'detection-allocation-elastic', 'data-allocation': 'ELASTIC' } },
-  { value: 'WEIGHTED', label: t('Weighted'), attrs: { id: 'detection-allocation-weighted', 'data-allocation': 'WEIGHTED' } },
+  {
+    value: 'ELASTIC',
+    label: t('Elastic'),
+    attrs: {
+      id: 'detection-allocation-elastic',
+      'data-allocation': 'ELASTIC',
+      title: t('Every layer gets an equal share of boxes and labels'),
+    },
+  },
+  {
+    value: 'WEIGHTED',
+    label: t('Weighted'),
+    attrs: {
+      id: 'detection-allocation-weighted',
+      'data-allocation': 'WEIGHTED',
+      title: t('Layers that matter most at this altitude get more'),
+    },
+  },
 ]);
 </script>
 
@@ -97,6 +119,15 @@ const allocationOptions = computed(() => [
       <UiSelect id="hud-layout-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.variant ?? 'tactical'" @update:model-value="act('setHudLayout', $event)" :aria-label="t('HUD layout')">
         <option value="tactical">{{ t('Tactical') }}</option>
         <option value="minimal">{{ t('Minimal') }}</option>
+      </UiSelect>
+    </div>
+    <div class="pp-slider-row" :class="{ visible: hud?.visible && (hud?.variant ?? 'tactical') === 'tactical' }" id="hud-style-row">
+      <span class="pp-slider-mini-label">{{ t('Style') }}</span>
+      <UiSelect id="hud-style-select" class="pp-select gev-field gev-field--compact" :model-value="hud?.style ?? 'dual-reg'" @update:model-value="act('setHudStyle', $event)" :aria-label="t('HUD style')">
+        <option value="dual-reg">{{ t('Dual Reg') }}</option>
+        <option value="vault">{{ t('Vault') }}</option>
+        <option value="dual-bezel">{{ t('Dual Bezel') }}</option>
+        <option value="classic">{{ t('Classic') }}</option>
       </UiSelect>
     </div>
     <div class="pp-slider-row cyber-sonar-control cyber-sonar-toggle-row" :class="{ visible: hud?.visible }" id="cyber-sonar-row">
@@ -139,12 +170,12 @@ const allocationOptions = computed(() => [
     </UiButton>
     <div class="pp-slider-row detection-slider-row" :class="{ visible: detection?.rowsVisible }" id="detection-slider-row">
       <label class="pp-slider-mini-label" for="detection-density-slider">{{ t('Density') }}</label>
-      <UiSlider class="pp-slider" id="detection-density-slider" @update:model-value="act('setDensity', $event)" min="0" max="100" step="25" :model-value="detection?.densityPct ?? 50" :aria-label="t('Detection label density')" />
+      <UiSlider class="pp-slider" id="detection-density-slider" @update:model-value="act('setDensity', $event)" min="0" max="100" step="25" :model-value="detection?.densityPct ?? 50" :aria-label="t('Detection density')" :aria-valuetext="densityStopText(detection?.densityPct ?? 50)" :title="t('How many contacts get a box, and how many of those get a label')" />
       <span class="pp-slider-value" id="detection-density-value">{{ pct(detection?.densityPct ?? 50) }}</span>
     </div>
     <div class="pp-slider-row detection-allocation-row" :class="{ visible: detection?.rowsVisible }" id="detection-allocation-row">
       <span class="pp-slider-mini-label">{{ t('Allocation') }}</span>
-      <UiSegmented class="pp-mode-seg detection-allocation-seg" item-class="pp-mode-btn" keyboard="none" :label="t('Detection label allocation')" :options="allocationOptions" :model-value="allocation" @update:model-value="act('setAllocation', $event)" />
+      <UiSegmented class="pp-mode-seg detection-allocation-seg" item-class="pp-mode-btn" keyboard="none" :label="t('Detection allocation')" :options="allocationOptions" :model-value="allocation" @update:model-value="act('setAllocation', $event)" />
     </div>
     <div class="pp-slider-row detection-fade-row" :class="{ visible: detection?.rowsVisible }" id="detection-fade-row">
       <label class="pp-slider-mini-label" for="detection-fade-slider">{{ t('Fade') }}</label>
@@ -179,7 +210,7 @@ const allocationOptions = computed(() => [
       <span class="pp-icon">&#x2708;</span>
       <span class="pp-label">3D</span>
     </UiButton>
-    <div class="pp-slider-row" :class="{ visible: models3d?.rowVisible ?? true }" id="models3d-mode-row">
+    <div class="pp-slider-row" :class="{ visible: models3dOn }" id="models3d-mode-row">
       <span class="pp-slider-mini-label">{{ t('Models') }}</span>
       <UiSegmented class="pp-mode-seg" item-class="pp-mode-btn" keyboard="none" :label="t('3D model coverage')" :options="modelsOptions" :model-value="modelsMode" @update:model-value="act('setModelsMode', $event)" />
     </div>

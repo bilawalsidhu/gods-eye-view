@@ -6,10 +6,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
   atEndOfTick,
-  billboardCollectionOf,
   billboardLoadError,
   cameraFlightActive,
-  closeRenderLoopLatch,
   commandExtents,
   creditDisplayContents,
   customShaderTexture,
@@ -22,6 +20,7 @@ import {
   pickOffscreenView,
   renderPending,
   trimGlobeTiles,
+  unloadFailedTiles,
   updateCameraChanged,
   webglContext,
 } from './internals.js';
@@ -44,7 +43,6 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_picking'],
     [ENGINE, 'Scene/Picking.js', '_pickOffscreenView'],
     [ENGINE, 'Scene/View.js', '_commandExtents'],
-    [ENGINE, 'Scene/Billboard.js', '_billboardCollection'],
     [ENGINE, 'Widget/CesiumWidget.js', '_renderLoopRunning'],
     [ENGINE, 'Core/Event.js', '_listeners'],
     [ENGINE, 'Core/Event.js', '_toAdd'],
@@ -70,7 +68,10 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/CreditDisplay.js', '_staticCredits'],
     [ENGINE, 'Scene/CreditDisplay.js', '_currentFrameCredits'],
     [ENGINE, 'Scene/CreditDisplay.js', '_currentCesiumCredit'],
+    [ENGINE, 'Scene/Scene.js', '_globeHeight'],
+    [ENGINE, 'Scene/Scene.js', '_globeHeightDirty'],
     [ENGINE, 'Scene/Material.js', '_textures'],
+    [ENGINE, 'Scene/Cesium3DTile.js', '_contentState'],
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
   ];
   const missing = fields.filter(
@@ -97,6 +98,10 @@ test('every private field the app reaches is still declared by the installed Ces
     /\nTaskProcessor\.taskCompletedEvent = /,
   );
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
+  assert.match(
+    read('Scene/Cesium3DTileContentState.js'),
+    /UNLOADED: 0,[\s\S]*FAILED: 5,/,
+  );
   // A material takes a texture handed to a uniform only as it updates,
   // destroying the one it held: one handed over and replaced first is
   // no one's (`materialTexture`, draw.js's `dropPendingTexture`).
@@ -139,15 +144,6 @@ test('the helpers read and write exactly those fields', () => {
   );
   assert.equal(commandExtents(view), view._commandExtents);
   assert.deepEqual(commandExtents(undefined), []);
-  const collection = {};
-  assert.equal(
-    billboardCollectionOf({ _billboardCollection: collection }),
-    collection,
-  );
-  const widget = { _renderLoopRunning: true };
-  closeRenderLoopLatch({ _cesiumWidget: widget });
-  assert.equal(widget._renderLoopRunning, false);
-  closeRenderLoopLatch({});
   assert.equal(renderPending({}), false);
   assert.equal(renderPending({ _renderRequested: true }), true);
   assert.equal(renderPending({ _hdrDirty: true }), true);
@@ -247,7 +243,7 @@ test('private Cesium fields are reached only through internals.js', () => {
   const sources = walk(path.join(ROOT, 'src'), (name) =>
     /\.(js|vue)$/.test(name),
   )
-    .map((file) => path.relative(ROOT, file))
+    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
     .filter((file) => file !== INTERNALS)
     .map((file) => [
       file,
@@ -308,4 +304,22 @@ test('globeTilesDrawn reads the tiles the globe last drew', () => {
   const tiles = [{}];
   assert.equal(globeTilesDrawn({ _surface: { _tilesToRender: tiles } }), tiles);
   assert.deepEqual(globeTilesDrawn(undefined), []);
+});
+
+test('unloadFailedTiles puts only tiles that failed without content back to unloaded, at any depth', () => {
+  const tile = (_contentState, ...children) => ({ _contentState, children });
+  const deep = tile(5);
+  const ready = tile(3, deep);
+  const failed = tile(5);
+  const loading = tile(1);
+  // Its content was downloaded, and failed as Cesium processed it.
+  const unprocessed = Object.assign(tile(5), { content: {} });
+  const root = tile(3, ready, failed, loading, unprocessed);
+  assert.equal(unloadFailedTiles({ root }), 2);
+  assert.deepEqual(
+    [root, ready, deep, failed, loading, unprocessed].map(
+      (t) => t._contentState,
+    ),
+    [3, 3, 0, 0, 1, 5],
+  );
 });

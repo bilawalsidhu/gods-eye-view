@@ -6,10 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import {
-  createFirmsHeatmapLayer,
   applyFirmsOverlayPolicy,
+  createFirmsHeatmapLayer,
   buildCellCard,
-} from './firmsHeatmap.js';
+} from '../testSupport/firmsLayer.mjs';
 import { fireDetectionKey } from './firmsLabels.js';
 import {
   isUnderOtherCard,
@@ -22,8 +22,6 @@ import { setLocale } from '../i18n/index.js';
 import { shownEntityLabel } from '../voice/speech.js';
 import { WORLD_FOCUS_REQUEST_EVENT } from '../worldFocus.js';
 import { readLayerSource } from '../testSupport/readLayerSource.mjs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
@@ -34,8 +32,7 @@ import { registerStyleStages } from '../styles/styleStages.js';
 import { sensorPickPosition } from '../input/sensorPick.js';
 
 const LAYER_SOURCE = readLayerSource(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), 'firmsHeatmap.js'),
-  'utf8',
+  new URL('../layers/firms/ingestion.js', import.meta.url),
 );
 
 function makeFire(overrides = {}) {
@@ -318,10 +315,11 @@ test('an aggregated cell card is never actionable — it is not one fire', () =>
 test('far-side detections cannot consume the bounded ambient-card cohort', () => {
   const front = makeFire({ index: 1, lat: 30.51, lon: -98.21, frp: 100 });
   const rear = makeFire({ index: 2, lat: -30.51, lon: 81.79, frp: 1000 });
+  // Stay below the 3,000 km orbital-quiet band while keeping rear antipodal.
   const cameraPosition = Cesium.Cartesian3.fromDegrees(
     front.lon,
     front.lat,
-    10_000_000,
+    2_000_000,
   );
   const h = harness({ fires: [rear, front], cameraPosition });
   try {
@@ -804,8 +802,11 @@ test('far zoom drapes one heatmap and the hand-off cross-fades it with the marke
     assert.equal(added.length, 1, 'one heat imagery layer');
     assert.equal(added[0].show, true);
     assert.equal(added[0].alpha, 1);
-    assert.equal(h.layer._entityCountForTest(), 0, 'no rectangle entities');
-    assert.ok(h.published.length > 0, 'the far band still paints cards');
+    assert.equal(
+      h.published.length,
+      0,
+      'orbital quiet suppresses ambient cards above 3,000 km',
+    );
     assert.equal(
       markers().items.size,
       2,
@@ -827,9 +828,13 @@ test('far zoom drapes one heatmap and the hand-off cross-fades it with the marke
     assert.equal(added[0].alpha, 0, 'faded out under the markers');
     assert.equal(markers().show, true);
     assert.equal(glow(0).alpha, 1);
+    assert.ok(
+      h.published.length > 0,
+      'descending below orbital quiet restores ambient cards',
+    );
 
     // Mid hand-off both are drawn, half each, in either band.
-    setHeight(4_500_000);
+    setHeight(3_750_000);
     h.layer._applyHandoffFadeForTest();
     assert.equal(added[0].alpha, 0.5);
     assert.equal(markers().show, true);
@@ -971,7 +976,7 @@ test('the stand-in is asked where a marker is picked: the click as the sensor st
   const asked = [];
   const h = harness({ fires: [fire] });
   try {
-    registerStyleStages(h.viewer.scene, {
+    registerStyleStages(h.viewer, {
       surveillance: {
         enabled: true,
         uniforms: { intensity: 1, pixelation: 4 },
@@ -985,7 +990,7 @@ test('the stand-in is asked where a marker is picked: the click as the sensor st
     });
     h.click();
     const expected = sensorPickPosition(
-      h.viewer.scene,
+      h.viewer,
       { x: 400, y: 300 },
       h.viewer.scene.canvas,
     );

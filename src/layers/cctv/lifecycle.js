@@ -1,5 +1,6 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { distance, dot } from '../../geo/vector.js';
+import { greatCircleKm } from '../../geoDistance.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
 import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
@@ -37,7 +38,7 @@ export function createLifecycle({
 
   /**
    * The settled-view pass: thin the icons, queue the newly visible geometry,
-   * reselect cards, and tell subscribers (the camera picker) when the shown
+   * reselect cards, and tell subscribers when the shown
    * set changed since they were last told, including by motion passes.
    */
   function settleView() {
@@ -163,6 +164,12 @@ export function createLifecycle({
       // reruns on an interval until it does.
       layerState._moveStartListener = viewCamera.on('moveStart', () => {
         layerState._cameraMoving = true;
+        // Release any hover-pinned camera card as soon as the camera moves so
+        // it never rides across the map or up into high-altitude views.
+        if (layerState._hoverCardId) {
+          parts.hover?.clearHoverCard?.();
+          parts.cards?.pushAmbientCardEntries?.();
+        }
         // enable() starts it for a move already under way.
         if (layerState._enabled) startViewMotionTimer();
       });
@@ -195,10 +202,10 @@ export function createLifecycle({
     for (const record of layerState._records || [])
       if (record) record.probeToken = (record.probeToken || 0) + 1;
     layerState._records = [];
+    layerState._catalogLoaded = false;
     layerState._recordById = new Map();
+    layerState._cameraWalk = null;
     layerState._viewRecords = [];
-    layerState._pickerRecords = [];
-    layerState._cameraIndexCache = null;
     layerState._coverageVisibleIds = new Set();
     layerState._neighborCountCache = null;
     layerState._coverageCohort = null;
@@ -212,7 +219,7 @@ export function createLifecycle({
     layerState._lastError = null;
     layerState._lastFocusStyleAt = 0;
     layerState._activeFocusStyleCount = 0;
-    // Task 5: the applied-regime tracker is record-set-scoped — a fresh init
+    // The applied-regime tracker is record-set-scoped — a fresh init
     // recomputes it against the then-current scene.
     layerState._lastAppliedRegime = null;
   }
@@ -223,7 +230,8 @@ export function createLifecycle({
      * handling, and performs initial health sync. Coverage entities stay lazy.
      * @param {object} viewer - The viewer.
      */
-    async init(viewer) {
+    async init(viewer, { panel = null } = {}) {
+      layerState._panel = panel;
       layerState._sourceAbort?.abort();
       const sourceAbort = new AbortController();
       layerState._sourceAbort = sourceAbort;
@@ -250,9 +258,9 @@ export function createLifecycle({
         ? catalogFromSources
         : parts.catalog.seedCatalog();
 
-      // Viewshed color identity (design §3a): golden-angle hue over the
-      // id-SORTED catalog index — deterministic across sessions for a stable
-      // catalog, maximally separated for neighboring cameras.
+      // Viewshed color identity: golden-angle hue over the id-SORTED catalog
+      // index — deterministic across sessions for a stable catalog, maximally
+      // separated for neighboring cameras.
       const hueIndexById = new Map(
         catalog
           .map((camera) => camera.id)
@@ -280,13 +288,13 @@ export function createLifecycle({
         parts.model.ensureCameraPose(camera);
       }
 
-      // Task 5 (height-datum fix): batch ALL camera coords through the Re:Earth
-      // ellipsoidal ground-prior resolver (network-cached — NOT a scene query;
-      // the catalog's orthometric groundElevationM feeds the geoid fallback
-      // chain). Bounded wait: a warm proxy cache resolves in milliseconds, so
-      // records are normally built WITH their prior (correct first paint in
-      // every regime); a cold/slow upstream loses the race and the batch
-      // applies post-hoc via applyLateGroundPriors instead of hanging init.
+      // Batch ALL camera coords through the Re:Earth ellipsoidal ground-prior
+      // resolver (network-cached — NOT a scene query; the catalog's orthometric
+      // groundElevationM feeds the geoid fallback chain). Bounded wait: a warm
+      // proxy cache resolves in milliseconds, so records are normally built
+      // WITH their prior (correct first paint in every regime); a cold/slow
+      // upstream loses the race and the batch applies post-hoc via
+      // applyLateGroundPriors instead of hanging init.
       const priorsPromise = parts.ground.resolveGroundPriors(catalog);
       const priors = await Promise.race([
         priorsPromise,
@@ -320,7 +328,7 @@ export function createLifecycle({
           position,
           coverageEntities: [],
           projection: null,
-          // Task 5 (height-datum fix): regime-aware ground resolution state.
+          // Regime-aware ground resolution state.
           //   groundPrior — { ellipsoid, source } from the Re:Earth batch, or
           //     drawn-terrain with its read conditions for an unanswered camera.
           //   groundResolved  — PER-REGIME one-shot latch (regime key →
@@ -332,7 +340,7 @@ export function createLifecycle({
           //   groundSamples   — PER-REGIME resolved ground (regime key →
           //     metres): the accepted one-shot scene sample in google-3d, the
           //     mirrored prior in terrain-globe. Kept across re-arms as the
-          //     "has ever resolved" memory for the B9c mid-stream guard.
+          //     "has ever resolved" memory for the mid-stream guard.
           //   frustumPositions — cached Cartesians for pure recomputes (so
           //     plane placement never re-derives geometry it already has).
           groundPrior,
@@ -340,13 +348,13 @@ export function createLifecycle({
           groundSamples: {},
           frustumGeometry: null,
           frustumPositions: null,
-          // §9.1 activation obstruction probe result: effective-range clamp so
+          // Activation obstruction probe result: effective-range clamp so
           // the far-cap plane never clips into the tiles. Null = unclamped.
           // Reset + re-probed on every activation; cleared when the user takes
           // the range slider (slider overrides the clamp).
           probeClampRangeM: null,
-          // Viewshed (design §3a/§3b): per-camera color identity + the volume
-          // primitive handle (exists only in viewshed mode for the visible set).
+          // Viewshed: per-camera color identity + the volume primitive handle
+          // (exists only in viewshed mode for the visible set).
           viewshedColors: viewshedColors(
             cameraHue(hueIndexById.get(camera.id) ?? 0),
           ),
@@ -359,10 +367,11 @@ export function createLifecycle({
       }
 
       layerState._count = layerState._records.length;
+      layerState._catalogLoaded = true;
       // No camera is picked here: enable() opens on the one nearest the
       // viewer, unless restored params selected one first.
 
-      // Task 5: if the prior batch lost init's bounded race, apply it post-hoc
+      // If the prior batch lost init's bounded race, apply it post-hoc
       // when it lands (pure recomputes — applyLateGroundPriors guards against
       // a torn-down/re-inited catalog).
       if (!priors) {
@@ -374,11 +383,9 @@ export function createLifecycle({
           .catch(() => {});
       }
 
-      // Task 5: track the surface regime the initial geometry was computed for
-      // and listen for map-stack changes (main.js re-dispatches
-      // MapStackController.onChange as this CustomEvent). The handler compares
-      // regimes itself, so 'switching'/'error' emissions and same-regime stack
-      // swaps (bing→osm) no-op.
+      // Track the surface regime used for initial geometry. src/app/scene.js
+      // dispatches this CustomEvent when the map stack changes. The handler
+      // ignores switching, error and same-regime emissions.
       layerState._lastAppliedRegime = parts.ground.currentSurfaceRegime();
       if (!layerState._mapStackListener && typeof window !== 'undefined') {
         layerState._mapStackListener = () =>
@@ -389,9 +396,8 @@ export function createLifecycle({
         );
       }
 
-      // Field-test fix (2026-07-06): horizon-cull on camera settle (pairs with
-      // the icons' always-on-top drawing) + one initial pass so the
-      // first paint is already culled.
+      // Horizon-cull on camera settle (pairs with the icons' always-on-top
+      // drawing) + one initial pass so the first paint is already culled.
       attachViewListeners();
       // A resize or rotation changes what is on screen without moving the
       // camera.
@@ -493,14 +499,8 @@ export function createLifecycle({
      */
     enable() {
       layerState._enabled = true;
-      if (
-        layerState._records.some(
-          (record) => record.camera.cityId === 'warendorf',
-        )
-      )
-        services.credits?.showOsmCredit?.(layerState._viewer, 'cctv');
       layerState._lastUpdate = Date.now();
-      // Pick-ownership (H2): camera icons use the camera id directly;
+      // Pick-ownership: camera icons use the camera id directly;
       // coverage polyline entities use `cctv-<cameraId>-<role>` entity ids.
       registerPickOwner('cctv', (pickedId) =>
         ownsCctvPick(pickedId, layerState._recordById, GIZMO_ID_PREFIX),
@@ -539,7 +539,6 @@ export function createLifecycle({
 
     /** Disables the layer: hides entities, stops the projection loop and load queue. */
     disable() {
-      services.credits?.hideOsmCredit?.(layerState._viewer, 'cctv');
       layerState._enabled = false;
       unregisterPickOwner('cctv');
       unregisterClickClaim?.('cctv');
@@ -552,14 +551,12 @@ export function createLifecycle({
       parts.projection.stopProjectionLoop();
       parts.geometryQueue.stopGeometryLoadQueue();
       stopViewMotionTimer();
-      // Ambient cards tear down COMPLETELY on disable (owner design point 6):
+      // Ambient cards tear down COMPLETELY on disable:
       // source entries, pacer timer, in-flight handlers, and caches.
       parts.cards.teardownAmbientCards();
       parts.rendering.hideCctvVisuals();
       // Nothing is in view while the layer is off.
       layerState._viewRecords = [];
-      layerState._pickerRecords = [];
-      layerState._cameraIndexCache = null;
       parts.presentation.notifyListeners();
     },
 
@@ -569,7 +566,7 @@ export function createLifecycle({
      * releases what init attached, whichever viewer it is handed.
      */
     destroy() {
-      services.credits?.hideOsmCredit?.(layerState._viewer, 'cctv');
+      layerState._panel = null;
       layerState._sourceAbort?.abort();
       if (typeof document !== 'undefined')
         document.removeEventListener(
@@ -615,10 +612,41 @@ export function createLifecycle({
     },
   };
 
+  /**
+   * Whether the loaded camera catalog has any camera within `radiusKm` of
+   * `(lat, lon)`. Returns `null` while the catalog has not loaded yet.
+   *
+   * @param {number} lat
+   * @param {number} lon
+   * @param {number} [radiusKm=25]
+   * @returns {boolean|null}
+   */
+  function hasCamerasNear(lat, lon, radiusKm = 25) {
+    if (!layerState._catalogLoaded) return null;
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      !Number.isFinite(radiusKm) ||
+      radiusKm < 0
+    )
+      return false;
+    const latMargin = radiusKm / 111 + 0.1;
+    const point = { lat, lon };
+    for (const record of layerState._records) {
+      const cam = record?.camera;
+      if (!cam || !Number.isFinite(cam.lat) || !Number.isFinite(cam.lon))
+        continue;
+      if (Math.abs(cam.lat - lat) > latMargin) continue;
+      if (greatCircleKm(point, { lat: cam.lat, lon: cam.lon }) <= radiusKm)
+        return true;
+    }
+    return false;
+  }
+
   return {
-    clearRuntimeState,
     attachViewListeners,
     detachViewListeners,
+    hasCamerasNear,
     methods,
   };
 }
