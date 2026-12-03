@@ -8,7 +8,7 @@ import {
   applyDisplayCourse,
   displacementPlausible,
   drawnVehicle,
-  noteStop,
+  noteReport,
 } from './transitMovement.js';
 import { buildTransitSelectionCopy } from '../layers/transit/policy.js';
 import { sampleAt } from './contactPlayback.js';
@@ -291,17 +291,18 @@ test('a placed vehicle’s parts follow how fast it is drawn, not the speed it r
   assert.equal(drawnVehicle(e).speedMps, 7);
 });
 test('a vehicle is at a stop where it reported stopping, once it is drawn there', () => {
-  const at = (lat) => ({ sample: { lat, lon: 0 }, stops: e.stops });
   const e = {};
-  noteStop(e, { status: 'IN_TRANSIT_TO', lat: 0, lon: 0 });
-  assert.equal(e.stops, undefined);
-  noteStop(e, { status: 'STOPPED_AT', lat: 0.01, lon: 0 });
-  noteStop(e, { status: 'STOPPED_AT', lat: 0.01, lon: 0 });
-  noteStop(e, { status: 'IN_TRANSIT_TO', lat: 0.02, lon: 0 });
-  assert.equal(e.stops.length, 1);
-  assert.equal(drawnVehicle(at(0.005)).atStop, false);
-  assert.equal(drawnVehicle(at(0.0101)).atStop, true);
-  for (const lat of [0.03, 0.04, 0.05])
-    noteStop(e, { status: 'STOPPED_AT', lat, lon: 0 });
-  assert.equal(drawnVehicle(at(0.01)).atStop, false, 'long since left');
+  const at = (lat) => drawnVehicle({ ...e, sample: { lat, lon: 0 } }).atStop;
+  const note = (status, lat) => noteReport(e, { status, lat, lon: 0 });
+  assert.equal(at(0), false, 'nothing reported');
+  note('IN_TRANSIT_TO', 0);
+  note('STOPPED_AT', 0.01);
+  note('IN_TRANSIT_TO', 0.01);
+  note('IN_TRANSIT_TO', 0.01018);
+  assert.equal(at(0), false);
+  assert.equal(at(0.005), false);
+  assert.equal(at(0.00995), true);
+  assert.equal(at(0.01018), false, 'a red light 20 m past it');
+  for (let n = 0; n < 24; n++) note('IN_TRANSIT_TO', 0.02 + n / 100);
+  assert.equal(at(0.01), false, 'long since left');
 });

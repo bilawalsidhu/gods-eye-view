@@ -23,7 +23,7 @@ import {
 import {
   attachFloorToPlace,
   initializePlayback,
-  noteStop,
+  noteReport,
   recordFix,
   updatePlayback,
   syncPlayback,
@@ -349,7 +349,7 @@ export function createIngestion({ state, services, parts, source }) {
         if (entry.courseDeg !== null) state._rotationDirty = true;
       }
       entry.record = record;
-      noteStop(entry, record);
+      noteReport(entry, record);
       entry.fetchedAt = fetchedAt;
       entry.pollSeq = pollSeq;
       seen += 1;

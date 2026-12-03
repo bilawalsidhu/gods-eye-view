@@ -6,7 +6,7 @@ import {
 import { createRailPathPack } from '../../data/railPaths.js';
 import {
   initializePlayback,
-  noteStop,
+  noteReport,
   recordFix,
   syncPlayback,
   updatePlayback,
@@ -373,7 +373,7 @@ export function createIngestion({ state, services, parts, source }) {
         seen += 1;
       }
       entry.record = record;
-      noteStop(entry, record);
+      noteReport(entry, record);
       entry.fetchedAt = fetchedAt;
     }
     // Said in the layer's stats as a partial snapshot (controls.js).

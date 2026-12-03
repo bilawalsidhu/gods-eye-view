@@ -228,24 +228,46 @@ function measureDrawnSpeed(entry, wallNowMs) {
   } else entry.drawnFrom = { lat, lon, wallMs: wallNowMs };
 }
 
-/** How many of the places a vehicle last reported itself stopped at are kept. */
-const STOPS_KEPT = 3;
-/** How near one of them it stands at that stop, m. */
+/** How many places a vehicle keeps: more than it reports while it is drawn the longest behind. */
+const PLACES_KEPT = 24;
+/** How near a reported stop it stands at that stop, m. */
 const AT_STOP_M = 30;
 
 /**
- * Note where a vehicle reports itself stopped at a stop. It is drawn behind
- * its reports, so it stands there later than the report says it does.
+ * Note where a vehicle reports itself, and whether stopped at a stop. It is
+ * drawn behind its reports, so it stands there later than the report says it
+ * does, and has gone on by then.
  * @param {object} entry
  * @param {{status?: string|null, lat: number, lon: number}} record
  */
-export function noteStop(entry, record) {
-  if (record.status !== 'STOPPED_AT') return;
-  const stops = (entry.stops ??= []);
-  const last = stops.at(-1);
-  if (last && last.lat === record.lat && last.lon === record.lon) return;
-  stops.push({ lat: record.lat, lon: record.lon });
-  if (stops.length > STOPS_KEPT) stops.shift();
+export function noteReport(entry, record) {
+  const { lat, lon } = record;
+  const stopped = record.status === 'STOPPED_AT';
+  const places = (entry.reportedPlaces ??= []);
+  const last = places.at(-1);
+  if (last && last.lat === lat && last.lon === lon) {
+    last.stopped ||= stopped;
+    return;
+  }
+  places.push({ lat, lon, stopped });
+  if (places.length > PLACES_KEPT) places.shift();
+}
+
+/**
+ * Whether a vehicle is drawn at a stop it reported: the place it reported
+ * nearest there is one, and near enough. One standing a little past its stop
+ * (a red light) reported itself there too, under way.
+ */
+function drawnAtStop(entry) {
+  let nearestM = Infinity;
+  let stopped = false;
+  for (const place of entry?.reportedPlaces ?? []) {
+    const metres = approxDistanceM(place, entry.sample);
+    if (metres >= nearestM) continue;
+    nearestM = metres;
+    stopped = place.stopped;
+  }
+  return stopped && nearestM <= AT_STOP_M;
 }
 
 /**
@@ -261,10 +283,7 @@ export function drawnVehicle(entry) {
     sample?.segmentSpeedMps,
     entry?.record?.speedMps,
   ].find(Number.isFinite);
-  const atStop = entry?.stops?.some(
-    (stop) => approxDistanceM(stop, sample) <= AT_STOP_M,
-  );
-  return { speedMps: speed ?? null, atStop: atStop === true };
+  return { speedMps: speed ?? null, atStop: drawnAtStop(entry) };
 }
 
 function samplePlayback(entry, wallNowMs, monoNowMs) {
