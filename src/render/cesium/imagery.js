@@ -336,8 +336,9 @@ export function hookProvider(provider, spec, ctx) {
   }
 
   /**
-   * A scheduled fetch holds a slot on its server. The globe's unthrottled
-   * requests start immediately. A pre-load or look-ahead can be declined
+   * A scheduled fetch holds a slot on its server. The globe's own requests
+   * start at once while their server has a free slot.
+   * A pre-load or look-ahead can be declined
    * when the server or scheduler is full. Queued requests start on a later
    * RequestScheduler.update() with room, or are cancelled. Cancellation
    * aborts the fetch. Returns undefined when declined.
@@ -347,7 +348,6 @@ export function hookProvider(provider, spec, ctx) {
     request.url = xyzTileUrl(spec, provider.tilingScheme, tile);
     request.requestFunction = () => fetchVia(tile, controller, request.url);
     request.cancelFunction = () => controller.abort();
-    if (!request.throttle) request.throttleByServer = false;
     return Cesium.RequestScheduler.request(request);
   }
 
