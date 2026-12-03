@@ -22,6 +22,7 @@ import {
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
+import { IMAGERY_LAYER } from '../viewImagery.js';
 import {
   alertsNear,
   describeEntity,
@@ -303,6 +304,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const inspectorPulse = ref(0);
   const viewWeather = shallowRef(null);
   /**
+   * A clear Recent Imagery day for the view while that layer is off
+   * (ui/viewImagery.js): `{key, box, day, product, resolutionM}`, or null.
+   */
+  const viewImagery = shallowRef(null);
+  /**
    * The cards opened one from another, oldest first, for Back: each entry is
    * the card that was left, `{key, identity, title, titleWords, fromNear,
    * viaKey, fromPin, following, view, card, leftAtMs}`, where `key` is the
@@ -341,6 +347,31 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
 
   function publishViewWeather(weather) {
     viewWeather.value = weather;
+  }
+
+  function publishViewImagery(offer) {
+    viewImagery.value = offer;
+  }
+
+  /**
+   * The Recent Imagery row's tap: turn the layer on, as its Data Layers
+   * switch does, with its box on the view the row was read for.
+   * @returns {Promise<boolean>} Whether the layer is on with that box.
+   */
+  async function openViewImagery() {
+    const offer = viewImagery.value;
+    const dm = dataManager();
+    const layer = dm?.layers?.get?.(IMAGERY_LAYER)?.module;
+    if (!offer?.box || !dm?.setEnabled || typeof layer?.setBox !== 'function')
+      return false;
+    try {
+      if (!dm.isEnabled?.(IMAGERY_LAYER))
+        await dm.setEnabled(IMAGERY_LAYER, true, { origin: 'user' });
+    } catch {
+      // The layer's own row says why it did not turn on.
+    }
+    if (!dm.isEnabled?.(IMAGERY_LAYER)) return false;
+    return layer.setBox(offer.box);
   }
 
   /** Manager identity changes invalidate row readers without a feed update. */
@@ -2010,12 +2041,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     inspectorRows,
     inspectorPulse,
     viewWeather,
+    viewImagery,
     setViewContextShown,
     readViewContextShown,
     setSelectedScopeOwner,
     pulseInspector,
     publishInspectorRows,
     publishViewWeather,
+    publishViewImagery,
+    openViewImagery,
     flyToPose,
     matchesIn,
     sourceOf,

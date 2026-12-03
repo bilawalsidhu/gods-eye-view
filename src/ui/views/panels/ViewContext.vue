@@ -18,6 +18,7 @@ import { weatherFacts, weatherLook } from '../../spotConditions.js';
 import { clockLine, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
 import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
+import { displayDay, displayMetres } from '../../../layers/recentImagery/display.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -680,6 +681,18 @@ function openDataLayers() {
   revealDataLayers(chrome);
 }
 
+// A clear recent satellite day for the view, read by the bridge while
+// Recent Imagery is off; the tap turns the layer on over the view. The
+// date never breaks across lines.
+const imageryRow = computed(() => {
+  const offer = store.viewImagery;
+  if (!offer || contextNeedle.value || globeView.value) return '';
+  return t('Recent imagery · clear {resolution} on {date}', {
+    resolution: displayMetres(offer.resolutionM),
+    date: displayDay(offer.day).replace(/\s/g, ' '),
+  });
+});
+
 const suggestionView = computed((previous) =>
   store.viewMoving && previous ? previous : view.value,
 );
@@ -746,6 +759,12 @@ function openSuggested() {
         </div>
       </div>
     </template>
+
+    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="store.openViewImagery()">
+      <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
+      <span class="view-context__pointer-text">{{ imageryRow }}</span>
+      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
+    </UiButton>
 
     <template v-if="!anyOn">
       <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>

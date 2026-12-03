@@ -52,6 +52,8 @@ import {
 } from './mobileSheets.js';
 import { useVoiceStore } from './stores/voice.js';
 import { createViewWeather } from './viewWeather.js';
+import { IMAGERY_LAYER, createViewImagery } from './viewImagery.js';
+import { layerOfferable } from '../data/layerOfferable.js';
 
 /** Camera distance (m) that frames an item of each kind. */
 const FRAME_RANGE = Object.freeze({
@@ -983,6 +985,7 @@ export function installEntityContext({
 
   const stopInspectorWatchers = [];
   let weather;
+  let imagery;
   if (inspector) {
     const missions = useSpaceMissionsStore(pinia);
     const shown = () => store.inspector.shown;
@@ -1087,6 +1090,46 @@ export function installEntityContext({
             current.at(-1) !== previous.at(-1)
           )
             weather.pulse();
+        },
+        { immediate: true, flush: 'post' },
+      ),
+    );
+    // The Recent Imagery row reads the layer's catalog for the settled view,
+    // only while Context shows it and the layer is off and offered.
+    // Its switch is read from the rows the Inspector already published.
+    const imageryModule = () => {
+      const module = manager()?.layers?.get?.(IMAGERY_LAYER)?.module;
+      return typeof module?.clearDayFor === 'function' ? module : null;
+    };
+    store.publishViewImagery(null);
+    imagery = createViewImagery({
+      search: (box, options) => imageryModule().clearDayFor(box, options),
+      publish: store.publishViewImagery,
+    });
+    stopInspectorWatchers.push(
+      watch(
+        [
+          shown,
+          () => store.view,
+          () => store.scopeTier,
+          motionPending,
+          () => store.inspectorRows,
+          () => store.layerRevision,
+        ],
+        () => {
+          const row = store.inspectorRows.find(
+            ({ id }) => id === IMAGERY_LAYER,
+          );
+          imagery.update({
+            shown:
+              store.readViewContextShown() &&
+              layerOfferable(row) &&
+              Boolean(imageryModule()),
+            layerOn: Boolean(row?.enabled),
+            moving: motionPending.value,
+            view: hasCameraSnapshot ? store.view : null,
+            tier: store.scopeTier,
+          });
         },
         { immediate: true, flush: 'post' },
       ),
@@ -1400,10 +1443,12 @@ export function installEntityContext({
     setRadiusRing(null);
     for (const stop of stopInspectorWatchers) stop();
     weather?.stop();
+    imagery?.stop();
     inspector?.counts.stop();
     if (inspector) {
       store.publishInspectorRows([]);
       store.publishViewWeather(null);
+      store.publishViewImagery(null);
     }
     clearTimeout(firstRead);
     offClick();
