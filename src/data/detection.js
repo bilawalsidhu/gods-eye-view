@@ -3984,9 +3984,12 @@ function _buildLabelPlacementsInto(
 
     const isSticky = stickyCorner !== undefined && slot.corner === stickyCorner;
     const margin = isIncumbent ? 0 : 4;
+    // Keep a consistent 18 px top-bezel safe margin for both new and incumbent
+    // callouts so moving badges never drift into the top header strip.
+    const topMargin = 18;
     if (
       cardX < margin ||
-      cardY < margin ||
+      cardY < topMargin ||
       cardX + cardW > width - margin ||
       cardY + cardH > height - margin
     ) {
@@ -6613,7 +6616,7 @@ function _drawOverlay(frame) {
   const rectHardBlocked = (rect, cand) => {
     if (
       rect.x < 0 ||
-      rect.y < 0 ||
+      rect.y < 10 ||
       rect.x + rect.w > width ||
       rect.y + rect.h > height ||
       rectIntersectsAny(rect, calloutOcclusionRects)

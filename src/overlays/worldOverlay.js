@@ -1774,13 +1774,13 @@ function refreshUiOccluders(timestamp, force = false) {
         // comfortable horizontal/bottom clearance so flight, transit, and
         // satellite callouts never slip into the ~16 px strip above top chrome
         // or between STORIES and ACTIVE STYLE.
-        const pad = 8;
+        const pad = 10;
         const topEdge = Math.min(rect.top, canvasRect.top);
         _expandedOccluderRect.left = rect.left - pad;
         _expandedOccluderRect.top = topEdge;
         _expandedOccluderRect.width = rect.width + pad * 2;
         _expandedOccluderRect.height = rect.bottom - topEdge + pad;
-        targetRect = _expandedOccluderRect;
+        surfaceRect = targetRect = _expandedOccluderRect;
       } else if (
         element.matches?.('.gev-globe-timeline') &&
         _canvasHeight > 0
@@ -1793,7 +1793,7 @@ function refreshUiOccluders(timestamp, force = false) {
           _expandedOccluderRect.top = rect.top;
           _expandedOccluderRect.width = rect.width;
           _expandedOccluderRect.height = toBottom;
-          targetRect = _expandedOccluderRect;
+          surfaceRect = targetRect = _expandedOccluderRect;
         }
       }
       const isHudTextOrCorner =
@@ -1809,13 +1809,23 @@ function refreshUiOccluders(timestamp, force = false) {
         isHudTextOrCorner,
       );
       // Placement preferences include breathing room around chrome. Detection
-      // releases a plate only against the canvas-relative painted surface.
-      _calloutUiRects.push({
-        x: surfaceRect.left - canvasRect.left,
-        y: surfaceRect.top - canvasRect.top,
-        w: surfaceRect.width,
-        h: surfaceRect.height,
-      });
+      // releases a plate against the exact clip surface so callouts never
+      // enter `clipHudText`'s padded HUD-text exclusion box and slice glyphs.
+      if (isHudTextOrCorner) {
+        _calloutUiRects.push({
+          x: targetRect.left - canvasRect.left - OCCLUDER_PADDING_PX,
+          y: targetRect.top - canvasRect.top - OCCLUDER_PADDING_PX,
+          w: targetRect.width + OCCLUDER_PADDING_PX * 2,
+          h: targetRect.height + OCCLUDER_PADDING_PX * 2,
+        });
+      } else {
+        _calloutUiRects.push({
+          x: surfaceRect.left - canvasRect.left,
+          y: surfaceRect.top - canvasRect.top,
+          w: surfaceRect.width,
+          h: surfaceRect.height,
+        });
+      }
     }
   }
   // Each element keeps its OWN rectangle. The inventory used to be reduced to

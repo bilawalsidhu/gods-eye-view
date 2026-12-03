@@ -7,6 +7,7 @@ import {
   RAIL_CATEGORY_COLORS,
   RAIL_CATEGORY_LABELS,
   RAIL_SELECTED_OVERLAY_SOURCE_ID,
+  formatRailRouteLabel,
   normalizeRailCategories,
 } from './policy.js';
 import {
@@ -121,6 +122,11 @@ export function createControls({ state, parts }) {
           (typeof record.routeId === 'string' && record.routeId.trim()) ||
           (typeof record.id === 'string' && record.id.trim()) ||
           entry.key;
+        if (entry._detRawLabel !== rawLabel) {
+          entry._detRawLabel = rawLabel;
+          entry._detLabel = formatRailRouteLabel(rawLabel);
+        }
+        const displayLabel = entry._detLabel;
         const speedMps = record.speedMps;
         const metric =
           Number.isFinite(speedMps) && speedMps > 0.5
@@ -148,7 +154,7 @@ export function createControls({ state, parts }) {
         }
         obj.sourceId = entry.key;
         obj.position = marker.position;
-        obj.id = rawLabel;
+        obj.id = displayLabel;
         obj.metric = metric;
         obj.type = 'VEH';
         obj.tier = 'transit_rail';
