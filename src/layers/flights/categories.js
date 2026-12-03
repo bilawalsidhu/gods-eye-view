@@ -62,6 +62,15 @@ export function normalizeFlightCategories(
   return next;
 }
 
+/** Whether a contact is tracked or pending restoration from a share link. */
+export function keptForTracking(flightState, icao24) {
+  return (
+    icao24 === flightState._trackedIcao ||
+    icao24 === flightState._pendingTrackingRestore?.id ||
+    icao24 === flightState._restoreCandidate
+  );
+}
+
 /** The most airlines or types one filter names. */
 export const MAX_FLIGHT_FILTER_CODES = 20;
 
@@ -124,6 +133,17 @@ export function normalizeFlightFilter(params, current = NO_FLIGHT_FILTER) {
   };
 }
 
+const airlineSets = new WeakMap();
+/** A filter's airline codes as a set, made once per list. */
+function airlineCodes(airlines) {
+  let codes = airlineSets.get(airlines);
+  if (!codes) {
+    codes = new Set(airlines);
+    airlineSets.set(airlines, codes);
+  }
+  return codes;
+}
+
 /**
  * Whether a contact's record passes an airline and type filter: an airline
  * matches a callsign made of its designator and a flight number (DAL123),
@@ -138,10 +158,11 @@ export function matchesFlightFilter(meta, filter) {
     const callsign = String(meta?.callsign ?? '')
       .trim()
       .toUpperCase();
+    // Airline codes are three letters: one set lookup per record, as whole
+    // scans ask for every flight.
     if (
-      !filter.airlines.some(
-        (code) => callsign.startsWith(code) && /^\d/.test(callsign.slice(3)),
-      )
+      !airlineCodes(filter.airlines).has(callsign.slice(0, 3)) ||
+      !/^\d/.test(callsign.slice(3))
     )
       return false;
   }
@@ -181,6 +202,11 @@ export function createCategories({ flightState, services, parts, layer }) {
   const tr3bClass =
     services?.aircraftPresentation?.tr3bAircraftClass ?? ((id, klass) => klass);
 
+  /** The class used to draw the contact, including a conversion to a TR-3B. */
+  function classOf(icao24, meta) {
+    return tr3bClass(icao24, meta?.klass);
+  }
+
   /**
    * The category a contact is shown under: a converted TR-3B's, not its
    * airframe's.
@@ -189,7 +215,7 @@ export function createCategories({ flightState, services, parts, layer }) {
    * @returns {string}
    */
   function categoryOf(icao24, meta) {
-    return aircraftCategory(tr3bClass(icao24, meta?.klass));
+    return aircraftCategory(classOf(icao24, meta));
   }
 
   /**
@@ -204,11 +230,7 @@ export function createCategories({ flightState, services, parts, layer }) {
       matchesFlightFilter(meta, flightState._flightFilter)
     )
       return true;
-    return (
-      icao24 === flightState._trackedIcao ||
-      icao24 === flightState._pendingTrackingRestore?.id ||
-      icao24 === flightState._restoreCandidate
-    );
+    return keptForTracking(flightState, icao24);
   }
 
   /**
@@ -323,6 +345,8 @@ export function createCategories({ flightState, services, parts, layer }) {
     if (categoriesSame && filterSame) return;
     flightState._categories = next;
     flightState._flightFilter = nextFilter;
+    flightState._thinningDirty = true;
+    flightState._lastFleetTickMs = 0;
     const icons = flightState._icons;
     if (icons) {
       const hidden = [];
@@ -415,6 +439,7 @@ export function createCategories({ flightState, services, parts, layer }) {
   }
 
   return {
+    classOf,
     categoryOf,
     drawn,
     hideContact,

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch, watchEffect } from 'vue';
 import { placeStreetLevelViewer, registerStreetLevelViewerHome, returnStreetLevelViewerHome } from '../streetLevelViewerPlacement.js';
 import StreetLevelPhotoViewer from './panels/StreetLevelPhotoViewer.vue';
 import { isContextRailModeCovered } from '../mobileSheets.js';
@@ -18,6 +18,7 @@ import { useCctvStore } from '../stores/cctv.js';
 import { useContextStore } from '../stores/context.js';
 import { useDisplayStore } from '../stores/display.js';
 import { useCockpitStore } from '../stores/cockpit.js';
+import { useRadioStore } from '../stores/radio.js';
 import BhoteKoshiPanel from './panels/BhoteKoshiPanel.vue';
 import EntityCard from './panels/EntityCard.vue';
 import ViewContext from './panels/ViewContext.vue';
@@ -32,7 +33,8 @@ import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../c
 import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, ESCAPE_OWNING_DIALOGS } from '../contextEvents.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
-import { useRadioLayer } from '../radioContext.js';
+import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
+import { cockpitLauncherFocusTarget } from '../cockpitLauncherFocus.js';
 import { useSpaceMissionsStore } from '../stores/spaceMissions.js';
 import {
   CONTEXT_LISTS,
@@ -68,6 +70,7 @@ const cameraListHost = ref(null);
 const cameraListMatches = ref(false);
 const radioListMatches = ref(false);
 const radioStations = ref(null);
+const cockpitRadioStations = ref(null);
 const cameraListHome = ref(null);
 const inlineCameraId = computed(() =>
   entityCard.value?.layerId === 'cctv' && !entityCards.fromPin && !entityCards.layerOff('cctv')
@@ -254,7 +257,7 @@ const { module: radioModule, ui: radioUi } = useRadioLayer();
 // shell publishes whether it is on and its open sheet.
 const contextOnScreen = computed(() => !phoneShell.value?.enabled || phoneShell.value.sheet === 'context');
 const radioListShown = computed(() =>
-  Boolean(contextOpen.value && showInspect.value && viewContextShown.value && !inlineCameraId.value && radioUi.value?.enabled && contextOnScreen.value),
+  Boolean(!cockpit.value?.active && contextOpen.value && showInspect.value && viewContextShown.value && !inlineCameraId.value && radioUi.value?.enabled && contextOnScreen.value),
 );
 // Returning to Nearby clears the card and cancels a pending photo.
 // A settled photo remains available.
@@ -394,12 +397,15 @@ watch(
   async ([key, generation], [previous, previousGeneration]) => {
     if (!key || generation === previousGeneration) return;
     pinned.show('inspect');
-    if (key === previous) return;
+    // Back hands its saved scroll back instead.
+    if (key === previous || entityCards.restoreView?.key === key) return;
     await nextTick();
     const card = globalThis.document?.getElementById('entity-card');
     const sheet = card?.closest('body.mobile-shell #right-context-rail');
     const scroller = sheet ?? card?.closest('.global-context-panel-inner');
-    scroller?.scrollTo({ top: 0, behavior: sheet ? 'instant' : 'smooth' });
+    // At once: a smooth scroll is cut short when the new card's height
+    // changes as it fills in, leaving the panel where the last one was.
+    scroller?.scrollTo({ top: 0, behavior: 'instant' });
   },
 );
 
@@ -459,6 +465,13 @@ const readInspectorVisibility = () =>
 // Only an open panel reads what is picked and in view; closed, it does no work.
 const contextOpen = computed(() => chromePanels.value['global-context-panel']?.collapsed === false);
 const { presence: cockpit } = storeToRefs(useCockpitStore());
+const { utility: cockpitUtility } = storeToRefs(useRadioStore());
+const cockpitRadioOpen = computed(() => Boolean(cockpit.value?.active && cockpitUtility.value?.radio));
+const miniPlayerOff = computed(() => !cockpitRadioOpen.value && !docked.value);
+const miniPlayerTo = stickyTeleportTarget(
+  () => (cockpitRadioOpen.value ? '#cockpit-radio-mini' : '#context-mini-foot'),
+  () => miniPlayerOff.value,
+);
 const inspectorMount = ref(null);
 const viewContextPresent = computed(() => showInspect.value && viewContextShown.value);
 const contextSurfaceShown = computed(() =>
@@ -471,6 +484,7 @@ const contextSurfaceShown = computed(() =>
 );
 const contextViewShown = computed(() => contextSurfaceShown.value && showInspect.value);
 provide('contextViewShown', contextViewShown);
+watchEffect(() => entityCards.coverRadiusRing(railCovered.value));
 const inspectorShown = computed(() =>
   inspectorMount.value !== null && viewContextPresent.value && contextViewShown.value,
 );
@@ -524,6 +538,10 @@ function onMiniPlayerClosed(event) {
   if (event?.detail !== 0) return;
   void nextTick(() => {
     const doc = globalThis.document;
+    if (cockpitRadioOpen.value) {
+      cockpitLauncherFocusTarget(doc, 'radio')?.focus({ preventScroll: true });
+      return;
+    }
     if (!contextOnScreen.value) {
       const tabs = doc?.getElementById('mobile-tab-bar');
       (tabs?.querySelector('button[aria-expanded="true"]') ?? tabs?.querySelector('button'))?.focus({ preventScroll: true });
@@ -886,7 +904,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
                 <template #cameras><div ref="cameraListHost"></div></template>
-                <template #lead><RadioStations ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
+                <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>
             <!-- The camera's tools, moved in while this tab shows. -->
@@ -926,14 +944,17 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
   <!-- alignCorner places the dock and mini player around the panel and HUD. -->
   <div ref="contextCorner" class="context-corner">
     <DockedView />
-    <Teleport to="#context-mini-foot" :disabled="!docked" defer>
-      <RadioMiniPlayer :module="radioModule" :ui="radioUi" :list-stations="radioListShown ? radioStations?.stations : null" @closed="onMiniPlayerClosed" />
+    <Teleport :to="miniPlayerTo" :disabled="miniPlayerOff" defer>
+      <RadioMiniPlayer :module="radioModule" :ui="radioUi" :list-stations="cockpitRadioOpen ? (radioUi?.enabled ? cockpitRadioStations?.stations : null) : radioListShown ? radioStations?.stations : null" :cockpit="Boolean(cockpit?.active)" @closed="onMiniPlayerClosed" />
     </Teleport>
   </div>
+  <Teleport v-if="cockpitRadioOpen" to="#cockpit-radio-stations" defer>
+    <RadioStations ref="cockpitRadioStations" :module="radioModule" :ui="radioUi" cockpit />
+  </Teleport>
   <!-- Radio's own controls are always in the page (RadioControls reads their
        elements once); they move under the station list while it shows. -->
   <div ref="radioFoldHome" class="radio-fold-home" hidden>
-    <Teleport :to="(radioListShown && radioStations?.foldSlot) || radioFoldHome || '.radio-fold-home'" :disabled="!radioFoldHome">
+    <Teleport :to="(cockpitRadioOpen && cockpitRadioStations?.foldSlot) || (radioListShown && radioStations?.foldSlot) || radioFoldHome || '.radio-fold-home'" :disabled="!radioFoldHome">
       <RadioFold />
     </Teleport>
   </div>

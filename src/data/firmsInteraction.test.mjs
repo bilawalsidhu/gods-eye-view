@@ -315,10 +315,11 @@ test('an aggregated cell card is never actionable — it is not one fire', () =>
 test('far-side detections cannot consume the bounded ambient-card cohort', () => {
   const front = makeFire({ index: 1, lat: 30.51, lon: -98.21, frp: 100 });
   const rear = makeFire({ index: 2, lat: -30.51, lon: 81.79, frp: 1000 });
+  // Stay below the 3,000 km orbital-quiet band while keeping rear antipodal.
   const cameraPosition = Cesium.Cartesian3.fromDegrees(
     front.lon,
     front.lat,
-    10_000_000,
+    2_000_000,
   );
   const h = harness({ fires: [rear, front], cameraPosition });
   try {
@@ -801,7 +802,11 @@ test('far zoom drapes one heatmap and the hand-off cross-fades it with the marke
     assert.equal(added.length, 1, 'one heat imagery layer');
     assert.equal(added[0].show, true);
     assert.equal(added[0].alpha, 1);
-    assert.ok(h.published.length > 0, 'the far band still paints cards');
+    assert.equal(
+      h.published.length,
+      0,
+      'orbital quiet suppresses ambient cards above 3,000 km',
+    );
     assert.equal(
       markers().items.size,
       2,
@@ -823,9 +828,13 @@ test('far zoom drapes one heatmap and the hand-off cross-fades it with the marke
     assert.equal(added[0].alpha, 0, 'faded out under the markers');
     assert.equal(markers().show, true);
     assert.equal(glow(0).alpha, 1);
+    assert.ok(
+      h.published.length > 0,
+      'descending below orbital quiet restores ambient cards',
+    );
 
     // Mid hand-off both are drawn, half each, in either band.
-    setHeight(4_500_000);
+    setHeight(3_750_000);
     h.layer._applyHandoffFadeForTest();
     assert.equal(added[0].alpha, 0.5);
     assert.equal(markers().show, true);

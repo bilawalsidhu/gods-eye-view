@@ -278,11 +278,12 @@ export function detailBand(cameraLon, cameraLat, cameraHeight, lon, lat) {
   const distance = Math.sqrt(dx * dx + dy * dy + cameraHeight * cameraHeight);
   return Math.max(0, Math.floor(Math.log2(distance / 100)));
 }
-// Yield to rendering/input between bounded work slices without reserving
-// every slice for a separate vsync (which idles the remaining frame budget).
-const nextSlice = (hasSurface) =>
-  hasSurface && globalThis.scheduler?.yield
-    ? globalThis.scheduler.yield()
+// Yield across a paint boundary when visible so dense G6 road-clamping batches
+// never starve requestAnimationFrame / camera motion via continuation priority.
+const nextSlice = () =>
+  globalThis.document?.visibilityState === 'visible' &&
+  typeof globalThis.requestAnimationFrame === 'function'
+    ? new Promise((resolve) => globalThis.requestAnimationFrame(resolve))
     : new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Prepare only admitted roads in bounded slices; locally missing surfaces defer that road. */
@@ -291,7 +292,7 @@ export async function prepareRoadSurfaces(
   viewer,
   ground,
   signal,
-  { onReady, onMetrics, frameBudgetMs = 12, revalidate = false } = {},
+  { onReady, onMetrics, frameBudgetMs = 4, revalidate = false } = {},
 ) {
   // Cached heights are only as good as the surface and detail they came
   // from: a provider switch drops them all, and a point now seen from a
@@ -406,7 +407,7 @@ export async function prepareRoadSurfaces(
         metrics.maxSliceMs = Math.max(metrics.maxSliceMs, elapsed);
         // Before the first local mesh exists, give its tile/worker tasks the
         // normal queue priority instead of repeatedly probing an empty scene.
-        await nextSlice(metrics.cacheHits + metrics.depthHits > 0);
+        await nextSlice();
         readView();
         sliceStart = performance.now();
       }

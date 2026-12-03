@@ -119,6 +119,7 @@ const NOT_IN_THE_FAMILY = [
   '.gev-voice-card-chip', // the voice card's own type (kitStyles.test.mjs)
   '.omnibar-strip__chip', // the Omnibar's place shortcuts
   '.tchip', // Stories' timestamp links
+  '.data-auto-chip', // a Smart Layer row's dashed AUTO marker, which pins it
 ];
 // The one height a chip takes beyond the two sizes: a 36px target on a touch
 // screen, for the filter strip of Radio and Cameras.
@@ -304,9 +305,9 @@ const GROUPS = [
     READ_ONLY,
   ],
   [
-    'place layers',
-    'src/ui/views/panels/PlaceDetails.vue',
-    'place-details__chip"',
+    'suggested layers',
+    'src/ui/views/panels/SuggestedLayers.vue',
+    'view-context__suggest-item"',
     1,
     READ_ONLY,
   ],

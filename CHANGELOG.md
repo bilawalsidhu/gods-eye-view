@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Loading the camera catalog no longer asks for the ground height of every
+  camera. Cameras with a precomputed height use it, and on a globe map the
+  exact height is asked for as a camera comes into view. With a large catalog
+  the lookups passed the terrain service's rate limit, and aircraft, trails and
+  other layers could not get theirs (samehkhamis).
+- An aircraft rolling along a sloping runway or taxiway rises and falls with
+  it smoothly; its model stepped by up to a metre every 50 m (samehkhamis).
+- At a past time an aircraft landing where its altitude reads low is drawn
+  on the runway, not hidden under it until it reports itself on the ground,
+  and its trail with it (samehkhamis).
 - A double-click on the map no longer follows or zooms to what is under
   it. The globe's own double-click did that for some layers' markers and
   shapes (earthquakes, cyclones, air quality, news, cables, places and
@@ -21,6 +31,9 @@
   same curve, so the icon always sits on it. A late report a coasting
   aircraft missed is eased onto, at most 30% faster than it flies; past
   its newest report an aircraft coasts straight on (samehkhamis).
+- A bus, tram or train drawn standing still no longer turns its wheels, and
+  its doors open while it is drawn at the stop, not when the report of
+  stopping there arrives (samehkhamis).
 - The Display panel has a Sky group on a renderer with a sky to set: the
   atmosphere, day and night (sun lighting by scene time), the sun, the
   moon, the stars and the Milky Way's brightness. The choice is kept for the
