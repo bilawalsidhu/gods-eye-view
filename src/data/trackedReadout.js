@@ -30,7 +30,7 @@ export const TRACKED_OVERLAY_SOURCE_OPTIONS = Object.freeze({
 });
 const TRACKED_BILLBOARD_SCALE = Object.freeze({
   near: 1000,
-  nearValue: 3,
+  nearValue: 2,
   far: 8_000_000,
   farValue: 0.5,
 });
@@ -183,6 +183,10 @@ export function createTrackedOverlayEntry(entity) {
     collisionGroup: 'ambient-card',
     priority: Number.MAX_SAFE_INTEGER,
     title,
+    micro: model.micro,
+    meta: model.meta,
+    status: model.status,
+    emphasis: model.emphasis,
     details: Array.isArray(model.details)
       ? model.details.map((line) => String(line))
       : [],
@@ -202,7 +206,7 @@ export function createTrackedOverlayEntry(entity) {
     )
       ? model.anchorRadiusScale
       : TRACKED_BILLBOARD_SCALE,
-    minAnchorGapPx: 16,
+    minAnchorGapPx: 10,
     anchorGapPaddingPx: 10,
     verticalOnly: true,
     viewportMargin: 6,

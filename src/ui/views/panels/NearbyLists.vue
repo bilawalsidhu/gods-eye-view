@@ -1,13 +1,16 @@
 <script setup>
-import { onBeforeUpdate, onUpdated, ref } from 'vue';
+import { computed, onBeforeUpdate, onUpdated, ref, shallowRef, watch } from 'vue';
 import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { focusInCard, focusedRow, replacementRow } from '../../cardFocus.js';
 import { formatNumber, t } from '../../../i18n/index.js';
+import { loadAirports } from '../../../data/airports.js';
+import { flightRowState, mightHaveAirportState } from '../../flightRowState.js';
 import { shownLayerName } from '../../layerNames.js';
 import { approximatePosition, distanceText as distance } from '../../distanceText.js';
 import AirportLink from './AirportLink.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
+import { vesselRowNote } from '../../../data/vesselFacts.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
@@ -24,6 +27,25 @@ const props = defineProps({
 });
 
 const store = useEntityCardStore();
+const airports = shallowRef(null);
+const airportRows = computed(() => props.lists
+  .filter(({ layerId }) => layerId === 'flights' || layerId === 'local-adsb')
+  .flatMap(({ items }) => items)
+  .filter(({ identity, via }) => !via && mightHaveAirportState(identity?.record)));
+watch(() => airportRows.value.length > 0, async (needed) => {
+  if (needed && !airports.value) airports.value = await loadAirports().catch(() => null);
+}, { immediate: true });
+const flightNotes = computed(() => new Map(airportRows.value.map((row) => [
+  row.key, flightRowState(row.identity.record, airports.value),
+])));
+// A vessel's second line: what it is, how fast, where bound (as its callout).
+const vesselNotes = computed(() => new Map(props.lists
+  .filter(({ layerId }) => layerId === 'ais-live-vessels')
+  .flatMap(({ items }) => items)
+  .map((item) => [item.key, vesselRowNote(item.identity?.record)])
+  .filter(([, note]) => note)));
+const rowNote = (item) => flightNotes.value.get(item.key) || vesselNotes.value.get(item.key);
+
 const pick = (item, event) => {
   if (props.selectItem) return props.selectItem(item, event);
   if (store.open(item.identity, { fromCard: true })) void focusInCard([], store);
@@ -104,7 +126,7 @@ onUpdated(() => {
           <span class="nearby-lists__count"><template v-if="list.layerId === 'traffic'">{{ t('Road segments') }} · </template>{{ list.countLabel ?? formatNumber(list.count) }}</span>
         </h5>
         <ul>
-          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': (list.firstIndex ?? 0) + index === 0, 'nearby-lists__row--via': item.via }">
+          <li v-for="(item, index) in list.items" :key="item.key" :class="{ 'nearby-lists__row--nearest': (list.firstIndex ?? 0) + index === 0, 'nearby-lists__row--via': item.via || rowNote(item), 'nearby-lists__row--note': vesselNotes.has(item.key) }">
             <UiButton
               :data-row-key="item.key"
               :data-row-layer="list.layerId"
@@ -128,7 +150,8 @@ onUpdated(() => {
               <span v-if="!list.noBadge && (list.firstIndex ?? 0) + index === 0" class="nearby-lists__badge">{{ t('Nearest') }}</span>
               <span class="nearby-lists__meta">{{ distance(item.distanceKm, approximate || approximatePosition(item.identity?.record)) }}</span>
             </UiButton>
-            <span v-if="item.via" class="nearby-lists__via">{{ viaWords(item.via).before }}<AirportLink :code="item.via.code" :data-via-key="item.key" :data-row-layer="list.layerId" :data-row-index="(list.firstIndex ?? 0) + index" />{{ viaWords(item.via).after }}</span>
+            <span v-if="rowNote(item)" class="nearby-lists__via">{{ rowNote(item) }}</span>
+            <span v-else-if="item.via" class="nearby-lists__via">{{ viaWords(item.via).before }}<AirportLink :code="item.via.code" :data-via-key="item.key" :data-row-layer="list.layerId" :data-row-index="(list.firstIndex ?? 0) + index" />{{ viaWords(item.via).after }}</span>
           </li>
         </ul>
       </div>

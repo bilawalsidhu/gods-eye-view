@@ -42,6 +42,7 @@ import {
   COCKPIT_AIR_PROX_ADD_M,
   COCKPIT_AIR_PROX_KEEP_M,
   TRAIL_MAX_POINTS,
+  TRAIL_REFRESH_MS,
   displayDelayMs,
   followsClock,
   STALE_ALPHA,
@@ -401,16 +402,36 @@ export function createTracking({
     ].join('\n');
   }
 
+  function _buildTrackedLabelModel(info, icao24) {
+    const squawk = info?.squawk;
+    const emergency =
+      info?.emergency?.severity === 'emergency' ||
+      squawk === '7500' ||
+      squawk === '7600' ||
+      squawk === '7700';
+    const stale = _trackedStaleCue(icao24);
+    const model = trackedLabelModelFromText(
+      _buildTrackedLabel(info, icao24),
+      emergency ? '#FF4444' : '#ffd166',
+    );
+    if (emergency) {
+      // i18n-ignore: canonical native-card status token
+      model.status = 'EMERGENCY';
+      model.emphasis = true;
+    } else if (stale.dimmed) {
+      // i18n-ignore: canonical native-card status token
+      model.status = 'STALE';
+    }
+    return model;
+  }
+
   /** Write the explicit tracked presentation model and refresh its host entry. */
 
   function _updateTrackedLabelModel(icao24) {
     if (!flightState._trackedEntity || icao24 !== flightState._trackedIcao)
       return;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(
-        _buildTrackedLabel(flightState.records.data.get(icao24), icao24),
-        '#ffd166',
-      );
+      _buildTrackedLabelModel(flightState.records.data.get(icao24), icao24);
     refreshTrackedReadout(flightState._trackedEntity);
     // The readout and the context slot describe the same contact — refresh them
     // together so voice never narrates a fix the card has already replaced.
@@ -631,6 +652,21 @@ export function createTracking({
       breakBefore,
     });
     _refreshTrailDisplay();
+    // Live reports are far apart next to the source's dense track: it is read
+    // again each TRAIL_REFRESH_MS, and the trail is that track up to its
+    // newest fix, then the live reports after it (as Flights does).
+    const nowMs = flightState.now();
+    if (nowMs - flightState._trailRefreshedAtMs >= TRAIL_REFRESH_MS) {
+      flightState._trailRefreshedAtMs = nowMs;
+      // The trail now keeps its token (and its floor work) until the read
+      // answers: a read that fails leaves it as it is.
+      _backfillTrail(
+        flightState._trackedIcao,
+        flightState._trailBackfillToken,
+        Infinity,
+        { refresh: true },
+      );
+    }
   }
 
   /**
@@ -823,6 +859,7 @@ export function createTracking({
     const oldestFixEpochSec = history.length
       ? julianToEpochMs(history[0].time) / 1000
       : Infinity;
+    flightState._trailRefreshedAtMs = flightState.now();
     _backfillTrail(icao24, flightState._trailBackfillToken, oldestFixEpochSec);
   }
 
@@ -835,10 +872,18 @@ export function createTracking({
    * @param {string} icao24 - ICAO hex identifier being tracked.
    * @param {number} token - Backfill token captured at request time.
    * @param {number} oldestFixEpochSec - Epoch seconds of the oldest seeded fix.
+   * @param {{refresh?: boolean}} [options] - `refresh`: the trace read again
+   *   while tracked (TRAIL_REFRESH_MS); it replaces every trail fix up to its
+   *   newest point, and the live reports after that join it.
    * @returns {Promise<void>}
    */
 
-  async function _backfillTrail(icao24, token, oldestFixEpochSec) {
+  async function _backfillTrail(
+    icao24,
+    token,
+    oldestFixEpochSec,
+    { refresh = false } = {},
+  ) {
     let trace = null;
     // Following the world clock, the track ends at the world's time.
     const atMs = followsClock(flightState) ? flightState.now() : undefined;
@@ -884,9 +929,21 @@ export function createTracking({
         baroAltitudeM: point.baroAltitudeM,
         onGround: point.onGround === true,
         timeMs: point.observedAtMs,
+        track: point.courseDeg,
       });
     }
     if (!parsed.length) return;
+    if (refresh) {
+      // The read answered: the trail drawn so far, and its floor work, give
+      // way to this one.
+      token = ++flightState._trailBackfillToken;
+    }
+    // Read again: the trace is the trail up to its newest point, and only the
+    // live reports after it stay.
+    const newestMs = parsed[parsed.length - 1].timeMs;
+    const liveFixes = refresh
+      ? () => flightState._trailFixes.filter((fix) => fix.timeMs > newestMs)
+      : () => flightState._trailFixes;
 
     // A 'ground' point stands on the local floor (see data/trailFloor): a
     // fixed height or sea level puts it under any inland field. A point with
@@ -895,20 +952,23 @@ export function createTracking({
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
     await floorTrailHistory({
-      points: parsed.map(({ lat, lon, baroAltitudeM, onGround, timeMs }) => ({
-        lat,
-        lon,
-        onGround,
-        timeMs,
-        heightM: Number.isFinite(baroAltitudeM)
-          ? baroAltitudeM + geoidHeight(lat, lon)
-          : null,
-      })),
+      points: parsed.map(
+        ({ lat, lon, baroAltitudeM, onGround, timeMs, track }) => ({
+          lat,
+          lon,
+          onGround,
+          timeMs,
+          track,
+          heightM: Number.isFinite(baroAltitudeM)
+            ? baroAltitudeM + geoidHeight(lat, lon)
+            : null,
+        }),
+      ),
       groundFloor: services.groundFloor,
       meshReachKm,
       maxPoints: TRAIL_MAX_POINTS,
       current,
-      fixes: () => flightState._trailFixes,
+      fixes: liveFixes,
       show: (fixes) => {
         flightState._trailFixes = fixes;
         _refreshTrailDisplay();
@@ -966,6 +1026,7 @@ export function createTracking({
 
   function _clearTrail() {
     flightState._trailBackfillToken += 1;
+    flightState._trailRefreshedAtMs = Infinity;
     flightState._trailFloor = null;
     flightState._trailFixes = [];
     if (flightState._trail) flightState._trail.clear();
@@ -1227,7 +1288,7 @@ export function createTracking({
     entityRecord(flightState._trackedEntity).trackedId = `military:${icao24}`;
     entityRecord(flightState._trackedEntity).sprite = sprite;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(_buildTrackedLabel(info, icao24), '#ffd166');
+      _buildTrackedLabelModel(info, icao24);
 
     // A follow (Follow, voice, a share link) has no view of the plane to
     // keep: a billboard has a ~zero bounding sphere, so the renderer's default

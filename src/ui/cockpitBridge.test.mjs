@@ -80,6 +80,29 @@ function vesselLayer(record) {
       return true;
     },
     // Like the layer, leaves out the ship whose bridge the Cockpit rides.
+    bridgeNeighbours(
+      lat,
+      lon,
+      { excludeIds = [], beyondM = null, beyondLimit = 0 } = {},
+    ) {
+      return {
+        next:
+          [NEIGHBOUR, record].find(
+            ({ id }) => id !== subject && !excludeIds.includes(id),
+          ) ?? null,
+        beyond:
+          Number.isFinite(beyondM) && beyondLimit > 0
+            ? [
+                {
+                  id: 'outside-scope',
+                  name: 'Far ferry',
+                  distanceM: 20_000,
+                  stale: true,
+                },
+              ]
+            : [],
+      };
+    },
     getRadarContacts(lat, lon, rangeM, maxCount) {
       radarQueries.push({ lat, lon, rangeM, maxCount });
       const own = {
@@ -89,6 +112,20 @@ function vesselLayer(record) {
         longitude: record.lon,
       };
       return [own, NEIGHBOUR].filter((contact) => contact.id !== subject);
+    },
+    hasContact: (id) => id === record.id || id === NEIGHBOUR.id,
+    bridgeSelectable: (id) =>
+      id !== subject && (id === record.id || id === NEIGHBOUR.id),
+    selectBridgeVessel(id) {
+      if (id === record.id) selected = record;
+      else if (id === NEIGHBOUR.id)
+        selected = {
+          ...NEIGHBOUR,
+          lat: NEIGHBOUR.latitude,
+          lon: NEIGHBOUR.longitude,
+        };
+      else return false;
+      return true;
     },
     focusSelectedVessel() {
       calls.push(['focus']);
@@ -417,6 +454,27 @@ test('exiting the bridge releases the vessel and returns to its map view', async
   assert.match($('#map-view-switch').textContent, /EXIT COCKPIT/);
 });
 
+test('bridge radar controls ride the closest vessel and return without leaving the cockpit', async (t) => {
+  const { $, cockpit, store } = fixture(t);
+  cockpit.enter();
+  await settle();
+  const next = $('#cockpit-radar button[aria-label="Next"]');
+  const previous = $('#cockpit-radar button[aria-label="Previous"]');
+  assert.equal(previous.disabled, true);
+  assert.equal(next.disabled, false);
+  next.click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  assert.equal(cockpit.active, true);
+  assert.equal(previous.disabled, false);
+  assert.equal(next.disabled, true);
+  assert.ok(!store.radar.contacts.some(({ id }) => id === NEIGHBOUR.id));
+  previous.click();
+  await settle();
+  assert.equal(cockpit.subjectId, RECORD.id);
+  assert.equal(previous.disabled, true);
+});
+
 test('the bridge radar shows nearby ships without its own and steps its range', async (t) => {
   const { $, cockpit, vessels, store } = fixture(t);
   assert.equal(store.radar, null, 'no radar before the bridge');
@@ -444,6 +502,11 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   assert.equal($('#cockpit-radar-range').textContent.trim(), '3 NM');
   assert.equal($('.cockpit-radar-count').textContent.trim(), '1 CONTACT');
   assert.equal(document.querySelectorAll('.cockpit-radar-contact').length, 1);
+  assert.match(
+    $('.cockpit-radar-beyond').textContent,
+    /Beyond radar range.*Far ferry.*Stale.*20\s*KM/s,
+  );
+  assert.equal(store.radar.beyond.length, 1);
 
   $('#cockpit-radar-range').click();
   await settle();
@@ -1803,4 +1866,27 @@ test("a double-click's second press keeps the first press's picture of the ship"
   assert.equal(cockpit.onSceneDoubleClick({ x: 400, y: 300 }, 1250), true);
   await settle();
   assert.equal(store.presence.active, true);
+});
+
+test('bridge Next names the new vessel in TRACK ACQUIRED', async (t) => {
+  const { $, cockpit } = fixture(t);
+  const pushes = [];
+  cockpit.pushCockpitSignal = (key, tone, title, detail) =>
+    pushes.push({ key, title, detail });
+  cockpit.enter();
+  await settle();
+  assert.ok(
+    pushes.some(
+      (p) => p.key === 'track' && String(p.detail).includes(RECORD.name),
+    ),
+    'entry names the first vessel',
+  );
+  $('#cockpit-radar button[aria-label="Next"]').click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  const track = pushes.filter((p) => p.key === 'track').at(-1);
+  assert.ok(
+    String(track.detail).includes(NEIGHBOUR.name),
+    `TRACK ACQUIRED still reads: ${track.detail}`,
+  );
 });

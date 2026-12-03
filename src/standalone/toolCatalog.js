@@ -1,5 +1,9 @@
 /** The standalone tool catalog for voice, loaded the first time voice needs it. */
 
+import { PHOTON_SETTING } from '../search/photonSetting.js';
+
+const fetchImpl = (...args) => globalThis.fetch(...args);
+
 let pending = null;
 
 /**
@@ -10,18 +14,26 @@ export function loadToolCatalog({ viewBounds } = {}) {
   pending ??= Promise.all([
     import('../tools/index.js'),
     import('../tools/services.js'),
+    import('../keylessGeocoder.js'),
   ]).then(
     ([
       { composeCatalog, coreTools, catalogForSurface },
       { createToolServices },
+      { createPhotonGeocoder },
     ]) =>
       catalogForSurface(
         composeCatalog({
           tools: coreTools,
           services: createToolServices({
-            fetchImpl: (...args) => globalThis.fetch(...args),
+            fetchImpl,
             appUrl: new URL(globalThis.document.baseURI).origin,
             viewBounds,
+            // The search box's own keyless lookup; null is the operator's
+            // "no Photon".
+            keylessGeocoder:
+              PHOTON_SETTING === null
+                ? null
+                : createPhotonGeocoder({ fetchImpl, endpoint: PHOTON_SETTING }),
           }),
         }),
         'voice',

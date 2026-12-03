@@ -697,5 +697,6 @@ export function createTracking({ state: layerState, services, parts, source }) {
     _followTracked,
     _trackedIsFollowed,
     _centerTracked,
+    _dockedToStation,
   };
 }

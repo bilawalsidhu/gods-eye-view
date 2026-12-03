@@ -127,6 +127,13 @@ export function createViewport({ state, services, parts }) {
     // vehicles under the cursor to start moving again.
     refreshViewBounds();
     clearTimeout(state._cameraDebounceTimer);
+    // Retiring above the altitude ceiling runs immediately so continuous rapid
+    // zoom-out never drags local city buses into orbital space.
+    if (state._altitudeGateOpen && !altitudeGateOpen(getCameraAltitude())) {
+      state._cameraDebounceTimer = null;
+      runProximityCheck();
+      return;
+    }
     state._cameraDebounceTimer = setTimeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();

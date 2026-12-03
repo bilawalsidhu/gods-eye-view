@@ -258,6 +258,9 @@ function satellitesLayer(viewer) {
     remove(id) {
       positions.delete(Number(id));
     },
+    add(id, satellite) {
+      positions.set(id, satellite);
+    },
     // As the layer's: tracking hands the camera to Cesium's follow.
     trackById(noradId) {
       const id = Number(noradId);
@@ -571,7 +574,10 @@ const rowButton = (scene, layerId, id) =>
   );
 const siteRow = (scene, key) =>
   rowButton(scene, 'military-installations', SITES[key].id);
-const satelliteRow = (scene, id) => rowButton(scene, 'satellites', String(id));
+/** The orbital panel's satellite navigation: previous, next and closest. */
+const nav = (scene) => scene.cockpit.orbital.navigation;
+/** Ride a satellite as the orbital panel's controls do. */
+const ride = (scene, id) => scene.cockpit.rideOrbitalSatellite(id);
 /** The rows as published: title, detail, tone and target. */
 const rows = (scene) => scene.store.signals ?? [];
 /** Rebuild the rows and let the view render them. */
@@ -580,7 +586,13 @@ async function refreshRows(scene) {
   await settle();
 }
 
-test('in orbit Live Signals lists the sites getNearby finds and the nearest satellites', async (t) => {
+/** Let a hop land and rebuild the rows. */
+async function settleFrames(scene) {
+  run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+  await refreshRows(scene);
+}
+
+test('in orbit Live Signals lists the sites getNearby finds; the panel the nearest satellites', async (t) => {
   const scene = await inOrbit(t);
   const { $, sites } = scene;
   assert.ok(sites.calls.getNearby > 0, 'asked the installations layer');
@@ -588,7 +600,7 @@ test('in orbit Live Signals lists the sites getNearby finds and the nearest sate
   const shown = rows(scene);
   assert.ok(shown.length <= 5, 'five rows at most');
   assert.equal(shown[0].title, 'TRACK ACQUIRED', 'the track row stays first');
-  // Two site rows, nearest to nadir first, then the satellites (debris out).
+  // The sites in reach, nearest to nadir first; no satellite rows.
   const sitesShown = shown.filter(
     (row) => row.target?.layerId === 'military-installations',
   );
@@ -600,25 +612,31 @@ test('in orbit Live Signals lists the sites getNearby finds and the nearest sate
     assert.match(row.detail, /^(BASE|AIRFIELD) · OFF-NADIR \d+\.\d°$/);
     assert.match(row.className, /nearby actionable/);
   }
-  const satellitesShown = shown.filter(
-    (row) => row.target?.layerId === 'satellites',
+  assert.ok(
+    !shown.some((row) => row.target?.layerId === 'satellites'),
+    'no satellite rows in Live Signals',
   );
+  assert.equal(
+    scene.$('#cockpit-signal-list [data-signal-layer="satellites"]'),
+    null,
+  );
+  // The panel's navigation carries the nearest satellites (debris out).
+  const { previous, next, closest } = nav(scene);
+  assert.equal(previous, null, 'no history yet');
+  assert.equal(next?.id, 49260);
   assert.deepEqual(
-    satellitesShown.map((row) => row.title),
-    ['LANDSAT 9', 'SENTINEL-2A'],
+    closest.map((satellite) => [satellite.id, satellite.label]),
+    [
+      [49260, 'LANDSAT 9'],
+      [40697, 'SENTINEL-2A'],
+    ],
   );
-  assert.match(
-    satellitesShown[0].detail,
-    /^SATELLITE · (AHEAD|[LR] \d{3}°) · [\d,.]+\s+KM$/,
-  );
+  for (const satellite of closest)
+    assert.match(satellite.distance, /^[\d,.]+\s+KM$/);
   // Each row names its own action.
   assert.equal(
     siteRow(scene, 'alpha').getAttribute('aria-label'),
     'Keep the camera on Camp Alpha',
-  );
-  assert.equal(
-    satelliteRow(scene, 49260).getAttribute('aria-label'),
-    'Ride LANDSAT 9',
   );
   // Rebuilt on the clock, rows keep their keys and times.
   const before = shown.map((row) => [row.key, row.time]);
@@ -846,10 +864,11 @@ test('turning the layer off ends the focus and says why; a reload around the sit
       (row) => row.target?.layerId === 'military-installations',
     ),
   );
-  assert.equal(
-    rows(scene).filter((row) => row.target?.layerId === 'satellites').length,
-    2,
+  assert.ok(
+    !rows(scene).some((row) => row.target?.layerId === 'satellites'),
+    'satellites stay in the panel',
   );
+  assert.equal(nav(scene).closest.length, 2, 'the panel still offers them');
   scene.sites.enabled = true;
   await refreshRows(scene);
   assert.ok(!rows(scene).some((row) => row.title === 'SITES STANDBY'));
@@ -874,20 +893,18 @@ test('turning the layer off ends the focus and says why; a reload around the sit
   assert.equal(scene.cockpit.orbital.focus.key, SITES.alpha.id);
 });
 
-test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) => {
+test('the panel rides a satellite, staying in orbit; Previous goes back', async (t) => {
   const scene = await inOrbit(t);
   const { cockpit, satellites, viewer, modeEvents } = scene;
-  assert.ok(
-    !rows(scene).some((row) => row.title.startsWith('RETURN')),
-    'no history yet',
-  );
+  assert.equal(nav(scene).previous, null, 'no history yet');
   siteRow(scene, 'alpha').click();
   run(scene, 5);
   const before = Cesium.Cartesian3.clone(scene.shots.at(-1).destination);
 
   const firstTrack = cockpit.signalItems.find((item) => item.key === 'track');
   firstTrack.timestamp -= 60_000;
-  satelliteRow(scene, 49260).click();
+  assert.equal(nav(scene).closest[0].id, 49260);
+  assert.equal(ride(scene, nav(scene).closest[0].id), true);
   const newTrack = cockpit.signalItems.filter((item) => item.key === 'track');
   assert.equal(newTrack.length, 1);
   assert.ok(
@@ -909,16 +926,14 @@ test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) =
     ['TRACK ACQUIRED', 'LANDSAT 9 · NADIR VIEW'],
   );
   assert.equal(shown.filter((row) => row.title === 'TRACK ACQUIRED').length, 1);
-  const back = shown.find((row) => row.title === 'RETURN · ISS (ZARYA)');
-  assert.ok(back, 'a RETURN row while there is history');
-  assert.equal(back.detail, 'PREVIOUS SATELLITE');
-  assert.equal(
-    satelliteRow(scene, 25544).getAttribute('aria-label'),
-    'Return to ISS (ZARYA)',
-  );
   assert.ok(
-    !shown.some((row) => row.title === 'ISS (ZARYA)'),
-    'listed once, as RETURN',
+    !shown.some((row) => row.target?.layerId === 'satellites'),
+    'no satellite rows',
+  );
+  assert.deepEqual(
+    nav(scene).previous,
+    { id: 25544, label: 'ISS (ZARYA)' },
+    'Previous while there is history',
   );
 
   // The camera hops along the way, never in one jump.
@@ -946,22 +961,21 @@ test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) =
   run(scene, LAND_FRAMES, { drift: 0 });
   assert.ok(offNadir(scene.shots.at(-1)) < 1e-6, 'looking at nadir');
 
-  // On to another, then RETURN twice back to the start.
+  // On to another, then Previous twice back to the start.
   await refreshRows(scene);
-  satelliteRow(scene, 40697).click();
+  assert.ok(nav(scene).closest.some((satellite) => satellite.id === 40697));
+  ride(scene, 40697);
   assert.equal(cockpit.subjectId, 40697);
   await settle();
-  assert.ok(rows(scene).some((row) => row.title === 'RETURN · LANDSAT 9'));
-  satelliteRow(scene, 49260).click();
+  assert.equal(nav(scene).previous?.id, 49260);
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 49260);
   await settle();
-  satelliteRow(scene, 25544).click();
+  assert.equal(nav(scene).previous?.id, 25544);
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 25544);
   await settle();
-  assert.ok(
-    !rows(scene).some((row) => row.title.startsWith('RETURN')),
-    'back at the start',
-  );
+  assert.equal(nav(scene).previous, null, 'back at the start');
   scene.frame();
   assert.equal(cockpit.active, true);
   assert.ok(
@@ -973,67 +987,100 @@ test('a satellite row rides it, staying in orbit; RETURN goes back', async (t) =
 test('while the camera hops, no stale rows; on landing, rows measured from the new satellite', async (t) => {
   const scene = await inOrbit(t);
   const { cockpit } = scene;
-  satelliteRow(scene, 49260).click();
+  ride(scene, 49260);
   await settle();
-  // Mid-hop: TRACK ACQUIRED and RETURN only, nothing measured from the old
-  // satellite's frame (which would list LANDSAT 9 itself at 0 km).
-  let shown = rows(scene);
-  assert.deepEqual(
-    shown.map((row) => row.title),
-    ['TRACK ACQUIRED', 'RETURN · ISS (ZARYA)'],
-  );
+  // Mid-hop: TRACK ACQUIRED only, and no Closest satellites, nothing
+  // measured from the old satellite's frame (which would list LANDSAT 9
+  // itself at 0 km). Previous stays offered.
+  const midHop = () => {
+    assert.deepEqual(
+      rows(scene).map((row) => row.title),
+      ['TRACK ACQUIRED'],
+    );
+    assert.deepEqual(nav(scene).closest, []);
+    assert.equal(nav(scene).previous?.id, 25544);
+  };
+  midHop();
   scene.frame();
   scene.refreshCard();
   await settle();
   assert.ok(cockpit.orbital.hop, 'still hopping');
-  assert.deepEqual(
-    rows(scene).map((row) => row.title),
-    ['TRACK ACQUIRED', 'RETURN · ISS (ZARYA)'],
-  );
+  midHop();
   // Landed: the first frame on the satellite rebuilds them at once.
   for (let i = 0; i < Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 2; i += 1)
     scene.frame();
   await settle();
-  shown = rows(scene);
+  const shown = rows(scene);
   assert.ok(
     shown.some((row) => row.target?.layerId === 'military-installations'),
     'sites back',
   );
-  const satellitesShown = shown.filter(
-    (row) =>
-      row.title !== 'TRACK ACQUIRED' && row.target?.layerId === 'satellites',
-  );
+  assert.ok(!shown.some((row) => row.target?.layerId === 'satellites'));
+  const { closest, previous } = nav(scene);
+  assert.ok(closest.length > 0, 'closest measured from the new satellite');
   assert.ok(
-    !satellitesShown.some((row) => row.title === 'LANDSAT 9'),
+    !closest.some((satellite) => satellite.id === 49260),
     'never the ridden one',
   );
-  assert.equal(
-    satellitesShown.filter((row) => row.target.id === '25544').length,
-    1,
-    'ISS only as RETURN',
-  );
+  assert.equal(previous?.id, 25544, 'ISS as Previous');
 });
 
-test('RETURN to a satellite that left the catalogue offers the one before it', async (t) => {
+test('Previous to a satellite that left the catalogue offers the one before it', async (t) => {
   const scene = await inOrbit(t);
   const { cockpit, satellites } = scene;
-  satelliteRow(scene, 49260).click();
+  ride(scene, 49260);
   for (let i = 0; i < 80; i += 1) scene.frame();
   await settle();
-  satelliteRow(scene, 40697).click();
+  ride(scene, 40697);
   for (let i = 0; i < 80; i += 1) scene.frame();
   await settle();
-  assert.ok(rows(scene).some((row) => row.title === 'RETURN · LANDSAT 9'));
+  assert.equal(nav(scene).previous?.id, 49260);
   satellites.remove(49260);
-  satelliteRow(scene, 49260).click();
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 40697, 'still on the same satellite');
   await settle();
-  assert.ok(
-    rows(scene).some((row) => row.title === 'RETURN · ISS (ZARYA)'),
+  assert.deepEqual(
+    nav(scene).previous,
+    { id: 25544, label: 'ISS (ZARYA)' },
     'the one before',
   );
-  satelliteRow(scene, 25544).click();
+  ride(scene, nav(scene).previous.id);
   assert.equal(cockpit.subjectId, 25544);
+});
+
+test('orbital navigation reaches a fourth satellite beyond the visible signal rows', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  satellites.add(99900, {
+    name: 'Farther satellite',
+    lat: 40,
+    lon: -88,
+    alt: 620_000,
+    cls: 'imaging',
+  });
+  await refreshRows(scene);
+  satellites.add(99901, {
+    name: 'Near satellite',
+    lat: 24,
+    lon: -100,
+    alt: 700_000,
+    cls: 'imaging',
+  });
+  await refreshRows(scene);
+  for (const id of [49260, 40697, 99901, 99900]) {
+    assert.equal(store.orbital.navigation.next?.id, id);
+    if (id === 99900)
+      assert.ok(
+        !nav(scene).closest.some((row) => row.id === id),
+        'not among the Closest rows',
+      );
+    assert.equal(cockpit.rideOrbitalSatellite(id), true);
+    run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+    await refreshRows(scene);
+  }
+  assert.equal(store.orbital.navigation.next, null);
+  assert.equal(store.orbital.navigation.previous?.id, 99901);
+  assert.equal(cockpit.rideOrbitalSatellite(99901), true);
 });
 
 test('with Installations off no site is offered, by row, list or click', async (t) => {
@@ -1097,7 +1144,10 @@ test('leaving orbit leaves no orbital rows to act on', async (t) => {
   assert.equal(scene.cockpit.onOrbitalClick(SITES.bravo.at), false);
   assert.equal(scene.cockpit.rideOrbitalSatellite(49260), false);
   assert.equal(
-    scene.cockpit.handleOrbitalSignalClick('satellites', '49260'),
+    scene.cockpit.handleOrbitalSignalClick(
+      'military-installations',
+      SITES.bravo.id,
+    ),
     false,
   );
 });
@@ -1140,7 +1190,7 @@ test('reduced motion cuts onto the site, back, and between satellites', async (t
   assert.ok(missDeg(scene.frame(), 'alpha') < 1e-5, 'on it at once');
   scene.click(EMPTY_GROUND);
   assert.ok(offNadir(scene.frame()) < 1e-6, 'back at once');
-  satelliteRow(scene, 49260).click();
+  ride(scene, 49260);
   const shot = scene.frame();
   assert.ok(
     Cesium.Cartesian3.distance(
@@ -1181,7 +1231,7 @@ test('the focused site keeps its row after nearer sites push it down', async (t)
   const sitesShown = rows(scene).filter(
     (row) => row.target?.layerId === 'military-installations',
   );
-  assert.equal(sitesShown.length, 2);
+  assert.equal(sitesShown.length, 4, 'four site rows below TRACK ACQUIRED');
   assert.equal(
     sitesShown[0].target.id,
     SITES.alpha.id,
@@ -1225,11 +1275,28 @@ test('a site the layer drops in a reload keeps its row, and its row still focuse
 
 test('shown rows keep their places while they still qualify', async (t) => {
   const scene = await inOrbit(t);
-  await settle();
+  // Two more sites in reach, so the four site rows are all taken.
+  for (const [i, latitude, longitude] of [
+    [1, 30.7, -96.3],
+    [2, 29.4, -97.7],
+  ])
+    scene.sites.records.push({
+      id: `osm:military:way/88${i}`,
+      osmKey: `way/88${i}`,
+      name: `Filler ${i}`,
+      class: 'base',
+      kind: 'installation',
+      latitude,
+      longitude,
+      memberNames: [],
+      sources: [],
+    });
+  await refreshRows(scene);
   const sitesBefore = rows(scene)
     .filter((row) => row.target?.layerId === 'military-installations')
     .map((row) => row.target.id);
-  // A site appears right below the satellite, nearer to nadir than both.
+  assert.equal(sitesBefore.length, 4, 'every site row taken');
+  // A site appears right below the satellite, nearer to nadir than all.
   scene.sites.records.push({
     id: 'osm:military:way/999',
     osmKey: 'way/999',
@@ -1415,4 +1482,268 @@ test("a click on a site's label box focuses it, as one on its dot does", async (
   assert.equal(cockpit.orbital.focus.key, SITES.alpha.id);
   scene.click(SITES.bravo.at);
   assert.equal(cockpit.orbital.focus.key, SITES.bravo.id);
+});
+
+test('Previous and Next ride on from a station view, past its own modules', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  // Two more entries of the ISS, where it is: Poisk and a docked vehicle.
+  const station = [25544, 36086, 49044];
+  satellites.add(36086, { ...SATELLITES[25544], name: 'POISK' });
+  satellites.add(49044, { ...SATELLITES[25544], name: 'NAUKA' });
+  satellites.getCockpitCompanions = () =>
+    station.includes(satellites.tracked)
+      ? station.filter((id) => id !== satellites.tracked)
+      : [];
+  // The station view is Poisk's: riding the ISS hands over to that entry.
+  satellites.getCockpitMount = () =>
+    station.includes(satellites.tracked)
+      ? {
+          ...stationMount(scene),
+          key: 'poisk',
+          label: 'POISK',
+          noradId: 36086,
+          views: [{ key: 'poisk', label: 'POISK', noradId: 36086, card: null }],
+        }
+      : null;
+  await settleFrames(scene);
+  assert.equal(cockpit.subjectId, 36086, 'on the station view’s entry');
+  assert.equal(
+    store.orbital.navigation.next?.id,
+    49260,
+    'Next is the nearest other satellite, not a module',
+  );
+  assert.equal(cockpit.rideOrbitalSatellite(49260), true);
+  await settleFrames(scene);
+  // An ordinary satellite: both ways.
+  const back = store.orbital.navigation.previous?.id;
+  assert.ok(station.includes(back), 'Previous returns to the station');
+  assert.ok(store.orbital.navigation.next, 'Next from an ordinary satellite');
+  assert.equal(cockpit.rideOrbitalSatellite(back), true);
+  await settleFrames(scene);
+  assert.ok(station.includes(cockpit.subjectId), 'back on the station');
+  assert.ok(
+    store.orbital.navigation.next &&
+      !station.includes(store.orbital.navigation.next.id),
+    'Next works again from the station',
+  );
+});
+
+test('Next from a station view leaves the station, even past a vehicle the station still claims', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  // Nauka where the ISS is, and a vehicle 4 km above it: outside the 2 km
+  // label cluster, inside the station's 5 km reach.
+  satellites.add(49044, { ...SATELLITES[25544], name: 'NAUKA' });
+  satellites.add(47000, {
+    ...SATELLITES[25544],
+    alt: SATELLITES[25544].alt + 4_000,
+    name: 'PROGRESS',
+  });
+  const fromStation = (id) =>
+    Cesium.Cartesian3.distance(
+      satellites.position(id),
+      satellites.position(25544),
+    );
+  // As the layer: anything tracked within the reach is the station, and its
+  // view takes the ride back to Nauka on the next frame.
+  const onStation = () =>
+    satellites.tracked !== null && fromStation(satellites.tracked) <= 5_000;
+  satellites.getCockpitMount = () =>
+    onStation()
+      ? {
+          ...stationMount(scene),
+          key: 'nauka',
+          label: 'NAUKA',
+          noradId: 49044,
+          views: [{ key: 'nauka', label: 'NAUKA', noradId: 49044, card: null }],
+        }
+      : null;
+  satellites.getCockpitCompanions = () =>
+    onStation()
+      ? [25544, 49044, 47000].filter(
+          (id) => id !== satellites.tracked && fromStation(id) <= 10_000,
+        )
+      : [];
+  await settleFrames(scene);
+  assert.equal(cockpit.subjectId, 49044, 'on the station view’s entry');
+  const next = store.orbital.navigation.next?.id;
+  assert.equal(next, 49260, 'not the vehicle the station claims');
+  assert.equal(cockpit.rideOrbitalSatellite(next), true);
+  await settleFrames(scene);
+  assert.equal(cockpit.subjectId, 49260, 'the ride is not taken back');
+  assert.equal(cockpit.orbital.mount, null, 'the station view is left');
+  assert.ok(store.orbital.navigation.previous, 'Previous goes back');
+});
+
+test('Next twice from a station view never comes back to the station', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  const station = [25544, 49044];
+  satellites.add(49044, { ...SATELLITES[25544], name: 'NAUKA' });
+  satellites.getCockpitMount = () =>
+    station.includes(satellites.tracked)
+      ? {
+          ...stationMount(scene),
+          key: 'nauka',
+          label: 'NAUKA',
+          noradId: 49044,
+          views: [{ key: 'nauka', label: 'NAUKA', noradId: 49044, card: null }],
+        }
+      : null;
+  satellites.getCockpitCompanions = () =>
+    station.includes(satellites.tracked)
+      ? station.filter((id) => id !== satellites.tracked)
+      : [];
+  await settleFrames(scene);
+  assert.equal(cockpit.subjectId, 49044, 'on the station view’s entry');
+  for (let hop = 0; hop < 2; hop += 1) {
+    const next = store.orbital.navigation.next?.id;
+    assert.ok(next != null && !station.includes(next), `hop ${hop}: ${next}`);
+    assert.equal(cockpit.rideOrbitalSatellite(next), true);
+    await settleFrames(scene);
+    assert.ok(!station.includes(cockpit.subjectId));
+  }
+  assert.ok(
+    !station.includes(store.orbital.navigation.next?.id),
+    'the station is not offered again',
+  );
+});
+
+test('Previous back from a station lets Next offer the station again', async (t) => {
+  const scene = await inOrbit(t);
+  const { cockpit, satellites, store } = scene;
+  // A station (LANDSAT 9 stands in for it) with one module at its place.
+  const station = [49260, 49261];
+  satellites.add(49261, { ...SATELLITES[49260], name: 'MODULE' });
+  satellites.getCockpitCompanions = () =>
+    station.includes(satellites.tracked)
+      ? station.filter((id) => id !== satellites.tracked)
+      : [];
+  await settleFrames(scene);
+  assert.equal(cockpit.subjectId, 25544);
+  assert.equal(store.orbital.navigation.next?.id, 49260, 'Next is the station');
+  assert.equal(cockpit.rideOrbitalSatellite(49260), true);
+  await settleFrames(scene);
+  assert.equal(store.orbital.navigation.previous?.id, 25544);
+  assert.equal(cockpit.rideOrbitalSatellite(25544), true);
+  await settleFrames(scene);
+  assert.equal(cockpit.subjectId, 25544, 'back on the first satellite');
+  // Same catalogue, same positions, the station is no longer on the path.
+  assert.ok(
+    station.includes(store.orbital.navigation.next?.id),
+    `Next after Previous skips the station: ${store.orbital.navigation.next?.id}`,
+  );
+});
+
+test('a Closest satellites row ridden from the keyboard hands focus to the readout', async (t) => {
+  const scene = await inOrbit(t);
+  // As the Cockpit coordinator connects it.
+  const owner = scene.store.connect({
+    rideOrbitalSatellite: (id) => scene.cockpit.rideOrbitalSatellite(id),
+  });
+  t.after(() => scene.store.detach(owner));
+  run(scene, Math.ceil(ORBITAL_HOP_MS / FRAME_MS) + 15, { drift: 0 });
+  await refreshRows(scene);
+  const row = scene.$('#cockpit-orbital-readout .cockpit-orbital-contact');
+  assert.ok(row, 'a Closest satellites row');
+  row.focus();
+  assert.equal(document.activeElement, row);
+  row.click();
+  await settle();
+  await settle();
+  assert.notEqual(scene.cockpit.subjectId, 25544, 'the row rode its satellite');
+  assert.equal(
+    document.activeElement,
+    scene.$(
+      '#cockpit-orbital-readout [aria-controls="cockpit-orbital-details"]',
+    ),
+    'focus stays in the readout',
+  );
+});
+
+test('a focused Closest satellites row that an update removes hands focus to the readout', async (t) => {
+  const scene = await inOrbit(t);
+  await settleFrames(scene);
+  const rows = document.querySelectorAll(
+    '#cockpit-orbital-readout .cockpit-orbital-contact',
+  );
+  assert.ok(rows.length >= 2, 'two Closest satellites rows');
+  const row = rows[rows.length - 1];
+  row.focus();
+  assert.ok(document.activeElement === row, 'the satellite row receives focus');
+  const { navigation } = scene.store.orbital;
+  scene.store.publishOrbital({
+    ...scene.store.orbital,
+    navigation: { ...navigation, closest: navigation.closest.slice(0, -1) },
+  });
+  await settle();
+  await settle();
+  const toggle = scene.$(
+    '#cockpit-orbital-readout [aria-controls="cockpit-orbital-details"]',
+  );
+  assert.ok(
+    document.activeElement === toggle,
+    'focus moves to the readout toggle',
+  );
+});
+
+test('a focused Closest satellites row that an update moves keeps focus', async (t) => {
+  const scene = await inOrbit(t);
+  await settleFrames(scene);
+  const rows = document.querySelectorAll(
+    '#cockpit-orbital-readout .cockpit-orbital-contact',
+  );
+  assert.ok(rows.length >= 2, 'two Closest satellites rows');
+  const row = rows[rows.length - 1];
+  row.focus();
+  assert.ok(document.activeElement === row, 'the satellite row receives focus');
+  const { navigation } = scene.store.orbital;
+  const closest = navigation.closest.slice();
+  closest.splice(-2, 2, closest.at(-1), closest.at(-2));
+  scene.store.publishOrbital({
+    ...scene.store.orbital,
+    navigation: { ...navigation, closest },
+  });
+  await settle();
+  await settle();
+  const moved = document.querySelectorAll(
+    '#cockpit-orbital-readout .cockpit-orbital-contact',
+  );
+  assert.ok(moved[moved.length - 2] === row, 'the same row moved up');
+  assert.ok(document.activeElement === row, 'focus stays on the moved row');
+});
+
+test('on a phone the orbital readout stays shown with its satellite steps', async (t) => {
+  const scene = await inOrbit(t);
+  const readout = scene.$('#cockpit-orbital-readout');
+  assert.ok(readout);
+  document.body.classList.add('cockpit-mode');
+  // Every rule of the stylesheet that hides with `display: none !important`:
+  // none may select the readout (the phone layout hides the Context windows).
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(
+    new URL('./styles/cockpit.css', import.meta.url),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+  const hiders = [
+    ...css.matchAll(/([^{}]+)\{\s*display:\s*none\s*!important;?\s*\}/g),
+  ]
+    .flatMap((match) => match[1].split(','))
+    .map((selector) => selector.trim())
+    .filter(Boolean);
+  assert.ok(
+    hiders.some((selector) => selector.includes('.cockpit-context-window')),
+    'the phone rule hiding the Context windows is found',
+  );
+  const matches = (selector) => {
+    try {
+      return readout.matches(selector);
+    } catch {
+      // A selector the DOM double cannot parse (a vendor pseudo-element).
+      return false;
+    }
+  };
+  for (const selector of hiders)
+    assert.equal(matches(selector), false, selector);
 });
