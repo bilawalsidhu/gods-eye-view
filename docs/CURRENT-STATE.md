@@ -3440,7 +3440,11 @@ those it has keep their place, as their fixes put them. Paused, a time nearing
 the end of the fixes after the newest asks for the snapshot there. A contact is not drawn more than a minute before its first
 fix, as it was not there yet. Each vessel keeps at most 240 fixes, at least
 20 seconds apart, and each aircraft at most 960, at least 5 seconds apart, joined
-along the track each reports (`courseDeg`; read from the next fix without one); the loaded snapshot times span at most 20 minutes.
+along the track each reports (`courseDeg`; read from the next fix without one); the loaded snapshot times span at most 20 minutes. An
+aircraft's altitude, speed and ground state at the time shown are read from the
+two fixes either side of it too (`src/data/timelineRecord.js`), on the ground
+only between two fixes there: a snapshot's record is for the snapshot's moment,
+which playing on is ahead.
 Playing on with fixes, the layer asks for the next step 4 seconds of play
 ahead at the clock's rate (at least a step; at 60x, 4 minutes ahead), and play
 holds only a minute short of where the newest snapshot's fixes end (as far as
