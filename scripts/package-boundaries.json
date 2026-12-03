@@ -8082,6 +8082,19 @@
     "modules": ["src/sources/overpass.js"],
     "external": []
   },
+  "osm-feature-search": {
+    "exports": ["./sources/osm-features"],
+    "modules": ["src/sources/osmFeatures.js"],
+    "external": []
+  },
+  "osm-feature-query": {
+    "exports": ["./sources/osm-feature-query"],
+    "modules": [
+      "server/providers/overpass/osmFeatures.js",
+      "src/data/osmPresets.js"
+    ],
+    "external": []
+  },
   "nominatim-source": {
     "exports": ["./sources/nominatim"],
     "modules": [
