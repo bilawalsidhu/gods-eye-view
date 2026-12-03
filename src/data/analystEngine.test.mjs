@@ -937,6 +937,10 @@ test('ranking 250k rows stays within a CPU budget and yields to the page', async
   const engine = createAnalystEngine({ getRecords: () => rows, getViewContext: () => ({ lat: 0, lon: 0, viewRadiusKm: 25 }) });
   let ticks = 0;
   const timer = setInterval(() => ticks++, 0);
+  // Unref'd so a rejected query cannot leave this interval holding the event
+  // loop open with the clearInterval below unreachable: the failure ends the
+  // test instead of hanging the run until the runner kills it.
+  timer.unref();
   // CPU time, not wall time. This file runs beside every other suite, and the
   // scan yields between slices through `setTimeout`, whose Windows floor is one
   // timer tick (~15.6 ms): the wall clock therefore measures the machine's
