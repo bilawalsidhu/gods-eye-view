@@ -102,6 +102,7 @@ export class FlightRecords {
       trackedId,
       floorWarmPoints,
       followsClock = false,
+      ownFloor = false,
     },
   ) {
     const { geoidHeight, cachedGroundFloor, floorAltitudeM } = this.services;
@@ -396,7 +397,10 @@ export class FlightRecords {
             GROUND_FLOOR_CLAMP_RADIUS_KM))
     ) {
       groundM = cachedGroundFloor(lat, lon);
-      renderAltitudeM = floorAltitudeM(renderAltitudeM, groundM);
+      // A record with its own fixes around the time is placed on them, and
+      // they are raised one by one (timelineRecord.js): lifted here, it would
+      // lift them all.
+      if (!ownFloor) renderAltitudeM = floorAltitudeM(renderAltitudeM, groundM);
       floorWarmPoints.push({ lat, lon });
     }
 

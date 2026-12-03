@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- At a past time an aircraft landing where its altitude reads low is drawn
+  on the runway, not hidden under it until it reports itself on the ground,
+  and its trail with it (samehkhamis).
 - A double-click on the map no longer follows or zooms to what is under
   it. The globe's own double-click did that for some layers' markers and
   shapes (earthquakes, cyclones, air quality, news, cables, places and

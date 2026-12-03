@@ -46,6 +46,7 @@ export function createCivilFlightLayer({
     parts,
     followsClock: () => followsClock(flightState),
     write: writeTimelineState,
+    ground: services.groundFloor,
     noteGrounded: (icao24, onGround) =>
       noteGrounded(flightState, parts.motion, icao24, onGround),
   });
@@ -62,6 +63,7 @@ export function createCivilFlightLayer({
     enrichment: parts.enrichment,
     queries: parts.queries,
     categories: parts.categories,
+    timelineRecords: parts.timelineRecords,
   });
   parts.ingestion = createIngestion({
     feed: flightState.feed,
