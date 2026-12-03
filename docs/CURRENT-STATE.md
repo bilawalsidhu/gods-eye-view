@@ -9635,7 +9635,7 @@ at the view center as unknown.
   Clicking the count zooms to the cell. An already loaded airport index can
   supply the code for an aircraft group within 2 km of an airport.
 - Visible HUD readout bounds share the panel layout cache. Detection avoids
-  these bounds when placing labels and clips bracket strokes against them.
+  these bounds when placing labels and erases bracket strokes under them.
   `getDetectionDiagnostics()` returns `labelReleasesByReason` since the last
   read and keeps the latest 20 events in `recentLabelReleases`. Each event
   includes the source ID, release reason, and screen anchor in CSS pixels.
