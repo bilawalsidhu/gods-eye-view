@@ -242,12 +242,11 @@ export function createTurbulenceLayer({
   }
 
   function onClick(event) {
-    const cardHit = overlayHost?.hitTest?.(
-      event.screenPosition?.x,
-      event.screenPosition?.y,
-      { sourceId: TURBULENCE_OVERLAY_SOURCE_ID },
-    );
-    if (cardHit && cardHit.entryId === selectedCardId) return;
+    // The card or label painted on top takes the click, read once per click
+    // so every layer agrees (`clickCard`, src/data/pickRegistry.js): on our
+    // own card the selection stays; under another layer's card this layer
+    // neither selects nor clears.
+    if (picking?.clickCard?.(event)) return;
     const reportId = rendering?.pickReport(event.drawHit);
     const report = reportId && current?.reports.find((r) => r.id === reportId);
     if (report) {
