@@ -10,6 +10,7 @@ import {
 import { createHorizonCull } from '../../render/horizonCull.js';
 import { ERA_COLORS, ERA_LABELS, describeShipwreck } from './cards.js';
 import { SHIPWRECK_ERAS, eraOf } from './eras.js';
+import { inInlandWater } from './inlandWaters.js';
 import {
   inPeriod,
   normalizePeriod,
@@ -174,9 +175,11 @@ export function createShipwrecksLayer({
           pos: position,
           image: _images[eraOf(record)],
           size: [size, size],
-          // Not 'clampGround': a terrain read per marker takes seconds for all
-          // wrecks. A wreck in a lake above sea level draws under the water.
-          height: 'absolute',
+          // Only the few above sea level are clamped: a terrain read per
+          // marker takes seconds for all wrecks.
+          height: inInlandWater(record.lat, record.lon)
+            ? 'clampGround'
+            : 'absolute',
           disableDepthTest: Number.POSITIVE_INFINITY,
           show: true,
         },
