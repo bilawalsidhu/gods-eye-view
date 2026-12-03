@@ -16,6 +16,7 @@ export function readShellElements(document = globalThis.document) {
     _sharpenSliderValue: document.getElementById('sharpen-intensity-value'),
     _hudBtn: document.getElementById('hud-toggle'),
     _hudLayoutRow: document.getElementById('hud-layout-row'),
+    _hudWindowsRow: document.getElementById('hud-windows-row'),
     _hudLayoutSelect: document.getElementById('hud-layout-select'),
     _hudWindowsReset: document.getElementById('hud-windows-reset'),
     _cyberSonarBtn: document.getElementById('cyber-sonar-toggle'),
