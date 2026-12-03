@@ -288,8 +288,10 @@ export function createLifecycle({
         parts.model.ensureCameraPose(camera);
       }
 
-      // Batch ALL camera coords through the Re:Earth ellipsoidal ground-prior
-      // resolver (network-cached — NOT a scene query; the catalog's orthometric
+      // Batch the cameras without a shipped ground height through the Re:Earth
+      // ellipsoidal ground-prior resolver (asking for a whole catalog of tens of
+      // thousands passes its rate limit, and every other layer's ground lookups
+      // then fail with it; network-cached — NOT a scene query; the catalog's orthometric
       // groundElevationM feeds the geoid fallback chain). Bounded wait: a warm
       // proxy cache resolves in milliseconds, so records are normally built
       // WITH their prior (correct first paint in every regime); a cold/slow
@@ -306,10 +308,11 @@ export function createLifecycle({
 
       for (let i = 0; i < catalog.length; i++) {
         const camera = catalog[i];
-        // Ellipsoidal ground prior (or null while the batch is still in
-        // flight). Geometry falls back to the catalog value only until the
-        // batch lands.
-        const groundPrior = priors?.[i] || null;
+        // Ellipsoidal ground prior: the shipped height, else the batch's (null
+        // while it is still in flight). Geometry falls back to the catalog
+        // value only until the batch lands.
+        const groundPrior =
+          parts.ground.shippedGroundPrior(camera) || priors?.[i] || null;
         // Cheap first-pass altitude from the ellipsoidal prior (catalog value
         // only as the pre-prior fallback) — the staggered geometry queue
         // refines with sampled tile heights after enable so the init path
@@ -329,7 +332,8 @@ export function createLifecycle({
           coverageEntities: [],
           projection: null,
           // Regime-aware ground resolution state.
-          //   groundPrior — { ellipsoid, source } from the Re:Earth batch, or
+          //   groundPrior — { ellipsoid, source } from the Re:Earth batch,
+          //     shipped (precomputed) until a globe stack asks for it, or
           //     drawn-terrain with its read conditions for an unanswered camera.
           //   groundResolved  — PER-REGIME one-shot latch (regime key →
           //     boolean): true once this record's resolution completed for that

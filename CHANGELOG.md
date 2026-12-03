@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Loading the camera catalog no longer asks for the ground height of every
+  camera. Cameras with a precomputed height use it, and on a globe map the
+  exact height is asked for as a camera comes into view. With a large catalog
+  the lookups passed the terrain service's rate limit, and aircraft, trails and
+  other layers could not get theirs (samehkhamis).
 - An aircraft rolling along a sloping runway or taxiway rises and falls with
   it smoothly; its model stepped by up to a metre every 50 m (samehkhamis).
 - At a past time an aircraft landing where its altitude reads low is drawn
