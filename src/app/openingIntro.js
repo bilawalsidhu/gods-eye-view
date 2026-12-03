@@ -47,6 +47,18 @@ const PLANET_HEIGHT_M = START_VIEW.height;
 
 /** Openings in progress on this page. */
 let playing = 0;
+const openingListeners = new Set();
+
+function notifyOpeningListeners() {
+  const active = playing > 0;
+  for (const listener of [...openingListeners]) {
+    try {
+      listener(active);
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
 
 /**
  * Whether an opening is playing: the far start shows the globe as a speck,
@@ -54,6 +66,13 @@ let playing = 0;
  */
 export function openingPlaying() {
   return playing > 0;
+}
+
+/** Subscribe to opening start/end transitions. */
+export function subscribeOpeningState(listener) {
+  if (typeof listener !== 'function') return () => {};
+  openingListeners.add(listener);
+  return () => openingListeners.delete(listener);
 }
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -231,6 +250,7 @@ export function playOpeningIntro({
 
   loadingScreen.classList.add('opening');
   playing += 1;
+  notifyOpeningListeners();
   // Cancel the logo gaze's offset (src/logoGaze.js): the pupil starts centred.
   for (const element of pupil) element.style.transform = 'none';
   // The globe takes over from the drawn planet inside the blue disc, at its size.
@@ -292,6 +312,7 @@ export function playOpeningIntro({
       if (land) driver.place(target);
     } finally {
       hide();
+      notifyOpeningListeners();
       resolveDone();
     }
   }

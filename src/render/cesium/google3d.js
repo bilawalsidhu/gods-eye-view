@@ -87,6 +87,19 @@ function retryFailedTiles(tileset, requestRender) {
 }
 
 /**
+ * Streaming options shared by every Google Photorealistic 3D Tiles route so
+ * Cesium prefetches flight destinations while airborne and prioritizes
+ * screen-center building detail without expanding device memory budgets.
+ */
+export const PHOTOREAL_STREAMING_OPTIONS = Object.freeze({
+  preloadFlightDestinations: true,
+  foveatedScreenSpaceError: true,
+  foveatedConeSize: 0.35,
+  foveatedTimeDelay: 0.15,
+  dynamicScreenSpaceError: true,
+});
+
+/**
  * Load Google Photorealistic 3D Tiles through direct Google access when
  * configured, otherwise through Cesium ion's hosted Google asset. Direct
  * access uses a browser key, or else short-lived tokens from the app's
@@ -156,6 +169,7 @@ export function createGoogleDirectTileset(
   return Cesium.createGooglePhotorealistic3DTileset(
     { key, onlyUsingWithGoogleGeocoder: true },
     {
+      ...PHOTOREAL_STREAMING_OPTIONS,
       ...budget,
       asynchronouslyLoadImagery: true,
       enableCollision: true,
@@ -272,6 +286,7 @@ export async function createGoogleTokenTileset(
   try {
     // The settings the key route gives Cesium's Google helper.
     tileset = await Cesium.Cesium3DTileset.fromUrl(resource, {
+      ...PHOTOREAL_STREAMING_OPTIONS,
       ...budget,
       enableCollision: true,
       // Tiles keep drawing their own texture while draped weather loads.
@@ -305,6 +320,7 @@ export async function createGoogleIonTileset(
   signal?.throwIfAborted();
   // The settings the key route gives Cesium's Google helper.
   return Cesium.Cesium3DTileset.fromUrl(resource, {
+    ...PHOTOREAL_STREAMING_OPTIONS,
     ...budget,
     enableCollision: true,
     // Tiles keep drawing their own texture while draped weather loads.

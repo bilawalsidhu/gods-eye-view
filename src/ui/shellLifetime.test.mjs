@@ -88,6 +88,33 @@ test('only a completed globe reset releases remembered Context list order', asyn
   owner.destroy();
 });
 
+test('only an explicit fullReset globe reset dispatches gev:globe-reset', async (t) => {
+  const { owner, readHooks } = location(t);
+  const events = [];
+  const prevDispatch = globalThis.window.dispatchEvent;
+  globalThis.window.dispatchEvent = (event) => {
+    events.push(event?.type);
+    return true;
+  };
+  t.after(() => {
+    if (globalThis.window) globalThis.window.dispatchEvent = prevDispatch;
+  });
+
+  // Camera-only resetToGlobeView (e.g. voice zoom_to_globe, logo returnToStart,
+  // first-run flyToGlobe) must NOT fire gev:globe-reset.
+  const camOnly = owner.resetToGlobeView();
+  readHooks().onComplete();
+  assert.equal((await camOnly).ok, true);
+  assert.deepEqual(events, []);
+
+  // Explicit Full Reset button dispatches gev:globe-reset once on completion.
+  const explicit = owner.resetToGlobeView({ fullReset: true });
+  readHooks().onComplete();
+  assert.equal((await explicit).ok, true);
+  assert.deepEqual(events, ['gev:globe-reset']);
+  owner.destroy();
+});
+
 test('the logo goes live and flies to the home view, replacing a globe reset under way', async (t) => {
   const { owner, calls, readHooks } = location(t, {
     homeView: { lon: -82.5, lat: 35, height: 23000000 },

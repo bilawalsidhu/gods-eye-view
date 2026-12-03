@@ -37,6 +37,28 @@ export function createRendering({
   const { spriteDrawOrder } = services.sprites;
   const { overlayHost } = config;
 
+  /** True when a stand-in suppressed raster/marker builds so clearing it rebuilds. */
+  let standInSkipped = false;
+  /** Deduplicate `standIn.onFires` notifications per (standIn, _allFires) pair. */
+  let notifiedStandIn = null;
+  let notifiedAllFires = null;
+  /** Layer-level dissolve multiplier (0–1), composed over the hand-off fade. */
+  let layerOpacity = 1;
+
+  function notifyStandInFires() {
+    const standIn = layerState._standIn;
+    if (typeof standIn?.onFires !== 'function') return;
+    const allFires = layerState._allFires;
+    if (standIn === notifiedStandIn && allFires === notifiedAllFires) return;
+    if (!Array.isArray(allFires)) return;
+    if (allFires.length === 0 && layerState._lastUpdate === null) return;
+    notifiedStandIn = standIn;
+    notifiedAllFires = allFires;
+    // With the snapshot they were adapted from: a stand-in pairs them with
+    // that, never with whatever its feed holds when this arrives.
+    standIn.onFires(allFires, layerState._allFiresPayload ?? null);
+  }
+
   /**
    * Rebuild the render for the current LOD band and viewport. Skips work
    * when neither the (hysteresis-damped) LOD band nor the padded view
@@ -46,6 +68,7 @@ export function createRendering({
    */
 
   function renderCurrentLod(force = false) {
+    notifyStandInFires();
     if (!layerState._initialized || !layerState._viewer) return false;
     if (!layerState._fires.length) {
       // A filter that leaves nothing shown must not leave the old heat behind.
@@ -102,6 +125,23 @@ export function createRendering({
    */
 
   function applyHandoffFade(force = false) {
+    if (layerState._standIn) {
+      notifyStandInFires();
+      layerState._heatImagery?.setShow(false);
+      if (layerState._icons) layerState._icons.show = false;
+      return;
+    }
+    if (
+      standInSkipped &&
+      layerState._enabled &&
+      layerState._cells &&
+      layerState._viewer &&
+      layerState._fires.length > 0
+    ) {
+      standInSkipped = false;
+      renderCurrentLod(true);
+      return;
+    }
     const height = components.viewport.cameraHeight();
     const t = Math.min(
       1,
@@ -113,7 +153,7 @@ export function createRendering({
     const heat = Math.round(t * t * (3 - 2 * t) * FADE_STEPS) / FADE_STEPS;
     if (!force && heat === layerState._handoffHeat) return;
     layerState._handoffHeat = heat;
-    layerState._heatImagery?.setOpacity(heat);
+    layerState._heatImagery?.setOpacity(heat * layerOpacity);
     // Glows written from here on carry the fade (fireGlow); those already
     // drawn are rewritten only when it changed.
     const alpha = 1 - heat;
@@ -129,6 +169,21 @@ export function createRendering({
       faded.push(drawn.glow);
     }
     set.upsert(faded);
+  }
+
+  /** Set the layer-level dissolve opacity multiplier (0–1). */
+  function setLayerOpacity(alpha) {
+    const clamped = Number.isFinite(alpha)
+      ? Math.max(0, Math.min(1, alpha))
+      : 1;
+    if (clamped === layerOpacity) return true;
+    layerOpacity = clamped;
+    const heat = Math.max(0, layerState._handoffHeat ?? 0);
+    // Only the heat imagery here: the Smart Layers controller fades the
+    // marker draw sets by their `firms:` prefix, so applying the alpha to the
+    // icons too would square it.
+    layerState._heatImagery?.setOpacity(heat * layerOpacity);
+    return true;
   }
 
   /**
@@ -235,7 +290,7 @@ export function createRendering({
   function rebuildHeatRaster() {
     clearTimeout(layerState._heatRebuildTimer);
     layerState._heatRebuildTimer = null;
-    if (layerState._destroyed) return;
+    if (layerState._destroyed || layerState._standIn) return;
     layerState._heatRaster = buildHeatRaster(layerState._fires, HEAT_RASTER);
     heatImagery().setRaster(layerState._heatRaster);
   }
@@ -268,6 +323,13 @@ export function createRendering({
    */
 
   function prepareHeat(now) {
+    if (layerState._standIn) {
+      clearTimeout(layerState._heatRebuildTimer);
+      layerState._heatRebuildTimer = null;
+      layerState._heatImagery?.setShow(false);
+      standInSkipped = true;
+      return;
+    }
     const imagery = heatImagery();
     // The map stack may have changed since the last render.
     imagery.rehome();
@@ -287,6 +349,18 @@ export function createRendering({
    */
 
   function renderHeat(lod, bounds) {
+    if (layerState._standIn) {
+      standInSkipped = true;
+      if (layerState._icons) layerState._icons.show = false;
+      layerState._cellCount = 0;
+      layerState._labelCandidates = [];
+      layerState._labelLodDistance = lod.labelDistance;
+      components.cards.rebuildAmbientLabels();
+      components.selection.refreshContextRegistrations(
+        components.selection.topFiresWithinBounds(bounds),
+      );
+      return;
+    }
     paintMarkers(HANDOFF_MARKER_LOD, bounds);
 
     const cells = aggregateFires(lod, bounds);
@@ -329,6 +403,18 @@ export function createRendering({
    */
 
   function renderDetections(lod, bounds) {
+    if (layerState._standIn) {
+      standInSkipped = true;
+      if (layerState._icons) layerState._icons.show = false;
+      layerState._cellCount = 0;
+      layerState._labelCandidates = [];
+      layerState._labelLodDistance = lod.labelDistance;
+      components.cards.rebuildAmbientLabels();
+      components.selection.refreshContextRegistrations(
+        components.selection.topFiresWithinBounds(bounds),
+      );
+      return;
+    }
     const markers = paintMarkers(lod, bounds);
     if (!markers) return;
     const candidates = markers.map((marker) => marker.fire);
@@ -369,6 +455,11 @@ export function createRendering({
    */
 
   function paintMarkers(lod, bounds) {
+    if (layerState._standIn) {
+      standInSkipped = true;
+      if (layerState._icons) layerState._icons.show = false;
+      return null;
+    }
     ensureDetectionCollections();
     const set = layerState._icons;
     if (!set) return null;
@@ -507,12 +598,20 @@ export function createRendering({
 
   return {
     scenePorts,
+    // Brackets follow the actual LOD set. The global FRP index can contain
+    // hundreds of thousands of detections, including fires drawn as heat imagery.
+    visitDrawnGlows(visit) {
+      if (!layerState._icons?.show || layerOpacity <= 0) return;
+      for (const { fire, glow } of drawnGlows.values())
+        visit(fire, glow.pos, Math.ceil((glow.size[0] * glow.scale) / 2) + 2);
+    },
     renderCurrentLod,
     renderBand,
     aggregateFires,
     renderHeat,
     renderDetections,
     applyHandoffFade,
+    setLayerOpacity,
     ensureDetectionCollections,
     removeDetectionCollections,
   };

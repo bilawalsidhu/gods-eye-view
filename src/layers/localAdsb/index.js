@@ -178,6 +178,7 @@ export function createLocalAdsbLayer({
   let rejectedFixes = 0;
   let state = receiver.getState();
   const markers = new Map();
+  const detectionRows = [];
   // Per-ICAO receptions (band|source -> last message) across merges.
   const heardBy = new Map();
   const enrichment = createLocalAdsbEnrichment({
@@ -1046,14 +1047,22 @@ export function createLocalAdsbLayer({
     },
 
     getDetectableObjects(options = {}) {
-      return positionRows(options.maxCount).map((row) => ({
-        position: row.position,
-        sourceId: row.id,
-        // Label only a decoded callsign; never substitute the raw ICAO hex.
-        id: row.callsign || '',
-        type: 'AIR',
-        skipLabel: false,
-      }));
+      detectionRows.length = 0;
+      if (!enabled) return detectionRows;
+      const maxCount = options.maxCount ?? 500;
+      for (const marker of markers.values()) {
+        if (detectionRows.length >= maxCount) break;
+        if (!marker.position) continue;
+        const row = (marker.detectable ??= {
+          sourceId: marker.record.icao,
+          type: 'AIR',
+          skipLabel: false,
+        });
+        row.position = marker.position;
+        row.id = marker.record.callsign || '';
+        detectionRows.push(row);
+      }
+      return detectionRows;
     },
   };
 }
