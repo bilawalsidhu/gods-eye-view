@@ -4,11 +4,13 @@ import { defaultSweepClock } from './policy.js';
 import { createRendering } from './rendering.js';
 import { createIngestion } from './ingestion.js';
 import { createInteraction } from './interaction.js';
+import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 export function createSubmarineCableLayer({
   source,
   overlayHost,
-  screenSpaceEventHandlerFactory,
-  mapStackEventTarget = null,
+  picking = null,
+  inputFor = defaultInputFor,
+  subscribeMapStack = null,
   sweepClock = defaultSweepClock,
 }) {
   if (!source?.fetch || !source.label)
@@ -21,8 +23,9 @@ export function createSubmarineCableLayer({
     state,
     parts,
     source,
-    screenSpaceEventHandlerFactory,
-    mapStackEventTarget,
+    inputFor,
+    picking,
+    subscribeMapStack,
   };
   parts.rendering = createRendering(context);
   parts.ingestion = createIngestion(context);
@@ -40,7 +43,6 @@ export {
 export {
   cableClassificationTypeForStack,
   cableClassificationTypeForScene,
-  applyTranslucentMarkerBlend,
 } from './surface.js';
 export {
   CABLE_REFERENCE_LABEL_WINNER_CAP,
@@ -49,5 +51,4 @@ export {
   CABLE_STEM_TIP_EPSILON_M,
   CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS,
   CABLE_SWEEP_MOTION_EPSILON_M,
-  CABLE_LABEL_DEPTH_DECISION,
 } from './policy.js';

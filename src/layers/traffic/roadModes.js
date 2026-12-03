@@ -47,23 +47,81 @@ const CONTROLLED_ACCESS_FLOW = new Set(['Motorway', 'International road']);
 const CONTROLLED_ACCESS_OSM = new Set(['motorway', 'trunk']);
 
 /**
+ * Validate a host's road-source list (`createTrafficSource({ roadModes })`):
+ * a non-empty subset of TRAFFIC_ROAD_MODES, kept in canonical order.
+ * @param {*} value - Candidate list; undefined means every mode.
+ * @returns {ReadonlyArray<'tomtom'|'osm'|'hybrid'>}
+ */
+export function normalizeRoadModes(value) {
+  if (value === undefined) return TRAFFIC_ROAD_MODES;
+  const modes = Array.isArray(value)
+    ? TRAFFIC_ROAD_MODES.filter((mode) => value.includes(mode))
+    : [];
+  if (!modes.length || modes.length !== value.length)
+    throw new TypeError(
+      `Traffic road modes must be a non-empty subset of ${TRAFFIC_ROAD_MODES.join(', ')}`,
+    );
+  return Object.freeze(modes);
+}
+
+/**
+ * The layer's data source as its row names it when the host gives no `label`
+ * (createTrafficSource): TomTom alone when the host
+ * offers only TomTom roads, since then no OpenStreetMap data is drawn; every
+ * other set of modes draws OpenStreetMap roads somewhere (`osm` matches TomTom
+ * flow onto them).
+ */
+export function trafficSourceLabel(modes) {
+  return modes?.length === 1 && modes[0] === 'tomtom'
+    ? 'TomTom'
+    : 'OpenStreetMap / TomTom';
+}
+
+/**
+ * The road source named before roads arrive, or for a response that names
+ * none: TomTom on a host that offers only TomTom roads, else OpenStreetMap.
+ */
+export function defaultRoadSource(modes) {
+  return modes?.length === 1 && modes[0] === 'tomtom'
+    ? ROAD_SOURCE_LABELS.tomtom
+    : ROAD_SOURCE_LABELS.osm;
+}
+
+/**
+ * Whether a host's modes allow simulated roads. Without OpenStreetMap the
+ * layer never simulates: keyless, it draws no roads and says why.
+ * @param {ReadonlyArray<string>} [modes]
+ * @returns {boolean}
+ */
+export function roadModesSimulate(modes = TRAFFIC_ROAD_MODES) {
+  return modes.includes('osm');
+}
+
+/**
  * Validate an explicit choice.
  * @param {*} value - Candidate mode.
+ * @param {ReadonlyArray<string>} [modes] - The host's offered modes.
  * @returns {'tomtom'|'osm'|'hybrid'|null} Null means "use the default".
  */
-export function normalizeRoadMode(value) {
-  return TRAFFIC_ROAD_MODES.includes(value) ? value : null;
+export function normalizeRoadMode(value, modes = TRAFFIC_ROAD_MODES) {
+  return modes.includes(value) ? value : null;
 }
 
 /**
  * Resolve the mode actually drawn. Without a TomTom key every choice draws
- * OpenStreetMap roads; with one, an explicit choice wins over Hybrid.
+ * OpenStreetMap roads when the host offers them; with one, an explicit
+ * choice wins over Hybrid. A host that offers no OpenStreetMap mode keeps
+ * its TomTom choice keyless (nothing is drawn; the status names the reason),
+ * and a host without Hybrid defaults to its first offered mode.
  * @param {*} value - Requested mode (null for the default).
  * @param {boolean} hasKey - The server reported a TomTom key.
+ * @param {ReadonlyArray<string>} [modes] - The host's offered modes.
  * @returns {'tomtom'|'osm'|'hybrid'}
  */
-export function resolveRoadMode(value, hasKey) {
-  return hasKey ? normalizeRoadMode(value) || 'hybrid' : 'osm';
+export function resolveRoadMode(value, hasKey, modes = TRAFFIC_ROAD_MODES) {
+  const chosen = normalizeRoadMode(value, modes);
+  if (!hasKey && roadModesSimulate(modes)) return 'osm';
+  return chosen || (modes.includes('hybrid') ? 'hybrid' : modes[0]);
 }
 
 const FLOW_ROAD_TYPES = Object.freeze({
@@ -294,19 +352,4 @@ export function createHybridFill(segments) {
       })),
     );
   };
-}
-
-/**
- * Select the roads a mode draws from already-fetched inputs.
- * @param {Array<object>} osmRoads - OpenFreeMap road records.
- * @param {Array<object>} segments - Decoded TomTom flow lines.
- * @param {'tomtom'|'osm'|'hybrid'} mode - Resolved mode.
- * @returns {Array<object>} Road records for `parseRoads`.
- */
-export function selectTrafficRoads(osmRoads, segments, mode) {
-  if (mode === 'osm') return osmRoads;
-  const tomtom = flowSegmentsToRoads(segments);
-  if (mode === 'tomtom') return tomtom;
-  const fill = createHybridFill(segments);
-  return [...tomtom, ...osmRoads.flatMap(fill)];
 }

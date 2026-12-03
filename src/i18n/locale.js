@@ -1,3 +1,6 @@
+import { LOCALES } from './shippedLocales.js';
+export { LOCALES };
+
 // Which locale the page runs in: ?lang= → stored choice → browser languages →
 // English. Only shipped locales are ever selected.
 
@@ -7,22 +10,6 @@ export const LOCALE_STORAGE_KEY = 'gev:locale:v1';
 /** Source language and fallback. */
 export const DEFAULT_LOCALE = 'en';
 
-/** Shipped locales; order does not matter. Adding one: docs/TRANSLATORS.md. */
-export const LOCALES = Object.freeze([
-  'en',
-  'ar',
-  'de',
-  'es',
-  'fr',
-  'it',
-  'ja',
-  'pt',
-  'ru',
-  'uk',
-  'zh-CN',
-  'zh-Hant',
-]);
-
 /** Each locale named in its own language, for the selector. */
 export const LOCALE_NAMES = Object.freeze({
   en: 'English',
@@ -30,17 +17,19 @@ export const LOCALE_NAMES = Object.freeze({
   de: 'Deutsch',
   es: 'Español',
   fr: 'Français',
+  he: 'עברית',
   it: 'Italiano',
   ja: '日本語',
   pt: 'Português (Brasil)',
   ru: 'Русский',
+  sv: 'Svenska',
   uk: 'Українська',
   'zh-CN': '中文（简体）',
   'zh-Hant': '中文（繁體）',
 });
 
 /** Right-to-left locales. */
-const RTL_LOCALES = Object.freeze(['ar']);
+const RTL_LOCALES = Object.freeze(['ar', 'he']);
 
 /** Whether a shipped locale reads right to left. */
 export function isRtlLocale(locale) {
@@ -62,7 +51,8 @@ export function intlLocale(locale) {
 
 /**
  * Map any language tag to a shipped locale: 'ru-RU' and 'RU' → 'ru',
- * 'ar-EG' and 'ar-SA' → 'ar',
+ * 'ar-EG' and 'ar-SA' → 'ar', 'he-IL' and 'he' → 'he', and the
+ * legacy tag 'iw'/'iw-IL' → 'he',
  * 'de-AT' and 'de_CH' → 'de', 'ja-JP' → 'ja',
  * 'pt-BR' and 'pt-PT' → 'pt' (Brazilian Portuguese),
  * 'zh', 'zh-CN' and 'zh-Hans-SG' → 'zh-CN';
@@ -78,6 +68,7 @@ export function normalizeLocale(candidate) {
       ? 'zh-Hant'
       : 'zh-CN';
   }
+  if (primary === 'iw') return 'he';
   return LOCALES.includes(primary) ? primary : null;
 }
 

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
+import { inLocale } from '../testSupport/inLocale.mjs';
 import { attachVoiceResult } from './speech.js';
 import {
   initialVoiceCardState,
@@ -50,15 +51,6 @@ function notesFor(layerKey, caveat) {
   return viewFor({ layerKey }, caveat).result.notes;
 }
 
-function inLocale(locale, run) {
-  setLocale(locale);
-  try {
-    run();
-  } finally {
-    setLocale('en');
-  }
-}
-
 // Caveat = `${layerKey}: ${getEmptyNote(layerKey)}` (data/analystEngine.js;
 // gevActions.js getEmptyNote → stats.coverage || stats.statusMessage).
 const cases = [
@@ -70,8 +62,16 @@ const cases = [
 
 // Transit's coverage text when nothing is in view (transit/queries.js).
 const transitCoverage = [
-  'transit: Fly below 3,000 km to a covered region',
+  'transit: Fly below 2,850 km to a covered region',
   'transit: No feed here yet · 12 regions available',
+];
+
+// Mapped Installations' statusMessage (data/installationFeedback.js).
+const installationNotes = [
+  'military-installations: No mapped sites in view',
+  'military-installations: No mapped sites within 25 km of the contact',
+  'military-installations: Overpass timed out — retrying in 30s',
+  'military-installations: Zoom in to search mapped installations',
 ];
 
 for (const locale of ['es', 'ru']) {
@@ -84,6 +84,19 @@ for (const locale of ['es', 'ru']) {
       });
     });
   }
+
+  test(`${locale}: Mapped Installations' empty note is translated on the analyst card`, () => {
+    inLocale(locale, () => {
+      for (const caveat of installationNotes) {
+        const notes = notesFor('military-installations', caveat);
+        assert.ok(notes.length > 0, 'the note is shown');
+        assert.doesNotMatch(
+          notes.join(' | '),
+          /mapped sites|retrying|Overpass timed out|Zoom in/,
+        );
+      }
+    });
+  });
 
   test(`${locale}: Transit's empty note is translated on the analyst card`, () => {
     inLocale(locale, () => {

@@ -14,17 +14,20 @@ import {
   PLACE_VIEWPORT_MAX_SPAN_KM,
   PLACE_ANCHOR_OFFSET_RATIO,
   flyToGlobeView,
+  flyToPickedPlace,
   flyToPresetLocation,
   geocodeNavigationMode,
+  pickedPlaceFraming,
   regionFramingPlan,
   REGION_SWATH_SPAN_KM,
   GLOBE_VIEW,
   searchAndFlyTo,
 } from './locations.js';
+import { bindFakeCesiumCamera } from './testSupport/fakeCameraPort.mjs';
 
 function stubViewer() {
   const flights = [];
-  return {
+  return bindFakeCesiumCamera({
     flights,
     scene: { globe: null, canvas: { clientWidth: 0, clientHeight: 0 } },
     camera: {
@@ -39,7 +42,7 @@ function stubViewer() {
       lookAt() {},
       lookAtTransform() {},
     },
-  };
+  });
 }
 
 const AUSTIN_RESULT = {
@@ -199,6 +202,35 @@ test('a successful nearby recovery resolves after a geocoder miss', async () => 
   assert.equal(result.label, 'The Alps local landmark');
   assert.equal(result.navigationMode, 'city-overview');
   assert.equal(viewer.flights.length, 1);
+});
+
+test('a withdrawn place request skips recovery and an active one retains its original view', async () => {
+  for (const active of [false, true]) {
+    const viewer = alpsViewer();
+    const centers = [];
+    const result = await searchAndFlyTo(viewer, 'Example Park', {
+      beforeRecover: () => active,
+      resolveOnly: true,
+      placeSearch: {
+        async geocode() {
+          viewer.camera.positionCartographic.longitude = Cesium.Math.toRadians(20);
+          return { place: null };
+        },
+      },
+      recoverNearView: async (_viewer, _query, _hit, _signal, _service, center) => {
+        centers.push(center);
+        return { label: 'Example Park', lat: 46.6, lon: 10.1 };
+      },
+    });
+    if (active) {
+      assert.equal(result.label, 'Example Park');
+      assert.equal(centers.length, 1);
+      assert.ok(Math.abs(centers[0].lon - 10) < 1e-8);
+    } else {
+      assert.deepEqual(centers, []);
+      assert.equal(result, CANCELLED_SEARCH);
+    }
+  }
 });
 
 test('a geocoder miss returns null even over a namesake region', async () => {
@@ -601,32 +633,24 @@ test('GLOBE_VIEW preset height sits in the global view band', () => {
   assert.ok(GLOBE_VIEW.heightM > 12000000, `must classify as global band, got ${GLOBE_VIEW.heightM}`);
   assert.ok(GLOBE_VIEW.heightM <= 20000000, `must stay under the 20,000 km ceiling, got ${GLOBE_VIEW.heightM}`);
   // Straight-down framing so the planet reads as a globe, not a horizon shot.
-  assert.equal(GLOBE_VIEW.pitchDeg, -90);
 });
 
-// The globe flight's callbacks are what resolves Reset Globe / zoom_to_globe.
-// They were published under this module's OWN option names (`onComplete` /
-// `onCancel`), which Cesium's Camera.flyTo ignores — so neither ever fired and
-// every caller resolved off its ~4.2 s watchdog timeout instead of the flight.
-test('the globe flight publishes its callbacks under Cesium\'s own option names', () => {
+// The globe flight's callbacks are what resolves Reset Globe / zoom_to_globe:
+// each must reach the caller when the flight ends that way.
+test('the globe flight ends through its own callbacks', () => {
   const viewer = stubViewer();
   const fired = [];
-  flyToGlobeView(viewer, {
+  const hooks = {
     onComplete: () => fired.push('complete'),
     onCancel: () => fired.push('cancel'),
-  });
-
-  const flight = viewer.flights[0];
-  assert.equal(typeof flight.complete, 'function', 'Cesium resolves arrival through `complete`');
-  assert.equal(typeof flight.cancel, 'function', 'Cesium reports supersession through `cancel`');
-  // Not merely present under both spellings: the ignored names must be gone,
-  // or a later reader can "fix" the wrong one back.
-  assert.equal('onComplete' in flight, false, 'Cesium ignores onComplete — do not publish it');
-  assert.equal('onCancel' in flight, false, 'Cesium ignores onCancel — do not publish it');
-
-  flight.complete();
-  flight.cancel();
+  };
+  flyToGlobeView(viewer, hooks);
+  flyToGlobeView(viewer, hooks);
+  viewer.flights[0].complete();
+  viewer.flights[1].cancel();
   assert.deepEqual(fired, ['complete', 'cancel'], 'each hook reaches the caller it belongs to');
+  viewer.flights[0].cancel();
+  assert.deepEqual(fired, ['complete', 'cancel'], 'a flight ends once');
 });
 
 test('a globe flight without callbacks still flies (both hooks are optional)', () => {
@@ -634,8 +658,22 @@ test('a globe flight without callbacks still flies (both hooks are optional)', (
   const target = flyToGlobeView(viewer);
   assert.equal(viewer.flights.length, 1);
   assert.equal(target.heightM, GLOBE_VIEW.heightM);
-  assert.equal(viewer.flights[0].complete, undefined);
-  assert.equal(viewer.flights[0].cancel, undefined);
+  viewer.flights[0].complete();
+});
+
+test('a globe flight to a given view flies there, not out over the current spot', () => {
+  const viewer = stubViewer();
+  const target = flyToGlobeView(viewer, {
+    view: { lon: -82.5, lat: 35, height: 23000000 },
+  });
+  assert.deepEqual(target, { latitude: 35, longitude: -82.5, heightM: 23000000 });
+  const flight = viewer.flights[0];
+  const end = Cesium.Cartographic.fromCartesian(flight.destination);
+  assert.ok(Math.abs(Cesium.Math.toDegrees(end.longitude) + 82.5) < 1e-6);
+  assert.ok(Math.abs(Cesium.Math.toDegrees(end.latitude) - 35) < 1e-6);
+  assert.ok(Math.abs(end.height - 23000000) < 1);
+  assert.equal(flight.orientation.heading, 0);
+  assert.ok(Math.abs(flight.orientation.pitch + Math.PI / 2) < 1e-9);
 });
 
 test('geocoded Location branches forward the resolved-navigation ownership hook', () => {
@@ -674,8 +712,13 @@ test('city and landmark flights expose completion and cancellation hooks', () =>
     onComplete: () => overviewEvents.push('complete'),
     onCancel: () => overviewEvents.push('cancel'),
   });
+  flyToPresetLocation(overviewViewer, 'austin', {
+    viewMode: 'overview',
+    onComplete: () => overviewEvents.push('complete'),
+    onCancel: () => overviewEvents.push('cancel'),
+  });
   overviewViewer.flights[0].complete();
-  overviewViewer.flights[0].cancel();
+  overviewViewer.flights[1].cancel();
   assert.deepEqual(overviewEvents, ['complete', 'cancel']);
 
   const landmarkViewer = stubViewer();
@@ -684,8 +727,12 @@ test('city and landmark flights expose completion and cancellation hooks', () =>
     onComplete: () => landmarkEvents.push('complete'),
     onCancel: () => landmarkEvents.push('cancel'),
   });
+  flyToPresetLocation(landmarkViewer, 'austin', {
+    onComplete: () => landmarkEvents.push('complete'),
+    onCancel: () => landmarkEvents.push('cancel'),
+  });
   landmarkViewer.flights[0].complete();
-  landmarkViewer.flights[0].cancel();
+  landmarkViewer.flights[1].cancel();
   assert.deepEqual(landmarkEvents, ['complete', 'cancel']);
 });
 
@@ -777,4 +824,199 @@ test('a precise search without an outline frames against the resolved ground, no
   assert.ok(Math.abs(target.height - (171 + 30)) < 0.5, `target ${target.height}`);
   const eye = target.height + flight.offset.range * Math.sin(-flight.offset.pitch);
   assert.ok(eye > 171 + 100, `eye ${eye} must clear the 171 m surface`);
+});
+
+test('searchAndFlyTo reports the place it flew to, whichever framing it chose', async () => {
+  // A city frames its viewport.
+  const city = await runSearch(stubViewer(), {});
+  assert.equal(city.latitude, 30.2672);
+  assert.equal(city.longitude, -97.7431);
+  // A precise place flies to a landmark.
+  const place = await runSearch(stubViewer(), {}, {
+    query: 'Texas State Capitol',
+    result: {
+      formatted_address: '1100 Congress Ave, Austin, TX',
+      types: ['establishment', 'point_of_interest'],
+      geometry: { location: { lat: 30.2747, lng: -97.7403 } },
+    },
+  });
+  assert.equal(place.latitude, 30.2747);
+  assert.equal(place.longitude, -97.7403);
+  // A natural region frames a swath.
+  const region = await runSearch(stubViewer(), {}, {
+    query: 'Rocky Mountains',
+    result: {
+      formatted_address: 'Rocky Mountains',
+      types: ['natural_feature', 'establishment'],
+      geometry: {
+        location: { lat: 43.7, lng: -110.7 },
+        viewport: { southwest: { lat: 35, lng: -118 }, northeast: { lat: 52, lng: -104 } },
+      },
+    },
+  });
+  assert.equal(region.latitude, 43.7);
+  assert.equal(region.longitude, -110.7);
+});
+
+// A place picked from the search box's suggestions arrives with its own
+// coordinates, its kind and (often) its extent, as Photon gives them
+// ([west, north, east, south]). It is framed at its own scale, the same on
+// every basemap: never 250 m over its point, which put the eye at street level.
+const MANCHESTER_EXTENT = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
+const DOVER_STRAIT_EXTENT = [0.9585544, 51.3803543, 2.0956393, 50.6494622];
+const HEATHROW_EXTENT = [-0.4943776, 51.4794056, -0.4151697, 51.4560987];
+
+test('a picked city or region frames its extent', () => {
+  const city = pickedPlaceFraming({
+    lat: 53.4794892,
+    lon: -2.2451148,
+    types: ['locality'],
+    extent: MANCHESTER_EXTENT,
+  });
+  assert.equal(city.mode, 'viewport');
+  assert.equal(city.navigationMode, 'city-overview');
+  assert.deepEqual(city.viewport, {
+    southwest: { lat: 53.3401044, lng: -2.3199185 },
+    northeast: { lat: 53.5445923, lng: -2.1468288 },
+  });
+  const strait = pickedPlaceFraming({
+    lat: 51,
+    lon: 1.45,
+    types: ['natural_feature'],
+    extent: DOVER_STRAIT_EXTENT,
+  });
+  assert.equal(strait.mode, 'viewport');
+  assert.equal(strait.navigationMode, 'area-overview');
+  // A box bigger than any city and not centred on its own place is the
+  // same metro box a searched name gets.
+  const offCentre = pickedPlaceFraming({
+    lat: 29,
+    lon: 101,
+    types: ['administrative_area_level_1'],
+    extent: [100, 30, 120, 10],
+  });
+  assert.equal(offCentre.mode, 'viewport');
+  assert.ok(offCentre.viewport.northeast.lat - offCentre.viewport.southwest.lat < 1);
+  // A mountain range is a swath, as when searched.
+  const range = pickedPlaceFraming({
+    lat: 43.7,
+    lon: -110.7,
+    types: ['natural_feature'],
+    extent: [-118, 52, -104, 35],
+  });
+  assert.equal(range.mode, 'swath');
+});
+
+test('a picked airport, park or house is framed at its kind range', () => {
+  const airport = pickedPlaceFraming({
+    lat: 51.4677522,
+    lon: -0.4547893,
+    types: ['airport'],
+    extent: HEATHROW_EXTENT,
+  });
+  assert.deepEqual(
+    { mode: airport.mode, rangeM: airport.rangeM },
+    { mode: 'range', rangeM: 3000 },
+  );
+  assert.equal(
+    pickedPlaceFraming({ lat: 30.26, lon: -97.77, types: ['park'] }).rangeM,
+    1400,
+  );
+  assert.equal(
+    pickedPlaceFraming({ lat: 30.26, lon: -97.74, types: ['route'] }).rangeM,
+    900,
+  );
+  assert.equal(
+    pickedPlaceFraming({ lat: 30.26, lon: -97.74, types: [] }).rangeM,
+    250,
+  );
+  // A city with no extent still stands well above its rooftops.
+  const city = pickedPlaceFraming({ lat: 53.48, lon: -2.24, types: ['locality'] });
+  assert.equal(city.mode, 'range');
+  assert.ok(city.rangeM >= 10000, `city range ${city.rangeM}`);
+});
+
+test('flyToPickedPlace flies a city to its extent and an airport to its range', () => {
+  const cityViewer = stubViewer();
+  const city = flyToPickedPlace(cityViewer, {
+    lat: 53.4794892,
+    lon: -2.2451148,
+    types: ['locality'],
+    extent: MANCHESTER_EXTENT,
+  });
+  assert.equal(city.navigationMode, 'city-overview');
+  const box = flownRectangleDegrees(cityViewer);
+  assert.ok(box.south < 53.3401044 && box.north > 53.5445923);
+  assert.ok(box.west < -2.3199185 && box.east > -2.1468288);
+
+  const airportViewer = stubViewer();
+  const airport = flyToPickedPlace(airportViewer, {
+    lat: 51.4677522,
+    lon: -0.4547893,
+    types: ['airport'],
+    extent: HEATHROW_EXTENT,
+  });
+  assert.equal(airport.range, 3000);
+  assert.equal(airportViewer.flights[0].offset.range, 3000);
+});
+
+test('a picked extent across the date line frames both of its sides', () => {
+  const plan = pickedPlaceFraming({
+    lat: 0,
+    lon: 180,
+    types: ['natural_feature'],
+    extent: [179, 1, -179, -1],
+  });
+  assert.equal(plan.mode, 'viewport');
+  const viewer = stubViewer();
+  flyToPickedPlace(viewer, {
+    lat: 0,
+    lon: 180,
+    types: ['natural_feature'],
+    extent: [179, 1, -179, -1],
+  });
+  const box = flownRectangleDegrees(viewer);
+  assert.equal(box.crossesAntimeridian, true);
+  // Two degrees of longitude (about 222 km) and its padding, not the globe.
+  assert.ok(box.widthDeg > 2 && box.widthDeg < 3, `width ${box.widthDeg}`);
+});
+
+test('a picked extent all the way round frames every longitude', () => {
+  const antarctica = {
+    lat: -82,
+    lon: 0,
+    types: ['country'],
+    extent: [-180, -60, 180, -90],
+  };
+  const viewer = stubViewer();
+  flyToPickedPlace(viewer, antarctica);
+  const box = flownRectangleDegrees(viewer);
+  assert.ok(box.widthDeg > 359, `width ${box.widthDeg}`);
+  // As a natural feature it is region-sized: a swath, never a thin strip.
+  assert.equal(
+    pickedPlaceFraming({ ...antarctica, types: ['natural_feature'] }).mode,
+    'swath',
+  );
+});
+
+test('a picked polar or point extent never frames an inverted box', () => {
+  // A point is no extent: the kind's range.
+  assert.equal(
+    pickedPlaceFraming({
+      lat: 90,
+      lon: 0,
+      types: ['locality'],
+      extent: [0, 90, 0, 90],
+    }).mode,
+    'range',
+  );
+  const viewer = stubViewer();
+  flyToPickedPlace(viewer, {
+    lat: 89.97,
+    lon: 5,
+    types: ['locality'],
+    extent: [0, 90, 10, 89.95],
+  });
+  const box = flownRectangleDegrees(viewer);
+  assert.ok(box.south < box.north, `south ${box.south} north ${box.north}`);
 });

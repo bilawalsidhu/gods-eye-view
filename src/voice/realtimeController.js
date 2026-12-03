@@ -17,8 +17,11 @@ import {
   pointerTurnEvent,
 } from './pointerContext.js';
 
-import { shouldPauseRadioForVoice } from './realtimeProtocol.js';
-import { postDebugLog } from './realtimeDiagnostics.js';
+import {
+  shouldPauseRadioForVoice,
+  shouldReleaseRadioForVoice,
+} from './realtimeProtocol.js';
+import { missingVoiceKeyText, postDebugLog } from './realtimeDiagnostics.js';
 
 export {
   readStoredVoiceTier,
@@ -28,7 +31,7 @@ export {
 } from './realtimePreferences.js';
 export {
   shouldPauseRadioForVoice,
-  shouldStopVoiceAfterRadioTool,
+  shouldReleaseRadioForVoice,
   startPreparedRadioAfterPlaybackReady,
   silenceRadioForVoice,
 } from './realtimeProtocol.js';
@@ -54,7 +57,7 @@ export {
 
 import { createRealtimeBackend } from './realtimeBackend.js';
 
-import { t } from '../i18n/index.js';
+import { t, translateKnown } from '../i18n/index.js';
 import { voiceStatusLabel } from './control.js';
 
 // Machine states (dataset.status, CSS); voiceStatusLabel() translates labels.
@@ -101,6 +104,7 @@ export class GevRealtimeController extends RealtimeFacade {
 
       operations: {
         sendRealtimeEvent: (...args) => this.sendRealtimeEvent(...args),
+        debugLog: (...args) => this.debugLog(...args),
       },
     });
     this._diagnostics = new RealtimeDiagnostics({
@@ -127,6 +131,19 @@ export class GevRealtimeController extends RealtimeFacade {
         setStatus: (...args) => this.setStatus(...args),
         queueResponseCreate: (...args) => this.queueResponseCreate(...args),
         debugLog: (...args) => this.debugLog(...args),
+        mayReleaseRadio: () =>
+          this.isActive() &&
+          !this.userTurnPending &&
+          !this._turns.assistantAudioPlaying &&
+          this._turns.activeToolAbortControllers.size === 0 &&
+          !this._turns.responseCreatePending &&
+          !this._turns.pendingResponseInstructions &&
+          shouldReleaseRadioForVoice({
+            status: this.status,
+            speaker: this._input.speaker,
+            pushToTalkKeyHeld: this.pushToTalkKeyHeld,
+            responseActive: this.responseActive,
+          }),
       },
     });
     this._cost = new RealtimeCost({
@@ -149,6 +166,7 @@ export class GevRealtimeController extends RealtimeFacade {
         setStatus: (...args) => this.setStatus(...args),
         start: (...args) => this.start(...args),
         pauseRadioForVoice: (...args) => this.pauseRadioForVoice(...args),
+        releaseRadioForVoice: () => this._radio.releaseRadioForVoice(),
         bargeIn: () => this._turns.bargeIn(),
         holdPointer: () => this.pointer?.hold('keydown'),
         releasePointerHold: () => this.pointer?.releaseHold(),
@@ -187,6 +205,7 @@ export class GevRealtimeController extends RealtimeFacade {
           this.isRadioHandoffReserved(...args),
         isSessionEnding: (...args) => this.isSessionEnding(...args),
         pauseRadioForVoice: (...args) => this.pauseRadioForVoice(...args),
+        releaseRadioForVoice: () => this._radio.releaseRadioForVoice(),
         recordUsage: (...args) => this.recordUsage(...args),
         recordTranscriptionUsage: (...args) =>
           this.recordTranscriptionUsage(...args),
@@ -326,7 +345,7 @@ export class GevRealtimeController extends RealtimeFacade {
 
   // Fatal error path: tear the session down (stop tracks, close pc/dc, kill the
   // mic) BEFORE flipping the UI to ERROR, so we never sit in an ERROR state with
-  // a live hot mic behind it (H8). stop() itself bumps the epoch and clears the
+  // a live hot mic behind it. stop() itself bumps the epoch and clears the
   // grace timer; preserveStatus lets reportError own the final 'error' status.
   fatalError(source, error = null, extra = {}) {
     this.stop({ preserveStatus: true });
@@ -334,25 +353,21 @@ export class GevRealtimeController extends RealtimeFacade {
   }
 
   stop(options = {}) {
-    const {
-      removeUi = false,
-      preserveStatus = false,
-      preserveRadioPlayback = false,
-    } = options;
+    const { removeUi = false, preserveStatus = false } = options;
     // Bump the epoch so any start() awaiting a token/getUserMedia/SDP bails and
     // releases its own resources instead of promoting them onto a stopped
-    // controller (H7).
+    // controller.
     this._connection.invalidate();
     if (removeUi)
       this.lifetimeSignal?.removeEventListener('abort', this.lifetimeAbort);
     this.cancelPushToTalkHold();
     this._radio.invalidateHandoff();
     this._turns.abortTools();
-    this._radio.stopHandoff({ preserveRadioPlayback });
+    this._radio.stopHandoff();
     this.clearDisconnectGrace();
     // Guard against the dc.close() below re-entering our own error handlers while
     // we're intentionally tearing down (the close/error listeners bail on this
-    // flag) — H8.
+    // flag).
     this._connection.beginTeardown();
     this.debugLog('session.stop', {
       removeUi,
@@ -406,9 +421,24 @@ export class GevRealtimeController extends RealtimeFacade {
     }
   }
 
-  setStatus(status, detail) {
+  /**
+   * @param {string} status
+   * @param {string} [detail]
+   * @param {{missingKey?: boolean}} [options] True when the error is a
+   *   missing server key: it is worded in the current language and shown
+   *   without the microphone hint.
+   */
+  setStatus(status, detail, { missingKey = false } = {}) {
     this.status = status;
-    this.emitSessionEvent({ type: 'state', state: status, detail });
+    // A detail may be English catalog text (from the helpers this controller
+    // shares with Gemini): it is worded in the current language when shown.
+    this.emitSessionEvent({
+      type: 'state',
+      state: status,
+      detail: translateKnown(detail),
+      ...(typeof detail === 'string' && { sourceDetail: detail }),
+      ...(missingKey && { missingKey: true }),
+    });
     this.ui.update('root', {
       status,
       ...(status === 'error' && { errorDismissed: false }),
@@ -424,7 +454,7 @@ export class GevRealtimeController extends RealtimeFacade {
         ? held
           ? t('Release Space to send')
           : t('Hold Space to talk')
-        : detail;
+        : translateKnown(detail);
     const primaryDetail = () =>
       status === 'error'
         ? t('VOICE UNAVAILABLE')
@@ -434,8 +464,12 @@ export class GevRealtimeController extends RealtimeFacade {
     this.ui.update('error', {
       text: () =>
         status === 'error'
-          ? resolvedDetail() || t('Voice session could not be started.')
+          ? (missingKey && missingVoiceKeyText()) ||
+            resolvedDetail() ||
+            t('Voice session could not be started.')
           : '',
+      // "Check microphone permission" is wrong advice for a missing key.
+      hint: () => !(status === 'error' && missingKey),
     });
     if (status === 'idle' || status === 'connecting' || status === 'error') {
       this.setVoiceSpeaker('idle');
@@ -447,6 +481,8 @@ export class GevRealtimeController extends RealtimeFacade {
       })
     ) {
       this.pauseRadioForVoice();
+    } else {
+      this._radio.releaseRadioForVoice();
     }
   }
 

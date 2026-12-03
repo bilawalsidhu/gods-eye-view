@@ -1,5 +1,8 @@
 import { attachCctvVideo } from './videoPlayback.js';
-import * as Cesium from 'cesium';
+import {
+  CCTV_CARD_FADE_START_M,
+  CCTV_CARD_FADE_END_M,
+} from '../../data/cctvCards.js';
 import {
   CCTV_PROJECTION_OVERLAY_SOURCE_ID,
   CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS,
@@ -8,45 +11,73 @@ import {
   PROJECTION_CANVAS_HEIGHT,
 } from './policy.js';
 
+/** The monitor plane's alpha over its frame, as its image material had it. */
+const PLANE_ALPHA = 0.95;
+
+/** A plain white image, for a plane with no media (tests). */
+const WHITE_IMAGE =
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">' +
+      '<rect width="1" height="1" fill="#fff"/></svg>',
+  );
+
+/** Copy a position's coordinates into `out`. */
+function copyPosition(from, out) {
+  out.x = from.x;
+  out.y = from.y;
+  out.z = from.z;
+  return out;
+}
+
+/**
+ * Build the protected label associated with one active monitor plane.
+ * @param {{cameraId: string, name: string, position: object|Function}} input
+ * @returns {Object} Shared-host presentation entry.
+ */
+
+function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
+  return {
+    id: String(cameraId),
+    position,
+    variant: 'selected',
+    selected: true,
+    protected: true,
+    paintLane: 'selected',
+    collisionGroup: 'ambient-card',
+    priority: Number.MAX_SAFE_INTEGER - 1,
+    title: String(name || cameraId || 'CAMERA'),
+    details: [],
+    accent: '#6be8ff',
+    interactive: false,
+    gapPx: 6,
+    verticalOnly: true,
+    placement: 'above',
+    altitudeFadeStart: CCTV_CARD_FADE_START_M,
+    altitudeFadeEnd: CCTV_CARD_FADE_END_M,
+    edgeFade: 'keyhole',
+    horizonCull: true,
+    terrainOcclusion: false,
+  };
+}
+
 export function createProjection({
   state: layerState,
   services,
   parts,
   source,
 }) {
+  const videoConsumers = { card: null, dock: null };
+  const videoNeeded = (id) =>
+    layerState._showProjection ||
+    videoConsumers.card === id ||
+    videoConsumers.dock === id;
   const { holdContinuousRender, releaseContinuousRender } = services.render;
+  /** Whether the loop holds continuous rendering for a playing video. */
+  let videoHeld = false;
 
   /**
-   * Build the protected label associated with one active monitor plane.
-   * @param {{cameraId: string, name: string, position: Cesium.Cartesian3|Function}} input
-   * @returns {Object} Shared-host presentation entry.
-   */
-
-  function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
-    return {
-      id: String(cameraId),
-      position,
-      variant: 'selected',
-      selected: true,
-      protected: true,
-      paintLane: 'selected',
-      collisionGroup: 'ambient-card',
-      priority: Number.MAX_SAFE_INTEGER - 1,
-      title: String(name || cameraId || 'CAMERA'),
-      details: [],
-      accent: '#6be8ff',
-      interactive: false,
-      gapPx: 6,
-      verticalOnly: true,
-      placement: 'above',
-      edgeFade: 'keyhole',
-      horizonCull: true,
-      terrainOcclusion: false,
-    };
-  }
-
-  /**
-   * Re-derives the monitor plane entity's placement (position, orientation,
+   * Re-derives the monitor plane's placement (position, orientation,
    * dimensions) + label from the record's current frustum geometry, so the plane
    * always caps the wireframe exactly (corner rays terminate on its corners).
    * No-op when the record has no plane runtime (idle neighbors have no plane).
@@ -55,7 +86,8 @@ export function createProjection({
 
   function updatePlanePlacement(record) {
     const runtime = record?.projection;
-    if (!runtime?.planeEntity) return;
+    const plane = runtime?.plane;
+    if (!plane) return;
     const geometry =
       record.frustumGeometry ||
       parts.geometry.computeFrustumGeometry(
@@ -64,21 +96,33 @@ export function createProjection({
         record.probeClampRangeM,
       );
     const positions =
-      record.frustumPositions || parts.geometry.frustumCartesians(geometry);
-    runtime.planeEntity.position = positions.capCenter;
-    runtime.planeEntity.orientation = parts.model.planeOrientationFor(
-      record.camera,
+      record.frustumPositions || parts.rendering.frustumCartesians(geometry);
+    placePlane(plane, record.camera, geometry, positions);
+    if (runtime.labelPosition)
+      copyPosition(positions.label, runtime.labelPosition);
+    parts.drawSets.writePlane(plane);
+  }
+
+  /** Pose a plane handle on the frustum's far cap. */
+  function placePlane(plane, camera, geometry, positions) {
+    plane.center = positions.capCenter;
+    plane.orientation = parts.model.planeOrientationFor(
+      camera,
       positions.capCenter,
     );
-    if (runtime.planeEntity.plane) {
-      runtime.planeEntity.plane.dimensions = new Cesium.Cartesian2(
-        geometry.halfW * 2,
-        geometry.halfH * 2,
-      );
-    }
-    if (runtime.labelPosition) {
-      Cesium.Cartesian3.clone(positions.label, runtime.labelPosition);
-    }
+    plane.size = [geometry.halfW * 2, geometry.halfH * 2];
+  }
+
+  /**
+   * Give the monitor plane another image: a canvas, or the video element.
+   * @param {Object} runtime - Projection runtime.
+   * @param {{canvas: HTMLCanvasElement}|{video: HTMLVideoElement}} source
+   */
+  function setPlaneSource(runtime, source) {
+    runtime.planeSource = source;
+    if (!runtime.plane) return;
+    runtime.plane.source = source;
+    parts.drawSets.writePlane(runtime.plane);
   }
 
   /**
@@ -102,7 +146,10 @@ export function createProjection({
 
   function setPlaneVisible(runtime, visible) {
     if (!runtime) return;
-    if (runtime.planeEntity) runtime.planeEntity.show = !!visible;
+    if (runtime.plane && runtime.plane.show !== !!visible) {
+      runtime.plane.show = !!visible;
+      parts.drawSets.writePlane(runtime.plane);
+    }
     if (visible && runtime.overlayEntry && runtime.cameraId) {
       if (layerState._projectionOverlayOwnerId !== runtime.cameraId) {
         layerState._cctvOverlayHost.setEntries(
@@ -121,38 +168,34 @@ export function createProjection({
     }
   }
 
-  /** Create the native monitor plane plus its cached host-label presentation. */
+  /** A plain white plane image, for a plane with no media (tests). */
+  function plainPlaneSource() {
+    return { image: WHITE_IMAGE };
+  }
+
+  /** Create the monitor plane plus its cached host-label presentation. */
 
   function createProjectionPlane(record, runtime, geometry, positions) {
-    runtime.labelPosition ||= new Cesium.Cartesian3();
-    Cesium.Cartesian3.clone(positions.label, runtime.labelPosition);
+    runtime.labelPosition ||= { x: 0, y: 0, z: 0 };
+    copyPosition(positions.label, runtime.labelPosition);
     runtime.cameraId = String(record.camera.id);
     runtime.overlayEntry = createCctvProjectionOverlayEntry({
       cameraId: runtime.cameraId,
       name: record.camera.name,
       position: () => runtime.labelPosition,
     });
-    runtime.planeEntity = layerState._viewer.entities.add({
+    const plane = {
       id: `cctv-${record.camera.id}-plane`,
-      properties: { cctvCameraId: record.camera.id },
+      cameraId: record.camera.id,
+      source: runtime.planeSource || plainPlaneSource(),
+      alpha: PLANE_ALPHA,
+      outline: { color: PLANE_OUTLINE_COLOR, widthPx: 1 },
       show: false,
-      position: positions.capCenter,
-      orientation: parts.model.planeOrientationFor(
-        record.camera,
-        positions.capCenter,
-      ),
-      plane: {
-        plane: new Cesium.Plane(Cesium.Cartesian3.UNIT_Z, 0.0),
-        dimensions: new Cesium.Cartesian2(
-          geometry.halfW * 2,
-          geometry.halfH * 2,
-        ),
-        material: runtime.planeMaterial,
-        outline: true,
-        outlineColor: PLANE_OUTLINE_COLOR,
-      },
-    });
-    return runtime.planeEntity;
+    };
+    placePlane(plane, record.camera, geometry, positions);
+    runtime.plane = plane;
+    parts.drawSets.writePlane(plane);
+    return plane;
   }
 
   /**
@@ -160,10 +203,10 @@ export function createProjection({
    * the monitor plane plus associated host label, and either an
    * <img> or <video> element depending on the feed type.
    *
-   * The plane is the only projection representation (v2): the frustum's far cap,
-   * perpendicular to the view axis (§2b — never billboarded; a wall primitive
-   * can't pitch, the plane can). It is textured with the live frame: video
-   * element direct, canvas double-buffer otherwise.
+   * The plane is the only projection representation: the frustum's far cap,
+   * perpendicular to the view axis (never billboarded; a wall primitive can't
+   * pitch, the plane can). It is textured with the live frame: video element
+   * direct, canvas double-buffer otherwise.
    *
    * @param {Object} record - Camera record.
    * @returns {Object|null} Projection runtime, or null if no viewer.
@@ -171,6 +214,9 @@ export function createProjection({
 
   function createProjectionRuntime(record) {
     if (!layerState._viewer) return null;
+    // Québec 511 denies CORS pixel access; Québec map previews are native DOM
+    // videos positioned over the globe, never Cesium video textures.
+    if (parts.model.isBrowserOverlayCamera(record.camera)) return null;
     const canvas = document.createElement('canvas');
     canvas.width = PROJECTION_CANVAS_WIDTH;
     canvas.height = PROJECTION_CANVAS_HEIGHT;
@@ -184,11 +230,11 @@ export function createProjection({
       ctx,
       image: null,
       video: null,
-      planeEntity: null,
+      plane: null,
       cameraId: String(record.camera.id),
-      labelPosition: new Cesium.Cartesian3(),
+      labelPosition: { x: 0, y: 0, z: 0 },
       overlayEntry: null,
-      planeMaterial: null,
+      planeSource: { canvas },
       buffers: null,
       bufferIndex: 0,
       lastTextureSwapAt: 0,
@@ -219,16 +265,17 @@ export function createProjection({
       video.playsInline = true;
       video.crossOrigin = 'anonymous';
       video.preload = 'auto';
-      // Cesium sizes the video texture from the element's width/height
-      // attributes at first upload. Set them from the real stream dimensions
-      // and rebind on any resolution change (camera switch, adaptive source).
+      // The plane shows the video once it knows its size (the element's
+      // width/height follow the real stream dimensions); the renderer reads
+      // it at a new size on any later resolution change (camera switch,
+      // adaptive source).
       const bindVideoTexture = () => {
-        if (runtime.video !== video || !runtime.planeMaterial) return;
+        if (runtime.video !== video || runtime.disposed) return;
         if (!(video.videoWidth > 0 && video.videoHeight > 0)) return;
         video.width = video.videoWidth;
         video.height = video.videoHeight;
-        runtime.planeMaterial.image = runtime.canvas;
-        runtime.planeMaterial.image = video;
+        if (runtime.planeSource?.video !== video)
+          setPlaneSource(runtime, { video });
       };
       video.addEventListener('loadedmetadata', bindVideoTexture);
       video.addEventListener('resize', bindVideoTexture);
@@ -253,7 +300,7 @@ export function createProjection({
               runtime.imageLoading = false;
               runtime.imageReady = false;
             };
-            runtime.planeMaterial.image = runtime.canvas;
+            setPlaneSource(runtime, { canvas: runtime.canvas });
             parts.frames.refreshProjectionImage(record, true);
             parts.presentation.notifyListeners();
           },
@@ -276,9 +323,8 @@ export function createProjection({
     }
 
     // Monitor plane = the frustum's far cap: video feeds bind the video element
-    // directly (Cesium updates video-backed entity materials per frame); image
-    // feeds start on the placeholder canvas and switch to double-buffer swaps
-    // at <=1Hz.
+    // directly (the renderer reads it every frame); image feeds start on the
+    // placeholder canvas and switch to double-buffer swaps at <=1Hz.
     const geometry =
       record.frustumGeometry ||
       parts.geometry.computeFrustumGeometry(
@@ -287,12 +333,7 @@ export function createProjection({
         record.probeClampRangeM,
       );
     const positions =
-      record.frustumPositions || parts.geometry.frustumCartesians(geometry);
-    runtime.planeMaterial = new Cesium.ImageMaterialProperty({
-      image: canvas,
-      transparent: true,
-      color: Cesium.Color.WHITE.withAlpha(0.95),
-    });
+      record.frustumPositions || parts.rendering.frustumCartesians(geometry);
     createProjectionPlane(record, runtime, geometry, positions);
 
     return runtime;
@@ -306,6 +347,11 @@ export function createProjection({
 
   function ensureProjectionRuntime(record) {
     if (!record) return null;
+    if (
+      parts.model.isVideoFeedCamera(record.camera) &&
+      !videoNeeded(record.camera.id)
+    )
+      return null;
     if (record.projection && !record.projection.disposed)
       return record.projection;
     const runtime = createProjectionRuntime(record);
@@ -337,42 +383,63 @@ export function createProjection({
       runtime.video.removeAttribute('src');
       runtime.video.load();
     }
-    if (runtime.planeEntity && layerState._viewer) {
-      layerState._viewer.entities.remove(runtime.planeEntity);
-      runtime.planeEntity = null;
+    if (runtime.plane) {
+      parts.drawSets.removePlane(runtime.plane);
+      runtime.plane = null;
     }
     if (layerState._projectionOverlayOwnerId === runtime.cameraId)
       clearProjectionOverlay();
     runtime.overlayEntry = null;
     runtime.labelPosition = null;
-    runtime.planeMaterial = null;
+    runtime.planeSource = null;
+  }
+
+  /**
+   * Hold continuous rendering while the active video plays on a shown plane,
+   * so another holder's lower rate does not cap it; let go once it pauses,
+   * stalls, hides or leaves.
+   * @param {boolean} playing
+   */
+  function holdForVideo(playing) {
+    if (playing === videoHeld) return;
+    videoHeld = playing;
+    if (playing) holdContinuousRender('cctv-projection');
+    else releaseContinuousRender('cctv-projection');
   }
 
   function startProjectionLoop() {
     if (layerState._projectionRaf) return;
     if (!parts.model.projectionLoopIsNeeded()) return;
-    // The armed projection loop uploads video textures / runs focus fades per
-    // frame — the scene must render continuously while it runs. Released when
-    // the tick self-stops. (perf wave 2)
-    holdContinuousRender('cctv-projection');
+    // The plane and icon sets request frames for their own updates, and the
+    // video quad the next frame while it plays; a playing video also holds
+    // continuous rendering (holdForVideo).
 
     const tick = () => {
       if (!layerState._viewer || !parts.model.projectionLoopIsNeeded()) {
         layerState._projectionRaf = 0;
-        releaseContinuousRender('cctv-projection');
+        holdForVideo(false);
         return;
       }
 
       parts.rendering.refreshCctvFocusStyles(performance.now());
 
       const active = parts.selection.getActiveRecord();
+      let playing = false;
       if (layerState._enabled && layerState._showProjection && active) {
-        ensureProjectionRuntime(active);
-        if (active.projection && !active.projection.video) {
+        const runtime = ensureProjectionRuntime(active);
+        const video = runtime?.video;
+        if (runtime && !video) {
           parts.frames.drawProjectionFrame(active);
           parts.frames.refreshProjectionTextures(active);
         }
+        playing =
+          !!runtime?.plane?.show &&
+          !!video &&
+          !video.paused &&
+          !video.ended &&
+          video.readyState >= 3;
       }
+      holdForVideo(playing);
 
       layerState._projectionRaf = requestAnimationFrame(tick);
     };
@@ -387,7 +454,7 @@ export function createProjection({
       cancelAnimationFrame(layerState._projectionRaf);
       layerState._projectionRaf = 0;
     }
-    releaseContinuousRender('cctv-projection');
+    holdForVideo(false);
   }
 
   /**
@@ -406,29 +473,54 @@ export function createProjection({
     return parts.selection.getActiveRecord()?.projection?.video || null;
   }
 
+  function releaseVideo(record) {
+    const runtime = record.projection;
+    destroyProjectionRuntime(runtime);
+    record.projection = null;
+    layerState._projectionEntities = layerState._projectionEntities.filter(
+      (entry) => entry !== runtime,
+    );
+  }
+
+  // The selected camera shares one decoder between its projection, card and dock.
+  function setVideoConsumer(surface, cameraId) {
+    if (videoConsumers[surface] === cameraId) return;
+    videoConsumers[surface] = cameraId;
+    const record = parts.selection.getActiveRecord();
+    if (
+      !record ||
+      !layerState._enabled ||
+      !parts.model.isVideoFeedCamera(record.camera)
+    )
+      return;
+    if (videoNeeded(record.camera.id)) ensureProjectionRuntime(record);
+    else if (record.projection?.video) releaseVideo(record);
+  }
+
   function pauseInactiveProjectionFeeds(activeId) {
     for (const record of layerState._records) {
       if (!record.projection?.video) continue;
-      if (record.camera.id === activeId && layerState._enabled) {
+      if (
+        record.camera.id === activeId &&
+        layerState._enabled &&
+        videoNeeded(activeId)
+      ) {
         record.projection.video.play().catch(() => {});
       } else {
-        const runtime = record.projection;
-        destroyProjectionRuntime(runtime);
-        record.projection = null;
-        layerState._projectionEntities = layerState._projectionEntities.filter(
-          (entry) => entry !== runtime,
-        );
+        releaseVideo(record);
       }
     }
   }
   return {
     createCctvProjectionOverlayEntry,
     getActiveVideoElement,
+    setVideoConsumer,
     updatePlanePlacement,
     clearProjectionOverlay,
     setPlaneVisible,
+    setPlaneSource,
+    plainPlaneSource,
     createProjectionPlane,
-    createProjectionRuntime,
     ensureProjectionRuntime,
     destroyProjectionRuntime,
     startProjectionLoop,

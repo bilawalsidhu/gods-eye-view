@@ -1,4 +1,5 @@
 import {
+  LINE_CLICK_HINT,
   createLineCoverage,
   freshCoverage,
   sequenceIdFromPick,
@@ -6,22 +7,19 @@ import {
 import { createSequenceCones, thinImages } from '../../sequenceCones.js';
 import { passesImageryFilter } from '../../filter.js';
 import { lonToTileX, latToTileY, tileBounds } from '../../tileMath.js';
-import { metresBetween } from '../../view.js';
-import { createLru, createTileCache } from '../../tileCache.js';
+import { approxDistanceM } from '../../../../data/approxDistance.js';
+import { findCamera } from '../../../../render/rendererOf.js';
+import { createTileCache } from '../../tileCache.js';
+import { createLru } from '../../../../data/lru.js';
 import { decodeCoverageTileSliced, decodePictures } from './decode.js';
 import { createPanoramaxSource } from './source.js';
 import { createPanoramaxViewer } from './viewer.js';
 import { msg } from '../../../../i18n/index.js';
 import {
   COLORS,
-  COVERAGE_LINES_BELOW_M,
   COVERAGE_TUNING,
-  COVERAGE_Z11_BELOW_M,
-  COVERAGE_Z12_BELOW_M,
-  COVERAGE_Z13_BELOW_M,
-  COVERAGE_Z14_BELOW_M,
+  COVERAGE_ZOOMS,
   GONE_MESSAGE,
-  LINE_CLICK_HINT,
   LINE_CLICK_RADIUS_MAX_M,
   LINE_CLICK_RADIUS_PER_HEIGHT,
   NEAREST_LIMIT,
@@ -66,24 +64,6 @@ const COVERAGE_TILE_CACHE_SIZE = 16;
 const PICTURE_LIST_CACHE_SIZE = 32;
 
 /**
- * Sequence lines at z10–14 below 60 km; above, nothing is drawn (the hint
- * says to zoom in).
- */
-export function panoramaxZoomFor(heightM) {
-  if (!Number.isFinite(heightM) || heightM > COVERAGE_LINES_BELOW_M)
-    return null;
-  return heightM <= COVERAGE_Z14_BELOW_M
-    ? 14
-    : heightM <= COVERAGE_Z13_BELOW_M
-      ? 13
-      : heightM <= COVERAGE_Z12_BELOW_M
-        ? 12
-        : heightM <= COVERAGE_Z11_BELOW_M
-          ? 11
-          : 10;
-}
-
-/**
  * The imagery filter for lines. A line is dated by its sequence's first
  * day, so a sequence still growing may hide under "since" while its newer
  * pictures can be opened; a line with no camera type or no day is kept (a
@@ -111,7 +91,7 @@ export function pictureTilesAround(point) {
   const home = pictureTileOf(point);
   const box = tileBounds(home.x, home.y, home.z);
   const near = (lon, lat) =>
-    metresBetween(point, { lon, lat }) <= PICTURE_TILE_EDGE_M;
+    approxDistanceM(point, { lon, lat }) <= PICTURE_TILE_EDGE_M;
   // Near both edges at once where tiles are narrow (high latitudes).
   const dxs = [0];
   if (near(box.west, point.lat)) dxs.push(-1);
@@ -169,7 +149,8 @@ export function createPanoramaxProvider({
         sequence: {
           selectedId: null,
           images: [],
-          collection: null,
+          ground: null,
+          set: null,
           loading: false,
           error: null,
           abort: null,
@@ -256,7 +237,9 @@ export function createPanoramaxProvider({
        * from high up the click may land tens of metres off the line.
        */
       function lineClickRadius() {
-        const height = state.viewer?.camera?.positionCartographic?.height;
+        const height = state.viewer
+          ? findCamera(state.viewer)?.pose().height
+          : undefined;
         if (!Number.isFinite(height)) return NEAREST_RADIUS_M;
         return Math.min(
           LINE_CLICK_RADIUS_MAX_M,
@@ -307,7 +290,7 @@ export function createPanoramaxProvider({
       const coverage = createLineCoverage({
         state,
         fetchTile: (tile, options) => coverageTiles.get(tile, options),
-        zoomFor: panoramaxZoomFor,
+        zooms: COVERAGE_ZOOMS,
         colors: COLORS,
         pickPrefix: PICK_PREFIX.sequence,
         renderKey: 'panoramax-coverage',
@@ -406,11 +389,12 @@ export function createPanoramaxProvider({
               context.actions.reportError(
                 error?.message ||
                   msg('The Panoramax photo could not be loaded'),
+                photoId,
               ),
             ),
         step,
         onStep: (photoId) =>
-          context.actions.openImage(photoId, { frame: false }),
+          context.actions.openImage(photoId, { frame: false, request: false }),
         onShown: recentreCones,
         // Esc in the viewer clears the selected sequence, as the panel says.
         onEscape: () => {
@@ -429,7 +413,7 @@ export function createPanoramaxProvider({
         for (const item of items) {
           const photo = remember(item);
           if (!photo) continue;
-          const metres = metresBetween(point, photo);
+          const metres = approxDistanceM(point, photo);
           if (metres > radius) continue;
           if (!best || metres < best.metres) best = { photo, metres };
         }
@@ -466,11 +450,11 @@ export function createPanoramaxProvider({
           pictureLists.clear();
         },
 
-        destroy(cesiumViewer) {
+        destroy() {
           coverage.detach();
           coverage.clear();
           coverage.unblock();
-          cones.destroy(cesiumViewer);
+          cones.destroy();
         },
 
         /** The filter changed: redraw. Each draw reads it from the context. */
@@ -478,6 +462,9 @@ export function createPanoramaxProvider({
           coverage.rebuild();
           cones.rerender();
         },
+
+        coverageNear: (point, radiusKm, rect, clip) =>
+          coverage.linesNear(point, radiusKm, rect, clip),
 
         coverageStats() {
           const stats = coverage.stats();
@@ -538,12 +525,16 @@ export function createPanoramaxProvider({
          * imagery filter, or null. After a click on a line, that line's
          * sequence is asked first.
          */
-        async nearestImage({ lat, lon }, { signal } = {}) {
+        async nearestImage({ lat, lon }, { signal, sequenceId = null } = {}) {
           const point = { lat, lon };
           const filter = context.getFilter();
-          // Only the lookup the click itself asked for (the same point).
-          const wanted =
-            preferred && metresBetween(preferred, point) < 1 ? preferred : null;
+          // Only the lookup the click itself asked for (the same point), or
+          // a Nearby line row naming its sequence.
+          const wanted = sequenceId
+            ? { sequenceId, radius: lineClickRadius() }
+            : preferred && approxDistanceM(preferred, point) < 1
+              ? preferred
+              : null;
           preferred = null;
           const ask = (collections, radius = NEAREST_RADIUS_M) =>
             source.nearestItems(

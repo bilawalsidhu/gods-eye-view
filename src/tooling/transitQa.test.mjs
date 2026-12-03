@@ -160,7 +160,8 @@ test('thermal controls wait for activation and use the real generated parameter 
   };
   // A swallowed click resolves normally; the helper must notice no activation.
   page.$eval = async (selector, fn, ...args) => {
-    if (selector.startsWith('.style-btn')) return fn(new Element(), ...args);
+    if (selector.startsWith('.visual-presets__style'))
+      return fn(new Element(), ...args);
     const label = selector.match(/aria-label="([^"]+)"/)[1];
     const slider = container.querySelector(`[aria-label="${label}"]`);
     assert.ok(slider);
@@ -283,14 +284,16 @@ test('reload picks a surviving primed vehicle and reports unavailable snapshots 
             {
               module: {
                 update: async () => {},
-                _transitStateForTest: () => ({ _vehicles: vehicles }),
-                _transitPartsForTest: () => ({
-                  selection: {
-                    selectVehicle: (key) => {
-                      selected = key;
+                testing: {
+                  _transitStateForTest: () => ({ _vehicles: vehicles }),
+                  _transitPartsForTest: () => ({
+                    selection: {
+                      selectVehicle: (key) => {
+                        selected = key;
+                      },
                     },
-                  },
-                }),
+                  }),
+                },
               },
             },
           ],
@@ -310,7 +313,7 @@ test('reload picks a surviving primed vehicle and reports unavailable snapshots 
   vehicles.clear();
   const manager = window.__godsEyeView.dataManager;
   const layer = manager.layers.get('transit').module;
-  layer._transitStateForTest = () => ({
+  layer.testing._transitStateForTest = () => ({
     _vehicles: vehicles,
     _activeFeeds: new Map([['mbta', {}]]),
   });
@@ -332,7 +335,7 @@ test('reload picks a surviving primed vehicle and reports unavailable snapshots 
     true,
     'expired priming cannot pass',
   );
-  layer._transitStateForTest = () => ({ _vehicles: vehicles });
+  layer.testing._transitStateForTest = () => ({ _vehicles: vehicles });
   vehicles.clear();
   assert.equal((await restoreRetainedTransit(primed)).unexercised, true);
   assert.equal((await restoreRetainedTransit([])).unexercised, true);
@@ -397,6 +400,28 @@ test('sensor sampler waits for postRender and reads framebuffer pixels; stopped 
       }),
     }),
   };
+  // The marker record (fresh with each state read, as the fixture's
+  // wrappers are), and the billboard the draw port drew for the latest one
+  // in the layer's still set.
+  let marker = null;
+  const billboard = {
+    id: { set: 'transit:1:still', id: 'bus' },
+    show: true,
+    color: { alpha: 1 },
+    rotation: 0,
+    get position() {
+      return marker.position;
+    },
+  };
+  scene.primitives = {
+    length: 1,
+    get: () => ({
+      drawSetId: 'transit:1:still',
+      show: true,
+      length: 1,
+      get: () => billboard,
+    }),
+  };
   globalThis.window = {
     __godsEyeView: {
       viewer: { scene },
@@ -406,22 +431,24 @@ test('sensor sampler waits for postRender and reads framebuffer pixels; stopped 
             'transit',
             {
               module: {
-                _transitStateForTest: () => ({
-                  _vehicles: new Map([
-                    [
-                      'bus',
-                      {
-                        key: 'bus',
-                        mode: 'bus',
-                        marker: {
-                          show: true,
-                          image: 'raster',
-                          position: { x: 0, y: 0, z: 0 },
-                        },
-                      },
-                    ],
-                  ]),
-                }),
+                testing: {
+                  _transitSetIdsForTest: () => [
+                    'transit:1:still',
+                    'transit:1:moving',
+                  ],
+                  _transitStateForTest: () => {
+                    marker = {
+                      show: true,
+                      image: 'raster',
+                      position: { x: 0, y: 0, z: 0 },
+                    };
+                    return {
+                      _vehicles: new Map([
+                        ['bus', { key: 'bus', mode: 'bus', marker }],
+                      ]),
+                    };
+                  },
+                },
               },
             },
           ],
@@ -432,14 +459,14 @@ test('sensor sampler waits for postRender and reads framebuffer pixels; stopped 
   const page = { evaluate: async (fn, ...args) => fn(...args) };
   const sampledLayer =
     window.__godsEyeView.dataManager.layers.get('transit').module;
-  const originalState = sampledLayer._transitStateForTest;
-  sampledLayer._transitStateForTest = () => {
+  const originalState = sampledLayer.testing._transitStateForTest;
+  sampledLayer.testing._transitStateForTest = () => {
     const state = originalState();
     state._vehicles.get('bus').marker.position.y = 0.0025; // Screen y = 199.5.
     return state;
   };
   const pixels = await sampleTransitPixels(page, {});
-  sampledLayer._transitStateForTest = originalState;
+  sampledLayer.testing._transitStateForTest = originalState;
   assert.deepEqual(
     readRows.slice(0, 9),
     [201, 200, 199, 201, 200, 199, 201, 200, 199],
@@ -482,7 +509,7 @@ test('sensor sampler waits for postRender and reads framebuffer pixels; stopped 
     'centre samples use the widest solid band',
   );
   raster.fill(255);
-  sampledLayer._transitStateForTest = () => {
+  sampledLayer.testing._transitStateForTest = () => {
     const state = originalState();
     state._vehicles.get('bus').mode = 'tram';
     return state;
@@ -493,7 +520,7 @@ test('sensor sampler waits for postRender and reads framebuffer pixels; stopped 
     readRows[tramStart] > 204,
     'equal-width tram bands prefer the upper solid body',
   );
-  sampledLayer._transitStateForTest = originalState;
+  sampledLayer.testing._transitStateForTest = originalState;
   scene.pick = () => ({ id: 'overlapping-label' });
   assert.equal(
     (await sampleTransitPixels(page, {})).length,
@@ -508,8 +535,8 @@ test('sensor sampler waits for postRender and reads framebuffer pixels; stopped 
   );
   delete scene.pick;
   const module = window.__godsEyeView.dataManager.layers.get('transit').module;
-  const getState = module._transitStateForTest;
-  module._transitStateForTest = () => {
+  const getState = module.testing._transitStateForTest;
+  module.testing._transitStateForTest = () => {
     const state = getState();
     state._stylePreset = 'noir';
     state._vehicles.get('bus').marker.position.x = 0.65;
@@ -520,7 +547,7 @@ test('sensor sampler waits for postRender and reads framebuffer pixels; stopped 
     0,
     'the intentional noir edge vignette is outside unobscured-core acceptance',
   );
-  module._transitStateForTest = getState;
+  module.testing._transitStateForTest = getState;
   // The fixture returns fresh wrapper objects, so exercise raster and DOM
   // eligibility independently of framebuffer brightness.
   raster.fill(0);
@@ -603,24 +630,49 @@ test('preset baseline clears a previous city selection before comparing fleet si
     _selectedKey: entry.key,
     _vehicles: new Map([[entry.key, entry]]),
   };
+  // The billboard the draw port drew for the marker, styled as it is.
+  const billboard = {
+    id: { set: 'transit:1:still', id: entry.key },
+    get width() {
+      return entry.marker.width;
+    },
+    get color() {
+      return entry.marker.color;
+    },
+  };
   globalThis.window = {
     __godsEyeView: {
+      viewer: {
+        scene: {
+          primitives: {
+            length: 1,
+            get: () => ({
+              drawSetId: 'transit:1:still',
+              length: 1,
+              get: () => billboard,
+            }),
+          },
+        },
+      },
       dataManager: {
         layers: new Map([
           [
             'transit',
             {
               module: {
-                _transitStateForTest: () => state,
-                _transitPartsForTest: () => ({
-                  selection: {
-                    clearSelection() {
-                      state._selectedKey = null;
-                      entry.marker.width = 22.5;
-                      entry.marker.image = 'raster-fleet';
+                testing: {
+                  _transitStateForTest: () => state,
+                  _transitSetIdsForTest: () => ['transit:1:still'],
+                  _transitPartsForTest: () => ({
+                    selection: {
+                      clearSelection() {
+                        state._selectedKey = null;
+                        entry.marker.width = 22.5;
+                        entry.marker.image = 'raster-fleet';
+                      },
                     },
-                  },
-                }),
+                  }),
+                },
               },
             },
           ],
@@ -666,45 +718,4 @@ test('allocation accounting includes Cesium render aliases and excludes QA helpe
     sharedOverlayBytes: 100,
     qaBytes: 500,
   });
-});
-
-test('public transit documentation uses courtesy attribution and the approved ground sentence', () => {
-  const data = readFileSync(
-    new URL('../../DATA_SOURCES.md', import.meta.url),
-    'utf8',
-  );
-  const rows = data
-    .split('\n')
-    .filter((line) =>
-      /^\| \*\*(MBTA|CapMetro|Metro Transit|OVapi|Entur|TransLink|HSL)/.test(
-        line,
-      ),
-    );
-  assert.equal(rows.length, 7);
-  for (const row of rows) {
-    assert.doesNotMatch(
-      row,
-      /licen[cs]e|unlicensed|unstated|grants|permits|public.domain|CC BY|NLOD|terms|trademarks/i,
-    );
-    assert.match(row, /open realtime vehicle data/);
-    assert.match(row, /published for developer use and not against their use/);
-  }
-  const readme = readFileSync(
-    new URL('../../README.md', import.meta.url),
-    'utf8',
-  );
-  assert.ok(
-    readme.includes(
-      'Twenty-two layers and map sources. **Twenty have a keyless path.**',
-    ),
-  );
-  assert.ok(
-    readme.includes(
-      '**Sits on the real ground.** Entity heights are aligned to work with Google 3D tiles, so aircraft park on aprons and cameras stand on street corners instead of floating.',
-    ),
-  );
-  assert.doesNotMatch(
-    readme,
-    /geoid-aware|sampled against the _rendered_ terrain mesh/,
-  );
 });

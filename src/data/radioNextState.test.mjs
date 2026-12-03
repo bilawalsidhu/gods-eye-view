@@ -30,7 +30,6 @@ function render(state) {
       store: { publish: (published) => (view = published), publishTuner() {} },
       actions: {
         getLifecycle: () => null,
-        preservePanelStateDuringClear: () => false,
         setPanelCollapsed() {},
         scheduleLayout() {},
       },
@@ -41,7 +40,6 @@ function render(state) {
       error: Boolean(view.playback.error),
       button: view.transport.play.text,
       stopDisabled: view.transport.stopDisabled,
-      cockpit: view.cockpit.play.glyph,
     };
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
@@ -49,7 +47,7 @@ function render(state) {
   }
 }
 
-const readyToPlay = { status: READY, error: false, button: 'PLAY', stopDisabled: true, cockpit: '▶' };
+const readyToPlay = { status: READY, error: false, button: 'PLAY', stopDisabled: true };
 
 test('Next before Play only selects, and Play tries just that station', async () => {
   await withLayer([stations[1].streamUrl], async ({ playUrls }) => {
@@ -64,6 +62,19 @@ test('Next before Play only selects, and Play tries just that station', async ()
     assert.deepEqual(playUrls, [stations[1].streamUrl], 'no fallback picked by the silent step');
     assert.equal(state.selected?.id, ids[1]);
     assert.equal(state.audioState, 'error');
+  });
+});
+
+test('cycling a filtered directory can reach matches beyond the tuner band', async () => {
+  const rows = Array.from({ length: 752 }, (_, index) => radioStationRow({
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    name: `Station ${index}`,
+  }));
+  await withRadioLayer({ stations: rows }, async () => {
+    const stationIds = rows.map(({ id }) => id);
+    radioLayer.selectStation(stationIds[749], { autoplay: false });
+    assert.equal(radioLayer.cycleStation(1, { stationIds, autoplay: false }), true);
+    assert.equal(radioLayer.getUIState().selected.id, stationIds[750]);
   });
 });
 
@@ -244,7 +255,6 @@ test('while a stream connects the transport buttons offer Pause, because a click
   });
   assert.equal(shown.status, 'Connecting directly to broadcaster…');
   assert.equal(shown.button, 'PAUSE');
-  assert.equal(shown.cockpit, 'Ⅱ');
 });
 
 test('a dial release plays only if a stream was active when the drag began', async () => {
@@ -413,5 +423,23 @@ test('a silent dial release drops the fallback a voice step left behind', async 
     await settle();
     assert.deepEqual(playUrls, [stations[0].streamUrl]);
     assert.equal(radioLayer.getUIState().audioState, 'error');
+  });
+});
+
+test('Prev and Next on the Data Layers row step through the stations, silent while nothing plays', async () => {
+  await withLayer([], async ({ playUrls }) => {
+    radioLayer.selectStation(ids[0], { autoplay: false });
+    const chip = (id) => radioLayer.getRowControls()?.chips.find((one) => one.id === id);
+    for (const id of ['previous-station', 'next-station'])
+      assert.match(chip(id).title, /broadcasters.*IP address/);
+    const before = radioLayer.getUIState().selected?.id;
+    chip('next-station').onClick();
+    await settle();
+    const after = radioLayer.getUIState().selected?.id;
+    assert.ok(after && after !== before, 'the next station is selected');
+    assert.deepEqual(playUrls, [], 'nothing starts playing');
+    chip('previous-station').onClick();
+    await settle();
+    assert.equal(radioLayer.getUIState().selected?.id, before, 'and back');
   });
 });

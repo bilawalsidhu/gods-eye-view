@@ -1,19 +1,23 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createGoogleTokenSource } from './maps/googleTokens.js';
-import {
-  loadPhotorealisticTileset,
-  selectMapStartupRoute,
-} from './mapStartup.js';
+import { selectMapStartupRoute } from './mapStartup.js';
+import { loadPhotorealisticTileset } from './render/cesium/google3d.js';
+
+// The token route asks for its token on a timer until the tileset is
+// destroyed; these tilesets are never destroyed.
+mock.timers.enable({ apis: ['setInterval'] });
 
 function fakeCesium(outcomes = []) {
   const calls = [];
   const next = () => {
     const outcome = outcomes.shift();
     if (outcome instanceof Error) throw outcome;
-    return outcome;
+    // The events a loaded tileset is listened to on.
+    const event = { addEventListener() {} };
+    return Object.assign(outcome, { tileFailed: event, allTilesLoaded: event });
   };
   return {
     calls,
@@ -64,12 +68,8 @@ async function standaloneStartup(Cesium, credentials, fetchImpl) {
     document: {
       getElementById: () => ({ querySelector: () => ({}) }),
     },
-    resolveLocale: () => 'en',
-    setLocale() {},
-    getLocale: () => 'en',
-    onLocaleChange: () => () => {},
+    followPageLocale: () => () => {},
     mountApplicationViews() {},
-    applyDocumentLanguage() {},
     applyDocumentTranslations() {},
     CITY_POIS: [],
     createApplication: (options) => options,
@@ -77,6 +77,8 @@ async function standaloneStartup(Cesium, credentials, fetchImpl) {
     createStandaloneCatalog: () => ({}),
     createGoogleTokenSource: () => createGoogleTokenSource({ fetchImpl }),
     selectMapStartupRoute,
+    // The default renderer's load; the scene below draws with none.
+    loadDefaultRenderer: () => null,
     // The real scene forwards these credentials to this same loader.
     createStandaloneScene: async (options) => ({
       ...(await loadPhotorealisticTileset(Cesium, options)),
@@ -284,12 +286,18 @@ test('a tile refused for an expired token retries once with a renewed one', asyn
   const tokens = tokenSource('first', 'second');
   await loadPhotorealisticTileset(Cesium, { googleTokens: tokens });
   const { resource } = Cesium.calls[0];
-  const tile = { headers: { ...resource.headers } };
-  assert.equal(await resource.retryCallback(tile, { statusCode: 401 }), true);
-  assert.equal(tile.headers.Authorization, 'Bearer second');
+  assert.equal(resource.headers.Authorization, 'Bearer first');
+  assert.equal(
+    await resource.retryCallback(resource, { statusCode: 401 }),
+    true,
+  );
+  assert.equal(resource.headers.Authorization, 'Bearer second');
   assert.deepEqual(tokens.requests.at(-1), { replacing: 'first' });
   assert.equal(resource.retryAttempts, 1);
-  assert.equal(await resource.retryCallback(tile, { statusCode: 500 }), false);
+  assert.equal(
+    await resource.retryCallback(resource, { statusCode: 500 }),
+    false,
+  );
 });
 
 test('a key takes precedence over server tokens', async () => {

@@ -1,30 +1,22 @@
-import * as Cesium from 'cesium';
 import { createWeatherRendering } from './rendering.js';
-import { imageryHostStatus } from './imageryHost.js';
-import { weatherDisplay, insideExtent } from './display.js';
+import { globeImageryHost } from './shellPlacement.js';
+import { weatherFrameSource } from './source.js';
+import { imageryHostStatus } from '../../maps/imageryHost.js';
+import { weatherDisplay, weatherSourceName, insideExtent } from './display.js';
 import {
   RADAR_MAX_GAP_MS,
   REGIONAL_INFRARED_MAX_GAP_MS,
   GLOBAL_INFRARED_MAX_GAP_MS,
   LIGHTNING_MAX_GAP_MS,
+  atLeastFrameSpacing,
+  createWeatherClock,
 } from './clock.js';
+import { worldClock } from '../../time/worldClock.js';
 import { formatUtcDayMonth, t, msg } from '../../i18n/index.js';
 import { formatScaleLabel } from '../../ui/unitLabels.js';
-
-/**
- * A stored (English) failure in the language. HTTP failures from source.js
- * and infraredImage.js carry their status in the text, so they are matched
- * back onto a placeholder; anything else is a plain catalog key.
- */
-function presentWeatherProblem(problem) {
-  const http = /^Weather (image )?HTTP (\d+)$/.exec(problem);
-  if (http) {
-    return http[1]
-      ? t('Weather image HTTP {status}', { status: http[2] })
-      : t('Weather HTTP {status}', { status: http[2] });
-  }
-  return t(problem);
-}
+import { translateFeedError } from '../../ui/statusText.js';
+import { cameraOf, findCamera } from '../../render/rendererOf.js';
+import { groundAtViewCentre } from '../../render/viewCentre.js';
 
 const STOPS = [
   [10, '#00ecec'],
@@ -46,18 +38,234 @@ const LIGHTNING_STOPS = [
   ['200', '#00C7FF'],
   ['300+', '#00FF00'],
 ];
+/**
+ * Altitude envelope (metres) for rain radar opacity: dissolves in smoothly
+ * across Country arrival (2,100 → 1,400 km), holds across Country/Regional
+ * (1,400 → 350 km), and dissolves smoothly out before Metro/City (350 → 100 km).
+ */
+export const RADAR_ALTITUDE_TOP_GONE_M = 2_100_000;
+export const RADAR_ALTITUDE_TOP_FULL_M = 1_400_000;
+export const RADAR_ALTITUDE_BOTTOM_FULL_M = 350_000;
+export const RADAR_ALTITUDE_BOTTOM_GONE_M = 100_000;
+/**
+ * Floor factor kept outside the auto altitude window when radar is manually
+ * enabled or pinned, so an explicit user toggle never looks invisible.
+ */
+export const RADAR_MANUAL_ALTITUDE_FLOOR = 0.55;
+
+/** Lightning density fades smoothly out across Regional → Metro on descent. */
+export const LIGHTNING_ALTITUDE_BOTTOM_FULL_M = 350_000;
+export const LIGHTNING_ALTITUDE_BOTTOM_GONE_M = 120_000;
+
+function logSmoothstep(lo, hi, value) {
+  if (!(value > lo)) return 0;
+  if (value >= hi) return 1;
+  const t = Math.log(value / lo) / Math.log(hi / lo);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Pure altitude-driven opacity factor (0–1) for lightning density. Full at and
+ * above 350 km (Country/Regional), fading smoothly to 0 by 120 km (Metro) when
+ * auto-managed, or holding `manualFloor` when manually enabled.
+ */
+export function lightningAltitudeOpacityFactor(
+  altitudeM,
+  { manualFloor = RADAR_MANUAL_ALTITUDE_FLOOR } = {},
+) {
+  if (!Number.isFinite(altitudeM) || altitudeM <= 0) return 1;
+  const floor = Number.isFinite(manualFloor)
+    ? Math.max(0, Math.min(1, manualFloor))
+    : 0;
+  const lower = logSmoothstep(
+    LIGHTNING_ALTITUDE_BOTTOM_GONE_M,
+    LIGHTNING_ALTITUDE_BOTTOM_FULL_M,
+    altitudeM,
+  );
+  return Math.max(floor, lower);
+}
+
+/**
+ * Pure altitude-driven opacity factor (0–1) for rain radar. Non-finite or
+ * non-positive heights return 1 so headless harnesses without camera poses keep
+ * base alpha.
+ */
+export function radarAltitudeOpacityFactor(
+  altitudeM,
+  { manualFloor = RADAR_MANUAL_ALTITUDE_FLOOR } = {},
+) {
+  if (!Number.isFinite(altitudeM) || altitudeM <= 0) return 1;
+  const floor = Number.isFinite(manualFloor)
+    ? Math.max(0, Math.min(1, manualFloor))
+    : 0;
+  const upper =
+    1 -
+    logSmoothstep(
+      RADAR_ALTITUDE_TOP_FULL_M,
+      RADAR_ALTITUDE_TOP_GONE_M,
+      altitudeM,
+    );
+  const lower = logSmoothstep(
+    RADAR_ALTITUDE_BOTTOM_GONE_M,
+    RADAR_ALTITUDE_BOTTOM_FULL_M,
+    altitudeM,
+  );
+  return Math.max(floor, upper * lower);
+}
+
+// What each product names, paces and says. Text is a thunk so it is
+// translated when the row is built.
+const SATELLITE = {
+  feedKind: 'satellite',
+  name: 'Satellite clouds',
+  icon: '☁',
+  updateInterval: 120_000,
+  alpha: 0.7,
+  lightAlpha: 0.4,
+  label: () => t('Satellite clouds'),
+  units: () => '',
+  stops: [],
+  viewCoverage: () => t('View coverage'),
+  infoTitle: () =>
+    t(
+      'GOES-19/18 longwave infrared Band 14 regional; NESDIS global longwave mosaic. Clouds only dims everything but bright, cold cloud tops; a brightness filter, not a cloud mask. Coverage and freshness differ by region.',
+    ),
+};
+const KINDS = Object.freeze({
+  radar: Object.freeze({
+    feedKind: 'radar',
+    name: 'Rain radar',
+    icon: '◉',
+    updateInterval: 120_000,
+    alpha: 0.48,
+    lightAlpha: 0.28,
+    gapMs: RADAR_MAX_GAP_MS,
+    delayMs: 20 * 60_000,
+    label: () => t('Rain radar · US'),
+    heading: () => t('RADAR REFLECTIVITY · dBZ'),
+    coverage: () => t('Contiguous US · gaps ≠ no rain'),
+    region: () => 'CONUS',
+    units: () => 'dBZ',
+    stops: STOPS,
+    blurb: (value) => t('{value} dBZ radar reflectivity', { value }),
+    viewCoverage: () => t('View US radar'),
+    infoTitle: () =>
+      t(
+        'NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.',
+      ),
+  }),
+  lightning: Object.freeze({
+    feedKind: 'lightning',
+    name: 'Lightning density',
+    icon: 'ϟ',
+    updateInterval: 600_000,
+    alpha: 0.8,
+    lightAlpha: 0.4,
+    gapMs: LIGHTNING_MAX_GAP_MS,
+    delayMs: 45 * 60_000,
+    label: () => t('Lightning density · 15 min'),
+    heading: () => t('LIGHTNING DENSITY · 15 min accumulation'),
+    coverage: () => t('Americas + Pacific · not individual strikes'),
+    region: () => t('Americas + Pacific'),
+    units: () => t('strikes/km²/min ×10³'),
+    stops: LIGHTNING_STOPS,
+    blurb: (value) =>
+      t('{value} strikes/km²/min ×10³ (15-minute density)', { value }),
+    viewCoverage: () => t('View Americas & Pacific'),
+    infoTitle: () =>
+      t(
+        'NOAA/NWS 15-minute lightning density derived from Vaisala NLDN/GLD360. Coverage 110°E across the Pacific/Americas to 0°, 25°S–80°N. Not a live strike count, global coverage or a safety warning.',
+      ),
+  }),
+  'clouds-regional': Object.freeze({
+    ...SATELLITE,
+    gapMs: REGIONAL_INFRARED_MAX_GAP_MS,
+    delayMs: 20 * 60_000,
+    heading: () => t('GOES INFRARED · ~5 min'),
+    coverage: () => t('North America · infrared imagery'),
+    region: () => t('North America'),
+    chip: () => t('N. America'),
+    chipTitle: () => t('GOES regional clouds; approximately 5-minute updates'),
+  }),
+  clouds: Object.freeze({
+    ...SATELLITE,
+    gapMs: GLOBAL_INFRARED_MAX_GAP_MS,
+    delayMs: 240 * 60_000,
+    heading: () => t('GLOBAL INFRARED · hourly'),
+    coverage: () => t('60°S–60°N · typically 2–3 h delayed'),
+    region: () => t('Global · 60°S–60°N'),
+    chip: () => t('Global'),
+    chipTitle: () => t('Hourly global mosaic; usually 2–3 hours delayed'),
+  }),
+});
 const utc = (value) =>
   value
     ? `${formatUtcDayMonth(value)} ${value.slice(11, 16)} UTC`
     : t('Unavailable');
 
+/**
+ * Move `world`, the world clock, as its timeline does: `play` toggles play at
+ * the world clock's rate (the speed the timeline chose), from the start of the
+ * covered time when live or at its end, unless `canPlay` is false or there
+ * is no covered time (no timeline to play); `latest` goes live. `step` (-1 or 1) goes to the previous or next of `frames`, the
+ * weather frames; the timeline does not mark them, so this is the row's own
+ * way to step through them.
+ */
+function moveWorldTime(world, frames, { play, latest, step }, canPlay) {
+  if (!world) return;
+  if (play === true) {
+    const state = world.getState();
+    if (state.playing) world.pause();
+    else {
+      // With no time to show there is no timeline, and nothing to play.
+      const covered = canPlay && state.supported ? world.coverage() : null;
+      if (covered) {
+        // The covered time reaches to now, as the timeline's track does.
+        const end = Math.max(covered.end, world.wallNow());
+        if (state.live || state.timeMs >= end)
+          world.seek(Math.min(covered.start, state.timeMs));
+        world.play({ continuous: true });
+      }
+    }
+  }
+  if (latest === true) world.goLive();
+  if (step === -1 || step === 1) {
+    const at = world.getState().timeMs;
+    const times = frames
+      .map((time) => Date.parse(time))
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    const to =
+      step < 0
+        ? times.findLast((frame) => frame < at)
+        : times.find((frame) => frame > at);
+    if (to === undefined) return;
+    world.pause();
+    world.seek(to);
+  }
+}
+
+// What a layer that has not built its own clock yet reads: live, no frames.
+const IDLE_CLOCK = Object.freeze({
+  mode: 'latest',
+  target: null,
+  advancing: false,
+  timeline: [],
+  products: [],
+});
+
 /** A per-application observation layer, using the existing layer lifecycle and
- * row controls. History is transient: shared links always open latest imagery. */
+ * row controls. Its time is the world clock's, so a link made away from live
+ * opens its imagery at that time; one made live opens the latest. Its frames
+ * follow `clock`, a weather clock several layers share; without one the layer
+ * builds its own on the page's world clock when first enabled and keeps it
+ * for its lifetime; that clock never sends the world live. The feed may also
+ * name its source with `sourceName(kind)`, `kind` being 'radar', 'lightning'
+ * or 'satellite'; NOAA nowCOAST is named otherwise. */
 export function createWeatherLayer({
   feed,
-  clock,
+  clock: sharedClock,
   id = 'weather-radar',
-  cesium = Cesium,
   createRendering = createWeatherRendering,
   documentRef = globalThis.document,
   eventTarget = globalThis.window,
@@ -65,25 +273,42 @@ export function createWeatherLayer({
 } = {}) {
   if (typeof feed?.getSnapshot !== 'function')
     throw new TypeError('Weather requires a snapshot source');
+  // Without a shared clock the layer builds its own when first enabled, so a
+  // layer never turned on leaves the world clock alone.
+  let ownClock = null;
+  let clock = sharedClock ?? null;
+  // A feed may also supply decoded frames; see weatherFrameSource.
   const radar = id === 'weather-radar';
   const lightning = id === 'weather-lightning';
   const satellite = !radar && !lightning;
   let product = radar ? 'radar' : lightning ? 'lightning' : 'clouds-regional';
+  const kind = () => KINDS[product];
+  // A feed may name the source behind each product ('radar', 'lightning' or
+  // 'satellite'); its row then says so before a manifest names it. A name
+  // that fails, like a manifest's, leaves the built-in one.
+  let sourceName = null;
+  try {
+    sourceName = weatherSourceName(feed.sourceName?.(kind().feedKind)) ?? null;
+  } catch (cause) {
+    console.warn('[weather] source name unavailable:', cause);
+  }
   let opacity = 'strong';
   let infrared = 100;
+  let layerOpacity = 1;
+  let autoManaged = false;
+  let lastAppliedAlpha = null;
   let viewer = null,
     rendering = null,
     manifest = null,
     request = null,
     listener = null;
+  let destroyed = false;
   let enabled = false,
-    loading = false,
-    playing = false,
-    followLatest = true;
+    loading = false;
   let generation = 0,
-    timer = null,
     error = null,
-    removeCamera = null;
+    removeCamera = null,
+    removeCameraChanged = null;
   let motion = null;
   let runNavigation = null;
   let imageryHost = null;
@@ -93,40 +318,87 @@ export function createWeatherLayer({
   let unregisterClock = null;
   let frameRequest = null;
   let noFrame = false;
-  const maxGap = () =>
-    radar
-      ? RADAR_MAX_GAP_MS
-      : lightning
-        ? LIGHTNING_MAX_GAP_MS
-        : product === 'clouds'
-          ? GLOBAL_INFRARED_MAX_GAP_MS
-          : REGIONAL_INFRARED_MAX_GAP_MS;
-  const isLatest = () =>
-    clock ? clock.getState().mode === 'latest' : followLatest;
-  const getHost = () =>
-    imageryHost?.() ?? { collection: viewer?.imageryLayers, kind: 'globe' };
+  const baseAlpha = () =>
+    opacity === 'light' ? (kind().lightAlpha ?? 0.4) : kind().alpha;
+  const currentAltitudeM = () => {
+    const height = findCamera(viewer)?.pose?.()?.height;
+    return Number.isFinite(height) ? height : NaN;
+  };
+  const effectiveAlpha = () => {
+    const base = baseAlpha();
+    const floor = autoManaged ? 0 : RADAR_MANUAL_ALTITUDE_FLOOR;
+    const alt = radar
+      ? radarAltitudeOpacityFactor(currentAltitudeM(), { manualFloor: floor })
+      : product === 'lightning'
+        ? lightningAltitudeOpacityFactor(currentAltitudeM(), {
+            manualFloor: floor,
+          })
+        : 1;
+    return base * alt * layerOpacity;
+  };
+  const syncAlpha = ({ force = false } = {}) => {
+    if (!rendering) return;
+    const next = effectiveAlpha();
+    if (
+      !force &&
+      lastAppliedAlpha !== null &&
+      Math.abs(next - lastAppliedAlpha) <= 1e-4
+    )
+      return;
+    lastAppliedAlpha = next;
+    rendering.setAlpha(next);
+  };
+  // A product's own gap, and the delay after which its latest frame reads
+  // late. A feed whose frames come further apart holds each frame, and waits
+  // for the next, as long as its frames are apart (see atLeastFrameSpacing).
+  const maxGap = () => atLeastFrameSpacing(kind().gapMs, manifest?.times ?? []);
+  const clockState = () => clock?.getState() ?? IDLE_CLOCK;
+  const isLatest = () => clockState().mode === 'latest';
+  const getHost = () => imageryHost?.() ?? globeImageryHost(viewer);
   const notify = () => listener?.();
   const shownTime = () => (noFrame ? null : rendering?.getDiagnostics().time);
-  const unsubscribeClock = clock?.subscribe(() => {
-    if (!clock.getState().playing || suspended()) rendering?.cancelPrefetch?.();
-    notify();
-  });
+  // The row and readout follow the time through the panel
+  // (`panelFollowsTime`); the clock only steers prefetching here.
+  const onClock = () => {
+    if (!clock.getState().advancing || suspended()) rendering?.cancelPrefetch();
+  };
+  let unsubscribeClock = clock?.subscribe(onClock) ?? null;
+  const ensureClock = () => {
+    if (clock) return;
+    ownClock = createWeatherClock({ world: worldClock, shared: false });
+    clock = ownClock;
+    unsubscribeClock = clock.subscribe(onClock);
+  };
+  // Ages and delays are measured from the time the layer shows: the world
+  // clock's time at a past time, the wall clock while live.
+  const worldNow = () => {
+    const shared = clockState();
+    return shared.mode === 'history' && shared.target
+      ? Date.parse(shared.target)
+      : Date.now();
+  };
   const observationDelayed = () =>
     manifest?.latest &&
-    Date.now() - Date.parse(manifest.latest) >
-      (product === 'clouds' ? 240 : lightning ? 45 : 20) * 60_000;
-  const stop = () => {
-    if (clock) return;
-    playing = false;
-    rendering?.cancelPrefetch?.();
-    clearTimeout(timer);
-    timer = null;
-  };
+    worldNow() - Date.parse(manifest.latest) >
+      atLeastFrameSpacing(kind().delayMs, manifest?.times ?? []);
   const suspended = () => hostHidden || documentRef?.hidden || motion?.matches;
+  /** Forget the frames: abort their requests and drop the shown imagery and the manifest. */
+  const dropFrames = () => {
+    ++generation;
+    frameRequest?.abort();
+    frameRequest = null;
+    noFrame = false;
+    request?.abort();
+    request = null;
+    rendering?.cancelPrefetch();
+    rendering?.clear();
+    manifest = null;
+    loading = false;
+    error = null;
+  };
   const onVisibility = () => {
-    if (suspended()) rendering?.cancelPrefetch?.();
-    if (clock) void clock.refresh();
-    else if (suspended()) stop();
+    if (suspended()) rendering?.cancelPrefetch();
+    void clock?.refresh();
     notify();
   };
 
@@ -140,47 +412,16 @@ export function createWeatherLayer({
     // Keep playback intent and the displayed time while the host is unavailable.
     if (!changed || !rendering) return;
     ++generation;
-    rendering.rehome?.();
-    clearTimeout(timer);
-    timer = null;
+    rendering.rehome();
     loading = Boolean(request && !request.signal.aborted);
-    if (clock && enabled) {
-      if (resume) {
-        void clock.refresh();
-        if (!hostHidden && manifest && isLatest()) void show(manifest.latest);
-      }
-      notify();
-      return;
-    }
-    if (resume && enabled && !hostHidden && manifest) {
-      const time =
-        followLatest || !manifest.times.includes(shownTime())
-          ? manifest.latest
-          : shownTime();
-      if (
-        time !== shownTime() ||
-        (satellite && rendering.getDiagnostics().infrared !== infrared)
-      )
-        void show(time);
-      else schedule();
+    if (enabled && resume) {
+      void clock.refresh();
+      if (!hostHidden && manifest && isLatest()) void show(manifest.latest);
     }
     notify();
   }
   const onMapStackChanged = () => checkHost();
 
-  function schedule() {
-    if (clock) return;
-    clearTimeout(timer);
-    timer = null;
-    if (!enabled || !playing || suspended()) return;
-    timer = setTimeout(() => {
-      timer = null;
-      const times = manifest?.times || [];
-      const next = (times.indexOf(shownTime()) + 1) % times.length;
-      if (times[next]) void show(times[next]);
-      else stop();
-    }, 2000);
-  }
   async function applyClockTime(time, { signal }) {
     if (!enabled || signal.aborted) return false;
     if (time !== null) return show(time, signal);
@@ -194,7 +435,7 @@ export function createWeatherLayer({
     return true;
   }
   function registerClock() {
-    if (!clock || unregisterClock || !rendering || !enabled) return;
+    if (unregisterClock || !rendering || !enabled || !clock) return;
     unregisterClock = clock.register({
       id,
       get maxGapMs() {
@@ -207,17 +448,13 @@ export function createWeatherLayer({
     });
   }
   async function warmNext(time) {
-    if (
-      !enabled ||
-      suspended() ||
-      !(clock ? clock.getState().playing : playing)
-    )
-      return;
+    if (!enabled || suspended() || !clockState().advancing) return;
+    // The world plays on past the newest frame, never round to the first.
     const times = manifest?.times ?? [];
-    const next = times[(times.indexOf(time) + 1) % times.length];
-    if (!next || next === time) return;
+    const next = times[times.indexOf(time) + 1];
+    if (!next) return;
     try {
-      await rendering.prefetch?.(manifest, next, { infrared });
+      await rendering.prefetch(manifest, next, { infrared });
     } catch {
       // Speculative work must not change the displayed frame or playback state.
     }
@@ -244,19 +481,16 @@ export function createWeatherLayer({
         return false;
       if (ok) {
         noFrame = false;
-        rendering.setHidden?.(false);
+        rendering.setHidden(false);
         void warmNext(time);
       }
       error = ok
         ? null
         : msg('Frame unavailable; previous observation retained');
-      if (!ok) stop();
       return ok;
     } catch {
-      if (owner === generation && !controller.signal.aborted) {
+      if (owner === generation && !controller.signal.aborted)
         error = msg('Weather imagery unavailable');
-        stop();
-      }
       return false;
     } finally {
       signal?.removeEventListener('abort', abort);
@@ -264,35 +498,35 @@ export function createWeatherLayer({
       if (owner === generation) {
         loading = Boolean(request && !request.signal.aborted);
         notify();
-        if (clock && isLatest()) void clock.refresh();
-        schedule();
+        if (isLatest()) void clock?.refresh();
       }
     }
   }
   const layer = {
     id,
-    name: radar
-      ? 'Rain radar'
-      : lightning
-        ? 'Lightning density'
-        : 'Satellite clouds',
-    icon: radar ? '◉' : lightning ? 'ϟ' : '☁',
-    source: 'NOAA nowCOAST · OBSERVED',
-    updateInterval: lightning ? 600_000 : 120_000,
-    init(nextViewer) {
+    name: kind().name,
+    icon: kind().icon,
+    source: sourceName ?? 'NOAA nowCOAST · OBSERVED',
+    updateInterval: kind().updateInterval,
+    // The row and the Weather readout read the scene time; the panel reads
+    // them again when it moves.
+    panelFollowsTime: true,
+    init(nextViewer, { panel = null } = {}) {
+      // The panels' handle: invalidated when the row or readout changed.
+      listener = panel ? () => panel.invalidate() : null;
       viewer = nextViewer;
       rendering = createRendering({
         viewer,
-        cesium,
         getHost,
         onChange: notify,
+        frameSource: weatherFrameSource(feed),
       });
       checkHost(false);
       eventTarget?.addEventListener?.(
         'gev:map-stack-changed',
         onMapStackChanged,
       );
-      rendering.setAlpha(opacity === 'light' ? 0.4 : satellite ? 0.7 : 0.8);
+      syncAlpha({ force: true });
       motion = matchMedia?.('(prefers-reduced-motion: reduce)');
       motion?.addEventListener?.('change', onVisibility);
       documentRef?.addEventListener?.('visibilitychange', onVisibility);
@@ -311,47 +545,50 @@ export function createWeatherLayer({
       notify();
     },
     enable() {
+      // Destroyed, the layer stays off: no clock is built for it again.
+      if (destroyed) return;
       enabled = true;
+      ensureClock();
+      syncAlpha();
       if (!removeCamera) {
-        removeCamera = viewer.camera.moveEnd?.addEventListener(() => {
-          checkHost();
-          notify();
-        });
+        removeCamera =
+          findCamera(viewer)?.on('moveEnd', () => {
+            checkHost();
+            syncAlpha();
+            notify();
+          }) ?? null;
+      }
+      if ((radar || product === 'lightning') && !removeCameraChanged) {
+        removeCameraChanged =
+          findCamera(viewer)?.on(
+            'changed',
+            () => {
+              syncAlpha();
+            },
+            { threshold: 0.005 },
+          ) ?? null;
       }
       registerClock();
     },
     disable() {
       enabled = false;
+      autoManaged = false;
       removeCamera?.();
       removeCamera = null;
+      removeCameraChanged?.();
+      removeCameraChanged = null;
       unregisterClock?.();
       unregisterClock = null;
-      ++generation;
-      frameRequest?.abort();
-      frameRequest = null;
-      noFrame = false;
-      request?.abort();
-      request = null;
-      stop();
-      rendering?.clear();
-      manifest = null;
-      loading = false;
-      error = null;
-      followLatest = true;
+      dropFrames();
     },
     async update(_viewer, { signal } = {}) {
       if (!enabled) return false;
       checkHost(false);
-      clearTimeout(timer);
-      timer = null;
       request?.abort();
       const controller = new AbortController();
       if (signal?.aborted) controller.abort(signal.reason);
       request = controller;
-      const abort = () => {
-        controller.abort(signal.reason);
-        stop();
-      };
+      const abort = () => controller.abort(signal.reason);
       signal?.addEventListener('abort', abort, { once: true });
       loading = true;
       notify();
@@ -367,36 +604,15 @@ export function createWeatherLayer({
           error = msg(
             'Weather source unavailable; previous observation retained',
           );
-          stop();
           return true;
         }
         manifest = snapshot;
         error = null;
         // The shown frame may stay; its credit follows the refreshed manifest.
-        rendering?.updateSnapshot?.(snapshot);
-        if (clock) {
-          await clock.refresh();
-          if (
-            isLatest() &&
-            request === controller &&
-            !controller.signal.aborted
-          )
-            await show(snapshot.latest, controller.signal);
-          return (
-            enabled &&
-            !signal?.aborted &&
-            (!controller.signal.aborted || request !== controller)
-          );
-        }
-        const time =
-          followLatest || !snapshot.times.includes(shownTime())
-            ? snapshot.latest
-            : shownTime();
-        if (
-          shownTime() !== time ||
-          (satellite && rendering.getDiagnostics().infrared !== infrared)
-        )
-          await show(time, controller.signal);
+        rendering?.updateSnapshot(snapshot);
+        await clock.refresh();
+        if (isLatest() && request === controller && !controller.signal.aborted)
+          await show(snapshot.latest, controller.signal);
         return (
           enabled &&
           !signal?.aborted &&
@@ -406,7 +622,6 @@ export function createWeatherLayer({
         if (controller.signal.aborted || request !== controller)
           return enabled && !signal?.aborted && request !== controller;
         error = cause?.message || msg('Weather unavailable');
-        stop();
         return true;
       } finally {
         signal?.removeEventListener('abort', abort);
@@ -414,7 +629,6 @@ export function createWeatherLayer({
           request = null;
           loading = Boolean(rendering?.getDiagnostics().loading);
           notify();
-          schedule();
         }
       }
     },
@@ -435,7 +649,7 @@ export function createWeatherLayer({
       if (infraredChanged) infrared = nextInfrared;
       if (['light', 'strong'].includes(params.opacity)) {
         opacity = params.opacity;
-        rendering?.setAlpha(opacity === 'light' ? 0.4 : satellite ? 0.7 : 0.8);
+        syncAlpha({ force: true });
       }
       if (
         satellite &&
@@ -443,25 +657,12 @@ export function createWeatherLayer({
         params.product !== product
       ) {
         product = params.product;
-        ++generation;
-        frameRequest?.abort();
-        frameRequest = null;
-        noFrame = false;
-        request?.abort();
-        request = null;
-        stop();
-        manifest = null;
-        error = null;
-        loading = false;
-        followLatest = true;
-        rendering?.clear();
-        if (clock) void clock.refresh();
+        dropFrames();
+        void clock?.refresh();
         if (enabled) void layer.update(viewer);
       }
       if (infraredChanged && enabled && manifest) {
-        clearTimeout(timer);
-        timer = null;
-        if (clock && !isLatest()) void clock.refresh();
+        if (!isLatest()) void clock.refresh();
         else void show(shownTime() || manifest.latest);
       }
       if (
@@ -475,50 +676,33 @@ export function createWeatherLayer({
           (lightning
             ? { west: 110, south: -25, east: 0, north: 80 }
             : manifest.bounds);
-        runNavigation(() =>
-          viewer.camera.flyTo({
-            destination: cesium.Rectangle.fromDegrees(
-              b.west,
-              b.south,
-              b.east,
-              b.north,
-            ),
-            duration: motion?.matches ? 0 : 1.4,
-          }),
+        runNavigation(() => {
+          cameraOf(viewer).flyTo(
+            {
+              rect: {
+                west: b.west,
+                south: b.south,
+                east: b.east,
+                north: b.north,
+              },
+            },
+            { durationS: motion?.matches ? 0 : 1.4 },
+          );
+        });
+      }
+      // Time is the world's: these move the world clock as its timeline
+      // does, and every layer that follows it moves along. A step goes
+      // through every shown observation's frames, and this row's own even
+      // while it is suspended.
+      // Play does nothing while every observation it would show is suspended
+      // (reduced motion, a hidden page, no imagery host), as the row says.
+      if (enabled)
+        moveWorldTime(
+          clock.world,
+          [...clock.getTimeline(), ...(manifest?.times ?? [])],
+          params,
+          clock.getState().products.some(({ suspended }) => !suspended),
         );
-      }
-      if (clock && enabled) {
-        if (params.play === true) void clock.togglePlay();
-        if (params.latest === true) void clock.latest();
-        if ([-1, 1].includes(params.step)) void clock.step(params.step);
-      }
-      if (
-        !clock &&
-        params.play === true &&
-        enabled &&
-        manifest?.times?.length > 1 &&
-        !suspended()
-      ) {
-        playing = !playing;
-        followLatest = false;
-        if (playing) schedule();
-        else stop();
-      }
-      if (!clock && params.latest === true && manifest) {
-        stop();
-        followLatest = true;
-        void show(manifest.latest);
-      }
-      if (!clock && [-1, 1].includes(params.step) && manifest && !loading) {
-        stop();
-        followLatest = false;
-        const at = manifest.times.indexOf(shownTime());
-        const next = Math.max(
-          0,
-          Math.min(manifest.times.length - 1, at + params.step),
-        );
-        void show(manifest.times[next]);
-      }
       notify();
     },
     getParams() {
@@ -529,21 +713,21 @@ export function createWeatherLayer({
           : { product, opacity };
     },
     getRowControls() {
-      const shared = clock?.getState();
+      const shared = clockState();
       const followLatest = isLatest();
       // Source-described text is data: shown as is, never translated.
       const display = weatherDisplay(manifest);
       const missing =
         noFrame &&
-        shared?.mode === 'history' &&
+        shared.mode === 'history' &&
         shared.products.find((entry) => entry.id === id)?.selected === null
           ? maxGap() / 60_000 < 60
             ? t('No frame within {gap} min of {time}', {
-                gap: maxGap() / 60_000,
+                gap: Math.round(maxGap() / 60_000),
                 time: utc(shared.target),
               })
             : t('No frame within {gap} h of {time}', {
-                gap: maxGap() / 3600_000,
+                gap: Math.round(maxGap() / 360_000) / 10,
                 time: utc(shared.target),
               })
           : null;
@@ -560,7 +744,7 @@ export function createWeatherLayer({
       const index = times.indexOf(time);
       const current = index >= 0;
       const age = time
-        ? Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60000))
+        ? Math.max(0, Math.floor((worldNow() - Date.parse(time)) / 60000))
         : null;
       const lag =
         age === null
@@ -574,24 +758,12 @@ export function createWeatherLayer({
       const diagnostic = rendering?.getDiagnostics();
       // Errors are stored in English (stats, diagnostics); shown translated.
       const problem = error || diagnostic?.error;
-      const shownProblem = problem ? presentWeatherProblem(problem) : null;
+      const shownProblem = problem ? translateFeedError(problem) : null;
       const shownHost = hostStatus ? t(hostStatus) : null;
       const b = manifest?.bounds;
-      const canvas = viewer?.scene?.canvas;
-      const point =
-        canvas &&
-        viewer.camera.pickEllipsoid?.(
-          new cesium.Cartesian2(
-            canvas.clientWidth / 2,
-            canvas.clientHeight / 2,
-          ),
-          viewer.scene.globe.ellipsoid,
-        );
-      const camera = point
-        ? cesium.Cartographic.fromCartesian(point, viewer.scene.globe.ellipsoid)
-        : null;
-      const lon = camera ? cesium.Math.toDegrees(camera.longitude) : 0;
-      const lat = camera ? cesium.Math.toDegrees(camera.latitude) : 0;
+      const camera = groundAtViewCentre(viewer);
+      const lon = camera ? camera.lon : 0;
+      const lat = camera ? camera.lat : 0;
       const outside =
         b &&
         camera &&
@@ -614,15 +786,10 @@ export function createWeatherLayer({
       if (relation === 'synced') detail = t('{detail} · synced', { detail });
       else if (relation === 'nearest')
         detail = t('{detail} · nearest', { detail });
-      const infoHeading = radar
-        ? display.units !== undefined
+      const infoHeading =
+        radar && display.units !== undefined
           ? t('RADAR · {units}', { units: display.units })
-          : t('RADAR REFLECTIVITY · dBZ')
-        : lightning
-          ? t('LIGHTNING DENSITY · 15 min accumulation')
-          : product === 'clouds'
-            ? t('GLOBAL INFRARED · hourly')
-            : t('GOES INFRARED · ~5 min');
+          : kind().heading();
       const infoTime = time
         ? `${t('{state}: {time}', {
             state: followLatest ? t('Latest observation') : t('History'),
@@ -642,15 +809,7 @@ export function createWeatherLayer({
         : [t('Observation: unavailable'), loading ? t('loading') : '']
             .filter(Boolean)
             .join(' · ');
-      const coverageLine =
-        display.coverage ??
-        (radar
-          ? t('Contiguous US · gaps ≠ no rain')
-          : lightning
-            ? t('Americas + Pacific · not individual strikes')
-            : product === 'clouds'
-              ? t('60°S–60°N · typically 2–3 h delayed')
-              : t('North America · infrared imagery'));
+      const coverageLine = display.coverage ?? kind().coverage();
       const infoCoverage = lightning
         ? `${coverageLine}\n${
             display.units === undefined
@@ -658,32 +817,17 @@ export function createWeatherLayer({
               : t('Color: {units}', { units: display.units })
           }`
         : coverageLine;
-      const stops =
-        display.legend ?? (radar ? STOPS : lightning ? LIGHTNING_STOPS : []);
+      const stops = display.legend ?? kind().stops;
       const infoMotion = motion?.matches
-        ? clock
-          ? t('Reduced motion · history playback unavailable')
-          : t('Reduced motion · manual history available')
+        ? t('Reduced motion · history playback unavailable')
         : '';
       const controls = {
         readout: true,
         summary: {
-          label: radar
-            ? t('Rain radar · US')
-            : lightning
-              ? t('Lightning density · 15 min')
-              : t('Satellite clouds'),
-          coverage:
-            display.coverage ??
-            (radar
-              ? 'CONUS'
-              : lightning
-                ? t('Americas + Pacific')
-                : product === 'clouds'
-                  ? t('Global · 60°S–60°N')
-                  : t('North America')),
+          label: kind().label(),
+          coverage: display.coverage ?? kind().region(),
           shownTime: time,
-          maxGapMinutes: maxGap() / 60_000,
+          maxGapMinutes: Math.round(maxGap() / 60_000),
           detail,
           status:
             missing ||
@@ -698,26 +842,18 @@ export function createWeatherLayer({
                   : outside
                     ? t('Map center outside coverage')
                     : null),
-          units:
-            display.units ??
-            (radar ? 'dBZ' : lightning ? t('strikes/km²/min ×10³') : ''),
+          units: display.units ?? kind().units(),
           // Source units are data: the panel shows them untranslated.
           ...(display.units !== undefined ? { unitsVerbatim: true } : {}),
         },
         chips: [
           ...(satellite
-            ? [
-                ['clouds-regional', t('N. America')],
-                ['clouds', t('Global')],
-              ].map(([value, label]) => ({
+            ? ['clouds-regional', 'clouds'].map((value) => ({
                 id: value,
-                label,
+                label: KINDS[value].chip(),
                 active: product === value,
                 params: { product: value },
-                title:
-                  value === 'clouds'
-                    ? t('Hourly global mosaic; usually 2–3 hours delayed')
-                    : t('GOES regional clouds; approximately 5-minute updates'),
+                title: KINDS[value].chipTitle(),
               }))
             : []),
           ...(satellite
@@ -754,11 +890,7 @@ export function createWeatherLayer({
             label:
               display.coverage !== undefined || display.extent !== undefined
                 ? t('View coverage')
-                : radar
-                  ? t('View US radar')
-                  : lightning
-                    ? t('View Americas & Pacific')
-                    : t('View coverage'),
+                : kind().viewCoverage(),
             disabled: !manifest || !runNavigation,
             params: { focus: true },
           },
@@ -768,30 +900,12 @@ export function createWeatherLayer({
           color,
           blurb: display.legend
             ? `${formatScaleLabel(label)} ${display.units}`
-            : lightning
-              ? t('{value} strikes/km²/min ×10³ (15-minute density)', {
-                  value: formatScaleLabel(label),
-                })
-              : t('{value} dBZ radar reflectivity', {
-                  value: formatScaleLabel(label),
-                }),
+            : kind().blurb(formatScaleLabel(label)),
         })),
         info: hostHidden
           ? shownHost
           : `${infoHeading}\n${infoTime}${missing ? `\n${missing}` : ''}${manifest?.stale ? `\n${t('STALE · cached source metadata')}` : ''}${shownProblem ? `\n${shownProblem}` : ''}\n${infoCoverage}${outside ? `\n${t('Map center is outside source coverage')}` : ''}${infoMotion ? `\n${infoMotion}` : ''}`,
-        infoTitle:
-          display.info ??
-          (lightning
-            ? t(
-                'NOAA/NWS 15-minute lightning density derived from Vaisala NLDN/GLD360. Coverage 110°E across the Pacific/Americas to 0°, 25°S–80°N. Not a live strike count, global coverage or a safety warning.',
-              )
-            : radar
-              ? t(
-                  'NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.',
-                )
-              : t(
-                  'GOES-19/18 longwave infrared Band 14 regional; NESDIS global longwave mosaic. Clouds only dims everything but bright, cold cloud tops; a brightness filter, not a cloud mask. Coverage and freshness differ by region.',
-                )),
+        infoTitle: display.info ?? kind().infoTitle(),
       };
       controls.summary.settings = [
         ...(satellite
@@ -833,9 +947,6 @@ export function createWeatherLayer({
       );
       return controls;
     },
-    setRowControlsListener(value) {
-      listener = typeof value === 'function' ? value : null;
-    },
     getStats() {
       const { source } = weatherDisplay(manifest);
       return {
@@ -845,37 +956,54 @@ export function createWeatherLayer({
         loading,
         error: error || rendering?.getDiagnostics().error || null,
         stale: Boolean(manifest?.stale || observationDelayed()),
-        ...(source === undefined
+        ...(source === undefined && sourceName === null
           ? { source: 'NOAA nowCOAST' }
           : // Source text is data: the panel shows it untranslated.
-            { source, sourceVerbatim: true }),
+            { source: source ?? sourceName, sourceVerbatim: true }),
         observedAt: shownTime(),
       };
     },
+    setLayerOpacity(value) {
+      const clamped = Number.isFinite(value)
+        ? Math.max(0, Math.min(1, value))
+        : 1;
+      if (clamped === layerOpacity) return;
+      layerOpacity = clamped;
+      syncAlpha();
+    },
+    setAutoManaged(value) {
+      const next = Boolean(value);
+      if (next === autoManaged) return;
+      autoManaged = next;
+      syncAlpha();
+    },
     getDiagnostics() {
-      const shared = clock?.getState();
+      const shared = clockState();
       return {
         ...rendering?.getDiagnostics(),
-        playing: shared ? shared.playing : playing && !hostHidden,
+        effectiveAlpha: lastAppliedAlpha,
+        autoManaged,
+        playing: shared.advancing,
         followLatest: isLatest(),
-        ...(shared
-          ? {
-              clock: {
-                mode: shared.mode,
-                target: shared.target,
-                playing: shared.playing,
-              },
-            }
-          : {}),
+        clock: {
+          mode: shared.mode,
+          target: shared.target,
+          playing: shared.advancing,
+        },
         historyFrames: manifest?.times?.length || 0,
-        timerActive: timer !== null,
       };
     },
     destroy() {
+      destroyed = true;
       layer.disable();
       unsubscribeClock?.();
+      unsubscribeClock = null;
+      ownClock?.destroy();
+      if (ownClock) clock = ownClock = null;
       removeCamera?.();
       removeCamera = null;
+      removeCameraChanged?.();
+      removeCameraChanged = null;
       motion?.removeEventListener?.('change', onVisibility);
       documentRef?.removeEventListener?.('visibilitychange', onVisibility);
       eventTarget?.removeEventListener?.(

@@ -8,13 +8,35 @@ export function cohortCapForQuota(quota) {
 
 /** Stable FNV-1a identity hash used only on solve ticks. */
 export function stableIdentityHash(layerId, sourceId) {
-  const text = `${String(layerId)}\u0000${String(sourceId)}`;
+  // FNV-1a over `${layerId}\u0000${sourceId}`, hashed in three runs rather
+  // than over the joined string, which this would build per contact per solve.
   let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
+  const layerText = typeof layerId === 'string' ? layerId : String(layerId);
+  for (let i = 0; i < layerText.length; i++) {
+    hash ^= layerText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  hash = Math.imul(hash, 16777619); // ^= 0 (the separator) leaves it as it is
+  const sourceText = typeof sourceId === 'string' ? sourceId : String(sourceId);
+  for (let i = 0; i < sourceText.length; i++) {
+    hash ^= sourceText.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
+}
+
+/**
+ * Well-avalanched 32-bit uniform hash (FNV-1a + Murmur3 fmix32) for stable
+ * threshold sampling over sequential IDs where raw FNV-1a high bits cluster.
+ */
+export function stableSampleHash(layerId, sourceId) {
+  let h = stableIdentityHash(layerId, sourceId);
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
 }
 
 /** Negative means a is a better deterministic contender than b. */

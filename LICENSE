@@ -40,12 +40,12 @@ remain subject to their own licenses and terms. Notably:
     requested).
   - Bhote Koshi event imagery and derived river centerline
     (public/events/bhote-koshi-2026/ and the coordinate dataset in
-    src/data/bhoteKoshiFloodPath.js): Vantor / GeoPera, CC BY-NC 4.0.
+    src/data/bhoteKoshiFloodPath.json): Vantor / GeoPera, CC BY-NC 4.0.
     NOT for commercial use without separate permission. Source-linked witness
     posts retain their owners' terms; no witness clips are bundled. See the
     folder README for attribution and modification notices. The derived
-    coordinates remain third-party data even though they are embedded in a
-    JavaScript source file; the MIT grant does not cover that dataset.
+    coordinates remain third-party data even though they ship beside the
+    JavaScript module that loads them; the MIT grant does not cover that dataset.
 
 Live sources (Google Maps, OpenSky, adsb.lol, AISStream, CelesTrak, USGS,
 OSM Overpass, City of Austin, GBFS) are fetched at runtime under each
@@ -56,7 +56,6 @@ In short: the MIT grant does not extend to any third-party data. See
 DATA_SOURCES.md for the full per-source license + attribution summary, and
 remove any dataset whose terms don't fit your use.
 
-The 3D models under public/models/ are also third-party works and are NOT
-licensed under MIT. They remain under their individual licenses. See
-public/models/README.md for the author, source, license, modification notice,
-and attribution covering each model file.
+The 3D models under public/models/ are the project's procedural fleet
+models, generated from code by the project maintainers, and are covered by
+the MIT license above like the source code. See public/models/README.md.
