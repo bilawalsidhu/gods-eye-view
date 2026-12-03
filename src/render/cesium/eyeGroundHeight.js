@@ -12,7 +12,9 @@
  * has moved less than `REUSE_SHARE` of its height over it, for at most
  * `REUSE_MS`: an eye flown into a cliff or a tower is told it is inside that
  * much later. Near the ground, or under it, the ground is read on every
- * frame the camera moves, as Cesium does.
+ * frame the camera moves, as Cesium does. Where a read finds no ground (a
+ * camera following an aircraft up close has no tile loaded under itself) that
+ * answer is kept for `REUSE_MS` too: the eye is not underground there.
  */
 import * as Cesium from 'cesium';
 import {
@@ -37,12 +39,13 @@ export function reuseEyeGroundHeight(scene, now = () => performance.now()) {
   let readAt = NaN;
 
   function usable() {
+    if (!(now() - readAt < REUSE_MS)) return false;
+    const ground = groundHeightUnderCamera(scene);
+    if (ground === undefined) return true;
     const { positionCartographic, positionWC } = scene.camera;
-    const clearance =
-      positionCartographic.height - groundHeightUnderCamera(scene);
+    const clearance = positionCartographic.height - ground;
     return (
       clearance > 0 &&
-      now() - readAt < REUSE_MS &&
       Cesium.Cartesian3.distance(readFrom, positionWC) <=
         clearance * REUSE_SHARE
     );

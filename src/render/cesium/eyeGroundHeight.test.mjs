@@ -87,11 +87,17 @@ test('near the ground and under it every move is read, and underground is told a
   assert.equal(scene.reads, 7);
 });
 
-test('over no ground loaded every move is read', () => {
+test('over no ground loaded it is looked for twice a second, not on every move', () => {
   const scene = fakeScene({ height: 1000, ground: undefined });
-  reuseEyeGroundHeight(scene, () => 0);
-  for (let i = 0; i < 3; i++) scene.frame(1);
-  assert.equal(scene.reads, 3);
+  let t = 0;
+  reuseEyeGroundHeight(scene, () => t);
+  for (let i = 0; i < 100; i++) scene.frame(50);
+  assert.equal(scene.reads, 1);
+  scene.ground = 0;
+  t = 500;
+  scene.frame(1);
+  assert.equal(scene.reads, 2);
+  assert.equal(scene._globeHeight, 0);
 });
 
 test('given back, the flag is Cesium’s plain field again, the height due a read', () => {
