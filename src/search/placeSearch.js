@@ -8,7 +8,9 @@ export const unavailablePlaceSearch = Object.freeze({
 
 /**
  * Compose ordered geocoders into one bounded service. Each returns
- * { place: { lat, lng, name, label, types, viewport } | null, answered: boolean }.
+ * { place: { lat, lng, name, label, types, viewport, osm } | null, answered: boolean },
+ * where `osm` is the OpenStreetMap element the place is ({type, id}) when the
+ * geocoder knows it, else null.
  * Only definitive results are cached. Caller cancellation stops the whole chain.
  */
 export function createPlaceSearch({
@@ -62,4 +64,23 @@ export function createPlaceSearch({
       return result;
     },
   };
+}
+
+const OSM_TYPES = Object.freeze({ N: 'node', W: 'way', R: 'relation' });
+
+/**
+ * The OpenStreetMap element a result IS, as `{type, id}`, or null.
+ *
+ * Accepts Photon's one-letter `osm_type` ("R") and the spelled-out form
+ * ("relation") a forwarding geocoder may send.
+ * @param {*} type - OSM element type.
+ * @param {*} id - OSM element id.
+ * @returns {?{type:'node'|'way'|'relation', id:number}}
+ */
+export function osmIdentity(type, id) {
+  const name =
+    OSM_TYPES[type] || (Object.values(OSM_TYPES).includes(type) ? type : null);
+  const number = Number(id);
+  if (!name || !Number.isSafeInteger(number) || number <= 0) return null;
+  return { type: name, id: number };
 }
