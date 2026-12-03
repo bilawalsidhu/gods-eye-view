@@ -24,6 +24,9 @@
   same curve, so the icon always sits on it. A late report a coasting
   aircraft missed is eased onto, at most 30% faster than it flies; past
   its newest report an aircraft coasts straight on (samehkhamis).
+- A bus, tram or train drawn standing still no longer turns its wheels, and
+  its doors open while it is drawn at the stop, not when the report of
+  stopping there arrives (samehkhamis).
 - The Display panel has a Sky group on a renderer with a sky to set: the
   atmosphere, day and night (sun lighting by scene time), the sun, the
   moon, the stars and the Milky Way's brightness. The choice is kept for the
