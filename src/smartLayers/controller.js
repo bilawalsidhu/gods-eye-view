@@ -3091,6 +3091,14 @@ export function createSmartLayersController({
         return;
       }
       phase = 'active';
+      // Turning Smart Layers back ON is an explicit user request to hand layer
+      // management back to Smart Layers for the current view: release prior
+      // session-off locks, failure cooldowns, and stale band hysteresis so
+      // cleared or manually disabled layers re-populate cleanly, while keeping
+      // explicit user-ON (`sessionLockedOn`) and share-restored layers intact.
+      sessionLockedOff.clear();
+      cooldown.clear();
+      band = null;
       // Only re-adopt layers that actually originated from startup defaults or
       // were previously auto-owned; never claim share-restored layers.
       adoptLayers(startupOwnedIds);
@@ -3377,6 +3385,32 @@ export function createSmartLayersController({
       emitChange();
       if (smartEnabled && !isPaused()) {
         scheduleSettle('resume');
+      }
+    },
+    notifyGlobeReset() {
+      if (destroyed) return;
+      const hadState =
+        sessionLockedOff.size > 0 ||
+        cooldown.size > 0 ||
+        (smartEnabled && phase === 'dormant');
+      sessionLockedOff.clear();
+      cooldown.clear();
+      band = null;
+      suppressNextResumeEval = false;
+      suppressCurrentMotionEnd = false;
+      clearMotionPose = null;
+      if (smartEnabled && phase === 'dormant') {
+        phase = 'active';
+        dormantBaselineReady = true;
+      }
+      if (hadState) emitChange();
+      if (smartEnabled && !isPaused() && !isClearAllActive()) {
+        if (!cameraMoving && camera?.flying !== true) {
+          lastActivityAt = timers.now();
+          void evaluate('camera');
+        } else {
+          scheduleSettle('camera');
+        }
       }
     },
     notifyInitialShareRestoreSettled() {

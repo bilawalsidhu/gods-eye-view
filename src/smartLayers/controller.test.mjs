@@ -6465,3 +6465,130 @@ test('mid-ascent silent retirement re-reads live ownership when a visibility lis
   assert.equal(ctrl.isAuto('cctv'), false);
   ctrl.destroy();
 });
+
+test('toggling Smart Layers OFF then ON releases sessionLockedOff and re-populates current band cleanly', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 3_500_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+  assert.equal(fm.manager.isEnabled('flights'), true);
+  assert.equal(fm.manager.isEnabled('earthquakes'), true);
+
+  // User turns off all layers manually (and/or via Clear All) and switches Smart Layers OFF.
+  for (const id of [
+    'flights',
+    'military',
+    'ais-live-vessels',
+    'satellites',
+    'weather-cyclones',
+    'earthquakes',
+    'local-firms',
+    'fire-perimeters',
+    'weather-lightning',
+  ]) {
+    if (fm.manager.isEnabled(id)) {
+      await fm.manager.setEnabled(id, false, { origin: 'user' });
+    }
+  }
+  // Keep one user-pinned layer ON to confirm sessionLockedOn survives switch-on.
+  await fm.manager.setEnabled('transit', true, { origin: 'user' });
+  ctrl.setEnabled(false);
+  assert.ok(ctrl.getState().sessionLockedOff.includes('flights'));
+  assert.ok(ctrl.getState().sessionLockedOff.includes('ais-live-vessels'));
+
+  // Turning Smart Layers back ON releases sessionLockedOff and populates the Continental band cleanly.
+  ctrl.setEnabled(true);
+  await advance(10);
+  assert.deepEqual(ctrl.getState().sessionLockedOff, []);
+  assert.equal(fm.manager.isEnabled('flights'), true);
+  assert.equal(fm.manager.isEnabled('military'), true);
+  assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+  assert.equal(fm.manager.isEnabled('satellites'), true);
+  assert.equal(fm.manager.isEnabled('earthquakes'), true);
+  assert.equal(
+    fm.manager.isEnabled('transit'),
+    true,
+    'explicitly enabled user layer stays ON across Smart Layers toggle',
+  );
+  assert.equal(ctrl.isAuto('transit'), false);
+  ctrl.destroy();
+});
+
+test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Globe layers cleanly', async () => {
+  // Case 1: Smart Layers ON -> Clear All / manual OFF -> Full Reset populates Globe band.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 500_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels'],
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'ais-live-vessels'],
+    });
+    await advance(SETTLE_MS);
+
+    await fm.manager.setEnabled('flights', false, { origin: 'user' });
+    await fm.manager.setEnabled('ais-live-vessels', false, { origin: 'user' });
+    assert.ok(ctrl.getState().sessionLockedOff.includes('flights'));
+
+    fc.setPose({ height: 23_000_000 });
+    ctrl.notifyGlobeReset();
+    await advance(10);
+    assert.deepEqual(ctrl.getState().sessionLockedOff, []);
+    assert.equal(fm.manager.isEnabled('flights'), true);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.equal(fm.manager.isEnabled('satellites'), true);
+    ctrl.destroy();
+  }
+
+  // Case 2: Clear All -> Smart Layers OFF -> Full Reset -> Smart Layers ON populates Globe band.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 500_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels', 'satellites'],
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'ais-live-vessels', 'satellites'],
+    });
+    await advance(SETTLE_MS);
+
+    await fm.manager.setEnabled('flights', false, { origin: 'user' });
+    await fm.manager.setEnabled('ais-live-vessels', false, { origin: 'user' });
+    await fm.manager.setEnabled('satellites', false, { origin: 'user' });
+    ctrl.setEnabled(false);
+
+    fc.setPose({ height: 23_000_000 });
+    ctrl.notifyGlobeReset();
+    assert.equal(
+      fm.manager.isEnabled('flights'),
+      false,
+      'Full Reset while Smart Layers is OFF does not turn Smart Layers on implicitly',
+    );
+    assert.deepEqual(ctrl.getState().sessionLockedOff, []);
+
+    ctrl.setEnabled(true);
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('flights'), true);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.equal(fm.manager.isEnabled('satellites'), true);
+    ctrl.destroy();
+  }
+});

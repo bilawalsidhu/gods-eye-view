@@ -174,6 +174,9 @@ export function createApplicationTools({
           : detail?.layerOrigin !== LAYER_RESTORE_ORIGINS.local;
       smartLayersController.notifyNavigationRestoreSettled({ isShare });
     };
+    const onGlobeReset = () => {
+      smartLayersController.notifyGlobeReset();
+    };
     void Promise.resolve(styleManager.initialRestorePromise).finally(
       onInitialShareSettled,
     );
@@ -185,6 +188,7 @@ export function createApplicationTools({
       'gev:share-navigation-restore-settled',
       onNavShareSettled,
     );
+    window.addEventListener('gev:globe-reset', onGlobeReset);
     const stopCorePauseObservers = observeCoreSmartLayersPause({
       doc: document,
       pinia: applicationPinia(),
@@ -200,6 +204,7 @@ export function createApplicationTools({
         'gev:share-navigation-restore-settled',
         onNavShareSettled,
       );
+      window.removeEventListener('gev:globe-reset', onGlobeReset);
       stopCorePauseObservers();
       smartLayersPresenter.destroy();
       smartLayersController.destroy();

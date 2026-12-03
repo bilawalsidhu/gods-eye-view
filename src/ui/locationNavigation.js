@@ -397,7 +397,16 @@ export class LocationNavigation {
       this._publishGlobeResetting?.(false);
       this._globeResetPromise = null;
       this._cancelGlobeReset = null;
-      if (result.ok) this._noteViewCommand?.();
+      if (result.ok) {
+        this._noteViewCommand?.();
+        if (
+          typeof window !== 'undefined' &&
+          typeof window.dispatchEvent === 'function' &&
+          typeof CustomEvent === 'function'
+        ) {
+          window.dispatchEvent(new CustomEvent('gev:globe-reset'));
+        }
+      }
       resolveReset(result);
     };
     this._cancelGlobeReset = () => finish(true);
