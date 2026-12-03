@@ -27,6 +27,7 @@ export function normalizeVessel(row) {
     name: String(row.name || mmsi || 'VESSEL'),
     id,
     mmsi,
+    imo: String(row.imo || '').trim(),
     reference: row.reference ?? id,
     type: String(row.type || ''),
     // The broad type beside a detailed `type`, '' when there is none.
@@ -186,6 +187,7 @@ export class VesselRecords {
         } else record.fixes = null;
         record.reference = next.reference;
         record.mmsi = next.mmsi;
+        record.imo = next.imo;
         record.receivedAtMs = next.receivedAtMs;
         record.lat = next.lat;
         record.lon = next.lon;

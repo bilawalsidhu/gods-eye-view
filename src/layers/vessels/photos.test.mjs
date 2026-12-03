@@ -36,12 +36,13 @@ function fixture(answer) {
 
 test('a selected vessel is asked once and shows its checked photo', async () => {
   const { photos, asked } = fixture(() => ANSWER);
-  const record = { id: 'v1', mmsi: '366999709' };
+  const record = { id: 'v1', mmsi: '366999709', imo: '9241061' };
   photos.requestVesselPhoto(record);
   photos.requestVesselPhoto(record);
   await settle();
   photos.requestVesselPhoto(record);
-  assert.deepEqual(asked, [{ kind: 'photo', id: '366999709' }]);
+  // The IMO number goes along, for a ship found on Wikidata by it.
+  assert.deepEqual(asked, [{ kind: 'photo', id: '366999709', imo: '9241061' }]);
   assert.deepEqual(photos.vesselPhoto(record), {
     src: 'https://openvesselphotos.org/v1/mmsi/366999709/photos/1.jpg?size=800',
     width: 800,
@@ -73,6 +74,7 @@ test('a miss is final; a failure is asked again only after the pause', async () 
   const missing = { mmsi: '111111111' };
   const flaky = { mmsi: '366999709' };
   photos.requestVesselPhoto(missing);
+  await settle();
   photos.requestVesselPhoto(flaky, 0);
   await settle();
   photos.requestVesselPhoto(missing);
@@ -84,4 +86,60 @@ test('a miss is final; a failure is asked again only after the pause', async () 
   assert.equal(asked.length, 3);
   assert.equal(photos.vesselPhoto(missing), null);
   assert.equal(photos.vesselPhoto(flaky).photographer, 'Gordon Leggett');
+});
+
+test('letting go of a vessel aborts its pending photo lookup and permits a fresh pick', async () => {
+  const record = { id: 'v1', mmsi: '366999709' };
+  const signals = [];
+  let finish;
+  const photos = createPhotos({
+    vesselState: {
+      _source: {
+        getEnrichment(_query, { signal }) {
+          signals.push(signal);
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        },
+      },
+    },
+  });
+  photos.requestVesselPhoto(record);
+  await settle();
+  const stale = finish;
+  photos.cancelVesselPhoto();
+  assert.equal(signals[0].aborted, true);
+  stale(ANSWER);
+  await settle();
+  assert.equal(photos.vesselPhoto(record), null);
+  photos.requestVesselPhoto(record);
+  await settle();
+  assert.equal(signals.length, 2);
+  finish(ANSWER);
+  await settle();
+  assert.ok(photos.vesselPhoto(record));
+});
+
+test('a replacement MMSI aborts the superseded photo lookup', async () => {
+  const signals = [];
+  const photos = createPhotos({
+    vesselState: {
+      _source: {
+        getEnrichment(_query, { signal }) {
+          signals.push(signal);
+          return new Promise(() => {});
+        },
+      },
+    },
+  });
+  photos.requestVesselPhoto({ id: 'v1', mmsi: '366999709' });
+  await settle();
+  photos.requestVesselPhoto({ id: 'v1', mmsi: '235009802' });
+  await settle();
+  assert.deepEqual(
+    signals.map((signal) => signal.aborted),
+    [true, false],
+  );
+  photos.cancelVesselPhoto();
+  assert.equal(signals[1].aborted, true);
 });

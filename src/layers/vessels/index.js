@@ -41,6 +41,7 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     tracking: parts.tracking,
     selection: parts.selection,
     cards: parts.cards,
+    photos: parts.photos,
     followsClock: () => followsClock(vesselState),
   });
 

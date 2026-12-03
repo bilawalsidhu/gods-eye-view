@@ -14,6 +14,14 @@
  * Pure: no fetch, no DOM.
  */
 
+import {
+  COMMONS_IMAGE_HOSTS,
+  COMMONS_PAGE_HOST,
+  dimension,
+  hasCommonsCredit,
+  httpsUrlOn,
+} from './wikidataVesselPhoto.js';
+
 /** The only host a photo may come from or link to. */
 const HOST = 'openvesselphotos.org';
 /** The API's per-vessel answer. */
@@ -36,31 +44,6 @@ function vesselPage(mmsi) {
   return `https://${HOST}/vessels/mmsi/${mmsi}`;
 }
 
-/** The parsed `https:` URL on the Open Vessel Photos host, or null. */
-function ownUrl(value) {
-  if (typeof value !== 'string' || !value) return null;
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  return url.protocol === 'https:' &&
-    !url.username &&
-    !url.password &&
-    !url.port &&
-    url.hostname === HOST
-    ? url
-    : null;
-}
-
-function dimension(value) {
-  const number = Number(value);
-  return value != null && Number.isFinite(number) && number > 0
-    ? Math.round(number)
-    : null;
-}
-
 function text(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
@@ -68,7 +51,7 @@ function text(value) {
 /** One upstream photo of the vessel `mmsi`, checked. */
 function checkedUpstream(photo, mmsi) {
   if (!photo || typeof photo !== 'object') return null;
-  const image = ownUrl(photo.urls?.mmsi);
+  const image = httpsUrlOn(HOST, photo.urls?.mmsi);
   const licence = text(photo.licenceName) || text(photo.licence);
   if (!image || !licence) return null;
   image.search = '';
@@ -90,18 +73,31 @@ function checkedUpstream(photo, mmsi) {
   };
 }
 
-/** An already-read photo, checked again. */
+/**
+ * An already-read photo, checked again: one from Open Vessel Photos, or one
+ * from Wikimedia Commons (wikidataVesselPhoto.js), each on its own hosts.
+ */
 function checkedRead(photo) {
-  const image = ownUrl(photo.src);
-  const page = ownUrl(photo.link);
+  const commons = httpsUrlOn(COMMONS_PAGE_HOST, photo.link);
+  const image = commons
+    ? httpsUrlOn(COMMONS_IMAGE_HOSTS, photo.src)
+    : httpsUrlOn(HOST, photo.src);
+  const page = commons || httpsUrlOn(HOST, photo.link);
   const licence = text(photo.licence);
-  if (!image || !page || !licence) return null;
+  const photographer = text(photo.photographer);
+  if (
+    !image ||
+    !page ||
+    !licence ||
+    (commons && !hasCommonsCredit(licence, photographer))
+  )
+    return null;
   return {
     found: true,
     src: image.href,
     width: dimension(photo.width),
     height: dimension(photo.height),
-    photographer: text(photo.photographer),
+    photographer,
     licence,
     link: page.href,
   };
