@@ -1494,7 +1494,7 @@ a ground point, the swath outline when available, a place or sea name, and
 expandable attribution. The view is taken again
 after enough movement to change the footprint, with a minimum interval between
 captures (`SatelliteGroundView.vue`). A
-vessel shows its Open Vessel Photos photo, a satellite the ground beneath it
+vessel shows its Wikimedia Commons photo, a satellite the ground beneath it
 from Esri World Imagery with World Boundaries and Places labels over it
 (`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
 none, as `cardImagery`; with none, the view shows only its label (place name and coordinates),
@@ -1590,7 +1590,7 @@ nearest within 60 km), `citiesAround`, `findPlace` ("Paris, France", or the
 nearest namesake within 150 km of the view, else the largest; asked to, it
 counts the smaller places of the detail tiles near the view too) and
 `countryName`. Names match without case or accents ("lodz" finds Łódź). The
-app never calls Wikidata; `scripts/build-wikidata-cities.mjs` rebuilds the
+app never calls Wikidata for these names; `scripts/build-wikidata-cities.mjs` rebuilds the
 pack and fails if well-known cities are missing or a known grouping such as
 the New York metropolitan area gets in. The Context panel reads names from
 it. Sources and licence: `DATA_SOURCES.md`.
@@ -5562,8 +5562,9 @@ in `ais-store.js`. Common response caps, request coalescing and query parsing
 have their own modules. `server/providers/local.js` composes these with the
 remaining providers.
 
-The tracked flight also gets a photo. The browser asks Planespotters for it
-directly (`src/sources/live/standalone.js`, read by
+A tracked or selected flight also gets a photo, as does a flight whose card
+opens in Context (`requestPhoto` on the flights layer). The browser asks
+Planespotters for it directly (`src/sources/live/standalone.js`, read by
 `src/data/planespottersPhoto.js`), once per aircraft, and the flight's card
 in Context shows it as one of its top images (`EntityPreview.vue`) with the
 photographer's credit, linked to the photo's page. Military aircraft and a converted TR-3B are
@@ -5573,14 +5574,27 @@ stays in view or tracked; an answer, found or not, and a permanent refusal
 stay final for the session. A route belongs to the callsign it was looked up
 for, so a callsign change drops the old route. See `DATA_SOURCES.md`.
 
-A selected vessel gets a photo the same way. The browser asks Open Vessel
-Photos for it by MMSI (`fetchOpenVesselPhoto` in
-`src/sources/live/standalone.js`, read by `src/data/openVesselPhoto.js`), once
-per MMSI (`src/layers/vessels/photos.js`), and the vessel's card shows it as
-its top image with the photographer, the photo's open licence and a link to
-the vessel's page. A vessel without an
-MMSI is never looked up; a miss stays final for the session, and a failed
+A selected vessel gets a photo from Wikimedia Commons, found by its IMO
+number or MMSI (`fetchCommonsVesselPhoto` in `src/sources/live/standalone.js`,
+built on `src/data/commonsVesselPhoto.js`): the image of its Wikidata item
+(IMO first, then MMSI when the IMO item gives no photo, through the Wikidata
+API's `haswbstatement` search),
+else a JPEG file of the Commons category `IMO <number>` or of its first
+subcategory, else of the item's Commons category. A refusal from Wikimedia
+(HTTP 403 or 429) counts as a failed lookup. It is asked once per
+vessel (`src/layers/vessels/photos.js`), and the vessel's card shows it with
+the author, the file's free licence and a link to its Commons page. A vessel
+with neither a valid IMO nor a valid MMSI is never looked up; a miss stays
+final for the session unless the vessel's IMO or MMSI changes, and a failed
 lookup is asked again after five minutes.
+
+While an aircraft's or a vessel's photo lookup runs, the card's photo view
+reads "Looking for a photo…"; after a miss or a failure it reads "No photo
+available" (`card.photoStatus` from `src/data/entityContext.js`, shown by
+`EntityPreview.vue`). Without a photo, the lookup never changes which top
+image a card has or which view it opens on: the photo view is added beside a
+route or model, and a vessel shows the text as its top image only when it has
+neither a model nor a map.
 
 `gods-eye-view/server/providers/live` is a Node-only entry for the existing
 plugins and shared request helpers. Importing it starts no sockets or timers.

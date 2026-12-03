@@ -538,14 +538,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
     view.value = next ? markRaw(next) : null;
   }
-  /** Ask a flight's layer for its route, so the card can draw it. */
-  function requestRoute(identity) {
+  /** Ask a flight's layer for its route and photo, so the card can show them. */
+  function requestLookups(identity) {
     if (!identity?.id || !['flights'].includes(identity.layerId)) return;
     const layer = shell.value?.dataManager?.()?.layers?.get?.(identity.layerId);
     try {
       layer?.module?.requestRoute?.(identity.id);
     } catch {
       // No route then; the card shows without one.
+    }
+    try {
+      layer?.module?.requestPhoto?.(identity.id);
+    } catch {
+      // No photo then; the card shows without one.
     }
   }
 
@@ -1614,7 +1619,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       if (fly && !picked)
         shell.value?.flyTo?.(current, { explicit, fromSelection: true });
     }
-    requestRoute(current?.identity);
+    requestLookups(current?.identity);
     return true;
   }
 

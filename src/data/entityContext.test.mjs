@@ -1316,6 +1316,59 @@ test('a card shows the photo its layer looked up: the tracked airliner, the sele
       .photo.licence,
     'CC BY 4.0',
   );
+  assert.equal(tracked.photoStatus, 'found');
+});
+
+test("a card says where its photo lookup stands: the selected aircraft's, the vessel's, none for a layer without photos", () => {
+  const photo = {
+    src: 'https://t.plnspttrs.net/1.jpg',
+    link: 'https://www.planespotters.net/photo/1',
+    photographer: 'A. Spotter',
+  };
+  const layers = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [
+        { id: 'DAL1', icao24: 'aa0001', callsign: 'DAL1', lat: 34, lon: -118 },
+        { id: 'DAL2', icao24: 'aa0002', callsign: 'DAL2', lat: 35, lon: -118 },
+        { id: 'DAL3', icao24: 'aa0003', callsign: 'DAL3', lat: 36, lon: -118 },
+      ],
+    },
+    'ais-live-vessels': {
+      name: 'Vessels',
+      records: [
+        { id: 'A', vesselId: 'v1', mmsi: '353136000', lat: 30, lon: 32 },
+        { id: 'B', vesselId: 'v2', mmsi: '', lat: 31, lon: 32 },
+      ],
+    },
+    transit: {
+      name: 'Transit',
+      records: [{ id: 'bus1', lat: 40, lon: -74 }],
+    },
+  });
+  const statuses = { aa0001: 'found', aa0002: 'pending', aa0003: 'missing' };
+  const flights = layers.layers.get('flights').module;
+  // Any aircraft whose card opens, tracked or not.
+  flights.getTrackedSubject = () => null;
+  flights.getAircraftPhoto = (id) => (id === 'aa0001' ? photo : null);
+  flights.getAircraftPhotoStatus = (id) => statuses[id] ?? null;
+  const vessels = layers.layers.get('ais-live-vessels').module;
+  vessels.getVesselPhoto = () => null;
+  vessels.getVesselPhotoStatus = (id) => (id === 'v1' ? 'pending' : 'missing');
+
+  const card = (layerId, id) => describeEntity(layers, { layerId, id });
+  assert.equal(card('flights', 'aa0001').photo.photographer, 'A. Spotter');
+  assert.equal(card('flights', 'aa0001').photoStatus, 'found');
+  assert.equal(card('flights', 'aa0002').photo, null);
+  assert.equal(card('flights', 'aa0002').photoStatus, 'pending');
+  assert.equal(card('flights', 'aa0003').photoStatus, 'missing');
+  assert.equal(card('ais-live-vessels', 'A').photoStatus, 'pending');
+  assert.equal(card('ais-live-vessels', 'B').photoStatus, 'missing');
+  assert.equal(card('transit', 'bus1').photoStatus, null);
+  assert.equal(card('transit', 'bus1').photo, null);
+  // A status a layer names without a photo is read as no lookup.
+  flights.getAircraftPhotoStatus = () => 'found';
+  assert.equal(card('flights', 'aa0002').photoStatus, null);
 });
 
 test('Nearby reads one enabled layer, nearest first, with a count of what is in range', () => {
