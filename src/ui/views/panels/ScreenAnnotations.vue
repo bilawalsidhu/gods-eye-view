@@ -2,6 +2,8 @@
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t } from '../../../i18n/index.js';
+import UiButton from '../../kit/UiButton.vue';
+import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useScreenAnnotationsStore } from '../../stores/screenAnnotations.js';
 
 // The screen-space annotation board over the page, as the screen annotation
@@ -151,18 +153,15 @@ const cardStyle = (child) =>
     >
       <template v-if="hud.totalCount === 0 && hud.undoCount > 0">
         <span class="gev-anno-hud-seg">
-          <span>{{
-            t('Cleared {count}', { count: hud.undoCount })
-          }}</span>
+          <span>{{ t('Cleared {count}', { count: hud.undoCount }) }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
-          <button
-            type="button"
+          <UiButton
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-undo"
             @click="hudActions?.undoClear?.()"
           >
             {{ t('Undo') }}
-          </button>
+          </UiButton>
         </span>
       </template>
       <template v-else>
@@ -176,26 +175,23 @@ const cardStyle = (child) =>
             hud.transientMark.label || t('Search outline')
           }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
-          <button
-            type="button"
+          <UiButton
             class="gev-anno-hud-btn is-primary"
             id="gev-anno-keep"
             :title="t('Keep this outline on the board (K)')"
             @click="hudActions?.keep?.(hud.transientMark.id)"
           >
             {{ t('Keep') }}
-          </button>
-          <button
+          </UiButton>
+          <UiCloseButton
             v-if="hud.keptCount === 0"
-            type="button"
+            bare
             class="gev-anno-hud-btn is-danger"
             id="gev-anno-dismiss"
-            :aria-label="t('Dismiss')"
+            :label="t('Dismiss')"
             :title="t('Clear outline (Shift+Esc)')"
             @click="hudActions?.dismissTransient?.(hud.transientMark.id)"
-          >
-            ×
-          </button>
+          />
         </span>
         <span
           v-if="hud.transientMark && hud.keptCount > 0"
@@ -210,15 +206,14 @@ const cardStyle = (child) =>
           />
           <span>{{ hud.keptCount }}</span>
           <span class="gev-anno-hud-div" aria-hidden="true" />
-          <button
-            type="button"
+          <UiButton
             class="gev-anno-hud-btn is-danger"
             id="gev-anno-clear"
             :title="t('Clear all annotations (Shift+Esc)')"
             @click="hudActions?.clearAll?.()"
           >
             {{ t('Clear') }}
-          </button>
+          </UiButton>
         </span>
       </template>
     </div>
