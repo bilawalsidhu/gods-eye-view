@@ -174,6 +174,7 @@ uniform vec3 u_cameraRight;
 uniform vec3 u_cameraUp;
 uniform vec4 u_recession; // limb distance, start ratio, strength, enabled
 uniform vec3 u_recessionFloors; // scale, alpha, combined alpha
+uniform float u_heightShrink; // icons' shrink with the eye's height
 uniform vec4 u_slots[ICON_SLOTS]; // ICON_SLOTS: as many as the context addresses
 uniform float u_cull; // 1: hide rows past the ellipsoid's horizon
 uniform float u_pickPass; // 1 while drawing for a pick
@@ -316,6 +317,7 @@ void main() {
   float scale = style0.z;
   float alpha = style0.w;
   float focus = clamp(style1.w, 0.0, 1.0);
+  if (iconFlag(flags, 4.0)) scale *= u_heightShrink;
   if (iconFlag(flags, 4.0) && u_recession.w > 0.0) {
     float ratio = sqrt(distanceSq) / u_recession.x;
     float t = clamp((ratio - u_recession.y) / (1.0 - u_recession.y), 0.0, 1.0);
@@ -531,6 +533,7 @@ void main() {
 
 const FRAGMENT_SHADER = /* glsl */ `
 uniform sampler2D u_atlas;
+uniform float u_setAlpha;
 #ifdef ICON_GLOBE_DEPTH
 uniform float u_surfaceDepth;
 uniform float u_overDepthBias;
@@ -574,6 +577,7 @@ void main() {
 #endif
   color = czm_gammaCorrect(color);
   color *= czm_gammaCorrect(v_color);
+  color.a *= u_setAlpha;
   // A pick proxy is picked wherever it covers, drawn or not.
   if (v_proxy > 0.5) color = vec4(1.0);
   if (color.a < 0.005) discard;
@@ -838,6 +842,7 @@ export class IconSetPrimitive {
     drawOrder,
     pickObject,
     views,
+    alpha,
   }) {
     this.set = set;
     this.renderTime = renderTime;
@@ -859,11 +864,14 @@ export class IconSetPrimitive {
     this._recede = recede ?? (() => null);
     this._recedeFrom = undefined;
     this._recedeResolved = null;
-    this._recedeFrame = { active: false, limbM: 1, strength: 0 };
+    this._recedeFrame = { active: false, limbM: 1, strength: 0, shrink: 1 };
     this._translucent = translucent ?? (() => false);
     this._blend = blend ?? (() => undefined);
     this._drawOrder = drawOrder ?? (() => 0);
     this._pickObject = pickObject ?? null;
+    this.alpha = 1;
+    this._alpha = alpha ?? (() => this.alpha);
+    this._setAlpha = 1;
     this._pickPass = 0;
     this._hasDepthTexture = false;
     this._surfaceActive = false;
@@ -915,6 +923,7 @@ export class IconSetPrimitive {
       u_cameraUp: () => primitive._cameraUp,
       u_recession: () => primitive._recession,
       u_recessionFloors: () => primitive._recessionFloors,
+      u_heightShrink: () => primitive._recedeFrame.shrink ?? 1,
       u_slots: () => primitive._slotUniform,
       u_atlas: () => primitive._texture ?? primitive._blank,
       u_views: () => primitive._viewEntry?.texture ?? primitive._blank,
@@ -926,6 +935,7 @@ export class IconSetPrimitive {
       u_pickPass: () => primitive._pickPass,
       u_surfaceDepth: () => primitive._surfaceDepth,
       u_overDepthBias: () => primitive._overDepthBias,
+      u_setAlpha: () => primitive._setAlpha,
     };
   }
 
@@ -943,6 +953,12 @@ export class IconSetPrimitive {
       frameState.passes.offscreen
     )
       return;
+    const rawAlpha = this._alpha();
+    const setAlpha = Number.isFinite(rawAlpha)
+      ? Math.max(0, Math.min(1, rawAlpha))
+      : 1;
+    this._setAlpha = setAlpha;
+    if (setAlpha <= 0.004 && !frameState.passes.pick) return;
     const context = frameState.context;
     this._syncAtlas(context);
     this._syncViews(context);
@@ -982,15 +998,21 @@ export class IconSetPrimitive {
         `[iconSetPrimitive] This context addresses ${this._slotCount} icon images; the atlas holds ${iconAtlas.size}, and rows drawing the rest draw nothing`,
       );
     }
+    // When fading the whole set (`setAlpha < 0.995`) on a render pass, every
+    // fragment has alpha < 0.995: draw only the depthMask:false translucent
+    // command so opaque sprites fade smoothly without writing depth holes or
+    // running a wasted opaque pass.
     const commands = surfaceSet
       ? [
           frameState.passes.pick
             ? this._surfacePickCommand
             : this._surfaceCommand,
         ]
-      : this._translucent()
-        ? [this._singleCommand]
-        : this._commands;
+      : setAlpha < 0.995 && !frameState.passes.pick
+        ? [this._commands[1]]
+        : this._translucent()
+          ? [this._singleCommand]
+          : this._commands;
     for (const command of commands) {
       command.instanceCount = set.count;
       frameState.commandList.push(command);

@@ -9,6 +9,10 @@
 // entity comes last.
 
 import { msg } from '../i18n/index.js';
+import {
+  resolveAirlineName,
+  resolveAirlinePrefixes,
+} from '../data/spotlight.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 
 /** Visual styles, by the words people use for them. */
@@ -35,6 +39,81 @@ const STACKS = [
  */
 const CLEAR_ALL =
   /^(?:(?:(?:turn|switch) off|hide|clear|remove|disable|kill) (?:everything|(?:all|every)(?: the)?(?: data)?(?: layers?)?)|clear (?:the )?(?:layers|map)|no layers)$/;
+
+/**
+ * Semantic spotlight commands: "highlight all Delta flights", "spotlight
+ * United flights", "highlight Delta", "clear spotlight", "clear highlight".
+ */
+const CLEAR_SPOTLIGHT =
+  /^(?:(?:clear|remove|reset|dismiss|stop|disable|hide|(?:turn|switch) off)\s+(?:the\s+|active\s+|current\s+)?(?:spotlight|highlights?)|(?:spotlight|highlights?)\s+off|unhighlight(?:\s+(?:all|everything))?)$/;
+const SET_SPOTLIGHT = /^(?:highlight|spotlight)\s+(.+)$/;
+
+function spotlightLayerFromTarget(target, prefixes, matchLayers) {
+  if (/\bmilitary\b/.test(target)) return 'military';
+  if (/\b(?:ships?|vessels?|boats?|tankers?)\b/.test(target))
+    return 'ais-live-vessels';
+  if (/\b(?:satellites?|sats?)\b/.test(target)) return 'satellites';
+  if (/\b(?:earthquakes?|quakes?)\b/.test(target)) return 'earthquakes';
+  if (/\b(?:wildfires?|fires?)\b/.test(target)) return 'local-firms';
+  if (
+    /\b(?:flights?|planes?|aircraft|jets?|airliners?|widebod(?:y|ies)|helicopters?|bizjets?|turboprops?)\b/.test(
+      target,
+    ) ||
+    prefixes.length > 0
+  ) {
+    return 'flights';
+  }
+  const [layer] = matchLayers(tidy(target.replace(FILLER, ' ')));
+  return named(layer) ? layer.id : null;
+}
+
+function spotlightStepFromClause(clause, matchLayers = () => []) {
+  if (CLEAR_SPOTLIGHT.test(clause)) {
+    return { step: { kind: 'spotlight', action: 'clear' }, place: null };
+  }
+  const match = clause.match(SET_SPOTLIGHT);
+  if (!match) return null;
+  const rawBody = tidy(match[1]);
+  if (!rawBody) return null;
+  const where = rawBody.match(NEAR);
+  const place = where ? placeName(where[1]) : null;
+  const body = where ? tidy(rawBody.slice(0, where.index)) : rawBody;
+  const target = tidy(body.replace(/^(?:(?:all|every|only|the)\s+)+/, ''));
+  if (!target) return null;
+  const prefixes = resolveAirlinePrefixes(target);
+  const airlineName = resolveAirlineName(target);
+  const layer = spotlightLayerFromTarget(target, prefixes, matchLayers);
+  const label = airlineName
+    ? `${airlineName} ${layer === 'military' ? 'military flights' : 'flights'}`
+    : target[0].toUpperCase() + target.slice(1);
+  return {
+    step: {
+      kind: 'spotlight',
+      action: 'set',
+      query: target,
+      ...(layer ? { layer } : {}),
+      ...(airlineName ? { operator: airlineName } : {}),
+      ...(prefixes.length ? { callsignPrefixes: [...prefixes] } : {}),
+      label,
+    },
+    place,
+  };
+}
+
+/**
+ * Parse a standalone natural-language spotlight command (e.g.
+ * `"highlight all Delta flights"`, `"spotlight United flights"`,
+ * `"highlight Delta"`, `"clear spotlight"`, `"clear highlight"`), or `null`.
+ *
+ * @param {string} text
+ * @param {(term: string) => Array<object>} [matchLayers]
+ * @returns {object|null}
+ */
+export function parseSpotlightIntent(text, matchLayers = () => []) {
+  const clause = tidy(lowerEach(String(text || '').trim()));
+  if (!clause) return null;
+  return spotlightStepFromClause(clause, matchLayers)?.step || null;
+}
 
 /** Camera moves, as globe actions or runner actions. */
 const CAMERA = [
@@ -337,6 +416,7 @@ export function normalizeLine(text, { isRequest = isPlainRequest } = {}) {
   // "clear" takes the whole map: "clear flights" would read as a place.
   const lower = bare.toLowerCase();
   return CLEAR_ALL.test(lower) ||
+    CLEAR_SPOTLIGHT.test(lower) ||
     /^clear (?:everything|all(?: the)?(?: other)?(?: layers?)?|every layer) (?:except|but|other than|apart from|besides|save for)\b/.test(
       lower,
     )
@@ -367,7 +447,7 @@ export function hasActionVerb(text) {
  * ends at a space or the line's end ("Hide-A-Way Lake" names a lake).
  */
 export const ACTION_VERB =
-  /^(?:please\s+|now\s+|also\s+)?(?:show|hide|turn|switch|toggle|enable|disable|add|remove|display(?=\s+\S)|play|start|close|open|enter|listen|tune|mute|unmute|follow|track|draw|measure|share|copy|reset|kill(?=\s+(?:the\s+)?(?:radio|music|sound)\b)|silence|pause|face(?=\s+(?:north|south|east|west)\b)|go to|fly to|take me to|head to|jump to|goto|(?:find |select )?nearest|zoom(?=$|\s+(?:in|out|to)\b)|tilt(?=$|\s+(?:the\s+)?(?:camera|view|map|up|down)\b)|orbit(?=$|\s+(?:the\s+)?(?:camera|view|map|it|here|around)\b)|stop(?=$|\s+(?:the\s+)?(?:radio|camera|orbit|orbiting|moving|rotating|music|following)\b)|clear(?=$|\s+(?:the\s+)?(?:map|layers?|everything|all|it)\b))(?=\s|$)|^\S+\s+(?:on|off)$/;
+  /^(?:please\s+|now\s+|also\s+)?(?:show|hide|turn|switch|toggle|enable|disable|add|remove|display(?=\s+\S)|highlight(?=\s+\S)|spotlight(?=\s+\S)|unhighlight(?=\s|$)|play|start|close|open|enter|listen|tune|mute|unmute|follow|track|draw|measure|share|copy|reset|kill(?=\s+(?:the\s+)?(?:radio|music|sound)\b)|silence|pause|face(?=\s+(?:north|south|east|west)\b)|go to|fly to|take me to|head to|jump to|goto|(?:find |select )?nearest|zoom(?=$|\s+(?:in|out|to)\b)|tilt(?=$|\s+(?:the\s+)?(?:camera|view|map|up|down)\b)|orbit(?=$|\s+(?:the\s+)?(?:camera|view|map|it|here|around)\b)|stop(?=$|\s+(?:the\s+)?(?:radio|camera|orbit|orbiting|moving|rotating|music|following|spotlight|highlights?)\b)|clear(?=$|\s+(?:the\s+)?(?:map|layers?|everything|all|it|spotlight|highlights?)\b))(?=\s|$)|^\S+\s+(?:on|off)$/;
 /**
  * The cockpit only with a verb, and only as the end of its clause ("enter
  * the cockpit", "open cockpit view"): "Cockpit Country" is a place.
@@ -733,6 +813,15 @@ export function parseOmnibar(
       add(panel);
       continue;
     }
+    const spotlight = spotlightStepFromClause(clause, matchLayers);
+    if (spotlight) {
+      if (spotlight.place) {
+        addPlace(spotlight.place);
+        placeFrom ??= 'near';
+      }
+      add(spotlight.step, true);
+      continue;
+    }
     const follow = clause.match(FOLLOW);
     if (follow) {
       // "track flights near austin" shows a layer there; "follow AAL123"
@@ -995,8 +1084,12 @@ export function parseOmnibar(
     steps.unshift(step);
   }
   steps.verb = LAYER_OFF.test(line) || LAYER_ON.test(line) || GO.test(line);
-  // Following happens once the camera has settled on the new view.
-  steps.sort((a, b) => (a.kind === 'follow') - (b.kind === 'follow'));
+  // Following and spotlighting happen once the camera has settled on the new view.
+  steps.sort(
+    (a, b) =>
+      (a.kind === 'follow' || a.kind === 'spotlight') -
+      (b.kind === 'follow' || b.kind === 'spotlight'),
+  );
   return {
     steps,
     question,

@@ -235,7 +235,7 @@ test('each WFIGS polygon becomes one piece of its fire, born when it was mapped'
   assert.equal(snapshot.fetchedAt, NOW - 1000);
   assert.equal(
     snapshot.note,
-    "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
+    "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
   );
   assert.equal(snapshot.fires.length, 1);
   const [fire] = snapshot.fires;
