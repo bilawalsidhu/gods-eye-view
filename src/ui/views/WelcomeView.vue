@@ -5,6 +5,8 @@ import { msg, t } from '../../i18n/index.js';
 import { FIRST_RUN_LINKS, ENVIRONMENTAL_TITLE } from '../../firstRunCopy.js';
 import UiButton from '../kit/UiButton.vue';
 import UiCheckbox from '../kit/UiCheckbox.vue';
+import UiChip from '../kit/UiChip.vue';
+import UiDialogHeader from '../kit/UiDialogHeader.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import { followSelectorRootClass } from '../rail/rootClass.js';
 import { useFirstRunStore } from '../stores/firstRun.js';
@@ -42,9 +44,10 @@ function selectStart(choice) {
 
 // Three short steps instead of one dense card: mode, where to start, then the
 // three things worth knowing. Back and Next move between them; Skip closes.
-// The suppress box's hook, as one object, so the box is not rendered again
-// with every render of the welcome.
+// The suppress box's hook and the close button's, each as one object, so
+// neither is rendered again with every render of the welcome.
 const suppressBoxAttrs = { 'data-first-run-suppress': '' };
+const closeAttrs = { 'data-first-run-dismiss': '' };
 const STEPS = 3;
 const step = ref(1);
 const direction = ref('forward');
@@ -172,22 +175,15 @@ function onSuppress(event) {
        src/firstRunExperience.js for the full show policy. -->
   <!-- Tints the globe behind the card; click-through, so the card stays non-modal. -->
   <div v-if="!launcher?.removed && launcher?.shown" class="first-run-backdrop" :class="{ visible: launcher?.visible }" aria-hidden="true"></div>
-  <aside v-if="!launcher?.removed" id="first-run-launcher" role="dialog" aria-labelledby="first-run-title" aria-describedby="first-run-description" :class="{ visible: launcher?.visible }" :hidden="!launcher?.shown" :aria-hidden="launcher?.closing ? 'true' : undefined" :aria-busy="launcher?.busy ?? undefined" :data-state="launcher?.state ?? undefined">
+  <aside v-if="!launcher?.removed" id="first-run-launcher" role="dialog" aria-labelledby="first-run-title" aria-describedby="first-run-description" class="ui-dialog-frame" :class="{ visible: launcher?.visible }" :hidden="!launcher?.shown" :aria-hidden="launcher?.closing ? 'true' : undefined" :aria-busy="launcher?.busy ?? undefined" :data-state="launcher?.state ?? undefined">
     <div class="first-run-scanline" aria-hidden="true"></div>
-    <header class="first-run-header">
-      <span class="first-run-kicker">{{ t('MISSION CONTROL · FIRST LAUNCH') }}</span>
-      <ol role="img" class="first-run-dots" :aria-label="t('Step {step} of {total}', { step, total: STEPS })">
-        <li v-for="n in STEPS" :key="n" :class="{ on: n === step, done: n < step }" aria-hidden="true"></li>
-      </ol>
-      <!-- A button, not just a hint: phones and tablets have no ESC key. It
-           closes exactly as ESC does, for this session only. Touch screens
-           see SKIP; a keyboard sees SKIP · ESC (first-run.css). -->
-      <UiButton class="first-run-dismiss" data-first-run-dismiss @click="controls?.dismiss()">
-        <span class="first-run-dismiss-key">{{ t('SKIP · ESC') }}</span>
-        <span class="first-run-dismiss-touch">{{ t('SKIP') }}</span>
-      </UiButton>
-    </header>
-    <h2 id="first-run-title">{{ t(TITLES[step - 1]) }}</h2>
+    <!-- The close button: phones and tablets have no ESC key. It closes
+         exactly as ESC does, for this session only. -->
+    <UiDialogHeader title-id="first-run-title" :close-label="t('Close')" :close-attrs="closeAttrs" @close="controls?.dismiss()">{{ t(TITLES[step - 1]) }}<template #extra>
+        <ol role="img" class="first-run-dots" :aria-label="t('Step {step} of {total}', { step, total: STEPS })">
+          <li v-for="n in STEPS" :key="n" :class="{ on: n === step, done: n < step }" aria-hidden="true"></li>
+        </ol>
+    </template></UiDialogHeader>
     <p class="first-run-step-announcement" role="status" aria-live="polite" aria-atomic="true">{{ t(TITLES[step - 1]) }}</p>
     <p id="first-run-description">{{ t(LEADS[step - 1]) }}</p>
     <div class="first-run-choices ui-scroll" :data-scrollable="launcher?.scrollable ?? undefined">
@@ -199,7 +195,7 @@ function onSuppress(event) {
           <div class="first-run-mode" role="listitem" data-first-run-mode="god">
             <div class="first-run-preview first-run-preview--god" aria-hidden="true"><i><svg class="first-run-globe" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1"><circle cx="32" cy="32" r="26" /><path d="M6 32h52M10 19h44M10 45h44" /><g class="first-run-meridians"><ellipse cx="32" cy="32" rx="26" ry="26" style="--m: 0" /><ellipse cx="32" cy="32" rx="26" ry="26" style="--m: 0.38" /><ellipse cx="32" cy="32" rx="26" ry="26" style="--m: 0.71" /><ellipse cx="32" cy="32" rx="26" ry="26" style="--m: 0.92" /></g></svg></i><svg class="first-run-callouts" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1"><path class="first-run-brackets" d="M8 18V8h10M102 8h10v10M112 102v10h-10M18 112H8v-10" /><circle class="first-run-orbit" cx="60" cy="60" r="34" /><g class="first-run-callout first-run-callout--a"><circle class="first-run-blip" cx="69" cy="50" r="1.6" /><circle class="first-run-ping" cx="69" cy="50" r="1.6" /><polyline class="first-run-leader" points="69,50 86,33 108,33" pathLength="1" /><path class="first-run-label" d="M88 29h18M88 37h11" /></g><g class="first-run-callout first-run-callout--b"><circle class="first-run-blip" cx="50" cy="71" r="1.6" /><circle class="first-run-ping" cx="50" cy="71" r="1.6" /><polyline class="first-run-leader" points="50,71 33,88 12,88" pathLength="1" /><path class="first-run-label" d="M14 84h18M14 92h11" /></g><g class="first-run-time"><line class="first-run-time-track" x1="26" y1="106" x2="94" y2="106" /><path class="first-run-time-ticks" d="M26 104v4 M34.5 105v2 M43 104v4 M51.5 105v2 M60 104v4 M68.5 105v2 M77 104v4 M85.5 105v2 M94 104v4" /><line class="first-run-time-played" x1="26" y1="106" x2="94" y2="106" /><g class="first-run-time-head"><line x1="26" y1="101" x2="26" y2="111" /><path d="M24 100h4l-2 2.5z" /></g></g></svg></div>
             <div class="first-run-mode-body">
-              <p class="first-run-mode-title"><strong>{{ t('Keyhole') }}</strong> <span class="first-run-tag">{{ t('CINEMATIC') }}</span></p>
+              <p class="first-run-mode-title"><strong>{{ t('Keyhole') }}</strong> <UiChip class="first-run-tag">{{ t('CINEMATIC') }}</UiChip></p>
               <p class="first-run-mode-copy">{{ t('The spy-satellite simulator: circular scope, tactical HUD, and FLIR/NVG looks. For exploring.') }}</p>
               <ul class="first-run-mode-points">
                 <li>{{ t('Tactical HUD') }}</li>
@@ -211,7 +207,7 @@ function onSuppress(event) {
           <div class="first-run-mode" role="listitem" data-first-run-mode="analyst">
             <div class="first-run-preview first-run-preview--analyst" aria-hidden="true"><i></i></div>
             <div class="first-run-mode-body">
-              <p class="first-run-mode-title"><strong>{{ t('Analyst') }}</strong> <span class="first-run-tag first-run-tag--soon">{{ t('COMING SOON') }}</span></p>
+              <p class="first-run-mode-title"><strong>{{ t('Analyst') }}</strong> <UiChip class="first-run-tag first-run-tag--soon">{{ t('COMING SOON') }}</UiChip></p>
               <p class="first-run-mode-copy">{{ t('A cleaner, readable view where every value shows its source. For research and reporting.') }}</p>
             </div>
             <span class="first-run-radio" aria-hidden="true"></span>
@@ -266,10 +262,10 @@ function onSuppress(event) {
         <div v-if="stories.available" class="first-run-link-card first-run-stories">
           <div class="first-run-preview first-run-preview--stories" aria-hidden="true"><UiIcon name="movie" :size="null" /></div>
           <div class="first-run-link-body">
-            <p class="first-run-mode-title"><strong translate="no">GEV Stories</strong> <span class="first-run-tag">{{ t('NEW') }}</span></p>
+            <p class="first-run-mode-title"><strong translate="no">GEV Stories</strong> <UiChip class="first-run-tag">{{ t('NEW') }}</UiChip></p>
             <p class="first-run-mode-copy">{{ t('Curated, interactive views of what is happening on Earth. Play one, take over the map whenever you like, then pick the story back up.') }}</p>
           </div>
-          <UiButton class="first-run-link-button" data-first-run-stories :aria-disabled="String(settling || launcher?.busy === 'true')" @click="openStories">{{ t('BROWSE STORIES') }}</UiButton>
+          <UiButton variant="action" size="small" class="first-run-link-button" data-first-run-stories :aria-disabled="String(settling || launcher?.busy === 'true')" @click="openStories">{{ t('BROWSE STORIES') }}</UiButton>
         </div>
       </section>
 
@@ -278,7 +274,7 @@ function onSuppress(event) {
         <h3 id="first-run-more-heading" class="first-run-section-title">{{ t('More from Halfpixel') }}</h3>
         <div class="first-run-link-row first-run-link-row--chips" @pointerover="alignCallout" @focusin="alignCallout">
           <a class="first-run-link-card first-run-link-card--quiet" :href="FIRST_RUN_LINKS.youtube" :data-callout="t('Bilawal on YouTube')" target="_blank" rel="noopener noreferrer">
-            <span class="first-run-link-badge" aria-hidden="true">▶</span>
+            <span class="first-run-link-badge" aria-hidden="true"><UiIcon name="play_arrow" :size="null" /></span>
             <span class="first-run-link-body"><strong translate="no">YouTube</strong></span>
           </a>
           <a class="first-run-link-card first-run-link-card--quiet" :href="FIRST_RUN_LINKS.x" :data-callout="t('Bilawal on {site}', { site: 'X' })" target="_blank" rel="noopener noreferrer">
@@ -310,7 +306,7 @@ function onSuppress(event) {
       </div>
      </Transition>
     </div>
-    <div class="first-run-footer">
+    <div class="ui-dialog-footer first-run-footer">
       <UiCheckbox class="first-run-suppress" :input-attrs="suppressBoxAttrs" @change="onSuppress">
         <span>{{ t('Don\'t show this again') }}</span>
       </UiCheckbox>
@@ -320,8 +316,8 @@ function onSuppress(event) {
       <p class="first-run-note" data-first-run-status role="status" aria-live="polite">{{ launcher?.status ?? '' }}</p>
       <!-- The card's main action: Keyhole mode, starting where the selected tile
            says (a clean globe by default). -->
-      <UiButton v-if="step > 1" class="first-run-back" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="go(step - 1, $event)">{{ t('BACK') }}</UiButton>
-      <UiButton class="first-run-enter" :data-first-run-choice="step === STEPS ? start : undefined" :data-first-run-next="step < STEPS ? '' : undefined" data-first-run-primary aria-describedby="first-run-title first-run-description" @pointerdown="onPrimaryDown" @keydown.enter="onPrimaryKeydown" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="onPrimary">
+      <UiButton v-if="step > 1" variant="action" size="regular" class="first-run-back" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="go(step - 1, $event)">{{ t('BACK') }}</UiButton>
+      <UiButton variant="primary" size="regular" class="first-run-enter" :data-first-run-choice="step === STEPS ? start : undefined" :data-first-run-next="step < STEPS ? '' : undefined" data-first-run-primary aria-describedby="first-run-title first-run-description" @pointerdown="onPrimaryDown" @keydown.enter="onPrimaryKeydown" :aria-disabled="String(settling || launcher?.busy === 'true')" @click="onPrimary">
         {{ step < STEPS ? t('NEXT') : t('ENTER KEYHOLE') }} <UiIcon name="arrow_forward" :size="null" />
       </UiButton>
     </div>

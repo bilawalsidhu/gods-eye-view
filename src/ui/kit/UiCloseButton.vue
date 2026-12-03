@@ -14,12 +14,6 @@ import UiIcon from './UiIcon.vue';
 const props = defineProps({
   /** The accessible name (aria-label). */
   label: { type: String, required: true },
-  /**
-   * Retired, and ignored: they once picked a glyph size and a bare look. The
-   * dialogs PR #2076 owns still pass them; they go with that change.
-   */
-  glyph: { type: String, default: undefined },
-  bare: { type: Boolean, default: false },
 });
 const emit = defineEmits(['click']);
 </script>

@@ -184,6 +184,77 @@ test('UiCloseButton is the kit’s small glyph button, with no look of its own',
   );
 });
 
+test('the dialog frame lives once, in the kit: no feature rule restyles it', () => {
+  const kit = rules(
+    readStylesheet(new URL('../styles/dialog.css', import.meta.url)),
+  );
+  const framed = all.filter((rule) =>
+    rule.selectors.some((selector) => selector.includes('.ui-dialog-')),
+  );
+  assert.deepEqual(
+    framed.map((rule) => rule.selectors),
+    kit.map((rule) => rule.selectors),
+  );
+  // The border stays under every feature rule: a phone's full-screen
+  // attribution sheet drops it, a panel surface draws it on its ::before.
+  assert.match(
+    ruleWith(':where(.ui-dialog-frame)').body,
+    /border:\s*1px solid var\(--glass-border\);\s*border-radius:\s*var\(--panel-radius\);/,
+  );
+  // The close is the kit's one close: the header only places it, and its
+  // size, box and tap area are the kit's (headers.test.mjs, taps.test.mjs).
+  assert.deepEqual(
+    all
+      .filter((rule) =>
+        rule.selectors.some((selector) =>
+          selector.includes('.ui-dialog-close'),
+        ),
+      )
+      .map((rule) => rule.body.replace(/\s+/g, ' ').trim()),
+    ['flex: none;'],
+  );
+  // The main action is the kit's primary button: the frame draws none of
+  // its own, and only says how a busy one looks. The footer ends with it,
+  // and wraps where the row is too narrow.
+  assert.ok(
+    !all.some((rule) =>
+      rule.selectors.some((selector) => selector.includes('.ui-dialog-action')),
+    ),
+    'no dialog action class',
+  );
+  const busy = ruleWith(
+    ".ui-dialog-footer .ui-button--primary[aria-disabled='true']",
+  ).body;
+  assert.doesNotMatch(busy, /background|border|(^|[\s;])color\s*:/);
+  const footer = ruleWith('.ui-dialog-footer').body;
+  assert.match(footer, /justify-content:\s*space-between;/);
+  assert.match(footer, /flex-wrap:\s*wrap;/);
+  assert.match(
+    ruleWith('.ui-dialog-footer > .ui-button--primary').body,
+    /margin-inline-start:\s*auto;/,
+  );
+  // The looks the four dialogs drew for themselves are gone.
+  for (const selector of [
+    '.data-library-close',
+    '.key-setup-close',
+    '.key-setup-apply',
+    '.key-setup-footer',
+    '.first-run-enter:hover',
+    '.first-run-back:hover',
+    '.first-run-link-button:focus-visible',
+    '.first-run-suppress input',
+    '.gev-credits-close',
+    '.gev-credits-title',
+    '.first-run-dismiss',
+    '#key-setup h2',
+    '#first-run-launcher h2',
+  ])
+    assert.ok(
+      !all.some((rule) => rule.selectors.includes(selector)),
+      `${selector} has no rule of its own`,
+    );
+});
+
 test('UiSearchField owns the search box: frame, input and key cap', () => {
   const frame = ruleWith('.ui-search-field');
   assert.deepEqual(frame.selectors, ['.ui-search-field']);
@@ -297,7 +368,6 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
     ['.ui-close-button {', '.gev-voice-card-dismiss {'],
     ['.ui-close-button {', '.bhote-event-icon-btn {'],
     ['.ui-close-button {', '.entity-card__close {'],
-    ['.ui-close-button {', '.key-setup-close {'],
     ['.ui-close-button {', '.cctv-popup__close {'],
     ['.ui-close-button {', '.gev-guide-close {'],
     ['.ui-search-field {', '.context-search {'],

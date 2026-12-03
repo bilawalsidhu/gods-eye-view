@@ -253,13 +253,6 @@ const ALLOWED = {
   'src/ui/styles/button-size.css': [
     ':where(#data-panel, #pp-toggles, #utilities-panel, #scene-panel) :where(button, input, select, textarea) { font-family: inherit }',
   ],
-  // The welcome is being restyled by its own change (#2076); its box is the
-  // kit's, at this size, until that lands.
-  'src/ui/styles/first-run.css': [
-    '.first-run-suppress input { width: 0.82rem }',
-    '.first-run-suppress input { height: 0.82rem }',
-    '.first-run-suppress input { accent-color: var(--color-accent-mid) }',
-  ],
   // A finger's 44px, under `@media (pointer: coarse)`.
   'src/ui/styles/voice-card.css': [
     "#gev-voice-control .gev-voice-panel :is(.gev-voice-panel-header button:not(.ui-button--icon), select, input[type='number']) { min-height: 44px }",

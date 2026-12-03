@@ -251,11 +251,6 @@ function ownFills(css) {
 // something other than selection. Each is named with its reason, and the
 // tests below drop an entry that goes.
 const NOT_A_MAIN_ACTION = {
-  'src/ui/styles/first-run.css': [
-    // The welcome's Next: PR #2076 owns the welcome and makes it the kit's
-    // primary button.
-    '.first-run-enter { background: #30c2e0 }',
-  ],
   'src/ui/styles/stories.css': [
     '#gev-stories .fh-filter b { background: var(--accent) }', // the count of filters on, a badge
   ],
@@ -266,15 +261,9 @@ const NOT_THE_SELECTED_LOOK = {
     '.cockpit-pitch-rail span.active { color: var(--cockpit-accent) }',
   ],
   'src/ui/styles/first-run.css': [
-    // The welcome's chosen mode (the app's one orange selection) and its
-    // progress dots: PR #2076 owns the welcome and moves them to the tokens.
-    "[aria-pressed='true'] { border-color: rgba(48, 194, 224, 0.75) }",
-    "[aria-pressed='true'] { border-color: rgba(255, 173, 114, 0.85) }",
-    "[aria-pressed='true']:hover { border-color: rgba(255, 173, 114, 0.85) }",
-    "[aria-pressed='true']:focus-visible { border-color: rgba(255, 173, 114, 0.85) }",
-  ]
-    .map((line) => `.first-run-missions button${line}`)
-    .concat('.first-run-dots li.on { background: #30c2e0 }'),
+    // The welcome's step dots: the dot itself is the mark.
+    '.first-run-dots li.on { background: var(--accent) }',
+  ],
   'src/ui/styles/radio.css': [
     // The local receiver's card is amber throughout (its own palette).
     '.sdr-radio-card button:where(:not(.ui-toggle)).active { border-color: #ffd27a }',
@@ -405,6 +394,9 @@ test('a view has one main action', () => {
     'src/ui/views/LayerPanelsView.vue',
     'src/ui/views/panels/ChatPanel.vue',
     'src/ui/views/stories/StoriesHeader.vue',
+    // The two dialogs with a footer: Save keys, and the welcome's Next.
+    'src/ui/views/ProviderSettingsView.vue',
+    'src/ui/views/WelcomeView.vue',
   ])
     assert.equal(primaries(read(file)), 1, file);
 });

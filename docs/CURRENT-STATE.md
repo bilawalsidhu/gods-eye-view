@@ -5698,18 +5698,18 @@ suppressions, for demos/support) → the durable
 by the "Don't show this again" checkbox → the per-session
 `sessionStorage['gev:first-run-mission-session:v1'] === 'dismissed'`, written
 by **every** close path (a mission or Explore from ENTER KEYHOLE, ESC, the
-header Skip button, BROWSE STORIES). So
+header close button, BROWSE STORIES). So
 it returns each fresh browser session until the visitor ticks the box; clearing
 storage un-ticks it, which is accepted. Both stores fail open — an unreadable
 store still shows the launcher rather than silently swallowing first launch.
 
-**The header Skip button is the keyboardless ESC.** Phones and tablets have
-no ESC key, so the header action is a `data-first-run-dismiss` button that calls
-the same `dismiss()` as ESC. It stays visible at every width (hidden on phones,
-it would leave a mission as the only way out) and reads SKIP on a
-`(hover: none) and (pointer: coarse)` screen, "SKIP · ESC" otherwise. Its
-44px touch target is a `::before` outside the layout, so the header row keeps
-its one-line height.
+**The header close button is the keyboardless ESC.** Phones and tablets have
+no ESC key, so the header's close button (`data-first-run-dismiss`, the shared
+dialog header's `UiCloseButton`) calls the same `dismiss()` as ESC. It stays
+visible at every width (hidden on phones, it would leave a mission as the only
+way out). On a touch screen it answers over the kit's tap area, 44px tall
+(`tap-area.css`), which is outside the layout, so the header row keeps its
+height.
 
 **What a mission may persist (do not "simplify" this).** Layer enablement is
 durable in this app (`gev:layer-state:v2`, written by
