@@ -4,7 +4,7 @@
    its own element carries the source colours. */
 .sl-viewer-root,
 .sl-viewer-wrap {
-  --sl-green: #05cb63;
+  --sl-green: var(--color-success);
   /* KartaView's purple for lines; a lighter one where it is text (WCAG AA). */
   --sl-kartaview: #635bff;
   --sl-kartaview-text: #8f8aff;
@@ -74,7 +74,7 @@
   font-family: var(--font-sans);
   font-size: 0.72rem;
   line-height: 1.4;
-  color: #ff8a80;
+  color: var(--color-feed-unavailable);
 }
 
 /* ── Embedded viewer ─────────────────────────────────────────────────────── */
@@ -87,7 +87,7 @@
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--glass-border-hover);
-  background: #000;
+  background: var(--color-black);
 }
 
 .sl-viewer-wrap[hidden] {
@@ -114,7 +114,7 @@
   display: grid;
   place-items: center;
   z-index: 3;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgb(var(--color-black-rgb) / 0.35);
 }
 
 .sl-viewer-placeholder[hidden] {
@@ -126,7 +126,7 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.2);
+  border: 2px solid rgb(var(--color-white-rgb) / 0.2);
   border-top-color: var(--sl-green);
   animation: sl-spin 0.9s linear infinite;
 }
@@ -143,7 +143,7 @@
   justify-content: space-between;
   gap: 6px;
   padding: 5px 6px;
-  background: rgba(10, 10, 15, 0.85);
+  background: rgb(var(--color-background-rgb) / 0.85);
   border-bottom: 1px solid var(--glass-border);
 }
 
@@ -158,7 +158,7 @@
 .sl-viewer-tools .scene-btn {
   padding: 4px 8px;
   font-size: var(--sl-text);
-  background: rgba(10, 10, 15, 0.75);
+  background: rgb(var(--color-background-rgb) / 0.75);
   flex: none;
   min-width: 0;
   display: inline-flex;
@@ -171,7 +171,7 @@
 }
 
 .sl-viewer-tools .sl-seg {
-  background: rgba(10, 10, 15, 0.75);
+  background: rgb(var(--color-background-rgb) / 0.75);
 }
 
 @container (max-width: 380px) {
@@ -187,7 +187,7 @@
   font-size: var(--sl-text);
   letter-spacing: 0.06em;
   color: var(--text-secondary);
-  background: rgba(0, 0, 0, 0.7);
+  background: rgb(var(--color-black-rgb) / 0.7);
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -261,7 +261,7 @@
   .sl-viewer-bar {
   grid-area: tools;
   padding: 3px 0 3px 6px;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgb(var(--color-black-rgb) / 0.7);
   border-bottom: 0;
 }
 
@@ -319,7 +319,7 @@
   --sl-photo-fill: color-mix(in srgb, var(--sl-kartaview) 85%, transparent);
   position: absolute;
   inset: 0;
-  background: #000;
+  background: var(--color-black);
   outline: none;
   overflow: hidden;
 }
@@ -379,10 +379,10 @@
   width: 34px;
   height: 44px;
   margin-top: -22px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.18);
   border-radius: 8px;
-  background: rgba(10, 10, 15, 0.62);
-  color: #fff;
+  background: rgb(var(--color-background-rgb) / 0.62);
+  color: var(--color-white);
   font-size: 1.5rem;
   line-height: 1;
   cursor: pointer;

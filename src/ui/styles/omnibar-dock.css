@@ -46,25 +46,25 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     gap: 0;
     align-items: center;
     justify-content: space-between;
-    border: 1px solid rgba(120, 220, 255, 0.16);
+    border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.16);
     border-radius: 18px;
     background: linear-gradient(
       180deg,
-      rgba(16, 28, 36, 0.9),
-      rgba(6, 14, 20, 0.94)
+      rgb(var(--color-surface-blue-rgb) / 0.9),
+      rgb(var(--color-surface-blue-rgb) / 0.94)
     );
     box-shadow:
-      inset 0 1px 0 rgba(200, 245, 255, 0.07),
-      0 12px 32px rgba(0, 0, 0, 0.45);
+      inset 0 1px 0 rgb(var(--color-text-tint-rgb) / 0.07),
+      0 12px 32px rgb(var(--color-black-rgb) / 0.45);
     backdrop-filter: none;
   }
   &:is(.omnibar-focus-within *, #gev-omnibar:focus-within)
     #command-dock
     > #gev-voice-control {
-    border-color: rgba(54, 220, 255, 0.5);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.5);
     box-shadow:
-      0 12px 32px rgba(0, 0, 0, 0.45),
-      0 0 0 3px rgba(54, 220, 255, 0.1);
+      0 12px 32px rgb(var(--color-black-rgb) / 0.45),
+      0 0 0 3px rgb(var(--color-accent-bright-rgb) / 0.1);
   }
   #command-dock > #gev-voice-control::before,
   #command-dock > #gev-voice-control::after {
@@ -75,7 +75,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     width: 1px;
     height: auto;
     transform: none;
-    background: rgba(120, 220, 255, 0.12);
+    background: rgb(var(--color-accent-bright-rgb) / 0.12);
     pointer-events: none;
   }
   #command-dock > #gev-voice-control::before {
@@ -87,7 +87,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     inset-inline-end: 54px;
   }
   #gev-voice-control > :is(#gev-voice-button, #gev-chat-button):focus-visible {
-    outline: 2px solid #7bd3ef;
+    outline: 2px solid var(--color-accent-bright);
     outline-offset: 2px;
   }
   #gev-voice-control > :is(#gev-voice-button, #gev-chat-button) {
@@ -99,13 +99,13 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     min-width: 0;
     margin: 0;
     padding: 0;
-    border: 1px solid rgba(120, 220, 255, 0.18);
+    border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.18);
     border-radius: 50%;
-    background: rgba(5, 17, 24, 0.48);
+    background: rgb(var(--color-surface-blue-rgb) / 0.48);
     box-shadow:
-      inset 0 2px 4px rgba(0, 0, 0, 0.58),
-      inset 0 -1px 0 rgba(169, 226, 245, 0.12),
-      0 1px 0 rgba(169, 226, 245, 0.1);
+      inset 0 2px 4px rgb(var(--color-black-rgb) / 0.58),
+      inset 0 -1px 0 rgb(var(--color-accent-pale-rgb) / 0.12),
+      0 1px 0 rgb(var(--color-accent-pale-rgb) / 0.1);
     transform: none;
   }
   #gev-voice-control
@@ -183,9 +183,9 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
   #gev-omnibar .omnibar-field {
     height: 34px;
     padding-inline: 9px 6px;
-    border: 1px solid rgba(151, 213, 231, 0.27);
+    border: 1px solid rgb(var(--color-accent-bright-rgb) / 0.27);
     border-radius: 9px;
-    background: rgba(172, 219, 239, 0.07);
+    background: rgb(var(--color-accent-pale-rgb) / 0.07);
     box-shadow: none;
     backdrop-filter: none;
   }
@@ -193,11 +193,11 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     text-overflow: ellipsis;
   }
   #gev-omnibar .omnibar-field:focus-within {
-    border-color: rgba(95, 230, 255, 0.66);
-    background: rgba(109, 206, 232, 0.1);
+    border-color: rgb(var(--color-accent-pale-rgb) / 0.66);
+    background: rgb(var(--color-accent-bright-rgb) / 0.1);
   }
   #gev-omnibar .omnibar-search-icon {
-    color: #a9cfda;
+    color: var(--color-text-cool);
   }
   #gev-omnibar :is(.omnibar-mic, .omnibar-edge) {
     display: none;
@@ -213,11 +213,11 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     );
     overflow: auto;
     border-radius: 18px 18px 0 0;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(50, 54, 62, 0.86);
+    border: 1px solid rgb(var(--color-white-rgb) / 0.1);
+    background: rgb(var(--color-text-steel-rgb) / 0.86);
     backdrop-filter: blur(26px) saturate(1.2);
     -webkit-backdrop-filter: blur(26px) saturate(1.2);
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 14px 32px rgb(var(--color-black-rgb) / 0.45);
   }
   &:is(.omnibar-has-results *, #gev-omnibar.has-results):not(
       .assistant-voice-mode *,
@@ -251,8 +251,8 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     mask-image: linear-gradient(
       90deg,
       transparent,
-      #000 16%,
-      #000 84%,
+      var(--color-black) 16%,
+      var(--color-black) 84%,
       transparent
     );
   }
@@ -262,17 +262,17 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     stroke-linejoin: round;
   }
   .gev-voice-wave__main {
-    stroke: #5fe6ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 2;
-    filter: drop-shadow(0 0 4px rgba(54, 220, 255, 0.55));
+    filter: drop-shadow(0 0 4px rgb(var(--color-accent-bright-rgb) / 0.55));
   }
   .gev-voice-wave__echo {
-    stroke: #36dcff;
+    stroke: var(--color-accent-bright);
     stroke-width: 1.2;
     opacity: 0.35;
   }
   .gev-voice-wave__soft {
-    stroke: #9ff1ff;
+    stroke: var(--color-accent-pale);
     stroke-width: 1;
     opacity: 0.6;
   }
@@ -428,9 +428,9 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
 @keyframes omnibar-listening {
   0%,
   100% {
-    border-color: rgba(54, 220, 255, 0.35);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.35);
   }
   50% {
-    border-color: rgba(54, 220, 255, 0.75);
+    border-color: rgb(var(--color-accent-bright-rgb) / 0.75);
   }
 }

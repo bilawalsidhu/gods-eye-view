@@ -3,6 +3,7 @@
 // faint swath outline and a credit naming every source; the hero keeps its own height;
 // the orbit class and inclination are tiles of their own. Over happy-dom;
 // the stylesheet is checked where layout matters.
+import { resolvePaletteColors } from '../testSupport/cssPalette.mjs';
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -322,8 +323,8 @@ test('a swath known only after the still was taken reframes it; a changing swath
 });
 
 test('the swath is a faint hairline outline with a faint fill and no crosshair', () => {
-  const edge = rule('.satellite-ground__swath-edge');
-  const fill = rule('.satellite-ground__swath-fill');
+  const edge = resolvePaletteColors(rule('.satellite-ground__swath-edge'));
+  const fill = resolvePaletteColors(rule('.satellite-ground__swath-fill'));
   assert.match(edge, /stroke-width:\s*1px/);
   const stroke = edge.match(/stroke:\s*rgba\(54, 220, 255, ([\d.]+)\)/);
   assert.ok(Number(stroke?.[1]) >= 0.25 && Number(stroke?.[1]) <= 0.35);

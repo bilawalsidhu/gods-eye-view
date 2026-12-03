@@ -37,7 +37,7 @@ body.mobile-shell #mobile-tab-bar {
   height: var(--mobile-tab-space);
   padding: 0 max(4px, env(safe-area-inset-right, 0px))
     var(--mobile-bottom-inset) max(4px, env(safe-area-inset-left, 0px));
-  background: rgba(8, 14, 22, 0.94);
+  background: rgb(var(--color-surface-rgb) / 0.94);
   border-top: 1px solid var(--glass-border);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -86,7 +86,7 @@ body.mobile-shell[data-mobile-sheet] #mobile-sheet-backdrop:not([hidden]) {
   inset: 0 0 var(--mobile-tab-space);
   z-index: 155;
   display: block;
-  background: rgba(0, 0, 0, 0.18);
+  background: rgb(var(--color-black-rgb) / 0.18);
 }
 
 /* ── Top bar: logo at the start, globe actions at the end ──────────────── */
@@ -154,7 +154,7 @@ body.mobile-shell[data-mobile-sheet='more'] #left-panel-stack {
   overflow-y: auto;
   overscroll-behavior: contain;
   pointer-events: auto;
-  background: rgba(8, 14, 22, 0.96);
+  background: rgb(var(--color-surface-rgb) / 0.96);
   border: 1px solid var(--glass-border);
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
@@ -295,10 +295,10 @@ body.mobile-shell:not(.recording-mode):not(.cockpit-mode):not(.ui-clean-view)
   max-width: calc(100vw - 24px) !important;
   white-space: nowrap;
   font-size: 10.5px;
-  color: rgba(235, 238, 242, 0.86);
+  color: rgb(var(--color-text-primary-rgb) / 0.86);
   text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.96),
-    0 0 6px rgba(0, 0, 0, 0.82);
+    0 1px 2px rgb(var(--color-black-rgb) / 0.96),
+    0 0 6px rgb(var(--color-black-rgb) / 0.82);
 }
 
 /* Soft edge-to-edge footer scrim behind the attribution band so provider marks
@@ -318,9 +318,9 @@ body.mobile-shell:not([data-mobile-sheet]):not(.mobile-keyboard-open):not(
   pointer-events: none;
   background: linear-gradient(
     to top,
-    rgba(8, 14, 22, 0.62) 0%,
-    rgba(8, 14, 22, 0.28) 62%,
-    rgba(8, 14, 22, 0) 100%
+    rgb(var(--color-surface-rgb) / 0.62) 0%,
+    rgb(var(--color-surface-rgb) / 0.28) 62%,
+    rgb(var(--color-surface-rgb) / 0) 100%
   );
 }
 
@@ -334,8 +334,8 @@ body.mobile-shell #gev-credits .gev-credits-sep {
 
 body.mobile-shell #gev-credits .gev-credits-expand {
   position: relative;
-  color: rgba(255, 255, 255, 0.94);
-  border-bottom-color: rgba(255, 255, 255, 0.52);
+  color: rgb(var(--color-white-rgb) / 0.94);
+  border-bottom-color: rgb(var(--color-white-rgb) / 0.52);
 }
 
 /* Fill the 32px footer band for intentional taps on Sources without bleeding
@@ -452,7 +452,7 @@ body.mobile-shell #entity-card > .entity-hero .close-up-map__top {
 
 body.mobile-shell #entity-card > .entity-hero .close-up-map__top .map-credit {
   align-self: flex-start;
-  background: rgba(5, 8, 11, 0.7);
+  background: rgb(var(--color-surface-recessed-rgb) / 0.7);
 }
 
 body.mobile-shell #entity-card > .entity-card__head {

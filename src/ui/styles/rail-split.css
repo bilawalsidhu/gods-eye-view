@@ -169,29 +169,29 @@
 /* ── Contrast: rails and name panels read clearly over dark space as well
    as bright imagery. ── */
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail {
-  background: rgba(16, 20, 28, 0.82) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
+  background: rgb(var(--color-surface-raised-rgb) / 0.82) !important;
+  border-color: rgb(var(--color-white-rgb) / 0.14) !important;
   box-shadow:
-    0 6px 20px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    0 6px 20px rgb(var(--color-black-rgb) / 0.45),
+    inset 0 1px 0 rgb(var(--color-white-rgb) / 0.05);
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail--expanded::after {
-  background: rgba(16, 20, 28, 0.82) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  background: rgb(var(--color-surface-raised-rgb) / 0.82) !important;
+  border-color: rgb(var(--color-white-rgb) / 0.14) !important;
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail__item {
-  color: rgba(225, 236, 242, 0.88);
+  color: rgb(var(--color-text-primary-rgb) / 0.88);
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail__label {
-  color: rgba(225, 236, 242, 0.82) !important;
+  color: rgb(var(--color-text-primary-rgb) / 0.82) !important;
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail__item:hover {
-  color: #fff;
+  color: var(--color-white);
 }
 
 /* The open item takes the accent colour; its highlight is the rail's shared
@@ -211,8 +211,8 @@
 }
 
 :is(.gev-panel-rail--left, .gev-panel-rail--right) .ui-rail::before {
-  background: rgba(0, 212, 255, 0.15);
-  border-color: rgba(0, 212, 255, 0.28);
+  background: rgb(var(--color-accent-rgb) / 0.15);
+  border-color: rgb(var(--color-accent-rgb) / 0.28);
 }
 
 /* ── The open icon is its own island ──
@@ -245,8 +245,8 @@
   position: absolute;
   inset: -6px -5px;
   z-index: -1;
-  background: rgba(16, 20, 28, 0.82);
-  border: solid rgba(255, 255, 255, 0.14);
+  background: rgb(var(--color-surface-raised-rgb) / 0.82);
+  border: solid rgb(var(--color-white-rgb) / 0.14);
   border-width: 0 1px;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -315,7 +315,7 @@
   inset: -4px -5px;
   border-width: 1px;
   border-radius: 14px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 6px 20px rgb(var(--color-black-rgb) / 0.45);
 }
 
 /* The side rails fold their labels away at once when a panel opens, and back

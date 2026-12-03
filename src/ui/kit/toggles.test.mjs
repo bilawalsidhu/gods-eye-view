@@ -390,11 +390,14 @@ test('the toggle takes its size from the compact button and draws three states',
   const value = (selector, property) =>
     body(selector).find(([name]) => name === property)?.[1];
   // Off is drawn to be pressed; on wears the accent; disabled dims.
-  assert.match(value('.ui-toggle', 'border'), /rgba\(255, 255, 255, 0\.3/);
+  assert.equal(
+    value('.ui-toggle', 'border'),
+    '1px solid var(--color-off-border)',
+  );
   assert.equal(value('.ui-toggle', 'cursor'), 'pointer');
   const on = ".ui-toggle[aria-pressed='true']";
-  assert.equal(value(on, 'color'), 'var(--accent)');
-  assert.equal(value(on, 'border-color'), 'var(--accent)');
+  assert.equal(value(on, 'color'), 'var(--color-on)');
+  assert.equal(value(on, 'border-color'), 'var(--color-on)');
   const disabled = ".ui-toggle:is(:disabled, [aria-disabled='true'])";
   assert.equal(value(disabled, 'opacity'), '0.45');
   assert.equal(value(disabled, 'cursor'), 'not-allowed');

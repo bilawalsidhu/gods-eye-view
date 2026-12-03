@@ -15,12 +15,12 @@
   flex: none;
   min-width: 38px;
   padding-inline: 8px;
-  color: rgba(232, 234, 237, 0.88);
+  color: var(--color-off-text);
   letter-spacing: 1.5px;
   text-align: center;
   white-space: nowrap;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: var(--color-off-fill);
+  border: 1px solid var(--color-off-border);
   cursor: pointer;
   transition:
     background-color var(--transition-fast),
@@ -30,22 +30,22 @@
 }
 
 .ui-toggle:hover:not(:disabled, [aria-disabled='true']) {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.5);
+  color: var(--color-white);
+  background: rgb(var(--color-white-rgb) / 0.1);
+  border-color: rgb(var(--color-white-rgb) / 0.5);
 }
 
 .ui-toggle[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--accent-dim);
-  border-color: var(--accent);
-  box-shadow: 0 0 10px rgba(0, 212, 255, 0.15);
+  color: var(--color-on);
+  background: var(--color-on-fill);
+  border-color: var(--color-on);
+  box-shadow: 0 0 10px var(--color-on-glow);
 }
 
 .ui-toggle[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
-  color: var(--accent);
-  background: rgba(0, 212, 255, 0.24);
-  border-color: var(--accent);
+  color: var(--color-on);
+  background: var(--color-on-hover);
+  border-color: var(--color-on);
 }
 
 .ui-toggle:is(:disabled, [aria-disabled='true']) {

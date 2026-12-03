@@ -38,7 +38,7 @@
   /* Frosted rather than opaque: a lighter surface than the rail panels
      (0.72) keeps the globe's colour visible, and the blur stops the HUD text
      behind the dialog from competing with the dialog's own. */
-  --glass-bg: rgba(12, 12, 20, 0.55);
+  --glass-bg: rgb(var(--color-surface-rgb) / 0.55);
   width: min(560px, calc(100vw - 32px));
   max-height: min(720px, calc(100dvh - 48px));
   margin: auto;
@@ -51,7 +51,7 @@
 }
 
 .data-library-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.12);
+  background: rgb(var(--color-black-rgb) / 0.12);
 }
 
 .data-library-close {
@@ -76,7 +76,7 @@
   padding: 8px 10px;
   border: 1px solid var(--glass-border);
   border-radius: 8px;
-  background: rgba(8, 10, 16, 0.38);
+  background: rgb(var(--color-background-rgb) / 0.38);
 }
 
 .data-library-stat-label {
@@ -94,7 +94,7 @@
 
 .data-library-stat-detail {
   margin: 0;
-  color: rgba(232, 234, 237, 0.68);
+  color: rgb(var(--color-text-primary-rgb) / 0.68);
   font-size: 10px;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -102,7 +102,7 @@
 
 .data-library-intro {
   margin: 0 0 10px;
-  color: rgba(232, 234, 237, 0.72);
+  color: rgb(var(--color-text-primary-rgb) / 0.72);
 }
 
 .data-library-filters {
@@ -172,7 +172,7 @@
   padding: 10px;
   border: 1px solid var(--glass-border);
   border-radius: 10px;
-  background: rgba(8, 10, 16, 0.38);
+  background: rgb(var(--color-background-rgb) / 0.38);
 }
 
 .data-library-item.is-on {
@@ -244,8 +244,8 @@
 }
 
 .data-library-badge--warn {
-  border-color: rgba(255, 194, 61, 0.45);
-  color: #ffc23d;
+  border-color: rgb(var(--color-warning-rgb) / 0.45);
+  color: var(--color-warning);
 }
 
 .data-library-description,
@@ -256,7 +256,7 @@
 }
 
 .data-library-meta {
-  color: rgba(232, 234, 237, 0.68);
+  color: rgb(var(--color-text-primary-rgb) / 0.68);
   font-size: 11px;
 }
 
@@ -286,7 +286,7 @@
 }
 
 .data-library-spec dt {
-  color: rgba(232, 234, 237, 0.56);
+  color: rgb(var(--color-text-primary-rgb) / 0.56);
   font: 9px/1.4 var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -300,7 +300,7 @@
 }
 
 .data-library-reason {
-  color: #ffc23d;
+  color: var(--color-warning);
   font: 10px/1.5 var(--font-mono);
 }
 

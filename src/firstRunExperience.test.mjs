@@ -866,7 +866,7 @@ test('the welcome backdrop tints the globe without blurring it', () => {
     'utf8',
   );
   const backdrop = css.match(/\.first-run-backdrop \{([^}]*)\}/)?.[1] || '';
-  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.28\);/);
+  assert.match(backdrop, /background: rgb\(var\(--color-surface-recessed-rgb\) \/ 0\.28\);/);
   assert.match(backdrop, /pointer-events: none;/, 'click-through');
   assert.doesNotMatch(backdrop, /backdrop-filter/);
 });

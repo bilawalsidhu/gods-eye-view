@@ -111,12 +111,9 @@ test('an action reports its outcome and a card action shows its text and source'
   assert.equal($('[role=status]').textContent, 'Action complete');
   const card1 = $('[data-director-action="card"]');
   assert.equal(card1.getAttribute('aria-pressed'), 'true');
-  // happy-dom orders the shorthand its own way.
-  assert.deepEqual(card1.style.outline.split(' ').sort(), [
-    '#6eeaff',
-    '2px',
-    'solid',
-  ]);
+  assert.equal(card1.style.outlineWidth, '2px');
+  assert.equal(card1.style.outlineStyle, 'solid');
+  assert.equal(card1.style.outlineColor, 'var(--scene-chrome-link)');
   $('[data-director-action="fly"]').click();
   await settle();
   assert.deepEqual(executed, ['fly']);

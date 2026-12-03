@@ -126,7 +126,7 @@
 }
 .ui-rail__item:hover:not(:disabled) {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--color-white-rgb) / 0.05);
 }
 .ui-rail__item--on,
 .ui-rail__item--on:hover:not(:disabled) {

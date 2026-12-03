@@ -18,10 +18,10 @@
   transform: translate(-50%, -50%);
   width: min(90vw, calc(90vh * (16 / 9)));
   aspect-ratio: 16 / 9;
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.28);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.35),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    0 0 0 1px rgb(var(--color-black-rgb) / 0.35),
+    inset 0 0 0 1px rgb(var(--color-white-rgb) / 0.06);
 }
 
 #safe-frame-overlay.ratio-9-16 #safe-frame-box {
@@ -43,23 +43,23 @@
     linear-gradient(
       to right,
       transparent 33.333%,
-      rgba(255, 255, 255, 0.2) 33.333%,
-      rgba(255, 255, 255, 0.2) 33.7%,
+      rgb(var(--color-white-rgb) / 0.2) 33.333%,
+      rgb(var(--color-white-rgb) / 0.2) 33.7%,
       transparent 33.7%,
       transparent 66.333%,
-      rgba(255, 255, 255, 0.2) 66.333%,
-      rgba(255, 255, 255, 0.2) 66.7%,
+      rgb(var(--color-white-rgb) / 0.2) 66.333%,
+      rgb(var(--color-white-rgb) / 0.2) 66.7%,
       transparent 66.7%
     ),
     linear-gradient(
       to bottom,
       transparent 33.333%,
-      rgba(255, 255, 255, 0.2) 33.333%,
-      rgba(255, 255, 255, 0.2) 33.7%,
+      rgb(var(--color-white-rgb) / 0.2) 33.333%,
+      rgb(var(--color-white-rgb) / 0.2) 33.7%,
       transparent 33.7%,
       transparent 66.333%,
-      rgba(255, 255, 255, 0.2) 66.333%,
-      rgba(255, 255, 255, 0.2) 66.7%,
+      rgb(var(--color-white-rgb) / 0.2) 66.333%,
+      rgb(var(--color-white-rgb) / 0.2) 66.7%,
       transparent 66.7%
     );
 }
@@ -106,9 +106,9 @@
   transition:
     opacity 0.4s ease,
     visibility 0.4s ease;
-  --hud-color: rgba(0, 255, 255, 0.6);
-  --hud-glow: rgba(0, 255, 255, 0.4);
-  --hud-border: rgba(0, 255, 255, 0.15);
+  --hud-color: rgb(var(--color-accent-pale-rgb) / 0.6);
+  --hud-glow: rgb(var(--color-accent-pale-rgb) / 0.4);
+  --hud-border: rgb(var(--color-accent-pale-rgb) / 0.15);
 }
 
 #intel-hud.active {
@@ -131,7 +131,7 @@
   transform: translateX(-50%);
   width: min(980px, calc(100vw - 120px));
   border: 1px solid var(--hud-border);
-  background: rgba(0, 0, 0, 0.34);
+  background: rgb(var(--color-black-rgb) / 0.34);
   padding: 4px 10px;
   font-size: 10px;
   letter-spacing: 1.4px;
@@ -244,8 +244,8 @@
 }
 
 #hud-rec-dot {
-  color: #ff3333;
-  text-shadow: 0 0 6px rgba(255, 51, 51, 0.8);
+  color: var(--color-red-strong);
+  text-shadow: 0 0 6px rgb(var(--color-red-strong-rgb) / 0.8);
   font-size: 14px;
   vertical-align: middle;
 }
@@ -330,7 +330,7 @@
   #intel-hud:is([data-variant='minimal'], [data-variant='tactical'])
   .hud-readout,
 :root[data-scope-mask='off'] .scene-text-holdout {
-  background: rgba(0, 0, 0, 0.7);
+  background: rgb(var(--color-black-rgb) / 0.7);
   box-shadow: none;
   border-radius: 2px;
   padding-block: 0;
@@ -403,7 +403,7 @@
   inset: -0.12em -6px;
   z-index: -1;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgb(var(--color-black-rgb) / 0.7);
 }
 
 :root[data-scope-mask='off']

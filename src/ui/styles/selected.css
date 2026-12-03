@@ -17,5 +17,5 @@
 :root {
   --selected-text: var(--accent);
   --selected-border: var(--accent);
-  --selected-fill: rgba(0, 212, 255, 0.12);
+  --selected-fill: var(--color-selected-tint);
 }

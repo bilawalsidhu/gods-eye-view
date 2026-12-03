@@ -6,7 +6,7 @@
 
 /* ---- the fixed stack ---------------------------------------------------- */
 .recent-imagery-readout {
-  --weather-card-border: rgba(98, 181, 255, 0.28);
+  --weather-card-border: rgb(var(--color-info-rgb) / 0.28);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -92,7 +92,7 @@
   border-color: var(--accent);
 }
 .recent-imagery-readout .ri-notice.warn {
-  color: rgba(255, 196, 120, 0.95);
+  color: rgb(var(--color-feed-stale-rgb) / 0.95);
 }
 .recent-imagery-readout .ri-notice.info {
   color: var(--accent);
@@ -122,9 +122,9 @@
   gap: 6px;
   margin-block: 2px;
   padding: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.1);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgb(var(--color-white-rgb) / 0.03);
   color: var(--text-secondary);
   transition:
     border-color var(--transition-fast),
@@ -154,10 +154,10 @@
   background: var(--selected-fill);
 }
 .recent-imagery-readout .ri-card.preview {
-  box-shadow: inset 0 0 0 1px rgba(139, 233, 255, 0.35);
+  box-shadow: inset 0 0 0 1px rgb(var(--color-accent-pale-rgb) / 0.35);
 }
 .recent-imagery-readout .ri-card.pinned {
-  box-shadow: inset 0 0 0 1px rgba(139, 233, 255, 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--color-accent-pale-rgb) / 0.75);
 }
 .recent-imagery-readout .ri-thumb {
   position: relative;
@@ -165,10 +165,10 @@
   place-items: center;
   overflow: hidden;
   border-radius: 4px;
-  background: rgba(120, 130, 140, 0.18);
+  background: rgb(var(--color-text-muted-rgb) / 0.18);
 }
 .recent-imagery-readout .ri-thumb[data-status='empty'] {
-  background: rgba(90, 96, 104, 0.22);
+  background: rgb(var(--color-text-steel-rgb) / 0.22);
 }
 .recent-imagery-readout .ri-thumb-img {
   width: 100%;
@@ -186,7 +186,7 @@
   position: absolute;
   padding: 0 4px;
   border-radius: 3px;
-  background: rgba(4, 17, 27, 0.9);
+  background: rgb(var(--color-surface-blue-rgb) / 0.9);
   font-size: 7px;
   font-weight: 700;
   line-height: 12px;
@@ -201,7 +201,7 @@
 .recent-imagery-readout .ri-card-start {
   right: 3px;
   bottom: 3px;
-  color: rgba(255, 196, 120, 0.95);
+  color: rgb(var(--color-feed-stale-rgb) / 0.95);
 }
 .recent-imagery-readout .ri-card-date,
 .recent-imagery-readout .ri-card-sensor,
@@ -266,7 +266,7 @@ html:not([lang='en'])
 .recent-imagery-readout .ri-slot-tag {
   height: 16px;
   line-height: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--color-white-rgb) / 0.12);
   border-radius: 3px;
   text-align: center;
   font-size: 8px;
@@ -396,16 +396,16 @@ body.gev-imagery-box .cesium-widget canvas {
   z-index: 130;
   width: 1px;
   pointer-events: none;
-  background: rgba(218, 241, 247, 0.76);
-  box-shadow: 0 0 12px rgba(94, 216, 239, 0.72);
+  background: rgb(var(--color-text-primary-rgb) / 0.76);
+  box-shadow: 0 0 12px rgb(var(--color-accent-bright-rgb) / 0.72);
 }
 #recent-imagery-split-line span {
   position: absolute;
   top: 14px;
   padding: 2px 6px;
   border-radius: 3px;
-  background: rgba(4, 17, 27, 0.82);
-  color: rgba(239, 247, 249, 0.92);
+  background: rgb(var(--color-surface-blue-rgb) / 0.82);
+  color: rgb(var(--color-text-tint-rgb) / 0.92);
   font: 700 9px/1.4 var(--font-mono);
   letter-spacing: 1.2px;
   white-space: nowrap;
@@ -424,14 +424,14 @@ body.gev-imagery-box .cesium-widget canvas {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid rgba(180, 215, 222, 0.72);
+  border: 1px solid rgb(var(--color-text-cool-rgb) / 0.72);
   border-radius: 50%;
   outline: 0;
-  color: rgba(239, 247, 249, 0.96);
-  background: rgba(4, 17, 27, 0.96);
+  color: rgb(var(--color-text-tint-rgb) / 0.96);
+  background: rgb(var(--color-surface-blue-rgb) / 0.96);
   box-shadow:
-    0 0 0 5px rgba(62, 112, 125, 0.3),
-    0 0 13px rgba(94, 216, 239, 0.3);
+    0 0 0 5px rgb(var(--color-accent-muted-rgb) / 0.3),
+    0 0 13px rgb(var(--color-accent-bright-rgb) / 0.3);
   font: 700 14px/1 var(--font-mono);
   transform: translate(-50%, -50%);
   pointer-events: auto;
@@ -439,7 +439,7 @@ body.gev-imagery-box .cesium-widget canvas {
   cursor: ew-resize;
 }
 #recent-imagery-split-line .recent-imagery-split-handle:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--color-white);
   outline-offset: 4px;
 }
 
