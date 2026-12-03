@@ -29,6 +29,9 @@ export function createGeocodePlaceService({
   cacheMs = 10 * 60_000,
   timeoutMs = 15_000,
   now = () => Date.now(),
+  // Asked when the app's route has no geocoder configured: `geocode(name,
+  // { bias, signal })` gives `{ place, answered }` (createPhotonGeocoder).
+  keylessGeocoder = null,
 } = {}) {
   // Recent answers by name, so tools that combine others resolve a place to
   // the same point once instead of once per section. A pending lookup is
@@ -39,6 +42,15 @@ export function createGeocodePlaceService({
     const query = new URLSearchParams({ q: name });
     if (near) query.set('bounds', near);
     const response = await fetchImpl(`/api/geocode?${query}`, { signal });
+    if (keylessGeocoder && (await saysNoGeocoder(response.clone()))) {
+      const { place, answered } = await keylessGeocoder.geocode(name, {
+        bias: near,
+        signal,
+      });
+      // An outage is not "no such place": thrown, it is not cached.
+      if (!answered) throw new Error('The keyless geocoder did not answer');
+      return place ? placeFromKeylessResult(place) : null;
+    }
     if (!response.ok) throw new Error(`Geocode HTTP ${response.status}`);
     const payload = await response.json();
     return placeFromGeocodeResult(payload?.results?.[0]);
@@ -110,6 +122,22 @@ export function createGeocodePlaceService({
       return join(key, entry, signal);
     },
   };
+}
+
+/** Whether `/api/geocode` answered that the server has no geocoder. */
+async function saysNoGeocoder(response) {
+  const payload = await response.json().catch(() => null);
+  return (
+    payload?.configured === false || payload?.code === 'NOMINATIM_DISABLED'
+  );
+}
+
+/** A keyless (Photon) answer in the same shape as a geocode result's. */
+function placeFromKeylessResult({ lat, lng, label, name, viewport }) {
+  return placeFromGeocodeResult({
+    formatted_address: label || name || null,
+    geometry: { location: { lat, lng }, ...(viewport ? { viewport } : {}) },
+  });
 }
 
 /** Convert one geocode result to a place with bounds, or null. */

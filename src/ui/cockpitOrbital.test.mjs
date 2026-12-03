@@ -45,7 +45,71 @@ function fixture(t) {
 test('the orbital HUD is hidden until a satellite view is published', async (t) => {
   const f = fixture(t);
   assert.equal(f.section().hidden, true);
-  assert.equal(f.section().querySelector('#cockpit-orbital-zoom-in') === null, true);
+  assert.equal(
+    f.section().querySelector('#cockpit-orbital-zoom-in') === null,
+    true,
+  );
+});
+
+test('the orbital left panel folds its details independently of the zoom controls', async (t) => {
+  const f = fixture(t);
+  f.store.publishOrbital({ ...VIEW });
+  await nextTick();
+  const panel = f.section().querySelector('aside.cockpit-context-window');
+  const details = panel.querySelector('#cockpit-orbital-details');
+  const toggle = panel.querySelector(
+    '[aria-controls="cockpit-orbital-details"]',
+  );
+  assert.ok(details.querySelector('.cockpit-orbital-altitude'));
+  toggle.click();
+  await nextTick();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(details.style.display, 'none');
+  assert.equal(
+    f.section().querySelector('#cockpit-orbital-zoom-in').disabled,
+    false,
+  );
+  toggle.click();
+  await nextTick();
+  assert.equal(details.style.display, '');
+});
+
+test('the orbital panel steps independently of the visible signal rows', async (t) => {
+  const f = fixture(t);
+  const rides = [];
+  const owner = f.store.connect({
+    rideOrbitalSatellite: (id) => rides.push(id),
+  });
+  t.after(() => f.store.detach(owner));
+  f.store.publishOrbital({ ...VIEW });
+  await nextTick();
+  const previous = f.section().querySelector('button[aria-label="Previous"]');
+  const next = f.section().querySelector('button[aria-label="Next"]');
+  assert.equal(
+    previous.closest('nav').getAttribute('aria-label'),
+    'Step between satellites',
+  );
+  assert.equal(previous.disabled, true);
+  assert.equal(next.disabled, true);
+  f.store.publishOrbital({
+    ...VIEW,
+    navigation: {
+      previous: { id: '100' },
+      next: { id: '200' },
+      closest: [
+        { id: '300', label: 'Distant satellite', distance: '4,000 KM' },
+      ],
+    },
+  });
+  await nextTick();
+  assert.equal(previous.disabled, false);
+  assert.equal(next.disabled, false);
+  next.click();
+  previous.click();
+  const closest = f.section().querySelector('.cockpit-orbital-contacts button');
+  assert.match(closest.textContent, /Distant satellite.*4,000 KM/s);
+  closest.click();
+  assert.deepEqual(rides, ['200', '100', '300']);
 });
 
 test('a published orbital view renders its readouts and zoom controls', async (t) => {
@@ -97,7 +161,10 @@ test('an unknown velocity leaves its row out', async (t) => {
   const f = fixture(t);
   f.store.publishOrbital({ ...VIEW, velocityMps: null });
   await nextTick();
-  assert.equal(f.section().querySelector('.cockpit-orbital-velocity') === null, true);
+  assert.equal(
+    f.section().querySelector('.cockpit-orbital-velocity') === null,
+    true,
+  );
   assert.equal(f.text('.cockpit-orbital-altitude'), '418 KM');
 });
 
@@ -145,7 +212,10 @@ test('publishing null hides the orbital HUD again', async (t) => {
   f.store.publishOrbital(null);
   await nextTick();
   assert.equal(f.section().hidden, true);
-  assert.equal(f.section().querySelector('.cockpit-orbital-name') === null, true);
+  assert.equal(
+    f.section().querySelector('.cockpit-orbital-name') === null,
+    true,
+  );
 });
 
 const ISS_TLE = Object.freeze({
@@ -160,7 +230,10 @@ test('the place below shows at the top once known', async (t) => {
   const f = fixture(t);
   f.store.publishOrbital({ ...VIEW, place: undefined });
   await nextTick();
-  assert.equal(f.section().querySelector('#cockpit-orbital-over') === null, true);
+  assert.equal(
+    f.section().querySelector('#cockpit-orbital-over') === null,
+    true,
+  );
   const over = () =>
     f.section().querySelector('#cockpit-orbital-over strong')?.textContent;
   f.store.publishOrbital({
@@ -216,7 +289,10 @@ test('an owner country shows its flag from the sheet, or its code if the sheet w
     owner: { countryCode: 'US', label: 'USA' },
   });
   await nextTick();
-  assert.equal(f.section().querySelector('.cockpit-orbital-flag') === null, true);
+  assert.equal(
+    f.section().querySelector('.cockpit-orbital-flag') === null,
+    true,
+  );
   assert.equal(images.length, 1, 'the sheet is asked for');
   images[0].onerror();
   await settle();
@@ -244,7 +320,10 @@ test('an owner country shows its flag from the sheet, or its code if the sheet w
     flag.style.backgroundPosition,
     ownerFlagStyle('FR').backgroundPosition,
   );
-  assert.equal(f.section().querySelector('.cockpit-orbital-owner-badge') === null, true);
+  assert.equal(
+    f.section().querySelector('.cockpit-orbital-owner-badge') === null,
+    true,
+  );
 });
 
 test('the readout names the owner, operator and element set', async (t) => {
@@ -334,5 +413,42 @@ test('unknown identity fields leave their rows out', async (t) => {
   assert.equal(
     f.text('.cockpit-orbital-ident-text'),
     'EPOCH 2026-11-04 08:12Z',
+  );
+});
+
+test('SENSOR hands focus past a collapsed NADIR to a visible control', async (t) => {
+  const f = fixture(t);
+  const viewSwitch = document.body.appendChild(
+    document.createElement('button'),
+  );
+  viewSwitch.id = 'map-view-switch';
+  const withSensor = { ...VIEW, sensor: { zoom: 2 } };
+  f.store.publishOrbital(withSensor);
+  await nextTick();
+  f.section()
+    .querySelector('[aria-controls="cockpit-orbital-details"]')
+    .click();
+  await nextTick();
+  f.section().querySelector('#cockpit-orbital-sensor').focus();
+  f.store.publishOrbital({ ...withSensor, look: { offset: true } });
+  await settle();
+  assert.equal(document.activeElement, viewSwitch);
+});
+
+test('a Next button with nothing left to ride hands focus to the panel toggle', async (t) => {
+  const f = fixture(t);
+  const publish = (next) =>
+    f.store.publishOrbital({
+      ...VIEW,
+      navigation: { previous: null, next, closest: [] },
+    });
+  publish({ id: 1, label: 'A' });
+  await nextTick();
+  f.section().querySelector('button[aria-label="Next"]').focus();
+  publish(null);
+  await settle();
+  assert.equal(
+    document.activeElement,
+    f.section().querySelector('[aria-controls="cockpit-orbital-details"]'),
   );
 });

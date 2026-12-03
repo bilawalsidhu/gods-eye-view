@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTleText, tleLineLaunchYear } from '../../sources/tle.js';
+import { parseOrbitalElements } from '../../sources/orbitalElements.js';
 import {
   SATCAT_KEEP_MS,
   SATCAT_WAIT_MS,
@@ -46,7 +47,7 @@ function ingestionFor(catalogText, { source: sourceExtras = {} } = {}) {
   };
   const parts = {
     orbits: {
-      parseTLE: parseTleText,
+      parseTLE: parseOrbitalElements,
       propagatePosition: () => ({ longitude: 0, latitude: 0, altitude: 4e5 }),
     },
     labels: { _syncIssOverlay() {} },
@@ -339,4 +340,56 @@ test('treats an already-active Satellite catalog mode as idempotent', () => {
   assert.equal(satelliteCatalogModeChanged('core', 'dense'), true);
   assert.equal(satelliteCatalogModeChanged('dense', 'core'), true);
   assert.equal(satelliteCatalogModeChanged('core', undefined), false);
+});
+
+// The ISS's elements as CelesTrak OMM JSON, with name, catalog number and
+// designator swapped per satellite.
+function ommRecord(name, norad, objectId) {
+  return {
+    OBJECT_NAME: name,
+    OBJECT_ID: objectId,
+    EPOCH: '2024-01-01T12:00:00.000000',
+    MEAN_MOTION: 15.50377579,
+    ECCENTRICITY: 0.0006703,
+    INCLINATION: 51.6416,
+    RA_OF_ASC_NODE: 247.4627,
+    ARG_OF_PERICENTER: 130.536,
+    MEAN_ANOMALY: 325.0288,
+    EPHEMERIS_TYPE: 0,
+    CLASSIFICATION_TYPE: 'U',
+    NORAD_CAT_ID: norad,
+    ELEMENT_SET_NO: 999,
+    REV_AT_EPOCH: 43232,
+    BSTAR: 0.0003037,
+    MEAN_MOTION_DOT: 0.00016717,
+    MEAN_MOTION_DDOT: 0,
+  };
+}
+
+test('OMM element sets keep their own groups, launch year and COSPAR ID', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  // Names no pattern knows, no UCS record and no SATCAT: only the groups
+  // each object came in decide its class.
+  const imager = ommRecord('ZZ TESTSAT', 100001, '2026-233A');
+  const navsat = ommRecord('QQ TESTSAT', 50002, '2019-011B');
+  const { state, update } = ingestionFor((path) =>
+    JSON.stringify(
+      path === 'visual' || path === 'resource'
+        ? [imager]
+        : path === 'gps-ops'
+          ? [navsat]
+          : [],
+    ),
+  );
+  await update();
+  const first = state._catalog.get(100001);
+  assert.deepEqual(first.groups, ['visual', 'resource']);
+  assert.equal(first.satelliteClass, 'imaging');
+  assert.equal(first.launchYear, 2026);
+  assert.equal(first.cosparId, '2026-233A');
+  const second = state._catalog.get(50002);
+  assert.deepEqual(second.groups, ['gps-ops']);
+  assert.equal(second.satelliteClass, 'telecom');
+  assert.equal(second.launchYear, 2019);
 });

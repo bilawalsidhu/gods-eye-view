@@ -61,7 +61,11 @@
     "UTC",
     "FL{n}",
     "2–10%",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}"
   ],
   "de": [
     "1090 MHz",
@@ -310,7 +314,20 @@
     "Codes",
     "Feed",
     "{value} km²",
-    "key hint|NADIR"
+    "key hint|NADIR",
+    "GLOBAL",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "ROUTE",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "smart layers|Live",
+    "{layers} +{count}"
   ],
   "es": [
     "1 min/s",
@@ -516,7 +533,17 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "key|Home"
+    "key|Home",
+    "GLOBAL",
+    "MMSI {id}",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "{layers} +{count}",
+    "view band|CONTINENTAL"
   ],
   "fr": [
     "1 min/s",
@@ -785,7 +812,21 @@
     "Ⅱ PAUSE",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "key|Home"
+    "key|Home",
+    "Dense",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "ROUTE",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "[ ] CONTACT",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "{layers} +{count}",
+    "view band|GLOBE"
   ],
   "it": [
     "1 min/s",
@@ -1028,7 +1069,19 @@
     "{n} areas",
     "Volume, {percent}",
     "{value} km²",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "smart layers|Replay",
+    "smart layers|Live",
+    "{layers} +{count}"
   ],
   "ja": [
     "1090 MHz",
@@ -1121,7 +1174,13 @@
     "2–10%",
     "> 10%",
     "{value} km²",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "{layers} +{count}"
   ],
   "pt": [
     "1 min/s",
@@ -1329,7 +1388,17 @@
     "ΔN",
     "≥ {value} MW",
     "▲ {frp} MW",
-    "key|Home"
+    "key|Home",
+    "GLOBAL",
+    "MMSI {id}",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "{layers} +{count}",
+    "view band|CONTINENTAL"
   ],
   "ru": [
     "1900–1945",
@@ -1382,7 +1451,11 @@
     "< 2%",
     "2–10%",
     "> 10%",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}"
   ],
   "sv": [
     "STATION",
@@ -1583,7 +1656,18 @@
     "{n} stations",
     "{value} km²",
     "key|Home",
-    "key hint|NADIR"
+    "key hint|NADIR",
+    "MMSI {id}",
+    "Max",
+    "Min",
+    "SAT",
+    "SQK {code}",
+    "V/S",
+    "{value} FPM",
+    "{value} M",
+    "smart layers|AUTO",
+    "smart layers|Live",
+    "{layers} +{count}"
   ],
   "uk": [
     "1900–1945",
@@ -1630,7 +1714,11 @@
     "< 2%",
     "2–10%",
     "> 10%",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1722,7 +1810,11 @@
     "< 2%",
     "2–10%",
     "> 10%",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1814,7 +1906,11 @@
     "< 2%",
     "2–10%",
     "> 10%",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}"
   ],
   "he": [
     "{speed} kn",
@@ -1934,6 +2030,10 @@
     "UTC",
     "FL{n}",
     "2–10%",
-    "key|Home"
+    "key|Home",
+    "MMSI {id}",
+    "SQK {code}",
+    "V/S",
+    "{layers} +{count}"
   ]
 }

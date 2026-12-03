@@ -29,6 +29,43 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
   const expiries = new Map();
   // The drawn ids in order, kept while no id comes or goes (`idList`).
   let idList = null;
+  // Reusable scan state + non-shrinking iterable view so `dueIterable()` scans
+  // `expiries` via `Map.prototype.forEach` with zero `[id, at]` tuple,
+  // iterator, or V8 array-regrowth allocations across arbitrary 0 <-> N swings.
+  let dueT = 0;
+  let dueSkip = null;
+  let dueOut = null;
+  let dueCount = 0;
+  const dueViewBuf = [];
+  let dueViewLen = 0;
+  let dueViewIterIdx = 0;
+  const dueIterResult = { value: undefined, done: false };
+  const dueIterator = {
+    next() {
+      if (dueViewIterIdx < dueViewLen) {
+        dueIterResult.value = dueViewBuf[dueViewIterIdx++];
+        dueIterResult.done = false;
+        return dueIterResult;
+      }
+      dueIterResult.value = undefined;
+      dueIterResult.done = true;
+      return dueIterResult;
+    },
+  };
+  const dueView = {
+    get length() {
+      return dueViewLen;
+    },
+    [Symbol.iterator]() {
+      dueViewIterIdx = 0;
+      return dueIterator;
+    },
+  };
+  function collectDue(at, id) {
+    if (at <= dueT && !(dueSkip && dueSkip.has(id))) {
+      dueOut[dueCount++] = id;
+    }
+  }
 
   /** An item as the renderer draws it. */
   function asDrawn(item) {
@@ -111,10 +148,35 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
      */
     expiresAt: (id) => expiries.get(id),
     /** The ids whose motion ran out by `t` (epoch ms), to plan afresh. */
-    due(t) {
-      const ids = [];
-      for (const [id, at] of expiries) if (at <= t) ids.push(id);
+    due(t, skipSet = null, out = null) {
+      const ids = out ?? [];
+      dueT = t;
+      dueSkip = skipSet;
+      dueOut = ids;
+      dueCount = 0;
+      expiries.forEach(collectDue);
+      if (ids.length !== dueCount) ids.length = dueCount;
+      dueSkip = null;
+      dueOut = null;
       return ids;
+    },
+    /**
+     * Zero-allocation iterable view of due ids (never shrinks its backing
+     * storage across empty/nonempty swings; callers consume before the next
+     * call without retaining the view).
+     */
+    dueIterable(t, skipSet = null) {
+      const prevLen = dueViewLen;
+      dueT = t;
+      dueSkip = skipSet;
+      dueOut = dueViewBuf;
+      dueCount = 0;
+      expiries.forEach(collectDue);
+      for (let i = dueCount; i < prevLen; i += 1) dueViewBuf[i] = undefined;
+      dueViewLen = dueCount;
+      dueSkip = null;
+      dueOut = null;
+      return dueView;
     },
     /**
      * Where an id's icon is drawn at `t` (epoch ms), ECEF, or null: written
@@ -146,6 +208,9 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
       items.clear();
       idList = null;
       expiries.clear();
+      dueViewBuf.length = 0;
+      dueViewLen = 0;
+      dueIterResult.value = undefined;
       drawSet?.dispose();
     },
   };

@@ -1238,8 +1238,10 @@ test('a view takes its set onto the GPU, its row flagged and drawing its subject
   draw.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
   assert.notEqual(host._views(), sheet);
   // A row added once it is registered draws at once.
-  set.upsert([viewIcon('b', AIRCRAFT_VIEWS.subjects.helicopter2)]);
-  assert.equal(s.imageFar(s.row('b')), AIRCRAFT_VIEWS.subjects.helicopter2);
+  const rotorFrame2 =
+    AIRCRAFT_VIEWS.subjects.helicopter + 2 * AIRCRAFT_VIEWS.frames;
+  set.upsert([viewIcon('b', rotorFrame2)]);
+  assert.equal(s.imageFar(s.row('b')), rotorFrame2);
   set.dispose();
 });
 

@@ -229,6 +229,13 @@ test('an absolute seek goes to that time; outside the timeline it is held to the
     assert.equal(result.ok, false);
     assert.equal(result.code, 'BAD_VALUE');
   }
+  // An unreadable at names the form that does read: a time of day plus dayOffset.
+  const unread = controlTime(
+    { action: 'seek', at: 'yesterday 18:00' },
+    { store },
+  );
+  assert.equal(unread.ok, false);
+  assert.match(unread.say, /"18:00" with dayOffset -1/);
 });
 
 test('play, pause, speed and live go through the timeline store and report the result', (t) => {

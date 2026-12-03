@@ -38,24 +38,26 @@ test('bounds use the nearer wrapped edge, and the expanded search keeps it', () 
   );
 });
 
-test('the settled tier holds through the globe thresholds in both directions', () => {
+test('the settled tier follows the shared zoom ladder and its hysteresis in both directions', () => {
   const at = (heightM, previous) =>
     inspectorViewTier({ center, heightM }, previous);
-  assert.equal(at(50_000).city, true);
-  assert.equal(at(50_001).city, false);
+  // City starts at the City band (45 km), as the HUD and Smart Layers name it.
+  assert.equal(at(44_000).city, true);
+  assert.equal(at(46_000).city, false);
   const street = at(30_000);
   assert.equal(street.city, true);
-  assert.equal(at(54_000, street).city, true);
-  const local = at(60_000, street);
+  assert.equal(at(50_000, street).city, true, 'held within 12 %');
+  const local = at(51_000, street);
   assert.equal(local.city, false);
-  assert.equal(at(45_000, local).city, false);
-  assert.equal(at(42_000, local).city, true);
+  assert.equal(at(42_000, local).city, false, 'held within 12 %');
+  assert.equal(at(39_000, local).city, true);
 
-  assert.equal(at(5_600_000, local).globe, false);
-  const globe = at(5_800_000, local);
+  // Globe is the Globe band (7,000 km).
+  assert.equal(at(7_500_000, local).globe, false, 'held within 12 %');
+  const globe = at(7_900_000, local);
   assert.equal(globe.globe, true);
-  assert.equal(at(4_500_000, globe).globe, true);
-  assert.equal(at(4_200_000, globe).globe, false);
+  assert.equal(at(6_300_000, globe).globe, true, 'held within 12 %');
+  assert.equal(at(6_100_000, globe).globe, false);
   assert.ok(
     inspectorViewScale({ center, eye: { lat: 0, lon: 179 }, heightM: 2000 }) <
       50,

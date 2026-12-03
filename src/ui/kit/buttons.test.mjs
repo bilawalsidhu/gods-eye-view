@@ -59,6 +59,8 @@ const NOT_SIZED = {
   'draw-color': 'a colour swatch: the colour itself',
   'geo-import-swatch': 'a colour swatch: the colour itself',
   'draw-mark-swatch': 'a colour swatch: the colour itself',
+  'data-auto-chip':
+    'the dashed AUTO marker on a Smart Layer row, which keeps its own look',
 };
 // Some of these classes are worn in other parts of the app too (the Context
 // panel's header, the cockpit's display panel, the Street Level viewer). A
