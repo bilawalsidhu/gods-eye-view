@@ -6592,3 +6592,91 @@ test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Glo
     ctrl.destroy();
   }
 });
+
+test('stale sessionLockedOn after an empty share restore does not block Smart Layers OFF->ON or Full Reset', async () => {
+  // Case 1: Pin globe defaults -> empty share restore turns them off -> OFF->ON repopulates cleanly.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
+    const fm = fakeManager({
+      enabled: ['flights', 'ais-live-vessels', 'satellites'],
+    });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      startLayerIds: ['flights', 'ais-live-vessels', 'satellites'],
+    });
+    await advance(SETTLE_MS);
+
+    await ctrl.pin('flights');
+    await ctrl.pin('ais-live-vessels');
+    await ctrl.pin('satellites');
+    assert.ok(ctrl.getState().sessionLockedOn.includes('flights'));
+
+    // Empty share link turns all layers off with share origin.
+    for (const id of [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'satellites',
+      'weather-cyclones',
+      'local-firms',
+    ]) {
+      if (fm.manager.isEnabled(id)) {
+        await fm.manager.setEnabled(id, false, {
+          origin: LAYER_RESTORE_ORIGINS.share,
+        });
+      }
+    }
+    ctrl.notifyNavigationRestoreSettled({ isShare: true });
+    assert.deepEqual(
+      ctrl.getState().sessionLockedOn,
+      [],
+      'share-disabled layers drop stale sessionLockedOn entries',
+    );
+
+    // Toggling Smart Layers OFF -> ON repopulates the Globe band cleanly.
+    ctrl.setEnabled(false);
+    ctrl.setEnabled(true);
+    await advance(10);
+    assert.equal(fm.manager.isEnabled('flights'), true);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.equal(fm.manager.isEnabled('satellites'), true);
+    ctrl.destroy();
+  }
+
+  // Case 2: Stale sessionLockedOn from an exported session -> Full Reset prunes inactive locks and cancels pending timers.
+  {
+    const { timers, advance } = fakeTimers();
+    const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
+    const fm = fakeManager({ enabled: [] });
+    const ctrl = createSmartLayersController({
+      manager: fm.manager,
+      camera: fc.camera,
+      timers,
+      storage: memoryStorage(),
+      host: {
+        session: {
+          autoActiveIds: [],
+          startupOwnedIds: [],
+          sessionLockedOn: ['flights', 'ais-live-vessels', 'satellites'],
+          sessionLockedOff: [],
+          hydratedIds: [],
+          band: 0,
+        },
+      },
+    });
+    // Schedule a pending settle timer via camera motion, then invoke Full Reset.
+    fc.emit('moveStart');
+    fc.emit('moveEnd');
+    ctrl.notifyGlobeReset();
+    await advance(10);
+    assert.deepEqual(ctrl.getState().sessionLockedOn, []);
+    assert.equal(fm.manager.isEnabled('flights'), true);
+    assert.equal(fm.manager.isEnabled('ais-live-vessels'), true);
+    assert.equal(fm.manager.isEnabled('satellites'), true);
+    ctrl.destroy();
+  }
+});

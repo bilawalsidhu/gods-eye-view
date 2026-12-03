@@ -485,6 +485,22 @@ export function createSmartLayersController({
     return Boolean(manager?.isEnabled?.(id));
   };
 
+  /**
+   * Release stale `sessionLockedOn` entries for layers that are settled OFF
+   * (e.g. disabled by a share restore), preserving locks only for layers that
+   * are currently enabled/enabling or have a pending user enable.
+   */
+  const pruneInactiveLockedOn = () => {
+    let changed = false;
+    for (const id of [...sessionLockedOn]) {
+      if (!isLayerEnabledOrEnabling(id) && !pendingHydrationEpochs.has(id)) {
+        sessionLockedOn.delete(id);
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
   const cctvModule = () => manager?.layers?.get?.('cctv')?.module ?? null;
 
   const isClearAllActive = () => {
@@ -2781,6 +2797,14 @@ export function createSmartLayersController({
                 changed = true;
               }
             }
+            if (change.origin === LAYER_RESTORE_ORIGINS.share) {
+              for (const id of [...sessionLockedOn]) {
+                if (!stillEnabled.has(id) && !pendingHydrationEpochs.has(id)) {
+                  sessionLockedOn.delete(id);
+                  changed = true;
+                }
+              }
+            }
           }
           if (!stillEnabled.has('cctv')) {
             probedCctvPendingReconcile = false;
@@ -2907,7 +2931,12 @@ export function createSmartLayersController({
             change.origin !== SMART_LAYER_ORIGIN
           ) {
             pendingHydrationEpochs.delete(change.layerId);
-            if (autoActiveIds.delete(change.layerId)) emitChange();
+            const removedAuto = autoActiveIds.delete(change.layerId);
+            const removedLockOn =
+              change.origin === LAYER_RESTORE_ORIGINS.share &&
+              !isLayerEnabledOrEnabling(change.layerId) &&
+              sessionLockedOn.delete(change.layerId);
+            if (removedAuto || removedLockOn) emitChange();
           }
           if (probe && change.layerId === 'cctv') finalizeProbe(probe);
           syncPause();
@@ -3097,6 +3126,7 @@ export function createSmartLayersController({
       // cleared or manually disabled layers re-populate cleanly, while keeping
       // explicit user-ON (`sessionLockedOn`) and share-restored layers intact.
       sessionLockedOff.clear();
+      pruneInactiveLockedOn();
       cooldown.clear();
       band = null;
       // Only re-adopt layers that actually originated from startup defaults or
@@ -3393,9 +3423,12 @@ export function createSmartLayersController({
         sessionLockedOff.size > 0 ||
         cooldown.size > 0 ||
         (smartEnabled && phase === 'dormant');
+      const prunedLockOn = pruneInactiveLockedOn();
       sessionLockedOff.clear();
       cooldown.clear();
       band = null;
+      generation += 1;
+      clearAllTimers();
       suppressNextResumeEval = false;
       suppressCurrentMotionEnd = false;
       clearMotionPose = null;
@@ -3403,7 +3436,7 @@ export function createSmartLayersController({
         phase = 'active';
         dormantBaselineReady = true;
       }
-      if (hadState) emitChange();
+      if (hadState || prunedLockOn) emitChange();
       if (smartEnabled && !isPaused() && !isClearAllActive()) {
         if (!cameraMoving && camera?.flying !== true) {
           lastActivityAt = timers.now();
