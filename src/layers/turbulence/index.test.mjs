@@ -53,6 +53,7 @@ function snapshot(overrides = {}) {
 function harness({ feed = { getSnapshot: async () => snapshot() } } = {}) {
   let pickResult = null;
   let ground = null;
+  let cardOnTop = null;
   const viewer = { scene: { pick: () => pickResult } };
   const { draw } = bindFakeDraw(viewer);
   const input = fakeInput(viewer);
@@ -74,6 +75,7 @@ function harness({ feed = { getSnapshot: async () => snapshot() } } = {}) {
     picking: {
       resolvePickId: (picked) => picked?.id?.id ?? picked?.id ?? null,
       isOwnedByOtherLayer: (layerId, id) => String(id).startsWith('other:'),
+      clickCard: () => cardOnTop,
     },
     clock,
     groundLonLat: () => ground,
@@ -100,10 +102,12 @@ function harness({ feed = { getSnapshot: async () => snapshot() } } = {}) {
     shownForecast: () => live('forecast:').filter((set) => set.show),
     warnings: () => live('warnings')[0],
     reports: () => live('reports')[0],
-    click(at = null, pick = null) {
+    click(at = null, pick = null, card = null) {
       ground = at;
       pickResult = pick;
+      cardOnTop = card;
       input.click({ x: 20, y: 20 });
+      cardOnTop = null;
     },
     card: () => overlay.entries.get('weather-turbulence')?.[0] ?? null,
   };
@@ -254,6 +258,28 @@ test('a map click inside a volume opens its card; outside clears it', async (t) 
   assert.ok(card.position, 'anchored in the world');
   h.click({ lon: 10, lat: 10 });
   assert.equal(h.card(), null, 'empty map clears it');
+});
+
+test('a card or label on top takes the click: no select, no clear', async (t) => {
+  const h = harness();
+  t.after(() => h.layer.destroy());
+  await h.layer.update();
+  const otherCard = { sourceId: 'other-layer', entryId: 'other:1' };
+  // Over a volume, but under another layer's card: nothing is selected.
+  h.click({ lon: -79, lat: 32 }, null, otherCard);
+  assert.equal(h.card(), null, 'no selection under another card');
+  h.click({ lon: -79, lat: 32 });
+  const selected = h.card();
+  assert.ok(selected, 'selected with nothing on top');
+  // Empty map, but under another layer's card: the selection stays.
+  h.click({ lon: 10, lat: 10 }, null, otherCard);
+  assert.equal(h.card()?.id, selected.id, 'kept under another card');
+  // On our own card: the selection stays too.
+  h.click({ lon: 10, lat: 10 }, null, {
+    sourceId: 'weather-turbulence',
+    entryId: selected.id,
+  });
+  assert.equal(h.card()?.id, selected.id, 'kept on its own card');
 });
 
 test('a renderer that picks a volume anyway still selects by the map point', async (t) => {
