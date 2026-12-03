@@ -159,6 +159,23 @@ export const POLL_INTERVAL_MS = 30_000;
  *  its source declares a timeline and the clock is away from live. */
 export const followsClock = (state) => state.timeline?.active() === true;
 
+/** Write what a contact's fixes say at a time into its record
+ *  (src/data/timelineRecord.js), where they say. */
+export function writeTimelineState(record, { baroM, speedMps }) {
+  if (baroM !== undefined) record.altitude = baroM;
+  if (speedMps !== undefined) record.velocity = speedMps;
+}
+
+/** Keep which contacts stand on the floor under where they are drawn. */
+export function noteGrounded(state, motion, icao24, onGround) {
+  if (onGround) {
+    state._grounded.add(icao24);
+  } else if (state._grounded.delete(icao24)) {
+    state._floorPinned.delete(icao24);
+    motion._retireDisplayFloorState(icao24, Date.now());
+  }
+}
+
 /** How far behind the time contacts are drawn (ms): the feed's display
  *  delay live, none following the clock, whose snapshots are loaded ahead
  *  of the time. */

@@ -160,6 +160,8 @@ export function mergeAircraftTimelineFixes(
       // reaches them on; without one, the course is read from the fixes.
       track: fix.courseDeg ?? course ?? undefined,
       inventedHeight: invented,
+      // Its own barometric altitude: its record's at the time (timelineRecord.js).
+      baroM: fix.altitudeM,
       timeline: true,
     };
     // The fix's own ground state, where it says: a trail stands a fix on the
