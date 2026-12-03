@@ -353,5 +353,6 @@ body.mobile-shell #world-timeline .world-timeline-live {
 
 body.mobile-shell #world-timeline .world-timeline-speed {
   order: 2;
-  height: 32px;
+  /* A thumb's size: the regular height in place of the small one. */
+  height: var(--button-height-regular);
 }

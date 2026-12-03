@@ -138,81 +138,22 @@ body.mobile-shell .context-dock-btn {
 }
 
 /* Context's own search field, under the header: narrows what the panel shows.
-   Sized and framed like the tab bar beneath it. */
-/* A UiSearchField (search-field.css). */
+   A UiSearchField (search-field.css), which stays in view as the panel
+   scrolls, over an opaque surface. */
 .context-search {
   position: sticky;
   top: 0;
   z-index: 2;
   flex: none;
-  box-sizing: border-box;
-  gap: 8px;
-  min-height: 34px;
   margin: 0 0 0.5rem;
-  padding: 0 6px 0 10px;
-  color: rgba(199, 214, 222, 0.65);
   background: rgba(16, 22, 28, 0.94);
-  border: 1px solid rgba(54, 220, 255, 0.35);
-  border-radius: 10px;
   backdrop-filter: blur(8px);
-}
-
-.context-search:focus-within {
-  color: #7af0ff;
-  border-color: rgba(54, 220, 255, 0.7);
-  box-shadow: 0 0 0 3px rgba(54, 220, 255, 0.1);
-}
-
-.context-search .material-symbols-outlined {
-  font-size: 17px;
-}
-
-.context-search__input::placeholder {
-  color: rgba(199, 214, 222, 0.45);
-}
-
-.context-search__input {
-  flex: 1;
-  height: 100%;
-  padding: 0;
-  color: var(--text-primary, #e8eaed);
-  font: inherit;
-  font-size: 0.74rem;
-  line-height: 32px;
-  outline: 0;
-}
-
-.context-search__input::-webkit-search-cancel-button {
-  display: none;
-}
-
-/* A UiCloseButton (close-button.css). */
-.context-search__clear {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  color: rgba(199, 214, 222, 0.65);
-  border-radius: 50%;
-}
-
-.context-search__clear:hover,
-.context-search__clear:focus-visible {
-  color: var(--accent);
 }
 
 .entity-card__no-match {
   margin: 0 0 0.7rem;
   color: rgba(199, 214, 222, 0.6);
   font-size: 0.66rem;
-}
-
-/* Use the containing field's focus ring instead of the global input outline. */
-.context-search__input:focus,
-.context-search__input:focus-visible {
-  outline: none !important;
-  box-shadow: none;
 }
 
 @media (forced-colors: active) {

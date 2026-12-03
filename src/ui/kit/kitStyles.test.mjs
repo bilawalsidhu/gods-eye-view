@@ -167,56 +167,76 @@ test('UiCloseButton wears the bare glyph look the guide’s close shares', () =>
     assert.match(rule.body, declaration);
 });
 
-test('UiSearchField owns the row and bare input both search skins drew', () => {
+test('UiSearchField owns the search box: frame, input and key cap', () => {
   const frame = ruleWith('.ui-search-field');
   assert.deepEqual(frame.selectors, ['.ui-search-field']);
-  assert.match(frame.body, /display:\s*flex;/);
-  assert.match(frame.body, /align-items:\s*center;/);
+  for (const declaration of [
+    /display:\s*flex;/,
+    /align-items:\s*center;/,
+    /height:\s*var\(--button-height-regular\);/,
+    /border-radius:\s*var\(--button-radius\);/,
+  ])
+    assert.match(frame.body, declaration);
+  const small = ruleWith('.ui-search-field--small');
+  assert.match(small.body, /height:\s*var\(--button-height-small\);/);
+  assert.match(small.body, /border-radius:\s*var\(--button-radius-small\);/);
   const input = ruleWith('.ui-search-field__input');
   assert.deepEqual(input.selectors, ['.ui-search-field__input']);
   for (const declaration of [
     /min-width:\s*0;/,
     /background:\s*none;/,
     /border:\s*0;/,
+    /font:\s*400 13px\/1\.2 var\(--font-sans\);/,
+    /appearance:\s*none;/,
   ])
     assert.match(input.body, declaration);
-  // The browser's cancel button is each skin's own: Context hides it, the
-  // Layer Finder keeps it.
-  assert.ok(
-    !all.some((rule) =>
-      rule.selectors.some((s) =>
-        s.startsWith('.ui-search-field__input::-webkit-search-cancel-button'),
-      ),
-    ),
+  // The kit's clear button stands in for the browser's, everywhere.
+  assert.match(
+    ruleWith('.ui-search-field__input::-webkit-search-cancel-button').body,
+    /display:\s*none;/,
   );
-  // Each declaration lives once, in the kit's rule.
-  for (const [selector, kit] of [
-    ['.context-search', frame],
-    ['.layer-finder__field', frame],
-    ['.context-search__input', input],
-    ['.layer-finder__field input', input],
-  ]) {
-    const feature = ruleWith(selector);
-    for (const property of kit.body.match(/[\w-]+(?=:)/g))
-      assert.doesNotMatch(
-        feature.body,
-        new RegExp(`(^|[\\s;])${property}:`),
-        `${selector} leaves ${property} to the kit`,
-      );
-  }
+  const cap = ruleWith('.ui-kbd');
+  assert.match(cap.body, /height:\s*18px;/);
+  assert.match(cap.body, /font:\s*500 10px\/1 var\(--font-mono\);/);
 });
 
-test('UiCheckbox owns the centred row the checkbox-only labels drew', () => {
+test('UiSelect owns the dropdown: the button scale, the sans face, its own arrow', () => {
+  const select = ruleWith('.ui-select');
+  assert.deepEqual(select.selectors, ['.ui-select']);
+  for (const declaration of [
+    /height:\s*var\(--button-height-regular\);/,
+    /border-radius:\s*var\(--button-radius\);/,
+    /font:\s*400 12px\/1\.2 var\(--font-sans\);/,
+    /(^|[\s;])appearance:\s*none;/,
+    /background-image:\s*url\(/,
+    // A theme's palette still paints it.
+    /background-color:\s*var\(--gev-field-background,/,
+    /border:\s*1px solid var\(--gev-field-border-color,/,
+    /color:\s*var\(--gev-field-color,/,
+  ])
+    assert.match(select.body, declaration);
+  const small = ruleWith('.ui-select--small');
+  assert.match(small.body, /height:\s*var\(--button-height-small\);/);
+  assert.match(small.body, /border-radius:\s*var\(--button-radius-small\);/);
+});
+
+test('UiCheckbox owns the centred row and the one drawn box', () => {
   const label = ruleWith('.ui-checkbox');
   assert.deepEqual(label.selectors, ['.ui-checkbox']);
   assert.match(label.body, /display:\s*flex;/);
   assert.match(label.body, /align-items:\s*center;/);
-  // The box keeps each skin's size, margin and accent colour.
-  assert.ok(
-    !all.some((rule) =>
-      rule.selectors.some((s) => s.startsWith('.ui-checkbox__input')),
-    ),
-  );
+  const box = ruleWith('.ui-checkbox__input');
+  assert.deepEqual(box.selectors, ['.ui-checkbox__input']);
+  for (const declaration of [
+    /width:\s*14px;/,
+    /height:\s*14px;/,
+    /border-radius:\s*3px;/,
+    /(^|[\s;])appearance:\s*none;/,
+  ])
+    assert.match(box.body, declaration);
+  const checked = ruleWith('.ui-checkbox__input:checked');
+  assert.match(checked.body, /background-color:\s*var\(--accent\);/);
+  assert.match(checked.body, /background-image:\s*url\(/);
   // Labels that hold only a checkbox leave the row to the kit; the Visual
   // and voice rows share their classes with buttons and other labels, so
   // theirs stay.
@@ -271,14 +291,15 @@ test('the kit’s skins load before the feature stylesheets that restyle them', 
     ['.ui-close-button,', '.gev-voice-card-dismiss {'],
     ['.ui-close-button,', '.bhote-event-icon-btn {'],
     ['.ui-close-button,', '.entity-card__close {'],
-    ['.ui-close-button,', '.context-search__clear {'],
     ['.ui-close-button,', '.key-setup-close {'],
     ['.ui-close-button,', '.cctv-popup__close {'],
     ['.ui-close-button,', '.gev-guide-close {'],
     ['.ui-search-field {', '.context-search {'],
     ['.ui-search-field {', '.layer-finder__field {'],
-    ['.ui-search-field__input {', '.context-search__input {'],
-    ['.ui-search-field__input {', '.layer-finder__field input {'],
+    ['.ui-search-field {', '.locale-picker-search-field {'],
+    ['.ui-select {', '.news-filter {'],
+    ['.ui-select {', '.pp-select {'],
+    ['.ui-select {', '.data-toggle-range-select {'],
     ['.ui-checkbox {', '.pp-toggle-btn {'],
     ['.ui-checkbox {', '.gev-voice-preference {'],
     ['.ui-checkbox {', '.data-library-check {'],

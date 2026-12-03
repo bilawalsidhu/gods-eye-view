@@ -80,40 +80,9 @@
   margin: 0.2rem 0 0.5rem;
 }
 
-/* A UiSearchField (search-field.css). */
+/* A UiSearchField (search-field.css), which fills the bar. */
 .layer-finder__field {
   flex: 1 1 auto;
-  gap: 0.35rem;
-  padding: 0 0.55rem;
-  height: 30px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(54, 220, 255, 0.3);
-  border-radius: 8px;
-}
-
-.layer-finder__field .material-symbols-outlined {
-  color: rgba(199, 214, 222, 0.6);
-  font-size: 15px;
-}
-
-.layer-finder__field input {
-  flex: 1 1 auto;
-  color: rgba(236, 244, 248, 0.95);
-  font-size: 0.75rem;
-  outline: none;
-}
-
-/* Focus shows on the field's frame, as a soft ring, in place of the hard
-   keyboard outline round the bare input. */
-.layer-finder__field input:focus,
-.layer-finder__field input:focus-visible {
-  outline: none !important;
-  box-shadow: none;
-}
-
-.layer-finder__field:focus-within {
-  border-color: rgba(54, 220, 255, 0.7);
-  box-shadow: 0 0 0 3px rgba(54, 220, 255, 0.1);
 }
 
 /* A chosen filter is a compact pressable chip in its selected look

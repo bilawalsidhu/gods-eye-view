@@ -482,11 +482,7 @@ html[data-locale-pending] [data-i18n] {
 }
 
 .pp-scope-toggle input {
-  width: 14px;
-  height: 14px;
   margin: 0 0 0 auto;
-  accent-color: var(--accent);
-  cursor: pointer;
 }
 
 .pp-scope-toggle:has(input:checked) .pp-label {
@@ -834,7 +830,6 @@ body.gev-geo-import-drag #cesiumContainer {
 /* These controls also move into Cockpit Display; keep focus on the control
    itself and inside clipped button groups, independent of selection color. */
 .pp-toggle-btn:focus-visible,
-.pp-select:focus-visible,
 .pp-mode-btn:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: -3px;

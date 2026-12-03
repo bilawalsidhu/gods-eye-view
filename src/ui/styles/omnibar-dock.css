@@ -190,11 +190,7 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     backdrop-filter: none;
   }
   #gev-omnibar-input {
-    font-size: 0.86rem;
     text-overflow: ellipsis;
-  }
-  #gev-omnibar-input::placeholder {
-    color: #b6cbd4;
   }
   #gev-omnibar .omnibar-field:focus-within {
     border-color: rgba(95, 230, 255, 0.66);

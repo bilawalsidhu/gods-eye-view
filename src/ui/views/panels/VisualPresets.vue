@@ -107,7 +107,8 @@ function selectMapSource(chip) {
         <span>{{ layer.label }}</span>
       </div>
       <UiSelect
-        class="visual-presets__layer pp-select gev-field gev-field--compact"
+        class="visual-presets__layer pp-select"
+        size="small"
         :data-map-layer="layer.id"
         :options="layer.options"
         :model-value="layer.value"

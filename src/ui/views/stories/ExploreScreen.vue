@@ -24,6 +24,7 @@ import StoriesHeader from './StoriesHeader.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiChip from '../../kit/UiChip.vue';
+import UiSearchField from '../../kit/UiSearchField.vue';
 import UiSelect from '../../kit/UiSelect.js';
 
 /**
@@ -448,7 +449,7 @@ defineExpose({
             >
             <div class="fh-tools">
               <label class="sr" for="exSort">{{ t('Sort stories') }}</label>
-              <UiSelect id="exSort" v-model="sort" class="fh-sort">
+              <UiSelect id="exSort" v-model="sort" class="fh-sort" size="small">
                 <option value="new">{{ t('Newest') }}</option>
                 <option value="long">{{ t('Longest') }}</option>
                 <option value="az">{{ t('A–Z') }}</option>
@@ -483,51 +484,19 @@ defineExpose({
             </div>
           </div>
           <div id="exTools" class="ex-tools" @pointerdown.stop @wheel.stop>
-            <div class="fh-search m-only-search" role="search">
-              <label class="sr" for="exQm">{{ t('Search stories') }}</label>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="6.5" />
-                <path d="m16 16 4.5 4.5" />
-              </svg>
-              <input
-                id="exQm"
-                ref="searchEl"
-                v-model="query"
-                class="ex-q"
-                type="search"
-                :placeholder="t('Search stories, places, creators')"
-                autocomplete="off"
-                @keydown="onSearchKey"
-              />
-              <UiButton
-                v-if="query"
-                class="ex-qx"
-                :aria-label="t('Clear search')"
-                @click="
-                  query = '';
-                  searchEl?.focus();
-                "
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M6 6l12 12M18 6 6 18" />
-                </svg>
-              </UiButton>
-              <kbd class="hide-m">/</kbd>
-            </div>
+            <UiSearchField
+              ref="searchEl"
+              v-model="query"
+              class="fh-search m-only-search"
+              role="search"
+              input-id="exQm"
+              shortcut="/"
+              autocomplete="off"
+              :label="t('Search stories')"
+              :placeholder="t('Search stories, places, creators')"
+              :clear-label="t('Clear search')"
+              :input-attrs="{ onKeydown: onSearchKey }"
+            />
             <div class="fh-row">
               <div
                 id="exChips"
@@ -685,47 +654,18 @@ defineExpose({
             <span class="pin-dot"></span>
           </UiButton>
         </div>
-        <div class="ex-msearch glass" role="search">
-          <label class="sr" for="exQ">{{ t('Search stories') }}</label>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m16 16 4.5 4.5" />
-          </svg>
-          <input
-            id="exQ"
-            v-model="query"
-            class="ex-q"
-            type="search"
-            :placeholder="t('Search stories, places, creators')"
-            autocomplete="off"
-            @keydown="onSearchKey"
-          />
-          <UiButton
-            v-if="query"
-            class="ex-qx"
-            :aria-label="t('Clear search')"
-            @click="query = ''"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              aria-hidden="true"
-            >
-              <path d="M6 6l12 12M18 6 6 18" />
-            </svg>
-          </UiButton>
-          <kbd>/</kbd>
-        </div>
+        <UiSearchField
+          v-model="query"
+          class="ex-msearch glass"
+          role="search"
+          input-id="exQ"
+          shortcut="/"
+          autocomplete="off"
+          :label="t('Search stories')"
+          :placeholder="t('Search stories, places, creators')"
+          :clear-label="t('Clear search')"
+          :input-attrs="{ onKeydown: onSearchKey }"
+        />
         <div
           v-if="pickedStory"
           id="exPreview"

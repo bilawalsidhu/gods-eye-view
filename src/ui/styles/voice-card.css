@@ -456,11 +456,10 @@ body.recording-mode .gev-pointer-reticle {
 }
 #gev-voice-control
   .gev-voice-panel
-  :is(.gev-voice-panel-header button, select, input[type='number']) {
+  :is(.gev-voice-panel-header button, input[type='number']) {
   min-height: 2rem;
   box-sizing: border-box;
   color: var(--text-primary);
-  /* background-color, so a .gev-field select keeps its chevron. */
   background-color: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--glass-border);
   border-radius: 0.3rem;
@@ -522,13 +521,6 @@ body.recording-mode .gev-pointer-reticle {
   font-weight: 600;
   cursor: pointer;
 }
-.gev-voice-preference-toggle input {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--voice-panel-accent, var(--accent));
-}
 .gev-voice-setting-title {
   margin-bottom: 0.4rem;
   font-weight: 600;
@@ -546,8 +538,6 @@ body.recording-mode .gev-pointer-reticle {
 #gev-voice-timeout-select {
   flex: 1 1 auto;
   min-width: 0;
-  padding-block: 0;
-  padding-inline: 0.45rem 22px;
 }
 #gev-voice-timeout-input {
   flex: 0 0 4.5rem;
