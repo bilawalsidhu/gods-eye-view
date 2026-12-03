@@ -1511,8 +1511,11 @@ export function createAnnotationResolver({
       // official_name ("City and County of San Francisco") otherwise DILUTES the real
       // boundary's completeness and lets a less-specific duplicate ("San Francisco County")
       // win — which then has no backing relation and collapses the whole resolution to a dot.
-      const coreWords = normalizedWords(
-        [el.names.primary, el.names.english].filter(Boolean).join(' '),
+      const coreWords = withoutKindWords(
+        normalizedWords(
+          [el.names.primary, el.names.english].filter(Boolean).join(' '),
+        ),
+        queryWords,
       );
       const fullWords = normalizedWords(
         [el.names.primary, el.names.english, el.names.official]
@@ -2209,8 +2212,30 @@ export function createAnnotationResolver({
         .replace(/[^a-z0-9]+/g, ' ')
         .trim()
         .split(/\s+/)
-        .filter((word) => word.length > 2),
+        // Numbers stay: a numbered ward ("Kathmandu-28") is not the city it is named after.
+        .filter((word) => word.length > 2 || /^\d+$/.test(word)),
     );
+  }
+
+  /**
+   * What an administrative name says it is, rather than which one: "Kathmandu Metropolitan
+   * City" is Kathmandu. Ignored in a candidate's name unless the query says it too.
+   */
+  const ADMIN_KIND_WORDS = new Set([
+    'city',
+    'metropolitan',
+    'municipality',
+    'municipal',
+    'town',
+  ]);
+
+  function withoutKindWords(words, queryWords) {
+    const kept = new Set(
+      [...words].filter(
+        (word) => !ADMIN_KIND_WORDS.has(word) || queryWords.has(word),
+      ),
+    );
+    return kept.size ? kept : words;
   }
 
   function wordOverlap(left, right) {
