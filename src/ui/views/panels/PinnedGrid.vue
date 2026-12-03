@@ -208,7 +208,7 @@ function open(pin, event) {
           <FeedDot v-else-if="stationLive(pin)" class="pinned-grid__state" state="live" />
           <PausedChip v-else-if="isPaused(pin)" :reason="offNote(pin)" />
         </UiButton>
-        <UiCloseButton class="pinned-grid__unpin" glyph="icon" :label="t('Unpin {name}', { name: title })" :title="t('Unpin')" @click="unpin(pin, $event)" />
+        <UiCloseButton class="pinned-grid__unpin" :label="t('Unpin {name}', { name: title })" :title="t('Unpin')" @click="unpin(pin, $event)" />
       </li>
     </ul>
     <!-- Keep the map credits at the foot of the scrolling list while a map pin is present. -->

@@ -258,7 +258,7 @@ const ALLOWED = {
   ],
   // A finger's 44px, under `@media (pointer: coarse)`.
   'src/ui/styles/voice-card.css': [
-    "#gev-voice-control .gev-voice-panel :is(.gev-voice-panel-header button, select, input[type='number'], .gev-voice-card-dismiss) { min-height: 44px }",
+    "#gev-voice-control .gev-voice-panel :is(.gev-voice-panel-header button:not(.ui-button--icon), select, input[type='number']) { min-height: 44px }",
   ],
   'src/ui/styles/voice-cost.css': [
     '#gev-voice-control:has(> .gev-voice-settings-button) .gev-voice-provider-field select { min-height: 44px }',

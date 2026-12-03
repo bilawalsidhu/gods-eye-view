@@ -90,7 +90,7 @@ test('Context header holds its title, search, expand, edge switch and collapse c
   );
   assert.ok(panel, 'Global Context panel is missing');
   const header = panel[0].match(
-    /<div class="ui-panel__head panel-header">([\s\S]*?)<\/div>\s*<div class="cyber-panel-body[ "]/,
+    /<div class="ui-panel-header panel-header ui-panel__head">([\s\S]*?)<\/div>\s*<div class="cyber-panel-body[ "]/,
   );
   assert.ok(header, 'Global Context header is missing');
   // The kit's own ui-* classes carry no Core styles.

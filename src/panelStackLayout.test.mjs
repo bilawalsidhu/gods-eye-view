@@ -265,7 +265,7 @@ test('expanded right panels highlight the title divider without changing collaps
 
   assert.match(
     html,
-    /class="compact pp-header-row"[\s\S]*?class="pp-header-label">VISUAL<\/span>[\s\S]*?class="panel-divider"/,
+    /class="ui-panel-header panel-header pp-header-row"[\s\S]*?class="ui-panel__title panel-title">VISUAL<\/span>[\s\S]*?class="ui-panel-header__rule panel-divider"/,
   );
   assert.match(
     css,
@@ -273,7 +273,7 @@ test('expanded right panels highlight the title divider without changing collaps
   );
   assert.match(
     css,
-    /#param-slider-panel:not\(\.collapsed\) \.param-panel-divider\s*\{[\s\S]*?linear-gradient\(\s*90deg,\s*rgb\(0 212 255 \/ 28%\),\s*rgba\(0, 212, 255, 0\.18\) 58%,\s*transparent\s*\);/,
+    /#param-slider-panel:not\(\.collapsed\) \.panel-divider\s*\{[\s\S]*?linear-gradient\(\s*90deg,\s*rgb\(0 212 255 \/ 28%\),\s*rgba\(0, 212, 255, 0\.18\) 58%,\s*transparent\s*\);/,
   );
 });
 

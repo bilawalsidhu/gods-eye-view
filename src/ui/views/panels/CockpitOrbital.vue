@@ -15,6 +15,7 @@ import {
 import { countryName } from '../../../data/wikidataCities.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiCollapseButton from '../../kit/UiCollapseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
 // The orbital view's HUD: a nadir reticle over the picture, the satellite's
@@ -364,15 +365,13 @@ const lensStyle = computed(() => {
         <header class="cockpit-card-header cockpit-orbital-summary">
           <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
           <nav class="cockpit-card-actions" :aria-label="t('Step between satellites')">
-            <UiButton ref="previousButton" :label="t('Previous')" :title="previousSatellite?.label" :disabled="previousOff" :aria-disabled="navigationPending && !previousSatellite ? 'true' : undefined" @click="rideSatellite(previousSatellite)">
-              <UiIcon name="skip_previous" :size="null" />
+            <UiButton variant="icon" ref="previousButton" :label="t('Previous')" :title="previousSatellite?.label" :disabled="previousOff" :aria-disabled="navigationPending && !previousSatellite ? 'true' : undefined" @click="rideSatellite(previousSatellite)">
+              <UiIcon name="skip_previous" :size="16" />
             </UiButton>
-            <UiButton ref="nextButton" :label="t('Next')" :title="nextSatellite?.label" :disabled="nextOff" :aria-disabled="navigationPending && !nextSatellite ? 'true' : undefined" @click="rideSatellite(nextSatellite)">
-              <UiIcon name="skip_next" :size="null" />
+            <UiButton variant="icon" ref="nextButton" :label="t('Next')" :title="nextSatellite?.label" :disabled="nextOff" :aria-disabled="navigationPending && !nextSatellite ? 'true' : undefined" @click="rideSatellite(nextSatellite)">
+              <UiIcon name="skip_next" :size="16" />
             </UiButton>
-            <UiButton ref="readoutToggle" :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" :aria-expanded="String(!readoutCollapsed)" aria-controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed">
-              <UiIcon :name="readoutCollapsed ? 'chevron_right' : 'chevron_left'" :size="null" />
-            </UiButton>
+            <UiCollapseButton ref="readoutToggle" :expanded="!readoutCollapsed" :label="readoutCollapsed ? t('Expand panel') : t('Collapse panel')" controls="cockpit-orbital-details" @click="readoutCollapsed = !readoutCollapsed" />
           </nav>
         </header>
         <div v-show="!readoutCollapsed" id="cockpit-orbital-details">

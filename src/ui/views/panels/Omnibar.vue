@@ -1303,7 +1303,7 @@ watch(
       <span class="omnibar-spotlight-pill__dot" aria-hidden="true"></span>
       <span class="omnibar-spotlight-pill__label">{{ sayWords(spotlightState.labelWords, spotlightState.label) }}</span>
       <span v-if="Number.isFinite(spotlightState.matchCount)" class="omnibar-spotlight-pill__count">{{ spotlightState.matchCount }}</span>
-      <UiCloseButton class="omnibar-spotlight-pill__clear" bare :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
+      <UiCloseButton class="omnibar-spotlight-pill__clear" :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
     </div>
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
@@ -1439,20 +1439,9 @@ watch(
   color: #7eeeff;
   font-size: 0.66rem;
 }
+/* The kit's close button (close-button.css); the pill only places it. */
 .omnibar-spotlight-pill__clear {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border-radius: 50%;
-  color: rgba(199, 235, 245, 0.85);
-  font-size: 0.9rem;
-  line-height: 1;
-}
-.omnibar-spotlight-pill__clear:hover {
-  color: #041018;
-  background: #36dcff;
+  flex: none;
 }
 .omnibar-field {
   position: relative;

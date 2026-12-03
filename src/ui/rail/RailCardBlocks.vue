@@ -131,7 +131,6 @@ function clearResult(block, event) {
             block.label
           }}</span
           ><UiCloseButton
-            class="data-toggle-chip"
             data-action-id="clear"
             :label="block.clear?.label || t('Clear reading')"
             :title="block.clear?.label || t('Clear reading')"

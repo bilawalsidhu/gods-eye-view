@@ -37,14 +37,15 @@ one-panel rule too. Share links continue to record which panels are open.
 ## Component kit
 
 `src/ui/kit/` holds the generic components: `UiRail`, `UiTooltip`, `UiIcon`,
-`UiButton`, `UiCloseButton`, `UiPanel`, `UiPanelToggle` (a panel's collapse
-button, which `UiPanel` and `PanelCollapseButton` draw), `UiPanelEdge` (a
-panel header's edge switch), `UiSegmented`, `UiSlider`, `UiChip`,
+`UiButton`, `UiCloseButton`, `UiPanel`, `UiPanelHeader` (the one panel
+header), `UiCollapseButton` (the one collapse button; `UiPanelToggle` is a panel's,
+which the header draws for `UiPanel` and `PanelCollapseButton`), `UiPanelEdge`
+(a panel header's placement switch), `UiSegmented`, `UiSlider`, `UiChip`,
 `UiSelect`, `UiSearchField`, `UiCheckbox`, `UiToggle`, `UiDialog`,
 `UiBadge` and `UiEmpty` so far, with more joining as the controls they serve are
 converted. One component
 serves every use of a control, with props for the differences (`UiPanel`'s
-`sideways`, `glow`, `scroll`), rather than a copy per panel. The components
+`glow`, `scroll`), rather than a copy per panel. The components
 are styled by the existing stylesheet and custom properties, and they contain
 no application state. The kit's own classes wear Core's standard looks, each
 sharing one selector list with the Core skin it comes from, so the rules are
@@ -58,7 +59,9 @@ never copied:
 | `UiButton` `variant="icon"` | the 24px square glyph button of a panel's collapse toggle (the small size on both sides) | `src/ui/styles/controls.css`, `src/ui/styles/button-size.css` |
 | `UiButton` `size` | a named size on any variant: `compact` 20px, `small` 24px, `regular` 32px, `large` 40px. It sets the height (a minimum, so a wrapped label grows the button), the corners (6px up to 24px, 8px above) and the label type (mono, 9px compact, 10px otherwise), never a surface or a colour. The heights and radii are the `--button-height-*` and `--button-radius*` tokens | `src/ui/styles/button-size.css` |
 | `UiButton` `variant="chip"` | the chip that presses: a 24px pill of sentence-case text in the mono face (written as it reads; no forced capitals), 20px with `size="compact"`; pressed, or selected as a tab, it wears the selected look (a cyan outline with a tint, `selected.css`). Core's layer-row chip (`data-toggle-chip`) shares the compact chip's rules | `src/ui/styles/chip.css` |
-| `UiCloseButton` | a close, dismiss or clear button: a bare glyph, the Material `close` symbol (with `glyph="times"`, the default, it follows the button's font size as the × it replaced did; with `glyph="icon"` the caller's stylesheet sizes it) with no padding, border or background of its own and a pointer; the site's feature class sets size, colour, hover and any surface, and `bare` leaves the look off for a skin that sets its own padding and border | `src/ui/styles/close-button.css` |
+| `UiCloseButton` | the one close button, for every close, dismiss, clear and remove: the small square glyph button (24px, 6px corners, a hairline box) with the Material `close` symbol at 16px. One size and one look: no stylesheet outside the kit sizes, boxes or colours it, and a feature class only places it | `src/ui/styles/close-button.css` |
+| `UiPanelHeader` | the one panel header: title · badge · rule · the panel's own actions · placement · collapse · close, 32px tall, with the kit's 24px glyph buttons | `src/ui/styles/panel-header.css` |
+| `UiCollapseButton` | the one collapse button: the small glyph button with the Material `remove` symbol (a minus) while the content shows, and `add` where a layout still shows what is collapsed; `aria-expanded` and `aria-controls` | `src/ui/styles/panel-header.css` |
 | `UiSearchField` | the one search box: a framed row at the regular button height (32px, 8px corners; 24px and 6px with `size="small"`) of the Material `search` glyph, a bare search input in the sans face (13px; 12px small), the kit's clear button in place of the browser's, and the `shortcut` as a key cap (`.ui-kbd`: 18px, mono 10px); focus rings the frame. A feature class places it (width, margin, a sticky position), nothing else | `src/ui/styles/search-field.css` |
 | `UiSelect` | the one dropdown: the field surface (a theme's `--gev-field-*` palette still paints it), the regular button height and corners (small with `size="small"`), the sans face at 12px and its own chevron in place of the platform's arrow; the open list stays native | `src/ui/styles/form-field.css` |
 | `UiCheckbox` | the one checkbox: a label wrapping the box and its words in a centred flex row; the box is drawn by the kit, never the browser (14px, 3px corners, the accent and a dark tick when checked), and the site's feature class sets the row's gap, direction and colour and may place the box | `src/ui/styles/checkbox.css` |
@@ -116,7 +119,33 @@ converted control keeps its own classes beside the kit's.
 `UiPanel` takes a `title`, slots and `v-model:collapsed`, but its
 `collapsed` drives only the button and `ui-panel--collapsed`: the root's
 `collapsed` class, which hides the body, is drawn at once by `v-panel-state`
-from the panel chrome store, and there is no `closable`, since Core's panels collapse rather than close.
+from the panel chrome store, and there is no `closable`, since a rail closes Core's panels.
+
+Every panel has one header, `UiPanelHeader` (`src/ui/kit/headers.test.mjs`):
+the same height (32px), title type, button size and order, title · the
+panel's own actions · placement · collapse · close. Its buttons are the kit's
+small glyph button (24px, 6px corners: the size that sits in a 32px bar with
+the 20px and 24px controls of the rows under it): a panel's own actions are
+`UiButton variant="icon"`, and one that holds a state wears the selected
+look. Data Layers, Utilities, Authoring, Context, Live and Station draw it
+through `UiPanel`; Visual, its style parameters and Chat use it directly.
+- **Placement** (`UiPanelEdge`) moves that side's panels over their rail, to
+  the screen edge, and back. Its glyph turns a quarter while the panels are
+  over the rail (a short transition, none with `prefers-reduced-motion`), its
+  `aria-pressed` and its label say the mode, and the choice is kept
+  (`gev.panelEdge`).
+- **Collapse** (`UiCollapseButton`, a minus on every panel) closes the panel
+  completely, exactly as its rail icon does: both go through PanelChrome's
+  one open state (`setPanelCollapsed`, kept as
+  `godsEyeView.v6.panelCollapsed.{id}`), and the rail icon opens it again.
+  Where a layout still shows a collapsed panel (Live, Station, the style
+  parameters, the cockpit cards, Chat's and Voice's minimise) the same
+  button shows a plus and opens it. Radio's "Tuner and volume" disclosure
+  keeps a chevron of its own (`radio-fold__chevron`).
+- **Close** is `UiCloseButton`; a panel a rail closes has none.
+
+The cockpit cards and the voice panel keep their own header frame (a kicker
+over the title; a tab bar) with the kit's buttons in it; the guard names them.
 `UiSegmented` adds `keyboard` (`none`, `arrows`, or `radio` with
 Home and End), since each of Core's groups keeps its own keyboard policy, and
 `itemClass`/`activeClass` for Core's segment classes. A key moves focus at
@@ -356,18 +385,20 @@ a `title` and `hint`, but Core's empty states are one line, so the title
 is the text itself rather than a bold heading; the News feed, Scene shot
 list, mission roster and imagery strip use it. The locale picker's and the mission tables'
 empty rows stay a paragraph and table cells.
-`UiCloseButton` is a `UiButton` with a fixed glyph, a required `label` and
-no tip unless the site passes a `title`; attributes and classes pass through,
-so each site keeps its id, feature class and look. Every close, dismiss and
-clear button in the views that draws a cross is one
-(`src/ui/kit/viewControls.test.mjs` pins it, for a bare × or one in a span)
-except an imported file's Remove, one of the row's icon `UiButton`s
-(show or hide, fly to, remove) that draw the icon the file import names for
-each. The Story context sheet's Close is a text button, a plain `UiButton`.
-Street Level's and the space mission's (its deselect and the replay's
-Cancel) keep `bare`, since their skins set their own padding and border, and
-so does the credits list's. The Quebec CCTV overlay's close is one too, and
-so is the Omnibar guide's, which keeps its feature class and tip.
+`UiCloseButton` is the one close button: the kit's small glyph button with
+the close symbol, a required `label` and no tip unless the site passes a
+`title`. Attributes and classes pass through, so each site keeps its id and
+hooks, and a feature class places it (a corner, a margin), but it has one
+size and one look: no stylesheet outside the kit sizes, boxes or colours it,
+and a rule for every `button` of a card leaves the kit's glyph buttons out
+(`src/ui/kit/headers.test.mjs`). Every close, dismiss, clear and unpin in the
+views is one (`src/ui/kit/viewControls.test.mjs` pins it, for a bare × or one
+in a span) except an imported file's Remove, one of the row's icon
+`UiButton`s (show or hide, fly to, remove) that draw the icon the file
+import names for each. The Story context sheet's Close is a text button, a
+plain `UiButton`. On a touch screen it keeps its size and takes a larger
+target around it. Its `glyph` and `bare` props are retired and ignored; the
+dialogs PR #2076 owns still pass them.
 `UiSearchField` takes `v-model`, a required `label` (the input's
 accessible name), `placeholder`, `size` and `tag` (`div`, given
 `role="search"` by the site, or `label`); attributes and classes go to the

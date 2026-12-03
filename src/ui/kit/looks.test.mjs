@@ -253,10 +253,6 @@ const NOT_A_MAIN_ACTION = {
   'src/ui/styles/stories.css': [
     '#gev-stories .fh-filter b { background: var(--accent) }', // the count of filters on, a badge
   ],
-  'src/ui/views/panels/Omnibar.vue': [
-    // The spotlight pill's clear button under the pointer: a hover.
-    '.omnibar-spotlight-pill__clear:hover { background: #36dcff }',
-  ],
 };
 const NOT_THE_SELECTED_LOOK = {
   'src/ui/styles/cockpit.css': [

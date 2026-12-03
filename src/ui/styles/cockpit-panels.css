@@ -194,28 +194,10 @@
   border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 
-/* Compact action pair in the radar header and the orbital summary. */
+/* Compact action pair in the radar header and the orbital summary: the
+   kit's icon buttons, closer together. */
 :is(.cockpit-radar-header, .cockpit-orbital-summary) .cockpit-card-actions {
   gap: 4px;
-}
-:is(.cockpit-radar-header, .cockpit-orbital-summary)
-  .cockpit-card-actions
-  > button {
-  inline-size: 24px;
-}
-
-.cockpit-card-actions button {
-  border-color: rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(224, 236, 242, 0.82);
-}
-
-.cockpit-card-actions button:hover,
-.cockpit-card-actions button:focus-visible {
-  border-color: rgba(0, 212, 255, 0.45);
-  background: rgba(0, 212, 255, 0.1);
-  color: #fff;
 }
 
 /* Rows and tiles inside: the card style used in Context and Visual. */

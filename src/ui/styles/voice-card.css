@@ -90,26 +90,9 @@
   color: #ffc46b;
 }
 
-/* A UiCloseButton (close-button.css). */
+/* The kit's close (UiCloseButton), at the end of the card's header. */
 .gev-voice-card-dismiss {
   margin-inline-start: auto;
-  width: 1.1rem;
-  height: 1.1rem;
-  color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(54, 220, 255, 0.24);
-  border-radius: 0.2rem;
-  font-size: 0.72rem;
-  line-height: 1;
-  transition:
-    color var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.gev-voice-card-dismiss:hover,
-.gev-voice-card-dismiss:focus-visible {
-  color: var(--text-primary);
-  border-color: rgba(54, 220, 255, 0.6);
 }
 
 .gev-voice-card-caption {
@@ -456,7 +439,10 @@ body.recording-mode .gev-pointer-reticle {
 }
 #gev-voice-control
   .gev-voice-panel
-  :is(.gev-voice-panel-header button, input[type='number']) {
+  :is(
+    .gev-voice-panel-header button:not(.ui-button--icon),
+    input[type='number']
+  ) {
   min-height: 2rem;
   box-sizing: border-box;
   color: var(--text-primary);
@@ -465,7 +451,10 @@ body.recording-mode .gev-pointer-reticle {
   border-radius: 0.3rem;
   font: inherit;
 }
-#gev-voice-control .gev-voice-panel .gev-voice-panel-header button {
+#gev-voice-control
+  .gev-voice-panel
+  .gev-voice-panel-header
+  button:not(.ui-button--icon) {
   padding: 0 0.6rem;
   color: var(--text-secondary);
   font-family: var(--font-mono);
@@ -474,12 +463,9 @@ body.recording-mode .gev-pointer-reticle {
   line-height: 1;
   cursor: pointer;
 }
-#gev-voice-control #gev-voice-settings-close {
-  width: 2rem;
-  padding: 0;
-  font-size: 1rem;
-}
-#gev-voice-control .gev-voice-panel-header button:hover {
+#gev-voice-control
+  .gev-voice-panel-header
+  button:not(.ui-button--icon):hover {
   color: var(--text-primary);
   border-color: var(--voice-panel-accent, var(--accent));
 }
@@ -590,16 +576,16 @@ body.recording-mode .gev-pointer-reticle {
   #gev-voice-control
     .gev-voice-panel
     :is(
-      .gev-voice-panel-header button,
+      .gev-voice-panel-header button:not(.ui-button--icon),
       select,
-      input[type='number'],
-      .gev-voice-card-dismiss
+      input[type='number']
     ) {
     min-height: 44px;
   }
   #gev-voice-control
     .gev-voice-panel
-    :is(.gev-voice-panel-header button, .gev-voice-card-dismiss) {
+    .gev-voice-panel-header
+    button:not(.ui-button--icon) {
     min-width: 44px;
   }
 }

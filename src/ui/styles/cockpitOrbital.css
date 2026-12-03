@@ -508,7 +508,6 @@
   :is(
     .cockpit-vision-controls,
     .cockpit-vision-controls button,
-    .cockpit-card-actions button,
     .cockpit-utility-glyph,
     #cockpit-brief-auto
   ) {

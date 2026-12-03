@@ -1,0 +1,72 @@
+/* The one panel header (UiPanelHeader): every side panel, floating panel and
+   cockpit card has it, so they share a height, a title style, one button
+   size and one order:
+     title · badge · rule · the panel's own actions · placement · collapse · close
+   Its buttons are the kit's small square glyph button (24px, 6px corners:
+   button-size.css; UiButton variant="icon", UiPanelEdge, UiCollapseButton,
+   UiCloseButton), the size that sits in a 32px title bar with the 20px and
+   24px controls of the rows below. No other stylesheet sizes or boxes them
+   (src/ui/kit/headers.test.mjs); a feature rule places the header (sticky,
+   margins) and may colour its title. */
+.ui-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--button-height-regular);
+  margin-bottom: 14px;
+  padding: 0 4px;
+}
+
+/* A panel title's type, which a card's setting label wears too. */
+.panel-title {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 3px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* A title never pushes the buttons out of the bar: one that does not fit
+   ends in an ellipsis. */
+.ui-panel-header > .panel-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The rule between the title and the buttons takes the room left. */
+.panel-divider {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, var(--glass-border), transparent);
+}
+
+.ui-panel-header > button {
+  flex: none;
+}
+
+/* A header button that holds a state (search open, Context expanded) wears
+   the selected look (selected.css), as the placement switch does. */
+.ui-panel-header .ui-button--icon.ui-button--pressed:not(:disabled) {
+  color: var(--selected-text);
+  background: var(--selected-fill);
+  border-color: var(--selected-border);
+}
+
+/* The placement switch's glyph turns a quarter while the panels sit over the
+   rail, at the screen edge, so the button shows which mode it is in. */
+.ui-panel-edge .material-symbols-outlined {
+  transition: transform 160ms ease;
+}
+
+.ui-panel-edge[aria-pressed='true'] .material-symbols-outlined {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-panel-edge .material-symbols-outlined {
+    transition: none;
+  }
+}

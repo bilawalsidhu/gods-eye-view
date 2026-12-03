@@ -172,11 +172,11 @@ const rangeAction = computed(() =>
     <header class="cockpit-card-header cockpit-radar-header">
       <span class="cockpit-card-kicker">{{ t('Bridge radar') }}</span>
       <nav ref="navRow" class="cockpit-card-actions" tabindex="-1" :aria-label="t('Step between vessels')">
-        <UiButton ref="previousButton" :label="t('Previous')" :title="radar?.navigation?.previous" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
-          <UiIcon name="skip_previous" :size="null" />
+        <UiButton variant="icon" ref="previousButton" :label="t('Previous')" :title="radar?.navigation?.previous" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
+          <UiIcon name="skip_previous" :size="16" />
         </UiButton>
-        <UiButton ref="nextButton" :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
-          <UiIcon name="skip_next" :size="null" />
+        <UiButton variant="icon" ref="nextButton" :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
+          <UiIcon name="skip_next" :size="16" />
         </UiButton>
       </nav>
     </header>
