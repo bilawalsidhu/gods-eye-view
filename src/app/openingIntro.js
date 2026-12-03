@@ -324,7 +324,6 @@ export function playOpeningIntro({
   }
 
   const flight = openingFlight({ target, farHeight });
-  // The view it ends at loads while the globe turns there.
   camera.preloadView?.(poseView(target));
   const start = win.performance.now();
   const step = () => {

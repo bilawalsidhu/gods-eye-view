@@ -81,6 +81,60 @@ export function baseImageryProvider(viewer) {
   return null;
 }
 
+/**
+ * The level of `base`'s tiles Cesium drapes on `globe` over `terrain`
+ * where a CSS pixel covers `metresPerPixel` (`imageryLevelForView`).
+ */
+export function baseImageryLevel(
+  base,
+  globe,
+  terrain,
+  { metresPerPixel, latitudeDeg },
+) {
+  return imageryLevelForView(base.tilingScheme, {
+    metresPerPixel,
+    latitudeDeg,
+    geographic:
+      base.tilingScheme.projection instanceof Cesium.GeographicProjection,
+    tileWidthPx: base.tileWidth,
+    minimumLevel: base.minimumLevel,
+    maximumLevel: base.maximumLevel,
+    maximumScreenSpaceError: globe?.maximumScreenSpaceError,
+    terrainLevelErrorM:
+      typeof terrain?.getLevelMaximumGeometricError === 'function'
+        ? (level) => terrain.getLevelMaximumGeometricError(level)
+        : undefined,
+  });
+}
+
+/**
+ * Ask `ask(request)` for a tile at the lowest priority: Cesium's scheduler
+ * declines it while its server's slots are taken (shared with the globe's
+ * own tile requests, throttleByServer) or the scheduler is full, and as the
+ * lowest priority it is the first dropped from its queue, never a tile the
+ * screen asked for.
+ * @param {(request: object) => Promise<any>|undefined} ask
+ * @param {number} type Cesium `RequestType`.
+ * @returns {{request: object, promise: Promise<any>}|undefined|null} The
+ *   request and its promise once issued; undefined when declined, to ask
+ *   again later; null when `ask` threw.
+ */
+export function askLowest(ask, type) {
+  const request = new Cesium.Request({
+    throttle: true,
+    throttleByServer: true,
+    priority: Number.MAX_VALUE,
+    type,
+  });
+  let promise;
+  try {
+    promise = ask(request);
+  } catch {
+    return null;
+  }
+  return promise ? { request, promise: Promise.resolve(promise) } : undefined;
+}
+
 /** Great-circle distance, m, and initial bearing, degrees, between points. */
 function groundMove(from, to) {
   const lat1 = toRadians(from.lat);
@@ -239,20 +293,9 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
       const canvas = scene.canvas;
       const heightPx = canvas?.clientHeight || canvas?.height;
       const terrain = viewer.terrainProvider ?? globe.terrainProvider;
-      const level = imageryLevelForView(base.tilingScheme, {
+      const level = baseImageryLevel(base, globe, terrain, {
         metresPerPixel: (altitudeM * 2 * Math.tan(fovy / 2)) / heightPx,
         latitudeDeg: toDegrees(cartographic.latitude),
-        geographic:
-          base.tilingScheme.projection instanceof Cesium.GeographicProjection,
-        tileWidthPx: base.tileWidth,
-        minimumLevel: base.minimumLevel,
-        maximumLevel: base.maximumLevel,
-        maximumScreenSpaceError: globe.maximumScreenSpaceError,
-        terrainLevelErrorM:
-          typeof terrain?.getLevelMaximumGeometricError === 'function'
-            ? (terrainLevel) =>
-                terrain.getLevelMaximumGeometricError(terrainLevel)
-            : undefined,
       });
       if (level === null) return 0;
       const R = ORBITAL_EARTH_RADIUS_M;
@@ -277,33 +320,14 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
       );
       let asked = 0;
       for (const tile of tiles) {
-        let promise;
-        let request;
-        try {
-          // The tiles on screen keep their slots: Cesium's scheduler
-          // declines this request while the imagery server's slots are
-          // taken (shared with the globe's own tile requests,
-          // throttleByServer) or the scheduler is full, and at the lowest
-          // priority it is the first dropped from the priority heap, never
-          // one the screen asked for.
-          promise = base.requestImage(
-            tile.x,
-            tile.y,
-            tile.level,
-            (request = new Cesium.Request({
-              throttle: true,
-              throttleByServer: true,
-              priority: Number.MAX_VALUE,
-              type: Cesium.RequestType.IMAGERY,
-            })),
-          );
-        } catch {
-          continue;
-        }
-        // A provider that declines now (throttled) is asked again later.
-        if (!promise) continue;
+        const tileRequest = askLowest(
+          (request) => base.requestImage(tile.x, tile.y, tile.level, request),
+          Cesium.RequestType.IMAGERY,
+        );
+        if (!tileRequest) continue;
+        const { request, promise } = tileRequest;
         pending.add(request);
-        Promise.resolve(promise).then(
+        promise.then(
           () => pending.delete(request),
           (error) => {
             pending.delete(request);

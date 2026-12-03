@@ -48,9 +48,9 @@ export function straightRoute(from, to) {
 }
 
 /**
- * The view pose `pose` shows (`{lon, lat}` degrees, `height` metres, angles
- * radians; omitted ones look straight down, north up), as the camera's
- * `setView` and `preloadView` take it.
+ * A pose (`{lon, lat}` degrees, `height` metres, angles radians; omitted
+ * angles look straight down, north up) as the `setView` spec the camera's
+ * `setView` and `preloadView` take.
  */
 export function poseView({
   lon,

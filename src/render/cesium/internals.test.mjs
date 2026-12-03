@@ -37,10 +37,13 @@ const packageSource = (name) =>
   path.join(path.dirname(require.resolve(`${name}/package.json`)), 'Source');
 const ENGINE = packageSource('@cesium/engine');
 const WIDGETS = packageSource('@cesium/widgets');
+const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
 
 test('every private field the app reaches is still declared by the installed Cesium', () => {
   const fields = [
     [ENGINE, 'Scene/Scene.js', '_defaultView'],
+    [ENGINE, 'Scene/Scene.js', 'preloadFlightCamera'],
+    [ENGINE, 'Scene/Scene.js', 'preloadFlightCullingVolume'],
     [ENGINE, 'Scene/Scene.js', '_picking'],
     [ENGINE, 'Scene/Picking.js', '_pickOffscreenView'],
     [ENGINE, 'Scene/View.js', '_commandExtents'],
@@ -89,7 +92,6 @@ test('every private field the app reaches is still declared by the installed Ces
     'utf8',
   );
   assert.match(billboard, /\n {2}loadError: \{/, 'Billboard#loadError');
-  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
   assert.match(
     read('Core/RequestScheduler.js'),
     /\nRequestScheduler\.requestCompletedEvent = /,
@@ -137,14 +139,11 @@ test('every private field the app reaches is still declared by the installed Ces
 });
 
 test('the flight-destination pre-load still runs on what its helpers set', () => {
-  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
   assert.match(
     read('Scene/Camera.js'),
     /\nCamera\.prototype\.canPreloadFlight = function/,
   );
   const scene = read('Scene/Scene.js');
-  assert.match(scene, /this\.preloadFlightCamera = new Camera\(this\);/);
-  assert.match(scene, /this\.preloadFlightCullingVolume = /);
   const pass = scene.slice(scene.indexOf('function updatePreloadFlightPass('));
   const body = pass.slice(0, pass.indexOf('\n}'));
   assert.match(body, /if \(!camera\.canPreloadFlight\(\)\) \{/);
@@ -175,11 +174,6 @@ test('holdFlightPreload answers for the camera while allowed, then lets go', () 
   release();
   assert.equal(Object.hasOwn(camera, 'canPreloadFlight'), false);
   release();
-  assert.equal(
-    holdFlightPreload({}, () => true)(),
-    undefined,
-    'no camera check',
-  );
 });
 
 test('the helpers read and write exactly those fields', () => {

@@ -241,6 +241,15 @@ test('the landing loads while the camera flies there, until the jump ends', () =
   }
 });
 
+test("the landing's ground height goes with its pre-load", () => {
+  const { renderer, viewer, win } = harness(MOSCOW);
+  const calls = [];
+  renderer.camera.preloadView = (view, options) => calls.push(options);
+  startGlobeJump(viewer, { ...NEW_YORK, groundHeightM: 2240 }, { win });
+  renderer.camera.cancelFlight();
+  assert.deepEqual(calls[0], { groundHeightM: 2240 });
+});
+
 test('another camera command stops the jump where it is', () => {
   const { renderer, viewer, win } = harness(MOSCOW);
   const calls = [];

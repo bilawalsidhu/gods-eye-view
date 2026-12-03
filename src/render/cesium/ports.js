@@ -94,7 +94,7 @@ export function cesiumCapabilities(scene, only) {
     'setDrawn',
     'followFrame',
     'pointVisibility',
-    // Its flight-destination pass, and imagery asked ahead (`viewPreload.js`).
+    // Cesium's flight-destination pass, plus base imagery and terrain asked ahead (`viewPreload.js`).
     'viewPreload',
     // Cesium's AUTODETECT tracking frame (`follow.js`).
     'followAutodetect',

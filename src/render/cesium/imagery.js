@@ -292,9 +292,8 @@ export function hookProvider(provider, spec, ctx) {
   const limit =
     spec.maxConcurrentRequests > 0 ? spec.maxConcurrentRequests : Infinity;
   let inFlight = 0;
-  async function fetchVia(tile) {
+  async function fetchVia(tile, controller = new AbortController()) {
     const url = xyzTileUrl(spec, provider.tilingScheme, tile);
-    const controller = new AbortController();
     ctx.signals.add(controller);
     try {
       for (;;) {
@@ -333,6 +332,20 @@ export function hookProvider(provider, spec, ctx) {
     }
   }
 
+  /**
+   * A throttled request (a pre-load's or look-ahead's; Cesium's own imagery
+   * requests are not throttled) waits in Cesium's scheduler as Cesium's own
+   * fetches do: it starts when the server has a slot, and cancelling it
+   * aborts the fetch. Undefined when the scheduler declines it.
+   */
+  function scheduled(tile, request) {
+    const controller = new AbortController();
+    request.url = xyzTileUrl(spec, provider.tilingScheme, tile);
+    request.requestFunction = () => fetchVia(tile, controller);
+    request.cancelFunction = () => controller.abort();
+    return Cesium.RequestScheduler.request(request);
+  }
+
   return withTileRequestHook(provider, {
     requestImage({ x, y, level, request }, ask) {
       const tile = { x, y, level };
@@ -345,7 +358,11 @@ export function hookProvider(provider, spec, ctx) {
           return undefined;
         }
         waitsOnBudget = false;
-        const started = spec.fetchTile ? fetchVia(tile) : guarded(ask);
+        const started = !spec.fetchTile
+          ? guarded(ask)
+          : request?.throttle
+            ? scheduled(tile, request)
+            : fetchVia(tile);
         if (!started) {
           // Cesium's own request limits deferred it: one later frame asks
           // again.

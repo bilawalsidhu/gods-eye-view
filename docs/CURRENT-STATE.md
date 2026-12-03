@@ -4539,11 +4539,10 @@ under the camera in longitude and latitude, as in the opening, so north stays
 up, over the poles too. Once the turn ends, the camera closes in, turning to
 the landing angles as the opening does. While it flies, the landing loads
 ahead (the camera port's `preloadView`, `src/render/cesium/viewPreload.js`):
-Cesium's flight-destination pass on the photoreal tiles, and the base imagery
-and terrain tiles around the landing's centre, asked at the lowest priority.
-Nearer
-places, reduced motion, or a camera or landing at or below the ellipsoid keep
-the renderer's flight. A press, touch or wheel on the map,
+Cesium's flight-destination pass on the photoreal tiles or, on a base map,
+the map and terrain tiles around the landing, asked at the lowest priority.
+Nearer places, reduced motion, or a camera or landing at or below the
+ellipsoid keep the renderer's flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own
 camera stops the jump where it is. The jump continues when the renderer lifts
 the eye off the ground. During a jump, orbits (including the O key's orbit)

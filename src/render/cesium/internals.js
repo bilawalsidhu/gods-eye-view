@@ -204,23 +204,19 @@ export function cameraFlightActive(camera) {
 
 /**
  * Aim Cesium's flight-destination pre-load at `view` (a Cesium `setView`
- * spec), seen through a copy of `frustum`. Each frame the scene, while its
- * camera's `canPreloadFlight()` holds, runs 3D tilesets once more from
- * `scene.preloadFlightCamera` within `scene.preloadFlightCullingVolume`,
- * requesting what they would draw there (Scene's
- * `updatePreloadFlightPass`); Cesium's own `flyTo` sets both to its
- * destination. Both are marked private.
- * @param {object} scene Cesium Scene.
- * @param {object} frustum The camera's frustum, which the pre-load sees by.
- * @param {object} view Cesium `setView` options.
+ * spec), seen through a copy of `frustum`. Sets the scene's private
+ * `preloadFlightCamera` and `preloadFlightCullingVolume`, from which 3D
+ * tilesets request tiles each frame while the camera's `canPreloadFlight()` holds.
+ * @param {object} scene
+ * @param {object} frustum
+ * @param {object} view
  * @returns {object|null} The pre-load camera, now at `view`; null when the
  *   scene has none.
  */
 export function aimFlightPreload(scene, frustum, view) {
   const preload = scene?.preloadFlightCamera;
   if (typeof preload?.setView !== 'function') return null;
-  if (typeof frustum?.clone === 'function' && preload.frustum)
-    frustum.clone(preload.frustum);
+  if (typeof frustum?.clone === 'function') frustum.clone(preload.frustum);
   preload.setView(view);
   scene.preloadFlightCullingVolume = preload.frustum.computeCullingVolume(
     preload.positionWC,
@@ -240,17 +236,13 @@ export function aimFlightPreload(scene, frustum, view) {
  * @returns {() => void}
  */
 export function holdFlightPreload(camera, allowed) {
-  if (typeof camera?.canPreloadFlight !== 'function') return () => {};
-  const own = Object.getOwnPropertyDescriptor(camera, 'canPreloadFlight');
   const base = camera.canPreloadFlight;
   const check = function () {
     return allowed() || base.call(this);
   };
   camera.canPreloadFlight = check;
   return () => {
-    if (camera.canPreloadFlight !== check) return;
-    if (own) Object.defineProperty(camera, 'canPreloadFlight', own);
-    else delete camera.canPreloadFlight;
+    if (camera.canPreloadFlight === check) delete camera.canPreloadFlight;
   };
 }
 

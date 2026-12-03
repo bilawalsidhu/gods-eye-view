@@ -185,7 +185,7 @@ export type Capability =
   | 'occlusionTest'
   /** Conservative camera visibility of a point set (`camera.visiblePoints`). */
   | 'pointVisibility'
-  /** Loading ahead what a view the camera heads to shows (`camera.preloadView`). */
+  /** Loading what a view will show before the camera gets there (`camera.preloadView`). */
   | 'viewPreload'
   /** Outward user zooms that keep the Earth framed (`controls.keepEarthFramed`). */
   | 'keepEarthFramed'

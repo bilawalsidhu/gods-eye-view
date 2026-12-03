@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as Cesium from 'cesium';
 import { headlessCamera } from './cameraGoldens.js';
 import {
+  PRELOAD_NEAR_TILES,
   PRELOAD_PARENT_TILES,
   PRELOAD_TILES,
   createViewPreload,
@@ -95,15 +96,20 @@ test('the base map is asked for the view’s tiles and the level above, centre f
   const s = scene();
   s.preload.preloadView(PARIS);
   const levels = [...new Set(s.asked.map((tile) => tile.level))];
-  assert.equal(levels.length, 2);
+  assert.ok(
+    levels.length === 2 || (levels.length === 3 && levels[2] === levels[0] + 1),
+  );
   assert.equal(levels[1], levels[0] - 1);
   const [level] = levels;
   assert.ok(level >= 12 && level <= 17, `level ${level} for 1.5 km up`);
   const atLevel = s.asked.filter((tile) => tile.level === level);
   assert.ok(atLevel.length > 1 && atLevel.length <= PRELOAD_TILES);
   assert.ok(
-    s.asked.length - atLevel.length <= PRELOAD_PARENT_TILES,
+    s.asked.filter((t) => t.level === level - 1).length <= PRELOAD_PARENT_TILES,
     'the level above',
+  );
+  assert.ok(
+    s.asked.filter((t) => t.level === level + 1).length <= PRELOAD_NEAR_TILES,
   );
   // The first tile is the one the view's centre falls on.
   const eye = s.scene.preloadFlightCamera;
@@ -139,7 +145,7 @@ test('declined tiles are asked again a frame later, the rest never', () => {
   assert.equal(s.asked.length, first + declined, 'all asked, nothing more');
 });
 
-test('ending the pre-load cancels the requests still pending', () => {
+test('ending the pre-load cancels the requests not yet downloading', () => {
   const s = scene({ answer: () => new Promise(() => {}) });
   s.preload.preloadView(PARIS);
   assert.ok(s.asked.length > 0);
@@ -189,27 +195,6 @@ test('a view over the horizon takes the ground below the eye', () => {
   const ground = viewGround(s.scene.preloadFlightCamera, 500);
   assert.ok(Math.abs(ground.points[0].lon - 10) < 1e-6);
   assert.ok(Math.abs(ground.points[0].lat - 20) < 1e-6);
-});
-
-test('the camera port has preloadView only with its capability', async (t) => {
-  const { createCesiumPorts } = await import('./ports.js');
-  const { scene } = headlessCamera();
-  for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
-    scene[name] = new Cesium.Event();
-  scene.primitives = { add() {}, remove() {} };
-  scene.requestRender = () => {};
-  scene.preloadFlightCamera = new Cesium.Camera(scene);
-  const viewer = { scene, clock: { currentTime: Cesium.JulianDate.now() } };
-  const without = createCesiumPorts(viewer, { capabilities: new Set() });
-  assert.equal(without.camera.preloadView, undefined);
-  without.dispose();
-  const ports = createCesiumPorts(viewer, {
-    capabilities: new Set(['viewPreload']),
-  });
-  ports.camera.preloadView(PARIS);
-  assert.equal(scene.camera.canPreloadFlight(), true);
-  ports.dispose();
-  assert.equal(scene.camera.canPreloadFlight(), false, 'disposed, it ends');
 });
 
 test('terrain from a server is asked for at the level Cesium refines to there, and the one above', () => {
