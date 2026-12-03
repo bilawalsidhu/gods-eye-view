@@ -2,8 +2,6 @@
 
 ## [Unreleased]
 
-- Trams and trains run with their pantographs raised, and trolleybuses with
-  their poles up; every model drew them folded (samehkhamis).
 - An aircraft rolling along a sloping runway or taxiway rises and falls with
   it smoothly; its model stepped by up to a metre every 50 m (samehkhamis).
 - At a past time an aircraft landing where its altitude reads low is drawn
