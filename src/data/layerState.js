@@ -39,6 +39,8 @@ export const LAYER_RESTORE_ORIGINS = Object.freeze({
   share: 'share-restore',
   local: 'local-restore',
 });
+/** Non-explicit origin for Smart Layers automatic enables and retires. */
+export const SMART_LAYER_ORIGIN = 'smart';
 
 const RADIO_FILTER_CODES = Object.freeze({
   all: 'a',

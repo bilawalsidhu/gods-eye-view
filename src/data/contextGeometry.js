@@ -6,6 +6,7 @@ import {
   magnitude,
   scale,
   sub,
+  unitVector,
 } from '../geo/vector.js';
 import { EARTH_RADIUS_KM, greatCircleKm, isGeoPoint } from '../geoDistance.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
@@ -15,17 +16,6 @@ import { horizonFrom } from '../geo/horizon.js';
 export const CONTEXT_AREA = Symbol('Context area');
 export const CONTEXT_LINES = Symbol('Context lines');
 export const CONTEXT_FEATURE = Symbol('Context feature');
-
-/** A point on the unit sphere, for comparing distances with one dot product. */
-export function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
-  const phi = (lat * Math.PI) / 180;
-  const lambda = (lon * Math.PI) / 180;
-  const cosPhi = Math.cos(phi);
-  out.x = cosPhi * Math.cos(lambda);
-  out.y = cosPhi * Math.sin(lambda);
-  out.z = Math.sin(phi);
-  return out;
-}
 
 const finitePoint = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
 

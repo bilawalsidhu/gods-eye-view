@@ -8,6 +8,7 @@ import {
 import { cockpitSubjectProviders } from '../cockpitSubjectProviders.js';
 import {
   AWARENESS_MAX_FLIGHT_SEARCH_RADIUS_M,
+  AWARENESS_RADIUS_M,
   aircraftClassMatches,
   formatAwarenessLabel,
 } from '../data/militaryAwarenessEngine.js';
@@ -54,6 +55,7 @@ export class CockpitCoordinator {
       satellitesLayer,
       militaryInstallationsLayer,
       isTr3b,
+      isMilitaryIcao,
       toggleTr3b,
       militaryAwarenessLayer,
       cachedGroundFloor,
@@ -82,9 +84,12 @@ export class CockpitCoordinator {
         satellitesLayer,
         militaryInstallationsLayer,
         isTr3b,
+        isMilitaryIcao,
         toggleTr3b,
         militaryAwarenessLayer,
         formatAwarenessLabel,
+        // The Contact card's airline list reads the awareness window.
+        AWARENESS_RADIUS_M,
         cachedGroundFloor,
         cachedMeshFloor,
         GROUND_FLOOR_LIFT_M,
@@ -164,6 +169,11 @@ export class CockpitCoordinator {
     if (cockpitStore) {
       const owner = cockpitStore.connect({
         toggleTr3b: () => this.cockpitView.toggleTrackedTr3b(),
+        rideOrbitalSatellite: (id) => this.cockpitView.rideOrbitalSatellite(id),
+        navigateBridge: (direction) =>
+          this.cockpitView.navigateBridge(direction),
+        rideAirline: (flightId) =>
+          this.cockpitView.navigateContext(1, { origin: 'user', flightId }),
         enter: (subject) => this.cockpitView.enter({ subject }),
       });
       this._detachCardActions = () => cockpitStore.detach(owner);

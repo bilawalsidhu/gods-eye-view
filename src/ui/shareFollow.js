@@ -6,7 +6,7 @@ import {
   framePoint,
   frameVector,
   inverseFramePoint,
-  inverseFrameVector,
+  anglesAt,
   isIdentity,
   offsetFromHeadingPitchRange,
 } from '../geo/frames.js';
@@ -91,32 +91,6 @@ function lookingAtOrigin(frame, offset) {
     position: framePoint(frame, offset),
     direction: frameVector(frame, direction),
     up: frameVector(frame, up),
-  };
-}
-
-/**
- * The heading, pitch and roll that turn the east-north-up frame at
- * `position` onto `direction` and `up`, exactly: straight down included,
- * where a renderer reading angles off a direction rounds the roll away.
- */
-function anglesAt(position, direction, up) {
-  const enu = eastNorthUp(position);
-  const d = inverseFrameVector(enu, direction);
-  const u = inverseFrameVector(enu, up);
-  // From both components: near straight down `asin` would lose precision.
-  const pitch = Math.atan2(d.z, Math.hypot(d.x, d.y));
-  // Straight up or down, any heading will do: the roll takes the rest.
-  const a = Math.abs(d.x) + Math.abs(d.y) > 0 ? Math.atan2(d.y, d.x) : 0;
-  const across = vec(-Math.sin(a), Math.cos(a), 0);
-  const lifted = vec(
-    Math.cos(a) * -Math.sin(pitch),
-    Math.sin(a) * -Math.sin(pitch),
-    Math.cos(pitch),
-  );
-  return {
-    heading: Math.PI / 2 - a,
-    pitch,
-    roll: Math.atan2(-dot(u, across), dot(u, lifted)),
   };
 }
 
