@@ -60,8 +60,8 @@ test('detection labels carry the operator vocabulary within the field width', ()
   assert.equal(klass, 'STREETCAR TTC');
   assert.ok(klass.length <= 20, 'fits the detection class field');
   assert.equal(transitDetectionClass('tram', hsl()), 'TRAM HSL');
-  // Ambient metric emits abnormal states only (silence while en route,
-  // HOLD when waiting/stopped, STALE when fix is stale).
+  // Ambient metric emits stale state only (silence while en route or stopped
+  // at a normal stop/signal, STALE when fix is stale).
   assert.equal(
     transitDetectionMetric(
       { sample: { latestReportAgeMs: 0, phase: 'playing', motion: 'moving' } },
@@ -78,7 +78,7 @@ test('detection labels carry the operator vocabulary within the field width', ()
       0,
       ttc(),
     ),
-    'HOLD',
+    '',
   );
   assert.equal(
     transitDetectionMetric(

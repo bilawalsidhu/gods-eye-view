@@ -364,7 +364,11 @@ test("a vessel's size follows its range on the aircraft icons' range and recedes
     { ...row(minuteFixes), type: 'Cargo', speed: 20 },
   ]);
   const set = icons();
-  assert.deepEqual(set.spec.recede, {}, "the renderer's own recession");
+  assert.deepEqual(
+    set.spec.recede,
+    { shrinkFromM: 1_000_000, shrinkPower: 0.35, shrinkFloor: 0.75 },
+    "the renderer's own recession with gentle orbital height shrink",
+  );
   const curve = set.items.get('111').scaleByDistance;
   // Vessels recede to small pips by continental range, below the 10 px
   // airliners, so the globe stays calm (HAL-1199).

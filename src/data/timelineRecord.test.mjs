@@ -4,6 +4,8 @@ import { toCartographicRadians } from '../geo/ellipsoid.js';
 import { mergeAircraftTimelineFixes } from './timelineHistory.js';
 import {
   createTimelineRecords,
+  fixesToFloor,
+  floorTimelineFixes,
   RECORDS_PASS_MS,
   settleTimelineRecord,
   timelineStateAt,
@@ -196,4 +198,127 @@ test('the next snapshot is read over what the last one said, not over the time s
   assert.equal(unsettleTimelineRecord(state, 'a'), false, 'shown in the air');
   assert.deepEqual(record, { ...said, wasAirborne: true });
   assert.equal(unsettleTimelineRecord(state, 'b'), null);
+});
+
+/** A field 630 m up whose pressure that day reads 600 m: the last fixes in the
+ *  air report themselves below it. */
+const RUNWAY_M = 630;
+const STANDS_M = 3;
+const groundAt = (height) => {
+  const warmed = [];
+  return {
+    warmed,
+    cachedGroundFloor: () => height.m,
+    floorAltitudeM: (altM, groundM, liftM) =>
+      altM === null ? groundM + liftM : Math.max(altM, groundM + liftM),
+    warmGroundFloor: (points) => warmed.push(...points),
+  };
+};
+const heights = (history) =>
+  history.map((e) => Math.round(toCartographicRadians(e.position).height));
+
+test('a fix in the air whose pressure altitude is below the ground stands on it, and those above it stay', () => {
+  const history = landed(90).state._positionHistory.get('a');
+  assert.deepEqual(heights(history), [1_600, 1_100, 620, 600, 600]);
+  const ground = groundAt({ m: RUNWAY_M });
+  assert.equal(floorTimelineFixes(history, 90_000, ground, STANDS_M), true);
+  // 160 s is past what is raised ahead of the time shown.
+  assert.deepEqual(heights(history), [1_600, 1_100, 633, 633, 600]);
+  assert.equal(floorTimelineFixes(history, 90_000, ground, STANDS_M), false);
+});
+
+test('ground not known yet is asked for once, and stands the fixes when it comes', () => {
+  const history = landed(105).state._positionHistory.get('a');
+  const height = { m: null };
+  const ground = groundAt(height);
+  assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), false);
+  assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), false);
+  assert.deepEqual(
+    ground.warmed.map((e) => e.epochMs),
+    [100_000, 110_000, 160_000],
+  );
+  height.m = RUNWAY_M;
+  assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), true);
+  assert.deepEqual(heights(history).slice(2), [633, 633, 633]);
+  // Read lower, only the fixes it has not reached move: it never drops.
+  height.m = RUNWAY_M - 5;
+  assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), true);
+  assert.deepEqual(heights(history).slice(2), [633, 633, 628]);
+  // Read higher, all of them do: it is never left underground.
+  height.m = RUNWAY_M + 5;
+  assert.equal(floorTimelineFixes(history, 105_000, ground, STANDS_M), true);
+  assert.deepEqual(heights(history).slice(2), [638, 638, 638]);
+});
+
+test('ground first read too low still raises the two fixes it is drawn between when read better', () => {
+  const fixes = [fix(0, 620, false, 60), fix(10, 620, false, 60)];
+  const history = landed(5, fixes).state._positionHistory.get('a');
+  const height = { m: FIELD_M };
+  const ground = groundAt(height);
+  assert.equal(floorTimelineFixes(history, 5_000, ground, STANDS_M), false);
+  height.m = RUNWAY_M;
+  assert.equal(floorTimelineFixes(history, 5_000, ground, STANDS_M), true);
+  assert.deepEqual(heights(history).slice(0, 2), [633, 633]);
+});
+
+test('both fixes it is drawn between are raised, however far apart', () => {
+  const fixes = [fix(0, 600, false, 60), fix(120, 600, false, 60)];
+  const history = landed(30, fixes).state._positionHistory.get('a');
+  assert.equal(fixesToFloor(history, 30_000).length, 2);
+  floorTimelineFixes(history, 30_000, groundAt({ m: RUNWAY_M }), STANDS_M);
+  assert.deepEqual(heights(history).slice(0, 2), [633, 633]);
+});
+
+test('the ground is read for the fixes from the time shown to a minute on', () => {
+  const history = landed(60).state._positionHistory.get('a');
+  assert.deepEqual(
+    fixesToFloor(history, 60_000).map((e) => e.epochMs),
+    [50_000, 100_000, 110_000],
+  );
+});
+
+test('the next snapshot over a raised landing leaves it and its trail on the ground', () => {
+  const { state, record } = landed(105);
+  state._trackedIcao = 'a';
+  const merge = (fixes) =>
+    mergeAircraftTimelineFixes(
+      state._positionHistory.get('a'),
+      { baroAltitudeM: FIELD_M, fixes },
+      record,
+      record.velocity,
+      160_000,
+      { geoidHeight: () => 0 },
+    );
+  state._trailFixes = state._positionHistory.get('a').map((entry) => ({
+    timeMs: entry.epochMs,
+    onGround: entry.onGround,
+    position: { ...entry.position },
+  }));
+  const records = createTimelineRecords({
+    state,
+    parts: {
+      rendering: { _standsAtM: () => STANDS_M },
+      icons: { _planIcon() {} },
+      tracking: { _refreshTrailDisplay: () => state.log.push('trail') },
+    },
+    followsClock: () => true,
+    write,
+    ground: groundAt({ m: RUNWAY_M }),
+  });
+  assert.equal(records.floors('a'), true);
+  assert.equal(records.floors('b'), false);
+  records.floor('a');
+  assert.deepEqual(state.log, ['trail']);
+  // In the air it is raised with the fix it is of; on the ground it has its own.
+  assert.equal(heights(state._trailFixes)[2], 633);
+  assert.equal(heights(state._trailFixes)[3], 600);
+  // The seam, the newest fix held, is made again from the new run.
+  const more = [...LANDING, fix(165, FIELD_M, true, 5)];
+  state._positionHistory.set('a', merge(more));
+  assert.equal(heights(state._positionHistory.get('a'))[4], 600);
+  records.floor('a');
+  assert.deepEqual(
+    heights(state._positionHistory.get('a')).slice(2),
+    [633, 633, 633, 633],
+  );
 });

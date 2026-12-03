@@ -501,11 +501,9 @@ export function transitDetectionMetric(
 ) {
   void mode;
   void feed;
-  // What the screen shows it doing, not the feed's `current_status`: that
-  // dates the report while the display still animates the segment before it.
-  // Calm metric: only a held or stale vehicle says anything.
+  // Calm metric: a stopped bus or tram at a signal or stop is normal city
+  // traffic, so only stale fixes append status copy beside the route number.
   const state = displayMotion(entry, nowMs).word;
-  if (state === 'WAITING' || state === 'STOPPED') return 'HOLD';
   if (state === 'NO FIX') return 'STALE';
   return '';
 }

@@ -14,7 +14,11 @@ import {
 } from '../../data/firmsIntensity.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { firmsWindowLabel } from './windowLabel.js';
-import { LOD_LEVELS, REFRESH_INTERVAL_MS } from './policy.js';
+import {
+  LOD_LEVELS,
+  REFRESH_INTERVAL_MS,
+  isFirmsOrbitalQuiet,
+} from './policy.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 
 /** Slider resolution: whole-percent positions along the log axis. */
@@ -319,6 +323,17 @@ export function createQueries({
       const pool = (layerState._detectPool ??= []);
       const fires = layerState._firesByFrp;
       const selectedFire = layerState._selectedFire;
+      // Suppress floating ambient `FIRE ... MW` text labels AND red detection
+      // brackets at orbital/Globe scale (> 3,000 km with ±5% hysteresis) where
+      // volumetric glow dots already carry fires cleanly without carpeting
+      // Africa/Siberia. Keep ambient cards synchronized when crossing the band.
+      const camHeightM = components.viewport?.cameraHeight?.();
+      const wasQuiet = layerState._orbitalQuiet === true;
+      const orbitalQuiet = isFirmsOrbitalQuiet(camHeightM, wasQuiet);
+      if (orbitalQuiet !== wasQuiet) {
+        layerState._orbitalQuiet = orbitalQuiet;
+        components.cards?.rebuildAmbientLabels?.();
+      }
       const pushFire = (fire, position, halfExtent = 0) => {
         const slot = result.length;
         const key = (fire._detKey ??= fireDetectionKey(fire));
@@ -359,9 +374,15 @@ export function createQueries({
         entry.salience = frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
         entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
         entry.cardEntryId = cardEntryId;
-        entry.skipLabel = isSelected;
+        entry.skipLabel = isSelected || orbitalQuiet;
         result.push(entry);
       };
+      if (orbitalQuiet) {
+        if (selectedFire && fires.includes(selectedFire)) {
+          pushFire(selectedFire);
+        }
+        return result;
+      }
       if (options.drawnOnly) {
         components.rendering.visitDrawnGlows(pushFire);
         return result;

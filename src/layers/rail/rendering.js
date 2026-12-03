@@ -20,6 +20,7 @@ import {
 import {
   PLACED_WAKE_MS,
   applyDisplayCourse,
+  drawnVehicle,
   playbackMoving,
   updatePlayback,
 } from '../../data/transitMovement.js';
@@ -1041,20 +1042,10 @@ export function createRendering({ state, services, parts }) {
 
   /**
    * Wheels rolling at the speed it is drawn moving at (else its reported
-   * one), doors open while it stands at a stop.
+   * one), doors open while it is drawn standing at a stop.
    */
   function vehiclePartState(item, table) {
-    const entry = item.entry;
-    const drawn = entry?.sample?.segmentSpeedMps;
-    const reported = entry?.record?.speedMps;
-    return groundVehiclePartState(table, {
-      speedMps: Number.isFinite(drawn)
-        ? drawn
-        : Number.isFinite(reported)
-          ? reported
-          : null,
-      atStop: entry?.record?.status === 'STOPPED_AT',
-    });
+    return groundVehiclePartState(table, drawnVehicle(item.entry));
   }
 
   /**
