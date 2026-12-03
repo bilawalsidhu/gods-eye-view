@@ -940,16 +940,17 @@ test('ranking 250k rows stays within a CPU budget and yields to the page', async
   // CPU time, not wall time. This file runs beside every other suite, and the
   // scan yields between slices through `setTimeout`, whose Windows floor is one
   // timer tick (~15.6 ms): the wall clock therefore measures the machine's
-  // scheduling pressure, not the ranking. The scan itself costs about a fifth
-  // of this budget on an idle machine, while a ranker that goes quadratic on
-  // 250k rows burns minutes of CPU, so the pathological implementation is still
-  // caught. (PR #10 widened the KML deadline for the same reason.)
+  // scheduling pressure, not the ranking. The scan itself costs a fifth to a
+  // third of this budget on an idle machine (140-250 ms here), while a ranker
+  // that goes quadratic on 250k rows burns minutes of CPU, so the pathological
+  // implementation is still caught. (PR #10 widened the KML deadline for the
+  // same reason.)
   const cpuStarted = process.cpuUsage();
   const started = performance.now();
   const result = await engine.query({ layers: ['local-firms'], scope: { kind: 'anywhere' }, sortBy: 'frp', limit: 1 });
   const elapsed = performance.now() - started;
-  const cpu = process.cpuUsage(cpuStarted);
-  const cpuMs = (cpu.user + cpu.system) / 1000;
+  const { user, system } = process.cpuUsage(cpuStarted);
+  const cpuMs = (user + system) / 1000;
   clearInterval(timer);
   assert.equal(result.count, 250_000);
   assert.equal(result.items[0].frp, 100_002);
