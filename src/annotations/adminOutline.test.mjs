@@ -323,3 +323,20 @@ test('the engine keeps every part on the mark, drawn at once or upgraded', async
   );
   engine.destroy();
 });
+
+test('a bundled outline says which level of unit it is', async () => {
+  // A US city geocoded from afar is its Census place: a city, not a unit
+  // of unknown level.
+  const denver = harness({
+    lat: 39.7392,
+    lng: -104.9903,
+    label: 'Denver',
+    name: 'Denver',
+    types: ['locality', 'political'],
+  });
+  const city = await denver.resolve('Denver', AUSTIN, { allowDistant: true });
+  const cityOutline = await city.resolveOutline();
+  assert.equal(cityOutline.outlineSource, 'us-census');
+  assert.equal(cityOutline.adminArea, 'Denver');
+  assert.equal(cityOutline.adminLevel, 'city');
+});

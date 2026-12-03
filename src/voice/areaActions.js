@@ -296,8 +296,13 @@ export function createVoiceAreas({
       outline.adminArea ||
       sourceAdmin.level,
     );
+    // A natural ask names the place as it is, whatever level of unit that is:
+    // San Francisco is a city, Berlin a state. Only its name can ask for one.
     const expectedAdministrativeLevel =
-      requestedLevel || primaryAdmin.level || requestedAdmin.level || '';
+      (requestedLevel !== 'natural' && requestedLevel) ||
+      primaryAdmin.level ||
+      requestedAdmin.level ||
+      '';
     const verifiedSourceLevel =
       sourceLevel ||
       (directBundledOutline &&
