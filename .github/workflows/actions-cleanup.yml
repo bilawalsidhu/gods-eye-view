@@ -1,0 +1,54 @@
+name: Actions cleanup
+
+# Cancelled runs pile up in the Actions list and nothing prunes them: a run that
+# was cancelled before it did anything still occupies a page, and its log is
+# kept until the repository's retention expires it. This deletes the cancelled
+# ones older than 30 days and reports the runs that are kept and older than 90
+# days, so an old failure stays visible instead of being silently swept.
+#
+# It never deletes a failed run, whatever its age: a failure is the evidence
+# someone is chasing. It also never touches releases, their assets or caches —
+# the script calls no endpoint under /releases, and caches are keyed rather than
+# owned by a run. Deleting runs frees their logs (not billed, and expiring at 90
+# days anyway) and their artifacts (billed); see scripts/prune-cancelled-runs.mjs.
+#
+# The manual dispatch has a dry run: it prints exactly what would be deleted and
+# deletes nothing, which is also how the summary is checked after a schedule.
+on:
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: List what would be deleted without deleting anything
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: actions-cleanup
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune cancelled runs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pruning script
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/prune-cancelled-runs.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Prune cancelled runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$GITHUB_REPOSITORY")
+          if [ "${DRY_RUN:-}" = "true" ]; then args+=(--dry-run); fi
+          node scripts/prune-cancelled-runs.mjs "${args[@]}"
