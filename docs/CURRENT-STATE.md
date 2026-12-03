@@ -5363,7 +5363,17 @@ same class. The token is asked of the source every 15 seconds, and the source
 renews it a minute before it expires, so tiles take up a renewed token before
 the old one is refused; the timer stops when the tileset is destroyed. A tile
 refused (401 or 403) for an expired token all the same renews it, once for
-all the requests that sent it, and is tried once more.
+all the requests that sent it, and is tried once more. A 403 for a token that
+has not expired asks for no new one, unless that token is still being refused
+60 seconds after its first 403 (it was revoked, or the computer's clock runs
+behind): then it is renewed once, as for a 401.
+
+On every Google 3D route, tiles that failed to download (Google answers 403 or 429
+to some bursts of requests) are asked for again after 5 seconds, a wait that
+doubles up to 2 minutes while tiles keep failing and starts over once every
+tile in view has loaded. Cesium itself never asks for a failed tile again, and
+draws a tile's children only once all of them have loaded, so one failed tile
+would keep its area coarse until the page is reloaded.
 
 ## Google 3D tile memory on phones
 
