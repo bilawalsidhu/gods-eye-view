@@ -7,6 +7,8 @@ import {
   displayMotion,
   applyDisplayCourse,
   displacementPlausible,
+  drawnVehicle,
+  noteStop,
 } from './transitMovement.js';
 import { buildTransitSelectionCopy } from '../layers/transit/policy.js';
 import { sampleAt } from './contactPlayback.js';
@@ -261,4 +263,42 @@ test('a refused fix is never told to the placement', () => {
   recordFix(e, fix(15000, 42.001));
   assert.equal(recordFix(e, fix(30000, 43)).accepted, false);
   assert.deepEqual(told, [42, 42.001]);
+});
+
+test('a placed vehicle’s parts follow how fast it is drawn, not the speed it reports', () => {
+  let lat = 0;
+  const e = placedEntry(
+    layerPlacement(
+      { layer: () => ({ place: () => ({ lat, lon: 0, speedMps: 7 }) }) },
+      'transit',
+    ),
+  );
+  recordFix(e, fix(0));
+  updatePlayback(e, 60_000, 60_000);
+  assert.equal(drawnVehicle(e).speedMps, 7, 'not measured yet');
+  for (let t = 60_100; t <= 61_000; t += 100) updatePlayback(e, t, t);
+  assert.equal(drawnVehicle(e).speedMps, 0);
+  for (let t = 61_100; t <= 62_000; t += 100) {
+    lat += 0.5 / 111_320;
+    updatePlayback(e, t, t);
+  }
+  assert.ok(Math.abs(drawnVehicle(e).speedMps - 5) < 0.1);
+  // After a long gap, or a step back in time, it is measured again.
+  updatePlayback(e, 90_000, 90_000);
+  assert.equal(drawnVehicle(e).speedMps, 7);
+});
+test('a vehicle is at a stop where it reported stopping, once it is drawn there', () => {
+  const at = (lat) => ({ sample: { lat, lon: 0 }, stops: e.stops });
+  const e = {};
+  noteStop(e, { status: 'IN_TRANSIT_TO', lat: 0, lon: 0 });
+  assert.equal(e.stops, undefined);
+  noteStop(e, { status: 'STOPPED_AT', lat: 0.01, lon: 0 });
+  noteStop(e, { status: 'STOPPED_AT', lat: 0.01, lon: 0 });
+  noteStop(e, { status: 'IN_TRANSIT_TO', lat: 0.02, lon: 0 });
+  assert.equal(e.stops.length, 1);
+  assert.equal(drawnVehicle(at(0.005)).atStop, false);
+  assert.equal(drawnVehicle(at(0.0101)).atStop, true);
+  for (const lat of [0.03, 0.04, 0.05])
+    noteStop(e, { status: 'STOPPED_AT', lat, lon: 0 });
+  assert.equal(drawnVehicle(at(0.01)).atStop, false, 'long since left');
 });

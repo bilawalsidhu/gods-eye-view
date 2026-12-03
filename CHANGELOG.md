@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- A bus, tram or train drawn standing still no longer turns its wheels, and
+  its doors open while it is drawn at the stop, not when the report of
+  stopping there arrives (samehkhamis).
 - A double-click on the map no longer follows or zooms to what is under
   it. The globe's own double-click did that for some layers' markers and
   shapes (earthquakes, cyclones, air quality, news, cables, places and
