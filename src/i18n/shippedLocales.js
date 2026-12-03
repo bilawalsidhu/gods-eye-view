@@ -14,4 +14,5 @@ export const LOCALES = Object.freeze([
   'uk',
   'zh-CN',
   'zh-Hant',
+  'zh-TW',
 ]);

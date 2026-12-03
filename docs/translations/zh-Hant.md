@@ -19,6 +19,7 @@ An entry `zh-CN` keeps in English on purpose needs the same line under `zh-Hant`
 - Wording, punctuation, spacing, units and the glossary are those of [zh-CN.md](./zh-CN.md), written in Traditional characters.
 - Relative-time placeholders may already include 前. In `LIVE · updated {age}`, the caller supplies the complete relative age; do not append another 前.
 - The picker displays 中文（繁體） / Chinese (Traditional); explicit Hans tags select Simplified Chinese.
+- `zh-Hant` serves Hong Kong, Macau and explicit `zh-Hant` tags. Taiwan tags select [`zh-TW`](./zh-TW.md), which uses Taiwan wording.
 
 ## Plurals
 

@@ -4,15 +4,19 @@ import assert from 'node:assert/strict';
 import {
   checkCatalog,
   checkZhHant,
+  checkZhTw,
   extractMessages,
   findUnmarked,
   markedTemplate,
   readCatalog,
+  readZhTwOverrides,
   shippedLocales,
   toZhHant,
+  toZhTw,
   unmarkedMarkup,
   unmarkedScript,
   zhHantCatalog,
+  zhTwCatalog,
 } from '../../scripts/i18n.mjs';
 import { LOCALES } from './locale.js';
 
@@ -113,6 +117,77 @@ test('checkZhHant names each entry that is not the conversion of zh-CN', () => {
   ]);
   // A key checkCatalog already lists as missing is not reported twice.
   assert.deepEqual(checkZhHant(zhCN, withoutServer, new Set(['Server'])), []);
+});
+
+test('zh-TW is zh-CN converted to Taiwan wording with its overrides (npm run i18n -- --zh-hant)', () => {
+  assert.deepEqual(
+    checkZhTw(readCatalog('zh-CN'), readCatalog('zh-TW'), readZhTwOverrides()),
+    [],
+  );
+});
+
+test('toZhTw swaps in Taiwan vocabulary, which zh-Hant does not', () => {
+  assert.equal(toZhTw('视频'), '影片');
+  assert.equal(toZhTw('服务器'), '伺服器');
+  assert.equal(toZhTw('正在加载数据'), '正在載入資料');
+  assert.equal(toZhTw('点击图标'), '點選圖示');
+  assert.equal(toZhHant('视频'), '視頻');
+});
+
+test('a zh-TW override applies only to the conversion it was written for', () => {
+  const zhCN = {
+    'Mapped sites': '地图标注设施',
+    '{count} ships': { other: '{count} 艘船' },
+  };
+  const converted = toZhTw('地图标注设施');
+  const fixed = {
+    'Mapped sites': { from: converted, to: '地圖標註設施' },
+    '{count} ships': { other: { from: '{count} 艘船', to: '{count} 艘船舶' } },
+  };
+  assert.deepEqual(zhTwCatalog(zhCN, fixed), {
+    catalog: {
+      'Mapped sites': '地圖標註設施',
+      '{count} ships': { other: '{count} 艘船舶' },
+    },
+    stale: [],
+    unused: [],
+  });
+
+  // zh-CN changed after the override was written: the conversion wins and
+  // the override is reported, not applied to text it was not written for.
+  const changed = { ...zhCN, 'Mapped sites': '已标注的设施' };
+  const { catalog, stale } = zhTwCatalog(changed, fixed);
+  assert.equal(catalog['Mapped sites'], toZhTw('已标注的设施'));
+  assert.deepEqual(stale, ['Mapped sites']);
+
+  assert.deepEqual(
+    zhTwCatalog(zhCN, {
+      Gone: { from: 'x', to: 'y' },
+      '{count} ships': { few: { from: 'x', to: 'y' } },
+    }).unused,
+    ['Gone', '{count} ships (few)'],
+  );
+  // A plural entry takes one override per category, not a single one.
+  assert.deepEqual(
+    zhTwCatalog(zhCN, { '{count} ships': { from: 'x', to: 'y' } }).unused,
+    ['{count} ships'],
+  );
+});
+
+test('checkZhTw names hand edits, stale overrides and overrides for missing keys', () => {
+  const zhCN = { Video: '视频', Server: '服务器' };
+  const overrides = {
+    Server: { from: '舊的轉換', to: '伺服主機' },
+    Gone: { from: 'x', to: 'y' },
+  };
+  const { catalog } = zhTwCatalog(zhCN, overrides);
+  const fix =
+    'zh-TW is generated: edit zh-CN or src/i18n/zh-TW-overrides.json, then run npm run i18n -- --zh-hant';
+  assert.deepEqual(checkZhTw(zhCN, { ...catalog, Video: '視頻' }, overrides), [
+    `"Video" is "視頻", not zh-CN converted ("影片"). ${fix}`,
+    'override for "Server" was written for another conversion: check its "to" against the new zh-CN text, set "from" to the current conversion, then run npm run i18n -- --zh-hant',
+    'override for "Gone" matches no zh-CN entry: remove it from src/i18n/zh-TW-overrides.json',
+  ]);
 });
 
 test('a zh-Hant entry still in English points to zh-CN and its same-as-English line', () => {

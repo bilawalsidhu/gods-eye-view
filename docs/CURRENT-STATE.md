@@ -6552,8 +6552,8 @@ is a failing gate, not a passing skip.
 ## Interface localization
 
 Shipped locales: **en** (source and fallback), **ar**, **de**, **es**, **fr**, **he**,
-**it**, **ja**, **pt** (Brazilian Portuguese), **ru**, **sv**, **uk**, **zh-CN** and
-**zh-Hant**. The code lives in
+**it**, **ja**, **pt** (Brazilian Portuguese), **ru**, **sv**, **uk**, **zh-CN**,
+**zh-Hant** and **zh-TW** (Taiwan wording). The code lives in
 `src/i18n/`. How to mark UI text: [`docs/I18N.md`](./I18N.md); translator workflow:
 [`docs/TRANSLATORS.md`](./TRANSLATORS.md).
 
@@ -6578,7 +6578,8 @@ Shipped locales: **en** (source and fallback), **ar**, **de**, **es**, **fr**, *
   (`src/testSupport/loadCatalogs.mjs`), so a test's `setLocale` applies at
   once.
 - **Locale choice.** `?lang=` → stored choice (`gev:locale:v1`) →
-  `navigator.languages` → English. Any `pt` tag (`pt-BR`, `pt-PT`) selects `pt`. Chinese tags default to `zh-CN`; Traditional Chinese tags
+  `navigator.languages` → English. Any `pt` tag (`pt-BR`, `pt-PT`) selects `pt`. Chinese tags default to `zh-CN`; Taiwan tags (`zh-TW`,
+  `zh-Hant-TW`) select `zh-TW`, and other Traditional Chinese tags (`zh-Hant`, `zh-HK`, `zh-MO`)
   select `zh-Hant`. Explicit `Hans` selects `zh-CN` regardless of region. `?lang=` is not stored, and share links drop
   it, so a recipient keeps their own language. The globe picker in the
   bottom-right corner (bottom-left in Arabic and Hebrew)
@@ -6607,7 +6608,10 @@ Shipped locales: **en** (source and fallback), **ar**, **de**, **es**, **fr**, *
   placeholder-mismatched, still-English (plural forms included) or
   wrongly-shaped plural entries. `zh-Hant` is generated from `zh-CN`
   (`npm run i18n -- --zh-hant`: OpenCC `s2tw` through `opencc-js`, then a
-  fixed list of character corrections), and the gate fails when it differs.
+  fixed list of character corrections), and so is `zh-TW` (OpenCC `s2twp`,
+  then the whole-entry overrides in `src/i18n/zh-TW-overrides.json`, each
+  checked against the conversion it was written for); the gate fails when
+  either differs or an override is stale or unused.
 - **Not translated by design:** layer ids, share-link and hash parameters, API
   fields, voice tool schemas, provider names, feed data (callsigns, vessel and
   station names) and attribution.

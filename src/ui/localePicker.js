@@ -23,6 +23,7 @@ export const TYPEAHEAD_RESET_MS = 500;
 const CHINESE_LABELS = {
   'zh-CN': 'Chinese (Simplified)',
   'zh-Hant': 'Chinese (Traditional)',
+  'zh-TW': 'Chinese (Taiwan)',
 };
 
 /**

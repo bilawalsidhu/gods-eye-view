@@ -26,6 +26,7 @@ export const LOCALE_NAMES = Object.freeze({
   uk: 'Українська',
   'zh-CN': '中文（简体）',
   'zh-Hant': '中文（繁體）',
+  'zh-TW': '中文（台灣）',
 });
 
 /** Right-to-left locales. */
@@ -56,7 +57,8 @@ export function intlLocale(locale) {
  * 'de-AT' and 'de_CH' → 'de', 'ja-JP' → 'ja',
  * 'pt-BR' and 'pt-PT' → 'pt' (Brazilian Portuguese),
  * 'zh', 'zh-CN' and 'zh-Hans-SG' → 'zh-CN';
- * 'zh-Hant', 'zh-TW', 'zh-HK' and 'zh-MO' → 'zh-Hant'.
+ * 'zh-TW' and 'zh-Hant-TW' → 'zh-TW' (Taiwan wording);
+ * 'zh-Hant', 'zh-HK' and 'zh-MO' → 'zh-Hant'.
  * @returns {string|null}
  */
 export function normalizeLocale(candidate) {
@@ -64,7 +66,8 @@ export function normalizeLocale(candidate) {
   const [primary, ...rest] = candidate.trim().toLowerCase().split(/[-_]/);
   if (primary === 'zh') {
     if (rest.includes('hans')) return 'zh-CN';
-    return rest.some((part) => ['hant', 'tw', 'hk', 'mo'].includes(part))
+    if (rest.includes('tw')) return 'zh-TW';
+    return rest.some((part) => ['hant', 'hk', 'mo'].includes(part))
       ? 'zh-Hant'
       : 'zh-CN';
   }

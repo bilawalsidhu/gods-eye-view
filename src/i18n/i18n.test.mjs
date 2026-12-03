@@ -56,7 +56,11 @@ test('normalizeLocale folds regional variants and rejects unshipped tags', () =>
   assert.equal(normalizeLocale('zh-Hans-SG'), 'zh-CN');
   assert.equal(normalizeLocale('zh-Hant'), 'zh-Hant');
   assert.equal(normalizeLocale(' ZH_hant '), 'zh-Hant');
-  assert.equal(normalizeLocale('zh-TW'), 'zh-Hant');
+  // Taiwan gets Taiwan wording; Hong Kong and Macau keep zh-Hant.
+  assert.equal(normalizeLocale('zh-TW'), 'zh-TW');
+  assert.equal(normalizeLocale('zh_tw'), 'zh-TW');
+  assert.equal(normalizeLocale('zh-Hant-TW'), 'zh-TW');
+  assert.equal(normalizeLocale('zh-Hans-TW'), 'zh-CN');
   assert.equal(normalizeLocale('zh-Hant-HK'), 'zh-Hant');
   assert.equal(normalizeLocale('zh-Hans-HK'), 'zh-CN');
   assert.equal(normalizeLocale('zh-Hant-CN'), 'zh-Hant');

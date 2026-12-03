@@ -1,0 +1,5446 @@
+{
+  " Clouds are preserved from the source imagery.": {
+    "from": "雲層按源影像原樣保留。",
+    "to": "雲層依來源影像原樣保留。"
+  },
+  " · outside current filter": {
+    "from": " · 不在當前篩選範圍內",
+    "to": " · 不在目前篩選範圍內"
+  },
+  " · read while Local ADS-B is on": {
+    "from": " · 僅在本地 ADS-B 開啟時讀取",
+    "to": " · 僅在本機 ADS-B 開啟時讀取"
+  },
+  " · static indicates no broadcaster audio": {
+    "from": " · 雜音表示廣播方沒有音訊",
+    "to": " · 雜音表示廣播電台沒有音訊"
+  },
+  " · tuning static until broadcaster starts": {
+    "from": " · 廣播方啟動前為調諧雜音",
+    "to": " · 廣播電台開始播送前為調諧雜音"
+  },
+  "(+{minutes} min late)": {
+    "from": "（晚點 {minutes} 分鐘）",
+    "to": "（誤點 {minutes} 分鐘）"
+  },
+  "(by upload date)": {
+    "from": "（按上傳日期）",
+    "to": "（依上傳日期）"
+  },
+  "+ CAPTURE SHOT": {
+    "from": "+ 儲存鏡頭",
+    "to": "+ 新增鏡頭"
+  },
+  "+{count} additional payload records": {
+    "from": "另有 {count} 條有效載荷記錄",
+    "to": "另有 {count} 筆酬載紀錄"
+  },
+  ", drawn with its own styles": {
+    "from": "，使用其自帶樣式繪製",
+    "to": "，使用其本身樣式繪製"
+  },
+  "1 min or more": {
+    "from": "1 分鐘及以上",
+    "to": "1 分鐘以上"
+  },
+  "1 wk/s": {
+    "from": "1 周/秒",
+    "to": "1 週/秒"
+  },
+  "2021 HISTORICAL REFERENCE / 2026 POST-EVENT": {
+    "from": "2021 年曆史參考 / 2026 年災後",
+    "to": "2021 年歷史參考 / 2026 年災後"
+  },
+  "2021 historical reference versus 2026 post-event imagery; changes are cumulative and include the July 2025 Rasuwagadhi flood. Schematic downstream progression, not modeled arrival time; not an official hazard model.": {
+    "from": "2021 年曆史參考影像與 2026 年災後影像對比；變化為累計結果，包含 2025 年 7 月的 Rasuwagadhi 洪水。下游演進為示意，並非模擬的到達時間；也不是官方災害模型。",
+    "to": "2021 年歷史參考影像與 2026 年災後影像比較；變化為累計結果，包含 2025 年 7 月的 Rasuwagadhi 洪水。下游演進為示意，並非模擬的到達時間；也不是官方災害模型。"
+  },
+  "3,000 m and above": {
+    "from": "3,000 m 及以上",
+    "to": "3,000 m 以上"
+  },
+  "30-DAY MISSION INDEX UNAVAILABLE": {
+    "from": "30 天任務索引不可用",
+    "to": "30 天任務索引無法使用"
+  },
+  "3D aircraft — flat icons zoomed out, 3D models up close": {
+    "from": "3D 飛機——拉遠顯示平面圖標，拉近顯示 3D 模型",
+    "to": "3D 飛機——拉遠顯示平面圖示，拉近顯示 3D 模型"
+  },
+  "3D models: Proximity shows them up close only, All shows every aircraft as a model.": {
+    "from": "3D 模型：近處僅為近處的飛機顯示模型，全部則為每架飛機顯示模型。",
+    "to": "3D 模型：「近處」只在近距離顯示模型，「全部」則將每架飛機都顯示為模型。"
+  },
+  "A cleaner, readable view where every value shows its source. For research and reporting.": {
+    "from": "更簡潔易讀的檢視，每個數值都標明來源。適合研究和報道。",
+    "to": "更簡潔易讀的檢視，每個數值都標明來源。適合研究和報導。"
+  },
+  "A draft, not saved as a story yet. Use SAVE TO STORIES in AUTHORING to save it.": {
+    "from": "尚未儲存為故事的草稿。在“創作”中使用“儲存到 STORIES”即可儲存。",
+    "to": "尚未儲存為故事的草稿。在「創作」中使用「儲存到故事」即可儲存。"
+  },
+  "A verified one-hour average is needed to rate this reading.": {
+    "from": "需要經確認的一小時平均值才能對該讀數評級。",
+    "to": "需要經驗證的 1 小時平均值，才能評定此讀數的等級。"
+  },
+  "A visualization of the 26 August 2026 Bhote Koshi outburst flood, not an official hazard model. The historical (2021) and post-event views are Vantor WorldView imagery; the river’s path is GeoPera’s reconstruction. Witness clips link to their original posts, and their capture times are unverified.": {
+    "from": "這是 2026 年 8 月 26 日 Bhote Koshi 潰決洪水的視覺化，並非官方災害模型。歷史（2021 年）與事件後檢視為 Vantor WorldView 影像；河流路徑為 GeoPera 的重建結果。目擊者影片連結到其原始帖子，拍攝時間未經核實。",
+    "to": "這是 2026 年 8 月 26 日 Bhote Koshi 潰決洪水的視覺化，並非官方災害模型。歷史（2021 年）與事件後檢視為 Vantor WorldView 影像；河流路徑為 GeoPera 的重建結果。目擊影片連結至原始貼文，拍攝時間未經查證。"
+  },
+  "ACQUIRING": {
+    "from": "獲取中",
+    "to": "取得中"
+  },
+  "ACQUIRING REGIONAL NEWS": {
+    "from": "正在獲取地區新聞",
+    "to": "正在取得地區新聞"
+  },
+  "ACQUIRING SURFACE": {
+    "from": "正在獲取地面資料",
+    "to": "正在取得地面資料"
+  },
+  "ACTIVE STYLE": {
+    "from": "當前樣式",
+    "to": "目前樣式"
+  },
+  "AI AGENT": {
+    "from": "AI 智慧體",
+    "to": "AI 代理"
+  },
+  "AI Provider": {
+    "from": "AI 服務商",
+    "to": "AI 供應商"
+  },
+  "ALL · DRAG THE NEEDLE": {
+    "from": "全部 · 拖動指標",
+    "to": "全部 · 拖曳指標"
+  },
+  "ALPR Cameras": {
+    "from": "ALPR 攝像頭",
+    "to": "ALPR 攝影機"
+  },
+  "ALPR camera": {
+    "from": "ALPR 攝像頭",
+    "to": "ALPR 攝影機"
+  },
+  "ALPR cameras": {
+    "from": "ALPR 攝像頭",
+    "to": "ALPR 攝影機"
+  },
+  "ARCHIVED": {
+    "from": "已歸檔",
+    "to": "已封存"
+  },
+  "ASCENT REPLAY · {mission}": {
+    "from": "上升回放 · {mission}",
+    "to": "上升重播 · {mission}"
+  },
+  "AUTOPLAY BLOCKED · USE PROVIDER CONTROLS": {
+    "from": "自動播放被攔截 · 請使用平臺控制元件",
+    "to": "自動播放遭封鎖 · 請使用平台控制項"
+  },
+  "Acartia feed unavailable": {
+    "from": "Acartia 資料來源不可用",
+    "to": "Acartia 資料來源無法使用"
+  },
+  "Acquired {time}": {
+    "from": "獲取於 {time}",
+    "to": "取得於 {time}"
+  },
+  "Acquiring frame…": {
+    "from": "正在獲取畫面…",
+    "to": "正在取得畫面…"
+  },
+  "Action unavailable or cancelled": {
+    "from": "動作不可用或已取消",
+    "to": "無法執行動作或已取消"
+  },
+  "Add a Gemini API key in Provider Settings": {
+    "from": "請在服務商設定中新增 Gemini API 金鑰",
+    "to": "請在供應商設定中新增 Gemini API 金鑰"
+  },
+  "Add provider keys with Power Up, or change the language": {
+    "from": "在 Power Up 中新增服務提供商金鑰，或切換語言",
+    "to": "在 Power Up 中新增供應商金鑰，或切換語言"
+  },
+  "Add the current view, style and layers as the next shot": {
+    "from": "將當前視角、樣式和圖層新增為下一個鏡頭",
+    "to": "將目前視角、樣式和圖層新增為下一個鏡頭"
+  },
+  "Adjust detection overlay": {
+    "from": "調整探測疊加層",
+    "to": "調整偵測疊加層"
+  },
+  "Adjust post-processing": {
+    "from": "調整後期處理",
+    "to": "調整後製處理"
+  },
+  "Adjust sonar": {
+    "from": "調整聲吶",
+    "to": "調整聲納"
+  },
+  "Advisories unavailable": {
+    "from": "公告不可用",
+    "to": "公告無法使用"
+  },
+  "Aim the middle of the view at a street to look for imagery there": {
+    "from": "將視野中心對準街道以查詢該處影像",
+    "to": "將視野中心對準街道以尋找該處影像"
+  },
+  "Air quality": {
+    "from": "空氣質量",
+    "to": "空氣品質"
+  },
+  "Air quality provider unavailable": {
+    "from": "空氣質量資料提供方不可用",
+    "to": "空氣品質供應商無法使用"
+  },
+  "Air quality request failed": {
+    "from": "空氣質量請求失敗",
+    "to": "空氣品質請求失敗"
+  },
+  "Air quality · Worldwide": {
+    "from": "空氣質量 · 全球",
+    "to": "空氣品質 · 全球"
+  },
+  "Air temperature two meters above the surface": {
+    "from": "地面以上兩米的氣溫",
+    "to": "地面以上兩公尺的氣溫"
+  },
+  "Air-quality observations worldwide. Free account key; coverage depends on reporting stations.": {
+    "from": "全球空氣質量觀測。可使用免費賬戶金鑰；覆蓋範圍取決於上報資料的監測站。",
+    "to": "全球空氣品質觀測。可使用免費帳戶金鑰；覆蓋範圍取決於回報資料的監測站。"
+  },
+  "Amphibians": {
+    "from": "兩棲動物",
+    "to": "兩棲類"
+  },
+  "Any severity": {
+    "from": "任意嚴重程度",
+    "to": "不限嚴重程度"
+  },
+  "Apply bright cel-shaded color and illustrated outlines.": {
+    "from": "應用明亮的賽璐珞色彩和插畫輪廓線。",
+    "to": "套用明亮的賽璐珞色彩與插畫輪廓線。"
+  },
+  "Apply details": {
+    "from": "應用詳情",
+    "to": "套用詳細資料"
+  },
+  "Apply high-contrast monochrome film-noir grading.": {
+    "from": "應用高對比度的黑白電影風格調色。",
+    "to": "套用高對比的黑白「黑色電影」風格調色。"
+  },
+  "Apply replaces the current project. Export your current project first if you want to keep both.": {
+    "from": "應用後將替換當前專案。如需同時保留兩者，請先匯出當前專案。",
+    "to": "套用後將取代目前專案。如需同時保留兩者，請先匯出目前專案。"
+  },
+  "Apply the full cloud brightness key; 100% filter strength": {
+    "from": "應用完整的雲層亮度對映；濾鏡強度 100%",
+    "to": "套用完整的雲層亮度對應；濾鏡強度 100%"
+  },
+  "Area imagery · point coverage unknown": {
+    "from": "區域內有影像 · 該點覆蓋情況未知",
+    "to": "區域內有影像 · 此點涵蓋情況未知"
+  },
+  "Arrays and radiators follow the Sun, the dishes aim at relay satellites and the arms sway for illustration. Computed, not live telemetry.": {
+    "from": "太陽能板和散熱器跟隨太陽，天線指向中繼衛星，機械臂僅作演示性擺動。均為計算結果，並非即時遙測。",
+    "to": "太陽能板與散熱器隨太陽轉動，碟形天線指向中繼衛星，機械臂的擺動僅為示意。以上皆為計算結果，並非即時遙測。"
+  },
+  "Arrays follow the Sun, the antenna aims at relay satellites and the arms sway for illustration. Computed: China publishes no live telemetry.": {
+    "from": "太陽能板跟隨太陽，天線指向中繼衛星，機械臂僅作示意擺動。計算值：中國不公開即時遙測。",
+    "to": "太陽能板隨太陽轉動，碟形天線指向中繼衛星，機械臂的擺動僅為示意。此為計算值：中國不公開即時遙測。"
+  },
+  "Arrays, radiators and one dish follow NASA's live telemetry. The other dish holds still and the arms sway for illustration.": {
+    "from": "太陽能板、散熱器和一副天線依據 NASA 的即時遙測轉動。另一副天線保持不動，機械臂僅作演示性擺動。",
+    "to": "太陽能板、散熱器與一具碟形天線依據 NASA 的即時遙測轉動。另一具碟形天線保持不動，機械臂的擺動僅為示意。"
+  },
+  "Arrive at your destination": {
+    "from": "到達目的地",
+    "to": "抵達目的地"
+  },
+  "Arrive at your destination, on the left": {
+    "from": "到達目的地，位於左側",
+    "to": "抵達目的地，目的地在左側"
+  },
+  "Arrive at your destination, on the right": {
+    "from": "到達目的地，位於右側",
+    "to": "抵達目的地，目的地在右側"
+  },
+  "Ascent replay": {
+    "from": "上升回放",
+    "to": "上升重播"
+  },
+  "Ask GEV: “{query}”": {
+    "from": "問 GEV：“{query}”",
+    "to": "問 GEV：「{query}」"
+  },
+  "At the centre of the view": {
+    "from": "檢視中心",
+    "to": "畫面中心"
+  },
+  "A–Z": {
+    "from": "按名稱",
+    "to": "依名稱"
+  },
+  "BIKE": {
+    "from": "騎行",
+    "to": "單車"
+  },
+  "BLOCKED": {
+    "from": "被攔截",
+    "to": "已封鎖"
+  },
+  "BRIDGE VIEW": {
+    "from": "駕駛臺視圖",
+    "to": "駕駛臺視角"
+  },
+  "BRIDGE WINDOW · FWD": {
+    "from": "駕駛臺視窗 · 前方",
+    "to": "駕駛臺窗戶 · 前方"
+  },
+  "BROWSE STORIES": {
+    "from": "瀏覽 STORIES",
+    "to": "瀏覽故事"
+  },
+  "Be Whale Wise": {
+    "from": "負責任地觀鯨",
+    "to": "負責任地賞鯨"
+  },
+  "Beyond the view": {
+    "from": "檢視之外",
+    "to": "畫面之外"
+  },
+  "Beyond {n} km": {
+    "from": "超過 {n} 公里",
+    "to": "超過 {n} km"
+  },
+  "Bhote Koshi flood reconstruction controls": {
+    "from": "Bhote Koshi 洪水重構控制",
+    "to": "Bhote Koshi 洪水重建控制項"
+  },
+  "Bike": {
+    "from": "騎行",
+    "to": "單車"
+  },
+  "Bike Share": {
+    "from": "共享單車",
+    "to": "公共自行車"
+  },
+  "Bikeshare": {
+    "from": "共享單車",
+    "to": "公共自行車"
+  },
+  "Bilawal on {site}": {
+    "from": "Bilawal 的 {site} 主頁",
+    "to": "Bilawal 的 {site} 頁面"
+  },
+  "Bloom": {
+    "from": "泛光",
+    "to": "光暈"
+  },
+  "Body must be a JSON object of {ENV_VAR: value}": {
+    "from": "請求體必須是 {ENV_VAR: value} 形式的 JSON 物件",
+    "to": "請求主體必須是 {ENV_VAR: value} 形式的 JSON 物件"
+  },
+  "Border gate": {
+    "from": "邊境口岸",
+    "to": "邊境關口"
+  },
+  "Breadcrumb": {
+    "from": "導航路徑",
+    "to": "導覽路徑"
+  },
+  "Brightest naked-eye objects — CelesTrak visual group": {
+    "from": "最亮的肉眼可見天體：CelesTrak visual 組",
+    "to": "肉眼可見最亮的物體：CelesTrak visual 群組"
+  },
+  "Broadband constellation shell — shown only in DENSE mode": {
+    "from": "寬頻星座殼層——僅在“密集”模式下顯示",
+    "to": "寬頻星座殼層——僅在「密集」模式下顯示"
+  },
+  "Broadcaster stream could not be started.": {
+    "from": "無法啟動廣播流。",
+    "to": "無法啟動廣播電台串流。"
+  },
+  "Broadcaster stream is unavailable or blocked by the browser.": {
+    "from": "廣播流不可用，或被瀏覽器阻止。",
+    "to": "廣播電台串流無法使用，或遭瀏覽器封鎖。"
+  },
+  "Broadcaster stream unavailable": {
+    "from": "廣播流不可用",
+    "to": "廣播串流無法使用"
+  },
+  "Browser audio is suspended; press Connect again to resume it": {
+    "from": "瀏覽器音訊已掛起；再次按“連線”以恢復",
+    "to": "瀏覽器音訊已暫停；再按一次「連線」即可恢復"
+  },
+  "Browser audio is suspended; select FM again to resume it": {
+    "from": "瀏覽器音訊已掛起；再次選擇 FM 以恢復",
+    "to": "瀏覽器音訊已暫停；再次選擇 FM 即可恢復"
+  },
+  "Browser location is unavailable": {
+    "from": "瀏覽器位置不可用",
+    "to": "此瀏覽器不支援定位功能"
+  },
+  "Buffering broadcaster stream…": {
+    "from": "正在緩衝廣播流…",
+    "to": "正在緩衝廣播串流…"
+  },
+  "Burned area": {
+    "from": "過火區域",
+    "to": "燒毀區域"
+  },
+  "Bus": {
+    "from": "公交車",
+    "to": "公車"
+  },
+  "Business jet": {
+    "from": "公務機",
+    "to": "商務噴射機"
+  },
+  "CAPTURE TIME UNVERIFIED": {
+    "from": "拍攝時間未核實",
+    "to": "拍攝時間未經查證"
+  },
+  "CCTV calibration reset": {
+    "from": "CCTV 校準已重置",
+    "to": "CCTV 校準已重設"
+  },
+  "CCTV camera": {
+    "from": "CCTV 攝像頭",
+    "to": "CCTV 攝影機"
+  },
+  "CCTV layer unavailable": {
+    "from": "CCTV 圖層不可用",
+    "to": "CCTV 圖層無法使用"
+  },
+  "COAST STATION": {
+    "from": "海岸電臺",
+    "to": "海岸電台"
+  },
+  "CONFIGURED": {
+    "from": "已配置",
+    "to": "已設定"
+  },
+  "CONTACT LOST · LAST KNOWN READOUT · NOT AN ALL-CLEAR": {
+    "from": "目標丟失 · 最後已知讀數 · 不代表安全無虞",
+    "to": "目標遺失 · 最後已知讀數 · 不代表安全無虞"
+  },
+  "CONTACT LOST · {subject}": {
+    "from": "目標丟失 · {subject}",
+    "to": "目標遺失 · {subject}"
+  },
+  "CURRENT": {
+    "from": "當前",
+    "to": "目前"
+  },
+  "CURRENT VIEWPORT ONLY": {
+    "from": "僅限當前視口",
+    "to": "僅限目前可視範圍"
+  },
+  "CURRENTLY OVER": {
+    "from": "當前飛越",
+    "to": "目前飛越"
+  },
+  "Calibration": {
+    "from": "校準",
+    "to": "校正"
+  },
+  "California": {
+    "from": "加利福尼亞",
+    "to": "加州"
+  },
+  "Camera badges": {
+    "from": "攝像頭標記",
+    "to": "攝影機標記"
+  },
+  "Camera coverage unavailable": {
+    "from": "攝像頭覆蓋範圍不可用",
+    "to": "無法取得攝影機涵蓋範圍"
+  },
+  "Camera frame": {
+    "from": "攝像頭畫面",
+    "to": "攝影機畫面"
+  },
+  "Camera navigation is unavailable in the current view": {
+    "from": "當前檢視下無法進行相機導航",
+    "to": "目前檢視下無法使用相機導覽"
+  },
+  "Camera navigation policy unavailable": {
+    "from": "相機導航策略不可用",
+    "to": "相機導覽策略無法使用"
+  },
+  "Camera pose — click a value to type": {
+    "from": "攝像頭位姿——點選數值可輸入",
+    "to": "攝影機姿態——點選數值即可輸入"
+  },
+  "Camera positions use degrees and meters above the ellipsoid. Drafts are validated before they replace your saved scene.": {
+    "from": "相機經緯度以度為單位，高度以米為單位（相對橢球面）。草稿通過校驗後才會替換已儲存的場景。",
+    "to": "相機經緯度以度為單位，高度以公尺為單位（相對於橢球面）。草稿通過驗證後才會取代已儲存的場景。"
+  },
+  "Camera settings": {
+    "from": "攝像頭設定",
+    "to": "攝影機設定"
+  },
+  "Camera settings in Context holds the open camera's projection, coverage, auto-hop and calibration.": {
+    "from": "態勢中的攝像頭設定包含當前攝像頭的投影、覆蓋範圍、自動切換和校準。",
+    "to": "態勢中的攝影機設定包含目前開啟之攝影機的投影、覆蓋範圍、自動切換和校正。"
+  },
+  "Camera source temporarily unavailable": {
+    "from": "攝像頭資料來源暫時不可用",
+    "to": "攝影機資料來源暫時無法使用"
+  },
+  "Camera unavailable — exit cockpit first": {
+    "from": "相機不可用——請先退出座艙",
+    "to": "無法取得相機控制——請先離開座艙"
+  },
+  "Camera view": {
+    "from": "攝像頭檢視",
+    "to": "攝影機檢視"
+  },
+  "Cameras": {
+    "from": "攝像頭",
+    "to": "攝影機"
+  },
+  "Cameras off": {
+    "from": "攝像頭已關閉",
+    "to": "攝影機已關閉"
+  },
+  "Cameras off · last frame": {
+    "from": "攝像頭已關閉 · 最後一幀",
+    "to": "攝影機已關閉 · 最後畫格"
+  },
+  "Cancel replay": {
+    "from": "取消回放",
+    "to": "取消重播"
+  },
+  "Cannot capture shot: camera not ready": {
+    "from": "無法儲存鏡頭：相機未就緒",
+    "to": "無法擷取鏡頭：相機未就緒"
+  },
+  "Cannot update {scene}: evidence beats changed": {
+    "from": "無法更新 {scene}：證據節點已變化",
+    "to": "無法更新 {scene}：證據節點已變更"
+  },
+  "Cannot update {scene}: shot inventory changed": {
+    "from": "無法更新 {scene}：鏡頭清單已變化",
+    "to": "無法更新 {scene}：鏡頭清單已變更"
+  },
+  "Capture camera as anchor": {
+    "from": "將當前相機位置設為錨點",
+    "to": "將目前相機位置設為錨點"
+  },
+  "Captured: {scene} / {shot}": {
+    "from": "已儲存：{scene} / {shot}",
+    "to": "已擷取：{scene} / {shot}"
+  },
+  "CelesTrak SATCAT gives each object's type and status. Without a current copy the classes rest on the UCS database, names and CelesTrak groups, so a satellite that has died since may still show as working.": {
+    "from": "CelesTrak SATCAT 給出每個物體的型別和執行狀態。沒有最新副本時，分類僅依據 UCS 資料庫、名稱和 CelesTrak 分組，因此此後已失效的衛星可能仍顯示為在軌工作。",
+    "to": "CelesTrak SATCAT 提供每個物體的類型與狀態。沒有最新副本時，分類只能依據 UCS 資料庫、名稱和 CelesTrak 分組，因此之後已失效的衛星可能仍顯示為運作中。"
+  },
+  "Celestial ring — available in Normal style": {
+    "from": "天球環——僅在常規樣式下可用",
+    "to": "天球環——僅在一般樣式下可用"
+  },
+  "Changing provider reconnects voice if it is on.": {
+    "from": "如語音已開啟，切換服務商會重新連線語音。",
+    "to": "如語音已開啟，切換供應商會重新連線語音。"
+  },
+  "Chat replies are silent. No microphone access is needed.": {
+    "from": "聊天回覆不播放聲音，無需訪問麥克風。",
+    "to": "聊天回覆不播放聲音，無需存取麥克風。"
+  },
+  "ChatGPT OAuth selected for cloud voice. Your API key stays saved and available.": {
+    "from": "已為雲語音選擇 ChatGPT OAuth。你的 API 金鑰仍會保留並可用。",
+    "to": "已為雲端語音選擇 ChatGPT OAuth。你的 API 金鑰仍會保留並可使用。"
+  },
+  "ChatGPT OAuth session: {responses} response(s), {input} input and {output} output tokens, {captions} caption transcription(s) reported.": {
+    "from": "ChatGPT OAuth 會話：已報告 {responses} 個響應、{input} 個輸入 token、{output} 個輸出 token、{captions} 次字幕轉寫。",
+    "to": "ChatGPT OAuth 工作階段：已回報 {responses} 個回應、{input} 個輸入 token、{output} 個輸出 token、{captions} 次字幕轉錄。"
+  },
+  "ChatGPT sign-in complete. OAuth will be used for the next cloud voice session.": {
+    "from": "ChatGPT 登入完成。下次雲語音會話將使用 OAuth。",
+    "to": "ChatGPT 登入完成。下次雲端語音工作階段將使用 OAuth。"
+  },
+  "ChatGPT sign-in expired. Opening sign-in again…": {
+    "from": "ChatGPT 登入已過期。正在重新開啟登入…",
+    "to": "ChatGPT 登入已過期。正在重新開啟登入頁面…"
+  },
+  "ChatGPT sign-in timed out. Click {button} to try again.": {
+    "from": "ChatGPT 登入超時。點選“{button}”重試。",
+    "to": "ChatGPT 登入逾時。點選「{button}」重試。"
+  },
+  "Check microphone permission and network access, then try again.": {
+    "from": "請檢查麥克風許可權和網路連線，然後重試。",
+    "to": "請檢查麥克風權限和網路連線，然後重試。"
+  },
+  "Check the spelling and press Enter to search again.": {
+    "from": "請檢查拼寫，然後按 Enter 重新搜尋。",
+    "to": "請檢查拼字，然後按 Enter 重新搜尋。"
+  },
+  "Check {envVars} in Provider Settings": {
+    "from": "請在服務商設定中檢查 {envVars}",
+    "to": "請在供應商設定中檢查 {envVars}"
+  },
+  "Checking what this instance serves…": {
+    "from": "正在檢查此例項提供的內容…",
+    "to": "正在檢查此執行個體提供的內容…"
+  },
+  "Choose Internet stations to play this pin.": {
+    "from": "請選擇網路電臺以播放此固定電臺。",
+    "to": "請選擇網路電台來播放這個釘選項目。"
+  },
+  "Choose a non-empty UTF-8 text file.": {
+    "from": "請選擇非空的 UTF-8 文本檔案。",
+    "to": "請選擇非空白的 UTF-8 文字檔。"
+  },
+  "Chrome/Edge · WebUSB · one local tuner shared by FM and the Local ADS-B layer.": {
+    "from": "Chrome/Edge · WebUSB · 一個本地調諧器由 FM 與本地 ADS-B 圖層共享。",
+    "to": "Chrome/Edge · WebUSB · 一個本機調諧器由 FM 與本機 ADS-B 圖層共用。"
+  },
+  "Classes may lag: SATCAT is a cached copy": {
+    "from": "分類可能滯後：SATCAT 為快取副本",
+    "to": "分類可能未即時更新：SATCAT 為快取副本"
+  },
+  "Classes may lag: SATCAT unavailable": {
+    "from": "分類可能滯後：SATCAT 不可用",
+    "to": "分類可能未即時更新：SATCAT 無法使用"
+  },
+  "Clean UI": {
+    "from": "純淨介面",
+    "to": "簡潔介面"
+  },
+  "Clean UI hides the panels and readouts for a clear view": {
+    "from": "簡潔介面會隱藏面板和讀數，讓檢視更清晰",
+    "to": "簡潔介面會隱藏面板和讀數，讓畫面更清晰"
+  },
+  "Clear spotlight": {
+    "from": "清除高亮",
+    "to": "清除醒目標示"
+  },
+  "Clear the search to see the camera tools.": {
+    "from": "清除搜尋以檢視攝像頭工具。",
+    "to": "清除搜尋以檢視攝影機工具。"
+  },
+  "Cleared {count} data layers": {
+    "other": {
+      "from": "已清除 {count} 個數據圖層",
+      "to": "已清除 {count} 個資料圖層"
+    }
+  },
+  "Clearing all layers": {
+    "from": "關閉所有圖層",
+    "to": "正在關閉所有圖層"
+  },
+  "Click a shot to go to it, double-click to rename.": {
+    "from": "單擊鏡頭即可轉到該鏡頭，雙擊可重新命名。",
+    "to": "按一下鏡頭即可轉到該鏡頭，按兩下可重新命名。"
+  },
+  "Click anything": {
+    "from": "點選任意專案",
+    "to": "點選任何物件"
+  },
+  "Click anything on the globe to see its card.": {
+    "from": "點選地球上的任意物件即可檢視其卡片。",
+    "to": "點選地球上的任何物件，即可查看它的卡片。"
+  },
+  "Close sighting": {
+    "from": "關閉目擊記錄",
+    "to": "關閉目擊紀錄"
+  },
+  "Close the radio player": {
+    "from": "關閉電臺播放器",
+    "to": "關閉電台播放器"
+  },
+  "Cloud voice will use OPENAI_API_KEY on the next session.": {
+    "from": "雲語音將在下次會話使用 OPENAI_API_KEY。",
+    "to": "雲端語音將在下次工作階段使用 OPENAI_API_KEY。"
+  },
+  "Cockpit": {
+    "from": "駕駛艙",
+    "to": "座艙"
+  },
+  "Cockpit behind {name}": {
+    "from": "從{name}後方進入駕駛艙視角",
+    "to": "從 {name} 後方進入座艙視角"
+  },
+  "Cockpit briefing controls": {
+    "from": "座艙簡報控制元件",
+    "to": "座艙簡報控制項"
+  },
+  "Cockpit display and Radio controls": {
+    "from": "座艙顯示與電臺控制元件",
+    "to": "座艙顯示與電台控制項"
+  },
+  "Cockpit is active": {
+    "from": "駕駛艙已開啟",
+    "to": "座艙已啟用"
+  },
+  "Cockpit view": {
+    "from": "駕駛艙視角",
+    "to": "座艙視角"
+  },
+  "Codes": {
+    "from": "程式碼",
+    "to": "代碼"
+  },
+  "Collapse Cockpit Radio controls": {
+    "from": "收起座艙電臺控制元件",
+    "to": "收起座艙電台控制項"
+  },
+  "Collapse Station": {
+    "from": "收起空間站",
+    "to": "收起太空站"
+  },
+  "Collapse Station section": {
+    "from": "收起空間站區",
+    "to": "收起太空站區"
+  },
+  "Colour: severity · icon: type of event": {
+    "from": "顏色：嚴重程度 · 圖示：事件型別",
+    "to": "顏色：嚴重程度 · 圖示：事件類型"
+  },
+  "Command suggestions": {
+    "from": "命令建議",
+    "to": "指令建議"
+  },
+  "Comparison in use by another scene": {
+    "from": "對比功能正被另一個場景佔用",
+    "to": "比較功能正被另一個場景使用"
+  },
+  "Compilation and casualty claims": {
+    "from": "影片合集與傷亡說法",
+    "to": "影片彙整與傷亡說法"
+  },
+  "Confidence": {
+    "from": "置信度",
+    "to": "可信度"
+  },
+  "Configured": {
+    "from": "已配置",
+    "to": "已設定"
+  },
+  "Configured Source": {
+    "from": "已配置資料來源",
+    "to": "已設定資料來源"
+  },
+  "Configured source": {
+    "from": "已配置來源",
+    "to": "已設定來源"
+  },
+  "Configuring viewer...": {
+    "from": "正在配置檢視…",
+    "to": "正在設定檢視器…"
+  },
+  "Confirm: remove every added entry from Data Layers": {
+    "from": "確認：從資料圖層中移除所有已新增條目",
+    "to": "確認：從資料圖層中移除所有已新增的項目"
+  },
+  "Connect an SDR receiver to begin.": {
+    "from": "連線 SDR 接收機即可開始。",
+    "to": "連接 SDR 接收器即可開始。"
+  },
+  "Connecting directly to broadcaster…": {
+    "from": "正在直接連線廣播方…",
+    "to": "正在直接連線至廣播電台…"
+  },
+  "Connecting road": {
+    "from": "連線道路",
+    "to": "連接道路"
+  },
+  "Connecting to the S2 GhostMaps repository…": {
+    "from": "正在連線 S2 GhostMaps 倉庫…",
+    "to": "正在連線 S2 GhostMaps 儲存庫…"
+  },
+  "Connection timed out. Try again.": {
+    "from": "連線超時。請重試。",
+    "to": "連線逾時。請重試。"
+  },
+  "Contact data unavailable": {
+    "from": "暫無目標資料",
+    "to": "無法取得目標資料"
+  },
+  "Contact navigation": {
+    "from": "目標導航",
+    "to": "目標導覽"
+  },
+  "Contacts spotlight": {
+    "from": "高亮目標",
+    "to": "醒目標示目標"
+  },
+  "Context describes the view: weather, hazards, what your layers have nearby, and whatever you pick on the map": {
+    "from": "態勢介紹當前畫面中的天氣、風險、附近的圖層資料，以及在地圖上選中的物件",
+    "to": "態勢說明目前畫面的天氣、災害、圖層在附近的資料，以及你在地圖上選取的任何物件"
+  },
+  "Context. Swipe down or press to close": {
+    "from": "背景資訊。下滑或按下以關閉",
+    "to": "態勢。下滑或按下即可關閉"
+  },
+  "Context. Swipe up or press to open": {
+    "from": "背景資訊。上滑或按下以開啟",
+    "to": "態勢。上滑或按下即可開啟"
+  },
+  "Control radio": {
+    "from": "控制電臺",
+    "to": "控制電台"
+  },
+  "Controls for the selected space station": {
+    "from": "所選空間站的控制",
+    "to": "所選太空站的控制項"
+  },
+  "Copy a link to exactly this view": {
+    "from": "複製能開啟當前檢視的連結",
+    "to": "複製能開啟目前檢視的連結"
+  },
+  "Could not complete this action. Check the file, references and selected assets.": {
+    "from": "無法完成此操作。請檢查檔案、引用和所選資源。",
+    "to": "無法完成此操作。請檢查檔案、參照和所選資源。"
+  },
+  "Could not write the {store} store": {
+    "from": "無法寫入 {store} 儲存",
+    "to": "無法寫入 {store} 儲存區"
+  },
+  "Course": {
+    "from": "航線",
+    "to": "航向"
+  },
+  "Coverage requests are being rate-limited — they resume on their own": {
+    "from": "覆蓋範圍請求已被限流——稍後會自動恢復",
+    "to": "覆蓋範圍請求受到頻率限制——稍後會自動恢復"
+  },
+  "Coverage tile failed": {
+    "from": "覆蓋瓦片載入失敗",
+    "to": "覆蓋圖磚載入失敗"
+  },
+  "Crewed stations and the craft that visit them": {
+    "from": "載人空間站及來訪飛行器",
+    "to": "載人太空站與來訪的飛行器"
+  },
+  "Crewed stations and their visiting vehicles": {
+    "from": "載人空間站及其來訪航天器",
+    "to": "載人太空站及其來訪太空載具"
+  },
+  "Cross-origin requests are refused": {
+    "from": "拒絕跨源請求",
+    "to": "已拒絕跨來源請求"
+  },
+  "Current aircraft heading": {
+    "from": "飛機當前航向",
+    "to": "飛機目前航向"
+  },
+  "Current cockpit vision style: {style}. Activate for next style.": {
+    "from": "當前座艙視覺樣式：{style}。點選可切換到下一個樣式。",
+    "to": "目前座艙視覺樣式：{style}。點選可切換到下一個樣式。"
+  },
+  "Current style: {style} — click for next": {
+    "from": "當前樣式：{style}——點選切換到下一個",
+    "to": "目前樣式：{style}——點選切換到下一個"
+  },
+  "Current vessel heading": {
+    "from": "船舶當前船首向",
+    "to": "船舶目前船首向"
+  },
+  "Custom": {
+    "from": "自定義",
+    "to": "自訂"
+  },
+  "Cyan cameras turn coral when selected. Wedges illustrate mapped direction, not measured coverage. Nearby cameras may be outside the screen.": {
+    "from": "選中後青色攝像頭變為珊瑚色。扇形僅示意已標繪方向，並非實測覆蓋範圍。附近的攝像頭可能不在螢幕內。",
+    "to": "選取後青色攝影機變為珊瑚色。扇形僅示意已標繪方向，並非實測覆蓋範圍。附近的攝影機可能不在螢幕內。"
+  },
+  "Cycle briefing pages automatically every 9 seconds (Signals → News → Local). Pauses while you hover or focus the panel. Live signal data refreshes continuously either way.": {
+    "from": "每 9 秒自動輪換簡報頁面（訊號 → 新聞 → 本地）。懸停或聚焦面板時暫停。無論是否輪換，即時訊號資料都會持續重新整理。",
+    "to": "每 9 秒自動輪換簡報頁面（訊號 → 新聞 → 在地）。游標停留或聚焦面板時暫停。無論是否輪換，即時訊號資料都會持續重新整理。"
+  },
+  "Cyclone advisories unavailable": {
+    "from": "氣旋公告不可用",
+    "to": "氣旋公告無法使用"
+  },
+  "Cyclone data unavailable": {
+    "from": "氣旋資料不可用",
+    "to": "氣旋資料無法使用"
+  },
+  "Cyclone request timed out": {
+    "from": "氣旋請求超時",
+    "to": "氣旋請求逾時"
+  },
+  "DATE UNAVAILABLE": {
+    "from": "日期不可用",
+    "to": "日期無法取得"
+  },
+  "DETECT": {
+    "from": "探測",
+    "to": "偵測"
+  },
+  "DISCONNECT": {
+    "from": "斷開連線",
+    "to": "中斷連線"
+  },
+  "DISTRESS BEACON": {
+    "from": "遇險示位標",
+    "to": "遇險信標"
+  },
+  "DOWNSTREAM PASSAGE": {
+    "from": "向下遊推進",
+    "to": "向下游推進"
+  },
+  "DRAG TO TUNE": {
+    "from": "拖動調諧",
+    "to": "拖曳調諧"
+  },
+  "DRIVE": {
+    "from": "駕車",
+    "to": "開車"
+  },
+  "DSP {count} blocks": {
+    "other": {
+      "from": "DSP {count} 個數據塊",
+      "to": "DSP {count} 個資料區塊"
+    }
+  },
+  "Data provided by:": {
+    "from": "資料提供方：",
+    "to": "資料提供者："
+  },
+  "Data source unavailable": {
+    "from": "資料來源不可用",
+    "to": "資料來源無法使用"
+  },
+  "Debris-Dammed Lake": {
+    "from": "碎屑堰塞湖",
+    "to": "土石堰塞湖"
+  },
+  "Delete scene \"{scene}\" and all shots?": {
+    "from": "刪除場景“{scene}”及其全部鏡頭？",
+    "to": "刪除場景「{scene}」及其全部鏡頭？"
+  },
+  "Delete shot \"{shot}\"?": {
+    "from": "刪除鏡頭“{shot}”？",
+    "to": "刪除鏡頭「{shot}」？"
+  },
+  "Demonstration: the real arrays stay extended.": {
+    "from": "演示：真實的太陽能板保持展開。",
+    "to": "示範：實際的太陽能板會保持展開。"
+  },
+  "Demonstration: the real radiators can fold but stay extended.": {
+    "from": "演示：真實的散熱器可以摺疊，但保持展開。",
+    "to": "示範：實際的散熱器可以摺疊，但會保持展開。"
+  },
+  "Detailed outline unavailable": {
+    "from": "無法獲取詳細輪廓",
+    "to": "無法取得詳細輪廓"
+  },
+  "Detailed roads unavailable": {
+    "from": "詳細道路不可用",
+    "to": "詳細道路無法使用"
+  },
+  "Details": {
+    "from": "詳情",
+    "to": "詳細資訊"
+  },
+  "Detected": {
+    "from": "探測時間",
+    "to": "偵測時間"
+  },
+  "Detection Overlay (D)": {
+    "from": "探測疊加層（D）",
+    "to": "偵測疊加層（D）"
+  },
+  "Detection allocation": {
+    "from": "探測分配",
+    "to": "偵測配額"
+  },
+  "Detection confidence": {
+    "from": "探測置信度",
+    "to": "偵測可信度"
+  },
+  "Detection density": {
+    "from": "探測密度",
+    "to": "偵測密度"
+  },
+  "Detection fade distance": {
+    "from": "探測漸隱距離",
+    "to": "偵測漸隱距離"
+  },
+  "Detection opacity outside the keyhole": {
+    "from": "視域之外的探測不透明度",
+    "to": "視域之外的偵測不透明度"
+  },
+  "Detection overlay": {
+    "from": "探測疊加層",
+    "to": "偵測疊加層"
+  },
+  "Detection overlay: off": {
+    "from": "探測疊加層：關閉",
+    "to": "偵測疊加層：關閉"
+  },
+  "Detection overlay: {mode}": {
+    "from": "探測疊加層：{mode}",
+    "to": "偵測疊加層：{mode}"
+  },
+  "Directions": {
+    "from": "路線導航",
+    "to": "路線指引"
+  },
+  "Directions, drawing and your own files": {
+    "from": "路線導航、繪製和你自己的檔案",
+    "to": "路線指引、繪製和你自己的檔案"
+  },
+  "Directory refresh degraded; showing the previous station catalog.": {
+    "from": "目錄重新整理降級；正在顯示上一次的電臺目錄。",
+    "to": "目錄重新整理降級；正在顯示上一次的電台目錄。"
+  },
+  "Directory refresh failed; showing the previous station catalog.": {
+    "from": "目錄重新整理失敗；正在顯示上一次的電臺目錄。",
+    "to": "目錄重新整理失敗；正在顯示上一次的電台目錄。"
+  },
+  "Disable Radio": {
+    "from": "停用電臺",
+    "to": "停用電台"
+  },
+  "Dishes": {
+    "from": "天線",
+    "to": "碟形天線"
+  },
+  "Distortion": {
+    "from": "畸變",
+    "to": "扭曲"
+  },
+  "Docked · frame unavailable": {
+    "from": "已停靠 · 畫面不可用",
+    "to": "已停靠 · 畫面無法顯示"
+  },
+  "Docked · live": {
+    "from": "已停靠 · 直播",
+    "to": "已停靠 · 即時"
+  },
+  "Docked · out of feed": {
+    "from": "已停靠 · 已離開資料來源",
+    "to": "已停靠 · 已不在資料來源中"
+  },
+  "Docked · stalled": {
+    "from": "已停靠 · 卡住",
+    "to": "已停靠 · 已停滯"
+  },
+  "Download the timing log of the last play": {
+    "from": "下載上次播放的計時日誌",
+    "to": "下載上次播放的計時紀錄"
+  },
+  "Drag the camera in the world: rings rotate, arrows move, handles set range/FOV": {
+    "from": "在世界中拖動攝像頭：圓環旋轉，箭頭平移，控制點設定範圍/FOV",
+    "to": "在世界中拖曳攝影機：圓環旋轉，箭頭平移，控制點設定範圍/FOV"
+  },
+  "Drag the divider · SWAP trades sides": {
+    "from": "拖動分割線 · “交換”可互換兩側",
+    "to": "拖曳分割線 · 「交換」可互換兩側"
+  },
+  "Drag the map to explore · Resume any time": {
+    "from": "拖動地圖進行探索 · 隨時可繼續",
+    "to": "拖曳地圖進行探索 · 隨時可繼續"
+  },
+  "Drag to size the box": {
+    "from": "拖動以調整框選大小",
+    "to": "拖曳以調整框選大小"
+  },
+  "Draw on the world — click vertices, double-click or Enter to finish, Esc to cancel": {
+    "from": "在地球上繪製——單擊放置頂點，雙擊或按 Enter 完成，按 Esc 取消",
+    "to": "在地球上繪製——按一下放置頂點，按兩下或按 Enter 完成，按 Esc 取消"
+  },
+  "Drive": {
+    "from": "駕車",
+    "to": "開車"
+  },
+  "Dubai": {
+    "from": "迪拜",
+    "to": "杜拜"
+  },
+  "EDIT DETAILS": {
+    "from": "編輯詳情",
+    "to": "編輯詳細資訊"
+  },
+  "EMODnet unavailable; showing Wikidata only": {
+    "from": "EMODnet 不可用；僅顯示 Wikidata",
+    "to": "EMODnet 無法使用；僅顯示 Wikidata"
+  },
+  "ENABLE GLOBAL CONTEXT FOR PROXIMITY PINGS": {
+    "from": "啟用全域性態勢以接收鄰近目標提醒",
+    "to": "啟用全域態勢以接收鄰近目標提醒"
+  },
+  "ENE": {
+    "from": "東東北",
+    "to": "東北東"
+  },
+  "ESC EXIT": {
+    "from": "ESC 退出",
+    "to": "ESC 離開"
+  },
+  "ESE": {
+    "from": "東東南",
+    "to": "東南東"
+  },
+  "EST. DOWNRANGE": {
+    "from": "預估落點距離",
+    "to": "預估距發射場距離"
+  },
+  "ESTIMATED FLIGHT PLAN": {
+    "from": "預估飛行計劃",
+    "to": "預估飛行計畫"
+  },
+  "EVENT RECONSTRUCTION · 26 AUG 2026": {
+    "from": "事件重構 · 2026-08-26",
+    "to": "事件重建 · 2026-08-26"
+  },
+  "EXIT BRIDGE": {
+    "from": "退出駕駛臺",
+    "to": "離開駕駛臺"
+  },
+  "EXIT CLEAN VIEW": {
+    "from": "退出純淨介面",
+    "to": "離開簡潔介面"
+  },
+  "EXIT COCKPIT": {
+    "from": "退出座艙",
+    "to": "離開座艙"
+  },
+  "EXIT ORBIT": {
+    "from": "退出軌道檢視",
+    "to": "離開軌道檢視"
+  },
+  "Earthquake feed (U.S. public domain)": {
+    "from": "地震資料流（美國公有領域）",
+    "to": "地震資料來源（美國公有領域）"
+  },
+  "Earthquake source unavailable": {
+    "from": "地震資料來源不可用",
+    "to": "地震資料來源無法使用"
+  },
+  "Earthquakes come from the U.S. Geological Survey’s live feed.": {
+    "from": "地震資料來自美國地質調查局 (USGS) 的即時資料流。",
+    "to": "地震資料來自美國地質調查局（USGS）的即時資料來源。"
+  },
+  "Earthquakes spotlight": {
+    "from": "高亮地震",
+    "to": "醒目標示地震"
+  },
+  "Edit scene details": {
+    "from": "編輯場景詳情",
+    "to": "編輯場景詳細資料"
+  },
+  "Embedded {provider} media for {source}": {
+    "from": "{source} 的嵌入 {provider} 媒體",
+    "to": "{source} 的 {provider} 嵌入媒體"
+  },
+  "Emergency (squawk 7700)": {
+    "from": "緊急情況（應答機編碼 7700）",
+    "to": "緊急情況（應答機代碼 7700）"
+  },
+  "Emergency declared": {
+    "from": "已宣佈緊急情況",
+    "to": "已宣布緊急情況"
+  },
+  "Emulate a green phosphor CRT with scanlines and screen curvature.": {
+    "from": "模擬帶掃描線和螢幕弧度的綠色熒光 CRT。",
+    "to": "模擬帶有掃描線與螢幕弧度的綠色螢光 CRT。"
+  },
+  "Enable CCTV to load camera intersections": {
+    "from": "啟用 CCTV 以載入路口攝像頭",
+    "to": "啟用 CCTV 以載入路口攝影機"
+  },
+  "Enable CCTV to start camera-linked intelligence summaries.": {
+    "from": "啟用 CCTV 以開始生成與攝像頭關聯的情報摘要。",
+    "to": "啟用 CCTV 以開始生成與攝影機關聯的情報摘要。"
+  },
+  "Enable Radio": {
+    "from": "啟用電臺",
+    "to": "啟用電台"
+  },
+  "End guide": {
+    "from": "結束指南",
+    "to": "結束導覽"
+  },
+  "Enter cockpit": {
+    "from": "進入駕駛艙",
+    "to": "進入座艙"
+  },
+  "Esri map unavailable · no swipe": {
+    "from": "Esri 地圖不可用 · 無法滑動對比",
+    "to": "Esri 地圖無法使用 · 無法滑動比較"
+  },
+  "Estimate is incomplete — a response was still in flight when the session ended, so its usage was never reported.": {
+    "from": "估算不完整——會話結束時仍有響應在處理中，因此其用量從未上報。",
+    "to": "估算不完整——工作階段結束時仍有回應在處理中，因此其用量從未回報。"
+  },
+  "Estimated flight plan": {
+    "from": "預估飛行計劃",
+    "to": "預估飛行計畫"
+  },
+  "Estimated session cost": {
+    "from": "預估會話費用",
+    "to": "預估工作階段費用"
+  },
+  "Estimated session cost on {modelId} — {responses} response(s). Warns at {warn}, ends the session at {cap}.": {
+    "from": "{modelId} 的預估會話費用——{responses} 次響應。達到 {warn} 時警告，達到 {cap} 時結束會話。",
+    "to": "{modelId} 的預估工作階段費用——{responses} 次回應。達到 {warn} 時警告，達到 {cap} 時結束工作階段。"
+  },
+  "European Space Agency (ESA)": {
+    "from": "歐洲航天局（ESA）",
+    "to": "歐洲太空總署（ESA）"
+  },
+  "Event reconstruction": {
+    "from": "事件重構",
+    "to": "事件重建"
+  },
+  "Every GeoJSON feature must have type Feature.": {
+    "from": "每個 GeoJSON 要素的型別都必須是 Feature。",
+    "to": "每個 GeoJSON 圖徵的類型都必須是 Feature。"
+  },
+  "Every day is empty here": {
+    "from": "此處每天都為空",
+    "to": "此處每一天都沒有影像"
+  },
+  "Every detection — many of the strongest fires are rated low confidence": {
+    "from": "所有火點探測——許多強度最高的火點被評為低置信度",
+    "to": "所有火點偵測——許多強度最高的火點被評為低可信度"
+  },
+  "Every layer gets an equal share of boxes and labels": {
+    "from": "每個圖層獲得均等的邊框和標籤份額",
+    "to": "每個圖層分配到相同數量的方框與標籤"
+  },
+  "Every provider is switched off: light a chip to draw its coverage.": {
+    "from": "所有服務商均已關閉：點亮一個標籤即可繪製其覆蓋範圍。",
+    "to": "所有供應商均已關閉：點亮一個標籤即可繪製其覆蓋範圍。"
+  },
+  "Exit bridge view": {
+    "from": "退出駕駛臺視圖",
+    "to": "離開駕駛臺視角"
+  },
+  "Exit cockpit and return to full globe view": {
+    "from": "退出座艙並返回完整地球檢視",
+    "to": "離開座艙並返回完整地球檢視"
+  },
+  "Exit cockpit to fly to a bike share city": {
+    "from": "退出駕駛艙以飛往有共享單車的城市",
+    "to": "請先離開座艙，再飛往有公共自行車的城市"
+  },
+  "Exit cockpit to fly to a camera": {
+    "from": "請先退出座艙，再飛往攝像頭",
+    "to": "請先離開座艙，再飛往攝影機"
+  },
+  "Exit cockpit to fly to a cyclone": {
+    "from": "請先退出座艙，再飛往氣旋",
+    "to": "請先離開座艙，再飛往氣旋"
+  },
+  "Exit cockpit to fly to a drawing": {
+    "from": "請先退出座艙，再飛往已繪製的形狀",
+    "to": "請先離開座艙，再飛往已繪製的形狀"
+  },
+  "Exit cockpit to fly to a file": {
+    "from": "請先退出座艙，再飛往檔案位置",
+    "to": "請先離開座艙，再飛往檔案位置"
+  },
+  "Exit cockpit to fly to a fire": {
+    "from": "請先退出座艙，再飛往火點",
+    "to": "請先離開座艙，再飛往火點"
+  },
+  "Exit cockpit to fly to a layer": {
+    "from": "請先退出座艙，再飛往圖層",
+    "to": "請先離開座艙，再飛往圖層"
+  },
+  "Exit cockpit to fly to a location": {
+    "from": "請先退出座艙，再飛往該地點",
+    "to": "請先離開座艙，再飛往該地點"
+  },
+  "Exit cockpit to fly to a news report": {
+    "from": "請先退出座艙，再飛往新聞報道地點",
+    "to": "請先離開座艙，再飛往新聞報導地點"
+  },
+  "Exit cockpit to fly to a photo": {
+    "from": "請先退出座艙，再飛往照片",
+    "to": "請先離開座艙，再飛往照片"
+  },
+  "Exit cockpit to fly to a route": {
+    "from": "請先退出座艙，再飛往路線",
+    "to": "請先離開座艙，再飛往路線"
+  },
+  "Exit cockpit to fly to a satellite": {
+    "from": "請先退出座艙，再飛往衛星",
+    "to": "請先離開座艙，再飛往衛星"
+  },
+  "Exit cockpit to fly to a scene": {
+    "from": "請先退出座艙，再飛往場景",
+    "to": "請先離開座艙，再飛往場景"
+  },
+  "Exit cockpit to fly to a shared view": {
+    "from": "請先退出座艙，再飛往分享的檢視",
+    "to": "請先離開座艙，再飛往分享的視角"
+  },
+  "Exit cockpit to fly to a sighting": {
+    "from": "請先退出座艙，再飛往目擊地點",
+    "to": "請先離開座艙，再飛往目擊地點"
+  },
+  "Exit cockpit to fly to a sighting area": {
+    "from": "請先退出座艙，再飛往目擊區域",
+    "to": "請先離開座艙，再飛往目擊區域"
+  },
+  "Exit cockpit to fly to a target": {
+    "from": "請先退出座艙，再飛往目標",
+    "to": "請先離開座艙，再飛往目標"
+  },
+  "Exit cockpit to fly to a train": {
+    "from": "請先退出座艙，再飛往列車",
+    "to": "請先離開座艙，再飛往列車"
+  },
+  "Exit cockpit to fly to a vessel": {
+    "from": "請先退出座艙，再飛往船舶",
+    "to": "請先離開座艙，再飛往船舶"
+  },
+  "Exit cockpit to fly to an aircraft": {
+    "from": "請先退出座艙，再飛往飛機",
+    "to": "請先離開座艙，再飛往飛機"
+  },
+  "Exit cockpit to fly to an earthquake": {
+    "from": "請先退出座艙，再飛往地震",
+    "to": "請先離開座艙，再飛往地震"
+  },
+  "Exit cockpit to frame contacts": {
+    "from": "請先退出座艙，再將目標納入視野",
+    "to": "請先離開座艙，再將目標納入視野"
+  },
+  "Exit cockpit to open Stories": {
+    "from": "請先退出座艙，再開啟故事",
+    "to": "請先離開座艙，再開啟故事"
+  },
+  "Exit cockpit to view weather coverage": {
+    "from": "請先退出座艙，再檢視天氣覆蓋範圍",
+    "to": "請先離開座艙，再檢視天氣覆蓋範圍"
+  },
+  "Exit cockpit view": {
+    "from": "退出座艙檢視",
+    "to": "離開座艙檢視"
+  },
+  "Exit expanded map": {
+    "from": "退出放大地圖",
+    "to": "離開放大地圖"
+  },
+  "Exit orbital view": {
+    "from": "退出軌道檢視",
+    "to": "離開軌道檢視"
+  },
+  "Expand Cockpit Radio controls": {
+    "from": "展開座艙電臺控制元件",
+    "to": "展開座艙電台控制項"
+  },
+  "Expand Station": {
+    "from": "展開空間站",
+    "to": "展開太空站"
+  },
+  "Expand Station section": {
+    "from": "展開空間站區",
+    "to": "展開太空站區"
+  },
+  "Exterior cameras": {
+    "from": "外部攝像頭",
+    "to": "外部攝影機"
+  },
+  "FACEBOOK · PROVIDER CONTROLS": {
+    "from": "FACEBOOK · 平臺控制元件",
+    "to": "FACEBOOK · 平台控制項"
+  },
+  "FETCHING ALPR CAMERAS": {
+    "from": "正在獲取 ALPR 攝像頭",
+    "to": "正在取得 ALPR 攝影機"
+  },
+  "FETCHING MAPPED SITES": {
+    "from": "正在獲取地圖標註設施",
+    "to": "正在取得地圖標註設施"
+  },
+  "FIELD": {
+    "from": "要素",
+    "to": "氣象場"
+  },
+  "FIELD REPORTS · {count}": {
+    "from": "現場報道 · {count}",
+    "to": "現場報導 · {count}"
+  },
+  "FILL": {
+    "from": "填充",
+    "to": "填滿"
+  },
+  "FIT": {
+    "from": "適應",
+    "to": "符合"
+  },
+  "FRAME · UNAVAILABLE": {
+    "from": "畫面 · 不可用",
+    "to": "畫面 · 無法取得"
+  },
+  "Facebook embed unavailable": {
+    "from": "Facebook 嵌入內容不可用。",
+    "to": "Facebook 嵌入內容無法顯示"
+  },
+  "Facebook embed unavailable. The post may be private, removed, region-restricted, or blocked.": {
+    "from": "Facebook 嵌入內容不可用。該帖子可能為私密、已刪除、受地區限制或被攔截。",
+    "to": "Facebook 嵌入內容無法顯示。該貼文可能為私人、已刪除、受地區限制或遭封鎖。"
+  },
+  "Facebook player API timed out.": {
+    "from": "Facebook 播放器 API 超時。",
+    "to": "Facebook 播放器 API 逾時。"
+  },
+  "Fast jet": {
+    "from": "噴氣戰機",
+    "to": "噴射戰機"
+  },
+  "Fast jets": {
+    "from": "高速噴氣機",
+    "to": "高速噴射機"
+  },
+  "Feed": {
+    "from": "訊號源",
+    "to": "影像來源"
+  },
+  "Fetching mapped sites…": {
+    "from": "正在獲取地圖標註設施…",
+    "to": "正在取得地圖標註設施…"
+  },
+  "Few seats free": {
+    "from": "空座較少",
+    "to": "空位不多"
+  },
+  "Field of view": {
+    "from": "視場",
+    "to": "視野"
+  },
+  "Fill: fill the frame edge to edge, cropping the photo": {
+    "from": "填充：影像鋪滿畫框並裁剪照片",
+    "to": "填滿：影像鋪滿畫框並裁切照片"
+  },
+  "Final view": {
+    "from": "最終檢視",
+    "to": "最終視角"
+  },
+  "Find a place, explore live data, or change your view.": {
+    "from": "查詢地點、探索即時資料或更改檢視。",
+    "to": "尋找地點、探索即時資料或變更視角。"
+  },
+  "Find area": {
+    "from": "查詢區域",
+    "to": "尋找區域"
+  },
+  "Find places": {
+    "from": "查詢地點",
+    "to": "尋找地點"
+  },
+  "Find recent imagery": {
+    "from": "查詢近期影像",
+    "to": "尋找近期影像"
+  },
+  "Find {place}": {
+    "from": "查詢 {place}",
+    "to": "尋找 {place}"
+  },
+  "Find {what}": {
+    "from": "查詢 {what}",
+    "to": "尋找 {what}"
+  },
+  "Fire detection": {
+    "from": "火點探測",
+    "to": "火點偵測"
+  },
+  "Fire detections": {
+    "from": "火情探測",
+    "to": "火點偵測"
+  },
+  "Fires spotlight": {
+    "from": "高亮火情",
+    "to": "醒目標示火點"
+  },
+  "Fit: show the whole photo, with dark bars where its shape differs from the frame": {
+    "from": "適應：顯示整張照片，在比例與畫框不符處留黑邊",
+    "to": "符合：顯示整張照片，在比例與畫框不符處留黑邊"
+  },
+  "Flights spotlight": {
+    "from": "高亮航班",
+    "to": "醒目標示航班"
+  },
+  "Focus fire detection {title}, {details}": {
+    "from": "聚焦火點探測 {title}，{details}",
+    "to": "聚焦火點偵測 {title}，{details}"
+  },
+  "Follow {name}": {
+    "from": "跟蹤{name}",
+    "to": "追蹤{name}"
+  },
+  "Follow {target}": {
+    "from": "跟蹤{target}",
+    "to": "追蹤{target}"
+  },
+  "Forecast · valid {valid} · issued {issued}": {
+    "from": "預報 · 有效時間 {valid} · 釋出時間 {issued}",
+    "to": "預報 · 有效時間 {valid} · 發布時間 {issued}"
+  },
+  "Four-engine jet": {
+    "from": "四發噴氣機",
+    "to": "四引擎噴射機"
+  },
+  "Four-engine jets": {
+    "from": "四發噴氣機",
+    "to": "四引擎噴射機"
+  },
+  "Frame rate": {
+    "from": "幀率",
+    "to": "影格速率"
+  },
+  "Frame unavailable": {
+    "from": "畫面不可用",
+    "to": "畫面無法顯示"
+  },
+  "Frame unavailable; previous observation retained": {
+    "from": "幀不可用；保留上一幀觀測",
+    "to": "畫格無法使用；保留前一次觀測"
+  },
+  "GBFS fetch error": {
+    "from": "GBFS 獲取錯誤",
+    "to": "GBFS 取得錯誤"
+  },
+  "GET KEY ↗": {
+    "from": "獲取金鑰 ↗",
+    "to": "取得金鑰 ↗"
+  },
+  "GLOBAL CONTEXT OFF": {
+    "from": "全域性態勢已關閉",
+    "to": "全域態勢已關閉"
+  },
+  "GLOBAL INFRARED · hourly": {
+    "from": "全球紅外 · 每小時",
+    "to": "全球紅外線 · 每小時"
+  },
+  "GNSS Integrity": {
+    "from": "GNSS 完好性",
+    "to": "GNSS 完整性"
+  },
+  "GNSS feed rate limited (HTTP 429)": {
+    "from": "GNSS 資料來源已被限流（HTTP 429）",
+    "to": "GNSS 資料來源已達速率限制（HTTP 429）"
+  },
+  "GNSS feed unavailable (HTTP {status})": {
+    "from": "GNSS 資料來源不可用（HTTP {status}）",
+    "to": "GNSS 資料來源無法使用（HTTP {status}）"
+  },
+  "GNSS integrity snapshot has no observation time": {
+    "from": "GNSS 完好性快照缺少觀測時間",
+    "to": "GNSS 完整性快照缺少觀測時間"
+  },
+  "GNSS integrity source unavailable": {
+    "from": "GNSS 完好性資料來源不可用",
+    "to": "GNSS 完整性資料來源無法使用"
+  },
+  "GOES INFRARED · ~5 min": {
+    "from": "GOES 紅外 · 約 5 分鐘",
+    "to": "GOES 紅外線 · 約 5 分鐘"
+  },
+  "GOES regional clouds; approximately 5-minute updates": {
+    "from": "GOES 區域雲圖；約 5 分鐘更新",
+    "to": "GOES 區域雲圖；約每 5 分鐘更新"
+  },
+  "GOES-19/18 longwave infrared Band 14 regional; NESDIS global longwave mosaic. Clouds only dims everything but bright, cold cloud tops; a brightness filter, not a cloud mask. Coverage and freshness differ by region.": {
+    "from": "GOES-19/18 第 14 波段長波紅外區域圖；NESDIS 全球長波鑲嵌圖。“僅雲區”會調暗除明亮冷雲頂之外的一切；這是亮度濾鏡，不是雲掩膜。覆蓋範圍與新鮮度因區域而異。",
+    "to": "GOES-19/18 第 14 波段長波紅外線區域圖；NESDIS 全球長波鑲嵌圖。「僅雲區」會調暗除明亮冷雲頂之外的一切；這是亮度濾鏡，不是雲遮罩。覆蓋範圍與新鮮度因區域而異。"
+  },
+  "GROUND STATION · PROVIDER SETTINGS": {
+    "from": "地面站 · 服務商設定",
+    "to": "地面站 · 供應商設定"
+  },
+  "Gemini Live could not start. Start voice again to request a fresh session.": {
+    "from": "Gemini Live 無法啟動。請重新啟動語音以申請新的會話。",
+    "to": "Gemini Live 無法啟動。請重新啟動語音以要求新的工作階段。"
+  },
+  "Gemini Live is unavailable for the configured model.": {
+    "from": "所配置的模型無法使用 Gemini Live。",
+    "to": "所設定的模型不支援 Gemini Live。"
+  },
+  "Gemini access was refused. Check the API key and model access.": {
+    "from": "Gemini 拒絕了訪問。請檢查 API 金鑰和模型訪問許可權。",
+    "to": "Gemini 拒絕了存取。請檢查 API 金鑰和模型存取權限。"
+  },
+  "Gemini action history is full. Start voice again for a fresh session.": {
+    "from": "Gemini 操作歷史已滿。請重新啟動語音以開始新的會話。",
+    "to": "Gemini 操作紀錄已滿。請重新啟動語音以開始新的工作階段。"
+  },
+  "Gemini audio playback fell behind. Reconnect to continue.": {
+    "from": "Gemini 音訊播放滯後。請重新連線以繼續。",
+    "to": "Gemini 音訊播放進度落後。請重新連線以繼續。"
+  },
+  "Gemini connection timed out. Try again.": {
+    "from": "Gemini 連線超時。請重試。",
+    "to": "Gemini 連線逾時。請重試。"
+  },
+  "Gemini quota is unavailable. Try again later.": {
+    "from": "Gemini 配額不可用。請稍後重試。",
+    "to": "Gemini 已達配額上限。請稍後重試。"
+  },
+  "Gemini rejected the voice session. Start voice again to request a fresh session.": {
+    "from": "Gemini 拒絕了語音會話。請重新啟動語音以申請新的會話。",
+    "to": "Gemini 拒絕了語音工作階段。請重新啟動語音以要求新的工作階段。"
+  },
+  "Gemini returned an invalid audio sample rate": {
+    "from": "Gemini 返回了無效的音訊取樣率",
+    "to": "Gemini 傳回了無效的音訊取樣率"
+  },
+  "Gemini returned an oversized audio chunk": {
+    "from": "Gemini 返回的音訊塊過大",
+    "to": "Gemini 傳回的音訊區塊過大"
+  },
+  "Gemini returned an oversized message": {
+    "from": "Gemini 返回的訊息過大",
+    "to": "Gemini 傳回的訊息過大"
+  },
+  "Gemini returned an unsupported audio format": {
+    "from": "Gemini 返回了不支援的音訊格式",
+    "to": "Gemini 傳回了不支援的音訊格式"
+  },
+  "Gemini returned incomplete PCM audio": {
+    "from": "Gemini 返回的 PCM 音訊不完整",
+    "to": "Gemini 傳回的 PCM 音訊不完整"
+  },
+  "Gemini session expiring; finishing the current reply": {
+    "from": "Gemini 會話即將到期，正在完成當前回覆",
+    "to": "Gemini 工作階段即將到期，正在完成目前回覆"
+  },
+  "Gemini session settings do not match the input mode": {
+    "from": "Gemini 會話設定與輸入模式不匹配",
+    "to": "Gemini 工作階段設定與輸入模式不相符"
+  },
+  "Gemini token request failed (HTTP {status})": {
+    "from": "Gemini 令牌請求失敗（HTTP {status}）",
+    "to": "Gemini Token 請求失敗（HTTP {status}）"
+  },
+  "Gemini token response did not include a valid model": {
+    "from": "Gemini 令牌響應中沒有有效的模型",
+    "to": "Gemini Token 回應中沒有有效的模型"
+  },
+  "Gemini token response did not include an ephemeral credential": {
+    "from": "Gemini 令牌響應中沒有臨時憑據",
+    "to": "Gemini Token 回應中沒有臨時憑證"
+  },
+  "Gemini token response did not include session settings": {
+    "from": "Gemini 令牌響應中沒有會話設定",
+    "to": "Gemini Token 回應中沒有工作階段設定"
+  },
+  "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": {
+    "from": "Gemini 語音會話有時長限制。會話到期後，請重新啟動語音以開始新對話。",
+    "to": "Gemini 語音工作階段有時間限制。工作階段到期後，請重新啟動語音以開始新對話。"
+  },
+  "GhostMaps catalog unavailable": {
+    "from": "GhostMaps 目錄不可用",
+    "to": "GhostMaps 目錄無法使用"
+  },
+  "GitHub {commit} · {message} · reconnecting for live updates": {
+    "from": "GitHub {commit} · {message} · 正在重新連線以獲取即時更新",
+    "to": "GitHub {commit} · {message} · 正在重新連線以取得即時更新"
+  },
+  "Global Context": {
+    "from": "全域性態勢",
+    "to": "全域態勢"
+  },
+  "Global Context navigation": {
+    "from": "全域性態勢導航",
+    "to": "全域態勢導覽"
+  },
+  "Global Incident Context": {
+    "from": "全球事件背景",
+    "to": "全球事件態勢"
+  },
+  "Globe field image unavailable": {
+    "from": "地球氣象場影像不可用",
+    "to": "地球氣象場影像無法使用"
+  },
+  "Globe imagery unavailable": {
+    "from": "地球影像不可用",
+    "to": "地球影像無法使用"
+  },
+  "Go to this shot. Double-click to rename.": {
+    "from": "轉到此鏡頭。雙擊重新命名。",
+    "to": "前往此鏡頭。按兩下即可重新命名。"
+  },
+  "Google 3D Tiles unavailable ({detail}). Loading the keyless globe...": {
+    "from": "Google 3D Tiles 不可用（{detail}）。正在載入免金鑰地球…",
+    "to": "Google 3D Tiles 無法使用（{detail}）。正在載入免金鑰地球…"
+  },
+  "Google 3D tiles unavailable — check the key's API restrictions, quota, or network": {
+    "from": "Google 3D 瓦片不可用——請檢查金鑰的 API 限制、配額或網路",
+    "to": "Google 3D 圖磚無法使用——請檢查金鑰的 API 限制、配額或網路"
+  },
+  "Google refused GOOGLE_MAPS_API_KEY for Street View — check that the Maps JavaScript API is enabled for it and this site is an allowed referrer": {
+    "from": "Google 拒絕了用於街景的 GOOGLE_MAPS_API_KEY——請確認已為該金鑰啟用 Maps JavaScript API，且本站點在允許的引薦來源（referrer）中",
+    "to": "Google 拒絕了用於街景的 GOOGLE_MAPS_API_KEY——請確認已為該金鑰啟用 Maps JavaScript API，且本網站在允許的引薦來源（referrer）中"
+  },
+  "Ground heights are not available for that file. Try again when the map has loaded.": {
+    "from": "無法獲取該檔案的地面高度。請在地圖載入完成後重試。",
+    "to": "無法取得該檔案的地面高度。請在地圖載入完成後重試。"
+  },
+  "Gyirong border gate": {
+    "from": "Gyirong 邊境口岸",
+    "to": "Gyirong 邊境關口"
+  },
+  "HOME RESET": {
+    "from": "HOME 復位",
+    "to": "HOME 重設"
+  },
+  "HUD": {
+    "from": "平視顯示",
+    "to": "抬頭顯示器"
+  },
+  "HUD layout": {
+    "from": "HUD 佈局",
+    "to": "HUD 版面配置"
+  },
+  "HackRF One access failed; close other SDR apps and check USB permissions": {
+    "from": "HackRF One 訪問失敗；請關閉其他 SDR 應用並檢查 USB 許可權",
+    "to": "HackRF One 存取失敗；請關閉其他 SDR 應用程式並檢查 USB 權限"
+  },
+  "HackRF One disconnected": {
+    "from": "HackRF One 已斷開",
+    "to": "HackRF One 已中斷連線"
+  },
+  "HackRF One sample stream stopped": {
+    "from": "HackRF One 取樣流已停止",
+    "to": "HackRF One 取樣串流已停止"
+  },
+  "Heard by your receiver": {
+    "from": "由你的接收機接收",
+    "to": "由你的接收器接收"
+  },
+  "Hidden by this map source · choose a globe map": {
+    "from": "已被當前地圖源隱藏 · 請選擇地球地圖",
+    "to": "已被目前地圖來源隱藏 · 請選擇地球地圖"
+  },
+  "Hide UI chrome": {
+    "from": "隱藏介面控制元件",
+    "to": "隱藏介面控制項"
+  },
+  "Hide {layer} rows": {
+    "from": "隱藏 {layer} 的行",
+    "to": "隱藏 {layer} 的列"
+  },
+  "High confidence detections only": {
+    "from": "僅高置信度的火點探測",
+    "to": "僅高可信度的火點偵測"
+  },
+  "Highest air-quality readings in view": {
+    "from": "視野內空氣質量讀數最高的站點",
+    "to": "視野內空氣品質讀數最高的站點"
+  },
+  "Hijack (squawk 7500)": {
+    "from": "劫機（應答機編碼 7500）",
+    "to": "劫機（應答機代碼 7500）"
+  },
+  "Historical and post-event satellite imagery (CC BY-NC 4.0)": {
+    "from": "歷史與事件後衛星影像 (CC BY-NC 4.0)",
+    "to": "歷史與事件後衛星影像（CC BY-NC 4.0）"
+  },
+  "Historical reference and post-event image split": {
+    "from": "歷史參考與災後影像的分割",
+    "to": "歷史參考與災後影像分割比較"
+  },
+  "Hold Space to speak · tap Space to activate focused controls": {
+    "from": "按住空格鍵說話 · 輕按空格鍵啟用當前聚焦的控制元件",
+    "to": "按住 Space 鍵說話 · 輕按 Space 鍵啟用目前聚焦的控制項"
+  },
+  "Hold Space to talk": {
+    "from": "按住空格鍵說話",
+    "to": "按住 Space 鍵說話"
+  },
+  "Hop between cameras": {
+    "from": "在攝像頭之間切換",
+    "to": "在攝影機之間切換"
+  },
+  "Hover a tick to see its group; click to jump there": {
+    "from": "將滑鼠懸停在刻度線上可檢視對應分組，點選即可跳轉",
+    "to": "將滑鼠游標停留在刻度線上可檢視對應分組，點選即可跳至該處"
+  },
+  "How hard the surface wind is blowing": {
+    "from": "地面風有多大",
+    "to": "地面風的強弱"
+  },
+  "Humanitarian": {
+    "from": "人道主義",
+    "to": "人道"
+  },
+  "Hybrid unavailable while the traffic service is unreachable": {
+    "from": "交通服務無法連線期間，混合模式不可用",
+    "to": "交通服務無法連線期間，混合模式無法使用"
+  },
+  "IDLE": {
+    "from": "空閒",
+    "to": "閒置"
+  },
+  "IFR, no code yet": {
+    "from": "IFR，尚未分配編碼",
+    "to": "IFR，尚未分配代碼"
+  },
+  "INITIAL M4.4 · RECLASSIFIED M5.2 LANDSLIDE": {
+    "from": "初報 M4.4 · 重新歸類為 M5.2 滑坡",
+    "to": "初報 M4.4 · 重新歸類為 M5.2 山崩"
+  },
+  "Image fit": {
+    "from": "影像適配",
+    "to": "影像顯示方式"
+  },
+  "Image type": {
+    "from": "影像型別",
+    "to": "影像類型"
+  },
+  "Imagery catalog unavailable": {
+    "from": "影像目錄不可用",
+    "to": "影像目錄無法使用"
+  },
+  "Implausibly high for this pollutant; no health category is assigned.": {
+    "from": "該汙染物的數值高得不合理；不賦予健康等級。",
+    "to": "此汙染物的數值高得不合理，因此不列入任何健康等級。"
+  },
+  "Import was not applied. The current project may have changed.": {
+    "from": "未執行匯入。當前專案可能已發生變化。",
+    "to": "未執行匯入。目前專案可能已變更。"
+  },
+  "Independently reported": {
+    "from": "有獨立來源報道",
+    "to": "有獨立來源報導"
+  },
+  "Index unavailable": {
+    "from": "指數不可用",
+    "to": "指數無法取得"
+  },
+  "Installation context unavailable": {
+    "from": "設施資訊不可用",
+    "to": "設施資訊無法使用"
+  },
+  "Internet stations": {
+    "from": "網路電臺",
+    "to": "網路電台"
+  },
+  "Interpolated model forecast on an approximately 1° grid. Broad weather patterns, not a street-level measurement.": {
+    "from": "按約 1° 網格插值的模式預報。反映大範圍天氣形勢，不是街道級實測。",
+    "to": "依約 1° 網格內插的模式預報。反映大範圍天氣型態，不是街道尺度的實測值。"
+  },
+  "Introduce the reconstruction scene key places from trigger to downstream": {
+    "from": "依次介紹重構場景的關鍵地點，從觸發點到下游",
+    "to": "依序介紹重建場景的關鍵地點，從觸發點到下游"
+  },
+  "Iran–Hormuz": {
+    "from": "伊朗–霍爾木茲",
+    "to": "伊朗–荷莫茲"
+  },
+  "Israel–Gaza–Lebanon": {
+    "from": "以色列–加沙–黎巴嫩",
+    "to": "以色列–加薩–黎巴嫩"
+  },
+  "Issued: {time}": {
+    "from": "釋出時間：{time}",
+    "to": "發布時間：{time}"
+  },
+  "Jump to {name}": {
+    "from": "跳轉到{name}",
+    "to": "跳至 {name}"
+  },
+  "Jumping between layer groups": {
+    "from": "在圖層分組之間跳轉",
+    "to": "在圖層分組之間切換"
+  },
+  "KartaView answered HTTP {status}": {
+    "from": "KartaView 返回 HTTP {status}",
+    "to": "KartaView 回傳 HTTP {status}"
+  },
+  "KartaView did not answer in time — try again": {
+    "from": "KartaView 未及時響應——請重試",
+    "to": "KartaView 未及時回應——請重試"
+  },
+  "KartaView is rate-limiting requests": {
+    "from": "KartaView 已被限流",
+    "to": "KartaView 正在限制請求速率"
+  },
+  "KartaView is rate-limiting requests — they resume on their own": {
+    "from": "KartaView 已被限流——稍後會自動恢復",
+    "to": "KartaView 正在限制請求速率——稍後會自動恢復"
+  },
+  "KartaView is rate-limiting requests — try again in a moment": {
+    "from": "KartaView 已被限流——請稍後重試",
+    "to": "KartaView 正在限制請求速率——請稍後重試"
+  },
+  "KartaView refused the request (code {code})": {
+    "from": "KartaView 拒絕了請求（程式碼 {code}）",
+    "to": "KartaView 拒絕了請求（代碼 {code}）"
+  },
+  "KartaView sent an answer that could not be read": {
+    "from": "KartaView 返回的響應無法讀取",
+    "to": "KartaView 傳回的回應無法讀取"
+  },
+  "KartaView sent too much data": {
+    "from": "KartaView 返回的資料過多",
+    "to": "KartaView 傳回的資料過多"
+  },
+  "KartaView’s photos here are archived and cannot be shown": {
+    "from": "KartaView 在此處的照片已歸檔，無法顯示",
+    "to": "KartaView 在此處的照片已封存，無法顯示"
+  },
+  "Keep the camera on {name}": {
+    "from": "讓鏡頭持續對準 {name}",
+    "to": "讓相機持續對準 {name}"
+  },
+  "LABORATORY MODULE · ISS": {
+    "from": "實驗艙 · 國際空間站",
+    "to": "實驗艙 · 國際太空站"
+  },
+  "LANDING POINT · {name}": {
+    "from": "登陸點 · {name}",
+    "to": "著陸點 · {name}"
+  },
+  "LATEST LOCATION-MATCHED REPORTING": {
+    "from": "當前地區最新報道",
+    "to": "位置相符的最新報導"
+  },
+  "LAUNCHED 31 MAY 2008 · STS-124": {
+    "from": "2008年5月31日發射 · STS-124",
+    "to": "2008 年 5 月 31 日發射 · STS-124"
+  },
+  "LAUNCHED 8 FEB 2010 · STS-130": {
+    "from": "2010年2月8日發射 · STS-130",
+    "to": "2010 年 2 月 8 日發射 · STS-130"
+  },
+  "LIVE · Roads: OpenStreetMap · Flow: TomTom · {percent}% cov · Unmatched: simulated": {
+    "from": "即時 · 道路：OpenStreetMap · 路況：TomTom · 覆蓋 {percent}% · 未匹配：模擬",
+    "to": "即時 · 道路：OpenStreetMap · 路況：TomTom · 覆蓋 {percent}% · 未比對：模擬"
+  },
+  "LOADING X POST…": {
+    "from": "正在載入 X 帖子…",
+    "to": "正在載入 X 貼文…"
+  },
+  "LOCAL": {
+    "from": "本地",
+    "to": "在地"
+  },
+  "LOCAL INFO": {
+    "from": "本地資訊",
+    "to": "在地資訊"
+  },
+  "LOCAL SDR": {
+    "from": "本地 SDR",
+    "to": "本機 SDR"
+  },
+  "LOOK ASTERN": {
+    "from": "視線 船尾",
+    "to": "看向船尾"
+  },
+  "LOOK PORT {bearing}°": {
+    "from": "視線 左舷 {bearing}°",
+    "to": "看向左舷 {bearing}°"
+  },
+  "LOOK STBD {bearing}°": {
+    "from": "視線 右舷 {bearing}°",
+    "to": "看向右舷 {bearing}°"
+  },
+  "LOOK {elevation}": {
+    "from": "視線 {elevation}",
+    "to": "看向 {elevation}"
+  },
+  "Labels for the layers that are on: Density sets how many are labelled. Each layer’s own options are on its Data Layers row": {
+    "from": "已開啟圖層的標籤：密度決定標註多少個。每個圖層自己的選項在資料圖層中它的那一行",
+    "to": "已開啟圖層的標籤：「密度」決定要標註多少個。各圖層自己的選項位於「資料圖層」中該圖層的那一列"
+  },
+  "Labels tag {layer} on the map. Density sets how many are labelled; Fade and Outside set how they thin out beyond the scope.": {
+    "from": "標籤會在地圖上標記{layer}。密度決定顯示多少標籤，淡出和外部決定視域外的標籤如何減少。",
+    "to": "標籤會在地圖上標示 {layer}。「密度」決定顯示多少標籤；「淡出」與「外部」決定視域外的標籤如何逐漸減少。"
+  },
+  "Last 24 h of news. Each report links to its publisher; places and categories are read from the text and data automatically and can be wrong. Side labels, where shown, describe the source, not whether a report is true.": {
+    "from": "最近 24 小時的新聞。每條報道都連結到其釋出者；地點和類別由文本和資料自動讀取，可能有誤。陣營標籤（如有顯示）描述的是來源，而非報道是否屬實。",
+    "to": "最近 24 小時的新聞。每則報導都連結到發布者；地點和類別由文字與資料自動判讀，可能有誤。陣營標籤（如有顯示）說明的是來源，而非報導是否屬實。"
+  },
+  "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.": {
+    "from": "最近一次擴充套件從 WFIGS 測繪時間算起，否則從記錄的最後編輯時間算起。邊界已簡化至約 100 米。",
+    "to": "最近一次擴大的時間取自 WFIGS 測繪時間，若無則取紀錄的最後編輯時間。邊界已簡化至約 100 m。"
+  },
+  "Last growth time": {
+    "from": "最近一次擴充套件",
+    "to": "最近擴大時間"
+  },
+  "Last reading · {age}": {
+    "from": "最後資料 · {age}",
+    "to": "最後讀數 · {age}"
+  },
+  "Last report: arriving at stop {stop}": {
+    "from": "最近上報：即將到達站點 {stop}",
+    "to": "最近回報：即將到達站點 {stop}"
+  },
+  "Last report: next stop {stop}": {
+    "from": "最近上報：下一站 {stop}",
+    "to": "最近回報：下一站 {stop}"
+  },
+  "Last report: stopped at stop {stop}": {
+    "from": "最近上報：停靠站點 {stop}",
+    "to": "最近回報：停靠站點 {stop}"
+  },
+  "Launches, spacecraft and orbital context": {
+    "from": "發射、航天器與軌道態勢",
+    "to": "發射、太空載具與軌道態勢"
+  },
+  "Layers that matter most at this altitude get more": {
+    "from": "當前高度最重要的圖層獲得更多份額",
+    "to": "目前高度最重要的圖層獲得更多份額"
+  },
+  "Layout": {
+    "from": "佈局",
+    "to": "版面配置"
+  },
+  "Least accurate sampled areas": {
+    "from": "精度最低的取樣區域",
+    "to": "準確度最低的取樣區域"
+  },
+  "Length": {
+    "from": "時長",
+    "to": "長度"
+  },
+  "Licence: {licence}": {
+    "from": "許可：{licence}",
+    "to": "授權：{licence}"
+  },
+  "Lists": {
+    "from": "列表",
+    "to": "清單"
+  },
+  "Live HLS unavailable": {
+    "from": "即時 HLS 不可用",
+    "to": "即時 HLS 無法使用"
+  },
+  "Live active-fire detections": {
+    "from": "即時活躍火點探測",
+    "to": "即時活躍火點偵測"
+  },
+  "Live data unavailable": {
+    "from": "即時資料不可用",
+    "to": "即時資料無法使用"
+  },
+  "Live sources beyond the core layers. Each one is fetched from its provider while it is on; nothing is stored in this app. Add one and it appears in Data Layers under Library.": {
+    "from": "核心圖層之外的即時資料來源。每個資料來源開啟時直接從其提供方獲取；本應用不儲存任何資料。新增後，它會出現在資料圖層的“資源庫”分組中。",
+    "to": "核心圖層之外的即時資料來源。每個資料來源開啟時直接從其供應商取得；本應用程式不儲存任何資料。新增後，它會出現在「資料圖層」的「資源庫」分組中。"
+  },
+  "Live stream connected": {
+    "from": "即時流已連線",
+    "to": "即時串流已連線"
+  },
+  "Live video and space-to-ground audio": {
+    "from": "即時影片與天地通話音訊",
+    "to": "即時影片與太空對地面通話音訊"
+  },
+  "Live-flight fallback (ODbL 1.0)": {
+    "from": "即時航班備用來源 (ODbL 1.0)",
+    "to": "即時航班備用來源（ODbL 1.0）"
+  },
+  "Loading next frame…": {
+    "from": "正在載入下一幀…",
+    "to": "正在載入下一個畫格…"
+  },
+  "Local": {
+    "from": "本地",
+    "to": "當地"
+  },
+  "Local ADS-B": {
+    "from": "本地 ADS-B",
+    "to": "本機 ADS-B"
+  },
+  "Local FM stopped: internet radio started": {
+    "from": "本地 FM 已停止：網路電臺已開始播放",
+    "to": "本機 FM 已停止：網路電台已開始播放"
+  },
+  "Local FM stopped: internet stations chosen": {
+    "from": "本地 FM 已停止：已選擇網路電臺",
+    "to": "本機 FM 已停止：已選擇網路電台"
+  },
+  "Local SDR receiver": {
+    "from": "本地 SDR 接收機",
+    "to": "本機 SDR 接收器"
+  },
+  "Local SDR volume": {
+    "from": "本地 SDR 音量",
+    "to": "本機 SDR 音量"
+  },
+  "Local in the News layer: the day’s news from the outlets of the country in view": {
+    "from": "新聞圖層的“本地”分割槽：當前視野所在國家的媒體當天的新聞",
+    "to": "新聞圖層的「當地」分頁：目前視野所在國家媒體當天的新聞"
+  },
+  "Local receiver": {
+    "from": "本地接收機",
+    "to": "本機接收器"
+  },
+  "Local surface still loading": {
+    "from": "本地路面仍在載入",
+    "to": "當地路面仍在載入中"
+  },
+  "Location-based information": {
+    "from": "基於位置的資訊",
+    "to": "依所在位置提供的資訊"
+  },
+  "Look ahead: turn the bridge view back to the bow": {
+    "from": "看向前方：將駕駛臺視圖轉回船首",
+    "to": "看向前方：將駕駛台視角轉回船首"
+  },
+  "Low-accuracy score": {
+    "from": "低精度評分",
+    "to": "低準確度分數"
+  },
+  "Low-accuracy score = 100 × max(0, bad − 1) / total: one aircraft is discounted, so this is not the raw share. Navigation-integrity anomalies are not a detection of jamming or spoofing.": {
+    "from": "低精度評分 = 100 × max(0, bad − 1) / total：扣除一架飛機，因此並非原始佔比。導航完好性異常不等於檢測到干擾或欺騙。",
+    "to": "低準確度分數 = 100 × max(0, bad − 1) / total：扣除一架飛機，因此並非原始比例。導航完整性異常不等於偵測到干擾或欺騙。"
+  },
+  "MAP SOURCE": {
+    "from": "地圖源",
+    "to": "地圖來源"
+  },
+  "MAP TILES TEMPORARILY UNAVAILABLE": {
+    "from": "地圖瓦片暫時不可用",
+    "to": "地圖圖磚暫時無法使用"
+  },
+  "MAPPED NAMES TEMPORARILY UNAVAILABLE": {
+    "from": "地點名稱暫時不可用",
+    "to": "地點名稱暫時無法使用"
+  },
+  "MOTION": {
+    "from": "運動",
+    "to": "動態"
+  },
+  "Magnitude": {
+    "from": "震級",
+    "to": "規模"
+  },
+  "Magnitudes nearby": {
+    "from": "附近震級",
+    "to": "附近地震規模"
+  },
+  "Make a U-turn": {
+    "from": "掉頭",
+    "to": "迴轉"
+  },
+  "Make a U-turn onto {road}": {
+    "from": "掉頭進入 {road}",
+    "to": "迴轉進入 {road}"
+  },
+  "Malformed GNSS integrity snapshot": {
+    "from": "GNSS 完好性快照格式錯誤",
+    "to": "GNSS 完整性快照格式錯誤"
+  },
+  "Malformed air quality snapshot": {
+    "from": "空氣質量快照格式錯誤",
+    "to": "空氣品質快照格式錯誤"
+  },
+  "Malformed news feed response": {
+    "from": "新聞源響應格式錯誤",
+    "to": "新聞資料來源回應格式錯誤"
+  },
+  "Malformed news hotspots response": {
+    "from": "新聞熱點響應格式錯誤",
+    "to": "新聞熱點回應格式錯誤"
+  },
+  "Malformed {source} response": {
+    "from": "{source} 響應格式錯誤",
+    "to": "{source} 回應格式錯誤"
+  },
+  "Map features": {
+    "from": "地圖要素",
+    "to": "地圖圖徵"
+  },
+  "Map source": {
+    "from": "地圖源",
+    "to": "地圖來源"
+  },
+  "Map tiles temporarily unavailable": {
+    "from": "地圖瓦片暫時不可用",
+    "to": "地圖圖磚暫時無法使用"
+  },
+  "Map: Bing aerial": {
+    "from": "地圖：Bing 航拍影像",
+    "to": "地圖：Bing 空拍影像"
+  },
+  "Mapillary did not answer in time — try again": {
+    "from": "Mapillary 未及時響應——請重試",
+    "to": "Mapillary 未及時回應——請重試"
+  },
+  "Mapillary rejected MAPILLARY_CLIENT_TOKEN — replace it in Provider Settings": {
+    "from": "Mapillary 拒絕了 MAPILLARY_CLIENT_TOKEN——請在服務商設定中更換",
+    "to": "Mapillary 拒絕了 MAPILLARY_CLIENT_TOKEN——請在供應商設定中更換"
+  },
+  "Mapped ALPR Cameras": {
+    "from": "地圖標註 ALPR 攝像頭",
+    "to": "地圖標註 ALPR 攝影機"
+  },
+  "Mapped camera locations": {
+    "from": "地圖標註的攝像頭位置",
+    "to": "地圖標註的攝影機位置"
+  },
+  "Mapped names temporarily unavailable": {
+    "from": "地點名稱暫時不可用",
+    "to": "地點名稱暫時無法使用"
+  },
+  "Matching details": {
+    "from": "匹配的詳情",
+    "to": "相符的詳細資訊"
+  },
+  "Mean sea level pressure field unavailable": {
+    "from": "平均海平面氣壓場不可用",
+    "to": "平均海平面氣壓場無法使用"
+  },
+  "Media fetch failed": {
+    "from": "媒體獲取失敗",
+    "to": "媒體取得失敗"
+  },
+  "Mengtian aft · alpha": {
+    "from": "夢天后側 · α",
+    "to": "夢天後側 · α"
+  },
+  "Mengtian aft · beta": {
+    "from": "夢天后側 · β",
+    "to": "夢天後側 · β"
+  },
+  "Merge {direction}": {
+    "from": "{direction}並道",
+    "to": "{direction}併道"
+  },
+  "Merge {direction} onto {road}": {
+    "from": "{direction}並道，進入 {road}",
+    "to": "{direction}併道，進入 {road}"
+  },
+  "Metered — a billing-enabled account": {
+    "from": "按量計費——需要啟用結算的賬號",
+    "to": "按量計費——需要已啟用計費的帳號"
+  },
+  "Metro view": {
+    "from": "都市圈檢視",
+    "to": "都會區檢視"
+  },
+  "Microphone permission was denied. Allow microphone access and try again.": {
+    "from": "麥克風許可權被拒絕。請允許訪問麥克風後重試。",
+    "to": "麥克風權限被拒絕。請允許存取麥克風後重試。"
+  },
+  "Military flights spotlight": {
+    "from": "高亮軍用航班",
+    "to": "醒目標示軍用航班"
+  },
+  "Minimum fire radiative power, megawatts": {
+    "from": "最小火輻射功率（兆瓦）",
+    "to": "最低火輻射功率（MW）"
+  },
+  "Minimum opacity for map dots, icons, models, brackets, and labels between sonar passes": {
+    "from": "兩次聲吶掃描之間地圖點、圖示、模型、括號標記與標籤的最低不透明度",
+    "to": "兩次聲納掃描之間地圖點、圖示、模型、括號標記與標籤的最低不透明度"
+  },
+  "Model field unavailable": {
+    "from": "模型場不可用",
+    "to": "模型場無法取得"
+  },
+  "More from Halfpixel": {
+    "from": "更多來自 Halfpixel",
+    "to": "Halfpixel 的更多作品"
+  },
+  "Motion": {
+    "from": "運動",
+    "to": "動態"
+  },
+  "Move to the nearest loaded camera and show its details": {
+    "from": "前往最近已載入的攝像頭並顯示詳情",
+    "to": "前往最近已載入的攝影機並顯示詳細資訊"
+  },
+  "Moving dots colored by live flow": {
+    "from": "按即時路況著色的移動圓點",
+    "to": "依即時路況著色的移動圓點"
+  },
+  "Mute radio": {
+    "from": "將電臺靜音",
+    "to": "將電台靜音"
+  },
+  "M{mag} earthquake": {
+    "from": "{mag} 級地震",
+    "to": "規模 {mag} 地震"
+  },
+  "NEW SCENE": {
+    "from": "新建場景",
+    "to": "新增場景"
+  },
+  "NNE": {
+    "from": "北東北",
+    "to": "北北東"
+  },
+  "NNW": {
+    "from": "北西北",
+    "to": "北北西"
+  },
+  "NO AVAILABLE EXAMPLE": {
+    "from": "無可用示例",
+    "to": "無可用範例"
+  },
+  "NO MISSIONS AVAILABLE IN THE CURRENT 30-DAY WINDOW": {
+    "from": "當前 30 天視窗內沒有可用任務",
+    "to": "目前 30 天內沒有可用任務"
+  },
+  "NO STATION AVAILABLE": {
+    "from": "無可用電臺",
+    "to": "無可用電台"
+  },
+  "NO STATIONS": {
+    "from": "無電臺",
+    "to": "無電台"
+  },
+  "NOAA MRMS radar echoes indicate precipitation patterns, not rain rate, a storm warning or a future forecast. Native source approximately 1 km; display is limited to level 6. Frames use exact advertised observation times.": {
+    "from": "NOAA MRMS 雷達回波反映降水形態，不代表降雨強度、風暴警報或未來預報。原始資料解析度約 1 km；顯示僅限縮放級別 6。各幀使用資料來源公佈的精確觀測時間。",
+    "to": "NOAA MRMS 雷達回波反映降水型態，不代表降雨強度、風暴警報或未來預報。原始資料解析度約 1 km；顯示僅限縮放層級 6。各畫格使用資料來源公布的精確觀測時間。"
+  },
+  "NORMAL": {
+    "from": "常規",
+    "to": "一般"
+  },
+  "NORTH UP": {
+    "from": "正北朝上",
+    "to": "北方朝上"
+  },
+  "Name, provider or country": {
+    "from": "名稱、提供方或國家",
+    "to": "名稱、供應商或國家"
+  },
+  "National rail": {
+    "from": "長途鐵路",
+    "to": "城際鐵路"
+  },
+  "Nearest-aircraft selection needs a preset, place name, or latitude and longitude": {
+    "from": "最近飛機選擇需要預設、地名或經緯度",
+    "to": "選取最近飛機需要預設地點、地名或經緯度"
+  },
+  "Nearest-aircraft selection supports Flights or Military Flights only": {
+    "from": "最近飛機選擇僅支援航班或軍用航班",
+    "to": "選取最近飛機功能僅支援航班或軍用航班"
+  },
+  "Needs a provider key on the server": {
+    "from": "需要在伺服器上配置提供方金鑰",
+    "to": "需要在伺服器上設定供應商金鑰"
+  },
+  "Needs this app's server · not available in a static build": {
+    "from": "需要此應用的伺服器 · 靜態構建中不可用",
+    "to": "需要此應用程式的伺服器 · 靜態建置版本不支援"
+  },
+  "Needs {envVars} — add it in Provider Settings": {
+    "from": "需要 {envVars}，請在服務商設定中新增",
+    "to": "需要 {envVars}，請在供應商設定中新增"
+  },
+  "Needs {envVars} — add it in Provider Settings — or a Cesium ion token for the ion-hosted route": {
+    "from": "需要 {envVars}（請在服務商設定中新增），或使用 Cesium ion 令牌走 ion 託管通道",
+    "to": "需要 {envVars}（請在供應商設定中新增），或使用 Cesium ion Token 改走 ion 託管路線"
+  },
+  "Needs {envVars} — add one in Provider Settings": {
+    "from": "需要 {envVars}，請在服務商設定中新增其中一個",
+    "to": "需要 {envVars}，請在供應商設定中新增其中一個"
+  },
+  "Nepal-China Border Gate": {
+    "from": "中尼邊境口岸",
+    "to": "尼泊爾與中國邊境關口"
+  },
+  "News feed not configured on this server": {
+    "from": "此伺服器未配置新聞源",
+    "to": "此伺服器未設定新聞資料來源"
+  },
+  "News feed unavailable": {
+    "from": "新聞源不可用",
+    "to": "新聞資料來源無法使用"
+  },
+  "News resumes tomorrow, or with a paid plan": {
+    "from": "新聞將於明天恢復，或升級付費套餐",
+    "to": "新聞將於明天恢復，或升級付費方案"
+  },
+  "News sections": {
+    "from": "新聞分割槽",
+    "to": "新聞分區"
+  },
+  "Next camera": {
+    "from": "下一個攝像頭",
+    "to": "下一個攝影機"
+  },
+  "Next filtered station": {
+    "from": "下一個已篩選電臺",
+    "to": "下一個已篩選電台"
+  },
+  "Next report": {
+    "from": "下一條報道",
+    "to": "下一則報導"
+  },
+  "Next session: {pendingId} — this session stays on {modelId}": {
+    "from": "下次會話：{pendingId}——本次會話仍使用 {modelId}",
+    "to": "下次工作階段：{pendingId}——本次工作階段仍使用 {modelId}"
+  },
+  "Next station": {
+    "from": "下一個電臺",
+    "to": "下一個電台"
+  },
+  "Next station view": {
+    "from": "下一個空間站檢視",
+    "to": "下一個太空站視角"
+  },
+  "Next — nearest unvisited contact in the 250 km window": {
+    "from": "下一個：250 km 範圍內最近的未訪問目標",
+    "to": "下一個：250 km 範圍內最近的未造訪目標"
+  },
+  "No ALPR data for this area — US and Canada only": {
+    "from": "此區域沒有 ALPR 資料——僅覆蓋美國和加拿大",
+    "to": "此區域沒有 ALPR 資料——僅涵蓋美國和加拿大"
+  },
+  "No active map or layer sources in this view.": {
+    "from": "當前檢視中沒有活動的地圖或圖層來源。",
+    "to": "目前檢視中沒有啟用的地圖或圖層來源。"
+  },
+  "No active tropical cyclone warnings": {
+    "from": "當前沒有生效的熱帶氣旋警報",
+    "to": "目前沒有生效的熱帶氣旋警報"
+  },
+  "No bike share here yet · {n} systems available": {
+    "other": {
+      "from": "此處暫無共享單車 · 有 {n} 個可用系統",
+      "to": "此處暫無公共自行車 · 有 {n} 個可用系統"
+    }
+  },
+  "No cameras available in catalog.": {
+    "from": "目錄中沒有可用攝像頭。",
+    "to": "目錄中沒有可用攝影機。"
+  },
+  "No feed here yet · {n} regions available": {
+    "other": {
+      "from": "此處暫無資料來源 · 有 {n} 個覆蓋區域",
+      "to": "此處尚無資料來源 · 有 {n} 個覆蓋區域可用"
+    }
+  },
+  "No flights within {radius} of the current view": {
+    "from": "當前視野 {radius} 範圍內沒有航班",
+    "to": "目前視野 {radius} 範圍內沒有航班"
+  },
+  "No frame within {gap} h of {time}": {
+    "from": "{time} 前後 {gap} 小時內沒有幀",
+    "to": "{time} 前後 {gap} 小時內沒有畫格"
+  },
+  "No frame within {gap} min of {time}": {
+    "from": "{time} 前後 {gap} 分鐘內沒有幀",
+    "to": "{time} 前後 {gap} 分鐘內沒有畫格"
+  },
+  "No layers match": {
+    "from": "沒有匹配的圖層",
+    "to": "沒有符合的圖層"
+  },
+  "No matching command": {
+    "from": "沒有匹配的命令",
+    "to": "沒有符合的指令"
+  },
+  "No matching imagery": {
+    "from": "沒有匹配的影像",
+    "to": "沒有符合條件的影像"
+  },
+  "No matching languages": {
+    "from": "沒有匹配的語言",
+    "to": "沒有符合的語言"
+  },
+  "No matching layers": {
+    "from": "沒有匹配的圖層",
+    "to": "沒有符合的圖層"
+  },
+  "No military within {radius} of the current view": {
+    "from": "當前視野 {radius} 範圍內沒有軍用航班",
+    "to": "目前視野 {radius} 範圍內沒有軍用航班"
+  },
+  "No other camera": {
+    "from": "無其他攝像頭",
+    "to": "無其他攝影機"
+  },
+  "No route found": {
+    "from": "未找到路線",
+    "to": "找不到路線"
+  },
+  "No route found between A and B": {
+    "from": "在 A 和 B 之間未找到路線",
+    "to": "找不到 A 和 B 之間的路線"
+  },
+  "No satellites within {radius} of the current view": {
+    "from": "當前視野 {radius} 範圍內沒有衛星",
+    "to": "目前視野 {radius} 範圍內沒有衛星"
+  },
+  "No shots yet. Use CAPTURE SHOT to save current look.": {
+    "from": "暫無鏡頭。使用“儲存鏡頭”儲存當前視角及設定。",
+    "to": "暫無鏡頭。使用「儲存鏡頭」儲存目前視角及設定。"
+  },
+  "No source configured": {
+    "from": "未配置來源",
+    "to": "未設定來源"
+  },
+  "No station available": {
+    "from": "沒有可用電臺",
+    "to": "沒有可用電台"
+  },
+  "No station selected · pick one to play": {
+    "from": "未選擇電臺 · 選擇一個即可播放",
+    "to": "未選擇電台 · 選擇一個即可播放"
+  },
+  "No station within {n} km": {
+    "from": "{n} 公里內沒有監測站",
+    "to": "{n} km 內沒有監測站"
+  },
+  "No stories match": {
+    "from": "沒有匹配的故事",
+    "to": "沒有符合的故事"
+  },
+  "No stream URL configured": {
+    "from": "未配置流 URL",
+    "to": "未設定串流 URL"
+  },
+  "No street-level imagery providers configured": {
+    "from": "未配置街景影像服務商",
+    "to": "未設定街景影像供應商"
+  },
+  "No street-level imagery source is configured": {
+    "from": "未配置街景影像來源",
+    "to": "未設定街景影像來源"
+  },
+  "No surface reading": {
+    "from": "暫無地表讀數",
+    "to": "沒有地面讀數"
+  },
+  "No vessels within {radius} of the current view": {
+    "from": "當前視野 {radius} 範圍內沒有船舶",
+    "to": "目前視野 {radius} 範圍內沒有船舶"
+  },
+  "Nominal and high confidence detections": {
+    "from": "中、高置信度的火點探測",
+    "to": "中、高可信度的火點偵測"
+  },
+  "None in view": {
+    "from": "視野內沒有專案",
+    "to": "視野內沒有任何項目"
+  },
+  "None on screen — nearby cameras are outside the view": {
+    "from": "螢幕上沒有攝像頭——附近的攝像頭在視野之外",
+    "to": "螢幕上沒有攝影機——附近的攝影機在視野之外"
+  },
+  "Normal": {
+    "from": "常規",
+    "to": "一般"
+  },
+  "North America · infrared imagery": {
+    "from": "北美洲 · 紅外影像",
+    "to": "北美洲 · 紅外線影像"
+  },
+  "North up": {
+    "from": "正北朝上",
+    "to": "北方朝上"
+  },
+  "Not answered: {layers}": {
+    "from": "未響應：{layers}",
+    "to": "未回應：{layers}"
+  },
+  "Not found: {places}": {
+    "from": "未找到：{places}",
+    "to": "找不到：{places}"
+  },
+  "Not known · no climb or descent data for the flights near {code}": {
+    "from": "未知 · {code}附近航班無爬升或下降資料",
+    "to": "未知 · {code} 附近航班無爬升或下降資料"
+  },
+  "Not operational": {
+    "from": "停止執行",
+    "to": "未運作"
+  },
+  "Not where it is imaging now": {
+    "from": "並非當前正在成像的位置",
+    "to": "並非目前正在成像的位置"
+  },
+  "Not yet confirmed by others": {
+    "from": "尚未獲他方證實",
+    "to": "尚未獲其他來源證實"
+  },
+  "Nothing in this item’s details matches “{text}”.": {
+    "from": "此項詳情中沒有與“{text}”匹配的內容。",
+    "to": "此項目的詳細資訊中沒有與「{text}」相符的內容。"
+  },
+  "Nothing in this story matches.": {
+    "from": "此故事中沒有匹配項。",
+    "to": "此故事中沒有相符的內容。"
+  },
+  "Nothing matches “{text}”.": {
+    "from": "沒有與“{text}”匹配的內容。",
+    "to": "沒有與「{text}」相符的內容。"
+  },
+  "Nothing reported near here in the last {hours} h": {
+    "other": {
+      "from": "最近 {hours} 小時附近無報道",
+      "to": "最近 {hours} 小時附近無報導"
+    }
+  },
+  "Nothing selected": {
+    "from": "未選中任何內容",
+    "to": "未選取任何內容"
+  },
+  "Now: in sunlight": {
+    "from": "當前：處於日照中",
+    "to": "目前：處於日照中"
+  },
+  "Now: in the Earth's shadow": {
+    "from": "當前：處於地球陰影中",
+    "to": "目前：處於地球陰影中"
+  },
+  "OBSERVATION MODULE · ISS": {
+    "from": "觀測艙 · 國際空間站",
+    "to": "觀測艙 · 國際太空站"
+  },
+  "ORBIT REPLAY · {mission}": {
+    "from": "軌道回放 · {mission}",
+    "to": "軌道重播 · {mission}"
+  },
+  "OVERLAP {count} cams": {
+    "from": "重疊 {count} 個攝像頭",
+    "to": "重疊 {count} 台攝影機"
+  },
+  "OVERPASS RATE-LIMITED": {
+    "from": "Overpass 已被限流",
+    "to": "Overpass 已達速率限制"
+  },
+  "OVERPASS TEMPORARILY UNAVAILABLE": {
+    "from": "Overpass 暫時不可用",
+    "to": "Overpass 暫時無法使用"
+  },
+  "OVERPASS TIMED OUT": {
+    "from": "Overpass 超時",
+    "to": "Overpass 逾時"
+  },
+  "Observation unavailable": {
+    "from": "觀測不可用",
+    "to": "無法取得觀測資料"
+  },
+  "Observation: unavailable": {
+    "from": "觀測：不可用",
+    "to": "觀測：無法取得"
+  },
+  "Observations in view": {
+    "from": "當前視野內的觀測資料",
+    "to": "目前視野內的觀測資料"
+  },
+  "On the map now": {
+    "from": "當前地圖顯示",
+    "to": "目前地圖顯示"
+  },
+  "Only what this instance serves": {
+    "from": "僅顯示此例項提供的內容",
+    "to": "僅顯示此執行個體提供的內容"
+  },
+  "Open Context to view street-level imagery": {
+    "from": "開啟“態勢”以檢視街景影像",
+    "to": "開啟「態勢」以檢視街景影像"
+  },
+  "Open original source for {source}; capture time unverified": {
+    "from": "開啟 {source} 的原始來源；拍攝時間未核實",
+    "to": "開啟 {source} 的原始來源；拍攝時間未經查證"
+  },
+  "Open source. Self-host, fork, add a layer.": {
+    "from": "開源。可自行託管、派生、新增圖層。",
+    "to": "開源。可自行架設、fork、新增圖層。"
+  },
+  "Open the USGS initial report for the 26 August 2026 Nepal landslide": {
+    "from": "開啟 USGS 關於 2026 年 8 月 26 日尼泊爾滑坡的初始報告",
+    "to": "開啟 USGS 關於 2026 年 8 月 26 日尼泊爾山崩的初始報告"
+  },
+  "Open this image on the provider's site": {
+    "from": "在服務商網站上開啟此影像",
+    "to": "在供應商網站上開啟此影像"
+  },
+  "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": {
+    "from": "開源的地圖標註/觀測態勢資訊。缺失的廣播、未載入的地圖區域或未標註的設施不能作為不存在的證據。",
+    "to": "公開來源的地圖標註/觀測態勢資訊。缺少的廣播、未載入的地圖區域或未標註的設施，不能作為不存在的證據。"
+  },
+  "OpenFreeMap tiles rate-limited": {
+    "from": "OpenFreeMap 瓦片已被限流",
+    "to": "OpenFreeMap 圖磚請求過於頻繁"
+  },
+  "OpenFreeMap tiles timed out": {
+    "from": "OpenFreeMap 瓦片超時",
+    "to": "OpenFreeMap 圖磚逾時"
+  },
+  "OpenFreeMap tiles unavailable": {
+    "from": "OpenFreeMap 瓦片不可用",
+    "to": "OpenFreeMap 圖磚無法使用"
+  },
+  "OpenSky OAuth client missing/invalid": {
+    "from": "OpenSky OAuth 客戶端缺失/無效",
+    "to": "OpenSky OAuth 用戶端缺少/無效"
+  },
+  "OpenSky OAuth rejected credentials": {
+    "from": "OpenSky OAuth 拒絕了憑據",
+    "to": "OpenSky OAuth 拒絕了憑證"
+  },
+  "OpenSky auth failed": {
+    "from": "OpenSky 認證失敗",
+    "to": "OpenSky 驗證失敗"
+  },
+  "OpenSky auth invalid": {
+    "from": "OpenSky 認證無效",
+    "to": "OpenSky 驗證無效"
+  },
+  "OpenSky auth missing": {
+    "from": "OpenSky 缺少認證",
+    "to": "OpenSky 缺少驗證"
+  },
+  "OpenSky auth required": {
+    "from": "OpenSky 需要認證",
+    "to": "OpenSky 需要驗證"
+  },
+  "OpenStreetMap + optional Google Maps Places": {
+    "from": "OpenStreetMap + 可選 Google Maps Places",
+    "to": "OpenStreetMap + 選用 Google Maps Places"
+  },
+  "OpenStreetMap roads, with TomTom flow matched when available": {
+    "from": "OpenStreetMap 道路，可用時匹配 TomTom 路況",
+    "to": "OpenStreetMap 道路，可用時比對 TomTom 路況"
+  },
+  "Opening ChatGPT sign-in in your browser…": {
+    "from": "正在瀏覽器中開啟 ChatGPT 登入…",
+    "to": "正在瀏覽器中開啟 ChatGPT 登入頁面…"
+  },
+  "Operational": {
+    "from": "執行中",
+    "to": "運作中"
+  },
+  "Operator": {
+    "from": "運營商",
+    "to": "營運商"
+  },
+  "Operator opt-in: add {id} to GEV_LIBRARY_ENABLE on the server": {
+    "from": "需運營者啟用：在伺服器上將 {id} 新增到 GEV_LIBRARY_ENABLE",
+    "to": "需營運者啟用：在伺服器上將 {id} 新增到 GEV_LIBRARY_ENABLE"
+  },
+  "Operator opt-in: set {env}=1 on the server": {
+    "from": "需運營者啟用：在伺服器上設定 {env}=1",
+    "to": "需營運者啟用：在伺服器上設定 {env}=1"
+  },
+  "Operator unknown": {
+    "from": "運營方未知",
+    "to": "營運商未知"
+  },
+  "Optional paid token — public access works without one": {
+    "from": "可選的付費令牌——無需令牌也可公開訪問",
+    "to": "選用的付費 Token——不需 Token 也能公開存取"
+  },
+  "Orbit replay": {
+    "from": "軌道回放",
+    "to": "軌道重播"
+  },
+  "Ortho quality": {
+    "from": "正射質量",
+    "to": "正射品質"
+  },
+  "Out of feed": {
+    "from": "已離開資料來源",
+    "to": "不在資料來源範圍內"
+  },
+  "Outline unavailable": {
+    "from": "輪廓不可用",
+    "to": "無法取得輪廓"
+  },
+  "Overpass rate-limited": {
+    "from": "Overpass 已被限流",
+    "to": "Overpass 請求次數受限"
+  },
+  "Overpass returned an incomplete camera response": {
+    "from": "Overpass 返回的攝像頭資料不完整",
+    "to": "Overpass 傳回的攝影機資料不完整"
+  },
+  "Overpass temporarily unavailable": {
+    "from": "Overpass 暫時不可用",
+    "to": "Overpass 暫時無法使用"
+  },
+  "Overpass timed out": {
+    "from": "Overpass 超時",
+    "to": "Overpass 逾時"
+  },
+  "Owner": {
+    "from": "所有者",
+    "to": "擁有者"
+  },
+  "PACK": {
+    "from": "資料包",
+    "to": "套組"
+  },
+  "PAD / RTLS": {
+    "from": "發射臺 / RTLS",
+    "to": "發射台 / RTLS"
+  },
+  "PARAMETERS": {
+    "from": "引數",
+    "to": "參數"
+  },
+  "PARTLY CLOUDY": {
+    "from": "晴間多雲",
+    "to": "晴時多雲"
+  },
+  "PAYLOAD": {
+    "from": "有效載荷",
+    "to": "酬載"
+  },
+  "PAYLOAD DATA UNAVAILABLE": {
+    "from": "有效載荷資料不可用",
+    "to": "酬載資料無法使用"
+  },
+  "PILOT": {
+    "from": "引航",
+    "to": "引水"
+  },
+  "PLANNED · ": {
+    "from": "計劃 · ",
+    "to": "預定 · "
+  },
+  "PLATFORM": {
+    "from": "海上平臺",
+    "to": "海上平台"
+  },
+  "PORT TENDER": {
+    "from": "港口供應船",
+    "to": "港勤船"
+  },
+  "POSITION UNAVAILABLE": {
+    "from": "位置不可用",
+    "to": "位置無法取得"
+  },
+  "POWER UP · {count} KEYS WAITING": {
+    "other": {
+      "from": "增強 · {count} 個金鑰待配置",
+      "to": "增強 · {count} 個金鑰待設定"
+    }
+  },
+  "Panel layout updated — positions reset to new defaults": {
+    "from": "面板佈局已更新——位置已重置為新的預設值",
+    "to": "面板版面配置已更新——位置已重設為新的預設值"
+  },
+  "Panoramax answered HTTP {status}": {
+    "from": "Panoramax 返回 HTTP {status}",
+    "to": "Panoramax 回傳 HTTP {status}"
+  },
+  "Panoramax did not answer in time — try again": {
+    "from": "Panoramax 未及時響應——請重試",
+    "to": "Panoramax 未及時回應——請重試"
+  },
+  "Panoramax sent a map tile that could not be read": {
+    "from": "Panoramax 返回的地圖瓦片無法讀取",
+    "to": "Panoramax 傳回的地圖圖磚無法讀取"
+  },
+  "Panoramax sent an unreadable answer": {
+    "from": "Panoramax 返回的響應無法讀取",
+    "to": "Panoramax 傳回的回應無法讀取"
+  },
+  "Panoramax sent too much data": {
+    "from": "Panoramax 返回的資料過多",
+    "to": "Panoramax 傳回的資料過多"
+  },
+  "Partly cloudy": {
+    "from": "區域性多雲",
+    "to": "局部多雲"
+  },
+  "Partly operational": {
+    "from": "部分執行",
+    "to": "部分運作"
+  },
+  "Pause replay": {
+    "from": "暫停回放",
+    "to": "暫停重播"
+  },
+  "Pause visual flow; forecast time does not advance with animation": {
+    "from": "暫停流動動畫；預報時次不會隨動畫推進",
+    "to": "暫停流動動畫；預報時間不會隨動畫推進"
+  },
+  "Payload": {
+    "from": "有效載荷",
+    "to": "酬載"
+  },
+  "Perimeter source unavailable": {
+    "from": "周界資料來源不可用",
+    "to": "周界資料來源無法使用"
+  },
+  "Period": {
+    "from": "時段",
+    "to": "週期"
+  },
+  "Photo unavailable": {
+    "from": "照片不可用",
+    "to": "照片無法顯示"
+  },
+  "Pick Line to measure a distance or Area for its size, then click points on the map; double-click or Enter finishes": {
+    "from": "選擇“線”測量距離，或選擇“面”測量面積，然後在地圖上點選各點；雙擊或按 Enter 完成",
+    "to": "選擇「線」測量距離，或選擇「面」測量面積，然後在地圖上點選各點；按兩下或按 Enter 完成"
+  },
+  "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": {
+    "from": "選擇一種樣式：常規、CRT、NVG、FLIR、動漫或黑色電影（按鍵 1–6）",
+    "to": "選擇一種樣式：一般、CRT、NVG、FLIR、動漫或黑色電影（按鍵 1–6）"
+  },
+  "Pilot vessel": {
+    "from": "引航船",
+    "to": "引水船"
+  },
+  "Pin to the Pinned tab": {
+    "from": "固定到“已固定”標籤頁",
+    "to": "固定到「已固定」分頁"
+  },
+  "Pin {name} to the Pinned tab": {
+    "from": "將 {name} 固定到“已固定”標籤頁",
+    "to": "將 {name} 固定到「已固定」分頁"
+  },
+  "Pixelation": {
+    "from": "畫素化",
+    "to": "像素化"
+  },
+  "Places context + Street View fallback; optional separate key": {
+    "from": "地點資訊 + 街景備用；可選的獨立金鑰",
+    "to": "地點資訊 + 街景備用；選用的獨立金鑰"
+  },
+  "Plan": {
+    "from": "計劃",
+    "to": "計畫"
+  },
+  "Play reconstruction": {
+    "from": "播放重構",
+    "to": "播放重建過程"
+  },
+  "Play selected station": {
+    "from": "播放所選電臺",
+    "to": "播放所選電台"
+  },
+  "Point the camera at the ground to use the view": {
+    "from": "將相機對準地面才能使用當前視野",
+    "to": "將相機對準地面才能使用目前視野"
+  },
+  "Port wing": {
+    "from": "左側翼板",
+    "to": "左舷翼橋"
+  },
+  "Prescribed burn": {
+    "from": "計劃燒除",
+    "to": "計畫性燒除"
+  },
+  "Press Draw to start drawing on the map": {
+    "from": "按“繪製”開始在地圖上繪製",
+    "to": "按「繪製」開始在地圖上繪製"
+  },
+  "Press OPEN to load the photo": {
+    "from": "點選“開啟”載入照片",
+    "to": "點選「開啟」載入照片"
+  },
+  "Press search to find {layer} in the list": {
+    "from": "點選搜尋，在列表中查詢{layer}",
+    "to": "點選搜尋，在清單中尋找 {layer}"
+  },
+  "Press the compass to face north": {
+    "from": "點選指南針朝向北方",
+    "to": "點選指南針即可朝向北方"
+  },
+  "Press the highlighted control": {
+    "from": "點選高亮顯示的控制元件",
+    "to": "點選醒目標示的控制項"
+  },
+  "Previous camera": {
+    "from": "上一個攝像頭",
+    "to": "上一個攝影機"
+  },
+  "Previous filtered station": {
+    "from": "上一個已篩選電臺",
+    "to": "上一個已篩選電台"
+  },
+  "Previous report": {
+    "from": "上一條報道",
+    "to": "上一則報導"
+  },
+  "Previous station": {
+    "from": "上一個電臺",
+    "to": "上一個電台"
+  },
+  "Previous station view": {
+    "from": "上一個空間站檢視",
+    "to": "上一個太空站視角"
+  },
+  "Previous — prior visited contact in the 250 km window": {
+    "from": "上一個：250 km 範圍內先前訪問過的目標",
+    "to": "上一個：250 km 範圍內先前造訪過的目標"
+  },
+  "Provider": {
+    "from": "提供方",
+    "to": "供應商"
+  },
+  "Provider API key required": {
+    "from": "需要資料提供方的 API 金鑰",
+    "to": "需要供應商的 API 金鑰"
+  },
+  "Provider Settings answers only local hostnames": {
+    "from": "服務商設定只響應本地主機名",
+    "to": "供應商設定只回應本機主機名稱"
+  },
+  "Provider Settings answers only the machine running the server": {
+    "from": "服務商設定僅響應執行伺服器的那臺機器",
+    "to": "供應商設定僅回應執行伺服器的那台機器"
+  },
+  "Provider Settings does not answer proxied requests": {
+    "from": "服務商設定不響應經代理的請求",
+    "to": "供應商設定不回應經代理的請求"
+  },
+  "Provider Settings is disabled while sharing is enabled": {
+    "from": "啟用分享時，服務商設定不可用",
+    "to": "啟用分享時，供應商設定會停用"
+  },
+  "Provider Settings requires an exact local Origin": {
+    "from": "服務商設定要求完全匹配的本地 Origin",
+    "to": "供應商設定要求完全相符的本機 Origin"
+  },
+  "Provider key rejected. Check Provider Settings.": {
+    "from": "資料提供方拒絕了金鑰。請檢查提供方設定。",
+    "to": "供應商拒絕了金鑰。請檢查「供應商設定」。"
+  },
+  "Provider request budget reached. Cached data will refresh later.": {
+    "from": "已達到資料提供方的請求額度。快取資料將在稍後重新整理。",
+    "to": "已達供應商的請求額度。快取資料稍後會重新整理。"
+  },
+  "Public space-missions access needs no key. Leave blank for standard use; paid tokens only raise request limits.": {
+    "from": "公開的太空任務資料無需金鑰。常規使用請留空；付費令牌只會提高請求上限。",
+    "to": "公開的太空任務資料不需金鑰。一般使用請留空；付費 Token 只會提高請求上限。"
+  },
+  "Punk": {
+    "from": "朋克",
+    "to": "龐克"
+  },
+  "Quick commands": {
+    "from": "快捷命令",
+    "to": "快速指令"
+  },
+  "RADIO": {
+    "from": "電臺",
+    "to": "電台"
+  },
+  "RECONSTRUCTION CLOCK": {
+    "from": "重構時鐘",
+    "to": "重建時鐘"
+  },
+  "RECORD": {
+    "from": "記錄",
+    "to": "紀錄"
+  },
+  "REFERENCE ONLY · CLAIMS UNVERIFIED": {
+    "from": "僅供參考 · 說法未核實",
+    "to": "僅供參考 · 說法未經查證"
+  },
+  "REGION UNAVAILABLE": {
+    "from": "區域不可用",
+    "to": "區域無法使用"
+  },
+  "REGIONAL NEWS UNAVAILABLE": {
+    "from": "地區新聞不可用",
+    "to": "地區新聞無法使用"
+  },
+  "REMOVE FROM STORIES": {
+    "from": "從 STORIES 移除",
+    "to": "從「故事」移除"
+  },
+  "REPLAY": {
+    "from": "回放",
+    "to": "重播"
+  },
+  "REPLAY SPEED": {
+    "from": "回放速度",
+    "to": "重播速度"
+  },
+  "RESET": {
+    "from": "重置",
+    "to": "重設"
+  },
+  "RETRYING ALPR CAMERAS": {
+    "from": "正在重試 ALPR 攝像頭",
+    "to": "正在重試 ALPR 攝影機"
+  },
+  "REUSED": {
+    "from": "複用",
+    "to": "重複使用"
+  },
+  "RIGHT NOW": {
+    "from": "當前",
+    "to": "目前"
+  },
+  "RINGS {spacing} NM": {
+    "other": {
+      "from": "距標圈 {spacing} 海里",
+      "to": "距離環 {spacing} 海里"
+    }
+  },
+  "ROUTE DATA UNAVAILABLE": {
+    "from": "航線資料不可用",
+    "to": "航線資料無法使用"
+  },
+  "RTL-SDR access failed; close other SDR apps and check USB permissions": {
+    "from": "RTL-SDR 訪問失敗；請關閉其他 SDR 應用並檢查 USB 許可權",
+    "to": "RTL-SDR 存取失敗；請關閉其他 SDR 應用程式並檢查 USB 權限"
+  },
+  "RTL-SDR disconnected": {
+    "from": "RTL-SDR 已斷開",
+    "to": "RTL-SDR 已中斷連線"
+  },
+  "RTL-SDR sample stream stopped": {
+    "from": "RTL-SDR 取樣流已停止",
+    "to": "RTL-SDR 取樣串流已停止"
+  },
+  "RTL-SDR tuner gain for the current mode": {
+    "from": "當前模式下的 RTL-SDR 調諧器增益",
+    "to": "目前模式下的 RTL-SDR 調諧器增益"
+  },
+  "RUN LOG": {
+    "from": "執行日誌",
+    "to": "執行紀錄"
+  },
+  "Radio": {
+    "from": "電臺",
+    "to": "電台"
+  },
+  "Radio could not {action} cleanly": {
+    "from": "電臺未能正常{action}",
+    "to": "電台未能正常{action}"
+  },
+  "Radio did not start": {
+    "from": "電臺未能啟動",
+    "to": "電台無法啟動"
+  },
+  "Radio directory coverage is degraded.": {
+    "from": "電臺目錄覆蓋已降級。",
+    "to": "電台目錄涵蓋範圍已降級。"
+  },
+  "Radio directory is temporarily unavailable.": {
+    "from": "電臺目錄暫時不可用。",
+    "to": "電台目錄暫時無法使用。"
+  },
+  "Radio failure (squawk 7600)": {
+    "from": "無線電故障（應答機編碼 7600）",
+    "to": "無線電故障（應答機代碼 7600）"
+  },
+  "Radio is disabling…": {
+    "from": "電臺正在停用…",
+    "to": "電台正在停用…"
+  },
+  "Radio is enabling…": {
+    "from": "電臺正在啟用…",
+    "to": "電台正在啟用…"
+  },
+  "Radio layer unavailable": {
+    "from": "電臺圖層不可用",
+    "to": "電台圖層無法使用"
+  },
+  "Radio lifecycle is uncertain — use Enable or Disable to reconcile": {
+    "from": "電臺生命週期狀態不確定——請使用“啟用”或“停用”進行核對",
+    "to": "電台生命週期狀態不確定——請使用「啟用」或「停用」進行核對"
+  },
+  "Radio off": {
+    "from": "電臺已關閉",
+    "to": "電台已關閉"
+  },
+  "Radio playback": {
+    "from": "電臺播放",
+    "to": "電台播放"
+  },
+  "Radio playing": {
+    "from": "電臺播放中",
+    "to": "電台播放中"
+  },
+  "Radio source": {
+    "from": "電臺來源",
+    "to": "電台來源"
+  },
+  "Radio station": {
+    "from": "電臺",
+    "to": "電台"
+  },
+  "Radio volume": {
+    "from": "電臺音量",
+    "to": "電台音量"
+  },
+  "Radio · now playing": {
+    "from": "電臺 · 正在播放",
+    "to": "電台 · 正在播放"
+  },
+  "Read the forecast at the center of the map without changing selection": {
+    "from": "讀取地圖中心的預報值，不改變當前選擇",
+    "to": "讀取地圖中心的預報值，不改變目前選擇"
+  },
+  "Read the view": {
+    "from": "播報當前視野",
+    "to": "播報目前視野"
+  },
+  "Reading the station directory…": {
+    "from": "正在讀取電臺目錄…",
+    "to": "正在讀取電台目錄…"
+  },
+  "Ready — playback starts only from your action": {
+    "from": "就緒——手動操作後開始播放",
+    "to": "就緒——手動操作後才開始播放"
+  },
+  "Receiver": {
+    "from": "接收機",
+    "to": "接收器"
+  },
+  "Receiver location was not granted": {
+    "from": "未授予接收機位置許可權",
+    "to": "未授予接收器位置權限"
+  },
+  "Recent earthquakes in the thermal look: California, Japan, New Zealand and off Portugal.": {
+    "from": "熱成像風格下的近期地震：加利福尼亞、日本、紐西蘭和葡萄牙近海。",
+    "to": "熱影像風格下的近期地震：加州、日本、紐西蘭和葡萄牙外海。"
+  },
+  "Reclassify the followed aircraft as TR-3B": {
+    "from": "將跟隨的飛機重新歸類為 TR-3B",
+    "to": "將正在追蹤的飛機重新分類為 TR-3B"
+  },
+  "Reconcile Radio — lifecycle uncertain": {
+    "from": "核對電臺——生命週期狀態不確定",
+    "to": "核對電台——生命週期狀態不確定"
+  },
+  "Reconstructed flood path (CC BY-NC 4.0)": {
+    "from": "重建的洪水路徑 (CC BY-NC 4.0)",
+    "to": "重建的洪水路徑（CC BY-NC 4.0）"
+  },
+  "Reduced motion": {
+    "from": "減弱動效",
+    "to": "減少動態效果"
+  },
+  "Reduced motion · history playback unavailable": {
+    "from": "減弱動效 · 歷史回放不可用",
+    "to": "減少動態效果 · 無法播放歷史資料"
+  },
+  "Reference monitor": {
+    "from": "參考監測儀",
+    "to": "參考監測站"
+  },
+  "Referenced items": {
+    "from": "引用條目",
+    "to": "參考項目"
+  },
+  "Refresh map still": {
+    "from": "重新整理地圖靜止畫面",
+    "to": "重新整理地圖靜態畫面"
+  },
+  "Reg unknown": {
+    "from": "註冊號未知",
+    "to": "註冊編號未知"
+  },
+  "Registration": {
+    "from": "註冊號",
+    "to": "註冊編號"
+  },
+  "Registration {registration}": {
+    "from": "註冊號 {registration}",
+    "to": "註冊編號 {registration}"
+  },
+  "Release Space to send": {
+    "from": "鬆開空格鍵傳送",
+    "to": "放開 Space 鍵即可傳送"
+  },
+  "Release the camera from {name}": {
+    "from": "讓鏡頭離開 {name}",
+    "to": "解除相機對 {name} 的跟隨"
+  },
+  "Remove every added entry from Data Layers": {
+    "from": "從資料圖層中移除所有已新增條目",
+    "to": "從資料圖層中移除所有已新增的項目"
+  },
+  "Remove the route and both markers": {
+    "from": "移除路線和兩個標註點",
+    "to": "移除路線和兩個標記"
+  },
+  "Remove this key from your saved configuration?": {
+    "from": "要從已儲存的配置中移除此金鑰嗎？",
+    "to": "要從已儲存的設定中移除此金鑰嗎？"
+  },
+  "Remove {title} from this app's saved keys": {
+    "from": "從本應用已儲存的金鑰中移除 {title}",
+    "to": "從此應用程式已儲存的金鑰中移除 {title}"
+  },
+  "Removed from Stories": {
+    "from": "已從 Stories 移除",
+    "to": "已從「故事」移除"
+  },
+  "Removed from {store}. Restarting — this page reloads itself.": {
+    "from": "已從 {store} 中移除。正在重啟——本頁面將自動重新載入。",
+    "to": "已從 {store} 中移除。正在重新啟動——本頁面將自動重新載入。"
+  },
+  "Rendered globe frames per second · toggle with `": {
+    "from": "每秒渲染的地球幀數 · 按 ` 鍵切換",
+    "to": "每秒渲染的地球影格數 · 按 ` 鍵切換"
+  },
+  "Rendering stopped after an error. Layers and controls still work, but the map is not updating.": {
+    "from": "渲染因錯誤而停止。圖層和控制元件仍可使用，但地圖不再更新。",
+    "to": "渲染因錯誤而停止。圖層和控制項仍可使用，但地圖不再更新。"
+  },
+  "Replace the selected shot with the current view": {
+    "from": "用當前視角替換所選鏡頭",
+    "to": "用目前視角替換所選鏡頭"
+  },
+  "Replay": {
+    "from": "回放",
+    "to": "重播"
+  },
+  "Replay speed multiplier": {
+    "from": "回放速度倍率",
+    "to": "重播速度倍率"
+  },
+  "Replay the estimated ascent with a following camera": {
+    "from": "以跟隨相機回放估算的上升過程",
+    "to": "以跟隨相機重播估算的上升過程"
+  },
+  "Replay the full reconstruction": {
+    "from": "重播完整重構",
+    "to": "重播完整重建過程"
+  },
+  "Reported by both sides": {
+    "from": "雙方均有報道",
+    "to": "雙方均有報導"
+  },
+  "Reported by {sides}": {
+    "from": "報道來源：{sides}",
+    "to": "報導來源：{sides}"
+  },
+  "Reported by {side} sources": {
+    "from": "報道來源：{side}",
+    "to": "報導來源：{side}"
+  },
+  "Reported {minutes} min ago": {
+    "from": "{minutes} 分鐘前上報",
+    "to": "{minutes} 分鐘前回報"
+  },
+  "Reported {seconds} s ago": {
+    "from": "{seconds} 秒前上報",
+    "to": "{seconds} 秒前回報"
+  },
+  "Reptiles": {
+    "from": "爬行動物",
+    "to": "爬蟲類"
+  },
+  "Reset": {
+    "from": "重置",
+    "to": "重設"
+  },
+  "Reset Visual to its defaults: Normal look, HUD, scope, labels and effects": {
+    "from": "將視覺恢復為預設設定：常規外觀、HUD、視域、標籤和效果",
+    "to": "將「視覺」重設為預設值：一般外觀、HUD、視域、標籤和效果"
+  },
+  "Reset camera and return to full globe view": {
+    "from": "重置相機並返回完整地球檢視",
+    "to": "重設相機並返回完整地球檢視"
+  },
+  "Reset cockpit to full globe view": {
+    "from": "將座艙重置為完整地球檢視",
+    "to": "將座艙重設為完整地球檢視"
+  },
+  "Reset map bearing to north": {
+    "from": "重置地圖方位為正北",
+    "to": "重設地圖方位為正北"
+  },
+  "Reset map to north up": {
+    "from": "將地圖重置為正北朝上",
+    "to": "將地圖重設為北方朝上"
+  },
+  "Reset map to north up. Current heading {heading} degrees": {
+    "from": "將地圖重置為正北朝上。當前方位 {heading} 度",
+    "to": "將地圖重設為北方朝上。目前方位 {heading} 度"
+  },
+  "Reset to default": {
+    "from": "恢復預設",
+    "to": "重設為預設值"
+  },
+  "Reset to full globe view": {
+    "from": "重置為完整地球檢視",
+    "to": "重設為完整地球檢視"
+  },
+  "Reset to globe view": {
+    "from": "重置為地球檢視",
+    "to": "重設為地球檢視"
+  },
+  "Reset view": {
+    "from": "重置檢視",
+    "to": "重設檢視"
+  },
+  "Reset view reloads the app without the view restored from the address bar.": {
+    "from": "“重置檢視”會重新載入應用，不使用從位址列恢復的檢視。",
+    "to": "「重設檢視」會重新載入應用程式，不套用從網址列還原的檢視。"
+  },
+  "Resetting cockpit to full globe view": {
+    "from": "正在將座艙重置為完整地球檢視",
+    "to": "正在將座艙重設為完整地球檢視"
+  },
+  "Resetting to full globe view": {
+    "from": "正在重置為完整地球檢視",
+    "to": "正在重設為完整地球檢視"
+  },
+  "Resize context panel": {
+    "from": "調整背景資訊面板大小",
+    "to": "調整態勢面板大小"
+  },
+  "Resize story list": {
+    "from": "調整故事列表大小",
+    "to": "調整故事清單大小"
+  },
+  "Restoring shared view...": {
+    "from": "正在恢復分享檢視…",
+    "to": "正在還原分享的檢視…"
+  },
+  "Restricted airspace source unavailable": {
+    "from": "禁區與限制區空域資料來源不可用",
+    "to": "禁區與限制區空域資料來源無法使用"
+  },
+  "Resume replay": {
+    "from": "繼續回放",
+    "to": "繼續重播"
+  },
+  "Retrying automatically after provider cooldown": {
+    "from": "服務商冷卻結束後自動重試",
+    "to": "供應商冷卻結束後自動重試"
+  },
+  "Return UI controls": {
+    "from": "恢復介面控制元件",
+    "to": "恢復介面控制項"
+  },
+  "Reveal the trigger record while making a slow camera approach": {
+    "from": "鏡頭緩慢推近，同時展示觸發事件記錄",
+    "to": "鏡頭緩慢推近，同時展示觸發事件紀錄"
+  },
+  "Right now": {
+    "from": "當前",
+    "to": "目前"
+  },
+  "Road lines colored by live flow: green to red": {
+    "from": "按即時路況著色的道路線條：從綠到紅",
+    "to": "依即時路況著色的道路線條：由綠到紅"
+  },
+  "Road traffic; live congestion needs your own TomTom key.": {
+    "from": "道路交通；即時擁堵需要你自己的 TomTom 金鑰。",
+    "to": "道路交通；即時壅塞資訊需要你自己的 TomTom 金鑰。"
+  },
+  "Road type": {
+    "from": "道路型別",
+    "to": "道路類型"
+  },
+  "Route {route}": {
+    "from": "線路 {route}",
+    "to": "路線 {route}"
+  },
+  "Routing timed out": {
+    "from": "路線規劃超時",
+    "to": "路線規劃逾時"
+  },
+  "Routing unavailable": {
+    "from": "路線規劃不可用",
+    "to": "路線規劃無法使用"
+  },
+  "Routing unavailable (HTTP {status})": {
+    "from": "路線規劃不可用（HTTP {status}）",
+    "to": "路線規劃無法使用（HTTP {status}）"
+  },
+  "Routing unavailable — no response from the routing service": {
+    "from": "路線規劃不可用——路線服務無響應",
+    "to": "路線規劃無法使用——路線服務沒有回應"
+  },
+  "S2 Underground publishes these KMZ products to GitHub. New uploads are detected within seconds and replace the previous edition automatically. Click a marker for its report.": {
+    "from": "S2 Underground 在 GitHub 釋出這些 KMZ 產品。新上傳的內容會在數秒內被檢測到，並自動替換舊版本。點選標記檢視報告。",
+    "to": "S2 Underground 在 GitHub 發布這些 KMZ 產品。新上傳的內容會在數秒內偵測到，並自動取代舊版本。點選標記即可檢視報告。"
+  },
+  "SAVE TO STORIES": {
+    "from": "儲存到 STORIES",
+    "to": "儲存到「故事」"
+  },
+  "SDR decoder did not start; receiver stopped": {
+    "from": "SDR 解碼器未能啟動；接收機已停止",
+    "to": "SDR 解碼器未能啟動；接收器已停止"
+  },
+  "SDR decoder fell behind; receiver stopped": {
+    "from": "SDR 解碼器處理滯後；接收機已停止",
+    "to": "SDR 解碼器處理落後；接收器已停止"
+  },
+  "SDR decoder stopped responding; receiver stopped": {
+    "from": "SDR 解碼器停止響應；接收機已停止",
+    "to": "SDR 解碼器停止回應；接收器已停止"
+  },
+  "SECONDARY FAILURE": {
+    "from": "第二次滑坡",
+    "to": "二次崩塌"
+  },
+  "SEED": {
+    "from": "預置",
+    "to": "預載"
+  },
+  "SIGNAL LOST · {time}": {
+    "from": "訊號丟失 · {time}",
+    "to": "訊號遺失 · {time}"
+  },
+  "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": {
+    "from": "模擬 · 道路：OpenStreetMap · 路況：TomTom（無匹配）",
+    "to": "模擬 · 道路：OpenStreetMap · 路況：TomTom（無比對）"
+  },
+  "SIMULATED — add TomTom key for live": {
+    "from": "模擬——新增 TomTom 金鑰以獲取即時資料",
+    "to": "模擬——新增 TomTom 金鑰以取得即時資料"
+  },
+  "SNAPS TO AVAILABLE STATIONS": {
+    "from": "自動吸附到可用電臺",
+    "to": "自動吸附到可用電台"
+  },
+  "SOURCE GEOCONFIRMED": {
+    "from": "來源位置已核實",
+    "to": "來源位置已查證"
+  },
+  "SOURCE GEOCONFIRMED · WORLD-PINNED": {
+    "from": "來源位置已核實 · 已在地圖上標註",
+    "to": "來源位置已查證 · 已在地圖上標註"
+  },
+  "SOURCE STATUS UNAVAILABLE": {
+    "from": "資料來源狀態不可用",
+    "to": "資料來源狀態無法使用"
+  },
+  "SQUAWK {code} · {status}": {
+    "from": "應答碼 {code} · {status}",
+    "to": "應答機代碼 {code} · {status}"
+  },
+  "SSE": {
+    "from": "南東南",
+    "to": "南南東"
+  },
+  "SSW": {
+    "from": "南西南",
+    "to": "南南西"
+  },
+  "STAGE": {
+    "from": "子級",
+    "to": "火箭節"
+  },
+  "STAGE / RE-ENTRY / RECOVERY": {
+    "from": "子級 / 再入 / 回收",
+    "to": "火箭節 / 再入 / 回收"
+  },
+  "STALE · Roads: {source} · Flow: cached TomTom tiles": {
+    "from": "過期 · 道路：{source} · 路況：TomTom 快取瓦片",
+    "to": "過期 · 道路：{source} · 路況：TomTom 快取圖磚"
+  },
+  "STALE · cached source metadata": {
+    "from": "已過期 · 資料來源後設資料來自快取",
+    "to": "過期 · 資料來源後設資料來自快取"
+  },
+  "STATION": {
+    "from": "空間站",
+    "to": "太空站"
+  },
+  "STATION SITE": {
+    "from": "電臺網站",
+    "to": "電台網站"
+  },
+  "STATION UNAVAILABLE": {
+    "from": "電臺不可用",
+    "to": "電台無法使用"
+  },
+  "STATION VIEW · {name}": {
+    "from": "空間站檢視 · {name}",
+    "to": "太空站視角 · {name}"
+  },
+  "STATIONS": {
+    "from": "空間站",
+    "to": "太空站"
+  },
+  "STREAM ATTACHED TO THE SUBJECT": {
+    "from": "與所選物件關聯的直播",
+    "to": "與所選目標關聯的直播"
+  },
+  "Sampled around views you visited": {
+    "from": "僅在你瀏覽過的檢視周邊取樣",
+    "to": "在你瀏覽過的檢視周邊取樣"
+  },
+  "Satellite operators, owners and purposes": {
+    "from": "衛星運營者、所有者與用途",
+    "to": "衛星營運者、擁有者與用途"
+  },
+  "Satellite orbits are propagated from CelesTrak’s current element sets.": {
+    "from": "衛星軌道根據 CelesTrak 當前的軌道根數推算。",
+    "to": "衛星軌道根據 CelesTrak 目前的軌道根數推算。"
+  },
+  "Satellites spotlight": {
+    "from": "高亮衛星",
+    "to": "醒目標示衛星"
+  },
+  "Saved project could not be read; storage preserved. Import a valid file to resume saving.": {
+    "from": "已儲存的專案無法讀取；儲存已保留。請匯入有效檔案以恢復儲存。",
+    "to": "已儲存的專案無法讀取；已保留儲存資料。請匯入有效檔案以恢復儲存。"
+  },
+  "Saved to Stories": {
+    "from": "已儲存到 Stories",
+    "to": "已儲存到「故事」"
+  },
+  "Saved to {store}. Restarting — this page reloads itself.": {
+    "from": "已儲存到 {store}。正在重啟——本頁面將自動重新載入。",
+    "to": "已儲存到 {store}。正在重新啟動——本頁面將自動重新載入。"
+  },
+  "Scanning active events…": {
+    "from": "正在掃描活躍事件…",
+    "to": "正在掃描進行中事件…"
+  },
+  "Scene JSON preserves authored settings and attribution. It does not include asset files. Bundles include only pack files you choose here or previously imported bundle files.": {
+    "from": "場景 JSON 保留創作設定與署名資訊。它不包含資原始檔。資源包僅包含你在此選擇的包檔案或先前匯入的資源包檔案。",
+    "to": "場景 JSON 保留創作設定與署名資訊，但不包含資源檔案。資源包僅包含你在此選擇的資料包檔案，或先前匯入的資源包檔案。"
+  },
+  "Scene media timed out": {
+    "from": "場景媒體播放超時",
+    "to": "場景媒體播放逾時"
+  },
+  "Scene not saved — browser storage unavailable": {
+    "from": "場景未儲存——瀏覽器儲存不可用",
+    "to": "場景未儲存——瀏覽器儲存空間無法使用"
+  },
+  "Scene transition limit reached — load a shot to reset": {
+    "from": "已達到場景切換上限——請載入一個鏡頭以重置",
+    "to": "已達到場景切換上限——請載入一個鏡頭以重設"
+  },
+  "Scheduled · unverified: does not match where the plane is": {
+    "from": "計劃 · 未核實：與飛機位置不符",
+    "to": "預定 · 未確認：與飛機位置不符"
+  },
+  "Scope — the circular viewport mask": {
+    "from": "視域——圓形視口遮罩",
+    "to": "視域——圓形可視範圍遮罩"
+  },
+  "Scroll or pinch to zoom, drag to move along · double-click to see it all": {
+    "from": "滾動或雙指縮放，拖動以移動 · 雙擊檢視全部",
+    "to": "捲動或雙指縮放，拖曳以移動 · 按兩下檢視全部"
+  },
+  "Search for mapped sites around the current view": {
+    "from": "搜尋當前檢視周圍的已標註設施",
+    "to": "搜尋目前檢視周圍的已標註設施"
+  },
+  "Search in Context": {
+    "from": "在態勢中搜索",
+    "to": "在態勢面板中搜尋"
+  },
+  "Search places, layers, flights… or ask GEV  ·  > for commands": {
+    "from": "搜尋地點、圖層、航班… 或問 GEV · > 輸入命令",
+    "to": "搜尋地點、圖層、航班… 或問 GEV · 輸入 > 使用指令"
+  },
+  "Search this story": {
+    "from": "在此故事中搜索",
+    "to": "在此故事中搜尋"
+  },
+  "Search what is in view": {
+    "from": "搜尋視野內內容",
+    "to": "搜尋視野內的內容"
+  },
+  "Searching layers": {
+    "from": "搜尋圖層",
+    "to": "正在搜尋圖層"
+  },
+  "Second landslide": {
+    "from": "第二次滑坡",
+    "to": "第二次山崩"
+  },
+  "Seconds on each camera": {
+    "from": "每個攝像頭的秒數",
+    "to": "每個攝影機的秒數"
+  },
+  "Seed": {
+    "from": "初始",
+    "to": "種子"
+  },
+  "Seek broadcast FM stations": {
+    "from": "搜尋廣播 FM 電臺",
+    "to": "搜尋廣播 FM 電台"
+  },
+  "Seek stopped": {
+    "from": "搜臺已停止",
+    "to": "電台搜尋已停止"
+  },
+  "Seeking down…": {
+    "from": "正在向下搜臺…",
+    "to": "正在向下搜尋電台…"
+  },
+  "Seeking up…": {
+    "from": "正在向上搜臺…",
+    "to": "正在向上搜尋電台…"
+  },
+  "Select a box or use the view": {
+    "from": "框選區域，或使用當前視野",
+    "to": "框選區域，或使用目前視野"
+  },
+  "Select a feature or use Tab and Enter to choose an action.": {
+    "from": "選擇一個要素，或使用 Tab 和 Enter 選擇動作。",
+    "to": "選擇一個圖徵，或使用 Tab 和 Enter 選擇動作。"
+  },
+  "Select a map item to see its details.": {
+    "from": "選擇地圖上的專案以檢視詳情。",
+    "to": "選取地圖上的項目以檢視詳細資訊。"
+  },
+  "Select a storm on the map, or choose a storm in the list to select it and move the camera. Click empty map space to clear the selection. NOAA NHC/CPHC advisories and JTWC warnings. The NHC cone describes forecast center-track uncertainty, not storm size or the full hazard area. The JTWC 34-knot wind danger area is where 34-knot winds may reach, widened by forecast track error; it is not a cone. Forecast point labels are source lead hours, not times computed from advisory issuance. Geometry follows the surface; height is not weather altitude. Consult the official advisory or the regional warning centre.": {
+    "from": "在地圖上選擇風暴，或在列表中選擇風暴以選中它並移動鏡頭。點選地圖空白處可取消選擇。NOAA NHC/CPHC 公告和 JTWC 警報。NHC 的預報不確定範圍表示中心預報路徑的不確定性，而不是風暴大小或整個危險區域。JTWC 的 34 節風危險區是 34 節風可能到達的範圍，並按路徑預報誤差加寬；它不是預報不確定範圍。預報點標籤是資料來源的預報時效（小時），不是根據釋出時間計算的時刻。幾何形狀貼合地表；高度不是氣象高度。請以官方公告或區域警報中心為準。",
+    "to": "在地圖上選擇風暴，或在清單中選擇風暴以選取它並移動相機。點選地圖空白處可取消選擇。NOAA NHC/CPHC 公告和 JTWC 警報。NHC 的預報不確定範圍表示中心預報路徑的不確定性，而不是風暴大小或整個危險區域。JTWC 的 34 節風危險區是 34 節風可能到達的範圍，並依路徑預報誤差加寬；它不是預報不確定範圍。預報點標籤是資料來源的預報時效（小時），不是根據發布時間計算的時刻。幾何形狀貼合地表；高度不是氣象高度。請以官方公告或區域警報中心為準。"
+  },
+  "Selected feature: {feature}. Choose an action.": {
+    "from": "已選要素：{feature}。請選擇動作。",
+    "to": "已選圖徵：{feature}。請選擇動作。"
+  },
+  "Selected field unavailable": {
+    "from": "所選氣象場不可用",
+    "to": "所選氣象場無法使用"
+  },
+  "Selected field unavailable · wind remains visible": {
+    "from": "所選氣象場不可用 · 風場仍可見",
+    "to": "所選氣象場無法使用 · 風場仍可見"
+  },
+  "Selected on the map": {
+    "from": "地圖上的選中項",
+    "to": "地圖上的選取項"
+  },
+  "Selected · near {name}": {
+    "from": "已選中 · {name}附近",
+    "to": "已選取 · {name}附近"
+  },
+  "Sequence images unavailable": {
+    "from": "序列影像不可用",
+    "to": "無法取得序列影像"
+  },
+  "Session ended — cost cap {cost}": {
+    "from": "會話已結束——已達費用上限 {cost}",
+    "to": "工作階段已結束——已達費用上限 {cost}"
+  },
+  "Session ended. Send a message to start a new conversation.": {
+    "from": "會話已結束。傳送訊息以開始新對話。",
+    "to": "工作階段已結束。傳送訊息以開始新對話。"
+  },
+  "Set move start to current camera": {
+    "from": "將運鏡起點設為當前相機位置",
+    "to": "將運鏡起點設為目前相機位置"
+  },
+  "Share this view": {
+    "from": "共享此檢視",
+    "to": "分享此檢視"
+  },
+  "Shared flight could not be restored — feed unavailable": {
+    "from": "無法恢復分享的航班——資料來源不可用",
+    "to": "無法恢復分享的航班——資料來源無法使用"
+  },
+  "Shared flight follow expired": {
+    "from": "分享的航班跟隨已過期",
+    "to": "分享的航班追蹤已過期"
+  },
+  "Shared flight is unavailable": {
+    "from": "分享的航班不可用",
+    "to": "無法取得分享的航班"
+  },
+  "Shared military flight could not be restored — feed unavailable": {
+    "from": "無法恢復分享的軍用航班——資料來源不可用",
+    "to": "無法恢復分享的軍用航班——資料來源無法使用"
+  },
+  "Shared military flight follow expired": {
+    "from": "分享的軍用航班跟隨已過期",
+    "to": "分享的軍用航班追蹤已過期"
+  },
+  "Shared military flight is unavailable": {
+    "from": "分享的軍用航班不可用",
+    "to": "無法取得分享的軍用航班"
+  },
+  "Shared satellite could not be restored — feed unavailable": {
+    "from": "無法恢復分享的衛星——資料來源不可用",
+    "to": "無法恢復分享的衛星——資料來源無法使用"
+  },
+  "Shared satellite is unavailable": {
+    "from": "分享的衛星不可用",
+    "to": "無法取得分享的衛星"
+  },
+  "Shared vessel is unavailable": {
+    "from": "分享的船舶不可用",
+    "to": "無法取得分享的船舶"
+  },
+  "Shared {subject} could not be restored — feed unavailable": {
+    "from": "無法恢復分享的 {subject}——資料來源不可用",
+    "to": "無法恢復分享的 {subject}——資料來源無法使用"
+  },
+  "Shared {subject} is unavailable": {
+    "from": "分享的 {subject} 不可用",
+    "to": "無法取得分享的 {subject}"
+  },
+  "Sharing this view": {
+    "from": "共享此檢視",
+    "to": "正在分享此檢視"
+  },
+  "Ship bridge view": {
+    "from": "船舶駕駛臺視圖",
+    "to": "船舶駕駛台視角"
+  },
+  "Ship type": {
+    "from": "船舶型別",
+    "to": "船舶類型"
+  },
+  "Shipwrecks unavailable": {
+    "from": "沉船資料不可用",
+    "to": "沉船資料無法使用"
+  },
+  "Show Local Info": {
+    "from": "顯示本地資訊",
+    "to": "顯示在地資訊"
+  },
+  "Show it here instead of docked": {
+    "from": "在此顯示而不是停靠",
+    "to": "在此顯示，不停靠"
+  },
+  "Show me how: {thing}": {
+    "from": "檢視操作方法：{thing}",
+    "to": "示範操作方法：{thing}"
+  },
+  "Show only whales and dolphins (7 days)": {
+    "from": "僅顯示鯨和海豚（7 天）",
+    "to": "僅顯示鯨豚（7 天）"
+  },
+  "Show quick commands": {
+    "from": "顯示快捷命令",
+    "to": "顯示快速指令"
+  },
+  "Show the Nepal context callout without a border or country fill": {
+    "from": "顯示尼泊爾背景標註，不繪製邊界和國家填充",
+    "to": "顯示尼泊爾背景標註，不繪製邊界和國家填色"
+  },
+  "Show the complete infrared image; 0% filter strength": {
+    "from": "顯示完整紅外影像；濾鏡強度 0%",
+    "to": "顯示完整紅外線影像；濾鏡強度 0%"
+  },
+  "Show the globe without a visual filter.": {
+    "from": "顯示不帶視覺濾鏡的地球。",
+    "to": "顯示未套用視覺濾鏡的地球。"
+  },
+  "Show the street-level view full screen (Esc shrinks it)": {
+    "from": "全屏顯示街景檢視（按 Esc 縮小）",
+    "to": "全螢幕顯示街景檢視（按 Esc 縮小）"
+  },
+  "Show this scene on the Stories page": {
+    "from": "在 Stories 頁面顯示此場景",
+    "to": "在「故事」頁面顯示此場景"
+  },
+  "Show {layer} rows": {
+    "from": "顯示 {layer} 的行",
+    "to": "顯示 {layer} 的列"
+  },
+  "Show {name} on Inspect": {
+    "from": "在“檢視”中顯示 {name}",
+    "to": "在「檢視」中顯示 {name}"
+  },
+  "Show {name} sighting": {
+    "from": "顯示 {name} 的目擊記錄",
+    "to": "顯示 {name} 的目擊紀錄"
+  },
+  "Showing cached locations": {
+    "from": "當前顯示的是快取位置",
+    "to": "目前顯示的是快取位置"
+  },
+  "Shown at street level · depth not in the feed": {
+    "from": "按地面高度顯示 · 資料來源未提供深度",
+    "to": "依地面高度顯示 · 資料來源未提供深度"
+  },
+  "Shrink Context to show the photo dock.": {
+    "from": "縮小上下文面板以顯示停靠的照片。",
+    "to": "縮小態勢面板以顯示照片停靠欄。"
+  },
+  "Side labels describe the source, not whether a report is true.": {
+    "from": "陣營標籤描述的是來源，而非報道是否屬實。",
+    "to": "陣營標籤描述的是來源，而非報導是否屬實。"
+  },
+  "Significant": {
+    "from": "較大",
+    "to": "重大"
+  },
+  "Simulate FLIR-style thermal contrast. Turn up Ironbow for color.": {
+    "from": "模擬 FLIR 風格的熱成像對比。調高 Ironbow 可顯示色彩。",
+    "to": "模擬 FLIR 風格的熱影像對比。調高 Ironbow 可顯示色彩。"
+  },
+  "Since selected": {
+    "from": "自選中起",
+    "to": "自選取起"
+  },
+  "Slow traffic": {
+    "from": "緩行",
+    "to": "車流緩慢"
+  },
+  "Solid rim: reported by both sides or independently. Dashed rim: a claim. Thin rim: one source, or one side’s own press.": {
+    "from": "實線邊框：雙方均有報道，或有獨立來源報道。虛線邊框：一方聲稱。細邊框：單一來源，或一方自身的媒體。",
+    "to": "實線邊框：雙方均有報導，或有獨立來源報導。虛線邊框：一方聲稱。細邊框：單一來源，或一方自身的媒體。"
+  },
+  "Some weather tiles unavailable": {
+    "from": "部分天氣瓦片不可用",
+    "to": "部分天氣圖磚無法使用"
+  },
+  "Sonar": {
+    "from": "聲吶",
+    "to": "聲納"
+  },
+  "Sonar contact and label opacity": {
+    "from": "聲吶目標與標籤不透明度",
+    "to": "聲納目標與標籤不透明度"
+  },
+  "Sonar contact scanner": {
+    "from": "聲吶目標掃描器",
+    "to": "聲納目標掃描器"
+  },
+  "Sonar intensity": {
+    "from": "聲吶強度",
+    "to": "聲納強度"
+  },
+  "Sonar ring count": {
+    "from": "聲吶圈數",
+    "to": "聲納圈數"
+  },
+  "Sonar ring range": {
+    "from": "聲吶圈範圍",
+    "to": "聲納圈範圍"
+  },
+  "Sonar sector width": {
+    "from": "聲吶扇區寬度",
+    "to": "聲納扇區寬度"
+  },
+  "Source configured; file checked when loaded": {
+    "from": "資料來源已配置；檔案在載入時校驗",
+    "to": "資料來源已設定；檔案將在載入時檢查"
+  },
+  "Source snapshot time unavailable": {
+    "from": "來源快照時間不可用",
+    "to": "來源快照時間無法取得"
+  },
+  "Source unavailable": {
+    "from": "資料來源不可用",
+    "to": "資料來源無法使用"
+  },
+  "Space Missions unavailable: the mission index could not load. Try again later.": {
+    "from": "太空任務不可用：無法載入任務索引。請稍後重試。",
+    "to": "太空任務無法使用：無法載入任務索引。請稍後再試。"
+  },
+  "Space science, technology demonstration and other payloads": {
+    "from": "空間科學、技術驗證及其他載荷",
+    "to": "太空科學、技術驗證及其他酬載"
+  },
+  "Speed vs free flow": {
+    "from": "相對自由流速度",
+    "to": "與自由車流速度相比"
+  },
+  "Spotlight matching entities": {
+    "from": "高亮顯示匹配目標",
+    "to": "醒目標示相符的目標"
+  },
+  "Spotlight {target}": {
+    "from": "高亮顯示 {target}",
+    "to": "醒目標示 {target}"
+  },
+  "Squawk": {
+    "from": "應答機編碼",
+    "to": "應答機代碼"
+  },
+  "Squawk {code}": {
+    "from": "應答機編碼 {code}",
+    "to": "應答機代碼 {code}"
+  },
+  "Stale": {
+    "from": "已過時",
+    "to": "過期"
+  },
+  "Starboard wing": {
+    "from": "右側翼板",
+    "to": "右舷翼橋"
+  },
+  "Starlink didn't load: {detail}. Click to try again": {
+    "from": "Starlink 未能載入：{detail}。點選重試",
+    "to": "Starlink 無法載入：{detail}。點選即可重試"
+  },
+  "Start a new, empty scene": {
+    "from": "新建一個空場景",
+    "to": "新增一個空白場景"
+  },
+  "Start voice again for a fresh session credential. If it repeats, check Gemini model and API access.": {
+    "from": "請重新啟動語音以獲取新的會話憑據。如問題重複出現，請檢查 Gemini 模型和 API 訪問許可權。",
+    "to": "請重新啟動語音以取得新的工作階段憑證。如果問題持續發生，請檢查 Gemini 模型和 API 存取權限。"
+  },
+  "Start voice again for a fresh token and a new conversation.": {
+    "from": "請重新啟動語音，以獲取新令牌並開始新對話。",
+    "to": "請重新啟動語音，以取得新 Token 並開始新對話。"
+  },
+  "Start voice again to request a fresh session credential.": {
+    "from": "請重新啟動語音以申請新的會話憑據。",
+    "to": "請重新啟動語音以要求新的工作階段憑證。"
+  },
+  "Station unavailable after directory refresh": {
+    "from": "目錄重新整理後該電臺不可用",
+    "to": "目錄重新整理後該電台無法使用"
+  },
+  "Station unavailable after directory refresh — choose another channel": {
+    "from": "目錄重新整理後電臺不可用——請選擇其他頻道",
+    "to": "目錄重新整理後電台無法使用——請選擇其他頻道"
+  },
+  "Stations play straight from their broadcasters, who see your IP address.": {
+    "from": "電臺直接從其廣播方播放，廣播方可以看到你的 IP 地址。",
+    "to": "電台直接從廣播電台播放，對方可以看到你的 IP 位址。"
+  },
+  "Stations rated: {rated} of {total}": {
+    "from": "已評級站點：{rated} 個，共 {total} 個",
+    "to": "已評等站點：{rated} / {total}"
+  },
+  "Still restoring the photo": {
+    "from": "仍在恢復照片",
+    "to": "仍在還原照片"
+  },
+  "Stop automatic page cycling. Previous, Next, and the SIG/NEWS/LOCAL tabs stay available.": {
+    "from": "停止自動翻頁。上一頁、下一頁以及“訊號”“新聞”“本地”標籤頁仍可使用。",
+    "to": "停止自動翻頁。上一頁、下一頁以及「訊號」「新聞」「在地」分頁仍可使用。"
+  },
+  "Stop following the current object before navigating to a camera": {
+    "from": "請先停止跟蹤當前目標，再前往攝像頭",
+    "to": "請先停止追蹤目前目標，再前往攝影機"
+  },
+  "Stop radio playback": {
+    "from": "停止電臺播放",
+    "to": "停止電台播放"
+  },
+  "Stop tracking": {
+    "from": "停止跟蹤",
+    "to": "停止追蹤"
+  },
+  "Stopped by voice": {
+    "from": "已通過語音停止",
+    "to": "已透過語音停止"
+  },
+  "Story beat navigation": {
+    "from": "事件節點導航",
+    "to": "事件節點導覽"
+  },
+  "Story list size. Drag, or press to change": {
+    "from": "故事列表大小。拖動或按下以更改",
+    "to": "故事清單大小。拖曳或按下以變更"
+  },
+  "Street Level could not start": {
+    "from": "街景未能啟動",
+    "to": "街景無法啟動"
+  },
+  "Street Level is unavailable": {
+    "from": "街景不可用",
+    "to": "街景無法使用"
+  },
+  "Street View did not answer — check the network, and that the Maps JavaScript API is enabled for GOOGLE_MAPS_API_KEY": {
+    "from": "街景無響應——請檢查網路，並確認 GOOGLE_MAPS_API_KEY 已啟用 Maps JavaScript API",
+    "to": "街景無回應——請檢查網路，並確認 GOOGLE_MAPS_API_KEY 已啟用 Maps JavaScript API"
+  },
+  "Street View is ready: press {open} to load it": {
+    "from": "街景已就緒：點選“{open}”載入",
+    "to": "街景已就緒：點選「{open}」載入"
+  },
+  "Street-level imagery and coverage in the Street Level layer. Free: register an app in the Mapillary developer dashboard and paste its Client Token": {
+    "from": "街景影像與街景圖層中的覆蓋範圍。免費：在 Mapillary 開發者控制台註冊一個應用，並貼上其 Client Token",
+    "to": "街景影像與街景圖層中的覆蓋範圍。免費：在 Mapillary 開發者控制台註冊一個應用程式，並貼上其 Client Token"
+  },
+  "Street-level photos are hidden in the current view. Leave it first.": {
+    "from": "當前檢視隱藏了街景照片。請先退出該檢視。",
+    "to": "目前檢視隱藏了街景照片。請先離開該檢視。"
+  },
+  "Style: Normal": {
+    "from": "樣式：常規",
+    "to": "樣式：一般"
+  },
+  "Style: Thermal": {
+    "from": "樣式：熱成像",
+    "to": "樣式：熱影像"
+  },
+  "Supplied by your environment, Keychain, or launcher — change it where it was set": {
+    "from": "由你的環境、鑰匙串或啟動器提供——請在原設定處修改",
+    "to": "由你的環境、鑰匙圈或啟動器提供——請在原設定處修改"
+  },
+  "Surface wind at 10 m. Approximately 1° global grid. Curves follow the 10 m wind field, lifted 12 km for visibility; display height is not weather altitude. View lighting is for readability. Animation shows flow through one fixed forecast; it does not advance time. Color fields drape the globe basemap or the active photorealistic 3D Tiles.": {
+    "from": "10 m 高度的地面風。約 1° 全球網格。流線沿 10 m 風場繪製，為便於觀看抬升至 12 km；顯示高度並非氣象高度。檢視光照僅為提高可讀性。動畫展示的是單一固定預報內的流場，不推進時間。氣象場填色疊加於地球底圖或當前的照片級逼真 3D Tiles。",
+    "to": "10 m 高度的地面風。約 1° 全球網格。流線沿 10 m 風場繪製，為便於觀看抬升至 12 km；顯示高度並非氣象高度。畫面光照僅為提高可讀性。動畫展示的是單一固定預報內的流場，不推進時間。氣象場填色疊加於地球底圖或目前啟用的擬真 3D Tiles。"
+  },
+  "Swipe needs a globe map": {
+    "from": "滑動對比需要地球地圖",
+    "to": "滑動比較需要地球地圖"
+  },
+  "Swipe up for context": {
+    "from": "上滑檢視背景資訊",
+    "to": "上滑檢視態勢面板"
+  },
+  "Switch Street Level on to draw its coverage.": {
+    "from": "開啟“街景”以繪製其覆蓋範圍。",
+    "to": "開啟「街景」以繪製其覆蓋範圍。"
+  },
+  "Switch the HUD on or off here; Layout picks Tactical or Minimal": {
+    "from": "在此開啟或關閉 HUD。在佈局中選擇戰術或精簡",
+    "to": "在此開啟或關閉 HUD；「版面配置」可選擇戰術或精簡"
+  },
+  "Switched on by this instance · part of the CCTV layer": {
+    "from": "已由此例項開啟 · 屬於 CCTV 圖層",
+    "to": "已由此執行個體開啟 · 屬於 CCTV 圖層"
+  },
+  "Syncing flow · Roads: OpenStreetMap · Flow: TomTom · Unmatched: simulated": {
+    "from": "正在同步路況 · 道路：OpenStreetMap · 路況：TomTom · 未匹配：模擬",
+    "to": "正在同步路況 · 道路：OpenStreetMap · 路況：TomTom · 未比對：模擬"
+  },
+  "TELECOM": {
+    "from": "通訊",
+    "to": "電信"
+  },
+  "THE BRIDGE STAYS WITH THE SELECTED VESSEL": {
+    "from": "駕駛臺保持在所選船舶上",
+    "to": "駕駛台保持在所選船舶上"
+  },
+  "THUNDERSTORM": {
+    "from": "雷暴",
+    "to": "雷雨"
+  },
+  "TILES": {
+    "from": "瓦片",
+    "to": "圖磚"
+  },
+  "TIME UNVERIFIED": {
+    "from": "拍攝時間未核實",
+    "to": "拍攝時間未經查證"
+  },
+  "TIMEOUT": {
+    "from": "超時",
+    "to": "逾時"
+  },
+  "TOWING": {
+    "from": "拖帶",
+    "to": "拖曳"
+  },
+  "TRACK ACQUIRED": {
+    "from": "已獲取航跡",
+    "to": "已取得航跡"
+  },
+  "TRANQUILITY · EARTH-FACING PORT": {
+    "from": "寧靜號節點艙 · 對地埠",
+    "to": "寧靜號節點艙 · 朝地球對接口"
+  },
+  "TUG": {
+    "from": "拖輪",
+    "to": "拖船"
+  },
+  "TXT, Markdown, CSV, JSON or GeoJSON · up to 10 KB in total. Attachments are sent to your AI provider with your message.": {
+    "from": "TXT、Markdown、CSV、JSON 或 GeoJSON · 總計最多 10 KB。附件會隨訊息傳送給你的 AI 服務商。",
+    "to": "TXT、Markdown、CSV、JSON 或 GeoJSON · 總計最多 10 KB。附件會隨訊息傳送給你的 AI 供應商。"
+  },
+  "TYPE": {
+    "from": "型別",
+    "to": "類型"
+  },
+  "Take this scene off the Stories page": {
+    "from": "將此場景從 Stories 頁面移除",
+    "to": "將此場景從「故事」頁面移除"
+  },
+  "Talk": {
+    "from": "脫口秀",
+    "to": "談話節目"
+  },
+  "Tap a pin to open it on Inspect.": {
+    "from": "點按固定項即可在“檢視”中開啟。",
+    "to": "點一下固定項目即可在「檢視」中開啟。"
+  },
+  "Tap a station to play it. Other pins open on Inspect.": {
+    "from": "點按電臺即可收聽。其他固定項會在“檢視”中開啟。",
+    "to": "點一下電台即可收聽。其他固定項目會在「檢視」中開啟。"
+  },
+  "Tap to play": {
+    "from": "輕觸播放",
+    "to": "點一下即可播放"
+  },
+  "Telemetry unavailable · computed values": {
+    "from": "遙測不可用 · 計算值",
+    "to": "遙測無法使用 · 計算值"
+  },
+  "Telemetry unavailable · last update {ago} ago · computed values": {
+    "from": "遙測不可用 · 最後更新於{ago}前 · 計算值",
+    "to": "遙測無法使用 · 最後更新於 {ago}前 · 計算值"
+  },
+  "Temperature field unavailable": {
+    "from": "溫度場不可用",
+    "to": "溫度場無法使用"
+  },
+  "That FeatureCollection has no features list.": {
+    "from": "該 FeatureCollection 沒有 features 列表。",
+    "to": "該 FeatureCollection 沒有 features 清單。"
+  },
+  "That KMZ is damaged and could not be unpacked.": {
+    "from": "該 KMZ 已損壞，無法解壓。",
+    "to": "該 KMZ 已損壞，無法解壓縮。"
+  },
+  "That KMZ is not a readable zip archive.": {
+    "from": "該 KMZ 不是可讀取的 zip 壓縮包。",
+    "to": "該 KMZ 不是可讀取的 zip 壓縮檔。"
+  },
+  "That KMZ unpacks to more than the import limit.": {
+    "from": "該 KMZ 解壓後超過匯入上限。",
+    "to": "該 KMZ 解壓縮後超過匯入上限。"
+  },
+  "That file creates more than {limit} map objects (the limit).": {
+    "from": "該檔案生成的地圖物件超過上限 {limit} 個。",
+    "to": "該檔案產生的地圖物件超過上限 {limit} 個。"
+  },
+  "That file has an unreadable image or exceeds the 16-megapixel image limit.": {
+    "from": "該檔案包含無法讀取的影像，或影像超過 1600 萬畫素上限。",
+    "to": "該檔案包含無法讀取的影像，或影像超過 1600 萬像素上限。"
+  },
+  "That file has more than {limit} features (the limit).": {
+    "from": "該檔案的要素超過上限 {limit} 個。",
+    "to": "該檔案的圖徵超過上限 {limit} 個。"
+  },
+  "That file has more than {limit} points (the limit) across {features} features.": {
+    "from": "該檔案的點數超過上限 {limit} 個（共 {features} 個要素）。",
+    "to": "該檔案的點數超過上限 {limit} 個（共 {features} 個圖徵）。"
+  },
+  "That layer is unavailable in the current Context mode": {
+    "from": "該圖層在當前態勢模式下不可用",
+    "to": "該圖層在目前態勢模式下無法使用"
+  },
+  "That story is not available here": {
+    "from": "該故事在此處不可用",
+    "to": "此處無法開啟該故事"
+  },
+  "The Gemini Live model configuration is invalid": {
+    "from": "Gemini Live 模型配置無效",
+    "to": "Gemini Live 模型設定無效"
+  },
+  "The X post is unavailable or cannot be embedded.": {
+    "from": "該 X 帖子不可用或無法嵌入。",
+    "to": "該 X 貼文無法顯示或無法嵌入。"
+  },
+  "The browser took back the globe's 3D graphics. Layers and controls still work, but the map cannot draw until the page reloads.": {
+    "from": "瀏覽器收回了地球的 3D 圖形。圖層和控制元件仍可使用，但在重新載入頁面之前地圖無法繪製。",
+    "to": "瀏覽器收回了地球的 3D 圖形。圖層和控制項仍可使用，但在重新載入頁面之前地圖無法繪製。"
+  },
+  "The globe already flies keyless. Every key below switches on another real feed — paste one and it's saved into this app's local configuration, then the server restarts itself. Server-side keys stay on this machine; Google Maps and Cesium ion run in the browser and must be provider-restricted. Keys you configured elsewhere are shown but never touched.": {
+    "from": "地球無需金鑰即可執行。下面的每個金鑰都會啟用一個新的真實資料來源：粘貼後會儲存到本應用的本地配置，隨後伺服器自動重啟。服務端金鑰只儲存在本機；Google Maps 和 Cesium ion 在瀏覽器中執行，必須設定服務商限制。你在其他位置配置的金鑰會顯示，但不會被改動。",
+    "to": "地球無需金鑰即可運作。下面的每個金鑰都會啟用另一個真實資料來源：貼上後會儲存到本應用程式的本機設定，隨後伺服器會自動重新啟動。伺服器端金鑰只會留在本機；Google Maps 和 Cesium ion 在瀏覽器中執行，必須設定供應商限制。你在其他位置設定的金鑰會顯示，但絕不會被改動。"
+  },
+  "The hourly average is incomplete; no health category is assigned.": {
+    "from": "小時平均值不完整；不賦予健康等級。",
+    "to": "小時平均值不完整，因此未給予健康等級。"
+  },
+  "The key was not saved: could not restrict the credential file to your account; nothing was saved": {
+    "from": "金鑰未儲存：無法將憑據檔案限制為僅你的賬戶可訪問；未儲存任何內容",
+    "to": "金鑰未儲存：無法將憑證檔案限制為僅你的帳戶可存取；未儲存任何內容"
+  },
+  "The key was not saved: the existing configuration could not be read, so nothing was changed": {
+    "from": "金鑰未儲存：無法讀取現有配置，因此未做任何更改",
+    "to": "金鑰未儲存：無法讀取現有設定，因此未做任何變更"
+  },
+  "The map still uses a separate request and may show a different moment.": {
+    "from": "地圖靜止畫面通過單獨的請求獲取，可能顯示不同的時刻。",
+    "to": "地圖靜態畫面使用獨立請求，顯示的時間可能不同。"
+  },
+  "The most frames a second the globe draws; Unlimited draws at your display's rate": {
+    "from": "地球每秒繪製的最多幀數；無限制則按顯示器的重新整理率繪製",
+    "to": "地球每秒最多繪製的影格數；「無限制」則依顯示器的更新率繪製"
+  },
+  "The nearest airborne aircraft could not be selected": {
+    "from": "無法選中最近的空中飛機",
+    "to": "無法選取最近的空中飛機"
+  },
+  "The provider account is out of credit. Check its billing, or choose another AI Provider in Settings.": {
+    "from": "服務商賬戶餘額不足。請檢查賬戶的計費資訊，或在設定中選擇其他 AI 服務商。",
+    "to": "供應商帳戶餘額不足。請檢查帳戶的計費資訊，或在設定中選擇其他 AI 供應商。"
+  },
+  "The provider refused access for this key. Check the key's project, region or permissions.": {
+    "from": "服務商拒絕了此金鑰的訪問請求。請檢查該金鑰所屬的專案、區域或許可權。",
+    "to": "供應商拒絕了此金鑰的存取請求。請檢查該金鑰所屬的專案、區域或權限。"
+  },
+  "The provider rejected the API key. Check it in Provider Settings.": {
+    "from": "服務商拒絕了 API 金鑰。請在服務商設定中檢查。",
+    "to": "供應商拒絕了 API 金鑰。請在供應商設定中檢查。"
+  },
+  "The scheduled route for this flight number does not match where the plane is; it may be another leg of the same flight.": {
+    "from": "該航班號的計劃航線與飛機位置不符，可能是同一航班的另一航段。",
+    "to": "此航班編號的預定航線與飛機位置不符，可能是同一航班的另一航段。"
+  },
+  "The selected AI provider is shared by voice and chat.": {
+    "from": "語音和聊天共用所選的 AI 服務商。",
+    "to": "語音和聊天共用所選的 AI 供應商。"
+  },
+  "The source flagged this measurement; no health category is assigned.": {
+    "from": "資料來源已標記該測量值；不賦予健康等級。",
+    "to": "資料來源已標記此測量值，因此不歸入任何健康等級。"
+  },
+  "Thermal": {
+    "from": "熱成像",
+    "to": "熱影像"
+  },
+  "This Panoramax photo is no longer available": {
+    "from": "這張 Panoramax 照片已不可用",
+    "to": "這張 Panoramax 照片已無法使用"
+  },
+  "This browser does not support Gemini microphone audio": {
+    "from": "當前瀏覽器不支援 Gemini 麥克風音訊",
+    "to": "此瀏覽器不支援 Gemini 麥克風音訊"
+  },
+  "This browser is blocking storage, so that could not be saved.": {
+    "from": "此瀏覽器阻止了儲存，因此無法儲存。",
+    "to": "此瀏覽器封鎖了儲存空間，因此無法儲存。"
+  },
+  "This key runs in the browser by design — restrict it at the provider (see SECURITY.md)": {
+    "from": "此金鑰設計上就在瀏覽器中執行——請在服務商處設定限制（見 SECURITY.md）",
+    "to": "此金鑰設計上就在瀏覽器中執行——請在供應商處設定限制（見 SECURITY.md）"
+  },
+  "This stream cannot play here": {
+    "from": "此直播無法在此播放",
+    "to": "此串流無法在這裡播放"
+  },
+  "This view": {
+    "from": "當前檢視",
+    "to": "目前檢視"
+  },
+  "Thunderstorm": {
+    "from": "雷暴",
+    "to": "雷雨"
+  },
+  "Tianhe arm (degrees)": {
+    "from": "天和機械臂（度）",
+    "to": "天和機械手臂（度）"
+  },
+  "Tilt the camera for a 3D view": {
+    "from": "傾斜相機以檢視 3D 檢視",
+    "to": "傾斜相機以呈現 3D 視角"
+  },
+  "To": {
+    "from": "止",
+    "to": "至"
+  },
+  "Token request is too large": {
+    "from": "令牌請求過大",
+    "to": "Token 請求過大"
+  },
+  "TomTom flow from saved tiles": {
+    "from": "來自已儲存圖塊的 TomTom 路況",
+    "to": "來自已儲存圖磚的 TomTom 路況"
+  },
+  "TomTom flow unavailable": {
+    "from": "TomTom 路況不可用",
+    "to": "TomTom 路況無法使用"
+  },
+  "TomTom key unavailable": {
+    "from": "TomTom 金鑰不可用",
+    "to": "未設定 TomTom 金鑰"
+  },
+  "TomTom roads only, each with its live flow": {
+    "from": "僅 TomTom 道路，各自帶即時路況",
+    "to": "僅 TomTom 道路，皆附即時路況"
+  },
+  "TomTom roads only, each with its live flow (needs a TomTom key)": {
+    "from": "僅 TomTom 道路，各自帶即時路況（需要 TomTom 金鑰）",
+    "to": "僅 TomTom 道路，皆附即時路況（需要 TomTom 金鑰）"
+  },
+  "TomTom roads unavailable while the traffic service is unreachable": {
+    "from": "交通服務無法連線期間，TomTom 道路不可用",
+    "to": "交通服務無法連線期間，TomTom 道路無法使用"
+  },
+  "Track contact": {
+    "from": "跟蹤目標",
+    "to": "追蹤目標"
+  },
+  "Track/cone unavailable": {
+    "from": "路徑/預報不確定範圍不可用",
+    "to": "路徑/預報不確定範圍無法使用"
+  },
+  "Track/danger area unavailable": {
+    "from": "路徑/危險區不可用",
+    "to": "路徑/危險區無法取得"
+  },
+  "Tracking holds the view": {
+    "from": "跟蹤正在鎖定檢視",
+    "to": "正在追蹤，視角已鎖定"
+  },
+  "Traffic / Transit": {
+    "from": "交通 / 公共交通",
+    "to": "交通 / 大眾運輸"
+  },
+  "Traffic jam": {
+    "from": "擁堵",
+    "to": "壅塞"
+  },
+  "Traffic rate limit reached": {
+    "from": "已達到交通資料請求頻率上限",
+    "to": "已達交通資料請求頻率上限"
+  },
+  "Traffic service unavailable": {
+    "from": "交通服務不可用",
+    "to": "交通服務無法使用"
+  },
+  "Tram": {
+    "from": "有軌電車",
+    "to": "路面電車"
+  },
+  "Transit": {
+    "from": "公共交通",
+    "to": "大眾運輸"
+  },
+  "Transit vehicle": {
+    "from": "公共交通車輛",
+    "to": "大眾運輸車輛"
+  },
+  "Try another word or clear the filters.": {
+    "from": "請換個關鍵詞或清除篩選。",
+    "to": "請換個關鍵字或清除篩選條件。"
+  },
+  "Tsunami warning issued": {
+    "from": "已釋出海嘯警報",
+    "to": "已發布海嘯警報"
+  },
+  "Tune available internet radio stations": {
+    "from": "調諧可用的網路電臺",
+    "to": "調諧可用的網路電台"
+  },
+  "Turboprop": {
+    "from": "渦槳飛機",
+    "to": "渦輪螺旋槳飛機"
+  },
+  "Turboprops": {
+    "from": "渦槳飛機",
+    "to": "渦輪螺旋槳飛機"
+  },
+  "Turn layers on to see flights, ships, cameras, weather and more.": {
+    "from": "開啟圖層以檢視航班、船舶、攝像頭、天氣等。",
+    "to": "開啟圖層以檢視航班、船舶、攝影機、天氣等。"
+  },
+  "Turn-by-turn directions": {
+    "from": "分步導航",
+    "to": "逐向導航"
+  },
+  "Turned off by this instance's operator": {
+    "from": "已被此例項的運營者關閉",
+    "to": "已被此執行個體的管理者關閉"
+  },
+  "Type": {
+    "from": "型別",
+    "to": "類型"
+  },
+  "Type a place into the search bar.": {
+    "from": "在搜尋欄中輸入地點。",
+    "to": "在搜尋列中輸入地點。"
+  },
+  "Type to narrow the list; Esc clears it": {
+    "from": "輸入內容以縮小列表範圍，按 Esc 清除",
+    "to": "輸入內容以縮小清單範圍，按 Esc 清除"
+  },
+  "Type unknown": {
+    "from": "型別未知",
+    "to": "類型未知"
+  },
+  "Type {level} Incident": {
+    "from": "{level} 類事件",
+    "to": "第 {level} 類事件"
+  },
+  "Typed chat is unavailable while GEV_PREFER_CODEX_OAUTH requires ChatGPT OAuth.": {
+    "from": "GEV_PREFER_CODEX_OAUTH 要求使用 ChatGPT OAuth 時，文字聊天不可用。",
+    "to": "GEV_PREFER_CODEX_OAUTH 要求使用 ChatGPT OAuth 時，文字聊天無法使用。"
+  },
+  "UNAVAILABLE": {
+    "from": "不可用",
+    "to": "無法使用"
+  },
+  "UNAVAILABLE · {source} · Roads unavailable": {
+    "from": "不可用 · {source} · 道路不可用",
+    "to": "無法使用 · {source} · 道路無法使用"
+  },
+  "UNSPECIFIED OPERATOR": {
+    "from": "運營方未指明",
+    "to": "營運商未指明"
+  },
+  "US AQI category|Sensitive groups": {
+    "from": "敏感人群",
+    "to": "敏感族群"
+  },
+  "US AQI category|Unhealthy for Sensitive Groups": {
+    "from": "對敏感人群不健康",
+    "to": "對敏感族群不健康"
+  },
+  "USD cost and the API spend cap are unavailable for this auth mode.": {
+    "from": "此認證模式下無法提供美元費用與 API 消費上限。",
+    "to": "此驗證模式下無法提供美元費用與 API 支出上限。"
+  },
+  "Unavailable": {
+    "from": "不可用",
+    "to": "無法使用"
+  },
+  "Unavailable layers: {layers}": {
+    "from": "不可用圖層：{layers}",
+    "to": "無法使用的圖層：{layers}"
+  },
+  "Under Map source, pick the map underneath: Google 3D, Bing, Esri or OpenStreetMap": {
+    "from": "在地圖源中選擇底圖：Google 3D、Bing、Esri 或 OpenStreetMap",
+    "to": "在「地圖來源」中選擇底圖：Google 3D、Bing、Esri 或 OpenStreetMap"
+  },
+  "Undo": {
+    "from": "撤銷",
+    "to": "復原"
+  },
+  "Unexpected media type {type}": {
+    "from": "意外的媒體型別 {type}",
+    "to": "非預期的媒體類型 {type}"
+  },
+  "Unknown air quality provider": {
+    "from": "未知的空氣質量資料提供方",
+    "to": "未知的空氣品質資料供應商"
+  },
+  "Unknown weather overlay": {
+    "from": "未知天氣疊加層",
+    "to": "未知天氣疊加圖層"
+  },
+  "Unmute radio": {
+    "from": "取消電臺靜音",
+    "to": "取消電台靜音"
+  },
+  "Unnamed incident": {
+    "from": "未命名火情",
+    "to": "未命名火場"
+  },
+  "Unpin from the Pinned tab": {
+    "from": "從“已固定”標籤頁取消固定",
+    "to": "從「已固定」分頁取消固定"
+  },
+  "Unrecognized Origin refused": {
+    "from": "已拒絕無法識別的 Origin",
+    "to": "已拒絕無法辨識的 Origin"
+  },
+  "Updates automatically after pan or zoom and once a minute. The public feed covers a 250-nautical-mile circle around the view centre; zooming out does not make it a worldwide snapshot. Blank areas had no aircraft reporting navigation accuracy in the window.": {
+    "from": "平移或縮放後以及每分鐘自動更新。公共資料來源覆蓋以視野中心為圓心、半徑 250 海里的範圍；縮小地圖並不會使其成為全球快照。空白區域在該時間窗內沒有飛機報告導航精度。",
+    "to": "平移或縮放後以及每分鐘自動更新。公開資料來源涵蓋以視野中心為圓心、半徑 250 海里的範圍；縮小地圖並不會使其成為全球快照。空白區域代表該時間範圍內沒有飛機回報導航精度。"
+  },
+  "Upstream response too large": {
+    "from": "上游響應過大",
+    "to": "上游回應過大"
+  },
+  "Upstream unavailable": {
+    "from": "上游不可用",
+    "to": "上游無法使用"
+  },
+  "Urban rail": {
+    "from": "城市軌道",
+    "to": "都市軌道運輸"
+  },
+  "Usage is incomplete because a response was still in flight when the session ended.": {
+    "from": "用量不完整，因為會話結束時仍有響應在處理中。",
+    "to": "用量不完整，因為工作階段結束時仍有回應在處理中。"
+  },
+  "Use OPENAI_API_KEY for the next cloud voice session": {
+    "from": "下次雲語音會話使用 OPENAI_API_KEY",
+    "to": "下次雲端語音工作階段使用 OPENAI_API_KEY"
+  },
+  "Use an empty JSON token request": {
+    "from": "請使用空的 JSON 令牌請求",
+    "to": "請使用空的 JSON Token 請求"
+  },
+  "Use ordinary flight": {
+    "from": "使用普通飛行",
+    "to": "使用一般飛行"
+  },
+  "Use the current view as the Stories card image": {
+    "from": "將當前檢視用作故事卡片圖片",
+    "to": "將目前檢視用作故事卡片圖片"
+  },
+  "Use the current view as the box": {
+    "from": "以當前視野作為框選",
+    "to": "以目前視野作為框選"
+  },
+  "Use the signed-in local ChatGPT/Codex OAuth session for the next cloud voice session": {
+    "from": "下次雲語音會話使用本機已登入的 ChatGPT/Codex OAuth 會話",
+    "to": "下次雲端語音工作階段使用本機已登入的 ChatGPT/Codex OAuth 工作階段"
+  },
+  "Uses registered content or linked media. Those external files are not included in a scene bundle. Their original notices still apply.": {
+    "from": "使用了已註冊內容或連結媒體。這些外部檔案不包含在場景資源包中。其原始宣告仍然適用。",
+    "to": "使用了已註冊內容或連結媒體。這些外部檔案不包含在場景資源包中。其原始聲明仍然適用。"
+  },
+  "Using the camera's default calibration": {
+    "from": "使用攝像頭的預設校準",
+    "to": "使用攝影機的預設校準"
+  },
+  "V/S {rate}": {
+    "from": "升降率 {rate}",
+    "to": "垂直速率 {rate}"
+  },
+  "V/S {rate} FPM": {
+    "from": "升降率 {rate} ft/min",
+    "to": "垂直速率 {rate} ft/min"
+  },
+  "VFR, no flight plan": {
+    "from": "VFR，無飛行計劃",
+    "to": "VFR，無飛行計畫"
+  },
+  "VISUAL PRESETS": {
+    "from": "視覺預設",
+    "to": "視覺預設集"
+  },
+  "VOICE AUTH · API KEY": {
+    "from": "語音認證 · API 金鑰",
+    "to": "語音驗證 · API 金鑰"
+  },
+  "VOICE AUTH · CHATGPT OAUTH": {
+    "from": "語音認證 · CHATGPT OAUTH",
+    "to": "語音驗證 · CHATGPT OAUTH"
+  },
+  "VOICE UNAVAILABLE": {
+    "from": "語音不可用",
+    "to": "語音無法使用"
+  },
+  "Vector tile metadata unavailable": {
+    "from": "向量瓦片後設資料不可用",
+    "to": "向量圖磚後設資料無法使用"
+  },
+  "Vector tile request timed out": {
+    "from": "向量瓦片請求超時",
+    "to": "向量圖磚請求逾時"
+  },
+  "Vector tiles unavailable": {
+    "from": "向量瓦片不可用",
+    "to": "向量圖磚無法使用"
+  },
+  "Vector tiles unavailable (HTTP {status})": {
+    "from": "向量瓦片不可用（HTTP {status}）",
+    "to": "向量圖磚無法使用（HTTP {status}）"
+  },
+  "Vessels spotlight": {
+    "from": "高亮船舶",
+    "to": "醒目標示船舶"
+  },
+  "Video plays from Québec 511, which sees your IP address.": {
+    "from": "影片從 Québec 511 播放，Québec 511 會看到你的 IP 地址。",
+    "to": "影片從 Québec 511 播放，Québec 511 會看到你的 IP 位址。"
+  },
+  "Video plays from YouTube, which sees your IP address.": {
+    "from": "影片從 YouTube 播放，YouTube 會看到你的 IP 地址。",
+    "to": "影片從 YouTube 播放，YouTube 會看到你的 IP 位址。"
+  },
+  "Voice and search controls": {
+    "from": "語音和搜尋控制元件",
+    "to": "語音和搜尋控制項"
+  },
+  "Voice assistant": {
+    "from": "語音助手",
+    "to": "語音助理"
+  },
+  "Voice command context is too large": {
+    "from": "語音命令上下文過大",
+    "to": "語音指令附帶的情境資訊過大"
+  },
+  "Voice control — activate to toggle voice; hold Space to speak": {
+    "from": "語音控制——點選可切換語音；按住空格鍵說話",
+    "to": "語音控制——點選可切換語音；按住 Space 鍵說話"
+  },
+  "Voice inactivity timeout": {
+    "from": "語音空閒超時",
+    "to": "語音閒置逾時"
+  },
+  "Voice model tier — applies next session": {
+    "from": "語音模型檔位——下次會話生效",
+    "to": "語音模型等級——下次工作階段生效"
+  },
+  "Voice model: {pendingId} — click to switch to {target}; applies next session": {
+    "from": "語音模型：{pendingId}——點選切換到 {target}；下次會話生效",
+    "to": "語音模型：{pendingId}——點選切換到 {target}；下次工作階段生效"
+  },
+  "Voice provider": {
+    "from": "語音服務商",
+    "to": "語音供應商"
+  },
+  "Voice search (not in this build)": {
+    "from": "語音搜尋 (此版本不支援)",
+    "to": "語音搜尋（此版本未提供）"
+  },
+  "Voice session could not be started.": {
+    "from": "無法啟動語音會話。",
+    "to": "無法啟動語音工作階段。"
+  },
+  "Voice text command is too long": {
+    "from": "語音文本命令過長",
+    "to": "語音文字指令過長"
+  },
+  "WHO-based carbon monoxide bands": {
+    "from": "基於世衛組織的一氧化碳分級",
+    "to": "依世界衛生組織標準的一氧化碳分級"
+  },
+  "WNW": {
+    "from": "西西北",
+    "to": "西北西"
+  },
+  "WSW": {
+    "from": "西西南",
+    "to": "西南西"
+  },
+  "Weather / Emergency": {
+    "from": "天氣 / 應急",
+    "to": "天氣 / 緊急"
+  },
+  "Weather imagery unavailable": {
+    "from": "天氣影像不可用",
+    "to": "天氣影像無法使用"
+  },
+  "Weather prefetch unavailable": {
+    "from": "天氣預取不可用",
+    "to": "天氣預先載入無法使用"
+  },
+  "Weather request timed out": {
+    "from": "天氣請求超時",
+    "to": "天氣請求逾時"
+  },
+  "Weather source unavailable; previous observation retained": {
+    "from": "天氣資料來源不可用；保留上一幀觀測",
+    "to": "天氣資料來源無法使用；保留前一次觀測"
+  },
+  "Weather tiles unavailable · previous frame retained": {
+    "from": "天氣瓦片不可用 · 保留上一幀",
+    "to": "天氣圖磚無法使用 · 保留上一個畫格"
+  },
+  "Weather unavailable": {
+    "from": "天氣資料不可用",
+    "to": "天氣資料無法使用"
+  },
+  "WebRTC microphone support unavailable": {
+    "from": "當前瀏覽器不支援通過 WebRTC 使用麥克風",
+    "to": "目前瀏覽器不支援透過 WebRTC 使用麥克風"
+  },
+  "Wentian aft · alpha": {
+    "from": "問天后側 · α",
+    "to": "問天後側 · α"
+  },
+  "Wentian aft · beta": {
+    "from": "問天后側 · β",
+    "to": "問天後側 · β"
+  },
+  "Wentian arm (degrees)": {
+    "from": "問天機械臂（度）",
+    "to": "問天機械手臂（度）"
+  },
+  "Where do you want to start?": {
+    "from": "您想從哪裡開始？",
+    "to": "你想從哪裡開始？"
+  },
+  "Widebodies": {
+    "from": "寬體機",
+    "to": "寬體客機"
+  },
+  "Wikidata unavailable; showing EMODnet only": {
+    "from": "Wikidata 不可用；僅顯示 EMODnet",
+    "to": "Wikidata 無法使用；僅顯示 EMODnet"
+  },
+  "Wildfires": {
+    "from": "山火",
+    "to": "野火"
+  },
+  "Wildlife observed within 48 h (whales 7 d). Color and badge glyph show the taxon group. Sensitive species are shown only as 0.2° cells; Salish Sea marine mammal reports via Acartia are rounded to 0.01°. Not a census.": {
+    "from": "近 48 小時內觀察到的野生生物（鯨類為 7 天）。顏色與徽章圖標表示分類群。敏感物種僅以 0.2° 網格顯示；Acartia 提供的薩利希海海洋哺乳動物目擊位置四捨五入到 0.01°。並非種群普查。",
+    "to": "近 48 小時內觀察到的野生生物（鯨類為 7 天）。顏色與徽章圖示表示分類群。敏感物種僅以 0.2° 網格顯示；Acartia 提供的薩利希海海洋哺乳動物目擊位置四捨五入到 0.01°。並非族群普查。"
+  },
+  "Wildlife sightings source unavailable": {
+    "from": "野生生物目擊來源不可用",
+    "to": "野生生物目擊來源無法使用"
+  },
+  "Wind motion": {
+    "from": "風場運動",
+    "to": "風場動態"
+  },
+  "Wind request timed out": {
+    "from": "風場請求超時",
+    "to": "風場請求逾時"
+  },
+  "Wind source unavailable": {
+    "from": "風場資料來源不可用",
+    "to": "風場資料來源無法使用"
+  },
+  "Wind speed field unavailable": {
+    "from": "風速場不可用",
+    "to": "風速場無法使用"
+  },
+  "Wind unavailable": {
+    "from": "風場資料不可用",
+    "to": "風場資料無法使用"
+  },
+  "Wind upstream unavailable": {
+    "from": "風場上游資料來源不可用",
+    "to": "風場上游資料來源無法使用"
+  },
+  "Within {n} km": {
+    "from": "{n} 公里以內",
+    "to": "{n} km 以內"
+  },
+  "Within {n} km of {item}": {
+    "from": "距{item} {n} 公里以內",
+    "to": "距{item} {n} km 以內"
+  },
+  "Within {radius} of the view": {
+    "from": "當前視野 {radius} 範圍內",
+    "to": "目前視野 {radius} 範圍內"
+  },
+  "Worldwide live-flight snapshot (non-commercial research and education licence)": {
+    "from": "全球即時航班快照（非商業研究與教育許可）",
+    "to": "全球即時航班快照（非商業研究與教育授權）"
+  },
+  "X POST · PROVIDER CONTROLS": {
+    "from": "X 帖子 · 平臺控制元件",
+    "to": "X 貼文 · 平台控制項"
+  },
+  "X embed timed out.": {
+    "from": "X 嵌入內容超時。",
+    "to": "X 嵌入內容逾時。"
+  },
+  "X embed unavailable": {
+    "from": "X 嵌入內容不可用。",
+    "to": "X 嵌入內容無法顯示"
+  },
+  "Your SDR receiver": {
+    "from": "你的 SDR 接收機",
+    "to": "你的 SDR 接收器"
+  },
+  "Your SDR receiver and decoder feed": {
+    "from": "你的 SDR 接收機和解碼器資料來源",
+    "to": "你的 SDR 接收器和解碼器資料來源"
+  },
+  "Zoom in for vector tile coverage": {
+    "from": "放大以檢視向量瓦片覆蓋",
+    "to": "放大以檢視向量圖磚覆蓋範圍"
+  },
+  "Zoom in to load mapped cameras": {
+    "from": "放大以載入地圖標註的攝像頭",
+    "to": "放大以載入地圖標註的攝影機"
+  },
+  "Zoom in to see local news": {
+    "from": "放大地圖以檢視本地新聞",
+    "to": "放大地圖以檢視當地新聞"
+  },
+  "Zoom to the ISS": {
+    "from": "拉近到國際空間站",
+    "to": "拉近到國際太空站"
+  },
+  "air quality station": {
+    "from": "空氣質量站",
+    "to": "空氣品質監測站"
+  },
+  "aircraft category|Regional": {
+    "from": "支線飛機",
+    "to": "區域客機"
+  },
+  "awaiting first AIS message…": {
+    "from": "等待首條 AIS 訊息…",
+    "to": "等待第一則 AIS 訊息…"
+  },
+  "awaiting first AIS position…": {
+    "from": "等待首個 AIS 位置…",
+    "to": "等待第一個 AIS 位置…"
+  },
+  "bike station": {
+    "from": "單車站",
+    "to": "公共自行車站"
+  },
+  "buffer sized to the place": {
+    "from": "按地點大小設定的緩衝區",
+    "to": "依地點大小設定的緩衝區"
+  },
+  "camera": {
+    "from": "攝像頭",
+    "to": "攝影機"
+  },
+  "camera grid ready": {
+    "from": "攝像頭網格就緒",
+    "to": "攝影機網格就緒"
+  },
+  "configured externally": {
+    "from": "由外部配置",
+    "to": "由外部設定"
+  },
+  "connect a receiver in Radio": {
+    "from": "在電臺面板連線接收機",
+    "to": "在電台面板連接接收器"
+  },
+  "counted the first {returned} loaded records": {
+    "from": "已統計最先載入的 {returned} 條記錄",
+    "to": "已統計最先載入的 {returned} 筆紀錄"
+  },
+  "counted {returned} of {total} loaded records": {
+    "from": "已統計 {total} 條已載入記錄中的 {returned} 條",
+    "to": "已統計 {total} 筆已載入紀錄中的 {returned} 筆"
+  },
+  "current scene": {
+    "from": "當前場景",
+    "to": "目前場景"
+  },
+  "current scene shot": {
+    "from": "當前場景鏡頭",
+    "to": "目前場景鏡頭"
+  },
+  "data source|Local": {
+    "from": "本地",
+    "to": "內建"
+  },
+  "entry {n}": {
+    "from": "條目 {n}",
+    "to": "項目 {n}"
+  },
+  "feature": {
+    "from": "要素",
+    "to": "圖徵"
+  },
+  "feed disconnected": {
+    "from": "資料來源已斷開",
+    "to": "資料來源已中斷連線"
+  },
+  "feed idle": {
+    "from": "資料來源空閒",
+    "to": "資料來源閒置"
+  },
+  "feed unavailable": {
+    "from": "資料來源不可用",
+    "to": "資料來源無法使用"
+  },
+  "flagged by the source": {
+    "from": "被來源標記",
+    "to": "資料來源已標記"
+  },
+  "flight|Arriving": {
+    "from": "進港",
+    "to": "抵達"
+  },
+  "flight|Departing": {
+    "from": "離港",
+    "to": "出發"
+  },
+  "frame {index}/{total}": {
+    "from": "第 {index}/{total} 幀",
+    "to": "第 {index}/{total} 格"
+  },
+  "from {count} datasets": {
+    "other": {
+      "from": "來自 {count} 個數據集",
+      "to": "來自 {count} 個資料集"
+    }
+  },
+  "iNaturalist contributors · Acartia {count} (Salish Sea) · licences per record": {
+    "from": "iNaturalist 貢獻者 · Acartia {count}（薩利希海）· 各記錄單獨授權",
+    "to": "iNaturalist 貢獻者 · Acartia {count}（薩利希海）· 授權依各筆紀錄而定"
+  },
+  "iNaturalist contributors · licences per record": {
+    "from": "iNaturalist 貢獻者 · 各記錄單獨授權",
+    "to": "iNaturalist 貢獻者 · 各紀錄個別授權"
+  },
+  "idle": {
+    "from": "空閒",
+    "to": "閒置"
+  },
+  "incomplete hour": {
+    "from": "不完整的小時",
+    "to": "該小時資料不完整"
+  },
+  "last growth {age} ago": {
+    "from": "最近一次擴充套件於 {age}前",
+    "to": "最近一次擴大於 {age}前"
+  },
+  "live feed unavailable": {
+    "from": "即時資料來源不可用",
+    "to": "即時資料來源無法使用"
+  },
+  "loading mapped ALPR cameras": {
+    "from": "正在載入地圖標註的 ALPR 攝像頭",
+    "to": "正在載入地圖標註的 ALPR 攝影機"
+  },
+  "maneuver|Merge": {
+    "from": "並道",
+    "to": "併道"
+  },
+  "mapped matches from the loaded viewport": {
+    "from": "來自已載入視口的地圖標註匹配",
+    "to": "來自已載入可視範圍的地圖標註符合項目"
+  },
+  "mapped matches within {km} km of the subject": {
+    "from": "所選物件 {km} km 內的地圖標註匹配",
+    "to": "所選目標 {km} km 內的地圖標註符合項目"
+  },
+  "news report": {
+    "from": "新聞報道",
+    "to": "新聞報導"
+  },
+  "no observed or mapped objects in current feeds": {
+    "from": "當前資料來源中沒有觀測或地圖標註的物件",
+    "to": "目前資料來源中沒有觀測或地圖標註的物件"
+  },
+  "none yet": {
+    "from": "暫無",
+    "to": "尚無"
+  },
+  "occupancy|empty": {
+    "from": "空載",
+    "to": "空車"
+  },
+  "occupancy|few seats available": {
+    "from": "空座較少",
+    "to": "空位較少"
+  },
+  "occupancy|many seats available": {
+    "from": "空座較多",
+    "to": "空位較多"
+  },
+  "opening receiver": {
+    "from": "正在開啟接收機",
+    "to": "正在開啟接收器"
+  },
+  "plate reader": {
+    "from": "車牌識別器",
+    "to": "車牌辨識器"
+  },
+  "prescribed burn": {
+    "from": "計劃燒除",
+    "to": "計畫性燒除"
+  },
+  "radio|TALK": {
+    "from": "脫口秀",
+    "to": "談話"
+  },
+  "radio|TRANSIT": {
+    "from": "公共交通",
+    "to": "大眾運輸"
+  },
+  "rate limited": {
+    "from": "已被限流",
+    "to": "已達速率限制"
+  },
+  "receiver is in FM mode": {
+    "from": "接收機處於 FM 模式",
+    "to": "接收器處於 FM 模式"
+  },
+  "reported hdg {heading}°": {
+    "from": "上報航向 {heading}°",
+    "to": "回報航向 {heading}°"
+  },
+  "reported {speed} km/h": {
+    "from": "上報 {speed} km/h",
+    "to": "回報 {speed} km/h"
+  },
+  "retrying mapped ALPR cameras": {
+    "from": "正在重試載入地圖標註的 ALPR 攝像頭",
+    "to": "正在重試載入地圖標註的 ALPR 攝影機"
+  },
+  "route proxy error": {
+    "from": "路線代理出錯",
+    "to": "路線代理伺服器錯誤"
+  },
+  "routing service is rate limited": {
+    "from": "路線服務已被限流",
+    "to": "路線服務已達速率限制"
+  },
+  "shown {seconds} s behind": {
+    "from": "顯示滯後 {seconds} 秒",
+    "to": "顯示延遲 {seconds} 秒"
+  },
+  "smart layers|Replay": {
+    "from": "回放",
+    "to": "重播"
+  },
+  "smart layers|Undo": {
+    "from": "撤消",
+    "to": "復原"
+  },
+  "station": {
+    "from": "電臺",
+    "to": "電台"
+  },
+  "status chip|UNAVAILABLE": {
+    "from": "不可用",
+    "to": "無法使用"
+  },
+  "suspended": {
+    "from": "已掛起",
+    "to": "已暫停"
+  },
+  "switch on a dataset to load features": {
+    "from": "開啟一個數據集以載入要素",
+    "to": "開啟一個資料集以載入圖徵"
+  },
+  "the count is a lower bound because at least one layer reached its retained limit.": {
+    "from": "該計數為下限，因為至少一個圖層已達到其保留上限。",
+    "to": "此計數為下限，因為至少一個圖層已達到其保留上限。"
+  },
+  "the flights layer loads by viewport": {
+    "from": "航班圖層按視口載入",
+    "to": "航班圖層依可視範圍載入"
+  },
+  "the map was cleared while looking it up": {
+    "from": "查詢期間地圖已清空",
+    "to": "搜尋期間地圖已清空"
+  },
+  "the scene data failed validation": {
+    "from": "場景資料未通過校驗",
+    "to": "場景資料未通過驗證"
+  },
+  "this view": {
+    "from": "當前檢視",
+    "to": "目前檢視"
+  },
+  "tiles unavailable": {
+    "from": "瓦片不可用",
+    "to": "圖磚無法使用"
+  },
+  "to end": {
+    "from": "退出",
+    "to": "結束"
+  },
+  "unavailable": {
+    "from": "不可用",
+    "to": "無法使用"
+  },
+  "view band|METRO": {
+    "from": "都市圈",
+    "to": "都會區"
+  },
+  "viewport feed is not a complete 250 km survey": {
+    "from": "視口資料來源並非完整的 250 km 普查",
+    "to": "可視範圍資料來源並非完整的 250 km 普查"
+  },
+  "your app configuration": {
+    "from": "你的應用配置",
+    "to": "你的應用程式設定"
+  },
+  "your local .env": {
+    "from": "你的本地 .env",
+    "to": "你的本機 .env"
+  },
+  "{accepted} of {raw} records accepted": {
+    "from": "已接受 {accepted} / {raw} 條記錄",
+    "to": "已接受 {accepted} / {raw} 筆紀錄"
+  },
+  "{action} {target} radio station": {
+    "from": "{action}{target}電臺",
+    "to": "{action}{target}電台"
+  },
+  "{aircraftClass} · CURRENT": {
+    "from": "{aircraftClass} · 當前",
+    "to": "{aircraftClass} · 目前"
+  },
+  "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": {
+    "from": "已校驗打包內容 {bytes} 位元組。檔案僅保留在本次會話的記憶體中。重新載入應用後請再次匯入資源包。",
+    "to": "已驗證 {bytes} 位元組的打包內容。檔案僅保留在本次工作階段的記憶體中。重新載入應用程式後，請再次匯入資源包。"
+  },
+  "{cohort}, Unavailable": {
+    "from": "{cohort}，不可用",
+    "to": "{cohort}，無法使用"
+  },
+  "{count} CAMERAS STANDING BY · NO CAMERA SELECTED · CLICK A CAMERA TO ACTIVATE": {
+    "from": "{count} 個攝像頭待命 · 未選擇攝像頭 · 點選攝像頭以啟用",
+    "to": "{count} 台攝影機待命 · 未選擇攝影機 · 點選攝影機以啟用"
+  },
+  "{count} CelesTrak groups unavailable": {
+    "other": {
+      "from": "{count} 個 CelesTrak 分組不可用",
+      "to": "{count} 個 CelesTrak 群組無法使用"
+    }
+  },
+  "{count} MSGS": {
+    "other": {
+      "from": "{count} 條訊息",
+      "to": "{count} 則訊息"
+    }
+  },
+  "{count} cameras": {
+    "other": {
+      "from": "{count} 個攝像頭",
+      "to": "{count} 台攝影機"
+    }
+  },
+  "{count} cameras loaded · click a camera to activate": {
+    "other": {
+      "from": "已載入 {count} 個攝像頭 · 點選攝像頭以啟用",
+      "to": "已載入 {count} 個攝影機 · 點選攝影機以啟用"
+    }
+  },
+  "{count} cameras loaded · enable CCTV to activate": {
+    "other": {
+      "from": "已載入 {count} 個攝像頭 · 啟用 CCTV 以啟用",
+      "to": "已載入 {count} 個攝影機 · 啟用 CCTV 即可啟動"
+    }
+  },
+  "{count} data layers could not be cleared": {
+    "other": {
+      "from": "{count} 個數據圖層無法清除",
+      "to": "{count} 個資料圖層無法清除"
+    }
+  },
+  "{count} data packs": {
+    "other": {
+      "from": "{count} 個數據包",
+      "to": "{count} 個資料包"
+    }
+  },
+  "{count} datasets": {
+    "other": {
+      "from": "{count} 個數據集",
+      "to": "{count} 個資料集"
+    }
+  },
+  "{count} messages": {
+    "other": {
+      "from": "{count} 條訊息",
+      "to": "{count} 則訊息"
+    }
+  },
+  "{count} of {total} acquisitions match": {
+    "other": {
+      "from": "匹配影像：{count}/{total}",
+      "to": "符合條件的影像：{count}/{total}"
+    }
+  },
+  "{count} packs": {
+    "other": {
+      "from": "{count} 個數據包",
+      "to": "{count} 個資料包"
+    }
+  },
+  "{count} quakes nearby, oldest first": {
+    "other": {
+      "from": "附近地震 {count} 次，按時間先後",
+      "to": "附近地震 {count} 次，依時間由舊到新"
+    }
+  },
+  "{count} reports today": {
+    "other": {
+      "from": "今日 {count} 條報道",
+      "to": "今日 {count} 則報導"
+    }
+  },
+  "{count} satellite fire hits within {km} km in the last 24 hours": {
+    "other": {
+      "from": "過去 24 小時內 {km} 公里範圍內衛星探測到的火點 {count} 個",
+      "to": "過去 24 小時內 {km} km 範圍內衛星偵測到的火點 {count} 個"
+    }
+  },
+  "{count} tile layers": {
+    "other": {
+      "from": "{count} 個瓦片圖層",
+      "to": "{count} 個圖磚圖層"
+    }
+  },
+  "{degraded} of {count} aircraft reported low accuracy": {
+    "other": {
+      "from": "精度低：{count} 架飛機中有 {degraded} 架",
+      "to": "{count} 架飛機中有 {degraded} 架回報精度偏低"
+    }
+  },
+  "{distance} FLIGHT / VESSEL WINDOW": {
+    "from": "{distance} 航班 / 船舶監視視窗",
+    "to": "{distance} 航班 / 船舶監視範圍"
+  },
+  "{feed} feed unavailable": {
+    "from": "{feed} 資料來源不可用",
+    "to": "{feed} 資料來源無法使用"
+  },
+  "{fps} fps": {
+    "from": "{fps} 幀/秒",
+    "to": "{fps} 影格/秒"
+  },
+  "{label} catalog unavailable · {detail}": {
+    "from": "{label} 目錄不可用 · {detail}",
+    "to": "{label} 目錄無法使用 · {detail}"
+  },
+  "{label} error": {
+    "from": "{label} 出錯",
+    "to": "{label} 發生錯誤"
+  },
+  "{label} is unavailable": {
+    "from": "{label} 不可用",
+    "to": "{label} 無法使用"
+  },
+  "{label} unavailable: {hint}": {
+    "from": "{label} 不可用：{hint}",
+    "to": "{label} 無法使用：{hint}"
+  },
+  "{label} · Detailed outline unavailable": {
+    "from": "{label} · 無法獲取詳細輪廓",
+    "to": "{label} · 無法取得詳細輪廓"
+  },
+  "{label} · STATION VIEW": {
+    "from": "{label} · 空間站檢視",
+    "to": "{label} · 太空站視角"
+  },
+  "{label} · {radius} AIR/SEA WINDOW": {
+    "from": "{label} · {radius} 空/海監視視窗",
+    "to": "{label} · {radius} 空/海監視範圍"
+  },
+  "{layer} M{mag}+": {
+    "from": "{layer}（震級 M{mag} 及以上）",
+    "to": "{layer}（規模 M{mag} 以上）"
+  },
+  "{layer} is enabled, but its aircraft feed is unavailable": {
+    "from": "{layer} 已開啟，但其飛機資料來源不可用",
+    "to": "{layer} 已開啟，但其飛機資料來源無法使用"
+  },
+  "{layer} is enabled, but {source} is unavailable": {
+    "from": "{layer} 已開啟，但 {source} 不可用",
+    "to": "{layer} 已開啟，但 {source} 無法使用"
+  },
+  "{layer} is unavailable. Showing the saved item.": {
+    "from": "{layer}不可用，當前顯示已儲存的專案。",
+    "to": "{layer}無法使用，目前顯示已儲存的項目。"
+  },
+  "{layer} off · turn it on in Data Layers to count arrivals and departures": {
+    "from": "{layer} 已關閉 · 在資料圖層中開啟即可統計到達和出發航班",
+    "to": "{layer} 已關閉 · 在資料圖層中開啟即可統計抵達和出發航班"
+  },
+  "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": {
+    "from": "{layer}分佈範圍很廣，當前視角太近，只能看到少量內容。請縮小檢視或切換到全球檢視。",
+    "to": "{layer}分佈範圍很廣，目前視角太近，只能看到少量內容。請縮小檢視或切換到全球檢視。"
+  },
+  "{measure} · double-click or Enter to finish, Backspace undoes, Esc cancels.{full}": {
+    "from": "{measure} · 雙擊或按 Enter 完成，按 Backspace 撤銷，按 Esc 取消。{full}",
+    "to": "{measure} · 按兩下或按 Enter 完成，按 Backspace 復原，按 Esc 取消。{full}"
+  },
+  "{mode} {band} {locality} | {region} | ALT {alt} | WINDOW {window} | SUN {sun}° | ONA {ona}° | {zone}": {
+    "from": "{mode} {band} {locality} | {region} | ALT {alt} | 視窗 {window} | SUN {sun}° | ONA {ona}° | {zone}",
+    "to": "{mode} {band} {locality} | {region} | ALT {alt} | 影像範圍 {window} | SUN {sun}° | ONA {ona}° | {zone}"
+  },
+  "{mode} — reroute for {modeLower}": {
+    "from": "{mode}——按{modeLower}重新規劃路線",
+    "to": "{mode}——依{modeLower}重新規劃路線"
+  },
+  "{name} in metres": {
+    "from": "{name}（米）",
+    "to": "{name}（公尺）"
+  },
+  "{name} is configured outside Provider Settings and can only be changed where it was set": {
+    "from": "{name} 是在服務商設定之外配置的，只能在原設定處修改",
+    "to": "{name} 是在供應商設定之外設定的，只能在原設定處修改"
+  },
+  "{name} is not in the station directory right now": {
+    "from": "{name} 目前不在電臺目錄中",
+    "to": "{name} 目前不在電台目錄中"
+  },
+  "{name} needs the Google 3D map: choose it under MAP SOURCE": {
+    "from": "{name} 需要 Google 3D 地圖：請在地圖源（MAP SOURCE）中選擇",
+    "to": "{name} 需要 Google 3D 地圖：請在地圖來源（MAP SOURCE）中選擇"
+  },
+  "{name} photo. ← and → step along the sequence. On a 360° photo, drag or use Shift+← →, ↑ ↓ to look around, and + − to zoom": {
+    "from": "{name} 照片。← 和 → 沿序列切換。在 360° 照片上，拖動或使用 Shift+← →、↑ ↓ 環視，+ − 縮放",
+    "to": "{name} 照片。← 和 → 沿序列切換。在 360° 照片上，拖曳或使用 Shift+← →、↑ ↓ 環視，+ − 縮放"
+  },
+  "{name} · {classification} · Advisory {number} · issued {time}": {
+    "from": "{name} · {classification} · 第 {number} 號公告 · 釋出於 {time}",
+    "to": "{name} · {classification} · 第 {number} 號公告 · 發布於 {time}"
+  },
+  "{name} · {classification} · Warning {number} · issued {time}": {
+    "from": "{name} · {classification} · 第 {number} 號警報 · 釋出於 {time}",
+    "to": "{name} · {classification} · 第 {number} 號警報 · 發布於 {time}"
+  },
+  "{name}, station {index} of {total}": {
+    "from": "{name}，第 {index} 個電臺，共 {total} 個",
+    "to": "{name}，第 {index} 個電台，共 {total} 個"
+  },
+  "{network} unavailable": {
+    "from": "{network} 不可用",
+    "to": "{network} 無法使用"
+  },
+  "{network}: add a key in Provider Settings": {
+    "from": "{network}：請在服務商設定中新增金鑰",
+    "to": "{network}：請在供應商設定中新增金鑰"
+  },
+  "{network}: key rejected — check Provider Settings": {
+    "from": "{network}：金鑰被拒絕——請檢查服務商設定",
+    "to": "{network}：金鑰被拒絕——請檢查供應商設定"
+  },
+  "{network}: loading stations, {n} of {m}": {
+    "from": "{network}：正在載入站點，{m} 箇中的 {n} 個",
+    "to": "{network}：正在載入站點，第 {n} 個，共 {m} 個"
+  },
+  "{n} air quality": {
+    "other": {
+      "from": "{n} 個空氣質量站點",
+      "to": "{n} 個空氣品質站點"
+    }
+  },
+  "{n} bike share": {
+    "other": {
+      "from": "{n} 個共享單車站點",
+      "to": "{n} 個公共自行車站點"
+    }
+  },
+  "{n} buses": {
+    "other": {
+      "from": "{n} 輛公交車",
+      "to": "{n} 輛公車"
+    }
+  },
+  "{n} datacenters": {
+    "other": {
+      "from": "{n} 個數據中心",
+      "to": "{n} 個資料中心"
+    }
+  },
+  "{n} flock cameras": {
+    "other": {
+      "from": "{n} 個 Flock 攝像頭",
+      "to": "{n} 個 Flock 攝影機"
+    }
+  },
+  "{n} more in range, farther out": {
+    "from": "範圍內另有 {n} 個，更遠",
+    "to": "範圍內另有 {n} 個，距離較遠"
+  },
+  "{n} results": {
+    "other": {
+      "from": "{n} 條結果",
+      "to": "{n} 筆結果"
+    }
+  },
+  "{provider} · PROVIDER CONTROLS": {
+    "from": "{provider} · 平臺控制元件",
+    "to": "{provider} · 平台控制項"
+  },
+  "{source} is not available on this map": {
+    "from": "{source} 在此地圖上不可用",
+    "to": "{source} 在此地圖上無法使用"
+  },
+  "{source} needs its key": {
+    "from": "{source} 需要其金鑰",
+    "to": "{source} 需要金鑰"
+  },
+  "{source} needs the {map} map, which is not available": {
+    "from": "{source} 需要 {map} 地圖，但該地圖不可用",
+    "to": "{source} 需要 {map} 地圖，但該地圖無法使用"
+  },
+  "{source} rate limited": {
+    "from": "{source} 已被限流",
+    "to": "{source} 已達速率限制"
+  },
+  "{source} rate limited (anonymous)": {
+    "from": "{source} 已被限流（匿名）",
+    "to": "{source} 已達速率限制（匿名）"
+  },
+  "{target} fires": {
+    "from": "火情 · {target}",
+    "to": "火點 · {target}"
+  },
+  "{tier} applies next session": {
+    "from": "{tier} 將在下次會話生效",
+    "to": "{tier} 將在下次工作階段生效"
+  },
+  "{value} conf": {
+    "from": "置信度 {value}",
+    "to": "可信度 {value}"
+  },
+  "{year} HISTORICAL REFERENCE": {
+    "from": "{year} 年曆史參考",
+    "to": "{year} 年歷史參考"
+  },
+  "~{n}": {
+    "from": "約{n}",
+    "to": "約 {n}"
+  },
+  "← → preview · A or B pins the focused day": {
+    "from": "← → 預覽 · A 或 B 固定當前所選日期",
+    "to": "← → 預覽 · A 或 B 固定目前所選日期"
+  },
+  "← → preview · S shows the focused day": {
+    "from": "← → 預覽 · S 顯示當前所選日期",
+    "to": "← → 預覽 · S 顯示目前所選日期"
+  },
+  "■ RELEASE CAMERA": {
+    "from": "■ 釋放相機",
+    "to": "■ 交還相機控制"
+  },
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": {
+    "from": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}",
+    "to": "🚲 可借 {bikes} · 空位 {docks} · 容量 {capacity}"
+  }
+}

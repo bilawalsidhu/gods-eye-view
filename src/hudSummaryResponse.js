@@ -99,11 +99,13 @@ export function hudSummaryLocale(value) {
 }
 
 // Names Intl.DisplayNames gets wrong for the shipped catalogs: pt is the
-// Brazilian variant, and zh-Hant is the zh-CN wording in Traditional script.
+// Brazilian variant, zh-Hant is the zh-CN wording in Traditional script, and
+// zh-TW is Traditional Chinese in Taiwan wording.
 const SUMMARY_LANGUAGES = Object.freeze({
   pt: 'Brazilian Portuguese',
   'zh-CN': 'Simplified Chinese',
   'zh-Hant': 'Chinese in Traditional characters (mainland wording)',
+  'zh-TW': 'Traditional Chinese as used in Taiwan (Taiwan wording)',
 });
 
 /** Scripts written without spaces, capped in characters instead of words. */
