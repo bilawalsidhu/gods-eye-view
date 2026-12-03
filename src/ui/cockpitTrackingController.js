@@ -1,5 +1,8 @@
 /** Tracking identity, entry, exit and contact navigation for the Cockpit controller. */
 import { t } from '../i18n/index.js';
+import { aircraftCallsign } from './cockpitPresentation.js';
+import { replaceTrackSignal } from './cockpitSignals.js';
+import { cockpitBriefPages } from './cockpitBriefPages.js';
 import { flushAllPanelContent } from './rail/panelContent.js';
 import { cameraOf } from '../render/rendererOf.js';
 import {
@@ -47,6 +50,95 @@ export function readAircraftInfo() {
 /** The selected vessel the bridge view would ride, or rides; null without one. */
 export function readVesselInfo() {
   return this.services.aisLiveVesselsLayer?.getCockpitSubject?.() || null;
+}
+
+/**
+ * A bridge's TRACK ACQUIRED detail. A ship with no true heading is held on
+ * its course over ground; one with neither is named without a direction. A
+ * ship's course has a word of its own: pt «RUMO», where an aircraft's is
+ * «CURSO».
+ */
+function bridgeTrackSignal(info) {
+  const heading = formatHeadingReadout(info.track ?? 0);
+  return info.trackSource === 'course'
+    ? t('{label} · COURSE {heading}°', {
+        context: 'vessel',
+        label: info.name,
+        heading,
+      })
+    : info.trackSource === 'heading'
+      ? t('{label} · HEADING {heading}°', { label: info.name, heading })
+      : t('{label} · NO HEADING', { label: info.name });
+}
+
+/** An aircraft's TRACK ACQUIRED detail: its callsign, else registration or hex, and course. */
+function aircraftTrackSignal(info) {
+  return t('{label} · COURSE {heading}°', {
+    label: aircraftCallsign(info),
+    heading: formatHeadingReadout(info.track ?? 0),
+  });
+}
+
+/** Start a new subject's clocks, surface wait and anchor afresh. */
+function resetSubjectClocks(nowMs) {
+  this.lastCameraUpdateMs = 0;
+  this.lastHudUpdateMs = 0;
+  this.lastContextUpdateMs = 0;
+  this.contextNavigationDeadlineMs = 0;
+  this.lastGroundProbeMs = 0;
+  this.surfaceWaitStartedMs = nowMs;
+  this.surfaceAcquiring = false;
+  this.surfaceFallback = false;
+  this.cockpitAnchorValid = false;
+}
+
+/**
+ * Ride a vessel: hold it on the layer and start its water, anchor, heading,
+ * clocks, surface wait and look afresh. Shared by entry and bridge
+ * navigation. A ship reporting neither heading nor course keeps
+ * `fallbackHeading`.
+ */
+function adoptVesselSubject(info, fallbackHeading) {
+  this.subjectId = info.id;
+  this.services.aisLiveVesselsLayer?.setCockpitSubject?.(info.id);
+  this.vesselFix = null;
+  this.vesselWaterline = null;
+  this.heading = normalizeHeading(
+    Number.isFinite(info.track) ? info.track : fallbackHeading,
+  );
+  resetSubjectClocks.call(this, performance.now());
+  this.resetLook({ immediate: true });
+}
+
+/** Move within the civilian vessel catalogue while the bridge owns the camera. */
+export function navigateBridge(direction) {
+  if (!this.active || this.destroyed || this.subjectKind !== 'vessel')
+    return false;
+  const backwards = direction < 0;
+  const select = (id) =>
+    Boolean(this.services.aisLiveVesselsLayer?.selectBridgeVessel?.(id));
+  let id = backwards ? this.bridgeVisits.at(-1) : this.bridgeNextId;
+  if (!id) return false;
+  let at = -1;
+  if (backwards) {
+    // Going back skips visits the bridge cannot select now.
+    at = this.bridgeVisits.findLastIndex(select);
+    id = at < 0 ? null : this.bridgeVisits[at];
+  } else if (!select(id)) id = null;
+  if (!id) {
+    this.updateRadar(this.lastSubjectInfo);
+    return false;
+  }
+  const info = this.readVesselInfo();
+  if (!info || info.id !== id) return false;
+  // The visits passed over go too, so none comes back out of order.
+  if (backwards) this.bridgeVisits.splice(at);
+  else this.bridgeVisits = [...this.bridgeVisits, this.subjectId];
+  adoptVesselSubject.call(this, info, this.heading);
+  this.updateHud(info, performance.now(), true);
+  this.dispatchCockpitModeChanged(true, info);
+  replaceTrackSignal.call(this, bridgeTrackSignal(info));
+  return true;
 }
 
 /** The tracked satellite the orbital view would ride, or rides; null without one. */
@@ -379,17 +471,78 @@ export function syncEntry() {
   this.publishPresenceView();
 }
 
+const LOCAL_BRIEF_INDEX = cockpitBriefPages(false).findIndex(
+  ({ id }) => id === 'local',
+);
+
+function navigateAirline(direction, flightId, origin) {
+  const sample = this.civilianContext;
+  const info = this.readAircraftInfo();
+  if (!sample || sample.id !== (info?.icao24 || info?.id)) return false;
+  // Previous returns to the newest other visit still loaded and eligible.
+  const previousAt =
+    direction < 0
+      ? sample.history.findLastIndex(
+          (visit) => visit !== sample.id && sample.eligible?.has(visit),
+        )
+      : -1;
+  const id =
+    direction < 0
+      ? sample.history[previousAt]
+      : flightId
+        ? sample.rows.find(({ icao24 }) => icao24 === flightId)?.icao24
+        : sample.nextId;
+  if (!id || !sample.eligible?.has(id)) return false;
+  this.contextNavigationDeadlineMs = performance.now() + 1500;
+  if (!this.services.flightsLayer.trackById?.(id, { origin })) {
+    this.contextNavigationDeadlineMs = 0;
+    return false;
+  }
+  const history =
+    direction < 0
+      ? sample.history.slice(0, previousAt)
+      : [...sample.history, sample.id];
+  this.civilianContext = {
+    id,
+    rows: [],
+    nextId: null,
+    history,
+    eligible: sample.eligible,
+    checkedAt: -Infinity,
+  };
+  this._adoptTrackedEntity(performance.now());
+  return true;
+}
+
 export function navigateContext(direction, options = {}) {
   if (this.destroyed) return false;
-  // Contact navigation moves between aircraft; a bridge does not jump ship,
-  // an orbital view stays with its satellite and a provider's view with its
-  // subject.
+  // Contact navigation moves between aircraft. A bridge moves between
+  // vessels (navigateBridge), an orbital view between satellites, and a
+  // provider's view stays with its subject.
   if (
     this.subjectKind === 'vessel' ||
     this.subjectKind === 'satellite' ||
     this.subjectProvider
   )
     return false;
+  // The buttons and unfiltered voice step through airline flights; voice
+  // asking for an aircraft class or another layer keeps its own filters.
+  const airlineStep =
+    options.origin === 'user' ||
+    (options.origin === 'voice' &&
+      !options.aircraftClass &&
+      (!options.targetLayer || options.targetLayer === 'flights'));
+  if (this.active && this.contextView?.state === 'civilian') {
+    if (airlineStep)
+      return navigateAirline.call(
+        this,
+        direction,
+        options.flightId,
+        options.origin,
+      );
+    if (options.origin !== 'voice') return false;
+  }
+  if (options.flightId) return false;
   const method = direction < 0 ? 'navigatePrevious' : 'navigateNext';
   const wasActive = this.active;
   if (wasActive) this.contextNavigationDeadlineMs = performance.now() + 1500;
@@ -435,14 +588,11 @@ export function _adoptTrackedEntity(nowMs, suppliedInfo = null) {
   this.trackedEntityWasShown = nextEntity.show;
   nextEntity.show = false;
   stopFollowing(this.viewer);
-  this.cockpitAnchorValid = false;
+  resetSubjectClocks.call(this, nowMs);
   this.heading = normalizeHeading(info.track ?? 0);
   this.lastFrameMs = nowMs;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.lastCameraUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
   this.onRide?.(info.layerId);
+  replaceTrackSignal.call(this, aircraftTrackSignal(info));
   this.dispatchCockpitModeChanged(true, info);
   return true;
 }
@@ -526,15 +676,7 @@ function enterSubject(provider) {
     frame.headingDeg ?? cameraHeadingDeg(cameraOf(this.viewer).pose()),
   );
   this.lastFrameMs = performance.now();
-  this.lastCameraUpdateMs = 0;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
-  this.lastGroundProbeMs = 0;
-  this.surfaceWaitStartedMs = 0;
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.cockpitAnchorValid = false;
+  resetSubjectClocks.call(this, 0);
   // The entry frame's height, if any, stands in for a cold floor
   // (updateSubject).
   this.subjectHeightM = frame.heightM;
@@ -567,7 +709,7 @@ function enterSubject(provider) {
   this.publishRadar(null);
   this.signalItems = [];
   this.signalSignatures.clear();
-  this.showBriefPage(0);
+  this.showBriefPage(LOCAL_BRIEF_INDEX);
   this.startBriefRotation();
   this.pushCockpitSignal('track', 'track', t('TRACK ACQUIRED'), frame.name);
   const info = this.subjectInfo(frame);
@@ -653,6 +795,8 @@ export function enter({ kind = null, subject = null } = {}) {
   this.vesselWaterline = null;
   this.vesselFix = null;
   this.subjectId = vessel ? info.id : satellite ? info.noradId : null;
+  this.bridgeVisits = [];
+  this.bridgeNextId = null;
   this.trackedEntity = entity;
   this.trackedFollow = followed;
   if (entity) {
@@ -662,31 +806,24 @@ export function enter({ kind = null, subject = null } = {}) {
     // The layer hides the satellite's own marks and dims the other orbits.
     this.services.satellitesLayer?.setCockpitSubject?.(info.noradId);
     this.beginOrbital();
-  } else {
-    this.services.aisLiveVesselsLayer?.setCockpitSubject?.(info.id);
   }
-  // A ship reporting neither heading nor course keeps the camera's own
-  // heading: no direction is made up for it.
-  this.heading = normalizeHeading(
-    Number.isFinite(info.track)
-      ? info.track
-      : vessel
-        ? cameraHeadingDeg(cameraOf(this.viewer).pose())
-        : 0,
-  );
   this.lastFrameMs = performance.now();
-  this.lastCameraUpdateMs = 0;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
-  this.lastGroundProbeMs = 0;
-  this.surfaceWaitStartedMs = performance.now();
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.cockpitAnchorValid = false;
-  this.lastCameraUpdateMs = 0;
-  // Every bridge opens looking over the bow.
-  this.resetLook({ immediate: true });
+  if (vessel) {
+    // A ship reporting neither heading nor course keeps the camera's own
+    // heading: no direction is made up for it. Every bridge opens looking
+    // over the bow.
+    adoptVesselSubject.call(
+      this,
+      info,
+      cameraHeadingDeg(cameraOf(this.viewer).pose()),
+    );
+  } else {
+    this.heading = normalizeHeading(
+      Number.isFinite(info.track) ? info.track : 0,
+    );
+    resetSubjectClocks.call(this, this.lastFrameMs);
+    this.resetLook({ immediate: true });
+  }
   this.active = true;
   // Cockpit animates the camera from preUpdate every frame — preUpdate only
   // runs on rendered frames, so idle mode would freeze the cockpit solid.
@@ -715,50 +852,16 @@ export function enter({ kind = null, subject = null } = {}) {
   if (!vessel) this.publishRadar(null);
   this.signalItems = [];
   this.signalSignatures.clear();
-  this.showBriefPage(0);
+  this.showBriefPage(LOCAL_BRIEF_INDEX);
   this.startBriefRotation();
-  const trackHeading = formatHeadingReadout(info.track ?? 0);
-  if (satellite) {
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      this.orbitalViewSignal(info),
-    );
-  } else if (vessel) {
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      // A ship with no true heading is held on its course over ground; one
-      // with neither is named without a direction. A ship's course has a
-      // word of its own: pt «RUMO», where an aircraft's is «CURSO».
-      info.trackSource === 'course'
-        ? t('{label} · COURSE {heading}°', {
-            context: 'vessel',
-            label: info.name,
-            heading: trackHeading,
-          })
-        : info.trackSource === 'heading'
-          ? t('{label} · HEADING {heading}°', {
-              label: info.name,
-              heading: trackHeading,
-            })
-          : t('{label} · NO HEADING', { label: info.name }),
-    );
-  } else {
-    const trackLabel =
-      info.callsign || info.registration || info.icao24 || t('AIRCRAFT');
-    this.pushCockpitSignal(
-      'track',
-      'track',
-      t('TRACK ACQUIRED'),
-      t('{label} · COURSE {heading}°', {
-        label: trackLabel,
-        heading: trackHeading,
-      }),
-    );
-  }
+  replaceTrackSignal.call(
+    this,
+    satellite
+      ? this.orbitalViewSignal(info)
+      : vessel
+        ? bridgeTrackSignal(info)
+        : aircraftTrackSignal(info),
+  );
   this.updateHud(info, performance.now(), true);
   // Orbit always opens in the plain optical picture; the vision styles stay
   // one click away.
@@ -801,18 +904,14 @@ export function exit({ restoreTracking = true } = {}) {
   this.vesselWaterline = null;
   this.vesselFix = null;
   this.subjectId = null;
+  this.bridgeVisits = [];
+  this.bridgeNextId = null;
   this.services.releaseContinuousRender('cockpit');
   this.trackedEntity = null;
   this.trackedFollow = null;
   this.heading = null;
   this.resetLook({ immediate: true });
-  this.cockpitAnchorValid = false;
-  this.surfaceWaitStartedMs = 0;
-  this.surfaceAcquiring = false;
-  this.surfaceFallback = false;
-  this.lastHudUpdateMs = 0;
-  this.lastContextUpdateMs = 0;
-  this.contextNavigationDeadlineMs = 0;
+  resetSubjectClocks.call(this, 0);
   this.stopBriefRotation();
   this.regionalBriefAbort?.abort();
   this.regionalBriefAbort = null;
@@ -829,6 +928,8 @@ export function exit({ restoreTracking = true } = {}) {
   this.onExited?.();
   this.publishUtilityLayout(null);
   this.presence.active = false;
+  this.presence.context = false;
+  this.civilianContext = null;
   this.presence.subjectKind = null;
   this.presence.subjectGeneric = false;
   this.presence.subjectLabels = null;

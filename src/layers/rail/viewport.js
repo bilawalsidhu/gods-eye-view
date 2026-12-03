@@ -203,6 +203,16 @@ export function createViewport({ state, services, parts, source }) {
     // only writes when the fade crosses a step.
     parts.routes.onCamera();
     clearTimeout(state._cameraDebounceTimer);
+    // Retiring above the activation ceiling must not starve behind continuous
+    // zoom-out frames, or local city trains leak into orbital views.
+    if (
+      state._altitudeGateOpen &&
+      cameraAltitude() > ACTIVATION_EXIT_ALTITUDE_M
+    ) {
+      state._cameraDebounceTimer = null;
+      runProximityCheck();
+      return;
+    }
     state._cameraDebounceTimer = setTimeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();

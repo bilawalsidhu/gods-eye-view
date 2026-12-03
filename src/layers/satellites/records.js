@@ -183,7 +183,10 @@ export function createRecords({ state, parts }) {
         satelliteOperator({ ucs: sat.ucs, satelliteClass: sat.satelliteClass }),
       ),
       objectType: text(sat.satcat?.objectType),
-      cosparId: text(sat.satcat?.cosparId) || cosparIdFromTleLine1(sat.line1),
+      cosparId:
+        text(sat.satcat?.cosparId) ||
+        text(sat.cosparId) ||
+        cosparIdFromTleLine1(sat.line1),
       opsStatus: text(sat.satcat?.opsStatus),
       // Its imaging sensor, when the bundled pack knows it: the widest
       // standard swath is the ground it can image as it passes.

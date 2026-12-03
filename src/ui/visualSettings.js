@@ -257,16 +257,17 @@ export class VisualSettings {
     this._cockpitVisionMode = 'optical';
     this._cockpitVisionRestore = null;
     this._contactsDetectionRestore = null;
-    let storedDetectionAllocation = 'ELASTIC';
+    let storedDetectionAllocation = null;
     try {
-      storedDetectionAllocation =
-        localStorage.getItem(DETECTION_ALLOCATION_STORAGE_KEY) || 'ELASTIC';
+      storedDetectionAllocation = localStorage.getItem(
+        DETECTION_ALLOCATION_STORAGE_KEY,
+      );
     } catch {
       /* unavailable storage */
     }
-    this._detectionAllocationPreference = normalizeAllocationStrategy(
-      storedDetectionAllocation,
-    );
+    this._detectionAllocationPreference = storedDetectionAllocation
+      ? normalizeAllocationStrategy(storedDetectionAllocation)
+      : null;
   }
   get hud() {
     return this.readHud();
@@ -680,14 +681,17 @@ export class VisualSettings {
     findFrame(this.viewer)?.requestRender('detection-tuning');
   }
 
-  _setDetectionAllocation(strategy, { syncShare = true, persist = true } = {}) {
+  _setDetectionAllocation(
+    strategy,
+    { syncShare = true, persist = true, updatePreference = true } = {},
+  ) {
     const { setDetectionTuning } = this.services;
     const raw = String(strategy || '')
       .trim()
       .toUpperCase();
     if (!ALLOCATION_STRATEGIES.includes(raw)) return false;
     const normalized = normalizeAllocationStrategy(raw);
-    this._detectionAllocationPreference = normalized;
+    if (updatePreference) this._detectionAllocationPreference = normalized;
     setDetectionTuning({ allocationStrategy: normalized });
     this._detectionAllocationShown = normalized;
     this._publishDisplay();
@@ -710,6 +714,7 @@ export class VisualSettings {
     this._setDetectionAllocation(tuning.allocationStrategy, {
       syncShare: false,
       persist: false,
+      updatePreference: false,
     });
     const fadeTuning = getKeyholeFadeTuning();
     this._setDetectionFade({
@@ -910,17 +915,19 @@ export class VisualSettings {
       this._updateHudButtonState();
     }
 
+    // Apply stored/factory allocation BEFORE `_setDetectionMode()` syncs UI
+    // state from the engine so the engine holds the right strategy first.
+    this._setDetectionAllocation(
+      this._detectionAllocationPreference ||
+        defaults.detectionAllocation ||
+        'WEIGHTED',
+      { syncShare: false, persist: false },
+    );
     if (defaults.detectionMode) {
       this._setDetectionMode(defaults.detectionMode);
     }
     if (typeof defaults.detectionDensity === 'number')
       this._setDetectionDensity(defaults.detectionDensity);
-    this._setDetectionAllocation(
-      this._detectionAllocationPreference ||
-        defaults.detectionAllocation ||
-        'ELASTIC',
-      { syncShare: false, persist: false },
-    );
     this._setDetectionFade({
       fadePct: defaults.detectionFadePct ?? 7,
       outsideOpacityPct: defaults.detectionOutsideOpacityPct ?? 1,
@@ -1469,7 +1476,10 @@ export class VisualSettings {
     if (!this._parameters) return;
     if (this._cockpitDisplayPortalActive) return;
     this._presentPanel(this._sliderPanel, { collapsed: false });
-    this.setPanelCollapsed('pp-toggles', false, { explicit: true });
+    this.setPanelCollapsed('pp-toggles', false, {
+      explicit: true,
+      persist: false,
+    });
     this._lifetime.frame(() =>
       this._lifetime.frame(() => {
         const scrollOwner = this._ppToggles;

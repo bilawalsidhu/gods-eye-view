@@ -135,17 +135,17 @@ watch([() => props.modelValue, () => props.allSelected, expanded], revealSelecti
   border-color: var(--accent);
 }
 
-.is-expanded .city-filter__toggle :deep(.material-symbols-outlined) {
+.city-filter.is-expanded .city-filter__toggle :deep(.material-symbols-outlined) {
   transform: rotate(180deg);
 }
 
-.is-expanded .city-filter__strip {
+.city-filter.is-expanded .city-filter__strip {
   flex-wrap: wrap;
   overflow: visible;
 }
 
-.is-expanded .city-filter__chip,
-.is-expanded :slotted(.city-filter__chip) {
+.city-filter.is-expanded .city-filter__chip,
+.city-filter.is-expanded :slotted(.city-filter__chip) {
   max-inline-size: 100%;
   overflow-wrap: anywhere;
   white-space: normal;

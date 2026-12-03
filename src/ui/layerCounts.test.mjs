@@ -6,12 +6,17 @@ import {
   getConfiguredLayerCounts,
   LAYER_COUNTS_TIMEOUT_MS,
 } from '../services/application.js';
-import { createLayerCounts, LAYER_COUNTS_REFETCH_MS } from './layerCounts.js';
+import {
+  createLayerCounts,
+  LAYER_COUNTS_REFETCH_MS,
+  LAYER_COUNTS_WARM_RETRY_MS,
+} from './layerCounts.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 
 const hidden = { shown: false, nothingOn: true };
 const empty = { shown: true, nothingOn: true };
 const layersOn = { shown: true, nothingOn: false };
+const leave = { shown: false, nothingOn: false };
 const satellites = (count, at) => ({
   counts: [{ layerId: 'satellites', count, at }],
 });
@@ -42,8 +47,9 @@ test('one request per eligible entry, with a half-hour cooldown across owners on
   first.update(hidden);
   assert.equal(asks, 0);
   live.shown = true;
-  first.update(layersOn);
-  assert.equal(asks, 0);
+  // Layers on still ask: the worldwide summary shows in every view.
+  await first.update(layersOn);
+  assert.equal(asks, 1);
   await first.update(empty);
   assert.equal(asks, 1);
   assert.equal(store.state.counts.satellites.count, 1272);
@@ -61,7 +67,7 @@ test('one request per eligible entry, with a half-hour cooldown across owners on
     1,
     'a pulse in the same eligible view cannot start a request',
   );
-  second.update(layersOn);
+  second.update(leave);
   await second.update(empty);
   assert.equal(asks, 2);
   assert.deepEqual(useLayerCountsStore(createPinia()).state, {
@@ -108,7 +114,7 @@ test('the returned server clock calibrates the displayed age on the local clock'
 
   // A later response with the same row can carry a different clock offset.
   live.at = fromServer + 2 * 60 * 60_000;
-  counts.update(layersOn);
+  counts.update(leave);
   await counts.update(empty);
   const recalibrated = store.state.counts.satellites;
   assert.equal(recalibrated.at, live.at - 60_000);
@@ -135,7 +141,7 @@ test('a complete response withdraws omitted and zero counts', async () => {
       { layerId: 'cctv', count: 0, at: 2 },
     ],
   };
-  counts.update(layersOn);
+  counts.update(leave);
   await counts.update(empty);
   assert.deepEqual(store.state.counts, {
     flights: { count: 950, at: 2 },
@@ -155,7 +161,7 @@ test('a later satellite snapshot can have more IDs and an older contributing tim
   // Restoring an older CelesTrak group adds an ID and lowers the source timestamp.
   response = satellites(3, 2 * hour);
   live.at += LAYER_COUNTS_REFETCH_MS;
-  counts.update(layersOn);
+  counts.update(leave);
   await counts.update(empty);
   assert.deepEqual(store.state.counts.satellites, {
     count: 3,
@@ -165,7 +171,7 @@ test('a later satellite snapshot can have more IDs and an older contributing tim
   const dated = store.state.counts;
   response = satellites(4, null);
   live.at += LAYER_COUNTS_REFETCH_MS;
-  counts.update(layersOn);
+  counts.update(leave);
   await counts.update(empty);
   assert.equal(
     store.state.counts,
@@ -184,7 +190,7 @@ test('a malformed response does not retire cached counts', async () => {
 
   response = { counts: [null] };
   live.at += LAYER_COUNTS_REFETCH_MS;
-  counts.update(layersOn);
+  counts.update(leave);
   await counts.update(empty);
   assert.equal(store.state.counts, before);
 });
@@ -200,7 +206,7 @@ test('a failed request keeps the known counts and its cooldown', async () => {
   await counts.update(empty);
   const saved = store.state.counts;
   live.at += LAYER_COUNTS_REFETCH_MS;
-  counts.update(layersOn);
+  counts.update(leave);
   await counts.update(empty);
   counts.update(hidden);
   counts.update(empty);
@@ -280,12 +286,12 @@ test('the configured deadline releases a noncooperating request and preserves it
   await first;
   assert.equal(asks[0].signal.reason.name, 'TimeoutError');
   assert.deepEqual(store.state, { counts: {}, lastAttemptAt: 0 });
-  counts.update(layersOn);
+  counts.update(leave);
   counts.update(empty);
   assert.equal(asks.length, 1);
 
   live.at += LAYER_COUNTS_REFETCH_MS;
-  counts.update(layersOn);
+  counts.update(leave);
   const retry = counts.update(empty);
   assert.equal(asks.length, 2, 'the timed-out attempt is no longer active');
   asks[1].resolve(satellites(1300, 50));
@@ -345,4 +351,248 @@ test('stop aborts in-flight work without changing server totals or touching the 
     satellites: { count: 1300, at: 50 },
   });
   assert.equal(store.state.lastAttemptAt, 1);
+});
+
+function timedHarness() {
+  const { store, live } = harness();
+  const timers = [];
+  function owner(getCounts) {
+    return createLayerCounts({
+      getCounts,
+      readState: () => store.state,
+      writeState: store.publish,
+      readShown: () => live.shown,
+      now: () => live.at,
+      setTimer: (fn, ms) => {
+        const timer = { fn, ms, cleared: false };
+        timers.push(timer);
+        return timer;
+      },
+      clearTimer: (timer) => {
+        timer.cleared = true;
+      },
+    });
+  }
+  return { store, live, owner, timers };
+}
+
+test('a warming tile gets a follow-up every 8 s while shown, until the answer names none', async () => {
+  const { store, live, owner, timers } = timedHarness();
+  const bodies = [
+    {
+      counts: [{ layerId: 'satellites', count: 9, at: 1 }],
+      warming: ['cctv', 'satellites', 'unknown'],
+    },
+    ...Array(2).fill({
+      counts: [{ layerId: 'cctv', count: 4, at: 2 }],
+      warming: ['flights'],
+    }),
+    { counts: [{ layerId: 'cctv', count: 4, at: 2 }], warming: [] },
+  ];
+  let asks = 0;
+  const counts = owner(() => bodies[asks++]);
+  live.shown = true;
+  await counts.update(empty);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, LAYER_COUNTS_WARM_RETRY_MS);
+  for (let index = 0; index < 3; index++) {
+    assert.equal(timers[index].ms, LAYER_COUNTS_WARM_RETRY_MS);
+    live.at += LAYER_COUNTS_WARM_RETRY_MS;
+    await timers[index].fn();
+  }
+  assert.equal(asks, 4);
+  assert.equal(store.state.counts.cctv.count, 4);
+  assert.equal(timers.length, 3);
+  live.at += LAYER_COUNTS_REFETCH_MS - 1;
+  await counts.update(hidden);
+  await counts.update(empty);
+  assert.equal(asks, 4, 'the half-hour rule holds after the follow-up');
+});
+
+test('no follow-up when no tile is warming, and hiding cancels a pending one', async () => {
+  const { live, owner, timers } = timedHarness();
+  let asks = 0;
+  const counts = owner(() => {
+    asks++;
+    return {
+      counts: [{ layerId: 'cctv', count: 3, at: 1 }],
+      warming: ['unknown'],
+    };
+  });
+  live.shown = true;
+  await counts.update(empty);
+  assert.equal(timers.length, 0);
+
+  const other = timedHarness();
+  let otherAsks = 0;
+  const warming = other.owner(() => {
+    otherAsks++;
+    return { counts: [], warming: ['flights'] };
+  });
+  other.live.shown = true;
+  await warming.update(empty);
+  assert.equal(other.timers.length, 1);
+  other.live.shown = false;
+  warming.update(hidden);
+  assert.equal(other.timers[0].cleared, true);
+  await other.timers[0].fn();
+  assert.equal(otherAsks, 1);
+  other.live.shown = true;
+  await warming.update(empty);
+  assert.equal(otherAsks, 1);
+  assert.equal(other.timers.at(-1).ms, LAYER_COUNTS_WARM_RETRY_MS);
+  other.live.at += LAYER_COUNTS_WARM_RETRY_MS;
+  await other.timers.at(-1).fn();
+  assert.equal(otherAsks, 2);
+});
+
+function clockHarness(getCounts) {
+  let state = { counts: {}, lastAttemptAt: null };
+  const live = { shown: true, at: 0 };
+  const timers = [];
+  const calls = [];
+  const owner = createLayerCounts({
+    getCounts: () => {
+      calls.push(live.at);
+      return getCounts(calls.length - 1);
+    },
+    readState: () => state,
+    writeState: (next) => {
+      state = next;
+    },
+    readShown: () => live.shown,
+    now: () => live.at,
+    setTimer: (fn, ms) => {
+      const timer = { fn, due: live.at + ms };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimer: (timer) => {
+      timer.cleared = true;
+    },
+  });
+  async function advanceTo(at) {
+    for (;;) {
+      const next = timers
+        .filter((timer) => !timer.cleared && !timer.fired && timer.due <= at)
+        .sort((a, b) => a.due - b.due)[0];
+      if (!next) break;
+      live.at = next.due;
+      next.fired = true;
+      await next.fn();
+    }
+    live.at = at;
+  }
+  async function toggle() {
+    live.shown = false;
+    await owner.update({ shown: false });
+    live.shown = true;
+    await owner.update({ shown: true });
+  }
+  return { owner, live, calls, state: () => state, advanceTo, toggle };
+}
+
+test('a partial satellite count the server is still warming gets a follow-up', async () => {
+  const sat = (count) => ({ layerId: 'satellites', count, at: 1 });
+  const cctv = { layerId: 'cctv', count: 7, at: 1 };
+  const bodies = [
+    { counts: [sat(3), cctv], warming: ['satellites'] },
+    { counts: [sat(19), cctv], warming: [] },
+  ];
+  const r = clockHarness((i) => bodies[i]);
+  await r.owner.update({ shown: true });
+  assert.equal(
+    r.state().counts.satellites.count,
+    3,
+    'the partial count shows at once',
+  );
+  await r.advanceTo(60_000);
+  assert.deepEqual(r.calls, [0, 8000]);
+  assert.equal(r.state().counts.satellites.count, 19);
+  assert.equal(r.state().counts.cctv.count, 7);
+});
+
+test('a failed warm-up follow-up (503, timeout or 429) does not end the follow-ups', async () => {
+  const r = clockHarness((i) => {
+    if (i === 0) return { counts: [], warming: ['cctv'] };
+    if (i === 1) throw new Error('Layer counts unavailable (503)');
+    return { counts: [{ layerId: 'cctv', count: 7, at: 1 }], warming: [] };
+  });
+  await r.owner.update({ shown: true });
+  await r.advanceTo(120_000);
+  assert.ok(r.calls.length >= 3, `calls at ${r.calls}`);
+  assert.equal(r.state().counts.cctv?.count, 7);
+});
+
+test('reopening Inspect an hour into a warm-up asks again', async () => {
+  const r = clockHarness((i) =>
+    i < 4
+      ? { counts: [], warming: ['cctv'] }
+      : { counts: [{ layerId: 'cctv', count: 7, at: 1 }], warming: [] },
+  );
+  await r.owner.update({ shown: true });
+  await r.advanceTo(25_000);
+  r.live.shown = false;
+  await r.owner.update({ shown: false });
+  await r.advanceTo(25_000 + 2 * LAYER_COUNTS_REFETCH_MS);
+  r.live.shown = true;
+  const reopenAt = r.live.at;
+  await r.owner.update({ shown: true }); // the server is warming again
+  await r.advanceTo(reopenAt + 60_000);
+  assert.equal(
+    r.state().counts.cctv?.count,
+    7,
+    `asks at ${r.calls.map((c) => c - reopenAt)}`,
+  );
+});
+
+test('hiding and reopening Inspect quickly keeps asking every 8 s', async () => {
+  // The CCTV catalog is ready from 12 s on.
+  let r;
+  r = clockHarness(() =>
+    r.live.at >= 12_000
+      ? { counts: [{ layerId: 'cctv', count: 7, at: 1 }], warming: [] }
+      : { counts: [], warming: ['cctv'] },
+  );
+  await r.owner.update({ shown: true });
+  for (const at of [1000, 2000, 3000]) {
+    await r.advanceTo(at);
+    await r.toggle();
+  }
+  await r.advanceTo(120_000);
+  assert.equal(r.state().counts.cctv?.count, 7, `asks at ${r.calls}`);
+});
+
+test('reopening Inspect during a failure back-off keeps the back-off', async () => {
+  let r;
+  r = clockHarness((i) => {
+    if (i === 0) return { counts: [], warming: ['cctv'] };
+    if (r.live.at < 68_000) throw new Error('Layer counts unavailable (429)');
+    return { counts: [{ layerId: 'cctv', count: 7, at: 1 }], warming: [] };
+  });
+  await r.owner.update({ shown: true });
+  for (const at of [16_000, 24_000, 32_000]) {
+    await r.advanceTo(at);
+    await r.toggle();
+  }
+  await r.advanceTo(200_000);
+  assert.deepEqual(r.calls, [0, 8000, 24_000, 56_000, 120_000]);
+  assert.equal(r.state().counts.cctv?.count, 7);
+});
+
+test('a tile ready while Inspect was hidden shows once it reopens', async () => {
+  const r = clockHarness(() =>
+    r.live.at >= 6000
+      ? { counts: [{ layerId: 'cctv', count: 7, at: 1 }], warming: [] }
+      : { counts: [], warming: ['cctv'] },
+  );
+  await r.owner.update({ shown: true });
+  await r.advanceTo(3000);
+  r.live.shown = false;
+  await r.owner.update({ shown: false });
+  await r.advanceTo(10_000);
+  r.live.shown = true;
+  await r.owner.update({ shown: true });
+  await r.advanceTo(60_000);
+  assert.equal(r.state().counts.cctv.count, 7);
 });

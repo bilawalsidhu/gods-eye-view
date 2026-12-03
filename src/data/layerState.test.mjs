@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import {
+  LAYER_RESTORE_ORIGINS,
   LEGACY_LAYER_STATE_TOKENS,
   LAYER_STATE_REGISTRY,
   LAYER_STATE_STORAGE_KEY,
@@ -11,9 +12,11 @@ import {
   LAYER_STATE_TOKEN_RESERVATIONS,
   REGISTERED_LAYER_IDS,
   SHARE_TRACKING_RESTORE_POLICIES,
+  SMART_LAYER_ORIGIN,
   createDefaultLayerState,
   decodeLayerStateParams,
   encodeLayerStateParams,
+  isExplicitLayerStateOrigin,
   nextLayerStateToken,
   normalizeLayerState,
   parseStoredLayerState,
@@ -3331,5 +3334,92 @@ test('a shared layer payload wins over start layers', async () => {
   assert.equal(coordinator.source, 'share');
   assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['radio']);
   assert.equal(manager.isEnabled('earthquakes'), false);
+  coordinator.destroy();
+});
+
+test('SMART_LAYER_ORIGIN is non-explicit: smart changes stay out of storage and durable state, while pinning persists', async () => {
+  assert.equal(SMART_LAYER_ORIGIN, 'smart');
+  assert.equal(isExplicitLayerStateOrigin(SMART_LAYER_ORIGIN), false);
+
+  const storage = memoryStorage();
+  const manager = productionManager();
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage,
+  });
+  await coordinator.start({
+    allowLocalState: false,
+    startLayerIds: ['flights'],
+  });
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['flights']);
+  assert.deepEqual(storage.writes, []);
+
+  // Turning a layer on with origin 'smart' does not touch storage or durable state.
+  await manager.setEnabled('earthquakes', true, { origin: SMART_LAYER_ORIGIN });
+  assert.equal(manager.isEnabled('earthquakes'), true);
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['flights']);
+  assert.deepEqual(storage.writes, []);
+
+  // Pinning the already-on layer with origin 'user' promotes it into durable state without re-enabling.
+  await manager.setEnabled('earthquakes', true, { origin: 'user' });
+  assert.equal(manager.isEnabled('earthquakes'), true);
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, [
+    'earthquakes',
+    'flights',
+  ]);
+  assert.ok(storage.writes.length >= 1);
+  coordinator.destroy();
+});
+
+test('start and applyShareLayerState honor an explicit local-restore origin while keeping share tracking stripping', async () => {
+  const manager = productionManager();
+  const seenOrigins = [];
+  manager.subscribeVisibilityRequests((req) => {
+    if (req.enabled) seenOrigins.push([req.layerId, req.origin]);
+  });
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = ['flights', 'satellites'];
+  shared.options = {
+    ...shared.options,
+    flights: { selectedFlightsTrackingId: 'abc123' },
+  };
+  await coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  assert.equal(coordinator.source, 'share');
+  assert.deepEqual(seenOrigins, [
+    ['flights', LAYER_RESTORE_ORIGINS.local],
+    ['satellites', LAYER_RESTORE_ORIGINS.local],
+  ]);
+  assert.equal(
+    manager.getLayerParams('flights')?.selectedFlightsTrackingId,
+    undefined,
+    'tracking option is still stripped for async share-tracking restore',
+  );
+
+  seenOrigins.length = 0;
+  const next = createDefaultLayerState();
+  next.enabledLayerIds = ['flights', 'ais-live-vessels'];
+  next.options = {
+    ...next.options,
+    flights: { selectedFlightsTrackingId: 'def456' },
+  };
+  await coordinator.applyShareLayerState({
+    shareLayerState: next,
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  assert.equal(coordinator.source, 'share');
+  assert.deepEqual(seenOrigins, [
+    ['ais-live-vessels', LAYER_RESTORE_ORIGINS.local],
+    ['flights', LAYER_RESTORE_ORIGINS.local],
+  ]);
+  assert.equal(
+    manager.getLayerParams('flights')?.selectedFlightsTrackingId,
+    undefined,
+  );
   coordinator.destroy();
 });

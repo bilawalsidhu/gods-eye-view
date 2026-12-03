@@ -1,14 +1,11 @@
 /**
- * The satellites around the one the Cockpit's orbital view rides: the
- * nearest ones for the Live Signals rows, and riding one of them (or going
- * back to the one before) from its row. The view stays in orbit: the
- * satellites layer tracks the
- * new satellite, the Cockpit takes the camera straight back, any ground
- * focus ends, and the camera hops along the great circle to the new
- * satellite. Bound to the Cockpit controller like the orbital view itself.
+ * The orbital panel's Previous, Next and Closest controls and their rides.
+ * The satellites layer tracks the new satellite, the Cockpit reclaims the
+ * camera, ends any ground focus and hops along the great circle to it.
  */
 import { stopFollowing } from '../data/followed.js';
-import { t } from '../i18n/index.js';
+import { replaceTrackSignal } from './cockpitSignals.js';
+import { formatCockpitDistance } from './cockpitPresentation.js';
 import { zoomTransitionProgress } from '../cockpitOrbital.js';
 import {
   ORBITAL_HOP_MS,
@@ -39,18 +36,19 @@ function visits(controller) {
 /**
  * The satellites nearest the ridden one, nearest first (debris left out):
  * the layer's bounded nearest query, measured from the satellite itself
- * (not the camera, which may still be hopping to it).
+ * (not the camera, which may still be hopping to it). The entries sharing
+ * its place (a station's modules and docked vehicles) are left out too.
  * @returns {Array<object>} As the layer's `getNearestPositions`.
  */
-export function orbitalNearbySatellites() {
+function orbitalNearbySatellites(maxCount, excludeIds, companions) {
   const layer = this.services?.satellitesLayer;
   if (typeof layer?.getNearestPositions !== 'function') return [];
   try {
     const from = layer.getCockpitPosition?.();
     if (!from) return [];
     return (
-      layer.getNearestPositions(from, ORBITAL_SATELLITES_MAX, {
-        excludeIds: [this.subjectId],
+      layer.getNearestPositions(from, maxCount, {
+        excludeIds: [...excludeIds, ...companions],
         excludeClasses: ['debris'],
       }) || []
     );
@@ -60,18 +58,43 @@ export function orbitalNearbySatellites() {
 }
 
 /**
+ * The closest eligible satellite this forward path has not visited. Called
+ * only in orbit, once the hop has settled. A station is one visit: every
+ * entry it has (modules, docked vehicles) counts as visited while the
+ * visit that rode it is on the path; Previous out of the station drops
+ * that visit, and with it its entries. They are kept per visit, so two
+ * visits of one station keep their own.
+ */
+function nextOrbitalSatellite(companions) {
+  const state = this.orbital;
+  state.visitCompanions ??= [];
+  // Stored on the visit itself: a station view can move the ride to another
+  // of its entries without a visit of its own.
+  const path = visits(this);
+  const stored = (state.visitCompanions[path.length - 1] ??= new Set());
+  if (companions.length)
+    for (const id of [this.subjectId, ...companions]) stored.add(String(id));
+  const excluded = [...path, this.subjectId];
+  for (const set of state.visitCompanions) if (set) excluded.push(...set);
+  return orbitalNearbySatellites.call(this, 1, excluded, companions)[0] ?? null;
+}
+
+/**
  * The satellite ridden before this one in this orbital visit, or null.
  * @returns {number|string|null}
  */
-export function previousOrbitalSatellite() {
+function previousOrbitalSatellite() {
   if (!inOrbit(this)) return null;
   const ridden = visits(this);
   return ridden.length > 1 ? ridden[ridden.length - 2] : null;
 }
 
+function forgetVisit(controller, index) {
+  controller.orbital.visitCompanions?.splice(index, 1);
+}
+
 /**
- * Ride the satellite a Live Signals row names: back to the one ridden before
- * (its RETURN row), or on to another, remembered so RETURN can come back.
+ * Ride the previous satellite or remember a new Next or Closest ride.
  * @param {number|string} noradId
  * @returns {boolean} True when the ridden satellite changed.
  */
@@ -81,17 +104,20 @@ export function rideOrbitalSatellite(noradId) {
   const back = ridden.length > 1 ? ridden[ridden.length - 2] : null;
   if (back !== null && String(back) === String(noradId)) {
     if (!switchOrbitalSatellite.call(this, back)) {
-      // It left the catalogue: forget it, so RETURN offers the one before.
-      ridden.splice(ridden.length - 2, 1);
+      // It left the catalogue: forget it, so Previous offers the one before.
+      const at = ridden.length - 2;
+      ridden.splice(at, 1);
+      forgetVisit(this, at);
       this.refreshOrbitalSignals?.();
       return false;
     }
+    forgetVisit(this, ridden.length - 1);
     ridden.pop();
   } else {
     if (!switchOrbitalSatellite.call(this, noradId)) return false;
     ridden.push(this.subjectId);
   }
-  // The RETURN row follows the history just changed.
+  // The panel's Previous and Next follow the history just changed.
   this.refreshOrbitalSignals?.();
   return true;
 }
@@ -134,24 +160,21 @@ export function switchOrbitalSatellite(noradId) {
     from && !prefersReducedMotion(globalThis)
       ? { from: { ...from }, startMs: performance.now() }
       : null;
-  // The rows measure from the camera's frame, still the old satellite's:
-  // until the camera is on the new one, they list no sites or satellites.
+  // Site rows, Next and Closest wait for the camera's frame to reach the new satellite.
   state.awaitingFrame = true;
+  state.navigation = {
+    previous: null,
+    next: null,
+    closest: [],
+    pending: true,
+  };
   state.previousUp = null;
   state.place = undefined;
   state.placeTracker?.reset?.();
   this.lastHudUpdateMs = 0;
   this.lastContextUpdateMs = 0;
   this.dispatchCockpitModeChanged(true, info);
-  // The new satellite's TRACK ACQUIRED replaces the old one, time and all.
-  this.signalItems = this.signalItems.filter((item) => item.key !== 'track');
-  this.signalSignatures.delete('track');
-  this.pushCockpitSignal(
-    'track',
-    'track',
-    t('TRACK ACQUIRED'),
-    this.orbitalViewSignal(info),
-  );
+  replaceTrackSignal.call(this, this.orbitalViewSignal(info));
   this.updateOrbitalHud(info);
   this.refreshOrbitalSignals?.();
   return true;
@@ -182,4 +205,52 @@ export function orbitalEyePosition(state, position, nowMs) {
     return position;
   }
   return { x: eye.x, y: eye.y, z: eye.z };
+}
+
+/** Remember satellite names for the orbital panel's navigation titles. */
+function rememberSatelliteNames(info, nearby) {
+  const state = this.orbital;
+  state.satelliteNames ??= new Map();
+  state.satelliteNames.set(String(info.noradId), info.name);
+  for (const satellite of nearby)
+    state.satelliteNames.set(
+      String(satellite.id),
+      String(satellite.label ?? satellite.id),
+    );
+}
+
+export function orbitalNavigation(info, { settled }) {
+  const companions = settled
+    ? (this.services?.satellitesLayer?.getCockpitCompanions?.() ?? [])
+    : [];
+  const nearby = settled
+    ? orbitalNearbySatellites.call(
+        this,
+        ORBITAL_SATELLITES_MAX,
+        [this.subjectId],
+        companions,
+      )
+    : [];
+  rememberSatelliteNames.call(this, info, nearby);
+  const previousId = previousOrbitalSatellite.call(this);
+  // Mid-hop there is no frame to measure Next from.
+  const next = settled ? nextOrbitalSatellite.call(this, companions) : null;
+  return {
+    pending: !settled,
+    previous:
+      previousId === null
+        ? null
+        : {
+            id: previousId,
+            label:
+              this.orbital.satelliteNames.get(String(previousId)) ??
+              String(previousId),
+          },
+    next: next ? { id: next.id, label: next.label } : null,
+    closest: nearby.slice(0, 3).map(({ id, label, distanceM }) => ({
+      id,
+      label,
+      distance: formatCockpitDistance(distanceM),
+    })),
+  };
 }

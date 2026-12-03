@@ -496,6 +496,14 @@ export function insertTrailFix(
       heightM: ground.heightM ?? null,
     };
   const i = insertionIndex(fixes, timeMs);
+  // A report the trail already holds (a live report the source's track,
+  // read again, carries too) is not kept twice: a pair no time apart breaks
+  // the line.
+  if (
+    !estimated &&
+    (fixes[i - 1]?.timeMs === timeMs || fixes[i]?.timeMs === timeMs)
+  )
+    return fixes;
   fixes.splice(i, 0, entry);
   entry.breakBefore = trailFixBreaks(fixes[i - 1], entry);
   const after = fixes[i + 1];
