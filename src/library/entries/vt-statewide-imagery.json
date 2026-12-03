@@ -5,7 +5,7 @@
   "title": "Vermont Statewide Imagery",
   "provider": "VCGI",
   "description": "Aerial orthophotos: Statewide coverage of Vermont.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

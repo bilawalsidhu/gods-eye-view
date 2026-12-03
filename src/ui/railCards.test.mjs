@@ -413,7 +413,7 @@ test('labelled rows, lists and results retain focus and dispatch current params'
   storm.click();
   assert.deepEqual(calls.at(-1), ['a', { stormId: 'b', focus: true }]);
   const clear = f.find((n) => n.dataset.actionId === 'clear');
-  assert.equal(clear.textContent, '×');
+  assert.equal(clear.textContent, 'close');
   assert.equal(clear.getAttribute('aria-label'), 'Clear reading');
   clear.click();
   assert.deepEqual(calls.at(-1), ['a', { inspect: false }]);

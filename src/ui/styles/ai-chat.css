@@ -208,6 +208,12 @@
   background: transparent;
   border: 0;
 }
+/* What a message was sent with: one line each, under its words. */
+.gev-chat-message-attachment {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
 .gev-chat-message small {
   display: block;
   margin-bottom: 0.3rem;

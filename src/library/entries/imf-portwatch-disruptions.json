@@ -5,7 +5,7 @@
   "title": "Port disruptions (IMF PortWatch)",
   "provider": "IMF PortWatch",
   "description": "Areas of natural-hazard events that disrupted ports since 2019, such as cyclones and floods, with the ports affected, from IMF PortWatch and GDACS.",
-  "icon": "◌",
+  "icon": "directions_boat",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

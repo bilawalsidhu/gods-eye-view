@@ -5,7 +5,7 @@
   "title": "Biodiversity records (GBIF)",
   "provider": "GBIF",
   "description": "Where more than two billion plant, animal and fungus observations have been recorded, as a hexagon density map.",
-  "icon": "❦",
+  "icon": "eco",
   "maintainer": "github:asturksever",
   "coverage": {
     "global": true

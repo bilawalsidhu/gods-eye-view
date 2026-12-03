@@ -69,7 +69,7 @@ export function createControls({ state: layerState, parts, source }) {
 
     name: 'Street Traffic',
 
-    icon: '🚗',
+    icon: 'traffic',
 
     source: source?.label ?? trafficSourceLabel(layerState._roadModes),
 

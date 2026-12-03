@@ -5,7 +5,7 @@
   "title": "NAIP — National Agriculture Imagery Program",
   "provider": "USDA FSA / USGS",
   "description": "Aerial orthophotos: Conterminous US, each state every 2–3 years.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

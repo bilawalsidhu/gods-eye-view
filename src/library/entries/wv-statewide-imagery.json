@@ -5,7 +5,7 @@
   "title": "West Virginia Statewide Imagery",
   "provider": "WV GIS Technical Center (WVU)",
   "description": "Aerial orthophotos: Statewide coverage of West Virginia.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

@@ -371,6 +371,25 @@ html:not([lang='en']) .radio-transport button {
     0 0 18px rgba(92, 255, 198, 0.18);
 }
 
+/* The row's head: the layer's icon in its own column, centred on the name
+   line and the status line beside it, which share the second column. */
+.data-toggle-head {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+}
+
+.data-toggle-head > .data-icon {
+  grid-row: 1 / span 2;
+  justify-self: center;
+}
+
+.data-toggle-head > .data-toggle-top,
+.data-toggle-head > .data-toggle-meta {
+  grid-column: 2;
+}
+
 .data-toggle-top {
   display: flex;
   align-items: center;
@@ -384,9 +403,35 @@ html:not([lang='en']) .radio-transport button {
   gap: 8px;
 }
 
-.data-icon {
-  font-size: 16px;
+/* A layer's icon says whether the layer is on: muted while it is off, the
+   colour of its ON button while it is on (the accent, or the button's amber,
+   orange or red while the feed is stale, degraded or unavailable). Context's
+   layer cards use the same rule (weather.css). */
+/* The doubled class outranks the icon font's own 24px (Google's stylesheet). */
+.data-icon.ui-icon {
+  font-size: 20px;
   line-height: 1;
+  color: var(--text-secondary);
+  transition: color var(--transition-fast);
+}
+
+.data-toggle-row:has(.data-toggle-btn.active) .data-icon {
+  color: var(--accent);
+}
+
+.data-toggle-row:has(
+    .data-toggle-btn.active:is(.feed-stale, .feed-partial, .feed-fallback)
+  )
+  .data-icon {
+  color: #ffd27a;
+}
+
+.data-toggle-row:has(.data-toggle-btn.active.feed-degraded) .data-icon {
+  color: #ffad72;
+}
+
+.data-toggle-row:has(.data-toggle-btn.active.feed-unavailable) .data-icon {
+  color: #ff8585;
 }
 
 .data-name {
@@ -419,14 +464,6 @@ html:not([lang='en']) .radio-transport button {
 html:not([lang='en']) .data-toggle-left {
   flex: 1 1 auto;
   min-width: 0;
-}
-
-/* A fixed icon box, so every name (and the meta line under it, 26px in)
-   starts at the same x whatever the glyph's width. */
-html:not([lang='en']) .data-toggle-left .data-icon {
-  flex: none;
-  width: 18px;
-  text-align: center;
 }
 
 /* Translated layer names are longer: break between words, and hyphenate a
@@ -598,7 +635,6 @@ html:not([lang='en'])
   font-size: 9px;
   letter-spacing: 0.5px;
   color: var(--text-dim);
-  padding-left: 26px;
   margin-top: 2px;
 }
 
@@ -610,7 +646,7 @@ html:not([lang='en'])
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  padding-left: 26px;
+  padding-left: 28px;
   margin-top: 5px;
 }
 
@@ -676,7 +712,7 @@ html:not([lang='en'])
 .data-row-list {
   list-style: none;
   margin: 4px 0 0;
-  padding: 0 0 0 26px;
+  padding: 0 0 0 28px;
   max-height: 150px;
   overflow-y: auto;
   counter-reset: gev-step;
@@ -793,7 +829,7 @@ html:not([lang='en']) .data-row-list-text {
 /* A part of the page a row borrows while it shows it (RowPanel.vue): Radio's
    local receiver card, under the row's switch. */
 .data-toggle-panel {
-  padding-inline-start: 26px;
+  padding-inline-start: 28px;
   margin-top: 6px;
 }
 

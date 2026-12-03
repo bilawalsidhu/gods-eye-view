@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia';
 import { t, tn } from '../../../i18n/index.js';
 import { useStoriesStore } from '../../stores/stories.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import { chapterAt } from '../../../stories/format.js';
 import {
   anchorStamp,
@@ -55,7 +56,7 @@ const related = computed(() =>
 const thumbOf = (s) => store.thumbs?.[s.id] || '';
 
 // ── Search this story: its chapters, key moments and sources ──
-const GLYPH = { ch: '#', ev: '•', src: '↗' };
+const GLYPH = { ch: 'tag', ev: 'fiber_manual_record', src: 'arrow_outward' };
 const query = ref('');
 const active = ref(-1);
 const results = computed(() => {
@@ -301,7 +302,7 @@ defineExpose({ dragging });
             :aria-selected="i === active"
             @click="choose(x)"
           >
-            <span class="ic" aria-hidden="true">{{ GLYPH[x.type] }}</span>
+            <UiIcon class="ic" :name="GLYPH[x.type]" :size="14" />
             <span
               ><b>{{ x.title }}</b
               ><span class="sub">{{ x.sub }}</span></span
@@ -372,8 +373,8 @@ defineExpose({ dragging });
         <ul class="cx-list">
           <li v-for="src in story.sources" :key="src[0]">
             <a :href="src[2] || '#'" target="_blank" rel="noopener"
-              >{{ storyText(src[0]) }} ↗</a
-            >
+              >{{ storyText(src[0]) }} <UiIcon name="arrow_outward" :size="12"
+            /></a>
             <span>{{ storyText(src[1]) }}</span>
           </li>
         </ul>

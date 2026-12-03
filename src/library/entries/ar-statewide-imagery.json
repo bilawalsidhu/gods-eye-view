@@ -5,7 +5,7 @@
   "title": "Arkansas Statewide Imagery (2023)",
   "provider": "Arkansas GIS Office (GeoStor)",
   "description": "Aerial orthophotos: Statewide coverage of Arkansas.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

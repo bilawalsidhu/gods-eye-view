@@ -5,7 +5,7 @@
   "title": "Kentucky Statewide Imagery",
   "provider": "KyFromAbove",
   "description": "Aerial orthophotos: Statewide coverage of Kentucky.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

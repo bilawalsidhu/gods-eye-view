@@ -5,7 +5,7 @@
   "title": "Norway sea depths (Kartverket)",
   "provider": "Kartverket",
   "description": "Kartverket's depth areas and depth contours of Norwegian waters, shown from coastal scale (zoom in to see them).",
-  "icon": "≋",
+  "icon": "water",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

@@ -174,7 +174,7 @@ test('the scene chrome view renders the published overlay in its container', asy
   assert.equal(marker.hidden, false);
   assert.equal(
     marker.querySelector('.military-awareness-direction-arrow').textContent,
-    '➜',
+    'east',
   );
   assert.match(
     marker.querySelector('.military-awareness-direction-label').textContent,

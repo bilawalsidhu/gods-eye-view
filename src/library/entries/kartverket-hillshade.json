@@ -5,7 +5,7 @@
   "title": "Norway hillshade (Kartverket)",
   "provider": "Kartverket",
   "description": "Kartverket's hillshade of Norway's terrain, a translucent shading to lay over imagery or maps.",
-  "icon": "⛰",
+  "icon": "terrain",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

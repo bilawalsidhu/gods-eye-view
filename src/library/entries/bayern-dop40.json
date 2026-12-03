@@ -5,7 +5,7 @@
   "title": "Digitales Orthophoto Bayern (DOP 40 cm, open)",
   "provider": "LDBV Bayern",
   "description": "Aerial orthophotos: 100% of Bavaria (~70,550 km²).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["DE"],

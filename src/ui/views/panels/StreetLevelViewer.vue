@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia';
 import { computed, shallowRef, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiSegmented from '../../kit/UiSegmented.vue';
 import { useStreetLevelStore } from '../../stores/streetLevel.js';
@@ -70,7 +71,7 @@ watch(
           <UiSegmented class="sl-seg" item-class="sl-seg-btn" active-class="is-active" keyboard="radio" :hidden="!viewer.renderModes" :label="t('Image fit')" :options="renderModeOptions" :model-value="viewer.renderMode" @update:model-value="store.act('setRenderMode', $event)" />
         </div>
       </div>
-      <div id="sl-viewer-error" class="sl-error" role="alert" :hidden="!view?.error"><span aria-hidden="true">⚠</span> {{ view?.error || '' }}</div>
+      <div id="sl-viewer-error" class="sl-error" role="alert" :hidden="!view?.error"><UiIcon name="warning" :size="14" /> {{ view?.error || '' }}</div>
       <div class="sl-viewer-stage">
         <div id="sl-viewer-placeholder" class="sl-viewer-placeholder" :hidden="!viewer.loading"></div>
         <div id="sl-viewer" class="sl-viewer" :aria-label="t('Street-level viewer')"></div>

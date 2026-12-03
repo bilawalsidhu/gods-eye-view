@@ -658,7 +658,7 @@ export function createLocalGeoJsonLayer(
     url,
     name,
     color,
-    icon = '📍',
+    icon = 'location_on',
     source = 'Local JSONL',
     labels = true,
     labelMax = DEFAULT_LABEL_MAX,

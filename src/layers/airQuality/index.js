@@ -2538,7 +2538,7 @@ export function createAirQualityLayer({
   const layer = {
     id: 'air-quality',
     name: 'Air quality',
-    icon: '◍',
+    icon: 'aq',
     get source() {
       return sourceLabel();
     },

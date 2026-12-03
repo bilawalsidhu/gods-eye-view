@@ -105,8 +105,8 @@ test('the viewer draws in its host with the markup its stylesheet reads', async 
   assert.equal(canvas.className, 'sl-photo-pano');
   assert.equal(canvas.hidden, true);
   for (const [button, side, glyph, label] of [
-    [prev, 'prev', '‹', 'Previous photo in this sequence (←)'],
-    [next, 'next', '›', 'Next photo in this sequence (→)'],
+    [prev, 'prev', 'chevron_left', 'Previous photo in this sequence (←)'],
+    [next, 'next', 'chevron_right', 'Next photo in this sequence (→)'],
   ]) {
     assert.equal(button.tagName, 'BUTTON');
     assert.equal(button.type, 'button');

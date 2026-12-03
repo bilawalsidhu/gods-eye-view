@@ -49,7 +49,7 @@ const replay = (extra = {}) => ({
   available: true,
   active: false,
   paused: false,
-  toggleText: 'Ⅱ',
+  toggleIcon: 'pause',
   toggleLabel: 'Pause replay',
   transportLabel: null,
   speed: '1',
@@ -223,7 +223,7 @@ test('the replay controls follow the layer and call its commands', async (t) => 
       replay: replay({
         active: true,
         paused: true,
-        toggleText: '▶',
+        toggleIcon: 'play_arrow',
         toggleLabel: 'Resume replay',
         transportLabel: 'Liftoff, paused',
         speed: '2.5',
@@ -246,7 +246,7 @@ test('the replay controls follow the layer and call its commands', async (t) => 
   assert.equal(transport.getAttribute('aria-label'), 'Liftoff, paused');
   assert.equal($('.mission-replay-speed-control').hidden, false);
   const toggle = $('[data-mission-replay-toggle]');
-  assert.equal(toggle.textContent, '▶');
+  assert.equal(toggle.textContent, 'play_arrow');
   assert.equal(toggle.getAttribute('aria-label'), 'Resume replay');
   const speed = $('[data-mission-replay-speed]');
   assert.equal(speed.value, '2.5');

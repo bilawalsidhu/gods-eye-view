@@ -47,7 +47,7 @@ export function createControls({
 
     name: 'Mapped Installations',
 
-    icon: '⌖',
+    icon: 'fort',
 
     source: 'OpenStreetMap + optional Google Maps Places',
 

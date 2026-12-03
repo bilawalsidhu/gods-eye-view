@@ -5,7 +5,7 @@
   "title": "Rhode Island Statewide Imagery (2019)",
   "provider": "RIGIS",
   "description": "Aerial orthophotos: Statewide coverage of Rhode Island.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

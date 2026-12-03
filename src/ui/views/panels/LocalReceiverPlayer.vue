@@ -36,8 +36,8 @@ const { act } = radio;
           {{ sdr ? sdr.connectLabel : t('CONNECT') }}
         </UiButton>
         <span class="radio-stations__seek" role="group" :aria-label="t('Seek broadcast FM stations')">
-          <UiButton class="entity-card__action" :disabled="sdr ? sdr.seekDisabled : true" @click="act('seekSdr', -1)">{{ t('◀ SEEK') }}</UiButton>
-          <UiButton class="entity-card__action" :disabled="sdr ? sdr.seekDisabled : true" @click="act('seekSdr', 1)">{{ t('SEEK ▶') }}</UiButton>
+          <UiButton class="entity-card__action" :disabled="sdr ? sdr.seekDisabled : true" @click="act('seekSdr', -1)"><UiIcon name="arrow_left" :size="14" />{{ t('SEEK') }}</UiButton>
+          <UiButton class="entity-card__action" :disabled="sdr ? sdr.seekDisabled : true" @click="act('seekSdr', 1)">{{ t('SEEK') }}<UiIcon name="arrow_right" :size="14" /></UiButton>
         </span>
       </div>
     </div>

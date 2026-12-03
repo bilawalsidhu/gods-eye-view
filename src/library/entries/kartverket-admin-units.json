@@ -5,7 +5,7 @@
   "title": "Norway counties and municipalities (Kartverket)",
   "provider": "Kartverket",
   "description": "Current county (fylke) and municipality (kommune) boundaries from Kartverket's administrative units.",
-  "icon": "⌗",
+  "icon": "grid_on",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["NO"],

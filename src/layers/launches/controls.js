@@ -51,7 +51,7 @@ export function createControls({ state: layerState, parts, source }) {
 
     name: 'Space Missions (30d)',
 
-    icon: '🚀',
+    icon: 'rocket_launch',
 
     source: 'Launch Library 2',
 

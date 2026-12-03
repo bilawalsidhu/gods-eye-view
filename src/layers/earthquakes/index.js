@@ -443,7 +443,7 @@ export function createEarthquakesLayer({
   const layer = {
     id: 'earthquakes',
     name: 'Earthquakes (24h)',
-    icon: '🌋',
+    icon: 'earthquake',
     source: 'USGS',
     updateInterval: 60000,
 

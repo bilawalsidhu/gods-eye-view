@@ -5,7 +5,7 @@
   "title": "Texas Statewide Imagery (2022)",
   "provider": "TxGIO / TNRIS",
   "description": "Aerial orthophotos: Statewide coverage of Texas.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

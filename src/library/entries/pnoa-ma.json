@@ -5,7 +5,7 @@
   "title": "PNOA Máxima Actualidad",
   "provider": "IGN España / CNIG",
   "description": "Aerial orthophotos: Mainland Spain and Balearic Islands (Canary Islands served by a separate PNOA service).",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["ES"],

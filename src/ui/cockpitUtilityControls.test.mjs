@@ -115,7 +115,7 @@ test('before RadioControls presents, both popovers are closed and the controls s
   for (const kind of ['display', 'radio']) {
     const toggle = $(`cockpit-${kind}-toggle-btn`);
     assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-    assert.equal(toggle.textContent, '◀');
+    assert.equal(toggle.textContent, 'arrow_left');
     assert.equal($(`cockpit-${kind}-panel`).hidden, true);
     assert.equal(control(toggle).classList.contains('is-expanded'), false);
   }
@@ -144,7 +144,7 @@ test('a launcher opens its popover, closes the other, and Escape returns focus',
   await nextTick();
   assert.equal(controls._cockpitDisclosureOpen('display'), true);
   assert.equal($('cockpit-display-panel').hidden, false);
-  assert.equal($('cockpit-display-toggle-btn').textContent, '▶');
+  assert.equal($('cockpit-display-toggle-btn').textContent, 'arrow_right');
   assert.equal(
     $('cockpit-display-toggle-btn').getAttribute('aria-label'),
     'Collapse Cockpit display options',
