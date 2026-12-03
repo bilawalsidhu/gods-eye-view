@@ -359,12 +359,6 @@ export function evaluatePlatformContracts(files) {
     ),
   );
 
-  let desktopVersion = null;
-  try {
-    desktopVersion = JSON.parse(textOf(files, 'desktop/package.json')).version;
-  } catch {
-    desktopVersion = null;
-  }
   // The iPhone app draws the same public layers as the APK without a hosted
   // server. Both halves have to stay in step: the Swift routes, the key
   // fallback, the loopback port the page matches, and the tile relay that uses
@@ -402,8 +396,11 @@ export function evaluatePlatformContracts(files) {
   // Every desktop build is stamped from the clock, never chosen: the version is
   // `1.<days since 2026-01-01 UTC>.<minutes into that day>`, written by the
   // build to `desktop/release/version.txt`, and the release reads that file.
-  // The contract reads the three declarations that keep it that way, so a
-  // workflow that goes back to picking a run number fails here.
+  // `desktop/package.json` keeps a placeholder `1.0.0` that the build overrides
+  // through `extraMetadata`, so the package's own version is not what ships and
+  // the contract does not pin it. The contract reads the three declarations
+  // that keep the clock authoritative, so a workflow that goes back to picking
+  // a run number fails here.
   const desktopClock = textOf(files, 'desktop/buildVersion.mjs');
   const desktopInstaller = textOf(files, 'desktop/build-installer.mjs');
   const desktopWorkflow = textOf(
@@ -413,10 +410,9 @@ export function evaluatePlatformContracts(files) {
   checks.push(
     check(
       'desktop.version',
-      /^\d+\.\d+\.\d+$/.test(String(desktopVersion ?? '')) &&
-        desktopClock.includes(
-          'export const DESKTOP_VERSION_EPOCH = Date.UTC(2026, 0, 1);',
-        ) &&
+      desktopClock.includes(
+        'export const DESKTOP_VERSION_EPOCH = Date.UTC(2026, 0, 1);',
+      ) &&
         desktopClock.includes('const VERSIONINFO_MAX = 65_535;') &&
         desktopClock.includes('return `1.${days}.${minutes}`;') &&
         desktopInstaller.includes(
@@ -440,7 +436,7 @@ export function evaluatePlatformContracts(files) {
         textOf(files, 'desktop/electron-builder.yml').includes(
           'artifactName: gods-eye-view-windows-setup.exe',
         ),
-      `desktop package version ${desktopVersion}; the build stamps 1.<days>.<minutes> from the clock, writes version.txt and the release reads that file instead of a chosen run number`,
+      'the build stamps 1.<days>.<minutes> from the clock, overrides the package version with it, writes version.txt and the release reads that file instead of a declared 1.0.0 or a chosen run number',
     ),
   );
 

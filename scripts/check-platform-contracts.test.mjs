@@ -133,11 +133,11 @@ test('an iOS marketing version drift is caught', () => {
   assert.ok(failed(evaluatePlatformContracts(files), 'ios.version'));
 });
 
-test('an invalid desktop version is caught', () => {
+test('a version scheme that drops the day field is caught', () => {
   const files = mutate(
-    'desktop/package.json',
-    '"version": "1.0.0"',
-    '"version": "next"',
+    'desktop/buildVersion.mjs',
+    'return `1.${days}.${minutes}`;',
+    'return `1.0.${minutes}`;',
   );
   assert.ok(failed(evaluatePlatformContracts(files), 'desktop.version'));
 });
