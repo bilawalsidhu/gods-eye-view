@@ -8052,7 +8052,10 @@ test('a field has a value tile, and Air Quality also offers searchable station r
     null,
     'no count tile for a field',
   );
-  const nearby = $('.nearby-lists')?.textContent || '';
+  // Every card's list: rows keep a fixed order (Flights first), not by count.
+  const nearby = [...document.querySelectorAll('.nearby-lists')]
+    .map((list) => list.textContent)
+    .join(' ');
   assert.doesNotMatch(nearby, /Wind|Radar/, 'fields have no Nearby group');
   assert.match($('[data-row-layer="flights"]').textContent, /NEAR01/);
   assert.match(nearby, /North station/);
@@ -8062,7 +8065,12 @@ test('a field has a value tile, and Air Quality also offers searchable station r
   await nextTick();
   const station = $('.nearby-lists [data-row-layer="air-quality"]');
   assert.match(station.textContent, /North station/);
-  assert.doesNotMatch($('.nearby-lists').textContent, /South station/);
+  assert.doesNotMatch(
+    [...document.querySelectorAll('.nearby-lists')]
+      .map((list) => list.textContent)
+      .join(' '),
+    /South station/,
+  );
   station.click();
   await nextTick();
   assert.equal(cards.card?.identity.id, 'north');

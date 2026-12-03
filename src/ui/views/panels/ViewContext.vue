@@ -75,6 +75,11 @@ onBeforeUnmount(() => {
 
 // The summary uses camera height. A tilted local view can also see the horizon.
 const globeView = computed(() => store.scopeTier?.globe ?? false);
+// The view's band on the shared zoom ladder (data/viewBands.js): 0 Globe ..
+// 6 District. Point weather and the overhead range describe a place, so they
+// show from Regional down.
+const viewBand = computed(() => store.scopeTier?.band ?? 0);
+const placeScale = computed(() => viewBand.value >= 3);
 
 // The city at (or nearest to) the middle of the view, from the bundled cities
 // pack: no place service is asked.
@@ -305,7 +310,7 @@ function stateText(layer) {
 // store's readLayers owns the per-layer cache and expiry.
 // The range slider shows while a read uses it: satellites always, other sky
 // layers only with a ground footprint in view (not a hemisphere). Search does not use it.
-const showRange = computed(() => !contextNeedle.value && !globeView.value && !props.inlineSpatialCard &&
+const showRange = computed(() => !contextNeedle.value && !globeView.value && placeScale.value && !props.inlineSpatialCard &&
   liveLayers.value.some(({ id }) => isOverheadLayer(id) &&
     (id === 'satellites' || aircraftOverheadView(view.value))));
 function readGroups(query) {
@@ -357,7 +362,16 @@ function tileScopeLabel(tile) {
 }
 // Items in range, then rows only past the range, then empty layers.
 const scopeRank = (tile) => tile.scope === 'closest' || (tile.scope === 'none' && tile.list?.beyond?.length) ? 1 : tile.scope === 'none' ? 2 : 0;
-const tileOrder = (a, b) => scopeRank(a) - scopeRank(b) || (b.count ?? -1) - (a.count ?? -1);
+// Rows keep their place while counts change: Flights and Satellites first,
+// then the layers in the order the Data Layers panel lists them; a layer
+// with nothing in view goes last.
+const layerRank = (id) => {
+  const fixed = PRIORITY_COUNT_LAYERS.indexOf(id);
+  if (fixed >= 0) return fixed;
+  const at = liveLayers.value.findIndex((layer) => layer.id === id);
+  return PRIORITY_COUNT_LAYERS.length + (at >= 0 ? at : liveLayers.value.length);
+};
+const tileOrder = (a, b) => scopeRank(a) - scopeRank(b) || layerRank(a.id) - layerRank(b.id);
 const tiles = computed(() => {
   if (!store.inspector.shown) return [];
   if (globeView.value)
@@ -749,7 +763,7 @@ function openSuggested() {
     <template v-else>
       <!-- The weather where the view looks, from the reading that also gives
            the local time. -->
-      <div v-if="!globeView" class="spot-conditions__weather view-context__weather" :aria-busy="String(!weatherNow && !weatherFailed)">
+      <div v-if="!globeView && placeScale" class="spot-conditions__weather view-context__weather" :aria-busy="String(!weatherNow && !weatherFailed)">
         <template v-if="weatherNow">
           <div class="spot-conditions__weather-now">
             <div class="view-context__temperature">

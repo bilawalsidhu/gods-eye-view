@@ -374,6 +374,8 @@ export class StyleManager extends ShellFacade {
         cachedGroundFloor: services.cachedGroundFloor,
         warmGroundFloor: services.warmGroundFloor,
         cctvLayer: services.cctvLayer,
+        registerDetectionLayers: services.registerDetectionLayers,
+        markDetectionSourcesChanged: services.markDetectionSourcesChanged,
       },
       readControls: () => ({
         hud: this.hud,
@@ -675,6 +677,7 @@ export class StyleManager extends ShellFacade {
       (modeLabel) => {
         this._updateDetectionButton(modeLabel);
       },
+      (navigate) => this.runImmediateLocationNavigation(navigate),
     );
     initTrackedReadout(viewer);
     setDetectionStyle(this.activeStyle);

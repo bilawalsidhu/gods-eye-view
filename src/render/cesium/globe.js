@@ -283,12 +283,16 @@ export function createCesiumGlobe(
     const googleApiKey =
       spec.key ?? (spec.token ? '' : (credentials.googleApiKey ?? ''));
     const token = spec.token ?? credentials.googleTokens;
-    const result = await loadPhotoreal(Cesium, {
-      googleApiKey,
-      // A renewal names the token it replaces.
-      googleTokens: token ? { token: (options) => token(options) } : null,
-      cesiumToken: spec.fallback ? (credentials.worldDataToken ?? '') : '',
-    });
+    const result = await loadPhotoreal(
+      Cesium,
+      {
+        googleApiKey,
+        // A renewal names the token it replaces.
+        googleTokens: token ? { token: (options) => token(options) } : null,
+        cesiumToken: spec.fallback ? (credentials.worldDataToken ?? '') : '',
+      },
+      { requestRender: () => requestRender('base') },
+    );
     if (gen !== photorealGen || disposed) {
       if (result.tileset && !result.tileset.isDestroyed())
         result.tileset.destroy();

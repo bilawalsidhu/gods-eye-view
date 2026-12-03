@@ -35,6 +35,7 @@ import {
 import {
   MARKER_PIXEL_SIZE,
   ROTATION_REFRESH_MS,
+  TRANSIT_DETECT_MAX_ALTITUDE_M,
   VISIBILITY_REFRESH_MS,
   TRANSIT_MODE_COLORS,
   vehicleNearView,
@@ -234,6 +235,7 @@ export function createRendering({ state, services, parts }) {
    */
   function itemOf(entry) {
     const marker = entry.marker;
+    const selected = state._selectedKey === entry.key;
     const item = (entry.iconItem ||= {
       id: entry.key,
       pos: marker.position,
@@ -1185,9 +1187,14 @@ export function createRendering({ state, services, parts }) {
     forgetView();
     const pose = cameraPose();
     if (!pose) return 0;
+    const pipLod =
+      Number.isFinite(pose.height) &&
+      pose.height > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    const pipLodChanged = state._pipLod !== pipLod;
+    state._pipLod = pipLod;
     const query = findQuery(state._viewer);
     const planes = viewPlanes(pose);
-    let changed = false;
+    let changed = pipLodChanged;
     for (const entry of state._vehicles.values()) {
       if (!entry.marker) continue;
       // Refresh hidden clocks before testing admission, even if no frame has

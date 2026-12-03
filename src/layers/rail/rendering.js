@@ -45,6 +45,7 @@ import {
   FLOOR_WARM_MAX_DIST_KM,
   MARKER_PIXEL_SIZE,
   RAIL_CATEGORY_COLORS,
+  RAIL_SCALE_BY_DISTANCE,
   UNSELECTED_TRAIN_ALPHA,
   playbackModeFor,
 } from './policy.js';
@@ -258,6 +259,7 @@ export function createRendering({ state, services, parts }) {
       pos: marker.position,
       image: marker.image,
       size: [0, 0],
+      scaleByDistance: RAIL_SCALE_BY_DISTANCE,
       color: marker.color,
       show: false,
       disableDepthTest: Infinity,

@@ -618,6 +618,15 @@ async function main() {
       }),
     );
     await hookRenderErrors(page);
+    // Keep the Street Level browser gate isolated from Smart Layers so parking
+    // at 900 m does not auto-enable Flights, CCTV, and Street Traffic on SwiftShader.
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem('gev:smart-layers:v1', '0');
+      } catch {
+        // storage is unavailable on about:blank before navigating to the app origin
+      }
+    });
     if (fixture) await serveFixtures(page, fixture);
     await boot(page, url);
     const renderer = await page.evaluate(() => {
