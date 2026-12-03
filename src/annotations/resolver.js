@@ -86,6 +86,8 @@ const REGION_FALLBACK_BUDGET_MS = 3_000;
 
 /** How far a street may run from its anchor when the ribbon holds neither. */
 const STREET_SNAP_MAX_M = 100;
+// An Overpass area id is the relation id plus this base.
+const OSM_RELATION_AREA_BASE = 3_600_000_000;
 
 /**
  * Names that end like a landmark rather than a district: "Central Park",
@@ -242,6 +244,7 @@ export function createAnnotationResolver({
     let source = 'coordinate';
     let geocodeTypes = [];
     let geocodePrimary = null;
+    let geocodeOsm = null; // the OSM element the geocoder says the place is
     // The geocoder's full place text (name, locality, country), reported with
     // a match the near-view guard refuses so the caller can name it.
     let geocodeFullLabel = null;
@@ -378,6 +381,7 @@ export function createAnnotationResolver({
             geocodeFullLabel = geocoded.fullLabel;
             geocodeTypes = geocoded.types || [];
             geocodePrimary = geocoded.primaryName || null;
+            geocodeOsm = geocoded.osm || null;
             placeViewport = geocoded.viewport || null;
             source = 'geocode';
             trace.geocode = `${geocoded.lat.toFixed(5)},${geocoded.lon.toFixed(5)}`;
@@ -419,6 +423,7 @@ export function createAnnotationResolver({
                 placeTypes = placeHit.types || [];
                 geocodeTypes = [];
                 geocodePrimary = null;
+                geocodeOsm = null;
                 source = 'places';
                 trace.places = `${placeHit.lat.toFixed(5)},${placeHit.lon.toFixed(5)} (recovery)`;
               } else {
@@ -701,7 +706,14 @@ export function createAnnotationResolver({
         }
         // Pure admin: only an admin boundary is correct — never fall back to a
         // building/landuse (a city is never a single building).
-        fp = await fetchAdminArea(lat, lon, matchName, scope, signal);
+        fp = await fetchAdminArea(
+          lat,
+          lon,
+          matchName,
+          scope,
+          signal,
+          geocodeOsm,
+        );
       } else if (scope === 'neighborhood') {
         // FIRST: a bundled neighborhood polygon (reliable, deterministic, OFFLINE — no live
         // Overpass). Covered neighborhoods (e.g. SF: Chinatown/Marina/Mission/Presidio)
@@ -734,6 +746,7 @@ export function createAnnotationResolver({
             matchName,
             scope,
             signal,
+            geocodeOsm,
           );
           // A neighborhood whose canonical name carries a city suffix ("Presidio of San
           // Francisco") can match the CITY admin; treat an oversized admin as a DEFINITIVE
@@ -1308,6 +1321,7 @@ export function createAnnotationResolver({
       primaryName: place.name || null,
       types: place.types,
       viewport: normalizeGeocodeViewport(place.viewport),
+      osm: place.osm || null,
     };
   }
 
@@ -1499,15 +1513,33 @@ export function createAnnotationResolver({
    * we pick the one whose NAME best matches the query (country-agnostic — no need
    * to know each country's admin_level mapping), pivot it to its relation, and
    * simplify the outline so even a state/country draws cleanly.
+   *
+   * When the geocoder named the OSM relation the place IS (`osm`), that
+   * relation's boundary is drawn first; name matching only runs when it has no
+   * usable outline for this scope.
    */
-  async function fetchAdminArea(lat, lon, query, scope, signal) {
+  async function fetchAdminArea(lat, lon, query, scope, signal, osm = null) {
     // Scope changes both the name-matching bias and the fallback strategy (only
     // neighborhood runs the place=/named-landuse fallback), so it must be in the key —
     // else a city-scope definitive null would suppress a later neighborhood lookup's
     // fetchPlaceArea recovery at the same rounded point.
-    const cacheKey = `admin|${scope}|${lat.toFixed(4)},${lon.toFixed(4)}|${query.toLowerCase()}`;
+    const namedArea =
+      osm?.type === 'relation' ? OSM_RELATION_AREA_BASE + osm.id : null;
+    const cacheKey = `admin|${scope}|${lat.toFixed(4)},${lon.toFixed(4)}|${query.toLowerCase()}|${namedArea || ''}`;
     const cachedFp = cacheRead(footprintCache, cacheKey);
     if (cachedFp !== undefined) return cachedFp;
+
+    if (namedArea) {
+      const fp = await adminAreaOutline(namedArea, scope, signal);
+      if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
+      // A blip on the named relation is retried, never answered (and cached)
+      // with a boundary matched by name instead.
+      if (fp === undefined) return undefined;
+      if (fp && !exceedsScopeArea(fp, scope)) {
+        cacheWrite(footprintCache, cacheKey, fp);
+        return fp;
+      }
+    }
 
     const candidates = await featureSource.getAdministrativeAreas(
       { lat, lon },
@@ -1526,11 +1558,8 @@ export function createAnnotationResolver({
       // official_name ("City and County of San Francisco") otherwise DILUTES the real
       // boundary's completeness and lets a less-specific duplicate ("San Francisco County")
       // win — which then has no backing relation and collapses the whole resolution to a dot.
-      const coreWords = withoutKindWords(
-        normalizedWords(
-          [el.names.primary, el.names.english].filter(Boolean).join(' '),
-        ),
-        queryWords,
+      const coreWords = normalizedWords(
+        [el.names.primary, el.names.english].filter(Boolean).join(' '),
       );
       const fullWords = normalizedWords(
         [el.names.primary, el.names.english, el.names.official]
@@ -1604,39 +1633,14 @@ export function createAnnotationResolver({
     // of pivots.
     let transient = false;
     for (const cand of scored.slice(0, 4)) {
-      // Client budget must outlast the QL timeout (25 s) plus proxy transit, or
-      // dense regions abort on every retry. Outlines are progressive and
-      // disk-cached, so a long budget blocks nothing.
-      const relEls = await featureSource.getAreaGeometry(cand.el.id, {
-        signal: signal,
-      });
-      if (isUnavailableCapability(relEls) || isRateLimitedOutcome(relEls))
-        return relEls;
-      if (relEls === null) {
+      if (cand.el.id === namedArea) continue; // already tried above
+      const fp = await adminAreaOutline(cand.el.id, scope, signal);
+      if (isUnavailableCapability(fp) || isRateLimitedOutcome(fp)) return fp;
+      if (fp === undefined) {
         transient = true;
         break;
       } // network blip — don't definitively fail
-      const relEl = relEls[0];
-      if (!relEl) continue; // no relation backing this area — try the next candidate
-      const coords = relEl.coordinates;
-      if (coords.length < 3) continue; // incomplete geometry — try the next
-
-      let ring = closeRing(coords.map((p) => [p.lon, p.lat]));
-      // Simplify: tight for small neighborhoods, looser for states/countries.
-      const tolM =
-        scope === 'neighborhood'
-          ? 6
-          : scope === 'city'
-            ? 12
-            : scope === 'county'
-              ? 40
-              : 120;
-      ring = simplifyRing(ring, tolM);
-      const fp = {
-        ring,
-        kind: 'area',
-        heightM: null,
-      };
+      if (!fp) continue; // no relation backing this area, or incomplete geometry — try the next
 
       // Scope sanity BEFORE caching: a city-suffixed neighborhood name ("Downtown San
       // Francisco") can match the CITY admin. Caching an oversized ring would poison the
@@ -1678,6 +1682,37 @@ export function createAnnotationResolver({
     }
     negCache(footprintCache, cacheKey, signal, true);
     return null;
+  }
+
+  /**
+   * One admin area's outline, simplified for the scope: a footprint, null when
+   * no relation backs the area or its geometry is incomplete, undefined on a
+   * transient failure, or the source's unavailable/rate-limited outcome.
+   */
+  async function adminAreaOutline(areaId, scope, signal) {
+    // Client budget must outlast the QL timeout (25 s) plus proxy transit, or
+    // dense regions abort on every retry. Outlines are progressive and
+    // disk-cached, so a long budget blocks nothing.
+    const relEls = await featureSource.getAreaGeometry(areaId, { signal });
+    if (isUnavailableCapability(relEls) || isRateLimitedOutcome(relEls))
+      return relEls;
+    if (relEls === null) return undefined;
+    const coords = relEls[0]?.coordinates;
+    if (!coords || coords.length < 3) return null;
+    // Simplify: tight for small neighborhoods, looser for states/countries.
+    const tolM =
+      scope === 'neighborhood'
+        ? 6
+        : scope === 'city'
+          ? 12
+          : scope === 'county'
+            ? 40
+            : 120;
+    return {
+      ring: simplifyRing(closeRing(coords.map((p) => [p.lon, p.lat])), tolM),
+      kind: 'area',
+      heightM: null,
+    };
   }
 
   /**
@@ -2232,27 +2267,6 @@ export function createAnnotationResolver({
     );
   }
 
-  /**
-   * What an administrative name says it is, rather than which one: "Kathmandu Metropolitan
-   * City" is Kathmandu. Ignored in a candidate's name unless the query says it too.
-   */
-  const ADMIN_KIND_WORDS = new Set([
-    'city',
-    'metropolitan',
-    'municipality',
-    'municipal',
-    'town',
-  ]);
-
-  function withoutKindWords(words, queryWords) {
-    const kept = new Set(
-      [...words].filter(
-        (word) => !ADMIN_KIND_WORDS.has(word) || queryWords.has(word),
-      ),
-    );
-    return kept.size ? kept : words;
-  }
-
   function wordOverlap(left, right) {
     let matches = 0;
     for (const word of left) {
@@ -2535,9 +2549,14 @@ export function createAnnotationResolver({
       if (place)
         return { name: q, ring: [...place.ring], source: 'bundled-admin' };
     }
-    const fp = await fetchAdminArea(geo.lat, geo.lon, q, scope, signal).catch(
-      () => null,
-    );
+    const fp = await fetchAdminArea(
+      geo.lat,
+      geo.lon,
+      q,
+      scope,
+      signal,
+      geo.osm,
+    ).catch(() => null);
     signal?.throwIfAborted();
     if (fp?.ring?.length >= 3)
       return { name: q, ring: fp.ring, source: 'remote-boundary' };
