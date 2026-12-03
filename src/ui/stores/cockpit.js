@@ -45,7 +45,7 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    * `{ rangeNm, rangeLabel, ringsNm: number[], headingDeg,
    *    ownRelativeCourseDeg|null,
    *    contacts: [{ id, name, x, y, distanceNm, relativeBearingDeg,
-   *    relativeCourseDeg|null, color, stale, typeLabel }],
+   *    relativeCourseDeg|null, color, stale }],
    *    chartOn, namesOn, chart, credit: string[],
    *    names: [{ id, side: 'right'|'left' }] }` where
    * x/y are heading-up screen fractions in [-1, 1] (x right, y up) of the
@@ -69,7 +69,7 @@ export const useCockpitStore = defineStore('gev-cockpit', () => {
    *      focus: { key, label }|null }, trackUp, northDeg,
    *    place: { kind: 'country'|'sea'|'ocean', name, countryCode,
    *      division?|null, near?|null }|null|undefined,
-   *    noradId|null, cosparId|null, tle: { line1, line2, epochMs }|null,
+   *    noradId|null, cosparId|null, tle: { line1|null, line2|null, epochMs }|null,
    *    tleAgeMs|null (now minus the TLE epoch, read on each publish),
    *    owner: { countryCode|null, label|null }|null, operator|null }` where
    * `place` is what the sub-satellite point is over (undefined until the

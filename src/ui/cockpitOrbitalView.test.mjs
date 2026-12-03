@@ -9,7 +9,6 @@ import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import * as Cesium from 'cesium';
 import { CockpitViewController } from './cockpitController.js';
-import { COCKPIT_SHORT_WINDOW_QUERY } from './cockpitLayout.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useHudStore } from './stores/hud.js';
 import CockpitView from './views/CockpitView.vue';
@@ -468,56 +467,6 @@ test('entering takes the camera and shows only the orbital HUD', async (t) => {
   assert.equal(store.orbital.zoom, 1);
   assert.deepEqual(store.orbital.zoomSteps, [1, 2, 4, 8]);
   assert.ok(store.orbital.footprintKm > 0);
-});
-
-test('the orbital card stands under the briefing card, and on its page in a short window', async (t) => {
-  const { $, cockpit, store } = await orbitAt(t);
-  const card = () => $('.cockpit-orbital-readout');
-  // The right column: the briefing card, then the instrument's box.
-  const slot = $('.cockpit-column > #cockpit-instrument-slot');
-  assert.ok(slot, 'the instrument box is in the right column');
-  assert.equal(
-    slot.previousElementSibling === $('#cockpit-signal-stream'),
-    true,
-    'under the briefing card',
-  );
-  assert.equal(card().parentElement === slot, true);
-  assert.equal(
-    $('#cockpit-orbital').contains(card()),
-    false,
-    'not over the picture, bottom-left',
-  );
-  // A short desktop window: the card moves onto the briefing's page.
-  const fallback = globalThis.matchMedia;
-  globalThis.matchMedia = (query) =>
-    query === COCKPIT_SHORT_WINDOW_QUERY
-      ? { matches: true, addEventListener() {}, removeEventListener() {} }
-      : fallback(query);
-  cockpit.syncInstrumentPlacement();
-  await settle();
-  await settle();
-  assert.equal(store.presence.instrumentInCard, true);
-  assert.equal(cockpit.briefInstrument, 'orbit');
-  assert.equal($('#cockpit-hud').hasAttribute('data-instrument-in-card'), true);
-  assert.equal(card().parentElement === $('#cockpit-brief-instrument'), true);
-  assert.match(card().textContent, /ISS \(ZARYA\)/);
-  // Its controls keep working there: tilted, NADIR on the page returns.
-  press(cockpit, 'ArrowUp');
-  await settle();
-  assert.equal(store.orbital.look.offset, true);
-  const nadir = $('#cockpit-brief-instrument #cockpit-orbital-nadir');
-  assert.ok(nadir, 'the way back is on the page');
-  nadir.click();
-  await settle();
-  assert.equal(store.orbital.look.offset, false);
-  // A tall window again: back in its box.
-  globalThis.matchMedia = fallback;
-  cockpit.syncInstrumentPlacement();
-  await settle();
-  await settle();
-  assert.equal(store.presence.instrumentInCard, false);
-  assert.equal(cockpit.briefInstrument, null);
-  assert.equal(card().parentElement === slot, true);
 });
 
 test('the camera sits on the satellite looking at the Earth centre, north up', async (t) => {

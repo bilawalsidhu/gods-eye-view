@@ -11,6 +11,7 @@ import {
   clipCables,
   declutterLabels,
 } from './cockpitChart.js';
+import { RADAR_RANGES_NM } from './cockpitRadar.js';
 
 /** One nautical mile of latitude, in degrees. */
 const NM_LAT = 1 / 60;
@@ -33,7 +34,9 @@ function tileOf(lat, lon, z) {
 }
 
 test('every range has a tile zoom, and a closer range a finer one', () => {
-  assert.deepEqual(Object.keys(CHART_TILE_ZOOM).map(Number), [1, 3, 6, 12, 24]);
+  assert.deepEqual(Object.keys(CHART_TILE_ZOOM).map(Number), [
+    ...RADAR_RANGES_NM,
+  ]);
   assert.ok(Object.isFrozen(CHART_TILE_ZOOM));
   const zooms = Object.values(CHART_TILE_ZOOM);
   for (let i = 1; i < zooms.length; i++) assert.ok(zooms[i] < zooms[i - 1]);
@@ -53,9 +56,9 @@ test("the tiles cover the range around the ship, the ship's own tile included", 
 test('each range asks for its own zoom', () => {
   const at = (rangeNm) =>
     chartTiles({ latitude: 41.11, longitude: 29.059, rangeNm })[0].z;
-  assert.equal(at(1), CHART_TILE_ZOOM[1]);
+  assert.equal(at(3), CHART_TILE_ZOOM[3]);
   assert.equal(at(24), CHART_TILE_ZOOM[24]);
-  for (const rangeNm of [1, 3, 6, 12, 24]) {
+  for (const rangeNm of [3, 6, 12, 24]) {
     const count = chartTiles({
       latitude: 41.11,
       longitude: 29.059,
@@ -239,7 +242,7 @@ test('further from the equator the zoom drops, so the tile count stays put', () 
     Number(lat),
     d,
   ])) {
-    for (const rangeNm of [1, 3, 6, 12, 24]) {
+    for (const rangeNm of [3, 6, 12, 24]) {
       assert.equal(
         chartTileZoom(rangeNm, latitude),
         CHART_TILE_ZOOM[rangeNm] - drop,

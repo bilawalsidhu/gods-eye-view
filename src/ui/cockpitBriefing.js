@@ -13,15 +13,12 @@ import {
   briefCycleTarget,
   cockpitBriefPages,
   createBriefState,
-  instrumentBriefPage,
   newsWindowFooter,
 } from './cockpitBriefPages.js';
 import {
   recentRegionalArticles,
   regionalNewsWindowHours,
 } from '../data/regionalNewsWindow.js';
-import { shownLayerName } from './layerNames.js';
-import { readingAgeText } from './contextTime.js';
 
 const NEWS_ROWS = 4;
 
@@ -52,15 +49,9 @@ export function publishBriefView() {
   });
 }
 
-/**
- * The pages on offer now: three, then the instrument page while the
- * instrument is shown in the card, then LIVE while a stream is.
- */
+/** The pages on offer now: three, or four with LIVE while a stream is. */
 function briefPages() {
-  return cockpitBriefPages(
-    this.briefLiveOffered === true,
-    this.briefInstrument ?? null,
-  );
+  return cockpitBriefPages(this.briefLiveOffered === true);
 }
 
 export function showBriefPage(index, { manual = false } = {}) {
@@ -69,11 +60,7 @@ export function showBriefPage(index, { manual = false } = {}) {
   const count = pages.length;
   this.briefPageIndex = ((Number(index) % count) + count) % count;
   const page = pages[this.briefPageIndex];
-  const instrument = instrumentBriefPage(this.briefInstrument);
   Object.assign(this.brief, {
-    instrumentTab: instrument
-      ? { label: t(instrument.tabKey), ariaLabel: t(instrument.tabLabelKey) }
-      : null,
     pageIndex: this.briefPageIndex,
     pageId: page.id,
     kicker: t(page.kickerKey),
@@ -122,17 +109,6 @@ export function relocalizeBrief() {
 }
 
 /**
- * Show the pages on offer again after one came or went: the page shown
- * stays, its position counted anew; a page withdrawn while shown falls back
- * to Live Signals.
- * @param {string|undefined} shownId The page shown before the change.
- */
-function reofferBriefPages(shownId) {
-  const index = briefPages.call(this).findIndex((page) => page.id === shownId);
-  this.showBriefPage(index >= 0 ? index : 0);
-}
-
-/**
  * Offer or withdraw the LIVE page, as the ridden subject's stream comes and
  * goes. A LIVE page shown as its stream goes falls back to Live Signals;
  * otherwise the shown page stays and its position counts the pages anew.
@@ -141,25 +117,9 @@ export function setBriefLiveOffered(offered) {
   if (this.destroyed) return;
   const next = offered === true;
   if (next === this.briefLiveOffered) return;
-  const shownId = briefPages.call(this)[this.briefPageIndex]?.id;
   this.briefLiveOffered = next;
-  reofferBriefPages.call(this, shownId);
-}
-
-/**
- * Offer the instrument page for an instrument shown in the card ('radar',
- * 'orbit', 'contact'), or withdraw it (null) as the instrument returns to
- * its own box or goes. As with LIVE, an instrument page shown as it goes
- * falls back to Live Signals; one that changes kind stays shown.
- * @param {?string} instrument
- */
-export function setBriefInstrument(instrument) {
-  if (this.destroyed) return;
-  const next = instrumentBriefPage(instrument) ? instrument : null;
-  if (next === (this.briefInstrument ?? null)) return;
-  const shownId = briefPages.call(this)[this.briefPageIndex]?.id;
-  this.briefInstrument = next;
-  reofferBriefPages.call(this, shownId);
+  const count = cockpitBriefPages(next).length;
+  this.showBriefPage(this.briefPageIndex < count ? this.briefPageIndex : 0);
 }
 
 export function setBriefAutoRotate(enabled) {
@@ -221,72 +181,6 @@ export function updateLocalPosition(info) {
   if (coordinates === this.brief.local.coordinates) return;
   this.brief.local.coordinates = coordinates;
   this.publishBriefView();
-}
-
-/** How often the Local page reads the field layers at the subject, ms. */
-export const LOCAL_FIELDS_REFRESH_MS = 1000;
-
-/**
- * What the field layers that are on read at a point (`getValueAt`: wind,
- * air quality, GNSS integrity), in the data manager's order:
- * `[{id, name, value, detail, age, stale}]`. A layer with no reading there
- * is left out, as is one whose read throws; a reason in place of a value
- * (no station in reach) stands as its detail. An observed reading carries
- * its age ("Updated 5 h ago") and whether the layer calls it stale.
- * @param {object|null|undefined} dataManager
- * @param {number} lat
- * @param {number} lon
- * @param {number} [nowMs]
- */
-export function fieldValuesAt(dataManager, lat, lon, nowMs = Date.now()) {
-  const rows = [];
-  if (!dataManager?.layers) return rows;
-  for (const [id, entry] of dataManager.layers) {
-    const module = entry?.module;
-    if (!entry.enabled || typeof module?.getValueAt !== 'function') continue;
-    let found;
-    try {
-      found = module.getValueAt(lat, lon);
-    } catch {
-      continue;
-    }
-    if (!found || (!found.value && !found.reason)) continue;
-    const age = found.value ? readingAgeText(id, found, nowMs) : '';
-    rows.push({
-      id,
-      name: shownLayerName(module.name, id),
-      value: found.value || '—',
-      detail: found.value ? found.detail || '' : found.reason,
-      age,
-      stale: Boolean(found.value) && found.stale === true,
-    });
-  }
-  return rows;
-}
-
-/**
- * Read the field layers that are on (wind, air quality, anything with a
- * value at a point) where the subject is, for the Local page: one row per
- * layer. Read only while the Local page is shown, at most once every
- * LOCAL_FIELDS_REFRESH_MS, and published only when a row changed.
- * @param {{latitude: number, longitude: number}} own Where the subject is.
- * @param {number} nowMs
- */
-export function updateLocalFields(own, nowMs) {
-  const read = this.services.layerValuesAt;
-  if (typeof read !== 'function' || this.brief.pageId !== 'local') return;
-  if (nowMs - (this.localFieldsReadMs ?? -Infinity) < LOCAL_FIELDS_REFRESH_MS)
-    return;
-  this.localFieldsReadMs = nowMs;
-  const fields =
-    Number.isFinite(own?.latitude) && Number.isFinite(own?.longitude)
-      ? (read(own.latitude, own.longitude) ?? [])
-      : [];
-  const signature = JSON.stringify(fields);
-  if (signature === JSON.stringify(this.brief.fields ?? [])) return;
-  this.brief.fields = fields;
-  this.publishBriefView();
-  this.scheduleContextLayout();
 }
 
 export function maybeRefreshRegionalBrief(info) {

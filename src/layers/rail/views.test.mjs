@@ -6,7 +6,7 @@
 // model shows the whole train.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { railTrainKey } from './policy.js';
+import { RAIL_SCALE_BY_DISTANCE, railTrainKey } from './policy.js';
 import {
   BOSTON,
   railLayerHarness as harness,
@@ -84,4 +84,5 @@ test('without view sheets a train keeps its badge', async (t) => {
   assert.deepEqual(app.draw.viewSheets, []);
   assert.equal(item(app, 'T1').image.views, undefined);
   assert.equal(item(app, 'T1').trueSizeM, undefined);
+  assert.deepEqual(item(app, 'T1').scaleByDistance, RAIL_SCALE_BY_DISTANCE);
 });

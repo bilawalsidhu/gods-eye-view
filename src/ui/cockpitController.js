@@ -5,6 +5,7 @@ import {
   readAircraftInfo,
   readSatelliteInfo,
   readVesselInfo,
+  navigateBridge,
   readSubjectCandidate,
   readSubjectLayerId,
   subjectContext,
@@ -79,12 +80,10 @@ import {
   publishBriefView,
   showBriefPage,
   setBriefAutoRotate,
-  setBriefInstrument,
   setBriefLiveOffered,
   startBriefRotation,
   stopBriefRotation,
   updateLocalPosition,
-  updateLocalFields,
   maybeRefreshRegionalBrief,
   renderRegionalBriefStatus,
   renderRegionalBrief,
@@ -103,7 +102,6 @@ import {
   setContextCollapsed,
   setSignalCollapsed,
   syncContextLayout,
-  syncInstrumentPlacement,
   syncSignalLayout,
 } from './cockpitLayout.js';
 import {
@@ -274,8 +272,6 @@ export class CockpitViewController {
     this.briefAutoRotateEnabled = false;
     /** Whether the briefing offers its LIVE page (the subject has a stream). */
     this.briefLiveOffered = false;
-    /** The instrument the briefing shows on a page, in a short window. */
-    this.briefInstrument = null;
     // Cockpit's views render what these receive.
     this.publishPresence = publish.presence ?? (() => {});
     this.publishBrief = publish.brief ?? (() => {});
@@ -325,9 +321,6 @@ export class CockpitViewController {
       // The Contact and briefing cards' collapse, which their toggles show.
       contextCollapsed: false,
       signalCollapsed: false,
-      // Whether the instrument is on a page of the briefing card (a short
-      // window) rather than in its own box under it.
-      instrumentInCard: false,
     };
     this.instruments = createInstrumentState();
     this.routeView = createRouteState();
@@ -403,9 +396,9 @@ export class CockpitViewController {
     this._listen(window, 'gev:cockpit-weather-state', (event) => {
       this.syncWeatherToggle(event?.detail?.enabled !== false);
     });
-    // The radar mounts only on a bridge, so its buttons are delegated: a
-    // click on the range steps to the next range, a right-click back to the
-    // previous; CHART and NAMES switch the chart and contact names.
+    // The radar mounts only on a bridge, so its buttons are delegated: the
+    // range steps to the next range; CHART and NAMES switch the chart and
+    // contact names.
     this._listen(document, 'click', (event) => {
       const target = event.target;
       if (target?.closest?.('#cockpit-radar-range')) this.cycleRadarRange();
@@ -413,11 +406,6 @@ export class CockpitViewController {
         this.toggleRadarChart();
       else if (target?.closest?.('#cockpit-radar-names'))
         this.toggleRadarNames();
-    });
-    this._listen(document, 'contextmenu', (event) => {
-      if (!event.target?.closest?.('#cockpit-radar-range')) return;
-      event.preventDefault();
-      this.cycleRadarRange(-1);
     });
     // The look-ahead button shows only on a turned bridge view; delegated.
     this._listen(document, 'click', (event) => {
@@ -503,12 +491,9 @@ export class CockpitViewController {
     if (reset && hadFocus) this.mapViewButton?.focus({ preventScroll: true });
     return reset;
   }
-  /**
-   * Step the bridge radar's range and redraw it at once.
-   * @param {number} [step=1] 1 for the next range, -1 for the previous one.
-   */
-  cycleRadarRange(step = 1) {
-    this.radarRangeNm = nextRadarRange(this.radarRangeNm, step);
+  /** Step the bridge radar to its next range and redraw it at once. */
+  cycleRadarRange() {
+    this.radarRangeNm = nextRadarRange(this.radarRangeNm);
     this.refreshRadar();
   }
   /** Switch the chart under the radar on or off, and redraw at once. */
@@ -525,6 +510,9 @@ export class CockpitViewController {
   refreshRadar() {
     if (this.active && this.subjectKind === 'vessel' && this.lastSubjectInfo)
       this.updateRadar(this.lastSubjectInfo);
+  }
+  endRadarChart() {
+    return endRadarChart.call(this);
   }
   /** Whether the active view looks around: a bridge, or a provider's with `look`. */
   get looksAround() {
@@ -640,6 +628,7 @@ export class CockpitViewController {
 Object.assign(CockpitViewController.prototype, {
   readAircraftInfo,
   readVesselInfo,
+  navigateBridge,
   readSatelliteInfo,
   beginOrbital,
   orbitalViewSignal,
@@ -681,7 +670,6 @@ Object.assign(CockpitViewController.prototype, {
   updateHud,
   updateRoute,
   updateRadar,
-  endRadarChart,
   presentLook,
   syncWeatherToggle,
   setVisionMode,
@@ -694,11 +682,9 @@ Object.assign(CockpitViewController.prototype, {
   showBriefPage,
   setBriefAutoRotate,
   setBriefLiveOffered,
-  setBriefInstrument,
   startBriefRotation,
   stopBriefRotation,
   updateLocalPosition,
-  updateLocalFields,
   maybeRefreshRegionalBrief,
   renderRegionalBriefStatus,
   relocalizeBrief,
@@ -712,7 +698,6 @@ Object.assign(CockpitViewController.prototype, {
   setContextCollapsed,
   setSignalCollapsed,
   syncContextLayout,
-  syncInstrumentPlacement,
   syncSignalLayout,
   onKeyDown,
   onSceneDoubleClick,

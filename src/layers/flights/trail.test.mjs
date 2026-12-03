@@ -7,6 +7,7 @@ import {
   TRAIL_FLOOR_MAX_REFUSALS,
   TRAIL_FLOOR_RETRY_POLLS,
   TRAIL_MAX_POINTS,
+  TRAIL_REFRESH_MS,
 } from './policy.js';
 import {
   insertTrailFix,
@@ -20,6 +21,7 @@ import { bindRenderer } from '../../render/rendererOf.js';
 import { approxDistanceKm } from '../../data/approxDistance.js';
 import { normalizeAircraftTrack } from '../../sources/live/aircraft.js';
 
+const SEC = 1000;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const NM = 1852;
@@ -449,6 +451,59 @@ test('every waypoint of a 24 h history survives, and the trail stays within TRAI
   assert.equal(fixes[fixes.length - 1].timeMs, liveStart);
 });
 
+test('while tracked, the track is read again each TRAIL_REFRESH_MS and replaces the trail up to its newest waypoint', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  // The first read: a fix a minute for ten minutes.
+  let answer = leg(t0, 10, -100, 10);
+  const reads = [];
+  let nowMs = t0 + 10 * MINUTE;
+  const h = trackedHarness({
+    liveFixes: [{ timeMs: t0 + 10 * MINUTE, lat: 10, lon: -100 + 10 * 0.12 }],
+    nowMs,
+    source: {
+      label: 'Fixture aircraft',
+      async getTrack() {
+        reads.push(nowMs);
+        return { records: answer };
+      },
+    },
+  });
+  h.flightState.now = () => nowMs;
+  h.tracking._startTrail('abc123');
+  await settle();
+  assert.equal(reads.length, 1);
+  assert.equal(h.flightState._trailFixes.length, 11);
+
+  // Live reports 20 s apart: no read until TRAIL_REFRESH_MS has passed.
+  const live = (ms) =>
+    h.tracking._appendTrailFix(
+      Cesium.Cartesian3.fromDegrees(-100 + 10 * 0.12, 10, 10_000),
+      ms,
+    );
+  nowMs += 20 * SEC;
+  live(nowMs);
+  await settle();
+  assert.equal(reads.length, 1);
+
+  // The source has densified: a fix every 10 s up to 11 minutes in.
+  answer = Array.from({ length: 67 }, (_, i) =>
+    waypoint(t0 + i * 10 * SEC, 10, -100 + (i / 6) * 0.12),
+  );
+  nowMs = t0 + 10 * MINUTE + TRAIL_REFRESH_MS + 5 * SEC;
+  live(nowMs);
+  await settle();
+  assert.equal(reads.length, 2);
+  const times = h.flightState._trailFixes.map((fix) => fix.timeMs);
+  // The track's 67 waypoints, then only the live report after its newest.
+  assert.equal(times.length, 68);
+  assert.equal(times[66], t0 + 11 * MINUTE);
+  assert.equal(times[67], nowMs);
+  assert.deepEqual(
+    times,
+    [...times].sort((a, b) => a - b),
+  );
+});
+
 /** A trail of `count` reports one minute apart flying east from (50, 1). */
 function eastTrail(t0, count) {
   const fixes = [];
@@ -653,9 +708,18 @@ function lateFloorFixture() {
 function historyHarness(
   rows,
   groundFloor,
-  { liveFixes = [], nowMs = (rows[rows.length - 1][0] + 300) * 1000 } = {},
+  {
+    liveFixes = [],
+    nowMs = (rows[rows.length - 1][0] + 300) * 1000,
+    keepCourse = false,
+  } = {},
 ) {
-  const records = normalizeAircraftTrack(rows);
+  // These rows' tracks are placeholders that do not follow their positions:
+  // without them each leg is straight, and a segment's length is its reports.
+  const records = normalizeAircraftTrack(rows).map((record) => ({
+    ...record,
+    courseDeg: keepCourse ? record.courseDeg : null,
+  }));
   return trackedHarness({
     nowMs,
     liveFixes,
@@ -1678,4 +1742,42 @@ test('a run with no altitude next to a ground report joins it only within 3 km, 
       Math.abs(Cesium.Cartographic.fromCartesian(position).height - floorM) <
         0.01,
     );
+});
+
+test("a circling helicopter's loaded history is drawn along its turns, without corners", async () => {
+  // An AS350's real reports: seconds, latitude, longitude, track.
+  const rows = [
+    [0, 36.16026, -115.08425, 205.4],
+    [2, 36.15964, -115.0843, 186.1],
+    [6, 36.15848, -115.08385, 154.2],
+    [15, 36.15788, -115.0807, 78],
+    [19, 36.15884, -115.07933, 38.9],
+    [24, 36.16049, -115.07875, 358.6],
+    [29, 36.16215, -115.07986, 315.5],
+    [34, 36.16262, -115.08196, 276],
+    [39, 36.16187, -115.08372, 230.5],
+    [44, 36.16034, -115.08453, 188.8],
+  ].map(([s, lat, lon, track]) => [T0_S + s, lat, lon, 650, track, false]);
+  const { groundFloor } = floorFixture({ floorM: FIELD_M });
+  const harness = historyHarness(rows, groundFloor, { keepCourse: true });
+  harness.tracking._startTrail('abc123');
+  await settle();
+  const segments = harness.trail.last();
+  assert.equal(segments.length, 1);
+  const points = segments[0];
+  const leg = (a, b) => ({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
+  const size = (v) => Math.hypot(v.x, v.y, v.z);
+  let sharpest = 0;
+  for (let k = 2; k < points.length; k++) {
+    const a = leg(points[k - 2], points[k - 1]);
+    const b = leg(points[k - 1], points[k]);
+    if (size(a) < 0.5 || size(b) < 0.5) continue;
+    const cos = (a.x * b.x + a.y * b.y + a.z * b.z) / (size(a) * size(b));
+    sharpest = Math.max(
+      sharpest,
+      (Math.acos(Math.min(1, cos)) * 180) / Math.PI,
+    );
+  }
+  // Straight legs between these reports would turn 40 degrees and more.
+  assert.ok(sharpest < 10, `${sharpest}`);
 });

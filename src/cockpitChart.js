@@ -18,7 +18,6 @@ import { METRES_PER_NM, radarRangeNm } from './cockpitRadar.js';
  * (see chartTileZoom).
  */
 export const CHART_TILE_ZOOM = Object.freeze({
-  1: 14,
   3: 13,
   6: 12,
   12: 11,

@@ -1,18 +1,20 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
 import { createChartPainter } from '../../cockpitChartPainter.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 // The bridge radar: a heading-up scope of nearby AIS vessels over a chart
 // of water and land, with a line where the bridge view looks when it is
 // turned off the bow. The Cockpit controller presents them as positions on
 // the range circle, says when the chart must be painted again and keeps
-// the buttons' listeners; this view draws them. The sweep and each
-// contact's afterglow are compositor animations sharing one clock, so a
-// contact brightens as the sweep crosses its bearing without a frame loop.
+// the range, CHART and NAMES listeners; this view draws them. The sweep
+// and each contact's afterglow are compositor animations sharing one clock,
+// so a contact brightens as the sweep crosses its bearing without a frame
+// loop.
 
 /** One sweep turn, in milliseconds. */
 const SWEEP_MS = 4000;
@@ -28,7 +30,32 @@ const GLOW_FRAMES = [
   { opacity: 0.25, offset: 1 },
 ];
 
-const { radar, instruments } = storeToRefs(useCockpitStore());
+const cockpit = useCockpitStore();
+const { radar, instruments } = storeToRefs(cockpit);
+const previousButton = ref(null);
+const nextButton = ref(null);
+const navRow = ref(null);
+
+// Before a focused button turns off, hand focus to its neighbour or to the
+// navigation row, which stays shown in the compact layout.
+function handFocus(from, to) {
+  if (!from?.$el || document.activeElement !== from.$el) return;
+  nextTick(() =>
+    (to()?.$el ?? navRow.value)?.focus({ preventScroll: true }),
+  );
+}
+watch(
+  () => radar.value?.navigation?.next,
+  (next) => !next && handFocus(nextButton.value, () =>
+    radar.value?.navigation?.previous ? previousButton.value : null),
+  { flush: 'pre' },
+);
+watch(
+  () => radar.value?.navigation?.previous,
+  (previous) => !previous && handFocus(previousButton.value, () =>
+    radar.value?.navigation?.next ? nextButton.value : null),
+  { flush: 'pre' },
+);
 
 // The bridge view's look line: the yaw the view is turned to off the bow,
 // kept unwrapped so its turn eases the short way across astern. Unwrapping
@@ -117,7 +144,7 @@ const rotate = (deg) => ({ transform: `rotate(${deg}deg)` });
 
 // The chart canvas is painted when it mounts, when the controller presents
 // a new chart (see src/ui/cockpitRadarChart.js) and when the scope resizes;
-// not while it has no size (the radar on a briefing page not shown).
+// not while it has no size.
 const chartCanvas = ref(null);
 const paintChart = createChartPainter();
 function paintChartCanvas() {
@@ -172,7 +199,7 @@ const ringFractions = computed(() =>
     ? radar.value.ringsNm.map((ring) => ring / radar.value.rangeNm)
     : [],
 );
-// The spacing is a fraction at the shorter ranges (0.25, 0.75, 1.5 NM), which
+// The spacing is a fraction at the shorter ranges (0.75, 1.5 NM), which
 // Intl.PluralRules gives a form of its own: ru «0,75 МОР. МИЛИ».
 const ringLabel = computed(() =>
   radar.value?.ringsNm.length
@@ -192,17 +219,21 @@ const rangeAction = computed(() =>
     range: rangeLabel.value,
   }),
 );
-// The pointer's tooltip also names the right-click back to the last range.
-const rangeTitle = computed(() =>
-  t(
-    'Radar range {range}. Click for the next range, right-click for the previous one.',
-    { range: rangeLabel.value },
-  ),
-);
 </script>
 
 <template>
-  <section id="cockpit-radar" class="cockpit-radar" :aria-label="t('Bridge radar')" :hidden="!radar">
+  <section id="cockpit-radar" class="cockpit-radar" :class="{ 'cockpit-radar--with-beyond': radar?.beyond?.length }" :style="{ '--radar-beyond-rows': radar?.beyond?.length }" :aria-label="t('Bridge radar')" :hidden="!radar">
+    <header class="cockpit-card-header cockpit-radar-header">
+      <span class="cockpit-card-kicker">{{ t('Bridge radar') }}</span>
+      <nav ref="navRow" class="cockpit-card-actions" tabindex="-1" :aria-label="t('Step between vessels')">
+        <UiButton ref="previousButton" :label="t('Previous')" :title="radar?.navigation?.previous" :disabled="!radar?.navigation?.previous" @click="cockpit.act('navigateBridge', -1)">
+          <UiIcon name="skip_previous" :size="null" />
+        </UiButton>
+        <UiButton ref="nextButton" :label="t('Next')" :title="radar?.navigation?.next" :disabled="!radar?.navigation?.next" @click="cockpit.act('navigateBridge', 1)">
+          <UiIcon name="skip_next" :size="null" />
+        </UiButton>
+      </nav>
+    </header>
     <div class="cockpit-radar-scope" aria-hidden="true">
       <canvas ref="chartCanvas" class="cockpit-radar-chart-canvas"></canvas>
       <template v-if="radar">
@@ -221,7 +252,7 @@ const rangeTitle = computed(() =>
       </template>
     </div>
     <div class="cockpit-radar-readout">
-      <UiButton id="cockpit-radar-range" class="cockpit-radar-range" :aria-label="rangeAction" :title="rangeTitle">{{ rangeLabel }}</UiButton>
+      <UiButton id="cockpit-radar-range" class="cockpit-radar-range" :aria-label="rangeAction" :title="rangeAction">{{ rangeLabel }}</UiButton>
       <UiButton id="cockpit-radar-chart" class="cockpit-radar-switch" :pressed="Boolean(radar?.chartOn ?? true)" :aria-label="t('Chart under the radar')" :title="t('Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on')">{{ t('CHART') }}</UiButton>
       <UiButton id="cockpit-radar-names" class="cockpit-radar-switch" :pressed="Boolean(radar?.namesOn)" :aria-label="t('Contact names on the radar')" :title="t('Names of the nearest contacts on the radar; hover an echo for its name')">{{ t('NAMES') }}</UiButton>
       <span class="cockpit-radar-count">{{ countLabel }}</span>
@@ -230,5 +261,15 @@ const rangeTitle = computed(() =>
       <span class="cockpit-radar-rings">{{ ringLabel }}</span>
       <span v-if="creditLabel" class="cockpit-radar-credit" :title="creditLabel">{{ creditLabel }}</span>
     </div>
+    <section v-if="radar?.beyond?.length" class="cockpit-radar-beyond" :aria-label="t('Beyond radar range')">
+      <h3>{{ t('Beyond radar range') }}</h3>
+      <ol>
+        <li v-for="vessel in radar.beyond" :key="vessel.id">
+          <span :title="vessel.name">{{ vessel.name }}</span>
+          <small v-if="vessel.stale">{{ t('Stale') }}</small>
+          <span>{{ vessel.distance }}</span>
+        </li>
+      </ol>
+    </section>
   </section>
 </template>

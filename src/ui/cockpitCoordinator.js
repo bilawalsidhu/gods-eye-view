@@ -8,6 +8,7 @@ import {
 import { cockpitSubjectProviders } from '../cockpitSubjectProviders.js';
 import {
   AWARENESS_MAX_FLIGHT_SEARCH_RADIUS_M,
+  AWARENESS_RADIUS_M,
   aircraftClassMatches,
   formatAwarenessLabel,
 } from '../data/militaryAwarenessEngine.js';
@@ -16,7 +17,6 @@ import { findCamera } from '../render/rendererOf.js';
 import { enterCockpitWithTracking } from '../cockpitTracking.js';
 import { cockpitVisionModeForStyle } from '../cockpitVisionPolicy.js';
 import { readEntityRecord } from '../data/entityRecords.js';
-import { fieldValuesAt } from './cockpitBriefing.js';
 
 /** Own Cockpit entry/rollback, readouts and the single Display portal. */
 export class CockpitCoordinator {
@@ -55,6 +55,7 @@ export class CockpitCoordinator {
       satellitesLayer,
       militaryInstallationsLayer,
       isTr3b,
+      isMilitaryIcao,
       toggleTr3b,
       militaryAwarenessLayer,
       cachedGroundFloor,
@@ -84,9 +85,12 @@ export class CockpitCoordinator {
         satellitesLayer,
         militaryInstallationsLayer,
         isTr3b,
+        isMilitaryIcao,
         toggleTr3b,
         militaryAwarenessLayer,
         formatAwarenessLabel,
+        // The Contact card's airline list reads the awareness window.
+        AWARENESS_RADIUS_M,
         cachedGroundFloor,
         cachedMeshFloor,
         GROUND_FLOOR_LIFT_M,
@@ -102,8 +106,6 @@ export class CockpitCoordinator {
         acquireOrbitImagery,
         // The Contact card and Live Signals say which feeds are off.
         isLayerEnabled: (layerId) => this._isLayerEnabled(layerId),
-        // The Local page's field readings at the subject: values only.
-        layerValuesAt: (lat, lon) => fieldValuesAt(this._dataManager, lat, lon),
         // The bridge radar's chart: its tile fetchers, whether Sea Marks is
         // on and which cables the Submarine Cables layer loaded, whatever its
         // source.
@@ -179,6 +181,11 @@ export class CockpitCoordinator {
     if (cockpitStore) {
       const owner = cockpitStore.connect({
         toggleTr3b: () => this.cockpitView.toggleTrackedTr3b(),
+        rideOrbitalSatellite: (id) => this.cockpitView.rideOrbitalSatellite(id),
+        navigateBridge: (direction) =>
+          this.cockpitView.navigateBridge(direction),
+        rideAirline: (flightId) =>
+          this.cockpitView.navigateContext(1, { origin: 'user', flightId }),
         enter: (subject) => this.cockpitView.enter({ subject }),
       });
       this._detachCardActions = () => cockpitStore.detach(owner);

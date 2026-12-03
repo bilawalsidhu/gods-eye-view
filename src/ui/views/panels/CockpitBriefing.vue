@@ -16,22 +16,13 @@ import UiIcon from '../../kit/UiIcon.vue';
 // shows the state it starts in. The controls keep the controller's
 // listeners. The route card, the signal rows and the LIVE page render
 // themselves; the LIVE page and its tab are there only while the subject has
-// a stream (the live store's view), which the controller is told of. In a
-// short window the view's instrument stands on the instrument page, which
-// CockpitView moves it into; its tab shows only then.
-const { presence, brief } = storeToRefs(useCockpitStore());
+// a stream (the live store's view), which the controller is told of.
+const { presence, brief, route } = storeToRefs(useCockpitStore());
 const { view: live } = storeToRefs(useLiveStore());
 const initial = createBriefState();
 const b = computed(() => brief.value ?? initial);
 // The card's collapse, which its toggle and data-collapsed show.
 const collapsed = computed(() => !!presence.value?.signalCollapsed);
-// The instrument page's tab while the card offers it, and the LIVE tab's
-// index, which follows it.
-const instrumentTab = computed(() => brief.value?.instrumentTab ?? null);
-const liveIndex = computed(() => (instrumentTab.value ? 4 : 3));
-// Each tab's aria-current, by the page it shows; none before the controller
-// presents (Live Signals, shown from the start, aside).
-const shownPage = (id) => (brief.value ? String(b.value.pageId === id) : undefined);
 // The card's page and the region's answer, as state hooks on the card.
 const streamState = computed(() => ({
   'data-brief-page': brief.value?.pageId,
@@ -45,9 +36,7 @@ const stream = useTemplateRef('stream');
 function leaveSignals() {
   const card = stream.value;
   (
-    card?.querySelector(
-      `[data-cockpit-brief-index="${b.value.pageIndex}"]:not([hidden])`,
-    ) ??
+    card?.querySelector(`[data-cockpit-brief-index="${b.value.pageIndex}"]`) ??
     card?.querySelector('#cockpit-signal-toggle')
   )?.focus({ preventScroll: true });
 }
@@ -55,7 +44,9 @@ function leaveSignals() {
 
 <template>
   <aside id="cockpit-signal-stream" class="cockpit-signal-window" :aria-label="t('Cockpit briefing carousel')" :hidden="!presence?.active" v-bind="streamState" ref="stream">
-    <CockpitRoute />
+    <Teleport to="#cockpit-contact-route" :disabled="!presence?.context || route?.kind !== 'aircraft'" defer>
+      <CockpitRoute />
+    </Teleport>
     <header class="cockpit-card-header cockpit-signal-header">
       <div class="cockpit-brief-heading">
         <span id="cockpit-brief-kicker" class="cockpit-card-kicker cockpit-signal-kicker"><i aria-hidden="true"></i> {{ b.kicker }}</span>
@@ -93,13 +84,8 @@ function leaveSignals() {
           <div><span>{{ t('WIND') }}</span><strong id="cockpit-local-wind">{{ b.local.wind }}</strong><small id="cockpit-local-wind-direction">{{ b.local.windDirection }}</small></div>
           <div><span>{{ t('SKY') }}</span><strong id="cockpit-local-condition">{{ b.local.condition }}</strong><small id="cockpit-local-cloud">{{ b.local.cloud }}</small></div>
           <div><span>{{ t('PRECIP') }}</span><strong id="cockpit-local-precipitation">{{ b.local.precipitation }}</strong><small>{{ t('MM') }}</small></div>
-          <!-- The field layers that are on, read where the subject is. -->
-          <div v-for="field in b.fields" :key="field.id" class="cockpit-local-field" :class="{ 'cockpit-local-field-stale': field.stale }" :data-layer-id="field.id"><span>{{ field.name }}<em v-if="field.stale" class="cockpit-local-field-tone">{{ t('Stale') }}</em></span><strong>{{ field.value }}</strong><small v-if="field.detail || field.age">{{ [field.detail, field.age].filter(Boolean).join(' · ') }}</small></div>
         </div>
         <a class="cockpit-weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
-      </section>
-      <section data-cockpit-brief-page="instrument" :aria-label="instrumentTab?.label" :hidden="b.pageId !== 'instrument'">
-        <div id="cockpit-brief-instrument" class="cockpit-brief-instrument"></div>
       </section>
       <section data-cockpit-brief-page="live" :aria-label="t('Live video')" :hidden="b.pageId !== 'live'">
         <CockpitLivePage v-if="live" :shown="b.pageId === 'live' && !collapsed" />
@@ -109,11 +95,10 @@ function leaveSignals() {
       <span id="cockpit-brief-source">{{ b.source }}</span>
       <nav class="cockpit-brief-tabs" :aria-label="t('Cockpit briefing pages')">
         <UiButton data-cockpit-brief-index="0" :aria-label="t('Show Live Signals')" :aria-current="String(b.pageIndex === 0)">{{ t('SIG') }}</UiButton>
-        <UiButton data-cockpit-brief-index="1" :aria-label="t('Show Regional News')" :aria-current="shownPage('news')">{{ t('NEWS') }}</UiButton>
-        <UiButton data-cockpit-brief-index="2" :aria-label="t('Show Local Info')" :aria-current="shownPage('local')">{{ t('LOCAL') }}</UiButton>
-        <!-- Always in the markup (the controller binds the tabs once); hidden while the card offers no instrument page or stream. -->
-        <UiButton data-cockpit-brief-index="3" data-cockpit-brief-tab="instrument" :hidden="!instrumentTab" :aria-label="instrumentTab?.ariaLabel" :aria-current="shownPage('instrument')">{{ instrumentTab?.label }}</UiButton>
-        <UiButton :data-cockpit-brief-index="liveIndex" data-cockpit-brief-tab="live" :hidden="!live" :aria-label="t('Show Live Video')" :aria-current="shownPage('live')">{{ t('LIVE') }}</UiButton>
+        <UiButton data-cockpit-brief-index="1" :aria-label="t('Show Regional News')" :aria-current="brief ? String(b.pageIndex === 1) : undefined">{{ t('NEWS') }}</UiButton>
+        <UiButton data-cockpit-brief-index="2" :aria-label="t('Show Local Info')" :aria-current="brief ? String(b.pageIndex === 2) : undefined">{{ t('LOCAL') }}</UiButton>
+        <!-- Always in the markup (the controller binds the tabs once); hidden without a stream. -->
+        <UiButton data-cockpit-brief-index="3" :hidden="!live" :aria-label="t('Show Live Video')" :aria-current="brief ? String(b.pageIndex === 3) : undefined">{{ t('LIVE') }}</UiButton>
       </nav>
     </footer>
   </aside>

@@ -7,10 +7,6 @@ import assert from 'node:assert/strict';
 import { createPinia } from 'pinia';
 import { createApp, defineComponent, h, nextTick } from 'vue';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
-import {
-  COCKPIT_SHORT_WINDOW_QUERY,
-  cockpitInstrumentKind,
-} from './cockpitLayout.js';
 import { setLocale } from '../i18n/index.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { radarNames } from './cockpitRadarChart.js';
@@ -52,7 +48,6 @@ const NEIGHBOUR = Object.freeze({
   course: 270,
   heading: 270,
   type: '30',
-  typeLabel: 'FISHING',
   color: '#ffd166',
   stale: false,
 });
@@ -87,6 +82,29 @@ function vesselLayer(record) {
       return true;
     },
     // Like the layer, leaves out the ship whose bridge the Cockpit rides.
+    bridgeNeighbours(
+      lat,
+      lon,
+      { excludeIds = [], beyondM = null, beyondLimit = 0 } = {},
+    ) {
+      return {
+        next:
+          [NEIGHBOUR, record].find(
+            ({ id }) => id !== subject && !excludeIds.includes(id),
+          ) ?? null,
+        beyond:
+          Number.isFinite(beyondM) && beyondLimit > 0
+            ? [
+                {
+                  id: 'outside-scope',
+                  name: 'Far ferry',
+                  distanceM: 20_000,
+                  stale: true,
+                },
+              ]
+            : [],
+      };
+    },
     getRadarContacts(lat, lon, rangeM, maxCount) {
       radarQueries.push({ lat, lon, rangeM, maxCount });
       const own = {
@@ -96,6 +114,20 @@ function vesselLayer(record) {
         longitude: record.lon,
       };
       return [own, NEIGHBOUR].filter((contact) => contact.id !== subject);
+    },
+    hasContact: (id) => id === record.id || id === NEIGHBOUR.id,
+    bridgeSelectable: (id) =>
+      id !== subject && (id === record.id || id === NEIGHBOUR.id),
+    selectBridgeVessel(id) {
+      if (id === record.id) selected = record;
+      else if (id === NEIGHBOUR.id)
+        selected = {
+          ...NEIGHBOUR,
+          lat: NEIGHBOUR.latitude,
+          lon: NEIGHBOUR.longitude,
+        };
+      else return false;
+      return true;
     },
     /** Whether trackById follows (a layer that cannot follow says false). */
     followable: true,
@@ -477,6 +509,27 @@ test('an exit that keeps the camera neither follows nor focuses the vessel', asy
   ]);
 });
 
+test('bridge radar controls ride the closest vessel and return without leaving the cockpit', async (t) => {
+  const { $, cockpit, store } = fixture(t);
+  cockpit.enter();
+  await settle();
+  const next = $('#cockpit-radar button[aria-label="Next"]');
+  const previous = $('#cockpit-radar button[aria-label="Previous"]');
+  assert.equal(previous.disabled, true);
+  assert.equal(next.disabled, false);
+  next.click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  assert.equal(cockpit.active, true);
+  assert.equal(previous.disabled, false);
+  assert.equal(next.disabled, true);
+  assert.ok(!store.radar.contacts.some(({ id }) => id === NEIGHBOUR.id));
+  previous.click();
+  await settle();
+  assert.equal(cockpit.subjectId, RECORD.id);
+  assert.equal(previous.disabled, true);
+});
+
 test('the bridge radar shows nearby ships without its own and steps its range', async (t) => {
   const { $, cockpit, vessels, store } = fixture(t);
   assert.equal(store.radar, null, 'no radar before the bridge');
@@ -504,6 +557,11 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   assert.equal($('#cockpit-radar-range').textContent.trim(), '3 NM');
   assert.equal($('.cockpit-radar-count').textContent.trim(), '1 CONTACT');
   assert.equal(document.querySelectorAll('.cockpit-radar-contact').length, 1);
+  assert.match(
+    $('.cockpit-radar-beyond').textContent,
+    /Beyond radar range.*Far ferry.*Stale.*20\s*KM/s,
+  );
+  assert.equal(store.radar.beyond.length, 1);
 
   $('#cockpit-radar-range').click();
   await settle();
@@ -519,165 +577,6 @@ test('the bridge radar shows nearby ships without its own and steps its range', 
   await settle();
   assert.equal(store.radar, null, 'the radar ends with the bridge');
   assert.ok(!$('#cockpit-radar') || $('#cockpit-radar').hidden);
-});
-
-/**
- * Report a short desktop window, or a tall one, to the layout's query;
- * returns a setter for the window turning short or tall.
- */
-function windowHeight(t, short) {
-  const original = globalThis.matchMedia;
-  let matches = short;
-  globalThis.matchMedia = (query) =>
-    query === COCKPIT_SHORT_WINDOW_QUERY
-      ? { matches, addEventListener() {}, removeEventListener() {} }
-      : original.call(globalThis, query);
-  t.after(() => {
-    globalThis.matchMedia = original;
-  });
-  return (next) => {
-    matches = next;
-  };
-}
-
-test('the radar console stands under the briefing card in the right column', async (t) => {
-  windowHeight(t, false);
-  const { $, cockpit, store } = fixture(t);
-  cockpit.enter();
-  await settle();
-  cockpit.syncInstrumentPlacement();
-  await settle();
-  const slot = $('.cockpit-column > #cockpit-instrument-slot');
-  assert.equal(
-    slot.previousElementSibling === $('#cockpit-signal-stream'),
-    true,
-    'the briefing card, then the instrument',
-  );
-  assert.equal($('.cockpit-radar-console').parentElement === slot, true);
-  assert.equal(store.presence.instrumentInCard, false);
-  assert.equal(cockpit.briefInstrument, null, 'no instrument page');
-});
-
-test('in a short window the radar moves onto the briefing card and keeps working', async (t) => {
-  windowHeight(t, true);
-  const { $, cockpit, store } = fixture(t);
-  cockpit.enter();
-  await settle();
-  cockpit.syncInstrumentPlacement();
-  await settle();
-  await settle();
-  assert.equal(store.presence.instrumentInCard, true);
-  assert.equal(cockpit.briefInstrument, 'radar');
-  const page = $('#cockpit-brief-instrument');
-  assert.equal($('.cockpit-radar-console').parentElement === page, true);
-  assert.equal($('#cockpit-instrument-slot .cockpit-radar-console'), null);
-  // The range button is delegated, so it still steps the range there.
-  $('#cockpit-radar-range').click();
-  await settle();
-  assert.equal(store.radar.rangeNm, 6);
-  assert.equal($('#cockpit-radar-range').textContent.trim(), '6 NM');
-  // Leaving the bridge withdraws the page with it.
-  cockpit.exit();
-  cockpit.syncInstrumentPlacement();
-  await settle();
-  assert.equal(store.presence.instrumentInCard, false);
-  assert.equal(cockpit.briefInstrument, null);
-});
-
-test("with Global Context the Contact card is the aircraft's instrument, never bottom-left", async (t) => {
-  const setShort = windowHeight(t, false);
-  const { $, cockpit, viewer, aircraft, store } = fixture(t, {
-    aircraftInfo: {
-      icao24: 'abc123',
-      callsign: 'TEST1',
-      latitude: 54.5,
-      longitude: 10.2,
-      altitudeM: 3000,
-      track: 45,
-      onGround: false,
-    },
-  });
-  followEntity(viewer, aircraft);
-  assert.equal(cockpit.enter({ kind: 'aircraft' }), true);
-  await settle();
-  const contact = () => $('#cockpit-context');
-  const slot = $('#cockpit-instrument-slot');
-  assert.equal(
-    contact().parentElement === slot,
-    true,
-    'under the briefing card',
-  );
-  // Without Contacts there is no instrument, so no page either.
-  cockpit.syncInstrumentPlacement();
-  assert.equal(cockpit.briefInstrument, null);
-  cockpit.showContextCard(true);
-  setShort(true);
-  cockpit.syncInstrumentPlacement();
-  await settle();
-  await settle();
-  assert.equal(store.presence.instrumentInCard, true);
-  assert.equal(cockpit.briefInstrument, 'contact');
-  assert.equal(
-    contact().parentElement === $('#cockpit-brief-instrument'),
-    true,
-    'on the briefing card in a short window',
-  );
-  assert.equal(contact() === cockpit.context, true, 'the same card moves');
-  cockpit.showContextCard(false);
-  cockpit.syncInstrumentPlacement();
-  await settle();
-  await settle();
-  assert.equal(cockpit.briefInstrument, null);
-  assert.equal(contact().parentElement === slot, true);
-});
-
-test('each view names its instrument; a provider view and a bare aircraft have none', () => {
-  assert.equal(cockpitInstrumentKind({ subjectKind: 'vessel' }), 'radar');
-  assert.equal(cockpitInstrumentKind({ subjectKind: 'satellite' }), 'orbit');
-  assert.equal(
-    cockpitInstrumentKind({ subjectKind: 'aircraft', context: true }),
-    'contact',
-  );
-  assert.equal(
-    cockpitInstrumentKind({ subjectKind: 'aircraft', context: false }),
-    null,
-  );
-  assert.equal(
-    cockpitInstrumentKind({ subjectKind: 'vessel', generic: true }),
-    null,
-  );
-});
-
-test('a right-click on the radar range steps back and keeps the menu shut', async (t) => {
-  const { $, cockpit, store, vessels } = fixture(t);
-  cockpit.enter();
-  await settle();
-  const range = $('#cockpit-radar-range');
-  assert.match(range.getAttribute('title'), /right-click for the previous/);
-  const back = () => {
-    const event = new MouseEvent('contextmenu', {
-      bubbles: true,
-      cancelable: true,
-    });
-    range.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-  assert.equal(back(), true, 'the browser menu does not open');
-  await settle();
-  assert.equal(store.radar.rangeNm, 1, '3 NM steps back to 1 NM');
-  assert.equal(vessels.radarQueries.at(-1).rangeM, 1 * 1852);
-  assert.equal(range.textContent.trim(), '1 NM');
-  assert.equal(
-    $('.cockpit-radar-rings').textContent.trim(),
-    'RINGS 0.25 NM',
-    'quarter-mile rings at 1 NM',
-  );
-  back();
-  await settle();
-  assert.equal(store.radar.rangeNm, 24, '1 NM wraps back to 24 NM');
-  range.click();
-  await settle();
-  assert.equal(store.radar.rangeNm, 1, 'a click still steps forward, 24 to 1');
 });
 
 test('the radar range and ring spacing agree with their distance (ru)', async (t) => {
@@ -1003,102 +902,6 @@ test('with no position the chart asks for nothing', async (t) => {
   cockpit.updateRadar(null);
   assert.equal(chart.requests.water.length, 0);
   assert.equal(chart.requests.seamark.length, 0);
-});
-
-test('Live Signals lists the radar ships read-only, and the bridge stays', async (t) => {
-  const { $, cockpit, store, vessels } = fixture(t);
-  cockpit.publishSignals = (rows) => store.publishSignals(rows);
-  cockpit.enter();
-  await settle();
-  assert.deepEqual(
-    cockpit.signalItems.map((row) => row.key),
-    [`vessel:${NEIGHBOUR.id}`, 'context-status'],
-    'the nearest ship, then the navigation notice',
-  );
-  const [ship, notice] = cockpit.signalItems;
-  assert.equal(ship.title, 'BALTIC TERN');
-  assert.equal(ship.detail, 'FISHING · 2.0 NM');
-  assert.equal(ship.target, null, 'a ship row selects nothing');
-  assert.equal(notice.title, 'CONTACT NAVIGATION OFF');
-  const list = $('#cockpit-signal-list');
-  assert.match(list.textContent, /BALTIC TERN/);
-  assert.equal(
-    list.querySelector('button[data-signal-layer]') === null,
-    true,
-    'no row is a button',
-  );
-  const calls = vessels.calls.length;
-  list.querySelector('li').click();
-  await settle();
-  assert.equal(cockpit.subjectKind, 'vessel');
-  assert.equal(vessels.calls.length, calls, 'the selection is not touched');
-});
-
-test('the bridge lists at most five rows, nearest ships first', async (t) => {
-  const { cockpit, vessels } = fixture(t);
-  vessels.getRadarContacts = () =>
-    [6, 1, 5, 2, 4, 3].map((nm) => ({
-      ...NEIGHBOUR,
-      id: `ship-${nm}`,
-      name: `SHIP ${nm}`,
-      latitude: RECORD.lat + (nm * 0.4) / 60,
-    }));
-  cockpit.enter();
-  await settle();
-  assert.deepEqual(
-    cockpit.signalItems.map((row) => row.title),
-    ['SHIP 1', 'SHIP 2', 'SHIP 3', 'SHIP 4', 'SHIP 5'],
-    'a full list leaves the notice out',
-  );
-  assert.ok(cockpit.signalItems.every((row) => row.target === null));
-});
-
-test('a steady radar does not republish the bridge rows', async (t) => {
-  const { cockpit, vessels } = fixture(t);
-  cockpit.enter();
-  await settle();
-  let published = 0;
-  cockpit.publishSignals = () => {
-    published += 1;
-  };
-  cockpit.updateHud(cockpit.lastSubjectInfo, performance.now(), true);
-  assert.equal(published, 0);
-  vessels.getRadarContacts = () => [];
-  cockpit.updateHud(cockpit.lastSubjectInfo, performance.now(), true);
-  assert.equal(published, 1, 'a ship leaving the scope does');
-  assert.deepEqual(
-    cockpit.signalItems.map((row) => row.key),
-    ['context-status'],
-  );
-});
-
-test('the Local page reads the field layers where the bridge rides', async (t) => {
-  const { cockpit } = fixture(t);
-  const reads = [];
-  cockpit.services.layerValuesAt = (lat, lon) => {
-    reads.push({ lat, lon });
-    return [{ id: 'wind', name: 'Wind', value: '9 KM/H W', detail: '' }];
-  };
-  cockpit.enter();
-  await settle();
-  assert.deepEqual(reads, [], 'not read while Live Signals is shown');
-  cockpit.brief.pageId = 'local';
-  cockpit.vesselFix = { latitude: 54.51, longitude: 10.21 };
-  cockpit.updateHud(cockpit.lastSubjectInfo, performance.now(), true);
-  assert.deepEqual(
-    reads,
-    [{ lat: 54.51, lon: 10.21 }],
-    'at the ship as it rides',
-  );
-  assert.deepEqual(
-    cockpit.brief.fields.map((field) => field.id),
-    ['wind'],
-  );
-  cockpit.exit();
-  // Entry opens the briefing on Live Signals (stubbed here).
-  cockpit.brief.pageId = 'signals';
-  cockpit.enter();
-  assert.deepEqual(cockpit.brief.fields, [], 'a new session starts empty');
 });
 
 test('contact navigation does not jump ship from the bridge', async (t) => {
@@ -2416,4 +2219,27 @@ test("a double-click's second press keeps the first press's picture of the ship"
   assert.equal(cockpit.onSceneDoubleClick({ x: 400, y: 300 }, 1250), true);
   await settle();
   assert.equal(store.presence.active, true);
+});
+
+test('bridge Next names the new vessel in TRACK ACQUIRED', async (t) => {
+  const { $, cockpit } = fixture(t);
+  const pushes = [];
+  cockpit.pushCockpitSignal = (key, tone, title, detail) =>
+    pushes.push({ key, title, detail });
+  cockpit.enter();
+  await settle();
+  assert.ok(
+    pushes.some(
+      (p) => p.key === 'track' && String(p.detail).includes(RECORD.name),
+    ),
+    'entry names the first vessel',
+  );
+  $('#cockpit-radar button[aria-label="Next"]').click();
+  await settle();
+  assert.equal(cockpit.subjectId, NEIGHBOUR.id);
+  const track = pushes.filter((p) => p.key === 'track').at(-1);
+  assert.ok(
+    String(track.detail).includes(NEIGHBOUR.name),
+    `TRACK ACQUIRED still reads: ${track.detail}`,
+  );
 });

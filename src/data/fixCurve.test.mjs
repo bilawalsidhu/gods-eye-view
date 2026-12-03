@@ -110,11 +110,11 @@ test('each segment runs on past its end rather than holding', () => {
   assert.ok(Cesium.Cartesian3.distance(end, later) > 150);
 });
 
-test('no curve without tracks, below 40 m/s, or with a track far off the line', () => {
+test('no curve without tracks, below 10 m/s, or with a track far off the line', () => {
   const a = at(0, 0);
   const b = at(1_500, 0);
   assert.equal(fixCurve(a, T0, undefined, b, T0 + 15 * SEC, 90), null);
-  assert.equal(fixCurve(a, T0, 90, b, T0 + 60 * SEC, 90), null, 'slow');
+  assert.equal(fixCurve(a, T0, 90, b, T0 + 300 * SEC, 90), null, 'slow');
   assert.equal(fixCurve(a, T0, 180, b, T0 + 15 * SEC, 90), null, 'off line');
   assert.equal(fixCurve(a, T0, 90, b, T0, 90), null, 'no time between');
 });
@@ -147,4 +147,14 @@ test('a straight segment reaches its end at its time and runs on along the same 
   near(motionPosition(segment, null, T0), a, 0.01, 'start');
   near(motionPosition(segment, null, T0 + 5 * SEC), at(500, 0), 1, 'middle');
   near(motionPosition(segment, null, T0 + 10 * SEC), b, 0.01, 'end');
+});
+
+test('a helicopter turning at 30 m/s curves', () => {
+  // 1,500 m east in 50 s, leaving north-east and arriving south-east.
+  const a = at(0, 0);
+  const b = at(1_500, 0);
+  const curve = fixCurve(a, T0, 60, b, T0 + 50 * SEC, 120);
+  assert.ok(curve, 'curved');
+  const points = curvePoints(curve, T0, T0 + 50 * SEC);
+  assert.ok(points.length > 10, `${points.length}`);
 });

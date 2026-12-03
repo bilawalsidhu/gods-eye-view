@@ -880,7 +880,7 @@ body.cockpit-mode #view-switcher button {
   position: absolute;
   z-index: 4;
   top: auto;
-  left: clamp(24px, 4vw, 58px);
+  left: var(--cockpit-context-left, clamp(24px, 4vw, 58px));
   bottom: var(--cockpit-bottom-rail-safe);
   display: grid;
   gap: 7px;
@@ -1163,6 +1163,11 @@ body.cockpit-mode #view-switcher button {
   opacity: 0.16;
   transition: opacity 180ms ease;
 }
+.cockpit-context-window[data-layout-mode='rail-left-constrained'] {
+  gap: 5px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
 .cockpit-context-window[data-collapsed='true'] {
   width: min(248px, 22vw);
   max-height: none;
@@ -1198,7 +1203,7 @@ body.cockpit-mode #view-switcher button {
   position: absolute;
   z-index: 3;
   top: auto;
-  right: clamp(24px, 4vw, 58px);
+  right: var(--cockpit-signal-right, clamp(24px, 4vw, 58px));
   bottom: var(--cockpit-bottom-rail-safe);
   display: grid;
   gap: 7px;
@@ -1279,7 +1284,7 @@ body.cockpit-mode #view-switcher button {
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .cockpit-utility-control.is-expanded:has([data-cockpit-launcher='radio']) {
-  width: var(--cockpit-radio-expanded-width, 232px);
+  width: min(var(--cockpit-radio-expanded-width), calc(100vw - 24px));
 }
 .cockpit-utility-controls.layout-primary-only
   > .cockpit-utility-control:not(.is-expanded) {
@@ -1415,49 +1420,17 @@ body.cockpit-mode #view-switcher button {
   min-height: 38px;
   box-sizing: border-box;
 }
-.cockpit-radio-compact {
+#cockpit-radio-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+#cockpit-radio-panel .radio-mini {
   width: 100%;
+  box-sizing: border-box;
 }
-.cockpit-radio-station {
-  overflow: hidden;
-  color: #fff;
-  font: 500 8px/1.2 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cockpit-radio-transport {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-.cockpit-radio-transport button {
-  min-height: 32px;
-  border: 1px solid rgba(65, 220, 231, 0.24);
-  border-radius: 6px;
-  background: rgba(65, 220, 231, 0.05);
-  color: #9ceaf1;
-  cursor: pointer;
-}
-.cockpit-radio-transport button:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-.cockpit-radio-transport button.active {
-  border-color: var(--cockpit-accent);
-  color: #fff;
-}
-.cockpit-radio-volume {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 8px;
-  color: rgba(244, 251, 255, 0.58);
-  font: 7px/1 var(--font-mono);
-  letter-spacing: 0.1em;
-}
-.cockpit-radio-volume input {
-  width: 100%;
+#cockpit-radio-mini:empty,
+#cockpit-radio-stations:empty,
+#cockpit-contact-route:not(:has(.cockpit-route-card:not([hidden]))) {
+  display: none;
 }
 .cockpit-signal-header {
   gap: 10px;
@@ -1807,22 +1780,6 @@ html:not([lang='en']) #cockpit-brief-auto {
   font-size: 6px;
   letter-spacing: 0.07em;
 }
-/* A field layer's reading takes a full row: its values run long. */
-.cockpit-local-grid > .cockpit-local-field {
-  grid-column: 1 / -1;
-}
-.cockpit-local-field strong {
-  font-size: 11px;
-}
-/* A stale reading (an old observation), marked as the Context panel marks it. */
-.cockpit-local-field-tone {
-  margin-inline-start: 6px;
-  color: #ffc861;
-  font-style: normal;
-}
-.cockpit-local-field-stale strong {
-  color: rgba(244, 251, 255, 0.55);
-}
 
 .cockpit-weather-credit {
   display: inline-block;
@@ -1938,6 +1895,9 @@ html:not([lang='en']) .cockpit-brief-tabs button {
 .cockpit-live-credit a {
   color: inherit;
 }
+.cockpit-signal-window[data-layout-mode='rail-right-constrained'] {
+  gap: 5px;
+}
 .cockpit-signal-window[data-collapsed='true'] {
   width: min(248px, 22vw);
   max-height: none;
@@ -2022,11 +1982,7 @@ body.cockpit-mode #gev-stories #hPop {
 body.cockpit-mode #left-panel-stack {
   z-index: 147;
   display: flex;
-  /* Risen to the HUD readout as in the normal view (rail-split.css). */
-  top: calc(
-    var(--left-stack-safe-top, var(--left-stack-top)) +
-      var(--panel-rail-lift, 0px)
-  );
+  top: var(--left-stack-safe-top, var(--left-stack-top));
   bottom: var(--left-stack-safe-bottom, 24px);
   height: auto;
   max-height: none;
@@ -2052,8 +2008,8 @@ body.cockpit-mode #intel-hud.active {
   opacity: 0.72;
   visibility: visible;
 }
-body.cockpit-mode.mobile-shell #intel-hud .hud-top-left,
-body.cockpit-mode.mobile-shell #intel-hud .hud-bottom-left {
+body.cockpit-mode #intel-hud .hud-top-left,
+body.cockpit-mode #intel-hud .hud-bottom-left {
   left: clamp(18px, 3vw, 44px);
   transform: scale(0.78);
   transform-origin: left center;
@@ -2064,44 +2020,19 @@ body.cockpit-mode #intel-hud .hud-bottom-right {
   transform: scale(0.78);
   transform-origin: right center;
 }
-body.cockpit-mode.mobile-shell #intel-hud .hud-top-left,
+body.cockpit-mode #intel-hud .hud-top-left,
 body.cockpit-mode #intel-hud .hud-top-right {
   top: clamp(104px, 13vh, 138px);
 }
-body.cockpit-mode.mobile-shell #intel-hud .hud-bottom-left,
+body.cockpit-mode #intel-hud .hud-bottom-left,
 body.cockpit-mode #intel-hud .hud-bottom-right {
   bottom: clamp(84px, 11vh, 118px);
 }
-body.cockpit-mode.mobile-shell #intel-hud .hud-summary-wrap {
+body.cockpit-mode #intel-hud .hud-summary-wrap {
   max-width: min(34vw, 380px);
 }
-body.cockpit-mode.mobile-shell #intel-hud .hud-summary {
+body.cockpit-mode #intel-hud .hud-summary {
   font-size: 9px;
-}
-/* On desktop the left column (the HUD's top-left block, Data Layers under it
-   and the coordinates in the bottom-left corner) keeps the normal view's
-   place and size, so nothing on the left moves as a cockpit opens or closes.
-   The Omnibar layout's corner placement (omnibar-dock.css, hud-styles.css)
-   leaves the cockpit out, so its left half is repeated here from the same
-   corner properties (--hud-corner-*, omnibar-dock.css); the left stack's
-   layout pass then puts Data Layers under the block. */
-body.cockpit-mode:not(.mobile-shell):where(.has-omnibar.dock-has-voice *) {
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    .hud-top-left {
-    top: var(--hud-corner-top);
-  }
-  #intel-hud[data-hud-style][data-variant='tactical'] .hud-top-left {
-    top: var(--hud-corner-top-styled);
-  }
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    .hud-top-left
-    .hud-readout:has(> #hud-mode) {
-    display: none;
-  }
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    .hud-bottom-left {
-    bottom: var(--hud-corner-bottom);
-  }
 }
 body.cockpit-mode #intel-hud .hud-left-edge {
   left: 22px;
@@ -2128,7 +2059,7 @@ body.cockpit-mode #intel-hud .hud-right-edge {
   }
   body.cockpit-mode #left-panel-stack,
   body.cockpit-mode #intel-hud,
-  body.cockpit-mode .cockpit-context-window,
+  body.cockpit-mode .cockpit-context-window:not(.cockpit-orbital-readout),
   body.cockpit-mode .cockpit-signal-window {
     display: none !important;
   }

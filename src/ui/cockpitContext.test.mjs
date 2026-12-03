@@ -12,6 +12,8 @@ import {
   updateContext,
 } from './cockpitContext.js';
 import { fromDegrees } from '../geo/index.js';
+import { AWARENESS_RADIUS_M } from '../data/militaryAwarenessEngine.js';
+import { navigateContext } from './cockpitTrackingController.js';
 import { createContextState } from './cockpitContextState.js';
 import {
   dropCockpitSignal,
@@ -52,6 +54,7 @@ function fixture(t, snapshot = null) {
     services: {
       militaryAwarenessLayer: { getContextSnapshot: () => owner.snapshot },
       formatAwarenessLabel: (item) => item?.id ?? '—',
+      AWARENESS_RADIUS_M,
     },
     snapshot,
   };
@@ -171,9 +174,7 @@ test('a snapshot fills the card and keeps classes other code sets', async (t) =>
     '1 INPUT UNKNOWN · NOT AN ALL-CLEAR',
   );
   assert.equal(text('#cockpit-context-updated'), '12:34:56Z');
-  // Once as the card comes (it is the right column's instrument), once for
-  // the new snapshot.
-  assert.equal(layouts.length, 2);
+  assert.equal(layouts.length, 1);
 });
 
 test('when the tracked aircraft is the subject, the bearing points at the nearest contact', async (t) => {
@@ -278,23 +279,158 @@ test('a lost contact holds its readout behind the CONTACT LOST cue', async (t) =
   assert.equal($('#cockpit-context-next').disabled, true);
   assert.equal($('[data-context-cohort="flights"] strong').textContent, '12');
   // Layout reruns once on the way in, not every update.
+  assert.equal(layouts.length, 2);
+});
+
+test('an ordinary flight keeps the Contact card in standby without a snapshot', async (t) => {
+  const { $, text, owner, layouts } = fixture(t);
+  updateContext.call(owner, INFO, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').hidden, false);
+  assert.equal($('#cockpit-context').dataset.state, 'standby');
+  assert.equal($('#cockpit-context-next').disabled, true);
+
+  owner.snapshot = snapshot();
+  updateContext.call(owner, INFO, 0);
+  syncWeatherToggle.call(owner, true);
+  await nextTick();
+  assert.equal($('#cockpit-context').dataset.state, 'uncertain');
+  assert.equal($('#cockpit-context-next').disabled, false);
+
+  owner.snapshot = null;
+  updateContext.call(owner, INFO, 0);
+  updateContext.call(owner, INFO, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').hidden, false);
+  assert.equal($('#cockpit-context').dataset.state, 'standby');
+  assert.equal($('#cockpit-context-next').disabled, true);
+  assert.equal($('#cockpit-context-previous').disabled, true);
+  assert.equal($('[data-context-cohort="flights"]'), null);
+  assert.equal(
+    $('#cockpit-weather-toggle').getAttribute('aria-pressed'),
+    'true',
+  );
   assert.equal(layouts.length, 3);
 });
 
-test('without a snapshot the card stays hidden, and no standby row asks for Global Context', async (t) => {
-  const { $, owner } = fixture(t, snapshot());
-  const rows = withSignals(owner);
-  updateContext.call(owner, INFO, 0);
-  owner.snapshot = null;
-  updateContext.call(owner, INFO, 0);
+test('the military cockpit keeps its Contact card when the context snapshot is unavailable', async (t) => {
+  const { $, owner } = fixture(t);
+  const info = { ...INFO, layerId: 'military', icao24: 'm1' };
+  updateContext.call(owner, info, 0);
   await nextTick();
-  assert.equal($('#cockpit-context').hidden, true);
-  assert.equal(owner.presence.context, false);
+  assert.equal($('#cockpit-context').hidden, false);
+  assert.equal($('#cockpit-context').dataset.state, 'contact-standby');
   assert.equal(
-    owner.signalItems.some((item) => item.key === 'context-status'),
+    $('#cockpit-context-subject').textContent,
+    'Contact data unavailable',
+  );
+  assert.equal($('#cockpit-context-next').style.display, 'none');
+  assert.equal($('#cockpit-context-previous').style.display, 'none');
+  assert.equal($('[data-context-cohort="military"]'), null);
+  assert.ok($('#cockpit-weather-toggle'));
+
+  const next = $('#cockpit-context-next');
+  owner.snapshot = snapshot();
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context-next'), next);
+  assert.equal(next.style.display, '');
+  assert.equal(next.disabled, false);
+});
+
+test('Nearby airline rows drive explicit Next and Previous and a Live Signals summary', async (t) => {
+  const { $, text, owner, signals } = fixture(t);
+  let enabled = true;
+  let info = INFO;
+  let neighborAvailable = true;
+  owner.active = true;
+  owner.subjectKind = 'aircraft';
+  owner.readAircraftInfo = () => info;
+  owner._adoptTrackedEntity = () => true;
+  owner.services.isLayerEnabled = (id) => id === 'flights' && enabled;
+  const other = { icao24: 'other', callsign: 'DAL120', distance: 12_000 };
+  const original = {
+    icao24: INFO.icao24,
+    callsign: 'UAL140',
+    distance: 12_000,
+  };
+  const farther = { icao24: 'farther', callsign: 'DAL250', distance: 253_000 };
+  const furthest = {
+    icao24: 'furthest',
+    callsign: 'DAL260',
+    distance: 400_000,
+  };
+  const getNearby = t.mock.fn((_position, range) => [
+    original,
+    ...(neighborAvailable ? [other] : []),
+    ...(range === Infinity ? [farther, furthest] : []),
+  ]);
+  const trackById = t.mock.fn((id) => {
+    if (id === other.icao24 && !neighborAvailable) return false;
+    info = { ...INFO, icao24: id };
+    return true;
+  });
+  owner.services.flightsLayer = { getNearby, trackById };
+  updateContext.call(owner, info, 0);
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal(getNearby.mock.callCount(), 1);
+  assert.equal(getNearby.mock.calls[0].arguments[3].passengerOnly, true);
+  assert.equal($('[data-context-cohort="military"]'), null);
+  assert.equal($('#cockpit-context-uncertainty'), null);
+  assert.match(text('.cockpit-context-airlines'), /DAL120\s*12/);
+  assert.match(
+    text('.cockpit-context-airlines'),
+    /Beyond 250 km\s*DAL250\s*253\s*KM\s*DAL260/,
+  );
+  assert.ok(
+    signals.some(
+      ([key, , title]) =>
+        key === 'civilian-nearby' && title === 'Airline flights',
+    ),
+  );
+  assert.equal($('#cockpit-context-next').disabled, false);
+  assert.equal(navigateContext.call(owner, 1), false);
+  const row = $('.cockpit-context-airlines button');
+  assert.equal(row.dataset.cockpitFlightId, 'other');
+  const pickRow = () =>
+    navigateContext.call(owner, 1, {
+      origin: 'user',
+      flightId: row.dataset.cockpitFlightId,
+    });
+  neighborAvailable = false;
+  assert.equal(pickRow(), false);
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), false);
+  assert.equal(
+    trackById.mock.callCount(),
+    2,
+    'the layer refuses a target lost since the sample',
+  );
+
+  neighborAvailable = true;
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'not-listed' }),
     false,
   );
-  assert.equal(rows().includes('CONTEXT STANDBY'), false);
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'farther' }),
+    true,
+  );
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context-previous').disabled, false);
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), true);
+  assert.deepEqual(
+    trackById.mock.calls.map(({ arguments: args }) => args[0]),
+    ['other', 'other', 'farther', INFO.icao24],
+  );
+
+  enabled = false;
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').dataset.state, 'standby');
+  assert.equal($('.cockpit-context-airlines li'), null);
+  assert.equal($('#cockpit-context-next').disabled, true);
 });
 
 test('a feed that is off makes the card and Live Signals say the picture is partial', async (t) => {
@@ -335,6 +471,25 @@ test('a feed that is off makes the card and Live Signals say the picture is part
   });
 });
 
+test('without Contacts, a feed that is off adds a signal until it is back', async (t) => {
+  const { owner, signals } = fixture(t, null);
+  const dropped = [];
+  owner.dropCockpitSignal = (key) => dropped.push(key);
+  // Riding a military aircraft with Live Flights off.
+  owner.services.isLayerEnabled = (layerId) => layerId === 'military';
+  updateContext.call(owner, { ...INFO, layerId: 'military' }, 0);
+  assert.equal(signals.at(-2)[2], 'CONTEXT STANDBY');
+  assert.deepEqual(signals.at(-1), [
+    'feed-status',
+    'warning',
+    'FLIGHTS FEED OFF · PARTIAL PICTURE',
+    'NEARBY AIRCRAFT INCOMPLETE · NOT AN ALL-CLEAR',
+  ]);
+  owner.services.isLayerEnabled = () => true;
+  updateContext.call(owner, { ...INFO, layerId: 'military' }, 0);
+  assert.deepEqual(dropped, ['feed-status']);
+});
+
 /** The fixture's owner with the real Live Signals presenters. */
 function withSignals(owner) {
   const published = [];
@@ -348,226 +503,10 @@ function withSignals(owner) {
     dropContextSnapshotSignals,
     updateCockpitSignals,
   });
-  return () => (published.at(-1) ?? []).map((row) => row.title);
+  return () => published.at(-1).map((row) => row.title);
 }
 
-/** Replace the clock the nearby read is throttled by; returns a stepper. */
-function manualClock(t, startMs = 10_000) {
-  const original = performance.now;
-  let nowMs = startMs;
-  performance.now = () => nowMs;
-  t.after(() => {
-    performance.now = original;
-  });
-  return (ms) => {
-    nowMs += ms;
-  };
-}
-
-/** A ridden aircraft at 10,000 ft and what the flight layers hold near it. */
-const RIDDEN = { ...INFO, callsign: 'UAL123', altitudeM: 3048 };
-const OWN_POSITION = fromDegrees(RIDDEN.longitude, RIDDEN.latitude, 3048);
-
-/**
- * Flight layers as the cockpit's services hold them: `getNearby` answers
- * the rows given (the ridden aircraft among them, as the layer does) and
- * records each query.
- */
-function flightLayers({ flights = [], military = [], tracked = true } = {}) {
-  const queries = [];
-  const layer = (layerId, rows) => ({
-    getTrackedSubject: () =>
-      tracked && layerId === 'flights'
-        ? { layerId, id: RIDDEN.icao24, position: OWN_POSITION }
-        : null,
-    getNearby(center, range, maxCount, options) {
-      queries.push({ layerId, center, range, maxCount, options });
-      return rows;
-    },
-  });
-  return {
-    queries,
-    services: {
-      flightsLayer: layer('flights', flights),
-      militaryFlightsLayer: layer('military', military),
-    },
-  };
-}
-
-const NEARBY = [
-  // The ridden aircraft itself, as getNearby returns it.
-  {
-    id: 'UAL123',
-    icao24: 'abc123',
-    callsign: 'UAL123',
-    distance: 0,
-    aircraftClass: 'airliner',
-    altitudeM: 3048,
-  },
-  {
-    id: 'DAL55',
-    icao24: 'd00055',
-    callsign: 'DAL55',
-    distance: 12_400,
-    aircraftClass: 'widebody',
-    altitudeM: 3048 + 610,
-  },
-  {
-    id: 'N12345',
-    icao24: 'a00001',
-    callsign: null,
-    distance: 4_100,
-    aircraftClass: 'light',
-    altitudeM: 900,
-  },
-];
-
-test('without Contacts, Live Signals lists the nearby aircraft the flight layers hold, read-only', async (t) => {
-  manualClock(t);
-  const { owner } = fixture(t, null);
-  const rows = withSignals(owner);
-  const layers = flightLayers({
-    flights: NEARBY,
-    military: [
-      {
-        id: 'RCH9',
-        icao24: 'ae0009',
-        distance: 30_000,
-        type: 'C17',
-        altitudeFt: 25_000,
-      },
-    ],
-  });
-  Object.assign(owner.services, layers.services);
-  owner.services.isLayerEnabled = () => true;
-  owner.pushCockpitSignal('track', 'track', 'TRACK ACQUIRED', 'UAL123');
-  updateContext.call(owner, RIDDEN, 0);
-  assert.deepEqual(rows(), ['TRACK ACQUIRED', 'N12345', 'DAL55', 'RCH9']);
-  const [, light, widebody, military] = owner.signalItems;
-  // Distances and heights against ours (10,000 ft), as the HUD words them.
-  assert.equal(light.detail, 'LIGHT AIRCRAFT · 4.1\u00a0KM · -7000\u00a0FT');
-  assert.equal(widebody.detail, 'WIDEBODY · 12\u00a0KM · +2000\u00a0FT');
-  assert.equal(military.detail, 'C17 · 30\u00a0KM · +15000\u00a0FT');
-  assert.equal(military.tone, 'nearby military');
-  assert.ok(
-    owner.signalItems.every((item) => item.target === null),
-    'no row selects anything',
-  );
-  // Both layers are asked about 50 NM round the aircraft as drawn, hidden
-  // aircraft included; nothing else is asked.
-  assert.deepEqual(
-    layers.queries.map(({ layerId, range, options }) => [
-      layerId,
-      range,
-      options,
-    ]),
-    [
-      ['flights', 92_600, { includeHidden: true }],
-      ['military', 92_600, { includeHidden: true }],
-    ],
-  );
-  assert.equal(layers.queries[0].center === OWN_POSITION, true);
-});
-
-test('the nearby aircraft are read at most once a second, and published only when they change', async (t) => {
-  const advance = manualClock(t);
-  const { owner } = fixture(t, null);
-  withSignals(owner);
-  const layers = flightLayers({ flights: NEARBY });
-  Object.assign(owner.services, layers.services);
-  owner.services.isLayerEnabled = () => true;
-  const published = [];
-  owner.publishSignals = (rows) => published.push(rows);
-  updateContext.call(owner, RIDDEN, 0);
-  assert.equal(layers.queries.length, 2);
-  // The HUD updates every 250 ms; the layers are read once a second.
-  for (let step = 0; step < 3; step += 1) {
-    advance(250);
-    updateContext.call(owner, RIDDEN, 0);
-  }
-  assert.equal(layers.queries.length, 2, 'not read again within the second');
-  advance(250);
-  updateContext.call(owner, RIDDEN, 0);
-  assert.equal(layers.queries.length, 4, 'read again after a second');
-  assert.equal(published.length, 1, 'the same aircraft publish nothing new');
-});
-
-test('the ridden aircraft is measured from its reported position when the layer cannot say where it draws it', async (t) => {
-  manualClock(t);
-  const { owner } = fixture(t, null);
-  withSignals(owner);
-  const layers = flightLayers({ flights: NEARBY, tracked: false });
-  Object.assign(owner.services, layers.services);
-  owner.services.isLayerEnabled = () => true;
-  updateContext.call(owner, RIDDEN, 0);
-  const center = layers.queries[0].center;
-  assert.ok(Math.abs(center.x - OWN_POSITION.x) < 1e-3);
-  assert.ok(Math.abs(center.z - OWN_POSITION.z) < 1e-3);
-  assert.equal(
-    owner.signalItems.some((item) => item.title === 'UAL123'),
-    false,
-    'the ridden aircraft is left out',
-  );
-});
-
-test('a tracked military aircraft in both layers is never listed as its own neighbour', async (t) => {
-  manualClock(t);
-  const { owner } = fixture(t, null);
-  withSignals(owner);
-  // Riding it from Live Flights; Military Flights holds it too, at 0 km.
-  const layers = flightLayers({
-    flights: NEARBY,
-    military: [{ ...NEARBY[0], type: 'C17' }],
-  });
-  Object.assign(owner.services, layers.services);
-  owner.services.isLayerEnabled = () => true;
-  updateContext.call(owner, RIDDEN, 0);
-  assert.equal(
-    owner.signalItems.some((item) => item.key.endsWith(`:${RIDDEN.icao24}`)),
-    false,
-  );
-});
-
-test('with no flight layer loaded there are no aircraft rows, only what the session shows', async (t) => {
-  manualClock(t);
-  const { owner } = fixture(t, null);
-  const rows = withSignals(owner);
-  owner.services.isLayerEnabled = () => true;
-  owner.pushCockpitSignal('track', 'track', 'TRACK ACQUIRED', 'UAL123');
-  updateContext.call(owner, RIDDEN, 0);
-  assert.deepEqual(rows(), ['TRACK ACQUIRED']);
-  // Loaded but holding none (a layer that is off answers no rows).
-  Object.assign(owner.services, flightLayers().services);
-  owner.nearbyAircraftReadMs = -Infinity;
-  updateContext.call(owner, RIDDEN, 0);
-  assert.deepEqual(rows(), ['TRACK ACQUIRED']);
-  assert.equal(
-    owner.signalItems.some((item) => item.key.startsWith('aircraft:')),
-    false,
-  );
-});
-
-test('without Contacts, a feed that is off leads the rows until it is back', async (t) => {
-  const advance = manualClock(t);
-  const { owner } = fixture(t, null);
-  const rows = withSignals(owner);
-  Object.assign(owner.services, flightLayers({ flights: NEARBY }).services);
-  // Riding a military aircraft with Live Flights off.
-  owner.services.isLayerEnabled = (layerId) => layerId === 'military';
-  updateContext.call(owner, { ...RIDDEN, layerId: 'military' }, 0);
-  assert.equal(rows()[0], 'FLIGHTS FEED OFF · PARTIAL PICTURE');
-  assert.equal(
-    owner.signalItems[0].detail,
-    'NEARBY AIRCRAFT INCOMPLETE · NOT AN ALL-CLEAR',
-  );
-  owner.services.isLayerEnabled = () => true;
-  advance(1000);
-  updateContext.call(owner, { ...RIDDEN, layerId: 'military' }, 0);
-  assert.equal(rows().includes('FLIGHTS FEED OFF · PARTIAL PICTURE'), false);
-});
-
-test('Contacts going off clears its contact rows and reads the nearby aircraft at once', async (t) => {
-  manualClock(t);
+test('Contacts going off clears its contact rows and leaves standby', async (t) => {
   const { owner } = fixture(t, snapshot());
   const rows = withSignals(owner);
   owner.services.isLayerEnabled = () => true;
@@ -577,29 +516,34 @@ test('Contacts going off clears its contact rows and reads the nearby aircraft a
     'Contacts fills the rows',
   );
   assert.ok(owner.signalItems.some((item) => item.key === 'input-status'));
-  // A read just before Contacts went on does not hold the list back.
-  owner.nearbyAircraftReadMs = performance.now();
-  Object.assign(owner.services, flightLayers({ flights: NEARBY }).services);
+  // Both feeds stay on; only Contacts goes.
   owner.snapshot = null;
   updateContext.call(owner, INFO, 0);
-  assert.deepEqual(rows(), ['N12345', 'DAL55']);
-  assert.equal(
-    owner.signalItems.some(
-      (item) => item.key.startsWith('flight:') || item.key === 'input-status',
-    ),
-    false,
-  );
+  assert.deepEqual(rows(), ['CONTEXT STANDBY']);
+  updateContext.call(owner, INFO, 0);
+  assert.deepEqual(rows(), ['CONTEXT STANDBY'], 'standby holds still');
 });
 
-test('Contacts going off with a feed off keeps the feed row first', async (t) => {
-  manualClock(t);
+test('Contacts going off with a feed off keeps the feed row beside standby', async (t) => {
   const { owner } = fixture(t, snapshot());
   const rows = withSignals(owner);
   owner.services.isLayerEnabled = (layerId) => layerId !== 'military';
   updateContext.call(owner, INFO, 0);
   owner.snapshot = null;
   updateContext.call(owner, INFO, 0);
-  assert.deepEqual(rows(), ['MILITARY FEED OFF · PARTIAL PICTURE']);
+  assert.deepEqual(rows(), [
+    'MILITARY FEED OFF · PARTIAL PICTURE',
+    'CONTEXT STANDBY',
+  ]);
+});
+
+test('standby without Contacts keeps the rows the session already shows', async (t) => {
+  const { owner } = fixture(t, null);
+  const rows = withSignals(owner);
+  owner.services.isLayerEnabled = () => true;
+  owner.pushCockpitSignal('track', 'track', 'TRACK ACQUIRED', 'UAL123');
+  updateContext.call(owner, INFO, 0);
+  assert.deepEqual(rows(), ['CONTEXT STANDBY', 'TRACK ACQUIRED']);
 });
 
 test('the weather toggle renders its state and the action it offers', async (t) => {
@@ -675,4 +619,203 @@ test('collapsing the card publishes once per change', async (t) => {
     $('#cockpit-context-toggle').getAttribute('aria-expanded'),
     'false',
   );
+});
+
+function airlineOwner(t, positionsKm) {
+  const { $, owner } = fixture(t);
+  let info = { ...INFO, icao24: Object.keys(positionsKm)[0] };
+  owner.active = true;
+  owner.subjectKind = 'aircraft';
+  owner.readAircraftInfo = () => info;
+  owner._adoptTrackedEntity = () => true;
+  owner.services.isLayerEnabled = (id) => id === 'flights';
+  const getNearby = (_position, range, max) =>
+    Object.entries(positionsKm)
+      .filter(([id]) => id !== info.icao24)
+      .map(([id, x]) => ({
+        icao24: id,
+        callsign: id.toUpperCase(),
+        distance: Math.abs(x - positionsKm[info.icao24]) * 1000,
+      }))
+      .filter((row) => row.distance <= range)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, max);
+  const trackById = (id) => {
+    info = { ...INFO, icao24: id };
+    return true;
+  };
+  owner.services.flightsLayer = { getNearby, trackById };
+  const refresh = async () => {
+    updateContext.call(owner, info, 0);
+    await nextTick();
+  };
+  return { $, owner, refresh, current: () => info.icao24 };
+}
+
+test('voice Next with a class or layer filter keeps its filters in the airline state', async (t) => {
+  const { owner, refresh, current } = airlineOwner(t, { a: 0, b: 10 });
+  await refresh();
+  const asked = [];
+  owner.services.militaryAwarenessLayer = {
+    navigateNext: (options) => (asked.push(options), false),
+  };
+  const tracked = [];
+  const trackById = owner.services.flightsLayer.trackById;
+  owner.services.flightsLayer.trackById = (id, options) => (
+    tracked.push(options?.origin),
+    trackById(id)
+  );
+  navigateContext.call(owner, 1, { origin: 'voice', aircraftClass: 'heavy' });
+  navigateContext.call(owner, 1, { origin: 'voice', targetLayer: 'military' });
+  assert.equal(current(), 'a');
+  assert.deepEqual(
+    asked.map(({ aircraftClass, targetLayer }) => [aircraftClass, targetLayer]),
+    [
+      ['heavy', undefined],
+      [undefined, 'military'],
+    ],
+  );
+  assert.equal(navigateContext.call(owner, 1, { origin: 'voice' }), true);
+  assert.deepEqual(tracked, ['voice']);
+});
+
+test('airline Previous returns to an eligible prior flight beyond the nearby radius', async (t) => {
+  // a is isolated: b, e, f, g are 300+ km away. b sits in a cluster with e, f, g.
+  const { $, owner, refresh, current } = airlineOwner(t, {
+    a: 0,
+    b: 300,
+    e: 310,
+    f: 320,
+    g: 330,
+  });
+  await refresh();
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'b' }),
+    true,
+  );
+  assert.equal(current(), 'b');
+  await refresh();
+  // a is still loaded, eligible and the last history entry.
+  assert.deepEqual(owner.civilianContext.history, ['a']);
+  assert.equal(
+    $('#cockpit-context-previous').disabled,
+    false,
+    'Previous disabled although a is loaded and eligible',
+  );
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), true);
+});
+
+test('airline Next reaches an unvisited eligible flight beyond the five shown rows', async (t) => {
+  const { $, owner, refresh, current } = airlineOwner(t, {
+    f0: 0,
+    f1: 10,
+    f2: 20,
+    f3: 30,
+    f4: 40,
+    f5: 50,
+    f6: 60,
+    f7: 200,
+  });
+  await refresh();
+  for (const expected of ['f1', 'f2', 'f3', 'f4', 'f5', 'f6']) {
+    assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+    assert.equal(current(), expected);
+    await refresh();
+  }
+  // f7 is 140 km from f6: within 250 km, eligible and unvisited.
+  assert.equal(
+    $('#cockpit-context-next').disabled,
+    false,
+    'Next disabled with f7 unvisited within 250 km',
+  );
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'f7');
+});
+
+test('voice Next and Previous step through airline flights as the buttons do', async (t) => {
+  const { owner, refresh, current } = airlineOwner(t, { a: 0, b: 10 });
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'voice' }), true);
+  assert.equal(current(), 'b');
+  await refresh();
+  assert.equal(navigateContext.call(owner, -1, { origin: 'voice' }), true);
+  assert.equal(current(), 'a');
+});
+
+test('a military aircraft ridden from Live Flights shows contact standby, not airline flights', async (t) => {
+  const { $, owner } = fixture(t);
+  owner.services.isLayerEnabled = (id) => id === 'flights';
+  owner.services.isMilitaryIcao = (id) => id === 'm1';
+  owner.services.flightsLayer = { getNearby: () => [] };
+  updateContext.call(owner, { ...INFO, layerId: 'flights', icao24: 'm1' }, 0);
+  await nextTick();
+  assert.equal($('#cockpit-context').dataset.state, 'contact-standby');
+});
+
+test('sparse airline Next reaches the unvisited flight at 700 km', async (t) => {
+  const { owner, refresh, current } = airlineOwner(t, {
+    a: 0,
+    b: 100,
+    c: 200,
+    d: 300,
+    e: 700,
+  });
+  await refresh();
+  for (let i = 0; i < 4; i += 1) {
+    navigateContext.call(owner, 1, { origin: 'user' });
+    await refresh();
+  }
+  assert.equal(current(), 'e');
+});
+
+test('airline Previous reaches an earlier visit when the last one left the feed', async (t) => {
+  const positions = { a: 0, b: 10, c: 20 };
+  const { $, owner, refresh, current } = airlineOwner(t, positions);
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'b');
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'c');
+  await refresh();
+  assert.deepEqual(owner.civilianContext.history, ['a', 'b']);
+  // b leaves the loaded catalogue; a stays loaded and eligible.
+  delete positions.b;
+  owner.civilianContext.checkedAt = -Infinity;
+  await refresh();
+  assert.ok(owner.civilianContext.eligible.has('a'), 'a is eligible');
+  assert.equal(
+    $('#cockpit-context-previous').disabled,
+    false,
+    'Previous disabled although visited flight a is loaded and eligible',
+  );
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), true);
+  assert.equal(current(), 'a');
+  assert.deepEqual(owner.civilianContext.history, []);
+});
+
+test('airline Previous never offers the flight being ridden', async (t) => {
+  const positions = { a: 0, b: 10, c: 20 };
+  const { $, owner, refresh, current } = airlineOwner(t, positions);
+  const nearby = owner.services.flightsLayer.getNearby;
+  owner.services.flightsLayer.getNearby = (...args) => [
+    { icao24: current(), callsign: current().toUpperCase(), distance: 0 },
+    ...nearby(...args),
+  ];
+  await refresh();
+  assert.equal(navigateContext.call(owner, 1, { origin: 'user' }), true);
+  assert.equal(current(), 'b');
+  await refresh();
+  assert.equal(
+    navigateContext.call(owner, 1, { origin: 'user', flightId: 'a' }),
+    true,
+  );
+  assert.equal(current(), 'a');
+  await refresh();
+  delete positions.b;
+  owner.civilianContext.checkedAt = -Infinity;
+  await refresh();
+  assert.equal($('#cockpit-context-previous').disabled, true);
+  assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), false);
+  assert.equal(current(), 'a');
 });

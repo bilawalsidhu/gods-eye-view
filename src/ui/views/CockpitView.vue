@@ -38,13 +38,6 @@ const active = computed(() => Boolean(presence.value?.active));
 const bridge = computed(() => presence.value?.subjectKind === 'vessel');
 // A satellite subject keeps only its orbital HUD over the nadir picture.
 const orbital = computed(() => presence.value?.subjectKind === 'satellite');
-// The right column: Display/Radio, the briefing card, then the view's
-// instrument (the radar, the orbital card, the Contact card) in its box
-// under the card, or on the card's instrument page in a short window.
-const instrumentInCard = computed(() => presence.value?.instrumentInCard === true);
-const instrumentTarget = computed(() =>
-  instrumentInCard.value ? '#cockpit-brief-instrument' : '#cockpit-instrument-slot',
-);
 // An application provider's subject (src/cockpitSubjectProviders.js): a
 // window view whose readouts, labels and texts the provider words.
 const generic = computed(() => presence.value?.subjectGeneric === true);
@@ -139,11 +132,11 @@ const tickStyle = (tick) =>
 
 <template>
   <!-- Aircraft first-person view, a vessel's bridge or a satellite's nadir view. It can be entered from the visible view switcher. -->
-  <section id="cockpit-hud" :aria-label="hudLabel" :hidden="!active" :data-subject="subject" :data-generic="generic ? '' : undefined" :data-instrument-in-card="instrumentInCard ? '' : undefined" :data-progress="generic && hud.progress ? '' : undefined" :style="utilityStyle" v-class-toggle="{ 'signals-active': active, 'context-active': Boolean(presence?.context) }" :data-layer="orbital ? 'satellites' : hud.layer ?? undefined">
+  <section id="cockpit-hud" :aria-label="hudLabel" :hidden="!active" :data-subject="subject" :data-generic="generic ? '' : undefined" :data-progress="generic && hud.progress ? '' : undefined" :style="utilityStyle" v-class-toggle="{ 'signals-active': active, 'context-active': Boolean(presence?.context) }" :data-layer="orbital ? 'satellites' : hud.layer ?? undefined">
     <!-- A provider's view may darken the picture (a veil), the HUD above it. -->
     <div v-if="generic && hud.veil" class="cockpit-veil" :class="{ streaks: hud.veil.streaks }" :style="veilStyle" aria-hidden="true"></div>
     <!-- In orbit the picture keeps only the nadir reticle, readout and zoom. -->
-    <CockpitOrbital v-if="orbital" :instrument-to="instrumentTarget" />
+    <CockpitOrbital v-if="orbital" />
     <div v-if="!orbital" class="cockpit-visor-shell" aria-hidden="true">
       <!-- A ship's bridge keeps no roll arc or pitch ladder. -->
       <div v-if="!bridge && !generic" class="cockpit-roll-arc">
@@ -272,17 +265,11 @@ const tickStyle = (tick) =>
       </dl>
     </div>
     <CockpitProgress v-if="generic && hud.progress" :progress="hud.progress" />
-    <!-- The right column under Display/Radio: the briefing card, then the instrument's box. -->
-    <div class="cockpit-column">
-      <CockpitBriefing />
-      <div id="cockpit-instrument-slot" class="cockpit-instrument-slot">
-        <Teleport defer to="#cockpit-brief-instrument" :disabled="!instrumentInCard">
-          <CockpitContext />
-          <div v-if="bridge" class="cockpit-radar-console">
-            <CockpitRadar />
-          </div>
-        </Teleport>
-      </div>
+    <CockpitContext />
+    <CockpitBriefing />
+    <!-- The bridge radar's console: bottom right, below the briefing card. -->
+    <div v-if="bridge" class="cockpit-radar-console">
+      <CockpitRadar />
     </div>
     <CockpitUtilityControls />
     <div class="cockpit-help"><bdi>{{ t('ESC EXIT') }}</bdi><template v-if="looks"> <span>·</span> <bdi>{{ t('ARROWS LOOK') }}</bdi> <span>·</span> <bdi>{{ t('HOME RESET') }}</bdi></template><template v-if="orbital"> <span>·</span> <bdi>{{ t('+/− ZOOM') }}</bdi> <span>·</span> <template v-if="stationView"><bdi>{{ t('ARROWS LOOK') }}</bdi> <span>·</span> <bdi>{{ t('HOME RESET') }}</bdi></template><template v-else><bdi>{{ t('ARROWS TILT') }}</bdi> <span>·</span> <bdi>{{ t('HOME NADIR') }}</bdi></template></template></div>
