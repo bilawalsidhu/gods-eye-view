@@ -796,6 +796,10 @@ server adapters without importing search composition.
 not a query validator: spatial bounds, timeouts and other policy remain in the
 server sanitizer. Existing server imports keep their compatibility exports.
 
+`./sources/osm-features` exports the browser client for `/api/osm/features`;
+`./sources/osm-feature-query` exports that route's query compiler, limits and
+answer summary, with no Node dependency, for a server that has its own route.
+
 Runtime formatting discovers tracked and new non-ignored `.js`, `.mjs` and `.cjs`
 files under the configured owned roots. Tests retain explicit adoption. Git and
 Prettier exclusions keep local/generated data out; resolved paths are validated
