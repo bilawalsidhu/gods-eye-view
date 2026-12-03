@@ -38,13 +38,6 @@ jobs:
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
     steps:
-      # A version per run keeps Windows' "Apps & features" entry and the
-      # installer's own file name on the update path instead of reporting the
-      # same version every time.
-      - name: Compute the version
-        shell: pwsh
-        run: '"GEV_DESKTOP_VERSION=1.0.${{ github.run_number }}" >> $env:GITHUB_ENV'
-
       - name: Check out source
         uses: actions/checkout@v4
         with:
@@ -150,8 +143,15 @@ jobs:
           # two uploads never points the updater at a missing file.
           $feed = 'desktop/release/latest.yml'
           if (-not (Test-Path $feed)) { throw 'no latest.yml was produced for the updater' }
+          # The build stamps its version from the clock (`desktop/buildVersion.mjs`)
+          # and writes it here; reading that file keeps the notes and the
+          # installer on one value, and no local build can pick a number that
+          # outranks the feed.
+          $versionFile = 'desktop/release/version.txt'
+          if (-not (Test-Path $versionFile)) { throw 'the build wrote no version.txt' }
+          $version = (Get-Content $versionFile -Raw).Trim()
           Copy-Item $installer.FullName gods-eye-view-windows-setup.exe
-          $notes = "Built from $env:GITHUB_SHA ($env:GEV_DESKTOP_VERSION) on $env:GITHUB_REF_NAME."
+          $notes = "Built from $env:GITHUB_SHA ($version) on $env:GITHUB_REF_NAME."
           gh release view desktop-latest 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create desktop-latest --title "God's Eye View — Windows" --notes $notes

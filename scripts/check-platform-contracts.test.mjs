@@ -133,11 +133,47 @@ test('an iOS marketing version drift is caught', () => {
   assert.ok(failed(evaluatePlatformContracts(files), 'ios.version'));
 });
 
-test('an invalid desktop version is caught', () => {
+test('a version scheme that drops the day field is caught', () => {
   const files = mutate(
-    'desktop/package.json',
-    '"version": "1.0.0"',
-    '"version": "next"',
+    'desktop/buildVersion.mjs',
+    'return `1.${days}.${minutes}`;',
+    'return `1.0.${minutes}`;',
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'desktop.version'));
+});
+
+test('a workflow that picks its own desktop version is caught', () => {
+  const files = mutate(
+    '.github/workflows/windows-installer.yml',
+    "$versionFile = 'desktop/release/version.txt'",
+    "$versionFile = 'desktop/release/version.txt'\n          $env:GEV_DESKTOP_VERSION = '1.0.${{ github.run_number }}'",
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'desktop.version'));
+});
+
+test('a release that stops reading the stamped version is caught', () => {
+  const files = mutate(
+    '.github/workflows/windows-installer.yml',
+    '$version = (Get-Content $versionFile -Raw).Trim()',
+    "$version = '1.0.0'",
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'desktop.version'));
+});
+
+test('a build clock that moves its epoch is caught', () => {
+  const files = mutate(
+    'desktop/buildVersion.mjs',
+    'export const DESKTOP_VERSION_EPOCH = Date.UTC(2026, 0, 1);',
+    'export const DESKTOP_VERSION_EPOCH = Date.UTC(2025, 0, 1);',
+  );
+  assert.ok(failed(evaluatePlatformContracts(files), 'desktop.version'));
+});
+
+test('an installer that stops stamping the clock version is caught', () => {
+  const files = mutate(
+    'desktop/build-installer.mjs',
+    '`--config.extraMetadata.version=${version}`',
+    '`--config.productName=Gods Eye View`',
   );
   assert.ok(failed(evaluatePlatformContracts(files), 'desktop.version'));
 });

@@ -263,6 +263,11 @@ npm install
 npm run desktop:installer     # -> desktop/release/God's Eye View Setup <version>.exe
 ```
 
+The version is stamped from the build clock, not chosen: `1.<days since
+2026-01-01 UTC>.<minutes into that day>`, so a local build is older than every
+build made after it and can never sit above the CI feed. Two builds inside the
+same minute share a version.
+
 `--skip-build` reuses the current `dist/`, and `npm run unpacked` inside
 `desktop/` produces `desktop/release/win-unpacked` without an installer.
 `CESIUM_ION_TOKEN` and `GOOGLE_MAPS_API_KEY` in the environment are inlined
