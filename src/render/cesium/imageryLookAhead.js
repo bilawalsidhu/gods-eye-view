@@ -60,11 +60,25 @@ const MOTION_MAX_AGE_MS = 2 * ORBITAL_PREFETCH_INTERVAL_MS;
 const toRadians = (deg) => (deg * Math.PI) / 180;
 const toDegrees = (rad) => (rad * 180) / Math.PI;
 
+function preloadAllowed(provider) {
+  let host;
+  try {
+    host = new URL(provider.url).hostname;
+  } catch {
+    return true;
+  }
+  return (
+    host !== 'tile.openstreetmap.org' &&
+    !host.endsWith('.tile.openstreetmap.org')
+  );
+}
+
 /**
- * The provider of the lowest shown imagery layer, the base map the globe
- * drapes, when it can be asked for a tile; else null.
+ * The lowest shown imagery layer when its provider supports tile requests
+ * and permits loading ahead. The public OpenStreetMap tile server only
+ * permits requests for tiles being viewed.
  */
-export function baseImageryProvider(viewer) {
+export function baseImageryLayer(viewer) {
   const layers = viewer.imageryLayers ?? viewer.scene?.imageryLayers;
   const count = Number.isInteger(layers?.length) ? layers.length : 0;
   for (let i = 0; i < count; i += 1) {
@@ -73,9 +87,10 @@ export function baseImageryProvider(viewer) {
     const provider = layer.imageryProvider;
     if (
       typeof provider?.requestImage === 'function' &&
-      typeof provider.tilingScheme?.positionToTileXY === 'function'
+      typeof provider.tilingScheme?.positionToTileXY === 'function' &&
+      preloadAllowed(provider)
     )
-      return provider;
+      return layer;
     return null;
   }
   return null;
@@ -108,11 +123,12 @@ export function baseImageryLevel(
 }
 
 /**
- * Ask `ask(request)` for a tile at the lowest priority: Cesium's scheduler
- * declines it while its server's slots are taken (shared with the globe's
- * own tile requests, throttleByServer) or the scheduler is full, and as the
- * lowest priority it is the first dropped from its queue, never a tile the
- * screen asked for.
+ * Ask for a tile at the lowest priority. Cesium declines the request when
+ * its server's slots are taken (visible tiles hold slots too) or the scheduler
+ * is full. A queued pre-load is the first dropped for higher-priority work.
+ * RequestScheduler.update() starts it when there is room or cancels it
+ * when its server has no slot. The caller can ask again after a decline,
+ * a drop or a cancellation.
  * @param {(request: object) => Promise<any>|undefined} ask
  * @param {number} type Cesium `RequestType`.
  * @returns {{request: object, promise: Promise<any>}|undefined|null} The
@@ -273,7 +289,7 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
       lastAskMs = nowMs;
       const globe = scene?.globe;
       if (!globe || globe.show === false) return 0;
-      const base = baseImageryProvider(viewer);
+      const base = baseImageryLayer(viewer)?.imageryProvider;
       if (!base) return 0;
       // Another base map: its tiles have not been asked for. A fresh set,
       // so a late failure from the old map's requests cannot drop a tile

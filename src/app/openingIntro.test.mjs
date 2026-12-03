@@ -11,6 +11,7 @@ import {
   openingWanted,
   playOpeningIntro,
 } from './openingIntro.js';
+import { bindRenderer } from '../render/rendererOf.js';
 import { APPROACH } from '../globeFlight.js';
 
 const LENS = { fovy: Math.PI / 4, viewportHeight: 800 };
@@ -148,6 +149,7 @@ function stage({
   height = 800,
   fovy = Math.PI / 4,
   planet = null,
+  ground,
 } = {}) {
   const window = new Window({ width, height });
   const doc = window.document;
@@ -184,11 +186,18 @@ function stage({
   window.matchMedia = () => ({ matches: false });
   const views = [];
   const preloads = [];
+  const preloadOptions = [];
+  const viewer = {};
+  if (ground !== undefined)
+    bindRenderer(viewer, { query: { sampleHeightNow: () => ground } });
   const commandListeners = new Set();
   let current = { ...target, fovy };
   const camera = {
     pose: () => ({ ...current }),
-    preloadView: (view) => preloads.push(view),
+    preloadView: (view, options) => {
+      preloads.push(view);
+      preloadOptions.push(options);
+    },
     rawMove(pose) {
       current = { ...pose, fovy };
     },
@@ -207,13 +216,14 @@ function stage({
     screen,
     views,
     preloads,
+    preloadOptions,
     camera,
     commandListeners,
     doc,
     current: () => current,
     play: () =>
       playOpeningIntro({
-        viewer: {},
+        viewer,
         loadingScreen: screen,
         win: window,
         camera,
@@ -288,6 +298,25 @@ test('the start view loads while the globe turns there, until the opening ends',
     else s.otherMove();
     await opening.done;
     assert.deepEqual(s.preloads.slice(1), [null], end);
+  }
+});
+
+test("the start view's ground height goes with its pre-load", async () => {
+  const target = {
+    lon: -68.15,
+    lat: -16.5,
+    height: 4500,
+    heading: 0,
+    pitch: -Math.PI / 6,
+  };
+  for (const ground of [3640, 5000]) {
+    const s = stage({ target, ground });
+    const opening = s.play();
+    opening.cancel();
+    await opening.done;
+    assert.deepEqual(s.preloadOptions[0], {
+      groundHeightM: ground === 3640 ? 3640 : undefined,
+    });
   }
 });
 

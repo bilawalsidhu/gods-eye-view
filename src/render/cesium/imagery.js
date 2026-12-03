@@ -292,8 +292,11 @@ export function hookProvider(provider, spec, ctx) {
   const limit =
     spec.maxConcurrentRequests > 0 ? spec.maxConcurrentRequests : Infinity;
   let inFlight = 0;
-  async function fetchVia(tile, controller = new AbortController()) {
-    const url = xyzTileUrl(spec, provider.tilingScheme, tile);
+  async function fetchVia(
+    tile,
+    controller = new AbortController(),
+    url = xyzTileUrl(spec, provider.tilingScheme, tile),
+  ) {
     ctx.signals.add(controller);
     try {
       for (;;) {
@@ -333,16 +336,18 @@ export function hookProvider(provider, spec, ctx) {
   }
 
   /**
-   * A throttled request (a pre-load's or look-ahead's; Cesium's own imagery
-   * requests are not throttled) waits in Cesium's scheduler as Cesium's own
-   * fetches do: it starts when the server has a slot, and cancelling it
-   * aborts the fetch. Undefined when the scheduler declines it.
+   * A scheduled fetch holds a slot on its server. The globe's unthrottled
+   * requests start immediately. A pre-load or look-ahead can be declined
+   * when the server or scheduler is full. Queued requests start on a later
+   * RequestScheduler.update() with room, or are cancelled. Cancellation
+   * aborts the fetch. Returns undefined when declined.
    */
   function scheduled(tile, request) {
     const controller = new AbortController();
     request.url = xyzTileUrl(spec, provider.tilingScheme, tile);
-    request.requestFunction = () => fetchVia(tile, controller);
+    request.requestFunction = () => fetchVia(tile, controller, request.url);
     request.cancelFunction = () => controller.abort();
+    if (!request.throttle) request.throttleByServer = false;
     return Cesium.RequestScheduler.request(request);
   }
 
@@ -360,7 +365,7 @@ export function hookProvider(provider, spec, ctx) {
         waitsOnBudget = false;
         const started = !spec.fetchTile
           ? guarded(ask)
-          : request?.throttle
+          : request
             ? scheduled(tile, request)
             : fetchVia(tile);
         if (!started) {

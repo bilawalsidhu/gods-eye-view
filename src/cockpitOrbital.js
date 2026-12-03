@@ -673,7 +673,8 @@ const MAX_TERRAIN_LEVEL = 30;
  * The terrain level Cesium refines to under a view where a CSS pixel
  * covers `metresPerPixel`: the first whose geometric error
  * (`terrainLevelErrorM`, the provider's getLevelMaximumGeometricError)
- * spans no more than `maximumScreenSpaceError` pixels.
+ * spans no more than `maximumScreenSpaceError` pixels (QuadtreePrimitive's
+ * screenSpaceError divides the error by the ground a pixel covers).
  */
 export function terrainLevelForView(
   terrainLevelErrorM,
@@ -692,10 +693,9 @@ export function terrainLevelForView(
 
 /**
  * The imagery level Cesium draws under the view, and so the one to pre-load.
- * Cesium refines the terrain tile under the view while its geometric error
- * spans more than `maximumScreenSpaceError` pixels (QuadtreePrimitive's
- * screenSpaceError: error over the ground a pixel covers), then drapes the
- * imagery level whose texel spacing is nearest that error (ImageryLayer's
+ * Cesium refines the terrain under the view to `terrainLevelForView`, then
+ * drapes the imagery level whose texel spacing is nearest that level's
+ * geometric error (ImageryLayer's
  * getLevelWithMaximumTexelSpacing, rounded): about one to two screen pixels
  * per texel, not one. Fog, which below 800 km can only coarsen the choice,
  * is left out. Clamped to the provider's levels; null without a usable input.

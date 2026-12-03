@@ -207,16 +207,11 @@ export function cameraFlightActive(camera) {
  * spec), seen through a copy of `frustum`. Sets the scene's private
  * `preloadFlightCamera` and `preloadFlightCullingVolume`, from which 3D
  * tilesets request tiles each frame while the camera's `canPreloadFlight()` holds.
- * @param {object} scene
- * @param {object} frustum
- * @param {object} view
- * @returns {object|null} The pre-load camera, now at `view`; null when the
- *   scene has none.
+ * @returns {object} The pre-load camera, now at `view`.
  */
 export function aimFlightPreload(scene, frustum, view) {
-  const preload = scene?.preloadFlightCamera;
-  if (typeof preload?.setView !== 'function') return null;
-  if (typeof frustum?.clone === 'function') frustum.clone(preload.frustum);
+  const preload = scene.preloadFlightCamera;
+  frustum.clone(preload.frustum);
   preload.setView(view);
   scene.preloadFlightCullingVolume = preload.frustum.computeCullingVolume(
     preload.positionWC,
@@ -242,7 +237,7 @@ export function holdFlightPreload(camera, allowed) {
   };
   camera.canPreloadFlight = check;
   return () => {
-    if (camera.canPreloadFlight === check) delete camera.canPreloadFlight;
+    delete camera.canPreloadFlight;
   };
 }
 

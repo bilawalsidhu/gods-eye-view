@@ -14,8 +14,9 @@ import { aimFlightPreload, holdFlightPreload } from './internals.js';
 import {
   askLowest,
   baseImageryLevel,
-  baseImageryProvider,
+  baseImageryLayer,
 } from './imageryLookAhead.js';
+import { pickRayAt } from './common.js';
 import { toDestination, toOrientation } from './camera.js';
 import { terrainLevelForView } from '../../cockpitOrbital.js';
 
@@ -31,72 +32,49 @@ export const PRELOAD_NEAR_TILES = 8;
 /** Declined tiles are asked again at most this often, ms. */
 const ASK_INTERVAL_MS = 250;
 
-/** Rays cast across the frame in fractions of its half width and height, centre first. */
-const SPREAD = (() => {
-  const steps = [-1, -0.5, 0, 0.5, 1];
-  const out = [];
-  for (const across of steps) for (const up of steps) out.push({ across, up });
-  return out.sort(
-    (a, b) => a.across ** 2 + a.up ** 2 - (b.across ** 2 + b.up ** 2),
-  );
-})();
+/** Rays cast across the frame, in fractions of its half width and height. */
+const SPREAD = [-1, -0.5, 0, 0.5, 1].flatMap((across) =>
+  [-1, -0.5, 0, 0.5, 1].map((up) => ({ across, up })),
+);
 
 const toDegrees = Cesium.Math.toDegrees;
 
 /**
- * Where the view at `eye` meets the ground, the ellipsoid raised by
- * `groundHeightM` (while the eye is above it): the points its rays
- * across the frame (`SPREAD`) reach, centre first, those into the sky
- * left out, and the ground one CSS pixel covers at the centre and,
- * when nearer the eye, at the frame's bottom edge (`near`). A centre ray
- * into the sky takes the point below the eye.
+ * Where the view at `eye` meets the ellipsoid raised by `groundHeightM`.
+ * - `points` holds the frame's ground hits, centre first. A centre ray
+ *   into the sky uses the point below the eye. Other sky rays are omitted.
+ * - `metresPerPixel` measures the ground one CSS pixel covers at the centre.
+ * - `near` anchors the nearest tiles at the bottom edge. Their scale uses
+ *   the eye's height above ground. Without a nearer edge, `near` is null.
+ * @param {object} scene Cesium Scene, for its canvas.
  * @param {object} eye A Cesium camera placed at the view.
- * @param {number} heightPx The canvas's height, CSS pixels.
  * @param {number} [groundHeightM] The ground's height there, metres.
  * @returns {{points: Array<{lat: number, lon: number}>,
  *   metresPerPixel: number,
  *   near: {lat: number, lon: number, metresPerPixel: number}|null}|null}
  */
-export function viewGround(eye, heightPx, groundHeightM = 0) {
+export function viewGround(scene, eye, groundHeightM = 0) {
   const fovy = eye.frustum?.fovy;
-  if (!(fovy > 0) || !(heightPx > 0)) return null;
+  const widthPx = scene.canvas?.clientWidth;
+  const heightPx = scene.canvas?.clientHeight;
+  if (!(fovy > 0 && widthPx > 0 && heightPx > 0)) return null;
   const wgs84 = Cesium.Ellipsoid.WGS84;
   const position = eye.positionWC;
-  const eyeHeightM = wgs84.cartesianToCartographic(position)?.height;
-  const lift =
-    Number.isFinite(groundHeightM) && eyeHeightM > groundHeightM
-      ? groundHeightM
-      : 0;
+  const lift = Number.isFinite(groundHeightM) ? groundHeightM : 0;
+  const aboveGroundM = wgs84.cartesianToCartographic(position)?.height - lift;
   const { radii } = wgs84;
   const ground = lift
     ? new Cesium.Ellipsoid(radii.x + lift, radii.y + lift, radii.z + lift)
     : wgs84;
-  const tanUp = Math.tan(fovy / 2);
-  const tanAcross = tanUp * (eye.frustum.aspectRatio || 1);
-  const scratch = new Cesium.Cartesian3();
   /** Where the ray through the frame at (across, up) meets the ground, and how far. */
   const cast = (across, up) => {
-    const direction = Cesium.Cartesian3.clone(
-      eye.directionWC,
-      new Cesium.Cartesian3(),
+    const ray = pickRayAt(
+      scene,
+      eye,
+      ((1 + across) * widthPx) / 2,
+      ((1 - up) * heightPx) / 2,
     );
-    Cesium.Cartesian3.add(
-      direction,
-      Cesium.Cartesian3.multiplyByScalar(
-        eye.rightWC,
-        across * tanAcross,
-        scratch,
-      ),
-      direction,
-    );
-    Cesium.Cartesian3.add(
-      direction,
-      Cesium.Cartesian3.multiplyByScalar(eye.upWC, up * tanUp, scratch),
-      direction,
-    );
-    Cesium.Cartesian3.normalize(direction, direction);
-    const ray = new Cesium.Ray(position, direction);
-    const hit = Cesium.IntersectionTests.rayEllipsoid(ray, ground);
+    const hit = ray && Cesium.IntersectionTests.rayEllipsoid(ray, ground);
     if (!(hit?.start > 0)) return null;
     return {
       at: Cesium.Ray.getPoint(ray, hit.start, new Cesium.Cartesian3()),
@@ -117,7 +95,7 @@ export function viewGround(eye, heightPx, groundHeightM = 0) {
   const centrePoint = centre && lonLat(centre);
   if (!centrePoint || !(distanceM > 0)) return null;
   const points = [centrePoint];
-  const perPixel = (d) => (2 * d * tanUp) / heightPx;
+  const perPixel = (d) => (2 * d * Math.tan(fovy / 2)) / heightPx;
   let near = null;
   for (const { across, up } of SPREAD) {
     if (!across && !up) continue;
@@ -125,8 +103,13 @@ export function viewGround(eye, heightPx, groundHeightM = 0) {
     const point = hit && lonLat(hit.at);
     if (!point) continue;
     points.push(point);
-    if (across === 0 && up === -1 && hit.distanceM < distanceM)
-      near = { ...point, metresPerPixel: perPixel(hit.distanceM) };
+    if (
+      across === 0 &&
+      up === -1 &&
+      aboveGroundM > 0 &&
+      aboveGroundM < distanceM
+    )
+      near = { ...point, metresPerPixel: perPixel(aboveGroundM) };
   }
   return { points, metresPerPixel: perPixel(distanceM), near };
 }
@@ -183,7 +166,7 @@ function tilesInView(
       const key = `${level}/${x}/${y}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const tile = { x, y, level, key };
+      const tile = { x, y, level };
       if (keep && !keep(tile)) continue;
       tiles.push({ tile, d: dx * dx + dy * dy });
     }
@@ -194,33 +177,15 @@ function tilesInView(
 }
 
 /**
- * Whether `provider`'s tiles may be loaded ahead: not the public
- * OpenStreetMap tile server's, whose usage policy forbids loading what is
- * not being viewed.
- */
-function preloadAllowed(provider) {
-  let host;
-  try {
-    host = new URL(provider.url).hostname;
-  } catch {
-    return true;
-  }
-  return (
-    host !== 'tile.openstreetmap.org' &&
-    !host.endsWith('.tile.openstreetmap.org')
-  );
-}
-
-/**
  * `tiles` as `terrain` has them: each one it says it lacks replaced by its
  * nearest ancestor it does not, repeats dropped, order kept.
  */
-function availableTiles(terrain, tiles) {
-  if (typeof terrain.getTileDataAvailable !== 'function') return tiles;
-  const seen = new Set();
+function availableTiles(terrain, tiles, seen = new Set()) {
+  const has = (x, y, level) =>
+    terrain.getTileDataAvailable?.(x, y, level) !== false;
   const out = [];
   for (let { x, y, level } of tiles) {
-    while (level >= 0 && terrain.getTileDataAvailable(x, y, level) === false) {
+    while (level >= 0 && !has(x, y, level)) {
       x >>= 1;
       y >>= 1;
       level -= 1;
@@ -229,7 +194,7 @@ function availableTiles(terrain, tiles) {
     const key = `${level}/${x}/${y}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ x, y, level, key });
+    out.push({ x, y, level });
   }
   return out;
 }
@@ -255,7 +220,7 @@ export function createViewPreload(
 
   const terrainOf = () => scene.terrainProvider;
   const sources = [
-    { current: () => baseImageryProvider({ scene }), build: imagerySource },
+    { current: () => baseImageryLayer({ scene }), build: imagerySource },
     { current: terrainOf, build: terrainSource },
   ];
 
@@ -275,15 +240,20 @@ export function createViewPreload(
     stopSurface();
   }
 
-  function imagerySource(provider, ground) {
+  function imagerySource(layer, ground) {
+    const provider = layer?.imageryProvider;
     const tiles = [];
-    if (provider && preloadAllowed(provider)) {
+    if (provider) {
       const scheme = provider.tilingScheme;
+      const shown = Cesium.Rectangle.intersection(
+        provider.rectangle ?? Cesium.Rectangle.MAX_VALUE,
+        layer.rectangle ?? Cesium.Rectangle.MAX_VALUE,
+      );
       const keep = ({ x, y, level }) =>
-        !provider.rectangle ||
+        shown !== undefined &&
         Cesium.Rectangle.intersection(
           scheme.tileXYToRectangle(x, y, level),
-          provider.rectangle,
+          shown,
         ) !== undefined;
       const levelAt = (metresPerPixel, latitudeDeg) =>
         baseImageryLevel(provider, scene.globe, terrainOf(), {
@@ -324,7 +294,7 @@ export function createViewPreload(
       }
     }
     return {
-      provider,
+      from: layer,
       type: Cesium.RequestType.IMAGERY,
       tiles,
       ask: ({ x, y, level }, request) =>
@@ -345,25 +315,23 @@ export function createViewPreload(
         ground.metresPerPixel,
         scene.globe?.maximumScreenSpaceError,
       );
-      tiles = tilesInView(
-        provider.tilingScheme,
-        ground.points,
-        level,
-        PRELOAD_TILES,
+      const scheme = provider.tilingScheme;
+      const seen = new Set();
+      const fine = availableTiles(
+        provider,
+        tilesInView(scheme, ground.points, level, PRELOAD_TILES),
+        seen,
       );
-      if (level > 0)
-        tiles.push(
-          ...tilesInView(
-            provider.tilingScheme,
-            ground.points,
-            level - 1,
-            PRELOAD_PARENT_TILES,
-          ),
-        );
-      tiles = availableTiles(provider, tiles);
+      // The level above the tiles available in this view.
+      const parents = availableTiles(
+        provider,
+        fine.map((t) => ({ x: t.x >> 1, y: t.y >> 1, level: t.level - 1 })),
+        seen,
+      ).slice(0, PRELOAD_PARENT_TILES);
+      tiles = [...fine, ...parents];
     }
     return {
-      provider,
+      from: provider,
       type: Cesium.RequestType.TERRAIN,
       tiles,
       ask: ({ x, y, level }, request) =>
@@ -379,9 +347,9 @@ export function createViewPreload(
     job.askedAt = t;
     if (scene.globe?.show === false) return;
     for (const [i, { current, build }] of sources.entries()) {
-      const provider = current();
-      if (!job.sources[i] || job.sources[i].provider !== provider)
-        job.sources[i] = build(provider, job.ground);
+      const from = current();
+      if (!job.sources[i] || job.sources[i].from !== from)
+        job.sources[i] = build(from, job.ground);
       const source = job.sources[i];
       if (!source.tiles.length) continue;
       const left = [];
@@ -418,11 +386,7 @@ export function createViewPreload(
   }
 
   function startSurface(eye, groundHeightM) {
-    const ground = viewGround(
-      eye,
-      scene.canvas?.clientHeight || scene.canvas?.height,
-      groundHeightM,
-    );
+    const ground = viewGround(scene, eye, groundHeightM);
     if (!ground) return;
     surface = { ground, sources: [], pending: new Set(), askedAt: -Infinity };
     offFrame = scene.postRender?.addEventListener(askSurface) ?? null;
@@ -438,7 +402,6 @@ export function createViewPreload(
         orientation: toOrientation(view.orientation),
       };
       const eye = aimFlightPreload(scene, camera.frustum, spec);
-      if (!eye) return;
       releaseHold = holdFlightPreload(
         camera,
         () => scene.mode === Cesium.SceneMode.SCENE3D,

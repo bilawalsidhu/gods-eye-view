@@ -4021,9 +4021,11 @@ swath reads. A swath is
 confirmed only on the operator's, an agency's (ESA's eoPortal included) or
 an academic page for its platform. From
 16×, with flat imagery on the globe (not Google 3D tiles) and the view at
-nadir, every 2 s the Cesium renderer asks the base imagery layer for the
-tiles the view will need 5 to 20 s ahead along the ground track, so the
-browser has them cached when the view arrives. The renderer works this from
+nadir, every 2 s the Cesium renderer asks the base imagery layer (except
+the public OpenStreetMap tile server, whose usage policy forbids loading
+what is not being viewed) for the tiles the view will need 5 to 20 s ahead
+along the ground track, so the browser has them cached when the view
+arrives. The renderer works this from
 its own camera (`preloadImageryAhead` in
 `src/render/cesium/imageryLookAhead.js`): a vertical field of view as narrow
 as an orbital view's at 16× for the camera's height, a look straight down,
@@ -4540,7 +4542,8 @@ up, over the poles too. Once the turn ends, the camera closes in, turning to
 the landing angles as the opening does. While it flies, the landing loads
 ahead (the camera port's `preloadView`, `src/render/cesium/viewPreload.js`):
 Cesium's flight-destination pass on the photoreal tiles or, on a base map,
-the map and terrain tiles around the landing, asked at the lowest priority.
+the map (never from the public OpenStreetMap tile server) and terrain tiles
+around the landing, asked at the lowest priority.
 Nearer places, reduced motion, or a camera or landing at or below the
 ellipsoid keep the renderer's flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own
