@@ -319,7 +319,9 @@ export function createWaterSurface({
       ground.cachedRealEllipsoidalGround(iLat / PER_DEG, iLon / PER_DEG) != null
     ) {
       // Fetched since it was read (another layer shares the cache): read
-      // it again, and its neighbours if it is not at sea level.
+      // it again, and its neighbours if it is not at sea level. A cell the
+      // cache already holds counts as fetched, even before any batch lands.
+      anyFetched = true;
       if (levels.get(key) === UNKNOWN) levels.delete(key);
       if (around) enqueueAround(iLat, iLon, list, ask);
       return;

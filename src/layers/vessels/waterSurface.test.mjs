@@ -282,6 +282,18 @@ test('cells another layer fetched are read again at the next warm', async () => 
   assert.equal(water.levelAt(44, -87), 140);
 });
 
+test('cells another layer fetched before the first warm give a level with no batch', async () => {
+  const ground = fakeGround(() => 140);
+  for (let dLat = -1; dLat <= 1; dLat += 1)
+    for (let dLon = -1; dLon <= 1; dLon += 1)
+      ground.fill((44000 + dLat) / 1000, (-87000 + dLon) / 1000, 140);
+  const water = createWaterSurface({ ground, geoidAt: () => 0 });
+  water.warm([{ lat: 44, lon: -87 }]);
+  await settle();
+  assert.equal(ground.requested.length, 0, 'nothing left to fetch');
+  assert.equal(water.levelAt(44, -87), 140);
+});
+
 test('without terrain no level is ever known', async () => {
   const water = createWaterSurface({ ground: null, geoidAt: () => 0 });
   assert.equal(water.available, false);
