@@ -31,6 +31,7 @@ import { HEAT_REBUILD_MS } from '../layers/firms/policy.js';
 import { registerStyleStages } from '../styles/styleStages.js';
 import { sensorPickPosition } from '../input/sensorPick.js';
 import {
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
   buildSpotlightPredicate,
   clearSpotlight,
   getSpotlightState,
@@ -1186,8 +1187,10 @@ test('FIRMS spotlight exclude hides <2 MW markers, labels, heat imagery, and sta
       'regional >=2 MW fire detection row inside Italy must stay visible',
     );
 
-    // P2: Spotlight mode (not only isolate/exclude) routes through marker path and
-    // dims non-matching glows even when zoomed out in the heat band.
+    // P2: Spotlight mode (not only isolate/exclude) routes through marker path,
+    // dims non-matching glows, and applies electric-mint glow + subtle scale lift
+    // to matched unselected glows (and never in isolate mode).
+    const baseStrongScale = h.icons().items.get('firms-3').scale;
     const gt10Pred = buildSpotlightPredicate({
       layers: ['local-firms'],
       minFrpMw: 10,
@@ -1209,6 +1212,26 @@ test('FIRMS spotlight exclude hides <2 MW markers, labels, heat imagery, and sta
       h.icons().items.get('firms-3').alpha,
       1,
       'matching fire glow stays full alpha in spotlight mode',
+    );
+    assert.ok(
+      Math.abs(
+        h.icons().items.get('firms-3').scale -
+          baseStrongScale * SPOTLIGHT_MATCH_SCALE_FACTOR,
+      ) < 1e-6,
+      'matching fire glow receives subtle spotlight scale lift in spotlight mode',
+    );
+
+    // Isolate mode does NOT apply spotlight scale lift (native thermal styling stays).
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['local-firms'],
+      spec: { minFrpMw: 10, minFrpExclusive: true },
+      predicate: gt10Pred,
+      label: 'Fires >10 MW',
+    });
+    assert.ok(
+      Math.abs(h.icons().items.get('firms-3').scale - baseStrongScale) < 1e-6,
+      'isolate mode keeps native unboosted scale on matched fire',
     );
 
     // Re-attach stand-in then clear spotlight -> stand-in receives all 3 fires.

@@ -2,6 +2,9 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AIRLINE_DESIGNATORS,
+  SPOTLIGHT_MATCH_COLOR_CSS,
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
   SpotlightBitset,
   applySpotlight,
   beginSpotlightReconcile,
@@ -18,6 +21,7 @@ import {
   hasLayerSpotlight,
   isSpotlightActive,
   isSpotlightHidden,
+  isSpotlightHighlighted,
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
   refreshSpotlightFromAnalystItems,
@@ -992,4 +996,69 @@ test('FIRMS MW/FRP spotlight predicates and fires/active-fires layer canonicaliz
   clearSpotlightLayerCount('firms');
   assert.equal(getSpotlightLiveCount(), 0);
   clearSpotlight();
+});
+
+test('SPOTLIGHT_MATCH constants and isSpotlightHighlighted apply ONLY in spotlight mode', () => {
+  assert.equal(SPOTLIGHT_MATCH_COLOR_CSS, '#3bff7a');
+  assert.ok(Object.isFrozen(SPOTLIGHT_MATCH_RGBA));
+  assert.deepEqual(
+    [...SPOTLIGHT_MATCH_RGBA],
+    [59 / 255, 255 / 255, 122 / 255, 1],
+  );
+  assert.equal(SPOTLIGHT_MATCH_SCALE_FACTOR, 1.12);
+
+  // Inactive -> never highlighted
+  assert.equal(
+    isSpotlightHighlighted('flights', 'a1', { callsign: 'DAL1' }),
+    false,
+  );
+
+  // Active in spotlight mode -> matches on targeted layer only
+  setSpotlight({
+    mode: 'spotlight',
+    layers: ['flights'],
+    spec: { operator: 'Delta' },
+    label: 'Delta flights',
+  });
+  assert.equal(
+    isSpotlightHighlighted('flights', 'a1', { callsign: 'DAL123' }),
+    true,
+  );
+  assert.equal(
+    isSpotlightHighlighted('flights', 'a2', { callsign: 'UAL456' }),
+    false,
+  );
+  assert.equal(
+    isSpotlightHighlighted('ais-live-vessels', 'v1', { callsign: 'DAL123' }),
+    false,
+  );
+
+  // Isolate and exclude modes -> NEVER tint/highlight (non-matches are hidden)
+  setSpotlight({
+    mode: 'isolate',
+    layers: ['flights'],
+    spec: { operator: 'Delta' },
+    label: 'Delta flights',
+  });
+  assert.equal(
+    isSpotlightHighlighted('flights', 'a1', { callsign: 'DAL123' }),
+    false,
+  );
+
+  setSpotlight({
+    mode: 'exclude',
+    layers: ['flights'],
+    spec: { operator: 'Delta' },
+    label: 'Delta flights',
+  });
+  assert.equal(
+    isSpotlightHighlighted('flights', 'a1', { callsign: 'DAL123' }),
+    false,
+  );
+
+  clearSpotlight();
+  assert.equal(
+    isSpotlightHighlighted('flights', 'a1', { callsign: 'DAL123' }),
+    false,
+  );
 });

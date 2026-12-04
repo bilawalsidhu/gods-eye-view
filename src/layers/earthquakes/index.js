@@ -31,11 +31,14 @@ import {
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import {
+  SPOTLIGHT_MATCH_COLOR_CSS,
+  SPOTLIGHT_MATCH_RGBA,
   beginSpotlightReconcile,
   clearSpotlightLayerCount,
   endSpotlightReconcile,
   hasLayerSpotlight,
   isSpotlightHidden,
+  isSpotlightHighlighted,
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
   spotlightVisit,
@@ -193,14 +196,19 @@ export function createEarthquakesLayer({
    * quake's disc is all but clear: the ripples painter fills it with a
    * gradient instead, and the faint fill keeps it pickable.
    */
-  function discItem(event, faded = false, dimmed = false) {
+  function discItem(event, faded = false, dimmed = false, highlighted = false) {
     const radius = earthquakeDiscRadiusM(event.mag);
-    const [r, g, b] = depthColor(event.depthKm || 0);
+    const [r, g, b] =
+      highlighted && !faded
+        ? SPOTLIGHT_MATCH_RGBA
+        : depthColor(event.depthKm || 0);
     const baseAlpha = faded
       ? SELECTED_DISC_ALPHA
-      : event.mag >= 5.0
-        ? 0.4
-        : 0.3;
+      : highlighted
+        ? 0.55
+        : event.mag >= 5.0
+          ? 0.4
+          : 0.3;
     const fillAlpha = dimmed && !faded ? baseAlpha * 0.25 : baseAlpha;
     return {
       id: `${PICK_PREFIX}${event.stableId}`,
@@ -232,16 +240,22 @@ export function createEarthquakesLayer({
       if (!isSelected && isSpotlightHidden(EARTHQUAKES_LAYER_ID, id, event)) {
         continue;
       }
+      const highlighted =
+        !isSelected && isSpotlightHighlighted(EARTHQUAKES_LAYER_ID, id, event);
       const dimmed =
         spotlightDims &&
         !isSelected &&
         !isSpotlightMatch(EARTHQUAKES_LAYER_ID, id, event);
-      nextDiscs.push(discItem(event, Boolean(ripples) && isSelected, dimmed));
+      nextDiscs.push(
+        discItem(event, Boolean(ripples) && isSelected, dimmed, highlighted),
+      );
       const label = createEarthquakeOverlayEntry({
         id,
         position: event.position,
         magnitude: event.mag,
-        accent: depthAccent(event.depthKm || 0),
+        accent: highlighted
+          ? SPOTLIGHT_MATCH_COLOR_CSS
+          : depthAccent(event.depthKm || 0),
       });
       if (dimmed) label.opacity = 0.25;
       if (canSelect()) {
@@ -275,13 +289,14 @@ export function createEarthquakesLayer({
 
   /** Fade one disc's flat fill (and restore the one faded before). */
   function fadeDisc(stableId) {
-    if (!ripples || !_discs || _fadedDiscId === stableId) return;
+    if (!_discs) return;
     const next = _eventById.get(stableId);
     if (layerMatchesSpotlightTarget(EARTHQUAKES_LAYER_ID)) {
-      _fadedDiscId = next ? stableId : null;
+      _fadedDiscId = ripples && next ? stableId : null;
       rebuildDisplay();
       return;
     }
+    if (!ripples || _fadedDiscId === stableId) return;
     const changed = [];
     const before = _eventById.get(_fadedDiscId);
     if (before) changed.push(discItem(before, false));

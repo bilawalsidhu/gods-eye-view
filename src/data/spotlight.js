@@ -672,6 +672,24 @@ export const SPOTLIGHT_MODES = Object.freeze([
   'exclude',
 ]);
 
+/**
+ * Canonical spotlight match highlight color matching GEV's global `--ui-good`
+ * palette token (`#3bff7a`). Visually unmistakable from normal semantic colors
+ * and clearly distinct from clicked/tracked cyan (`#39d0ff`).
+ */
+export const SPOTLIGHT_MATCH_COLOR_CSS = '#3bff7a';
+
+/** Frozen normalized RGBA tuple `[r, g, b, 1]` for GPU icon/dot/disc tinting. */
+export const SPOTLIGHT_MATCH_RGBA = Object.freeze([
+  59 / 255,
+  255 / 255,
+  122 / 255,
+  1,
+]);
+
+/** Subtle scale lift applied to spotlight-highlighted icons in `spotlight` mode. */
+export const SPOTLIGHT_MATCH_SCALE_FACTOR = 1.12;
+
 const LAYER_ALIASES = Object.freeze({
   vessels: ['ais-live-vessels'],
   'ais-live-vessels': ['vessels'],
@@ -2055,6 +2073,23 @@ function matchesRawSpotlight(layerId, entityId, record) {
  */
 export function isSpotlightMatch(layerId, entityId, record) {
   if (!_active || _mode === 'exclude') return false;
+  return matchesRawSpotlight(layerId, entityId, record);
+}
+
+/**
+ * Zero-allocation O(1) highlight predicate for `spotlight` mode tint & scale
+ * lift. Returns `true` ONLY when spotlight is active in `'spotlight'` mode
+ * (never `'isolate'` or `'exclude'`), targets `layerId`, and matches the
+ * entity. Callers must check clicked/selected/tracked and emergency overrides
+ * first so those states always take precedence over spotlight highlight.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object} [record]
+ * @returns {boolean}
+ */
+export function isSpotlightHighlighted(layerId, entityId, record) {
+  if (!_active || _mode !== 'spotlight') return false;
   return matchesRawSpotlight(layerId, entityId, record);
 }
 

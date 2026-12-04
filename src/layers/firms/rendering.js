@@ -8,6 +8,8 @@ import {
 import { FIRMS_OVERLAY_SOURCE_ID } from '../../data/firmsLabels.js';
 import { buildHeatRaster } from '../../data/firmsHeatRaster.js';
 import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
   beginSpotlightReconcile,
   clearSpotlightLayerCount,
   endSpotlightReconcile,
@@ -15,6 +17,7 @@ import {
   getSpotlightRevision,
   isSpotlightActive,
   isSpotlightHidden,
+  isSpotlightHighlighted,
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
   spotlightVisit,
@@ -35,6 +38,12 @@ function fireSpotlightId(fire) {
 
 /** Spotlight non-match opacity multiplier in `'spotlight'` mode. */
 const SPOTLIGHT_DIM_ALPHA = 0.22;
+
+/** Cached radial-glow color stop for spotlight-highlighted fires (`spotlight` mode). */
+const SPOTLIGHT_FIRE_STOP = Object.freeze({
+  name: 'spotlight-match',
+  color: SPOTLIGHT_MATCH_RGBA,
+});
 
 /** Icon sets made so far, by every fire layer: set ids unique to each. */
 let iconSets = 0;
@@ -616,19 +625,30 @@ export function createRendering({
     // view rewrites nothing for it, and only glows that left the view go.
     const keep = new Set();
     const writes = [];
+    const selectedFire = layerState._selectedFire;
     for (const fire of candidates) {
       const position = anchor(fire);
       const cullPosition = components.model.fireCullPosition(fire, position);
       const pickId = `firms-${fire.index}`;
       layerState._pickIndexById.set(pickId, fire);
       keep.add(pickId);
+      const isSelected = Boolean(
+        selectedFire &&
+        (fire === selectedFire || fire.index === selectedFire.index),
+      );
+      const fireId = fireSpotlightId(fire);
+      const highlighted =
+        spotlightDimming &&
+        !isSelected &&
+        isSpotlightHighlighted(spotlightLayerId, fireId, fire);
       const spotDim =
         spotlightDimming &&
-        !isSpotlightMatch(spotlightLayerId, fireSpotlightId(fire), fire)
+        !isSelected &&
+        !isSpotlightMatch(spotlightLayerId, fireId, fire)
           ? SPOTLIGHT_DIM_ALPHA
           : 1;
-      const glow = fireGlow(pickId, fire, position, spotDim);
-      if (glow) writes.push({ glow, fire, position, spotDim });
+      const glow = fireGlow(pickId, fire, position, spotDim, highlighted);
+      if (glow) writes.push({ glow, fire, position, spotDim, highlighted });
       markers.push({ position, cullPosition, fire, cell: null });
     }
     const gone = [];
@@ -638,8 +658,8 @@ export function createRendering({
     if (gone.length) set.remove(gone);
     if (writes.length) {
       set.upsert(writes.map((write) => write.glow));
-      for (const { glow, fire, position, spotDim } of writes)
-        drawnGlows.set(glow.id, { fire, position, glow, spotDim });
+      for (const { glow, fire, position, spotDim, highlighted } of writes)
+        drawnGlows.set(glow.id, { fire, position, glow, spotDim, highlighted });
     }
     return markers;
   }
@@ -659,13 +679,14 @@ export function createRendering({
    * the fire's own size by its scale. Its hold motion draws it on the
    * renderer's moving-icon path, which culls the horizon on the GPU.
    */
-  function fireGlow(pickId, fire, position, spotDim = 1) {
+  function fireGlow(pickId, fire, position, spotDim = 1, highlighted = false) {
     const drawn = drawnGlows.get(pickId);
     if (
       drawn &&
       drawn.fire === fire &&
       drawn.position === position &&
-      (drawn.spotDim ?? 1) === spotDim
+      (drawn.spotDim ?? 1) === spotDim &&
+      Boolean(drawn.highlighted) === highlighted
     )
       return null;
     const corePx = components.model.sizeBucket(
@@ -675,10 +696,14 @@ export function createRendering({
       id: pickId,
       pos: { x: position.x, y: position.y, z: position.z },
       image: components.model.glowSprite(
-        components.model.detectionColorStop(fire),
+        highlighted
+          ? SPOTLIGHT_FIRE_STOP
+          : components.model.detectionColorStop(fire),
       ),
       size: [GLOW_SPRITE_PX, GLOW_SPRITE_PX],
-      scale: (corePx * 2) / GLOW_SPRITE_PX,
+      scale:
+        ((corePx * 2) / GLOW_SPRITE_PX) *
+        (highlighted ? SPOTLIGHT_MATCH_SCALE_FACTOR : 1),
       alpha: glowAlpha * spotDim,
       disableDepthTest: Infinity,
       motion: { kind: 'hold' },

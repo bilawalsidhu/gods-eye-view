@@ -91,10 +91,13 @@ import {
   contactThinningHash,
 } from '../../data/contactThinning.js';
 import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
   beginSpotlightReconcile,
   endSpotlightReconcile,
   hasLayerSpotlight,
   isSpotlightHidden,
+  isSpotlightHighlighted,
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
   spotlightVisit,
@@ -925,6 +928,8 @@ export function createRendering({
     visual.plan = plan;
     const trueSizeM = vesselTrueSizeM(record);
     const dissolve = visual.dissolve;
+    const spotlightHighlighted = vesselSpotlightHighlighted(record);
+    visual.spotlightHighlighted = spotlightHighlighted;
     return {
       id: visual.iconId,
       // Hidden while the bridge camera rides it, its model owns the visual
@@ -946,9 +951,12 @@ export function createRendering({
       // by an upright square a little larger than its icon, larger on touch;
       // a fixed mark stands upright and is picked as drawn.
       ...(fixed ? {} : { pickProxy: vesselPickProxy() }),
-      // Tinted by type; selection changes neither the colour nor the size.
-      color: shipTint(record),
-      scale: shipScale(record),
+      // Tinted by type, or electric-mint when spotlight-highlighted in
+      // `spotlight` mode; selection always restores native tint & scale.
+      color: spotlightHighlighted ? SPOTLIGHT_MATCH_RGBA : shipTint(record),
+      scale:
+        shipScale(record) *
+        (spotlightHighlighted ? SPOTLIGHT_MATCH_SCALE_FACTOR : 1),
       scaleByDistance: VESSEL_SCALE_BY_DISTANCE,
       // A fixed mark stands upright on screen; a vessel turns with course.
       rotationMode: fixed ? 'screen' : 'course',
@@ -1198,6 +1206,21 @@ export function createRendering({
       isSpotlightHidden('ais-live-vessels', record.id, record) ||
       (record.mmsi != null &&
         isSpotlightHidden('ais-live-vessels', record.mmsi, record))
+    );
+  }
+
+  function vesselSpotlightHighlighted(record) {
+    if (!record) return false;
+    if (
+      record === state.selectedRecord ||
+      record.id === state.cockpitSubjectId
+    ) {
+      return false;
+    }
+    return (
+      isSpotlightHighlighted('ais-live-vessels', record.id, record) ||
+      (record.mmsi != null &&
+        isSpotlightHighlighted('ais-live-vessels', record.mmsi, record))
     );
   }
 
@@ -2194,6 +2217,10 @@ export function createRendering({
           Boolean(visual.spotlightHidden) !== spotlightHidden;
         visual.spotlightHidden = spotlightHidden;
         if (spotlightHiddenFlipped) anySpotlightVisibilityFlip = true;
+        const spotlightHighlighted = vesselSpotlightHighlighted(record);
+        const spotlightHighlightedFlipped =
+          Boolean(visual.spotlightHighlighted) !== spotlightHighlighted;
+        visual.spotlightHighlighted = spotlightHighlighted;
         const thinned = thinActive && keepMask[i] === 0;
         const thinFlipped = Boolean(visual.thinned) !== thinned;
         visual.thinned = thinned;
@@ -2235,7 +2262,8 @@ export function createRendering({
           (visual.seen !== seenYet(record) ||
             visual.aidHidden !== aidHidden ||
             thinFlipped ||
-            spotlightHiddenFlipped)
+            spotlightHiddenFlipped ||
+            spotlightHighlightedFlipped)
         )
           syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
