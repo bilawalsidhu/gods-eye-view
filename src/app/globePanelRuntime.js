@@ -542,9 +542,9 @@ export function panelRuntime(config) {
         notice.id = 'status';
         notice.textContent =
           // i18n-ignore: host-panel script, no app catalogs
-          "This panel lost its 3D graphics, likely because other God's Eye " +
-          "View panels in this conversation hold them. Use Open in God's " +
-          'Eye View above, or show it in a new conversation.';
+          'This panel lost its 3D graphics, likely because other GEV IIN ' +
+          'panels in this conversation hold them. Use Open in GEV IIN ' +
+          'above, or show it in a new conversation.';
         document.body.appendChild(notice);
       },
       { capture: true, once: true },
