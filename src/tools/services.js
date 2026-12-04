@@ -9,7 +9,7 @@
  */
 
 import { createAlprTileSource } from '../layers/alpr/source.js';
-import { createEcccAirQualitySource } from '../layers/airQuality/source.js';
+import { createAirQualitySource } from '../layers/airQuality/source.js';
 import { GBFS_CITY_REGISTRY } from '../layers/bikeshare/registry.js';
 import { createBikeshareSource } from '../layers/bikeshare/source.js';
 import { createCctvSource } from '../layers/cctv/source.js';
@@ -55,7 +55,7 @@ export function createToolServices({
   const requests = createApplicationRequestServices({ fetchImpl });
   return {
     app: { baseUrl: appUrl, fetch: fetchImpl, panelKey },
-    airQuality: createEcccAirQualitySource({ fetchImpl }),
+    airQuality: createAirQualitySource({ fetchImpl }),
     earthquakes: createUsgsEarthquakeSource({ fetchImpl }),
     fires: createFirmsSource({ fetchImpl }),
     gnss: createAdsbGnssSource({ fetchImpl }),

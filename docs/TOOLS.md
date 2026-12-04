@@ -62,7 +62,9 @@ view a surface exposes: it lists and calls only the tools it offers, while
 composite tools still reach the whole catalog. `toolsForSurface` gives the
 same selection as a list of definitions, such as for the voice session's tool
 list. Voice leaves out tools that answer with images, link to the app, or
-repeat what its app actions answer.
+repeat what its app actions answer. It also leaves out `get_air_quality` and
+`get_gnss_integrity` for now because the Realtime prompt (instructions plus
+tools) is at its size budget.
 
 Expected failures throw `ToolError` with one of `invalid_arguments`,
 `unavailable`, `unsupported`, `malformed` or `retry_later`. Other errors are
@@ -76,6 +78,8 @@ reported to clients without details.
 plus a `places` service with `resolve(name, { signal })`. Sources request
 relative `/api/...` paths through an injected `fetchImpl`, so the same tool
 code runs wherever an application routes those paths.
+The `airQuality` service reads OpenAQ through the app server's
+`/api/air-quality/openaq` route, which needs the server's OpenAQ key.
 The `weather`, `regional`, `terrain`, `summary` and `features` services are the
 application request services from `gods-eye-view/application/requests`.
 `situation_brief` and `military_awareness` run each section whose services are supplied and mark the
@@ -308,8 +312,10 @@ and the development server's internal routes. See SECURITY.md.
 | `get_transit_vehicles` | `transit` | Live GTFS-Realtime vehicle positions in an area, optionally one route |
 | `get_traffic_flow` | `traffic` | TomTom flow in a city-sized area: speed vs free flow, congested and closed road |
 | `get_weather` | `weather` | Current conditions at a place or point |
+| `get_air_quality` | `airQuality` | Air-quality stations in an area, nearest first, with the US AQI God's Eye View computes from OpenAQ concentrations (needs the server's OpenAQ key). An empty result does not establish clean air. |
 | `get_weather_map` | `weatherMaps` | The latest NOAA radar, satellite or lightning map image over an area |
 | `get_wind` | `wind` | GFS or IFS model wind 10 m above ground at a location |
+| `get_gnss_integrity` | `gnss` | Navigation-integrity cells (H3 resolution 4) from one adsb.lol snapshot of aircraft within about 460 km (250 nm) of the rounded point, anomalous first, then nearest. `score_percent` is the gpsjam cell score. Anomalies do not prove interference (ODbL). `beyond_sample_radius` marks a cell whose center is outside the sample radius. An aircraft that lost GPS can contribute to such a cell at its last good position. |
 | `get_recent_imagery` | `imagery` | The most recent clear Landsat/Sentinel-2 image of an area (VIIRS fallback) |
 | `find_submarine_cables` | `cables` | TeleGeography cables and landing points by area or name (CC BY-NC-SA 3.0) |
 | `find_infrastructure` | `infrastructure` | OpenStreetMap datacenters or dams in an area, nearest first (ODbL) |
@@ -324,15 +330,3 @@ and the development server's internal routes. See SECURITY.md.
 | `military_awareness` | `military` | Military and other aircraft, ships and military installations within 250 km of a point, by section |
 | `show_in_gods_eye_view` | `app` | A view in God's Eye View: the live panel in clients with MCP Apps, and a link everywhere; takes another answer's view or an area or camera, layers, style, map, marks, something to follow, or street-level photos (Street View or Mapillary) at a place |
 | `panel_request` | `app` | Panel only: loads a path from the app's server for the God's Eye View panel |
-
-## Observation query tools (MCP first)
-
-`get_air_quality` reads the same ECCC AQHI station source as the Air quality layer,
-returns source times, AQHI bands and coverage, and never interprets absent
-observations as clean air. It accepts an `area` and optional `limit`.
-
-`get_gnss_integrity` samples the same ADS-B GNSS integrity source as the GNSS
-layer at a `location`, using the existing cell classifier. It reports
-aircraft-reported low navigation accuracy, not confirmed interference.
-Both tools are read-only and currently offered on MCP only; adding them to
-voice requires separately satisfying the Realtime prompt-size gate.
