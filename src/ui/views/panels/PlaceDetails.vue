@@ -8,10 +8,10 @@ import { useCardWeather } from '../../useCardWeather.js';
 import { weatherLook } from '../../spotConditions.js';
 import { useNow } from '../../useNow.js';
 import { clockLine, dayLengthMinutes, durationText } from '../../contextTime.js';
-import { AIRPORT_TRAFFIC_KM, airportTraffic, nearbyRow } from '../../placeCard.js';
+import { AIRPORT_TRAFFIC_KM, AIRPORT_TRAFFIC_ROWS, airportTrafficFigures, nearbyRow, readAirportTraffic } from '../../placeCard.js';
 import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
-import { inspectorFeedLabel, presentLayerRow } from '../../layerRowState.js';
+import { inspectorFeedLabel } from '../../layerRowState.js';
 import { shownLayerName } from '../../layerNames.js';
 import PlaceLine from './PlaceLine.vue';
 import UiButton from '../../kit/UiButton.vue';
@@ -28,7 +28,7 @@ import { focusCardTitle } from '../../cardFocus.js';
 // airport's figures say it is off and offer to open it.
 const props = defineProps({
   card: { type: Object, required: true },
-  airportSpeeds: { type: Object, required: true },
+  after: { type: Object, default: null },
 });
 
 const store = useEntityCardStore();
@@ -53,15 +53,9 @@ const traffic = ref({ arriving: [], departing: [], other: [], guessed: 0, unknow
 const trafficReadFailed = ref(false);
 function readTraffic() {
   if (!airport.value) return;
-  let near = [];
-  try {
-    near = store.recordsNear('flights', props.card.lat, props.card.lon, AIRPORT_TRAFFIC_KM, { throwOnReadError: true });
-    trafficReadFailed.value = false;
-  } catch {
-    trafficReadFailed.value = true;
-  }
-  props.airportSpeeds.note(near);
-  traffic.value = airportTraffic(near, airport.value, { slowing: props.airportSpeeds.slowing });
+  const read = readAirportTraffic(store, props.card, store.airportSpeeds);
+  trafficReadFailed.value = read.readFailed;
+  traffic.value = read.traffic;
 }
 watch([tick, managerVersion, layerRevision, () => props.card.key], readTraffic, { immediate: true });
 // With Live Flights off nothing is loaded to count, so the arrival and
@@ -88,21 +82,15 @@ function openLayers(ids) {
 const airportCode = computed(() => airport.value?.iata || airport.value?.ident || '');
 const estimateReason = () => t('Estimated from altitude, climb or descent, and ground speed');
 function trafficFigure(field) {
-  const { guessed, unknown } = traffic.value;
-  const count = traffic.value[field].length;
-  const row = flightsRow.value || {};
-  const feed = presentLayerRow(row).tone;
-  // Outside historical coverage a clock jump clears the observation without starting a replacement.
-  const unobserved = feed === 'nominal' && row.stats?.lastUpdate === null && row.stats?.count === 0;
-  const tone = trafficReadFailed.value ? 'unavailable' : unobserved ? 'unavailable' : feed;
-  const status = tone === 'nominal' ? '' : inspectorFeedLabel(tone);
-  if (status && !traffic.value.arriving.length && !traffic.value.departing.length && !traffic.value.other.length)
-    return { number: status };
-  if (!guessed) return { number: formatNumber(count), title: status || undefined };
-  const title = !count && unknown
+  const figures = airportTrafficFigures(traffic.value, flightsRow.value, trafficReadFailed.value);
+  const { count, estimated } = figures[field];
+  const status = figures.tone === 'nominal' ? '' : inspectorFeedLabel(figures.tone);
+  if (!estimated && count === null) return { number: status };
+  if (!estimated) return { number: formatNumber(count), title: status || undefined };
+  const title = count === null
     ? t('Not known · no climb or descent data for the flights near {code}', { code: airportCode.value })
     : estimateReason();
-  return { number: !count && unknown ? '—' : t('~{n}', { n: formatNumber(count) }), title: [status, title].filter(Boolean).join(' · '), marked: true };
+  return { number: count === null ? '—' : t('~{n}', { n: formatNumber(count) }), title: [status, title].filter(Boolean).join(' · '), marked: true };
 }
 
 const now = useNow(60_000);
@@ -140,7 +128,7 @@ const trafficLists = computed(() => {
     layerName: label,
     count: entries.length,
     countLabel: entries.some((entry) => entry.guessed) ? t('~{n}', { n: formatNumber(entries.length) }) : null,
-    items: entries.slice(0, 3).map((entry) => {
+    items: entries.slice(0, AIRPORT_TRAFFIC_ROWS).map((entry) => {
       const row = nearbyRow('flights', entry);
       if (entry.guessed) row.estimateReason = estimateReason();
       const code = via ? String(entry.record?.[via.field] || '').trim() : '';
@@ -175,17 +163,19 @@ function openSuggestions() {
 </script>
 
 <template>
-  <div class="place-details">
+  <div class="place-details place-details--ordered" :class="{ 'place-details--airport': airport }">
     <PlaceLine :lat="card.lat" :lon="card.lon" :name="card.title" :from="card.place?.from || 'search'" :airport="airport" :headed="false" :time="time" />
-    <div class="entity-card__tiles place-details__tiles" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
+    <div class="entity-card__tiles place-details__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
       <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :data-field="tile.field" :title="tile.title || undefined">
         <span>{{ tile.label }}</span>
         <strong><abbr v-if="tile.marked" class="place-details__estimate" :title="tile.title">{{ tile.number }}</abbr><template v-else>{{ tile.number }}</template></strong>
       </div>
     </div>
     <a v-if="weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
-    <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
-    <NearbyLists v-if="airport" :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />
-    <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" @open="openSuggestions" />
+    <Teleport :to="after" :disabled="!after">
+      <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
+      <NearbyLists v-if="airport" estimate-note :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />
+      <SuggestedLayers v-if="SUGGESTED_LAYERS_SHOWN" :layers="suggestions" :heading="t('Suggested here')" @open="openSuggestions" />
+    </Teleport>
   </div>
 </template>

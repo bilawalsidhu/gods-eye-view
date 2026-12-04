@@ -314,6 +314,10 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
     top: clamp(92px, 10vh, 112px);
   }
 
+  #intel-hud[data-variant='tactical'] .hud-top-left {
+    block-size: 6.25rem;
+  }
+
   #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
     .hud-top-left
     .hud-readout:has(> #hud-mode) {

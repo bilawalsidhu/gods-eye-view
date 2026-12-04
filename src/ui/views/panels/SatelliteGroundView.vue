@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { placeBelow } from '../../../data/placeBelow.js';
-import { cardImagery, onTileMap, tileBlock } from '../../mapTiles.js';
+import { cardImagery, imageryBlock, imageryCredit, onTileMap } from '../../mapTiles.js';
 import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
 
 // The ground beneath the satellite, from cardImagery(). The still is
@@ -109,15 +109,8 @@ watch(
 
 const look = cardImagery();
 const onMap = computed(() => Boolean(look && spot.value) && onTileMap(spot.value.lat));
-const tiles = computed(() =>
-  onMap.value ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, look.tiles) : [],
-);
-const labels = computed(() =>
-  onMap.value && look.labels ? tileBlock(spot.value.lat, spot.value.lon, spot.value.zoom, look.labels) : [],
-);
-const credit = look?.labels
-  ? { short: look.labelsCredit, full: look.labelsCreditFull }
-  : { short: look?.credit, full: look?.creditFull };
+const block = computed(() => (spot.value ? imageryBlock(look, spot.value.lat, spot.value.lon, spot.value.zoom) : { tiles: [], labels: [] }));
+const credit = imageryCredit(look);
 
 // The geographic boundary uses the same origin, zoom and scale as the tiles.
 const swath = computed(() => {
@@ -138,8 +131,8 @@ const where = computed(() => {
     <div :key="where" class="satellite-ground__map" aria-hidden="true">
       <div class="satellite-ground__scale" :style="spot && spot.scale !== 1 ? { transform: `scale(${spot.scale})` } : undefined">
         <div class="satellite-ground__imagery">
-          <img v-for="tile in tiles" crossorigin="anonymous" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
-          <img v-for="tile in labels" crossorigin="anonymous" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+          <img v-for="tile in block.tiles" crossorigin="anonymous" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+          <img v-for="tile in block.labels" crossorigin="anonymous" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
         </div>
         <svg v-if="swath" class="satellite-ground__swath" aria-hidden="true">
           <path class="satellite-ground__swath-fill" :d="swath.fill" />

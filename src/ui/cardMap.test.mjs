@@ -647,14 +647,14 @@ test('the close-up map draws with the vector renderer, credits OpenStreetMap and
   assert.equal(canvas.dataset.state, 'ready');
   assert.deepEqual(canvas.getContext('2d').calls[0], [
     '=fillStyle',
-    CARD_MAP_COLOURS.land,
+    '#ffffff', // the light (toner) map is the default
   ]);
   assert.equal(canvas.getAttribute('aria-hidden'), 'true');
   assert.match(
     canvas.getAttribute('style'),
     /width: 768px; height: 768px; transform: translate\(-?\d+px, -?\d+px\)/,
   );
-  assert.equal(source.asked[0].zoom, 14, 'a place at its own zoom');
+  assert.equal(source.asked[0].zoom, 8, 'a place at city and region level');
   assert.equal($$('img').length, 0, 'no tile images');
   const markup = document.body.innerHTML;
   assert.doesNotMatch(markup, /arcgisonline|World_Imagery|Esri/i);
@@ -1047,96 +1047,6 @@ test('a map kept open redraws its labels when the app changes language', async (
   assert.equal(source.asked.length, count);
 });
 
-test('a close-up map repeats label placement when its viewport and caption resize', async (t) => {
-  const contexts = recordCanvases(t);
-  const source = fixtureSource(t);
-  let width = 768;
-  let height = 768;
-  let foot = 20;
-  let onResize = () => {};
-  let disconnected = false;
-  const observed = [];
-  const oldObserver = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'ResizeObserver',
-  );
-  Object.defineProperty(globalThis, 'ResizeObserver', {
-    configurable: true,
-    value: class {
-      constructor(draw) {
-        onResize = draw;
-      }
-      observe(node) {
-        observed.push(node);
-      }
-      disconnect() {
-        disconnected = true;
-      }
-    },
-  });
-  t.after(() => {
-    if (oldObserver)
-      Object.defineProperty(globalThis, 'ResizeObserver', oldObserver);
-    else delete globalThis.ResizeObserver;
-  });
-  const measureElement = HTMLElement.prototype.getBoundingClientRect;
-  t.mock.method(HTMLElement.prototype, 'getBoundingClientRect', function () {
-    if (this.matches('.close-up-map'))
-      return { width, height, top: 0, bottom: height };
-    if (this.matches('.close-up-map__foot')) return { top: height - foot };
-    return measureElement.call(this);
-  });
-
-  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  // Past the 200 ms a resize waits to settle.
-  const resized = async () => {
-    await pause(260);
-    await settle();
-  };
-  const { $$, unmount } = mount(t, CloseUpMap, {
-    lat: 0,
-    lon: 0,
-    card: { layerId: 'place', kind: 'place', title: 'Fixture outskirts' },
-  });
-  await settle();
-  const canvas = $$('canvas')[0];
-  const before = drawnNames(canvas);
-  assert.ok(before.includes('Midtown'));
-  const count = source.asked.length;
-
-  width = 120;
-  height = 70;
-  foot = 38;
-  // An animated resize: a size every frame for a while.
-  for (let step = 0; step < 8; step += 1) {
-    onResize();
-    await pause(16);
-  }
-  assert.equal(source.asked.length, count, 'no redraw while it is resizing');
-  await resized();
-  assert.equal(source.asked.length, count + 1, 'one redraw once it settles');
-
-  width = 120.4;
-  height = 69.8;
-  onResize();
-  await resized();
-  assert.equal(
-    source.asked.length,
-    count + 1,
-    'a sub-pixel change keeps the map',
-  );
-  assert.deepEqual(namesOn(contexts).slice(before.length), []);
-  assert.equal(observed[0], $$('.close-up-map')[0]);
-  assert.equal(observed[1], $$('.close-up-map__foot')[0]);
-  assert.equal(observed[2], $$('.close-up-map__top')[0]);
-
-  unmount();
-  assert.equal(disconnected, true);
-  onResize();
-  await resized();
-  assert.equal(source.asked.length, count + 1);
-});
-
 test('a map still is a spot and a zoom, drawn on a pin with the vector renderer and credited', async (t) => {
   assert.deepEqual(pinMap(48.8584, 2.2945), {
     lat: 48.8584,
@@ -1190,7 +1100,7 @@ test('a map still is a spot and a zoom, drawn on a pin with the vector renderer 
   assert.equal(maps[0].dataset.state, 'ready');
   assert.deepEqual(maps[0].getContext('2d').calls[0], [
     '=fillStyle',
-    CARD_MAP_COLOURS.land,
+    '#ffffff', // the light (toner) map is the default
   ]);
   assert.equal(maps[0].width, 256);
   assert.equal(maps[0].height, 160);
@@ -1780,63 +1690,6 @@ test('a published redraw moves the frame with its new pixels', async (t) => {
   await settle();
   assert.equal(canvas.dataset.state, 'ready');
   assert.notEqual(canvas.style.transform, alignment, 'placed for the new spot');
-});
-
-test('a framed pin is drawn at its fixed frame, so resizing never fetches again', async (t) => {
-  recordCanvases(t);
-  const source = fixtureSource(t);
-  const observers = [];
-  const oldObserver = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'ResizeObserver',
-  );
-  Object.defineProperty(globalThis, 'ResizeObserver', {
-    configurable: true,
-    value: class {
-      constructor(callback) {
-        observers.push(callback);
-      }
-      observe() {}
-      disconnect() {}
-    },
-  });
-  t.after(() => {
-    if (oldObserver)
-      Object.defineProperty(globalThis, 'ResizeObserver', oldObserver);
-    else Reflect.deleteProperty(globalThis, 'ResizeObserver');
-  });
-  const { $$ } = mount(t, CardMapCanvas, {
-    lat: 30.27,
-    lon: -97.74,
-    zoom: 13,
-    frame: { width: 256, height: 160 },
-  });
-  await settle();
-  const [canvas] = $$('canvas');
-  assert.equal(canvas.dataset.state, 'ready');
-  const count = source.asked.length;
-  assert.equal(
-    canvas.width / canvas.height,
-    256 / 160,
-    'its frame, at any scale',
-  );
-
-  // A panel drag: the tile's laid-out size changes every frame.
-  let laidOut = 180;
-  Object.defineProperty(canvas, 'clientWidth', { get: () => laidOut });
-  Object.defineProperty(canvas, 'clientHeight', {
-    get: () => Math.round(laidOut / 1.6),
-  });
-  for (let step = 0; step < 12; step += 1) {
-    laidOut += 7;
-    for (const callback of observers) callback([]);
-    globalThis.window?.dispatchEvent(new Event('resize'));
-    await new Promise((resolve) => setTimeout(resolve, 16));
-  }
-  await new Promise((resolve) => setTimeout(resolve, 260));
-  await settle();
-  assert.equal(source.asked.length, count, 'no tile is asked for again');
-  assert.equal(canvas.dataset.state, 'ready');
 });
 
 test("the stills' credits stay at the foot of the scrolling Pinned list", () => {

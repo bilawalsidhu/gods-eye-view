@@ -762,10 +762,8 @@ export function createControls({ state: layerState, services, parts, source }) {
      *   Row controls.
      */
     getRowControls() {
-      // A dependency owner (Space Missions) borrows this layer for TLE lookup
-      // with showPoints:false. Nothing is rendered, so a count would describe an
-      // empty sky and a chip write would be silently reverted by that owner's
-      // restore. Surrender the row rather than lie about it.
+      // With its points hidden nothing is rendered, so a count would describe
+      // an empty sky. Surrender the row rather than lie about it.
       if (!layerState._params.showPoints) return { chips: [] };
 
       const classes = _classes();

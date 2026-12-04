@@ -78,17 +78,17 @@ test('the documented outcomes hold: default, stored open, stored shut, and a sha
     path.join(root, 'src/ui/views/ContextView.vue'),
     'utf8',
   );
-  assert.match(
+  assert.doesNotMatch(
     html,
     /<RailPanel id="global-context-panel"[^>]*\bstart-collapsed\b/,
-    'the Context panel starts collapsed in the markup',
+    'the Context panel opens by default in the markup',
   );
 
   const saved = {
     document: globalThis.document,
     localStorage: globalThis.localStorage,
   };
-  const classes = new Set(['panel-collapsible', 'collapsed']);
+  const classes = new Set(['panel-collapsible']);
   const panel = {
     classList: {
       contains: (name) => classes.has(name),
@@ -114,32 +114,32 @@ test('the documented outcomes hold: default, stored open, stored shut, and a sha
       showToast: () => {},
     });
 
-    // Nothing stored: the markup default wins, and the panel is collapsed. So
-    // deleting the key is a reset, not a way to open the panel.
-    controls._restorePanelCollapsedState('global-context-panel');
-    assert.equal(classes.has('collapsed'), true);
-
-    // The value the documents tell a reader to set.
-    store.set('godsEyeView.v6.panelCollapsed.global-context-panel', '0');
+    // Nothing stored: the markup default wins, and the panel is open. So
+    // deleting the key is a reset, not a way to shut the panel.
     controls._restorePanelCollapsedState('global-context-panel');
     assert.equal(classes.has('collapsed'), false);
 
-    // ...and the opposite value keeps it shut, so '0' is doing the work.
+    // The value the documents tell a reader to set.
     store.set('godsEyeView.v6.panelCollapsed.global-context-panel', '1');
     controls._restorePanelCollapsedState('global-context-panel');
     assert.equal(classes.has('collapsed'), true);
 
+    // ...and the opposite value opens it, so '1' is doing the work.
+    store.set('godsEyeView.v6.panelCollapsed.global-context-panel', '0');
+    controls._restorePanelCollapsedState('global-context-panel');
+    assert.equal(classes.has('collapsed'), false);
+
     // A view opened from a share link is laid out from the link: the shell
     // restores with allowStored false, and the stored value is not consulted.
     // This is why the console workaround is documented for ordinary loads only.
-    store.set('godsEyeView.v6.panelCollapsed.global-context-panel', '0');
+    store.set('godsEyeView.v6.panelCollapsed.global-context-panel', '1');
     controls._restorePanelCollapsedState('global-context-panel', {
       allowStored: false,
     });
     assert.equal(
       classes.has('collapsed'),
-      true,
-      'a shared view must ignore the stored open state',
+      false,
+      'a shared view must ignore the stored shut state',
     );
   } finally {
     globalThis.document = saved.document;

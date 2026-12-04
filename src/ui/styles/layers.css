@@ -339,64 +339,6 @@ body.recording-mode .gev-panel-rail {
   margin-top: 8px;
   pointer-events: auto;
 }
-#space-mission-panel .mission-data-section {
-  margin: 0 0 11px;
-  border-top: 1px solid rgba(34, 230, 230, 0.18);
-  padding-top: 9px;
-}
-#space-mission-panel .mission-data-section h4 {
-  margin: 0 0 6px;
-  color: #22e6e6;
-  font:
-    10px 'JetBrains Mono',
-    monospace;
-  letter-spacing: 0.17em;
-}
-#space-mission-panel .mission-table-scroll {
-  overflow-x: auto;
-}
-#space-mission-panel .mission-data-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  color: #d8ffff;
-  font:
-    9px 'JetBrains Mono',
-    monospace;
-  letter-spacing: 0.025em;
-}
-#space-mission-panel .mission-data-table th {
-  padding: 4px 5px;
-  border-bottom: 1px solid rgba(34, 230, 230, 0.22);
-  color: rgba(190, 230, 230, 0.58);
-  font-weight: 400;
-  text-align: left;
-}
-#space-mission-panel .mission-data-table td {
-  overflow-wrap: anywhere;
-  padding: 6px 5px;
-  border-bottom: 1px solid rgba(34, 230, 230, 0.1);
-  vertical-align: top;
-}
-#space-mission-panel .mission-data-table th:nth-child(1),
-#space-mission-panel .mission-data-table td:nth-child(1) {
-  width: 34%;
-}
-#space-mission-panel .mission-data-table th:nth-child(2),
-#space-mission-panel .mission-data-table td:nth-child(2) {
-  width: 25%;
-}
-#space-mission-panel .mission-data-table small {
-  display: block;
-  margin-top: 3px;
-  color: rgba(190, 230, 230, 0.56);
-  font-size: 8px;
-  line-height: 1.35;
-}
-#space-mission-panel .mission-table-empty {
-  color: rgba(190, 230, 230, 0.56);
-  text-align: center;
-}
 #space-mission-panel .mission-replay-speed-control {
   display: grid;
   gap: 5px;
@@ -859,6 +801,36 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   border-radius: 0;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+/* A mission's facts, one row each under its actions. */
+.mission-card__rows {
+  margin: 0.4rem 0 0;
+}
+
+/* .mission-card__row and its dt and dd share the More details fact rules in entity-card.css. */
+.mission-card__row dd small {
+  display: block;
+  opacity: 0.7;
+  font-size: 0.7rem;
+}
+
+.mission-card__none {
+  color: var(--text-muted, rgba(225, 236, 242, 0.55));
+}
+
+/* Replay | Fly to | Pin fill the card's width, as a flight's bar does. */
+#space-mission-panel .mission-card__actions .entity-card__action-row--joined {
+  display: flex;
+  width: 100%;
+}
+
+#space-mission-panel
+  .mission-card__actions
+  .entity-card__action-row--joined
+  > * {
+  flex: 1 1 0;
+  justify-content: center;
 }
 
 /* ── Smart Layers switch & AUTO chip ─────────── */

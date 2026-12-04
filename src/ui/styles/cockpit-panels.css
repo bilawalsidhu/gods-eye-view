@@ -62,9 +62,8 @@
   }
 }
 
-/* Airline flights, standby and Contact data unavailable all use a single
-   right-aligned footer control; the airline list also has a compact row per
-   flight. */
+/* Airline flights, standby and Contact data unavailable use a single
+   right-aligned footer control. The airline list has a compact row per flight. */
 .cockpit-context-window[data-state='civilian'] .cockpit-context-footer,
 .cockpit-context-window[data-state='standby'] .cockpit-context-footer,
 .cockpit-context-window[data-state='contact-standby'] .cockpit-context-footer {

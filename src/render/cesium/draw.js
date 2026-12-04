@@ -45,7 +45,11 @@ import {
 } from '../../data/iconTrueSize.js';
 import { isViewRef, viewLayout } from '../../data/viewSheet.js';
 import { blendHost } from './setBlend.js';
-import { restoreFrameCamera } from './heights.js';
+import {
+  holdFrameCredits,
+  releaseFrameCredits,
+  restoreFrameCamera,
+} from './heights.js';
 import { createModelSets } from './drawModels.js';
 import { materialTexture } from './internals.js';
 import { createMeshSets } from './drawMeshes.js';
@@ -5462,12 +5466,14 @@ export function createCesiumDraw({
       if (Number.isFinite(h)) return h;
     }
     if (clampTo !== 'terrain' && scene.sampleHeightSupported) {
+      holdFrameCredits(scene);
       try {
         const h = scene.sampleHeight(at);
         if (Number.isFinite(h)) return h;
       } catch {
         // No depth to sample in this scene: the ellipsoid.
       } finally {
+        releaseFrameCredits(scene);
         restoreFrameCamera(scene);
       }
     }

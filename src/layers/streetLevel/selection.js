@@ -4,6 +4,7 @@ import {
   STREET_LEVEL_LAYER_ID,
   STREET_LEVEL_SET_PREFIX,
 } from './policy.js';
+import { CITY_PICK_PREFIX } from './cityMarkers.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { toLonLatH } from '../../geo/index.js';
 
@@ -19,6 +20,8 @@ export function createSelection({ state, parts }) {
   function resolve(id) {
     if (typeof id !== 'string' || !id) return null;
     if (id === POSITION_PICK_ID) return { instance: null, id };
+    if (id.startsWith(CITY_PICK_PREFIX))
+      return { instance: null, id, city: true };
     for (const entry of state.providers.values())
       if (id.startsWith(entry.def.pickPrefix))
         return { instance: entry.instance, id };
@@ -57,6 +60,10 @@ export function createSelection({ state, parts }) {
     // Not ours: the ground handler decides whether it is the map itself.
     if (!route) {
       parts.openAtGround?.({ surface: hit.surface, ground: groundOf(event) });
+      return;
+    }
+    if (route.city) {
+      parts.cityMarkers?.handlePick(route.id);
       return;
     }
     // The position marker is the core's own: nothing to select.

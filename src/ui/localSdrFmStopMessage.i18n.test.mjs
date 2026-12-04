@@ -53,6 +53,14 @@ async function stopLocalFmForInternetRadio(t, locale) {
   const receiver = new SdrController({ webUsb: {}, storage: null });
   // Pretend local FM is streaming (no real device: stop() has nothing to tear down).
   receiver._setState({ connected: true, status: 'streaming', mode: 'fm' });
+  // The controls stop the receiver without waiting on it; the test awaits it.
+  const stops = [];
+  const stop = receiver.stop.bind(receiver);
+  receiver.stop = (...args) => {
+    const stopping = stop(...args);
+    stops.push(stopping);
+    return stopping;
+  };
   const radio = stubRadio();
   const controls = new LocalSdrControls({
     document: stubDocument(),
@@ -65,7 +73,8 @@ async function stopLocalFmForInternetRadio(t, locale) {
   });
 
   radio.emit({ audioState: 'playing' });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(stops.length, 1, 'internet radio starting stops local FM');
+  await Promise.all(stops);
   assert.equal(receiver.state.connected, false);
   return localSdrCardView(receiver.state);
 }

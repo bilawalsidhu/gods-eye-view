@@ -176,6 +176,7 @@ export function initDrawTool({
       shape,
       color,
       hint,
+      totalCount: marks.length,
       marks: presentDrawMarks(marks, rowActions, notes),
     });
   };

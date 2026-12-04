@@ -2,6 +2,3171 @@
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-03 — Ask the Globe, Ride a Satellite, Tell a Story
+
+- A helicopter's box keeps its shape as its rotor turns, instead of being sized
+  from another aircraft's model on two of every three rotor frames; and a
+  selected card, its leader and its box no longer shake a pixel while the view
+  holds still (Sameh Khamis, #2140).
+
+- `resolve_area` outlines a US city by its plain name: "San Francisco",
+  "Austin" and "Denver" were refused because the boundary source "did not
+  verify the administrative level". A bundled outline now says which level of
+  unit it is (a Census place is a city), and a natural request takes a place
+  at whatever level it is (Sameh Khamis, @samehkhamis, #2136).
+
+- Find a selected vessel's photo on Wikimedia Commons by its IMO number or
+  MMSI, and say "Looking for a photo…" or "No photo available" in the Context
+  card's Photos view for vessels and aircraft (samehkhamis, #2135).
+
+- A named city, county, state or neighbourhood is outlined by the boundary the
+  geocoder found, not one matched by name: "Kathmandu" draws the metropolitan
+  city, not the district of the same name. Place search answers carry the
+  OpenStreetMap element they are (Sameh Khamis, @samehkhamis, #2134).
+
+- A city's outline is never a numbered ward inside it: "Kathmandu" drew ward
+  Kathmandu-28. Number words now count when names are matched (Sameh Khamis,
+  @samehkhamis, #2130).
+
+- Following an aircraft in busy airspace draws more frames a second: dimming the
+  icons beside it no longer works out where every aircraft in the world is on
+  screen (samehkhamis, #2122).
+
+- Brackets and callouts are kept off the HUD by erasing its regions once, not by
+  a full-screen clip for each: panning a busy map and the Cockpit draw more
+  frames a second (samehkhamis, #2121).
+
+- The Cockpit camera stays with its aircraft on a slow page, where it fell
+  further behind every minute, and moves on every rendered frame instead of at
+  most 20 times a second (samehkhamis, #2120).
+
+- At a past time an aircraft is on the ground, and at its altitude and speed,
+  when its own fixes say, so one landing is no longer drawn on the ground a
+  minute early (Sameh Khamis, #2109).
+
+- Google 3D tiles refused in a burst (403 or 429) are asked for again, so a
+  blurry area sharpens by itself instead of staying blurry until a reload
+  (Sameh Khamis, #2108).
+
+- Following an aircraft over 3D tiles with an application's camera controller
+  runs at a higher frame rate: the ground under the camera is read when it has
+  moved, not on every frame (Sameh Khamis, #2107).
+
+- Aircraft at a past time keep a fix every 5 seconds, not 20, with its reported
+  track, so a circling helicopter flies its circles, and a selected aircraft's
+  loaded history is drawn along its turns (Sameh Khamis, #2101).
+
+- KartaView photos open and step in about a second again: every photo, and
+  the check that a photo still exists, goes through KartaView's image proxy,
+  as its storage hosts no longer answer browsers (each photo waited 8–15 s
+  before). A photo with only its full file or only its thumbnail is shown
+  (Sameh Khamis, #2088).
+
+- An aircraft and its trail follow one path: no Catmull-Rom; reports the biarc
+  cannot join are joined straight, and an aircraft drawn between two reports
+  faces along its motion once they are clearly apart, helicopters included
+  (Sameh Khamis, #2087).
+
+- Voice: turning the radio on says which call plays a station, and an
+  unreadable time names dayOffset (Sameh Khamis, #2086).
+
+- Voice: "take me to Boston" goes to Boston; fly_to_location takes the place by
+  name, and turning the Radio layer on says nothing is playing (Sameh Khamis,
+  #2085).
+
+- Street-level cones sit at heights read once instead of clamped to the
+  ground, so stepping through photos over 3D tiles no longer stalls frames
+  for seconds (Sameh Khamis, #2084).
+
+- Radio replies are the model's own words: it no longer repeats a scripted
+  "Turning on the radio" (Sameh Khamis, #2082).
+
+- The radio tool says what each action does: play and select start sound,
+  enable and disable only show or hide the stations (Sameh Khamis, #2080).
+
+- Voice stays open while Radio plays: Radio is muted while you or the
+  assistant speak, a reply is owed or a tool runs, and fades back in once voice
+  is quiet (Sameh Khamis, #2079).
+
+- Voice reads "yesterday" as a move back one day, and a fly-to that names a
+  place that is not a city preset searches it as a place name (Sameh Khamis,
+  #2075).
+
+- Voice answers ordinary area, city and history questions: a plain count over a
+  named area or radius on a layer that loads around the view answers with the
+  live feed's count and says what it covered; city counts fall back to the
+  Nominatim outline; a preset with a different place name searches that name
+  near the preset; a field the current-state layers lack says they hold no
+  history (Sameh Khamis, #2074).
+
+- Voice runs the tool calls of one reply in the order the model made them,
+  each after the one before it has answered, and asks for one follow-up once
+  the last has finished. Before, they started together, so "turn on rain
+  radar and go back a day" moved the time before the layer was on. Each
+  reply keeps its own order when replies overlap. A call not finished 35
+  seconds after it started (time spent waiting for an earlier step does not
+  count) no longer holds the calls after it or the follow-up: if it has not
+  answered by then, it is answered as still running, its own result, if it
+  comes, is not sent, and the calls waiting for it go ahead. A call still
+  waiting well past that is answered as not run and does not run. A call
+  cancelled, or a voice session reset, while it waits its turn does not
+  run, and the follow-up is told about the first call that failed, was not
+  run or was still running, even when a later one completed
+  (Mazeyar Moeini Feizabadi; Sameh Khamis, #2066).
+- Cockpit entry on a named aircraft searches every loaded aircraft: a busy sky
+  holds more than the first 2,000 it read, so an aircraft voice had just
+  selected could come back as not loaded. `track_entity` naming an aircraft,
+  vessel or satellite layer that is off turns it on and searches it (Sameh
+  Khamis, #2066).
+
+- Restore the cockpit’s left panel for aircraft and satellites, with Previous,
+  Next, Closest satellites and a collapse button in the orbital view. The
+  Contact card lists nearby airline flights (major passenger carriers from
+  every region) for a Live Flights aircraft and says "Contact data
+  unavailable" for a military one. The bridge radar moves to the left, steps
+  between civilian vessels with Previous and Next (Previous skips vessels it
+  cannot select now) and lists the nearest ones beyond its range. Cockpit Radio
+  uses the shared mini player and station list, with distances from the
+  ridden satellite. Flights and Local ADS-B list aircraft overhead within the
+  Overhead range, count those past the first 20, and count them, with the
+  aircraft in view, on a folded Flights card and its category bar; a satellite
+  without a known sensor uses the Context radius. Context keeps its worldwide
+  summary whenever nothing is selected and opens a new pick at the top. Showing
+  the summary can fill an empty provider cache once per 30 minutes per layer
+  on a self-hosted server
+  (the camera catalog, the CelesTrak core groups and, with OAuth credentials,
+  one OpenSky snapshot). Vessel cards show type, speed, course and destination,
+  and their Nearby rows show type, speed and destination; the selected item's range ring is a dashed
+  amber line centred on the drawn aircraft; the flown part of a route is
+  filled; layer suggestions are switched off for now. The tactical HUD's
+  bottom-right readout lines up with the bottom-left one again, without the
+  4rem lift (manjunath22466, #2065).
+
+- After a count within a radius of a given place, a follow-up sorted by
+  distance keeps measuring from that place to the same point the first
+  answer used (a fire's `analystPoint`), not from the view centre to where
+  the record is drawn (German, @gekh, #2064).
+
+- Air quality reads the ground under at most the 40 station dots nearest the
+  view's centre, one read every 200 ms and none from above 200 km, so a
+  tilted regional view with flights and satellites on no longer queues
+  seconds of ground reads (samehkhamis, #2059).
+
+- Google 3D tile requests carry the current token after a renewal instead of
+  being refused once first (Sameh Khamis, #2057).
+
+- Voice tools report what they found so the model can choose the next step: a
+  named place found only far from the view comes back with its full name and
+  distance (flyTo places it), a failed arrow or route says nothing was
+  measured, an outline with no source says the mark stays a point, Cockpit
+  entry with nothing tracked lists the nearest loaded aircraft (or says the
+  layer is off) and can name the aircraft to ride, also while already in the
+  Cockpit, an empty in-view question counts the matches outside the view, and
+  pausing a radio that is not playing succeeds; applications can supply
+  annotations' outline lookup (Sameh Khamis, #2056).
+- Voice prompt, tool and follow-up text describes what tools and results mean
+  instead of scripting when to call them: a question on a layer that is off
+  names `enableLayers: true`, which turns the layer on and waits for its first
+  data in the same call; a count beyond the view on the flights or vessels
+  layer names the `aircraft_in_area` or `vessels_in_area` call for that area,
+  and both are offered to voice; place names in route, weather and nearby
+  lookups are looked up near the current view (Sameh Khamis, #2056).
+
+- Turning Air quality on no longer holds the page for seconds with 3D tiles
+  on. The layer reads the ground under the station dots in view one at a time,
+  keeps each height, and stands the dots and their labels on it, instead of
+  each clamped dot reading the ground from the GPU as it is added and again as
+  tiles stream in (samehkhamis, #2054).
+
+- Voice: "stop moving the camera" stops and says so; "rotate the globe" from
+  close in zooms out to the whole globe and rotates; "turn on Bloom" gives it a
+  visible strength; a request with several parts does every part, and no reply
+  claims an action no tool performed (Sameh Khamis, #2053).
+
+- Jump between far places the way the opening does: the camera rises until
+  both places are in view, the planet turns under it to the new place, and the
+  camera closes in. Places nearer than 50 km and reduced motion keep the
+  direct flight (gekh, #2052).
+
+- An arrow drawn by voice from two points ("mark the Golden Gate Bridge to
+  Stanford") is drawn from them instead of failing to find its ends
+  (Sameh Khamis, #2050).
+
+- Voice moves the world timeline ("show me yesterday at 6 pm", "rewind an
+  hour", pause, play, speed, back to live) and filters the Flights layer by
+  category, airline and type, which the Flights row also shows and share links
+  keep. A request whose layer is off turns that layer on and answers, instead
+  of asking the person to turn it on first (Sameh Khamis, #2049).
+
+- Context's hazards near a spot read the sources the application gives its
+  Earthquakes, Cyclones, Fire Perimeters and FIRMS layers, rather than each
+  feed's default, so they no longer read Unavailable where those layers draw;
+  a feed the application was not given reads as unavailable
+  (samehkhamis, #2048).
+
+- Aids to navigation keep their mark until their buoy model is drawn about as
+  large. With 3D models on, a buoy's model took over at the fixed 3 km range,
+  where it is a pixel or two wide, so the mark vanished; it now hands over by
+  its drawn size, as every other vehicle's does (samehkhamis, #2047).
+
+- Show each Near block's layer name in a camera card again, let a map
+  registry choose the imagery of a hazard card's close-up and a satellite's
+  ground view, and label archived FIRMS hits with their 24 h window and hide
+  fire perimeter times later than the snapshot in Context's nearby hazards
+  (German Khokhlov, #2046).
+
+- Air quality's station dots draw whole over the ground: depth-tested against
+  the ground they are clamped to, they showed as crescents or not at all on
+  slopes and 3D tiles. Dots on the far side of the globe stay hidden. Each
+  station's label stands on the ground under it, so its leader ends on its
+  dot in a tilted view (samehkhamis, #2045).
+
+- Follow-ups to the whole-project cleanup: the `./sources/live` package
+  subpath exports `normalizeReadsbAircraft`, `normalizeOpenSkyAircraft` and
+  `normalizeVesselObservation` again, `TIANGONG_VEHICLE_NODES` is exported
+  again, the adsbdb proxy releases the response body on a 404 or an upstream
+  failure, and the range ring band paints a word per pixel again (gekh,
+  #2044).
+
+- Fix three unit tests that failed at random on loaded CI runners: the traffic
+  navigation test waits on the requested tile rather than a fixed count of
+  timer turns, the layer panel contract holds the wall clock still so a retry
+  countdown cannot repaint a row mid-test, and the analyst engine's 250k-row
+  timing budget moves to `npm run test:perf` (samehkhamis, #2039).
+
+- Grow vessels, transit vehicles and trains to their true size as you zoom
+  in, as aircraft do, with 3D models on or off, then dissolve into the 3D
+  model when 3D models are on. A train with a course is now drawn as the
+  shaded view of one of its cars, in its category colour and along its
+  course, instead of its round badge, and grows to that one car's length;
+  only its 3D model shows the whole train (samehkhamis, #2037).
+
+- `@gods-eye-view/core/fleet` exports the aircraft, transit, satellite and vessel view
+  sheets the fleet layers draw from, with their refs and registration
+  (samehkhamis, #2035).
+
+- Draw a timed-imagery video tile only once its video has presented the frame
+  asked for, not as soon as its seek ends: on a busy machine the tile could
+  be drawn before any frame was shown, leaving it blank while `frameReady`
+  said it was ready (samehkhamis, #2034).
+
+- A flight feed that judges positions itself can say which fix it is holding
+  back as an implausible jump (`heldByIcao` beside state vectors, `held` on a
+  readsb-style row) and which jumps it confirmed (`jumpedByIcao`, `jumped`).
+  Live Flights and Military Flights take its word: a held fix is held with the
+  usual faded look and "position unconfirmed" card, never marked stale, also on
+  a page opened mid-hold, and a confirmed jump is taken at once with the trail
+  broken there instead of being held a second time.
+
+- Keep a selected military aircraft's trail on the ground at its bases, as a
+  selected flight's trail is. A trace point marked as on the ground used to
+  be drawn at sea level, under the field at an inland base, wherever the
+  ground under it had not been looked up yet; it now stands on the floor
+  under it, and while that is still unknown it is left out, never drawn at
+  sea level, and appears once its floor arrives. The take-off roll and the
+  end of an approach with no altitude join the ground only within two
+  minutes and 3 km of it; a longer dropout breaks the line instead. The
+  rendered 3D surface is read only under points marked as on the ground,
+  never where a live aircraft reads it, and a spot the surface check keeps
+  refusing is given up after three tries. For military and civil flights
+  alike, live reports on the ground stand on the floor the same way instead
+  of at the height the aircraft is drawn at (a stand-in at sea level or a
+  neighbouring spot's ground), and are left out while that floor is unknown,
+  as is the line to an aircraft on the ground; a floor that arrives later,
+  or new surface readings, redraw the trail on it. Following the world
+  clock, each fix a snapshot carries says whether it was on the ground
+  (`onGround`), and the trail stands it on the ground by that, not by what
+  the aircraft is doing now, so a trail across a landing or a take-off keeps
+  the approach and the climb in the air (samehkhamis).
+
+- An aircraft of an unlisted type is named "Aircraft" on its card in its own
+  context, so a translation of "Aircraft" as a plural label elsewhere no
+  longer replaces the card's singular word (samehkhamis).
+
+- The Rail layer's metro badge draws its "M" from a fixed path instead of the
+  browser's bold sans-serif, so the letter looks the same on every machine; it
+  keeps the shape and place Arial Bold gave it (samehkhamis, #2027).
+
+- Buses, coaches, vans, ferries and gondolas on the map are shaded sprites
+  that show the vehicle from where the camera is, instead of flat top-down
+  glyphs, on a renderer that draws view sheets: each is the view of the 3D
+  model it hands over to up close, laid flat on the ground along its course
+  and tinted in its mode's colour. Trams, metros and trains, under a pixel
+  wide at icon size, keep their glyphs and badges, as does a vehicle with no
+  known course (`samehkhamis`, #2026).
+
+- Aircraft and transit no longer hold a frame to read the ground under them.
+  On the photoreal stack, each poll read the 3D-tiles ground height under up
+  to forty nearby vehicles in one frame, each a render read back from the GPU,
+  so the frame after a poll took 100–500 ms at an airport; the reads now go
+  one a frame, a poll's forty within a second (samehkhamis, #2025).
+
+- Expand multi-layer AR detection annotations with unified density budgets,
+  fixture half-brackets, and weighted allocation (bilawalsidhu, #2021).
+
+- The satellite view sheet is redrawn: imaging, telecom, Starlink, probe,
+  rocket-body and fragment sprites are now drawn from spacecraft models, at
+  the same sizes as before (Sameh Khamis, #2019).
+
+- Add scale- and time-aware Smart Layers across Globe through District view with
+  `AUTO` pinning chips, a 7 s settled transition toast with `Undo`, hysteresis
+  deadbands, geographic coverage and memory budget filtering, Cameras proximity
+  probing, pause guards across scenes/Cockpit/stories, dormant share-link
+  restoration, and a persisted Data Layers switch; fix stray left-edge wheel,
+  tour, and style-reveal writes that reopened the Visual panel on cold start
+  (bilawalsidhu, #2017).
+
+- The Keyhole HUD's summary caret blinks from the HUD's timer instead of an
+  endless CSS animation, so the page no longer redraws every frame for it; it
+  looks and blinks the same (`samehkhamis`, #2014).
+
+- Bike share stations no longer freeze the page when a city comes into view,
+  and no longer sink under the 3D tiles: each dot starts on the terrain height
+  already known, and one terrain request per city moves the city's dots onto
+  the ground in place (Sameh Khamis, @samehkhamis, #2004).
+
+- Keyhole HUD now offers four selectable visual styles (`Dual Reg` default,
+  `Vault`, `Dual Bezel`, and `Classic`) under Visual → Overlay → HUD → Style
+  with aligned CSS corner registration marks, real `LIVE` / `REPLAY` / `REC`
+  clock states driven by the world clock and recording controls, and a host
+  identity hook (`bilawalsidhu`, #2003).
+
+- A city or town's centre node from the place search (`place=city` or
+  `place=town` with no extent) frames as a city, not as a neighbourhood:
+  picking "Manchester" no longer lands about 800 m up (Sameh Khamis,
+  @samehkhamis, #2002).
+
+- Picking a place from the search suggestions lands at the place's own scale
+  instead of 250 m over its point: a city or region frames its extent, a strait
+  or other natural feature its extent or a regional swath, an airport is seen
+  from 3 km, a park or neighbourhood from 1.4 km, a street from 900 m and a
+  house or shop from 250 m, the same on every map. "Go to Manchester" no longer
+  ends about 90 m above the ground with nothing in view. Typed coordinates keep
+  250 m (Sameh Khamis, @samehkhamis, #2000).
+
+- Tracked satellites, nearby orbital payloads, and approaching space stations (ISS and Tiangong) now transition smoothly from catalog dots into camera-angle-selected shaded view-sheet silhouettes, matching the 3D station models at close range.
+
+- Live Flights and Military Flights hold or flag an aircraft whose surface
+  position was decoded in the wrong 90° longitude window, instead of drawing it
+  in mid-ocean as if it were there. A fix that jumps farther and faster than an
+  aircraft flies is held back until a newer fix confirms or drops it (the same
+  fix re-sent confirms it only after two minutes). Meanwhile the aircraft
+  carries on along its last course and speed, as if the feed had missed an
+  update, never toward the held position. A low contact with
+  fewer low neighbours than busy airport traffic 90° or 180° of longitude away
+  at its latitude is flagged. Either way the aircraft is drawn faded, its card
+  reads "position unconfirmed", and a tracked one reads POSITION UNCONFIRMED
+  instead of STALE. Played back on the timeline, positions are taken as
+  reported (Denis Groshev, @ZloyS, #1996).
+
+- The orbital view draws the ridden satellite's imaging Swath and Reach on the
+  ground along its track, in place of the strip painted over the picture: the
+  Swath is what its sensor sees in its standard mode (straight down for
+  optical, to one side for radar), the Reach a fainter dashed band as far as it
+  points; a radar whose standard mode can be placed anywhere in a wide range
+  draws only its Reach. Parts on the night side dim for sensors that need
+  daylight, split along the day/night line where it crosses a band's width.
+  The bands hide while the clock runs faster than 480× real time. The HUD
+  reads the standard mode's swath, the width drawn on the ground, also while
+  the view is tilted, and a REACH line, marks values no source confirmed
+  with `~`, and says when a satellite images only where it is tasked.
+  Every imaging sensor entry now records how it images, with its sources
+  (Denis Groshev, @ZloyS, #1995).
+- When the full Starlink catalog fails to load, the STARLINK chip in the
+  Satellites row goes back to its normal off look with a small `⚠` and the
+  reason on hover, instead of a red `STARLINK ✕` that looked on and broken
+  while Starlink was off. A click still tries again (Denis Groshev, @ZloyS, #1995).
+
+- Unified Cesium and WorldFX map attribution into a single quiet bottom-left `#gev-credits` bar (`CreditsView.vue`) with predictable single-line width, hover/focus popover for clipped supplier lists, and a bottom-left split "Map & Data Sources" drawer separating active view sources ("On the map now") from the startup catalog ("All sources").
+- Displayed Google Photorealistic 3D Tiles per-tile copyright attributions (`showCreditsOnScreen: true`) and Esri World Imagery's mandatory "Powered by Esri" credit inline while those basemaps are active.
+
+---
+area: render
+kind: added
+---
+
+Smooth true-size 2D-to-3D zoom handoffs across Flights, Military Flights, Local ADS-B, Vessels, Transit, and Rail, matching sprite and model dimensions with wall-clock dissolves, early hidden pre-warming, and strict 1:1 scale at deep zoom.
+
+- Keep orbital 3D stations and satellites in front of surface GPU sprites
+  (vessels, flights, military, rail, transit) without affecting wheel-zoom
+  ground depth picks, and smooth ISS and Tiangong close-up dot-to-model
+  handoffs, centered orbit rings, and per-frame ring rotation (bilawalsidhu,
+  #1992).
+
+- Draw contact sprites and 3D models above flight, military, vessel, transit,
+  rail, launch and satellite trails by routing default-blend line sets at or
+  below `TRAIL_DRAW_ORDER` into Cesium's pre-opaque pass (bilawalsidhu,
+  #1989).
+
+- Keep a selected flight's history trail out of the ground at its airports.
+  The track history sends 0 for a waypoint with no altitude, including the
+  take-off roll and the end of an approach, and the trail drew those points
+  at sea level, under the field. Taxi, roll and the last of an approach now
+  run along the ground floor in one line with the climb or descent, only
+  within two minutes and 3 km of the ground; a longer dropout, or one in
+  mid-flight, breaks the line instead of running along or diving to the
+  ground. Each point stands on the floor under it; while that is still
+  unknown, the point is left out, never drawn at sea level or at a
+  barometric height, and appears once its floor arrives. The floor is the
+  rendered 3D surface where the flights layer has sampled it, as for the live
+  aircraft, else bare-earth terrain. The surface is read only under the
+  history's reports marked as on the ground, so a runway deck that bare-earth
+  terrain puts metres lower lifts those reports onto it; a roll with no
+  altitude stays on the bare earth unless a live aircraft has read its spot.
+  The surface is never read under a report in the air (with an altitude or
+  without one), never in place of a live aircraft's own reading, and a spot the surface check keeps refusing is given up after
+  three tries. A floor that arrives after the trail's 1.2 s wait, a
+  failed lookup that succeeds on a later poll, or new surface readings
+  redraw the history once on it (Denis Groshev, @ZloyS, #1986).
+
+- Add category toggles to the Live AIS Vessels row: Tankers, Cargo,
+  Passenger, Fishing, Service (tugs, offshore and work vessels, government and
+  safety), Leisure and Other (untyped ships, stations, platforms and
+  navigation aids), all on by default. A shown chip carries its category's
+  live count and a representative colour dot (each vessel keeps its own
+  kind's colour), and Context splits vessels by these categories before ship
+  type. A vessel is classed by its detailed type, then its broad type, then
+  its AIS code, so every tanker subtype is a tanker; the toggles are kept in
+  share links. The selected or followed vessel stays drawn and selected when
+  its category is hidden, as a tracked flight does. Vessel traffic service and
+  coast stations, platforms and navigation aids are no longer drawn as ships:
+  they get no ship model, are left out of vessel counts, and draw as the
+  existing ground-station mast or buoy. A coast station stands on the
+  ground, is lifted onto the 3D tiles on the photoreal stack once they are
+  read under it, has no trail, and is not drawn, nor restored from a share
+  link, until its ground is known. MMSIs
+  that AISStream sends as a number get their leading zeros back, so a `00`
+  station is known; a `111` search-and-rescue aircraft draws as the turboprop
+  glyph at its reported altitude, with its trail at that altitude, and a
+  `970`/`972`/`974` distress beacon as a red buoy. The server keeps at most
+  5,000 stations, a tenth of its cache (Denis Groshev, @ZloyS, #1985).
+- Draw offshore platforms, rigs and fixed offshore structures as fixed marks
+  under Other: the aids' buoy, with no model except the special-mark buoy for
+  the aid types that also mark wind farms. Lightships, light vessels and
+  LANBYs are navigation aids. A distress beacon is the red can under 3D (Denis
+  Groshev, @ZloyS, #1985).
+
+- Show or hide Flights by category: the layer row has a chip each for
+  Airliners, Regional, Business, Light, Helicopters, Ground and Other
+  (gliders and balloons among them), with live counts, kept in share links.
+  Ground transmitters (`TXLU` callsigns, feed types `TWR` and
+  `GND`, readsb `C0` non-transponder emitters on the ground) now read as
+  ground stations, and test callsigns on
+  the ground (`ADSTEST`, `TEST`) as test transmitters, even when a feed or a
+  lookup types them `ZVEH`; Local ADS-B and Military Flights class them so
+  too while they report on the ground, and draw their 3D model as the
+  mast. A contact a lookup finds to be a ground station moves onto the drawn
+  ground as soon as the ground under it is known, without waiting for its
+  next report. The selected or followed
+  flight stays drawn while its category is hidden. An aircraft type the
+  classifier does not know takes the feed's emitter category (a light
+  `KODI` is Light, a rotorcraft one a helicopter), unless that category
+  only gives an airliner's weight or is missing; then it reads as Aircraft
+  in Other instead of Airliner. A contact with no type and no category
+  still reads as an Airliner; more light, turboprop,
+  business-jet and balloon types are known. Voice and Cockpit filters take a
+  category word too: "next regional" takes regional jets and turboprops,
+  while a class word such as "turboprop", "glider" or "unknown" takes that
+  class only, whatever the type name says. A live Flights poll that started
+  before one already applied is dropped, answer or failure, so polls never
+  apply out of order (Denis Groshev, @ZloyS, #1984).
+
+- Let vessel models float on a moving sea surface.
+  `createApplicationCatalog({ seaSurface })` takes an optional sea surface,
+  asked once a frame for its height and slope at a longitude and latitude:
+  each AIS vessel model is raised by the height under it and tilted so its
+  deck lies on the slope (`fleetModelTilt`). Without one, models stand level
+  as before (samehkhamis, #1981).
+
+- `find_submarine_cables` rows carry the facts a cable's or landing point's
+  data gives, as `facts` (samehkhamis, #1977).
+
+- The height-service, input-ownership, Cesium-internals and renderer-contract
+  tests compare paths with forward slashes, so they no longer fail on Windows
+  (djabhi31, #1975).
+
+- A whole-project cleanup removes about 19,400 lines of dead code, duplicate
+  helpers and tests that only restated constants, and fixes a few small bugs:
+  Local ADS-B lookups retry after a temporary failure, adsb.lol categories
+  C1-C5 map to their OpenSky codes, a level CCTV camera sends 0 degrees pitch,
+  the Rail prompt shows its real activation altitude, the launch landing label
+  follows the current language, the HUD sun elevation uses the real sun
+  position, and an oversized key-setup request gets 413. Voice context no
+  longer guesses a country from overlapping boxes: without reverse geocoding,
+  or above 750 km, it describes the view by latitude and longitude. Google
+  Places searches and the HUD summary give up after 10 s and read at most
+  256 KiB, and the HUD summary refuses redirects. Panoramax asset links must
+  be public HTTPS, and AIS reports only `live` as healthy. Vessel search
+  matches upper-case UUIDs and needs a 1-10 digit MMSI, shipwreck links with
+  embedded credentials are no longer links, Retry-After parsing is stricter
+  for Panoramax and GNSS, and cyclone diagnostics count `items` instead of
+  `entities`. Package subpaths drop helpers nothing imported, such as
+  `pointInRing`, `kartaViewZoomFor`, `panoramaxZoomFor` and
+  `getSnapshotDetail` (gekh, #1974).
+
+- Submarine cables draw as 8 px lines with darker edges, easier to see and
+  click, and a Context card's long facts wrap across the card instead of
+  being cut short (samehkhamis, #1972).
+
+- With Esri World Imagery as the map, Data attribution names Esri once, with its full credit line, instead of twice.
+
+- The credit line at the bottom left shows only Google's attribution, while Google content is shown, and the "Data attribution" link. Cesium's logo, the map source's credit (e.g. Esri), the OpenStreetMap and OpenMapTiles credits, Street Level providers other than Google and ALPR camera sources are in the Data attribution list, which now opens over every panel and player.
+
+- Fire Perimeters no longer blink out between timeline steps, and a step
+  redraws only the newest fills and the edges of the fires that changed.
+  Each fire draws as one bright orange area with a light amber edge over a
+  dark halo, with no lines between its growth bands. From 80 km out each
+  fire has a flame marker sized by its acres, drawn under aircraft. From 80
+  to 1,200 km it also has a "name · acres" label; at most 64 labels show at
+  once, the largest fires in view. The legend is one row, Burned area.
+  Ground draw sets now stack by `drawOrder` too; trails and rail routes
+  still draw over other ground sets. Renderers can advertise `setDrawn`.
+  Their shape and line sets (`DrawnSet`) notify `on('drawn')` listeners
+  once the latest write is drawn. The `draw.sets.drawn` check covers it.
+  **Breaking:**
+  `gods-eye-view/layers/perimeters` no longer exports
+  `PERIMETER_AGE_BANDS`; use `PERIMETER_LEGEND` (German, @gekh, #1969).
+
+- A Fire Perimeters source may list the analyst fields its fires carry
+  (`analystFields`). Analyst queries then refuse any other field
+  (`FIELD_UNAVAILABLE`) instead of answering zero. A fire may also carry a
+  fixed `analystPoint`, which analyst queries over an area or around a given
+  place use in place of the card anchor, so such a count no longer changes
+  with the camera. In view and around the pointer a fire still counts where
+  it is drawn. WFIGS is unchanged (German, @gekh, #1968).
+
+- Bring layer lists, item cards and pinned views into Context. Cameras, Radio,
+  Weather, News, Recent Imagery and Space Missions open in Context instead of
+  panels of their own, a Street Level photo gets the same card as any other
+  pick, and Context is the only right-rail panel. Below globe height, with
+  nothing selected, item layers count what is in view and Satellites what is
+  overhead within their range; a selected item's Nearby is measured from it.
+  Old share links still open (manjunath22466, #1967).
+
+- The page loads only the translation catalog for the language it starts in,
+  instead of all thirteen. It loads another language's catalog when you pick
+  that language, and switches once the catalog has loaded. If you pick again
+  before it arrives, your last choice wins. If a catalog fails to load, the
+  page keeps its current language. At startup, the page uses English if its
+  language fails to load or takes longer than 4 seconds. The loading screen's
+  status line stays hidden until the language applies, so English text no
+  longer shows first. `startPageLocale` and `switchLocale` from the `./i18n`
+  entry now return promises: await `startPageLocale` before views render, and
+  await `switchLocale` before relying on the new language. `switchLocale`
+  resolves `'superseded'` when a later choice replaced it, and rejects when
+  its catalog fails to load (Sameh Khamis, @samehkhamis, #1966).
+
+- Any Context card shows an item's description as a paragraph instead of a
+  cut-off line, and a Wikipedia, Wikidata or website field shown as a link is
+  no longer listed as a fact too. Custom layers can open and close the
+  Context card and hear the map selection through `ui/context/card`.
+  Submarine cable records keep the facts a source gives in a feature's
+  `facts` (samehkhamis, #1965).
+
+- Join every data layer to the layer panel through one interface: the layer
+  describes its row as data (`getRowControls()`) and calls `panel.invalidate()`,
+  handed to it at `init`. One scheduler paints the rows and the Weather, News
+  and Recent Imagery readouts once per frame, only where they are displayed,
+  with one catch-up paint for what changed while hidden. Layers whose row reads
+  the scene time declare `panelFollowsTime` instead of following the timeline.
+  A layer that defines the old `setRowControlsListener` is refused, and data
+  layers can no longer import the panel UI (samehkhamis, #1964).
+
+- Satellite orbit rings, including the ISS's red ring, no longer show
+  through the Earth: the part of an orbit behind the planet is hidden (#1963).
+
+- The idle globe with Satellites and Flights on allocated about 130 MB/s, most
+  of it in the detection overlay's paint: a new position object per aircraft
+  per paint, a copy of every icon id, and new arrays, maps and strings in the
+  label solve. Positions are now written into kept vectors
+  (`motionPosition`'s optional result) and the overlay reuses its arrays,
+  maps and query objects, with nothing drawn differently (samehkhamis, #1960).
+
+- A click on a submarine cable or landing point names it in a card on the map
+  (CABLE · name, LANDING POINT · name), where the click met the line or at
+  the reference of a pin or stem, and centres the camera there once at the
+  same height, in place of a dive to 6.5 km that left the cable out of
+  sight. The card stays until a click lands elsewhere, another layer selects
+  something, or the layer is turned off (samehkhamis, #1959).
+
+- Stop the hidden world timeline from redrawing at every clock tick: while no
+  layer with time to show is on, the bar no longer renders each time the world
+  clock moves (samehkhamis, #1958).
+
+- Let a camera source give each frame's time: a source that sets
+  `framesCarryTime: true` answers its frame URLs with the capture time in
+  epoch milliseconds in an `X-CCTV-Frame-Time` header, and the CCTV panel, the
+  camera's card and its bigger view show that time with the picture. A frame
+  without the header shows no time, and other sources load frames as before
+  (samehkhamis, #1956).
+
+- An `entityLookup` answer may carry `at` (epoch ms), the world time its
+  position is from when the host placed it at another time than the one
+  asked. Choosing it moves the timeline there (`worldClock.seek`) before its
+  layer is switched on and it is centred and picked, so it is drawn and its
+  card opens where the lookup placed it (samehkhamis).
+
+- Air quality follows the timeline. Away from now the layer asks for the hour
+  the timeline is in and draws its stations once the provider answered for
+  that hour, aged against it; ahead of now no station is drawn. The OpenAQ
+  route takes `at` for a past hour, read from OpenAQ's hourly means up to it,
+  and a host's source receives `atMs` and reports the time it answered for in
+  its coverage (samehkhamis, #1954).
+
+- Stop repainting the Data Layers and Utilities rows, and the Weather and News
+  readouts, while their panel is collapsed or hidden. A scene whose time
+  advances (e.g. playback) refreshed them on every time step, re-rendering the
+  whole layer list about every 1.4 s. They now repaint once, with current
+  content, when the panel is displayed again, and a list whose rows have not
+  changed is not rendered again (samehkhamis, #1953).
+
+- Airport vehicles in Flights and Local ADS-B are a shaded car seen from the
+  camera's angle, in their amber tint, instead of a flat van (Mazeyar Moeini
+  Feizabadi, #1951).
+- The aircraft view sheet is redrawn from the same fleet models, and an airport
+  vehicle drawn as the car is sized by the car, so it matches its 3D model up
+  close (Sameh Khamis, #1951).
+
+- Letting go of a followed satellite (a click on empty space, Escape or closing its card) flies to the globe view straight down over its ground point, upright and north up, at 18,000 km or the eye's own height when farther out, instead of leaving the camera tilted in the follow's pose with the Earth at the edge of the screen.
+
+- Give every `flyToBounds` sphere an ECEF centre, as the renderer contract
+  types it: a drawn mark's Fly to, an installation's focus, a launch's site
+  focus and roster preview, and street level's photo framing passed lon, lat
+  and height, which only the Cesium camera port converts, so a camera that
+  reads the contract's type flew to a NaN eye and the globe stopped drawing.
+  Cesium flies to the same places as before (asturksever, #1948).
+
+- Phones and tablets without a mouse, trackpad or pen draw the overlay canvases
+  and the scope mask at CSS pixels instead of the full device pixel ratio, and
+  the hidden detection surface holds no memory until a detection layer draws,
+  cutting the opening globe's canvas memory on a phone by over 100 MB (#1945).
+
+- An app embedding the viewer can give the search box an optional
+  `entityLookup` (`createApplicationControls`): it is asked with the typed
+  line once typing pauses, and the aircraft, ships, cameras and satellites it
+  answers with are listed as rows, one named exactly by the line first.
+  Choosing one switches its layer on if need be and picks it there as a
+  Context row does, waiting for the layer's next load when it is not there
+  yet; it is never followed. While the timeline is held away from live the
+  lookup is asked as of that time (`at`), and an answer it marks
+  `placed: false` (no position then) is listed with its detail and, when
+  chosen, centred on where it was last seen with that detail under the
+  field. The CCTV layer gains `pickById` (samehkhamis, #1944).
+
+- With detection on, every live vessel on screen gets its corner brackets, on its icon or its 3D model, as every aircraft does. Before, a wide view loaded vessels worldwide and only about one ship in twenty in view was bracketed, and the selected ship often was not.
+
+- Imagery layers of kind `vector` in the renderer contract: a MapLibre style's vector map at `styleUrl`, draped as any imagery layer, its labels drawn as text; `overlay` draws its lines and labels alone over other imagery. They need `vectorBase`.
+- A map source whose imagery resolves to null shows the globe with no imagery layer; a source registered beyond `MAP_STACKS` and marked `presented: true` gets a Map Source chip; `publishMapLayer(id, row)` shows a select under Map Source in the Visual panel.
+
+- The vector base painter (`gods-eye-view/render/vectorBase`). The Cesium renderer no longer claims `vectorBase` and refuses a vector base.
+
+- The opening (`playOpeningIntro` and its helpers) can be imported from the package as `gods-eye-view/application/opening`, next to `application/chrome`, whose `playOpening` option it fills. The view over the visitor's country that it flies to (`homeCountryView`, `homeCountry`) is `gods-eye-view/application/home-country`.
+
+- The search box no longer holds back typed text it guesses is private (an
+  email address, a card, phone or account number, a password, key or
+  recovery phrase): every line goes to place suggestions, the place search
+  and Ask GEV like any other, and the "Looks private" note and the
+  "search as a place anyway" row are gone. A callsign such as BAW15K or
+  EZY12AB is no longer mistaken for a secret (samehkhamis, #1940).
+
+- The Display panel has a Frame rate setting: the most frames a second the globe draws, moving or parked, from 30 to 240 or Unlimited (the display's own rate). It is 60 until you set it, and your choice is kept across visits.
+
+- A click on any moving thing (aircraft, military aircraft, satellites,
+  ships, transit, local ADS-B, trains) selects it and centres it once, at
+  every zoom; nothing is followed, and the selection stays while the map is
+  dragged. A second click on the selected aircraft, military aircraft,
+  satellite or ship follows it, as its card's Follow does; a click on the
+  followed one keeps following; the trail drawn up to the selected thing
+  never takes that click from it. Ships can now be followed: the camera rides
+  the ship where the vessel layer draws it, a ship's card offers Follow, a
+  spoken "track" on a ship follows it, and a share link made while
+  following one opens following it (a new thing field; links with a ship
+  only selected, and every older link, still open selecting it). Picks
+  from the Context panel and search select the same way, and closing a
+  card deselects its item. Following is a second click, the card's
+  Follow, a spoken "track" or a share link (samehkhamis, #1938).
+
+- Cmd/Ctrl+K and "/" focus the search field again on a page that keeps a
+  closed modal dialog inside a hidden container: a modal now holds the
+  shortcut only while it is shown (samehkhamis, #1937).
+
+- Phones, tablets without a mouse or trackpad, and devices reporting 4 GB of
+  memory or less keep at most 384 MiB of photorealistic 3D tiles (plus 128 MiB
+  of overflow) instead of 1.5 GiB plus 1 GiB, so a few city fly-tos no longer
+  push a phone browser past its memory limit; going back to a place
+  re-downloads what was dropped (#1935).
+
+- Phones use the desktop search dock: microphone, Omnibar and chat in one row
+  above the World Timeline, with touch-sized controls; the Omnibar no longer
+  sits at the top, the separate voice card and the Search tab are gone, and
+  More shows the Visual panel alone. The old location and visual-preset trays,
+  which no layout showed any more, are removed; place, coordinate and landmark
+  search stay in the Omnibar (#1934).
+
+- GNSS Integrity cells no longer streak through photorealistic 3D tiles at
+  globe scale: they draw as a flat layer over the tiles and terrain, hidden
+  only past the Earth's horizon. Draw sets take a new `clampTo: 'overlay'`
+  for this (Sameh Khamis, @samehkhamis, #1933).
+
+- On macOS, Command+drag tilts and rotates the globe as Ctrl+drag does, since
+  Ctrl+click is a right click there. Ctrl+drag still works and Ctrl+wheel (the
+  trackpad pinch) is unchanged (samehkhamis, #1931).
+
+- Fire Perimeters redraws only the pieces that changed when the timeline
+  steps: with an id on every piece (WFIGS now gives one), new pieces are
+  added, gone ones removed and aged ones recoloured in place. An hourly step on
+  a synthetic peak day of 1,000 pieces rebuilds only the draw sets it changes
+  (German, @gekh, #1922).
+- Hosts can place fire-perimeter cards and cancel stale reads without
+  workarounds: the package's `./layers/perimeters/records` export carries
+  `perimeterAnchorDegrees` with no rendering code, so a server or worker
+  stands a card where the map does, and `refreshLayer(id, { supersede: true })`
+  cancels a read in flight instead of waiting for it (German, @gekh, #1922).
+
+- Air quality now reads every provider together as one station set, reviewed
+  by kvnloo. OpenAQ is the bundled station source, worldwide (khanmjk, #1291).
+  m3ayush's CPCB feed (#1204) was dropped because OpenAQ carries those
+  stations: it republishes national networks such as India's CPCB and South
+  Africa's SAAQIS, so they are not read separately. Every station is rated
+  from its concentrations: the default view is a US AQI that GEV computes per
+  station with the US EPA's breakpoints (not an official reading), and one
+  view per pollutant uses the
+  European Air Quality Index bands (carbon monoxide on WHO-based bands). The
+  computed US AQI is the one index worldwide: Canada's AQHI is retired, as it
+  covered Canada only, Canadian stations come through OpenAQ like every other
+  country's, and no network's own index is requested or shown. Stations
+  cluster at far zoom, and the Weather panel gets a slim tile card for the
+  index and each pollutant. A host can supply a gridded model field with its
+  forecast, drawn under the stations and spanned by the timeline, with the
+  field's own credit shown in the data credits; a stand-alone install can read
+  one from a local folder (`AIR_QUALITY_FIELD_DIR`) for development. Enter the
+  OpenAQ key in Provider Settings (or set `OPENAQ_API_KEY`) to use OpenAQ. A
+  stand-alone install without it therefore shows no stations: the layer still
+  turns on, its Layers row says KEY REQUIRED and names the key it needs instead
+  of reading unavailable, and its card says which key to add. Installs with
+  the key are unaffected. A host can replace the provider list with its own
+  station networks (`createAirQualitySource({ providers })`); a host's
+  provider returns pollutant concentrations, one row per station and
+  pollutant. For example:
+
+  ```js
+  const row = {
+    id, provider, stationId, name, lat, lon, observedMs,
+    parameter: 'PM2.5', units: 'µg/m³', value: 9,
+    kind: 'observation', averagingMinutes: 60,
+  };
+  ```
+
+  Rows of the previous index contract (`scale`, `value` and `band` without
+  `parameter`) draw no stations. A host using the reference source needs the
+  `/api/air-quality` routes or its own providers, or should withhold the layer.
+  `createEcccAirQualitySource` is removed from `./layers/air-quality` and
+  `./layers/air-quality/source`, as are the AQHI helpers `./layers/air-quality`
+  exported (`AIR_QUALITY_BANDS`, `AIR_QUALITY_PROVIDERS`, `airQualityBandById`,
+  `airQualityColor`, `aqhiDisplayValue`, `bandForValue`, `bandRiskText`,
+  `valueLabel`, `normalizeAqhiStations`, `normalizeAqhiObservations`). A layer
+  source without provider definitions is read as one station network, and an
+  empty list of them is refused. A layer's `requiresKeyId` may now be a string
+  or an array of key ids, all of which the Layers row names.
+
+  The US AQI rates each pollutant on the EPA's averaging period: PM2.5 and
+  PM10 on the NowCast of their last 12 hourly means (two of the last three
+  needed), ozone on the EPA's ozone NowCast over two weeks of hours (its
+  surrogate when they are too few) and on the 1-hour rows from 0.125 ppm, CO
+  on its 8-hour mean (six of eight hours), NO2 and SO2 on their 1-hour
+  values, with SO2's 24-hour value above 304 ppb; a 24-hour SO2 rates on its
+  own where no 1-hour value of its time is usable. Ozone's 1-hour mean and
+  SO2's 24-hour value count only within three hours of the value they go
+  with, and an hour above its fault ceiling counts as missing. A pollutant without its
+  period gets no sub-index, and the station's details say why. A host's rows
+  change meaning accordingly: one hourly PM row alone no longer gives an
+  index (send the last hours for a NowCast), rows stating `averagingMinutes`
+  1440 for PM or 480 for ozone and CO are rated as they are, and a PM, ozone
+  or CO value without a stated period is not rated. Low-cost sensors (OpenAQ's
+  `isMonitor` false, `monitor: false` on a host's rows) get no US AQI; the
+  pollutant views keep them, their rows and details marked as sensors. Where
+  two networks report one site, the AQI view pools their pollutants, each the
+  freshest value, and names the network a pooled value came from; matching
+  sites works across the antimeridian and near the poles. OpenAQ asks each
+  sensor's hourly means at most once an hour, one view spends at most a
+  quarter of the hourly request budget and asks less often while nothing new
+  arrives in it, re-checking the stations it shows before their readings age
+  out so a wide view holds a stable set, and only a refusal naming the key (a 401, or a 403 that
+  says so) stops the key being sent.
+
+- Moving layers no longer hold the globe at the display's refresh rate.
+  Satellites, flights, military flights and vessels draw as often as their
+  fastest mark in view moves on screen, about half a pixel a draw: never
+  fewer than 3 draws a second, never more than 30. Following a contact draws
+  at 30; steering the camera still draws at the display's rate. On a still
+  camera the whole globe with flights went from 132 to 10 draws a second, and
+  with satellites from 162 to 6. Placed flights replan spread over time (far
+  or off-screen ones about every 4 s), a new report that moves one eases it
+  there instead of jumping, and a tracked aircraft's trail head ends where it
+  is drawn in that frame (samehkhamis, #1919).
+
+- Merge the Satellites row's class chips and its list of counts into one pill
+  per class. A class that is on shows its point colour, its name and how many
+  are loaded; a class that is off shows only its name (Sameh Khamis,
+  @samehkhamis, #1918).
+
+- Icons keep their glyph when a stylesheet brings jQuery UI's `.ui-icon`
+  rule into the page, as some browser extensions do on every site: it pushed
+  each icon out of its box, leaving empty buttons (Sameh Khamis, @samehkhamis, #1917).
+
+- Leave the clock at live when Play is pressed at live. Play used to jump to
+  the start of the track and play the whole range from there; paused in the
+  past it still plays from that time (samehkhamis, #1915).
+
+- Stop restyling the whole page on every DOM change. Rules that checked
+  `body:has(...)` now read classes on the page root that the components owning
+  that state set, and the Intel HUD runs no timers and writes nothing while it
+  is not displayed (samehkhamis, #1911).
+
+- Color Fire Perimeters by how recently each area was mapped instead of by
+  containment: each burned-area piece is yellow under 6 hours old, orange at
+  6–24 hours, red at 1–3 days and dark red when older or of unknown age, with
+  no line along the cuts between pieces. The legend counts fires by their last
+  growth, the card adds "last growth … ago" and keeps containment, and
+  `get_fire_perimeters` returns `last_growth`. A perimeter source now has one
+  `getSnapshot` method, and `perimeterOptions: { inciweb: false }` turns off
+  InciWeb links (gekh, #1910).
+
+- The app opens with the loading screen's logo turning into the globe: the eye
+  flies at you and opens onto the app as it grows, and the planet in the pupil
+  becomes the real globe, which grows to the whole planet, turns and stops over
+  your country, taken from the browser's time zone. The title's logo goes back
+  to that view. A link to only a view plays it too, closing in on that view
+  after the turn; a link that follows or selects something or opens Street Level
+  photos, a link that cannot be opened, a Stories link, an embedded view,
+  reduced motion and `?intro=0` open as before. The address keeps out of the
+  flight, so a reload during it reopens on the view it ends at (gekh, #1909).
+
+- With nothing selected, Context shows the place and local time in view,
+  plus local weather and a radius for finding nearby items. Globe view
+  shows loaded layer totals, and when all layers are off, Context can show
+  last-known counts. Suggested Layers opens a filtered Data Layers list.
+  The Bhote Koshi reconstruction keeps its dedicated evidence panel
+  (manjunath22466, #1908).
+- Keep the UI shell compatible with custom Intel HUDs that omit
+  `setDisplayed()` (manjunath22466, #1908).
+- Remove the sundial from Context. Globe view keeps the UTC clock, and the
+  zoomed-in view shows daylight (manjunath22466, #1908).
+
+- Vessels on the map are shaded sprites that show the view of the ship from
+  where the camera is, instead of flat top-down hulls: each hull shape (the
+  ten vessel kinds, a dredger and a pilot boat) is drawn from a sheet
+  rendered from straight above down to the horizon, laid flat on the water
+  along its course, so a ship seen at an oblique angle looks solid. A
+  vessel keeps its kind's colour; aids to navigation keep their upright buoy,
+  and a renderer without view sheets draws the flat hulls as before
+  (Mazeyar Moeini Feizabadi, #1907).
+- The vessel sprites keep each hull's true shape and grow to the vessel's true
+  length up close, as aircraft do, so they meet the 3D models at the same size
+  (Sameh Khamis).
+
+- Far-away aircraft in Flights, Military Flights and Local ADS-B are shaded
+  sprites seen from the camera's angle, so an aircraft seen obliquely looks
+  solid. The TR-3B, airport vehicles, ground stations and Cockpit's far pips
+  stay flat, as do aircraft on WebGL 1 or while the sprite sheet is unavailable
+  (Mazeyar Moeini Feizabadi, #1903).
+
+- Quantized-mesh terrain can supply its tiles through `fetchTile`, as `xyz`
+  imagery does: Cesium still reads `layer.json`, schedules, cancels and
+  decodes the tiles, and a `missing` tile draws its parent's terrain there
+  (samehkhamis, #1902).
+
+- A click on a camera's projected image or its view rays opens that camera's
+  card with the camera's name and its latest frame when available, instead of a
+  card for the drawn geometry (manjunath22466, #1901).
+
+- Clearing the selected camera while Cameras is turning on now leaves the
+  globe in place and the camera unselected (manjunath22466, #1899).
+
+- Add receive-only HackRF One support to the Radio panel over WebUSB. The
+  receiver works with broadcast FM and Local ADS-B at 1090 MHz, with live LNA,
+  VGA and RF amplifier controls (musithang, #1898).
+
+- A line can be drawn as several runs (`LineItem.breaks`, capability
+  `lineBreaks`): the segments across its breaks are not drawn nor picked,
+  and each run has ends of its own, so many lines in one style, such as
+  many moving objects' trails, can be sent as one item; the Cesium renderer
+  draws it, draped or not (samehkhamis, #1895).
+
+- A line can show only the part of it within a span of the scene clock
+  (`LineAgeFade.showMs`, capability `lineTimeWindow`): the renderer cuts it by
+  time on the GPU as the clock moves, so a moving trail can be sent once as
+  its whole track; the Cesium renderer draws it, draped or not (samehkhamis,
+  #1894).
+
+- Opening the phone Context tab with an aircraft tracked shows its card and no
+  longer switches Contacts on (samehkhamis, #1893).
+
+- Lines can fade with the age of their points (`LineItem.ageFade`, capability
+  `lineAgeFade`), drawn by the renderer on the GPU on the scene clock, so a
+  moving trail is not re-sent each frame; the Cesium renderer draws it, draped
+  or not (samehkhamis, #1892).
+
+- Cyclone advisories show the Joint Typhoon Warning Center's storms beside
+  NHC's: the western Pacific, the Indian Ocean and the Southern Hemisphere.
+  JTWC's 34-knot wind danger area is drawn where it publishes no cone, its
+  cards say the regional centre's warning is the official one, and each storm
+  now ages out on its own (samehkhamis, #1891).
+
+- A voice or chat selection opens its card in the Context panel, as a click
+  does, and a docked assistant panel steps down so the card shows; the reply
+  stays until the next one (samehkhamis, #1890).
+
+- Voice Cockpit entry no longer switches Contacts on; a request for a class
+  such as a military helicopter finds the nearest matching aircraft itself
+  and switches on only the layer it needs (samehkhamis, #1889).
+
+- Live traffic works with TomTom keys that are only assigned the Orbis Maps
+  traffic product: when TomTom refuses the key on the TomTom Maps flow tile
+  endpoint (HTTP 403), the proxy uses the Orbis one and keeps it. A key both
+  endpoints refuse now reads "TomTom key rejected" instead of "TomTom upstream
+  unreachable", and stops spending the daily tile budget on retries (#1809).
+
+- A plane that lands and is reported on the ground with no altitude stays on
+  the ground, instead of hanging at its approach height until it takes off
+  or its 3D model appears; its labels read "On the ground" (samehkhamis,
+  #1877).
+
+- On desktop the search dock sits above the World Timeline, which takes the
+  dock's floor (Sameh Khamis, @samehkhamis, #1876).
+
+- Weather imagery and shells say what they show (`shows`, such as
+  `'clouds'`), so a renderer can tell such a layer apart; nothing draws
+  differently (samehkhamis, #1875).
+
+- Satellite clouds draw again in a built app instead of showing "Weather
+  imagery unavailable": the weather shell read its texture limit in a
+  parameter default, which esbuild compiles for older browsers into code that
+  throws. A test now refuses the form under `src/` (samehkhamis, #1873).
+
+- On a phone the search field is centred when no language picker sits beside
+  it, instead of keeping the picker's room empty on its right (samehkhamis,
+  #1872).
+
+- Street Level's photo viewer settles every open and mount, draws one
+  viewer at a time and states its view contract (manjunath22466,
+  samehkhamis, #1871).
+
+- A selected vessel or aircraft can be found again from its card: while it is
+  off screen or has left its feed (the clock moved, or the view moved away),
+  Find it flies back to it, looking it up where it was at the clock's time
+  when the feed no longer has it (samehkhamis, #1870).
+
+- The view scan now forbids any hand-written button, Material glyph,
+  checkbox or range in the views, and any control built in script
+  (manjunath22466, samehkhamis, #1869).
+
+- Street Level's photo viewer is a Vue view with kit step buttons, and a
+  provider switch always gets a fresh panorama canvas (manjunath22466,
+  samehkhamis, #1868).
+
+- An application can name the layers a bare address starts with
+  (`startLayers` on `createApplicationControls`; none by default): they turn on
+  without being saved as the user's own choice, and a link's own layers always
+  win (samehkhamis, #1867).
+
+- Tapping the search box or any other text field on an iPhone no longer leaves
+  the page zoomed in: the page stays at its own scale and the map does the
+  zooming (samehkhamis, #1866).
+
+- The Bhote Koshi panel's buttons are kit controls, CINEMATIC's pressed
+  state is Vue state, and its media cards are a Vue view (manjunath22466,
+  samehkhamis, #1865).
+
+- Space Missions', Contacts', Radio's, the RTL-SDR card's and key setup's
+  buttons and glyphs are now kit controls (manjunath22466, samehkhamis, #1864).
+
+- Draw's and Import's buttons and glyphs are now kit controls
+  (manjunath22466, samehkhamis, #1863).
+
+- The AI chat panel's and voice control's buttons and glyphs are now kit
+  controls (manjunath22466, samehkhamis, #1862).
+
+- Opening the bare address starts with the default layers again, instead of
+  bringing back the last session's: a link still restores everything it
+  carries, so clearing the address always resets the view (samehkhamis,
+  #1861).
+
+- The Cockpit HUD's buttons and glyphs are now kit controls, and its rim
+  pointers are hidden from screen readers (manjunath22466, samehkhamis, #1858).
+
+- Wheel and trackpad zoom no longer freeze below 150 km while an aircraft or
+  vessel icon is under the centre of the view: icons drawn over depth write a
+  depth of exactly 0, which the camera's depth pick ignores (asturksever, #1857).
+
+- The small views' buttons and glyphs (locale picker, phone tabs, globe
+  actions and compass, News and rail cards, credits, the Omnibar guide's
+  rings and others) are now kit controls (manjunath22466, samehkhamis, #1856).
+
+- The command dock's and Context's buttons and glyphs are now kit controls,
+  and the style buttons say whether they are pressed (manjunath22466,
+  samehkhamis, #1855).
+
+- The remaining selects, pressed toggles and close buttons in the views are
+  kit controls, and a test now keeps every view that way (manjunath22466,
+  samehkhamis, #1854).
+
+- The Stories views' buttons and Explore's filter checkbox are now kit
+  controls, with the same look and behaviour (manjunath22466, samehkhamis,
+  #1852).
+
+- The Layer Finder's buttons and glyphs are now kit controls, with the same
+  look and behaviour (manjunath22466, samehkhamis, #1851).
+
+- The entity card's buttons and glyphs are now kit controls, with the same
+  look and behaviour (manjunath22466, samehkhamis, #1850).
+
+- The Visual panel's buttons and glyphs are now kit controls, with the same
+  look and behaviour (manjunath22466, samehkhamis, #1849).
+
+- The welcome card's buttons and glyphs are now kit controls, with the same
+  look and behaviour (manjunath22466, samehkhamis, #1848).
+
+- The Omnibar's mic, suggestion strip chips and glyphs are now kit controls,
+  with the same look and behaviour (manjunath22466, samehkhamis, #1847).
+
+- The Omnibar's guided walk is now a single-file component with the kit's
+  close and buttons, and a walk started while the page is still drawing no
+  longer fails (manjunath22466, samehkhamis, #1846).
+
+- The Québec CCTV camera window and its map marker are now a single-file
+  component with the kit's close and buttons, and the window's labels follow
+  the language at each update (manjunath22466, samehkhamis, #1845).
+
+- The data credits line and its list are now a single-file component. The
+  close button is the kit's, and a focused link keeps focus when the list
+  redraws (manjunath22466, samehkhamis, #1844).
+
+- The Data Library and scene sharing dialogs are now one kit component,
+  `UiDialog`. A scene sharing dialog the browser closes on its own now
+  cancels through its owner, so the next share is not blocked, and a late
+  close event no longer shuts a dialog opened again since (manjunath22466,
+  samehkhamis, #1843).
+
+- The Visual panel's toggles, the voice settings, the Data Library's
+  "available only" box and the welcome screen's "Don't show this again" are
+  now one kit component, `UiCheckbox`, with the same look and behaviour as
+  before (manjunath22466, samehkhamis, #1842).
+
+- The Context panel search and the Layer Finder search are now one kit
+  component, `UiSearchField`, with the same look and behaviour as before
+  (manjunath22466, samehkhamis, #1841).
+
+- Every close, dismiss and clear button in the views is now one kit
+  component, `UiCloseButton`, with the same look and behaviour as before
+  (manjunath22466, samehkhamis, #1840).
+
+- The Vue kit's button, chip, badge, empty state and segmented control now
+  carry Core's standard looks, so controls can be built from the kit without
+  restyling them; nothing in the app changes look (manjunath22466,
+  samehkhamis, #1839).
+
+- "Villages near" a name picks the place of that name in view over a far
+  bigger namesake, a place lookup reads the detail tiles within 500 km at
+  most, and rebuilding the places pack never leaves it half removed
+  (manjunath22466, samehkhamis, #1838).
+
+- Keep the left and right panel rails clear of obstacles across the middle
+  of a short window, such as the World Timeline or a card: both rails put
+  the panels on the side with more room, whatever order the obstacles come
+  in (manjunath22466, samehkhamis, #1837).
+
+- The delayed-live aircraft icon test holds the clock still while it compares
+  drawn and read positions, so it no longer fails on a busy machine
+  (samehkhamis, #1836).
+
+- Icons drawn over depth (aircraft, vessels) no longer vanish for a frame now
+  and then in dense far-away clusters: they sit just past the near plane instead
+  of exactly on it, where rounding could discard them (samehkhamis, #1835).
+
+- Renderer contract: a timed imagery source can be `decoded` (the
+  `imageryDecoded` capability), tiles the application makes itself and hands
+  over as finished images, slot by slot; the Cesium renderer draws each slot
+  as an imagery layer of its own, and the check `globe.imagery.decoded` covers
+  it (Sameh Khamis, #1834).
+
+- Keep the HUD's bottom corners, the Omnibar dock and the corner row clear of
+  the map credits at every desktop width, also right to left and when the
+  credits wrap onto several lines; and carry Sonar with the Minimal HUD layout
+  in share links and scene shots (manjunath22466, samehkhamis, #1833).
+
+- The fire layer's marker stand-in can set how far the camera stands from a
+  fire it draws (`focusRangeM`), and a world focus request may carry its own
+  range (samehkhamis, #1832).
+
+- The Omnibar reads more lines the way they are meant: a country named with
+  "and" stays whole ("flights near Trinidad and Tobago"), places show as they
+  were typed, "hide everything except flights" switches off every other
+  layer that is on, "remove flights from the map" and a doubled verb are
+  understood, a grid reference after "near" is the place, and a layer word
+  that begins a name ("Fire Island") no longer offers a plan to the rest of
+  it (manjunath22466, samehkhamis, #1831).
+
+- More private text typed into the Omnibar or Location search stays off the
+  place service: emails spelled out or spaced, IP addresses, wallet recovery
+  phrases, door, alarm and lockbox numbers, codes after their labels,
+  document and ID numbers, SSNs, more API token shapes and codes in links.
+  More real places get through: "Boise ID 83702", house numbers in the
+  order their country writes them, addresses of up to ten words, and long
+  questions for Ask GEV (manjunath22466, samehkhamis, #1830).
+
+- Space Missions going off no longer acts on a launch hovered, selected or
+  replayed meanwhile, and Satellites keeps the state it was saved with when
+  it is still busy (unless it was switched on or off by hand meanwhile); a
+  Satellites setting changed during a mission, such as a place search ending
+  tracking, is kept when the mission ends. A click on a mission label is a
+  click on the card on top, so no layer selects, turns on, flies to or opens
+  the link of what lies under it; in the cockpit a mission chosen by its
+  label, its dot or the row's arrows is selected without moving the camera
+  (manjunath22466, samehkhamis, #1829).
+
+- The fire layer takes a stand-in for its markers (`setMarkerStandIn`), for an
+  application that draws the same detections another way: the markers,
+  heatmap and ambient cards hide, and a click on a fire the application draws
+  selects it and moves the camera to it, with its card, as a click on its
+  marker does (samehkhamis, #1828).
+
+- Replace the first-run launcher with a three-step welcome: an introduction to
+  the modes, where to start (Space Missions, Environmental or Explore
+  manually), then quick tips and links. The Live Contacts starting choice is
+  gone. GEV Stories opens in the app from the last step, and a light tint (no
+  blur) sits over the globe while the card is up (manjunath22466, samehkhamis, #1827).
+
+- Space Missions moves out of the Context panel into its own right-rail panel,
+  with its own tab on phones, and becomes an ordinary layer. It no longer
+  switches other layers off or refuses them while it runs, and Context leaves
+  it and Satellites alone, so it runs beside Contacts in either order
+  (Contacts no longer switches Satellites off). On desktop, opening Context or
+  Space Missions collapses the other. Mission labels on the globe are
+  clickable and select their mission, even where they sit over aircraft or
+  ships, and picking a mission on the globe opens the panel. The Data Layers
+  row gets previous and next mission controls. Share links keep the panel
+  open or closed (a short link made from an older long link, which does not
+  mention the panel, is two bytes longer), voice can open it, and Cockpit
+  folds it away like the other map panels. An explicit user or voice
+  Satellites off request made after Space Missions was switched on ends it
+  and keeps Satellites off afterwards; scene, story, preset and other
+  programmatic Satellites changes leave Space Missions running
+  (manjunath22466, samehkhamis, #1826).
+
+- Remove the Cyber HUD layout and keep its sonar as a visual style. Display >
+  HUD > Sonar turns it on over Tactical or Minimal; it is off by default and
+  ON reveals its five sliders. Share links, scenes and saved views that name
+  Cyber open in Tactical with Sonar on, links and scene shots carry Tactical
+  with Sonar the same way, and the `set_cyber_sonar` voice action works under
+  any layout. A newer Sonar choice takes precedence over a pending share-link
+  restore. From 1200px wide the command dock and World Timeline sit 74px up,
+  the map attribution sits on the Power Up baseline, and the coordinates start
+  level with the bottom-right readout instead of overlapping the attribution
+  and Power Up (manjunath22466, samehkhamis, #1825).
+
+- Add the Omnibar: one field for places, coordinates, map items, layers
+  and commands, with a strip of nearby places, guided walks through the
+  real controls (found by everyday wording such as "how do I change the
+  map style"), plans such as "go to Austin and show flights", and Ask GEV
+  for questions. On desktop the dock rises to a bar above the bottom with
+  the map credits below it on the Power Up row, World Time hides while
+  suggestions or chat are open, and the dock's Location and Visual trays
+  and the HUD's mode readout give way to the Omnibar and the Visual panel.
+  Phones get the field too, with the HUD readout under it on short
+  screens. The last 20 places you went to from the Omnibar are kept in
+  this browser (`localStorage` `gev:omnibar:recent-places`)
+  (manjunath22466, samehkhamis, #1824).
+
+- The fire layer module exports the FRP and Confidence filter its markers use
+  (`filterFires`, `DEFAULT_FIRE_FILTER`), so an application that draws the same
+  detections another way can apply the same filter.
+
+- The fleet model set and its loader, the aircraft and vessel model
+  resolvers, the icon-to-model handover distances, model lighting and part
+  posing, and the vessel hull sprites are part of the package's public entry
+  points as `gods-eye-view/fleet`, with declarations, so contacts can be drawn
+  exactly as the Flights and Vessels layers draw them (Sameh Khamis,
+  @samehkhamis, #1820).
+
+- Place suggestions keep more private text to the browser (a capital
+  after "@", keys after "=" or in quotes, letter codes after a code label,
+  phone numbers that looked like a postcode), and a house is suggested by
+  its number and street (manjunath22466, samehkhamis, #1819).
+
+- Read a typed search line into places, layers, actions and questions,
+  and pick what Enter runs, ready for the search bar; coordinates after
+  "go to" are flown to, and text that may be private never leaves the
+  app (manjunath22466, samehkhamis, #1818).
+
+- An aircraft feed can mark estimated positions (`estimatedByIcao` beside state
+  vectors, `estimated: true` on a readsb-style row). Such a position still
+  places the aircraft, but stands in on the tracked trail only until the next
+  received one, so oceanic trails no longer zigzag (samehkhamis, #1817).
+
+- Bundle a pack of 137,662 smaller Wikidata settlements (1,000 to 14,999
+  people, CC0) in 5° tiles, read only for the tiles a lookup touches, so
+  nearby places and small places by name can be found without a place
+  service (manjunath22466, samehkhamis, #1816).
+
+- An application built with `createApplicationTools` can leave the Data Library
+  out with `library: false`: no catalog is asked and no Browse button is drawn
+  (samehkhamis, #1815).
+
+- The place suggester asks Photon for candidates while a place is typed: at
+  most one request every 500 ms per tab, none for a minute after a refusal
+  or a failed request, and never text that may be private (an email address,
+  long numbers, an IBAN shape, a password, PIN, token or key). An empty
+  `PHOTON_URL` turns it off along with the place search. The search box that
+  uses it follows (manjunath22466, samehkhamis, #1814).
+
+- An application can ask the Data Library's catalog with its own fetch
+  (`createApplicationTools({ library: { fetchImpl } })`), for a server that
+  wants the application's credentials on its library routes (samehkhamis,
+  #1810).
+
+- Zoomed out, a CCTV ground cell with two or more cameras is now one round
+  marker with a camera icon and the count (`999`, `1.7K`, `12K` in every
+  language). It grows with the count, merges with markers it would overlap,
+  takes in a lone camera right beside it, and zooms in on click until the
+  group splits. Idle cameras and markers are green. The active camera stays
+  amber and video cameras violet. Cameras on one mount draw side by side, and
+  a camera the terrain height service never answered for stands on the drawn
+  terrain (gekh, #1808).
+
+- The Data Library's proxy is a fetch handler any server can mount
+  (`createLibraryHandler`, `sources/library`). A server can hide catalog
+  entries or route browser-direct ones through its proxy, view-bounded entries
+  ask it for a grid-snapped box, answers are cacheable for `cacheSeconds`, and
+  an application can fetch library tiles and datasets through its own cache
+  (`createApplicationTools({ library })`) and offer only what the server's
+  catalog names, nothing while it does not answer (`requireCatalog`). Tile
+  paths and view boxes have one spelling, and partitioned reads can be capped
+  per process and per request (samehkhamis, #1807).
+
+- Renderer plugins can hand the application their own engine (`ApplicationHooks.engine`,
+  Cesium's is `{kind: 'cesium', viewer}`) for drawing beside the contract
+  (samehkhamis, #1806).
+
+- The world timeline's speed control names its real-time speed **Real-time** instead of `1×`, beside `1 min/s`, `1 h/s`, `1 d/s` and `1 wk/s` (Sameh Khamis, @samehkhamis, #1805).
+
+- `gods-eye-view/sources/places` also exports `normalizeOsrmSteps`, so a route
+  proxy outside Core's dev server can serve the same turn-by-turn steps the
+  Directions layer asks for with `steps=1`.
+
+- Clicking a shot row anywhere (its number, title or summary), or pressing
+  Enter or Space on its title, now goes to the shot, as LOAD did; the LOAD
+  button is gone. In its place, up and down arrows swap the shot with its
+  neighbour, saved with the project (Sameh Khamis, @samehkhamis, #1803).
+
+- Bike Share marks every covered city on the globe above the height its
+  stations draw at; clicking a city's marker flies down into it
+  (samehkhamis, #1802).
+
+- The title logo goes back to live at the starting view: the clock goes live
+  and the camera flies to where the app started (`homeView` of
+  `createApplicationControls`, the start view unless given) (samehkhamis,
+  #1801).
+
+- Pass the host's live placement the ground under each aircraft (`groundM`),
+  where the layer already knows it, so landings can be judged above the ground
+  (samehkhamis, #1800).
+
+- Draw a feed's airport vehicle as a vehicle only while it drives on the
+  ground, and stand a ground station on the ground whatever height it reports
+  (samehkhamis, #1799).
+
+- Selecting or tracking a contact no longer recolours it: a tracked aircraft's
+  icon and 3D model keep the colours they have untracked (no cyan, or lighter
+  amber in Military Flights), a selected vessel or aid to navigation keeps its
+  type colour instead of turning white, and a tracked satellite's dot keeps
+  its class colour instead of turning yellow. An emergency stays red while
+  tracked (samehkhamis, #1797).
+
+- Draw civil aircraft with their own class and model from the first fix when
+  the snapshot sends a type (`typeByIcao`), instead of as an airliner until
+  the type lookup returns (samehkhamis, #1796).
+
+- The followed aircraft's trail runs to where the aircraft is drawn when an
+  application places live contacts, instead of ending far behind it, and its
+  head no longer drops out after the page loads (Sameh Khamis, @samehkhamis, #1795).
+
+- Keep a tracked or emergency aircraft model's paint visible: its tint now
+  mixes in instead of multiplying, which drew red models black under the
+  cyan tracked colour (samehkhamis, #1794).
+
+- Show the reported ground speed in the flights and military panels while an
+  aircraft's placement waits for its next report, instead of 0 m/s
+  (samehkhamis, #1793).
+
+- Fix the model parts conformance check timing out while a part spins: it
+  waits for drawn frames instead of a settled scene (samehkhamis, #1792).
+
+- Let AIS vessels turn on and off again when their feed fails; the live
+  position load no longer passes the poll's answer to `enable()`
+  (samehkhamis, #1790).
+
+- Ship the fleet models with named parts: rotors, propellers, landing gear and
+  doors on every aircraft, helicopter, vessel, ground vehicle and transit
+  model, so renderers that draw model part state can spin, pose or highlight
+  them. Stowed gear and closed doors are built hidden, so models look as
+  before without it (samehkhamis, #1789).
+
+- Draw contacts by kind: aircraft icons share one size, helicopters turn a
+  three-frame rotor while airborne or moving, ADS-B ground vehicles get one
+  amber sprite and ground stations one mast, and vessels get hull sprites by
+  type plus one buoy. Going back to live keeps contacts on screen and replaces
+  them by id instead of emptying the map, and 1 min/s playback no longer
+  stalls waiting for positions. Cesium models move their parts (rotors,
+  propellers, gear, doors) from the optional model part state (samehkhamis, #1788).
+
+- Keep an application's Cockpit subject steady. A subject whose entry frame
+  gives a height stands there until a later frame or the floor under it gives
+  another, so the view no longer ends while the floor loads. The camera keeps
+  up when the browser draws few frames: updated every frame at 5 frames a
+  second, it used to fall 700 m behind a 30 m/s subject in a minute. A
+  provider's Live Signals rows change where they stand, their tone included,
+  and rows it drops leave before new ones come in, so a changing ETA or a
+  replaced row no longer pushes a steady warning off the list. Progress labels
+  give CJK, kana and Hangul names the width they need. Labels, entry face and
+  look keep their last good words when a later read fails
+  (German, @gekh, #1787).
+
+- Fix application Cockpit rides on Rail trains and Transit vehicles: a held
+  parked vehicle no longer leaves its icon under the view, turning Transit off
+  ends a hold, a view waits for the ground instead of standing on the
+  ellipsoid, and GPS jitter at a platform no longer turns a ride around
+  (German, @gekh, #1786).
+
+- Aircraft, vessels, transit and rail vehicles draw as 3D models only within
+  3 km of the camera, at their true size, and as icons farther away; Proximity
+  and All use the same distance and differ by how many models they allow.
+  Deselecting a plane drawn as a model no longer flashes its icon for a second
+  before the model returns (Sameh Khamis, @samehkhamis, #1785).
+
+- Make earthquake discs and magnitude labels selectable, with magnitude, USGS
+  class, depth, location, time and source details. Labels also fly to the quake;
+  the selected disc shows a fading gradient and bounded contour animation. A
+  drag ending on a quake does nothing. The card or label painted on top now
+  takes a click in every layer: what is drawn under it neither acts nor loses
+  its selection, and the Context panel names nothing there
+  (Manjunath, @manjunath22466, #1781).
+
+- Launches and satellites stop holding the world clock after they are
+  destroyed, so an application started again in the same page no longer keeps
+  the old one in memory (Sameh Khamis, @samehkhamis, #1778).
+
+- Switch the base map through the globe port on Cesium as well: Google 3D
+  turned off is kept and shown again without reloading, Esri reaches its
+  deepest level with the parent's imagery where it has none, and keyless
+  terrain that does not answer falls back to the flat ellipsoid (Sameh
+  Khamis, @samehkhamis, #1775).
+
+- Preview what Context's card shows: a flight's photo, its route on a small
+  globe, its fleet model turning and the view from its cockpit; a vessel's
+  photo; and the ground beneath a satellite, with its altitude and speed
+  graphed (manjunath22466, samehkhamis, #1774).
+
+- Rebuild Context around one card for whatever is picked (facts, route,
+  weather, local news and what is nearby) and a description of the view when
+  nothing is; Contacts, Space Missions and Radio stay in it, and the Labels
+  and 3D aircraft settings move into its Properties tab while their layers
+  are on (manjunath22466, samehkhamis, #1773).
+
+- Draw the ISS as NASA's 3D model of the current station when the camera is
+  near it, its moving parts following computed rules: the solar arrays and
+  radiators by the Sun, the Ku-band dishes toward the relay satellites, the
+  robotic arms in an illustrative sway. The model draws through the renderer
+  contract, whose model items gain `nodes` for a model's moving joints
+  (Itallo Brandão, @IMBrandao; Denis Groshev, @ZloyS, #1767).
+- Draw China's Tiangong station as a 3D model up close, the second station
+  after the ISS: an original model of the T configuration with a Shenzhou
+  forward and nadir and a Tianzhou aft, its wings following the Sun, its
+  antenna aimed at the Tianlian relay satellites and its two arms swaying for
+  illustration (computed values; China publishes no telemetry). The model
+  stands in for the dots of the entries docked to it (Denis Groshev, @ZloyS,
+  #1767).
+- Add a STATION section to Context while a space station is selected on the
+  map: Automatic says where the moving parts' angles come from, Manual offers
+  Sun positions, array and radiator folding as a labelled demonstration, dish
+  aim and the arms joint by joint, and Zoom brings the camera to the station.
+  Selecting a module or a docked vehicle offers it as selecting the station
+  does (Itallo Brandão, @IMBrandao; Denis Groshev, @ZloyS, #1767).
+- Let the ISS model's solar arrays, radiators and Ku-band dish take their
+  real angles from NASA's public ISSLive telemetry. Off by default: set
+  `ISS_TELEMETRY_ENABLED=1` and the server relays the feed over one
+  connection, open only while the model is on screen; without signal the
+  joints keep their computed rules (Denis Groshev, @ZloyS; Kevin Rajan,
+  @kvnloo, #1767).
+- Add a LIVE section to Context while the ISS is selected: NASA's two live
+  streams (exterior cameras; live video with space-to-ground audio), stepped
+  with arrows, in YouTube's embedded player. Nothing loads until you press
+  Play, under a line saying YouTube sees your IP address, and collapsing the
+  section stops it. In the Cockpit the same stream is the briefing's fourth
+  page, LIVE (Itallo Brandão, @IMBrandao; Denis Groshev, @ZloyS, #1767).
+- Ride a space station in the Cockpit from views on its model instead of
+  the straight-down picture: Nauka, Zarya, Poisk, the Cupola, Kibo and a
+  docked vehicle on the ISS; Tianhe, Wentian, Mengtian and a docked vehicle
+  on Tiangong. Two arrows step through them, the readout describes the module
+  each view is from, and leaving selects the station (Denis Groshev, @ZloyS,
+  #1767).
+- Let a click on a mapped installation's label box select the site, as a
+  click on its 7 px dot does: from orbit the label is what a click lands on.
+  The label takes a click only where nothing else is drawn under it, so an
+  aircraft or vessel under a base's label stays selectable (Denis Groshev,
+  @ZloyS, #1767).
+
+- A grounded aircraft turns from its icon into its 3D model as soon as the 3D tiles under it have loaded. Tiles still streaming no longer count as a failed ground sample, so after a pan the models no longer appear late and in batches, up to half a minute after the view settled.
+
+- Playing the world clock away from live now draws at the display's own refresh rate instead of at most 60 FPS.
+- Vessels following a playing clock are moved again once the fastest would have moved half a pixel on screen, at least once a second, and at once when the camera moves or zooms. Before, every drawn vessel moved every frame by a fraction of a pixel, which took most of each frame with thousands of vessels in view.
+
+- A civil or military aircraft whose feed sends neither a ground track nor a true heading now faces the way its newer positions went, instead of north, so a taxiing aircraft no longer appears to move sideways or backwards. An older position from another feed, or position noise on a parked aircraft, never turns it.
+
+- While anything moves (layers in motion, the camera, a followed contact), the globe now draws at the display's own refresh rate instead of a fixed 60 frames a second. A parked scene still ticks at most 60 times a second. Waits that counted frames (a followed contact's first position, a shared follow view, a trail's temporary copy) now count drawn time, so they last the same at any refresh rate. Screen marks over a followed contact fade out over the same time at any refresh rate.
+
+- GNSS Integrity bins aircraft into H3 resolution-4 hexagons, the grid
+  gpsjam.org uses, and draws each as its hexagon instead of a 0.5° square. As
+  on gpsjam.org, every hexagon with an aircraft is shown: the three-aircraft
+  minimum is gone, and discounting one bad aircraft remains the only
+  small-sample guard. Cells are keyed by their H3 index and carry their centre
+  and boundary.
+
+- Search reads coordinates written the other common ways, with no geocoder
+  or key: degrees, minutes and seconds (`40°26'46"N 79°58'56"W`), UTM
+  (`18T 585628 4511322`), MGRS (`18T WL 85650 11369`) and full plus codes
+  (`849VCWC8+R9`). Before, these went to the geocoders, which matched them
+  to some place by name or found nothing. Like decimal degrees, a query
+  either reads exactly or goes to the geocoders as before.
+
+- Flights, military flights and vessels move back as smoothly as they move on.
+  A source whose snapshots at a time carry each contact's own fixes either
+  side of it (`timeline.spanMs`, record `fixes`) lets a seek or a drag back
+  within those fixes move every contact along its track, with no blank and no
+  wait; the step there then loads in place of every contact. A contact is not
+  drawn more than a minute before its first fix.
+
+- A weather feed that supplies its own tiles can name how deep they go for
+  each product (`frameMaximumLevel`). Global satellite clouds are then drawn
+  from those tiles to that level instead of from one 2048 × 1024 image, so
+  they stay sharp when zoomed in; radar and the other tiled products take the
+  named level too. Without it, clouds keep the single image and level 3.
+
+- Move vessels every frame. Vessels between fixes, and live vessels a host
+  placement places, were redrawn at most every 250 ms with a frame asked for
+  once a second; they are now redrawn every frame, and the next frame is asked
+  for once the fastest drawn vessel will have moved half a pixel on screen
+  (Sameh Khamis, #1747).
+
+- Move satellites every frame. Points were propagated once a second and held
+  still in between, so at 1 min/s they jumped about 45 px a second; each now
+  glides from its last SGP4 sample (position, velocity, gravity and its rate
+  of change) to the world time, resampled every second and whenever time
+  moves 30 s from it, within about 10 m of SGP4 (Sameh Khamis, #1746).
+
+- Timeline marks have labels. Hovering a tick shows its label (a launch's
+  mission name, or an earthquake's magnitude and place, such as
+  `M6.4 · 113 km SSE of Lata, Solomon Islands`), and a tap on or within 6 px
+  of a tick goes exactly to its mark rather than to the point tapped; a tap
+  elsewhere and a drag work as before. The arrow keys still step from mark to
+  mark, and the handle then tells the mark's label with the time to screen
+  readers and shows it over the track while focused. A layer's world clock
+  coverage may give each mark as `{ time, label, id, kind }` as well as a
+  bare time. `worldClock.coverage()` keeps `marks` as the sorted times and
+  adds `markDetails`, the merged marks themselves, merged on their whole
+  label; a label longer than `WORLD_CLOCK_MARK_LABEL_LENGTH` (60 characters,
+  exported from `gods-eye-view/time`) is then cut, ending in `…`, never
+  splitting an emoji. A zoom or a pan clears the hovered label, and a label
+  is never wider than the track (samehkhamis, #1745).
+- The timeline marks only events: launches, and earthquakes of magnitude 6
+  and up while the Earthquakes layer is on (about one every two days
+  worldwide). It no longer draws a tick for every weather frame, which came
+  every few minutes and made the track a wall of dashes; the weather frames
+  still set the time the timeline covers, and Play still waits at each next
+  frame until it loads. With no mark ahead, the arrow keys step along the
+  track. The map still draws every earthquake, and an earthquake layer never
+  widens the timeline beyond its strong quakes' own times. The Earthquakes
+  layer registers with the world clock (`gods-eye-view/time`) once it is
+  initialised, and has time to show only while on;
+  `gods-eye-view/layers/earthquakes` adds `EARTHQUAKE_MARK_MAGNITUDE`,
+  `earthquakeMagnitudeTitle`, `earthquakeMarkLabel` and `earthquakeCoverage`.
+  A weather row's `step` param goes to the previous or next weather frame
+  (samehkhamis, #1745).
+- The main timeline is the only time control. The Weather panel no longer
+  has a slider, step buttons, Latest or Play of its own; it shows the frame
+  time instead: the newest frame and its age while live, the timeline time
+  alone at a past time; while live it shows the newest frame even when the
+  products are suspended (reduced motion, a hidden page, no imagery host).
+  The timeline's Play runs the world clock at the chosen speed for weather
+  too, stopping at each next frame until it loads, rather than stepping the
+  observed frames every two seconds and going round from the last to the
+  first. A weather row's `play` and `latest` params move the world clock as
+  the timeline does: `play` runs at the timeline's chosen speed, from the
+  start when live or at the end, and does nothing while every product the
+  row shows is suspended or while there is no time to show. The world clock
+  keeps a chosen rate while paused and live (`goLive()` no longer sets it
+  back to 1), so any play runs at it, and the timeline's speed shows the
+  clock's rate whoever set it (the nearest offered speed for another rate).
+  A weather layer made without a weather clock leaves the world clock alone
+  until it is first enabled, does nothing once destroyed, and destroying it
+  leaves the world clock's time where it is. **Breaking:** the catalog's
+  `weatherClock` (`gods-eye-view/application/layers`) no longer has
+  `setTarget`, `step`, `latest`, `play`, `pause` or `togglePlay`, its state
+  no longer has `playing`, and it no longer attaches itself to the world
+  clock as a driver; move time with the world clock (`gods-eye-view/time`,
+  also `weatherClock.world`) instead (samehkhamis, #1745).
+
+- A weather source can name its provider for each product with
+  `sourceName(kind)`; the Rain radar, Lightning density and Satellite clouds
+  rows show it until a manifest names its own, instead of always saying NOAA
+  nowCOAST (samehkhamis, #1744).
+
+- Bundle 31,827 cities from Wikidata (CC0) for offline place lookups: the
+  nearest city, the cities around a point and a city by name, matched without
+  accents (manjunath22466, samehkhamis, #1743).
+
+- Let an application that composes Core use its translator and word Core's
+  messages its own way. The `./i18n` entry exports `t`, `tn`, `msg`,
+  `translateKnown` and the number and date formatters, and
+  `setMessageOverrides({ en: {…}, de: {…} })` shows the application's text for
+  any catalog key, in the active locale or else in English (samehkhamis,
+  #1741).
+
+- Add a search and a filter (On / Off and category) to the Data Layers panel,
+  matching layer names in the UI language, and a section index down its side
+  that jumps to each group (manjunath22466, samehkhamis, #1740).
+
+- Give the desktop cockpit the main page's side rails: Data Layers alone on the
+  left, and Display and Radio as a right rail that opens one panel at a time
+  beside it, at the same height, with Contact and Live Signals restyled to
+  match (manjunath22466, samehkhamis, #1739).
+
+- Group the Visual panel into Look, Map source, Overlay and Effects with a
+  Reset at its foot, and add a Scope opacity slider (50–100%) that share links
+  carry when it is below full; Reset keeps the HUD layout, and the HUD gets
+  shadows when Scope is off (manjunath22466, samehkhamis, #1738).
+
+- Let a host application decide where live contacts are drawn.
+  `createApplicationCatalog({ placement })` takes a placement provider whose
+  `layer(kind)` hands Flights, Military Flights, AIS Vessels, Transit and Rail
+  a `place(id, wallMs)` (and optionally `observe(id, fix)`, `forget(id)`):
+  each layer tells it every live fix it accepts and draws a contact where it
+  places it. Without one, or for a contact it does not place, every layer
+  moves as before (samehkhamis, #1737).
+
+- Fix three time readings on the world timeline. A scrub near now goes live
+  only within two minutes of now, however long the track: with a layer whose
+  source covers years, any time in the last few weeks used to snap to live.
+  Fire cards and fire details count a detection's age from the end of the
+  24 hours shown, and from now only when live, so a window that ended months
+  ago reads "new 3h" rather than "new 105d". Weather and satellite cloud
+  frames stay shown, and the latest reads late, for at least one and a half
+  of the feed's own frame spacings, so a feed whose frames come an hour apart
+  no longer goes blank for half of every hour (samehkhamis, #1736).
+
+- Move Visual to the left rail, after Data Layers, Utilities and Authoring, and
+  lead the right column with Context; an open Context or CCTV panel takes the
+  column's full height. A switch in each panel header moves that side's panels
+  over their rail to the screen edge, and the scroll wheel at a screen edge
+  steps through that side's panels (manjunath22466, samehkhamis, #1735).
+
+- Draw transit vehicles as their kind, not one of five: trolleybuses, cable
+  cars, funiculars, gondolas and monorails are modes of their own, with their
+  own icon, colour, card word and fleet model. A vehicle record may carry its
+  route's GTFS `route_type` (`routeType`), which settles its mode before the
+  feed's route hints and picks the finer model (a coach for 200, a high-speed
+  set for 101). Prague's trolleybuses and Petřín funicular, and Bucharest,
+  Cluj and Turin's trams, trolleybuses and metro lines, now read as such from
+  the route ids in each operator's routes.txt. Le Havre's funicular, which its
+  routes.txt types as a bus, is a named correction that outranks the route
+  type (samehkhamis, #1734).
+
+- Draw aids to navigation as buoys instead of ships: a buoy, beacon, RACON,
+  light or mark from the vessel feed (or any AIS station numbered 99MIDxxxx)
+  is now the fleet set's buoy of its IALA mark (cardinal, port or starboard
+  hand, safe water, isolated danger or special mark), standing still with no
+  heading, and its icon is a disc rather than a chevron. Its card and readout
+  show its kind of mark with no speed or heading. AISStream now subscribes to
+  aid-to-navigation reports and names each by its kind of mark and its full
+  name; the feed lists every ship ahead of any aid, and `vessels_in_area`
+  counts ships only. A virtual aid (a mark broadcast where nothing physical
+  stands) keeps its disc, is never drawn as a buoy, and its card says it is
+  virtual; vessel sources may mark any record `virtual` (samehkhamis, #1733).
+
+- An aircraft that reports no ground track (parked or taxiing, from adsb.lol
+  or a local receiver) now faces its reported true heading instead of north,
+  so one taxiing south no longer looks like it is moving backwards
+  (samehkhamis, #1732).
+
+- Draw aircraft models in their own mesh colours instead of a 94% flat
+  white (amber for military) over the model; the tracked and emergency
+  colours now tint the mesh without hiding its paint (samehkhamis, #1731).
+
+- Draw airport ground vehicles as real shapes instead of stacked boxes: the
+  car is an operations SUV, the van a high-roof panel van, the fire truck an
+  airport crash tender with turrets and the pushback a low tug with a glazed
+  cab, all on the ground at their built size (samehkhamis, #1730).
+
+- Draw airport ground vehicles and ground stations as what they are instead of
+  the generic plane. An airport vehicle (type `ZVEH`) is a fire truck, pushback
+  tug, van or car by its callsign, a ground station (`GRND`) is a new 11.8 m
+  radio mast, and one with no altitude stands on the ground instead of at the
+  10 km airborne default (samehkhamis, #1729).
+
+- Stories: GEV scenes told as stories on the live globe. A Stories button
+  opens Explore, a feed of the scenes GEV ships and the person's own (saved
+  from AUTHORING, or drafts) with a pin each and an idle tour between them; a
+  story plays with chapters, key moments and its data sources, and Close puts
+  the person's view, clock and layers back. Play after a pause, a seek or a
+  paused story link goes on from that exact moment. AUTHORING gains
+  THUMBNAIL, topic tags and SAVE TO STORIES
+  (Manjunath, @manjunath22466; Kevin Rajan, @kvnloo; #1724).
+
+- Collapse the CCTV panel when the layer is switched off. It stayed open with
+  an empty frame and a meta line that still described the last camera; the
+  meta line of a disabled layer now reads the catalog count. Contacts, Space
+  Missions and Clear selected data layers leave the panel as it is
+  (asturksever, #1723).
+
+- Satellite clouds on the 3D Tiles map apply their transparency in the shader
+  instead of rewriting each image on the page, and changing the cloud filter
+  strength no longer builds a new image (mazy1998, #1721).
+
+- The Wind server no longer blocks every other request while it decodes a
+  forecast. Decoding runs on a worker thread. A refresh used to block the
+  server for 40 to 160 ms, and up to about 1 s when every feed refreshed at
+  once. Now it blocks for a few milliseconds. Choosing an overlay after wind
+  has loaded fetches only the forecast index and the overlay's field while
+  the forecast file is the same (mazy1998, #1717).
+
+- Draw a vessel whose feed sends no length at its ship type's typical size, so
+  a cruise ship or container ship no longer shows as its type's smallest model
+  (samehkhamis, #1715).
+
+- Draw every 3D model from the project's procedural fleet set: 121 models
+  (about 2 MB, MIT like the code) chosen per vehicle by type and drawn life
+  size, replacing the eight third-party aircraft models. Flights, Military
+  Flights and Local ADS-B pick a model by ICAO type, class and emitter
+  category; Vessels, Transit and Rail now draw models too, under the same 3D
+  toggle and distances, a ship at its AIS length and beam and a tram, bus or
+  train in its mode or category colour. The whole set loads once when a layer
+  starts (samehkhamis, #1714).
+
+- Satellite clouds prepare each cloud image about twice as fast, on the globe
+  and on 3D Tiles (mazy1998, #1713).
+
+- The AIS vessel store no longer walks every vessel for each position message.
+  Expiry runs on the existing 15 s tick and the cap evicts in update order.
+  Static data, which used to pile up without a bound, now expires with its
+  vessel and is otherwise capped at 50,000 entries, so a vessel heard again
+  after 30 minutes silent shows its type and destination only from its next
+  static report (mazy1998, #1712).
+
+- `/api/firms` reuses one serialised response for requests that would get the
+  same payload instead of rebuilding the whole fire set each time, and gzips it
+  for clients that accept gzip. `gods-eye-view/sources/firms-csv` now exports
+  `trailing24hWindow`, the trailing-24-hour filter with the span over which its
+  result holds (mazy1998, #1711).
+
+- A CCTV camera showing stills no longer keeps the scene rendering 60 times a
+  second: the scene redraws when a new image reaches the monitor plane. A video
+  feed keeps the scene rendering only while it plays (mazy1998, #1710).
+
+- Shorten the hitch when the Radio directory loads from about 450 ms to about
+  180 ms. A station's tags and categories are worked out once instead of for
+  every category check (mazy1998, #1709).
+
+- Live Flights aircraft at cruise altitude skip the ground lookup when their
+  position is dead-reckoned, and the lookup for the rest formats no numbers
+  (mazy1998, #1708).
+
+- Shorten the pause when Submarine cables is switched on from about 0.25 s to
+  about 0.13 s. Landing markers are now added a few dozen per frame instead of
+  all at once (mazy1998, #1707).
+
+- ALPR cameras no longer take depth samples while the overlay paints, and on
+  photoreal tiles a camera's height is remembered once confirmed, so turning
+  the layer off and on does not sample it again. On a terrain globe the height
+  comes from the loaded terrain. Some badges move a few metres onto the drawn
+  surface (mazy1998, #1706).
+
+- Cut the stutter while zooming and panning with Street Traffic on in dense
+  cities: loading roads no longer clips and parses the whole road set again
+  at once (mazy1998, #1705).
+
+- Fix rendering stopping for good after a wheel zoom with the pointer on the
+  centre of a whole-globe view (mazy1998, #1704).
+
+- Switching Shipwrecks on over a loaded globe no longer freezes the page for
+  seconds: only the markers in lakes and rivers above sea level read the
+  terrain height (mazy1998, #1703).
+
+- Keep the CCTV camera picked with NEAREST, FOCUS or by a scene when it is
+  the camera CCTV switched to after the view moved. The pick did not stick:
+  NEAREST's own flight, or the next pan, switched to another camera, so the
+  panel showed a camera nobody had picked. To keep the camera the list
+  already shows, press FOCUS (gekh, #1702).
+
+- Recent Imagery: when the automatic day probes empty, the next ranked day now
+  drapes once its probe says present. Focus stayed on the empty day, or moved
+  to the nearest card rather than the next ranked day, so the successor never
+  reached the map. A day picked while the automatic one was still being probed
+  is no longer replaced by that hand-over (gekh, #1701).
+
+- Give counts real plural forms in every language: the wildlife count, the
+  Data Library list, the News time window, the GhostMaps event age and the
+  bridge radar range now read "1 Tag" and "7 Tage", «0,75 МОР. МИЛИ» and
+  «12 МОР. МИЛЬ». Street level words "the view centre" in each language's
+  grammar, the News heading Latest agrees with the news it heads, and FOCUS,
+  CONFIRMED and the course readout each have their own translation where one
+  word served two places (German, @gekh, #1700).
+
+- Generate the Traditional Chinese catalog instead of translating it:
+  `npm run i18n -- --zh-hant` writes `zh-Hant` from `zh-CN` with OpenCC `s2tw`
+  and its character corrections, and `npm test` fails, naming the key, when
+  `zh-Hant` is edited by hand (German, @gekh, #1699).
+
+- Fix the translations of the strings added since the last review (News,
+  Data Library, Wildlife Sightings, Shipwrecks, Rail, the vessel and orbital
+  cockpits) in all twelve languages: neutral side labels and counts no longer
+  break the sentence, terms follow each glossary, and Traditional Chinese
+  follows Simplified Chinese again (German, @gekh, #1698).
+
+- Add an `./i18n` entry so an application with its own language menu can
+  start, follow and switch the interface language as the globe picker does
+  (samehkhamis, #1696).
+
+- Show a selected vessel's photo, credited with its photographer and
+  licence, and its MMSI beside its name in the CONTACTS
+  view (samehkhamis, #1695).
+
+- End a CCTV camera's monitor plane where its view meets the ground on globe
+  maps too, instead of a kilometre-wide plane hundreds of metres up
+  (samehkhamis, #1694).
+
+- Show a new CCTV camera's frame the moment it is decoded, with no fade, so
+  switching cameras no longer lingers on an empty preview (samehkhamis, #1693).
+
+- Leave browser and system chords alone: a shortcut key held with Cmd, Ctrl or
+  Alt no longer runs its single-key shortcut. Copying with Cmd+C or Ctrl+C used
+  to turn the CCTV layer on and open the nearest camera, Cmd+F opened the layers
+  panel and Cmd+1 to 6 changed the visual style. The Q/W/E/R/T keys of an
+  expanded city's points of interest follow the same rule (asturksever, #1691).
+
+- Fix the page freezing for seconds at a time with Transit on over a terrain
+  globe, most visibly while zooming over a large fleet. Every reread asked the
+  terrain for the height of every trail fix of every vehicle in view; heights
+  are now kept per point until the loaded terrain changes, and read within a
+  time budget that puts vehicle positions first (mazy1998, review by kvnloo,
+  #1688).
+
+- Let an application add its own Cockpit subjects through
+  `services.cockpitSubjects`. A provider supplies the subject's position,
+  heading and HUD (in the page's language, via `getLocale` and
+  `onLocaleChange` from `./i18n`); the camera can follow it without the
+  ground clamp, anchored exactly on it, and a generic HUD adds source rows, a
+  banner, a veil (its light streaks stand still under reduced motion) and a
+  bottom progress line. The Rail and Transit layers expose read and hold APIs
+  so a selected train or vehicle can be ridden, and `./layers/rail/paths` is
+  exported; that export and the read APIs are experimental.
+  `docs/APPLICATION.md` shows a minimal provider. GEV itself registers none,
+  and entry to the built-in aircraft, satellite and vessel views is
+  unchanged; a provider's subject takes entry when it was selected after them
+  (Denis Groshev, @ZloyS, #1686).
+
+- The News layer reads its time from the world clock, so a host that follows
+  the clock for News can show a past time's reports with their ages, window and
+  counts as they were then. Nothing changes while the timeline is live
+  (Denis Groshev, @ZloyS, #1677).
+
+- Show a 999.5–999.9 m camera height as "1.0KM" in the HUD summary and
+  "1 km up" in the spoken view state, as at 1000 m. They read "1000M" and
+  "1000 m up" (@quanticsoul4772, #1676).
+
+- Add Rail in the Movement group, off by default: live trains from 30 keyless
+  operator feeds in the United States, Canada, Australia, Ireland, Finland,
+  Spain, Norway, Malaysia, Japan and France, from commuter and long-distance
+  rail to the streetcars and trams of Seattle, Cincinnati, Toyama, Bordeaux
+  and Montpellier. A new `/api/rail` proxy fetches registered feeds only,
+  needs no key and drops buses from mixed feeds. Every train shown is live:
+  29 feeds publish GPS positions and Irish Rail its station reports, and 28
+  of them show with no setup. No train is placed or moved from a timetable;
+  a feed whose live positions fail shows as unavailable. Packs are an opt-in
+  extra: `node scripts/build-rail-paths.mjs --feed <id>` (or `--all`) builds
+  a feed's path and schedule packs into `.cache/rail-paths/`, which add the
+  operator's own route lines, stop names, the next stop and trip-update
+  delays to its live trains; Renfe long and medium distance and KTMB, whose
+  vehicles name no route, appear once their pack is built. Nothing is
+  downloaded when the app starts, and lines are only ever the operator's own
+  shapes. Trains are coloured by category (urban, local, regional, national,
+  international), each with a chip and legend entry shared via token `02`,
+  glide between reports with Transit's delayed playback, are drawn once when
+  several feeds carry them, and open a card on click. A selected train that
+  is moving is followed by the camera, as an aircraft is, and any other is
+  flown to once; the selected train and its line stay on the map from orbit.
+  No train is placed in Ukraine. Feeds that publish no licence are used on
+  the basis each one's entry records, and their credit never presents that
+  as a licence (Denis Groshev, @ZloyS, #1675).
+
+- A weather feed can supply decoded frames to the weather layers. With an
+  optional `getFrameImage` or `getFrameTile`, Core draws the images and tiles
+  the feed returns instead of reading the image and tile routes; a feed
+  without them is unchanged (samehkhamis, #1665).
+
+- Flights, Military Flights and AIS Vessels follow the world clock when their
+  source declares a timeline, that is, can answer a snapshot at a given time
+  (`source.timeline`, read by `readSnapshotTimeline` from
+  `gods-eye-view/sources/live`). Away from live they show the snapshot at the
+  clock's time and move on with it as it plays; back at live they poll as
+  before. A source's `timeline.subscribe` may also tell of a better answer
+  for a time it has answered; paused, the layer loads the time shown again.
+  A source with no timeline keeps them live, unchanged (Sameh Khamis,
+  @samehkhamis, #1662).
+- AIS Vessels are keyed by the stable id their live source gives (`id` on a
+  vessel record), not by MMSI: vessels can share an MMSI, through spoofing,
+  reused numbers or defaults such as 0, and a number can move to another
+  hull. Two vessels sharing an MMSI are now two vessels, each selected,
+  followed and carded on its own. The MMSI is an attribute (`mmsi`), shown
+  when known and `--` otherwise, up to ten digits; looking a vessel up or
+  selecting it by MMSI (an older link, say) still finds a vessel with it, and
+  a vessel with no name is no longer named by its id. `vesselSnapshot` takes
+  `idFor(row)` for a source whose rows carry an id of their own. Tool and voice results carry the vessel's id beside its MMSI
+  (`id`, or `vesselId` where `id` is a display label), and `get_vessel_track`
+  also takes an `id`. AISStream has only MMSIs, so its vessels are keyed by
+  MMSI and nothing changes there (Sameh Khamis, @samehkhamis, #1662).
+- A share link made while a vessel is selected (and the camera follows
+  nothing) now opens that vessel: the link names it, opens with the camera
+  where it was, looking at the vessel, and selects the vessel once the feed
+  has it, at the link's world time when it has one. A vessel id that is a
+  source's stable id, such as a UUID, travels as its 16 bytes in a new thing
+  field (13), so the link stays short (62 characters where a followed
+  aircraft's is 44). MMSI and other ids, and links already shared, are
+  unchanged; an app that predates the field opens such a link at the same
+  camera, without selecting the vessel. A camera that no follow offset can
+  carry (below the vessel's horizon, say) still makes a place view.
+  A shared flight, military flight, vessel or satellite that is not reporting
+  now says so in a sentence ("The shared vessel isn't reporting now — showing
+  where it was at 14:05"), with its id on a second line under it (ICAO,
+  NORAD, MMSI or vessel UUID) instead of at the head of the sentence (Sameh
+  Khamis, @samehkhamis, #1662).
+
+- Gemini voice messages follow a language change. A Gemini Live status or
+  error, such as "Gemini quota is unavailable", is shown in the new interface
+  language after you switch it, instead of staying in the old one, as OpenAI
+  voice messages already do (Sameh Khamis, @samehkhamis, #1661).
+
+- Keyless Gemini voice no longer blames the microphone. Without
+  `GEMINI_API_KEY`, the voice control shows only "Add a Gemini API key in
+  Provider Settings", without the microphone-permission hint, as OpenAI voice
+  already does (Sameh Khamis, @samehkhamis, #1660).
+
+- Hide street-vehicle brackets and callouts behind buildings and terrain. A
+  Street Traffic contact behind a building, a 3D tile, a hill or a tunnel roof
+  now loses its bracket and "VEH-nnnn" callout along with its dot, instead of
+  having them painted over the facade; aircraft, vessels and satellites keep
+  their labels over the scene as before (Sameh Khamis, @samehkhamis, #1659).
+
+- A tracked aircraft's Planespotters photo is shown even when the answer names
+  no photographer, linked to its Planespotters page with no credit line,
+  instead of no photo at all (Sameh Khamis, @samehkhamis, #1657).
+
+- A tracked aircraft is dimmed as STALE while the whole flight feed is
+  stalled, as it is after a missed update, instead of staying at full
+  brightness (Sameh Khamis, @samehkhamis, #1656).
+
+- A long flight keeps its origin and destination when weather or airways take
+  it far off the great circle: the route check now allows 200 km or 15% of the
+  route's length, whichever is larger (623 km for JFK–SFO), while a short hop
+  still allows 200 km (Sameh Khamis, @samehkhamis, #1655).
+
+- A tracked flight's trail splits at feed gaps, impossible jumps and reports
+  without altitude instead of joining a day of history into one line, keeps
+  every history point, and follows the path the aircraft was drawn along so it
+  no longer cuts across turns. A tracked aircraft that stops reporting shows
+  STALE, keeps flying on its last heading for five minutes, then stops dimmed
+  as SIGNAL LOST and is kept ten minutes after its last report; aircraft on or
+  near the ground hold instead (Sameh Khamis, @samehkhamis, #1654).
+
+- A FIRMS snapshot that ends at a set time (`at`, epoch ms, from a source that
+  serves one) is no longer labelled live: the Active Fires row reads
+  `NASA FIRMS · 24 h to 10-21 15:00 UTC`, and `get_active_fires` says "in the
+  24 hours to" that time and reports it as `window_end` (samehkhamis, #1650).
+
+- Show a photo of the tracked aircraft. Tracking a civil flight asks
+  Planespotters for that aircraft's photo, and the CONTEXT panel's CONTACTS view
+  shows it with the photographer's credit and a link to the photo's page. A
+  flight lookup (type, route or photo) that failed temporarily is now asked
+  again after a minute instead of staying empty for the session, and a callsign
+  change drops the previous callsign's route (Sameh Khamis, @samehkhamis, #1647).
+
+- Street Traffic Lines build one set at a time while a city loads, instead of
+  one per paint, so panning with Lines on no longer piles up line builds
+  (Sameh Khamis, @samehkhamis, #1645).
+
+- Keep buses and trains off rooftops and out of bridge decks on the photoreal
+  3D tiles: the ground floor probes the rendered mesh where each vehicle is,
+  keeps each reading at the point it was taken (up to sixteen a cell) and
+  answers from the reading nearest the vehicle, instead of one probe at each
+  110 m cell's centre that lifted every vehicle in the cell onto whatever lay
+  there. Transit probes each vehicle's latest point, and grounded flights read
+  the floor at their own position (Sameh Khamis, @samehkhamis, #1642).
+
+- A sun just below the horizon reads `SUN 0°` in the HUD summary and
+  `SUN: 0.0° EL` in the corner readout, not `SUN -0°` or `SUN: -0.0° EL`
+  (@quanticsoul4772, #1640).
+
+- Voice on OpenAI connects again: OpenAI Realtime refused every session, so
+  the mic failed with "Failed to create Realtime token", because
+  `resolve_area`'s area-id pattern uses Unicode classes it no longer accepts.
+  Voice leaves those patterns out, as typed chat does; area ids are still
+  checked before the tool runs (avaldini, #1638).
+
+- Keep the orbital cockpit's sensor strip steady through a zoom step, load the
+  satellite owner flags at startup from one generated 15 KB sheet, and name
+  "Place names" in the loading status while the place-name packs load on first
+  lookup (Sameh Khamis, @samehkhamis, #1637).
+
+- Draw rows take an application's own actions: `createApplicationTools({
+  drawMarkActions })` adds buttons to drawn areas' and lines' rows, each given
+  the shape's `[lon, lat]` geometry, with what it answers shown under the row.
+  The standalone build passes none and is unchanged (samehkhamis, #1636).
+
+- An application built with fewer layers no longer restores, saves or shares a
+  layer it does not have when a link or saved state from a full build names it
+  (samehkhamis, #1634).
+
+- Earthquake counts on the map, in the Context card and from `get_earthquakes`
+  exclude events USGS classifies as explosions, quarry blasts or other
+  non-earthquake types (@ariannamethod, #1633).
+
+- Add Swedish (sv) to the language picker: the whole interface in Swedish,
+  with Swedish number and date formats and a style guide and glossary in
+  docs/translations/sv.md (Kaj Obst, @Kajjan7610, #1630).
+
+- Add 34 keyless feeds to the Transit layer, the first in Central and Eastern
+  Europe, Italy, Spain, France, Japan and Malaysia: Szczecin, Lisbon (Carris
+  Metropolitana and the city's Carris), Prague, Warsaw, Kraków, Poznań,
+  Gdańsk, Rzeszów, Vilnius, Bucharest, Cluj-Napoca, Iași, Rome, Turin, Venice
+  (buses and waterbuses), Bordeaux, Montpellier, Rouen, Toulon, Le Havre,
+  Tours, Málaga, Sendai, Johor Bahru, Kota Bharu, Adelaide, Atlanta, Denver,
+  Edmonton, Halifax and Victoria. Each feed records its licence, or that none
+  is stated, in the registry and DATA_SOURCES.md. Speeds published in km/h
+  (Lisbon, Montpellier, Toulon) are converted to m/s by the proxy; route ids
+  read as the line on the vehicle; Prague metro, trains, trams and ferries,
+  Bordeaux trams and boats, the Rouen Métro, Le Havre trams and Venice
+  waterbuses take their own mode. The Warsaw and Poznań credits carry the
+  data date their terms ask for, and the data.gov.my feeds are fetched at
+  most twice a minute to stay inside the API's rate limit (IMBrandao).
+
+- Turning CCTV on opens the camera nearest you instead of the first camera in
+  the catalog, which showed a Sydney camera in London. A share link opens on
+  the camera nearest the shared view once its flight lands (samehkhamis, #1620).
+
+- Add an optional Giroc / Webcam Romania CCTV source pack with corrected
+  coordinates, live HLS, a snapshot fallback and provider attribution. Allow
+  HLS segments up to 8 MiB so high-resolution cameras whose segments exceed
+  4 MiB can play, while retaining the 24 MiB per-session cache and existing
+  origin and session limits (NeoXrated23, #1619).
+
+- Add Icelandic road cameras from the Icelandic Road and Coastal Administration
+  (Vegagerðin) as a CCTV pack. The camera list is one keyless JSON request to
+  `gagnaveita.vegagerdin.is/api/vefmyndavelar2014_1` (about 500 views at 166
+  stations); frames are JPEG stills in `www.vegagerdin.is/vgdata/vefmyndavelar/`,
+  and only links inside that directory are registered. The catalog is fetched
+  over https with redirects refused and a 2 MiB body cap. An explicit facing in
+  the view description ("til vesturs", "í suður", "séð austur") sets a
+  high-confidence heading; other views keep the low-confidence fallback pose.
+  IRCA publishes the images under CC BY 4.0, credited in the Data attribution
+  popover. Loads the 250 views nearest Reykjavík, Akureyri, Egilsstaðir,
+  Ísafjörður and Selfoss; `CCTV_ICELAND_MAX_SOURCES` changes that cap and
+  `CCTV_ICELAND_ENABLED=0` turns the pack off (daikaginza, #1617).
+
+- Typed chat on OpenAI answers again: OpenAI refused every message because
+  `resolve_area`'s area-id pattern uses Unicode classes Chat Completions does
+  not accept. Chat leaves those patterns out; area ids are still checked
+  before the tool runs (samehkhamis, #1616).
+
+- French catalog review: missing narrow no-break spaces, apostrophes, one
+  mistranslated message and the Starlink shell wording (abiyeenzo, #1611).
+
+- Street Traffic offers separate Lines and Dots toggles while live flow is on:
+  Lines draws each road with flow in green, amber or red, and Dots shows or
+  hides the moving dots. A host can choose which road modes it offers; without
+  OpenStreetMap the layer never draws simulated roads (#1609).
+
+- Add the Data Library. New regional and niche sources no longer join the
+  Data Layers panel: **Browse data library** at its foot lists live entries
+  (a manifest each in `src/library/entries/`, fetched from the provider, never
+  bundled) with their licence, coverage and what this instance needs to serve
+  them, and **Add** puts one under a Library heading. Datasets (GeoJSON, CSV,
+  ArcGIS), raster tiles and host-layer packs are supported; selections persist
+  and travel in share links as `lib=`, separate from the layer tokens; one
+  generic `/api/library` proxy serves entries without CORS. Seeded with NASA
+  EONET events, EIA and WRI power plants, NWS alerts, NOAA tide stations,
+  Smithsonian volcanoes, NASA Black Marble, and the
+  opt-in IMF PortWatch and CCTV packs, plus the City of Amsterdam's
+  traffic and ANPR camera positions (opt-in; contributed by @Maher-Reven in
+  #251). FEMA USA Structures and the
+  National Bridge Inventory load what is in view once you zoom in, and
+  Addresscloud's EPC ratings stream from Source Cooperative's GeoParquet on
+  S3, coloured A–G with live legend counts. Open tile overlays (geology,
+  biodiversity, surface water, national aerial photos and maps)
+  join GDACS alerts and EPA Superfund and TRI facilities. 57 aerial photo
+  layers from the Open Imagery Register (national programmes across Europe,
+  NSW, NAIP and US state, county and city services, WMS and ArcGIS export
+  included) show their resolution, true-ortho flag, years flown and refresh
+  cycle in Browse; aerial photos stay above every other drape, are clipped to
+  their coverage, and the providers' blank fill no longer whitens the globe.
+  Kartverket's open Norwegian maps (topographic, nautical charts, hillshade,
+  terrain relief, sea depths, boundaries and the cadastre) and Mapterhorn's
+  global terrain, drawn in the browser as shaded relief with an elevation
+  legend, are in the library too. Stat tiles head the dialog. A library layer's row has
+  Zoom to layer and Remove icons, and the dialog has Zoom and a confirmed
+  Remove all (asturksever, #1604).
+
+- MCP and voice tools resolve place names through the keyless Photon geocoder
+  when the server has no geocoder configured, instead of failing for every
+  name. `PHOTON_URL` chooses its endpoint or turns it off, as for the search
+  box (asturksever, #1603).
+
+- The CCTV Street View fallback answers only for cameras the server lists, at
+  their catalog position; a request sets only the view. Bundled seed cameras
+  get the placeholder. A per-IP limit on `GEV_RATELIMIT_GOOGLE_PER_MIN`
+  (default 120) keeps the Google key from serving as an unmetered Street View
+  service (asturksever, #1602).
+
+- Without a Mapillary token, Street Level starts on the first keyless source
+  (KartaView) instead of opening on Mapillary's `KEY REQUIRED` with nothing on
+  the globe. A share link that turns a source off is respected
+  (asturksever, #1601).
+
+- Without `OPENAI_API_KEY`, the mic now says the key is missing and to add it in
+  Provider Settings, instead of showing the raw server error with a hint to
+  check microphone permissions. `/api/realtime/token` returns
+  `code: "API_KEY_MISSING"` with its 503 (asturksever, #1599).
+
+- `F` now collapses and reopens the Data Layers panel the way the panel's own
+  button does, and its rail entry stays. Before, `F` hid the panel together
+  with its rail entry, so only another `F` brought it back. When `F` or a
+  panel's collapse button hides a panel that holds the focus, including one
+  the opened panel folds away, the focus moves to that panel's rail entry;
+  in Cockpit, focus in the Contact card it folds moves to the card's expand
+  button (asturksever, #1598).
+
+- Add Hebrew (he), the second right-to-left language: the title, rails, dock
+  and corner row mirror, numbers keep Western digits, and plurals use the
+  one/two/other Hebrew forms. Noto Sans Hebrew joins the font stacks and the
+  style, plural and glossary notes arrive in docs/translations/he.md
+  (Hebrew, @meirm, #1594).
+
+- Add the News layer (Events ▸ News) and its right-rail NEWS panel: the last
+  24 hours of news, narrowed in the panel to the last 12, 6, 3 or 1 hours with
+  the hotspot counts read for that window. Markers are coloured by severity
+  only, with hotspot beacons, outlines with disputed areas, picture cards for
+  major events and a continuous feed whose cards fly the globe to the event.
+  An open card plays the post's clip on request. The panel has two sections.
+  Conflicts lists the hotspots' news. Local, below 3,000 km, lists every
+  report in the area at the view centre, newest first, names and outlines that area on the
+  globe, and shows those reports on the map instead while it is chosen; a
+  disputed area is named as itself and read from no country's outlets. Set
+  `GEV_NEWS_ORIGIN` to a news server and the local server forwards the
+  layer's three read routes there. Unset, Core answers them itself:
+  Conflicts from the last 24 hours of GDELT 2.0 event exports with no key
+  (physical violence only, one report per story at GDELT's place for it,
+  titled from GDELT's GKG files for the newest 3 hours), plus Liveuamap's
+  mapped items with `LIVEUAMAP_API_KEY`; Local from World News API with
+  `WORLDNEWSAPI_KEY`, at most `WORLDNEWSAPI_DAILY_READS` reads a day
+  (default 30), each country's news kept for at most 1 hour. The routes
+  refuse cross-site and proxied requests. A section says when its key is
+  required, refused or out of its daily allowance. The Data attribution popover credits the GDELT
+  Project, World News API and, once its items show, Liveuamap
+  (Denis Groshev, @ZloyS, #1593).
+- Cockpit Regional News holds its list to the last 24 hours, newest first, on
+  the server and in the client, and labels its four states apart: fresh
+  results with no banner and a `LAST 24 H` footer, earlier results kept after
+  a failed refresh near the same place as `CACHED · REFRESH FAILED`, `NO NEWS IN THE LAST 24 H`,
+  and `REGIONAL NEWS UNAVAILABLE`. The banner is now really hidden over a
+  populated list, and the footer no longer reverts to a static `RECENT` on a
+  page change (Denis Groshev, @ZloyS, #1593).
+
+- Add Wildlife Sightings in the Wildlife layer group, off by default, using
+  keyless iNaturalist observations within 48 h (whales 7 d) and Acartia Salish
+  Sea marine mammals. CONFIRMED and taxa filters share via token `9`.
+  A noninteractive density glow accompanies real-sighting taxon badges,
+  decluttered species labels and credited ambient photos. Selection stays
+  pinned across camera and sample changes and opens an anchored photo card
+  with a contained image, creator/licence and one iNaturalist source link.
+  Obscured and Acartia sightings use text-only cards; private records and
+  Acartia comments are excluded. Attribution appears in the layer row and
+  Data attribution popover. Cached progressive tiles, bounded image/billboard
+  work and a paced queue preserve iNaturalist's 60/minute and 8,000/day limits.
+  All 11 locales supported. (lyehe, #1591)
+
+- Keep keyless place search on a nearby exact match for names written in
+  non-Latin scripts instead of discarding the match and retrying without its
+  proximity ranking (mertkayacs, #1585).
+
+- New Shipwrecks layer (Events): about 8,000 wrecks from EMODnet (CC BY 4.0)
+  and Wikidata (CC0). Each has a card with deaths, date, vessel, cause, depth,
+  position quality and a source link. Markers grow with the death toll, and
+  a start and end year picker filters by period (IMBrandao, #1583).
+
+- Fix the translations of the voice area cards, the fire confidence filter,
+  the drone airspace layer and Sea Marks: one word for "landmark" per
+  language, the airspace layer names the airspace again, and Traditional
+  Chinese follows Simplified Chinese again (German, @gekh, #1581).
+
+- Hold the orbital camera on a mapped site as the satellite passes over it,
+  from a click on its marker or its Live Signals row, and list nearby sites
+  and satellites in orbit's Live Signals, where a row focuses a site or rides
+  a satellite (Denis Groshev, @ZloyS, #1580).
+
+- When the globe stops drawing after a render error or a lost WebGL context,
+  an alert dialog says so instead of leaving a frozen or black globe behind
+  working controls. Retry restarts drawing (Reload after a lost context), and
+  Reset view reopens the app without the view restored from the address bar.
+  Cesium's "Rendering has stopped" panel no longer appears in the app
+  (German, @gekh, #1579).
+
+- Space Missions no longer locks the workspace when its mission index fails to
+  load (429, timeout or bad payload): entry rolls back to the previous layers
+  and camera view and a toast says the index could not load (German, @gekh,
+  #1578).
+
+- A vessel whose ambient card is on the map no longer gets a Detection callout
+  showing through the card and covering its speed and course. A vessel whose
+  card the overlay did not paint keeps its callout (German, @gekh, #1577).
+
+- Say why Transit and Bike Share are empty outside coverage. Over a city with
+  no feed or system (London, Tokyo) their Layers rows say so and count the
+  covered regions or systems, or say how low to fly, instead of `never`;
+  leaving coverage clears the last-update time (German, @gekh, #1576).
+
+- Give transit vehicle icons a readable front: the bus, tram, metro and unknown
+  glyphs now carry a nose or cab in their outline, so the direction of travel
+  shows at fleet size and survives the sensor profiles. A vehicle with no known
+  course gets a symmetric outline instead of one that points north, and
+  switches to the pointed glyph once a course arrives (IMBrandao, #1574).
+
+- Stop the browser caching a refused Google Places or Geocoding answer, so a
+  fixed key works at once (Rudy Celekli, @rudycelekli, #1570).
+
+- Show a fire perimeter under one acre at its reported size. The incident card
+  rounded WFIGS sizes to whole acres, so a 0.25-acre fire read "0 ac"
+  (Rudy Celekli, @rudycelekli, #1569).
+
+- Chat autocomplete finds Arabic suggestions typed without short vowels or
+  shadda, so «تتبع» now suggests «اعرض تتبّع الرحلات المباشر»
+  (German, @gekh, #1561).
+
+- Zoom imaging satellites past 8×, up to 128×, as far as their sensor's
+  confirmed swath allows at the live altitude, with a to-scale swath strip, a
+  SENSOR step, mouse-wheel zoom, imagery pre-loaded ahead of the ground track and
+  the TLE's age (Denis Groshev, @ZloyS, #1560).
+
+- Ride a tracked satellite in an orbital view: a track-up nadir camera, 1–8×
+  zoom, off-nadir tilt with an approximate swath, a CURRENTLY OVER line, and the
+  owner's flag, operator and TLE identity. `C` no longer enters or leaves first
+  person; double-click and the entry buttons do (Denis Groshev, @ZloyS, #1559).
+
+- File satellites under six classes, Stations, Imaging, Telecom, Starlink,
+  Probes and Debris, each with a toggle; all but Starlink show by default.
+  Classes come from CelesTrak SATCAT, the UCS Satellite Database and name rules
+  (Denis Groshev, @ZloyS, #1558).
+
+- Ride the selected AIS vessel from its bridge: an eye height by vessel type,
+  dead reckoning between fixes, a bridge HUD with a 3–24 NM radar, look-around
+  with the arrow keys, and a waterline read from the scene so river boats sit on
+  the river rather than at sea level (Denis Groshev, @ZloyS, #1557).
+
+- Enter Cockpit with only the ridden aircraft's layer on. Contacts is no longer
+  required, and ending Contacts mid-session keeps the view and the layer it
+  rides; turning off the aircraft's own feed ends the view, a missing other
+  feed reads `… FEED OFF · PARTIAL PICTURE`, and double-clicking the followed
+  aircraft or the entry beside its readout enters it (Denis Groshev, @ZloyS,
+  #1556).
+
+- Stop requesting Suomi NPP in Active Fires. NASA stopped delivering its data
+  on November 2, 2026, so `VIIRS_SNPP_NRT` returned no rows while still costing
+  a MAP_KEY transaction on every refresh; the layer now merges VIIRS NOAA-20,
+  VIIRS NOAA-21 and MODIS (IMBrandao, #1552).
+
+- Keep the phone Cockpit's Display and Radio launchers off the flight
+  instruments. In the phone layout (720 px wide and below), the collapsed row
+  of the flight and bridge views now sits centred on the Reset/Exit axis
+  above the reticle, clear of the destination cue, instead of right-anchored
+  over the ground speed and altitude readouts. On short landscape phones it
+  stays on screen and tappable below the vision controls, though it may cover
+  the top of the readouts. Very short or narrow split-screen windows keep
+  the old place above Reset/Exit. The first-visit Stories announcement waits until
+  Cockpit closes (Denis Groshev, @ZloyS, #1549).
+
+- The Nominatim disk-cache test checks the cache directory and file modes
+  only where POSIX modes exist, so it no longer always fails on Windows
+  (quanticsoul4772, #1547).
+
+- Keep typed chat's view when switching AI Provider: Settings opened from
+  chat stay chat's Settings for the new provider instead of falling back to
+  voice and widening the dock. Opening chat or closing the
+  voice panel now also clears a voice error left on the dock (Manjunath,
+  @manjunath22466, #1546).
+
+- Finish the typed AI chat translations. The "Reset to globe view" and "Show
+  earthquakes" quick commands are now translated, Traditional Chinese follows
+  Simplified Chinese again, Arabic docks the panel to the side it actually
+  lands on, and the new strings use each language's glossary terms
+  (German, @gekh, #1545).
+
+- Stop fetching the active CCTV camera's pictures when nobody can see them. The
+  monitor plane skips its 10 s still while it is off screen or below the
+  horizon, and the still preview waits for a visible tab and an open panel or
+  Context camera card (on phones, the open Cameras or Context sheet) (Byrd-IT, #1543).
+
+- Recent Imagery takes a box dragged across the dateline as the short box across
+  ±180° instead of refusing it as about 360° wide. A day counts when either side
+  has imagery. A side confirmed empty is not draped, and the VIIRS overview
+  drapes only a side confirmed to have data. Voice accepts named areas across
+  the dateline. EXPORT and `get_recent_imagery` refuse such a box, since
+  Worldview Snapshots cannot draw one (Byrd-IT, #1540).
+
+- Keep retained Active Fires heat imagery hidden when an empty filtered layer is
+  re-enabled while a new snapshot is pending (radianx, #1535).
+
+- Keep the globe in view from orbit. Cesium's free look (Shift+drag) turned
+  the camera in place, so a few drags from the whole-globe view left only
+  stars, and the pose stayed in the share link. Free look now works only below
+  1,000 km, and above it a drag that starts on the stars orbits the globe
+  instead of turning the camera; a camera move that ends above it with no
+  planet surface in view (inside the scope keyhole when the scope is on) turns
+  straight down; and voice tilt and turns from orbit stop while the planet is
+  still on screen and say so instead of reporting a turn they could not make.
+  Thanks to [Chad Elliott](https://github.com/THEtheChad) for the review that
+  closed the drag path and kept authored scenes framed (Manjunath,
+  @manjunath22466, #1532).
+
+- FIRMS fire ages round to whole hours before choosing a unit, so an age of
+  47.5–48 hours reads "2d", as exactly 48 hours does, not "48h". Detections
+  are filtered to the trailing 24 hours, so this shows mostly in the
+  `STALE · cached {age}` stats line after about two days without a successful
+  refresh (@quanticsoul4772, #1531).
+
+- Add an adjustable event-age filter across S2 GhostMaps products, defaulting
+  to seven days with 1-, 3-, 14- and 30-day choices and an All markers option.
+  Preserve undated features, save the selected window and expire old events
+  while the map stays open. Thanks @dylanmaniatakes (#1528).
+
+- The agent and voice query tools wrap whole-degree directions into 0–359, so
+  a vessel course or heading, aircraft course, transit bearing, camera heading
+  or satellite azimuth that rounds to 360 reads 0 (@quanticsoul4772, #1524).
+
+- Keep the globe on screen when zooming out from a tilted view. User zoom is
+  capped at 40,000 km, and above 300 km outward zoom pitches the view down so
+  Earth stays framed. Correction finishes when zoom stops, respects tilt
+  gestures and stricter host limits, and yields to other camera actions
+  (asturksever, #1522).
+
+- Cockpit Contact counts and the Contacts list name the provider that
+  answered, marked `FALLBACK` or `STALE` as in the Layers panel. Flights from
+  the adsb.lol fallback no longer read OpenSky, and vessels no longer always
+  read AISStream (German, @gekh, #1521).
+
+- Voice "tilt the camera" works from the top-down view a fly-to lands on: the
+  camera swings about the place under the crosshair, keeps its heading, and can
+  tilt to a spoken angle ("tilt 45 degrees") or a default oblique view. A tilt,
+  orbit, pan or rotate said with a fly-to ("fly to Paris and orbit it") now
+  waits for the flight to land, and is dropped if you move the map meanwhile
+  (Manjunath, @manjunath22466, #1520).
+
+- The Global Context range ring pulses like a sonar: three dim rings with a
+  soft inward glow grow from the subject to 250 km, and the ring flashes as
+  each one arrives. Flights, military aircraft and AIS vessels a pulse crosses
+  get a brief echo around their brackets. The pulses run for about 9 s after
+  a selection or camera move, dimming the ring between flashes, then rest
+  with the ring steady on screen, so a parked view stops repainting. Under
+  reduced motion there are no pulses and the ring stays on screen
+  (manjunath22466, #1519).
+
+- Draw the Global Context 250 km range ring as a 4 px line with a dark halo,
+  so it stays visible over desert, snow, ocean and forest and under the FLIR,
+  NVG and CRT styles, where the old 1 px outline disappeared (manjunath22466,
+  #1518).
+
+- The timeline brings launches up as the time passes them, offers play
+  speeds from real time to a week a second, and plays smoothly, holding only
+  when the next weather frame has yet to load, with a spinner by the time
+  while it waits. The time rides in a bubble over the handle. The track zooms
+  with a scroll or a pinch, drags along, and goes to the time under a tap, on
+  a phone as on a desktop. Zooming out on the globe stops while the globe is
+  still in view instead of leaving it a speck (samehkhamis, #1513).
+
+- One world clock now drives everything with a time of its own: the sky,
+  the HUD clock, satellites, launches and weather. A timeline along the
+  bottom of the screen, shown while one of those layers is on, plays, pauses
+  and scrubs it, with a tick for each launch or frame and a way back to
+  live. Share links made away from live carry the time (samehkhamis, #1512).
+
+- Routing outages report "Routing service unavailable" in voice route planning
+  and "Routing unavailable" in Directions instead of "no route found"
+  (quanticsoul4772, #1509).
+
+- Add a typed AI chat beside the voice mic in the command dock. Replies are
+  silent and never use the microphone; messages run the same map actions as
+  voice through OpenAI Chat Completions (`OPENAI_CHAT_MODEL`) or Gemini
+  `generateContent` (`GEMINI_CHAT_MODEL`). Chat is throttled per IP by
+  `GEV_RATELIMIT_OPENAI_CHAT_PER_MIN` or `GEV_RATELIMIT_GEMINI_CHAT_PER_MIN`,
+  which default to that provider's voice throttle, and `GEV_PREFER_CODEX_OAUTH`
+  turns OpenAI chat off. The chat and voice panels minimize to a bar or dock
+  beside the right rail, and step aside for the Location and Visual Presets
+  trays (Manjunath, @manjunath22466, with Darren Dignam, @darrendignam, #1507).
+
+- Expand CCTV coverage with a keyless Taiwan Highway Bureau fallback, 1,120
+  Québec camera locations, City of Ottawa traffic cameras (needs a free city
+  access certificate, `OTTAWA_CAMERA_CERTIFICATE`), and 2,230 curated
+  image-backed cameras from Oregon and Japan (InoukT, #1506).
+- Québec 511 in-browser video is opt-in (`CCTV_QUEBEC_VIDEO_ENABLED=1`) and
+  loads only after the viewer presses Play; enforce provider-specific frame
+  refresh limits, and report recognized MLIT maintenance images as degraded
+  instead of healthy camera snapshots.
+
+- The side panel rails show each panel as a labelled pill while no panel on
+  that side is open, and fold to icons once one opens. `UiRail` takes
+  `collapsible` for this (samehkhamis, #1501).
+
+- `build/register-vue` loads components on the test thread and keeps compiled
+  components between test processes in a per-user cache directory, so Node
+  tests that import views run about twice as fast. `GEV_VUE_CACHE=0` compiles
+  every time (samehkhamis, #1500).
+
+- The language picker switches language in place instead of reloading the
+  page. Views re-render; code that publishes translated text words it again
+  through `onLocaleChange` (`src/i18n/index.js`), and `<html lang>`/`dir` and
+  the page's `data-i18n` markup follow. `persistLocale` replaces
+  `persistLocaleAndReload`, and `registerUnsavedWork` and the switch's
+  unsaved-work prompt are removed, since a switch no longer loses anything
+  (samehkhamis, #1499).
+
+- A map source's `unavailableReason` may be a function, read when the reason
+  is shown so it follows the locale; the sources from `createDefaultMapSources`
+  (`./maps/defaults`) give functions. `MapSourceController` reads either form
+  (samehkhamis, #1499).
+
+- The application views translate their text with `t()` as they render,
+  so it follows the active locale; they no longer carry `data-i18n*`
+  attributes, and `npm run i18n` rejects those in a Vue template. The boot
+  pass (`applyDocumentTranslations`) still translates static page markup
+  such as the loading screen and a host's own markup (samehkhamis, #1499).
+
+- The page's locale lives in a vue-i18n instance installed in every
+  application view, and `t()`, `tn()` and the Intl formatters read it from
+  there, so a view that translates while rendering renders again when the
+  locale changes. `bindLocale` (`src/i18n/index.js`) keeps the locale in a
+  given ref; Core's Vite config builds vue-i18n without its message
+  compiler. Catalogs, messages and call sites are unchanged
+  (samehkhamis, #1499).
+
+- Cockpit's Display popover shows the Display panel's own HUD, Detection,
+  Parameters and 3D groups through Vue teleports: `CockpitDisplayPortal`
+  publishes the popover's slots (`publish`, with `afterRender` to lay out once
+  they have moved) instead of moving the groups itself (samehkhamis, #1499).
+
+- The Cockpit utility strip's measured layout renders from the `gev-cockpit`
+  store: the layout pass publishes `utilityLayout` (the HUD's
+  `--cockpit-utility-*` lengths, `primaryOnly` and `hideCollapsed`), and a host
+  constructing `CockpitController` passes `publish.utilityLayout` beside its
+  other publishers (samehkhamis, #1499).
+
+- The Cockpit Contact and briefing cards' collapse renders from the
+  `gev-cockpit` store: the controller publishes `contextCollapsed` and
+  `signalCollapsed` in its presence, and each card's `data-collapsed` and its
+  toggle's state, words and icon follow it (samehkhamis, #1499).
+
+- The panels' own state classes (`collapsed`, `dock-pinned`, `dock-pinned-top`,
+  `layout-auto-collapsed`, `accordion-collapsed`) render from the
+  `gev-panel-chrome` store: the shell, the rails and the accordion present each
+  panel's state there instead of writing its classes. `layoutLeftPanelRail` and
+  `layoutRightPanelRail` (`./ui/layout`) now call
+  `onCollapse(panel, {collapsed, auto})` and leave drawing it to the host.
+  Without a shell to own the panels, the voice tools' `set_panel_open` now
+  reports that there is no panel to open instead of writing its classes
+  (samehkhamis, #1499).
+
+- The shell's panel chrome no longer writes the panels' collapse buttons, the
+  dock tray toggles' names or the dock pins' pressed state: it presents each
+  panel's open and pinned state to the `gev-panel-chrome` store, and the
+  buttons, now views, call it there. `bindPanelDisclosure` (`./ui/panels`) binds
+  only a panel's Escape; it no longer takes `buttons` or `onChange`. `UiButton`
+  joins the component kit (samehkhamis, #1499).
+
+- `SceneControls` (`./ui/scenes`) no longer takes `elements` or writes the Scene
+  panel's buttons, status, progress or runtime chip: it presents them to the
+  `gev-scenes` store and the panel's buttons call its actions there.
+  `sceneElements`, `presentSceneButtons`, `presentSceneProgress` and
+  `presentSceneRuntime` give way to `sceneButtonsDisabled` and `scenePercent`.
+  It no longer stands down when the page has no Scene panel: ESC still stops a
+  playing scene and the runtime chip still shows (samehkhamis, #1499).
+
+- `initFirstRunExperience` (via `./application/chrome`) no longer writes the
+  launcher's classes, attributes or text, or removes the card: it presents them
+  to the welcome view's `gev-first-run` store (its new `store` option) and
+  connects the controls the view's buttons call (samehkhamis, #1499).
+
+- `IntelHUD` (`./ui/hud`) no longer builds or writes `#intel-hud`: it hands its
+  readouts, visibility, layout variant and style colors to its `publish` option,
+  and Core's `intel-hud` view renders them. A page places that view with
+  `<div class="gev-view" data-gev-view="intel-hud">` instead of a bare
+  `#intel-hud` element. `./layers/vessels` shows the selected vessel's HUD
+  readout through `services.readouts.presentSelectedVessel()` instead of writing
+  `#hud-ais-vessel`; the application passes `src/hudReadouts.js`, which IntelHUD
+  follows (samehkhamis, #1499).
+
+- `LocationControls` (`./ui/location`) no longer builds the city and landmark
+  pills or writes the mini status: it presents the tray, including the search
+  error (`setSearchError()`), and hands it to its `publish` option, and Core's
+  dock renders it and calls `chooseCity()` and `choosePoi()`. Its `elements` are
+  now only `search`: `resetButtons` and `searchToggle` are gone, and the reset
+  buttons and the search toggle call its new `reset()` and `toggleSearch()`. It
+  presents the search field's open and searching state too (`searchExpanded`,
+  `searching`; a `searchExpanded` option starts it open), set through
+  `setSearching()`, `settleSearch()` and `closeSearch()`, and a host renders the
+  field's `expanded` and `searching` classes from it; `LocationSearch` takes a
+  `setSearching` option in place of writing the field's class, and
+  `NavigationController` a `settleSearch` option in place of `searchInput`.
+  `createOrbitIndicator()` is replaced by `showOrbit(active)`, which adds the
+  ORBIT indicator to the presented tray as `orbit: { active }` (null until
+  offered) (samehkhamis, #1499).
+
+- `createMapSourceControls()` (`./ui/maps`) no longer renders the map source
+  chips into a `container` or writes a `statusElement`: it presents the chip row
+  and status badge and hands them to its `publish` option, and Core's dock
+  renders them and calls `select()`. `renderMapStackChips`, `syncMapStackChips`
+  and `MAP_STACK_CHIP_CLASS` are removed (samehkhamis, #1499).
+
+- `./layers/launches` no longer writes the Space Missions roster or the selected
+  mission panel into `#space-mission-panel-host`: the layer publishes both
+  through `subscribePanel(listener)` and Core's Space Missions views render
+  them, calling the layer's panel commands (`selectMissionAt`,
+  `selectPreviousMission`, `selectNextMission`, `deselectMission`,
+  `focusSelectedLaunchSite`, `startSelectedReplay`, `toggleReplayPause`,
+  `cancelReplay`, `setReplaySpeed` and the `roster*` preview inputs). The
+  `bindMissionRosterItemKeyboardPreview`, `captureMissionRosterFocus` and
+  `restoreMissionRosterFocus` helpers are gone; the roster keeps focus itself
+  (samehkhamis, #1499).
+
+- `./layers/awareness` no longer writes the Contacts panel into
+  `#military-awareness-panel`: the layer publishes a plain panel view through
+  `subscribePanel(listener)` and Core's Contacts view renders it, calling the
+  layer's `navigatePrevious`, `focusCurrent`, `navigateNext` and `focusTarget`.
+  The `awarenessPanelControlKey`, `captureAwarenessPanelFocus` and
+  `restoreAwarenessPanelFocus` helpers are gone; the view keeps focus itself
+  (samehkhamis, #1499).
+
+- `./ui/cctv` and `./ui/radio` import Vue and Pinia: their controllers publish
+  the panel's state to a store that the CCTV and Radio views render, instead of
+  writing the panel's markup themselves (samehkhamis, #1499).
+
+- `./ui/display`'s `bindDisplayControls` is gone: the Display panel's controls
+  and the dock's style buttons call their owner through the display store's
+  `connect`/`act`, and its allocation and 3D model choices are the kit's
+  `UiSegmented`. `initDrawTool` takes `connect(actions)`, which returns their
+  disconnect, and no longer listens on the Draw controls; its view publishes
+  `color` and `label` too, and the shape choice is a `UiSegmented`.
+  `initGeoFileImport` takes `connect(actions)` the same way and no longer
+  listens on the Import button, picker or list, nor restores focus itself: the
+  `GeoImport` view does both, and its `publish` need not settle once the list
+  renders. Street Level's fit and panorama filters and Recent Imagery's mode are
+  `UiSegmented` too: the Street Level store's owner answers `setPano` and
+  `setRenderMode`, and `RecentImageryReadout` takes `onSetMode`. The Radio
+  panel's and Cockpit's internet radio controls and the tuner slider's events
+  call `RadioControls`, and the local RTL-SDR card's controls
+  `LocalSdrControls`, through the radio store's new `connect`/`act`; the card
+  labels its gain options itself. `act` returns what the answering action
+  returned. The Display, Radio, RTL-SDR, Cockpit, mission replay, style
+  parameter, rail card, observation timeline, imagery opacity, Street Level date
+  and Bhote Koshi sliders are the kit's `UiSlider`, a native range input that
+  emits numbers, and the pressed toggles are the kit's `UiButton`, which gains
+  `pressedClass`; so are the rail card chips, map source chips and location
+  pills (which now report `aria-pressed`), and the voice card's chips are the
+  kit's new `UiChip`. The selects are the kit's new `UiSelect`, the status
+  badges its new `UiBadge` and the one-line empty states its new `UiEmpty`. The
+  top-center clear, share, tilt, north-up and reset buttons, and the cockpit's
+  reset, call the shell through the new globe actions store, which also carries
+  the camera's tilt and compass heading. The recording safe frame renders what
+  `RecordingControls` publishes to the new recording store. `syncScopeControls`
+  (`./ui/display`), `shouldHideCollapsedRightPanels` (`./ui/layout`),
+  `bindClearLayersControl` (`./ui/layers`) and `createStyleParameters`
+  (`./ui/input`; the Display panel renders the style parameters VisualSettings
+  publishes to the display store) are deprecated: the Display view, the rail and
+  the globe actions view now own what they did. `./ui/input` imports Vue
+  (samehkhamis, #1499).
+
+- `./scenes` presents the scene sharing dialogs and the EDIT DETAILS / SHARE
+  SCENE bar through a store that the scene panels view renders, so a page that
+  omits `layer-panels` shows neither (samehkhamis, #1499).
+
+- `./voice/control`'s `createVoiceControl({ panel })` returns the voice
+  control's presenter instead of element handles: owners write it by part
+  (`update('detail', { text })`) and listen with `on('button', fn)`, and the
+  command dock renders it from a store. `createVoiceCommands`' `createControl`
+  and `VoiceCardControls` (`{ ui }` instead of `{ root }`) take the same
+  presenter; the `reset` option is gone, since a newer control replaces the
+  previous one (samehkhamis, #1499).
+
+- Pages place each view with a `<div class="gev-view" data-gev-view="NAME">`
+  host and write their own loading screen; the `build/html` template expansion
+  and its `gev:template` markers are gone. `createApplication` takes `omitViews`
+  (for example `['provider-settings']`) for views an application leaves out
+  (samehkhamis, #1499).
+
+- The page's panels, dock, cockpit and dialogs are Vue views with the same
+  markup as before. Hosts that do not initialize Core's locale pass
+  `localePicker: false` to `createApplicationControls` to drop the language
+  picker, and Node tests that import application modules register the component
+  loader with `--import=<core>/build/register-vue` (samehkhamis, #1499).
+
+- The Data, Authoring, Weather, Recent Imagery, Context, CCTV, Street Level and
+  Radio panels are one component, `UiPanel` (`src/ui/kit/`), with the same
+  markup plus the kit's `ui-panel` classes, their titles translated by `t()`
+  rather than `data-i18n`; `RailPanel` binds it to the panel chrome store.
+  `PanelCollapseButton` drops its `initial` and `initialTitle` props and takes
+  `startCollapsed`, so before startup presents a panel its button already shows
+  that state's glyph, words and `aria-expanded` (samehkhamis, #1499).
+
+- The Authoring, shot list and CCTV buttons and Street Level's nearest button
+  are the kit's `UiButton` (danger buttons in the `alert` tone, primary ones the
+  `primary` variant), keeping their classes; the CCTV on/off, coverage,
+  auto-hop, projection and adjust toggles now say their state with
+  `aria-pressed` (samehkhamis, #1499).
+
+- Each desktop sidebar has an icon rail that lists every panel on that side and
+  opens one with a click. One panel is open per side in every HUD layout, so the
+  collapsed panel headers no longer take up the sidebars. Phones keep the bottom
+  tab bar. The rail is the first view built with Vue and Pinia, which now ship
+  with the app; see docs/VUE-MIGRATION.md (samehkhamis, #1499).
+
+- Street Traffic gives the two TomTom `one_side` lines of one two-way street
+  a two-way direction's half share of simulated vehicles each, so the street
+  is no longer drawn twice as dense as the same street from OpenStreetMap
+  (quanticsoul4772, #1495).
+
+- Let a weather source describe its own products through an optional
+  `display` object in each manifest (source, credit, units, coverage, info,
+  legend and extent). Each valid field replaces the built-in value, and
+  manifests without it render as before (samehkhamis, #1494).
+
+- Let a GNSS integrity source set the layer's evidence window (`windowMs`). A
+  missing or invalid value keeps the 30-minute default, and the layer row now
+  names the window in use instead of a fixed "30 min" (samehkhamis, #1491).
+
+- Write the AI HUD summary in the interface language, led by the HUD's own
+  translated feed-state warning. A partial layer no longer reads as off or
+  nominal in the HUD, voice and analyst answers (German, @gekh, #1488).
+
+- Draw only the CCTV cameras in view, and thin them to one per ground cell when
+  zoomed out. Dragging the globe with the default 4,000-camera catalog no
+  longer stalls, and the camera picker lists the cameras in view with a count
+  of the ones outside it (samehkhamis, #1485).
+
+- Add Rio de Janeiro to the Transit layer: municipal buses and the Mobi-Rio BRT
+  from SMTR's keyless GTFS-Realtime feeds (CC BY 4.0), the layer's first Latin
+  American region. Rio's internal route keys are joined to SMTR's published
+  GTFS `routes.txt`, so a card reads "Route SN731" rather than
+  "Route O0731AAN0A" (IMBrandao, #1481).
+
+- Add Arabic (ar), the first right-to-left language: the title, rails, dock and
+  corner row mirror, numbers keep Western digits, and plurals use all six
+  Arabic forms. FIRMS cards and Space Missions landing labels are now
+  translated in every language. Based on translations by @abiyeenzo (#915)
+  (German, @gekh, #1479).
+
+- Add Japanese (ja) to the language picker, with year-first dates, Japanese
+  counters, unit words joined to their numbers (5分前, 1時間5分) and CJK label
+  rules for Japanese text. Based on translations by @abiyeenzo (#913)
+  (German, @gekh, #1478).
+
+- Add German (de) to the language picker, with a full translation of the
+  interface and a German style guide in docs/translations/de.md. Based on
+  translations by @abiyeenzo (#908) (German, @gekh, #1477).
+
+- Add French (fr) to the language picker, with French typography and plural
+  forms. With nine languages the picker now shows its search field. Based on
+  the translation by @abiyeenzo (#907), checked against @meirm's French
+  catalog (#312) (German, @gekh, #1476).
+
+- Add Brazilian Portuguese (pt) to the language picker, with every screen
+  translated and Portuguese plural forms. The CCTV summary line now names its
+  calibration, source and view in the page language. Based on translations by
+  @abiyeenzo (#909) (German, @gekh, #1475).
+
+- Radio Next, Previous and the tuning dial no longer start a broadcaster stream
+  before Play is pressed; while a stream plays, it follows the new station.
+  Play reads Pause while a stream connects, and a tuner release onto a station
+  the directory removed or changed no longer leaves a Resume for another
+  station (gekh, #1474).
+
+- Add Italian (it) to the language picker: the whole interface in Italian,
+  with Italian plural forms and labels shortened to fit the panels. Based on
+  the translation by @abiyeenzo (#912) (German, @gekh, #1473).
+
+- Rename the Scenes panel to Authoring and lay it out in steps (Scene, Shots,
+  Preview, Save & share) with larger, higher-contrast text, numbered shots, a
+  tooltip on every action and buttons that are disabled when they would do
+  nothing (asturksever, #1472).
+
+- Remove the Radio icon from the Context panel header, along with the compact
+  Radio player it opened; Radio stays in Context as its own section, and
+  Cockpit's compact Radio is unchanged. Context is also easier to read: the
+  Contacts / Space Missions modes are one segmented control, labels and
+  guidance are larger and higher contrast, the standby hint is plain text
+  instead of a dashed box, and the panel draws no glow halo. Cyber keeps its
+  own framed buttons and red titles (asturksever, #1471).
+
+- Add Ukrainian (uk) to the language picker: the whole interface in Ukrainian,
+  with its four plural forms and Cyrillic HUD units. Based on the Ukrainian
+  translation by @meirm (#312) (German, @gekh, #1470).
+
+- Gather Directions, Draw and Import in a new UTILITIES panel in the left
+  column, between Data Layers and Scenes. Draw and Import leave DISPLAY, and
+  Radio stays in Data Layers under "Audio". Each drawn shape now gets a row
+  under Draw, like an imported file: name it, recolour it, hide it, fly to it
+  or remove it there. Area, Line and Pin are icon buttons, and the colour for
+  the next shape is a row of swatches (asturksever, #1469).
+
+- Remove the Snow visual preset. Visual Presets, keyboard shortcuts, the
+  Cockpit vision carousel and the visual-style voice action now offer Normal,
+  CRT, NVG, FLIR, Anime and Noir; share links and scene shots that name Snow
+  open on Normal (asturksever, #1468).
+
+- Remove the Operator HUD layout. Display > HUD > Layout and the HUD voice
+  action now offer Tactical, Minimal and Cyber; share links, scenes and saved
+  views that name Operator open in Tactical (asturksever, #1467).
+
+- Give the side panels one look. Every panel title now uses the command dock's
+  label type in a brighter colour; a panel's edge and title light up on hover,
+  as the dock's trays do; and in the default theme each collapse button sits
+  19px from its panel's edge (plus the scrollbar's width in an open, scrolling
+  panel where the system always shows scrollbars) (asturksever, #1466).
+
+- Ground-sample Data Centers and Dams markers only when the camera sees the
+  ground under them. Unseen ground read through the Earth and retried every
+  2 s; over Ashburn, Virginia on the Esri map, slow frames reached 2 s
+  (quanticsoul4772, #1464).
+
+- Update the development tools to Vite 6.4.4 and Puppeteer 25.16.0, which
+  clears the open npm advisories for the dev server and the browser test
+  tooling, and remove the unused local screenshot helper `scripts/shot-sink.mjs`
+  (samehkhamis, #1463).
+
+- Leave layer aliases the layer id already spells, such as "dams" for
+  `local-dams`, out of the voice layer hint. The Realtime prompt is 305
+  characters shorter, leaving room under the 52,000 gate for new
+  voice-toggleable layers; every alias is still accepted (@quanticsoul4772,
+  #1462).
+
+- Export saved Director scenes as camera-only USD (`.usda`) stages that Blender
+  imports natively, with ENU meter coordinates, lens in USD units, rational fps
+  and the same runtime shot timing as Director seeking (UBN606, #1460).
+
+- Cut the Google requests the HUD's AI summary makes on its own. It no longer
+  looks up place names when no OpenAI key is configured, reverse-geocodes at
+  most two points instead of up to four, and looks up again only once the view
+  shows a different area, not after every small pan, so a small pan no longer
+  asks OpenAI for a new summary either (samehkhamis, #1459).
+
+- The Docker image and CI now pin Node 24.22.2, the current 24 LTS patch. It
+  carries the October 21, 2026 security fixes first released in 24.22.1,
+  including CVE-2026-111497 in the Brotli decoder (Luis Ortiz, @anobjectn,
+  #1458).
+
+- Between 721px and 900px wide (tablet portrait, phone landscape), the
+  Location and Visual Presets dock wings show only their icons, so their
+  labels no longer spill over the voice control or take taps meant for the
+  mic button. The full name stays in the tooltip and accessible name, and the
+  Cyber layout keeps its labels (Denis Groshev, @ZloyS, #1457).
+
+- A terrain request the proxy can only partly answer (a 429 pause, or a point
+  the upstream returns without a height) now keeps the real heights it has
+  instead of putting the whole chunk on the geoid (quanticsoul4772, #1456).
+
+- Describe a selected flight or military contact on 359.5° or more to the
+  voice assistant as heading 0°, not 360° (Aditya, @Rohilalala, #1454).
+- Heading and bearing readouts share one rounding helper, so the Cockpit's
+  TRACK ACQUIRED course no longer reads 360°, and a negative bearing wraps
+  instead of printing a minus sign (#1454).
+
+- Space Missions no longer shows an older satellite with a similar name and a
+  different known launch year as a new payload's orbit: the launch-year check
+  on loaded satellites now runs (Aditya, @Rohilalala, #1453).
+- Satellite launch years come from one TLE designator parser for both the
+  loaded catalog and the active-TLE fallback; a blank designator is an
+  unknown year instead of 2000 (#1453).
+
+- Show a transit vehicle's reported bearing of 359.5° or more as 0°. The
+  selected-vehicle card rounded it without wrapping, so a bus heading 359.6°
+  read "reported hdg 360°" (Aditya, @Rohilalala, #1452).
+
+- Show an ALPR camera's mapped bearing of 359.5° or more as DIRECTION 0°
+  rather than DIRECTION 360° (Aditya, @Rohilalala, #1451).
+
+- Show a route of 9.95 km or more as 10 km. The Directions row and step
+  cards kept one decimal until the raw distance reached 10 km, so 9.96 km
+  read "10.0 km" (Aditya, @Rohilalala, #1450).
+
+- List each submarine cable once in find_submarine_cables. TeleGeography
+  splits 17 cables (2Africa, Echo, Hawaiki) into several features, so a
+  search for Echo read "3 submarine cables" (Aditya, @Rohilalala, #1449).
+
+- Local ADS-B decoder feeds now carry a GNSS-sourced vertical rate
+  (`geom_rate`) when no barometric rate is sent, so the card shows V/S
+  instead of a dash (Aditya, @Rohilalala, #1448).
+- Local ADS-B, military and the adsb.lol flight fallback read the vertical
+  rate through one shared readsb field reader, so all three prefer the
+  barometric rate and fall back to the GNSS rate the same way (#1448).
+
+- Bike Share stations whose feed publishes no capacity now take it from each
+  status poll's bikes and docks instead of keeping the first poll's value or
+  the placeholder 15 (Aditya, @Rohilalala, #1447).
+
+- Show a drawn area of 9,999.5 m² or more as 1.0 ha, and of 999,500 m² or
+  more as 1.00 km². The draw hint picked the unit before rounding, so it read
+  "10000 m²" and "100.0 ha" (Aditya, @Rohilalala, #1446).
+
+- Label a route, arrow or drawn line of 995 m or more as 1.0 km, and of
+  9,950 m or more as 10 km. The placed label picked the unit before rounding,
+  so it read "1000 m" and "10.0 km" (Aditya, @Rohilalala, #1445).
+
+- Keep Space Missions' replay countdown in real time when the replay speed
+  changes before liftoff; 0.25× had stretched T−8 to T−32 (Aditya,
+  @Rohilalala, #1444).
+
+- Run Space Missions' Replay Ascent countdown from T−10 after the five-second
+  tile hold; the hold ran 10 s and the countdown started at T−05 (Aditya,
+  @Rohilalala, #1443).
+
+- Keep Street Traffic's flow status honest at the edges. A few TomTom-matched
+  dots among hundreds rounded to 0% and read "(no matches)", and a few
+  simulated dots rounded to "100% cov"; coverage now stays within 1–99% while
+  both are shown (Aditya, @Rohilalala, #1442).
+
+- Show a CCTV camera facing 359.5° or more as HDG 0°. The HUD heading token
+  and the camera panel rounded the bearing without wrapping, so a camera
+  facing 359.6° read "HDG 360°" (Aditya, @Rohilalala, #1441).
+
+- Military aircraft whose transponders report a GNSS vertical rate now carry it
+  in analyst and tracked-aircraft data instead of null (Aditya, @Rohilalala,
+  #1436).
+
+- Military aircraft that leave the adsb.lol feed fade and are removed again.
+  The feed's routine position-less rows no longer mark every snapshot partial,
+  which kept vanished aircraft at full opacity for up to five minutes; those
+  rows keep only their own aircraft, and a likely-landed one still leaves on
+  the landed limit (Aditya, @Rohilalala, #1435).
+
+- Selecting the nearest aircraft by voice no longer says "0 feet" for a contact
+  whose feed reported no altitude; the reply and card leave the altitude out
+  (Aditya, @Rohilalala, #1434).
+
+- Show a Contacts marker 999.5 m or more away as 1.0 km. The on-globe marker
+  chose metres before rounding, so 999.6 m read "1000 m" while the panel read
+  "1.0 km" (Aditya, @Rohilalala, #1433).
+- Distance labels share one formatter that takes each unit cut after rounding,
+  so the Contacts panel and markers, the drawn-line measure and the Cockpit
+  show 9.96 km as 10 km rather than 10.0 km (#1433).
+
+- Show a vessel course of 359.5° or more as 0°. Vessel cards and the AIS HUD
+  rounded the course without wrapping, so a ship with no reported heading on
+  a 359.7° course read "360°" and "HDG: 360DEG" (Aditya, @Rohilalala, #1432).
+
+- Add Traditional Chinese (zh-Hant) with language selection and localized
+  Chinese readouts: the Simplified Chinese catalog written in Traditional
+  characters, based on translations by @abiyeenzo (#914) and @EDIT-Aeterna
+  (#979) (German, @gekh, #1430).
+
+- The military-installations proxy (`/api/military-installations`) now refuses
+  cross-site and reverse-proxy-forwarded browser requests with 403 before any
+  Overpass work, through the same shared gate as `/api/overpass`. Same-origin
+  app requests and local tools such as curl still work (@Sunil56224972, #1427).
+
+- Color every Active Fires detection by fire radiative power on a six-stop
+  ember → white-hot ramp (ember · red · flame · orange · gold · white-hot at
+  0 · 5 · 20 · 50 · 100 · 300 MW, brighter as power rises), and add a
+  log-scale minimum-FRP slider whose track is the ramp, an All / Nominal+ /
+  High confidence switch and an "N of M shown" counter to the layer row. Far
+  zoom shows a Snap Map–style heatmap in the same colors instead of squares,
+  one distinct spot per fire, empty where nothing burns, and cross-fades with
+  the markers around 4,500 km with no gap, keeping weak fires as markers. The filter applies once before
+  rendering, so markers, cards, the heatmap, context and the top-fires query
+  agree; share links keep it (`w` token: `f`, `c`), and `get_active_fires`
+  takes matching `min_frp_mw` and `confidence` arguments. Default 0 MW / All
+  (gekh, #1426).
+
+- The Traffic layer reads STALE instead of LIVE when the TomTom proxy serves
+  cached flow tiles (budget spent or TomTom failing), and the row dates them by
+  the oldest cached tile (quanticsoul4772, #1405).
+
+- Fire Perimeters and `get_fire_perimeters` say when WFIGS is unreachable and
+  the last snapshot is being shown (STALE, its age, "data may be stale"), and
+  that snapshot is served for at most 24 hours (quanticsoul4772, #1404).
+
+- The terrain proxy stops asking the upstream for a while after a 429
+  (its Retry-After, at most 10 minutes, or 60 s) instead of retrying on every
+  page request, and a Retry-After longer than its 10 s retry budget now ends
+  the retries at once instead of sleeping the budget out (quanticsoul4772,
+  #1402).
+
+- A "place, region" search such as "Paris, Texas" now lands on the place in
+  that region instead of a namesake elsewhere (quanticsoul4772, #1401).
+
+- Restore a shot's declared layer visibility when seeking within it after manual
+  layer changes, including toggles still in flight. Only changed layers are
+  reconciled; refused restoration reports a failed seek and keeps the last
+  position, while undeclared operator layers are preserved (@oneill9, #1374).
+
+- Mapped ALPR cameras whose OpenStreetMap `model` tag names known hardware
+  (Motorola Solutions Vigilant, Genetec AutoVu, Axis, Verkada, Bosch MIC) show
+  a datasheet spec line on their card, from 16 vendored CCTV Camera Database
+  records, when their source supplies `model` (an Overpass-backed source or an
+  integration adapter; the default hourly extract does not yet); unknown,
+  generation-ambiguous or mis-attributed models show nothing
+  (bassem chagra, @ch-bas, #1360).
+
+- Pause the HUD's camera readout while the page is hidden, as polled layers
+  already do. An app embedded inline in a panel keeps both updating, because the
+  panel's host can report the page as hidden while it is on screen (nu-stats,
+  #1344).
+
+- Vendor the Bosch MIC PTZ datasheet records that the City of Amsterdam camera
+  register names (MIC-7522, MIC-7502, MIC-7130), with the register's `x` colour
+  wildcard as an alias, from the CCTV Camera Database v2.29.0 (ch-bas, #1319).
+
+- Keep Overpass-backed layers working behind a reverse proxy: `/api/overpass`
+  now uses the keyless same-site gate, admits forwarding headers and still
+  refuses cross-site requests. Direct loopback requests keep their own
+  admission window; proxied requests, including those a local reverse proxy
+  relays over loopback, are admitted as remote traffic keyed by their socket,
+  and IPv6 peers are keyed by /64, so neither LAN peers nor proxied users can
+  exhaust the owner's admission. The upstream budget stays shared, so an owner
+  cache miss can still be rate-limited (asturksever, #1308).
+- Give the tracking arrival check a wall-clock budget per observed frame and
+  retry only an inconclusive timeout: a timeout keeps every angle it
+  measured, including a late frame's, and a wrong one fails without retry, so slow software-rendered
+  frames no longer fail the check and a real violation is never retried into a
+  pass (asturksever, #1308).
+
+- Keep outside text in voice and MCP tool results to one line of 180
+  characters: ALPR tags, station names and other display fields (asturksever,
+  #1280).
+
+- Drawing a large board of screen annotations no longer stalls the app for
+  seconds: marks behind the camera, past the horizon or out of view no longer
+  sample the surface height under them, and marks still waiting for the map
+  surface to load share a small sampling budget and retry once a second
+  (asturksever, #1277).
+
+- Stop reporting a live HLS camera as degraded when a viewer is refused because
+  every viewer or session slot is taken: the refusal answers 503 with
+  `Retry-After`, the frame shown in its place leaves the camera's health
+  as it was, and that viewer's panel labels the frame `FALLBACK · DEGRADED`
+  rather than live (asturksever, gekh, #1267).
+
+- Refuse Ontario 511 catalog redirects and keep the key-bearing request URL
+  and upstream error text out of failure logs, which now name only the error
+  class and system code; release the body of an error response. Credit
+  Ontario 511 with the Open Government Licence – Ontario attribution statement
+  (asturksever, #1266).
+- Abort the other Tarktee (Estonia) DATEX request as soon as one fails, before
+  its headers or while its body is read, instead of waiting out the shared
+  30 s deadline; a response that arrives after the failure is released too.
+  The Lithuania pack reads its two catalogs through the same helper
+  (asturksever, #1266).
+- Frame the calibration gizmo before the CCTV QA drag regression drags it;
+  default autofocus could leave the arrow shorter than the 10 px grab
+  threshold (asturksever, #1266).
+
+- Return the Mapped Installations status (site counts, Overpass retries) to the
+  voice analyst in English; the Layers panel, the nearby-search toast and the
+  awareness panel translate it where they show it (daikaginza, #1210).
+
+- Keep Directions route errors, the Local ADS-B receiver error and Global
+  Context cohort reasons English in layer data; the Layers panel, Radio card
+  and awareness panel still show them in the interface language. The route
+  proxy's "routing busy" and "route proxy error" refusals are now translated
+  too (daikaginza, #1209).
+
+- Add optional keyless Radio priority-country coverage with up to 40 stations
+  per configured country inside the existing 750-station cap; the UK alias uses
+  the canonical GB code. Country query
+  failures do not block a healthy global catalog. Bound mirror attempts to three
+  and retry failed or partial refreshes after 60 seconds on all installations,
+  including those without priority countries configured (m3ayush, #1206).
+
+- Satellites catalogued since July 2026 now appear. CelesTrak serves catalog
+  numbers above 99999 only as OMM, never as TLE, so the CelesTrak proxy now
+  fetches OMM JSON and gzips it for the browser; TLE caches written before the
+  switch still load as stale fallbacks. Satellite classes, the server layer
+  count and the Cockpit's element-set epoch and COSPAR ID read either format
+  (Marco Scheffler, @marco-scheffler, #1191).
+
+- Transit adds TransLink Cairns, a keyless feed under CC BY 4.0. TransLink
+  trains, Gold Coast light rail and ferries, and Adelaide Metro trains, trams
+  and the SeaLink ferry, now show as their own modes instead of buses.
+  TransLink route labels drop the GTFS version and Cairns's `C` prefix, so a
+  bus reads "Route 123", not "Route C123-33" (willrenzo39, #1169).
+
+- Add the Acaray and Yacyretá dams from OpenStreetMap to the Dams layer, and
+  credit the layer to OpenStreetMap / OpenInfraMap instead of USACE (radianx,
+  #1152).
+
+- Add Houston traffic cameras from Houston TranStar as a CCTV pack. The camera
+  list is one keyless JSON request to
+  `traffic.houstontranstar.org/data/layers/cctvSnapshots_json.js`; frames are
+  stills synthesized from each numeric camera id on `www.houstontranstar.org`,
+  so a catalog field cannot steer the proxy off-host. Cameras without a
+  snapshot id, and cameras outside Greater Houston, are dropped. TranStar's
+  `dir` field (the side of the freeway the camera sits on) seeds a
+  low-confidence heading along the nearest lanes' travel direction. TranStar's
+  Content Usage terms (traffic.houstontranstar.org/disclaimer.aspx) prohibit
+  copying, distribution and external framing of its images without TxDOT's
+  written permission, so the pack is off by default; operators should set
+  `CCTV_HOUSTON_ENABLED=1` only if they hold that permission. Frames are
+  relayed on demand with `no-store` and not archived. Once enabled, it loads
+  the 250 cameras nearest downtown, Uptown, the Medical Center, IAH and
+  Galveston; `CCTV_HOUSTON_MAX_SOURCES` changes that cap.
+  Snapshots update about every 3 minutes. The catalog-wide ceiling is
+  unchanged; extra cameras share it round-robin with the other packs
+  (mvanhorn, #1125).
+
+- "Show me X on Street View" (or on Mapillary, KartaView or Panoramax): a
+  `show_street_level` voice and typed action flies to the place, switches to
+  Google 3D when the source needs it, lights that source in Street Level,
+  turns the layer on and opens the nearest photo, saying which step failed.
+  With no place named it looks under the screen centre, as OPEN does. Views
+  and share links carry the same request (`street_level`, `sl=`). A plain
+  `sl=google` link never loads a billed panorama by itself: it arms Street
+  View and leaves the load to OPEN GOOGLE STREET VIEW; embedded views open it,
+  and so does the God's Eye View panel for a result issued in the last five
+  minutes; a link whose source has no working key says so. A request stops
+  when the user navigates, or enters cockpit, clean view, recording or scene
+  playback, before its photo loads (collapsing the panel does not stop it: the
+  photo reveals it); a new photo replaces the open one in place, so EXPAND
+  stays. When nothing is found and a 360°, flat or SINCE filter is on, the
+  answer names the filter. Failure cards are in the interface language. An
+  unavailable map stack now reports the
+  controller's own reason instead of always asking for a Cesium ion token
+  (Said Turksever, @asturksever, #1113).
+
+- Keep every submarine-cable segment associated with its source feature after
+  Cesium expands multipart geometry, correcting segment colors, click destinations
+  and horizon culling while retaining one reference stem per feature
+  (@Aliciawque, #1093).
+
+- Add a Prohibited & Restricted Airspace layer for FAA prohibited (P) and
+  restricted (R) special-use airspace. The keyless `/api/drone-airspace` proxy
+  pages the public SUA FeatureServer, keeps a one-hour snapshot, and serves
+  stale data when a refresh fails. Zones draw as ground polygons (red
+  prohibited, orange restricted); selection shows name, altitude range, times
+  of use and agency, and the row legend states the layer is informational only
+  and does not include the UAS Facility Map or UAS flight restrictions. Off by
+  default; share-link token `8` (mvanhorn, #1086).
+
+- FIRMS fire data loads on hosts where IPv6 is unreachable and IPv4 is slow to
+  connect: a request whose every address fails to connect retries once over
+  IPv4, and FIRMS warnings name the underlying connection errors instead of
+  only `fetch failed` (jeffblakely, #1078).
+
+- Director clock listeners, interaction observers and scene release failures
+  no longer leave the director inconsistent: each scene is released once, and
+  a phase error is kept (with the release failure logged) when cleanup also
+  fails (deepeshbind, #1014).
+
+- Document GitHub Codespaces as a fourth setup path in the README: a cloud
+  workspace runs the dev server while the globe renders in your own browser
+  (John Leshan, @johnleshan, #980).
+
+- Add the Autostrada del Brennero (A22, Brenner–Modena) motorway webcams as a
+  CCTV pack, the first Italian cameras. The 13-camera list is one keyless
+  request to the Open Data Hub (NOI Techpark) tourism API, which republishes
+  Autobrennero's own list with coordinates; frames are the operator's stills,
+  refreshed about once a minute and pinned to each camera's own `km<N>.jpg`.
+  Each camera's ground elevation comes from a per-kilometre DEM table, since
+  the road climbs from the Po valley to the Brenner Pass. `CCTV_A22_ENABLED=0`
+  disables the pack (Jibran Tahir, @jibraaan, #956). Closes #155.
+
+- Add Troll Housing to the Datacenters layer (4,352 features) by refreshing
+  Norway from OpenStreetMap data of 2026-10-05 (trygvehhh, #953).
+
+- Cancel Recent Imagery thumbnail fetches that are no longer wanted when focus,
+  the visible strip, pins or sources change; a day already known to have
+  imagery stays known. When the automatic day turns out empty, fetch the next
+  day again even if scrolling had cancelled it (kvnloo, #881; reviews:
+  quanticsoul4772, gekh).
+
+- Let the scene idle with AIS vessels enabled. Vessels no longer hold the
+  continuous render loop; they request frames for new data and selection, one
+  trailing frame after the camera stops, and hold the loop only while focus
+  emphasis animates or a vessel stays dimmed under a tracked target. A parked
+  vessels-only scene went from continuous rendering to 0 frames in 5 s. While
+  anything is tracked, the vessel focus pass skips hidden sprites at rest:
+  about 4 ms to 1.2 ms per pass over 12,000 vessels (waar19, #871).
+
+- An AIS report whose position is "not available" (latitude 91, longitude
+  181) no longer places the vessel near the pole or starts its trail there;
+  it still counts as the feed being live (waar19, #866).
+
+- Let the voice assistant read the storm you select in Cyclone advisories:
+  its official advisory, position, intensity and movement. Clearing the
+  selection and the storm leaving the feed are reported apart (kvnloo, #847).
+
+- Voice can reuse what it outlines. `resolve_area` turns a named place into a
+  reusable area, keeping every part and hole, from the same sources as voice
+  outlines; a name several countries or states share ("Georgia", "Punjab") is
+  asked about unless the view is inside one of them. "Draw an area around
+  <landmark>" outlines the mapped area enclosing it, or a 250 m buffer marked
+  approximate. `analyst_query` counts inside an area, the area you drew or an
+  outline on the map, and `find_imagery` shows the best recent acquisition for
+  an area, the view or the spot under the pointer (manjunath22466, #846).
+- `osm_query` ("hospitals in Kathmandu") lists places of one kind into a
+  session-only OSM Places layer. It is offered only when `OVERPASS_UPSTREAMS`
+  is set, and `/api/osm/features` refuses before fetching otherwise; public
+  Nominatim is never used for it (manjunath22466, #846).
+- Analyst counts that combine flights, military aircraft and local ADS-B are
+  named "aircraft". Follow-ups keep the displayed scope and the loaded-data
+  caveat until a new scope replaces them (manjunath22466, #846).
+
+- Add source-backed voice outlines without public Overpass calls: bundled Census and
+  Who's On First boundaries cover places and neighborhoods, OpenFreeMap tiles
+  cover streets, buildings, and grounds, and guarded Nominatim lookup handles
+  remaining named areas with bounded caching and usage limits (bilawalsidhu,
+  #842).
+- Preserve standalone server-token maps, project tile outlines only on demand,
+  select building components with their holes independently, preserve non-Latin
+  street-name marks, and enforce public Nominatim spacing at fetch invocation.
+  Nominatim now requires explicit endpoint configuration (manjunath22466, #842).
+- Keep Census labels in filled geometry, handle local dateline outlines in one
+  coordinate frame, and require whole settlement names or explicit returned
+  aliases while retaining landmark shorthand (manjunath22466, #842).
+- Harden and integrate voice outlines with main (manjunath22466, #842).
+- Wait for the original building installation before reporting duplicate results,
+  including deferred outline installs, without restarting probes
+  (manjunath22466, #842).
+- Carry actual outline provenance to visible geometry and retain inline map
+  credits only while the owning outline is displayed (manjunath22466, #842).
+- Require a named building's resolved anchor inside its tile footprint, outside
+  courtyard holes, while keeping nearby selection for pointed-at buildings
+  (manjunath22466, #842).
+- Start each queued building's ground-sampling budget when it reaches the head
+  of the queue, keep Nominatim outlines that cross the antimeridian, let an
+  unnamed school, university, hospital, cemetery, stadium or zoo area answer a
+  grounds ask whose head noun names that kind, keep the shared OpenFreeMap tile
+  caches within the 64 MiB budget of the single source traffic and installations
+  shared before, fold place names in one shared helper, and exclude Who's On
+  First sources whose licence is only listed as CC BY or CC0 "equivalent",
+  including the Ottawa, Saskatoon, Gatineau and Madrid records
+  (manjunath22466, #842).
+- Skip Nominatim place and outline lookups when the server reports that no
+  Nominatim endpoint is configured, so a default install sends no request it
+  would refuse (manjunath22466, #842).
+- Keep the phone credit line on screen when map and outline credits make it
+  longer, wrapping it within the screen instead of running off the edge
+  (manjunath22466, #842).
+- Outline nothing from tiles when the tile under the point failed to load, so a
+  neighbouring building or area never stands in for it, and match each of a
+  Nominatim name tag's ";"-separated names (manjunath22466, #842).
+- Keep bent streets outlined when the geocoded point sits beside the
+  centreline, never answer a landmark ask with the park or square around it,
+  pick the same-name Nominatim outline that holds the resolved place, and keep
+  a new outline when an identical older mark fails to clean up
+  (samehkhamis, #842).
+- Tighten the remaining voice outline review items: Nominatim name checks use
+  the bundled packs' place-name key ("St. Paul" = "Saint Paul"), "E Street" no
+  longer matches "East Street" while "E St NW" answers "E Street" near it,
+  "Burj Khalifa Tower" still finds the tower, no neighbour standing in
+  for a building cut at the tile edge, no cut area answering grounds, https-only
+  PHOTON_URL, an interrupted Nominatim dispatch reclaimed after ten minutes,
+  no node:sqlite startup warning, and lazily decoded shared OpenFreeMap layers
+  (samehkhamis, #842).
+
+- The voice debug log now says why OpenAI Realtime did or did not get a
+  viewport screenshot or pointer crop. When an entity-context answer reaches
+  the image step, the log records a reason-coded decision and, when an image
+  was due, one outcome under the same id: sent, or why it was dropped (a stale
+  pointer, a camera move, a newer turn). What is captured, sent and kept is
+  unchanged, and no image data or user text is logged (Kevin Rajan, @kvnloo,
+  Manjunath, @manjunath22466, #835).
+
+- Add a CCTV control method to select the catalog camera nearest an explicit
+  WGS84 point, optionally flying to it. Viewer-nearest navigation uses the same
+  coordinate lookup (Kevin Rajan, #808).
+
+- Compress the live flight snapshot on the wire. `/api/flights` gzips its
+  cached global snapshot and its regional adsb.lol fallback once per refresh
+  and sends that frame to clients that offer gzip: about 860 KB becomes about
+  250 KB. Other clients get the same bytes uncompressed, and both answers carry
+  `Vary: Accept-Encoding` (daikaginza, #795).
+
+- Answer `405 Method Not Allowed` with `Allow: GET` to anything but `GET` on
+  `/api/flights`, `/api/military` and `/api/route`, as the other query proxies
+  do. They answered every verb with the same body. The refusal comes before
+  rate limiting and any upstream call (daikaginza, #794).
+
+- Run the existing GC-bracketed allocation regression gates on Node 26 as well as Node 24. Keep the current byte budgets so CI catches allocation regressions on both supported runtimes (BreezeDelegate, #766; fixes #39).
+
+- Move the tile budget helpers `utcDayKey`, `normalizeBudget` and
+  `isOverBudget` out of the TomTom module into `src/data/tileBudget.js`, so
+  other keyed tile proxies can share them. `src/data/tomtomTiles.js`
+  re-exports them; behaviour does not change (monwiss, #762).
+
+- Bound the adsbdb enrichment proxy. `/api/adsbdb` had no request limit and no
+  cache eviction, so a caller cycling through the callsign or hex keyspace
+  could drive unlimited live requests at the free community API and grow
+  `.gev-cache/adsbdb.json` without end — every distinct key, 404s included, was
+  remembered forever. The route now admits 720 requests/minute per client, an
+  IPv4 address or an IPv6 /64 (`GEV_RATELIMIT_ADSBDB_PER_MIN`; one tab's two
+  enrichment queues top out at 600), and 2,160/minute across all clients, three
+  times the per-client cap. The rest are refused with 429 and `Retry-After: 60`
+  before any cache, disk or upstream work. Everyone reaching the server through
+  one reverse proxy shares a single per-client budget, so such setups should
+  raise `GEV_RATELIMIT_ADSBDB_PER_MIN`. Both enrichment queues already asked
+  for a refused lookup again after their 60-second cool-down; they now wait the
+  refusal's own `retryAfterMs` instead, 45 seconds for a 429, and the same goes
+  for a rate-limited Planespotters photo lookup, which shares the Flights
+  queue. Each cache holds
+  at most 20,000 entries, dropping the least-recently-written first, an order
+  the cache file now keeps across a restart. Entries past the existing 24-hour
+  TTL are discarded when the file is read back, and requests that arrive while
+  it is read wait for it. Cached answers and response shapes are unchanged
+  (daikaginza, #689).
+
+- Stop the OpenSky track-backfill proxy from turning a varied `icao24` into
+  unbounded upstream spend. `/api/flights/track` carries an always-on
+  30-per-minute per-client limiter (90 global) on upstream calls. A client is
+  a socket peer, with the addresses of one IPv6 /64 counted together, so
+  users who reach the server through one reverse proxy, or through Docker's
+  default bridge network, share one budget. A cached answer, a malformed
+  request, or a request that joins a lookup already in flight for the same
+  `icao24` is not charged. Concurrent misses for one `icao24` share a single
+  upstream call. A `429` from OpenSky `/tracks/all` starts a cooldown for that
+  credit bucket, whose deadline a later, shorter `429` never pulls in: until
+  OpenSky's retry-after passes, any answer still inside its 60-second cache
+  window is served (a fresh `404` included), past that window only a track
+  fetched in the last 15 minutes is replayed (never an expired error), and
+  other lookups are answered `429` locally instead of asking for 4 more
+  credits. The route's `400`, `429` and `502` answers carry
+  `Cache-Control: no-store`, like its other answers. The `/tracks/*` bucket
+  is separate from the `/states/*` one `/api/flights` spends, so a flights
+  cooldown does not block backfill. The existing per-key cache bounds memory
+  through its 200-entry and 5 MiB-per-answer caps, not spend. Single-aircraft
+  backfill, issued once per selected contact, is unaffected (daikaginza,
+  #685).
+
+- Contributor docs: CONTRIBUTING lists what each of the three baseline checks
+  needs to run, DATA_SOURCES documents loading a local CCTV source pack, and
+  KNOWN-ISSUES points the floor-placement note at its verification script
+  instead of a missing report (Gaurav Patidar, @gaurav7902, #210).
+
+- Add Sea Marks (OpenSeaMap) and Ski Pistes (OpenSnowMap) as two raster
+  overlay layers under Infrastructure. They drape on the globe stacks and on
+  Google 3D, and share links keep each one (Tom-Neverwinter, #114).
+
 - Loading the camera catalog no longer asks for the ground height of every
   camera. Cameras with a precomputed height use it, and on a globe map the
   exact height is asked for as a camera comes into view. With a large catalog
@@ -129,6 +3294,13 @@
   colour where the surface hides it, hidden past the horizon. Segment colours
   are dropped (it draws in its style colour) and it runs from its first shown
   segment to its last (samehkhamis).
+- Moving the time on the timeline draws its first frame sooner with vessels
+  on: each vessel no longer asks the browser what kind of pointer the page has,
+  which was over 11,000 questions in that frame (Sameh Khamis, #2141).
+- Moving the time on the timeline back draws its first frame sooner: each
+  moved icon is written with only where it is and how it moves, not its
+  whole look, and vessels send theirs to the renderer in one write
+  (Sameh Khamis, #2142).
 
 ## [0.3.0] — 2026-10-27 — Street Level, On Your Phone, in Your Language
 

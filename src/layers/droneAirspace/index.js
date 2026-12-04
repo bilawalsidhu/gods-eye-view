@@ -324,6 +324,29 @@ export function createDroneAirspaceLayer({
       _stale = false;
     },
 
+    /**
+     * Select a zone picked elsewhere (a Context row), as a click on it does:
+     * its outline lit and its label on the map. Whether it is selected.
+     */
+    selectById(id) {
+      const key = String(id ?? '');
+      if (!_rowById.has(key)) return false;
+      _selectedId = key;
+      publishSelectedCard();
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id ?? '');
+    },
+    clearSelection() {
+      if (!_selectedId) return;
+      _selectedId = null;
+      publishSelectedCard();
+    },
+
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     getAnalystRecords(maxCount = 2000) {
       if (!_fills || !_fills.show) return [];
       const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });

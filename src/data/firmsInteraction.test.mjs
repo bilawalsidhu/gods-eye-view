@@ -267,12 +267,12 @@ test('selection restoration uses the same key the cards and focus use', () => {
   // the wrong record. Reachable only through the 30-minute refetch, so this is
   // a source contract; the key's own behavior is proven above.
   const match = LAYER_SOURCE.match(
-    /function findMatchingFire\(previous\) \{([\s\S]*?)\n  \}\n/,
+    /const previousKey =([\s\S]*?const reselected =[\s\S]*?\|\|\s*null;)/,
   );
-  assert.ok(match, 'findMatchingFire is missing');
-  assert.match(match[1], /fireDetectionKey\(previous\)/);
-  assert.match(match[1], /fireDetectionKey\(fire\) === key/);
-  assert.doesNotMatch(match[1], /fire\.acqMs === previous\.acqMs/);
+  assert.ok(match, 'the reselection in loadHeatmap is missing');
+  assert.match(match[1], /fireDetectionKey\(previousSelection\)/);
+  assert.match(match[1], /fireDetectionKey\(fire\) === previousKey/);
+  assert.doesNotMatch(match[1], /acqMs/);
 });
 
 test('painted detection cards are keyed by the stable detection key', () => {
@@ -1021,4 +1021,22 @@ test("a sibling layer's item over a stand-in fire wins the click", () => {
     h.cleanup();
     unregisterPickOwner('flights');
   }
+});
+
+test("a fire revealed past the filter is drawn past the close band's cap", (t) => {
+  const fires = Array.from({ length: 3001 }, (_, i) => makeFire({
+    index: i, lat: 30.51 + i * 0.001, frp: 5000 - i, acqMs: 1_753_600_000_000 + i,
+  }));
+  const priorDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => null }) };
+  t.after(() => {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  });
+  const h = harness({ fires, withDataSource: true });
+  t.after(() => { h.layer.destroy(h.viewer); h.cleanup(); });
+  const weak = fires.at(-1);
+  h.layer.revealFire(fireDetectionKey(weak));
+  h.layer._renderLodForTest('close');
+  assert.ok(h.layer.getContextRecord(`firms-${weak.index}`));
 });
