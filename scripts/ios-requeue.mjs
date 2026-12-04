@@ -39,11 +39,13 @@ export const MAX_ATTEMPTS = 3;
 export const RUN_SCAN_LIMIT = 30;
 
 /**
- * Only runs created this recently are retried: the pool frees up in minutes,
- * and a run left starved for a whole afternoon is history, not something to
- * re-run behind everyone's back.
+ * Only runs created this recently are retried. The macOS pool frees up in
+ * minutes, so a run starved two hours ago is worth another attempt; anything
+ * older is history, and re-running it would restate a stale commit long after
+ * the work it contains moved on. The scheduled pass runs every fifteen
+ * minutes, which leaves eight chances to requeue inside the window.
  */
-export const RECENCY_HOURS = 6;
+export const RECENCY_HOURS = 2;
 
 /** Requeues per pass, so one saturated evening cannot rerun a dozen builds. */
 export const MAX_REQUEUES_PER_PASS = 5;

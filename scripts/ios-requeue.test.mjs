@@ -5,6 +5,7 @@ import {
   MAX_ATTEMPTS,
   MAX_REQUEUES_PER_PASS,
   httpStatus,
+  RECENCY_HOURS,
   neverAcquiredRunner,
   planRequeues,
   requeueRun,
@@ -115,13 +116,26 @@ test('a run without the iOS build job is skipped', () => {
 });
 
 test('a run older than the recency window is left alone', () => {
-  const old = {
+  const tooOld = {
     ...starvedRun,
-    created_at: new Date(Date.now() - 7 * 3_600_000).toISOString(),
+    created_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
   };
-  assert.equal(withinRecency(old), false);
+  const recent = {
+    ...starvedRun,
+    created_at: new Date(Date.now() - 1 * 3_600_000).toISOString(),
+  };
+  assert.equal(RECENCY_HOURS, 2);
+  assert.equal(withinRecency(tooOld), false);
+  assert.equal(withinRecency(recent), true);
   assert.equal(withinRecency(starvedRun), true);
-  assert.deepEqual(planRequeues([{ run: old, job: starvedJob }]).requeue, []);
+  assert.deepEqual(
+    planRequeues([{ run: tooOld, job: starvedJob }]).requeue,
+    [],
+  );
+  assert.equal(
+    planRequeues([{ run: recent, job: starvedJob }]).requeue.length,
+    1,
+  );
 });
 
 test('one pass requeues at most MAX_REQUEUES_PER_PASS runs', () => {
