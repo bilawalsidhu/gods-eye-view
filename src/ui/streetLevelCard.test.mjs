@@ -19,7 +19,9 @@ import { describeEntity } from '../data/entityContext.js';
 import { holdAirportPack } from '../testSupport/holdAirportPack.mjs';
 import { announcePlacePick, installPlacePick } from './placePick.js';
 import { installEntityContext } from './entityContextBridge.js';
+import { CONTEXT_SHOW_VIEW_EVENT } from './contextEvents.js';
 import { useEntityCardStore } from './stores/entityCard.js';
+import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { useStreetLevelStore } from './stores/streetLevel.js';
 import { presentStreetLevel } from './streetLevelPresentation.js';
 import { StreetLevelControls } from './streetLevelControls.js';
@@ -1581,6 +1583,33 @@ test('a photo that loads late does not replace a street card picked after its re
   assert.equal(store.card?.key, streetLevelCardKey('mapillary:B'));
 });
 
+test('a photo requested before a mission opens does not replace the mission', (t) => {
+  const { pinia, store, request, setContextOpen } = bridge(t);
+  setContextOpen(true);
+  const opened = (id, requestId) =>
+    document.dispatchEvent(
+      new CustomEvent(STREET_LEVEL_PHOTO_EVENT, {
+        detail: { id, requestId, lat: 59.33, lon: 18.06, revealFromOpen: true },
+      }),
+    );
+  request();
+  opened('mapillary:A', 1);
+  assert.equal(store.card?.key, streetLevelCardKey('mapillary:A'));
+
+  request();
+  const missions = useSpaceMissionsStore(pinia);
+  const deselectMission = t.mock.fn(() =>
+    missions.publish({ roster: null, mission: null }),
+  );
+  missions.connect({ deselectMission });
+  missions.setEnabled(true);
+  missions.publish({ roster: null, mission: { id: 'm1' } });
+  opened('mapillary:B', 2);
+  assert.equal(missions.mission?.id, 'm1');
+  assert.equal(deselectMission.mock.callCount(), 0);
+  assert.equal(store.card?.key, streetLevelCardKey('mapillary:A'));
+});
+
 test('a fresh photo request starts a selection; a covered rail ignores a passive result', (t) => {
   const { store, request, announce, setContextOpen } = bridge(t);
   setContextOpen(true);
@@ -1716,6 +1745,21 @@ test('explicitly opening Street Level shows its settled photo only on the visibl
     priorOpens,
     'the photo event never opens Context by itself',
   );
+});
+
+test('an explicit Street Level show of the photo already on its card asks Context for the card', (t) => {
+  const { store, announce, setContextOpen } = bridge(t);
+  setContextOpen(true);
+  announce('A', true);
+  assert.equal(store.card?.key, streetLevelCardKey('mapillary:A'));
+  const details = [];
+  const onShow = (event) => details.push(event.detail);
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, onShow);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, onShow),
+  );
+  announce('A', true);
+  assert.deepEqual(details.at(-1), { inspect: true, card: true });
 });
 
 test('a walk through the photo moves its card along, leaving a collapsed Context collapsed', (t) => {

@@ -3,7 +3,7 @@ import {
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { CABLE_LAYER_ID } from './policy.js';
+import { CABLE_CLICK_WINDOW_PX, CABLE_LAYER_ID } from './policy.js';
 
 export function createInteraction({ state, parts, inputFor, picking }) {
   function beginInteraction(viewer) {
@@ -14,7 +14,15 @@ export function createInteraction({ state, parts, inputFor, picking }) {
       // top is another layer's, painted over the cable: its click (and its
       // selection, if it makes one, puts the name card away).
       if (picking?.clickCard?.(event)) return;
-      const record = parts.rendering.pickInfo(event.drawHit);
+      // Nothing at all under the pointer (no item, contact or model of
+      // another layer): a thin cable line beside it answers.
+      const drawHit =
+        event.drawHit ??
+        (event.surface
+          ? event.windowHit(CABLE_CLICK_WINDOW_PX, CABLE_CLICK_WINDOW_PX)
+              .drawHit
+          : null);
+      const record = parts.rendering.pickInfo(drawHit);
       // A click on anything else puts the name card away.
       if (!record?.reference) {
         parts.rendering.select(null);
@@ -29,7 +37,7 @@ export function createInteraction({ state, parts, inputFor, picking }) {
         record.reference.lat,
         0,
       );
-      const at = parts.rendering.onSurface(event.drawHit)
+      const at = parts.rendering.onSurface(drawHit)
         ? (event.ground?.() ?? reference)
         : reference;
       parts.rendering.select(record, at);

@@ -482,6 +482,16 @@ export function createRendering({
       candidates = layerState._firesByFrp.slice(0, lod.maxDetections);
     }
 
+    // A fire kept past the filter (picked from "outside the filter", or
+    // selected) is drawn whatever the band's cap.
+    for (const fire of layerState._heldFires)
+      if (
+        !candidates.includes(fire) &&
+        (!bounds ||
+          components.model.boundsContainPoint(bounds, fire.lat, fire.lon))
+      )
+        candidates.push(fire);
+
     const markers = [];
     // Only the close band warms terrain floors (renderDetections).
     const anchor =

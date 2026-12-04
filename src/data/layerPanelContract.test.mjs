@@ -1,7 +1,7 @@
 // src/data/layerPanelContract.test.mjs — the layer panel interface, held for
 // every layer the application registers. Each layer is enabled over the stub
 // renderer with offline sources, the panel is mounted as the application
-// mounts it (rows, Weather, News and the Recent Imagery readout), and the
+// mounts it (rows, News and the Recent Imagery readout), and the
 // scene time is stepped. A layer describes its row as data
 // (`getRowControls()`, read without side effects) and calls
 // `panel.invalidate()`; the panel paints only what is displayed, at most once
@@ -81,7 +81,6 @@ function surfaces() {
   return {
     rows: make('data-toggles', 'data-panel'),
     utilities: make('utilities-toggles', 'utilities-panel'),
-    weather: make('weather-panel-body', 'weather-panel'),
     news: make('news-panel-body', 'news-panel'),
     recentImagery: make('recent-imagery-panel-body', 'recent-imagery-panel'),
   };
@@ -145,6 +144,7 @@ test(
         fetchImpl: async () => {
           throw new Error('offline');
         },
+        onPresence() {},
       }),
     );
     const panel = presentation.panel;
@@ -352,10 +352,6 @@ test(
       'the catch-up shows what changed while hidden',
     );
     assert.ok(caughtUp.renders['utilities-toggles'] <= 1);
-    assert.ok(
-      caughtUp.painted.includes('weather'),
-      'the Weather readout catches up with the time it missed',
-    );
     await quiet();
     invalidateAll(3);
     await settle(2);

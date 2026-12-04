@@ -39,6 +39,27 @@ onBeforeUpdate(() => {
   if (!row) return;
   const item = props.items.find((entry) => entry.id === row.dataset.layerId);
   const sliderId = focused.dataset.sliderId;
+  // A chip that goes (Clear reading) hands focus to the first chip that stays.
+  const chipId = focused.dataset.chipId;
+  const kept = new Set([
+    ...(item?.controls?.chips || []).map((chip) => chip.id),
+    ...(item?.controls?.segmented?.options || []).map((option) => option.id),
+  ]);
+  if (
+    item &&
+    !props.filtered?.has(item.key) &&
+    chipId &&
+    !item.controls?.hidden &&
+    !kept.has(chipId)
+  ) {
+    const next = [
+      ...row.querySelectorAll('.data-toggle-controls [data-chip-id]'),
+    ].find((node) => node !== focused && kept.has(node.dataset.chipId));
+    (next || row.querySelector('.data-toggle-btn'))?.focus({
+      preventScroll: true,
+    });
+    return;
+  }
   if (
     item &&
     !props.filtered?.has(item.key) &&

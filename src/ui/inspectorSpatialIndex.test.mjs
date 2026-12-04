@@ -1,3 +1,4 @@
+import { greatCircleKm } from '../geoDistance.js';
 import { viewSummaryForLayer } from '../data/entityContext.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -191,4 +192,17 @@ test('an empty park view stops measuring after the nearest eligible three are fo
   );
   t.diagnostic(`${calls} distance measurements for 5004 parks`);
   assert.ok(calls < 200);
+});
+
+test('the distance to a far-side box never exceeds the distance to a point inside it', () => {
+  const center = { lat: 0, lon: 0 };
+  const box = { south: -80.5, north: 10, west: 170, east: 170 };
+  let nearest = Infinity;
+  for (let lat = box.south; lat <= box.north; lat += 0.5)
+    nearest = Math.min(nearest, greatCircleKm(center, { lat, lon: 170 }));
+  const bound = distanceToInspectorBounds(center, box);
+  assert.ok(
+    bound <= nearest + 1,
+    `bound ${Math.round(bound)} km, but a point of the box is ${Math.round(nearest)} km away`,
+  );
 });

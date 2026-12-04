@@ -394,8 +394,13 @@ export function createAlprPresentation({ state, services, source }) {
         // Hidden with the layer: the context store reads its `show`.
         dataSource: markers.icons,
         layerName: 'ALPR Cameras',
+        // The card's source line, as the label says it.
         source:
-          source.attribution?.description || source.label || 'Camera source',
+          source.attribution?.name === 'OpenStreetMap'
+            ? msg('OSM mapped · Public map data')
+            : source.attribution?.description ||
+              source.label ||
+              'Camera source',
         label: msg('ALPR camera'),
         latitude: record.latitude,
         longitude: record.longitude,
@@ -418,6 +423,18 @@ export function createAlprPresentation({ state, services, source }) {
     }
     if (changed) state.renderRevision += 1;
     state.onScreen = countOnScreen();
+    const pending = state.pendingSelect;
+    if (pending) {
+      if (
+        Date.now() > pending.until ||
+        (getSelectedEntityContext()?.id ?? null) !== pending.since
+      )
+        state.pendingSelect = null;
+      else if (markers.get(pending.id)) {
+        state.pendingSelect = null;
+        selectRecord(pending.id);
+      }
+    }
     for (const carrier of markers.values())
       if (alprMarkers.read(carrier)?.clamped)
         clampedMarkers.set(carrier.id, carrier);
@@ -527,9 +544,11 @@ export function createAlprPresentation({ state, services, source }) {
     if (state.clickSubscription) return;
     state.clickSubscription = inputFor(viewer).onClick((event) => {
       if (!state.enabled) return;
+      state.pendingSelect = null;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;
+      if (state.onCityClick?.(event)) return;
       // The painted overlay answers first; the scene is picked only if not.
       const hit = event.drawHit;
       const id =
@@ -539,9 +558,9 @@ export function createAlprPresentation({ state, services, source }) {
         id &&
         state.recordById.has(id) &&
         (id !== state.selectedId || getSelectedEntityContext()?.id !== id)
-      )
+      ) {
         selectRecord(id);
-      else if (state.selectedId) clearSelection();
+      } else if (state.selectedId) clearSelection();
     });
   }
   return {

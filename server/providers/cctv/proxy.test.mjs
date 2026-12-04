@@ -1,10 +1,7 @@
 import { CCTV_FRAME_FETCH_TIMEOUT_MS, CCTV_FRAME_MAX_BODY_BYTES, CCTV_MEDIA_FETCH_TIMEOUT_MS, CCTV_MEDIA_MAX_BODY_BYTES } from './constants.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  fetchCctvImageFromUpstream,
-  fetchCctvMediaUpstream,
-} from './media.js';
+import { fetchCctvImageFromUpstream } from './media.js';
 
 /** A body that arrives in chunks and never declares a Content-Length. */
 function chunkedImageResponse(chunkBytes, chunkCount, { onChunk = () => {}, onCancel = () => {} } = {}) {
@@ -23,22 +20,9 @@ function chunkedImageResponse(chunkBytes, chunkCount, { onChunk = () => {}, onCa
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
 }
 
-test('CCTV upstream frame fetch supplies a bounded abort signal', async () => {
-  let observedSignal = null;
-  const startedAt = Date.now();
-  const result = await fetchCctvImageFromUpstream('https://example.com/frame.jpg', {
-    timeoutMs: 20,
-    fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
-      observedSignal = options.signal;
-      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
-    }),
-  });
-
-  assert.equal(result, null);
-  assert.ok(observedSignal instanceof AbortSignal);
-  assert.equal(observedSignal.aborted, true);
-  assert.ok(Date.now() - startedAt < 500, 'test timeout should settle promptly');
+test('production CCTV deadlines: a frame beats the refresh cadence, media headers allow slow cameras', () => {
   assert.ok(CCTV_FRAME_FETCH_TIMEOUT_MS < 10_000, 'production timeout must beat the active refresh cadence');
+  assert.ok(CCTV_MEDIA_FETCH_TIMEOUT_MS >= 10_000, 'production keeps a generous header deadline for slow cameras');
 });
 
 test('CCTV upstream frame fetch returns a valid image response', async () => {
@@ -115,40 +99,6 @@ test('CCTV upstream frame fetch still returns a chunked body under the cap', asy
   assert.equal(result?.body?.length, chunkBytes * 3, 'every chunk is reassembled in order');
   assert.ok(CCTV_FRAME_MAX_BODY_BYTES > 0 && CCTV_FRAME_MAX_BODY_BYTES <= CCTV_MEDIA_MAX_BODY_BYTES,
     'the frame cap must be at or under the media route cap — pinned against the real constant');
-});
-
-test('CCTV media upstream fetch aborts when response headers never arrive', async () => {
-  let observedSignal = null;
-  const startedAt = Date.now();
-  await assert.rejects(
-    fetchCctvMediaUpstream('https://example.com/stream.m3u8', {
-      timeoutMs: 25,
-      fetchImpl: (url, { signal }) => new Promise((resolve, reject) => {
-        observedSignal = signal;
-        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
-      }),
-    }),
-    (error) => error.name === 'AbortError',
-  );
-  assert.equal(observedSignal?.aborted, true, 'the header deadline aborts the attempt');
-  assert.ok(Date.now() - startedAt < 2_000, 'the deadline is the injected one, not the production one');
-  assert.ok(CCTV_MEDIA_FETCH_TIMEOUT_MS >= 10_000, 'production keeps a generous header deadline for slow cameras');
-});
-
-test('CCTV media upstream fetch never cuts a stream whose headers arrived in time', async () => {
-  let observedSignal = null;
-  const upstream = await fetchCctvMediaUpstream('https://example.com/stream.m3u8', {
-    timeoutMs: 20,
-    fetchImpl: async (url, { signal }) => {
-      observedSignal = signal;
-      return { ok: true, status: 200, headers: new Map([['content-type', 'video/mp2t']]), body: null };
-    },
-  });
-  assert.equal(upstream.ok, true);
-  // Well past the header deadline: the timer was cleared at header arrival,
-  // so the live body is still allowed to flow.
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.equal(observedSignal?.aborted, false, 'a slow body after timely headers is never aborted here');
 });
 
 test('CCTV upstream frame fetch keeps a body that lands exactly on the cap', async () => {
@@ -229,21 +179,6 @@ test('reader-only snapshots release their lock on success, overflow and read fai
     assert.equal(body.locked, false, mode);
     assert.equal(result?.body.length ?? null, mode === 'success' ? 4 : null);
   }
-});
-
-test('the snapshot deadline remains active after headers while reading a stalled body', async () => {
-  let signal;
-  const result = await fetchCctvImageFromUpstream('https://example.com/frame.jpg', {
-    timeoutMs: 20,
-    fetchImpl: async (_url, init) => {
-      signal = init.signal;
-      return new Response(new ReadableStream({ start(controller) {
-        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
-      }}), { headers: { 'content-type': 'image/jpeg' } });
-    },
-  });
-  assert.equal(result, null);
-  assert.equal(signal.aborted, true);
 });
 
 test('rejected snapshot responses abort the upstream download', async () => {

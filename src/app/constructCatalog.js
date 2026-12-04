@@ -8,6 +8,7 @@ import { createWindLayer } from '../layers/wind/index.js';
 import { createLayerCatalog } from './catalog.js';
 import { layerPlacement } from '../data/placementProvider.js';
 import { LAYER_STATE_REGISTRY } from '../data/layerState.js';
+import { LOCAL_ONLY_LAYER_METADATA } from '../data/localOnlyLayers.js';
 import { createMilitaryRegistry } from '../layers/aircraft/classification.js';
 import { createApplicationFlights } from './layers/flights.js';
 import { createApplicationMilitary } from './layers/militaryFlights.js';
@@ -48,16 +49,6 @@ import { createInfrastructureLayers } from '../data/infrastructure.js';
 import { localGeoJsonServices } from './localGeojsonServices.js';
 import { createBhoteKoshiEventLayer } from '../data/bhoteKoshiEvent.js';
 import { createBhoteKoshiLocatorLayer } from '../data/bhoteKoshiLocator.js';
-
-/**
- * Hardware-local layers are registered like any other but never enter share
- * links or stored layer state: another browser cannot have this receiver.
- */
-const LOCAL_ONLY_LAYER_METADATA = Object.freeze([
-  Object.freeze({ id: 'local-adsb', disposition: 'local-only' }),
-  // Voice search results belong to this session, like a receiver to this machine.
-  Object.freeze({ id: 'osm-places', disposition: 'local-only' }),
-]);
 
 /** Serialization metadata for every layer the application catalog constructs. */
 export const APPLICATION_LAYER_METADATA = Object.freeze([
@@ -166,6 +157,8 @@ export function createApplicationCatalog({
           source: sources['air-quality'],
           // Optional: a host's model field (src/layers/airQuality/field.js).
           fieldSource: sources['air-quality-field'] ?? null,
+          // Optional: the model's value where no station is near (spotModel.js).
+          modelSource: sources['air-quality-model'] ?? null,
         }),
         createApplicationFirePerimeters({
           ...perimeterOptions,
@@ -206,7 +199,11 @@ export function createApplicationCatalog({
           providers: streetLevelProviders,
         }),
         satellites,
-        createApplicationLaunches({ source: sources.launches, satellites }),
+        createApplicationLaunches({
+          source: sources.launches,
+          satellites,
+          groundFloor: surface.groundFloor,
+        }),
         createApplicationTraffic({ source: sources.traffic, surface }),
         createApplicationCctv({ surface, source: sources.cctv }),
         createApplicationRadio({ surface, source: sources.radio }),

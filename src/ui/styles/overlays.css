@@ -159,6 +159,39 @@
   left: 36px;
 }
 
+@media (min-width: 721px) {
+  /* The panel rail measures this corner. Reserve its space even when
+     the current summary is short or a translated label wraps. */
+  .hud-top-left {
+    inline-size: min(450px, calc(100vw - 72px));
+    block-size: 7.5rem;
+  }
+
+  #intel-hud[data-variant='minimal'] .hud-top-left {
+    inline-size: min(310px, calc(100vw - 72px));
+    block-size: 5rem;
+  }
+
+  .hud-top-left .hud-content {
+    min-inline-size: 0;
+  }
+
+  .hud-top-left .hud-mode {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /* Three summary lines, with their height kept while fewer show. */
+  #intel-hud[data-hud-style][data-variant='tactical']
+    .hud-top-left
+    .hud-summary {
+    -webkit-line-clamp: 3;
+    min-block-size: 3lh;
+  }
+}
+
 .hud-top-right {
   top: 120px;
   right: 36px;

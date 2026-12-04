@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  THIN_KEEP_RANK,
+  THIN_KEEP_SHARE,
   createAircraftOverlapThinner,
   thinAircraft,
 } from './aircraftThinning.js';
@@ -19,11 +21,7 @@ const contact = (id, x, y, extra = {}) => ({
 });
 
 test('non-overlapping contacts are all kept; identical-pixel pile keeps one', () => {
-  const spread = [
-    contact('a', 0, 0),
-    contact('b', 40, 0),
-    contact('c', 80, 0),
-  ];
+  const spread = [contact('a', 0, 0), contact('b', 40, 0), contact('c', 80, 0)];
   assert.equal(thinAircraft(spread, { overlap: 0.8 }).size, 0);
 
   const piled = [
@@ -70,10 +68,12 @@ test('HAL-1237 priority rank outranks lower classes at the same screen pixel', (
     { overlap: 0.8 },
   );
   assert.equal(hidden1.has('mil'), false);
-  assert.deepEqual(
-    [...hidden1].sort(),
-    ['airliner', 'ground', 'light', 'widebody'],
-  );
+  assert.deepEqual([...hidden1].sort(), [
+    'airliner',
+    'ground',
+    'light',
+    'widebody',
+  ]);
 
   // Without military, widebody beats airliner/light/ground.
   const hidden2 = thinAircraft(
@@ -128,7 +128,11 @@ test('overlap <= 0 disables overlap rejection while still dropping non-pinned sm
 
 test('ranking is independent of input order and uses deterministic fnv1a hash tie-break', () => {
   const contacts = Array.from({ length: 40 }, (_, i) =>
-    contact(`fl-${i.toString(16)}`, 100 + (i % 5) * 6, 100 + Math.floor(i / 5) * 6),
+    contact(
+      `fl-${i.toString(16)}`,
+      100 + (i % 5) * 6,
+      100 + Math.floor(i / 5) * 6,
+    ),
   );
   const forward = [...thinAircraft(contacts, { overlap: 0.8 })].sort();
   const reversed = [
@@ -158,6 +162,103 @@ test('separation uses overlap times the mean of the two icon sizes', () => {
   assert.equal(justClear.size, 0);
 });
 
+test('a contact kept in the last pass stays shown while it drifts just inside the gap', () => {
+  // Two 20 px icons at overlap 0.8 need 16 px between centres; a contact the
+  // thinner kept last pass stays until they are closer than 16 * THIN_KEEP_SHARE.
+  const thinner = createAircraftOverlapThinner();
+  const keptAt = (gap) => {
+    thinner.begin(2);
+    thinner.add(0, 'lead', 0, 0, 20, 60, 1, false, false);
+    thinner.add(1, 'drifter', gap, 0, 20, 40, 2, false, false);
+    thinner.solve(0.8);
+    return thinner.keepMask[1] === 1;
+  };
+  const inside = 16 * ((1 + THIN_KEEP_SHARE) / 2);
+  const tooClose = 16 * THIN_KEEP_SHARE - 0.1;
+
+  assert.equal(keptAt(16.1), true, 'clear of the gap: shown');
+  assert.equal(keptAt(inside), true, 'drifts inside the gap: still shown');
+  assert.equal(keptAt(inside), true, 'and on every later pass');
+  assert.equal(keptAt(tooClose), false, 'well inside: hidden');
+  assert.equal(
+    keptAt(inside),
+    false,
+    'hidden needs the whole gap to come back',
+  );
+  assert.equal(keptAt(16.1), true, 'clear again: shown');
+
+  thinner.clear();
+  assert.equal(keptAt(inside), false, 'clear() forgets what was shown');
+});
+
+test('a contact flickering across the gap every pass flips only when it crosses the margin', () => {
+  const thinner = createAircraftOverlapThinner();
+  let flips = 0;
+  let last = null;
+  for (let pass = 0; pass < 200; pass += 1) {
+    // Drifts back and forth 1.5 px around the 16 px gap.
+    const gap = 16 + 1.5 * Math.sin(pass * 0.7);
+    thinner.begin(2);
+    thinner.add(0, 'lead', 0, 0, 20, 60, 1, false, false);
+    thinner.add(1, 'drifter', gap, 0, 20, 40, 2, false, false);
+    thinner.solve(0.8);
+    const shown = thinner.keepMask[1] === 1;
+    if (last !== null && shown !== last) flips += 1;
+    last = shown;
+  }
+  assert.equal(flips, 0);
+});
+
+test('two icons on one spot do not trade places as their ranks move with each fix', () => {
+  // Ranks move by a climb rate or a cruise height between fixes; the one shown
+  // keeps its place until the other outranks it by more than THIN_KEEP_RANK.
+  const thinner = createAircraftOverlapThinner();
+  const shownOf = (rankA, rankB) => {
+    thinner.begin(2);
+    thinner.add(0, 'a', 0, 0, 20, rankA, 1, false, false);
+    thinner.add(1, 'b', 1, 0, 20, rankB, 2, false, false);
+    thinner.solve(0.8);
+    return thinner.keepMask[0] === 1 ? 'a' : 'b';
+  };
+  assert.equal(shownOf(50, 46), 'a');
+  assert.equal(shownOf(46, 50), 'a', 'b now ranks 4 higher: a stays');
+  assert.equal(
+    shownOf(46, 46 + THIN_KEEP_RANK),
+    'a',
+    'level with the margin: a stays',
+  );
+  assert.equal(
+    shownOf(46, 47 + THIN_KEEP_RANK),
+    'b',
+    'past the margin: b takes over',
+  );
+  assert.equal(shownOf(50, 46), 'b', 'and keeps it the same way');
+});
+
+test('a pass that thins nothing on overlap still counts as the last pass', () => {
+  const thinner = createAircraftOverlapThinner();
+  const pass = (gap, { small = false, overlap = 0.8 } = {}) => {
+    thinner.begin(2);
+    thinner.add(0, 'lead', 0, 0, 20, 60, 1, false, small);
+    thinner.add(1, 'other', gap, 0, 20, 40, 2, false, small);
+    thinner.solve(overlap);
+    return thinner.keepMask[1] === 1;
+  };
+  // Shown, then both left out as small types: hidden in the last pass, so
+  // back at 14 px it needs the whole 16 px gap and stays hidden.
+  assert.equal(pass(17), true);
+  assert.equal(pass(14, { small: true }), false);
+  assert.equal(pass(14), false);
+  // Shown with overlap off counts as shown: at 14 px it keeps its place.
+  thinner.clear();
+  assert.equal(pass(14, { overlap: 0 }), true);
+  assert.equal(pass(14), true);
+  // An empty pass between breaks the run.
+  thinner.begin(0);
+  thinner.solve(0.8);
+  assert.equal(pass(14), false);
+});
+
 test('createAircraftOverlapThinner matches thinAircraft across repeated passes and clear()', () => {
   const thinner = createAircraftOverlapThinner();
   const contacts = Array.from({ length: 80 }, (_, i) => ({
@@ -178,7 +279,17 @@ test('createAircraftOverlapThinner matches thinAircraft across repeated passes a
     thinner.begin(contacts.length);
     for (let i = 0; i < contacts.length; i += 1) {
       const c = contacts[i];
-      thinner.add(i, c.id, c.x, c.y, c.sizePx, c.rank, c.hash, c.pinned, c.smallType);
+      thinner.add(
+        i,
+        c.id,
+        c.x,
+        c.y,
+        c.sizePx,
+        c.rank,
+        c.hash,
+        c.pinned,
+        c.smallType,
+      );
     }
     thinner.solve(0.8, out);
     const actualHidden = new Set();
@@ -213,7 +324,17 @@ test('growing past 256 candidates preserves earlier entries and keeps fleet-size
     const x = i < 3 || i === candidateCount - 1 ? 400 : (i % 40) * 50;
     const y = i < 3 || i === candidateCount - 1 ? 300 : Math.floor(i / 40) * 50;
     const hash = contactThinningHash(id);
-    contacts.push({ id, slotIndex, x, y, sizePx: 20, rank, hash, pinned, smallType: false });
+    contacts.push({
+      id,
+      slotIndex,
+      x,
+      y,
+      sizePx: 20,
+      rank,
+      hash,
+      pinned,
+      smallType: false,
+    });
     thinner.add(slotIndex, id, x, y, 20, rank, hash, pinned, false);
   }
 
@@ -226,9 +347,17 @@ test('growing past 256 candidates preserves earlier entries and keeps fleet-size
     `keepMask length ${thinner.keepMask.length} < fleetSize ${fleetSize}`,
   );
   // Early pinned entry survived growth past 256 → 512 → 1024 → 2048.
-  assert.equal(thinner.keepMask[contacts[0].slotIndex], 1, 'early pinned survives growth');
+  assert.equal(
+    thinner.keepMask[contacts[0].slotIndex],
+    1,
+    'early pinned survives growth',
+  );
   // Crowded non-pinned entries at (400, 300) — including high slot index — are thinned.
-  assert.equal(thinner.keepMask[contacts[1].slotIndex], 0, 'crowded slot 10 thinned');
+  assert.equal(
+    thinner.keepMask[contacts[1].slotIndex],
+    0,
+    'crowded slot 10 thinned',
+  );
   assert.equal(
     thinner.keepMask[contacts[candidateCount - 1].slotIndex],
     0,

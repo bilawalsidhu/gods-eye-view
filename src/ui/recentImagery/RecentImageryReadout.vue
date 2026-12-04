@@ -86,6 +86,7 @@ const modeOptions = computed(() =>
           : undefined
       "
       :row-button="false"
+      :page-size="6"
       ><template #row="{ item }"><RecentImageryCard :card="item" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty

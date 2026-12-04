@@ -7,7 +7,8 @@ import { createTracking } from './tracking.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import * as picking from '../../data/pickRegistry.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
-import { ENRICH_MAX_INFLIGHT } from './policy.js';
+import { ENRICH_DISPATCH_GAP_MS, ENRICH_MAX_INFLIGHT } from './policy.js';
+import { turns } from '../../testSupport/until.mjs';
 
 function services() {
   const names = [
@@ -280,7 +281,7 @@ test('the tracked trail head is drawn each frame while tracked and stops with th
 
 test('the tracked plane’s photo is asked once per hex and lands on its record', async () => {
   const queries = [];
-  let answer = {
+  const answer = {
     found: true,
     src: 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg',
     width: 420,
@@ -293,7 +294,6 @@ test('the tracked plane’s photo is asked once per hex and lands on its record'
     source: {
       async getEnrichment(query) {
         queries.push(query);
-        if (answer instanceof Error) throw answer;
         return answer;
       },
     },
@@ -317,18 +317,8 @@ test('the tracked plane’s photo is asked once per hex and lands on its record'
     photographer: 'Jan Seler',
     link: answer.link,
   });
-
-  // A failure is not asked again within its cool-down.
-  answer = new Error('outage');
-  flightState.records.data.set('abc123', {});
-  enrichment._requestPhotoEnrichment('abc123');
-  await new Promise((done) => setTimeout(done, 300));
-  enrichment._requestPhotoEnrichment('abc123');
-  await new Promise((done) => setImmediate(done));
-  assert.equal(queries.length, 2);
-  assert.equal(flightState.records.data.get('abc123').photo, undefined);
   enrichment._requestPhotoEnrichment('not-hex');
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 1);
   flightState.lifetime.abort();
 });
 
@@ -360,7 +350,38 @@ test('a military aircraft or a converted TR-3B is never looked up for a photo', 
   flightState.lifetime.abort();
 });
 
-test('a photo answer in the upstream shape or a server’s cached shape lands checked', async () => {
+test('a failed photo lookup reads missing, and a lookup the layer dropped is not left pending', async () => {
+  let answer = () => new Promise(() => {});
+  const flightState = createFlightState({
+    services: services(),
+    source: { getEnrichment: (query) => answer(query) },
+  });
+  const enrichment = createEnrichment({
+    flightState,
+    services: enrichServices(),
+    parts: {},
+  });
+  enrichment._requestPhotoEnrichment('a0f1bb');
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'pending');
+  // The layer stops: its queue forgets the lookup.
+  flightState.lifetime.abort();
+  flightState.lifetime = new AbortController();
+  flightState._enrich.reset();
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'missing');
+  answer = async () => {
+    throw new Error('outage');
+  };
+  enrichment._requestPhotoEnrichment('a0f1bb');
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'pending');
+  await new Promise((done) => setImmediate(done));
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'missing');
+  flightState.lifetime.abort();
+});
+
+test('a photo answer in the upstream shape or a server’s cached shape lands checked', async (t) => {
+  // A hand-driven clock: each lookup is asked a whole drip gap after the last.
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
   const SRC = 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg';
   const LINK = 'https://www.planespotters.net/photo/1745410/x?utm_source=api';
   const answers = {
@@ -399,9 +420,9 @@ test('a photo answer in the upstream shape or a server’s cached shape lands ch
   const ids = Object.keys(answers);
   for (const id of ids) flightState.records.data.set(id, {});
   for (const id of ids) {
+    now += ENRICH_DISPATCH_GAP_MS;
     enrichment._requestPhotoEnrichment(id);
-    // One dispatch per drip gap.
-    await new Promise((done) => setTimeout(done, 250));
+    await turns();
   }
   const photo = {
     src: SRC,

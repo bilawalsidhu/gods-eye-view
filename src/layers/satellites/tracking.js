@@ -23,6 +23,7 @@ import {
   TRACK_VIEW_FROM_HIGH_SCALE,
   TRACK_VIEW_FROM_LEO,
   TRACKED_ORBIT_COLOR,
+  UNDOCK_RADIUS_FACTOR,
 } from './policy.js';
 import { entityRecord, readEntityRecord } from '../../data/entityRecords.js';
 import { modelFor } from './stationModels.js';
@@ -270,11 +271,15 @@ export function createTracking({ state: layerState, services, parts, source }) {
       layerState._trackedFrameNumber = frameNumber;
       // Throttled inside; membership changes are rare, so resync the ISS ambient
       // gate only when the cluster actually changed.
+      const scannedAtMs = layerState._lastDockedScanMs;
       const clusterChanged = parts.labels._refreshDockedCompanions(
         layerState._trackedFrameNowForTest
           ? layerState._trackedFrameNowForTest()
           : Date.now(),
       );
+      // On the same beat, once a second, whether it is docked to a station
+      // is judged again: a vehicle can dock or undock while it is tracked.
+      if (layerState._lastDockedScanMs !== scannedAtMs) _syncTrackedDocking();
       _updateTrackedSatelliteLabelModel();
       // The card and the context slot describe the same satellite — keep them
       // together so voice never narrates a fix the card has already replaced.
@@ -532,11 +537,14 @@ export function createTracking({ state: layerState, services, parts, source }) {
    * The station a satellite is docked to: both orbits, propagated to one
    * instant, within the station's companion radius (dots are moved at
    * different moments, so their spacing cannot say). A station is docked to
-   * nothing, and the dense group never is.
+   * nothing, and the dense group never is. The station it is already judged
+   * docked to (`held`) keeps it out to `UNDOCK_RADIUS_FACTOR` times the
+   * radius.
    * @param {number} noradId
+   * @param {number|null} [held] The station it is judged docked to now.
    * @returns {number|null} The station's NORAD number, or null.
    */
-  function _dockedToStation(noradId) {
+  function _dockedToStation(noradId, held = null) {
     if (STATIONS.some((station) => station.norad === noradId)) return null;
     const sat = layerState._catalog.get(noradId);
     if (!sat?.satrec || sat.group === 'dense') return null;
@@ -549,10 +557,63 @@ export function createTracking({ state: layerState, services, parts, source }) {
       own ??= parts.orbits.propagatePosition(sat.satrec, date);
       if (!own) return null;
       const there = parts.orbits.propagatePosition(entry.satrec, date);
-      if (there && distance(at(own), at(there)) <= station.companionRadiusM)
-        return station.norad;
+      // Judged docked, it stays so until well clear (UNDOCK_RADIUS_FACTOR).
+      const radius =
+        station.companionRadiusM *
+        (station.norad === held ? UNDOCK_RADIUS_FACTOR : 1);
+      if (there && distance(at(own), at(there)) <= radius) return station.norad;
     }
     return null;
+  }
+
+  /**
+   * Judge whether the tracked satellite is docked to a station, from both
+   * orbits now. Run when tracking begins, once a second while tracked (a
+   * vehicle docks or undocks), and after a catalog rebuild (new elements).
+   * The station model's own docked set is not read: it is kept only while
+   * the model is loaded, so the answer would depend on how near the camera
+   * is.
+   */
+  function _syncTrackedDocking() {
+    const noradId = layerState._trackedNorad;
+    if (noradId === null) return;
+    layerState._trackedDockedToStation = _dockedToStation(
+      noradId,
+      layerState._trackedDockedToStation,
+    );
+  }
+
+  /**
+   * Draw the tracked satellite's orbital path, as for every satellite: a
+   * station's ring is drawn only while the station is tracked, so its docked
+   * objects keep their own. A no-op while it has one.
+   */
+  function _showTrackedOrbit() {
+    const noradId = layerState._trackedNorad;
+    if (noradId === null || layerState._orbitPaths.has(noradId)) return;
+    parts.rendering._showOrbitPath(noradId, TRACKED_ORBIT_COLOR);
+    // Built, it follows the Orbits toggle like every other ring.
+    parts.rendering._setOrbitPathShown(
+      noradId,
+      parts.controls.satelliteVisualsVisible(
+        layerState._enabled,
+        layerState._params.showOrbits,
+      ),
+    );
+  }
+
+  /**
+   * Carry tracking over a catalog rebuild (ingestion.js), which replaced
+   * every dot and removed every ring: the tracked satellite's own dot is
+   * hidden again (the tracked dot draws it), its ring is drawn again, and
+   * whether it is docked is judged again from the new elements.
+   */
+  function _reconcileTrackedMarks() {
+    const noradId = layerState._trackedNorad;
+    if (noradId === null) return;
+    parts.rendering._hidePoint(noradId);
+    _syncTrackedDocking();
+    _showTrackedOrbit();
   }
 
   /**
@@ -583,19 +644,9 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Hide the dot — the tracked dot draws it, larger and over everything.
     parts.rendering._hidePoint(noradId);
 
-    // Show its orbital path, as for every satellite: a station's ring is
-    // drawn only while the station is tracked, so its docked objects keep
-    // their own.
-    layerState._trackedDockedToStation = _dockedToStation(noradId);
-    parts.rendering._showOrbitPath(noradId, TRACKED_ORBIT_COLOR);
-    // Built, it follows the Orbits toggle like every other ring.
-    parts.rendering._setOrbitPathShown(
-      noradId,
-      parts.controls.satelliteVisualsVisible(
-        layerState._enabled,
-        layerState._params.showOrbits,
-      ),
-    );
+    // Whether it is docked to a station, and its orbital path.
+    _syncTrackedDocking();
+    _showTrackedOrbit();
 
     // The tracked position propagates per evaluation through the per-frame
     // cache (WS-D2) — dot, host readout, and camera share one SGP4 epoch per frame.
@@ -690,6 +741,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     _trackedDisplayCached,
     _contextSubjectMetadata,
     _reconcileTrackedSubjectContext,
+    _reconcileTrackedMarks,
     _trackSatellite,
     _followTracked,
     _trackedIsFollowed,

@@ -2,21 +2,26 @@
 import { computed, inject, nextTick, unref, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatNumber, onLocaleChange, t } from '../../../i18n/index.js';
 import { contextAgeText } from '../../contextTime.js';
-import { hazardReadNear } from '../../spotConditions.js';
+import { hazardReadNear, hazardRowCap, hazardSearchFields, HAZARD_LAYERS } from '../../spotConditions.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { shownLayerName } from '../../layerNames.js';
-import { CONTEXT_EXEMPT, flightsFeedStatus, inspectorFeedLabel, presentLayerRow, splitBar } from '../../layerRowState.js';
-import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
+import { flightsFeedStatus, inspectorFeedLabel, presentLayerRow, splitBar } from '../../layerRowState.js';
+import { FIELD_ICONS, fieldReadingsAt } from '../../fieldReading.js';
+import { cardFilter, filtersInCard } from '../../entityCardFacts.js';
 import { entityKind } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
-import { isOverheadAircraftLayer, isOverheadLayer, overheadFold, overheadUnlisted } from '../../inspectorOverhead.js';
-import { contextRadiusKm, contextRadiusVisible, overheadRangeKm } from '../../contextRadius.js';
+import { isOverheadLayer, overheadFold, overheadUnlisted } from '../../inspectorOverhead.js';
+import { contextRadiusKm, contextRadiusVisible, markRadiusChanged, overheadRangeKm, radiusChangedFor } from '../../contextRadius.js';
 import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
-import { LIST_BEYOND_ROWS, LIST_ROWS, sayWords, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
+import { LIST_BEYOND_ROWS, LIST_ROWS, composeNearbyRows, rememberedRows, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
+import { nearbyGroups, ownLayerFirst, remembersSeen } from '../../nearbyGroups.js';
 import UiButton from '../../kit/UiButton.vue';
 import { LIST_PAGE_SIZE } from '../../kit/ContextListCard.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import LayerCard from './LayerCard.vue';
+import LayerFilters from './LayerFilters.vue';
+import FilteredOut from './FilteredOut.vue';
+import CamsCredit from './CamsCredit.vue';
 import { inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
 import ContextRadius from './ContextRadius.vue';
 import { overheadAnchorAltitudeM } from '../../placeCard.js';
@@ -40,6 +45,8 @@ const props = defineProps({
   lon: { type: Number, required: true },
   /** The selected item's own key, left out of the lists. */
   excludeKey: { type: String, default: '' },
+  /** The selected item's row in its layer when that key is not `excludeKey` (a pinned mission's launch site). */
+  rowExcludeKey: { type: String, default: '' },
   /** The selected item's layer, listed first. */
   ownLayer: { type: String, default: '' },
   approximate: Boolean,
@@ -52,35 +59,38 @@ const props = defineProps({
    * that moves.
    */
   settleKm: { type: Number, default: 1 },
+  /** What the lists are near, when it is not the selected card (a mission). */
+  name: { type: String, default: '' },
 });
 
-const SATELLITE_NEARBY_LAYERS = [
-  'satellites', 'flights', 'bikeshare', 'rail', 'transit', 'air-quality',
-  'earthquakes', 'weather-cyclones', 'fire-perimeters', 'local-firms',
-];
-
 const store = useEntityCardStore();
+// A layer whose filters live in its card (FIRMS) shows them under its list.
 const omnibar = useOmnibarStore();
 const shown = inject('contextViewShown', true);
 const scopeOwner = () => unref(shown) && globalThis.document?.visibilityState !== 'hidden';
 const releaseScope = store.setSelectedScopeOwner(scopeOwner);
 onBeforeUnmount(releaseScope);
 const isSatellite = computed(() => props.ownLayer === 'satellites');
-const spatialLayers = computed(() => {
+// A mission stands at its pad even while another item's card is open beneath it.
+const subjectCard = computed(() => store.card?.key === props.excludeKey ? store.card : null);
+// The row left out of the lists: the item's own, or the mission a pinned launch site stands for.
+const listExcludeKey = computed(() => props.rowExcludeKey || props.excludeKey);
+// What Nearby reads at the item, as the assistant's export reads it.
+const nearby = computed(() => {
   void tick.value;
   void store.layerRevision;
-  return scopeOwner() && !isSatellite.value && !contextNeedle.value && store.view?.center
-    ? store.liveLayers().filter(row => supportsLocalScopes(row.id) || isOverheadAircraftLayer(row.id))
-    : [];
-});
-const scopedGroups = computed(() => spatialLayers.value.map(row => {
-  const group = store.inspectorGroup(row.id, radiusKm.value, {
-    row, anchor: {lat: props.lat, lon: props.lon, altitudeM: overheadAnchorAltitudeM(store.card) }, excludeKey: row.id === props.ownLayer ? props.excludeKey : '',
-    limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS, overheadRadius: overheadRangeKm.value,
+  if (!scopeOwner()) return { scoped: [], scopedIds: [], lists: [] };
+  return nearbyGroups(store, {
+    lat: props.lat, lon: props.lon, live: store.liveLayers(), radiusKm: radiusKm.value,
+    ownLayer: props.ownLayer, excludeKey: listExcludeKey.value, query: contextNeedle.value, satellite: isSatellite.value,
+    scopedRead: Boolean(store.view?.center), anchorAltitudeM: overheadAnchorAltitudeM(subjectCard.value),
+    limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS, page: LIST_PAGE_SIZE,
   });
-  return group && { ...group, bar: splitBar(group.breakdown, 1), layerId: row.id, layerName: shownLayerName(row.name, row.id) };
-}).filter(Boolean));
-const groupLabel = scope => inspectorScopeLabel(scope, radiusKm.value, store.card?.title);
+});
+// The layers read through Inspect's local scopes.
+const spatialLayers = computed(() => nearby.value.scopedIds);
+const scopedGroups = computed(() => nearby.value.scoped.map(group => ({ ...group, bar: splitBar(group.breakdown, 1), layerName: shownLayerName(group.layerName, group.layerId) })));
+const groupLabel = scope => inspectorScopeLabel(scope, radiusKm.value, props.name || store.card?.title);
 
 
 // What the layers have nearby moves with their records; read it often.
@@ -93,28 +103,19 @@ onBeforeUnmount(() => clearInterval(timer));
 
 const inSwath = computed(() => Number.isFinite(props.swathKm) && props.swathKm > 0);
 const radiusKm = computed(() => (inSwath.value ? props.swathKm / 2 : contextRadiusKm.value));
-// Collapsing Context keeps the ring with the selection. The bridge follows
-// a moving item in both states. Covered views and withheld positions hide it.
-const cockpit = useCockpitStore();
-watch(
-  [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, () => Boolean(cockpit.presence?.active), () => Boolean(store.locationWithheld)],
-  ([draw, lat, lon, radius, inCockpit, withheld]) => {
-    const shown = draw && !inCockpit && !withheld;
-    store.setRadiusRing(shown ? { lat, lon, altitudeM: store.card?.altitudeM, onGround: store.card?.onGround } : null, radius, { owned: true });
-  },
-  { immediate: true },
-);
 // A new or cleared pick takes the ring away. Otherwise the bridge keeps it.
 onBeforeUnmount(() => {
-  if (store.card?.key !== props.excludeKey || store.locationWithheld) store.setRadiusRing(null);
+  // A mission's card goes when Context collapses, while Space Missions keeps it selected.
+  const selected = store.card?.key === props.excludeKey || store.shownKey() === props.excludeKey;
+  if (!selected || store.locationWithheld) store.setRadiusRing(null);
   else store.setRadiusRing(undefined, undefined, { owned: false });
 });
 const km = (n) => t('{n} km', { n: formatNumber(n) });
 const title = computed(() =>
   inSwath.value
     ? t('Inside the swath · {width} wide', { width: km(Math.round(props.swathKm)) })
-    : store.card?.title
-      ? t('Near {item}', { item: store.card.title })
+    : props.name || store.card?.title
+      ? t('Near {item}', { item: props.name || store.card.title })
       : t('Nearby · {radius}', { radius: km(contextRadiusKm.value) }),
 );
 
@@ -122,20 +123,17 @@ const title = computed(() =>
 // lists: a layer that is off, or outside its coverage here, has no row, and
 // none left leaves the group out.
 const fields = computed(() => {
+  if (!scopeOwner()) return [];
   void tick.value;
   void store.managerVersion;
   void store.layerRevision;
-  return store
-    .liveLayers()
-    // The item's own layer is the card itself: no second reading of it.
-    .filter((row) => !CONTEXT_EXEMPT.includes(row.id) && row.id !== props.ownLayer)
-    .flatMap((row) => {
-      const { tone } = presentLayerRow(row);
-      const layer = { id: row.id, tone, toneText: inspectorFeedLabel(tone) };
-      const reading = fieldReading(store.valueAt(row.id, props.lat, props.lon), layer, { emptyValue: t('No reading here'), omitOutsideCoverage: true });
-      if (!reading) return [];
-      return [{ ...layer, ...reading, name: shownLayerName(row.name, row.id), icon: FIELD_ICONS[row.id] || entityKind(row.id).icon }];
-    });
+  // The item's own layer is the card itself: no second reading of it.
+  return fieldReadingsAt(store, props.lat, props.lon, { ownLayer: props.ownLayer }).map(({ row, layer, reading }) => ({
+    ...layer,
+    ...reading,
+    name: shownLayerName(row.name, row.id),
+    icon: FIELD_ICONS[row.id] || entityKind(row.id).icon,
+  }));
 });
 
 // The Context search narrows every list below to what holds its text.
@@ -145,29 +143,7 @@ const closestFlights = computed(() => !(searching.value || isSatellite.value));
 const shownFields = computed(() =>
   fields.value.filter((field) => matchesContextSearch(field.name, field.value, field.detail)),
 );
-const lists = computed(() => {
-  void tick.value;
-  void store.layerRevision;
-  if (!scopeOwner()) return [];
-  let found = store.nearbyLayers(props.lat, props.lon, {
-    radiusKm: radiusKm.value,
-    limit: searching.value ? 12 : LIST_ROWS,
-    beyond: searching.value ? 0 : isSatellite.value ? LIST_PAGE_SIZE : LIST_BEYOND_ROWS,
-    beyondLayers: isSatellite.value ? SATELLITE_NEARBY_LAYERS : null,
-    excludeKey: props.excludeKey,
-    query: contextNeedle.value,
-    excludeLayers: ['radio', ...spatialLayers.value.map(row => row.id)],
-    closestFlights: closestFlights.value,
-  });
-  if (isSatellite.value && !searching.value) {
-    found = found.map((list) => ({
-      ...list,
-      beyond: list.beyond?.slice(0, Math.max(0, LIST_PAGE_SIZE - (list.count ?? 0))),
-    }));
-  }
-  if (!props.ownLayer) return found;
-  return [...found.filter((list) => list.layerId === props.ownLayer), ...found.filter((list) => list.layerId !== props.ownLayer)];
-});
+const lists = computed(() => nearby.value.lists);
 
 // Flights always answers in the card, from the item: aircraft within the
 // radius sit in the lists; with none there, the closest three with their
@@ -200,40 +176,73 @@ const tones = computed(() => {
   return new Map(store.liveLayers().map((row) => [row.id, presentLayerRow(row).tone]));
 });
 const nearCards = computed(() => {
-  const item = store.card?.title || '';
-  // A local-scope layer that is on always has its card; another layer's
-  // shows while it has rows.
-  const listed = lists.value.filter((list) => (list.layerId !== FLIGHTS || !flightsBlock.value) && (list.items.length || list.beyond?.length));
+  const item = props.name || store.card?.title || '';
+  const at = { lat: props.lat, lon: props.lon };
+  // A short list fills from what the layer has seen; a satellite's card
+  // only for the layers it lists past its swath.
+  const remembers = (layerId) => remembersSeen(layerId, { query: contextNeedle.value, satellite: isSatellite.value });
+  // A list with nothing in or past the radius: its remembered rows, kept for the card below.
+  const seenAlone = new Map();
+  const remembered = (list) => {
+    if (!remembers(list.layerId)) return false;
+    const seen = rememberedRows(store.layerModule(list.layerId), list.layerId, at, [], LIST_PAGE_SIZE, listExcludeKey.value);
+    seenAlone.set(list.layerId, seen);
+    return seen.length > 0;
+  };
+  // Keep a layer with no rows here only when it has remembered rows to show.
+  const keepsFilters = (layerId) => {
+    if (searching.value) return false;
+    const module = store.layerModule(layerId);
+    if (!filtersInCard(module)) return false;
+    const { thresholdActive, optionActive } = cardFilter(module.getRowControls());
+    return (module.getFilteredOutCount?.() ?? 0) > 0 || thresholdActive || optionActive;
+  };
+  const listed = lists.value.filter((list) => (list.layerId !== FLIGHTS || !flightsBlock.value) &&
+    (list.items.length || list.beyond?.length || keepsFilters(list.layerId) || remembered(list)));
+  // A layer whose filters live in its card keeps that card while they leave items out.
+  if (scopeOwner())
+    for (const { id, name } of store.liveLayers())
+      if (filtersInCard(store.layerModule(id)) && keepsFilters(id) &&
+          !lists.value.some((list) => list.layerId === id) && !scopedGroups.value.some((list) => list.layerId === id))
+        listed.push({ layerId: id, layerName: shownLayerName(name, id), count: 0, items: [] });
+  // A layer read under Conditions here (Air quality) has its value there,
+  // and keeps its Nearby card while it has rows to list.
+  const read = new Set(fields.value.filter((field) => !field.empty && !field.failed).map((field) => field.id));
   const cards = [...scopedGroups.value.filter(group => group.layerId !== FLIGHTS || !flightsBlock.value), ...listed];
   // The item's own layer leads.
-  const own = cards.filter((group) => group.layerId === props.ownLayer);
-  return [...own, ...cards.filter((group) => group.layerId !== props.ownLayer)].map((group) => {
-    // The closest fallback is an empty radius with rows past it.
-    const fallback = group.scope === 'closest';
-    const rows = fallback ? [] : group.items;
-    const beyond = fallback ? group.items : (group.beyond ?? []);
-    const count = fallback ? 0 : group.count;
+  return ownLayerFirst(cards, props.ownLayer).map((group) => {
+    const { rows, beyond, count } = composeNearbyRows(
+      store.layerModule(group.layerId), group, {
+        center: at, radiusKm: radiusKm.value, pageSize: LIST_PAGE_SIZE,
+        remembers: remembers(group.layerId), excludeKey: listExcludeKey.value,
+        seen: seenAlone.get(group.layerId),
+      },
+    );
     const tone = tones.value.get(group.layerId) || 'nominal';
     const unlisted = (Number.isFinite(count) ? Math.max(0, count - rows.length) : 0) + overheadUnlisted(group.overhead);
     const empty = !rows.length && !beyond.length;
     const fold = overheadFold({ count, overhead: group.overhead, settled: !group.readFailed && !group.loading });
     const overheadLabel = inspectorScopeLabel('overhead', overheadRangeKm.value);
+    // Nothing within the radius but the nearest past it listed: the head
+    // counts those rows, and the card opens on them.
+    const beyondOnly = !inSwath.value && !count && !rows.length && beyond.length > 0 && !unlisted && !group.overhead?.count;
     return {
+      beyondOnly,
       id: group.layerId,
       name: shownLayerName(group.layerName, group.layerId),
       icon: group.icon,
       tone,
       toneText: inspectorFeedLabel(tone),
-      headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(fold.count),
+      headline: group.readFailed ? t('Unavailable') : group.loading ? t('Loading') : formatNumber(beyondOnly ? beyond.length : fold.count),
       stateWord: Boolean(group.readFailed || group.loading),
-      scope: group.readFailed || group.loading || inSwath.value ? '' : (fold.overheadOnly ? overheadLabel : fold.both ? [groupLabel('nearby'), overheadLabel].join(' · ') : groupLabel(empty ? 'none' : 'nearby')),
+      scope: group.readFailed || group.loading || inSwath.value ? '' : (fold.overheadOnly ? overheadLabel : fold.both ? [groupLabel('nearby'), overheadLabel].join(' · ') : groupLabel(empty || beyondOnly ? 'none' : 'nearby')),
       bar: group.bar ?? splitBar(group.breakdown, 1),
       rows,
       overhead: group.overhead,
       beyond: unlisted ? [] : beyond,
       more: searching.value ? 0 : unlisted,
     };
-  });
+  }).filter((card) => !read.has(card.id) || card.rows.length || card.beyond.length || card.overhead?.count || card.more);
 });
 const divider = computed(() =>
   inSwath.value ? t('Outside the swath') : t('Beyond {n} km', { n: formatNumber(radiusKm.value) }),
@@ -243,6 +252,8 @@ const divider = computed(() =>
 // now listed elsewhere in Nearby, or one of the same layer, else to the
 // card's title. Focus that moved elsewhere stays.
 const root = ref(null);
+// The title of the card these lists are in: a standalone mission card has no #entity-card.
+const focusOwnTitle = () => focusCardTitle(root.value?.closest('.entity-card') ?? undefined);
 watch(nearCards, () => {
   const doc = globalThis.document;
   const active = doc?.activeElement;
@@ -253,7 +264,7 @@ watch(nearCards, () => {
     if (now && now !== doc.body && now.isConnected) return;
     const row = was && root.value && replacementRow(root.value, was, 'button[data-via-key]');
     if (row) row.focus();
-    else focusCardTitle();
+    else focusOwnTitle();
   });
 }, { flush: 'pre' });
 
@@ -276,12 +287,7 @@ const alerts = computed(() => {
 // are read again once the item has moved more than `settleKm` (after a
 // short settle), when the radius or FIRMS changes, in a new language, and
 // every five minutes while the card stays open.
-const HAZARD_LAYER = {
-  quake: 'earthquakes',
-  storm: 'weather-cyclones',
-  wildfire: 'fire-perimeters',
-  hotspots: 'local-firms',
-};
+
 // Far enough out to see the markers (and pick one), not just the ground.
 const HAZARD_RANGE_M = { quake: 120000, storm: 1500000, wildfire: 40000, hotspots: 180000 };
 const SETTLE_MS = 350;
@@ -295,7 +301,7 @@ let settleTimer = 0;
 const layerRows = () => omnibar.controls?.layers() || [];
 // Satellite fire hits need FIRMS on: read live wherever it decides a request
 // or a row, never from a copy that may be seconds old.
-const firmsLive = () => Boolean(layerRows().find((layer) => layer.id === HAZARD_LAYER.hotspots)?.enabled);
+const firmsLive = () => Boolean(layerRows().find((layer) => layer.id === HAZARD_LAYERS.hotspots)?.enabled);
 // What the template follows to notice FIRMS turning on or off: at once, from
 // manager changes, layer updates and the poll.
 const firesOn = computed(() => {
@@ -308,7 +314,7 @@ async function readHazards() {
   hazardsAt = { lat: props.lat, lon: props.lon };
   const mine = ++readingHazards;
   const { rows, failed } = await hazardReadNear(props.lat, props.lon, contextRadiusKm.value, { fires: firmsLive(), excludeKey: props.excludeKey })
-    .catch(() => ({ rows: [], failed: Object.keys(HAZARD_LAYER) }));
+    .catch(() => ({ rows: [], failed: Object.keys(HAZARD_LAYERS) }));
   if (readingHazards !== mine) return;
   hazards.value = rows;
   hazardsFailed.value = failed;
@@ -341,7 +347,7 @@ const hazardLayers = computed(() => {
   void tick.value;
   const rows = layerRows();
   return Object.fromEntries(
-    Object.entries(HAZARD_LAYER).map(([kind, id]) => {
+    Object.entries(HAZARD_LAYERS).map(([kind, id]) => {
       const row = rows.find((layer) => layer.id === id);
       return [kind, row ? { id, name: shownLayerName(row.name, id), on: Boolean(row.enabled) } : null];
     }),
@@ -351,10 +357,36 @@ const hazardLayers = computed(() => {
 const liveHazards = computed(() =>
   hazards.value.filter((hazard) => hazard.kind !== 'hotspots' || firesOn.value),
 );
-const matchingHazards = computed(() =>
-  liveHazards.value.filter((hazard) => matchesContextSearch(hazard.title, hazard.detail, hazardLayers.value[hazard.kind]?.name)),
+// The radius scopes the layers that are on and the hazards near: with no
+// layer on and no hazard listed it scopes nothing, so neither the slider nor
+// the ring shows. Once the radius is changed on this card the slider stays,
+// kept for the card when Inspect is folded and reopened, so a radius that
+// left nothing listed can be widened again.
+const radiusChanged = ref(radiusChangedFor(props.excludeKey));
+watch(contextRadiusKm, () => {
+  radiusChanged.value = true;
+  markRadiusChanged(props.excludeKey);
+});
+const radiusUseful = computed(() => {
+  void tick.value;
+  void store.layerRevision;
+  return radiusChanged.value || inSwath.value || store.liveLayers().length > 0 || liveHazards.value.length > 0;
+});
+// Collapsing Context keeps the ring with the selection. The bridge follows
+// a moving item in both states. Covered views and withheld positions hide it.
+const cockpit = useCockpitStore();
+watch(
+  [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, () => Boolean(cockpit.presence?.active), () => Boolean(store.locationWithheld), radiusUseful],
+  ([draw, lat, lon, radius, inCockpit, withheld, useful]) => {
+    const shown = draw && useful && !inCockpit && !withheld;
+    store.setRadiusRing(shown ? { lat, lon, altitudeM: subjectCard.value?.altitudeM, onGround: subjectCard.value ? subjectCard.value.onGround : true, key: props.excludeKey } : null, radius, { owned: true });
+  },
+  { immediate: true },
 );
-const shownHazards = computed(() => matchingHazards.value.slice(0, searching.value ? 12 : 5).map(hazard => ({
+const matchingHazards = computed(() =>
+  liveHazards.value.filter((hazard) => matchesContextSearch(...hazardSearchFields(hazard, hazardLayers.value[hazard.kind]?.name))),
+);
+const shownHazards = computed(() => matchingHazards.value.slice(0, hazardRowCap(searching.value)).map(hazard => ({
   ...hazard,
   detail: [hazard.detail, Number.isFinite(hazard.time) ? contextAgeText(Date.now() - hazard.time) : ''].filter(Boolean).join(' · '),
 })));
@@ -364,11 +396,102 @@ const hazardState = computed(() => {
   if (hazardsPending.value) return { mark: '…', label: t('Loading') };
   return failedKinds.value.length ? { mark: '—', label: t('Unavailable') } : null;
 });
-// Picking a hazard flies to it. Context never turns a layer on: the row
-// says whether the hazard's layer is on.
-function flyToHazard(hazard) {
+// Picking a hazard opens it on its own layer, turning that layer on when
+// it is off; a hazard with no single item (fire hits) flies to the spot.
+// One hazard open at a time: a later pick, another selection or leaving the
+// card stops the wait for the layer's item.
+const HAZARD_WAIT_MS = 60_000;
+// The kind of the last picked hazard its layer never showed, until the next pick.
+const hazardMissing = ref('');
+const HAZARD_MISSING = {
+  quake: () => t("Couldn't find that quake on its layer"),
+  storm: () => t("Couldn't find that storm on its layer"),
+  wildfire: () => t("Couldn't find that fire on its layer"),
+};
+const hazardMissingNote = computed(() => HAZARD_MISSING[hazardMissing.value]?.() ?? '');
+let hazardOpen = 0;
+let stopHazardWait = null;
+onBeforeUnmount(() => {
+  hazardOpen++;
+  stopHazardWait?.();
+});
+// Leaving the card (another phone sheet, Context collapsed) drops a pick still waiting.
+watch(() => unref(shown), (visible) => {
+  if (visible) return;
+  hazardOpen++;
+  stopHazardWait?.();
+});
+async function openHazardItem(item, kind, keyboard) {
+  stopHazardWait?.();
+  const mine = ++hazardOpen;
+  // A photo or place still loading gives way to this pick, and this one to a later one.
+  const ownsPick = store.claimDeferredPick();
+  const generation = store.selectionGeneration();
+  const camera = store.cameraRevision();
+  const cover = store.selectionCover();
+  // Once its layer is on, turning it off again drops the pick.
+  let enabling = true;
+  const current = () => {
+    const now = store.selectionCover();
+    return mine === hazardOpen && ownsPick() && unref(shown) && store.selectionGeneration() === generation && store.cameraRevision() === camera
+      && now?.cleanView === cover?.cleanView && now?.reconstruction === cover?.reconstruction
+      && (enabling || !store.layerOff(item.layerId));
+  };
+  // Off as the row says it is (the omnibar's layer list).
+  if (!layerRows().find((row) => row.id === item.layerId)?.enabled) {
+    // As a click on the layer's row would (the omnibar's layer control).
+    if (!omnibar.controls?.setLayer) return;
+    const enabled = await Promise.resolve(omnibar.controls.setLayer(item.layerId, true)).catch(() => false);
+    if (enabled === false || !current()) return;
+  }
+  enabling = false;
+  // Retry when the layer updates, until the item opens or the wait expires.
+  const open = () => {
+    const opened = store.open({ layerId: item.layerId, id: item.id }, { fromCard: true, fly: true, viaKey: hazardRowKey(item) });
+    if (opened && keyboard) {
+      const selection = store.selectionGeneration();
+      void nextTick(() => {
+        const doc = globalThis.document;
+        if (store.selectionGeneration() === selection && (!doc.activeElement || doc.activeElement === doc.body))
+          focusCardTitle();
+      });
+    }
+    return opened;
+  };
+  if (!current() || open()) return;
+  await new Promise((resolve) => {
+    const deadline = setTimeout(() => {
+      if (current()) hazardMissing.value = kind;
+      stop();
+    }, HAZARD_WAIT_MS);
+    const unwatch = watch(() => [store.layerRevision, store.managerVersion], () => {
+      if (!current() || open()) stop();
+    });
+    function stop() {
+      clearTimeout(deadline);
+      unwatch();
+      if (stopHazardWait === stop) stopHazardWait = null;
+      resolve();
+    }
+    stopHazardWait = stop;
+  });
+}
+
+// A hazard row with an item names it, so Back returns focus to the row.
+const hazardRowKey = (item) => `hazard:${item.layerId}:${item.id}`;
+function flyToHazard(hazard, event) {
   // A fire-hit row left over from before FIRMS went off does nothing.
   if (hazard.kind === 'hotspots' && !firmsLive()) return;
+  hazardMissing.value = '';
+  // The hazard opens as itself: its layer turns on, its item is selected
+  // (marker and label on the map), and Back returns to this card.
+  if (hazard.item) {
+    const keyboard = event.detail === 0 && event.currentTarget === globalThis.document?.activeElement;
+    void openHazardItem(hazard.item, hazard.kind, keyboard);
+    return;
+  }
+  hazardOpen++;
+  stopHazardWait?.();
   omnibar.runner?.('fly_to_location', {
     latitude: hazard.at.lat,
     longitude: hazard.at.lon,
@@ -425,14 +548,17 @@ const distance = (n) => {
               <i v-else-if="field.failed" class="view-context__dot" :class="`view-context__dot--${field.failedTone}`" aria-hidden="true"></i>
               <span>{{ field.value }}</span>
             </strong>
-            <span v-if="field.detail" class="spot-conditions__field-detail">{{ field.detail }}</span>
+            <!-- A model value names its source and licence. -->
+            <span v-if="field.credit === 'open-meteo'" class="spot-conditions__field-detail">{{ t('Model estimate') }} · <CamsCredit link-class="spot-conditions__field-source" separator=" · " /></span>
+            <span v-else-if="field.detail" class="spot-conditions__field-detail">{{ field.detail }}</span>
+
           </span>
         </li>
       </ul>
     </div>
 
-    <ContextRadius class="spot-conditions__radius" :label="t('Radius')" :swath-km="inSwath ? swathKm : null" />
-    <ContextRadius v-if="spatialLayers.some(row => isOverheadLayer(row.id))" :label="t('Overhead range')" overhead />
+    <ContextRadius v-if="radiusUseful" class="spot-conditions__radius" :label="t('Radius')" :swath-km="inSwath ? swathKm : null" />
+    <ContextRadius v-if="spatialLayers.some(id => isOverheadLayer(id))" :label="t('Overhead range')" overhead />
     <section v-if="nearCards.length" class="spot-conditions__near" :aria-label="title">
       <h4 class="nearby-lists__title spot-conditions__near-title" tabindex="-1">{{ title }}</h4>
       <LayerCard
@@ -455,20 +581,25 @@ const distance = (n) => {
         :overhead-label="card.overhead?.count ? `${inspectorScopeLabel('overhead', overheadRangeKm)} · ${formatNumber(card.overhead.count)}` : ''"
         :more="card.more"
         :divider="divider"
-        :collapsed="nearCards.length >= 3"
+        :collapsed="nearCards.length >= 3 && !card.beyondOnly"
         :page-key="`${excludeKey}:${radiusKm}:${overheadRangeKm}:${contextNeedle}`"
         :expanded="searching"
         :approximate="approximate"
         :external-focus="false"
         :aria-label="[card.name, card.scope, card.headline].filter(Boolean).join(' · ')"
-        @focus-lost="focusCardTitle()"
-      />
+        @focus-lost="focusOwnTitle()"
+      >
+        <LayerFilters v-if="filtersInCard(store.layerModule(card.id))" :layer-id="card.id" />
+        <template v-if="filtersInCard(store.layerModule(card.id))" #after="{ from, to, countRows }">
+          <FilteredOut v-if="!searching" :from="from" :to="to" :count-rows="countRows" from-card :layer-id="card.id" :lat="props.lat" :lon="props.lon" />
+        </template>
+      </LayerCard>
     </section>
     <section v-if="flightsBlock" class="spot-conditions__block" data-spatial-layer="flights">
       <h4>{{ flightsBlock.name }} · {{ flightsBlock.status }}</h4>
     </section>
 
-    <div v-if="shownHazards.length || hazardState" class="spot-conditions__block spot-conditions__hazards">
+    <div v-if="shownHazards.length || hazardState || hazardMissingNote" class="spot-conditions__block spot-conditions__hazards">
       <h4>
         <UiIcon name="warning" :size="null" />
         <span>{{ t('Hazards within {radius}', { radius: km(contextRadiusKm) }) }}</span>
@@ -476,7 +607,7 @@ const distance = (n) => {
       </h4>
       <ul>
         <li v-for="hazard in shownHazards" :key="`${hazard.kind}-${hazard.title}-${hazard.distanceKm}`" :class="`spot-conditions__hazard--${hazard.kind}`">
-          <UiButton @click="flyToHazard(hazard)">
+          <UiButton :data-row-key="hazard.item ? hazardRowKey(hazard.item) : null" @click="flyToHazard(hazard, $event)">
             <UiIcon :name="hazard.icon" :size="null" />
             <span class="spot-conditions__row-main">
               <span class="spot-conditions__row-title">{{ hazard.title }}</span>
@@ -489,6 +620,7 @@ const distance = (n) => {
           </UiButton>
         </li>
       </ul>
+      <p v-if="hazardMissingNote" class="spot-conditions__source" role="status">{{ hazardMissingNote }}</p>
       <p v-if="hazardSources" class="spot-conditions__source">{{ hazardSources }}</p>
     </div>
 

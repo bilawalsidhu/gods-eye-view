@@ -33,6 +33,23 @@ import {
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { useContextStore } from '../ui/stores/context.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
+import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
+import {
+  fitPanel,
+  readPanelContext,
+  sameShared,
+  sharedLocation,
+  within,
+} from '../ui/panelContext.js';
+import { layerRecords } from '../data/entityContext.js';
+import { assistantLocation } from '../ui/assistantLocation.js';
+import { inspectorHasLayers, showsPointWeather } from '../ui/layerRowState.js';
+import { inspectorViewTier } from '../ui/inspectorSpatialIndex.js';
+import { contextNeedle } from '../ui/contextSearch.js';
+import { contextRadiusKm, overheadRangeKm } from '../ui/contextRadius.js';
+import { jsonBytes, TEXT_TOOL_MAX_BYTES } from './textProtocol.js';
+import { responseInstructionForToolResult } from './realtimeProtocol.js';
 import { RADIO_SOUNDING } from '../ui/radioContext.js';
 import {
   captureMissionReveal,
@@ -46,7 +63,10 @@ import {
   CONTEXT_SHOW_VIEW_EVENT,
 } from '../ui/contextEvents.js';
 import { announcePlacePick } from '../ui/placePick.js';
-import { contextListPresence, showContextList } from '../ui/contextLists.js';
+import {
+  imageryInInspect,
+  WEATHER_PANEL_LAYER_IDS,
+} from '../ui/contextLists.js';
 import { useStreetLevelStore } from '../ui/stores/streetLevel.js';
 import {
   announceStreetLevelPhoto,
@@ -1405,14 +1425,46 @@ export function createGevActionRunner({
       return true;
     }
 
-    /**
-     * Open Context on one of its lists (and, on a phone, its sheet). Space
-     * Missions' list opens in Inspect while keeping an active follow.
-     */
-    function showListInContext(list) {
-      if (list !== 'space-missions') showContextList(list);
-      return openContext(
-        list === 'space-missions' ? CONTEXT_MISSIONS_EVENT : null,
+    // A request refused while Context is covered opens (and saves) nothing.
+    async function showContextOverview(
+      eventName,
+      { target = globalThis.document, detail: asked = {} } = {},
+    ) {
+      if (
+        !current() ||
+        isContextRailCovered() ||
+        typeof CustomEvent !== 'function'
+      )
+        return false;
+      if (!openContext()) return false;
+      await nextTick();
+      if (!current() || isContextRailCovered()) return false;
+      const detail = { explicit: true, shown: false, ...asked };
+      target?.dispatchEvent?.(new CustomEvent(eventName, { detail }));
+      await nextTick();
+      // A named section counts as shown once Inspect has scrolled it in.
+      if (detail.shown === true && asked.section)
+        detail.shown = (await detail.sectionShown) === true;
+      return current() && detail.shown === true;
+    }
+
+    function hasContextWeather() {
+      // Storms have their own card under Layers, never a Weather row.
+      if (
+        WEATHER_PANEL_LAYER_IDS.some(
+          (id) => id !== 'weather-cyclones' && dataManager?.isEnabled?.(id),
+        )
+      )
+        return true;
+      const cards = useEntityCardStore(applicationPinia());
+      // A folded Inspector stops sampling the camera.
+      const height = findCamera(viewer)?.pose().height;
+      const tier = Number.isFinite(height)
+        ? inspectorViewTier({ heightM: height }, cards.scopeTier)
+        : cards.scopeTier;
+      return (
+        showsPointWeather(tier) ||
+        Boolean(tier && !tier.globe && !inspectorHasLayers(cards.allLayers()))
       );
     }
 
@@ -1436,10 +1488,10 @@ export function createGevActionRunner({
     }
 
     /**
-     * A retired list panel's id: open Context on that list. Space Missions is
-     * turned on first if it is off; Weather and Recent Imagery are not (a
-     * weather product or an imagery box is the person's choice), so their
-     * list is refused with a reason while they are off. Closing is refused,
+     * Open Inspect from a retired panel id. Space Missions turns on if needed.
+     * Weather opens when Inspect can show point weather or an enabled weather
+     * product. Recent Imagery opens when its readout is available.
+     * Inspect shows over an open card with Back to it. Closing is refused,
      * as for the other retired panels: the list is part of Context, and
      * closing it must not close Context with everything else in it.
      */
@@ -1491,16 +1543,36 @@ export function createGevActionRunner({
               cancelled: true,
             };
         }
-      } else if (!contextListPresence[list]) {
+      } else if (
+        list === 'weather' ? !hasContextWeather() : !imageryInInspect.value
+      ) {
         return refuse(
-          list === 'weather'
-            ? 'No weather layer is on, so Context has no Weather list to show.'
-            : 'Recent Imagery is off, so Context has no Recent Imagery list to show.',
+          list !== 'weather'
+            ? 'Recent Imagery is off, so Context has no Recent Imagery to show.'
+            : dataManager?.isEnabled?.('weather-cyclones')
+              ? 'Cyclone advisories show as their own card under Layers, not in Weather. Zoom in to read the weather at the centre of the view.'
+              : 'No weather layer is on, so Context has no Weather readings to show.',
         );
       }
       if (styleManager?.getCockpitState?.()?.active)
         return refuseInCockpit(turnedOn);
-      if (!showListInContext(list))
+      if (list !== 'space-missions') {
+        if (isContextRailCovered())
+          return refuse(
+            `Context is covered. Return to the main view to see ${listName}.`,
+          );
+        if (typeof styleManager?.setPanelCollapsed !== 'function')
+          return refuse('There is no panel to open here.');
+        const shown = await showContextOverview(CONTEXT_SHOW_VIEW_EVENT, {
+          target: globalThis,
+          detail: { inspect: true, overview: true, section: list },
+        });
+        if (
+          !shown ||
+          useContextStore(applicationPinia()).inspectorTab !== 'inspect'
+        )
+          return refuse(`Context could not show ${listName} in Inspect.`);
+      } else if (!(await showContextOverview(CONTEXT_MISSIONS_EVENT)))
         return refuse(
           turnedOn
             ? `${listName} is on, but Context could not be opened here.`
@@ -1514,9 +1586,12 @@ export function createGevActionRunner({
         list,
         open,
         ...(turnedOn ? { layerTurnedOn: true } : {}),
-        say: turnedOn
-          ? `${listName} is on; Context shows its list.`
-          : `Context shows the ${listName} list.`,
+        say:
+          list !== 'space-missions'
+            ? `Context shows ${listName} in Inspect.`
+            : turnedOn
+              ? `${listName} is on; Context shows its list.`
+              : `Context shows the ${listName} list.`,
       };
     }
 
@@ -1658,12 +1733,22 @@ export function createGevActionRunner({
         if (!openContext())
           return refusePanel('There is no panel to open here.');
         announceStreetLevelPhoto(photo, { explicit: true });
-        // The bridge picks the card synchronously while Context is on screen
-        // (entityContextBridge.js onStreetPhoto): report only what shows.
+        // The bridge picks the card synchronously. A mission over Inspect leaves
+        // when the new card's selection is handled, before the next render.
+        await nextTick();
+        const cards = useEntityCardStore(applicationPinia());
         if (
-          useEntityCardStore(applicationPinia()).card?.key !==
-            streetLevelCardKey(photo.id) ||
-          !isContextSurfaceVisible()
+          cards.card?.key === streetLevelCardKey(photo.id) &&
+          isContextSurfaceVisible() &&
+          cards.panelSurface === 'mission'
+        )
+          return refusePanel(
+            "A Space Mission is over the street-level photo's card in Context. Back from the mission shows the photo.",
+          );
+        if (
+          cards.card?.key !== streetLevelCardKey(photo.id) ||
+          !isContextSurfaceVisible() ||
+          (cards.panelSurface && cards.panelSurface !== 'item')
         )
           return refusePanel(
             "Context opened, but the street-level photo's card is not showing. Pick the photo in Context's Street Level list.",
@@ -1823,7 +1908,7 @@ export function createGevActionRunner({
               'Cockpit is active; exit Cockpit first to see what is nearby in Context.',
           };
         }
-        if (!openContext(CONTEXT_NEARBY_EVENT)) {
+        if (!(await showContextOverview(CONTEXT_NEARBY_EVENT))) {
           const say = 'There is no Context panel to open here.';
           return {
             ok: false,
@@ -1862,7 +1947,8 @@ export function createGevActionRunner({
         // the Cockpit, which owns the screen (as the layer's own reveal).
         // Nothing opens the list once the Cockpit ends.
         const cockpit = Boolean(styleManager?.getCockpitState?.()?.active);
-        const listShown = !cockpit && showListInContext('space-missions');
+        const listShown =
+          !cockpit && (await showContextOverview(CONTEXT_MISSIONS_EVENT));
         return {
           ...result,
           action: 'set_context_mode',
@@ -3279,9 +3365,30 @@ export function createGevActionRunner({
       }
       const referentGeneration = deixis?.referents?.generation?.();
       let result = await runGevAction(name, deictic.args, runOptions);
-      if (deictic.used && result && typeof result === 'object')
-        result = { ...result, resolvedFrom: deictic.used };
+      if (deictic.used && result && typeof result === 'object') {
+        const protectedTarget =
+          name === 'get_entity_context' &&
+          ['wildlife-sightings', 'local-adsb'].includes(
+            deictic.args.target?.layerId,
+          );
+        result = {
+          ...result,
+          resolvedFrom: protectedTarget
+            ? {
+                source: deictic.used.source,
+                ...(result.selected && { label: result.selected.name }),
+              }
+            : deictic.used,
+        };
+      }
       const out = attachVoiceResult(name, result, deictic.args, builders);
+      // Only the text chat caps a tool result; realtime sends it whole.
+      if (
+        runOptions.textChat === true &&
+        name === 'get_entity_context' &&
+        (out?.scope === 'in_view' || out?.scope === 'selected')
+      )
+        fitEntityContextResult(out);
       // Only an accepted, still-current result may become "the last list": a
       // cancelled turn or one finishing after the session ended must not
       // repopulate a cleared registry.
@@ -5265,13 +5372,14 @@ async function basemapLabelsAt(
       : fetchNearbyPlaces(latitude, longitude, cameraHeightM, service)
     : Promise.resolve([]);
   const [viewportPlaces, place, nearbyPlaces] = await Promise.all([
-    resolveWithin(
+    within(
       viewportPromise,
       BASEMAP_CONTEXT_WAIT_MS,
       cachedViewportPlaces,
+      window,
     ),
-    resolveWithin(placePromise, BASEMAP_CONTEXT_WAIT_MS, null),
-    resolveWithin(nearbyPromise, BASEMAP_CONTEXT_WAIT_MS, []),
+    within(placePromise, BASEMAP_CONTEXT_WAIT_MS, null, window),
+    within(nearbyPromise, BASEMAP_CONTEXT_WAIT_MS, [], window),
   ]);
   return {
     placeLabels: uniqueStrings([
@@ -6250,10 +6358,21 @@ async function requestStreetLevel(
           if (typeof CustomEvent === 'function')
             globalThis.dispatchEvent?.(
               new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
-                detail: { inspect: true },
+                detail: { inspect: true, card: true },
               }),
             );
         } else announceStreetLevelPhoto(photo, { explicit: true });
+        // Selecting a new card dismisses the standalone mission on Vue's next update.
+        await nextTick();
+        if (cards.panelSurface === 'view' || cards.panelSurface === 'mission')
+          return fail(
+            'view',
+            'The photo opened, but its card is not showing in Context.',
+            {
+              photoOpened: true,
+              location,
+            },
+          );
       }
     }
   }
@@ -6596,7 +6715,8 @@ async function getEntityContext(
   }
   const layerId = normalizeLayerId(args.layerId || args.layer);
   const limit = Math.round(clampNumber(args.limit, 1, 12, 5));
-  const selected = selectedEntityContext(dataManager);
+  const receiverAtStart = receiverEnabled(dataManager);
+  let selected = selectedEntityContext(dataManager);
   const cameraHeightM = cameraOf(viewer).pose().height;
   const viewTarget = getViewTargetCartographic(viewer);
   const scenePromise = getSceneContext(
@@ -6608,7 +6728,7 @@ async function getEntityContext(
   );
   const selectedWillBeReturned =
     selected && (scope === 'selected' || scope === 'auto');
-  const visible =
+  let visible =
     !selectedWillBeReturned && shouldScanVisibleEntities(cameraHeightM)
       ? visibleEntityContexts(viewer, dataManager, {
           layerId,
@@ -6616,7 +6736,61 @@ async function getEntityContext(
           target: viewTarget,
         })
       : [];
-  const scene = await scenePromise;
+
+  // Where each listed sighting's source puts it now, to recheck after the read.
+  const sightingsBefore = visible.some(
+    (row) => row.layerId === 'wildlife-sightings',
+  )
+    ? sightingsById(dataManager)
+    : undefined;
+  const sightingsAtStart = new Map(
+    visible
+      .filter((row) => row.layerId === 'wildlife-sightings')
+      .map((row) => [
+        row.id,
+        sightingLocation(liveSighting(dataManager, row.id, sightingsBefore)),
+      ]),
+  );
+  // A different card, surface or location permission makes the panel read stale.
+  const subjectAtStart = panelSubject();
+  const sharedAtStart = openCardShared();
+  const [scene, read] = await Promise.all([
+    scenePromise,
+    contextPanel(scenePromise),
+  ]);
+  // Receiver data stays shareable only while its layer is enabled.
+  const receiverNow = receiverEnabled(dataManager);
+  if (!receiverNow) {
+    if (selected?.layerId === 'local-adsb') selected = null;
+    visible = withoutReceiver(visible);
+    scene.enabledLayers = withoutReceiverLayer(scene.enabledLayers);
+  }
+  // One read of the source after the scene settles serves the checks below.
+  const sightingsAfter =
+    sightingsAtStart.size || selected?.layerId === 'wildlife-sightings'
+      ? sightingsById(dataManager)
+      : undefined;
+  // A sighting whose shareable point vanished or moved during the read is
+  // no longer known to be in this view.
+  visible = visible.filter((row) => {
+    if (row.layerId !== 'wildlife-sightings') return true;
+    const now = sightingLocation(
+      liveSighting(dataManager, row.id, sightingsAfter),
+    );
+    return now && samePoint(sightingsAtStart.get(row.id), now);
+  });
+  refreshSightingLocations(dataManager, [selected, ...visible], sightingsAfter);
+  const changed =
+    read &&
+    ((receiverAtStart && !receiverNow) ||
+      read.subject !== subjectAtStart ||
+      panelSubject() !== subjectAtStart ||
+      !sameShared(sharedAtStart, read.shared) ||
+      !sameShared(sharedAtStart, openCardShared()) ||
+      openSightingMoved(dataManager, sightingsAfter));
+  const panel = changed
+    ? { shows: 'changed', searchActive: read.panel?.searchActive === true }
+    : (read?.panel ?? null);
 
   if ((scope === 'selected' || scope === 'auto') && selected) {
     logSlowContext(startedAt, 'selected');
@@ -6626,6 +6800,7 @@ async function getEntityContext(
       scope: 'selected',
       scene,
       selected,
+      panel,
     };
   }
 
@@ -6639,7 +6814,112 @@ async function getEntityContext(
     visible,
     count: visible.length,
     visibleScanSkipped: !shouldScanVisibleEntities(cameraHeightM),
+    panel,
   };
+}
+
+export function fitEntityContextResult(result, budget = TEXT_TOOL_MAX_BYTES) {
+  const visible = Array.isArray(result.visible) ? result.visible : null;
+  const { panel } = result;
+  const responseGuidance = responseInstructionForToolResult(result);
+  const size = () => jsonBytes({ ...result, responseGuidance });
+  if (size() <= budget) return result;
+  result.truncated = true;
+  while (visible && visible.length > 1 && size() > budget) visible.pop();
+  const excess = size() - budget;
+  if (panel && typeof panel === 'object' && excess > 0)
+    result.panel = fitPanel(panel, jsonBytes(panel) - excess);
+  // The selected item keeps its identity; its longest properties go first.
+  const properties = result.selected?.properties;
+  if (size() > budget && properties && typeof properties === 'object') {
+    const kept = { ...properties };
+    result.selected = {
+      ...result.selected,
+      properties: kept,
+      propertiesTruncated: true,
+    };
+    const longestFirst = Object.keys(kept).sort(
+      (a, b) => jsonBytes(kept[b]) - jsonBytes(kept[a]),
+    );
+    for (const key of longestFirst) {
+      delete kept[key];
+      if (size() <= budget) break;
+    }
+  }
+  while (visible?.length && size() > budget) visible.pop();
+  if (visible) result.count = visible.length;
+  return result;
+}
+
+/** Identify the card, surface, mission and location permission for this panel read. */
+function panelSubject() {
+  try {
+    const pinia = applicationPinia();
+    const cards = useEntityCardStore(pinia);
+    const missions = useSpaceMissionsStore(pinia);
+    // The overview's lists also follow the search, the radii and the settled
+    // view centre; an open card's conditions are read around the card.
+    const center =
+      cards.panelSurface === 'view'
+        ? (cards.settledView ?? cards.view)?.center
+        : null;
+    const round = (value) => Math.round(value * 1e5) / 1e5;
+    return JSON.stringify([
+      cards.card?.key ?? null,
+      cards.selectionGeneration(),
+      cards.panelSurface ?? null,
+      contextNeedle.value,
+      cards.panelSurface === 'view'
+        ? [
+            cards.view?.center,
+            cards.view?.rect,
+            cards.view?.heightM,
+            cards.view?.pose,
+            cards.inspectorLists.cameras ?? null,
+            cards.inspectorLists.radio ?? null,
+          ]
+        : null,
+      cards.locationWithheld === true,
+      missions.enabled ? (missions.mission?.id ?? null) : null,
+      contextRadiusKm.value,
+      overheadRangeKm.value,
+      center ? [round(center.lat), round(center.lon)] : null,
+    ]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The open card's position as shared (null while withheld): a public one may
+ * move during a read, a limited one must stay in its cell (sameShared).
+ */
+function openCardShared() {
+  try {
+    return sharedLocation(useEntityCardStore(applicationPinia()));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the Context panel shows now (src/ui/panelContext.js), read from the
+ * stores it renders from; null when they cannot be read.
+ */
+async function contextPanel(sceneReady) {
+  try {
+    const pinia = applicationPinia();
+    const cards = useEntityCardStore(pinia);
+    const panel = await readPanelContext(cards, {
+      ready: sceneReady,
+      missions: useSpaceMissionsStore(pinia),
+      counts: useLayerCountsStore(pinia),
+    });
+    // Capture the subject when its panel read settles.
+    return { panel, subject: panelSubject(), shared: openCardShared() };
+  } catch {
+    return null;
+  }
 }
 
 const AIRCRAFT_LAYERS = new Set(['flights', 'military']);
@@ -6714,7 +6994,7 @@ function describeTargetEntity(dataManager, target) {
   const found = located?.found;
   if (!found) {
     const record = getContextStore().entities.get(String(target.id));
-    return record
+    return record?.layerId === target.layerId
       ? summarizeContextRecord(record, { includeProperties: true })
       : null;
   }
@@ -6751,6 +7031,95 @@ function describeTargetEntity(dataManager, target) {
   };
 }
 
+function sightingLocation(row) {
+  return row && !row.positionUnconfirmed && !row.locationWithheld
+    ? assistantLocation(row)
+    : null;
+}
+
+const receiverEnabled = (dataManager) =>
+  dataManager?.isEnabled?.('local-adsb') === true;
+const withoutReceiver = (rows) =>
+  rows.filter((row) => row.layerId !== 'local-adsb');
+const withoutReceiverLayer = (layers) =>
+  layers.filter((row) => row.id !== 'local-adsb');
+/** The Wildlife layer's records by id, read once. */
+const sightingsById = (dataManager) =>
+  new Map(
+    layerRecords(dataManager, 'wildlife-sightings').map((row) => [
+      String(row.id),
+      row,
+    ]),
+  );
+function liveSighting(dataManager, id, live = sightingsById(dataManager)) {
+  return live.get(String(id)) ?? null;
+}
+/** Same shareable point: same precision class and cell (sameShared), same coordinates. */
+const samePoint = (a, b) =>
+  sameShared(a, b) && a?.lat === b?.lat && a?.lon === b?.lon;
+
+/** The open Wildlife card shows a point its source has since moved, coarsened or withdrawn. */
+function openSightingMoved(dataManager, live = undefined) {
+  try {
+    const cards = useEntityCardStore(applicationPinia());
+    if (cards.card?.layerId !== 'wildlife-sightings') return false;
+    const shown = sharedLocation(cards);
+    // Nothing shared, nothing to leak.
+    if (!shown) return false;
+    const id = cards.card.identity?.id ?? cards.card.id;
+    return !samePoint(
+      shown,
+      sightingLocation(liveSighting(dataManager, id, live)),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the layer still shows this sighting's marker (horizon included). */
+function sightingShown(dataManager, id) {
+  if (dataManager?.isEnabled && !dataManager.isEnabled('wildlife-sightings'))
+    return false;
+  const module = dataManager?.layers?.get?.('wildlife-sightings')?.module;
+  // The layer itself knows every sighting it draws, past the first rows it
+  // registers for Context.
+  if (typeof module?.isSightingShown === 'function') {
+    try {
+      return module.isSightingShown(String(id)) === true;
+    } catch {
+      return false;
+    }
+  }
+  const record = getContextStore().entities.get(String(id));
+  return record?.layerId === 'wildlife-sightings'
+    ? isContextRecordActive(record, dataManager)
+    : false;
+}
+
+function setSightingLocation(entry, row, shared) {
+  entry.latitude = shared?.lat ?? null;
+  entry.longitude = shared?.lon ?? null;
+  entry.properties.obscured = row?.obscured ?? null;
+  if (shared?.approximateCellCenter)
+    entry.approximateCellCenter = shared.approximateCellCenter;
+  else delete entry.approximateCellCenter;
+  if (shared?.roundedToDegrees)
+    entry.roundedToDegrees = shared.roundedToDegrees;
+  else delete entry.roundedToDegrees;
+}
+
+function refreshSightingLocations(dataManager, entries, live = null) {
+  const sightings = entries.filter(
+    (entry) => entry?.layerId === 'wildlife-sightings',
+  );
+  if (!sightings.length) return;
+  live ??= sightingsById(dataManager);
+  for (const entry of sightings) {
+    const row = liveSighting(dataManager, entry.id, live);
+    setSightingLocation(entry, row, sightingLocation(row));
+  }
+}
+
 /** get_entity_context for a pointed/referenced target (scope 'target'). */
 async function getTargetContext(
   viewer,
@@ -6760,11 +7129,53 @@ async function getTargetContext(
   service,
 ) {
   const target = args.target;
+  const unavailable = () => ({
+    ok: false,
+    action: 'get_entity_context',
+    scope: 'pointer',
+    code: 'TARGET_UNAVAILABLE',
+    error: 'That target is no longer available.',
+  });
+  const receiverTarget = target.layerId === 'local-adsb';
+  const sighting = target.layerId === 'wildlife-sightings';
+  const row = sighting ? liveSighting(dataManager, target.id) : null;
+  const shared = sightingLocation(row);
+  if (
+    (receiverTarget && !receiverEnabled(dataManager)) ||
+    (sighting && !shared)
+  )
+    return unavailable();
+  const selected = sighting
+    ? summarizeContextRecord(
+        {
+          id: row.id,
+          layerId: target.layerId,
+          label: row.name,
+          source: row.source,
+          properties: { quality: row.quality, iconic: row.taxonGroup },
+        },
+        { includeProperties: true },
+      )
+    : describeTargetEntity(dataManager, target);
+  if (sighting) {
+    setSightingLocation(selected, row, shared);
+    // Shown as the layer shows its marker now (horizon included), not as
+    // any record would be.
+    selected.active = sightingShown(dataManager, row.id);
+    // An approximate sighting has no point-specific place or address to look up.
+    if (shared.approximateCellCenter || shared.roundedToDegrees)
+      return {
+        ok: true,
+        action: 'get_entity_context',
+        scope: 'pointer',
+        selected,
+      };
+  }
   // Number(null) is 0: a coordinate-less referent must not become (0, 0).
   const coordinate = (value) =>
     value === null || value === undefined || value === '' ? NaN : Number(value);
-  let lat = coordinate(target.lat);
-  let lon = coordinate(target.lon);
+  let lat = shared?.lat ?? coordinate(target.lat);
+  let lon = shared?.lon ?? coordinate(target.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
     const located = locateLayerEntity(dataManager, target);
     lat = located?.lat ?? NaN;
@@ -6774,7 +7185,6 @@ async function getTargetContext(
   const viewTarget = hasPosition
     ? { longitude: toRadians(lon), latitude: toRadians(lat), height: 0 }
     : getViewTargetCartographic(viewer);
-  const selected = describeTargetEntity(dataManager, target);
   const scene = await getSceneContext(
     viewer,
     styleManager,
@@ -6782,6 +7192,18 @@ async function getTargetContext(
     viewTarget,
     service,
   );
+  const receiverNow = receiverEnabled(dataManager);
+  if (!receiverNow) {
+    if (receiverTarget) return unavailable();
+    scene.enabledLayers = withoutReceiverLayer(scene.enabledLayers);
+  }
+  if (sighting) {
+    const current = liveSighting(dataManager, target.id);
+    const location = sightingLocation(current);
+    if (!samePoint(shared, location)) return unavailable();
+    setSightingLocation(selected, current, location);
+    selected.active = sightingShown(dataManager, current.id);
+  }
   if (selected) {
     return {
       ok: true,
@@ -6792,13 +7214,15 @@ async function getTargetContext(
     };
   }
   const cameraHeightM = cameraOf(viewer).pose().height;
-  const visible = shouldScanVisibleEntities(cameraHeightM)
+  let visible = shouldScanVisibleEntities(cameraHeightM)
     ? visibleEntityContexts(viewer, dataManager, {
         layerId: normalizeLayerId(args.layerId || args.layer),
         limit: Math.round(clampNumber(args.limit, 1, 12, 5)),
         target: viewTarget,
       })
     : [];
+  if (!receiverNow) visible = withoutReceiver(visible);
+  refreshSightingLocations(dataManager, visible);
   return {
     ok: true,
     action: 'get_entity_context',
@@ -7226,10 +7650,11 @@ async function getBasemapContext(viewer, viewTarget = null, service) {
     ? Promise.resolve(cachedViewportPlaces)
     : reverseGeocodeViewportSamples(samples, cameraHeightM, service);
   if (!target) {
-    const viewportPlaces = await resolveWithin(
+    const viewportPlaces = await within(
       viewportPlacesPromise,
       BASEMAP_CONTEXT_WAIT_MS,
       cachedViewportPlaces,
+      window,
     );
     return {
       source: 'Google Photorealistic 3D Tiles / Cesium basemap',
@@ -7276,16 +7701,18 @@ async function getBasemapContext(viewer, viewTarget = null, service) {
       : Promise.resolve(cachedNearbyPlaces);
   const [viewportPlaces, resolvedPlace, resolvedNearbyPlaces] =
     await Promise.all([
-      resolveWithin(
+      within(
         viewportPlacesPromise,
         BASEMAP_CONTEXT_WAIT_MS,
         cachedViewportPlaces,
+        window,
       ),
-      resolveWithin(placePromise, BASEMAP_CONTEXT_WAIT_MS, cachedPlace),
-      resolveWithin(
+      within(placePromise, BASEMAP_CONTEXT_WAIT_MS, cachedPlace, window),
+      within(
         nearbyPlacesPromise,
         BASEMAP_CONTEXT_WAIT_MS,
         cachedNearbyPlaces,
+        window,
       ),
     ]);
   const place = resolvedPlace || fallbackPlace;
@@ -7677,20 +8104,6 @@ function nearbyPlacesRadiusM(cameraHeightM) {
   if (cameraHeightM <= 1000) return 500;
   if (cameraHeightM <= 5000) return 2000;
   return 5000;
-}
-
-async function resolveWithin(promise, timeoutMs, fallback) {
-  let timeout = null;
-  try {
-    return await Promise.race([
-      Promise.resolve(promise).catch(() => fallback),
-      new Promise((resolve) => {
-        timeout = window.setTimeout(() => resolve(fallback), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timeout) window.clearTimeout(timeout);
-  }
 }
 
 function approximateCoordinateDistanceSq(latA, lonA, latB, lonB) {
