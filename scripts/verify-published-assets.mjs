@@ -231,7 +231,9 @@ export function sha512Base64(buffer) {
 
 /**
  * The `(1.0.120)` version every publishing workflow writes into its release
- * notes: `Built from <sha> (<version>) on <branch>.`
+ * notes: `Built from <sha> (<version>) on <branch>.` The Android notes add the
+ * versionCode beside it, `(<versionName>, versionCode <code>)`, so only the
+ * part before the comma is the version.
  *
  * The feed and the APK are checked against the notes so that the three cannot
  * disagree: a release whose notes say one version while its artifact says
@@ -239,8 +241,19 @@ export function sha512Base64(buffer) {
  */
 export function notesVersion(body) {
   const match = /Built from\s+\S+\s+\(([^)]+)\)/i.exec(String(body ?? ''));
-  const value = match?.[1]?.trim() ?? '';
+  const value = (match?.[1] ?? '').split(',')[0].trim();
   return /^\d+(?:\.\d+)+$/.test(value) ? value : null;
+}
+
+/**
+ * The `versionCode` the Android notes carry beside the version:
+ * `Built from <sha> (<versionName>, versionCode <code>) on <branch>.` Releases
+ * published before the clock version carried only the versionName, so null
+ * here means the notes cannot vouch for a code.
+ */
+export function notesVersionCode(body) {
+  const match = /versionCode\s+(\d+)/i.exec(String(body ?? ''));
+  return match ? match[1] : null;
 }
 
 /**
@@ -651,16 +664,22 @@ export function verifyApk({
         ),
       );
     }
-    const code = String(badging.versionName ?? '')
-      .split('.')
-      .pop();
+    // The clock version's last segment is the build minute, not the code, so
+    // the versionCode the notes carry is what the APK is checked against. A
+    // release published before the clock version has no code in its notes and
+    // keeps the older reading of the versionName's last segment.
+    const notesCode = notesVersionCode(release.body);
+    const code = notesCode ?? String(badging.versionName ?? '').split('.').pop();
+    const codeSource = notesCode
+      ? 'the release notes'
+      : `versionName ${badging.versionName}`;
     checks.push(
       check(
         'apk.version-code',
         /^\d+$/.test(code) && code === badging.versionCode ? 'pass' : 'fail',
         /^\d+$/.test(code) && code === badging.versionCode
-          ? `versionCode ${badging.versionCode} matches versionName ${badging.versionName}`
-          : `versionCode ${badging.versionCode} does not match versionName ${badging.versionName}: Android reads this pair as the version to compare`,
+          ? `versionCode ${badging.versionCode} matches ${codeSource}`
+          : `versionCode ${badging.versionCode} does not match ${codeSource} (${code}): Android reads this pair as the version to compare`,
       ),
     );
   }
