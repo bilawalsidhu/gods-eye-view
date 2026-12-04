@@ -49,9 +49,14 @@ import {
   WorldCellTable,
 } from './worldHierarchy.js';
 import {
+  SPOTLIGHT_MATCH_COLOR_CSS,
+  getSpotlightMode,
+  getSpotlightRevision,
   hasLayerSpotlight,
   isSpotlightActive,
+  isSpotlightHidden,
   isSpotlightMatch,
+  layerMatchesSpotlightTarget,
   subscribeSpotlight,
 } from './spotlight.js';
 import {
@@ -702,6 +707,7 @@ const _boxStatePool = [];
 const _boxActiveList = [];
 let _boxActiveDirty = true;
 let _paintFrameStamp = 0;
+let _lastLostSweepSpotlightRev = 0;
 let _boxSolveStamp = 0;
 /** Pooled scratch rect for paint-time callout occlusion & collision checks. */
 const _paintCheckRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -4261,11 +4267,15 @@ function _materializeCandidate(
   rec.centerDistance = centerDistance;
   rec.keyholeAlpha = isIncumbent ? 1 : keyholeAlpha;
   rec.spreadRank = spreadRank;
-  rec.color = color;
   const isSpotMatch =
     isSpotlightActive() &&
     hasLayerSpotlight(layerId) &&
     isSpotlightMatch(layerId, sourceId, obj);
+  const isSpotHighlight =
+    isSpotMatch &&
+    obj.tier !== 'emergency' &&
+    getSpotlightMode() === 'spotlight';
+  rec.color = isSpotHighlight ? SPOTLIGHT_MATCH_COLOR_CSS : color;
   rec.spotlightMatch = isSpotMatch;
   rec.emphasis = obj.tier === 'emergency' || isSpotMatch;
   rec.sonarFactor = sonarLabelFactor ?? 1;
@@ -4631,6 +4641,13 @@ function _drawOverlay(frame) {
     if (alpha <= 0.01) return false;
     const paths =
       obj.type === 'SAT' || matched ? ambientOrbitalPaths : ambientPaths;
+    const glyphColor =
+      matched &&
+      !_isTracked(obj) &&
+      obj.tier !== 'emergency' &&
+      getSpotlightMode() === 'spotlight'
+        ? SPOTLIGHT_MATCH_COLOR_CSS
+        : color;
     if (
       groupBrackets &&
       bracketAlphaBand(alpha, AMBIENT_BRACKET_ALPHA_STEPS) > 0
@@ -4648,7 +4665,7 @@ function _drawOverlay(frame) {
         cell,
         layerId,
         sourceId,
-        color,
+        glyphColor,
         alpha,
         sx,
         sy,
@@ -4658,7 +4675,7 @@ function _drawOverlay(frame) {
         paths === ambientOrbitalPaths,
       );
     } else if (
-      !appendBandedBracket(paths, color, alpha, sx, sy, hw, hh, shape)
+      !appendBandedBracket(paths, glyphColor, alpha, sx, sy, hw, hh, shape)
     ) {
       bracketOpacityCounts.hidden++;
       return false;
@@ -4795,6 +4812,16 @@ function _drawOverlay(frame) {
       const sy = screen.y;
 
       const isTracked = _isTracked(obj);
+      // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
+      // viewport-clipped `_bracketGroups.sample()` and glyph/label sweeps.
+      if (
+        spotlightActive &&
+        !isTracked &&
+        isSpotlightHidden(layerId, sourceId, obj)
+      ) {
+        if (state) _retireBoxState(state);
+        continue;
+      }
       if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
       _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
       const halfW = _extentScratch.halfW;
@@ -5078,6 +5105,15 @@ function _drawOverlay(frame) {
       }
       _boxLayerDemand[layerIdx]++;
 
+      _stampCohortHash(obj, layerId, sourceId);
+      const isSpotMatch =
+        layerHasSpot && isSpotlightMatch(layerId, sourceId, obj);
+      const sweepColor =
+        isSpotMatch &&
+        obj.tier !== 'emergency' &&
+        getSpotlightMode() === 'spotlight'
+          ? SPOTLIGHT_MATCH_COLOR_CSS
+          : color;
       if (state) {
         state.seenStamp = _paintFrameStamp;
         state.lastX = obj.position.x;
@@ -5085,16 +5121,13 @@ function _drawOverlay(frame) {
         state.lastZ = obj.position.z;
         state.lastBaseHalfW = halfW;
         state.lastBaseHalfH = halfH;
-        state.lastColor = color;
+        state.lastColor = sweepColor;
         state.lastType = obj.type || '';
         state.lastBracketShape = bracketShape;
         state.lastAdmissionAlpha = admissionAlpha;
         state.lastSonarFactor = sonarFactor;
       }
 
-      _stampCohortHash(obj, layerId, sourceId);
-      const isSpotMatch =
-        layerHasSpot && isSpotlightMatch(layerId, sourceId, obj);
       const priority = _semanticPriority(obj, layerWeight, isSpotMatch);
       const wCellKey = worldCellKey(
         obj.position.x,
@@ -5142,7 +5175,7 @@ function _drawOverlay(frame) {
         : 0;
       _sweepNextInLayer[idx] = _boxLayerHead[layerIdx];
       _boxLayerHead[layerIdx] = idx;
-      _sweepColor[idx] = color;
+      _sweepColor[idx] = sweepColor;
       _sweepSourceId[idx] = sourceId;
       _sweepBoxState[idx] = state;
 
@@ -6151,6 +6184,18 @@ function _drawOverlay(frame) {
         state = _lookupBoxState(obj, layerId, sourceId);
       }
 
+      // Spotlight isolate/exclude: skip hidden contacts on non-solve frames too
+      // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
+      // badges never strobe between solve and non-solve frames.
+      if (
+        spotlightActive &&
+        !isTracked &&
+        isSpotlightHidden(layerId, sourceId, obj)
+      ) {
+        if (state) _retireBoxState(state);
+        continue;
+      }
+
       if (!_contactAboveHorizon(occluder, obj, state)) continue;
       const screen = _projectGlyph(
         obj,
@@ -6377,6 +6422,16 @@ function _drawOverlay(frame) {
         continue;
       }
 
+      const isSpotMatchNonSolve =
+        spotlightActive &&
+        hasLayerSpotlight(layerId) &&
+        isSpotlightMatch(layerId, sourceId, obj);
+      const nonSolveColor =
+        isSpotMatchNonSolve &&
+        obj.tier !== 'emergency' &&
+        getSpotlightMode() === 'spotlight'
+          ? SPOTLIGHT_MATCH_COLOR_CSS
+          : color;
       if (state) {
         state.seenStamp = _paintFrameStamp;
         state.lastX = obj.position.x;
@@ -6384,7 +6439,7 @@ function _drawOverlay(frame) {
         state.lastZ = obj.position.z;
         state.lastBaseHalfW = halfW;
         state.lastBaseHalfH = halfH;
-        state.lastColor = color;
+        state.lastColor = nonSolveColor;
         state.lastType = obj.type || '';
         state.lastBracketShape = bracketShape;
         state.lastAdmissionAlpha = admissionAlpha;
@@ -6392,10 +6447,6 @@ function _drawOverlay(frame) {
       }
 
       const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
-      const isSpotMatchNonSolve =
-        spotlightActive &&
-        hasLayerSpotlight(layerId) &&
-        isSpotlightMatch(layerId, sourceId, obj);
       const spotDimNonSolve =
         spotlightActive && hasLayerSpotlight(layerId) && !isSpotMatchNonSolve
           ? 0.35
@@ -6423,7 +6474,7 @@ function _drawOverlay(frame) {
         if (
           appendBandedBracket(
             nonSolveBracketMap,
-            color,
+            nonSolveColor,
             alpha,
             sx,
             sy,
@@ -6503,10 +6554,21 @@ function _drawOverlay(frame) {
   }
 
   // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
+  const spotRevNow = spotlightActive ? getSpotlightRevision() : 0;
+  const spotModeNow = spotlightActive ? getSpotlightMode() : null;
+  const spotHidingRevChanged =
+    spotlightActive &&
+    spotRevNow !== _lastLostSweepSpotlightRev &&
+    (spotModeNow === 'isolate' || spotModeNow === 'exclude');
+  _lastLostSweepSpotlightRev = spotRevNow;
   const activeBoxesNow = _refreshBoxActiveList();
   for (let i = 0; i < activeBoxesNow.length; i++) {
     const state = activeBoxesNow[i];
     if (state.seenStamp === _paintFrameStamp) continue;
+    if (spotHidingRevChanged && layerMatchesSpotlightTarget(state.layerId)) {
+      _retireBoxState(state);
+      continue;
+    }
     if (state.selected && !Number.isFinite(state.lostAt)) {
       state.fadeStartAlpha = _boxTemporalAlpha(state, now);
       state.selected = false;
