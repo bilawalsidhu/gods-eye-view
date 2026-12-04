@@ -29,7 +29,7 @@ import PhoneTabBar from './views/panels/PhoneTabBar.vue';
 import EntityPreview from './views/panels/EntityPreview.vue';
 import { LayerPanel } from './layerPanel.js';
 import { createLayerFinder } from './layerFinderFilter.js';
-import { layerSettingsGuide } from './omnibarGuide.js';
+import { layerGuide, layerSettingsGuide } from './omnibarGuide.js';
 import { useLayerFinderStore } from './stores/layerFinder.js';
 import {
   createContextCardOpener,
@@ -118,6 +118,7 @@ import { applicationI18n } from './i18n.js';
 
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import {
+  imageryInInspect,
   resetContextLists,
   setContextListPresence,
   showContextList,
@@ -2820,8 +2821,11 @@ test('Esc on a folded Context leaves the pick it does not show', async (t) => {
   assert.equal(cards.card?.identity.id, 'test01', 'the pick stays');
 });
 
-/** Recent Imagery's real readout and layer, in Context's list body. */
-async function recentImageryInContext(t) {
+/**
+ * Recent Imagery's real readout and layer, in Context's list body; with
+ * `inInspect`, reported as the app does, so it shows in Inspect.
+ */
+async function recentImageryInContext(t, { inInspect = false } = {}) {
   const timers = manualTimers();
   const catalog = fakeCatalog();
   const layer = createRecentImageryLayer({
@@ -2864,11 +2868,15 @@ async function recentImageryInContext(t) {
     tool,
     createSplit: () => ({ setValue() {}, destroy() {} }),
     fetchImpl: async () => new Response(''),
-    onPresence: (state) => setContextListPresence('recent-imagery', state),
+    onPresence: (state) =>
+      inInspect
+        ? (imageryInInspect.value = Boolean(state))
+        : setContextListPresence('recent-imagery', state),
   });
   t.after(() => {
     readout.destroy?.();
     resetContextLists();
+    imageryInInspect.value = false;
   });
   layer.enable();
   layer.setBox(BOX);
@@ -2877,6 +2885,61 @@ async function recentImageryInContext(t) {
   await nextTick();
   return { layer, tool, readout };
 }
+
+test("the Recent Imagery walk opens Inspect, not the News list, and points at boxes Inspect's section draws", async (t) => {
+  const style = document.createElement('style');
+  // Happy DOM needs a single line for selectors split across lines.
+  style.textContent = fs
+    .readFileSync(new URL('./styles/entity-card.css', import.meta.url), 'utf8')
+    .replace(/\s*\n\s*/g, ' ');
+  document.head.append(style);
+  t.after(() => style.remove());
+  const { $ } = fixture(t, [flightsOn([])]);
+  const { layer } = await recentImageryInContext(t, { inInspect: true });
+  setContextListPresence('news', { count: 1 });
+  t.after(() => setContextListPresence('news', null));
+  showContextList('news');
+  await nextTick();
+  assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
+  const steps = layerGuide(
+    { id: 'recent-imagery', shown: 'Recent Imagery' },
+    () => true,
+    { readAltitude: () => 0 },
+  );
+  const open = steps.find((step) =>
+    step.targets?.()[0]?.matches?.('[role="tab"]'),
+  );
+  assertSameNode(open.targets()[0], $('#context-tab-inspect'));
+  assert.equal(open.skip(), false);
+  assert.equal(open.done(), false);
+  open.targets()[0].click();
+  await nextTick();
+  assert.equal(open.done(), true);
+  // USE VIEW is in the Inspect panel now shown.
+  const useView = steps
+    .find((step) => step.targets?.()[0]?.dataset?.actionId === 'use-view')
+    .targets()[0];
+  assert.ok(useView.closest('.view-context__imagery'));
+  assert.equal(useView.closest('[hidden]'), null);
+  // The day step rings something with a box of its own: the days with no
+  // day pinned, another day's tile with one.
+  const drawn = (element) => {
+    if (getComputedStyle(element).display === 'contents') return false;
+    for (let node = element; node; node = node.parentElement)
+      if (getComputedStyle(node).display === 'none') return false;
+    return true;
+  };
+  const dayTarget = () => steps.at(-1).targets()[0];
+  assert.equal(layer.getSnapshot().pins.a.key, null);
+  assert.ok(dayTarget().closest('.view-context__imagery'));
+  assert.ok(drawn(dayTarget()), 'the days');
+  const shown = layer.getSnapshot().candidates.find((day) => day.drapable);
+  layer.setAssignment('a', shown.key);
+  await nextTick();
+  assert.equal($('#ri-slot-a').dataset.state, 'pinned');
+  assert.notEqual(dayTarget().closest('.ri-card').dataset.key, shown.key);
+  assert.ok(drawn(dayTarget()), 'another day');
+});
 
 test('Recent Imagery consumes Escape only while its box tool or preview is active', async (t) => {
   const { $, cards } = fixture(t, [flightsOn([flight('test01', 30.3, -97.7)])]);
