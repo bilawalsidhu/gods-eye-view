@@ -3,11 +3,12 @@
 //   npm run i18n                     check every catalog and find unmarked UI text
 //   npm run i18n -- --prune          also drop entries the code no longer uses
 //   npm run i18n -- --missing ru     print what ru lacks, as JSON to translate
-//   npm run i18n -- --zh-hant        rewrite zh-Hant from zh-CN (see toZhHant)
+//   npm run i18n -- --zh-hant        rewrite zh-Hant and zh-TW from zh-CN
+//                                    (see toZhHant and zhTwCatalog)
 //
 // A translation left as the English fails unless src/i18n/same-as-english.json
-// lists it. zh-Hant is not translated: it is generated from zh-CN, and the
-// check fails when it differs.
+// lists it. zh-Hant and zh-TW are not translated: they are generated from
+// zh-CN, and the check fails when either differs.
 //
 // Messages are the English literals passed to t(), tn() and msg() in src/,
 // plus the markup opted in with data-i18n* in index.html and the Vue views.
@@ -514,7 +515,7 @@ export function readCatalog(locale) {
   return JSON.parse(readFileSync(catalogPath(locale), 'utf8'));
 }
 
-/** Sorted: git lists untracked files first, and main needs zh-CN before zh-Hant. */
+/** Sorted: git lists untracked files first, and main needs zh-CN before zh-Hant and zh-TW. */
 export function shippedLocales() {
   return trackedFiles('src/i18n/locales/*.json')
     .map((file) => path.basename(file, '.json'))
@@ -537,8 +538,8 @@ const blank = (value) => value.trim() === '';
 const hasLetters = (value) => /\p{L}{2}/u.test(value.replace(/\{[^}]*\}/g, ''));
 
 const STILL_ENGLISH = (text, locale) =>
-  locale === ZH_HANT
-    ? `"${text}" is still English: translate it in ${ZH_HANT_SOURCE} and run ${ZH_HANT_COMMAND}, or list it under "${ZH_HANT}" in src/i18n/same-as-english.json as under "${ZH_HANT_SOURCE}"`
+  locale === ZH_HANT || locale === ZH_TW
+    ? `"${text}" is still English: translate it in ${ZH_HANT_SOURCE} and run ${ZH_HANT_COMMAND}, or list it under "${locale}" in src/i18n/same-as-english.json as under "${ZH_HANT_SOURCE}"`
     : `"${text}" is still English: translate it, or list it under "${locale}" in src/i18n/same-as-english.json`;
 
 /**
@@ -702,24 +703,32 @@ export function zhHantCatalog(zhCN) {
  * @returns {string[]} One error per entry, naming its key.
  */
 export function checkZhHant(zhCN, zhHant, reported = new Set()) {
-  const expected = zhHantCatalog(zhCN);
-  const fix = `zh-Hant is generated: edit ${ZH_HANT_SOURCE}, then run ${ZH_HANT_COMMAND}`;
+  return checkGenerated(
+    zhHantCatalog(zhCN),
+    zhHant,
+    reported,
+    `zh-Hant is generated: edit ${ZH_HANT_SOURCE}, then run ${ZH_HANT_COMMAND}`,
+  );
+}
+
+/** Where a generated catalog differs from what generating it again gives. */
+function checkGenerated(expected, actual, reported, fix) {
   const errors = [];
   for (const [text, entry] of Object.entries(expected)) {
-    if (!Object.hasOwn(zhHant, text)) {
+    if (!Object.hasOwn(actual, text)) {
       if (!reported.has(text))
         errors.push(`"${text}" is in ${ZH_HANT_SOURCE} but not here. ${fix}`);
-    } else if (!isDeepStrictEqual(zhHant[text], entry))
+    } else if (!isDeepStrictEqual(actual[text], entry))
       errors.push(
-        `"${text}" is ${JSON.stringify(zhHant[text])}, not ${ZH_HANT_SOURCE} converted (${JSON.stringify(entry)}). ${fix}`,
+        `"${text}" is ${JSON.stringify(actual[text])}, not ${ZH_HANT_SOURCE} converted (${JSON.stringify(entry)}). ${fix}`,
       );
   }
-  for (const text of Object.keys(zhHant)) {
+  for (const text of Object.keys(actual)) {
     if (!Object.hasOwn(expected, text))
       errors.push(`"${text}" is not in ${ZH_HANT_SOURCE}. ${fix}`);
   }
   const order = Object.keys(expected);
-  const keys = Object.keys(zhHant);
+  const keys = Object.keys(actual);
   if (!errors.length && keys.length === order.length) {
     const at = order.findIndex((text, i) => keys[i] !== text);
     if (at >= 0)
@@ -738,14 +747,145 @@ export function writeZhHant() {
   return Object.keys(catalog).length;
 }
 
+// zh-TW is zh-CN in Taiwan Traditional Chinese (docs/translations/zh-TW.md):
+// OpenCC s2twp (opencc-js, cn → twp) converts the characters and swaps in
+// Taiwan vocabulary (影片, 伺服器, 載入). The conversion has no context, so
+// src/i18n/zh-TW-overrides.json replaces whole entries, keyed like the
+// catalogs. Each override keeps the conversion it was written against in
+// "from": once zh-CN changes, the conversion changes with it, and the check
+// reports the override as stale instead of applying it to text it was not
+// written for. zh-Hant stays the script-only conversion for Hong Kong and Macau.
+const ZH_TW = 'zh-TW';
+const ZH_TW_OVERRIDES = path.join(ROOT, 'src/i18n/zh-TW-overrides.json');
+
+let s2twp;
+
+function twConverter() {
+  try {
+    s2twp ??= createRequire(import.meta.url)('opencc-js/cn2t').Converter({
+      from: 'cn',
+      to: 'twp',
+    });
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    throw new Error('opencc-js is not installed: run npm ci', { cause: error });
+  }
+  return s2twp;
+}
+
+/** zh-CN text converted to Taiwan wording, before any override. */
+export function toZhTw(text) {
+  return twConverter()(text);
+}
+
+export function readZhTwOverrides() {
+  return existsSync(ZH_TW_OVERRIDES)
+    ? JSON.parse(readFileSync(ZH_TW_OVERRIDES, 'utf8'))
+    : {};
+}
+
+const isOverride = (value) =>
+  value !== null &&
+  typeof value === 'object' &&
+  typeof value.from === 'string' &&
+  typeof value.to === 'string';
+
+/**
+ * The zh-TW catalog for a zh-CN catalog, and the overrides that no longer
+ * apply: stale ones were written against another conversion, unused ones
+ * name an entry or plural form zh-CN does not have.
+ * @returns {{catalog: object, stale: string[], unused: string[]}}
+ */
+export function zhTwCatalog(zhCN, overrides = {}) {
+  const stale = [];
+  const used = new Set();
+  const convert = (source, override, label) => {
+    const converted = toZhTw(source);
+    if (override === undefined) return converted;
+    used.add(label);
+    if (!isOverride(override) || override.from !== converted) {
+      stale.push(label);
+      return converted;
+    }
+    return override.to;
+  };
+  const catalog = Object.fromEntries(
+    Object.entries(zhCN).map(([text, entry]) => {
+      const override = overrides[text];
+      if (typeof entry === 'string')
+        return [text, convert(entry, override, text)];
+      if (entry && typeof entry === 'object')
+        return [
+          text,
+          Object.fromEntries(
+            Object.entries(entry).map(([category, form]) => [
+              category,
+              convert(form, override?.[category], `${text} (${category})`),
+            ]),
+          ),
+        ];
+      return [text, entry];
+    }),
+  );
+  const unused = [];
+  for (const [text, override] of Object.entries(overrides)) {
+    const entry = zhCN[text];
+    if (entry === undefined) unused.push(text);
+    // A plural entry takes one override per category, never a single one.
+    else if (typeof entry === 'object' && entry && isOverride(override))
+      unused.push(text);
+    else if (typeof entry === 'object' && entry && !isOverride(override))
+      for (const category of Object.keys(override ?? {}))
+        if (!used.has(`${text} (${category})`))
+          unused.push(`${text} (${category})`);
+  }
+  return { catalog, stale, unused };
+}
+
+/**
+ * Where a zh-TW catalog is not zh-CN converted with its overrides, and
+ * overrides that no longer apply.
+ * @param {Set<string>} [reported] Keys already reported missing from zh-TW.
+ */
+export function checkZhTw(zhCN, zhTW, overrides = {}, reported = new Set()) {
+  const { catalog, stale, unused } = zhTwCatalog(zhCN, overrides);
+  const errors = checkGenerated(
+    catalog,
+    zhTW,
+    reported,
+    `zh-TW is generated: edit ${ZH_HANT_SOURCE} or src/i18n/zh-TW-overrides.json, then run ${ZH_HANT_COMMAND}`,
+  );
+  for (const label of stale)
+    errors.push(
+      `override for "${label}" was written for another conversion: check its "to" against the new ${ZH_HANT_SOURCE} text, set "from" to the current conversion, then run ${ZH_HANT_COMMAND}`,
+    );
+  for (const label of unused)
+    errors.push(
+      `override for "${label}" matches no ${ZH_HANT_SOURCE} entry: remove it from src/i18n/zh-TW-overrides.json`,
+    );
+  return errors;
+}
+
+export function writeZhTw() {
+  const { catalog, stale } = zhTwCatalog(
+    readCatalog(ZH_HANT_SOURCE),
+    readZhTwOverrides(),
+  );
+  writeFileSync(catalogPath(ZH_TW), serialize(catalog));
+  return { count: Object.keys(catalog).length, stale: stale.length };
+}
+
 function main(args) {
   const messages = extractMessages();
   const missingFor = args.includes('--missing')
     ? args[args.indexOf('--missing') + 1]
     : null;
-  if (missingFor?.toLowerCase() === ZH_HANT.toLowerCase()) {
+  const generated = [ZH_HANT, ZH_TW].find(
+    (locale) => missingFor?.toLowerCase() === locale.toLowerCase(),
+  );
+  if (generated) {
     console.error(
-      `${ZH_HANT} is generated, not translated: add the entries to ${ZH_HANT_SOURCE} (npm run i18n -- --missing ${ZH_HANT_SOURCE}), then run ${ZH_HANT_COMMAND}`,
+      `${generated} is generated, not translated: add the entries to ${ZH_HANT_SOURCE} (npm run i18n -- --missing ${ZH_HANT_SOURCE}), then run ${ZH_HANT_COMMAND}`,
     );
     return 1;
   }
@@ -754,10 +894,14 @@ function main(args) {
     console.log(JSON.stringify(out, null, 2));
     return 0;
   }
-  if (args.includes('--zh-hant')) {
+  if (args.includes('--zh-hant') || args.includes('--zh-tw')) {
     const count = writeZhHant();
     console.log(
       `${ZH_HANT}: wrote ${count} entries converted from ${ZH_HANT_SOURCE}`,
+    );
+    const tw = writeZhTw();
+    console.log(
+      `${ZH_TW}: wrote ${tw.count} entries converted from ${ZH_HANT_SOURCE}${tw.stale ? ` (${tw.stale} stale overrides left out, see below)` : ''}`,
     );
   }
   let failed = false;
@@ -770,6 +914,18 @@ function main(args) {
       );
       writeFileSync(catalogPath(locale), serialize(catalog));
       console.log(`${locale}: pruned ${stale.length} unused entries`);
+      if (locale === ZH_TW) {
+        const overrides = readZhTwOverrides();
+        const kept = Object.fromEntries(
+          Object.entries(overrides).filter(([text]) => messages.has(text)),
+        );
+        const dropped =
+          Object.keys(overrides).length - Object.keys(kept).length;
+        if (dropped) {
+          writeFileSync(ZH_TW_OVERRIDES, serialize(kept));
+          console.log(`${locale}: pruned ${dropped} unused overrides`);
+        }
+      }
     } else if (stale.length) {
       failed = true;
       console.log(
@@ -778,10 +934,17 @@ function main(args) {
       for (const text of stale) console.log(`  ${JSON.stringify(text)}`);
     }
     // shippedLocales() is sorted, so --prune has already pruned zh-CN.
-    const zhCN = locale === ZH_HANT ? readCatalog(ZH_HANT_SOURCE) : null;
+    const zhCN =
+      locale === ZH_HANT || locale === ZH_TW
+        ? readCatalog(ZH_HANT_SOURCE)
+        : null;
     if (zhCN) {
       try {
-        errors.push(...checkZhHant(zhCN, catalog, new Set(missing)));
+        errors.push(
+          ...(locale === ZH_TW
+            ? checkZhTw(zhCN, catalog, readZhTwOverrides(), new Set(missing))
+            : checkZhHant(zhCN, catalog, new Set(missing))),
+        );
       } catch (error) {
         if (error.cause?.code !== 'MODULE_NOT_FOUND') throw error;
         errors.push(error.message);

@@ -35,6 +35,7 @@ const CATALOG_LOADERS = Object.freeze({
   uk: () => import('./locales/uk.json', { with: { type: 'json' } }),
   'zh-CN': () => import('./locales/zh-CN.json', { with: { type: 'json' } }),
   'zh-Hant': () => import('./locales/zh-Hant.json', { with: { type: 'json' } }),
+  'zh-TW': () => import('./locales/zh-TW.json', { with: { type: 'json' } }),
 });
 
 /** Loaded catalogs by locale. */

@@ -15,7 +15,7 @@ import { cctvSourceStatusLabel } from '../ui/cctvFrames.js';
 test('Traditional Chinese resolves from URL, saved preference and browser language', () => {
   assert.equal(
     resolveLocale({
-      location: { search: '?lang=zh-TW' },
+      location: { search: '?lang=zh-HK' },
       storage: { getItem: () => 'en' },
       languages: ['en'],
     }),
@@ -25,7 +25,7 @@ test('Traditional Chinese resolves from URL, saved preference and browser langua
     resolveLocale({
       location: { search: '' },
       storage: {
-        getItem: (key) => (key === LOCALE_STORAGE_KEY ? 'zh-TW' : null),
+        getItem: (key) => (key === LOCALE_STORAGE_KEY ? 'zh-HK' : null),
       },
       languages: ['en'],
     }),
@@ -44,14 +44,14 @@ test('Traditional Chinese resolves from URL, saved preference and browser langua
 test('Traditional Chinese persists and exposes the script locale for legacy choices', () => {
   const stored = new Map();
   assert.equal(
-    writeStoredLocale('zh-TW', {
+    writeStoredLocale('zh-HK', {
       setItem: (key, value) => stored.set(key, value),
     }),
     true,
   );
   assert.equal(stored.get(LOCALE_STORAGE_KEY), 'zh-Hant');
   const doc = { documentElement: {} };
-  assert.equal(applyDocumentLanguage(doc, 'zh-TW'), true);
+  assert.equal(applyDocumentLanguage(doc, 'zh-HK'), true);
   assert.equal(doc.documentElement.lang, 'zh-Hant');
   assert.equal(doc.documentElement.dir, 'ltr');
 });
