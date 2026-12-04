@@ -123,8 +123,9 @@ jobs:
           # $LASTEXITCODE unset — a check against that empty value fails on
           # every run, whatever the app answered.
           $app = Start-Process -FilePath $exe.FullName -ArgumentList '--verify' -Wait -PassThru
-          # The shell writes why it failed into the profile it ran under.
-          $log = Join-Path $env:APPDATA "Gods Eye View/logs/main.log"
+          # The shell writes why it failed into the profile it ran under,
+          # which electron-builder names after the package's productName.
+          $log = Join-Path $env:APPDATA "GEV IIN/logs/main.log"
           if (Test-Path $log) { Get-Content $log -Tail 20 }
           if ($app.ExitCode -ne 0) { throw "the packaged app did not answer /api/setup/status (exit $($app.ExitCode))" }
           'the packaged app answered /api/setup/status'

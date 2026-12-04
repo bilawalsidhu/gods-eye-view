@@ -91,12 +91,14 @@ export function envCandidates({
   env = process.env,
   root = ROOT,
 } = {}) {
-  // electron-builder names the Windows install directory without the
-  // apostrophe and the macOS bundle with it, so both spellings are tried.
+  // The current release installs as GEV IIN; the older names follow it so a
+  // machine that has not reinstalled yet is still read. electron-builder names
+  // the Windows install directory without the apostrophe and the macOS bundle
+  // with it, so both old spellings are tried.
   const products =
     platform === 'darwin'
-      ? ["God's Eye View", 'Gods Eye View']
-      : ['Gods Eye View', "God's Eye View"];
+      ? ['GEV IIN', "God's Eye View", 'Gods Eye View']
+      : ['GEV IIN', 'Gods Eye View', "God's Eye View"];
   const installed = [];
   if (platform === 'win32') {
     const local = env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local');
