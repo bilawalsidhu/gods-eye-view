@@ -11,6 +11,7 @@ import {
   compareVersions,
   normalizeCertificateDigest,
   notesVersion,
+  notesVersionCode,
   parseApkSigner,
   parseLatestYml,
   resolveAndroidTool,
@@ -194,6 +195,19 @@ test('the published version is read out of the notes the workflows write', () =>
   );
   assert.equal(notesVersion('Updated by hand'), null);
   assert.equal(notesVersion(''), null);
+});
+
+test('the clock notes name a version and a versionCode, and both are read', () => {
+  const notes = 'Built from 4f0d9a1 (1.337.157, versionCode 29126263) on main.';
+  assert.equal(notesVersion(notes), '1.337.157');
+  assert.equal(notesVersionCode(notes), '29126263');
+  // Notes from before the clock version carry only the versionName.
+  assert.equal(
+    notesVersion('Built from 92d8f27 (1.0.1175) on main.'),
+    '1.0.1175',
+  );
+  assert.equal(notesVersionCode('Built from 92d8f27 (1.0.1175) on main.'), null);
+  assert.equal(notesVersionCode('Updated by hand'), null);
 });
 
 test('a matching feed, installer and release notes pass the desktop channel', () => {
@@ -543,6 +557,42 @@ test('the APK version must match the notes and its version code the name', () =>
     wrongCode.find((entry) => entry.name === 'apk.version-code').status,
     'fail',
   );
+});
+
+test('a clock versionCode is checked against the notes, not the version name', () => {
+  const body =
+    'Built from 4f0d9a1 (1.337.157, versionCode 29126263) on main.';
+  const badging = BADGING.replace('1.0.1175', '1.337.157').replace(
+    "versionCode='1175'",
+    "versionCode='29126263'",
+  );
+  const apk = { path: '/tmp/gods-eye-view.apk', bytes: Buffer.byteLength('apk bytes') };
+  const matching = verifyApk({
+    release: apkRelease({ body }),
+    apk,
+    badgingText: badging,
+    signerText: SIGNER,
+  });
+  assert.equal(
+    matching.find((entry) => entry.name === 'apk.version-code').status,
+    'pass',
+  );
+  assert.equal(channelStatus(matching), 'pass', JSON.stringify(matching, null, 2));
+
+  const wrongCode = verifyApk({
+    release: apkRelease({ body }),
+    apk,
+    badgingText: badging.replace(
+      "versionCode='29126263'",
+      "versionCode='29126262'",
+    ),
+    signerText: SIGNER,
+  });
+  const failing = wrongCode.find(
+    (entry) => entry.name === 'apk.version-code',
+  );
+  assert.equal(failing.status, 'fail');
+  assert.match(failing.detail, /the release notes/);
 });
 
 test('an APK for another package or without a v2/v3 signature fails', () => {
