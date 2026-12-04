@@ -19,6 +19,7 @@ import {
 import { installOsmFeaturesRoute } from '../../server/providers/overpass/osmFeaturesRoute.js';
 import { sanitizeOverpassBody } from '../../server/providers/overpass/query.js';
 import { OSM_QUERY_LIMITS } from '../voice/osmActions.js';
+import { turns, until } from '../testSupport/until.mjs';
 
 test('the server finishes its whole search before the voice answer gives up', () => {
   // When the browser stops waiting, the route aborts the upstream query, so
@@ -290,7 +291,7 @@ test('one IPv6 /64 is one client for slots and the rate limit', async () => {
     {},
     '2001:db8:1:2::a',
   );
-  await new Promise((r) => setTimeout(r, 5));
+  await until(() => release.length === 1);
   // A rotated address that wrongly got its own slot would wait upstream
   // too: answer every held search before asserting, so a failure never hangs.
   const rotated = request(
@@ -299,7 +300,7 @@ test('one IPv6 /64 is one client for slots and the rate limit', async () => {
     {},
     '2001:db8:1:2:ffff::b',
   );
-  await new Promise((r) => setTimeout(r, 5));
+  await turns();
   release.splice(0).forEach((r) => r());
   assert.equal(
     (await rotated).status,
@@ -343,14 +344,13 @@ test('the route answers, caches, and shares upstream slots fairly', async () => 
       }),
     };
   });
-  const tick = () => new Promise((r) => setTimeout(r, 5));
   const first = request(
     'preset=hospital&bbox=0,0,2,2',
     undefined,
     {},
     '10.1.0.1',
   );
-  await tick();
+  await until(() => release.length === 1);
   const sameClient = await request(
     'preset=school&bbox=0,0,2,2',
     undefined,
@@ -374,7 +374,8 @@ test('the route answers, caches, and shares upstream slots fairly', async () => 
     {},
     '10.1.0.3',
   );
-  await tick();
+  await until(() => release.length === 2);
+  await turns();
   assert.equal(
     upstream,
     2,

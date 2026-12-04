@@ -6,6 +6,7 @@ import {
   CALL_DEDUPE_MS,
   responseInstructionForToolResult,
 } from './realtimeProtocol.js';
+import { turns, until } from '../testSupport/until.mjs';
 
 const refusal = {
   ok: false,
@@ -1089,8 +1090,10 @@ test('a follow-up sent once the cap passes still waits for a reset pending in th
     args: {},
   });
   complete(controller, 'reset-response');
-  await new Promise((resolve) => setTimeout(resolve, 60));
   // The reset is past the cap: the reply no longer waits for it.
+  await until(
+    () => sent.filter((event) => event.type === 'response.create').length > 0,
+  );
   assert.equal(
     sent.filter((event) => event.type === 'response.create').length,
     1,
@@ -1100,7 +1103,7 @@ test('a follow-up sent once the cap passes still waits for a reset pending in th
     responseId: 'followup',
     callId: 'waiting-rotation',
   });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await turns();
   // The follow-up's rotation waits for the reset still running.
   assert.deepEqual(calls, ['zoom_to_globe', 'get_current_view_state']);
   finishReset({ ok: true, action: 'zoom_to_globe' });

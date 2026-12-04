@@ -1507,14 +1507,19 @@ test('waitForLayerSettled defers reconciliation until the captured queue complet
 test('waitForLayerIdle follows queued requests and gives up on abort', async () => {
   const mgr = new DataLayerManager({});
   const gates = [];
+  let enableCalled;
+  const enableStarted = new Promise((resolve) => { enableCalled = resolve; });
   const layer = makeSlowLayer('satellites', { updateInterval: 0 });
-  layer.module.enable = () => new Promise((resolve) => { gates.push(resolve); });
+  layer.module.enable = () => new Promise((resolve) => {
+    gates.push(resolve);
+    enableCalled();
+  });
   mgr.register(layer.module);
   assert.equal(await mgr.waitForLayerIdle('satellites'), true, 'idle at once');
   assert.equal(await mgr.waitForLayerIdle('unknown-layer'), true);
 
   const first = mgr.setEnabled('satellites', true);
-  while (!gates.length) await new Promise((resolve) => setTimeout(resolve, 1));
+  await enableStarted;
   let idle = null;
   const waiting = mgr.waitForLayerIdle('satellites', { timeoutMs: 1000 })
     .then((value) => { idle = value; });

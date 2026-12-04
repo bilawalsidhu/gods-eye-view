@@ -235,9 +235,6 @@ const envSources = (prefix, count = 3) =>
     })),
   );
 
-/** Let a background refresh that needs no timers run to completion. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
-
 /** Restore process.env to a snapshot taken with `{ ...process.env }`. */
 const restoreEnv = (saved) => {
   for (const key of Object.keys(process.env)) {
@@ -279,7 +276,7 @@ test('a failed background refresh keeps the catalog, warns once, and waits a TTL
     now += CCTV_SOURCE_CACHE_MS + 1;
     failRefresh = true;
     assert.equal(await getSources(), old);
-    await settle();
+    await getSources.whenRefreshed();
     assert.equal(failedRefreshes, 1);
     assert.equal(
       warnings.filter((w) => w.includes('background catalog refresh failed'))
@@ -290,7 +287,7 @@ test('a failed background refresh keeps the catalog, warns once, and waits a TTL
     // The failure is not retried on every request until the next TTL.
     assert.equal(await getSources(), old);
     assert.equal(await getSources(), old);
-    await settle();
+    await getSources.whenRefreshed();
     assert.equal(failedRefreshes, 1, 'a failed refresh was retried at once');
 
     // After it, a refresh that works replaces the catalog. With no live packs
@@ -299,7 +296,7 @@ test('a failed background refresh keeps the catalog, warns once, and waits a TTL
     failRefresh = false;
     process.env.CCTV_SOURCES_JSON = envSources('new');
     await getSources();
-    await settle();
+    await getSources.whenRefreshed();
     const fresh = await getSources();
     assert.deepEqual(
       fresh.map((s) => s.id),
@@ -343,11 +340,7 @@ test('an empty background refresh keeps the catalog and waits a TTL before fetch
     now += CCTV_SOURCE_CACHE_MS + 1;
     process.env.CCTV_SOURCES_JSON = '[]';
     assert.equal(await getSources(), old);
-    for (let i = 0; i < 50; i += 1) {
-      if (warnings.some((w) => w.includes('source refresh returned empty')))
-        break;
-      await settle();
-    }
+    await getSources.whenRefreshed();
     assert.ok(
       warnings.some((w) => w.includes('serving 3 stale cameras')),
       'the empty refresh kept the old catalog',
@@ -357,7 +350,7 @@ test('an empty background refresh keeps the catalog and waits a TTL before fetch
     const fetchesAfterRefresh = fetches;
     assert.equal(await getSources(), old);
     assert.equal(await getSources(), old);
-    await settle();
+    await getSources.whenRefreshed();
     assert.equal(
       fetches,
       fetchesAfterRefresh,

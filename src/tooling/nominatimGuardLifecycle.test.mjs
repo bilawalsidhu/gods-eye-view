@@ -23,6 +23,7 @@ import {
   createNominatimSearchProvider,
   geocodeProxy,
 } from '../../server/providers/regional/place.js';
+import { until } from '../testSupport/until.mjs';
 
 const PUBLIC = {
   endpoint: PUBLIC_NOMINATIM_SEARCH,
@@ -104,7 +105,8 @@ test('the daily count survives cache sweeps and a restart of the real compositio
     ...quick,
   });
   const again = mount({ storageDir, gate: second });
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The new gate reads its saved state from disk.
+  await until(() => second.stats().usedToday === 3);
   assert.equal(second.stats().usedToday, 3, 'the count came back');
   assert.equal((await again('/?q=place-new')).status, 200);
   const capped = await again('/?q=place-over');

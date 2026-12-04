@@ -243,17 +243,15 @@ function keyed({ env, answers, clock = { now: NOW }, logs = [] } = {}) {
   const ask = (path, query = '') =>
     news.answer(path, new URLSearchParams(query));
   /**
-   * Let the background reads finish (the rest of the day, the titles):
-   * until nothing is asked for a while, or a bounded number of turns.
+   * Let the background reads finish (the rest of the day, the titles),
+   * running the next GDELT reads they schedule, until none is left.
    */
   async function settle() {
-    let quiet = 0;
-    for (let turn = 0; turn < 200 && quiet < 5; turn++) {
-      const before = fake.calls.length;
-      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-      await new Promise((r) => setTimeout(r, 1));
-      for (const run of timers.splice(0)) run();
-      quiet = fake.calls.length === before ? quiet + 1 : 0;
+    for (;;) {
+      await news.idle();
+      const due = timers.splice(0);
+      if (!due.length) return;
+      for (const run of due) run();
     }
   }
   return { ...fake, ask, clock, logs, settle, timers };

@@ -7,6 +7,7 @@ import {
   inExtent,
   resetPlaceSuggestions,
 } from './placeSuggestions.js';
+import { turns, until } from '../testSupport/until.mjs';
 
 // The spacing, pause and cache are the tab's: each test starts clean.
 test.beforeEach(() => resetPlaceSuggestions());
@@ -199,15 +200,21 @@ test('two houses on one street are two suggestions, asked once', async () => {
 
 test('the same text asked again while its request is out is sent once', async () => {
   let sent = 0;
+  const answered = Promise.withResolvers();
   const service = createPlaceSuggester({
     endpoint: 'https://fixture.test/api/',
     fetchImpl: async () => {
       sent++;
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await answered.promise;
       return Response.json({ features: [] });
     },
   });
-  await Promise.all([service.suggest('Paris'), service.suggest('Paris')]);
+  const asked = [service.suggest('Paris'), service.suggest('Paris')];
+  // The request is held out while the same text is asked again.
+  await until(() => sent > 0);
+  await turns();
+  answered.resolve();
+  await Promise.all(asked);
   assert.equal(sent, 1);
 });
 

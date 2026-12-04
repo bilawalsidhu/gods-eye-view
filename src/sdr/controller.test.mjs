@@ -12,6 +12,7 @@ import {
 import { SDR_GAIN_STORAGE_KEY } from './gain.js';
 import { getLocale, setLocale, t as translate } from '../i18n/index.js';
 import { memoryStorage } from '../testSupport/memoryStorage.mjs';
+import { until } from '../testSupport/until.mjs';
 
 function replaceGlobal(name, value) {
   const prior = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -502,8 +503,7 @@ test('a failed decoder worker is discarded and reconnect builds a fresh one', as
   assert.equal(await controller.connect('adsb'), true);
   assert.equal(workers.length, 1);
   workers[0].onerror?.({ message: 'module failed to load' });
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(controller.getState().status, 'error');
+  await until(() => controller.getState().status === 'error');
   assert.equal(workers[0].terminated, true, 'failed worker terminated');
 
   await controller.stop();

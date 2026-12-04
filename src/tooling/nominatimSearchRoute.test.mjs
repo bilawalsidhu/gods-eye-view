@@ -28,6 +28,7 @@ import { standaloneConfig } from '../../server/standalone/vite.config.js';
 import { defaultSourceRoot } from '../../server/providers/common/source-root.js';
 import { createPlaceSearch, createGoogleGeocoder } from '../search/index.js';
 import { createPhotonGeocoder } from '../keylessGeocoder.js';
+import { turns, until } from '../testSupport/until.mjs';
 
 // Each case starts with a fresh shared gate: a pause after one case's
 // simulated outage must not decide the next case.
@@ -245,17 +246,23 @@ test('a search reaches the upstream identified, and the answer is cached', async
 test('identical searches in flight share one upstream call', async () => {
   const request = mountGeocode();
   const query = `coalesce-${Date.now()}`;
+  const answered = Promise.withResolvers();
   await withUpstream(
     async () => {
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      await answered.promise;
       return jsonResponse(HIT);
     },
     async (calls) => {
-      const answers = await Promise.all([
+      const asked = [
         request(`/api/geocode?q=${query}`),
         request(`/api/geocode?q=${query}`),
         request(`/api/geocode?q=${query}`),
-      ]);
+      ];
+      // The upstream holds its answer until all three are in.
+      await until(() => calls.length > 0);
+      await turns();
+      answered.resolve();
+      const answers = await Promise.all(asked);
       for (const answer of answers) assert.equal(answer.status, 200);
       assert.equal(calls.length, 1, 'one upstream call serves all three');
     },

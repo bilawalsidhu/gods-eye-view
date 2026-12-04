@@ -157,12 +157,15 @@ test('a followed camera stays put while browsing the roster, and layer selection
   t.after(
     bindRenderer(state._viewer, { camera: { followed: { key: 'flights:a' } } }),
   );
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   panel.createMissionPanel();
   panel.renderMissionRoster();
 
   panel.commands.rosterFocus(0);
   assert.equal(state._hoveredRosterLaunchId, 'a');
-  await new Promise((resolve) => setTimeout(resolve, 160));
+  // Past the hover preview's 140 ms wait: the followed camera is not moved.
+  t.mock.timers.tick(140);
+  assert.equal(state._missionRosterHoverTimer, null, 'the preview wait ran');
   assert.deepEqual(calls, [['overlays']]);
   panel.commands.selectMissionAt(0, { keepFollow: true });
   assert.deepEqual(calls.at(-1), ['select', 'a', true]);

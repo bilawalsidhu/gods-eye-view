@@ -506,7 +506,7 @@ test('a cancelled caller returns at once without cancelling the shared lookup', 
     { signal: controller.signal },
   );
   assert.equal(result.code, 'CANCELLED');
-  await new Promise((r) => setTimeout(r, 5));
+  // Joins the shared lookup if it is still running.
   const again = await resolver.resolve({ query: 'Bagmati' });
   assert.equal(again.ok, true);
 });
