@@ -12,6 +12,8 @@ import {
 } from '../../data/pickRegistry.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
+import { describeEntity, recordKey } from '../../data/entityContext.js';
+import { rememberedRows } from '../../ui/stores/entityCard.js';
 
 /** Record each click subscription the layer makes, as the old handler fakes did. */
 function recordHandlers(viewer, handlers) {
@@ -1044,4 +1046,196 @@ test('an NHC advisory carries no JTWC note and keeps its cone legend', async () 
   } finally {
     h.layer.destroy();
   }
+});
+
+test('a selected storm whose bulletin is issued after the load reports the load time', async () => {
+  const issuedLater = {
+    ...storm(),
+    issuedAt: new Date(Date.parse(time) + 20 * 60_000).toISOString(),
+  };
+  const h = harness({ getSnapshot: async () => snapshot([issuedLater]) });
+  try {
+    h.layer.enable();
+    await h.layer.update();
+    h.layer.setParams({ stormId: issuedLater.id });
+    assert.equal(h.layer.getStats().lastUpdate, Date.parse(time));
+    assert.equal(h.layer.getStats().advisoryAt, issuedLater.issuedAt);
+  } finally {
+    h.layer.destroy();
+  }
+});
+
+test('a selected storm with an older bulletin still reports the load time', async () => {
+  const older = {
+    ...storm('ep162026'),
+    issuedAt: new Date(Date.parse(time) - 2 * 60 * 60_000).toISOString(),
+  };
+  const h = harness({ getSnapshot: async () => snapshot([storm(), older]) });
+  try {
+    h.layer.enable();
+    await h.layer.update();
+    h.layer.setParams({ stormId: older.id });
+    assert.equal(h.layer.getStats().lastUpdate, Date.parse(time));
+    assert.equal(h.layer.getStats().advisoryAt, older.issuedAt);
+  } finally {
+    h.layer.destroy();
+  }
+});
+
+test('clearSelection lets go only of the storm it names', async (t) => {
+  const h = harness({
+    getSnapshot: async () => snapshot([storm(), storm('ep162026')]),
+  });
+  t.after(() => h.layer.destroy());
+  h.layer.enable();
+  await h.layer.update();
+  h.layer.setParams({ stormId: 'ep162026' });
+  h.layer.clearSelection('cyclone:ep152026');
+  assert.equal(h.layer.isSelected('cyclone:ep162026'), true);
+  assert.equal(h.selection, 'ep162026');
+  h.layer.clearSelection('cyclone:ep162026');
+  assert.equal(h.layer.isSelected('cyclone:ep162026'), false);
+  assert.equal(h.selection, null);
+});
+
+/** One storm of a cyclone snapshot; `fields` replace the defaults. */
+const namedStorm = (id, name, fields = {}) => ({
+  id,
+  name,
+  classification: 'TS',
+  basin: 'AL',
+  position: { longitude: -60.5, latitude: 20.5 },
+  positionAt: time,
+  issuedAt: time,
+  advisoryNumber: '10',
+  windKt: 50,
+  pressureHpa: 995,
+  geometryStatus: 'pending',
+  geometryAdvisoryNumber: null,
+  forecastPoints: [],
+  track: null,
+  cone: null,
+  advisoryUrl: '',
+  ...fields,
+});
+
+const snapshotOf = (storms, fields = {}) => ({
+  schemaVersion: 1,
+  storms,
+  unavailable: false,
+  stale: false,
+  fetchedAt: Date.parse(time),
+  coverage: '',
+  reason: null,
+  ...fields,
+});
+
+/**
+ * A Cyclones layer on a stand-in globe, on and loaded with `snapshot`, with
+ * the shared context store on a stand-in window.
+ */
+async function loadedLayer(t, snapshot) {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: new EventTarget(),
+  });
+  const layer = createCyclonesLayer({
+    feed: { getSnapshot: async () => snapshot },
+    context: contextStore,
+    createRendering: () => ({
+      setSnapshot: async () => true,
+      setSelection() {},
+      clear() {},
+      destroy() {},
+      pickStorm: () => null,
+      ownsPickId: () => false,
+      getDiagnostics: () => ({}),
+    }),
+  });
+  const canvas = new EventTarget();
+  canvas.getBoundingClientRect = () => ({ left: 0, top: 0 });
+  const viewer = {
+    get canvas() {
+      return canvas;
+    },
+    scene: { canvas, pick: () => null },
+  };
+  const input = fakeInput(viewer);
+  layer.init(viewer);
+  layer.enable();
+  await layer.update();
+  t.after(() => {
+    try {
+      layer.destroy();
+      input.destroy?.();
+    } finally {
+      if (previousWindow)
+        Object.defineProperty(globalThis, 'window', previousWindow);
+      else delete globalThis.window;
+    }
+  });
+  return layer;
+}
+
+// The hazard row built by spotConditions.js opens { layerId: 'weather-cyclones', id: `cyclone:${storm.id}` }.
+test('a never-selected storm hazard row resolves to a card once Cyclones is on', async (t) => {
+  const layer = await loadedLayer(
+    t,
+    snapshotOf([
+      namedStorm('al052026', 'Ernesto'),
+      namedStorm('al062026', 'Francine'),
+    ]),
+  );
+  assert.equal(layer.getAnalystRecords().length, 2, 'both storms are loaded');
+  const dm = {
+    layers: new Map([
+      [
+        'weather-cyclones',
+        { id: 'weather-cyclones', enabled: true, module: layer },
+      ],
+    ]),
+    isEnabled: () => true,
+    getAll() {
+      return [...this.layers.values()];
+    },
+  };
+  for (const id of ['al052026', 'al062026']) {
+    const card = describeEntity(dm, {
+      layerId: 'weather-cyclones',
+      id: `cyclone:${id}`,
+    });
+    assert.ok(card, `cyclone:${id} resolves to no card`);
+  }
+  assert.equal(layer.pickById('cyclone:al062026'), true);
+  assert.equal(layer.getDiagnostics().selectedId, 'al062026');
+  assert.equal(layer.getContextRecord('cyclone:gone'), null);
+  assert.equal(layer.getContextRecord('Ernesto'), undefined);
+});
+
+// A named storm within the radius lists once: listed live (id
+// cyclone:<storm id>), it is not listed again from remembered rows under the
+// same id.
+test('a live named storm is not added again from remembered rows', async (t) => {
+  const layer = await loadedLayer(
+    t,
+    snapshotOf([namedStorm('al052026', 'Ernesto')]),
+  );
+  const [live] = layer.getAnalystRecords();
+  const liveRow = {
+    key: recordKey('weather-cyclones', live),
+    identity: { layerId: 'weather-cyclones', id: live.id },
+  };
+  const extra = rememberedRows(
+    layer,
+    'weather-cyclones',
+    { lat: 21, lon: -61 },
+    [liveRow],
+    5,
+  );
+  assert.deepEqual(
+    extra.map((row) => row.key),
+    [],
+    `same storm added again as ${extra.map((r) => r.key)}`,
+  );
 });

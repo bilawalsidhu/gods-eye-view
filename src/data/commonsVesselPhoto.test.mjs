@@ -84,14 +84,20 @@ test('the Wikidata search asks the API for the items with one statement', () => 
   assert.match(url.search, /srsearch=haswbstatement%3AP458%3D9241061/);
 });
 
-test('a Wikidata search answer names its first item, or none', () => {
+test('a Wikidata search answer must uniquely identify a vessel', () => {
   assert.equal(
     readWikidataSearch({
-      query: { search: [{ title: 'Q220419' }, { title: 'Q1' }] },
+      query: { search: [{ title: 'Q220419' }] },
     }),
     'Q220419',
   );
   assert.equal(readWikidataSearch({ query: { search: [] } }), null);
+  assert.equal(
+    readWikidataSearch({
+      query: { search: [{ title: 'Q220419' }, { title: 'Q1' }] },
+    }),
+    null,
+  );
   assert.equal(
     readWikidataSearch({ query: { search: [{ title: 'Property:P18' }] } }),
     null,
@@ -111,10 +117,15 @@ test("a Wikidata item's image and Commons category are read from its claims", ()
       entity({
         P18: claim('Ever_Given (ship, 2018) 001.jpg'),
         P373: claim('Ever Given (ship, 2018)'),
+        P458: claim('9811000'),
       }),
       'Q220419',
     ),
-    { image: TITLE, category: 'Category:Ever Given (ship, 2018)' },
+    {
+      image: TITLE,
+      category: 'Category:Ever Given (ship, 2018)',
+      imos: ['9811000'],
+    },
   );
   // An item's image may be a PNG or WebP its editors chose; never an SVG.
   assert.equal(
@@ -273,6 +284,7 @@ test('an already-read photo passes through its checks again', () => {
   assert.deepEqual(parseCommonsVesselPhoto(PHOTO), PHOTO);
   for (const overrides of [
     { licence: '' },
+    { photographer: '' },
     { src: 'https://example.com/a.jpg' },
     { link: 'https://example.com/' },
     { found: false },
@@ -281,6 +293,48 @@ test('an already-read photo passes through its checks again', () => {
       found: false,
     });
   assert.deepEqual(parseCommonsVesselPhoto(null), { found: false });
+});
+
+test('attribution licences require a photographer, while public-domain photos can omit one', () => {
+  const info = (licence) => ({
+    ...INFO,
+    extmetadata: { LicenseShortName: { value: licence } },
+  });
+  assert.deepEqual(readImageInfo(pages([TITLE, info('CC BY 4.0')]), [TITLE]), {
+    found: false,
+  });
+  const publicDomain = readImageInfo(pages([TITLE, info('Public domain')]), [
+    TITLE,
+  ]);
+  assert.equal(publicDomain.found, true);
+  assert.equal(publicDomain.photographer, '');
+  assert.deepEqual(parseCommonsVesselPhoto(publicDomain), publicDomain);
+  // A licence whose file asks no credit needs no author; one that asks it does.
+  const credit = (required) => ({
+    ...INFO,
+    extmetadata: {
+      LicenseShortName: { value: 'Copyrighted free use' },
+      AttributionRequired: { value: required },
+    },
+  });
+  const free = readImageInfo(pages([TITLE, credit('false')]), [TITLE]);
+  assert.equal(free.found, true);
+  assert.equal(free.photographer, '');
+  assert.deepEqual(parseCommonsVesselPhoto(free), free);
+  assert.deepEqual(readImageInfo(pages([TITLE, credit('true')]), [TITLE]), {
+    found: false,
+  });
+  const designatedCredit = {
+    ...INFO,
+    extmetadata: {
+      ...INFO.extmetadata,
+      Attribution: { value: '<b>Designated credit</b>' },
+    },
+  };
+  assert.equal(
+    readImageInfo(pages([TITLE, designatedCredit]), [TITLE]).photographer,
+    'Designated credit',
+  );
 });
 
 test('an author given as HTML is read as plain text', () => {

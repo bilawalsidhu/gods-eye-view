@@ -636,6 +636,24 @@ html:not([lang='en'])
   outline: none;
 }
 
+.data-toggle-chip-group {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  color: var(--text-secondary);
+}
+/* RailChips.vue: chips with no group sit in the parent's row; a named
+   group keeps its label and chips together and wraps inside. */
+.data-toggle-chip-run {
+  display: contents;
+}
+.data-toggle-chip-run[role='group'] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 /* An icon action chip (RailChips.vue `icon`): a square button sized to the
    text chips beside it. */
 .data-toggle-chip.chip-icon {

@@ -15,6 +15,12 @@ const ACRONYMS = new Set([
   'VTS',
 ]);
 
+/** The text with its first letter upper-cased by the rules of the app's language. */
+export const upperFirst = (text) => {
+  const locale = getLocale();
+  return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+};
+
 /** An all-capitals label in sentence case in the app's language ("HIGH-SPEED" → "High-speed"); known acronyms stay capitals. */
 export function sentenceCase(label) {
   const locale = getLocale();
@@ -22,7 +28,7 @@ export function sentenceCase(label) {
   if (!/\p{Lu}/u.test(shown) || shown !== shown.toLocaleUpperCase(locale))
     return shown;
   const lower = shown.toLocaleLowerCase(locale);
-  const cased = lower[0].toLocaleUpperCase(locale) + lower.slice(1);
+  const cased = upperFirst(lower);
   return cased.replace(/\p{L}+/gu, (word) =>
     ACRONYMS.has(word.toUpperCase()) ? word.toUpperCase() : word,
   );

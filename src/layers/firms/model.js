@@ -23,6 +23,11 @@ import {
 import { ICON_CULL_HEIGHT_M } from '../../data/iconSet.js';
 import { cardClearance } from '../../overlays/worldOverlayTokens.js';
 
+/** A fire's display id. Its index can change between snapshots. */
+export function fireId(fire) {
+  return `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`;
+}
+
 export function createModel({
   layerState,
   services,
@@ -51,7 +56,7 @@ export function createModel({
       return t || null;
     };
     return {
-      id: `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`,
+      id: fireId(fire),
       lat: num(fire?.lat),
       lon: num(fire?.lon),
       frp: num(fire?.frp),
@@ -608,5 +613,6 @@ export function createModel({
     formatAgeLabel,
     formatAgoMinutes,
     confidenceBucket,
+    confidenceLabel,
   };
 }
