@@ -653,7 +653,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   find_imagery: {
     description:
-      'Recent satellite imagery (Sentinel-2 10 m for areas up to 200 km, Sentinel-2/Landsat 30 m, VIIRS daily; last 30 days): pins the best acquisition in the Recent Imagery panel. areaId from resolve_area; area=pointer for "this spot"; omit for the view. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. source s2 = 10 m only. TEN_METRE_TOO_LARGE: offer to zoom in or another source. SOURCES_OFF: ask which detail to show.',
+      'Recent satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; omit for the view. source s2 = 10 m only. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
     $position: 1,
     parameters: {
       properties: {
