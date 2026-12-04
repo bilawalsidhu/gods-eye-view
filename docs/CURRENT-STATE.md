@@ -1040,6 +1040,29 @@ TR-3B swap appears in the preview toolbar when a followed aircraft’s 3D model 
 rate stays a fact under More details);
 with a verified route it gets one route and altitude view (`RouteProfile.vue`:
 share flown, flight level and time left), otherwise its altitude trace.
+Once an aircraft reports being on the ground the trace reads "On the ground",
+drawn at 0, and the altitude tape of the card's cockpit preview
+(`FlightCockpitView.vue`) reads 0 ft, as the Cockpit does
+(`cockpitAltitudeDisplayFt`); Live Flights' record then reads `altitudeM` 0,
+not the last airborne altitude OpenSky leaves behind.
+A click on an aircraft, satellite or vessel selects it and slides it to the
+middle of the view; a second click on it follows it, at any click speed.
+Picks read the frame drawn now, so while the slide runs and `SLIDE_GRACE_MS`
+after, a click on open map within `CLICK_REACH_PX` of where the item stood as
+it began is a click on it (`src/data/selectionSlide.js`). A double-click on
+the followed item, where it is drawn or where its slide began, enters the
+Cockpit (`src/ui/cockpitInput.js`); a click on what is already followed
+changes nothing.
+The tracked box over the map (the world-overlay readout above the tracked or
+selected item, `src/data/trackedReadout.js`) is a click target while Context
+is installed: a click on it, or its "Open card for {name}" entry in the
+map's action list, opens that item's card, reveals Context and the card, and
+scrolls the card's buttons into view with one pulse (`cueControls` in the
+entity-card store). It changes no follow, camera or selection and, being a
+card on top, is no click on the item or the map under it. A box over an item
+Context has no card for, or in a mode that hides Context (embed, recording,
+stories, scene playback), is no click target, nor is it where its item's
+slide began.
 Airports named in Context open the same card as the airport row in search
 (`AirportLink.vue`, the store's `openAirport`): an aircraft's
 route ends and its origin → destination line, and the airport an airport
@@ -9810,7 +9833,7 @@ at the view center as unknown.
   `step` is **1** so low values are reachable (at a step of 5 the entire
   sub-default range would be one stop wide). Both the markup and the ordering
   of 1–5 % are pinned in `detectionPolicy.test.mjs`.
-- `src/data/trackedReadout.js` publishes a protected shared-host callout above tracked aircraft and satellites or selected mapped installations. It reads only each layer's cached display position—never a fresh entity position evaluation—preventing readout jitter against the rendered target. AIS selection remains in the vessel source's protected card path.
+- `src/data/trackedReadout.js` publishes a protected shared-host callout above tracked aircraft and satellites or selected mapped installations. Once Context connects (`setTrackedReadoutActivation`), the callout is a click target that shows the item's card (see the Context panel). It reads only each layer's cached display position—never a fresh entity position evaluation—preventing readout jitter against the rendered target. AIS selection remains in the vessel source's protected card path.
 
 ### Not Currently in Runtime
 

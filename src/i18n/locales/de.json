@@ -1170,6 +1170,8 @@
   "Fog": "Nebel",
   "Folk": "Folk",
   "Follow": "Folgen",
+  "Open card for {name}": "Karte von {name} öffnen",
+  "Opening card for {name}": "Karte von {name} wird geöffnet",
   "Follow the Sun": "Der Sonne folgen",
   "Follow {name}": "{name} verfolgen",
   "Follow {target}": "{target} verfolgen",

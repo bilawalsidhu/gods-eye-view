@@ -15416,6 +15416,38 @@ test('a selected military aircraft whose position is in doubt says so where it i
   assert.match(positionFact($), /\(position unconfirmed\)/);
 });
 
+test('a controls cue highlights the card’s controls once, also when the card mounts after it', async (t) => {
+  const flights = flightsOn([flight('near01', 30.28, -97.74)]);
+  const { $, cards, open } = fixture(t, [flights], { startOpen: false });
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  cards.cueControls();
+  await nextTick();
+  assert.equal($('.entity-card__actions'), null, 'Context is closed');
+  open();
+  for (let i = 0; i < 4; i++) await nextTick();
+  assert.ok(
+    $('.entity-card__actions')?.classList.contains(
+      'entity-card__actions--cued',
+    ),
+    'cued once the card is in the page',
+  );
+  assert.equal(cards.takeControlsCue(), false, 'played once');
+});
+
+test('a cue left for one card does not play on the next', (t) => {
+  const flights = flightsOn([
+    flight('near01', 30.28, -97.74),
+    flight('near02', 30.29, -97.75),
+  ]);
+  const { cards } = fixture(t, [flights], { startOpen: false });
+  cards.setView({ center: HERE, heightM: 40_000 });
+  assert.ok(cards.select({ layerId: 'flights', id: 'near01' }));
+  cards.cueControls();
+  assert.ok(cards.select({ layerId: 'flights', id: 'near02' }));
+  assert.equal(cards.takeControlsCue(), false);
+});
+
 test('a sky-only view keeps satellites around the centre and shows the overhead range only while it is read', async (t) => {
   const flights = flightsOn([
     { ...flight('sky', HERE.lat, HERE.lon), onGround: false },

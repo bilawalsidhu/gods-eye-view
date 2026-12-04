@@ -2205,6 +2205,35 @@
   box-shadow: 0 0 18px rgba(54, 220, 255, 0.28);
 }
 
+/* Cued from the tracked box over the map: one accent pulse round the
+   controls. */
+#entity-card .entity-card__actions--cued {
+  border-radius: 9px;
+  animation: entity-card-controls-cue 1.4s ease-out 1;
+}
+
+@keyframes entity-card-controls-cue {
+  0%,
+  45% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0.85),
+      0 0 18px rgba(54, 220, 255, 0.45);
+  }
+
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0),
+      0 0 18px rgba(54, 220, 255, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #entity-card .entity-card__actions--cued {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(54, 220, 255, 0.85);
+  }
+}
+
 /* In the button row, the lead (Fly to, Follow) is as tall as the others. */
 #entity-card .entity-card__action-row .entity-card__action--primary {
   width: auto;
