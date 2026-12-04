@@ -11,6 +11,7 @@ import {
   PERIMETER_OVERLAY_SOURCE_ID,
   buildFireLabel,
   buildIncidentCard,
+  titleCase,
 } from './cards.js';
 import {
   PERIMETER_LABEL_RANGE_M,
@@ -24,6 +25,7 @@ import {
   isCurrentPublication,
 } from './inciweb.js';
 import { msg, onLocaleChange, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { knownAt } from './records.js';
 export {
@@ -136,6 +138,7 @@ export function createFirePerimetersLayer({
   inciwebSource = null,
   inciwebPublications = null,
   openExternal = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Fire perimeters require a snapshot source');
@@ -442,7 +445,10 @@ export function createFirePerimetersLayer({
       const picked = event.topHit;
       const incidentId = picked ? pickedIncidentId(event.drawHit) : null;
       if (incidentId) {
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
         selectFire(incidentId);
+        openContextCard?.({ layerId: layer.id, id: incidentId });
         return;
       }
       // A pick that belongs to a sibling layer (e.g. an aircraft) is not
@@ -670,6 +676,9 @@ export function createFirePerimetersLayer({
       _stale = false;
     },
 
+    /** Its analyst records are every incident the feed holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     /** Snapshot incident facts at each fire's card anchor for Context, Nearby and search. */
     getAnalystRecords(maxCount = 2000) {
       if (!_draw || !_enabled) return [];
@@ -681,6 +690,8 @@ export function createFirePerimetersLayer({
         // A time after the moment shown is unknown in this snapshot.
         for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
           if (key in facts) facts[key] = knownAt(facts[key], _at);
+        // As the card names it: WFIGS sends it in capitals.
+        if (facts.complexName) facts.complexName = titleCase(facts.complexName);
         result.push({
           id,
           ...facts,
@@ -728,6 +739,21 @@ export function createFirePerimetersLayer({
       };
     },
 
+    /** Select an incident from Context, as a click on it does (no flight: the caller frames it). */
+    pickById(id) {
+      const key = String(id ?? '');
+      if (!_enabled || !_fireById.has(key)) return false;
+      selectFire(key);
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id);
+    },
+    clearSelection(id) {
+      if (!layer.isSelected(id)) return;
+      resetSelection();
+      publishSelectedCard();
+    },
     getStats() {
       return {
         count: _fireById.size,

@@ -182,6 +182,9 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
           parts.sequences.rerender();
         },
 
+        /** World coverage cells, or `{configured: false}` without a server token. */
+        overview: ({ signal } = {}) => source.getOverview({ signal }),
+
         coverageStats: () => parts.coverage.stats(),
         coverageNear: (point, radiusKm, rect, clip) =>
           parts.coverage.linesNear(point, radiusKm, rect, clip),

@@ -1,16 +1,22 @@
 import { installationFeedback } from '../../data/installationFeedback.js';
+import { installationClassLabel, installationTitle } from './classLabel.js';
+import { upperFirst } from '../../data/sentenceCase.js';
 import {
   LAYER_ID,
   DISTANCE_PREFILTER_MARGIN_M,
   ANCHOR_REFRESH_M,
 } from './policy.js';
-import { t } from '../../i18n/index.js';
+import { getLocale, t } from '../../i18n/index.js';
 import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { surfaceDistance } from '../../geo/geodesic.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { cameraOf } from '../../render/rendererOf.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { approximateSurfaceDistanceM } from './model.js';
+
+/** The type the map label shows (BASE, AIRFIELD) as a card reads it: Base. */
+const typeLabel = (klass) =>
+  upperFirst(installationClassLabel(klass).toLocaleLowerCase(getLocale()));
 
 export function createControls({
   state: layerState,
@@ -37,6 +43,20 @@ export function createControls({
       layerState.panel?.invalidate();
     }
   }
+
+  /** The shared row for analyst queries and remembered lists. */
+  const analystRow = (record) => ({
+    id: record.id || record.name,
+    name: record.name || null,
+    class: record.class || null,
+    installationType: typeLabel(record.class),
+    kind: record.kind || null,
+    lat: record.latitude,
+    lon: record.longitude,
+  });
+
+  const detectResult = [];
+  const detectPool = [];
 
   const methods = {
     id: LAYER_ID,
@@ -196,6 +216,7 @@ export function createControls({
       if (!record || record.kind !== 'installation') return null;
       return {
         ...record,
+        installationType: typeLabel(record.class),
         position: fromDegrees(
           record.longitude,
           record.latitude,
@@ -269,6 +290,24 @@ export function createControls({
       return true;
     },
 
+    /** Installations loaded earlier this session, as getAnalystRecords gives them. */
+    getSeenRecords() {
+      if (
+        !layerState.enabled ||
+        !layerState.seen ||
+        layerState.seenRevision !== source.revision
+      )
+        return [];
+      const result = [];
+      for (const record of layerState.seen.values())
+        if (
+          Number.isFinite(record.latitude) &&
+          Number.isFinite(record.longitude)
+        )
+          result.push(analystRow(record));
+      return result;
+    },
+
     /**
      * Snapshot loaded mapped installations as plain JSON-safe records for the analyst
      * query engine. On demand only (once per spoken query); [] while the
@@ -286,16 +325,64 @@ export function createControls({
           !Number.isFinite(record.longitude)
         )
           continue;
-        result.push({
-          id: record.id || record.name,
-          name: record.name || null,
-          class: record.class || null,
-          kind: record.kind || null,
-          lat: record.latitude,
-          lon: record.longitude,
-        });
+        result.push(analystRow(record));
       }
       return result;
+    },
+
+    /**
+     * Detection-overlay seam: exposes visible named installations as pooled
+     * site fixtures (`type: 'SITE'`, `tier: 'site'`) coordinated with
+     * `military-installations` overlay cards so brackets never double-label.
+     * @param {{maxCount?: number}} [options]
+     * @returns {Array<object>}
+     */
+    getDetectableObjects(options = {}) {
+      detectResult.length = 0;
+      if (!layerState.enabled || !parts.namedMarkers?.visit) {
+        return detectResult;
+      }
+      const maxCount = Number.isFinite(options.maxCount)
+        ? Math.max(1, Math.floor(options.maxCount))
+        : 400;
+      parts.namedMarkers.visit((recordId, point) => {
+        if (detectResult.length >= maxCount) return;
+        if (!point?.position || point.show === false) return;
+        const record = layerState.recordById.get(recordId);
+        const shortName = record
+          ? installationTitle(record.name)
+          : String(recordId);
+        const metric = record?.class
+          ? installationClassLabel(record.class)
+          : '';
+        const slot = detectResult.length;
+        let obj = detectPool[slot];
+        if (!obj) {
+          obj = {
+            sourceId: '',
+            position: null,
+            id: '',
+            metric: '',
+            type: 'SITE',
+            tier: 'site',
+            cardSourceId: LAYER_ID,
+            cardEntryId: '',
+            skipLabel: false,
+          };
+          detectPool[slot] = obj;
+        }
+        obj.sourceId = String(recordId);
+        obj.position = point.position;
+        obj.id = shortName;
+        obj.metric = metric;
+        obj.type = 'SITE';
+        obj.tier = 'site';
+        obj.cardSourceId = LAYER_ID;
+        obj.cardEntryId = String(recordId);
+        obj.skipLabel = recordId === layerState.selectedId;
+        detectResult.push(obj);
+      });
+      return detectResult;
     },
 
     getStats() {

@@ -124,8 +124,7 @@ html[dir='rtl']
   :is(
     .cockpit-news-list li *,
     .radio-stations__now-head strong,
-    .radio-stations__name,
-    .cockpit-radio-station
+    .radio-stations__name
   ) {
   unicode-bidi: plaintext;
 }
@@ -152,6 +151,10 @@ html[dir='rtl']
     [data-chip-icon='chevron_right']
   )
   .ui-icon {
+  transform: scaleX(-1);
+}
+
+html[dir='rtl'] .view-context__tile-step .ui-icon {
   transform: scaleX(-1);
 }
 

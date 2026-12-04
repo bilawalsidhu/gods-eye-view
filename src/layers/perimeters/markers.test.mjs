@@ -37,7 +37,8 @@ function withOverlay(read) {
       isOwnedByOtherLayer: () => false,
     },
   });
-  const click = (hit) => onClick(hit);
+  // A still press, as the input dispatcher measures a plain click.
+  const click = (hit) => onClick({ gesture: { travelPx: 0 }, ...hit });
   return {
     ...h,
     published,
@@ -187,4 +188,17 @@ test("a click on a flame marker selects its fire; another layer's does not", asy
   h.click({ topHit: own, drawHit: own });
   assert.equal(h.card()?.id, 'fire-perimeter-card:a');
   h.layer.destroy();
+});
+
+test('pickById selects an incident and replaces the previous selection', async (t) => {
+  const h = withOverlay(() =>
+    snapshot([fireAt('a', -120, 38), fireAt('b', -121, 39)], []),
+  );
+  t.after(() => h.layer.destroy());
+  await h.layer.update();
+  assert.equal(h.layer.pickById('a'), true);
+  assert.equal(h.card()?.id, 'fire-perimeter-card:a');
+  assert.equal(h.layer.pickById('b'), true);
+  assert.equal(h.card()?.id, 'fire-perimeter-card:b');
+  assert.equal(h.layer.pickById('missing'), false);
 });

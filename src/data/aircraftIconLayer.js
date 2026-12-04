@@ -36,10 +36,12 @@ import {
   TRACKED_ICON_PX,
 } from './aircraftIcons.js';
 import { cockpitContactDotImage } from './cockpitContactDot.js';
-import { rotorFrame, rotorTurns } from './rotorFrames.js';
+import { spriteFrame } from './spriteFrames.js';
+import { enginesTurn } from './modelPartDrivers.js';
 import {
   aircraftViewQuadDiameterM,
   aircraftViewRef,
+  HELICOPTER_VIEW,
   registerAircraftViews,
 } from './aircraftViews.js';
 import { cssMetersPerPixel, iconDrawnPx } from './iconTrueSize.js';
@@ -55,6 +57,12 @@ const COCKPIT_DOT_PX = 16;
 const _horizonScratch = new Vec3();
 /** A contact icon's size before its scale, CSS px. */
 const FLEET_ICON_SIZE_PX = 20;
+/**
+ * A contact icon's size, and the pick proxy of one drawn from views: frozen
+ * values every item shares, so a row's look is seen as written at a glance.
+ */
+const FLEET_ICON_SIZE = Object.freeze([FLEET_ICON_SIZE_PX, FLEET_ICON_SIZE_PX]);
+const FLEET_PICK_PROXY = Object.freeze({ size: FLEET_ICON_SIZE });
 /** Fleet glyphs' scale by camera distance: 3× close in, 0.5× at globe range. */
 const NORMAL_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
@@ -84,6 +92,28 @@ const CLASS_SCALE_BY_DISTANCE = Object.freeze({
   vehicle: classScaleCurve(0.9),
   station: classScaleCurve(1.05),
 });
+/** The fleet's scale at globe range unless a layer gives its own. */
+const DEFAULT_FAR_SCALE = 0.5;
+
+/**
+ * The fleet's distance curves with their far end at `farScale`.
+ * @param {number} farScale
+ */
+function fleetScaleCurves(farScale) {
+  const withFar = (curve) => Object.freeze({ ...curve, farValue: farScale });
+  return {
+    normal: withFar(NORMAL_SCALE_BY_DISTANCE),
+    byClass: Object.freeze(
+      Object.fromEntries(
+        Object.entries(CLASS_SCALE_BY_DISTANCE).map(([kind, curve]) => [
+          kind,
+          withFar(curve),
+        ]),
+      ),
+    ),
+  };
+}
+
 const COCKPIT_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
   nearValue: 1.15,
@@ -142,11 +172,13 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
   const pending = new Map();
   const removed = new Set();
   // Ids not drawn whatever their item says: following the clock, the time
-  // drawn is before the contact was there (`setUnseen`).
+  // drawn is before the contact was there (`setUnseen`), or altitude thinning
+  // hid it to preserve visual clarity and frame budget (`setThinned`).
   const unseen = new Set();
-  /** The item as the draw set takes it: hidden while unseen. */
+  const thinned = new Set();
+  /** The item as the draw set takes it: hidden while unseen or thinned. */
   const drawnItem = (item) =>
-    unseen.has(item.id) && item.show !== false
+    (unseen.has(item.id) || thinned.has(item.id)) && item.show !== false
       ? { ...item, show: false }
       : item;
   // The ids the draw set holds.
@@ -203,12 +235,13 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
      * Infinity when planned to hold, -Infinity while never planned.
      */
     expires: (id) => book.expiresAt(id),
-    /** The ids whose motion ran out by `t`, to plan afresh. */
-    due: (t) => book.due(t),
+    /** The non-thinned ids whose motion ran out by `t`, to plan afresh. */
+    due: (t) => book.dueIterable(t, thinned),
     /** Where an id is drawn at `t` (into `result` when given), or null. */
     position: (id, t, result) => book.position(id, t, result),
     course: (id, t) => book.course(id, t),
-    shown: (id) => book.item(id)?.show !== false && !unseen.has(id),
+    shown: (id) =>
+      book.item(id)?.show !== false && !unseen.has(id) && !thinned.has(id),
     focus: (id) => book.focus(id),
     alpha: (id) => book.item(id)?.alpha ?? 1,
     scale: (id) => book.item(id)?.scale ?? 1,
@@ -255,11 +288,29 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     },
     /** Whether an id is kept from being drawn (`setUnseen`). */
     unseen: (id) => unseen.has(id),
+    /**
+     * Hide (true) or restore (false) an id under altitude/density thinning
+     * without disturbing its `show` (model handoff / tracking) or `unseen`
+     * (timeline) flags. Returns true when membership flipped.
+     */
+    setThinned(id, value) {
+      const item = book.item(id);
+      const next = Boolean(value);
+      if (!item || thinned.has(id) === next) return false;
+      if (next) thinned.add(id);
+      else thinned.delete(id);
+      pending.set(id, drawnItem(item));
+      schedule();
+      return true;
+    },
+    /** Whether an id is currently hidden by altitude thinning. */
+    thinned: (id) => thinned.has(id),
     setFocus: (id, factor) => icons.update(id, { focus: factor }),
     remove(id) {
       if (!book.has(id)) return;
       book.remove(id);
       unseen.delete(id);
+      thinned.delete(id);
       pending.delete(id);
       if (sent.has(id)) {
         removed.add(id);
@@ -267,8 +318,9 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
       }
     },
     clear() {
-      for (const id of book.ids()) book.remove(id);
+      book.dispose();
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -277,8 +329,9 @@ export function createContactIcons(drawSet = null, { capabilities } = {}) {
     /** Write what is waiting now. */
     flush,
     dispose() {
-      for (const id of book.ids()) book.remove(id);
+      book.dispose();
       unseen.clear();
+      thinned.clear();
       pending.clear();
       removed.clear();
       sent.clear();
@@ -502,14 +555,24 @@ export function createAircraftIcons({
   afterSettle = () => {},
   onForget = () => {},
   resolveAsset = (url) => url,
+  farScale = DEFAULT_FAR_SCALE,
+  heightShrink = null,
 }) {
   const { focusPassIsNeeded } = services.focus;
+  const resolveFarScale = () => {
+    const v = typeof farScale === 'function' ? farScale() : farScale;
+    return Number.isFinite(v) && v > 0 ? v : DEFAULT_FAR_SCALE;
+  };
+  let activeFarScale = resolveFarScale();
+  let scaleCurves = fleetScaleCurves(activeFarScale);
   const placement = services.placement ?? null;
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
     ? (icao24, wallMs, info, history, out) =>
         placeAircraftAt(placement, icao24, wallMs, info, history, out)
     : null;
+  /** The focus pass's scratch position. */
+  const focusPosition = { x: 0, y: 0, z: 0 };
   // The near-image switch the rows were last written with (CSS px).
   let switchPx = nearImageSwitchPx(1);
   /** Whether the renderer draws icons along their course from the aircraft
@@ -538,6 +601,24 @@ export function createAircraftIcons({
   let sentDelayMs = NaN;
   // The `recede` the set was last sent.
   let sentRecede = null;
+  // The tuning `sentRecede` was made from: with a height shrink, the set's
+  // recede is the tuning with it added.
+  let recedeBase = null;
+  let recedeShrink = null;
+
+  /** The aircraft tuning as this set recedes by, its height shrink added. */
+  function _recedeSpec() {
+    const base = aircraftRecedeSpec();
+    const shrink =
+      typeof heightShrink === 'function' ? heightShrink() : heightShrink;
+    if (!shrink) return base;
+    if (base !== recedeBase || shrink !== recedeShrink || !sentRecede) {
+      recedeBase = base;
+      recedeShrink = shrink;
+      return Object.freeze({ ...base, ...shrink });
+    }
+    return sentRecede;
+  }
   /**
    * From when (display ms) each planned row's motion holds: a row whose
    * motion starts after the time drawn is planned again when the time moves
@@ -579,10 +660,34 @@ export function createAircraftIcons({
   /** The set recedes by the aircraft tuning: sent again when it changes. */
   function _syncRecede() {
     if (!liveSet) return;
-    const recede = aircraftRecedeSpec();
+    const recede = _recedeSpec();
     if (recede === sentRecede) return;
     sentRecede = recede;
     liveSet.setOptions({ recede });
+  }
+
+  /**
+   * Re-apply `scaleByDistance` curves to all live fleet icons when a dynamic
+   * `farScale` tuning hook changes. Single comparison on steady frames.
+   */
+  function _syncFarScale() {
+    const next = resolveFarScale();
+    if (next === activeFarScale) return false;
+    activeFarScale = next;
+    scaleCurves = fleetScaleCurves(activeFarScale);
+    const icons = state._icons;
+    if (!icons || state._cockpitContactMode) return true;
+    const data = state.records?.data;
+    const rendering = parts.rendering;
+    for (const id of icons.idList()) {
+      const info = data?.get(id);
+      const kind = rendering._iconKind(id, info?.klass);
+      const curve = trueSize
+        ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)
+        : scaleCurves.normal;
+      icons.update(id, { scaleByDistance: curve });
+    }
+    return true;
   }
 
   /**
@@ -592,7 +697,10 @@ export function createAircraftIcons({
    * @returns {string} The set's id.
    */
   function _createIcons(viewer) {
-    sentRecede = aircraftRecedeSpec();
+    recedeBase = null;
+    recedeShrink = null;
+    sentRecede = null;
+    sentRecede = _recedeSpec();
     const set = drawOf(viewer).icons({
       id: `${layerId}-icons:${++instances}`,
       horizonCull: true,
@@ -1049,7 +1157,10 @@ export function createAircraftIcons({
         for (const [icao24, from] of planFrom)
           if (from > t) _planIcon(icao24, { rewound: true });
       replannedAt = t;
-      for (const icao24 of state._icons.due(t)) _planIcon(icao24);
+      for (const icao24 of state._icons.due(t)) {
+        if (state._icons.thinned(icao24)) continue;
+        _planIcon(icao24);
+      }
     } finally {
       planView = null;
     }
@@ -1059,32 +1170,71 @@ export function createAircraftIcons({
    * Advance focus de-emphasis for every drawn row (and every row a fleet model
    * draws for, whose alpha reads it), only while a focus target exists or some
    * row is still relaxing back to full emphasis. Each row whose emphasis moved
-   * is written as its item.
+   * is written as its item. The pass covers the whole fleet, so a row at full
+   * emphasis is projected only if it may reach the target on screen.
    */
   function _focusIcons(t, nowMs, target) {
-    if (!focusPassIsNeeded(target, state._iconFocusActive)) return;
+    if (!focusPassIsNeeded(target, state._iconFocusActive, layerId)) return;
+    const spotlightOn = focusPassIsNeeded(null, 0, layerId);
     const {
       advanceSpriteFocus,
+      forgetSpriteFocus,
       focusAlphaNeedsWrite,
+      focusTargetMayReach,
       nearFarScalarValueAtDistance,
       spriteFocusAtRest,
     } = services.focus;
     const icons = state._icons;
     const viewer = state._viewer;
     const query = viewer ? findQuery(viewer) : null;
-    const pose = viewer ? findCamera(viewer)?.pose() : null;
+    const camera = viewer ? findCamera(viewer) : null;
+    const pose = camera?.pose() ?? null;
     const eye = pose?.position ?? null;
-    const viewportHeight =
-      Number(rendererOf(viewer)?.canvas?.clientHeight) || 0;
+    const projection = camera?.matrices?.().projection;
+    const canvas = rendererOf(viewer)?.canvas;
+    const viewportHeight = Number(canvas?.clientHeight) || 0;
+    const viewportWidth = Number(canvas?.clientWidth) || 0;
+    // Whether a row away from the target can be left out by its place on screen
+    // worked out from the pose: not under a spotlight, which dims rows anywhere,
+    // nor where the projection is off-centre or orthographic.
+    const placeable =
+      !spotlightOn &&
+      projection?.[8] === 0 &&
+      projection[9] === 0 &&
+      projection[11] === -1 &&
+      eye != null &&
+      pose.direction != null &&
+      pose.right != null &&
+      pose.up != null &&
+      pose.fovy > 0 &&
+      viewportHeight > 0 &&
+      viewportWidth > 0;
     let active = 0;
     let fading = 0;
     for (const id of icons.ids()) {
-      if (!icons.shown(id) && !state._models.has(id)) continue;
+      if (!icons.shown(id) && !state._models.has(id)) {
+        // A thinned icon dimmed, or starting to dim, stays active while a
+        // target is selected; once deselected it is back at full emphasis.
+        if (
+          icons.thinned(id) &&
+          !target &&
+          !spotlightOn &&
+          (icons.focus(id) < 1 || !spriteFocusAtRest(icons.item(id)?.meta))
+        ) {
+          forgetSpriteFocus?.(icons.item(id)?.meta);
+          if (icons.focus(id) < 1) icons.setFocus(id, 1);
+        }
+        continue;
+      }
       const item = icons.item(id);
       const current = item.focus ?? 1;
-      // Nothing tracked and nothing pending: it stays at full emphasis.
-      if (!target && current === 1 && spriteFocusAtRest(item.meta)) continue;
-      const position = icons.position(id, t);
+      const atRest = current === 1 && spriteFocusAtRest(item.meta);
+      // Nothing tracked, no spotlight, and nothing pending: stays at full emphasis.
+      if (!target && !spotlightOn && atRest) continue;
+      const position = icons.position(id, t, focusPosition);
+      const mpp = cssMetersPerPixel(pose, position, viewportHeight);
+      // Behind the eye it is not on screen, and stays at full emphasis too.
+      if (atRest && placeable && !(mpp > 0)) continue;
       const cameraDistance = eye ? distance(eye, position) : Number.NaN;
       const distanceScale = nearFarScalarValueAtDistance(
         item.scaleByDistance,
@@ -1093,12 +1243,22 @@ export function createAircraftIcons({
       const factor = (item.scale ?? 1) * distanceScale;
       let widthPx = item.size[0] * factor;
       let heightPx = item.size[1] * factor;
-      if (item.trueSizeM > 0 && viewportHeight > 0) {
-        const mpp = cssMetersPerPixel(pose, position, viewportHeight);
-        if (mpp > 0) {
-          widthPx = iconDrawnPx(widthPx, item.trueSizeM, mpp);
-          heightPx = iconDrawnPx(heightPx, item.trueSizeM, mpp);
-        }
+      if (item.trueSizeM > 0 && mpp > 0) {
+        widthPx = iconDrawnPx(widthPx, item.trueSizeM, mpp);
+        heightPx = iconDrawnPx(heightPx, item.trueSizeM, mpp);
+      }
+      if (atRest && placeable) {
+        const { right, up } = pose;
+        const dx = position.x - eye.x;
+        const dy = position.y - eye.y;
+        const dz = position.z - eye.z;
+        const x =
+          viewportWidth / 2 +
+          (dx * right.x + dy * right.y + dz * right.z) / mpp;
+        const y =
+          viewportHeight / 2 - (dx * up.x + dy * up.y + dz * up.z) / mpp;
+        if (!focusTargetMayReach(target, x, y, widthPx * 0.5, heightPx * 0.5))
+          continue;
       }
       const focus = advanceSpriteFocus(item.meta, {
         screenPosition: query?.project(position) ?? null,
@@ -1107,10 +1267,18 @@ export function createAircraftIcons({
         target,
         spriteHalfWidthPx: widthPx * 0.5,
         spriteHalfHeightPx: heightPx * 0.5,
+        layerId,
+        entityId: id,
+        record: state.records?.data?.get(id) ?? null,
       });
       if (focus.active || focus.transitioning) active++;
       if (focus.transitioning) fading++;
-      if (focusAlphaNeedsWrite(current, focus.factor))
+      // The last step back to full emphasis is written however small: a row
+      // left just short of it is never at rest.
+      if (
+        focusAlphaNeedsWrite(current, focus.factor) ||
+        (focus.factor === 1 && current !== 1)
+      )
         icons.setFocus(id, focus.factor);
     }
     state._iconFocusActive = active;
@@ -1139,7 +1307,6 @@ export function createAircraftIcons({
   ) {
     const rendering = parts.rendering;
     const kind = rendering._iconKind(icao24, info?.klass);
-    const size = [FLEET_ICON_SIZE_PX, FLEET_ICON_SIZE_PX];
     const view = views ? aircraftViewRef(kind, frame) : null;
     const trueSizeM = trueSize
       ? aircraftViewQuadDiameterM(kind, rendering._modelSpec?.(info), {
@@ -1150,13 +1317,16 @@ export function createAircraftIcons({
       image: view ?? aircraftIcon(kind, FLEET_ICON_PX, frame),
       imageLod: view
         ? undefined
-        : { near: aircraftIcon(kind, TRACKED_ICON_PX, frame), switchPx },
-      pickProxy: view ? { size } : undefined,
-      size,
+        : Object.freeze({
+            near: aircraftIcon(kind, TRACKED_ICON_PX, frame),
+            switchPx,
+          }),
+      pickProxy: view ? FLEET_PICK_PROXY : undefined,
+      size: FLEET_ICON_SIZE,
       scale: rendering._fleetBillboardScale(icao24),
       scaleByDistance: trueSize
-        ? (CLASS_SCALE_BY_DISTANCE[kind] ?? NORMAL_SCALE_BY_DISTANCE)
-        : NORMAL_SCALE_BY_DISTANCE,
+        ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)
+        : scaleCurves.normal,
       ...(trueSizeM > 0 ? { trueSizeM } : {}),
     };
   }
@@ -1182,14 +1352,19 @@ export function createAircraftIcons({
   }
 
   /**
-   * The rotor frame a contact draws at `nowMs` (`rotorFrames.js`): a
+   * The rotor frame a contact draws at `nowMs` (`spriteFrames.js`): a
    * helicopter's, which holds still on the ground unless it taxis; undefined
    * for every other kind.
    */
   function _rotorFrameOf(icao24, info, nowMs) {
     if (parts.rendering._iconKind(icao24, info?.klass) !== 'helicopter')
       return undefined;
-    return rotorFrame(icao24, nowMs, _rotorState(info));
+    return spriteFrame(
+      HELICOPTER_VIEW,
+      icao24,
+      nowMs,
+      enginesTurn(_rotorState(info)),
+    );
   }
 
   /** What turns a contact's rotor: whether it is grounded, and its speed (m/s). */
@@ -1203,7 +1378,8 @@ export function createAircraftIcons({
 
   /**
    * Turn the rotors of the airborne helicopters in view: each one's images
-   * are written again only when its rotor frame changed (`ROTOR_FPS`, run
+   * are written again only when its rotor frame changed (the helicopter's
+   * `frames.fps` in the sheet's manifest, run
    * from the fleet pass). One out of view, below the horizon, or hidden for
    * its 3D model keeps its frame. The tracked one is drawn by the tracked
    * icon, which is given its new images. With no airborne helicopter drawn
@@ -1218,7 +1394,7 @@ export function createAircraftIcons({
     if (!rotors.size || !icons) return;
     let occluder;
     for (const [id, rotor] of rotors) {
-      const frame = rotorFrame(id, nowMs);
+      const frame = spriteFrame(HELICOPTER_VIEW, id, nowMs, true);
       // Drawn at this frame, or already judged at it: nothing to do.
       if (frame === rotor.drawn || frame === rotor.checked) continue;
       rotor.checked = frame;
@@ -1299,7 +1475,7 @@ export function createAircraftIcons({
     icons.update(icao24, look);
     // An airborne helicopter drawn as its glyph turns its rotor.
     const frame = cockpitDot ? undefined : heliFrame;
-    if (frame === undefined || !rotorTurns(_rotorState(info))) {
+    if (frame === undefined || !enginesTurn(_rotorState(info))) {
       // A tracked helicopter that lands shows the still frame at once.
       if (rotors.delete(icao24) && tracked)
         parts.tracking?._syncTrackedBillboardImage?.();
@@ -1394,6 +1570,7 @@ export function createAircraftIcons({
     _addIcon,
     _forgetContact,
     _iconIds,
+    _syncFarScale,
   };
 }
 

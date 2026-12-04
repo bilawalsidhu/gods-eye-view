@@ -11,6 +11,7 @@ import { subscribePhotoViewers } from '../../../layers/streetLevel/photoViewers.
 import { useStreetLevelPhotoStore } from '../../stores/streetLevelPhoto.js';
 import ContextView from '../ContextView.vue';
 import StreetLevelPhotoViewer from './StreetLevelPhotoViewer.vue';
+import { until } from '../../../testSupport/until.mjs';
 
 const PHOTOS = {
   f: { id: 'f', sequenceId: 's', lon: 1, lat: 2, heading: 0, isPano: false },
@@ -285,13 +286,12 @@ test('a mount overtaken before it is drawn closes, and never shows later', async
   const overtaken = kartaView.mount(host);
   const current = panoramax.mount(host);
   // It settles, rather than wait for a draw that never comes.
-  const outcome = await Promise.race([
-    overtaken.then(
-      () => 'mounted',
-      (error) => error.message,
-    ),
-    new Promise((resolve) => setTimeout(() => resolve('still pending'), 100)),
-  ]);
+  let outcome = 'still pending';
+  overtaken.then(
+    () => (outcome = 'mounted'),
+    (error) => (outcome = error.message),
+  );
+  await until(() => outcome !== 'still pending');
   assert.match(outcome, /viewer was closed/);
   await current;
   await nextTick();

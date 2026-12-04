@@ -582,24 +582,24 @@ test('the field registry is well formed and permanent', () => {
     normal: { ...common, styleParams: null },
     retro: {
       ...common,
-      styleParams: { pixelation: 1, distortion: 0, instability: 0.42 },
+      styleParams: { pixelation: 3.5, distortion: 0, instability: 0.42 },
     },
     surveillance: {
       ...common,
       styleParams: {
-        gain: 0.18,
-        bloom: 0.22,
-        scanlineStr: 0.96,
-        pixelation: 1,
+        gain: 0.24,
+        bloom: 0.16,
+        scanlineStr: 0.65,
+        pixelation: 1.5,
       },
     },
     thermal: {
       ...common,
       styleParams: {
-        sensitivity: 0.85,
-        bloom: 0.2,
+        sensitivity: 0.78,
+        bloom: 0.18,
         mode: 0.33,
-        pixelation: 1,
+        pixelation: 1.25,
         palette: 0,
       },
     },

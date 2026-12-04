@@ -303,6 +303,8 @@ export function createReplay({ state: layerState, parts }) {
 
     parts.selection.stopMissionZoomAnchor();
     stopMissionReplay();
+    // The pad's height may have arrived since the path was built.
+    parts.rendering.liftReplayPath(launchId);
     layerState._focusAfterActiveLookup = false;
     layerState._replayCameraLaunchId = launchId;
     layerState._replayPaused = false;

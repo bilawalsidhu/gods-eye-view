@@ -5,6 +5,12 @@ export const BASE_CABLE_COLOR = '#39d5ff';
 
 export const BASE_LANDING_COLOR = '#8fffd2';
 
+/**
+ * CSS px square a click searches for a cable when none is under the pointer
+ * itself: the lines are thin, so a click beside one still finds it.
+ */
+export const CABLE_CLICK_WINDOW_PX = 9;
+
 export const STEM_TARGET_PX = 66;
 
 export const CABLE_REFERENCE_LABEL_MAX_DISTANCE_M = 9000000;

@@ -8,7 +8,7 @@ import {
   satelliteOwner,
   tleEpochMs,
 } from './classes.js';
-import { ISS_NORAD } from './policy.js';
+import { ISS_COMPANION_COARSE_M, ISS_NORAD } from './policy.js';
 import { trackedStation } from './stationModels.js';
 
 /** The layer id a satellite subject carries through Cockpit events and state. */
@@ -38,10 +38,17 @@ function satelliteIdentity(noradId, sat) {
   const epochMs = tleEpochMs(sat.satrec);
   const identity = Object.freeze({
     satelliteClass,
-    cosparId: sat.satcat?.cosparId || cosparIdFromTleLine1(sat.line1),
+    cosparId:
+      sat.satcat?.cosparId || sat.cosparId || cosparIdFromTleLine1(sat.line1),
+    // The epoch comes from the SGP4 record, so an OMM element set has one
+    // too; the lines exist only for TLE text, and the TLE disclosure needs both.
     tle:
-      sat.line1 && sat.line2 && epochMs !== null
-        ? Object.freeze({ line1: sat.line1, line2: sat.line2, epochMs })
+      epochMs !== null
+        ? Object.freeze({
+            line1: sat.line1 || null,
+            line2: sat.line2 || null,
+            epochMs,
+          })
         : null,
     owner: freezeOwner(
       satelliteOwner({ ucs: sat.ucs, satcat: sat.satcat, satelliteClass }),
@@ -247,7 +254,7 @@ export function createCockpitSubject({ state: layerState, parts }) {
      *   velocityMps: number|null, stale: false,
      *   satelliteClass: 'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris',
      *   cosparId: string|null,
-     *   tle: {line1: string, line2: string, epochMs: number}|null,
+     *   tle: {line1: string|null, line2: string|null, epochMs: number}|null,
      *   owner: {countryCode: string|null, label: string|null}|null,
      *   operator: string|null}|null} Null while the layer is off or nothing
      *   is tracked.
@@ -331,10 +338,11 @@ export function createCockpitSubject({ state: layerState, parts }) {
     },
 
     /**
-     * Where the Cockpit camera sits and looks when the subject is the
-     * station: a view from a point on the ISS model (issMounts.js) in place
-     * of the straight-down picture. The station offers several (from Nauka,
-     * from Zarya, from a docked vehicle), whichever of its entries is ridden.
+     * Where the Cockpit camera sits and looks when the subject is a
+     * station: a view from a point on its model (issMounts.js,
+     * tiangongMounts.js) in place of the straight-down picture. Each station
+     * offers several (on the ISS from Nauka, from Zarya, from a docked
+     * vehicle), whichever of its entries is ridden.
      * @param {string|null} [key] The view asked for; the first on offer when
      *   it is not given or not on offer.
      * @returns {{position: object, direction: object, up: object,
@@ -346,11 +354,44 @@ export function createCockpitSubject({ state: layerState, parts }) {
      */
     getCockpitMount(key = null) {
       if (!_cockpitHeld()) return null;
-      // The station the subject belongs to; a station without views on its
-      // model (Tiangong) answers null, and the Cockpit keeps the nadir picture.
+      // The station the subject belongs to; until its model has loaded it
+      // answers null, and the Cockpit keeps the nadir picture.
       return (
         trackedStation(layerState, parts)?.model?._cockpitMount?.(key) ?? null
       );
+    },
+
+    /**
+     * Entries sharing a ridden station's place, left out of Next and Closest.
+     * Drawn points shortlist candidates within the station model's coarse reach.
+     * Tracking compares both orbits at one instant to confirm a companion.
+     * @returns {Array<number>} Empty outside the Cockpit or off a station.
+     */
+    getCockpitCompanions() {
+      if (!_cockpitHeld()) return [];
+      const station = trackedStation(layerState, parts);
+      if (!station) return [];
+      const ids = new Set(layerState._dockedCompanions);
+      const at = parts.rendering._pointPosition(station.norad);
+      if (at) {
+        ids.add(station.norad);
+        const reachSq = ISS_COMPANION_COARSE_M ** 2;
+        for (const noradId of layerState._points.keys()) {
+          if (noradId === station.norad) continue;
+          const p = parts.rendering._pointPosition(noradId);
+          if (!p) continue;
+          const dx = p.x - at.x;
+          const dy = p.y - at.y;
+          const dz = p.z - at.z;
+          if (
+            dx * dx + dy * dy + dz * dz <= reachSq &&
+            parts.tracking._dockedToStation(noradId) === station.norad
+          )
+            ids.add(noradId);
+        }
+      }
+      ids.delete(layerState._trackedNorad);
+      return [...ids];
     },
 
     /**

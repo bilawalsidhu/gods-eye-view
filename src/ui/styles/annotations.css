@@ -1,24 +1,197 @@
 /* ── Screen-space annotations (src/annotations/screenAnnotationRenderer.js) ── */
-.gev-screen-whiteboard { position: fixed; inset: 0; pointer-events: none; z-index: 90; }
-.gev-screen-whiteboard-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gev-screen-whiteboard {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+  --gev-anno-plate: rgba(4, 12, 16, 0.84);
+  --gev-anno-plate-selected: rgba(5, 18, 24, 0.94);
+  --gev-anno-border: rgba(190, 232, 242, 0.18);
+  --gev-anno-text: rgba(232, 240, 244, 0.96);
+}
+.gev-screen-whiteboard-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
 /* No CSS opacity transition here on purpose: group opacity is driven per-frame in JS
    (the 260ms fade-in via computeAlpha, and the tracked-entity z-order ease). A CSS
    transition fought those per-frame writes and made the tracked-fade opacity oscillate
    (flicker). Fade-OUT keeps its own transition via .gev-anno.gev-out below. */
-.gev-anno-ring { filter: drop-shadow(0 0 6px currentColor); }
-.gev-anno-dot { filter: drop-shadow(0 0 5px rgba(255,255,255,0.6)); }
-.gev-anno-arrow { filter: drop-shadow(0 0 4px currentColor); stroke-linecap: round; }
-.gev-anno-leader { stroke-dasharray: 2 3; }
-.gev-anno-card { fill: rgba(8,18,28,0.78); stroke: rgba(255,255,255,0.14); stroke-width: 1; }
-.gev-anno-text { fill: #eaf6ff; font: 600 13px "JetBrains Mono", ui-monospace, monospace; letter-spacing: 0.02em; }
+.gev-anno-arrow,
+.gev-anno-arrow-casing {
+  stroke-linecap: round;
+}
+.gev-anno-card {
+  fill: var(--gev-anno-plate);
+  stroke: var(--gev-anno-border);
+  stroke-width: 1;
+}
+.gev-anno-callout.is-selected .gev-anno-card {
+  fill: var(--gev-anno-plate-selected);
+  stroke-width: 1.25;
+}
+.gev-anno-text {
+  fill: var(--gev-anno-text);
+  font:
+    600 11px 'JetBrains Mono',
+    'Noto Sans Arabic',
+    'Noto Sans Hebrew',
+    ui-monospace,
+    monospace;
+  letter-spacing: 0.03em;
+}
 /* draw-on: outlined shapes reveal their stroke */
-.gev-draw { stroke-dasharray: 1400; stroke-dashoffset: 1400; }
-.gev-anno.gev-in .gev-draw { transition: stroke-dashoffset 900ms ease-out; stroke-dashoffset: 0; }
+.gev-draw {
+  stroke-dasharray: 1400;
+  stroke-dashoffset: 1400;
+}
+.gev-anno.gev-in .gev-draw {
+  transition: stroke-dashoffset 700ms ease-out;
+  stroke-dashoffset: 0;
+}
 /* opacity-only fade-in: a CSS transform here would override the SVG transform
    attribute used to POSITION the callout and snap it to 0,0. */
-.gev-anno-callout { opacity: 0; }
-.gev-anno.gev-in .gev-anno-callout { animation: gev-pop 320ms ease-out both; }
-.gev-anno.gev-out { opacity: 0 !important; transition: opacity 320ms ease; }
-.gev-pulse { animation: gev-ring-pulse 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-@keyframes gev-ring-pulse { 0%,100% { opacity: 0.9; stroke-width: 2; } 50% { opacity: 0.35; stroke-width: 3.5; } }
-@keyframes gev-pop { from { opacity: 0; } to { opacity: 1; } }
+.gev-anno-callout {
+  opacity: 0;
+}
+.gev-anno.gev-in .gev-anno-callout {
+  animation: gev-pop 240ms ease-out both;
+}
+.gev-anno.gev-out {
+  opacity: 0 !important;
+  transition: opacity 280ms ease;
+}
+@keyframes gev-pop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── Zero-bloat Annotation Status / Clear / Keep / Undo HUD pill ── */
+.gev-anno-hud-bar {
+  position: fixed;
+  left: 50%;
+  /* Sit cleanly above the bottom command dock (56px tall at --omnibar-dock-raised),
+     automatically lifting when the World Timeline or wrapped credits expand. */
+  bottom: calc(
+    var(
+        --omnibar-dock-raised,
+        calc(1rem + var(--credit-line-height, 28px) + 10px + var(--world-timeline-lift, 0px))
+      ) +
+      66px
+  );
+  transform: translateX(-50%);
+  z-index: 155;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 3px;
+  background: var(--gev-anno-plate, rgba(4, 12, 16, 0.84));
+  border: 1px solid var(--gev-anno-border, rgba(190, 232, 242, 0.18));
+  color: var(--gev-anno-text, rgba(232, 240, 244, 0.96));
+  font:
+    600 11px/1 'JetBrains Mono',
+    'Noto Sans Arabic',
+    'Noto Sans Hebrew',
+    ui-monospace,
+    monospace;
+  letter-spacing: 0.03em;
+  pointer-events: auto;
+  user-select: none;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition:
+    opacity 160ms ease,
+    visibility 160ms ease;
+}
+/* Step aside while upward-opening OmniBar search results, Voice/Chat trays,
+   Clean View, Cockpit, or Recording mode own the bottom-center slot. */
+html.omnibar-has-results .gev-anno-hud-bar,
+html.assistant-voice-mode .gev-anno-hud-bar,
+.gev-anno-hud-bar.is-assistant-open,
+body.cockpit-mode .gev-anno-hud-bar,
+body.ui-clean-view .gev-anno-hud-bar,
+body.recording-mode .gev-anno-hud-bar,
+body.scene-playback-mode .gev-anno-hud-bar {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.gev-anno-hud-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gev-anno-hud-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--gev-anno-border, rgba(190, 232, 242, 0.24));
+}
+.gev-anno-hud-div {
+  width: 1px;
+  height: 10px;
+  background: var(--gev-anno-border, rgba(190, 232, 242, 0.18));
+  opacity: 0.7;
+}
+.gev-anno-hud-cue {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+}
+.gev-anno-hud-cue.is-transient {
+  border: 1.4px solid currentColor;
+  background: transparent;
+}
+.gev-anno-hud-cue.is-kept {
+  background: currentColor;
+}
+.gev-anno-hud-label {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gev-anno-hud-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--gev-anno-text, rgba(232, 240, 244, 0.96));
+  opacity: 0.84;
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 2px 5px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.gev-anno-hud-btn:hover,
+.gev-anno-hud-btn:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+.gev-anno-hud-btn.is-primary {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+.gev-anno-hud-btn.is-primary:hover,
+.gev-anno-hud-btn.is-primary:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+}
+.gev-anno-hud-btn.is-danger:hover,
+.gev-anno-hud-btn.is-danger:focus-visible {
+  color: #f87171;
+}

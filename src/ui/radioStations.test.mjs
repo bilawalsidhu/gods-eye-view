@@ -117,6 +117,16 @@ test('Radio city, tag and Context text filters compose across zoom and directory
       (button) => button.textContent.trim() === name,
     );
   assert.deepEqual(keys(), ['news', 'music', 'distant', 'rural', 'unknown']);
+  const cards = useEntityCardStore(pinia);
+  const fold = card.querySelector('.layer-card__toggle');
+  fold.click();
+  await nextTick();
+  assert.deepEqual(keys(), []);
+  assert.equal(cards.inspectorLists.radio.count, 5);
+  assert.deepEqual(cards.inspectorLists.radio.items, []);
+  fold.click();
+  await nextTick();
+  assert.deepEqual(cards.inspectorLists.radio.items.map(({ id }) => id), keys());
   const strips = card.querySelectorAll('.city-filter__strip');
   assert.equal(strips.length, 1);
   const stripChips = () => Array.from(strips[0].querySelectorAll('button'));
@@ -167,6 +177,11 @@ test('Radio city, tag and Context text filters compose across zoom and directory
   );
   contextSearchText.value = 'morning';
   await settle();
+  assert.deepEqual(useEntityCardStore(pinia).inspectorLists.radio, {
+    state: 'ready',
+    count: 1,
+    items: [{ id: 'news' }],
+  });
   assert.deepEqual(keys(), ['news']);
   assert.deepEqual(
     stripChips().map((button) => button.textContent.trim()),
@@ -266,4 +281,60 @@ test('Radio city, tag and Context text filters compose across zoom and directory
   await settle();
   assert.equal(chip('All').getAttribute('aria-pressed'), 'true');
   assert.deepEqual(keys(), ['news', 'music', 'rural', 'unknown']);
+});
+
+test('the assistant hears the stations on the page Inspect shows', async (t) => {
+  const catalog = Array.from({ length: 7 }, (_, at) => ({
+    id: `station-${at}`,
+    name: `Station ${at}`,
+    lat: 30.267,
+    lon: -97.743,
+    countryCode: 'US',
+    tags: ['news'],
+  }));
+  const ui = {
+    source: 'internet',
+    enabled: true,
+    presentationActive: true,
+    acceptedCatalogGeneration: 1,
+    filter: 'all',
+    categories: [{ id: 'all', label: 'All' }],
+  };
+  const module = {
+    getLoadedRadioStations: () => catalog,
+    stationMatchesRadioCategory: () => true,
+    filterRadioStations: (stations) => stations,
+  };
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  const app = createApp({ render: () => h(RadioStations, { module, ui }) }).use(
+    pinia,
+  );
+  const cards = useEntityCardStore(pinia);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+  });
+  app.mount(host);
+  const settle = async () => {
+    await nextTick();
+    await new Promise((resolve) => setImmediate(resolve));
+    await nextTick();
+  };
+  await settle();
+  const card = host.querySelector('[data-list-card=radio]');
+  const keys = () =>
+    [...card.querySelectorAll('[data-list-key]')].map(
+      (row) => row.dataset.listKey,
+    );
+  card.querySelector('[data-list-next]').click();
+  await settle();
+  const shown = keys();
+  assert.ok(shown.length > 0);
+  assert.notEqual(shown[0], 'station-0', 'the second page is shown');
+  assert.equal(cards.inspectorLists.radio.count, 7);
+  assert.deepEqual(
+    cards.inspectorLists.radio.items.map(({ id }) => id),
+    shown.slice(0, 5),
+  );
 });

@@ -6,6 +6,8 @@ import {
 import {
   RAIL_CATEGORY_COLORS,
   RAIL_CATEGORY_LABELS,
+  RAIL_SELECTED_OVERLAY_SOURCE_ID,
+  formatRailRouteLabel,
   normalizeRailCategories,
 } from './policy.js';
 import {
@@ -14,6 +16,7 @@ import {
   aggregateTransitFeedHealth,
   vehicleReportTimeMs,
 } from '../../data/transitPolicy.js';
+import { stableSampleHash } from '../../data/detectionCohort.js';
 
 /**
  * Category toggles, the layer row and the stats the panel reads.
@@ -77,7 +80,97 @@ export function createControls({ state, parts }) {
       .join(' · ');
   }
 
+  const detectResult = [];
+  const detectPool = [];
+
   const methods = {
+    /**
+     * Detection-overlay seam: exposes visible drawn trains as pooled records
+     * (`tier: 'transit_rail'`), keeping selection coordinated with the rail
+     * selected card so it never double-labels.
+     * @param {{maxCount?: number}} [options]
+     * @returns {Array<object>}
+     */
+    getDetectableObjects(options = {}) {
+      detectResult.length = 0;
+      if (!state._enabled || state._trains.size === 0) return detectResult;
+      const total = state._trains.size;
+      const maxCount = Number.isFinite(options.maxCount)
+        ? Math.max(1, Math.floor(options.maxCount))
+        : total;
+      const threshold =
+        maxCount >= total
+          ? 0x100000000
+          : Math.floor((0x100000000 * maxCount) / total);
+      for (const entry of state._trains.values()) {
+        if (entry.key === state._cockpitSubjectKey) continue;
+        if (!parts.rendering.categoryShown(entry)) continue;
+        const marker = entry.marker;
+        if (!marker?.position) continue;
+        if (marker.show === false && entry.modelOwnsVisual !== true) continue;
+        const isSelected = entry.key === state._selectedKey;
+        if (
+          !isSelected &&
+          threshold < 0x100000000 &&
+          stableSampleHash('rail', entry.key) >= threshold
+        ) {
+          continue;
+        }
+        const record = entry.record || {};
+        const rawLabel =
+          (typeof record.label === 'string' && record.label.trim()) ||
+          (typeof record.routeId === 'string' && record.routeId.trim()) ||
+          (typeof record.id === 'string' && record.id.trim()) ||
+          entry.key;
+        if (entry._detRawLabel !== rawLabel) {
+          entry._detRawLabel = rawLabel;
+          entry._detLabel = formatRailRouteLabel(rawLabel);
+        }
+        const displayLabel = entry._detLabel;
+        const speedMps = record.speedMps;
+        const metric =
+          Number.isFinite(speedMps) && speedMps > 0.5
+            ? `${Math.round(speedMps * 3.6)} km/h`
+            : RAIL_CATEGORY_LABELS[entry.category]
+              ? String(RAIL_CATEGORY_LABELS[entry.category]).toUpperCase()
+              : '';
+        const slot = detectResult.length;
+        let obj = detectPool[slot];
+        if (!obj) {
+          obj = {
+            sourceId: '',
+            position: null,
+            id: '',
+            metric: '',
+            type: 'VEH',
+            tier: 'transit_rail',
+            bracketHalfWidth: 11,
+            bracketHalfHeight: 11,
+            skipLabel: false,
+            cardSourceId: RAIL_SELECTED_OVERLAY_SOURCE_ID,
+            cardEntryId: '',
+          };
+          detectPool[slot] = obj;
+        }
+        obj.sourceId = entry.key;
+        obj.position = marker.position;
+        obj.id = displayLabel;
+        obj.metric = metric;
+        obj.type = 'VEH';
+        obj.tier = 'transit_rail';
+        obj.bracketHalfWidth =
+          marker.width > 0 ? Math.ceil(marker.width / 2) + 2 : 11;
+        obj.bracketHalfHeight =
+          marker.height > 0 ? Math.ceil(marker.height / 2) + 2 : 11;
+        obj.skipLabel = isSelected;
+        obj.cardSourceId = RAIL_SELECTED_OVERLAY_SOURCE_ID;
+        obj.cardEntryId = entry.key;
+        detectResult.push(obj);
+        if (detectResult.length >= maxCount) break;
+      }
+      return detectResult;
+    },
+
     /** The category toggles, for share links and restoration. */
     getParams() {
       return { ...state._categories };
