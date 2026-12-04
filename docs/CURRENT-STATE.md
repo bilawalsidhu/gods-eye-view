@@ -4548,7 +4548,11 @@ the landing angles as the opening does. While it flies, the landing loads
 ahead (the camera port's `preloadView`, `src/render/cesium/viewPreload.js`):
 Cesium's flight-destination pass on the photoreal tiles or, on a base map,
 the map (never from the public OpenStreetMap tile server) and terrain tiles
-around the landing, asked at the lowest priority.
+around the landing, asked at the lowest priority. Map tiles fetched through a
+layer's `fetchTile` (keyless Esri) go through Cesium's request scheduler like
+other map tiles, at most 18 at a time per server; a declined tile is asked
+again on a later frame, so tiles the jump flew past do not queue in the
+browser ahead of the landing.
 Nearer places, reduced motion, or a camera or landing at or below the
 ellipsoid keep the renderer's flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own

@@ -336,12 +336,12 @@ export function hookProvider(provider, spec, ctx) {
   }
 
   /**
-   * A scheduled fetch holds a slot on its server. The globe's own requests
-   * start at once while their server has a free slot.
-   * A pre-load or look-ahead can be declined
-   * when the server or scheduler is full. Queued requests start on a later
-   * RequestScheduler.update() with room, or are cancelled. Cancellation
-   * aborts the fetch. Returns undefined when declined.
+   * A scheduled fetch holds a slot on its server, at most 18 per server.
+   * The globe's own requests start at once while their server has a free
+   * slot; a pre-load or look-ahead also waits for room in the scheduler.
+   * Queued requests start on a later RequestScheduler.update() with room, or
+   * are cancelled; cancellation aborts the fetch. Returns undefined when
+   * declined, and the caller asks again on a later frame.
    */
   function scheduled(tile, request) {
     const controller = new AbortController();
