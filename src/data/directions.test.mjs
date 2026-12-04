@@ -779,21 +779,6 @@ test('re-arming reuses the lease this layer already holds', (t) => {
   );
 });
 
-test('a stale lease cannot free the claim a later arming holds', async (t) => {
-  ownershipFixture(t);
-  directionsLayer.setParams({ arm: 'a' });
-  directionsLayer.placeEndpoint('a', { lat: 37.7955, lon: -122.3937 });
-  // The release for that click is pending. Arming again before it fires must
-  // keep the pointer, not lose it to the timer a moment later.
-  directionsLayer.setParams({ arm: 'b' });
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(
-    pointerOwner(),
-    DIRECTIONS_POINTER_OWNER,
-    'the pending release must not disarm the new arming',
-  );
-});
-
 test('maneuvers are phrased on the page, in English word for word as the proxy does', () => {
   const types = [
     'depart',

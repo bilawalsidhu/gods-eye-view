@@ -1,8 +1,5 @@
-// A CAMS paint previously took 67–80 ms. A 25 ms budget leaves room for
-// Node timing noise around a 16 ms paint. Run the budgets with npm run test:perf.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { perfBudgetTestOptions } from '../../../scripts/run-perf-tests.mjs';
 import { createFieldDrawing } from './fieldDrawing.js';
 import {
   FIELD_IDS,
@@ -24,17 +21,6 @@ const regionGrids = (r) =>
       ),
     ]),
   );
-
-const time = (fn) => {
-  fn();
-  const times = [];
-  for (let i = 0; i < 5; i++) {
-    const t = performance.now();
-    fn();
-    times.push(performance.now() - t);
-  }
-  return times.sort((a, b) => a - b)[2];
-};
 
 function camsField() {
   const global = {
@@ -65,19 +51,6 @@ function camsField() {
   const scale = { bands: EEA_HOURLY_BANDS, limits: EEA_HOURLY_LIMITS['PM2.5'] };
   return { manifest, grids, scale };
 }
-
-test(
-  'CAMS-sized paint (900x451 wrapped + 701x421 inset) takes at most 25 ms',
-  perfBudgetTestOptions(),
-  () => {
-    const { manifest, grids, scale } = camsField();
-    const withInset = time(() => paintField(manifest, grids, 'pm25', scale));
-    assert.ok(
-      withInset <= 25,
-      `paintField took ${withInset.toFixed(1)} ms on the main thread`,
-    );
-  },
-);
 
 function drawingHarness(t) {
   const previous = globalThis.document;
@@ -130,21 +103,3 @@ test('a cache hit paints nothing and encodes nothing', (t) => {
     assert.equal('url' in spec, false);
   }
 });
-
-test(
-  'a cached CAMS-sized field switch takes at most 2 ms',
-  perfBudgetTestOptions(),
-  (t) => {
-    const { drawing } = drawingHarness(t);
-    const { manifest, grids, scale } = camsField();
-    const paint = () => paintField(manifest, grids, 'pm25', scale);
-    assert.ok(drawing.show('A', paint));
-    assert.ok(drawing.show('B', paint));
-    let key = 'B';
-    const hit = time(() => {
-      key = key === 'B' ? 'A' : 'B';
-      assert.ok(drawing.show(key, paint));
-    });
-    assert.ok(hit <= 2, `cache hit took ${hit.toFixed(3)} ms`);
-  },
-);

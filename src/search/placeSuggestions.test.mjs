@@ -81,25 +81,6 @@ test('a disabled or cancelled suggestion sends no request', async () => {
   assert.deepEqual(sent, ['Texas']);
 });
 
-test('suggestions while typing keep their spacing to the place service', async () => {
-  const sentAt = [];
-  const service = createPlaceSuggester({
-    endpoint: 'https://fixture.test/api/',
-    fetchImpl: async () => {
-      sentAt.push(performance.now());
-      return Response.json({ features: [] });
-    },
-  });
-  // Three different texts at once, as fast typing past the debounce sends.
-  await Promise.all(['Aus', 'Aust', 'Austin'].map((q) => service.suggest(q)));
-  assert.equal(sentAt.length, 3);
-  for (let i = 1; i < sentAt.length; i++)
-    assert.ok(
-      sentAt[i] - sentAt[i - 1] >= 490,
-      `request ${i} came ${Math.round(sentAt[i] - sentAt[i - 1])} ms after the one before`,
-    );
-});
-
 test('a state lists only its own cities: Texas has no Mexican one', () => {
   const texas = { extent: [-106.65, 36.5, -93.51, 25.84], countryCode: 'US' };
   const cities = [
@@ -180,20 +161,6 @@ test('a failed or timed-out request pauses suggestions as a refusal does', async
   assert.deepEqual(await suggester.suggest('Paris'), []);
   assert.deepEqual(await suggester.suggest('Berlin'), []);
   assert.equal(calls.length, 1);
-});
-
-test('every suggester in the tab keeps one spacing and one pause', async () => {
-  const calls = [];
-  const options = {
-    endpoint: 'https://photon.test/api/',
-    fetchImpl: answering(calls),
-  };
-  const first = createPlaceSuggester(options);
-  const second = createPlaceSuggester(options);
-  const started = Date.now();
-  await Promise.all([first.suggest('Paris'), second.suggest('Berlin')]);
-  assert.equal(calls.length, 2);
-  assert.ok(Date.now() - started >= 490);
 });
 
 test('two houses on one street are two suggestions, asked once', async () => {

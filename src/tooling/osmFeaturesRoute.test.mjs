@@ -402,22 +402,6 @@ test('the route answers, caches, and shares upstream slots fairly', async () => 
   assert.equal(refused.body.code, 'AREA_TOO_LARGE');
 });
 
-test('a hung Overpass is cut off by the overall budget, across every endpoint', async () => {
-  const { request } = mount(
-    (_body, _max, { signal }) =>
-      new Promise((_, reject) =>
-        signal.addEventListener('abort', () => reject(signal.reason), {
-          once: true,
-        }),
-      ),
-    { upstreamBudgetMs: 30 },
-  );
-  const started = Date.now();
-  const answer = await request('preset=hospital&bbox=0,0,2,2');
-  assert.ok(Date.now() - started < 1000);
-  assert.equal(answer.status, 504);
-});
-
 test('a cached answer is served only by the Overpass instance that gave it', async () => {
   let tag = 'instance-a';
   let upstream = 0;

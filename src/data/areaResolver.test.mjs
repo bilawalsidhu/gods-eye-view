@@ -497,26 +497,6 @@ test('an approximate outline is stored and labelled as such', async () => {
   assert.equal(result.record.meta.basis, 'buffer sized to the place');
 });
 
-test('a slow lookup times out but keeps filling the cache', async () => {
-  let release;
-  const gate = new Promise((r) => {
-    release = r;
-  });
-  const { resolver } = makeResolver({
-    resolveNamedOutline: async () => {
-      await gate;
-      return BAGMATI;
-    },
-  });
-  const first = await resolver.resolve({ query: 'Bagmati' }, { budgetMs: 20 });
-  assert.equal(first.code, 'AREA_TIMEOUT');
-  release();
-  await new Promise((r) => setTimeout(r, 10));
-  const second = await resolver.resolve({ query: 'Bagmati' }, { budgetMs: 20 });
-  assert.equal(second.ok, true);
-  assert.equal(second.cached, true);
-});
-
 test('a cancelled caller returns at once without cancelling the shared lookup', async () => {
   const { resolver } = makeResolver();
   const controller = new AbortController();

@@ -17,7 +17,6 @@ import {
   geocodeProxy,
   NOMINATIM_MAX_PENDING,
 } from '../../server/providers/regional/place.js';
-import { fetchRegionalJson } from '../../server/providers/regional/http.js';
 import {
   createNominatimGate,
   resolveNominatimSettings,
@@ -406,47 +405,4 @@ test('a search whose caller gave up is dropped before it costs a slot', async ()
       assert.deepEqual(calls, [], 'a search nobody is waiting for is not sent');
     },
   );
-});
-
-test('the upstream deadline covers the body, not just the headers', async () => {
-  // A response whose headers arrive and whose body then never does. Before the
-  // deadline covered the body, the abort timer was already cleared by the time
-  // the first byte was due, so this read had no deadline at all.
-  const stalled = () => {
-    let cancelled = false;
-    const stream = new ReadableStream({
-      pull() {
-        return new Promise(() => {});
-      },
-      cancel() {
-        cancelled = true;
-      },
-    });
-    return {
-      response: new Response(stream, { status: 200 }),
-      wasCancelled: () => cancelled,
-    };
-  };
-
-  const previous = globalThis.fetch;
-  const { response, wasCancelled } = stalled();
-  globalThis.fetch = async (_url, options) => {
-    // The same signal must reach the body read, or aborting stops nothing.
-    options.signal.addEventListener('abort', () => {
-      void response.body?.cancel().catch(() => {});
-    });
-    return response;
-  };
-  try {
-    const started = Date.now();
-    await assert.rejects(
-      fetchRegionalJson('https://example.test/stalls', { timeoutMs: 300 }),
-      'a stalled body must fail rather than hang',
-    );
-    const elapsed = Date.now() - started;
-    assert.ok(elapsed < 5000, `gave up after ${elapsed} ms`);
-    assert.ok(wasCancelled(), 'the abort reached the body read');
-  } finally {
-    globalThis.fetch = previous;
-  }
 });

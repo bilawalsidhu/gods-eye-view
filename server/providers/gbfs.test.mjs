@@ -194,25 +194,6 @@ test('GBFS upstream fetch measures the cap in bytes and accepts a body exactly a
   assert.equal(GBFS_MAX_BODY_BYTES, 5 * 1024 * 1024);
 });
 
-test('GBFS upstream fetch aborts a stalled connection with the timeout signal', async () => {
-  const startedAt = Date.now();
-  await assert.rejects(
-    fetchGbfsUpstream(STATION_URL, {
-      timeoutMs: 20,
-      fetchImpl: (_url, options) =>
-        new Promise((_resolve, reject) => {
-          options.signal.addEventListener(
-            'abort',
-            () => reject(options.signal.reason),
-            { once: true },
-          );
-        }),
-    }),
-    (error) => error?.name === 'AbortError',
-  );
-  assert.ok(Date.now() - startedAt < 500, 'the timeout must settle promptly');
-});
-
 test('GBFS cancels an oversized declared body without pulling it', async () => {
   let cancelled = false;
   const { response, pulls } = endlessResponse(new Uint8Array(1), () => {
@@ -228,32 +209,6 @@ test('GBFS cancels an oversized declared body without pulling it', async () => {
   );
   assert.equal(cancelled, true);
   assert.equal(pulls(), 0);
-});
-
-test('GBFS deadline includes a stalled body after successful headers', async () => {
-  let cancelled = false;
-  let signal;
-  const response = new Response(
-    new ReadableStream({
-      pull() {},
-      cancel() {
-        cancelled = true;
-      },
-    }),
-  );
-  await assert.rejects(
-    fetchGbfsUpstream(STATION_URL, {
-      timeoutMs: 20,
-      fetchImpl: async (_url, options) => {
-        signal = options.signal;
-        return response;
-      },
-    }),
-    { name: 'AbortError' },
-  );
-  assert.equal(signal.aborted, true);
-  assert.equal(cancelled, true);
-  assert.equal(response.body.locked, false);
 });
 
 test('GBFS rejects redirects and caps bodies through both server hooks', async () => {

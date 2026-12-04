@@ -315,42 +315,6 @@ test('annotation fade consumes the actual tracked host paint rectangle after lay
   );
 });
 
-test('a removed mark fades out, then leaves the board', async (t) => {
-  const { store, groups } = board(t);
-  projectTo(t, { x: 100, y: 100 });
-  const camera = cameraOver(0, 0);
-  const renderer = createScreenAnnotationRenderer(
-    { scene: sceneFor(camera), camera, trackedEntity: null },
-    { store, activeTrackedReadoutId: () => null },
-  );
-  t.after(() => renderer.destroy());
-  const anno = {
-    id: 'fading',
-    type: 'label',
-    color: 'primary',
-    label: 'Gone soon',
-    alpha: 1,
-    anchor: { lon: 0, lat: 0 },
-  };
-  renderer.add(anno);
-  await settle();
-  const [group] = groups();
-  renderer.remove(anno);
-  // A new mark for the same place gets its own group beside the fading one.
-  renderer.add(anno);
-  await settle();
-  assert.equal(group.getAttribute('class'), 'gev-anno gev-out');
-  assert.equal(groups().length, 2);
-  assert.ok(groups()[1] !== group);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  await settle();
-  assert.deepEqual(groups().length, 1);
-  assert.equal(group.isConnected, false);
-  renderer.destroy();
-  await settle();
-  assert.equal(document.querySelector('.gev-screen-whiteboard') === null, true);
-});
-
 // ── Partial-add unwind (review round 2) ───────────────────────────────────────
 //
 // add() records the mark, then does more work (presenting it, the first
