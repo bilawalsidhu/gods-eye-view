@@ -1,0 +1,63 @@
+name: iOS requeue
+
+# GitHub-hosted macOS arm64 runners run out of capacity in bursts. When that
+# happens, a job on `macos-15` waits with no runner assigned and is cancelled
+# about fifteen minutes later, with `runner_name` empty and no step executed —
+# the run looks red although nothing in the repository failed. The annotations
+# say it outright: "The job was not acquired by Runner of type hosted even
+# after multiple attempts".
+#
+# This workflow retries exactly that case, and nothing else: the script checks
+# that the `Compile the iOS shell` job was cancelled, that it never had a
+# runner, and that no step ran. A job that failed or was cancelled after it
+# started keeps its failure, because its logs are the evidence someone needs.
+# Each run is retried at most twice, so a saturated pool cannot loop forever.
+#
+# Rerunning is safe because nothing ran: no IPA was published, no cache was
+# written, no artifact was uploaded. The run's attempt number rises, and the
+# script stops at `MAX_ATTEMPTS`. Only runs from the last few hours are
+# considered, and one pass retries a handful at most, so a long outage does not
+# turn into a burst of builds.
+#
+# Manual dispatch has a dry run that lists what would be requeued and changes
+# nothing, which is also how the selection is checked after a schedule.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: List what would be requeued without rerunning anything
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ios-requeue
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    name: Requeue starved iOS jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the requeue script
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: scripts/ios-requeue.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Requeue starved runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$GITHUB_REPOSITORY")
+          if [ "${DRY_RUN:-}" = "true" ]; then args+=(--dry-run); fi
+          node scripts/ios-requeue.mjs "${args[@]}"
