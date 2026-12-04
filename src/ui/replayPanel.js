@@ -1,4 +1,9 @@
+import { h } from 'vue';
 import { msg, t, tn, translateKnown } from '../i18n/index.js';
+import { kitElement } from './kit/mountKit.js';
+import UiButton from './kit/UiButton.vue';
+import UiCheckbox from './kit/UiCheckbox.vue';
+import UiInput from './kit/UiInput.vue';
 import { createBackupBlock } from './replayBackup.js';
 import { createViewsBlock } from './replayViews.js';
 import { aircraftEmergency } from '../data/aircraftEmergency.js';
@@ -82,11 +87,12 @@ export function createReplayPanel({ container, controller } = {}) {
   const status = document.createElement('div');
   status.className = 'weather-observed-scope';
   const makeChip = (parent, label, title, onClick) => {
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.className = 'data-toggle-chip';
+    const node = kitElement(UiButton, {
+      type: 'button',
+      class: 'data-toggle-chip',
+      title,
+    });
     node.textContent = label;
-    node.title = title;
     node.addEventListener('click', onClick);
     parent.appendChild(node);
     return node;
@@ -128,11 +134,12 @@ export function createReplayPanel({ container, controller } = {}) {
     () => controller.region(),
   );
   const makeInput = (parent, type, label) => {
-    const node = document.createElement('input');
-    node.type = type;
-    node.className = 'replay-input';
-    node.setAttribute('aria-label', label);
-    node.title = label;
+    const node = kitElement(UiInput, {
+      type,
+      class: 'replay-input',
+      'aria-label': label,
+      title: label,
+    });
     parent.appendChild(node);
     return node;
   };
@@ -246,26 +253,29 @@ export function createReplayPanel({ container, controller } = {}) {
   );
   const driveRow = document.createElement('div');
   driveRow.className = 'replay-chips';
-  const copyBox = document.createElement('input');
-  copyBox.type = 'checkbox';
-  copyBox.checked = true;
-  const deleteBox = document.createElement('input');
-  deleteBox.type = 'checkbox';
-  const check = (box, label) => {
-    const wrap = document.createElement('label');
-    wrap.className = 'replay-check';
-    const text = document.createElement('span');
-    text.textContent = label;
-    wrap.append(box, text);
-    return wrap;
+  // The kit checkbox is its own label; its input is the box we read.
+  const check = (checked, label) => {
+    const wrap = kitElement(
+      UiCheckbox,
+      { modelValue: checked, class: 'replay-check' },
+      { default: () => h('span', label) },
+    );
+    return { wrap, box: wrap.querySelector('input') };
   };
+  const copyCheck = check(true, t('Copy the history so far to the new place'));
+  const deleteCheck = check(
+    false,
+    t('Delete the old copy afterwards to free space here'),
+  );
+  const copyBox = copyCheck.box;
+  const deleteBox = deleteCheck.box;
   const whereNote = document.createElement('div');
   whereNote.className = 'replay-alerts';
   locationBlock.replaceChildren(
     field(t('Save recordings in (full folder path)'), folderIn),
     driveRow,
-    check(copyBox, t('Copy the history so far to the new place')),
-    check(deleteBox, t('Delete the old copy afterwards to free space here')),
+    copyCheck.wrap,
+    deleteCheck.wrap,
     whereNote,
   );
   folderIn.addEventListener('input', () => {

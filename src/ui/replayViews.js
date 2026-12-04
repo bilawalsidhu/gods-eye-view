@@ -5,6 +5,8 @@
  * (or remove it) later. Views live with the recorded history.
  */
 import { msg, t } from '../i18n/index.js';
+import { kitElement } from './kit/mountKit.js';
+import UiSelect from './kit/UiSelect.js';
 
 const COULD_NOT_SAVE = msg('Could not save the view');
 const COULD_NOT_OPEN = msg('Could not open the view');
@@ -23,9 +25,10 @@ export function createViewsBlock({ controller, makeChip, makeInput }) {
   label.textContent = t('Saved views');
   const nameIn = makeInput(element, 'text', t('Name for this view'));
   nameIn.maxLength = 60;
-  const choose = document.createElement('select');
-  choose.className = 'ui-input';
-  choose.setAttribute('aria-label', t('Saved views'));
+  const choose = kitElement(UiSelect, {
+    class: 'ui-input',
+    'aria-label': t('Saved views'),
+  });
   const row = document.createElement('div');
   row.className = 'replay-chips';
   const note = document.createElement('div');

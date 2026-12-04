@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
 import { formatUtcDayMonth, t } from '../../i18n/index.js';
 import { utcClock } from './utcClock.js';
+import UiButton from '../kit/UiButton.vue';
 import UiSlider from '../kit/UiSlider.js';
 
 // Stable native transport with local preview and a coalesced 150 ms drag
@@ -124,13 +125,12 @@ const act = (fn) => {
   <section class="rail-timeline"
     ><div v-if="heading" class="panel-title">{{ t('Observed history') }}</div
     ><div class="rail-timeline-track"
-      ><button
-        type="button"
+      ><UiButton
         class="data-toggle-chip"
         :title="t('Earlier observation')"
         :disabled="disabled || state.index <= 0"
         @click="act(() => onStep(-1))"
-        >‹</button
+        >‹</UiButton
       ><UiSlider
         :class="sliderClassName || undefined"
         min="0"
@@ -144,34 +144,33 @@ const act = (fn) => {
         @change="change"
         @pointercancel="reset"
         @blur="blur"
-      /><button
-        type="button"
+      /><UiButton
         class="data-toggle-chip"
         :title="t('Later observation')"
         :disabled="disabled || state.index >= state.ticks.length - 1"
         @click="act(() => onStep(1))"
-        >›</button
+        >›</UiButton
       ><div class="rail-timeline-endpoints"
         ><span>{{ utcClock(shown.ticks[0]) }}</span
         ><span>{{ utcClock(shown.ticks.at(-1)) }}</span></div
       ></div
     ><div class="rail-timeline-controls"
-      ><button
-        type="button"
-        :class="`data-toggle-chip${latestActive ? ' active' : ''}`"
+      ><UiButton
+        class="data-toggle-chip"
+        :pressed="latestActive"
+        pressed-class="active"
         :title="t('Newest frame per product')"
         :disabled="disabled"
-        :aria-pressed="String(latestActive)"
         @click="act(onLatest)"
-        >{{ t('Latest') }}</button
-      ><button
-        type="button"
-        :class="`data-toggle-chip${playing ? ' active' : ''}`"
+        >{{ t('Latest') }}</UiButton
+      ><UiButton
+        class="data-toggle-chip"
+        :pressed="playing"
+        pressed-class="active"
         :title="t('Replay observed history')"
         :disabled="disabled"
-        :aria-pressed="String(playing)"
         @click="act(onPlay)"
-        >{{ playing ? t('Pause') : t('Play') }}</button
+        >{{ playing ? t('Pause') : t('Play') }}</UiButton
       ><span class="rail-timeline-readout">{{ shown.readout }}</span></div
     ></section
   >

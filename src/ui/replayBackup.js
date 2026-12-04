@@ -6,6 +6,8 @@
  * history, so the block says where it stayed.
  */
 import { msg, t } from '../i18n/index.js';
+import { kitElement } from './kit/mountKit.js';
+import UiSelect from './kit/UiSelect.js';
 import { formatBytes } from '../replay/model.js';
 
 const COULD_NOT_BACK_UP = msg('Could not back up');
@@ -27,9 +29,10 @@ export function createBackupBlock({
   const label = document.createElement('div');
   label.className = 'replay-alerts';
   label.textContent = t('Backup and restore');
-  const choose = document.createElement('select');
-  choose.className = 'ui-input';
-  choose.setAttribute('aria-label', t('Backups'));
+  const choose = kitElement(UiSelect, {
+    class: 'ui-input',
+    'aria-label': t('Backups'),
+  });
   const row = document.createElement('div');
   row.className = 'replay-chips';
   const note = document.createElement('div');
