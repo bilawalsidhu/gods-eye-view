@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { splitFetch, manualTimers, response, settle } from './testDoubles.mjs';
 import { createRecentImagerySource, dataPresent } from './source.js';
 import { gibsTemplate } from './model.js';
+import { CMR_PAGE_SIZE } from './catalog.js';
 
 test('imagery source routes catalog, thumbnails and tiles through supplied adapters', async () => {
   const controller = new AbortController();
@@ -370,6 +371,37 @@ test('S2 granules become candidates with coverage', async () => {
   assert.equal(s2.length, 1);
   assert.equal(s2[0].day, '2026-11-29');
   assert.equal(s2[0].coverage, 'full');
+});
+
+test('search passes maxRecords to the NASA catalogs, so one page per collection is read', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(String(url));
+    return new Response(
+      JSON.stringify({
+        hits: 10 * CMR_PAGE_SIZE,
+        items: Array(CMR_PAGE_SIZE).fill({}),
+      }),
+      { headers: { 'CMR-Search-After': 'next' } },
+    );
+  };
+  const source = createRecentImagerySource({ fetchImpl });
+  const query = {
+    box: { west: 0, east: 1, south: 0, north: 1 },
+    now: '2026-10-01T12:00:00Z',
+    days: 1,
+    s2: false,
+  };
+  const found = await source.search({ ...query, maxRecords: CMR_PAGE_SIZE });
+  assert.equal(urls.length, 2, 'one CMR page per HLS collection');
+  assert.equal(found.truncated, true);
+  urls.length = 0;
+  await source.search({ ...query, maxRecords: 2 * CMR_PAGE_SIZE });
+  assert.equal(
+    urls.length,
+    4,
+    'the cap, not a fixed page count, ends the walk',
+  );
 });
 
 test('over 200 km no STAC request is made', async () => {

@@ -112,9 +112,9 @@ function withHalves(response, { presentBoxes, emptyBoxes }) {
 
 /**
  * NASA and Earth Search imagery acquisition; transport and URL builders are replaceable.
- * searchHls(query) forwards the whole query, { box, days, now, signal, maxRecords }.
- * Host sources must honour maxRecords (the maximum per collection) so Context's
- * background read can stop after one CMR page per collection.
+ * search(query) passes maxRecords to the NASA catalogs. Host sources must
+ * honour maxRecords (the maximum per collection) so Context's background read
+ * can stop after one CMR page per collection.
  * Thumbnail responses must expose Data-Present: true for image admission, or
  * false for confirmed empty coverage, including injected getThumbnail sources.
  * acquire() registers a consumer and returns its release. The worker this source
@@ -172,6 +172,7 @@ export function createRecentImagerySource({
       signal,
       s2: wantS2 = true,
       nasa: wantNasa = true,
+      maxRecords,
       onEarly,
     } = {}) {
       const validated = validateBox(box);
@@ -205,7 +206,7 @@ export function createRecentImagerySource({
       };
       s2?.then(settled, settled);
       const found = searchNasa
-        ? await searchHls({ box, days, now, signal, fetchImpl })
+        ? await searchHls({ box, days, now, signal, fetchImpl, maxRecords })
         : { candidates: [], truncated: false, errors: [] };
       if (!s2) return found;
       signal?.throwIfAborted();

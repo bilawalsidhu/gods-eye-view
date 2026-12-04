@@ -1345,11 +1345,13 @@ export function createRecentImageryLayer({
     async readClearDays(box, { signal } = {}) {
       const result = validateBox(box);
       if (!result.ok) return null;
-      const found = await catalog.searchHls({
+      const found = await search({
         box: result.box,
         days: CATALOG_DAYS,
         now: now(),
         signal,
+        s2: false,
+        nasa: true,
         maxRecords: CMR_PAGE_SIZE,
       });
       signal?.throwIfAborted();
