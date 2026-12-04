@@ -44,7 +44,22 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
     if (!batched.size) return;
     const list = [...batched.values()];
     batched.clear();
-    drawSet?.upsert(list);
+    try {
+      drawSet?.upsert(list);
+    } catch (error) {
+      // The set refused the write whole: each item is written alone, as
+      // unbatched, so only those refused are not drawn (the first refusal
+      // goes on).
+      if (list.length === 1) throw error;
+      let refused = null;
+      for (const item of list)
+        try {
+          drawSet.upsert([item]);
+        } catch (itemError) {
+          refused ??= itemError;
+        }
+      if (refused) throw refused;
+    }
   }
   // Reusable scan state + non-shrinking iterable view so `dueIterable()` scans
   // `expiries` via `Map.prototype.forEach` with zero `[id, at]` tuple,
@@ -166,13 +181,22 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
     batch(fn, arg) {
       if (batches === 0) pending = batched;
       batches += 1;
+      let threw = true;
       try {
-        return fn(arg);
+        const result = fn(arg);
+        threw = false;
+        return result;
       } finally {
         batches -= 1;
         if (batches === 0 && pending) {
           pending = null;
-          flushBatch();
+          if (!threw) flushBatch();
+          else
+            try {
+              flushBatch();
+            } catch {
+              // `fn`'s own error is the one that goes on.
+            }
         }
       }
     },

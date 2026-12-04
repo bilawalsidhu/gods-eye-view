@@ -157,6 +157,11 @@ function motionOf(item) {
 /** Whether two `motionOf`s write the same segment. */
 const sameMotion = (a, b) => Boolean(a) && sameValue(a, b);
 
+/** Whether a value is an array or a typed array, read by value. */
+const listLike = (value) =>
+  Array.isArray(value) ||
+  (ArrayBuffer.isView(value) && !(value instanceof DataView));
+
 /** Whether a value is a plain object (not an array, a blob, a canvas). */
 function plainObject(value) {
   const proto = Object.getPrototypeOf(value);
@@ -176,12 +181,12 @@ function sameValue(a, b) {
     typeof b !== 'object'
   )
     return false;
-  if (Array.isArray(a)) {
-    if (!Array.isArray(b) || a.length !== b.length) return false;
+  if (listLike(a)) {
+    if (!listLike(b) || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false;
     return true;
   }
-  if (Array.isArray(b) || !plainObject(a) || !plainObject(b)) return false;
+  if (listLike(b) || !plainObject(a) || !plainObject(b)) return false;
   let keys = 0;
   for (const key in a) {
     if (!Object.hasOwn(b, key) || !sameValue(a[key], b[key])) return false;
@@ -198,6 +203,8 @@ function sameValue(a, b) {
  */
 function copyValue(value) {
   if (value === null || typeof value !== 'object') return value;
+  if (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return value.slice();
   const array = Array.isArray(value);
   if (!array && !plainObject(value)) return value;
   if (frozenThrough(value)) return value;
