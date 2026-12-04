@@ -70,10 +70,14 @@ test('Planespotters is credited with a plain followable link', () => {
   assert.doesNotMatch(credit.html, /nofollow/);
 });
 
-test('Open Vessel Photos is credited with a plain followable link', () => {
-  const credit = DATA_CREDITS.find((entry) => entry.key === 'openvesselphotos');
-  assert.ok(credit, 'the selected vessel photos come from Open Vessel Photos');
-  assert.match(credit.html, /href="https:\/\/openvesselphotos\.org"/);
+test('Wikimedia Commons and Wikidata are credited with plain followable links', () => {
+  const credit = DATA_CREDITS.find(
+    (entry) => entry.key === 'wikimedia-commons',
+  );
+  assert.ok(credit, 'the selected vessel photos come from Wikimedia Commons');
+  assert.match(credit.html, /href="https:\/\/commons\.wikimedia\.org"/);
+  assert.match(credit.html, /href="https:\/\/www\.wikidata\.org"/);
+  assert.match(credit.html, /credited beside it/);
   assert.doesNotMatch(credit.html, /nofollow/);
 });
 

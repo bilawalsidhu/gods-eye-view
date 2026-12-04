@@ -1393,33 +1393,54 @@ export function aircraftInsights(record, { nowMs = Date.now() } = {}) {
   return out;
 }
 
+/** The photo lookup states a card shows without a photo. */
+const NO_PHOTO_STATUSES = new Set(['pending', 'missing']);
+
 /**
- * The item's photo, once its layer has looked one up: the tracked airliner's
- * Planespotters photo, or the selected vessel's Open Vessel Photos photo.
- * @returns {{src: string, link: string, photographer: string,
- *   licence: string}|null}
+ * The item's photo, once its layer has looked one up (an aircraft's
+ * Planespotters photo, a vessel's Wikimedia Commons photo), and where that
+ * lookup stands: 'pending', 'found' or 'missing'. The status is null when
+ * the item's layer looks up no photo for it (or has not asked yet).
+ * @returns {{photo: {src: string, link: string, photographer: string,
+ *   licence: string}|null, photoStatus: ?string}}
  */
 function cardPhoto(dataManager, layerId, record) {
   let photo = null;
+  let status = null;
   try {
     const layer = dataManager?.layers?.get?.(layerId)?.module;
-    if (layerId === 'ais-live-vessels')
-      photo = layer?.getVesselPhoto?.(text(record?.vesselId));
-    else if (layerId === 'flights') {
-      // Looked up only for the plane the layer tracks.
-      const tracked = layer?.getTrackedSubject?.();
-      if (tracked && text(tracked.id) === text(record?.icao24))
-        photo = tracked.photo;
+    if (layerId === 'ais-live-vessels') {
+      const id = text(record?.vesselId);
+      photo = layer?.getVesselPhoto?.(id);
+      status = layer?.getVesselPhotoStatus?.(id) ?? null;
+    } else if (layerId === 'flights') {
+      const icao24 = text(record?.icao24);
+      if (typeof layer?.getAircraftPhoto === 'function') {
+        photo = layer.getAircraftPhoto(icao24);
+        status = layer.getAircraftPhotoStatus?.(icao24) ?? null;
+      } else {
+        // A layer that keeps only the tracked plane's photo.
+        const tracked = layer?.getTrackedSubject?.();
+        if (tracked && text(tracked.id) === icao24) photo = tracked.photo;
+      }
     }
   } catch {
     photo = null;
+    status = null;
   }
-  if (!text(photo?.src)) return null;
+  if (!text(photo?.src))
+    return {
+      photo: null,
+      photoStatus: NO_PHOTO_STATUSES.has(status) ? status : null,
+    };
   return {
-    src: text(photo.src),
-    link: text(photo.link),
-    photographer: text(photo.photographer),
-    licence: text(photo.licence),
+    photo: {
+      src: text(photo.src),
+      link: text(photo.link),
+      photographer: text(photo.photographer),
+      licence: text(photo.licence),
+    },
+    photoStatus: 'found',
   };
 }
 
@@ -1637,7 +1658,9 @@ export function describeEntity(
     // What picks the fleet model the globe draws it with, for any item
     // drawn as one (aircraft, vessels, transit and rail); null otherwise.
     modelSubject: modelSubject(layerId, kind.kind, record),
-    photo: cardPhoto(dataManager, layerId, record),
+    // The item's photo, and where its lookup stands ('pending', 'found',
+    // 'missing'; null when its layer looks up none).
+    ...cardPhoto(dataManager, layerId, record),
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
     reading: cardReading(dataManager, layerId, record),

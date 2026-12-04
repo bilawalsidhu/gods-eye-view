@@ -1,22 +1,18 @@
 // src/layers/vessels/photos.test.mjs — a selected vessel's photo is asked for
-// once per MMSI; a miss is final and a failure is retried only after a pause.
+// once per vessel by its IMO and MMSI; its status reads pending, found or
+// missing; a miss is final and a failure is retried only after a pause.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhotos } from './photos.js';
 
-const ANSWER = Object.freeze({
-  mmsi: '366999709',
-  photos: [
-    {
-      urls: {
-        mmsi: 'https://openvesselphotos.org/v1/mmsi/366999709/photos/1.jpg',
-      },
-      credit: 'Gordon Leggett',
-      licenceName: 'CC BY 4.0',
-      width: 1600,
-      height: 1200,
-    },
-  ],
+const PHOTO = Object.freeze({
+  found: true,
+  src: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Ship.jpg/800px-Ship.jpg',
+  width: 800,
+  height: 600,
+  photographer: 'A. Sea',
+  licence: 'CC BY-SA 4.0',
+  link: 'https://commons.wikimedia.org/wiki/File:Ship.jpg',
 });
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -34,54 +30,132 @@ function fixture(answer) {
   return { photos, asked };
 }
 
-test('a selected vessel is asked once and shows its checked photo', async () => {
-  const { photos, asked } = fixture(() => ANSWER);
-  const record = { id: 'v1', mmsi: '366999709' };
+test('a selected vessel is asked once by its ids and shows its checked photo', async () => {
+  const { photos, asked } = fixture(() => PHOTO);
+  const record = { id: 'v1', mmsi: '366999709', imo: '9811000' };
+  assert.equal(photos.vesselPhotoStatus(record), null, 'not asked yet');
   photos.requestVesselPhoto(record);
+  assert.equal(photos.vesselPhotoStatus(record), 'pending');
   photos.requestVesselPhoto(record);
   await settle();
   photos.requestVesselPhoto(record);
-  assert.deepEqual(asked, [{ kind: 'photo', id: '366999709' }]);
-  assert.deepEqual(photos.vesselPhoto(record), {
-    src: 'https://openvesselphotos.org/v1/mmsi/366999709/photos/1.jpg?size=800',
-    width: 800,
-    height: 600,
-    photographer: 'Gordon Leggett',
-    licence: 'CC BY 4.0',
-    link: 'https://openvesselphotos.org/vessels/mmsi/366999709',
-  });
+  assert.deepEqual(asked, [
+    {
+      kind: 'photo',
+      id: '366999709',
+      mmsi: '366999709',
+      imo: '9811000',
+      vesselId: 'v1',
+    },
+  ]);
+  assert.equal(photos.vesselPhotoStatus(record), 'found');
+  const { found: _found, ...shown } = PHOTO;
+  assert.deepEqual(photos.vesselPhoto(record), shown);
 });
 
-test('a vessel without a valid MMSI, or a source without lookups, is never asked', async () => {
-  const { photos, asked } = fixture(() => ANSWER);
-  photos.requestVesselPhoto({ id: 'v1', mmsi: '' });
-  photos.requestVesselPhoto({ id: 'v2', mmsi: '12345' });
+test('photos are kept per vessel, not per MMSI', async () => {
+  const { photos, asked } = fixture(({ vesselId }) =>
+    vesselId === 'v1' ? PHOTO : { found: false },
+  );
+  const first = { id: 'v1', mmsi: '366999709', imo: '' };
+  const second = { id: 'v2', mmsi: '366999709', imo: '9811000' };
+  photos.requestVesselPhoto(first);
+  photos.requestVesselPhoto(second);
+  await settle();
+  assert.equal(asked.length, 2);
+  assert.equal(photos.vesselPhoto(first).src, PHOTO.src);
+  assert.equal(photos.vesselPhoto(second), null);
+  assert.equal(photos.vesselPhotoStatus(second), 'missing');
+});
+
+test('a vessel known by its IMO alone is asked with an empty MMSI', async () => {
+  const { photos, asked } = fixture(() => PHOTO);
+  photos.requestVesselPhoto({ id: 'v1', mmsi: '', imo: '9811000' });
+  await settle();
+  assert.deepEqual(asked, [
+    { kind: 'photo', id: '', mmsi: '', imo: '9811000', vesselId: 'v1' },
+  ]);
+});
+
+test('a vessel without a valid IMO or MMSI is never asked and reads missing', async () => {
+  const { photos, asked } = fixture(() => PHOTO);
+  const records = [
+    { id: 'v1', mmsi: '' },
+    { id: 'v2', mmsi: '12345', imo: '12' },
+  ];
+  for (const record of records) photos.requestVesselPhoto(record);
   await settle();
   assert.equal(asked.length, 0);
-  const bare = createPhotos({ vesselState: { _source: { getSnapshot() {} } } });
-  bare.requestVesselPhoto({ id: 'v3', mmsi: '366999709' });
-  assert.equal(bare.vesselPhoto({ mmsi: '366999709' }), null);
+  for (const record of records)
+    assert.equal(photos.vesselPhotoStatus(record), 'missing');
 });
 
-test('a miss is final; a failure is asked again only after the pause', async () => {
+test('a source without lookups has no photo status at all', () => {
+  const bare = createPhotos({ vesselState: { _source: { getSnapshot() {} } } });
+  const record = { id: 'v3', mmsi: '366999709' };
+  bare.requestVesselPhoto(record);
+  assert.equal(bare.vesselPhoto(record), null);
+  assert.equal(bare.vesselPhotoStatus(record), null);
+});
+
+test('an answer off Commons is no photo', async () => {
+  const { photos } = fixture(() => ({
+    ...PHOTO,
+    src: 'https://example.com/a.jpg',
+  }));
+  const record = { id: 'v1', mmsi: '366999709' };
+  photos.requestVesselPhoto(record);
+  await settle();
+  assert.equal(photos.vesselPhoto(record), null);
+  assert.equal(photos.vesselPhotoStatus(record), 'missing');
+});
+
+test('a miss is final; a failure reads missing and is asked again only after the pause', async () => {
   let fail = true;
-  const { photos, asked } = fixture(({ id }) => {
-    if (id === '111111111') return { mmsi: id, photos: [] };
+  const { photos, asked } = fixture(({ vesselId }) => {
+    if (vesselId === 'none') return { found: false };
     if (fail) throw new Error('down');
-    return ANSWER;
+    return PHOTO;
   });
-  const missing = { mmsi: '111111111' };
-  const flaky = { mmsi: '366999709' };
+  const missing = { id: 'none', mmsi: '111111111' };
+  const flaky = { id: 'flaky', mmsi: '366999709' };
   photos.requestVesselPhoto(missing);
   photos.requestVesselPhoto(flaky, 0);
   await settle();
+  assert.equal(photos.vesselPhotoStatus(missing), 'missing');
+  assert.equal(photos.vesselPhotoStatus(flaky), 'missing');
   photos.requestVesselPhoto(missing);
   photos.requestVesselPhoto(flaky, Date.now() + 1000);
   assert.equal(asked.length, 2);
   fail = false;
   photos.requestVesselPhoto(flaky, Date.now() + 10 * 60 * 1000);
+  assert.equal(photos.vesselPhotoStatus(flaky), 'pending');
   await settle();
   assert.equal(asked.length, 3);
   assert.equal(photos.vesselPhoto(missing), null);
-  assert.equal(photos.vesselPhoto(flaky).photographer, 'Gordon Leggett');
+  assert.equal(photos.vesselPhotoStatus(flaky), 'found');
+  assert.equal(photos.vesselPhoto(flaky).photographer, 'A. Sea');
+});
+
+test('a miss holds for the ids it was asked with: a vessel whose IMO arrives is asked again', async () => {
+  const { photos, asked } = fixture(({ imo }) =>
+    imo ? PHOTO : { found: false },
+  );
+  const record = { id: 'v1', mmsi: '366999709', imo: '' };
+  photos.requestVesselPhoto(record);
+  await settle();
+  photos.requestVesselPhoto(record);
+  assert.equal(asked.length, 1, 'the same ids: the miss is final');
+  assert.equal(photos.vesselPhotoStatus(record), 'missing');
+  record.imo = '9811000';
+  photos.requestVesselPhoto(record);
+  assert.equal(photos.vesselPhotoStatus(record), 'pending');
+  await settle();
+  assert.equal(asked.length, 2);
+  assert.equal(asked[1].imo, '9811000');
+  assert.equal(photos.vesselPhotoStatus(record), 'found');
+  // A photo found is kept whatever ids follow.
+  record.mmsi = '227000101';
+  photos.requestVesselPhoto(record);
+  assert.equal(asked.length, 2);
 });
