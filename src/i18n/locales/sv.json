@@ -4778,5 +4778,12 @@
   "⚠️ Not installed": "⚠️ Inte installerad",
   "⚠️ Not renting": "⚠️ Ingen uthyrning",
   "⚠️ Not returning": "⚠️ Ingen återlämning",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap."
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap.",
+  "This video is from {provider}. Loading it lets {provider} set cookies.": "Den här videon kommer från {provider}. Om du läser in den kan {provider} sätta cookies.",
+  "This post is from {provider}. Loading it lets {provider} set cookies.": "Det här inlägget kommer från {provider}. Om du läser in det kan {provider} sätta cookies.",
+  "Street View is from {provider}. Loading it lets {provider} set cookies.": "Street View kommer från {provider}. Om du läser in det kan {provider} sätta cookies.",
+  "Load": "Läs in",
+  "Always allow": "Tillåt alltid",
+  "Waiting for your permission": "Väntar på ditt tillstånd",
+  "Google Street View loads only after you allow Google": "Google Street View läses in först när du tillåter Google"
 }

@@ -1,0 +1,40 @@
+/* An embed waiting for the viewer's permission to load its provider
+   (ExternalMediaNotice.vue): it fills the player's box. */
+.external-media-notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: center;
+  background:
+    radial-gradient(
+      circle at 50% 40%,
+      rgba(0, 220, 255, 0.08),
+      transparent 60%
+    ),
+    #050a0f;
+  color: #f4fbff;
+  pointer-events: auto;
+}
+.external-media-notice__text {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 11px;
+  line-height: 1.45;
+  letter-spacing: 0.02em;
+}
+.external-media-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+@media (pointer: coarse) {
+  .external-media-notice__actions .ui-button--action {
+    min-height: 44px;
+  }
+}

@@ -4,6 +4,11 @@ import {
   youtubeWatchUrl,
 } from '../data/liveStreams.js';
 import { createYouTubeLivePlayer } from '../data/youtubeLivePlayer.js';
+import {
+  allowExternalMedia,
+  externalMediaAllowed,
+  onExternalMediaChange,
+} from '../privacy/externalMedia.js';
 import { useLiveStore } from './stores/live.js';
 import { applicationPinia } from './vueRuntime.js';
 
@@ -34,7 +39,10 @@ const LIVE_SUBJECT_REFRESH_MS = 2000;
  * the section's outside the Cockpit and the page's inside it, and goes when
  * that view is hidden (the section collapsed, Context closed, the Cockpit
  * page left: `hideLive`), when the Cockpit is entered or left, and when the
- * selection moves to an object without that stream or clears.
+ * selection moves to an object without that stream or clears. Where the
+ * host asks first (src/privacy/externalMedia.js), Play while YouTube is not
+ * allowed shows the permission notice (`consent`) instead, and the player is
+ * built once the viewer allows it.
  */
 export class LiveControls {
   /**
@@ -70,6 +78,8 @@ export class LiveControls {
     this.playerHost = null;
     this.playerStreamId = null;
     this.playback = { state: 'idle', reason: null };
+    /** The host whose Play is waiting for the viewer's permission. */
+    this.consentHostId = null;
     /** Whether the Cockpit is on, which decides the host the player goes in. */
     this.cockpitActive =
       documentRef?.body?.classList?.contains?.('cockpit-mode') === true;
@@ -102,6 +112,11 @@ export class LiveControls {
       stopLive: () => this.stop(),
       retryLive: () => this.play({ restart: true }),
       hideLive: (where) => this.hide(where),
+      allowLive: (always) => this.allow(always === true),
+    });
+    this.offExternalMedia = onExternalMediaChange(() => {
+      if (this.playback.state === 'consent' && externalMediaAllowed('youtube'))
+        this.play();
     });
     store.publish(null);
   }
@@ -181,6 +196,11 @@ export class LiveControls {
   hide(where) {
     const id =
       where === 'cockpit' ? COCKPIT_LIVE_PLAYER_HOST_ID : LIVE_PLAYER_HOST_ID;
+    if (this.playback.state === 'consent' && this.consentHostId === id) {
+      // A notice out of sight is withdrawn: an allow later plays nothing unseen.
+      this.stop();
+      return false;
+    }
     if (!this.player || this.playerHost?.id !== id) return false;
     return this.stop();
   }
@@ -329,6 +349,13 @@ export class LiveControls {
     )
       return true;
     this.stop();
+    if (!externalMediaAllowed('youtube')) {
+      // Nothing from YouTube loads until the viewer allows it.
+      this.playback = { state: 'consent', reason: null };
+      this.consentHostId = host.id;
+      this._publish();
+      return false;
+    }
     this.playback = { state: 'loading', reason: null };
     this.playerHost = host;
     this.playerStreamId = stream.id;
@@ -347,6 +374,17 @@ export class LiveControls {
     return true;
   }
 
+  /**
+   * The viewer pressed Load (`always`: Always allow) on the notice: YouTube
+   * is allowed and the stream starts (onExternalMediaChange plays it).
+   * @param {boolean} [always]
+   * @returns {Promise<void>}
+   */
+  allow(always = false) {
+    if (this.destroyed) return Promise.resolve();
+    return allowExternalMedia('youtube', { always });
+  }
+
   /** Remove the player; the screen goes dark. */
   stop() {
     const had = this.player !== null;
@@ -354,6 +392,7 @@ export class LiveControls {
     this.player = null;
     this.playerHost = null;
     this.playerStreamId = null;
+    this.consentHostId = null;
     if (had || this.playback.state !== 'idle') {
       this.playback = { state: 'idle', reason: null };
       this._publish();
@@ -367,6 +406,7 @@ export class LiveControls {
     this.stop();
     this.destroyed = true;
     this._disarm();
+    this.offExternalMedia();
     this.listeners.abort();
     this.store.detach(this.owner);
     this.store.publish(null);

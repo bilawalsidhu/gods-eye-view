@@ -5214,5 +5214,12 @@
   "⚠️ Not installed": "⚠️ غير مثبتة",
   "⚠️ Not renting": "⚠️ لا تؤجّر",
   "⚠️ Not returning": "⚠️ لا تستقبل الإرجاع",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}",
+  "This video is from {provider}. Loading it lets {provider} set cookies.": "هذا الفيديو من {provider}. تحميله يتيح لـ {provider} وضع ملفات تعريف الارتباط.",
+  "This post is from {provider}. Loading it lets {provider} set cookies.": "هذا المنشور من {provider}. تحميله يتيح لـ {provider} وضع ملفات تعريف الارتباط.",
+  "Street View is from {provider}. Loading it lets {provider} set cookies.": "Street View من {provider}. تحميله يتيح لـ {provider} وضع ملفات تعريف الارتباط.",
+  "Load": "تحميل",
+  "Always allow": "السماح دائمًا",
+  "Waiting for your permission": "بانتظار إذنك",
+  "Google Street View loads only after you allow Google": "لا يُحمَّل Google Street View إلا بعد أن تسمح لـ Google"
 }

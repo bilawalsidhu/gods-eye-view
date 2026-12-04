@@ -9,6 +9,7 @@ import {
   LiveControls,
 } from './liveControls.js';
 import { createOwners } from './stores/owners.js';
+import { configureExternalMedia } from '../privacy/externalMedia.js';
 
 const STREAMS = Object.freeze([
   {
@@ -439,4 +440,86 @@ test('the 2 s refresh publishes nothing when nothing changed', () => {
   assert.equal(f.published.length, count, 'the same view is not sent again');
   f.store.act('playLive');
   assert.ok(f.published.length > count, 'a change is');
+});
+
+/** A host that asks first, with YouTube refused until `grant()`. */
+function askingHost(t) {
+  let granted = false;
+  const listeners = new Set();
+  const remembered = [];
+  const release = configureExternalMedia({
+    allowed: (provider) => provider === 'youtube' && granted,
+    allowAlways: (provider) => {
+      remembered.push(provider);
+      granted = true;
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  });
+  t.after(release);
+  return {
+    remembered,
+    grant() {
+      granted = true;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+test('where the host asks first, Play shows the permission notice and builds no player', (t) => {
+  askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  assert.equal(f.store.act('playLive'), false);
+  assert.equal(f.players.length, 0, 'nothing from YouTube loads');
+  assert.equal(f.view().state, 'consent');
+});
+
+test('Load on the notice starts the stream; the host remembers nothing', async (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  await f.store.act('allowLive', false);
+  assert.equal(f.players.length, 1);
+  assert.equal(f.players[0].options.host, f.host);
+  assert.equal(f.view().state, 'loading');
+  assert.deepEqual(host.remembered, []);
+});
+
+test('Always allow starts the stream and asks the host to remember YouTube', async (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  await f.store.act('allowLive', true);
+  assert.deepEqual(host.remembered, ['youtube']);
+  assert.equal(f.players.length, 1);
+});
+
+test("an allow from the host's own settings starts a stream waiting on the notice", (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  host.grant();
+  assert.equal(f.players.length, 1);
+});
+
+test('a notice out of sight is withdrawn: a later allow plays nothing unseen', (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  f.store.act('hideLive', 'section');
+  assert.equal(f.view().state, 'idle');
+  host.grant();
+  assert.equal(f.players.length, 0);
 });

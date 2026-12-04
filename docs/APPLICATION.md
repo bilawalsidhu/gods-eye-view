@@ -147,6 +147,36 @@ reads true only while no hold is out. A caller-supplied `createScene` that creat
 `defer(() => inputFor(viewer).destroy())` right after it; the standalone scene
 does this and returns the dispatcher as `scene.input`.
 
+## Third-party media
+
+Some media loads in its provider's own player or script, which can set the
+provider's cookies and sees the viewer's IP address: YouTube (the LIVE player
+and the Bhote Koshi event clips), Facebook's video player, X posts, and
+Google's Maps JavaScript API behind Google Street View. Core loads them as
+before unless the host says otherwise. A host that must ask first (a site under
+the EU ePrivacy rules) gives a policy from `gods-eye-view/privacy/external-media`
+before the application starts:
+
+```js
+import { configureExternalMedia } from '<core package>/privacy/external-media';
+
+const release = configureExternalMedia({
+  allowed: (provider) => consent.allows('externalMedia'), // youtube, facebook, x or google
+  allowAlways: (provider) => consent.grant('externalMedia'), // the viewer pressed Always allow
+  subscribe: (listener) => consent.subscribe(listener), // allowed() may have changed
+});
+```
+
+Each embed then asks `allowed(provider)` before it requests anything from the
+provider, a preconnect included. While the answer is no it shows a notice in
+the player's place ("This video is from YouTube. Loading it lets YouTube set
+cookies.") with Load, which allows the provider for the rest of the page, and
+Always allow, which also calls `allowAlways`. An embed waiting on a notice
+loads as soon as the provider is allowed, by its own notice, another embed's
+or a `subscribe` call. Google Street View, switched on while Google waits,
+shows the notice on its Street Level row and opens nothing until then. The
+returned `release` removes the policy.
+
 ## Height queries
 
 `gods-eye-view/queries/heights` exports `heightsOf(viewer)`, the one place

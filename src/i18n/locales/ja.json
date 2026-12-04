@@ -4669,5 +4669,12 @@
   "⚠️ Not installed": "⚠️ 未設置",
   "⚠️ Not renting": "⚠️ 貸出停止中",
   "⚠️ Not returning": "⚠️ 返却不可",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 貸出可 {bikes}台 · 返却可 {docks}台 · 収容 {capacity}台"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 貸出可 {bikes}台 · 返却可 {docks}台 · 収容 {capacity}台",
+  "This video is from {provider}. Loading it lets {provider} set cookies.": "この動画は{provider}のものです。読み込むと、{provider}が Cookie を設定できるようになります。",
+  "This post is from {provider}. Loading it lets {provider} set cookies.": "この投稿は{provider}のものです。読み込むと、{provider}が Cookie を設定できるようになります。",
+  "Street View is from {provider}. Loading it lets {provider} set cookies.": "ストリートビューは{provider}のサービスです。読み込むと、{provider}が Cookie を設定できるようになります。",
+  "Load": "読み込む",
+  "Always allow": "常に許可",
+  "Waiting for your permission": "許可を待っています",
+  "Google Street View loads only after you allow Google": "Googleストリートビューは Google を許可した後にのみ読み込まれます"
 }

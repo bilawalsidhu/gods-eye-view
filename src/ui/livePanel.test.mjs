@@ -30,6 +30,7 @@ function fixture(t) {
     stopLive: () => acted.push(['stop']),
     retryLive: () => acted.push(['retry']),
     hideLive: (where) => acted.push(['hide', where]),
+    allowLive: (always) => acted.push(['allow', always]),
   });
   const chrome = usePanelChromeStore(pinia);
   const token = chrome.connect({ toggle() {}, pin() {} });
@@ -258,4 +259,24 @@ test('a language change keeps the same screen element and neither stops nor rest
   assert.equal(marker.parentNode, screen, 'what LiveControls put in it stays');
   assert.equal(acted.length, askedBefore, 'no play, stop or retry asked');
   assert.equal($('live-panel').hidden, false);
+});
+
+test('waiting for permission shows the YouTube notice with Load and Always allow', async (t) => {
+  const { $, publish, acted } = fixture(t);
+  await publish({ state: 'consent' });
+  const notice = $('live-panel').querySelector('.external-media-notice');
+  assert.ok(notice, 'the notice fills the screen');
+  assert.equal(notice.dataset.provider, 'youtube');
+  assert.equal(
+    notice.querySelector('p').textContent,
+    'This video is from YouTube. Loading it lets YouTube set cookies.',
+  );
+  assert.equal($('live-play-btn'), null, 'Play was already pressed');
+  assert.equal($('live-status').textContent, 'Waiting for your permission');
+  $('live-consent-load').click();
+  $('live-consent-always').click();
+  assert.deepEqual(acted, [
+    ['allow', false],
+    ['allow', true],
+  ]);
 });

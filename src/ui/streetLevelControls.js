@@ -9,6 +9,7 @@ import {
   isContextSurfaceVisible,
 } from './mobileSheets.js';
 import { onLocaleChange, t, translateKnown } from '../i18n/index.js';
+import { allowExternalMedia } from '../privacy/externalMedia.js';
 
 const RENDER_MODE_KEY = 'gev:street-level:render-mode';
 /** <body> classes of the modes that hide every panel; an expanded photo leaves with them. */
@@ -105,6 +106,8 @@ export class StreetLevelControls {
       streetLevelRowControls(this._view, {
         toggleProvider: (id) => this._toggleProvider(id),
         openNearest: el.viewer ? () => this._openNearest() : null,
+        allowExternalMedia: (provider, always) =>
+          void allowExternalMedia(provider, { always }),
       }),
     );
     if (!el.viewer) return;

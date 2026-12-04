@@ -108,6 +108,12 @@
   background: #03080d;
 }
 
+/* A provider waiting for the viewer's permission: its notice fills the box. */
+.bhote-embedded-callout-player.is-consent {
+  position: relative;
+  min-height: 150px;
+}
+
 .bhote-embedded-callout.is-youtube {
   width: min(280px, calc(100% - 36px));
   max-height: min(228px, calc(100% - 36px));

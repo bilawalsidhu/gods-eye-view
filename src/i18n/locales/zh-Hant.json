@@ -4669,5 +4669,12 @@
   "⚠️ Not installed": "⚠️ 未安裝",
   "⚠️ Not renting": "⚠️ 暫停租車",
   "⚠️ Not returning": "⚠️ 暫停還車",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}",
+  "This video is from {provider}. Loading it lets {provider} set cookies.": "此視頻來自 {provider}。加載後，{provider} 可以設置 Cookie。",
+  "This post is from {provider}. Loading it lets {provider} set cookies.": "此帖子來自 {provider}。加載後，{provider} 可以設置 Cookie。",
+  "Street View is from {provider}. Loading it lets {provider} set cookies.": "街景來自 {provider}。加載後，{provider} 可以設置 Cookie。",
+  "Load": "加載",
+  "Always allow": "始終允許",
+  "Waiting for your permission": "等待你的許可",
+  "Google Street View loads only after you allow Google": "只有在你允許 Google 後，Google 街景才會加載"
 }

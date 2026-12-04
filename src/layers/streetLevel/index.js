@@ -955,6 +955,8 @@ export function createStreetLevelLayer({
       // A rejected key gates the provider exactly like a missing one.
       keyRequired: stats.keyRequired === true || stats.keyRejected === true,
       keyRejected: stats.keyRejected === true,
+      // Its media waits for the viewer's permission (src/privacy/externalMedia.js).
+      consentRequired: stats.consentRequired === true,
       groundClick: entry.def.groundClick === true,
       error: stats.error || null,
     };

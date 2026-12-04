@@ -10,6 +10,11 @@ import { t, msg, onLocaleChange } from '../i18n/index.js';
 import { h, render as renderVue } from 'vue';
 import BhoteKoshiMediaCards from '../ui/bhoteKoshi/BhoteKoshiMediaCards.vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
+import {
+  allowExternalMedia,
+  externalMediaAllowed,
+  onExternalMediaChange,
+} from '../privacy/externalMedia.js';
 
 const YOUTUBE_HOSTS = new Set([
   'youtube.com',
@@ -604,6 +609,9 @@ function createRoot(documentRef, viewer) {
  * Render one provider-owned player/post in a geographically anchored DOM card.
  * YouTube and Facebook sources use their provider player; approved local clips
  * remain available to bhoteKoshiEvent as a fallback when no embed is supported.
+ * Where the host asks first (src/privacy/externalMedia.js), a provider not yet
+ * allowed is neither preloaded nor preconnected: its card shows the permission
+ * notice and loads the provider once the viewer allows it.
  */
 export function createBhoteKoshiEmbeddedMedia({
   viewer,
@@ -660,6 +668,17 @@ export function createBhoteKoshiEmbeddedMedia({
           entering: current.entering,
           leaving: current.leaving,
           unavailable: current.unavailable,
+          consent: current.consent
+            ? {
+                provider: current.source.provider,
+                kind: current.source.provider === 'x' ? 'post' : 'video',
+                onLoad: () => void allowExternalMedia(current.source.provider),
+                onAlways: () =>
+                  void allowExternalMedia(current.source.provider, {
+                    always: true,
+                  }),
+              }
+            : null,
           label: current.label(),
           title: current.title(),
           status: current.status(),
@@ -676,6 +695,15 @@ export function createBhoteKoshiEmbeddedMedia({
     );
   }
   const offLocale = onLocaleChange(render);
+  // A card waiting for permission is shown again, with its provider, once
+  // that provider is allowed.
+  const offExternalMedia = onExternalMediaChange(() => {
+    const current = record;
+    if (!current?.consent || !externalMediaAllowed(current.source.provider))
+      return;
+    hide({ immediate: true, preserveWarm: true });
+    show(current.showArgs);
+  });
   const leavingRecords = new Set();
 
   /** Word a card's status and draw it. */
@@ -902,7 +930,11 @@ export function createBhoteKoshiEmbeddedMedia({
   function warm({ observation, sourceUrl } = {}) {
     const media = observation?.media || {};
     const source = resolveEmbeddedMediaSource(sourceUrl || media.sourceUrl);
-    if (!source || source.provider === 'x') {
+    if (
+      !source ||
+      source.provider === 'x' ||
+      !externalMediaAllowed(source.provider)
+    ) {
       clearWarm();
       return false;
     }
@@ -1033,13 +1065,16 @@ export function createBhoteKoshiEmbeddedMedia({
       source.provider === 'youtube'
         ? Math.max(0, Number(media.embedStartAtSec ?? media.clipInSec) || 0)
         : 0;
-    ensureProviderConnections(documentRef, source.provider);
+    // Nothing reaches a provider the viewer has not allowed: not even a preconnect.
+    const consent = !externalMediaAllowed(source.provider);
+    if (!consent) ensureProviderConnections(documentRef, source.provider);
     const endAtSec = media.embedEndAtSec;
     const warmKey = `${source.provider}:${source.id || source.url}:${startAtSec}:${endAtSec ?? ''}`;
-    const key =
+    const key = `${
       source.provider === 'facebook'
         ? warmKey
-        : `${warmKey}:${autoplay ? 1 : 0}`;
+        : `${warmKey}:${autoplay ? 1 : 0}`
+    }${consent ? ':consent' : ''}`;
     if (record?.key === key) {
       record.anchor = anchor;
       if (source.provider === 'facebook') setPlayback(autoplay);
@@ -1063,6 +1098,9 @@ export function createBhoteKoshiEmbeddedMedia({
       entering: false,
       leaving: false,
       unavailable: false,
+      consent,
+      // What show() was given, to show the card again once its provider is allowed.
+      showArgs: { observation, anchor, autoplay, sourceUrl },
       label: () =>
         t('Embedded {provider} media for {source}', {
           provider: providerName(),
@@ -1087,6 +1125,13 @@ export function createBhoteKoshiEmbeddedMedia({
       if (element) current[name] = element;
     };
     let controlled = false;
+    if (consent) {
+      record = current;
+      cards.push(current);
+      render();
+      position();
+      return true;
+    }
     if (source.provider === 'youtube') {
       const url = new URL(
         embeddedMediaFrameUrl(source, {
@@ -1162,6 +1207,7 @@ export function createBhoteKoshiEmbeddedMedia({
 
   function destroy() {
     offLocale();
+    offExternalMedia();
     hide({ immediate: true });
     for (const current of [...leavingRecords]) removeRecord(current);
     clearWarm();
