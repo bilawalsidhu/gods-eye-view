@@ -223,6 +223,19 @@ export function createMapillaryViewer({ source, render } = {}) {
     instance.on('pov', () => {
       if (current && !openRequest) void publishPose(instance, current);
     });
+    try {
+      instance.getComponent('sequence')?.on?.('playing', (event) => {
+        if (viewer === instance) setPlaying(event.playing === true);
+      });
+    } catch {
+      /* sequence component not available */
+    }
+    instance.on('sequenceedges', (event) => {
+      if (viewer !== instance) return;
+      parkedEdges = null;
+      sequenceEdges = event?.status ?? null;
+      sequenceChanged();
+    });
     return instance;
   }
 
@@ -237,6 +250,9 @@ export function createMapillaryViewer({ source, render } = {}) {
       }
     }
     viewer = null;
+    playing = false;
+    parkedEdges = null;
+    sequenceEdges = null;
     container = null;
     current = null;
   }
@@ -253,12 +269,61 @@ export function createMapillaryViewer({ source, render } = {}) {
   }
 
   /** A playing sequence keeps stepping through (and downloading) images. */
+  let playing = false;
+  let sequenceListener = null;
+  let sequenceEdges = null;
+  let parkedEdges = null;
+  function sequenceChanged() {
+    try {
+      sequenceListener?.();
+    } catch {
+      /* listener errors are the core's to log */
+    }
+  }
+  function setPlaying(next) {
+    if (playing === next) return;
+    playing = next;
+    sequenceChanged();
+  }
   function stopPlayback() {
+    setPlaying(false);
     try {
       viewer?.getComponent('sequence')?.stop();
     } catch {
       /* sequence component not available */
     }
+  }
+
+  /** Move to the previous (-1) or next (1) image of the open sequence. */
+  async function step(delta) {
+    const direction = Library?.NavigationDirection;
+    if (!viewer || !direction) return false;
+    stopPlayback();
+    try {
+      await viewer.moveDir(delta < 0 ? direction.Prev : direction.Next);
+      return true;
+    } catch {
+      // At the sequence's end, or the move was superseded.
+      return false;
+    }
+  }
+
+  /** Play the open sequence forward, or stop it; whether it now plays. */
+  function togglePlayback() {
+    if (playing) {
+      stopPlayback();
+      return false;
+    }
+    try {
+      const sequence = viewer?.getComponent('sequence');
+      if (sequence?.play) {
+        setPlaying(true);
+        sequence.play();
+      }
+    } catch {
+      setPlaying(false);
+    }
+    return playing;
   }
 
   return {
@@ -332,6 +397,11 @@ export function createMapillaryViewer({ source, render } = {}) {
           throw failure || new Error(msg('Image could not be opened'));
         }
         current = { image: frame.image, event: imageEvent };
+        if (!sequenceEdges && parkedEdges?.imageId === String(frame.image.id)) {
+          sequenceEdges = parkedEdges.status;
+          sequenceChanged();
+        }
+        parkedEdges = null;
         openRequest = null;
         emit(frame.pose);
         requestRender();
@@ -351,12 +421,37 @@ export function createMapillaryViewer({ source, render } = {}) {
       withdrawn = null;
       openRequest?.cancel();
       openRequest = null;
+      if (current) {
+        parkedEdges = sequenceEdges
+          ? { imageId: String(current.image.id), status: sequenceEdges }
+          : null;
+      }
       current = null;
+      sequenceEdges = null;
       // Hidden, the viewer must not keep playing.
       stopPlayback();
     },
 
     stopPlayback,
+    step,
+    togglePlayback,
+    isPlaying: () => playing,
+    onSequenceChange(listener) {
+      sequenceListener = listener;
+      return () => {
+        if (sequenceListener === listener) sequenceListener = null;
+      };
+    },
+    canStep(delta) {
+      const direction = Library?.NavigationDirection;
+      if (!viewer || !direction) return false;
+      // Off until MapillaryJS has this image's sequence links ('sequenceedges').
+      if (!sequenceEdges?.cached) return false;
+      const wanted = delta < 0 ? direction.Prev : direction.Next;
+      return sequenceEdges.edges.some(
+        (edge) => edge.data?.direction === wanted,
+      );
+    },
 
     unmount() {
       // A build still waiting for the library gives up when it arrives.

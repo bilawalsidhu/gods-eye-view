@@ -136,6 +136,9 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
       return cableAnalystRecords(state, maxCount);
     },
 
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     getStats() {
       return {
         count: state._count,

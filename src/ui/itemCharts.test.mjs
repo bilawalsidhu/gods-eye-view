@@ -3,6 +3,7 @@
 import '../testSupport/registerDom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick, reactive, ref } from 'vue';
 import { describeEntity } from '../data/entityContext.js';
@@ -117,7 +118,7 @@ test('no FRP at all hides the fire power row', async (t) => {
   );
 });
 
-test('the quake chart counts every nearby quake and says only the latest 24 are drawn', async (t) => {
+test('nearby quakes sit on one magnitude scale, the selected one ringed, with their count and spread', async (t) => {
   const card = {
     key: 'earthquakes:q30',
     identity: { layerId: 'earthquakes', id: 'q30' },
@@ -133,24 +134,61 @@ test('the quake chart counts every nearby quake and says only the latest 24 are 
     },
   }));
   await mountChart(t, records, card);
-  const chart = () => document.querySelector('.item-charts__chart');
-  const bars = [...chart().querySelectorAll('rect')];
-  assert.equal(bars.length, 24);
-  assert.equal(chart().querySelectorAll('rect.is-last').length, 1);
-  assert.ok(bars.at(-1).classList.contains('is-last'));
+  const scale = () => document.querySelector('.item-charts__scale');
   assert.equal(
-    document.querySelector('.item-charts__row strong').textContent,
-    '31',
+    scale().querySelectorAll('circle').length,
+    25,
+    'the latest 24 others and the selected one',
+  );
+  assert.equal(scale().querySelectorAll('circle.is-last').length, 1);
+  assert.equal(
+    document.querySelector('.item-charts__quakes-head strong').textContent,
+    '30 · M3.0–M3.2',
   );
   assert.equal(
-    chart().getAttribute('aria-label'),
-    '31 quakes nearby, oldest first · 24 of 31 shown',
+    scale().getAttribute('aria-label'),
+    'Magnitudes nearby · 24 of 30 shown',
   );
   await mountChart(t, records.slice(0, 5), card);
-  assert.equal(chart().querySelectorAll('rect.is-last').length, 0);
+  assert.equal(scale().querySelectorAll('circle.is-last').length, 0);
+});
+
+const QUAKE = {
+  key: 'earthquakes:q24',
+  identity: { layerId: 'earthquakes', id: 'q24' },
+  layerId: 'earthquakes',
+  lat: 35,
+  lon: 139,
+};
+
+test('quakes above M8 keep apart on the scale', async (t) => {
+  const records = [8.2, 9.0].map((m, i) => ({
+    record: { id: `b${i}`, magnitude: m, timeMs: 1e12 + i },
+  }));
+  await mountChart(t, records, QUAKE);
+  const xs = [...document.querySelectorAll('.item-charts__scale circle')].map(
+    (c) => Number(c.getAttribute('cx')),
+  );
+
+  assert.notEqual(xs[0], xs[1], 'M8.2 and M9.0 are drawn at different places');
+});
+
+test('the quake heading range covers every counted quake', async (t) => {
+  const records = Array.from({ length: 26 }, (_, i) => ({
+    record: {
+      id: `q${i}`,
+      magnitude: i === 0 ? 6.2 : 2.0,
+      timeMs: 1e12 + i * 60_000,
+    },
+  }));
+  await mountChart(t, records, QUAKE);
   assert.equal(
-    chart().getAttribute('aria-label'),
-    '5 quakes nearby, oldest first',
+    document.querySelectorAll('.item-charts__scale circle').length,
+    25,
+  );
+  assert.equal(
+    document.querySelector('.item-charts__quakes-head strong').textContent,
+    '25 · M2.0–M6.2',
   );
 });
 
@@ -225,4 +263,91 @@ test('a speed chart adds new reports and holds its last point when the ferry lea
   tick.value++;
   await nextTick();
   assert.equal(points(), 2);
+});
+
+test('a quake alone in the radius reads None nearby and draws no scale', async (t) => {
+  const subject = { id: 'q1', magnitude: 3.2, timeMs: 1e12 };
+  await mountChart(t, [{ record: subject }], {
+    key: 'earthquakes:q1',
+    layerId: 'earthquakes',
+    lat: 35,
+    lon: 139,
+  });
+  assert.equal(
+    document.querySelector('.item-charts__quakes-head strong').textContent,
+    'None nearby',
+  );
+  assert.equal(document.querySelector('.item-charts__scale'), null);
+});
+
+test("the selected quake's magnitude stays out of the nearby range", async (t) => {
+  const records = [6, 2, 3].map((magnitude, i) => ({
+    record: { id: `q${i}`, magnitude, timeMs: 1e12 + i },
+  }));
+  await mountChart(t, records, {
+    key: 'earthquakes:q0',
+    layerId: 'earthquakes',
+    lat: 35,
+    lon: 139,
+  });
+  assert.equal(
+    document.querySelector('.item-charts__quakes-head strong').textContent,
+    '2 · M2.0–M3.0',
+  );
+  assert.equal(document.querySelectorAll('circle.is-last').length, 1);
+});
+
+const chartStyles = readFileSync(
+  new URL('./styles/entity-card.css', import.meta.url),
+  'utf8',
+);
+function chartRule(selector) {
+  const block = chartStyles.split('\n' + selector + ' {')[1];
+  assert.ok(block, selector);
+  return block.slice(0, block.indexOf('}'));
+}
+
+test("the quake scale labels share the dots' box and stay left to right", async (t) => {
+  for (const selector of [
+    '.item-charts__scale',
+    '.item-charts__scale-labels',
+  ]) {
+    const rule = chartRule(selector);
+    assert.match(rule, /max-width:\s*160px/);
+    assert.match(rule, /(?:^|\s)width:\s*100%/);
+    assert.match(rule, /margin-inline:\s*auto/);
+  }
+  const labels = chartRule('.item-charts__scale-labels');
+  assert.match(labels, /direction:\s*ltr/);
+  assert.match(labels, /justify-content:\s*space-between/);
+  const tick = chartRule('.item-charts__scale-labels span');
+  assert.match(tick, /width:\s*0;/);
+  assert.match(tick, /justify-content:\s*center/);
+  const records = [3.01, 3.04].map((magnitude, i) => ({
+    record: { id: String(i), magnitude, timeMs: 1e12 + i },
+  }));
+  await mountChart(t, records, QUAKE);
+  assert.equal(
+    document.querySelector('.item-charts__quakes-head strong').textContent,
+    '2 · M3.0',
+  );
+  assert.equal(
+    document.querySelector('.item-charts__scale').getAttribute('viewBox'),
+    '0 0 160 22',
+  );
+  assert.deepEqual(
+    Array.from(
+      document.querySelectorAll('.item-charts__scale-labels span'),
+      (el) => el.textContent,
+    ),
+    ['M0', 'M2', 'M4', 'M6', 'M8'],
+  );
+});
+
+test('the nearby-magnitudes count stays on one line', () => {
+  assert.match(chartRule('.item-charts__quakes-head'), /flex-wrap:\s*wrap/);
+  assert.match(
+    chartRule('.item-charts__quakes-head strong'),
+    /white-space:\s*nowrap/,
+  );
 });
