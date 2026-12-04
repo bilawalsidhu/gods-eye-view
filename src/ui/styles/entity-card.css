@@ -2586,6 +2586,17 @@
   overflow-wrap: anywhere;
 }
 
+/* A photo view without a photo: its lookup still running, or none found. */
+.entity-hero .entity-hero__photo-state {
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  color: rgba(232, 251, 255, 0.85);
+  font-size: 0.62rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .entity-hero__photo:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
