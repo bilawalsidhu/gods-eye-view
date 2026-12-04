@@ -31,15 +31,9 @@ export function slewHeading(current, target, maxStepDeg) {
  * then uses this amount to converge on the layer's delayed display position.
  * Capping correction below forward speed prevents a late feed fix from
  * becoming a first-person surge or reversal while still removing drift.
- * @param {number} [maxDtSec] The longest step corrected for: 0.1 s, or an
- *   application subject's own (cockpitSubjectStepSec).
+ * `dtSec` is the step the anchor advanced by; its caller bounds it.
  */
-export function cockpitAnchorCorrectionStep(
-  distanceM,
-  speedMps,
-  dtSec,
-  maxDtSec = 0.1,
-) {
+export function cockpitAnchorCorrectionStep(distanceM, speedMps, dtSec) {
   if (
     !Number.isFinite(distanceM) ||
     distanceM <= 0 ||
@@ -47,22 +41,18 @@ export function cockpitAnchorCorrectionStep(
     dtSec <= 0
   )
     return 0;
-  const dt = Math.min(
-    Number.isFinite(maxDtSec) && maxDtSec > 0 ? maxDtSec : 0.1,
-    dtSec,
-  );
   const speed = Number.isFinite(speedMps) ? Math.max(0, speedMps) : 0;
-  const eased = distanceM * (1 - Math.exp(-1.25 * dt));
+  const eased = distanceM * (1 - Math.exp(-1.25 * dtSec));
   const correctionRateMps = Math.max(0.75, speed * 0.22);
-  return Math.min(distanceM, eased, correctionRateMps * dt);
+  return Math.min(distanceM, eased, correctionRateMps * dtSec);
 }
 
 /** How late past its interval an update may come and still count in full. */
 const COCKPIT_SUBJECT_LATE_SEC = 1;
 
 /**
- * The seconds an application subject's camera update advances its heading
- * slew, ground lift and anchor by: the time since the last update, at most
+ * The seconds a camera update advances its heading slew, ground lift and
+ * anchor by: the time since the last update, at most
  * its interval plus COCKPIT_SUBJECT_LATE_SEC. A subject updated every 500 ms,
  * or a browser drawing 5 frames a second, then keeps up, while a long stall
  * (a hidden tab) counts as one late update.
