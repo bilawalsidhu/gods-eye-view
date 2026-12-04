@@ -4796,6 +4796,16 @@ function _drawOverlay(frame) {
       const sy = screen.y;
 
       const isTracked = _isTracked(obj);
+      // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
+      // viewport-clipped `_bracketGroups.sample()` and glyph/label sweeps.
+      if (
+        spotlightActive &&
+        !isTracked &&
+        isSpotlightHidden(layerId, sourceId, obj)
+      ) {
+        if (state) _retireBoxState(state);
+        continue;
+      }
       if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
       _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
       const halfW = _extentScratch.halfW;
@@ -4979,16 +4989,6 @@ function _drawOverlay(frame) {
         } else {
           bracketOpacityCounts.hidden++;
         }
-        continue;
-      }
-
-      // Spotlight isolate/exclude: never paint glyphs or labels for hidden contacts.
-      if (
-        spotlightActive &&
-        !isTracked &&
-        isSpotlightHidden(layerId, sourceId, obj)
-      ) {
-        if (state) _retireBoxState(state);
         continue;
       }
 
@@ -6160,6 +6160,18 @@ function _drawOverlay(frame) {
           continue;
       } else {
         state = _lookupBoxState(obj, layerId, sourceId);
+      }
+
+      // Spotlight isolate/exclude: skip hidden contacts on non-solve frames too
+      // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
+      // badges never strobe between solve and non-solve frames.
+      if (
+        spotlightActive &&
+        !isTracked &&
+        isSpotlightHidden(layerId, sourceId, obj)
+      ) {
+        if (state) _retireBoxState(state);
+        continue;
       }
 
       if (!_contactAboveHorizon(occluder, obj, state)) continue;

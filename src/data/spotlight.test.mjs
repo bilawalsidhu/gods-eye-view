@@ -19,6 +19,7 @@ import {
   isSpotlightActive,
   isSpotlightHidden,
   isSpotlightMatch,
+  layerMatchesSpotlightTarget,
   refreshSpotlightFromAnalystItems,
   resolveAirlineName,
   resolveAirlinePrefixes,
@@ -942,4 +943,46 @@ test('multi-family spotlight scopes aircraft and vessel predicates to their own 
   });
   assert.equal(filterLt4('earthquakes', { mag: 3.5 }), true);
   assert.equal(filterLt4('earthquakes', { mag: 4.2 }), false);
+});
+
+test('FIRMS MW/FRP spotlight predicates and fires/active-fires layer canonicalization', () => {
+  clearSpotlight();
+  const lt2 = buildSpotlightPredicate({
+    layers: ['fires'],
+    maxFrpMw: 2,
+    maxFrpExclusive: true,
+  });
+  assert.equal(lt2('firms', { frp: 0.7 }), true);
+  assert.equal(lt2('local-firms', { frp: 1.9 }), true);
+  assert.equal(lt2('local-firms', { frp: 2.0 }), false);
+  assert.equal(lt2('local-firms', { frp: 3.1 }), false);
+
+  const gt10 = buildSpotlightPredicate({
+    layers: ['active-fires'],
+    minFrpMw: 10,
+    minFrpExclusive: true,
+  });
+  assert.equal(gt10('local-firms', { frp: 30 }), true);
+  assert.equal(gt10('local-firms', { frp: 10 }), false);
+  assert.equal(gt10('firms', { frp: 10.1 }), true);
+
+  setSpotlight({
+    mode: 'exclude',
+    layers: ['fires'],
+    spec: { maxFrpMw: 2, maxFrpExclusive: true },
+    predicate: lt2,
+    label: 'Fires <2 MW',
+  });
+  assert.deepEqual(getSpotlightState().layers, ['firms']);
+  assert.equal(layerMatchesSpotlightTarget('local-firms'), true);
+  assert.equal(layerMatchesSpotlightTarget('firms'), true);
+  assert.equal(
+    isSpotlightHidden('local-firms', 'FIRE-00001', { frp: 0.6 }),
+    true,
+  );
+  assert.equal(
+    isSpotlightHidden('local-firms', 'FIRE-00002', { frp: 3.1 }),
+    false,
+  );
+  clearSpotlight();
 });

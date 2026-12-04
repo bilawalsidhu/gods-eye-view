@@ -3238,7 +3238,13 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/data/spotlight.js",
+      "src/data/aircraftClass.js",
+      "src/data/aircraftLayerIds.js",
+      "src/data/aircraftCountry.js",
+      "src/data/vesselTypes.js",
+      "src/i18n/marker.js"
     ],
     "external": ["cesium", "kdbush"]
   },

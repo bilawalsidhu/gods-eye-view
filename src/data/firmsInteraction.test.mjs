@@ -30,6 +30,12 @@ import { bindRenderer } from '../render/rendererOf.js';
 import { HEAT_REBUILD_MS } from '../layers/firms/policy.js';
 import { registerStyleStages } from '../styles/styleStages.js';
 import { sensorPickPosition } from '../input/sensorPick.js';
+import {
+  buildSpotlightPredicate,
+  clearSpotlight,
+  getSpotlightState,
+  setSpotlight,
+} from './spotlight.js';
 
 const LAYER_SOURCE = readLayerSource(
   new URL('../layers/firms/ingestion.js', import.meta.url),
@@ -1039,4 +1045,96 @@ test("a fire revealed past the filter is drawn past the close band's cap", (t) =
   h.layer.revealFire(fireDetectionKey(weak));
   h.layer._renderLodForTest('close');
   assert.ok(h.layer.getContextRecord(`firms-${weak.index}`));
+});
+
+test('FIRMS spotlight exclude hides <2 MW markers, labels, heat imagery, and stand-in fires while reporting exact count', async () => {
+  clearSpotlight();
+  const priorDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() {},
+        createRadialGradient: () => ({ addColorStop() {} }),
+        fillRect() {},
+      }),
+      toDataURL: () => 'data:image/png;base64,AAAA',
+    }),
+  };
+  const weak1 = makeFire({ index: 1, lat: 41.9, lon: 12.5, frp: 0.6 });
+  const weak2 = makeFire({ index: 2, lat: 42.1, lon: 12.6, frp: 1.9 });
+  const strong = makeFire({ index: 3, lat: 42.4, lon: 13.0, frp: 30.0 });
+  const h = harness({
+    fires: [weak1, weak2, strong],
+    withDataSource: true,
+    withGlobe: true,
+    cameraPosition: Cesium.Cartesian3.fromDegrees(12.6, 42.1, 12_000_000),
+  });
+  const standInUpdates = [];
+  try {
+    await h.layer.enable(h.viewer);
+    h.layer._renderLodForTest('global');
+
+    const pred = buildSpotlightPredicate({
+      layers: ['local-firms'],
+      maxFrpMw: 2,
+      maxFrpExclusive: true,
+    });
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['local-firms'],
+      spec: { maxFrpMw: 2, maxFrpExclusive: true },
+      predicate: pred,
+      label: 'Fires <2 MW',
+    });
+
+    assert.equal(
+      getSpotlightState().matchCount,
+      2,
+      'spotlight reconcile counts the 2 excluded <2 MW fires',
+    );
+    const drawnIds = [...h.icons().items.keys()];
+    assert.deepEqual(
+      drawnIds,
+      ['firms-3'],
+      'only >=2 MW fire glow remains drawn under exclude <2 MW',
+    );
+    assert.equal(
+      h.icons().show,
+      true,
+      'filtered fire markers stay visible even at far zoom when heatmap is suppressed',
+    );
+    if (h.globe.added.length > 0) {
+      assert.equal(
+        h.globe.added[0].show,
+        false,
+        'unfiltered heat imagery is suppressed under exclude mode',
+      );
+    }
+    const recentTitles = h.published.slice(-3).map((e) => e.title);
+    assert.ok(
+      recentTitles.every((title) => !/0\.6|1\.9/.test(title)),
+      `ambient labels must exclude <2 MW fires, got: ${JSON.stringify(recentTitles)}`,
+    );
+
+    // Stand-in receives only non-hidden fires when spotlight exclude is active,
+    // and receives all fires again once spotlight is cleared.
+    h.layer.setMarkerStandIn({
+      hitTest: () => null,
+      onFires: (fires) => standInUpdates.push(fires.map((f) => f.index)),
+    });
+    h.layer._renderLodForTest('close');
+    assert.deepEqual(standInUpdates.at(-1), [3]);
+
+    clearSpotlight();
+    assert.deepEqual(standInUpdates.at(-1), [1, 2, 3]);
+  } finally {
+    clearSpotlight();
+    h.layer.destroy(h.viewer);
+    h.cleanup();
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  }
 });

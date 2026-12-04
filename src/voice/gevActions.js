@@ -8745,6 +8745,7 @@ const SPOTLIGHT_LABELS = {
   satellites: [msg('Satellites spotlight'), msg('{target} satellites')],
   earthquakes: [msg('Earthquakes spotlight'), msg('{target} earthquakes')],
   'local-firms': [msg('Fires spotlight'), msg('{target} fires')],
+  firms: [msg('Fires spotlight'), msg('{target} fires')],
 };
 
 function generatedSpotlightLabel(layerKey, target, targetWords) {
@@ -8980,6 +8981,27 @@ function runSpotlightEntities(dataManager, args = {}) {
       ? Number(args.minMagnitude)
       : null;
   const minMagnitudeExclusive = args.minMagnitudeExclusive === true;
+  const maxMagnitude =
+    args.maxMagnitude !== undefined &&
+    args.maxMagnitude !== null &&
+    Number.isFinite(Number(args.maxMagnitude))
+      ? Number(args.maxMagnitude)
+      : null;
+  const maxMagnitudeExclusive = args.maxMagnitudeExclusive === true;
+  const minFrpMw =
+    args.minFrpMw !== undefined &&
+    args.minFrpMw !== null &&
+    Number.isFinite(Number(args.minFrpMw))
+      ? Number(args.minFrpMw)
+      : null;
+  const minFrpExclusive = args.minFrpExclusive === true;
+  const maxFrpMw =
+    args.maxFrpMw !== undefined &&
+    args.maxFrpMw !== null &&
+    Number.isFinite(Number(args.maxFrpMw))
+      ? Number(args.maxFrpMw)
+      : null;
+  const maxFrpExclusive = args.maxFrpExclusive === true;
   const militaryOnly = args.militaryOnly === true;
   const region = sanitizeSpotlightRegion(args.region);
   if (args.region !== undefined && args.region !== null && !region) {
@@ -9022,13 +9044,15 @@ function runSpotlightEntities(dataManager, args = {}) {
     inferSpotlightLayerFromQuery(query) ||
     (vesselCategory
       ? 'ais-live-vessels'
-      : minMagnitude !== null
+      : minMagnitude !== null || maxMagnitude !== null
         ? 'earthquakes'
-        : operator || explicitPrefix || aircraftClass
-          ? 'flights'
-          : flag
-            ? 'ais-live-vessels'
-            : null);
+        : minFrpMw !== null || maxFrpMw !== null
+          ? 'local-firms'
+          : operator || explicitPrefix || aircraftClass
+            ? 'flights'
+            : flag
+              ? 'ais-live-vessels'
+              : null);
 
   const resolvedLayers =
     explicitLayers.length > 0
@@ -9057,6 +9081,14 @@ function runSpotlightEntities(dataManager, args = {}) {
     ...(minMagnitude !== null && minMagnitudeExclusive
       ? { minMagnitudeExclusive: true }
       : {}),
+    ...(maxMagnitude !== null ? { maxMagnitude } : {}),
+    ...(maxMagnitude !== null && maxMagnitudeExclusive
+      ? { maxMagnitudeExclusive: true }
+      : {}),
+    ...(minFrpMw !== null ? { minFrpMw } : {}),
+    ...(minFrpMw !== null && minFrpExclusive ? { minFrpExclusive: true } : {}),
+    ...(maxFrpMw !== null ? { maxFrpMw } : {}),
+    ...(maxFrpMw !== null && maxFrpExclusive ? { maxFrpExclusive: true } : {}),
     ...(militaryOnly ? { militaryOnly: true } : {}),
     ...(region ? { region } : {}),
     ...(filters.length ? { filters } : {}),
@@ -9069,7 +9101,7 @@ function runSpotlightEntities(dataManager, args = {}) {
       ok: false,
       action: 'spotlight_entities',
       error:
-        'Specify what to spotlight (query, operator, callsignPrefix, aircraftClass, vesselCategory, flag, minMagnitude, region, or filters).',
+        'Specify what to spotlight (query, operator, callsignPrefix, aircraftClass, vesselCategory, flag, minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, region, or filters).',
     };
   }
 
@@ -9088,6 +9120,18 @@ function runSpotlightEntities(dataManager, args = {}) {
     predicate,
   );
 
+  const magnitudeTag =
+    minMagnitude !== null
+      ? `${minMagnitudeExclusive ? '>' : ''}M${minMagnitude}${minMagnitudeExclusive ? '' : '+'}`
+      : maxMagnitude !== null
+        ? `${maxMagnitudeExclusive ? '<' : '<='}M${maxMagnitude}`
+        : null;
+  const frpTag =
+    minFrpMw !== null
+      ? `${minFrpExclusive ? '>' : '>='}${minFrpMw} MW`
+      : maxFrpMw !== null
+        ? `${maxFrpExclusive ? '<' : '<='}${maxFrpMw} MW`
+        : null;
   const matchField = operator
     ? 'operator'
     : explicitPrefix
@@ -9098,13 +9142,15 @@ function runSpotlightEntities(dataManager, args = {}) {
           ? 'vesselCategory'
           : flag
             ? 'flag'
-            : minMagnitude !== null
+            : magnitudeTag
               ? 'magnitude'
-              : filters[0]?.field
-                ? String(filters[0].field)
-                : query
-                  ? 'query'
-                  : null;
+              : frpTag
+                ? 'frp'
+                : filters[0]?.field
+                  ? String(filters[0].field)
+                  : query
+                    ? 'query'
+                    : null;
   const matchValue = operator
     ? operator
     : explicitPrefix
@@ -9115,11 +9161,13 @@ function runSpotlightEntities(dataManager, args = {}) {
           ? vesselCategory
           : flag
             ? flag
-            : minMagnitude !== null
-              ? `M${minMagnitude}+`
-              : filters[0]?.value != null
-                ? String(filters[0].value)
-                : query || null;
+            : magnitudeTag
+              ? magnitudeTag
+              : frpTag
+                ? frpTag
+                : filters[0]?.value != null
+                  ? String(filters[0].value)
+                  : query || null;
 
   const explicitLabel = spotlightText(args.label, 80);
   const operatorDisplay = operator
@@ -9131,7 +9179,9 @@ function runSpotlightEntities(dataManager, args = {}) {
     capitalizeLeading(aircraftClass) ||
     capitalizeLeading(vesselCategory) ||
     capitalizeLeading(flag) ||
-    (minMagnitude !== null ? `M${minMagnitude}+` : '');
+    magnitudeTag ||
+    frpTag ||
+    '';
   const label = explicitLabel
     ? { label: explicitLabel }
     : target

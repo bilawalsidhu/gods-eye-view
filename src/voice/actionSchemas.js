@@ -1139,6 +1139,15 @@ const schemas = [
         minMagnitude: {
           type: 'number',
         },
+        maxMagnitude: {
+          type: 'number',
+        },
+        minFrpMw: {
+          type: 'number',
+        },
+        maxFrpMw: {
+          type: 'number',
+        },
         region: {
           type: 'object',
         },

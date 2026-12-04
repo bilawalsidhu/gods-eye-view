@@ -8,6 +8,18 @@ import {
 import { FIRMS_OVERLAY_SOURCE_ID } from '../../data/firmsLabels.js';
 import { buildHeatRaster } from '../../data/firmsHeatRaster.js';
 import {
+  beginSpotlightReconcile,
+  clearSpotlightLayerCount,
+  endSpotlightReconcile,
+  getSpotlightMode,
+  getSpotlightState,
+  isSpotlightActive,
+  isSpotlightHidden,
+  isSpotlightMatch,
+  layerMatchesSpotlightTarget,
+  spotlightVisit,
+} from '../../data/spotlight.js';
+import {
   LOD_LEVELS,
   CONTEXT_TOP_N,
   GLOW_SPRITE_PX,
@@ -16,6 +28,13 @@ import {
   HEAT_REBUILD_MS,
 } from './policy.js';
 import { createHeatImagery } from './heatImagery.js';
+
+function fireSpotlightId(fire) {
+  return fire?.id ?? `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`;
+}
+
+/** Spotlight non-match opacity multiplier in `'spotlight'` mode. */
+const SPOTLIGHT_DIM_ALPHA = 0.22;
 
 /** Icon sets made so far, by every fire layer: set ids unique to each. */
 let iconSets = 0;
@@ -36,27 +55,70 @@ export function createRendering({
   const { warmFireAnchorFloors } = services.anchors;
   const { spriteDrawOrder } = services.sprites;
   const { overlayHost } = config;
+  const spotlightLayerId = 'firms';
 
   /** True when a stand-in suppressed raster/marker builds so clearing it rebuilds. */
   let standInSkipped = false;
-  /** Deduplicate `standIn.onFires` notifications per (standIn, _allFires) pair. */
+  /** Deduplicate `standIn.onFires` notifications per (standIn, _allFires, spotlightRev). */
   let notifiedStandIn = null;
   let notifiedAllFires = null;
+  let notifiedSpotlightRev = 0;
+  let spotlightReconciled = false;
   /** Layer-level dissolve multiplier (0–1), composed over the hand-off fade. */
   let layerOpacity = 1;
+
+  function isFirmsSpotlightActive() {
+    return isSpotlightActive() && layerMatchesSpotlightTarget(spotlightLayerId);
+  }
+
+  function isFirmsSpotlightHiding() {
+    if (!isFirmsSpotlightActive()) return false;
+    const mode = getSpotlightMode();
+    return mode === 'isolate' || mode === 'exclude';
+  }
+
+  function reconcileFirmsSpotlight() {
+    if (!isFirmsSpotlightActive()) {
+      if (spotlightReconciled) {
+        spotlightReconciled = false;
+        clearSpotlightLayerCount(spotlightLayerId);
+      }
+      return;
+    }
+    spotlightReconciled = true;
+    beginSpotlightReconcile(spotlightLayerId);
+    for (const fire of layerState._fires) {
+      spotlightVisit(spotlightLayerId, fireSpotlightId(fire), fire);
+    }
+    endSpotlightReconcile(spotlightLayerId);
+  }
 
   function notifyStandInFires() {
     const standIn = layerState._standIn;
     if (typeof standIn?.onFires !== 'function') return;
     const allFires = layerState._allFires;
-    if (standIn === notifiedStandIn && allFires === notifiedAllFires) return;
+    const hiding = isFirmsSpotlightHiding();
+    const spotlightRev = hiding ? getSpotlightState().revision : 0;
+    if (
+      standIn === notifiedStandIn &&
+      allFires === notifiedAllFires &&
+      spotlightRev === notifiedSpotlightRev
+    )
+      return;
     if (!Array.isArray(allFires)) return;
     if (allFires.length === 0 && layerState._lastUpdate === null) return;
     notifiedStandIn = standIn;
     notifiedAllFires = allFires;
+    notifiedSpotlightRev = spotlightRev;
+    const visibleFires = hiding
+      ? allFires.filter(
+          (fire) =>
+            !isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire),
+        )
+      : allFires;
     // With the snapshot they were adapted from: a stand-in pairs them with
     // that, never with whatever its feed holds when this arrives.
-    standIn.onFires(allFires, layerState._allFiresPayload ?? null);
+    standIn.onFires(visibleFires, layerState._allFiresPayload ?? null);
   }
 
   /**
@@ -68,6 +130,7 @@ export function createRendering({
    */
 
   function renderCurrentLod(force = false) {
+    reconcileFirmsSpotlight();
     notifyStandInFires();
     if (!layerState._initialized || !layerState._viewer) return false;
     if (!layerState._fires.length) {
@@ -108,9 +171,16 @@ export function createRendering({
    */
 
   function renderBand(lod, bounds) {
-    prepareHeat(lod.mode === 'heat');
-    if (lod.mode === 'detections') renderDetections(lod, bounds);
-    else renderHeat(lod, bounds);
+    const hiding = isFirmsSpotlightHiding();
+    prepareHeat(!hiding && lod.mode === 'heat');
+    if (hiding || lod.mode === 'detections') {
+      renderDetections(
+        lod.mode === 'detections' ? lod : HANDOFF_MARKER_LOD,
+        bounds,
+      );
+    } else {
+      renderHeat(lod, bounds);
+    }
     applyHandoffFade(true);
   }
 
@@ -142,6 +212,7 @@ export function createRendering({
       renderCurrentLod(true);
       return;
     }
+    const hiding = isFirmsSpotlightHiding();
     const height = components.viewport.cameraHeight();
     const t = Math.min(
       1,
@@ -150,9 +221,12 @@ export function createRendering({
         (height - HANDOFF_FADE.from) / (HANDOFF_FADE.to - HANDOFF_FADE.from),
       ),
     );
-    const heat = Math.round(t * t * (3 - 2 * t) * FADE_STEPS) / FADE_STEPS;
+    const heat = hiding
+      ? 0
+      : Math.round(t * t * (3 - 2 * t) * FADE_STEPS) / FADE_STEPS;
     if (!force && heat === layerState._handoffHeat) return;
     layerState._handoffHeat = heat;
+    if (hiding) layerState._heatImagery?.setShow(false);
     layerState._heatImagery?.setOpacity(heat * layerOpacity);
     // Glows written from here on carry the fade (fireGlow); those already
     // drawn are rewritten only when it changed.
@@ -165,7 +239,7 @@ export function createRendering({
     if (!changed || !drawnGlows.size) return;
     const faded = [];
     for (const drawn of drawnGlows.values()) {
-      drawn.glow = { ...drawn.glow, alpha };
+      drawn.glow = { ...drawn.glow, alpha: alpha * (drawn.spotDim ?? 1) };
       faded.push(drawn.glow);
     }
     set.upsert(faded);
@@ -225,7 +299,13 @@ export function createRendering({
     let sorted = layerState._cellCacheByGrid.get(gridDegrees);
     if (!sorted) {
       const cells = new Map();
+      const hiding = isFirmsSpotlightHiding();
       for (const fire of layerState._fires) {
+        if (
+          hiding &&
+          isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire)
+        )
+          continue;
         const latCell = Math.floor(fire.lat / gridDegrees) * gridDegrees;
         const lonCell = Math.floor(fire.lon / gridDegrees) * gridDegrees;
         const key = `${latCell.toFixed(3)}:${lonCell.toFixed(3)}`;
@@ -328,6 +408,10 @@ export function createRendering({
       layerState._heatRebuildTimer = null;
       layerState._heatImagery?.setShow(false);
       standInSkipped = true;
+      return;
+    }
+    if (isFirmsSpotlightHiding()) {
+      layerState._heatImagery?.setShow(false);
       return;
     }
     const imagery = heatImagery();
@@ -465,6 +549,9 @@ export function createRendering({
     if (!set) return null;
     layerState._pickIndexById.clear();
 
+    const spotlightHiding = isFirmsSpotlightHiding();
+    const spotlightDimming =
+      isFirmsSpotlightActive() && getSpotlightMode() === 'spotlight';
     let candidates;
     if (bounds) {
       // Walk the pre-sorted FRP index and early-exit at the cap — the old
@@ -473,6 +560,19 @@ export function createRendering({
       candidates = [];
       for (const fire of layerState._firesByFrp) {
         if (!components.model.boundsContainPoint(bounds, fire.lat, fire.lon))
+          continue;
+        if (
+          spotlightHiding &&
+          isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire)
+        )
+          continue;
+        candidates.push(fire);
+        if (candidates.length >= lod.maxDetections) break;
+      }
+    } else if (spotlightHiding) {
+      candidates = [];
+      for (const fire of layerState._firesByFrp) {
+        if (isSpotlightHidden(spotlightLayerId, fireSpotlightId(fire), fire))
           continue;
         candidates.push(fire);
         if (candidates.length >= lod.maxDetections) break;
@@ -508,8 +608,13 @@ export function createRendering({
       const pickId = `firms-${fire.index}`;
       layerState._pickIndexById.set(pickId, fire);
       keep.add(pickId);
-      const glow = fireGlow(pickId, fire, position);
-      if (glow) writes.push({ glow, fire, position });
+      const spotDim =
+        spotlightDimming &&
+        !isSpotlightMatch(spotlightLayerId, fireSpotlightId(fire), fire)
+          ? SPOTLIGHT_DIM_ALPHA
+          : 1;
+      const glow = fireGlow(pickId, fire, position, spotDim);
+      if (glow) writes.push({ glow, fire, position, spotDim });
       markers.push({ position, cullPosition, fire, cell: null });
     }
     const gone = [];
@@ -519,8 +624,8 @@ export function createRendering({
     if (gone.length) set.remove(gone);
     if (writes.length) {
       set.upsert(writes.map((write) => write.glow));
-      for (const { glow, fire, position } of writes)
-        drawnGlows.set(glow.id, { fire, position, glow });
+      for (const { glow, fire, position, spotDim } of writes)
+        drawnGlows.set(glow.id, { fire, position, glow, spotDim });
     }
     return markers;
   }
@@ -540,9 +645,14 @@ export function createRendering({
    * the fire's own size by its scale. Its hold motion draws it on the
    * renderer's moving-icon path, which culls the horizon on the GPU.
    */
-  function fireGlow(pickId, fire, position) {
+  function fireGlow(pickId, fire, position, spotDim = 1) {
     const drawn = drawnGlows.get(pickId);
-    if (drawn && drawn.fire === fire && drawn.position === position)
+    if (
+      drawn &&
+      drawn.fire === fire &&
+      drawn.position === position &&
+      (drawn.spotDim ?? 1) === spotDim
+    )
       return null;
     const corePx = components.model.sizeBucket(
       components.model.frpPixelSize(fire.frp),
@@ -555,7 +665,7 @@ export function createRendering({
       ),
       size: [GLOW_SPRITE_PX, GLOW_SPRITE_PX],
       scale: (corePx * 2) / GLOW_SPRITE_PX,
-      alpha: glowAlpha,
+      alpha: glowAlpha * spotDim,
       disableDepthTest: Infinity,
       motion: { kind: 'hold' },
       meta: { layer: 'firms', id: pickId },

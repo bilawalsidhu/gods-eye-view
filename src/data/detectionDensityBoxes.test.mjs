@@ -480,7 +480,10 @@ test('HAL-1199 orbital repro: box cap <= 220, 15% outside cap, orbital satellite
   // Check continuous log-altitude weights at 3,448 km (satellites strongly outrank flights)
   const wSat = layerWeightFor('satellites', 3_448_000);
   const wFlt = layerWeightFor('flights', 3_448_000);
-  assert.ok(wSat > 1.55 && wSat < 1.8, `expected satellites ~1.67, got ${wSat}`);
+  assert.ok(
+    wSat > 1.55 && wSat < 1.8,
+    `expected satellites ~1.67, got ${wSat}`,
+  );
   assert.ok(wFlt > 0.7 && wFlt < 1.0, `expected flights ~0.91, got ${wFlt}`);
 
   // Exact allocator check for 4000 flights + 200 satellites at 3,448 km
@@ -6763,7 +6766,11 @@ test(
 );
 
 test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly fades 20 Mm surface opacity', () => {
-  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 20_000_000 });
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 20_000_000,
+  });
   const surfaceCenter = new Cesium.Cartesian3(0, 0, 6_356_752);
   const emergencyFlight = {
     id: 'EMERG7700',
@@ -6809,10 +6816,15 @@ test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly f
     }
     const diag20 = getDetectionDiagnostics();
     const emerg20 = diag20.calloutRects.find((r) => r.sourceId === 'emerg-1');
-    assert.ok(emerg20, '20 Mm mid-handoff still retains attenuated surface callout');
+    assert.ok(
+      emerg20,
+      '20 Mm mid-handoff still retains attenuated surface callout',
+    );
     assert.ok(
       emerg20.alpha > 0.1 && emerg20.alpha < 0.75,
-      '20 Mm ambient surface callout fades smoothly (alpha=' + emerg20.alpha + ')',
+      '20 Mm ambient surface callout fades smoothly (alpha=' +
+        emerg20.alpha +
+        ')',
     );
 
     // Exiting at fixed 20 Mm must NOT double-multiply surfaceFactor on the first exit frame.
@@ -6837,7 +6849,11 @@ test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly f
 
     // Pull to 32 Mm GEO: ambient emergency squawk is suppressed; satellite remains alive.
     env.viewer.camera.positionCartographic.height = 32_000_000;
-    env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6_356_752 + 32_000_000);
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      0,
+      0,
+      6_356_752 + 32_000_000,
+    );
     for (let i = 0; i < 6; i++) {
       env.advance(200);
       env.postRender.raise();
@@ -6859,12 +6875,20 @@ test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly f
 });
 
 test('Country arrival dissolves unbudgeted glyphs smoothly from 2,400 km without waiting for Country hysteresis', () => {
-  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 3_200_000 });
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_200_000,
+  });
   const objects = Array.from({ length: 12 }, (_, i) => ({
     id: 'FLT' + i,
     sourceId: 'f-' + i,
     type: 'AIR',
-    position: new Cesium.Cartesian3(-0.4 + i * 0.07, 0.05 * ((i % 3) - 1), 6_356_752),
+    position: new Cesium.Cartesian3(
+      -0.4 + i * 0.07,
+      0.05 * ((i % 3) - 1),
+      6_356_752,
+    ),
     bracketHalfWidth: 7,
     bracketHalfHeight: 7,
   }));
@@ -6886,7 +6910,11 @@ test('Country arrival dissolves unbudgeted glyphs smoothly from 2,400 km without
     // Descend to 2,250 km: still Continental by hysteresis, yet unbudgeted glyphs
     // already enter smoothly via all-visible dissolve (no 74% pop at 2,112 km).
     env.viewer.camera.positionCartographic.height = 2_250_000;
-    env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6_356_752 + 2_250_000);
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      0,
+      0,
+      6_356_752 + 2_250_000,
+    );
     env.advance(300);
     env.postRender.raise();
     assert.equal(getDetectionDiagnostics().boxCoverage, 'all-visible');
@@ -6905,7 +6933,9 @@ test('Country bracket groups cap badges and never paint over HUD chrome', () => 
     style: { pointerEvents: 'auto' },
     getBoundingClientRect: () => chromeRect,
   };
-  const origQsa = globalThis.document.querySelectorAll?.bind(globalThis.document);
+  const origQsa = globalThis.document.querySelectorAll?.bind(
+    globalThis.document,
+  );
   globalThis.document.querySelectorAll = (sel) =>
     sel === '.panel-collapsible:not(.collapsed)'
       ? [panel]
@@ -6976,7 +7006,9 @@ test('Country bracket groups cap badges and never paint over HUD chrome', () => 
     const diag = getDetectionDiagnostics();
     assert.ok(
       diag.bracketGroups.length <= 12,
-      'Country caps active badges to <= 12 (got ' + diag.bracketGroups.length + ')',
+      'Country caps active badges to <= 12 (got ' +
+        diag.bracketGroups.length +
+        ')',
     );
     for (const badge of diag.bracketGroups) {
       const overlapsChrome =
@@ -7092,7 +7124,12 @@ test('stationary Country hub cell promotes to named badge as soon as deferred ai
       new Cesium.Cartesian3(),
     ),
   );
-  const options = { minCount: 10, minNamedCount: 6, maxBadges: 12, targetPx: 96 };
+  const options = {
+    minCount: 10,
+    minNamedCount: 6,
+    maxBadges: 12,
+    targetPx: 96,
+  };
   const sampleSix = () => {
     groups.begin(frame, mpp, options);
     for (let i = 0; i < positions.length; i++) {
@@ -7170,7 +7207,8 @@ test('peripheral labeled aircraft bracket opacity stays constant between solve a
     const center = Cesium.Cartesian3.fromDegrees(-74.0, 40.7);
     const eye = Cesium.Cartesian3.fromDegrees(-74.0, 40.7, altitude);
     const enu = Cesium.Transforms.eastNorthUpToFixedFrame(center);
-    const col = (i) => Cesium.Matrix4.getColumn(enu, i, new Cesium.Cartesian4());
+    const col = (i) =>
+      Cesium.Matrix4.getColumn(enu, i, new Cesium.Cartesian4());
     const down = Cesium.Cartesian3.negate(col(2), new Cesium.Cartesian3());
     camera.positionWC = eye;
     Cesium.Matrix4.computeView(eye, down, col(1), col(0), camera.viewMatrix);
@@ -7299,7 +7337,11 @@ test('named major airport hub badges coalesce at off-peak coverage and keep >= 0
   }));
   try {
     await loadAirports();
-    groups.begin(frame, 1800, { minCount: 10, minNamedCount: 4, maxBadges: 12 });
+    groups.begin(frame, 1800, {
+      minCount: 10,
+      minNamedCount: 4,
+      maxBadges: 12,
+    });
     // 4 off-peak aircraft near JFK with 6x6 half-boxes (~12% cell coverage,
     // above 0.08 named threshold and below 0.18 unnamed hold threshold) at 0.35 edge alpha.
     for (let i = 0; i < 4; i++) {
@@ -7368,5 +7410,72 @@ test('named major airport hub badges coalesce at off-peak coverage and keep >= 0
     );
   } finally {
     _setAirportsFetchForTest(null);
+  }
+});
+
+test('spotlight isolate/exclude skips hidden contacts on BOTH solve and non-solve frames with zero bracketGroup flicker', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const flights = [];
+    // 24 clustered flights outside the spotlight predicate (enough to form a cluster badge if leaked on non-solve frames)
+    for (let i = 0; i < 24; i++) {
+      flights.push({
+        id: `OUT${i}`,
+        sourceId: `out-${i}`,
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(300 + (i % 4) * 3, 280 + Math.floor(i / 4) * 3),
+      });
+    }
+    // 2 matching flights well separated on screen
+    flights.push(
+      {
+        id: 'JFK1',
+        sourceId: 'jfk-1',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(900, 320),
+      },
+      {
+        id: 'JFK2',
+        sourceId: 'jfk-2',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(980, 380),
+      },
+    );
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    setMode('BALANCED');
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['flights'],
+      label: 'Flights near JFK',
+      predicate: (_layerId, obj) => String(obj?.id || '').startsWith('JFK'),
+    });
+
+    // Step across 12 consecutive 16ms frames (covering both Solve and Non-Solve frames)
+    for (let f = 0; f < 12; f++) {
+      env.advance(16);
+      env.postRender.raise();
+      const diag = getDetectionDiagnostics();
+      assert.equal(
+        diag.bracketGroups.length,
+        0,
+        `frame ${f}: hidden flights must not emit cluster badges on solve or non-solve frames`,
+      );
+      assert.ok(
+        diag.boxCount <= 2,
+        `frame ${f}: hidden flights must not emit brackets (boxCount=${diag.boxCount})`,
+      );
+    }
+  } finally {
+    clearSpotlight();
+    env.cleanup();
   }
 });

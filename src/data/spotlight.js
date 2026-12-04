@@ -672,15 +672,28 @@ export const SPOTLIGHT_MODES = Object.freeze([
   'exclude',
 ]);
 
-const VESSEL_LAYER_ALIASES = Object.freeze({
-  vessels: 'ais-live-vessels',
-  'ais-live-vessels': 'vessels',
+const LAYER_ALIASES = Object.freeze({
+  vessels: ['ais-live-vessels'],
+  'ais-live-vessels': ['vessels'],
+  firms: ['local-firms'],
+  'local-firms': ['firms'],
 });
 
-function layerAliasOf(layerId) {
-  return typeof layerId === 'string'
-    ? (VESSEL_LAYER_ALIASES[layerId] ?? null)
-    : null;
+const CANONICAL_LAYER_NAMES = Object.freeze({
+  fires: 'firms',
+  'active-fires': 'firms',
+  wildfires: 'firms',
+});
+
+function canonicalizeSpotlightLayerId(layerId) {
+  if (typeof layerId !== 'string') return '';
+  const trimmed = layerId.trim();
+  if (!trimmed) return '';
+  return CANONICAL_LAYER_NAMES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+function layerAliasesOf(layerId) {
+  return typeof layerId === 'string' ? (LAYER_ALIASES[layerId] ?? null) : null;
 }
 
 function normalizeLayerList(input) {
@@ -688,7 +701,7 @@ function normalizeLayerList(input) {
   const raw = Array.isArray(input) ? input : [input];
   const out = [];
   for (let i = 0; i < raw.length; i += 1) {
-    const id = typeof raw[i] === 'string' ? raw[i].trim() : '';
+    const id = canonicalizeSpotlightLayerId(raw[i]);
     if (id && !out.includes(id)) out.push(id);
   }
   return out;
@@ -698,12 +711,15 @@ function buildTargetLayerSet(layers) {
   if (!layers || layers.length === 0) return null;
   const set = new Set();
   for (let i = 0; i < layers.length; i += 1) {
-    const id = layers[i];
+    const id = canonicalizeSpotlightLayerId(layers[i]);
+    if (!id) continue;
     set.add(id);
-    const alias = layerAliasOf(id);
-    if (alias) set.add(alias);
+    const aliases = layerAliasesOf(id);
+    if (aliases) {
+      for (let j = 0; j < aliases.length; j += 1) set.add(aliases[j]);
+    }
   }
-  return set;
+  return set.size > 0 ? set : null;
 }
 
 function normalizeSpotlightMode(mode, hasExplicitLayers) {
@@ -1499,6 +1515,34 @@ export function buildSpotlightPredicate(spec = {}) {
     });
   }
 
+  // 2e) Active fires minimum / maximum FRP (MW) thresholds
+  if (
+    spec.minFrpMw !== undefined &&
+    spec.minFrpMw !== null &&
+    Number.isFinite(Number(spec.minFrpMw))
+  ) {
+    const minFrp = Number(spec.minFrpMw);
+    const exclusive = spec.minFrpExclusive === true;
+    checks.push((_layerId, record) => {
+      const frp = Number(record.frp ?? record.frpMw);
+      if (!Number.isFinite(frp)) return false;
+      return exclusive ? frp > minFrp : frp >= minFrp;
+    });
+  }
+  if (
+    spec.maxFrpMw !== undefined &&
+    spec.maxFrpMw !== null &&
+    Number.isFinite(Number(spec.maxFrpMw))
+  ) {
+    const maxFrp = Number(spec.maxFrpMw);
+    const exclusive = spec.maxFrpExclusive === true;
+    checks.push((_layerId, record) => {
+      const frp = Number(record.frp ?? record.frpMw);
+      if (!Number.isFinite(frp)) return false;
+      return exclusive ? frp < maxFrp : frp <= maxFrp;
+    });
+  }
+
   // 3) Analyst-style structured filters
   if (Array.isArray(spec.filters)) {
     for (const f of spec.filters) {
@@ -1988,10 +2032,12 @@ function matchesRawSpotlight(layerId, entityId, record) {
     const key = typeof entityId === 'string' ? entityId : String(entityId);
     const set = _matchIdsByLayer.get(layerId);
     if (set && set.has(key)) return true;
-    const alias = layerAliasOf(layerId);
-    if (alias) {
-      const aliasSet = _matchIdsByLayer.get(alias);
-      if (aliasSet && aliasSet.has(key)) return true;
+    const aliases = layerAliasesOf(canonicalizeSpotlightLayerId(layerId));
+    if (aliases) {
+      for (let i = 0; i < aliases.length; i += 1) {
+        const aliasSet = _matchIdsByLayer.get(aliases[i]);
+        if (aliasSet && aliasSet.has(key)) return true;
+      }
     }
   }
   return false;
