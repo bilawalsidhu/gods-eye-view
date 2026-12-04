@@ -662,7 +662,8 @@ test('switching a provider on while the layer is off activates nothing (M01)', a
   layer.setProviderEnabled('mapillary', true);
   layer.setParams({ mapillary: false });
   layer.setParams({ mapillary: true });
-  await new Promise((resolve) => setTimeout(resolve, 40)); // past whenIdle
+  // Nothing above is async; a turn lets any stray follow-up run.
+  await settle();
   assert.equal(provider.calls.activate, 0, 'no coverage drawn');
   assert.deepEqual(prewarmed, [], 'no viewer stood up');
   assert.equal(layer.getUIState().providers[0].on, true, 'the switch is kept');
@@ -993,7 +994,7 @@ test('off Google 3D not even Google\u2019s script is loaded for Street View', as
   });
   layer.setProviderEnabled('google', true);
   layer.attachViewerHost({ ownerDocument: { createElement: () => ({}) } });
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await settle();
   assert.deepEqual(loader.imports, [], 'no prewarm, no lookup');
 });
 
@@ -1446,7 +1447,6 @@ test('an armed lookup asks nothing until the OPEN press, then opens at its point
     { providerIds: ['google'], radiusM: 250 },
   );
   await settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
   // The click gate: arming is free. No provider was asked, nothing opened.
   assert.equal(
     fake.lookups.length,

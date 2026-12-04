@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Worker as ThreadWorker } from 'node:worker_threads';
 
 import { SdrController } from './controller.js';
+import { until } from '../testSupport/until.mjs';
 
 const ADMISSION = {
   maxBlocks: 4,
@@ -11,17 +12,6 @@ const ADMISSION = {
   watchdogMs: 10,
   readyTimeoutMs: 150,
 };
-
-const pause = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Wait (bounded) until `check` holds. */
-async function until(check, ms = 1_000) {
-  const deadline = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error('condition not reached');
-    await pause(2);
-  }
-}
 
 /** A decoder stand-in that records blocks and acknowledges as told. */
 function installWorker(t, { ack = 'auto', readyAfterMs = 0 } = {}) {
@@ -110,7 +100,7 @@ function iqBlock(samples = 32_768, dcI = 0, dcQ = 0) {
 
 test('the real decoder acknowledges every numbered block after its output, in every path', async (t) => {
   const { thread, inbox } = realWorker(t);
-  await until(() => inbox.some((m) => m.type === 'ready'), 5_000);
+  await until(() => inbox.some((m) => m.type === 'ready'));
   thread.postMessage({
     type: 'configure',
     mode: 'fm',
@@ -121,7 +111,7 @@ test('the real decoder acknowledges every numbered block after its output, in ev
     const buffer = iqBlock();
     thread.postMessage({ type: 'samples', buffer, id }, [buffer]);
   }
-  await until(() => inbox.filter((m) => m.type === 'ack').length === 3, 5_000);
+  await until(() => inbox.filter((m) => m.type === 'ack').length === 3);
   const fm = inbox.filter((m) => m.type === 'fm');
   assert.equal(fm.length, 3);
   assert.ok(
@@ -144,7 +134,7 @@ test('the real decoder acknowledges every numbered block after its output, in ev
   });
   const adsb = iqBlock(16_384);
   thread.postMessage({ type: 'samples', buffer: adsb, id: 4 }, [adsb]);
-  await until(() => inbox.filter((m) => m.type === 'ack').length === 5, 5_000);
+  await until(() => inbox.filter((m) => m.type === 'ack').length === 5);
   assert.deepEqual(
     inbox.filter((m) => m.type === 'ack').map((m) => m.id),
     [0, 1, 2, 3, 4],
@@ -153,7 +143,7 @@ test('the real decoder acknowledges every numbered block after its output, in ev
 
 test('the real decoder computes spectra only when requested, with audio unchanged', async (t) => {
   const { thread, inbox } = realWorker(t);
-  await until(() => inbox.some((m) => m.type === 'ready'), 5_000);
+  await until(() => inbox.some((m) => m.type === 'ready'));
   const run = async (spectrum, firstId, removeDc = false) => {
     thread.postMessage({
       type: 'configure',
@@ -174,7 +164,6 @@ test('the real decoder computes spectra only when requested, with audio unchange
     await until(
       () =>
         inbox.filter((m) => m.type === 'ack' && m.id >= firstId).length === 6,
-      5_000,
     );
     return inbox.filter((m) => m.type === 'fm').splice(-6);
   };

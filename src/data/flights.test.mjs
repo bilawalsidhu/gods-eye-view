@@ -498,6 +498,10 @@ test('a known-military aircraft tracked in the flights layer is never looked up 
   });
   const photoRequests = [];
   const routeRequests = [];
+  let routeAsked;
+  const routeAskedFor = new Promise((resolve) => {
+    routeAsked = resolve;
+  });
   const guardFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     url = String(url);
@@ -505,7 +509,10 @@ test('a known-military aircraft tracked in the flights layer is never looked up 
       photoRequests.push(url);
       return { ok: false, status: 503, json: async () => ({}) };
     }
-    if (url.startsWith('/api/adsbdb/route/')) routeRequests.push(url);
+    if (url.startsWith('/api/adsbdb/route/')) {
+      routeRequests.push(url);
+      routeAsked();
+    }
     if (!url.startsWith('/api/flights'))
       return { ok: true, status: 200, json: async () => ({ found: false }) };
     const nowSec = Math.floor(Date.now() / 1000);
@@ -543,9 +550,7 @@ test('a known-military aircraft tracked in the flights layer is never looked up 
   try {
     await flightsLayer.update(viewer);
     // A photo lookup would go out ahead of the route; wait for the route.
-    const deadline = Date.now() + 5_000;
-    while (!routeRequests.length && Date.now() < deadline)
-      await new Promise((done) => setTimeout(done, 20));
+    await routeAskedFor;
     assert.deepEqual(routeRequests, ['/api/adsbdb/route/RCH123']);
     assert.deepEqual(photoRequests, [], 'no photo lookup for a military hex');
     assert.equal(flightsLayer.getTrackedInfo()?.icao24, icao24);

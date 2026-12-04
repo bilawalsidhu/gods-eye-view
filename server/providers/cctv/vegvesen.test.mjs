@@ -378,7 +378,8 @@ test('no more than eight requests are in flight', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) => {
     inFlight += 1;
     peak = Math.max(peak, inFlight);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // Answer on the next turn, once every request started in this one is in flight.
+    await new Promise(setImmediate);
     inFlight -= 1;
     return kartverketResponse(url, () => 1);
   });

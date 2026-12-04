@@ -567,6 +567,12 @@ function createCableHarness({
   // event-dirty behavior with no wall-clock coupling.
   let clockMs = 0;
   let clickHandler = null;
+  // The source's last read, so load() can await the load it feeds.
+  let fetched = null;
+  const watched = {
+    ...source,
+    fetch: (signal) => (fetched = source.fetch(signal)),
+  };
   const layer = createTeleGeographySubmarineCableLayer({
     overlayHost: {
       setVisible: (...args) => hostCalls.push(['visible', ...args]),
@@ -581,7 +587,7 @@ function createCableHarness({
         };
       },
     }),
-    source,
+    source: watched,
     subscribeMapStack,
     sweepClock: () => clockMs,
   });
@@ -649,13 +655,9 @@ function createCableHarness({
     },
     async load() {
       layer.enable(viewer);
-      source.releaseAll?.();
-      const deadline = Date.now() + 2_000;
-      while (Date.now() < deadline) {
-        const stats = layer.getStats();
-        if (stats.count > 0 || stats.error) break;
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
+      // The load awaited this read first, and draws without awaiting again,
+      // so it has finished once the read has settled for this await too.
+      await fetched?.catch(() => {});
       assert.equal(layer.getStats().error, null, 'harness load must succeed');
     },
   };

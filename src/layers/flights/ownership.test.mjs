@@ -7,7 +7,8 @@ import { createTracking } from './tracking.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import * as picking from '../../data/pickRegistry.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
-import { ENRICH_MAX_INFLIGHT } from './policy.js';
+import { ENRICH_DISPATCH_GAP_MS, ENRICH_MAX_INFLIGHT } from './policy.js';
+import { turns } from '../../testSupport/until.mjs';
 
 function services() {
   const names = [
@@ -377,7 +378,10 @@ test('a failed photo lookup reads missing, and a lookup the layer dropped is not
   flightState.lifetime.abort();
 });
 
-test('a photo answer in the upstream shape or a server’s cached shape lands checked', async () => {
+test('a photo answer in the upstream shape or a server’s cached shape lands checked', async (t) => {
+  // A hand-driven clock: each lookup is asked a whole drip gap after the last.
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
   const SRC = 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg';
   const LINK = 'https://www.planespotters.net/photo/1745410/x?utm_source=api';
   const answers = {
@@ -416,9 +420,9 @@ test('a photo answer in the upstream shape or a server’s cached shape lands ch
   const ids = Object.keys(answers);
   for (const id of ids) flightState.records.data.set(id, {});
   for (const id of ids) {
+    now += ENRICH_DISPATCH_GAP_MS;
     enrichment._requestPhotoEnrichment(id);
-    // One dispatch per drip gap.
-    await new Promise((done) => setTimeout(done, 250));
+    await turns();
   }
   const photo = {
     src: SRC,

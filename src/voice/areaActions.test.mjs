@@ -11,6 +11,7 @@ import { presentResult } from './resultDisplay.js';
 import { findAdminCandidates as findBundledAdminCandidates } from '../data/adminBoundaries.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
+import { turns } from '../testSupport/until.mjs';
 
 const square = (w, s, e, n) => [
   [w, s],
@@ -755,7 +756,7 @@ test('a clear during a slow lookup is not undone by a late outline', async () =>
     annotationResolver: fakeLadder({ delay: gate }),
   });
   const pending = areas.resolveAreaAction({ query: 'Bagmati', draw: true });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await turns();
   annotations.clear(); // the person clears the map while the lookup runs
   release();
   const result = await pending;

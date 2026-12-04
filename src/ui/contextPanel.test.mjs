@@ -2538,6 +2538,16 @@ test('Esc anywhere in Context clears the pick first, then the search (text kept)
   assert.equal(pinned.pins.length, 1, 'pins stay');
 });
 
+// Vue drops an event stamped in the same millisecond as a listener it just
+// attached; a person never types that fast. The clock reaching the next
+// millisecond is what a key press waits for.
+async function nextMillisecond() {
+  const attached = Date.now();
+  while (Date.now() <= attached) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 function escKey(target) {
   const event = new KeyboardEvent('keydown', {
     key: 'Escape',
@@ -2775,9 +2785,7 @@ test('Esc while typing a camera calibration value cancels the edit and keeps the
   await nextTick();
   const input = $('#context-tab-panel .cctv-cal-input');
   assert.ok(input, 'the value is being typed in the Camera settings tab');
-  // Vue ignores an event stamped in the same millisecond its listener was
-  // attached; a person never types that fast.
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey(input);
   assert.deepEqual(finished, [false], 'the edit is cancelled');
   assert.equal(cards.card?.identity.id, 'cam1', 'the camera card stays');
@@ -3759,9 +3767,11 @@ test('under an open Context the corner stands at the column’s foot, whatever t
     bottom: panelBottom,
     height: panelBottom - 150,
   });
+  // A resize queues the measure on a zero-delay timer; one queued after it
+  // runs once it has.
   const measure = async () => {
     globalThis.dispatchEvent(new Event('resize'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const docked = useDockedStore(pinia);
   docked.dock({
@@ -3900,7 +3910,7 @@ test('while expanded, Esc in the mini player’s open volume slider closes only 
   await nextTick();
   assert.ok(box.classList.contains('is-open'), 'the slider is open');
   assert.equal(box.hasAttribute('data-owns-escape'), true);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey(box.querySelector('.radio-volume__range'));
   await nextTick();
   assert.equal(box.classList.contains('is-open'), false, 'the slider closes');
@@ -3944,7 +3954,7 @@ test('while expanded, Esc in the mini player’s open volume slider leaves Conte
   speaker.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
   await nextTick();
   assert.ok(box.classList.contains('is-open'), 'the slider is open');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey(box.querySelector('.radio-volume__range'));
   await nextTick();
   assert.equal(box.classList.contains('is-open'), false, 'the slider closes');
@@ -4092,8 +4102,7 @@ test('on a phone, Esc in the search field closes the search', async (t) => {
   await nextTick();
   document.body.classList.add('mobile-shell');
   t.after(() => document.body.classList.remove('mobile-shell'));
-  // Vue ignores an event stamped in the same millisecond its listener was attached.
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey($('.context-search__input'));
   assert.equal(contextSearchOpen.value, false);
 });
@@ -5343,10 +5352,12 @@ test('the dock sits in the column under Context, which gives up that room, and t
     configurable: true,
     get: () => (corner.querySelector('.docked-view') ? 186 : 0),
   });
+  // Docking measures after the render, on a zero-delay timer; one queued
+  // after it runs once it has.
   const settle = async () => {
     await nextTick();
     await nextTick();
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const windowResize = t.mock.fn();
   globalThis.addEventListener('resize', windowResize);
@@ -6472,7 +6483,6 @@ test('a pinned camera is a still: its tile keeps the frame it had when pinned an
     'never a URL that would fetch a newer frame',
   );
   assert.equal(Boolean($('.pinned-grid__live')), false, 'no live dot');
-  await new Promise((resolve) => setTimeout(resolve, 50));
   await nextTick();
   assert.deepEqual(reads, [], 'the grid asks for no frame');
 });

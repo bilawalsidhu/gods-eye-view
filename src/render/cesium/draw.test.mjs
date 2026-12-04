@@ -15,6 +15,7 @@ import {
 import { drawHitOf } from './drawHit.js';
 import { MODEL_RETRY_MS } from './drawModels.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import { until } from '../../testSupport/until.mjs';
 
 // Node has no WebGL context to report line-width limits.
 Cesium.ContextLimits._minimumAliasedLineWidth = 1;
@@ -5671,9 +5672,7 @@ test('the directions layer draws its markers, flowing route and maneuver dots on
     const hostOf = (suffix) =>
       scene.added.find((host) => host.drawSetId?.endsWith(suffix));
     // The route is asked for, then drawn.
-    const deadline = Date.now() + 5000;
-    while (!(hostOf(':route')?.length > 0) && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    await until(() => hostOf(':route')?.length > 0);
     // A and B: dots on the ground, drawn over everything.
     const markers = hostOf(':markers');
     assert.ok(markers instanceof Cesium.BillboardCollection);

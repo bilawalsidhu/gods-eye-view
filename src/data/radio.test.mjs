@@ -1714,8 +1714,16 @@ test('voice ducking preserves the user-owned Radio volume', async () => {
     assert.equal(state.voiceDucked, true);
     assert.equal(state.volume, 0.42);
     assert.equal(state.effectiveVolume, 0);
+    // The restore lands on the next animation frame; wait for the state it emits.
+    const restored = new Promise((resolve) => {
+      const stop = radioLayer.subscribeToRadio((snapshot) => {
+        if (snapshot.voiceDucked || snapshot.voiceRestoring) return;
+        queueMicrotask(() => stop());
+        resolve();
+      });
+    });
     setRadioVoiceDucking(false, { restoreDelayMs: 0, restoreDurationMs: 0 });
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await restored;
     state = getRadioUIState();
     assert.equal(state.voiceDucked, false);
     assert.equal(state.voiceRestoring, false);

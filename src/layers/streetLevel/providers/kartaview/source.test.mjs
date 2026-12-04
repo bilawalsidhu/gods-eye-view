@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { KartaViewSourceError, createKartaViewSource } from './source.js';
+import { until } from '../../../../testSupport/until.mjs';
 import {
   MASK_ATTEMPTS,
   MASK_SLOW_MESSAGE,
@@ -73,18 +74,26 @@ test('coverage tiles come from api.kartaview.org as JSON', async () => {
 test('photo lookups run at most two at a time', async () => {
   let running = 0;
   let peak = 0;
+  const held = [];
   const source = createKartaViewSource({
     fetchImpl: async () => {
       running++;
       peak = Math.max(peak, running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise((resolve) => held.push(resolve));
       running--;
       return ok(photoPayload({ id: '1' }));
     },
   });
-  await Promise.all(
-    Array.from({ length: 7 }, (_, i) => source.getPhoto(String(i))),
+  let answered = 0;
+  const lookups = Array.from({ length: 7 }, (_, i) =>
+    source.getPhoto(String(i)).then(() => answered++),
   );
+  // Answer whichever lookups are in flight, until all seven are answered.
+  while (answered < lookups.length) {
+    await until(() => held.length > 0 || answered === lookups.length);
+    for (const release of held.splice(0)) release();
+  }
+  await Promise.all(lookups);
   assert.equal(peak, PHOTO_API_CONCURRENCY);
 });
 
@@ -218,7 +227,8 @@ test('an abort stops a queued lookup without fetching, and wins over a retry wai
   // Each slow one is now waiting 10 s to retry; nothing else is asked.
   const retrying = new AbortController();
   const waiting = source.getPhoto('slow', { signal: retrying.signal });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await until(() => calls === 3);
+  await new Promise((resolve) => setImmediate(resolve));
   retrying.abort(new Error('closed'));
   await assert.rejects(waiting, /closed/);
   // The two first lookups are still waiting out their backoff: drop them.

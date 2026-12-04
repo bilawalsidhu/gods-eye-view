@@ -203,10 +203,10 @@ test('clear shows every flight again and counts once the refill has drawn them',
   const layer = flightsLayer({
     refill: () =>
       new Promise((resolve) =>
-        setTimeout(() => {
+        setImmediate(() => {
           refilled = true;
           resolve(true);
-        }, 5),
+        }),
       ),
   });
   const dataManager = await managerWith(layer);
