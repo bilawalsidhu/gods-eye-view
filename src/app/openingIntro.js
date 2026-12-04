@@ -1,9 +1,15 @@
 import { START_VIEW } from '../camera.js';
 import { wrapLongitude } from '../geo/vector.js';
+import { heightsOf } from '../queries/heights.js';
 import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
-import { cameraDriver, easeInOutCubic, globeFlight } from '../globeFlight.js';
+import {
+  cameraDriver,
+  easeInOutCubic,
+  globeFlight,
+  poseView,
+} from '../globeFlight.js';
 
 /**
  * The opening: once the world has loaded, the loading screen's logo turns
@@ -306,6 +312,7 @@ export function playOpeningIntro({
     playing -= 1;
     try {
       if (frame) win.cancelAnimationFrame(frame);
+      camera.preloadView?.(null);
       stopCommands();
       for (const type of inputs)
         win.removeEventListener(type, onInput, { capture: true });
@@ -318,6 +325,12 @@ export function playOpeningIntro({
   }
 
   const flight = openingFlight({ target, farHeight });
+  // Over high terrain a tilted view meets the ground much closer to the eye.
+  const ground = heightsOf(viewer).now(target, { against: 'terrain' });
+  camera.preloadView?.(poseView(target), {
+    groundHeightM:
+      Number.isFinite(ground) && ground < target.height ? ground : undefined,
+  });
   const start = win.performance.now();
   const step = () => {
     frame = 0;
