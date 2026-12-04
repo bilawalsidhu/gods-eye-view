@@ -665,6 +665,33 @@ test('with an existing pin the day step waits for another day to be shown', asyn
   await guide.waitForEnd();
 });
 
+test('with an existing pin, a day clicked while being checked ends the day step once it shows as A', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.chip(S18, 'a').click();
+  const guide = await startDayStep(t);
+  // Not yet known to have imagery: previewed until its check lands.
+  f.open(V21);
+  assert.equal(f.snap().pins.a.key, S18);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  assert.equal(f.snap().pins.a.key, V21);
+  await guide.waitForEnd();
+});
+
+test('a day pinned before its check lands keeps the day step open until its image shows', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.chip(V21, 'a').click();
+  assert.equal(f.snap().pins.a.key, V21);
+  assert.equal(f.snap().shown.a, null);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  assert.equal(f.snap().shown.a, V21);
+  await guide.waitForEnd();
+});
+
 test('the day step follows an arrow-key pick once its preview arrives', async (t) => {
   const f = fixture(t);
   await f.ready();

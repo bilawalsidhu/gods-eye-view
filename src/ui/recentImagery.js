@@ -710,18 +710,16 @@ export function createRecentImageryPanel({
   }
 
   function buildView() {
+    // A pinned day counts once its image is on the map (B only in A / B).
     const pickedKey = dayPick?.slot
-      ? snapshot.pins[dayPick.slot].key
+      ? snapshot.shown[dayPick.slot]
       : snapshot.preview.key;
     return {
       hidden: !snapshot.enabled,
       mode: snapshot.mode,
       days: dayCount(snapshot),
       dayPick: dayPickNumber,
-      dayPickShown:
-        dayPick &&
-        pickedKey === dayPick.key &&
-        (dayPick.slot !== 'b' || snapshot.mode === 'ab'),
+      dayPickShown: dayPick && pickedKey === dayPick.key,
       actions: actionsView(),
       notice: noticeView(),
       strip: stripView(),
@@ -1090,6 +1088,8 @@ export function createRecentImageryPanel({
       const { key } = pendingShow;
       // Cleared first: the assignment notifies and can come back here.
       pendingShow = null;
+      // The click's pick is now A's, not the preview's it was recorded as.
+      if (dayPick?.key === key && !dayPick.slot) dayPick.slot = 'a';
       layer.setAssignment('a', key);
     }
   }
