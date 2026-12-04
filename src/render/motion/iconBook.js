@@ -29,6 +29,16 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
   const expiries = new Map();
   // The drawn ids in order, kept while no id comes or goes (`idList`).
   let idList = null;
+  // The items put in a `batch`, by id, written to the set as it ends
+  // (null outside one); one map kept, as a batch may run every frame.
+  const batched = new Map();
+  let pending = null;
+  let batches = 0;
+  /** Write items to the set, or keep them for the batch's one write. */
+  function draw(list) {
+    if (pending) for (const item of list) pending.set(item.id, item);
+    else drawSet?.upsert(list);
+  }
   // Reusable scan state + non-shrinking iterable view so `dueIterable()` scans
   // `expiries` via `Map.prototype.forEach` with zero `[id, at]` tuple,
   // iterator, or V8 array-regrowth allocations across arbitrary 0 <-> N swings.
@@ -121,7 +131,8 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
       items.set(item.id, item);
       if (expiresAt === null) expiries.delete(item.id);
       else if (expiresAt !== undefined) expiries.set(item.id, expiresAt);
-      drawSet?.upsert([item]);
+      if (pending) pending.set(item.id, item);
+      else drawSet?.upsert([item]);
     },
     /**
      * Draw several items at once, as `put` draws one (a restyle: each keeps
@@ -133,10 +144,38 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
         if (!items.has(item.id)) idList = null;
         items.set(item.id, item);
       }
-      drawSet?.upsert(list);
+      draw(list);
+    },
+    /**
+     * Run `fn`, writing the items it puts to the set once as it ends, in
+     * one write (each as last put), rather than once a put: what a pass
+     * replanning many icons puts (a seek moving every vessel). The book
+     * reads each as put at once. Batches inside one write with it.
+     * @template A, T
+     * @param {(arg: A) => T} fn
+     * @param {A} [arg] Passed to `fn`, so a per-frame caller makes no closure.
+     * @returns {T}
+     */
+    batch(fn, arg) {
+      if (batches === 0) pending = batched;
+      batches += 1;
+      try {
+        return fn(arg);
+      } finally {
+        batches -= 1;
+        if (batches === 0 && pending) {
+          pending = null;
+          if (batched.size) {
+            const list = [...batched.values()];
+            batched.clear();
+            drawSet?.upsert(list);
+          }
+        }
+      }
     },
     remove(id) {
       expiries.delete(id);
+      pending?.delete(id);
       if (items.delete(id)) {
         idList = null;
         drawSet?.remove([id]);
@@ -205,6 +244,8 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
       if (item) book.put({ ...item, focus: factor });
     },
     dispose() {
+      pending = null;
+      batched.clear();
       items.clear();
       idList = null;
       expiries.clear();
