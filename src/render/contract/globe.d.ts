@@ -130,6 +130,10 @@ export interface ImagerySpec {
   /**
    * Fetches a tile in place of the renderer, with the URL it would fetch.
    * The renderer calls it, before its own decoding (in a worker, say).
+   * Cesium: from the call until it settles, a `defer` included, each tile
+   * holds one of the request scheduler's slots for its `url`'s server
+   * (`RequestScheduler.maximumRequestsPerServer`, 18 by default); a tile
+   * with no free slot is asked again on a later frame.
    */
   fetchTile?: (request: {
     tile: TileRequest;

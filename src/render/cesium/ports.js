@@ -25,6 +25,7 @@ import { createCesiumGlobe } from './globe.js';
 import { createCesiumQuery, queryCapabilities } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
+import { createViewPreload } from './viewPreload.js';
 import {
   atEndOfTick,
   billboardLoadError,
@@ -93,6 +94,8 @@ export function cesiumCapabilities(scene, only) {
     'setDrawn',
     'followFrame',
     'pointVisibility',
+    // Cesium's flight-destination pass, plus base imagery and terrain asked ahead (`viewPreload.js`).
+    'viewPreload',
     // Cesium's AUTODETECT tracking frame (`follow.js`).
     'followAutodetect',
     'cameraChangeThreshold',
@@ -507,6 +510,10 @@ export function createCesiumPorts(
   const cameraPort = cameraPart.port;
   if (capabilities.has('pointVisibility'))
     cameraPort.visiblePoints = createPointsVisibility(scene, camera);
+  const viewPreload = capabilities.has('viewPreload')
+    ? createViewPreload(scene, camera)
+    : null;
+  if (viewPreload) cameraPort.preloadView = viewPreload.preloadView;
   measureCameraChanged = cameraPart.measureChanged ?? null;
   const effectsPart = createCesiumEffects(scene, {
     capabilities,
@@ -872,6 +879,7 @@ export function createCesiumPorts(
       heldListeners.clear();
       holdsListeners.clear();
       drawPart.dispose();
+      viewPreload?.dispose();
       cameraPart.dispose();
       creditsPart.dispose();
       effectsPart.dispose();

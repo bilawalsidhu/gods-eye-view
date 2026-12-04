@@ -57,6 +57,7 @@ export const CAPABILITIES = Object.freeze([
   'cameraChangeThreshold',
   'occlusionTest',
   'pointVisibility',
+  'viewPreload',
   'keepEarthFramed',
   'holdChanges',
 ]);
@@ -208,6 +209,7 @@ export const PORTS = deepFreeze({
     ),
     ['followFrame', 'followFrame'],
     ['visiblePoints', 'pointVisibility'],
+    ['preloadView', 'viewPreload'],
     ['controls.keepEarthFramed', 'keepEarthFramed'],
   ]),
   query: Object.fromEntries([

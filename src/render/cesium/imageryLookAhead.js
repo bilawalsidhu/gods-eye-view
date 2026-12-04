@@ -25,6 +25,7 @@
  * the globe hidden (Google 3D tiles drawn instead).
  */
 import * as Cesium from 'cesium';
+import { OSM_TILES } from '../../maps/attribution.js';
 import {
   ORBITAL_EARTH_RADIUS_M,
   ORBITAL_PREFETCH_INTERVAL_MS,
@@ -57,14 +58,27 @@ const MOTION_SAMPLE_MS = 250;
 /** A motion measured longer ago than this is no longer trusted, ms. */
 const MOTION_MAX_AGE_MS = 2 * ORBITAL_PREFETCH_INTERVAL_MS;
 
+const OSM_HOST = new URL(OSM_TILES).hostname;
+
 const toRadians = (deg) => (deg * Math.PI) / 180;
 const toDegrees = (rad) => (rad * 180) / Math.PI;
 
+function preloadAllowed(provider) {
+  let host;
+  try {
+    host = new URL(provider.url).hostname;
+  } catch {
+    return true;
+  }
+  return host !== OSM_HOST && !host.endsWith(`.${OSM_HOST}`);
+}
+
 /**
- * The provider of the lowest shown imagery layer, the base map the globe
- * drapes, when it can be asked for a tile; else null.
+ * The lowest shown imagery layer when its provider supports tile requests
+ * and permits loading ahead. The public OpenStreetMap tile server only
+ * permits requests for tiles being viewed.
  */
-function baseImageryProvider(viewer) {
+export function baseImageryLayer(viewer) {
   const layers = viewer.imageryLayers ?? viewer.scene?.imageryLayers;
   const count = Number.isInteger(layers?.length) ? layers.length : 0;
   for (let i = 0; i < count; i += 1) {
@@ -73,13 +87,73 @@ function baseImageryProvider(viewer) {
     const provider = layer.imageryProvider;
     if (
       typeof provider?.requestImage === 'function' &&
-      typeof provider.tilingScheme?.positionToTileXY === 'function'
+      typeof provider.tilingScheme?.positionToTileXY === 'function' &&
+      preloadAllowed(provider)
     )
-      return provider;
+      return layer;
     return null;
   }
   return null;
 }
+
+/**
+ * The level of `base`'s tiles Cesium drapes on `globe` over `terrain`
+ * where a CSS pixel covers `metresPerPixel` (`imageryLevelForView`).
+ */
+export function baseImageryLevel(
+  base,
+  globe,
+  terrain,
+  { metresPerPixel, latitudeDeg },
+) {
+  return imageryLevelForView(base.tilingScheme, {
+    metresPerPixel,
+    latitudeDeg,
+    geographic:
+      base.tilingScheme.projection instanceof Cesium.GeographicProjection,
+    tileWidthPx: base.tileWidth,
+    minimumLevel: base.minimumLevel,
+    maximumLevel: base.maximumLevel,
+    maximumScreenSpaceError: globe?.maximumScreenSpaceError,
+    terrainLevelErrorM:
+      typeof terrain?.getLevelMaximumGeometricError === 'function'
+        ? (level) => terrain.getLevelMaximumGeometricError(level)
+        : undefined,
+  });
+}
+
+/**
+ * Ask for a tile at the lowest priority. Cesium declines the request when
+ * its server's slots are taken (visible tiles hold slots too) or the scheduler
+ * is full. A queued pre-load is the first dropped for higher-priority work.
+ * RequestScheduler.update() starts it when there is room or cancels it
+ * when its server has no slot. The caller can ask again after a decline,
+ * or after a drop (`droppedByScheduler`).
+ * @param {(request: object) => Promise<any>|undefined} ask
+ * @param {number} type Cesium `RequestType`.
+ * @returns {{request: object, promise: Promise<any>}|undefined|null} The
+ *   request and its promise once issued; undefined when declined, to ask
+ *   again later; null when `ask` threw.
+ */
+export function askLowest(ask, type) {
+  const request = new Cesium.Request({
+    throttle: true,
+    throttleByServer: true,
+    priority: Number.MAX_VALUE,
+    type,
+  });
+  let promise;
+  try {
+    promise = ask(request);
+  } catch {
+    return null;
+  }
+  return promise ? { request, promise: Promise.resolve(promise) } : undefined;
+}
+
+/** Whether Cesium's scheduler dropped `request` (no slot, bumped off its queue, cancelled), so it can be asked again. */
+export const droppedByScheduler = (request) =>
+  request.state === Cesium.RequestState.CANCELLED;
 
 /** Great-circle distance, m, and initial bearing, degrees, between points. */
 function groundMove(from, to) {
@@ -219,7 +293,7 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
       lastAskMs = nowMs;
       const globe = scene?.globe;
       if (!globe || globe.show === false) return 0;
-      const base = baseImageryProvider(viewer);
+      const base = baseImageryLayer(viewer)?.imageryProvider;
       if (!base) return 0;
       // Another base map: its tiles have not been asked for. A fresh set,
       // so a late failure from the old map's requests cannot drop a tile
@@ -239,20 +313,9 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
       const canvas = scene.canvas;
       const heightPx = canvas?.clientHeight || canvas?.height;
       const terrain = viewer.terrainProvider ?? globe.terrainProvider;
-      const level = imageryLevelForView(base.tilingScheme, {
+      const level = baseImageryLevel(base, globe, terrain, {
         metresPerPixel: (altitudeM * 2 * Math.tan(fovy / 2)) / heightPx,
         latitudeDeg: toDegrees(cartographic.latitude),
-        geographic:
-          base.tilingScheme.projection instanceof Cesium.GeographicProjection,
-        tileWidthPx: base.tileWidth,
-        minimumLevel: base.minimumLevel,
-        maximumLevel: base.maximumLevel,
-        maximumScreenSpaceError: globe.maximumScreenSpaceError,
-        terrainLevelErrorM:
-          typeof terrain?.getLevelMaximumGeometricError === 'function'
-            ? (terrainLevel) =>
-                terrain.getLevelMaximumGeometricError(terrainLevel)
-            : undefined,
       });
       if (level === null) return 0;
       const R = ORBITAL_EARTH_RADIUS_M;
@@ -277,40 +340,21 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
       );
       let asked = 0;
       for (const tile of tiles) {
-        let promise;
-        let request;
-        try {
-          // The tiles on screen keep their slots: Cesium's scheduler
-          // declines this request while the imagery server's slots are
-          // taken (shared with the globe's own tile requests,
-          // throttleByServer) or the scheduler is full, and at the lowest
-          // priority it is the first dropped from the priority heap, never
-          // one the screen asked for.
-          promise = base.requestImage(
-            tile.x,
-            tile.y,
-            tile.level,
-            (request = new Cesium.Request({
-              throttle: true,
-              throttleByServer: true,
-              priority: Number.MAX_VALUE,
-              type: Cesium.RequestType.IMAGERY,
-            })),
-          );
-        } catch {
-          continue;
-        }
-        // A provider that declines now (throttled) is asked again later.
-        if (!promise) continue;
+        const tileRequest = askLowest(
+          (request) => base.requestImage(tile.x, tile.y, tile.level, request),
+          Cesium.RequestType.IMAGERY,
+        );
+        if (!tileRequest) continue;
+        const { request, promise } = tileRequest;
         pending.add(request);
-        Promise.resolve(promise).then(
+        promise.then(
           () => pending.delete(request),
-          (error) => {
+          () => {
             pending.delete(request);
-            // Dropped by the scheduler (rejected with no error): asked
-            // again later. A tile that failed to load stays remembered, so
-            // one missing from the map is not asked for every look-ahead.
-            if (error === undefined) remembered.delete(tile.key);
+            // Dropped by the scheduler: asked again later. A tile that
+            // failed to load stays remembered, so one missing from the map
+            // is not asked for every look-ahead.
+            if (droppedByScheduler(request)) remembered.delete(tile.key);
           },
         );
         remembered.add(tile.key);

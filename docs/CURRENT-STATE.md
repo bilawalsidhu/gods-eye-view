@@ -2637,7 +2637,11 @@ motion, over 100 m, off the camera's centre); its tracked dot and orbit ring
 leave the near range to the model, its card keeps clear of the model, and the
 command panel and the live video show as they do for the ISS. Such an entry
 draws its own orbit ring while tracked, as every satellite does; tracking
-judges it docked when both orbits are within 5 km at one instant.
+judges it docked when both orbits are within 5 km at one instant (judged when
+tracking begins, once a second while tracked and after each catalog update;
+once docked it stays so until 15 km apart, so a pair whose elements swing
+about 5 km does not flip). A catalog update removes every ring; a tracked
+satellite's is drawn again.
 While the station is selected on the map, Context gains a LIVE section
 (`src/ui/liveControls.js`, `LivePanel.vue`, the `gev-live` store): the live
 streams attached to the selected object. The list is fixed
@@ -2647,8 +2651,9 @@ keys it belongs to; a layer names its selected subject's keys with
 `getLiveSubjectKeys` (the satellites layer answers `station:iss` for the ISS,
 Nauka and a docked vehicle, and `station:tiangong` for Tiangong's entries,
 for which no stream is listed), and the keys are read again every 2 s while
-something is selected, since a docked entry is judged so only once both
-orbits have been compared. The section shows the subject, the stream's name
+something is selected, since whether an entry is docked is judged from both
+orbits, once a second, and changes when a vehicle docks or undocks while
+selected. The section shows the subject, the stream's name
 with two arrows when there are several, a screen and a status line. It
 starts collapsed, and nothing loads on selection: the screen is a poster
 with Play, under the line "Video plays from YouTube, which sees your IP
@@ -2701,23 +2706,31 @@ a step per frame, to 260 m, and never moves along the view direction, which
 runs away when the camera is not looking at the station).
 Automatic (the default) leaves the joints to their rules and says where the
 angles come from: "Telemetry · updated 4 s ago" with a green dot while the
-relay's answer is fresh, "No signal since 12:04 · computed values" when the
-feed lost the station, "Telemetry unavailable · last update 3 min ago ·
-computed values" when the relay cannot be reached, "Telemetry not enabled on
-this server · computed values" when it is switched off, and a lit/shadow
-line. Manual pauses telemetry ("Manual · telemetry paused") and offers the
+last whole pose is under 20 s old, "Telemetry incomplete · computed values"
+with an amber dot while the relay has signal but its answers lack an array or
+radiator joint, "No signal since 12:04 · computed values" when the feed lost
+the station (the time of the last live answer), "Telemetry unavailable · last
+update 3 min ago · computed values" when the relay cannot be reached,
+"Connecting to telemetry…" while the relay reconnects or turns requests away
+as busy, "Telemetry not enabled on this server · computed values" when it is
+switched off, and a lit/shadow line. Manual pauses telemetry ("Manual · telemetry paused") and offers the
 controls: replace the Sun with a chosen position or a 40 s orbit, fold the
 arrays and radiators as a labelled demonstration, aim the dishes and pose
-Canadarm2 by joint. Automatic, a new selection, the Cockpit (the rail is
-hidden there, and the section with it) or turning the layer off hand every
-joint back. `issCommand.js` keeps the rules these share (the zoom's range and
+Canadarm2 by joint. A joint set by hand before the model is drawn takes its
+angle once the model is posed. Automatic, a new selection (also a selected
+vehicle undocking from the station), the Cockpit (the rail is hidden there,
+and the section with it) or turning the layer off hand every joint back. `issCommand.js` keeps the rules these share (the zoom's range and
 step, the fast orbit, the status wording).
 With `ISS_TELEMETRY_ENABLED=1` (off by default: the feed publishes no terms)
 `server/providers/space/issTelemetry.js` relays NASA's public ISSLive telemetry
 at `/api/iss-telemetry`. It speaks Lightstreamer's text protocol over `ws`,
 holds one connection for the whole server, opens it on the first request,
 closes it after two minutes without one, retries on a 5 s to 5 min ladder and
-recycles a socket that is silent for 30 s. The body is
+recycles a socket that is silent for 30 s. It admits 240 requests a minute per
+socket address (about 20 tabs, so a reverse proxy or the Docker bridge, where
+every browser shares one address, still fits) and 12,000 in all, counted in
+one-second buckets; a refusal is a 429 with `Retry-After`. The items' JSON is
+encoded again only when a value changes. The body is
 `{ configured, status, generatedAt, items }`: `status` is `live` only while the
 station clock ticked with signal in the last 20 s, and each item is
 `[value, epoch ms it was true at]`. On a socket loss the relay discards that
@@ -2733,9 +2746,12 @@ reports one dish and not which). The mapping is fitted on a recording of the
 feed (the dish direction within 0.3° of a TDRS satellite across a hand-over,
 the arrays 5° to 9° off the Sun); the radiator joints did not move in that
 recording, so their sign is not fitted. With no relay, no signal,
-an answer older than 20 s, Manual, or a Sun chosen by hand, the joints keep the
-computed rules, and the STATION section's status line and note say which
-holds. The arms still sway for illustration.
+no whole pose in the last 20 s (an answer short of a joint, or the relay
+reconnecting, keeps the last whole pose until then), Manual, or a Sun chosen
+by hand, the joints keep the computed rules, and the STATION section's status
+line and note say which holds. A 429 reads as busy: the next request waits for
+its `Retry-After` (at least one poll; 30 s without one) plus up to 5 s of
+jitter. The arms still sway for illustration.
 Tiangong is the second station, drawn the same way: `stationModel.js` is the
 station-independent model part (load on approach, placement from its own SGP4
 sample or the tracked entry's, dot and companion hand-over, ring hidden up
@@ -2745,8 +2761,9 @@ ISS's and `tiangongModel.js` Tiangong's (`CSS (TIANHE)`, NORAD 48274, with
 docked entries). `policy.js` lists both stations (`STATIONS`) and
 `stationModels.js` says which station a tracked entry belongs to, so the card,
 the detection marks, the LIVE keys, the Cockpit's mounts and the STATION
-section work per station rather than for the ISS alone (tracking records
-`_trackedDockedToStation`). The model
+section work per station rather than for the ISS alone (tracking judges
+`_trackedDockedToStation` when tracking begins, once a second and after each
+catalog update). The model
 (`public/models/tiangong.glb`, 382 KB, 26 k triangles) is the project's own,
 built from primitives with procedural textures, in meters and in the ISS
 file's frame, so it takes the ISS's flight-axes mapping: the station is
@@ -4018,9 +4035,11 @@ swath reads. A swath is
 confirmed only on the operator's, an agency's (ESA's eoPortal included) or
 an academic page for its platform. From
 16×, with flat imagery on the globe (not Google 3D tiles) and the view at
-nadir, every 2 s the Cesium renderer asks the base imagery layer for the
-tiles the view will need 5 to 20 s ahead along the ground track, so the
-browser has them cached when the view arrives. The renderer works this from
+nadir, every 2 s the Cesium renderer asks the base imagery layer (except
+the public OpenStreetMap tile server, whose usage policy forbids loading
+what is not being viewed) for the tiles the view will need 5 to 20 s ahead
+along the ground track, so the browser has them cached when the view
+arrives. The renderer works this from
 its own camera (`preloadImageryAhead` in
 `src/render/cesium/imageryLookAhead.js`): a vertical field of view as narrow
 as an orbital view's at 16× for the camera's height, a look straight down,
@@ -4534,9 +4553,15 @@ nearest): about 1,100 km up from London to Paris, the whole planet (the start
 view's height) from about 76° apart. Only then, at the top, the planet turns
 under the camera in longitude and latitude, as in the opening, so north stays
 up, over the poles too. Once the turn ends, the camera closes in, turning to
-the landing angles as the opening does. Nearer
-places, reduced motion, or a camera or landing at or below the ellipsoid keep
-the renderer's flight. A press, touch or wheel on the map,
+the landing angles as the opening does. While it flies, the landing loads
+ahead (the camera port's `preloadView`, `src/render/cesium/viewPreload.js`):
+Cesium's flight-destination pass on the photoreal tiles or, on a base map,
+the map (never from the public OpenStreetMap tile server) and terrain tiles
+around the landing, asked at the lowest priority. Keyless Esri tiles wait
+for a server slot in Cesium's request scheduler like other map tiles, so
+tiles the jump flew past do not queue in the browser ahead of the landing.
+Nearer places, reduced motion, or a camera or landing at or below the
+ellipsoid keep the renderer's flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own
 camera stops the jump where it is. The jump continues when the renderer lifts
 the eye off the ground. During a jump, orbits (including the O key's orbit)
@@ -5442,6 +5467,24 @@ city view at 500 m, up to its 1,536 MB, while a 256 MiB cache stays near
 384 MiB, half as much again, for headroom when moving between nearby views. A tablet with a trackpad or mouse attached, which reports
 a fine pointer, keeps the desktop cache unless it reports 4 GB or less.
 
+The cache bounds tile content only. Google's tileset is thousands of nested
+tileset files, and Cesium keeps every tile header it has discovered for as
+long as the tileset lives, so the tile tree itself grows with every place
+visited. Every Google 3D route therefore prunes the tree
+(`src/render/cesium/photorealTilePruning.js`): every 2 seconds, once the
+scene has drawn since the frame recorded two checks back, and either the
+tileset's tile counts have changed since the last pass or that pass kept a
+nested tileset only because a traversal had reached it recently, a pass
+walks the tree, at most about 6 ms at a time with 50 ms between slices. A
+tile whose nested tileset has nothing drawn, loading, processing or cached
+under it, no tile any of the tileset's tile lists holds, and no tile a
+traversal reached since the frame recorded two checks back (about 4
+seconds), is put back to unloaded, and the tiles under it are destroyed a
+slice at a time. A tile last reached before Cesium's frame number wrapped
+(from 15,000,000 to 1) counts as old. A tree with nothing left to prune
+later and unchanged counts costs no pass. Cesium asks for a pruned tileset
+again if the view returns, so what is drawn does not change.
+
 ## Infrastructure marker visibility
 
 Datacenter/dam registration uses fresh reusable factories with the application's
@@ -6194,7 +6237,8 @@ loading text fades and the logo glides to the centre. The eye grows past the
 screen edges as the drawn planet in its pupil gives way to the globe. The
 globe grows to whole-planet size and turns once west to east, stopping over
 the destination. For a closer or angled view, the camera then approaches or
-turns to match it (`src/app/openingIntro.js`).
+turns to match it (`src/app/openingIntro.js`). The view it ends at loads
+ahead meanwhile, as a globe jump's landing does.
 A bare address or a link that restores only a view plays the opening.
 Links that follow or select something or open Street Level photos skip it,
 as do failed, refused or superseded restores, a newer navigation, Stories
@@ -10776,7 +10820,12 @@ unless its plugin hands the application a map engine of its own
 - Esri World Imagery as `xyz` imagery to its deepest level (23); Esri's "Map
   data not yet available" picture is answered as a missing tile, so the
   parent's imagery stays, and a refused tile counts toward the fallback to
-  OSM. OSM as `xyz` imagery to level 19.
+  OSM. OSM as `xyz` imagery to level 19. On Cesium, imagery tiles a layer
+  fetches through `fetchTile` (keyless Esri, a host's weather frames, the
+  library's tiles) go through Cesium's request scheduler as its own map
+  tiles do: each holds one of its URL's server slots (18 per server by
+  default) until it settles, a `defer`red one included, and a tile declined
+  for want of a slot is asked again on a later frame.
 - Cesium ion's world imagery as `world` imagery; on Cesium that is Bing
   through ion, its tiles over HTTPS on any page, with ion's credits
   (`src/render/cesium/mapImagery.js`).
