@@ -7,4 +7,4 @@
   level it lists 10 m and 30 m days and, for a box up to 200 km, starts with
   the newest clear 10 m day. A host's recent-imagery source now provides
   `search`, which lists every source's days. `createRecentImagerySource()` no
-  longer returns `searchHls` (Denis Groshev, @ZloyS, #PR).
+  longer returns `searchHls` (Denis Groshev, @ZloyS, #2128).
