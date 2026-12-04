@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
-import { clearSpotlight, setSpotlight } from '../../data/spotlight.js';
+import {
+  applySpotlight,
+  clearSpotlight,
+  setSpotlight,
+} from '../../data/spotlight.js';
 import { observation, setupVesselLayer } from './vesselLayerFixture.mjs';
 
 /**
@@ -473,6 +477,143 @@ test('departing hidden vessel samples live placement via projectMany and reappea
       false,
       'moored small harbor launch yields at orbital height',
     );
+  } finally {
+    clearSpotlight();
+    layer.destroy();
+  }
+});
+
+test('spotlight isolate and exclude modes hide non-matching vessel icons on update and on initial ingest', async () => {
+  const fleet = [
+    observation('tanker-1', {
+      mmsi: '636019001',
+      name: 'GULF CRUDE',
+      type: '80',
+      latitude: 26.5,
+      longitude: 56.2,
+      length: 260,
+      speedMps: 6.5,
+    }),
+    observation('cargo-1', {
+      mmsi: '477019002',
+      name: 'HORMUZ BOX',
+      type: '70',
+      latitude: 26.52,
+      longitude: 56.3,
+      length: 210,
+      speedMps: 7.0,
+    }),
+    observation('fishing-1', {
+      mmsi: '422019003',
+      name: 'QESHM TRAWLER',
+      type: '30',
+      latitude: 26.48,
+      longitude: 56.15,
+      length: 28,
+      speedMps: 3.1,
+    }),
+  ];
+
+  const rig = makePerspectiveRig({
+    centerLon: 56.25,
+    centerLat: 26.5,
+    initialHeightM: 25_000,
+  });
+
+  // Activate isolate BEFORE vessels are ingested to verify addRecordPrimitives
+  // initializes spotlightHidden before creating the first icon item.
+  applySpotlight({
+    mode: 'isolate',
+    label: 'Tankers only',
+    layers: ['ais-live-vessels'],
+    vesselCategory: 'tankers',
+  });
+
+  const { layer } = await setupVesselLayer(fleet, {
+    camera: rig.camera,
+    query: rig.query,
+    canvas: rig.canvas,
+    drawSet: rig.drawSet,
+  });
+
+  try {
+    assert.equal(
+      rig.shownItems.get('tanker-1')?.show,
+      true,
+      'matching tanker starts visible when ingested during isolate spotlight',
+    );
+    assert.equal(
+      rig.shownItems.get('cargo-1')?.show,
+      false,
+      'non-matching cargo vessel starts hidden when ingested during isolate spotlight',
+    );
+    assert.equal(
+      rig.shownItems.get('fishing-1')?.show,
+      false,
+      'non-matching fishing vessel starts hidden when ingested during isolate spotlight',
+    );
+
+    // Clearing restores all vessel icons.
+    clearSpotlight();
+    layer.testing.parts.rendering.updateVisibility(true);
+    assert.equal(rig.shownItems.get('tanker-1')?.show, true);
+    assert.equal(rig.shownItems.get('cargo-1')?.show, true);
+    assert.equal(rig.shownItems.get('fishing-1')?.show, true);
+
+    // Turning isolate on after load hides non-tankers while keeping tankers visible.
+    applySpotlight({
+      mode: 'isolate',
+      label: 'Tankers only',
+      layers: ['ais-live-vessels'],
+      vesselCategory: 'tankers',
+    });
+    layer.testing.parts.rendering.updateVisibility(true);
+    assert.equal(
+      rig.shownItems.get('tanker-1')?.show,
+      true,
+      'matching tanker remains visible under isolate',
+    );
+    assert.equal(
+      rig.shownItems.get('cargo-1')?.show,
+      false,
+      'cargo vessel icon flips to show=false under tanker isolate',
+    );
+    assert.equal(
+      rig.shownItems.get('fishing-1')?.show,
+      false,
+      'fishing vessel icon flips to show=false under tanker isolate',
+    );
+
+    // Exclude mode hides matching tankers and restores non-tankers.
+    applySpotlight({
+      mode: 'exclude',
+      label: 'Hide tankers',
+      layers: ['ais-live-vessels'],
+      vesselCategory: 'tankers',
+    });
+    layer.testing.parts.rendering.updateVisibility(true);
+    assert.equal(
+      rig.shownItems.get('tanker-1')?.show,
+      false,
+      'matching tanker flips to show=false under exclude',
+    );
+    assert.equal(
+      rig.shownItems.get('cargo-1')?.show,
+      true,
+      'cargo vessel returns to show=true under tanker exclude',
+    );
+    assert.equal(
+      rig.shownItems.get('fishing-1')?.show,
+      true,
+      'fishing vessel returns to show=true under tanker exclude',
+    );
+
+    // Final clear restores every icon.
+    clearSpotlight();
+    layer.testing.parts.rendering.updateVisibility(true);
+    assert.equal(rig.shownItems.get('tanker-1')?.show, true);
+    assert.equal(rig.shownItems.get('cargo-1')?.show, true);
+    assert.equal(rig.shownItems.get('fishing-1')?.show, true);
   } finally {
     clearSpotlight();
     layer.destroy();

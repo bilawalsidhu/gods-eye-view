@@ -6,7 +6,7 @@ import {
 } from '../../data/iconTrueSize.js';
 import { displayedKinematics } from '../../data/motionModel.js';
 import { t } from '../../i18n/index.js';
-import { toLonLatH } from '../../geo/ellipsoid.js';
+import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { clone, distance as distanceBetween, vec } from '../../geo/vector.js';
 import { isExplicitLayerStateOrigin } from '../../data/layerState.js';
 import { aircraftIncludedInNearby } from '../../data/aircraftNearbyPolicy.js';
@@ -513,7 +513,19 @@ export function createQueries({
       if (object.id !== id) object.id = id;
       const klass = tr3bTypeLabel(icao24, info?.type || 'MIL');
       if (object.klass !== klass) object.klass = klass;
+      object.icao24 = icao24;
+      object.callsign = callsign || '';
+      object.registration = registration || '';
+      object.typeCode = info?.type || info?.typeCode || '';
+      object.category = info?.category;
+      object.operator = info?.operator || info?.airline || '';
+      object.countryCode = info?.countryCode || '';
+      object.originCountry = info?.originCountry || '';
+      object.aircraftClass = info?.klass || '';
+      object.military = true;
+      toLonLatInto(pos, object);
       const altitudeFt = info?.onGround ? 0 : (info?.altitudeFt ?? 0);
+      object.altitude = altitudeFt * FOOT_M;
       if (object._altitudeFt !== altitudeFt) {
         object._altitudeFt = altitudeFt;
         object.metric = formatFlightLevel(altitudeFt * FOOT_M);
