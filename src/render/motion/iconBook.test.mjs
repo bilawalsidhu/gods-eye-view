@@ -209,3 +209,39 @@ test('a batch writes what it puts to the set once, as last put, and reads it at 
     'written at once again',
   );
 });
+
+test('a batch the set refuses whole is written item by item: only the refused are lost', () => {
+  const calls = [];
+  const set = {
+    id: 'set:refusing',
+    show: true,
+    upsert(items) {
+      if (items.some((item) => item.id === 'bad'))
+        throw new Error('refused bad');
+      calls.push(items.map((item) => item.id));
+    },
+    remove() {},
+    dispose() {},
+  };
+  const book = createIconBook(set);
+  assert.throws(
+    () =>
+      book.batch(() => {
+        for (const id of ['a', 'bad', 'b']) book.put(mover({ id }));
+      }),
+    /refused bad/,
+  );
+  assert.deepEqual(calls, [['a'], ['b']]);
+  // When the batch's own code throws, its error goes on, not the set's.
+  calls.length = 0;
+  assert.throws(
+    () =>
+      book.batch(() => {
+        book.put(mover({ id: 'bad' }));
+        book.put(mover({ id: 'c' }));
+        throw new Error('own');
+      }),
+    /own/,
+  );
+  assert.deepEqual(calls, [['c']]);
+});

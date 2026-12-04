@@ -1554,3 +1554,21 @@ test('a row whose look is as written is still refused what it adds that the set 
     /pixel offsets scaled by distance/,
   );
 });
+
+test('a typed-array look changed in place is written', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:typed-in-place' });
+  const color = new Float32Array([1, 1, 1, 1]);
+  const item = icon('a', { motion: { kind: 'hold', courseDeg: 0 }, color });
+  set.set([item]);
+  const { set: rowsOf } = rows(part, 'gpu:typed-in-place');
+  const tints = [];
+  rowsOf.setColor = new Proxy(rowsOf.setColor, {
+    apply: (fn, self, args) => (tints.push(args[1]), fn.apply(self, args)),
+  });
+  color[1] = 0;
+  set.upsert([item]);
+  assert.equal(tints.length, 1, 'the written look is a copy');
+  set.upsert([{ ...item, color: new Float32Array(color) }]);
+  assert.equal(tints.length, 1, 'the same values are the same look');
+});
