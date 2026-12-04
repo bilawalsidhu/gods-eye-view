@@ -89,6 +89,12 @@ optional:
   cannot tell (not a 3D scene, an empty point set, or a non-finite point or
   camera vector), and callers count that as visible. Supply a finite,
   nonnegative margin smaller than the shortest WGS84 radius.
+- `camera.preloadView(view, {groundHeightM}?)` (capability `viewPreload`)
+  starts loading what `view` shows, for a camera the application moves
+  there itself (the globe jump, the opening), until `null` or another
+  view. Cesium: its flight-destination pass on 3D tiles, plus the globe's
+  base imagery and server terrain tiles around the view at lowest
+  priority, never from the public OpenStreetMap tile server. Stub: no-op.
 - `globe.surfaceVersion()` (capability `surfaceIdentity`) is a number that
   changes whenever what surface heights answer against changes (base,
   terrain or photoreal route swapped, the globe shown or hidden) and never

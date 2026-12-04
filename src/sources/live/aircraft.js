@@ -269,6 +269,9 @@ export function normalizeAircraftTrack(
         onGround: readsb
           ? cleanText(row[3]).toLowerCase() === 'ground'
           : row[5] === true,
+        // The reported track over the ground: the trail's curve between two
+        // points leaves one and reaches the next along it.
+        courseDeg: finite(row[readsb ? 5 : 4]),
       },
     ];
   });

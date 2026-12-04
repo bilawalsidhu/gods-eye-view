@@ -616,13 +616,16 @@ test('without a Cockpit, ending Contacts restores the layers it found', async (t
 });
 
 test('without providers the built-in order decides: a vessel selected after an aircraft still offers the aircraft', async (t) => {
+  // Selection times come from a clock the test moves.
+  let now = 1_000;
+  t.mock.method(performance, 'now', () => now);
   const { cockpit, store, selectVessel } = fixture(t, {
     enabled: ['flights', 'ais-live-vessels'],
     tracked: { layerId: 'flights', info: CIVIL },
   });
   cockpit.syncEntry();
   assert.equal(store.presence.entryKind, 'aircraft');
-  await new Promise((resolve) => setTimeout(resolve, 2));
+  now += 1_000;
   selectVessel(VESSEL);
   cockpit.syncEntry();
   await nextTick();
@@ -634,7 +637,7 @@ test('without providers the built-in order decides: a vessel selected after an a
   });
   later.cockpit.syncEntry();
   assert.equal(later.store.presence.entryKind, 'vessel');
-  await new Promise((resolve) => setTimeout(resolve, 2));
+  now += 1_000;
   later.retrack({ layerId: 'flights', info: CIVIL });
   later.cockpit.syncEntry();
   assert.equal(later.store.presence.entryKind, 'aircraft');

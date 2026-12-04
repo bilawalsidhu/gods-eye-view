@@ -243,6 +243,20 @@ export interface CameraPort {
    * margin smaller than the shortest WGS84 radius.
    */
   visiblePoints?(points: Ecef[], horizonMarginM: number): boolean | null;
+  /**
+   * `viewPreload`: start loading what `view` shows, for a flight the
+   * application drives by setting a view each frame, whose destination the
+   * renderer cannot know. It lasts until `null` or another view; a view
+   * without a destination ends it. 3D tiles load as for the renderer's own
+   * `flyTo`, destination first; base imagery and terrain at the lowest
+   * priority, behind what is on screen. `groundHeightM`, when known, is the
+   * ground's height at the view's centre, metres above the ellipsoid. The
+   * camera does not move, and `onCommand` listeners are not called.
+   */
+  preloadView?(
+    view: ViewSpec | null,
+    options?: { groundHeightM?: number },
+  ): void;
   pose(): CameraPose;
   /**
    * Place the eye. A position with a `{direction, up}` orientation is placed

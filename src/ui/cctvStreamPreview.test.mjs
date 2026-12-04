@@ -19,7 +19,9 @@ import CctvTools from './views/panels/CctvTools.vue';
 import CctvPreview from './views/panels/CctvPreview.vue';
 import DockedView from './views/panels/DockedView.vue';
 
-const frames = () => new Promise((resolve) => setTimeout(resolve, 60));
+// The surfaces paint on animation frames; a frame asked for after theirs
+// runs once they have painted.
+const frames = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 // The projection's decoder: nothing decoded until `decode()`.
 function decoder() {

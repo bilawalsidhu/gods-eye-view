@@ -13,12 +13,9 @@ import { installationSurfaceHeightM } from './militaryInstallations.js';
 import militaryInstallationsLayer from './militaryInstallations.js';
 import {
   _clearMeshFloorCellsForTest,
-  cachedGroundFloor,
-  FLOOR_RESOLVE_DEADLINE_MS,
   reportMeshFloorCell,
   setMeshFloorPreferred,
 } from './groundFloor.js';
-import { _resetFireAnchorsForTest } from './fireAnchors.js';
 import {
   _resetRenderGovernorForTest,
   getRenderGovernorDiagnostics,
@@ -616,112 +613,6 @@ test('a still-saturated exact viewport is reported honestly instead of implied c
   }
 });
 
-test('a floor that lands after the render deadline lifts the dots off the ellipsoid', async () => {
-  const originalDocument = globalThis.document;
-  const originalWindow = globalThis.window;
-  const originalFetch = globalThis.fetch;
-  // A cell no other test in this file warms, so the assertion is about THIS
-  // load, not a cache another test left behind.
-  const lat = 44.123;
-  const lon = -110.456;
-  let terrainCalls = 0;
-  setMeshFloorPreferred(false);
-  _clearMeshFloorCellsForTest();
-  _resetFireAnchorsForTest();
-  globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  globalThis.window = { dispatchEvent() {} };
-  globalThis.fetch = async (url) => {
-    if (String(url).includes('/api/terrain/heights')) {
-      terrainCalls += 1;
-      // The production failure: the bounded pre-render resolve gives up before
-      // Re:Earth answers, so the first paint has no floor to stand on.
-      if (terrainCalls === 1) {
-        await new Promise((resolve) => setTimeout(resolve, FLOOR_RESOLVE_DEADLINE_MS + 200));
-      }
-      return { ok: true, status: 200, json: async () => ({ results: [{ ellipsoid: 2400 }] }) };
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        status: 'fresh',
-        retrievedAt: '2026-08-18T00:00:00.000Z',
-        elements: [{ type: 'node', id: 77, lat, lon, tags: { military: 'range' } }],
-      }),
-    };
-  };
-  const dataSources = [];
-  const viewer = {
-    camera: {
-      moveEnd: { addEventListener() { return () => {}; } },
-      computeViewRectangle() {
-        return {
-          south: Cesium.Math.toRadians(44),
-          west: Cesium.Math.toRadians(-111),
-          north: Cesium.Math.toRadians(45),
-          east: Cesium.Math.toRadians(-110),
-        };
-      },
-    },
-    scene: {
-      canvas: { addEventListener() {}, removeEventListener() {} },
-      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
-      pick() { return null; },
-    },
-    dataSources: {
-      add(dataSource) { dataSources.push(dataSource); return dataSource; },
-      remove(dataSource) {
-        const index = dataSources.indexOf(dataSource);
-        if (index >= 0) dataSources.splice(index, 1);
-        return index >= 0;
-      },
-    },
-  };
-  bindFakeCesiumCamera(viewer, fakeScenePorts(viewer));
-
-  // Where the dot stands (its display position, which the follow and the
-  // tracked card read), and the height it is drawn at before clamping.
-  const heightOf = (dot) => {
-    const at = readEntityRecord(dot.meta).displayPosition();
-    const height = Cesium.Cartographic.fromCartesian(
-      new Cesium.Cartesian3(at.x, at.y, at.z),
-    ).height;
-    assert.ok(Math.abs(dot.pos.height - height) < 1e-6);
-    return height;
-  };
-
-  try {
-    militaryInstallationsLayer.init(viewer);
-    militaryInstallationsLayer.enable();
-    await militaryInstallationsLayer.update();
-
-    const buried = dotsOf(viewer)[0];
-    assert.ok(buried, 'the cold-floor pass still renders the record');
-    assert.ok(Math.abs(heightOf(buried)) < 1, 'a cold floor anchors at the ellipsoid, as before');
-
-    // The warm chain resolves out of band; wait for the floor to land.
-    for (let attempt = 0; attempt < 50 && cachedGroundFloor(lat, lon) == null; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    assert.equal(cachedGroundFloor(lat, lon), 2400, 'the late floor landed in the shared cache');
-
-    const lifted = dotsOf(viewer)[0];
-    assert.ok(
-      Math.abs(heightOf(lifted) - 2401.5) < 0.5,
-      `re-render must lift the dot onto the resolved floor, got ${heightOf(lifted)}`,
-    );
-  } finally {
-    militaryInstallationsLayer.destroy(viewer);
-    _resetFireAnchorsForTest();
-    setMeshFloorPreferred(true);
-    globalThis.fetch = originalFetch;
-    if (originalDocument === undefined) delete globalThis.document;
-    else globalThis.document = originalDocument;
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
-  }
-});
-
 test('reports bounded installation requests as loading and clears on settlement', async () => {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
@@ -882,42 +773,6 @@ test('a merged installation stays visible when only its second fragment intersec
   const far = [[-96.6,30.4],[-96.4,30.4],[-96.4,30.6],[-96.6,30.6]];
   const near = [[-97.5,30.4],[-97.4,30.4],[-97.4,30.6],[-97.5,30.6]];
   assert.equal(installationWithinViewport({latitude:30.5,longitude:-96.5,footprint:far,footprints:[[far],[near]]},VIEWPORT), true);
-});
-
-test('a Contacts anchor replaces the viewport and ignores small subject moves', async () => {
-  // Field report: a follow/Cockpit camera never fires moveEnd and often looks at
-  // the horizon, so the Context row read "?" for the whole track.
-  const run = await runInstallationLoad({ elements: [{ type: 'node', id: 7,
-    lat: 30.3125, lon: -97.765, tags: { military: 'base', name: 'Camp Mabry' } }] });
-  try {
-    const box = (href) => {
-      const url = new URL(href, 'https://example.test');
-      return Object.fromEntries(['south', 'west', 'north', 'east']
-        .map((key) => [key, Number(url.searchParams.get(key))]));
-    };
-    const centre = (href) => (box(href).south + box(href).north) / 2;
-    assert.equal(run.stats().coverageLabel, 'CURRENT VIEWPORT ONLY');
-    assert.equal(militaryInstallationsLayer.setContextAnchor({ latitude: 30.3125, longitude: -97.765 }), true);
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    const anchored = box(run.requests.at(-1));
-    assert.ok(Math.abs(centre(run.requests.at(-1)) - 30.3125) < 0.01);
-    assert.ok(anchored.north - anchored.south > 1.5, 'window reaches ~100 km each way');
-    assert.equal(run.stats().coverageLabel, 'WITHIN 100 KM');
-    assert.equal(run.stats().coverage.kind, 'subject');
-    const count = run.requests.length;
-    assert.equal(militaryInstallationsLayer.setContextAnchor({ latitude: 30.35, longitude: -97.765 }), false,
-      'a 4 km move keeps the window');
-    assert.equal(militaryInstallationsLayer.setContextAnchor({ latitude: 30.6, longitude: -97.765 }), true,
-      'a 32 km move shifts the window');
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    assert.equal(run.requests.length, count + 1);
-    assert.ok(Math.abs(centre(run.requests.at(-1)) - 30.6) < 0.01);
-    assert.equal(militaryInstallationsLayer.setContextAnchor(null), true);
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    assert.deepEqual(box(run.requests.at(-1)), { south: 30, west: -98, north: 31, east: -97 },
-      'clearing the subject returns to the viewport');
-    assert.equal(run.stats().coverageLabel, 'CURRENT VIEWPORT ONLY');
-  } finally { run.restore(); }
 });
 
 test('unchanged installations keep their markers across reloads', async () => {

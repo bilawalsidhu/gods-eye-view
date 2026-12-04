@@ -13,7 +13,11 @@ import {
   measureOverlayEntry,
   paintOverlayEntry,
 } from './worldOverlayDraw.js';
-import { WORLD_OVERLAY_STYLE } from './worldOverlayTokens.js';
+import {
+  NATIVE_CARD_STYLE,
+  WORLD_OVERLAY_STYLE,
+  nativeCardPlateForTheme,
+} from './worldOverlayTokens.js';
 
 function paintingContext(glyphWidth = 6) {
   const text = [];
@@ -126,8 +130,8 @@ test('selected thumbnails retain their image in the host selected chrome and lan
   );
   assert.equal(entry._overlayLayout.thumbH, 72);
   assert.equal(ctx.images.length, 1);
-  assert.ok(ctx.fills.includes(WORLD_OVERLAY_STYLE.selectedBackground));
-  assert.ok(ctx.strokes.includes(WORLD_OVERLAY_STYLE.selectedBorder));
+  assert.ok(ctx.fills.includes(nativeCardPlateForTheme('normal')));
+  assert.ok(ctx.strokes.includes(NATIVE_CARD_STYLE.borderColor));
   assert.ok(!ctx.text.some((line) => String(line).includes('↗')));
 });
 
@@ -179,8 +183,12 @@ test('selected wildlife names retain a bounded title with the host selected metr
     assert.equal(entry.placement, 'above');
     assert.deepEqual(entry.details, []);
     assert.equal(entry.image, null);
-    assert.equal(layout.h, 31, 'shared selected title and padding');
+    assert.equal(
+      layout.h,
+      NATIVE_CARD_STYLE.padY * 2 + NATIVE_CARD_STYLE.titleHeight,
+      'shared selected title and padding',
+    );
     assert.ok(layout.w <= 264, `bounded name, got ${layout.w}px`);
-    assert.deepEqual(fonts, [WORLD_OVERLAY_STYLE.fontSelected]);
+    assert.deepEqual(fonts, [NATIVE_CARD_STYLE.fontTitle]);
   }
 });

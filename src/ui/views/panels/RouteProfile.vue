@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, useId } from 'vue';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { cardFlightLevelDigits } from '../../../data/entityContext.js';
 import AirportLink from './AirportLink.vue';
@@ -43,6 +43,9 @@ const flown = computed(() => {
   if (at >= WIDTH - RAMP) return `M0 ${BASE} L${RAMP} ${y.value} L${WIDTH - RAMP} ${y.value} L${at} ${planeY.value}`;
   return `M0 ${BASE} L${RAMP} ${y.value} L${at} ${y.value}`;
 });
+// The part flown, filled down to the ground under a fading gradient.
+const flownArea = computed(() => `${flown.value} L${x.value} ${BASE} Z`);
+const fadeId = `route-profile-fade-${useId()}`;
 const ahead = computed(() => {
   const at = x.value;
   const climb = at < RAMP ? ` L${RAMP} ${y.value}` : '';
@@ -75,6 +78,13 @@ const note = computed(() => [level.value, props.eta ? t('{time} left', { time: t
     <div class="route-profile__chart" role="img" :aria-label="note || t('Route and altitude')">
       <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" preserveAspectRatio="none" aria-hidden="true">
         <line class="route-profile__ground" x1="0" :y1="BASE" :x2="WIDTH" :y2="BASE" />
+        <defs>
+          <linearGradient :id="fadeId" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#36dcff" stop-opacity="0.32" />
+            <stop offset="1" stop-color="#36dcff" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <path class="route-profile__flown-fill" :d="flownArea" :fill="`url(#${fadeId})`" />
         <path class="route-profile__ahead" :d="ahead" />
         <path class="route-profile__flown" :d="flown" />
       </svg>

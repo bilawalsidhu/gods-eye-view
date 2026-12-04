@@ -24,7 +24,8 @@ import {
   createScreenSpeed,
   paceHzForSpeed,
 } from '../renderPace.js';
-import { ROTOR_FPS } from './rotorFrames.js';
+import { HELICOPTER_VIEW } from './aircraftViews.js';
+import { spriteFrameCount } from './spriteFrames.js';
 import { fleetModelSet, fleetPartTable } from './fleetModels.js';
 import { aircraftLayerPartState } from './modelPartDrivers.js';
 import { findCamera, findDraw, rendererOf } from '../render/rendererOf.js';
@@ -180,6 +181,9 @@ export function createAircraftModels({
   const PACE_FADE_HZ = 20;
   /** A rotor drawn this recently is in view. */
   const PACE_ROTOR_SEEN_MS = 600;
+  /** Rotor frames a helicopter in view shows a second (its sheet's `frames.fps`). */
+  const HELICOPTER_FPS =
+    spriteFrameCount(HELICOPTER_VIEW) > 1 ? HELICOPTER_VIEW.frames.fps : 0;
   let paceReadMs = -Infinity;
   let pacePxPerSec = 0;
 
@@ -230,10 +234,10 @@ export function createAircraftModels({
     }
     let hz = paceHzForSpeed(pacePxPerSec);
     if (state._iconFocusFading > 0 && hz < PACE_FADE_HZ) hz = PACE_FADE_HZ;
-    // A helicopter in view turns its rotor ROTOR_FPS times a second.
+    // A helicopter in view turns its rotor `frames.fps` times a second.
     const rotorAtMs = parts.icons._rotorDrawnAtMs?.() ?? -Infinity;
-    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < ROTOR_FPS)
-      hz = ROTOR_FPS;
+    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < HELICOPTER_FPS)
+      hz = HELICOPTER_FPS;
     return hz;
   }
   /** The ground sample's exclusions, kept while the sets they name live. */
@@ -451,6 +455,13 @@ export function createAircraftModels({
     const at = toLonLatH(pos);
     if (!at) return null;
     return fromDegrees(at.lon, at.lat, h + _modelSpec(meta).bellyM);
+  }
+
+  /** How far over the ground a contact's model stands, metres; undefined for
+   *  a contact not held. */
+  function _standsAtM(icao24) {
+    const meta = state.records.data.get(icao24);
+    return meta ? _modelSpec(meta).bellyM : undefined;
   }
 
   /** How a contact's model draws now: the IR boost's flat white, or its tint. */
@@ -1479,6 +1490,8 @@ export function createAircraftModels({
     if (nowMs - state._lastFleetTickMs < policy.FLEET_DR_INTERVAL_MS) return;
     state._lastFleetTickMs = nowMs;
     const pose = _pose();
+    // Following the clock, the records are for the time shown.
+    parts.timelineRecords?.pass(nowMs);
     // Every contact in this pass shares the same delayed display instant.
     const t = parts.icons._displayMs();
 
@@ -1496,7 +1509,7 @@ export function createAircraftModels({
       t,
       state._scratchFleetRenderTime,
     );
-    afterReplan(renderTime, t, nowMs, pose?.position ?? null);
+    afterReplan(renderTime, t, nowMs, pose?.position ?? null, pose);
     const focusTarget = getFocusTarget();
     parts.icons._focusIcons(t, nowMs, focusTarget);
     // Airborne helicopters in view step their rotor frame (none: no work).
@@ -1777,6 +1790,7 @@ export function createAircraftModels({
   }
   return {
     _createModelSets,
+    _standsAtM,
     _disposeModelSets,
     _setModelsShown,
     _modelSetIds,
