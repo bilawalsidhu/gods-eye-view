@@ -1540,3 +1540,17 @@ test('a row takes its item’s look changed in place', () => {
   set.upsert([item]);
   assert.deepEqual(offsets, [[0, 6]], 'the written look is a copy');
 });
+
+test('a row whose look is as written is still refused what it adds that the set cannot draw', () => {
+  const { draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:still-checked' });
+  const item = icon('a', {
+    motion: { kind: 'hold', courseDeg: 0 },
+    pixelOffset: { x: 1, y: 2 },
+  });
+  set.set([item]);
+  assert.throws(
+    () => set.upsert([{ ...item, offsetScalesByDistance: true }]),
+    /pixel offsets scaled by distance/,
+  );
+});

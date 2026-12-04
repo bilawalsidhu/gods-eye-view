@@ -242,6 +242,7 @@ function lookOf(item) {
     tintToModel: item.tintToModel,
     alignGroundPlane: item.alignGroundPlane,
     pixelOffset: copyValue(item.pixelOffset),
+    offsetScalesByDistance: item.offsetScalesByDistance,
     anchor: item.anchor,
     fadeByDistance: copyValue(item.fadeByDistance),
     displayRange: copyValue(item.displayRange),
@@ -262,6 +263,7 @@ function sameLook(look, item) {
     look.tintToModel === item.tintToModel &&
     look.alignGroundPlane === item.alignGroundPlane &&
     look.anchor === item.anchor &&
+    look.offsetScalesByDistance === item.offsetScalesByDistance &&
     look.height === item.height &&
     sameValue(look.image, item.image) &&
     sameValue(look.imageLod, item.imageLod) &&
