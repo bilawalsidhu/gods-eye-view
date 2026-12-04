@@ -15,6 +15,7 @@ import {
   formatCandidateReadout,
   gibsTemplate,
   groupGranulesByDay,
+  hlsDaysOver,
   mergeCandidates,
   parseCandidateKey,
   quantizeBox,
@@ -336,6 +337,118 @@ test('merging sorts newest day first, then S30, L30, VIIRS, and the first key wi
     ],
   );
   assert.deepEqual(merged[0].cloud, { min: 7, max: 7 });
+});
+
+test('a complete collection keeps its clear day when only the other collection was capped', () => {
+  const view = { west: 0.1, south: 0.1, east: 0.9, north: 0.9 };
+  const footprint = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  const scene = (product, day, cloud) =>
+    granule({
+      id: `${product}-${day}`,
+      product,
+      cloud,
+      footprint,
+      timeStart: `${day}T17:12:00Z`,
+      timeEnd: `${day}T17:14:00Z`,
+    });
+  const cloudy = Array.from({ length: 10 }, (_, i) =>
+    scene('S30', `2026-11-${20 + i}`, 80),
+  );
+  const candidates = groupGranulesByDay([
+    ...cloudy,
+    scene('L30', '2026-12-01', 5),
+  ]);
+  const answer = { candidates, truncated: true, errors: [] };
+  const ranked = rankLatest(
+    hlsDaysOver({ ...answer, truncatedProducts: ['S30'] }, view),
+  );
+  assert.equal(ranked.reason, 'clear');
+  assert.equal(ranked.candidate.day, '2026-12-01');
+  assert.notEqual(rankLatest(hlsDaysOver(answer, view)).reason, 'clear');
+});
+
+test("a capped collection's oldest day cuts only its own days, not the other collection's", () => {
+  const view = { west: 0.1, south: 0.1, east: 0.9, north: 0.9 };
+  const footprint = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  const scene = (product, day, cloud) =>
+    granule({
+      id: `${product}-${day}`,
+      product,
+      cloud,
+      footprint,
+      timeStart: `${day}T17:12:00Z`,
+      timeEnd: `${day}T17:14:00Z`,
+    });
+  // S30 was capped with Dec 2 its oldest day read, clear but maybe partial;
+  // L30 came back whole, its clear Dec 1 older than S30's cut.
+  const candidates = groupGranulesByDay([
+    scene('S30', '2026-12-03', 80),
+    scene('S30', '2026-12-02', 4),
+    scene('L30', '2026-12-02', 70),
+    scene('L30', '2026-12-01', 5),
+  ]);
+  const days = hlsDaysOver(
+    { candidates, truncated: true, truncatedProducts: ['S30'], errors: [] },
+    view,
+  );
+  assert.deepEqual(
+    days.map((c) => c.key),
+    ['S30:2026-12-03', 'L30:2026-12-02', 'L30:2026-12-01'],
+  );
+  const ranked = rankLatest(days);
+  assert.equal(ranked.reason, 'clear');
+  assert.equal(ranked.candidate.key, 'L30:2026-12-01');
+});
+
+test('a cloudy footprint whose bounds reach the view but whose polygon does not leaves the day clear', () => {
+  const view = { west: 0.03, south: 0.03, east: 1.03, north: 1.03 };
+  const scene = (id, cloud, footprint) =>
+    granule({
+      id,
+      cloud,
+      footprint,
+      timeStart: '2026-12-01T17:12:00Z',
+      timeEnd: '2026-12-01T17:14:00Z',
+    });
+  const clear = scene('clear', 4, [
+    [-0.5, -0.5],
+    [1.5, -0.5],
+    [1.5, 1.5],
+    [-0.5, 1.5],
+  ]);
+  const outside = scene('outside', 80, [
+    [0.99, 1.1],
+    [1.1, 0.99],
+    [1.21, 1.1],
+    [1.1, 1.21],
+  ]);
+  const inside = scene('inside', 80, [
+    [0.91, 1.02],
+    [1.02, 0.91],
+    [1.13, 1.02],
+    [1.02, 1.13],
+  ]);
+  const rankWith = (neighbour) =>
+    rankLatest(
+      hlsDaysOver(
+        {
+          candidates: groupGranulesByDay([clear, neighbour]),
+        },
+        view,
+      ),
+    );
+  assert.equal(rankWith(outside).reason, 'clear');
+  assert.notEqual(rankWith(inside).reason, 'clear');
 });
 
 test('coverage samples the box corners and centre against the union of footprints', () => {

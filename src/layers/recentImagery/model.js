@@ -737,6 +737,98 @@ export function coverageFor(candidate, box) {
     : 'partial';
 }
 
+// Clip the segment's parameter interval [0, 1] against the four box edges.
+function segmentMeetsBox([x0, y0], [x1, y1], { west, south, east, north }) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [
+    [-dx, x0 - west],
+    [dx, east - x0],
+    [-dy, y0 - south],
+    [dy, north - y0],
+  ]) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+function ringMeetsBox(ring, part) {
+  return (
+    ring.some((point, i) =>
+      segmentMeetsBox(point, ring[(i + 1) % ring.length], part),
+    ) || pointInPolygon(part.west, part.south, ring)
+  );
+}
+
+// Check the footprint's bounds first, then its polygon. An unknown footprint
+// or one across the dateline counts as touching.
+function footprintTouches(ring, box) {
+  if (!Array.isArray(ring) || ring.length < 3) return true;
+  if (ring.some(([x], i) => Math.abs(x - ring[(i + 1) % ring.length][0]) > 180))
+    return true;
+  const lons = ring.map(([x]) => x);
+  const lats = ring.map(([, y]) => y);
+  const [west, east] = [Math.min(...lons), Math.max(...lons)];
+  const [south, north] = [Math.min(...lats), Math.max(...lats)];
+  return nonCrossingBoxes(box).some(
+    (part) =>
+      west <= part.east &&
+      east >= part.west &&
+      south <= part.north &&
+      north >= part.south &&
+      ringMeetsBox(ring, part),
+  );
+}
+
+/**
+ * The HLS days of a catalog answer read for a larger box, as a search of
+ * `box` would list them: the granules whose footprint touches `box`,
+ * coverage scored against `box`. A collection in `truncatedProducts` can hold
+ * only part of its oldest day read and none before it, so only its days newer
+ * than that day are kept; a collection read whole keeps all its days. Without
+ * that list, `truncated` caps both collections.
+ * @param {{ candidates?: Array<object>, truncated?: boolean, truncatedProducts?: string[] }} answer
+ * @param {object} box Degrees box.
+ * @returns {Array<object>}
+ */
+export function hlsDaysOver(
+  { candidates = [], truncated = false, truncatedProducts },
+  box,
+) {
+  const hls = candidates.filter((c) => c.granules?.length);
+  const capped = Array.isArray(truncatedProducts)
+    ? truncatedProducts
+    : truncated
+      ? ['S30', 'L30']
+      : [];
+  const cutoffs = new Map();
+  for (const product of capped) {
+    const days = hls.filter((c) => c.product === product).map((c) => c.day);
+    cutoffs.set(
+      product,
+      days.reduce((a, b) => (b < a ? b : a), days[0] ?? ''),
+    );
+  }
+  const granules = hls
+    .filter((c) => c.day > (cutoffs.get(c.product) ?? ''))
+    .flatMap((c) =>
+      c.granules.filter((g) => footprintTouches(g.footprint, box)),
+    );
+  return groupGranulesByDay(granules).map((c) => ({
+    ...c,
+    coverage: coverageFor(c, box),
+  }));
+}
+
 /**
  * Pick the START HERE day. Coverage first: a present optical day (Sentinel-2
  * 10 m or HLS, with S2 first on the same day) that covers the

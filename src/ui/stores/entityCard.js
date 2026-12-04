@@ -719,6 +719,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     viewMoving.value && previous ? previous : view.value,
   );
   /**
+   * A clear Recent Imagery day for the view while that layer is off
+   * (ui/viewImagery.js): `{day, resolutionM}`, or null.
+   */
+  const viewImagery = shallowRef(null);
+  /**
    * The cards opened one from another, oldest first, for Back: each entry is
    * the card that was left, `{key, identity, title, titleWords, fromNear,
    * viaKey, fromPin, following, view, card, revealedFire, leftAtMs}`, where
@@ -762,6 +767,26 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
 
   function publishViewWeather(weather) {
     viewWeather.value = weather;
+  }
+
+  function publishViewImagery(offer) {
+    viewImagery.value = offer;
+  }
+
+  /**
+   * The view becomes the box from the manager's viewer, which works before
+   * the layer's first init. Then the layer turns on as its Data Layers switch does.
+   */
+  async function openViewImagery() {
+    const dm = dataManager();
+    const layer = dm?.layers?.get('recent-imagery')?.module;
+    if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
+    if (dm.isEnabled?.('recent-imagery')) return;
+    try {
+      await dm.setEnabled('recent-imagery', true, { origin: 'user' });
+    } catch {
+      // The layer's own row says why it did not turn on.
+    }
   }
 
   /** Manager identity changes invalidate row readers without a feed update. */
@@ -2780,6 +2805,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     inspectorRows,
     inspectorPulse,
     viewWeather,
+    viewImagery,
     inspectorLists,
     setInspectorList,
     settledView,
@@ -2791,6 +2817,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     pulseInspector,
     publishInspectorRows,
     publishViewWeather,
+    publishViewImagery,
+    openViewImagery,
     flyToPose,
     matchesIn,
     sourceOf,

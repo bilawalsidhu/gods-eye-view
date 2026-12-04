@@ -112,6 +112,9 @@ function withHalves(response, { presentBoxes, emptyBoxes }) {
 
 /**
  * NASA and Earth Search imagery acquisition; transport and URL builders are replaceable.
+ * searchHls(query) forwards the whole query, { box, days, now, signal, maxRecords }.
+ * Host sources must honour maxRecords (the maximum per collection) so Context's
+ * background read can stop after one CMR page per collection.
  * Thumbnail responses must expose Data-Present: true for image admission, or
  * false for confirmed empty coverage, including injected getThumbnail sources.
  * acquire() registers a consumer and returns its release. The worker this source
