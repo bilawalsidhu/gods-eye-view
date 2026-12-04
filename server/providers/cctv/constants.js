@@ -572,14 +572,10 @@ export const A22_GROUND_ELEVATION_BY_KM = Object.freeze({
 });
 export const A22_DEFAULT_GROUND_ELEVATION_M = 200;
 
-/** MoDOT Traveler Information Map live cameras: one keyless JSON list behind
- * the public map, `{location, x, y, html, err}` per camera with HLS in `html`. */
 export const MISSOURI_STREAMING_CAMERAS_URL =
   'https://traveler.modot.org/timconfig/feed/desktop/StreamingCams2.json';
-/** MoDOT rural still cameras: `{id, caption, url, location: {x, y}}`. */
 export const MISSOURI_SNAPSHOT_CAMERAS_URL =
   'https://traveler.modot.org/map/js/snapshot.json';
-/** The only directory MoDOT still frames may come from. */
 export const MISSOURI_SNAPSHOT_IMAGE_ORIGIN =
   'https://traveler.modot.org/traffic_camera_snapshots/';
 /** Live stream hosts, by operator. Each serves `/rtplive/<camera>/playlist.m3u8`
@@ -625,7 +621,6 @@ export const MISSOURI_METROS = Object.freeze([
     elevationM: 230,
   },
 ]);
-/** A camera this close to a metro anchor is labelled with that metro. */
 export const MISSOURI_METRO_RADIUS_KM = 60;
 export const MISSOURI_DEFAULT_GROUND_ELEVATION_M = 250;
 

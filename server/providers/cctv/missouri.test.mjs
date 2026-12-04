@@ -29,7 +29,6 @@ const MODOT_STREAM =
 const OZARKS_STREAM =
   'https://s2.ozarkstrafficoneview.com/rtplive/CAM1045/playlist.m3u8';
 
-/** One `StreamingCams2.json` row, shaped like the live feed. */
 const liveRow = (overrides = {}) => ({
   location: '141 AT ASTRA WAY, MM 28.9',
   x: -90.4046,
@@ -49,7 +48,6 @@ const ozarksRow = (overrides = {}) =>
     ...overrides,
   });
 
-/** One `snapshot.json` camera, shaped like the live feed. */
 const stillRow = (overrides = {}) => ({
   id: 3,
   caption: 'I-44 @ Rolla Highway Patrol',

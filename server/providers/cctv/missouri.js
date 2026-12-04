@@ -36,7 +36,7 @@ const LICENSE =
   'MoDOT Traveler Information Map camera; reuse terms unconfirmed';
 
 /**
- * The metro a Missouri camera belongs to, or null outside every metro radius.
+ * Find the nearest metro within the labeling radius.
  *
  * @param {number} lat
  * @param {number} lon
@@ -56,9 +56,7 @@ export function missouriMetroFor(lat, lon) {
 }
 
 /**
- * A catalog `html` value as a registered stream URL, or null. Only HTTPS
- * `/rtplive/<camera>/playlist.m3u8` on a known operator host is accepted, and
- * the URL is rebuilt from its parts so no query, port or credentials survive.
+ * MoDOT's `html` field holds the HLS playlist URL. Its host identifies the operator.
  *
  * @param {unknown} raw
  * @returns {?{url: string, operator: string, key: string}}
@@ -113,9 +111,7 @@ function cleanName(value) {
 }
 
 /**
- * One `StreamingCams2.json` row -> one live HLS source, or null. Rows MoDOT
- * flags with `err: true` are dropped. The feed has no bearing, so the heading
- * is the shared low-confidence id-hash fallback.
+ * Convert a working MoDOT or Ozarks stream to a catalog entry.
  *
  * @param {object} row - `{location, x, y, html, err}`; x is longitude.
  * @returns {?object}
@@ -148,9 +144,7 @@ export function missouriStreamToSource(row) {
 }
 
 /**
- * One `snapshot.json` camera -> one still source, or null. The frame path is
- * resolved against the map's host and must stay inside the pinned snapshot
- * directory as a `.jpg`.
+ * Resolve the camera's JPEG inside MoDOT's snapshot directory.
  *
  * @param {object} row - `{id, caption, url, location: {x, y}}`.
  * @returns {?object}
@@ -251,9 +245,7 @@ export function loadMissouriSnapshotCameras() {
 }
 
 /**
- * Missouri's live and still cameras from the MoDOT Traveler Information Map,
- * capped (CCTV_MISSOURI_MAX_SOURCES) nearest the metro anchors. Each catalog
- * fails on its own.
+ * Combine the available catalogs, keeping cameras nearest the metro anchors.
  *
  * @returns {Promise<Array<object>>}
  */
