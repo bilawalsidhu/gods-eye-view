@@ -4813,5 +4813,12 @@
   "⚠️ Not installed": "⚠️ Nicht installiert",
   "⚠️ Not renting": "⚠️ Keine Ausleihe",
   "⚠️ Not returning": "⚠️ Keine Rückgabe",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} frei · {docks} Docks · {capacity} Kap."
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} frei · {docks} Docks · {capacity} Kap.",
+  "Clear all annotations (Shift+Esc)": "Alle Markierungen entfernen (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Umriss entfernen (Shift+Esc)",
+  "Cleared {count}": "{count} entfernt",
+  "Dismiss": "Verwerfen",
+  "Keep": "Behalten",
+  "Keep this outline on the board (K)": "Diesen Umriss behalten (K)",
+  "Search outline": "Suchumriss"
 }

@@ -82,6 +82,7 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",
       "src/app/application.js",
       "src/cityPois.js",
@@ -4775,6 +4776,7 @@
       "scripts/qa-street-level.mjs",
       "src/agent/worldPacket.js",
       "src/annotations/annotationEngine.js",
+      "src/annotations/annotationPalette.js",
       "src/annotations/annotationResolver.js",
       "src/annotations/drawMarks.js",
       "src/annotations/drawMode.js",
@@ -6358,6 +6360,7 @@
       "src/data/wikidataCities.js",
       "src/data/local_data/wikidata_places/files.js",
       "scripts/qa-street-level.mjs",
+      "src/annotations/annotationPalette.js",
       "src/annotations/annotationResolver.js",
       "src/annotations/outlineRungs.js",
       "src/annotations/resolver.js",

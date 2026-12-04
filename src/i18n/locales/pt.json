@@ -4922,5 +4922,12 @@
   "⚠️ Not installed": "⚠️ Não instalada",
   "⚠️ Not renting": "⚠️ Sem aluguel",
   "⚠️ Not returning": "⚠️ Sem devolução",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp. · {docks} vagas · {capacity} cap."
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp. · {docks} vagas · {capacity} cap.",
+  "Clear all annotations (Shift+Esc)": "Limpar todas as anotações (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Limpar contorno (Shift+Esc)",
+  "Cleared {count}": "{count} removidos",
+  "Dismiss": "Dispensar",
+  "Keep": "Manter",
+  "Keep this outline on the board (K)": "Manter este contorno no mapa (K)",
+  "Search outline": "Contorno da busca"
 }

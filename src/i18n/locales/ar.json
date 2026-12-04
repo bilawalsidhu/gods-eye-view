@@ -5249,5 +5249,12 @@
   "⚠️ Not installed": "⚠️ غير مثبتة",
   "⚠️ Not renting": "⚠️ لا تؤجّر",
   "⚠️ Not returning": "⚠️ لا تستقبل الإرجاع",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}",
+  "Clear all annotations (Shift+Esc)": "مسح جميع العلامات (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "مسح المخطط (Shift+Esc)",
+  "Cleared {count}": "تم مسح {count}",
+  "Dismiss": "إغلاق",
+  "Keep": "إبقاء",
+  "Keep this outline on the board (K)": "الإبقاء على هذا المخطط على اللوحة (K)",
+  "Search outline": "مخطط البحث"
 }

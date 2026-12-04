@@ -4922,5 +4922,12 @@
   "⚠️ Not installed": "⚠️ Non installée",
   "⚠️ Not renting": "⚠️ Location impossible",
   "⚠️ Not returning": "⚠️ Retour impossible",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} dispo · {docks} bornes libres · {capacity} places"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} dispo · {docks} bornes libres · {capacity} places",
+  "Clear all annotations (Shift+Esc)": "Effacer toutes les annotations (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Effacer le contour (Shift+Esc)",
+  "Cleared {count}": "{count} effacés",
+  "Dismiss": "Fermer",
+  "Keep": "Conserver",
+  "Keep this outline on the board (K)": "Conserver ce contour sur la carte (K)",
+  "Search outline": "Contour de recherche"
 }

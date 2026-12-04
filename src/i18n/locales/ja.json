@@ -4704,5 +4704,12 @@
   "⚠️ Not installed": "⚠️ 未設置",
   "⚠️ Not renting": "⚠️ 貸出停止中",
   "⚠️ Not returning": "⚠️ 返却不可",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 貸出可 {bikes}台 · 返却可 {docks}台 · 収容 {capacity}台"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 貸出可 {bikes}台 · 返却可 {docks}台 · 収容 {capacity}台",
+  "Clear all annotations (Shift+Esc)": "すべての注釈を消去 (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "輪郭を消去 (Shift+Esc)",
+  "Cleared {count}": "{count}件を消去",
+  "Dismiss": "閉じる",
+  "Keep": "残す",
+  "Keep this outline on the board (K)": "この輪郭をボードに残す (K)",
+  "Search outline": "検索の輪郭"
 }

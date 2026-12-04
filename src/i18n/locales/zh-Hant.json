@@ -4704,5 +4704,12 @@
   "⚠️ Not installed": "⚠️ 未安裝",
   "⚠️ Not renting": "⚠️ 暫停租車",
   "⚠️ Not returning": "⚠️ 暫停還車",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}",
+  "Clear all annotations (Shift+Esc)": "清除所有標註 (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "清除輪廓 (Shift+Esc)",
+  "Cleared {count}": "已清除 {count} 項",
+  "Dismiss": "關閉",
+  "Keep": "保留",
+  "Keep this outline on the board (K)": "保留此輪廓在畫板上 (K)",
+  "Search outline": "搜索輪廓"
 }

@@ -4813,5 +4813,12 @@
   "⚠️ Not installed": "⚠️ Inte installerad",
   "⚠️ Not renting": "⚠️ Ingen uthyrning",
   "⚠️ Not returning": "⚠️ Ingen återlämning",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap."
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap.",
+  "Clear all annotations (Shift+Esc)": "Rensa alla markeringar (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Rensa gräns (Shift+Esc)",
+  "Cleared {count}": "{count} rensade",
+  "Dismiss": "Stäng",
+  "Keep": "Behåll",
+  "Keep this outline on the board (K)": "Behåll denna gräns på kartan (K)",
+  "Search outline": "Sökgräns"
 }

@@ -5031,5 +5031,12 @@
   "⚠️ Not installed": "⚠️ Не установлена",
   "⚠️ Not renting": "⚠️ Не выдаёт",
   "⚠️ Not returning": "⚠️ Не принимает",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 доступно {bikes} · своб. мест {docks} · вмест. {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 доступно {bikes} · своб. мест {docks} · вмест. {capacity}",
+  "Clear all annotations (Shift+Esc)": "Очистить все пометки (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Очистить контур (Shift+Esc)",
+  "Cleared {count}": "Удалено: {count}",
+  "Dismiss": "Скрыть",
+  "Keep": "Оставить",
+  "Keep this outline on the board (K)": "Сохранить этот контур на доске (K)",
+  "Search outline": "Контур поиска"
 }

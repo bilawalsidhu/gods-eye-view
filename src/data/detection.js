@@ -4022,8 +4022,9 @@ function _buildLabelPlacementsInto(
     cardRect.w = cardW;
     cardRect.h = cardH;
     if (
-      occlusionRects.length > 0 &&
-      rectIntersectsAny(cardRect, occlusionRects)
+      (occlusionRects.length > 0 &&
+        rectIntersectsAny(cardRect, occlusionRects)) ||
+      _rectIntersectsAnnotationCallouts(cardRect, _frameAnnotationRects)
     )
       continue;
     offChrome++;
@@ -4111,6 +4112,24 @@ function _buildLabelPlacementsInto(
     );
   placements.length = count;
   return count;
+}
+
+let _frameAnnotationRects = null;
+
+function _rectIntersectsAnnotationCallouts(rect, list) {
+  if (!list || !(list.count > 0)) return false;
+  const rects = list.rects;
+  if (!rects) return false;
+  const rx1 = rect.x + rect.w;
+  const ry1 = rect.y + rect.h;
+  for (let i = 0, n = list.count; i < n; i++) {
+    const b = rects[i];
+    if (!b) continue;
+    if (rect.x < b.x + b.w && rx1 > b.x && rect.y < b.y + b.h && ry1 > b.y) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Materialize one bounded rich-callout candidate into pooled storage. */
@@ -4289,6 +4308,7 @@ function _drawOverlay(frame) {
   const viewRegime = viewRegimeFor(altitude, _currentViewRegime);
   _currentViewRegime = viewRegime;
   const calloutOcclusionRects = frame.calloutUiRects;
+  _frameAnnotationRects = frame.annotationCalloutRects || null;
   let openArea = width * height;
   if (calloutOcclusionRects && calloutOcclusionRects.length > 0) {
     let occluded = 0;
@@ -6639,7 +6659,8 @@ function _drawOverlay(frame) {
       rect.y < 10 ||
       rect.x + rect.w > width ||
       rect.y + rect.h > height ||
-      rectIntersectsAny(rect, calloutOcclusionRects)
+      rectIntersectsAny(rect, calloutOcclusionRects) ||
+      _rectIntersectsAnnotationCallouts(rect, _frameAnnotationRects)
     ) {
       return true;
     }
@@ -6912,6 +6933,7 @@ function _drawOverlay(frame) {
     checkRect.y = _clamp(checkRect.y, 0, height - row.h);
     if (
       (rectIntersectsAny(checkRect, calloutOcclusionRects) ||
+        _rectIntersectsAnnotationCallouts(checkRect, _frameAnnotationRects) ||
         (occupied &&
           occupied.collidesExcludingOwner(
             checkRect,

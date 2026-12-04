@@ -1267,6 +1267,7 @@ export function installEntityContext({
         identity.layerId === 'ais-live-vessels'
           ? { ...identity, vesselId: identity.id }
           : identity;
+      globalThis.window?.__gevAnnotations?.deselect?.();
       store.select(picked, { follow: false });
       return;
     }
@@ -1275,7 +1276,10 @@ export function installEntityContext({
     // leaves the card as it is.
     // Only a clean click lets go, as the layers' own clicks do; Context then
     // describes the view (its place header pins the view itself).
-    if (event.surface && isTrackingClickGesture(event.gesture)) store.clear();
+    if (event.surface && isTrackingClickGesture(event.gesture)) {
+      store.clear();
+      globalThis.window?.__gevAnnotations?.deselect?.();
+    }
   });
 
   // A camera pick brings its card forward in Context's Inspect view.
@@ -1509,7 +1513,12 @@ export function installEntityContext({
   // takes its own Esc (data-owns-escape), a phone sheet (which closes
   // first), panels and fields. Pins stay until unpinned.
   const onKey = (event) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing)
+    if (
+      event.key !== 'Escape' ||
+      event.shiftKey ||
+      event.defaultPrevented ||
+      event.isComposing
+    )
       return;
     const mission = missionShown();
     if (
@@ -1546,6 +1555,19 @@ export function installEntityContext({
   globalThis.addEventListener?.(
     'gev:entity-selection-cleared',
     onSelectionCleared,
+  );
+
+  // Selecting an annotation focuses that mark; dismiss any unrelated entity
+  // card (flights, vessels, cameras) while keeping a place card intact.
+  const onAnnotationSelected = () => {
+    if (!store.card) return;
+    const isPlace =
+      store.card.kind === 'place' || store.card.identity?.layerId === 'place';
+    if (!isPlace) store.clear();
+  };
+  globalThis.addEventListener?.(
+    'gev:annotation-selected',
+    onAnnotationSelected,
   );
 
   return () => {
@@ -1589,6 +1611,10 @@ export function installEntityContext({
     globalThis.removeEventListener?.(
       'gev:entity-selection-cleared',
       onSelectionCleared,
+    );
+    globalThis.removeEventListener?.(
+      'gev:annotation-selected',
+      onAnnotationSelected,
     );
     store.connect(null);
   };

@@ -4922,5 +4922,12 @@
   "⚠️ Not installed": "⚠️ Non installata",
   "⚠️ Not renting": "⚠️ Noleggio non attivo",
   "⚠️ Not returning": "⚠️ Restituzione non attiva",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} stalli · {capacity} tot"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} stalli · {capacity} tot",
+  "Clear all annotations (Shift+Esc)": "Rimuovi tutte le annotazioni (Shift+Esc)",
+  "Clear outline (Shift+Esc)": "Rimuovi contorno (Shift+Esc)",
+  "Cleared {count}": "{count} rimossi",
+  "Dismiss": "Chiudi",
+  "Keep": "Mantieni",
+  "Keep this outline on the board (K)": "Mantieni questo contorno sulla mappa (K)",
+  "Search outline": "Contorno di ricerca"
 }
