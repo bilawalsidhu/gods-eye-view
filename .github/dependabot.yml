@@ -1,0 +1,62 @@
+# Version updates, not just security ones.
+#
+# The repository had no Dependabot configuration, so GitHub only opened PRs for
+# security advisories. The result is visible in the alert list: 19 open alerts
+# on `desktop/package-lock.json` — sixteen high — all on `tar` (7.5.22) and
+# `minimatch`, pulled in transitively by `electron-builder`. A security-only
+# setup never proposes the ordinary bumps that would have kept those packages
+# ahead of the advisories, so the backlog only grows.
+#
+# Minor and patch updates are grouped per directory: one PR per ecosystem per
+# week instead of a dozen, which is what makes reviewing them realistic. Major
+# updates stay ungrouped on purpose — they need a human decision, and the
+# `tar` bump to 8.0.0 in particular changes the API `electron-builder` uses, so
+# it has to be paired with an installer build rather than merged on sight.
+#
+# The GitHub Actions entries keep the pinned action SHAs current, including the
+# ones the release workflows depend on.
+
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+    open-pull-requests-limit: 5
+    groups:
+      root-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+    open-pull-requests-limit: 5
+    groups:
+      desktop-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns:
+          - '*'
