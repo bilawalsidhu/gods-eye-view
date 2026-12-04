@@ -4,7 +4,7 @@
  *   npm run mcp -- [--api-base http://localhost:4173]
  *
  * Reads newline-delimited JSON-RPC from stdin and writes responses to stdout.
- * Tools read data from a running God's Eye View server (`npm run dev` or
+ * Tools read data from a running GEV IIN server (`npm run dev` or
  * `npm run preview`) at the API base. Diagnostics go to stderr.
  */
 

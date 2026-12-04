@@ -1,6 +1,6 @@
 /**
- * The God's Eye View panel: an MCP Apps view (`io.modelcontextprotocol/ui`) that shows
- * God's Eye View inside a conversation. The panel is a small page that runs
+ * The GEV IIN panel: an MCP Apps view (`io.modelcontextprotocol/ui`) that shows
+ * GEV IIN inside a conversation. The panel is a small page that runs
  * the app's panel build inside itself in embed mode, loading it through the
  * MCP server, and sends it each view the show_in_gods_eye_view tool returns;
  * see docs/TOOLS.md.
@@ -73,7 +73,7 @@ const PANEL_APP_BASE_URL = 'https://app.gods-eye-view.invalid/';
 export const PANEL_REQUEST_TOOL = 'panel_request';
 
 /**
- * The panel page: its status line, the Open in God's Eye View button, and
+ * The panel page: its status line, the Open in GEV IIN button, and
  * the panel's script, `runtime`, which loads the app through the MCP server
  * and shows each view a tool returns.
  */
