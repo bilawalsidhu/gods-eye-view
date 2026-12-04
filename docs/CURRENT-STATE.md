@@ -410,8 +410,8 @@ Attribution appears in the layer row and Data attribution popover:
 “iNaturalist contributors · licences per record”, plus Acartia when drawn.
 Disable/destroy releases the glow collection, texture atlas, timers, queues and
 style listeners. Synthetic fixtures cover privacy, acquisition, rendering,
-selection and card placement. Deterministic operation checks run in `npm test`;
-wall-clock budgets run in `npm run test:perf`. All 11 locales are supported.
+selection and card placement. Deterministic operation checks run in `npm test`.
+All 11 locales are supported.
 
 ## Prohibited & Restricted Airspace — FAA special-use airspace
 

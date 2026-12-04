@@ -18,6 +18,7 @@ import {
   streetPorts,
 } from '../../testSupport/streetLevelFakes.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
+import { until } from '../../testSupport/until.mjs';
 import { createCesiumDraw } from '../../render/cesium/draw.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import {
@@ -1036,7 +1037,9 @@ test('a tile that fails is reported at once, never unhandled', async () => {
     source.calls
       .find((call) => call.key === tileKey)
       .reject(new Error('Mapillary tiles HTTP 500'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => state.coverage.lastError);
+    // A turn past the report: an unhandled rejection would be raised by now.
+    await settle();
     assert.equal(state.coverage.lastError, 'Mapillary tiles HTTP 500');
     assert.deepEqual(unhandled, []);
   } finally {

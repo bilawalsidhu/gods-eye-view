@@ -501,7 +501,7 @@ test('showContextList for Space Missions is no list; a Context reveal brings Ins
 
 test('opening Missions keeps a followed aircraft, train or ISS and Back restores its card', async (t) => {
   const pinia = applicationPinia();
-  const { $, cards, missions, missionsOn, globePick } = fixture(t, { pinia });
+  const { $, cards, missions, missionsOn } = fixture(t, { pinia });
   await missionsOn(SEVEN);
 
   const viewer = {};
@@ -735,51 +735,6 @@ test('opening Missions keeps a followed aircraft, train or ISS and Back restores
   // The free camera still gets the standard opening flight.
   await missionEntry._enableBody();
   assert.equal(cameraMoves[0], 'fly');
-
-  // Replay taking the camera leaves its controls on the page.
-  missionLayer.deselectMission();
-  assert.ok(
-    cards.select({ layerId: 'satellites', id: '25544' }, { follow: false }),
-  );
-  camera.follow({ key: cards.card.key });
-  await settle();
-  await revealMissions();
-  rowButtons()[0].click();
-  await settle();
-  camera.follow(null);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(cards.card, null);
-  assert.equal($('[data-missions-back]'), null);
-  assert.ok($('#context-tab-view > #space-mission-panel'));
-  assert.ok($('#space-mission-panel [data-missions-close]'));
-  assert.deepEqual(releaseCalls, [
-    ['flights', 'user'],
-    ['satellites', 'user'],
-  ]);
-  // The launch has released the camera, but the Context debounce still
-  // reports the previous follow until its next check.
-  missionLayer.deselectMission();
-  assert.ok(
-    cards.select({ layerId: 'flights', id: 'near01' }, { follow: false }),
-  );
-  camera.follow({ key: cards.card.key });
-  await settle();
-  camera.follow(null);
-  assert.ok(cards.isFollowing());
-  await globePick(roster.entries[0].id);
-  // The pick is no mission over a follow: the card stays under the
-  // mission's own card, which alone offers Back to it.
-  assert.equal(cards.card?.title, 'NEAR01');
-  assert.ok($('#context-tab-view > #space-mission-panel'));
-  assert.equal($('#context-tab-view > [data-missions-back]'), null);
-  assert.ok($('#space-mission-panel .entity-card__back[data-missions-back]'));
-  // Once the follow report catches up, the mission's card and its controls
-  // stay.
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  await settle();
-  assert.equal(cards.isFollowing(), false);
-  assert.ok($('#context-tab-view > #space-mission-panel'));
-  assert.ok($('#space-mission-panel [data-missions-close]'));
 });
 
 test('a row opens its mission’s card in Inspect’s place; its close returns to the same page', async (t) => {

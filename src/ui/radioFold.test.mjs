@@ -206,6 +206,7 @@ test('the fold holds the tuner, transport and volume, and no Local SDR card', (t
   assert.equal(fold.querySelector('#sdr-radio-card'), null);
 });
 
+/** The controls render on the next animation frame, Vue on its next tick. */
 async function frame() {
   await new Promise((resolve) => requestAnimationFrame(resolve));
   await nextTick();

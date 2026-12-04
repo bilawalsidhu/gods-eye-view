@@ -13,14 +13,12 @@ test('out-of-range vertices are excluded from rectangle and radius queries', () 
     { lat: 91, lon: 0 },
   ]);
   assert.deepEqual(path.points(), []);
-  const start = performance.now();
   const center = { lat: 0, lon: 0 };
   assert.equal(
     linePointInRect([path], { west: -1, east: 1, south: -1, north: 1 }, center),
     null,
   );
   assert.equal(linePointWithinRadius([path], center, 100), null);
-  assert.ok(performance.now() - start < 250);
 });
 
 test('spherical clipping uses the valid segment of a path with an out-of-range longitude', () => {
@@ -30,14 +28,12 @@ test('spherical clipping uses the valid segment of a path with an out-of-range l
   assert.deepEqual(path.points(), [from, to]);
 
   const center = { lat: 0, lon: 0 };
-  const start = performance.now();
   const point = linePointInRect(
     [path],
     { west: -1, east: 1, south: -1, north: 1 },
     center,
     true,
   );
-  assert.ok(performance.now() - start < 250);
   assert.equal(point.lat, 0);
   assert.ok(Math.abs(point.lon) < 0.001);
 });

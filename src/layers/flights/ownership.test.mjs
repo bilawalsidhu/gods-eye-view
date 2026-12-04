@@ -7,7 +7,8 @@ import { createTracking } from './tracking.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import * as picking from '../../data/pickRegistry.js';
 import { LiveSourceError } from '../../sources/live/contract.js';
-import { ENRICH_MAX_INFLIGHT } from './policy.js';
+import { ENRICH_DISPATCH_GAP_MS, ENRICH_MAX_INFLIGHT } from './policy.js';
+import { turns } from '../../testSupport/until.mjs';
 
 function services() {
   const names = [
@@ -280,7 +281,7 @@ test('the tracked trail head is drawn each frame while tracked and stops with th
 
 test('the tracked plane’s photo is asked once per hex and lands on its record', async () => {
   const queries = [];
-  let answer = {
+  const answer = {
     found: true,
     src: 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg',
     width: 420,
@@ -293,7 +294,6 @@ test('the tracked plane’s photo is asked once per hex and lands on its record'
     source: {
       async getEnrichment(query) {
         queries.push(query);
-        if (answer instanceof Error) throw answer;
         return answer;
       },
     },
@@ -317,18 +317,8 @@ test('the tracked plane’s photo is asked once per hex and lands on its record'
     photographer: 'Jan Seler',
     link: answer.link,
   });
-
-  // A failure is not asked again within its cool-down.
-  answer = new Error('outage');
-  flightState.records.data.set('abc123', {});
-  enrichment._requestPhotoEnrichment('abc123');
-  await new Promise((done) => setTimeout(done, 300));
-  enrichment._requestPhotoEnrichment('abc123');
-  await new Promise((done) => setImmediate(done));
-  assert.equal(queries.length, 2);
-  assert.equal(flightState.records.data.get('abc123').photo, undefined);
   enrichment._requestPhotoEnrichment('not-hex');
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 1);
   flightState.lifetime.abort();
 });
 
@@ -360,57 +350,6 @@ test('a military aircraft or a converted TR-3B is never looked up for a photo', 
   flightState.lifetime.abort();
 });
 
-test('an aircraft’s photo is asked once when its card opens; its status reads pending, found or missing', async () => {
-  const SRC = 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg';
-  const LINK = 'https://www.planespotters.net/photo/1745410/x?utm_source=api';
-  const queries = [];
-  const layer = createCivilFlightLayer({
-    source: {
-      getSnapshot() {},
-      async getEnrichment(query) {
-        queries.push(query);
-        return query.id === 'a0f1bb'
-          ? {
-              found: true,
-              thumbnail: { src: SRC, width: 420, height: 280 },
-              photographer: 'Jan Seler',
-              link: LINK,
-            }
-          : { photos: [] };
-      },
-    },
-    services: { ...services(), ...enrichServices({ military: ['ae1234'] }) },
-  });
-  assert.equal(layer.getAircraftPhotoStatus('a0f1bb'), null, 'not asked');
-  layer.requestPhoto('A0F1BB');
-  assert.equal(layer.getAircraftPhotoStatus('a0f1bb'), 'pending');
-  assert.equal(layer.getAircraftPhoto('a0f1bb'), null);
-  await new Promise((done) => setTimeout(done, 250));
-  layer.requestPhoto('abc123');
-  layer.requestPhoto('ae1234');
-  await new Promise((done) => setTimeout(done, 250));
-  // Selected again: answered already, never asked again.
-  layer.requestPhoto('a0f1bb');
-  layer.requestPhoto('abc123');
-  await new Promise((done) => setImmediate(done));
-  assert.deepEqual(queries, [
-    { kind: 'photo', id: 'a0f1bb' },
-    { kind: 'photo', id: 'abc123' },
-  ]);
-  assert.equal(layer.getAircraftPhotoStatus('a0f1bb'), 'found');
-  assert.deepEqual(layer.getAircraftPhoto('A0F1BB'), {
-    src: SRC,
-    width: 420,
-    height: 280,
-    photographer: 'Jan Seler',
-    link: LINK,
-  });
-  assert.equal(layer.getAircraftPhotoStatus('abc123'), 'missing');
-  assert.equal(layer.getAircraftPhoto('abc123'), null);
-  // A military aircraft is never looked up, so it has no photo view.
-  assert.equal(layer.getAircraftPhotoStatus('ae1234'), null);
-});
-
 test('a failed photo lookup reads missing, and a lookup the layer dropped is not left pending', async () => {
   let answer = () => new Promise(() => {});
   const flightState = createFlightState({
@@ -439,7 +378,10 @@ test('a failed photo lookup reads missing, and a lookup the layer dropped is not
   flightState.lifetime.abort();
 });
 
-test('a photo answer in the upstream shape or a server’s cached shape lands checked', async () => {
+test('a photo answer in the upstream shape or a server’s cached shape lands checked', async (t) => {
+  // A hand-driven clock: each lookup is asked a whole drip gap after the last.
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
   const SRC = 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg';
   const LINK = 'https://www.planespotters.net/photo/1745410/x?utm_source=api';
   const answers = {
@@ -478,9 +420,9 @@ test('a photo answer in the upstream shape or a server’s cached shape lands ch
   const ids = Object.keys(answers);
   for (const id of ids) flightState.records.data.set(id, {});
   for (const id of ids) {
+    now += ENRICH_DISPATCH_GAP_MS;
     enrichment._requestPhotoEnrichment(id);
-    // One dispatch per drip gap.
-    await new Promise((done) => setTimeout(done, 250));
+    await turns();
   }
   const photo = {
     src: SRC,

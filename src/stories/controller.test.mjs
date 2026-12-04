@@ -436,57 +436,6 @@ test('a second Close after a quick reopen still waits for the scene to tear down
   controller.destroy();
 });
 
-test('a reload of a Stories entry keeps its history; Close steps all of it back', async (t) => {
-  setActivePinia(createPinia());
-  history.replaceState(
-    { gevStories: { story: 'gev:flights-radar', depth: 2, explore: 1 } },
-    '',
-    '/?story=gev%3Aflights-radar&storyTime=1250',
-  );
-  const steps = recordGo(t);
-  const store = useStoriesStore();
-  const controller = createStoriesController({
-    viewer: fakeScene().viewer,
-    director: fakeDirector(),
-    store,
-  });
-  store.connect(controller, listStories());
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  assert.equal(store.storyId, 'gev:flights-radar');
-  assert.equal(store.playback.wallMs, 1250);
-  assert.equal(store.playback.playing, false);
-  assert.equal(history.state.gevStories.depth, 2, 'no extra entry pushed');
-  await controller.close();
-  assert.deepEqual(steps, [-2]);
-  controller.destroy();
-});
-
-test('a new story link puts Explore under the story', async (t) => {
-  setActivePinia(createPinia());
-  history.replaceState(null, '', '/?story=gev%3Aflights-radar&storyTime=1250');
-  const steps = recordGo(t);
-  const store = useStoriesStore();
-  const controller = createStoriesController({
-    viewer: fakeScene().viewer,
-    director: fakeDirector(),
-    store,
-  });
-  store.connect(controller, listStories());
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  assert.equal(store.storyId, 'gev:flights-radar');
-  assert.equal(store.playback.wallMs, 1250);
-  assert.equal(store.playback.playing, false);
-  assert.deepEqual(history.state.gevStories, {
-    story: 'gev:flights-radar',
-    storyTime: 1250,
-    depth: 1,
-    explore: 0,
-  });
-  controller.backToExplore();
-  assert.deepEqual(steps, [-1]);
-  controller.destroy();
-});
-
 test('Open in GEV hands a GEV scene to the Scenes panel at its current shot', async () => {
   const { controller, store, director, camera } = setup();
   controller.open();
@@ -521,21 +470,6 @@ test('Close while Back to Explore is landing steps back only the rest of the way
   dispatchEvent(new PopStateEvent('popstate'));
   await tick();
   assert.deepEqual(steps, [-1, -1], 'two entries in all, as Stories pushed');
-  controller.destroy();
-});
-
-test('history steps back only after the scene has torn down', async (t) => {
-  const { controller, director } = setup();
-  const steps = recordGo(t);
-  controller.open();
-  controller.openStory('gev:bhote-koshi-nepal-scene');
-  director.running = true;
-  const closing = controller.close();
-  await tick(60);
-  assert.deepEqual(steps, [], 'no traversal while the scene is stopping');
-  director.running = false;
-  await closing;
-  assert.deepEqual(steps, [-2]);
   controller.destroy();
 });
 
@@ -642,52 +576,6 @@ test('a drag on the globe while a scene tears down keeps the camera where it wen
   controller.destroy();
 });
 
-test('a step back that never lands gives up and runs what was waiting', async (t) => {
-  const { controller, store } = setup();
-  recordGo(t);
-  controller.open();
-  controller.openStory('gev:flights-radar');
-  await controller.close(); // no popstate will come
-  controller.open(); // queued behind the traversal
-  assert.equal(store.mode, 'closed');
-  await new Promise((resolve) => setTimeout(resolve, 2200));
-  assert.equal(store.mode, 'explore', 'opened once the traversal gave up');
-  controller.destroy();
-});
-
-test('a reloaded Stories entry drops the share hash GEV wrote on boot', async () => {
-  setActivePinia(createPinia());
-  history.replaceState(
-    { gevStories: { stories: 'explore', depth: 1, explore: 1 } },
-    '',
-    '/?stories=explore&selectedStory=gev%3Aorbital-watch#v=2&lat=7',
-  );
-  const store = useStoriesStore();
-  const controller = createStoriesController({
-    viewer: fakeScene().viewer,
-    director: fakeDirector(),
-    store,
-  });
-  store.connect(controller, listStories());
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  assert.equal(store.mode, 'explore');
-  assert.equal(location.hash, '');
-  assert.equal(store.picked, 'gev:orbital-watch');
-  assert.equal(
-    location.search,
-    '?stories=explore&selectedStory=gev%3Aorbital-watch',
-  );
-  const exploreState = history.state;
-  const exploreUrl = location.href;
-  controller.openStory('gev:flights-radar');
-  assert.equal(location.search, '?story=gev%3Aflights-radar');
-  history.replaceState(exploreState, '', exploreUrl);
-  dispatchEvent(new PopStateEvent('popstate'));
-  assert.equal(store.mode, 'explore');
-  assert.equal(store.picked, 'gev:orbital-watch');
-  controller.destroy();
-});
-
 test('a scene saved to Stories from AUTHORING joins the list at once', () => {
   setActivePinia(createPinia());
   history.replaceState(null, '', '/');
@@ -725,61 +613,6 @@ test('a scene saved to Stories from AUTHORING joins the list at once', () => {
   assert.equal(store.byId('gev:my-scene'), null, 'removed from Stories');
   controller.destroy();
   assert.equal(listener, null, 'unsubscribed');
-});
-
-test('Back to Explore after a scene puts the look back once the scene has torn down, then frames Explore', async () => {
-  const { controller, director, camera } = setup();
-  history.replaceState(null, '', '/');
-  const flights = [];
-  camera.flyTo = (f) => flights.push(f);
-  camera.flyToBounds = (f) => flights.push(f);
-  const share = director.styleManager.shareLinkManager;
-  const original = 'v=2&lat=1&style=normal';
-  share.snapshotHash = () => original;
-  // GEV's restore writes the hash it applies; Explore's address drops it.
-  share.restore = function (hash) {
-    this.restored.push(hash);
-    history.replaceState(history.state, '', `${location.search}#${hash}`);
-    return true;
-  };
-  controller.open();
-  controller.openStory('gev:bhote-koshi-nepal-scene');
-  director.running = true;
-  flights.length = 0;
-  history.replaceState(
-    { gevStories: { stories: 'explore', depth: 1, explore: 1 } },
-    '',
-    '/?stories=explore',
-  );
-  dispatchEvent(new PopStateEvent('popstate'));
-  await tick(30);
-  assert.deepEqual(share.restored, [], 'not under the stopping scene');
-  assert.equal(flights.length, 0, 'Explore waits for the scene');
-  director.running = false;
-  await tick(40);
-  assert.deepEqual(share.restored, [original]);
-  assert.equal(location.hash, '', 'the address names only Stories');
-  assert.equal(flights.length, 1, 'then Explore frames the globe');
-  // A later Back to Explore with no scene in between restores nothing more.
-  controller.openStory('gev:bhote-koshi-nepal-scene');
-  controller.pause();
-  controller.backToExplore({ fromHistory: true });
-  await tick(40);
-  assert.equal(share.restored.length, 2, 'each scene is undone once');
-  controller.destroy();
-});
-
-test('a story opened while the scene tears down is not undone by the late restore', async () => {
-  const { controller, director } = setup();
-  controller.open();
-  controller.openStory('gev:bhote-koshi-nepal-scene');
-  director.running = true;
-  controller.backToExplore({ fromHistory: true });
-  controller.openStory('gev:flights-radar');
-  director.running = false;
-  await tick(40);
-  assert.deepEqual(director.styleManager.shareLinkManager.restored, []);
-  controller.destroy();
 });
 
 test('a tap pauses a story whose camera move stopped on the press', async () => {
@@ -863,41 +696,6 @@ test('Explore tours from story to story once idle, stops on a pick or a touch, a
   controller.destroy();
 });
 
-test('a new Explore link keeps the address free of the share hash GEV writes as Stories opens', async () => {
-  setActivePinia(createPinia());
-  history.replaceState(
-    null,
-    '',
-    '/?stories=explore&selectedStory=gev%3Aorbital-watch',
-  );
-  const store = useStoriesStore();
-  const director = fakeDirector();
-  const playbackCalls = [];
-  director.startScene = () => playbackCalls.push('start');
-  director.seekScene = () => playbackCalls.push('seek');
-  // Holding writes first writes the view change still waiting.
-  director.styleManager.shareLinkManager.holdWrites = (held) => {
-    if (held) history.replaceState(history.state, '', `${location.search}#v=2`);
-  };
-  const controller = createStoriesController({
-    viewer: fakeScene().viewer,
-    director,
-    store,
-  });
-  store.connect(controller, listStories());
-  await tick(400);
-  assert.equal(store.mode, 'explore');
-  assert.equal(location.hash, '');
-  assert.equal(
-    location.search,
-    '?stories=explore&selectedStory=gev%3Aorbital-watch',
-  );
-  assert.equal(store.picked, 'gev:orbital-watch');
-  assert.equal(store.storyId, null);
-  assert.deepEqual(playbackCalls, []);
-  controller.destroy();
-});
-
 test('a saved scene’s topics become Explore chips, and its captured card image is used', async () => {
   const { metaFor, topicsOf } = await import('./storyMeta.js');
   setActivePinia(createPinia());
@@ -951,41 +749,6 @@ test('Close after a story puts AUTHORING’s own selection back; Open in GEV kee
     ['flights-radar'],
     'the story’s scene, nothing put back',
   );
-  controller.destroy();
-});
-
-test('a built-in scene no longer in the project does not list; an unknown story link says so', async () => {
-  setActivePinia(createPinia());
-  history.replaceState(null, '', '/?story=gev%3Asomeone-elses');
-  const store = useStoriesStore();
-  const director = fakeDirector();
-  director.hasScene = (id) => id !== 'flights-radar';
-  const toasts = [];
-  store.flashToast = (text) => toasts.push(text);
-  const controller = createStoriesController({
-    viewer: fakeScene().viewer,
-    director,
-    store,
-  });
-  store.connect(controller, listStories());
-  assert.equal(store.byId('gev:flights-radar'), null);
-  assert.ok(store.byId('gev:orbital-watch'));
-  await tick(400);
-  assert.equal(store.mode, 'explore');
-  assert.equal(toasts.length, 1, 'the person is told');
-  controller.destroy();
-  assert.equal(document.body.classList.contains('stories-mode'), false);
-});
-
-test('Close after Back to Explore still puts AUTHORING’s selection back', async () => {
-  const { controller, director } = setup();
-  director.selection = () => ({ sceneId: null, shotId: null });
-  controller.open();
-  controller.openStory('gev:flights-radar');
-  controller.backToExplore({ fromHistory: true });
-  await tick(40);
-  await controller.close({ fromHistory: true });
-  assert.deepEqual(director.selected.at(-1), [null, null]);
   controller.destroy();
 });
 

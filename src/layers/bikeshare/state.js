@@ -18,6 +18,8 @@ export function createState() {
     _cameraChangedOff: null,
     /** Hysteresis flag for altitude-based activation. */
     _altitudeGateEnabled: false,
+    /** @type {Promise<void>|null} The proximity check the last enable() started. */
+    _enabling: null,
     /** Incremented on each proximity check so stale async work can bail out. */
     _proximityGeneration: 0,
     /** @type {Set<string>} */

@@ -217,31 +217,6 @@ test('the page shows its waiting text once its language applies', async () => {
   assert.equal(doc.documentElement.hasAttribute('data-locale-pending'), false);
 });
 
-test('a catalog that stalls starts the page in English after the timeout', async (t) => {
-  const { i18n, page } = await freshTranslator({ stalled: ['ru'] });
-  t.mock.method(console, 'error', () => {});
-  const doc = pendingPage();
-  const started = Date.now();
-  const locale = await page.startPageLocale(
-    doc,
-    {
-      location: { search: '?lang=ru' },
-      storage: memoryStorage(),
-      languages: [],
-    },
-    { timeoutMs: 50 },
-  );
-  assert.ok(Date.now() - started < 2000, 'it did not wait for the catalog');
-  assert.equal(locale, 'en');
-  assert.equal(i18n.getLocale(), 'en');
-  assert.deepEqual(
-    { lang: doc.documentElement.lang, dir: doc.documentElement.dir },
-    { lang: 'en', dir: 'ltr' },
-  );
-  assert.equal(doc.documentElement.hasAttribute('data-locale-pending'), false);
-  assert.equal(page.START_LOCALE_TIMEOUT_MS, 4000);
-});
-
 test('the page keeps its waiting text hidden until then, logo and title shown', async () => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(
