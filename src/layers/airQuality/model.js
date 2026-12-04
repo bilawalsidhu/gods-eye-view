@@ -15,6 +15,9 @@ import {
 } from '../../data/ambientLabelOverlay.js';
 import { concentrationIn, layerUnits } from './units.js';
 
+/** Bidi controls a source's text may carry: marks, embeddings, overrides, isolates. */
+export const BIDI_CONTROLS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
 /** Colour used when a station reports no usable reading. */
 export const AIR_QUALITY_UNKNOWN_COLOR = '#6b7785';
 
@@ -30,6 +33,34 @@ export const AIR_QUALITY_OVERLAY_COLLISION_CAPACITY = 32;
  * Networks publish hourly, so six hours is five missed publications.
  */
 export const OBSERVATION_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Whether an observation is within the age limit at the requested hour or now.
+ * A past hour also excludes later readings. An undated reading is not aged.
+ */
+export function isCurrentObservation(ms, { at = null, now = Date.now() } = {}) {
+  if (!Number.isFinite(ms)) return true;
+  return at === null
+    ? now - ms <= OBSERVATION_MAX_AGE_MS
+    : ms <= at && at - ms <= OBSERVATION_MAX_AGE_MS;
+}
+
+/** Leave out values rejected by their observation times and record why. */
+export function currentStationValues(station, isCurrent) {
+  const times = station.valueTimes ?? {};
+  const old = Object.keys(station.values ?? {}).filter(
+    (key) => !isCurrent(times[key]),
+  );
+  if (!old.length)
+    return station.valueTimes ? station : { ...station, valueTimes: times };
+  const values = { ...station.values };
+  const excluded = { ...station.excluded };
+  for (const key of old) {
+    delete values[key];
+    excluded[key] = 'too-old';
+  }
+  return { ...station, values, excluded };
+}
 
 /**
  * How old the newest observation may be before the layer reports itself stale.
