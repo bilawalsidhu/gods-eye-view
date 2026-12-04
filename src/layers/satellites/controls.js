@@ -1,6 +1,6 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
-import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { t } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
@@ -281,6 +281,15 @@ export function createControls({ state: layerState, services, parts, source }) {
           object.cardEntryId = String(ISS_NORAD);
         }
         object.position = position;
+        object.noradId = noradId;
+        object.name = cat?.name || object.id;
+        object.group = cat?.group || '';
+        object.satelliteClass = cat?.satelliteClass || '';
+        object.constellation = cat?.constellation || '';
+        object.category = cat?.category || cat?.satelliteClass || '';
+        object.orbitClass = cat?.orbitClass || '';
+        object.countryCode = cat?.countryCode || cat?.country || '';
+        toLonLatInto(position, object);
         object.skipLabel = isTracked;
         result.push(object);
         if (result.length >= maxCount) break;

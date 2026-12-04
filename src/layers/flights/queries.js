@@ -15,7 +15,7 @@ import {
   GLYPH_HALF_EXTENT,
 } from '../../data/aircraftIconArt.js';
 import { displayedKinematics } from '../../data/motionModel.js';
-import { toLonLatH } from '../../geo/ellipsoid.js';
+import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import {
   clone,
   distance as distanceBetween,
@@ -770,7 +770,17 @@ export function createQueries({
       if (object.operator !== operator) object.operator = operator;
       const klass = info?.klass || '';
       if (object.aircraftClass !== klass) object.aircraftClass = klass;
+      object.icao24 = icao24;
+      object.callsign = callsign || '';
+      object.registration = registration || '';
+      object.typeCode = typeCode || '';
+      object.category = info?.category;
+      object.countryCode = info?.countryCode || '';
+      object.originCountry = info?.originCountry || '';
+      object.military = Boolean(info?.military || isMilitaryIcao?.(icao24));
+      toLonLatInto(pos, object);
       const altitude = info?.onGround ? 0 : info?.altitude;
+      object.altitude = altitude;
       const interestDirty =
         object.interest === undefined ||
         object._altitude !== altitude ||

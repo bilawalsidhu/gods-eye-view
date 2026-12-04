@@ -35,6 +35,7 @@ import {
 } from './spotlight.js';
 import { createContactIcons } from './aircraftIconLayer.js';
 import { spotlightSpriteAlpha } from './focusDeemphasis.js';
+import { fromDegrees, toLonLatH, toLonLatInto } from '../geo/ellipsoid.js';
 
 afterEach(() => {
   clearSpotlight();
@@ -1059,6 +1060,112 @@ test('SPOTLIGHT_MATCH constants and isSpotlightHighlighted apply ONLY in spotlig
   clearSpotlight();
   assert.equal(
     isSpotlightHighlighted('flights', 'a1', { callsign: 'DAL123' }),
+    false,
+  );
+});
+
+test('toLonLatInto matches toLonLatH across sea level, flight, LEO, and GEO altitudes', () => {
+  const samples = [
+    { lon: -73.7781, lat: 40.6413, height: 10_500 }, // JFK FL345
+    { lon: 56.25, lat: 26.55, height: 0 }, // Strait of Hormuz sea level
+    { lon: 179.95, lat: -33.86, height: 420_000 }, // Antimeridian LEO
+    { lon: -122.42, lat: 37.77, height: 35_786_000 }, // GEO satellite
+    { lon: 12.34, lat: 89.5, height: 800_000 }, // Near North Pole
+    { lon: -45.0, lat: -89.5, height: 12_000 }, // Near South Pole
+  ];
+  const out = {};
+  for (const s of samples) {
+    const ecef = fromDegrees(s.lon, s.lat, s.height);
+    const ref = toLonLatH(ecef);
+    toLonLatInto(ecef, out);
+    assert.ok(
+      Math.abs(out.lon - ref.lon) < 1e-6,
+      `lon mismatch for ${JSON.stringify(s)}: ${out.lon} vs ${ref.lon}`,
+    );
+    assert.ok(
+      Math.abs(out.lat - ref.lat) < 1e-6,
+      `lat mismatch for ${JSON.stringify(s)}: ${out.lat} vs ${ref.lat}`,
+    );
+  }
+  toLonLatInto({ x: 0, y: 0, z: 0 }, out);
+  assert.ok(Number.isNaN(out.lon) && Number.isNaN(out.lat));
+});
+
+test('vessel detection objects with type="SEA" and shipType="tanker" match tanker spotlight + region', () => {
+  const hormuzPolygon = [
+    [
+      [54.5, 25.0],
+      [57.5, 25.0],
+      [57.5, 27.5],
+      [54.5, 27.5],
+      [54.5, 25.0],
+    ],
+  ];
+  setSpotlight({
+    mode: 'spotlight',
+    layers: ['ais-live-vessels'],
+    spec: {
+      vesselCategory: 'tankers',
+      region: { polygons: hormuzPolygon },
+    },
+    label: 'Tankers in Strait of Hormuz',
+  });
+
+  const tankerDetectable = {
+    sourceId: 'mmsi:477123456',
+    id: 'SEA OPERA',
+    type: 'SEA',
+    shipType: 'tanker',
+    typeBroad: 'tanker',
+    mmsi: '477123456',
+    flagCode: 'HK',
+    lat: 26.4,
+    lon: 56.2,
+  };
+  const cargoDetectable = {
+    sourceId: 'mmsi:351999888',
+    id: 'CARGO KING',
+    type: 'SEA',
+    shipType: 'cargo',
+    typeBroad: 'cargo',
+    mmsi: '351999888',
+    flagCode: 'PA',
+    lat: 26.4,
+    lon: 56.2,
+  };
+  const tankerOutside = {
+    ...tankerDetectable,
+    sourceId: 'mmsi:477123457',
+    lat: 20.0,
+    lon: 65.0,
+  };
+
+  assert.equal(
+    isSpotlightMatch(
+      'ais-live-vessels',
+      tankerDetectable.sourceId,
+      tankerDetectable,
+    ),
+    true,
+  );
+  assert.equal(
+    isSpotlightHighlighted(
+      'ais-live-vessels',
+      tankerDetectable.sourceId,
+      tankerDetectable,
+    ),
+    true,
+  );
+  assert.equal(
+    isSpotlightMatch(
+      'ais-live-vessels',
+      cargoDetectable.sourceId,
+      cargoDetectable,
+    ),
+    false,
+  );
+  assert.equal(
+    isSpotlightMatch('ais-live-vessels', tankerOutside.sourceId, tankerOutside),
     false,
   );
 });

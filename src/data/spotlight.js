@@ -1065,19 +1065,31 @@ const VESSEL_CATEGORY_ALIASES = Object.freeze({
   'coast guard': 'military',
 });
 
+const _vesselCatScratch = {
+  type: undefined,
+  typeBroad: undefined,
+  virtual: false,
+};
+
 function matchesVesselCategory(record, targetCat) {
-  const type = record.type ?? record.shipType;
+  const resolvedType =
+    record.shipType ??
+    record.vesselType ??
+    (record.type && record.type !== 'SEA' ? record.type : record.klass);
   if (targetCat === 'military') {
-    if (vesselKind(type) === 'military') return true;
+    if (vesselKind(resolvedType) === 'military') return true;
     if (record.typeBroad && vesselKind(record.typeBroad) === 'military') {
       return true;
     }
     return false;
   }
-  const cat = vesselCategory(
-    record.type !== undefined ? record : { ...record, type },
-  );
-  return cat === targetCat;
+  if (record.type !== undefined && record.type !== 'SEA') {
+    return vesselCategory(record) === targetCat;
+  }
+  _vesselCatScratch.type = resolvedType;
+  _vesselCatScratch.typeBroad = record.typeBroad;
+  _vesselCatScratch.virtual = Boolean(record.virtual);
+  return vesselCategory(_vesselCatScratch) === targetCat;
 }
 
 function matchesFlag(layerId, record, targetIso, lowerRawFlag) {
