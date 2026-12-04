@@ -156,6 +156,45 @@ export function fetchJob(repo, runId) {
   return (page.jobs ?? []).find((job) => job.name === JOB_NAME);
 }
 
+/** HTTP status carried by a failed `gh api` call, or null when it has none. */
+export function httpStatus(error) {
+  const text = `${error?.stderr ?? ''}${error?.message ?? ''}`;
+  const match = /HTTP (\d{3})/.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * Requeue one run, falling back to a full rerun when the partial endpoint
+ * refuses it.
+ *
+ * `rerun-failed-jobs` restarts the failed jobs and their dependents, which is
+ * what this workflow wants: the build job is the only one that can be starved,
+ * and the packaging job is skipped without a signing identity. It answers 4xx
+ * for some runs — a run whose whole conclusion is `cancelled` rather than
+ * `failure`, for instance — and a full rerun is then the only way to try the
+ * same commit again. A 5xx is passed on to the caller instead: that is the API
+ * being unavailable, not a run it refuses, and retrying it as a full rerun
+ * would only hide the outage.
+ *
+ * @returns {'failed-jobs'|'full'} the endpoint that accepted the run
+ */
+export function requeueRun(runId, { repo, gh: ghImpl = gh } = {}) {
+  try {
+    ghImpl([
+      'api',
+      '-X',
+      'POST',
+      `repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`,
+    ]);
+    return 'failed-jobs';
+  } catch (error) {
+    const status = httpStatus(error);
+    if (status === null || status < 400 || status >= 500) throw error;
+    ghImpl(['api', '-X', 'POST', `repos/${repo}/actions/runs/${runId}/rerun`]);
+    return 'full';
+  }
+}
+
 function parseArgs(argv) {
   const options = { dryRun: false, repo: process.env.GITHUB_REPOSITORY ?? '' };
   for (let i = 0; i < argv.length; i += 1) {
@@ -180,7 +219,15 @@ function parseArgs(argv) {
 const label = (run) =>
   `${run.name ?? 'run'} #${run.run_number ?? ''} (${run.id})`;
 
-function summarise({ repo, dryRun, requeue, skipped, runs, failures }) {
+function summarise({
+  repo,
+  dryRun,
+  requeue,
+  skipped,
+  runs,
+  failures,
+  fallbacks,
+}) {
   const lines = [
     `### iOS requeue: ${repo}${dryRun ? ' (dry run)' : ''}`,
     '',
@@ -196,6 +243,13 @@ function summarise({ repo, dryRun, requeue, skipped, runs, failures }) {
         `- ${label(run)} on ${run.head_branch ?? '?'} — attempt ${attempt}/${MAX_ATTEMPTS}`,
       );
     }
+    lines.push('');
+  }
+  if (fallbacks.length > 0) {
+    lines.push(
+      `**${fallbacks.length} requeued with a full rerun** — the partial endpoint refused them:`,
+    );
+    for (const id of fallbacks) lines.push(`- run ${id}`);
     lines.push('');
   }
   if (failures.length > 0) {
@@ -232,16 +286,14 @@ function main() {
 
   const { requeue, skipped } = planRequeues(scanned);
   const failures = [];
+  const fallbacks = [];
 
   if (!options.dryRun) {
     for (const { run } of requeue) {
       try {
-        gh([
-          'api',
-          '-X',
-          'POST',
-          `repos/${options.repo}/actions/runs/${run.id}/rerun-failed-jobs`,
-        ]);
+        if (requeueRun(run.id, { repo: options.repo }) === 'full') {
+          fallbacks.push(run.id);
+        }
       } catch (error) {
         failures.push(
           `${run.id}: ${String(error.stderr ?? error.message).trim() || 'unknown error'}`,
@@ -257,6 +309,7 @@ function main() {
     skipped,
     runs,
     failures,
+    fallbacks,
   });
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) {

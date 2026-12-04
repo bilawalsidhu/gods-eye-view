@@ -4,8 +4,10 @@ import test from 'node:test';
 import {
   MAX_ATTEMPTS,
   MAX_REQUEUES_PER_PASS,
+  httpStatus,
   neverAcquiredRunner,
   planRequeues,
+  requeueRun,
   shouldRequeue,
   withinRecency,
 } from './ios-requeue.mjs';
@@ -122,6 +124,56 @@ test('one pass requeues at most MAX_REQUEUES_PER_PASS runs', () => {
     job: starvedJob,
   }));
   assert.equal(planRequeues(scanned).requeue.length, MAX_REQUEUES_PER_PASS);
+});
+
+/** A `gh` stand-in that records the endpoint of each call and can refuse some. */
+function recordingGh(errors = []) {
+  const calls = [];
+  return {
+    calls,
+    gh: (args) => {
+      calls.push(args.at(-1));
+      const error = errors.shift();
+      if (error) throw error;
+    },
+  };
+}
+
+const httpError = (status) =>
+  Object.assign(new Error('failed to run git: exit status 1'), {
+    stderr: `gh: This workflow run cannot be rerun (HTTP ${status})`,
+  });
+
+test('the partial endpoint is used when it accepts the run', () => {
+  const { calls, gh } = recordingGh();
+  assert.equal(requeueRun(42, { repo: 'o/r', gh }), 'failed-jobs');
+  assert.deepEqual(calls, ['repos/o/r/actions/runs/42/rerun-failed-jobs']);
+});
+
+test('a 4xx from the partial endpoint falls back to a full rerun', () => {
+  const { calls, gh } = recordingGh([httpError(422)]);
+  assert.equal(requeueRun(42, { repo: 'o/r', gh }), 'full');
+  assert.deepEqual(calls, [
+    'repos/o/r/actions/runs/42/rerun-failed-jobs',
+    'repos/o/r/actions/runs/42/rerun',
+  ]);
+});
+
+test('a 5xx is not hidden behind a full rerun', () => {
+  const { calls, gh } = recordingGh([httpError(500)]);
+  assert.throws(
+    () => requeueRun(42, { repo: 'o/r', gh }),
+    (error) => /HTTP 500/.test(error.stderr),
+  );
+  assert.deepEqual(calls, ['repos/o/r/actions/runs/42/rerun-failed-jobs']);
+});
+
+test('an error without an HTTP status is passed on untouched', () => {
+  const noStatus = Object.assign(new Error('gh: not found'), { stderr: '' });
+  assert.equal(httpStatus(noStatus), null);
+  const { calls, gh } = recordingGh([noStatus]);
+  assert.throws(() => requeueRun(42, { repo: 'o/r', gh }), /not found/);
+  assert.equal(calls.length, 1);
 });
 
 test('planRequeues separates starved jobs from real failures', () => {
