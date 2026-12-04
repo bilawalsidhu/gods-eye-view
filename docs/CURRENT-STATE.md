@@ -9228,7 +9228,11 @@ level) or a synonym, with a plural "s" allowed from four letters
 ("flights" yes; "a", "display", "Local", "Global", "new" no). "show
 flights" with Live Flights already on offers Live Flights, which then
 switches nothing; Military Flights, which also has the word, is only
-offered after it. Words about a layer after a switch are no place ("show radio
+offered after it. Recent Imagery is found by "satellite images", "Sentinel",
+"Sentinel-2", "Landsat", "Landsat 8/9", "HLS", and "recent", "latest" or "new"
+before "imagery" or "satellite imagery" (`ALIASES` in `src/ui/omnibarRows.js`);
+"satellite imagery" or "esri" alone stays the Esri map (`STACKS` in
+`src/ui/omnibarIntent.js`). Words about a layer after a switch are no place ("show radio
 stations", "show flights here"); without the switch the line may be a name
 ("Train Station"). A line of more than six words left over as a
 place (ten with a number in it), or of more than eight words that asks for
