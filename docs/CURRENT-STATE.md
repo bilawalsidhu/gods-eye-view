@@ -2007,10 +2007,12 @@ With Rain radar, Satellite clouds or Lightning density on, the world timeline
 appears and moves observation history (drag back, Play, Live); wind alone does
 not show it. Frame selection, eligibility gaps and Play are described under
 Local Weather review candidate below.
-Weather has no Context list tab. While a weather layer is on, its readings appear in Inspect’s Weather card. Status
-lines reserve their space and refreshes are coalesced per frame. Generic keyed
-rail cards preserve DOM nodes and avoid identical writes; the weather list owns
-descriptor mapping.
+Weather has no Context list tab. Active weather products show field readings
+and coverage in Inspect’s Weather card. Cyclone advisories have a card under
+Layers that opens individual storms, including advisories beyond the visible
+hemisphere. Status lines reserve their space and refreshes are coalesced per
+frame. Generic keyed rail cards preserve DOM nodes and avoid identical writes;
+the weather list owns descriptor mapping.
 Inspection emphasizes the chosen scalar and marks the exact sampled location;
 the passive marker follows that snapshot, respects globe occlusion and disappears
 on dismissal, field/model changes, disable or teardown. Clean view and

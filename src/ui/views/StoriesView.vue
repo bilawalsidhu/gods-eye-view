@@ -153,6 +153,10 @@ function markPopSeen() {
     /* storage off: the popup comes back next visit */
   }
 }
+function dismissPop() {
+  markPopSeen();
+  rootEl.value?.querySelector('#hStories')?.focus({ preventScroll: true });
+}
 async function openExplore() {
   // A refused open (Cockpit) leaves the announcement unread.
   if (await store.controller.open()) markPopSeen();
@@ -349,14 +353,15 @@ watch([mode, storyId], () => nextTick(watchCredit));
         class="h-pop gs-pop"
         role="region"
         aria-labelledby="hPopT"
-        :style="{ top: `${entry.top + 52}px`, right: `${Math.max(12, entry.right - 40)}px` }"
+        :style="{ top: `${entry.top + 52}px`, '--stories-pop-right': `${Math.max(12, entry.right - 40)}px` }"
+        @keydown.esc.stop.prevent="dismissPop"
       >
         <span class="k">{{ t('NEW') }}</span>
         <h2 id="hPopT">{{ t('GEV Stories') }}</h2>
         <p>{{ t('Curated, interactive views of what is happening on Earth. Play one, take over the map whenever you like, then pick the story back up.') }}</p>
         <div class="row">
           <UiButton class="tbtn solid" @click="openExplore">{{ t('Browse stories') }}</UiButton>
-          <UiButton class="tbtn" @click="markPopSeen">{{ t('Not now') }}</UiButton>
+          <UiButton class="tbtn" @click="dismissPop">{{ t('Not now') }}</UiButton>
         </div>
       </div>
       <div v-if="openedToast" id="hToast" class="h-toast glass gs-opened-toast" role="status">

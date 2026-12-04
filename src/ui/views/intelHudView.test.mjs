@@ -6,6 +6,7 @@
 // setup as hudPageVisibility.test.mjs).
 import '../../testSupport/registerDom.mjs';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
@@ -157,6 +158,38 @@ test('visibility, variant, style colors and readouts follow IntelHUD', async (t)
   hud.setMode('off');
   await nextTick();
   assert.equal(root.classList.contains('active'), false);
+});
+
+test('the HUD corner reserves the same space for short and wrapped text', async (t) => {
+  const { hud, root } = mount(t);
+  const sheet = document.createElement('style');
+  sheet.textContent = readFileSync(
+    new URL('../styles/overlays.css', import.meta.url),
+    'utf8',
+  );
+  document.head.append(sheet);
+  t.after(() => sheet.remove());
+  for (const variant of ['tactical', 'minimal']) {
+    hud.setVariant(variant);
+    hud._present({ mode: 'Globe', summary: 'Clear' });
+    await nextTick();
+
+    const corner = root.querySelector('.hud-top-left');
+    const size = () => {
+      const style = getComputedStyle(corner);
+      return [style.inlineSize, style.blockSize];
+    };
+    const short = size();
+    assert.ok(short.every((value) => value && value !== 'auto'));
+
+    hud._present({
+      mode: 'A long translated mode name that can wrap in the HUD',
+      summary: 'A longer weather and traffic summary '.repeat(12),
+    });
+    await nextTick();
+    assert.match(corner.querySelector('#hud-mode').textContent, /translated/);
+    assert.deepEqual(size(), short);
+  }
 });
 
 test('the selected vessel readout shows while a vessel is selected', async (t) => {
