@@ -27,6 +27,7 @@ import {
 import {
   destroyTrackedReadout,
   initTrackedReadout,
+  setTrackedReadoutActivation,
 } from '../data/trackedReadout.js';
 import {
   activateWorldOverlayAction,
@@ -105,6 +106,7 @@ export class StyleManager extends ApplicationShell {
         setKeyholeFadeTuning,
         destroyTrackedReadout,
         initTrackedReadout,
+        setTrackedReadoutActivation,
         destroyWorldOverlay,
         initWorldOverlay,
         subscribeWorldOverlayActions,

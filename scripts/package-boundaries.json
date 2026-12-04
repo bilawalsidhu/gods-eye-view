@@ -1458,6 +1458,7 @@
       "src/data/regionalNewsWindow.js",
       "src/data/retryableLoad.js",
       "src/data/scenePick.js",
+      "src/data/selectionSlide.js",
       "src/data/spriteOrder.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
@@ -1668,6 +1669,7 @@
       "src/data/retryableLoad.js",
       "src/data/satelliteClassMask.js",
       "src/data/scenePick.js",
+      "src/data/selectionSlide.js",
       "src/data/sentenceCase.js",
       "src/data/spriteOrder.js",
       "src/data/trackedCamera.js",
@@ -2458,7 +2460,8 @@
       "src/time/timelineFixes.js",
       "src/time/worldClock.js",
       "src/ui/unitLabels.js",
-      "src/data/aircraftCountry.js"
+      "src/data/aircraftCountry.js",
+      "src/data/selectionSlide.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2632,7 +2635,8 @@
       "src/ui/unitLabels.js",
       "src/data/spotlight.js",
       "src/data/aircraftLayerIds.js",
-      "src/data/aircraftCountry.js"
+      "src/data/aircraftCountry.js",
+      "src/data/selectionSlide.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2714,6 +2718,7 @@
       "src/data/photoUrl.js",
       "src/data/pickRegistry.js",
       "src/data/scenePick.js",
+      "src/data/selectionSlide.js",
       "src/data/sentenceCase.js",
       "src/data/spotlight.js",
       "src/data/spriteOrder.js",
@@ -3280,6 +3285,7 @@
       "src/data/satelliteViews.json",
       "src/data/scenePick.js",
       "src/data/spotlight.js",
+      "src/data/selectionSlide.js",
       "src/data/spriteOrder.js",
       "src/data/trackedCamera.js",
       "src/data/ucsSatellites.js",
@@ -4449,6 +4455,7 @@
       "src/data/inputOwnership.js",
       "src/data/pickRegistry.js",
       "src/data/scenePick.js",
+      "src/data/selectionSlide.js",
       "src/data/spriteOrder.js",
       "src/data/trackedCamera.js",
       "src/data/viewSheet.js",
@@ -6349,7 +6356,8 @@
       "src/voice/voiceCost.js",
       "src/voice/voiceMiniPreview.js",
       "src/weatherEffectsMath.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/data/selectionSlide.js"
     ],
     "external": [
       "hls.js",
@@ -7294,7 +7302,8 @@
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
       "src/worldFocus.js",
-      "src/data/aircraftCountry.js"
+      "src/data/aircraftCountry.js",
+      "src/data/selectionSlide.js"
     ],
     "external": [
       "hls.js",
@@ -8376,6 +8385,7 @@
       "src/data/rioRouteNames.js",
       "src/data/scenePick.js",
       "src/data/screenRotation.js",
+      "src/data/selectionSlide.js",
       "src/data/spriteOrder.js",
       "src/data/terrainHeights.js",
       "src/data/trackedCamera.js",
@@ -8547,6 +8557,7 @@
       "src/data/rioRouteNames.js",
       "src/data/scenePick.js",
       "src/data/screenRotation.js",
+      "src/data/selectionSlide.js",
       "src/data/spriteOrder.js",
       "src/data/trackedCamera.js",
       "src/data/transitFeeds.js",

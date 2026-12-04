@@ -1170,6 +1170,8 @@
   "Fog": "Dimma",
   "Folk": "Folk",
   "Follow": "Följ",
+  "Open card for {name}": "Öppna kortet för {name}",
+  "Opening card for {name}": "Öppnar kortet för {name}",
   "Follow the Sun": "Följ solen",
   "Follow {name}": "Följ {name}",
   "Follow {target}": "Följ {target}",
