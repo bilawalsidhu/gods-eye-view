@@ -395,3 +395,152 @@ test('sampleGroundHeight rejects coarse orbital chord depths below Earth surface
   );
 });
 
+test('kept annotation keeps ttlMs null when re-searched transiently with persist: false', async (t) => {
+  const renderer = stubRenderer();
+  const engine = createAnnotationEngine({
+    viewer: {},
+    renderer,
+    resolveTarget: async (req) => ({
+      lon: req.longitude ?? -120.03,
+      lat: req.latitude ?? 39.09,
+      height: 0,
+      label: req.target || 'Lake Tahoe',
+      source: 'test',
+    }),
+  });
+  t.after(() => engine.destroy());
+
+  const initial = await engine.annotate(
+    [{ type: 'pin', target: 'Lake Tahoe', label: 'Lake Tahoe', transient: true }],
+    { persist: false },
+  );
+  const [id] = initial.ids;
+  assert.equal(engine.keep(id), true);
+  assert.equal(engine.list()[0].transient, false);
+  assert.equal(engine.list()[0].ttlMs, null);
+
+  // Identical re-search with transient: true and persist: false must NOT reinstate a TTL.
+  const sameRes = await engine.annotate(
+    [{ type: 'pin', target: 'Lake Tahoe', label: 'Lake Tahoe', transient: true }],
+    { persist: false },
+  );
+  assert.equal(sameRes.results[0].duplicate, true);
+  assert.equal(engine.list()[0].transient, false);
+  assert.equal(
+    engine.list()[0].ttlMs,
+    null,
+    'kept mark preserves ttlMs: null on identical transient persist:false re-search',
+  );
+
+  // Recolored re-search (visual-swap replacement path) with transient: true and persist: false
+  // must also preserve transient: false and ttlMs: null.
+  const recoloredRes = await engine.annotate(
+    [
+      {
+        type: 'pin',
+        target: 'Lake Tahoe',
+        label: 'Lake Tahoe',
+        color: 'amber',
+        transient: true,
+      },
+    ],
+    { persist: false },
+  );
+  assert.equal(recoloredRes.results[0].duplicate, true);
+  assert.equal(engine.count(), 1);
+  assert.equal(engine.list()[0].transient, false);
+  assert.equal(
+    engine.list()[0].ttlMs,
+    null,
+    'kept mark preserves ttlMs: null on recolored transient persist:false re-search',
+  );
+});
+
+test('undoClear handles async building-install rejection, cancellation, and timeout cleanly', async (t) => {
+  let mode = 'sync';
+  const removedIds = [];
+  const updatedIds = [];
+  const base = stubRenderer();
+  const renderer = {
+    ...base,
+    add(anno, opts) {
+      base.add(anno);
+      if (mode === 'sync') return undefined;
+      assert.equal(typeof opts?.isCurrent, 'function', 'ownership passed to renderer.add');
+      if (mode === 'reject') {
+        return Promise.reject(new Error('tile install failed'));
+      }
+      if (mode === 'timeout') {
+        return Promise.resolve({ status: 'timeout' });
+      }
+      if (mode === 'cancelled') {
+        return Promise.resolve({ status: 'cancelled' });
+      }
+      return Promise.resolve({ status: 'installed' });
+    },
+    update(anno) {
+      updatedIds.push(anno.id);
+      base.update(anno);
+    },
+    remove(anno) {
+      removedIds.push(anno.id);
+      base.remove(anno);
+    },
+  };
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  t.after(() => engine.destroy());
+
+  const buildingSpec = {
+    type: 'area',
+    manual: true,
+    label: 'The Pentagon',
+    ring: [
+      { lon: -77.057, lat: 38.87 },
+      { lon: -77.055, lat: 38.87 },
+      { lon: -77.055, lat: 38.872 },
+      { lon: -77.057, lat: 38.872 },
+    ],
+  };
+
+  // Case 1: async rejection during undoClear rolls back the mark and notifies listeners.
+  const added1 = await engine.annotate([buildingSpec], { persist: true });
+  const [id1] = added1.ids;
+  engine.clear();
+  let changeCalls = 0;
+  const off = engine.onChange(() => {
+    changeCalls += 1;
+  });
+  t.after(off);
+  mode = 'reject';
+  assert.equal(engine.undoClear(), true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(engine.count(), 0, 'rejected async undoClear install rolls back mark');
+  assert.equal(base.live.has(id1), false, 'renderer cleaned up on rejection');
+  assert.ok(removedIds.includes(id1));
+  assert.ok(changeCalls >= 2, 'onChange fires on rollback');
+
+  // Case 2: async timeout downgrades outline cleanly via installedOutcome.
+  mode = 'sync';
+  const added2 = await engine.annotate([buildingSpec], { persist: true });
+  const [id2] = added2.ids;
+  engine.clear();
+  mode = 'timeout';
+  assert.equal(engine.undoClear(), true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(engine.count(), 1, 'timed-out outline retains caption fallback');
+  assert.equal(engine.list()[0].outlineUnavailable, true);
+  assert.equal(engine.list()[0].pendingOutline, false);
+  assert.equal(engine.list()[0].ring, null);
+  assert.ok(updatedIds.includes(id2), 'renderer.update called on timeout fallback');
+
+  // Case 3: async cancelled status rolls back cleanly.
+  mode = 'sync';
+  engine.clear({ recordUndo: false });
+  await engine.annotate([buildingSpec], { persist: true });
+  engine.clear();
+  mode = 'cancelled';
+  assert.equal(engine.undoClear(), true);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(engine.count(), 0, 'cancelled async undoClear install rolls back mark');
+});
+

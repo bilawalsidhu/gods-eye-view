@@ -564,8 +564,12 @@ export function createAnnotationEngine({
           const dup = findDuplicate(anno);
           if (dup) {
             // A persistent mark (kept search, voice, or manual) is never downgraded
-            // to transient by a subsequent plain search matching the same place.
-            if (!dup.transient) anno.transient = false;
+            // to transient — nor given a TTL — by a subsequent plain search matching
+            // the same place.
+            if (!dup.transient) {
+              anno.transient = false;
+              if (dup.ttlMs == null) anno.ttlMs = null;
+            }
             const labelChanged =
               String(dup.label || '')
                 .trim()
@@ -745,7 +749,9 @@ export function createAnnotationEngine({
               cancelReplacement(dup);
               // Identical re-narration → refresh the existing mark's lifecycle in place (keep
               // it visible whether persistent or TTL-based, and revive a fading-out one).
-              if (persist) {
+              // Never downgrade an already-persistent mark (`!dup.transient && dup.ttlMs == null`)
+              // back to a TTL on a transient/non-persistent re-search.
+              if (persist || (!dup.transient && dup.ttlMs == null)) {
                 dup.ttlMs = null;
               } else {
                 dup.createdAt = performance.now();
@@ -1687,6 +1693,8 @@ export function createAnnotationEngine({
     const snapshot = undoSnapshot;
     undoSnapshot = null;
     const now = performance.now();
+    const myGen = generation;
+    const controller = new AbortController();
     let restored = 0;
     for (const saved of snapshot) {
       if (annotations.size >= MAX_LIVE_ANNOTATIONS) break;
@@ -1702,7 +1710,52 @@ export function createAnnotationEngine({
       };
       annotations.set(anno.id, anno);
       try {
-        renderer.add(anno);
+        const ownership = installOptions(anno, controller, myGen);
+        const completion = renderer.add(anno, ownership);
+        if (completion?.then) {
+          anno.pendingOutline = true;
+          retainController(controller);
+          const record = beginBuildingInstall(anno);
+          Promise.resolve(completion)
+            .then((outcome) => {
+              if (!ownership.isCurrent())
+                throw new Error('Annotation superseded');
+              installedOutcome(anno, outcome);
+              record.accepted = true;
+              renderer.sync(annotations);
+              syncAnnotationHold();
+              governorRequestRender('annotations');
+              notifyChange();
+            })
+            .catch((error) => {
+              // i18n-ignore: structured annotation tool diagnostic, not UI text.
+              record.error = error?.message || 'Annotation installation failed';
+              anno.pendingOutline = false;
+              anno.outlineUnavailable = true;
+              const wasSelected = selectedId === anno.id;
+              if (wasSelected) selectedId = null;
+              try {
+                removeRendered(anno);
+                if (annotations.get(anno.id) === anno)
+                  annotations.delete(anno.id);
+              } catch {
+                /* keep failed cleanup addressable */
+              }
+              renderer.sync(annotations);
+              syncAnnotationHold();
+              governorRequestRender('annotations');
+              notifyChange();
+              if (wasSelected) {
+                dispatchBoardEvent('gev:annotation-deselected', {
+                  id: anno.id,
+                });
+              }
+            })
+            .finally(() => {
+              record.finish();
+              releaseController(controller);
+            });
+        }
         restored += 1;
       } catch {
         rollbackRendererState(anno);
