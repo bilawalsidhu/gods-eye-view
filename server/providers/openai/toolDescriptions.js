@@ -773,7 +773,8 @@ export const ACTION_DESCRIPTIONS = {
           $position: 1,
         },
         region: {
-          description: 'Area {bbox, polygons, center, radiusKm, label}.',
+          description:
+            'Area with bbox, polygons, or center+radiusKm (label alone invalid; use resolve_area first).',
           $position: 1,
         },
         filters: {

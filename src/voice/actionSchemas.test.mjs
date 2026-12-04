@@ -95,8 +95,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Semantic spotlight adds spotlight_entities, clear_spotlight and
     // analyst_query.spotlight.
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
-    // minMagnitude, and spatial region scoping.
-    '2dc1b3a51bd0af9ca6a02edb708bd4a7e99a9f3ea6d075e8e1952ecdfb4a8575',
+    // minMagnitude, and spatial region scoping (region requires geometry).
+    '9f84d35b34924406b1b3903247da9f1f6a3f3ac5ffa5e62e145b2414017e3f41',
   );
 });
 

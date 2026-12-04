@@ -8854,16 +8854,17 @@ function applyAnalystSpotlight(dataManager, args, result) {
       : null,
   );
 
-  const spec = {
-    layers,
-    ...(layerKey ? { layerKey } : {}),
-    filters,
-  };
   // Geographic and follow-up queries have already selected their membership.
   // Render those IDs until the next query; a field predicate alone loses scope.
   const live =
     !args.followUp &&
     effectiveAnalystScopeKind(args, result.coverage) === 'anywhere';
+  const spec = {
+    layers,
+    ...(layerKey ? { layerKey } : {}),
+    filters,
+    ...(!live ? { idScopedOnly: true } : {}),
+  };
   const predicate = live ? buildSpotlightPredicate(spec) : null;
 
   const items = Array.isArray(result.items) ? [...result.items] : [];
@@ -8981,6 +8982,14 @@ function runSpotlightEntities(dataManager, args = {}) {
   const minMagnitudeExclusive = args.minMagnitudeExclusive === true;
   const militaryOnly = args.militaryOnly === true;
   const region = sanitizeSpotlightRegion(args.region);
+  if (args.region !== undefined && args.region !== null && !region) {
+    return {
+      ok: false,
+      action: 'spotlight_entities',
+      error:
+        'Region requires bbox, polygons, or center+radiusKm; call resolve_area first for a named place.',
+    };
+  }
   const filters = (Array.isArray(args.filters) ? args.filters : [])
     .filter(
       (f) =>

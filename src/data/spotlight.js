@@ -610,6 +610,10 @@ function readRecordField(record, field) {
       return record.velocity;
     case 'verticalRateMps':
       return record.verticalRate;
+    case 'magnitude':
+      return record.mag;
+    case 'mag':
+      return record.magnitude;
     case 'heading':
       return record.true_track;
     case 'routeOrigin':
@@ -1356,6 +1360,14 @@ export function buildSpotlightPredicate(spec = {}) {
       : spec.layerKey || spec.layer || null,
   );
   const allowedLayers = buildTargetLayerSet(targetLayers);
+  const isVesselLayerId = (id) => id === 'ais-live-vessels' || id === 'vessels';
+  const hasAircraftTargets =
+    allowedLayers !== null &&
+    (allowedLayers.has('flights') || allowedLayers.has('military'));
+  const hasVesselTargets =
+    allowedLayers !== null &&
+    (allowedLayers.has('ais-live-vessels') || allowedLayers.has('vessels'));
+  const spansAircraftAndVessels = hasAircraftTargets && hasVesselTargets;
 
   const checks = [];
 
@@ -1365,14 +1377,17 @@ export function buildSpotlightPredicate(spec = {}) {
     checks.push((_layerId, record) => regionCheck(record));
   }
 
-  // 0b) Military-only aircraft guard (for multi-layer ['military', 'flights'] queries)
+  // 0b) Military-only aircraft guard (for multi-layer ['military', 'flights'] queries;
+  //     when paired with vessels, applies only to aircraft layers).
   if (spec.militaryOnly === true) {
-    checks.push(
-      (layerId, record) =>
+    checks.push((layerId, record) => {
+      if (spansAircraftAndVessels && !isAircraftLayer(layerId)) return true;
+      return (
         layerId === 'military' ||
         record.military === true ||
-        record.isMilitary === true,
-    );
+        record.isMilitary === true
+      );
+    });
   }
 
   // 1) Operator + airline callsign prefix expansion (zero-latency ADS-B match)
@@ -1430,14 +1445,20 @@ export function buildSpotlightPredicate(spec = {}) {
   if (typeof spec.aircraftClass === 'string' && spec.aircraftClass.trim()) {
     const normClass = spec.aircraftClass.trim().toLowerCase();
     const targets = classTargetsFor(normClass) || [normClass];
-    checks.push((layerId, record) => matchesClass(layerId, record, targets));
+    checks.push((layerId, record) => {
+      if (spansAircraftAndVessels && !isAircraftLayer(layerId)) return true;
+      return matchesClass(layerId, record, targets);
+    });
   }
 
   // 2b) Vessel category match (aligned with vesselTypes.js)
   if (typeof spec.vesselCategory === 'string' && spec.vesselCategory.trim()) {
     const rawCat = spec.vesselCategory.trim().toLowerCase();
     const targetCat = VESSEL_CATEGORY_ALIASES[rawCat] || rawCat;
-    checks.push((_layerId, record) => matchesVesselCategory(record, targetCat));
+    checks.push((layerId, record) => {
+      if (spansAircraftAndVessels && !isVesselLayerId(layerId)) return true;
+      return matchesVesselCategory(record, targetCat);
+    });
   }
 
   // 2c) Country / maritime flag match (ISO / demonym + 9-digit MMSI MID + ICAO24)
@@ -1450,7 +1471,7 @@ export function buildSpotlightPredicate(spec = {}) {
     );
   }
 
-  // 2d) Earthquake minimum magnitude threshold
+  // 2d) Earthquake minimum / maximum magnitude thresholds
   if (
     spec.minMagnitude !== undefined &&
     spec.minMagnitude !== null &&
@@ -1462,6 +1483,19 @@ export function buildSpotlightPredicate(spec = {}) {
       const mag = Number(record.mag ?? record.magnitude);
       if (!Number.isFinite(mag)) return false;
       return exclusive ? mag > minMag : mag >= minMag;
+    });
+  }
+  if (
+    spec.maxMagnitude !== undefined &&
+    spec.maxMagnitude !== null &&
+    Number.isFinite(Number(spec.maxMagnitude))
+  ) {
+    const maxMag = Number(spec.maxMagnitude);
+    const exclusive = spec.maxMagnitudeExclusive === true;
+    checks.push((_layerId, record) => {
+      const mag = Number(record.mag ?? record.magnitude);
+      if (!Number.isFinite(mag)) return false;
+      return exclusive ? mag < maxMag : mag <= maxMag;
     });
   }
 

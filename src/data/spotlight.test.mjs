@@ -899,3 +899,47 @@ test('clearSpotlightLayerCount clears a disabled layer count and notifies listen
   assert.equal(getSpotlightLiveCount(), 1);
   assert.equal(notifiedCount, 1);
 });
+
+test('multi-family spotlight scopes aircraft and vessel predicates to their own layers and supports maxMagnitude', () => {
+  const mixedPred = buildSpotlightPredicate({
+    layers: ['military', 'ais-live-vessels'],
+    militaryOnly: true,
+    vesselCategory: 'military',
+    region: { bbox: [118, 21, 124, 26] },
+  });
+  assert.equal(
+    mixedPred('military', { military: true, lat: 23.5, lon: 121 }),
+    true,
+    'military aircraft in Taiwan matches multi-family military+naval spotlight',
+  );
+  assert.equal(
+    mixedPred('ais-live-vessels', { type: '35', lat: 23.5, lon: 121 }),
+    true,
+    'naval vessel in Taiwan matches multi-family military+naval spotlight',
+  );
+  assert.equal(
+    mixedPred('ais-live-vessels', { type: '70', lat: 23.5, lon: 121 }),
+    false,
+    'civilian cargo vessel does not match naval vesselCategory',
+  );
+  assert.equal(
+    mixedPred('military', { military: true, lat: 40, lon: -74 }),
+    false,
+    'military aircraft outside Taiwan bbox does not match',
+  );
+
+  const lt4 = buildSpotlightPredicate({
+    layers: ['earthquakes'],
+    maxMagnitude: 4,
+    maxMagnitudeExclusive: true,
+  });
+  assert.equal(lt4('earthquakes', { mag: 3.9 }), true);
+  assert.equal(lt4('earthquakes', { mag: 4.0 }), false);
+
+  const filterLt4 = buildSpotlightPredicate({
+    layers: ['earthquakes'],
+    filters: [{ field: 'magnitude', op: 'lt', value: 4 }],
+  });
+  assert.equal(filterLt4('earthquakes', { mag: 3.5 }), true);
+  assert.equal(filterLt4('earthquakes', { mag: 4.2 }), false);
+});
