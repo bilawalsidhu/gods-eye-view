@@ -15,8 +15,11 @@ import {
 } from '../geo/ellipsoid.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { createDisplayDelay } from './displayDelay.js';
-import { aircraftIcon, FLEET_ICON_PX } from './aircraftIcons.js';
-import { ROTOR_STILL_FRAME } from './rotorFrames.js';
+import {
+  aircraftIcon,
+  FLEET_ICON_PX,
+  ROTOR_STILL_FRAME,
+} from './aircraftIcons.js';
 
 /** A display delay that never changes (ms). */
 const fixedDelay = (ms) => ({ currentMs: ms, step: () => ms });
@@ -1121,4 +1124,77 @@ test('a contact whose position is in doubt is drawn with the stale fade', () => 
   records.get('doubt').positionUnconfirmed = false;
   icons._applyIconPresentation('doubt');
   assert.equal(state._icons.item('doubt').alpha, 1);
+});
+
+test('dynamic farScale and heightShrink getters live-update draw set spec and icon curves', () => {
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
+  let farScale = 0.75;
+  let heightShrink = {
+    shrinkFromM: 1_000_000,
+    shrinkPower: 0.4,
+    shrinkFloor: 0.5,
+  };
+  const records = new Map([
+    ['a1', { klass: 'airliner', onGround: false }],
+    ['b1', { klass: 'widebody', onGround: false }],
+  ]);
+  const state = {
+    _viewer: viewer,
+    now: () => WORLD_MS,
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: {
+      focus: { focusPassIsNeeded: () => false },
+      horizonRecession: {
+        recedeSpecFor: () => ({ scaleFloor: 0.45, alphaFloor: 0.35 }),
+      },
+    },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: () => [1, 1, 1, 1],
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    displayDelay: fixedDelay(0),
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+    farScale: () => farScale,
+    heightShrink: () => heightShrink,
+  });
+  icons._createIcons(viewer);
+  const set = draw.find('flights-icons:');
+  assert.equal(set.spec.recede.shrinkPower, 0.4);
+  assert.equal(set.spec.recede.shrinkFloor, 0.5);
+
+  const here = fromDegrees(0, 30, 10_000);
+  for (const id of records.keys()) {
+    state._icons.put(
+      { id, pos: here, motion: { kind: 'hold', courseDeg: 0 }, size: [20, 20] },
+      { expiresAt: Infinity },
+    );
+    icons._applyIconPresentation(id);
+  }
+  assert.equal(state._icons.item('a1').scaleByDistance.farValue, 0.75);
+  assert.equal(state._icons.item('b1').scaleByDistance.farValue, 0.75);
+
+  farScale = 1.1;
+  heightShrink = {
+    shrinkFromM: 1_000_000,
+    shrinkPower: 0.8,
+    shrinkFloor: 0.25,
+  };
+  icons._syncRecede();
+  icons._syncFarScale();
+  assert.equal(set.spec.recede.shrinkPower, 0.8);
+  assert.equal(set.spec.recede.shrinkFloor, 0.25);
+  assert.equal(state._icons.item('a1').scaleByDistance.farValue, 1.1);
+  assert.equal(state._icons.item('b1').scaleByDistance.farValue, 1.1);
+  icons._disposeIcons();
 });

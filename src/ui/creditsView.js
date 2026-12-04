@@ -27,6 +27,24 @@ function distinct(list) {
   });
 }
 
+const CREDIT_FIELDS = [
+  'text',
+  'href',
+  'linkText',
+  'logoUrl',
+  'inline',
+  'catalog',
+];
+
+/** Whether two credit lists show the same, credit for credit, in order. */
+function sameCredits(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++)
+    for (const field of CREDIT_FIELDS)
+      if (a[i][field] !== b[i][field]) return false;
+  return true;
+}
+
 /**
  * Split inline credits into pinned marks (logos, linked credits, and Esri's
  * mandatory "Powered by Esri" lead) and trailing plain-text supplier strings
@@ -86,6 +104,8 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
   let listed = [];
   let active = [];
   let catalog = [];
+  /** The credits drawn last, once each, as `render` was given them. */
+  let drawn = null;
   let open = false;
   let popoverOpen = false;
 
@@ -137,6 +157,10 @@ export function mountCreditsView(viewer, { root = document.body } = {}) {
     const { bar, line, panel } = elements;
     const focused = Boolean(panel?.contains(doc.activeElement));
     const shown = distinct(Array.isArray(all) ? all : []);
+    // The renderer tells of a change when its own record of the credits
+    // changes; the line is drawn again only when what it shows does.
+    if (drawn && sameCredits(drawn, shown)) return;
+    drawn = shown;
     inline = shown.filter((credit) => credit.inline);
     listed = shown.filter((credit) => !credit.inline);
     active = listed.filter((credit) => !credit.catalog);

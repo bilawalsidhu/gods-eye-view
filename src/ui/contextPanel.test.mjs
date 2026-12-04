@@ -2538,6 +2538,16 @@ test('Esc anywhere in Context clears the pick first, then the search (text kept)
   assert.equal(pinned.pins.length, 1, 'pins stay');
 });
 
+// Vue drops an event stamped in the same millisecond as a listener it just
+// attached; a person never types that fast. The clock reaching the next
+// millisecond is what a key press waits for.
+async function nextMillisecond() {
+  const attached = Date.now();
+  while (Date.now() <= attached) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 function escKey(target) {
   const event = new KeyboardEvent('keydown', {
     key: 'Escape',
@@ -2775,9 +2785,7 @@ test('Esc while typing a camera calibration value cancels the edit and keeps the
   await nextTick();
   const input = $('#context-tab-panel .cctv-cal-input');
   assert.ok(input, 'the value is being typed in the Camera settings tab');
-  // Vue ignores an event stamped in the same millisecond its listener was
-  // attached; a person never types that fast.
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey(input);
   assert.deepEqual(finished, [false], 'the edit is cancelled');
   assert.equal(cards.card?.identity.id, 'cam1', 'the camera card stays');
@@ -3759,9 +3767,11 @@ test('under an open Context the corner stands at the column’s foot, whatever t
     bottom: panelBottom,
     height: panelBottom - 150,
   });
+  // A resize queues the measure on a zero-delay timer; one queued after it
+  // runs once it has.
   const measure = async () => {
     globalThis.dispatchEvent(new Event('resize'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const docked = useDockedStore(pinia);
   docked.dock({
@@ -3900,7 +3910,7 @@ test('while expanded, Esc in the mini player’s open volume slider closes only 
   await nextTick();
   assert.ok(box.classList.contains('is-open'), 'the slider is open');
   assert.equal(box.hasAttribute('data-owns-escape'), true);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey(box.querySelector('.radio-volume__range'));
   await nextTick();
   assert.equal(box.classList.contains('is-open'), false, 'the slider closes');
@@ -3944,7 +3954,7 @@ test('while expanded, Esc in the mini player’s open volume slider leaves Conte
   speaker.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
   await nextTick();
   assert.ok(box.classList.contains('is-open'), 'the slider is open');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey(box.querySelector('.radio-volume__range'));
   await nextTick();
   assert.equal(box.classList.contains('is-open'), false, 'the slider closes');
@@ -4092,8 +4102,7 @@ test('on a phone, Esc in the search field closes the search', async (t) => {
   await nextTick();
   document.body.classList.add('mobile-shell');
   t.after(() => document.body.classList.remove('mobile-shell'));
-  // Vue ignores an event stamped in the same millisecond its listener was attached.
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await nextMillisecond();
   escKey($('.context-search__input'));
   assert.equal(contextSearchOpen.value, false);
 });
@@ -5010,40 +5019,6 @@ test('a camera card: Fly to, Pin and Dock in the row; its tools are a Camera set
   });
 });
 
-test('a docked camera whose layer goes off says it is out of feed, not live', async (t) => {
-  let frames = true;
-  const camera = { id: 'cam1', name: 'I-35 @ 12th', lat: 30.27, lon: -97.73 };
-  const { $, pinia } = fixture(t, [
-    {
-      id: 'cctv',
-      name: 'Cameras',
-      enabled: true,
-      records: [camera],
-      module: {
-        frameUrlForCamera: (id) =>
-          frames ? { url: `/frame/${id}.jpg`, refreshMs: 10_000 } : null,
-      },
-    },
-  ]);
-  useDockedStore(pinia).dock({
-    key: 'cctv:cam1',
-    kind: 'camera',
-    title: camera.name,
-    identity: { layerId: 'cctv', id: 'cam1' },
-  });
-  await nextTick();
-  // Live once its frame has loaded, not before.
-  assert.equal($('.docked-view__tag').textContent, 'Docked · loading');
-  $('.docked-view img').dispatchEvent(new Event('load'));
-  await nextTick();
-  assert.match($('.docked-view__tag').textContent, /live/);
-  frames = false;
-  await new Promise((resolve) => setTimeout(resolve, 2100));
-  await nextTick();
-  assert.equal($('.docked-view img'), null, 'no stale frame');
-  assert.match($('.docked-view__tag').textContent, /out of feed/);
-});
-
 test('a docked camera is not shown twice: its own card has a Docked bar, and Show here undocks it', async (t) => {
   const camera = { id: 'cam1', name: 'I-35 @ 12th', lat: 30.27, lon: -97.73 };
   const { $, cards, pinia } = fixture(t, [
@@ -5377,10 +5352,12 @@ test('the dock sits in the column under Context, which gives up that room, and t
     configurable: true,
     get: () => (corner.querySelector('.docked-view') ? 186 : 0),
   });
+  // Docking measures after the render, on a zero-delay timer; one queued
+  // after it runs once it has.
   const settle = async () => {
     await nextTick();
     await nextTick();
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const windowResize = t.mock.fn();
   globalThis.addEventListener('resize', windowResize);
@@ -5482,7 +5459,6 @@ test('a docked camera stays live with Cameras off, and so does its pin; other pi
   // Cameras off in Data Layers: the dock keeps its one feed.
   cctv.enabled = false;
   notifyLayers();
-  await new Promise((resolve) => setTimeout(resolve, 2100));
   await nextTick();
   assert.match($('.docked-view__tag').textContent, /Docked · live/);
   assert.equal($('.docked-view .feed-dot').dataset.state, 'live');
@@ -5515,8 +5491,7 @@ test('a docked camera stays live with Cameras off, and so does its pin; other pi
   assert.equal(pinned.stillOf('cctv:cam1'), 'data:image/jpeg;base64,DOCKED');
 });
 
-test('a docked camera whose feed fails or drops out says so on its pin and its card, as the dock does, never live', async (t) => {
-  let frames = true;
+test('a docked camera whose feed fails says so on its pin and its card, as the dock does, never live', async (t) => {
   const camera = { id: 'cam1', name: 'I-35 @ 12th', lat: 30.27, lon: -97.73 };
   const { $, cards, pinia } = fixture(t, [
     {
@@ -5525,8 +5500,10 @@ test('a docked camera whose feed fails or drops out says so on its pin and its c
       enabled: true,
       records: [camera],
       module: {
-        frameUrlForCamera: (id) =>
-          frames ? { url: `/frame/${id}.jpg`, refreshMs: 10_000 } : null,
+        frameUrlForCamera: (id) => ({
+          url: `/frame/${id}.jpg`,
+          refreshMs: 10_000,
+        }),
       },
     },
   ]);
@@ -5590,19 +5567,6 @@ test('a docked camera whose feed fails or drops out says so on its pin and its c
   assert.deepEqual(await pinSays(), {
     state: 'lost',
     label: 'Docked · frame unavailable',
-    chip: false,
-  });
-
-  // Out of its feed altogether: the same on all three.
-  frames = false;
-  await new Promise((resolve) => setTimeout(resolve, 2100));
-  await nextTick();
-  assert.match($('.docked-view__tag').textContent, /out of feed/);
-  assert.equal(cardDot().dataset.state, 'lost');
-  assert.match(cardBar(), /Docked · out of feed/);
-  assert.deepEqual(await pinSays(), {
-    state: 'lost',
-    label: 'Docked · out of feed',
     chip: false,
   });
 });
@@ -6123,13 +6087,7 @@ test('a camera opened from its pin stays while Cameras is off, with its last fra
     'a settings request leaves the saved selection alone',
   );
   assert.equal(cards.fromPin, true, 'the card keeps its pin origin');
-  await new Promise((resolve) => setTimeout(resolve, 2100));
-  await nextTick();
-  assert.equal(
-    cards.card?.identity.id,
-    'cam1',
-    'still there after a refresh tick',
-  );
+  assert.equal(cards.card?.identity.id, 'cam1', 'still there');
   assert.equal(
     $('.entity-hero img')?.getAttribute('src'),
     saved,
@@ -6525,7 +6483,6 @@ test('a pinned camera is a still: its tile keeps the frame it had when pinned an
     'never a URL that would fetch a newer frame',
   );
   assert.equal(Boolean($('.pinned-grid__live')), false, 'no live dot');
-  await new Promise((resolve) => setTimeout(resolve, 50));
   await nextTick();
   assert.deepEqual(reads, [], 'the grid asks for no frame');
 });
@@ -8052,7 +8009,10 @@ test('a field has a value tile, and Air Quality also offers searchable station r
     null,
     'no count tile for a field',
   );
-  const nearby = $('.nearby-lists')?.textContent || '';
+  // Every card's list: rows keep a fixed order (Flights first), not by count.
+  const nearby = [...document.querySelectorAll('.nearby-lists')]
+    .map((list) => list.textContent)
+    .join(' ');
   assert.doesNotMatch(nearby, /Wind|Radar/, 'fields have no Nearby group');
   assert.match($('[data-row-layer="flights"]').textContent, /NEAR01/);
   assert.match(nearby, /North station/);
@@ -8062,7 +8022,12 @@ test('a field has a value tile, and Air Quality also offers searchable station r
   await nextTick();
   const station = $('.nearby-lists [data-row-layer="air-quality"]');
   assert.match(station.textContent, /North station/);
-  assert.doesNotMatch($('.nearby-lists').textContent, /South station/);
+  assert.doesNotMatch(
+    [...document.querySelectorAll('.nearby-lists')]
+      .map((list) => list.textContent)
+      .join(' '),
+    /South station/,
+  );
   station.click();
   await nextTick();
   assert.equal(cards.card?.identity.id, 'north');

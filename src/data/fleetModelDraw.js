@@ -31,13 +31,18 @@ export function fleetModelTilt(headingDeg, slope) {
 
 /**
  * A colour as the draw contract takes it: a CSS string or `[r, g, b, a]`
- * as given, `{red, green, blue, alpha}` as an array; null for none.
+ * as given, `{red, green, blue, alpha}` as a frozen array; null for none.
  */
 export function fleetColor(color) {
   if (color === undefined || color === null) return null;
   if (typeof color === 'string' || Array.isArray(color)) return color;
   if (typeof color.red === 'number')
-    return [color.red, color.green, color.blue, color.alpha ?? 1];
+    return Object.freeze([
+      color.red,
+      color.green,
+      color.blue,
+      color.alpha ?? 1,
+    ]);
   return null;
 }
 

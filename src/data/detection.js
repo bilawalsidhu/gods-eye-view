@@ -1,4 +1,3 @@
-import { paintTransitBracket } from './detectionDraw.js';
 import { governorRequestRender } from '../renderGovernor.js';
 import {
   DETECTION_ENABLE_FADE_MS,
@@ -10,7 +9,10 @@ import {
 import {
   acquireAlpha,
   appendCornerBracket,
+  appendSnappedHalfBracket,
   appendTransitBracket,
+  mixColorTowardWhite,
+  paintDetectionBracket,
   resolveTier,
   measureTrackLabel,
   nearFarScale,
@@ -21,8 +23,11 @@ import {
   keyholeLabelAlphaFromGeometry,
 } from '../celestialRing.js';
 import {
+  getOverlayProjectedAnchor,
   getQueuedOverlayEntryAlpha,
   registerWorldOverlayPaintLane,
+  setOverlayTheme,
+  setProtectedBracketLookup,
 } from '../overlays/worldOverlay.js';
 import {
   DETECTION_STYLE,
@@ -31,27 +36,59 @@ import {
 } from '../overlays/worldOverlayTokens.js';
 import { skyBackdropFactor } from './iconOrientation.js';
 import { paintDetectionCallout } from '../overlays/worldOverlayDraw.js';
-import { allocateLayerQuotas, LabelArbiter } from './labelArbiter.js';
 import {
-  BoundedCohort,
-  cohortCapForQuota,
-  stableIdentityHash,
-} from './detectionCohort.js';
+  allocateLayerQuotasInto,
+  LabelArbiter,
+  SpatialHash,
+} from './labelArbiter.js';
+import { stableIdentityHash } from './detectionCohort.js';
+import { iconNearFarScale } from './iconTrueSize.js';
 import {
+  worldCellKey,
+  worldLevelForResolution,
+  WorldCellTable,
+} from './worldHierarchy.js';
+import {
+  hasLayerSpotlight,
+  isSpotlightActive,
+  isSpotlightMatch,
+  subscribeSpotlight,
+} from './spotlight.js';
+import {
+  AIRCRAFT_BRACKET_ALPHA_FLOOR,
   ALLOCATION_ELASTIC,
+  ALLOCATION_WEIGHTED,
+  BRACKET_ALPHA_STEPS,
+  aircraftBracketAlphaFloor,
+  boxBudgetFor,
+  bracketAlphaBand,
   canonicalizeDensity,
+  deepSpaceSurfaceFactor,
   defaultDensityForProfile,
   detectionBracketAlpha,
   detectionHorizontalSector,
   labelBudgetFor,
+  layerWeightFor,
   normalizeAllocationStrategy,
-  normalizeProfile,
   profileForDensity,
+  unbudgetedGlyphAlphaFor,
+  viewRegimeFor,
+  viewportAreaFactor,
   viewScaleForAltitude,
+  wideMapLabelOutsideFloor,
 } from './detectionPolicy.js';
 import { detectionBracketOpacity } from './detectionPresentation.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
-import { rendererOf } from '../render/rendererOf.js';
+import { DetectionBracketGroups } from './detectionBracketGroups.js';
+import { toLonLatH } from '../geo/ellipsoid.js';
+import { inputFor } from '../input/dispatcher.js';
+import {
+  registerClickClaim,
+  unregisterClickClaim,
+  clickCard,
+} from './pickRegistry.js';
+import { isTrackingSelectionGesture } from './trackingClickGesture.js';
+import { findCamera, rendererOf } from '../render/rendererOf.js';
 import {
   createCyberSonarSampler,
   cyberSonarFrameDelay,
@@ -92,6 +129,15 @@ const MODE_DENSE = 3;
 /** @constant {string[]} MODE_LABELS - Human-readable labels indexed by mode value */
 const MODE_LABELS = ['OFF', 'SPARSE', 'BALANCED', 'DENSE'];
 
+/** @constant {Object<string,string>} LEGACY_MODE_ALIAS - Maps deprecated mode names to current labels */
+const LEGACY_MODE_ALIAS = {
+  SURVEY: 'SPARSE',
+  GOD: 'DENSE',
+  PANOPTIC: 'DENSE',
+  NORMAL: 'BALANCED',
+  ON: 'DENSE',
+};
+
 /**
  * @constant {Object<string, {line: string, label: string, labelBg: string, glow: string, blend: string, filter: string, scanline: number}>}
  * THEME_MAP - Visual theme presets controlling box stroke color, label styling,
@@ -99,16 +145,79 @@ const MODE_LABELS = ['OFF', 'SPARSE', 'BALANCED', 'DENSE'];
  */
 const THEME_MAP = DETECTION_THEME_MAP;
 
-/** @constant {number} SPARSE_ZONE_FRACTION - Fraction of viewport half-extent used as sparse focus ring radius */
-const SPARSE_ZONE_FRACTION = 0.5;
-/** Solve cadence for membership/collision; accepted identities still reproject every frame. */
+/** Solve cadence at rest; accepted identities still reproject every frame. */
 const LABEL_SOLVE_INTERVAL_MS = 125;
+/** Calm moving solve cadence (~15 Hz) so incoming brackets lock without 20 Hz label thrash. */
+const MOVING_SOLVE_INTERVAL_MS = 65;
+/** Quantized alpha steps for ambient brackets (matches BRACKET_ALPHA_STEPS = 16 with pooled band arrays). */
+const AMBIENT_BRACKET_ALPHA_STEPS = BRACKET_ALPHA_STEPS;
 /** Own-card opacity that fully hides a callout; below it the callout fades in. */
-const CARD_ALPHA_HIDING_CALLOUT = 0.5;
-/** Alpha bands retain bracket batching while approximating a continuous radial fade. */
-const BRACKET_ALPHA_STEPS = 4;
+const CARD_ALPHA_HIDING_CALLOUT = 0.2;
 /** Finer bands for Global Context echo brackets, whose fade is animated. */
 const ECHO_ALPHA_STEPS = 8;
+/** Bracket geometry codes stored in zero-allocation typed sweep arrays. */
+const BRACKET_SHAPE_CORNER = 0;
+const BRACKET_SHAPE_TRANSIT = 1;
+const BRACKET_SHAPE_HALF = 2;
+/** Explicit 3D altitude strata for back-to-front Z-layering & orbital fly-over compositing. */
+const STRATUM_SURFACE = 0;
+const STRATUM_MARITIME = 1;
+const STRATUM_AIR = 2;
+const STRATUM_ORBITAL = 3;
+const STRATUM_HERO = 4;
+/** Box hysteresis timings: crisp 90 ms optical lock-in, calm fade-out, rest-only competition cooldown. */
+const BOX_FADE_IN_MS = 90;
+const BOX_FADE_OUT_MS = 220;
+const BOX_LOST_FADE_MS = 120;
+const BOX_MIN_LIFETIME_MS = 2000;
+const BOX_COOLDOWN_MS = 1200;
+/** Continuous clearance required before fading a released plate back in. */
+const CALLOUT_CLEAR_DWELL_MS = 180;
+const MOVING_COLLISION_HOLD_MS = 1500;
+// Finish before the lost bracket's last opacity band rounds down to zero.
+const CALLOUT_EXIT_MS = 100;
+const CALLOUT_REENTRY_HOLD_MS = 2000;
+/** Minimum opacity of the bracket attached to a readable label. */
+const CALLOUT_BRACKET_FLOOR = 0.55;
+/** Camera motion damping constants with explicit enter/exit hysteresis. */
+const MOTION_EMA_TAU_MS = 90;
+const MOTION_MOVING_ENTER_PX_S = 12;
+const MOTION_MOVING_EXIT_PX_S = 4;
+const MOTION_REST_SETTLE_MS = 220;
+const MOTION_FAST_ENTER_PX_S = 750;
+const MOTION_FAST_EXIT_PX_S = 450;
+const MOTION_TWIRL_FREEZE_PX_S = 180;
+const MOTION_SETTLE_STAGGER_STEP_MS = 8;
+const MOTION_SETTLE_STAGGER_CAP_MS = 220;
+const MOTION_SETTLE_RAMP_MS = 160;
+const NEIGHBOR_FAN_RADIUS_PX = 96;
+// Cardinal 4-side unit vectors: TOP, BOTTOM, RIGHT, LEFT (TOP aligns with clicked cards).
+const CARDINAL_UX = [0, 0, 1, -1];
+const CARDINAL_UY = [-1, 1, 0, 0];
+const CARDINAL_TIE_PENALTY = [0, 0.06, 0.12, 0.16];
+// Ground-resolution AR Shelf (>= 100 m/px) -> Cockpit Glass (<= 20 m/px) log bounds.
+const GLASS_WIDE_LOG_MPP = Math.log10(100);
+const GLASS_CLOSE_LOG_MPP = Math.log10(20);
+const GLASS_MPP_LOG_SPAN = GLASS_WIDE_LOG_MPP - GLASS_CLOSE_LOG_MPP;
+/** Fallback AIR icon curve (matches airliner class curve when a source omits bracketHalfWidth). */
+const AIR_FALLBACK_CURVE = Object.freeze({
+  near: 1000,
+  nearValue: 1.7,
+  far: 8_000_000,
+  farValue: 0.5,
+});
+const MOTION_SHRINK_FACTOR = 0.88;
+const STOP_ADMISSION_MULT = Object.freeze({
+  0: 0.5,
+  25: 0.5,
+  50: 0.75,
+  75: 1,
+  100: 1.5,
+});
+/** 4-bit reversal table for centre-out angular spreading (0°, 180°, 90°, 270°, …). */
+const BITREV4 = Object.freeze([
+  0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15,
+]);
 /** Stable per-layer candidate safety cap; independent of density and camera bearing. */
 const LAYER_CANDIDATE_CAP = 2600;
 /**
@@ -121,16 +230,8 @@ const UNCAPPED_CANDIDATE_LAYERS = new Set([
   'flights',
   'military',
   'ais-live-vessels',
+  'satellites',
 ]);
-const LAYER_WEIGHTS = Object.freeze({
-  military: 1.4,
-  traffic: 1.15,
-  cctv: 1.1,
-  flights: 1,
-  satellites: 1,
-  bikeshare: 0.9,
-  'ais-live-vessels': 1,
-});
 
 /** @constant {string} FONT - Monospace font used for callsign/overlay text. */
 const FONT = DETECTION_STYLE.font;
@@ -142,14 +243,30 @@ const BILL_NEAR_SCALE = 3.0;
 const BILL_FAR = 8000000;
 const BILL_FAR_SCALE = 0.5;
 /**
- * Whether `?detectDebug=1` enables the detection mode banner. This developer telemetry
- * defaults off and works in production builds. The same numbers are always available
- * through `getDetectionDiagnostics()`.
+ * Query-string gate for the detection mode banner, mirroring `trafficDebug` in
+ * `traffic.js` — the app's existing convention for a developer-only affordance.
+ *
+ * The banner ("DENSE VIS:15 SRC:1036 DENS:100% ELASTIC 0.4ms") is engine
+ * telemetry, but it painted for every user: CRT/NVG/FLIR auto-enable detection,
+ * so an orange debug readout was the first thing a visitor saw, colliding with
+ * the cockpit callsign block. It is kept — the same numbers also ship
+ * programmatically via `getDetectionDiagnostics()` — but now defaults OFF and
+ * paints only under `?detectDebug=1`.
+ *
+ * Deliberately NOT also gated on `import.meta.env.DEV`, unlike `trafficDebug`:
+ * that gate exists there so Vite can strip per-road timing instrumentation from
+ * production builds. This banner installs no machinery, and being able to read
+ * detection telemetry against a production build is the point of keeping it.
+ *
  * @param {string} search A `location.search` string.
  * @returns {boolean}
  */
 export function detectionDebugRequested(search) {
-  return new URLSearchParams(String(search ?? '')).get('detectDebug') === '1';
+  try {
+    return new URLSearchParams(String(search ?? '')).get('detectDebug') === '1';
+  } catch {
+    return false;
+  }
 }
 
 /** Resolved once per `initDetection` — never re-read per frame. */
@@ -163,8 +280,14 @@ const FADE_MS = DETECTION_ENABLE_FADE_MS;
 const GLOW_PX = DETECTION_STYLE.glowPx;
 
 /**
- * The monotonic clock the world-overlay host samples into `frame.timestamp`. Every
- * timestamp that feeds a fade comes from here or from that frame sample.
+ * The clock the render-demand model runs on: monotonic, and the SAME source the
+ * world-overlay host samples once per frame into `frame.timestamp`.
+ *
+ * Detection used to mix this with `Date.now()`, which meant the paint and the
+ * "do I need another frame" question could land on different milliseconds inside
+ * a single frame and disagree about whether an animation had finished. Every
+ * timestamp that feeds a fade — this module's and the label arbiter's — now
+ * comes from here or from `frame.timestamp`, which is the same clock.
  * @returns {number}
  */
 function _nowMs() {
@@ -176,7 +299,7 @@ function _nowMs() {
  * @param {Array<{selected?: boolean}>} renderEntries - Arbiter render rows.
  * @returns {number} Number of rendered rows no longer selected.
  */
-function countFadingRenderEntries(renderEntries) {
+export function countFadingRenderEntries(renderEntries) {
   let count = 0;
   for (let i = 0; i < renderEntries.length; i++) {
     if (!renderEntries[i].selected) count++;
@@ -189,24 +312,28 @@ function countFadingRenderEntries(renderEntries) {
 
 /** @type {number} Current mode index into MODE_LABELS */
 let _mode = MODE_OFF;
+/** @type {HTMLCanvasElement|null} Shared host canvas used for QA diagnostics. */
+let _hostCanvas = null;
 /** @type {HTMLCanvasElement|null} Host-owned scene-blend isolation surface. */
 let _hostSurface = null;
 /** @type {CanvasRenderingContext2D|null} Current host-owned paint target. */
 let _ctx = null;
 /** @type {Array} Registered data layers that may expose detectable objects */
 let _layers = [];
+/** @type {Array} Explicit layers provided to initDetection() */
+let _initLayers = [];
+/** @type {Array} Manager/dynamic layers synced via registerDetectionLayers() */
+let _managedLayers = [];
+/** @type {Set<string>} Layer ids ever reconciled via a manager Map snapshot */
+const _everManagedIds = new Set();
+/** @type {Set<object>} Layer modules ever reconciled via a manager Map snapshot */
+const _everManagedMods = new Set();
 /** @type {number} Monotonic frame counter for frame-skip gating and scanline animation */
 let _frameCount = 0;
 /** @type {number} Wall-clock ms spent in the last _drawOverlay call (used for adaptive throttling) */
 let _lastRenderMs = 0;
 let _lastPaintMs = 0;
 let _lastSolveMs = 0;
-/** What `_drawOverlay` returns when it paints nothing. */
-const NO_PAINT_RESULT = Object.freeze({
-  solveMs: 0,
-  animatingCount: 0,
-  solvePending: false,
-});
 let _throttleSkipCount = 0;
 let _lastCyberSonarPaintAt = Number.NEGATIVE_INFINITY;
 let _cyberSonarRenderTimer = null;
@@ -223,12 +350,254 @@ let _hostLane = null;
  * @type {{surface:HTMLCanvasElement|null,setActive:Function,requestPaint:Function,unregister:Function}|null}
  */
 let _calloutLane = null;
-let _transitBracketPaths = new Map();
-let _transitBracketAlpha = 1;
+const _ambientBracketPaths = new Map();
+const _ambientOrbitalPaths = new Map();
+const _protectedBracketPaths = new Map();
+const _bandArrayPool = [];
+const _bracketGroups = new DetectionBracketGroups();
+const GROUP_CLICK_SOURCE = 'detection-bracket-group';
+let _offGroupClick = null;
+
+function stopGroupClicks() {
+  _offGroupClick?.();
+  _offGroupClick = null;
+  unregisterClickClaim(GROUP_CLICK_SOURCE);
+  _bracketGroups.clear();
+}
+
+function bindGroupClicks(viewer, runNavigation) {
+  stopGroupClicks();
+  if (!runNavigation) return;
+  registerClickClaim(GROUP_CLICK_SOURCE, (event) => {
+    if (
+      _suspended ||
+      _mode === MODE_OFF ||
+      !isTrackingSelectionGesture(event.gesture)
+    )
+      return null;
+    const at = event.screenPosition;
+    if (!at || !_bracketGroups.badges.length) return null;
+    const contains = (rect) =>
+      at.x >= rect.x &&
+      at.x <= rect.x + rect.w &&
+      at.y >= rect.y &&
+      at.y <= rect.y + rect.h;
+    if (_bracketGroups.uiRects.some(contains)) return null;
+    for (let i = 0; i < _calloutCount; i++)
+      if (_calloutPool[i].paintAlpha > 0.001 && contains(_calloutPool[i]))
+        return null;
+    for (const c of _bracketGroups.badges) {
+      if (Math.abs(c.x - at.x) <= c.hw && Math.abs(c.y - at.y) <= c.hh) {
+        return { sourceId: GROUP_CLICK_SOURCE, entryId: c.key };
+      }
+    }
+    return null;
+  });
+  _offGroupClick = inputFor(viewer).onOverlayClick((event) => {
+    const card = clickCard(event);
+    if (card?.sourceId !== GROUP_CLICK_SOURCE) return false;
+    const cell = _bracketGroups.cells.get(card.entryId);
+    const at = cell && toLonLatH(cell.position);
+    if (!at) return false;
+    const camera = findCamera(viewer);
+    const height = Math.max(100, camera.pose().height / 3);
+    runNavigation(() =>
+      camera.flyTo({ lon: at.lon, lat: at.lat, height }, { durationS: 0.7 }),
+    );
+    return true;
+  });
+}
+let _bracketPresentationAlpha = 1;
+let _currentGlassWeight = 0;
+let _brightBasemapFloor = 0;
+const _lastPaintedVP = new Float64Array(16);
+let _hasLastPaintedVP = false;
+
+/** Estimate screen-center ground resolution (metres per CSS pixel) from eye height and viewport. */
+function _groundMetersPerPx(altitudeM, viewportHeight) {
+  if (!Number.isFinite(altitudeM) || !(viewportHeight > 0)) return Number.NaN;
+  // Standard 60° vertical FOV (`2 * tan(30°) ≈ 1.1547`), matching nadir 80 km ≈ 100 m/px at 900 px.
+  return (Math.max(1, altitudeM) * 1.1547005383792515) / viewportHeight;
+}
+
+function _glassWeightForResolution(metersPerPx) {
+  let scaleTerm = 0;
+  if (Number.isFinite(metersPerPx) && metersPerPx > 0) {
+    if (metersPerPx <= 20) scaleTerm = 1;
+    else if (metersPerPx < 100) {
+      scaleTerm = _clamp(
+        (GLASS_WIDE_LOG_MPP - Math.log10(metersPerPx)) / GLASS_MPP_LOG_SPAN,
+        0,
+        1,
+      );
+    }
+  }
+  return scaleTerm > _brightBasemapFloor ? scaleTerm : _brightBasemapFloor;
+}
+
+/** Optional basemap hint so bright raster maps (e.g. OSM) hold crisp glass at any zoom. */
+export function setDetectionBrightBasemap(bright) {
+  _brightBasemapFloor = bright ? 1 : 0;
+}
+
+/** Altitude stratum for physically faithful back-to-front Z-layering. */
+function _stratumFor(type, isProtected, isEmphasis) {
+  if (isProtected || isEmphasis) return STRATUM_HERO;
+  if (type === 'SAT') return STRATUM_ORBITAL;
+  if (type === 'AIR') return STRATUM_AIR;
+  if (type === 'SEA') return STRATUM_MARITIME;
+  return STRATUM_SURFACE;
+}
+
+function _releaseBandMap(map) {
+  map.forEach((bands) => {
+    for (let i = 0; i < bands.length; i++) bands[i] = undefined;
+    if (_bandArrayPool.length < 64) _bandArrayPool.push(bands);
+  });
+  map.clear();
+}
+
+/** Pooled orbital satellite screen-space records for 3D fly-over compositing. */
+let _orbitalScreenX = new Float64Array(64);
+let _orbitalScreenY = new Float64Array(64);
+let _orbitalScreenR = new Float32Array(64);
+let _orbitalScreenCount = 0;
+function _recordOrbitalScreen(sx, sy, r) {
+  const idx = _orbitalScreenCount++;
+  if (_orbitalScreenX.length < _orbitalScreenCount) {
+    let cap = _orbitalScreenX.length * 2;
+    while (cap < _orbitalScreenCount) cap *= 2;
+    const nx = new Float64Array(cap);
+    const ny = new Float64Array(cap);
+    const nr = new Float32Array(cap);
+    nx.set(_orbitalScreenX);
+    ny.set(_orbitalScreenY);
+    nr.set(_orbitalScreenR);
+    _orbitalScreenX = nx;
+    _orbitalScreenY = ny;
+    _orbitalScreenR = nr;
+  }
+  _orbitalScreenX[idx] = sx;
+  _orbitalScreenY[idx] = sy;
+  _orbitalScreenR[idx] = r;
+}
+
+// Keep the last painted geometry and fade clock by identity, independent of
+// which contacts the current solve or paint-only query happened to collect.
+const _paintedCallouts = new Map();
+let _calloutPaintOrder = 0;
+const _priorLabelKeys = new Set();
+const _releasePaths = new Map();
+const _recentReleases = [];
+const _releaseCounts = {
+  panel: 0,
+  edge: 0,
+  budget: 0,
+  collision: 0,
+  outranked: 0,
+  layerQuota: 0,
+  stale: 0,
+  'hidden-at-paint': 0,
+};
+
+// Preserve the cumulative, stage-specific trace alongside the read-and-reset
+// count of distinct label losses.
+const _evictions = [];
+const _evictionCounts = { ..._releaseCounts };
+
+function markRelease(key, reason, path = 'label-solve', x, y) {
+  if (_priorLabelKeys.has(key) || _paintedCallouts.has(key))
+    _releasePaths.set(key, { reason, path, x, y });
+}
+
+function recordRelease(key, fallback, stage = 'paint') {
+  const row = _paintedCallouts.get(key);
+  const candidate = _candidateCache.get(key);
+  const cause = _releasePaths.get(key);
+  const reason = cause?.reason ?? fallback;
+  if (stage === 'selection') _evictionCounts[reason]++;
+  if (_evictions.length === 128) _evictions.shift();
+  _evictions.push({
+    key,
+    label: row?.primary ?? candidate?.primary ?? '',
+    stage,
+    reason,
+    path: cause?.path ?? (reason === 'stale' ? 'source-missing' : stage),
+    atMs: _nowMs(),
+    frame: _paintFrameStamp,
+  });
+  if (row?.releaseRecorded) return;
+  _releaseCounts[reason]++;
+  if (_recentReleases.length === 20) _recentReleases.shift();
+  _recentReleases.push({
+    sourceId: row?.sourceId ?? candidate?.sourceId,
+    reason,
+    x: cause?.x ?? candidate?.screenX ?? row?.anchorX,
+    y: cause?.y ?? candidate?.screenY ?? row?.anchorY,
+  });
+  if (row) row.releaseRecorded = true;
+}
+
+/** Last known protected bracket + ambient callout rect lookup for Native Selected Card alignment. */
+const _protectedBracketByEntity = new Map();
+const _lastCalloutRectByEntity = new Map();
+let _activeTrackedBracket = null;
+export function lookupDetectionBracketForEntity(sourceId, entryId, out) {
+  const key = _detectionKey(sourceId, entryId);
+  let br = _protectedBracketByEntity.get(key) || null;
+  let callout = _lastCalloutRectByEntity.get(key) || null;
+  // Singleton tracked readout (`sourceId === 'tracked'`) shares its target with
+  // whichever layer painted the active protected bracket (flights, military, satellites).
+  if (!br && sourceId === 'tracked' && _activeTrackedBracket) {
+    br = _activeTrackedBracket;
+    if (!callout) {
+      callout =
+        _lastCalloutRectByEntity.get(_detectionKey(br.layerId, br.sourceId)) ||
+        null;
+    }
+  }
+  if (!br && !callout) return false;
+  if (out) {
+    out.halfW = br ? br.halfW : 0;
+    out.halfH = br ? br.halfH : 0;
+    out.sx = br ? br.sx : 0;
+    out.sy = br ? br.sy : 0;
+    out.hasBracket = !!br;
+    out.side = callout ? callout.side : '';
+    out.calloutX = callout ? callout.x : 0;
+    out.calloutY = callout ? callout.y : 0;
+    out.calloutW = callout ? callout.w : 0;
+    out.calloutH = callout ? callout.h : 0;
+    out.hasCallout = !!callout;
+    if (out.rect) {
+      if (callout) {
+        out.rect.x = callout.x;
+        out.rect.y = callout.y;
+        out.rect.w = callout.w;
+        out.rect.h = callout.h;
+      } else {
+        out.rect.x = 0;
+        out.rect.y = 0;
+        out.rect.w = 0;
+        out.rect.h = 0;
+      }
+    }
+  }
+  return true;
+}
+const _primaryColorCache = new Map();
+function _primaryColorFor(accent) {
+  let tinted = _primaryColorCache.get(accent);
+  if (tinted === undefined) {
+    tinted = mixColorTowardWhite(accent, 0.28);
+    _primaryColorCache.set(accent, tinted);
+  }
+  return tinted;
+}
 /**
  * Callouts solved by the sensor lane this frame, replayed by the callout lane.
- * The array and its rows are POOLED — `_calloutCount` is the live length — so a
- * dense field costs no per-frame allocation. Retaining the previous frame's
+ * The array holds the current paint order of identity-owned rows, with
+ * `_calloutCount` as its live length. Retaining the previous frame's
  * rows is deliberate: `_shouldPaintDetectionLane` can skip the sensor lane
  * under load while the host clears the shared canvas every frame, so replaying
  * the last solve is what keeps plates from strobing against persistent
@@ -242,10 +611,12 @@ let _platePaint = DETECTION_THEME_MAP._default.calloutPlate;
 let _platePaintSpace = DETECTION_THEME_MAP._default.calloutPlateSpace;
 /** @type {Object} Active theme palette from THEME_MAP */
 let _theme = THEME_MAP._default;
+/** @type {string} Name of the active theme */
+let _themeName = 'normal';
 /** @type {number} Canonical density stop (0, 25, 50, 75, or 100). */
 let _densityPct = 50;
 /** @type {'ELASTIC'|'WEIGHTED'} Active layer-capacity splitter. */
-let _allocationStrategy = ALLOCATION_ELASTIC;
+let _allocationStrategy = ALLOCATION_WEIGHTED;
 /** @type {number} Last enabled profile, restored by the Off/On toggle. */
 let _lastNonOffMode = MODE_BALANCED;
 /** @type {LabelArbiter} Shared stable callout selector. */
@@ -309,11 +680,147 @@ const _uncappedQuery = {
   maxCount: Number.POSITIVE_INFINITY,
   seed: 0,
 };
+// Some layer APIs use their default cap for non-finite limits.
+const _allGlyphQuery = {
+  mode: '',
+  maxCount: Number.MAX_SAFE_INTEGER,
+  seed: 0,
+  drawnOnly: true,
+};
 /** Per-paint containers, emptied and refilled rather than made per paint. */
 const _selectedIdentities = new Map();
 const _renderIdentities = new Map();
 const _candidateMap = new Map();
+const _candidateCache = new Map();
+const _candidateFreeList = [];
 const _renderEntries = [];
+const _bracketOpacityCounts = { full: 0, partial: 0, hidden: 0 };
+const _aircraftBracketSectors = { left: 0, front: 0, right: 0 };
+/** Pooled BoxState registry: Map<layerId, Map<sourceId, BoxState>> + free list. */
+const _boxStatesByLayer = new Map();
+const _boxStatePool = [];
+const _boxActiveList = [];
+let _boxActiveDirty = true;
+let _paintFrameStamp = 0;
+let _boxSolveStamp = 0;
+/** Pooled scratch rect for paint-time callout occlusion & collision checks. */
+const _paintCheckRect = { x: 0, y: 0, w: 0, h: 0 };
+/** Pooled entity-icon spatial hash for 4-corner fanning & icon avoidance. */
+const _iconObstacleHash = new SpatialHash(64);
+const _iconRectPool = [];
+let _iconRectCount = 0;
+const _neighborScratch = { dx: 0, dy: 0, magnitude: 0, count: 0 };
+const _cornerScores = new Float64Array(4);
+let _protectedIconXs = new Float64Array(16);
+let _protectedIconYs = new Float64Array(16);
+let _protectedIconHalfWs = new Float64Array(16);
+let _protectedIconHalfHs = new Float64Array(16);
+const _protectedIconLayerIds = [];
+const _protectedIconSourceIds = [];
+let _protectedIconCount = 0;
+/** Camera motion estimator state (zero per-frame allocations). */
+const _prevVP = new Float64Array(16);
+let _hasPrevCamera = false;
+let _didCameraCut = false;
+let _prevCamX = 0;
+let _prevCamY = 0;
+let _prevCamZ = 0;
+let _prevHeight = 0;
+let _prevMotionTs = 0;
+let _flowEma = 0;
+let _isZooming = false;
+let _motionState = 'REST';
+let _lowFlowSince = Number.NEGATIVE_INFINITY;
+let _settleRampUntil = 0;
+let _flowDirX = 0;
+let _flowDirY = 0;
+let _effectiveBoxBudget = 0;
+let _effectiveLabelBudget = 0;
+let _currentViewRegime = null;
+let _currentLabelOutsideFloor = 0;
+let _worldBoxLevel = -1;
+const _prevBoxQuotas = new Map();
+
+/** Pooled sweep & world-hierarchy buffers for solve ticks (Float64 coords match non-solve precision). */
+const _sweepObj = [];
+let _sweepX = new Float64Array(256);
+let _sweepY = new Float64Array(256);
+let _sweepBaseHalfW = new Float64Array(256);
+let _sweepBaseHalfH = new Float64Array(256);
+let _sweepKeyholeAlpha = new Float32Array(256);
+let _sweepAdmissionAlpha = new Float32Array(256);
+let _sweepSonarFactor = new Float32Array(256);
+let _sweepSonarLabelFactor = new Float32Array(256);
+let _sweepGlyphPainted = new Uint8Array(256);
+let _sweepBand = new Uint8Array(256);
+let _sweepOutside = new Uint8Array(256);
+let _sweepPriority = new Int16Array(256);
+let _sweepHash = new Uint32Array(256);
+let _sweepLayerIdx = new Int16Array(256);
+let _sweepZoomRing = new Int32Array(256);
+let _sweepBracketShape = new Uint8Array(256);
+let _sweepStratum = new Uint8Array(256);
+let _sweepSpotlight = new Uint8Array(256);
+let _sweepRankStamp = new Int32Array(256);
+let _sweepNextInLayer = new Int32Array(256);
+let _boxLayerHead = new Int32Array(16);
+let _rankListStamp = 0;
+let _unsubscribeSpotlight = null;
+let _spotlightChanged = false;
+const _sweepColor = [];
+const _sweepSourceId = [];
+const _sweepBoxState = [];
+const _layerWeightsMap = new Map();
+const _demandByLayer = new Map();
+const _boxQuotas = new Map();
+const _boxQuotaWeighted = [];
+const _boxQuotaPriority = [];
+const _boxQuotaRemainders = [];
+const _boxLayerIds = [];
+const _boxLayerIdxById = new Map();
+const _boxLayerWorldTables = [];
+const _boxLayerRankOrder = [];
+/** Pooled flat 2D spatial grid for physical bracket-rect clearance (zero Map lookups / GC). */
+const BOX_CLR_CELL_PX = 48;
+let _boxClrCellGen = new Int32Array(1024);
+let _boxClrCellHead = new Int32Array(1024);
+let _boxClrStamp = 0;
+let _boxClrMinX = new Float64Array(512);
+let _boxClrMaxX = new Float64Array(512);
+let _boxClrMinY = new Float64Array(512);
+let _boxClrMaxY = new Float64Array(512);
+let _boxClrCount = 0;
+let _boxClrNodeBox = new Int32Array(2048);
+let _boxClrNodeNext = new Int32Array(2048);
+let _boxClrNodeCount = 0;
+let _boxClrCols = 1;
+let _boxClrRows = 1;
+let _boxLayerDemand = new Int32Array(16);
+let _incumbentKeyFlags = new Uint8Array(512);
+const _boxLayerGrids = [];
+let _boxLayerTargets = new Int32Array(16);
+let _boxLayerAccepted = new Int32Array(16);
+let _boxLayerCursors = new Int32Array(16);
+let _boxLayerWeights = new Float64Array(16);
+let _boxLayerExhausted = new Uint8Array(16);
+let _boxOccGen = new Int32Array(2048);
+let _boxOccX = new Float32Array(2048);
+let _boxOccY = new Float32Array(2048);
+let _boxOccStamp = 0;
+let _boxIncumbents = new Int32Array(512);
+let _boxOverQuotaIncumbents = new Int32Array(512);
+let _boxSelectedIndices = new Int32Array(512);
+let _boxStateGeneration = 1;
+let _cooldownRetryTimer = null;
+let _cooldownRetryAt = Number.POSITIVE_INFINITY;
+let _labelCellGen = new Int32Array(2048);
+let _labelCellWinner = new Int32Array(2048);
+let _labelCellUsed = new Int32Array(2048);
+let _labelCellStamp = 0;
+const _solveCandidates = [];
+const _boxesByLayerCounts = new Map();
+const _cohortByLayerCounts = new Map();
+
 let _surfaceDepthFallbackReported = false;
 let _lastLabelSolveAt = 0;
 let _labelSolveDirty = true;
@@ -343,6 +850,498 @@ let _orbitalActive = false;
 /** @type {((event: CustomEvent) => void)|null} */
 let _cockpitModeListener = null;
 
+function _ensureSweepCapacity(needed) {
+  if (_sweepX.length >= needed) return;
+  let cap = Math.max(256, _sweepX.length);
+  while (cap < needed) cap *= 2;
+  const growF64 = (old) => {
+    const next = new Float64Array(cap);
+    next.set(old);
+    return next;
+  };
+  const growF32 = (old) => {
+    const next = new Float32Array(cap);
+    next.set(old);
+    return next;
+  };
+  const growU8 = (old) => {
+    const next = new Uint8Array(cap);
+    next.set(old);
+    return next;
+  };
+  const growI16 = (old) => {
+    const next = new Int16Array(cap);
+    next.set(old);
+    return next;
+  };
+  const growI32 = (old) => {
+    const next = new Int32Array(cap);
+    next.set(old);
+    return next;
+  };
+  const growU32 = (old) => {
+    const next = new Uint32Array(cap);
+    next.set(old);
+    return next;
+  };
+  _sweepX = growF64(_sweepX);
+  _sweepY = growF64(_sweepY);
+  _sweepBaseHalfW = growF64(_sweepBaseHalfW);
+  _sweepBaseHalfH = growF64(_sweepBaseHalfH);
+  _sweepKeyholeAlpha = growF32(_sweepKeyholeAlpha);
+  _sweepAdmissionAlpha = growF32(_sweepAdmissionAlpha);
+  _sweepSonarFactor = growF32(_sweepSonarFactor);
+  _sweepSonarLabelFactor = growF32(_sweepSonarLabelFactor);
+  _sweepGlyphPainted = growU8(_sweepGlyphPainted);
+  _sweepBand = growU8(_sweepBand);
+  _sweepOutside = growU8(_sweepOutside);
+  _sweepBracketShape = growU8(_sweepBracketShape);
+  _sweepStratum = growU8(_sweepStratum);
+  _sweepSpotlight = growU8(_sweepSpotlight);
+  _sweepPriority = growI16(_sweepPriority);
+  _sweepLayerIdx = growI16(_sweepLayerIdx);
+  _sweepZoomRing = growI32(_sweepZoomRing);
+  _sweepRankStamp = growI32(_sweepRankStamp);
+  _sweepNextInLayer = growI32(_sweepNextInLayer);
+  _sweepHash = growU32(_sweepHash);
+}
+
+function _ensureInt32(arr, needed) {
+  if (arr.length >= needed) return arr;
+  let cap = Math.max(256, arr.length);
+  while (cap < needed) cap *= 2;
+  const next = new Int32Array(cap);
+  next.set(arr);
+  return next;
+}
+
+function _ensureGridCapacity(cellCount) {
+  if (_boxOccGen.length < cellCount) {
+    let cap = Math.max(2048, _boxOccGen.length);
+    while (cap < cellCount) cap *= 2;
+    _boxOccGen = new Int32Array(cap);
+    _boxOccX = new Float32Array(cap);
+    _boxOccY = new Float32Array(cap);
+  }
+}
+
+function _ensureLabelCellCapacity(cellCount) {
+  if (_labelCellGen.length < cellCount) {
+    let cap = Math.max(2048, _labelCellGen.length);
+    while (cap < cellCount) cap *= 2;
+    _labelCellGen = new Int32Array(cap);
+    _labelCellWinner = new Int32Array(cap);
+    _labelCellUsed = new Int32Array(cap);
+  }
+}
+
+function _ensureBoxLayerBuffers(count) {
+  if (_boxLayerTargets.length < count) {
+    let cap = Math.max(16, _boxLayerTargets.length);
+    while (cap < count) cap *= 2;
+    _boxLayerTargets = new Int32Array(cap);
+    _boxLayerAccepted = new Int32Array(cap);
+    _boxLayerCursors = new Int32Array(cap);
+    _boxLayerWeights = new Float64Array(cap);
+    _boxLayerExhausted = new Uint8Array(cap);
+    _boxLayerHead = new Int32Array(cap);
+    _boxLayerDemand = new Int32Array(cap);
+  }
+}
+
+function _resetBoxClearanceGrid(width, height) {
+  _boxClrCols = Math.max(1, Math.ceil(width / BOX_CLR_CELL_PX));
+  _boxClrRows = Math.max(1, Math.ceil(height / BOX_CLR_CELL_PX));
+  const cells = _boxClrCols * _boxClrRows;
+  if (_boxClrCellGen.length < cells) {
+    let cap = Math.max(1024, _boxClrCellGen.length);
+    while (cap < cells) cap *= 2;
+    _boxClrCellGen = new Int32Array(cap);
+    _boxClrCellHead = new Int32Array(cap);
+    _boxClrStamp = 0;
+  }
+  _boxClrStamp++;
+  if (_boxClrStamp >= 0x7ffffff0) {
+    _boxClrCellGen.fill(0);
+    _boxClrStamp = 1;
+  }
+  _boxClrCount = 0;
+  _boxClrNodeCount = 0;
+}
+
+function _boxClrIsClear(idx, pad) {
+  const sx = _sweepX[idx];
+  const sy = _sweepY[idx];
+  const hw = _sweepBaseHalfW[idx];
+  const hh = _sweepBaseHalfH[idx];
+  const minX = sx - hw - pad;
+  const maxX = sx + hw + pad;
+  const minY = sy - hh - pad;
+  const maxY = sy + hh + pad;
+  const cols = _boxClrCols;
+  const rows = _boxClrRows;
+  let c0 = Math.floor(minX / BOX_CLR_CELL_PX);
+  let c1 = Math.floor(maxX / BOX_CLR_CELL_PX);
+  let r0 = Math.floor(minY / BOX_CLR_CELL_PX);
+  let r1 = Math.floor(maxY / BOX_CLR_CELL_PX);
+  if (c0 < 0) c0 = 0;
+  else if (c0 >= cols) c0 = cols - 1;
+  if (c1 < 0) c1 = 0;
+  else if (c1 >= cols) c1 = cols - 1;
+  if (r0 < 0) r0 = 0;
+  else if (r0 >= rows) r0 = rows - 1;
+  if (r1 < 0) r1 = 0;
+  else if (r1 >= rows) r1 = rows - 1;
+  const stamp = _boxClrStamp;
+  for (let r = r0; r <= r1; r++) {
+    const rowBase = r * cols;
+    for (let c = c0; c <= c1; c++) {
+      const cell = rowBase + c;
+      if (_boxClrCellGen[cell] !== stamp) continue;
+      for (
+        let node = _boxClrCellHead[cell];
+        node >= 0;
+        node = _boxClrNodeNext[node]
+      ) {
+        const b = _boxClrNodeBox[node];
+        if (
+          minX < _boxClrMaxX[b] &&
+          maxX > _boxClrMinX[b] &&
+          minY < _boxClrMaxY[b] &&
+          maxY > _boxClrMinY[b]
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function _boxClrAdd(idx) {
+  const b = _boxClrCount++;
+  if (_boxClrMinX.length < _boxClrCount) {
+    const cap = _boxClrMinX.length * 2;
+    const grow = (old) => {
+      const next = new Float64Array(cap);
+      next.set(old);
+      return next;
+    };
+    _boxClrMinX = grow(_boxClrMinX);
+    _boxClrMaxX = grow(_boxClrMaxX);
+    _boxClrMinY = grow(_boxClrMinY);
+    _boxClrMaxY = grow(_boxClrMaxY);
+  }
+  const sx = _sweepX[idx];
+  const sy = _sweepY[idx];
+  const hw = _sweepBaseHalfW[idx];
+  const hh = _sweepBaseHalfH[idx];
+  const minX = sx - hw;
+  const maxX = sx + hw;
+  const minY = sy - hh;
+  const maxY = sy + hh;
+  _boxClrMinX[b] = minX;
+  _boxClrMaxX[b] = maxX;
+  _boxClrMinY[b] = minY;
+  _boxClrMaxY[b] = maxY;
+  const cols = _boxClrCols;
+  const rows = _boxClrRows;
+  let c0 = Math.floor(minX / BOX_CLR_CELL_PX);
+  let c1 = Math.floor(maxX / BOX_CLR_CELL_PX);
+  let r0 = Math.floor(minY / BOX_CLR_CELL_PX);
+  let r1 = Math.floor(maxY / BOX_CLR_CELL_PX);
+  if (c0 < 0) c0 = 0;
+  else if (c0 >= cols) c0 = cols - 1;
+  if (c1 < 0) c1 = 0;
+  else if (c1 >= cols) c1 = cols - 1;
+  if (r0 < 0) r0 = 0;
+  else if (r0 >= rows) r0 = rows - 1;
+  if (r1 < 0) r1 = 0;
+  else if (r1 >= rows) r1 = rows - 1;
+  const stamp = _boxClrStamp;
+  for (let r = r0; r <= r1; r++) {
+    const rowBase = r * cols;
+    for (let c = c0; c <= c1; c++) {
+      const cell = rowBase + c;
+      const node = _boxClrNodeCount++;
+      if (_boxClrNodeBox.length < _boxClrNodeCount) {
+        const cap = _boxClrNodeBox.length * 2;
+        const nb = new Int32Array(cap);
+        const nn = new Int32Array(cap);
+        nb.set(_boxClrNodeBox);
+        nn.set(_boxClrNodeNext);
+        _boxClrNodeBox = nb;
+        _boxClrNodeNext = nn;
+      }
+      _boxClrNodeBox[node] = b;
+      if (_boxClrCellGen[cell] !== stamp) {
+        _boxClrCellGen[cell] = stamp;
+        _boxClrNodeNext[node] = -1;
+      } else {
+        _boxClrNodeNext[node] = _boxClrCellHead[cell];
+      }
+      _boxClrCellHead[cell] = node;
+    }
+  }
+}
+
+function _getOrCreateLayerGrid(index, cellCount) {
+  let grid = _boxLayerGrids[index];
+  if (!grid) {
+    const cap = Math.max(2048, cellCount);
+    grid = {
+      gen: 0,
+      cellGen: new Int32Array(cap),
+      cellWinner: new Int32Array(cap),
+      usedCells: new Int32Array(cap),
+      usedCount: 0,
+    };
+    _boxLayerGrids[index] = grid;
+  } else if (grid.cellGen.length < cellCount) {
+    let cap = grid.cellGen.length;
+    while (cap < cellCount) cap *= 2;
+    grid.cellGen = new Int32Array(cap);
+    grid.cellWinner = new Int32Array(cap);
+    grid.usedCells = new Int32Array(cap);
+    grid.gen = 0;
+  }
+  grid.gen++;
+  grid.usedCount = 0;
+  return grid;
+}
+
+function _getOrCreateLayerWorldTable(index) {
+  let table = _boxLayerWorldTables[index];
+  if (!table) {
+    table = new WorldCellTable(256);
+    _boxLayerWorldTables[index] = table;
+  } else {
+    table.reset();
+  }
+  return table;
+}
+
+function _getOrCreateLayerRankList(index) {
+  let list = _boxLayerRankOrder[index];
+  if (!list) {
+    list = { indices: new Int32Array(256), count: 0 };
+    _boxLayerRankOrder[index] = list;
+  } else {
+    list.count = 0;
+  }
+  return list;
+}
+
+function _resetMotionState() {
+  _hasPrevCamera = false;
+  _didCameraCut = false;
+  _prevCamX = 0;
+  _prevCamY = 0;
+  _prevCamZ = 0;
+  _prevHeight = 0;
+  _prevMotionTs = 0;
+  _flowEma = 0;
+  _isZooming = false;
+  _motionState = 'REST';
+  _lowFlowSince = Number.NEGATIVE_INFINITY;
+  _settleRampUntil = 0;
+  _flowDirX = 0;
+  _flowDirY = 0;
+  _effectiveBoxBudget = 0;
+  _effectiveLabelBudget = 0;
+  _currentViewRegime = null;
+  _worldBoxLevel = -1;
+  _prevBoxQuotas.clear();
+}
+
+function _clearBoxStates() {
+  _boxStateGeneration++;
+  _clearCooldownRetryTimer();
+  _boxStatesByLayer.clear();
+  _boxActiveList.length = 0;
+  _boxActiveDirty = true;
+  _boxStatePool.length = 0;
+  _paintedCallouts.clear();
+  _calloutPool.length = 0;
+  _protectedBracketByEntity.clear();
+  _lastCalloutRectByEntity.clear();
+  _activeTrackedBracket = null;
+  _candidateCache.clear();
+  _candidateFreeList.length = 0;
+}
+
+/**
+ * Single authoritative retirement path for a BoxState. Always invalidates
+ * `state.active` and `state.gen` alongside deleting from `_boxStatesByLayer`
+ * so cached `obj._boxState` pointers can never survive a camera cut.
+ */
+function _retireBoxState(state, bySource = null) {
+  const map = bySource || _boxStatesByLayer.get(state.layerId);
+  if (map) {
+    map.delete(state.sourceId);
+    if (map.size === 0) _boxStatesByLayer.delete(state.layerId);
+  }
+  state.active = false;
+  state.gen = 0;
+  state.selected = false;
+  state.paintedStamp = 0;
+  state.sourceId = null;
+  state.fadeStartAlpha = 0;
+  _boxStatePool.push(state);
+  _boxActiveDirty = true;
+}
+
+function _releaseSweepRefs() {
+  _sweepObj.length = 0;
+  _sweepColor.length = 0;
+  _sweepSourceId.length = 0;
+  _sweepBoxState.length = 0;
+  _solveCandidates.length = 0;
+}
+
+function _lookupBoxState(obj, layerId, sourceId) {
+  const cached = obj._boxState;
+  if (
+    cached &&
+    cached.active &&
+    cached.gen === _boxStateGeneration &&
+    cached.layerId === layerId &&
+    cached.sourceId === sourceId
+  ) {
+    return cached;
+  }
+  if (cached) obj._boxState = null;
+  const bySource = _boxStatesByLayer.get(layerId);
+  if (!bySource) return null;
+  const state = bySource.get(sourceId) || null;
+  if (state) obj._boxState = state;
+  return state;
+}
+
+function _acquireBoxState(layerId, sourceId) {
+  let bySource = _boxStatesByLayer.get(layerId);
+  if (!bySource) {
+    bySource = new Map();
+    _boxStatesByLayer.set(layerId, bySource);
+  }
+  let state = bySource.get(sourceId);
+  if (state) return state;
+  state = _boxStatePool.pop() || {
+    active: false,
+    gen: 0,
+    layerId: '',
+    sourceId: null,
+    selected: false,
+    selectedAt: 0,
+    enterStartedAt: 0,
+    exitStartedAt: Number.NEGATIVE_INFINITY,
+    fadeStartAlpha: 0,
+    cooldownUntil: 0,
+    lostAt: Number.NEGATIVE_INFINITY,
+    outside: 0,
+    lastX: 0,
+    lastY: 0,
+    lastZ: 0,
+    lastBaseHalfW: 11,
+    lastBaseHalfH: 7,
+    lastColor: '',
+    lastType: '',
+    lastBracketShape: BRACKET_SHAPE_CORNER,
+    lastAdmissionAlpha: 1,
+    lastSonarFactor: 1,
+    seenStamp: 0,
+    selectedStamp: 0,
+    paintedStamp: 0,
+  };
+  state.active = true;
+  state.gen = _boxStateGeneration;
+  state.layerId = layerId;
+  state.sourceId = sourceId;
+  state.selected = false;
+  state.selectedAt = 0;
+  state.enterStartedAt = 0;
+  state.exitStartedAt = Number.NEGATIVE_INFINITY;
+  state.fadeStartAlpha = 0;
+  state.cooldownUntil = 0;
+  state.lostAt = Number.NEGATIVE_INFINITY;
+  state.seenStamp = 0;
+  state.selectedStamp = 0;
+  state.paintedStamp = 0;
+  bySource.set(sourceId, state);
+  _boxActiveDirty = true;
+  return state;
+}
+
+function _refreshBoxActiveList() {
+  if (!_boxActiveDirty) return _boxActiveList;
+  let index = 0;
+  for (const bySource of _boxStatesByLayer.values()) {
+    for (const state of bySource.values()) {
+      _boxActiveList[index++] = state;
+    }
+  }
+  _boxActiveList.length = index;
+  _boxActiveDirty = false;
+  return _boxActiveList;
+}
+
+function _boxTemporalAlpha(state, now) {
+  if (state.selected) {
+    const startA = Number.isFinite(state.fadeStartAlpha)
+      ? state.fadeStartAlpha
+      : 0.25;
+    const age = now - state.enterStartedAt;
+    if (age < 0) return startA > 0.25 ? startA : 0; // waiting for settle stagger
+    if (age >= BOX_FADE_IN_MS) return 1;
+    return startA + (1 - startA) * (age / BOX_FADE_IN_MS);
+  }
+  const exitStart = Number.isFinite(state.fadeStartAlpha)
+    ? state.fadeStartAlpha
+    : 1;
+  if (Number.isFinite(state.lostAt)) {
+    const age = now - state.lostAt;
+    if (age < 0 || age >= BOX_LOST_FADE_MS) return 0;
+    return exitStart * (1 - age / BOX_LOST_FADE_MS);
+  }
+  if (Number.isFinite(state.exitStartedAt)) {
+    const age = now - state.exitStartedAt;
+    if (age < 0 || age >= BOX_FADE_OUT_MS) return 0;
+    return exitStart * (1 - age / BOX_FADE_OUT_MS);
+  }
+  return 0;
+}
+
+function _countAnimatingBoxes(now) {
+  const list = _refreshBoxActiveList();
+  let count = 0;
+  for (let i = 0; i < list.length; i++) {
+    const state = list[i];
+    if (state.selected) {
+      if (now < state.enterStartedAt + BOX_FADE_IN_MS) count++;
+    } else if (Number.isFinite(state.lostAt)) {
+      const age = now - state.lostAt;
+      if (age >= 0 && age < BOX_LOST_FADE_MS) count++;
+    } else if (Number.isFinite(state.exitStartedAt)) {
+      const age = now - state.exitStartedAt;
+      if (age >= 0 && age < BOX_FADE_OUT_MS) count++;
+    }
+  }
+  return count;
+}
+
+function _recycleExpiredBoxStates(now) {
+  const list = _refreshBoxActiveList();
+  for (let i = 0; i < list.length; i++) {
+    const state = list[i];
+    if (state.selected) continue;
+    const fadeDone = Number.isFinite(state.lostAt)
+      ? now - state.lostAt >= BOX_LOST_FADE_MS
+      : now - state.exitStartedAt >= BOX_FADE_OUT_MS;
+    if (!fadeDone || now < state.cooldownUntil) continue;
+    _retireBoxState(state);
+  }
+}
+
 /**
  * Initializes detection inside the shared world-overlay host and stores
  * references to data layers. The host owns the canvas and render listener.
@@ -351,8 +1350,10 @@ let _cockpitModeListener = null;
  *   probe, where it has one, tests depth-tested contacts.
  * @param {Array} layers - Data layer modules that may implement getDetectableObjects().
  * @param {Function} onModeChange - Callback invoked with the new mode label string on mode changes.
+ * @param {Function} [runNavigation] - Shell navigation handoff for a group click.
  */
-export function initDetection(viewer, layers, onModeChange) {
+export function initDetection(viewer, layers, onModeChange, runNavigation) {
+  bindGroupClicks(viewer, runNavigation);
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
       'gev:cockpit-mode-changed',
@@ -361,14 +1362,23 @@ export function initDetection(viewer, layers, onModeChange) {
   }
   _hostLane?.unregister?.();
   _calloutLane?.unregister?.();
-  _layers = layers;
+  _initLayers = Array.isArray(layers) ? layers.slice() : [];
+  _rebuildActiveLayers();
   _onModeChange = onModeChange;
+  _recentReleases.length = _evictions.length = 0;
+  for (const reason in _evictionCounts) _evictionCounts[reason] = 0;
+  for (const reason in _releaseCounts) _releaseCounts[reason] = 0;
   _useOcclusionProbe(viewer);
   _debugBanner = detectionDebugRequested(
     typeof window !== 'undefined' ? window.location?.search : '',
   );
   _hostLayoutRevision = -1;
+  _releaseBandMap(_ambientBracketPaths);
+  _releaseBandMap(_ambientOrbitalPaths);
+  _releaseBandMap(_protectedBracketPaths);
   _calloutCount = 0;
+  _resetMotionState();
+  _clearBoxStates();
   _hostLane = registerWorldOverlayPaintLane('detection', _paintDetectionLane, {
     id: 'detection',
     active: _mode !== MODE_OFF && !_suspended,
@@ -393,15 +1403,248 @@ export function initDetection(viewer, layers, onModeChange) {
         _surfaceSuppressedKeys.delete(key);
       _orbitalSuppressedKeys.clear();
     }
+    // Entering, leaving, or hopping between subjects in Cockpit cuts the camera
+    // abruptly; reset motion damping so the new windshield settles immediately.
+    _resetMotionState();
+    _labelSolveDirty = true;
     _hostLane?.requestPaint();
   };
   if (typeof window !== 'undefined') {
     window.addEventListener('gev:cockpit-mode-changed', _cockpitModeListener);
   }
 
+  if (_unsubscribeSpotlight) {
+    _unsubscribeSpotlight();
+    _unsubscribeSpotlight = null;
+  }
+  _unsubscribeSpotlight = subscribeSpotlight(() => {
+    _spotlightChanged = true;
+    _labelSolveDirty = true;
+    _hostLane?.requestPaint();
+    governorRequestRender('detection-spotlight');
+  });
+
+  setProtectedBracketLookup(lookupDetectionBracketForEntity);
   setDetectionStyle('normal');
   _syncSurfaceVisibility();
   console.log('[Detection] Initialized');
+}
+
+/**
+ * Rebuild the active `_layers` list from explicit `initDetection` layers and
+ * reconciled `_managedLayers`. Managed entries supersede explicit init layers
+ * sharing the same id or module reference so manager lifecycle (`enabled`,
+ * replacement, unregistration) stays authoritative.
+ */
+function _rebuildActiveLayers() {
+  const managedIds = new Set();
+  const managedMods = new Set();
+  for (let i = 0; i < _managedLayers.length; i++) {
+    const entry = _managedLayers[i];
+    if (entry.id) managedIds.add(entry.id);
+    managedMods.add(entry._module ?? entry);
+  }
+  const next = [];
+  for (let i = 0; i < _initLayers.length; i++) {
+    const entry = _initLayers[i];
+    if (!entry) continue;
+    const mod = entry._module ?? entry;
+    if (managedMods.has(mod) || _everManagedMods.has(mod)) continue;
+    if (entry.id && (managedIds.has(entry.id) || _everManagedIds.has(entry.id)))
+      continue;
+    next.push(entry);
+  }
+  for (let i = 0; i < _managedLayers.length; i++) {
+    next.push(_managedLayers[i]);
+  }
+  _layers = next;
+}
+
+/**
+ * Wrap a detectable layer module with its resolved id and optional live
+ * DataManager record (for `enabled` gating).
+ * @param {object} mod
+ * @param {string|undefined} explicitId
+ * @param {object|null} record
+ * @returns {object}
+ */
+function _makeDetectionLayerEntry(mod, explicitId, record) {
+  const resolvedId = explicitId || mod.id;
+  if (!record && (!resolvedId || mod.id === resolvedId)) {
+    return mod;
+  }
+  return {
+    id: resolvedId,
+    _module: mod,
+    _record: record || null,
+    getDetectableObjects: (opts) => mod.getDetectableObjects(opts),
+    getDetectableObjectById:
+      typeof mod.getDetectableObjectById === 'function'
+        ? (id) => mod.getDetectableObjectById(id)
+        : undefined,
+    getTrackedDetectableObject:
+      typeof mod.getTrackedDetectableObject === 'function'
+        ? () => mod.getTrackedDetectableObject()
+        : undefined,
+  };
+}
+
+/**
+ * Reconcile or merge detectable layer modules into the active detection layer
+ * registry.
+ * - When given a `Map<id, { module, enabled? }>` (such as `dataManager.layers`),
+ *   reconciles manager-owned entries authoritatively by layer id (adding new
+ *   layers, replacing swapped instances, and removing unregistered ones) and
+ *   tracks each record's live `enabled` flag.
+ * - When given an Array/iterable of layer modules or `{ id, module }` records,
+ *   merges them into the managed registry deduplicated by id/module reference.
+ *
+ * Registrations made before `initDetection()` are preserved across
+ * initialization and cleared on `destroyDetection()`.
+ * @param {Iterable|Map|Array} layers - Candidate layer modules or entries.
+ * @returns {number} Count of newly added or replaced detectable layers.
+ */
+export function registerDetectionLayers(layers) {
+  if (!layers) return 0;
+  const isMap = layers instanceof Map;
+  const entries = isMap
+    ? layers.entries()
+    : typeof layers[Symbol.iterator] === 'function'
+      ? layers
+      : null;
+  if (!entries) return 0;
+
+  if (isMap) {
+    const prevById = new Map();
+    const prevMods = new Set();
+    for (let i = 0; i < _initLayers.length; i++) {
+      const existing = _initLayers[i];
+      if (!existing) continue;
+      prevMods.add(existing._module ?? existing);
+    }
+    for (let i = 0; i < _managedLayers.length; i++) {
+      const existing = _managedLayers[i];
+      const mod = existing._module ?? existing;
+      if (existing.id) prevById.set(existing.id, mod);
+      prevMods.add(mod);
+    }
+    const nextManaged = [];
+    const seenIds = new Set();
+    const seenMods = new Set();
+    let added = 0;
+    let changed = false;
+
+    for (const [id, record] of entries) {
+      const mod = record?.module ?? record;
+      if (id) _everManagedIds.add(id);
+      if (mod && typeof mod === 'object') _everManagedMods.add(mod);
+      if (!mod || typeof mod.getDetectableObjects !== 'function') continue;
+      const resolvedId = id || mod.id;
+      if (resolvedId) _everManagedIds.add(resolvedId);
+      if (seenMods.has(mod) || (resolvedId && seenIds.has(resolvedId))) {
+        continue;
+      }
+      if (resolvedId) seenIds.add(resolvedId);
+      seenMods.add(mod);
+      const prevMod = resolvedId ? prevById.get(resolvedId) : undefined;
+      if (prevMod !== mod && !prevMods.has(mod)) {
+        added++;
+        changed = true;
+      } else if (prevMod !== undefined && prevMod !== mod) {
+        added++;
+        changed = true;
+      }
+      nextManaged.push(
+        _makeDetectionLayerEntry(
+          mod,
+          resolvedId,
+          record && typeof record === 'object' && 'module' in record
+            ? record
+            : null,
+        ),
+      );
+    }
+
+    if (nextManaged.length !== _managedLayers.length) {
+      changed = true;
+    } else if (!changed) {
+      for (let i = 0; i < nextManaged.length; i++) {
+        const a = nextManaged[i];
+        const b = _managedLayers[i];
+        if (
+          (a._module ?? a) !== (b._module ?? b) ||
+          a.id !== b.id ||
+          a._record !== b._record
+        ) {
+          changed = true;
+          break;
+        }
+      }
+    }
+
+    _managedLayers = nextManaged;
+    _rebuildActiveLayers();
+    if (changed) {
+      _labelSolveDirty = true;
+      _hostLane?.requestPaint();
+    }
+    return added;
+  }
+
+  let added = 0;
+  for (const raw of entries) {
+    let explicitId;
+    let mod;
+    let record = null;
+    if (raw && typeof raw === 'object' && 'module' in raw) {
+      explicitId = raw.id;
+      mod = raw.module;
+      record = raw;
+    } else {
+      mod = raw;
+    }
+    if (!mod || typeof mod.getDetectableObjects !== 'function') continue;
+    const resolvedId = explicitId || mod.id;
+    let matchedIndex = -1;
+    let sameMod = false;
+    for (let i = 0; i < _managedLayers.length; i++) {
+      const existing = _managedLayers[i];
+      const existingMod = existing._module ?? existing;
+      if (existingMod === mod) {
+        sameMod = true;
+        break;
+      }
+      if (resolvedId && existing.id === resolvedId) {
+        matchedIndex = i;
+        break;
+      }
+    }
+    if (sameMod) continue;
+    if (matchedIndex < 0) {
+      let inInit = false;
+      for (let i = 0; i < _initLayers.length; i++) {
+        const existing = _initLayers[i];
+        if ((existing?._module ?? existing) === mod) {
+          inInit = true;
+          break;
+        }
+      }
+      if (inInit && !record) continue;
+    }
+    const entry = _makeDetectionLayerEntry(mod, resolvedId, record);
+    if (matchedIndex >= 0) {
+      _managedLayers[matchedIndex] = entry;
+    } else {
+      _managedLayers.push(entry);
+    }
+    added++;
+  }
+  if (added > 0) {
+    _rebuildActiveLayers();
+    _labelSolveDirty = true;
+    _hostLane?.requestPaint();
+  }
+  return added;
 }
 
 /**
@@ -411,16 +1654,71 @@ export function initDetection(viewer, layers, onModeChange) {
  * that found nothing — they are emptied rather than keeping those alive.
  */
 function _releaseKeptPaintState() {
+  _bracketGroups.clear();
   _collected.length = 0;
   _candidateMap.clear();
   _renderEntries.length = 0;
   _selectedIdentities.clear();
   _renderIdentities.clear();
+  _iconObstacleHash.clear();
+  _iconRectCount = 0;
+  _protectedIconCount = 0;
+  _protectedIconLayerIds.length = 0;
+  _protectedIconSourceIds.length = 0;
+  _releaseSweepRefs();
+}
+
+function _recordProtectedIcon(sx, sy, halfW, halfH, layerId, sourceId) {
+  const idx = _protectedIconCount++;
+  if (_protectedIconXs.length < _protectedIconCount) {
+    let cap = _protectedIconXs.length;
+    while (cap < _protectedIconCount) cap *= 2;
+    const nextX = new Float64Array(cap);
+    const nextY = new Float64Array(cap);
+    const nextW = new Float64Array(cap);
+    const nextH = new Float64Array(cap);
+    nextX.set(_protectedIconXs);
+    nextY.set(_protectedIconYs);
+    nextW.set(_protectedIconHalfWs);
+    nextH.set(_protectedIconHalfHs);
+    _protectedIconXs = nextX;
+    _protectedIconYs = nextY;
+    _protectedIconHalfWs = nextW;
+    _protectedIconHalfHs = nextH;
+  }
+  _protectedIconXs[idx] = sx;
+  _protectedIconYs[idx] = sy;
+  _protectedIconHalfWs[idx] = halfW;
+  _protectedIconHalfHs[idx] = halfH;
+  _protectedIconLayerIds[idx] = layerId;
+  _protectedIconSourceIds[idx] = sourceId;
+}
+
+function _addIconObstacle(sx, sy, halfW, halfH, layerId, sourceId) {
+  const hw = halfW < 11 ? halfW : 11;
+  const hh = halfH < 9 ? halfH : 9;
+  const idx = _iconRectCount++;
+  let rect = _iconRectPool[idx];
+  if (!rect) {
+    rect = { x: 0, y: 0, w: 0, h: 0 };
+    _iconRectPool[idx] = rect;
+  }
+  rect.x = sx - hw;
+  rect.y = sy - hh;
+  rect.w = hw * 2;
+  rect.h = hh * 2;
+  _iconObstacleHash.addTagged(rect, layerId, sourceId);
 }
 
 /** Release the host lane and all retained detection runtime state. */
 export function destroyDetection() {
+  stopGroupClicks();
   _clearCyberSonarRenderTimer();
+  setProtectedBracketLookup(null);
+  if (_unsubscribeSpotlight) {
+    _unsubscribeSpotlight();
+    _unsubscribeSpotlight = null;
+  }
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
       'gev:cockpit-mode-changed',
@@ -436,10 +1734,20 @@ export function destroyDetection() {
   _hostLane = null;
   _calloutLane?.unregister?.();
   _calloutLane = null;
-  _transitBracketPaths.clear();
+  _releaseBandMap(_ambientBracketPaths);
+  _releaseBandMap(_ambientOrbitalPaths);
+  _releaseBandMap(_protectedBracketPaths);
+  _hasLastPaintedVP = false;
+  _currentGlassWeight = 0;
+  _primaryColorCache.clear();
   _calloutCount = 0;
+  _initLayers = [];
+  _managedLayers = [];
+  _everManagedIds.clear();
+  _everManagedMods.clear();
   _layers = [];
   _onModeChange = null;
+  _hostCanvas = null;
   _hostSurface = null;
   _ctx = null;
   _mode = MODE_OFF;
@@ -449,6 +1757,8 @@ export function destroyDetection() {
   _surfaceOcclusion.clear();
   _surfaceSuppressedKeys.clear();
   _orbitalSuppressedKeys.clear();
+  _clearBoxStates();
+  _resetMotionState();
   _releaseKeptPaintState();
   _useOcclusionProbe(null);
   _lastLabelSolveAt = 0;
@@ -470,6 +1780,38 @@ function _clearCyberSonarRenderTimer() {
     globalThis.clearTimeout?.(_cyberSonarRenderTimer);
     _cyberSonarRenderTimer = null;
   }
+}
+
+function _clearCooldownRetryTimer() {
+  if (_cooldownRetryTimer != null) {
+    globalThis.clearTimeout?.(_cooldownRetryTimer);
+    _cooldownRetryTimer = null;
+  }
+  _cooldownRetryAt = Number.POSITIVE_INFINITY;
+}
+
+function _scheduleCooldownRetry(targetMs, nowMs) {
+  if (!Number.isFinite(targetMs)) {
+    _clearCooldownRetryTimer();
+    return;
+  }
+  if (_cooldownRetryTimer != null && _cooldownRetryAt <= targetMs + 1) {
+    return;
+  }
+  _clearCooldownRetryTimer();
+  _cooldownRetryAt = targetMs;
+  if (!globalThis.setTimeout) return;
+  const delay = Math.max(16, Math.ceil(targetMs - nowMs));
+  _cooldownRetryTimer = globalThis.setTimeout(() => {
+    _cooldownRetryTimer = null;
+    _cooldownRetryAt = Number.POSITIVE_INFINITY;
+    if (_mode !== MODE_OFF && !_suspended) {
+      _labelSolveDirty = true;
+      _hostLane?.requestPaint();
+      governorRequestRender('detection-cooldown-retry');
+    }
+  }, delay);
+  _cooldownRetryTimer?.unref?.();
 }
 
 function _scheduleCyberSonarRender(nowMs) {
@@ -514,7 +1856,8 @@ export function cycleMode() {
  * @param {string} modeLabel - Mode name (e.g. 'SPARSE', 'PANOPTIC', 'OFF', or legacy 'SURVEY'/'GOD').
  */
 export function setMode(modeLabel) {
-  const target = normalizeProfile(modeLabel);
+  if (!modeLabel) return;
+  const target = _normalizeModeLabel(modeLabel);
   if (!target) return;
   if (target === 'OFF') {
     if (_mode !== MODE_OFF) _lastNonOffMode = _mode;
@@ -568,7 +1911,21 @@ function _setLanesActive(active) {
   const next = active === true;
   _hostLane?.setActive(next);
   _calloutLane?.setActive(next);
-  if (!next) _calloutCount = 0;
+  if (!next) {
+    _bracketGroups.clear();
+    _releaseBandMap(_ambientBracketPaths);
+    _releaseBandMap(_ambientOrbitalPaths);
+    _releaseBandMap(_protectedBracketPaths);
+    _calloutCount = 0;
+  }
+}
+
+/**
+ * Checks whether overlay rendering is currently suspended.
+ * @returns {boolean} True if suspended.
+ */
+export function isDetectionSuspended() {
+  return _suspended;
 }
 
 /**
@@ -647,13 +2004,86 @@ export function markDetectionSourcesChanged(reason = 'sources-changed') {
 export function getDetectionDiagnostics() {
   if (!_lastDiagnostics) return null;
   const result = JSON.parse(JSON.stringify(_lastDiagnostics));
-  // Readback only: expose painted plates so pixel QA can exclude occluded
-  // sprites/strokes. Nothing is copied on the production paint path.
+  result.labeledKeys = Array.from(_labelArbiter.selectedKeys);
+  // Readback only: expose painted plates with exact IDs & committed sides so
+  // replay QA can verify per-ID painted continuity. Zero cost on normal frames.
+  result.bracketGroups = _bracketGroups.badges.map((c) => ({
+    key: c.key,
+    level: _bracketGroups.level,
+    count: c.count,
+    x: c.x,
+    y: c.y,
+  }));
+  result.labelReleasesByReason = { ..._releaseCounts };
+  result.evictions = {
+    byReason: { ..._evictionCounts },
+    recent: _evictions.map((event) => ({ ...event })),
+  };
+  result.recentLabelReleases = _recentReleases.map((row) => ({ ...row }));
+  for (const reason in _releaseCounts) _releaseCounts[reason] = 0;
   result.calloutRects = _calloutPool
     .slice(0, _calloutCount)
     .filter((row) => row.paintAlpha > 0.001)
-    .map(({ x, y, w, h, paintAlpha }) => ({ x, y, w, h, alpha: paintAlpha }));
+    .map(({ x, y, w, h, paintAlpha, layerId, sourceId, side }) => ({
+      x,
+      y,
+      w,
+      h,
+      alpha: paintAlpha,
+      layerId,
+      sourceId,
+      side,
+    }));
   return result;
+}
+
+function _publishDiagnostics() {
+  if (!_hostCanvas?.dataset || !_lastDiagnostics) return;
+  const dataset = _hostCanvas.dataset;
+  dataset.profile = _lastDiagnostics.profile || 'OFF';
+  dataset.densityPct = String(_lastDiagnostics.densityPct ?? _densityPct);
+  dataset.allocationStrategy =
+    _lastDiagnostics.allocationStrategy || _allocationStrategy;
+  dataset.solveRevision = String(_lastDiagnostics.solveRevision ?? 0);
+  dataset.viewRegime = String(_lastDiagnostics.viewRegime || '');
+  dataset.boxBudget = String(_lastDiagnostics.boxBudget ?? 0);
+  dataset.boxCount = String(_lastDiagnostics.boxCount ?? 0);
+  dataset.contactCount = String(_lastDiagnostics.contactCount ?? 0);
+  dataset.motionState = String(_lastDiagnostics.motionState || 'REST');
+  dataset.labelFill = String(_lastDiagnostics.labelFill ?? 0);
+  dataset.labelLimit = String(_lastDiagnostics.labelLimit || 'demand');
+  dataset.collectiveLabelBudget = String(
+    _lastDiagnostics.collectiveLabelBudget ?? 0,
+  );
+  dataset.selectedCount = String(_lastDiagnostics.selectedCount ?? 0);
+  dataset.fadingCount = String(_lastDiagnostics.fadingCount ?? 0);
+  dataset.paintMs = String(_lastDiagnostics.paintMs ?? 0);
+  dataset.solveMs = String(_lastDiagnostics.solveMs ?? 0);
+  dataset.frameTotalMs = String(_lastDiagnostics.frameTotalMs ?? 0);
+  // Gate heavy JSON DOM serializations behind `?detectDebug=1` so normal
+  // production frames avoid 7× JSON.stringify allocations on every solve.
+  if (!_debugBanner) return;
+  dataset.boxesByLayer = JSON.stringify(_lastDiagnostics.boxesByLayer || {});
+  dataset.labelsByLayer = JSON.stringify(_lastDiagnostics.labelsByLayer || {});
+  dataset.entitlementByLayer = JSON.stringify(
+    _lastDiagnostics.entitlementByLayer || {},
+  );
+  dataset.labeledKeys = JSON.stringify(_lastDiagnostics.labeledKeys || []);
+  dataset.labelAlphaByKey = JSON.stringify(
+    _lastDiagnostics.labelAlphaByKey || {},
+  );
+  dataset.bracketOpacityCounts = JSON.stringify(
+    _lastDiagnostics.bracketOpacityCounts || {},
+  );
+  dataset.keyholeRadius = String(_lastDiagnostics.keyholeRadius ?? 0);
+  dataset.keyholeFeatherPx = String(_lastDiagnostics.keyholeFeatherPx ?? 0);
+  dataset.demandByLayer = JSON.stringify(_lastDiagnostics.demandByLayer || {});
+  dataset.cohortByLayer = JSON.stringify(_lastDiagnostics.cohortByLayer || {});
+  dataset.placementBuildCount = String(
+    _lastDiagnostics.placementBuildCount ?? 0,
+  );
+  dataset.observationCount = String(_lastDiagnostics.observationCount ?? 0);
+  dataset.throttleSkipCount = String(_lastDiagnostics.throttleSkipCount ?? 0);
 }
 
 /**
@@ -662,12 +2092,15 @@ export function getDetectionDiagnostics() {
  *   Falls back to '_default' for unrecognized names.
  */
 export function setDetectionStyle(styleName) {
-  _theme = THEME_MAP[styleName || 'normal'] || THEME_MAP._default;
+  _themeName = styleName || 'normal';
+  _theme = THEME_MAP[_themeName] || THEME_MAP._default;
+  _primaryColorCache.clear();
   // Resolve the plate fills once per style change. The callout painter reads
   // these strings directly, so the hot path never builds a colour.
   _platePaint = _theme.calloutPlate || THEME_MAP._default.calloutPlate;
   _platePaintSpace = _theme.calloutPlateSpace || _platePaint;
   _applySurfaceTheme();
+  setOverlayTheme(_themeName);
   // Host invalidation is frame-global, so one request repaints both lanes.
   _hostLane?.requestPaint();
 }
@@ -693,6 +2126,33 @@ function _syncSurfaceVisibility() {
 }
 
 /**
+ * Returns the active theme's key colors so other overlays (e.g. the tracked-target
+ * readout) can match the current visual mode (cyan/green/amber/white-hot).
+ * @returns {{label: string, line: string, dim: string, glow: string, labelBg: string}}
+ */
+export function getDetectionTheme() {
+  return {
+    label: _theme.label,
+    line: _theme.line,
+    dim: _theme.dim || _theme.label,
+    glow: _theme.glow,
+    labelBg: _theme.labelBg,
+  };
+}
+
+/**
+ * Normalizes a mode label string, resolving legacy aliases to current names.
+ * @param {string} label - Raw mode label (case-insensitive).
+ * @returns {string|null} Canonical mode label or null if unrecognized.
+ */
+function _normalizeModeLabel(label) {
+  const upper = String(label).toUpperCase();
+  if (LEGACY_MODE_ALIAS[upper]) return LEGACY_MODE_ALIAS[upper];
+  if (MODE_LABELS.includes(upper)) return upper;
+  return null;
+}
+
+/**
  * Applies the current mode to the registered host lane.
  */
 function _applyModeState() {
@@ -704,6 +2164,8 @@ function _applyModeState() {
     _surfaceOcclusion.clear();
     _surfaceSuppressedKeys.clear();
     _orbitalSuppressedKeys.clear();
+    _clearBoxStates();
+    _resetMotionState();
     _releaseKeptPaintState();
     _occlusionProbe.reset();
     _lastLabelSolveAt = 0;
@@ -731,7 +2193,20 @@ function _applyModeState() {
  */
 function _shouldPaintDetectionLane(frame) {
   if (_mode === MODE_OFF || _suspended) return false;
-  const layoutChanged = frame.layoutRevision !== _hostLayoutRevision;
+  let cameraMoved = false;
+  const vp = frame.viewProjectionMatrix;
+  if (_hasLastPaintedVP && vp) {
+    for (let i = 0; i < 16; i++) {
+      if (Math.abs(vp[i] - _lastPaintedVP[i]) > 1e-7) {
+        cameraMoved = true;
+        break;
+      }
+    }
+  }
+  const layoutChanged =
+    frame.layoutRevision !== _hostLayoutRevision ||
+    frame.cameraMoveEnd === true ||
+    cameraMoved;
   const nowMs = Number.isFinite(frame.timestamp) ? frame.timestamp : _nowMs();
   _frameCount++;
   if (isCyberSonarActive()) {
@@ -744,9 +2219,8 @@ function _shouldPaintDetectionLane(frame) {
     _clearCyberSonarRenderTimer();
     _lastCyberSonarPaintAt = Number.NEGATIVE_INFINITY;
   }
-  // A skip is a deferral, never a cancellation: without a render hold, the
-  // frame this declines may be the only one anybody asked for, so every skip
-  // requests a follow-up.
+  // A skip is a deferral, never a cancellation: every skipped paint requests
+  // the next frame.
   if (
     shouldSkipDetectionPaint({
       layoutChanged,
@@ -767,6 +2241,7 @@ function _shouldPaintDetectionLane(frame) {
 function _paintDetectionLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
   _ctx = frame.ctx;
+  _hostCanvas = frame.canvas;
   if (_hostSurface !== frame.surface) {
     _hostSurface = frame.surface;
     _applySurfaceTheme();
@@ -777,9 +2252,16 @@ function _paintDetectionLane(frame) {
     _labelSolveDirty = true;
   }
   const start = performance.now();
-  const result = _drawOverlay(frame);
+  const result = _drawOverlay(frame) || {
+    didSolve: false,
+    solveMs: 0,
+    fadingCount: 0,
+    animatingCount: 0,
+    animatingBoxCount: 0,
+    solvePending: false,
+  };
   _lastRenderMs = performance.now() - start;
-  _lastSolveMs = result.solveMs;
+  _lastSolveMs = result.solveMs || 0;
   _lastPaintMs = Math.max(0, _lastRenderMs - _lastSolveMs);
   const nowMs = Number.isFinite(frame.timestamp) ? frame.timestamp : _nowMs();
   if (isCyberSonarActive() && _lastDiagnostics?.visibleCount > 0) {
@@ -795,18 +2277,32 @@ function _paintDetectionLane(frame) {
     _lastDiagnostics.solveMs = _lastSolveMs;
     _lastDiagnostics.throttleSkipCount = _throttleSkipCount;
   }
-  // Detection holds no continuous render. Each bounded animation requests its own next
-  // frame until it ends (see `detectionRenderDemand.js`).
+  if (result.didSolve) {
+    _publishDiagnostics();
+  }
+  if (Number.isFinite(result.nextCooldownRetryAt)) {
+    _scheduleCooldownRetry(result.nextCooldownRetryAt, nowMs);
+  } else if (result.didSolve) {
+    _clearCooldownRetryTimer();
+  }
+  // Detection holds nothing, so a time-based animation has to ask for its own
+  // next frame. This chain is self-terminating BY CONSTRUCTION — every animation
+  // it covers ends (the enable fade closes, labels finish fading out) — which is
+  // exactly what makes it safe where the old blanket hold was not. On a parked
+  // scene with nothing animating it asks for nothing, and the governor stays
+  // idle. See `detectionRenderDemand.js`.
   if (
     detectionNeedsFollowUpFrame({
       active: _mode !== MODE_OFF && !_suspended,
-      // frame.timestamp, not a fresh clock read: a later sample ends demand
-      // before the final alpha paints.
+      // The frame's OWN timestamp, not a fresh sample — re-reading the clock here
+      // is what dropped the terminal frame of a fade (paint at 219 ms, policy at
+      // 220 ms, and the settled alpha never painted).
       nowMs,
       enabledAtMs: _enableTime,
       fadeMs: FADE_MS,
-      animatingLabelCount: result.animatingCount,
-      solvePending: result.solvePending,
+      animatingLabelCount: result.animatingCount || 0,
+      animatingBoxCount: result.animatingBoxCount || 0,
+      solvePending: result.solvePending === true,
     })
   ) {
     governorRequestRender('detection-animation');
@@ -820,8 +2316,104 @@ function _paintDetectionLane(frame) {
  * @returns {Array<Object>} Aggregated detectable objects across all layers.
  *   Each object is annotated with a `_layerId` property.
  */
-function _collectDetectableObjects() {
+const _nonSolveSeenIds = new Set();
+
+/**
+ * Compact O(B + L) non-solve object collector: for dense layers that expose
+ * `getDetectableObjectById` (flights, military, vessels), refreshes ONLY the
+ * active/fading box handles, live label identities, and tracked target instead
+ * of scanning 4,000–50,000 rows on every 60 fps non-solve frame.
+ */
+function _collectNonSolveDetectableObjects(renderIdentities) {
   const label = MODE_LABELS[_mode];
+  const objects = _collected;
+  objects.length = 0;
+  _cappedQuery.mode = label;
+  _uncappedQuery.mode = label;
+
+  for (let i = 0; i < _layers.length; i++) {
+    const layer = _layers[i];
+    if (layer._record && layer._record.enabled === false) continue;
+    const layerId = layer.id;
+    // Satellites keep full collection on non-solve frames too (usually <= 840)
+    // so every passing orbital satellite updates the 3D fly-over cutout buffer.
+    if (
+      layerId !== 'satellites' &&
+      typeof layer.getDetectableObjectById === 'function'
+    ) {
+      _nonSolveSeenIds.clear();
+      try {
+        if (typeof layer.getTrackedDetectableObject === 'function') {
+          const tracked = layer.getTrackedDetectableObject();
+          if (tracked && tracked.sourceId != null) {
+            tracked._layerId = layerId;
+            _nonSolveSeenIds.add(tracked.sourceId);
+            objects.push(tracked);
+          }
+        }
+        const bySource = _boxStatesByLayer.get(layerId);
+        if (bySource) {
+          for (const sourceId of bySource.keys()) {
+            if (_nonSolveSeenIds.has(sourceId)) continue;
+            const item = layer.getDetectableObjectById(sourceId);
+            if (item) {
+              item._layerId = layerId;
+              _nonSolveSeenIds.add(sourceId);
+              objects.push(item);
+            }
+          }
+        }
+        const renderSet = renderIdentities?.get(layerId);
+        if (renderSet) {
+          for (const sourceId of renderSet) {
+            if (_nonSolveSeenIds.has(sourceId)) continue;
+            const item = layer.getDetectableObjectById(sourceId);
+            if (item) {
+              item._layerId = layerId;
+              _nonSolveSeenIds.add(sourceId);
+              objects.push(item);
+            }
+          }
+        }
+        const extraSet = extraIdentities?.get(layerId);
+        if (extraSet) {
+          for (const sourceId of extraSet) {
+            if (_nonSolveSeenIds.has(sourceId)) continue;
+            const item = layer.getDetectableObjectById(sourceId);
+            if (item) {
+              item._layerId = layerId;
+              _nonSolveSeenIds.add(sourceId);
+              objects.push(item);
+            }
+          }
+        }
+      } catch {
+        // layer skipped
+      }
+      continue;
+    }
+    if (typeof layer.getDetectableObjects !== 'function') continue;
+    try {
+      const items = layer.getDetectableObjects(
+        UNCAPPED_CANDIDATE_LAYERS.has(layerId) ? _uncappedQuery : _cappedQuery,
+      );
+      if (items && items.length > 0) {
+        for (let j = 0; j < items.length; j++) {
+          const item = items[j];
+          item._layerId = layerId;
+          objects.push(item);
+        }
+      }
+    } catch {
+      // layer skipped
+    }
+  }
+  return objects;
+}
+
+function _collectDetectableObjects(allGlyphs = false) {
+  const label = MODE_LABELS[_mode];
+  _allGlyphQuery.mode = label;
   // One array and one options object per cap, refilled on every paint: the
   // layers hand back their own kept objects, so a paint's collection makes no
   // garbage of its own.
@@ -832,10 +2424,15 @@ function _collectDetectableObjects() {
 
   for (let i = 0; i < _layers.length; i++) {
     const layer = _layers[i];
+    if (layer._record && layer._record.enabled === false) continue;
     if (typeof layer.getDetectableObjects !== 'function') continue;
     try {
       const items = layer.getDetectableObjects(
-        UNCAPPED_CANDIDATE_LAYERS.has(layer.id) ? _uncappedQuery : _cappedQuery,
+        allGlyphs
+          ? _allGlyphQuery
+          : UNCAPPED_CANDIDATE_LAYERS.has(layer.id)
+            ? _uncappedQuery
+            : _cappedQuery,
       );
       if (items && items.length > 0) {
         const layerId = layer.id;
@@ -854,9 +2451,18 @@ function _collectDetectableObjects() {
 }
 
 /**
- * Draws CRT-style scanlines across the canvas at the theme's `scanline` opacity. The
- * scroll offset follows the frame clock (`scanlineOffsetPx`), so the pattern rests on a
- * parked scene without holding the render loop.
+ * Draws a CRT-style scanline overlay across the entire canvas.
+ *
+ * The scroll offset comes from the CLOCK, not from `_frameCount`. Those look
+ * identical while the scene is rendering — `SCANLINE_STEP_MS` is one 60 fps
+ * frame — but they differ in what they DEMAND. A frame counter only advances if
+ * something keeps rendering, so tying decorative texture to it meant detection
+ * had to hold the scene in continuous mode forever to keep its own shimmer
+ * alive. Off the clock, the pattern scrolls whenever the scene is rendering for
+ * any real reason and simply rests on a parked view. The lines are always
+ * painted; only the shimmer pauses.
+ *
+ * Opacity is controlled by the theme's scanline property.
  * @param {number} width - Canvas width in pixels.
  * @param {number} height - Canvas height in pixels.
  * @param {number} nowMs - Wall-clock time of this frame.
@@ -871,6 +2477,11 @@ function _drawScanlines(width, height, nowMs) {
   }
   _ctx.restore();
 }
+
+// Corner-bracket geometry (appendCornerBracket) and label composition
+// (composeLabel) now live in detectionDraw.js. _drawOverlay batches brackets by
+// tier color + radial-opacity band and draws labels as one background fill plus
+// two text passes, avoiding per-object strokes while preserving keyhole fading.
 
 /**
  * Draws the top-left status banner showing the current mode, visible/source counts,
@@ -895,130 +2506,36 @@ function _drawModeBanner(visibleCount, sampledCount) {
   _ctx.fillText(text, 18, 23);
 }
 
-/**
- * Draws a faint circular focus ring in the center of the viewport in sparse mode.
- * Objects outside this ring are culled during sparse selection.
- * @param {number} width - Canvas width in pixels.
- * @param {number} height - Canvas height in pixels.
- */
-function _drawSparseFocusRing(width, height) {
-  if (_mode !== MODE_SPARSE) return;
-  const cx = width * 0.5;
-  const cy = height * 0.5;
-  const r = Math.min(width, height) * SPARSE_ZONE_FRACTION;
-  _ctx.save();
-  _ctx.strokeStyle = _theme.glow;
-  _ctx.globalAlpha = 0.35;
-  _ctx.lineWidth = 1;
-  _ctx.beginPath();
-  _ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  _ctx.stroke();
-  _ctx.restore();
-}
-
 function _detectionKey(layerId, sourceId) {
   return `${layerId || 'unknown'}:${String(sourceId)}`;
 }
 
-function _semanticPriority(obj) {
-  if (obj.skipLabel) return 1000;
-  if (obj.tier === 'military') return 120;
-  if (obj.type === 'CAM') return 50;
-  if (obj.type === 'VEH') return 35;
-  if (obj.type === 'AIR') return 30;
-  if (obj.type === 'SAT') return 25;
-  if (obj.type === 'SEA') return 25;
-  return 10;
+// Most layers suppress a callout only when its selected card owns the contact.
+// Flights also suppress unnamed ground callouts and report tracking separately.
+function _isTracked(obj) {
+  return obj.skipLabel === true && obj.tracked !== false;
 }
 
-function _buildLabelPlacements(
-  sx,
-  sy,
-  halfW,
-  halfH,
-  card,
-  width,
-  height,
-  keyhole,
-  occlusionRects = [],
-) {
-  const gapX = 8;
-  const gapY = 12;
-  const margin = 4;
-  const raw = [
-    {
-      corner: 'NE',
-      cardX: sx + halfW + gapX,
-      cardY: sy - halfH - gapY - card.h,
-      leadFromX: sx + halfW,
-      leadFromY: sy - halfH,
-      leadToSide: 'SW',
-    },
-    {
-      corner: 'NW',
-      cardX: sx - halfW - gapX - card.w,
-      cardY: sy - halfH - gapY - card.h,
-      leadFromX: sx - halfW,
-      leadFromY: sy - halfH,
-      leadToSide: 'SE',
-    },
-    {
-      corner: 'SE',
-      cardX: sx + halfW + gapX,
-      cardY: sy + halfH + gapY,
-      leadFromX: sx + halfW,
-      leadFromY: sy + halfH,
-      leadToSide: 'NW',
-    },
-    {
-      corner: 'SW',
-      cardX: sx - halfW - gapX - card.w,
-      cardY: sy + halfH + gapY,
-      leadFromX: sx - halfW,
-      leadFromY: sy + halfH,
-      leadToSide: 'NE',
-    },
-  ];
-
-  const placements = [];
-  for (const placement of raw) {
-    const { cardX, cardY } = placement;
-    if (
-      cardX < margin ||
-      cardY < margin ||
-      cardX + card.w > width - margin ||
-      cardY + card.h > height - margin
-    ) {
-      continue;
-    }
-    const cardRect = { x: cardX, y: cardY, w: card.w, h: card.h };
-    if (rectIntersectsAny(cardRect, occlusionRects)) continue;
-    const leadToX = placement.leadToSide.endsWith('E') ? cardX + card.w : cardX;
-    const leadToY = placement.leadToSide.startsWith('S')
-      ? cardY + card.h
-      : cardY;
-    const centerX = cardX + card.w * 0.5;
-    const centerY = cardY + card.h * 0.5;
-    const radialAlpha = keyholeLabelAlphaFromGeometry(
-      centerX,
-      centerY,
-      keyhole,
-    );
-    if (radialAlpha <= 0) continue;
-    placements.push({
-      ...placement,
-      leadToX,
-      leadToY,
-      centerX,
-      centerY,
-      keyholeAlpha: radialAlpha,
-      rect: cardRect,
-      primaryX: cardX + card.primaryX,
-      microX: cardX + card.microX,
-      baseline: cardY + card.baseline,
-    });
+function _semanticPriority(obj, layerWeight = 1, isSpotlightMatched = false) {
+  const salience = Number.isFinite(obj.salience)
+    ? Math.max(0, Math.min(3, Math.floor(obj.salience)))
+    : 0;
+  if (
+    obj.tier === 'emergency' ||
+    (salience >= 3 &&
+      (obj.type === 'FIRE' ||
+        obj.type === 'QUAKE' ||
+        obj.type === 'LAUNCH' ||
+        obj.type === 'AQI'))
+  ) {
+    return 130;
   }
-  return placements;
+  if (isSpotlightMatched) return 125;
+  if (obj.tier === 'military') return 120;
+  const interest = Number.isFinite(obj.interest)
+    ? Math.max(0, Math.min(15, Math.floor(obj.interest)))
+    : 0;
+  return Math.round(20 + 15 * layerWeight) + 4 * salience + interest;
 }
 
 /**
@@ -1026,24 +2543,19 @@ function _buildLabelPlacements(
  * `_paintCalloutLane`. Nothing is painted here: the sensor lane owns the
  * screen-blended surface, and a dark plate cannot darken through `screen`.
  *
- * Row objects are created once and then only mutated, so a dense field costs
- * no allocation after the first frames that reach a given population.
+ * Each painted identity reuses its row through its exit fade and re-entry hold.
  * @param {Object} entry Arbiter render row.
  * @param {number} acquireFade Detection's activation fade.
- * @param {Object} keyhole Frame keyhole geometry.
  */
-function _stashCallout(entry, acquireFade, keyhole) {
+function _stashCallout(entry, acquireFade, paintedRect) {
   const { candidate, placement, temporalAlpha } = entry;
-  const radialAlpha = keyholeLabelAlphaFromGeometry(
-    placement.centerX,
-    placement.centerY,
-    keyhole,
-  );
-  const alpha =
-    acquireFade * temporalAlpha * radialAlpha * (candidate.sonarFactor ?? 1);
+  const alpha = acquireFade * temporalAlpha * (candidate.sonarFactor ?? 1);
   if (alpha <= 0.001) return;
 
-  let row = _calloutPool[_calloutCount];
+  const shiftX = paintedRect.x - placement.cardX;
+  const shiftY = paintedRect.y - placement.cardY;
+
+  let row = _paintedCallouts.get(candidate.key);
   if (!row) {
     row = {
       x: 0,
@@ -1060,85 +2572,355 @@ function _stashCallout(entry, acquireFade, keyhole) {
       plate: '',
       plateScale: 1,
       accent: '',
+      primaryColor: '',
+      emphasis: false,
+      deepSpaceSurface: false,
+      side: '',
+      glassWeight: 0,
       label: '',
       primary: '',
       micro: '',
       font: FONT,
       microFont: MICRO_FONT,
       alpha: 1,
+      stratum: STRATUM_SURFACE,
+      key: '',
+      layerId: '',
+      sourceId: null,
       cardSourceId: '',
       cardEntryId: '',
       paintAlpha: 1,
+      paintOrder: ++_calloutPaintOrder,
     };
-    _calloutPool[_calloutCount] = row;
+    _paintedCallouts.set(candidate.key, row);
   }
-  row.x = placement.cardX;
-  row.y = placement.cardY;
+  row.seenStamp = _paintFrameStamp;
+  row.anchorX = candidate.screenX;
+  row.anchorY = candidate.screenY;
+  _calloutPool[_calloutCount] = row;
+  row.x = placement.cardX + shiftX;
+  row.y = placement.cardY + shiftY;
   row.w = placement.rect.w;
   row.h = placement.rect.h;
-  row.primaryX = placement.primaryX;
-  row.microX = placement.microX;
-  row.baseline = placement.baseline;
+  row.primaryX = placement.primaryX + shiftX;
+  row.microX = placement.microX + shiftX;
+  row.baseline = placement.baseline + shiftY;
   row.leadFromX = placement.leadFromX;
   row.leadFromY = placement.leadFromY;
-  row.leadToX = placement.leadToX;
-  row.leadToY = placement.leadToY;
+  row.leadToX = placement.leadToX + shiftX;
+  row.leadToY = placement.leadToY + shiftY;
   // Satellites sit over the high-albedo lit Earth disc far more often than
   // aircraft do, so the space tier carries the heavier plate.
   row.plate = candidate.type === 'SAT' ? _platePaintSpace : _platePaint;
-  // Solved once per candidate, replayed on every frame between solves.
-  row.plateScale = candidate.plateScale ?? 1;
+  // Ground-resolution Glass Shelf: airy AR Shelf (0.90×) wide out -> crisp
+  // smoked Cockpit Glass (1.00× + hairline glass border) close-in.
+  row.plateScale =
+    (candidate.plateScale ?? 1) * (0.9 + 0.1 * _currentGlassWeight);
   row.accent = candidate.color;
+  row.primaryColor = _primaryColorFor(candidate.color);
+  row.emphasis = candidate.emphasis === true;
+  row.deepSpaceSurface =
+    candidate.type !== 'SAT' && candidate.spotlightMatch !== true;
+  row.side = placement.corner || '';
+  row.glassWeight = _currentGlassWeight;
   row.label = _theme.label;
   row.primary = candidate.primary;
   row.micro = candidate.hasMicro ? candidate.micro : '';
   row.font = FONT;
   row.microFont = MICRO_FONT;
-  row.alpha = alpha;
+  const spotCalloutDim =
+    isSpotlightActive() && hasLayerSpotlight(candidate.layerId) && !row.emphasis
+      ? 0.38
+      : 1;
+  row.alpha =
+    (candidate.micro === 'STALE' ? alpha * 0.6 : alpha) * spotCalloutDim;
+  row.stratum = _stratumFor(candidate.type, false, row.emphasis);
+  row.key = candidate.key || '';
+  row.layerId = candidate.layerId || '';
+  row.sourceId = candidate.sourceId ?? null;
   row.cardSourceId = candidate.cardSourceId;
   row.cardEntryId = candidate.cardEntryId;
+  // Record latest ambient callout rect so Native Selected Card can inherit the
+  // callout's exact side and smoothly morph from its rect on click.
+  const storeCalloutRect = (ck) => {
+    let rec = _lastCalloutRectByEntity.get(ck);
+    if (!rec) {
+      rec = { x: 0, y: 0, w: 0, h: 0, side: '' };
+      _lastCalloutRectByEntity.set(ck, rec);
+    }
+    rec.x = row.x;
+    rec.y = row.y;
+    rec.w = row.w;
+    rec.h = row.h;
+    rec.side = row.side;
+  };
+  if (candidate.layerId && candidate.sourceId != null) {
+    storeCalloutRect(_detectionKey(candidate.layerId, candidate.sourceId));
+  }
+  if (candidate.cardSourceId && candidate.cardEntryId) {
+    storeCalloutRect(
+      _detectionKey(candidate.cardSourceId, candidate.cardEntryId),
+    );
+  }
   _calloutCount++;
 }
 
+/** Paint a single band map of Light-Casing brackets. */
+function _paintBracketMap(ctx, map, coreWidth) {
+  for (const bands of map.values()) {
+    for (const entry of bands) {
+      if (entry) {
+        paintDetectionBracket(
+          ctx,
+          entry.path,
+          entry.color,
+          entry.alpha * _bracketPresentationAlpha,
+          coreWidth,
+        );
+      }
+    }
+  }
+}
+
+function calloutPaintAlpha(row, cardAlpha) {
+  const alpha =
+    row.alpha * Math.max(0, 1 - cardAlpha / CARD_ALPHA_HIDING_CALLOUT);
+  if (row.exitAt == null) {
+    if (alpha > 0.001) row.releaseRecorded = false;
+    else if (row.paintAlpha > 0.001) recordRelease(row.key, 'hidden-at-paint');
+  }
+  row.paintAlpha = alpha;
+  return alpha;
+}
+
+function appendBandedBracket(
+  map,
+  color,
+  alpha,
+  sx,
+  sy,
+  halfW,
+  halfH,
+  bracketShape,
+  steps = AMBIENT_BRACKET_ALPHA_STEPS,
+) {
+  const band = bracketAlphaBand(alpha, steps);
+  if (band === 0) return false;
+  let bands = map.get(color);
+  if (!bands) {
+    bands = _bandArrayPool.pop() || new Array(BRACKET_ALPHA_STEPS + 1);
+    map.set(color, bands);
+  }
+  let entry = bands[band];
+  if (!entry) {
+    entry = { color, alpha: band / steps, path: new Path2D() };
+    bands[band] = entry;
+  }
+  if (bracketShape === BRACKET_SHAPE_HALF) {
+    appendSnappedHalfBracket(entry.path, sx, sy, halfW, halfH);
+  } else {
+    appendTransitBracket(entry.path, sx, sy, halfW, halfH);
+  }
+  return true;
+}
+
+function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, orbital) {
+  appendBandedBracket(
+    orbital ? _ambientOrbitalPaths : _ambientBracketPaths,
+    color,
+    alpha,
+    x,
+    y,
+    hw,
+    hh,
+    shape,
+  );
+}
+
 /**
- * Replay this frame's callouts onto the shared normal-blend canvas.
+ * Call `each` with every region of the HUD and chrome the detection lanes keep
+ * clear of. The host caches HUD text and chrome bounds until layout changes.
+ * HUD text uses the padded box; frosted/solid chrome uses its painted surface
+ * box (inset from the 6 px occluder padding) so brackets and badges never
+ * bleed through translucent chrome while adjacent callouts stay intact.
+ */
+function forEachHudRegion(frame, each) {
+  const rects = frame.uiRects;
+  const fw = frame.width;
+  const fh = frame.height;
+  for (let i = 0; i < rects.length; i++) {
+    const rect = rects[i];
+    if (rect.hudText) {
+      each(rect.x, rect.y, rect.w, rect.h);
+      continue;
+    }
+    const x0 = rect.x <= 0 ? 0 : rect.x + 6;
+    const y0 = rect.y <= 0 ? 0 : rect.y + 6;
+    const x1 = rect.x + rect.w >= fw ? fw : rect.x + rect.w - 6;
+    const y1 = rect.y + rect.h >= fh ? fh : rect.y + rect.h - 6;
+    if (x1 > x0 && y1 > y0) each(x0, y0, x1 - x0, y1 - y0);
+  }
+}
+
+/**
+ * Keep what is drawn next off the HUD, on a canvas that already holds other
+ * marks (the sensor surface's scan lines). One full-canvas clip per region is
+ * slow to draw through, so a canvas holding only detection marks erases the
+ * regions afterwards instead (`eraseHudRegions`).
+ */
+function clipHudText(ctx, frame) {
+  // Intersect each inverse clip separately so overlapping HUD regions never
+  // reopen a hole.
+  forEachHudRegion(frame, (x, y, w, h) => {
+    ctx.beginPath();
+    ctx.rect(0, 0, frame.width, frame.height);
+    ctx.rect(x, y, w, h);
+    ctx.clip('evenodd');
+  });
+}
+
+/** Erase what this lane painted over the HUD, one fill per region. */
+function eraseHudRegions(ctx, frame) {
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000';
+  forEachHudRegion(frame, (x, y, w, h) => ctx.fillRect(x, y, w, h));
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/**
+ * Replay this frame's unified brackets and callouts onto the shared
+ * normal-blend canvas in strict back-to-front 3D Altitude Strata:
+ *   1. Sub-orbital (Surface / Sea / Air) brackets & callouts
+ *   2. Tight feathered radial `destination-out` aperture ONLY where a visible
+ *      WebGL orbital satellite crosses a painted sub-orbital callout — so
+ *      satellites physically fly OVER plane labels instead of disappearing
+ *      behind them
+ *   3. Orbital (Satellites) + Hero (Tracked / Emergency / Spotlight) brackets & callouts
  *
- * Runs as its own host lane so the plate composites normally instead of
- * through the sensor surface's `screen` blend. Registered in the same
- * 'detection' lane slot, so callouts keep their shipped z-position beneath
- * every ordinary overlay card and the tracked readout.
  * @param {Object} frame Host paint frame.
  */
 function _paintCalloutLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
   const ctx = frame.ctx;
   if (!ctx) return;
-  for (const bands of _transitBracketPaths.values()) {
-    for (const entry of bands) {
-      if (entry)
-        paintTransitBracket(
-          ctx,
-          entry.path,
-          entry.color,
-          entry.alpha * _transitBracketAlpha,
-        );
+
+  // Sort active callout rows back-to-front by altitude stratum (zero-alloc
+  // insertion sort over bounded `_calloutCount <= 140`).
+  for (let i = 1; i < _calloutCount; i++) {
+    const cur = _calloutPool[i];
+    const st = cur.stratum;
+    let j = i - 1;
+    while (j >= 0 && _calloutPool[j].stratum > st) {
+      _calloutPool[j + 1] = _calloutPool[j];
+      j--;
     }
+    _calloutPool[j + 1] = cur;
   }
+
+  // Pass 1: Sub-orbital brackets (Surface / Sea / Air) + Sub-orbital callouts.
+  _paintBracketMap(ctx, _ambientBracketPaths, 1.05);
+  for (const c of _bracketGroups.badges) {
+    ctx.globalAlpha = c.alpha * _bracketPresentationAlpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = FONT;
+    ctx.fillStyle =
+      c.count >= 30
+        ? 'rgba(8, 14, 22, 0.86)'
+        : c.count >= 10
+          ? 'rgba(8, 14, 22, 0.76)'
+          : 'rgba(8, 14, 22, 0.68)';
+    ctx.fillRect(c.x - c.hw + 1, c.y - c.hh + 1, c.hw * 2 - 2, c.hh * 2 - 2);
+    ctx.fillStyle = c.color;
+    ctx.fillText(c.text, c.x, c.y);
+  }
+  ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+  let splitIdx = _calloutCount;
+  let subOrbitalPainted = 0;
   for (let i = 0; i < _calloutCount; i++) {
     const row = _calloutPool[i];
-    // The callout would show through its contact's own card: fade it by the
-    // opacity that card paints with this frame.
+    if (row.stratum >= STRATUM_ORBITAL) {
+      splitIdx = i;
+      break;
+    }
     const cardAlpha =
       row.cardEntryId === ''
         ? 0
         : getQueuedOverlayEntryAlpha(row.cardSourceId, row.cardEntryId);
-    row.paintAlpha =
-      row.alpha * Math.max(0, 1 - cardAlpha / CARD_ALPHA_HIDING_CALLOUT);
+    const paintAlpha = calloutPaintAlpha(row, cardAlpha);
+    if (paintAlpha > 0.001) {
+      paintDetectionCallout(ctx, row, paintAlpha);
+      subOrbitalPainted++;
+    }
+  }
+
+  // Pass 2: 3D Orbital Fly-Over Aperture — punch a tight feathered radial window
+  // in the sub-orbital 2D canvas strictly where a visible WebGL satellite glides
+  // over a painted sub-orbital callout, so satellites always fly OVER plane tags
+  // without dimming the entire callout text.
+  if (
+    subOrbitalPainted > 0 &&
+    _orbitalScreenCount > 0 &&
+    typeof ctx.createRadialGradient === 'function'
+  ) {
+    let saved = false;
+    for (let s = 0; s < _orbitalScreenCount; s++) {
+      const ox = _orbitalScreenX[s];
+      const oy = _orbitalScreenY[s];
+      const r = _orbitalScreenR[s];
+      const outerR = r + 4.5;
+      let hitsPlate = false;
+      for (let i = 0; i < splitIdx; i++) {
+        const row = _calloutPool[i];
+        if (row.paintAlpha <= 0.001) continue;
+        if (
+          ox >= row.x - outerR &&
+          ox <= row.x + row.w + outerR &&
+          oy >= row.y - outerR &&
+          oy <= row.y + row.h + outerR
+        ) {
+          hitsPlate = true;
+          break;
+        }
+      }
+      if (!hitsPlate) continue;
+      if (!saved) {
+        ctx.save?.();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.globalAlpha = 1;
+        saved = true;
+      }
+      const grad = ctx.createRadialGradient(ox, oy, r + 1.4, ox, oy, outerR);
+      grad.addColorStop(0, 'rgba(0,0,0,1)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(ox, oy, outerR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (saved) ctx.restore?.();
+  }
+
+  // Pass 3: Orbital + Hero brackets & callouts cleanly ON TOP.
+  _paintBracketMap(ctx, _ambientOrbitalPaths, 1.05);
+  _paintBracketMap(ctx, _protectedBracketPaths, 1.3);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  for (let i = splitIdx; i < _calloutCount; i++) {
+    const row = _calloutPool[i];
+    const cardAlpha =
+      row.cardEntryId === ''
+        ? 0
+        : getQueuedOverlayEntryAlpha(row.cardSourceId, row.cardEntryId);
+    calloutPaintAlpha(row, cardAlpha);
     if (row.paintAlpha > 0.001) paintDetectionCallout(ctx, row, row.paintAlpha);
   }
-  ctx.globalAlpha = 1;
+  // This lane paints first on the shared canvas, cleared just before it, so
+  // only its own brackets and callouts lie under the HUD yet.
+  eraseHudRegions(ctx, frame);
 }
 
 /**
@@ -1176,127 +2958,1502 @@ function _stampCohortHash(obj, layerId, sourceId) {
   obj._cohortHashSource = sourceId;
 }
 
-/** Materialize one bounded rich-callout candidate for the existing arbiter. */
-function _materializeCandidate(
-  obj,
+/** Area of a centered keyhole disc clipped to the W×H viewport (px²). */
+function _clippedDiscArea(width, height, radius) {
+  if (!(radius > 0)) return Math.max(1, width * height);
+  let area = Math.PI * radius * radius;
+  const hh = height * 0.5;
+  const hw = width * 0.5;
+  if (radius > hh) {
+    const theta = 2 * Math.acos(hh / radius);
+    area -= radius * radius * (theta - Math.sin(theta));
+  }
+  if (radius > hw) {
+    const theta = 2 * Math.acos(hw / radius);
+    area -= radius * radius * (theta - Math.sin(theta));
+  }
+  return Math.max(1, Math.min(width * height, area));
+}
+
+/**
+ * Update camera motion state from screen flow (px/s) using two projections of
+ * the previous ground point plus a zoom term, smoothed by a 120 ms EMA.
+ * Zero allocations. Returns `{ isSettle: boolean }`.
+ */
+function _updateCameraMotion(frame, now, altitude, width, height) {
+  _didCameraCut = false;
+  const camPos = frame.cameraPosition;
+  const vp = frame.viewProjectionMatrix;
+  if (!camPos || !vp) return false;
+
+  const prevState = _motionState;
+  if (!_hasPrevCamera) {
+    for (let i = 0; i < 16; i++) _prevVP[i] = vp[i];
+    _prevCamX = camPos.x;
+    _prevCamY = camPos.y;
+    _prevCamZ = camPos.z;
+    _prevHeight = altitude;
+    _prevMotionTs = now;
+    _hasPrevCamera = true;
+    _flowEma = 0;
+    _motionState = 'REST';
+    _lowFlowSince = Number.NEGATIVE_INFINITY;
+    return false;
+  }
+
+  const dtMs = now - _prevMotionTs;
+  if (dtMs > 0) {
+    // Detect single-frame camera teleports / scene cuts (e.g. Cockpit Next hop
+    // or instant location jump): treat as a fresh settled frame rather than
+    // locking the EMA in FAST.
+    const jumpDx = camPos.x - _prevCamX;
+    const jumpDy = camPos.y - _prevCamY;
+    const jumpDz = camPos.z - _prevCamZ;
+    const camJumpM = Math.sqrt(
+      jumpDx * jumpDx + jumpDy * jumpDy + jumpDz * jumpDz,
+    );
+    const teleportThresholdM = Math.max(5_000, Math.max(0, _prevHeight) * 1.5);
+    if (camJumpM > teleportThresholdM) {
+      _didCameraCut = true;
+      _flowEma = 0;
+      _motionState = 'REST';
+      _lowFlowSince = Number.NEGATIVE_INFINITY;
+      _labelSolveDirty = true;
+      for (let i = 0; i < 16; i++) _prevVP[i] = vp[i];
+      _prevCamX = camPos.x;
+      _prevCamY = camPos.y;
+      _prevCamZ = camPos.z;
+      _prevHeight = altitude;
+      _prevMotionTs = now;
+      return prevState === 'MOVING' || prevState === 'FAST';
+    }
+
+    // Ground point beneath the previous frame's camera position, plus an
+    // off-center tangent point so top-down heading rotation also registers
+    // real screen velocity. Only sample reference points that actually
+    // projected near/inside the previous viewport (avoids w->0 explosions when
+    // pitched forward toward the horizon in Cockpit / Bridge / oblique views).
+    const r = Math.sqrt(
+      _prevCamX * _prevCamX + _prevCamY * _prevCamY + _prevCamZ * _prevCamZ,
+    );
+    const maxPanPx = Math.hypot(width, height) * 2;
+    const minVisX = -width * 0.25;
+    const maxVisX = width * 1.25;
+    const minVisY = -height * 0.25;
+    const maxVisY = height * 1.25;
+    let panPx = 0;
+    let dx = 0;
+    let dy = 0;
+    let nadirVisible = false;
+    if (r > 1) {
+      const surfaceR = Math.max(1, r - Math.max(0, _prevHeight));
+      const scale = surfaceR / r;
+      const gx = _prevCamX * scale;
+      const gy = _prevCamY * scale;
+      const gz = _prevCamZ * scale;
+
+      const w0 =
+        _prevVP[3] * gx + _prevVP[7] * gy + _prevVP[11] * gz + _prevVP[15];
+      const w1 = vp[3] * gx + vp[7] * gy + vp[11] * gz + vp[15];
+      if (w0 > 1e-3 && w1 > 1e-3) {
+        const inv0 = 1 / w0;
+        const sx0 =
+          ((_prevVP[0] * gx + _prevVP[4] * gy + _prevVP[8] * gz + _prevVP[12]) *
+            inv0 *
+            0.5 +
+            0.5) *
+          width;
+        const sy0 =
+          (0.5 -
+            (_prevVP[1] * gx +
+              _prevVP[5] * gy +
+              _prevVP[9] * gz +
+              _prevVP[13]) *
+              inv0 *
+              0.5) *
+          height;
+        if (
+          sx0 >= minVisX &&
+          sx0 <= maxVisX &&
+          sy0 >= minVisY &&
+          sy0 <= maxVisY
+        ) {
+          nadirVisible = true;
+          const inv1 = 1 / w1;
+          const sx1 =
+            ((vp[0] * gx + vp[4] * gy + vp[8] * gz + vp[12]) * inv1 * 0.5 +
+              0.5) *
+            width;
+          const sy1 =
+            (0.5 -
+              (vp[1] * gx + vp[5] * gy + vp[9] * gz + vp[13]) * inv1 * 0.5) *
+            height;
+          dx = sx1 - sx0;
+          dy = sy1 - sy0;
+          panPx = Math.min(maxPanPx, Math.sqrt(dx * dx + dy * dy));
+        }
+      }
+
+      // Off-center reference point along a unit tangent perpendicular to nadir.
+      const ux = _prevCamX / r;
+      const uy = _prevCamY / r;
+      const uz = _prevCamZ / r;
+      let tx;
+      let ty;
+      let tz;
+      if (Math.abs(uz) < 0.9) {
+        tx = uy;
+        ty = -ux;
+        tz = 0;
+      } else {
+        tx = 0;
+        ty = uz;
+        tz = -uy;
+      }
+      const tLen = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      if (tLen > 1e-6) {
+        const offsetM = Math.min(
+          surfaceR * 0.5,
+          Math.max(10, _prevHeight * 0.35),
+        );
+        const invT = offsetM / tLen;
+        const px2 = gx + tx * invT;
+        const py2 = gy + ty * invT;
+        const pz2 = gz + tz * invT;
+        const pw0 =
+          _prevVP[3] * px2 + _prevVP[7] * py2 + _prevVP[11] * pz2 + _prevVP[15];
+        const pw1 = vp[3] * px2 + vp[7] * py2 + vp[11] * pz2 + vp[15];
+        if (pw0 > 1e-3 && pw1 > 1e-3) {
+          const pinv0 = 1 / pw0;
+          const psx0 =
+            ((_prevVP[0] * px2 +
+              _prevVP[4] * py2 +
+              _prevVP[8] * pz2 +
+              _prevVP[12]) *
+              pinv0 *
+              0.5 +
+              0.5) *
+            width;
+          const psy0 =
+            (0.5 -
+              (_prevVP[1] * px2 +
+                _prevVP[5] * py2 +
+                _prevVP[9] * pz2 +
+                _prevVP[13]) *
+                pinv0 *
+                0.5) *
+            height;
+          if (
+            psx0 >= minVisX &&
+            psx0 <= maxVisX &&
+            psy0 >= minVisY &&
+            psy0 <= maxVisY
+          ) {
+            const pinv1 = 1 / pw1;
+            const psx1 =
+              ((vp[0] * px2 + vp[4] * py2 + vp[8] * pz2 + vp[12]) *
+                pinv1 *
+                0.5 +
+                0.5) *
+              width;
+            const psy1 =
+              (0.5 -
+                (vp[1] * px2 + vp[5] * py2 + vp[9] * pz2 + vp[13]) *
+                  pinv1 *
+                  0.5) *
+              height;
+            const pdx = psx1 - psx0;
+            const pdy = psy1 - psy0;
+            const periphPx = Math.min(
+              maxPanPx,
+              Math.sqrt(pdx * pdx + pdy * pdy),
+            );
+            if (periphPx > panPx) {
+              panPx = periphPx;
+              if (Math.hypot(dx, dy) <= 0.5) {
+                dx = pdx;
+                dy = pdy;
+              }
+            }
+          }
+        }
+      }
+
+      // Forward look-ray fallback for horizon / Cockpit / Bridge / oblique views
+      // where nadir sits outside the viewport: row 3 of a perspective VP matrix
+      // gives the camera's forward axis, so a point ahead along that ray tracks
+      // real angular look speed without false ground-parallax spikes.
+      if (!nadirVisible) {
+        const fxRaw = _prevVP[3];
+        const fyRaw = _prevVP[7];
+        const fzRaw = _prevVP[11];
+        const fLen = Math.sqrt(fxRaw * fxRaw + fyRaw * fyRaw + fzRaw * fzRaw);
+        if (fLen > 1e-6) {
+          const fx = fxRaw / fLen;
+          const fy = fyRaw / fLen;
+          const fz = fzRaw / fLen;
+          const downDot = -(fx * ux + fy * uy + fz * uz);
+          const lookDistM =
+            downDot > 0.2
+              ? Math.min(
+                  surfaceR * 0.5,
+                  Math.max(100, Math.max(0, _prevHeight) / downDot),
+                )
+              : Math.max(Math.max(0, _prevHeight) * 2, 25_000);
+          const lx = _prevCamX + fx * lookDistM;
+          const ly = _prevCamY + fy * lookDistM;
+          const lz = _prevCamZ + fz * lookDistM;
+          const lw0 =
+            _prevVP[3] * lx + _prevVP[7] * ly + _prevVP[11] * lz + _prevVP[15];
+          const lw1 = vp[3] * lx + vp[7] * ly + vp[11] * lz + vp[15];
+          if (lw0 > 1e-3 && lw1 > 1e-3) {
+            const linv0 = 1 / lw0;
+            const lsx0 =
+              ((_prevVP[0] * lx +
+                _prevVP[4] * ly +
+                _prevVP[8] * lz +
+                _prevVP[12]) *
+                linv0 *
+                0.5 +
+                0.5) *
+              width;
+            const lsy0 =
+              (0.5 -
+                (_prevVP[1] * lx +
+                  _prevVP[5] * ly +
+                  _prevVP[9] * lz +
+                  _prevVP[13]) *
+                  linv0 *
+                  0.5) *
+              height;
+            const linv1 = 1 / lw1;
+            const lsx1 =
+              ((vp[0] * lx + vp[4] * ly + vp[8] * lz + vp[12]) * linv1 * 0.5 +
+                0.5) *
+              width;
+            const lsy1 =
+              (0.5 -
+                (vp[1] * lx + vp[5] * ly + vp[9] * lz + vp[13]) * linv1 * 0.5) *
+              height;
+            const ldx = lsx1 - lsx0;
+            const ldy = lsy1 - lsy0;
+            const lookPx = Math.min(maxPanPx, Math.sqrt(ldx * ldx + ldy * ldy));
+            if (lookPx > panPx) {
+              panPx = lookPx;
+              dx = ldx;
+              dy = ldy;
+            }
+          }
+        }
+      }
+    }
+    const altDeltaFrac =
+      _prevHeight > 0 && altitude > 0
+        ? Math.abs(_prevHeight / altitude - 1)
+        : 0;
+    const zoomPx =
+      altDeltaFrac > 0
+        ? Math.min(height * 3, altDeltaFrac * (height * 0.22))
+        : 0;
+    const vInst = ((panPx + zoomPx) * 1000) / dtMs;
+    _isZooming =
+      zoomPx > 1.5 && (zoomPx >= panPx * 0.4 || altDeltaFrac > 0.015);
+    const alpha = 1 - Math.exp(-dtMs / MOTION_EMA_TAU_MS);
+    _flowEma = _flowEma + alpha * (vInst - _flowEma);
+    if (panPx > 0.5) {
+      // Incoming side is opposite screen drift of ground points.
+      const dirLen = Math.sqrt(dx * dx + dy * dy);
+      if (dirLen > 0.5) {
+        _flowDirX = -dx / dirLen;
+        _flowDirY = -dy / dirLen;
+      }
+    }
+
+    if (frame.cameraMoveEnd !== true) {
+      if (_motionState === 'FAST') {
+        if (_flowEma < MOTION_FAST_EXIT_PX_S) {
+          if (_flowEma < MOTION_MOVING_EXIT_PX_S) {
+            if (!Number.isFinite(_lowFlowSince)) _lowFlowSince = now;
+            if (now - _lowFlowSince >= MOTION_REST_SETTLE_MS) {
+              _motionState = 'REST';
+              _isZooming = false;
+              _lowFlowSince = Number.NEGATIVE_INFINITY;
+            } else {
+              _motionState = 'MOVING';
+            }
+          } else {
+            _motionState = 'MOVING';
+            _lowFlowSince = Number.NEGATIVE_INFINITY;
+          }
+        }
+      } else if (_flowEma >= MOTION_FAST_ENTER_PX_S) {
+        _motionState = 'FAST';
+        _lowFlowSince = Number.NEGATIVE_INFINITY;
+      } else if (_flowEma >= MOTION_MOVING_ENTER_PX_S) {
+        _motionState = 'MOVING';
+        _lowFlowSince = Number.NEGATIVE_INFINITY;
+      } else if (_motionState === 'MOVING') {
+        if (_flowEma < MOTION_MOVING_EXIT_PX_S) {
+          if (!Number.isFinite(_lowFlowSince)) _lowFlowSince = now;
+          if (now - _lowFlowSince >= MOTION_REST_SETTLE_MS) {
+            _motionState = 'REST';
+            _isZooming = false;
+            _lowFlowSince = Number.NEGATIVE_INFINITY;
+          }
+        } else {
+          _lowFlowSince = Number.NEGATIVE_INFINITY;
+        }
+      }
+    }
+
+    for (let i = 0; i < 16; i++) _prevVP[i] = vp[i];
+    _prevCamX = camPos.x;
+    _prevCamY = camPos.y;
+    _prevCamZ = camPos.z;
+    _prevHeight = altitude;
+    _prevMotionTs = now;
+  }
+
+  if (frame.cameraMoveEnd === true) {
+    _flowEma = 0;
+    _isZooming = false;
+    _motionState = 'REST';
+    _lowFlowSince = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < 16; i++) _prevVP[i] = vp[i];
+    _prevCamX = camPos.x;
+    _prevCamY = camPos.y;
+    _prevCamZ = camPos.z;
+    _prevHeight = altitude;
+    _prevMotionTs = now;
+  }
+
+  return (
+    (prevState === 'MOVING' || prevState === 'FAST') && _motionState === 'REST'
+  );
+}
+
+const _glyphEcho = { band: 0, spreadPx: 0 };
+const _glyphScreen = { x: 0, y: 0 };
+
+function _projectGlyph(obj, allGlyphs, vp, width, height) {
+  if (allGlyphs && obj.cardEntryId) {
+    const screen = getOverlayProjectedAnchor(
+      obj.cardSourceId,
+      obj.cardEntryId,
+      obj.position,
+    );
+    if (screen) return screen;
+  }
+  // For a GPU-only glyph the layer supplies its drawn world anchor. Project
+  // it once and feed the same CSS point to both the path and text placement.
+  const { x, y, z } = obj.position;
+  const w = vp[3] * x + vp[7] * y + vp[11] * z + vp[15];
+  if (w <= 0) return null;
+  const invW = 1 / w;
+  _glyphScreen.x =
+    ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) * invW * 0.5 + 0.5) * width;
+  _glyphScreen.y =
+    (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) * invW * 0.5) * height;
+  return _glyphScreen;
+}
+
+function _bracketShapeFor(obj) {
+  if (obj.tier?.startsWith('transit_') === true) return BRACKET_SHAPE_TRANSIT;
+  const type = obj.type;
+  if (type === 'CAM' || type === 'ALPR' || type === 'BIKE' || type === 'SITE') {
+    return BRACKET_SHAPE_HALF;
+  }
+  return BRACKET_SHAPE_CORNER;
+}
+
+/**
+ * Unlabeled (T2) brackets now share the exact same icon-hugging extents as
+ * labeled (T1) brackets (differentiated cleanly by alpha only) — eliminating
+ * both the unlabeled SEA 18×12 bloat and the 1-frame size pop on label enter/exit.
+ */
+function _t2HalfW(_type, baseW, _bracketShape) {
+  return baseW;
+}
+
+function _t2HalfH(_type, baseH, _bracketShape) {
+  return baseH;
+}
+
+/** Compute icon-hugging base half-extents (renderer-owned footprints win for every type). */
+function _baseHalfExtents(obj, camPos, isProtected, out) {
+  const type = obj.type;
+  // 1. Any layer supplying its exact GPU-matched drawn icon footprint wins!
+  if (obj.bracketHalfWidth > 0 && obj.bracketHalfHeight > 0) {
+    if (type === 'AIR' || type === 'SEA') {
+      out.halfW = obj.bracketHalfWidth;
+      out.halfH = obj.bracketHalfHeight;
+      return;
+    }
+    const pad = isProtected ? 3 : 0;
+    const minH = type === 'SAT' ? (isProtected ? 11 : 8) : 6;
+    out.halfW = Math.max(minH, obj.bracketHalfWidth + pad);
+    out.halfH = Math.max(minH, obj.bracketHalfHeight + pad);
+    return;
+  }
+  if (type === 'AIR') {
+    // Tightened fallback when a flight source omits bracketHalfWidth: uses the
+    // actual nonlinear 1.7 -> 0.5 airliner class curve instead of legacy 3.0x.
+    const dx = camPos.x - obj.position.x;
+    const dy = camPos.y - obj.position.y;
+    const dz = camPos.z - obj.position.z;
+    const s = iconNearFarScale(
+      AIR_FALLBACK_CURVE,
+      Math.sqrt(dx * dx + dy * dy + dz * dz),
+    );
+    const half = _clamp(
+      Math.ceil(20 * s * 0.46) + (isProtected ? 5 : 2),
+      6,
+      36,
+    );
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'SAT') {
+    // Comfortable optical breathing room around small orbital satellite dots.
+    const half = isProtected ? 11 : 8;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'FIRE') {
+    const base = _clamp(
+      6 + 2.5 * Math.log10(1 + Math.max(0, Number(obj.frp) || 0)),
+      6,
+      18,
+    );
+    const half = isProtected ? base + 3 : base;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'QUAKE') {
+    const base = _clamp(
+      6 + 2.5 * Math.max(0, (Number(obj.magnitude) || 3) - 3),
+      6,
+      18,
+    );
+    const half = isProtected ? base + 3 : base;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'LAUNCH') {
+    const half = isProtected ? 15 : 12;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (
+    type === 'AQI' ||
+    type === 'CAM' ||
+    type === 'ALPR' ||
+    type === 'BIKE'
+  ) {
+    const half = isProtected ? 10 : 7;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (type === 'SITE') {
+    const half = isProtected ? 13 : 10;
+    out.halfW = half;
+    out.halfH = half;
+  } else if (isProtected) {
+    out.halfW = 14;
+    out.halfH = 12;
+  } else {
+    out.halfW = 11;
+    out.halfH = 7;
+  }
+}
+const _extentScratch = { halfW: 11, halfH: 7 };
+const _lostBoxPosition = { x: 0, y: 0, z: 0 };
+
+// At orbital scale, acquire a bracket only when its anchor clears the limb by
+// one radial metre. Once visible it stays so until the renderer culls the anchor.
+const HORIZON_ENTRY_MARGIN_M = 1;
+const _horizonEntryPoint = { x: 0, y: 0, z: 0 };
+
+function _aboveDetectionHorizon(occluder, position, state, obj) {
+  if (!occluder.isPointVisible(position)) return false;
+  if (
+    obj?.type === 'SAT' ||
+    (_currentViewRegime !== 'globe' && _currentViewRegime !== 'continental')
+  )
+    return true;
+  const previous = _paintFrameStamp - 1;
+  if (
+    state?.paintedStamp === previous ||
+    obj?._protectedPaintStamp === previous
+  )
+    return true;
+  const { x, y, z } = position;
+  const scale = 1 - HORIZON_ENTRY_MARGIN_M / Math.sqrt(x * x + y * y + z * z);
+  _horizonEntryPoint.x = x * scale;
+  _horizonEntryPoint.y = y * scale;
+  _horizonEntryPoint.z = z * scale;
+  return occluder.isPointVisible(_horizonEntryPoint);
+}
+
+function _contactAboveHorizon(occluder, obj, state) {
+  if (_aboveDetectionHorizon(occluder, obj.position, state, obj)) return true;
+  // This contact supplied a current position. Replaying its old visible
+  // position as a missing contact would flash a bracket through the limb.
+  if (state) {
+    const key = _detectionKeyForObj(obj, state.layerId, state.sourceId);
+    markRelease(key, 'edge', 'horizon');
+    _labelArbiter.remove(key);
+    _retireBoxState(state);
+  }
+  return false;
+}
+
+// Translate a sliding or fading plate to the nearest edge of each blocker. The caller
+// validates the final rectangle against all blockers, including higher lanes.
+function _clearCalloutRect(rect, ui, plates, count) {
+  for (let i = 0; i < ui.length + count; i++) {
+    const other = i < ui.length ? ui[i] : plates[i - ui.length];
+    const left = rect.x + rect.w - other.x;
+    const right = other.x + other.w - rect.x;
+    const up = rect.y + rect.h - other.y;
+    const down = other.y + other.h - rect.y;
+    const shift = Math.min(left, right, up, down);
+    if (shift <= 0) continue;
+    if (shift === left) rect.x = other.x - rect.w;
+    else if (shift === right) rect.x = other.x + other.w;
+    else if (shift === up) rect.y = other.y - rect.h;
+    else rect.y = other.y + other.h;
+  }
+}
+
+// Both sweeps retire a contact crossing panel chrome through the same lost-box
+// fade. Keep its world position current so the exit stays attached to the glyph.
+function _anchorBehindUi(x, y, rects, state, position) {
+  for (const r of rects) {
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+      if (state) {
+        state.lastX = position.x;
+        state.lastY = position.y;
+        state.lastZ = position.z;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Compare two sweep indices for box challenger ranking (pan-direction invariant). */
+function _compareSweepChallengers(a, b) {
+  const prioDelta = _sweepPriority[b] - _sweepPriority[a];
+  if (prioDelta !== 0) return prioDelta;
+  const bandDelta = _sweepBand[b] - _sweepBand[a];
+  if (bandDelta !== 0) return bandDelta;
+  const ringDelta = _sweepZoomRing[a] - _sweepZoomRing[b];
+  if (ringDelta) return ringDelta;
+  const hashA = _sweepHash[a];
+  const hashB = _sweepHash[b];
+  if (hashA !== hashB) return hashA < hashB ? -1 : 1;
+  return a - b;
+}
+
+/** Zero-allocation in-place introsort/quicksort over an Int32Array cell list. */
+const _sortStackL = new Int32Array(64);
+const _sortStackR = new Int32Array(64);
+function _sortLayerUsedCells(usedCells, cellWinner, count) {
+  if (count <= 1) return;
+  let sp = 0;
+  _sortStackL[sp] = 0;
+  _sortStackR[sp] = count - 1;
+  sp++;
+  while (sp > 0) {
+    sp--;
+    let lo = _sortStackL[sp];
+    let hi = _sortStackR[sp];
+    if (hi - lo <= 16) {
+      for (let i = lo + 1; i <= hi; i++) {
+        const cell = usedCells[i];
+        const idx = cellWinner[cell];
+        let j = i - 1;
+        while (
+          j >= lo &&
+          _compareSweepChallengers(cellWinner[usedCells[j]], idx) > 0
+        ) {
+          usedCells[j + 1] = usedCells[j];
+          j--;
+        }
+        usedCells[j + 1] = cell;
+      }
+      continue;
+    }
+    const mid = (lo + hi) >> 1;
+    const pivotIdx = cellWinner[usedCells[mid]];
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (_compareSweepChallengers(cellWinner[usedCells[i]], pivotIdx) < 0)
+        i++;
+      while (_compareSweepChallengers(cellWinner[usedCells[j]], pivotIdx) > 0)
+        j--;
+      if (i <= j) {
+        const tmp = usedCells[i];
+        usedCells[i] = usedCells[j];
+        usedCells[j] = tmp;
+        i++;
+        j--;
+      }
+    }
+    if (lo < j) {
+      _sortStackL[sp] = lo;
+      _sortStackR[sp] = j;
+      sp++;
+    }
+    if (i < hi) {
+      _sortStackL[sp] = i;
+      _sortStackR[sp] = hi;
+      sp++;
+    }
+  }
+}
+
+/** Zero-allocation in-place quicksort over sweep indices by challenger rank. */
+function _sortInt32BySweepRank(arr, count) {
+  if (count <= 1) return;
+  let sp = 0;
+  _sortStackL[sp] = 0;
+  _sortStackR[sp] = count - 1;
+  sp++;
+  while (sp > 0) {
+    sp--;
+    const lo = _sortStackL[sp];
+    const hi = _sortStackR[sp];
+    if (hi - lo <= 16) {
+      for (let i = lo + 1; i <= hi; i++) {
+        const idx = arr[i];
+        let j = i - 1;
+        while (j >= lo && _compareSweepChallengers(arr[j], idx) > 0) {
+          arr[j + 1] = arr[j];
+          j--;
+        }
+        arr[j + 1] = idx;
+      }
+      continue;
+    }
+    const mid = (lo + hi) >> 1;
+    const pivotIdx = arr[mid];
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (_compareSweepChallengers(arr[i], pivotIdx) < 0) i++;
+      while (_compareSweepChallengers(arr[j], pivotIdx) > 0) j--;
+      if (i <= j) {
+        const tmp = arr[i];
+        arr[i] = arr[j];
+        arr[j] = tmp;
+        i++;
+        j--;
+      }
+    }
+    if (lo < j) {
+      _sortStackL[sp] = lo;
+      _sortStackR[sp] = j;
+      sp++;
+    }
+    if (i < hi) {
+      _sortStackL[sp] = i;
+      _sortStackR[sp] = hi;
+      sp++;
+    }
+  }
+}
+
+/** Sort box incumbents in-place: live-label first, then pinned, priority, band, hash. */
+function _sortBoxIncumbents(incumbents, count, now, renderIdentities) {
+  if (count <= 1) return;
+  if (_incumbentKeyFlags.length < _sweepX.length) {
+    _incumbentKeyFlags = new Uint8Array(_sweepX.length);
+  }
+  let cachedL = -1;
+  let cachedRenderSet = null;
+  for (let i = 0; i < count; i++) {
+    const idx = incumbents[i];
+    const l = _sweepLayerIdx[idx];
+    if (l !== cachedL) {
+      cachedL = l;
+      cachedRenderSet = renderIdentities.get(_boxLayerIds[l]) || null;
+    }
+    const lbl =
+      cachedRenderSet !== null && cachedRenderSet.has(_sweepSourceId[idx])
+        ? 2
+        : 0;
+    const st = _sweepBoxState[idx];
+    const pin = st && now - st.selectedAt < BOX_MIN_LIFETIME_MS ? 1 : 0;
+    _incumbentKeyFlags[idx] = lbl | pin;
+  }
+  const cmpInc = (a, b) => {
+    const fDelta = _incumbentKeyFlags[b] - _incumbentKeyFlags[a];
+    if (fDelta !== 0) return fDelta;
+    const pDelta = _sweepPriority[b] - _sweepPriority[a];
+    if (pDelta !== 0) return pDelta;
+    const bDelta = _sweepBand[b] - _sweepBand[a];
+    if (bDelta !== 0) return bDelta;
+    const ha = _sweepHash[a];
+    const hb = _sweepHash[b];
+    if (ha !== hb) return ha < hb ? -1 : 1;
+    return a - b;
+  };
+  let sp = 0;
+  _sortStackL[sp] = 0;
+  _sortStackR[sp] = count - 1;
+  sp++;
+  while (sp > 0) {
+    sp--;
+    const lo = _sortStackL[sp];
+    const hi = _sortStackR[sp];
+    if (hi - lo <= 16) {
+      for (let i = lo + 1; i <= hi; i++) {
+        const idx = incumbents[i];
+        let j = i - 1;
+        while (j >= lo && cmpInc(incumbents[j], idx) > 0) {
+          incumbents[j + 1] = incumbents[j];
+          j--;
+        }
+        incumbents[j + 1] = idx;
+      }
+      continue;
+    }
+    const mid = (lo + hi) >> 1;
+    const pivotIdx = incumbents[mid];
+    let i = lo;
+    let j = hi;
+    while (i <= j) {
+      while (cmpInc(incumbents[i], pivotIdx) < 0) i++;
+      while (cmpInc(incumbents[j], pivotIdx) > 0) j--;
+      if (i <= j) {
+        const tmp = incumbents[i];
+        incumbents[i] = incumbents[j];
+        incumbents[j] = tmp;
+        i++;
+        j--;
+      }
+    }
+    if (lo < j) {
+      _sortStackL[sp] = lo;
+      _sortStackR[sp] = j;
+      sp++;
+    }
+    if (i < hi) {
+      _sortStackL[sp] = i;
+      _sortStackR[sp] = hi;
+      sp++;
+    }
+  }
+}
+
+function _computeSpreadRank(sx, sy, keyhole, cellSize) {
+  const dx = sx - keyhole.centerX;
+  const dy = sy - keyhole.centerY;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  const ring = Math.floor(dist / Math.max(1, cellSize));
+  let angle = Math.atan2(dy, dx);
+  if (angle < 0) angle += Math.PI * 2;
+  const sector16 = Math.floor((angle / (Math.PI * 2)) * 16) & 15;
+  return (ring << 4) | BITREV4[sector16];
+}
+
+function _detectionKeyForObj(obj, layerId, sourceId) {
+  if (obj._detKeyLayer === layerId && obj._detKeySource === sourceId) {
+    return obj._detKey;
+  }
+  const key = _detectionKey(layerId, sourceId);
+  obj._detKey = key;
+  obj._detKeyLayer = layerId;
+  obj._detKeySource = sourceId;
+  return key;
+}
+
+function _acquireCandidateRecord(key) {
+  let rec = _candidateCache.get(key);
+  if (rec) return rec;
+  rec = _candidateFreeList.pop();
+  if (!rec) {
+    rec = {
+      key: '',
+      layerId: '',
+      sourceId: null,
+      type: 'UNK',
+      priority: 0,
+      screenX: 0,
+      screenY: 0,
+      centerDistance: 0,
+      keyholeAlpha: 0,
+      spreadRank: 0,
+      placements: [],
+      _slots: [
+        {
+          corner: 'TOP',
+          leadToSide: 'BOTTOM',
+          obstructed: false,
+          cardX: 0,
+          cardY: 0,
+          leadFromX: 0,
+          leadFromY: 0,
+          leadToX: 0,
+          leadToY: 0,
+          centerX: 0,
+          centerY: 0,
+          keyholeAlpha: 0,
+          primaryX: 0,
+          microX: 0,
+          baseline: 0,
+          rect: { x: 0, y: 0, w: 0, h: 0 },
+        },
+        {
+          corner: 'BOTTOM',
+          leadToSide: 'TOP',
+          obstructed: false,
+          cardX: 0,
+          cardY: 0,
+          leadFromX: 0,
+          leadFromY: 0,
+          leadToX: 0,
+          leadToY: 0,
+          centerX: 0,
+          centerY: 0,
+          keyholeAlpha: 0,
+          primaryX: 0,
+          microX: 0,
+          baseline: 0,
+          rect: { x: 0, y: 0, w: 0, h: 0 },
+        },
+        {
+          corner: 'RIGHT',
+          leadToSide: 'LEFT',
+          obstructed: false,
+          cardX: 0,
+          cardY: 0,
+          leadFromX: 0,
+          leadFromY: 0,
+          leadToX: 0,
+          leadToY: 0,
+          centerX: 0,
+          centerY: 0,
+          keyholeAlpha: 0,
+          primaryX: 0,
+          microX: 0,
+          baseline: 0,
+          rect: { x: 0, y: 0, w: 0, h: 0 },
+        },
+        {
+          corner: 'LEFT',
+          leadToSide: 'RIGHT',
+          obstructed: false,
+          cardX: 0,
+          cardY: 0,
+          leadFromX: 0,
+          leadFromY: 0,
+          leadToX: 0,
+          leadToY: 0,
+          centerX: 0,
+          centerY: 0,
+          keyholeAlpha: 0,
+          primaryX: 0,
+          microX: 0,
+          baseline: 0,
+          rect: { x: 0, y: 0, w: 0, h: 0 },
+        },
+      ],
+      _anchorX: 0,
+      _anchorY: 0,
+      color: '',
+      sonarFactor: 1,
+      plateScale: 1,
+      primary: '',
+      micro: '',
+      hasMicro: false,
+      cardSourceId: '',
+      cardEntryId: '',
+      _cardCharW: 0,
+      _cardW: 0,
+      _cardH: 0,
+      _cardPrimaryX: 0,
+      _cardMicroX: 0,
+      _cardBaseline: 0,
+    };
+  }
+  rec.key = key;
+  _candidateCache.set(key, rec);
+  return rec;
+}
+
+function _pruneCandidateCache() {
+  if (_candidateCache.size <= _labelArbiter.states.size * 2 + 64) return;
+  for (const [key, rec] of _candidateCache) {
+    if (_candidateMap.has(key) || _labelArbiter.states.has(key)) continue;
+    _candidateCache.delete(key);
+    rec.sourceId = null;
+    rec.placements.length = 0;
+    if (_candidateFreeList.length < 512) _candidateFreeList.push(rec);
+  }
+}
+
+/** Populate pooled candidate placements in place (zero per-frame allocations). */
+function _buildLabelPlacementsInto(
+  rec,
+  sx,
+  sy,
+  halfW,
+  halfH,
   width,
   height,
   keyhole,
   occlusionRects,
-  cameraPosition,
+  occupied,
+  cardSourceId,
+  cardEntryId,
+  stickyCorner,
+  isIncumbent,
+  layerId,
+  sourceId,
+  headingDeg,
+  cameraHeadingRad,
+  iconObstacles,
 ) {
-  const primary = obj._candidatePrimary;
-  const micro = obj._candidateMicro;
-  const card = measureTrackLabel(primary, micro, _charWidth);
-  const placements = _buildLabelPlacements(
-    obj._candidateScreenX,
-    obj._candidateScreenY,
-    obj._candidateHalfW,
-    obj._candidateHalfH,
-    card,
+  const tickLen = 8;
+  const cardW = rec._cardW;
+  const cardH = rec._cardH;
+  const slots = rec._slots;
+  const placements = rec.placements;
+  let count = 0,
+    inBounds = 0,
+    offChrome = 0;
+  // Never spawn a fresh ambient label whose anchor sits clipped within 20 px
+  // of the viewport edge (prevents orphaned half-offscreen labels like `104`).
+  if (
+    !isIncumbent &&
+    (sx < 20 || sx > width - 20 || sy < 20 || sy > height - 20)
+  ) {
+    placements.length = 0;
+    return 0;
+  }
+
+  let hasHeading = false;
+  let hx = 0;
+  let hy = 0;
+  if (Number.isFinite(headingDeg)) {
+    const screenRad = headingDeg * (Math.PI / 180) - cameraHeadingRad;
+    hx = Math.sin(screenRad);
+    hy = -Math.cos(screenRad);
+    hasHeading = true;
+  }
+  let hasNeighbors = false;
+  let crowdX = 0;
+  let crowdY = 0;
+  let crowdMag = 0;
+  if (iconObstacles) {
+    iconObstacles.neighborVectorExcludingOwner(
+      sx,
+      sy,
+      NEIGHBOR_FAN_RADIUS_PX,
+      layerId,
+      sourceId,
+      _neighborScratch,
+    );
+    if (_neighborScratch.count > 0 && _neighborScratch.magnitude > 0) {
+      hasNeighbors = true;
+      crowdX = _neighborScratch.dx;
+      crowdY = _neighborScratch.dy;
+      crowdMag = _neighborScratch.magnitude;
+    }
+  }
+
+  for (let i = 0; i < 4; i++) {
+    const slot = slots[i];
+    let cardX;
+    let cardY;
+    let leadFromX;
+    let leadFromY;
+    let leadToX;
+    let leadToY;
+    if (i === 0) {
+      // TOP (default — aligns with selected cards centered above the bracket)
+      cardX = sx - cardW * 0.5;
+      cardY = sy - halfH - tickLen - cardH;
+      leadFromX = sx;
+      leadFromY = sy - halfH;
+      leadToX = sx;
+      leadToY = cardY + cardH;
+    } else if (i === 1) {
+      // BOTTOM
+      cardX = sx - cardW * 0.5;
+      cardY = sy + halfH + tickLen;
+      leadFromX = sx;
+      leadFromY = sy + halfH;
+      leadToX = sx;
+      leadToY = cardY;
+    } else if (i === 2) {
+      // RIGHT
+      cardX = sx + halfW + tickLen;
+      cardY = sy - cardH * 0.5;
+      leadFromX = sx + halfW;
+      leadFromY = sy;
+      leadToX = cardX;
+      leadToY = sy;
+    } else {
+      // LEFT
+      cardX = sx - halfW - tickLen - cardW;
+      cardY = sy - cardH * 0.5;
+      leadFromX = sx - halfW;
+      leadFromY = sy;
+      leadToX = cardX + cardW;
+      leadToY = sy;
+    }
+
+    const isSticky = stickyCorner !== undefined && slot.corner === stickyCorner;
+    const margin = isIncumbent ? 0 : 4;
+    // Keep a consistent 18 px top-bezel safe margin for both new and incumbent
+    // callouts so moving badges never drift into the top header strip.
+    const topMargin = 18;
+    if (
+      cardX < margin ||
+      cardY < topMargin ||
+      cardX + cardW > width - margin ||
+      cardY + cardH > height - margin
+    ) {
+      continue;
+    }
+    inBounds++;
+    const cardRect = slot.rect;
+    cardRect.x = cardX;
+    cardRect.y = cardY;
+    cardRect.w = cardW;
+    cardRect.h = cardH;
+    if (
+      occlusionRects.length > 0 &&
+      rectIntersectsAny(cardRect, occlusionRects)
+    )
+      continue;
+    offChrome++;
+    if (
+      occupied &&
+      occupied.collidesExcludingOwner(
+        cardRect,
+        cardSourceId,
+        cardEntryId,
+        isSticky ? 0 : 4,
+      )
+    ) {
+      continue;
+    }
+    let hitsNeighborIcon = false;
+    if (iconObstacles) {
+      hitsNeighborIcon = iconObstacles.collidesExcludingOwner(
+        cardRect,
+        layerId,
+        sourceId,
+        isSticky ? 1 : 2,
+      );
+    }
+    // Tag EVERY side honestly so the arbiter only leaves an obstructed sticky
+    // side when another side is strictly clear (eliminates dense-cluster ping-pong).
+    slot.obstructed = hitsNeighborIcon;
+    const centerX = cardX + cardW * 0.5;
+    const centerY = cardY + cardH * 0.5;
+    const radialAlpha = Math.max(
+      keyholeLabelAlphaFromGeometry(centerX, centerY, keyhole),
+      _currentLabelOutsideFloor,
+    );
+    // The aperture guides acquisition. It has no say in retaining a label.
+    if (!isIncumbent && radialAlpha < 0.2) continue;
+    slot.cardX = cardX;
+    slot.cardY = cardY;
+    slot.leadFromX = leadFromX;
+    slot.leadFromY = leadFromY;
+    slot.leadToX = leadToX;
+    slot.leadToY = leadToY;
+    slot.centerX = centerX;
+    slot.centerY = centerY;
+    slot.keyholeAlpha = radialAlpha;
+    slot.primaryX = cardX + rec._cardPrimaryX;
+    slot.microX = cardX + rec._cardMicroX;
+    slot.baseline = cardY + rec._cardBaseline;
+
+    let score = CARDINAL_TIE_PENALTY[i] + (hitsNeighborIcon ? 100 : 0);
+    const ux = CARDINAL_UX[i];
+    const uy = CARDINAL_UY[i];
+    if (hasHeading) {
+      const noseDot = ux * hx + uy * hy;
+      if (noseDot > 0.45) score += 2.0 * noseDot;
+      else if (noseDot < -0.55) score += 0.5 * -noseDot;
+    }
+    if (hasNeighbors) {
+      // Magnitude-preserving crowd repulsion: symmetrically surrounded icons
+      // feel zero noise, while a tightly stacked vertical pair (strong vertical
+      // crowd vector, |crowdY| > 0.65) deterministically fans upper -> TOP and
+      // lower -> BOTTOM without oscillation!
+      score += 2.4 * crowdMag * (ux * crowdX + uy * crowdY);
+      if (Math.abs(crowdY) > 0.65 && crowdMag > 0.35) {
+        if (crowdY > 0 && i === 0)
+          score -= 1.6 * crowdMag; // neighbor below -> strongly prefer TOP
+        else if (crowdY < 0 && i === 1) score -= 1.6 * crowdMag; // neighbor above -> strongly prefer BOTTOM
+      }
+    }
+
+    // Insertion-sort up to 4 slots in ascending penalty order (zero allocation).
+    let pos = count;
+    while (pos > 0 && _cornerScores[pos - 1] > score) {
+      _cornerScores[pos] = _cornerScores[pos - 1];
+      placements[pos] = placements[pos - 1];
+      pos--;
+    }
+    _cornerScores[pos] = score;
+    placements[pos] = slot;
+    count++;
+  }
+  if (!count && isIncumbent)
+    markRelease(
+      rec.key,
+      !inBounds ? 'edge' : !offChrome ? 'panel' : 'collision',
+      'no-clear-corner',
+    );
+  placements.length = count;
+  return count;
+}
+
+/** Materialize one bounded rich-callout candidate into pooled storage. */
+function _materializeCandidate(
+  obj,
+  sx,
+  sy,
+  halfW,
+  halfH,
+  color,
+  sonarLabelFactor,
+  priority,
+  layerId,
+  sourceId,
+  width,
+  height,
+  keyhole,
+  occlusionRects,
+  occupied,
+  cameraPosition,
+  spreadRank,
+  isIncumbent,
+  cameraHeadingRad,
+  iconObstacles,
+  now,
+) {
+  const rawPrimary = obj.id;
+  const rawMicro = obj.metric;
+  const primary =
+    typeof rawPrimary === 'string'
+      ? rawPrimary
+      : rawPrimary
+        ? String(rawPrimary)
+        : '';
+  const micro =
+    typeof rawMicro === 'string' ? rawMicro : rawMicro ? String(rawMicro) : '';
+  if (!primary && !micro) return null;
+  const key = _detectionKeyForObj(obj, layerId, sourceId);
+  const held = isIncumbent && _candidateCache.get(key);
+  if (held) {
+    held.screenX = sx;
+    held.screenY = sy;
+  }
+  const stickyState = isIncumbent ? _labelArbiter.states.get(key) : null;
+  const stickyCorner = stickyState?.corner;
+  const rawCardSrc = obj.cardSourceId;
+  const rawCardId = obj.cardEntryId;
+  const cardSourceId =
+    typeof rawCardSrc === 'string'
+      ? rawCardSrc
+      : rawCardSrc
+        ? String(rawCardSrc)
+        : '';
+  const cardEntryId =
+    typeof rawCardId === 'string'
+      ? rawCardId
+      : rawCardId
+        ? String(rawCardId)
+        : '';
+  // When the contact's own worldOverlay card is already visibly painting, skip
+  // materializing a competing detection callout so it neither double-labels
+  // nor wastes an ambient callout slot.
+  if (
+    cardSourceId !== '' &&
+    cardEntryId !== '' &&
+    getQueuedOverlayEntryAlpha(cardSourceId, cardEntryId) >=
+      CARD_ALPHA_HIDING_CALLOUT
+  ) {
+    if (isIncumbent) markRelease(key, 'hidden-at-paint', 'own-overlay-card');
+    return null;
+  }
+  const rec = _acquireCandidateRecord(key);
+  if (
+    rec.primary !== primary ||
+    rec.micro !== micro ||
+    rec._cardCharW !== _charWidth
+  ) {
+    const card = measureTrackLabel(primary, micro, _charWidth);
+    rec.primary = primary;
+    rec.micro = micro;
+    rec.hasMicro = card.hasMicro;
+    rec._cardCharW = _charWidth;
+    rec._cardW = card.w;
+    rec._cardH = card.h;
+    rec._cardPrimaryX = card.primaryX;
+    rec._cardMicroX = card.microX;
+    rec._cardBaseline = card.baseline;
+  }
+  const placementCount = _buildLabelPlacementsInto(
+    rec,
+    sx,
+    sy,
+    halfW,
+    halfH,
     width,
     height,
     keyhole,
     occlusionRects,
-  );
-  if (placements.length === 0) return null;
-  let centerDistance = Number.POSITIVE_INFINITY;
-  let keyholeAlpha = 0;
-  for (let i = 0; i < placements.length; i++) {
-    const placement = placements[i];
-    // Not `Math.hypot`: it is variadic and allocates per call, and screen
-    // offsets never approach the overflow range it guards.
-    const dx = placement.centerX - keyhole.centerX;
-    const dy = placement.centerY - keyhole.centerY;
-    centerDistance = Math.min(centerDistance, Math.sqrt(dx * dx + dy * dy));
-    keyholeAlpha = Math.max(keyholeAlpha, placement.keyholeAlpha);
-  }
-  const layerId = obj._layerId || 'unknown';
-  const sourceId = obj._cohortSourceId;
-  return {
-    key: _detectionKey(layerId, sourceId),
+    occupied,
+    cardSourceId,
+    cardEntryId,
+    stickyCorner,
+    isIncumbent,
     layerId,
     sourceId,
-    type: obj.type || 'UNK',
-    priority: obj._cohortPriority,
-    screenX: obj._candidateScreenX,
-    screenY: obj._candidateScreenY,
-    centerDistance,
-    keyholeAlpha,
-    placements,
-    color: obj._candidateColor,
-    sonarFactor: obj._candidateSonarFactor ?? 1,
-    // Costed here rather than in the object sweep: the sweep walks every
-    // observation in view, while this runs only for callouts that actually
-    // placed — a budgeted handful per frame.
-    plateScale: _plateScaleForBackdrop(
-      skyBackdropFactor(cameraPosition, obj.position),
-    ),
-    primary,
-    micro,
-    hasMicro: card.hasMicro,
-    cardSourceId: obj.cardSourceId ? String(obj.cardSourceId) : '',
-    cardEntryId: obj.cardEntryId ? String(obj.cardEntryId) : '',
-  };
+    obj.headingDeg,
+    cameraHeadingRad,
+    iconObstacles,
+  );
+  if (placementCount === 0) return null;
+  let centerDistance = Number.POSITIVE_INFINITY;
+  let keyholeAlpha = 0;
+  const placements = rec.placements;
+  for (let i = 0; i < placementCount; i++) {
+    const placement = placements[i];
+    const dx = placement.centerX - keyhole.centerX;
+    const dy = placement.centerY - keyhole.centerY;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    if (d < centerDistance) centerDistance = d;
+    if (placement.keyholeAlpha > keyholeAlpha)
+      keyholeAlpha = placement.keyholeAlpha;
+  }
+  rec.layerId = layerId;
+  rec.sourceId = sourceId;
+  rec.type = obj.type || 'UNK';
+  rec.priority = priority;
+  rec.screenX = sx;
+  rec.screenY = sy;
+  rec.centerDistance = centerDistance;
+  rec.keyholeAlpha = isIncumbent ? 1 : keyholeAlpha;
+  rec.spreadRank = spreadRank;
+  rec.color = color;
+  const isSpotMatch =
+    isSpotlightActive() &&
+    hasLayerSpotlight(layerId) &&
+    isSpotlightMatch(layerId, sourceId, obj);
+  rec.spotlightMatch = isSpotMatch;
+  rec.emphasis = obj.tier === 'emergency' || isSpotMatch;
+  rec.sonarFactor = sonarLabelFactor ?? 1;
+  rec.plateScale = _plateScaleForBackdrop(
+    skyBackdropFactor(cameraPosition, obj.position),
+  );
+  rec.cardSourceId = cardSourceId;
+  rec.cardEntryId = cardEntryId;
+  return rec;
 }
 
 /**
- * Paint detection against the shared host frame. Brackets remain broad and
- * per-frame; rich placements rebuild only for selected/fading identities and
- * for a bounded cohort on solve ticks.
+ * Paint detection against the shared host frame. Density and allocation select
+ * text at every altitude, and ambient brackets above Regional.
  */
 function _drawOverlay(frame) {
-  _transitBracketPaths.clear();
+  _releaseBandMap(_ambientBracketPaths);
+  _releaseBandMap(_ambientOrbitalPaths);
+  _releaseBandMap(_protectedBracketPaths);
+  _orbitalScreenCount = 0;
+  _protectedBracketByEntity.clear();
+  _activeTrackedBracket = null;
   const { width, height } = frame;
   if (!_ctx || width <= 0 || height <= 0) {
-    return NO_PAINT_RESULT;
+    return {
+      didSolve: false,
+      solveMs: 0,
+      fadingCount: 0,
+      animatingCount: 0,
+      animatingBoxCount: 0,
+      solvePending: false,
+    };
   }
 
-  // ONE timestamp per frame, monotonic, shared with the demand policy below and
-  // with every arbiter call in this function — so the frame that paints an
-  // animation's final state is the same frame that ends its demand.
   const now = Number.isFinite(frame.timestamp) ? frame.timestamp : _nowMs();
+  const rawAltitude = _eyeHeight(frame);
+  const altitude = rawAltitude ?? 1e9;
+  const metersPerPx = _groundMetersPerPx(altitude, height);
+  _currentGlassWeight = _glassWeightForResolution(metersPerPx);
+  const viewRegime = viewRegimeFor(altitude, _currentViewRegime);
+  _currentViewRegime = viewRegime;
+  const calloutOcclusionRects = frame.calloutUiRects;
+  let openArea = width * height;
+  if (calloutOcclusionRects && calloutOcclusionRects.length > 0) {
+    let occluded = 0;
+    for (let i = 0; i < calloutOcclusionRects.length; i++) {
+      const r = calloutOcclusionRects[i];
+      if (!r || r.hudText) continue;
+      const x0 = Math.max(0, r.x);
+      const y0 = Math.max(0, r.y);
+      const x1 = Math.min(width, r.x + r.w);
+      const y1 = Math.min(height, r.y + r.h);
+      if (x1 > x0 && y1 > y0) occluded += (x1 - x0) * (y1 - y0);
+    }
+    openArea = Math.max(width * height * 0.62, width * height - occluded);
+  }
+  const areaFactor = viewportAreaFactor(
+    width,
+    height * (openArea / Math.max(1, width * height)),
+  );
+  const collectiveLabelBudget = labelBudgetFor(
+    altitude,
+    _densityPct,
+    areaFactor,
+    viewRegime,
+  );
+  const collectiveBoxBudget = boxBudgetFor(
+    altitude,
+    _densityPct,
+    areaFactor,
+    viewRegime,
+  );
+
+  const isSettle = _updateCameraMotion(frame, now, altitude, width, height);
+  const cameraTeleported = frame.cameraTeleported === true || _didCameraCut;
+  if (cameraTeleported) {
+    _settleRampUntil = 0;
+  } else if (isSettle && now - _enableTime > FADE_MS) {
+    _settleRampUntil = now + MOTION_SETTLE_RAMP_MS;
+  }
+  const inSettleRamp =
+    _motionState === 'REST' && !cameraTeleported && now < _settleRampUntil;
+  if (now >= _cooldownRetryAt) {
+    _clearCooldownRetryTimer();
+    _labelSolveDirty = true;
+  }
+  const solveInterval =
+    _motionState === 'REST'
+      ? LABEL_SOLVE_INTERVAL_MS
+      : MOVING_SOLVE_INTERVAL_MS;
+  if (cameraTeleported) {
+    // Instantaneous cross-continent teleport: flush stale fading brackets and
+    // callouts via the unified retirement path so object-local `_boxState`
+    // pointers can never drift out of sync with `_boxStatesByLayer`.
+    _paintedCallouts.clear();
+    _prevBoxQuotas.clear();
+    _worldBoxLevel = -1;
+    for (const [key, state] of _labelArbiter.states) {
+      if (!state.selected) {
+        _labelArbiter.states.delete(key);
+        _labelArbiter._stateListDirty = true;
+      }
+    }
+    const activeForCut = _refreshBoxActiveList();
+    for (let i = 0; i < activeForCut.length; i++) {
+      const state = activeForCut[i];
+      if (!state.selected) _retireBoxState(state);
+    }
+    _labelSolveDirty = true;
+  }
+  let shouldSolve =
+    _labelSolveDirty ||
+    isSettle ||
+    cameraTeleported ||
+    now - _lastLabelSolveAt >= solveInterval;
+  const surfaceFactor =
+    rawAltitude !== undefined ? deepSpaceSurfaceFactor(rawAltitude) : 1;
+  const suppressAmbientSurface = surfaceFactor <= 0.02;
+  const unbudgetedGlyphAlpha = unbudgetedGlyphAlphaFor(altitude);
+  const allGlyphs =
+    (viewRegime !== 'globe' && viewRegime !== 'continental') ||
+    unbudgetedGlyphAlpha > 0.001;
+  const groupBrackets =
+    allGlyphs &&
+    (viewRegime === 'continental' ||
+      viewRegime === 'country' ||
+      viewRegime === 'regional' ||
+      viewRegime === 'metro' ||
+      viewRegime === 'city');
+  if (groupBrackets) {
+    const groupOptions =
+      viewRegime === 'continental' || viewRegime === 'country'
+        ? { minCount: 10, minNamedCount: 6, maxBadges: 12, targetPx: 96 }
+        : viewRegime === 'regional'
+          ? { minCount: 5, minNamedCount: 4, maxBadges: 14, targetPx: 72 }
+          : { minCount: 2, minNamedCount: 2, maxBadges: 16, targetPx: 72 };
+    _bracketGroups.begin(frame, metersPerPx, groupOptions);
+  } else if (_bracketGroups.level >= 0) {
+    _bracketGroups.clear();
+  }
+  const calloutsOnly = _densityPct === 0;
+  let nextCooldownRetryAt = Number.POSITIVE_INFINITY;
+
+  const spotlightActive = isSpotlightActive();
+  const isAmbientSurfaceInDeepSpace = (obj, layerId, sourceId, isTracked) =>
+    obj.type !== 'SAT' &&
+    !isTracked &&
+    !(
+      spotlightActive &&
+      hasLayerSpotlight(layerId) &&
+      isSpotlightMatch(layerId, sourceId, obj)
+    );
   const sonarActive = isCyberSonarActive();
   const cyberMapActive = isCyberMapThemeActive();
   const sonarSampler = createCyberSonarSampler(width, height, now);
   const bracketPresentationOpacity = detectionBracketOpacity(_cockpitActive);
-  const shouldSolve =
-    _labelSolveDirty || now - _lastLabelSolveAt >= LABEL_SOLVE_INTERVAL_MS;
-  const calloutOcclusionRects = frame.uiRects;
-  const selectedIdentities = shouldSolve
-    ? _labelArbiter.liveIdentities(
-        { includeFading: false, now },
-        _selectedIdentities,
-      )
-    : null;
+  const occupied = frame.occupied || null;
   const renderIdentities = _labelArbiter.liveIdentities(
     { includeFading: true, now },
     _renderIdentities,
   );
-  const objects = _collectDetectableObjects();
-  const sampledCount = objects.length;
-  if (objects.length === 0) {
-    // With nothing detectable, paint the scanlines and focus ring to show the overlay is
-    // armed. The mode banner adds counts under ?detectDebug=1.
-    //
-    // Drop the replay buffer with it: the callout lane repaints the last solve on frames
-    // the sensor lane skips. Leftover rows would strand callsigns on screen. Release the
-    // kept containers too.
+  const objects =
+    allGlyphs ||
+    shouldSolve ||
+    (_boxStatesByLayer.size === 0 && _labelArbiter.states.size === 0)
+      ? _collectDetectableObjects(allGlyphs)
+      : _collectNonSolveDetectableObjects(renderIdentities);
+  const sampledCount =
+    shouldSolve || allGlyphs
+      ? objects.length
+      : (_lastDiagnostics?.observationCount ?? objects.length);
+
+  // When all contacts disappear while detection is still enabled, preserve any
+  // active/fading BoxStates so the final contact completes its 120 ms lost fade.
+  if (
+    objects.length === 0 &&
+    _boxStatesByLayer.size === 0 &&
+    _labelArbiter.states.size === 0
+  ) {
+    // Drop the replay buffer with it: no paint refills it while nothing is
+    // detectable, and leaving rows here would strand callsigns on screen.
     _calloutCount = 0;
+    _clearBoxStates();
     _releaseKeptPaintState();
     _ctx.font = FONT;
     _drawScanlines(width, height, now);
-    _drawSparseFocusRing(width, height);
     _drawModeBanner(0, 0);
     _lastDiagnostics = {
       profile: MODE_LABELS[_mode],
       densityPct: _densityPct,
       allocationStrategy: _allocationStrategy,
-      viewScale: viewScaleForAltitude(_eyeHeight(frame)),
+      viewScale: viewScaleForAltitude(altitude),
+      viewRegime,
+      boxBudget: collectiveBoxBudget,
+      boxCoverage: allGlyphs ? 'all-visible' : 'budgeted',
+      boxCount: 0,
+      boxesByLayer: {},
+      contactCount: 0,
+      motionState: _motionState,
+      labelFill: 0,
+      labelLimit: 'demand',
       candidateCount: 0,
       observationCount: 0,
       visibleCount: 0,
       bracketPresentationOpacity,
+      collectiveLabelBudget,
+      ambientLabelBudget: collectiveLabelBudget,
       labelBudget: 0,
       labelsByLayer: {},
       labeledKeys: [],
@@ -1309,32 +4466,49 @@ function _drawOverlay(frame) {
       fadingCount: 0,
       didSolve: false,
     };
-    // With nothing detectable there is nothing to place, so the solve is
-    // VACUOUSLY complete — settle it here rather than carrying the dirty flag
-    // out of a branch that can never clear it.
-    //
-    // This is the one exit that skips the solve block entirely, so leaving the
-    // flag set reports "a solve is still owed" on every future frame. Paired
-    // with the follow-up request that owed solves now earn, that is a permanent
-    // frame chain on the emptiest possible scene — precisely the hot loop this
-    // whole mechanism exists to remove.
     _lastLabelSolveAt = now;
     _labelSolveDirty = false;
-    return NO_PAINT_RESULT;
+    return {
+      didSolve: false,
+      solveMs: 0,
+      fadingCount: 0,
+      animatingCount: 0,
+      animatingBoxCount: 0,
+      solvePending: false,
+    };
   }
+  if (objects.length === 0 && _labelArbiter.selectedKeys.size > 0) {
+    shouldSolve = true;
+  }
+  const selectedIdentities = shouldSolve
+    ? _labelArbiter.liveIdentities(
+        { includeFading: false, now },
+        _selectedIdentities,
+      )
+    : null;
 
-  // Horizon culling, keyhole geometry, and camera transforms are shared with
-  // every host lane. Detection retains the manual scalar projection below.
+  _priorLabelKeys.clear();
+  for (const key of _labelArbiter.selectedKeys) _priorLabelKeys.add(key);
+  _releasePaths.clear();
+  _paintFrameStamp++;
   const occluder = frame.occluder;
   const camPos = frame.cameraPosition;
-  // Answers to the occlusion tests started on earlier frames land here.
+  const cameraHeadingRad = Number.isFinite(frame.cameraHeading)
+    ? frame.cameraHeading
+    : 0;
   _surfaceOcclusion.beginFrame(now);
   _occlusionProbe.beginFrame(_surfaceOcclusion.now);
   const keyhole = frame.keyhole;
-  // Read the OUTSIDE setting ONCE per paint, from the same module state the
-  // host's own keyhole alpha comes from, so a bracket and its callout can never
-  // disagree about the operator's setting within a frame.
   const keyholeOutsideOpacity = getKeyholeFadeTuning().outsideOpacity;
+  _currentLabelOutsideFloor = cyberMapActive
+    ? 0
+    : wideMapLabelOutsideFloor(altitude, keyholeOutsideOpacity);
+  // An acquired box can dim at the aperture without disappearing on alternate
+  // solve and paint frames. Respect a deliberately opaque mask / zero outside.
+  const heldBoxFloor = cyberMapActive
+    ? 0
+    : aircraftBracketAlphaFloor(keyholeOutsideOpacity);
+  const keyholeRadiusSq = keyhole.radius * keyhole.radius;
   const viewProjection = frame.viewProjectionMatrix;
   const vp0 = viewProjection[0];
   const vp1 = viewProjection[1];
@@ -1349,241 +4523,626 @@ function _drawOverlay(frame) {
   const vp13 = viewProjection[13];
   const vp15 = viewProjection[15];
 
-  // Brackets stay broad inside the keyhole, fade outside it, and batch by tier
-  // color plus a 32-step alpha band. Text candidates are projected once and
-  // handed to the shared stable arbiter.
   _ctx.font = FONT;
   if (!_charWidth) _charWidth = _ctx.measureText('0000000000').width / 10 || 6;
   const tiers = _theme.tiers || null;
   const colorFor = (key) => (tiers && tiers[key]) || _theme.line;
-  const bracketPaths = new Map();
-  // Global Context sonar echoes: a second bracket, banded by strength, around
-  // each flight or vessel a pulse front has just crossed.
-  // Resting pulses light nothing, so the per-contact echo work is skipped.
+  const ambientPaths = _ambientBracketPaths;
+  const ambientOrbitalPaths = _ambientOrbitalPaths;
+  const protectedPaths = _protectedBracketPaths;
   const echoField = awarenessEchoActive(now) ? getAwarenessEchoField() : null;
   const echoPaths = echoField ? new Array(ECHO_ALPHA_STEPS + 1) : null;
-  const pathFor = (map, color, alpha) => {
-    const band = Math.max(
-      1,
-      Math.min(BRACKET_ALPHA_STEPS, Math.ceil(alpha * BRACKET_ALPHA_STEPS)),
-    );
-    let bands = map.get(color);
-    if (!bands) {
-      bands = new Array(BRACKET_ALPHA_STEPS + 1);
-      map.set(color, bands);
-    }
-    let entry = bands[band];
-    if (!entry) {
-      entry = { color, alpha: band / BRACKET_ALPHA_STEPS, path: new Path2D() };
-      bands[band] = entry;
-    }
-    return entry.path;
-  };
 
   let visibleCount = 0;
-  const bracketOpacityCounts = { full: 0, partial: 0, hidden: 0 };
-  const aircraftBracketSectors = { left: 0, front: 0, right: 0 };
+  let boxCount = 0;
+  let lastGlyphLayerId = '';
+  let lastGlyphLayerCount = 0;
+  const flushGlyphLayerCount = () => {
+    if (lastGlyphLayerCount > 0) {
+      _boxesByLayerCounts.set(
+        lastGlyphLayerId,
+        (_boxesByLayerCounts.get(lastGlyphLayerId) || 0) + lastGlyphLayerCount,
+      );
+      lastGlyphLayerCount = 0;
+    }
+  };
+  const bracketOpacityCounts = _bracketOpacityCounts;
+  bracketOpacityCounts.full = 0;
+  bracketOpacityCounts.partial = 0;
+  bracketOpacityCounts.hidden = 0;
+  const aircraftBracketSectors = _aircraftBracketSectors;
+  aircraftBracketSectors.left = 0;
+  aircraftBracketSectors.front = 0;
+  aircraftBracketSectors.right = 0;
   let protectedVisibleCount = 0;
+  let placementBuildCount = 0;
+  let contactCount = _lastDiagnostics?.contactCount ?? 0;
   const candidateMap = _candidateMap;
   candidateMap.clear();
-  const cohortBuilders = shouldSolve ? new Map() : null;
-  const demandByLayer = shouldSolve ? new Map() : null;
-  let placementBuildCount = 0;
-  for (let i = 0; i < objects.length; i++) {
-    const obj = objects[i];
-    if (!obj.position) continue;
-    // Skip objects occluded by the ellipsoid (behind the horizon)
-    if (!occluder.isPointVisible(obj.position)) continue;
+  _boxesByLayerCounts.clear();
 
-    // This product renders in Cesium's 3D scene mode. Multiplying by the
-    // once-per-frame view-projection matrix is equivalent to the general
-    // SceneTransforms helper here, without repeating its mode/viewport setup
-    // for every observation.
-    const px = obj.position.x;
-    const py = obj.position.y;
-    const pz = obj.position.z;
-    const clipW = vp3 * px + vp7 * py + vp11 * pz + vp15;
-    if (clipW <= 0) continue;
-    const invW = 1 / clipW;
-    const sx =
-      ((vp0 * px + vp4 * py + vp8 * pz + vp12) * invW * 0.5 + 0.5) * width;
-    const sy =
-      (0.5 - (vp1 * px + vp5 * py + vp9 * pz + vp13) * invW * 0.5) * height;
-
-    // Tracked objects (skipLabel) get larger boxes. AIR reticles scale with the
-    // plane's on-screen size (same scaleByDistance curve as the billboards) so
-    // they don't look tiny at altitude; other types keep fixed sizes.
-    const isTracked = obj.skipLabel;
-    let halfW;
-    let halfH;
-    if (obj.type === 'AIR') {
-      const dx = camPos.x - obj.position.x;
-      const dy = camPos.y - obj.position.y;
-      const dz = camPos.z - obj.position.z;
-      const bscale = nearFarScale(
-        Math.sqrt(dx * dx + dy * dy + dz * dz),
-        BILL_NEAR,
-        BILL_NEAR_SCALE,
-        BILL_FAR,
-        BILL_FAR_SCALE,
-      );
-      halfW = _clamp((isTracked ? 14 : 9) * bscale, 7, 48);
-      halfH = _clamp((isTracked ? 11 : 7) * bscale, 5, 38);
-    } else if (obj.tier?.startsWith('transit_') && obj.bracketHalfWidth > 0) {
-      halfW = obj.bracketHalfWidth;
-      halfH = obj.bracketHalfHeight;
-    } else {
-      halfW = _mode === MODE_DENSE ? (isTracked ? 28 : 11) : 16;
-      halfH = _mode === MODE_DENSE ? (isTracked ? 22 : 7) : 10;
-    }
-    // Viewport bounds check with padding
-    if (sx < -halfW || sx > width + halfW || sy < -halfH || sy > height + halfH)
-      continue;
-
-    // Tier color drives the bracket, accent bar, and leader line for this object.
-    // The bracket follows the same linear radial keyhole fade as its callout.
-    const color = colorFor(resolveTier(obj));
-    const keyholeAlpha = keyholeLabelAlphaFromGeometry(sx, sy, keyhole);
-    // Something the scene drew in front of a depth-tested contact hides its
-    // bracket and callout too, on every frame, not only on solves.
-    if (obj.depthTested === true || _orbitalActive) {
-      const testedLayerId = obj._layerId || 'unknown';
-      const testedSourceId = obj.sourceId ?? obj.id ?? i;
-      const hidden = _surfaceOcclusion.isHidden(
-        testedLayerId,
-        testedSourceId,
-        obj.position,
-      );
-      // If the arbiter holds a callout for this contact it would keep painting
-      // it until the next solve, and then fade it out where it last stood;
-      // see `_surfaceSuppressedKeys`. Only held contacts cost a key.
-      if (
-        (hidden || _surfaceSuppressedKeys.size > 0) &&
-        renderIdentities.get(testedLayerId)?.has(testedSourceId)
-      ) {
-        const key = _detectionKey(testedLayerId, testedSourceId);
-        if (hidden) {
-          _surfaceSuppressedKeys.add(key);
-          if (obj.depthTested !== true) _orbitalSuppressedKeys.add(key);
-        } else {
-          _surfaceSuppressedKeys.delete(key);
-          _orbitalSuppressedKeys.delete(key);
-        }
-      }
-      if (hidden) continue;
-    }
-    const sonarFactor =
-      sonarActive && !obj.skipLabel ? sonarSampler.at(sx, sy) : 1;
-    const sonarLabelFactor = sonarSampler.label(sonarFactor);
-    const admissionAlpha = detectionBracketAlpha(
-      obj.type,
-      keyholeAlpha,
-      keyholeOutsideOpacity,
-      cyberMapActive,
-    );
-    const bracketAlpha = admissionAlpha * sonarFactor;
-    if (bracketAlpha > 0) {
-      const transit = obj.tier?.startsWith('transit_');
-      (transit ? appendTransitBracket : appendCornerBracket)(
-        pathFor(
-          transit ? _transitBracketPaths : bracketPaths,
-          color,
-          bracketAlpha,
-        ),
-        sx,
-        sy,
-        halfW,
-        halfH,
-      );
-      visibleCount++;
-      if (echoPaths) {
-        // Starts on the contact's bracket and spreads outward as it fades.
-        const echo = awarenessEchoBracket(
-          obj._layerId,
-          obj.position,
-          now,
-          bracketAlpha,
-          ECHO_ALPHA_STEPS,
-        );
-        if (echo)
-          appendCornerBracket(
-            (echoPaths[echo.band] ??= new Path2D()),
-            sx,
-            sy,
-            halfW + echo.spreadPx,
-            halfH + echo.spreadPx,
-          );
-      }
-      if (obj.type === 'AIR')
-        aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
-      if (bracketAlpha >= 1) bracketOpacityCounts.full++;
-      else bracketOpacityCounts.partial++;
-    } else {
-      bracketOpacityCounts.hidden++;
-    }
-
-    if (obj.skipLabel) {
-      if (bracketAlpha > 0) protectedVisibleCount++;
-      continue;
-    }
-
-    const primary = String(obj.id || '');
-    const micro = String(obj.metric || '');
-    if (!primary && !micro) continue;
-    const layerId = obj._layerId || 'unknown';
-    const sourceId = obj.sourceId ?? obj.id ?? i;
-    const liveForRender = renderIdentities.get(layerId)?.has(sourceId) || false;
-    if (!shouldSolve && !liveForRender) continue;
-
-    obj._cohortSourceId = sourceId;
-    obj._cohortPriority = _semanticPriority(obj);
-    obj._cohortBand =
-      admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
-    _stampCohortHash(obj, layerId, sourceId);
-    obj._candidateScreenX = sx;
-    obj._candidateScreenY = sy;
-    obj._candidateHalfW = halfW;
-    obj._candidateHalfH = halfH;
-    obj._candidateColor = color;
-    obj._candidateSonarFactor = sonarLabelFactor;
-    obj._candidatePrimary = primary;
-    obj._candidateMicro = micro;
-
-    if (shouldSolve && keyholeAlpha > 0) {
-      demandByLayer.set(layerId, (demandByLayer.get(layerId) || 0) + 1);
-      if (!cohortBuilders.has(layerId))
-        cohortBuilders.set(layerId, new BoundedCohort(256));
-      const incumbent =
-        selectedIdentities?.get(layerId)?.has(sourceId) || false;
-      cohortBuilders.get(layerId).consider(obj, incumbent);
-    }
-
-    if (liveForRender) {
-      placementBuildCount++;
-      const candidate = _materializeCandidate(
-        obj,
-        width,
-        height,
-        keyhole,
-        calloutOcclusionRects,
-        camPos,
-      );
-      if (candidate && !candidateMap.has(candidate.key))
-        candidateMap.set(candidate.key, candidate);
-    }
-  }
-  // Start this frame's occlusion tests; nothing here waits for them.
-  _occlusionProbe.endFrame();
-
-  const altitude = _eyeHeight(frame) ?? 1e9;
-  const collectiveBudget = labelBudgetFor(altitude, _densityPct);
-  const ambientBudget = Math.max(
-    0,
-    collectiveBudget - Math.min(collectiveBudget, protectedVisibleCount),
-  );
   let didSolve = false;
   let solveMs = 0;
+  let settleRampPending = false;
+  let ambientLabelBudget = collectiveLabelBudget;
+  let effectiveBoxBudget = collectiveBoxBudget;
+  let effectiveLabelBudget = collectiveLabelBudget;
+  let totalLabelEligibleDemand = 0;
+
+  // Regional and closer: record every drawn glyph during the existing projection
+  // sweep. Label admission still uses its bounded cohort and spatial checks.
+  const recordGlyph = (
+    obj,
+    state,
+    layerId,
+    sourceId,
+    color,
+    shape,
+    sx,
+    sy,
+    hw,
+    hh,
+    sonar,
+    keyholeAlpha = 1,
+    surfaceAtten = 1,
+  ) => {
+    const highlighted = spotlightActive && hasLayerSpotlight(layerId);
+    const matched = highlighted && isSpotlightMatch(layerId, sourceId, obj);
+    const hasRenderLabel = Boolean(
+      renderIdentities.get(layerId)?.has(sourceId),
+    );
+    const glyphRamp =
+      unbudgetedGlyphAlpha >= 0.999 ||
+      Boolean(state?.selected) ||
+      matched ||
+      hasRenderLabel
+        ? 1
+        : unbudgetedGlyphAlpha;
+    const apertureDim = Math.max(
+      hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
+      keyholeAlpha,
+    );
+    const alpha =
+      sonar *
+      (highlighted && !matched ? 0.35 : 1) *
+      glyphRamp *
+      surfaceAtten *
+      apertureDim;
+    if (alpha <= 0.01) return false;
+    const paths =
+      obj.type === 'SAT' || matched ? ambientOrbitalPaths : ambientPaths;
+    if (
+      groupBrackets &&
+      bracketAlphaBand(alpha, AMBIENT_BRACKET_ALPHA_STEPS) > 0
+    ) {
+      const cell = _bracketGroups.sample(
+        frame,
+        obj.position,
+        sx,
+        sy,
+        hw,
+        hh,
+        obj.type,
+      );
+      _bracketGroups.add(
+        cell,
+        layerId,
+        sourceId,
+        color,
+        alpha,
+        sx,
+        sy,
+        hw,
+        hh,
+        shape,
+        paths === ambientOrbitalPaths,
+      );
+    } else if (
+      !appendBandedBracket(paths, color, alpha, sx, sy, hw, hh, shape)
+    ) {
+      bracketOpacityCounts.hidden++;
+      return false;
+    }
+    if (state) state.paintedStamp = _paintFrameStamp;
+    visibleCount++;
+    boxCount++;
+    if (layerId === lastGlyphLayerId) {
+      lastGlyphLayerCount++;
+    } else {
+      if (lastGlyphLayerCount > 0) {
+        _boxesByLayerCounts.set(
+          lastGlyphLayerId,
+          (_boxesByLayerCounts.get(lastGlyphLayerId) || 0) +
+            lastGlyphLayerCount,
+        );
+      }
+      lastGlyphLayerId = layerId;
+      lastGlyphLayerCount = 1;
+    }
+    if (alpha >= 1) bracketOpacityCounts.full++;
+    else bracketOpacityCounts.partial++;
+    if (obj.type === 'AIR')
+      aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
+    if (echoPaths) {
+      const echo = awarenessEchoBracket(
+        layerId,
+        obj.position,
+        now,
+        alpha,
+        ECHO_ALPHA_STEPS,
+        _glyphEcho,
+      );
+      if (echo)
+        appendCornerBracket(
+          (echoPaths[echo.band] ??= new Path2D()),
+          sx,
+          sy,
+          hw + echo.spreadPx,
+          hh + echo.spreadPx,
+        );
+    }
+    return true;
+  };
+
   if (shouldSolve) {
+    // Motion shrink clamp (<= 12% per solve while MOVING); REST applies target in full.
+    if (_motionState === 'MOVING' && _effectiveBoxBudget > 0) {
+      effectiveBoxBudget =
+        collectiveBoxBudget < _effectiveBoxBudget
+          ? Math.max(
+              collectiveBoxBudget,
+              Math.floor(_effectiveBoxBudget * MOTION_SHRINK_FACTOR),
+            )
+          : collectiveBoxBudget;
+    } else {
+      effectiveBoxBudget = collectiveBoxBudget;
+    }
+    const budgetDropped = effectiveBoxBudget < _effectiveBoxBudget;
+    _effectiveBoxBudget = effectiveBoxBudget;
+
+    const aEff =
+      _currentLabelOutsideFloor < 0.2 &&
+      keyholeOutsideOpacity < 1 / (2 * BRACKET_ALPHA_STEPS)
+        ? _clippedDiscArea(width, height, keyhole.radius)
+        : width * height;
+    const boxCellSize = _clamp(
+      Math.sqrt(aEff / Math.max(1, effectiveBoxBudget)),
+      28,
+      220,
+    );
+    // Break ties between new contacts from the center out on approach.
+    // Ignore height jitter smaller than one viewport pixel between solves.
+    const zoomingIn = _lastSolveSnapshot.altitude > altitude * (1 + 1 / height);
+    _worldBoxLevel = worldLevelForResolution(
+      metersPerPx,
+      boxCellSize,
+      _worldBoxLevel,
+    );
+
+    _demandByLayer.clear();
+    _layerWeightsMap.clear();
+    _boxLayerIds.length = 0;
+    _boxLayerIdxById.clear();
+    _ensureSweepCapacity(objects.length);
+    _ensureBoxLayerBuffers(_layers.length);
+
+    let sweepCount = 0;
+    let incumbentCount = 0;
+    _protectedIconCount = 0;
+    let earliestInsideCooldown = Number.POSITIVE_INFINITY;
+    let earliestOutsideCooldown = Number.POSITIVE_INFINITY;
+    let boxStateLayerId;
+    let layerBoxStates;
+    let prevSweepLayerId = '';
+    let prevSweepLayerIdx = -1;
+    let prevSweepLayerWeight = 1;
+    let prevSweepHasSpot = false;
+    let prevSweepWorldTable = null;
+
+    // 1. O(N) sweep: project, filter, paint protected contacts, populate per-layer cell winners.
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      if (!obj.position) continue;
+      const layerId = obj._layerId || 'unknown';
+      const sourceId = obj.sourceId ?? obj.id ?? i;
+      // Rows are collected in layer order. Reuse the source map for the sweep;
+      // admission creates any new states after the sweep has finished.
+      if (layerId !== boxStateLayerId) {
+        boxStateLayerId = layerId;
+        layerBoxStates = _boxStatesByLayer.get(layerId);
+      }
+      const state = layerBoxStates?.get(sourceId);
+      if (obj._boxState !== state) obj._boxState = state;
+      if (!_contactAboveHorizon(occluder, obj, state)) continue;
+
+      const screen = _projectGlyph(
+        obj,
+        allGlyphs,
+        viewProjection,
+        width,
+        height,
+      );
+      if (!screen) {
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'edge',
+            'behind-camera',
+          );
+        continue;
+      }
+      const sx = screen.x;
+      const sy = screen.y;
+
+      const isTracked = _isTracked(obj);
+      if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
+      _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
+      const halfW = _extentScratch.halfW;
+      const halfH = _extentScratch.halfH;
+      if (
+        sx < -halfW ||
+        sx > width + halfW ||
+        sy < -halfH ||
+        sy > height + halfH
+      ) {
+        if (groupBrackets && !isTracked)
+          _bracketGroups.sample(
+            frame,
+            obj.position,
+            sx,
+            sy,
+            halfW,
+            halfH,
+            obj.type,
+          );
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'edge',
+            'viewport',
+            sx,
+            sy,
+          );
+        continue;
+      }
+
+      if (obj.depthTested === true || _orbitalActive) {
+        const hidden = _surfaceOcclusion.isHidden(
+          layerId,
+          sourceId,
+          obj.position,
+        );
+        if (
+          (hidden || _surfaceSuppressedKeys.size > 0) &&
+          renderIdentities.get(layerId)?.has(sourceId)
+        ) {
+          const key = _detectionKey(layerId, sourceId);
+          if (hidden) {
+            _surfaceSuppressedKeys.add(key);
+            if (obj.depthTested !== true) _orbitalSuppressedKeys.add(key);
+            markRelease(key, 'hidden-at-paint');
+          } else {
+            _surfaceSuppressedKeys.delete(key);
+            _orbitalSuppressedKeys.delete(key);
+          }
+        }
+        if (hidden) {
+          // Depth-occluded contacts must not leave a lost-contact ghost bracket
+          // fading on top of the occluding building/terrain.
+          if (state) {
+            state.seenStamp = _paintFrameStamp;
+            state.selected = false;
+            state.exitStartedAt = Number.NEGATIVE_INFINITY;
+            state.lostAt = Number.NEGATIVE_INFINITY;
+            state.cooldownUntil = 0;
+          }
+          continue;
+        }
+      }
+
+      const color = colorFor(resolveTier(obj));
+      const keyholeAlpha = keyholeLabelAlphaFromGeometry(sx, sy, keyhole);
+      const sonarFactor =
+        sonarActive && !isTracked ? sonarSampler.at(sx, sy) : 1;
+      const sonarLabelFactor = sonarSampler.label(sonarFactor);
+      const apertureAlpha = detectionBracketAlpha(
+        obj.type,
+        keyholeAlpha,
+        keyholeOutsideOpacity,
+        cyberMapActive,
+      );
+      const holdsLabel =
+        !obj.skipLabel && selectedIdentities.get(layerId)?.has(sourceId);
+      const admissionAlpha = Math.max(
+        apertureAlpha,
+        !obj.skipLabel && renderIdentities.get(layerId)?.has(sourceId)
+          ? CALLOUT_BRACKET_FLOOR
+          : state?.selected
+            ? heldBoxFloor
+            : 0,
+      );
+      const bracketAlpha =
+        (allGlyphs && isTracked ? 1 : admissionAlpha) * sonarFactor;
+      const admissionBand = bracketAlphaBand(
+        admissionAlpha,
+        BRACKET_ALPHA_STEPS,
+      );
+      const bracketShape = _bracketShapeFor(obj);
+      const isOrbitalSat = obj.type === 'SAT';
+      if (isOrbitalSat) {
+        _recordOrbitalScreen(
+          sx,
+          sy,
+          Math.max(5.5, Math.min(halfW, halfH) * 0.65),
+        );
+      }
+
+      if (obj.skipLabel) {
+        const key = _detectionKeyForObj(obj, layerId, sourceId);
+        markRelease(key, 'stale', 'layer-withdrew-label');
+        _labelArbiter.remove(key);
+        if (_paintedCallouts.has(key)) {
+          recordRelease(
+            key,
+            'stale',
+            _priorLabelKeys.has(key) ? 'selection' : 'paint',
+          );
+          _priorLabelKeys.delete(key);
+        }
+        _paintedCallouts.delete(key);
+      }
+      if (isTracked) {
+        // Retire any ambient box/callout owned by this contact before it became
+        // protected so selecting a moving contact never leaves a duplicate fade.
+        if (state) {
+          state.seenStamp = _paintFrameStamp;
+          state.selected = false;
+          state.exitStartedAt = Number.NEGATIVE_INFINITY;
+          state.lostAt = Number.NEGATIVE_INFINITY;
+          state.cooldownUntil = 0;
+          state.paintedStamp = 0;
+        }
+        const paintBand = bracketAlphaBand(bracketAlpha, BRACKET_ALPHA_STEPS);
+        if (paintBand > 0) {
+          appendBandedBracket(
+            protectedPaths,
+            color,
+            bracketAlpha,
+            sx,
+            sy,
+            halfW,
+            halfH,
+            bracketShape,
+            BRACKET_ALPHA_STEPS,
+          );
+          _recordProtectedIcon(sx, sy, halfW, halfH, layerId, sourceId);
+          // Export protected bracket extents so Native Selected Cards snap
+          // their 10 px cardinal tick directly to the bracket perimeter.
+          const pKey = _detectionKey(
+            obj.cardSourceId || layerId,
+            obj.cardEntryId || sourceId,
+          );
+          const brRecord = { sx, sy, halfW, halfH, layerId, sourceId };
+          _protectedBracketByEntity.set(pKey, brRecord);
+          _activeTrackedBracket = brRecord;
+          if (obj.cardSourceId && obj.cardEntryId) {
+            _protectedBracketByEntity.set(
+              _detectionKey(layerId, sourceId),
+              brRecord,
+            );
+          }
+          visibleCount++;
+          protectedVisibleCount++;
+          obj._protectedPaintStamp = _paintFrameStamp;
+          if (echoPaths) {
+            const echo = awarenessEchoBracket(
+              layerId,
+              obj.position,
+              now,
+              bracketAlpha,
+              ECHO_ALPHA_STEPS,
+            );
+            if (echo)
+              appendCornerBracket(
+                (echoPaths[echo.band] ??= new Path2D()),
+                sx,
+                sy,
+                halfW + echo.spreadPx,
+                halfH + echo.spreadPx,
+              );
+          }
+          if (obj.type === 'AIR')
+            aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
+          if (bracketAlpha >= 1) bracketOpacityCounts.full++;
+          else bracketOpacityCounts.partial++;
+        } else {
+          bracketOpacityCounts.hidden++;
+        }
+        continue;
+      }
+
+      // Deep-space satellite handoff (15–25 Mm): ambient non-satellite surface
+      // contacts yield smoothly to satellites so GEO space views stay clean.
+      const isSurfaceInDeepSpace =
+        surfaceFactor < 0.999 &&
+        isAmbientSurfaceInDeepSpace(obj, layerId, sourceId, isTracked);
+      const surfaceAtten = isSurfaceInDeepSpace ? surfaceFactor : 1;
+      if (suppressAmbientSurface && isSurfaceInDeepSpace) {
+        if (state) _retireBoxState(state);
+        continue;
+      }
+
+      const glyphPainted =
+        allGlyphs &&
+        recordGlyph(
+          obj,
+          state,
+          layerId,
+          sourceId,
+          color,
+          bracketShape,
+          sx,
+          sy,
+          halfW,
+          halfH,
+          sonarFactor,
+          Math.max(
+            AIRCRAFT_BRACKET_ALPHA_FLOOR,
+            isTracked ? 1 : admissionAlpha,
+          ),
+          surfaceAtten,
+        );
+      if (obj.pipLod === true) continue;
+
+      // Demand and cohort admission depend only on admissionAlpha (never sonarFactor),
+      // counting contacts with paintable alpha >= 1/32.
+      if (admissionBand === 0) {
+        // A current anchor below the paint threshold is known invisible.
+        // The lost-contact fade would replay its previous, brighter sample.
+        if (state) _retireBoxState(state);
+        if (!allGlyphs) bracketOpacityCounts.hidden++;
+        continue;
+      }
+      // Never admit ambient contacts whose anchor sits behind solid UI chrome
+      // (e.g. an open Visual/Data Layers drawer), so no tether peeks out from
+      // behind a panel to a hidden target.
+      if (_anchorBehindUi(sx, sy, calloutOcclusionRects, state, obj.position)) {
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'hidden-at-paint',
+            'anchor-under-chrome',
+            sx,
+            sy,
+          );
+        continue;
+      }
+      // In callouts-only mode, reserve slots for contacts eligible for text.
+      if (calloutsOnly && (obj.skipLabel || (!obj.id && !obj.metric))) {
+        continue;
+      }
+      obj._cohortBand =
+        admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
+
+      let layerIdx;
+      let layerWeight;
+      let layerHasSpot;
+      let worldTable;
+      if (layerId === prevSweepLayerId && prevSweepLayerIdx >= 0) {
+        layerIdx = prevSweepLayerIdx;
+        layerWeight = prevSweepLayerWeight;
+        layerHasSpot = prevSweepHasSpot;
+        worldTable = prevSweepWorldTable;
+      } else {
+        layerIdx = _boxLayerIdxById.get(layerId);
+        if (layerIdx === undefined) {
+          layerIdx = _boxLayerIds.length;
+          _boxLayerIds[layerIdx] = layerId;
+          _boxLayerIdxById.set(layerId, layerIdx);
+          layerWeight = layerWeightFor(layerId, altitude);
+          _layerWeightsMap.set(layerId, layerWeight);
+          worldTable = _getOrCreateLayerWorldTable(layerIdx);
+          _getOrCreateLayerRankList(layerIdx);
+          _boxLayerHead[layerIdx] = -1;
+          _boxLayerDemand[layerIdx] = 0;
+        } else {
+          layerWeight = _layerWeightsMap.get(layerId);
+          worldTable = _boxLayerWorldTables[layerIdx];
+        }
+        layerHasSpot = spotlightActive && hasLayerSpotlight(layerId);
+        prevSweepLayerId = layerId;
+        prevSweepLayerIdx = layerIdx;
+        prevSweepLayerWeight = layerWeight;
+        prevSweepHasSpot = layerHasSpot;
+        prevSweepWorldTable = worldTable;
+      }
+      _boxLayerDemand[layerIdx]++;
+
+      if (state) {
+        state.seenStamp = _paintFrameStamp;
+        state.lastX = obj.position.x;
+        state.lastY = obj.position.y;
+        state.lastZ = obj.position.z;
+        state.lastBaseHalfW = halfW;
+        state.lastBaseHalfH = halfH;
+        state.lastColor = color;
+        state.lastType = obj.type || '';
+        state.lastBracketShape = bracketShape;
+        state.lastAdmissionAlpha = admissionAlpha;
+        state.lastSonarFactor = sonarFactor;
+      }
+
+      _stampCohortHash(obj, layerId, sourceId);
+      const isSpotMatch =
+        layerHasSpot && isSpotlightMatch(layerId, sourceId, obj);
+      const priority = _semanticPriority(obj, layerWeight, isSpotMatch);
+      const wCellKey = worldCellKey(
+        obj.position.x,
+        obj.position.y,
+        obj.position.z,
+        _worldBoxLevel,
+      );
+      const dxK = sx - keyhole.centerX;
+      const dyK = sy - keyhole.centerY;
+      const isOutside =
+        keyholeOutsideOpacity < 0.99 && dxK * dxK + dyK * dyK > keyholeRadiusSq
+          ? 1
+          : 0;
+
+      const idx = sweepCount++;
+      _sweepObj[idx] = obj;
+      _sweepX[idx] = sx;
+      _sweepY[idx] = sy;
+      _sweepBaseHalfW[idx] = halfW;
+      _sweepBaseHalfH[idx] = halfH;
+      _sweepKeyholeAlpha[idx] = keyholeAlpha;
+      _sweepAdmissionAlpha[idx] = admissionAlpha;
+      _sweepSonarFactor[idx] = sonarFactor;
+      _sweepSonarLabelFactor[idx] = sonarLabelFactor;
+      _sweepBand[idx] = admissionBand;
+      _sweepGlyphPainted[idx] = glyphPainted ? 1 : 0;
+      // Charge a retained label to the side where it acquired its box. A pan
+      // across the rim cannot evict it by exhausting the outside allowance.
+      _sweepOutside[idx] =
+        holdsLabel && state?.selected && !budgetDropped
+          ? state.outside
+          : isOutside;
+      _sweepBracketShape[idx] = bracketShape;
+      _sweepSpotlight[idx] = isSpotMatch ? 1 : 0;
+      _sweepStratum[idx] = _stratumFor(
+        obj.type,
+        false,
+        obj.tier === 'emergency' || isSpotMatch,
+      );
+      _sweepPriority[idx] = priority;
+      _sweepHash[idx] = obj._cohortHash;
+      _sweepLayerIdx[idx] = layerIdx;
+      _sweepZoomRing[idx] = zoomingIn
+        ? Math.floor(Math.sqrt(dxK * dxK + dyK * dyK) / boxCellSize)
+        : 0;
+      _sweepNextInLayer[idx] = _boxLayerHead[layerIdx];
+      _boxLayerHead[layerIdx] = idx;
+      _sweepColor[idx] = color;
+      _sweepSourceId[idx] = sourceId;
+      _sweepBoxState[idx] = state;
+
+      if (state && state.selected) {
+        _boxIncumbents = _ensureInt32(_boxIncumbents, incumbentCount + 1);
+        _boxIncumbents[incumbentCount++] = idx;
+      } else if (!state || state.cooldownUntil <= now) {
+        worldTable.offer(wCellKey, idx, _compareSweepChallengers);
+      } else {
+        // Visible eligible contact temporarily held in box cooldown.
+        if (isOutside === 0) {
+          if (state.cooldownUntil < earliestInsideCooldown) {
+            earliestInsideCooldown = state.cooldownUntil;
+          }
+        } else if (state.cooldownUntil < earliestOutsideCooldown) {
+          earliestOutsideCooldown = state.cooldownUntil;
+        }
+      }
+    }
+    _occlusionProbe.endFrame();
     _surfaceOcclusion.prune();
     if (_occlusionProbe.mode === 'sync' && !_surfaceDepthFallbackReported) {
       _surfaceDepthFallbackReported = true;
@@ -1591,78 +5150,1430 @@ function _drawOverlay(frame) {
         '[detection] No occlusion queries here (WebGL 1); street-vehicle label occlusion reads the frame depth back synchronously, about 8 times a second.',
       );
     }
-    const quotas = allocateLayerQuotas(
-      demandByLayer,
-      ambientBudget,
-      _allocationStrategy,
-      LAYER_WEIGHTS,
+
+    contactCount = sweepCount;
+    ambientLabelBudget = Math.max(
+      0,
+      collectiveLabelBudget -
+        Math.min(collectiveLabelBudget, protectedVisibleCount),
     );
-    const solveCandidates = [];
-    const cohortByLayer = {};
-    for (const [layerId, builder] of cohortBuilders) {
-      const cohort = builder.values(
-        cohortCapForQuota(quotas.get(layerId) || 0),
-      );
-      for (const obj of cohort) {
-        const key = _detectionKey(layerId, obj._cohortSourceId);
-        let candidate = candidateMap.get(key);
-        if (!candidate) {
-          placementBuildCount++;
-          candidate = _materializeCandidate(
-            obj,
-            width,
-            height,
-            keyhole,
-            calloutOcclusionRects,
-            camPos,
-          );
-          if (candidate) candidateMap.set(candidate.key, candidate);
-        }
-        if (candidate) solveCandidates.push(candidate);
-      }
-      cohortByLayer[layerId] = solveCandidates.filter(
-        (candidate) => candidate.layerId === layerId,
-      ).length;
+    if (_motionState === 'MOVING' && _effectiveLabelBudget > 0) {
+      effectiveLabelBudget =
+        ambientLabelBudget < _effectiveLabelBudget
+          ? Math.max(
+              ambientLabelBudget,
+              Math.floor(_effectiveLabelBudget * MOTION_SHRINK_FACTOR),
+            )
+          : ambientLabelBudget;
+    } else {
+      effectiveLabelBudget = ambientLabelBudget;
     }
+    _effectiveLabelBudget = effectiveLabelBudget;
+
     const solveStarted = performance.now();
-    _labelArbiter.solve(solveCandidates, {
-      capacity: ambientBudget,
+
+    // 2. World-space hierarchical selection + physical bracket-rect clearance
+    // (zero screen-grid seams on pan/twirl, monotonic zoom reveal, quota dead-band).
+    const activeLayerCount = _boxLayerIds.length;
+    for (let l = 0; l < activeLayerCount; l++) {
+      _demandByLayer.set(_boxLayerIds[l], _boxLayerDemand[l]);
+    }
+    const boxCapacity = Math.min(effectiveBoxBudget, sweepCount);
+    allocateLayerQuotasInto(
+      _demandByLayer,
+      boxCapacity,
+      _allocationStrategy,
+      _layerWeightsMap,
+      _boxLayerIds,
+      activeLayerCount,
+      _boxQuotas,
+      _boxQuotaWeighted,
+      _boxQuotaPriority,
+      _boxQuotaRemainders,
+    );
+    const rStamp = ++_rankListStamp;
+    for (let l = 0; l < activeLayerCount; l++) {
+      const layerId = _boxLayerIds[l];
+      const rawQuota = _boxQuotas.get(layerId) || 0;
+      const prevQuota = _prevBoxQuotas.get(layerId);
+      // Quota dead band: small fluctuations (<= max(2, 12%)) never churn settled boxes.
+      const deadBand =
+        prevQuota !== undefined ? Math.max(2, Math.round(prevQuota * 0.12)) : 0;
+      const retainedTarget =
+        prevQuota !== undefined &&
+        rawQuota < prevQuota &&
+        prevQuota - rawQuota <= deadBand
+          ? prevQuota
+          : rawQuota;
+      _boxLayerTargets[l] = rawQuota;
+      _boxLayerAccepted[l] = 0;
+      _boxLayerCursors[l] = 0;
+      _boxLayerWeights[l] = _layerWeightsMap.get(layerId) || 1;
+      if (
+        prevQuota === undefined ||
+        Math.abs(rawQuota - prevQuota) > deadBand ||
+        _motionState === 'REST'
+      ) {
+        _prevBoxQuotas.set(layerId, retainedTarget);
+      }
+      const table = _boxLayerWorldTables[l];
+      const list = _boxLayerRankOrder[l];
+      list.count = 0;
+      const usedSlots = table.usedSlots;
+      for (let u = 0; u < table.usedCount; u++) {
+        const slot = usedSlots[u];
+        const b = table.bestAt(slot);
+        if (_sweepRankStamp[b] !== rStamp) {
+          _sweepRankStamp[b] = rStamp;
+          if (list.count >= list.indices.length) {
+            list.indices = _ensureInt32(list.indices, list.count + 1);
+          }
+          list.indices[list.count++] = b;
+        }
+        const sec = table.secondAt(slot);
+        if (sec >= 0 && _sweepRankStamp[sec] !== rStamp) {
+          _sweepRankStamp[sec] = rStamp;
+          if (list.count >= list.indices.length) {
+            list.indices = _ensureInt32(list.indices, list.count + 1);
+          }
+          list.indices[list.count++] = sec;
+        }
+      }
+      // Sub-cell cluster fallback via O(layerCount) per-layer linked list (never O(L * N)):
+      // if many contacts collapse into <= 4 world cells (tight airport or synthetic
+      // test patch), expose bounded overflow challengers so physical clearance decides.
+      const wantMore = Math.min(Math.max(rawQuota * 2, 32), _boxLayerDemand[l]);
+      if (list.count < wantMore && table.usedCount <= 4) {
+        const limit = wantMore * 2;
+        for (let s = _boxLayerHead[l]; s >= 0; s = _sweepNextInLayer[s]) {
+          if (_sweepRankStamp[s] === rStamp) continue;
+          const st = _sweepBoxState[s];
+          if ((st && st.selected) || (st && st.cooldownUntil > now)) continue;
+          _sweepRankStamp[s] = rStamp;
+          if (list.count >= list.indices.length) {
+            list.indices = _ensureInt32(list.indices, list.count + 1);
+          }
+          list.indices[list.count++] = s;
+          if (list.count >= limit) break;
+        }
+      }
+      if (list.count > 1) _sortInt32BySweepRank(list.indices, list.count);
+      _boxLayerExhausted[l] = list.count > 0 ? 0 : 1;
+    }
+
+    // Reserve the globe and continental overviews for the aperture. At Country
+    // and closer scales the regular box budget and physical spacing apply across
+    // the full wide viewport.
+    const outsideBoxCap =
+      keyholeOutsideOpacity < 0.99 &&
+      (viewRegime === 'globe' || viewRegime === 'continental')
+        ? Math.ceil(0.15 * effectiveBoxBudget)
+        : Number.POSITIVE_INFINITY;
+    // Physical bracket clearance with enter/exit hysteresis (no screen-grid seams!).
+    const enterPad = _clamp(boxCellSize * 0.22, 3, 18);
+    const exitPad = 0;
+    _resetBoxClearanceGrid(width, height);
+    const stopMult = STOP_ADMISSION_MULT[_densityPct] ?? 1;
+    const solveDtSec =
+      _lastLabelSolveAt > 0
+        ? _clamp((now - _lastLabelSolveAt) / 1000, 0.05, 1)
+        : 0.25;
+    // Calm motion & zoom admission policy:
+    //  - Brackets stay live at every pan/zoom speed (zero VIS:0 blackouts).
+    //  - Pure fast lateral whip-pans / globe twirls freeze new text callouts so
+    //    incumbents never fight.
+    //  - During continuous zooming, incumbents rapidly exit the viewport edges;
+    //    allow calm open-space deficit refill whenever surviving incumbents drop
+    //    below 65% of label budget so telescopic zoom never starves to 1 label.
+    //  - Gentle slow drags (<180 px/s) allow calm open-space reveals without
+    //    ever evicting incumbents.
+    let survivingLabeledCount = 0;
+    if (_motionState !== 'REST' && selectedIdentities && incumbentCount > 0) {
+      for (let k = 0; k < incumbentCount; k++) {
+        const idx = _boxIncumbents[k];
+        if (
+          selectedIdentities
+            .get(_boxLayerIds[_sweepLayerIdx[idx]])
+            ?.has(_sweepSourceId[idx])
+        ) {
+          survivingLabeledCount++;
+        }
+      }
+    }
+    const maxNewBoxes = Number.POSITIVE_INFINITY;
+    const zoomDeficitFloor = Math.ceil(effectiveLabelBudget * 0.65);
+    const zoomRefill =
+      _isZooming && survivingLabeledCount < zoomDeficitFloor
+        ? Math.max(
+            2,
+            Math.min(
+              5,
+              Math.ceil(
+                (effectiveLabelBudget * 0.72 - survivingLabeledCount) * 0.45,
+              ),
+            ),
+          )
+        : 0;
+    // Never-empty-sky guard for long continent-spanning fast twirls: stay
+    // strictly frozen (`0`) while incumbents remain on screen; only trickle in
+    // calm anchor labels if a rapid sweep carries almost all incumbents off-edge.
+    const emptySkyFloor = Math.min(4, Math.floor(effectiveLabelBudget * 0.25));
+    const fastTwirlRefill =
+      !_isZooming &&
+      survivingLabeledCount < emptySkyFloor &&
+      effectiveLabelBudget >= 8
+        ? Math.min(3, emptySkyFloor + 2 - survivingLabeledCount)
+        : 0;
+    const maxNewLabels = _isZooming
+      ? zoomRefill
+      : _motionState === 'FAST'
+        ? fastTwirlRefill
+        : _motionState === 'MOVING'
+          ? _flowEma >= MOTION_TWIRL_FREEZE_PX_S
+            ? fastTwirlRefill
+            : Math.max(1, Math.round(6 * stopMult * solveDtSec))
+          : inSettleRamp
+            ? Math.max(4, Math.round(24 * stopMult * solveDtSec))
+            : Number.POSITIVE_INFINITY;
+
+    let selectedBoxCount = 0;
+    let acceptedOutsideBoxes = 0;
+    let newBoxesAdmitted = 0;
+    let overQuotaCount = 0;
+
+    const boxRectClear = _boxClrIsClear;
+
+    const ALERT_BOX_PRIORITY = 125;
+
+    const pickNextBoxLayer = (spillover, alertsOnly) => {
+      let bestL = -1;
+      let bestAlertPrio = -1;
+      let bestFrac = Number.NEGATIVE_INFINITY;
+      let bestWeight = Number.NEGATIVE_INFINITY;
+      for (let l = 0; l < activeLayerCount; l++) {
+        if (_boxLayerExhausted[l]) continue;
+        const list = _boxLayerRankOrder[l];
+        const cursor = _boxLayerCursors[l];
+        if (cursor >= list.count) {
+          _boxLayerExhausted[l] = 1;
+          continue;
+        }
+        const headPrio = _sweepPriority[list.indices[cursor]];
+        if (alertsOnly && headPrio < ALERT_BOX_PRIORITY) continue;
+        const target = _boxLayerTargets[l];
+        const accepted = _boxLayerAccepted[l];
+        if (!spillover) {
+          if (alertsOnly) {
+            if (target > 0 ? accepted >= target : accepted >= 1) continue;
+          } else if (target <= 0 || accepted >= target) {
+            continue;
+          }
+        }
+        const frac = (target - accepted) / (target > 0 ? target : 1);
+        const weight = _boxLayerWeights[l];
+        if (alertsOnly) {
+          if (
+            bestL < 0 ||
+            headPrio > bestAlertPrio ||
+            (headPrio === bestAlertPrio &&
+              (frac > bestFrac ||
+                (frac === bestFrac &&
+                  (weight > bestWeight ||
+                    (weight === bestWeight &&
+                      _boxLayerIds[l] < _boxLayerIds[bestL])))))
+          ) {
+            bestL = l;
+            bestAlertPrio = headPrio;
+            bestFrac = frac;
+            bestWeight = weight;
+          }
+        } else if (
+          bestL < 0 ||
+          frac > bestFrac ||
+          (frac === bestFrac &&
+            (weight > bestWeight ||
+              (weight === bestWeight && _boxLayerIds[l] < _boxLayerIds[bestL])))
+        ) {
+          bestL = l;
+          bestFrac = frac;
+          bestWeight = weight;
+        }
+      }
+      return bestL;
+    };
+
+    const acceptBoxIdx = (idx, isNew) => {
+      if (_releasePaths.size && !isNew) {
+        const key = _sweepObj[idx]._detKey;
+        _releasePaths.delete(key);
+      }
+      _boxClrAdd(idx);
+      _boxSelectedIndices = _ensureInt32(
+        _boxSelectedIndices,
+        selectedBoxCount + 1,
+      );
+      _boxSelectedIndices[selectedBoxCount++] = idx;
+      _boxLayerAccepted[_sweepLayerIdx[idx]]++;
+      if (_sweepOutside[idx] === 1) acceptedOutsideBoxes++;
+      if (isNew) newBoxesAdmitted++;
+    };
+
+    if (incumbentCount > 1) {
+      _sortBoxIncumbents(_boxIncumbents, incumbentCount, now, renderIdentities);
+    }
+    // Never evict incumbents mid-pan/zoom/tilt; converging brackets resolve
+    // cleanly at REST using actual bracket overlap (0 px exit pad, never grid seams).
+    const checkIncumbentSpacing = _motionState === 'REST';
+
+    const canAdmitNew =
+      boxCapacity > 0 && newBoxesAdmitted < maxNewBoxes && activeLayerCount > 0;
+
+    const runNewBoxPhase = (spillover, alertsOnly = false) => {
+      if (!canAdmitNew) return;
+      while (selectedBoxCount < boxCapacity && newBoxesAdmitted < maxNewBoxes) {
+        const l = pickNextBoxLayer(spillover, alertsOnly);
+        if (l < 0) break;
+        const list = _boxLayerRankOrder[l];
+        let placed = false;
+        while (_boxLayerCursors[l] < list.count) {
+          const idx = list.indices[_boxLayerCursors[l]];
+          if (alertsOnly && _sweepPriority[idx] < ALERT_BOX_PRIORITY) break;
+          _boxLayerCursors[l]++;
+          const outside = _sweepOutside[idx] === 1;
+          if (outside && acceptedOutsideBoxes >= outsideBoxCap) continue;
+          if (!boxRectClear(idx, enterPad)) continue;
+          acceptBoxIdx(idx, true);
+          placed = true;
+          break;
+        }
+        if (!placed && _boxLayerCursors[l] >= list.count) {
+          _boxLayerExhausted[l] = 1;
+        }
+      }
+    };
+
+    const markBoxRelease = (idx, reason) => {
+      const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+      const sourceId = _sweepSourceId[idx];
+      if (selectedIdentities.get(layerId)?.has(sourceId))
+        markRelease(
+          _detectionKeyForObj(_sweepObj[idx], layerId, sourceId),
+          reason,
+        );
+    };
+
+    // Box Pass 0A: retain alert/emergency incumbents (>= 130) FIRST.
+    for (let k = 0; k < incumbentCount; k++) {
+      const idx = _boxIncumbents[k];
+      if (_sweepPriority[idx] < ALERT_BOX_PRIORITY) continue;
+      const l = _sweepLayerIdx[idx];
+      const outside = _sweepOutside[idx] === 1;
+      if (outside && acceptedOutsideBoxes >= outsideBoxCap) {
+        markBoxRelease(idx, 'budget');
+        continue;
+      }
+      if (_motionState === 'REST') {
+        if (selectedBoxCount >= boxCapacity) {
+          markBoxRelease(idx, 'budget');
+          continue;
+        }
+        const alertFloor = _boxLayerTargets[l] > 0 ? _boxLayerTargets[l] : 1;
+        if (_boxLayerAccepted[l] >= alertFloor) {
+          _boxOverQuotaIncumbents = _ensureInt32(
+            _boxOverQuotaIncumbents,
+            overQuotaCount + 1,
+          );
+          _boxOverQuotaIncumbents[overQuotaCount++] = idx;
+          markBoxRelease(idx, 'layerQuota');
+          continue;
+        }
+      }
+      if (checkIncumbentSpacing && !boxRectClear(idx, exitPad)) {
+        markBoxRelease(idx, 'collision');
+        continue;
+      }
+      acceptBoxIdx(idx, false);
+    }
+
+    // Box Pass 0B: admit newly arrived emergencies/alerts (>= 130).
+    runNewBoxPhase(false, true);
+
+    // Test held labels against alert footprints before adding ordinary icons.
+    // A Regional glyph already has its bracket. Two touching ordinary icons
+    // can retain both labels when their actual plates have clear placements.
+    if (allGlyphs) {
+      let retained = 0;
+      for (let k = 0; k < incumbentCount; k++) {
+        const idx = _boxIncumbents[k];
+        if (_sweepPriority[idx] >= ALERT_BOX_PRIORITY) continue;
+        if (!selectedBoxCount || boxRectClear(idx, exitPad)) {
+          _boxIncumbents[retained++] = idx;
+        } else {
+          markBoxRelease(idx, 'outranked');
+        }
+      }
+      let ordinary = 0;
+      for (let k = 0; k < retained; k++) {
+        const idx = _boxIncumbents[k];
+        if (
+          selectedIdentities
+            .get(_boxLayerIds[_sweepLayerIdx[idx]])
+            ?.has(_sweepSourceId[idx])
+        ) {
+          acceptBoxIdx(idx, false);
+        } else {
+          _boxIncumbents[ordinary++] = idx;
+        }
+      }
+      incumbentCount = ordinary;
+    }
+
+    // Box Pass 1A: retain within-quota ordinary incumbents (respecting real
+    // minimum-lifetime hold & quota dead-band!).
+    for (let k = 0; k < incumbentCount; k++) {
+      const idx = _boxIncumbents[k];
+      if (_sweepPriority[idx] >= ALERT_BOX_PRIORITY) continue;
+      const l = _sweepLayerIdx[idx];
+      const outside = _sweepOutside[idx] === 1;
+      if (outside && acceptedOutsideBoxes >= outsideBoxCap) {
+        markBoxRelease(idx, 'budget');
+        continue;
+      }
+      const st = _sweepBoxState[idx];
+      const pinned = st && now - st.selectedAt < BOX_MIN_LIFETIME_MS;
+      const layerRetentionCap =
+        _prevBoxQuotas.get(_boxLayerIds[l]) ?? _boxLayerTargets[l];
+      if (_motionState === 'REST') {
+        if (selectedBoxCount >= boxCapacity && !pinned) {
+          markBoxRelease(idx, 'budget');
+          continue;
+        }
+        if (_boxLayerAccepted[l] >= layerRetentionCap && !pinned) {
+          _boxOverQuotaIncumbents = _ensureInt32(
+            _boxOverQuotaIncumbents,
+            overQuotaCount + 1,
+          );
+          _boxOverQuotaIncumbents[overQuotaCount++] = idx;
+          markBoxRelease(idx, 'layerQuota');
+          continue;
+        }
+      }
+      if (checkIncumbentSpacing && !boxRectClear(idx, exitPad)) {
+        markBoxRelease(idx, 'collision');
+        continue;
+      }
+      acceptBoxIdx(idx, false);
+    }
+
+    // Box Pass 2A: fill under-quota layers up to their entitlement first.
+    runNewBoxPhase(false, false);
+
+    // Box Pass 1B: retain over-quota incumbents using leftover capacity before
+    // spillover admits replacements.
+    if (overQuotaCount > 0 && selectedBoxCount < boxCapacity) {
+      for (
+        let k = 0;
+        k < overQuotaCount && selectedBoxCount < boxCapacity;
+        k++
+      ) {
+        const idx = _boxOverQuotaIncumbents[k];
+        const outside = _sweepOutside[idx] === 1;
+        if (outside && acceptedOutsideBoxes >= outsideBoxCap) {
+          markBoxRelease(idx, 'budget');
+          continue;
+        }
+        if (checkIncumbentSpacing && !boxRectClear(idx, exitPad)) {
+          markBoxRelease(idx, 'collision');
+          continue;
+        }
+        acceptBoxIdx(idx, false);
+      }
+    }
+
+    // Box Pass 2B: spillover remaining capacity across non-exhausted layers.
+    runNewBoxPhase(true, true);
+    runNewBoxPhase(true, false);
+
+    // Only schedule a cooldown retry when box fill is meaningfully below
+    // capacity (< 90%), preventing endless post-stop timer storms.
+    if (selectedBoxCount < Math.floor(effectiveBoxBudget * 0.9)) {
+      if (Number.isFinite(earliestInsideCooldown)) {
+        nextCooldownRetryAt = earliestInsideCooldown;
+      }
+      if (
+        acceptedOutsideBoxes < outsideBoxCap &&
+        Number.isFinite(earliestOutsideCooldown) &&
+        earliestOutsideCooldown < nextCooldownRetryAt
+      ) {
+        nextCooldownRetryAt = earliestOutsideCooldown;
+      }
+    }
+
+    // 3a. Commit selected BoxStates with interruptible fade start alpha.
+    const solveStamp = ++_boxSolveStamp;
+    for (let k = 0; k < selectedBoxCount; k++) {
+      const idx = _boxSelectedIndices[k];
+      const obj = _sweepObj[idx];
+      const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+      const srcId = _sweepSourceId[idx];
+      let state = _sweepBoxState[idx];
+      if (!state) {
+        state = _acquireBoxState(layerId, srcId);
+        obj._boxState = state;
+        _sweepBoxState[idx] = state;
+      }
+      if (_sweepGlyphPainted[idx]) state.paintedStamp = _paintFrameStamp;
+      if (!state.selected) {
+        const curA = _boxTemporalAlpha(state, now);
+        state.fadeStartAlpha = curA > 0.25 ? curA : 0.25;
+        state.selected = true;
+        state.selectedAt = now;
+        state.enterStartedAt = now;
+        state.exitStartedAt = Number.NEGATIVE_INFINITY;
+        state.lostAt = Number.NEGATIVE_INFINITY;
+        state.cooldownUntil = 0;
+      }
+      state.seenStamp = _paintFrameStamp;
+      state.selectedStamp = solveStamp;
+      state.outside = _sweepOutside[idx];
+      state.lastX = obj.position.x;
+      state.lastY = obj.position.y;
+      state.lastZ = obj.position.z;
+      state.lastBaseHalfW = _sweepBaseHalfW[idx];
+      state.lastBaseHalfH = _sweepBaseHalfH[idx];
+      state.lastColor = _sweepColor[idx];
+      state.lastType = obj.type || '';
+      state.lastBracketShape = _sweepBracketShape[idx];
+      state.lastAdmissionAlpha = _sweepAdmissionAlpha[idx];
+      state.lastSonarFactor = _sweepSonarFactor[idx];
+    }
+
+    // 4. Populate visible entity-icon obstacles for 4-corner fanning and build
+    // the label cohort strictly from selected box members (T1 ⊂ box set).
+    _iconObstacleHash.reset();
+    _iconRectCount = 0;
+    for (let p = 0; p < _protectedIconCount; p++) {
+      _addIconObstacle(
+        _protectedIconXs[p],
+        _protectedIconYs[p],
+        _protectedIconHalfWs[p],
+        _protectedIconHalfHs[p],
+        _protectedIconLayerIds[p],
+        _protectedIconSourceIds[p],
+      );
+    }
+    for (let k = 0; k < selectedBoxCount; k++) {
+      const idx = _boxSelectedIndices[k];
+      _addIconObstacle(
+        _sweepX[idx],
+        _sweepY[idx],
+        _sweepBaseHalfW[idx],
+        _sweepBaseHalfH[idx],
+        _boxLayerIds[_sweepLayerIdx[idx]],
+        _sweepSourceId[idx],
+      );
+    }
+    // Register every visible orbital satellite as an icon obstacle so newly
+    // solved lower-altitude aircraft callouts actively fan away from passing
+    // satellites in the first place.
+    for (let s = 0; s < _orbitalScreenCount; s++) {
+      const r = _orbitalScreenR[s] + 4;
+      _addIconObstacle(
+        _orbitalScreenX[s],
+        _orbitalScreenY[s],
+        r,
+        r,
+        'satellites',
+        -1 - s,
+      );
+    }
+    // Also register last paint's group count badges as soft icon obstacles at
+    // rest so labels prefer a clear corner away from `BOS 76` / `ORD 42`
+    // without ever shifting or evicting a held label during pans.
+    if (groupBrackets && _motionState === 'REST') {
+      const prevBadges = _bracketGroups.prevBadges;
+      const badgeCount = _bracketGroups.prevBadgeCount;
+      for (let b = 0; b < badgeCount; b++) {
+        const badge = prevBadges[b];
+        _addIconObstacle(
+          badge.x + badge.w * 0.5,
+          badge.y + badge.h * 0.5,
+          badge.w * 0.5,
+          badge.h * 0.5,
+          GROUP_CLICK_SOURCE,
+          b,
+        );
+      }
+    }
+    const useRadialSpread =
+      cameraTeleported || _labelArbiter.selectedKeys.size === 0 || zoomingIn;
+
+    const labelCellSize =
+      selectedBoxCount <= 16
+        ? 24
+        : _densityPct >= 100
+          ? Math.max(
+              24,
+              0.8 * Math.sqrt(aEff / Math.max(1, effectiveLabelBudget)),
+            )
+          : _clamp(
+              0.72 * Math.sqrt(aEff / Math.max(1, effectiveLabelBudget)),
+              24,
+              64,
+            );
+    const invLabelCell = 1 / labelCellSize;
+    const lblCols = Math.max(1, Math.ceil(width * invLabelCell));
+    const lblRows = Math.max(1, Math.ceil(height * invLabelCell));
+    _ensureLabelCellCapacity(lblCols * lblRows);
+    const lblStamp = ++_labelCellStamp;
+    let lblUsedCount = 0;
+
+    _solveCandidates.length = 0;
+    _cohortByLayerCounts.clear();
+    let solveCandCount = 0;
+
+    for (let k = 0; k < selectedBoxCount; k++) {
+      const idx = _boxSelectedIndices[k];
+      const obj = _sweepObj[idx];
+      if (obj.skipLabel || (!obj.id && !obj.metric)) continue;
+      const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+      const srcId = _sweepSourceId[idx];
+      const isLabelIncumbent =
+        selectedIdentities?.get(layerId)?.has(srcId) || false;
+      // New labels enter at a readable placement inside the aperture (or anywhere
+      // across wide desktop maps at Country and below via _currentLabelOutsideFloor).
+      const khAlpha = Math.max(
+        _sweepKeyholeAlpha[idx],
+        _currentLabelOutsideFloor,
+      );
+      if (khAlpha <= 0 && !isLabelIncumbent) continue;
+      totalLabelEligibleDemand++;
+
+      if (isLabelIncumbent) {
+        placementBuildCount++;
+        const cand = _materializeCandidate(
+          obj,
+          _sweepX[idx],
+          _sweepY[idx],
+          _sweepBaseHalfW[idx],
+          _sweepBaseHalfH[idx],
+          _sweepColor[idx],
+          _sweepSonarLabelFactor[idx],
+          _sweepPriority[idx],
+          layerId,
+          srcId,
+          width,
+          height,
+          keyhole,
+          calloutOcclusionRects,
+          occupied,
+          camPos,
+          useRadialSpread
+            ? _computeSpreadRank(
+                _sweepX[idx],
+                _sweepY[idx],
+                keyhole,
+                labelCellSize,
+              )
+            : _sweepHash[idx] >>> 8,
+          true,
+          cameraHeadingRad,
+          _iconObstacleHash,
+          now,
+        );
+        if (cand && !candidateMap.has(cand.key)) {
+          candidateMap.set(cand.key, cand);
+          _solveCandidates[solveCandCount++] = cand;
+          _cohortByLayerCounts.set(
+            layerId,
+            (_cohortByLayerCounts.get(layerId) || 0) + 1,
+          );
+        }
+        continue;
+      }
+
+      const lcx = _clamp(
+        Math.floor(_sweepX[idx] * invLabelCell),
+        0,
+        lblCols - 1,
+      );
+      const lcy = _clamp(
+        Math.floor(_sweepY[idx] * invLabelCell),
+        0,
+        lblRows - 1,
+      );
+      const lCellId = lcy * lblCols + lcx;
+      if (_labelCellGen[lCellId] !== lblStamp) {
+        _labelCellGen[lCellId] = lblStamp;
+        _labelCellWinner[lCellId] = idx;
+        _labelCellUsed[lblUsedCount++] = lCellId;
+      } else if (_compareSweepChallengers(idx, _labelCellWinner[lCellId]) < 0) {
+        _labelCellWinner[lCellId] = idx;
+      }
+    }
+
+    for (let u = 0; u < lblUsedCount; u++) {
+      const idx = _labelCellWinner[_labelCellUsed[u]];
+      const obj = _sweepObj[idx];
+      const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+      const srcId = _sweepSourceId[idx];
+      placementBuildCount++;
+      const cand = _materializeCandidate(
+        obj,
+        _sweepX[idx],
+        _sweepY[idx],
+        _sweepBaseHalfW[idx],
+        _sweepBaseHalfH[idx],
+        _sweepColor[idx],
+        _sweepSonarLabelFactor[idx],
+        _sweepPriority[idx],
+        layerId,
+        srcId,
+        width,
+        height,
+        keyhole,
+        calloutOcclusionRects,
+        occupied,
+        camPos,
+        useRadialSpread
+          ? _computeSpreadRank(
+              _sweepX[idx],
+              _sweepY[idx],
+              keyhole,
+              labelCellSize,
+            )
+          : _sweepHash[idx] >>> 8,
+        false,
+        cameraHeadingRad,
+        _iconObstacleHash,
+        now,
+      );
+      if (cand && !candidateMap.has(cand.key)) {
+        candidateMap.set(cand.key, cand);
+        _solveCandidates[solveCandCount++] = cand;
+        _cohortByLayerCounts.set(
+          layerId,
+          (_cohortByLayerCounts.get(layerId) || 0) + 1,
+        );
+      }
+    }
+    _solveCandidates.length = solveCandCount;
+
+    // Keep ownership during a moving-corner conflict. Paint checks the actual
+    // plate rectangles and waits for clearance before showing the loser again.
+    const spotlightChangedNow = _spotlightChanged;
+    _spotlightChanged = false;
+    _labelArbiter.solve(_solveCandidates, {
+      capacity: effectiveLabelBudget,
       strategy: _allocationStrategy,
-      layerWeights: LAYER_WEIGHTS,
-      demandByLayer,
+      layerWeights: _layerWeightsMap,
+      demandByLayer: _demandByLayer,
       now,
-      // A dirty solve means the capacity/profile/policy changed, not that stable
-      // identities became invalid. The arbiter itself disables preservation when
-      // the active layer set changes; otherwise keep incumbents so increasing a
-      // density stop adds labels instead of replacing the visible cohort.
-      preserveIncumbents: true,
+      preserveIncumbents: !cameraTeleported && !spotlightChangedNow,
+      spread: 'radial',
+      incumbentOverlap: 'yield',
+      checkLeaders: true,
+      freezeCorners: !cameraTeleported && _motionState !== 'REST',
+      onReject: markRelease,
+      retainAcrossQuotas: allGlyphs,
+      holdAllIncumbents:
+        !allGlyphs && !cameraTeleported && _motionState !== 'REST',
+      holdOnMotionConflict: !cameraTeleported && _motionState !== 'REST',
+      maxNewAdmissions: maxNewLabels,
+      staggerStepMs: isSettle ? MOTION_SETTLE_STAGGER_STEP_MS : 0,
+      staggerCapMs: isSettle ? MOTION_SETTLE_STAGGER_CAP_MS : 0,
     });
+    if (
+      inSettleRamp &&
+      (newBoxesAdmitted >= maxNewBoxes ||
+        (_labelArbiter.selectedKeys.size < effectiveLabelBudget &&
+          solveCandCount > _labelArbiter.selectedKeys.size))
+    ) {
+      settleRampPending = true;
+    }
+    if (cameraTeleported) {
+      for (const [key, state] of _labelArbiter.states) {
+        if (!state.selected) {
+          _labelArbiter.states.delete(key);
+          _labelArbiter._stateListDirty = true;
+        }
+      }
+    }
+    if (
+      _labelArbiter.selectedKeys.size <
+        Math.floor(effectiveLabelBudget * 0.9) &&
+      Number.isFinite(_labelArbiter.nextCooldownRetryAt) &&
+      _labelArbiter.nextCooldownRetryAt < nextCooldownRetryAt
+    ) {
+      nextCooldownRetryAt = _labelArbiter.nextCooldownRetryAt;
+    }
     solveMs = performance.now() - solveStarted;
     _lastLabelSolveAt = now;
     _labelSolveDirty = false;
     _lastSolveSnapshot = {
-      demandByLayer: Object.fromEntries(demandByLayer),
-      cohortByLayer,
-      cohortCount: solveCandidates.length,
+      altitude,
+      demandByLayer: Object.fromEntries(_demandByLayer),
+      cohortByLayer: Object.fromEntries(_cohortByLayerCounts),
+      cohortCount: solveCandCount,
     };
     didSolve = true;
+
+    // Refresh live render identities right after solve so T1 vs T2 brackets match.
+    _labelArbiter.liveIdentities(
+      { includeFading: true, now },
+      _renderIdentities,
+    );
+    _pruneCandidateCache();
+
+    // 3b. Commit exited/lost BoxStates with interruptible fade-out alpha.
+    const activeBoxes = _refreshBoxActiveList();
+    for (let i = 0; i < activeBoxes.length; i++) {
+      const state = activeBoxes[i];
+      if (!state.selected || state.selectedStamp === solveStamp) continue;
+      if (cameraTeleported && state.seenStamp !== _paintFrameStamp) {
+        _retireBoxState(state);
+        continue;
+      }
+      state.fadeStartAlpha = _boxTemporalAlpha(state, now);
+      state.selected = false;
+      if (state.seenStamp !== _paintFrameStamp) {
+        state.lostAt = now;
+        state.exitStartedAt = now;
+        state.cooldownUntil = 0;
+      } else {
+        state.lostAt = Number.NEGATIVE_INFINITY;
+        state.exitStartedAt = now;
+        state.cooldownUntil = now + BOX_FADE_OUT_MS + BOX_COOLDOWN_MS;
+      }
+    }
+    _recycleExpiredBoxStates(now);
+
+    if (!allGlyphs) {
+      // 6. Paint ambient brackets split cleanly into Sub-Orbital vs Orbital strata.
+      for (let k = 0; k < selectedBoxCount; k++) {
+        const idx = _boxSelectedIndices[k];
+        const state = _sweepBoxState[idx];
+        const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
+        if (tempAlpha <= 0) continue;
+        const obj = _sweepObj[idx];
+        const layerId = _boxLayerIds[_sweepLayerIdx[idx]];
+        const srcId = _sweepSourceId[idx];
+        const isT1 = _renderIdentities.get(layerId)?.has(srcId) || false;
+        if (calloutsOnly && !isT1) continue;
+        const bracketShape = _sweepBracketShape[idx];
+        let drawW = _sweepBaseHalfW[idx];
+        let drawH = _sweepBaseHalfH[idx];
+        let rungAlpha = 1;
+        if (!isT1) {
+          rungAlpha = 0.6;
+          drawW = _t2HalfW(obj.type, drawW, bracketShape);
+          drawH = _t2HalfH(obj.type, drawH, bracketShape);
+        }
+        const spotDim =
+          spotlightActive &&
+          hasLayerSpotlight(layerId) &&
+          _sweepSpotlight[idx] === 0
+            ? 0.35
+            : 1;
+        const boxAlpha = isT1
+          ? Math.max(CALLOUT_BRACKET_FLOOR, _sweepAdmissionAlpha[idx])
+          : _sweepAdmissionAlpha[idx];
+        const surfaceAtten =
+          surfaceFactor < 0.999 &&
+          obj.type !== 'SAT' &&
+          _sweepSpotlight[idx] === 0
+            ? surfaceFactor
+            : 1;
+        const alpha =
+          boxAlpha *
+          _sweepSonarFactor[idx] *
+          rungAlpha *
+          tempAlpha *
+          spotDim *
+          surfaceAtten;
+        const targetBracketMap =
+          _sweepStratum[idx] >= STRATUM_ORBITAL
+            ? ambientOrbitalPaths
+            : ambientPaths;
+        if (
+          appendBandedBracket(
+            targetBracketMap,
+            _sweepColor[idx],
+            alpha,
+            _sweepX[idx],
+            _sweepY[idx],
+            drawW,
+            drawH,
+            bracketShape,
+          )
+        ) {
+          if (state) state.paintedStamp = _paintFrameStamp;
+          visibleCount++;
+          boxCount++;
+          _boxesByLayerCounts.set(
+            layerId,
+            (_boxesByLayerCounts.get(layerId) || 0) + 1,
+          );
+          if (echoPaths) {
+            const echo = awarenessEchoBracket(
+              layerId,
+              obj.position,
+              now,
+              alpha,
+              ECHO_ALPHA_STEPS,
+            );
+            if (echo)
+              appendCornerBracket(
+                (echoPaths[echo.band] ??= new Path2D()),
+                _sweepX[idx],
+                _sweepY[idx],
+                drawW + echo.spreadPx,
+                drawH + echo.spreadPx,
+              );
+          }
+          if (obj.type === 'AIR')
+            aircraftBracketSectors[
+              detectionHorizontalSector(_sweepX[idx], width)
+            ]++;
+          if (alpha >= 1) bracketOpacityCounts.full++;
+          else bracketOpacityCounts.partial++;
+        }
+      }
+
+      // Also paint fading-out boxes that are still present in the sweep.
+      for (let i = 0; i < sweepCount; i++) {
+        const state = _sweepBoxState[i];
+        if (!state || state.selected) continue;
+        const tempAlpha = _boxTemporalAlpha(state, now);
+        if (tempAlpha <= 0) continue;
+        const obj = _sweepObj[i];
+        const layerId = _boxLayerIds[_sweepLayerIdx[i]];
+        const srcId = _sweepSourceId[i];
+        const hasFadingLabel =
+          _renderIdentities.get(layerId)?.has(srcId) || false;
+        if (calloutsOnly && !hasFadingLabel) continue;
+        const bracketShape = _sweepBracketShape[i];
+        const drawW = _t2HalfW(obj.type, _sweepBaseHalfW[i], bracketShape);
+        const drawH = _t2HalfH(obj.type, _sweepBaseHalfH[i], bracketShape);
+        const alpha =
+          _sweepAdmissionAlpha[i] * _sweepSonarFactor[i] * 0.6 * tempAlpha;
+        const fadeBracketMap =
+          _sweepStratum[i] >= STRATUM_ORBITAL
+            ? ambientOrbitalPaths
+            : ambientPaths;
+        if (
+          appendBandedBracket(
+            fadeBracketMap,
+            _sweepColor[i],
+            alpha,
+            _sweepX[i],
+            _sweepY[i],
+            drawW,
+            drawH,
+            bracketShape,
+          )
+        ) {
+          state.paintedStamp = _paintFrameStamp;
+          visibleCount++;
+          boxCount++;
+          _boxesByLayerCounts.set(
+            layerId,
+            (_boxesByLayerCounts.get(layerId) || 0) + 1,
+          );
+        }
+      }
+    }
+  } else {
+    // Above Regional, only refresh the bounded cohort between text solves.
+    let cachedLayerId = '';
+    let cachedBoxMap = null;
+    let cachedRenderSet = null;
+    for (let i = 0; i < objects.length; i++) {
+      const obj = objects[i];
+      if (!obj.position) continue;
+      const isTracked = _isTracked(obj);
+      if (!allGlyphs && obj.pipLod === true && !isTracked) continue;
+      const layerId = obj._layerId || 'unknown';
+      const sourceId = obj.sourceId ?? obj.id ?? i;
+      let state = null;
+      let liveForRender = false;
+      if (!isTracked) {
+        if (layerId !== cachedLayerId) {
+          cachedLayerId = layerId;
+          cachedBoxMap = _boxStatesByLayer.get(layerId) || null;
+          cachedRenderSet = renderIdentities.get(layerId) || null;
+        }
+        const cached = obj._boxState;
+        if (
+          cached &&
+          cached.active &&
+          cached.gen === _boxStateGeneration &&
+          cached.layerId === layerId &&
+          cached.sourceId === sourceId
+        ) {
+          state = cached;
+        } else {
+          if (cached) obj._boxState = null;
+          if (cachedBoxMap) {
+            state = cachedBoxMap.get(sourceId) || null;
+            if (state) obj._boxState = state;
+          }
+        }
+        liveForRender =
+          !obj.skipLabel &&
+          cachedRenderSet !== null &&
+          cachedRenderSet.has(sourceId);
+        // Satellites still project on non-solve frames so passing orbital icons
+        // update the 3D fly-over aperture smoothly at 60 fps.
+        if (!allGlyphs && !state && !liveForRender && obj.type !== 'SAT')
+          continue;
+      } else {
+        state = _lookupBoxState(obj, layerId, sourceId);
+      }
+
+      if (!_contactAboveHorizon(occluder, obj, state)) continue;
+      const screen = _projectGlyph(
+        obj,
+        allGlyphs,
+        viewProjection,
+        width,
+        height,
+      );
+      if (!screen) {
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'edge',
+            'behind-camera',
+          );
+        continue;
+      }
+      const sx = screen.x;
+      const sy = screen.y;
+      const isSurfaceInDeepSpace =
+        surfaceFactor < 0.999 &&
+        isAmbientSurfaceInDeepSpace(obj, layerId, sourceId, isTracked);
+      const surfaceAtten = isSurfaceInDeepSpace ? surfaceFactor : 1;
+      if (suppressAmbientSurface && isSurfaceInDeepSpace) {
+        if (state) _retireBoxState(state);
+        continue;
+      }
+
+      _baseHalfExtents(obj, camPos, isTracked, _extentScratch);
+      const halfW = _extentScratch.halfW;
+      const halfH = _extentScratch.halfH;
+      if (
+        sx < -halfW ||
+        sx > width + halfW ||
+        sy < -halfH ||
+        sy > height + halfH
+      ) {
+        if (groupBrackets && !isTracked)
+          _bracketGroups.sample(
+            frame,
+            obj.position,
+            sx,
+            sy,
+            halfW,
+            halfH,
+            obj.type,
+          );
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'edge',
+            'viewport',
+            sx,
+            sy,
+          );
+        continue;
+      }
+      if (obj.type === 'SAT') {
+        _recordOrbitalScreen(
+          sx,
+          sy,
+          Math.max(5.5, Math.min(halfW, halfH) * 0.65),
+        );
+        if (!allGlyphs && !isTracked && !state && !liveForRender) continue;
+      }
+
+      if (obj.depthTested === true || _orbitalActive) {
+        const hidden = _surfaceOcclusion.isHidden(
+          layerId,
+          sourceId,
+          obj.position,
+        );
+        if ((hidden || _surfaceSuppressedKeys.size > 0) && liveForRender) {
+          const key = _detectionKey(layerId, sourceId);
+          if (hidden) {
+            _surfaceSuppressedKeys.add(key);
+            if (obj.depthTested !== true) _orbitalSuppressedKeys.add(key);
+            markRelease(key, 'hidden-at-paint');
+          } else {
+            _surfaceSuppressedKeys.delete(key);
+            _orbitalSuppressedKeys.delete(key);
+          }
+        }
+        if (hidden) {
+          if (state) {
+            state.seenStamp = _paintFrameStamp;
+            state.selected = false;
+            state.exitStartedAt = Number.NEGATIVE_INFINITY;
+            state.lostAt = Number.NEGATIVE_INFINITY;
+            state.cooldownUntil = 0;
+          }
+          continue;
+        }
+      }
+
+      const color = colorFor(resolveTier(obj));
+      const keyholeAlpha = keyholeLabelAlphaFromGeometry(sx, sy, keyhole);
+      const sonarFactor =
+        sonarActive && !isTracked ? sonarSampler.at(sx, sy) : 1;
+      const sonarLabelFactor = sonarSampler.label(sonarFactor);
+      const apertureAlpha = detectionBracketAlpha(
+        obj.type,
+        keyholeAlpha,
+        keyholeOutsideOpacity,
+        cyberMapActive,
+      );
+      const admissionAlpha = Math.max(
+        apertureAlpha,
+        liveForRender
+          ? CALLOUT_BRACKET_FLOOR
+          : state?.selected
+            ? heldBoxFloor
+            : 0,
+      );
+      const bracketShape = _bracketShapeFor(obj);
+      if (allGlyphs && !isTracked) {
+        recordGlyph(
+          obj,
+          state,
+          layerId,
+          sourceId,
+          color,
+          bracketShape,
+          sx,
+          sy,
+          halfW,
+          halfH,
+          sonarFactor,
+          Math.max(AIRCRAFT_BRACKET_ALPHA_FLOOR, admissionAlpha),
+          surfaceAtten,
+        );
+        if (obj.pipLod === true || (!state && !liveForRender)) continue;
+      }
+
+      if (obj.skipLabel) {
+        const key = _detectionKeyForObj(obj, layerId, sourceId);
+        markRelease(key, 'stale', 'layer-withdrew-label');
+        _labelArbiter.remove(key);
+        if (_paintedCallouts.has(key)) {
+          recordRelease(
+            key,
+            'stale',
+            _priorLabelKeys.has(key) ? 'selection' : 'paint',
+          );
+          _priorLabelKeys.delete(key);
+        }
+        _paintedCallouts.delete(key);
+      }
+      if (isTracked) {
+        if (state) {
+          state.seenStamp = _paintFrameStamp;
+          state.selected = false;
+          state.exitStartedAt = Number.NEGATIVE_INFINITY;
+          state.lostAt = Number.NEGATIVE_INFINITY;
+          state.cooldownUntil = 0;
+          state.paintedStamp = 0;
+        }
+        const alpha = (allGlyphs ? 1 : admissionAlpha) * sonarFactor;
+        if (
+          appendBandedBracket(
+            protectedPaths,
+            color,
+            alpha,
+            sx,
+            sy,
+            halfW,
+            halfH,
+            bracketShape,
+            BRACKET_ALPHA_STEPS,
+          )
+        ) {
+          const pKey = _detectionKey(
+            obj.cardSourceId || layerId,
+            obj.cardEntryId || sourceId,
+          );
+          const brRecord = { sx, sy, halfW, halfH, layerId, sourceId };
+          _protectedBracketByEntity.set(pKey, brRecord);
+          _activeTrackedBracket = brRecord;
+          if (obj.cardSourceId && obj.cardEntryId) {
+            _protectedBracketByEntity.set(
+              _detectionKey(layerId, sourceId),
+              brRecord,
+            );
+          }
+          visibleCount++;
+          protectedVisibleCount++;
+          obj._protectedPaintStamp = _paintFrameStamp;
+          if (echoPaths) {
+            const echo = awarenessEchoBracket(
+              layerId,
+              obj.position,
+              now,
+              alpha,
+              ECHO_ALPHA_STEPS,
+            );
+            if (echo)
+              appendCornerBracket(
+                (echoPaths[echo.band] ??= new Path2D()),
+                sx,
+                sy,
+                halfW + echo.spreadPx,
+                halfH + echo.spreadPx,
+              );
+          }
+          if (obj.type === 'AIR')
+            aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
+          if (alpha >= 1) bracketOpacityCounts.full++;
+          else bracketOpacityCounts.partial++;
+        } else {
+          bracketOpacityCounts.hidden++;
+        }
+        continue;
+      }
+
+      if (_anchorBehindUi(sx, sy, calloutOcclusionRects, state, obj.position)) {
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'hidden-at-paint',
+            'anchor-under-chrome',
+            sx,
+            sy,
+          );
+        continue;
+      }
+
+      if (state) {
+        state.seenStamp = _paintFrameStamp;
+        state.lastX = obj.position.x;
+        state.lastY = obj.position.y;
+        state.lastZ = obj.position.z;
+        state.lastBaseHalfW = halfW;
+        state.lastBaseHalfH = halfH;
+        state.lastColor = color;
+        state.lastType = obj.type || '';
+        state.lastBracketShape = bracketShape;
+        state.lastAdmissionAlpha = admissionAlpha;
+        state.lastSonarFactor = sonarFactor;
+      }
+
+      const tempAlpha = state ? _boxTemporalAlpha(state, now) : 1;
+      const isSpotMatchNonSolve =
+        spotlightActive &&
+        hasLayerSpotlight(layerId) &&
+        isSpotlightMatch(layerId, sourceId, obj);
+      const spotDimNonSolve =
+        spotlightActive && hasLayerSpotlight(layerId) && !isSpotMatchNonSolve
+          ? 0.35
+          : 1;
+      if (!allGlyphs && tempAlpha > 0 && (!calloutsOnly || liveForRender)) {
+        let drawW = halfW;
+        let drawH = halfH;
+        let rungAlpha = 1;
+        if (!liveForRender) {
+          rungAlpha = 0.6;
+          drawW = _t2HalfW(obj.type, drawW, bracketShape);
+          drawH = _t2HalfH(obj.type, drawH, bracketShape);
+        }
+        const alpha =
+          admissionAlpha *
+          sonarFactor *
+          rungAlpha *
+          tempAlpha *
+          spotDimNonSolve *
+          surfaceAtten;
+        const nonSolveBracketMap =
+          obj.type === 'SAT' || isSpotMatchNonSolve
+            ? ambientOrbitalPaths
+            : ambientPaths;
+        if (
+          appendBandedBracket(
+            nonSolveBracketMap,
+            color,
+            alpha,
+            sx,
+            sy,
+            drawW,
+            drawH,
+            bracketShape,
+          )
+        ) {
+          if (state) state.paintedStamp = _paintFrameStamp;
+          visibleCount++;
+          boxCount++;
+          _boxesByLayerCounts.set(
+            layerId,
+            (_boxesByLayerCounts.get(layerId) || 0) + 1,
+          );
+          if (echoPaths) {
+            const echo = awarenessEchoBracket(
+              layerId,
+              obj.position,
+              now,
+              alpha,
+              ECHO_ALPHA_STEPS,
+            );
+            if (echo)
+              appendCornerBracket(
+                (echoPaths[echo.band] ??= new Path2D()),
+                sx,
+                sy,
+                drawW + echo.spreadPx,
+                drawH + echo.spreadPx,
+              );
+          }
+          if (obj.type === 'AIR')
+            aircraftBracketSectors[detectionHorizontalSector(sx, width)]++;
+          if (alpha >= 1) bracketOpacityCounts.full++;
+          else bracketOpacityCounts.partial++;
+        }
+      }
+
+      if (liveForRender) {
+        const layerWeight = layerWeightFor(layerId, altitude);
+        const priority = _semanticPriority(
+          obj,
+          layerWeight,
+          isSpotMatchNonSolve,
+        );
+        placementBuildCount++;
+        const cand = _materializeCandidate(
+          obj,
+          sx,
+          sy,
+          halfW,
+          halfH,
+          color,
+          sonarLabelFactor,
+          priority,
+          layerId,
+          sourceId,
+          width,
+          height,
+          keyhole,
+          calloutOcclusionRects,
+          occupied,
+          camPos,
+          0,
+          true,
+          cameraHeadingRad,
+          null,
+          now,
+        );
+        if (cand && !candidateMap.has(cand.key)) {
+          candidateMap.set(cand.key, cand);
+        }
+      }
+    }
+    _occlusionProbe.endFrame();
+  }
+
+  // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
+  const activeBoxesNow = _refreshBoxActiveList();
+  for (let i = 0; i < activeBoxesNow.length; i++) {
+    const state = activeBoxesNow[i];
+    if (state.seenStamp === _paintFrameStamp) continue;
+    if (state.selected && !Number.isFinite(state.lostAt)) {
+      state.fadeStartAlpha = _boxTemporalAlpha(state, now);
+      state.selected = false;
+      state.lostAt = now;
+      state.exitStartedAt = now;
+      state.cooldownUntil = 0;
+    }
+    if (state.paintedStamp === _paintFrameStamp) continue;
+    const tempAlpha = _boxTemporalAlpha(state, now);
+    if (tempAlpha <= 0) continue;
+    // At Stop 0 (callouts only), never materialize a lost bracket for a contact
+    // that did not have a live or fading label.
+    if (
+      calloutsOnly &&
+      !(_renderIdentities.get(state.layerId)?.has(state.sourceId) || false)
+    ) {
+      continue;
+    }
+    const px = state.lastX;
+    const py = state.lastY;
+    const pz = state.lastZ;
+    _lostBoxPosition.x = px;
+    _lostBoxPosition.y = py;
+    _lostBoxPosition.z = pz;
+    if (!_aboveDetectionHorizon(occluder, _lostBoxPosition, state)) continue;
+    const clipW = vp3 * px + vp7 * py + vp11 * pz + vp15;
+    if (clipW <= 0) continue;
+    const invW = 1 / clipW;
+    const sx =
+      ((vp0 * px + vp4 * py + vp8 * pz + vp12) * invW * 0.5 + 0.5) * width;
+    const sy =
+      (0.5 - (vp1 * px + vp5 * py + vp9 * pz + vp13) * invW * 0.5) * height;
+    const drawW = _t2HalfW(
+      state.lastType,
+      state.lastBaseHalfW,
+      state.lastBracketShape,
+    );
+    const drawH = _t2HalfH(
+      state.lastType,
+      state.lastBaseHalfH,
+      state.lastBracketShape,
+    );
+    if (
+      sx < -drawW ||
+      sx > width + drawW ||
+      sy < -drawH ||
+      sy > height + drawH
+    ) {
+      continue;
+    }
+    const alpha =
+      state.lastAdmissionAlpha * state.lastSonarFactor * 0.6 * tempAlpha;
+    const lostBracketMap =
+      state.lastType === 'SAT' ? ambientOrbitalPaths : ambientPaths;
+    if (
+      appendBandedBracket(
+        lostBracketMap,
+        state.lastColor || _theme.line,
+        alpha,
+        sx,
+        sy,
+        drawW,
+        drawH,
+        state.lastBracketShape,
+      )
+    ) {
+      state.paintedStamp = _paintFrameStamp;
+      visibleCount++;
+      boxCount++;
+      _boxesByLayerCounts.set(
+        state.layerId,
+        (_boxesByLayerCounts.get(state.layerId) || 0) + 1,
+      );
+    }
   }
 
   const fade = acquireAlpha(_enableTime, now, FADE_MS);
-  const bracketWidth = _mode === MODE_DENSE ? 1 : 1.25;
-  _transitBracketAlpha = fade * bracketPresentationOpacity;
+  _bracketPresentationAlpha = fade * bracketPresentationOpacity;
+  for (let i = 0; i < 16; i++) _lastPaintedVP[i] = viewProjection[i];
+  _hasLastPaintedVP = true;
 
-  // Brackets — batched by tier color and linear radial-opacity band.
-  _ctx.lineWidth = bracketWidth;
-  for (const bands of bracketPaths.values()) {
-    for (const entry of bands) {
-      if (!entry) continue;
-      _ctx.globalAlpha = fade * entry.alpha * bracketPresentationOpacity;
-      _ctx.strokeStyle = entry.color;
-      _ctx.stroke(entry.path);
-    }
-  }
+  // Brackets now paint on the shared normal-blend lane via `_paintCalloutLane`
+  // using the unified Light-Casing stroke, so the screen-blended sensor surface
+  // carries only scanlines, echoes, and the optional debug banner.
   if (echoPaths) {
+    _ctx.save();
+    clipHudText(_ctx, frame);
     _ctx.lineWidth = echoField.echo.lineWidth;
     _ctx.strokeStyle = awarenessEchoColor(
       _theme.line,
@@ -1674,22 +6585,20 @@ function _drawOverlay(frame) {
         fade * (band / ECHO_ALPHA_STEPS) * bracketPresentationOpacity;
       _ctx.stroke(echoPaths[band]);
     }
-    _ctx.lineWidth = bracketWidth;
+    _ctx.restore();
   }
+  _ctx.lineWidth = 1;
 
   let renderEntries = _labelArbiter.renderEntries(
     candidateMap,
     now,
     _renderEntries,
   );
-  // A callout whose contact has gone behind something goes with it at once:
-  // no carry-over to the next solve and no fade painted on the facade.
   if (_surfaceSuppressedKeys.size > 0) {
     const allEntries = renderEntries;
     renderEntries = allEntries.filter(
       (entry) => !_surfaceSuppressedKeys.has(entry.candidate.key),
     );
-    // The arbiter has let some of them go: forget those.
     if (
       allEntries.length - renderEntries.length !==
       _surfaceSuppressedKeys.size
@@ -1703,25 +6612,396 @@ function _drawOverlay(frame) {
         }
     }
   }
-  const fadingCount = countFadingRenderEntries(renderEntries);
-  // Demand counts fades in BOTH directions; `fadingCount` above stays the
-  // fade-OUT tail because that is what the published diagnostics have always
-  // meant. A fade-IN that nothing asks a frame for is a label that never
-  // becomes visible on a parked scene.
-  const animatingCount = countAnimatingRenderEntries(renderEntries);
+
+  // Selection survives temporary paint collisions. During motion reserve space
+  // in continuous visibility order, including on frames between solves. A
+  // selected but hidden plate competes with newcomers until it paints again.
+  if (_motionState !== 'REST') {
+    for (const entry of renderEntries) {
+      const row = _paintedCallouts.get(entry.candidate.key);
+      entry.paintOrder = row && row.exitAt == null ? row.paintOrder : Infinity;
+    }
+    renderEntries.sort(
+      (a, b) => a.paintOrder - b.paintOrder || a.solveRank - b.solveRank,
+    );
+  }
+
+  // Per-frame cross-tier + HUD chrome check: never paint a detection callout
+  // over visible worldOverlay cards (`frame.occupied`) or HUD chrome
+  // (`calloutOcclusionRects`). If the active corner collides, dodge to a clear
+  // alternate placement. Omitted rows enter the common fade and hold below.
+  let blockedAnimatingCount = 0;
   _calloutCount = 0;
-  for (const entry of renderEntries) _stashCallout(entry, fade, keyhole);
+  const checkRect = _paintCheckRect;
+  const rectHardBlocked = (rect, cand) => {
+    if (
+      rect.x < 0 ||
+      rect.y < 10 ||
+      rect.x + rect.w > width ||
+      rect.y + rect.h > height ||
+      rectIntersectsAny(rect, calloutOcclusionRects)
+    ) {
+      return true;
+    }
+    if (
+      occupied &&
+      occupied.collidesExcludingOwner(
+        rect,
+        cand.cardSourceId,
+        cand.cardEntryId,
+        2,
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+  const overlappingSibling = (rect, gap = 0) => {
+    for (let j = 0; j < _calloutCount; j++) {
+      const other = _calloutPool[j];
+      if (
+        rect.x - gap < other.x + other.w &&
+        rect.x + rect.w + gap > other.x &&
+        rect.y - gap < other.y + other.h &&
+        rect.y + rect.h + gap > other.y
+      ) {
+        return other;
+      }
+    }
+    return null;
+  };
+  const rectBlocked = (rect, cand) =>
+    rectHardBlocked(rect, cand) || overlappingSibling(rect);
+  // Drop the callout replay buffer immediately when the detectable field is
+  // empty (even while the last disappearing bracket completes its 120 ms lost
+  // fade), so no callsign ever paints after the last data layer goes empty.
+  if (objects.length > 0) {
+    for (let i = 0; i < renderEntries.length; i++) {
+      const entry = renderEntries[i];
+      const cand = entry.candidate;
+      // Strict coherence invariant (`paintedCallouts ⊆ paintedBrackets`): never
+      // emit a callout on a frame where its contact's bracket was not painted
+      // (e.g. lost contact finished its 120 ms fade, stagger delay, or band 0).
+      const boxState =
+        _boxStatesByLayer.get(cand.layerId)?.get(cand.sourceId) || null;
+      if (!boxState || boxState.paintedStamp !== _paintFrameStamp) continue;
+      if (!entry.selected || !candidateMap.has(cand.key)) continue;
+      const previous = _paintedCallouts.get(cand.key);
+      let placement = entry.placement;
+      const labelState = _labelArbiter.states.get(cand.key);
+      const sibling = overlappingSibling(placement.rect);
+      // A higher-ranked plate can take another side between solves. A clear
+      // neighbor can dodge that moving plate without fading and reacquiring.
+      if (
+        rectHardBlocked(placement.rect, cand) ||
+        (sibling &&
+          (placement.corner !== labelState?.corner ||
+            now - sibling.slideStart < CALLOUT_CLEAR_DWELL_MS ||
+            !previous ||
+            previous.exitAt != null ||
+            (!entry.motionYield && _motionState === 'REST')))
+      ) {
+        placement = cand.placements.find((alt) => !rectBlocked(alt.rect, cand));
+        if (!placement) {
+          if (previous && previous.exitAt == null)
+            markRelease(cand.key, 'collision', 'paint-no-clear-corner');
+          continue;
+        }
+        entry.placement = placement;
+        if (labelState && labelState.corner !== placement.corner) {
+          labelState.corner = placement.corner;
+          labelState.cornerChangedAt = now;
+          labelState.lastPlacement = placement;
+        }
+      }
+      Object.assign(checkRect, placement.rect);
+      if (previous && previous.exitAt == null) {
+        if (previous.side !== placement.corner) {
+          previous.slideStart = now;
+          previous.slideFromX = previous.x - previous.anchorX;
+          previous.slideFromY = previous.y - previous.anchorY;
+        }
+        const progress = (now - previous.slideStart) / CALLOUT_CLEAR_DWELL_MS;
+        if (progress < 1) {
+          const remaining = (1 - progress) ** 3;
+          checkRect.x +=
+            remaining * (cand.screenX + previous.slideFromX - checkRect.x);
+          checkRect.y +=
+            remaining * (cand.screenY + previous.slideFromY - checkRect.y);
+          _clearCalloutRect(
+            checkRect,
+            calloutOcclusionRects,
+            _calloutPool,
+            _calloutCount,
+          );
+          checkRect.x = _clamp(checkRect.x, 0, width - checkRect.w);
+          checkRect.y = _clamp(checkRect.y, 0, height - checkRect.h);
+          // A plate changing sides can sweep across a stationary incumbent
+          // that paints later. The solver left room at the destination.
+          let crossesHeldPlate = false;
+          for (let j = i + 1; j < renderEntries.length; j++) {
+            const next = renderEntries[j];
+            if (!next.selected || !candidateMap.has(next.candidate.key))
+              continue;
+            const held = _paintedCallouts.get(next.candidate.key);
+            if (!held || held.exitAt != null) continue;
+            const rect = next.placement.rect;
+            if (
+              checkRect.x < rect.x + rect.w &&
+              checkRect.x + checkRect.w > rect.x &&
+              checkRect.y < rect.y + rect.h &&
+              checkRect.y + checkRect.h > rect.y
+            ) {
+              crossesHeldPlate = true;
+              break;
+            }
+          }
+          if (crossesHeldPlate || rectBlocked(checkRect, cand))
+            Object.assign(checkRect, placement.rect);
+          blockedAnimatingCount++;
+        }
+      }
+      if (overlappingSibling(checkRect, previous?.holdUntil != null ? 4 : 0)) {
+        if (previous && previous.exitAt == null)
+          markRelease(cand.key, 'collision', 'paint-sibling');
+        continue;
+      }
+      // Suppress duplicate route primaries within 200 px (e.g. two `34E` buses
+      // or two `BLUE` trains right beside each other) so the same route ID does
+      // not repeat across a single corridor.
+      if (cand.primary && !cand.emphasis && cand.layerId === 'transit') {
+        let duplicateNearby = false;
+        for (let j = 0; j < _calloutCount; j++) {
+          const other = _calloutPool[j];
+          if (other.layerId !== 'transit' || other.primary !== cand.primary)
+            continue;
+          const dx = placement.cardX - other.x;
+          const dy = placement.cardY - other.y;
+          if (dx * dx + dy * dy < 40000) {
+            duplicateNearby = true;
+            break;
+          }
+        }
+        if (duplicateNearby) {
+          markRelease(cand.key, 'collision', 'duplicate-route');
+          continue;
+        }
+      }
+      if (previous?.exitAt != null) {
+        previous.clearStamp = _paintFrameStamp;
+        previous.clearSince ??= now;
+        const fullDwell = previous.collisionExit || previous.holdUntil != null;
+        const enterDuration = fullDwell
+          ? CALLOUT_CLEAR_DWELL_MS
+          : CALLOUT_CLEAR_DWELL_MS / 2;
+        const ready = Math.max(
+          previous.holdUntil ?? 0,
+          previous.clearSince + enterDuration,
+          previous.collisionExit && _motionState !== 'REST'
+            ? previous.exitAt + CALLOUT_EXIT_MS + MOVING_COLLISION_HOLD_MS
+            : 0,
+        );
+        if (now < ready) {
+          nextCooldownRetryAt = Math.min(nextCooldownRetryAt, ready);
+          continue;
+        }
+        // Settling can lift the motion hold after the clearance deadline.
+        // Start the fade on the actual first clear, eligible frame.
+        previous.enterAt = now;
+        previous.enterDuration = enterDuration;
+        previous.paintOrder = ++_calloutPaintOrder;
+        previous.holdUntil = null;
+        previous.exitAt = null;
+      }
+      let entryFade = fade;
+      if (
+        surfaceFactor < 0.999 &&
+        cand.type !== 'SAT' &&
+        cand.spotlightMatch !== true
+      ) {
+        entryFade *= surfaceFactor;
+      }
+      if (previous?.enterAt != null) {
+        const progress = (now - previous.enterAt) / previous.enterDuration;
+        if (progress < 1) {
+          entryFade *= Math.max(0, progress);
+          previous.alpha = 0;
+          previous.seenStamp = _paintFrameStamp;
+          blockedAnimatingCount++;
+        } else {
+          previous.enterAt = null;
+        }
+      }
+      _stashCallout(entry, entryFade, checkRect);
+    }
+  }
+
+  for (const key of _priorLabelKeys) {
+    if (_labelArbiter.selectedKeys.has(key)) continue;
+    recordRelease(
+      key,
+      candidateMap.has(key) ? 'outranked' : 'stale',
+      'selection',
+    );
+  }
+  // Every omission of a previously painted identity takes this path, including
+  // the first solve dropping its box or its label. Keep the outgoing geometry
+  // welded to the same reprojected bracket until its short fade completes.
+  for (const [key, row] of _paintedCallouts) {
+    if (row.seenStamp === _paintFrameStamp) continue;
+    if (row.clearStamp !== _paintFrameStamp) row.clearSince = null;
+    if (row.exitAt == null) {
+      const box = _boxStatesByLayer.get(row.layerId)?.get(row.sourceId);
+      recordRelease(
+        key,
+        box?.seenStamp === _paintFrameStamp ? 'hidden-at-paint' : 'stale',
+      );
+      row.collisionExit = _releasePaths.get(key)?.reason === 'collision';
+      row.exitAt = now;
+      row.exitAlpha = row.alpha;
+      row.exitSurfaceFactor = surfaceFactor;
+      row.exitOffsetX = row.x - row.anchorX;
+      row.exitOffsetY = row.y - row.anchorY;
+      row.enterAt = null;
+    }
+    if (!_labelArbiter.selectedKeys.has(key)) {
+      row.holdUntil ??= now + CALLOUT_EXIT_MS + CALLOUT_REENTRY_HOLD_MS;
+    }
+    const age = now - row.exitAt;
+    if (age >= CALLOUT_EXIT_MS) {
+      if (now >= (row.holdUntil ?? 0) && !_labelArbiter.states.has(key))
+        _paintedCallouts.delete(key);
+      continue;
+    }
+    const box = _boxStatesByLayer.get(row.layerId)?.get(row.sourceId);
+    if (!row.exitAlpha) continue;
+    if (suppressAmbientSurface && row.deepSpaceSurface) {
+      row.exitAlpha = 0;
+      continue;
+    }
+    if (!objects.length || box?.paintedStamp !== _paintFrameStamp) {
+      row.exitAlpha = 0;
+      continue;
+    }
+    const x = box.lastX,
+      y = box.lastY,
+      z = box.lastZ;
+    const w = vp3 * x + vp7 * y + vp11 * z + vp15;
+    if (w <= 0) {
+      row.exitAlpha = 0;
+      continue;
+    }
+    const sx = (((vp0 * x + vp4 * y + vp8 * z + vp12) / w) * 0.5 + 0.5) * width;
+    const sy =
+      (0.5 - ((vp1 * x + vp5 * y + vp9 * z + vp13) / w) * 0.5) * height;
+    const dx = sx - row.anchorX,
+      dy = sy - row.anchorY;
+    checkRect.x = sx + row.exitOffsetX;
+    checkRect.y = sy + row.exitOffsetY;
+    checkRect.w = row.w;
+    checkRect.h = row.h;
+    // Keep the departing plate just clear of a panel edge or another label as
+    // its anchor crosses the boundary. Only the leader follows the full motion.
+    _clearCalloutRect(
+      checkRect,
+      calloutOcclusionRects,
+      _calloutPool,
+      _calloutCount,
+    );
+    checkRect.x = _clamp(checkRect.x, 0, width - row.w);
+    checkRect.y = _clamp(checkRect.y, 0, height - row.h);
+    if (
+      (rectIntersectsAny(checkRect, calloutOcclusionRects) ||
+        (occupied &&
+          occupied.collidesExcludingOwner(
+            checkRect,
+            row.cardSourceId,
+            row.cardEntryId,
+            2,
+          )) ||
+        Math.abs(checkRect.x - sx - row.exitOffsetX) > row.w ||
+        Math.abs(checkRect.y - sy - row.exitOffsetY) > row.h) &&
+      row.exitAlpha * (1 - age / CALLOUT_EXIT_MS) > 0.35
+    ) {
+      // Occluded by UI chrome, an open card, or a live sibling callout.
+      // A later clear frame must still honor the re-entry hold.
+      row.exitAlpha = 0;
+      continue;
+    }
+    const plateDx = checkRect.x - row.x,
+      plateDy = checkRect.y - row.y;
+    row.x = checkRect.x;
+    row.y = checkRect.y;
+    row.primaryX += plateDx;
+    row.microX += plateDx;
+    row.baseline += plateDy;
+    row.leadToX += plateDx;
+    row.leadToY += plateDy;
+    row.leadFromX += dx;
+    row.leadFromY += dy;
+    row.anchorX = sx;
+    row.anchorY = sy;
+    const exitSurfaceAtten =
+      row.deepSpaceSurface && surfaceFactor < (row.exitSurfaceFactor ?? 1)
+        ? surfaceFactor / Math.max(0.01, row.exitSurfaceFactor ?? 1)
+        : 1;
+    row.alpha = row.exitAlpha * (1 - age / CALLOUT_EXIT_MS) * exitSurfaceAtten;
+    _calloutPool[_calloutCount++] = row;
+    blockedAnimatingCount++;
+  }
+
+  flushGlyphLayerCount();
+  let groupedGlyphCount = 0;
+  if (groupBrackets) {
+    groupedGlyphCount = _bracketGroups.finish(
+      frame,
+      _renderIdentities,
+      _appendGroupedBracket,
+      _boxesByLayerCounts,
+      frame.uiRects,
+      occupied,
+    );
+    boxCount += _bracketGroups.badges.length - groupedGlyphCount;
+  }
+  const fadingCount = countFadingRenderEntries(renderEntries);
+  const animatingCount = countAnimatingRenderEntries(renderEntries);
+  const totalAnimatingLabels =
+    Math.max(animatingCount, _labelArbiter.animatingStateCount(now)) +
+    blockedAnimatingCount;
+  const animatingBoxCount = _countAnimatingBoxes(now);
   _ctx.font = FONT;
   _ctx.globalAlpha = 1;
 
+  const selectedCount = _labelArbiter.selectedKeys.size;
+  const labelFill =
+    ambientLabelBudget > 0 ? selectedCount / ambientLabelBudget : 0;
+  const labelLimit =
+    ambientLabelBudget > 0 && selectedCount >= ambientLabelBudget
+      ? 'budget'
+      : didSolve &&
+          totalLabelEligibleDemand <= ambientLabelBudget &&
+          selectedCount >= totalLabelEligibleDemand
+        ? 'demand'
+        : !didSolve && _lastDiagnostics?.labelLimit
+          ? _lastDiagnostics.labelLimit
+          : 'collision';
+
   if (didSolve || !_lastDiagnostics) {
     const arbiterDiagnostics = _labelArbiter.diagnostics() || {};
-    const selectedCount = _labelArbiter.selectedKeys.size;
     _lastDiagnostics = {
       profile: MODE_LABELS[_mode],
       densityPct: _densityPct,
       allocationStrategy: _allocationStrategy,
       viewScale: viewScaleForAltitude(altitude),
+      viewRegime,
+      boxBudget: collectiveBoxBudget,
+      boxCoverage: allGlyphs ? 'all-visible' : 'budgeted',
+      boxCount,
+      boxesByLayer: Object.fromEntries(_boxesByLayerCounts),
+      contactCount,
+      motionState: _motionState,
+      labelFill,
+      labelLimit,
       candidateCount: _lastSolveSnapshot.cohortCount,
       observationCount: sampledCount,
       candidatesByLayer: _lastSolveSnapshot.cohortByLayer,
@@ -1737,20 +7017,15 @@ function _drawOverlay(frame) {
       aircraftBracketSectors,
       bracketPresentationOpacity,
       protectedVisibleCount,
-      collectiveLabelBudget: collectiveBudget,
-      ambientLabelBudget: ambientBudget,
+      collectiveLabelBudget,
+      ambientLabelBudget,
       labelsByLayer: arbiterDiagnostics.labelsByLayer || {},
       entitlementByLayer: arbiterDiagnostics.quotas || {},
       labeledKeys: Array.from(_labelArbiter.selectedKeys),
       labelAlphaByKey: Object.fromEntries(
         renderEntries.map((entry) => [
           entry.candidate.key,
-          entry.temporalAlpha *
-            keyholeLabelAlphaFromGeometry(
-              entry.placement.centerX,
-              entry.placement.centerY,
-              keyhole,
-            ),
+          entry.temporalAlpha,
         ]),
       ),
       solveRevision: _labelArbiter.solveRevision,
@@ -1760,13 +7035,23 @@ function _drawOverlay(frame) {
       surfaceTestedCount: _surfaceOcclusion.testedCount,
       surfaceHiddenCount: _surfaceOcclusion.hiddenCount,
       surfaceDepthMode: _occlusionProbe.mode,
-      // Tests started on the last frame, and what collecting answers and
-      // drawing them cost it.
       surfaceProbeTests: _occlusionProbe.lastFrameTests,
       surfaceProbeMs: _occlusionProbe.lastFrameMs,
     };
   } else {
-    const selectedCount = _labelArbiter.selectedKeys.size;
+    _lastDiagnostics.viewRegime = viewRegime;
+    _lastDiagnostics.boxBudget = collectiveBoxBudget;
+    _lastDiagnostics.boxCoverage = allGlyphs ? 'all-visible' : 'budgeted';
+    _lastDiagnostics.boxCount = boxCount;
+    const diagBoxes = _lastDiagnostics.boxesByLayer;
+    for (const key in diagBoxes) diagBoxes[key] = 0;
+    _boxesByLayerCounts.forEach((count, layerId) => {
+      diagBoxes[layerId] = count;
+    });
+    _lastDiagnostics.contactCount = contactCount;
+    _lastDiagnostics.motionState = _motionState;
+    _lastDiagnostics.labelFill = labelFill;
+    _lastDiagnostics.labelLimit = labelLimit;
     _lastDiagnostics.placementBuildCount = placementBuildCount;
     _lastDiagnostics.observationCount = sampledCount;
     _lastDiagnostics.selectedCount = selectedCount;
@@ -1779,10 +7064,17 @@ function _drawOverlay(frame) {
     _lastDiagnostics.protectedVisibleCount = protectedVisibleCount;
   }
 
+  _lastDiagnostics.groupedGlyphCount = groupedGlyphCount;
   _drawScanlines(width, height, now);
-  _drawSparseFocusRing(width, height);
   _drawModeBanner(visibleCount, sampledCount);
-  // `_labelSolveDirty` surviving a paint means the solve was owed and did not
-  // run — the frame that carried the request cannot be the last one.
-  return { solveMs, animatingCount, solvePending: _labelSolveDirty };
+  _releaseSweepRefs();
+  return {
+    didSolve,
+    solveMs,
+    fadingCount,
+    animatingCount: totalAnimatingLabels,
+    animatingBoxCount,
+    solvePending: _labelSolveDirty || settleRampPending,
+    nextCooldownRetryAt,
+  };
 }

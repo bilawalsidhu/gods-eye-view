@@ -376,6 +376,7 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
     beam: (model.beam || 0) * scaleXYZ[1],
     scale: scaleXYZ[0],
     scaleXYZ: Object.freeze(scaleXYZ),
+    verticalHalfExtentM: Math.max(-model.min[2], model.max[2]) * scaleXYZ[2],
     clearanceM: model.clearance * scaleXYZ[2],
     elevationM,
     tinted: model.category === 'transit',

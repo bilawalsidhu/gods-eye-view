@@ -17,6 +17,8 @@ export function normalizeVessel(row) {
   const lat = Number(row.lat);
   const lon = Number(row.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  // AIS "position not available" is lat 91 / lon 181; never place it.
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
   const mmsi = String(row.mmsi || '').trim();
   const id = String(row.id ?? mmsi).trim();
   return {
@@ -25,6 +27,8 @@ export function normalizeVessel(row) {
     name: String(row.name || mmsi || 'VESSEL'),
     id,
     mmsi,
+    // Its IMO number when the source gives one, '' otherwise.
+    imo: String(row.imo || '').trim(),
     reference: row.reference ?? id,
     type: String(row.type || ''),
     // The broad type beside a detailed `type`, '' when there is none.
@@ -184,6 +188,7 @@ export class VesselRecords {
         } else record.fixes = null;
         record.reference = next.reference;
         record.mmsi = next.mmsi;
+        record.imo = next.imo;
         record.receivedAtMs = next.receivedAtMs;
         record.lat = next.lat;
         record.lon = next.lon;
