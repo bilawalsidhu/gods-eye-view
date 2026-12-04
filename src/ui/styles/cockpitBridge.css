@@ -1,19 +1,16 @@
 /* Ship bridge
    A vessel's bridge reads as a wheelhouse window rather than an aircraft
    visor: straight mullions, a straight speed tape and heading tape, square
-   panels, and a radar console in the bottom-right corner. Every rule is
+   panels, and a radar console in the bottom-left corner. Every rule is
    scoped to the bridge, so the aircraft cockpit keeps its keyhole. */
 #cockpit-hud[data-subject='vessel'] {
   --cockpit-radar-size: 240px;
   --cockpit-radar-label-height: 28px;
-  --cockpit-radar-right: clamp(24px, 4vw, 58px);
-  /* Above the position readout, which sits above the language picker. */
-  --cockpit-radar-bottom: calc(max(clamp(22px, 4vh, 42px), 3.5rem) + 40px);
-  /* From the viewport bottom to clear above the console (border + gap). */
-  --cockpit-radar-clearance: calc(
-    var(--cockpit-radar-bottom) + var(--cockpit-radar-size) +
-      var(--cockpit-radar-label-height) + 14px
-  );
+  /* Side margin of the bridge's corner controls. */
+  --cockpit-bridge-edge: clamp(24px, 4vw, 58px);
+  /* Look-around sits above the position readout, which sits above the
+     language picker. */
+  --cockpit-look-bottom: calc(max(clamp(22px, 4vh, 42px), 3.5rem) + 40px);
 }
 
 :root body.cockpit-bridge {
@@ -226,7 +223,6 @@
     .cockpit-vision-controls button,
     .cockpit-card-actions button,
     .cockpit-utility-glyph,
-    .cockpit-radio-transport button,
     .cockpit-route-direction small,
     #cockpit-brief-auto
   ) {
@@ -236,13 +232,12 @@ body.cockpit-bridge #view-switcher button {
   border-radius: 2px;
 }
 
-/* The briefing card sits flat and shorter, above the radar console. Its top
-   leaves the utility strip room below the REC readout. */
+/* The bridge briefing sits flat and keeps clear of the utility strip. */
 #cockpit-hud[data-subject='vessel'] .cockpit-signal-window {
-  bottom: var(--cockpit-radar-clearance);
+  bottom: var(--cockpit-bottom-rail-safe);
   max-height: max(
     44px,
-    min(30vh, 280px, calc(100vh - var(--cockpit-radar-clearance) - 290px))
+    min(30vh, 280px, calc(100vh - var(--cockpit-bottom-rail-safe) - 290px))
   );
   border-radius: 2px;
   transform: none;
@@ -251,8 +246,10 @@ body.cockpit-bridge #view-switcher button {
 #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
   position: absolute;
   z-index: 4;
-  right: var(--cockpit-radar-right);
-  bottom: var(--cockpit-radar-bottom);
+  /* Physical left in every direction, like the Contact window: in RTL the
+     briefing holds the right. */
+  left: var(--cockpit-context-left, clamp(24px, 4vw, 58px));
+  bottom: var(--cockpit-bottom-rail-safe);
   display: grid;
   width: var(--cockpit-radar-size);
   height: calc(var(--cockpit-radar-size) + var(--cockpit-radar-label-height));
@@ -281,15 +278,9 @@ body.cockpit-bridge #view-switcher button {
       72vw,
       calc(
         100vw - 2 *
-          (var(--cockpit-radar-right) + var(--cockpit-radar-size) + 24px)
+          (var(--cockpit-bridge-edge) + var(--cockpit-radar-size) + 24px)
       )
     );
-  }
-}
-@media (min-width: 761px) and (min-height: 601px) {
-  /* The console takes the intel HUD's bottom-right corner. */
-  body.cockpit-bridge #intel-hud .hud-bottom-right {
-    display: none;
   }
 }
 @media (max-width: 1280px), (max-height: 820px) {
@@ -304,23 +295,43 @@ body.cockpit-bridge #view-switcher button {
     --cockpit-radar-label-height: 22px;
   }
 }
-/* Too small for a console: the briefing card returns to its usual place. */
+/* Too small for a scope: the console keeps only its Previous and Next row. */
 @media (max-width: 760px), (max-height: 600px) {
-  #cockpit-hud[data-subject='vessel'] {
-    --cockpit-radar-clearance: var(--cockpit-bottom-rail-safe);
-  }
   #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
+    width: auto;
+    height: auto;
+  }
+  #cockpit-hud[data-subject='vessel'] .cockpit-radar-console .cockpit-radar {
+    container-type: normal;
+  }
+  #cockpit-hud[data-subject='vessel']
+    .cockpit-radar-console
+    .cockpit-radar-header {
+    width: auto;
+    padding-inline: 8px;
+  }
+  #cockpit-hud[data-subject='vessel']
+    .cockpit-radar-console
+    :is(.cockpit-radar-scope, .cockpit-radar-readout, .cockpit-radar-beyond) {
     display: none;
   }
 }
 
-/* Look around: the readout and LOOK AHEAD control sit beside the radar
-   console, out of the forward view, while the view is turned off the bow;
-   the radar scope draws the matching look line. */
+/* On a narrow window the briefing spans the bottom, so the row moves right. */
+@media (max-width: 760px) {
+  #cockpit-hud[data-subject='vessel'] .cockpit-radar-console {
+    right: var(--cockpit-bridge-edge);
+    left: auto;
+  }
+}
+
+/* Look around: the readout and LOOK AHEAD control sit at the bottom right,
+   out of the forward view, while the view is turned off the bow; the radar
+   scope draws the matching look line. */
 #cockpit-hud[data-subject='vessel'] .cockpit-look {
   position: absolute;
-  right: calc(var(--cockpit-radar-right) + var(--cockpit-radar-size) + 14px);
-  bottom: var(--cockpit-radar-bottom);
+  right: var(--cockpit-bridge-edge);
+  bottom: var(--cockpit-look-bottom);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -330,12 +341,6 @@ body.cockpit-bridge #view-switcher button {
 #cockpit-hud[data-subject='vessel'] .cockpit-look:focus-within,
 #cockpit-hud[data-subject='vessel'] .cockpit-look:hover {
   opacity: 1;
-}
-/* Without the console, the controls take its corner. */
-@media (max-width: 760px), (max-height: 600px) {
-  #cockpit-hud[data-subject='vessel'] .cockpit-look {
-    right: var(--cockpit-radar-right);
-  }
 }
 #cockpit-hud[data-subject='vessel'] .cockpit-look[hidden] {
   display: none;

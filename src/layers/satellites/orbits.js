@@ -4,14 +4,14 @@ import {
   eciToGeodetic,
   degreesLong,
   degreesLat,
-  twoline2satrec,
 } from 'satellite.js';
 import { findNextSatellitePass } from '../../data/satellitePass.js';
+import { noradIdFromSatnum, tleLineLaunchYear } from '../../sources/tle.js';
 import {
-  noradIdFromSatnum,
-  parseTleText,
-  tleLineLaunchYear,
-} from '../../sources/tle.js';
+  elementsLaunchYear,
+  parseOrbitalElements,
+  satrecFromElements,
+} from '../../sources/orbitalElements.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { ORBIT_PATH_STEPS, ISS_NORAD } from './policy.js';
 
@@ -68,9 +68,9 @@ export function groundTrackBearingDeg(
 
 export function createOrbits({ state: layerState, services, parts, source }) {
   /**
-   * Parse TLE text into array of { name, line1, line2 } objects.
+   * Parse CelesTrak OMM JSON or TLE text into catalog entries.
    */
-  const parseTLE = parseTleText;
+  const parseTLE = parseOrbitalElements;
 
   /**
    * Propagate satellite position at a given JS Date.
@@ -363,7 +363,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
    * Find and propagate a mission payload directly from a TLE catalog.
    * This supports newly launched payloads that are present in CelesTrak's active
    * feed but have not yet moved into a narrower operational group.
-   * @param {string} tleText Three-line-element catalog text.
+   * @param {string} tleText CelesTrak OMM JSON or three-line-element catalog text.
    * @param {string} query Mission or payload name.
    * @param {{launchTime?: string|null}} [options] Optional launch epoch for namesake rejection.
    * @returns {{noradId:number,name:string,current:object,periodSec:number,orbitPath:Array<{x:number,y:number,z:number}>,positionAt:function(Date):object|null}|null}
@@ -377,7 +377,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     let bestScore = 0;
     const catalogText = String(tleText || '');
     for (const entry of lookupTleEntries(catalogText)) {
-      const designatorYear = tleLineLaunchYear(entry.line1);
+      const designatorYear = elementsLaunchYear(entry);
       if (
         launchYear !== null &&
         designatorYear !== null &&
@@ -391,7 +391,7 @@ export function createOrbits({ state: layerState, services, parts, source }) {
       }
     }
     if (!bestEntry || bestScore < 12) return null;
-    const satrec = twoline2satrec(bestEntry.line1, bestEntry.line2);
+    const satrec = satrecFromElements(bestEntry);
     if (!satrec || satrec.error !== 0) return null;
     return orbitTrackFromRecord(bestEntry.name, satrec);
   }

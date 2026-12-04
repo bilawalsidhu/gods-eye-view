@@ -23,6 +23,11 @@ export function createControls({ state: layerState, parts }) {
       return parts.queries.collectDetectableStations(options);
     },
 
+    /** Coverage markers fly into a city. Only station dots open a station card. */
+    recordIdForPick(pickId) {
+      return layerState._stationRenderMap.has(pickId) ? pickId : null;
+    },
+
     /**
      * Snapshot loaded bikeshare stations as plain JSON-safe records for the analyst
      * query engine. On demand only (once per spoken query); [] while the
@@ -34,7 +39,7 @@ export function createControls({ state: layerState, parts }) {
       if (!layerState._enabled) return [];
       const num = (v) => (Number.isFinite(v) ? v : null);
       const result = [];
-      for (const record of layerState._stationRenderMap.values()) {
+      for (const [id, record] of layerState._stationRenderMap) {
         if (result.length >= maxCount) break;
         const info = layerState._stationInfoCache
           .get(record.cityId)
@@ -42,8 +47,9 @@ export function createControls({ state: layerState, parts }) {
         if (!Number.isFinite(info?.lat) || !Number.isFinite(info?.lon))
           continue;
         result.push({
-          id: record.stationName || `Dock ${record.stationId}`,
-          name: record.stationName || null,
+          id,
+          name:
+            record.stationName || t('Station {id}', { id: record.stationId }),
           city: record.cityId || null,
           lat: info.lat,
           lon: info.lon,

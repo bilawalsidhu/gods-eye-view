@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVesselSource } from './standalone.js';
+import { createVesselSource, fetchCommonsVesselPhoto } from './standalone.js';
 
 const answering = (status, payload) => async () => ({
   ok: status < 400,
@@ -23,5 +23,388 @@ test('a vessels server with no AISStream key refuses as key-required, a down fee
   await assert.rejects(down.getSnapshot(), {
     code: 'unavailable',
     message: 'feed down',
+  });
+});
+
+const WIKIDATA = 'https://www.wikidata.org/w/api.php';
+const COMMONS = 'https://commons.wikimedia.org/w/api.php';
+const licensed = (title) => ({
+  title,
+  imageinfo: [
+    {
+      thumburl: `https://upload.wikimedia.org/thumb/${encodeURIComponent(title)}?utm_source=commons.wikimedia.org`,
+      thumbwidth: 800,
+      thumbheight: 600,
+      descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`,
+      extmetadata: {
+        Artist: { value: '<b>Photographer</b>' },
+        LicenseShortName: { value: 'CC BY 4.0' },
+      },
+    },
+  ],
+});
+
+/**
+ * A fetch answering Wikidata searches from `found` (`P458=<imo>` or
+ * `P587=<mmsi>` → Q-id), Wikidata items from `items` (Q-id → `{P18?,
+ * P373?}`), Commons category listings from `categories` (title → members)
+ * and image info for every file in `files` (title → page, or a licensed page
+ * when true). `status` answers a service ('wikidata' or 'commons') with that
+ * HTTP status instead. Records each request.
+ */
+function wikimedia({
+  found = {},
+  items = {},
+  categories = {},
+  files = {},
+  status = {},
+}) {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, init });
+    const parsed = new URL(url);
+    const base = parsed.origin + parsed.pathname;
+    const params = parsed.searchParams;
+    const answer = (code, payload) => answering(code, payload)();
+    if (base === WIKIDATA) {
+      if (status.wikidata) return answer(status.wikidata, {});
+      if (params.get('list') === 'search') {
+        const statement = params
+          .get('srsearch')
+          .replace(/^haswbstatement:/, '');
+        const id = found[statement];
+        return answer(200, { query: { search: id ? [{ title: id }] : [] } });
+      }
+      if (params.get('action') === 'wbgetentities') {
+        const id = params.get('ids');
+        const claim = (value) => [{ mainsnak: { datavalue: { value } } }];
+        const item = items[id] || {};
+        return answer(200, {
+          entities: {
+            [id]: {
+              claims: Object.fromEntries(
+                Object.entries(item).map(([key, value]) => [key, claim(value)]),
+              ),
+            },
+          },
+        });
+      }
+    }
+    if (base === COMMONS && status.commons) return answer(status.commons, {});
+    if (base === COMMONS && params.get('list') === 'categorymembers') {
+      const members = categories[params.get('cmtitle')] || [];
+      return answer(200, {
+        query: {
+          categorymembers: members.map((title) => ({
+            ns: title.startsWith('Category:') ? 14 : 6,
+            title,
+          })),
+        },
+      });
+    }
+    if (base === COMMONS && params.get('prop') === 'imageinfo') {
+      const titles = params.get('titles').split('|');
+      return answer(200, {
+        query: {
+          pages: titles.map((title) =>
+            files[title] === true
+              ? licensed(title)
+              : files[title] || { title, missing: true },
+          ),
+        },
+      });
+    }
+    throw new Error(`unexpected request ${url}`);
+  };
+  return { fetchImpl, requests };
+}
+
+/** Each request in a few words: the search, item, category or files asked. */
+const asked = (requests) =>
+  requests.map(({ url }) => {
+    const params = new URL(url).searchParams;
+    return (
+      params.get('srsearch') ||
+      params.get('ids') ||
+      params.get('cmtitle') ||
+      params.get('titles')
+    );
+  });
+
+test('a vessel photo is the image of the Wikidata item with its IMO, before the MMSI', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P458=9811000': 'Q1', 'P587=353136000': 'Q2' },
+    items: { Q1: { P18: 'By IMO.jpg' }, Q2: { P18: 'By MMSI.jpg' } },
+    files: { 'File:By IMO.jpg': true, 'File:By MMSI.jpg': true },
+  });
+  const photo = await fetchCommonsVesselPhoto(fetchImpl, {
+    imo: '9811000',
+    mmsi: '353136000',
+  });
+  assert.equal(photo.found, true);
+  assert.match(photo.src, /By%20IMO\.jpg$/, 'its query string dropped');
+  assert.equal(photo.photographer, 'Photographer');
+  assert.equal(photo.licence, 'CC BY 4.0');
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'Q1',
+    'File:By IMO.jpg',
+  ]);
+  for (const { init } of requests) {
+    assert.equal(init.credentials, 'omit');
+    assert.equal(
+      init.headers['Api-User-Agent'],
+      'GodsEyeView (https://github.com/bilawalsidhu/gods-eye-view)',
+    );
+    assert.ok(init.signal, 'every request can time out');
+  }
+});
+
+test('without an item for its IMO, the item with its MMSI gives the image', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P587=353136000': 'Q2' },
+    items: { Q2: { P18: 'By MMSI.png' } },
+    files: { 'File:By MMSI.png': true },
+  });
+  const photo = await fetchCommonsVesselPhoto(fetchImpl, {
+    imo: '9811000',
+    mmsi: '353136000',
+  });
+  assert.match(photo.src, /By%20MMSI\.png$/, "an item's PNG image is taken");
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'haswbstatement:P587=353136000',
+    'Q2',
+    'File:By MMSI.png',
+  ]);
+});
+
+test("when the IMO item's image is no photo, the MMSI item's image and category are tried", async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P458=9811000': 'Q1', 'P587=353136000': 'Q2' },
+    items: {
+      Q1: { P18: 'Deck plan.svg' },
+      Q2: { P18: 'Unlicensed.jpg', P373: 'Ever Given (ship, 2018)' },
+    },
+    categories: { 'Category:Ever Given (ship, 2018)': ['File:Hull.jpg'] },
+    files: {
+      'File:Unlicensed.jpg': { title: 'File:Unlicensed.jpg' },
+      'File:Hull.jpg': true,
+    },
+  });
+  const photo = await fetchCommonsVesselPhoto(fetchImpl, {
+    imo: '9811000',
+    mmsi: '353136000',
+  });
+  assert.match(photo.src, /Hull\.jpg$/);
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'Q1',
+    'haswbstatement:P587=353136000',
+    'Q2',
+    'File:Unlicensed.jpg',
+    'Category:IMO 9811000',
+    'Category:Ever Given (ship, 2018)',
+    'File:Hull.jpg',
+  ]);
+});
+
+test('an MMSI search that finds the same item as the IMO is not read twice', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P458=9811000': 'Q1', 'P587=353136000': 'Q1' },
+    items: { Q1: {} },
+  });
+  assert.deepEqual(
+    await fetchCommonsVesselPhoto(fetchImpl, {
+      imo: '9811000',
+      mmsi: '353136000',
+    }),
+    { found: false },
+  );
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'Q1',
+    'haswbstatement:P587=353136000',
+    'Category:IMO 9811000',
+  ]);
+});
+
+test('an answer that is not JSON is a failure, so the vessel is asked again later', async () => {
+  const { fetchImpl } = wikimedia({});
+  const truncated = async (url, init) => {
+    const response = await fetchImpl(url, init);
+    return {
+      ...response,
+      json: async () => JSON.parse('{"query":{"sea'),
+    };
+  };
+  await assert.rejects(fetchCommonsVesselPhoto(truncated, { imo: '9811000' }), {
+    code: 'unavailable',
+  });
+  const empty = async (url, init) => ({
+    ...(await fetchImpl(url, init)),
+    json: async () => null,
+  });
+  await assert.rejects(fetchCommonsVesselPhoto(empty, { imo: '9811000' }), {
+    code: 'unavailable',
+  });
+});
+
+test('a vessel known only by its MMSI is searched by its MMSI alone', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P587=353136000': 'Q2' },
+    items: { Q2: { P18: 'By MMSI.jpg' } },
+    files: { 'File:By MMSI.jpg': true },
+  });
+  const photo = await fetchCommonsVesselPhoto(fetchImpl, { mmsi: '353136000' });
+  assert.match(photo.src, /By%20MMSI\.jpg$/);
+  assert.equal(asked(requests)[0], 'haswbstatement:P587=353136000');
+});
+
+test('without an item image, a JPEG of the IMO category is taken, else of its first subcategory', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    categories: {
+      'Category:IMO 9241061': [
+        'Category:Queen Mary 2 (ship, 2003)',
+        'Category:Zeta',
+        'File:En_mary_titanic_ar.png',
+      ],
+      'Category:Queen Mary 2 (ship, 2003)': [
+        'File:Z.jpg',
+        'File:A.jpeg',
+        'File:Deck plan.svg',
+      ],
+    },
+    files: { 'File:A.jpeg': true, 'File:Z.jpg': true },
+  });
+  const photo = await fetchCommonsVesselPhoto(fetchImpl, { imo: '9241061' });
+  assert.match(photo.src, /File%3AA\.jpeg$/, 'the first photo by title');
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9241061',
+    'Category:IMO 9241061',
+    'Category:Queen Mary 2 (ship, 2003)',
+    'File:A.jpeg|File:Z.jpg',
+  ]);
+});
+
+test("without an IMO category photo, the item's Commons category is read", async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P458=9811000': 'Q1' },
+    items: { Q1: { P373: 'Ever Given (ship, 2018)' } },
+    categories: { 'Category:Ever Given (ship, 2018)': ['File:Hull.jpg'] },
+    files: { 'File:Hull.jpg': true },
+  });
+  const photo = await fetchCommonsVesselPhoto(fetchImpl, {
+    imo: '9811000',
+    mmsi: '353136000',
+  });
+  assert.match(photo.src, /Hull\.jpg$/);
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'Q1',
+    'haswbstatement:P587=353136000',
+    'Category:IMO 9811000',
+    'Category:Ever Given (ship, 2018)',
+    'File:Hull.jpg',
+  ]);
+});
+
+test('a file without a licence or off Commons is skipped; none left is no photo', async () => {
+  const unlicensed = licensed('File:No licence.jpg');
+  unlicensed.imageinfo = [
+    { ...unlicensed.imageinfo[0], extmetadata: { Artist: { value: 'x' } } },
+  ];
+  const offsite = licensed('File:Offsite.jpg');
+  offsite.imageinfo = [
+    { ...offsite.imageinfo[0], thumburl: 'https://example.com/a.jpg' },
+  ];
+  const { fetchImpl } = wikimedia({
+    found: { 'P458=9811000': 'Q1' },
+    items: { Q1: { P18: 'No licence.jpg' } },
+    categories: { 'Category:IMO 9811000': ['File:Offsite.jpg'] },
+    files: {
+      'File:No licence.jpg': unlicensed,
+      'File:Offsite.jpg': offsite,
+    },
+  });
+  assert.deepEqual(
+    await fetchCommonsVesselPhoto(fetchImpl, { imo: '9811000' }),
+    { found: false },
+  );
+});
+
+test('a vessel with neither a valid IMO nor MMSI is refused without a request', async () => {
+  const { fetchImpl, requests } = wikimedia({});
+  await assert.rejects(
+    fetchCommonsVesselPhoto(fetchImpl, { imo: '12', mmsi: '../x' }),
+    { code: 'unsupported' },
+  );
+  assert.equal(requests.length, 0);
+});
+
+test('a refusal (403 or 429) ends the lookup at once as a failure, never a miss', async () => {
+  for (const code of [403, 429]) {
+    const refused = wikimedia({ status: { wikidata: code } });
+    await assert.rejects(
+      fetchCommonsVesselPhoto(refused.fetchImpl, {
+        imo: '9811000',
+        mmsi: '353136000',
+      }),
+      { status: code },
+    );
+    assert.equal(refused.requests.length, 1, 'nothing more is asked');
+    const commons = wikimedia({ status: { commons: code } });
+    await assert.rejects(
+      fetchCommonsVesselPhoto(commons.fetchImpl, { imo: '9811000' }),
+      { status: code },
+    );
+  }
+});
+
+test('another failed step does not stop the others; with no photo, the failure is thrown', async () => {
+  const found = wikimedia({
+    status: { wikidata: 503 },
+    categories: { 'Category:IMO 9811000': ['File:A.jpg'] },
+    files: { 'File:A.jpg': true },
+  });
+  const photo = await fetchCommonsVesselPhoto(found.fetchImpl, {
+    imo: '9811000',
+    mmsi: '353136000',
+  });
+  assert.equal(photo.found, true);
+  assert.deepEqual(asked(found.requests), [
+    'haswbstatement:P458=9811000',
+    'haswbstatement:P587=353136000',
+    'Category:IMO 9811000',
+    'File:A.jpg',
+  ]);
+  const none = wikimedia({ status: { wikidata: 503 } });
+  await assert.rejects(
+    fetchCommonsVesselPhoto(none.fetchImpl, { imo: '9811000' }),
+    { status: 503 },
+  );
+});
+
+test('the vessel source looks a photo up by the IMO and MMSI it is asked for', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P587=353136000': 'Q2' },
+    items: { Q2: { P18: 'By MMSI.jpg' } },
+    files: { 'File:By MMSI.jpg': true },
+  });
+  const source = createVesselSource({ fetchImpl });
+  const photo = await source.getEnrichment({
+    kind: 'photo',
+    id: '353136000',
+    mmsi: '353136000',
+    imo: '9811000',
+    vesselId: 'v1',
+  });
+  assert.equal(photo.found, true);
+  assert.deepEqual(asked(requests).slice(0, 2), [
+    'haswbstatement:P458=9811000',
+    'haswbstatement:P587=353136000',
+  ]);
+  await assert.rejects(source.getEnrichment({ kind: 'photo', id: '' }), {
+    code: 'unsupported',
   });
 });

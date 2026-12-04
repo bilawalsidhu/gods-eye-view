@@ -1284,7 +1284,7 @@ body.cockpit-mode #view-switcher button {
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .cockpit-utility-control.is-expanded:has([data-cockpit-launcher='radio']) {
-  width: var(--cockpit-radio-expanded-width, 232px);
+  width: min(var(--cockpit-radio-expanded-width), calc(100vw - 24px));
 }
 .cockpit-utility-controls.layout-primary-only
   > .cockpit-utility-control:not(.is-expanded) {
@@ -1420,49 +1420,17 @@ body.cockpit-mode #view-switcher button {
   min-height: 38px;
   box-sizing: border-box;
 }
-.cockpit-radio-compact {
+#cockpit-radio-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+#cockpit-radio-panel .radio-mini {
   width: 100%;
+  box-sizing: border-box;
 }
-.cockpit-radio-station {
-  overflow: hidden;
-  color: #fff;
-  font: 500 8px/1.2 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cockpit-radio-transport {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-.cockpit-radio-transport button {
-  min-height: 32px;
-  border: 1px solid rgba(65, 220, 231, 0.24);
-  border-radius: 6px;
-  background: rgba(65, 220, 231, 0.05);
-  color: #9ceaf1;
-  cursor: pointer;
-}
-.cockpit-radio-transport button:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-.cockpit-radio-transport button.active {
-  border-color: var(--cockpit-accent);
-  color: #fff;
-}
-.cockpit-radio-volume {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 8px;
-  color: rgba(244, 251, 255, 0.58);
-  font: 7px/1 var(--font-mono);
-  letter-spacing: 0.1em;
-}
-.cockpit-radio-volume input {
-  width: 100%;
+#cockpit-radio-mini:empty,
+#cockpit-radio-stations:empty,
+#cockpit-contact-route:not(:has(.cockpit-route-card:not([hidden]))) {
+  display: none;
 }
 .cockpit-signal-header {
   gap: 10px;
@@ -2091,7 +2059,7 @@ body.cockpit-mode #intel-hud .hud-right-edge {
   }
   body.cockpit-mode #left-panel-stack,
   body.cockpit-mode #intel-hud,
-  body.cockpit-mode .cockpit-context-window,
+  body.cockpit-mode .cockpit-context-window:not(.cockpit-orbital-readout),
   body.cockpit-mode .cockpit-signal-window {
     display: none !important;
   }

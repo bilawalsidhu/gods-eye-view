@@ -720,8 +720,53 @@ export const ACTION_DESCRIPTIONS = {
           description: 'true = turn off layers on, then answer.',
           $position: 1,
         },
+        spotlight: {
+          description: 'True also spotlights matches.',
+          $position: 1,
+        },
       },
     },
+  },
+  spotlight_entities: {
+    description:
+      'Highlight matching live contacts and dim the rest ("highlight all Delta flights").',
+    $position: 1,
+    parameters: {
+      properties: {
+        query: {
+          description: 'Request text.',
+          $position: 1,
+        },
+        layer: {
+          description: 'Layer id.',
+          $position: 1,
+        },
+        operator: {
+          description: 'Airline or operator.',
+          $position: 1,
+        },
+        callsignPrefix: {
+          description: 'Callsign prefix.',
+          $position: 1,
+        },
+        aircraftClass: {
+          description: 'Aircraft class.',
+          $position: 1,
+        },
+        filters: {
+          description: 'ANDed filters, as analyst_query.',
+          $position: 1,
+        },
+        label: {
+          description: 'HUD chip label.',
+          $position: 1,
+        },
+      },
+    },
+  },
+  clear_spotlight: {
+    description: 'Clear the active spotlight.',
+    $position: 1,
   },
   next_iss_pass: {
     description:

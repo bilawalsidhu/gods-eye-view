@@ -7,6 +7,7 @@ import { createFlow } from './flow.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
 import { surfaceViewer } from '../../testSupport/fakeSceneSurface.mjs';
 import '../../render/cesium/camera.js';
+import { until } from '../../testSupport/until.mjs';
 
 const records = () => [
   { type: 'primary', oneway: 1, coordinates: [[-105.0, 39.74], [-104.998, 39.741]] },
@@ -47,7 +48,11 @@ async function run(reuse) {
   try {
     const flow = createFlow(ctx);
     const p = flow.applyFlowThenRender(final, {}, 1, 3000, 'Loaded full');
-    await new Promise((r) => setTimeout(r, 50));
+    let settled = false;
+    const done = () => (settled = true);
+    p.then(done, done);
+    // A newer load supersedes this one once its first paint is budgeted.
+    await until(() => selected.some((s) => s.r === final[0]) || settled);
     state._loadGeneration++;
     await p;
   } finally {

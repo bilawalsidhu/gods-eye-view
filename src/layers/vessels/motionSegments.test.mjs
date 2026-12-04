@@ -332,8 +332,9 @@ test('on a renderer that draws view sheets a vessel is a view of its hull, an ai
   });
   assert.equal(cargo.rotationMode, 'course', 'a view lies along its course');
   assert.equal(cargo.imageLod, undefined);
-  // Lying flat on the water, it is picked by its upright square.
-  assert.deepEqual(cargo.pickProxy, { size: cargo.size });
+  // Lying flat on the water, it is picked by an upright square a little
+  // larger than its icon.
+  assert.deepEqual(cargo.pickProxy, { size: [24, 24] });
   assert.equal(set.items.get('222').image.first, VESSEL_VIEWS.subjects.sailing);
   // A pilot boat: its own hull from the sheet, a service boat's flat hull.
   assert.deepEqual(set.items.get('333').image, {
@@ -354,7 +355,40 @@ test('without view sheets a vessel keeps its flat hull', (t) => {
   ]);
   assert.deepEqual(draw.viewSheets, []);
   assert.equal(icons().items.get('111').image, vesselSprite('cargo'));
-  assert.equal(icons().items.get('111').pickProxy, undefined);
+  assert.deepEqual(icons().items.get('111').pickProxy, { size: [24, 24] });
+});
+
+test('vessels ask the page about its pointer once, and follow it when it changes', (t) => {
+  const previous = globalThis.window;
+  const coarse = { matches: false };
+  let asked = 0;
+  globalThis.window = {
+    ...previous,
+    matchMedia: (query) => {
+      asked++;
+      assert.equal(query, '(pointer: coarse)');
+      return coarse;
+    },
+  };
+  t.after(() => {
+    globalThis.window = previous;
+  });
+  const { layer, viewer, icons } = setup(t);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), type: 'Cargo' },
+    { ...row(minuteFixes), mmsi: '222', type: 'Tanker' },
+    { ...row(minuteFixes), mmsi: '333', type: 'Fishing' },
+  ]);
+  assert.deepEqual(icons().items.get('111').pickProxy, { size: [24, 24] });
+  assert.deepEqual(icons().items.get('333').pickProxy, { size: [24, 24] });
+  assert.equal(asked, 1, 'one query for every vessel');
+  // A finger now: the same query answers, and new icons are picked larger.
+  coarse.matches = true;
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), mmsi: '444', type: 'Cargo' },
+  ]);
+  assert.deepEqual(icons().items.get('444').pickProxy, { size: [44, 44] });
+  assert.equal(asked, 1);
 });
 
 test("a vessel's size follows its range on the aircraft icons' range and recedes toward the horizon", (t) => {
@@ -363,10 +397,15 @@ test("a vessel's size follows its range on the aircraft icons' range and recedes
     { ...row(minuteFixes), type: 'Cargo', speed: 20 },
   ]);
   const set = icons();
-  assert.deepEqual(set.spec.recede, {}, "the renderer's own recession");
+  assert.deepEqual(
+    set.spec.recede,
+    { shrinkFromM: 1_000_000, shrinkPower: 0.35, shrinkFloor: 0.75 },
+    "the renderer's own recession with gentle orbital height shrink",
+  );
   const curve = set.items.get('111').scaleByDistance;
-  // The range aircraft icons scale over (aircraftIconLayer.js).
-  assert.deepEqual([curve.near, curve.far], [1000, 8000000]);
+  // Vessels recede to small pips by continental range, below the 10 px
+  // airliners, so the globe stays calm (HAL-1199).
+  assert.deepEqual([curve.near, curve.far], [1000, 3000000]);
   assert.ok(curve.farValue < curve.nearValue, 'smaller far than near');
 });
 
@@ -462,4 +501,45 @@ test("an aid's buoy model takes over by its drawn size, not at a fixed range whe
   assert.equal(models.drawn('993672155').length, 0, 'at 1.3 km: its icon');
   await lookFrom(40);
   assert.equal(models.drawn('993672155').length, 1, 'close: its buoy');
+});
+
+test('deep zoom brackets follow hull length, beam and heading on both query paths', (t) => {
+  const { layer, viewer } = setup(t, {
+    scene: true,
+    capabilities: new Set(['motionSegments', 'viewSheets', 'iconTrueSize']),
+  });
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    {
+      mmsi: '111',
+      lat: 0,
+      lon: 90,
+      length: 220,
+      beam: 30,
+      type: 'Cargo',
+      heading: 0,
+      course: 90,
+    },
+  ]);
+  const record = layer.testing.vesselState.state.records.byId.get('111');
+  const visual = layer.testing.parts.rendering.getVisual(record);
+  visual.visible = true;
+  const { position } = layer.getDetectableObjects()[0];
+  const camera = viewer.camera;
+  camera.positionWC = { ...position, y: position.y + 500 };
+  camera.directionWC = { x: 0, y: -1, z: 0 };
+  camera.upWC = { x: 0, y: 0, z: 1 };
+  const mpp = (2 * 500 * Math.tan(Math.PI / 6)) / 1000;
+  const halfLength = Math.ceil(220 / (2 * mpp)) + 2;
+  const halfBeam = Math.ceil(30 / (2 * mpp)) + 2;
+  const north = layer.getDetectableObjects()[0];
+  assert.equal(north.bracketHalfWidth, halfBeam);
+  assert.equal(north.bracketHalfHeight, halfLength);
+  record.heading = 90;
+  const east = layer.getDetectableObjectById('111');
+  assert.equal(east.bracketHalfWidth, halfLength);
+  assert.equal(east.bracketHalfHeight, halfBeam);
+  camera.positionWC.y += 100_000;
+  const far = layer.getDetectableObjectById('111');
+  assert.equal(far.bracketHalfWidth, far.bracketHalfHeight);
+  assert.ok(far.bracketHalfWidth >= 5 && far.bracketHalfWidth < halfBeam);
 });
