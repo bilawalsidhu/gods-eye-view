@@ -137,6 +137,8 @@ const HIDDEN_FOLLOW_MS = 250;
 
 /** A vessel or aid sprite's drawn size before its class scale (CSS px). */
 const SHIP_ICON_PX = 20;
+/** A vessel icon's size, one frozen value every item shares. */
+const SHIP_ICON_SIZE = Object.freeze([SHIP_ICON_PX, SHIP_ICON_PX]);
 /**
  * Distance-based scale curve for vessels: crisp 5 px pips at global/continental
  * altitudes (smaller than 10 px airliners), smoothly growing to 12–20 px hulls
@@ -929,7 +931,7 @@ export function createRendering({
         categoryShown(record),
       pos: plan?.pos ?? visual.position,
       image: shipIcon(record),
-      size: [SHIP_ICON_PX, SHIP_ICON_PX],
+      size: SHIP_ICON_SIZE,
       // A vessel (a view lying flat on the water, or a flat hull) is picked
       // by an upright square a little larger than its icon, larger on touch;
       // a fixed mark stands upright and is picked as drawn.
