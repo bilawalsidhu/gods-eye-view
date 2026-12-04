@@ -16,6 +16,13 @@ const ALL = new Set([
   'globeVisibility',
 ]);
 const url = (name) => `https://${name}.invalid/{z}/{x}/{y}.png`;
+/** A request as Cesium's ImageryLayer makes one for a tile on screen. */
+const visible = () =>
+  new Cesium.Request({
+    throttle: false,
+    throttleByServer: true,
+    type: Cesium.RequestType.IMAGERY,
+  });
 
 function fakeScene() {
   const primitives = [];
@@ -378,6 +385,8 @@ test('a single-image layer can take its canvas itself', async () => {
 });
 
 test('fetchTile fetches in place of the provider, with the URL it would fetch', async (t) => {
+  Cesium.RequestScheduler.clearForSpecs();
+  t.after(() => Cesium.RequestScheduler.clearForSpecs());
   const asked = [];
   const answers = [{ defer: true }, { missing: true }];
   const provider = {
@@ -404,7 +413,9 @@ test('fetchTile fetches in place of the provider, with the URL it would fetch', 
     },
     ctx,
   );
-  await assert.rejects(hooked.requestImage(1, 0, 1), { name: 'MissingTile' });
+  await assert.rejects(hooked.requestImage(1, 0, 1, visible()), {
+    name: 'MissingTile',
+  });
   assert.deepEqual(asked, [
     'https://p.tiles.invalid/1/1/1.png',
     'https://p.tiles.invalid/1/1/1.png',
@@ -609,7 +620,9 @@ test('a layer with no zOrder counts as 0', () => {
   assert.deepEqual(port.imagery.list(), [plain, top]);
 });
 
-test('a deferred fetch frees its budget slot while it waits', async () => {
+test('a deferred fetch frees its budget slot while it waits', async (t) => {
+  Cesium.RequestScheduler.clearForSpecs();
+  t.after(() => Cesium.RequestScheduler.clearForSpecs());
   let release;
   const waiting = new Promise((resolve) => (release = resolve));
   const asked = [];
@@ -636,14 +649,72 @@ test('a deferred fetch frees its budget slot while it waits', async () => {
     },
     ctx,
   );
-  const first = hooked.requestImage(0, 0, 1);
+  const first = hooked.requestImage(0, 0, 1, visible());
   await new Promise((resolve) => setImmediate(resolve));
-  const second = hooked.requestImage(1, 0, 1);
+  const second = hooked.requestImage(1, 0, 1, visible());
   assert.ok(second, 'issued while the first waits');
   await assert.rejects(second, { name: 'MissingTile' });
   for (const controller of ctx.signals) controller.abort();
   release();
   await assert.rejects(first, { name: 'AbortError' });
+});
+
+test('a throttled fetchTile request fills the cache without decoding', async (t) => {
+  Cesium.RequestScheduler.clearForSpecs();
+  const saved = globalThis.createImageBitmap;
+  let decodes = 0;
+  globalThis.createImageBitmap = async () => {
+    decodes += 1;
+    return { close() {} };
+  };
+  t.after(() => {
+    Cesium.RequestScheduler.clearForSpecs();
+    if (saved === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = saved;
+  });
+  let transforms = 0;
+  const ctx = {
+    started() {},
+    settled() {},
+    retrySoon() {},
+    laterFrame: () => Promise.resolve(),
+    signals: new Set(),
+  };
+  const hooked = hookProvider(
+    { tilingScheme: new Cesium.WebMercatorTilingScheme() },
+    {
+      kind: 'xyz',
+      url: url('c'),
+      fetchTile: async () => ({
+        bytes: new Uint8Array([1]),
+        contentType: 'image/png',
+      }),
+      tileTransform: (tile, image) => {
+        transforms += 1;
+        return image;
+      },
+    },
+    ctx,
+  );
+  const throttled = hooked.requestImage(
+    0,
+    0,
+    1,
+    new Cesium.Request({
+      throttle: true,
+      throttleByServer: true,
+      priority: Number.MAX_VALUE,
+      type: Cesium.RequestType.IMAGERY,
+    }),
+  );
+  assert.ok(throttled, 'queued in the scheduler');
+  Cesium.RequestScheduler.update();
+  assert.equal(await throttled, undefined);
+  assert.equal(decodes, 0);
+  assert.equal(transforms, 0);
+  await hooked.requestImage(1, 0, 1, visible());
+  assert.ok(decodes >= 1, 'a visible tile is decoded');
+  assert.equal(transforms, 1);
 });
 
 test('a hook that throws fails its tile, never the frame', async () => {

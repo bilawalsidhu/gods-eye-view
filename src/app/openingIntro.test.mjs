@@ -188,8 +188,16 @@ function stage({
   const preloads = [];
   const preloadOptions = [];
   const viewer = {};
+  const heightAsks = [];
   if (ground !== undefined)
-    bindRenderer(viewer, { query: { sampleHeightNow: () => ground } });
+    bindRenderer(viewer, {
+      query: {
+        sampleHeightNow: (at, options) => {
+          heightAsks.push({ lon: at.lon, lat: at.lat, ...options });
+          return ground;
+        },
+      },
+    });
   const commandListeners = new Set();
   let current = { ...target, fovy };
   const camera = {
@@ -217,6 +225,7 @@ function stage({
     views,
     preloads,
     preloadOptions,
+    heightAsks,
     camera,
     commandListeners,
     doc,
@@ -314,6 +323,9 @@ test("the start view's ground height goes with its pre-load", async () => {
     const opening = s.play();
     opening.cancel();
     await opening.done;
+    assert.deepEqual(s.heightAsks, [
+      { lon: target.lon, lat: target.lat, against: 'terrain' },
+    ]);
     assert.deepEqual(s.preloadOptions[0], {
       groundHeightM: ground === 3640 ? 3640 : undefined,
     });

@@ -215,7 +215,7 @@ export function openingWanted(win = globalThis.window) {
  * key, a touch or the wheel skips to the end; any other camera move stops it
  * where it is. The loading screen is `hidden` once the real globe shows, or
  * at once on a cancel.
- * @param {{viewer?: object, loadingScreen: HTMLElement, win?: Window,
+ * @param {{viewer: object, loadingScreen: HTMLElement, win?: Window,
  *   camera?: object}} options `camera` is the viewer's camera port unless given.
  */
 export function playOpeningIntro({
@@ -326,9 +326,7 @@ export function playOpeningIntro({
 
   const flight = openingFlight({ target, farHeight });
   // Over high terrain a tilted view meets the ground much closer to the eye.
-  const ground = viewer
-    ? heightsOf(viewer).now(target, { against: 'terrain' })
-    : undefined;
+  const ground = heightsOf(viewer).now(target, { against: 'terrain' });
   camera.preloadView?.(poseView(target), {
     groundHeightM:
       Number.isFinite(ground) && ground < target.height ? ground : undefined,

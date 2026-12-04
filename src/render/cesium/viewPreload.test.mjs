@@ -32,6 +32,7 @@ function scene({
   terrain,
   width,
   height,
+  rectangle,
 } = {}) {
   let t = 0;
   const { scene, camera } = headlessCamera();
@@ -58,7 +59,12 @@ function scene({
         return answer({ x, y, level, request });
       },
     };
-  const layer = { show: true, alpha: 1, imageryProvider: provider };
+  const layer = {
+    show: true,
+    alpha: 1,
+    imageryProvider: provider,
+    getImageryRectangle: () => rectangle ?? Cesium.Rectangle.MAX_VALUE,
+  };
   scene.imageryLayers = {
     length: provider ? 1 : 0,
     get: () => layer,
@@ -68,6 +74,7 @@ function scene({
     scene,
     camera,
     provider,
+    layer,
     asked,
     preload,
     frame(ms = 300) {
@@ -246,6 +253,7 @@ test('terrain from a server is asked for at the level Cesium refines to there, a
     tilingScheme: scheme,
     getLevelMaximumGeometricError: (level) =>
       terrain.getLevelMaximumGeometricError(level),
+    getTileDataAvailable: () => true,
     requestTileGeometry(x, y, level, request) {
       asked.push({ x, y, level, request });
       return Promise.resolve({});
@@ -293,11 +301,7 @@ test('osm destination: the public OSM tile server is not asked for a far landing
     return new Promise(() => {});
   };
   const s = scene({ provider });
-  s.camera.setView({
-    destination: Cesium.Cartesian3.fromDegrees(37.6, 55.75, 2e6),
-  }); // over Moscow
   s.preload.preloadView(view(-74.0, 40.71, 1500, -0.5)); // landing: New York
-  s.preload.preloadView(null);
   assert.equal(
     asked.length,
     0,
@@ -350,7 +354,57 @@ test('available terrain ancestors: only tiles the terrain has are asked (keyless
   );
 });
 
-test('a wide nadir landing asks contiguous tiles around the centre', (t) => {
+test('terrain whose availability is not known yet is asked only where it is known', () => {
+  const scheme = new Cesium.GeographicTilingScheme();
+  const levelZero =
+    Cesium.TerrainProvider.getEstimatedLevelZeroGeometricErrorForAHeightmap(
+      Cesium.Ellipsoid.WGS84,
+      65,
+      scheme.getNumberOfXTilesAtLevel(0),
+    );
+  const terrainAnswering = (available) => {
+    const asked = [];
+    const terrain = {
+      tilingScheme: scheme,
+      getLevelMaximumGeometricError: (level) => levelZero / 2 ** level,
+      getTileDataAvailable: available,
+      requestTileGeometry(x, y, level) {
+        asked.push({ x, y, level });
+        return Promise.resolve({});
+      },
+    };
+    return { terrain, asked };
+  };
+  const landing = view(139.7, 35.68, 140, -Math.PI / 6);
+
+  const known = terrainAnswering((x, y, level) =>
+    level <= 10 ? true : undefined,
+  );
+  const s = scene({ provider: null, terrain: known.terrain });
+  s.preload.preloadView(landing);
+  assert.ok(known.asked.length > 0, 'terrain is pre-loaded');
+  assert.ok(
+    known.asked.every(({ level }) => level <= 10),
+    `levels asked: ${[...new Set(known.asked.map((t) => t.level))]}`,
+  );
+  const c = viewGround(s.scene, s.scene.preloadFlightCamera).points[0];
+  const tile = scheme.positionToTileXY(
+    Cesium.Cartographic.fromDegrees(c.lon, c.lat),
+    10,
+  );
+  assert.ok(
+    known.asked.some((t) => t.level === 10 && t.x === tile.x && t.y === tile.y),
+    "the centre's tile at the deepest known level",
+  );
+
+  const unknown = terrainAnswering(() => undefined);
+  scene({ provider: null, terrain: unknown.terrain }).preload.preloadView(
+    landing,
+  );
+  assert.deepEqual(unknown.asked, []);
+});
+
+test('a wide nadir landing asks contiguous tiles around the centre', () => {
   const s = scene({ width: 1280, height: 720 });
   s.preload.preloadView({
     destination: { lon: -74.006, lat: 40.7128, height: 20000 },
@@ -366,15 +420,15 @@ test('a wide nadir landing asks contiguous tiles around the centre', (t) => {
   for (let x = x0; x <= x1; x += 1) pattern += xs.includes(x) ? '#' : '.';
   let rows = '';
   for (let y = y0; y <= y1; y += 1) rows += ys.includes(y) ? '#' : '.';
-  t.diagnostic(
-    `level ${fine}: ${at.length} tiles in ${x1 - x0 + 1}x${y1 - y0 + 1} box; columns ${pattern}; rows ${rows}`,
+  assert.ok(
+    !pattern.includes('.'),
+    `a whole column inside the box skipped: ${pattern}`,
   );
-  assert.ok(!pattern.includes('.'), 'a whole column inside the box skipped');
   assert.ok(y1 > y0, 'the view spans several rows');
-  assert.ok(!rows.includes('.'), 'a whole row inside the box skipped');
+  assert.ok(!rows.includes('.'), `a whole row inside the box skipped: ${rows}`);
 });
 
-test('an elevated landmark landing pre-loads around the landmark', (t) => {
+test('an elevated landmark landing pre-loads around the landmark', () => {
   const s = scene({ width: 1280, height: 720 });
   const lon = -99.1332;
   const lat = 19.4326;
@@ -404,19 +458,16 @@ test('an elevated landmark landing pre-loads around the landmark', (t) => {
     poseView(lookAtPose(Cesium.Cartesian3.fromDegrees(lon, lat, 30), hpr)),
   );
   const fine0 = s0.asked[0].level;
-  t.diagnostic(
-    `eye h ${pose.height.toFixed(0)} m; preload centre ${off.toFixed(0)} m from target; mpp ${ground.metresPerPixel.toFixed(2)}; fine level ${fine} vs sea-level control ${fine0}; target tile asked at fine level: ${hasTarget}`,
-  );
   assert.ok(hasTarget, "the landmark's tile");
   assert.ok(off < 300, `centre ${off.toFixed(0)} m off the landmark`);
   assert.equal(
     fine,
     fine0,
-    'the same level as at sea level for the same height above the ground',
+    `the same level as at sea level for the same height above the ground (${fine} vs ${fine0})`,
   );
 });
 
-test('landing leaves preload transfers already downloading to finish', async (t) => {
+test('landing leaves preload transfers already downloading to finish', async () => {
   Cesium.RequestScheduler.clearForSpecs();
   const { provider, log } = schedulerProvider();
   const s = scene({ provider });
@@ -430,12 +481,11 @@ test('landing leaves preload transfers already downloading to finish', async (t)
   Cesium.RequestScheduler.update();
   await flush();
   const aborted = log.aborted.filter((key) => active.has(key));
-  t.diagnostic(`active ${active.size}, aborted on landing ${aborted.length}`);
   Cesium.RequestScheduler.clearForSpecs();
   assert.deepEqual(aborted, [], 'landing tiles aborted mid-download');
 });
 
-test('a tile the scheduler accepted and then cancelled is asked again', async (t) => {
+test('a tile the scheduler accepted and then cancelled is asked again', async () => {
   Cesium.RequestScheduler.clearForSpecs();
   const { provider, log } = schedulerProvider();
   const s = scene({ provider });
@@ -447,9 +497,6 @@ test('a tile the scheduler accepted and then cancelled is asked again', async (t
   await flush();
   const started = new Set(log.started);
   const lost = [...accepted].filter((k) => !started.has(k));
-  t.diagnostic(
-    `accepted ${log.accepted.length}, accepted unique ${accepted.size}, started ${started.size}, cancelled before start ${lost.length}`,
-  );
   assert.ok(lost.length > 0, 'scheduler dropped accepted tiles');
   // Free every slot: finish the transfers.
   for (const resolve of log.transfers.values()) resolve({});
@@ -463,7 +510,6 @@ test('a tile the scheduler accepted and then cancelled is asked again', async (t
   await flush();
   const startedAfter = new Set(log.started);
   const neverStarted = lost.filter((k) => !startedAfter.has(k));
-  t.diagnostic(`never started after slots freed: ${neverStarted.length}`);
   Cesium.RequestScheduler.clearForSpecs();
   assert.equal(neverStarted.length, 0, `${neverStarted.length} tiles lost`);
 });
@@ -524,4 +570,29 @@ test('a landmark landing asks the finer level its near edge needs', () => {
   });
   s.preload.preloadView(poseView(pose));
   assert.ok(s.asked.some((t) => t.level === s.asked[0].level + 1));
+});
+
+test('a base layer shown away from the landing is not asked', () => {
+  const away = scene({
+    rectangle: Cesium.Rectangle.fromDegrees(100, -10, 101, -9),
+  });
+  away.preload.preloadView(PARIS);
+  assert.equal(away.asked.length, 0);
+  const around = scene({
+    rectangle: Cesium.Rectangle.fromDegrees(2, 48, 3, 49),
+  });
+  around.preload.preloadView(PARIS);
+  assert.ok(around.asked.length > 0, 'a layer shown around Paris is asked');
+});
+
+test('a new layer over the same provider is asked again', () => {
+  const s = scene({ answer: () => new Promise(() => {}) });
+  s.preload.preloadView(PARIS);
+  const first = s.asked.length;
+  s.frame();
+  assert.equal(s.asked.length, first, 'the same layer: nothing again');
+  const swapped = { ...s.layer };
+  s.scene.imageryLayers = { length: 1, get: () => swapped };
+  s.frame();
+  assert.equal(s.asked.length, 2 * first);
 });

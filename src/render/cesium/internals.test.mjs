@@ -42,8 +42,6 @@ const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
 test('every private field the app reaches is still declared by the installed Cesium', () => {
   const fields = [
     [ENGINE, 'Scene/Scene.js', '_defaultView'],
-    [ENGINE, 'Scene/Scene.js', 'preloadFlightCamera'],
-    [ENGINE, 'Scene/Scene.js', 'preloadFlightCullingVolume'],
     [ENGINE, 'Scene/Scene.js', '_picking'],
     [ENGINE, 'Scene/Picking.js', '_pickOffscreenView'],
     [ENGINE, 'Scene/View.js', '_commandExtents'],

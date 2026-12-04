@@ -196,6 +196,7 @@ test('the first summary waits for the opening to land', (t) => {
   win.requestAnimationFrame = () => 1;
   win.matchMedia = () => ({ matches: false });
   const opening = playOpeningIntro({
+    viewer: {},
     win,
     loadingScreen: win.document.getElementById('loading-screen'),
     camera: {

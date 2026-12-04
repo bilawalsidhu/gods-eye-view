@@ -15,6 +15,7 @@ import {
   askLowest,
   baseImageryLevel,
   baseImageryLayer,
+  droppedByScheduler,
 } from './imageryLookAhead.js';
 import { pickRayAt } from './common.js';
 import { toDestination, toOrientation } from './camera.js';
@@ -44,8 +45,9 @@ const toDegrees = Cesium.Math.toDegrees;
  * - `points` holds the frame's ground hits, centre first. A centre ray
  *   into the sky uses the point below the eye. Other sky rays are omitted.
  * - `metresPerPixel` measures the ground one CSS pixel covers at the centre.
- * - `near` anchors the nearest tiles at the bottom edge. Their scale uses
- *   the eye's height above ground. Without a nearer edge, `near` is null.
+ * - `near` anchors the nearest tiles at the bottom edge, its scale from the
+ *   eye's height above ground; null when the bottom edge's ray misses the
+ *   ground.
  * @param {object} scene Cesium Scene, for its canvas.
  * @param {object} eye A Cesium camera placed at the view.
  * @param {number} [groundHeightM] The ground's height there, metres.
@@ -74,7 +76,7 @@ export function viewGround(scene, eye, groundHeightM = 0) {
       ((1 + across) * widthPx) / 2,
       ((1 - up) * heightPx) / 2,
     );
-    const hit = ray && Cesium.IntersectionTests.rayEllipsoid(ray, ground);
+    const hit = Cesium.IntersectionTests.rayEllipsoid(ray, ground);
     if (!(hit?.start > 0)) return null;
     return {
       at: Cesium.Ray.getPoint(ray, hit.start, new Cesium.Cartesian3()),
@@ -103,12 +105,7 @@ export function viewGround(scene, eye, groundHeightM = 0) {
     const point = hit && lonLat(hit.at);
     if (!point) continue;
     points.push(point);
-    if (
-      across === 0 &&
-      up === -1 &&
-      aboveGroundM > 0 &&
-      aboveGroundM < distanceM
-    )
+    if (across === 0 && up === -1)
       near = { ...point, metresPerPixel: perPixel(aboveGroundM) };
   }
   return { points, metresPerPixel: perPixel(distanceM), near };
@@ -177,12 +174,14 @@ function tilesInView(
 }
 
 /**
- * `tiles` as `terrain` has them: each one it says it lacks replaced by its
- * nearest ancestor it does not, repeats dropped, order kept.
+ * `tiles` as `terrain` has them: each one replaced by its nearest ancestor
+ * the terrain says it has (itself when it has it); with none known (Cesium
+ * World Terrain answers `undefined` under metadata it has not loaded), the
+ * tile is dropped. Repeats dropped, order kept.
  */
 function availableTiles(terrain, tiles, seen = new Set()) {
   const has = (x, y, level) =>
-    terrain.getTileDataAvailable?.(x, y, level) !== false;
+    terrain.getTileDataAvailable?.(x, y, level) === true;
   const out = [];
   for (let { x, y, level } of tiles) {
     while (level >= 0 && !has(x, y, level)) {
@@ -224,7 +223,9 @@ export function createViewPreload(
     { current: terrainOf, build: terrainSource },
   ];
 
-  function stopSurface() {
+  function stop() {
+    releaseHold?.();
+    releaseHold = null;
     offFrame?.();
     offFrame = null;
     // Downloads already running finish into the browser's cache; the rest
@@ -234,21 +235,12 @@ export function createViewPreload(
     surface = null;
   }
 
-  function stop() {
-    releaseHold?.();
-    releaseHold = null;
-    stopSurface();
-  }
-
   function imagerySource(layer, ground) {
     const provider = layer?.imageryProvider;
     const tiles = [];
     if (provider) {
       const scheme = provider.tilingScheme;
-      const shown = Cesium.Rectangle.intersection(
-        provider.rectangle ?? Cesium.Rectangle.MAX_VALUE,
-        layer.rectangle ?? Cesium.Rectangle.MAX_VALUE,
-      );
+      const shown = layer.getImageryRectangle();
       const keep = ({ x, y, level }) =>
         shown !== undefined &&
         Cesium.Rectangle.intersection(
@@ -304,12 +296,7 @@ export function createViewPreload(
 
   function terrainSource(provider, ground) {
     let tiles = [];
-    if (
-      typeof provider?.getLevelMaximumGeometricError === 'function' &&
-      typeof provider.requestTileGeometry === 'function' &&
-      provider.tilingScheme &&
-      !(provider instanceof Cesium.EllipsoidTerrainProvider)
-    ) {
+    if (provider && !(provider instanceof Cesium.EllipsoidTerrainProvider)) {
       const level = terrainLevelForView(
         (l) => provider.getLevelMaximumGeometricError(l),
         ground.metresPerPixel,
@@ -351,7 +338,6 @@ export function createViewPreload(
       if (!job.sources[i] || job.sources[i].from !== from)
         job.sources[i] = build(from, job.ground);
       const source = job.sources[i];
-      if (!source.tiles.length) continue;
       const left = [];
       for (const tile of source.tiles) {
         const asked = askLowest(
@@ -375,7 +361,7 @@ export function createViewPreload(
             if (
               surface === job &&
               job.sources.includes(source) &&
-              request.state === Cesium.RequestState.CANCELLED
+              droppedByScheduler(request)
             )
               source.tiles.push(tile);
           },
@@ -383,14 +369,6 @@ export function createViewPreload(
       }
       source.tiles = left;
     }
-  }
-
-  function startSurface(eye, groundHeightM) {
-    const ground = viewGround(scene, eye, groundHeightM);
-    if (!ground) return;
-    surface = { ground, sources: [], pending: new Set(), askedAt: -Infinity };
-    offFrame = scene.postRender?.addEventListener(askSurface) ?? null;
-    askSurface();
   }
 
   return {
@@ -406,7 +384,17 @@ export function createViewPreload(
         camera,
         () => scene.mode === Cesium.SceneMode.SCENE3D,
       );
-      startSurface(eye, groundHeightM);
+      const ground = viewGround(scene, eye, groundHeightM);
+      if (ground) {
+        surface = {
+          ground,
+          sources: [],
+          pending: new Set(),
+          askedAt: -Infinity,
+        };
+        offFrame = scene.postRender?.addEventListener(askSurface) ?? null;
+        askSurface();
+      }
       scene.requestRender();
     },
     dispose: stop,

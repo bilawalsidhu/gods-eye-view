@@ -25,6 +25,7 @@
  * the globe hidden (Google 3D tiles drawn instead).
  */
 import * as Cesium from 'cesium';
+import { OSM_TILES } from '../../maps/attribution.js';
 import {
   ORBITAL_EARTH_RADIUS_M,
   ORBITAL_PREFETCH_INTERVAL_MS,
@@ -57,6 +58,8 @@ const MOTION_SAMPLE_MS = 250;
 /** A motion measured longer ago than this is no longer trusted, ms. */
 const MOTION_MAX_AGE_MS = 2 * ORBITAL_PREFETCH_INTERVAL_MS;
 
+const OSM_HOST = new URL(OSM_TILES).hostname;
+
 const toRadians = (deg) => (deg * Math.PI) / 180;
 const toDegrees = (rad) => (rad * 180) / Math.PI;
 
@@ -67,10 +70,7 @@ function preloadAllowed(provider) {
   } catch {
     return true;
   }
-  return (
-    host !== 'tile.openstreetmap.org' &&
-    !host.endsWith('.tile.openstreetmap.org')
-  );
+  return host !== OSM_HOST && !host.endsWith(`.${OSM_HOST}`);
 }
 
 /**
@@ -128,7 +128,7 @@ export function baseImageryLevel(
  * is full. A queued pre-load is the first dropped for higher-priority work.
  * RequestScheduler.update() starts it when there is room or cancels it
  * when its server has no slot. The caller can ask again after a decline,
- * a drop or a cancellation.
+ * or after a drop (`droppedByScheduler`).
  * @param {(request: object) => Promise<any>|undefined} ask
  * @param {number} type Cesium `RequestType`.
  * @returns {{request: object, promise: Promise<any>}|undefined|null} The
@@ -150,6 +150,10 @@ export function askLowest(ask, type) {
   }
   return promise ? { request, promise: Promise.resolve(promise) } : undefined;
 }
+
+/** Whether Cesium's scheduler dropped `request` (no slot, bumped off its queue, cancelled), so it can be asked again. */
+export const droppedByScheduler = (request) =>
+  request.state === Cesium.RequestState.CANCELLED;
 
 /** Great-circle distance, m, and initial bearing, degrees, between points. */
 function groundMove(from, to) {
@@ -345,12 +349,12 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
         pending.add(request);
         promise.then(
           () => pending.delete(request),
-          (error) => {
+          () => {
             pending.delete(request);
-            // Dropped by the scheduler (rejected with no error): asked
-            // again later. A tile that failed to load stays remembered, so
-            // one missing from the map is not asked for every look-ahead.
-            if (error === undefined) remembered.delete(tile.key);
+            // Dropped by the scheduler: asked again later. A tile that
+            // failed to load stays remembered, so one missing from the map
+            // is not asked for every look-ahead.
+            if (droppedByScheduler(request)) remembered.delete(tile.key);
           },
         );
         remembered.add(tile.key);

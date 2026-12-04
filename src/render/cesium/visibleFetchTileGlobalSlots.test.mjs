@@ -60,11 +60,16 @@ test('visible fetchTile requests on one host leave room for a throttled request 
   const issued = Cesium.RequestScheduler.request(other);
   Cesium.RequestScheduler.update();
   await flush();
+  const hostFull = !Cesium.RequestScheduler.serverHasOpenSlots(
+    Cesium.RequestScheduler.getServerKey('https://a.test/8/0/0'),
+  );
   Cesium.RequestScheduler.clearForSpecs();
-  assert.ok(
-    started <= Cesium.RequestScheduler.maximumRequestsPerServer,
+  assert.equal(
+    started,
+    Cesium.RequestScheduler.maximumRequestsPerServer,
     `visible a.test transfers started: ${started}`,
   );
+  assert.equal(hostFull, true, 'the visible requests hold every a.test slot');
   assert.notEqual(issued, undefined, 'the b.test request was declined');
   assert.equal(ran, true);
 });
