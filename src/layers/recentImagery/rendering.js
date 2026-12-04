@@ -157,11 +157,6 @@ export function createRecentImageryRenderer({
     return product.cog
       ? {
           ...base,
-          credit: {
-            ...base.credit,
-            ...(product.creditHref && { href: product.creditHref }),
-            inline: true,
-          },
           url: 'cog://{z}/{x}/{y}',
           fetchTile: (request) => fetchCogTile(candidate, request),
         }

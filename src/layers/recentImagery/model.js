@@ -52,9 +52,6 @@ export const PRODUCTS = Object.freeze({
     format: 'png',
     cmrCollection: null,
     cog: true,
-    // Linking the licence notice keeps this credit out of the truncated supplier list.
-    creditHref:
-      'https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice',
     stac: Object.freeze({
       endpoint: 'https://earth-search.aws.element84.com/v1/search',
       collection: 'sentinel-2-l2a',
@@ -449,7 +446,7 @@ export function tenMetreAllowed(box) {
 }
 
 /**
- * The credit line of a candidate's imagery. Licence and provider names stay
+ * The credit of a candidate's imagery. Licence and provider names stay
  * as written, like the GIBS credit.
  * @param {{ product?: string, day?: string }} candidate
  * @returns {string}

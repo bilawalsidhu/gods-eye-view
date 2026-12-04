@@ -14,6 +14,9 @@ import {
   nonCrossingBoxes,
 } from './model.js';
 import { BOX, FIJI_BOX } from './testDoubles.mjs';
+import { DATA_CREDITS, registerDataCredits } from '../../data/dataCredits.js';
+import { rendererOf } from '../../render/rendererOf.js';
+import { bindFakeCesiumCredits } from '../../testSupport/fakeCreditsPort.mjs';
 import { fakeGlobePort } from '../../testSupport/fakeGlobePort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
 
@@ -608,24 +611,40 @@ test('a worker error answers missing and warns once per candidate', async () => 
   }
 });
 
-test('the credit line names Copernicus and Earth Search with the scene year', () => {
+test('the drape credit names Copernicus and Earth Search with the scene year', () => {
   const { renderer, globe } = fixture();
   renderer.showSlot('a', S2A, BOX);
   assert.deepEqual(globe.layers[0].spec.credit, {
     text: 'Contains modified Copernicus Sentinel data 2026 · Earth Search',
-    href: PRODUCTS.S2.creditHref,
-    inline: true,
   });
   assert.equal(creditFor(S30), 'NASA GIBS');
   assert.equal(creditFor(VIIRS), 'NASA GIBS');
 });
 
-test('the S2 drape credit is inline and GIBS is not', () => {
+test('a draped 10 m day keeps Copernicus off the map credit line; Data attribution lists it', () => {
   const { renderer, globe } = fixture();
   renderer.showSlot('a', S2A, BOX);
-  assert.equal(globe.layers[0].spec.credit.inline, true);
-  renderer.showSlot('a', S30, BOX);
-  assert.ok(!globe.layers[0].spec.credit.inline);
+  const shown = [];
+  const viewer = bindFakeCesiumCredits({
+    creditDisplay: { addStaticCredit: (credit) => shown.push(credit) },
+  });
+  registerDataCredits(viewer);
+  rendererOf(viewer).credits.addStatic(globe.layers[0].spec.credit);
+  const copernicus = (credit) => /Copernicus Sentinel data/.test(credit.html);
+  assert.deepEqual(
+    shown.filter((credit) => credit.showOnScreen && copernicus(credit)),
+    [],
+    'nothing Copernicus on the credit line',
+  );
+  assert.ok(
+    shown.some((credit) => !credit.showOnScreen && copernicus(credit)),
+    'the Data attribution list carries the Copernicus credit',
+  );
+  assert.ok(
+    DATA_CREDITS.some(
+      (entry) => entry.key === 'copernicus-sentinel' && entry.inline !== true,
+    ),
+  );
 });
 
 test('a too-large box drapes no S2 layer', () => {
