@@ -493,6 +493,8 @@ export function createQueries({
           entry = {
             sourceId: '',
             position: null,
+            lat: 0,
+            lon: 0,
             id: 'FIRE',
             metric: '',
             type: 'FIRE',
@@ -507,6 +509,8 @@ export function createQueries({
         }
         entry.sourceId = key;
         entry.position = position ?? components.model.firePosition(fire);
+        entry.lat = fire.lat;
+        entry.lon = fire.lon;
         entry.bracketHalfWidth = entry.bracketHalfHeight = halfExtent;
         entry.id = 'FIRE';
         entry.metric = metric;
