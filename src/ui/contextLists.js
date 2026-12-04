@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { msg } from '../i18n/index.js';
 import { LOCAL_ONLY_LAYER_METADATA } from '../data/localOnlyLayers.js';
 
@@ -49,6 +49,69 @@ export const contextListPresence = reactive({});
  * on. True while it is.
  */
 export const imageryInInspect = ref(false);
+
+/**
+ * Wait for Recent Imagery's readout in Inspect and the render that shows it.
+ * @param {number} timeoutMs
+ * @returns {Promise<boolean>} False when the wait expires.
+ */
+export function waitForImageryInInspect(timeoutMs) {
+  if (imageryInInspect.value) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const stop = watch(imageryInInspect, (on) => on && finish(true), {
+      flush: 'post',
+    });
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    function finish(shown) {
+      clearTimeout(timer);
+      stop();
+      resolve(shown);
+    }
+  });
+}
+
+/**
+ * The readout's day button to land on, where arrow keys walk the days: the
+ * layer's focused day, else the first listed.
+ * @param {?Element} section
+ * @returns {?HTMLElement}
+ */
+export function imageryDayButton(section) {
+  return (
+    section?.querySelector('.ri-card.focused .ri-card-open') ??
+    section?.querySelector('.ri-card-open') ??
+    null
+  );
+}
+
+/**
+ * Wait for the readout in `section` to list a day.
+ * @param {Element} section
+ * @param {number} timeoutMs
+ * @returns {Promise<?HTMLElement>} Null when the wait expires.
+ */
+export function waitForImageryDay(section, timeoutMs) {
+  const Observer = globalThis.MutationObserver;
+  if (!Observer) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const observer = new Observer(() => {
+      const day = imageryDayButton(section);
+      if (day) finish(day);
+    });
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    observer.observe(section, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+    function finish(day) {
+      clearTimeout(timer);
+      observer.disconnect();
+      resolve(day);
+    }
+  });
+}
 
 /**
  * Report whether a list's layer is on.

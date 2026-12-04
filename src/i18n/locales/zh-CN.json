@@ -2588,6 +2588,7 @@
   "Recent imagery": "近期影像",
   "Recent imagery A and B divider": "近期影像 A / B 分割线",
   "Recent imagery against the basemap divider": "近期影像与底图对比分割线",
+  "Recent imagery · clear {resolution} on {date}": "近期影像 · {date} 有 {resolution} 少云影像",
   "Recent speech": "最近语音",
   "Reclassify as TR-3B": "重新归类为 TR-3B",
   "Reclassify the followed aircraft as TR-3B": "将跟随的飞机重新归类为 TR-3B",
