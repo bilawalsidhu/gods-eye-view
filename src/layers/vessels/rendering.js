@@ -929,12 +929,14 @@ export function createRendering({
       id: visual.iconId,
       // Hidden while the bridge camera rides it, its model owns the visual
       // (past any active 180 ms dissolve), it is a wide-view buoy, altitude
-      // thinning hid it, it is not there yet, or its category is hidden.
+      // thinning hid it, spotlight isolate/exclude hid it, it is not there
+      // yet, or its category is hidden.
       show:
         !isCockpitSubject(record) &&
         (!visual.modelOwnsVisual || Boolean(dissolve)) &&
         !visual.aidHidden &&
         !visual.thinned &&
+        !visual.spotlightHidden &&
         visual.seen &&
         categoryShown(record),
       pos: plan?.pos ?? visual.position,
@@ -975,11 +977,14 @@ export function createRendering({
     const visual = getVisual(record);
     // The pick meta, and the key of the vessel's focus emphasis.
     visual.meta = { layer: 'ais-live-vessels', id: visual.iconId };
+    visual.spotlightHidden = vesselSpotlightHidden(record);
     iconRecords.set(visual.iconId, record);
     putIcon(visual, { ...iconItem(record, visual), focus: 1 });
     if (visual.position)
       visual.cullPosition = liftedForHorizon(visual.position);
-    visual.visible = isVisible(visual.cullPosition, occluder, record);
+    visual.visible =
+      !visual.spotlightHidden &&
+      isVisible(visual.cullPosition, occluder, record);
   }
 
   /**
