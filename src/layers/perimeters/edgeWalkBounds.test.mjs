@@ -101,7 +101,7 @@ test('a line point that is not a number in range is not drawn', async () => {
     ['10', '20'],
     [true, true],
   ]) {
-    const { lines } = await timed([
+    const { lines } = await updated([
       {
         id: 'p0',
         fireId: 'A',
