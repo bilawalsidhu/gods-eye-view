@@ -1,6 +1,8 @@
 import { FIRMS_OVERLAY_SOURCE_ID } from '../../data/firmsLabels.js';
 import {
   clearSpotlightLayerCount,
+  isSpotlightActive,
+  layerMatchesSpotlightTarget,
   subscribeSpotlight,
 } from '../../data/spotlight.js';
 
@@ -15,6 +17,7 @@ export function createLifecycle({
   const { clearSelectedEntityContextForLayer } = services.context;
   const { id, overlayHost } = config;
   const spotlightLayerId = 'firms';
+  let spotlightTargeted = false;
 
   const methods = {
     /**
@@ -58,10 +61,17 @@ export function createLifecycle({
       components.viewport.installMoveEndWatcher();
       components.selection.installClickHandler();
       if (!layerState._spotlightUnsub) {
+        spotlightTargeted =
+          isSpotlightActive() && layerMatchesSpotlightTarget(spotlightLayerId);
         layerState._spotlightUnsub = subscribeSpotlight(() => {
           if (!layerState._enabled || layerState._destroyed) return;
+          const targetsNow =
+            isSpotlightActive() &&
+            layerMatchesSpotlightTarget(spotlightLayerId);
+          if (!targetsNow && !spotlightTargeted) return;
+          spotlightTargeted = targetsNow;
           layerState._cellCacheByGrid.clear();
-          components.rendering.renderCurrentLod(true);
+          components.rendering.renderCurrentLod?.(true);
         });
       }
       registerPickOwner(id, (pickedId) =>
@@ -108,6 +118,7 @@ export function createLifecycle({
         layerState._spotlightUnsub();
         layerState._spotlightUnsub = null;
       }
+      spotlightTargeted = false;
       clearSpotlightLayerCount(spotlightLayerId);
       components.selection.clearFireSelection();
       layerState._visibility.show = false;
@@ -133,6 +144,7 @@ export function createLifecycle({
         layerState._spotlightUnsub();
         layerState._spotlightUnsub = null;
       }
+      spotlightTargeted = false;
       clearSpotlightLayerCount(spotlightLayerId);
       components.viewport.removeLodWatcher();
       components.viewport.removeMoveEndWatcher();

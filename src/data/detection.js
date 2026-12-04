@@ -49,10 +49,13 @@ import {
   WorldCellTable,
 } from './worldHierarchy.js';
 import {
+  getSpotlightMode,
+  getSpotlightRevision,
   hasLayerSpotlight,
   isSpotlightActive,
   isSpotlightHidden,
   isSpotlightMatch,
+  layerMatchesSpotlightTarget,
   subscribeSpotlight,
 } from './spotlight.js';
 import {
@@ -703,6 +706,7 @@ const _boxStatePool = [];
 const _boxActiveList = [];
 let _boxActiveDirty = true;
 let _paintFrameStamp = 0;
+let _lastLostSweepSpotlightRev = 0;
 let _boxSolveStamp = 0;
 /** Pooled scratch rect for paint-time callout occlusion & collision checks. */
 const _paintCheckRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -6526,10 +6530,21 @@ function _drawOverlay(frame) {
   }
 
   // Reproject lost/exiting BoxStates whose contacts disappeared from the viewport/limb.
+  const spotRevNow = spotlightActive ? getSpotlightRevision() : 0;
+  const spotModeNow = spotlightActive ? getSpotlightMode() : null;
+  const spotHidingRevChanged =
+    spotlightActive &&
+    spotRevNow !== _lastLostSweepSpotlightRev &&
+    (spotModeNow === 'isolate' || spotModeNow === 'exclude');
+  _lastLostSweepSpotlightRev = spotRevNow;
   const activeBoxesNow = _refreshBoxActiveList();
   for (let i = 0; i < activeBoxesNow.length; i++) {
     const state = activeBoxesNow[i];
     if (state.seenStamp === _paintFrameStamp) continue;
+    if (spotHidingRevChanged && layerMatchesSpotlightTarget(state.layerId)) {
+      _retireBoxState(state);
+      continue;
+    }
     if (state.selected && !Number.isFinite(state.lostAt)) {
       state.fadeStartAlpha = _boxTemporalAlpha(state, now);
       state.selected = false;

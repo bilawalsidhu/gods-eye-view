@@ -12,7 +12,7 @@ import {
   clearSpotlightLayerCount,
   endSpotlightReconcile,
   getSpotlightMode,
-  getSpotlightState,
+  getSpotlightRevision,
   isSpotlightActive,
   isSpotlightHidden,
   isSpotlightMatch,
@@ -64,6 +64,8 @@ export function createRendering({
   let notifiedAllFires = null;
   let notifiedSpotlightRev = 0;
   let spotlightReconciled = false;
+  let reconciledSpotlightRev = -1;
+  let reconciledFiresRef = null;
   /** Layer-level dissolve multiplier (0–1), composed over the hand-off fade. */
   let layerOpacity = 1;
 
@@ -81,11 +83,22 @@ export function createRendering({
     if (!isFirmsSpotlightActive()) {
       if (spotlightReconciled) {
         spotlightReconciled = false;
+        reconciledSpotlightRev = -1;
+        reconciledFiresRef = null;
         clearSpotlightLayerCount(spotlightLayerId);
       }
       return;
     }
+    const rev = getSpotlightRevision();
+    if (
+      rev === reconciledSpotlightRev &&
+      layerState._fires === reconciledFiresRef
+    ) {
+      return;
+    }
     spotlightReconciled = true;
+    reconciledSpotlightRev = rev;
+    reconciledFiresRef = layerState._fires;
     beginSpotlightReconcile(spotlightLayerId);
     for (const fire of layerState._fires) {
       spotlightVisit(spotlightLayerId, fireSpotlightId(fire), fire);
@@ -98,7 +111,7 @@ export function createRendering({
     if (typeof standIn?.onFires !== 'function') return;
     const allFires = layerState._allFires;
     const hiding = isFirmsSpotlightHiding();
-    const spotlightRev = hiding ? getSpotlightState().revision : 0;
+    const spotlightRev = hiding ? getSpotlightRevision() : 0;
     if (
       standIn === notifiedStandIn &&
       allFires === notifiedAllFires &&
@@ -171,9 +184,11 @@ export function createRendering({
    */
 
   function renderBand(lod, bounds) {
-    const hiding = isFirmsSpotlightHiding();
-    prepareHeat(!hiding && lod.mode === 'heat');
-    if (hiding || lod.mode === 'detections') {
+    // Route every active FIRMS spotlight mode (spotlight, isolate, exclude)
+    // through the marker path so dimmed/filtered fires read clearly at every zoom.
+    const spotlightMarkers = isFirmsSpotlightActive();
+    prepareHeat(!spotlightMarkers && lod.mode === 'heat');
+    if (spotlightMarkers || lod.mode === 'detections') {
       renderDetections(
         lod.mode === 'detections' ? lod : HANDOFF_MARKER_LOD,
         bounds,
@@ -204,7 +219,6 @@ export function createRendering({
     if (
       standInSkipped &&
       layerState._enabled &&
-      layerState._cells &&
       layerState._viewer &&
       layerState._fires.length > 0
     ) {
@@ -212,7 +226,7 @@ export function createRendering({
       renderCurrentLod(true);
       return;
     }
-    const hiding = isFirmsSpotlightHiding();
+    const spotlightMarkers = isFirmsSpotlightActive();
     const height = components.viewport.cameraHeight();
     const t = Math.min(
       1,
@@ -221,12 +235,12 @@ export function createRendering({
         (height - HANDOFF_FADE.from) / (HANDOFF_FADE.to - HANDOFF_FADE.from),
       ),
     );
-    const heat = hiding
+    const heat = spotlightMarkers
       ? 0
       : Math.round(t * t * (3 - 2 * t) * FADE_STEPS) / FADE_STEPS;
     if (!force && heat === layerState._handoffHeat) return;
     layerState._handoffHeat = heat;
-    if (hiding) layerState._heatImagery?.setShow(false);
+    if (spotlightMarkers) layerState._heatImagery?.setShow(false);
     layerState._heatImagery?.setOpacity(heat * layerOpacity);
     // Glows written from here on carry the fade (fireGlow); those already
     // drawn are rewritten only when it changed.
@@ -410,7 +424,7 @@ export function createRendering({
       standInSkipped = true;
       return;
     }
-    if (isFirmsSpotlightHiding()) {
+    if (isFirmsSpotlightActive()) {
       layerState._heatImagery?.setShow(false);
       return;
     }

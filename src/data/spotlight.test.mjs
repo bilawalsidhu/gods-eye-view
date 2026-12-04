@@ -984,5 +984,12 @@ test('FIRMS MW/FRP spotlight predicates and fires/active-fires layer canonicaliz
     isSpotlightHidden('local-firms', 'FIRE-00002', { frp: 3.1 }),
     false,
   );
+  // Canonicalization of 'local-firms' -> 'firms' in endSpotlightReconcile / clearSpotlightLayerCount
+  beginSpotlightReconcile('local-firms');
+  spotlightVisit('local-firms', 'FIRE-00001', { frp: 0.6 });
+  endSpotlightReconcile('local-firms');
+  assert.equal(getSpotlightLiveCount(), 1);
+  clearSpotlightLayerCount('firms');
+  assert.equal(getSpotlightLiveCount(), 0);
   clearSpotlight();
 });

@@ -34,6 +34,7 @@ import {
   buildSpotlightPredicate,
   clearSpotlight,
   getSpotlightState,
+  isSpotlightHidden,
   setSpotlight,
 } from './spotlight.js';
 
@@ -1128,6 +1129,93 @@ test('FIRMS spotlight exclude hides <2 MW markers, labels, heat imagery, and sta
     h.layer._renderLodForTest('close');
     assert.deepEqual(standInUpdates.at(-1), [3]);
 
+    // P1-2: Clearing stand-in after it skipped rendering immediately rebuilds
+    // markers and ambient labels while honoring the active exclude spotlight.
+    h.layer.setMarkerStandIn(null);
+    assert.deepEqual(
+      [...h.icons().items.keys()],
+      ['firms-3'],
+      'clearing stand-in must immediately restore spotlight-filtered markers without waiting for another LOD tick',
+    );
+    assert.equal(h.icons().show, true);
+
+    // P1-1: Pooled FIRMS detection rows carry lat/lon/frp so regional spotlight
+    // predicates evaluate accurately in detection.js (tested below orbital quiet altitude)!
+    h.viewer.camera.positionCartographic.height = 500_000;
+    const italyRegion = {
+      polygons: [
+        [
+          [
+            [6.6, 36.6],
+            [18.5, 36.6],
+            [18.5, 47.1],
+            [6.6, 47.1],
+            [6.6, 36.6],
+          ],
+        ],
+      ],
+    };
+    const regionalPred = buildSpotlightPredicate({
+      layers: ['local-firms'],
+      maxFrpMw: 2,
+      maxFrpExclusive: true,
+      region: italyRegion,
+    });
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['local-firms'],
+      spec: { maxFrpMw: 2, maxFrpExclusive: true, region: italyRegion },
+      predicate: regionalPred,
+      label: 'Fires <2 MW · Italy',
+    });
+    const detRows = h.layer.getDetectableObjects(20);
+    assert.equal(detRows.length, 3);
+    const weakRow = detRows.find((r) => r.frp < 1);
+    const strongRow = detRows.find((r) => r.frp >= 20);
+    assert.ok(
+      weakRow && Number.isFinite(weakRow.lat) && Number.isFinite(weakRow.lon),
+    );
+    assert.equal(
+      isSpotlightHidden('local-firms', weakRow.sourceId, weakRow),
+      true,
+      'regional <2 MW fire detection row inside Italy must be hidden by isSpotlightHidden',
+    );
+    assert.equal(
+      isSpotlightHidden('local-firms', strongRow.sourceId, strongRow),
+      false,
+      'regional >=2 MW fire detection row inside Italy must stay visible',
+    );
+
+    // P2: Spotlight mode (not only isolate/exclude) routes through marker path and
+    // dims non-matching glows even when zoomed out in the heat band.
+    const gt10Pred = buildSpotlightPredicate({
+      layers: ['local-firms'],
+      minFrpMw: 10,
+      minFrpExclusive: true,
+    });
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['local-firms'],
+      spec: { minFrpMw: 10, minFrpExclusive: true },
+      predicate: gt10Pred,
+      label: 'Fires >10 MW',
+    });
+    assert.equal(h.icons().show, true);
+    assert.ok(
+      h.icons().items.get('firms-1').alpha < 0.5,
+      'non-matching fire glow dims in spotlight mode',
+    );
+    assert.equal(
+      h.icons().items.get('firms-3').alpha,
+      1,
+      'matching fire glow stays full alpha in spotlight mode',
+    );
+
+    // Re-attach stand-in then clear spotlight -> stand-in receives all 3 fires.
+    h.layer.setMarkerStandIn({
+      hitTest: () => null,
+      onFires: (fires) => standInUpdates.push(fires.map((f) => f.index)),
+    });
     clearSpotlight();
     assert.deepEqual(standInUpdates.at(-1), [1, 2, 3]);
   } finally {

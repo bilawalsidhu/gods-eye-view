@@ -928,10 +928,13 @@ export function createEarthquakesLayer({
           entry = {
             sourceId: '',
             position: null,
+            lat: 0,
+            lon: 0,
             id: '',
             metric: '',
             type: 'QUAKE',
             tier: 'seismic',
+            mag: 0,
             magnitude: 0,
             salience: 0,
             cardSourceId: EARTHQUAKE_OVERLAY_SOURCE_ID,
@@ -942,10 +945,13 @@ export function createEarthquakesLayer({
         }
         entry.sourceId = event.stableId;
         entry.position = event._detPos;
+        entry.lat = event.lat;
+        entry.lon = event.lon;
         entry.id = event._detId;
         entry.metric = event._detMetric;
         entry.type = 'QUAKE';
         entry.tier = 'seismic';
+        entry.mag = mag;
         entry.magnitude = mag;
         entry.salience = salience;
         entry.cardSourceId = EARTHQUAKE_OVERLAY_SOURCE_ID;

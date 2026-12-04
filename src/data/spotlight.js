@@ -2079,12 +2079,20 @@ export function isSpotlightHidden(layerId, entityId, record) {
  * Does NOT bump `_revision` or trigger `subscribeSpotlight` listeners.
  * @param {string} layerId
  */
+function canonicalCountLayerId(layerId) {
+  const norm = canonicalizeSpotlightLayerId(layerId);
+  if (norm === 'vessels') return 'ais-live-vessels';
+  if (norm === 'local-firms') return 'firms';
+  return norm;
+}
+
 export function beginSpotlightReconcile(layerId) {
   if (!_active || !layerId || !layerMatchesSpotlightTarget(layerId)) return;
-  let scratch = _reconcileScratchByLayer.get(layerId);
+  const canonical = canonicalCountLayerId(layerId);
+  let scratch = _reconcileScratchByLayer.get(canonical);
   if (!scratch) {
     scratch = new Set();
-    _reconcileScratchByLayer.set(layerId, scratch);
+    _reconcileScratchByLayer.set(canonical, scratch);
   }
   scratch.clear();
 }
@@ -2105,7 +2113,9 @@ export function spotlightVisit(layerId, entityId, record) {
   }
   const matched = matchesRawSpotlight(layerId, entityId, record);
   if (matched && entityId !== null && entityId !== undefined) {
-    const scratch = _reconcileScratchByLayer.get(layerId);
+    const scratch = _reconcileScratchByLayer.get(
+      canonicalCountLayerId(layerId),
+    );
     if (scratch) {
       scratch.add(typeof entityId === 'string' ? entityId : String(entityId));
     }
@@ -2120,9 +2130,9 @@ export function spotlightVisit(layerId, entityId, record) {
  */
 export function endSpotlightReconcile(layerId) {
   if (!_active || !layerId || !layerMatchesSpotlightTarget(layerId)) return;
-  const scratch = _reconcileScratchByLayer.get(layerId);
+  const canonical = canonicalCountLayerId(layerId);
+  const scratch = _reconcileScratchByLayer.get(canonical);
   if (!scratch) return;
-  const canonical = layerId === 'vessels' ? 'ais-live-vessels' : layerId;
   _liveCountByLayer.set(canonical, scratch.size);
   let total = 0;
   for (const count of _liveCountByLayer.values()) total += count;
@@ -2140,8 +2150,8 @@ export function endSpotlightReconcile(layerId) {
  */
 export function clearSpotlightLayerCount(layerId) {
   if (!layerId) return;
-  const canonical = layerId === 'vessels' ? 'ais-live-vessels' : layerId;
-  const scratch = _reconcileScratchByLayer.get(layerId);
+  const canonical = canonicalCountLayerId(layerId);
+  const scratch = _reconcileScratchByLayer.get(canonical);
   if (scratch) scratch.clear();
   const had = _liveCountByLayer.delete(canonical);
   if (!had) return;
