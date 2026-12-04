@@ -15,8 +15,13 @@ import { entityFollowTarget } from '../data/followed.js';
 import { createCesiumInput } from '../render/cesium/input.js';
 import { routeSceneDoubleClick, onSceneDoubleClick } from './cockpitInput.js';
 import { inputFor } from '../input/dispatcher.js';
+import {
+  _setSlideClockForTest,
+  endSelectionSlide,
+  noteSelectionSlide,
+} from '../data/selectionSlide.js';
 
-function harness(t, { stock = null } = {}) {
+function harness(t, { stock = null, drawnAt = { x: 100, y: 100 } } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const viewer = {
     scene: {
@@ -24,8 +29,8 @@ function harness(t, { stock = null } = {}) {
     },
     clock: { currentTime: 0 },
   };
-  // The followed aircraft is drawn at (100, 100).
-  const project = () => ({ x: 100, y: 100 });
+  // The followed aircraft is drawn at `drawnAt`, (100, 100) by default.
+  const project = () => drawnAt;
   // With `stock`, the renderer's own input port takes the viewer's stock
   // double-click follow and runs it as the app's does; else the fake input.
   // The camera port follows the aircraft, as the flights layer's follow does.
@@ -39,6 +44,8 @@ function harness(t, { stock = null } = {}) {
     position: { getValue: () => ({ x: 1, y: 2, z: 3 }) },
   };
   camera.followed = entityFollowTarget(entity, {
+    // As the flights layer keys a followed aircraft.
+    key: 'flights:abc',
     position: () => entity.position.getValue(),
     frame: 'enu',
     viewFrom: { x: 0, y: -1000, z: 500 },
@@ -73,7 +80,7 @@ function harness(t, { stock = null } = {}) {
     stop();
     input.destroy();
   });
-  return { input, controller, stop };
+  return { input, controller, stop, camera };
 }
 
 /** The Cesium renderer's input port over a fake handler, with `follow` as
@@ -248,4 +255,37 @@ test('an active Cockpit leaves presses alone, and stopping lets a hold go', (t) 
   assert.equal(controller.holds, 1);
   stop();
   assert.equal(controller.holds, 0);
+});
+
+test('a double-click where the followed track began to slide enters, the stock follow held off', async (t) => {
+  // The first click's centring slid the aircraft from (100, 100) to the
+  // middle of the view before the second press.
+  _setSlideClockForTest(() => 0);
+  noteSelectionSlide(
+    { layerId: 'flights', id: 'abc' },
+    { x: 100, y: 100 },
+    500,
+  );
+  t.after(() => {
+    endSelectionSlide();
+    _setSlideClockForTest(null);
+  });
+  const h = harness(t, {
+    drawnAt: { x: 400, y: 300 },
+    // The stock follow lets go of the track, as the viewer's does on a
+    // double-click on nothing it can follow.
+    stock: () => {
+      h.camera.followed = null;
+    },
+  });
+  const { input, controller, camera } = h;
+  const followed = camera.followed;
+  const start = { x: 105, y: 98 };
+  input.tap(start);
+  input.tap(start);
+  input.dblclick(start);
+  assert.equal(camera.followed, followed, 'still followed');
+  assert.equal(controller.entered, 1);
+  await Promise.resolve();
+  assert.equal(input.stockEnabled('dblclickFollow'), true, 'given back');
 });

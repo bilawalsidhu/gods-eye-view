@@ -1,5 +1,9 @@
-import { followedOf, onFollowChanged } from './followed.js';
+import { followKeyItem, followedOf, onFollowChanged } from './followed.js';
 import { currentSelection, onSelectionChanged } from './clickSelect.js';
+import { clickCard, setClickCardPassThrough } from './pickRegistry.js';
+import { slidingSelectionAt } from './selectionSlide.js';
+import { isTrackingClickGesture } from './trackingClickGesture.js';
+import { inputFor } from '../input/dispatcher.js';
 import {
   clearOverlaySource,
   setOverlayEntries,
@@ -7,6 +11,7 @@ import {
 } from '../overlays/worldOverlay.js';
 import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
 import { readEntityRecord } from './entityRecords.js';
+import { onLocaleChange, t } from '../i18n/index.js';
 
 /**
  * @module trackedReadout
@@ -44,7 +49,19 @@ let _contextSelectedHandler = null;
 let _contextClearedHandler = null;
 let _aircraftSelectedHandler = null;
 let _activeEntryId = null;
+/** Whether the published box is a click target (`withActivation`). */
+let _activeInteractive = false;
+let _bodyClassObserver = null;
 let _overlayHost = DEFAULT_TRACKED_OVERLAY_HOST;
+let _localeChangeRemove = null;
+let _clickRemove = null;
+/**
+ * What a click on the tracked box does (`setTrackedReadoutActivation`), or
+ * null: the box is then no click target.
+ * @type {{canShow: (identity: {layerId: string, id: string}) => boolean,
+ *   show: (identity: {layerId: string, id: string}) => boolean}|null}
+ */
+let _activation = null;
 
 /**
  * Convert the former newline/inline label text into the explicit presentation
@@ -200,13 +217,93 @@ export function createTrackedOverlayEntry(entity) {
   };
 }
 
+/**
+ * The item the box shows, as the Context card names it: the selection it is
+ * the subject of, the static layer's selected record, else what the camera
+ * follows (its key is `layer:id`).
+ * @param {Object|null} entity
+ * @returns {{layerId: string, id: string}|null}
+ */
+function identityOf(entity) {
+  if (!entity) return null;
+  const selection = currentSelection();
+  if (selection?.id && selection.subject?.entity === entity)
+    return { layerId: selection.layerId, id: selection.id };
+  if (_selectedContext?.entity === entity && _selectedContext.layerId) {
+    const id =
+      _selectedContext.id ?? readEntityRecord(entity)?.trackedId ?? null;
+    return id === null || id === ''
+      ? null
+      : { layerId: String(_selectedContext.layerId), id: String(id) };
+  }
+  const followed = followedOf(_viewer);
+  return followed?.entity === entity ? followKeyItem(followed.key) : null;
+}
+
+/** Whether Context can show the controls of the item `entity` stands for now. */
+function canShowOf(entity) {
+  const identity = _activation && identityOf(entity);
+  return Boolean(identity && _activation.canShow(identity));
+}
+
+/** Show the controls of the item `entity` stands for; false when none. */
+function showControlsOf(entity) {
+  const identity = _activation && identityOf(entity);
+  return Boolean(identity) && _activation.show(identity) !== false;
+}
+
+/** A click on the painted box shows its item's controls. */
+function onBoxClick(event) {
+  if (!isTrackingClickGesture(event.gesture)) return;
+  const card = clickCard(event);
+  if (
+    card?.sourceId === TRACKED_OVERLAY_SOURCE_ID &&
+    card.entryId === _activeEntryId
+  )
+    showControlsOf(activeEntity());
+}
+
+/**
+ * Whether the box leaves a click to what is under it: where its item's
+ * slide began, the click is a second click on the item
+ * (src/data/selectionSlide.js), and while Context cannot show its item.
+ */
+function leavesClick(card, click) {
+  // Context can no longer show its item (e.g. a mode that hides it began).
+  if (_activeInteractive && !canShowOf(activeEntity())) return true;
+  const sliding = slidingSelectionAt(click.position);
+  return (
+    Boolean(sliding) && card.entryId === `${sliding.layerId}:${sliding.id}`
+  );
+}
+
+/**
+ * Make the box a click target that leads to its item's controls, when the
+ * Context panel can show them: an accessible name for the map's action list
+ * and the activation it runs.
+ */
+function withActivation(entry, entity) {
+  if (!canShowOf(entity)) return entry;
+  entry.interactive = true;
+  entry.accessibilityLabel = t('Open card for {name}', {
+    name: entry.title,
+  });
+  entry.activationStatus = t('Opening card for {name}', {
+    name: entry.title,
+  });
+  entry.activate = () => showControlsOf(entity);
+  return entry;
+}
+
 function publishEntity(entity) {
-  const entry = createTrackedOverlayEntry(entity);
+  const created = createTrackedOverlayEntry(entity);
+  const entry = created && withActivation(created, entity);
   if (!entry) {
     clearTrackedSource();
     return;
   }
   _activeEntryId = entry.id;
+  _activeInteractive = entry.interactive === true;
   _overlayHost.setEntries(
     TRACKED_OVERLAY_SOURCE_ID,
     [entry],
@@ -217,11 +314,25 @@ function publishEntity(entity) {
 
 function clearTrackedSource() {
   _activeEntryId = null;
+  _activeInteractive = false;
   _overlayHost.clearSource(TRACKED_OVERLAY_SOURCE_ID);
 }
 
 function syncActiveEntity() {
   publishEntity(activeEntity());
+}
+
+/**
+ * A body mode that hides Context (recording, stories, scene playback)
+ * starting or ending changes whether the box is a click target and is
+ * listed in the map's action list: publish it again when it does.
+ */
+function onBodyClassChange() {
+  if (
+    _activeEntryId !== null &&
+    canShowOf(activeEntity()) !== _activeInteractive
+  )
+    syncActiveEntity();
 }
 
 /**
@@ -237,6 +348,22 @@ export function refreshTrackedReadout(entity) {
 /** Current tracked host entry id, used to resolve its actual painted rectangle. */
 export function getActiveTrackedReadoutId() {
   return _activeEntryId;
+}
+
+/**
+ * Let a click on the tracked box lead to its item's controls. `show`
+ * receives the item (`{layerId, id}`) when the box is clicked or activated
+ * from the map's action list; `canShow` says whether Context can show its
+ * card now, and without that the box is no click target. Neither may change
+ * tracking or the selection. The Context panel connects it; null
+ * disconnects.
+ * @param {{canShow: Function, show: Function}|null} activation
+ * @returns {() => void} Disconnects it.
+ */
+export function setTrackedReadoutActivation(activation) {
+  _activation = activation ?? null;
+  if (_viewer) syncActiveEntity();
+  return () => setTrackedReadoutActivation(null);
 }
 
 /** Static-context layers whose click selection publishes the readout card. */
@@ -294,6 +421,26 @@ export function initTrackedReadout(viewer) {
     'gev:awareness-subject-selected',
     _aircraftSelectedHandler,
   );
+  // The box's accessible name follows the page's language.
+  _localeChangeRemove = onLocaleChange(() => syncActiveEntity());
+  // Attributes only, on body alone: a class watch, no per-frame cost.
+  const body = globalThis.document?.body;
+  if (typeof globalThis.MutationObserver === 'function' && body) {
+    _bodyClassObserver = new globalThis.MutationObserver(onBodyClassChange);
+    _bodyClassObserver.observe(body, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+  }
+  setClickCardPassThrough(TRACKED_OVERLAY_SOURCE_ID, leavesClick);
+  // A click on the box shows its item's controls, as its entry in the
+  // map's action list does.
+  try {
+    _clickRemove = inputFor(viewer).onClick(onBoxClick);
+  } catch {
+    // A viewer with no input to take (headless tools, partial stubs) has
+    // no clicks.
+  }
   syncActiveEntity();
   // Boot-verification contract: the track regression harness asserts this
   // exact line at init (dropped by the host migration; restored).
@@ -321,6 +468,13 @@ export function destroyTrackedReadout() {
   _contextSelectedHandler = null;
   _contextClearedHandler = null;
   _aircraftSelectedHandler = null;
+  _localeChangeRemove?.();
+  _localeChangeRemove = null;
+  _bodyClassObserver?.disconnect();
+  _bodyClassObserver = null;
+  _clickRemove?.();
+  _clickRemove = null;
+  setClickCardPassThrough(TRACKED_OVERLAY_SOURCE_ID, null);
   _selectedContext = null;
   clearTrackedSource();
   _overlayHost.setVisible(TRACKED_OVERLAY_SOURCE_ID, false);

@@ -15,16 +15,27 @@ import {
 } from '../../data/clickSelect.js';
 import { flyToWorldTarget } from '../../worldFocus.js';
 import { distance, fromDegrees, normalize, sub } from '../../geo/index.js';
-import { bindClickCamera, dragOnMap } from '../../testSupport/clickCamera.mjs';
+import {
+  SLIDE_END,
+  SLIDE_START,
+  bindClickCamera,
+  cockpitDouble,
+  dragOnMap,
+  slideClock,
+  slidingQuery,
+} from '../../testSupport/clickCamera.mjs';
 import { createSelection } from './selection.js';
 import { readShareFollowSubject } from '../../ui/shareFollow.js';
+import { createPinia } from 'pinia';
+import { installEntityContext } from '../../ui/entityContextBridge.js';
+import { useEntityCardStore } from '../../ui/stores/entityCard.js';
 
 const part = (named = {}) =>
   new Proxy(named, {
     get: (target, key) => (key in target ? target[key] : () => undefined),
   });
 
-function vesselsLayer(t) {
+function vesselsLayer(t, { query = null } = {}) {
   _resetSelectionForTest();
   let picked = null;
   let drilled = [];
@@ -36,7 +47,7 @@ function vesselsLayer(t) {
       drillPick: () => drilled,
     },
   };
-  const camera = bindClickCamera(viewer);
+  const camera = bindClickCamera(viewer, { query });
   const input = fakeInput(viewer);
   let drawnHeightM = 0;
   const vessel = { id: 'v1', name: 'NORTHERN STAR', lat: 30.2, lon: -97.6 };
@@ -115,9 +126,9 @@ function vesselsLayer(t) {
     },
     input,
     focusRequests,
-    click(id) {
+    click(id, at = { x: 10, y: 10 }) {
       picked = id ? { id: { set: 'vessels:icons', id } } : null;
-      input.tap({ x: 10, y: 10 });
+      input.tap(at);
       picked = null;
     },
     /** A click on `id`'s icon with its trail's head drawn over it. */
@@ -239,4 +250,75 @@ test('another layer’s selection lets the vessel go; the vessel’s takes it ba
   app.click(null);
   assert.equal(app.state.selectedRecord, null);
   assert.equal(currentSelection(), null);
+});
+
+/** A vessel layer whose clicked ship is drawn at `drawn.at`, and the
+ *  slide's clock from 0 ms (src/data/selectionSlide.js). */
+function slidingVessels(t) {
+  const clock = slideClock(t);
+  const { drawn, query } = slidingQuery();
+  return { app: vesselsLayer(t, { query }), clock, drawn };
+}
+
+test('a second click where the ship was, during its centring, follows it', (t) => {
+  const { app, clock } = slidingVessels(t);
+  app.click('v1', SLIDE_START);
+  assert.equal(app.camera.flights.length, 1, 'the slide started');
+  clock.ms = 700;
+  app.click(null, { x: SLIDE_START.x + 5, y: SLIDE_START.y - 5 });
+  assert.equal(app.state.selectedRecord?.id, 'v1', 'still selected');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
+  assert.equal(currentSelection()?.id, 'v1');
+});
+
+test('a fast double-click where the ship was, as its centring slides it away, follows it and enters the bridge once', (t) => {
+  const { app, clock, drawn } = slidingVessels(t);
+  // The Cockpit's scene double-click routing beside the layer, with the
+  // selected ship as the bridge's subject.
+  const cockpit = cockpitDouble(t, app.viewer, {
+    resolveEntryKind: () => (app.state.selectedRecord ? 'vessel' : null),
+    readVesselInfo: () => {
+      const record = app.state.selectedRecord;
+      return record
+        ? { id: record.id, latitude: record.lat, longitude: record.lon }
+        : null;
+    },
+  });
+  // As the browser raises a fast double-click: click, click, dblclick.
+  app.click('v1', SLIDE_START);
+  clock.ms = 250;
+  drawn.at = SLIDE_END;
+  app.click(null, SLIDE_START);
+  assert.equal(app.state.selectedRecord, app.vessel, 'selected');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
+  app.input.dblclick(SLIDE_START);
+  assert.equal(cockpit.entered, 1, 'the bridge, once');
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1');
+});
+
+test('with Context installed, a second click where the ship was follows it and keeps its card', (t) => {
+  const { app, clock, drawn } = slidingVessels(t);
+  const pinia = createPinia();
+  t.after(
+    installEntityContext({
+      viewer: app.viewer,
+      pinia,
+      getDataManager: () => ({
+        isEnabled: () => true,
+        layers: new Map(),
+        getAll: () => [],
+      }),
+    }),
+  );
+  const store = useEntityCardStore(pinia);
+  let clears = 0;
+  store.clear = () => clears++;
+  app.click('v1', SLIDE_START);
+  clock.ms = 300;
+  drawn.at = SLIDE_END;
+  app.click(null, SLIDE_START);
+  assert.equal(app.camera.followed?.key, 'ais-live-vessels:v1', 'followed');
+  assert.equal(clears, 0, 'Context keeps the card');
+  app.click(null, { x: 100, y: 100 });
+  assert.equal(clears, 1, 'elsewhere the map lets go');
 });
