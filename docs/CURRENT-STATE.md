@@ -2007,10 +2007,12 @@ With Rain radar, Satellite clouds or Lightning density on, the world timeline
 appears and moves observation history (drag back, Play, Live); wind alone does
 not show it. Frame selection, eligibility gaps and Play are described under
 Local Weather review candidate below.
-Weather has no Context list tab. While a weather layer is on, its readings appear in Inspect’s Weather card. Status
-lines reserve their space and refreshes are coalesced per frame. Generic keyed
-rail cards preserve DOM nodes and avoid identical writes; the weather list owns
-descriptor mapping.
+Weather has no Context list tab. Active weather products show field readings
+and coverage in Inspect’s Weather card. Cyclone advisories have a card under
+Layers that opens individual storms, including advisories beyond the visible
+hemisphere. Status lines reserve their space and refreshes are coalesced per
+frame. Generic keyed rail cards preserve DOM nodes and avoid identical writes;
+the weather list owns descriptor mapping.
 Inspection emphasizes the chosen scalar and marks the exact sampled location;
 the passive marker follows that snapshot, respects globe occlusion and disappears
 on dismissal, field/model changes, disable or teardown. Clean view and
@@ -5578,9 +5580,10 @@ vessel (`src/layers/vessels/photos.js`), and the vessel's card shows it with
 the author, the file's free licence and a link to its Commons page. A vessel
 with neither a valid IMO nor a valid MMSI is never looked up; a miss stays
 final for the session unless the vessel's IMO or MMSI changes, and a failed
-lookup is asked again after five minutes. Each feed refresh asks again for the
-selected vessel, so an IMO that arrives while it is selected is used at once;
-letting the vessel go aborts a lookup still running.
+lookup is asked again after five minutes. A photo already linked to the IMO
+stays visible when that number arrives in a later snapshot. A conflicting
+IMO or an ambiguous MMSI match cannot supply the former hull's photo. The
+layer aborts the old lookup when its identity changes or selection clears.
 
 While an aircraft's or a vessel's photo lookup runs, the card's photo view
 reads "Looking for a photo…"; after a miss or a failure it reads "No photo

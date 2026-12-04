@@ -1880,6 +1880,7 @@
   "server/providers/mapillaryOverviewDetailHold.test.mjs",
   "src/data/entityContextLabels.test.mjs",
   "src/data/generatedTitleSearch.repro.test.mjs",
+  "src/data/vesselPhotoImo.repro.test.mjs",
   "src/layers/alpr/alpr_city_markers.test.mjs",
   "src/layers/droneAirspace/rememberedZoneDistance.test.mjs",
   "src/layers/firms/filterKeyWork.test.mjs",

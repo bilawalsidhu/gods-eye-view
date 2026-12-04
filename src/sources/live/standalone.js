@@ -37,6 +37,8 @@ const PLANESPOTTERS_PHOTOS = 'https://api.planespotters.net/pub/photos/hex/';
 /** A photo is decoration: a slow answer gives up rather than hold an
  *  enrichment slot. */
 const PHOTO_TIMEOUT_MS = 8000;
+// A category response may list up to 500 members.
+const WIKIMEDIA_ANSWER_MAX_BYTES = 512 * 1024;
 
 /** The tracked plane's Planespotters photo, read and host-checked. */
 async function planespottersPhoto(fetchImpl, hex, signal) {
@@ -62,7 +64,8 @@ async function planespottersPhoto(fetchImpl, hex, signal) {
  * host-checked. The lookup stops at the first photo that passes the checks:
  * 1. the image (P18) of the Wikidata item with the vessel's IMO (P458); when
  *    that gives no photo, the image of the item with its MMSI (P587), unless
- *    it is the same item. Items are found with a `haswbstatement` search;
+ *    it is the same item or conflicts with the IMO. Each
+ *    `haswbstatement` search must identify a single item;
  * 2. a photo (a JPEG file) of the Commons category `IMO <imo>`, else of its
  *    first subcategory (an IMO category holds one per name the ship has
  *    carried);
@@ -87,6 +90,7 @@ export async function fetchCommonsVesselPhoto(fetchImpl, ids, signal) {
   let failure = null;
   /** One answer's payload, or null when the request failed. */
   async function read(url, source) {
+    signal?.throwIfAborted();
     const timeout = AbortSignal.timeout(PHOTO_TIMEOUT_MS);
     let response, payload;
     try {
@@ -99,6 +103,7 @@ export async function fetchCommonsVesselPhoto(fetchImpl, ids, signal) {
           headers: { ...WIKIMEDIA_HEADERS },
         },
         source,
+        { maxBytes: WIKIMEDIA_ANSWER_MAX_BYTES },
       ));
     } catch (error) {
       signal?.throwIfAborted();
@@ -140,7 +145,7 @@ export async function fetchCommonsVesselPhoto(fetchImpl, ids, signal) {
     );
     return photoOf(members.files);
   }
-  /** The first Wikidata item whose `property` statement is `value`. */
+  /** The unique Wikidata item whose `property` statement is `value`. */
   async function itemWith(property, value) {
     return readWikidataSearch(
       await read(wikidataSearchUrl(property, value), 'Wikidata'),
@@ -148,35 +153,56 @@ export async function fetchCommonsVesselPhoto(fetchImpl, ids, signal) {
   }
 
   /** The item's image and Commons category, and the photo its image is. */
-  async function itemPhoto(item) {
-    const { image, category } = readWikidataEntity(
+  async function itemPhoto(item, accept = () => true) {
+    const {
+      image,
+      category,
+      imos = [],
+    } = readWikidataEntity(
       await read(wikidataEntityUrl(item), 'Wikidata'),
       item,
     );
-    return { photo: image ? await photoOf([image]) : null, category };
+    if (!accept(imos)) return {};
+    return { photo: image ? await photoOf([image]) : null, category, imos };
   }
 
-  const categories = imo ? [imoCategoryTitle(imo)] : [];
+  const categories = new Map(imo ? [[imoCategoryTitle(imo), '']] : []);
   const imoItem = imo ? await itemWith(VESSEL_PROPERTIES.imo, imo) : null;
   let photo = null;
+  let confirmedImo = '';
   if (imoItem) {
     const found = await itemPhoto(imoItem);
     photo = found.photo;
-    if (found.category) categories.push(found.category);
+    if (found.category) categories.set(found.category, '');
   }
   if (!photo && mmsi) {
     const mmsiItem = await itemWith(VESSEL_PROPERTIES.mmsi, mmsi);
     if (mmsiItem && mmsiItem !== imoItem) {
-      const found = await itemPhoto(mmsiItem);
+      const found = await itemPhoto(
+        mmsiItem,
+        (imos) =>
+          !imo ||
+          (imos.length === 1 && imos[0] === imo) ||
+          (!imoItem && imos.length === 0),
+      );
       photo = found.photo;
-      if (found.category) categories.push(found.category);
+      const matchedImo = !imo && found.imos?.length === 1 ? found.imos[0] : '';
+      if (photo) confirmedImo = matchedImo;
+      if (found.category && !categories.has(found.category))
+        categories.set(found.category, matchedImo);
     }
   }
-  for (const title of new Set(categories)) {
+  for (const [title, categoryImo] of categories) {
     if (photo) break;
     photo = await categoryPhoto(title);
+    if (photo) confirmedImo = categoryImo;
   }
-  if (photo) return parseCommonsVesselPhoto(photo);
+  if (photo) {
+    const checked = parseCommonsVesselPhoto(photo);
+    return checked.found && confirmedImo
+      ? { ...checked, confirmedImo }
+      : checked;
+  }
   if (failure) throw failure;
   return parseCommonsVesselPhoto(null);
 }

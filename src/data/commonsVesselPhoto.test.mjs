@@ -84,14 +84,20 @@ test('the Wikidata search asks the API for the items with one statement', () => 
   assert.match(url.search, /srsearch=haswbstatement%3AP458%3D9241061/);
 });
 
-test('a Wikidata search answer names its first item, or none', () => {
+test('a Wikidata search answer must uniquely identify a vessel', () => {
   assert.equal(
     readWikidataSearch({
-      query: { search: [{ title: 'Q220419' }, { title: 'Q1' }] },
+      query: { search: [{ title: 'Q220419' }] },
     }),
     'Q220419',
   );
   assert.equal(readWikidataSearch({ query: { search: [] } }), null);
+  assert.equal(
+    readWikidataSearch({
+      query: { search: [{ title: 'Q220419' }, { title: 'Q1' }] },
+    }),
+    null,
+  );
   assert.equal(
     readWikidataSearch({ query: { search: [{ title: 'Property:P18' }] } }),
     null,
@@ -273,6 +279,7 @@ test('an already-read photo passes through its checks again', () => {
   assert.deepEqual(parseCommonsVesselPhoto(PHOTO), PHOTO);
   for (const overrides of [
     { licence: '' },
+    { photographer: '' },
     { src: 'https://example.com/a.jpg' },
     { link: 'https://example.com/' },
     { found: false },
@@ -281,6 +288,33 @@ test('an already-read photo passes through its checks again', () => {
       found: false,
     });
   assert.deepEqual(parseCommonsVesselPhoto(null), { found: false });
+});
+
+test('attribution licences require a photographer, while public-domain photos can omit one', () => {
+  const info = (licence) => ({
+    ...INFO,
+    extmetadata: { LicenseShortName: { value: licence } },
+  });
+  assert.deepEqual(readImageInfo(pages([TITLE, info('CC BY 4.0')]), [TITLE]), {
+    found: false,
+  });
+  const publicDomain = readImageInfo(pages([TITLE, info('Public domain')]), [
+    TITLE,
+  ]);
+  assert.equal(publicDomain.found, true);
+  assert.equal(publicDomain.photographer, '');
+  assert.deepEqual(parseCommonsVesselPhoto(publicDomain), publicDomain);
+  const designatedCredit = {
+    ...INFO,
+    extmetadata: {
+      ...INFO.extmetadata,
+      Attribution: { value: '<b>Designated credit</b>' },
+    },
+  };
+  assert.equal(
+    readImageInfo(pages([TITLE, designatedCredit]), [TITLE]).photographer,
+    'Designated credit',
+  );
 });
 
 test('an author given as HTML is read as plain text', () => {

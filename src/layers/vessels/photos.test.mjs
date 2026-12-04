@@ -21,9 +21,9 @@ function fixture(answer) {
   const asked = [];
   const source = {
     getSnapshot() {},
-    async getEnrichment(query) {
+    async getEnrichment(query, options) {
       asked.push(query);
-      return answer(query);
+      return answer(query, options);
     },
   };
   const photos = createPhotos({ vesselState: { _source: source } });
@@ -160,39 +160,89 @@ test('a miss holds for the ids it was asked with: a vessel whose IMO arrives is 
   assert.equal(asked.length, 2);
 });
 
-test('letting the vessel go aborts its lookup; picked anew, it is asked again', async () => {
-  const signals = [];
-  let finish;
-  const photos = createPhotos({
-    vesselState: {
-      _source: {
-        getEnrichment(_query, { signal }) {
-          signals.push(signal);
-          return new Promise((resolve) => {
-            finish = resolve;
-          });
-        },
-      },
-    },
+test('a loaded Commons photo stays visible when the feed supplies its confirmed IMO', async () => {
+  const { photos, asked } = fixture(() => ({
+    ...PHOTO,
+    confirmedImo: '9811000',
+  }));
+  const record = { id: '366999709', mmsi: '366999709', name: 'Own hull' };
+  photos.requestVesselPhoto(record);
+  await settle();
+  const withImo = { ...record, imo: 'IMO 9811000' };
+  assert.equal(photos.vesselPhoto(withImo)?.src, PHOTO.src);
+  photos.requestVesselPhoto(withImo);
+  await settle();
+  assert.equal(photos.vesselPhotoStatus(withImo), 'found');
+  assert.equal(asked.length, 1);
+});
+
+test('a partial snapshot keeps a verified photo only for the same hull', async () => {
+  const { photos, asked } = fixture(({ imo }) =>
+    imo ? PHOTO : { found: false },
+  );
+  const former = {
+    id: '366999709',
+    mmsi: '366999709',
+    imo: '9811000',
+    name: 'Former hull',
+  };
+  photos.requestVesselPhoto(former);
+  await settle();
+  const partial = { ...former, imo: '' };
+  photos.requestVesselPhoto(partial);
+  assert.equal(photos.vesselPhoto(partial)?.src, PHOTO.src);
+  const current = { ...partial, name: 'New hull' };
+  assert.equal(photos.vesselPhoto(current), null);
+  photos.requestVesselPhoto(current);
+  await settle();
+  assert.deepEqual(
+    asked.map(({ imo }) => imo),
+    ['9811000', ''],
+  );
+  assert.equal(photos.vesselPhotoStatus(current), 'missing');
+});
+
+test('an IMO supersedes an unfinished MMSI lookup even if it returns after abort', async () => {
+  let completeOld;
+  let oldSignal;
+  const { photos, asked } = fixture(({ imo }, { signal }) => {
+    if (imo) return { found: false };
+    oldSignal = signal;
+    return new Promise((resolve) => {
+      completeOld = resolve;
+    });
+  });
+  const record = { id: '366999709', mmsi: '366999709', name: 'Current hull' };
+  photos.requestVesselPhoto(record);
+  await settle();
+  const withImo = { ...record, imo: '9811000' };
+  photos.requestVesselPhoto(withImo);
+  assert.equal(oldSignal.aborted, true);
+  completeOld(PHOTO);
+  await settle();
+  assert.deepEqual(
+    asked.map(({ imo }) => imo),
+    ['', '9811000'],
+  );
+  assert.equal(photos.vesselPhoto(record), null);
+  assert.equal(photos.vesselPhotoStatus(withImo), 'missing');
+});
+
+test('clearing a lookup aborts it and allows the vessel to be selected again', async () => {
+  let signal;
+  const { photos, asked } = fixture((_, options) => {
+    signal = options.signal;
+    return new Promise(() => {});
   });
   const record = { id: 'v1', mmsi: '366999709' };
   photos.requestVesselPhoto(record);
   await settle();
-  const stale = finish;
   photos.cancelVesselPhoto();
-  assert.equal(signals[0].aborted, true);
-  assert.equal(photos.vesselPhotoStatus(record), null, 'no longer asked');
-  stale(PHOTO);
-  await settle();
-  assert.equal(
-    photos.vesselPhoto(record),
-    null,
-    'the aborted answer is dropped',
-  );
+  assert.equal(signal.aborted, true);
+  assert.equal(photos.vesselPhotoStatus(record), null);
   photos.requestVesselPhoto(record);
   await settle();
-  assert.equal(signals.length, 2);
-  finish(PHOTO);
-  await settle();
-  assert.equal(photos.vesselPhotoStatus(record), 'found');
+  assert.equal(asked.length, 2);
+  assert.equal(signal.aborted, false);
+  photos.cancelVesselPhoto();
 });

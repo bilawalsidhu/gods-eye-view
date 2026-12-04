@@ -16714,6 +16714,13 @@ test('at globe height a point-reading weather layer shows its status', async (t)
     '…',
   );
   assert.match(row.textContent, /Updated/);
+  assert.equal(
+    row.closest('.view-context__weather').querySelector('h4').textContent,
+    'Weather',
+  );
+  assert.equal(row.querySelector('button, [role="button"]'), null);
+  assert.equal($('.view-context__blocks [data-layer="wind"]'), null);
+  assert.equal(pointWeatherBlock(), null);
 });
 
 test('Inspect shows the active Wind pressure and temperature scales', async (t) => {
@@ -17211,38 +17218,50 @@ test('from Regional band down the view shows point weather', async (t) => {
   }
 });
 
-test('at globe view the weather block lists only layer rows under a Weather title', async (t) => {
-  const { $, cards } = fixture(t, [
+test('Globe Inspect opens cyclone advisories under Layers even when both storms are out of view', async (t) => {
+  const storms = [
+    { id: 'cyclone:first', name: 'Storm One', lat: -15, lon: 120 },
+    { id: 'cyclone:second', name: 'Storm Two', lat: -25, lon: 112 },
+  ];
+  const { $, cards, picked } = fixture(t, [
     {
       id: 'weather-cyclones',
       name: 'Cyclone advisories',
       enabled: true,
-      stats: { count: 0, lastUpdate: Date.now() },
-      records: [],
+      stats: { count: 2, lastUpdate: Date.now() },
+      records: storms,
+      module: { getSeenRecords: () => storms, pickById: () => true },
     },
+    flightsOn([flight('f1', HERE.lat, HERE.lon)]),
+    { id: 'satellites', name: 'Satellites', enabled: true, records: [] },
   ]);
-  cards.setView({ center: HERE, heightM: 20_000_000 });
-  await settleInspectorIndex();
-  const block = $('.view-context__weather');
-  assert.ok(block?.classList.contains('view-context__weather--globe'));
+  cards.setView({ center: HERE, heightM: 18_000_000 });
+  await settleInspectorIndex({ fold: true });
+  assert.ok(cards.scopeTier.globe);
   assert.equal(
-    block.querySelector('.view-context__weather-title').textContent,
-    'Weather',
+    $('.view-context__weather-layers [data-layer="weather-cyclones"]'),
+    null,
   );
-  assert.ok(
-    block.querySelector(
-      '.view-context__weather-layers [data-layer="weather-cyclones"]',
-    ),
+  const stormCard = $('.view-context__blocks [data-layer="weather-cyclones"]');
+  assert.match(
+    stormCard.getAttribute('aria-label'),
+    /Cyclone advisories · Loaded · 2/,
   );
-  assert.equal(
-    Boolean(
-      block.querySelector(
-        '.spot-conditions__weather-now, .spot-conditions__weather-wait',
-      ),
-    ),
-    false,
-    'no point reading at globe view',
-  );
+  const toggle = stormCard.querySelector('.layer-card__toggle');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  toggle.click();
+  await nextTick();
+
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  const rows = [...stormCard.querySelectorAll('.nearby-lists [data-row-key]')];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent, /Storm One/);
+  assert.match(rows[1].textContent, /Storm Two/);
+  rows[0].click();
+  await nextTick();
+  assert.equal(cards.card?.identity.id, 'cyclone:first');
+  assert.deepEqual(picked, ['weather-cyclones:cyclone:first']);
+  assert.ok($('#entity-card'));
 });
 
 test('layer cards keep the priority layers first, then panel order, whatever their counts', async (t) => {

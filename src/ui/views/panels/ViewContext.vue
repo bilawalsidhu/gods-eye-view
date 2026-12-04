@@ -277,7 +277,8 @@ watch(imageryHost, (host) => {
 }, { flush: 'sync' });
 onBeforeUnmount(imageryBack);
 const WEATHER_IDS = new Set(WEATHER_LIST_LAYERS);
-const isFolded = (tile) => WEATHER_IDS.has(tile.id);
+// Storms have their own list in Layers. Weather shows field readings and status.
+const isFolded = (tile) => tile.id !== 'weather-cyclones' && WEATHER_IDS.has(tile.id);
 const sideTiles = computed(() => [
   // Recent Imagery's own card in Inspect says what its tile would.
   { key: 'values', tiles: valueTiles.value.filter((tile) => !merged.value.has(tile.id) && !(imageryInInspect.value && tile.id === 'recent-imagery')) },
@@ -576,8 +577,7 @@ const layerCardsInOrder = computed(() => {
 });
 // The layer last opened from its count tile leads the list.
 onBeforeUnmount(() => store.setLeadLayer(''));
-// A weather layer's card with nothing listed (Air quality, Cyclones with
-// none in view) is a row in the weather card instead.
+// An Air Quality card with no station rows is a row in the weather card instead.
 const foldedCard = (card) => isFolded(card) && !card.rows.length && !card.beyond.length;
 const layerCards = computed(() => layerCardsInOrder.value.filter((card) => !foldedCard(card)));
 // The cards in the order shown: the Radio and Missions rosters, the Cameras

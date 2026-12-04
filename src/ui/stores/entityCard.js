@@ -506,6 +506,11 @@ export function composeViewRows(
       )
       .sort(byKm)
       .slice(0, Math.max(0, LIST_ROWS - rows.length));
+  } else if (globe && id === 'weather-cyclones') {
+    // At globe scale, list loaded advisories whether or not the storm is in view.
+    const additional = rememberedRows(module, id, center, rows, LIST_ROWS);
+    recalled = additional.length > 0;
+    if (recalled) rows = [...rows, ...additional].sort(byKm);
   } else if (
     !cities &&
     (!globe || (!rows.length && id === 'local-firms')) &&

@@ -34,6 +34,31 @@ test('the announcement stays unread when a lazy Stories open resolves to false',
   assert.equal(localStorage.getItem('gevStoriesPopSeen'), '1');
 });
 
+test('the Stories announcement can be dismissed by keyboard and returns focus', async (t) => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  useStoriesStore(pinia).connect({ open: async () => true });
+  const app = createApp(StoriesView).use(pinia);
+  app.mount(host);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+
+  await nextTick();
+  const button = host.querySelector('#hPop .row button:last-child');
+  button.focus();
+  assert.equal(document.activeElement, button);
+  button.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  );
+  await nextTick();
+  assert.equal(host.querySelector('#hPop'), null);
+  assert.equal(document.activeElement, host.querySelector('#hStories'));
+  assert.equal(localStorage.getItem('gevStoriesPopSeen'), '1');
+});
+
 test('the story screen previews a drag and seeks once on release', async (t) => {
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
