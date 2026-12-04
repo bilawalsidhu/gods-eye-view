@@ -182,6 +182,14 @@
     -webkit-line-clamp: 2;
     overflow: hidden;
   }
+
+  /* Three summary lines, with their height kept while fewer show. */
+  #intel-hud[data-hud-style][data-variant='tactical']
+    .hud-top-left
+    .hud-summary {
+    -webkit-line-clamp: 3;
+    min-block-size: 3lh;
+  }
 }
 
 .hud-top-right {
