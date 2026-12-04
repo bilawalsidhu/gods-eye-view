@@ -635,7 +635,7 @@ test('the day step waits through an existing START HERE preview until another da
   const guide = await startDayStep(t);
   guide.assertWaiting();
   f.open(L16);
-  assert.ok(f.card(L16).classList.contains('preview'));
+  assert.equal(f.snap().pins.a.key, L16);
   await guide.waitForEnd();
 });
 
@@ -653,15 +653,15 @@ test('a late automatic preview keeps the day step open until the user pins it', 
   await guide.waitForEnd();
 });
 
-test('with an existing pin the day step waits for a new SHOW chip pick', async (t) => {
+test('with an existing pin the day step waits for another day to be shown', async (t) => {
   const f = fixture(t);
   await f.ready();
   f.chip(S18, 'a').click();
   assert.ok(f.chip(S18, 'a').classList.contains('active'));
   const guide = await startDayStep(t);
-  f.open(L16);
   guide.assertWaiting();
-  f.chip(L16, 'a').click();
+  f.open(L16);
+  assert.equal(f.snap().pins.a.key, L16);
   await guide.waitForEnd();
 });
 
@@ -681,7 +681,8 @@ test('a pending day pick from a previous search cannot finish the day step', asy
   f.layer.setSources({ hls: false });
   await f.ready();
   const guide = await startDayStep(t);
-  f.open(V21);
+  f.key('ArrowDown');
+  f.key('Home');
   assert.equal(f.snap().preview.pending, V21);
   f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
   f.catalog.resolveLast();
