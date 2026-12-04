@@ -18,7 +18,6 @@ import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
-import { contextListShown } from './contextLists.js';
 import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import {
   CAMERA_SETTINGS_EVENT,
@@ -254,8 +253,8 @@ export function layerGuide(
         !VIEW_ALTITUDE[layer.id] || readAltitude() >= VIEW_ALTITUDE[layer.id],
       done: () => readAltitude() >= VIEW_ALTITUDE[layer.id],
     },
-    // The end: Recent Imagery's controls are its list in Context; other
-    // layers offer the settings that shape them.
+    // The end: Recent Imagery's controls are its section in Context's
+    // Inspect; other layers offer the settings that shape them.
     ...(layer.id === 'recent-imagery'
       ? imageryListSteps(() => isEnabled(layer.id))
       : [
@@ -273,13 +272,12 @@ export function layerGuide(
   ];
 }
 
-const selected = (element) => element?.getAttribute('aria-selected') === 'true';
-
 function imageryListSteps(isOn) {
   const off = () => !isOn();
-  const listsTab = () => $('#context-tab-lists');
-  // When Imagery is the only list, the Lists tab itself reads "Imagery".
-  const imageryTab = () => $('#context-list-tab-recent-imagery');
+  const inspectTab = () => $('#context-tab-inspect');
+  // Its readout is a section of Inspect, there while Inspect shows the view.
+  const inInspect = () =>
+    Boolean($('.view-context__imagery #recent-imagery-panel-body'));
   const inList = (selector) => $(`#recent-imagery-panel-body ${selector}`);
   const useView = () => inList('[data-action-id="use-view"]');
   const zoomIn = () => inList('#ri-zoom-in');
@@ -312,21 +310,19 @@ function imageryListSteps(isOn) {
   // A pinned day's chip would hide it, or end the A / B comparison.
   const otherDayChip = () =>
     inList('.ri-card:not(.pinned) .ri-chip[data-slot="a"]:not([disabled])');
+  // Outside A / B a day's tile shows it as A, and Inspect hides the chips.
+  const otherDay = () =>
+    readout()?.dataset.mode === 'ab'
+      ? otherDayChip()
+      : otherDayChip()?.closest('.ri-card').querySelector('.ri-card-open');
   const pager = () => inList('.context-list-card__pager--paged');
   return [
     ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
     {
-      targets: () => [listsTab()],
-      text: () =>
-        t('Open {panel}', { panel: imageryTab() ? t('Lists') : t('Imagery') }),
-      skip: () => off() || !listsTab(),
-      done: () => selected(listsTab()) || contextListShown('recent-imagery'),
-    },
-    {
-      targets: () => [imageryTab()],
-      text: () => t('Open {panel}', { panel: t('Imagery') }),
-      skip: () => off() || !imageryTab(),
-      done: () => contextListShown('recent-imagery'),
+      targets: () => [inspectTab()],
+      text: () => t('Open {panel}', { panel: t('Inspect') }),
+      skip: () => off() || !inspectTab() || inInspect(),
+      done: inInspect,
     },
     {
       prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
@@ -356,14 +352,15 @@ function imageryListSteps(isOn) {
       prepare: () => {
         pickOnEntry = readout()?.dataset.dayPick;
       },
-      // With the slots pinned, point at another day's chip, or the next
-      // page. When every day goes (all found empty), back to the view button.
+      // The days' rows (the strip itself draws no box in Inspect); with the
+      // slots pinned, another day, or the next page. When every day goes
+      // (all found empty), back to the view button.
       targets: () => [
         !hasDay() && noDayReason()
           ? useView()
           : slotsFull()
-            ? otherDayChip() || pager()
-            : inList('.ri-strip'),
+            ? otherDay() || pager()
+            : inList('.ri-strip ul'),
       ],
       text: () =>
         !hasDay() && noDayReason()

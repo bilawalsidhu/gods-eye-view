@@ -726,7 +726,7 @@ const imagerySteps = () =>
     readAltitude: () => 0,
   });
 
-test('with the first day shown, the day step points at another day’s SHOW chip', async (t) => {
+test('with the first day shown, the day step points at another day’s tile', async (t) => {
   const f = fixture(t);
   await f.ready();
   f.thumbnails.probe(V21, 'present');
@@ -734,9 +734,11 @@ test('with the first day shown, the day step points at another day’s SHOW chip
   assert.equal(f.cards()[0].dataset.key, V21);
   assert.ok(f.chip(V21, 'a').classList.contains('active'));
   const [target] = imagerySteps().at(-1).targets();
-  assert.notEqual(target.closest('.ri-card').dataset.key, V21);
-  assert.ok(target.matches('.ri-chip[data-slot="a"]:not(.active)'));
-  assert.equal(target.disabled, false);
+  const key = target.closest('.ri-card').dataset.key;
+  assert.notEqual(key, V21);
+  // Outside A / B the tile shows the day as A.
+  assert.ok(target.matches('.ri-card-open'));
+  assert.equal(f.chip(key, 'a').disabled, false);
 });
 
 test('in A / B with both days pinned, the day step points at a third day', async (t) => {

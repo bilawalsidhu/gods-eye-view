@@ -15,11 +15,6 @@ import {
   startGuide,
 } from './omnibarGuide.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
-import {
-  resetContextLists,
-  setContextListPresence,
-  showContextList,
-} from './contextLists.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { t as translate } from '../i18n/index.js';
 import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
@@ -385,10 +380,8 @@ test('the properties topic walks to the Visual panel’s label settings without 
   assert.doesNotMatch(textsOf(steps), /Properties holds/);
 });
 
-/** Context with its Lists tab, the Imagery sub-tab and the imagery list. */
+/** Context with its Inspect tab and the imagery list, shown in Inspect. */
 function contextWithImagery(t) {
-  resetContextLists();
-  t.after(resetContextLists);
   document.body.replaceChildren();
   const add = (tag, id, parent = document.body) => {
     const element = parent.appendChild(document.createElement(tag));
@@ -400,9 +393,10 @@ function contextWithImagery(t) {
   const contextButton = add('button', null, rail);
   contextButton.className = 'ui-rail__item';
   contextButton.dataset.railItem = 'global-context-panel';
-  const listsTab = add('button', 'context-tab-lists');
-  const imageryTab = add('button', 'context-list-tab-recent-imagery');
-  const body = add('div', 'recent-imagery-panel-body');
+  const inspectTab = add('button', 'context-tab-inspect');
+  const section = add('section');
+  section.className = 'view-context__imagery';
+  const body = add('div', 'recent-imagery-panel-body', section);
   const readout = add('section', null, body);
   readout.className = 'recent-imagery-readout';
   readout.dataset.mode = 'image';
@@ -412,23 +406,27 @@ function contextWithImagery(t) {
   zoomIn.disabled = true;
   const days = add('section', null, readout);
   days.className = 'ri-strip';
+  const rows = add('ul', null, days);
   const slotA = add('div', 'ri-slot-a', readout);
   slotA.dataset.state = 'empty';
   const addDay = () => {
-    const card = add('div', null, days);
+    const card = add('li', null, rows);
     card.className = 'ri-card';
-    add('button', null, card).className = 'ri-card-open';
+    const tile = add('button', null, card);
+    tile.className = 'ri-card-open';
     const chip = add('button', null, card);
     chip.className = 'ri-chip';
     chip.dataset.slot = 'a';
-    return { card, chip };
+    return { card, tile, chip };
   };
   return {
     contextButton,
-    listsTab,
-    imageryTab,
+    inspectTab,
+    section,
+    body,
     useView,
     days,
+    rows,
     zoomIn,
     slotA,
     addDay,
@@ -443,41 +441,35 @@ function imageryWalk(enabled = true) {
   );
 }
 
-test('the Recent Imagery walk ends on its list in Context: Lists, Imagery, Use view, a day', (t) => {
-  const { contextButton, listsTab, imageryTab, useView, days, addDay } =
+test('the Recent Imagery walk ends on its section in Context: Inspect, Use view, a day', (t) => {
+  const { contextButton, inspectTab, section, useView, rows, addDay } =
     contextWithImagery(t);
   const steps = imageryWalk();
-  const tail = steps.slice(-6);
+  const tail = steps.slice(-5);
   assertSameNode(tail[0].targets()[0], contextButton);
-  // The Lists tab first, then the Imagery tab beside the other lists.
-  assertSameNode(tail[1].targets()[0], listsTab);
-  assert.match(tail[1].text(), /Lists/);
+  // Another tab shows (News's list): Inspect brings the section back.
+  section.remove();
+  assertSameNode(tail[1].targets()[0], inspectTab);
+  assert.match(tail[1].text(), /Inspect/);
+  assert.equal(tail[1].skip(), false);
   assert.equal(tail[1].done(), false);
-  listsTab.setAttribute('aria-selected', 'true');
+  document.body.append(section);
   assert.equal(tail[1].done(), true);
-  assertSameNode(tail[2].targets()[0], imageryTab);
-  assert.match(tail[2].text(), /Imagery/);
-  setContextListPresence('weather', { count: 1 });
-  setContextListPresence('recent-imagery', { count: null });
+  assert.equal(tail[1].skip(), true, 'already in Inspect');
+  assertSameNode(tail[2].targets()[0], useView);
   assert.equal(tail[2].done(), false);
-  showContextList('recent-imagery');
-  assert.equal(tail[2].done(), true);
-  assertSameNode(tail[3].targets()[0], useView);
-  assert.equal(tail[3].done(), false);
-  assert.equal(tail[5].skip(), true);
-  addDay();
-  assert.equal(tail[3].done(), true);
   assert.equal(tail[4].skip(), true);
-  assertSameNode(tail[5].targets()[0], days);
-  assert.equal(tail[5].done(), false);
+  addDay();
+  assert.equal(tail[2].done(), true);
+  assert.equal(tail[3].skip(), true);
+  // The days' rows: the strip itself draws no box in Inspect.
+  assertSameNode(tail[4].targets()[0], rows);
+  assert.equal(tail[4].done(), false);
   // No "fine-tune" offer: its settings are the list itself.
   assert.ok(steps.every((step) => !step.offer));
-  // With one list on there is no Imagery tab: the Lists tab is enough.
-  imageryTab.remove();
-  assert.match(tail[1].text(), /Imagery/);
   assert.ok(
     imageryWalk(false)
-      .slice(-5)
+      .slice(-4)
       .every((step) => step.skip()),
   );
   // Other layers still end on the settings offer.
@@ -560,18 +552,19 @@ test('paging the day list keeps the day step open', async (t) => {
   assert.match($('.gev-guide-text')?.textContent ?? '', /Pick a day/);
 });
 
-test('with the slots pinned, the day step points at the SHOW chip of a day not shown', (t) => {
+test('with the slots pinned, the day step points at the tile of a day not shown', (t) => {
   const { slotA, addDay } = contextWithImagery(t);
   // The shown day comes first: its chip would hide it.
   const shown = addDay();
   shown.card.classList.add('pinned');
   shown.chip.classList.add('active');
   addDay().chip.disabled = true;
-  const { chip } = addDay();
+  const { tile } = addDay();
   addDay();
   slotA.dataset.state = 'pinned';
   const day = imageryWalk().at(-1);
-  assertSameNode(day.targets()[0], chip);
+  // Outside A / B the tile shows it as A; Inspect hides the chips.
+  assertSameNode(day.targets()[0], tile);
 });
 
 test('in A / B with both slots pinned, the day step skips the B day’s chips', (t) => {
