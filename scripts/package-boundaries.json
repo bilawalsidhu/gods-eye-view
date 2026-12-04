@@ -82,6 +82,8 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/layers/turbulence/source.js",
+      "src/layers/turbulence/records.js",
       "src/annotations/drawMarks.js",
       "src/app/application.js",
       "src/cityPois.js",
@@ -4721,6 +4723,14 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/app/layers/turbulence.js",
+      "src/layers/turbulence/index.js",
+      "src/layers/turbulence/source.js",
+      "src/layers/turbulence/records.js",
+      "src/layers/turbulence/time.js",
+      "src/layers/turbulence/model.js",
+      "src/layers/turbulence/rendering.js",
+      "src/layers/turbulence/cards.js",
       "scripts/qa-street-level.mjs",
       "src/agent/worldPacket.js",
       "src/annotations/annotationEngine.js",
@@ -6290,6 +6300,14 @@
   "application-layer-construction": {
     "exports": ["./application/layers"],
     "modules": [
+      "src/app/layers/turbulence.js",
+      "src/layers/turbulence/index.js",
+      "src/layers/turbulence/source.js",
+      "src/layers/turbulence/records.js",
+      "src/layers/turbulence/time.js",
+      "src/layers/turbulence/model.js",
+      "src/layers/turbulence/rendering.js",
+      "src/layers/turbulence/cards.js",
       "scripts/qa-street-level.mjs",
       "src/annotations/annotationResolver.js",
       "src/annotations/outlineRungs.js",

@@ -20,6 +20,7 @@ export const WEATHER_LIST_LAYERS = Object.freeze([
   'weather-satellite',
   'weather-lightning',
   'air-quality',
+  'weather-turbulence',
 ]);
 
 /** The layers behind each list. */

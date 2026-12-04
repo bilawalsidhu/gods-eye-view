@@ -4,6 +4,7 @@ import { worldClock } from '../time/worldClock.js';
 import { NEWS_LAYER_ID } from '../layers/news/model.js';
 import { createWeatherLayer } from '../layers/weather/index.js';
 import { createCyclonesLayer } from '../layers/cyclones/index.js';
+import { createApplicationTurbulence } from './layers/turbulence.js';
 import { createWindLayer } from '../layers/wind/index.js';
 import { createLayerCatalog } from './catalog.js';
 import { layerPlacement } from '../data/placementProvider.js';
@@ -249,6 +250,7 @@ export function createApplicationCatalog({
           context: typeof window !== 'undefined' ? context : null,
           feed: sources.cyclones,
         }),
+        createApplicationTurbulence({ feed: sources.turbulence }),
         ...createOsmOverlayLayers(),
         ...createInfrastructureLayers(localGeoJsonServices),
         createApplicationCables({ source: sources.cables }),
