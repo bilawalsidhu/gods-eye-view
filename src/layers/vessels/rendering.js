@@ -170,8 +170,18 @@ const VESSEL_PICK_PROXY_DESKTOP = Object.freeze({
 const VESSEL_PICK_PROXY_TOUCH = Object.freeze({
   size: Object.freeze([44, 44]),
 });
+/** The page's `(pointer: coarse)` query, asked once per window: its `matches`
+ *  follows a change of pointer, and a seek re-places every vessel, so asking
+ *  again for each one cost thousands of queries in that frame. */
+let coarsePointer = null;
 function vesselPickProxy() {
-  return globalThis.window?.matchMedia?.('(pointer: coarse)')?.matches
+  const win = globalThis.window;
+  if (coarsePointer === null || coarsePointer.win !== win)
+    coarsePointer = {
+      win,
+      query: win?.matchMedia?.('(pointer: coarse)') ?? null,
+    };
+  return coarsePointer.query?.matches
     ? VESSEL_PICK_PROXY_TOUCH
     : VESSEL_PICK_PROXY_DESKTOP;
 }
