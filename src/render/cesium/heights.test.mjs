@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
-import { heightsFor, restoreFrameCamera } from './heights.js';
+import {
+  heightsFor,
+  holdFrameCredits,
+  releaseFrameCredits,
+  restoreFrameCamera,
+} from './heights.js';
 
 const AUSTIN = { lon: -97.74, lat: 30.27 };
 
@@ -216,4 +221,56 @@ test('one service per scene', () => {
   const s = scene();
   assert.equal(heightsFor(s), heightsFor(s));
   assert.notEqual(heightsFor(s), heightsFor(scene()));
+});
+
+/** A credit display that keeps what each frame is given, as Cesium's does. */
+function creditDisplay() {
+  const frame = [];
+  class Display {
+    addCreditToNextFrame(credit) {
+      frame.push(credit);
+    }
+  }
+  return { display: new Display(), frame };
+}
+
+test("a height read adds nothing to the frame's credits; the frame's own still land", () => {
+  const { display, frame } = creditDisplay();
+  const s = scene({
+    frameState: { creditDisplay: display },
+    // The pick draws tiles under the point, each owing its credit.
+    sampleHeight() {
+      display.addCreditToNextFrame('tile under the point');
+      return 150;
+    },
+    clampToHeight() {
+      display.addCreditToNextFrame('tile under the position');
+      throw new Error('no depth');
+    },
+  });
+  display.addCreditToNextFrame('drawn tile');
+  assert.equal(heightsFor(s).now(AUSTIN), 150);
+  // A pick that throws still gives the display back.
+  assert.equal(heightsFor(s).clampNow(new Cesium.Cartesian3(1, 2, 3)), null);
+  display.addCreditToNextFrame('drawn overlay');
+  assert.deepEqual(frame, ['drawn tile', 'drawn overlay']);
+  assert.equal(Object.hasOwn(display, 'addCreditToNextFrame'), false);
+});
+
+test('held frame credits nest, and the display keeps a method of its own', () => {
+  const { display, frame } = creditDisplay();
+  const own = (credit) => frame.push(`own:${credit}`);
+  display.addCreditToNextFrame = own;
+  const s = { frameState: { creditDisplay: display } };
+  holdFrameCredits(s);
+  holdFrameCredits(s);
+  display.addCreditToNextFrame('inner pick');
+  releaseFrameCredits(s);
+  display.addCreditToNextFrame('outer pick');
+  releaseFrameCredits(s);
+  // A release with no hold changes nothing.
+  releaseFrameCredits(s);
+  display.addCreditToNextFrame('frame');
+  assert.deepEqual(frame, ['own:frame']);
+  assert.equal(display.addCreditToNextFrame, own);
 });
