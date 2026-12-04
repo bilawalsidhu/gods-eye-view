@@ -20,6 +20,12 @@ import {
   FLEET_ICON_PX,
   ROTOR_STILL_FRAME,
 } from './aircraftIcons.js';
+import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
+  clearSpotlight,
+  setSpotlight,
+} from './spotlight.js';
 
 /** A display delay that never changes (ms). */
 const fixedDelay = (ms) => ({ currentMs: ms, step: () => ms });
@@ -1197,4 +1203,126 @@ test('dynamic farScale and heightShrink getters live-update draw set spec and ic
   assert.equal(state._icons.item('a1').scaleByDistance.farValue, 1.1);
   assert.equal(state._icons.item('b1').scaleByDistance.farValue, 1.1);
   icons._disposeIcons();
+});
+
+test('aircraft spotlight highlight tints & lifts ONLY in spotlight mode, yields to tracked & emergency, and restores on clear', () => {
+  const viewer = {};
+  bindFakeDraw(viewer);
+  const BASE_COLOR = Object.freeze([1, 1, 1, 1]);
+  const EMERGENCY_COLOR = Object.freeze([1, 0.27, 0.27, 1]);
+  const records = new Map([
+    ['dal1', { klass: 'airliner', callsign: 'DAL100', onGround: false }],
+    ['ual1', { klass: 'airliner', callsign: 'UAL200', onGround: false }],
+    [
+      'dal_emg',
+      {
+        klass: 'airliner',
+        callsign: 'DAL770',
+        emergency: {
+          kind: 'general',
+          severity: 'emergency',
+          squawk: '7700',
+          source: 'squawk',
+        },
+        onGround: false,
+      },
+    ],
+  ]);
+  const state = {
+    _viewer: viewer,
+    _trackedIcao: null,
+    _pendingTrackingRestoreIcao: null,
+    _cockpitSubjectId: null,
+    now: () => WORLD_MS,
+    _positionHistory: new Map(),
+    _cockpitNearContacts: new Set(),
+    records: { data: records, missingPolls: new Map() },
+  };
+  const icons = createAircraftIcons({
+    state,
+    services: { focus: { focusPassIsNeeded: () => false } },
+    parts: {
+      rendering: {
+        _iconKind: (_id, klass) => klass,
+        _fleetBillboardColor: (id) =>
+          id === 'dal_emg' ? EMERGENCY_COLOR : BASE_COLOR,
+        _fleetBillboardScale: () => 1,
+      },
+    },
+    layerId: 'flights',
+    displayDelay: fixedDelay(0),
+    courseMaxDps: 3,
+    cockpitContactSizePx: 8,
+  });
+  try {
+    icons._createIcons(viewer);
+    const here = fromDegrees(-73.78, 40.64, 10_000);
+    for (const id of records.keys()) {
+      state._icons.put(
+        {
+          id,
+          pos: here,
+          motion: { kind: 'hold', courseDeg: 0 },
+          size: [20, 20],
+        },
+        { expiresAt: Infinity },
+      );
+      icons._applyIconPresentation(id);
+    }
+
+    // 1. Spotlight mode highlights matched non-tracked non-emergency aircraft.
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(1000);
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    assert.equal(state._icons.item('dal1').scale, SPOTLIGHT_MATCH_SCALE_FACTOR);
+    assert.deepEqual(state._icons.item('ual1').color, BASE_COLOR);
+    assert.equal(state._icons.item('ual1').scale, 1);
+    // Emergency keeps red priority over spotlight mint.
+    assert.deepEqual(state._icons.item('dal_emg').color, EMERGENCY_COLOR);
+    assert.equal(state._icons.item('dal_emg').scale, 1);
+
+    // 2. Tracked aircraft yields immediately to normal/tracked styling.
+    state._trackedIcao = 'dal1';
+    icons._applyIconPresentation('dal1');
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+    // Untracking restores spotlight mint while spotlight is active.
+    state._trackedIcao = null;
+    icons._applyIconPresentation('dal1');
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    assert.equal(state._icons.item('dal1').scale, SPOTLIGHT_MATCH_SCALE_FACTOR);
+
+    // 3. Isolate mode does NOT apply spotlight mint tint or scale lift.
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(2000);
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+
+    // 4. Re-entering spotlight then clearing cleanly restores base color & scale.
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      spec: { operator: 'Delta' },
+      label: 'Delta flights',
+    });
+    icons._syncSpotlightHidden(3000);
+    assert.deepEqual(state._icons.item('dal1').color, SPOTLIGHT_MATCH_RGBA);
+    clearSpotlight();
+    icons._syncSpotlightHidden(4000);
+    assert.deepEqual(state._icons.item('dal1').color, BASE_COLOR);
+    assert.equal(state._icons.item('dal1').scale, 1);
+  } finally {
+    clearSpotlight();
+    icons._disposeIcons();
+  }
 });
