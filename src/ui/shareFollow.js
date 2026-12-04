@@ -6,7 +6,7 @@ import {
   framePoint,
   frameVector,
   inverseFramePoint,
-  inverseFrameVector,
+  anglesAt,
   isIdentity,
   offsetFromHeadingPitchRange,
 } from '../geo/frames.js';
@@ -94,32 +94,6 @@ function lookingAtOrigin(frame, offset) {
   };
 }
 
-/**
- * The heading, pitch and roll that turn the east-north-up frame at
- * `position` onto `direction` and `up`, exactly: straight down included,
- * where a renderer reading angles off a direction rounds the roll away.
- */
-function anglesAt(position, direction, up) {
-  const enu = eastNorthUp(position);
-  const d = inverseFrameVector(enu, direction);
-  const u = inverseFrameVector(enu, up);
-  // From both components: near straight down `asin` would lose precision.
-  const pitch = Math.atan2(d.z, Math.hypot(d.x, d.y));
-  // Straight up or down, any heading will do: the roll takes the rest.
-  const a = Math.abs(d.x) + Math.abs(d.y) > 0 ? Math.atan2(d.y, d.x) : 0;
-  const across = vec(-Math.sin(a), Math.cos(a), 0);
-  const lifted = vec(
-    Math.cos(a) * -Math.sin(pitch),
-    Math.sin(a) * -Math.sin(pitch),
-    Math.cos(pitch),
-  );
-  return {
-    heading: Math.PI / 2 - a,
-    pitch,
-    roll: Math.atan2(-dot(u, across), dot(u, lifted)),
-  };
-}
-
 /** Put the eye at a world pose, keeping the frame the camera is in. */
 function placeEye(camera, eye) {
   camera.setView({
@@ -169,12 +143,14 @@ function selectedVesselSubject(cameraPosition, vessel, nowMs) {
 }
 
 /**
- * The entity a share link made now names, as `{ kind, id, offset, lastKnown }`:
+ * The entity a share link made now names, as
+ * `{ kind, id, offset, lastKnown, followed? }` (`followed` for a vessel the
+ * camera follows):
  * the entity the camera follows, with the camera's offset from it and its
  * displayed position as of `nowMs`; else, while the camera follows nothing,
  * the selected vessel (`readSelectedVessel()`, the vessel layer's
- * `getSelectedFix()`). A selected vessel is not followed (the camera stays
- * where the user puts it), so its offset is the one that derives the camera
+ * `getSelectedFix()`). A vessel selected but not followed leaves the camera
+ * where the user puts it, so its offset is the one that derives the camera
  * where it is now. Null when there is nothing a share link can name.
  */
 export function readShareFollowSubject({
@@ -209,6 +185,8 @@ export function readShareFollowSubject({
       alt: fix.height,
       observedAtMs: nowMs,
     },
+    // A vessel's view says it is followed; any other kind always is.
+    ...(kind === 'vessel' && { followed: true }),
   };
 }
 

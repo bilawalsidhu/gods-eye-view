@@ -30,9 +30,8 @@ import {
   normalizeAllocationStrategy,
 } from '../data/detectionPolicy.js';
 import { clampScopeFeatherPct } from '../scopeMaskPolicy.js';
-import { VIEW_STYLES } from '../view/index.js';
+import { RETIRED_STYLES, VIEW_STYLES } from '../view/index.js';
 import { isWorldTime } from '../time/worldClock.js';
-import { RETIRED_STYLES } from '../visualStylePolicy.js';
 import {
   GLOBAL_POST_DEFAULTS,
   STYLE_PRESET_DEFAULTS,
@@ -41,6 +40,7 @@ import {
 import {
   SHARE_VIEW_ENTITY_KINDS,
   SHARE_VIEW_FOLLOW_OFFSET_DEFAULT,
+  SHARE_VIEW_FOLLOW_RANGE_MAX_M,
   followCameraFor,
 } from './follow.js';
 import {
@@ -58,6 +58,7 @@ import {
   unzigzag,
   zigzag,
 } from './wire.js';
+import { clamp } from '../geo/vector.js';
 
 export {
   SHARE_VIEW_ENTITY_KINDS,
@@ -80,7 +81,6 @@ export const SHARE_VIEW_EPOCH_S = Date.UTC(2026, 0, 1) / 1000;
 /** Coordinates are stored as integer multiples of this many degrees (≈11 m). */
 const COORDINATE_SCALE = 1e4;
 const MAX_ALTITUDE_M = 1e9;
-const MAX_FOLLOW_RANGE_M = 1e8;
 const MAX_UNSIGNED_SETTING = 1e6;
 /** Terminus pin range; mirrors SCOPE_TERMINUS_MIN/MAX_PCT in scopeMask.js. */
 const SCOPE_TERMINUS_MIN_PCT = 94;
@@ -123,6 +123,7 @@ export const SHARE_VIEW_ENUMS = Object.freeze({
 });
 
 const ENTITY_BY_KIND = new Map(SHARE_VIEW_ENTITY_KINDS.map((e) => [e.kind, e]));
+const VESSEL_KIND = 'vessel';
 const ENTITY_BY_CODE = new Map(SHARE_VIEW_ENTITY_KINDS.map((e) => [e.code, e]));
 
 /**
@@ -130,6 +131,11 @@ const ENTITY_BY_CODE = new Map(SHARE_VIEW_ENTITY_KINDS.map((e) => [e.code, e]));
  * frozen meaning of an omitted entry (the layout a fresh session shows today),
  * not a live default: if the app's default moves, this table does not.
  * `token` is the panel's letter in the long form's `ui` parameter.
+ * The retired CCTV, Recent Imagery, Street Level, Radio and Space Missions
+ * codes remain reserved. Older links decode and restoration skips their state.
+ * Numbers 0 and 1 (`c`, `l`) named the command dock's Visual Presets and
+ * Location trays, which no layout shows any more: links that carry them still
+ * decode, and the app has no panel to apply them to.
  */
 export const SHARE_VIEW_PANELS = freezeAll([
   {
@@ -268,6 +274,16 @@ export const SHARE_VIEW_FLAGS = freezeAll([
  * written explicitly.
  */
 export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
+  'air-quality': Object.freeze({ view: 'aqi' }),
+  'ais-live-vessels': Object.freeze({
+    tankers: true,
+    cargo: true,
+    passenger: true,
+    fishing: true,
+    service: true,
+    leisure: true,
+    other: true,
+  }),
   'local-firms': Object.freeze({ minFrp: 0, confidence: 'all' }),
   traffic: Object.freeze({ roadMode: null, lines: false, dots: true }),
   'weather-lightning': Object.freeze({ opacity: 'strong' }),
@@ -288,6 +304,15 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     models3dMode: 'proximity',
     selectedFlightsTrackingId: null,
     selectedMilitaryTrackingId: null,
+    airliners: true,
+    regional: true,
+    bizjets: true,
+    light: true,
+    helicopters: true,
+    ground: true,
+    other: true,
+    airlines: '',
+    types: '',
   }),
   satellites: Object.freeze({
     catalog: 'core',
@@ -316,7 +341,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     pano: 'all',
     sinceDays: 0,
   }),
-  radio: Object.freeze({ filter: 'all', volume: 0.8 }),
+  radio: Object.freeze({ filter: 'all', volume: 0.8, source: 'internet' }),
   rail: Object.freeze({
     transit: true,
     local: true,
@@ -428,6 +453,9 @@ export const SHARE_VIEW_THING_FIELDS = Object.freeze({
   ageS: 11, // sint, seconds the fix predates the created-at time (field 8)
   observedAt: 12, // epoch, when the fix was taken; only without a created-at
   vesselUuid: 13, // LEN, 16 bytes: a vessel id that is a UUID
+  // uint 1: the camera follows the vessel. Absent (every link before it):
+  // the vessel is selected, not followed. Other kinds are always followed.
+  followed: 14,
 });
 
 /**
@@ -500,7 +528,6 @@ const finite = (value) =>
     : typeof value === 'string' &&
       value.trim() !== '' &&
       Number.isFinite(Number(value));
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 // `+ 0` turns -0 into 0, which is what the decoder produces.
 function intOr(value, fallback, min, max) {
@@ -614,9 +641,10 @@ export const SHARE_VIEW_STYLE_DEFAULTS = Object.freeze(
           hudVisible: preset.hudVisible ?? g.hudVisible,
           detectionMode: detection.enabled ? detection.profile : 'OFF',
           detectionDensity: detection.densityPct,
-          detectionAllocation: normalizeAllocationStrategy(
-            g.detectionAllocation,
-          ),
+          // Frozen historical style default: compact share links authored
+          // before the first-run default moved to WEIGHTED omitted `da`
+          // expecting ELASTIC.
+          detectionAllocation: 'ELASTIC',
           detectionFadePct: g.detectionFadePct,
           detectionOutsideOpacityPct: g.detectionOutsideOpacityPct,
           // Leaving Normal switches the ring off (VisualSettings.setStyle).
@@ -653,7 +681,7 @@ function normalizeFollowOffset(offset) {
   const d = SHARE_VIEW_FOLLOW_OFFSET_DEFAULT;
   const source = offset && typeof offset === 'object' ? offset : {};
   return {
-    range: intOr(source.range, d.range, 1, MAX_FOLLOW_RANGE_M),
+    range: intOr(source.range, d.range, 1, SHARE_VIEW_FOLLOW_RANGE_MAX_M),
     heading: wrapAngle(source.heading, d.heading),
     pitch: intOr(source.pitch, d.pitch, -90, 90),
   };
@@ -670,12 +698,21 @@ function normalizeLastKnown(fix) {
   };
 }
 
-function thingView(kind, id, offset = null, lastKnown = null) {
+function thingView(
+  kind,
+  id,
+  offset = null,
+  lastKnown = null,
+  followed = false,
+) {
   return {
     kind: 'thing',
     entity: { kind, id },
     offset: normalizeFollowOffset(offset),
     lastKnown: normalizeLastKnown(lastKnown),
+    // A vessel is only selected unless the view says it is followed; every
+    // other kind a view names is followed.
+    ...(kind === VESSEL_KIND && followed === true && { followed: true }),
   };
 }
 
@@ -684,7 +721,13 @@ function normalizeView(view) {
   const entry = ENTITY_BY_KIND.get(view.entity?.kind);
   const id = entry ? normalizeEntityId(entry, view.entity?.id) : null;
   if (!id) return { kind: 'place' };
-  return thingView(entry.kind, id, view.offset, view.lastKnown);
+  return thingView(
+    entry.kind,
+    id,
+    view.offset,
+    view.lastKnown,
+    view.followed === true,
+  );
 }
 
 /** The camera fields of `state`, at the format's precision. */
@@ -1013,8 +1056,10 @@ function encodeThing(writer, view, state) {
     } else if (observed !== null)
       thing.sintField(f.observedAt, epochSeconds(observed));
   }
-  // Fields go in ascending order, so the UUID id (field 13) comes last.
+  // Fields go in ascending order, so the UUID id (field 13) comes after the
+  // rest, and a vessel's follow (field 14) after it.
   if (uuid) thing.bytesField(f.vesselUuid, uuidBytes(view.entity.id));
+  if (view.followed === true) thing.uintField(f.followed, 1);
   writer.bytesField(fieldNumber('thing'), thing.finish());
 }
 
@@ -1366,6 +1411,8 @@ function decodeThing(reader, createdAtS, unknown) {
     : null;
   const present = SHARE_VIEW_ENTITY_KINDS.filter((e) => fields.has(e.code));
   const uuid = fields.get(F.vesselUuid);
+  // Any value but 1 is read as absent: the vessel is selected.
+  const followed = fields.get(F.followed)?.varint === 1;
   if (present.length + (uuid ? 1 : 0) > 1)
     throw new ShareWireError('duplicate-field', 'thing entity id');
   if (uuid) {
@@ -1374,7 +1421,13 @@ function decodeThing(reader, createdAtS, unknown) {
       throw new ShareWireError('bad-length', 'thing vessel id');
     return {
       camera,
-      view: thingView(VESSEL_ENTRY.kind, uuidText(bytes), offset, lastKnown),
+      view: thingView(
+        VESSEL_ENTRY.kind,
+        uuidText(bytes),
+        offset,
+        lastKnown,
+        followed,
+      ),
     };
   }
   const entry = present[0];
@@ -1388,7 +1441,10 @@ function decodeThing(reader, createdAtS, unknown) {
   }
   const id = decodeEntityId(entry, fields.get(entry.code));
   if (!id) return { camera, fallback: 'invalid-entity-id' };
-  return { camera, view: thingView(entry.kind, id, offset, lastKnown) };
+  return {
+    camera,
+    view: thingView(entry.kind, id, offset, lastKnown, followed),
+  };
 }
 
 /**

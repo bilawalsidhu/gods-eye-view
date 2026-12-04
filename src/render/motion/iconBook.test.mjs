@@ -126,3 +126,122 @@ test('the book shows and hides its draw set, and keeps the order icons came in',
   assert.deepEqual(book.ids(), ['x', 'y']);
   assert.equal(book.size, 2);
 });
+
+test('a position is written into a given vector, and the kept id list lasts until ids come or go', () => {
+  const book = createIconBook();
+  book.put(mover());
+  book.put(mover({ id: 'b', motion: undefined }));
+  const out = { x: 0, y: 0, z: 0 };
+  const t = T0 + 4_000;
+  assert.equal(book.position('a', t, out), out);
+  assert.deepEqual({ ...out }, iconPosition(mover(), t));
+  assert.deepEqual(book.position('a', t), iconPosition(mover(), t));
+  assert.equal(book.position('missing', t, out), null);
+
+  // Without motion segments the icon reads where its item puts it.
+  const still = createIconBook(null, { capabilities: new Set() });
+  still.put(mover());
+  assert.deepEqual(
+    { ...still.position('a', t, out) },
+    { x: A.x, y: A.y, z: A.z },
+  );
+
+  const list = book.idList();
+  assert.deepEqual(list, ['a', 'b']);
+  assert.equal(book.idList(), list, 'kept while no id comes or goes');
+  book.put(mover({ motion: undefined })); // a restyle: same ids
+  book.putMany([mover({ id: 'b' })]);
+  assert.equal(book.idList(), list);
+  book.put(mover({ id: 'c' }));
+  const grown = book.idList();
+  assert.notEqual(grown, list);
+  assert.deepEqual(grown, ['a', 'b', 'c']);
+  book.putMany([mover({ id: 'd' })]);
+  assert.deepEqual(book.idList(), ['a', 'b', 'c', 'd']);
+  const before = book.idList();
+  book.remove('b');
+  assert.notEqual(book.idList(), before);
+  assert.deepEqual(book.idList(), ['a', 'c', 'd']);
+  // ids() still hands each caller a copy of its own.
+  assert.notEqual(book.ids(), book.ids());
+});
+
+test('a batch writes what it puts to the set once, as last put, and reads it at once', () => {
+  const set = recordingSet();
+  const book = createIconBook(set);
+  book.put(mover({ id: 'gone' }));
+  set.calls.length = 0;
+  const result = book.batch(() => {
+    book.put(mover({ id: 'a' }), { expiresAt: T0 + 5_000 });
+    book.put(mover({ id: 'b' }), { expiresAt: T0 + 9_000 });
+    book.batch(() => book.put(mover({ id: 'a', scale: 2 })));
+    book.putMany([mover({ id: 'c' })]);
+    assert.deepEqual(set.calls, [], 'nothing written yet');
+    assert.equal(book.item('a').scale, 2, 'read as put');
+    assert.equal(book.expiresAt('b'), T0 + 9_000);
+    // A removal writes what was put before it first, so the set changes in
+    // the order it would have unbatched.
+    book.put(mover({ id: 'gone', scale: 3 }));
+    book.remove('gone');
+    assert.deepEqual(set.calls, [
+      ['upsert', ['a', 'b', 'c']],
+      ['remove', ['gone']],
+    ]);
+    book.put(mover({ id: 'f' }));
+    return 'done';
+  });
+  assert.equal(result, 'done');
+  assert.deepEqual(set.calls.at(-1), ['upsert', ['f']]);
+  assert.deepEqual(book.due(T0 + 6_000), ['a']);
+  // A batch that throws still writes what it put.
+  set.calls.length = 0;
+  assert.throws(() =>
+    book.batch(() => {
+      book.put(mover({ id: 'd' }));
+      throw new Error('stop');
+    }),
+  );
+  assert.deepEqual(set.calls, [['upsert', ['d']]]);
+  book.put(mover({ id: 'e' }));
+  assert.deepEqual(
+    set.calls.at(-1),
+    ['upsert', ['e']],
+    'written at once again',
+  );
+});
+
+test('a batch the set refuses whole is written item by item: only the refused are lost', () => {
+  const calls = [];
+  const set = {
+    id: 'set:refusing',
+    show: true,
+    upsert(items) {
+      if (items.some((item) => item.id === 'bad'))
+        throw new Error('refused bad');
+      calls.push(items.map((item) => item.id));
+    },
+    remove() {},
+    dispose() {},
+  };
+  const book = createIconBook(set);
+  assert.throws(
+    () =>
+      book.batch(() => {
+        for (const id of ['a', 'bad', 'b']) book.put(mover({ id }));
+      }),
+    /refused bad/,
+  );
+  assert.deepEqual(calls, [['a'], ['b']]);
+  // When the batch's own code throws, its error goes on, not the set's.
+  calls.length = 0;
+  assert.throws(
+    () =>
+      book.batch(() => {
+        book.put(mover({ id: 'bad' }));
+        book.put(mover({ id: 'c' }));
+        throw new Error('own');
+      }),
+    /own/,
+  );
+  assert.deepEqual(calls, [['c']]);
+});

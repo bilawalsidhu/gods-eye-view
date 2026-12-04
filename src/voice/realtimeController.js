@@ -17,7 +17,10 @@ import {
   pointerTurnEvent,
 } from './pointerContext.js';
 
-import { shouldPauseRadioForVoice } from './realtimeProtocol.js';
+import {
+  shouldPauseRadioForVoice,
+  shouldReleaseRadioForVoice,
+} from './realtimeProtocol.js';
 import { missingVoiceKeyText, postDebugLog } from './realtimeDiagnostics.js';
 
 export {
@@ -28,7 +31,7 @@ export {
 } from './realtimePreferences.js';
 export {
   shouldPauseRadioForVoice,
-  shouldStopVoiceAfterRadioTool,
+  shouldReleaseRadioForVoice,
   startPreparedRadioAfterPlaybackReady,
   silenceRadioForVoice,
 } from './realtimeProtocol.js';
@@ -128,6 +131,19 @@ export class GevRealtimeController extends RealtimeFacade {
         setStatus: (...args) => this.setStatus(...args),
         queueResponseCreate: (...args) => this.queueResponseCreate(...args),
         debugLog: (...args) => this.debugLog(...args),
+        mayReleaseRadio: () =>
+          this.isActive() &&
+          !this.userTurnPending &&
+          !this._turns.assistantAudioPlaying &&
+          this._turns.activeToolAbortControllers.size === 0 &&
+          !this._turns.responseCreatePending &&
+          !this._turns.pendingResponseInstructions &&
+          shouldReleaseRadioForVoice({
+            status: this.status,
+            speaker: this._input.speaker,
+            pushToTalkKeyHeld: this.pushToTalkKeyHeld,
+            responseActive: this.responseActive,
+          }),
       },
     });
     this._cost = new RealtimeCost({
@@ -150,6 +166,7 @@ export class GevRealtimeController extends RealtimeFacade {
         setStatus: (...args) => this.setStatus(...args),
         start: (...args) => this.start(...args),
         pauseRadioForVoice: (...args) => this.pauseRadioForVoice(...args),
+        releaseRadioForVoice: () => this._radio.releaseRadioForVoice(),
         bargeIn: () => this._turns.bargeIn(),
         holdPointer: () => this.pointer?.hold('keydown'),
         releasePointerHold: () => this.pointer?.releaseHold(),
@@ -188,6 +205,7 @@ export class GevRealtimeController extends RealtimeFacade {
           this.isRadioHandoffReserved(...args),
         isSessionEnding: (...args) => this.isSessionEnding(...args),
         pauseRadioForVoice: (...args) => this.pauseRadioForVoice(...args),
+        releaseRadioForVoice: () => this._radio.releaseRadioForVoice(),
         recordUsage: (...args) => this.recordUsage(...args),
         recordTranscriptionUsage: (...args) =>
           this.recordTranscriptionUsage(...args),
@@ -327,7 +345,7 @@ export class GevRealtimeController extends RealtimeFacade {
 
   // Fatal error path: tear the session down (stop tracks, close pc/dc, kill the
   // mic) BEFORE flipping the UI to ERROR, so we never sit in an ERROR state with
-  // a live hot mic behind it (H8). stop() itself bumps the epoch and clears the
+  // a live hot mic behind it. stop() itself bumps the epoch and clears the
   // grace timer; preserveStatus lets reportError own the final 'error' status.
   fatalError(source, error = null, extra = {}) {
     this.stop({ preserveStatus: true });
@@ -335,25 +353,21 @@ export class GevRealtimeController extends RealtimeFacade {
   }
 
   stop(options = {}) {
-    const {
-      removeUi = false,
-      preserveStatus = false,
-      preserveRadioPlayback = false,
-    } = options;
+    const { removeUi = false, preserveStatus = false } = options;
     // Bump the epoch so any start() awaiting a token/getUserMedia/SDP bails and
     // releases its own resources instead of promoting them onto a stopped
-    // controller (H7).
+    // controller.
     this._connection.invalidate();
     if (removeUi)
       this.lifetimeSignal?.removeEventListener('abort', this.lifetimeAbort);
     this.cancelPushToTalkHold();
     this._radio.invalidateHandoff();
     this._turns.abortTools();
-    this._radio.stopHandoff({ preserveRadioPlayback });
+    this._radio.stopHandoff();
     this.clearDisconnectGrace();
     // Guard against the dc.close() below re-entering our own error handlers while
     // we're intentionally tearing down (the close/error listeners bail on this
-    // flag) — H8.
+    // flag).
     this._connection.beginTeardown();
     this.debugLog('session.stop', {
       removeUi,
@@ -467,6 +481,8 @@ export class GevRealtimeController extends RealtimeFacade {
       })
     ) {
       this.pauseRadioForVoice();
+    } else {
+      this._radio.releaseRadioForVoice();
     }
   }
 

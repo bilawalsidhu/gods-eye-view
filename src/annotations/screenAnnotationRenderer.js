@@ -16,6 +16,7 @@ import {
   canvasOf as sceneCanvasOf,
   findCamera,
   findFrame,
+  findGlobe,
   findQuery,
 } from '../render/rendererOf.js';
 
@@ -25,7 +26,7 @@ function outlineUnavailableLabel(label) {
 }
 
 /**
- * Screen-space annotation renderer (Direction B — the "whiteboard" aesthetic).
+ * Screen-space annotation renderer.
  *
  * Same world-anchored data model as the world-space renderer, but drawn as an
  * SVG overlay that is RE-PROJECTED every frame from the world coordinates via
@@ -34,8 +35,8 @@ function outlineUnavailableLabel(label) {
  *   - World-anchored, so marks PERSIST and track as the camera moves/orbits
  *     (unlike a frame-bound pixel overlay that has to clear on camera motion).
  *   - SVG-rendered, so we get the hand-drawn explainer look — sketchy strokes,
- *     pulsing rings, draw-on outlines, arrows, and glassy callout cards with
- *     leader lines — that native Cesium primitives can't express as nicely.
+ *     pulsing rings, draw-on arrows, and glassy callout cards with leader
+ *     lines — that native Cesium primitives can't express as nicely.
  *
  * Marks behind the globe horizon are culled with an EllipsoidalOccluder, and
  * anything that projects off-screen / behind the camera is hidden.
@@ -106,11 +107,15 @@ export function createScreenAnnotationRenderer(
   const shown = () => store.board?.owner === owner;
   // Per-point ground height cache. Marks must sit on the real surface, not at
   // sea level — otherwise in elevated cities (Austin ~150 m) they project
-  // underground and parallax sinks them at oblique angles. Sampled once the
-  // tiles under the point load, then settled (stable, no per-frame jitter).
+  // underground and parallax sinks them at oblique angles. Coarse tiles round
+  // a summit off, so a pin placed as the camera flies in would sit far below
+  // it: a height found while the ground in view is loading is drawn but asked
+  // again each second, and one found over loaded ground is kept (stable, no
+  // per-frame jitter) until the ground next finishes loading, when it is
+  // asked once more, as the tiles under it may be finer now.
   const heightCache = new Map();
   const HEIGHT_CACHE_SOFT = 600; // target size; over this we evict keys not used this frame
-  const HEIGHT_CACHE_HARD = 8000; // absolute ceiling (one big ring + others) — never exceeded
+  const HEIGHT_CACHE_HARD = 8000; // absolute ceiling — never exceeded
   // Accepted surface-height range; samples outside it are treated as misses.
   const MIN_SURFACE_HEIGHT = -430;
   const MAX_SURFACE_HEIGHT = 9000;
@@ -124,11 +129,20 @@ export function createScreenAnnotationRenderer(
   const heightRefused = new Set(); // keys refused during this pass
   let heightBudget = HEIGHT_SAMPLE_BUDGET; // unreserved slots left this pass
   let projGen = 0; // bumped each projection frame; entries used this frame are "hot"
+  // Times the ground in view has finished loading; a kept height is asked
+  // again after the next. A viewer with no globe port cannot say: its
+  // heights are kept once found.
+  let surfaceLoads = 0;
+  let surfaceWasLoaded = true;
+  const surfaceLoaded = () =>
+    findGlobe(viewer)?.isSettled?.('surface') !== false;
+  // Whether `cached` holds a height kept over the ground loaded now.
+  const current = (cached) =>
+    cached?.settled === true && cached.loads === surfaceLoads;
   function trimHeightCache() {
     if (heightCache.size <= HEIGHT_CACHE_SOFT) return;
-    // Evict COLD keys first (not touched this frame), so a single large area/route
-    // — the screen renderer can project a ring up to ~4000 points — cannot churn its
-    // OWN active heights out of cache and force a clampToHeight every frame.
+    // Evict COLD keys first (not touched this frame), so the marks in view cannot
+    // churn their OWN active heights out of cache and force a clampToHeight every frame.
     for (const [k, v] of heightCache) {
       if (heightCache.size <= HEIGHT_CACHE_SOFT) break;
       if (v.gen !== projGen) heightCache.delete(k);
@@ -163,7 +177,7 @@ export function createScreenAnnotationRenderer(
   // the validated height once the tile loads, null until then.
   // `key` and `cached` are the caller's cache lookup for this coordinate.
   function groundHeight(lon, lat, key, cached) {
-    if (cached?.settled) {
+    if (current(cached)) {
       // Mark hot for this frame + bump to most-recently-used so heights for live
       // marks survive eviction while places we've navigated away from age out.
       cached.gen = projGen;
@@ -174,7 +188,7 @@ export function createScreenAnnotationRenderer(
     const now = Date.now();
     if (cached && now < cached.nextAttempt) {
       cached.gen = projGen;
-      return null;
+      return cached.h ?? null;
     }
     if (heightReserved.has(key)) {
       heightReserved.delete(key);
@@ -182,7 +196,8 @@ export function createScreenAnnotationRenderer(
       heightBudget--;
     } else {
       heightRefused.add(key);
-      return null;
+      if (cached) cached.gen = projGen;
+      return cached?.h ?? null;
     }
     try {
       const heights = heightsOf(viewer);
@@ -196,8 +211,17 @@ export function createScreenAnnotationRenderer(
             h > MIN_SURFACE_HEIGHT &&
             h < MAX_SURFACE_HEIGHT
           ) {
-            heightCache.set(key, { h, settled: true, gen: projGen });
-            trimHeightCache();
+            heightCache.set(
+              key,
+              surfaceLoaded()
+                ? { h, settled: true, loads: surfaceLoads, gen: projGen }
+                : {
+                    h,
+                    settled: false,
+                    gen: projGen,
+                    nextAttempt: now + HEIGHT_RETRY_MS,
+                  },
+            );
             return h;
           }
         }
@@ -205,13 +229,15 @@ export function createScreenAnnotationRenderer(
     } catch {
       /* tiles not ready */
     }
+    // A miss keeps the height found before, if any.
+    const h = cached?.h ?? null;
     heightCache.set(key, {
+      ...(h === null ? {} : { h }),
       settled: false,
       gen: projGen,
       nextAttempt: now + HEIGHT_RETRY_MS,
     });
-    trimHeightCache();
-    return null;
+    return h;
   }
 
   function add(anno) {
@@ -219,26 +245,7 @@ export function createScreenAnnotationRenderer(
     const group = { opacity: '0', display: '', entered: false };
     const parts = {};
 
-    if (anno.type === 'area' && anno.ring && anno.ring.length >= 3) {
-      // Synthesized (buffered/approximate) areas render DASHED + fainter, with no
-      // "draw-on" gesture, so they never masquerade as an authoritative boundary.
-      parts.poly = svgPart('path', {
-        class: anno.synthesized ? 'gev-anno-area' : 'gev-anno-area gev-draw',
-        fill: c,
-        'fill-rule': 'evenodd',
-        stroke: c,
-        'fill-opacity': anno.synthesized ? '0.08' : '0.14',
-        'stroke-width': '2.5',
-        ...(anno.synthesized ? { 'stroke-dasharray': '9 7' } : {}),
-        filter: 'url(#gev-sketch)',
-      });
-      parts.label = makeCallout(
-        anno.outlineUnavailable
-          ? outlineUnavailableLabel(anno.label)
-          : anno.label,
-        c,
-      );
-    } else if (anno.type === 'arrow' && anno.to) {
+    if (anno.type === 'arrow' && anno.to) {
       parts.path = svgPart('path', {
         class: 'gev-anno-arrow gev-draw',
         fill: 'none',
@@ -248,36 +255,6 @@ export function createScreenAnnotationRenderer(
         filter: 'url(#gev-sketch)',
       });
       ensureArrowMarker(arrowMarkers, anno.color || 'primary', c);
-      parts.label = makeCallout(
-        anno.outlineUnavailable
-          ? outlineUnavailableLabel(anno.label)
-          : anno.label,
-        c,
-      );
-    } else if (
-      anno.type === 'route' &&
-      Array.isArray(anno.path) &&
-      anno.path.length >= 2
-    ) {
-      // Multi-waypoint path: a drawn-on polyline with a dot at each waypoint.
-      parts.poly = svgPart('polyline', {
-        class: 'gev-anno-arrow gev-draw',
-        fill: 'none',
-        stroke: c,
-        'stroke-width': '3',
-        'marker-end': `url(#gev-arrow-${anno.color || 'primary'})`,
-        filter: 'url(#gev-sketch)',
-      });
-      ensureArrowMarker(arrowMarkers, anno.color || 'primary', c);
-      parts.dots = anno.path.map(() =>
-        svgPart('circle', {
-          class: 'gev-anno-dot',
-          fill: c,
-          stroke: '#06121c',
-          'stroke-width': '2',
-          r: '4',
-        }),
-      );
       parts.label = makeCallout(
         anno.outlineUnavailable
           ? outlineUnavailableLabel(anno.label)
@@ -408,18 +385,18 @@ export function createScreenAnnotationRenderer(
   }
 
   // The window position of a point at its surface height (0 m until that is
-  // sampled), or null when it is not in view. A point of an arrow, route or
-  // area (`connector`) is sampled even outside the view, so the part of the
-  // mark that is in view runs to the real height of the part that is not.
-  function project(lon, lat, allowOffscreen = false, connector = false) {
+  // sampled), or null when it is not in view. A point of an arrow (`connector`)
+  // is sampled even outside the view, so the visible end runs to the real
+  // height of the hidden one.
+  function project(lon, lat, connector = false) {
     if (!pose) return null;
     // Anchor at the real surface height (cached + validated), so marks sit on
-    // the ground/building instead of at sea level. The settle-once cache keeps
-    // it stable (no per-frame jitter that earlier broke nearby projections).
+    // the ground/building instead of at sea level. A kept height stays put
+    // between loads (no per-frame jitter that earlier broke nearby projections).
     const key = heightKey(lon, lat);
     const cached = heightCache.get(key);
     let sample = true;
-    if (!cached?.settled) {
+    if (!current(cached)) {
       // Unsettled: before sampling, cull only if the whole height range is hidden.
       const low = fromDegrees(lon, lat, MIN_SURFACE_HEIGHT);
       const high = fromDegrees(lon, lat, MAX_SURFACE_HEIGHT);
@@ -429,7 +406,9 @@ export function createScreenAnnotationRenderer(
       sample = connector || !rangeOutsideView(low, high);
       if (!sample && cached) cached.gen = projGen;
     }
-    const height = sample ? groundHeight(lon, lat, key, cached) : null;
+    const height = sample
+      ? groundHeight(lon, lat, key, cached)
+      : (cached?.h ?? null);
     const world = fromDegrees(lon, lat, height ?? 0);
     // Reject points behind the camera (they produce wrapped/extreme coords).
     if (behindEye(world)) return null;
@@ -442,11 +421,7 @@ export function createScreenAnnotationRenderer(
     const canvas = passCanvas;
     const w = canvas.clientWidth || canvas.width;
     const h = canvas.clientHeight || canvas.height;
-    if (
-      !allowOffscreen &&
-      (win.x < -w || win.x > 2 * w || win.y < -h || win.y > 2 * h)
-    )
-      return null;
+    if (win.x < -w || win.x > 2 * w || win.y < -h || win.y > 2 * h) return null;
     return { x: win.x, y: win.y };
   }
 
@@ -483,7 +458,7 @@ export function createScreenAnnotationRenderer(
   // Tracked-entity z-order: the tracked aircraft is a Cesium billboard in the
   // CANVAS, which sits BELOW this SVG overlay (z-90, HTML over canvas). So a screen mark
   // could hide it. After layout, any mark whose ACTUAL projected bounding box (rings,
-  // leader, polygon, route line, callout card — not just the anchor) INTERSECTS the
+  // leader, arrow, callout card — not just the anchor) INTERSECTS the
   // tracked subject's screen FOOTPRINT is faded. The complete card footprint comes
   // from the host's ACTUAL painted rectangle after final layout; the billboard extent
   // is unioned for aircraft/satellites that also own a native tracked graphic.
@@ -567,6 +542,9 @@ export function createScreenAnnotationRenderer(
     heightBudget = HEIGHT_SAMPLE_BUDGET - heightReserved.size;
     heightRefused.clear();
     projGen += 1; // new frame: entries touched below are "hot" and survive trimming
+    const loaded = surfaceLoaded();
+    if (loaded && !surfaceWasLoaded) surfaceLoads += 1;
+    surfaceWasLoaded = loaded;
     pose = findCamera(viewer)?.pose() ?? null;
     cullingPlanes = viewPlanes(pose);
     passQuery = findQuery(viewer);
@@ -597,52 +575,9 @@ export function createScreenAnnotationRenderer(
             : 1),
       );
 
-      if (anno.type === 'area' && parts.poly) {
-        const paths = [];
-        let cx = 0;
-        let cy = 0;
-        let n = 0;
-        const polygons = anno.polygons?.length ? anno.polygons : [[anno.ring]];
-        for (const polygon of polygons) {
-          const projectedRings = polygon.map((ring) =>
-            ring.map(([lon, lat]) =>
-              project(lon, lat, polygon.length > 1, true),
-            ),
-          );
-          // Keep the historical visible-outer projection, but never fill over
-          // an unprojectable hole or hide another independently visible part.
-          const outer = projectedRings[0].filter(Boolean);
-          const holes = projectedRings.slice(1);
-          if (
-            outer.length < 3 ||
-            (holes.length && projectedRings[0].some((p) => !p)) ||
-            holes.some((ring) => ring.length < 3 || ring.some((p) => !p))
-          )
-            continue;
-          for (const projected of [outer, ...holes]) {
-            paths.push(
-              `M ${projected.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L ')} Z`,
-            );
-          }
-          if (!n) {
-            for (const p of outer) {
-              cx += p.x;
-              cy += p.y;
-              n++;
-            }
-          }
-        }
-        if (paths.length) {
-          parts.poly.set.d = paths.join(' ');
-          group.display = '';
-          if (parts.label)
-            positionCallout(parts.label, cx / n, cy / n - 6, true);
-        } else {
-          group.display = 'none';
-        }
-      } else if (anno.type === 'arrow' && parts.path) {
-        const a = project(anno.anchor.lon, anno.anchor.lat, false, true);
-        const b = project(anno.to.lon, anno.to.lat, false, true);
+      if (anno.type === 'arrow' && parts.path) {
+        const a = project(anno.anchor.lon, anno.anchor.lat, true);
+        const b = project(anno.to.lon, anno.to.lat, true);
         if (a && b) {
           // gentle arc so the connector reads as a drawn gesture, not a ruler line
           const mx = (a.x + b.x) / 2;
@@ -663,38 +598,6 @@ export function createScreenAnnotationRenderer(
               my + (ctrlY - my) * 0.5 - 8,
               true,
             );
-        } else {
-          group.display = 'none';
-        }
-      } else if (anno.type === 'route' && parts.poly) {
-        const projected = anno.path.map((pt) =>
-          project(pt.lon, pt.lat, false, true),
-        );
-        const pts = [];
-        for (const p of projected) {
-          if (p) pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`);
-        }
-        if (pts.length >= 2) {
-          parts.poly.set.points = pts.join(' ');
-          // dots at each resolvable waypoint; hide the rest
-          parts.dots.forEach((dot, i) => {
-            const p = projected[i];
-            if (p) {
-              dot.set.cx = p.x.toFixed(1);
-              dot.set.cy = p.y.toFixed(1);
-              dot.display = '';
-            } else {
-              dot.display = 'none';
-            }
-          });
-          group.display = '';
-          // label at the middle waypoint
-          const mid =
-            projected.filter(Boolean)[
-              Math.floor(projected.filter(Boolean).length / 2)
-            ];
-          if (parts.label && mid)
-            positionCallout(parts.label, mid.x, mid.y - 12, true);
         } else {
           group.display = 'none';
         }
@@ -736,6 +639,9 @@ export function createScreenAnnotationRenderer(
     for (const key of heightQueue)
       if (!heightRefused.has(key)) heightQueue.delete(key);
     for (const key of heightRefused) heightQueue.add(key);
+    // Trimmed once every anchor in view has been marked hot this pass, so
+    // no anchor loses the height it was drawn at to one sampled before it.
+    trimHeightCache();
 
     // Keep clustered callouts readable.
     const placed = [];
@@ -983,9 +889,7 @@ function partViews(parts) {
       attrs: { ...part.attrs, ...part.set },
       display: part.display,
     });
-  if (parts.poly) element('poly', parts.poly);
   if (parts.path) element('path', parts.path);
-  parts.dots?.forEach((dot, index) => element(`dot-${index}`, dot));
   if (parts.ringOuter) element('ring-outer', parts.ringOuter);
   if (parts.ringInner) element('ring-inner', parts.ringInner);
   if (parts.dot) element('dot', parts.dot);

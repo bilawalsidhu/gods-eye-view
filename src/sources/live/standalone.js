@@ -13,10 +13,20 @@ import {
 import { normalizeVesselTrack, vesselSnapshot } from './vessels.js';
 import { parsePlanespottersPhoto } from '../../data/planespottersPhoto.js';
 import {
-  MMSI,
-  openVesselPhotosUrl,
-  parseOpenVesselPhoto,
-} from '../../data/openVesselPhoto.js';
+  categoryMembersUrl,
+  imageInfoUrl,
+  imoCategoryTitle,
+  parseCommonsVesselPhoto,
+  readCategoryMembers,
+  readImageInfo,
+  readWikidataEntity,
+  readWikidataSearch,
+  VESSEL_PROPERTIES,
+  vesselPhotoIds,
+  WIKIMEDIA_HEADERS,
+  wikidataEntityUrl,
+  wikidataSearchUrl,
+} from '../../data/commonsVesselPhoto.js';
 
 const defaultFetch = (...args) => globalThis.fetch(...args);
 const header = (response, name) => response.headers?.get?.(name);
@@ -48,31 +58,127 @@ async function planespottersPhoto(fetchImpl, hex, signal) {
 }
 
 /**
- * A vessel's Open Vessel Photos photo, read and host-checked. The API is
- * keyless and answers with `access-control-allow-origin: *`, so the browser
- * asks it straight. An MMSI it does not know answers 404: no photo.
+ * A vessel's photo from Wikimedia Commons, found through Wikidata, read and
+ * host-checked. The lookup stops at the first photo that passes the checks:
+ * 1. the image (P18) of the Wikidata item with the vessel's IMO (P458); when
+ *    that gives no photo, the image of the item with its MMSI (P587), unless
+ *    it is the same item. Items are found with a `haswbstatement` search;
+ * 2. a photo (a JPEG file) of the Commons category `IMO <imo>`, else of its
+ *    first subcategory (an IMO category holds one per name the ship has
+ *    carried);
+ * 3. a photo of each item's Commons category (P373), the same way.
+ * Each step asks each service at most once. Both services are keyless and
+ * answer cross-origin, so the browser asks them straight, without
+ * credentials. A refusal (HTTP 403 or 429) ends the lookup at once with that
+ * error; another failed step (an error status, an error answer, or an answer
+ * that is not JSON) does not stop the others, and when no step found a photo
+ * the first failure is thrown. Either way the lookup is asked again later
+ * instead of being taken as a final miss.
  * @param {Function} fetchImpl fetch.
- * @param {string} mmsi The vessel's nine-digit MMSI.
+ * @param {{imo?: string, mmsi?: string}} ids The vessel's seven-digit IMO
+ *   number and nine-digit MMSI; either may be missing.
  * @param {AbortSignal} [signal] Abort signal.
- * @returns {Promise<object>} A `parseOpenVesselPhoto` result.
+ * @returns {Promise<object>} A `parseCommonsVesselPhoto` result.
  */
-export async function fetchOpenVesselPhoto(fetchImpl, mmsi, signal) {
-  const id = String(mmsi || '');
-  if (!MMSI.test(id))
+export async function fetchCommonsVesselPhoto(fetchImpl, ids, signal) {
+  const { imo, mmsi } = vesselPhotoIds(ids);
+  if (!imo && !mmsi)
     throw new LiveSourceError('unsupported', 'Enrichment unavailable');
-  const timeout = AbortSignal.timeout(PHOTO_TIMEOUT_MS);
-  const { response, payload } = await readResponse(
-    fetchImpl,
-    openVesselPhotosUrl(id),
-    {
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      credentials: 'omit',
-    },
-    'Open Vessel Photos',
-  );
-  if (response.status === 404) return parseOpenVesselPhoto(null);
-  if (!response.ok) throw httpError(response, 'Open Vessel Photos');
-  return parseOpenVesselPhoto(payload, id);
+  let failure = null;
+  /** One answer's payload, or null when the request failed. */
+  async function read(url, source) {
+    const timeout = AbortSignal.timeout(PHOTO_TIMEOUT_MS);
+    let response, payload;
+    try {
+      ({ response, payload } = await readResponse(
+        fetchImpl,
+        url,
+        {
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          credentials: 'omit',
+          headers: { ...WIKIMEDIA_HEADERS },
+        },
+        source,
+      ));
+    } catch (error) {
+      signal?.throwIfAborted();
+      failure ??= error;
+      return null;
+    }
+    // Refused: asking anything more now would only be refused too.
+    if (response.status === 403 || response.status === 429)
+      throw httpError(response, source);
+    if (
+      !response.ok ||
+      !payload ||
+      typeof payload !== 'object' ||
+      payload.error
+    ) {
+      failure ??= response.ok
+        ? new LiveSourceError('unavailable', `${source} error`, { source })
+        : httpError(response, source);
+      return null;
+    }
+    return payload;
+  }
+  /** The first of `titles` that is a photo. */
+  async function photoOf(titles) {
+    if (!titles.length) return null;
+    const payload = await read(imageInfoUrl(titles), 'Wikimedia Commons');
+    const photo = readImageInfo(payload, titles);
+    return photo.found ? photo : null;
+  }
+  /** A photo among a category's files, else among its first subcategory's. */
+  async function categoryPhoto(category) {
+    const { files, subcategories } = readCategoryMembers(
+      await read(categoryMembersUrl(category), 'Wikimedia Commons'),
+    );
+    const photo = await photoOf(files);
+    if (photo || !subcategories.length) return photo;
+    const members = readCategoryMembers(
+      await read(categoryMembersUrl(subcategories[0]), 'Wikimedia Commons'),
+    );
+    return photoOf(members.files);
+  }
+  /** The first Wikidata item whose `property` statement is `value`. */
+  async function itemWith(property, value) {
+    return readWikidataSearch(
+      await read(wikidataSearchUrl(property, value), 'Wikidata'),
+    );
+  }
+
+  /** The item's image and Commons category, and the photo its image is. */
+  async function itemPhoto(item) {
+    const { image, category } = readWikidataEntity(
+      await read(wikidataEntityUrl(item), 'Wikidata'),
+      item,
+    );
+    return { photo: image ? await photoOf([image]) : null, category };
+  }
+
+  const categories = imo ? [imoCategoryTitle(imo)] : [];
+  const imoItem = imo ? await itemWith(VESSEL_PROPERTIES.imo, imo) : null;
+  let photo = null;
+  if (imoItem) {
+    const found = await itemPhoto(imoItem);
+    photo = found.photo;
+    if (found.category) categories.push(found.category);
+  }
+  if (!photo && mmsi) {
+    const mmsiItem = await itemWith(VESSEL_PROPERTIES.mmsi, mmsi);
+    if (mmsiItem && mmsiItem !== imoItem) {
+      const found = await itemPhoto(mmsiItem);
+      photo = found.photo;
+      if (found.category) categories.push(found.category);
+    }
+  }
+  for (const title of new Set(categories)) {
+    if (photo) break;
+    photo = await categoryPhoto(title);
+  }
+  if (photo) return parseCommonsVesselPhoto(photo);
+  if (failure) throw failure;
+  return parseCommonsVesselPhoto(null);
 }
 
 function openSkyError(response) {
@@ -273,7 +379,11 @@ export function createVesselSource({
     async getEnrichment(query, { signal } = {}) {
       if (query.kind !== 'photo')
         throw new LiveSourceError('unsupported', 'Enrichment unavailable');
-      return fetchOpenVesselPhoto(fetchImpl, query.id, signal);
+      return fetchCommonsVesselPhoto(
+        fetchImpl,
+        { imo: query.imo, mmsi: query.mmsi ?? query.id },
+        signal,
+      );
     },
     async getTrack(reference, { signal } = {}) {
       const { response, payload } = await readResponse(

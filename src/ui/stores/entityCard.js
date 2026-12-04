@@ -1,17 +1,67 @@
+import { sentenceCase } from '../../data/sentenceCase.js';
 import { defineStore } from 'pinia';
-import { markRaw, ref, shallowRef } from 'vue';
-import { sourceLabel } from '../layerNames.js';
+import { VIEW_BAND_BOUNDS_M } from '../../data/viewBands.js';
+import { computed, markRaw, ref, shallowRef, triggerRef } from 'vue';
+import { layerFeedState } from '../../data/feedState.js';
+import { EARTH_RADIUS_KM, greatCircleKm } from '../../geoDistance.js';
+import { isAircraftLayer } from '../../data/aircraftLayerIds.js';
+import {
+  createInspectorIndexCache,
+  expandInspectorBounds,
+  inspectorFootprintSpan,
+  inspectorGroundDistance,
+  inspectorPointBounds,
+  inspectorPointRecord,
+  inspectorViewScale,
+  inspectorViewTier,
+} from '../inspectorSpatialIndex.js';
+import {
+  aircraftOverheadTest,
+  isOverheadAircraftLayer,
+} from '../inspectorOverhead.js';
+import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
+import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
+import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
   alertsNear,
   describeEntity,
+  entityKind,
+  formatFact,
   layerBreakdown,
-  nearbyByKind,
+  nearbyForLayer,
+  layerRecordsNear,
   nearbyEntities,
+  readInspectorSnapshot,
   layerMatches,
   searchEntities,
-  viewSummary,
+  viewSummaryForLayer,
 } from '../../data/entityContext.js';
-import { formatDate, formatNumber, t } from '../../i18n/index.js';
+import { formatDate, formatNumber, getLocale, t } from '../../i18n/index.js';
+import {
+  BASES_LAYER,
+  describePlace,
+  PLACE_LAYER,
+  placeIdentity,
+  placeKey,
+} from '../placeCard.js';
+
+const LOCAL_SCOPE_LAYERS = new Set([
+  'earthquakes',
+  'weather-cyclones',
+  'local-firms',
+  'fire-perimeters',
+  'air-quality',
+  'bikeshare',
+  'transit',
+  'rail',
+  'traffic',
+  'wildlife-sightings',
+  'shipwrecks',
+  'bhote-koshi-2026',
+  'bhote-koshi-locator',
+  'osm-places',
+]);
+export const supportsLocalScopes = (id) => LOCAL_SCOPE_LAYERS.has(id);
 
 const FACT_DATE = Object.freeze({
   day: 'numeric',
@@ -46,7 +96,8 @@ export function sayWords(words, fallback = '') {
           ? sayWords(value)
           : value;
   if (words.context) values.context = words.context;
-  return t(words.text, values);
+  const said = t(words.text, values);
+  return words.sentence ? sentenceCase(said) : said;
 }
 
 /** A fact's or insight's value in the active language. */
@@ -75,8 +126,80 @@ export function factFigure(fact) {
   return { number: factValue(fact), unit: '' };
 }
 
+/** Minimum wait before refreshing cached moving rows in the in-view answer. */
+export const MOVING_REFRESH_MS = 10_000;
+/** How often a visible Inspector refreshes. */
+export const INSPECTOR_PULSE_MS = 4_000;
+// Allow time for the next Inspector pulse to observe an expired Nearby read.
+const NEARBY_MOVING_MAX_MS = MOVING_REFRESH_MS - INSPECTOR_PULSE_MS;
+/** The longest a moving layer's in-view rows wait to be read again. */
+export const MOVING_REFRESH_MAX_MS = 60_000;
+/**
+ * The most of the main thread reading a moving layer again may take: the
+ * wait between its reads is at least its last read's cost divided by this.
+ */
+const MOVING_REFRESH_COST_SHARE = 0.01;
+/**
+ * A layer whose last read took longer than this (a frame) is not read again
+ * for each step of a camera that is still moving; see readLayers.
+ */
+const COSTLY_READ_MS = 16;
+
+/** Camera height at which the Inspector switches to its globe layout. */
+// The Globe band of the shared zoom ladder (data/viewBands.js).
+const GLOBE_HEIGHT_M = VIEW_BAND_BOUNDS_M[0];
+/** Whether a view is the globe view, where "in view" is what the camera's height can see. */
+export const isGlobeView = (where) =>
+  Boolean(where?.center) && (where.heightM ?? 0) >= GLOBE_HEIGHT_M;
+/**
+ * How the Inspector reads a view: `noGround` for a view with only sky in it,
+ * `hemisphere` when what the camera's height can see stands in for the view.
+ */
+export function inspectorScope(where) {
+  const rect = where.rect;
+  // Whole-world bounds stand in when too few viewport corners hit Earth.
+  const wholeGround =
+    rect?.west === -180 &&
+    rect.east === 180 &&
+    rect.south === -90 &&
+    rect.north === 90;
+  return {
+    noGround: where.groundFootprint === false,
+    hemisphere: isGlobeView(where) || wholeGround,
+  };
+}
+
+/** Aircraft overhead need a ground footprint smaller than a hemisphere. */
+export const aircraftOverheadView = (where) =>
+  Boolean(where) &&
+  where.groundFootprint !== false &&
+  !inspectorScope(where).hemisphere;
+
+/**
+ * How high an aircraft can fly, metres: in a sky-only view the candidates
+ * are those within the camera's horizon plus the horizon from this height.
+ */
+const AIRCRAFT_CEILING_M = 20_000;
+/** How far, km, the horizon lies from a height in metres. */
+const horizonKm = (heightM) =>
+  EARTH_RADIUS_KM *
+  Math.acos(EARTH_RADIUS_KM / (EARTH_RADIUS_KM + Math.max(0, heightM) / 1000));
+
+/** Whether a card is a drawn Street Level line's point, not a photo. */
+export const isCoverageLineCard = (card) =>
+  card?.layerId === STREET_LEVEL_LAYER &&
+  String(card.identity?.id ?? '').startsWith('near:');
+
 /** How often an open card re-reads its item, so moving things stay current. */
 const REFRESH_MS = 2000;
+/**
+ * A layer card's list: up to this many rows in range, then up to
+ * LIST_BEYOND_ROWS past it, nearest first.
+ */
+export const LIST_ROWS = 20;
+export const LIST_BEYOND_ROWS = 10;
+/** How many cards Back can step through. */
+const HISTORY_MAX = 5;
 
 /**
  * The thing the Context panel is about: whatever was last clicked on the
@@ -91,6 +214,33 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   const card = shallowRef(null);
   /** True once a moving item has dropped out of its feed. */
   const lost = ref(false);
+  // Saved receiver coordinates may drive external reads only while the source is enabled.
+  function privatePositionWithheld(layerId) {
+    if (layerId !== 'local-adsb') return false;
+    void managerVersion.value;
+    void layerRevision.value;
+    const manager = dataManager();
+    return (
+      !manager?.layers?.has(layerId) || manager.isEnabled?.(layerId) !== true
+    );
+  }
+
+  /**
+   * Withhold a sighting's position if the feed lost it or its layer is off,
+   * a private receiver's position while its source is off, and any position
+   * the feed no longer confirms.
+   */
+  const locationWithheld = computed(
+    () =>
+      Boolean(card.value) &&
+      ((card.value.layerId === 'wildlife-sightings' &&
+        (lost.value || layerOff('wildlife-sightings'))) ||
+        privatePositionWithheld(card.value.layerId) ||
+        card.value.positionUnconfirmed === true),
+  );
+
+  /** Whether the card was opened from the Pinned tab (it outlives its layer). */
+  const fromPin = ref(false);
   /** Bumped on each refresh, so ages shown on the card tick. */
   const tick = ref(0);
   /**
@@ -115,20 +265,230 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   let followWhenBack = false;
   /**
    * What the camera shows, for the panel to describe when nothing is picked:
-   * `{center: {lat, lon}, rect: {west, south, east, north}, heightM}`.
+   * `{center: {lat, lon}, rect: {west, south, east, north}, heightM,
+   * eye: {lat, lon}, corners: [{lat, lon, edge?: true}] | null, groundM, groundFootprint, pose}`.
+   * The pose also records camera orientation.
    */
   const view = shallowRef(null);
+  /** Explicit view changes that do not begin as a globe gesture. */
+  const viewCommandRevision = ref(0);
+  function noteViewCommand() {
+    viewCommandRevision.value++;
+  }
+  /** Whether the last view came from a camera still moving (see setView). */
+  const viewMoving = ref(false);
+  const scopeTier = shallowRef(null);
+  const indexedRevision = ref(0);
+  const selectedScopeOwner = shallowRef(null);
+  function setSelectedScopeOwner(owner) {
+    selectedScopeOwner.value = owner;
+    return () => {
+      if (selectedScopeOwner.value !== owner) return;
+      selectedScopeOwner.value = null;
+      if (!readViewContextShown()) scopeIndex.suspend();
+    };
+  }
+  function scopeIsShown() {
+    return readViewContextShown() || selectedScopeOwner.value?.() === true;
+  }
+  const scopeIndex = createInspectorIndexCache({
+    shown: () =>
+      scopeIsShown() && globalThis.document?.visibilityState !== 'hidden',
+    changed: () => indexedRevision.value++,
+  });
+  const scopedAnswers = new Map();
+  const inspector = shallowRef({ shown: false, mountId: null });
+  let readInspectorVisibility;
+  const inspectorRows = shallowRef([]);
+  const inspectorPulse = ref(0);
+  const viewWeather = shallowRef(null);
+  /**
+   * The cards opened one from another, oldest first, for Back: each entry is
+   * the card that was left, `{key, identity, title, titleWords, fromNear,
+   * viaKey, fromPin, following, view, card, leftAtMs}`, where `key` is the
+   * card opened from it. A fresh pick (map, search, voice) starts again.
+   */
+  const history = shallowRef([]);
+  /** The card Back returns to, or null. */
+  const backTo = computed(() => history.value.at(-1) ?? null);
+  /** A moving item Back found gone from its feed: `{key, atMs}`. */
+  const lastSeen = shallowRef(null);
+  /** How a card was left (More details, scroll), handed back by Back. */
+  const restoreView = shallowRef(null);
+  let saveView = null;
   let timer = null;
 
-  function connect(next) {
-    shell.value = next ? markRaw(next) : null;
-    if (!next) clear();
+  function setViewContextShown(shown, mountId, readVisibility) {
+    readInspectorVisibility = mountId === null ? undefined : readVisibility;
+    if (inspector.value.shown === shown && inspector.value.mountId === mountId)
+      return;
+    inspector.value = { shown, mountId };
+    if (!scopeIsShown()) scopeIndex.suspend();
   }
 
-  const dataManager = () => shell.value?.dataManager?.() || null;
+  function readViewContextShown() {
+    return inspector.value.shown && (readInspectorVisibility?.() ?? true);
+  }
+
+  function publishInspectorRows(rows) {
+    if (inspectorRows.value === rows) triggerRef(inspectorRows);
+    else inspectorRows.value = rows;
+  }
+
+  function pulseInspector() {
+    inspectorPulse.value++;
+  }
+
+  function publishViewWeather(weather) {
+    viewWeather.value = weather;
+  }
+
+  /** Manager identity changes invalidate row readers without a feed update. */
+  const managerVersion = ref(0);
+  /** Notifications from the current manager. */
+  const layerRevision = ref(0);
+  const baseCatalogRevision = ref(0);
+  let subscription = { manager: null };
+  let releaseContextRecord;
+
+  function replaceContextRecordRelease(release) {
+    releaseContextRecord?.();
+    releaseContextRecord = release;
+  }
+
+  /**
+   * The last layer a person turned on directly (Data Layers, voice, search),
+   * `{layerId, at}`: a list layer's tab shows only for that, never for a
+   * restore or a link.
+   */
+  const lastDirectOn = shallowRef(null);
+
+  function onLayerChange(change) {
+    if (
+      change?.type === 'params' ||
+      change?.type === 'registrations' ||
+      (change?.type === 'refresh' && !entityKind(change.layerId).moving) ||
+      (change?.type === 'visibility' && change.enabled === false)
+    ) {
+      inViewLayers.delete(change.layerId);
+      viewportLayers.delete(change.layerId);
+      inspectorLayers.delete(change.layerId);
+      scopeIndex.invalidate(change.layerId);
+      const previous = scopedAnswers.get(change.layerId);
+      if (change.type === 'refresh' && previous) {
+        previous.key = null;
+      } else {
+        scopedAnswers.delete(change.layerId);
+      }
+      inViewSearchLayers.delete(change.layerId);
+      for (const scope of nearbyScopes) scope.cache.delete(change.layerId);
+    }
+    if (!change?.layerId || change.layerId === BASES_LAYER)
+      baseCatalogRevision.value++;
+    layerRevision.value++;
+    if (
+      change?.type === 'visibility' &&
+      change.enabled &&
+      (change.origin === 'user' || change.origin === 'voice')
+    )
+      lastDirectOn.value = { layerId: change.layerId, at: Date.now() };
+    else if (
+      change?.type === 'visibility' &&
+      lastDirectOn.value?.layerId === change.layerId
+    )
+      lastDirectOn.value = null;
+  }
+
+  function listen(manager) {
+    if (subscription.manager === manager) return;
+    const previous = subscription;
+    const next = { manager };
+    subscription = next;
+    previous.off?.();
+    previous.offActivity?.();
+    lastDirectOn.value = null;
+    const selected = card.value;
+    replaceContextRecordRelease(
+      selected &&
+        manager?.layers
+          ?.get(selected.layerId)
+          ?.module?.retainContextRecord?.(selected.identity.id),
+    );
+    inViewLayers.clear();
+    viewportLayers.clear();
+    inspectorLayers.clear();
+    scopeIndex.retain(new Set());
+    scopedAnswers.clear();
+    inViewSearchLayers.clear();
+    for (const scope of nearbyScopes) {
+      scope.cache.clear();
+      scope.last = null;
+    }
+    inViewMemo.clear();
+    try {
+      next.off = manager?.subscribe?.((change) => {
+        if (subscription === next) onLayerChange(change);
+      });
+      next.offActivity = manager?.subscribeActivity?.(({ type, layerId }) => {
+        if (
+          subscription !== next ||
+          type !== 'registrations' ||
+          manager.layers.has(layerId)
+        )
+          return;
+        // Removal retires all answers for this registration, even while
+        // Inspector is closed and before the id can be added again.
+        onLayerChange({ type, layerId });
+      });
+    } catch {
+      // Read the manager even if it cannot send notifications.
+    }
+    // The manager can first appear during a computed read.
+    queueMicrotask(() => {
+      if (subscription === next) {
+        managerVersion.value++;
+        baseCatalogRevision.value++;
+      }
+    });
+  }
+
+  function connect(next) {
+    listen(null);
+    shell.value = next ? markRaw(next) : null;
+    if (!next) clear();
+    dataManager();
+  }
+
+  function dataManager() {
+    const manager = shell.value?.dataManager?.() || null;
+    listen(manager);
+    return manager;
+  }
+
+  function syncDataManager() {
+    dataManager();
+  }
+
+  /**
+   * An item's card model: a place's from the place card (it is no layer's
+   * record), anything else's from its layer.
+   */
+  const describeAny = (identity) =>
+    identity?.layerId === PLACE_LAYER
+      ? describePlace(identity)
+      : describeEntity(dataManager(), identity);
+
+  /** A fresh description of an item, without making it the card (the dock). */
+  function describe(identity) {
+    try {
+      return describeAny(identity) || null;
+    } catch {
+      return null;
+    }
+  }
 
   function read(identity) {
-    const next = describeEntity(dataManager(), identity);
+    const next = describeAny(identity);
     if (!next) return false;
     card.value = markRaw(next);
     lost.value = false;
@@ -142,32 +502,55 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    */
   function sourceOf(current) {
     if (!current) return '';
-    if (current.source) return current.source;
+    if (current.source) {
+      if (current.layerId === 'traffic') {
+        const words = formatFact('source', current.source)?.words;
+        if (typeof words?.text === 'string') return sayWords(words);
+      }
+      return current.source;
+    }
     const dm = shell.value?.dataManager?.();
     const layer = dm?.getAll?.().find((row) => row.id === current.layerId);
-    const stats = layer?.stats || {};
-    const raw =
-      stats.sourceVerbatim === true && stats.source
-        ? stats.source
-        : sourceLabel(stats.source || layer?.source);
-    return raw || '';
+    return layerSourceText(layer) || '';
   }
   const canCockpit = () => Boolean(shell.value?.canCockpit?.(card.value));
   function cockpit() {
     if (card.value) shell.value?.cockpit?.(card.value);
   }
 
-  function setView(next) {
+  /**
+   * @param {?object} next The view, or null.
+   * @param {{settled?: boolean}} [options] `settled: false` for a camera
+   *   still moving; a costly layer then keeps its last rows a while (see
+   *   readLayers) rather than being read again for each step.
+   */
+  function setView(next, { settled = true } = {}) {
+    viewMoving.value = Boolean(next) && !settled;
+    if (!next?.center) scopeTier.value = null;
+    else if (settled || !scopeTier.value) {
+      const tier = inspectorViewTier(next, scopeTier.value);
+      if (
+        scopeTier.value?.band !== tier.band ||
+        scopeTier.value?.globe !== tier.globe ||
+        scopeTier.value?.city !== tier.city
+      )
+        scopeTier.value = tier;
+    }
     view.value = next ? markRaw(next) : null;
   }
-  /** Ask a flight's layer for its route, so the card can draw it. */
-  function requestRoute(identity) {
+  /** Ask a flight's layer for its route and photo, so the card can show them. */
+  function requestLookups(identity) {
     if (!identity?.id || !['flights'].includes(identity.layerId)) return;
     const layer = shell.value?.dataManager?.()?.layers?.get?.(identity.layerId);
     try {
       layer?.module?.requestRoute?.(identity.id);
     } catch {
       // No route then; the card shows without one.
+    }
+    try {
+      layer?.module?.requestPhoto?.(identity.id);
+    } catch {
+      // No photo then; the card shows without one.
     }
   }
 
@@ -178,11 +561,621 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     return layerMatches(dm, layerId, area);
   }
 
-  /** What the loaded layers have in the current view, by layer. */
-  function inView(options) {
-    const dm = shell.value?.dataManager?.();
-    if (!dm || !view.value) return [];
-    return viewSummary(dm, view.value.rect, view.value.center, options);
+  const exactNumber = (n) => (Number.isFinite(n) ? n : 'x');
+  function viewKey(where, corners) {
+    const rect = where.rect
+      ? [where.rect.west, where.rect.south, where.rect.east, where.rect.north]
+          .map(exactNumber)
+          .join(',')
+      : '';
+    const eye = where.eye
+      ? `${exactNumber(where.eye.lat)},${exactNumber(where.eye.lon)}`
+      : '';
+    const footprint =
+      corners
+        ?.map(
+          ({ lat, lon, edge }) =>
+            `${exactNumber(lat)},${exactNumber(lon)}${edge ? 'e' : ''}`,
+        )
+        .join('|') ?? '';
+    // A sky-only view counts aircraft in the camera's frame, so turning
+    // the camera reads again.
+    const frame =
+      where.groundFootprint === false && where.frustum
+        ? [where.frustum.direction, where.frustum.up]
+            .map((v) => [v?.x, v?.y, v?.z].map(exactNumber).join(','))
+            .join('|')
+        : '';
+    return `${exactNumber(where.center.lat)},${exactNumber(where.center.lon)},${exactNumber(where.heightM)}|${rect}|${eye}|${footprint}|${frame}`;
+  }
+  /** How long a moving layer's rows are kept, from what its last read cost. */
+  const movingWait = (costMs) =>
+    Math.min(
+      MOVING_REFRESH_MAX_MS,
+      Math.max(MOVING_REFRESH_MS, costMs / MOVING_REFRESH_COST_SHARE),
+    );
+
+  /**
+   * Reads each layer that is on on its own, keeping each one's answer in
+   * `cache` (per layer: `{place, options, revision, value, at, costMs}`)
+   * while its key holds: the exact place, the options
+   * and the layer's update time, count and optional records revision. A refresh
+   * from another layer never rereads it. Moving items (satellites, aircraft)
+   * are also read again once their answer expires, since satellites stamp a
+   * revision only when new orbits arrive. Wildlife also ages out without a
+   * feed revision. Nearby limits the adaptive wait for both cases.
+   * While the camera is still moving, a costly layer (its last read over
+   * COSTLY_READ_MS) whose revision and options are unchanged keeps its
+   * answer for movingWait(costMs) too; a settled view reads it at once.
+   * @returns {boolean} Whether any layer's answer changed or went.
+   */
+  function readLayers(
+    cache,
+    rows,
+    place,
+    options,
+    readOne,
+    maxMovingWait = Infinity,
+  ) {
+    const now = Date.now();
+    const moving = viewMoving.value;
+    let changed = false;
+    for (const id of cache.keys())
+      if (!rows.some((row) => row.id === id)) {
+        cache.delete(id);
+        changed = true;
+      }
+    for (const row of rows) {
+      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}`;
+      const kept = cache.get(row.id);
+      const refreshByAge =
+        entityKind(row.id).moving || row.id === 'wildlife-sightings';
+      const fresh =
+        kept &&
+        now - kept.at <
+          Math.min(
+            movingWait(kept.costMs),
+            refreshByAge ? maxMovingWait : Infinity,
+          );
+      const same =
+        kept && kept.options === options && kept.revision === revision;
+      const samePlace = kept?.place === place;
+      if (same && (kept.failed || kept.usedFallback)) {
+        if (samePlace && now - kept.at < INSPECTOR_PULSE_MS) continue;
+      } else if (same) {
+        if (samePlace && (fresh || !refreshByAge)) continue;
+        if (fresh && moving && kept.costMs > COSTLY_READ_MS) continue;
+      }
+      const started = globalThis.performance?.now?.() ?? now;
+      let value = null;
+      let failed = false;
+      let usedFallback = false;
+      try {
+        value = readOne(row, () => {
+          usedFallback = true;
+        });
+      } catch {
+        // A host layer can recover without publishing a new data revision.
+        // Retry its failed read on a later Inspector pulse.
+        failed = true;
+      }
+      const costMs = (globalThis.performance?.now?.() ?? now) - started;
+      cache.set(row.id, {
+        place,
+        options,
+        revision,
+        value,
+        at: now,
+        costMs,
+        failed,
+        usedFallback,
+      });
+      changed = true;
+    }
+    return changed;
+  }
+
+  const IN_VIEW_PER_LAYER = 3;
+  /** Per layer, as readLayers keeps it. */
+  const inViewLayers = new Map();
+  const viewportLayers = new Map();
+  const inspectorLayers = new Map();
+  const inViewSearchLayers = new Map();
+  const inViewMemo = new Map();
+  // These sources fetch a view-sized window, so points outside the view
+  // cannot be interpreted as the nearest available results farther away.
+  const viewLoaded = new Set([
+    STREET_LEVEL_LAYER,
+    'ais-live-vessels',
+    'transit',
+    'rail',
+    'bikeshare',
+    'military-installations',
+    'osm-places',
+    'air-quality',
+    'gnss-integrity',
+    'traffic',
+  ]);
+  const worldBounds = { west: -180, east: 180, south: -90, north: 90 };
+
+  function inspectorGroup(
+    id,
+    radius = DEFAULT_CONTEXT_RADIUS_KM,
+    options = {},
+  ) {
+    void indexedRevision.value;
+    void layerRevision.value;
+    const version = managerVersion.value;
+    if (
+      !(options.anchor
+        ? selectedScopeOwner.value?.()
+        : readViewContextShown()) ||
+      globalThis.document?.visibilityState === 'hidden'
+    )
+      return null;
+    const where = options.where ?? view.value;
+    const tier = options.tier ?? scopeTier.value;
+    const row =
+      options.row ??
+      allLayers().find((layer) => layer.id === id && layer.enabled);
+    if (!where?.center || !tier || !row) return null;
+    const module = layerOf(id);
+    const selected = options.anchor != null;
+    const globe = !selected && tier.globe;
+    const overhead =
+      !globe &&
+      isOverheadAircraftLayer(id) &&
+      Number.isFinite(options.overheadRadius) &&
+      (selected || aircraftOverheadView(where));
+    const local =
+      !globe &&
+      (supportsLocalScopes(id) || overhead) &&
+      !options.query &&
+      !options.page;
+    const dual = local && selected;
+    if (local && !row.stats?.count) {
+      const tone = layerFeedState(row.stats);
+      if (tone === 'unavailable' || row.stats?.sourceUnavailable)
+        return { layerId: id, readFailed: true, count: null, items: [] };
+      if (tone === 'loading')
+        return { layerId: id, loading: true, count: null, items: [] };
+    }
+    const anchor = options.anchor ?? where.center;
+    const sky = !globe && where.groundFootprint === false;
+    const center = sky ? (where.eye ?? where.center) : where.center;
+    const scale = inspectorViewScale(where);
+    const rect = where.rect ?? worldBounds;
+    const aircraft = isAircraftLayer(id);
+    // Closest to: aircraft at any distance; other layers within 250 km or
+    // three times the card radius (a selected item) or the view scale,
+    // whichever is greater.
+    const closestLimit = aircraft
+      ? 20_000
+      : Math.min(
+          20_000,
+          Math.max(DEFAULT_CONTEXT_RADIUS_KM, 3 * (selected ? radius : scale)),
+        );
+    const closest =
+      !globe &&
+      (!sky || selected) &&
+      !viewLoaded.has(id) &&
+      typeof module?.getViewRecords !== 'function' &&
+      where.rect != null &&
+      inspectorFootprintSpan(rect) > 0;
+    const nearestOnly =
+      !sky && !globe && tier.city && inspectorFootprintSpan(rect) > 4 * scale;
+    const revision = JSON.stringify([
+      version,
+      row.stats?.recordsRevision,
+      row.stats?.lastUpdate,
+      row.stats?.count,
+      options.revision,
+    ]);
+    const settings = [
+      selected ? radius : null,
+      globe,
+      sky,
+      nearestOnly,
+      options.excludeKey,
+      options.limit,
+      options.query,
+      options.page,
+      options.beyond,
+      overhead ? options.overheadRadius : null,
+      getLocale(),
+    ];
+    const optionsKey = JSON.stringify([...settings, options.anchor]);
+    // The observer and Overhead range keep the exit margin across movement
+    // and changes of card radius, page or language.
+    const overheadKey = JSON.stringify([
+      globe,
+      sky,
+      overhead ? options.overheadRadius : null,
+      selected ? (card.value?.key ?? null) : null,
+    ]);
+    const scopeKey = `${optionsKey}:${viewKey(where, where.corners)}`;
+    const key = `${revision}:${scopeKey}`;
+    const previous = scopedAnswers.get(id);
+    if (previous?.key === key) return previous.value;
+    const now = Date.now();
+    if (
+      viewMoving.value &&
+      previous?.key &&
+      previous.revision === revision &&
+      previous.optionsKey === optionsKey &&
+      now - previous.at <
+        (previous.costMs > COSTLY_READ_MS ? movingWait(previous.costMs) : 1000)
+    )
+      return previous.value;
+    const started = globalThis.performance?.now?.() ?? now;
+
+    let value;
+    const summarizePopulation =
+      typeof module?.getContextPopulation === 'function';
+    const read =
+      options.read ||
+      (() =>
+        summarizePopulation && !module.getInspectorContextPoints
+          ? { points: module.getContextPopulation() }
+          : readInspectorSnapshot(dataManager(), id));
+    const hasAreaReader =
+      typeof module?.getViewRecords === 'function' &&
+      typeof module?.getNearbyContextPoints !== 'function' &&
+      !options.read &&
+      !(globe && id === STREET_LEVEL_LAYER);
+    const source = hasAreaReader
+      ? null
+      : scopeIndex.indexFor(id, revision, read);
+    if (source?.failed) {
+      scopedAnswers.delete(id);
+      return { layerId: id, readFailed: true, count: null, items: [] };
+    }
+    if (source && !source.ready) {
+      // A replacement index builds in slices. Preserve the last settled view
+      // until it can publish rows for the same camera, range and query.
+      if (
+        previous?.scopeKey === scopeKey &&
+        previous.value &&
+        !previous.value.readFailed
+      )
+        return previous.value;
+      return { layerId: id, loading: true, count: null, items: [] };
+    }
+
+    try {
+      // A selected item's Nearby is read around the item only. A sky-only
+      // view has no ground in view, only aircraft in the camera's frame.
+      const skyAircraft =
+        sky && !selected && aircraft && where.frustum ? where.frustum : null;
+      const eye = where.eye ?? where.center;
+      const bounds = sky || dual ? [] : [rect];
+      if (dual) bounds.push(inspectorPointBounds(anchor, radius));
+      if (overhead) {
+        bounds.push(
+          selected
+            ? inspectorPointBounds(anchor, options.overheadRadius)
+            : expandInspectorBounds(rect, options.overheadRadius),
+        );
+      }
+      if (skyAircraft)
+        bounds.push(
+          inspectorPointBounds(
+            eye,
+            horizonKm(where.heightM) + horizonKm(AIRCRAFT_CEILING_M),
+          ),
+        );
+      // An airborne aircraft on screen can lie over the ground between the
+      // eye and the footprint.
+      if (
+        aircraft &&
+        !sky &&
+        !globe &&
+        !dual &&
+        where.corners?.length === 4 &&
+        where.corners.every(
+          (corner) =>
+            Number.isFinite(corner?.lat) && Number.isFinite(corner?.lon),
+        ) &&
+        Number.isFinite(eye?.lat) &&
+        Number.isFinite(eye?.lon)
+      )
+        bounds.push(
+          inspectorPointBounds(
+            eye,
+            Math.max(
+              ...where.corners.map((corner) => greatCircleKm(eye, corner)),
+            ),
+          ),
+        );
+      const closestKm = closest
+        ? selected
+          ? (at) => greatCircleKm(anchor, at)
+          : inspectorGroundDistance(
+              where,
+              rect,
+              inspectorScope(where).hemisphere,
+            )
+        : null;
+      const scope = {
+        radius,
+        bounds,
+        page: options.page,
+        index: source?.index,
+        localScopes: dual ? { anchor, excludeKey: options.excludeKey } : null,
+        beyond: options.beyond ?? 0,
+        overhead: overhead
+          ? {
+              radius: options.overheadRadius,
+              distance: selected
+                ? (at) => greatCircleKm(anchor, at)
+                : inspectorGroundDistance(where, rect, false),
+              ...(!selected && {
+                rowDistance: (at) => greatCircleKm(anchor, at),
+              }),
+              aircraft:
+                aircraft && (selected || tier.city)
+                  ? aircraftOverheadTest({
+                      ...anchor,
+                      altitudeM:
+                        anchor.altitudeM ?? (selected ? 0 : where.groundM),
+                    })
+                  : null,
+              previous:
+                previous?.overheadKey === overheadKey
+                  ? (previous.value?.overhead?.keys ?? new Set())
+                  : new Set(),
+            }
+          : null,
+        collectPopulation: summarizePopulation && !globe,
+        nearestOnly,
+        isPoint: inspectorPointRecord,
+        closestLimit,
+        closest: closestKm,
+        closestCells:
+          closestKm && source
+            ? source.index.cellsByDistance(
+                [
+                  selected
+                    ? inspectorPointBounds(anchor, closestLimit)
+                    : expandInspectorBounds(rect, closestLimit),
+                ],
+                closestKm,
+              )
+            : null,
+        ...(source && {
+          snapshot: {
+            source: source.source,
+            points: source.index.points(bounds),
+          },
+        }),
+        // An area reader has no index to empty: a sky-only view has no
+        // ground items in view.
+        ...(!source &&
+          sky &&
+          !selected && { snapshot: { source: null, points: [] } }),
+      };
+      const perLayer = options.limit ?? 3;
+      const summarize = (optionsForScope) =>
+        viewSummaryForLayer(dataManager(), row, rect, center, {
+          perLayer,
+          query: options.query,
+          shownLayerName,
+          breakdown: !globe,
+          includeEmpty: true,
+          includeDrawnCoverage: true,
+          hemisphere: globe || inspectorScope(where).hemisphere,
+          clipViewport: !globe,
+          heightM: where.heightM,
+          eye: where.eye,
+          corners: where.corners,
+          skyFrustum: skyAircraft,
+          throwOnReadError: true,
+          inspector: optionsForScope,
+        });
+      if (globe && source && !options.query && source.index.pointOnly) {
+        for (const span of [10, 30, 100, 350, 1200]) {
+          value = summarize({
+            ...scope,
+            page: null,
+            sampleRadiusKm: span,
+            snapshot: {
+              source: source.source,
+              points: source.index.points([inspectorPointBounds(center, span)]),
+            },
+          });
+          if (
+            value.items.length >= perLayer ||
+            value.items.length === source.index.count
+          )
+            break;
+        }
+        if (value.items.length < Math.min(perLayer, source.index.count))
+          value = summarize({ ...scope, page: null });
+      } else {
+        value = summarize(scope);
+      }
+      if (globe && value) {
+        value = {
+          ...value,
+          count: source?.index.count ?? row.stats?.count ?? value.count,
+          scope: 'loaded',
+          breakdown:
+            previous?.revision === revision && previous.globe
+              ? previous.value?.breakdown
+              : layerBreakdown(dataManager(), id, {
+                  readRecords: source
+                    ? () =>
+                        Array.from(
+                          source.index.points([worldBounds]),
+                          (point) =>
+                            source.source?.recordForPoint?.(point, false) ??
+                            point,
+                        )
+                    : undefined,
+                }),
+        };
+      }
+      if (summarizePopulation && value) {
+        const withSummary = (result) => {
+          const { population, ...group } = result;
+          return {
+            ...group,
+            summary: module.getContextSummary?.({
+              population: globe ? module.getContextPopulation() : population,
+            }),
+          };
+        };
+        value = withSummary(value);
+      }
+    } catch {
+      value = { layerId: id, readFailed: true, count: null, items: [] };
+    }
+    scopedAnswers.set(id, {
+      key,
+      scopeKey,
+      optionsKey,
+      overheadKey,
+      value,
+      at: now,
+      revision,
+      globe,
+      costMs: (globalThis.performance?.now?.() ?? now) - started,
+    });
+    return value;
+  }
+
+  /**
+   * @param {string[]} ids
+   * @param {{list?: boolean, overheadRadius?: number}} [options] `list`: a
+   *   layer card's sorted list (rows in range, then rows past it), not the
+   *   three nearest. `overheadRadius`: km within which aircraft count as
+   *   Overhead.
+   */
+  function inspectorGroups(ids, { list = false, overheadRadius } = {}) {
+    const enabled = new Map(liveLayers().map((row) => [row.id, row]));
+    scopeIndex.retain(enabled);
+    for (const id of scopedAnswers.keys())
+      if (!enabled.has(id)) scopedAnswers.delete(id);
+    const sized = list ? { limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS } : {};
+    return ids.flatMap((id) => {
+      const row = enabled.get(id);
+      const group =
+        row && inspectorGroup(id, undefined, { row, ...sized, overheadRadius });
+      return group ? [group] : [];
+    });
+  }
+
+  /**
+   * What the loaded layers have in the current view, by layer, nearest the
+   * centre first (`viewSummaryForLayer`). At globe height Context uses the visible
+   * hemisphere while the omnibar keeps the viewport bounds.
+   *
+   * Callers asking for fewer rows get a slice of the shared answer. Search
+   * keeps its own per-layer cache keyed by query and limit. Globe search
+   * includes unavailable layer reads so Context can report partial results.
+   * @param {{perLayer?: number, query?: string, viewport?: boolean}} [options]
+   */
+  function inView(options = {}) {
+    void managerVersion.value;
+    const dm = dataManager();
+    const where = view.value;
+    if (!dm || !where?.center) return [];
+    const inspectorViewport = options.viewport && options.breakdown;
+    const scope = inspectorViewport ? inspectorScope(where) : null;
+    const rows = liveLayers(dm).filter(
+      (row) => !options.excludeLayers?.has(row.id),
+    );
+    if (scope?.noGround) {
+      if (options.query) return [];
+      return rows.map(({ id }) => ({
+        layerId: id,
+        count: null,
+        items: [],
+        readFailed: true,
+      }));
+    }
+    const globe = isGlobeView(where);
+    const hemisphere = inspectorViewport
+      ? scope.hemisphere
+      : globe && !options.viewport;
+    const query = options.query || '';
+    const limit = query
+      ? (options.perLayer ?? IN_VIEW_PER_LAYER)
+      : IN_VIEW_PER_LAYER;
+    const visibleLayers =
+      globe && options.viewport ? viewportLayers : inViewLayers;
+    const cache = query
+      ? inViewSearchLayers
+      : options.breakdown
+        ? inspectorLayers
+        : visibleLayers;
+    const layers = rows.map((row) => row.id).join('|');
+    const corners = inspectorViewport ? where.corners : null;
+    const changed = readLayers(
+      cache,
+      rows,
+      viewKey(where, corners),
+      JSON.stringify([
+        hemisphere,
+        query,
+        limit,
+        !!options.breakdown,
+        !!options.includeEmpty,
+        !!options.includeDrawnCoverage,
+        getLocale(),
+      ]),
+      (row, onSnapshotFallback) =>
+        viewSummaryForLayer(dm, row, where.rect, where.center, {
+          perLayer: limit,
+          breakdown: options.breakdown,
+          includeEmpty: options.includeEmpty,
+          includeDrawnCoverage: options.includeDrawnCoverage,
+          query,
+          shownLayerName,
+          hemisphere,
+          clipViewport: !!options.viewport,
+          heightM: where.heightM,
+          eye: where.eye,
+          corners,
+          throwOnReadError: true,
+          onSnapshotFallback,
+        }),
+    );
+    // Layers with the most in view first; ties keep the layer order.
+    const sorted = () =>
+      rows
+        .map(({ id }) => {
+          const cached = cache.get(id);
+          return (options.includeEmpty || (query && hemisphere)) &&
+            cached?.failed
+            ? { layerId: id, count: null, items: [], readFailed: true }
+            : cached?.value;
+        })
+        .filter(Boolean)
+        .sort((a, b) => (b.count ?? -1) - (a.count ?? -1));
+    if (query) return sorted();
+    let memo = inViewMemo.get(cache);
+    if (changed || memo?.layers !== layers) {
+      memo = {
+        layers,
+        full: sorted(),
+        sliced: new Map(),
+      };
+      inViewMemo.set(cache, memo);
+    }
+    const perLayer = Number.isFinite(options.perLayer)
+      ? Math.min(options.perLayer, IN_VIEW_PER_LAYER)
+      : IN_VIEW_PER_LAYER;
+    if (perLayer >= IN_VIEW_PER_LAYER) return memo.full;
+    if (!memo.sliced.has(perLayer))
+      memo.sliced.set(
+        perLayer,
+        memo.full.map((group) => ({
+          ...group,
+          items: group.items.slice(0, perLayer),
+        })),
+      );
+    return memo.sliced.get(perLayer);
   }
   /** Ask GEV about the view, with what is in it. */
   function askAboutView(summary) {
@@ -196,12 +1189,15 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     );
   }
 
-  /** What is loaded around a ground point, as the card's nearby lists. */
   /** The layers that are on, as the data manager lists them. */
-  function liveLayers() {
-    const dm = shell.value?.dataManager?.();
+  function liveLayers(dm) {
+    return allLayers(dm).filter((row) => row.enabled);
+  }
+
+  /** Every layer row, on or off (Context's suggested layers). */
+  function allLayers(dm) {
     try {
-      return (dm?.getAll?.() || []).filter((row) => row.enabled);
+      return (dm ?? dataManager())?.getAll?.() || [];
     } catch {
       return [];
     }
@@ -218,11 +1214,152 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * What the loaded layers have within a radius of a point, grouped the way
-   * every card lists it: `{flights, vessels, other}` (see nearbyByKind).
+   * A field layer's value at a point (wind, GNSS integrity, imagery, air
+   * quality): `{value, detail?, at?}`, `{value: null, readFailed: true}` if
+   * the read throws, null where it has none, or undefined for a non-field.
+   * @param {string} layerId
+   * @param {number} lat
+   * @param {number} lon
    */
-  function nearbyGroups(lat, lon, options) {
-    return nearbyByKind(shell.value?.dataManager?.(), { lat, lon }, options);
+  function valueAt(layerId, lat, lon) {
+    const module = layerModule(layerId);
+    if (typeof module?.getValueAt !== 'function') return undefined;
+    try {
+      return module.getValueAt(lat, lon) ?? null;
+    } catch {
+      return { value: null, readFailed: true };
+    }
+  }
+
+  /** A layer's module, for a panel that works with that layer directly. */
+  function layerModule(layerId) {
+    try {
+      return dataManager()?.layers?.get?.(layerId)?.module ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function readLayerItem(layerId, method, id) {
+    try {
+      return layerModule(layerId)?.[method]?.(id) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  const cameraFrame = (id) => readLayerItem('cctv', 'frameUrlForCamera', id);
+  const cameraDetails = (id) => readLayerItem('cctv', 'cameraDetails', id);
+  const satellite = (id) =>
+    readLayerItem('satellites', 'describeSatellite', id);
+
+  /** A layer's items within a radius of a point (see layerRecordsNear). */
+  function recordsNear(layerId, lat, lon, radiusKm, options) {
+    return layerRecordsNear(
+      dataManager(),
+      layerId,
+      { lat, lon },
+      radiusKm,
+      options,
+    );
+  }
+
+  // The Inspector reads satellites while an inline camera reads all nearby layers.
+  // Each keeps one latest projection per layer, independent of the other reader.
+  const nearbyCard = { cache: new Map(), last: null };
+  const nearbyFiltered = { cache: new Map(), last: null };
+  const nearbyScopes = [nearbyCard, nearbyFiltered];
+  /**
+   * What each layer that is on has within a radius (see nearbyForLayer),
+   * remembered per layer as the in-view answer is (readLayers): the centre,
+   * the radius and what was asked are the key, with each layer's data
+   * revision. A failed radius read has no count and no selectable items.
+   * @param {number} lat
+   * @param {number} lon
+   * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean, beyondLayers?: string[]|null, footprint?: object|null}} [options]
+   *   `closestFlights` lists Flights' closest three when its radius is empty.
+   * @param {string[]|null} [options.beyondLayers] Layers allowed to return rows outside the radius.
+   * @param {object|null} [options.footprint] The view (`corners`, `rect`,
+   *   `heightM`) whose ground distance the radius is measured from, instead
+   *   of the point.
+   */
+  function nearbyLayers(lat, lon, options = {}) {
+    void managerVersion.value;
+    const dm = dataManager();
+    if (!dm || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+    const {
+      onlyLayers = null,
+      excludeLayers = [],
+      beyondLayers = null,
+      footprint = null,
+      ...asked
+    } = options;
+    // A hemisphere or whole-globe stand-in has no ground footprint: measure
+    // from the view centre instead, as for a sky-only view.
+    const groundDistance =
+      footprint?.rect && !inspectorScope(footprint).hemisphere
+        ? inspectorGroundDistance(footprint, footprint.rect, false)
+        : null;
+    const scope = onlyLayers ? nearbyFiltered : nearbyCard;
+    const rows = liveLayers(dm).filter(
+      (row) =>
+        (!onlyLayers || onlyLayers.includes(row.id)) &&
+        !excludeLayers.includes(row.id),
+    );
+    const layers = rows.map((row) => row.id).join('|');
+    const place = footprint
+      ? viewKey(footprint, footprint.corners)
+      : `${lat},${lon}`;
+    const changed = readLayers(
+      scope.cache,
+      rows,
+      place,
+      JSON.stringify([
+        asked.radiusKm,
+        asked.limit,
+        asked.query || '',
+        asked.excludeKey || '',
+        asked.breakdown === true,
+        asked.overheadRange === true,
+        asked.closestFlights === true,
+        asked.beyond ?? 0,
+        beyondLayers,
+        getLocale(),
+      ]),
+      (row, onSnapshotFallback) =>
+        nearbyForLayer(
+          dm,
+          row,
+          { lat, lon },
+          {
+            ...asked,
+            beyond:
+              beyondLayers && !beyondLayers.includes(row.id) ? 0 : asked.beyond,
+            groundDistance: groundDistance
+              ? (at) => (at ? groundDistance(at) : Infinity)
+              : null,
+            closestFallback:
+              asked.closestFlights === true && row.id === 'flights',
+            shownLayerName,
+            throwOnReadError: true,
+            onSnapshotFallback,
+          },
+        ),
+      NEARBY_MOVING_MAX_MS,
+    );
+    if (changed || scope.last?.layers !== layers)
+      scope.last = {
+        layers,
+        lists: rows
+          .map(({ id }) => {
+            const cached = scope.cache.get(id);
+            return cached?.failed
+              ? { layerId: id, count: null, items: [], readFailed: true }
+              : cached?.value;
+          })
+          .filter(Boolean),
+      };
+    return scope.last.lists;
   }
 
   function nearbySelected() {
@@ -231,18 +1368,39 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
 
   /** Whether a card's layer is known to the layer manager and switched off. */
   function layerOff(layerId) {
+    // Read in views: depend on the layers changing, not only on the pick.
+    void managerVersion.value;
+    void layerRevision.value;
     const dm = dataManager();
     const id = layerId;
     if (!dm?.isEnabled || !dm.layers?.has?.(id)) return false;
     return dm.isEnabled(id) === false;
   }
 
+  let openedWhileOff = false;
+
   function refresh({ forAction = false } = {}) {
     const current = card.value;
     if (!current) return;
-    // A card does not outlive its layer: turning the layer off (or clearing
-    // all layers) closes it and lets go of the camera.
-    if (layerOff(current.layerId)) return clear();
+    // Ordinary selections end when their layer is switched off. A pin or
+    // an explicitly reopened saved location keeps its last reading.
+    if (layerOff(current.layerId)) {
+      if (!openedWhileOff && !fromPin.value) return clear();
+      if (following.value === current.key) {
+        shell.value?.letGo?.(current);
+        following.value = null;
+        asked = null;
+      }
+      tick.value++;
+      return;
+    }
+    openedWhileOff = false;
+    // Places and selected coverage points keep their selected coordinates.
+    // A drawn street line is not a photo-history entry to poll for loss.
+    if (current.layerId === PLACE_LAYER || isCoverageLineCard(current)) {
+      tick.value++;
+      return;
+    }
     // Stop polling a closed panel. Omnibar actions still need its current position.
     if (!forAction && shell.value?.isOpen && !shell.value.isOpen()) return;
     const next = describeEntity(dataManager(), current.identity);
@@ -256,11 +1414,12 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const wasLost = lost.value;
     card.value = markRaw(next);
     lost.value = false;
+    lastSeen.value = null;
     // The camera follows it where it is drawn, which can be ahead of its last
     // reading; one being followed is always in view.
     away.value = !isFollowing() && !shown(next);
     tick.value++;
-    if (wasLost) back(next);
+    if (wasLost) backInFeed(next);
   }
 
   /** Whether the camera shows the item; true when the shell cannot tell. */
@@ -273,7 +1432,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * The item is back in its feed: its layer selects it again, as the click
    * that picked it did, and an aircraft just found is followed.
    */
-  function back(current) {
+  function backInFeed(current) {
     const follows = followWhenBack;
     // A lookup still running is no longer needed: the feed has it.
     stopLocating();
@@ -307,6 +1466,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       flyTo();
       return;
     }
+    // A Find it request supersedes a place pick still resolving.
+    generation.value++;
     locating?.abort();
     const controller = new AbortController();
     locating = controller;
@@ -339,7 +1500,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         : now.altitudeM,
     });
     followWhenBack = canFollow();
-    shell.value?.flyTo?.(card.value);
+    // A person's Locate, as Fly to: older pending navigation is retired.
+    shell.value?.flyTo?.(card.value, { explicit: true });
   }
 
   function stopLocating() {
@@ -361,27 +1523,56 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * Counts card selections and clears, so a selection that was asked for
    * before a newer one can tell it came too late.
    */
-  let generation = 0;
-  const selectionGeneration = () => generation;
-
-  /** Things that move are followed as soon as they are picked. */
   const AUTO_FOLLOW = new Set(['flights', 'military', 'satellites']);
+  const generation = ref(0);
+  const selectionGeneration = () => generation.value;
+
+  // Starting a lookup takes priority without replacing the displayed card.
+  let deferredPick = 0;
+  function claimDeferredPick() {
+    const mine = ++deferredPick;
+    return () => mine === deferredPick;
+  }
+
   /**
    * The key of the item the camera follows, if any. The shell sets it from
    * the camera's own follow, so it is never claimed before the camera does.
    */
   const following = ref(null);
-  /** The item a follow was last asked for, so it is asked once per item. */
   let asked = null;
 
   /**
+   * Picking an item never follows it, whatever it is: the card's Follow
+   * does (src/data/clickSelect.js).
    * @param {object} identity
-   * @param {{fly?: boolean, follow?: boolean}} [options] `follow: false`
-   *   keeps the camera where it is even for an aircraft.
+   * @param {{fly?: boolean, follow?: boolean, explicit?: boolean, reveal?: boolean, fromPin?: boolean}} [options]
+   *   `follow: false` keeps the camera where it is even for an aircraft.
+   *   `explicit`: a person's click, so the flight retires older navigation
+   *   (a late search cannot take the camera back), as Fly to does.
+   *   `reveal: false` leaves Context as it is (open or collapsed).
+   *   `fromPin`: opened from the Pinned tab, so the card stays even while
+   *   its layer is off.
    */
-  function select(identity, { fly = false, follow: autoFollow = true } = {}) {
+  function select(
+    identity,
+    {
+      fly = false,
+      follow: autoFollow = false,
+      explicit = false,
+      reveal = true,
+      fromPin: pinned = false,
+      keepHistory = false,
+    } = {},
+  ) {
+    const previous = card.value;
     if (!read(identity)) return false;
-    generation++;
+    openedWhileOff = layerOff(identity.layerId);
+    dismissedKey = null;
+    generation.value++;
+    // A fresh pick starts a new history; a card opened from a card keeps it.
+    if (!keepHistory) history.value = [];
+    lastSeen.value = null;
+    fromPin.value = Boolean(pinned);
     stopLocating();
     away.value = false;
     reference =
@@ -389,12 +1580,25 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       null;
     clearInterval(timer);
     timer = setInterval(refresh, REFRESH_MS);
-    shell.value?.openPanel?.();
+    replaceContextRecordRelease(
+      layerOf(identity.layerId)?.retainContextRecord?.(card.value.identity.id),
+    );
+    shell.value?.openPanel?.({ reveal });
+    if (identity.layerId === STREET_LEVEL_LAYER && (fly || explicit)) {
+      const street = layerOf(STREET_LEVEL_LAYER);
+      if (street?.settledPhotoId?.() === identity.id)
+        void street.openPhoto(identity.id);
+    }
     const current = card.value;
+    // With its layer off (a pin), nothing moves to follow: fly to where the
+    // item was last seen instead.
+    const picked = fly && shell.value?.pick?.(current);
     const followNow =
+      !picked &&
       autoFollow &&
       AUTO_FOLLOW.has(current?.layerId) &&
-      shell.value?.canFollow?.(current);
+      !layerOff(current.layerId) &&
+      shell.value?.canFollow?.(current, { auto: true });
     if (followNow) {
       // Tracking can announce the craft again; following what is already
       // followed would loop, so it only starts once per item.
@@ -404,15 +1608,264 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       }
     } else {
       asked = null;
-      if (fly) shell.value?.flyTo?.(current);
+      // Flying to something that is not followed (an airport opened from a
+      // flight's card, say) lets go of what the camera followed first;
+      // kept, the follow would pull the camera back on to the old craft, or
+      // the one nearest where the flight lands.
+      if (fly && following.value && following.value !== current?.key) {
+        shell.value?.letGo?.(previous);
+        following.value = null;
+      }
+      if (fly && !picked)
+        shell.value?.flyTo?.(current, { explicit, fromSelection: true });
     }
-    requestRoute(current?.identity);
+    requestLookups(current?.identity);
     return true;
   }
 
-  function clear() {
-    generation++;
-    if (following.value) shell.value?.letGo?.(card.value);
+  /**
+   * Move a card on to the next item of the same layer (a street-level
+   * photo's next image) without counting a new pick: the selection
+   * generation, the refresh timer and Context stay as they are.
+   * @param {object} identity
+   * @returns {boolean} Whether the card moved.
+   */
+  function advance(identity) {
+    const previous = card.value;
+    if (!previous || previous.layerId !== identity?.layerId) return false;
+    if (!read(identity)) return false;
+    const entry = backTo.value;
+    if (entry?.key === previous.key && card.value?.key !== previous.key)
+      history.value = [
+        ...history.value.slice(0, -1),
+        markRaw({ ...entry, key: card.value.key }),
+      ];
+    away.value = false;
+    reference =
+      layerOf(identity.layerId)?.referenceOf?.(card.value?.identity?.id) ??
+      null;
+    return true;
+  }
+
+  /**
+   * Open an item from a list (nearby, pinned): its card, followed where it
+   * can be, flown to otherwise. A camera is also made the active one, so its
+   * feed shows on the card.
+   * @param {object} identity
+   * @param {{fromPin?: boolean, follow?: boolean}} [options] `fromPin`:
+   *   opened from the Pinned tab, so the card stays even while its layer is
+   *   off. `follow: false` keeps the camera where it is even for an aircraft.
+   */
+  function open(
+    identity,
+    {
+      fromPin: pinned = false,
+      follow = true,
+      fromCard = false,
+      fromNear = false,
+      viaKey = null,
+    } = {},
+  ) {
+    const left = fromCard ? leaving({ fromNear, viaKey }) : null;
+    const opened = openCard(identity, {
+      fromPin: pinned,
+      follow,
+      keepHistory: fromCard,
+    });
+    if (opened && left) remember(left);
+    return opened;
+  }
+
+  /** The card shown now, as Back will need it once another opens from it. */
+  function leaving({ fromNear = false, viaKey = null } = {}) {
+    const from = card.value;
+    if (!from) return null;
+    let view = null;
+    try {
+      view = saveView?.() ?? null;
+    } catch {
+      view = null;
+    }
+    return {
+      identity: from.identity,
+      title: from.title || '',
+      titleWords: from.titleWords || null,
+      fromKey: from.key,
+      fromNear,
+      viaKey,
+      fromPin: fromPin.value,
+      following: following.value === from.key,
+      view,
+      card: from,
+      leftAtMs: Date.now(),
+    };
+  }
+
+  /** Keep the card left for Back, unless the same card was opened again. */
+  function remember(left) {
+    const key = card.value?.key;
+    if (!key || key === left.fromKey) return;
+    history.value = [...history.value, markRaw({ ...left, key })].slice(
+      -HISTORY_MAX,
+    );
+  }
+
+  function openCard(
+    identity,
+    { fromPin: pinned = false, follow = true, keepHistory = false } = {},
+  ) {
+    if (identity?.layerId === STREET_LEVEL_LAYER) {
+      const replacement = shell.value?.replaceDockedPhoto?.(identity, {
+        fromPin: pinned,
+      });
+      // A dock can handle the request or decline it. Only an inapplicable
+      // dock leaves the pick to the ordinary card route.
+      if (replacement !== undefined) return replacement;
+    }
+    if (identity?.layerId === 'cctv' && identity.id) {
+      // The card first, so the layer's notice of the pick finds it already
+      // showing. The bridge then only brings Context forward. A
+      // camera whose layer is off is not made active: that would wake the
+      // layer's projection while it is off.
+      const previous = card.value;
+      if (!select(identity, { fromPin: pinned, keepHistory })) return false;
+      const live = !layerOff('cctv');
+      if (live && previous?.key && following.value === previous.key) {
+        shell.value?.letGo?.(previous);
+        following.value = null;
+      }
+      if (live)
+        try {
+          dataManager()
+            ?.layers?.get?.('cctv')
+            ?.module?.selectCamera?.(identity.id);
+        } catch {
+          // The card still opens; the feed shows once the camera is picked.
+        }
+      // An off-layer pin keeps its saved framing and never wakes the camera.
+      if (live || pinned) shell.value?.flyTo?.(card.value, { explicit: true });
+      return true;
+    }
+    return select(identity, {
+      fly: true,
+      follow,
+      explicit: true,
+      fromPin: pinned,
+      keepHistory,
+    });
+  }
+
+  /**
+   * Open an airport's card (the bundled pack's airport), as a search for its
+   * code does, flying there. The card it was opened from is kept for Back.
+   * @param {object} airport
+   * @returns {boolean} Whether the card opened.
+   */
+  function openAirport(airport, { fromNear = false, viaKey = null } = {}) {
+    if (!airport) return false;
+    const identity = placeIdentity({ airport });
+    if (!open(identity, { fromCard: true, fromNear, viaKey })) return false;
+    // Its data is OurAirports': credited wherever its card opens from.
+    shell.value?.creditAirports?.();
+    return true;
+  }
+
+  /**
+   * Step back to the card the shown one was opened from, as it was left:
+   * followed if it was, More details and scroll as they were. A moving item
+   * no longer in its feed shows where it was last seen.
+   * @returns {boolean} Whether a card was shown.
+   */
+  function back() {
+    const to = history.value.at(-1);
+    if (!to) return false;
+    if (card.value?.key !== to.key) {
+      history.value = [];
+      return false;
+    }
+    history.value = history.value.slice(0, -1);
+    // A craft, vessel or satellite reopens where it is now; one its feed no
+    // longer has keeps its last reading instead. A layer switched off says
+    // nothing about its feed: its card reopens as any pick's does.
+    const moves =
+      to.card?.basis === 'record' &&
+      (to.card.moving || AUTO_FOLLOW.has(to.card.layerId)) &&
+      !layerOff(to.card.layerId);
+    const now = moves ? describe(to.identity) : null;
+    const gone = moves && (!now || now.basis !== 'record');
+    const shownAgain = gone
+      ? showLastKnown(to)
+      : openCard(to.identity, {
+          fromPin: to.fromPin,
+          follow: to.following,
+          keepHistory: true,
+        });
+    if (!shownAgain) return showLastKnown(to);
+    // The layer's own pick flies to it without following; Back follows it
+    // again when it was left followed, as a pick does only with its layer on.
+    if (
+      !gone &&
+      to.following &&
+      !layerOff(card.value.layerId) &&
+      canFollow() &&
+      !isFollowing()
+    )
+      follow();
+    restoreView.value = to.view
+      ? markRaw({ key: to.fromKey, ...to.view })
+      : null;
+    return true;
+  }
+
+  /** Show a card left earlier as it was last read, its item out of the feed. */
+  function showLastKnown(to) {
+    if (!to.card) return false;
+    const previous = card.value;
+    generation.value++;
+    stopLocating();
+    dismissedKey = null;
+    // The card left keeps no hold on the feed's record it no longer shows.
+    replaceContextRecordRelease();
+    card.value = markRaw({ ...to.card });
+    fromPin.value = Boolean(to.fromPin);
+    lost.value = true;
+    away.value = true;
+    // Its reading was already this old when its card was left.
+    const age = Number.isFinite(to.card.observedAgeMs)
+      ? to.card.observedAgeMs
+      : 0;
+    lastSeen.value = markRaw({ key: to.card.key, atMs: to.leftAtMs - age });
+    followWhenBack = Boolean(to.following);
+    reference = null;
+    tick.value++;
+    clearInterval(timer);
+    timer = setInterval(refresh, REFRESH_MS);
+    shell.value?.openPanel?.({ reveal: true });
+    if (following.value) {
+      shell.value?.letGo?.(previous);
+      following.value = null;
+    }
+    shell.value?.flyTo?.(card.value, { explicit: true, fromSelection: true });
+    return true;
+  }
+
+  /** The key of the card last closed with its × button, until a pick. */
+  let dismissedKey = null;
+  /** Whether `key` was the card last closed with its × button. */
+  const wasDismissed = (key) => Boolean(key) && key === dismissedKey;
+
+  /**
+   * @param {{dismiss?: boolean}} [options] `dismiss`: the card's × button
+   *   was activated.
+   */
+  function clear({ dismiss = false } = {}) {
+    dismissedKey = dismiss ? (card.value?.key ?? null) : null;
+    replaceContextRecordRelease();
+    generation.value++;
+    history.value = [];
+    lastSeen.value = null;
+    fromPin.value = false;
+    if (card.value) shell.value?.letGo?.(card.value);
     following.value = null;
     asked = null;
     clearInterval(timer);
@@ -429,20 +1882,49 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     if (card.value?.layerId === 'cctv') refresh({ forAction: true });
     return card.value;
   }
-  const flyTo = () => currentActionCard() && shell.value?.flyTo?.(card.value);
+  function flyTo() {
+    const current = card.value;
+    const target =
+      current?.layerId === 'cctv' && layerOff(current.layerId)
+        ? current
+        : currentActionCard();
+    if (!target || !shell.value?.flyTo) return;
+    noteViewCommand();
+    return shell.value.flyTo(target, { explicit: true });
+  }
+  /** Fly back to a pinned view: the camera as it was (see setView's pose). */
+  const flyToPose = (pose) => shell.value?.flyToPose?.(pose);
+  /** `owned`: whether an open Context view keeps the ring on the item. */
+  const setRadiusRing = (centre, radiusKm, options) =>
+    shell.value?.setRadiusRing?.(centre, radiusKm, options);
+  /** Hide the range ring while a body mode covers the Context rail. */
+  const coverRadiusRing = (covered) => shell.value?.coverRadiusRing?.(covered);
   const follow = () => {
     if (!card.value) return;
-    asked = card.value.key;
     shell.value?.follow?.(card.value);
   };
   const isFollowing = () =>
     Boolean(card.value && following.value === card.value.key);
-  const ask = () => currentActionCard() && shell.value?.ask?.(card.value);
+  function toggleFollow() {
+    if (isFollowing()) shell.value?.unfollow?.(card.value);
+    else follow();
+  }
+  const ask = (title) =>
+    currentActionCard() &&
+    shell.value?.ask?.(card.value, title || card.value.title);
   /** The regional brief (weather, local news) for a spot, from the shell. */
-  const readBrief = (lat, lon) =>
+  const readBrief = (lat, lon, options) =>
     shell.value?.regionalBrief
-      ? shell.value.regionalBrief(lat, lon)
+      ? shell.value.regionalBrief(lat, lon, options)
       : Promise.resolve(null);
+  /**
+   * A spot's weather alone, `{weather}`, without the brief's place lookup
+   * and news search; the brief stands in where the shell has no weather.
+   */
+  const readWeather = (lat, lon, options) =>
+    shell.value?.spotWeather
+      ? shell.value.spotWeather(lat, lon, options)
+      : readBrief(lat, lon, options);
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
@@ -458,34 +1940,93 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   return {
     card,
     lost,
+    locationWithheld,
+    privatePositionWithheld,
     tick,
     away,
     finding,
     located,
     locate,
+    cancelPendingLocate() {
+      if (locating) stopLocating();
+    },
     connect,
+    syncDataManager,
     select,
+    advance,
+    wasDismissed,
     selectionGeneration,
+    claimDeferredPick,
+    open,
+    openAirport,
+    backTo,
+    back,
+    lastSeen,
+    restoreView,
+    /** The card's view registers how to read how it was left. */
+    setViewSaver(save) {
+      saveView = typeof save === 'function' ? save : null;
+    },
+    dropViewSaver(save) {
+      if (saveView === save) saveView = null;
+    },
     clear,
     refresh,
     flyTo,
+    setRadiusRing,
+    coverRadiusRing,
     follow,
+    toggleFollow,
     ask,
     readBrief,
+    readWeather,
     previews,
     canFollow,
     isFollowing,
     following,
     search,
-    nearbyGroups,
+    nearbyLayers,
+    recordsNear,
+    satellite,
+    cameraFrame,
+    cameraDetails,
+    layerModule,
     nearbySelected,
     alertsAt,
     liveLayers,
+    allLayers,
+    managerVersion,
+    layerRevision,
+    baseCatalogRevision,
+    lastDirectOn,
+    valueAt,
     breakdown,
     view,
+    viewMoving,
+    scopeTier,
+    inspectorGroup,
+    inspectorGroups,
+    /** Whether a layer's feed loads only the view's window (so it can list only what is in it). */
+    isViewLoaded: (id) => viewLoaded.has(id),
+    viewCommandRevision,
+    noteViewCommand,
     setView,
+    inspector,
+    inspectorRows,
+    inspectorPulse,
+    viewWeather,
+    setViewContextShown,
+    readViewContextShown,
+    setSelectedScopeOwner,
+    pulseInspector,
+    publishInspectorRows,
+    publishViewWeather,
+    flyToPose,
     matchesIn,
     sourceOf,
+    describe,
+    layerOff,
+    fromPin,
     canCockpit,
     cockpit,
     inView,
@@ -498,10 +2039,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
  * on it does (`src/ui/entityContextBridge.js` selects the same way): its card
  * opens, and the panel with it. The app hands it to voice, which reads
  * `generation()` when a selection is asked and passes it back as `since`.
- * The action has already selected or followed the item in its own layer, so
- * the card does not follow it again (a click on a flight does not either). A
- * card picked or cleared since the action was asked stays, and nothing opens
- * in Cockpit, where Context is hidden.
+ * The action has already selected or followed the item in its own layer;
+ * opening the card does not move the camera. A card picked or cleared since
+ * the action was asked stays, and nothing opens in Cockpit, where Context is
+ * hidden.
  * @param {import('pinia').Pinia} pinia
  * @returns {{generation: () => number, show: (identity: {layerId: string, id: string|number, label?: string, lat?: number, lon?: number}, options?: {since?: number|null, cockpitActive?: boolean}) => boolean}}
  */
@@ -515,10 +2056,7 @@ export function createContextCardOpener(pinia) {
       if (cockpitActive) return false;
       if (since !== null && store().selectionGeneration() !== since)
         return false;
-      return store().select(
-        { ...identity, id: String(identity.id) },
-        { follow: false },
-      );
+      return store().select({ ...identity, id: String(identity.id) });
     },
   };
 }

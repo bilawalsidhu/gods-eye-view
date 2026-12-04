@@ -1,28 +1,18 @@
-import { UiLifetime } from './uiLifetime.js';
 import { prefersCollapsed, readPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { applicationPinia } from './vueRuntime.js';
 import { PanelPositionControls } from './panelPositionControls.js';
 import { PanelLayoutController } from './panelLayoutController.js';
+import { flushPanelContent } from './rail/panelContent.js';
 import {
   bindPanelDisclosure,
   collapsePanelOnEscape,
-  createHoverDisclosure,
 } from './panelDisclosure.js';
 
 const SHARE_PANEL_STATE_SPECS = Object.freeze([
-  { id: 'control-panel', pinnable: true },
-  { id: 'location-bar', pinnable: true },
   { id: 'data-panel' },
-  { id: 'cctv-panel' },
-  { id: 'weather-panel' },
-  { id: 'news-panel' },
-  { id: 'recent-imagery-panel' },
-  { id: 'street-level-panel' },
-  { id: 'radio-panel' },
   { id: 'scene-panel' },
   { id: 'global-context-panel' },
-  { id: 'space-missions-panel' },
   { id: 'pp-toggles' },
   { id: 'param-slider-panel' },
 ]);
@@ -31,26 +21,13 @@ const SHARE_PANEL_STATE_SPECS = Object.freeze([
  * opening one there folds the Cockpit context rail away until it closes.
  */
 const COCKPIT_LEFT_PANEL_IDS = new Set(['data-panel', 'utilities-panel']);
-/** The command dock trays with a pin button. */
-const PINNABLE_PANEL_IDS = new Set(
-  SHARE_PANEL_STATE_SPECS.filter((spec) => spec.pinnable).map(
-    (spec) => spec.id,
-  ),
-);
 /** Standard map-view panels cleared out of the way on a fresh Cockpit entry. */
 const COCKPIT_ENTRY_COLLAPSE_PANEL_IDS = Object.freeze([
   'data-panel',
-  'cctv-panel',
-  'weather-panel',
-  'news-panel',
-  'recent-imagery-panel',
-  'street-level-panel',
   'scene-panel',
   'utilities-panel',
   'pp-toggles',
   'global-context-panel',
-  'space-missions-panel',
-  'radio-panel',
 ]);
 
 /** Own panel disclosure, docking, persistence and Cockpit rail restoration. */
@@ -94,16 +71,12 @@ export class PanelChrome {
       readSharedCollapsed,
     });
     this._disposed = false;
-    this._lifetime = new UiLifetime();
-    // The collapse, dock and pin buttons render each panel's state from the
+    // The collapse and rail buttons render each panel's state from the
     // store; their clicks take effect only once the chrome is initialized.
     this._chromeStore = store;
     this._chromeToken = store.connect({
       toggle: (panelId) => this._togglePanel(panelId),
-      pin: (panelId) => {
-        if (this._disclosurePanelIds)
-          this._setCommandDockPanelPinState(panelId);
-      },
+      reveal: (panelId) => this._revealPanel?.(panelId),
     });
     this._cockpitPanelRestore = null;
     this._cockpitContextCollapsedForDataPanel = false;
@@ -145,6 +118,7 @@ export class PanelChrome {
   }
 
   _initPanelChrome() {
+    this._panelPosition._resetStrayDisplayOpen();
     for (const control of this._panelDisclosureControls || [])
       control.destroy();
     this._panelDisclosureControls = [];
@@ -172,25 +146,6 @@ export class PanelChrome {
         allowStored: !this._initialShareState,
       });
     }
-    // The command dock always starts compact; either wing reveals on hover,
-    // focus, or click and collapses again after the interaction moves away.
-    this.setPanelCollapsed('control-panel', true, {
-      syncShare: false,
-      persist: false,
-    });
-    this.setPanelCollapsed('location-bar', true, {
-      syncShare: false,
-      persist: false,
-    });
-    this._initAutoHoverPanel('control-panel', {
-      openDelayMs: 140,
-      closeDelayMs: 420,
-    });
-    this._initAutoHoverPanel('location-bar', {
-      openDelayMs: 140,
-      closeDelayMs: 420,
-    });
-    this._initCommandDockTrayMetrics();
     this._maybeNotifyLayoutReset();
   }
 
@@ -202,9 +157,6 @@ export class PanelChrome {
       panel: document.getElementById(panelId),
       onChange: (collapsed, options) =>
         this.setPanelCollapsed(panelId, collapsed, options),
-      beforeCollapse: () => {
-        if (panelId === 'location-bar') this._closeLocationSearch?.();
-      },
       returnFocusTo: () => this._railFocusStand(panelId),
     });
   }
@@ -259,96 +211,8 @@ export class PanelChrome {
       : null;
   }
 
-  _setCommandDockPanelPinState(
-    panelId,
-    pin,
-    { restore = false, persist = true, syncShare = true } = {},
-  ) {
-    if (this._disposed || !PINNABLE_PANEL_IDS.has(panelId)) return undefined;
-    const panelEl = document.getElementById(panelId);
-    if (!panelEl) return undefined;
-    const shouldPin =
-      typeof pin === 'boolean' ? pin : !this._shownPanel(panelEl).pinned;
-    // The tray pinned last draws on top; unpinning hands the top to the
-    // other tray if it is pinned.
-    this._presentPanel(panelEl, { pinned: shouldPin, pinnedTop: shouldPin });
-    for (const otherId of PINNABLE_PANEL_IDS) {
-      if (otherId === panelId) continue;
-      const other = document.getElementById(otherId);
-      if (!other) continue;
-      this._presentPanel(other, {
-        pinnedTop: !shouldPin && this._shownPanel(other).pinned,
-      });
-    }
-    if (shouldPin) {
-      this.setPanelCollapsed(panelId, false, {
-        explicit: !restore,
-        restore,
-        persist,
-        syncShare: false,
-      });
-    } else {
-      if (!restore && !panelEl.matches(':hover')) {
-        this.setPanelCollapsed(panelId, true, {
-          explicit: true,
-          persist,
-          syncShare: false,
-        });
-      }
-    }
-    this._updateCommandDockTrayStack();
-    if (syncShare) {
-      if (!restore) this.shareLinkManager?.claimRestoreLane?.('panel', panelId);
-      this.shareLinkManager?.onPanelStateChange?.();
-    }
-    return shouldPin;
-  }
-
-  _initCommandDockTrayMetrics() {
-    return this._panelLayout._initCommandDockTrayMetrics();
-  }
-
-  _updateCommandDockTrayStack() {
-    return this._panelLayout._updateCommandDockTrayStack();
-  }
-
   _maybeNotifyLayoutReset() {
     return this._panelPosition._maybeNotifyLayoutReset();
-  }
-
-  _initAutoHoverPanel(
-    panelId,
-    { openDelayMs = 850, closeDelayMs = 1000 } = {},
-  ) {
-    const panel = document.getElementById(panelId);
-    if (!panel) return;
-    this._hoverPanelControls ??= new Map();
-    this._hoverPanelControls.get(panelId)?.destroy();
-    const controller = createHoverDisclosure({
-      panel,
-      documentRef: document,
-      disclosure: panel.querySelector(`[data-dock-toggle-target="${panelId}"]`),
-      openDelayMs,
-      closeDelayMs,
-      // A phone sheet holds its trays open; the tab bar closes them.
-      isActive: () =>
-        !this._disposed &&
-        !globalThis.document?.body?.hasAttribute?.('data-mobile-sheet'),
-      onChange: (collapsed, options) =>
-        this.setPanelCollapsed(panelId, collapsed, options),
-      onEscape: (event) => this._collapsePanelOnEscape(event, panelId),
-      focusTarget:
-        panelId === 'control-panel'
-          ? () =>
-              panel.querySelector('.map-stack-chip.active') ||
-              panel.querySelector('.map-stack-chip')
-          : null,
-    });
-    this._hoverPanelControls.set(panelId, controller);
-    if (panelId === 'control-panel') {
-      this._cancelMapSourceFocus?.();
-      this._cancelMapSourceFocus = controller.cancelPendingFocus;
-    }
   }
 
   _restorePanelCollapsedState(panelId, options1) {
@@ -379,10 +243,11 @@ export class PanelChrome {
         ? document.getElementById(panelOrId)
         : panelOrId;
     if (!panelEl?.id) return;
-    this._chromeStore.publish(this._chromeToken, panelEl.id, {
-      ...this._shownPanel(panelEl),
-      ...patch,
-    });
+    const next = { ...this._shownPanel(panelEl), ...patch };
+    this._chromeStore.publish(this._chromeToken, panelEl.id, next);
+    // Content skipped while the panel was closed is painted now, before the
+    // layout pass measures the panel or anything reads its rows.
+    if (!next.collapsed) flushPanelContent(panelEl);
   }
 
   /**
@@ -409,7 +274,6 @@ export class PanelChrome {
         id: spec.id,
         collapsed: this.readSharedCollapsed(spec.id) ?? collapsed,
       };
-      if (spec.pinnable) entry.pinned = shown.pinned;
       specs.push(entry);
     }
     return specs.length ? { specs } : null;
@@ -421,16 +285,7 @@ export class PanelChrome {
     for (const spec of SHARE_PANEL_STATE_SPECS) {
       const state = specsById.get(spec.id);
       if (!state || typeof state.collapsed !== 'boolean') continue;
-      if (spec.pinnable && typeof state.pinned === 'boolean') {
-        this._setCommandDockPanelPinState(spec.id, state.pinned, {
-          restore: true,
-          persist: false,
-          syncShare: false,
-        });
-      }
-      const nextCollapsed =
-        state.pinned && spec.pinnable ? false : state.collapsed;
-      this.setPanelCollapsed(spec.id, nextCollapsed, {
+      this.setPanelCollapsed(spec.id, state.collapsed, {
         restore: true,
         persist: false,
         syncShare: false,
@@ -449,8 +304,6 @@ export class PanelChrome {
       syncShare = true,
     } = {},
   ) {
-    if (panelId === 'control-panel' && collapsed)
-      this._cancelMapSourceFocus?.();
     const panelEl = document.getElementById(panelId);
     if (!panelEl) return;
     if (explicit && !restore)
@@ -458,9 +311,9 @@ export class PanelChrome {
     const nextCollapsed = Boolean(collapsed);
     const wasAutoCollapsed = Boolean(this._shownPanel(panelEl).auto);
     // One panel is open per desktop side: opening a side panel, whether the
-    // user asked or a feature revealed it (Street Level's viewer, a selected
-    // radio station), owns the whole accordion, including peers that were
-    // only presentation-collapsed during a saved-state restore.
+    // user asked or a feature revealed it, owns the whole accordion,
+    // including peers that were only presentation-collapsed during a
+    // saved-state restore.
     const sideStack = [this._leftPanelStack, this._rightPanelStack].find(
       (stack) => stack && panelEl.parentElement === stack,
     );
@@ -488,12 +341,9 @@ export class PanelChrome {
     const leftOwnerPanel = this._leftPanelStack?.contains(panelEl)
       ? panelEl
       : null;
-    const rightOwnerPanel =
-      panelId === 'radio-panel'
-        ? document.getElementById('global-context-panel')
-        : this._rightPanelStack?.contains(panelEl)
-          ? panelEl
-          : null;
+    const rightOwnerPanel = this._rightPanelStack?.contains(panelEl)
+      ? panelEl
+      : null;
     const priorLeftOwner = this._panelLayout._leftStackPreferredPanelId;
     const priorRightOwner = this._panelLayout._rightStackPreferredPanelId;
     if (!restore && !nextCollapsed && leftOwnerPanel) {
@@ -507,6 +357,8 @@ export class PanelChrome {
       this._panelLayout._leftStackPreferredPanelId = null;
     }
     if (!restore && !nextCollapsed && rightOwnerPanel) {
+      if (explicit && !document.body?.classList.contains('mobile-shell'))
+        this._chromeStore.claimRightRail(this._chromeToken);
       this._panelLayout._rightStackPreferredPanelId = rightOwnerPanel.id;
     } else if (
       explicit &&
@@ -515,22 +367,6 @@ export class PanelChrome {
       rightOwnerPanel?.id === this._panelLayout._rightStackPreferredPanelId
     ) {
       this._panelLayout._rightStackPreferredPanelId = null;
-    }
-    // Reveal Radio's owner before the no-op check: the nested section may
-    // already be expanded while its Context parent is closed.
-    const contextPanel = document.getElementById('global-context-panel');
-    if (
-      !nextCollapsed &&
-      panelId === 'radio-panel' &&
-      contextPanel &&
-      this._shownPanel(contextPanel).collapsed
-    ) {
-      this.setPanelCollapsed('global-context-panel', false, {
-        explicit,
-        restore,
-        persist,
-        syncShare,
-      });
     }
     if (
       this._shownPanel(panelEl).collapsed === nextCollapsed &&
@@ -558,37 +394,19 @@ export class PanelChrome {
         this.cockpitView.setContextCollapsed(true);
       }
     }
-    if (!nextCollapsed && !restore && panelId === 'location-bar') {
-      const otherPanel = document.getElementById('control-panel');
-      if (otherPanel && !this._shownPanel(otherPanel).pinned) {
-        this.setPanelCollapsed('control-panel', true, {
-          restore,
-          persist,
-          syncShare,
-        });
-      }
-    } else if (!nextCollapsed && !restore && panelId === 'control-panel') {
-      const otherPanel = document.getElementById('location-bar');
-      if (otherPanel && !this._shownPanel(otherPanel).pinned) {
-        this.setPanelCollapsed('location-bar', true, {
-          restore,
-          persist,
-          syncShare,
-        });
-      }
-    }
     this._presentPanel(panelEl, { collapsed: nextCollapsed, auto: null });
     if (
       nextCollapsed &&
       this.cockpitView?.active &&
       COCKPIT_LEFT_PANEL_IDS.has(panelId) &&
-      this._cockpitContextCollapsedForDataPanel &&
       !this._otherCockpitLeftPanelOpen(panelId)
     ) {
-      this._cockpitContextCollapsedForDataPanel = false;
-      this.cockpitView.setContextCollapsed(false);
+      if (this._cockpitContextCollapsedForDataPanel) {
+        this._cockpitContextCollapsedForDataPanel = false;
+        this.cockpitView.setContextCollapsed(false);
+      }
     }
-    if (persist !== false)
+    if (persist !== false && !this._persistenceHolds)
       this._savePanelCollapsedState(panelId, nextCollapsed);
     if (panelId === 'pp-toggles') {
       this._layoutRightPanels();
@@ -596,14 +414,26 @@ export class PanelChrome {
     if (this._rightPanelStack?.contains(panelEl)) {
       this._scheduleRightPanelLayout({ reconsiderAutoCollapse: true });
     }
-    if (panelId === 'cctv-panel') {
-      this._syncCctvPanelViewport();
-    }
-    this._lifetime.frame(() => this._updateCommandDockTrayStack());
     this._scheduleLeftPanelLayout({
       reconsiderAutoCollapse: this._leftPanelStack?.contains(panelEl) === true,
     });
     if (syncShare) this.shareLinkManager?.onPanelStateChange?.();
+  }
+
+  /**
+   * While held, panels open and close as asked but no collapsed-state choice
+   * is written to localStorage. Returns an idempotent release function.
+   * @returns {() => void}
+   */
+  suspendPanelPersistence() {
+    this._persistenceHolds = (this._persistenceHolds ?? 0) + 1;
+    let held = true;
+    return () => {
+      if (held) {
+        held = false;
+        this._persistenceHolds -= 1;
+      }
+    };
   }
 
   _layoutRightPanels() {
@@ -649,14 +479,10 @@ export class PanelChrome {
     // entry closed while this owner can still present them.
     this.exitCockpit();
     this._disposed = true;
-    this._lifetime.destroy();
     this._chromeStore.detach(this._chromeToken);
     this._panelLayout.destroy();
     for (const control of this._panelDisclosureControls || [])
       control.destroy();
     this._panelDisclosureControls = [];
-    this._hoverPanelControls?.forEach((control) => control.destroy());
-    this._hoverPanelControls?.clear();
-    this._cancelMapSourceFocus?.();
   }
 }

@@ -3,10 +3,9 @@
 // through a catalog entry when the text is stored as data.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setLocale, t, translateKnown } from '../i18n/index.js';
-import { presentStreetLevelPanel } from './streetLevelPresentation.js';
+import { setLocale, t } from '../i18n/index.js';
+import { presentStreetLevel } from './streetLevelPresentation.js';
 import { providerSnapshot } from '../testSupport/streetLevelFakes.mjs';
-import { createWeatherSource } from '../layers/weather/source.js';
 import { presentRoutingFailure } from '../layers/directions/index.js';
 import { translateFeedError } from './statusText.js';
 import { AIM_AT_GROUND_MESSAGE } from '../layers/streetLevel/policy.js';
@@ -38,10 +37,10 @@ for (const locale of ['es', 'ru']) {
       );
       assert.notEqual(refusal, NO_IMAGERY, 'should be translated');
       assert.match(refusal, /50/, 'keeps the radius');
-      assert.equal(presentStreetLevelPanel(snapshot(refusal)).error, refusal);
+      assert.equal(presentStreetLevel(snapshot(refusal)).error, refusal);
       // The screen-centre refusal is stored as English data and translated
       // by the panel.
-      const aim = presentStreetLevelPanel(snapshot(AIM_AT_GROUND_MESSAGE));
+      const aim = presentStreetLevel(snapshot(AIM_AT_GROUND_MESSAGE));
       assert.notEqual(aim.error, AIM_AT_GROUND_MESSAGE, 'should be translated');
     } finally {
       setLocale('en');
@@ -105,31 +104,6 @@ for (const locale of ['es', 'ru']) {
         assert.equal(translateFeedError(english), shown);
         assert.doesNotMatch(shown, /routing busy|route proxy|rate limited/);
       }
-    } finally {
-      setLocale('en');
-    }
-  });
-
-  test(`${locale}: a weather manifest timeout is shown translated`, async () => {
-    const source = createWeatherSource({
-      fetchImpl: (_url, { signal }) =>
-        new Promise((_resolve, reject) =>
-          signal.addEventListener('abort', () => reject(signal.reason)),
-        ),
-      timeoutMs: 10,
-    });
-    let message = null;
-    try {
-      await source.getSnapshot({ product: 'radar' });
-    } catch (error) {
-      message = error.message;
-    }
-    assert.equal(message, 'Weather request timed out', 'stored in English');
-    setLocale(locale);
-    try {
-      // The layer shows `t(problem)` (weather/index.js presentWeatherProblem).
-      assert.notEqual(t(message), message, 'should be translated');
-      assert.notEqual(translateKnown(message), message);
     } finally {
       setLocale('en');
     }

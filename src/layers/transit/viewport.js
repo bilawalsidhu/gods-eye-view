@@ -1,14 +1,14 @@
 import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { findCamera } from '../../render/rendererOf.js';
+import { inflateViewBounds } from './policy.js';
+import { transitFeedsInRange } from '../../data/transitFeeds.js';
 import {
   ACTIVATION_ENTER_ALTITUDE_M,
   ACTIVATION_EXIT_ALTITUDE_M,
   CAMERA_DEBOUNCE_MS,
   RANGE_SLACK_KM,
-  inflateViewBounds,
-} from './policy.js';
-import { transitFeedsInRange } from '../../data/transitFeeds.js';
+} from '../../data/transitPolicy.js';
 
 /**
  * Camera-driven feed activation: only the feeds whose coverage circle contains
@@ -118,7 +118,7 @@ export function createViewport({ state, services, parts }) {
     parts.rendering.syncRenderHold();
     governorRequestRender('transit-proximity');
     // Repaint now: the row follows the camera, the manager tick is 15 s.
-    if (changed) state._dataManager?.refreshLayerStats?.('transit');
+    if (changed) state._panel?.invalidate();
   }
 
   function onCameraChanged() {
@@ -127,6 +127,13 @@ export function createViewport({ state, services, parts }) {
     // vehicles under the cursor to start moving again.
     refreshViewBounds();
     clearTimeout(state._cameraDebounceTimer);
+    // Retiring above the altitude ceiling runs immediately so continuous rapid
+    // zoom-out never drags local city buses into orbital space.
+    if (state._altitudeGateOpen && !altitudeGateOpen(getCameraAltitude())) {
+      state._cameraDebounceTimer = null;
+      runProximityCheck();
+      return;
+    }
     state._cameraDebounceTimer = setTimeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();

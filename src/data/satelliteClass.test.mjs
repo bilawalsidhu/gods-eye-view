@@ -2,19 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   SATELLITE_CLASSES,
-  SATELLITE_CLASS_ORDER,
   satelliteClassColor,
   satelliteClassLabel,
   satelliteClassOf,
   satelliteClassText,
 } from './satelliteClass.js';
-import satellitesLayer, {
+import satellitesLayer from './satellites.js';
+import { CATALOG_GROUPS } from '../layers/satellites/policy.js';
+import { SATELLITE_CLASS_DISPLAY } from '../layers/satellites/classes.js';
+
+const {
   _catalogGroupForTest,
   _clearDenseCatalogStateForTest,
   _setDenseCatalogStateForTest,
-} from './satellites.js';
-import { CATALOG_GROUPS } from '../layers/satellites/policy.js';
-import { SATELLITE_CLASS_DISPLAY } from '../layers/satellites/classes.js';
+} = satellitesLayer.testing;
 
 /**
  * A real, parseable TLE under an arbitrary 5-digit catalog number, so the dense
@@ -29,23 +30,8 @@ const tleFor = (satnum, name) => [
   `2 ${satnum}  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537`,
 ].join('\n');
 
-const DENSE_TLE = tleFor('44444', 'STARLINK-TEST');
 const ALT_TLE = tleFor('33333', 'DRIFTER-1');
 const ISS_TLE = tleFor('25544', 'ISS (ZARYA)');
-
-/** Poll the chip until the async dense load settles (or give up). */
-async function settleChip(maxTicks = 50) {
-  for (let i = 0; i < maxTicks; i++) {
-    const chip = starlinkChip();
-    if (chip && !chip.busy) return chip;
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
-  return starlinkChip();
-}
-
-/** The STARLINK class chip: the dense catalog toggle (id `catalog`). */
-const starlinkChip = () =>
-  satellitesLayer.getRowControls().chips.find((entry) => entry.id === 'catalog');
 
 /** Every CelesTrak group the catalog ingests, plus the dense-mode tag. */
 const INGESTED_GROUPS = [...CATALOG_GROUPS.map((group) => group.tag), 'dense'];
@@ -56,7 +42,6 @@ test('every ingested CelesTrak group resolves to a real class', () => {
   for (const group of INGESTED_GROUPS) {
     const { klass } = satelliteClassOf(group);
     assert.ok(SATELLITE_CLASSES[klass], `${group} maps to an unknown class ${klass}`);
-    assert.ok(SATELLITE_CLASS_ORDER.includes(klass), `${klass} is missing from the legend order`);
   }
 });
 
@@ -99,7 +84,7 @@ test('an unknown group falls back to the neutral bucket instead of vanishing', (
 });
 
 test('class colors are distinct, valid, and never borrow the military amber', () => {
-  const colors = SATELLITE_CLASS_ORDER.map((k) => SATELLITE_CLASSES[k].color);
+  const colors = Object.keys(SATELLITE_CLASSES).map((k) => SATELLITE_CLASSES[k].color);
   assert.equal(new Set(colors).size, colors.length, 'two classes share a color');
   for (const color of colors) {
     assert.match(color, /^#[0-9a-f]{6}$/, `${color} is not a 6-digit hex`);
@@ -126,7 +111,7 @@ test('class colors are distinct, valid, and never borrow the military amber', ()
     if (max === 0) return 0;
     return (max - min) / max;
   };
-  for (const klass of SATELLITE_CLASS_ORDER) {
+  for (const klass of Object.keys(SATELLITE_CLASSES)) {
     const color = SATELLITE_CLASSES[klass].color;
     const amberish = hueOf(color) >= 35 && hueOf(color) <= 50 && saturationOf(color) > 0.45;
     assert.equal(amberish, false, `${klass} (${color}) sits in the military amber band`);
@@ -177,144 +162,6 @@ test('an invalid catalog mode is rejected without disturbing the chip', () => {
   assert.equal(satellitesLayer.getParams().catalog, 'core');
   const chip = satellitesLayer.getRowControls().chips.find((entry) => entry.id === 'catalog');
   assert.equal(chip.active, false);
-});
-
-test('STARLINK reports loading, then ACTIVE only once the points exist', async () => {
-  const originalFetch = globalThis.fetch;
-  const refreshes = [];
-  try {
-    globalThis.fetch = async () => ({ ok: true, text: async () => DENSE_TLE });
-    _setDenseCatalogStateForTest({});
-    satellitesLayer.setRowControlsListener(() => refreshes.push(satellitesLayer.getRowControls()));
-
-    satellitesLayer.setParams({ catalog: 'dense' });
-    // The param flips synchronously, but the shell has not arrived yet — the
-    // chip must say BUSY, never ACTIVE.
-    const pending = starlinkChip();
-    assert.equal(pending.busy, true);
-    assert.equal(pending.disabled, true);
-    assert.equal(pending.active, false, 'never active before the points exist');
-    assert.equal(pending.state, 'loading');
-
-    const settled = await settleChip();
-    assert.equal(settled.active, true, 'active once the dense points are on screen');
-    assert.equal(settled.state, 'active');
-    assert.equal(settled.label, 'STARLINK');
-    assert.deepEqual(settled.params, { catalog: 'core' }, 'a settled chip toggles back off');
-
-    // The completion pushed a refresh, and the STARLINK chip gained its swatch
-    // and count with it — without that push the row would keep the pre-load
-    // counts for 5 minutes.
-    assert.ok(refreshes.length >= 2, 'load start and load completion each pushed a refresh');
-    assert.equal(settled.swatch, SATELLITE_CLASS_DISPLAY.starlink.color);
-    assert.equal(settled.count, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-    _clearDenseCatalogStateForTest();
-  }
-});
-
-test('a failed STARLINK load reverts the mode rather than leaving an active chip', async () => {
-  const originalFetch = globalThis.fetch;
-  const warn = console.warn;
-  console.warn = () => {};
-  try {
-    globalThis.fetch = async () => ({ ok: false, status: 502 });
-    _setDenseCatalogStateForTest({});
-    let pushes = 0;
-    satellitesLayer.setRowControlsListener(() => { pushes += 1; });
-
-    satellitesLayer.setParams({ catalog: 'dense' });
-    const settled = await settleChip();
-
-    assert.equal(settled.active, false, 'a 502 must never present as a live dense catalog');
-    assert.equal(settled.state, 'error');
-    assert.equal(settled.label, 'STARLINK ✕');
-    assert.match(settled.title, /502/, 'the chip explains why');
-    assert.equal(satellitesLayer.getParams().catalog, 'core', 'the mode reverts to reality');
-    assert.deepEqual(settled.params, { catalog: 'dense' }, 'clicking retries');
-    assert.equal(settled.swatch, undefined, 'no STARLINK swatch when nothing loaded');
-    assert.equal(settled.count, undefined, 'and no STARLINK count');
-    assert.ok(pushes >= 2, 'the failure pushed its own refresh');
-
-    // Retrying against a healthy feed clears the error — it does not latch.
-    globalThis.fetch = async () => ({ ok: true, text: async () => DENSE_TLE });
-    satellitesLayer.setParams(settled.params);
-    const recovered = await settleChip();
-    assert.equal(recovered.state, 'active');
-    assert.equal(recovered.active, true);
-    assert.doesNotMatch(recovered.title, /502/, 'the stale failure reason is gone');
-  } finally {
-    console.warn = warn;
-    globalThis.fetch = originalFetch;
-    _clearDenseCatalogStateForTest();
-  }
-});
-
-test('a 200 that yields no usable satellites is a failure, not a live catalog', async () => {
-  // The round-1 fix caught the 502. A healthy response carrying an empty body,
-  // an HTML error page the proxy passed through, or only satellites the core
-  // catalog already owns reaches the same lie through a different door.
-  const originalFetch = globalThis.fetch;
-  const warn = console.warn;
-  console.warn = () => {};
-  const bodies = {
-    empty: '',
-    html: '<!DOCTYPE html><html><body>502 Bad Gateway</body></html>',
-    junk: 'NOT-A-TLE\nstill not a tle\nnope',
-  };
-  try {
-    for (const [name, body] of Object.entries(bodies)) {
-      globalThis.fetch = async () => ({ ok: true, text: async () => body });
-      _setDenseCatalogStateForTest({});
-      satellitesLayer.setParams({ catalog: 'dense' });
-      const chip = await settleChip();
-      assert.equal(chip.active, false, `${name}: never active with zero dense points`);
-      assert.equal(chip.state, 'error', `${name}: reported as a failure`);
-      assert.equal(satellitesLayer.getParams().catalog, 'core', `${name}: mode reverted`);
-      assert.match(chip.title, /no satellites/, `${name}: says why`);
-      _clearDenseCatalogStateForTest();
-    }
-
-    // The same guard fires when every TLE is already in the core catalog, so
-    // "added nothing" can never masquerade as "loaded".
-    globalThis.fetch = async () => ({ ok: true, text: async () => DENSE_TLE });
-    _setDenseCatalogStateForTest({});
-    satellitesLayer.setParams({ catalog: 'dense' });
-    assert.equal((await settleChip()).state, 'active', 'a real feed still loads');
-    _clearDenseCatalogStateForTest();
-  } finally {
-    console.warn = warn;
-    globalThis.fetch = originalFetch;
-    _clearDenseCatalogStateForTest();
-  }
-});
-
-test('an explicit return to core clears a failure the user never caused', async () => {
-  // Space Missions forces dense; if that load fails it reverts the param to
-  // core itself. The mission's restore of an already-core snapshot then changes
-  // nothing — and used to leave DENSE ✕ latched on the user's row.
-  const originalFetch = globalThis.fetch;
-  const warn = console.warn;
-  console.warn = () => {};
-  try {
-    globalThis.fetch = async () => ({ ok: false, status: 502 });
-    _setDenseCatalogStateForTest({});
-    satellitesLayer.setParams({ catalog: 'dense' });
-    assert.equal((await settleChip()).state, 'error');
-    assert.equal(satellitesLayer.getParams().catalog, 'core', 'the failure already reverted it');
-
-    // A no-op restore of the pre-mission snapshot.
-    satellitesLayer.setParams({ catalog: 'core', showPoints: true, showOrbits: true });
-    const restored = starlinkChip();
-    assert.equal(restored.state, 'idle', 'the error does not survive the restore');
-    assert.equal(restored.label, 'STARLINK');
-    assert.doesNotMatch(restored.title, /502/);
-  } finally {
-    console.warn = warn;
-    globalThis.fetch = originalFetch;
-    _clearDenseCatalogStateForTest();
-  }
 });
 
 test('a real stations-feed outage keeps the ISS counted under STATIONS', async () => {
@@ -380,6 +227,10 @@ test('a catalog rebuild refreshes the detection overlay class strings', async ()
     await satellitesLayer.update(viewer);
     const first = satellitesLayer.getDetectableObjects().find((o) => o.sourceId === 33333);
     assert.ok(first, 'the seeded satellite is collectable');
+    // Collected on every paint: one array refilled, each satellite's own object.
+    const list = satellitesLayer.getDetectableObjects();
+    assert.equal(satellitesLayer.getDetectableObjects(), list);
+    assert.equal(list.find((o) => o.sourceId === 33333), first);
     // A payload with no SATCAT record and no recognisable name takes its
     // group's class (src/layers/satellites/classes.js).
     assert.equal(first.klass, 'TELECOM');

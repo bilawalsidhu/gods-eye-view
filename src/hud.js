@@ -1,4 +1,3 @@
-import { applicationServices } from './services/application.js';
 /**
  * @module hud
  * @description Intelligence HUD Overlay — NRO/NGA Satellite Aesthetic.
@@ -18,19 +17,22 @@ import { applicationServices } from './services/application.js';
  *
  * Color theming is driven by the active shader mode via CSS custom properties.
  */
+import { nextBand } from './data/viewBands.js';
+import { applicationServices } from './services/application.js';
 
 import { toDegrees, toRadians } from './geo/index.js';
 import { findCamera } from './render/rendererOf.js';
 import { greatCircleKm } from './geoDistance.js';
+import { observerSolarElevation } from './data/satellitePass.js';
 import { forward as toMGRS } from 'mgrs';
 import { CITY_POIS } from './cityPois.js';
-import { worldTimeFor } from './time/worldClock.js';
-
-// The HUD stamps its readouts with the world time; its sun is the sky's.
-const hudTime = worldTimeFor('hud');
-const skyTime = worldTimeFor('sky');
+import { worldClock, worldTimeFor } from './time/worldClock.js';
 import { composeLocalityTag } from './hudLocality.js';
-import { hudQuantity, LOCALIZED_LOCALITY } from './hudLocalityFormat.js';
+import {
+  hudAltitude,
+  hudQuantity,
+  LOCALIZED_LOCALITY,
+} from './hudLocalityFormat.js';
 import {
   ellipsoidalToMslDisplayM,
   ensureGeoidReady,
@@ -50,7 +52,13 @@ import {
   provenanceLine,
   provenanceTag,
 } from './data/layerSnapshot.js';
-import { DEFAULT_HUD_LAYOUT, normalizeHudLayout } from './hudLayouts.js';
+import {
+  DEFAULT_HUD_LAYOUT,
+  normalizeHudLayout,
+  normalizeHudStyle,
+  readSavedHudStyle,
+  saveHudStyle,
+} from './hudLayouts.js';
 import {
   formatNumber,
   getLocale,
@@ -63,6 +71,10 @@ import { localizeLayerName } from './ui/layerPanel.js';
 import { isEmbeddedInline } from './app/embed.js';
 import { openingPlaying } from './app/openingIntro.js';
 import { subscribeSelectedVessel } from './hudReadouts.js';
+
+// The HUD stamps its readouts with the world time; its sun is the sky's.
+const hudTime = worldTimeFor('hud');
+const skyTime = worldTimeFor('sky');
 
 /** Color palettes keyed by shader mode; applied as CSS custom properties. */
 const HUD_COLORS = {
@@ -179,19 +191,23 @@ function summaryForbiddenWords(context) {
   ];
 }
 
-/** The name shown for a _viewBand() id. */
+/** The name shown for each band of the shared zoom ladder (data/viewBands.js). */
 function viewBandLabel(band) {
   switch (band) {
-    case 'STREET':
-      return t('STREET', { context: 'view band' });
-    case 'CITY':
+    case 6:
+      return t('DISTRICT', { context: 'view band' });
+    case 5:
       return t('CITY', { context: 'view band' });
-    case 'METRO':
+    case 4:
       return t('METRO', { context: 'view band' });
-    case 'REGIONAL':
+    case 3:
       return t('REGIONAL', { context: 'view band' });
+    case 2:
+      return t('COUNTRY', { context: 'view band' });
+    case 1:
+      return t('CONTINENTAL', { context: 'view band' });
     default:
-      return t('GLOBAL', { context: 'view band' });
+      return t('GLOBE', { context: 'view band' });
   }
 }
 
@@ -218,33 +234,84 @@ const NEARBY_POINTS = Object.values(CITY_POIS).flatMap((city) =>
 );
 
 /**
- * Full-screen intelligence HUD overlay rendered on top of the map canvas.
- *
- * Displays MGRS/lat-lon, altitude and off-nadir readouts from the live
- * camera, UTC clocks, an approximate sun elevation, the selected vessel and a
- * semantic summary line built from the view and its data feeds, alongside
- * styling that is not sensor metadata: the classification banner, generated
- * mission, sensor and orbit identifiers, the fixed sensor strip, the REC blink
- * and the altitude-scaled GSD/NIIRS figures. Readouts update on independent
- * fixed cadences.
+ * Format a replay clock delta against wall time for the top-right badge.
+ * @param {number} deltaMs - `worldClock.now - Date.now()` in milliseconds.
+ * @returns {string} e.g. `'HIST −02:14'`, `'HIST −3d 04h'`, `'SIM +00:30'`.
  */
+export function formatReplayOffset(deltaMs) {
+  const future = Number.isFinite(deltaMs) && deltaMs > 0;
+  const prefix = future ? 'SIM' : 'HIST';
+  const sign = future ? '+' : '−';
+  const absSec = Math.max(0, Math.round(Math.abs(deltaMs || 0) / 1000));
+  if (absSec < 60) return `${prefix} ${sign}${absSec}s`;
+  if (absSec < 86400) {
+    const hours = Math.floor(absSec / 3600);
+    const minutes = Math.floor((absSec % 3600) / 60);
+    return `${prefix} ${sign}${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  }
+  const days = Math.floor(absSec / 86400);
+  const hours = Math.floor((absSec % 86400) / 3600);
+  return `${prefix} ${sign}${days}d ${String(hours).padStart(2, '0')}h`;
+}
+
 /**
- * The view's attributes on #intel-hud itself: shown or not, layout variant
- * and style colors. Stylesheets and layout elsewhere on the page read them.
+ * Normalize an optional host-provided HUD identity override.
+ * @param {{classification?: string|null, system?: string|null, accent?: boolean}|null|undefined} identity
  */
-const HUD_FRAME_KEYS = Object.freeze(['active', 'variant', 'colors']);
+function normalizeHudIdentity(identity) {
+  if (!identity || typeof identity !== 'object') {
+    return { classification: null, system: null, accent: false };
+  }
+  const classification =
+    typeof identity.classification === 'string' &&
+    identity.classification.trim()
+      ? identity.classification.trim()
+      : null;
+  const system =
+    typeof identity.system === 'string' && identity.system.trim()
+      ? identity.system.trim()
+      : null;
+  return {
+    classification,
+    system,
+    accent: Boolean(identity.accent),
+  };
+}
+
+/** The summary caret's blink: shown, then hidden, in a 1.1 s cycle. */
+const CARET_SHOWN_MS = 605;
+const CARET_HIDDEN_MS = 495;
+
+/**
+ * The view's attributes on #intel-hud itself: shown or not, layout variant,
+ * visual style, live/replay/recording state, identity accent, and style colors.
+ * Stylesheets and layout elsewhere on the page read them.
+ */
+const HUD_FRAME_KEYS = Object.freeze([
+  'active',
+  'variant',
+  'style',
+  'timeState',
+  'recording',
+  'identityAccent',
+  'colors',
+]);
 
 /** @param {object} view @returns {object} Its {@link HUD_FRAME_KEYS}. */
 function pickFrame(view) {
   return Object.fromEntries(HUD_FRAME_KEYS.map((key) => [key, view[key]]));
 }
 
+/** Full-screen HUD overlay over the map canvas; see the module header. */
 export class IntelHUD {
   /**
    * @param {object} viewer - The scene the HUD sits over.
    * @param {object} [options]
    * @param {import('./render/contract/camera').CameraPort} [options.camera]
    *   Camera telemetry; default the viewer's renderer's camera.
+   * @param {string} [options.hudStyle] - Initial HUD visual style.
+   * @param {{classification?: string|null, system?: string|null, accent?: boolean}} [options.identity]
+   *   Optional host-supplied classification/system banner lines.
    */
   constructor(
     viewer,
@@ -255,6 +322,8 @@ export class IntelHUD {
       summaryService = applicationServices.summary,
       publish = () => {},
       camera = findCamera(viewer),
+      hudStyle,
+      identity,
     } = {},
   ) {
     if (!camera) throw new Error('IntelHUD needs a camera port');
@@ -285,15 +354,21 @@ export class IntelHUD {
     this._view = null;
     this._viewSignature = '';
     this._variant = DEFAULT_HUD_LAYOUT;
+    this._hudStyle =
+      hudStyle != null ? normalizeHudStyle(hudStyle) : readSavedHudStyle();
+    this._identity = normalizeHudIdentity(identity);
+    this._recording = false;
     this._recBlinkState = true;
     this._updateInterval = null;
     this._recBlinkInterval = null;
+    this._caretTimeout = null;
     this._timestampInterval = null;
     this._summaryInterval = null;
     this._summaryTypingInterval = null;
     this._latestMetrics = null;
     this._dataManager = null;
     this._dataManagerUnsubscribe = null;
+    this._clockUnsubscribe = null;
     this._summaryDirty = true;
     this._summaryRequest = null;
     this._summaryUnconfigured = false;
@@ -310,6 +385,10 @@ export class IntelHUD {
     // A) kick a real AI summary once the intro fly-to settles.
     this._firstMetricsShown = false;
     this._firstSummaryKicked = false;
+    this._showingAiSummary = false;
+    this._lastSummarySyncBand = null;
+    this._lastSummarySyncAltTag = null;
+    this._lastSummarySyncProvenance = null;
     // ALT readout datum: the camera height the renderer reports is ELLIPSOIDAL, the
     // number a viewer reads is MSL. N comes from the same lazy ~2.7 MB EGM96
     // chunk the flight layers use — requested on the first telemetry tick of a
@@ -335,6 +414,7 @@ export class IntelHUD {
       if (this._summaryRequest || typing) {
         // Cancelled requests and partially typed replies are not reusable answers.
         this._lastSummarySignature = null;
+        this._lastSummaryReply = null;
       }
       this._summaryRequest?.abort();
       this._stopSummaryTyping();
@@ -354,8 +434,12 @@ export class IntelHUD {
     this._sensorId = `OPS-${4100 + Math.floor(Math.random() * 100)}`;
     this._orbitNum = 47000 + Math.floor(Math.random() * 1000);
     this._passNum = 100 + Math.floor(Math.random() * 200);
+    this._defaultClassification = 'TOP SECRET // SI-TK // NOFORN';
+    this._defaultSystem = `${this._missionId}  ${this._sensorId}`;
+    this._defaultOrbital = `ORB: ${this._orbitNum}  PASS: DESC-${this._passNum}`;
 
     this._initView();
+    this._clockUnsubscribe = worldClock.subscribe(() => this._syncTimeState());
     this._vesselUnsubscribe = subscribeSelectedVessel((readout) =>
       this._present({
         vessel: readout
@@ -409,7 +493,7 @@ export class IntelHUD {
         ? t(MODE_LABELS[this._currentStyle])
         : this._currentStyle.toUpperCase(),
       summaryLabel: t('SUMMARY'),
-      rec: t('REC'),
+      ...this._timeViewPatch(),
       ...(this._view.vessel.active
         ? {}
         : { vessel: { active: false, text: t('AIS: --') } }),
@@ -417,6 +501,47 @@ export class IntelHUD {
     if (this._visible && this._displayed && this._latestMetrics)
       this._updateCameraData();
     this._setSummaryText(this._composeSummary(), false);
+  }
+
+  /**
+   * Build the live/replay/recording view fields from the world clock and
+   * recording state.
+   */
+  _timeViewPatch() {
+    const clockState = worldClock.getState();
+    const isLive = clockState?.live !== false;
+    const isRecording = Boolean(this._recording);
+    const timeState = isLive ? 'live' : 'replay';
+    let rec;
+    if (isRecording && !isLive) {
+      rec = `${t('REPLAY')} · ${t('REC')}`;
+    } else if (isRecording) {
+      rec = t('REC');
+    } else if (isLive) {
+      rec = t('LIVE');
+    } else {
+      rec = t('REPLAY');
+    }
+    const orbital = isLive
+      ? this._defaultOrbital
+      : formatReplayOffset((clockState?.now ?? hudTime()) - Date.now());
+    return {
+      timeState,
+      recording: isRecording,
+      rec,
+      orbital,
+      ...(isRecording ? {} : { recShown: null }),
+    };
+  }
+
+  /** Sync live/replay clock & recording status into the presented HUD view. */
+  _syncTimeState() {
+    if (this._destroyed || !this._view) return;
+    const patch = this._timeViewPatch();
+    if (!worldClock.getState()?.live) {
+      patch.timestamp = this._formatUTC();
+    }
+    this._present(patch);
   }
 
   /**
@@ -429,16 +554,18 @@ export class IntelHUD {
     this._view = {
       active: false,
       variant: this._variant,
+      style: this._hudStyle,
       colors: null,
-      classification: 'TOP SECRET // SI-TK // NOFORN',
-      system: `${this._missionId}  ${this._sensorId}`,
+      classification:
+        this._identity.classification ?? this._defaultClassification,
+      system: this._identity.system ?? this._defaultSystem,
+      identityAccent: this._identity.accent,
       mode: t(MODE_LABELS.normal),
       summaryLabel: t('SUMMARY'),
       summary: t('Awaiting telemetry...'),
-      rec: t('REC'),
       recShown: null,
       timestamp: '2026-01-01 00:00:00Z',
-      orbital: `ORB: ${this._orbitNum}  PASS: DESC-${this._passNum}`,
+      ...this._timeViewPatch(),
       mgrs: 'MGRS: ---',
       latlon: `--°--'--"N ---°--'--"W`,
       gsd: 'GSD: --m  NIIRS: --',
@@ -480,14 +607,34 @@ export class IntelHUD {
     this._stopTimers();
     // Timestamp — every second
     this._timestampInterval = setInterval(() => {
-      this._present({ timestamp: this._formatUTC() });
+      const clockState = worldClock.getState();
+      const patch = { timestamp: this._formatUTC() };
+      if (clockState?.live === false) {
+        patch.orbital = formatReplayOffset(
+          (clockState.now ?? hudTime()) - Date.now(),
+        );
+      }
+      this._present(patch);
     }, 1000);
 
-    // REC blink — every 800ms
+    // REC blink — every 800ms while actively recording; live/replay stays steady.
     this._recBlinkInterval = setInterval(() => {
+      if (!this._recording) return;
       this._recBlinkState = !this._recBlinkState;
       this._present({ recShown: this._recBlinkState });
     }, 800);
+
+    // Summary caret blink — a 1.1 s cycle, shown for its first 55%. A timer,
+    // not a CSS animation: an infinite animation keeps the page drawing every
+    // frame, which slows the scene on a software renderer.
+    const blinkCaret = (shown) => {
+      this._present({ caret: shown ? 'on' : 'off' });
+      this._caretTimeout = setTimeout(
+        () => blinkCaret(!shown),
+        shown ? CARET_SHOWN_MS : CARET_HIDDEN_MS,
+      );
+    };
+    blinkCaret(true);
 
     // Camera-derived data — 4 updates/second (250ms). Skipped in a hidden
     // page, except an inline panel, whose host may report it hidden while it
@@ -508,10 +655,12 @@ export class IntelHUD {
   _stopTimers() {
     clearInterval(this._timestampInterval);
     clearInterval(this._recBlinkInterval);
+    clearTimeout(this._caretTimeout);
     clearInterval(this._updateInterval);
     clearInterval(this._summaryInterval);
     this._timestampInterval = null;
     this._recBlinkInterval = null;
+    this._caretTimeout = null;
     this._updateInterval = null;
     this._summaryInterval = null;
   }
@@ -619,8 +768,9 @@ export class IntelHUD {
     const geoidN = this._geoidUndulationM(latDeg, lonDeg);
     const altMslM = ellipsoidalToMslDisplayM(altM, geoidN);
     const sunEl = this._estimateSunElevation(latDeg, lonDeg);
+    const sunTag = (Number(sunEl.toFixed(1)) + 0).toFixed(1);
     // i18n-ignore: sensor codes
-    readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${(Number(sunEl.toFixed(1)) + 0).toFixed(1)}° EL`;
+    readouts.alt = `ALT: ${Math.round(altMslM)}m   SUN: ${sunTag}° EL`;
 
     // Collection timestamp
     const now = new Date(hudTime());
@@ -650,12 +800,43 @@ export class IntelHUD {
       ona,
     };
 
-    // First time we have real telemetry: replace the "Awaiting telemetry..."
-    // placeholder with the deterministic summary line instantly (no network),
-    // so there's always meaningful context on screen. The AI summary upgrades
-    // this within a second via the moveEnd kick / periodic refresh.
-    if (!this._firstMetricsShown) {
+    // Keep the deterministic summary line synced live whenever the view band,
+    // feed provenance warning, or printed altitude tag changes (and no settled
+    // AI reply owns the current band). That prevents stale "LOADING | DISTRICT
+    // ALT 2.2KM" text from clinging to the top-left HUD during continuous
+    // ascents, descents, or feed-state changes.
+    const band = this._viewBand(altM);
+    const provenance = hudTelemetryProvenance(
+      this._dataManager?.getAll?.() || [],
+    );
+    const provenanceKey = provenance
+      ? `${provenance.state}:${(provenance.names || []).join(',')}`
+      : '';
+    const altDisplayM = Number.isFinite(altMslM) ? altMslM : altM;
+    const altTag = hudAltitude(altDisplayM);
+    const prevBand = this._lastSummarySyncBand;
+    const bandChanged = prevBand != null && band !== prevBand;
+    const altChanged =
+      this._lastSummarySyncAltTag != null &&
+      altTag !== this._lastSummarySyncAltTag;
+    const provenanceChanged =
+      this._lastSummarySyncProvenance != null &&
+      provenanceKey !== this._lastSummarySyncProvenance;
+    if (
+      !this._firstMetricsShown ||
+      bandChanged ||
+      (!this._showingAiSummary &&
+        !this._summaryTypingInterval &&
+        (altChanged || provenanceChanged))
+    ) {
+      if (bandChanged) {
+        this._lastSummaryReply = null;
+        this._markSummaryDirty();
+      }
       this._firstMetricsShown = true;
+      this._lastSummarySyncBand = band;
+      this._lastSummarySyncAltTag = altTag;
+      this._lastSummarySyncProvenance = provenanceKey;
       this._setSummaryText(this._composeSummary(), false);
     }
 
@@ -719,52 +900,27 @@ export class IntelHUD {
   }
 
   /**
-   * Estimate current solar elevation angle above the horizon.
-   *
-   * Uses a simplified astronomical model: solar declination is approximated
-   * from the day of year, and elevation is derived from the standard
-   * sin(elevation) formula involving latitude, declination, and hour angle.
-   *
+   * Sun elevation above the observer's horizon in degrees (negative below),
+   * at sky time.
    * @param {number} lat - Observer latitude in decimal degrees.
    * @param {number} lon - Observer longitude in decimal degrees.
-   * @returns {number} Estimated sun elevation in degrees (negative = below horizon).
+   * @returns {number} Estimated sun elevation in degrees (negative = below
+   *   horizon).
    */
   _estimateSunElevation(lat, lon) {
-    const now = new Date(skyTime());
-    // Approximate local solar time by shifting UTC hours by longitude offset
-    const hours = now.getUTCHours() + now.getUTCMinutes() / 60 + lon / 15;
-    const solarNoon = 12;
-    const hourAngle = (hours - solarNoon) * 15;
-    // Solar declination approximation (~23.45 deg amplitude sinusoidal over the year)
-    const declination =
-      23.45 *
-      Math.sin(
-        toRadians(
-          (360 / 365) * (now.getUTCDate() + 30 * now.getUTCMonth() - 81),
-        ),
-      );
-    const latRad = toRadians(lat);
-    const decRad = toRadians(declination);
-    const haRad = toRadians(hourAngle);
-    // Standard formula: sin(el) = sin(lat)*sin(dec) + cos(lat)*cos(dec)*cos(ha)
-    const sinEl =
-      Math.sin(latRad) * Math.sin(decRad) +
-      Math.cos(latRad) * Math.cos(decRad) * Math.cos(haRad);
-    // Clamp to [-1,1] to guard against floating-point drift before asin
-    return toDegrees(Math.asin(Math.max(-1, Math.min(1, sinEl))));
+    return observerSolarElevation(lat, lon, skyTime());
   }
 
   /**
-   * Classify the camera altitude into a named observation band.
+   * The camera altitude's band on the shared zoom ladder (0 Globe .. 6
+   * District), the bands Smart Layers and its notices name.
    * @param {number} altM - Camera altitude in meters.
-   * @returns {'STREET'|'CITY'|'METRO'|'REGIONAL'|'GLOBAL'} Band label.
+   * @returns {number} Band index.
    */
   _viewBand(altM) {
-    if (altM < 1200) return 'STREET';
-    if (altM < 5000) return 'CITY';
-    if (altM < 30000) return 'METRO';
-    if (altM < 250000) return 'REGIONAL';
-    return 'GLOBAL';
+    // The shared band with its hysteresis, as Smart Layers and Context track it.
+    this._band = nextBand(this._band ?? null, altM) ?? 0;
+    return this._band;
   }
 
   /**
@@ -811,30 +967,17 @@ export class IntelHUD {
   }
 
   /**
-   * Compute the great-circle distance between two geographic points
-   * using the Haversine formula.
-   * @param {number} lat1 - Start latitude (decimal degrees).
-   * @param {number} lon1 - Start longitude (decimal degrees).
-   * @param {number} lat2 - End latitude (decimal degrees).
-   * @param {number} lon2 - End longitude (decimal degrees).
-   * @returns {number} Distance in kilometers.
-   */
-  _haversineKm(lat1, lon1, lat2, lon2) {
-    return greatCircleKm({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
-  }
-
-  /**
    * Find the closest known POI to the given coordinates.
    * @param {number} latDeg - Latitude in decimal degrees.
    * @param {number} lonDeg - Longitude in decimal degrees.
    * @returns {{ city: string, poi: string, lat: number, lon: number, distKm: number }|null}
    *   Nearest point with distance, or null if no POIs are loaded.
    */
-  _nearestKnownPoint(latDeg, lonDeg) {
+  _nearestKnownPoint(latDeg, lonDeg, maxKm = Infinity) {
     let best = null;
     for (const point of NEARBY_POINTS) {
-      const distKm = this._haversineKm(latDeg, lonDeg, point.lat, point.lon);
-      if (!best || distKm < best.distKm) {
+      const distKm = greatCircleKm({ lat: latDeg, lon: lonDeg }, point);
+      if (distKm <= maxKm && (!best || distKm < best.distKm)) {
         best = { ...point, distKm };
       }
     }
@@ -853,8 +996,16 @@ export class IntelHUD {
 
     const modeLabel = this._view.mode || t(MODE_LABELS.normal);
     const region = this._regionLabel(m.latDeg, m.lonDeg);
-    const nearest = this._nearestKnownPoint(m.latDeg, m.lonDeg);
     const band = this._viewBand(m.altM);
+    // At Globe/Continental scale (>= 1,500 km), report the clean coordinate
+    // sector instead of naming a local landmark. At City/District (< 20 km),
+    // only cite a curated landmark within 25 km so non-preset cities (e.g.
+    // Helsinki, 77 km across the sea from Tallinn) report their own sector.
+    const nearest = this._nearestKnownPoint(
+      m.latDeg,
+      m.lonDeg,
+      band <= 1 ? -1 : band >= 5 ? 25 : Infinity,
+    );
     const window = this._viewWindowKm(m.latDeg);
     // Rough local timezone from longitude (15 deg per hour)
     const utcOffset = Math.round(m.lonDeg / 15);
@@ -865,10 +1016,7 @@ export class IntelHUD {
     const altDisplayM = Number.isFinite(m.altMslM) ? m.altMslM : m.altM;
     // Display only: the AI summary request carries its own context, so this
     // line is built in the active language.
-    const altTag =
-      altDisplayM >= 1000
-        ? hudQuantity(altDisplayM / 1000, 'km', 1)
-        : hudQuantity(Math.round(altDisplayM), 'm');
+    const altTag = hudAltitude(altDisplayM);
     const winTag = window
       ? `${hudQuantity(Math.max(1, Math.round(window.widthKm)), '')}x${hudQuantity(Math.max(1, Math.round(window.heightKm)), 'km')}`
       : t('N/A');
@@ -947,9 +1095,8 @@ export class IntelHUD {
 
   /** {@link _updateSummary}'s work. */
   async _runSummaryUpdate(animate, force) {
-    const fallbackText = this._composeSummary();
     if (!this._latestMetrics) {
-      this._setSummaryText(fallbackText, animate);
+      this._setSummaryText(this._composeSummary(), animate);
       return;
     }
     if (!force && !this._summaryDirty) return;
@@ -961,7 +1108,7 @@ export class IntelHUD {
     if (!(await this._summaryAvailable())) {
       if (revision !== this._summaryRevision) return;
       this._summaryDirty = false;
-      this._setSummaryText(fallbackText, animate);
+      this._setSummaryText(this._composeSummary(), animate);
       return;
     }
     if (revision !== this._summaryRevision) return;
@@ -978,9 +1125,9 @@ export class IntelHUD {
       console.warn('[HUD] summary context unavailable:', error);
       // Left dirty on purpose: the next periodic tick retries instead of
       // sticking on the fallback line for the rest of the session. The
-      // fallback was composed for this view; a moved camera keeps its own.
+      // fallback is composed from current metrics so a live climb isn't rewound.
       if (revision === this._summaryRevision)
-        this._setSummaryText(fallbackText, animate);
+        this._setSummaryText(this._composeSummary(), animate);
       return;
     }
     if (revision !== this._summaryRevision) return;
@@ -992,7 +1139,7 @@ export class IntelHUD {
     ].some((list) => list?.length);
     if (!described) {
       this._summaryDirty = false;
-      this._setSummaryText(fallbackText, false);
+      this._setSummaryText(this._composeSummary(), false);
       return;
     }
     const signature = JSON.stringify(context);
@@ -1005,12 +1152,14 @@ export class IntelHUD {
       if (this._lastSummaryReply)
         this._setSummaryText(
           aiSummaryLine(this._lastSummaryReply, context.warning),
+          false,
+          true,
         );
       return;
     }
     if (this._summaryRequest) return;
 
-    if (force) this._setSummaryText(fallbackText, false);
+    if (force) this._setSummaryText(this._composeSummary(), false);
     this._summaryDirty = false;
     this._lastSummarySignature = signature;
     this._lastSummaryReply = null;
@@ -1030,7 +1179,7 @@ export class IntelHUD {
       if (revision !== this._summaryRevision) return;
       if (isHudSummaryUnconfigured(response.status, data)) {
         this._summaryUnconfigured = true;
-        this._setSummaryText(fallbackText, animate);
+        this._setSummaryText(this._composeSummary(), animate);
         return;
       }
       if (!response.ok || !data?.summary) {
@@ -1047,11 +1196,13 @@ export class IntelHUD {
         this._lastSummaryReply = data.summary;
       }
       // The warning is the HUD's own translated state, not the model's words.
+      const hasReply = Boolean(this._lastSummaryReply);
       this._setSummaryText(
-        this._lastSummaryReply
+        hasReply
           ? aiSummaryLine(this._lastSummaryReply, context.warning)
-          : fallbackText,
+          : this._composeSummary(),
         animate,
+        hasReply,
       );
     } catch (error) {
       // The 5 s timeout is a failure like any other; a move's abort (or
@@ -1064,7 +1215,7 @@ export class IntelHUD {
         this._lastSummarySignature = null;
         this._summaryDirty = true;
       }
-      if (!moved) this._setSummaryText(fallbackText, animate);
+      if (!moved) this._setSummaryText(this._composeSummary(), animate);
     } finally {
       window.clearTimeout(timeout);
       if (this._summaryRequest === controller) this._summaryRequest = null;
@@ -1075,7 +1226,8 @@ export class IntelHUD {
     }
   }
 
-  _setSummaryText(text, animate) {
+  _setSummaryText(text, animate, isAi = false) {
+    this._showingAiSummary = Boolean(isAi);
     // Nothing types out off screen: the text is there when the view is back.
     if (animate && this._displayed) {
       this._typeSummary(text);
@@ -1307,6 +1459,64 @@ export class IntelHUD {
   }
 
   /**
+   * Switch the HUD visual style theme and persist the selection.
+   * @param {string} styleName - One of `'dual-reg'`, `'vault'`, `'dual-bezel'`, `'classic'`.
+   * @returns {string} The normalized HUD style.
+   */
+  setHudStyle(styleName) {
+    this._hudStyle = saveHudStyle(styleName);
+    this._present({ style: this._hudStyle });
+    return this._hudStyle;
+  }
+
+  /**
+   * @returns {string} The current HUD visual style name.
+   */
+  getHudStyle() {
+    return this._hudStyle;
+  }
+
+  /**
+   * Set or clear optional host-supplied identity banner lines (classification
+   * and operator/system line) without DOM/CSS workarounds. Passing null or
+   * omitting a field restores Core's default line.
+   * @param {{classification?: string|null, system?: string|null, accent?: boolean}|null} [identity]
+   */
+  setIdentity(identity = null) {
+    this._identity = normalizeHudIdentity(identity);
+    this._present({
+      classification:
+        this._identity.classification ?? this._defaultClassification,
+      system: this._identity.system ?? this._defaultSystem,
+      identityAccent: this._identity.accent,
+    });
+  }
+
+  /**
+   * @returns {{classification: string, system: string, accent: boolean}}
+   */
+  getIdentity() {
+    return {
+      classification:
+        this._identity.classification ?? this._defaultClassification,
+      system: this._identity.system ?? this._defaultSystem,
+      accent: this._identity.accent,
+    };
+  }
+
+  /**
+   * Toggle recording tally state on the HUD (`REC` blinking dot vs live/replay).
+   * @param {boolean} active
+   */
+  setRecording(active) {
+    const next = Boolean(active);
+    if (next === this._recording) return;
+    this._recording = next;
+    this._recBlinkState = true;
+    this._syncTimeState();
+  }
+
+  /**
    * @returns {'auto'|'on'|'off'} Current HUD mode — `'auto'` when style-driven
    *   show/hide is active, otherwise the explicit visibility override.
    */
@@ -1346,6 +1556,7 @@ export class IntelHUD {
     clearInterval(this._summaryTypingInterval);
     for (const off of this._offCamera.splice(0)) off();
     this._dataManagerUnsubscribe?.();
+    this._clockUnsubscribe?.();
     this._vesselUnsubscribe?.();
     this._summaryRequest?.abort();
     this._offLocale();

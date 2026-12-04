@@ -1,4 +1,6 @@
 <script setup>
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useLayerFinderStore } from '../stores/layerFinder.js';
 import { storeToRefs } from 'pinia';
 import { t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
@@ -6,21 +8,26 @@ import RailPanel from '../rail/RailPanel.vue';
 import { useSceneSharingStore } from '../stores/sceneSharing.js';
 import { useSceneStore } from '../stores/scenes.js';
 import { STORY_TAG_LIMIT, STORY_TAGS } from '../../scenes/storyTags.js';
-import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { vClassToggle } from '../rail/classToggle.js';
 import { followRootClass } from '../rail/rootClass.js';
 import SceneDialog from './panels/SceneDialog.vue';
 import SceneOptions from './SceneOptions.vue';
 import SceneShotList from './SceneShotList.vue';
-import CctvPanel from './panels/CctvPanel.vue';
-import StreetLevelPanel from './panels/StreetLevelPanel.vue';
-import StreetLevelPhotoViewer from './panels/StreetLevelPhotoViewer.vue';
 import DrawControls from './panels/DrawControls.vue';
 import GeoImport from './panels/GeoImport.vue';
 import UiSelect from '../kit/UiSelect.js';
 import LayerSectionIndex from './panels/LayerSectionIndex.vue';
 import LayerFinder from './panels/LayerFinder.vue';
+import SmartLayersSwitch from './panels/SmartLayersSwitch.vue';
 import DataLibraryBrowse from './panels/DataLibraryBrowse.vue';
+
+const finder = useLayerFinderStore();
+const toggleList = ref(null);
+let detachFinderControls;
+onMounted(() => {
+  detachFinderControls = finder.attachControls(toggleList.value);
+});
+onBeforeUnmount(() => detachFinderControls?.());
 
 // Scene sharing (src/scenes/sharing.js) offers its authoring bar and presents
 // its dialog through this store; without this view, neither is drawn.
@@ -80,8 +87,9 @@ onBeforeUnmount(() => stopOpenClass?.());
   <!-- Data Layer Toggle Panel -->
   <RailPanel id="data-panel" start-collapsed class="active" :title="t('DATA LAYERS')">
     <template #actions><LayerFinder part="buttons" /></template>
+    <SmartLayersSwitch />
     <LayerFinder part="bar" />
-    <div id="data-toggles" class="data-toggle-list ui-scroll"></div>
+    <div id="data-toggles" ref="toggleList" class="data-toggle-list ui-scroll"></div>
     <LayerSectionIndex />
     <!-- Data Library: Browse and its dialog (src/ui/libraryBrowser.js). -->
     <DataLibraryBrowse />
@@ -93,12 +101,6 @@ onBeforeUnmount(() => stopOpenClass?.());
     <div class="utilities-tools"><DrawControls /><GeoImport /></div>
   </RailPanel>
 
-  <!-- CCTV Coverage Panel -->
-  <CctvPanel />
-
-  <!-- Street Level Panel (moved into #right-context-rail at runtime) -->
-  <StreetLevelPanel />
-  <StreetLevelPhotoViewer />
 
   <!-- Scene Director Panel -->
   <RailPanel id="scene-panel" start-collapsed v-class-toggle="{ running: scene?.running, 'has-shots': scene?.hasShots }" :title="t('AUTHORING')" :hint="t('Create and edit scenes')" scroll>

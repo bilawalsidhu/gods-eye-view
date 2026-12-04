@@ -7,7 +7,11 @@ import {
   findFrame,
   findQuery,
 } from '../../render/rendererOf.js';
-import { roadHeightStations, viewerRoadSurface } from './surface.js';
+import {
+  floorReaderOf,
+  roadHeightStations,
+  viewerRoadSurface,
+} from './surface.js';
 import { matchFlowToRoads } from '../../data/flowMatch.js';
 import {
   DOT_HEIGHT_OFFSET,
@@ -50,6 +54,8 @@ export function createFlow({ state: layerState, services, parts, source }) {
     if (code === 'RATE_LIMITED') return msg('Traffic rate limit reached');
     if (status === 503 && code && code !== 'no_key')
       return msg('Traffic service unavailable');
+    // TomTom refused the key on both of its flow endpoints.
+    if (code === 'key_rejected') return msg('TomTom key rejected');
     if (status === 503) return msg('TomTom key unavailable');
     if (status === 429) return msg('TomTom daily budget reached');
     if (status === 502 || status === 504)
@@ -128,16 +134,22 @@ export function createFlow({ state: layerState, services, parts, source }) {
     layerState._flowRoads = roads;
     // Geometry survives in the session cache; congestion does not. Never paint
     // an old match as current while a refresh is pending or has failed.
+    let clearedMatch = false;
     for (const road of roads) {
       road.key ||= roadIdentity(road);
-      if (!road.directFlow) road.flow = null;
+      if (!road.directFlow) {
+        if (road.flow) clearedMatch = true;
+        road.flow = null;
+      }
     }
+    if (clearedMatch) layerState._flowRevision++;
     try {
       if (!layerState._flowStatusPromise) return; // status check not started — sim mode
       await layerState._flowStatusPromise;
       if (!layerState._liveMode || !layerState._enabled) return;
       if (generation !== layerState._loadGeneration || signal?.aborted) return;
       if (!Array.isArray(roads) || roads.length === 0) return;
+      let flowError = null;
       try {
         // Cached paths reach here without a live controller; the fetch paths
         // reuse theirs so one cancel covers both roads and flow.
@@ -165,7 +177,6 @@ export function createFlow({ state: layerState, services, parts, source }) {
         for (const road of roads)
           if (!road.directFlow && !road.simulatedOnly)
             road.flow = memo.get(road.key) || null;
-        if (layerState._flowRoads === roads) layerState._flowError = null;
       } catch (e) {
         if (e?.name === 'AbortError') return;
         // Same guard the success path gets: a superseded request rejecting late
@@ -179,12 +190,16 @@ export function createFlow({ state: layerState, services, parts, source }) {
           return;
         // Every covering tile failed: there is no live flow on screen. Drop the
         // now-false coverage number and surface the reason through getStats().
-        if (layerState._flowRoads === roads)
-          layerState._flowError = deriveTrafficFlowError(e);
+        flowError = deriveTrafficFlowError(e);
         console.warn(
           '[Data:Traffic] Flow fetch failed (sim colors remain):',
           e?.message || e,
         );
+      }
+      if (layerState._flowRoads === roads) {
+        layerState._flowError = flowError;
+        // Road geometry and dot count can stay the same when a flow reply lands.
+        layerState._flowRevision++;
       }
     } finally {
       if (generation === layerState._loadGeneration)
@@ -306,6 +321,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
       }
     }
     if (depthHeight !== undefined) layerState._viewHeightEstimate = depthHeight;
+    const floorAt = floorReaderOf(services.ground);
     for (const road of roads) {
       road.key ||= roadIdentity(road);
       const prepared = !refining && preparedRoads.get(road.key);
@@ -314,7 +330,11 @@ export function createFlow({ state: layerState, services, parts, source }) {
           copyInto(prepared.waypoints[i], road.waypoints[i]);
       } else if (
         (!road.surfaceReady || refining) &&
-        (localHeights.length || depthHeight !== undefined)
+        (localHeights.length ||
+          depthHeight !== undefined ||
+          // false: a surface preparation failed (0 m where no floor was
+          // warm), or an earlier provisional selection set it.
+          road.surfaceReady === false)
       ) {
         road.surfaceReady = false;
         // Opposite source directions may share waypoint arrays. Provisional
@@ -322,7 +342,7 @@ export function createFlow({ state: layerState, services, parts, source }) {
         road.waypoints = road.waypoints.map(({ x, y, z }) => ({ x, y, z }));
         for (let i = 0; i < road.coords.length; i++) {
           const [lon, lat] = road.coords[i];
-          const floor = services.ground?.cachedGroundFloor?.(lat, lon);
+          const floor = floorAt(lat, lon);
           const height =
             Number.isFinite(floor) && Math.abs(floor) <= 9000
               ? Math.max(floor, layerState._viewHeightEstimate)

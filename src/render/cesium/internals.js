@@ -37,27 +37,6 @@ export function commandExtents(view) {
 }
 
 /**
- * The collection a picked billboard belongs to; Cesium's pick result names
- * the billboard, not its collection.
- * @param {object} billboard Cesium Billboard.
- * @returns {object|undefined} Cesium BillboardCollection.
- */
-export function billboardCollectionOf(billboard) {
-  return billboard?._billboardCollection;
-}
-
-/**
- * Close the widget's pending render-loop latch after `useDefaultRenderLoop`
- * is set false, so a callback already queued sees the loop as stopped and
- * manual renders start without waiting a vsync.
- * @param {object} viewer Cesium Viewer.
- */
-export function closeRenderLoopLatch(viewer) {
-  const widget = viewer?._cesiumWidget;
-  if (widget) widget._renderLoopRunning = false;
-}
-
-/**
  * Whether the widget's render loop is marked running. The render failure
  * notice keeps it marked while a frame it wraps throws, so a Retry before the
  * loop's queued frame starts no second loop.
@@ -313,4 +292,72 @@ export function materialTexture(material, uniform) {
  */
 export function customShaderTexture(shader, uniform) {
   return shader?._textureManager?.getTexture?.(uniform);
+}
+
+/**
+ * Answer Cesium's "the ground height under the camera is stale" flag.
+ * `Scene.render` sets it when the camera has moved; `Scene.initializeFrame`
+ * reads the ground when it is set, then clears it. `eyeGroundHeight.js` keeps
+ * one read for several frames this way. Not enumerable: `destroyObject` reads
+ * every enumerable field of a scene it has already half taken apart.
+ * @param {object} scene Cesium Scene.
+ * @param {{get: (stale: boolean) => boolean, cleared: () => void}} answer
+ *   What Cesium is told of its own flag, and a call after each ground read.
+ * @returns {() => void} Give the flag back, set. Nothing is done to a scene
+ *   without the flag.
+ */
+export function answerGroundHeightStale(scene, { get, cleared }) {
+  const own = Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
+  if (!own?.configurable || !('value' in own)) return () => {};
+  let stale = own.value;
+  Object.defineProperty(scene, '_globeHeightDirty', {
+    configurable: true,
+    enumerable: false,
+    get: () => get(stale),
+    set(value) {
+      stale = value;
+      if (!value) cleared();
+    },
+  });
+  return () => {
+    Object.defineProperty(scene, '_globeHeightDirty', { ...own, value: true });
+  };
+}
+
+/**
+ * The ground height Cesium last read under its camera (`Scene#globeHeight`,
+ * which its documentation leaves out).
+ * @param {object} scene Cesium Scene.
+ * @returns {number|undefined} Metres above the ellipsoid.
+ */
+export function groundHeightUnderCamera(scene) {
+  return scene._globeHeight;
+}
+
+/** Cesium's `Cesium3DTileContentState`, which it does not export. */
+const TILE_UNLOADED = 0;
+const TILE_FAILED = 5;
+
+/**
+ * Put a tileset's failed tiles back to unloaded, so Cesium asks for the ones
+ * in view again: it requests only unloaded tiles, and leaves a failed one
+ * failed for good. `google3d.js` calls it some time after tiles fail. Walks
+ * every tile the tileset knows of, as a failure's event names no tile. A tile
+ * that failed while its content was processed stays failed: it still holds
+ * that content, which Cesium may have counted and cached already.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {number} How many were put back.
+ */
+export function unloadFailedTiles(tileset) {
+  let count = 0;
+  const stack = [tileset.root];
+  while (stack.length > 0) {
+    const tile = stack.pop();
+    if (tile._contentState === TILE_FAILED && !tile.content) {
+      tile._contentState = TILE_UNLOADED;
+      count += 1;
+    }
+    for (const child of tile.children) stack.push(child);
+  }
+  return count;
 }

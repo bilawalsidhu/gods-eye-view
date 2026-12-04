@@ -1,4 +1,5 @@
-import { followedOf, isFollowing, onFollowChanged } from './followed.js';
+import { followedOf, onFollowChanged } from './followed.js';
+import { currentSelection, onSelectionChanged } from './clickSelect.js';
 import {
   clearOverlaySource,
   setOverlayEntries,
@@ -24,7 +25,7 @@ export const TRACKED_OVERLAY_SOURCE_OPTIONS = Object.freeze({
 });
 const TRACKED_BILLBOARD_SCALE = Object.freeze({
   near: 1000,
-  nearValue: 3,
+  nearValue: 2,
   far: 8_000_000,
   farValue: 0.5,
 });
@@ -37,6 +38,7 @@ const DEFAULT_TRACKED_OVERLAY_HOST = Object.freeze({
 
 let _viewer = null;
 let _trackedEntityChangedRemove = null;
+let _selectionChangedRemove = null;
 let _selectedContext = null;
 let _contextSelectedHandler = null;
 let _contextClearedHandler = null;
@@ -126,8 +128,18 @@ function entryIdFor(entity) {
   return fallback ? `entity:${fallback}` : null;
 }
 
+/**
+ * The card's thing: what the camera follows, else what a click selected
+ * (src/data/clickSelect.js: a click selects without following), else a
+ * static layer's selection.
+ */
 function activeEntity() {
-  return followedOf(_viewer)?.entity || _selectedContext?.entity || null;
+  return (
+    followedOf(_viewer)?.entity ||
+    currentSelection()?.subject?.entity ||
+    _selectedContext?.entity ||
+    null
+  );
 }
 
 /**
@@ -154,6 +166,10 @@ export function createTrackedOverlayEntry(entity) {
     collisionGroup: 'ambient-card',
     priority: Number.MAX_SAFE_INTEGER,
     title,
+    micro: model.micro,
+    meta: model.meta,
+    status: model.status,
+    emphasis: model.emphasis,
     details: Array.isArray(model.details)
       ? model.details.map((line) => String(line))
       : [],
@@ -173,7 +189,7 @@ export function createTrackedOverlayEntry(entity) {
     )
       ? model.anchorRadiusScale
       : TRACKED_BILLBOARD_SCALE,
-    minAnchorGapPx: 16,
+    minAnchorGapPx: 10,
     anchorGapPaddingPx: 10,
     verticalOnly: true,
     viewportMargin: 6,
@@ -240,6 +256,10 @@ export function initTrackedReadout(viewer) {
     if (followed) _selectedContext = null;
     syncActiveEntity();
   });
+  _selectionChangedRemove = onSelectionChanged((selection) => {
+    if (selection?.subject) _selectedContext = null;
+    syncActiveEntity();
+  });
   _contextSelectedHandler = (event) => {
     const record = event.detail;
     if (READOUT_CONTEXT_LAYERS.has(record?.layerId)) {
@@ -263,7 +283,7 @@ export function initTrackedReadout(viewer) {
   };
   _aircraftSelectedHandler = () => {
     _selectedContext = null;
-    if (!isFollowing(_viewer)) clearTrackedSource();
+    syncActiveEntity();
   };
   window.addEventListener('gev:entity-selected', _contextSelectedHandler);
   window.addEventListener(
@@ -284,6 +304,8 @@ export function initTrackedReadout(viewer) {
 export function destroyTrackedReadout() {
   _trackedEntityChangedRemove?.();
   _trackedEntityChangedRemove = null;
+  _selectionChangedRemove?.();
+  _selectionChangedRemove = null;
   if (_contextSelectedHandler)
     window.removeEventListener('gev:entity-selected', _contextSelectedHandler);
   if (_contextClearedHandler)

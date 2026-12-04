@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShareLinkManager } from './sharelink.js';
 import { ShareRestoration } from './ui/shareRestoration.js';
-import { DataLayerManager } from './data/manager.js';
+import { DataLayerManager } from './testSupport/dataLayerManager.mjs';
 import {
   LAYER_STATE_REGISTRY,
   REGISTERED_LAYER_IDS,
@@ -576,5 +576,35 @@ test('a share navigated to in this tab hands its library tokens over', (t) => {
   tab.navigate(SHARE_A);
   tab.back();
   assert.deepEqual(received, [['01'], [], ['01']]);
+  manager.destroy();
+});
+
+test('restore forwards an optional layerOrigin on the navigated state', (t) => {
+  installTab(t, '');
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  const seen = [];
+  manager.watchNavigation((state) =>
+    seen.push([state.layerOrigin, state.dormantShare]),
+  );
+  assert.equal(
+    manager.restore(SHARE_A, {
+      layerOrigin: 'local-restore',
+      dormantShare: false,
+    }),
+    true,
+  );
+  assert.equal(
+    manager.restore(SHARE_B, {
+      layerOrigin: 'share-restore',
+      dormantShare: true,
+    }),
+    true,
+  );
+  assert.equal(manager.restore(SHARE_A), true);
+  assert.deepEqual(seen, [
+    ['local-restore', false],
+    ['share-restore', true],
+    [undefined, undefined],
+  ]);
   manager.destroy();
 });

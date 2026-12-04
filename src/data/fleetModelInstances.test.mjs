@@ -6,11 +6,12 @@
 // painted with its route colour.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import * as Cesium from 'cesium';
 import {
   createFleetModelLayer,
   fleetAxisScale,
   fleetColor,
+  fleetModelTilt,
   FLEET_HEADING_OFFSET_DEG,
 } from './fleetModelInstances.js';
 import {
@@ -41,11 +42,15 @@ const POLICY = Object.freeze({
 const CENTRE = fromDegrees(-122.4, 37.8, 0);
 
 /** A scene host with a fake draw port and a camera `height` m above CENTRE, looking down. */
-function fakeViewer(height = 1_000) {
-  const viewer = {};
+function fakeViewer(
+  height = 1_000,
+  { capabilities = null, clientHeight = 0 } = {},
+) {
+  const viewer = clientHeight ? { canvas: { clientHeight } } : {};
   const position = fromDegrees(-122.4, 37.8, height);
   const enu = eastNorthUp(position);
   const { draw } = bindFakeDraw(viewer, {
+    ...(capabilities ? { capabilities: new Set(capabilities) } : {}),
     camera: {
       pose: () => ({
         lon: -122.4,
@@ -258,7 +263,6 @@ test('a vessel stretched to its reported beam keeps its length scale on the mode
     undefined,
     'a model at its own proportions is not stretched',
   );
-  assert.equal(FLEET_HEADING_OFFSET_DEG, 180, 'fleet models are built nose -X');
 
   const { viewer, draw } = fakeViewer();
   const layer = createFleetModelLayer({
@@ -273,66 +277,15 @@ test('a vessel stretched to its reported beam keeps its length scale on the mode
   layer.destroy();
 });
 
-test('Vessels, Transit and Rail draw fleet models under the shared 3D toggle', () => {
-  for (const file of [
-    'src/layers/vessels/rendering.js',
-    'src/layers/transit/rendering.js',
-    'src/layers/rail/rendering.js',
-  ]) {
-    const source = fs.readFileSync(
-      new URL(`../../${file}`, import.meta.url),
-      'utf8',
-    );
-    assert.match(
-      source,
-      /createFleetModelLayer\(/,
-      `${file}: draws fleet models`,
-    );
-    assert.match(
-      source,
-      /loadFleetModelSet\(/,
-      `${file}: loads the set up front`,
-    );
-    assert.match(
-      source,
-      /modelOwnsVisual/,
-      `${file}: hands its icon to the model`,
-    );
-  }
-  for (const file of [
-    'src/app/layers/aisLiveVessels.js',
-    'src/app/layers/transit.js',
-    'src/app/layers/rail.js',
-  ]) {
-    const source = fs.readFileSync(
-      new URL(`../../${file}`, import.meta.url),
-      'utf8',
-    );
-    assert.match(
-      source,
-      /fleet: fleetModelServices\(/,
-      `${file}: given the fleet service`,
-    );
-  }
-  const catalog = fs.readFileSync(
-    new URL('../app/constructCatalog.js', import.meta.url),
-    'utf8',
-  );
-  assert.equal(
-    catalog.match(/displayParams: \(\) => flights\.getParams\(\)/g)?.length,
-    4,
-    'Local ADS-B, Vessels, Transit and Rail follow the Flights 3D toggle',
-  );
-});
-
 /** A layer whose models are all ready as soon as they are written. */
-function readyLayer({ display, waterline = false } = {}) {
+function readyLayer({ display, waterline = false, seaSurface = null } = {}) {
   const { viewer, draw } = fakeViewer();
   const layer = createFleetModelLayer({
     viewer,
     display: () => display,
     policy: POLICY,
     waterline,
+    seaSurface,
   });
   const frame = (items, nowMs) => {
     layer.frame(items, nowMs);
@@ -475,28 +428,426 @@ test('without a draw port that draws models, vehicles stay icons', () => {
   assert.equal(items.get('t').modelOwnsVisual, false);
   layer.destroy();
 });
-test('a vehicle drawn as its model keeps its card and its detection entry', () => {
-  const read = (file) =>
-    fs.readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
-  assert.match(
-    read('src/layers/transit/selection.js'),
-    /marker\?\.show !== false \|\| entry\.modelOwnsVisual === true/,
+test("a tilt lays a vessel's deck on the sea surface's slope as the draw contract turns it", () => {
+  const RAD = Math.PI / 180;
+  const origin = Cesium.Cartesian3.fromDegrees(-122.5, 37.8, 0);
+  const toLocal = Cesium.Matrix4.inverseTransformation(
+    Cesium.Transforms.eastNorthUpToFixedFrame(origin),
+    new Cesium.Matrix4(),
   );
-  assert.match(
-    read('src/layers/rail/selection.js'),
-    /entry\.marker\?\.show !== false \|\| entry\.modelOwnsVisual === true/,
+  for (const heading of [0, 37, 90, 145, 200, 300])
+    for (const slope of [
+      { east: 0.1, north: 0 },
+      { east: 0, north: 0.1 },
+      { east: -0.07, north: 0.05 },
+      { east: 0.5, north: 0.5 },
+      { east: -1, north: 0.8 },
+    ]) {
+      const tilt = fleetModelTilt(heading, slope);
+      // As the Cesium draw port turns a model (drawModels.js matrixOf).
+      const frame = Cesium.Transforms.headingPitchRollToFixedFrame(
+        origin,
+        new Cesium.HeadingPitchRoll(
+          (heading + FLEET_HEADING_OFFSET_DEG) * RAD,
+          tilt.pitch,
+          tilt.roll,
+        ),
+      );
+      const deckUp = Cesium.Matrix4.multiplyByPointAsVector(
+        toLocal,
+        Cesium.Matrix4.multiplyByPointAsVector(
+          frame,
+          Cesium.Cartesian3.UNIT_Z,
+          new Cesium.Cartesian3(),
+        ),
+        new Cesium.Cartesian3(),
+      );
+      const surfaceUp = Cesium.Cartesian3.normalize(
+        new Cesium.Cartesian3(-slope.east, -slope.north, 1),
+        new Cesium.Cartesian3(),
+      );
+      const degrees = Cesium.Cartesian3.angleBetween(deckUp, surfaceUp) / RAD;
+      assert.ok(
+        degrees < 1e-6,
+        `heading ${heading}, ${JSON.stringify(slope)}: ${degrees}°`,
+      );
+    }
+  assert.deepEqual(fleetModelTilt(90, null), { pitch: 0, roll: 0 });
+  assert.deepEqual(fleetModelTilt(90, { east: NaN, north: 0 }), {
+    pitch: 0,
+    roll: 0,
+  });
+});
+
+test('models float on a sea surface: raised by its height, tilted by its slope', () => {
+  let wave = { heightM: 1.25, slope: { east: 0.05, north: -0.02 } };
+  const asked = [];
+  let surfaceFrames = 0;
+  const { layer, frame } = readyLayer({
+    display: { models3d: true },
+    waterline: true,
+    seaSurface: () => {
+      surfaceFrames += 1;
+      return (lon, lat) => {
+        asked.push([lon, lat]);
+        return wave;
+      };
+    },
+  });
+  const ship = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  const item = itemAt(10, ship, { pickId: 's', headingDeg: 40 });
+  const items = new Map([['s', item]]);
+  const models = frame(items, 0);
+  const placed = models.items.get('s');
+  const rise = toLonLatH(placed.pos).height - toLonLatH(item.position).height;
+  assert.ok(Math.abs(rise - (ship.elevationM || 0) - 1.25) < 1e-3, `${rise}`);
+  const tilt = fleetModelTilt(40, wave.slope);
+  assert.equal(placed.orientation.pitch, tilt.pitch);
+  assert.equal(placed.orientation.roll, tilt.roll);
+  assert.ok(placed.orientation.pitch !== 0 && placed.orientation.roll !== 0);
+  const at = toLonLatH(item.position);
+  assert.ok(Math.abs(asked.at(-1)[0] - at.lon) < 1e-9);
+  assert.ok(Math.abs(asked.at(-1)[1] - at.lat) < 1e-9);
+  assert.ok(surfaceFrames >= 2, 'asked once a frame');
+
+  // A still surface writes nothing more; a moving one is written.
+  const writes = models.writes;
+  layer.frame(items, 2);
+  assert.equal(models.writes, writes);
+  wave = { heightM: 0.5, slope: { east: -0.03, north: 0.01 } };
+  layer.frame(items, 3);
+  assert.equal(models.writes, writes + 1);
+
+  // Where the sea is flat the model stands level on its point.
+  wave = null;
+  layer.frame(items, 4);
+  const level = models.items.get('s');
+  assert.equal(level.orientation.pitch, 0);
+  assert.equal(level.orientation.roll, 0);
+  const flat = toLonLatH(level.pos).height - toLonLatH(item.position).height;
+  assert.ok(Math.abs(flat - (ship.elevationM || 0)) < 1e-3, `${flat}`);
+  layer.destroy();
+});
+
+test('without a sea surface models stand level, as before', () => {
+  const { layer, frame } = readyLayer({
+    display: { models3d: true },
+    waterline: true,
+  });
+  const ship = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  const item = itemAt(10, ship, { pickId: 's' });
+  const placed = frame(new Map([['s', item]]), 0).items.get('s');
+  assert.equal(placed.orientation.pitch, 0);
+  assert.equal(placed.orientation.roll, 0);
+  const rise = toLonLatH(placed.pos).height - toLonLatH(item.position).height;
+  assert.ok(Math.abs(rise - (ship.elevationM || 0)) < 1e-3);
+  layer.destroy();
+});
+
+test('with iconTrueSize, fleet eligibility scales by apparent pixel size: large tankers admit far out, small boats wait until close', () => {
+  // Camera 6 km up, 1000 px tall, 60° fovy => mpp ~ 6.93 m/px directly underneath.
+  // A 335 m true-size tanker spans ~48.3 px (>= addPx 22) at 6 km and is admitted!
+  // A 16 m true-size boat spans ~2.3 px (< prewarmPx 12) at 6 km and stays an icon!
+  const { viewer, draw } = fakeViewer(6_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, altitudeCeilingM: 30_000 },
+  });
+  const tankerSpec = vesselModelSpec(set, {
+    type: '80',
+    length: 300,
+    beam: 50,
+  });
+  const boatSpec = vesselModelSpec(set, { type: '37', length: 14, beam: 4 });
+  const items = new Map([
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 335, symPx: 22 }),
+    ],
+    [
+      'boat',
+      itemAt(20, boatSpec, { pickId: 'boat', trueSizeM: 16, symPx: 14 }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.deepEqual(
+    [...models.items.keys()],
+    ['tanker'],
+    '300 m tanker admitted at 6 km; 14 m boat stays a readable sprite',
   );
-  assert.match(
-    read('src/layers/transit/queries.js'),
-    /marker\.show === false && entry\.modelOwnsVisual !== true/,
+  // At deep zoom (48.3 px >= symPx + 8 = 30 px): minPixelSize is strictly 0 (1.0x).
+  assert.equal(models.items.get('tanker').minPixelSize, 0);
+  layer.destroy();
+});
+
+test('with iconTrueSize, prewarm admits hidden models ahead of addPx, handoff matches sprite size, and deep zoom sends minPixelSize 0', () => {
+  // Camera 15 km up => mpp ~ 17.32 m/px.
+  // 280 m tanker spans ~16.2 px: inside [prewarmPx=12, addPx=22) -> prewarmed hidden!
+  const { viewer, draw } = fakeViewer(15_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, altitudeCeilingM: 30_000, intervalMs: 0 },
+  });
+  const tankerSpec = vesselModelSpec(set, {
+    type: '80',
+    length: 250,
+    beam: 42,
+  });
+  const items = new Map([
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 280, symPx: 22 }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.ok(models.items.has('tanker'), 'pre-warmed hidden ahead of addPx');
+  assert.equal(models.items.get('tanker').show, false);
+  draw.ready(models.spec.id, 'tanker');
+  layer.frame(items, 10);
+  assert.equal(
+    models.items.get('tanker').show,
+    false,
+    'ready pre-warmed model stays hidden until addPx',
   );
-  assert.match(
-    read('src/layers/vessels/queries.js'),
-    /if \(!visual\.visible\) continue;/,
+  assert.equal(items.get('tanker').modelOwnsVisual, false);
+  layer.destroy();
+
+  // Inside handoff band (camera 10.5 km => mpp ~ 12.12 m/px, truePx ~ 23.1 px in [22, 30)):
+  // model receives positive minPixelSize matching smooth-maxed sprite!
+  const mid = fakeViewer(10_500, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const midLayer = createFleetModelLayer({
+    viewer: mid.viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, altitudeCeilingM: 30_000, intervalMs: 0 },
+  });
+  const midItems = new Map([
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 280, symPx: 22 }),
+    ],
+  ]);
+  midLayer.frame(midItems, 0);
+  const midModels = modelSet(mid.draw);
+  assert.ok(
+    midModels.items.get('tanker').minPixelSize > 0,
+    'matches smooth-maxed sprite size inside handoff band',
   );
-  assert.match(
-    read('src/layers/transit/rendering.js'),
-    /entry\.mode === 'unknown'/,
-    'a vehicle of unknown mode keeps its icon',
+  midLayer.destroy();
+});
+
+test('with iconTrueSize, transit and rail use angular eligibility with 260 ms dissolve and strict 1.0x scale', () => {
+  // Camera 500 m up => mpp ~ 0.577 m/px.
+  // A 12 m bus spans ~20.8 px (>= addPx 20) -> admitted with minPixelSize 0 and 260 ms dissolve!
+  // A 12 m bus at 2 km spans ~5.2 px (< prewarmPx 12) -> stays a 20 px badge!
+  const { viewer, draw } = fakeViewer(500, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, cap: 4, intervalMs: 0 },
+  });
+  const busSpec = transitModelSpec(set, { mode: 'bus' });
+  const items = new Map([
+    [
+      'near-bus',
+      itemAt(0, busSpec, {
+        pickId: 'near-bus',
+        trueSizeM: busSpec.length,
+        symPx: 20,
+        addPx: 20,
+        keepPx: 16,
+        prewarmPx: 12,
+        matchSpriteScale: false,
+        dissolveMs: 260,
+      }),
+    ],
+    [
+      'far-bus',
+      itemAt(2_000, busSpec, {
+        pickId: 'far-bus',
+        trueSizeM: busSpec.length,
+        symPx: 20,
+        addPx: 20,
+        keepPx: 16,
+        prewarmPx: 12,
+        matchSpriteScale: false,
+        dissolveMs: 260,
+      }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.deepEqual([...models.items.keys()], ['near-bus']);
+  assert.equal(models.items.get('near-bus').minPixelSize, 0);
+  draw.ready(models.spec.id, 'near-bus');
+  layer.frame(items, 10);
+  assert.equal(items.get('near-bus').iconDissolve?.durationMs, 260);
+  layer.destroy();
+});
+
+test('with iconTrueSize, distance-based items without trueSizeM still admit models alongside true-size vessels', () => {
+  const { viewer, draw } = fakeViewer(1_000, {
+    capabilities: ['iconTrueSize'],
+    clientHeight: 1000,
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, cap: 4 },
+  });
+  const tramSpec = transitModelSpec(set, { mode: 'tram' });
+  const tankerSpec = vesselModelSpec(set, {
+    type: '80',
+    length: 300,
+    beam: 50,
+  });
+  const items = new Map([
+    ['tram-in', itemAt(100, tramSpec, { pickId: 'tram-in' })],
+    ['tram-out', itemAt(3_500, tramSpec, { pickId: 'tram-out' })],
+    [
+      'tanker',
+      itemAt(0, tankerSpec, { pickId: 'tanker', trueSizeM: 335, symPx: 22 }),
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  assert.deepEqual(
+    [...models.items.keys()].sort(),
+    ['tanker', 'tram-in'],
+    'tram without trueSizeM admits normally alongside true-size tanker',
+  );
+  layer.destroy();
+});
+
+test('negative-geoid low-altitude orbit keeps 3D ship models visible instead of dropping back to 2D', () => {
+  // Port Everglades / US Atlantic: sea level sits ~28 m below the WGS84 ellipsoid.
+  // An orbiting eye 10 m above the water (-18 m ellipsoid) looking at a ship 150 m
+  // away (-28 m ellipsoid) must keep the 3D model shown, matching GPU icon culling.
+  const lat = 26.09;
+  const lon = -80.11;
+  const shipPos = fromDegrees(lon, lat, -28);
+  const eyePos = fromDegrees(lon, lat - 150 / 111_000, -18);
+  const enu = eastNorthUp(eyePos);
+  const viewer = { canvas: { clientHeight: 1000, height: 1000 } };
+  const { draw } = bindFakeDraw(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    camera: {
+      pose: () => ({
+        lon,
+        lat: lat - 150 / 111_000,
+        height: -18,
+        position: eyePos,
+        direction: enu.y,
+        up: enu.z,
+        right: enu.x,
+        fovy: Math.PI / 3,
+        aspectRatio: 1.5,
+      }),
+    },
+  });
+  const layer = createFleetModelLayer({
+    viewer,
+    display: () => ({ models3d: true, models3dMode: 'proximity' }),
+    policy: { ...POLICY, intervalMs: 0 },
+  });
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 200, beam: 32 });
+  const items = new Map([
+    [
+      'fl-ship',
+      {
+        position: shipPos,
+        headingDeg: 90,
+        spec: shipSpec,
+        tint: null,
+        pickId: 'fl-ship',
+        trueSizeM: 228,
+        symPx: 22,
+      },
+    ],
+  ]);
+  layer.frame(items, 0);
+  const models = modelSet(draw);
+  draw.ready(models.spec.id, 'fl-ship');
+  layer.frame(items, 10);
+  assert.equal(models.items.get('fl-ship')?.show, true);
+  assert.equal(items.get('fl-ship').modelOwnsVisual, true);
+  layer.destroy();
+});
+
+test('handoff minPixelSize scales by drawing-buffer pixelRatio and respects symScaleCurve', () => {
+  const shipSpec = vesselModelSpec(set, { type: '70', length: 100, beam: 16 });
+  // Camera at 3,500 m => mpp ≈ 4.04 m/px, trueSizeM 114 m => truePx ≈ 28.2 px (inside [addPx, symPx + 8)).
+  const runWith = (pixelRatio) => {
+    const viewer = {
+      canvas: { clientHeight: 1000, height: 1000 * pixelRatio },
+    };
+    const position = fromDegrees(-122.4, 37.8, 3_500);
+    const enu = eastNorthUp(position);
+    const { draw } = bindFakeDraw(viewer, {
+      capabilities: new Set(['iconTrueSize']),
+      camera: {
+        pose: () => ({
+          lon: -122.4,
+          lat: 37.8,
+          height: 3_500,
+          position,
+          direction: scale(enu.z, -1),
+          up: enu.y,
+          right: enu.x,
+          fovy: Math.PI / 3,
+          aspectRatio: 1.5,
+        }),
+      },
+    });
+    const layer = createFleetModelLayer({
+      viewer,
+      display: () => ({ models3d: true, models3dMode: 'proximity' }),
+      policy: { ...POLICY, intervalMs: 0 },
+    });
+    const items = new Map([
+      [
+        's',
+        itemAt(0, shipSpec, {
+          pickId: 's',
+          trueSizeM: 114,
+          symPx: 26,
+          symScaleCurve: {
+            near: 1000,
+            nearValue: 1.0,
+            far: 8_000_000,
+            farValue: 0.55,
+          },
+        }),
+      ],
+    ]);
+    layer.frame(items, 0);
+    const models = modelSet(draw);
+    draw.ready(models.spec.id, 's');
+    layer.frame(items, 10);
+    const minPx = models.items.get('s')?.minPixelSize ?? 0;
+    layer.destroy();
+    return minPx;
+  };
+  const at1x = runWith(1);
+  const at2x = runWith(2);
+  assert.ok(at1x > 0, `expected handoff minPixelSize > 0 at 1x, got ${at1x}`);
+  assert.ok(
+    Math.abs(at2x - at1x * 2) <= 0.5,
+    `expected 2x drawing-buffer minPixelSize (${at2x}) ≈ 2× 1x (${at1x})`,
   );
 });

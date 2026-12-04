@@ -9,6 +9,12 @@ export const PI_OVER_TWO = Math.PI / 2;
 export const EPSILON14 = 1e-14;
 
 export const vec = (x = 0, y = 0, z = 0) => ({ x, y, z });
+/** Whether `v` is an object with finite x, y and z. */
+export const finiteVector = (v) =>
+  Boolean(v) &&
+  Number.isFinite(v.x) &&
+  Number.isFinite(v.y) &&
+  Number.isFinite(v.z);
 /**
  * A three-vector of a shape its own, for a position rewritten every frame.
  * Every `{x, y, z}` literal in the page shares one hidden shape, and once
@@ -34,7 +40,7 @@ export const cross = (a, b) =>
   vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 export const magnitude = (a) => Math.sqrt(dot(a, a));
 /** Straight-line (chord) distance, not along the surface. */
-export const distance = (a, b) => magnitude(sub(a, b));
+export const distance = (a, b) => Math.sqrt(distanceSquared(a, b));
 /**
  * The squared chord distance, allocating nothing: what per-frame code
  * compares and, through `Math.sqrt`, measures with (bit for bit `distance`).
@@ -44,6 +50,19 @@ export function distanceSquared(a, b) {
     y = a.y - b.y,
     z = a.z - b.z;
   return x * x + y * y + z * z;
+}
+
+/**
+ * Whether the eye moved more than `fraction` of its height, or turned to a
+ * direction whose cosine with the previous one is under `minCos`.
+ */
+export function poseMoved(previous, now, fraction, minCos) {
+  if (!previous || !now) return true;
+  // An eye at the earth's centre has no geographic height.
+  const height = Math.max(1, Number.isFinite(now.height) ? now.height : 0);
+  if (distance(now.position, previous.position) > height * fraction)
+    return true;
+  return dot(now.direction, previous.direction) < minCos;
 }
 /** Write `from` into `out` and return it. */
 export function copyInto(from, out) {
@@ -67,12 +86,28 @@ export function normalize(a) {
 // As the default renderer converts: by a precomputed factor, so results are
 // bit for bit its own.
 export const RADIANS_PER_DEGREE = Math.PI / 180;
-export const DEGREES_PER_RADIAN = 180 / Math.PI;
+const DEGREES_PER_RADIAN = 180 / Math.PI;
 export const toRadians = (degrees) => degrees * RADIANS_PER_DEGREE;
 export const toDegrees = (radians) => radians * DEGREES_PER_RADIAN;
+/** A point on the unit sphere, for comparing distances with one dot product. */
+export function unitVector(lat, lon, out = { x: 0, y: 0, z: 0 }) {
+  const phi = (lat * Math.PI) / 180;
+  const lambda = (lon * Math.PI) / 180;
+  const cosPhi = Math.cos(phi);
+  out.x = cosPhi * Math.cos(lambda);
+  out.y = cosPhi * Math.sin(lambda);
+  out.z = Math.sin(phi);
+  return out;
+}
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** `a` to `b` by `t`, written as the default renderer writes it. */
 export const lerp = (a, b, t) => (1 - t) * a + t * b;
+/** Hermite ease of `x` between two edges, clamped to [0, 1]. */
+export function smoothstep(edge0, edge1, x) {
+  if (!(edge1 > edge0)) return x >= edge1 ? 1 : 0;
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
 /** Degrees in [0, 360). */
 export const norm360 = (deg) => ((deg % 360) + 360) % 360;
 /** Degrees in (-180, 180]. */
@@ -80,6 +115,8 @@ export function norm180(deg) {
   const n = norm360(deg);
   return n > 180 ? n - 360 : n;
 }
+/** Longitude in [-180, 180). */
+export const wrapLongitude = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 export const acosClamped = (v) => Math.acos(clamp(v, -1, 1));
 export const equalsEpsilon = (a, b, eps) => Math.abs(a - b) <= eps;
 

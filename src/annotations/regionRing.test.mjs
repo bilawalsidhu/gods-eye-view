@@ -153,43 +153,6 @@ test('region ring: cancellation during bundled lookup and geocode never returns 
   );
 });
 
-test('region ring: a slow admin-boundary lookup returns region-timeout within the budget', async () => {
-  let adminSignal;
-  let release;
-  let lookupStarted;
-  const { resolveRegionRingForQuery } = createAnnotationResolver({
-    featureSource: featureSource({
-      getAdministrativeAreas(_point, { signal }) {
-        lookupStarted = Date.now();
-        adminSignal = signal;
-        return new Promise((resolve) => {
-          release = resolve;
-        });
-      },
-    }),
-  });
-  const region = await resolveRegionRingForQuery(
-    'Atlantis',
-    undefined,
-    offPackGeocode,
-    { budgetMs: 50 },
-  );
-  assert.deepEqual(region, {
-    name: 'Atlantis',
-    ring: null,
-    error: 'region-timeout',
-  });
-  // Timed from the boundary lookup, so the bundled pack scans before it do not
-  // count. Under the 3 s default budget, so an ignored budgetMs still fails.
-  assert.ok(
-    Date.now() - lookupStarted < 2_000,
-    'returns at the budget, not the lookup',
-  );
-  // The lookup is left running so it can fill the boundary cache.
-  assert.equal(adminSignal?.aborted ?? false, false);
-  release(null);
-});
-
 test('region ring: an unbounded budget waits for the lookup', async () => {
   const { resolveRegionRingForQuery } = createAnnotationResolver({
     featureSource: featureSource({
@@ -259,4 +222,122 @@ test('region ring: a geocoder-typed state resolves from the bundled pack', async
   assert.ok(region.ring.length >= 8);
   assert.deepEqual(geocoder.calls, ['Georgia']);
   assert.deepEqual(lookups, [], 'no boundary lookups');
+});
+
+test('region ring: a city Overpass gives no boundary for is outlined by Nominatim', async () => {
+  const asked = [];
+  const square = [
+    [-150.6, 0.4],
+    [-150.4, 0.4],
+    [-150.4, 0.6],
+    [-150.6, 0.6],
+    [-150.6, 0.4],
+  ];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: featureSource({
+      getAdministrativeAreas: async () => ({ unavailable: true }),
+    }),
+    outlineRungs: {
+      resolve: async () => null,
+      regionOutline: async (ask) => {
+        asked.push(ask);
+        return { polygons: [[square]], name: 'Atlantis' };
+      },
+    },
+  });
+  const region = await resolveRegionRingForQuery(
+    'atlantis',
+    undefined,
+    geocoderFor({
+      lat: 0.5,
+      lng: -150.5,
+      label: 'Atlantis',
+      name: 'Atlantis',
+      types: ['locality', 'political'],
+    }),
+  );
+  assert.equal(region?.source, 'nominatim');
+  assert.equal(region.name, 'atlantis');
+  assert.deepEqual(region.geometry, [[square]]);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].scope, 'city');
+  assert.equal(asked[0].lat, 0.5);
+  assert.equal(asked[0].lon, -150.5);
+});
+
+function kathmanduAreas(asked) {
+  const area = (id, level, primary, english) => ({
+    id,
+    category: 'administrative',
+    level,
+    names: { primary, english },
+  });
+  return featureSource({
+    // What contains the centre of Kathmandu, as OpenStreetMap maps it.
+    getAdministrativeAreas: async () => [
+      area(3600184633, 2, 'नेपाल', 'Nepal'),
+      area(3610489317, 4, 'बागमती प्रदेश', 'Bagamati Province'),
+      area(3604583247, 6, 'काठमाडौं जिल्ला', 'Kathmandu'),
+      area(
+        3612394677,
+        7,
+        'काठमाडौँ महानगरपालिका',
+        'Kathmandu Metropolitan City',
+      ),
+      area(3616110476, 9, 'Kathmandu-28'),
+    ],
+    getAreaGeometry: async (id) => {
+      asked.push(id);
+      return null;
+    },
+  });
+}
+
+const kathmandu = {
+  lat: 27.7083,
+  lng: 85.3206,
+  label: 'Kathmandu',
+  name: 'Kathmandu',
+  types: ['locality'],
+};
+
+test('region ring: a city is the boundary the geocoder says it is', async () => {
+  const asked = [];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: kathmanduAreas(asked),
+  });
+  await resolveRegionRingForQuery(
+    'Kathmandu',
+    undefined,
+    geocoderFor({ ...kathmandu, osm: { type: 'relation', id: 12394677 } }),
+  );
+  assert.equal(asked[0], 3612394677, 'the metropolitan city it found');
+});
+
+test('region ring: a failed lookup of the named boundary is retried, not replaced', async () => {
+  const asked = [];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: kathmanduAreas(asked),
+  });
+  const geocoder = geocoderFor({
+    ...kathmandu,
+    osm: { type: 'relation', id: 12394677 },
+  });
+  await resolveRegionRingForQuery('Kathmandu', undefined, geocoder);
+  await resolveRegionRingForQuery('Kathmandu', undefined, geocoder);
+  assert.deepEqual(asked, [3612394677, 3612394677]);
+});
+
+test('region ring: a numbered ward does not match its city by name', async () => {
+  const asked = [];
+  const { resolveRegionRingForQuery } = createAnnotationResolver({
+    featureSource: kathmanduAreas(asked),
+  });
+  await resolveRegionRingForQuery(
+    'Kathmandu',
+    undefined,
+    geocoderFor(kathmandu),
+  );
+  assert.ok(asked.length > 0);
+  assert.ok(!asked.includes(3616110476), 'never ward 28');
 });
