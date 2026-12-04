@@ -208,10 +208,13 @@ test('the proxy mounts the gated route in dev and preview servers', () => {
 });
 
 test('failure payloads are pure helpers with empty rows', () => {
-  assert.deepEqual(valyuFailure('not-configured'), {
+  // The clock is injected: comparing two Date.now() calls flaked when the
+  // millisecond ticked between them.
+  const generatedAt = 1_700_000_000_000;
+  assert.deepEqual(valyuFailure('not-configured', { generatedAt }), {
     ok: false,
     error: 'not-configured',
     events: [],
-    generatedAt: valyuFailure('not-configured').generatedAt,
+    generatedAt,
   });
 });
