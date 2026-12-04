@@ -11,6 +11,8 @@
  * route from its own copy of the readings: `aqiStations` folds a station's
  * rows into one reading for the US AQI view, as the bundled server does, and
  * `interpretHourly` rates one hourly reading on its pollutant's bands.
+ * `openAqUnits` gives the unit a sensor's values (or one value) are really
+ * in, where OpenAQ labels a network's unit wrongly.
  */
 export {
   createAirQualitySource,
@@ -19,3 +21,4 @@ export {
 } from './providers.js';
 export { aqiStations } from './usAqi.js';
 export { interpretHourly } from './interpretation.js';
+export { openAqUnits } from './openAq.js';
