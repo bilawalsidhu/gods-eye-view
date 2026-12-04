@@ -1008,3 +1008,157 @@ test('points refused longest are sampled before newer refusals', (t) => {
   assert.deepEqual(passes[1], lons.slice(32, 64), 'the next serves the 32 refused longest');
   assert.deepEqual(passes[2], [...lons.slice(0, 31), lons[64]], 'then the rest of the queue, before newer refusals');
 });
+
+test('a height found while the ground is still loading is used but asked again until the ground has loaded', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Cesium.Cartographic.fromCartesian(world).height);
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  // A summit seen from afar: coarse tiles first, the detailed ones later.
+  let ground = 300;
+  let loaded = false;
+  let samples = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight() {
+      samples++;
+      return ground;
+    },
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' && loaded };
+  const drawnHeight = () => {
+    projected.length = 0;
+    postRender.raiseEvent();
+    return Math.round(projected.at(-1));
+  };
+  renderer.add({ id: 'summit', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Summit' });
+  assert.equal(drawnHeight(), 300, 'drawn at the height found so far');
+  ground = 4300;
+  assert.equal(drawnHeight(), 300, 'not asked again within a second');
+  t.mock.timers.tick(1000);
+  assert.equal(drawnHeight(), 4300, 'asked again while the ground loads');
+  loaded = true;
+  t.mock.timers.tick(1000);
+  assert.equal(drawnHeight(), 4300);
+  const asked = samples;
+  ground = 4250;
+  t.mock.timers.tick(5000);
+  assert.equal(drawnHeight(), 4300, 'kept once found over loaded ground');
+  assert.equal(samples, asked, 'and not asked again');
+  renderer.destroy();
+});
+
+test('more anchors in view than the height cache holds keep the heights they are drawn at', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Math.round(Cesium.Cartographic.fromCartesian(world).height));
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight: () => 300,
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
+  // The ground never finishes loading, so every height stays provisional.
+  rendererOf(viewer).globe = { isSettled: () => false };
+  for (let i = 0; i < 650; i++)
+    renderer.add({ id: `p${i}`, type: 'pin', label: 'P', anchor: { lon: i / 10000, lat: 0 } });
+  // Sample every anchor once, 32 a pass.
+  for (let i = 0; i < 25; i++) postRender.raiseEvent();
+  projected.length = 0;
+  postRender.raiseEvent();
+  assert.equal(projected.filter((h) => h === 0).length, 0, 'every anchor has its height');
+  t.mock.timers.tick(1000);
+  projected.length = 0;
+  postRender.raiseEvent();
+  assert.equal(projected.filter((h) => h === 0).length, 0, 'none dropped to 0 m while others are asked again');
+  renderer.destroy();
+});
+
+test('a height kept over a far loaded view is asked again once the ground next finishes loading', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Math.round(Cesium.Cartographic.fromCartesian(world).height));
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  let ground = 1500;
+  let loaded = true;
+  let samples = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight() {
+      samples++;
+      return ground;
+    },
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' && loaded };
+  const drawnHeight = () => {
+    projected.length = 0;
+    postRender.raiseEvent();
+    return projected.at(-1);
+  };
+  // Placed over a far view that has finished loading: the coarse summit is kept.
+  renderer.add({ id: 'summit', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Summit' });
+  assert.equal(drawnHeight(), 1500);
+  // Flying in: the ground loads, finer tiles arrive; the kept height holds.
+  loaded = false;
+  ground = 4300;
+  t.mock.timers.tick(5000);
+  const asked = samples;
+  assert.equal(drawnHeight(), 1500, 'kept while the ground loads');
+  assert.equal(samples, asked, 'and not asked while it loads');
+  // Landed: the ground has loaded again, so the height is asked once more.
+  loaded = true;
+  assert.equal(drawnHeight(), 4300, 'asked again once the ground has loaded');
+  assert.equal(drawnHeight(), 4300);
+  assert.equal(samples, asked + 1, 'once');
+  // A miss after a height was found keeps that height.
+  loaded = false;
+  postRender.raiseEvent();
+  loaded = true;
+  ground = undefined;
+  assert.equal(drawnHeight(), 4300, 'a miss keeps the height found before');
+  renderer.destroy();
+});

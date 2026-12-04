@@ -247,7 +247,12 @@ point whose range lies outside one plane of the view frustum is not sampled
 either. Both ends of an arrow are sampled even outside the view, so its visible
 part runs to their real height. Until sampled, a point is projected at 0 m. At
 most 32 samples run per `projectAll()` pass, oldest-refused first, and each
-anchor retries a miss at most once a second.
+anchor retries a miss at most once a second, keeping any height it already has.
+A height sampled while the globe port says the surface in view is still loading
+(`isSettled('surface')` false) is drawn but sampled again each second; one
+sampled over a loaded surface is kept until the surface next finishes loading,
+then sampled once more, since the tiles under it may be finer by then. The
+height cache is trimmed once per pass, after every anchor in view is marked.
 
 ## Shared distance checks
 
@@ -1483,7 +1488,7 @@ a ground point, the swath outline when available, a place or sea name, and
 expandable attribution. The view is taken again
 after enough movement to change the footprint, with a minimum interval between
 captures (`SatelliteGroundView.vue`). A
-vessel shows its Open Vessel Photos photo, a satellite the ground beneath it
+vessel shows its Wikimedia Commons photo, a satellite the ground beneath it
 from Esri World Imagery with World Boundaries and Places labels over it
 (`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
 none, as `cardImagery`; with none, the view shows only its label (place name and coordinates),
@@ -1586,7 +1591,7 @@ nearest within 60 km), `citiesAround`, `findPlace` ("Paris, France", or the
 nearest namesake within 150 km of the view, else the largest; asked to, it
 counts the smaller places of the detail tiles near the view too) and
 `countryName`. Names match without case or accents ("lodz" finds Łódź). The
-app uses bundled data for these lookups; `scripts/build-wikidata-cities.mjs` rebuilds the
+app never calls Wikidata for these names; `scripts/build-wikidata-cities.mjs` rebuilds the
 pack and fails if well-known cities are missing or a known grouping such as
 the New York metropolitan area gets in. The Context panel reads names from
 it. Sources and licence: `DATA_SOURCES.md`.
@@ -5549,8 +5554,9 @@ in `ais-store.js`. Common response caps, request coalescing and query parsing
 have their own modules. `server/providers/local.js` composes these with the
 remaining providers.
 
-The tracked flight also gets a photo. The browser asks Planespotters for it
-directly (`src/sources/live/standalone.js`, read by
+A tracked or selected flight also gets a photo, as does a flight whose card
+opens in Context (`requestPhoto` on the flights layer). The browser asks
+Planespotters for it directly (`src/sources/live/standalone.js`, read by
 `src/data/planespottersPhoto.js`), once per aircraft, and the flight's card
 in Context shows it as one of its top images (`EntityPreview.vue`) with the
 photographer's credit, linked to the photo's page. Military aircraft and a converted TR-3B are
@@ -5560,12 +5566,29 @@ stays in view or tracked; an answer, found or not, and a permanent refusal
 stay final for the session. A route belongs to the callsign it was looked up
 for, so a callsign change drops the old route. See `DATA_SOURCES.md`.
 
-The browser asks Open Vessel Photos for the selected vessel by MMSI. On a
-miss or source failure it checks Wikidata and Wikimedia Commons. A matching
-IMO takes precedence and an ambiguous MMSI match yields no photo. If a later
-snapshot omits the IMO, the same vessel keeps its verified association. The
-card credits the photographer and licence and links to the source page.
-A failed lookup can retry after five minutes while the vessel stays selected.
+A selected vessel gets a photo from Wikimedia Commons, found by its IMO
+number or MMSI (`fetchCommonsVesselPhoto` in `src/sources/live/standalone.js`,
+built on `src/data/commonsVesselPhoto.js`): the image of its Wikidata item
+(IMO first, then MMSI when the IMO item gives no photo, through the Wikidata
+API's `haswbstatement` search),
+else a JPEG file of the Commons category `IMO <number>` or of its first
+subcategory, else of the item's Commons category. A refusal from Wikimedia
+(HTTP 403 or 429) counts as a failed lookup. It is asked once per
+vessel (`src/layers/vessels/photos.js`), and the vessel's card shows it with
+the author, the file's free licence and a link to its Commons page. A vessel
+with neither a valid IMO nor a valid MMSI is never looked up; a miss stays
+final for the session unless the vessel's IMO or MMSI changes, and a failed
+lookup is asked again after five minutes. Each feed refresh asks again for the
+selected vessel, so an IMO that arrives while it is selected is used at once;
+letting the vessel go aborts a lookup still running.
+
+While an aircraft's or a vessel's photo lookup runs, the card's photo view
+reads "Looking for a photo…"; after a miss or a failure it reads "No photo
+available" (`card.photoStatus` from `src/data/entityContext.js`, shown by
+`EntityPreview.vue`). Without a photo, the lookup never changes which top
+image a card has or which view it opens on: the photo view is added beside a
+route or model, and a vessel shows the text as its top image only when it has
+neither a model nor a map.
 
 `gods-eye-view/server/providers/live` is a Node-only entry for the existing
 plugins and shared request helpers. Importing it starts no sockets or timers.
@@ -8961,7 +8984,7 @@ fails closed. screenX/screenY against the crop are mapped back to the canvas. Ha
 
 #### Voice areas and layer actions
 
-Voice areas live in a store owned by the action runner for the page (`src/data/areaStore.js`); the model gets an `areaId`, a rounded bounding box and a summary, never geometry. `resolve_area` (`src/voice/areaActions.js`, `src/data/areaResolver.js`) checks the store, bundled Natural Earth regions, then bundled countries and states by name — a name several prominent units share returns up to four candidates unless the view is inside exactly one — and then the annotation outline ladder (`resolveAnnotationTarget`: bundled counties, Census places and neighborhoods, the guarded `/api/geocode/outline`, and Overpass only when configured). Administrative geometry is stored only when its source identity agrees with the requested unit, by name or by a form the bundled matcher reads as that unit at its level ("State of Texas", "Province of Bagmati", "USA", "UK"; not "Great Britain" or "Korea"); stale, mismatched, synthesized or otherwise unverified administrative boundaries are refused rather than relabelled. Clarification IDs use the bounded `ne:<kind>:<slug>` grammar and are accepted only from the current resolver's candidate memory. A lookup past 8 s answers `AREA_TIMEOUT` and keeps filling the caches. `around=true` asks the same ladder for the grounds enclosing a landmark (Nominatim, then the OpenFreeMap area holding it) and otherwise stores a 250 m buffer marked approximate. `analyst_query` scopes add `area`, `drawn` (newest draw-tool outline) and `annotation` (newest or named outline); region scopes use the same resolver within 3 s. Drawn outlines are a simplified copy (≤1,200 vertices); counting reads the stored geometry (`src/data/areaGeometry.js`). `find_imagery` (`src/voice/imageryActions.js`) sets the Recent Imagery box from an area, the view or the turn's pointer snapshot and pins the best acquisition; any hand change to the panel or explicit layer OFF while it searches ends the request (`DISPLACED`) without pinning or success narration. `osm_query` asks `/api/osm/features` for one curated preset in a bounded box; the route answers `OVERPASS_NOT_CONFIGURED` without an operator Overpass. Results go to the session-only `osm-places` layer and become the analyst's last answer; a list capped at its limit stays incomplete in follow-ups, which keep its "listed the first N" caveat and report counts as floors. An explicit OSM Places OFF while the provider is pending aborts the work and prevents re-enable, result, credit and follow-up-memory commits. The voice answer deadline also aborts the client provider request, so the caller does not leave a timed-out request without a cancellation owner. The server's whole search (22 s across every configured endpoint, with Overpass told 20 s) ends before that 25 s deadline, because a browser that stops waiting cancels the upstream query and leaves nothing cached for a retry.
+Voice areas live in a store owned by the action runner for the page (`src/data/areaStore.js`); the model gets an `areaId`, a rounded bounding box and a summary, never geometry. `resolve_area` (`src/voice/areaActions.js`, `src/data/areaResolver.js`) checks the store, bundled Natural Earth regions, then bundled countries and states by name — a name several prominent units share returns up to four candidates unless the view is inside exactly one — and then the annotation outline ladder (`resolveAnnotationTarget`: bundled counties, Census places and neighborhoods, the guarded `/api/geocode/outline`, and Overpass only when configured). Administrative geometry is stored only when its source identity agrees with the requested unit, by name or by a form the bundled matcher reads as that unit at its level ("State of Texas", "Province of Bagmati", "USA", "UK"; not "Great Britain" or "Korea"); stale, mismatched, synthesized or otherwise unverified administrative boundaries are refused rather than relabelled. A bundled outline carries the level of its unit (a state is `admin1`, a county `admin2`, a Census place `city`, a Who's On First neighborhood `district`), and a `natural` request takes the place at whatever level it is, so "San Francisco" and "Denver" are their Census places; only a level named in the query ("Travis County") or asked for must match. Clarification IDs use the bounded `ne:<kind>:<slug>` grammar and are accepted only from the current resolver's candidate memory. A lookup past 8 s answers `AREA_TIMEOUT` and keeps filling the caches. `around=true` asks the same ladder for the grounds enclosing a landmark (Nominatim, then the OpenFreeMap area holding it) and otherwise stores a 250 m buffer marked approximate. `analyst_query` scopes add `area`, `drawn` (newest draw-tool outline) and `annotation` (newest or named outline); region scopes use the same resolver within 3 s. Drawn outlines are a simplified copy (≤1,200 vertices); counting reads the stored geometry (`src/data/areaGeometry.js`). `find_imagery` (`src/voice/imageryActions.js`) sets the Recent Imagery box from an area, the view or the turn's pointer snapshot and pins the best acquisition; any hand change to the panel or explicit layer OFF while it searches ends the request (`DISPLACED`) without pinning or success narration. `osm_query` asks `/api/osm/features` for one curated preset in a bounded box; the route answers `OVERPASS_NOT_CONFIGURED` without an operator Overpass. Results go to the session-only `osm-places` layer and become the analyst's last answer; a list capped at its limit stays incomplete in follow-ups, which keep its "listed the first N" caveat and report counts as floors. An explicit OSM Places OFF while the provider is pending aborts the work and prevents re-enable, result, credit and follow-up-memory commits. The voice answer deadline also aborts the client provider request, so the caller does not leave a timed-out request without a cancellation owner. The server's whole search (22 s across every configured endpoint, with Overpass told 20 s) ends before that 25 s deadline, because a browser that stops waiting cancels the upstream query and leaves nothing cached for a retry.
 
 `createGevActionRunner` routes `control_cctv` enable/disable through the shared
 layer visibility lifecycle. Results distinguish successful changes from

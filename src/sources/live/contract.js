@@ -1,4 +1,3 @@
-import { readResponseJsonCapped } from '../httpBody.js';
 /**
  * Browser live-source contract. Coordinates are WGS84 degrees; lengths and
  * velocities are metres and metres/second; times are Unix milliseconds.
@@ -128,7 +127,6 @@ export async function readResponse(
   url,
   { signal, ...init } = {},
   source = 'Live source',
-  { maxBytes } = {},
 ) {
   signal?.throwIfAborted();
   let response;
@@ -142,21 +140,11 @@ export async function readResponse(
       source,
     });
   }
-  if (maxBytes && !response.ok) {
-    void response.body?.cancel().catch(() => {});
-    return { response, payload: null };
-  }
   let payload = null;
   try {
-    payload = maxBytes
-      ? await readResponseJsonCapped(response, maxBytes, signal)
-      : await response.json();
+    payload = await response.json();
   } catch {
-    signal?.throwIfAborted();
-    if (maxBytes)
-      throw new LiveSourceError('unavailable', `${source} answer unreadable`, {
-        source,
-      });
+    /* classified below */
   }
   signal?.throwIfAborted();
   return { response, payload };

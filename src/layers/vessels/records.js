@@ -27,6 +27,7 @@ export function normalizeVessel(row) {
     name: String(row.name || mmsi || 'VESSEL'),
     id,
     mmsi,
+    // Its IMO number when the source gives one, '' otherwise.
     imo: String(row.imo || '').trim(),
     reference: row.reference ?? id,
     type: String(row.type || ''),

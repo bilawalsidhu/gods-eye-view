@@ -2302,6 +2302,8 @@
   "Photo · {licence}": "写真 · {licence}",
   "Photo: {photographer} · {licence}": "写真：{photographer} · {licence}",
   "Photos": "写真",
+  "Looking for a photo…": "写真を探しています…",
+  "No photo available": "写真はありません",
   "Pick Line to measure a distance or Area for its size, then click points on the map; double-click or Enter finishes": "距離は「線」、面積は「範囲」を選び、地図上で点をクリックします。ダブルクリックまたは Enter で完了します",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "標準、CRT、NVG、FLIR、アニメ、ノワールからスタイルを選びます（キー1～6）",
   "Pick a shape, then click the map.": "図形を選んでから、地図をクリックしてください。",
