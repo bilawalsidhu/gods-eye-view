@@ -22,6 +22,7 @@ export function bindDisplayControls({ elements, actions }) {
     ['cleanViewExitButton', 'exitCleanView'],
     ['celestialButton', 'toggleCelestial'],
     ['hudButton', 'toggleHud'],
+    ['hudWindowsReset', 'resetHudWindows'],
     ['sonarButton', 'toggleSonar'],
     ['detectionButton', 'cycleDetection'],
     ['modelsButton', 'toggleModels'],

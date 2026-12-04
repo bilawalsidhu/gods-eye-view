@@ -241,6 +241,7 @@ export class StyleManager extends ShellFacade {
         _cyberSonarSector: this._cyberSonarSector,
         _cyberSonarSectorValue: this._cyberSonarSectorValue,
         _hudLayoutRow: this._hudLayoutRow,
+        _hudWindowsRow: this._hudWindowsRow,
         _hudLayoutSelect: this._hudLayoutSelect,
         _ppToggles: this._ppToggles,
         _scopeBtn: this._scopeBtn,

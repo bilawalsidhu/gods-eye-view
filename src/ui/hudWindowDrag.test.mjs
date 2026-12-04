@@ -265,6 +265,27 @@ test('two taps in the same place put a window back', () => {
   control.destroy();
 });
 
+test('reset puts both windows back and leaves other stored keys alone', () => {
+  const topLeft = fakeWindow({ left: 12, top: 54 });
+  const telemetry = fakeWindow({ left: 76, top: 493, width: 208, height: 38 });
+  const doc = fakeDocument({
+    '.hud-top-left': topLeft,
+    '.hud-bottom-center': telemetry,
+  });
+  const storage = fakeStorage({
+    'top-left': { x: 4, y: 20 },
+    telemetry: { x: 10, y: 30 },
+  });
+  storage.data.set('gev.other-preference', 'kept');
+  const control = createHudWindowDrag({ document: doc, storage });
+  control.reset();
+  assert.deepEqual(offsetOf(topLeft), { x: '0px', y: '0px' });
+  assert.deepEqual(offsetOf(telemetry), { x: '0px', y: '0px' });
+  assert.deepEqual(storage.read(), {});
+  assert.equal(storage.data.get('gev.other-preference'), 'kept');
+  control.destroy();
+});
+
 test('destroying the HUD lets go of every listener', () => {
   const topLeft = fakeWindow({ left: 12, top: 54 });
   const doc = fakeDocument({ '.hud-top-left': topLeft });

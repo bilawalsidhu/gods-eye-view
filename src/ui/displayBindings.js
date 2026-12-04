@@ -126,6 +126,7 @@ export class DisplayBindings {
         scopeFeatherSlider: this._scopeFeatherSlider,
         hudLayout: this._hudLayoutSelect,
         hudButton: this._hudBtn,
+        hudWindowsReset: this._hudWindowsReset,
         sonarButton: this._cyberSonarBtn,
         sonarRingsSlider: this._cyberSonarRings,
         sonarRangeSlider: this._cyberSonarRange,
@@ -181,6 +182,7 @@ export class DisplayBindings {
           this.shareLinkManager?.claimRestoreLane?.('visual');
           this._setHudVariant(value, { applyVisualDefaults: true });
         },
+        resetHudWindows: () => this.hud?.resetWindowOffsets?.(),
         toggleCleanView: () => this.toggleCleanView(),
         exitCleanView: () => this.toggleCleanView(false),
         setDensity: (value) => {

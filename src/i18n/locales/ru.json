@@ -3575,5 +3575,7 @@
   "Confirm the install in the system dialog.": "Подтвердите установку в системном окне.",
   "Installed. Reopen the app to use it.": "Установлено. Откройте приложение заново.",
   "The update could not be installed: {message}": "Не удалось установить обновление: {message}",
-  "Restarting to apply the update…": "Перезапуск для применения обновления…"
+  "Restarting to apply the update…": "Перезапуск для применения обновления…",
+  "HUD windows": "Окна HUD",
+  "Put the HUD windows back where the layout places them": "Вернуть окна HUD на места, отведённые им макетом"
 }

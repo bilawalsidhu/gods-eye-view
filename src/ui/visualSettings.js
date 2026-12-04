@@ -1657,6 +1657,9 @@ export class VisualSettings {
     if (this._hudLayoutRow) {
       this._hudLayoutRow.classList.toggle('visible', this.hud.visible);
     }
+    if (this._hudWindowsRow) {
+      this._hudWindowsRow.classList.toggle('visible', this.hud.visible);
+    }
     this._scheduleAdaptivePanelLayout({ settle: true });
   }
 

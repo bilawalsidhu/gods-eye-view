@@ -1118,6 +1118,15 @@ export class IntelHUD {
     this._markSummaryDirty();
   }
 
+  /**
+   * Put the readouts back on their layout spots: the same reset a double-tap
+   * performs, offered as a visible action for anyone who never learned the
+   * gesture. `ui/hudWindowDrag.js` owns the stored offset and clears it.
+   */
+  resetWindowOffsets() {
+    this._windowDrag?.reset();
+  }
+
   /** Tear down all running intervals. Call when discarding the HUD instance. */
   destroy() {
     this._windowDrag?.destroy();
