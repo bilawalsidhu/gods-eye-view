@@ -1219,6 +1219,7 @@ export function createRecentImageryLayer({
      */
     setAssignment(slot, key) {
       if (!SLOT_IDS.includes(slot)) return false;
+      const focusBefore = _focusKey;
       let next = null;
       if (key != null) {
         const candidate = candidateFor(key);
@@ -1227,7 +1228,10 @@ export function createRecentImageryLayer({
         next = candidate.key;
         if (stripList().includes(candidate)) _focusKey = next;
       }
-      if (_assigned[slot] === next) return false;
+      if (_assigned[slot] === next) {
+        if (_focusKey !== focusBefore) notify();
+        return false;
+      }
       if (next && _assigned[OTHER_SLOT[slot]] === next)
         _assigned[OTHER_SLOT[slot]] = null;
       _assigned[slot] = next;

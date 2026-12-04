@@ -30,7 +30,6 @@ const shown = {
   hasStation: true,
   classVisible: true,
   tracked: false,
-  cockpitHidden: false,
 };
 
 test('the ISS model shows on the same terms as its dot', () => {
@@ -48,13 +47,6 @@ test('a tracked ISS keeps its model with its class hidden', () => {
   assert.equal(
     stationModelShouldShow({ ...shown, classVisible: false, tracked: true }),
     true,
-  );
-});
-
-test('the Cockpit hold hides the model', () => {
-  assert.equal(
-    stationModelShouldShow({ ...shown, tracked: true, cockpitHidden: true }),
-    false,
   );
 });
 

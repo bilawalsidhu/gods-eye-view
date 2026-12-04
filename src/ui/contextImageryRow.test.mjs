@@ -347,7 +347,7 @@ test('camera motion withdrawing a focused row keeps focus in Context', async (t)
   );
 });
 
-test('Enter on the row hands focus to the Imagery list, not the body', async (t) => {
+test('Enter on the row hands focus to the Imagery section in Inspect, not the body', async (t) => {
   const f = fixture(t);
   await f.point(AUSTIN);
   await f.answer(CLEAR_DAYS);
@@ -364,9 +364,7 @@ test('Enter on the row hands focus to the Imagery list, not the body', async (t)
   assert.notEqual(document.activeElement, document.body);
   assert.ok(document.activeElement.isConnected);
   assert.ok(
-    ['context-list-tab-recent-imagery', 'context-tab-lists'].includes(
-      document.activeElement.id,
-    ),
+    document.activeElement.closest('[data-context-section="recent-imagery"]'),
   );
 });
 

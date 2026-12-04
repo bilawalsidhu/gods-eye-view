@@ -154,6 +154,10 @@ html[dir='rtl']
   transform: scaleX(-1);
 }
 
+html[dir='rtl'] .view-context__tile-step .ui-icon {
+  transform: scaleX(-1);
+}
+
 /* The radio player's Previous and Next follow the reading direction too, so
    their skip glyphs point the other way. */
 html[dir='rtl']

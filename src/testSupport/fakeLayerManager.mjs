@@ -1,6 +1,11 @@
 // Context's test manager initialises a layer on its first enable. The list
-// presence follows on the next frame, as it does in the layer's readout.
-import { listForLayer, setContextListPresence } from '../ui/contextLists.js';
+// presence (Recent Imagery's section in Inspect) follows on the next frame,
+// as it does in the layer's readout.
+import {
+  imageryInInspect,
+  listForLayer,
+  setContextListPresence,
+} from '../ui/contextLists.js';
 
 export const PRESENCE_DELAY_MS = 16;
 
@@ -11,6 +16,7 @@ export function fakeLayerManager(t, rows, { viewer = null } = {}) {
   t.after(() => {
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
+    imageryInInspect.value = false;
   });
   const announce = (change) => {
     for (const listener of listeners) listener(change);
@@ -36,10 +42,12 @@ export function fakeLayerManager(t, rows, { viewer = null } = {}) {
       else entry.module.disable?.(manager.viewer);
       announce({ type: 'visibility', layerId: id, enabled, origin });
       const list = listForLayer(id);
-      if (list) {
+      if (list || id === 'recent-imagery') {
         const timer = setTimeout(() => {
           timers.delete(timer);
-          setContextListPresence(list, enabled ? { count: null } : null);
+          if (list)
+            setContextListPresence(list, enabled ? { count: null } : null);
+          else imageryInInspect.value = Boolean(enabled);
         }, PRESENCE_DELAY_MS);
         timers.add(timer);
       }
