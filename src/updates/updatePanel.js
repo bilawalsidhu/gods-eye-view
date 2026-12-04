@@ -219,7 +219,7 @@ export function installUpdatePanel(services = {}, hooks) {
       // lands on a hidden panel must not repaint it.
       if (panel.getAttribute('hidden') !== null) return;
       status.textContent = info.channels.some((c) => c.ok)
-        ? t('Releases from Neo690/gods-eye-view:')
+        ? t('Releases from Neo690/GEV-IIN:')
         : t('The release list could not be read (network or rate limit).');
 
       // The shell's own channel is the one this console can actually take, so

@@ -1,6 +1,6 @@
 'use strict';
 
-// Windows/macOS/Linux shell for God's Eye View, built from this repository.
+// Windows/macOS/Linux shell for GEV IIN, built from this repository.
 //
 // It starts the app's own local server from the payload that ships beside the
 // executable and shows it in a window, so an installed copy behaves like the
@@ -68,9 +68,9 @@ function createWindow(error) {
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#05080f',
-    title: "God's Eye View",
+    title: "GEV IIN",
     icon: path.join(__dirname, 'assets', 'icon.png'),
-    // Windows already draws "God's Eye View" in the title bar; the app menu's
+    // Windows already draws "GEV IIN" in the title bar; the app menu's
     // top-level label would repeat it directly underneath. Hide the menu bar
     // until Alt asks for it, the way a native Windows app does.
     autoHideMenuBar: true,
@@ -247,7 +247,7 @@ function buildMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
-        label: "God's Eye View",
+        label: "GEV IIN",
         submenu: [
           {
             label: 'Reload the globe',
@@ -277,7 +277,7 @@ function buildMenu() {
             label: 'Latest desktop release',
             click: () =>
               openExternally(
-                'https://github.com/Neo690/gods-eye-view/releases/desktop-latest',
+                'https://github.com/Neo690/GEV-IIN/releases/desktop-latest',
               ),
           },
           { type: 'separator' },
@@ -295,7 +295,7 @@ async function start() {
     moduleDir: __dirname,
   });
   log(
-    `starting God's Eye View ${app.getVersion()} — payload ${root} — port ${PORT}`,
+    `starting GEV IIN ${app.getVersion()} — payload ${root} — port ${PORT}`,
   );
 
   const server = await ensureServer({ root, port: PORT, log });
@@ -337,7 +337,7 @@ app.whenReady().then(async () => {
   await start().catch((error) => {
     log(`startup failed: ${error && error.stack ? error.stack : error}`);
     dialog.showErrorBox(
-      "God's Eye View",
+      "GEV IIN",
       String(error && error.message ? error.message : error),
     );
     app.exit(1);

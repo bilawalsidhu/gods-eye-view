@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="180 120 775 520" role="img" aria-labelledby="logo-title">
-  <title id="logo-title">God's Eye View</title>
+  <title id="logo-title">GEV IIN</title>
   <defs>
     <style>
       .cls-4 {
@@ -13,7 +13,7 @@
 
       .cls-1 {
         fill: #4454727a;
-        stroke: #48b;
+        stroke: #4CFFB8;
         stroke-width: 10px;
       }
 
@@ -22,11 +22,11 @@
       }
 
       .cls-2 {
-        fill: #00f6ff;
+        fill: #6EF3FF;
       }
 
       .cls-3 {
-        stroke: #00f6ff;
+        stroke: #6EF3FF;
         stroke-linecap: round;
         stroke-width: 6.99px;
       }

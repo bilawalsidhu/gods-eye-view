@@ -27,7 +27,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>God's Eye View</string>
+	<string>GEV IIN</string>
 	<!-- xtool has no marketing version to read, so it writes `1.0.0`; the Xcode
 	     spec declares MARKETING_VERSION `1.0`. Pinning it here is what makes the
 	     two builds report the same version to TestFlight, the App Store and

@@ -1,4 +1,20 @@
-# God's Eye View Current State
+# GEV IIN Current State
+
+The app is called GEV IIN. Only the label moved: the browser tab and the
+installable app's manifest, the Android `app_name`, the iOS display name and the
+window title in `SceneDelegate.swift`, the Windows installer's product name,
+shortcut and window titles, and `public/logo.svg`, whose title and outline accent
+follow, and so do the artefacts people download: the rolling releases now carry
+`gev-iin.apk`, `gev-iin.ipa` and `gev-iin-windows-setup.exe`, each publisher
+deleting the pre-rename name after the new one is uploaded so an old file cannot
+be picked up as an update. The update panel matches those names, so an install
+built before the rename no longer finds an artefact and offers the release page
+instead — one manual download, then it is back on the current name. What
+identifies the app to the platforms still does not move: the Android application
+id and the iOS bundle identifier stay `com.godseye.view`, the desktop package
+name is unchanged, and `ios/GodsEyeView` is still the folder the Xcode project
+ships from. An existing install updates in place, and provider keys saved in the
+origin's `localStorage` continue to resolve.
 
 Zone rules give the alert centre a circle on the ground to watch: an entry, an
 exit, or a stay. `src/data/zoneRules.js` holds the model — a centre, a radius
@@ -37,7 +53,7 @@ files, and `ios/project.yml` is the XcodeGen spec that produces the project.
 the Apple signing secrets are present, meaning an identity, an ad-hoc profile
 and a team id — archives the app, exports an ad-hoc `.ipa`, verifies the console,
 the bundle identifier, the signature and the embedded profile, and publishes it
-as `gods-eye-view.ipa` in an `ios-latest` release deliberately kept out of the
+as `gev-iin.ipa` in an `ios-latest` release deliberately kept out of the
 "latest" slot the APK download link depends on. With no signing identity that
 second job is skipped rather than failed, because signing belongs to an Apple
 account rather than to the repository.
@@ -6757,7 +6773,7 @@ reports download progress in its own line, and the downloaded Setup is applied
 with `quitAndInstall`, which restarts the app into the new build. The download
 starts only on that request — `autoDownload` is off — and a source checkout or a
 non-Windows run answers that updates only apply to an installed copy. The
-installer keeps one stable asset name (`gods-eye-view-windows-setup.exe`) so the
+installer keeps one stable asset name (`gev-iin-windows-setup.exe`) so the
 feed and the published download never point at different files, and the Windows
 workflow uploads `latest.yml` and the block map after the exe it names.
 

@@ -192,9 +192,18 @@ jobs:
           echo "this build: versionName $APK_VERSION_NAME, versionCode $APK_VERSION_CODE"
           PREVIOUS=$(mktemp -d)
           if gh release view apk-latest >/dev/null 2>&1; then
-            gh release download apk-latest --pattern gods-eye-view.apk --dir "$PREVIOUS"
-            PREVIOUS_CODE=$(node scripts/apk-badging.mjs "$PREVIOUS/gods-eye-view.apk" --code-only)
-            echo "published APK: versionCode $PREVIOUS_CODE"
+            # Whatever the release carries, not one name: the rolling tag held
+            # `gods-eye-view.apk` before the rename and `gev-iin.apk` after, and
+            # for one publish it carries both. The bar to clear is the highest
+            # code published, because a phone can install any of them.
+            gh release download apk-latest --pattern '*.apk' --dir "$PREVIOUS"
+            PREVIOUS_CODE=0
+            for apk in "$PREVIOUS"/*.apk; do
+              [ -e "$apk" ] || continue
+              code=$(node scripts/apk-badging.mjs "$apk" --code-only)
+              echo "published $(basename "$apk"): versionCode $code"
+              if [ "$code" -gt "$PREVIOUS_CODE" ]; then PREVIOUS_CODE=$code; fi
+            done
             # Android refuses an update whose versionCode is not above the
             # installed one. Publishing a build that does not rise would point
             # the rolling release at an APK every phone declines to install.
@@ -211,14 +220,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cp android/app/build/outputs/apk/release/app-release.apk gods-eye-view.apk
+          cp android/app/build/outputs/apk/release/app-release.apk gev-iin.apk
           # Read from this APK in an earlier step; ${VAR:?} turns a value that
           # was never read into a failure instead of an empty note.
           NAME=${APK_VERSION_NAME:?the APK version was not read}
           CODE=${APK_VERSION_CODE:?the APK versionCode was not read}
           NOTES="Built from ${GITHUB_SHA} (${NAME}, versionCode ${CODE}) on ${GITHUB_REF_NAME}."
           gh release view apk-latest >/dev/null 2>&1 \
-            || gh release create apk-latest --title "God's Eye View — Android" --notes "$NOTES" --latest
-          gh release upload apk-latest gods-eye-view.apk --clobber
+            || gh release create apk-latest --title "GEV IIN — Android" --notes "$NOTES" --latest
+          gh release upload apk-latest gev-iin.apk --clobber
+          # Published as gods-eye-view.apk before the rename. A copy left under
+          # the old name would keep offering an older build to an install that
+          # still asks for it, so it goes once the new name is up.
+          gh release delete-asset apk-latest gods-eye-view.apk --yes 2>/dev/null || true
           gh release edit apk-latest --notes "$NOTES" --latest
-          echo "Download: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/gods-eye-view.apk"
+          echo "Download: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/gev-iin.apk"

@@ -44,7 +44,7 @@ const TIMEOUT_MS = 15_000;
 const ATTEMPTS = 2;
 // openSenseMap and the TTN mapper are volunteer services: name the client so
 // they can reach its operator instead of blocking an anonymous datacentre IP.
-const USER_AGENT = 'GodsEyeView/0.2 (+https://github.com/Neo690/gods-eye-view)';
+const USER_AGENT = 'GodsEyeView/0.2 (+https://github.com/Neo690/GEV-IIN)';
 const MAX_RESPONSE_BYTES = 6 * 1024 * 1024;
 
 /**

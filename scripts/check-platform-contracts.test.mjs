@@ -55,8 +55,8 @@ test('a renamed update tag is caught', () => {
 test('a renamed release asset is caught', () => {
   const files = mutate(
     'scripts/verify-published-assets.mjs',
-    "assetName: 'gods-eye-view.ipa'",
-    "assetName: 'gods-eye-view-new.ipa'",
+    "assetName: 'gev-iin.ipa'",
+    "assetName: 'gev-iin-new.ipa'",
   );
   assert.ok(failed(evaluatePlatformContracts(files), 'channels.assets'));
 });
@@ -65,7 +65,7 @@ test('a gate that stops taking the APK name from the updater is caught', () => {
   const files = mutate(
     'scripts/verify-published-assets.mjs',
     'assetName: APK_ASSET_NAME,',
-    "assetName: 'gods-eye-view.apk',",
+    "assetName: 'gev-iin.apk',",
   );
   assert.ok(failed(evaluatePlatformContracts(files), 'channels.assets'));
 });
@@ -74,7 +74,7 @@ test('a gate that stops reading the installer from the feed is caught', () => {
   const files = mutate(
     'scripts/verify-published-assets.mjs',
     'feed?.path || feed?.files?.[0]?.url',
-    "'gods-eye-view-windows-setup.exe'",
+    "'gev-iin-windows-setup.exe'",
   );
   assert.ok(failed(evaluatePlatformContracts(files), 'channels.assets'));
 });

@@ -121,7 +121,7 @@ final class StartupFailureViewController: UIViewController {
     view.backgroundColor = UIColor(red: 5 / 255, green: 8 / 255, blue: 10 / 255, alpha: 1)
 
     let title = UILabel()
-    title.text = "God's Eye View could not start"
+    title.text = "GEV IIN could not start"
     title.textColor = .white
     title.font = .preferredFont(forTextStyle: .headline)
     title.numberOfLines = 0
