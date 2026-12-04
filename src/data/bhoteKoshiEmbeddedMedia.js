@@ -1053,6 +1053,8 @@ export function createBhoteKoshiEmbeddedMedia({
 
   function setPlayback(playing) {
     if (!playing) clearWarm();
+    // A notice plays nothing: it stays, with its Load and Always allow.
+    if (record?.consent) return false;
     // Removing an uncontrolled provider frame also cancels delayed autoplay.
     // Provider commands alone cannot stop a frame that has not loaded yet.
     if (!playing && record && !record.facebookSession) {

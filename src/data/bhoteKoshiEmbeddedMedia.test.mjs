@@ -675,3 +675,19 @@ test('a withdrawal at the host turns a playing card back into its notice', async
   assert.equal(cards[0].querySelector('iframe'), null, 'no provider frame');
   assert.ok(cards[0].querySelector('.external-media-notice'));
 });
+
+test('a refused card keeps its notice when shown again paused, or paused', async (t) => {
+  askingHost(t);
+  const { media, root } = domFixture();
+  t.after(() => media.destroy());
+  const options = {
+    observation: { media: { sourceUrl: 'https://www.facebook.com/watch/?v=123456789' } },
+    anchor: {},
+    autoplay: false,
+  };
+  assert.equal(media.show(options), true);
+  assert.equal(media.show(options), true, 'the same card, shown again');
+  assert.ok(root.querySelector('.external-media-notice'), 'the notice stays');
+  media.pause();
+  assert.ok(root.querySelector('.external-media-notice'), 'a pause leaves it too');
+});
