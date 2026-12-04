@@ -323,7 +323,7 @@ export function createRendering({
     }
     const { lat, lon } = drawnAt(record);
     visual.position = anchorAt(lat, lon, VESSEL_LIFT_M, record);
-    // A ship model's origin is its waterline: the sea surface, unlifted.
+    // A ship model's origin is its waterline: the water surface, unlifted.
     visual.waterline = anchorAt(lat, lon, 0, record);
     noteGround(record, visual, lat, lon);
     visual.drawnLat = lat;
@@ -388,7 +388,8 @@ export function createRendering({
 
   /**
    * The ellipsoidal height an icon at `lat`/`lon` is drawn at: `liftM`
-   * above the sea surface (the geoid, once its grid has loaded). A station
+   * above the water surface (a lake's or river's own level where the terrain
+   * shows one, else the sea: the geoid, once its grid has loaded). A station
    * stands `liftM` above the drawn ground (`groundFloor`), below the sea
    * surface too where the ground is; while that is not known its cell is
    * asked for and the station is not drawn (`noteGround`). A
@@ -398,13 +399,19 @@ export function createRendering({
    * @param {number} lon
    * @param {number} liftM
    * @param {Object|null} record
+   * @param {boolean} [remember] For a vessel, keep the water level read as
+   *   its stand-in (false for a reader that is not drawing it, the bridge).
    * @returns {number}
    */
-  function anchorHeightM(lat, lon, liftM, record) {
+  function anchorHeightM(lat, lon, liftM, record, remember = true) {
+    const kind = record ? recordClass(record).kind : null;
+    if (kind !== 'station' && kind !== 'aircraft')
+      return components.queries.vesselDatumHeightM(
+        components.tracking.currentWaterSurfaceM(lat, lon, record, remember),
+        liftM,
+      );
     const geoidN = components.tracking.currentGeoidN(lat, lon);
     const seaM = components.queries.vesselDatumHeightM(geoidN, liftM);
-    const kind = record ? recordClass(record).kind : null;
-    if (kind !== 'station' && kind !== 'aircraft') return seaM;
     const aircraft = kind === 'aircraft';
     const airM =
       aircraft && Number.isFinite(record.altitudeM)
@@ -511,14 +518,16 @@ export function createRendering({
   }
 
   /**
-   * Where an icon at `lat`/`lon` is anchored: VESSEL_LIFT_M above the sea
-   * surface (the geoid, once its grid has loaded), or for `record` above
+   * Where an icon at `lat`/`lon` is anchored: VESSEL_LIFT_M above the water
+   * surface (a lake's or river's own level where the terrain shows one, else
+   * the sea: the geoid, once its grid has loaded), or for `record` above
    * what it stands or flies over (`anchorHeightM`).
    * @param {number} lat
    * @param {number} lon
-   * @param {number} [liftM] Height above the sea surface (the icon's lift by
-   *   default; 0 for a ship model's waterline).
-   * @param {Object|null} [record] The record drawn there.
+   * @param {number} [liftM] Height above the water surface (the icon's lift
+   *   by default; 0 for a ship model's waterline).
+   * @param {Object|null} [record] The record drawn there: for a vessel where
+   *   the terrain is not fetched yet, its last known water level stands in.
    * @returns {{x: number, y: number, z: number}} ECEF metres: icon items,
    *   focus and the layer's queries take it as it is.
    */
@@ -529,7 +538,7 @@ export function createRendering({
   /**
    * Where a record's icon is anchored (see drawnAt and anchorAt).
    * @param {Object} record - Vessel record with a finite lat/lon.
-   * @param {number} [liftM] Height above the sea surface.
+   * @param {number} [liftM] Height above the water surface.
    * @returns {{x: number, y: number, z: number}} ECEF metres.
    */
   function anchorPosition(record, liftM = VESSEL_LIFT_M) {
