@@ -179,7 +179,7 @@ export function flyToLandmark(viewer, lat, lon, options = {}) {
   const landing = lookAtPose(targetPosition, hpr);
   const jump = startGlobeJump(
     viewer,
-    { ...landing, place: { lat, lon } },
+    { ...landing, place: { lat, lon }, groundHeightM: terrainHeight },
     {
       onComplete: arrive,
       onCancel: cancelled,

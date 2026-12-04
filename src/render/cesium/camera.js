@@ -48,7 +48,7 @@ export const EASINGS = Object.freeze({
 });
 
 /** A contract destination as Cesium's: a Cartesian3, or a Rectangle. */
-function toDestination(d) {
+export function toDestination(d) {
   if ('rect' in d) {
     const r = d.rect;
     return Cesium.Rectangle.fromDegrees(r.west, r.south, r.east, r.north);
@@ -60,7 +60,7 @@ function toDestination(d) {
  * A contract orientation as Cesium's; omitted angles are heading 0, pitch
  * straight down and roll 0, as the contract says.
  */
-function toOrientation(o = {}) {
+export function toOrientation(o = {}) {
   if ('direction' in o)
     return { direction: toCartesian(o.direction), up: toCartesian(o.up) };
   return {

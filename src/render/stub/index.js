@@ -275,6 +275,7 @@ export function createStubRenderer(options = {}) {
     camera.port.followFrame = camera.eyeFrame;
   if (capabilities.has('pointVisibility'))
     camera.port.visiblePoints = () => null;
+  if (capabilities.has('viewPreload')) camera.port.preloadView = () => {};
   camera.port.setView({
     destination: { lon: -97.7431, lat: 30.2672, height: 15000000 },
   });

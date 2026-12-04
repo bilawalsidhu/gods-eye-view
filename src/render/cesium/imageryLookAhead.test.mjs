@@ -219,8 +219,12 @@ test('widening the view cancels pending pre-loads, and a dropped one is asked ag
     zoom: 16,
     requestImage: (x, y, level, request) => {
       asked.push(`${level}/${x}/${y}`);
-      // Cesium's scheduler drops a request by rejecting with no error.
-      if (fail) return Promise.reject(undefined);
+      // Cesium's scheduler drops a request by cancelling it: state
+      // CANCELLED, rejected with no error.
+      if (fail) {
+        request.state = Cesium.RequestState.CANCELLED;
+        return Promise.reject(undefined);
+      }
       pending.push(request);
       return new Promise(() => {});
     },
@@ -285,4 +289,17 @@ test('a camera that holds still asks for nothing ahead', () => {
   }
   assert.ok(camera.positionCartographic);
   assert.deepEqual(view.requests, []);
+});
+
+test('the look-ahead never asks the public OpenStreetMap tile server', () => {
+  const view = orbitingViewer({ zoom: 16 });
+  view.provider.url = 'https://tile.openstreetmap.org/';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.deepEqual(view.requests, []);
+  view.provider.url = 'https://a.tile.openstreetmap.org/';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.deepEqual(view.requests, []);
+  view.provider.url = 'https://tiles.example.test/';
+  view.run(ORBITAL_PREFETCH_INTERVAL_MS * 2);
+  assert.ok(view.requests.length > 0, 'another host is asked');
 });

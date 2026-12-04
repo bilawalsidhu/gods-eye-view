@@ -9,6 +9,7 @@ import {
   cameraDriver,
   decadesBetween,
   globeFlight,
+  poseView,
   straightRoute,
   turnToLevel,
 } from './globeFlight.js';
@@ -171,10 +172,12 @@ export function stopGlobeJump() {
  * meanwhile. `onComplete` runs at the landing. `onCancel` runs when a camera
  * command other than a bare `release`, a press, touch or wheel on the canvas,
  * or a move on the renderer's own camera stops the jump.
+ * `landing.groundHeightM`, when known, is the ground's height at the landing,
+ * metres, for the pre-load.
  * @param {object} viewer
  * @param {{lon: number, lat: number, height: number, heading?: number,
- *   pitch?: number, roll?: number, place?: {lat: number, lon: number}}|
- *   {view: object, place: {lat: number, lon: number}}} landing
+ *   pitch?: number, roll?: number, place?: {lat: number, lon: number}, groundHeightM?: number}|
+ *   {view: object, place: {lat: number, lon: number}, groundHeightM?: number}} landing
  * @param {{onComplete?: Function, onCancel?: Function, win?: Window}} [options]
  * @returns {{ms: number}|null}
  */
@@ -228,6 +231,7 @@ export function startGlobeJump(
     active = null;
     landed = completed;
     stopFrames?.();
+    camera.preloadView?.(null);
     stopCommands();
     for (const type of inputs) canvas.removeEventListener(type, onInput);
     releaseContinuousRender('globe-jump');
@@ -237,6 +241,7 @@ export function startGlobeJump(
   }
 
   active = owner;
+  camera.preloadView?.(poseView(to), { groundHeightM: landing.groundHeightM });
   driver.place(flight.pose(0));
   let startedAt = null;
   stopFrames = frames.on('preUpdate', ({ now }) => {
