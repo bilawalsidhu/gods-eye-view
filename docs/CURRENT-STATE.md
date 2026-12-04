@@ -5458,6 +5458,20 @@ city view at 500 m, up to its 1,536 MB, while a 256 MiB cache stays near
 384 MiB, half as much again, for headroom when moving between nearby views. A tablet with a trackpad or mouse attached, which reports
 a fine pointer, keeps the desktop cache unless it reports 4 GB or less.
 
+The cache bounds tile content only. Google's tileset is thousands of nested
+tileset files, and Cesium keeps every tile header it has discovered for as
+long as the tileset lives, so the tile tree itself grows with every place
+visited. Every Google 3D route therefore prunes the tree
+(`src/render/cesium/photorealTilePruning.js`): every 2 seconds, once the
+scene has drawn since the last check and the tileset's tile counts have
+changed since the last pass, a pass walks the tree, at most about 6 ms at a
+time with 50 ms between slices. A tile whose nested tileset has nothing
+drawn, loading, processing or cached under it, no tile any of the tileset's
+tile lists holds, and no tile a traversal reached in the last three checks
+(about 6 seconds), is put back to unloaded, and the tiles under it are
+destroyed a slice at a time. Cesium asks for that tileset again if the view
+returns, so what is drawn does not change.
+
 ## Infrastructure marker visibility
 
 Datacenter/dam registration uses fresh reusable factories with the application's
