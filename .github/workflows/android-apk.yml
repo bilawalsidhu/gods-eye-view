@@ -40,20 +40,6 @@ jobs:
     env:
       PUPPETEER_SKIP_DOWNLOAD: '1'
     steps:
-      # A fresh version code per run keeps Android on the "update" path instead
-      # of treating the new download as the version it already has. The offset
-      # keeps the code above the ones handed out by earlier local builds (the
-      # last of those was 30): an APK whose code is lower than the one already
-      # on the device is refused outright, and `run_number` restarted at 1.
-      # The arithmetic lives in the shell because a workflow file rejects `+`
-      # inside an `env` expression ("Unexpected symbol: '+'" at validation).
-      - name: Compute the version
-        run: |
-          set -euo pipefail
-          CODE=$(( 1000 + ${{ github.run_number }} ))
-          echo "GEV_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
-          echo "GEV_VERSION_NAME=1.0.$CODE" >> "$GITHUB_ENV"
-
       - name: Check out source
         uses: actions/checkout@v4
         with:
@@ -187,13 +173,50 @@ jobs:
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
           "$APKSIGNER" verify --print-certs "$APK"
 
+      - name: Read the version the APK carries
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          # The notes describe the file that will be uploaded, so the version is
+          # read from that file (`aapt badging`), not from an AGP intermediate
+          # whose path can move. The reader fails on a package line it cannot
+          # parse instead of reporting a version nothing verified.
+          node scripts/apk-badging.mjs "$APK" --github-env
+
+      - name: Refuse a versionCode that does not rise
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "this build: versionName $APK_VERSION_NAME, versionCode $APK_VERSION_CODE"
+          PREVIOUS=$(mktemp -d)
+          if gh release view apk-latest >/dev/null 2>&1; then
+            gh release download apk-latest --pattern gods-eye-view.apk --dir "$PREVIOUS"
+            PREVIOUS_CODE=$(node scripts/apk-badging.mjs "$PREVIOUS/gods-eye-view.apk" --code-only)
+            echo "published APK: versionCode $PREVIOUS_CODE"
+            # Android refuses an update whose versionCode is not above the
+            # installed one. Publishing a build that does not rise would point
+            # the rolling release at an APK every phone declines to install.
+            if [ "$APK_VERSION_CODE" -le "$PREVIOUS_CODE" ]; then
+              echo "::error::versionCode $APK_VERSION_CODE does not rise above the published $PREVIOUS_CODE"
+              exit 1
+            fi
+          else
+            echo "apk-latest does not exist yet: nothing to compare against"
+          fi
+
       - name: Publish the APK to the rolling release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cp android/app/build/outputs/apk/release/app-release.apk gods-eye-view.apk
-          NOTES="Built from ${GITHUB_SHA} (${GEV_VERSION_NAME}) on ${GITHUB_REF_NAME}."
+          # Read from this APK in an earlier step; ${VAR:?} turns a value that
+          # was never read into a failure instead of an empty note.
+          NAME=${APK_VERSION_NAME:?the APK version was not read}
+          CODE=${APK_VERSION_CODE:?the APK versionCode was not read}
+          NOTES="Built from ${GITHUB_SHA} (${NAME}, versionCode ${CODE}) on ${GITHUB_REF_NAME}."
           gh release view apk-latest >/dev/null 2>&1 \
             || gh release create apk-latest --title "God's Eye View — Android" --notes "$NOTES" --latest
           gh release upload apk-latest gods-eye-view.apk --clobber

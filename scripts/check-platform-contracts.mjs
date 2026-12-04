@@ -39,6 +39,7 @@ export const PLATFORM_FILES = Object.freeze([
   'src/data/inAppApi.js',
   'src/standalone/layerSources.js',
   'scripts/install-latest-apk.mjs',
+  'scripts/apk-badging.mjs',
   'scripts/prepare-ios-payload.mjs',
   'scripts/build-clock.mjs',
   'scripts/verify-published-assets.mjs',
@@ -331,30 +332,35 @@ export function evaluatePlatformContracts(files) {
     );
   }
 
+  const androidGradle = textOf(files, 'android/app/build.gradle');
+  const androidWorkflow = textOf(files, '.github/workflows/android-apk.yml');
   checks.push(
     check(
       'android.version',
-      has(
-        files,
-        'android/app/build.gradle',
-        /GEV_VERSION_CODE'\)?\s*\?\:\s*'1'/,
+      androidGradle.includes(
+        "java.time.Instant.parse('2026-01-01T00:00:00Z')",
       ) &&
-        has(
-          files,
-          'android/app/build.gradle',
-          /GEV_VERSION_NAME'\)?\s*\?\:\s*'1\.0'/,
+        androidGradle.includes('def clockVersion = { long nowMs ->') &&
+        /name: "1\.\$\{elapsed\.intdiv\(86_400_000L\)\}/.test(androidGradle) &&
+        androidGradle.includes('code.toInteger()') &&
+        !androidGradle.includes('GEV_VERSION_CODE') &&
+        !androidGradle.includes('GEV_VERSION_NAME') &&
+        !androidWorkflow.includes('run_number') &&
+        !androidWorkflow.includes('output-metadata.json') &&
+        androidWorkflow.includes('node scripts/apk-badging.mjs') &&
+        androidWorkflow.includes('--github-env') &&
+        androidWorkflow.includes('--code-only') &&
+        androidWorkflow.includes('does not rise above the published') &&
+        textOf(files, 'scripts/apk-badging.mjs').includes(
+          'export function parseBadging',
         ) &&
-        has(
-          files,
-          '.github/workflows/android-apk.yml',
-          /CODE=\$\(\(\s*1000\s*\+\s*\$\{\{\s*github\.run_number\s*\}\}\s*\)\)/,
+        textOf(files, 'scripts/apk-badging.mjs').includes(
+          'if (!Number.isSafeInteger(Number(versionCode)))',
         ) &&
-        has(
-          files,
-          '.github/workflows/android-apk.yml',
-          /GEV_VERSION_NAME=1\.0\.\$CODE/,
+        textOf(files, 'scripts/apk-badging.mjs').includes(
+          'no package: line with a versionCode and versionName',
         ),
-      'Android keeps a local 1.0 default and a rising CI versionCode',
+      'Android stamps both numbers from the build clock, the notes read them from the built APK with aapt badging, and the publisher refuses a versionCode that does not rise above the published one',
     ),
   );
 
