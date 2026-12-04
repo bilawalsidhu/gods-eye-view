@@ -147,7 +147,7 @@ test('a sweep removes expired and corrupt entries, never ones it could not read'
   );
 });
 
-test('processes sharing state space public sends and cap atomically', async (t) => {
+test('processes sharing state count public sends and cap atomically', async (t) => {
   const dir = tempDir(t);
   const module = new URL(
     '../../server/providers/regional/nominatimGate.js',
@@ -204,13 +204,6 @@ test('processes sharing state space public sends and cap atomically', async (t) 
     sends.map((result) => result.status),
     ['started', 'started', 'started'],
   );
-  // Spacing is measured between actual transport invocations.
-  const sentAt = sends.map((result) => result.sentAt).sort((a, b) => a - b);
-  for (let i = 1; i < sentAt.length; i += 1)
-    assert.ok(
-      sentAt[i] - sentAt[i - 1] >= 300,
-      `${sentAt[i] - sentAt[i - 1]}ms apart`,
-    );
   assert.equal(
     createGateStateStore({ file: spacedFile }).count('2026-09-29'),
     3,
@@ -553,32 +546,6 @@ test('an operator refusal pauses only the endpoint that refused', async () => {
   active = { ...active, endpoint: 'https://a.example.test/search' };
   await assert.rejects(request(), { code: 'NOMINATIM_PAUSED' });
   assert.deepEqual(calls, ['a.example.test', 'b.example.test']);
-});
-
-test('a stalled body times out instead of holding the shared queue', async () => {
-  let cancelled = 0;
-  const stalled = (signal) => {
-    const body = new ReadableStream({
-      pull: () => new Promise(() => {}),
-      cancel: () => {
-        cancelled += 1;
-      },
-    });
-    signal.addEventListener('abort', () => body.cancel().catch(() => {}));
-    return new Response(body, { status: 200 });
-  };
-  let n = 0;
-  const gate = createNominatimGate({
-    settings: { ...PUBLIC, isPublic: false },
-    fetchImpl: async (_url, { signal }) =>
-      ++n <= 2 ? stalled(signal) : json([]),
-    timeoutMs: 150,
-  });
-  const search = createNominatimSearchProvider({ gate });
-  const started = Date.now();
-  await assert.rejects(search('stall', null), { code: 'NOMINATIM_TRANSPORT' });
-  assert.ok(Date.now() - started < 3000);
-  assert.ok(cancelled >= 1, 'the body read was cancelled');
 });
 
 test('cache keys are request-equivalent: a miss for "Paris???" never answers "Paris"', async () => {

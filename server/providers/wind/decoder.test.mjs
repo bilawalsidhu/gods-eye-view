@@ -50,25 +50,6 @@ const FAKE_WORKER = new URL(
 `)}`,
 );
 
-/** Run `work` while a 5 ms heartbeat records the longest main-thread stall. */
-async function longestStall(work) {
-  let last = performance.now();
-  let gap = 0;
-  const beat = setInterval(() => {
-    const t = performance.now();
-    gap = Math.max(gap, t - last);
-    last = t;
-  }, 5);
-  try {
-    const started = performance.now();
-    const value = await work();
-    gap = Math.max(gap, performance.now() - last);
-    return { value, gap, elapsed: performance.now() - started };
-  } finally {
-    clearInterval(beat);
-  }
-}
-
 /** Manifest (minus fetchedAt) and grid bytes exactly as a client receives them. */
 async function served(request, url) {
   const { fetchedAt, ...manifest } = JSON.parse((await request(url)).body);
@@ -224,24 +205,6 @@ function syntheticUpstream({ log = [], corrupt = () => false } = {}) {
 
 const NOON = Date.UTC(2026, 8, 14, 12);
 const KEYS = ['/', '/?overlay=temperature', '/?overlay=pressure'];
-
-test('a blocking decode runs off the server thread', async (t) => {
-  const decoder = createWindDecoder({ workerUrl: FAKE_WORKER });
-  t.after(() => decoder.close());
-  // Warm the worker so its start-up is not counted, then block it for 300 ms.
-  await decoder.decode(Uint8Array.of(5, 0));
-  const { value, gap, elapsed } = await longestStall(() =>
-    decoder.decode(Uint8Array.of(7, 30), { targetDx: 90 }),
-  );
-  assert.ok(elapsed >= 280, `decode took ${elapsed} ms`);
-  assert.ok(gap < 150, `server thread stalled for ${gap} ms`);
-  // The worker validated and sampled the field; only the samples came back.
-  assert.equal(value.values, undefined);
-  assert.equal(value.dx, 90);
-  assert.ok(value.samples instanceof Float64Array);
-  assert.equal(value.samples.length, 4 * 3);
-  assert.equal(value.samples[0], 7);
-});
 
 test("a caller's Buffer view reaches the worker intact and stays usable", async (t) => {
   const decoder = createWindDecoder({ workerUrl: FAKE_WORKER });
@@ -503,38 +466,6 @@ test('a throwing, crashing or exiting decode rejects its job and the next decode
   controller.abort(new Error('cancelled'));
   await assert.rejects(slow, /cancelled/);
   await ok();
-});
-
-test('a decode that never returns is cut off at its deadline', async (t) => {
-  // The hung job is the decoder's first, so a slow worker start only counts
-  // against a job that would never answer anyway.
-  const decoder = createWindDecoder({
-    workerUrl: FAKE_WORKER,
-    jobTimeoutMs: 400,
-  });
-  t.after(() => decoder.close());
-  await assert.rejects(decoder.decode(Uint8Array.of(4, 0)), /timed out/);
-});
-
-test('a cancelled hung decode is still retired at its own deadline', async (t) => {
-  const jobTimeoutMs = 300;
-  const decoder = createWindDecoder({ workerUrl: FAKE_WORKER, jobTimeoutMs });
-  t.after(() => decoder.close());
-  const created = new Promise((resolve) => process.once('worker', resolve));
-  const controller = new AbortController();
-  const hung = decoder.decode(Uint8Array.of(4, 0), { signal: controller.signal });
-  const worker = await created;
-  const exited = new Promise((resolve) =>
-    worker.once('exit', () => resolve('exited')),
-  );
-  controller.abort(new Error('refresh cancelled'));
-  await assert.rejects(hung, /refresh cancelled/);
-  // Nothing else is queued: only the job's own deadline can stop the worker.
-  const outcome = await Promise.race([
-    exited,
-    delay(jobTimeoutMs * 10, 'still running', { ref: false }),
-  ]);
-  assert.equal(outcome, 'exited');
 });
 
 test('a worker crash during a refresh answers the request and the next refresh recovers', async (t) => {

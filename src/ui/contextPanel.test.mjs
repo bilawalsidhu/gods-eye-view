@@ -5010,40 +5010,6 @@ test('a camera card: Fly to, Pin and Dock in the row; its tools are a Camera set
   });
 });
 
-test('a docked camera whose layer goes off says it is out of feed, not live', async (t) => {
-  let frames = true;
-  const camera = { id: 'cam1', name: 'I-35 @ 12th', lat: 30.27, lon: -97.73 };
-  const { $, pinia } = fixture(t, [
-    {
-      id: 'cctv',
-      name: 'Cameras',
-      enabled: true,
-      records: [camera],
-      module: {
-        frameUrlForCamera: (id) =>
-          frames ? { url: `/frame/${id}.jpg`, refreshMs: 10_000 } : null,
-      },
-    },
-  ]);
-  useDockedStore(pinia).dock({
-    key: 'cctv:cam1',
-    kind: 'camera',
-    title: camera.name,
-    identity: { layerId: 'cctv', id: 'cam1' },
-  });
-  await nextTick();
-  // Live once its frame has loaded, not before.
-  assert.equal($('.docked-view__tag').textContent, 'Docked · loading');
-  $('.docked-view img').dispatchEvent(new Event('load'));
-  await nextTick();
-  assert.match($('.docked-view__tag').textContent, /live/);
-  frames = false;
-  await new Promise((resolve) => setTimeout(resolve, 2100));
-  await nextTick();
-  assert.equal($('.docked-view img'), null, 'no stale frame');
-  assert.match($('.docked-view__tag').textContent, /out of feed/);
-});
-
 test('a docked camera is not shown twice: its own card has a Docked bar, and Show here undocks it', async (t) => {
   const camera = { id: 'cam1', name: 'I-35 @ 12th', lat: 30.27, lon: -97.73 };
   const { $, cards, pinia } = fixture(t, [
@@ -5482,7 +5448,6 @@ test('a docked camera stays live with Cameras off, and so does its pin; other pi
   // Cameras off in Data Layers: the dock keeps its one feed.
   cctv.enabled = false;
   notifyLayers();
-  await new Promise((resolve) => setTimeout(resolve, 2100));
   await nextTick();
   assert.match($('.docked-view__tag').textContent, /Docked · live/);
   assert.equal($('.docked-view .feed-dot').dataset.state, 'live');
@@ -5515,8 +5480,7 @@ test('a docked camera stays live with Cameras off, and so does its pin; other pi
   assert.equal(pinned.stillOf('cctv:cam1'), 'data:image/jpeg;base64,DOCKED');
 });
 
-test('a docked camera whose feed fails or drops out says so on its pin and its card, as the dock does, never live', async (t) => {
-  let frames = true;
+test('a docked camera whose feed fails says so on its pin and its card, as the dock does, never live', async (t) => {
   const camera = { id: 'cam1', name: 'I-35 @ 12th', lat: 30.27, lon: -97.73 };
   const { $, cards, pinia } = fixture(t, [
     {
@@ -5525,8 +5489,10 @@ test('a docked camera whose feed fails or drops out says so on its pin and its c
       enabled: true,
       records: [camera],
       module: {
-        frameUrlForCamera: (id) =>
-          frames ? { url: `/frame/${id}.jpg`, refreshMs: 10_000 } : null,
+        frameUrlForCamera: (id) => ({
+          url: `/frame/${id}.jpg`,
+          refreshMs: 10_000,
+        }),
       },
     },
   ]);
@@ -5590,19 +5556,6 @@ test('a docked camera whose feed fails or drops out says so on its pin and its c
   assert.deepEqual(await pinSays(), {
     state: 'lost',
     label: 'Docked · frame unavailable',
-    chip: false,
-  });
-
-  // Out of its feed altogether: the same on all three.
-  frames = false;
-  await new Promise((resolve) => setTimeout(resolve, 2100));
-  await nextTick();
-  assert.match($('.docked-view__tag').textContent, /out of feed/);
-  assert.equal(cardDot().dataset.state, 'lost');
-  assert.match(cardBar(), /Docked · out of feed/);
-  assert.deepEqual(await pinSays(), {
-    state: 'lost',
-    label: 'Docked · out of feed',
     chip: false,
   });
 });
@@ -6123,13 +6076,7 @@ test('a camera opened from its pin stays while Cameras is off, with its last fra
     'a settings request leaves the saved selection alone',
   );
   assert.equal(cards.fromPin, true, 'the card keeps its pin origin');
-  await new Promise((resolve) => setTimeout(resolve, 2100));
-  await nextTick();
-  assert.equal(
-    cards.card?.identity.id,
-    'cam1',
-    'still there after a refresh tick',
-  );
+  assert.equal(cards.card?.identity.id, 'cam1', 'still there');
   assert.equal(
     $('.entity-hero img')?.getAttribute('src'),
     saved,

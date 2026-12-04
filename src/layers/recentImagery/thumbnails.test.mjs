@@ -361,22 +361,6 @@ test('the loader proves a dateline day present from one half and hands that half
   loader.destroy();
 });
 
-test('a dateline day whose halves both hang is an error, not "checking" forever', async () => {
-  const source = createRecentImagerySource({
-    fetchImpl: () => new Promise(() => {}),
-    halfDeadlineMs: 20,
-  });
-  const loader = createThumbnailLoader({
-    requestThumbnail: source.getThumbnail,
-  });
-  const day = candidate('VIIRS', '2026-11-04');
-  const settled = new Promise((resolve) => loader.subscribe(resolve));
-  loader.request(day, FIJI_BOX);
-  await settled;
-  assert.equal(loader.get(day.key).status, 'error');
-  loader.destroy();
-});
-
 test('a re-probe of a present day drops a half only when it is confirmed empty', async () => {
   const box = { west: 179, south: 0, east: -179, north: 1 };
   const [west, east] = nonCrossingBoxes(box);

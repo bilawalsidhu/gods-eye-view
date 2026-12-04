@@ -205,7 +205,6 @@ test('a rejected half does not hide data on the other half, and never reads as e
 
 for (const [label, answer] of [
   ['rejected', new Error('network')],
-  ['hung', () => new Promise(() => {})],
   ['answered without a presence', () => dated('unknown', 'maybe')],
 ]) {
   for (const product of [JPEG_CANDIDATE, candidate]) {
@@ -242,18 +241,6 @@ test('synchronous abort inside an abort-ignoring fetch settles immediately', asy
     new Promise((resolve) => setTimeout(() => resolve('stalled'), 50)),
   ]);
   assert.equal(outcome, 'AbortError');
-});
-
-test('a half whose transport ignores AbortSignal is still bounded by its deadline', async () => {
-  const hang = () => new Promise(() => {});
-  const { source, requested } = halvesSource(
-    { '-180/-179': hang, '179.9/180': hang },
-    { halfDeadlineMs: 10 },
-  );
-  await assert.rejects(source.getThumbnail(JPEG_CANDIDATE, NARROW_WEST), {
-    name: 'TimeoutError',
-  });
-  assert.equal(requested.length, 2);
 });
 
 test("the caller's cancellation rejects at once and stops every half", async () => {

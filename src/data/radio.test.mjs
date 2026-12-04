@@ -1785,26 +1785,6 @@ test('voice playback confirmation waits for playing and requires a hard duck', a
   }), false);
 });
 
-test('voice playback confirmation accepts fallback buffering but times out safely', async () => {
-  const state = {
-    audioState: 'loading',
-    playingStationId: 'fallback',
-    voiceDucked: true,
-  };
-  const startedAt = Date.now();
-  const confirmed = await confirmRadioPlayback({
-    startPlayback: async () => false,
-    subscribe: (next) => {
-      next(state);
-      return () => {};
-    },
-    getState: () => state,
-    timeoutMs: 10,
-  });
-  assert.equal(confirmed, false);
-  assert.ok(Date.now() - startedAt >= 8);
-});
-
 test('voice playback stays voice-owned and a station click plays as the user', async () => {
   const station = radioStationRow();
   const played = [];

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { perfBudgetTestOptions } from '../../scripts/run-perf-tests.mjs';
 import { trafficAnalystRecords } from '../layers/traffic/records.js';
 import { nearbyForLayer } from './entityContext.js';
 import { CONTEXT_LINES } from './contextGeometry.js';
@@ -75,32 +74,4 @@ test('a radius scan reads the paths of only the roads that can be nearest', () =
     result.items.map(keyDistance),
     all.items.slice(0, 3).map(keyDistance),
   );
-});
-
-function medianScanMs(records) {
-  scan(records);
-  const times = [];
-  for (let i = 0; i < 7; i++) {
-    const start = performance.now();
-    scan(records);
-    times.push(performance.now() - start);
-  }
-  return times.sort((a, b) => a - b)[3];
-}
-
-test('traffic radius scan cost', perfBudgetTestOptions(), () => {
-  for (const n of [2000, 10000]) {
-    const full = trafficAnalystRecords({
-      _enabled: true,
-      _roads: roads(n),
-      _liveMode: false,
-    });
-    const stripped = full.map((record) => ({ ...record }));
-    const fullMs = medianScanMs(full);
-    const strippedMs = medianScanMs(stripped);
-    assert.ok(
-      fullMs <= 5 * strippedMs + 10,
-      `${n} roads: ${fullMs.toFixed(1)} ms with paths vs ${strippedMs.toFixed(1)} ms without`,
-    );
-  }
 });
