@@ -12,6 +12,7 @@ import { firmsProxy } from 'gods-eye-view/server/providers/firms';
 import { gbfsProxy } from 'gods-eye-view/server/providers/gbfs';
 import { localProviderPlugins } from '../../server/providers/local.js';
 import { makeFixtureRoot } from './fixtureRoot.mjs';
+import { turns, until } from '../testSupport/until.mjs';
 
 const nominatimStorageDir = await makeFixtureRoot(
   'gev-environment-composition-',
@@ -374,7 +375,8 @@ test('traffic lets one tile settle the endpoint while concurrent first tiles wai
   const tiles = [1, 2, 3, 4, 5, 6, 7, 8].map((x) =>
     request(`/flow/8/${x}/1.pbf`),
   );
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await until(() => calls.length > 0);
+  await turns();
   assert.deepEqual(calls, ['legacy'], 'only the probe asks TomTom');
   release();
   const answers = await Promise.all(tiles);

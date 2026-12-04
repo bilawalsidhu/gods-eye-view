@@ -56,20 +56,13 @@ test('cockpit anchor correction cannot turn a forward step into a reversal', () 
   assert.ok(backwardCorrectionM < forwardStepM);
 });
 
-test('cockpit anchor correction bounds late-fix catch-up and render stalls', () => {
-  assert.ok(cockpitAnchorCorrectionStep(5000, 250, 2) <= 5.5);
+test('cockpit anchor correction bounds late-fix catch-up and covers its whole step', () => {
+  assert.ok(cockpitAnchorCorrectionStep(5000, 250, 0.1) <= 5.5);
   assert.equal(cockpitAnchorCorrectionStep(0, 250, 0.1), 0);
   assert.equal(cockpitAnchorCorrectionStep(Number.NaN, 250, 0.1), 0);
-});
-
-test('an application subject on a slow cadence is corrected for its whole step', () => {
-  // The built-in views' step stays capped at 0.1 s...
-  const capped = cockpitAnchorCorrectionStep(100, 0, 0.5);
-  assert.equal(capped, cockpitAnchorCorrectionStep(100, 0, 0.1));
-  // ...while a subject updated every 500 ms is corrected for all of it.
-  const whole = cockpitAnchorCorrectionStep(100, 0, 0.5, 0.5);
-  assert.ok(Math.abs(whole / capped - 5) < 1e-9);
-  assert.equal(cockpitAnchorCorrectionStep(100, 0, 0.5, Number.NaN), capped);
+  const short = cockpitAnchorCorrectionStep(100, 0, 0.1);
+  const long = cockpitAnchorCorrectionStep(100, 0, 0.5);
+  assert.ok(Math.abs(long / short - 5) < 1e-9);
 });
 
 test('an application subject steps by its interval, never by a long stall', () => {

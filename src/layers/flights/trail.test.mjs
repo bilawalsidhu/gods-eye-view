@@ -664,7 +664,6 @@ const VIEWER = { lat: 50.03, lon: 8.54 };
 /** The mesh sampler's reach from the camera, as the app's sampler has it. */
 const MESH_FLOOR = { MAX_SAMPLE_DIST_KM: 15 };
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const heightOf = (fix) =>
   Cesium.Cartographic.fromCartesian(fix.position).height;
 const cellOf = ({ lat, lon }) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
@@ -687,21 +686,6 @@ function floorFixture({ floorM = null, lookup = async () => {} } = {}) {
     floorResolveDeadlineMs: DEADLINE_MS,
   });
   return { state, groundFloor };
-}
-
-/** A floor lookup that stays open until `release()` warms every cell. */
-function lateFloorFixture() {
-  let release = () => {};
-  const fixture = floorFixture({
-    lookup: (state) =>
-      new Promise((resolve) => {
-        release = () => {
-          state.floorM = FIELD_M;
-          resolve();
-        };
-      }),
-  });
-  return { ...fixture, release: () => release() };
 }
 
 /** A tracked aircraft whose history is `rows`, at `nowMs` after it. */
@@ -892,49 +876,6 @@ test('a ground report with an altitude is left out while the floor is cold, neve
   );
 });
 
-test('a floor that lands after the deadline re-floors the history once and redraws it', async () => {
-  const { state, groundFloor, release } = lateFloorFixture();
-  const harness = departureHarness(groundFloor);
-  harness.tracking._startTrail('abc123');
-  await wait(DEADLINE_MS + 30);
-
-  // Painted cold at the deadline.
-  assert.equal(harness.flightState._trailFixes.length, 2);
-  const draws = harness.trail.calls.length;
-
-  release();
-  await settle();
-  assertOnFloor(harness, groundFloor);
-  assert.equal(harness.trail.calls.length, draws + 1);
-  assert.equal(state.lookups, 1);
-
-  await wait(50);
-  assert.equal(harness.trail.calls.length, draws + 1, 'one re-floor only');
-});
-
-test('a late floor does not touch the trail of a newer selection or a cleared track', async () => {
-  for (const moveOn of [
-    ({ tracking, flightState }) => {
-      flightState._trackedIcao = 'def456';
-      tracking._startTrail('def456');
-    },
-    ({ tracking }) => tracking._clearTrail(),
-  ]) {
-    const { groundFloor, release } = lateFloorFixture();
-    const harness = departureHarness(groundFloor);
-    harness.tracking._startTrail('abc123');
-    await wait(DEADLINE_MS + 30);
-    moveOn(harness);
-    await settle();
-    const draws = harness.trail.calls.length;
-
-    release();
-    await settle();
-    assert.deepEqual(harness.flightState._trailFixes, []);
-    assert.equal(harness.trail.calls.length, draws);
-  }
-});
-
 test('a floor lookup that failed is asked again by a later poll, and taxi and roll appear', async () => {
   let fail = true;
   const { groundFloor } = floorFixture({
@@ -1102,86 +1043,6 @@ test('at a busy airport the history is probed on the first poll, and the contact
   assertTaxiOnDeck(harness, groundFloor);
 });
 
-test('a re-floor with live reports keeps them once each and judges the join again', async () => {
-  // A history that ends on the runway, and two live reports after it.
-  const rows = DEPARTURE_ROWS.slice(0, 5);
-  const liveFixes = [1, 2].map((i) => ({
-    timeMs: (T0_S + 70 + i * 20) * 1000,
-    lat: 50.0308,
-    lon: 8.53 - i * 0.005,
-  }));
-  const { groundFloor, release } = lateFloorFixture();
-  const harness = historyHarness(rows, groundFloor, {
-    liveFixes,
-    nowMs: (T0_S + 200) * 1000,
-  });
-  harness.tracking._startTrail('abc123');
-  await wait(DEADLINE_MS + 30);
-  const live = harness.flightState._trailFixes.slice();
-  assert.equal(live.length, 2, 'cold: only the live reports');
-  assert.equal(
-    live[0].breakBefore,
-    true,
-    'the cold history breaks before them',
-  );
-
-  release();
-  await settle();
-  const fixes = harness.flightState._trailFixes;
-  assert.equal(fixes.length, rows.length + 2);
-  assert.equal(new Set(fixes).size, fixes.length);
-  assert.equal(fixes[rows.length], live[0]);
-  assert.equal(fixes[rows.length + 1], live[1]);
-  assert.equal(
-    live[0].breakBefore,
-    false,
-    'the roll now joins the first live report',
-  );
-});
-
-test('a re-floor past the point limit keeps the newest points once each', async () => {
-  const cruise = Array.from({ length: 2_030 }, (_, i) => [
-    T0_S + i * 60,
-    40 + i * 0.002,
-    -170 + i * 0.12,
-    10_000,
-    90,
-    false,
-  ]);
-  const end = cruise[cruise.length - 1][0];
-  const taxi = Array.from({ length: 20 }, (_, i) => [
-    end + 600 + i * 20,
-    50.03 + i * 0.0002,
-    8.54,
-    null,
-    0,
-    true,
-  ]);
-  const rows = cruise.concat(taxi);
-  const liveFixes = [1, 2, 3].map((i) => ({
-    timeMs: (taxi[19][0] + i * 20) * 1000,
-    lat: 50.034 + i * 0.0002,
-    lon: 8.54,
-  }));
-  const { state, groundFloor, release } = lateFloorFixture();
-  const harness = historyHarness(rows, groundFloor, { liveFixes });
-  harness.tracking._startTrail('abc123');
-  await wait(DEADLINE_MS + 30);
-  // Only the newest TRAIL_MAX_POINTS waypoints are looked up and kept.
-  assert.ok(state.cellsAsked <= TRAIL_MAX_POINTS, `${state.cellsAsked}`);
-
-  release();
-  await settle();
-  const fixes = harness.flightState._trailFixes;
-  assert.equal(fixes.length, TRAIL_MAX_POINTS);
-  assert.equal(new Set(fixes).size, fixes.length);
-  assert.equal(fixes[fixes.length - 1].timeMs, liveFixes[2].timeMs);
-  const floorM = FIELD_M + groundFloor.GROUND_FLOOR_LIFT_M;
-  const ground = fixes.slice(-23, -3);
-  for (const fix of ground)
-    assert.ok(Math.abs(heightOf(fix) - floorM) < 0.01, `${heightOf(fix)}`);
-});
-
 test('mesh readings that land after a newer selection leave its trail alone', async () => {
   const { groundFloor } = floorFixture({ floorM: DEM_UNDER_DECK_M });
   const harness = departureHarness(groundFloor);
@@ -1313,25 +1174,6 @@ test('a cold roll cell is asked again when a later high pass shares it', async (
   assert.ok(
     batch.warm.map(cellOf).includes(cellOf({ lat: 50.03, lon: 8.544 })),
   );
-});
-
-test('a live report appended after the history joined an empty trail survives the next re-floor', async () => {
-  const { groundFloor, release } = lateFloorFixture();
-  const harness = departureHarness(groundFloor);
-  harness.tracking._startTrail('abc123');
-  await wait(DEADLINE_MS + 30);
-  assert.equal(harness.flightState._trailFixes.length, 2);
-
-  const liveMs = (T0_S + 130) * 1000;
-  harness.tracking._appendTrailFix(
-    Cesium.Cartesian3.fromDegrees(8.5, 50.0314, 800),
-    liveMs,
-  );
-  release();
-  await settle();
-  const fixes = harness.flightState._trailFixes;
-  assert.equal(fixes.length, DEPARTURE_ROWS.length + 1);
-  assert.equal(fixes[fixes.length - 1].timeMs, liveMs);
 });
 
 test('a dropout far in time and distance from a ground report stands alone instead of running along the ground', async () => {

@@ -2646,7 +2646,7 @@ test('label release counts drain on read and keep the last twenty contact positi
   }
 });
 
-test('HUD readout children exclude plates and clip brackets using cached layout bounds', () => {
+test('HUD readout children exclude plates and erase brackets using cached layout bounds', () => {
   const env = installEnvironment();
   env.viewer.camera.positionCartographic.height = 120000;
   const selector = '#intel-hud .hud-readout > *';
@@ -2671,17 +2671,29 @@ test('HUD readout children exclude plates and clip brackets using cached layout 
       settleFrame(env);
       const d = getDetectionDiagnostics();
       assert.equal(d.calloutRects.length, 0);
+      const strokes = env.ctx.calls.flatMap(([op, path], at) =>
+        op === 'stroke' && path?.points?.length ? [at] : [],
+      );
+      const erase = env.ctx.calls.findIndex(
+        ([op, mode]) =>
+          op === 'globalCompositeOperation' && mode === 'destination-out',
+      );
       const cut = env.ctx.calls.findIndex(
         ([op, x, y, w, h]) =>
-          op === 'rect' && x === 384 && y === 284 && w === 44 && h === 32,
+          op === 'fillRect' && x === 384 && y === 284 && w === 44 && h === 32,
       );
-      const clip = env.ctx.calls.findIndex(
-        ([op, rule]) => op === 'clip' && rule === 'evenodd',
+      const drawOn = env.ctx.calls.findIndex(
+        ([op, mode], at) =>
+          at > cut &&
+          op === 'globalCompositeOperation' &&
+          mode === 'source-over',
       );
-      const stroke = env.ctx.calls.findIndex(
-        ([op, path]) => op === 'stroke' && path?.points?.length,
+      assert.ok(strokes.length > 0 && erase > strokes.at(-1));
+      assert.ok(cut > erase && drawOn > cut);
+      assert.ok(
+        !env.ctx.calls.some(([op]) => op === 'clip'),
+        'no clip on the canvas the labels are drawn through',
       );
-      assert.ok(cut >= 0 && clip > cut && stroke > clip);
     }
     assert.equal(reads, firstReads, 'camera motion never measures the HUD');
   } finally {

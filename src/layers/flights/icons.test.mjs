@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createFlightState } from './state.js';
 import { createIcons } from './icons.js';
+import * as focusService from '../../data/focusDeemphasis.js';
+import { bindRenderer } from '../../render/rendererOf.js';
 import {
   createContactIcons,
   placedPlanSpread,
@@ -91,6 +93,99 @@ test('focus advances for drawn rows and for rows a fleet model draws for', () =>
     "the model's alpha reads it",
   );
   assert.equal(flightState._iconFocusActive, 2);
+});
+
+test('the focus pass projects only rows near the target, and dims the same rows as projecting every one', (t) => {
+  // An eye at the origin looking along +x, the target ahead of it.
+  const eye = { x: 0, y: 0, z: 0 };
+  const pose = {
+    position: eye,
+    direction: { x: 1, y: 0, z: 0 },
+    right: { x: 0, y: -1, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    fovy: Math.PI / 3,
+  };
+  const canvas = { clientWidth: 1920, clientHeight: 1080 };
+  const focal = canvas.clientHeight / 2 / Math.tan(pose.fovy / 2);
+  const centred = new Float64Array(16);
+  centred[11] = -1;
+  const offCentre = Float64Array.from(centred);
+  offCentre[8] = 0.2;
+  const toScreen = (p) =>
+    p.x > 0
+      ? { x: 960 - (p.y / p.x) * focal, y: 540 - (p.z / p.x) * focal }
+      : null;
+
+  function run(focus, projection = centred) {
+    const { flightState, icons, set } = setup({
+      focus: { ...focusService, ...focus },
+    });
+    let projections = 0;
+    const viewer = {};
+    t.after(
+      bindRenderer(viewer, {
+        canvas,
+        camera: { pose: () => pose, matrices: () => ({ projection }) },
+        query: {
+          project(position) {
+            projections++;
+            return toScreen(position);
+          },
+        },
+      }),
+    );
+    flightState._viewer = viewer;
+    hold(set, 'beyond-target', { x: 9000, y: 0, z: 0 }, 0, true);
+    hold(set, 'before-target', { x: 900, y: 0, z: 0 }, 0, true);
+    // Its centre is outside the target's rectangle, its edge inside.
+    hold(set, 'edge', { x: 9000, y: (-45 / focal) * 9000, z: 0 }, 0, true);
+    for (let i = 0; i < 200; i++) {
+      const y = (i % 2 ? 1 : -1) * (2000 + i * 10);
+      hold(set, `aside-${i}`, { x: 9000, y, z: 0 }, 0, true);
+      hold(set, `behind-${i}`, { x: -9000, y: i, z: 0 }, 0, true);
+    }
+    const target = {
+      screenRect: { left: 920, top: 500, right: 1000, bottom: 580 },
+      paddingPx: focusService.getFocusDeemphasisParams().paddingPx,
+      cameraDistance: 5000,
+    };
+    icons._focusIcons(0, 0, target);
+    const first = projections;
+    for (let ms = 80; ms <= 480; ms += 80) icons._focusIcons(0, ms, target);
+    const dimmed = [...set.ids()]
+      .filter((id) => set.focus(id) < 1)
+      .map((id) => [id, set.focus(id)]);
+    return { first, dimmed, active: flightState._iconFocusActive };
+  }
+
+  const every = run({ spriteFocusAtRest: () => false });
+  const near = run({});
+  assert.equal(every.first, 403);
+  assert.equal(near.first, 3);
+  assert.deepEqual(
+    every.dimmed.map(([id]) => id),
+    ['beyond-target', 'edge'],
+  );
+  assert.deepEqual(near.dimmed, every.dimmed);
+  assert.equal(near.active, every.active);
+  // Its place cannot be worked out from the pose there.
+  assert.equal(run({}, offCentre).first, 403);
+  // A spotlight dims rows wherever they are on screen.
+  const spotlit = run({ focusPassIsNeeded: () => true });
+  assert.equal(spotlit.first, 403);
+});
+
+test('the focus pass writes the last step back to full emphasis, however small', () => {
+  const { icons, set } = setup({
+    focus: {
+      ...focusService,
+      advanceSpriteFocus: () => ({ factor: 1, active: false }),
+    },
+  });
+  const id = hold(set, 'relaxing', at(0), 0, true);
+  set.setFocus(id, 0.9956);
+  icons._focusIcons(0, 0, {});
+  assert.equal(set.focus(id), 1);
 });
 
 test('settling a pinned grounded contact re-floors it where it is now, nose kept', () => {
