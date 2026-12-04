@@ -358,6 +358,39 @@ test('without view sheets a vessel keeps its flat hull', (t) => {
   assert.deepEqual(icons().items.get('111').pickProxy, { size: [24, 24] });
 });
 
+test('vessels ask the page about its pointer once, and follow it when it changes', (t) => {
+  const previous = globalThis.window;
+  const coarse = { matches: false };
+  let asked = 0;
+  globalThis.window = {
+    ...previous,
+    matchMedia: (query) => {
+      asked++;
+      assert.equal(query, '(pointer: coarse)');
+      return coarse;
+    },
+  };
+  t.after(() => {
+    globalThis.window = previous;
+  });
+  const { layer, viewer, icons } = setup(t);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), type: 'Cargo' },
+    { ...row(minuteFixes), mmsi: '222', type: 'Tanker' },
+    { ...row(minuteFixes), mmsi: '333', type: 'Fishing' },
+  ]);
+  assert.deepEqual(icons().items.get('111').pickProxy, { size: [24, 24] });
+  assert.deepEqual(icons().items.get('333').pickProxy, { size: [24, 24] });
+  assert.equal(asked, 1, 'one query for every vessel');
+  // A finger now: the same query answers, and new icons are picked larger.
+  coarse.matches = true;
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [
+    { ...row(minuteFixes), mmsi: '444', type: 'Cargo' },
+  ]);
+  assert.deepEqual(icons().items.get('444').pickProxy, { size: [44, 44] });
+  assert.equal(asked, 1);
+});
+
 test("a vessel's size follows its range on the aircraft icons' range and recedes toward the horizon", (t) => {
   const { layer, viewer, icons } = setup(t);
   layer.testing.parts.snapshots.reconcileVessels(viewer, [
