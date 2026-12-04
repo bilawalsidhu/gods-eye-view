@@ -21,8 +21,8 @@ import {
   EARTHQUAKE_RIPPLE_PERIOD_MS,
   earthquakeSeverityName,
   earthquakeSeverityMeter,
-  earthquakeDepthBandName,
 } from './index.js';
+import { depthAccent, depthColor, earthquakeDepthBandName } from './model.js';
 
 const quake = (id, extra = {}) => ({
   stableId: id,
@@ -409,11 +409,25 @@ test('severity follows the USGS magnitude classes; depth bands the disc colours'
     assert.equal(earthquakeSeverityName(mag), name, String(mag));
     assert.equal(earthquakeSeverityMeter(mag), meter, String(mag));
   }
+  assert.equal(earthquakeDepthBandName(0), 'Shallow');
   assert.equal(earthquakeDepthBandName(10), 'Shallow');
   assert.equal(earthquakeDepthBandName(69.9), 'Shallow');
   assert.equal(earthquakeDepthBandName(70), 'Intermediate');
   assert.equal(earthquakeDepthBandName(299), 'Intermediate');
   assert.equal(earthquakeDepthBandName(300), 'Deep');
+});
+
+test('unknown earthquake depth has no band name and uses grey', () => {
+  const greyChannel = 176 / 255;
+  for (const depthKm of [null, undefined, Number.NaN]) {
+    assert.equal(earthquakeDepthBandName(depthKm), null, String(depthKm));
+    assert.deepEqual(
+      depthColor(depthKm),
+      [greyChannel, greyChannel, greyChannel, 1],
+      String(depthKm),
+    );
+    assert.equal(depthAccent(depthKm), 'rgb(176,176,176)', String(depthKm));
+  }
 });
 
 test('earthquakeEventLink accepts only plain USGS ids', () => {
