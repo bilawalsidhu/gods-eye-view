@@ -292,12 +292,9 @@ export function hookProvider(provider, spec, ctx) {
   const limit =
     spec.maxConcurrentRequests > 0 ? spec.maxConcurrentRequests : Infinity;
   let inFlight = 0;
-  async function fetchVia(
-    tile,
-    controller = new AbortController(),
-    url = xyzTileUrl(spec, provider.tilingScheme, tile),
-    decode = true,
-  ) {
+  async function fetchVia(tile) {
+    const url = xyzTileUrl(spec, provider.tilingScheme, tile);
+    const controller = new AbortController();
     ctx.signals.add(controller);
     try {
       for (;;) {
@@ -308,9 +305,8 @@ export function hookProvider(provider, spec, ctx) {
         });
         controller.signal.throwIfAborted();
         if (answer?.defer) {
-          // Its budget slot is free while it waits; a scheduled tile keeps
-          // its server's slot in Cesium's request scheduler until it
-          // settles.
+          // Its budget slot is free while it waits, so a deferred tile
+          // never holds up the others.
           inFlight -= 1;
           try {
             await ctx.laterFrame();
@@ -326,8 +322,6 @@ export function hookProvider(provider, spec, ctx) {
           continue;
         }
         if (!answer || answer.missing) throw new MissingTile();
-        // Pre-loaded: the bytes are in the browser's cache now; nothing to draw.
-        if (!decode) return undefined;
         const blob = new Blob(
           [answer.bytes],
           answer.contentType ? { type: answer.contentType } : undefined,
@@ -339,28 +333,9 @@ export function hookProvider(provider, spec, ctx) {
     }
   }
 
-  /**
-   * Fetches through RequestScheduler, holding one of the server's slots
-   * (`maximumRequestsPerServer`). Cancelling aborts the fetch. Undefined
-   * when declined; the caller asks again on a later frame. `cacheOnly`
-   * fetches the bytes without decoding them.
-   */
-  function scheduled(tile, request, cacheOnly) {
-    const controller = new AbortController();
-    request.url = xyzTileUrl(spec, provider.tilingScheme, tile);
-    request.requestFunction = () =>
-      fetchVia(tile, controller, request.url, !cacheOnly);
-    request.cancelFunction = () => controller.abort();
-    return Cesium.RequestScheduler.request(request);
-  }
-
   return withTileRequestHook(provider, {
     requestImage({ x, y, level, request }, ask) {
       const tile = { x, y, level };
-      // A throttled request (the landing pre-load, the orbital look-ahead)
-      // only fills the browser's cache: its bytes are neither decoded nor
-      // transformed.
-      const cacheOnly = Boolean(spec.fetchTile && request?.throttle);
       // Deferred by the budget: the request in flight asks for a frame as
       // it settles, so none is asked for here.
       let waitsOnBudget = false;
@@ -370,11 +345,7 @@ export function hookProvider(provider, spec, ctx) {
           return undefined;
         }
         waitsOnBudget = false;
-        const started = !spec.fetchTile
-          ? guarded(ask)
-          : request
-            ? scheduled(tile, request, cacheOnly)
-            : fetchVia(tile);
+        const started = spec.fetchTile ? fetchVia(tile) : guarded(ask);
         if (!started) {
           // Cesium's own request limits deferred it: one later frame asks
           // again.
@@ -385,7 +356,7 @@ export function hookProvider(provider, spec, ctx) {
         ctx.started();
         if (request) ctx.requests?.add(request);
         let result = Promise.resolve(started);
-        if (spec.tileTransform && !cacheOnly)
+        if (spec.tileTransform)
           result = result.then((image) => transformTile(spec, tile, image));
         return result.finally(() => {
           inFlight -= 1;
