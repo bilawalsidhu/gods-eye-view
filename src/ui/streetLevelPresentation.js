@@ -185,11 +185,36 @@ function presentViewer(state) {
   };
 }
 
+/**
+ * A switched-on provider whose media waits for the viewer's permission
+ * (src/privacy/externalMedia.js): the row shows its notice with Load and
+ * Always allow. Null when none waits.
+ */
+function presentConsent(state) {
+  if (state.enabled !== true) return null;
+  const waiting = (state.providers || []).find(
+    (provider) => provider.on && provider.consentRequired === true,
+  );
+  if (!waiting) return null;
+  // Google Street View is the one provider whose media comes from a third party's script.
+  return {
+    providerId: waiting.id,
+    provider: 'google',
+    text: t(
+      'Street View is from {provider}. Loading it lets {provider} set cookies.',
+      { provider: 'Google' },
+    ),
+  };
+}
+
 /** OPEN STREET VIEW: the keyboard path to providers with no coverage to click. */
 function presentNearest(state) {
   const targets = (state.providers || []).filter(
     (provider) =>
-      provider.on && provider.groundClick && provider.keyRequired !== true,
+      provider.on &&
+      provider.groundClick &&
+      provider.keyRequired !== true &&
+      provider.consentRequired !== true,
   );
   if (state.enabled !== true || !targets.length)
     return {
@@ -328,5 +353,6 @@ export function presentStreetLevel(state, { now = Date.now() } = {}) {
     viewer: presentViewer(state),
     meta: presentMeta(state),
     nearest: presentNearest(state),
+    consent: presentConsent(state),
   };
 }

@@ -4996,5 +4996,12 @@
   "⚠️ Not installed": "⚠️ Не установлена",
   "⚠️ Not renting": "⚠️ Не выдаёт",
   "⚠️ Not returning": "⚠️ Не принимает",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 доступно {bikes} · своб. мест {docks} · вмест. {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 доступно {bikes} · своб. мест {docks} · вмест. {capacity}",
+  "This video is from {provider}. Loading it lets {provider} set cookies.": "Это видео с {provider}. Если загрузить его, {provider} сможет сохранить cookie.",
+  "This post is from {provider}. Loading it lets {provider} set cookies.": "Это публикация из {provider}. Если загрузить её, {provider} сможет сохранить cookie.",
+  "Street View is from {provider}. Loading it lets {provider} set cookies.": "Просмотр улиц — сервис {provider}. Если загрузить его, {provider} сможет сохранить cookie.",
+  "Load": "Загрузить",
+  "Always allow": "Разрешать всегда",
+  "Waiting for your permission": "Ждёт вашего разрешения",
+  "Google Street View loads only after you allow Google": "Google Просмотр улиц загрузится только после того, как вы разрешите Google"
 }

@@ -22,11 +22,22 @@ const PANORAMAS = {
   old: { lat: 38.6, lng: -121.5, imageDate: '2009-03' },
 };
 
-function setup({ key = 'browser-key', nearest = () => 'fresh' } = {}) {
+function setup({
+  key = 'browser-key',
+  nearest = () => 'fresh',
+  isAllowed,
+  onAllowedChange,
+} = {}) {
   const fake = fakeStreetViewLibrary({ panoramas: PANORAMAS, nearest });
   const loader = fakeMapsLoader(fake.library);
   let apiKey = key;
-  const def = createGoogleProvider({ getApiKey: () => apiKey, loader });
+  const def = createGoogleProvider({
+    getApiKey: () => apiKey,
+    loader,
+    ...(isAllowed && { isAllowed }),
+    ...(onAllowedChange && { onAllowedChange }),
+  });
+  let notified = 0;
   const reported = [];
   let filter = { pano: 'all', sinceMs: null };
   let active = false;
@@ -34,7 +45,9 @@ function setup({ key = 'browser-key', nearest = () => 'fresh' } = {}) {
     services: {},
     getFilter: () => filter,
     isActive: () => active,
-    notify() {},
+    notify() {
+      notified += 1;
+    },
     actions: { reportError: (message) => reported.push(message) },
   };
   const created = def.create(context);
@@ -58,6 +71,7 @@ function setup({ key = 'browser-key', nearest = () => 'fresh' } = {}) {
     reported,
     setFilter: (next) => (filter = next),
     setKey: (next) => (apiKey = next),
+    notified: () => notified,
   };
 }
 
@@ -299,4 +313,29 @@ test('a wider lookup radius is honoured', async () => {
   assert.equal(fake.lookups.at(-1).radius, 250);
   await instance.nearestImage({ lat: 38.58, lon: -121.49 });
   assert.equal(fake.lookups.at(-1).radius, 50);
+});
+
+test("while Google waits for the viewer's permission the provider says so and offers no click", () => {
+  let allowed = false;
+  const listeners = new Set();
+  const { instance, notified } = setup({
+    isAllowed: () => allowed,
+    onAllowedChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  });
+  instance.activate();
+  let stats = instance.coverageStats();
+  assert.equal(stats.consentRequired, true);
+  assert.equal(stats.hint, '', 'no ground-click hint');
+  const before = notified();
+  allowed = true;
+  for (const listener of listeners) listener();
+  assert.equal(notified(), before + 1, 'an allow redraws the row');
+  stats = instance.coverageStats();
+  assert.equal(stats.consentRequired, false);
+  assert.equal(stats.hint, GROUND_CLICK_HINT);
+  instance.destroy();
+  assert.equal(listeners.size, 0, 'destroy stops listening');
 });

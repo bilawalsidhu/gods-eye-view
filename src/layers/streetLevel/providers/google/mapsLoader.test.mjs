@@ -158,3 +158,30 @@ test('Google controls follow the UI language; English adds no parameter', async 
   assert.equal(language('ru'), 'ru');
   assert.equal(language('en'), null);
 });
+
+test('nothing is asked of Google until the viewer allows it', async () => {
+  const page = fakePage();
+  let allowed = false;
+  const loader = createMapsLoader({
+    getApiKey: () => 'k',
+    isAllowed: () => allowed,
+    ...page,
+  });
+  await assert.rejects(
+    loader.importLibrary('streetView'),
+    /loads only after you allow Google/,
+  );
+  assert.equal(page.scripts.length, 0, 'no script');
+  allowed = true;
+  const library = loader.importLibrary('streetView');
+  await settle();
+  assert.equal(page.scripts.length, 1);
+  page.loadScript();
+  assert.equal((await library).name, 'streetView');
+  allowed = false;
+  await assert.rejects(
+    loader.importLibrary('streetView'),
+    /loads only after you allow Google/,
+    'withdrawn: Google is not asked again, though its script is on the page',
+  );
+});

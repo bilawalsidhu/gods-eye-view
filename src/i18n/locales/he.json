@@ -4887,5 +4887,12 @@
   "⚠️ Not installed": "⚠️ לא מותקנת",
   "⚠️ Not renting": "⚠️ לא משכירה",
   "⚠️ Not returning": "⚠️ לא מקבלת החזרות",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת",
+  "This video is from {provider}. Loading it lets {provider} set cookies.": "הסרטון הזה מגיע מ-{provider}. טעינתו מאפשרת ל-{provider} להגדיר עוגיות.",
+  "This post is from {provider}. Loading it lets {provider} set cookies.": "הפוסט הזה מגיע מ-{provider}. טעינתו מאפשרת ל-{provider} להגדיר עוגיות.",
+  "Street View is from {provider}. Loading it lets {provider} set cookies.": "Street View מגיע מ-{provider}. טעינתו מאפשרת ל-{provider} להגדיר עוגיות.",
+  "Load": "טעינה",
+  "Always allow": "לאפשר תמיד",
+  "Waiting for your permission": "ממתין לאישור שלך",
+  "Google Street View loads only after you allow Google": "Google Street View נטען רק אחרי שתאפשרו את Google"
 }

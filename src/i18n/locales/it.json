@@ -4887,5 +4887,12 @@
   "⚠️ Not installed": "⚠️ Non installata",
   "⚠️ Not renting": "⚠️ Noleggio non attivo",
   "⚠️ Not returning": "⚠️ Restituzione non attiva",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} stalli · {capacity} tot"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} stalli · {capacity} tot",
+  "This video is from {provider}. Loading it lets {provider} set cookies.": "Questo video proviene da {provider}. Caricandolo, {provider} potrà impostare cookie.",
+  "This post is from {provider}. Loading it lets {provider} set cookies.": "Questo post proviene da {provider}. Caricandolo, {provider} potrà impostare cookie.",
+  "Street View is from {provider}. Loading it lets {provider} set cookies.": "Street View proviene da {provider}. Caricandolo, {provider} potrà impostare cookie.",
+  "Load": "Carica",
+  "Always allow": "Consenti sempre",
+  "Waiting for your permission": "In attesa del tuo permesso",
+  "Google Street View loads only after you allow Google": "Google Street View si carica solo dopo che hai consentito Google"
 }
