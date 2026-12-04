@@ -696,13 +696,22 @@ export function createBhoteKoshiEmbeddedMedia({
   }
   const offLocale = onLocaleChange(render);
   // A card waiting for permission is shown again, with its provider, once
-  // that provider is allowed.
+  // that provider is allowed; a card playing gives way to the notice, and a
+  // warmed player goes, once its provider is refused.
   const offExternalMedia = onExternalMediaChange(() => {
+    if (
+      warmRecord &&
+      !externalMediaAllowed(
+        warmRecord.key.slice(0, warmRecord.key.indexOf(':')),
+      )
+    )
+      clearWarm();
     const current = record;
-    if (!current?.consent || !externalMediaAllowed(current.source.provider))
-      return;
-    hide({ immediate: true, preserveWarm: true });
-    show(current.showArgs);
+    if (!current) return;
+    if (current.consent === externalMediaAllowed(current.source.provider)) {
+      hide({ immediate: true, preserveWarm: true });
+      show(current.showArgs);
+    }
   });
   const leavingRecords = new Set();
 

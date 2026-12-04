@@ -9,10 +9,13 @@
  * until its provider is allowed, and loads nothing from the provider before.
  * Without a policy every provider is allowed, as before.
  *
- * Load allows the provider for the rest of the page; Always allow also asks
- * the host to remember it. Embeds follow `onExternalMediaChange`, so one
- * that waits loads as soon as its provider is allowed, by its own notice,
- * another embed's or the host's settings.
+ * Load allows the provider for the rest of the page; Always allow asks the
+ * host to remember it, and from then on the host's answer decides (Load for
+ * the page only if the host could not remember it). The host has the last
+ * word: when it reports a change, a provider it refuses loses its Load too,
+ * so a withdrawal holds from then on. Embeds follow `onExternalMediaChange`:
+ * one that waits loads as soon as its provider is allowed, and one that
+ * plays gives way to its notice once its provider is refused.
  */
 
 /** The providers an embed names, and the name each notice shows. */
@@ -51,6 +54,23 @@ function notify() {
   }
 }
 
+function hostAllows(provider) {
+  try {
+    return policy.allowed(provider) === true;
+  } catch {
+    return false;
+  }
+}
+
+// The host's choice changed (its settings, or a withdrawal): what it refuses
+// now is refused on this page too, Load or not.
+function hostChanged(from) {
+  if (policy !== from) return;
+  for (const provider of [...loaded])
+    if (!hostAllows(provider)) loaded.delete(provider);
+  notify();
+}
+
 /**
  * Give the host's policy. Embeds that wait load as soon as it allows them.
  * @param {ExternalMediaPolicy} next
@@ -61,7 +81,7 @@ export function configureExternalMedia(next) {
     throw new TypeError('An external media policy needs allowed(provider)');
   stopPolicy?.();
   policy = next;
-  stopPolicy = next.subscribe?.(notify) ?? null;
+  stopPolicy = next.subscribe?.(() => hostChanged(next)) ?? null;
   notify();
   return () => {
     if (policy !== next) return;
@@ -80,16 +100,14 @@ export function configureExternalMedia(next) {
  */
 export function externalMediaAllowed(provider) {
   if (!policy || loaded.has(provider)) return true;
-  try {
-    return policy.allowed(provider) === true;
-  } catch {
-    return false;
-  }
+  return hostAllows(provider);
 }
 
 /**
  * The viewer pressed Load (`always`: Always allow) on a notice: `provider`
- * loads from now on this page, and with `always` the host remembers it.
+ * loads from now on this page, until the host refuses it. With `always` the
+ * host remembers it and its answer decides; if it could not, the page still
+ * loads it.
  * @param {string} provider
  * @param {{always?: boolean}} [options]
  * @returns {Promise<void>} Settles once the embeds were told.
@@ -104,7 +122,8 @@ export async function allowExternalMedia(provider, { always = false } = {}) {
       // The host could not remember it: this page still loads it.
     }
   }
-  loaded.add(provider);
+  // Remembered by the host, a later withdrawal there must hold: no Load.
+  if (policy && !hostAllows(provider)) loaded.add(provider);
   notify();
 }
 

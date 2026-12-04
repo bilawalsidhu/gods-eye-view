@@ -2696,7 +2696,11 @@ starts by itself; hiding the view withdraws the notice, so a later allow
 plays nothing unseen. The Bhote Koshi event's media cards wait the same way:
 a YouTube, Facebook or X source not yet allowed is neither preloaded nor
 preconnected, its card shows the notice in the player's place, and the card
-is shown again with its player once the provider is allowed. Without a
+is shown again with its player once the provider is allowed. A withdrawal at
+the host (its `subscribe` call with the provider refused) holds at once, after
+Always allow or Load alike: a LIVE player loading or playing is removed and
+the notice shown, a Bhote Koshi card turns back into its notice and a warmed
+player is dropped, and Google Street View asks Google nothing more. Without a
 policy every provider loads as before.
 The model is NASA/JSC IGOAL's current-configuration station, reduced to 3 MB
 with its joints kept as nodes (`public/models/README.md`), fetched only once

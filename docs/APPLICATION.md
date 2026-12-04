@@ -163,17 +163,22 @@ import { configureExternalMedia } from '<core package>/privacy/external-media';
 const release = configureExternalMedia({
   allowed: (provider) => consent.allows('externalMedia'), // youtube, facebook, x or google
   allowAlways: (provider) => consent.grant('externalMedia'), // the viewer pressed Always allow
-  subscribe: (listener) => consent.subscribe(listener), // allowed() may have changed
+  subscribe: (listener) => consent.onChoice(listener), // the viewer chose again
 });
 ```
 
 Each embed then asks `allowed(provider)` before it requests anything from the
 provider, a preconnect included. While the answer is no it shows a notice in
 the player's place ("This video is from YouTube. Loading it lets YouTube set
-cookies.") with Load, which allows the provider for the rest of the page, and
-Always allow, which also calls `allowAlways`. An embed waiting on a notice
-loads as soon as the provider is allowed, by its own notice, another embed's
-or a `subscribe` call. Google Street View, switched on while Google waits,
+cookies.") with Load, which allows the provider on this page, and Always
+allow, which calls `allowAlways` and from then on leaves the answer to
+`allowed` (Load for this page only if `allowAlways` throws). The host has the
+last word: on each `subscribe` call a provider `allowed` refuses loses its
+Load too, so a withdrawal holds at once, and a player that plays gives way to
+its notice. Call the listener on every choice the viewer makes, even one that
+changes nothing (Decline all with nothing allowed still withdraws a Load). An
+embed waiting on a notice loads as soon as the provider is allowed, by its own
+notice, another embed's or a `subscribe` call. Google Street View, switched on while Google waits,
 shows the notice on its Street Level row and opens nothing until then. The
 returned `release` removes the policy.
 

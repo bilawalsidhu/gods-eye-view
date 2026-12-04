@@ -178,4 +178,10 @@ test('nothing is asked of Google until the viewer allows it', async () => {
   assert.equal(page.scripts.length, 1);
   page.loadScript();
   assert.equal((await library).name, 'streetView');
+  allowed = false;
+  await assert.rejects(
+    loader.importLibrary('streetView'),
+    /loads only after you allow Google/,
+    'withdrawn: Google is not asked again, though its script is on the page',
+  );
 });

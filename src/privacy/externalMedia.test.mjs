@@ -92,6 +92,37 @@ test('Always allow asks the host to remember the provider', async () => {
   }
 });
 
+test('after Always allow the host decides: its withdrawal holds on this page', async () => {
+  const host = hostPolicy();
+  const release = configureExternalMedia(host.policy);
+  try {
+    await allowExternalMedia('youtube', { always: true });
+    assert.equal(externalMediaAllowed('youtube'), true);
+    host.change('youtube', false);
+    assert.equal(
+      externalMediaAllowed('youtube'),
+      false,
+      'withdrawn at the host, refused from then on',
+    );
+  } finally {
+    release();
+  }
+});
+
+test("the host's latest word withdraws a Load given on this page", async () => {
+  const host = hostPolicy();
+  const release = configureExternalMedia(host.policy);
+  try {
+    await allowExternalMedia('youtube');
+    await allowExternalMedia('x');
+    host.change('x', true);
+    assert.equal(externalMediaAllowed('youtube'), false, 'the host refuses it');
+    assert.equal(externalMediaAllowed('x'), true, 'the host allows it');
+  } finally {
+    release();
+  }
+});
+
 test('a host that cannot remember still lets this page load the provider', async () => {
   const release = configureExternalMedia({
     allowed: () => false,

@@ -465,6 +465,10 @@ function askingHost(t) {
       granted = true;
       for (const listener of [...listeners]) listener();
     },
+    withdraw() {
+      granted = false;
+      for (const listener of [...listeners]) listener();
+    },
   };
 }
 
@@ -522,4 +526,18 @@ test('a notice out of sight is withdrawn: a later allow plays nothing unseen', (
   assert.equal(f.view().state, 'idle');
   host.grant();
   assert.equal(f.players.length, 0);
+});
+
+test('a withdrawal at the host stops the player and shows the notice again', async (t) => {
+  const host = askingHost(t);
+  const f = fixture();
+  f.setKeys(['station:test']);
+  f.select();
+  f.store.act('playLive');
+  await f.store.act('allowLive', true);
+  assert.equal(f.players.length, 1);
+  host.withdraw();
+  assert.equal(f.players[0].destroyed, 1, 'the YouTube player is gone');
+  assert.equal(f.view().state, 'consent');
+  assert.equal(f.players.length, 1, 'no new player');
 });

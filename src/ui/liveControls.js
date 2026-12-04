@@ -114,9 +114,14 @@ export class LiveControls {
       hideLive: (where) => this.hide(where),
       allowLive: (always) => this.allow(always === true),
     });
+    // A player waiting for permission starts once YouTube is allowed; one
+    // loading or playing gives way to the notice once YouTube is refused.
     this.offExternalMedia = onExternalMediaChange(() => {
-      if (this.playback.state === 'consent' && externalMediaAllowed('youtube'))
-        this.play();
+      const allowed = externalMediaAllowed('youtube');
+      const state = this.playback.state;
+      if (state === 'consent' && allowed) this.play();
+      else if ((state === 'loading' || state === 'playing') && !allowed)
+        this.play({ restart: true });
     });
     store.publish(null);
   }

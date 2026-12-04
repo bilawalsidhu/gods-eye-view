@@ -649,3 +649,29 @@ test('Always allow on a card\'s notice asks the host to remember the provider', 
   assert.equal(root.querySelector('.external-media-notice'), null);
   media.destroy();
 });
+
+test('a withdrawal at the host turns a playing card back into its notice', async (t) => {
+  let granted = true;
+  const listeners = new Set();
+  t.after(
+    configureExternalMedia({
+      allowed: () => granted,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    }),
+  );
+  const { media, root } = domFixture();
+  t.after(() => media.destroy());
+  const sourceUrl = 'https://youtu.be/DbqRexFxv3k';
+  media.show({ observation: { media: { sourceUrl } }, anchor: {} });
+  assert.ok(root.querySelector('iframe'), 'allowed: the player is there');
+  granted = false;
+  for (const listener of [...listeners]) listener();
+  await new Promise((resolve) => setTimeout(resolve));
+  const cards = root.querySelectorAll('section');
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].querySelector('iframe'), null, 'no provider frame');
+  assert.ok(cards[0].querySelector('.external-media-notice'));
+});
