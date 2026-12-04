@@ -5,18 +5,31 @@ import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useScreenAnnotationsStore } from '../../stores/screenAnnotations.js';
+import { useVoiceStore } from '../../stores/voice.js';
 
 // The screen-space annotation board over the page, as the screen annotation
 // renderer (src/annotations/screenAnnotationRenderer.js) presents it.
 const { board, controls, hud, hudActions } = storeToRefs(
   useScreenAnnotationsStore(),
 );
+const voice = useVoiceStore();
 
 const showHud = computed(
   () =>
     Boolean(hud.value) &&
     ((hud.value.totalCount ?? 0) > 0 || (hud.value.undoCount ?? 0) > 0),
 );
+const assistantOpen = computed(() => {
+  const v = voice.view;
+  if (!v) return false;
+  return Boolean(
+    v.root?.assistantMode === 'voice' ||
+      v.root?.chatOpen ||
+      v.chat?.open ||
+      v.voicePanel?.hidden === false ||
+      v.card?.visible,
+  );
+});
 
 // Each element goes to the renderer it was rendered for, which measures it.
 const vAnnoElement = {
@@ -142,8 +155,9 @@ const cardStyle = (child) =>
     <div
       v-if="showHud"
       class="gev-anno-hud-bar"
+      :class="{ 'is-assistant-open': assistantOpen }"
       :style="board.themeVars"
-      data-world-overlay-occluder
+      :data-world-overlay-occluder="assistantOpen ? undefined : ''"
       role="status"
       aria-live="polite"
       @mouseenter="hudActions?.pauseUndoTimer?.()"

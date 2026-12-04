@@ -14,6 +14,7 @@ import { DRAW_COLORS, DRAW_COLOR_CSS } from './drawMarks.js';
 import { createAnnotationEngine } from './annotationEngine.js';
 import { createScreenAnnotationRenderer } from './screenAnnotationRenderer.js';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
+import { useVoiceStore } from '../ui/stores/voice.js';
 import ScreenAnnotations from '../ui/views/panels/ScreenAnnotations.vue';
 import { bindFakeCesiumScene } from '../testSupport/fakeCesiumScene.mjs';
 import {
@@ -70,7 +71,7 @@ function mountScreenView(t) {
     globalThis.requestAnimationFrame = origRaf;
     app.unmount();
   });
-  return { store };
+  return { store, voiceStore: useVoiceStore(pinia) };
 }
 
 function makeViewer() {
@@ -220,7 +221,7 @@ test('annotationEngine selection, keep promotion, and clear+undo lifecycle', asy
 });
 
 test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled rects, and HUD visibility', async (t) => {
-  const { store } = mountScreenView(t);
+  const { store, voiceStore } = mountScreenView(t);
   const origProject = Cesium.SceneTransforms.worldToWindowCoordinates;
   Cesium.SceneTransforms.worldToWindowCoordinates = () => ({ x: 240, y: 200 });
   t.after(() => {
@@ -335,6 +336,22 @@ test('screenAnnotationRenderer adapts to visual themes, transient cue, pooled re
   });
   await settle();
   assert.ok(document.querySelector('#gev-anno-undo'), 'Undo button visible after clear');
+
+  // HUD bar steps aside whenever VoiceCard, VoicePanel, Voice mode, or Chat is open.
+  const hudBar = document.querySelector('.gev-anno-hud-bar');
+  assert.equal(hudBar.classList.contains('is-assistant-open'), false);
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: false }, card: { visible: true }, voicePanel: { hidden: true }, chat: { open: false } });
+  await settle();
+  assert.equal(hudBar.classList.contains('is-assistant-open'), true, 'steps aside for VoiceCard');
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: true }, card: { visible: false }, voicePanel: { hidden: true }, chat: { open: true } });
+  await settle();
+  assert.equal(hudBar.classList.contains('is-assistant-open'), true, 'steps aside for Chat');
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: false }, card: { visible: false }, voicePanel: { hidden: false }, chat: { open: false } });
+  await settle();
+  assert.equal(hudBar.classList.contains('is-assistant-open'), true, 'steps aside for VoicePanel');
+  voiceStore.publish({ root: { assistantMode: 'idle', chatOpen: false }, card: { visible: false }, voicePanel: { hidden: true }, chat: { open: false } });
+  await settle();
+  assert.equal(hudBar.classList.contains('is-assistant-open'), false, 'returns when assistant closes');
 
   renderer.destroy();
   assert.equal(publishedRects.at(-1).count, 0, 'destroy zeroes collision rects');

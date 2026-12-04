@@ -113,9 +113,11 @@
     opacity 160ms ease,
     visibility 160ms ease;
 }
-/* Step aside while upward-opening OmniBar search results, Clean View, Cockpit,
-   or Recording mode own the screen. */
+/* Step aside while upward-opening OmniBar search results, Voice/Chat trays,
+   Clean View, Cockpit, or Recording mode own the bottom-center slot. */
 html.omnibar-has-results .gev-anno-hud-bar,
+html.assistant-voice-mode .gev-anno-hud-bar,
+.gev-anno-hud-bar.is-assistant-open,
 body.cockpit-mode .gev-anno-hud-bar,
 body.ui-clean-view .gev-anno-hud-bar,
 body.recording-mode .gev-anno-hud-bar,
