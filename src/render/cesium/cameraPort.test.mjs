@@ -337,13 +337,18 @@ test('the camera port gives the clock its own tick back as it goes', () => {
   }
 });
 
-test('visiblePoints is there only with its capability, and unknown outside 3D', (t) => {
+function cameraPortViewer() {
   const { scene } = headlessCamera();
   for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
     scene[name] = new Cesium.Event();
   scene.primitives = { add() {}, remove() {} };
   scene.requestRender = () => {};
-  const viewer = { scene, clock: { currentTime: Cesium.JulianDate.now() } };
+  return { scene, clock: { currentTime: Cesium.JulianDate.now() } };
+}
+
+test('visiblePoints is there only with its capability, and unknown outside 3D', (t) => {
+  const viewer = cameraPortViewer();
+  const { scene } = viewer;
   const without = createCesiumPorts(viewer, { capabilities: new Set() });
   assert.equal(without.camera.visiblePoints, undefined);
   without.dispose();
@@ -363,6 +368,36 @@ test('visiblePoints is there only with its capability, and unknown outside 3D', 
   }
   scene.mode = Cesium.SceneMode.SCENE3D;
   assert.equal(typeof ports.camera.visiblePoints(points, 200), 'boolean');
+});
+
+test('preloadView is there only with its capability, and neither moves the camera nor commands it', () => {
+  const viewer = cameraPortViewer();
+  const { scene } = viewer;
+  scene.preloadFlightCamera = new Cesium.Camera(scene);
+  const without = createCesiumPorts(viewer, { capabilities: new Set() });
+  assert.equal(without.camera.preloadView, undefined);
+  without.dispose();
+  const ports = createCesiumPorts(viewer, {
+    capabilities: new Set(['viewPreload']),
+  });
+  const before = ports.camera.pose();
+  const kinds = [];
+  const off = ports.camera.onCommand(({ kind }) => kinds.push(kind));
+  const paris = {
+    destination: { lon: 2.35, lat: 48.86, height: 1500 },
+    orientation: { heading: 0.3, pitch: -0.7, roll: 0 },
+  };
+  const other = { destination: { lon: -74, lat: 40.7, height: 20000 } };
+  for (const view of [paris, other, null]) {
+    ports.camera.preloadView(view);
+    assert.deepEqual(ports.camera.pose(), before);
+    assert.deepEqual(kinds, []);
+    assert.equal(scene.camera.canPreloadFlight(), view !== null);
+  }
+  off();
+  ports.camera.preloadView(paris);
+  ports.dispose();
+  assert.equal(scene.camera.canPreloadFlight(), false, 'disposed, it ends');
 });
 
 const point = (lon, lat, altitude = 20) =>

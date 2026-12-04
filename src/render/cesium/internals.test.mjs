@@ -13,6 +13,7 @@ import {
   customShaderTexture,
   defaultView,
   globeTilesDrawn,
+  holdFlightPreload,
   lastRenderTime,
   lastSeenCamera,
   materialTexture,
@@ -20,6 +21,11 @@ import {
   pickOffscreenView,
   renderPending,
   trimGlobeTiles,
+  TILE_CONTENT_STATE,
+  tileContentState,
+  tilesetTileLists,
+  tileTouchedFrame,
+  unloadExternalTileset,
   unloadFailedTiles,
   updateCameraChanged,
   webglContext,
@@ -36,6 +42,7 @@ const packageSource = (name) =>
   path.join(path.dirname(require.resolve(`${name}/package.json`)), 'Source');
 const ENGINE = packageSource('@cesium/engine');
 const WIDGETS = packageSource('@cesium/widgets');
+const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
 
 test('every private field the app reaches is still declared by the installed Cesium', () => {
   const fields = [
@@ -72,6 +79,14 @@ test('every private field the app reaches is still declared by the installed Ces
     [ENGINE, 'Scene/Scene.js', '_globeHeightDirty'],
     [ENGINE, 'Scene/Material.js', '_textures'],
     [ENGINE, 'Scene/Cesium3DTile.js', '_contentState'],
+    [ENGINE, 'Scene/Cesium3DTile.js', '_touchedFrame'],
+    [ENGINE, 'Scene/Cesium3DTile.js', '_content'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_requestedTilesInFlight'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_processingQueue'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_requestedTiles'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTiles'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTilesToStyle'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_emptyTiles'],
     [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
   ];
   const missing = fields.filter(
@@ -88,7 +103,6 @@ test('every private field the app reaches is still declared by the installed Ces
     'utf8',
   );
   assert.match(billboard, /\n {2}loadError: \{/, 'Billboard#loadError');
-  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
   assert.match(
     read('Core/RequestScheduler.js'),
     /\nRequestScheduler\.requestCompletedEvent = /,
@@ -100,7 +114,7 @@ test('every private field the app reaches is still declared by the installed Ces
   assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
   assert.match(
     read('Scene/Cesium3DTileContentState.js'),
-    /UNLOADED: 0,[\s\S]*FAILED: 5,/,
+    /UNLOADED: 0,[^\n]*\n\s*LOADING: 1,[^\n]*\n\s*PROCESSING: 2,[^\n]*\n\s*READY: 3,[^\n]*\n\s*EXPIRED: 4,[^\n]*\n\s*FAILED: 5,/,
   );
   // A material takes a texture handed to a uniform only as it updates,
   // destroying the one it held: one handed over and replaced first is
@@ -133,6 +147,44 @@ test('every private field the app reaches is still declared by the installed Ces
       ),
       event,
     );
+});
+
+test('the flight-destination pre-load still runs on what its helpers set', () => {
+  assert.match(
+    read('Scene/Camera.js'),
+    /\nCamera\.prototype\.canPreloadFlight = function/,
+  );
+  const scene = read('Scene/Scene.js');
+  const pass = scene.slice(scene.indexOf('function updatePreloadFlightPass('));
+  const body = pass.slice(0, pass.indexOf('\n}'));
+  assert.match(body, /if \(!camera\.canPreloadFlight\(\)\) \{/);
+  assert.match(body, /\.camera = scene\.preloadFlightCamera;/);
+  assert.match(body, /\.cullingVolume =\s+scene\.preloadFlightCullingVolume;/);
+  assert.match(
+    scene,
+    /tryAndCatchError\(this, updatePreloadFlightPass\);/,
+    'run each frame',
+  );
+});
+
+test('holdFlightPreload answers for the camera while allowed, then lets go', () => {
+  let flight = false;
+  const proto = {
+    canPreloadFlight() {
+      return flight;
+    },
+  };
+  const camera = Object.create(proto);
+  let allowed = true;
+  const release = holdFlightPreload(camera, () => allowed);
+  assert.equal(camera.canPreloadFlight(), true);
+  allowed = false;
+  assert.equal(camera.canPreloadFlight(), false);
+  flight = true;
+  assert.equal(camera.canPreloadFlight(), true, 'its own flight still does');
+  release();
+  assert.equal(Object.hasOwn(camera, 'canPreloadFlight'), false);
+  release();
 });
 
 test('the helpers read and write exactly those fields', () => {
@@ -321,5 +373,102 @@ test('unloadFailedTiles puts only tiles that failed without content back to unlo
       (t) => t._contentState,
     ),
     [3, 3, 0, 0, 1, 5],
+  );
+});
+
+test('the tile helpers read and write exactly those fields', () => {
+  assert.deepEqual(TILE_CONTENT_STATE, {
+    UNLOADED: 0,
+    LOADING: 1,
+    PROCESSING: 2,
+    READY: 3,
+    EXPIRED: 4,
+    FAILED: 5,
+  });
+  assert.equal(tileContentState({ _contentState: 2 }), 2);
+  assert.equal(tileTouchedFrame({ _touchedFrame: 7 }), 7);
+  const lists = {
+    _requestedTilesInFlight: [{}],
+    _processingQueue: [{}],
+    _requestedTiles: [{}],
+    _selectedTiles: [{}],
+    _selectedTilesToStyle: [{}],
+    _emptyTiles: [{}],
+  };
+  assert.deepEqual(tilesetTileLists(lists), Object.values(lists));
+  assert.deepEqual(tilesetTileLists({}), []);
+  let destroyed = 0;
+  const tile = {
+    _content: { destroy: () => void (destroyed += 1) },
+    _contentState: 3,
+    hasTilesetContent: true,
+    hasRenderableContent: false,
+    children: [{}],
+  };
+  unloadExternalTileset(tile);
+  assert.equal(destroyed, 1);
+  assert.deepEqual(tile, {
+    _content: undefined,
+    _contentState: 0,
+    hasTilesetContent: false,
+    hasRenderableContent: true,
+    children: [],
+  });
+});
+
+test('Cesium keeps nested tilesets for good, and reloads a tile put back as before its tileset loaded', () => {
+  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
+  const tile = read('Scene/Cesium3DTile.js');
+  // Why pruning exists: unloading skips a tile without renderable content,
+  // and only expired content destroys a subtree.
+  assert.match(
+    tile,
+    /Cesium3DTile\.prototype\.unloadContent = function \(\) \{\s*if \(!this\.hasRenderableContent\) \{\s*return;/,
+  );
+  // A tile with a content address starts out as one with renderable content.
+  assert.match(tile, /this\.hasRenderableContent = !hasEmptyContent;/);
+  // Traversals request a tile with renderable content that is unloaded ...
+  assert.match(
+    tile,
+    /hasUnloadedRenderableContent: \{\s*get: function \(\) \{\s*return this\.hasRenderableContent && this\.contentUnloaded;/,
+  );
+  // ... and a nested tileset loaded into it marks it again.
+  assert.match(
+    tile,
+    /EXTERNAL_TILESET\) \{\s*tile\.hasTilesetContent = true;\s*tile\.hasRenderableContent = false;/,
+  );
+  // Only renderable content goes in the cache, which holds its tiles.
+  assert.match(
+    tile,
+    /if \(!this\.hasTilesetContent && !this\.hasImplicitContent\) \{[\s\S]{0,700}?tileset\._cache\.add\(this\);/,
+  );
+  // A tile is touched in every traversal that loads, keeps or selects it.
+  assert.match(
+    read('Scene/Cesium3DTilesetTraversal.js'),
+    /touchTile = function \(tile, frameState\) \{[\s\S]{0,200}?tile\._touchedFrame = frameState\.frameNumber;/,
+  );
+  // A tile no traversal reached holds frame 0, and the frame number wraps
+  // from 15,000,000 to 1, never to 0.
+  assert.match(tile, /this\._touchedFrame = 0;/);
+  assert.match(
+    read('Scene/Scene.js'),
+    /CesiumMath\.incrementWrap\(\s*frameState\.frameNumber,\s*15000000\.0,\s*1\.0,\s*\)/,
+  );
+  const tileset = read('Scene/Cesium3DTileset.js');
+  // A loaded nested tileset hangs under the tile that named it, counted.
+  assert.match(tileset, /parentTile\.children\.push\(rootTile\);/);
+  assert.match(tileset, /\+\+statistics\.numberOfTilesTotal;/);
+  // Cesium's own subtree removal, which pruning does as it does.
+  assert.match(
+    tileset,
+    /destroyTile\(tileset, tile\);\s*--tileset\._statistics\.numberOfTilesTotal;/,
+  );
+  assert.match(
+    tileset,
+    /\n {2}statistics: \{\s*get: function \(\) \{\s*return this\._statistics;/,
+  );
+  assert.match(
+    tileset,
+    /Cesium3DTileset\.prototype\.prePassesUpdate = function \(frameState\)/,
   );
 });

@@ -4043,9 +4043,11 @@ swath reads. A swath is
 confirmed only on the operator's, an agency's (ESA's eoPortal included) or
 an academic page for its platform. From
 16×, with flat imagery on the globe (not Google 3D tiles) and the view at
-nadir, every 2 s the Cesium renderer asks the base imagery layer for the
-tiles the view will need 5 to 20 s ahead along the ground track, so the
-browser has them cached when the view arrives. The renderer works this from
+nadir, every 2 s the Cesium renderer asks the base imagery layer (except
+the public OpenStreetMap tile server, whose usage policy forbids loading
+what is not being viewed) for the tiles the view will need 5 to 20 s ahead
+along the ground track, so the browser has them cached when the view
+arrives. The renderer works this from
 its own camera (`preloadImageryAhead` in
 `src/render/cesium/imageryLookAhead.js`): a vertical field of view as narrow
 as an orbital view's at 16× for the camera's height, a look straight down,
@@ -4559,9 +4561,15 @@ nearest): about 1,100 km up from London to Paris, the whole planet (the start
 view's height) from about 76° apart. Only then, at the top, the planet turns
 under the camera in longitude and latitude, as in the opening, so north stays
 up, over the poles too. Once the turn ends, the camera closes in, turning to
-the landing angles as the opening does. Nearer
-places, reduced motion, or a camera or landing at or below the ellipsoid keep
-the renderer's flight. A press, touch or wheel on the map,
+the landing angles as the opening does. While it flies, the landing loads
+ahead (the camera port's `preloadView`, `src/render/cesium/viewPreload.js`):
+Cesium's flight-destination pass on the photoreal tiles or, on a base map,
+the map (never from the public OpenStreetMap tile server) and terrain tiles
+around the landing, asked at the lowest priority. Keyless Esri tiles wait
+for a server slot in Cesium's request scheduler like other map tiles, so
+tiles the jump flew past do not queue in the browser ahead of the landing.
+Nearer places, reduced motion, or a camera or landing at or below the
+ellipsoid keep the renderer's flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own
 camera stops the jump where it is. The jump continues when the renderer lifts
 the eye off the ground. During a jump, orbits (including the O key's orbit)
@@ -5467,6 +5475,24 @@ city view at 500 m, up to its 1,536 MB, while a 256 MiB cache stays near
 384 MiB, half as much again, for headroom when moving between nearby views. A tablet with a trackpad or mouse attached, which reports
 a fine pointer, keeps the desktop cache unless it reports 4 GB or less.
 
+The cache bounds tile content only. Google's tileset is thousands of nested
+tileset files, and Cesium keeps every tile header it has discovered for as
+long as the tileset lives, so the tile tree itself grows with every place
+visited. Every Google 3D route therefore prunes the tree
+(`src/render/cesium/photorealTilePruning.js`): every 2 seconds, once the
+scene has drawn since the frame recorded two checks back, and either the
+tileset's tile counts have changed since the last pass or that pass kept a
+nested tileset only because a traversal had reached it recently, a pass
+walks the tree, at most about 6 ms at a time with 50 ms between slices. A
+tile whose nested tileset has nothing drawn, loading, processing or cached
+under it, no tile any of the tileset's tile lists holds, and no tile a
+traversal reached since the frame recorded two checks back (about 4
+seconds), is put back to unloaded, and the tiles under it are destroyed a
+slice at a time. A tile last reached before Cesium's frame number wrapped
+(from 15,000,000 to 1) counts as old. A tree with nothing left to prune
+later and unchanged counts costs no pass. Cesium asks for a pruned tileset
+again if the view returns, so what is drawn does not change.
+
 ## Infrastructure marker visibility
 
 Datacenter/dam registration uses fresh reusable factories with the application's
@@ -6211,7 +6237,8 @@ loading text fades and the logo glides to the centre. The eye grows past the
 screen edges as the drawn planet in its pupil gives way to the globe. The
 globe grows to whole-planet size and turns once west to east, stopping over
 the destination. For a closer or angled view, the camera then approaches or
-turns to match it (`src/app/openingIntro.js`).
+turns to match it (`src/app/openingIntro.js`). The view it ends at loads
+ahead meanwhile, as a globe jump's landing does.
 A bare address or a link that restores only a view plays the opening.
 Links that follow or select something or open Street Level photos skip it,
 as do failed, refused or superseded restores, a newer navigation, Stories
@@ -10784,7 +10811,12 @@ unless its plugin hands the application a map engine of its own
 - Esri World Imagery as `xyz` imagery to its deepest level (23); Esri's "Map
   data not yet available" picture is answered as a missing tile, so the
   parent's imagery stays, and a refused tile counts toward the fallback to
-  OSM. OSM as `xyz` imagery to level 19.
+  OSM. OSM as `xyz` imagery to level 19. On Cesium, imagery tiles a layer
+  fetches through `fetchTile` (keyless Esri, a host's weather frames, the
+  library's tiles) go through Cesium's request scheduler as its own map
+  tiles do: each holds one of its URL's server slots (18 per server by
+  default) until it settles, a `defer`red one included, and a tile declined
+  for want of a slot is asked again on a later frame.
 - Cesium ion's world imagery as `world` imagery; on Cesium that is Bing
   through ion, its tiles over HTTPS on any page, with ion's credits
   (`src/render/cesium/mapImagery.js`).

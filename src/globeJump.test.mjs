@@ -212,6 +212,44 @@ test('a jump flies frame by frame to the landing, then reports it', () => {
   assert.ok(near(end.height, NEW_YORK.height, 1e-3));
 });
 
+test('the landing loads while the camera flies there, until the jump ends', () => {
+  for (const end of ['land', 'cancel']) {
+    const { renderer, viewer, win } = harness(MOSCOW);
+    const views = [];
+    const landingOptions = [];
+    renderer.camera.preloadView = (view, options) => {
+      views.push(view);
+      if (view) landingOptions.push(options);
+    };
+    const jump = startGlobeJump(
+      viewer,
+      { ...NEW_YORK, groundHeightM: 2240 },
+      { win },
+    );
+    assert.deepEqual(views, [
+      {
+        destination: {
+          lon: NEW_YORK.lon,
+          lat: NEW_YORK.lat,
+          height: NEW_YORK.height,
+        },
+        orientation: {
+          heading: NEW_YORK.heading,
+          pitch: NEW_YORK.pitch,
+          roll: NEW_YORK.roll,
+        },
+      },
+    ]);
+    renderer.testing.advance(jump.ms / 2);
+    assert.equal(views.length, 1, end);
+    if (end === 'land') renderer.testing.advance(jump.ms);
+    else renderer.camera.cancelFlight();
+    assert.equal(globeJumpActive(), false);
+    assert.deepEqual(views.slice(1), [null], end);
+    assert.deepEqual(landingOptions, [{ groundHeightM: 2240 }], end);
+  }
+});
+
 test('another camera command stops the jump where it is', () => {
   const { renderer, viewer, win } = harness(MOSCOW);
   const calls = [];

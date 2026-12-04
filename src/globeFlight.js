@@ -48,6 +48,25 @@ export function straightRoute(from, to) {
 }
 
 /**
+ * A pose (`{lon, lat}` degrees, `height` metres, angles radians; omitted
+ * angles look straight down, north up) as the `setView` spec the camera's
+ * `setView` and `preloadView` take.
+ */
+export function poseView({
+  lon,
+  lat,
+  height,
+  heading = 0,
+  pitch = DOWN,
+  roll = 0,
+}) {
+  return {
+    destination: { lon, lat, height },
+    orientation: { heading, pitch, roll },
+  };
+}
+
+/**
  * A camera driven by setting its view. `place(pose)` sets one; `driving` is
  * true while it does, so a command hook can tell its own commands; `since()`
  * says how the eye stands against the pose last placed: `'kept'`,
@@ -62,13 +81,10 @@ export function cameraDriver(camera) {
     get driving() {
       return driving;
     },
-    place({ lon, lat, height, heading, pitch, roll = 0 }) {
+    place(pose) {
       driving = true;
       try {
-        camera.setView({
-          destination: { lon, lat, height },
-          orientation: { heading, pitch, roll },
-        });
+        camera.setView(poseView(pose));
       } finally {
         driving = false;
       }
