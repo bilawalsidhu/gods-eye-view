@@ -34,7 +34,11 @@ import {
   detectionNeedsFollowUpFrame,
   renderEntryIsAnimating,
 } from './detectionRenderDemand.js';
-import { clearSpotlight, setSpotlight } from './spotlight.js';
+import {
+  SPOTLIGHT_MATCH_COLOR_CSS,
+  clearSpotlight,
+  setSpotlight,
+} from './spotlight.js';
 import {
   destroyDetection,
   getDetectionDiagnostics,
@@ -7474,6 +7478,61 @@ test('spotlight isolate/exclude skips hidden contacts on BOTH solve and non-solv
         `frame ${f}: hidden flights must not emit brackets (boxCount=${diag.boxCount})`,
       );
     }
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+test('spotlight pip glyph keeps electric-mint color across BOTH solve and non-solve frames (no 10 Hz strobe)', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const flights = [
+      {
+        id: 'DAL100',
+        sourceId: 'dal-100',
+        type: 'AIR',
+        tracked: false,
+        pipLod: true,
+        position: worldAtScreen(640, 360),
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    setMode('BALANCED');
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      label: 'Delta flights',
+      predicate: (_layerId, obj) => String(obj?.id || '').startsWith('DAL'),
+    });
+
+    let sawSolve = false;
+    let sawNonSolve = false;
+    for (let f = 0; f < 12; f++) {
+      env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+      env.advance(16);
+      env.postRender.raise();
+      const diag = getDetectionDiagnostics();
+      if (diag.didSolve) sawSolve = true;
+      else sawNonSolve = true;
+      const strokes = env.ctx.calls
+        .filter((call) => call[0] === 'stroke')
+        .map((call) => call[2]);
+      assert.ok(
+        strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+        `frame ${f} (didSolve=${diag.didSolve}): spotlight pip glyph must stroke in ${SPOTLIGHT_MATCH_COLOR_CSS} on both solve and non-solve frames (got ${JSON.stringify(strokes)})`,
+      );
+    }
+    assert.ok(
+      sawSolve && sawNonSolve,
+      'test must exercise both solve and non-solve frames',
+    );
   } finally {
     clearSpotlight();
     env.cleanup();

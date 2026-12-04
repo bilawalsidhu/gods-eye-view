@@ -55,7 +55,6 @@ import {
   hasLayerSpotlight,
   isSpotlightActive,
   isSpotlightHidden,
-  isSpotlightHighlighted,
   isSpotlightMatch,
   layerMatchesSpotlightTarget,
   subscribeSpotlight,
@@ -4642,6 +4641,13 @@ function _drawOverlay(frame) {
     if (alpha <= 0.01) return false;
     const paths =
       obj.type === 'SAT' || matched ? ambientOrbitalPaths : ambientPaths;
+    const glyphColor =
+      matched &&
+      !_isTracked(obj) &&
+      obj.tier !== 'emergency' &&
+      getSpotlightMode() === 'spotlight'
+        ? SPOTLIGHT_MATCH_COLOR_CSS
+        : color;
     if (
       groupBrackets &&
       bracketAlphaBand(alpha, AMBIENT_BRACKET_ALPHA_STEPS) > 0
@@ -4659,7 +4665,7 @@ function _drawOverlay(frame) {
         cell,
         layerId,
         sourceId,
-        color,
+        glyphColor,
         alpha,
         sx,
         sy,
@@ -4669,7 +4675,7 @@ function _drawOverlay(frame) {
         paths === ambientOrbitalPaths,
       );
     } else if (
-      !appendBandedBracket(paths, color, alpha, sx, sy, hw, hh, shape)
+      !appendBandedBracket(paths, glyphColor, alpha, sx, sy, hw, hh, shape)
     ) {
       bracketOpacityCounts.hidden++;
       return false;
@@ -5013,12 +5019,6 @@ function _drawOverlay(frame) {
         continue;
       }
 
-      const glyphColor =
-        !isTracked &&
-        obj.tier !== 'emergency' &&
-        isSpotlightHighlighted(layerId, sourceId, obj)
-          ? SPOTLIGHT_MATCH_COLOR_CSS
-          : color;
       const glyphPainted =
         allGlyphs &&
         recordGlyph(
@@ -5026,7 +5026,7 @@ function _drawOverlay(frame) {
           state,
           layerId,
           sourceId,
-          glyphColor,
+          color,
           bracketShape,
           sx,
           sy,
