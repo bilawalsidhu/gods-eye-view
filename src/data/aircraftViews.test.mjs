@@ -5,6 +5,7 @@ import {
   AIRCRAFT_VIEW_EDGE_SHRINK,
   AIRCRAFT_VIEW_FILL,
   VEHICLE_SPRITE_FILL,
+  aircraftViewFrame,
   aircraftViewQuadDiameterM,
   aircraftViewRef,
   registerAircraftViews,
@@ -79,6 +80,21 @@ test('a helicopter draws the block of its rotor frame, the still frame by defaul
     ROTOR_STILL_FRAME * AIRCRAFT_VIEWS.frames;
   for (const frame of [undefined, -1, 3, 1.5, NaN])
     assert.equal(aircraftViewRef('helicopter', frame).first, still, `${frame}`);
+});
+
+test("every rotor frame of a helicopter's view is framed by the helicopter's own model", () => {
+  // Each frame's box is sized from the model this names, so a frame named by
+  // another subject (or none) made the box change shape as the rotor turned.
+  const still = aircraftViewFrame(aircraftViewRef('helicopter'));
+  assert.equal(still.name, 'generic_heli');
+  for (let frame = 0; frame < ROTOR_FRAMES; frame++)
+    assert.deepEqual(
+      aircraftViewFrame(aircraftViewRef('helicopter', frame)),
+      still,
+      `rotor frame ${frame}`,
+    );
+  // The subject after the helicopter's frames keeps its own.
+  assert.equal(aircraftViewFrame(aircraftViewRef('vehicle'))?.name, 'car');
 });
 
 test('the TR-3B, ground stations and unknown kinds have no views', () => {

@@ -170,10 +170,21 @@ const framedModels = SUBJECTS.map((key) => {
   };
 });
 
+// The framed model of each block of the sheet: a subject with frames (a
+// helicopter's rotor) has a block per frame, one after another, every one of
+// them its own model's.
+const blockModels = [];
+SUBJECTS.forEach((key, index) => {
+  const subject = manifest.subjects[key];
+  const block = subject.first / FRAMES;
+  for (let frame = 0; frame < spriteFrameCount(subject); frame++)
+    blockModels[block + frame] = framedModels[index];
+});
+
 /** The baked model and world diameter of a view sprite before instance scaling. */
 export function aircraftViewFrame(image) {
   return image?.views === AIRCRAFT_VIEWS.id
-    ? framedModels[image.first / FRAMES]
+    ? blockModels[image.first / FRAMES]
     : undefined;
 }
 

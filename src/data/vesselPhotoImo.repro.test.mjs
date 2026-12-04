@@ -8,36 +8,38 @@ import { createIngestion } from '../layers/vessels/ingestion.js';
 import { normalizeVessel } from '../layers/vessels/records.js';
 import { createPhotos } from '../layers/vessels/photos.js';
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('a selected feed vessel sends its IMO number to the Wikidata lookup', async () => {
   const queries = [];
   const fetchImpl = async (url) => {
-    const u = String(url);
-    if (u.includes('openvesselphotos'))
-      return new Response('', { status: 404 });
-    if (u.startsWith('https://query.wikidata.org/')) {
-      const query = decodeURIComponent(u);
-      queries.push(query);
-      const bindings = query.includes('wdt:P458 "9241061"')
-        ? [
-            {
-              ship: { value: 'http://www.wikidata.org/entity/Q1' },
-              by: { value: 'imo' },
-              image: {
-                value:
-                  'https://commons.wikimedia.org/wiki/Special:FilePath/Ship.jpg',
+    const request = new URL(url);
+    if (request.hostname === 'www.wikidata.org') {
+      const params = request.searchParams;
+      if (params.get('action') === 'wbgetentities')
+        return Response.json({
+          entities: {
+            Q1: {
+              claims: {
+                P18: [{ mainsnak: { datavalue: { value: 'Ship.jpg' } } }],
               },
             },
-          ]
-        : [];
-      return Response.json({ results: { bindings } });
-    }
-    if (u.startsWith('https://commons.wikimedia.org/w/api.php'))
+          },
+        });
+      const query = params.get('srsearch');
+      queries.push(query);
       return Response.json({
         query: {
-          pages: {
-            1: {
+          search:
+            query === 'haswbstatement:P458=9241061' ? [{ title: 'Q1' }] : [],
+        },
+      });
+    }
+    if (request.hostname === 'commons.wikimedia.org')
+      return Response.json({
+        query: {
+          pages: [
+            {
               title: 'File:Ship.jpg',
               imageinfo: [
                 {
@@ -47,7 +49,6 @@ test('a selected feed vessel sends its IMO number to the Wikidata lookup', async
                   thumbheight: 600,
                   descriptionurl:
                     'https://commons.wikimedia.org/wiki/File:Ship.jpg',
-                  url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Ship.jpg',
                   extmetadata: {
                     Artist: { value: 'A. Photographer' },
                     LicenseShortName: { value: 'CC BY-SA 4.0' },
@@ -55,10 +56,10 @@ test('a selected feed vessel sends its IMO number to the Wikidata lookup', async
                 },
               ],
             },
-          },
+          ],
         },
       });
-    throw new Error('unexpected ' + u);
+    throw new Error('unexpected ' + url);
   };
   const source = createVesselSource({ fetchImpl });
   const snapshot = vesselSnapshot({
@@ -72,11 +73,6 @@ test('a selected feed vessel sends its IMO number to the Wikidata lookup', async
   const photos = createPhotos({ vesselState: { _source: source } });
   photos.requestVesselPhoto(record);
   await settle();
-  assert.equal(queries.length, 1);
-  assert.match(
-    queries[0],
-    /wdt:P458 "9241061"/,
-    'IMO reaches the Wikidata query',
-  );
+  assert.deepEqual(queries, ['haswbstatement:P458=9241061']);
   assert.ok(photos.vesselPhoto(record), 'the Commons photo reaches the card');
 });
