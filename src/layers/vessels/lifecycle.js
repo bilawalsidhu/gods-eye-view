@@ -202,6 +202,8 @@ export function createLifecycle({ vesselState, services, parts: components }) {
           components.ingestion.refreshIfMoved(activeViewer);
           components.rendering.updateVisibility(true);
         });
+      // Vessels are drawn on the surface the globe shows: at 0 on a flat one.
+      components.tracking.watchSurface(activeViewer);
       if (!vesselState._spotlightUnsub) {
         vesselState._spotlightUnsub = subscribeSpotlight(() => {
           if (state.feed.enabled) components.rendering.updateVisibility(true);
@@ -214,6 +216,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     disable() {
       vesselState.timeline?.stop();
       removeViewListener();
+      components.tracking.unwatchSurface();
       if (vesselState._spotlightUnsub) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
@@ -245,6 +248,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     destroy(viewer) {
       vesselState.timeline?.stop();
       removeViewListener();
+      components.tracking.unwatchSurface();
       if (vesselState._spotlightUnsub) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
