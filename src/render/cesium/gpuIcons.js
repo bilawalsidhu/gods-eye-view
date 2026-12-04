@@ -525,6 +525,9 @@ export function createGpuIcons({
     const written = new Map();
     // What each row's look was last written from, by id.
     const looks = new Map();
+    // The items `check` just found drawing their row's look, by id, until the
+    // write that follows it: that write need not compare them again.
+    const confirmed = new Map();
     // The ids of the last columns, while no other write came after them.
     let columnIds = null;
     // Written in full on the first write.
@@ -600,7 +603,11 @@ export function createGpuIcons({
       // A row whose look is as written (a seek replanning every vessel, a
       // fleet moving on) writes only where it is, how it moves, whether it
       // shows and its focus; `look` writes it all.
-      if (!added && !look && sameLook(looks.get(item.id), item)) {
+      const same =
+        !added &&
+        !look &&
+        (confirmed.get(item.id) === item || sameLook(looks.get(item.id), item));
+      if (same) {
         set.setFocus(row, item.focus ?? 1);
         writeShown(row, item);
         writeSegment(row, item, false, motion);
@@ -874,6 +881,7 @@ export function createGpuIcons({
     /** Bring the rows in line with every item. */
     function sync() {
       fresh = false;
+      confirmed.clear();
       columnIds = null;
       // Every row is written anew.
       movingUntil = -Infinity;
@@ -895,12 +903,23 @@ export function createGpuIcons({
       set,
       sync,
       /** Whether an item would write the look its row was written with. */
-      drawsLook: (item) => sameLook(looks.get(item.id), item),
+      drawsLook(item) {
+        if (sameLook(looks.get(item.id), item)) {
+          confirmed.set(item.id, item);
+          return true;
+        }
+        confirmed.delete(item.id);
+        return false;
+      },
       /** Rows for these items, already in the record's. */
       write(items) {
-        if (fresh) return sync();
-        columnIds = null;
-        for (const item of items) writeRow(record.items.get(item.id) ?? item);
+        try {
+          if (fresh) return sync();
+          columnIds = null;
+          for (const item of items) writeRow(record.items.get(item.id) ?? item);
+        } finally {
+          confirmed.clear();
+        }
       },
       /** Rows of items gone from the record's. */
       drop(ids) {
@@ -919,6 +938,7 @@ export function createGpuIcons({
        * not in `ids` removed.
        */
       columns(columns) {
+        confirmed.clear();
         if (fresh) sync();
         const ids = columns.ids.map(String);
         const n = ids.length;

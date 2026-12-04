@@ -57,6 +57,12 @@ const COCKPIT_DOT_PX = 16;
 const _horizonScratch = new Vec3();
 /** A contact icon's size before its scale, CSS px. */
 const FLEET_ICON_SIZE_PX = 20;
+/**
+ * A contact icon's size, and the pick proxy of one drawn from views: frozen
+ * values every item shares, so a row's look is seen as written at a glance.
+ */
+const FLEET_ICON_SIZE = Object.freeze([FLEET_ICON_SIZE_PX, FLEET_ICON_SIZE_PX]);
+const FLEET_PICK_PROXY = Object.freeze({ size: FLEET_ICON_SIZE });
 /** Fleet glyphs' scale by camera distance: 3× close in, 0.5× at globe range. */
 const NORMAL_SCALE_BY_DISTANCE = Object.freeze({
   near: 1000,
@@ -1301,7 +1307,6 @@ export function createAircraftIcons({
   ) {
     const rendering = parts.rendering;
     const kind = rendering._iconKind(icao24, info?.klass);
-    const size = [FLEET_ICON_SIZE_PX, FLEET_ICON_SIZE_PX];
     const view = views ? aircraftViewRef(kind, frame) : null;
     const trueSizeM = trueSize
       ? aircraftViewQuadDiameterM(kind, rendering._modelSpec?.(info), {
@@ -1312,9 +1317,12 @@ export function createAircraftIcons({
       image: view ?? aircraftIcon(kind, FLEET_ICON_PX, frame),
       imageLod: view
         ? undefined
-        : { near: aircraftIcon(kind, TRACKED_ICON_PX, frame), switchPx },
-      pickProxy: view ? { size } : undefined,
-      size,
+        : Object.freeze({
+            near: aircraftIcon(kind, TRACKED_ICON_PX, frame),
+            switchPx,
+          }),
+      pickProxy: view ? FLEET_PICK_PROXY : undefined,
+      size: FLEET_ICON_SIZE,
       scale: rendering._fleetBillboardScale(icao24),
       scaleByDistance: trueSize
         ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)

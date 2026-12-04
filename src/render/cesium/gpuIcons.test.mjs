@@ -1572,3 +1572,36 @@ test('a typed-array look changed in place is written', () => {
   set.upsert([{ ...item, color: new Float32Array(color) }]);
   assert.equal(tints.length, 1, 'the same values are the same look');
 });
+
+test('a look found as written by a refused write is compared again when next written', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:refused-then-changed' });
+  const item = icon('a', {
+    motion: { kind: 'hold', courseDeg: 0 },
+    pixelOffset: { x: 0, y: 0 },
+  });
+  set.set([item]);
+  const { set: rowsOf } = rows(part, 'gpu:refused-then-changed');
+  const offsets = [];
+  rowsOf.setOffset = new Proxy(rowsOf.setOffset, {
+    apply: (fn, self, args) => (
+      offsets.push(args.slice(1)),
+      fn.apply(self, args)
+    ),
+  });
+  // Its look is as written, but the write is refused for another item.
+  assert.throws(() =>
+    set.upsert([
+      item,
+      icon('b', {
+        motion: { kind: 'hold', courseDeg: 0 },
+        pixelOffset: { x: 1, y: 2 },
+        offsetScalesByDistance: true,
+      }),
+    ]),
+  );
+  assert.deepEqual(offsets, [], 'nothing written');
+  item.pixelOffset.y = 6;
+  set.upsert([item]);
+  assert.deepEqual(offsets, [[0, 6]], 'the look changed since is written');
+});
