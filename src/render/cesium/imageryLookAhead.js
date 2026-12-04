@@ -25,6 +25,7 @@
  * the globe hidden (Google 3D tiles drawn instead).
  */
 import * as Cesium from 'cesium';
+import { OSM_TILES } from '../../maps/attribution.js';
 import {
   ORBITAL_EARTH_RADIUS_M,
   ORBITAL_PREFETCH_INTERVAL_MS,
@@ -57,12 +58,30 @@ const MOTION_SAMPLE_MS = 250;
 /** A motion measured longer ago than this is no longer trusted, ms. */
 const MOTION_MAX_AGE_MS = 2 * ORBITAL_PREFETCH_INTERVAL_MS;
 
+const OSM_HOST = new URL(OSM_TILES).hostname;
+
 const toRadians = (deg) => (deg * Math.PI) / 180;
 const toDegrees = (rad) => (rad * 180) / Math.PI;
 
 /**
+ * Whether `provider`'s server lets tiles be asked for ahead of the view. The
+ * public OpenStreetMap tile server's usage policy allows only tiles being
+ * viewed.
+ */
+function preloadAllowed(provider) {
+  let host;
+  try {
+    host = new URL(provider.url).hostname;
+  } catch {
+    return true;
+  }
+  return host !== OSM_HOST && !host.endsWith(`.${OSM_HOST}`);
+}
+
+/**
  * The provider of the lowest shown imagery layer, the base map the globe
- * drapes, when it can be asked for a tile; else null.
+ * drapes, when it can be asked for a tile and permits loading ahead; else
+ * null.
  */
 function baseImageryProvider(viewer) {
   const layers = viewer.imageryLayers ?? viewer.scene?.imageryLayers;
@@ -73,7 +92,8 @@ function baseImageryProvider(viewer) {
     const provider = layer.imageryProvider;
     if (
       typeof provider?.requestImage === 'function' &&
-      typeof provider.tilingScheme?.positionToTileXY === 'function'
+      typeof provider.tilingScheme?.positionToTileXY === 'function' &&
+      preloadAllowed(provider)
     )
       return provider;
     return null;

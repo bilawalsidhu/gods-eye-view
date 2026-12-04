@@ -535,6 +535,7 @@
       "src/geo/vector.js",
       "src/geoDistance.js",
       "src/globeInView.js",
+      "src/maps/attribution.js",
       "src/render/cesium/applicationViewer.js",
       "src/render/cesium/imageryLookAhead.js",
       "src/render/cesium/starrySky.js",
