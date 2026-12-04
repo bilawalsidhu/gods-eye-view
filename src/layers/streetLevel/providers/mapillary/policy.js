@@ -98,3 +98,8 @@ export const NEAREST_TIMEOUT_MS = 12_000;
  */
 export const NEAREST_IMAGE_FIELDS =
   'id,captured_at,geometry,computed_geometry,is_pano,sequence';
+
+/** The overview answer read at most (bytes): 20,000 cells with their points are under 1 MB. */
+export const OVERVIEW_MAX_BYTES = 4 * 1024 * 1024;
+/** Cells an overview may carry: the server's own cap (server/providers/mapillary/overview.js OVERVIEW_MAX_CELLS). */
+export const OVERVIEW_MAX_CELLS = 20_000;

@@ -49,6 +49,7 @@ function createProviderState(context) {
     sequence: {
       selectedId: null,
       images: [],
+      ground: null,
       set: null,
       loading: false,
       /** Why the selected sequence's images could not load, until it goes. */
@@ -180,6 +181,9 @@ export function createMapillaryProvider({ source, photoViewer = null }) {
           parts.coverage.rebuild();
           parts.sequences.rerender();
         },
+
+        /** World coverage cells, or `{configured: false}` without a server token. */
+        overview: ({ signal } = {}) => source.getOverview({ signal }),
 
         coverageStats: () => parts.coverage.stats(),
         coverageNear: (point, radiusKm, rect, clip) =>

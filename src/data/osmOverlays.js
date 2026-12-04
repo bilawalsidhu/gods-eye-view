@@ -1,4 +1,5 @@
 import { NO_IMAGERY_HOST } from '../maps/imageryHost.js';
+import { msg } from '../i18n/marker.js';
 // The application's renderer gives the globe port; a viewer with no
 // renderer bound gets one from the factory its Cesium side loads.
 import { findGlobe } from '../render/rendererOf.js';
@@ -26,7 +27,11 @@ import { findGlobe } from '../render/rendererOf.js';
  * @module data/osmOverlays
  */
 
-/** @type {ReadonlyArray<{id:string,name:string,icon:string,source:string,urlTemplate:string,credit:string,maximumLevel:number}>} */
+/**
+ * `what` says what the overlay draws and `zoomHint` where to look for it,
+ * for Inspect (message keys).
+ * @type {ReadonlyArray<{id:string,name:string,icon:string,source:string,urlTemplate:string,credit:string,maximumLevel:number,what:string,zoomHint:string}>}
+ */
 export const OSM_OVERLAYS = Object.freeze([
   Object.freeze({
     id: 'sea-marks',
@@ -38,6 +43,8 @@ export const OSM_OVERLAYS = Object.freeze([
     credit:
       'Sea marks © OpenSeaMap contributors (CC BY-SA 2.0) · Data © OpenStreetMap contributors (ODbL)',
     maximumLevel: 18,
+    what: msg('Buoys, beacons, lights and harbour marks'),
+    zoomHint: msg('Along coasts · zoom in to see them'),
   }),
   Object.freeze({
     id: 'ski-pistes',
@@ -49,8 +56,13 @@ export const OSM_OVERLAYS = Object.freeze([
     credit:
       'Ski pistes © www.opensnowmap.org (CC BY-SA) · Data © OpenStreetMap contributors (ODbL)',
     maximumLevel: 18,
+    what: msg('Downhill and cross-country runs, lifts'),
+    zoomHint: msg('On ski slopes · zoom in to see them'),
   }),
 ]);
+
+/** Above this height an overlay's marks do not draw: its zoom hint shows. */
+const ZOOM_HINT_ABOVE_M = 60_000;
 
 /** Why an enabled overlay is showing nothing, or null. */
 export function osmOverlayHiddenReason(enabled, hostKind) {
@@ -111,6 +123,9 @@ export function createOsmOverlayLayer(overlay, { globeOf = findGlobe } = {}) {
     name: overlay.name,
     icon: overlay.icon,
     source: overlay.source,
+    what: overlay.what,
+    zoomHint: overlay.zoomHint,
+    zoomHintAboveM: ZOOM_HINT_ABOVE_M,
     updateInterval: 0,
     init(nextViewer) {
       viewer = nextViewer;

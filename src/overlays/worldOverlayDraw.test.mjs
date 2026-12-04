@@ -8,12 +8,14 @@ import {
   distanceFade,
   distanceScale,
   destroyWorldOverlayDraw,
+  getWorldOverlayDrawTheme,
   installWorldOverlayFontInvalidation,
   measureOverlayEntry,
   measureWorldOverlayText,
   paintCard,
   paintDetectionCallout,
   paintLabel,
+  paintNativeCard,
   paintSelected,
   paintTacticalCard,
   paintThumbnail,
@@ -23,6 +25,7 @@ import {
   tacticalCardRevealAlpha,
   placementVariants,
   roundedRectPath,
+  setWorldOverlayDrawTheme,
 } from './worldOverlayDraw.js';
 import {
   createCctvThumbnailOverlayEntry,
@@ -32,6 +35,8 @@ import { normalizeOverlayEntry } from './worldOverlay.js';
 import {
   CARD_PLATE_ALPHA,
   DETECTION_THEME_MAP,
+  NATIVE_CARD_STYLE,
+  NATIVE_CARD_THEME_PLATES,
   SKY_PLATE_SCALE,
   WORLD_OVERLAY_STYLE,
 } from './worldOverlayTokens.js';
@@ -96,7 +101,7 @@ function mockContext() {
       calls.push(['closePath']);
     },
     fill() {
-      calls.push(['fill']);
+      calls.push(['fill', this.fillStyle]);
     },
     stroke() {
       calls.push(['stroke']);
@@ -180,16 +185,99 @@ test('an ambient detection callout paints its backing plate under its text', () 
     firstText > firstFill,
     'the plate must be painted before the callsign',
   );
-  // Plate geometry: a rounded rect covering the whole measured label box.
+  // Plate geometry: a compact Glass Shelf strip covering the measured label box.
   assert.deepEqual(
     ctx.calls.find(([name]) => name === 'roundRect'),
-    ['roundRect', 20, 30, 80, 18, 3],
+    ['roundRect', 20, 30, 80, 18, 2],
   );
   assert.ok(
     ctx.calls.some(([name, text]) => name === 'fillText' && text === 'JA23NF'),
   );
   assert.ok(
     ctx.calls.some(([name, text]) => name === 'fillText' && text === 'FL017'),
+  );
+});
+
+test('zoom-adaptive Glass Shelf stays borderless at wide view and adds Cockpit Glass hairline close-in', () => {
+  const wideCtx = mockContext();
+  const base = {
+    x: 20,
+    y: 30,
+    w: 80,
+    h: 15,
+    primaryX: 25,
+    microX: 66,
+    baseline: 40.5,
+    leadFromX: 60,
+    leadFromY: 53,
+    leadToX: 60,
+    leadToY: 45,
+    side: 'TOP',
+    plate: 'rgba(2, 18, 26, 0.52)',
+    accent: '#22e0ff',
+    label: 'rgba(200, 250, 255, 0.97)',
+    primary: 'DAL42',
+    micro: 'FL180',
+    font: '600 10px mono',
+    microFont: '500 9px mono',
+  };
+  paintDetectionCallout(wideCtx, { ...base, glassWeight: 0 }, 1);
+  assert.equal(
+    wideCtx.calls.some(
+      ([name, val]) => name === 'strokeStyle' && val === '#e8f4ff',
+    ),
+    false,
+    'wide/regional AR Shelf must stay borderless',
+  );
+
+  const closeCtx = mockContext();
+  paintDetectionCallout(closeCtx, { ...base, glassWeight: 1 }, 1);
+  assert.equal(
+    closeCtx.calls.some(
+      ([name, val]) => name === 'strokeStyle' && val === '#e8f4ff',
+    ),
+    true,
+    'close-in Cockpit Glass adds subtle perimeter glass hairline',
+  );
+});
+
+test('promoted emphasis callout fills solid tier ink on the exact same silhouette', () => {
+  const ctx = mockContext();
+  paintDetectionCallout(
+    ctx,
+    {
+      x: 20,
+      y: 30,
+      w: 80,
+      h: 15,
+      primaryX: 25,
+      microX: 66,
+      baseline: 40.5,
+      leadFromX: 10,
+      leadFromY: 50,
+      leadToX: 20,
+      leadToY: 45,
+      plate: 'rgba(2, 18, 26, 0.52)',
+      accent: '#ff4d4d',
+      label: '#fff',
+      primary: 'SQUAWK',
+      micro: '7700',
+      font: '600 10px mono',
+      microFont: '500 9px mono',
+      emphasis: true,
+    },
+    1,
+  );
+
+  assert.deepEqual(
+    ctx.calls.find(([name]) => name === 'roundRect'),
+    ['roundRect', 20, 30, 80, 15, 2],
+  );
+  assert.ok(
+    ctx.calls.some(([name, fill]) => name === 'fill' && fill === '#ff4d4d'),
+  );
+  assert.ok(
+    ctx.calls.some(([name, text]) => name === 'fillText' && text === 'SQUAWK'),
   );
 });
 
@@ -621,7 +709,7 @@ test('fixed-width photo thumbnails truncate the title and creator inside the 96p
   }
 });
 
-test('tracked painter preserves centered multi-line readout metrics', () => {
+test('tracked painter routes through unified native card layout and chrome', () => {
   const ctx = mockContext();
   const entry = {
     variant: 'tracked',
@@ -630,9 +718,14 @@ test('tracked painter preserves centered multi-line readout metrics', () => {
     accent: '#39d0ff',
   };
   entry._overlayLayout = measureOverlayEntry(ctx, entry, {});
-  assert.equal(entry._overlayLayout.padX, 13);
-  assert.equal(entry._overlayLayout.padY, 9);
-  assert.equal(entry._overlayLayout.lineH, 17);
+  assert.equal(entry._overlayLayout.padX, NATIVE_CARD_STYLE.padX);
+  assert.equal(entry._overlayLayout.padY, NATIVE_CARD_STYLE.padY);
+  assert.equal(entry._overlayLayout.lineH, NATIVE_CARD_STYLE.lineHeight);
+  assert.equal(entry._overlayLayout.dividerH, NATIVE_CARD_STYLE.dividerHeight);
+  assert.ok(
+    entry._overlayLayout.w >= NATIVE_CARD_STYLE.minWidth &&
+      entry._overlayLayout.w <= NATIVE_CARD_STYLE.maxWidth,
+  );
   const placement = placementVariants({
     anchorX: 200,
     anchorY: 180,
@@ -649,7 +742,7 @@ test('tracked painter preserves centered multi-line readout metrics', () => {
   );
 });
 
-test('shared tactical painter preserves FIRMS card metrics and top-rule treatment', () => {
+test('selected tactical painter routes through unified native card shelf + tick chrome', () => {
   const ctx = mockContext();
   const entry = {
     variant: 'selected',
@@ -667,7 +760,12 @@ test('shared tactical painter preserves FIRMS card metrics and top-rule treatmen
       titleH: entry._overlayLayout.titleH,
       lineH: entry._overlayLayout.lineH,
     },
-    { padX: 12, padY: 8, titleH: 14, lineH: 15 },
+    {
+      padX: NATIVE_CARD_STYLE.padX,
+      padY: NATIVE_CARD_STYLE.padY,
+      titleH: NATIVE_CARD_STYLE.titleHeight,
+      lineH: NATIVE_CARD_STYLE.lineHeight,
+    },
   );
   const placement = placementVariants({
     anchorX: 200,
@@ -677,20 +775,22 @@ test('shared tactical painter preserves FIRMS card metrics and top-rule treatmen
     viewportWidth: 500,
     viewportHeight: 300,
     gap: 20,
-    leaderOffset: 14,
+    leaderOffset: 10,
     verticalOnly: true,
   })[0];
   assert.equal(paintTacticalCard(ctx, entry, placement, 0.5), placement.rect);
+  // Half-pixel snapped cardinal tick starts at (200.5, 150.5) and meets the target-facing shelf.
   assert.deepEqual(
     ctx.calls.find(([name]) => name === 'moveTo'),
-    ['moveTo', 200, 146],
+    ['moveTo', 200.5, 150.5],
   );
-  assert.equal(
-    ctx.calls.filter(([name]) => name === 'stroke').length,
-    2,
-    'leader + selected border',
+  // 1 whisper border stroke + 2 strokes (casing + accent) sharing ONE shelf+tick beginPath + 1 divider stroke.
+  assert.equal(ctx.calls.filter(([name]) => name === 'stroke').length, 4);
+  // Header parses 'FIRE · 1520 MW' into primary ('FIRE') + inline micro ('1520 MW') + 2 detail rows.
+  assert.deepEqual(
+    ctx.calls.filter(([name]) => name === 'fillText').map(([, text]) => text),
+    ['FIRE', '1520 MW', 'high conf · 2h ago', '61.9°N 122.9°W'],
   );
-  assert.equal(ctx.calls.filter(([name]) => name === 'fillText').length, 3);
   assert.equal(ctx.calls.at(-1)[0], 'restore');
 });
 
@@ -733,7 +833,7 @@ test('selected elbow leader reveals from the glyph before its card fades in', ()
   paintTacticalCard(ctx, entry, placement, 1);
   assert.deepEqual(
     ctx.calls.find(([name]) => name === 'moveTo'),
-    ['moveTo', 210, 180],
+    ['moveTo', 210.5, 180.5],
   );
   const lines = ctx.calls.filter(([name]) => name === 'lineTo');
   assert.ok(
@@ -742,8 +842,7 @@ test('selected elbow leader reveals from the glyph before its card fades in', ()
   );
   assert.ok(
     ctx.calls.some(
-      ([name, value]) =>
-        name === 'strokeStyle' && value === 'rgba(255, 100, 116, 0.95)',
+      ([name, value]) => name === 'strokeStyle' && value === '#ff6474',
     ),
   );
 });
@@ -895,4 +994,202 @@ test('the sky plate scale is a whisper, not a second plate', () => {
     lightest * SKY_PLATE_SCALE < 0.12,
     'the feathered plate must read as bare text',
   );
+});
+
+test('paintNativeCard adapts plate to active theme, renders single-path shelf+tick, and formats chips and key:value rows', () => {
+  try {
+    setWorldOverlayDrawTheme('flir');
+    assert.equal(getWorldOverlayDrawTheme(), 'flir');
+    const ctx = mockContext();
+    const fillStyles = [];
+    Object.defineProperty(ctx, 'fillStyle', {
+      configurable: true,
+      get() {
+        return fillStyles.at(-1) ?? '';
+      },
+      set(value) {
+        fillStyles.push(value);
+      },
+    });
+    const entry = {
+      variant: 'selected',
+      selected: true,
+      title: 'UAL123 · FL350 · 451 kts',
+      status: 'EMERGENCY',
+      emphasis: true,
+      details: ['Route: SFO → JFK', 'United · B738'],
+      accent: '#FF4444',
+    };
+    entry._overlayLayout = measureOverlayEntry(ctx, entry, {});
+    assert.ok(entry._overlayLayout.w >= NATIVE_CARD_STYLE.minWidth);
+    assert.ok(entry._overlayLayout.w <= NATIVE_CARD_STYLE.maxWidth);
+    const placement = placementVariants({
+      anchorX: 240,
+      anchorY: 180,
+      width: entry._overlayLayout.w,
+      height: entry._overlayLayout.h,
+      viewportWidth: 600,
+      viewportHeight: 400,
+      gapY: 22,
+      leaderOffsetY: 12,
+      preferred: 'above',
+    })[0];
+
+    paintNativeCard(ctx, entry, placement, 1, 1, 1, 1, 1);
+
+    // 1. Plate uses the active theme's 0.84 calloutPlate hue (thermal/flir).
+    assert.equal(fillStyles[0], NATIVE_CARD_THEME_PLATES.thermal);
+    // 2. Whisper border uses #e8f4ff @ 0.85px.
+    assert.ok(
+      ctx.calls.some(
+        ([name, value]) =>
+          name === 'strokeStyle' && value === NATIVE_CARD_STYLE.borderColor,
+      ),
+    );
+    // 3. Shelf + cardinal tick reuses ONE beginPath() for both casing and accent strokes.
+    const ops = ctx.calls.map(([name]) => name);
+    let sharedDoubleStrokeFound = false;
+    for (let i = 0; i < ops.length; i++) {
+      if (ops[i] !== 'beginPath') continue;
+      let strokesInPath = 0;
+      for (let j = i + 1; j < ops.length && ops[j] !== 'beginPath'; j++) {
+        if (ops[j] === 'stroke') strokesInPath++;
+      }
+      if (strokesInPath === 2) sharedDoubleStrokeFound = true;
+    }
+    assert.equal(
+      sharedDoubleStrokeFound,
+      true,
+      'shelf+tick casing and accent must reuse one beginPath()',
+    );
+    // 4. Inverse-video EMERGENCY chip, primary + micro, and muted key + value row.
+    const texts = ctx.calls
+      .filter(([name]) => name === 'fillText')
+      .map(([, text]) => text);
+    assert.ok(texts.includes('EMERGENCY'), 'renders inverse-video status chip');
+    assert.ok(texts.includes('UAL123'), 'renders primary header text');
+    assert.ok(
+      texts.includes('FL350 · 451 kts'),
+      'renders inline micro readout',
+    );
+    assert.ok(
+      texts.includes('Route:'),
+      'splits key: value label for muted styling',
+    );
+    assert.ok(
+      fillStyles.includes(NATIVE_CARD_STYLE.mutedColor),
+      'uses muted detail color for key prefix',
+    );
+  } finally {
+    setWorldOverlayDrawTheme('normal');
+  }
+});
+
+test('paintNativeCard clamps oversized titles to maxWidth 236 and draws target-facing shelf on all four sides', () => {
+  const ctx = mockContext();
+  const entry = {
+    variant: 'selected',
+    selected: true,
+    title: 'SUPER_LONG_SYNTHETIC_VESSEL_IDENTIFIER_EXCEEDING_MAX_CARD_WIDTH',
+    details: ['Cargo · 14.2 kt · 090°'],
+    accent: '#38f2ff',
+  };
+  const layout = measureOverlayEntry(ctx, entry, {});
+  assert.equal(layout.w, NATIVE_CARD_STYLE.maxWidth);
+
+  for (const corner of ['above', 'below', 'left', 'right']) {
+    const sideCtx = mockContext();
+    const placement = placementVariants({
+      anchorX: 300,
+      anchorY: 220,
+      width: layout.w,
+      height: layout.h,
+      viewportWidth: 800,
+      viewportHeight: 600,
+      gapX: 24,
+      gapY: 20,
+      leaderOffsetX: 14,
+      leaderOffsetY: 10,
+      preferred: corner,
+    })[0];
+    assert.equal(placement.corner, corner);
+    paintSelected(sideCtx, entry, placement, 1);
+    const { x, y, w, h } = placement.rect;
+    const moves = sideCtx.calls.filter(([name]) => name === 'moveTo');
+    const lines = sideCtx.calls.filter(([name]) => name === 'lineTo');
+    if (corner === 'above') {
+      const sy = Math.floor(y + h) + 0.5;
+      assert.ok(moves.some(([, , my]) => my === sy));
+      assert.ok(lines.some(([, , ly]) => ly === sy));
+    } else if (corner === 'below') {
+      const sy = Math.floor(y) + 0.5;
+      assert.ok(moves.some(([, , my]) => my === sy));
+      assert.ok(lines.some(([, , ly]) => ly === sy));
+    } else if (corner === 'right') {
+      const sx = Math.floor(x) + 0.5;
+      assert.ok(moves.some(([, mx]) => mx === sx));
+      assert.ok(lines.some(([, lx]) => lx === sx));
+    } else {
+      const sx = Math.floor(x + w) + 0.5;
+      assert.ok(moves.some(([, mx]) => mx === sx));
+      assert.ok(lines.some(([, lx]) => lx === sx));
+    }
+  }
+});
+
+test('paintDetectionCallout snaps fractional coordinates consistently and reuses one beginPath for shelf+tick', () => {
+  const ctx = mockContext();
+  paintDetectionCallout(
+    ctx,
+    {
+      ...CALLOUT_FIXTURE,
+      side: 'TOP',
+      x: 20.4,
+      y: 30.6,
+      primaryX: 27.4,
+      microX: 70.4,
+      baseline: 42.6,
+      leadFromX: 60.3,
+      leadFromY: 60.2,
+      leadToX: 60.3,
+      leadToY: 48.6,
+    },
+    1,
+  );
+  // Plate snaps to Math.round(20.4)=20, Math.round(30.6)=31; primaryX shifts by dx=-0.4 -> 27, baseline shifts by dy=+0.4 -> 43.
+  const firstText = ctx.calls.find(([name]) => name === 'fillText');
+  assert.equal(firstText[1], 'JA23NF');
+  assert.ok(Math.abs(firstText[2] - 27) < 1e-9);
+  assert.ok(Math.abs(firstText[3] - 43) < 1e-9);
+  // Single beginPath() shared by casing + accent strokes on the shelf+tick.
+  const ops = ctx.calls.map(([name]) => name);
+  let sharedDoubleStrokeFound = false;
+  for (let i = 0; i < ops.length; i++) {
+    if (ops[i] !== 'beginPath') continue;
+    let strokesInPath = 0;
+    for (let j = i + 1; j < ops.length && ops[j] !== 'beginPath'; j++) {
+      if (ops[j] === 'stroke') strokesInPath++;
+    }
+    if (strokesInPath === 2) sharedDoubleStrokeFound = true;
+  }
+  assert.equal(sharedDoubleStrokeFound, true);
+});
+
+test('a card anchored exactly between two pixels stays on one of them', () => {
+  // The tracked satellite held at the centre of a view 2334 x 1015 px, as it
+  // projected in frames a moment apart (measured): the card must not jump.
+  const at = (anchorX, anchorY) =>
+    placementVariants({
+      anchorX,
+      anchorY,
+      width: 121,
+      height: 40,
+      viewportWidth: 2334,
+      viewportHeight: 1015,
+    })[0].rect;
+  const first = at(1166.999999999998, 507.4999999999974);
+  const second = at(1167.0000000000014, 507.5000000000026);
+  assert.deepEqual({ x: second.x, y: second.y }, { x: first.x, y: first.y });
+  // A real move still moves it.
+  assert.equal(at(1167, 508.1).y, first.y + 1);
 });

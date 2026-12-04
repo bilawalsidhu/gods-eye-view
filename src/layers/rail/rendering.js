@@ -20,6 +20,7 @@ import {
 import {
   PLACED_WAKE_MS,
   applyDisplayCourse,
+  drawnVehicle,
   playbackMoving,
   updatePlayback,
 } from '../../data/transitMovement.js';
@@ -44,6 +45,7 @@ import {
   FLOOR_WARM_MAX_DIST_KM,
   MARKER_PIXEL_SIZE,
   RAIL_CATEGORY_COLORS,
+  RAIL_SCALE_BY_DISTANCE,
   UNSELECTED_TRAIN_ALPHA,
   playbackModeFor,
 } from './policy.js';
@@ -257,6 +259,7 @@ export function createRendering({ state, services, parts }) {
       pos: marker.position,
       image: marker.image,
       size: [0, 0],
+      scaleByDistance: RAIL_SCALE_BY_DISTANCE,
       color: marker.color,
       show: false,
       disableDepthTest: Infinity,
@@ -1039,20 +1042,10 @@ export function createRendering({ state, services, parts }) {
 
   /**
    * Wheels rolling at the speed it is drawn moving at (else its reported
-   * one), doors open while it stands at a stop.
+   * one), doors open while it is drawn standing at a stop.
    */
   function vehiclePartState(item, table) {
-    const entry = item.entry;
-    const drawn = entry?.sample?.segmentSpeedMps;
-    const reported = entry?.record?.speedMps;
-    return groundVehiclePartState(table, {
-      speedMps: Number.isFinite(drawn)
-        ? drawn
-        : Number.isFinite(reported)
-          ? reported
-          : null,
-      atStop: entry?.record?.status === 'STOPPED_AT',
-    });
+    return groundVehiclePartState(table, drawnVehicle(item.entry));
   }
 
   /**

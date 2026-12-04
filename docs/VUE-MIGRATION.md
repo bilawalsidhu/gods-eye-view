@@ -477,9 +477,9 @@ slot whenever its view is drawn.
    Order: Scenes (done: `SceneOptions` and `SceneShotList` over the
    `gev-scenes` store; the panel's buttons, status line, progress bar and
    the runtime chip render the panel SceneControls presents there, and the
-   buttons and file chooser call its actions), Weather (done: the owner
-   renders `WeatherReadout` from the view it computes), Recent imagery
-   (done: `RecentImageryReadout` and its day cards, the same way),
+   buttons and file chooser call its actions), Weather (Inspect shows readings and Data
+   Layers holds product controls), Recent imagery (done: `RecentImageryReadout`
+   and its day cards),
    Street level (done: the standalone panel is retired; `StreetLevelViewer`
    renders the open photo from the `gev-street-level` store that
    `StreetLevelControls` publishes to, and Context moves it onto the photo's
@@ -641,7 +641,7 @@ slot whenever its view is drawn.
    launcher still reads the rendered card for its hit test, keyboard trap,
    focus and overflow measurement), the attribution line (for a renderer
    without its own credit display, `mountCreditsView()` renders
-   `CreditsView` synchronously, as the weather readout is, and the view
+   `CreditsView` synchronously, and the view
    teleports the line and its "Data attribution" list to the end of the
    body, where the page's rules select them; the owner keeps the credits
    shown, the list's open state and its focus, and words the view again
@@ -677,9 +677,11 @@ slot whenever its view is drawn.
    briefing and Contact cards' positions stay imperative, because the same
    pass measures them straight after writing them.
    `CockpitUtilityControls` renders the Display
-   and Radio launchers, which popover is open and the compact Radio
-   controls from the `gev-radio` store that RadioControls publishes to and
-   answers through. The Cockpit display portal publishes the Display
+   and Radio launchers and which popover is open, from the `gev-radio` store
+   that RadioControls publishes to and answers through; the Radio popover's
+   `#cockpit-radio-mini` and `#cockpit-radio-stations` slots take the shared
+   mini player and station list, which Context teleports in. The Cockpit display
+   portal publishes the Display
    popover's slots to the `gev-display` store while Cockpit is on, and
    `DisplayPanel` teleports its HUD, Detection, Parameters and 3D groups into
    them and back; the portal keeps each surface's scroll position and puts

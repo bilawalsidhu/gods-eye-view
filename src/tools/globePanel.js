@@ -45,10 +45,9 @@ const PROVIDER_ORIGINS = Object.freeze([
   'https://*.ggpht.com',
   // Mapillary photos come from regional hosts, e.g. scontent-man2-1.xx.fbcdn.net.
   'https://*.xx.fbcdn.net',
-  // KartaView's API, its image proxy and its photo storage (storage1…storage13).
+  // KartaView's API and its image proxy (the only way to its photo storage).
   'https://api.kartaview.org',
   'https://cdn.kartaview.org',
-  'https://*.openstreetcam.org',
   // Panoramax's meta-catalogue, and the federated instances holding most of
   // its pictures (a picture on another instance shows only in the app).
   'https://api.panoramax.xyz',

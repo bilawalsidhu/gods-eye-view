@@ -12,7 +12,12 @@
  * own sets.
  */
 import * as Cesium from 'cesium';
-import { heightsFor } from './heights.js';
+import {
+  heightsFor,
+  holdFrameCredits,
+  releaseFrameCredits,
+  restoreFrameCamera,
+} from './heights.js';
 import { findDraw, provideUnboundQuery } from '../rendererOf.js';
 import { pickEllipsoidAt, pickRayAt, toCartesian } from './common.js';
 import { unboundDrawPart } from './draw.js';
@@ -158,14 +163,21 @@ export function createCesiumQuery({
     const hits = [];
     if (limit === 0) return hits;
     const seen = new Set();
-    for (const picked of scene.drillPick(
-      screen(x, y),
-      limit === undefined || unbounded
-        ? undefined
-        : Math.max(limit, DRILL_DEPTH),
-      width,
-      height,
-    )) {
+    let drilled;
+    holdFrameCredits(scene);
+    try {
+      drilled = scene.drillPick(
+        screen(x, y),
+        limit === undefined || unbounded
+          ? undefined
+          : Math.max(limit, DRILL_DEPTH),
+        width,
+        height,
+      );
+    } finally {
+      releaseFrameCredits(scene);
+    }
+    for (const picked of drilled) {
       const owner = ownerOf(picked);
       if (!owner) {
         if (untilForeign) break;
@@ -341,7 +353,13 @@ export function createCesiumQuery({
     pick(x, y, window = {}) {
       const width = window.width ?? 3;
       const height = window.height ?? 3;
-      const picked = scene.pick(screen(x, y), width, height);
+      let picked;
+      holdFrameCredits(scene);
+      try {
+        picked = scene.pick(screen(x, y), width, height);
+      } finally {
+        releaseFrameCredits(scene);
+      }
       rememberPick(scene, x, y, width, height, picked);
       const owner = ownerOf(picked);
       const [hit] = owner ? hitsOf(owner) : [];
@@ -363,7 +381,12 @@ export function createCesiumQuery({
       drill(x, y, { ...options, untilForeign: false }),
     pickPosition(x, y) {
       if (!can('pickPosition') || !scene.pickPositionSupported) return null;
-      return ecef(scene.pickPosition(screen(x, y)));
+      holdFrameCredits(scene);
+      try {
+        return ecef(scene.pickPosition(screen(x, y)));
+      } finally {
+        releaseFrameCredits(scene);
+      }
     },
     pickEllipsoid(x, y) {
       return ecef(pickEllipsoidAt(scene, camera, x, y));
@@ -487,7 +510,13 @@ export function createCesiumQuery({
       if (against === 'terrain') position = scene.globe?.pick(r, scene);
       else {
         const cast = () => scene.pickFromRay(r, seeThrough(exclude))?.position;
-        position = against === 'tiles' ? withoutGlobe(cast) : cast();
+        holdFrameCredits(scene);
+        try {
+          position = against === 'tiles' ? withoutGlobe(cast) : cast();
+        } finally {
+          releaseFrameCredits(scene);
+          restoreFrameCamera(scene);
+        }
       }
       if (!position) return null;
       return Cesium.Cartesian3.distance(r.origin, position) <= maxDistance

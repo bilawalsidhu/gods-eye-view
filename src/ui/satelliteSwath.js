@@ -1,44 +1,7 @@
-// The swath a satellite's card lists items inside: the ground it sees right
-// now. An Earth-observation satellite whose imaging sensor is in the bundled
-// pack uses that sensor's widest standard swath; any other uses the ground it
-// sees above 45° elevation, the cone straight down that stays well clear of
-// the horizon.
-
 import { EARTH_RADIUS_KM } from '../geoDistance.js';
 import { tilePosition } from '../stories/thumbs.js';
 
 const RAD = Math.PI / 180;
-/** The lowest elevation, seen from the ground, counted as "under" it. */
-const MIN_ELEVATION_DEG = 45;
-
-/**
- * Width of the ground under a satellite seen above `minElevationDeg`, in km.
- * @param {number} altitudeM
- * @param {number} [minElevationDeg]
- * @returns {?number}
- */
-export function visibleSwathKm(altitudeM, minElevationDeg = MIN_ELEVATION_DEG) {
-  const h = altitudeM / 1000;
-  if (!Number.isFinite(h) || h <= 0) return null;
-  const e = (minElevationDeg * Math.PI) / 180;
-  const centralAngle =
-    Math.acos((EARTH_RADIUS_KM * Math.cos(e)) / (EARTH_RADIUS_KM + h)) - e;
-  return Math.max(0, 2 * centralAngle * EARTH_RADIUS_KM);
-}
-
-/**
- * A satellite's swath width, and what it comes from.
- * @param {{sensor?: ?{label?: ?string, swathKm?: ?number}}|null} described
- * @param {number} altitudeM
- * @returns {?{km: number, sensor: ?string}}
- */
-export function satelliteSwath(described, altitudeM) {
-  const sensorKm = described?.sensor?.swathKm;
-  if (Number.isFinite(sensorKm) && sensorKm > 0)
-    return { km: sensorKm, sensor: described.sensor.label || null };
-  const km = visibleSwathKm(altitudeM);
-  return km ? { km, sensor: null } : null;
-}
 
 /** Ground metres per tile pixel at zoom 0 on the equator (Web Mercator). */
 const METRES_PER_PIXEL_Z0 = 156_543.03;

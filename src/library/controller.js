@@ -49,6 +49,8 @@ const CATALOG_RETRY_MAX_MS = 10 * 60_000;
  *   catalog names, nothing while it does not answer; it is asked again later.
  * @param {typeof fetch} [options.fetchImpl] Asks the library server (its
  *   catalog) in place of the page's fetch (`createLibrarySource`).
+ * @param {(layerId: string) => void} [options.onRemoved] Told the layer id
+ *   of an entry removed from the library, its layer gone or never registered.
  */
 export function createDataLibrary({
   entries = LIBRARY_ENTRIES,
@@ -66,6 +68,7 @@ export function createDataLibrary({
   fetchData = null,
   requireCatalog = false,
   fetchImpl = undefined,
+  onRemoved = () => {},
   source = createLibrarySource({
     entries,
     storage,
@@ -459,6 +462,7 @@ export function createDataLibrary({
         on: selection.on.filter((other) => other !== id),
       };
       persist();
+      onRemoved(libraryLayerId(id));
       return true;
     })();
     pending.set(id, work);

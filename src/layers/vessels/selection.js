@@ -323,6 +323,7 @@ export function createSelection({
     keepFollow = false,
   } = {}) {
     const record = state.selectedRecord;
+    if (!keepFollow) components.photos.cancelVesselPhoto();
     // The ship let go is no longer followed.
     const following = isSelectedFollowed();
     state.followTarget = null;

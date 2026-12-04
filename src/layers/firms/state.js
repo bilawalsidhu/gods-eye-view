@@ -21,6 +21,7 @@ export function createFirmsState({ services, config }) {
     _error: null,
     /** Every adapted detection in the current payload, before the filter. */
     _allFires: [],
+    _allFiresPayload: null,
     _allFiresByFrp: [],
     /**
      * The detections that pass the intensity filter — the ONLY set rendering,
@@ -47,6 +48,10 @@ export function createFirmsState({ services, config }) {
     _clickSubscription: null,
     _moveEndRemover: null,
     _selectedFire: null,
+    // A fire kept drawn past the filter (picked from Context's outside list).
+    _revealedKey: null,
+    // Fires drawn past the filter and the band's cap.
+    _heldFires: [],
     /**
      * What an application draws in place of the markers (`setMarkerStandIn`):
      * while set, the glows, heatmap and ambient cards are hidden and clicks
