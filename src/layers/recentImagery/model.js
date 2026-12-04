@@ -659,9 +659,9 @@ function footprintTouches(ring, box) {
  * The HLS days of a catalog answer read for a larger box, as a search of
  * `box` would list them: the granules whose footprint touches `box`,
  * coverage scored against `box`. A collection in `truncatedProducts` can hold
- * only part of its oldest day read and none before it, so only days newer
- * than every capped collection's oldest day are kept. Without that list,
- * `truncated` caps both collections.
+ * only part of its oldest day read and none before it, so only its days newer
+ * than that day are kept; a collection read whole keeps all its days. Without
+ * that list, `truncated` caps both collections.
  * @param {{ candidates?: Array<object>, truncated?: boolean, truncatedProducts?: string[] }} answer
  * @param {object} box Degrees box.
  * @returns {Array<object>}
@@ -676,14 +676,16 @@ export function hlsDaysOver(
     : truncated
       ? ['S30', 'L30']
       : [];
-  let cutoff = '';
+  const cutoffs = new Map();
   for (const product of capped) {
     const days = hls.filter((c) => c.product === product).map((c) => c.day);
-    const oldest = days.reduce((a, b) => (b < a ? b : a), days[0] ?? '');
-    if (oldest > cutoff) cutoff = oldest;
+    cutoffs.set(
+      product,
+      days.reduce((a, b) => (b < a ? b : a), days[0] ?? ''),
+    );
   }
   const granules = hls
-    .filter((c) => c.day > cutoff)
+    .filter((c) => c.day > (cutoffs.get(c.product) ?? ''))
     .flatMap((c) =>
       c.granules.filter((g) => footprintTouches(g.footprint, box)),
     );
