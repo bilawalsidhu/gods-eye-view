@@ -2463,7 +2463,8 @@
       "src/time/snapshotTimeline.js",
       "src/time/timelineFixes.js",
       "src/time/worldClock.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/data/aircraftCountry.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2634,7 +2635,10 @@
       "src/time/snapshotTimeline.js",
       "src/time/timelineFixes.js",
       "src/time/worldClock.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/data/spotlight.js",
+      "src/data/aircraftLayerIds.js",
+      "src/data/aircraftCountry.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -2826,7 +2830,8 @@
       "src/styles/styleStages.js",
       "src/time/snapshotTimeline.js",
       "src/time/timelineFixes.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/data/aircraftCountry.js"
     ],
     "external": ["cesium", "kdbush"]
   },
@@ -3085,7 +3090,12 @@
       "src/overlays/worldOverlayTokens.js",
       "src/queries/heights.js",
       "src/render/rendererOf.js",
-      "src/time/worldClock.js"
+      "src/time/worldClock.js",
+      "src/data/spotlight.js",
+      "src/data/aircraftClass.js",
+      "src/data/aircraftLayerIds.js",
+      "src/data/aircraftCountry.js",
+      "src/data/vesselTypes.js"
     ],
     "external": ["cesium"]
   },
@@ -3235,13 +3245,22 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/data/spotlight.js",
+      "src/data/aircraftClass.js",
+      "src/data/aircraftLayerIds.js",
+      "src/data/aircraftCountry.js",
+      "src/data/vesselTypes.js",
+      "src/i18n/marker.js"
     ],
     "external": ["cesium", "kdbush"]
   },
   "satellites-layer": {
     "exports": ["./layers/satellites"],
     "modules": [
+      "src/data/aircraftClass.js",
+      "src/data/aircraftCountry.js",
+      "src/data/aircraftLayerIds.js",
       "src/data/aircraftRecession.js",
       "src/data/analystRecordLimit.js",
       "src/data/bundledJson.js",
@@ -3266,9 +3285,11 @@
       "src/data/satelliteViews.js",
       "src/data/satelliteViews.json",
       "src/data/scenePick.js",
+      "src/data/spotlight.js",
       "src/data/spriteOrder.js",
       "src/data/trackedCamera.js",
       "src/data/ucsSatellites.js",
+      "src/data/vesselTypes.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
@@ -3297,6 +3318,7 @@
       "src/i18n/locales/uk.json",
       "src/i18n/locales/zh-CN.json",
       "src/i18n/locales/zh-Hant.json",
+      "src/i18n/marker.js",
       "src/i18n/shippedLocales.js",
       "src/input/dispatcher.js",
       "src/input/sensorPick.js",
@@ -7278,7 +7300,8 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/data/aircraftCountry.js"
     ],
     "external": [
       "hls.js",
@@ -7456,6 +7479,18 @@
   "entity-records": {
     "exports": ["./data/entity-records"],
     "modules": ["src/data/entityRecords.js"],
+    "external": []
+  },
+  "spotlight": {
+    "exports": ["./data/spotlight"],
+    "modules": [
+      "src/data/spotlight.js",
+      "src/data/aircraftClass.js",
+      "src/data/aircraftLayerIds.js",
+      "src/data/aircraftCountry.js",
+      "src/data/vesselTypes.js",
+      "src/i18n/marker.js"
+    ],
     "external": []
   },
   "input": {

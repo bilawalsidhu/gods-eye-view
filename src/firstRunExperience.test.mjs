@@ -1021,12 +1021,14 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // control_cockpit and resolve_area's AREA_TIMEOUT describe what they do.
   // control_cockpit's aircraft says analyst_query can find one to name,
   // and that in Cockpit it switches the ride.
+  // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
+  // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '656946e2b49953f5625a8579ba3685eedd97f6b23ebb6a6c372ca5fa28d958bc',
+    '76c1e54d17b4e9196c8cef01197269a003ef5f9652d73ca2fe79bd1f8e24da35',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
