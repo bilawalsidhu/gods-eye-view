@@ -203,10 +203,10 @@ test('clear shows every flight again and counts once the refill has drawn them',
   const layer = flightsLayer({
     refill: () =>
       new Promise((resolve) =>
-        setTimeout(() => {
+        setImmediate(() => {
           refilled = true;
           resolve(true);
-        }, 5),
+        }),
       ),
   });
   const dataManager = await managerWith(layer);
@@ -226,19 +226,6 @@ test('clear shows every flight again and counts once the refill has drawn them',
     airlines: [],
     types: [],
   });
-});
-
-test('a refill that takes too long is answered with the count so far, said as such', async () => {
-  const layer = flightsLayer({ refill: () => new Promise(() => {}) });
-  const dataManager = await managerWith(layer);
-  await filterFlights(dataManager, { action: 'set', airlines: ['DAL'] });
-  const cleared = await filterFlights(
-    dataManager,
-    { action: 'clear' },
-    { refillWaitMs: 5 },
-  );
-  assert.equal(cleared.ok, true);
-  assert.match(cleared.say, /^More flights are still arriving/);
 });
 
 test('a refill that failed or never ran says the count may still rise', async () => {

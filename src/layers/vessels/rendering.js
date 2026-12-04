@@ -137,6 +137,8 @@ const HIDDEN_FOLLOW_MS = 250;
 
 /** A vessel or aid sprite's drawn size before its class scale (CSS px). */
 const SHIP_ICON_PX = 20;
+/** A vessel icon's size, one frozen value every item shares. */
+const SHIP_ICON_SIZE = Object.freeze([SHIP_ICON_PX, SHIP_ICON_PX]);
 /**
  * Distance-based scale curve for vessels: crisp 5 px pips at global/continental
  * altitudes (smaller than 10 px airliners), smoothly growing to 12–20 px hulls
@@ -170,8 +172,18 @@ const VESSEL_PICK_PROXY_DESKTOP = Object.freeze({
 const VESSEL_PICK_PROXY_TOUCH = Object.freeze({
   size: Object.freeze([44, 44]),
 });
+/** The page's `(pointer: coarse)` query, asked once per window: its `matches`
+ *  follows a change of pointer, and a seek re-places every vessel, so asking
+ *  again for each one cost thousands of queries in that frame. */
+let coarsePointer = null;
 function vesselPickProxy() {
-  return globalThis.window?.matchMedia?.('(pointer: coarse)')?.matches
+  const win = globalThis.window;
+  if (coarsePointer === null || coarsePointer.win !== win)
+    coarsePointer = {
+      win,
+      query: win?.matchMedia?.('(pointer: coarse)') ?? null,
+    };
+  return coarsePointer.query?.matches
     ? VESSEL_PICK_PROXY_TOUCH
     : VESSEL_PICK_PROXY_DESKTOP;
 }
@@ -919,7 +931,7 @@ export function createRendering({
         categoryShown(record),
       pos: plan?.pos ?? visual.position,
       image: shipIcon(record),
-      size: [SHIP_ICON_PX, SHIP_ICON_PX],
+      size: SHIP_ICON_SIZE,
       // A vessel (a view lying flat on the water, or a flat hull) is picked
       // by an upright square a little larger than its icon, larger on touch;
       // a fixed mark stands upright and is picked as drawn.
@@ -1391,16 +1403,20 @@ export function createRendering({
     // one a live update has drawn since (no world time drawn) stays there.
     const lastAtMs = on ? -Infinity : replannedAtMs;
     replannedAtMs = -Infinity;
-    for (const record of state.records.all) {
-      const drawnAtMs = visualRecords.get(record)?.drawnAtMs;
-      if (
-        lastAtMs > -Infinity &&
-        Number.isFinite(drawnAtMs) &&
-        catchUpVisual(record, lastAtMs)
-      )
-        continue;
-      syncRecordIcon(record);
-    }
+    const redraw = () => {
+      for (const record of state.records.all) {
+        const drawnAtMs = visualRecords.get(record)?.drawnAtMs;
+        if (
+          lastAtMs > -Infinity &&
+          Number.isFinite(drawnAtMs) &&
+          catchUpVisual(record, lastAtMs)
+        )
+          continue;
+        syncRecordIcon(record);
+      }
+    };
+    if (state.icons) state.icons.batch(redraw);
+    else redraw();
   }
 
   // The vessels drawn with a card (and the selected one): their cards are
@@ -1418,10 +1434,10 @@ export function createRendering({
    */
   function followClockSegments() {
     const atMs = vesselState.worldNow();
-    if (atMs < replannedAtMs)
-      for (const [id, from] of planFrom) if (from > atMs) replanIcon(id, atMs);
-    replannedAtMs = atMs;
-    for (const id of state.icons?.due(atMs) ?? []) replanIcon(id, atMs);
+    // The icons replanned go to the renderer in one write: a seek back
+    // replans nearly every vessel.
+    if (state.icons) state.icons.batch(replanTo, atMs);
+    else replanTo(atMs);
     for (const record of carded) catchUpVisual(record, atMs);
     for (const item of modelItems.values()) catchUpVisual(item.record, atMs);
     const ridden = state.cockpitSubjectId
@@ -1438,6 +1454,15 @@ export function createRendering({
    */
   function readVesselNow(record) {
     if (segmentsOn()) catchUpVisual(record, vesselState.worldNow());
+  }
+
+  /** Draw again the icons the clock moved past `atMs` left wrong: planned
+   *  after it (the time moved back) or run out by it. */
+  function replanTo(atMs) {
+    if (atMs < replannedAtMs)
+      for (const [id, from] of planFrom) if (from > atMs) replanIcon(id, atMs);
+    replannedAtMs = atMs;
+    for (const id of state.icons?.due(atMs) ?? []) replanIcon(id, atMs);
   }
 
   /** Draw an icon's vessel again where it is at `atMs`. */

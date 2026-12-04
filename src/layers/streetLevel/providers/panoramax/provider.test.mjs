@@ -596,7 +596,8 @@ test('cones re-centred into tiles already read do not read them again', async (t
   // Back to the start: its tiles are kept.
   await env.instance.viewer.open('long-0');
   assert.ok(await until(() => !env.instance.sequenceStats().loading));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source answers at once: a turn drains any read it set off.
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(env.source.calls.tiles.length, asked);
   assert.ok(env.instance.sequenceStats().images > 0);
 });
@@ -611,7 +612,8 @@ test('› within the tiles the cones came from reloads nothing', async (t) => {
   const asked = env.source.calls.tiles.length;
   env.next.fire('click');
   assert.ok(await until(() => env.poses.at(-1) === 's-1'));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source answers at once: a turn drains any read it set off.
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(env.source.calls.tiles.length, asked);
 });
 
@@ -902,7 +904,8 @@ test('a coverage tile decoded a moment ago is not fetched again; switched off, t
   env.viewer.view.height = 900;
   env.instance.activate(env.viewer);
   assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source answers at once: a turn drains any read it set off.
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(asked.length, withZ13, 'nothing fetched again');
   assert.ok(z14 > 0);
   // Off and on: the memory went back, so the tile is fetched again.
@@ -941,11 +944,14 @@ test('a re-centre while the cones still load does not inherit the aborted load�
   });
   hold = {};
   hold.promise = new Promise((resolve) => (hold.release = resolve));
+  const before = env.source.calls.tiles.length;
   const loading = env.instance.selectSequence('long');
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // The first load is asking for its home tile, which is held.
+  assert.ok(await until(() => env.source.calls.tiles.length > before));
+  const held = env.source.calls.tiles.length;
   // The far picture opens while the first load is held: the cones re-centre.
   await env.instance.viewer.open(`long-${out}`);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(await until(() => env.source.calls.tiles.length > held));
   const release = hold.release;
   hold = null;
   release();
@@ -1164,7 +1170,8 @@ test('a neighbour tile that failed is not counted as shown: › into it re-centr
   assert.ok(await until(() => cones.count() === 1));
   // Let the neighbour's failure land.
   assert.ok(await until(() => env.source.calls.tiles.includes(west)));
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The fake source fails at once: a turn lands the failure.
+  await new Promise((resolve) => setImmediate(resolve));
   failing = false;
   const asked = env.source.calls.tiles.filter((key) => key === west).length;
   env.next.fire('click');

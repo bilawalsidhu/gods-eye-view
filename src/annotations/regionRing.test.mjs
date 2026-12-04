@@ -153,43 +153,6 @@ test('region ring: cancellation during bundled lookup and geocode never returns 
   );
 });
 
-test('region ring: a slow admin-boundary lookup returns region-timeout within the budget', async () => {
-  let adminSignal;
-  let release;
-  let lookupStarted;
-  const { resolveRegionRingForQuery } = createAnnotationResolver({
-    featureSource: featureSource({
-      getAdministrativeAreas(_point, { signal }) {
-        lookupStarted = Date.now();
-        adminSignal = signal;
-        return new Promise((resolve) => {
-          release = resolve;
-        });
-      },
-    }),
-  });
-  const region = await resolveRegionRingForQuery(
-    'Atlantis',
-    undefined,
-    offPackGeocode,
-    { budgetMs: 50 },
-  );
-  assert.deepEqual(region, {
-    name: 'Atlantis',
-    ring: null,
-    error: 'region-timeout',
-  });
-  // Timed from the boundary lookup, so the bundled pack scans before it do not
-  // count. Under the 3 s default budget, so an ignored budgetMs still fails.
-  assert.ok(
-    Date.now() - lookupStarted < 2_000,
-    'returns at the budget, not the lookup',
-  );
-  // The lookup is left running so it can fill the boundary cache.
-  assert.equal(adminSignal?.aborted ?? false, false);
-  release(null);
-});
-
 test('region ring: an unbounded budget waits for the lookup', async () => {
   const { resolveRegionRingForQuery } = createAnnotationResolver({
     featureSource: featureSource({

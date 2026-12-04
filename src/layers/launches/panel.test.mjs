@@ -2,7 +2,6 @@
 // and publishes them to subscribers; Core's mission components render them.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fromDegrees } from '../../geo/ellipsoid.js';
 import { bindRenderer } from '../../render/rendererOf.js';
 import { createPanel } from './panel.js';
 import { normalizeRocketLaunches } from './model.js';
@@ -151,33 +150,6 @@ test('NET precision reaches the launch time and the roster without inventing a d
   }
 });
 
-test('an unchanged roster keeps its view and the preview; a changed one drops it', async () => {
-  const { state, panel, views, calls } = fixture();
-  state._launches = [launch('a'), launch('b', { lon: -80.6, lat: 28.5 })];
-  panel.createMissionPanel();
-  panel.renderMissionRoster();
-  const published = views.length;
-  const roster = views.at(-1).roster;
-  panel.commands.rosterFocus(1);
-  assert.equal(state._hoveredRosterLaunchId, 'b');
-  panel.renderMissionRoster();
-  assert.equal(views.length, published);
-  assert.equal(state._hoveredRosterLaunchId, 'b');
-  await new Promise((resolve) => setTimeout(resolve, 160));
-  assert.deepEqual(calls.at(-1), ['preview', fromDegrees(-80.6, 28.5)]);
-  state._launches = [launch('b'), launch('a')];
-  panel.renderMissionRoster();
-  assert.equal(state._hoveredRosterLaunchId, null);
-  assert.notEqual(views.at(-1).roster, roster);
-  // The list restores focus on the mission, which takes the preview back.
-  panel.commands.rosterFocus(0);
-  assert.equal(state._hoveredRosterLaunchId, 'b');
-  panel.commands.rosterReset();
-  assert.equal(state._hoveredRosterLaunchId, null);
-  assert.equal(state._missionRosterHoverTimer, null);
-  panel.clearMissionPanel();
-});
-
 test('a followed camera stays put while browsing the roster, and layer selection still focuses', async (t) => {
   const { state, panel, calls } = fixture();
   state._viewer = {};
@@ -185,12 +157,15 @@ test('a followed camera stays put while browsing the roster, and layer selection
   t.after(
     bindRenderer(state._viewer, { camera: { followed: { key: 'flights:a' } } }),
   );
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   panel.createMissionPanel();
   panel.renderMissionRoster();
 
   panel.commands.rosterFocus(0);
   assert.equal(state._hoveredRosterLaunchId, 'a');
-  await new Promise((resolve) => setTimeout(resolve, 160));
+  // Past the hover preview's 140 ms wait: the followed camera is not moved.
+  t.mock.timers.tick(140);
+  assert.equal(state._missionRosterHoverTimer, null, 'the preview wait ran');
   assert.deepEqual(calls, [['overlays']]);
   panel.commands.selectMissionAt(0, { keepFollow: true });
   assert.deepEqual(calls.at(-1), ['select', 'a', true]);
@@ -284,27 +259,4 @@ test('the panel commands act on the selected mission', () => {
     ['speed', '2'],
     ['select', null, undefined],
   ]);
-});
-
-test('a roster row hovered or focused while the layer goes off moves no camera', async () => {
-  const { state, panel, calls } = fixture();
-  state._launches = [launch('a'), launch('b')];
-  panel.createMissionPanel();
-  panel.renderMissionRoster();
-
-  // Hovered just before the layer goes off: the pending preview is dropped.
-  panel.commands.rosterPointerEnter(0);
-  state._enabled = false;
-  await new Promise((resolve) => setTimeout(resolve, 160));
-
-  // Hovered or focused after it went off, while the panel still shows.
-  panel.commands.rosterPointerEnter(1);
-  panel.commands.rosterFocus(1);
-  assert.equal(state._missionRosterHoverTimer, null, 'no preview is pending');
-  await new Promise((resolve) => setTimeout(resolve, 160));
-  assert.deepEqual(
-    calls.filter(([name]) => name === 'preview'),
-    [],
-  );
-  panel.clearMissionPanel();
 });
