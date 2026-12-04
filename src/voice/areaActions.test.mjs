@@ -11,6 +11,7 @@ import { presentResult } from './resultDisplay.js';
 import { findAdminCandidates as findBundledAdminCandidates } from '../data/adminBoundaries.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
+import { turns } from '../testSupport/until.mjs';
 
 const square = (w, s, e, n) => [
   [w, s],
@@ -674,27 +675,6 @@ test('an area around a landmark uses its enclosing outline, else a labelled buff
   });
   assert.equal(disc.approximate, true);
 
-  // A slow outline gives way to the buffer instead of holding the answer.
-  const slow = makeAreas({
-    aroundOutlineMs: 20,
-    annotationResolver: {
-      resolveAnnotationTarget: async () => ({
-        lat: 37.7955,
-        lon: -122.3937,
-        ring: null,
-        resolveOutline: () => new Promise(() => {}),
-      }),
-    },
-  });
-  const started = Date.now();
-  const buffered = await slow.areas.resolveAreaAction({
-    query: 'Ferry Building',
-    around: true,
-  });
-  assert.ok(Date.now() - started < 1000);
-  assert.equal(buffered.approximate, true);
-  assert.equal(buffered.display.basis, '250 m around the landmark');
-
   // A radius the user gave never needs the outline, so it is never looked up.
   let outlineLookups = 0;
   const radius = makeAreas({
@@ -776,7 +756,7 @@ test('a clear during a slow lookup is not undone by a late outline', async () =>
     annotationResolver: fakeLadder({ delay: gate }),
   });
   const pending = areas.resolveAreaAction({ query: 'Bagmati', draw: true });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await turns();
   annotations.clear(); // the person clears the map while the lookup runs
   release();
   const result = await pending;

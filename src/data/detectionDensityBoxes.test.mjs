@@ -4618,6 +4618,15 @@ test('[AR-MultiLayer] P2#7 + P2#11: earthquakes ground-clamped anchor refresh an
     quakesLayer.enable(env.viewer);
     await quakesLayer.update(env.viewer);
     rendererOf(env.viewer).draw = origDraw;
+    // Heights are read only under quakes in view: the Rockies are.
+    const camera = rendererOf(env.viewer).camera;
+    const origViewRect = camera.viewRectangle;
+    camera.viewRectangle = () => ({
+      west: -115,
+      south: 30,
+      east: -95,
+      north: 50,
+    });
 
     const first = quakesLayer.getDetectableObjects();
     const posRef = first[0].position;
@@ -4653,6 +4662,7 @@ test('[AR-MultiLayer] P2#7 + P2#11: earthquakes ground-clamped anchor refresh an
       Math.abs(toLonLatH(third[0].position).height - 2400) < 1,
       'transient height miss must preserve resolved 2400m quake anchor',
     );
+    camera.viewRectangle = origViewRect;
     quakesLayer.destroy(env.viewer);
   } finally {
     env.cleanup();
