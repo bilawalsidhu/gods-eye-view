@@ -5,24 +5,32 @@ import {
   classifyGoogleMilitaryPlace,
   installationWithinViewport,
 } from './model.js';
+function rememberedKey(id) {
+  const named = /^osm:military:([nwr]\d+)$/.exec(id);
+  if (named) return named[1];
+  const detailed = /^osm:(node|way|relation):(\d+)$/.exec(id);
+  return detailed ? detailed[1][0] + detailed[2] : id;
+}
+
 /** Keep named point coverage until its matching polygon takes over. */
 export function retainNamedHandoff(previous, records, box) {
   const named = new Map(
-    previous.filter((r) => r.namedArea).map((r) => [r.id, r]),
+    previous.filter((r) => r.namedArea).map((r) => [rememberedKey(r.id), r]),
   );
   const represented = new Set();
   const next = records.map((record) => {
-    represented.add(record.id);
-    for (const id of record.aliasIds || []) represented.add(id);
-    for (const member of record.namedMembers || []) represented.add(member.id);
+    represented.add(rememberedKey(record.id));
+    for (const id of record.aliasIds || []) represented.add(rememberedKey(id));
+    for (const member of record.namedMembers || [])
+      represented.add(rememberedKey(member.id));
     for (const source of record.sources || []) {
       const key = militaryOsmKey(source.id);
-      if (key) represented.add(`osm:military:${key}`);
+      if (key) represented.add(key);
     }
     const prior =
-      named.get(record.id) ||
+      named.get(rememberedKey(record.id)) ||
       (record.aliasIds || [])
-        .map((id) => named.get(id))
+        .map((id) => named.get(rememberedKey(id)))
         .filter(Boolean)
         .sort((a, b) => b.areaM2 - a.areaM2)[0];
     return !record.namedArea && prior
@@ -39,7 +47,7 @@ export function retainNamedHandoff(previous, records, box) {
     if (
       record.pointOnly &&
       record.namedArea &&
-      !represented.has(record.id) &&
+      !represented.has(rememberedKey(record.id)) &&
       record.longitude >= box.west &&
       record.longitude <= box.east &&
       record.latitude >= box.south &&
@@ -239,6 +247,37 @@ export function createIngestion({
           payload.namedInView ?? records.filter((r) => r.namedArea).length;
         layerState.wide = Boolean(payload.wide);
         layerState.records = records;
+        // Installations loaded this session, Places results excepted, for the nearest beyond the
+        // view once a closer view holds few (capped, oldest out first).
+        // What another source taught it goes with that source.
+        if (layerState.seenRevision !== source.revision) {
+          layerState.seen = null;
+          layerState.seenRevision = source.revision;
+        }
+        layerState.seen ??= new Map();
+        for (const record of records) {
+          const key = rememberedKey(record.id || record.name);
+          // Google Maps content is used live only, never kept (DATA_SOURCES.md).
+          if (key == null || String(record.id ?? '').startsWith('google:'))
+            continue;
+          // A polygon that took over a named point (or its members) replaces them.
+          for (const alias of record.aliasIds || [])
+            layerState.seen.delete(rememberedKey(alias));
+          for (const member of record.namedMembers || [])
+            layerState.seen.delete(rememberedKey(member?.id));
+          layerState.seen.delete(key);
+          // Only what getSeenRecords lists: no footprint, outline or sources.
+          layerState.seen.set(key, {
+            id: record.id,
+            name: record.name,
+            class: record.class,
+            kind: record.kind,
+            latitude: record.latitude,
+            longitude: record.longitude,
+          });
+        }
+        while (layerState.seen.size > 5000)
+          layerState.seen.delete(layerState.seen.keys().next().value);
         layerState.recordById = new Map(
           layerState.records.map((record) => [record.id, record]),
         );

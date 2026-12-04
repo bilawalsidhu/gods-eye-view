@@ -124,7 +124,7 @@ async function countInspector(t, requestServices, constructControls) {
 
 const spot = { lat: 12.34567, lon: 45.6789 };
 
-async function openCard(t, weather, regional) {
+async function openCard(t, weather, regional, at = spot) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.mock.method(
     globalThis,
@@ -141,7 +141,7 @@ async function openCard(t, weather, regional) {
   await inspector.show();
   const cards = useEntityCardStore(applicationPinia());
   const selected = cards.select({
-    ...spot,
+    ...at,
     layerId: 'local-dams',
     id: 'host-weather-site',
     label: 'Host site',
@@ -178,6 +178,8 @@ test('a documented signal reaches the exact-point weather host and its reading r
 });
 
 test('closing a card aborts its in-flight exact-point weather request', async (t) => {
+  // Another point than the first test's: a reading there stays shared for a while.
+  const here = { lat: 23.45678, lon: 56.7891 };
   const pending = Promise.withResolvers();
   const weather = {
     getConditions: t.mock.fn((_lat, _lon, { signal }) => {
@@ -185,9 +187,9 @@ test('closing a card aborts its in-flight exact-point weather request', async (t
       return pending.promise;
     }),
   };
-  const { host, cards, settle } = await openCard(t, weather, null);
+  const { host, cards, settle } = await openCard(t, weather, null, here);
   const call = weather.getConditions.mock.calls.find(
-    ({ arguments: [lat, lon] }) => lat === spot.lat && lon === spot.lon,
+    ({ arguments: [lat, lon] }) => lat === here.lat && lon === here.lon,
   );
   assert.ok(call);
   const { signal } = call.arguments[2];
@@ -196,7 +198,7 @@ test('closing a card aborts its in-flight exact-point weather request', async (t
   await settle();
   assert.equal(signal.aborted, true);
   pending.resolve({
-    coordinates: spot,
+    coordinates: here,
     weather: { temperatureC: 17, weatherCode: 0 },
   });
   await settle();
@@ -208,6 +210,20 @@ test('a weather adapter with a default options object gets the cancellation sign
     assert.ok(signal instanceof AbortSignal);
     return { weather: { temperatureC: 17, weatherCode: 0 } };
   });
-  const { host } = await openCard(t, { getConditions }, null);
-  assert.match(host.querySelector('.entity-card')?.textContent ?? '', /17\s*°C/);
+  // A point of its own: no earlier test's cached reading answers for it.
+  const here = { lat: 34.56789, lon: 67.8912 };
+  const { host } = await openCard(t, { getConditions }, null, here);
+  assert.ok(
+    getConditions.mock.calls.some(
+      ({ arguments: [lat, lon, options] }) =>
+        lat === here.lat &&
+        lon === here.lon &&
+        options?.signal instanceof AbortSignal,
+    ),
+    'the adapter is asked for this point with a signal',
+  );
+  assert.match(
+    host.querySelector('.entity-card')?.textContent ?? '',
+    /17\s*°C/,
+  );
 });

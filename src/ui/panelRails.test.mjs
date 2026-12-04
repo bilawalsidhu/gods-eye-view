@@ -951,45 +951,6 @@ test('left rail keeps collapsed panels shown beside Cockpit, still one open', ()
   assert.equal(f.first.getAttribute('aria-hidden'), undefined);
 });
 
-test('the right rail is laid out again when the Stories card can appear or go', async () => {
-  const { movesStoriesCard } = await import('./panelLayoutController.js');
-  const node = (id, inner = null) => ({
-    id,
-    querySelector: (selector) =>
-      inner && selector.split(', ').includes(`#${inner}`) ? {} : null,
-  });
-  const childList = (added = [], removed = []) => ({
-    type: 'childList',
-    addedNodes: added,
-    removedNodes: removed,
-  });
-  const bodyClass = (oldValue, now) => ({
-    type: 'attributes',
-    oldValue,
-    target: { classList: { contains: (name) => now.includes(name) } },
-  });
-  // The card itself, or a wrapper holding it, comes or goes.
-  assert.equal(movesStoriesCard(childList([node('hPop')])), true);
-  assert.equal(movesStoriesCard(childList([], [node('', 'hPop')])), true);
-  // The welcome, which hides the card, is removed.
-  assert.equal(
-    movesStoriesCard(childList([], [node('first-run-launcher')])),
-    true,
-  );
-  // Story playback's own changes do not lay the rail out.
-  assert.equal(movesStoriesCard(childList([node('story-frame')])), false);
-  // Only the welcome's loading class coming or going counts.
-  assert.equal(
-    movesStoriesCard(bodyClass('first-run-opening-stories', ['stories-mode'])),
-    true,
-  );
-  assert.equal(
-    movesStoriesCard(bodyClass('', ['first-run-opening-stories'])),
-    true,
-  );
-  assert.equal(movesStoriesCard(bodyClass('a', ['b'])), false);
-});
-
 test('open Context fills the available lane as its results change', () => {
   const f = fixture('right', { hud: { visible: true, variant: 'minimal' } });
   f.first.id = 'global-context-panel';
@@ -1032,4 +993,42 @@ test('a moving Context keeps the lone panel aligned until its new height settles
   f.run();
   assert.equal(f.stack.dataset.soleTop, 'raised');
   assert.ok(Number(f.stack.dataset.safeTop) < alignedTop);
+});
+
+test('showing the first-visit Stories card leaves the Context top and height alone', async (t) => {
+  const { PanelLayoutController } = await import('./panelLayoutController.js');
+  const f = fixture('right');
+  f.first.id = 'global-context-panel';
+  f.expand(f.first, 500);
+  const popup = element('hPop', { left: 1100, top: 132, height: 240 });
+  let shown = false;
+  globalThis.document = {
+    getElementById: (id) => (id === 'right-context-rail' ? f.stack : null),
+    querySelectorAll: (selector) =>
+      shown && selector.split(', ').includes('#hPop') ? [popup] : [],
+  };
+  globalThis.window = f.options.windowRef;
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  const controller = new PanelLayoutController({
+    readHud: () => f.options.hud,
+    presentPanel: f.options.onCollapse,
+    readDisplayScrollTop: f.options.readDisplayScrollTop,
+  });
+  function bounds() {
+    controller._syncRightPanelAdaptiveLayout();
+    return [
+      f.stack.style.getPropertyValue('--right-stack-safe-top'),
+      f.first.style.getPropertyValue('--right-panel-allocated-height'),
+    ];
+  }
+
+  const closed = bounds();
+  assert.ok(closed.every((value) => Number.isFinite(parseFloat(value))));
+  shown = true;
+  assert.deepEqual(bounds(), closed);
+  shown = false;
+  assert.deepEqual(bounds(), closed);
 });

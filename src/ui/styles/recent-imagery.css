@@ -1,5 +1,6 @@
 /* The Recent Imagery readout scrolls within its Context list. */
 #context-list-recent-imagery [hidden],
+.recent-imagery-readout [hidden],
 #recent-imagery-split-line[hidden] {
   display: none !important;
 }
@@ -131,6 +132,9 @@
     background-color var(--transition-fast);
 }
 .recent-imagery-readout .ri-card-open {
+  /* Its own surface, wherever the readout shows (its list or Inspect). */
+  background: none;
+  border: 0;
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);
   grid-template-rows: 13px 11px 11px;

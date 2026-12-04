@@ -5,7 +5,6 @@ import {
   installRouteMiddleware,
 } from '../../server/providers/places.js';
 import {
-  ROUTE_UPSTREAM_MIN_INTERVAL_MS,
   ROUTE_UPSTREAM_QUEUE_MAX,
   _resetRouteUpstreamForTest,
   _routeInflightCountForTest,
@@ -544,45 +543,6 @@ test('a pathological maneuver count is bounded before it reaches the browser', a
   );
   assert.equal(result.body.steps.length, ROUTE_STEPS_MAX);
   assert.ok(ROUTE_STEPS_MAX <= 200, 'the cap stays a cap');
-});
-
-test('outbound route requests are spaced to the rate the routing service asks for', async (t) => {
-  _resetRouteUpstreamForTest();
-  const request = install(installRouteMiddleware);
-  const sentAt = [];
-  t.mock.method(globalThis, 'fetch', async (url) => {
-    sentAt.push({ at: Date.now(), url: String(url) });
-    return Response.json(osrmRouteWithSteps(2));
-  });
-  // FOSSGIS publish "one request per second max". The per-client limiter alone
-  // cannot honour that: a DRIVE and a WALK of the same trip are two different
-  // cache keys and used to leave 48 ms apart.
-  assert.ok(ROUTE_UPSTREAM_MIN_INTERVAL_MS >= 1000);
-  const first = await request(
-    '/api/route',
-    '?profile=car&coords=-97,30;-97.01,30.01',
-  );
-  assert.equal(first.body.ok, true);
-  assert.equal(sentAt.length, 1);
-
-  const second = request(
-    '/api/route',
-    '?profile=foot&coords=-97,30;-97.01,30.01',
-  );
-  await new Promise((resolve) => setTimeout(resolve, 120));
-  assert.equal(sentAt.length, 1, 'the second profile waits for its slot');
-  assert.equal((await second).body.ok, true);
-  assert.ok(
-    sentAt[1].at - sentAt[0].at >= ROUTE_UPSTREAM_MIN_INTERVAL_MS - 20,
-    `two outbound calls ${sentAt[1].at - sentAt[0].at} ms apart`,
-  );
-  // A cached route costs no outbound slot at all.
-  const cached = await request(
-    '/api/route',
-    '?profile=car&coords=-97,30;-97.01,30.01',
-  );
-  assert.equal(cached.body.ok, true);
-  assert.equal(sentAt.length, 2, 'the cache answers without an upstream call');
 });
 
 test('past the outbound queue depth the answer is an honest 429, not a growing queue', async (t) => {

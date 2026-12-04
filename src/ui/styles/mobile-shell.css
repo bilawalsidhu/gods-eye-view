@@ -431,6 +431,12 @@ body.mobile-shell #entity-card > * {
   grid-column: 1 / -1;
 }
 
+/* A place card's line, figures and lists sit in display: contents
+   wrappers (entity-card.css), so they take the full row themselves. */
+body.mobile-shell #entity-card > .place-details--ordered > * {
+  grid-column: 1 / -1;
+}
+
 body.mobile-shell #entity-card > .entity-hero {
   grid-column: 1;
   height: 4.25rem;

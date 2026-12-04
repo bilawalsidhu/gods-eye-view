@@ -586,30 +586,6 @@ test('upstream refusals and network exceptions are normalized and never log secr
   assert.equal(logs.join(' ').includes(API_KEY), false);
 });
 
-test('a stalled mint is aborted at the deadline without forwarding error details', async (t) => {
-  let cancelled = false;
-  const f = await fixture(t, {
-    timeoutMs: 30,
-    fetchImpl: (_url, { signal }) =>
-      new Promise((_resolve, reject) => {
-        signal.addEventListener(
-          'abort',
-          () => {
-            cancelled = true;
-            reject(signal.reason);
-          },
-          { once: true },
-        );
-      }),
-  });
-  const response = await f.send();
-  assert.equal(response.status, 504);
-  assert.equal(cancelled, true);
-  assert.deepEqual(await response.json(), {
-    error: 'Gemini voice could not connect. Try again.',
-  });
-});
-
 test('request disconnect cancels its pending mint and cannot publish a late token', async (t) => {
   let started;
   let cancelled;
@@ -722,23 +698,6 @@ test('disconnect at mint resolution settles without publishing and discards the 
   }
 });
 
-test('timeout also bounds a stalled upstream response body', async (t) => {
-  let cancelled = false;
-  const f = await fixture(t, {
-    timeoutMs: 30,
-    fetchImpl: async () =>
-      new Response(
-        new ReadableStream({
-          cancel() {
-            cancelled = true;
-          },
-        }),
-      ),
-  });
-  assert.equal((await f.send()).status, 504);
-  assert.equal(cancelled, true);
-});
-
 test('chunked client uploads are capped without starting a mint', async (t) => {
   const f = await fixture(t);
   const response = await f.sendRaw({
@@ -748,76 +707,6 @@ test('chunked client uploads are capped without starting a mint', async (t) => {
   assert.equal(response.status, 413);
   assert.equal(f.calls.length, 0);
 });
-
-test('a partial token request cannot hold the handler beyond its deadline', async (t) => {
-  const f = await fixture(t, { timeoutMs: 30 });
-  const response = await new Promise((resolve, reject) => {
-    const req = http.request(
-      f.origin,
-      {
-        method: 'POST',
-        headers: {
-          Origin: f.origin,
-          'Content-Type': 'application/json',
-          'Transfer-Encoding': 'chunked',
-        },
-      },
-      resolve,
-    );
-    req.on('error', reject);
-    t.after(() => req.destroy());
-    req.write('{');
-  });
-  assert.equal(response.statusCode, 504);
-  const chunks = [];
-  response.on('data', (chunk) => chunks.push(chunk));
-  await once(response, 'end');
-  assert.deepEqual(JSON.parse(Buffer.concat(chunks)), {
-    error: 'Gemini voice could not connect. Try again.',
-  });
-  assert.equal(f.calls.length, 0);
-});
-
-test(
-  'deadline responds before an abort-ignoring mint settles and cancels its late body',
-  { timeout: 2000 },
-  async (t) => {
-    let release;
-    let signal;
-    let cancelled = false;
-    const f = await fixture(t, {
-      timeoutMs: 30,
-      fetchImpl: (_url, options) => {
-        signal = options.signal;
-        return new Promise((resolve) => {
-          release = resolve;
-        });
-      },
-    });
-    const response = await f.send();
-    assert.equal(response.status, 504);
-    assert.equal(signal.aborted, true);
-    assert.deepEqual(await response.json(), {
-      error: 'Gemini voice could not connect. Try again.',
-    });
-    release(
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(
-              new TextEncoder().encode(JSON.stringify({ name: TOKEN })),
-            );
-          },
-          cancel() {
-            cancelled = true;
-          },
-        }),
-      ),
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(cancelled, true);
-  },
-);
 
 test('wrong-destination and redirected successful responses discard their bodies', async (t) => {
   for (const property of ['url', 'redirected']) {

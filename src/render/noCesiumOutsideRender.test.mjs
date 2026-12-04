@@ -26,7 +26,7 @@
  * `server/` and `dev/`, except tests and test support. */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -95,7 +95,11 @@ const tracked = git(
   .filter(Boolean);
 const runtimeFiles = tracked.filter(
   (file) =>
-    /\.(?:[cm]?js|vue)$/.test(file) && !isTestSupport(file) && !isAdapter(file),
+    /\.(?:[cm]?js|vue)$/.test(file) &&
+    !isTestSupport(file) &&
+    !isAdapter(file) &&
+    // The index can still list files deleted from the worktree.
+    lstatSync(path.join(root, file), { throwIfNoEntry: false }),
 );
 
 /**
