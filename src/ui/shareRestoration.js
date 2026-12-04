@@ -187,6 +187,8 @@ export class ShareRestoration {
     this._disposed = false;
     this._shareTrackingAcquiringKey = null;
     this._shareTrackingNoticeGeneration = 0;
+    // The last notice this owner handed to the banner; a new link withdraws it.
+    this._presentedNotice = null;
     this._initialShareState = null;
     this._initialShareNavigationGeneration = null;
     this._initialShareRestoreTimeout = null;
@@ -217,13 +219,13 @@ export class ShareRestoration {
       this._hasShareState = true;
       applySharedWorldTime(savedState);
       if (savedState.layerStateInvalid) {
-        // Fail-closed decoding restored default layers; say so rather than
-        // let the recipient mistake them for the shared selection.
+        // The parser rejected the whole `l=` payload, so its layer selection
+        // is skipped: say so.
+        const noticeGeneration = ++this._shareTrackingNoticeGeneration;
         void this.initialRestorePromise.then(() =>
           this._presentAfterStartupCover(
             { message: t('Shared layer selection could not be restored') },
-            null,
-            () => !this._disposed,
+            noticeGeneration,
           ),
         );
       }
@@ -361,6 +363,17 @@ export class ShareRestoration {
   _restoreNavigatedShare(state) {
     if (this._disposed || !state) return;
     this._shareRestoreGeneration += 1;
+    // Notices of the replaced link leave: those still waiting for the start-up
+    // cover, and one already handed to the banner, queued or showing.
+    this._shareTrackingNoticeGeneration += 1;
+    if (
+      this._presentedNotice &&
+      this.feedback?._globalStatusNotice === this._presentedNotice
+    ) {
+      this.feedback._globalStatusNotice = null;
+      this.updateFeedback();
+    }
+    this._presentedNotice = null;
     const settle = (result) => {
       this._navigatedShareRestoreActive = false;
       window.dispatchEvent(
@@ -639,34 +652,33 @@ export class ShareRestoration {
   }
 
   /**
-   * Show a status notice once the start-up cover is gone, unless a newer
-   * notice (generation) has taken its place. A notice with a detail line is
-   * a last-known one: the sentence over the entity's id.
+   * Show a status notice once the start-up cover is gone, unless
+   * `_shareTrackingNoticeGeneration` has moved on (a newer notice or link, or
+   * teardown). A notice with a detail line is a last-known one: the sentence
+   * over the entity's id.
    * @param {{message: string, detail?: string}} notice
-   * @param {number | null} noticeGeneration
-   * @param {() => boolean} [canPresent] defaults to the share-follow
-   *   generation check; notices outside that sequence pass their own.
+   * @param {number} noticeGeneration
    */
-  _presentAfterStartupCover(
-    notice,
-    noticeGeneration,
-    canPresent = () =>
-      canPresentDeferredStatusNotice(
-        noticeGeneration,
-        this._shareTrackingNoticeGeneration,
-        this._disposed,
-      ),
-  ) {
-    const show = () =>
-      notice.detail
-        ? this.showStatus(notice.message, {
-            state: 'last-known',
-            detail: notice.detail,
-          })
-        : this.showStatus(notice.message);
+  _presentAfterStartupCover(notice, noticeGeneration) {
+    const show = () => {
+      if (notice.detail)
+        this.showStatus(notice.message, {
+          state: 'last-known',
+          detail: notice.detail,
+        });
+      else this.showStatus(notice.message);
+      this._presentedNotice = this.feedback?._globalStatusNotice ?? null;
+    };
     const showAfterStartupCover = () => {
       this._lifetime.frame(() => {
-        if (!canPresent()) return;
+        if (
+          !canPresentDeferredStatusNotice(
+            noticeGeneration,
+            this._shareTrackingNoticeGeneration,
+            this._disposed,
+          )
+        )
+          return;
         const startupCover = document.getElementById('loading-screen');
         if (
           !startupCover ||
@@ -677,10 +689,12 @@ export class ShareRestoration {
         }
         let fallbackTimer = null;
         let removeStartupListener = () => {};
+        // Recheck after the fade or 1 s: the opening can keep the cover up
+        // longer.
         const showOnce = () => {
           removeStartupListener();
           if (fallbackTimer) this._lifetime.cancelTimeout(fallbackTimer);
-          if (canPresent()) show();
+          showAfterStartupCover();
         };
         removeStartupListener = this._lifetime.listen(
           startupCover,

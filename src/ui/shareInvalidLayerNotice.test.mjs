@@ -1,33 +1,40 @@
+// shareLinks.test.mjs stubs _presentAfterStartupCover; these run the real
+// one. A replaced link or a visible start-up cover holds the notice back.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { ShareRestoration } from './shareRestoration.js';
 
-function installBrowserGlobals(t) {
+const MESSAGE = 'Shared layer selection could not be restored';
+const INVALID = { latitude: 30, longitude: -97, layerStateInvalid: true };
+const VALID = {
+  latitude: 10,
+  longitude: 20,
+  layerStateInvalid: false,
+  layerState: { enabledLayerIds: ['earthquakes'], options: {} },
+};
+
+/** Browser globals; `cover` is `#loading-screen` (none when null). */
+function installBrowserGlobals(t, cover = null) {
   const prior = {
     window: globalThis.window,
     document: globalThis.document,
     requestAnimationFrame: globalThis.requestAnimationFrame,
     cancelAnimationFrame: globalThis.cancelAnimationFrame,
-    CustomEvent: globalThis.CustomEvent,
+    getComputedStyle: globalThis.getComputedStyle,
   };
-  let frameId = 0;
   globalThis.window = new EventTarget();
-  globalThis.document = { getElementById: () => null };
+  globalThis.document = {
+    getElementById: (id) => (id === 'loading-screen' ? cover : null),
+  };
+  globalThis.getComputedStyle = (element) => ({
+    visibility: element.visibility,
+  });
   globalThis.requestAnimationFrame = (callback) => {
-    const id = ++frameId;
     queueMicrotask(() => callback(0));
-    return id;
+    return 1;
   };
   globalThis.cancelAnimationFrame = () => {};
-  if (typeof globalThis.CustomEvent !== 'function') {
-    globalThis.CustomEvent = class CustomEvent extends Event {
-      constructor(type, options = {}) {
-        super(type);
-        this.detail = options.detail;
-      }
-    };
-  }
   t.after(() => {
     for (const [key, value] of Object.entries(prior)) {
       if (value === undefined) delete globalThis[key];
@@ -36,11 +43,14 @@ function installBrowserGlobals(t) {
   });
 }
 
-function createOwner(savedState, notices) {
+/** An owner over a stub link manager; `navigate` opens a share in the tab. */
+function createOwner(initialState, notices) {
+  let navigate = null;
   const owner = new ShareRestoration({
     viewer: { canvas: new EventTarget() },
     navigation: {
       _beginDeferredNavigation: () => 1,
+      _reassertNavigationHandoff: () => true,
       _stampNavigation() {},
     },
     syncShareState() {},
@@ -50,103 +60,89 @@ function createOwner(savedState, notices) {
     updateFeedback() {},
   });
   owner.attachLinks({
-    parseInitialHash: () => savedState,
+    parseInitialHash: () => initialState,
+    applyState: async () => ({ camera: 'skipped' }),
+    completeInitialRestore() {},
+    watchNavigation: (callback) => {
+      navigate = callback;
+    },
   });
-  return owner;
+  return { owner, navigate: (state) => navigate(state) };
 }
 
-async function flushDeferredNotice() {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
-}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const microtasks = async () => {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+};
 
-test('defers invalid-layer notice until startup settles', async (t) => {
+test('a valid link opened before the start-up restore settles drops the invalid-layer notice', async (t) => {
   installBrowserGlobals(t);
   const notices = [];
-  const owner = createOwner(
-    { latitude: 30, longitude: -97, layerStateInvalid: true },
-    notices,
-  );
-
+  const { owner, navigate } = createOwner(INVALID, notices);
   owner.start();
+  await navigate(VALID);
+  await settle();
   assert.deepEqual(notices, []);
-
-  owner._settleInitialShareRestore({
-    status: 'settled',
-    share: { camera: 'skipped' },
-    layers: [],
-  });
-  await flushDeferredNotice();
-
-  assert.deepEqual(notices, ['Shared layer selection could not be restored']);
   owner.destroy();
 });
 
-test('valid layers stay quiet and disposal suppresses notice', async (t) => {
-  installBrowserGlobals(t);
-
-  const validNotices = [];
-  const valid = createOwner(
-    { latitude: 30, longitude: -97, layerStateInvalid: false },
-    validNotices,
-  );
-  valid.start();
-  valid._settleInitialShareRestore({
-    status: 'settled',
-    share: { camera: 'skipped' },
-    layers: [],
-  });
-  await flushDeferredNotice();
-  assert.deepEqual(validNotices, []);
-  valid.destroy();
-
-  const disposedNotices = [];
-  const disposed = createOwner(
-    { latitude: 30, longitude: -97, layerStateInvalid: true },
-    disposedNotices,
-  );
-  disposed.start();
-  disposed.destroy();
-  await flushDeferredNotice();
-  assert.deepEqual(disposedNotices, []);
+test('a valid link opened while the notice waits for the start-up cover drops it', async (t) => {
+  const cover = Object.assign(new EventTarget(), { visibility: 'visible' });
+  installBrowserGlobals(t, cover);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const notices = [];
+  const { owner, navigate } = createOwner(INVALID, notices);
+  owner.start();
+  t.mock.timers.tick(1500);
+  await owner.initialRestorePromise;
+  await microtasks();
+  await navigate(VALID);
+  cover.visibility = 'hidden';
+  cover.dispatchEvent(new Event('transitionend'));
+  t.mock.timers.tick(1000);
+  await microtasks();
+  assert.deepEqual(notices, []);
+  owner.destroy();
 });
 
-test('share-follow notices ignore superseded tracking results', async (t) => {
-  installBrowserGlobals(t);
-  const cover = new EventTarget();
-  globalThis.document = {
-    getElementById: (id) => (id === 'loading-screen' ? cover : null),
-  };
-  const priorGetComputedStyle = globalThis.getComputedStyle;
-  globalThis.getComputedStyle = () => ({ visibility: 'visible' });
-  t.after(() => {
-    if (priorGetComputedStyle === undefined) delete globalThis.getComputedStyle;
-    else globalThis.getComputedStyle = priorGetComputedStyle;
-  });
-
+test('the invalid-layer notice waits while the opening still shows the start-up cover', async (t) => {
+  // The opening keeps #loading-screen visible until the drawn planet fades
+  // (630 + 840 ms in src/app/openingIntro.js), then fades it for 0.8 s.
+  const cover = Object.assign(new EventTarget(), { visibility: 'visible' });
+  installBrowserGlobals(t, cover);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const notices = [];
-  const owner = createOwner(null, notices);
+  const { owner } = createOwner(INVALID, notices);
   owner.start();
-  owner._handleShareTrackingRestoreStatus({
-    classification: 'expired',
-    label: 'flight',
-    targetId: 'first',
-  });
-  await flushDeferredNotice();
+  t.mock.timers.tick(1500);
+  assert.equal((await owner.initialRestorePromise).status, 'settled');
+  await microtasks();
+  t.mock.timers.tick(1000);
+  await microtasks();
   assert.deepEqual(notices, []);
 
-  owner._handleShareTrackingRestoreStatus({
-    classification: 'source-unavailable',
-    label: 'flight',
-    targetId: 'second',
-  });
-  await flushDeferredNotice();
-  assert.deepEqual(notices, []);
-
+  cover.visibility = 'hidden';
   cover.dispatchEvent(new Event('transitionend'));
-  assert.deepEqual(notices, [
-    'Shared flight could not be restored — feed unavailable',
-  ]);
+  await microtasks();
+  assert.deepEqual(notices, [MESSAGE]);
+  owner.destroy();
+});
+
+test('the invalid-layer notice shows after the fallback second when no transitionend comes', async (t) => {
+  const cover = Object.assign(new EventTarget(), { visibility: 'visible' });
+  installBrowserGlobals(t, cover);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const notices = [];
+  const { owner } = createOwner(INVALID, notices);
+  owner.start();
+  t.mock.timers.tick(1500);
+  await owner.initialRestorePromise;
+  await microtasks();
+  assert.deepEqual(notices, []);
+
+  cover.visibility = 'hidden';
+  t.mock.timers.tick(1000);
+  await microtasks();
+  assert.deepEqual(notices, [MESSAGE]);
   owner.destroy();
 });

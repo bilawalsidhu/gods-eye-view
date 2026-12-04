@@ -1,5 +1,3 @@
-- Malformed v2 share links now alert recipients when their shared layer
-  selection cannot be restored. The message is deferred and localized; invalid
-  selections are still rejected entirely (kvnloo, #834; reported by daikaginza,
-  independently identified by KnottyDyes; reviews by asturksever and
-  quanticsoul4772).
+- Opening a v2 share link whose layer selection is malformed now says
+  `Shared layer selection could not be restored`; the `l=` layer selection
+  is skipped, as before (kvnloo, #834, thanks @daikaginza).
