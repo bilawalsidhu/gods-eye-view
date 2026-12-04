@@ -26,3 +26,11 @@ export function clearCardShown(id, owner) {
 export function cardShown(id) {
   return shown.get(id)?.view ?? null;
 }
+
+/** The shown cards that are folded or on a later page, as `[id, folded, page, pages]` by id. */
+export function cardsShownPages() {
+  return [...shown]
+    .filter(([, { view }]) => view.folded || view.page > 0)
+    .map(([id, { view }]) => [id, view.folded === true, view.page, view.pages])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}

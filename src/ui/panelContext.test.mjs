@@ -438,6 +438,68 @@ for (const part of ['rows', 'beyond']) {
   });
 }
 
+test('a Nearby card with only filtered-out rows exports the page and fold the user sees', async (t) => {
+  const fires = Array.from({ length: 5 }, (_, i) => ({
+    id: `F${11 + i}`,
+    key: `local-firms:F${11 + i}`,
+    frp: 1.5,
+    distanceKm: 11 + i,
+  }));
+  const c = cards({
+    card: place,
+    liveLayers: () => [
+      { id: 'local-firms', name: 'Active Fires', stats: { count: 20 } },
+    ],
+    layerModule: () => ({ getAnalystRecords: () => [] }),
+    // The card's local-scope reader: every fire is below the threshold.
+    inspectorGroup: (id) =>
+      id === 'local-firms'
+        ? { scope: 'nearby', count: 0, items: [], beyond: [] }
+        : null,
+  });
+  const owner = {};
+  t.after(() => clearCardShown('near:local-firms', owner));
+  const firesList = async () =>
+    (await readPanelContext(c, opts())).conditions.nearby.find(
+      (l) => l.layerId === 'local-firms',
+    );
+
+  assert.equal(await firesList(), undefined);
+
+  setCardShown('near:local-firms', owner, {
+    folded: false,
+    page: 2,
+    pages: 4,
+    rows: [],
+    overhead: [],
+    beyond: [],
+    filteredOut: fires,
+  });
+  const paged = await firesList();
+  assert.ok(paged);
+  assert.deepEqual(paged.items, []);
+  assert.equal(paged.page.number, 3);
+  assert.equal(paged.page.of, 4);
+  assert.deepEqual(
+    paged.page.filteredOut.map((r) => r.id),
+    ['F11', 'F12', 'F13', 'F14', 'F15'],
+  );
+
+  setCardShown('near:local-firms', owner, {
+    folded: true,
+    page: 0,
+    pages: 4,
+    rows: [],
+    overhead: [],
+    beyond: [],
+    filteredOut: [],
+  });
+  const folded = await firesList();
+  assert.ok(folded);
+  assert.equal(folded.folded, true);
+  assert.equal(folded.page, undefined);
+});
+
 test('a lost aircraft card says it left the feed', async () => {
   const c = cards({
     lost: true,

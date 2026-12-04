@@ -63,6 +63,7 @@ import {
   CONTEXT_SHOW_VIEW_EVENT,
 } from '../ui/contextEvents.js';
 import { announcePlacePick } from '../ui/placePick.js';
+import { cardsShownPages } from '../ui/cardsShown.js';
 import {
   imageryInInspect,
   WEATHER_PANEL_LAYER_IDS,
@@ -6879,6 +6880,7 @@ function panelSubject() {
             cards.inspectorLists.radio ?? null,
           ]
         : null,
+      cardsShownPages(),
       cards.locationWithheld === true,
       missions.enabled ? (missions.mission?.id ?? null) : null,
       contextRadiusKm.value,

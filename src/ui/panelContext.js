@@ -989,6 +989,8 @@ async function conditionsAt(
         list.items.length ||
         list.beyond.length ||
         list.overhead?.count ||
+        list.page ||
+        list.folded ||
         (!(query || satellite) &&
           (list.layerId === 'flights' ||
             (list.status !== 'ok' && readsLocalScope(list.layerId)))),

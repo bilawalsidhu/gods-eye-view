@@ -1213,9 +1213,9 @@ test('a never-selected storm hazard row resolves to a card once Cyclones is on',
   assert.equal(layer.getContextRecord('Ernesto'), undefined);
 });
 
-// A named storm within the radius lists once: the live analyst row (id = the
-// storm's name) is not added again from remembered rows (id =
-// cyclone:<advisory id>).
+// A named storm within the radius lists once: listed live (id
+// cyclone:<storm id>), it is not listed again from remembered rows under the
+// same id.
 test('a live named storm is not added again from remembered rows', async (t) => {
   const layer = await loadedLayer(
     t,

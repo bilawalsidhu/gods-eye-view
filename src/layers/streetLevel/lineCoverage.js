@@ -629,7 +629,10 @@ export function createLineCoverage({
   /** Recompute the tile set for the current camera and reconcile what is drawn. */
   function refresh() {
     const viewer = state.viewer;
-    if (!viewer || !state.context.isActive() || state.coverage.blocked) return;
+    if (!viewer || !state.context.isActive()) return;
+    // A key problem leaves nothing to read; a rate limit holds only the requests.
+    const { blocked } = state.coverage;
+    if (blocked && blocked !== 'rate-limited') return;
     const { zoom, tiles, hint, tooHigh } = wantedTiles(viewer);
     state.coverage.tooHigh = tooHigh === true;
     if (hint) {
@@ -639,6 +642,11 @@ export function createLineCoverage({
       return;
     }
     state.coverage.hint = '';
+    // What is drawn stays until the wait is over (see `block`).
+    if (blocked) {
+      notify();
+      return;
+    }
     state.coverage.zoom = zoom;
     const wanted = new Set(tiles.map(tileKey));
     for (const key of [...state.coverage.tiles.keys()])

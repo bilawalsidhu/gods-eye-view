@@ -103,8 +103,8 @@ async function handleTile(req, res, allow) {
  * GET /api/mapillary/overview — world coverage as `{configured, zoom,
  * cellDeg, cells: [[lon, lat, count, pointLon, pointLat]], partial}`: each
  * cell's mean point, its count and one real point of the cell; `partial`
- * while some tiles were not read. `{configured: false, cells: []}` without a
- * token.
+ * while some tiles were not read or the build's cell budget left cells out.
+ * `{configured: false, cells: []}` without a token.
  */
 export async function handleOverview(
   req,
