@@ -1174,3 +1174,22 @@ test('paintDetectionCallout snaps fractional coordinates consistently and reuses
   }
   assert.equal(sharedDoubleStrokeFound, true);
 });
+
+test('a card anchored exactly between two pixels stays on one of them', () => {
+  // The tracked satellite held at the centre of a view 2334 x 1015 px, as it
+  // projected in frames a moment apart (measured): the card must not jump.
+  const at = (anchorX, anchorY) =>
+    placementVariants({
+      anchorX,
+      anchorY,
+      width: 121,
+      height: 40,
+      viewportWidth: 2334,
+      viewportHeight: 1015,
+    })[0].rect;
+  const first = at(1166.999999999998, 507.4999999999974);
+  const second = at(1167.0000000000014, 507.5000000000026);
+  assert.deepEqual({ x: second.x, y: second.y }, { x: first.x, y: first.y });
+  // A real move still moves it.
+  assert.equal(at(1167, 508.1).y, first.y + 1);
+});
