@@ -12593,6 +12593,27 @@ test('the Spotlight chip translates generated labels at render time and preserve
     label: 'Flights spotlight',
   });
   assert.equal(await chip(), 'Flights spotlight');
+
+  // Unusable region (label without geometry) must fail closed instead of widening globally.
+  const badRegion = await runner('spotlight_entities', {
+    mode: 'isolate',
+    layers: ['flights'],
+    operator: 'Delta',
+    region: { label: 'Strait of Hormuz' },
+  });
+  assert.equal(badRegion.ok, false);
+  assert.match(badRegion.error, /resolve_area/);
+
+  // Scoped (non-anywhere) analyst_query spotlights tag spec.idScopedOnly = true
+  // so history restoration never widens them globally.
+  await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'radius', lat: 10, lon: 20, radiusKm: 100 },
+    spotlight: true,
+  });
+  const scopedSpot = getSpotlightState();
+  assert.equal(scopedSpot.active, true);
+  assert.equal(scopedSpot.spec?.idScopedOnly, true);
 });
 
 function pendingPanelRead(
