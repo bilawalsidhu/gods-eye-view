@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as Cesium from 'cesium';
 import {
   attachTileTreePruning,
   createTileTreePruner,
@@ -349,8 +350,9 @@ function attached(set, options = {}) {
     get updates() {
       return updates;
     },
-    draw() {
-      frameNumber += 1;
+    /** A drawn frame: the next frame number, or `number`. */
+    draw(number = frameNumber + 1) {
+      frameNumber = number;
       set.prePassesUpdate({ frameNumber });
     },
   };
@@ -365,7 +367,8 @@ test('attached, pruning starts with the first scene update and goes on timers', 
   assert.equal(nested.children.length, 2);
   scene.draw();
   assert.equal(scene.updates, 1);
-  // Three ticks to have a frame three ticks back, and one drawn since.
+  // Three ticks to have the frame recorded two ticks back, and one drawn
+  // since.
   scene.clock.advance(4_000);
   scene.draw();
   scene.clock.advance(2_000);
@@ -397,6 +400,127 @@ test('attached, no pass starts while no frame was drawn or the tile counts are u
   scene.draw();
   scene.clock.advance(2_000);
   assert.deepEqual(second.children, []);
+});
+
+/** Count the passes over `set`: each step reads the tileset's tile lists. */
+function countPasses(set) {
+  const counted = { passes: 0 };
+  let selected = set._selectedTiles;
+  Object.defineProperty(set, '_selectedTiles', {
+    get() {
+      counted.passes += 1;
+      return selected;
+    },
+    set(value) {
+      selected = value;
+    },
+  });
+  return counted;
+}
+
+test('attached, a nested tileset kept as recently used goes once it is old, though no count changed', () => {
+  const nested = idleExternal();
+  const set = tileset(tile({}, nested));
+  const counted = countPasses(set);
+  const before = set.statistics.numberOfTilesTotal;
+  const scene = attached(set);
+  scene.draw(); // frame 1
+  scene.clock.advance(4_000);
+  scene.draw(); // frame 2, in which a traversal reaches a tile under it
+  nested.children[0]._touchedFrame = 2;
+  scene.clock.advance(2_000);
+  assert.equal(counted.passes, 1);
+  assert.equal(nested.children.length, 2);
+  // The counts never change; the frames ticks back reach frame 2, then pass it.
+  for (const frame of [3, 4]) {
+    scene.draw(frame);
+    scene.clock.advance(2_000);
+    assert.equal(nested.children.length, 2);
+  }
+  assert.equal(set.statistics.numberOfTilesTotal, before);
+  scene.draw(5);
+  scene.clock.advance(2_000);
+  assert.deepEqual(nested.children, []);
+  assert.equal(counted.passes, 4);
+  // Settled: nothing left to prune later and the counts as after the pass.
+  for (let i = 0; i < 5; i += 1) {
+    scene.draw();
+    scene.clock.advance(2_000);
+  }
+  assert.equal(counted.passes, 4);
+});
+
+test('a tile reached before the frame number wrapped is old', () => {
+  // Cesium's frame number goes from 15,000,000 back to 1.
+  const beforeWrap = idleExternal(14_999_990);
+  const set = tileset(tile({}, beforeWrap));
+  assert.equal(pruneTileTree(set, { olderThan: 3, frame: 9 }).pruned, 1);
+});
+
+test('across a wrap, tiles reached since the frame given are kept on both sides of it', () => {
+  const lateBefore = idleExternal(14_999_998);
+  const afterWrap = idleExternal(2);
+  const earlyBefore = idleExternal(14_999_990);
+  const never = idleExternal(0);
+  const set = tileset(tile({}, lateBefore, afterWrap, earlyBefore, never));
+  assert.equal(
+    pruneTileTree(set, { olderThan: 14_999_995, frame: 3 }).pruned,
+    2,
+  );
+  assert.equal(lateBefore.children.length, 2);
+  assert.equal(afterWrap.children.length, 2);
+  assert.deepEqual(earlyBefore.children, []);
+  assert.deepEqual(never.children, []);
+});
+
+test('attached, passes go on across the frame number wrapping', () => {
+  const nested = idleExternal(14_999_990);
+  const set = tileset(tile({}, nested));
+  const scene = attached(set);
+  scene.draw(14_999_999);
+  scene.clock.advance(4_000);
+  // The next frame after 15,000,000 is 1: a later frame with a smaller number.
+  scene.draw(15_000_000);
+  scene.draw(1);
+  nested.children[0]._touchedFrame = 1;
+  scene.clock.advance(2_000);
+  assert.equal(nested.children.length, 2);
+  for (const frame of [2, 3]) {
+    scene.draw(frame);
+    scene.clock.advance(2_000);
+    assert.equal(nested.children.length, 2);
+  }
+  scene.draw(4);
+  scene.clock.advance(2_000);
+  assert.deepEqual(nested.children, []);
+});
+
+test('attached, a pass that throws lets the error through and the next tick prunes', () => {
+  const nested = idleExternal();
+  const set = tileset(tile({}, nested));
+  let children = nested.children;
+  let fail = true;
+  Object.defineProperty(nested, 'children', {
+    get() {
+      if (fail) {
+        fail = false;
+        throw new Error('walk failed');
+      }
+      return children;
+    },
+    set(value) {
+      children = value;
+    },
+  });
+  const scene = attached(set);
+  scene.draw();
+  scene.clock.advance(4_000);
+  scene.draw();
+  assert.throws(() => scene.clock.advance(2_000), /walk failed/);
+  assert.equal(children.length, 2);
+  scene.draw();
+  scene.clock.advance(2_000);
+  assert.deepEqual(children, []);
 });
 
 test('attached, a long pass runs in slices on timers between frames', () => {
@@ -459,4 +583,98 @@ test('a tileset stand-in that never updates in a scene is left alone', () => {
   attachTileTreePruning(set, { timers: clock.timers })();
   assert.equal(clock.count, 0);
   assert.equal('prePassesUpdate' in set, false);
+});
+
+test('with real Cesium tiles, a pruned nested tileset loads again under the same tile', async () => {
+  const box = [0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 100];
+  const rootJson = {
+    asset: { version: '1.1' },
+    geometricError: 1000,
+    root: {
+      boundingVolume: { box },
+      geometricError: 500,
+      refine: 'REPLACE',
+      children: [
+        {
+          boundingVolume: { box },
+          geometricError: 100,
+          content: { uri: 'nested.json' },
+        },
+      ],
+    },
+  };
+  const nestedJson = {
+    asset: { version: '1.1' },
+    geometricError: 100,
+    root: {
+      boundingVolume: { box },
+      geometricError: 50,
+      children: [
+        {
+          boundingVolume: { box },
+          geometricError: 0,
+          content: { uri: 'a.glb' },
+        },
+        {
+          boundingVolume: { box },
+          geometricError: 0,
+          content: { uri: 'b.glb' },
+        },
+      ],
+    },
+  };
+  const set = new Cesium.Cesium3DTileset({});
+  set._root = set.loadTileset(
+    new Cesium.Resource({ url: 'https://tiles.invalid/root.json' }),
+    rootJson,
+  );
+  const holder = set.root.children[0];
+  assert.equal(holder.hasUnloadedRenderableContent, true);
+  // Cesium's own request and processing, with the nested tileset's bytes
+  // answered here: the request goes through a clone of the tile's resource.
+  const bytes = new TextEncoder().encode(JSON.stringify(nestedJson)).buffer;
+  const own = holder._contentResource;
+  own.clone = function () {
+    const copy = Cesium.Resource.prototype.clone.call(this);
+    copy.fetchArrayBuffer = () => Promise.resolve(bytes.slice(0));
+    return copy;
+  };
+  const load = async () => {
+    await holder.requestContent();
+    holder.process(set, { commandList: [] });
+  };
+
+  await load();
+  assert.equal(holder.hasTilesetContent, true);
+  assert.equal(holder.contentReady, true);
+  assert.equal(holder.children.length, 1);
+  assert.equal(holder.children[0].children.length, 2);
+  assert.equal(set.statistics.numberOfTilesTotal, 5);
+  const under = [holder.children[0], ...holder.children[0].children];
+  const content = holder.content;
+
+  assert.deepEqual(pruneTileTree(set, { olderThan: 1, frame: 1 }), {
+    pruned: 1,
+    destroyed: 3,
+  });
+  assert.ok(under.every((t) => t.isDestroyed()));
+  assert.equal(content.isDestroyed(), true);
+  assert.equal(holder.isDestroyed(), false);
+  assert.deepEqual(holder.children, []);
+  assert.equal(holder.hasTilesetContent, false);
+  assert.equal(holder.hasUnloadedRenderableContent, true);
+  assert.equal(set.statistics.numberOfTilesTotal, 2);
+  assert.equal(set.statistics.numberOfTilesWithContentReady, 0);
+  assert.deepEqual(set.root.children, [holder]);
+
+  await load();
+  assert.equal(holder.hasTilesetContent, true);
+  assert.equal(holder.hasUnloadedRenderableContent, false);
+  assert.equal(holder.contentReady, true);
+  assert.equal(holder.children.length, 1);
+  const again = holder.children[0];
+  assert.equal(again.parent, holder);
+  assert.equal(again.children.length, 2);
+  assert.ok(again.children.every((t) => t.hasUnloadedRenderableContent));
+  assert.equal(set.statistics.numberOfTilesTotal, 5);
 });

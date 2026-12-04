@@ -447,6 +447,13 @@ test('Cesium keeps nested tilesets for good, and reloads a tile put back as befo
     read('Scene/Cesium3DTilesetTraversal.js'),
     /touchTile = function \(tile, frameState\) \{[\s\S]{0,200}?tile\._touchedFrame = frameState\.frameNumber;/,
   );
+  // A tile no traversal reached holds frame 0, and the frame number wraps
+  // from 15,000,000 to 1, never to 0.
+  assert.match(tile, /this\._touchedFrame = 0;/);
+  assert.match(
+    read('Scene/Scene.js'),
+    /CesiumMath\.incrementWrap\(\s*frameState\.frameNumber,\s*15000000\.0,\s*1\.0,\s*\)/,
+  );
   const tileset = read('Scene/Cesium3DTileset.js');
   // A loaded nested tileset hangs under the tile that named it, counted.
   assert.match(tileset, /parentTile\.children\.push\(rootTile\);/);

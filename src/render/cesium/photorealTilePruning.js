@@ -17,6 +17,10 @@
  * has content loaded or loading, is in Cesium's cache, is held by one of the
  * tileset's tile lists, or was reached by a traversal in the frames since
  * `olderThan`.
+ *
+ * Cesium's frame number wraps from 15,000,000 to 1 (`Scene.render`). A tile
+ * last reached in a frame numbered after the current one was reached before
+ * the wrap, and is as old as any other.
  */
 import {
   TILE_CONTENT_STATE,
@@ -35,8 +39,10 @@ export const PRUNE_SLICE_MS = 6;
 /** The wait between the slices of one pass. */
 export const PRUNE_SLICE_GAP_MS = 50;
 /**
- * How many pass ticks back the frame is that tiles must not have been used
- * since. With `PRUNE_INTERVAL_MS`, a tile unused for about six seconds.
+ * How many pass ticks, counting the current one, the frames are kept for:
+ * tiles must not have been used since the frame recorded `PRUNE_PASSES_BACK
+ * - 1` ticks back. With `PRUNE_INTERVAL_MS`, a tile unused for about four
+ * seconds.
  */
 export const PRUNE_PASSES_BACK = 3;
 
@@ -44,6 +50,11 @@ export const PRUNE_PASSES_BACK = 3;
 const CLOCK_EVERY = 64;
 
 const EMPTY = new Set();
+
+/** How a subtree is used: not at all, only by recent traversals, or more. */
+const IDLE = 0;
+const RECENT = 1;
+const ACTIVE = 2;
 
 /**
  * Prunes one tileset's tree in slices. `begin` starts a pass; `step` works
@@ -56,6 +67,10 @@ const EMPTY = new Set();
  * before it is pruned: a frame may have used a tile the walk had passed.
  * Detached tiles are destroyed in later work units, before the walk goes on.
  *
+ * A pass that keeps a nested tileset only because a traversal reached a tile
+ * in it recently says so (`keptAsRecent`): a later pass, with an older frame
+ * to compare against, may prune it although no tile count has changed.
+ *
  * @param {object} tileset Cesium3DTileset.
  * @param {{checkEvery?: number}} [options]
  */
@@ -64,47 +79,62 @@ export function createTileTreePruner(
   { checkEvery = CLOCK_EVERY } = {},
 ) {
   // The walk's path from the root: each tile, the next child to visit,
-  // whether anything under it seen so far is in use, and the slice in which
-  // the walk reached it.
+  // whether anything under it seen so far is in use, whether anything under
+  // it seen so far was reached by a traversal since `olderThan`, and the
+  // slice in which the walk reached it.
   const path = [];
   const nextChild = [];
   const inUse = [];
+  const reachedRecently = [];
   const reachedIn = [];
   let depth = 0;
   let startAtRoot = false;
   let slice = 0;
   let olderThan = 0;
+  let latestFrame = () => Infinity;
+  let frameNow = Infinity;
+  let keptAsRecent = false;
   let held = EMPTY;
   /** Tiles taken out of the tree, waiting to be destroyed. */
   const detached = [];
   const totals = { pruned: 0, destroyed: 0 };
 
-  function used(tile) {
+  function active(tile) {
     const state = tileContentState(tile);
     return (
       state === LOADING ||
       state === PROCESSING ||
       (tile.hasRenderableContent && (state === READY || state === EXPIRED)) ||
       tile.cacheNode !== undefined ||
-      tileTouchedFrame(tile) >= olderThan ||
       held.has(tile)
     );
   }
 
-  function anyUsed(top) {
+  function recent(tile) {
+    const touched = tileTouchedFrame(tile);
+    if (olderThan <= frameNow)
+      return touched >= olderThan && touched <= frameNow;
+    // The frame number wrapped since `olderThan`. A tile never reached has 0.
+    return touched >= olderThan || (touched >= 1 && touched <= frameNow);
+  }
+
+  function subtreeUse(top) {
+    let use = IDLE;
     const stack = [top];
     while (stack.length > 0) {
       const tile = stack.pop();
-      if (used(tile)) return true;
+      if (active(tile)) return ACTIVE;
+      if (recent(tile)) use = RECENT;
       for (const child of tile.children) stack.push(child);
     }
-    return false;
+    return use;
   }
 
   function enter(tile) {
     path[depth] = tile;
     nextChild[depth] = 0;
-    inUse[depth] = used(tile);
+    inUse[depth] = active(tile);
+    reachedRecently[depth] = recent(tile);
     reachedIn[depth] = slice;
     depth += 1;
   }
@@ -126,6 +156,7 @@ export function createTileTreePruner(
     depth = at;
     path[at] = undefined;
     let busy = inUse[at];
+    let reached = reachedRecently[at];
     // The root stays: the tileset's bounds and traversal start there.
     if (
       !busy &&
@@ -134,10 +165,20 @@ export function createTileTreePruner(
       tileContentState(tile) === READY &&
       children.length > 0
     ) {
-      if (reachedIn[at] !== slice && anyUsed(tile)) busy = true;
-      else prune(tile);
+      if (reachedIn[at] !== slice) {
+        const use = subtreeUse(tile);
+        busy = use === ACTIVE;
+        reached = use === RECENT;
+      }
+      if (!busy) {
+        if (reached) keptAsRecent = true;
+        else prune(tile);
+      }
     }
-    if (busy && at > 0) inUse[at - 1] = true;
+    if (at > 0) {
+      if (busy) inUse[at - 1] = true;
+      if (reached) reachedRecently[at - 1] = true;
+    }
   }
 
   function destroyOne() {
@@ -166,12 +207,24 @@ export function createTileTreePruner(
       return { ...totals };
     },
     /**
+     * Whether the current or last pass kept a nested tileset only because a
+     * traversal reached a tile in it since `olderThan`.
+     */
+    get keptAsRecent() {
+      return keptAsRecent;
+    },
+    /**
      * Start a pass, dropping one under way.
-     * @param {{olderThan: number}} options Tiles a traversal reached in this
-     *   frame or a later one are in use. At most the current frame number.
+     * @param {{olderThan: number, latestFrame?: () => number}} options Tiles
+     *   a traversal reached in frame `olderThan` or a later one are in use.
+     *   `latestFrame` answers the scene's current frame number, asked at each
+     *   step; a tile reached in a frame numbered after it was reached before
+     *   the frame number wrapped. Without it, frame numbers never wrap.
      */
     begin(options) {
       olderThan = options.olderThan;
+      latestFrame = options.latestFrame ?? (() => Infinity);
+      keptAsRecent = false;
       path.length = 0;
       depth = 0;
       startAtRoot = Boolean(tileset.root);
@@ -198,6 +251,7 @@ export function createTileTreePruner(
           break;
         }
       held = heldTiles();
+      frameNow = latestFrame();
       if (startAtRoot) {
         startAtRoot = false;
         enter(tileset.root);
@@ -225,12 +279,13 @@ export function createTileTreePruner(
 /**
  * Prune a tileset's tree in one go.
  * @param {object} tileset Cesium3DTileset.
- * @param {{olderThan: number}} options See `createTileTreePruner`'s `begin`.
+ * @param {{olderThan: number, frame?: number}} options `olderThan` as in
+ *   `createTileTreePruner`'s `begin`; `frame` the current frame number.
  * @returns {{pruned: number, destroyed: number}}
  */
-export function pruneTileTree(tileset, { olderThan }) {
+export function pruneTileTree(tileset, { olderThan, frame = Infinity }) {
   const pruner = createTileTreePruner(tileset);
-  pruner.begin({ olderThan });
+  pruner.begin({ olderThan, latestFrame: () => frame });
   pruner.step();
   return pruner.totals;
 }
@@ -238,10 +293,15 @@ export function pruneTileTree(tileset, { olderThan }) {
 /**
  * Prune the photorealistic tileset's tree from timers, between frames,
  * once it is updated in a scene. Every `intervalMs` a pass may start: when
- * the frame has moved on since `passesBack` ticks ago, and the tileset's
- * tile counts changed since the last pass ended. Tiles the traversals have
- * not reached since that frame may go. A pass works `sliceMs` at a time,
- * `sliceGapMs` apart. Stops when the tileset is destroyed.
+ * the frame has moved on since the one recorded `passesBack - 1` ticks ago
+ * (with the defaults, about 4 seconds), and either the tileset's tile
+ * counts changed since the last pass ended or that pass kept a nested
+ * tileset only because a traversal had reached it recently. Tiles the
+ * traversals have not reached since that frame may go. A pass works
+ * `sliceMs` at a time, `sliceGapMs` apart. A tree with nothing left to
+ * prune later and unchanged counts costs no pass. Stops when the tileset is
+ * destroyed. A pass that throws lets the error through to the timer, and the
+ * next tick starts a new pass.
  *
  * @param {object} tileset Cesium3DTileset.
  * @param {{intervalMs?: number, sliceMs?: number, sliceGapMs?: number,
@@ -271,9 +331,11 @@ export function attachTileTreePruning(
   let next = null;
   let running = false;
   let countsAfterPass = null;
+  let keptAsRecent = false;
   let detached = false;
   /** The frame number at each of the last `passesBack` ticks. */
   const frames = [];
+  const latestFrame = () => frame;
 
   const counts = () => {
     const stats = tileset.statistics;
@@ -298,11 +360,12 @@ export function attachTileTreePruning(
     if (frames.length > passesBack) frames.shift();
     if (running || frames.length < passesBack) return;
     const olderThan = frames[0];
-    // No frame since: nothing has changed.
-    if (!(frame > olderThan)) return;
-    if (counts() === countsAfterPass) return;
+    // No frame since: nothing has changed. (After a wrap, `frame` is the
+    // smaller.)
+    if (frame === olderThan) return;
+    if (!keptAsRecent && counts() === countsAfterPass) return;
     running = true;
-    pruner.begin({ olderThan });
+    pruner.begin({ olderThan, latestFrame });
     work();
   }
 
@@ -310,10 +373,22 @@ export function attachTileTreePruning(
     next = null;
     if (tileset.isDestroyed()) return detach();
     const stopAt = now() + sliceMs;
-    if (pruner.step(() => now() >= stopAt)) {
+    let done;
+    try {
+      done = pruner.step(() => now() >= stopAt);
+    } catch (error) {
+      // The pass is over; the next tick starts another whatever the counts.
       running = false;
-      countsAfterPass = counts();
-    } else next = timers.setTimeout(work, sliceGapMs);
+      countsAfterPass = null;
+      throw error;
+    }
+    if (!done) {
+      next = timers.setTimeout(work, sliceGapMs);
+      return;
+    }
+    running = false;
+    countsAfterPass = counts();
+    keptAsRecent = pruner.keptAsRecent;
   }
 
   function detach() {
