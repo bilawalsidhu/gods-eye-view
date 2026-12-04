@@ -1,13 +1,16 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { createPinia } from 'pinia';
 import { createApp, nextTick } from 'vue';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
+import { contextSearchOpen, contextSearchText } from './contextSearch.js';
 
-async function retainedCard(t, layerId, record) {
+// Context with the record's card open; `gone()` drops it from its feed.
+async function shownCard(t, layerId, record) {
   t.mock.method(
     globalThis,
     'fetch',
@@ -51,10 +54,18 @@ async function retainedCard(t, layerId, record) {
   store.select({ layerId, id: record.id }, { fly: false });
   await nextTick();
   assert.ok(document.querySelector('#entity-card .quake-summary__mag'));
-  present = false;
-  notify({ type: 'data' });
-  store.pulseInspector();
-  await nextTick();
+  return {
+    async gone() {
+      present = false;
+      notify({ type: 'data' });
+      store.pulseInspector();
+      await nextTick();
+    },
+  };
+}
+
+async function retainedCard(t, layerId, record) {
+  await (await shownCard(t, layerId, record)).gone();
   return document.querySelector('#entity-card');
 }
 
@@ -85,4 +96,36 @@ test('retained fire card keeps its fire power', async (t) => {
     /7\.5\s*MW/,
   );
   assert.match(card.textContent, /90%/);
+});
+
+test('the card search finds a quake by its magnitude class and depth band', async (t) => {
+  t.after(() => {
+    contextSearchOpen.value = false;
+    contextSearchText.value = '';
+  });
+  await shownCard(t, 'earthquakes', {
+    id: 'q1',
+    title: 'Quake one',
+    lat: 30.27,
+    lon: -97.74,
+    magnitude: 5.4,
+    depthKm: 10,
+    timeMs: Date.now() - 3_600_000,
+    presentation: { severity: 'Moderate', depthBand: 'Shallow' },
+  });
+  contextSearchOpen.value = true;
+  for (const word of ['Shallow', 'Moderate']) {
+    contextSearchText.value = word;
+    await nextTick();
+    assertSameNode(
+      document.querySelector('#entity-card .entity-card__no-match'),
+      null,
+      word,
+    );
+    assert.match(
+      document.querySelector('#entity-card .entity-card__more')?.textContent ??
+        '',
+      new RegExp(word),
+    );
+  }
 });

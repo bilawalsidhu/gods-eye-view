@@ -485,6 +485,13 @@ test('an airport from search opens its card with the flights already loaded with
     ['arriving', 'departing', 'around'],
     'arrivals first',
   );
+  // The phone card spans these across its grid by this selector (mobile-shell.css).
+  const spans = '#entity-card > .place-details--ordered > *';
+  for (const part of ['.place-line', '.place-details__tiles', '.nearby-lists'])
+    assert.ok(
+      $(part)?.matches(spans),
+      `${part} is a direct child of an ordered place wrapper`,
+    );
   assert.match(
     $('.place-details [data-layer="arriving"]').textContent,
     /SWA1123/,

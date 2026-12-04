@@ -1,5 +1,5 @@
-import { missionsByTime } from '../data/missionsByTime.js';
-import { greatCircleKm } from '../geoDistance.js';
+import { missionIsUpcoming, missionsByTime } from '../data/missionsByTime.js';
+import { parseCandidateKey, PRODUCTS } from '../layers/recentImagery/model.js';
 import { parseNearPointId } from '../layers/streetLevel/photos.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { assistantLocation } from './assistantLocation.js';
@@ -9,53 +9,85 @@ import {
   cardFilter,
   missionCardFacts,
   satelliteCardFacts,
+  STREET_PHOTO_FIELDS,
+  streetPhotoFacts,
+  streetPhotoFields,
 } from './entityCardFacts.js';
-import { fieldReading } from './fieldReading.js';
+import { fieldReadingsAt } from './fieldReading.js';
+import {
+  hazardFacts,
+  hazardRowSearchFields,
+  hazardSummary,
+} from './hazardSummary.js';
 import { shownLayerName } from './layerNames.js';
 import {
+  AIRPORT_TRAFFIC_KM,
+  AIRPORT_TRAFFIC_ROWS,
+  airportTrafficFigures,
+  nearbyRow,
   overheadAnchorAltitudeM,
   PLACE_LAYER,
+  readAirportTraffic,
   spotCoordinates,
 } from './placeCard.js';
 import {
+  beyondOnlyHead,
   cardScopeRank,
-  isOverheadAircraftLayer,
   isOverheadLayer,
   overheadFold,
 } from './inspectorOverhead.js';
 import {
   contextNeedle,
-  matchesMissionSearch,
+  missionSearchFields,
   matchesNeedle,
+  payloadSearchFields,
+  stageSearchFields,
 } from './contextSearch.js';
 import { approximatePosition } from './distanceText.js';
+import { cardShown } from './cardsShown.js';
 import { contextRadiusKm, overheadRangeKm } from './contextRadius.js';
-import { lastLoadedCounts } from './contextLists.js';
+import { imageryInInspect, lastLoadedCounts } from './contextLists.js';
 import {
+  nearbyGroups,
+  ownLayerFirst,
+  readsLocalScope,
+  remembersSeen,
+} from './nearbyGroups.js';
+import {
+  frameMissing,
+  layerColorScale,
+  overlayStatus,
+  readViewGroups,
+  viewExcluded,
+} from './viewGroups.js';
+import {
+  COUNT_TILE_LAYERS,
   countLayerRank,
+  LAYER_COUNTS_REFETCH_MS,
   selectCountTiles,
-  usesLoadedCount,
+  worldwideCountOf,
 } from './layerCounts.js';
 import {
   CONTEXT_EXEMPT,
+  feedTroubled,
+  flightsFeedTone,
   layerKindOf,
-  inspectorFeedLabel,
   inspectorHasLayers,
   MISSIONS_LAYER,
   presentLayerRow,
   showsPointWeather,
+  splitBar,
 } from './layerRowState.js';
+import { translateStatusMessage } from './statusText.js';
 import {
   hazardReadNear,
   HAZARD_LAYERS,
-  SATELLITE_NEARBY_LAYERS,
+  hazardRowCap,
+  hazardSearchFields,
   weatherLook,
 } from './spotConditions.js';
-import {
-  CARD_WEATHER_FRESH_MS,
-  readPointWeather,
-  weatherPoint,
-} from './viewWeather.js';
+import { sharedPointWeather, weatherPoint } from './viewWeather.js';
+import { jsonBytes } from '../voice/textProtocol.js';
 import {
   aircraftOverheadView,
   composeNearbyRows,
@@ -63,10 +95,10 @@ import {
   emptyFeedState,
   factLabel,
   factValue,
-  inspectorScope,
+  LIST_BEYOND_ROWS,
+  LIST_ROWS,
   viewMeasure,
   sayWords,
-  supportsLocalScopes,
 } from './stores/entityCard.js';
 
 /**
@@ -85,6 +117,7 @@ const PANEL_LAYER_CAP = 8;
 const PANEL_FACT_CAP = 12;
 const TEXT_CAP = 160;
 const DESCRIPTION_CAP = 300;
+const ID_CAP = 128;
 /** How long a feed read (hazards, weather) may hold the answer up. */
 const PANEL_READ_WAIT_MS = 1500;
 
@@ -109,7 +142,6 @@ const STORE_FACT_FIELDS = new Set([
 ]);
 
 function text(value, cap = TEXT_CAP) {
-  if (value === null || value === undefined) return null;
   if (typeof value !== 'string' && typeof value !== 'number') return null;
   const shown = String(value).replace(/\s+/g, ' ').trim();
   if (!shown) return null;
@@ -120,18 +152,26 @@ const finite = (value) => (Number.isFinite(value) ? value : null);
 const round = (value, digits = 1) =>
   Number.isFinite(value) ? Number(value.toFixed(digits)) : null;
 
+/** A fire the layer's filter leaves out, as the export lists it. */
+const outsideRow = (fire) => ({
+  id: text(fire.id),
+  key: text(fire.key),
+  frpMw: finite(fire.frp),
+  distanceKm: round(fire.distanceKm),
+});
+
 /** A read's answer, or `fallback` when it takes longer than `waitMs`. */
-async function within(promise, waitMs, fallback) {
+export async function within(promise, waitMs, fallback, timers = globalThis) {
   let timer = null;
   try {
     return await Promise.race([
       Promise.resolve(promise).catch(() => fallback),
       new Promise((resolve) => {
-        timer = setTimeout(() => resolve(fallback), waitMs);
+        timer = timers.setTimeout(() => resolve(fallback), waitMs);
       }),
     ]);
   } finally {
-    clearTimeout(timer);
+    if (timer !== null) timers.clearTimeout(timer);
   }
 }
 
@@ -143,30 +183,69 @@ function safe(read, fallback = null) {
   }
 }
 
-/** A shared Street Level coverage id keeps its provider and sequence. */
+/** A shared Street Level coverage id keeps its provider, its point at the shared precision, and its sequence. */
 function shareableId(layerId, id) {
   if (id == null) return null;
   const value = String(id);
+  // An overlong source id would crowd out what it names.
+  if (value.length > ID_CAP) return null;
   const near = layerId === 'street-level' ? parseNearPointId(value) : null;
   return near
-    ? ['near', near.providerId, near.sequenceId].filter(Boolean).join(':')
+    ? [
+        'near',
+        near.providerId,
+        `${Number(near.point.lat.toFixed(3))},${Number(near.point.lon.toFixed(3))}`,
+        near.sequenceId,
+      ]
+        .filter(Boolean)
+        .join(':')
     : value;
 }
 
+/** Whether a row's position may be shared: confirmed and not withheld. */
+const positionShared = (identity) =>
+  !(
+    identity?.record?.positionUnconfirmed || identity?.record?.locationWithheld
+  );
+
+const CONTACTS_LAYER = 'military-awareness';
+/** A Contacts entry shares its subject's position only while the subject's own layer still has it and confirms it. */
+function subjectUnconfirmed(cards, layerId, id, record = null) {
+  if (layerId !== CONTACTS_LAYER || id == null) return false;
+  // A subject its own layer no longer has (or the entry says is lost) is not confirmed.
+  if (record?.lost === true) return true;
+  const raw = String(id).replace(/^military-awareness:/, '');
+  const split = raw.indexOf(':');
+  if (split <= 0) return false;
+  const subject = safe(() =>
+    cards?.describe?.({
+      layerId: raw.slice(0, split),
+      id: raw.slice(split + 1),
+    }),
+  );
+  return !subject || subject.positionUnconfirmed === true;
+}
+
 /** A list row with its shareable identity, title and distance. */
-function shareableRows(rows, approximate, toRow) {
+function shareableRows(cards, rows, approximate) {
   return rows
-    .filter(({ identity }) => {
-      const record = identity?.record;
-      return !(record?.positionUnconfirmed || record?.locationWithheld);
-    })
+    .filter(
+      ({ identity }) =>
+        positionShared(identity) &&
+        !subjectUnconfirmed(
+          cards,
+          identity?.layerId,
+          identity?.record?.id ?? identity?.id,
+          identity?.record,
+        ),
+    )
     .slice(0, PANEL_LIST_CAP)
-    .map((row) => toRow(row, approximate));
+    .map((row) => listRow(row, approximate));
 }
 
 function listRow(row, approximate = false) {
   const identity = row?.identity;
-  return {
+  const out = {
     title: text(row?.title) ?? text(identity?.label),
     distanceKm: round(row?.distanceKm),
     ...((approximate || approximatePosition(identity?.record)) && {
@@ -175,12 +254,28 @@ function listRow(row, approximate = false) {
     layerId: identity?.layerId ?? null,
     id: shareableId(identity?.layerId, identity?.id),
   };
+  if (identity?.layerId === 'wildlife-sightings')
+    rankedFrom.set(out, {
+      lat: identity.record?.lat,
+      lon: identity.record?.lon,
+      obscured: identity.record?.obscured === true,
+      source: identity.record?.source,
+    });
+  return out;
 }
+
+/** The source position each exported Wildlife row was ranked from, re-checked once the caller's read settles. */
+const rankedFrom = new WeakMap();
 
 /**
  * One layer's list as the panel's layer card holds it: the count in its
  * scope, the nearest rows, and the rows past the scope (with what the layer
- * loaded before, nearest first, when its own rows are few).
+ * loaded before, nearest first, when its own rows are few). The nearest rows
+ * stay whatever the card shows; `folded` and `page` say what the user sees
+ * on the card `cardId` names. `page` lists the rows on that card's page as
+ * the card divides them: `items` in scope, `overhead` (an array, unlike the
+ * top-level `overhead`), `beyond` past the divider, and `filteredOut`, the
+ * rows the layer's filter leaves out.
  */
 function layerList(cards, group, center, options = {}) {
   const {
@@ -188,22 +283,14 @@ function layerList(cards, group, center, options = {}) {
     radiusKm = null,
     remembers = true,
     approximate = false,
-    satellite = false,
     view = null,
-    toRow,
+    headline = '',
+    cardId = '',
   } = options;
-  const module = safe(() => cards.layerModule(group.layerId));
-  const base = satellite
-    ? {
-        ...group,
-        beyond: (group.beyond ?? []).slice(
-          0,
-          Math.max(0, PANEL_LIST_CAP - (group.count ?? 0)),
-        ),
-      }
-    : group;
+  const onScreen = cardId ? cardShown(cardId) : null;
+  const module = cards.layerModule(group.layerId);
   const nearby = (recall) =>
-    composeNearbyRows(module, base, {
+    composeNearbyRows(module, group, {
       center,
       radiusKm,
       pageSize: PANEL_LIST_CAP,
@@ -211,22 +298,18 @@ function layerList(cards, group, center, options = {}) {
       excludeKey,
     });
   const { rows, beyond, count, fallback } = view
-    ? (safe(
-        () =>
-          composeViewRows(module, group.layerId, group, {
-            count: group.count,
-            scope: group.scope,
-            center,
-            globe: view.globe,
-            measure: viewMeasure(view.where, view.globe),
-            remembers,
-          }),
-        null,
+    ? (safe(() =>
+        composeViewRows(module, group.layerId, group, {
+          count: group.count,
+          scope: group.scope,
+          center,
+          globe: view.globe,
+          measure: viewMeasure(view.where, view.globe),
+          remembers,
+        }),
       ) ?? nearby(false))
-    : (safe(
-        () => nearby(remembers && Number.isFinite(radiusKm) && center),
-        null,
-      ) ?? nearby(false));
+    : (safe(() => nearby(remembers && Number.isFinite(radiusKm) && center)) ??
+      nearby(false));
   const status = group.readFailed
     ? 'unavailable'
     : group.loading
@@ -238,6 +321,24 @@ function layerList(cards, group, center, options = {}) {
     settled: status === 'ok',
     additive: group.scope !== 'total',
   });
+  // Nothing in view, rows past it: Inspect's head figure counts those rows.
+  const beyondOnly =
+    Boolean(view) &&
+    beyondOnlyHead({
+      globe: view.globe,
+      settled: status === 'ok',
+      count,
+      rows: rows.length,
+      beyond: beyond.length,
+      fold,
+      headline,
+    });
+  // In scope only: the Overhead count stays apart, under `overhead`.
+  const shownCount =
+    status === 'ok' && (!fallback || fold.overheadOnly)
+      ? finite(fold.both ? count : fold.count)
+      : null;
+  const bar = splitBar(group.breakdown, 1);
   return {
     layerId: group.layerId,
     layerName: text(group.layerName),
@@ -247,21 +348,64 @@ function layerList(cards, group, center, options = {}) {
       : fallback
         ? 'none'
         : group.scope || null,
-    count:
-      status === 'ok' && (!fallback || fold.overheadOnly)
-        ? finite(fold.count)
-        : null,
+    count: shownCount,
+    // Inspect counts Street Traffic in road segments.
+    ...(group.layerId === 'traffic' &&
+      Number.isFinite(shownCount) && { unit: text(t('Road segments')) }),
+    // The breakdown bar under the card: its classes, worded as its key words them.
+    ...(bar && {
+      classes: {
+        total: bar.total,
+        parts: bar.parts.slice(0, PANEL_LIST_CAP).map((part) => ({
+          label: text(t(part.label, part.context && { context: part.context })),
+          count: finite(part.count),
+        })),
+        ...(bar.parts.length > PANEL_LIST_CAP && {
+          partsOmitted: bar.parts.length - PANEL_LIST_CAP,
+        }),
+      },
+    }),
     ...(status === 'ok' &&
       group.overhead?.count > 0 && {
         overhead: {
           count: finite(group.overhead.count),
-          items: shareableRows(group.overhead.items || [], approximate, toRow),
+          items: shareableRows(cards, group.overhead.items || [], approximate),
         },
       }),
-    items: shareableRows(rows, approximate, toRow),
-    beyond: shareableRows(beyond, approximate, toRow),
+    ...(beyondOnly && { beyondCount: beyond.length }),
+    items: shareableRows(cards, rows, approximate),
+    beyond: shareableRows(cards, beyond, approximate),
+    ...(onScreen?.folded && { folded: true }),
+    ...(onScreen &&
+      !onScreen.folded &&
+      onScreen.page > 0 && {
+        page: shownPage(cards, onScreen, approximate),
+      }),
   };
 }
+
+/** The rows on a layer card's later page, divided as the card divides them. */
+function shownPage(cards, onScreen, approximate) {
+  const overhead = shareableRows(cards, onScreen.overhead ?? [], approximate);
+  const beyond = shareableRows(cards, onScreen.beyond ?? [], approximate);
+  const filteredOut = (onScreen.filteredOut ?? [])
+    .slice(0, PANEL_LIST_CAP)
+    .map(outsideRow);
+  return {
+    number: onScreen.page + 1,
+    of: onScreen.pages,
+    items: shareableRows(cards, onScreen.rows, approximate),
+    ...(overhead.length && { overhead }),
+    ...(beyond.length && { beyond }),
+    ...(filteredOut.length && { filteredOut }),
+  };
+}
+
+/** A picked spot, known by its position (not an airport or a launch pad). */
+const pickedByPosition = (card) =>
+  card.layerId === PLACE_LAYER &&
+  !card.place?.airport &&
+  !card.place?.missionId;
 
 /** The open card's own facts and its layer's summary. */
 function itemFacts(cards, card, { shared, withheld, now, query }) {
@@ -276,16 +420,45 @@ function itemFacts(cards, card, { shared, withheld, now, query }) {
   const camera =
     card.layerId === 'cctv' ? safe(() => cards.cameraDetails(id)) : null;
   const { tiles, facts: cameraFacts } = cameraCardFields(camera);
+  // A Street Level photo lists the facts its card shows, in place of the record fields they read.
+  const photoFacts =
+    card.layerId === 'street-level' && id != null
+      ? streetPhotoFacts(
+          streetPhotoFields(
+            safe(() => cards.layerModule('street-level')?.photo?.(id)),
+          ),
+        )
+      : [];
+  // Under a search Inspect hides the hazard summary and lists its matching
+  // rows among the facts, in place of the card facts they stand for.
+  const hazardRows = query
+    ? (safe(() => hazardSummary(cards, card))?.rows ?? [])
+    : [];
+  const hazardFields = new Set(hazardRows.flatMap((row) => row.fields ?? []));
   const allFacts = [
-    ...(Array.isArray(card.facts) ? card.facts : []),
+    ...(Array.isArray(card.facts) ? card.facts : []).filter(
+      (fact) => !hazardFields.has(fact?.field),
+    ),
+    ...photoFacts,
     ...satelliteCardFacts(satellite),
     ...cameraFacts,
     ...tiles.map(({ label, number }) => ({ label, value: number })),
+    ...hazardRows.map((row) => ({
+      label: row.label,
+      value: row.value,
+      search: hazardRowSearchFields(row, card),
+      ...(row.link?.href && { link: row.link.href }),
+    })),
   ];
   const publicFacts =
     card.layerId === 'street-level'
       ? allFacts.filter(
-          (fact) => !['still', 'externalUrl'].includes(fact.field),
+          (fact) =>
+            ![
+              'still',
+              'externalUrl',
+              ...(photoFacts.length ? STREET_PHOTO_FIELDS : []),
+            ].includes(fact.field),
         )
       : allFacts;
   const kept = omitText
@@ -295,41 +468,41 @@ function itemFacts(cards, card, { shared, withheld, now, query }) {
           : !String(fact?.field ?? '').startsWith('details:'),
       )
     : publicFacts;
-  const byPosition =
-    card.layerId === PLACE_LAYER &&
-    !card.place?.airport &&
-    !card.place?.missionId;
+  const byPosition = pickedByPosition(card);
   const placeId =
     byPosition && Number.isFinite(shared?.lat) && Number.isFinite(shared?.lon)
       ? `${shared.lat},${shared.lon}`
       : null;
   const facts = kept
-    .filter(
-      (fact) =>
-        !query ||
-        matchesNeedle(
-          query,
-          factLabel(fact),
-          factValue(fact),
-          fact?.value,
-          fact?.label,
-        ),
+    .filter((fact) =>
+      matchesNeedle(
+        query,
+        factLabel(fact),
+        factValue(fact),
+        fact?.value,
+        fact?.label,
+        ...(fact?.search ?? []),
+      ),
     )
     .map((fact) => ({
       label: text(factLabel(fact)),
       value: text(factValue(fact)),
+      ...(text(fact?.link, 300) && { link: text(fact.link, 300) }),
     }))
     .filter((fact) => fact.label && fact.value)
     .slice(0, PANEL_FACT_CAP);
-  const rawId =
-    card.identity?.id === undefined ? null : String(card.identity.id);
+  const rawId = id === undefined ? null : String(id);
   const exportedId = shareableId(card.layerId, rawId);
+  // A withheld sighting's time stays out with its place: its observer may have made it private.
+  const timeWithheld = withheld && card.layerId === 'wildlife-sightings';
   const item = {
     key: byPosition
       ? placeId && `${PLACE_LAYER}:${placeId}`
-      : exportedId !== rawId
-        ? `${card.layerId}:${exportedId}`
-        : text(card.key),
+      : rawId !== null && exportedId === null
+        ? null
+        : exportedId !== rawId
+          ? `${card.layerId}:${exportedId}`
+          : text(card.key),
     layerId: card.layerId ?? null,
     id: byPosition ? placeId : exportedId,
     layerName: text(card.layerName),
@@ -351,8 +524,9 @@ function itemFacts(cards, card, { shared, withheld, now, query }) {
     ...(withheld && { locationWithheld: true }),
     ...(approximatePosition(card) && { approximate: true }),
     source: text(safe(() => cards.sourceOf(card))),
-    observedAgeMs:
-      observedAt !== null
+    observedAgeMs: timeWithheld
+      ? null
+      : observedAt !== null
         ? Math.max(0, now - observedAt)
         : lost
           ? null
@@ -360,6 +534,7 @@ function itemFacts(cards, card, { shared, withheld, now, query }) {
     ...(lost && { lost: true }),
     facts,
     warnings: (card.warnings || []).map((value) => text(value)).filter(Boolean),
+    ...(card.usageNote && { usageNote: text(card.usageNote) }),
     description:
       omitText || !matchesNeedle(query, card.description)
         ? null
@@ -377,53 +552,83 @@ function itemFacts(cards, card, { shared, withheld, now, query }) {
       : null,
   };
   // Inspect hides the hazard summary while a search narrows the card.
-  if (!query && card.layerId === 'earthquakes') {
-    const record = safe(() =>
-      cards.layerModule('earthquakes')?.getContextRecord?.(id),
-    );
-    if (record) {
-      const shown = record.presentation ?? {};
-      item.quake = {
-        magnitude: finite(record.magnitude),
-        severity: text(shown.severity),
-        depthKm: finite(record.depthKm),
-        depthBand: text(shown.depthBand),
-        timeMs: finite(record.timeMs),
-        link: text(shown.link, 300),
-        source: 'USGS',
-      };
-    }
-  }
-  if (!query && card.layerId === 'local-firms') {
-    const record = safe(() =>
-      cards.layerModule('local-firms')?.getContextRecord?.(id),
-    );
-    if (record) {
-      const shown = record.presentation ?? {};
-      item.fire = {
-        frpMw: finite(record.frp),
-        confidence: finite(
-          shown.numericConfidence === undefined && record.sensor === 'MODIS'
-            ? record.confidence
-            : shown.numericConfidence,
-        ),
-        confidenceWord: text(shown.confidenceWord),
-        satellite: text(record.satellite),
-        sensor: text(record.sensor),
-        detectedAtMs: finite(record.acqTime),
+  const hazard = query
+    ? null
+    : safe(() => hazardFacts(cards.layerModule(card.layerId), card));
+  if (hazard?.kind === 'quake')
+    item.quake = {
+      magnitude: hazard.magnitude,
+      severity: text(hazard.presentation.severity),
+      depthKm: hazard.depthKm,
+      depthBand: text(hazard.presentation.depthBand),
+      timeMs: hazard.timeMs,
+      link: text(hazard.presentation.link, 300),
+      source: 'USGS',
+    };
+  if (hazard?.kind === 'fire')
+    item.fire = {
+      frpMw: hazard.frpMw,
+      confidence: hazard.confidence,
+      confidenceWord: text(hazard.confidenceWord),
+      satellite: text(hazard.satellite),
+      sensor: text(hazard.sensor),
+      detectedAtMs: hazard.detectedAtMs,
+    };
+  // An airport's arrivals and departures, as its card counts them.
+  if (!query && card.place?.airport) {
+    const row =
+      cards.allLayers().find((layer) => layer.id === 'flights') || null;
+    if (!row?.enabled) {
+      item.airportTraffic = { radiusKm: AIRPORT_TRAFFIC_KM, status: 'off' };
+    } else {
+      // Flights whose position may not be shared are neither counted nor
+      // listed; the export does not keep ground speeds for the card's next read.
+      const { traffic, readFailed } = readAirportTraffic(
+        cards,
+        card,
+        cards.airportSpeeds,
+        { note: false, shareable: true },
+      );
+      const { tone, arriving, departing } = airportTrafficFigures(
+        traffic,
+        row,
+        readFailed,
+      );
+      // The first flights of each group, as the card lists them.
+      const flights = (entries, via = null) =>
+        entries.slice(0, AIRPORT_TRAFFIC_ROWS).map((entry) => ({
+          ...listRow(nearbyRow('flights', entry)),
+          ...(via &&
+            text(entry.record?.[via]) && { via: text(entry.record[via]) }),
+          ...(entry.guessed && { estimated: true }),
+        }));
+      item.airportTraffic = {
+        radiusKm: AIRPORT_TRAFFIC_KM,
+        status: tone === 'nominal' ? 'ok' : tone,
+        arriving: {
+          ...arriving,
+          flights: flights(traffic.arriving, 'routeOrigin'),
+        },
+        departing: {
+          ...departing,
+          flights: flights(traffic.departing, 'routeDestination'),
+        },
+        other: traffic.other.length,
+        otherFlights: flights(traffic.other),
       };
     }
   }
   return item;
 }
 
+/** Export keys of mission card fields whose id names something else. */
+const MISSION_FACT_KEYS = { distance: 'altitude' };
+
 /** The selected mission's card facts. */
 function missionFacts(mission, query) {
-  const match = (label, ...values) =>
-    !query || matchesNeedle(query, t(label), ...values);
   const facts = Object.fromEntries(
     missionCardFacts(mission).map(({ field, label, value }) => [
-      field,
+      MISSION_FACT_KEYS[field] ?? field,
       matchesNeedle(query, label, value) ? text(value) : null,
     ]),
   );
@@ -436,16 +641,7 @@ function missionFacts(mission, query) {
     lat: finite(mission.lat),
     lon: finite(mission.lon),
     stages: (mission.stages || [])
-      .filter((s) =>
-        match(
-          'STAGE',
-          s?.name,
-          s?.status,
-          s?.detail,
-          s?.destination,
-          s?.position,
-        ),
-      )
+      .filter((s) => matchesNeedle(query, ...stageSearchFields(s)))
       .slice(0, PANEL_LIST_CAP)
       .map((stage) => ({
         name: text(stage?.name),
@@ -458,9 +654,7 @@ function missionFacts(mission, query) {
       ? text(mission.payloadsMore)
       : null,
     payloads: (mission.payloads || [])
-      .filter((p) =>
-        match('PAYLOAD', p?.name, p?.type, p?.detail, p?.destination),
-      )
+      .filter((p) => matchesNeedle(query, ...payloadSearchFields(p)))
       .slice(0, PANEL_LIST_CAP)
       .map((payload) => ({
         name: text(payload?.name),
@@ -474,68 +668,116 @@ function missionFacts(mission, query) {
 // Forecasts and model estimates are valid at the layer's timestamp.
 const FORECAST_FIELDS = new Set(['wind']);
 
+/** The days Recent Imagery draws now, by slot (the field value is the newest pass at the point). */
+function imageryShown(cards) {
+  const shot = safe(() => cards.layerModule('recent-imagery')?.getSnapshot?.());
+  if (!shot?.shown) return null;
+  const slot = (id) => {
+    const day = parseCandidateKey(shot.shown[id]);
+    return day
+      ? {
+          day: day.day,
+          source: text(t(PRODUCTS[day.product].name)),
+          preview: shot.preview?.slot === id,
+        }
+      : null;
+  };
+  const compared = shot.mode === 'ab' || shot.mode === 'basemap';
+  return {
+    mode: text(shot.mode),
+    a: slot('a'),
+    // How opaque the drawn days are (0 is not seen).
+    opacity: finite(shot.alpha),
+    ...(shot.mode === 'ab' && { b: slot('b') }),
+    ...(compared && {
+      comparison: {
+        active: shot.comparison?.active === true,
+        suspended: shot.comparison?.suspended === true,
+      },
+      // Slot A draws on the left unless the sides were swapped; against the
+      // basemap the other side is the basemap.
+      ...(shot.comparison?.active && {
+        left: shot.swapped ? (shot.mode === 'ab' ? 'b' : 'basemap') : 'a',
+      }),
+    }),
+  };
+}
+
 /**
  * Field layers read at a point (wind, GNSS, imagery, air quality): each
- * value with where it comes from and whether it is a model estimate.
+ * value with where it comes from and whether it is a model estimate. The
+ * card leaves out a point outside a layer's coverage; the view says why it
+ * has no reading there, as Inspect's tiles do.
  */
-function fieldValues(cards, lat, lon, ownLayer = '', query = '') {
-  return safe(() => cards.liveLayers(), [])
-    .filter((row) => !CONTEXT_EXEMPT.includes(row.id) && row.id !== ownLayer)
-    .flatMap((row) => {
-      let found;
-      try {
-        found = cards.valueAt(row.id, lat, lon);
-      } catch {
-        found = { readFailed: true };
-      }
-      if (found === undefined) return [];
-      if (found?.outsideCoverage === true) return [];
-      const { tone } = presentLayerRow(row);
-      if (query) {
-        const reading = fieldReading(
-          found,
-          { id: row.id, tone, toneText: inspectorFeedLabel(tone) },
-          { emptyValue: t('No reading here'), omitOutsideCoverage: true },
-        );
-        if (
-          !reading ||
-          !matchesNeedle(
-            query,
-            shownLayerName(row.name, row.id),
-            reading.value,
-            reading.detail,
-          )
-        )
-          return [];
-      }
-      const modelled = FORECAST_FIELDS.has(row.id) || found?.model === true;
-      const status =
-        found?.pending === true || (found === null && tone === 'loading')
-          ? 'pending'
-          : found?.readFailed ||
-              (found === null && ['unavailable', 'degraded'].includes(tone))
-            ? 'unavailable'
-            : found?.value
-              ? 'ok'
-              : 'none';
-      return [
-        {
-          layerId: row.id,
-          layerName: text(row.name),
-          status,
-          value: status === 'ok' ? text(found.value) : null,
-          detail: text(found?.reason || found?.detail),
-          level: text(found?.level),
-          observedAtMs: modelled ? null : finite(found?.at),
-          validAtMs: modelled ? finite(found?.at) : null,
-          stale: found?.stale === true,
-          modelEstimate: modelled,
-          source: text(found?.credit) || text(row.source) || null,
-        },
-      ];
-    })
-    .slice(0, PANEL_LAYER_CAP);
+function fieldValues(
+  cards,
+  lat,
+  lon,
+  { ownLayer = '', query = '', omitOutsideCoverage = true } = {},
+) {
+  return fieldReadingsAt(cards, lat, lon, {
+    ownLayer,
+    omitOutsideCoverage,
+  }).flatMap(({ row, layer: { tone }, found, reading }) => {
+    if (
+      query &&
+      !matchesNeedle(
+        query,
+        shownLayerName(row.name, row.id),
+        reading.value,
+        reading.detail,
+      )
+    )
+      return [];
+    const modelled = FORECAST_FIELDS.has(row.id) || found?.model === true;
+    const status = reading.pending
+      ? 'pending'
+      : reading.failed
+        ? 'unavailable'
+        : reading.empty
+          ? 'none'
+          : 'ok';
+    const scale = found?.offLegend
+      ? null
+      : safe(() => layerColorScale(row.id, cards.layerModule(row.id)));
+    return [
+      {
+        layerId: row.id,
+        layerName: text(row.name),
+        status,
+        value: status === 'ok' ? text(found.value) : null,
+        detail: text(found?.reason || found?.detail),
+        level: text(found?.level),
+        observedAtMs: modelled ? null : finite(found?.at),
+        validAtMs: modelled ? finite(found?.at) : null,
+        stale: found?.stale === true || tone === 'stale',
+        // A value held through a failed refresh keeps Inspect's feed mark.
+        ...(status === 'ok' &&
+          !['nominal', 'loading'].includes(tone) && { feedStatus: tone }),
+        modelEstimate: modelled,
+        source: text(found?.credit) || text(row.source) || null,
+        ...(scale && {
+          scale: { label: text(scale.label), range: text(scale.range) },
+        }),
+      },
+    ];
+  });
 }
+
+/** A layer's own Inspect summary: its headline, counts by band, coverage note and first rows. */
+const layerSummary = (summary) => ({
+  headline: text(summary.headline),
+  bands: (summary.bands || []).map((band) => ({
+    label: text(band.label),
+    count: finite(band.count),
+  })),
+  note: text(summary.note),
+  items: (summary.items || []).slice(0, 3).map((row) => ({
+    lead: text(row.lead),
+    text: text(row.text),
+    id: text(row.key),
+  })),
+});
 
 /** A weather reading's values, with its source and age. */
 function weatherValues(read) {
@@ -561,8 +803,8 @@ function weatherValues(read) {
 
 /** The filters a layer's card shows, and what they leave out near a point. */
 function layerFilters(cards, at, ownLayer = '') {
-  return safe(() => cards.liveLayers(), []).flatMap((row) => {
-    const module = safe(() => cards.layerModule(row.id));
+  return cards.liveLayers().flatMap((row) => {
+    const module = cards.layerModule(row.id);
     const controls = safe(() => module?.getRowControls?.());
     if (
       !controls ||
@@ -575,9 +817,8 @@ function layerFilters(cards, at, ownLayer = '') {
     const filtering = thresholdActive || Boolean(active);
     const outside =
       filtering && at && typeof module.getFilteredOutNearest === 'function'
-        ? safe(
-            () => module.getFilteredOutNearest(at.lat, at.lon, PANEL_LIST_CAP),
-            null,
+        ? safe(() =>
+            module.getFilteredOutNearest(at.lat, at.lon, PANEL_LIST_CAP),
           )
         : null;
     return [
@@ -598,12 +839,7 @@ function layerFilters(cards, at, ownLayer = '') {
               total: finite(outside.total),
               nearest: (outside.rows || [])
                 .slice(0, PANEL_LIST_CAP)
-                .map((fire) => ({
-                  id: text(fire.id),
-                  key: text(fire.key),
-                  frpMw: finite(fire.frp),
-                  distanceKm: round(fire.distanceKm),
-                })),
+                .map(outsideRow),
             }
           : null,
       },
@@ -624,45 +860,34 @@ async function conditionsAt(
     excludeKey = '',
     ownLayer = '',
     shownAt,
-    readAt,
     swathKm,
     approximate = false,
     locationHidden,
     pointWeather = true,
     weatherOnly = false,
     anchorAltitudeM = 0,
+    cardRead = false,
   },
-  { radiusKm, hazards, waitMs, query, toRow },
+  { radiusKm, hazards, waitMs, query },
 ) {
-  const here = readAt ?? { lat, lon };
+  const here = shownAt ?? { lat, lon };
   const satellite = ownLayer === 'satellites';
   const listRadiusKm = swathKm > 0 ? swathKm / 2 : radiusKm;
-  const firesOn = safe(() => cards.liveLayers(), []).some(
-    (row) => row.id === 'local-firms',
-  );
+  const firesOn = cards.liveLayers().some((row) => row.id === 'local-firms');
   const asking = new AbortController();
   const point = weatherPoint({ lat, lon });
-  const known = cards.cardWeather?.point === point ? cards.cardWeather : null;
-  const fresh =
-    known?.reading && Date.now() - known.readAt < CARD_WEATHER_FRESH_MS;
-  const weatherRead = !pointWeather
-    ? null
-    : fresh
-      ? known
-      : known?.inFlight
-        ? within(known.inFlight, waitMs, null)
-        : known?.retryAt > Date.now()
-          ? null
-          : within(
-              readPointWeather(
-                (signal) =>
-                  cards.readWeather(lat, lon, { exactPoint: true, signal }),
-                point,
-                asking.signal,
-              ),
-              waitMs,
-              null,
-            );
+  const weatherRead = pointWeather
+    ? within(
+        sharedPointWeather(
+          cards,
+          point,
+          (signal) => cards.readWeather(lat, lon, { exactPoint: true, signal }),
+          asking.signal,
+        ),
+        waitMs,
+        null,
+      )
+    : null;
   if (weatherOnly) {
     const weather = await weatherRead;
     asking.abort();
@@ -675,65 +900,49 @@ async function conditionsAt(
     waitMs,
     null,
   );
-  const scoped =
-    query || satellite
-      ? []
-      : safe(() => cards.liveLayers(), [])
-          .filter(
-            (row) =>
-              supportsLocalScopes(row.id) || isOverheadAircraftLayer(row.id),
-          )
-          .map((row) => {
-            const group = safe(
-              () =>
-                cards.inspectorGroup?.(row.id, listRadiusKm, {
-                  row,
-                  anchor: {
-                    lat: here.lat,
-                    lon: here.lon,
-                    altitudeM: anchorAltitudeM,
-                  },
-                  excludeKey: row.id === ownLayer ? excludeKey : '',
-                  limit: PANEL_LIST_CAP,
-                  beyond: PANEL_LIST_CAP,
-                  overheadRadius: overheadRangeKm.value,
-                  cache: false,
-                }),
-              null,
-            );
-            return group && { ...group, layerId: row.id, layerName: row.name };
-          })
-          .filter(Boolean);
-  const scopedIds = scoped.map((group) => group.layerId);
-  const lists = [
-    ...scoped,
-    ...safe(
-      () =>
-        cards.nearbyLayers(here.lat, here.lon, {
-          radiusKm: listRadiusKm,
-          query,
-          limit: query ? 12 : PANEL_LIST_CAP,
-          beyond: query ? 0 : PANEL_LIST_CAP,
-          beyondLayers: satellite ? SATELLITE_NEARBY_LAYERS : null,
-          excludeKey,
-          excludeLayers: ['radio', ...scopedIds],
-          closestFlights: !(query || satellite),
-        }),
-      [],
-    ),
-  ];
-  const ordered = [
-    ...lists.filter((list) => list.layerId === ownLayer),
-    ...lists.filter((list) => list.layerId !== ownLayer),
-  ];
   const [weather, found] = await Promise.all([weatherRead, hazardRead]);
-  // A weather read still running past the wait is not needed any more.
+  // A weather read still running past the wait is not needed here any more.
   asking.abort();
   if (locationHidden?.()) return null;
-  const liveRows = safe(() => cards.liveLayers(), []);
+  // Lists, filters, fields and alerts all read the state after the wait.
+  const liveRows = cards.liveLayers();
+  const { scoped, scopedIds, lists } = safe(
+    () =>
+      nearbyGroups(cards, {
+        lat: here.lat,
+        lon: here.lon,
+        live: liveRows,
+        radiusKm: listRadiusKm,
+        ownLayer,
+        excludeKey,
+        query,
+        satellite,
+        // Mirrors the card, which reads local scopes only with a view.
+        scopedRead: Boolean(cards.view?.center),
+        anchorAltitudeM,
+        limit: PANEL_LIST_CAP,
+        beyond: PANEL_LIST_CAP,
+        page: PANEL_LIST_CAP,
+        // The export's lists leave the card's remembered answer in place.
+        cache: false,
+        // A public card position reads its local scopes as the card does,
+        // sharing its kept answer while a layer's index rebuilds.
+        scope: cardRead
+          ? {
+              at: { lat, lon },
+              limit: LIST_ROWS,
+              beyond: LIST_BEYOND_ROWS,
+              cache: true,
+            }
+          : undefined,
+        listUnread: true,
+      }),
+    { scoped: [], scopedIds: [], lists: [] },
+  );
+  const ordered = ownLayerFirst([...scoped, ...lists], ownLayer);
   const stillOn = new Set(liveRows.map((row) => row.id));
   const firesStillOn = stillOn.has(HAZARD_LAYERS.hotspots);
-  const allLayers = query ? safe(() => cards.allLayers(), []) : [];
+  const allLayers = query ? cards.allLayers() : [];
   const hazardName = (kind) => {
     const row = allLayers.find((layer) => layer.id === HAZARD_LAYERS[kind]);
     return row ? shownLayerName(row.name, row.id) : null;
@@ -742,11 +951,48 @@ async function conditionsAt(
     'quake',
     'storm',
     'wildfire',
-    ...(firesStillOn ? ['hotspots'] : []),
+    // A source counts only if it was asked and is still shown.
+    ...(firesOn && firesStillOn ? ['hotspots'] : []),
   ];
   const unavailable = (found?.failed || []).filter((kind) =>
     participating.includes(kind),
   );
+  const fieldRows = fieldValues(cards, here.lat, here.lon, { ownLayer, query });
+  const matching = (found?.rows || [])
+    .filter((row) => row.kind !== 'hotspots' || firesStillOn)
+    .filter((row) =>
+      matchesNeedle(query, ...hazardSearchFields(row, hazardName(row.kind))),
+    );
+  const nearby = ordered
+    .filter((group) => stillOn.has(group.layerId))
+    .map((group) => {
+      // The card's scoped reader names an empty layer by its feed state.
+      const feed =
+        !(query || satellite) &&
+        !scopedIds.includes(group.layerId) &&
+        !group.items?.length &&
+        readsLocalScope(group.layerId)
+          ? emptyFeedState(
+              liveRows.find((row) => row.id === group.layerId)?.stats,
+            )
+          : null;
+      return layerList(cards, feed ? { ...group, ...feed } : group, here, {
+        excludeKey,
+        radiusKm: listRadiusKm,
+        approximate,
+        remembers: remembersSeen(group.layerId, { query, satellite }),
+        cardId: `near:${group.layerId}`,
+      });
+    })
+    .filter(
+      (list) =>
+        list.items.length ||
+        list.beyond.length ||
+        list.overhead?.count ||
+        (!(query || satellite) &&
+          (list.layerId === 'flights' ||
+            (list.status !== 'ok' && readsLocalScope(list.layerId)))),
+    );
   return {
     at: shownAt ?? { lat: round(lat, 5), lon: round(lon, 5) },
     radiusKm: listRadiusKm,
@@ -754,68 +1000,33 @@ async function conditionsAt(
     hazardRadiusKm: radiusKm,
     ...(approximate && { approximate: true }),
     weather: pointWeather ? weatherValues(weather) : null,
-    fields: fieldValues(cards, here.lat, here.lon, ownLayer, query),
+    fields: fieldRows.slice(0, PANEL_LAYER_CAP),
+    ...(fieldRows.length > PANEL_LAYER_CAP && {
+      fieldsOmitted: fieldRows.length - PANEL_LAYER_CAP,
+    }),
     hazards: found
       ? {
           status:
             unavailable.length === participating.length ? 'unavailable' : 'ok',
-          rows: (found.rows || [])
-            .filter((row) => row.kind !== 'hotspots' || firesStillOn)
-            .filter((row) =>
-              matchesNeedle(query, row.title, row.detail, hazardName(row.kind)),
-            )
-            .slice(0, PANEL_LIST_CAP * 2)
-            .map((row) => ({
-              kind: row.kind,
-              title: text(row.title),
-              detail: text(row.detail),
-              distanceKm: round(row.distanceKm),
-              ...(approximate && { approximate: true }),
-              direction: text(row.direction),
-              timeMs: finite(row.time),
-              layerId: row.item?.layerId ?? null,
-              id: row.item?.id ?? null,
-            })),
+          count: matching.length,
+          rows: matching.slice(0, hazardRowCap(Boolean(query))).map((row) => ({
+            kind: row.kind,
+            title: text(row.title),
+            detail: text(row.detail),
+            distanceKm: round(row.distanceKm),
+            ...(approximate && { approximate: true }),
+            direction: text(row.direction),
+            timeMs: finite(row.time),
+            layerId: row.item?.layerId ?? null,
+            id: row.item?.id ?? null,
+          })),
           unavailable,
         }
-      : { status: UNKNOWN, rows: [], unavailable: [] },
-    nearby: ordered
-      .filter((group) => stillOn.has(group.layerId))
-      .map((group) => {
-        // The card's scoped reader names an empty layer by its feed state.
-        const feed =
-          !(query || satellite) &&
-          !scopedIds.includes(group.layerId) &&
-          !group.items?.length &&
-          (supportsLocalScopes(group.layerId) ||
-            isOverheadAircraftLayer(group.layerId))
-            ? emptyFeedState(
-                liveRows.find((row) => row.id === group.layerId)?.stats,
-              )
-            : null;
-        return layerList(cards, feed ? { ...group, ...feed } : group, here, {
-          toRow,
-          excludeKey,
-          radiusKm: listRadiusKm,
-          satellite,
-          approximate,
-          remembers:
-            !query &&
-            (!satellite || SATELLITE_NEARBY_LAYERS.includes(group.layerId)),
-        });
-      })
-      .filter(
-        (list) =>
-          list.items.length ||
-          list.beyond.length ||
-          list.overhead?.count ||
-          (!(query || satellite) &&
-            (list.layerId === 'flights' ||
-              (list.status !== 'ok' &&
-                (supportsLocalScopes(list.layerId) ||
-                  isOverheadAircraftLayer(list.layerId))))),
-      )
-      .slice(0, PANEL_LAYER_CAP),
+      : { status: UNKNOWN, count: null, rows: [], unavailable: [] },
+    nearby: nearby.slice(0, PANEL_LAYER_CAP),
+    ...(nearby.length > PANEL_LAYER_CAP && {
+      nearbyOmitted: nearby.length - PANEL_LAYER_CAP,
+    }),
     filters: layerFilters(cards, query ? null : here, ownLayer),
     alerts: safe(
       () =>
@@ -834,12 +1045,14 @@ async function conditionsAt(
           alert.text,
         ),
       )
+      .filter((alert) => positionShared(alert.identity))
       .slice(0, PANEL_LIST_CAP)
-      .map((alert) => ({
-        ...toRow(alert, approximate),
-        title: text(sayWords(alert.titleWords, alert.title)),
-        text: text(sayWords(alert.words, alert.text)),
-      })),
+      .map((alert) =>
+        Object.assign(listRow(alert, approximate), {
+          title: text(sayWords(alert.titleWords, alert.title)),
+          text: text(sayWords(alert.words, alert.text)),
+        }),
+      ),
   };
 }
 
@@ -855,52 +1068,124 @@ function countTiles(cards, counts, lastLoaded, now) {
     recent: (id, at) => lastLoaded?.recent?.(id, at),
     now,
     toneOf: (row) => presentLayerRow(row).tone,
-    kindOf: (id) => layerKindOf(safe(() => cards.layerModule(id))),
-  }).map(({ id, row, count, at, worldwide, on, pending }) => ({
-    layerId: id,
-    layerName: text(row.name),
-    count,
-    scope: worldwide ? 'worldwide' : 'loaded',
-    layerOn: on,
-    ageMs: Number.isFinite(at) ? Math.max(0, now - at) : null,
-    ...(pending && { pending: true }),
-    ...(typeof row.stats?.countNoun === 'string' &&
-      row.stats.countNoun && { unit: text(row.stats.countNoun) }),
-  }));
+    kindOf: (id) => layerKindOf(cards.layerModule(id)),
+    settled: counts?.state?.settled || {},
+  }).map(({ id, row, count, at, worldwide, on, pending }) => {
+    const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
+    return {
+      layerId: id,
+      layerName: text(row.name),
+      count,
+      scope: worldwide ? 'worldwide' : 'loaded',
+      // A worldwide count over a time window (fire detections: last 24 h).
+      ...(worldwide &&
+        metadata?.windowHours && { windowHours: metadata.windowHours }),
+      layerOn: on,
+      ageMs: Number.isFinite(at) ? Math.max(0, now - at) : null,
+      ...(pending && { pending: true }),
+      ...(typeof row.stats?.countNoun === 'string' &&
+        row.stats.countNoun && { unit: text(row.stats.countNoun) }),
+    };
+  });
 }
 
-/** The view's layer lists, as Inspect's layer cards hold them. */
-function viewLists(cards, missionsOn, query, counts, toRow) {
+/** A layer's own Inspect summary of the view (GNSS areas, Air Quality stations): the shown group's, else Inspect's read; null without one. */
+function areaSummary(cards, id, group = null) {
+  if (typeof cards.layerModule(id)?.getContextPopulation !== 'function')
+    return null;
+  const summary = group
+    ? group.summary
+    : safe(() => cards.inspectorGroup?.(id))?.summary;
+  return summary && typeof summary === 'object' ? layerSummary(summary) : null;
+}
+
+/**
+ * Layers on with nothing to list and no reading here (fields on the globe,
+ * overlays): their feed state and age, what an overlay says of itself, a
+ * weather layer's colour scale and a field layer's own summary, as
+ * Inspect's rows show them; and how many the cap left out.
+ */
+function layerStates(cards, fields, missionsOn, now) {
+  const read = new Set(fields.map((field) => field.layerId));
+  const heightM = cards.view?.heightM;
+  const states = cards
+    .liveLayers()
+    .filter(
+      ({ id }) =>
+        !CONTEXT_EXEMPT.includes(id) &&
+        id !== 'cctv' &&
+        !read.has(id) &&
+        !(missionsOn && id === MISSIONS_LAYER) &&
+        layerKindOf(cards.layerModule(id)) !== 'items',
+    )
+    .map((row) => {
+      const module = cards.layerModule(row.id);
+      const { tone, updatedAt } = presentLayerRow(row);
+      // Inspect says No imagery for an observed overlay with no frame now.
+      const noFrame =
+        tone === 'nominal' &&
+        updatedAt === null &&
+        frameMissing(row.id, module);
+      // An overlay's own word for its state, as Inspect's tile shows it.
+      const detail =
+        layerKindOf(module) === 'overlay'
+          ? safe(() => overlayStatus(module, heightM), '') ||
+            (noFrame ? t('No imagery') : '')
+          : '';
+      const scale = safe(() => layerColorScale(row.id, module));
+      // The same read Inspect makes: its cached answer, null while hidden.
+      const summary = areaSummary(cards, row.id);
+      return {
+        layerId: row.id,
+        layerName: text(row.name),
+        status: noFrame ? 'stale' : tone === 'nominal' ? 'ok' : tone,
+        ...(text(detail) && { detail: text(detail) }),
+        updatedAgeMs: updatedAt === null ? null : Math.max(0, now - updatedAt),
+        ...(scale && {
+          scale: { label: text(scale.label), range: text(scale.range) },
+        }),
+        ...(summary && { summary }),
+      };
+    });
+  return {
+    states: states.slice(0, PANEL_LAYER_CAP),
+    omitted: Math.max(0, states.length - PANEL_LAYER_CAP),
+  };
+}
+
+/** Tones for which Inspect shows the feed's word in place of a count of 0. */
+const COUNT_HIDDEN_TONES = ['loading', 'unavailable', 'degraded', 'stale'];
+
+/** A layer's own status sentence, as Inspect's count shows it for none ("Zoom in to load mapped cameras"). */
+function statusSentence(row) {
+  const stats = row?.stats || {};
+  if (typeof stats.status !== 'string' || stats.status === 'ok') return null;
+  const coverage =
+    typeof stats.coverage === 'string' ? stats.coverage.trim() : '';
+  return text(
+    translateStatusMessage(
+      stats.statusMessage || stats.loadingLabel || coverage,
+    ),
+  );
+}
+
+/**
+ * The view's layer lists, as Inspect's layer cards hold them, and how many
+ * lists the layer cap left out.
+ */
+function viewLists(cards, missionsOn, query, counts, now) {
   const where = cards.view ?? null;
   const center = where?.center;
-  if (!center) return [];
+  if (!center) return { lists: [], omitted: 0 };
   const globe = cards.scopeTier?.globe ?? false;
-  const live = safe(() => cards.liveLayers(), []);
-  const excluded = new Set([...CONTEXT_EXEMPT, 'cctv']);
-  for (const { id } of live) {
-    if (layerKindOf(safe(() => cards.layerModule(id))) !== 'items')
-      excluded.add(id);
-  }
-  if (missionsOn) excluded.add(MISSIONS_LAYER);
+  const live = cards.liveLayers();
+  // Satellites stay in: they are read apart only for the shown view's lists.
+  const excluded = viewExcluded(cards, live, { query, globe, missionsOn });
+  excluded.delete('satellites');
   let groups;
-  if (query) {
-    groups = safe(
-      () =>
-        cards.inView({
-          perLayer: 12,
-          query,
-          breakdown: true,
-          includeEmpty: true,
-          includeDrawnCoverage: true,
-          viewport: true,
-          excludeLayers: excluded,
-        }),
-      [],
-    );
-  } else if (safe(() => cards.readViewContextShown?.())) {
-    const ids = live.map((row) => row.id).filter((id) => !excluded.has(id));
-    const satellitesApart = !globe && ids.includes('satellites');
+  if (query || cards.readViewContextShown()) {
     const showRange =
+      !query &&
       !globe &&
       cards.scopeTier?.band >= 3 &&
       live.some(
@@ -910,68 +1195,89 @@ function viewLists(cards, missionsOn, query, counts, toRow) {
       );
     groups = safe(
       () =>
-        cards.inspectorGroups(
-          satellitesApart ? ids.filter((id) => id !== 'satellites') : ids,
-          {
-            list: true,
-            overheadRadius: showRange ? overheadRangeKm.value : undefined,
-          },
-        ),
+        readViewGroups(cards, {
+          query,
+          globe,
+          missionsOn,
+          live,
+          where,
+          overheadRadius: showRange ? overheadRangeKm.value : undefined,
+        }),
       [],
     );
-    if (satellitesApart)
-      groups = [
-        ...groups,
-        ...safe(
-          () =>
-            cards.nearbyLayers(center.lat, center.lon, {
-              onlyLayers: ['satellites'],
-              overheadRange: true,
-              footprint: where.groundFootprint === false ? null : where,
-              radiusKm: overheadRangeKm.value,
-              breakdown: true,
-              limit: PANEL_LIST_CAP,
-              beyond: PANEL_LIST_CAP,
-            }),
-          [],
-        ),
-      ];
   } else {
     groups = safe(() => cards.inView({ excludeLayers: excluded }), []);
   }
   const rank = (id) => countLayerRank(id, live);
   const lists = groups
     .map((group) => {
-      const list = layerList(cards, group, center, {
-        toRow,
+      const listed = layerList(cards, group, center, {
         remembers: !query,
         view: { where, globe },
+        headline: query ? '' : group.summary?.headline,
+        cardId: `layer:${group.layerId}`,
       });
+      // Inspect shows a layer's own summary on its card, in place of the breakdown bar.
+      const summary = query ? null : areaSummary(cards, group.layerId, group);
+      const { classes, ...plain } = listed;
+      const list = summary ? { ...plain, summary } : listed;
       const row = live.find(({ id }) => id === group.layerId);
-      const tone = row ? safe(() => presentLayerRow(row).tone) : null;
-      if (query && list.status !== 'unavailable') {
-        if (tone === 'unavailable') return { ...list, status: 'unavailable' };
-      }
+      const presentation = row ? presentLayerRow(row) : null;
+      const tone = presentation?.tone ?? null;
+      if (query && list.status !== 'unavailable' && tone === 'unavailable')
+        return { ...list, status: 'unavailable' };
       if (globe && !query) {
-        const known = usesLoadedCount(group.layerId, tone)
-          ? null
-          : counts?.state?.counts?.[group.layerId];
-        if (Number.isFinite(known?.count))
+        const known = worldwideCountOf(counts, group.layerId, tone);
+        if (Number.isFinite(known?.count)) {
+          const ageMs = Number.isFinite(known.at)
+            ? Math.max(0, now - known.at)
+            : null;
           return {
             ...list,
             count: known.count,
             scope: 'worldwide',
             status: 'ok',
+            ageMs,
+            ...(ageMs !== null &&
+              ageMs >= LAYER_COUNTS_REFETCH_MS && { lastKnown: true }),
             // The worldwide count stands; the loaded sample under it may not.
-            ...(list.status !== 'ok' && { sampleStatus: list.status }),
+            ...((list.status !== 'ok' || feedTroubled(tone)) && {
+              sampleStatus: list.status !== 'ok' ? list.status : tone,
+            }),
           };
+        }
       }
-      // Still loading with nothing in: Inspect shows … rather than 0.
-      if (list.status === 'ok' && list.count === 0) {
-        if (tone === 'loading')
-          return { ...list, status: 'loading', count: null };
-      }
-      return list;
+      // Flights reads Loading until its first update, as Inspect's count does.
+      const flightsTone =
+        group.layerId === 'flights' &&
+        presentation &&
+        list.status === 'ok' &&
+        !list.count &&
+        !list.overhead?.count
+          ? flightsFeedTone({ tone, updatedAt: presentation.updatedAt })
+          : '';
+      if (flightsTone) return { ...list, status: flightsTone, count: null };
+      // Nothing in, with the feed loading or in trouble: Inspect shows its state, not 0.
+      if (
+        list.status === 'ok' &&
+        list.count === 0 &&
+        COUNT_HIDDEN_TONES.includes(tone)
+      )
+        return { ...list, status: tone, count: null };
+      const noun = row?.stats?.countNoun;
+      const unit =
+        list.scope === 'loaded' && typeof noun === 'string' && noun
+          ? { unit: text(noun) }
+          : null;
+      // With none, the layer's own sentence says why (coverage, zoom in).
+      const sentence = list.count ? null : statusSentence(row);
+      // Rows held through a feed in trouble keep its word, as Inspect's problem line does.
+      return {
+        ...list,
+        ...unit,
+        ...(list.status === 'ok' && feedTroubled(tone) && { status: tone }),
+        ...(sentence && { detail: sentence }),
+      };
     })
     .sort(
       (a, b) =>
@@ -983,14 +1289,42 @@ function viewLists(cards, missionsOn, query, counts, toRow) {
     const lead = lists.findIndex((list) => list.layerId === cards.leadLayer);
     if (lead > 0) lists.unshift(...lists.splice(lead, 1));
   }
-  if (!query) return lists.slice(0, PANEL_LAYER_CAP);
+  if (!query)
+    return {
+      lists: lists.slice(0, PANEL_LAYER_CAP),
+      omitted: Math.max(0, lists.length - PANEL_LAYER_CAP),
+    };
   // Failed reads follow matches so they never take a match's slot.
   const hasRows = (list) =>
     list.items.length || list.beyond.length || list.overhead?.items.length;
-  return [
-    ...lists.filter(hasRows),
+  const matches = lists.filter(hasRows);
+  const listed = new Set(lists.map((list) => list.layerId));
+  const all = [
+    ...matches,
     ...lists.filter((list) => !hasRows(list) && list.status === 'unavailable'),
-  ].slice(0, PANEL_LAYER_CAP);
+    // A search the lists did not read (sky only) still names an
+    // unavailable source, as Inspect does.
+    ...live
+      .filter(
+        (row) =>
+          !excluded.has(row.id) &&
+          !listed.has(row.id) &&
+          presentLayerRow(row).tone === 'unavailable',
+      )
+      .map((row) => ({
+        layerId: row.id,
+        layerName: text(row.name),
+        status: 'unavailable',
+        scope: null,
+        count: null,
+        items: [],
+        beyond: [],
+      })),
+  ];
+  return {
+    lists: all.slice(0, PANEL_LAYER_CAP),
+    omitted: Math.max(0, all.length - PANEL_LAYER_CAP),
+  };
 }
 
 /** Capped rows from the dedicated lists, with radio names kept in the browser. */
@@ -1031,32 +1365,57 @@ function inspectorListMatches(cards, query) {
   return matches;
 }
 
-/** The missions roster as the panel lists it, capped. */
-function missionRoster(missions, now, query = '') {
+/** One mission as the roster export lists it. */
+const rosterRow = (entry, upcoming) => ({
+  upcoming,
+  id: entry.id === undefined ? null : String(entry.id),
+  title: text(entry.label),
+  date: text(entry.date),
+});
+
+/**
+ * The missions roster as the panel lists it, capped, with its feed state,
+ * and whether the list is folded or on a later page, as `layerList` says for
+ * a layer card.
+ */
+function missionRoster(missions, now, query = '', tone = null) {
+  const onScreen = cardShown('space-missions');
   const entries = missions?.roster?.entries;
   if (!missions?.enabled || !Array.isArray(entries)) return null;
   const shown = query
-    ? entries.filter((entry) => matchesMissionSearch(entry, query))
+    ? entries.filter((entry) =>
+        matchesNeedle(query, ...missionSearchFields(entry)),
+      )
     : entries;
+  // A catalog in trouble says so; with nothing in, its count is not known.
+  const troubled = feedTroubled(tone);
   return {
-    count: shown.length,
+    status: troubled ? tone : 'ok',
+    count: troubled && !entries.length ? null : shown.length,
     entries: missionsByTime(shown, now, PANEL_LIST_CAP).map(
-      ({ entry, upcoming }) => ({
-        upcoming,
-        id: entry.id === undefined ? null : String(entry.id),
-        title: text(entry.label),
-        date: text(entry.date),
-      }),
+      ({ entry, upcoming }) => rosterRow(entry, upcoming),
     ),
+    ...(onScreen?.folded && { folded: true }),
+    ...(onScreen &&
+      !onScreen.folded &&
+      onScreen.page > 0 &&
+      onScreen.rows?.length && {
+        page: {
+          number: onScreen.page + 1,
+          of: onScreen.pages,
+          items: onScreen.rows
+            .slice(0, PANEL_LIST_CAP)
+            .map((entry) => rosterRow(entry, missionIsUpcoming(entry, now))),
+        },
+      }),
   };
 }
 
-const PANEL_MAX_BYTES = 6000;
-const encoder = new TextEncoder();
+export const PANEL_MAX_BYTES = 6000;
 
 /** Leave room for the selected entity and scene in the typed-chat result. */
 export function fitPanel(panel, maxBytes = PANEL_MAX_BYTES) {
-  const fits = () => encoder.encode(JSON.stringify(panel)).length <= maxBytes;
+  const fits = () => jsonBytes(panel) <= maxBytes;
   if (fits()) return panel;
   panel.truncated = true;
   const details = panel.conditions ?? panel.view;
@@ -1081,25 +1440,52 @@ export function fitPanel(panel, maxBytes = PANEL_MAX_BYTES) {
       if (fits()) return panel;
     }
   }
+  // The rows on a card's page go last: the user sees them. An emptied page
+  // says how many it held.
+  for (const group of [...groups].reverse()) {
+    const { page } = group;
+    const held = page
+      ? page.items.length +
+        (page.overhead?.length ?? 0) +
+        (page.beyond?.length ?? 0) +
+        (page.filteredOut?.length ?? 0)
+      : 0;
+    if (!held) continue;
+    group.page = {
+      number: page.number,
+      of: page.of,
+      items: [],
+      itemsOmitted: held,
+    };
+    if (fits()) return panel;
+  }
   if (panel.item?.facts) {
     panel.item.facts = panel.item.facts.slice(0, 6);
     panel.item.description = null;
   }
+  for (const state of [
+    ...(details?.layerStates ?? []),
+    ...(details?.fields ?? []),
+    ...groups,
+  ])
+    if (state.summary) state.summary.items = [];
+  for (const side of ['arriving', 'departing']) {
+    const figure = panel.item?.airportTraffic?.[side];
+    if (figure?.flights) figure.flights = figure.flights.slice(0, 1);
+  }
+  if (panel.item?.airportTraffic?.otherFlights)
+    panel.item.airportTraffic.otherFlights =
+      panel.item.airportTraffic.otherFlights.slice(0, 1);
   if (panel.mission?.stages) {
     panel.mission.stages = panel.mission.stages.slice(0, 2);
     panel.mission.payloads = panel.mission.payloads.slice(0, 2);
   }
   if (fits()) return panel;
   for (let i = groups.length - 1; i >= 0; i--) {
-    const { layerId, layerName, status, scope, count, sampleStatus } =
-      groups[i];
+    const { items, beyond, overhead, classes, ...rest } = groups[i];
     groups[i] = {
-      layerId,
-      layerName,
-      status,
-      scope,
-      count,
-      ...(sampleStatus && { sampleStatus }),
+      ...rest,
+      ...(overhead?.count > 0 && { overhead: { count: overhead.count } }),
     };
     if (fits()) return panel;
   }
@@ -1108,7 +1494,9 @@ export function fitPanel(panel, maxBytes = PANEL_MAX_BYTES) {
   for (const key of [
     'alerts',
     'filters',
+    'layerStates',
     'fields',
+    'imagery',
     'countTiles',
     'hazards',
     'cameras',
@@ -1116,6 +1504,8 @@ export function fitPanel(panel, maxBytes = PANEL_MAX_BYTES) {
     'missions',
   ]) {
     if (details && key in details) delete details[key];
+    delete details?.[`${key}Omitted`];
+    if (key === 'fields') delete details?.fieldsAt;
     if (fits()) return panel;
   }
   const subject = panel.item ?? panel.mission;
@@ -1128,6 +1518,16 @@ export function fitPanel(panel, maxBytes = PANEL_MAX_BYTES) {
     summary[panel.shows] = { id: text(subject.id), title: text(subject.title) };
   else if (panel.view) summary.view = { center: panel.view.center };
   return summary;
+}
+
+/** Whether the open card's position is withheld: by the store, or because a Contacts subject is not confirmed. */
+const positionWithheld = (cards) =>
+  cards?.locationWithheld === true ||
+  subjectUnconfirmed(cards, cards?.card?.layerId, cards?.card?.identity?.id);
+
+/** The open card's position as the panel may share it: null while withheld. */
+export function sharedLocation(cards) {
+  return positionWithheld(cards) ? null : assistantLocation(cards?.card);
 }
 
 /** Public positions may move during a read; limited positions must stay in the same cell. */
@@ -1151,54 +1551,57 @@ export function sameShared(a, b) {
  *   radiusKm?: number, hazards?: Function, waitMs?: number, now?: number, ready?: Promise<unknown>}} [options]
  */
 export async function readPanelContext(cards, options = {}) {
-  // Lists can outlive a feed update while conditions or the caller’s scene read settles.
-  const sightings = [];
-  function toRow(row, approximate) {
-    const identity = row.identity;
-    if (identity?.layerId === 'wildlife-sightings') {
-      const record = identity.record;
-      sightings.push({
-        id: identity.id,
-        lat: identity.lat ?? record?.lat,
-        lon: identity.lon ?? record?.lon,
-        obscured: record?.obscured === true,
-        source: record?.source,
-      });
-    }
-    return listRow(row, approximate);
-  }
-  const panel = await buildPanelContext(cards, options, toRow);
-  if (
-    !sightings.length ||
-    panel.shows === 'changed' ||
-    panel.shows === 'hidden'
-  )
-    return panel;
+  const panel = await buildPanelContext(cards, options);
+  if (panel.shows === 'changed' || panel.shows === 'hidden') return panel;
+  const rows = sightingRows(panel);
+  if (!rows.length) return panel;
+  // Each exported sighting must still stand where its row was ranked from
+  // once the caller's scene read settles.
   if (options.ready) await options.ready;
-  const current = safe(
-    () => cards.layerModule('wildlife-sightings').getAnalystRecords(),
-    [],
+  const live = new Map(
+    safe(
+      () => cards.layerModule('wildlife-sightings').getAnalystRecords(),
+      [],
+    ).map((record) => [String(record.id), record]),
   );
-  const records = new Map(current.map((record) => [record.id, record]));
-  for (const sighting of sightings) {
-    const record = records.get(sighting.id);
-    if (
-      !record ||
-      record.positionUnconfirmed ||
-      record.locationWithheld ||
-      !Number.isFinite(sighting.lat) ||
-      !Number.isFinite(sighting.lon) ||
-      record.lat !== sighting.lat ||
-      record.lon !== sighting.lon ||
-      (record.obscured === true) !== sighting.obscured ||
-      record.source !== sighting.source
-    )
-      return { shows: 'changed', searchActive: panel.searchActive === true };
-  }
-  return panel;
+  const moved = rows.some((row) => {
+    const from = rankedFrom.get(row);
+    const now = live.get(String(row.id));
+    return (
+      !from ||
+      !now ||
+      now.positionUnconfirmed ||
+      now.locationWithheld ||
+      !Number.isFinite(now.lat) ||
+      !Number.isFinite(now.lon) ||
+      from.lat !== now.lat ||
+      from.lon !== now.lon ||
+      from.obscured !== (now.obscured === true) ||
+      from.source !== now.source
+    );
+  });
+  return moved
+    ? { shows: 'changed', searchActive: panel.searchActive === true }
+    : panel;
 }
 
-async function buildPanelContext(cards, options, toRow) {
+/** The Wildlife rows a panel exports. */
+function sightingRows(panel) {
+  const details = panel.conditions ?? panel.view;
+  return [
+    ...(details?.alerts ?? []),
+    ...(details?.nearby ?? details?.layers ?? []).flatMap((group) => [
+      ...(group.items ?? []),
+      ...(group.beyond ?? []),
+      ...(group.overhead?.items ?? []),
+      ...(group.page?.items ?? []),
+      ...(group.page?.overhead ?? []),
+      ...(group.page?.beyond ?? []),
+    ]),
+  ].filter((row) => row.layerId === 'wildlife-sightings');
+}
+
+async function buildPanelContext(cards, options) {
   if (!cards) return { shows: 'nothing' };
   if (!cards.panelSurface || cards.panelSurface === 'hidden')
     return { shows: 'hidden' };
@@ -1212,11 +1615,15 @@ async function buildPanelContext(cards, options, toRow) {
     waitMs = PANEL_READ_WAIT_MS,
     now = Date.now(),
   } = options;
-  const reads = { radiusKm, hazards, waitMs, query, toRow };
+  // A search changed during the read invalidates what it narrowed; a
+  // caller-supplied query is never compared.
+  const ownQuery = options.query === undefined;
+  const searchMoved = () => ownQuery && contextNeedle.value !== query;
+  const reads = { radiusKm, hazards, waitMs, query };
   const searchActive = Boolean(query);
   const surface = cards.panelSurface;
   const mission = surface === 'mission' ? missions?.mission : null;
-  const itemShown = !mission && surface === 'item';
+  const itemShown = surface === 'item';
   let refreshFailed = false;
   if (itemShown && cards.card) {
     try {
@@ -1238,6 +1645,8 @@ async function buildPanelContext(cards, options, toRow) {
             excludeKey: `${MISSIONS_LAYER}:${facts.id}`,
             ownLayer: MISSIONS_LAYER,
             pointWeather: false,
+            // The mission card's Nearby reads the pad with the card's cache and limits.
+            cardRead: true,
           },
           reads,
         )
@@ -1246,6 +1655,7 @@ async function buildPanelContext(cards, options, toRow) {
       return { shows: 'hidden' };
     // A mission change invalidates its conditions.
     if (
+      searchMoved() ||
       cards.panelSurface !== surface ||
       !missions?.enabled ||
       missions.mission?.id !== mission.id
@@ -1254,16 +1664,16 @@ async function buildPanelContext(cards, options, toRow) {
     return fitPanel({
       shows: 'mission',
       searchActive,
+      ...(conditions?.nearbyOmitted > 0 && { truncated: true }),
       mission: facts,
       conditions,
     });
   }
   if (card) {
-    const withheldAtStart = cards.locationWithheld === true;
+    const withheldAtStart = positionWithheld(cards);
     const changed = () =>
       cards.card?.key !== card.key || cards.panelSurface !== 'item';
-    const shared =
-      withheldAtStart || refreshFailed ? null : assistantLocation(card);
+    const shared = refreshFailed ? null : sharedLocation(cards);
     const locationHidden = () =>
       cards.locationWithheld === true ||
       changed() ||
@@ -1288,7 +1698,6 @@ async function buildPanelContext(cards, options, toRow) {
             lat: card.lat,
             lon: card.lon,
             shownAt,
-            readAt: shownAt,
             locationHidden,
             weatherOnly:
               card.layerId === PLACE_LAYER &&
@@ -1301,31 +1710,38 @@ async function buildPanelContext(cards, options, toRow) {
             excludeKey: card.key || '',
             approximate: approximatePosition(card),
             anchorAltitudeM: overheadAnchorAltitudeM(card),
+            // A picked spot is read at the point it shares; it shares the
+            // card's kept answer only when that is the same point.
+            cardRead:
+              !approximatePosition(card) &&
+              (!pickedByPosition(card) ||
+                (shownAt?.lat === card.lat && shownAt?.lon === card.lon)),
           },
           reads,
         )
       : null;
-    if (changed()) return { shows: 'changed', searchActive };
-    const withheld = withheldAtStart || cards.locationWithheld === true;
-    const sharedNow =
-      withheld || refreshFailed ? null : assistantLocation(cards.card);
+    if (changed() || searchMoved()) return { shows: 'changed', searchActive };
+    const withheld = withheldAtStart || positionWithheld(cards);
+    const sharedNow = withheld || refreshFailed ? null : sharedLocation(cards);
     const sameLocation = sameShared(shared, sharedNow);
+    const shownConditions = withheld || !sameLocation ? null : conditions;
     return fitPanel({
       shows: 'item',
       searchActive,
+      ...(shownConditions?.nearbyOmitted > 0 && { truncated: true }),
       item: itemFacts(cards, cards.card, {
         shared: sameLocation ? shared : sharedNow,
         withheld,
         now,
         query,
       }),
-      conditions: withheld || !sameLocation ? null : conditions,
+      conditions: shownConditions,
     });
   }
   const center = cards.view?.center;
   const published = cards.viewWeather;
   const anyOn = inspectorHasLayers(
-    cards.inspectorRows ?? safe(() => cards.allLayers(), []),
+    cards.inspectorRows ?? cards.allLayers(),
     missions?.enabled,
   );
   const hideWeather =
@@ -1334,9 +1750,38 @@ async function buildPanelContext(cards, options, toRow) {
     cards.scopeTier.globe ||
     (anyOn && !showsPointWeather(cards.scopeTier));
   const fieldCenter = (cards.settledView ?? cards.view)?.center;
+  // Fields are read at the settled centre, as Inspect reads them; a point
+  // outside a layer's coverage says why, as Inspect's tile does.
+  const allFields =
+    fieldCenter && !query && !cards.scopeTier?.globe
+      ? fieldValues(cards, fieldCenter.lat, fieldCenter.lon, {
+          omitOutsideCoverage: false,
+        })
+      : [];
+  const fields = allFields.slice(0, PANEL_LAYER_CAP).map((field) => {
+    const summary = areaSummary(cards, field.layerId);
+    return summary ? { ...field, summary } : field;
+  });
+  const fieldsOmitted = allFields.length - fields.length;
+  const { states, omitted: statesOmitted } = query
+    ? { states: [], omitted: 0 }
+    : layerStates(cards, allFields, Boolean(missions?.enabled), now);
+  const { lists: layers, omitted } = viewLists(
+    cards,
+    Boolean(missions?.enabled),
+    query,
+    counts,
+    now,
+  );
+  const missionsRow = (cards.inspectorRows || []).find(
+    (row) => row.id === MISSIONS_LAYER && row.enabled,
+  );
   return fitPanel({
     shows: 'view',
     searchActive,
+    ...((omitted > 0 || fieldsOmitted > 0 || statesOmitted > 0) && {
+      truncated: true,
+    }),
     view: {
       center: center
         ? { lat: round(center.lat, 5), lon: round(center.lon, 5) }
@@ -1344,25 +1789,39 @@ async function buildPanelContext(cards, options, toRow) {
       countTiles: searchActive
         ? []
         : countTiles(cards, counts, lastLoaded, now),
+      // A refresh keeps the reading Inspect still shows.
       weather: hideWeather
         ? { status: 'hidden' }
-        : published?.pending
-          ? { status: 'pending' }
-          : weatherValues(published),
-      fields:
-        fieldCenter && !query && !cards.scopeTier?.globe
-          ? fieldValues(cards, fieldCenter.lat, fieldCenter.lon)
-          : [],
-      layers: viewLists(
-        cards,
-        Boolean(missions?.enabled),
-        query,
-        counts,
-        toRow,
-      ),
+        : published?.reading
+          ? {
+              ...weatherValues(published),
+              ...(published.pending && { refreshing: true }),
+            }
+          : published?.pending
+            ? { status: 'pending' }
+            : weatherValues(published),
+      fields,
+      ...(fieldsOmitted > 0 && { fieldsOmitted }),
+      // The days Recent Imagery draws, whenever Inspect shows its section.
+      ...(imageryInInspect.value && { imagery: imageryShown(cards) }),
+      ...(fields.length && {
+        fieldsAt: {
+          lat: round(fieldCenter.lat, 5),
+          lon: round(fieldCenter.lon, 5),
+        },
+      }),
+      layerStates: states,
+      ...(statesOmitted > 0 && { layerStatesOmitted: statesOmitted }),
+      layers,
+      ...(omitted > 0 && { layersOmitted: omitted }),
       ...inspectorListMatches(cards, query),
       filters: layerFilters(cards, query ? null : center),
-      missions: missionRoster(missions, now, query),
+      missions: missionRoster(
+        missions,
+        now,
+        query,
+        missionsRow ? presentLayerRow(missionsRow).tone : null,
+      ),
     },
   });
 }

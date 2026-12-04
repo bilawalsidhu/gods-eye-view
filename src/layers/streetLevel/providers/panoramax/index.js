@@ -17,6 +17,7 @@ import { createPanoramaxViewer } from './viewer.js';
 import { msg } from '../../../../i18n/index.js';
 import {
   COLORS,
+  CITY_PROBE_RADIUS_M,
   COVERAGE_TUNING,
   COVERAGE_ZOOMS,
   GONE_MESSAGE,
@@ -425,16 +426,24 @@ export function createPanoramaxProvider({
           return { configured: true };
         },
 
-        /** Whether the provider returns a picture in the search box around the point. */
-        async hasImageryNear(
-          { lat, lon },
-          { signal, radiusM = 1000, onSearchError } = {},
-        ) {
+        /** Whether the provider returns a picture in the search box around the point: the position of a picture that confirms it, or false. */
+        async hasImageryNear({ lat, lon }, { signal } = {}) {
+          const filter = context.getFilter();
           const items = await source.nearestItems(
-            { lat, lon, radius: radiusM, limit: 1 },
-            { signal, onSearchError },
+            {
+              lat,
+              lon,
+              radius: CITY_PROBE_RADIUS_M,
+              limit: 1,
+              pano: filter.pano,
+              sinceMs: filter.sinceMs,
+            },
+            { signal },
           );
-          return items.length > 0;
+          if (!items.length) return false;
+          // Not remembered: background probes do not fill the photo cache.
+          const photo = normalizeItem(items[0]);
+          return photo ? { lat: photo.lat, lon: photo.lon } : true;
         },
 
         init(cesiumViewer) {

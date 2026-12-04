@@ -1,8 +1,8 @@
 import { PbfReader } from 'pbf';
-import { VectorTile, VectorTileFeature } from '@mapbox/vector-tile';
 import {
   addTileCell,
   binTilePoints,
+  tileCellMeans,
 } from '../../../src/layers/streetLevel/tileMath.js';
 import {
   mapillaryToken,
@@ -36,25 +36,47 @@ const OVERVIEW_MAX_CELLS = 20_000;
 // About a quarter of the 0.25° world grid. Any cells omitted during the build make it partial.
 const OVERVIEW_BUILD_MAX_CELLS = 250_000;
 
-/** Decode type and geometry without reading the feature's property tags. */
-function geometryOnlyFeature(layer, index) {
-  const pbf = layer._pbf;
-  pbf.pos = layer._features[index];
-  const length = pbf.readVarint();
-  const end = pbf.pos + length;
-  if (end > pbf.length) throw new Error('Incomplete vector tile feature');
-  const feature = Object.create(VectorTileFeature.prototype);
-  Object.assign(feature, { _pbf: pbf, _geometry: -1, type: 0 });
-  while (pbf.pos < end) {
+/**
+ * The tile's `overview` layer, indexed as VectorTile would but without
+ * decoding the other layers or any property table, refused once its
+ * features pass the cap.
+ */
+function readOverviewLayer(bytes) {
+  const pbf = new PbfReader(bytes);
+  let found = null;
+  while (pbf.pos < pbf.length) {
     const tag = pbf.readVarint();
-    if (tag === 24) feature.type = pbf.readVarint();
-    else {
-      if (tag === 34) feature._geometry = pbf.pos;
+    if (tag !== 26) {
       pbf.skip(tag);
+      continue;
     }
-    if (pbf.pos > end) throw new Error('Incomplete vector tile field');
+    const end = pbf.readVarint() + pbf.pos;
+    if (end > pbf.length) throw new Error('Incomplete vector tile layer');
+    const layer = {
+      name: '',
+      extent: 4096,
+      length: 0,
+      _pbf: pbf,
+      _features: [],
+    };
+    while (pbf.pos < end) {
+      const field = pbf.readVarint();
+      if (field === 10) layer.name = pbf.readString();
+      else if (
+        field === 18 &&
+        (layer.name === '' || layer.name === 'overview')
+      ) {
+        if (layer._features.length >= OVERVIEW_TILE_MAX_POINTS)
+          throw new Error('Mapillary overview tile has too many features');
+        layer._features.push(pbf.pos);
+        pbf.skip(field);
+      } else if (field === 40) layer.extent = pbf.readVarint();
+      else pbf.skip(field);
+    }
+    layer.length = layer._features.length;
+    if (layer.name === 'overview' && layer.length) found = layer;
   }
-  return feature;
+  return found;
 }
 
 /**
@@ -72,74 +94,58 @@ export function countOverviewPoints(
   maxCells = OVERVIEW_BUILD_MAX_CELLS,
 ) {
   if (!bytes?.length) return false;
-  const layer = new VectorTile(new PbfReader(bytes)).layers.overview;
+  const layer = readOverviewLayer(bytes);
   if (!layer) return false;
-  if (layer.length > OVERVIEW_TILE_MAX_POINTS)
-    throw new TileUpstreamError(
-      502,
-      'Mapillary overview tile has too many features',
-    );
-  const local = new Map();
-  let added = 0;
   let dropped = false;
-  try {
-    binTilePoints(
-      layer,
-      { x, y, z },
-      {
-        cellDegrees: OVERVIEW_CELL_DEG,
-        maxPoints: OVERVIEW_TILE_MAX_POINTS,
-        featureAt: (i) => geometryOnlyFeature(layer, i),
-        includePoint: ({ x, y }, extent) =>
-          x >= 0 && y >= 0 && x < extent && y < extent,
-        addPoint(key, lon, lat) {
-          const seen = local.has(key) || cells.has(key);
-          if (!seen && cells.size + added >= maxCells) {
-            dropped = true;
-            return;
-          }
-          addTileCell(local, key, lon, lat);
-          if (!seen) added++;
-        },
+  binTilePoints(
+    layer,
+    { x, y, z },
+    {
+      cellDegrees: OVERVIEW_CELL_DEG,
+      maxPoints: OVERVIEW_TILE_MAX_POINTS,
+      includePoint: ({ x, y }, extent) =>
+        x >= 0 && y >= 0 && x < extent && y < extent,
+      addPoint(key, lon, lat) {
+        if (!cells.has(key) && cells.size >= maxCells) {
+          dropped = true;
+          return;
+        }
+        addTileCell(cells, key, lon, lat);
       },
-    );
-  } catch (error) {
-    throw new TileUpstreamError(
-      502,
-      error.message === 'Vector tile point limit exceeded'
-        ? 'Mapillary overview tile has too many points'
-        : 'Unreadable Mapillary overview tile',
-    );
-  }
-  for (const [key, sums] of local) {
-    const cell = cells.get(key);
-    if (cell) {
-      cell[0] += sums[0];
-      cell[1] += sums[1];
-      cell[2] += sums[2];
-    } else cells.set(key, sums);
-  }
+    },
+  );
   return dropped;
 }
 
-/** Cells as `[lon, lat, count]` at their points' mean, densest first. */
+/** Cells as `[lon, lat, count, pointLon, pointLat]`: the points' mean, their count and one real point, densest first. */
 export function compactCells(cells) {
-  const out = [];
-  for (const [lonSum, latSum, n] of cells.values())
-    out.push([
-      Math.round((lonSum / n) * 1000) / 1000,
-      Math.round((latSum / n) * 1000) / 1000,
+  const r = (v) => Math.round(v * 1000) / 1000;
+  return tileCellMeans(cells)
+    .map(([lon, lat, n, pointLon, pointLat]) => [
+      r(lon),
+      r(lat),
       n,
-    ]);
-  out.sort((a, b) => b[2] - a[2]);
-  return out.slice(0, OVERVIEW_MAX_CELLS);
+      r(pointLon),
+      r(pointLat),
+    ])
+    .sort((a, b) => b[2] - a[2])
+    .slice(0, OVERVIEW_MAX_CELLS);
 }
 
 /**
  * Every z3 tile, a few at a time, counted into cells. A refusal (401/403/429)
- * stops the build; any other tile failure is skipped unless all fail.
+ * stops the build; any other tile failure is skipped unless all fail. Each
+ * tile's cells are kept across builds for the token. Tiles no build has asked
+ * yet go first, then the ones asked longest ago, answered or not: a tile that
+ * keeps failing cannot hold back the others, and a slow upstream that cuts
+ * every build short still reaches every tile over a few builds.
  */
-async function buildOverview(token, fetchImpl) {
+async function buildOverview(token, fetchImpl, now) {
+  if (tileStore?.token !== token)
+    tileStore = { token, tiles: new Map(), askedAt: new Map() };
+  const store = tileStore;
+  for (const [key, tile] of store.tiles)
+    if (now() - tile.at >= OVERVIEW_TTL_MS) store.tiles.delete(key);
   const controller = new AbortController();
   const deadline = setTimeout(
     () => controller.abort(),
@@ -148,9 +154,14 @@ async function buildOverview(token, fetchImpl) {
   const side = 2 ** OVERVIEW_ZOOM;
   const queue = [];
   for (let y = 0; y < side; y++)
-    for (let x = 0; x < side; x++) queue.push({ x, y, z: OVERVIEW_ZOOM });
+    for (let x = 0; x < side; x++)
+      queue.push({ x, y, z: OVERVIEW_ZOOM, key: `${x}/${y}` });
+  queue.sort(
+    (a, b) =>
+      (store.askedAt.get(a.key) ?? -Infinity) -
+      (store.askedAt.get(b.key) ?? -Infinity),
+  );
   const total = queue.length;
-  const cells = new Map();
   let failed = 0;
   let overflowed = false;
   let fatal = null;
@@ -169,6 +180,8 @@ async function buildOverview(token, fetchImpl) {
         break;
       }
       const address = queue.shift();
+      const askedBefore = store.askedAt.get(address.key);
+      store.askedAt.set(address.key, now());
       try {
         const bytes = await fetchMapillaryTile(address, {
           token,
@@ -176,15 +189,36 @@ async function buildOverview(token, fetchImpl) {
           signal: controller.signal,
           timeoutMs: FETCH_TIMEOUT_MS,
           maxBytes: OVERVIEW_TILE_MAX_BYTES,
-          label: 'Mapillary overview tile',
         });
-        if (countOverviewPoints(bytes, address, cells)) overflowed = true;
+        // The build-wide cell budget counts the kept tiles too.
+        let others = 0;
+        for (const [key, tile] of store.tiles)
+          if (key !== address.key) others += tile.cells.size;
+        const cells = new Map();
+        if (
+          countOverviewPoints(
+            bytes,
+            address,
+            cells,
+            OVERVIEW_BUILD_MAX_CELLS - others,
+          )
+        )
+          overflowed = true;
+        store.tiles.set(address.key, { at: now(), cells });
       } catch (error) {
         const status = error instanceof TileUpstreamError ? error.status : 0;
         if (status === 401 || status === 403 || status === 429) {
           fatal ??= error;
           controller.abort();
-        } else failed++;
+        } else {
+          failed++;
+          // Cut short by the build (its deadline or another tile's refusal),
+          // not by its own answer: the tile keeps its place in the rotation.
+          if (controller.signal.aborted) {
+            if (askedBefore === undefined) store.askedAt.delete(address.key);
+            else store.askedAt.set(address.key, askedBefore);
+          }
+        }
       }
     }
   }
@@ -198,18 +232,39 @@ async function buildOverview(token, fetchImpl) {
   if (fatal) throw fatal;
   // Tiles the deadline left unasked count as failed.
   failed += queue.length;
-  if (failed === total)
+  // With no tile answered this build, the tiles kept from earlier builds
+  // still answer, as partial; with none kept, the build failed.
+  if (failed === total && store.tiles.size === 0)
     throw new TileUpstreamError(502, 'Mapillary overview tiles failed');
+  // Tiles are keyed by address: each counts once; a cell straddling two
+  // tiles sums both.
+  const cells = new Map();
+  for (const tile of store.tiles.values())
+    for (const [key, sums] of tile.cells) {
+      const cell = cells.get(key);
+      if (cell) {
+        cell[0] += sums[0];
+        cell[1] += sums[1];
+        cell[2] += sums[2];
+      } else cells.set(key, [...sums]);
+    }
   return {
     zoom: OVERVIEW_ZOOM,
     cellDeg: OVERVIEW_CELL_DEG,
     cells: compactCells(cells),
-    partial: failed > 0 || overflowed || cells.size > OVERVIEW_MAX_CELLS,
+    // A tile left unasked or failed keeps the answer partial (an hour's
+    // cache), so the rotation continues; so do cells the build budget left
+    // out. Trimming to the densest cells does not: every tile was read.
+    partial: failed > 0 || overflowed || store.tiles.size < total,
   };
 }
 
 /** @type {{token: string, expiresAt: number, value: object}|null} */
 let cached = null;
+/** Each z3 tile's cells from the builds for one token, kept across builds;
+ * `askedAt`: when each tile was last asked, answered or not.
+ * @type {{token: string, tiles: Map<string, {at: number, cells: Map<string, number[]>}>, askedAt: Map<string, number>}|null} */
+let tileStore = null;
 /** @type {{token: string, promise: Promise<object>}|null} */
 let building = null;
 /** A failed build's cooldown. A 429 uses the shared tile hold.
@@ -238,7 +293,7 @@ export async function getOverview({
       String(Math.ceil((refusal.until - now()) / 1000)),
     );
   if (building?.token !== token) {
-    const promise = buildOverview(token, fetchImpl)
+    const promise = buildOverview(token, fetchImpl, now)
       .then((result) => {
         const value = { configured: true, ...result };
         // A build for a token since replaced answers its callers only.
@@ -286,4 +341,5 @@ export function _resetOverviewForTest() {
   cached = null;
   building = null;
   refusal = null;
+  tileStore = null;
 }

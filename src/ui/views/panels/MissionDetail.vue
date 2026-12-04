@@ -3,11 +3,11 @@ import { storeToRefs } from 'pinia';
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { missionCardFacts } from '../../entityCardFacts.js';
 import { t } from '../../../i18n/index.js';
-import { matchesContextSearch } from '../../contextSearch.js';
+import { matchesContextSearch, payloadSearchFields, stageSearchFields } from '../../contextSearch.js';
 import UiSlider from '../../kit/UiSlider.js';
 import { missionSitePin } from '../../placeCard.js';
 import { readCardView, applyCardView, scrollerOf } from '../../cardView.js';
-import { useEntityCardStore } from '../../stores/entityCard.js';
+import { missionCardKey, useEntityCardStore } from '../../stores/entityCard.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -66,7 +66,7 @@ watch(
     if (request === undefined) return;
     await nextTick();
     const view = cards.restoreView;
-    if (view?.key === `rocket-launches:${m.value?.id}`) {
+    if (view?.key === missionCardKey(m.value?.id)) {
       cards.restoreView = null;
       await applyCardView(() => root.value, view);
       return;
@@ -131,15 +131,15 @@ watch(
         <dt>{{ fact.label }}</dt><dd v-bind="factAttributes[fact.field] ? { [factAttributes[fact.field]]: '' } : {}" :title="fact.title">{{ fact.value }}</dd>
       </div>
       <template v-for="(stage, index) in m.stages" :key="`stage-${index}`">
-        <div v-if="matchesContextSearch(t('STAGE'), stage.name, stage.status, stage.detail, stage.destination, stage.position)" class="mission-card__row" data-mission-stage><dt>{{ t('STAGE') }}</dt><dd>{{ [stage.name, stage.status].filter(Boolean).join(' · ') }}<small v-if="stage.detail || stage.destination || stage.position">{{ [stage.detail, stage.destination, stage.position].filter(Boolean).join(' · ') }}</small></dd></div>
+        <div v-if="matchesContextSearch(...stageSearchFields(stage))" class="mission-card__row" data-mission-stage><dt>{{ t('STAGE') }}</dt><dd>{{ [stage.name, stage.status].filter(Boolean).join(' · ') }}<small v-if="stage.detail || stage.destination || stage.position">{{ [stage.detail, stage.destination, stage.position].filter(Boolean).join(' · ') }}</small></dd></div>
       </template>
       <template v-for="(payload, index) in m.payloads" :key="`payload-${index}`">
-        <div v-if="matchesContextSearch(t('PAYLOAD'), payload.name, payload.type, payload.detail, payload.destination)" class="mission-card__row" data-mission-payload><dt>{{ t('PAYLOAD') }}</dt><dd>{{ [payload.name, payload.type].filter(Boolean).join(' · ') }}<small v-if="payload.detail || payload.destination">{{ [payload.detail, payload.destination].filter(Boolean).join(' · ') }}</small></dd></div>
+        <div v-if="matchesContextSearch(...payloadSearchFields(payload))" class="mission-card__row" data-mission-payload><dt>{{ t('PAYLOAD') }}</dt><dd>{{ [payload.name, payload.type].filter(Boolean).join(' · ') }}<small v-if="payload.detail || payload.destination">{{ [payload.detail, payload.destination].filter(Boolean).join(' · ') }}</small></dd></div>
       </template>
       <div v-if="!m.payloads.length && matchesContextSearch(t('PAYLOAD'), t('PAYLOAD DATA UNAVAILABLE'))" class="mission-card__row"><dt>{{ t('PAYLOAD') }}</dt><dd class="mission-card__none">{{ t('PAYLOAD DATA UNAVAILABLE') }}</dd></div>
       <div v-if="m.payloadsMore && matchesContextSearch(m.payloadsMore)" class="mission-card__row"><dt></dt><dd>{{ m.payloadsMore }}</dd></div>
     </dl>
     <!-- The other missions and layers' items round the launch site, as under a picked flight. -->
-    <SpotConditions v-if="props.standalone && hasSite" :key="`spot:${m.id}`" :lat="m.lat" :lon="m.lon" :exclude-key="`rocket-launches:${m.id}`" own-layer="rocket-launches" :name="m.title" />
+    <SpotConditions v-if="props.standalone && hasSite" :key="`spot:${m.id}`" :lat="m.lat" :lon="m.lon" :exclude-key="missionCardKey(m.id)" own-layer="rocket-launches" :name="m.title" />
   </aside>
 </template>

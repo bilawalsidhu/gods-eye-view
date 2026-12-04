@@ -73,13 +73,13 @@ function wait(ms, signal) {
   });
 }
 
-/** Seconds from a Retry-After header, or null. */
+/** Seconds from a Retry-After header (delay seconds or an HTTP date), or null when absent, malformed or past. */
 function retryAfterSeconds(response) {
-  const header = response.headers?.get?.('retry-after');
-  const value = header == null || header === '' ? NaN : Number(header);
-  return Number.isFinite(value) && value >= 0
-    ? value
-    : parseRetryAfterSeconds(header, Date.now());
+  const seconds = parseRetryAfterSeconds(
+    response.headers?.get?.('retry-after'),
+    Date.now(),
+  );
+  return seconds === null || seconds < 0 ? null : seconds;
 }
 
 /**
@@ -103,13 +103,12 @@ export function createKartaViewSource({
 
   // A busy photo API pauses background city probes, including queued requests.
   let probeRetryAt = 0;
-  let probeRefusalStatus = 429;
 
   function probeRefusal(now) {
     return new KartaViewSourceError(
       msg('KartaView is rate-limiting requests'),
       {
-        status: probeRefusalStatus,
+        status: 429,
         retryAfterSec: Math.ceil((probeRetryAt - now) / 1000),
       },
     );
@@ -273,10 +272,7 @@ export function createKartaViewSource({
             error.retryAfterSec > 0 ? error.retryAfterSec : 60,
           );
           const until = receivedAt + delaySec * 1000;
-          if (until > probeRetryAt) {
-            probeRetryAt = until;
-            probeRefusalStatus = error.status;
-          }
+          if (until > probeRetryAt) probeRetryAt = until;
           if (cityProbe) throw probeRefusal(receivedAt);
         }
         throw error;
@@ -404,8 +400,13 @@ export function createKartaViewSource({
     /**
      * Photo records around a point, nearest first; with a resolved imagery
      * `filter`, only those of its projection uploaded since its cut-off.
+     * `radius` (m, 1–500) widens the search past the few tens of metres a
+     * photo lookup needs; zoomLevel does not.
      */
-    async nearestPhotos({ lat, lon, filter = null }, options = {}) {
+    async nearestPhotos(
+      { lat, lon, filter = null, radius = null },
+      options = {},
+    ) {
       const result = await photoApi(
         '/2.0/photo/',
         {
@@ -413,6 +414,7 @@ export function createKartaViewSource({
           lng: lon.toFixed(7),
           zoomLevel: String(NEAREST_SEARCH_ZOOM),
           itemsPerPage: String(NEAREST_LIMIT),
+          ...(radius ? { radius: String(radius) } : {}),
           ...photoFilterParams(filter),
         },
         options,

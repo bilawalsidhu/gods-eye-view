@@ -260,9 +260,15 @@ test('the close-up switches styles while keeping its attribution visible', async
   useSource(t);
   const $$ = mount(t, { lat: 30.2688, lon: -97.7427 });
   const [toggle] = $$('.close-up-map__theme');
+  // The theme is shared: leave it, and what was saved, as the test found it.
+  const startTheme = cardMapTheme.value;
+  const startSaved =
+    globalThis.localStorage?.getItem('gev.cardMapTheme') ?? null;
   t.after(() => {
-    if (cardMapTheme.value !== 'dark') toggleCardMapTheme();
-    globalThis.localStorage?.removeItem('gev.cardMapTheme');
+    if (cardMapTheme.value !== startTheme) toggleCardMapTheme();
+    if (startSaved === null)
+      globalThis.localStorage?.removeItem('gev.cardMapTheme');
+    else globalThis.localStorage?.setItem('gev.cardMapTheme', startSaved);
   });
   assert.equal(toggle.getAttribute('aria-pressed'), 'true', 'light by default');
   toggle.click();
@@ -571,6 +577,29 @@ test('a hazard card draws the imagery the map sources name', async (t) => {
   const [credit] = all('.close-up-map__top .map-credit');
   assert.equal(credit.textContent, 'Example imagery');
   assert.equal(credit.title, 'Example imagery, in full');
+});
+
+test('a hazard card draws place names only when the map sources allow them there', async (t) => {
+  useSource(t);
+  t.after(
+    setCardImagery({
+      tiles: 'https://imagery.example/{z}/{y}/{x}',
+      credit: 'Example imagery',
+      labels: 'https://labels.example/{z}/{y}/{x}',
+      labelsCredit: 'Example imagery and names',
+    }),
+  );
+  const all = mount(t, {
+    lat: 60.4,
+    lon: -147.9,
+    active: true,
+    card: { layerId: 'earthquakes', kind: 'earthquake' },
+  });
+  await settle();
+  assert.equal(all('.close-up-map__labels').length, 0, 'no label tiles');
+  assert.ok(all('img').length > 0, 'the imagery still draws');
+  const [credit] = all('.close-up-map__top .map-credit');
+  assert.equal(credit.textContent, 'Example imagery');
 });
 
 test('a hazard card uses the vector map when the map sources name no imagery', async (t) => {

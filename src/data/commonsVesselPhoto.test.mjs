@@ -117,10 +117,15 @@ test("a Wikidata item's image and Commons category are read from its claims", ()
       entity({
         P18: claim('Ever_Given (ship, 2018) 001.jpg'),
         P373: claim('Ever Given (ship, 2018)'),
+        P458: claim('9811000'),
       }),
       'Q220419',
     ),
-    { image: TITLE, category: 'Category:Ever Given (ship, 2018)' },
+    {
+      image: TITLE,
+      category: 'Category:Ever Given (ship, 2018)',
+      imos: ['9811000'],
+    },
   );
   // An item's image may be a PNG or WebP its editors chose; never an SVG.
   assert.equal(
@@ -304,6 +309,21 @@ test('attribution licences require a photographer, while public-domain photos ca
   assert.equal(publicDomain.found, true);
   assert.equal(publicDomain.photographer, '');
   assert.deepEqual(parseCommonsVesselPhoto(publicDomain), publicDomain);
+  // A licence whose file asks no credit needs no author; one that asks it does.
+  const credit = (required) => ({
+    ...INFO,
+    extmetadata: {
+      LicenseShortName: { value: 'Copyrighted free use' },
+      AttributionRequired: { value: required },
+    },
+  });
+  const free = readImageInfo(pages([TITLE, credit('false')]), [TITLE]);
+  assert.equal(free.found, true);
+  assert.equal(free.photographer, '');
+  assert.deepEqual(parseCommonsVesselPhoto(free), free);
+  assert.deepEqual(readImageInfo(pages([TITLE, credit('true')]), [TITLE]), {
+    found: false,
+  });
   const designatedCredit = {
     ...INFO,
     extmetadata: {

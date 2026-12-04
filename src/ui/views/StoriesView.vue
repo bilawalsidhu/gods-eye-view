@@ -153,6 +153,28 @@ function markPopSeen() {
     /* storage off: the popup comes back next visit */
   }
 }
+// Tab can reach Context's header under the first-visit card (it overlays the rail): the card gives way.
+// While onboarding hides the card it keeps its unseen state (first-run.css).
+function onFocusIn(event) {
+  if (!popOpen.value) return;
+  const pop = rootEl.value?.querySelector('#hPop');
+  const target = event.target;
+  if (!pop || !(target instanceof Element) || pop.contains(target)) return;
+  if (target.closest('#first-run-launcher')) return;
+  const shown = pop.checkVisibility
+    ? pop.checkVisibility({ visibilityProperty: true })
+    : getComputedStyle(pop).visibility !== 'hidden';
+  if (!shown) return;
+  const a = pop.getBoundingClientRect();
+  const b = target.getBoundingClientRect();
+  if (
+    b.left < a.right &&
+    b.right > a.left &&
+    b.top < a.bottom &&
+    b.bottom > a.top
+  )
+    markPopSeen();
+}
 function dismissPop() {
   markPopSeen();
   rootEl.value?.querySelector('#hStories')?.focus({ preventScroll: true });
@@ -283,6 +305,7 @@ onMounted(() => {
   addEventListener('resize', placeEntry);
   addEventListener('resize', placeCredit);
   addEventListener('keydown', onKey, true);
+  addEventListener('focusin', onFocusIn, true);
   unguardKeys = guardStoriesKeyboard({
     root: rootEl.value,
     // Until Close has put the view back, too (stories-mode stays till then).
@@ -306,6 +329,7 @@ onBeforeUnmount(() => {
   removeEventListener('resize', placeEntry);
   removeEventListener('resize', placeCredit);
   removeEventListener('keydown', onKey, true);
+  removeEventListener('focusin', onFocusIn, true);
   unguardKeys?.();
 });
 let returnFocus = null;

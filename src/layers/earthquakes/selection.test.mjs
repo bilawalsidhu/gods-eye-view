@@ -1099,6 +1099,7 @@ test('quake overlays take the click over a nearby or exact fire; a bare fire act
     components: {
       cards: { rebuildAmbientLabels() {} },
       model: { firePosition: () => ({ x: 1, y: 2, z: 3 }) },
+      ingestion: { syncHeld: () => false },
     },
     config: { id: 'firms', name: 'FIRMS', overlayHost: h.overlayHost },
     feed: {},

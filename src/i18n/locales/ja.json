@@ -3008,7 +3008,7 @@
   "Show the Nepal context callout without a border or country fill": "国境線や国の塗りつぶしなしで、ネパールの説明ラベルを表示",
   "Show the complete infrared image; 0% filter strength": "赤外画像全体を表示。フィルター強度0%",
   "Show the globe without a visual filter.": "ビジュアルフィルターなしで地球儀を表示します。",
-  "Show the street-level view full screen (Esc shrinks it)": "ストリートレベルのビューを全画面表示（Escで縮小）",
+  "Enlarge the street-level view (Esc shrinks it)": "ストリートレベルのビューを拡大（Escで縮小）",
   "Show the two-line element set": "2行軌道要素を表示",
   "Show this scene on the Stories page": "このシーンをStoriesページに表示",
   "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "手元のGeoJSON、KML、KMZ、GPXファイルを地球上に表示します（地球にドロップすることもできます）。ファイルのデータはこのデバイスから出ません。オーバーレイは、音声アシスタントと共有される地図のスクリーンショットに写る場合があります。",
@@ -4525,6 +4525,7 @@
     "other": "打ち上げ{n}件"
   },
   "{n} m": "{n} m",
+  "{n} m ({quality})": "{n} m（{quality}）",
   "{n} military aircraft": {
     "other": "軍用機{n}機"
   },

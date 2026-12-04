@@ -320,8 +320,19 @@ export function createRendering({
     if (line) {
       line.item = { ...line.item, positions: track.ascentPath.map(clone) };
       queue('lines', line.item);
-      flush();
     }
+    // The pad marker, its reticle and overlay rise with the climb's start.
+    const pad = fromDegrees(launch.lon, launch.lat, ground);
+    for (const set of ['sites', 'reticles']) {
+      const record = records.get(recordKey(set, `rocket-launch:${launchId}`));
+      if (!record) continue;
+      record.position = pad;
+      record.item = { ...record.item, pos: pad };
+      queue(set, record.item);
+    }
+    const overlay = layerState._missionOverlayRecords.get(launchId);
+    if (overlay) overlay.anchorPosition = pad;
+    flush();
     return true;
   }
 
@@ -335,9 +346,13 @@ export function createRendering({
     { defer = false } = {},
   ) {
     const position = fromDegrees(launch.lon, launch.lat);
+    // The pad marker, its reticle and overlay stand on the ground the path
+    // climbs from; the path itself lifts from `position` by `groundM`.
+    const groundM = padGroundM(launch);
+    const padPosition = fromDegrees(launch.lon, launch.lat, groundM);
     const overlayRecord = {
       launch,
-      anchorPosition: position,
+      anchorPosition: padPosition,
       elementEntryFactories: [],
       liveEventTime: null,
     };
@@ -389,7 +404,7 @@ export function createRendering({
       'sites',
       {
         id: `rocket-launch:${launch.id}`,
-        pos: position,
+        pos: padPosition,
         pixelSize: 5,
         color,
         outlineColor: color,
@@ -397,13 +412,13 @@ export function createRendering({
         disableDepthTest: Number.POSITIVE_INFINITY,
         meta: siteMeta,
       },
-      { position },
+      { position: padPosition },
     );
     addItem(
       'reticles',
       {
         id: `rocket-launch:${launch.id}`,
-        pos: position,
+        pos: padPosition,
         image: {
           canvas: parts.overlays.missionHoverReticleImage(),
           key: RETICLE_KEY,
@@ -413,7 +428,7 @@ export function createRendering({
         disableDepthTest: Number.POSITIVE_INFINITY,
         meta: siteMeta,
       },
-      { position, graphicShow: false },
+      { position: padPosition, graphicShow: false },
     );
     const points = launch.trajectory
       .filter(
@@ -516,7 +531,6 @@ export function createRendering({
           insertionProgress,
         );
       }
-      const groundM = padGroundM(launch);
       const { ascentPath, animatedOrbitPath, firstFixIndex } =
         parts.paths.buildMissionPaths(
           position,

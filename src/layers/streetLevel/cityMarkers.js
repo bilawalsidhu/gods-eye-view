@@ -48,82 +48,97 @@ const CANCELLED = new DOMException(
 const cityId = (city) => city.id ?? `${city.name}:${city.lat}:${city.lon}`;
 let markerSets = 0;
 
+const mostImageryFirst = (byId) =>
+  [...byId.values()]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, CITY_MARKERS_MAX);
+
 /** A partial overview adds to the cities kept; a complete one replaces them. */
 function mergeCities(kept, found) {
   if (!found?.length) return kept ?? found;
   if (!kept?.length) return found;
   const byId = new Map(kept.map((city) => [cityId(city), city]));
   for (const city of found) byId.set(cityId(city), city);
-  return [...byId.values()]
-    .sort((a, b) => b.count - a.count)
-    .slice(0, CITY_MARKERS_MAX);
+  return mostImageryFirst(byId);
 }
 
-/**
- * Overview cells `[lon, lat, count]` as named cities: each cell counts for
- * the largest city of at least 100,000 people within 30 km, cells with
- * none are dropped, and cities are merged by Wikidata id, most imagery first.
- * Cells off the globe are dropped and a repeated cell is resolved once.
- */
-export function citiesFromCells(cells, cityCells) {
-  const byId = new Map();
-  const resolved = new Map();
-  for (const [lon, lat, count] of cells || []) {
+/** Count one overview cell `[lon, lat, count, pointLon?, pointLat?]` for the largest city near it. */
+function addCell(byId, cityCells, [lon, lat, count, pointLon, pointLat]) {
+  let best = null;
+  for (const city of citiesWithin(cityCells, lat, lon, CITY_RADIUS_KM))
     if (
-      !Number.isFinite(lon) ||
-      !Number.isFinite(lat) ||
-      Math.abs(lon) > 180 ||
-      Math.abs(lat) > 90
+      city.population >= CITY_MIN_POPULATION &&
+      (!best || city.population > best.population)
     )
-      continue;
-    // No city meets the population threshold near a pole, where a search scans whole latitude rows.
-    if (90 - Math.abs(lat) <= CITY_RADIUS_KM / 111.2) continue;
-    const key = `${lon},${lat}`;
-    let best = resolved.get(key);
-    if (best === undefined) {
-      best = null;
-      for (const city of citiesWithin(cityCells, lat, lon, CITY_RADIUS_KM))
-        if (
-          city.population >= CITY_MIN_POPULATION &&
-          (!best || city.population > best.population)
-        )
-          best = city;
-      resolved.set(key, best);
-    }
-    if (!best) continue;
-    const id =
-      best.wikidata || `${best.name}@${best.latitude},${best.longitude}`;
-    const known = byId.get(id);
-    if (known) known.count += Number(count) || 0;
-    else
-      byId.set(id, {
-        id,
-        name: best.name,
-        lat: best.latitude,
-        lon: best.longitude,
-        count: Number(count) || 0,
-      });
+      best = city;
+  if (!best) return;
+  const id = best.wikidata || `${best.name}@${best.latitude},${best.longitude}`;
+  const n = Number(count) || 0;
+  const at =
+    Number.isFinite(pointLon) && Number.isFinite(pointLat)
+      ? { lat: pointLat, lon: pointLon }
+      : { lat, lon };
+  const known = byId.get(id);
+  if (!known) {
+    byId.set(id, {
+      id,
+      name: best.name,
+      lat: best.latitude,
+      lon: best.longitude,
+      count: n,
+      target: { ...at, count: n },
+    });
+    return;
   }
-  return [...byId.values()]
-    .sort((a, b) => b.count - a.count)
-    .slice(0, CITY_MARKERS_MAX);
+  known.count += n;
+  // A click flies to a real point of the city's densest cell, not its
+  // catalog centre or a cell mean.
+  if (n > known.target.count) known.target = { ...at, count: n };
+}
+
+// As vectorTiles.js nextTask, without pulling the tile sources into this package.
+const nextTask = () =>
+  globalThis.scheduler?.yield
+    ? globalThis.scheduler.yield()
+    : new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Overview cells `[lon, lat, count, pointLon, pointLat]` (mean point, count,
+ * one real point of the cell) as named cities (`addCell`): each cell counts
+ * for the largest city of at least 100,000 people within 30 km, cells with
+ * none are dropped, and cities are merged by Wikidata id, most imagery first;
+ * the point, when given, is where the city's flight goes. Yields to the page
+ * between slices of cells.
+ */
+export async function citiesFromCellsInSlices(
+  cells,
+  cityCells,
+  signal,
+  slice = 2000,
+) {
+  const byId = new Map();
+  const list = cells || [];
+  for (let at = 0; at < list.length; at++) {
+    if (at && at % slice === 0) {
+      await nextTask();
+      signal?.throwIfAborted();
+    }
+    addCell(byId, cityCells, list[at]);
+  }
+  return mostImageryFirst(byId);
 }
 
 /**
- * Largest first, at most `perCountry` from one country, skipping cities
- * within the radius of a larger one.
+ * Largest first, at most PROBE_CITIES_PER_COUNTRY from one country, skipping
+ * cities within the radius of a larger one.
  */
-export function largestCities(
-  rows,
-  limit = PROBE_CITIES,
-  perCountry = PROBE_CITIES_PER_COUNTRY,
-) {
+export function largestCities(rows, limit = PROBE_CITIES) {
   const cities = [];
   const perCountryCount = new Map();
   for (const [name, lat, lon, , country, id] of rows || []) {
     if (cities.length >= limit) break;
     const taken = country ? (perCountryCount.get(country) ?? 0) : 0;
-    if (taken >= perCountry) continue;
+    if (taken >= PROBE_CITIES_PER_COUNTRY) continue;
     const city = { id: id || name, name, lat, lon, count: 0 };
     if (cities.some((larger) => greatCircleKm(larger, city) <= CITY_RADIUS_KM))
       continue;
@@ -133,9 +148,11 @@ export function largestCities(
   return cities;
 }
 
-/** Probe the provider's cities concurrently, leaving failed cities for retry. */
+/**
+ * Probe the provider's cities concurrently, reporting each answer; partial
+ * when some failed and are left for retry.
+ */
 export async function probeCities(cities, provider, { signal, onAnswer } = {}) {
-  const answers = new Array(cities.length);
   let next = 0;
   let answered = 0;
   let failed = 0;
@@ -153,14 +170,10 @@ export async function probeCities(cities, provider, { signal, onAnswer } = {}) {
       const at = next++;
       signal?.throwIfAborted();
       try {
-        const has = await provider.hasImageryNear(cities[at], {
-          signal,
-          onSearchError: observeRefusal,
-        });
+        const has = await provider.hasImageryNear(cities[at], { signal });
         signal?.throwIfAborted();
         answered++;
-        answers[at] = Boolean(has);
-        onAnswer?.(cities[at], answers[at]);
+        onAnswer?.(cities[at], has || false);
       } catch (error) {
         signal?.throwIfAborted();
         observeRefusal(error);
@@ -175,10 +188,7 @@ export async function probeCities(cities, provider, { signal, onAnswer } = {}) {
       retryAfterSec: Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)),
     });
   if (failed && !answered) throw new Error('Every coverage probe failed');
-  return {
-    cities: cities.filter((_, at) => answers[at] === true),
-    unresolved: cities.filter((_, at) => answers[at] === undefined),
-  };
+  return { partial: failed > 0 };
 }
 
 /**
@@ -213,8 +223,10 @@ export function createCityMarkers({
   let cities = [];
   /** The cities shown now, indexed by Wikidata id. */
   let byId = new Map();
+  /** Which source each shown city came from, for its dot's colour. */
+  let sourceOf = new Map();
   let listRevision = 0;
-  let citiesKey = '';
+  let citiesKey = null;
 
   const requestRender = () =>
     state.services.render?.governorRequestRender?.(
@@ -238,49 +250,64 @@ export function createCityMarkers({
 
   function wantedNames() {
     if (own) return ['own'];
-    const entries = [...state.providers.values()];
-    const names = new Set();
-    const mapillary = entries.some(
-      (entry) => entry.on && entry.def.id === 'mapillary',
-    );
-    if (mapillary) names.add('keyed');
-    for (const { on, def, instance } of entries)
-      if (on && typeof instance.hasImageryNear === 'function')
-        names.add(`keyless:${def.id}`);
-    return [...names];
+    const names = [];
+    for (const { on, def, instance } of state.providers.values()) {
+      if (!on) continue;
+      if (def.id === 'mapillary') names.unshift(def.id);
+      else if (typeof instance.hasImageryNear === 'function')
+        names.push(def.id);
+    }
+    return names;
   }
 
+  /** A keyless provider whose cities are probed one by one. */
+  const isProbed = (name) => name !== 'own' && name !== 'mapillary';
+
+  /** The dot colour of the provider a source name reads. */
+  function colorOf(name) {
+    const def = state.providers.get(name)?.def;
+    return (
+      cssColor(def?.colors?.coverage ?? PROVIDER_COLORS.mapillary) || [
+        0, 0.8, 0.4, 1,
+      ]
+    );
+  }
+
+  // A flight aims at the picture that confirmed the city when the probe
+  // answered its position; the city's own record keeps the catalog position.
   const confirmedCities = (source) =>
-    source.probeList.filter((city) => source.probed.get(cityId(city)) === true);
+    source.probeList
+      .filter((city) => source.probed.get(cityId(city)))
+      .map((city) => {
+        const hit = source.probed.get(cityId(city));
+        return Number.isFinite(hit?.lat) && Number.isFinite(hit?.lon)
+          ? { ...city, target: { lat: hit.lat, lon: hit.lon, count: 0 } }
+          : city;
+      });
 
   function readerFor(name) {
     if (name === 'own') return own.load;
-    const id = name === 'keyed' ? 'mapillary' : name.slice('keyless:'.length);
-    const provider = [...state.providers.values()].find(
-      (entry) => entry.def.id === id,
-    )?.instance;
-    if (name !== 'keyed')
+    const provider = state.providers.get(name)?.instance;
+    if (isProbed(name))
       return async (pack, signal) => {
         const source = sourceFor(name);
         source.probeList ??= largestCities(pack.rows);
         const todo = source.probeList.filter(
           (city) => !source.probed.has(cityId(city)),
         );
-        const { unresolved } = await probeCities(todo, provider, {
+        const { partial } = await probeCities(todo, provider, {
           signal,
           onAnswer: (city, has) => source.probed.set(cityId(city), has),
         });
-        return {
-          cities: confirmedCities(source),
-          partial: unresolved.length > 0,
-        };
+        return { cities: confirmedCities(source), partial };
       };
+    // The overview counts all imagery: its z3 points carry no date or camera type for the filter.
     return async (pack, signal) => {
       const answer = await provider?.overview?.({ signal });
       if (!answer?.configured) return { cities: null, partial: true };
       return {
         cities: answer.cells?.length
-          ? citiesFromCells(answer.cells, pack.cells)
+          ? await citiesFromCellsInSlices(answer.cells, pack.cells, signal)
           : null,
         partial: answer.partial === true,
       };
@@ -331,15 +358,15 @@ export function createCityMarkers({
           if (source.controller !== controller) return;
           const { cities = null } = answer;
           source.value =
-            answer?.partial && !source.probeList
+            answer.partial && !source.probeList
               ? mergeCities(source.value, cities)
               : cities;
           source.revision++;
-          if (answer?.partial)
+          if (answer.partial)
             source.retryAt =
               Date.now() +
               Math.max(
-                name === 'keyed'
+                name === 'mapillary'
                   ? COVERAGE_PARTIAL_RETRY_MS
                   : COVERAGE_RETRY_MS,
                 (answer.retryAfterSec ?? 0) * 1000,
@@ -361,7 +388,7 @@ export function createCityMarkers({
           }
           // A rejected key is not asked again this session.
           if (
-            name === 'keyed' &&
+            name === 'mapillary' &&
             (error?.status === 401 || error?.status === 403)
           )
             source.stop = true;
@@ -393,8 +420,9 @@ export function createCityMarkers({
     if (own) return Boolean(own.shown());
     const height = findCamera(state.viewer)?.pose().height;
     if (!Number.isFinite(height)) return false;
-    if (height - (groundHeight() ?? 0) > CITY_MARKERS_MIN_HEIGHT_M) return true;
+    // Below the dots' own height nothing shows: no ground sample needed.
     if (height <= CITY_MARKER_HEIGHT_M) return false;
+    if (height - (groundHeight() ?? 0) > CITY_MARKERS_MIN_HEIGHT_M) return true;
     try {
       return Boolean(linesHidden());
     } catch {
@@ -431,7 +459,7 @@ export function createCityMarkers({
     }
     if (!shown) {
       for (const [name, source] of sources)
-        if (name.startsWith('keyless:')) cancelRead(source);
+        if (isProbed(name)) cancelRead(source);
     }
     const key = names
       .map((name) => `${name}@${sources.get(name)?.revision ?? 0}`)
@@ -441,9 +469,13 @@ export function createCityMarkers({
       for (const [name, source] of sources)
         if (!names.includes(name)) cancelRead(source);
       byId = new Map();
+      sourceOf = new Map();
       for (const name of names)
         for (const city of sources.get(name)?.value ?? [])
-          if (!byId.has(cityId(city))) byId.set(cityId(city), city);
+          if (!byId.has(cityId(city))) {
+            byId.set(cityId(city), city);
+            sourceOf.set(cityId(city), name);
+          }
       cities = [...byId.values()];
       listRevision++;
     }
@@ -451,27 +483,31 @@ export function createCityMarkers({
     if (!points) return;
     if (shown && drawn !== cities) {
       drawn = cities;
-      const color = cssColor(PROVIDER_COLORS.mapillary) || [0, 0.8, 0.4, 1];
+      const colors = own?.icon
+        ? null
+        : new Map(names.map((name) => [name, colorOf(name)]));
       points.set(
-        cities.map((city) =>
-          own?.icon
+        cities.map((city) => {
+          const base = {
+            id: `${prefix}${cityId(city)}`,
+            pos: fromDegrees(city.lon, city.lat, CITY_MARKER_HEIGHT_M),
+          };
+          return own?.icon
             ? {
-                id: `${prefix}${cityId(city)}`,
-                pos: fromDegrees(city.lon, city.lat, CITY_MARKER_HEIGHT_M),
+                ...base,
                 height: 'absolute',
                 image: own.icon,
                 size: [own.iconSize, own.iconSize],
                 disableDepthTest: Number.POSITIVE_INFINITY,
               }
             : {
-                id: `${prefix}${cityId(city)}`,
-                pos: fromDegrees(city.lon, city.lat, CITY_MARKER_HEIGHT_M),
+                ...base,
                 pixelSize: 6,
-                color,
+                color: colors.get(sourceOf.get(cityId(city))),
                 outlineColor: [1, 1, 1, 0.9],
                 outlineWidth: 1,
-              },
-        ),
+              };
+        }),
       );
     }
     const visible = shown && Boolean(cities.length);
@@ -533,23 +569,42 @@ export function createCityMarkers({
     return byId.get(id.slice(prefix.length)) ?? null;
   }
 
-  /** Fly into the picked city; whether the id was a city marker's. */
+  /** Fly into the picked city; whether it flew. */
   function handlePick(id) {
     const city = cityOf(id);
     if (!city || !state.viewer) return false;
+    const to = city.target ?? city;
     const fly = () =>
       cameraOf(state.viewer).flyTo(
-        { lon: city.lon, lat: city.lat, height: flyHeight },
+        { lon: to.lon, lat: to.lat, height: flyHeight },
         { orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 } },
       );
-    if (flyTo) flyTo(fly);
-    else fly();
-    return true;
+    if (!flyTo) {
+      fly();
+      return true;
+    }
+    return flyTo(fly) !== false;
+  }
+
+  /** Whether a draw hit is one of these city dots. */
+  function ownsHit(hit) {
+    return Boolean(hit && set && hit.set === set.id);
+  }
+
+  /** The imagery filter changed: the keyless providers' cities are asked again under it. */
+  function resetProbes() {
+    for (const [name, source] of sources)
+      if (isProbed(name)) {
+        cancelRead(source);
+        sources.delete(name);
+      }
+    // No real key equals null: the next update rebuilds the list.
+    citiesKey = null;
   }
 
   /** Cities with imagery while their markers show, else null. */
   function shownCount() {
-    return set?.show && cities ? cities.length : null;
+    return set?.show ? cities.length : null;
   }
 
   /** The marked cities as Context rows, or null while hidden. */
@@ -560,7 +615,7 @@ export function createCityMarkers({
       name: city.name,
       lat: city.lat,
       lon: city.lon,
-      [own?.countField ?? 'images']: city.count || null,
+      ...(own?.countField && { [own.countField]: city.count || null }),
     }));
   }
 
@@ -572,6 +627,17 @@ export function createCityMarkers({
       : undefined;
   }
 
+  /** A layer's city methods for Context and the card, while `enabled()`. */
+  function layerMethods(enabled) {
+    return {
+      /** The marked cities while their dots show. */
+      getCities: () => (enabled() ? cityRecords() : null),
+      isCity: (id) => enabled() && cityOf(id) !== null,
+      /** Fly into a marked city by its row id; whether it flew. */
+      flyToCity: (id) => (enabled() ? handlePick(id) : false),
+    };
+  }
+
   return {
     attach,
     detach,
@@ -579,6 +645,9 @@ export function createCityMarkers({
     update,
     handlePick,
     cityOf,
+    ownsHit,
+    resetProbes,
+    layerMethods,
     shownCount,
     cities: cityRecords,
     contextRecord,

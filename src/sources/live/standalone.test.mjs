@@ -211,6 +211,33 @@ test("when the IMO item's image is no photo, the MMSI item's image and category 
   ]);
 });
 
+test('an item found by the MMSI that names another IMO is another hull: no photo from it', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P587=353136000': 'Q2' },
+    items: {
+      Q2: {
+        P18: 'Former holder.jpg',
+        P373: 'Former holder',
+        P458: '9000001',
+      },
+    },
+    files: { 'File:Former holder.jpg': true },
+  });
+  assert.deepEqual(
+    await fetchCommonsVesselPhoto(fetchImpl, {
+      imo: '9811000',
+      mmsi: '353136000',
+    }),
+    { found: false },
+  );
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'haswbstatement:P587=353136000',
+    'Q2',
+    'Category:IMO 9811000',
+  ]);
+});
+
 test('an MMSI search that finds the same item as the IMO is not read twice', async () => {
   const { fetchImpl, requests } = wikimedia({
     found: { 'P458=9811000': 'Q1', 'P587=353136000': 'Q1' },

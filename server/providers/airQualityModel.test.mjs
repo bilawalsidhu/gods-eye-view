@@ -175,27 +175,42 @@ test('the model route answers 502 when upstream fails or answers no values', asy
   assert.equal((await ask(handler, 'latitude=1&longitude=1')).status, 200);
 });
 
-test('the model route gives up on an upstream that does not answer by its deadline', async () => {
+test('the model route gives up on an upstream that does not answer by its deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let asked = false;
   const handler = routeWith({
     timeoutMs: 30,
-    fetchImpl: (_url, { signal }) =>
-      new Promise((_, reject) => {
+    fetchImpl: (_url, { signal }) => {
+      asked = true;
+      return new Promise((_, reject) => {
         signal.addEventListener('abort', () => reject(signal.reason), {
           once: true,
         });
-      }),
+      });
+    },
   });
-  const started = Date.now();
-  const answer = await ask(handler, 'latitude=5&longitude=5');
+  let settled = false;
+  const pending = ask(handler, 'latitude=5&longitude=5').then((answer) => {
+    settled = true;
+    return answer;
+  });
+  for (let i = 0; i < 20 && !asked; i++)
+    await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(asked, 'upstream was asked');
+  t.mock.timers.tick(29);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'no answer before the deadline');
+  t.mock.timers.tick(1);
+  const answer = await pending;
   assert.equal(answer.status, 502);
-  assert.ok(Date.now() - started < 2000, 'answered at the deadline');
 });
 
 test('the model route rate-limits a client with 429 and Retry-After', async () => {
   let asks = 0;
   let allowed = 2;
   const handler = routeWith({
-    rateLimiter: () => allowed-- > 0,
+    rateLimiter: (_key, { charge = true } = {}) =>
+      charge ? allowed-- > 0 : allowed > 0,
     fetchImpl: async () => {
       asks++;
       return Response.json(UPSTREAM);
@@ -213,9 +228,11 @@ test('the default rate limit holds one client to its per-minute share', async ()
   const handler = routeWith({ fetchImpl: async () => Response.json(UPSTREAM) });
   const statuses = [];
   for (let i = 0; i < 31; i++)
-    statuses.push((await ask(handler, 'latitude=7&longitude=7')).status);
+    statuses.push((await ask(handler, `latitude=${i}&longitude=7`)).status);
   assert.deepEqual(statuses.slice(0, 30), Array(30).fill(200));
   assert.equal(statuses[30], 429);
+  // A cached cell costs nothing, so it still answers.
+  assert.equal((await ask(handler, 'latitude=0&longitude=7')).status, 200);
 });
 
 test('the model route refuses a cross-site browser request', async () => {
@@ -252,7 +269,10 @@ test('the model route rejects child paths before counting or fetching', async ()
 test('the model route groups peers by client network', async () => {
   const keys = [];
   const handler = routeWith({
-    rateLimiter: (key) => (keys.push(key), true),
+    rateLimiter: (key, { charge = true } = {}) => (
+      charge && keys.push(key),
+      true
+    ),
     fetchImpl: async () => Response.json(UPSTREAM),
   });
   const peers = [
@@ -262,8 +282,9 @@ test('the model route groups peers by client network', async () => {
     '::ffff:192.0.2.1',
     '192.0.2.1',
   ];
-  for (const remoteAddress of peers)
-    await ask(handler, 'latitude=1&longitude=2', { remoteAddress });
+  // Each peer asks its own cell: a cached one answers before the limiter.
+  for (const [index, remoteAddress] of peers.entries())
+    await ask(handler, `latitude=${index}&longitude=2`, { remoteAddress });
   assert.deepEqual(
     keys,
     peers.map((remoteAddress) =>

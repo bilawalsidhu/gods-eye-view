@@ -10,6 +10,7 @@ export const COUNT_TILE_LAYERS = Object.freeze([
     id: 'local-firms',
     label: msg('Fire detections'),
     hint: msg('last 24 h'),
+    windowHours: 24,
     icon: 'local_fire_department',
   },
 ]);
@@ -19,14 +20,19 @@ const TILE_IDS = new Set(COUNT_TILE_LAYERS.map((layer) => layer.id));
 export const usesLoadedCount = (id, tone) =>
   id === 'satellites' || (id === 'flights' && tone === 'fallback');
 
+/** The worldwide count a layer's card shows at globe view; null while it counts what it loaded. */
+export const worldwideCountOf = (counts, id, tone) =>
+  usesLoadedCount(id, tone) ? null : (counts?.state?.counts?.[id] ?? null);
+
+/** A layer that never has a count tile: hidden from Data Layers, Directions, or a source that is unavailable. */
+const tileless = (row) =>
+  row.showInTogglePanel === false ||
+  row.id === 'directions' ||
+  Boolean(row.stats?.sourceUnavailable);
+
 function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const { id, stats } = row;
-  if (
-    row.showInTogglePanel === false ||
-    id === 'directions' ||
-    stats?.sourceUnavailable
-  )
-    return null;
+  if (tileless(row)) return null;
   const worldwideCount = worldwide[id];
   const known =
     worldwideCount?.count > 0 && !(row.enabled && usesLoadedCount(id, tone))
@@ -44,8 +50,14 @@ function tileCount(row, { worldwide, recent, now, tone, kind }) {
   const stamp = known
     ? known.at
     : remembered
-      ? remembered.at
-      : live?.lastUpdate;
+      ? // A source time ahead of the load (a bulletin issue time) shows its load.
+        Math.min(remembered.at, remembered.seenAt)
+      : // A count of marked cities does not take the detail tiles' load time.
+        live?.countNoun
+        ? live.lastUpdate
+        : Number.isFinite(live?.lastUpdate)
+          ? live.lastUpdate
+          : live?.loadedAt;
   return {
     count,
     at: Number.isFinite(stamp) ? stamp : null,
@@ -53,7 +65,7 @@ function tileCount(row, { worldwide, recent, now, tone, kind }) {
   };
 }
 
-const PRIORITY_COUNT_LAYERS = ['flights', 'satellites', 'cctv'];
+const PRIORITY_COUNT_LAYERS = COUNT_TILE_LAYERS.slice(0, 3).map(({ id }) => id);
 
 /** A layer's place among count rows: the priority layers first, then `layers` order; a layer not listed goes last. */
 export function countLayerRank(id, layers = []) {
@@ -63,13 +75,17 @@ export function countLayerRank(id, layers = []) {
   return PRIORITY_COUNT_LAYERS.length + (at < 0 ? layers.length : at);
 }
 
-const MIN_COUNT_TILES = 4;
 export const COUNT_TILE_PAGE = 4;
+
+const byPlace = (a, b) =>
+  Number(b.on) - Number(a.on) ||
+  countLayerRank(a.id) - countLayerRank(b.id) ||
+  (b.at ?? 0) - (a.at ?? 0);
 
 /** Choose the count tiles Inspect shows, including placeholders until counts arrive. */
 export function selectCountTiles(
   rows,
-  { worldwide, recent, now, toneOf, kindOf },
+  { worldwide, recent, now, toneOf, kindOf, settled = {} },
 ) {
   const byId = new Map();
   for (const row of rows) {
@@ -85,18 +101,11 @@ export function selectCountTiles(
     const on = Boolean(row.enabled);
     byId.set(id, { id, row, ...tile, on });
   }
-  // Placeholders fill the row to four until the worldwide counts arrive.
+  // Placeholders fill the row to four; a layer the server answered is no longer pending.
   for (const { id } of COUNT_TILE_LAYERS) {
-    if (byId.size >= MIN_COUNT_TILES) break;
+    if (byId.size >= COUNT_TILE_PAGE) break;
     const row = rows.find((candidate) => candidate.id === id);
-    if (
-      byId.has(id) ||
-      !row ||
-      row.enabled ||
-      row.showInTogglePanel === false ||
-      row.stats?.sourceUnavailable
-    )
-      continue;
+    if (byId.has(id) || !row || row.enabled || tileless(row)) continue;
     byId.set(id, {
       id,
       row,
@@ -104,17 +113,10 @@ export function selectCountTiles(
       at: null,
       worldwide: true,
       on: false,
-      pending: true,
+      pending: !settled[id],
     });
   }
-  return [...byId.values()]
-    .sort(
-      (a, b) =>
-        Number(b.on) - Number(a.on) ||
-        countLayerRank(a.id) - countLayerRank(b.id) ||
-        (b.at ?? 0) - (a.at ?? 0),
-    )
-    .slice(0, COUNT_TILE_PAGE * 3);
+  return [...byId.values()].sort(byPlace).slice(0, COUNT_TILE_PAGE * 3);
 }
 
 /** Minimum time between asks each time Inspect is shown again. */
@@ -207,6 +209,7 @@ export function createLayerCounts({
     const clockOffsetMs = Number.isFinite(body.now) ? now() - body.now : 0;
     let complete = true;
     const reported = {};
+    const answered = new Set();
     for (const row of body.counts) {
       const layerId = row?.layerId;
       const count = row?.count == null ? NaN : Number(row.count);
@@ -219,6 +222,7 @@ export function createLayerCounts({
         complete = false;
         continue;
       }
+      if (TILE_IDS.has(layerId)) answered.add(layerId);
       if (!TILE_IDS.has(layerId) || count === 0) continue;
       const stamp = row.at == null ? null : Number(row.at);
       const at = Number.isFinite(stamp) ? stamp : null;
@@ -236,7 +240,18 @@ export function createLayerCounts({
       if (row?.at === null && Number.isFinite(counts[layerId]?.at)) continue;
       counts = setCount(counts, layerId, row);
     }
-    if (counts !== state.counts) writeState({ ...state, counts });
+    // A layer answered (zero included) is settled until the server says it is filling it.
+    const settled = complete ? {} : { ...state.settled };
+    for (const layerId of complete ? TILE_IDS : answered)
+      settled[layerId] = true;
+    if (Array.isArray(body.warming))
+      for (const layerId of body.warming) delete settled[layerId];
+    const before = state.settled || {};
+    const settledChanged =
+      Object.keys(settled).length !== Object.keys(before).length ||
+      Object.keys(settled).some((layerId) => !before[layerId]);
+    if (counts !== state.counts || settledChanged)
+      writeState({ ...state, counts, settled });
     // Keep asking about every tile the server is filling, partial counts included.
     warming =
       Array.isArray(body.warming) &&

@@ -1,6 +1,7 @@
 /** Web-Mercator tile math for Street Level coverage, without Cesium. */
 
-import { wrapLon } from '../../geoDistance.js';
+import { VectorTileFeature } from '@mapbox/vector-tile';
+import { isGeoPoint, wrapLon } from '../../geoDistance.js';
 export { wrapLon };
 
 const MAX_LAT = 85.05112878;
@@ -178,21 +179,44 @@ export function featurePointCount(feature, limit) {
   return points;
 }
 
+/**
+ * A layer's feature `i` with only its type and geometry read: its tags are
+ * skipped, not decoded (vector-tile's private _pbf/_features layout).
+ */
+export function geometryFeature(layer, i) {
+  const pbf = layer._pbf;
+  pbf.pos = layer._features[i];
+  const end = pbf.readVarint() + pbf.pos;
+  if (end > pbf.length) throw new Error('Incomplete vector tile feature');
+  let type = 0;
+  let geometry = -1;
+  while (pbf.pos < end) {
+    const tag = pbf.readVarint();
+    if (tag === 24) type = pbf.readVarint();
+    else if (tag === 34) {
+      geometry = pbf.pos;
+      pbf.skip(tag);
+    } else pbf.skip(tag);
+    if (pbf.pos > end) throw new Error('Incomplete vector tile field');
+  }
+  return {
+    type,
+    extent: layer.extent,
+    _pbf: pbf,
+    _geometry: geometry,
+    loadGeometry: VectorTileFeature.prototype.loadGeometry,
+  };
+}
+
 /** Add a vector tile's accepted point features to degree-cell sums. */
 export function binTilePoints(
   layer,
   { x, y, z },
-  {
-    cellDegrees,
-    maxPoints,
-    featureAt = (i) => layer.feature(i),
-    includePoint = () => true,
-    addPoint,
-  },
+  { cellDegrees, maxPoints, includePoint = () => true, addPoint },
 ) {
   let remaining = maxPoints;
   for (let i = 0; i < layer.length; i++) {
-    const feature = featureAt(i);
+    const feature = geometryFeature(layer, i);
     if (feature.type !== 1) continue;
     remaining -= featurePointCount(feature, remaining);
     if (remaining < 0) throw new Error('Vector tile point limit exceeded');
@@ -207,13 +231,7 @@ export function binTilePoints(
           y,
           z,
         );
-        if (
-          !Number.isFinite(lon) ||
-          !Number.isFinite(lat) ||
-          Math.abs(lon) > 180 ||
-          Math.abs(lat) > 90
-        )
-          continue;
+        if (!isGeoPoint({ lat, lon })) continue;
         const key = `${Math.floor(lon / cellDegrees)},${Math.floor(lat / cellDegrees)}`;
         addPoint(key, lon, lat);
       }
@@ -221,11 +239,23 @@ export function binTilePoints(
   }
 }
 
+/** Add a point to its cell as `[lonSum, latSum, count, pointLon, pointLat]`: the sums and one real point of the cell. */
 export function addTileCell(cells, key, lon, lat) {
   const cell = cells.get(key);
   if (cell) {
     cell[0] += lon;
     cell[1] += lat;
     cell[2]++;
-  } else cells.set(key, [lon, lat, 1]);
+  } else cells.set(key, [lon, lat, 1, lon, lat]);
+}
+
+/** addTileCell's sums as [lon, lat, count, pointLon, pointLat]: each cell's mean point, its count and one real point of the cell. */
+export function tileCellMeans(cells) {
+  return [...cells.values()].map(([lonSum, latSum, n, pointLon, pointLat]) => [
+    lonSum / n,
+    latSum / n,
+    n,
+    pointLon,
+    pointLat,
+  ]);
 }

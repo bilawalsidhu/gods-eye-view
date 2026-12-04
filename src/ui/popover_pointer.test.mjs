@@ -116,3 +116,32 @@ test('a dismissing press held past 600 ms does not click what is under it', asyn
     p.done();
   }
 });
+
+const fireId = (el, type, pointerId) => {
+  const e = new MouseEvent(type, { bubbles: true, cancelable: true });
+  if (pointerId != null)
+    Object.defineProperty(e, 'pointerId', { value: pointerId });
+  el.dispatchEvent(e);
+};
+
+test('a second pointer does not release the guard of the press that dismissed the photo', async () => {
+  const p = await page();
+  try {
+    fireId(p.button, 'pointerdown', 1); // a mouse press dismisses
+    await settle();
+    assert.equal(p.controls.isViewerExpanded(), false, 'dismissed');
+    fireId(p.button, 'pointerdown', 2); // a touch while the mouse is still down
+    fireId(p.button, 'pointerup', 2);
+    fireId(p.button, 'pointerup', 1);
+    fireId(p.button, 'mousedown');
+    fireId(p.button, 'mouseup');
+    fireId(p.button, 'click');
+    assert.equal(
+      p.clicks(),
+      0,
+      'the dismissing press must not activate the button',
+    );
+  } finally {
+    p.done();
+  }
+});

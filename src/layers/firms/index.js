@@ -37,6 +37,7 @@ export function createFirmsHeatmapLayer({ services, feed, ...config }) {
     // imagery, which no draw-set prefix reaches.
     {
       setLayerOpacity: components.rendering.setLayerOpacity,
+      pickById: components.selection.pickById,
       isSelected: components.selection.isSelected,
       clearSelection(id) {
         if (components.selection.isSelected(id))

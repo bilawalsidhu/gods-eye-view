@@ -147,6 +147,11 @@ export class LayerLifecycle {
     return this._libraryLayerIds.has(layerId);
   }
 
+  /** Whether a layer was registered local-only: its state stays on this machine. */
+  isLocalOnly(layerId) {
+    return this._registrationDispositions?.get(layerId) === 'local-only';
+  }
+
   _registerLayer(layerModule) {
     if (!layerModule || typeof layerModule.id !== 'string' || !layerModule.id) {
       throw new Error('Data layer must provide a stable id');
@@ -2383,7 +2388,6 @@ export class LayerLifecycle {
         icon: entry.module.icon,
         source: entry.module.source,
         showInTogglePanel: entry.module.showInTogglePanel !== false,
-        disposition: this._registrationDispositions?.get(id),
         // Whose row or readout text follows the scene's time: the panel reads
         // it again when the time moves, and the layer pushes nothing for it.
         followsTime: entry.module.panelFollowsTime === true,

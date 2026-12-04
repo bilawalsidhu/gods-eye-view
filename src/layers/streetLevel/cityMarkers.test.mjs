@@ -1,27 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRenderer } from '../../render/rendererOf.js';
 import { indexCities } from '../../data/wikidataCities.js';
 import {
   CITY_PICK_PREFIX,
   COVERAGE_DEADLINE_MS,
   COVERAGE_RETRY_MS,
-  citiesFromCells,
-  createCityMarkers,
+  citiesFromCellsInSlices,
   largestCities,
   probeCities,
 } from './cityMarkers.js';
+import {
+  CITY_ROWS,
+  cityMarkerScene,
+} from '../../testSupport/cityMarkerScene.mjs';
+import { greatCircleKm } from '../../geoDistance.js';
 
 const ROWS = [
-  ['Paris', 48.8566, 2.3522, 2_100_000, 'FR', 'Q90'],
-  ['Lyon', 45.764, 4.8357, 520_000, 'FR', 'Q456'],
+  ...CITY_ROWS,
   ['Boulogne-Billancourt', 48.8397, 2.2399, 120_000, 'FR', 'Q172'],
   ['Tinyville', 10, 10, 2_000, 'XX', 'Q1'],
 ];
 const cells = indexCities(ROWS);
 
-test('cells name the largest nearby city, merged and ranked by imagery', () => {
-  const cities = citiesFromCells(
+test('cells name the largest nearby city, merged and ranked by imagery', async () => {
+  const cities = await citiesFromCellsInSlices(
     [
       [2.3, 48.85, 5],
       [2.25, 48.84, 7],
@@ -80,8 +82,9 @@ test('largestCities takes at most two cities per country, so the sample spreads'
   );
 });
 
-test('probeCities keeps confirmed cities and leaves failed ones unresolved', async () => {
+test('probeCities reports each answer and calls failed cities partial', async () => {
   const asked = [];
+  const answers = [];
   const lyonOnly = {
     async hasImageryNear(city) {
       asked.push(`b:${city.name}`);
@@ -89,20 +92,15 @@ test('probeCities keeps confirmed cities and leaves failed ones unresolved', asy
       return true;
     },
   };
-  const result = await probeCities(largestCities(ROWS, 3), lyonOnly);
-  assert.deepEqual(
-    result.cities.map((city) => city.name),
-    ['Lyon'],
-  );
-  assert.deepEqual(
-    result.unresolved.map((city) => city.name),
-    ['Paris', 'Tinyville'],
-  );
+  const result = await probeCities(largestCities(ROWS, 3), lyonOnly, {
+    onAnswer: (city, has) => answers.push([city.name, has]),
+  });
+  assert.deepEqual(answers, [['Lyon', true]]);
+  assert.equal(result.partial, true);
   assert.equal(asked.length, 3);
 });
 
-test('markers follow the lit sources: Mapillary overview with the key, keyless probes for KartaView', async () => {
-  const pack = async () => ({ rows: ROWS, cells });
+test('markers follow the lit sources: Mapillary overview with the key, keyless probes for KartaView', async (t) => {
   const probe = { hasImageryNear: async (city) => city.name === 'Paris' };
   const keyed = { configured: true, cells: [[4.84, 45.76, 3]] };
   for (const [overview, lit, expected] of [
@@ -112,54 +110,22 @@ test('markers follow the lit sources: Mapillary overview with the key, keyless p
     // KartaView lit shows its own cities, even with the key set.
     [keyed, 'kartaview', ['Paris']],
   ]) {
-    let points = null;
     let flown = null;
-    const camera = { pose: () => ({ height: 9_000_000 }), on: () => () => {} };
-    const viewer = {};
-    const unbind = bindRenderer(viewer, {
-      camera,
-      draw: {
-        points: () =>
-          (points = {
-            show: false,
-            set(items) {
-              this.items = items;
-            },
-            dispose() {},
-          }),
-      },
-    });
-    const state = {
-      enabled: true,
-      viewer: null,
-      services: {},
-      providers: new Map([
-        [
-          'm',
-          {
-            on: lit === 'mapillary',
-            def: { id: 'mapillary' },
-            instance: { overview: async () => overview },
-          },
-        ],
-        [
-          'k',
-          {
-            on: lit === 'kartaview',
-            def: { id: 'kartaview' },
-            instance: probe,
-          },
-        ],
-      ]),
-    };
-    const markers = createCityMarkers({
-      state,
-      loadCityPack: pack,
+    const scene = cityMarkerScene(t, {
+      rows: ROWS,
       flyTo: (fly) => (flown = fly),
+      providers: [
+        {
+          on: lit === 'mapillary',
+          def: { id: 'mapillary' },
+          instance: { overview: async () => overview },
+        },
+        { on: lit === 'kartaview', def: { id: 'kartaview' }, instance: probe },
+      ],
     });
-    state.viewer = viewer;
-    markers.attach(viewer);
+    const { markers } = scene;
     await new Promise((resolve) => setTimeout(resolve, 20));
+    const points = scene.points();
     assert.equal(Boolean(points?.show), expected.length > 0);
     assert.deepEqual(
       (points?.items ?? []).map((item) => item.id),
@@ -174,69 +140,32 @@ test('markers follow the lit sources: Mapillary overview with the key, keyless p
       assert.equal(typeof flown, 'function');
     }
     assert.equal(markers.handlePick('mly:seq:1'), false);
-    markers.destroy();
-    unbind();
   }
 });
 
 function retryScene(
   t,
-  {
-    overview,
-    probe,
-    keylessOn = false,
-    cameraHeight = () => 9_000_000,
-    linesHidden,
-  },
+  { overview, probe, keylessOn = false, height, linesHidden },
 ) {
   const clock = { now: 1_000_000 };
   t.mock.method(Date, 'now', () => clock.now);
-  let points = null;
-  const viewer = {};
-  const unbind = bindRenderer(viewer, {
-    camera: { pose: () => ({ height: cameraHeight() }), on: () => () => {} },
-    draw: {
-      points: () =>
-        (points = {
-          show: false,
-          set(items) {
-            this.items = items;
-          },
-          dispose() {},
-        }),
-    },
-  });
-  const state = {
-    enabled: true,
-    viewer: null,
-    services: {},
-    providers: new Map([
-      ['m', { on: true, def: { id: 'mapillary' }, instance: { overview } }],
-      [
-        'k',
-        {
-          on: keylessOn,
-          def: { id: 'kartaview' },
-          instance: { hasImageryNear: probe },
-        },
-      ],
-    ]),
-  };
-  const markers = createCityMarkers({
-    state,
+  const scene = cityMarkerScene(t, {
+    rows: ROWS,
+    height,
     linesHidden,
-    loadCityPack: async () => ({ rows: ROWS, cells }),
     flyTo: () => {},
-  });
-  state.viewer = viewer;
-  markers.attach(viewer);
-  t.after(() => {
-    markers.destroy();
-    unbind();
+    providers: [
+      { on: true, def: { id: 'mapillary' }, instance: { overview } },
+      {
+        on: keylessOn,
+        def: { id: 'kartaview' },
+        instance: { hasImageryNear: probe },
+      },
+    ],
   });
   const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
-  const name = () => markers.cities()?.[0]?.name ?? null;
-  return { clock, markers, wait, name, points: () => points };
+  const name = () => scene.markers.cities()?.[0]?.name ?? null;
+  return { ...scene, clock, wait, name };
 }
 
 test('a failed overview read is asked again after the wait, alone', async (t) => {
@@ -306,17 +235,12 @@ test('with the overview’s cities and only Mapillary lit, no keyless probe is s
 
 test('another layer’s own city read gets the signal and is cancelled at its deadline', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => t.mock.timers.reset());
   let loads = 0;
   const signals = [];
-  const viewer = {};
-  const unbind = bindRenderer(viewer, {
-    camera: { pose: () => ({ height: 9_000_000 }), on: () => () => {} },
-    draw: { points: () => ({ show: false, set() {}, dispose() {} }) },
-  });
-  const state = { enabled: true, viewer, services: {}, providers: new Map() };
-  const markers = createCityMarkers({
-    state,
-    loadCityPack: async () => ({ rows: ROWS, cells }),
+  const { markers } = cityMarkerScene(t, {
+    rows: ROWS,
+    attach: false,
     own: {
       prefix: 'own:',
       shown: () => true,
@@ -329,11 +253,6 @@ test('another layer’s own city read gets the signal and is cancelled at its de
       },
     },
   });
-  t.after(() => {
-    markers.destroy();
-    unbind();
-    t.mock.timers.reset();
-  });
   markers.update();
   for (let i = 0; i < 5; i++) await Promise.resolve();
   assert.equal(loads, 1);
@@ -343,19 +262,163 @@ test('another layer’s own city read gets the signal and is cancelled at its de
 });
 
 test('city markers do not stand in for the lines below their own height', async (t) => {
-  let height = 10_000;
   const scene = retryScene(t, {
     overview: async () => ({ configured: false }),
     probe: async (city) => city.name === 'Paris',
     keylessOn: true,
-    cameraHeight: () => height,
+    height: 10_000,
     linesHidden: () => true,
   });
   await scene.wait();
   assert.equal(scene.markers.shownCount(), null);
   assert.ok(!scene.points()?.show);
-  height = 40_000;
+  scene.camera.height = 40_000;
   scene.markers.update();
   await scene.wait();
   assert.equal(scene.markers.shownCount(), 1);
+});
+
+test('below the marker height no ground height is sampled for the city dots', async (t) => {
+  let samples = 0;
+  const { markers } = cityMarkerScene(t, {
+    height: 500,
+    groundHeight: () => {
+      samples++;
+      return 20;
+    },
+    providers: [{ on: true, def: { id: 'mapillary' }, instance: {} }],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  samples = 0;
+  for (let i = 0; i < 60; i++) markers.update();
+  assert.equal(samples, 0, 'below marker height no surface sample is needed');
+});
+
+const settleImmediates = async (rounds) => {
+  for (let i = 0; i < rounds; i++) await new Promise((r) => setImmediate(r));
+};
+
+// Switching off the last city source and resetting the probes in one go (setParams does
+// both before its queued update) must not leave the old cities drawn and flyable.
+test('the last source off plus a probe reset clears its cities', async (t) => {
+  const entry = {
+    on: true,
+    def: { id: 'kartaview' },
+    instance: { hasImageryNear: async (city) => city.name === 'Paris' },
+  };
+  const scene = cityMarkerScene(t, { providers: [entry] });
+  await settleImmediates(30);
+  scene.markers.update();
+  await settleImmediates(30);
+  assert.deepEqual(scene.names(), ['Paris'], 'Paris is marked first');
+  // As setParams: the provider goes off, the filter change resets the probes,
+  // then the queued notify runs update().
+  entry.on = false;
+  scene.markers.resetProbes();
+  scene.markers.update();
+  const flew = scene.markers.layerMethods(() => true).flyToCity('sl:city:Q90');
+  assert.deepEqual(
+    { cities: scene.names(), flew },
+    { cities: [], flew: false },
+  );
+});
+
+async function refreshOverview(t, partial) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
+  const answers = [
+    { configured: true, partial: true, cells: [[2.35, 48.85, 5]] },
+    { configured: true, partial, cells: [[4.84, 45.76, 3]] },
+  ];
+  const h = cityMarkerScene(t, {
+    attach: false,
+    providers: [
+      {
+        on: true,
+        def: { id: 'mapillary' },
+        instance: { overview: async () => answers.shift() },
+      },
+    ],
+  });
+  h.markers.attach(h.viewer);
+  t.mock.timers.tick(1);
+  await settleImmediates(6);
+  assert.deepEqual(h.names(), ['Paris']);
+  t.mock.timers.tick(3_600_000 + 10);
+  await settleImmediates(6);
+  return h.names();
+}
+
+test('a later partial overview keeps cities an earlier one confirmed', async (t) => {
+  assert.deepEqual(await refreshOverview(t, true), ['Paris', 'Lyon']);
+});
+
+test('a complete overview replaces the cities a partial one kept', async (t) => {
+  assert.deepEqual(await refreshOverview(t, false), ['Lyon']);
+});
+
+// A city named by a covered cell 25 km out must fly to that coverage, not to the catalog centre.
+const PARIS_ONLY = [CITY_ROWS[0]];
+// The only Mapillary coverage: ~25 km north of the centre, no imagery there.
+const COVERED = { lat: 49.0814, lon: 2.3522 };
+
+test('a city marker flight frames the coverage that put it on the globe', async (t) => {
+  const { markers, points, flights } = cityMarkerScene(t, {
+    rows: PARIS_ONLY,
+    providers: [
+      {
+        on: true,
+        def: { id: 'mapillary' },
+        instance: {
+          overview: async () => ({
+            configured: true,
+            cells: [[COVERED.lon, COVERED.lat, 40]],
+          }),
+        },
+      },
+    ],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(points()?.items?.length, 1, 'Paris is marked');
+  assert.equal(markers.handlePick(points().items[0].id), true);
+  const target = flights[0];
+  assert.ok(target, 'the camera was asked to fly');
+  // Straight down from `height` with a 60° field of view, the frame reaches
+  // about height * tan(30°) to each side (~2.9 km at 5 km).
+  const halfFrameKm = (target.height / 1000) * Math.tan(Math.PI / 6) * 1.2;
+  const offKm = greatCircleKm(target, COVERED);
+  assert.ok(
+    offKm <= halfFrameKm,
+    `flight lands ${offKm.toFixed(1)} km from the only coverage; the frame reaches ~${halfFrameKm.toFixed(1)} km`,
+  );
+});
+
+test('a flight into a cell with two clusters lands on real coverage, not between them', async (t) => {
+  // The cell's mean sits 10 km east of the cluster that put Paris on the globe.
+  const mean = { lat: COVERED.lat, lon: COVERED.lon + 0.137 };
+  const { markers, points, flights } = cityMarkerScene(t, {
+    rows: PARIS_ONLY,
+    providers: [
+      {
+        on: true,
+        def: { id: 'mapillary' },
+        instance: {
+          overview: async () => ({
+            configured: true,
+            cells: [[mean.lon, mean.lat, 40, COVERED.lon, COVERED.lat]],
+          }),
+        },
+      },
+    ],
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(points()?.items?.length, 1, 'Paris is marked');
+  assert.equal(markers.handlePick(points().items[0].id), true);
+  const target = flights[0];
+  assert.ok(target, 'the camera was asked to fly');
+  const halfFrameKm = (target.height / 1000) * Math.tan(Math.PI / 6) * 1.2;
+  const offKm = greatCircleKm(target, COVERED);
+  assert.ok(
+    offKm <= halfFrameKm,
+    `flight lands ${offKm.toFixed(1)} km from the coverage; the frame reaches ~${halfFrameKm.toFixed(1)} km`,
+  );
 });

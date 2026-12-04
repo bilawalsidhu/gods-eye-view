@@ -445,7 +445,8 @@ export function createMapillaryViewer({ source, render } = {}) {
     canStep(delta) {
       const direction = Library?.NavigationDirection;
       if (!viewer || !direction) return false;
-      if (!sequenceEdges?.cached) return true;
+      // Off until MapillaryJS has this image's sequence links ('sequenceedges').
+      if (!sequenceEdges?.cached) return false;
       const wanted = delta < 0 ? direction.Prev : direction.Next;
       return sequenceEdges.edges.some(
         (edge) => edge.data?.direction === wanted,

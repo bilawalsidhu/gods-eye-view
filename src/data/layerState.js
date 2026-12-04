@@ -805,8 +805,6 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     id: 'rocket-launches',
     token: 'x',
     disposition: 'enabled-only',
-    // Space Missions turns Satellites on for its orbit data.
-    dependsOn: Object.freeze(['satellites']),
   }),
   Object.freeze({
     id: 's2-ghostmaps',

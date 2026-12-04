@@ -267,10 +267,18 @@ test('private Cesium fields are reached only through internals.js', () => {
   const CESIUM_RECEIVER =
     /\b_?(?:viewer|scene|camera|globe|context|frameState|clustering|tileset|imageryProvider|terrainProvider|screenSpaceCameraController|cesiumWidget|imageryLayers|primitives|dataSources|entities|clock)\??\._([A-Za-z]\w*)\b/g;
   const BRACKET = /\[\s*['"`]_([A-Za-z]\w*)['"`]\s*\]/g;
+  // Not Cesium's: vector-tile's own layer fields, read where tiles are decoded.
+  const NOT_CESIUM = new Map([
+    ['src/layers/streetLevel/tileMath.js', new Set(['features'])],
+  ]);
   const offenders = [];
   for (const [file, code] of sources) {
     for (const [, name] of code.matchAll(/\._([A-Za-z]\w*)\b/g))
-      if (cesiumPrivate.has(name) && !coreOwn.has(name))
+      if (
+        cesiumPrivate.has(name) &&
+        !coreOwn.has(name) &&
+        !NOT_CESIUM.get(file)?.has(name)
+      )
         offenders.push(`${file} ._${name}`);
     for (const pattern of [CESIUM_RECEIVER, BRACKET])
       for (const [, name] of code.matchAll(pattern))

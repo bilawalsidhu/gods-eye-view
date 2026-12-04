@@ -685,18 +685,8 @@ export function createEarthquakesLayer({
       return event ? contextRecord(event) : null;
     },
 
-    /**
-     * Every quake the feed holds, so Context lists the nearest past the
-     * view when few are in it (the feed is worldwide, so all are known).
-     */
-    getSeenRecords() {
-      if (!_enabled || !_events.length) return [];
-      return _events.map((event) => {
-        const record = mapAnalystRecord({ ...event, usgsId: event.stableId });
-        record.name = record.place || record.id;
-        return record;
-      });
-    },
+    /** Its analyst records are every quake the feed holds, for the nearest beyond the view. */
+    listsSeen: true,
 
     /**
      * Snapshot the layer's in-memory earthquake records as plain JSON-safe

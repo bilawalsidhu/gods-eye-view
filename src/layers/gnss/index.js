@@ -6,6 +6,8 @@ import { toDegrees, toRadians } from '../../geo/vector.js';
 import { drawOf, findCamera } from '../../render/rendererOf.js';
 import { hexColor } from '../../render/color.js';
 import { formatNumber, msg, t, tn } from '../../i18n/index.js';
+// The bands in short, beside the score's name (LEVEL_MEASURE).
+import { GNSS_BAND_WORDS } from '../../data/layerCodeWords.js';
 import { translateFeedError } from '../../ui/statusText.js';
 import {
   GNSS_LEVEL_COLORS,
@@ -37,12 +39,6 @@ const LEVEL_LABELS = Object.freeze({
   low: msg('Low-accuracy score < 2%'),
   medium: msg('Low-accuracy score 2–10%'),
   high: msg('Low-accuracy score > 10%'),
-});
-/** The same bands in short, beside the score's name (LEVEL_MEASURE). */
-const LEVEL_SHORT = Object.freeze({
-  low: msg('< 2%'),
-  medium: msg('2–10%'),
-  high: msg('> 10%'),
 });
 const LEVEL_MEASURE = msg('Low-accuracy score');
 const EMPTY_POPULATION = Object.freeze([]);
@@ -434,7 +430,9 @@ export function createGnssIntegrityLayer({
     /**
      * The navigation-accuracy score band (its legend label, level and
      * colour) and raw report counts for the already-binned cell under a
-     * point. Null while off or unsampled.
+     * point, or for the nearest sampled area within 400 km, marked
+     * `nearest: true` with its distance in `detail`. Null while off or when
+     * no sample lies within 400 km.
      */
     getValueAt(lat, lon) {
       if (!_enabled || !_cells.length) return null;
@@ -481,7 +479,7 @@ export function createGnssIntegrityLayer({
         // and the band in short beside the score's name.
         level: cell.level,
         color: GNSS_LEVEL_COLORS[cell.level],
-        short: t(LEVEL_SHORT[cell.level]),
+        short: t(GNSS_BAND_WORDS[cell.level]),
         measure: t(LEVEL_MEASURE),
       };
     },
@@ -526,7 +524,7 @@ export function createGnssIntegrityLayer({
           }),
         bands: ['low', 'medium', 'high'].map((level) => ({
           id: level,
-          label: LEVEL_SHORT[level],
+          label: GNSS_BAND_WORDS[level],
           color: GNSS_LEVEL_COLORS[level],
           count: counts[level],
         })),
@@ -536,7 +534,7 @@ export function createGnssIntegrityLayer({
           : {}),
         items: worst.map((area) => ({
           key: `gnss-integrity:${area.id}`,
-          lead: t(LEVEL_SHORT[area.level]),
+          lead: t(GNSS_BAND_WORDS[area.level]),
           level: area.level,
           color: GNSS_LEVEL_COLORS[area.level],
           text: tn(

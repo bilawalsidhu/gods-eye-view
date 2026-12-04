@@ -432,10 +432,10 @@ camera input stops rotation.
 
 ## 🛰️ What's on the Globe
 
-Twenty-three layers and map sources. **Twenty-one have a keyless path, twenty of them with no configuration at all.** Some offer additional capabilities with a provider key. (🟢 no key · 🟡 free key · 🔴 metered.)
+Layers and map sources. **Most have a keyless path, and most of those need no configuration at all.** Some offer additional capabilities with a provider key. (🟢 no key · 🟡 free key · 🔴 metered.)
 
 <details>
-<summary><b>All twenty-three layers and map sources, with sources and keys</b></summary>
+<summary><b>All layers and map sources, with sources and keys</b></summary>
 
 | Layer                       | What you get                                                                                                                                                                                                                                                                                                                                                                        | Source                                  | Auth                                                                                                |
 | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -470,7 +470,7 @@ Twenty-three layers and map sources. **Twenty-one have a keyless path, twenty of
 
 </details>
 
-**Weather, keyless.** **Wind** animates 10 m forecast flow from NOAA GFS or ECMWF IFS, with an optional color field and a reading at map center. **Rain radar**, **Satellite clouds** and **Lightning density** are observations on one history timeline: the world timeline moves through them (drag back, **Play**, **Live**), and Context's **Weather** list shows each frame and its age; **Cyclone advisories** draw NHC and CPHC positions, forecast tracks and cones, and JTWC warnings with their 34-knot wind danger areas for the other basins. On Google 3D Tiles the observed layers float above the city as translucent shells, sharpened around your view.
+**Weather, keyless.** **Wind** animates 10 m forecast flow from NOAA GFS or ECMWF IFS, with an optional color field and a reading at map center. **Rain radar**, **Satellite clouds** and **Lightning density** are observations on one history timeline: the world timeline moves through them (drag back, **Play**, **Live**), and Inspect's Weather card shows each reading and its age; **Cyclone advisories** draw NHC and CPHC positions, forecast tracks and cones, and JTWC warnings with their 34-knot wind danger areas for the other basins. On Google 3D Tiles the observed layers float above the city as translucent shells, sharpened around your view.
 
 In the app, **Data Layers** groups them as Movement, Cameras, Infrastructure, Events, Weather and Audio; Directions and OSM Places sit in the separate **Utilities** panel with Draw and Import.
 

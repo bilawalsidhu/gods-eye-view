@@ -1,68 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRenderer } from '../../render/rendererOf.js';
-import { indexCities } from '../../data/wikidataCities.js';
-import {
-  COVERAGE_DEADLINE_MS,
-  COVERAGE_RETRY_MS,
-  createCityMarkers,
-} from './cityMarkers.js';
+import { COVERAGE_DEADLINE_MS, COVERAGE_RETRY_MS } from './cityMarkers.js';
+import { cityMarkerScene } from '../../testSupport/cityMarkerScene.mjs';
 
 const flush = async (n = 30) => {
   for (let i = 0; i < n; i++) await Promise.resolve();
 };
 
-function scene(t, rows, probe, { height = 9_000_000 } = {}) {
-  const cam = { height };
-  const viewer = {};
-  let points = null;
-  const unbind = bindRenderer(viewer, {
-    camera: { pose: () => ({ height: cam.height }), on: () => () => {} },
-    draw: {
-      points: () =>
-        (points = {
-          show: false,
-          set(items) {
-            this.items = items;
-          },
-          dispose() {},
-        }),
-    },
-  });
-  const state = {
-    enabled: true,
-    viewer: null,
-    services: {},
-    providers: new Map([
-      [
-        'k',
-        {
-          on: true,
-          def: { id: 'kartaview' },
-          instance: { hasImageryNear: probe },
-        },
-      ],
-    ]),
-  };
-  const cells = indexCities(rows);
-  const markers = createCityMarkers({
-    state,
-    loadCityPack: async () => ({ rows, cells }),
-    flyTo: () => {},
-  });
-  state.viewer = viewer;
-  markers.attach(viewer);
-  t.after(() => {
-    markers.destroy();
-    unbind();
-  });
-  return {
-    markers,
-    cam,
-    state,
-    names: () => (markers.cities() ?? []).map((c) => c.name).sort(),
-  };
-}
+/** A lit KartaView entry whose city probe is `probe`. */
+const kartaview = (probe) => ({
+  on: true,
+  def: { id: 'kartaview' },
+  instance: { hasImageryNear: probe },
+});
 
 test('a city whose probe failed is asked again after the wait, alone', async (t) => {
   const clock = { now: 1_000_000 };
@@ -73,11 +23,17 @@ test('a city whose probe failed is asked again after the wait, alone', async (t)
   ];
   let lyonDown = true;
   const asked = [];
-  const s = scene(t, rows, async (city) => {
-    asked.push(city.name);
-    if (city.name === 'Lyon' && lyonDown)
-      throw Object.assign(new Error('timeout'), { timedOut: true });
-    return true;
+  const s = cityMarkerScene(t, {
+    rows,
+    flyTo: () => {},
+    providers: [
+      kartaview(async (city) => {
+        asked.push(city.name);
+        if (city.name === 'Lyon' && lyonDown)
+          throw Object.assign(new Error('timeout'), { timedOut: true });
+        return true;
+      }),
+    ],
   });
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(s.names(), ['Paris']);
@@ -96,7 +52,7 @@ test('a city whose probe failed is asked again after the wait, alone', async (t)
     asked.filter((n) => n === 'Lyon').length >= 2,
     'the timed-out Lyon probe is retried',
   );
-  assert.deepEqual(s.names(), ['Lyon', 'Paris']);
+  assert.deepEqual(s.names().sort(), ['Lyon', 'Paris']);
 });
 
 test('the coverage deadline keeps the cities already confirmed', async (t) => {
@@ -111,17 +67,21 @@ test('the coverage deadline keeps the cities already confirmed', async (t) => {
     `Q${i}`,
   ]);
   const pending = [];
-  const s = scene(
-    t,
+  const s = cityMarkerScene(t, {
     rows,
-    (city, { signal }) =>
-      new Promise((resolve, reject) => {
-        pending.push({ city, resolve });
-        signal?.addEventListener('abort', () => reject(signal.reason), {
-          once: true,
-        });
-      }),
-  );
+    flyTo: () => {},
+    providers: [
+      kartaview(
+        (city, { signal }) =>
+          new Promise((resolve, reject) => {
+            pending.push({ city, resolve });
+            signal?.addEventListener('abort', () => reject(signal.reason), {
+              once: true,
+            });
+          }),
+      ),
+    ],
+  });
   await flush();
   // answer the first 30 cities with imagery, one by one
   let answered = 0;

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createKartaViewProvider } from './index.js';
 import { createKartaViewSource } from './source.js';
 import {
+  CITY_PROBE_RADIUS_M,
   COVERAGE_ZOOMS,
   FILTERED_OUT_MESSAGE,
   NO_COVERAGE_HINT,
@@ -59,6 +60,7 @@ function fakeSource({ nearest = [], sequences = {}, archived = [] } = {}) {
   const calls = {
     nearest: 0,
     nearestFilters: [],
+    nearestRadii: [],
     photo: [],
     pages: [],
     probes: [],
@@ -71,9 +73,10 @@ function fakeSource({ nearest = [], sequences = {}, archived = [] } = {}) {
     },
     getTile: async () => ({ lines: [] }),
     getSequenceCount: async () => null,
-    nearestPhotos: async ({ filter }) => {
+    nearestPhotos: async ({ filter, radius }) => {
       calls.nearest++;
       calls.nearestFilters.push(filter);
+      calls.nearestRadii.push(radius);
       return nearest;
     },
     getPhoto: async (id) => {
@@ -198,7 +201,7 @@ test('city probes respect the first refusal, including queued and cancelled prob
   assert.equal(results[2].reason.status, 429);
   assert.equal(results[3].reason.name, 'AbortError');
   t.mock.timers.tick(100_000);
-  await assert.rejects(probe(5), { status: 503, retryAfterSec: 20 });
+  await assert.rejects(probe(5), { status: 429, retryAfterSec: 20 });
   assert.equal(pending.length, 2);
   t.mock.timers.tick(20_000);
   const resumed = probe(5);
@@ -1124,4 +1127,58 @@ test('a sequence page that lands while a lost GPU context recovers still draws i
   assert.equal(host.children[0].dataset.kind, 'pano', 'p-1 shows');
   // reportError(null) clears; nothing was reported.
   assert.deepEqual(errors.filter(Boolean), []);
+});
+
+const DETROIT = { lat: 42.3314, lon: -83.0458 };
+
+test('a city whose nearest photos are all archived is not confirmed', async () => {
+  const { instance } = setup({
+    nearest: [photoRecord('gone', { metres: 3 })],
+    archived: ['gone'],
+  });
+  await assert.rejects(instance.nearestImage(DETROIT), /archived/);
+  assert.equal(await instance.hasImageryNear(DETROIT), false);
+});
+
+test('a city whose nearest record has no file is not confirmed', async () => {
+  const { instance } = setup({
+    nearest: [
+      {
+        ...photoRecord('bare', { metres: 2 }),
+        filepathLTh: '',
+        filepathProc: '',
+      },
+    ],
+  });
+  assert.equal(await instance.nearestImage(DETROIT), null);
+  assert.equal(await instance.hasImageryNear(DETROIT), false);
+});
+
+test('a city probe asks the whole probe radius and keeps only photos within it', async () => {
+  const far = setup({ nearest: [photoRecord('far', { metres: 600 })] });
+  assert.equal(await far.instance.hasImageryNear(DETROIT), false);
+  const near = setup({ nearest: [photoRecord('near', { metres: 400 })] });
+  assert.ok(await near.instance.hasImageryNear(DETROIT));
+  assert.deepEqual(near.source.calls.nearestRadii, [CITY_PROBE_RADIUS_M]);
+});
+
+test('a city with a showable photo nearby is confirmed at that photo', async () => {
+  const { instance } = setup({ nearest: [photoRecord('kept', { metres: 3 })] });
+  const hit = await instance.hasImageryNear(DETROIT);
+  assert.ok(Math.abs(hit.lat - 42.3314) < 1e-6, `lat ${hit.lat}`);
+  assert.ok(
+    Math.abs(hit.lon - (-83.0458 + 3 / 82_300)) < 1e-6,
+    `lon ${hit.lon}`,
+  );
+});
+
+test('a KartaView city probe asks under the active imagery filter', async () => {
+  const filter = { pano: 'pano', sinceMs: 1_700_000_000_000 };
+  const { instance, source } = setup({}, { filter });
+  await instance.hasImageryNear({ lat: 48.85, lon: 2.35 });
+  assert.deepEqual(
+    source.calls.nearestFilters[0],
+    filter,
+    'the city probe asks KartaView under the filter the detailed layer uses',
+  );
 });

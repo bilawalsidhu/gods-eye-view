@@ -64,14 +64,11 @@ export function createQueries({
   function contextRecord(fire, withDetectionKey = true) {
     const record = components.model.mapAnalystRecord(fire);
     if (withDetectionKey) record.key = fireDetectionKey(fire);
-    const confidenceWord =
-      Number.isFinite(fire.confidence) &&
-      components.model.confidenceLabel &&
-      components.model.confidenceBucket
-        ? components.model.confidenceLabel(
-            components.model.confidenceBucket(fire.confidence),
-          )
-        : '';
+    const confidenceWord = Number.isFinite(fire.confidence)
+      ? components.model.confidenceLabel(
+          components.model.confidenceBucket(fire.confidence),
+        )
+      : '';
     const confidence = numericConfidence(fire);
     record.confidence = confidence ?? confidenceWord;
     Object.defineProperty(record, 'presentation', {
@@ -87,21 +84,25 @@ export function createQueries({
     return record;
   }
 
+  /** A light record (id, position); its detection key is formatted when read. */
+  function seenRecord(fire) {
+    const id = fireId(fire);
+    let key;
+    return {
+      id,
+      get key() {
+        return (key ??= fireDetectionKey(fire));
+      },
+      lat: fire.lat,
+      lon: fire.lon,
+      name: id,
+    };
+  }
+
   // Context rereads these on every refresh: built once per shown set.
   const seenMemo = { of: null, records: [] };
   const outMemo = { of: null, out: [], key: '', value: { rows: [], total: 0 } };
   const byDistance = (a, b) => a.distanceKm - b.distanceKm;
-
-  function resetListMemos() {
-    seenMemo.of = null;
-    seenMemo.records = [];
-    Object.assign(outMemo, {
-      of: null,
-      out: [],
-      key: '',
-      value: { rows: [], total: 0 },
-    });
-  }
 
   function excludedFires() {
     if (outMemo.of !== layerState._fires) {
@@ -122,17 +123,8 @@ export function createQueries({
       if (!layerState._enabled) return [];
       if (seenMemo.of === layerState._firesByFrp) return seenMemo.records;
       seenMemo.of = layerState._firesByFrp;
-      // Light records (id, key, position): the list measures every one.
-      seenMemo.records = Array.from(layerState._firesByFrp.values(), (fire) => {
-        const id = fireId(fire);
-        return {
-          id,
-          key: fireDetectionKey(fire),
-          lat: fire.lat,
-          lon: fire.lon,
-          name: id,
-        };
-      });
+      // Light records (id, position): the list measures every one.
+      seenMemo.records = layerState._firesByFrp.map(seenRecord);
       return seenMemo.records;
     },
 
@@ -609,5 +601,5 @@ export function createQueries({
     },
   };
 
-  return { resetListMemos, methods };
+  return { methods };
 }

@@ -3068,7 +3068,7 @@
   "Show the Nepal context callout without a border or country fill": "Показать выноску с контекстом Непала без границы и заливки страны",
   "Show the complete infrared image; 0% filter strength": "Показать полное ИК-изображение; сила фильтра 0%",
   "Show the globe without a visual filter.": "Показывает глобус без визуального фильтра.",
-  "Show the street-level view full screen (Esc shrinks it)": "Показать уличный снимок на весь экран (Esc сворачивает)",
+  "Enlarge the street-level view (Esc shrinks it)": "Увеличить уличный снимок (Esc сворачивает)",
   "Show the two-line element set": "Показать двухстрочный набор элементов",
   "Show this scene on the Stories page": "Показать эту сцену на странице Stories",
   "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показать на глобусе свои файлы GeoJSON, KML, KMZ или GPX (или перетащите их на глобус). Содержимое файлов остаётся на этом устройстве; наложения могут попасть в снимки карты, которые передаются голосовому ассистенту.",
@@ -4816,6 +4816,7 @@
     "other": "{n} пуска"
   },
   "{n} m": "{n} м",
+  "{n} m ({quality})": "{n} м ({quality})",
   "{n} military aircraft": {
     "one": "{n} военный самолёт",
     "few": "{n} военных самолёта",

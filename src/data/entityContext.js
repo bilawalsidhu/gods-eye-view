@@ -18,6 +18,7 @@ import {
 } from './contextGeometry.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
+import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
 import { formatNumber, t } from '../i18n/index.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
@@ -33,6 +34,7 @@ import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
 import { KNOT_MPS } from './units.js';
+import { compassName } from './compass.js';
 
 /**
  * One way to read any thing on the map, whichever layer holds it.
@@ -272,6 +274,8 @@ const HIDDEN_FACTS = new Set([
   'routeId',
   'building',
   'key',
+  // Read with the depth it qualifies.
+  'depthQuality',
 ]);
 
 /** Facts that lead the list when a record has them, in this order. */
@@ -419,6 +423,7 @@ const FACT_LABELS = Object.freeze({
   roadType: msg('Road type'),
   simulated: msg('Simulated'),
   source: msg('Source'),
+  sources: msg('Source'),
   scientificName: msg('Scientific name'),
   taxonGroup: msg('Group'),
   observedAtMs: msg('Observed'),
@@ -459,16 +464,10 @@ const finite = (value) =>
       ? Number(value)
       : null;
 
-/**
- * The record field that tells a layer's kinds of item apart; the card names
- * the kind, so the field is not listed as a fact too.
- */
-const RECORD_KIND_FIELDS = Object.freeze({
-  'telegeography-submarine-cables': 'feature',
-});
-
-/** Record fields a layer keeps for its tools that its card does not show. */
-const CARD_HIDDEN_FIELDS = Object.freeze({
+/** Record fields a layer keeps for its tools that its card does not list. */
+const CARD_SKIPPED_FIELDS = Object.freeze({
+  // The field that tells its kinds of item apart: the card names the kind.
+  'telegeography-submarine-cables': ['feature'],
   // A raw product id; the card names the map instead.
   's2-ghostmaps': ['product'],
 });
@@ -492,6 +491,9 @@ export function entityKind(layerId, record) {
   return own || KINDS[layerId] || { kind: msg('feature'), icon: 'location_on' };
 }
 
+/** Numbers that are an item's own identity, shown as its name when it has no other. */
+const IDENTITY_NUMBER_FIELDS = ['mmsi', 'icao24', 'noradId'];
+
 /** An unnamed item or bare numeric ID uses its translated kind. A numeric fleet label is a name. */
 function kindTitle(layerId, record, own) {
   if (layerId === 'military-installations' && UNNAMED_PLACE_NAMES.includes(own))
@@ -501,7 +503,8 @@ function kindTitle(layerId, record, own) {
     !kind ||
     (own &&
       (!/^\d+$/.test(own) ||
-        TITLE_FIELDS.some((field) => text(record?.[field]))))
+        TITLE_FIELDS.some((field) => text(record?.[field])) ||
+        IDENTITY_NUMBER_FIELDS.some((field) => text(record?.[field]) === own)))
   )
     return null;
   return {
@@ -724,18 +727,9 @@ const CODE_WORDS = Object.freeze({
   },
   aircraftClass: AIRCRAFT_CLASS_LABELS,
   // A news report's severity, 0-3, as its map card words it.
-  newsSeverity: {
-    0: msg('No physical event'),
-    1: msg('Minor incident'),
-    2: msg('Significant'),
-    3: msg('Major'),
-  },
+  newsSeverity: { ...NEWS_SEVERITY_WORDS },
   // A GNSS area's low-accuracy band, as its legend names it.
-  scoreBand: {
-    low: msg('< 2%'),
-    medium: msg('2–10%'),
-    high: msg('> 10%'),
-  },
+  scoreBand: GNSS_BAND_WORDS,
 });
 /**
  * A feed code in English words (`classification` `HU` → `Hurricane`), for the
@@ -813,7 +807,7 @@ function shipTypeName(code) {
 export function formatFact(
   field,
   value,
-  { nowMs = Date.now(), kind = '' } = {},
+  { nowMs = Date.now(), kind = '', quality = '' } = {},
 ) {
   if (field === 'shipType' && shipTypeName(value)) {
     const name = shipTypeName(value);
@@ -880,16 +874,7 @@ export function formatFact(
     // A mapped camera's facing, with its compass point: "182° S".
     if (field === 'directionDeg') {
       const deg = Math.round(number) % 360;
-      const dir = [
-        msg('N'),
-        msg('NE'),
-        msg('E'),
-        msg('SE'),
-        msg('S'),
-        msg('SW'),
-        msg('W'),
-        msg('NW'),
-      ][Math.round((((number % 360) + 360) % 360) / 45) % 8];
+      const dir = compassName(number);
       return said(`${deg}° ${dir}`, msg('{n}° {dir}'), {
         n: deg,
         dir: words(dir),
@@ -919,8 +904,18 @@ export function formatFact(
     if (field === 'acres')
       return figure(number, 0, msg('{n} acres'), '{n} acres');
     if (/Km$/.test(field)) return figure(number, 1, msg('{n} km'), '{n} km');
-    if (field === 'depthM')
-      return figure(number, number < 10 ? 1 : 0, msg('{n} m'), '{n} m');
+    if (field === 'depthM') {
+      const digits = number < 10 ? 1 : 0;
+      // What the depth measures, as the wreck's map card says it.
+      const measured = text(quality);
+      return measured
+        ? said(
+            `${round(number, digits)} m (${measured})`,
+            msg('{n} m ({quality})'),
+            { n: roundTo(number, digits), quality: measured },
+          )
+        : figure(number, digits, msg('{n} m'), '{n} m');
+    }
     if (/M$/.test(field)) return figure(number, 0, msg('{n} m'), '{n} m');
     // A bare number: only its digits follow the language.
     return figure(number, 2, '{n}', '{n}');
@@ -1025,7 +1020,11 @@ export function recordFacts(
           ? said(text(record.band), text(record.band), null, {
               context: BAND_CONTEXTS[scale],
             })
-          : formatFact(field, record[field], { nowMs, kind });
+          : formatFact(field, record[field], {
+              nowMs,
+              kind,
+              quality: field === 'depthM' ? record.depthQuality : '',
+            });
     if (!formatted) continue;
     if (formatted.age !== undefined) {
       observedAgeMs ??= formatted.age;
@@ -1783,8 +1782,7 @@ export function describeEntity(
         nowMs,
         kind: kind.kind,
         skip: [
-          ...(RECORD_KIND_FIELDS[layerId] ? [RECORD_KIND_FIELDS[layerId]] : []),
-          ...(CARD_HIDDEN_FIELDS[layerId] || []),
+          ...(CARD_SKIPPED_FIELDS[layerId] || []),
           ...(vessel ? VESSEL_FACT_FIELDS : []),
         ],
       })
@@ -1851,13 +1849,15 @@ export function describeEntity(
     warnings: warnings.map((entry) => entry.value),
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
+    // Airspace: not for planning, as its map label warns.
+    ...(layerId === 'drone-airspace' && {
+      usageNote: msg('Informational only · not for flight planning'),
+    }),
     // For the aircraft card's model and route line.
     aircraftClass,
     // What picks the fleet model the globe draws it with, for any item
     // drawn as one (aircraft, vessels, transit and rail); null otherwise.
     modelSubject: modelSubject(layerId, kind.kind, record),
-    // The item's photo, and where its lookup stands ('pending', 'found',
-    // 'missing'; null when its layer looks up none).
     ...cardPhoto(dataManager, layerId, record),
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
@@ -1971,6 +1971,8 @@ function nearestPart(
     at = null;
   let km = at ? distanceKm(here, at) : Infinity;
   for (const part of Array.isArray(record?.parts) ? record.parts : []) {
+    // A degree of latitude is more than 110 km: a part that far is not nearer.
+    if (Math.abs(part.lat - here.lat) * 110 >= km) continue;
     if ((rect && !insideRect(part, rect)) || (visible && !visible(part)))
       continue;
     const partKm = distanceKm(here, part);

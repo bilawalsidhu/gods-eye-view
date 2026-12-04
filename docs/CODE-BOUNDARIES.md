@@ -332,12 +332,15 @@ share restoration and movement of controls between containers remain caller-owne
 
 ### Adding a Context list
 
-News reports its presence through `setContextListPresence` in
-`src/ui/contextLists.js`, which adds or removes the list tab. The body in
-`src/ui/views/ContextView.vue` stays mounted across tab changes and
-`showContextList` selects it. Weather and Recent Imagery appear in Inspect.
-Context owns the rail scroller. On phones, the panel's reveal action opens
-its sheet.
+To add a list, give it an id and label in `CONTEXT_LISTS` and its layers in
+`LIST_LAYERS` (`src/ui/contextLists.js`). `src/ui/views/ContextView.vue` then
+renders `#context-list-<id>` in `#context-lists` with an empty body
+`#<id>-panel-body` for the list's readout to draw into. The readout calls
+`setContextListPresence(id, { count })` while its layer is on and
+`setContextListPresence(id, null)` when it goes off; that adds and removes the
+list tab. The body stays mounted across tab changes, and `showContextList(id)`
+selects it. Weather and Recent Imagery show in Inspect, not as lists. Context
+owns the rail scroller; on phones, the panel's reveal action opens its sheet.
 
 ### Rail accordions and shared content blocks
 
@@ -374,15 +377,16 @@ focused controls survive feed refreshes.
 Weather descriptors retain top-level `chips`, `list` and `legend` for non-DOM
 consumers. They expose `summary.settings`, `summary.actions` and optional
 `summary.result`; wind also retains its raw captured `summary.reading`.
-Data Layers renders each weather product’s settings, toggles and actions. Inspect
-shows its readings. Other `readout: true` rows keep the toggle and source line.
+Data Layers renders each weather product’s settings, toggles and actions, and wind's
+captured reading with Clear reading. Inspect shows the readings at the centre of the
+view. Other `readout: true` rows keep the toggle and source line.
 
 Optional card/badge class names provide feature styling. Card titles use
 `.data-name` typography; meta/time/badges use `.data-toggle-meta` typography;
 setting/result labels use `.panel-title`; chips retain `.data-toggle-chip`.
 Use app tokens. Wind's read action samples the map center. The captured location stays
 fixed until another read; model changes resample that location, units reformat
-it, and × clears both reading and map marker.
+it, and Clear reading clears both reading and map marker.
 
 Feature adapters own data mapping and service subscriptions;
 generic modules own DOM/listeners/timers and release them in `destroy()`.
@@ -391,8 +395,7 @@ Keep persistence with panel chrome: collapse uses
 `godsEyeView.v6.panelCollapsed.<panelId>`, positions are
 not stored (`godsEyeView.v8.panelPos.<panelId>` stays reserved), and share state uses the registered panel id.
 Do not rename existing
-ids or reset persistence versions when adding a body. Weather readings appear
-in Inspect. Data Layers shows the product controls.
+ids or reset persistence versions when adding a body.
 
 ## Visual input
 
@@ -567,7 +570,8 @@ A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId
 The registry can set `cardImagery` for hazard close-ups and satellite ground
 views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
 `credit` are required: without them the application fails to start. The optional
-`labels` template adds place names to the ground view. While they are drawn,
+`labels` template adds place names to the ground view. Hazard close-ups draw
+them too only with `closeUpLabels: true` (the default Esri look does). While they are drawn,
 the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
 of `credit`, so it names the providers of both the imagery and the names.
 `creditFull` and `labelsCredit` default to `credit`. For the expanded label

@@ -45,6 +45,13 @@ export function summarizeCoverage(providers) {
   return {
     count: active.reduce((sum, p) => sum + (p.count || 0), 0),
     loading: active.some((p) => p.loading),
+    loadedAt: active.reduce(
+      (latest, p) =>
+        Number.isFinite(p.loadedAt) && (latest === null || p.loadedAt > latest)
+          ? p.loadedAt
+          : latest,
+      null,
+    ),
     hint:
       providers.length === 0
         ? msg('No street-level imagery providers configured')

@@ -1,4 +1,3 @@
-import { firePassesFilter } from '../../data/firmsIntensity.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
@@ -127,19 +126,8 @@ export function createSelection({
     return keyed.byKey.get(fireDetectionKey(record)) ?? null;
   }
 
-  /**
-   * Let go of a fire the selection kept: one the filter hides goes back
-   * under it; one it shows is simply no longer drawn past the band's cap.
-   */
-  function releaseHeld(fire) {
-    if (!fire || fireDetectionKey(fire) === layerState._revealedKey) return;
-    if (firePassesFilter(fire, layerState._filter)) {
-      layerState._heldFires = layerState._heldFires.filter(
-        (held) => held !== fire,
-      );
-      return;
-    }
-    components.ingestion.applyFilter();
+  /** Draw again after the held fires changed the shown set. */
+  function rerender() {
     if (layerState._enabled) components.rendering.renderCurrentLod(true);
     layerState._panel?.invalidate();
   }
@@ -151,10 +139,8 @@ export function createSelection({
    */
 
   function selectFire(fire, publishSelection = true) {
-    const previous = layerState._selectedFire;
     layerState._selectedFire = fire;
-    if (!layerState._heldFires.includes(fire)) layerState._heldFires.push(fire);
-    if (previous && previous !== fire) releaseHeld(previous);
+    if (components.ingestion.syncHeld()) rerender();
     try {
       registerFireContext(fire);
       layerState._contextIds.add(fireDetectionKey(fire));
@@ -163,6 +149,20 @@ export function createSelection({
       // context store unavailable — the selection label still works
     }
     components.cards.rebuildAmbientLabels();
+  }
+
+  /**
+   * Select a detection picked in Context by its key, as a click on its
+   * marker does; the caller moves the camera. Whether it is selected.
+   * @param {string} id A fire detection key.
+   */
+  function pickById(id) {
+    const key = String(id ?? '');
+    if (!layerState._enabled || !key.startsWith('firms:')) return false;
+    const [fire] = components.ingestion.firesWithKeys(new Set([key]));
+    if (!fire) return false;
+    if (fire !== layerState._selectedFire) selectFire(fire);
+    return true;
   }
 
   function isSelected(id) {
@@ -175,7 +175,7 @@ export function createSelection({
     if (!previous) return;
     layerState._selectedFire = null;
     clearSelectedEntityContextForLayer(id);
-    releaseHeld(previous);
+    if (components.ingestion.syncHeld()) rerender();
     components.cards.rebuildAmbientLabels();
   }
 
@@ -293,6 +293,7 @@ export function createSelection({
     standInFire,
     selectFire,
     clearFireSelection,
+    pickById,
     isSelected,
     refreshContextRegistrations,
     registerFireContext,

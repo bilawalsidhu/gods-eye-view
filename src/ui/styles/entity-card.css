@@ -446,13 +446,6 @@
   letter-spacing: -0.02em;
 }
 
-/* Mission launch times need the full date and time on touch as well. */
-.entity-card__tile[data-mission-tile='time'] strong {
-  display: block;
-  overflow: visible;
-  line-clamp: none;
-}
-
 /* The callout on the turning model, in the frame's top-left corner. The
    leader sits under the text: a dot near the craft lights first, the line
    draws from it up to the corner, then the label and value fade in. */
@@ -952,7 +945,6 @@
 }
 
 .view-context__weather .spot-conditions__weather-facts dd {
-  overflow: visible;
   font-size: 0.7rem;
 }
 
@@ -5210,12 +5202,8 @@ button.airport-link:focus-visible {
 }
 
 .view-context__weather-scale-foot small {
-  white-space: nowrap;
-}
-
-.view-context__weather-scale-foot
-  small:not(.view-context__weather-layer-licence) {
   margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 .view-context__weather-layer-credit {
@@ -5246,6 +5234,11 @@ button.airport-link:focus-visible {
 
 /* Recent Imagery in Inspect: the area tools and its passes lead, then the
    compare modes; opacity, the hint and details fold under one button. */
+/* ContextView's host for the readout: the body stays a grid item of the section. */
+.view-context__imagery-host {
+  display: contents;
+}
+
 .view-context__imagery {
   display: grid;
   gap: 0.45rem;
@@ -5851,7 +5844,8 @@ button.airport-link:focus-visible {
   display: block;
 }
 
-#entity-card .entity-card__more .entity-card__fact {
+#entity-card .entity-card__more .entity-card__fact,
+.mission-card__row {
   display: grid;
   grid-template-columns: 6.5rem minmax(0, 1fr);
   gap: 0.6rem;
@@ -5864,14 +5858,16 @@ button.airport-link:focus-visible {
   border-top: 0;
 }
 
-#entity-card .entity-card__more .entity-card__fact dt {
+#entity-card .entity-card__more .entity-card__fact dt,
+.mission-card__row dt {
   color: rgba(225, 236, 242, 0.55);
   font-size: 0.68rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-#entity-card .entity-card__more .entity-card__fact dd {
+#entity-card .entity-card__more .entity-card__fact dd,
+.mission-card__row dd {
   margin: 0;
   text-align: end;
   overflow-wrap: anywhere;

@@ -64,7 +64,8 @@ async function planespottersPhoto(fetchImpl, hex, signal) {
  * host-checked. The lookup stops at the first photo that passes the checks:
  * 1. the image (P18) of the Wikidata item with the vessel's IMO (P458); when
  *    that gives no photo, the image of the item with its MMSI (P587), unless
- *    it is the same item or conflicts with the IMO. Each
+ *    it is the same item. An item that names an IMO other than the vessel's
+ *    is skipped, its image and its Commons category both. Each
  *    `haswbstatement` search must identify a single item;
  * 2. a photo (a JPEG file) of the Commons category `IMO <imo>`, else of its
  *    first subcategory (an IMO category holds one per name the ship has
@@ -166,14 +167,19 @@ export async function fetchCommonsVesselPhoto(fetchImpl, ids, signal) {
     return { photo: image ? await photoOf([image]) : null, category, imos };
   }
 
-  const categories = new Map(imo ? [[imoCategoryTitle(imo), '']] : []);
+  // Each category maps to the IMO a photo of it confirms ('' for none).
+  const categories = new Map(imo ? [[imoCategoryTitle(imo), imo]] : []);
   const imoItem = imo ? await itemWith(VESSEL_PROPERTIES.imo, imo) : null;
   let photo = null;
   let confirmedImo = '';
   if (imoItem) {
-    const found = await itemPhoto(imoItem);
+    // An item that also names another IMO is not this vessel's.
+    const found = await itemPhoto(imoItem, (imos) =>
+      imos.every((value) => value === imo),
+    );
     photo = found.photo;
-    if (found.category) categories.set(found.category, '');
+    if (photo) confirmedImo = imo;
+    if (found.category) categories.set(found.category, imo);
   }
   if (!photo && mmsi) {
     const mmsiItem = await itemWith(VESSEL_PROPERTIES.mmsi, mmsi);
@@ -186,7 +192,7 @@ export async function fetchCommonsVesselPhoto(fetchImpl, ids, signal) {
           (!imoItem && imos.length === 0),
       );
       photo = found.photo;
-      const matchedImo = !imo && found.imos?.length === 1 ? found.imos[0] : '';
+      const matchedImo = found.imos?.length === 1 ? found.imos[0] : '';
       if (photo) confirmedImo = matchedImo;
       if (found.category && !categories.has(found.category))
         categories.set(found.category, matchedImo);

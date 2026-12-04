@@ -1,4 +1,5 @@
 import { bearingBetweenCoordinates } from '../cockpitMath.js';
+import { compassName } from '../data/compass.js';
 import { codeWord } from '../data/entityContext.js';
 import { adaptFirmsRecords } from '../data/firmsAdapt.js';
 import { fireDetectionKey } from '../data/firmsLabels.js';
@@ -20,6 +21,19 @@ export const HAZARD_LAYERS = Object.freeze({
   wildfire: 'fire-perimeters',
   hotspots: 'local-firms',
 });
+
+/** Hazard rows a card lists, and while a search narrows it. */
+export const HAZARD_ROWS = 5;
+export const HAZARD_SEARCH_ROWS = 12;
+/** How many hazard rows a card lists, searching or not. */
+export const hazardRowCap = (searching) =>
+  searching ? HAZARD_SEARCH_ROWS : HAZARD_ROWS;
+/** What a hazard row is searched by: its title, detail and layer name. */
+export const hazardSearchFields = (hazard, layerName) => [
+  hazard.title,
+  hazard.detail,
+  layerName,
+];
 
 // Weather is kept per spot. Hazard feeds are global snapshots shared by
 // all spots for a few minutes.
@@ -87,27 +101,11 @@ const feed = (name, byDefault, force) =>
     force,
   );
 
-// English compass points, which the UI shows through t().
-const COMPASS = [
-  msg('N'),
-  msg('NE'),
-  msg('E'),
-  msg('SE'),
-  msg('S'),
-  msg('SW'),
-  msg('W'),
-  msg('NW'),
-];
 /** The compass point from one spot to another, like "NE". */
 function compassPoint(from, to) {
   return compassName(
     bearingBetweenCoordinates(from.lat, from.lon, to.lat, to.lon) ?? 0,
   );
-}
-
-/** The compass point for a bearing in degrees. */
-export function compassName(deg) {
-  return COMPASS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 }
 
 /** A storm as "Hurricane Melissa": its class in words when the code has them. */
@@ -156,7 +154,10 @@ export async function hazardReadNear(
       // The item to open on its layer when the row is picked.
       item:
         (quake.stableId ?? quake.id)
-          ? { layerId: 'earthquakes', id: String(quake.stableId ?? quake.id) }
+          ? {
+              layerId: HAZARD_LAYERS.quake,
+              id: String(quake.stableId ?? quake.id),
+            }
           : null,
       icon: 'earthquake',
       title: Number.isFinite(Number.parseFloat(quake.mag))
@@ -177,7 +178,7 @@ export async function hazardReadNear(
     add({
       kind: 'storm',
       item: storm.id
-        ? { layerId: 'weather-cyclones', id: `cyclone:${storm.id}` }
+        ? { layerId: HAZARD_LAYERS.storm, id: `cyclone:${storm.id}` }
         : null,
       icon: 'cyclone',
       title: stormTitle(storm),
@@ -196,7 +197,10 @@ export async function hazardReadNear(
       kind: 'wildfire',
       item:
         (fire.stableId ?? fire.id)
-          ? { layerId: 'fire-perimeters', id: String(fire.stableId ?? fire.id) }
+          ? {
+              layerId: HAZARD_LAYERS.wildfire,
+              id: String(fire.stableId ?? fire.id),
+            }
           : null,
       icon: 'local_fire_department',
       title: fire.name || t('Wildfire'),
@@ -291,6 +295,7 @@ export function weatherFacts(now) {
   if (Number.isFinite(now.windKph)) {
     const speed = t('{n} km/h', { n: formatNumber(Math.round(now.windKph)) });
     facts.push({
+      field: 'wind',
       label: t('Wind'),
       value: Number.isFinite(now.windDirectionDeg)
         ? t('{speed} {direction}', {

@@ -5,7 +5,9 @@ import {
   footprintGroundDistance,
   linePointWithinRadius,
   linePointInRect,
+  linePointNearestFootprint,
 } from './contextGeometry.js';
+import { greatCircleKm } from '../geoDistance.js';
 
 test('out-of-range vertices are excluded from rectangle and radius queries', () => {
   const path = contextLine([
@@ -76,4 +78,30 @@ test('a point on the far side of the globe is not inside the view footprint', ()
   const pariaman = distance({ lat: -0.62, lon: 100.12 });
   assert.ok(antipode > 5000, `antipode is ${antipode} km from the view`);
   assert.ok(pariaman > 5000, `Pariaman is ${pariaman} km from the view`);
+});
+
+test('refining a long line to the view edge stops at its budget', () => {
+  const line = contextLine(
+    Array.from({ length: 20_001 }, (_, i) => ({ lat: 1, lon: i * 0.001 })),
+  );
+  let calls = 0;
+  const distanceToFootprint = (p) => {
+    calls++;
+    return greatCircleKm(p, { lat: 0, lon: p.lon });
+  };
+  const result = linePointNearestFootprint(
+    [line],
+    distanceToFootprint,
+    Infinity,
+    () => 0,
+    { left: 10_000 },
+  );
+  assert.ok(calls <= 10_100, `distance calls: ${calls}`);
+  assert.ok(result.at);
+  assert.ok(Math.abs(result.at.lat - 1) < 1e-9);
+  assert.ok(
+    Math.abs(
+      result.km - greatCircleKm({ lat: 1, lon: 0 }, { lat: 0, lon: 0 }),
+    ) < 0.01,
+  );
 });

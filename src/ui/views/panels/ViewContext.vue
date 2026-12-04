@@ -3,20 +3,21 @@ import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onMounted, onUpdat
 import { focusedRow, replacementRow } from '../../cardFocus.js';
 import { storeToRefs } from 'pinia';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
-import { formatNumber, getLocale, msg, t, tn } from '../../../i18n/index.js';
+import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { weatherPoint } from '../../viewWeather.js';
 import ViewWeather from './ViewWeather.vue';
-import { composeViewRows, useSettledView, viewMeasure, INSPECTOR_PULSE_MS, LIST_ROWS, LIST_BEYOND_ROWS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
+import { composeViewRows, viewMeasure, INSPECTOR_PULSE_MS, aircraftOverheadView, supportsLocalScopes, useEntityCardStore } from '../../stores/entityCard.js';
+import { frameMissing, layerColorScale, overlayStatus, readViewGroups } from '../../viewGroups.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { PANEL_LABEL_KEYS, layerSourceText, shownLayerName } from '../../layerNames.js';
 import { translateFeedError, translateStatusMessage } from '../../statusText.js';
 import { entityKind, recordRow } from '../../../data/entityContext.js';
 import { placeIdentity, viewPin, viewPlaceName } from '../../placeCard.js';
-import { cardScopeRank, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
+import { beyondOnlyHead, cardScopeRank, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
-import { WEATHER_LIST_LAYERS, imageryInInspect, lastLoadedCounts } from '../../contextLists.js';
+import { WEATHER_PANEL_LAYER_IDS, imageryInInspect, lastLoadedCounts } from '../../contextLists.js';
 import { clockLine, contextAgeShort, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
 import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
@@ -27,6 +28,7 @@ import EntityMark from './EntityMark.vue';
 import ContextRadius from './ContextRadius.vue';
 import LayerCard from './LayerCard.vue';
 import LayerFilters from './LayerFilters.vue';
+import { filtersInCard } from '../../entityCardFacts.js';
 import FilteredOut from './FilteredOut.vue';
 import { listCardMemory } from '../../kit/ContextListCard.vue';
 import ContextBreakdownBar from './ContextBreakdownBar.vue';
@@ -35,9 +37,9 @@ import FieldPill from './FieldPill.vue';
 import NearbyMissions from './NearbyMissions.vue';
 import AltitudeGraph from './AltitudeGraph.vue';
 import SuggestedLayers from './SuggestedLayers.vue';
-import { CONTEXT_EXEMPT, MISSIONS_LAYER, flightsFeedStatus, inspectorFeedLabel, inspectorHasLayers, inspectorLayerRows, layerKindOf, presentLayerRow, showsPointWeather, splitBar, shownApart } from '../../layerRowState.js';
+import { MISSIONS_LAYER, flightsFeedStatus, inspectorFeedLabel, inspectorHasLayers, inspectorLayerRows, layerKindOf, presentLayerRow, showsPointWeather, splitBar, shownApart } from '../../layerRowState.js';
 import { inspectorScopeLabel, inspectorViewScale } from '../../inspectorSpatialIndex.js';
-import { COUNT_TILE_LAYERS, LAYER_COUNTS_REFETCH_MS, COUNT_TILE_PAGE, countLayerRank, selectCountTiles, usesLoadedCount } from '../../layerCounts.js';
+import { COUNT_TILE_LAYERS, LAYER_COUNTS_REFETCH_MS, COUNT_TILE_PAGE, countLayerRank, selectCountTiles, worldwideCountOf } from '../../layerCounts.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
 import { useLayerCountsStore } from '../../stores/layerCounts.js';
 import { usePinnedStore } from '../../stores/pinned.js';
@@ -46,6 +48,7 @@ import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 // The Inspector refreshes after the camera settles and while it is visible.
 // Data Layers owns layer switches.
 const store = useEntityCardStore();
+// A layer whose filters live in its card (FIRMS) shows them under its list.
 const finder = useLayerFinderStore();
 const chrome = usePanelChromeStore();
 // The pointer to Data Layers has nothing to open while that panel is open.
@@ -159,10 +162,13 @@ const TILE_ICONS = {
 };
 const tileIcon = (id) => TILE_ICONS[id] || entityKind(id).icon;
 // Every layer that is on, with its feed state, Space Missions' row included.
+// An observed product (radar, satellite) with no frame at the chosen time is
+// not Live (frameMissing).
 const layerRows = computed(() =>
   inspectorLayerRows(store.inspectorRows).map((row) => {
     const presentation = presentLayerRow(row);
     const { tone } = presentation;
+    const noFrame = tone === 'nominal' && presentation.updatedAt === null && frameMissing(row.id, store.layerModule(row.id));
     const stats = row.stats || {};
     const source = layerSourceText(row);
     const coverage = typeof stats.coverage === 'string' ? stats.coverage.trim() : '';
@@ -171,9 +177,10 @@ const layerRows = computed(() =>
     const words = inspectorFeedLabel(tone);
     return {
       ...presentation,
+      ...(noFrame ? { tone: 'stale' } : {}),
       name: shownLayerName(row.name, row.id),
       icon: tileIcon(row.id),
-      toneText: words,
+      toneText: noFrame ? t('No imagery') : words,
       countNoun: typeof stats.countNoun === 'string' ? stats.countNoun : '',
       problem: ['nominal', 'loading'].includes(tone)
         ? ''
@@ -188,6 +195,8 @@ const liveLayers = computed(() => layerRows.value.filter((layer) => {
   // A selected card in the panel has the only Nearby: every item layer and
   // Satellites are read around the item there, never around the view here.
   if (props.inlineSpatialCard && !contextNeedle.value && (layer.id === 'satellites' || supportsLocalScopes(layer.id) || layerKind(layer.id) === 'items')) return false;
+  // Recent Imagery's own section in Inspect stands for its tile and card.
+  if (imageryInInspect.value && layer.id === 'recent-imagery') return false;
   return layer.id !== 'cctv' && !shownApart(layer.id, missions.enabled);
 }));
 const layerById = computed(() => Object.fromEntries(liveLayers.value.map((layer) => [layer.id, layer])));
@@ -197,11 +206,10 @@ const anyOn = computed(() => inspectorHasLayers(store.inspectorRows, missions.en
 // Layers with a point reading show its value at the centre of the view.
 // Air Quality also has station records that belong in Nearby.
 // Hold the last settled centre so panning does not request each cell crossed.
-const settledView = useSettledView(store);
 const valueTiles = computed(() => {
   if (!store.inspector.shown) return [];
   void tick.value;
-  const center = settledView.value?.center;
+  const center = store.settledView?.center;
   if (globeView.value || !center) return [];
   return liveLayers.value.flatMap((layer) => {
     const reading = fieldReading(store.valueAt(layer.id, center.lat, center.lon), layer, {
@@ -213,34 +221,41 @@ const valueTiles = computed(() => {
   });
 });
 // Keep the non-item layer list stable through ordinary refreshes.
+// Recent Imagery's section in Inspect leaves it out of liveLayers, not out of
+// this list.
 const nonItemKey = computed(() =>
-  liveLayers.value
-    .filter((layer) => layerKind(layer.id) !== 'items')
-    .map((layer) => layer.id)
-    .join('|'),
+  [
+    ...liveLayers.value
+      .filter((layer) => layerKind(layer.id) !== 'items')
+      .map((layer) => layer.id),
+    ...(imageryInInspect.value && layerRows.value.some(({ id }) => id === 'recent-imagery')
+      ? ['recent-imagery']
+      : []),
+  ].join('|'),
 );
 const nonItemIds = computed(() => (nonItemKey.value ? nonItemKey.value.split('|') : []));
-// Chart overlays draw their marks only close in (sea marks along coasts,
-// pistes on slopes): from higher up the tile says to zoom in.
-const OVERLAY_DETAIL_MAX_HEIGHT_M = 60_000;
-const OVERLAY_WHERE = { 'sea-marks': msg('Along coasts · zoom in to see them'), 'ski-pistes': msg('On ski slopes · zoom in to see them') };
-// What each overlay draws.
-const OVERLAY_WHAT = { 'sea-marks': msg('Buoys, beacons, lights and harbour marks'), 'ski-pistes': msg('Downhill and cross-country runs, lifts') };
-// An overlay says when its coverage misses the centre of the view.
+// An overlay says when its coverage misses the centre of the view. Chart
+// overlays draw their marks only close in (sea marks along coasts, pistes on
+// slopes): from higher up the tile says to zoom in.
+// The observed weather overlays name the frame they show (its time, "· nearest" or "· synced"), as in Data Layers.
+const FRAME_DETAIL_IDS = new Set(['weather-radar', 'weather-satellite', 'weather-lightning']);
 function overlayDetail(id) {
-  const status = store.layerModule(id)?.getRowControls?.()?.summary?.status;
-  if (status) return status;
-  const high = Number(view.value?.heightM) > OVERLAY_DETAIL_MAX_HEIGHT_M;
-  if (OVERLAY_WHERE[id] && high) return t(OVERLAY_WHERE[id]);
-  return t('On the map');
+  const module = store.layerModule(id);
+  const frame = FRAME_DETAIL_IDS.has(id) ? module?.getRowControls?.()?.summary?.detail : '';
+  return [frame, overlayStatus(module, view.value?.heightM)].filter(Boolean).join(' · ') || t('On the map');
 }
+// What an overlay draws, as its layer says.
+const overlayWhat = (id) => {
+  const what = store.layerModule(id)?.what;
+  return what ? t(what) : '';
+};
 // A map overlay (sea marks, ski pistes) has neither items nor a value at a
 // point: one tile says it is on the map.
 const overlayTiles = computed(() => {
   if (globeView.value || !view.value?.center) return [];
   return liveLayers.value
     .filter((layer) => layerKind(layer.id) === 'overlay')
-    .map((layer) => ({ ...layer, value: stateText(layer), detail: overlayDetail(layer.id), what: OVERLAY_WHAT[layer.id] ? t(OVERLAY_WHAT[layer.id]) : '' }));
+    .map((layer) => ({ ...layer, value: stateText(layer), detail: overlayDetail(layer.id), what: overlayWhat(layer.id) }));
 });
 // A layer with both items and a reading here has one tile: the reading
 // leads, its count goes under it. With no reading, the count tile and the
@@ -255,33 +270,13 @@ const localTiles = computed(() =>
   }),
 );
 const merged = computed(() => new Set(localTiles.value.filter((tile) => tile.reading).map((tile) => tile.id)));
-// Weather layers' readings at the centre sit in the weather card, under
-// its own figures, while the card shows; other fields keep their tiles.
-// Recent Imagery's readout lives in its list body; while the layer is on it
-// is appended to its Inspect section and returned to its hidden home on close.
-const imageryHost = ref(null);
+// Opacity, the hint and details fold under one button.
 const imageryMore = ref(false);
-// The body and the list it came from, kept: once moved, the body is only in
-// the host, and goes when the host goes unless it is moved back first.
-let imageryBody = null;
-let imageryHome = null;
-const imageryBack = () => {
-  if (imageryBody && imageryHome && imageryBody.parentElement !== imageryHome) imageryHome.append(imageryBody);
-};
-watch(imageryHost, (host) => {
-  imageryBody ??= document.getElementById('recent-imagery-panel-body');
-  if (!imageryBody) return;
-  imageryHome ??= imageryBody.parentElement;
-  if (host) host.append(imageryBody);
-  else imageryBack();
-}, { flush: 'sync' });
-onBeforeUnmount(imageryBack);
-const WEATHER_IDS = new Set(WEATHER_LIST_LAYERS);
+const WEATHER_IDS = new Set(WEATHER_PANEL_LAYER_IDS);
 // Storms have their own list in Layers. Weather shows field readings and status.
 const isFolded = (tile) => tile.id !== 'weather-cyclones' && WEATHER_IDS.has(tile.id);
 const sideTiles = computed(() => [
-  // Recent Imagery's own card in Inspect says what its tile would.
-  { key: 'values', tiles: valueTiles.value.filter((tile) => !merged.value.has(tile.id) && !(imageryInInspect.value && tile.id === 'recent-imagery')) },
+  { key: 'values', tiles: valueTiles.value.filter((tile) => !merged.value.has(tile.id)) },
   { key: 'overlays', tiles: overlayTiles.value },
 ]);
 const weatherRows = computed(() => {
@@ -317,15 +312,8 @@ const weatherCard = computed(() => ({
 
 
 function colorScale(id) {
-  const module = store.layerModule(id);
-  const controls = module?.getRowControls?.();
-  const stops = controls?.legend ?? [];
-  if (stops.length < 2 || controls.legendCategorical) return null;
-  const units = controls.summary?.units ?? '';
-  return {
-    gradient: `linear-gradient(90deg, ${stops.map(({ color }) => color).join(', ')})`,
-    range: [stops[0].label, stops.at(-1).label].join(' — ') + (units ? ` ${units}` : ''),
-  };
+  const scale = layerColorScale(id, store.layerModule(id));
+  return scale && { gradient: `linear-gradient(90deg, ${scale.colors.join(', ')})`, label: scale.label, range: scale.range };
 }
 const sideGroups = computed(() => sideTiles.value
   .map((group) => ({ ...group, tiles: group.tiles.filter((tile) => !isFolded(tile)) }))
@@ -395,28 +383,12 @@ function readGroups(query) {
   if (!store.inspector.shown) return [];
   void store.layerRevision;
   void tick.value;
-  const excluded = new Set([...CONTEXT_EXEMPT, ...nonItemIds.value, 'cctv']);
-  if (!query && !globeView.value) excluded.add('satellites');
-  if (missions.enabled) excluded.add(MISSIONS_LAYER);
-  const ids = liveLayers.value.map(({ id }) => id).filter((id) => !excluded.has(id));
   // Search uses the viewport; browsing uses the enabled layers’ local scopes.
-  const groups = query
-    ? store.inView({ perLayer: 12, query, breakdown: true, includeEmpty: true, includeDrawnCoverage: true, viewport: true, excludeLayers: excluded })
-    : store.inspectorGroups(ids, {
-      list: true, overheadRadius: showRange.value ? overheadRangeKm.value : undefined,
-    });
-  const where = view.value;
-  // A sky-only view has no ground footprint: satellites are read around the
-  // view centre instead.
-  const satellites = !query && !globeView.value && !props.inlineSpatialCard &&
-    where?.center && liveLayers.value.some(({ id }) => id === 'satellites')
-    ? store.nearbyLayers(where.center.lat, where.center.lon, {
-        onlyLayers: ['satellites'], overheadRange: true,
-        footprint: where.groundFootprint === false ? null : where,
-        radiusKm: overheadRangeKm.value, breakdown: true, limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS,
-      })
-    : [];
-  return [...groups, ...satellites].map(group => ({
+  const groups = readViewGroups(store, {
+    query, globe: globeView.value, missionsOn: missions.enabled, live: liveLayers.value, nonItems: nonItemIds.value,
+    where: view.value, overheadRadius: showRange.value ? overheadRangeKm.value : undefined, satellitesApart: !props.inlineSpatialCard,
+  });
+  return groups.map(group => ({
     ...group,
     inView: !['overhead', 'closest'].includes(group.scope) && (query || ['view', 'nearest'].includes(group.scope)),
   }));
@@ -462,7 +434,7 @@ const tiles = computed(() => {
         const group = displayedByLayer.value.get(layer.id);
         if (!group && (INCIDENT_SCENES.has(layer.id) || layerKind(layer.id) !== 'items'))
           return { ...layer, count: null, state: stateText(layer) };
-        const known = usesLoadedCount(layer.id, layer.tone) ? null : counts.state.counts[layer.id];
+        const known = worldwideCountOf(counts, layer.id, layer.tone);
         const total = known?.count;
         const count = total ?? group?.count ?? null;
         return {
@@ -558,13 +530,13 @@ const layerCardsInOrder = computed(() => {
     const sentence = layerKind(tile.id) === 'items' && !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countState(fold.both ? { ...card, count: fold.count } : card)?.sentence);
     // Nothing in view but the nearest past it listed: the head counts those
     // rows (not 0), says none is in view, and the card opens on them.
-    const beyondOnly = !globeView.value && !count && !rows.length && beyond.length > 0 && !fold.overheadOnly && !fold.both && !tile.loading && !tile.readFailed && !summaries.value[tile.id]?.headline;
+    const beyondOnly = beyondOnlyHead({ globe: globeView.value, settled: !tile.loading && !tile.readFailed, count, rows: rows.length, beyond: beyond.length, fold, headline: summaries.value[tile.id]?.headline });
     return {
       ...tile,
       beyondOnly,
       headline: beyondOnly ? formatNumber(beyond.length) : sentence ? formatNumber(Number.isFinite(count) ? count : 0) : headline,
       stateWord: !sentence && !summaries.value[tile.id]?.headline && !fold.overheadOnly && tile.state == null && Boolean(countStatus(card)),
-      scopeText: layerKind(tile.id) === 'overlay' ? [OVERLAY_WHAT[tile.id] && t(OVERLAY_WHAT[tile.id]), overlayDetail(tile.id)].filter(Boolean).join('\n') : beyondOnly ? t('None in view') : sentence ? headline : scopeText,
+      scopeText: layerKind(tile.id) === 'overlay' ? [overlayWhat(tile.id), overlayDetail(tile.id)].filter(Boolean).join('\n') : beyondOnly ? t('None in view') : sentence ? headline : scopeText,
       rows,
       beyond,
       overhead: list?.overhead,
@@ -576,7 +548,7 @@ const layerCardsInOrder = computed(() => {
   });
 });
 // The layer last opened from its count tile leads the list.
-onBeforeUnmount(() => store.setLeadLayer(''));
+onBeforeUnmount(() => { store.leadLayer = ''; });
 // An Air Quality card with no station rows is a row in the weather card instead.
 const foldedCard = (card) => isFolded(card) && !card.rows.length && !card.beyond.length;
 const layerCards = computed(() => layerCardsInOrder.value.filter((card) => !foldedCard(card)));
@@ -726,7 +698,7 @@ const weatherNow = computed(() => {
     conditions: [t(look.value.label), Number.isFinite(now.apparentTemperatureC) ? t('feels {n}°', { n: formatNumber(roundOf(now.apparentTemperatureC)) }) : null].filter(Boolean).join(' · '),
     // With the Wind layer's own reading in view, the card's wind says it
     // is the current reading, so the two sources read apart.
-    facts: weatherFacts(now).map((fact) => (fact.label === t('Wind') && valueTiles.value.some(({ id }) => id === 'wind') ? { ...fact, label: t('Wind now') } : fact)),
+    facts: weatherFacts(now).map((fact) => (fact.field === 'wind' && valueTiles.value.some(({ id }) => id === 'wind') ? { ...fact, label: t('Wind now') } : fact)),
     stale: weatherAge.value,
     weatherCredit: now.source === 'open-meteo',
   };
@@ -734,31 +706,22 @@ const weatherNow = computed(() => {
 watch(() => props.inlineCamera ? weatherCard.value : null,
   (weather) => { store.inlineWeather = weather; }, { immediate: true, flush: 'post' });
 onBeforeUnmount(() => { store.inlineWeather = null; });
-// Count age sets the status and drains the line beneath the tile.
-const FRESH_LIVE_MS = 2 * 60_000;
-const FRESH_RECENT_MS = 15 * 60_000;
-const FRESH_SPAN_MS = 60 * 60_000;
-function countFreshness(ageMs) {
-  if (ageMs === null) return { freshness: '', freshnessPct: 0 };
-  return {
-    freshness: ageMs < FRESH_LIVE_MS ? 'live' : ageMs < FRESH_RECENT_MS ? 'recent' : 'stale',
-    freshnessPct: Math.round(Math.max(6, 100 - (ageMs / FRESH_SPAN_MS) * 100)),
-  };
-}
 // Shown in every no-selection state, at every zoom; never while a card is open.
 const countTiles = computed(() => {
   if (store.card) return [];
   const now = inspectorNow.value;
   const tiles = selectCountTiles(store.inspectorRows, {
     worldwide: counts.state.counts,
-    recent: (id, at) => lastLoadedCounts.recent(id, at),
+    // A layer registered local-only shows no count kept from before.
+    recent: (id, at) => (store.isLocalOnly?.(id) ? null : lastLoadedCounts.recent(id, at)),
     now,
     toneOf: (row) => presentLayerRow(row).tone,
     kindOf: layerKind,
+    settled: counts.state.settled || {},
   });
   return tiles.map(({ id, row, count, at, worldwide, on, pending }) => {
     const metadata = COUNT_TILE_LAYERS.find((layer) => layer.id === id);
-    if (pending) return { id, icon: metadata.icon, name: t(metadata.label), hint: '', count: '—', at: null, age: '', worldwide, pending };
+    if (count === null) return { id, icon: metadata.icon, name: t(metadata.label), hint: '', count: '—', at: null, age: '', worldwide, pending };
     return {
       id,
       icon: metadata?.icon ?? tileIcon(id),
@@ -768,7 +731,6 @@ const countTiles = computed(() => {
       countNoun: typeof row.stats?.countNoun === 'string' ? row.stats.countNoun : '',
       at,
       age: at === null ? '' : contextAgeShort(Math.max(0, now - at)),
-      ...countFreshness(at === null ? null : Math.max(0, now - at)),
       worldwide,
       on,
     };
@@ -776,8 +738,9 @@ const countTiles = computed(() => {
 });
 // A tile whose layer is on opens that layer's card below, moves it to the
 // top of the Layers list and folds every other card (the Radio and Cameras
-// lists too); focus moves to the card without scrolling the panel. Cameras
-// and Radio are lists with their own fold memory.
+// lists too); focus moves to the card, and the panel scrolls only as far as
+// it takes to bring the card into view. Cameras and Radio are lists with
+// their own fold memory.
 const LIST_CARDS = Object.freeze({ cctv: 'cctv', radio: 'radio' });
 const listCardOf = (id) => id === MISSIONS_LAYER && missions.enabled ? 'space-missions' : LIST_CARDS[id] ?? null;
 const cardMemoryId = (id) => listCardOf(id) ?? `layer:${id}`;
@@ -790,7 +753,7 @@ function tileOpens(tile) {
   return tile.id in LIST_CARDS || cardIds.value.has(tile.id);
 }
 function showLayerCard(id) {
-  store.setLeadLayer(id);
+  store.leadLayer = id;
   const ids = new Set([...layerCards.value.map((card) => card.id), ...Object.keys(LIST_CARDS), id]);
   if (missions.enabled) ids.add(MISSIONS_LAYER);
   for (const other of ids) listCardMemory(cardMemoryId(other)).open = other === id;
@@ -798,7 +761,9 @@ function showLayerCard(id) {
     const listId = listCardOf(id);
     const selector = listId ? `[data-list-card="${CSS.escape(listId)}"]` : `.view-context__blocks [data-layer="${CSS.escape(id)}"]`;
     const block = viewBox.value?.querySelector(selector);
-    (block?.querySelector('h4[tabindex]') ?? block)?.focus?.({ preventScroll: true });
+    const target = block?.querySelector('h4[tabindex]') ?? block;
+    target?.focus?.({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   });
 }
 const tilePage = ref(0);
@@ -827,55 +792,52 @@ const shownTiles = computed(() => {
   return countTiles.value.slice(page * COUNT_TILE_PAGE, (page + 1) * COUNT_TILE_PAGE);
 });
 // Turning pages keeps the grid at the tallest page seen, so the panel below
-// does not move; a change in how many pages there are measures afresh.
+// does not move; a change in how many pages there are or in the grid's width
+// measures afresh.
 const tileGrid = ref(null);
 const tileGridHeight = ref(0);
 watch(tilePages, () => {
   tileGridHeight.value = 0;
 });
-watch(
-  shownTiles,
-  () => {
-    const height = tileGrid.value?.offsetHeight ?? 0;
-    if (tilePages.value > 1 && height > tileGridHeight.value) tileGridHeight.value = height;
-  },
-  { flush: 'post' },
-);
-// A horizontal swipe on the tiles turns the page, as the dots do.
-let swipeFrom = null;
-// A swipe that ends on a tile is not also a click on it.
-let swiped = false;
+function measureTileGrid() {
+  const height = tileGrid.value?.offsetHeight ?? 0;
+  if (tilePages.value > 1 && height > tileGridHeight.value) tileGridHeight.value = height;
+}
+watch(shownTiles, measureTileGrid, { flush: 'post' });
+// Dropping the height removes the min-height in the next render, so the
+// measure after it sees the new layout bare.
+function remeasureTileGrid() {
+  tileGridHeight.value = 0;
+  void nextTick(measureTileGrid);
+}
+// A new width (the panel's clamp, docking, the one-column rule) rewraps the
+// tiles: measure afresh. Only width counts: the min-height changes height.
+let tileGridWidth = 0;
+const tileGridResize = typeof ResizeObserver === 'function'
+  ? new ResizeObserver(([entry]) => {
+    const width = Math.round(entry.contentRect.width);
+    // A folded grid (v-show) reads 0 wide: it keeps the height it had.
+    if (width === 0 || width === tileGridWidth) return;
+    const first = tileGridWidth === 0;
+    tileGridWidth = width;
+    // Its first width (also after starting folded) measures it; a new one measures afresh.
+    if (first) measureTileGrid();
+    else remeasureTileGrid();
+  })
+  : null;
+watch(tileGrid, (el, old) => {
+  if (old) tileGridResize?.unobserve(old);
+  if (el) tileGridResize?.observe(el);
+}, { flush: 'post' });
+onBeforeUnmount(() => tileGridResize?.disconnect());
 function turnTilePage(page) {
   const target = Math.max(0, Math.min(tilePages.value - 1, page));
   if (target === currentTilePage.value) return;
   pagingTiles = true;
   tilePage.value = target;
 }
-
-function tileSwipeCancel() {
-  swipeFrom = null;
-}
-function tileSwipeStart(event) {
-  swiped = false;
-  swipeFrom = tilePages.value > 1 ? { x: event.clientX, y: event.clientY } : null;
-}
-function tileSwipeEnd(event) {
-  const from = swipeFrom;
-  swipeFrom = null;
-  if (!from) return;
-  const dx = event.clientX - from.x;
-  if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(event.clientY - from.y)) return;
-  swiped = true;
-  const grid = tileGrid.value;
-  const direction = grid?.ownerDocument.defaultView?.getComputedStyle(grid)?.direction;
-  const rtl = (direction || grid?.closest('[dir]')?.dir) === 'rtl';
-  turnTilePage(currentTilePage.value + (dx < 0 ? 1 : -1) * (rtl ? -1 : 1));
-}
-// A keyboard or assistive click has detail 0 and always activates its tile.
-function openTile(tile, event) {
-  const fromSwipe = swiped && event.detail !== 0;
-  swiped = false;
-  if (!fromSwipe && tileOpens(tile)) showLayerCard(tile.id);
+function openTile(tile) {
+  if (tileOpens(tile)) showLayerCard(tile.id);
 }
 const hasLoadedCounts = computed(() => countTiles.value.some((tile) => !tile.worldwide && !tile.pending));
 const countsTitle = computed(() => hasLoadedCounts.value ? t('Layer counts') : t('Worldwide, last known'));
@@ -898,6 +860,7 @@ const emptyFacts = computed(() => {
   const failure = weatherFailed.value ? t('No weather reading here.') : '';
   facts.push({
     label: t('Weather'),
+    section: 'weather',
     value: Number.isFinite(now?.temperatureC)
       ? t('{n} °C', { n: formatNumber(Math.round(now.temperatureC)) })
       : failure || '…',
@@ -924,7 +887,7 @@ function openDataLayers() {
 const suggestions = computed(() => {
   if (!SUGGESTED_LAYERS_SHOWN || !finder.controlsMounted) return [];
   const rows = store.inspectorRows;
-  const current = settledView.value;
+  const current = store.settledView;
   const grounded = Boolean(!anyOn.value && !contextNeedle.value && store.scopeTier &&
     current?.center && current.groundFootprint !== false);
   const ids = suggestLayers(rows, {
@@ -974,8 +937,8 @@ function openSuggested() {
         </UiButton>
       </div>
       <div v-show="!countsFolded" id="view-context-counts">
-      <div ref="tileGrid" class="view-context__tiles view-context__tiles--counts" :style="tilePages > 1 && tileGridHeight ? { minHeight: `${tileGridHeight}px` } : undefined" @pointerdown="tileSwipeStart" @pointerup="tileSwipeEnd" @pointercancel="tileSwipeCancel">
-        <component :is="tileOpens(tile) ? 'button' : 'div'" v-for="tile in shownTiles" :key="tile.id" class="view-context__tile" :class="{ 'view-context__tile--pending': tile.pending, 'view-context__tile--on': tile.on }" :data-count-layer="tile.id" :type="tileOpens(tile) ? 'button' : undefined" @click="openTile(tile, $event)" :title="[tile.name, tile.hint, tile.age && t('Last known {age}', { age: tile.age })].filter(Boolean).join(' · ') || undefined">
+      <div ref="tileGrid" class="view-context__tiles view-context__tiles--counts" :style="tilePages > 1 && tileGridHeight ? { minHeight: `${tileGridHeight}px` } : undefined">
+        <component :is="tileOpens(tile) ? 'button' : 'div'" v-for="tile in shownTiles" :key="tile.id" class="view-context__tile" :class="{ 'view-context__tile--pending': tile.pending, 'view-context__tile--on': tile.on }" :data-count-layer="tile.id" :type="tileOpens(tile) ? 'button' : undefined" @click="openTile(tile)" :title="[tile.name, tile.hint, tile.age && t('Last known {age}', { age: tile.age })].filter(Boolean).join(' · ') || undefined">
           <span class="view-context__tile-name">
             <UiIcon :name="tile.icon" :size="null" />
             <span class="view-context__tile-label">{{ tile.name }}</span>
@@ -983,7 +946,6 @@ function openSuggested() {
           <span class="view-context__tile-on" :data-on="String(Boolean(tile.on))">{{ tile.on ? t('On') : t('Off') }}</span>
           <strong>{{ tile.count }}</strong>
           <small v-if="hasLoadedCounts || tile.age" class="view-context__tile-age">{{ [tile.countNoun, hasLoadedCounts && (tile.worldwide ? t('Worldwide') : scopeLabel('loaded')), tile.age].filter(Boolean).join(' · ') }}</small>
-          <span v-if="tile.freshness" class="view-context__fresh-line" :data-freshness="tile.on ? tile.freshness : 'off'" :style="{ width: `${tile.freshnessPct}%` }" aria-hidden="true"></span>
         </component>
         <!-- A short last page keeps the grid's height: blanks take the empty places. -->
         <div v-for="n in (tilePages > 1 ? COUNT_TILE_PAGE - shownTiles.length : 0)" :key="`blank-${n}`" class="view-context__tile view-context__tile--blank" aria-hidden="true"></div>
@@ -1000,7 +962,7 @@ function openSuggested() {
     <template v-if="!anyOn">
       <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
       <div class="view-context__tiles view-context__tiles--facts">
-        <div v-for="fact in emptyFacts" :key="fact.label" class="view-context__tile" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
+        <div v-for="fact in emptyFacts" :key="fact.label" class="view-context__tile" :data-context-section="fact.section || undefined" :title="fact.title || undefined" :aria-busy="fact.busy || undefined">
           <span class="view-context__tile-name">{{ fact.label }}</span>
           <strong :class="{ 'view-context__tile-status': fact.failure }">{{ fact.value }}</strong>
           <small v-if="fact.age" class="view-context__tile-age">{{ fact.age }}</small>
@@ -1025,12 +987,13 @@ function openSuggested() {
       <ContextRadius v-if="showRange" :label="t('Overhead range')" overhead />
 
       <h4 v-if="layerCards.length || readingTiles.length || overlayTiles.some((tile) => !isFolded(tile)) || listsOn || imageryInInspect" class="view-context__label">{{ t('Layers') }}</h4>
-      <!-- Recent Imagery's readout, moved here from its list body: passes
-           first, then the compare modes; the rest folds. -->
-      <section v-if="imageryInInspect" ref="imageryHost" class="view-context__imagery" :class="{ 'is-open': imageryMore }" :aria-label="t('Recent imagery')">
+      <!-- Recent Imagery's readout, which ContextView puts here from its
+           list body: passes first, then the compare modes; the rest folds. -->
+      <section v-if="imageryInInspect" class="view-context__imagery" data-context-section="recent-imagery" :class="{ 'is-open': imageryMore }" :aria-label="t('Recent imagery')">
         <UiButton class="view-context__imagery-more context-fold-button" :aria-expanded="String(imageryMore)" @click="imageryMore = !imageryMore">
           {{ t('Opacity, details') }}<UiIcon name="chevron_right" :size="null" />
         </UiButton>
+        <slot name="imagery" />
       </section>
       <!-- Search status stays visible when search narrows the cards. The
            cards' box is the focus target when a row goes. -->
@@ -1056,7 +1019,7 @@ function openSuggested() {
           :tone-text="card.toneText"
           :headline="card.headline"
           :state-word="card.stateWord"
-          :scope="card.scope === 'total' && !summaries[card.id] && card.bar && card.scopeText === scopeLabel('total') ? '' : card.scopeText"
+          :scope="card.scopeText"
           :bar="summaries[card.id] ? null : card.bar"
           :rows="card.rows"
           :beyond="card.beyond"
@@ -1093,9 +1056,9 @@ function openSuggested() {
           </template>
           <p v-if="card.sampleFailed" class="view-context__problem" role="status">{{ scopeLabel('loaded') }} · {{ inspectorFeedLabel('unavailable') }}</p>
           <p v-if="card.id === 'traffic' && Number.isFinite(card.count) && !countStatus(card)" class="view-context__count-unit">{{ t('Road segments') }}</p>
-          <LayerFilters v-if="card.id === 'local-firms'" layer-id="local-firms" />
-          <template v-if="card.id === 'local-firms'" #after="{ from, to, countRows }">
-            <FilteredOut v-if="!contextNeedle" @keyboard-selection="emit('keyboardSelection', $event)" :from="from" :to="to" :count-rows="countRows" layer-id="local-firms" :lat="view?.center?.lat ?? null" :lon="view?.center?.lon ?? null" />
+          <LayerFilters v-if="filtersInCard(store.layerModule(card.id))" :layer-id="card.id" />
+          <template v-if="filtersInCard(store.layerModule(card.id))" #after="{ from, to, countRows }">
+            <FilteredOut v-if="!contextNeedle" @keyboard-selection="emit('keyboardSelection', $event)" :from="from" :to="to" :count-rows="countRows" :layer-id="card.id" :lat="view?.center?.lat ?? null" :lon="view?.center?.lon ?? null" />
           </template>
         </LayerCard>
         </template>

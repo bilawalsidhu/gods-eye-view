@@ -940,6 +940,7 @@ export function createStreetLevelLayer({
     const resolved = resolveFilter(filter, streetLevelTime());
     for (const entry of state.providers.values())
       entry.instance.setFilter(resolved);
+    parts.cityMarkers.resetProbes();
     notify();
   }
 
@@ -981,6 +982,7 @@ export function createStreetLevelLayer({
         requiresKeyId: entry.def.requiresKeyId || null,
         loading: stats.loading === true,
         count: stats.count || 0,
+        loadedAt: Number.isFinite(stats.loadedAt) ? stats.loadedAt : null,
         tooHigh: stats.tooHigh === true,
         ...(includeRecordRevision && { drawnVersion: stats.drawnVersion ?? 0 }),
         hint: hintFor(entry, stats),
@@ -1198,12 +1200,14 @@ export function createStreetLevelLayer({
             )
           : coverage.hint;
       }
-      // From orbit no line draws; the marked cities are what it shows.
       return {
         source: layer.source,
-        count: coverage.count || shownCities || 0,
+        // From orbit no line draws; the marked cities are what it shows.
+        count: shownCities ?? (coverage.count || 0),
         // What the count is of while it counts the marked cities.
-        countNoun: !coverage.count && shownCities ? t('Cities') : null,
+        countNoun: shownCities ? t('Cities') : null,
+        // When a coverage read last finished, empty reads included.
+        loadedAt: coverage.loadedAt,
         recordsRevision: [
           shownCities ?? 0,
           parts.cityMarkers.revision(),
@@ -1448,9 +1452,9 @@ export function createStreetLevelLayer({
     },
     /** Inspector can list the visible portion of drawn coverage as well as photos. */
     getViewRecords(maxCount, area) {
-      // From orbit no line draws: the marked cities stand in, all of them,
-      // so Context lists those in view and the nearest beyond it.
-      const cities = layer.getCities();
+      // From orbit no line draws: on the coverage read the marked cities stand
+      // in, all of them, so Context lists those in view and the nearest beyond.
+      const cities = area ? layer.getCities() : null;
       if (cities) return cities.slice(0, maxCount);
       return area?.rect
         ? layer
@@ -1625,17 +1629,7 @@ export function createStreetLevelLayer({
       return rowControlsPresenter?.() ?? null;
     },
 
-    /** The marked cities while their dots show. */
-    getCities() {
-      return state.enabled ? parts.cityMarkers.cities() : null;
-    },
-    isCity(id) {
-      return state.enabled && parts.cityMarkers.cityOf(id) !== null;
-    },
-    /** Fly into a marked city by its row id; whether it was one. */
-    flyToCity(id) {
-      return state.enabled ? parts.cityMarkers.handlePick(id) : false;
-    },
+    ...parts.cityMarkers.layerMethods(() => state.enabled),
 
     stopPlayback() {
       if (state.street.open) parts.viewerHost.stopPlayback();

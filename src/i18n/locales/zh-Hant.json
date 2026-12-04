@@ -3008,7 +3008,7 @@
   "Show the Nepal context callout without a border or country fill": "顯示尼泊爾背景標註，不繪製邊界和國家填充",
   "Show the complete infrared image; 0% filter strength": "顯示完整紅外圖像；濾鏡強度 0%",
   "Show the globe without a visual filter.": "顯示不帶視覺濾鏡的地球。",
-  "Show the street-level view full screen (Esc shrinks it)": "全屏顯示街景視圖（按 Esc 縮小）",
+  "Enlarge the street-level view (Esc shrinks it)": "放大街景視圖（按 Esc 縮小）",
   "Show the two-line element set": "顯示兩行軌道根數",
   "Show this scene on the Stories page": "在 Stories 頁面顯示此場景",
   "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上顯示自己的 GeoJSON、KML、KMZ 或 GPX 文件（也可直接拖放到地球上）。文件內容僅保留在本設備上；疊加層可能出現在隨語音分享的地圖截圖中。",
@@ -4525,6 +4525,7 @@
     "other": "{n} 次發射"
   },
   "{n} m": "{n} m",
+  "{n} m ({quality})": "{n} m（{quality}）",
   "{n} military aircraft": {
     "other": "{n} 架軍用飛機"
   },

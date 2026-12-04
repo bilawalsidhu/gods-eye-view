@@ -1,6 +1,6 @@
 import { formatNumber, t } from '../i18n/index.js';
 import { contextAgeText, frpNumber, utcStamp } from './contextTime.js';
-import { factValue } from './stores/entityCard.js';
+import { cardFactText, factLabel, factValue } from './stores/entityCard.js';
 
 const joined = (...parts) => parts.filter(Boolean).join(' · ');
 const fact = (card, field) => card.facts?.find((item) => item.field === field);
@@ -9,15 +9,56 @@ const keptNumber = (card, field) => number(fact(card, field)?.words?.values?.n);
 const ago = (ms) =>
   ms === null ? '' : contextAgeText(Math.max(0, Date.now() - ms));
 
-function quakeSummary(card, record) {
-  const magnitude = record
-    ? number(record.magnitude)
-    : keptNumber(card, 'magnitude');
-  const depth = record ? number(record.depthKm) : keptNumber(card, 'depthKm');
-  const at = number(record ? record.timeMs : card.observedAtMs);
-  if (!record && magnitude === null && depth === null && at === null)
+/** A hazard card's own values: the live record's, else the facts kept on its card; null without either. */
+export function hazardFacts(module, card) {
+  if (card?.layerId !== 'earthquakes' && card?.layerId !== 'local-firms')
     return null;
-  const shown = record?.presentation ?? {};
+  const record = module?.getContextRecord?.(card.identity?.id) ?? null;
+  const presentation = record?.presentation ?? {};
+  if (card.layerId === 'earthquakes') {
+    const values = {
+      kind: 'quake',
+      record,
+      presentation,
+      magnitude: record
+        ? number(record.magnitude)
+        : keptNumber(card, 'magnitude'),
+      depthKm: record ? number(record.depthKm) : keptNumber(card, 'depthKm'),
+      timeMs: number(record ? record.timeMs : card.observedAtMs),
+    };
+    return record ||
+      values.magnitude !== null ||
+      values.depthKm !== null ||
+      values.timeMs !== null
+      ? values
+      : null;
+  }
+  const values = {
+    kind: 'fire',
+    record,
+    presentation,
+    frpMw: record ? number(record.frp) : keptNumber(card, 'frp'),
+    confidence: number(presentation.numericConfidence),
+    confidenceWord:
+      presentation.confidenceWord || cardFactText(card, 'confidence') || '',
+    satellite: record ? record.satellite : cardFactText(card, 'satellite'),
+    sensor: record ? record.sensor : cardFactText(card, 'sensor'),
+    detectedAtMs: number(record ? record.acqTime : card.observedAtMs),
+  };
+  return record ||
+    values.frpMw !== null ||
+    values.confidence !== null ||
+    values.confidenceWord ||
+    values.satellite ||
+    values.sensor ||
+    values.detectedAtMs !== null
+    ? values
+    : null;
+}
+
+function quakeSummary(card, facts) {
+  const { magnitude, depthKm: depth, timeMs: at } = facts;
+  const shown = facts.presentation;
   const severity =
     shown.severity && t(shown.severity, { context: 'earthquake' });
   const band = shown.depthBand && t(shown.depthBand, { context: 'earthquake' });
@@ -58,36 +99,29 @@ function quakeSummary(card, record) {
       magnitude !== null && {
         label: t('Magnitude'),
         value: joined(t('M {n}', { n: mag }), severity),
+        fields: ['magnitude'],
       },
-      depth !== null && { label: t('Depth'), value: joined(km, band) },
+      depth !== null && {
+        label: t('Depth'),
+        value: joined(km, band),
+        fields: ['depthKm'],
+      },
       link && { label: t('Source'), value: link.text, link },
     ].filter(Boolean),
   };
 }
 
-function fireSummary(card, record, module) {
-  const shown = record?.presentation ?? {};
-  const power = record ? number(record.frp) : keptNumber(card, 'frp');
+function fireSummary(card, facts, module) {
+  const { record, presentation: shown, frpMw: power } = facts;
   const value = power === null ? '—' : frpNumber(power);
-  const numeric =
-    shown.numericConfidence === undefined && record?.sensor === 'MODIS'
-      ? record.confidence
-      : shown.numericConfidence;
-  const confidence = Number.isFinite(numeric)
-    ? Math.round(numeric * 100)
-    : null;
+  const confidence =
+    facts.confidence === null ? null : Math.round(facts.confidence * 100);
   const confidenceText = joined(
     confidence === null ? '' : `${formatNumber(confidence)} %`,
-    shown.confidenceWord || factValue(fact(card, 'confidence')),
+    facts.confidenceWord,
   );
-  const satellite = record
-    ? record.satellite
-    : factValue(fact(card, 'satellite'));
-  const sensor = record ? record.sensor : factValue(fact(card, 'sensor'));
+  const { satellite, sensor, detectedAtMs: at } = facts;
   const source = joined(satellite, sensor !== satellite && sensor);
-  const at = number(record ? record.acqTime : card.observedAtMs);
-  if (!record && power === null && !confidenceText && !source && at === null)
-    return null;
   const slider = record && module?.getRowControls?.()?.slider;
   const mw = t('{n} MW', { n: value });
   return {
@@ -111,11 +145,35 @@ function fireSummary(card, record, module) {
         }
       : null,
     rows: [
-      confidenceText && { label: t('Confidence'), value: confidenceText },
-      source && { label: t('Satellite'), value: source },
+      confidenceText && {
+        label: t('Confidence'),
+        value: confidenceText,
+        fields: ['confidence'],
+      },
+      source && {
+        label: t('Satellite'),
+        value: source,
+        fields: ['satellite', 'sensor'],
+      },
       at !== null && { label: t('Detected'), value: utcStamp(at) },
     ].filter(Boolean),
   };
+}
+
+/**
+ * What a summary row is found by under a search: its own label and value,
+ * and the label and both value forms of each card fact it stands for
+ * (Sensor; 5.4 beside M 5,4).
+ */
+export function hazardRowSearchFields(row, card) {
+  return [
+    row.label,
+    row.value,
+    ...(row.fields ?? []).flatMap((field) => {
+      const fact = card?.facts?.find((item) => item.field === field);
+      return fact ? [factLabel(fact), factValue(fact), fact.value] : [];
+    }),
+  ];
 }
 
 /** Live hazard reading or the last facts retained on its card. */
@@ -128,8 +186,9 @@ export function hazardSummary(store, card) {
   void store.layerRevision;
   void store.tick;
   const module = store.layerModule(card.layerId);
-  const record = module?.getContextRecord?.(card.identity?.id);
-  return card.layerId === 'earthquakes'
-    ? quakeSummary(card, record)
-    : fireSummary(card, record, module);
+  const facts = hazardFacts(module, card);
+  if (!facts) return null;
+  return facts.kind === 'quake'
+    ? quakeSummary(card, facts)
+    : fireSummary(card, facts, module);
 }

@@ -1,6 +1,8 @@
-import { formatDate, formatNumber, t } from '../i18n/index.js';
+import { formatDate, formatNumber, t, translateKnown } from '../i18n/index.js';
 import { flagEmoji } from '../data/aircraftCountry.js';
-import { compassName } from './spotConditions.js';
+import { compassName } from '../data/compass.js';
+import { roundHeadingDegrees } from '../data/headingDegrees.js';
+import { cardFactText } from './stores/entityCard.js';
 
 const OBJECT_TYPES = {
   PAY: () => t('Payload'),
@@ -144,10 +146,89 @@ export function missionCardFacts(mission) {
   ];
 }
 
+/** A layer whose filters live in its card (FIRMS): they show under its list. */
+export const filtersInCard = (module) =>
+  Boolean(module?.getRowControls?.()?.filtersInCard);
+
+/**
+ * A card's filters from its row controls. `thresholdActive`: the slider is
+ * past its minimum; `optionActive`: an option past the first (the
+ * unfiltered one, as FIRMS's "All") is chosen.
+ */
 export function cardFilter(controls) {
   const slider = controls?.slider;
   const segmented = controls?.segmented;
   const active = segmented?.options?.find((option) => option.active);
   const thresholdActive = Boolean(slider && slider.value > slider.min);
-  return { slider, segmented, active, thresholdActive };
+  const optionActive = Boolean(active && active !== segmented.options[0]);
+  return { slider, segmented, active, thresholdActive, optionActive };
 }
+
+const AIRSPACE_LINE = ['type', 'agency'];
+
+/**
+ * Airspace: its type and agency under the title, as its map label reads, and
+ * those fields; null for any other card. (Its not-for-planning note comes
+ * with the card as `usageNote`.)
+ */
+export function airspaceCardFields(card) {
+  if (card?.layerId !== 'drone-airspace') return null;
+  return {
+    subtitle: AIRSPACE_LINE.map((field) => cardFactText(card, field))
+      .filter(Boolean)
+      .join(' · '),
+    fields: AIRSPACE_LINE,
+  };
+}
+
+/** A Street Level photo as its card reads it (provider, date, heading, image type); null without a record. */
+export function streetPhotoFields(record) {
+  if (!record) return null;
+  const at = record.capturedAt;
+  const captured = Number.isFinite(at)
+    ? formatDate(at, {
+        year: 'numeric',
+        month: 'short',
+        ...(record.capturedAtPrecision === 'month' ? {} : { day: 'numeric' }),
+        timeZone: 'UTC',
+      })
+    : '';
+  const added = record.capturedAtSource === 'added';
+  const dateLabel = added ? t('Added') : t('Captured');
+  return {
+    providerId: record.providerId || '',
+    provider: record.provider ? translateKnown(record.provider) : '',
+    captured,
+    dateLabel,
+    sourceDate:
+      captured && added
+        ? t('{state}: {time}', { state: dateLabel, time: captured })
+        : captured,
+    heading: Number.isFinite(record.headingDeg)
+      ? `${formatNumber(roundHeadingDegrees(record.headingDeg))}° ${t(compassName(record.headingDeg))}`
+      : '',
+    type: record.pano ? t('360° panorama') : t('Flat photo'),
+  };
+}
+
+/** The facts a Street Level photo's card lists. */
+export function streetPhotoFacts(found) {
+  if (!found) return [];
+  return [
+    { label: t('Provider'), value: found.provider },
+    { label: found.dateLabel, value: found.captured },
+    { label: t('Heading'), value: found.heading },
+    { label: t('Image type'), value: found.type },
+  ].filter((fact) => fact.value);
+}
+
+/** The record fields those facts are read from. */
+export const STREET_PHOTO_FIELDS = [
+  'providerId',
+  'provider',
+  'capturedAt',
+  'capturedAtSource',
+  'capturedAtPrecision',
+  'headingDeg',
+  'pano',
+];

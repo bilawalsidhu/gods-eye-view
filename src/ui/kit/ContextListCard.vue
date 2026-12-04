@@ -293,13 +293,19 @@ const detailShown = computed(
     Boolean(selectedItem.value) ||
     (props.allowUnlisted && props.selected !== null),
 );
-defineExpose({
-  visiblePageRows: computed(() =>
-    !detailShown.value && rowsOpen.value && presentationState.value === 'ready'
-      ? rows.value
-      : [],
-  ),
-});
+// The page's rows as shown: none behind a detail, a closed list or a state.
+const pageRows = computed(() =>
+  !detailShown.value && rowsOpen.value && presentationState.value === 'ready'
+    ? rows.value
+    : [],
+);
+// Folded or not and the page shown, for a caller that reports what the card shows.
+const shownPage = computed(() => ({
+  folded: !rowsOpen.value,
+  page: pageView.value.page,
+  pages: pageView.value.pages,
+}));
+defineExpose({ visiblePageRows: pageRows, shownPage });
 const detailMounted = computed(
   () => detailShown.value || props.heldKey !== null,
 );
@@ -566,11 +572,7 @@ onBeforeUnmount(() => {
       <slot name="detail" :item="selectedItem" :close="back" />
     </div>
     <template v-if="!detailShown">
-      <slot
-        v-if="rowsOpen"
-        name="filter"
-        :page-items="presentationState === 'ready' ? rows : []"
-      />
+      <slot v-if="rowsOpen" name="filter" :page-items="pageRows" />
       <p
         v-if="presentationState === 'loading'"
         class="context-list-card__state"
@@ -611,7 +613,7 @@ onBeforeUnmount(() => {
         </template>
         <div v-if="rowsOpen" class="nearby-lists__layer">
           <ul>
-            <li v-for="(item, index) in rows" :key="itemKey(item)">
+            <li v-for="(item, index) in pageRows" :key="itemKey(item)">
               <div
                 v-if="!rowButton"
                 class="context-list-card__row"

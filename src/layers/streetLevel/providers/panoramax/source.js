@@ -111,12 +111,11 @@ export function createPanoramaxSource({
   /** Busy answers in a row with no readable Retry-After (the backoff grows). */
   let busyStreak = 0;
   let searchRetryAt = 0;
-  let searchBusyStatus = 0;
   function searchRefusal(now = Date.now()) {
     const remaining = searchRetryAt - now;
     if (remaining > 0)
       return new PanoramaxSourceError(msg('Panoramax is busy'), {
-        status: searchBusyStatus,
+        status: 429,
         retryAfterSec: Math.ceil(remaining / 1000),
       });
     return null;
@@ -156,10 +155,7 @@ export function createPanoramaxSource({
         if (isSearch) {
           const now = Date.now();
           const retryAt = now + wait * 1000;
-          if (retryAt > searchRetryAt) {
-            searchRetryAt = retryAt;
-            searchBusyStatus = response.status;
-          }
+          if (retryAt > searchRetryAt) searchRetryAt = retryAt;
           throw searchRefusal(now);
         }
         throw new PanoramaxSourceError(msg('Panoramax is busy'), {

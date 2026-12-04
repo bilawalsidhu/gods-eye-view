@@ -97,9 +97,10 @@ export function createAlprTileSource({
      * @param {{south:number, west:number, north:number, east:number}} box View box.
      * @param {AbortSignal} [signal] Cancellation.
      * @returns {Promise<{records: Array<object>, stale: boolean, saturated: boolean,
-     *   noCoverage?: boolean, zoomIn?: boolean, coverage?: object, zoom?: number,
-     *   retryAfterSec?: number}>}
-     *   Records inside the fetched tiles; `coverage` is those tiles' bounds.
+     *   partial?: boolean, noCoverage?: boolean, zoomIn?: boolean, coverage?: object,
+     *   zoom?: number, retryAfterSec?: number}>}
+     *   Records inside the fetched tiles; `coverage` is those tiles' bounds;
+     *   `partial`: a tile was refused or failed.
      */
     async fetch(box, signal) {
       if (
@@ -172,6 +173,7 @@ export function createAlprTileSource({
         records: list,
         stale: false,
         saturated: partial || truncated,
+        partial,
         noCoverage: !covered,
         // A partial or truncated read does not cover its tiles; reuse only the box.
         coverage: partial || truncated ? { ...box } : coverage,

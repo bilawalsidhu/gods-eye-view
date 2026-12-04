@@ -101,8 +101,10 @@ async function handleTile(req, res, allow) {
 
 /**
  * GET /api/mapillary/overview — world coverage as `{configured, zoom,
- * cellDeg, cells: [[lon, lat, count]]}`; `{configured: false, cells: []}`
- * without a token.
+ * cellDeg, cells: [[lon, lat, count, pointLon, pointLat]], partial}`: each
+ * cell's mean point, its count and one real point of the cell; `partial`
+ * while some tiles were not read. `{configured: false, cells: []}` without a
+ * token.
  */
 export async function handleOverview(
   req,
@@ -142,9 +144,10 @@ export async function handleOverview(
 }
 
 /**
- * Vite plugin: Mapillary coverage tiles with the token added server-side, and
- * a status route. Both refuse cross-site requests so another page cannot
- * spend the token.
+ * Vite plugin: Mapillary coverage tiles with the token added server-side, a
+ * status route, and the world coverage overview (12 asks a minute per
+ * client). All refuse cross-site requests so another page cannot spend the
+ * token.
  */
 export function mapillaryProxy() {
   const install = (middlewares) => {

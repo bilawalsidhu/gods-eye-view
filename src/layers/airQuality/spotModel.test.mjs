@@ -7,6 +7,8 @@ import { interpretHourly } from './interpretation.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { onAqiPeriods } from '../../testSupport/airQualityViewer.mjs';
+import { fieldReading } from '../../ui/fieldReading.js';
+import { presentLayerRow } from '../../ui/layerRowState.js';
 
 const NOW = 1_700_000_000_000;
 const CAPE_TOWN = { lat: -33.92, lon: 18.42, name: 'Cape Town' };
@@ -71,19 +73,29 @@ const pm25 = (place, value) => ({
   color: '#8cb4ce',
 });
 
-/** A layer whose one network answers `snapshot(request)`, with `modelSource`. */
+/**
+ * A layer whose one network answers `snapshot(request)`, with `modelSource`;
+ * `coverage()` is the source's coverage, `view.rect` the camera's view and
+ * `handlers` the camera's event handlers.
+ */
 function layerWith({
   snapshot,
   modelSource,
   network = definition(),
   clock,
   registerCredit,
+  coverage = () => null,
 }) {
   const viewer = { canvas: { clientWidth: 800, clientHeight: 600 } };
+  const view = { rect: { west: 10, south: -40, east: 35, north: -20 } };
+  const handlers = new Map();
   bindFakeDraw(viewer, {
     camera: {
-      on: () => () => {},
-      viewRectangle: () => ({ west: 10, south: -40, east: 35, north: -20 }),
+      on: (event, fn) => {
+        handlers.set(event, fn);
+        return () => handlers.delete(event);
+      },
+      viewRectangle: () => view.rect,
     },
     query: {
       pickEllipsoid: () => fromDegrees(CAPE_TOWN.lon, CAPE_TOWN.lat),
@@ -94,7 +106,7 @@ function layerWith({
   const layer = createAirQualityLayer({
     source: {
       definitions: [network],
-      getCoverage: () => null,
+      getCoverage: () => coverage(),
       getSnapshot: snapshot,
     },
     modelSource,
@@ -103,7 +115,7 @@ function layerWith({
     overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
   });
   layer.init(viewer, { panel: { invalidate: () => invalidations.push(1) } });
-  return { layer, invalidations };
+  return { layer, invalidations, view, handlers };
 }
 
 const stations = (rows) => async (request) =>
@@ -266,6 +278,32 @@ test('getValueAt with no key still reads the model when it answers', async (t) =
   layer.destroy();
 });
 
+test('after a view change, a network still without its key lets the model answer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { source, urls } = modelWith();
+  const { layer } = layerWith({
+    snapshot: noKey,
+    modelSource: source,
+    network: definition({ requiresKeyId: 'openaq' }),
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  // The new view keeps the "no key" answer without asking the network again.
+  layer.setParams({ view: 'PM2.5' });
+  await flush();
+  layer.setParams({ view: 'aqi' });
+  await flush();
+  layer.getValueAt(PARIS.lat, PARIS.lon);
+  await flush();
+  assert.equal(
+    layer.getValueAt(PARIS.lat, PARIS.lon)?.value,
+    'US AQI 61 · Moderate',
+  );
+  assert.equal(urls.length, 1);
+  layer.destroy();
+});
+
 test('getValueAt says no station is near when stations answered and the model failed', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const { source } = modelWith(() => new Response('', { status: 502 }));
@@ -365,4 +403,204 @@ test("the spot model waits only the route's Retry-After after a refusal", async 
   t.mock.timers.setTime(NOW + 11_000 + 601_000);
   assert.equal(source.readAt(1, 1).status, 'pending');
   assert.equal(urls.length, 3);
+});
+
+test('while the stations load, a point beside a station does not ask the model', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { source, urls } = modelWith();
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const rows = stations([pm25(CAPE_TOWN, 12)]);
+  const { layer } = layerWith({
+    snapshot: async (request) => {
+      await gate;
+      return rows(request);
+    },
+    modelSource: source,
+  });
+  layer.enable();
+  const loading = layer.update();
+  await flush();
+  // 3 km from the Cape Town station, while the stations are still loading.
+  const whileLoading = layer.getValueAt(-33.9, 18.4);
+  await flush();
+  release();
+  await loading;
+  await flush();
+  const loaded = layer.getValueAt(-33.9, 18.4);
+  assert.equal(urls.length, 0, 'the model was asked while stations loaded');
+  assert.equal(whileLoading?.model, undefined);
+  assert.match(loaded?.detail ?? '', /Cape Town/);
+  layer.destroy();
+});
+
+test('a partial station answer with a next pass keeps the model waiting', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { source, urls } = modelWith();
+  let coverage = { partial: true, retryAt: NOW + 8000 };
+  const { layer } = layerWith({
+    snapshot: stations([pm25(CAPE_TOWN, 12)]),
+    modelSource: source,
+    network: definition({ viewDriven: true }),
+    coverage: () => coverage,
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  assert.deepEqual(layer.getValueAt(PARIS.lat, PARIS.lon), {
+    value: null,
+    pending: true,
+  });
+  await flush();
+  assert.equal(urls.length, 0, 'the model waits for the next pass');
+  coverage = { partial: false };
+  await layer.update();
+  await flush();
+  layer.getValueAt(PARIS.lat, PARIS.lon);
+  await flush();
+  assert.equal(urls.length, 1);
+  assert.equal(
+    layer.getValueAt(PARIS.lat, PARIS.lon)?.value,
+    'US AQI 61 · Moderate',
+  );
+  layer.destroy();
+});
+
+test("after a move to another city the model waits for that city's stations", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { source, urls } = modelWith();
+  const rows = stations([pm25(CAPE_TOWN, 12)]);
+  let gate = null;
+  const { layer, view, handlers } = layerWith({
+    snapshot: async (request) => {
+      if (gate) await gate;
+      return rows(request);
+    },
+    modelSource: source,
+    network: definition({ viewDriven: true }),
+  });
+  layer.enable();
+  await layer.update();
+  await flush();
+  // The second snapshot, for Paris, is held.
+  gate = new Promise(() => {});
+  view.rect = { west: 0, south: 46, east: 5, north: 51 };
+  handlers.get('moveEnd')?.();
+  await flush();
+  assert.deepEqual(layer.getValueAt(PARIS.lat, PARIS.lon), {
+    value: null,
+    pending: true,
+  });
+  await flush();
+  assert.equal(urls.length, 0, 'the model waits for the new area');
+  layer.destroy();
+});
+
+test("a re-enable after a move while off waits for the new area's stations before asking the model", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { source, urls } = modelWith();
+  const rows = stations([pm25(CAPE_TOWN, 12)]);
+  let gate = null;
+  const { layer, view, handlers } = layerWith({
+    snapshot: async (request) => {
+      if (gate) await gate;
+      return rows(request);
+    },
+    modelSource: source,
+    network: definition({ viewDriven: true }),
+  });
+  t.after(() => layer.destroy());
+  layer.enable();
+  await layer.update();
+  await flush();
+  layer.disable();
+  view.rect = { west: 0, south: 46, east: 5, north: 51 };
+  handlers.get('moveEnd')?.();
+  await flush();
+  gate = new Promise(() => {});
+  layer.enable();
+  void layer.update();
+  await flush();
+  layer.getValueAt(PARIS.lat, PARIS.lon);
+  await flush();
+  assert.equal(urls.length, 0, 'the model was asked while the new area loads');
+});
+
+test('back to live from a past hour waits for the current stations before asking the model', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  let live = false;
+  let listener = null;
+  const clock = {
+    ...createWorldClock(),
+    follows: () => true,
+    isLive: () => live,
+    timeFor: () => () => (live ? NOW : NOW - 86400_000),
+    wallNow: () => NOW,
+    subscribe: (fn) => {
+      listener = fn;
+      return () => {};
+    },
+  };
+  const { source, urls } = modelWith();
+  const rows = stations([pm25(CAPE_TOWN, 12)]);
+  let gate = null;
+  const { layer } = layerWith({
+    snapshot: async (request) => {
+      if (gate) await gate;
+      return rows(request);
+    },
+    modelSource: source,
+    clock,
+    network: definition({ viewDriven: true }),
+  });
+  t.after(() => layer.destroy());
+  layer.enable();
+  await layer.update();
+  await flush();
+  assert.equal(urls.length, 0);
+  gate = new Promise(() => {});
+  live = true;
+  listener?.();
+  await flush();
+  layer.getValueAt(PARIS.lat, PARIS.lon);
+  await flush();
+  assert.equal(
+    urls.length,
+    0,
+    'the model was asked while current stations load',
+  );
+});
+
+test('during a continuing station search the readout is pending, not empty', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { source, urls } = modelWith();
+  const coverage = { partial: true, retryAt: NOW + 8000 };
+  const { layer } = layerWith({
+    snapshot: stations([pm25(CAPE_TOWN, 12)]),
+    modelSource: source,
+    network: definition({ viewDriven: true }),
+    coverage: () => coverage,
+  });
+  t.after(() => layer.destroy());
+  layer.enable();
+  await layer.update();
+  await flush();
+  const found = layer.getValueAt(PARIS.lat, PARIS.lon);
+  const { tone } = presentLayerRow({
+    id: 'air-quality',
+    stats: layer.getStats(),
+  });
+  const reading = fieldReading(
+    found,
+    { id: 'air-quality', tone, toneText: '' },
+    { emptyValue: 'No reading here' },
+  );
+  assert.equal(urls.length, 0);
+  assert.equal(
+    reading.pending,
+    true,
+    `readout during search: ${JSON.stringify({ found, tone, reading })}`,
+  );
 });

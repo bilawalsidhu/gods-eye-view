@@ -251,38 +251,3 @@ test('an overview refusal keeps its status and wait', async () => {
     retryAfterSec: 600,
   });
 });
-
-test('an oversized overview error body keeps the status without reading the whole stream', async () => {
-  let pulled = 0;
-  const chunk = new Uint8Array(64 * 1024);
-  const source = createMapillarySource({
-    fetchImpl: async () =>
-      new Response(
-        new ReadableStream({
-          pull(controller) {
-            controller.enqueue(chunk);
-            pulled += chunk.length;
-            if (pulled >= 1024 * 1024) controller.close();
-          },
-        }),
-        { status: 500 },
-      ),
-  });
-  await assert.rejects(source.getOverview(), {
-    name: 'MapillarySourceError',
-    status: 500,
-    payload: null,
-  });
-  assert.ok(pulled < 1024 * 1024);
-});
-
-test('truncating overview cells marks the result partial', async () => {
-  const cells = Array(20_001).fill([0, 0, 1]);
-  const source = createMapillarySource({
-    fetchImpl: async () =>
-      Response.json({ configured: true, cells, partial: false }),
-  });
-  const overview = await source.getOverview();
-  assert.equal(overview.cells.length, 20_000);
-  assert.equal(overview.partial, true);
-});

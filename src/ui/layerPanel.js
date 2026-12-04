@@ -38,7 +38,8 @@ function weatherProductControls(controls) {
     settings = [],
     toggles = [],
     actions = [],
-    result,
+    lines = [],
+    result = null,
   } = controls.summary ?? {};
   const range = settings.find((setting) => setting.range)?.range;
   const slider = range && {
@@ -47,9 +48,22 @@ function weatherProductControls(controls) {
     previewText: (value) => `${value}${range.unit || ''}`,
     params: (value) => ({ [range.param]: value }),
   };
+  // A group's label names its chips.
+  const grouped = (label, chips) =>
+    chips.map((chip) => (label ? { ...chip, group: label } : chip));
   const chips = [
-    ...settings.flatMap((setting) => setting.chips || []),
-    ...(controls.sublists || []).flatMap((group) => group.tiles || []),
+    ...settings.flatMap((setting) =>
+      grouped(setting.label, setting.chips || []),
+    ),
+    ...(controls.sublists || []).flatMap((group) =>
+      grouped(
+        group.title,
+        (group.tiles || []).map((tile) => ({
+          ...tile,
+          label: [tile.label, tile.value, tile.note].filter(Boolean).join(' '),
+        })),
+      ),
+    ),
     ...toggles.map((toggle) => ({ ...toggle, active: toggle.on })),
     ...actions.map((item) => ({ ...item, action: true })),
   ];
@@ -60,12 +74,45 @@ function weatherProductControls(controls) {
       label: result.clear.label || t('Clear reading'),
       action: true,
     });
-  const info = result
-    ? [result.label, ...(result.lines || []).map((line) => line.text)]
-        .filter(Boolean)
-        .join(' · ')
-    : '';
-  return chips.length || slider || info ? { chips, slider, info } : null;
+  // The captured reading inline with its model and valid time, its
+  // explanation in the title, then status lines.
+  const resultLines = result?.lines || [];
+  const resultLine = (id) => resultLines.find((line) => line.id === id)?.text;
+  const placed = new Set(['scalar', 'wind', 'explanation']);
+  const reading = result
+    ? [
+        result.label,
+        resultLine('scalar'),
+        resultLine('wind'),
+        ...resultLines
+          .filter((line) => !placed.has(line.id))
+          .map((line) => line.text),
+      ]
+    : [];
+  // Status lines (a provider still loading or refused, a model field missing,
+  // a storm's track/cone not yet matching its advisory, a forecast that does
+  // not follow history) and a source note; a selected storm's own lines stay
+  // in its list.
+  const status = lines
+    .filter(
+      (line) =>
+        line.id === 'note' ||
+        line.id === 'geometry' ||
+        line.id === 'history' ||
+        /^(provider-|model-)/.test(line.id || ''),
+    )
+    .map((line) => line.text);
+  const info = [...reading, ...status].filter(Boolean).join(' · ');
+  const infoTitle = resultLine('explanation') || result?.title || '';
+  // Only a categorical legend (a storm's track and cone) goes to the row; a
+  // graded scale shows in Inspect.
+  const legend =
+    controls.legendCategorical && controls.legend?.length
+      ? controls.legend
+      : null;
+  return chips.length || slider || info || legend
+    ? { chips, slider, info, infoTitle, ...(legend ? { legend } : {}) }
+    : null;
 }
 
 function lifecycleStateLabel(lifecycleState) {

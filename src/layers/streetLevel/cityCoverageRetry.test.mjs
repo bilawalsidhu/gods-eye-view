@@ -1,117 +1,54 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRenderer } from '../../render/rendererOf.js';
-import { indexCities } from '../../data/wikidataCities.js';
 import {
-  CITY_PICK_PREFIX,
   COVERAGE_DEADLINE_MS,
   COVERAGE_RETRY_MS,
-  citiesFromCells,
-  createCityMarkers,
+  citiesFromCellsInSlices,
   largestCities,
   probeCities,
 } from './cityMarkers.js';
+import {
+  CITY_ROWS,
+  cityMarkerScene,
+} from '../../testSupport/cityMarkerScene.mjs';
 
-const ROWS = [
-  ['Paris', 48.8566, 2.3522, 2_100_000, 'FR', 'Q90'],
-  ['Lyon', 45.764, 4.8357, 520_000, 'FR', 'Q456'],
-];
-const cells = indexCities(ROWS);
 const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-function harness({ providers, own = null, loadCityPack }) {
-  let points = null;
-  const viewer = {};
-  const flights = [];
-  bindRenderer(viewer, {
-    camera: {
-      pose: () => ({ height: 9_000_000 }),
-      on: () => () => {},
-      flyTo: (target) => flights.push(target),
-    },
-    draw: {
-      points: () =>
-        (points = {
-          show: false,
-          set(items) {
-            this.items = items;
-          },
-          dispose() {},
-        }),
-      icons: () =>
-        (points = {
-          show: false,
-          set(items) {
-            this.items = items;
-          },
-          dispose() {},
-        }),
-    },
-  });
-  const state = {
-    enabled: true,
-    viewer: null,
-    services: {},
-    providers: new Map(providers || []),
-  };
-  const markers = createCityMarkers({
-    state,
-    loadCityPack: loadCityPack ?? (async () => ({ rows: ROWS, cells })),
-    own,
-  });
-  state.viewer = viewer;
-  return {
-    state,
-    markers,
-    viewer,
-    flights,
-    names: () => (markers.cities() || []).map((c) => c.name),
-  };
-}
-
-test('provider scope: KartaView lit shows only KartaView cities and never asks Panoramax or the Mapillary overview', async () => {
+test('provider scope: KartaView lit shows only KartaView cities and never asks Panoramax or the Mapillary overview', async (t) => {
   const calls = { kartaview: 0, panoramax: 0, overview: 0 };
-  const h = harness({
+  const h = cityMarkerScene(t, {
+    attach: false,
     providers: [
-      [
-        'mapillary',
-        {
-          on: false,
-          def: { id: 'mapillary' },
-          instance: {
-            overview: async () => {
-              calls.overview++;
-              return { configured: true, cells: [] };
-            },
+      {
+        on: false,
+        def: { id: 'mapillary' },
+        instance: {
+          overview: async () => {
+            calls.overview++;
+            return { configured: true, cells: [] };
           },
         },
-      ],
-      [
-        'kartaview',
-        {
-          on: true,
-          def: { id: 'kartaview' },
-          instance: {
-            hasImageryNear: async (c) => {
-              calls.kartaview++;
-              return c.name === 'Paris';
-            },
+      },
+      {
+        on: true,
+        def: { id: 'kartaview' },
+        instance: {
+          hasImageryNear: async (c) => {
+            calls.kartaview++;
+            return c.name === 'Paris';
           },
         },
-      ],
-      [
-        'panoramax',
-        {
-          on: false,
-          def: { id: 'panoramax' },
-          instance: {
-            hasImageryNear: async (c) => {
-              calls.panoramax++;
-              return c.name === 'Lyon';
-            },
+      },
+      {
+        on: false,
+        def: { id: 'panoramax' },
+        instance: {
+          hasImageryNear: async (c) => {
+            calls.panoramax++;
+            return c.name === 'Lyon';
           },
         },
-      ],
+      },
     ],
   });
   h.markers.attach(h.viewer);
@@ -127,30 +64,28 @@ test('provider scope: KartaView lit shows only KartaView cities and never asks P
 test('partial coverage: a Mapillary overview marked partial is read again after the retry window', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   let reads = 0;
-  const h = harness({
+  const h = cityMarkerScene(t, {
+    attach: false,
     providers: [
-      [
-        'mapillary',
-        {
-          on: true,
-          def: { id: 'mapillary' },
-          instance: {
-            overview: async () => {
-              reads++;
-              return reads === 1
-                ? { configured: true, partial: true, cells: [[2.35, 48.85, 5]] }
-                : {
-                    configured: true,
-                    partial: false,
-                    cells: [
-                      [2.35, 48.85, 5],
-                      [4.84, 45.76, 3],
-                    ],
-                  };
-            },
+      {
+        on: true,
+        def: { id: 'mapillary' },
+        instance: {
+          overview: async () => {
+            reads++;
+            return reads === 1
+              ? { configured: true, partial: true, cells: [[2.35, 48.85, 5]] }
+              : {
+                  configured: true,
+                  partial: false,
+                  cells: [
+                    [2.35, 48.85, 5],
+                    [4.84, 45.76, 3],
+                  ],
+                };
           },
         },
-      ],
+      },
     ],
   });
   h.markers.attach(h.viewer);
@@ -179,7 +114,8 @@ test('partial coverage: a Mapillary overview marked partial is read again after 
 test('partial coverage: own coverage marked partial is read again after the retry wait', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   let reads = 0;
-  const h = harness({
+  const h = cityMarkerScene(t, {
+    attach: false,
     own: {
       prefix: 'alpr:city:',
       setPrefix: 'alpr:',
@@ -193,11 +129,14 @@ test('partial coverage: own coverage marked partial is read again after the retr
         reads++;
         return reads === 1
           ? {
-              cities: citiesFromCells([[2.35, 48.85, 5]], pack.cells),
+              cities: await citiesFromCellsInSlices(
+                [[2.35, 48.85, 5]],
+                pack.cells,
+              ),
               partial: true,
             }
           : {
-              cities: citiesFromCells(
+              cities: await citiesFromCellsInSlices(
                 [
                   [2.35, 48.85, 5],
                   [4.84, 45.76, 3],
@@ -225,22 +164,20 @@ test('partial coverage: own coverage marked partial is read again after the retr
 test('pack deadline: a stalled city-pack load is released by the coverage deadline and retried', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 });
   let packCalls = 0;
-  const h = harness({
+  const h = cityMarkerScene(t, {
+    attach: false,
     providers: [
-      [
-        'kartaview',
-        {
-          on: true,
-          def: { id: 'kartaview' },
-          instance: { hasImageryNear: async () => true },
-        },
-      ],
+      {
+        on: true,
+        def: { id: 'kartaview' },
+        instance: { hasImageryNear: async () => true },
+      },
     ],
     loadCityPack: () => {
       packCalls++;
       return packCalls === 1
         ? new Promise(() => {})
-        : Promise.resolve({ rows: ROWS, cells });
+        : Promise.resolve({ rows: CITY_ROWS, cells: h.cells });
     },
   });
   h.markers.attach(h.viewer);

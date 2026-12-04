@@ -107,7 +107,6 @@ export async function fetchMapillaryTile(
     signal,
     timeoutMs,
     maxBytes,
-    label = 'Mapillary tile',
     fetchImpl = (...args) => globalThis.fetch(...args),
   },
 ) {
@@ -137,7 +136,7 @@ export async function fetchMapillaryTile(
     return await readResponseBytesCapped(response, maxBytes);
   } catch (error) {
     if (error?.code !== 'RESPONSE_TOO_LARGE') throw error;
-    throw new TileUpstreamError(502, `${label} exceeds size cap`);
+    throw new TileUpstreamError(502, 'Mapillary tile exceeds size cap');
   }
 }
 
@@ -152,9 +151,7 @@ async function fetchUpstream(address, signal) {
     timeoutMs: FETCH_TIMEOUT_MS,
     maxBytes: TILE_MAX_BYTES,
   });
-  return bytes.length
-    ? trim(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length))
-    : Buffer.alloc(0);
+  return trim(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
 }
 
 let upstreamActive = 0;

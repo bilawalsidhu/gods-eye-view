@@ -17,7 +17,7 @@ import {
   ALPR_CITY_FLY_HEIGHT_M,
 } from './policy.js';
 import {
-  citiesFromCells,
+  citiesFromCellsInSlices,
   createCityMarkers,
 } from '../streetLevel/cityMarkers.js';
 import {
@@ -95,6 +95,10 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     stale: false,
     /** Whether the query hit QUERY_LIMIT — the view likely holds more cameras than shown. */
     saturated: false,
+    /** Whether a tile of the last load was refused or failed. */
+    partial: false,
+    /** When the provider hold last reported ends (ms); 0 when none. */
+    holdUntil: 0,
     loading: false,
     abort: null,
     pendingQueryBox: null,
@@ -148,26 +152,23 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         signal.throwIfAborted();
         state.coverageAt = Date.now();
         return {
-          cities: citiesFromCells(cells, pack.cells),
+          cities: await citiesFromCellsInSlices(cells, pack.cells, signal),
           partial,
           retryAfterSec,
         };
       },
     },
   });
-  function pickKey(id) {
-    const value = String(id);
-    return value.startsWith(`${LAYER_ID}:`)
-      ? value.slice(LAYER_ID.length + 1)
-      : value;
-  }
   /** A click on a city dot flies there; whether it was one. */
   state.onCityClick = (event) => {
     // Only while the dots show: a camera click goes on untouched.
     if (typeof source.coverage !== 'function' || !cityMarkers.shownCount())
       return false;
     const hit = event.drawHit ?? event.windowHit?.(9, 9)?.drawHit;
-    return cityMarkers.handlePick(hit?.id);
+    if (!cityMarkers.ownsHit(hit) || cityMarkers.cityOf(hit.id) === null)
+      return false;
+    cityMarkers.handlePick(hit.id);
+    return true;
   };
 
   function setAlprStatus(status, error = null) {
@@ -285,6 +286,9 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         state.noCoverage = false;
         state.lastQueryBox = null;
         state.lastQueryZoom = null;
+        state.partial = false;
+        // No cameras were read: no read time either.
+        state.lastUpdate = null;
         retry.clear();
         renderRecords();
         setAlprStatus('zoom-in');
@@ -308,8 +312,9 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       // Saturated when the QUERY truncated; the render cap is judged against
       // the cameras in view (renderSaturated). Either way the row says so.
       state.saturated = saturated;
+      state.partial = snapshot.partial === true;
       // A provider hold leaves gaps. A retry must fetch the missing tiles.
-      const waitMs = providerWaitMs(snapshot.retryAfterSec);
+      const waitMs = (Number(snapshot.retryAfterSec) || 0) * 1000;
       state.lastQueryBox = waitMs
         ? null
         : snapshot.coverage && boxContains(snapshot.coverage, queryBox)
@@ -319,7 +324,8 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         ? snapshot.zoom
         : null;
       retry.clear();
-      if (waitMs) retry.schedule(waitMs);
+      if (waitMs) retryAfterRefusal(snapshot.retryAfterSec);
+      else state.holdUntil = 0;
       // Stale and saturated are independent facts; a cached response that also
       // hit the cap must still warn about coverage, not just about freshness.
       renderRecords();
@@ -338,7 +344,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         error?.message || msg('Camera source temporarily unavailable'),
       );
       if (!isUnavailableCapability(error))
-        retry.schedule(providerWaitMs(error?.retryAfterSec));
+        retryAfterRefusal(error?.retryAfterSec);
     } finally {
       if (state.abort === requestAbort) {
         state.abort = null;
@@ -350,10 +356,16 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     }
   }
 
-  function providerWaitMs(retryAfterSec) {
-    return Number.isFinite(retryAfterSec)
-      ? Math.min(900, Math.max(0, retryAfterSec)) * 1000
-      : 0;
+  /** Retry after a refusal: inside a hold already known, at its end without growing the backoff; otherwise a new hold (or failure) grows it. */
+  function retryAfterRefusal(retryAfterSec) {
+    const waitMs = (Number(retryAfterSec) || 0) * 1000;
+    const now = Date.now();
+    if (waitMs > 0 && now < state.holdUntil) {
+      retry.schedule(waitMs, { grow: false });
+      return;
+    }
+    state.holdUntil = waitMs > 0 ? now + waitMs : 0;
+    retry.schedule(waitMs);
   }
 
   const detectResult = [];
@@ -412,6 +424,13 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       state.creditOff = null;
       unregisterPickOwner(LAYER_ID);
       retry.clear();
+      state.holdUntil = 0;
+      // A partial read is not reused as a whole one: the next enable asks again.
+      if (state.partial) {
+        state.lastQueryBox = null;
+        state.lastQueryZoom = null;
+      }
+      state.partial = false;
       clearTimeout(state.debounceTimer);
       state.abort?.abort();
       state.abort = null;
@@ -450,6 +469,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       state.status = 'idle';
       state.stale = false;
       state.saturated = false;
+      state.partial = false;
       state.viewer = null;
     },
     getRowControls() {
@@ -527,7 +547,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
      */
     selectById(id) {
       if (!state.enabled || id == null) return false;
-      const key = pickKey(id);
+      const key = String(id);
       state.pendingSelect = null;
       if (state.selectedId === key || selectRecord(key)) return true;
       if (state.selectedId) clearSelection();
@@ -540,7 +560,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     },
     /** Drop a Context pick still waiting for its marker when its card leaves. */
     cancelPendingSelect(id) {
-      if (id != null && state.pendingSelect?.id === pickKey(id))
+      if (id != null && state.pendingSelect?.id === String(id))
         state.pendingSelect = null;
     },
     /** Whether this camera is selected on the map. */
@@ -548,7 +568,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       return (
         id != null &&
         state.selectedId !== null &&
-        state.selectedId === pickKey(id)
+        state.selectedId === String(id)
       );
     },
     /** Let go of the selected camera when its card closes. */
@@ -556,15 +576,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       state.pendingSelect = null;
       if (state.selectedId) clearSelection();
     },
-    flyToCity(id) {
-      return state.enabled ? cityMarkers.handlePick(id) : false;
-    },
-    getCities() {
-      return state.enabled ? cityMarkers.cities() : null;
-    },
-    isCity(id) {
-      return state.enabled && cityMarkers.cityOf(id) !== null;
-    },
+    ...cityMarkers.layerMethods(() => state.enabled),
     /** While the city dots show, Context lists those cities. */
     getInspectorContextPoints() {
       const cities = alprCamerasLayer.getCities();
@@ -651,32 +663,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     },
     getStats() {
       const cities = state.enabled ? cityMarkers.shownCount() : null;
-      if (cities)
-        return {
-          count: cities,
-          countNoun: t('Cities'),
-          countLabel: '',
-          noCoverage: false,
-          lastUpdate: state.coverageAt,
-          stale: false,
-          saturated: false,
-          renderRevision: state.renderRevision,
-          recordsRevision: `cities:${cities}:${cityMarkers.revision()}`,
-          shown: 0,
-          error: null,
-          status: state.status,
-          loading: state.loading,
-          loadingLabel: state.loading
-            ? state.retrying
-              ? t('retrying mapped ALPR cameras')
-              : t('loading mapped ALPR cameras')
-            : tn(
-                cities,
-                '{count} city with mapped cameras — click it to fly in',
-                '{count} cities with mapped cameras — click one to fly in',
-              ),
-        };
-      return {
+      const base = {
         count: state.markers.size,
         countLabel:
           state.enabled && !state.noCoverage && state.status !== 'zoom-in'
@@ -693,6 +680,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         lastUpdate: state.lastUpdate,
         stale: state.stale,
         saturated: state.saturated || state.renderSaturated,
+        partial: state.partial,
         renderRevision: state.renderRevision,
         onScreen: state.onScreen ?? null,
         shown: state.markers.size,
@@ -726,6 +714,29 @@ export function createAlprCamerasLayer({ source, services } = {}) {
                 ]
                   .filter(Boolean)
                   .join(' · '),
+      };
+      if (!cities) return base;
+      return {
+        ...base,
+        count: cities,
+        countNoun: t('Cities'),
+        countLabel: '',
+        noCoverage: false,
+        lastUpdate: state.coverageAt,
+        stale: false,
+        saturated: false,
+        partial: false,
+        recordsRevision: `cities:${cities}:${cityMarkers.revision()}`,
+        shown: 0,
+        error: null,
+        onScreen: null,
+        loadingLabel: state.loading
+          ? base.loadingLabel
+          : tn(
+              cities,
+              '{count} city with mapped cameras — click it to fly in',
+              '{count} cities with mapped cameras — click one to fly in',
+            ),
       };
     },
   };

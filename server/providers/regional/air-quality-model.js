@@ -26,52 +26,32 @@ const AIR_QUALITY_MODEL_HOLD_DEFAULT_MS = 60_000;
 const AIR_QUALITY_MODEL_HOLD_MIN_MS = 10_000;
 const AIR_QUALITY_MODEL_HOLD_MAX_MS = 15 * 60_000;
 
-function defaultUpstreamLimiter(now) {
-  const hourly = makeRateLimiter({
-    windowMs: 3_600_000,
-    max: AIR_QUALITY_MODEL_UPSTREAM_PER_HOUR,
-    now,
-  });
-  let day = [];
-  return () => {
-    const at = now();
-    day = day.filter((time) => at - time < 86_400_000);
-    if (day.length >= AIR_QUALITY_MODEL_UPSTREAM_PER_DAY || !hourly('all'))
+/**
+ * Admits a new upstream ask for `client` when the hourly and daily windows,
+ * its share and the total, all have room; charges them only then.
+ */
+function upstreamBudget(now) {
+  const windows = [
+    makeRateLimiter({
+      windowMs: 3_600_000,
+      max: AIR_QUALITY_MODEL_UPSTREAM_PER_CLIENT_HOUR,
+      globalMax: AIR_QUALITY_MODEL_UPSTREAM_PER_HOUR,
+      now,
+    }),
+    makeRateLimiter({
+      windowMs: 86_400_000,
+      max: AIR_QUALITY_MODEL_UPSTREAM_PER_CLIENT_DAY,
+      globalMax: AIR_QUALITY_MODEL_UPSTREAM_PER_DAY,
+      // Every admitted peer can have a live entry until its last call ages out.
+      maxKeys: AIR_QUALITY_MODEL_UPSTREAM_PER_DAY,
+      now,
+    }),
+  ];
+  return (client) => {
+    if (!windows.every((allow) => allow(client, { charge: false })))
       return false;
-    day.push(at);
+    for (const allow of windows) allow(client);
     return true;
-  };
-}
-
-function clientUpstreamWindows(now) {
-  const hourly = makeRateLimiter({
-    windowMs: 3_600_000,
-    max: AIR_QUALITY_MODEL_UPSTREAM_PER_CLIENT_HOUR,
-    now,
-  });
-  const configuredDailyMax = Number(
-    process.env.GEV_RATELIMIT_AIR_QUALITY_MODEL_CLIENT_PER_DAY,
-  );
-  const daily = makeRateLimiter({
-    windowMs: 86_400_000,
-    // Every admitted peer can have a live entry until its last call ages out.
-    maxKeys: AIR_QUALITY_MODEL_UPSTREAM_PER_DAY,
-    max:
-      Number.isInteger(configuredDailyMax) && configuredDailyMax > 0
-        ? Math.min(
-            configuredDailyMax,
-            AIR_QUALITY_MODEL_UPSTREAM_PER_CLIENT_DAY,
-          )
-        : AIR_QUALITY_MODEL_UPSTREAM_PER_CLIENT_DAY,
-    now,
-  });
-  return {
-    room: (key) =>
-      hourly(key, { charge: false }) && daily(key, { charge: false }),
-    charge(key) {
-      hourly(key);
-      daily(key);
-    },
   };
 }
 
@@ -119,18 +99,26 @@ function modelCell(point) {
  * `GET /api/air-quality/model?latitude=…&longitude=…`: the CAMS global model's
  * current air quality from Open-Meteo (keyless, `domains=cams_global`) for
  * the 0.1° cell. European cells use the global model too. Answers
- * `{status, coordinates, reading}`; a hold or exhausted upstream budget returns 503, other upstream failures 502.
+ * `{status, coordinates, reading}`. Every request counts against the
+ * client's per-minute limit; cached cells answer before the upstream
+ * limits; a hold or an exhausted upstream budget (the client's or the
+ * total, hourly or daily) returns 503, other upstream failures 502.
  * @param {{fetchImpl?: typeof fetch, timeoutMs?: number,
- *   rateLimiter?: (key: string) => boolean, upstreamLimiter?: () => boolean,
- *   upstreamClientLimiter?: {room: (key: string) => boolean, charge: (key: string) => void}, now?: () => number}} [options]
+ *   requestLimiter?: (client: string) => boolean,
+ *   rateLimiter?: (key: string, options?: {charge?: boolean}) => boolean,
+ *   upstreamLimiter?: (client: string) => boolean, now?: () => number}} [options]
+ *   `requestLimiter` counts every request a client makes, cached or not.
+ *   `rateLimiter` is checked without charge, and charged only for an
+ *   admitted upstream ask. `upstreamLimiter` admits and charges a new
+ *   upstream ask for a client.
  */
 function airQualityModelProxy({
   fetchImpl = (...args) => globalThis.fetch(...args),
   timeoutMs = AIR_QUALITY_MODEL_TIMEOUT_MS,
+  requestLimiter = makeRateLimiter({ windowMs: 60_000, max: 120 }),
   rateLimiter = makeRateLimiter({ windowMs: 60_000, max: 30, globalMax: 120 }),
   now = () => Date.now(),
   upstreamLimiter = null,
-  upstreamClientLimiter = null,
 } = {}) {
   const cache = createBoundedCache({
     dir: null,
@@ -139,8 +127,7 @@ function airQualityModelProxy({
     now,
   });
   const inFlight = new Map();
-  const allowUpstream = upstreamLimiter ?? defaultUpstreamLimiter(now);
-  const clientUpstream = upstreamClientLimiter ?? clientUpstreamWindows(now);
+  const allowUpstream = upstreamLimiter ?? upstreamBudget(now);
   let holdUntil = 0;
   const upstreamFetch = async (url, init) => {
     const response = await fetchImpl(url, init);
@@ -221,8 +208,10 @@ function airQualityModelProxy({
       send(res, 404, { error: 'Not Found' });
       return;
     }
+    // Every request counts, cached or not; no total, so one client cannot
+    // close the route for others.
     const client = clientNetworkKey(req);
-    if (!rateLimiter(client)) {
+    if (!requestLimiter(client)) {
       send(res, 429, { error: 'Rate limit exceeded' }, { 'Retry-After': '10' });
       return;
     }
@@ -241,10 +230,21 @@ function airQualityModelProxy({
       });
       return;
     }
+    // Only a new upstream ask spends the per-minute, hourly and daily budgets.
     if (!inFlight.has(key)) {
-      if (now() < holdUntil || !clientUpstream.room(client) || !allowUpstream())
-        return unavailable(res);
-      clientUpstream.charge(client);
+      if (!rateLimiter(client, { charge: false })) {
+        send(
+          res,
+          429,
+          { error: 'Rate limit exceeded' },
+          { 'Retry-After': '10' },
+        );
+        return;
+      }
+      if (now() < holdUntil || !allowUpstream(client)) return unavailable(res);
+      // The minute slot is spent with the hourly and daily ones, by an ask
+      // that goes upstream.
+      rateLimiter(client);
     }
     const request = coalesceProxyRequest(inFlight, key, () =>
       refresh(cell, key),

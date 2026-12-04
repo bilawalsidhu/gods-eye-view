@@ -392,12 +392,9 @@ export class LayerStateCoordinator {
     try {
       await this._waitForRestoreGate();
       const enabled = new Set(this._durableState.enabledLayerIds);
-      // An enabled owner acquires its dependencies after their saved options apply.
-      const held = new Set(
-        LAYER_STATE_REGISTRY.filter((entry) => enabled.has(entry.id)).flatMap(
-          (entry) => entry.dependsOn ?? [],
-        ),
-      );
+      // Enabled Space Missions acquires Satellites, for its orbit data, after
+      // Satellites' saved options apply.
+      const missionsHoldSatellites = enabled.has('rocket-launches');
       const missions = this.dataManager.layers.get('rocket-launches')?.module;
       const settled = await Promise.allSettled(
         LAYER_STATE_REGISTRY.map(async (entry) => {
@@ -435,7 +432,11 @@ export class LayerStateCoordinator {
           const sharedSatellites =
             entry.id === 'satellites' &&
             (this._source === 'share' || this._source === 'legacy-share');
-          if (!targetEnabled && held.has(entry.id)) {
+          if (
+            !targetEnabled &&
+            entry.id === 'satellites' &&
+            missionsHoldSatellites
+          ) {
             const missionsOn = this.dataManager.isEnabled('rocket-launches');
             if (sharedSatellites && missionsOn)
               missions?.borrowRestoredSatellites?.();

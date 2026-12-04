@@ -1,6 +1,10 @@
 import { t } from '../i18n/index.js';
 import { contextAgeText } from './contextTime.js';
-import { inspectorFeedLabel } from './layerRowState.js';
+import {
+  CONTEXT_EXEMPT,
+  inspectorFeedLabel,
+  presentLayerRow,
+} from './layerRowState.js';
 
 // Field layers have no item kind of their own, so no icon of their own.
 export const FIELD_ICONS = Object.freeze({
@@ -46,7 +50,7 @@ export function fieldReading(
   // Still loading, or the layer still asking for this point (`pending`): no
   // reading yet, which is not "no value".
   if ((found === null && layer.tone === 'loading') || found?.pending === true)
-    return { value: '…', detail: '', age: '', empty: true };
+    return { value: '…', detail: '', age: '', empty: true, pending: true };
   if (
     found?.readFailed ||
     (found === null && ['unavailable', 'degraded'].includes(layer.tone))
@@ -91,4 +95,35 @@ export function fieldReading(
     ...(found?.value && found.offLegend === true && { offLegend: true }),
     ...(found?.value ? band : { empty: true }),
   };
+}
+
+/**
+ * Each field layer that is on, read at a point as a card's Conditions here
+ * reads it: the row, its feed state, what valueAt gave and its reading; a
+ * layer with no reading is left out.
+ */
+export function fieldReadingsAt(
+  store,
+  lat,
+  lon,
+  { ownLayer = '', omitOutsideCoverage = true } = {},
+) {
+  return store
+    .liveLayers()
+    .filter((row) => !CONTEXT_EXEMPT.includes(row.id) && row.id !== ownLayer)
+    .flatMap((row) => {
+      let found;
+      try {
+        found = store.valueAt(row.id, lat, lon);
+      } catch {
+        found = { readFailed: true };
+      }
+      const { tone } = presentLayerRow(row);
+      const layer = { id: row.id, tone, toneText: inspectorFeedLabel(tone) };
+      const reading = fieldReading(found, layer, {
+        emptyValue: t('No reading here'),
+        omitOutsideCoverage,
+      });
+      return reading ? [{ row, layer, found, reading }] : [];
+    });
 }

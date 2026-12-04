@@ -545,20 +545,8 @@ export function createCyclonesLayer({
       };
       return controls;
     },
-    /**
-     * Every active storm the layer holds, as Context's nearest list fills
-     * past the radius (nearest first): the ids getContextRecord and pickById accept.
-     * @returns {Array<{id: string, name: string, lat: number, lon: number}>}
-     */
-    getSeenRecords() {
-      if (!enabled || destroyed) return [];
-      const records = [];
-      for (const storm of snapshot?.storms || []) {
-        const record = stormRecord(storm, `cyclone:${storm.id}`);
-        if (record) records.push(record);
-      }
-      return records;
-    },
+    /** Its analyst records are every active storm it holds, for the nearest beyond the view. */
+    listsSeen: true,
     getContextRecord(id) {
       const storm = contextStorm(id);
       return storm && stormRecord(storm, id);
@@ -568,6 +556,16 @@ export function createCyclonesLayer({
       if (!storm) return false;
       layer.setParams({ stormId: storm.id });
       return selectedId === storm.id;
+    },
+    /** Whether this context id (`cyclone:<storm id>`) is the selected storm. */
+    isSelected(id) {
+      const storm = contextStorm(String(id ?? ''));
+      return Boolean(storm) && storm.id === selectedId;
+    },
+    /** Let go of the selected storm; with an id, only when it is that storm. */
+    clearSelection(id) {
+      if (id !== undefined && !layer.isSelected(id)) return;
+      layer.setParams({ clear: true });
     },
     /**
      * Snapshot loaded active storms as plain JSON-safe records for the analyst
@@ -590,9 +588,9 @@ export function createCyclonesLayer({
       const storm = selected();
       return {
         count: snapshot?.storms.length || 0,
-        lastUpdate: storm
-          ? Date.parse(storm.issuedAt)
-          : snapshot?.fetchedAt || null,
+        lastUpdate: Number.isFinite(snapshot?.fetchedAt)
+          ? snapshot.fetchedAt
+          : null,
         loading,
         error,
         stale: Boolean(snapshot?.stale),

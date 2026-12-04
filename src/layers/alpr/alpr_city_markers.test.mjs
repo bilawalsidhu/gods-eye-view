@@ -155,13 +155,41 @@ test('partial camera coverage retries on a still view after the provider hold', 
   assert.equal(layer.getAnalystRecords().length, 2);
 });
 
-test('a camera source rejection without an error still schedules recovery', async (t) => {
-  const { layer, h } = await setup(undefined, () => Promise.reject(null));
+test('a held camera load reports partial, not a confirmed empty view', async (t) => {
+  const { layer, h } = await setup(undefined, async () => ({
+    records: [],
+    stale: false,
+    saturated: true,
+    partial: true,
+    retryAfterSec: 60,
+  }));
   t.after(() => h.restore());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   await layer.update();
-  const { status, retryInSec } = layer.getStats();
-  assert.equal(status, 'unavailable');
-  assert.equal(retryInSec, 30);
+  const { count, partial } = layer.getStats();
+  assert.deepEqual({ count, partial }, { count: 0, partial: true });
+});
+
+test('a refusal inside a known hold retries when the hold ends', async (t) => {
+  let reads = 0;
+  const { layer, h } = await setup(undefined, async () => {
+    reads++;
+    // The provider's hold, then the local remainder of it.
+    throw Object.assign(new Error('held'), {
+      retryAfterSec: reads === 1 ? 60 : 1,
+    });
+  });
+  t.after(() => h.restore());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await layer.update();
+  h.advance(59_000);
+  await layer.update();
+  assert.equal(reads, 2);
+  assert.equal(layer.getStats().retryInSec, 1);
+  h.advance(1000);
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  assert.equal(reads, 3);
 });
 async function zoomOutToCities(layer, h) {
   h.setBox(null);

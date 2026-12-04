@@ -264,6 +264,10 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
   card().querySelector('[data-list-next]').click();
   await nextTick();
   assert.deepEqual(names(), ['Dallas cam']);
+  assert.deepEqual(
+    store.inspectorLists.cameras.items.map(({ id }) => id),
+    ['dallas'],
+  );
   assert.equal(
     card().querySelector('[data-list-range]').textContent.trim(),
     '6–6 of 6',
@@ -289,7 +293,7 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
   ]);
   assert.equal(card().querySelector('h4 strong').textContent.trim(), '0');
   assert.equal(scope(), 'In view · 6 loaded');
-  store.setPanelSurface('view');
+  store.panelSurface = 'view';
   const { view } = await readPanelContext(store);
   assert.equal(view.cameras.count, 0);
   assert.equal(view.cameras.scope, 'view');

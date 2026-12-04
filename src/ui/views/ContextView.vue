@@ -11,7 +11,7 @@ import RailPanel from '../rail/RailPanel.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 import { useBhoteKoshiPanelStore } from '../stores/bhoteKoshiPanel.js';
 import { usePanelChromeStore } from '../stores/panelChrome.js';
-import { sayWords, useEntityCardStore } from '../stores/entityCard.js';
+import { missionCardKey, sayWords, useEntityCardStore } from '../stores/entityCard.js';
 import { useSceneStore } from '../stores/scenes.js';
 import { usePinnedStore } from '../stores/pinned.js';
 import { useCctvStore } from '../stores/cctv.js';
@@ -32,6 +32,7 @@ import DockedView from './panels/DockedView.vue';
 import CctvTools from './panels/CctvTools.vue';
 import { placeCctvTools, registerCctvToolsHome, returnCctvToolsHome } from '../cctvToolsPlacement.js';
 import { CAMERA_SETTINGS_EVENT, CONTEXT_MISSIONS_EVENT, CONTEXT_SHOW_VIEW_EVENT, CONTEXT_NEARBY_EVENT, ESCAPE_OWNING_DIALOGS } from '../contextEvents.js';
+import { missionCardControl } from '../cardFocus.js';
 import { useStreetLevelStore } from '../stores/streetLevel.js';
 import { useDockedStore } from '../stores/docked.js';
 import { stickyTeleportTarget, useRadioLayer } from '../radioContext.js';
@@ -68,6 +69,8 @@ const sceneRuntime = computed(() => scenePanel.value?.runtime ?? '');
 const entityCards = useEntityCardStore();
 const { card: entityCard } = storeToRefs(entityCards);
 const cameraListHost = ref(null);
+// Recent Imagery's readout shows in Inspect's section while it is mounted.
+const imageryListHost = ref(null);
 const cameraListMatches = ref(false);
 const radioListMatches = ref(false);
 const radioStations = ref(null);
@@ -131,18 +134,18 @@ function openPinnedMission() {
   const id = pendingMissionPin.value;
   if (!id || !missions.enabled) return false;
   if (String(missions.mission?.id ?? '') === id) {
+    // Its pin brings the mission forward from an overview over it.
+    overviewMissionId.value = null;
     pendingMissionPin.value = null;
     return true;
   }
-  const entry = missions.roster?.entries?.find((item) => item.id === id);
-  if (!entry || !missions.layer?.selectMissionAt) return false;
+  if (!missions.selectMissionById(id, { keepView: true })) return false;
   pendingMissionPin.value = null;
-  missions.layer.selectMissionAt(entry.index, { keepView: true });
   return true;
 }
 watch(
   () => (pendingMissionPin.value && missions.enabled
-    ? missions.roster?.entries?.find((item) => item.id === pendingMissionPin.value)?.index ?? null
+    ? missions.missionEntry(pendingMissionPin.value)?.index ?? null
     : null),
   (index) => {
     if (index !== null) openPinnedMission();
@@ -170,10 +173,6 @@ watch(() => entityCards.selectionGeneration(), () => {
   const layerId = entityCard.value?.layerId;
   if (missions.mission && layerId && layerId !== 'rocket-launches') missions.layer?.deselectMission?.();
 });
-// Dismissing a mission drops the Back entries that led from it.
-watch(() => missions.enabled ? missions.mission?.id ?? null : null, (id, previous) => {
-  if (previous !== null && id !== previous) entityCards.dropMissionHistory();
-});
 // Focus goes with the mission card: to its Back or close when a list row
 // opened it, and back to that row when the card closes.
 let missionRow = null;
@@ -181,8 +180,14 @@ let missionRow = null;
 let missionGeneration = null;
 function focusMissionCard() {
   return nextTick(() =>
-    contextScroller.value?.querySelector('#space-mission-panel :is([data-missions-back], [data-missions-close])')?.focus({ preventScroll: true }),
+    missionCardControl(contextScroller.value)?.focus({ preventScroll: true }),
   );
+}
+// The list row a focused element is, as the close finds it again.
+function listRowOf(element) {
+  const row = element?.closest?.('#global-context-panel :is([data-list-key], [data-row-key])');
+  if (!row) return null;
+  return row.dataset.listKey !== undefined ? { field: 'listKey', key: row.dataset.listKey } : { field: 'rowKey', key: row.dataset.rowKey };
 }
 watch(
   () => missionShown.value && missions.mission?.id,
@@ -190,15 +195,22 @@ watch(
     const doc = globalThis.document;
     if (id && !previous) {
       const active = doc?.activeElement;
-      const row = active?.closest?.('#global-context-panel :is([data-list-key], [data-row-key])');
-      missionRow = !row ? null : row.dataset.listKey !== undefined
-        ? { field: 'listKey', key: row.dataset.listKey } : { field: 'rowKey', key: row.dataset.rowKey };
+      const row = listRowOf(active);
+      missionRow = row;
       missionGeneration = entityCards.selectionGeneration();
       if (!row && !active?.closest?.('#global-context-panel #entity-card')) return;
       void focusMissionCard();
     } else if (id && previous && id !== previous) {
-      // A hop from Nearby or Back moves focus inside the replacement card.
-      if (!doc?.activeElement?.closest?.('#space-mission-panel')) return;
+      // A hop from Nearby or Back moves focus inside the replacement card; a
+      // row of the list shown over the first mission becomes the row the
+      // new one's close returns to.
+      const active = doc?.activeElement;
+      const inCard = active?.closest?.('#space-mission-panel');
+      const row = !inCard && listRowOf(active);
+      if (row) {
+        missionRow = row;
+        missionGeneration = entityCards.selectionGeneration();
+      } else if (!inCard) return;
       void focusMissionCard();
     } else if (!id && previous) {
       const row = missionRow;
@@ -219,14 +231,27 @@ watch(
       const findRow = () => [...doc.querySelectorAll(`#global-context-panel ${selector}`)].find((button) => button.dataset[row.field] === row.key);
       void (async () => {
         await nextTick();
-        for (let frame = 0; frame < 10 && !findRow(); frame += 1) await new Promise((done) => setTimeout(done, 16));
         if (missions.mission) return;
-        // Keep focus on a control the user chose while the list was mounting.
-        const current = doc.activeElement;
-        if (current && current !== doc.body && current.isConnected) return;
-        // A row that moved off the page (rescheduled) leaves focus on the list.
+        // Keep focus on a control the user chose before the card left.
+        const active = doc.activeElement;
+        if (active && active !== doc.body && active.isConnected) return;
+        // Focus lands at once on the row, the list or the panel. A row that
+        // moved off the page (rescheduled) leaves focus on the list.
         const fallback = row.field === 'listKey' ? '#global-context-panel .nearby-missions li button' : '#entity-card .entity-card__close';
-        (findRow() ?? doc.querySelector(fallback) ?? contextScroller.value)?.focus({ preventScroll: true });
+        const placed = findRow() ?? doc.querySelector(fallback) ?? contextScroller.value;
+        placed?.focus({ preventScroll: true });
+        // Brought into view: the card left the panel scrolled to its top.
+        placed?.scrollIntoView?.({ block: 'nearest' });
+        if (findRow()) return;
+        for (let frame = 0; frame < 10 && !findRow(); frame += 1) await new Promise((done) => setTimeout(done, 16));
+        // It moves on to the row once the list finds its page, unless the
+        // person moved it meanwhile.
+        if (missions.mission || doc.activeElement !== placed) return;
+        const better = findRow() ?? doc.querySelector(fallback);
+        if (better && better !== placed) {
+          better.focus({ preventScroll: true });
+          better.scrollIntoView?.({ block: 'nearest' });
+        }
       })();
     }
   },
@@ -400,6 +425,8 @@ function showNearby(event) {
     return;
   }
   entityCards.clear();
+  // A mission standing alone goes with the pick, so the lists show.
+  if (missionShown.value) missions.layer?.deselectMission?.();
   pinned.show('inspect');
 }
 // A globe station pick reveals its list only while Cockpit does not own the camera.
@@ -437,7 +464,7 @@ watch(() => missions.enabled, (enabled) => {
 });
 const missionBack = computed(() => {
   const to = entityCards.backTo;
-  return to && missions.mission && to.key === `rocket-launches:${missions.mission.id}` ? to : null;
+  return to && missions.mission && to.key === missionCardKey(missions.mission.id) ? to : null;
 });
 function missionDetailBack() {
   if (missionBack.value) entityCards.back();
@@ -458,7 +485,7 @@ function returnToFollowedCard() {
   // The close watcher restores a focused mission's originating row.
   const restoreRow = missionRow && globalThis.document?.activeElement?.closest?.('#space-mission-panel');
   if (missions.mission) missions.layer?.deselectMission?.();
-  if (!restoreRow) void nextTick(() => contextScroller.value?.querySelector('.entity-card__close')?.focus());
+  if (!restoreRow) void nextTick(() => contextScroller.value?.querySelector('.entity-card__close')?.focus({ preventScroll: true }));
 }
 onMounted(() => {
   globalThis.document?.addEventListener('gev:radio-selected', showStations);
@@ -539,6 +566,13 @@ function onEscape(event) {
   if (showInspect.value && missionSetAside.value) {
     event.preventDefault();
     returnToMission();
+    return;
+  }
+  // A mission opened from another mission's Nearby goes Back to that
+  // mission first (it closes when that one cannot open).
+  if (showInspect.value && missionVisible.value && missionBack.value) {
+    event.preventDefault();
+    entityCards.escapeMission();
     return;
   }
   if (showInspect.value && cardSetAside.value) {
@@ -649,7 +683,16 @@ function showView(event) {
     }
     selectTab('inspect');
     if (event.detail.overview === true) event.detail.shown = viewContextPresent.value;
+    if (event.detail.overview === true && event.detail.section)
+      event.detail.sectionShown = nextTick().then(() => revealSection(event.detail.section));
   }
+}
+// A section asked for by name, scrolled into the panel once Inspect has rendered.
+function revealSection(section) {
+  const target = contextScroller.value?.querySelector(`[data-context-section="${section}"]`);
+  if (!target) return false;
+  target.scrollIntoView?.({ block: 'nearest' });
+  return true;
 }
 onMounted(() => globalThis.addEventListener?.(CONTEXT_SHOW_VIEW_EVENT, showView));
 onBeforeUnmount(() => globalThis.removeEventListener?.(CONTEXT_SHOW_VIEW_EVENT, showView));
@@ -727,8 +770,8 @@ const panelSurface = computed(() =>
   !contextViewShown.value ? 'hidden' :
   missionVisible.value ? 'mission' :
   entityCard.value && !cardSetAside.value && !missionSetAside.value ? 'item' : 'view');
-watch(panelSurface, (surface) => entityCards.setPanelSurface(surface), { immediate: true, flush: 'sync' });
-onBeforeUnmount(() => entityCards.setPanelSurface(null));
+watch(panelSurface, (surface) => { entityCards.panelSurface = surface; }, { immediate: true, flush: 'sync' });
+onBeforeUnmount(() => { entityCards.panelSurface = null; });
 const panelChrome = usePanelChromeStore();
 // The folded name goes as the panel opens: opened from the keyboard, focus
 // moves to the expanded header's fold button.
@@ -1113,6 +1156,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
                 <!-- Radio shows only the source chosen on its row: the
                      internet stations, or the local receiver. -->
                 <template #cameras><div ref="cameraListHost"></div></template>
+                <template #imagery><div ref="imageryListHost" class="view-context__imagery-host"></div></template>
                 <template #lead><RadioStations v-if="!cockpit?.active" ref="radioStations" :module="radioModule" :ui="radioUi" @has-matches="radioListMatches = $event" /><LocalReceiverPlayer v-if="radioUi?.localReceiver" /></template>
               </ViewContext>
             </div>
@@ -1131,7 +1175,10 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <UiButton v-for="list in lists" :id="`context-list-tab-${list.id}`" :key="list.id" role="tab" :aria-selected="String(listShown === list.id)" :tabindex="listShown === list.id ? 0 : -1" :aria-controls="`context-list-${list.id}`" @click="showContextList(list.id)">{{ listLabel(list) }}</UiButton>
           </div>
           <div v-for="{ id } in CONTEXT_LISTS" :key="id" v-show="listShown === id" :id="`context-list-${id}`" class="context-list" :role="lists.length > 1 ? 'tabpanel' : undefined" :aria-labelledby="lists.length > 1 ? `context-list-tab-${id}` : undefined">
-            <div :id="`${id}-panel-body`" class="context-list__body ui-scroll" :data-news-hidden="id === 'news' && !(listShown === id && contextSurfaceShown) ? '' : null"></div>
+            <!-- Recent Imagery's body moves into Inspect's section while it
+                 shows (the selector is only the page markup's target). -->
+            <Teleport v-if="id === 'recent-imagery'" :to="imageryListHost ?? `#context-list-${id}`" :disabled="!imageryListHost"><div id="recent-imagery-panel-body" class="context-list__body ui-scroll"></div></Teleport>
+            <div v-else :id="`${id}-panel-body`" class="context-list__body ui-scroll" :data-news-hidden="id === 'news' && !(listShown === id && contextSurfaceShown) ? '' : null"></div>
           </div>
         </div>
         <!-- Keep these sections registered with PanelChrome while Inspect is hidden. -->

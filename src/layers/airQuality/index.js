@@ -169,6 +169,8 @@ const GROUND_MAX_M = 9000;
 const NO_KEY_RETRY_MS = 10 * 60_000;
 /** An update resolves on the first provider's answer, or after this long. */
 const FIRST_ANSWER_CAP_MS = 5_000;
+/** How long Inspect waits for a view's station search to go on (partial answers with a next pass) before it reads the model instead. */
+const STATION_SEARCH_WAIT_MS = 30_000;
 /** Remembered AQI-view values fill other views' tiles for this long. */
 const REMEMBERED_MS = HOUR_MS;
 /** The layer's id on the world clock. */
@@ -506,6 +508,10 @@ export function createAirQualityLayer({
     answeredAt: null,
     /** Whether it answered in this view: data, a failure, or no key. */
     settled: false,
+    /** Whether its last answer was partial with a next pass due, so a nearer station may still come. */
+    searching: false,
+    /** When this view stops waiting for that search (ms). */
+    searchUntil: null,
     /** Whether its last failure was the network refusing the key. */
     keyRejected: false,
     /** Whether its last failure was the network's request budget. */
@@ -526,6 +532,8 @@ export function createAirQualityLayer({
   let removeMoveEnd = null;
   let moveTimer = null;
   let retryTimer = null;
+  /** Reads the card again when a view's station search stops being waited for. */
+  let searchTimer = null;
   /** The stations' time last asked for (`timeKey`). */
   let stationsKey = null;
   /** Merges the drawn set again when its next reading turns too old. */
@@ -656,6 +664,18 @@ export function createAirQualityLayer({
         .map((entry) => entry.requiresKeyId),
     ),
   ];
+  /**
+   * Whether every asked provider has answered in this view (data, a failure,
+   * no key, or off here); one still searching for a nearer station is not
+   * settled.
+   */
+  const stationsSettled = () =>
+    asked().every((entry) => {
+      const state = stateOf(entry);
+      return (
+        state.settled && !(state.searching && Date.now() < state.searchUntil)
+      );
+    });
   /** Whether a key is all that stands between the layer and its stations. */
   const keyRequired = () =>
     _enabled && missingKeys().length > 0 && !asked().some(answered);
@@ -703,6 +723,27 @@ export function createAirQualityLayer({
       at - Date.now() + 100,
     );
   };
+  /** When the last station search stops being waited for, the card reads again: the model may answer. */
+  const armSearchEnd = () => {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    const until = Math.max(
+      ...asked().map((entry) => {
+        const state = stateOf(entry);
+        return state.searching ? state.searchUntil : -Infinity;
+      }),
+    );
+    if (!_enabled || !Number.isFinite(until)) return;
+    searchTimer = setTimeout(
+      () => {
+        searchTimer = null;
+        if (_enabled) notify();
+      },
+      Math.max(0, until - Date.now()) + 100,
+    );
+    // Under Node (tests, tools) a pending search end keeps no process alive.
+    searchTimer?.unref?.();
+  };
   const setRetry = (entry, at) => {
     stateOf(entry).retryAt =
       entry.viewDriven && _enabled && Number.isFinite(at)
@@ -723,6 +764,8 @@ export function createAirQualityLayer({
     moveTimer = null;
     clearTimeout(ageTimer);
     ageTimer = null;
+    clearTimeout(searchTimer);
+    searchTimer = null;
   };
 
   /** The camera's lon/lat rectangle in degrees, or null when unresolvable. */
@@ -1770,6 +1813,14 @@ export function createAirQualityLayer({
         aqiMemory.set(entry.id, { at: Date.now(), readings: usable });
       state.coverage = coverage;
       setRetry(entry, coverage?.retryAt);
+      // A partial answer with a next pass may yet find a station nearer the
+      // point: the model waits for it, at most STATION_SEARCH_WAIT_MS per view.
+      const continuing =
+        coverage?.partial === true &&
+        coverage.stale !== true &&
+        state.retryAt !== null;
+      if (continuing) state.searchUntil ??= Date.now() + STATION_SEARCH_WAIT_MS;
+      state.searching = continuing && Date.now() < state.searchUntil;
       _lastUpdate = Date.now();
       apply();
       return true;
@@ -1777,6 +1828,8 @@ export function createAirQualityLayer({
       if (request.signal.aborted || state.request !== request) return _enabled;
       state.request = null;
       state.settled = true;
+      // A failure lets the model answer.
+      state.searching = false;
       // A key the network refused: the card says to check it.
       state.keyRejected = error?.code === 'key_rejected';
       state.rateLimited = error?.code === 'rate_limited';
@@ -1810,6 +1863,7 @@ export function createAirQualityLayer({
       return state.retryAt !== null;
     } finally {
       armRetry();
+      armSearchEnd();
       notify();
     }
   };
@@ -1868,17 +1922,27 @@ export function createAirQualityLayer({
     }
     const rect = currentView();
     const requestedView = JSON.stringify(rect);
+    const hour = stationsAt();
     stationsKey = timeKey();
     let waiting = false;
     const jobs = [];
     for (const entry of entries) {
       const state = stateOf(entry);
+      // Another area or hour: its stations have not answered there yet.
+      if (
+        state.requestedAt !== hour ||
+        (entry.viewDriven && state.requestedView !== requestedView)
+      ) {
+        state.settled = false;
+        state.searching = false;
+        state.searchUntil = null;
+      }
       state.request?.abort();
       state.request = null;
       state.retryAt = null;
       state.status = 'loading';
       state.error = null;
-      state.requestedAt = stationsAt();
+      state.requestedAt = hour;
       if (entry.viewDriven) {
         state.requestedView = requestedView;
         // A camera that is still restoring its share-link position has no
@@ -2593,6 +2657,10 @@ export function createAirQualityLayer({
         state.coverage = null;
         state.error = null;
         state.retryAt = null;
+        // A new area: its stations have not answered yet.
+        state.settled = false;
+        state.searching = false;
+        state.searchUntil = null;
       }
       armRetry();
       clearTimeout(moveTimer);
@@ -2810,6 +2878,8 @@ export function createAirQualityLayer({
         const status = parkedStatus(entry);
         if (!status) return true;
         const state = stateOf(entry);
+        // Its answer stands in this view too: nothing to wait for.
+        state.settled = true;
         if (state.status !== status) {
           state.status = status;
           state.error =
@@ -3414,6 +3484,9 @@ export function createAirQualityLayer({
       }
       if (!nearest || nearestKm > AIR_QUALITY_VALUE_RADIUS_KM) {
         if (!modelSource) return noStationNear();
+        // A station may yet answer near here: loading, not a model estimate.
+        if (!stationsSettled())
+          return stationsTimely() ? { value: null, pending: true } : null;
         if (modelTimely()) return modelValueAt(lat, lon);
         return stationsTimely() ? noModelValue() : null;
       }

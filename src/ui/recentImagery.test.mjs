@@ -1297,3 +1297,32 @@ test('clicking the shown pass tile again keeps it shown', async (t) => {
   f.part(f.card(S18), 'ri-card-open').click();
   assert.equal(f.snap().pins.a.key, S18, 'second click keeps it shown');
 });
+
+test('a click on a day still being checked keeps the shown pass until that day proves to have imagery', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  // VIIRS days have no catalog answer: their probe decides.
+  const V15 = 'VIIRS:2026-09-15';
+  f.thumbnails.setStatus(S18, 'present');
+  f.layer.setVisibleRange(0, 4);
+  f.part(f.card(S18), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, S18);
+  f.part(f.card(V21), 'ri-card-open').click();
+  assert.equal(
+    f.snap().pins.a.key,
+    S18,
+    'the shown pass stays while V21 is checked',
+  );
+  f.thumbnails.probe(V21, 'present');
+  await settle();
+  assert.equal(f.snap().pins.a.key, V21, 'V21 shows once it has imagery');
+  f.part(f.card(V15), 'ri-card-open').click();
+  assert.equal(f.snap().pins.a.key, V21);
+  f.thumbnails.probe(V15, 'empty');
+  await settle();
+  assert.equal(
+    f.snap().pins.a.key,
+    V21,
+    'an empty day never replaces the shown pass',
+  );
+});

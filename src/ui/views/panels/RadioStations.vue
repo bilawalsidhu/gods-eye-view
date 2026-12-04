@@ -203,6 +203,15 @@ const stations = computed(() => {
   const city = selectedCity.value;
   return city ? filtered.filter((station) => cityOf(station)?.id === city) : filtered;
 });
+const foldSlot = shallowRef(null);
+defineExpose({ stations, foldSlot });
+// Only a page of the directory reaches the list's row and focus watchers.
+const pageWindow = computed(() => {
+  const total = stations.value.length;
+  const page = Math.min(memory.page, Math.max(0, Math.ceil(total / memory.size) - 1));
+  const first = page * memory.size;
+  return { total, items: stations.value.slice(first, first + memory.size) };
+});
 const listState = computed(() => {
   if (catalog.value.length) return 'ready';
   if (props.ui?.loading) return 'loading';
@@ -211,13 +220,6 @@ const listState = computed(() => {
     ? 'loading'
     : 'ready';
 });
-// Only a page of the directory reaches the list's row and focus watchers.
-const pageWindow = computed(() => {
-  const total = stations.value.length;
-  const page = Math.min(memory.page, Math.max(0, Math.ceil(total / memory.size) - 1));
-  const first = page * memory.size;
-  return { total, items: stations.value.slice(first, first + memory.size) };
-});
 const list = shallowRef(null);
 if (!props.cockpit) {
   watch(
@@ -225,7 +227,7 @@ if (!props.cockpit) {
       if (!props.ui?.enabled) return null;
       return {
         state: listState.value,
-        count: pageWindow.value.total,
+        count: stations.value.length,
         items: (list.value?.visiblePageRows ?? []).slice(0, 5).map(({ id }) => ({ id: String(id) })),
       };
     },
@@ -234,8 +236,6 @@ if (!props.cockpit) {
   );
   onBeforeUnmount(() => cards.setInspectorList('radio', null));
 }
-const foldSlot = shallowRef(null);
-defineExpose({ stations, foldSlot });
 const emit = defineEmits(['has-matches']);
 watch(
   () => Boolean(props.ui?.enabled && search.value && stations.value.length),

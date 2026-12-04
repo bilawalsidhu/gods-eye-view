@@ -1,115 +1,12 @@
-import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPinia } from 'pinia';
-import { createApp, nextTick } from 'vue';
-import ContextView from './views/ContextView.vue';
-import { useEntityCardStore } from './stores/entityCard.js';
-import { usePanelChromeStore } from './stores/panelChrome.js';
-import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { missionSitePin, placeIdentity } from './placeCard.js';
-import { resetListCardMemory } from './kit/ContextListCard.vue';
-
-const MISSIONS = [
-  {
-    id: 'mission-a',
-    title: 'Mission A',
-    lat: 28.56,
-    lon: -80.58,
-    site: 'SLC-40',
-  },
-  {
-    id: 'mission-b',
-    title: 'Mission B',
-    lat: 34.63,
-    lon: -120.61,
-    site: 'SLC-4E',
-  },
-];
-const settle = async () => {
-  for (let i = 0; i < 6; i++) {
-    await nextTick();
-    await new Promise((r) => setImmediate(r));
-  }
-};
-
-function fixture(t) {
-  resetListCardMemory();
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response('', { status: 503 });
-  document.body.replaceChildren();
-  const host = document.body.appendChild(document.createElement('div'));
-  const pinia = createPinia();
-  const app = createApp(ContextView).use(pinia);
-  const cards = useEntityCardStore(pinia);
-  const chrome = usePanelChromeStore(pinia);
-  app.mount(host);
-  const owner = chrome.connect({});
-  const manager = {
-    layers: new Map(),
-    isEnabled: () => false,
-    getAll: () => [],
-    subscribe: () => () => {},
-  };
-  cards.connect({
-    dataManager: () => manager,
-    previews: () => null,
-    canFollow: () => false,
-    follow() {},
-    flyTo() {},
-    pick: () => false,
-    letGo() {},
-    ask() {},
-  });
-  chrome.publish(owner, 'global-context-panel', { collapsed: false });
-  t.after(() => {
-    cards.connect(null);
-    chrome.detach(owner);
-    app.unmount();
-    globalThis.fetch = realFetch;
-  });
-  const missions = useSpaceMissionsStore(pinia);
-  const calls = [];
-  let roster = null;
-  let selected = null;
-  let scrollRequest = 0;
-  const view = (m) =>
-    m && {
-      ...m,
-      scrollRequest,
-      replay: { available: false, active: false },
-      payloads: [],
-      stages: [],
-      facts: [],
-    };
-  const layer = {
-    selectMissionAt(index) {
-      calls.push(['select', index]);
-      scrollRequest++;
-      selected = MISSIONS[index];
-      missions.publish({ roster, mission: view(selected) });
-    },
-    deselectMission() {
-      calls.push(['deselect']);
-      selected = null;
-      missions.publish({ roster, mission: null });
-    },
-    holdEntryFlight() {},
-    focusSelectedLaunchSite() {},
-    startSelectedReplay() {},
-    toggleReplayPause() {},
-    cancelReplay() {},
-    setReplaySpeed() {},
-  };
-  missions.connect(layer);
-  const setRoster = (entries) => {
-    roster = { count: String(entries.length), entries };
-    missions.publish({ roster, mission: view(selected) });
-  };
-  return { cards, missions, layer, calls, setRoster };
-}
-const entries = (n = 2) =>
-  MISSIONS.slice(0, n).map((m, index) => ({ id: m.id, index, label: m.title }));
+import {
+  MISSIONS,
+  entries,
+  fixture,
+  settle,
+} from '../testSupport/missionContext.mjs';
 
 test('opening a mission pin with Space Missions on and no mission selected keeps that mission', async (t) => {
   const { cards, missions, calls, setRoster } = fixture(t);

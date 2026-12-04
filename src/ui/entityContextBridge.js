@@ -39,7 +39,11 @@ import { t } from '../i18n/index.js';
 import { useContextStore } from './stores/context.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useDockedStore } from './stores/docked.js';
-import { isGlobeView, useEntityCardStore } from './stores/entityCard.js';
+import {
+  isGlobeView,
+  missionCardKey,
+  useEntityCardStore,
+} from './stores/entityCard.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useSceneStore } from './stores/scenes.js';
@@ -60,6 +64,7 @@ const CARD_HELD_SELECTIONS = new Set([
   'alpr-cameras',
   'fire-perimeters',
   'local-firms',
+  'weather-cyclones',
 ]);
 
 /** Camera distance (m) that frames an item of each kind. */
@@ -90,6 +95,8 @@ const FRAME_RANGE = Object.freeze({
   'plate reader': 700,
 });
 const DEFAULT_RANGE = 8_000;
+/** Closest framing (m) of a point item with no height known under it. */
+const UNKNOWN_GROUND_RANGE = 7_000;
 /**
  * Items the camera can follow: their layers follow through the camera port
  * with a key naming the item (src/data/followed.js).
@@ -218,15 +225,23 @@ export function installEntityContext({
     // A point item with no height of its own (a list row read before its
     // card) frames from the ground under it, not sea level, so a city on a
     // plateau or its 3D tiles never swallow the camera.
-    const height =
+    const known =
       card.pinHeightM ??
       card.altitudeM ??
       card.identity?.record?.altitudeM ??
-      groundUnder(card.lat, card.lon) ??
-      0;
+      groundUnder(card.lat, card.lon);
+    const height = known ?? 0;
     const framing = card.obscured ? WORLD_FOCUS_FRAMING['sighting-area'] : null;
     const pitch = framing?.pitchDeg ?? (card.kind === 'satellite' ? -90 : -45);
-    const range = framing?.rangeM ?? FRAME_RANGE[card.kind] ?? DEFAULT_RANGE;
+    const kindRange = FRAME_RANGE[card.kind] ?? DEFAULT_RANGE;
+    // With no height known under it, a close framing could end inside raised
+    // ground: frame from farther out instead, still low enough (about 5 km
+    // up at -45°) for residential roads to draw.
+    const range =
+      framing?.rangeM ??
+      (known === null || known === undefined
+        ? Math.max(kindRange, UNKNOWN_GROUND_RANGE)
+        : kindRange);
     return () => {
       port.flyToBounds(
         {
@@ -369,15 +384,20 @@ export function installEntityContext({
   // An item back in its feed after it left it is selected again in its layer,
   // as the click that picked it: a vessel is highlighted with its trail, and
   // an aircraft or vessel found again (`follow`) is followed.
+  // While set, a selection event is this reselection's own echo.
+  let reselecting = false;
   function reselect(card, { follow: andFollow = false } = {}) {
     const layer = getDataManager()?.layers?.get?.(card?.layerId)?.module;
     const id = card?.identity?.id;
     if (!layer || !id) return;
     try {
+      reselecting = true;
       if (andFollow && FOLLOWABLE.has(card.layerId)) follow(card);
       else if (card.layerId === 'ais-live-vessels') layer.selectById?.(id);
     } catch {
       // A layer going away meanwhile has nothing to select.
+    } finally {
+      reselecting = false;
     }
   }
 
@@ -564,12 +584,6 @@ export function installEntityContext({
       pickable: false,
     });
     if (!radiusRing) return;
-    const style = {
-      kind: 'dash',
-      color: RING_COLOR,
-      length: 40,
-      pattern16: 0xff00,
-    };
     radiusRing.upsert([
       {
         id: 'radius',
@@ -577,8 +591,12 @@ export function installEntityContext({
         mode: ringHeight > 0 ? 'geodesic' : 'draped',
         positions: ringPositions,
         widthPx: 3,
-        style,
-        ...(ringHeight > 0 ? { depthFail: style } : {}),
+        style: {
+          kind: 'dash',
+          color: RING_COLOR,
+          length: 40,
+          pattern16: 0xff00,
+        },
       },
     ]);
     rendererOf(viewer)?.requestRender?.();
@@ -703,6 +721,19 @@ export function installEntityContext({
     () => Boolean(cockpitStore.presence?.active),
     (active) => {
       if (active) setRadiusRing(null);
+    },
+  );
+  // A mission's ring stays while Context is collapsed and the mission stays
+  // selected (SpotConditions); it goes once that mission is closed or replaced.
+  const stopRingMission = watch(
+    () => (missionShown() ? missionCardKey(spaceMissions.mission.id) : null),
+    (shown) => {
+      if (
+        !ringOwned &&
+        ringKey?.startsWith('rocket-launches:') &&
+        ringKey !== shown
+      )
+        setRadiusRing(null);
     },
   );
 
@@ -1156,9 +1187,13 @@ export function installEntityContext({
         [() => store.layerRevision, () => store.inspectorRows, manager],
         ([, , dm]) => {
           if (!dm?.layers?.size) return;
+          // While Inspect shows, its published rows are this read: no second
+          // one. A layer registered local-only keeps its state on this machine.
           recordLoadedCounts(
             shown() ? store.inspectorRows : store.allLayers(dm),
-            (id) => layerKindOf(dm.layers.get(id)?.module) === 'items',
+            (id) =>
+              !dm.isLocalOnly?.(id) &&
+              layerKindOf(dm.layers.get(id)?.module) === 'items',
           );
         },
         { immediate: true, flush: 'post' },
@@ -1248,6 +1283,11 @@ export function installEntityContext({
     const id = detail?.cameraId;
     if (!id || inCockpit()) return;
     if (store.card?.layerId === 'cctv' && store.card.identity?.id === id) {
+      if (
+        missionShown() &&
+        (detail.explicitReselection || !store.missionKeptOver())
+      )
+        spaceMissions.layer?.deselectMission?.();
       revealCurrentCard();
       return;
     }
@@ -1303,9 +1343,10 @@ export function installEntityContext({
         return;
       const reveal = !contextShown();
       if (store.card?.key === key) {
+        if (missionShown()) spaceMissions.layer?.deselectMission?.();
         if (reveal) openPanel();
       } else if (!store.select(identity, { reveal })) return;
-      showInspector();
+      showInspector({ card: true });
       photoCardGeneration = store.selectionGeneration();
     }
     // A restored link owns its final reveal. Acceptance alone must not switch tabs.
@@ -1381,18 +1422,6 @@ export function installEntityContext({
   doc?.addEventListener(STREET_LEVEL_PHOTO_REQUEST_EVENT, onStreetPhotoRequest);
   doc?.addEventListener(STREET_LEVEL_PHOTO_EVENT, onStreetPhoto);
 
-  // An opened mission takes precedence over a photo or place still loading.
-  const offMissionPick = watch(
-    () => (spaceMissions.enabled ? (spaceMissions.mission?.id ?? null) : null),
-    (id) => {
-      if (id !== null) {
-        store.claimDeferredPick();
-        store.cancelPendingLocate();
-      }
-    },
-    { flush: 'sync' },
-  );
-
   // A fire kept drawn past the FIRMS filter (picked from Context's "outside
   // the filter" list) goes back to the filter once its card closes.
   const offRevealedFire = watch(
@@ -1459,7 +1488,7 @@ export function installEntityContext({
       store.card?.layerId === record.layerId &&
       (currentId === id || bare(currentId) === bare(id))
     ) {
-      if (missionShown() && !store.missionKeptOver())
+      if (missionShown() && !store.missionKeptOver() && !reselecting)
         spaceMissions.layer?.deselectMission?.();
       return;
     }
@@ -1502,7 +1531,7 @@ export function installEntityContext({
     if (doc?.body?.hasAttribute?.('data-mobile-sheet')) return;
     if (doc?.querySelector?.(ESCAPE_OWNING_DIALOGS)) return;
     event.preventDefault();
-    if (mission) spaceMissions.layer?.deselectMission?.();
+    if (mission) store.escapeMission();
     else store.clear();
   };
   doc?.addEventListener?.('keydown', onKey);
@@ -1525,6 +1554,7 @@ export function installEntityContext({
     stopRingFollow();
     stopRingCockpit();
     stopRingScope();
+    stopRingMission();
     clearInterval(ringFollowTimer);
     ringFollowTimer = null;
     setRadiusRing(null);
@@ -1544,7 +1574,6 @@ export function installEntityContext({
     clearTimeout(quiet);
     offFollow();
     stopViewWatch();
-    offMissionPick();
     offCardSelection();
     offRevealedFire();
     doc?.removeEventListener('focusin', onSearchFocus);

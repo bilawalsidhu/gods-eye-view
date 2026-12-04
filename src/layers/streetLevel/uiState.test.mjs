@@ -116,6 +116,7 @@ test('summarizeCoverage is what getStats reports, without building a snapshot', 
     {
       count: 10,
       loading: true,
+      loadedAt: null,
       hint: 'Look down',
       error: 'boom',
       label: null,

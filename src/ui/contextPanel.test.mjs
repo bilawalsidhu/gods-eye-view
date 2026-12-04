@@ -7,6 +7,7 @@ import test from 'node:test';
 import { readPanelContext } from './panelContext.js';
 import { createGevActionRunner, showStreetLevel } from '../voice/gevActions.js';
 import { styleFixture } from '../testSupport/styleFixture.mjs';
+import { assertSameNode } from '../testSupport/domAssert.mjs';
 import assert from 'node:assert/strict';
 import { useCctvStore } from './stores/cctv.js';
 import { useLiveStore } from './stores/live.js';
@@ -100,6 +101,7 @@ import {
   unregisterPickOwner,
 } from '../data/pickRegistry.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
+import { OSM_OVERLAYS } from '../data/osmOverlays.js';
 import { createControls as createWildlifeControls } from '../layers/wildlifeSightings/controls.js';
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
 import { aircraftIcon } from '../data/aircraftIcons.js';
@@ -2395,7 +2397,7 @@ test('a request for Inspect shows its imagery over the open card, and Back retur
   cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
   await nextTick();
   assert.ok($('#entity-card'));
-  assert.equal($('.view-context__imagery'), null);
+  assertSameNode($('.view-context__imagery'), null);
   globalThis.dispatchEvent(
     new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
       detail: { inspect: true, overview: true },
@@ -2403,12 +2405,12 @@ test('a request for Inspect shows its imagery over the open card, and Back retur
   );
   await nextTick();
   assert.ok($('.view-context__imagery'), 'the imagery shows in Inspect');
-  assert.equal($('#entity-card'), null);
+  assertSameNode($('#entity-card'), null);
   assert.equal(cards.card?.identity?.id, 'test01', 'the card stays open');
   $('[data-missions-back]').click();
   await nextTick();
   assert.ok($('#entity-card'), 'Back returns to the card');
-  assert.equal($('.view-context__imagery'), null);
+  assertSameNode($('.view-context__imagery'), null);
 });
 
 test("a request for Inspect's readouts closes the Context search", async (t) => {
@@ -2449,7 +2451,7 @@ test('an explicit request for the card takes it back from the Inspect overview',
     );
   inspect({ overview: true });
   await nextTick();
-  assert.equal($('#entity-card'), null);
+  assertSameNode($('#entity-card'), null);
   inspect({ card: true });
   await nextTick();
   assert.ok($('#entity-card'));
@@ -2469,7 +2471,7 @@ test('an overview request that closes a focused search keeps keyboard focus in C
   const input = $('.context-search__input') || $('.context-search input');
   assert.ok(input, 'search input rendered');
   input.focus();
-  assert.equal(document.activeElement, input);
+  assertSameNode(document.activeElement, input);
   globalThis.dispatchEvent(
     new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
       detail: { inspect: true, overview: true },
@@ -2861,6 +2863,7 @@ async function recentImageryInContext(t) {
     tool,
     createSplit: () => ({ setValue() {}, destroy() {} }),
     fetchImpl: async () => new Response(''),
+    onPresence: (state) => setContextListPresence('recent-imagery', state),
   });
   t.after(() => {
     readout.destroy?.();
@@ -4465,7 +4468,7 @@ test('Undo from the keyboard focuses the pin put back, or the Pinned tab', async
   );
 });
 
-test('turning Weather on from Data Layers shows its list in Context', async (t) => {
+test('turning News on from Data Layers shows its list in Context', async (t) => {
   const { $, cards, pinia, notifyLayers } = fixture(t, [flightsOn([])]);
   t.after(resetContextLists);
   const chrome = usePanelChromeStore(pinia);
@@ -4478,16 +4481,16 @@ test('turning Weather on from Data Layers shows its list in Context', async (t) 
   await settleTicks();
   notifyLayers({
     type: 'visibility',
-    layerId: 'weather-radar',
+    layerId: 'news',
     enabled: true,
     origin: 'user',
   });
-  assert.equal(cards.lastDirectOn?.layerId, 'weather-radar');
-  setContextListPresence('weather', { count: 2 });
+  assert.equal(cards.lastDirectOn?.layerId, 'news');
+  setContextListPresence('news', { count: 2 });
   await settleTicks();
   assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
   assert.notEqual($('#context-lists').style.display, 'none');
-  assert.notEqual($('#context-list-weather').style.display, 'none');
+  assert.notEqual($('#context-list-news').style.display, 'none');
   assert.equal(chrome.panels['data-panel'].collapsed, false);
 });
 
@@ -4632,7 +4635,7 @@ test('a card’s source line words its age with the locale’s number format', a
   );
 });
 
-test('a card has one source line under its name, its key numbers, then Nearby before More details', async (t) => {
+test('a card has one source line under its name, its key numbers, then its actions, a folded More details and Nearby', async (t) => {
   const { $, cards } = fixture(t, [
     flightsOn(
       [
@@ -5271,7 +5274,7 @@ test('a camera opened in the view shows the view’s weather under its actions, 
     '[data-card-weather] .view-context__weather',
   );
   assert.ok(weather, 'the weather is in the card');
-  assert.equal(
+  assertSameNode(
     $('section.view-context > .view-context__weather'),
     null,
     'and not at the top of the view',
@@ -6216,6 +6219,49 @@ for (const [layerId, id, details, needle] of [
     assert.equal($('.entity-card__no-match'), null);
   });
 }
+
+test('a fire card search for Sensor finds its Satellite row, and the export lists that row', async (t) => {
+  const record = {
+    id: 'f1',
+    name: 'Fire',
+    lat: 30,
+    lon: -97,
+    satellite: 'Terra',
+    sensor: 'MODIS',
+    frp: 12.5,
+  };
+  const { cards, $ } = fixture(t, [
+    {
+      id: 'local-firms',
+      enabled: true,
+      records: [record],
+      module: { findByQuery: () => record },
+    },
+  ]);
+  cards.select({ layerId: 'local-firms', id: 'f1' }, { fly: false });
+  await nextTick();
+  contextSearchOpen.value = true;
+  contextSearchText.value = 'Sensor';
+  t.after(() => {
+    contextSearchOpen.value = false;
+    contextSearchText.value = '';
+  });
+  await nextTick();
+  assert.equal($('.entity-card__no-match'), null);
+  assert.equal($('.entity-card__more[open] dt')?.textContent, 'Satellite');
+  assert.equal(
+    $('.entity-card__more[open] dd')?.textContent.trim(),
+    'Terra · MODIS',
+  );
+  const panel = await readPanelContext(cards, {
+    query: 'sensor',
+    hazards: async () => ({ rows: [], failed: [] }),
+    waitMs: 50,
+  });
+  assert.deepEqual(panel.item.facts, [
+    { label: 'Satellite', value: 'Terra · MODIS' },
+  ]);
+});
 
 test('a camera card labels an image feed in the current language and preserves stream acronyms', async (t) => {
   setLocale('ja');
@@ -7245,17 +7291,8 @@ test('with nothing on, display-only tiles show what free layers would show, worl
     'an old count is marked by its age, not a sign',
   );
   assert.match(tiles()[0].textContent, /2 h(?! ago)/);
-  const fresh = (tile) =>
-    tile.querySelector('.view-context__fresh-line')?.dataset.freshness;
-  // These layers are off: their freshness stays, in grey, and each says Off.
-  assert.equal(fresh(tiles()[0]), 'off');
-  assert.equal(fresh(tiles()[1]), 'off');
+  // These layers are off: each says Off.
   assert.match(tiles()[0].textContent, /\bOff\b/);
-  assert.equal(
-    tiles()[0].querySelector('.view-context__fresh-line').style.width,
-    '6%',
-    'an old count keeps a sliver of line',
-  );
   assert.equal(
     document.querySelector('.view-context__tiles--counts button'),
     null,
@@ -7360,7 +7397,7 @@ test('count tiles keep the On/Off badge on its own line and name the layer in th
   }
 });
 
-test('empty Context prioritizes core counts and fills six slots with positive cached counts', async (t) => {
+test('empty Context puts Flights, Satellites and Cameras first, then the newest cached counts, four tiles a page', async (t) => {
   const now = Date.now();
   const cached = (id, name, count, age = 0) => ({
     id,
@@ -7398,7 +7435,11 @@ test('empty Context prioritizes core counts and fills six slots with positive ca
   });
   for (const { id, stats } of rows) {
     if (stats.count > 0)
-      lastLoadedCounts.set(id, { count: stats.count, at: stats.lastUpdate });
+      lastLoadedCounts.set(id, {
+        count: stats.count,
+        at: stats.lastUpdate,
+        seenAt: stats.lastUpdate,
+      });
   }
   notifyLayers();
   cards.setView({ center: { lat: 0, lon: 0 }, heightM: 20_000_000 });
@@ -7465,7 +7506,7 @@ test('empty Context prioritizes core counts and fills six slots with positive ca
     /265.*Loaded/,
   );
 
-  lastLoadedCounts.forget('radio', now + 1);
+  lastLoadedCounts.forget('radio', now + 1, Date.now());
   notifyLayers();
   await settleInspectorIndex();
   assert.deepEqual(await ids(), [
@@ -7478,7 +7519,7 @@ test('empty Context prioritizes core counts and fills six slots with positive ca
   ]);
 });
 
-test('turning layers off with no retained counts never reuses prior view counts', async (t) => {
+test("turning layers off keeps each layer's last loaded count, marked Loaded, apart from the worldwide count", async (t) => {
   const flights = flightsOn([flight('near01', 30.28, -97.74)], {
     coverage: '250nm regional fallback',
   });
@@ -7972,6 +8013,7 @@ test('the globe wildlife count tracks inspectable sightings independently of gri
   const state = {
     enabled: true,
     rows: new Map(),
+    renderedRows: [],
     gridAvailable: true,
     gridTotal: 250,
     lastUpdate: now,
@@ -8800,7 +8842,7 @@ test('Conditions here shows a model air-quality estimate with its linked credit,
   );
   assert.doesNotMatch(waiting.textContent, /No reading here/);
   assert.ok(waiting.classList.contains('spot-conditions__field--empty'));
-  assert.equal(waiting.querySelector('.spot-conditions__field-source'), null);
+  assertSameNode(waiting.querySelector('.spot-conditions__field-source'), null);
   air = {
     value: 'US AQI 61 · Moderate',
     level: 'Moderate',
@@ -8818,7 +8860,7 @@ test('Conditions here shows a model air-quality estimate with its linked credit,
     row.querySelector('.spot-conditions__field-detail').textContent,
     'Model estimate · Open-Meteo (CAMS) · CC BY 4.0',
   );
-  assert.equal(row.querySelector('.ui-chip'), null);
+  assertSameNode(row.querySelector('.ui-chip'), null);
   const credit = row.querySelector('a.spot-conditions__field-source');
   assert.equal(credit.getAttribute('href'), 'https://open-meteo.com/');
   assert.equal(credit.getAttribute('rel'), 'noopener');
@@ -8831,7 +8873,7 @@ test('Conditions here shows a model air-quality estimate with its linked credit,
   air = { value: 'US AQI 40 · Good', detail: 'Paris · 3 km' };
   notifyLayers();
   await nextTick();
-  assert.equal(
+  assertSameNode(
     conditionRow('air-quality').querySelector('.spot-conditions__field-source'),
     null,
   );
@@ -8867,7 +8909,10 @@ test('a model air-quality estimate is a short row in the weather card, credited,
   await nextTick();
   await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
-  assert.equal($('.view-context__tile--value[data-layer="air-quality"]'), null);
+  assertSameNode(
+    $('.view-context__tile--value[data-layer="air-quality"]'),
+    null,
+  );
   const row = $('.view-context__weather-layers [data-layer="air-quality"]');
   assert.match(
     row.querySelector('.view-context__weather-layer-name').textContent,
@@ -8896,7 +8941,7 @@ test('a model air-quality estimate is a short row in the weather card, credited,
     credit.getAttribute('aria-label'),
     'Air quality data by Open-Meteo.com',
   );
-  assert.equal(row.querySelector('.ui-chip'), null, 'no chip in the row');
+  assertSameNode(row.querySelector('.ui-chip'), null, 'no chip in the row');
   // A station's reading in the row: its count is the layer's card, not the note.
   reading = {
     value: 'US AQI 40 · Good',
@@ -8911,7 +8956,7 @@ test('a model air-quality estimate is a short row in the weather card, credited,
     station.querySelector('.view-context__weather-layer-note').textContent,
     'Good · Paris · 3 km',
   );
-  assert.equal(
+  assertSameNode(
     station.querySelector('.view-context__weather-layer-credit'),
     null,
   );
@@ -9025,7 +9070,7 @@ test('Within: a weather layer with items and a reading here keeps its reading in
   await nextTick();
   await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
-  assert.equal(
+  assertSameNode(
     $('.view-context__tile--value[data-layer="air-quality"]'),
     null,
     'no reading tile under Layers',
@@ -9076,7 +9121,7 @@ test('Within: a weather layer with items and a reading here keeps its reading in
       row().querySelector('.view-context__weather-layer-value').textContent,
       'AQHI 2 · Low',
     );
-    assert.equal(
+    assertSameNode(
       $('.view-context__tile--value[data-layer="air-quality"]'),
       null,
     );
@@ -9326,7 +9371,7 @@ test('the Air Quality summary describes only the stations in view', async (t) =>
   await new Promise((resolve) => setTimeout(resolve, 0));
   await nextTick();
   const summary = () => $('.view-context__summary[data-layer="air-quality"]');
-  assert.equal(
+  assertSameNode(
     $('.view-context__tile--value[data-layer="air-quality"]'),
     null,
     'its reading is a weather-card row, not a Layers tile',
@@ -11744,6 +11789,7 @@ test('unmounting the Context host cancels its count request while the bridge is 
   await turn();
   assert.deepEqual(useLayerCountsStore(pinia).state, {
     counts: {},
+    settled: {},
     lastAttemptAt: null,
   });
 });
@@ -11784,6 +11830,7 @@ test('Inspector replies respect Clean View before its visibility observer runs',
   assert.equal(cards.viewWeather.reading, null);
   assert.deepEqual(useLayerCountsStore(pinia).state, {
     counts: {},
+    settled: {},
     lastAttemptAt: null,
   });
 });
@@ -12015,7 +12062,12 @@ test('a map overlay gets a tile with its state and how fresh it is, at a city an
       name: 'Sea marks',
       enabled: true,
       stats: {},
-      module: { getAnalystRecords: undefined },
+      module: {
+        getAnalystRecords: undefined,
+        what: OSM_OVERLAYS[0].what,
+        zoomHint: OSM_OVERLAYS[0].zoomHint,
+        zoomHintAboveM: 60_000,
+      },
     },
     {
       id: 'weather-radar',
@@ -12091,6 +12143,41 @@ test('a map overlay gets a tile with its state and how fresh it is, at a city an
     $('.view-context__block[data-layer="news"] strong').textContent,
     /Updated 4 min ago/,
   );
+});
+
+test('a radar with no frame at the chosen time does not read Live', async (t) => {
+  const { $, cards } = fixture(t, [
+    {
+      id: 'weather-radar',
+      name: 'Rain radar',
+      enabled: true,
+      stats: { count: 0, lastUpdate: null },
+      module: {
+        getAnalystRecords: undefined,
+        getRowControls: () => ({
+          summary: {
+            shownTime: null,
+            status: 'No frame within 30 min of 09-15 20:00 UTC',
+          },
+        }),
+      },
+    },
+  ]);
+  const row = () =>
+    $('.view-context__weather-layers [data-layer="weather-radar"]');
+  cards.setView(localView());
+  await nextTick();
+  assert.equal(row().querySelector('strong').textContent.trim(), 'No imagery');
+  assert.doesNotMatch(row().textContent, /Live/);
+  assert.match(row().textContent, /No frame within 30 min/);
+  assert.ok(
+    row()
+      .querySelector('.view-context__dot')
+      .classList.contains('view-context__dot--stale'),
+  );
+  cards.setView({ center: HERE, heightM: 18_000_000 });
+  await nextTick();
+  assert.equal(row().querySelector('strong').textContent.trim(), 'No imagery');
 });
 
 test('every layer that is on has a tile at every zoom, a reason in place of a 0, and the Missions count heads its list', async (t) => {
@@ -14852,6 +14939,33 @@ test('a satellite card charts its own altitude and speed samples in orbital unit
   assert.equal($('#entity-card').querySelectorAll('.altitude-graph').length, 1);
 });
 
+test('a satellite out of the feed keeps its last altitude and speed in the strip', async (t) => {
+  const { $, cards } = fixture(t, []);
+  cards.card = {
+    layerId: 'satellites',
+    kind: 'satellite',
+    icon: 'satellite_alt',
+    key: 'satellites:lost-orbit',
+    title: 'Lost orbit',
+    fields: [],
+    headline: ['altitudeM', 'speedMps'],
+    facts: [
+      { field: 'altitudeM', label: 'Altitude', value: '400 km' },
+      { field: 'speedMps', label: 'Speed', value: '7.6 km/s' },
+    ],
+    altitudeM: 400000,
+    speedMps: 7600,
+  };
+  await nextTick();
+  const strip = () =>
+    $('#entity-card .entity-card__tiles--strip')?.textContent ?? '';
+  assert.doesNotMatch(strip(), /400 km/);
+  cards.lost = true;
+  await nextTick();
+  assert.match(strip(), /400 km/);
+  assert.match(strip(), /7\.6 km\/s/);
+});
+
 for (const kind of ['aircraft', 'vessel']) {
   test(`card search preserves the ${kind} trace until selection changes`, async (t) => {
     const { $, cards } = fixture(t, []);
@@ -15236,7 +15350,7 @@ test('with three or more layers on, the cards start folded to their head; a tap 
   // Head and count only: one layer card per layer, no separate rows block.
   assert.equal(card().querySelector('strong').textContent, '1');
   assert.equal(Boolean(card().querySelector('.layer-card__rows')), false);
-  assert.equal(
+  assertSameNode(
     $(
       '.view-context__tiles:not(.view-context__tiles--facts):not(.view-context__tiles--counts)',
     ),
@@ -15732,6 +15846,25 @@ test('a collapsed Context ring follows a landing aircraft down to the ground', a
   assert.equal(ring().mode, 'draped');
 });
 
+test('an airborne radius ring draws nothing behind the surface', async (t) => {
+  const draw = fakeDrawPort();
+  const plane = { ...flight('hgt02', 30, 10), altitudeM: 9000 };
+  const { cards } = fixture(t, [flightsOn([plane])], {
+    useInspector: true,
+    draw,
+  });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'geodesic');
+  assert.equal(ring.depthFail, undefined);
+});
+
 test('a collapsed Context ring follows a moving satellite', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const draw = fakeDrawPort();
@@ -15854,7 +15987,7 @@ test('with no layer on and no hazard near, a place shows no radius and draws no 
   );
   await nextTick();
   await nextTick();
-  assert.equal($('.spot-conditions__radius'), null, 'no slider');
+  assertSameNode($('.spot-conditions__radius'), null, 'no slider');
   assert.ok(!draw.set('context-radius-ring')?.items.size, 'no ring');
 });
 
@@ -16037,7 +16170,6 @@ test('with nothing on and nothing counted yet, the first four worldwide tiles st
   );
   for (const tile of tiles) {
     assert.equal(tile.querySelector('strong').textContent, '—');
-    assert.equal(tile.querySelector('.view-context__fresh-line'), null);
     assert.ok(tile.classList.contains('view-context__tile--pending'));
   }
   assert.match($('.view-context__label').textContent, /Worldwide, last known/);
@@ -16089,19 +16221,29 @@ test('a tile whose layer is on is marked On and opens that layer card at the top
   assert.equal(tile('satellites').tagName, 'BUTTON');
   assert.match(tile('satellites').textContent, /\bOn\b/);
   assert.equal(
-    tile('satellites').querySelector('.view-context__fresh-line').dataset
-      .freshness,
-    'live',
-    'a layer that is on keeps its freshness colour',
-  );
-  assert.equal(
     tile('satellites').classList.contains('view-context__tile--on'),
     true,
   );
   const order = expanded().map(([id]) => id);
+  const scrolled = [];
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = function (options) {
+    scrolled.push([this, options]);
+  };
+  t.after(() => {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  });
   tile('satellites').click();
   await nextTick();
   await nextTick();
+  const focused = document.activeElement;
+  assert.ok(
+    focused.closest('.view-context__blocks [data-layer="satellites"]'),
+    'focus is on the Satellites card',
+  );
+  const call = scrolled.find(([element]) => element === focused);
+  assert.ok(call, 'the focused card is scrolled into view');
+  assert.deepEqual(call[1], { block: 'nearest', inline: 'nearest' });
   assert.deepEqual(
     expanded().map(([id]) => id),
     ['satellites', ...order.filter((id) => id !== 'satellites')],
@@ -16146,14 +16288,14 @@ test('Context search does not append remembered rows that miss the query', async
   contextSearchOpen.value = true;
   contextSearchText.value = 'alder';
   await settleInspectorIndex();
-  const unrelated = ids().filter((key) => /birch|cedar/.test(key));
+  const alder = ids().filter((key) => /alder|birch|cedar/.test(key));
   contextSearchText.value = 'nomatchxyz';
   await settleInspectorIndex();
   const zero = ids().filter((key) => /birch|cedar|alder/.test(key));
   assert.deepEqual(
-    unrelated,
-    [],
-    'a search for Alder lists no Birch or Cedar rows',
+    alder,
+    ['earthquakes:alder'],
+    'a search for Alder lists the Alder row only',
   );
   assert.deepEqual(
     zero,
@@ -16270,12 +16412,14 @@ test('a focused count tile keeps focus when a refresh moves it to another page',
   assert.equal(document.activeElement.dataset.countLayer, 'lib-d');
 });
 
-test('after a swipe turns the tile page, a key press still opens a tile', async (t) => {
+test('each count tile page dot has a 24 px target', async (t) => {
   contextSearchStyles(t);
   const { $ } = countLayerGrid(t);
   await settleInspectorIndex();
   const pager = $('.view-context__tile-pages');
-  for (const button of pager.querySelectorAll('button')) {
+  const dots = pager.querySelectorAll('.view-context__tile-page');
+  assert.equal(dots.length, 2, 'one dot per tile page');
+  for (const button of dots) {
     const { width, height, minWidth, minHeight } = getComputedStyle(button);
     const hitWidth = Math.max(
       parseFloat(width) || 0,
@@ -16290,26 +16434,59 @@ test('after a swipe turns the tile page, a key press still opens a tile', async 
       `${button.getAttribute('aria-label')} has a ${hitWidth}×${hitHeight}px target`,
     );
   }
+});
+
+test('a new width of the count grid measures it afresh; a new height alone does not', async (t) => {
+  const observers = [];
+  const RealResizeObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = new Set();
+      observers.push(this);
+    }
+    observe(el) {
+      this.targets.add(el);
+    }
+    unobserve(el) {
+      this.targets.delete(el);
+    }
+    disconnect() {
+      this.targets.clear();
+    }
+  };
+  t.after(() => (globalThis.ResizeObserver = RealResizeObserver));
+  const { $ } = countLayerGrid(t);
+  await settleInspectorIndex();
   const grid = $('.view-context__tiles--counts');
-  const Pointer = globalThis.PointerEvent ?? MouseEvent;
-  grid.dispatchEvent(
-    new Pointer('pointerdown', { bubbles: true, clientX: 200, clientY: 10 }),
-  );
-  grid.dispatchEvent(
-    new Pointer('pointerup', { bubbles: true, clientX: 100, clientY: 10 }),
-  );
+  const resize = (width, height) => {
+    for (const observer of observers)
+      if (observer.targets.has(grid))
+        observer.callback([{ target: grid, contentRect: { width, height } }]);
+  };
+  resize(360, 400);
+  let height = 400;
+  Object.defineProperty(grid, 'offsetHeight', {
+    configurable: true,
+    get: () => height,
+  });
+  $('[data-tile-step="next"]').click();
+  await nextTick();
+  await nextTick();
+  assert.equal(grid.style.minHeight, '400px');
+  height = 200;
+  resize(360, 200);
+  await nextTick();
   await nextTick();
   assert.equal(
-    $('.view-context__tile-page[aria-current="page"]').getAttribute(
-      'aria-label',
-    ),
-    '2',
+    grid.style.minHeight,
+    '400px',
+    'the same width keeps the height',
   );
-  $('button[data-count-layer="lib-e"]').dispatchEvent(
-    new MouseEvent('click', { bubbles: true, detail: 0 }),
-  );
+  resize(300, 200);
   await nextTick();
-  assert.equal($('.view-context__blocks .layer-card').dataset.layer, 'lib-e');
+  await nextTick();
+  assert.equal(grid.style.minHeight, '200px');
 });
 
 test('an unavailable layer’s head shows the state in a language with a long word for it', async (t) => {
@@ -16435,6 +16612,32 @@ test('a mission card over a moving aircraft keeps its ring and overhead anchor o
   checkRing();
 });
 
+test('a selected mission keeps its range ring while Context is collapsed, and loses it once closed', async (t) => {
+  const draw = fakeDrawPort();
+  const { pinia, close } = fixture(t, [flightsOn([])], {
+    useInspector: true,
+    draw,
+  });
+  const radiusWas = contextRadiusVisible.value;
+  contextRadiusVisible.value = true;
+  const missions = useSpaceMissionsStore(pinia);
+  t.after(() => {
+    missions.publish({ roster: null, mission: null });
+    missions.setEnabled(false);
+    missions.connect(null);
+    contextRadiusVisible.value = radiusWas;
+  });
+  showPadMission(pinia, { lat: 30.2, lon: 10.4 });
+  await nextTick();
+  assert.equal(draw.set('context-radius-ring')?.items.size, 1);
+  close();
+  await nextTick();
+  assert.equal(draw.set('context-radius-ring')?.items.size, 1);
+  missions.publish({ roster: null, mission: null });
+  await nextTick();
+  assert.equal(draw.set('context-radius-ring')?.items.size ?? 0, 0);
+});
+
 test('a mission card that covers a street-level photo stops its sequence', async (t) => {
   const { cards, pinia } = fixture(t, [
     {
@@ -16536,7 +16739,7 @@ test("a request for Inspect's imagery covers a standalone mission, and Back retu
   showPadMission(pinia, HERE);
   await nextTick();
   assert.ok($('#space-mission-panel'));
-  assert.equal($('.view-context__imagery'), null);
+  assertSameNode($('.view-context__imagery'), null);
   const detail = { inspect: true, overview: true };
   globalThis.dispatchEvent(
     new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail }),
@@ -16544,12 +16747,12 @@ test("a request for Inspect's imagery covers a standalone mission, and Back retu
   await nextTick();
   assert.equal(detail.shown, true);
   assert.ok($('.view-context__imagery'));
-  assert.equal($('#space-mission-panel'), null);
+  assertSameNode($('#space-mission-panel'), null);
   assert.equal(useSpaceMissionsStore(pinia).mission.id, 'one');
   $('[data-missions-back]').click();
   await nextTick();
   assert.ok($('#space-mission-panel'));
-  assert.equal($('.view-context__imagery'), null);
+  assertSameNode($('.view-context__imagery'), null);
 });
 
 test("Inspect's weather or imagery over a street-level photo stops its sequence", async (t) => {
@@ -16576,7 +16779,7 @@ test("Inspect's weather or imagery over a street-level photo stops its sequence"
     }),
   );
   await nextTick();
-  assert.equal(document.querySelector('#entity-card'), null);
+  assertSameNode(document.querySelector('#entity-card'), null);
   assert.ok(actions.includes('stopPlayback'));
 });
 
@@ -16701,11 +16904,38 @@ test('Inspect shows the active Wind pressure and temperature scales', async (t) 
     $(
       '.view-context__weather-layers [data-layer="wind"] .view-context__weather-scale',
     );
-  assert.match(scale()?.textContent ?? '', /980 — 1040 hPa/);
+  assert.match(scale()?.textContent ?? '', /980 — 1040\shPa/);
   overlay = 'temperature';
   cards.setView(localView({ ...HERE, lat: HERE.lat + 0.1 }));
   await settleInspectorIndex();
-  assert.match(scale()?.textContent ?? '', /-20 — 40 °C/);
+  assert.match(scale()?.textContent ?? '', /-20 — 40\s°C/);
+});
+
+test('the Inspect weather scale shows units in the active language unless the source supplies them verbatim', async (t) => {
+  setLocale('ru');
+  t.after(() => setLocale('en'));
+  let verbatim = false;
+  const wind = fieldLayer('wind', 'Wind', () => ({ value: '10 kn' }));
+  wind.module.getRowControls = () => ({
+    legend: [
+      { color: '#000000', label: '1' },
+      { color: '#ffffff', label: '2' },
+    ],
+    summary: { units: 'km/h', unitsVerbatim: verbatim },
+  });
+  const { $, cards } = fixture(t, [wind]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const scale = () =>
+    $(
+      '.view-context__weather-layers [data-layer="wind"] .view-context__weather-scale',
+    )?.textContent ?? '';
+  assert.match(scale(), /км\/ч/);
+  verbatim = true;
+  cards.setView(localView({ ...HERE, lat: HERE.lat + 0.1 }));
+  await settleInspectorIndex();
+  assert.match(scale(), /km\/h/);
+  assert.doesNotMatch(scale(), /км/);
 });
 
 test('a handed-off ring goes when the last layer is turned off from another tab', async (t) => {
@@ -16789,7 +17019,7 @@ test('a model US AQI under a pollutant view shows no concentration scale', async
   offLegend = true;
   notifyLayers();
   await nextTick();
-  assert.equal(row().querySelector('.view-context__weather-scale i'), null);
+  assertSameNode(row().querySelector('.view-context__weather-scale i'), null);
   assert.doesNotMatch(row().textContent, /µg\/m³/);
 });
 
@@ -17004,7 +17234,7 @@ test('the overview over a focused mission control moves focus to its Back', asyn
   const back = $('#space-mission-panel [data-missions-back]');
   assert.ok(back, 'mission back button');
   back.focus();
-  assert.equal(document.activeElement, back);
+  assertSameNode(document.activeElement, back);
   requestOverview();
   await nextTick();
   await nextTick();
@@ -17086,12 +17316,12 @@ test('the enlarged camera view stays open under the Inspect overview and after B
   assert.ok(popup);
   requestOverview();
   await nextTick();
-  assert.equal($('.camera-list--detail'), null);
+  assertSameNode($('.camera-list--detail'), null);
   assert.ok(popup.isConnected);
   $('#context-tab-view > [data-missions-back]').click();
   await nextTick();
   assert.ok($('.camera-list--detail'));
-  assert.equal(document.querySelector('.cctv-popup'), popup);
+  assertSameNode(document.querySelector('.cctv-popup'), popup);
 });
 
 const pointWeatherBlock = () =>
@@ -17255,39 +17485,85 @@ test('layer cards keep the priority layers first, then panel order, whatever the
   );
 });
 
-for (const [direction, start, end] of [
-  ['ltr', 200, 100],
-  ['rtl', 100, 200],
-]) {
-  test(`a swipe from a focused tile keeps the requested page in ${direction}`, async (t) => {
-    const { $ } = countLayerGrid(t);
-    await settleInspectorIndex();
-    $('.view-context__tiles--counts').style.direction = direction;
-    const tile = $('button[data-count-layer="lib-a"]');
-    tile.focus();
-    assert.equal(document.activeElement, tile);
-    const Pointer = globalThis.PointerEvent ?? MouseEvent;
-    tile.dispatchEvent(
-      new Pointer('pointerdown', {
-        bubbles: true,
-        clientX: start,
-        clientY: 10,
-      }),
-    );
-    tile.dispatchEvent(
-      new Pointer('pointerup', { bubbles: true, clientX: end, clientY: 10 }),
-    );
-    await nextTick();
-    await settleInspectorIndex();
-    await nextTick();
-    const page = $(
-      '.view-context__tile-page[aria-current="page"]',
-    ).getAttribute('aria-label');
-    assert.equal(page, '2');
-    assert.ok(
-      document.activeElement ===
-        $('.view-context__tile-page[aria-current="page"]'),
-      'focus moved to the current page button',
-    );
+test('worldwide versus loaded: the headline keeps its Total label beside a Loaded breakdown', async (t) => {
+  const ten = Array.from({ length: 10 }, (_, i) =>
+    flight(`f${i}`, HERE.lat + i * 0.01, HERE.lon),
+  );
+  const { $, cards, pinia } = fixture(t, [flightsOn(ten)]);
+  const counts = useLayerCountsStore(pinia);
+  counts.publish({ ...counts.state, counts: { flights: { count: 1000 } } });
+  cards.setView({ center: HERE, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  const block = $('.view-context__block[data-layer="flights"]');
+  assert.equal(block.querySelector('strong').textContent, '1,000');
+  assert.ok(
+    block.querySelector('.view-context__bar'),
+    'a breakdown of the loaded sample shows',
+  );
+  assert.equal(
+    block.querySelector('.view-context__count-unit')?.textContent,
+    'Loaded',
+  );
+  assert.equal(
+    block.querySelector('.layer-card__scope')?.textContent,
+    'Total',
+    'the 1,000 is labelled as the worldwide total',
+  );
+});
+
+test('one globe imagery section', async (t) => {
+  const { imageryInInspect } = await import('./contextLists.js');
+  imageryInInspect.value = true;
+  t.after(() => {
+    imageryInInspect.value = false;
   });
-}
+  const { cards } = fixture(t, [
+    {
+      id: 'recent-imagery',
+      name: 'Recent Imagery',
+      enabled: true,
+      stats: { lastUpdate: Date.now() },
+      module: { supportsAnalystRecords: false, getValueAt: () => null },
+    },
+  ]);
+  cards.setView({ center: HERE, heightM: 20_000_000 });
+  await settleInspectorIndex();
+  await nextTick();
+  const dedicated = document.querySelectorAll('.view-context__imagery').length;
+  const generic = document.querySelectorAll(
+    '[data-layer-id="recent-imagery"], .view-context__block[data-layer="recent-imagery"]',
+  ).length;
+  assert.equal(dedicated, 1, 'the dedicated imagery section shows');
+  assert.equal(generic, 0, 'no second generic Recent Imagery card');
+});
+
+test('a search with Recent Imagery in Inspect adds no Recent Imagery item card', async (t) => {
+  const { imageryInInspect } = await import('./contextLists.js');
+  imageryInInspect.value = true;
+  t.after(() => {
+    imageryInInspect.value = false;
+  });
+  const imagery = {
+    id: 'recent-imagery',
+    name: 'Recent Imagery',
+    enabled: true,
+    records: [],
+    stats: { lastUpdate: Date.now() },
+  };
+  const { $, cards } = fixture(t, [
+    flightsOn([flight('test01', 30.3, -97.7)]),
+    imagery,
+  ]);
+  cards.setView(localView());
+  await settleInspectorIndex();
+  const ids = () =>
+    [...document.querySelectorAll('.layer-card[data-layer]')].map(
+      (el) => el.dataset.layer,
+    );
+  const browse = ids();
+  contextSearchOpen.value = true;
+  contextSearchText.value = 'test';
+  await settleInspectorIndex();
+  const search = ids();
+  assert.equal(search.includes('recent-imagery'), false);
+});

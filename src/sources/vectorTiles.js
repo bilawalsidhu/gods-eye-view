@@ -239,7 +239,7 @@ export function createVectorTileSource({
     const abort = () => controller.abort(parentSignal?.reason);
     parentSignal?.throwIfAborted();
     // Cached tiles never reach request. Queued misses check at admission.
-    const held = refusal && heldError(now());
+    const held = heldError(now());
     if (held) throw held;
     parentSignal?.addEventListener('abort', abort, { once: true });
     if (trackAsSource) active.add(controller);
@@ -637,7 +637,7 @@ export function createVectorTileSource({
         throw new DOMException('Source cleared', 'AbortError');
       const good = results.filter((result) => !result.error);
       const partial = good.length !== results.length;
-      const held = partial && refusal && heldError(now());
+      const held = partial && heldError(now());
       if (!good.length && partial) throw held || results[0].error;
       return {
         tiles: good.map((result) => result.value),

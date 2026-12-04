@@ -6,7 +6,6 @@ import { formatDate, formatNumber, t, tn } from '../../../i18n/index.js';
 import { firmsWindowLabel } from '../../../layers/firms/windowLabel.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import { contextRadiusKm } from '../../contextRadius.js';
-import { hazardSummary } from '../../hazardSummary.js';
 
 // Small charts of how a picked item is changing, from what the layers have
 // loaded: for a fire, the satellite hits around it by the hour over the last
@@ -18,6 +17,8 @@ const props = defineProps({
   active: { type: Boolean, default: true },
   /** Bumped by the card on every refresh. */
   tick: { type: Number, default: 0 },
+  /** The card's own lead figure as its hazard summary shows it ('' when none). */
+  lead: { type: String, default: '' },
 });
 
 const store = useEntityCardStore();
@@ -156,7 +157,7 @@ const fireLabel = computed(() => {
 const peakIsLead = computed(() =>
   props.card.layerId === 'local-firms' &&
   fire.value?.peak != null &&
-  hazardSummary(store, props.card)?.lead.value === frpNumber(fire.value.peak),
+  props.lead === frpNumber(fire.value.peak),
 );
 const fireBars = computed(() => (fire.value ? bars(fire.value.counts) : []));
 const powerLines = computed(() => (fire.value && fire.value.peak !== null ? gappedLines(fire.value.power) : []));

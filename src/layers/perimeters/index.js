@@ -11,6 +11,7 @@ import {
   PERIMETER_OVERLAY_SOURCE_ID,
   buildFireLabel,
   buildIncidentCard,
+  titleCase,
 } from './cards.js';
 import {
   PERIMETER_LABEL_RANGE_M,
@@ -675,19 +676,8 @@ export function createFirePerimetersLayer({
       _stale = false;
     },
 
-    /**
-     * Every incident the feed holds, at its card anchor, so Context lists the
-     * nearest past the view when few are in it.
-     */
-    getSeenRecords() {
-      if (!_draw || !_enabled) return [];
-      return Array.from(_fireById.values(), ({ id, name, anchor }) => ({
-        id,
-        name: name || id,
-        lat: anchor.lat,
-        lon: anchor.lon,
-      }));
-    },
+    /** Its analyst records are every incident the feed holds, for the nearest beyond the view. */
+    listsSeen: true,
 
     /** Snapshot incident facts at each fire's card anchor for Context, Nearby and search. */
     getAnalystRecords(maxCount = 2000) {
@@ -700,6 +690,8 @@ export function createFirePerimetersLayer({
         // A time after the moment shown is unknown in this snapshot.
         for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
           if (key in facts) facts[key] = knownAt(facts[key], _at);
+        // As the card names it: WFIGS sends it in capitals.
+        if (facts.complexName) facts.complexName = titleCase(facts.complexName);
         result.push({
           id,
           ...facts,

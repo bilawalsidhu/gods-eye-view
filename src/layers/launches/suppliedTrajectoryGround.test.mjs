@@ -12,17 +12,15 @@ const orbit = Array.from({ length: 96 }, (_, i) => {
   const a = (i / 96) * 2 * Math.PI;
   return fromDegrees(100 + 60 * Math.cos(a), 40 * Math.sin(a), 400_000);
 });
-const near = (path, target) => {
-  let best = null;
-  for (const p of path) {
-    const d = Math.hypot(p.x - target.x, p.y - target.y);
-    if (!best || d < best.d) best = { d, p };
-  }
-  return toCartographicRadians(best.p).height;
-};
+/** The 3D distance, metres, from a point to the nearest sample of a path. */
+const nearestM = (path, target) =>
+  Math.min(
+    ...path.map((p) =>
+      Math.hypot(p.x - target.x, p.y - target.y, p.z - target.z),
+    ),
+  );
 
 test('supplied_trajectory_ground: supplied fixes keep their altitude when the pad is lifted', () => {
-  const flat = buildMissionPaths(pad, [fix5, fix10], orbit, null, 0).ascentPath;
   const lifted = buildMissionPaths(
     pad,
     [fix5, fix10],
@@ -32,16 +30,15 @@ test('supplied_trajectory_ground: supplied fixes keep their altitude when the pa
   ).ascentPath;
   const padH = toCartographicRadians(lifted[0]).height;
   assert.ok(Math.abs(padH - 1_000) < 1, `pad at ${padH}`);
-  const h5 = near(lifted, fix5),
-    h10 = near(lifted, fix10);
-  const f5 = near(flat, fix5),
-    f10 = near(flat, fix10);
-  assert.ok(
-    Math.abs(h5 - f5) < 5,
-    `5 km fix moved by ${(h5 - f5).toFixed(0)} m`,
-  );
-  assert.ok(
-    Math.abs(h10 - f10) < 5,
-    `10 km fix moved by ${(h10 - f10).toFixed(0)} m`,
-  );
+  // The lift ends before the first fix and the blend starts after the last.
+  for (const [name, fix] of [
+    ['5 km', fix5],
+    ['10 km', fix10],
+  ]) {
+    const missM = nearestM(lifted, fix);
+    assert.ok(
+      missM < 1,
+      `the ${name} fix is ${missM.toFixed(1)} m off the path`,
+    );
+  }
 });

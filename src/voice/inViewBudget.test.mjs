@@ -1,13 +1,11 @@
-// An in_view result of 12 visible entities plus a near-cap Context panel
-// overflows the 12,000-byte text-tool budget, and boundedToolResult replaces a
-// whole field (the larger of `visible` and `panel`). Without the panel (main),
-// the same scene and visible list fit.
+// get_entity_context results fitted to the 12,000-byte text-tool budget keep a
+// visible list and a compact Context panel instead of losing either field whole.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fitEntityContextResult } from './gevActions.js';
 import { fitPanel } from '../ui/panelContext.js';
 import { responseInstructionForToolResult } from './realtimeProtocol.js';
-import { boundedToolResult } from './textProtocol.js';
+import { boundedToolResult, TEXT_TOOL_MAX_BYTES } from './textProtocol.js';
 
 const pad = (n) => 'x'.repeat(n);
 const entity = (i) => ({
@@ -53,12 +51,16 @@ test('an in_view result keeps both its visible list and its panel', () => {
     '[omitted oversized field]',
     'fits without the panel',
   );
+  // As textChat sends a tool result.
+  const fitted = fitEntityContextResult(result);
   const out = boundedToolResult({
-    ...fitEntityContextResult(result),
-    responseGuidance: 'Answer briefly.',
+    ...boundedToolResult(fitted),
+    responseGuidance: responseInstructionForToolResult(fitted),
   });
-  assert.notEqual(out.visible, '[omitted oversized field]');
-  assert.notEqual(out.panel, '[omitted oversized field]');
+  assert.ok(Array.isArray(out.visible) && out.visible.length >= 1);
+  assert.equal(out.visible[0].id, 'e0');
+  assert.equal(out.panel.shows, 'view');
+  assert.ok(Buffer.byteLength(JSON.stringify(out)) <= TEXT_TOOL_MAX_BYTES);
 });
 
 test('a tighter tool budget can shrink an already compacted Context panel', () => {
@@ -116,4 +118,48 @@ test('a selected tool response keeps the open card when the scene and panel toge
   assert.equal(packed.panel.item.id, selected.id);
   assert.equal(packed.selected.id, selected.id);
   assert.ok(!('count' in packed));
+});
+
+test('a selected result over the text budget drops its longest properties on a copy and keeps its card', () => {
+  const properties = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [`k${i}`, pad(900)]),
+  );
+  const selected = {
+    id: 'a1',
+    name: 'Selected',
+    layerId: 'flights',
+    properties,
+  };
+  const fitted = fitEntityContextResult({
+    ok: true,
+    action: 'get_entity_context',
+    scope: 'selected',
+    scene: { label: pad(2000) },
+    selected,
+    panel: {
+      shows: 'item',
+      item: {
+        id: 'a1',
+        title: 'Card title',
+        facts: Array.from({ length: 6 }, () => ({
+          label: pad(100),
+          value: '界'.repeat(60),
+        })),
+      },
+    },
+  });
+  const out = boundedToolResult({
+    ...boundedToolResult(fitted),
+    responseGuidance: responseInstructionForToolResult(fitted),
+  });
+  assert.equal(fitted.selected.propertiesTruncated, true);
+  assert.ok(Object.keys(fitted.selected.properties).length < 12);
+  assert.equal(
+    Object.keys(selected.properties).length,
+    12,
+    'the selected record itself is not changed',
+  );
+  assert.equal(out.selected.id, 'a1');
+  assert.equal(out.panel.shows, 'item');
+  assert.ok(Buffer.byteLength(JSON.stringify(out)) <= TEXT_TOOL_MAX_BYTES);
 });

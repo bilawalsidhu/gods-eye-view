@@ -243,6 +243,11 @@ export function createIngestion({
         layerState.records = records;
         // Installations loaded this session, Places results excepted, for the nearest beyond the
         // view once a closer view holds few (capped, oldest out first).
+        // What another source taught it goes with that source.
+        if (layerState.seenRevision !== source.revision) {
+          layerState.seen = null;
+          layerState.seenRevision = source.revision;
+        }
         layerState.seen ??= new Map();
         for (const record of records) {
           const key = rememberedKey(record.id || record.name);

@@ -81,7 +81,6 @@ function surfaces() {
   return {
     rows: make('data-toggles', 'data-panel'),
     utilities: make('utilities-toggles', 'utilities-panel'),
-    weather: make('weather-panel-body', 'weather-panel'),
     news: make('news-panel-body', 'news-panel'),
     recentImagery: make('recent-imagery-panel-body', 'recent-imagery-panel'),
   };
@@ -145,6 +144,7 @@ test(
         fetchImpl: async () => {
           throw new Error('offline');
         },
+        onPresence() {},
       }),
     );
     const panel = presentation.panel;
@@ -352,7 +352,6 @@ test(
       'the catch-up shows what changed while hidden',
     );
     assert.ok(caughtUp.renders['utilities-toggles'] <= 1);
-    assert.equal(el.weather.childElementCount, 0, 'the retired Weather body stays empty');
     await quiet();
     invalidateAll(3);
     await settle(2);

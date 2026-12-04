@@ -18,6 +18,8 @@
  * Pure: no fetch, no DOM.
  */
 
+import { dimension, httpsUrlOn } from './photoUrl.js';
+
 /** The only hosts an image may come from: Commons' files and thumbnails. */
 const IMAGE_HOSTS = Object.freeze([
   'upload.wikimedia.org',
@@ -228,45 +230,21 @@ export function imageInfoUrl(titles) {
     titles: titles.slice(0, FILES_PER_REQUEST).join('|'),
     iiprop: 'url|size|extmetadata',
     iiurlwidth: String(IMAGE_WIDTH),
-    iiextmetadatafilter: 'Artist|Attribution|LicenseShortName|License|NonFree',
+    iiextmetadatafilter:
+      'Artist|Attribution|AttributionRequired|LicenseShortName|License|NonFree',
     format: 'json',
     formatversion: '2',
     origin: '*',
   })}`;
 }
 
-/** The parsed `https:` URL on `host`, or null. */
-function urlOn(value, hosts) {
-  if (typeof value !== 'string' || !value) return null;
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  return url.protocol === 'https:' &&
-    !url.username &&
-    !url.password &&
-    !url.port &&
-    [hosts].flat().includes(url.hostname)
-    ? url
-    : null;
-}
-
 /** An image URL on Commons' image hosts, without its query or fragment. */
 function imageUrl(value) {
-  const url = urlOn(value, IMAGE_HOSTS);
+  const url = httpsUrlOn(IMAGE_HOSTS, value);
   if (!url) return null;
   url.search = '';
   url.hash = '';
   return url;
-}
-
-function dimension(value) {
-  const number = Number(value);
-  return value != null && Number.isFinite(number) && number > 0
-    ? Math.round(number)
-    : null;
 }
 
 function text(value) {
@@ -298,10 +276,11 @@ export function plainText(html) {
     .trim();
 }
 
-function hasCredit(licence, photographer) {
+function hasCredit(licence, photographer, attributionRequired = true) {
   return Boolean(
     licence &&
     (photographer ||
+      !attributionRequired ||
       /^(?:CC0(?: 1\.0)?|Public domain(?: mark(?: 1\.0)?)?|PDM(?: 1\.0)?)$/i.test(
         licence,
       )),
@@ -319,8 +298,12 @@ function checkedImageInfo(page) {
   const photographer =
     plainText(meta.Attribution?.value) || plainText(meta.Artist?.value);
   const image = imageUrl(info.thumburl || info.url);
-  const link = urlOn(info.descriptionurl, PAGE_HOST);
-  if (!image || !link || !hasCredit(licence, photographer)) return null;
+  const link = httpsUrlOn(PAGE_HOST, info.descriptionurl);
+  // A licence that asks no credit (Commons' AttributionRequired "false") needs no author.
+  const attributionRequired =
+    text(meta.AttributionRequired?.value).toLowerCase() !== 'false';
+  if (!image || !link || !hasCredit(licence, photographer, attributionRequired))
+    return null;
   // The thumbnail's own size; without one, the original's scaled to it.
   let width = dimension(info.thumbwidth);
   let height = dimension(info.thumbheight);
@@ -340,6 +323,7 @@ function checkedImageInfo(page) {
     photographer,
     licence,
     link: link.href,
+    ...(!attributionRequired && { attributionRequired: false }),
   };
 }
 
@@ -349,7 +333,8 @@ function checkedImageInfo(page) {
  * @param {*} payload The Commons API's JSON answer.
  * @param {string[]} titles The file titles asked for, in order of preference.
  * @returns {{found: true, src: string, width: ?number, height: ?number,
- *   photographer: string, licence: string, link: string} | {found: false}}
+ *   photographer: string, licence: string, link: string,
+ *   attributionRequired?: false} | {found: false}}
  */
 export function readImageInfo(payload, titles) {
   const pages = payload?.query?.pages;
@@ -374,16 +359,19 @@ export function readImageInfo(payload, titles) {
  * linked to its Commons page and naming its licence, is a photo.
  * @param {*} photo `{found, src, width, height, photographer, licence, link}`.
  * @returns {{found: true, src: string, width: ?number, height: ?number,
- *   photographer: string, licence: string, link: string} | {found: false}}
+ *   photographer: string, licence: string, link: string,
+ *   attributionRequired?: false} | {found: false}}
  */
 export function parseCommonsVesselPhoto(photo) {
   if (!photo || typeof photo !== 'object' || photo.found !== true)
     return NO_PHOTO;
   const image = imageUrl(photo.src);
-  const page = urlOn(photo.link, PAGE_HOST);
+  const page = httpsUrlOn(PAGE_HOST, photo.link);
   const licence = text(photo.licence);
   const photographer = text(photo.photographer);
-  if (!image || !page || !hasCredit(licence, photographer)) return NO_PHOTO;
+  const attributionRequired = photo.attributionRequired !== false;
+  if (!image || !page || !hasCredit(licence, photographer, attributionRequired))
+    return NO_PHOTO;
   return {
     found: true,
     src: image.href,
@@ -392,5 +380,6 @@ export function parseCommonsVesselPhoto(photo) {
     photographer,
     licence,
     link: page.href,
+    ...(!attributionRequired && { attributionRequired: false }),
   };
 }

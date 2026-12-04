@@ -18,14 +18,17 @@ class Sequence {
 }
 export class Viewer {
   constructor() { globalThis.__seqViewer = this; this.sequence = new Sequence(); }
-  on() {} off() {} remove() {} resize() {} setRenderMode() {}
+  on(type, cb) { (this.handlers ??= new Map()).set(type, [...(this.handlers.get(type) ?? []), cb]); }
+  fire(type, event) { for (const cb of this.handlers?.get(type) ?? []) cb(event); }
+  off() {} remove() {} resize() {} setRenderMode() {}
   getComponent(name) { return name === 'sequence' ? this.sequence : null; }
   async moveTo(id) { this.image = { id, sequenceId: 's', cameraType: 'perspective', lngLat: { lng: 2, lat: 48 } }; return this.image; }
   async getImage() { return this.image; }
   async getPointOfView() { return { bearing: 0 }; }
 }
 export class GraphDataProvider {}
-export const RenderMode = { Fill: 1, Letterbox: 0 };`;
+export const RenderMode = { Fill: 1, Letterbox: 0 };
+export const NavigationDirection = { Next: 'next', Prev: 'prev' };`;
 const hooks = registerHooks({
   resolve(specifier, context, next) {
     if (specifier === 'mapillary-js')
@@ -72,4 +75,26 @@ test('playback state follows the sequence component when it stops on its own', a
     'one press after the end must play again',
   );
   assert.equal(seq.plays, 2, 'the press must issue play, not another stop');
+});
+
+test("Previous and Next stay off until the image's sequence links have loaded", async (t) => {
+  const adapter = createMapillaryViewer({ source: { token: '' } });
+  const host = document.body.appendChild(document.createElement('div'));
+  t.after(() => {
+    adapter.unmount();
+    host.remove();
+  });
+  await adapter.mount(host);
+  const viewer = globalThis.__seqViewer;
+  assert.equal(adapter.canStep(1), false);
+  viewer.fire('sequenceedges', { status: { cached: false, edges: [] } });
+  assert.equal(adapter.canStep(1), false);
+  let changes = 0;
+  adapter.onSequenceChange(() => changes++);
+  viewer.fire('sequenceedges', {
+    status: { cached: true, edges: [{ data: { direction: 'next' } }] },
+  });
+  assert.equal(adapter.canStep(1), true);
+  assert.equal(adapter.canStep(-1), false);
+  assert.ok(changes > 0);
 });

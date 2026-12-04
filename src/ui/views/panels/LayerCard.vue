@@ -1,7 +1,8 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, shallowRef, watch } from 'vue';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { listCardMemory, LIST_PAGE_SIZE } from '../../kit/ContextListCard.vue';
+import { clearCardShown, setCardShown } from '../../cardsShown.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import EntityMark from './EntityMark.vue';
@@ -69,7 +70,8 @@ function toggle() {
 const entries = computed(() => [...props.rows, ...props.overheadRows, ...props.beyond]);
 // The layer's filtered-out rows continue after its ordinary rows on the same pager.
 const afterCount = ref(0);
-const countAfter = (n) => { afterCount.value = n; };
+const afterShown = shallowRef([]);
+const countAfter = (n, rows = []) => { afterCount.value = n; afterShown.value = rows; };
 const total = computed(() => entries.value.length + afterCount.value);
 const pages = computed(() => Math.max(1, Math.ceil(total.value / LIST_PAGE_SIZE)));
 const page = computed(() => Math.min(memory.page, pages.value - 1));
@@ -101,6 +103,24 @@ watch(
   },
   { immediate: true },
 );
+// What the card shows, for the assistant's export: its rows split as its
+// dividers split them, and the filtered-out rows on the page.
+const owner = {};
+watch(
+  [open, page, pages, above, overhead, below, afterShown, total],
+  ([isOpen, at, of, inRange, overheadRows, beyondRows, filtered, all]) =>
+    setCardShown(props.memoryId, owner, {
+      folded: !isOpen && all > 0,
+      page: at,
+      pages: of,
+      rows: inRange,
+      overhead: overheadRows,
+      beyond: beyondRows,
+      filteredOut: isOpen ? filtered : [],
+    }),
+  { immediate: true },
+);
+onBeforeUnmount(() => clearCardShown(props.memoryId, owner));
 function turn(step) {
   const next = page.value + step;
   if (next < 0 || next >= pages.value) return;
@@ -131,7 +151,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="view-context__block layer-card" :class="{ 'layer-card--empty': !entries.length }" :data-layer="layerId" tabindex="-1">
+  <div ref="root" class="view-context__block layer-card" :class="{ 'layer-card--empty': !entries.length }" :data-layer="layerId" :data-list-memory="memoryId" tabindex="-1">
     <div class="view-context__block-head">
       <i class="view-context__dot" :class="`view-context__dot--${tone}`" role="img" :aria-label="toneText" :title="toneText"></i>
       <EntityMark :layer="layerId" :icon="icon" />

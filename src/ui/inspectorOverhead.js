@@ -83,3 +83,28 @@ export function overheadFold({
     count: overheadOnly ? above : both ? count + above : count,
   };
 }
+
+/**
+ * Nothing in view, rows past it: a layer card's head counts those rows
+ * (unless the layer's own summary leads).
+ */
+export function beyondOnlyHead({
+  globe,
+  settled,
+  count,
+  rows,
+  beyond,
+  fold,
+  headline,
+}) {
+  return (
+    !globe &&
+    settled &&
+    !count &&
+    !rows &&
+    beyond > 0 &&
+    !fold.overheadOnly &&
+    !fold.both &&
+    !headline
+  );
+}

@@ -17,7 +17,6 @@ import {
 import { createImagerySplit, globeSplitTarget } from './imagerySplit.js';
 import RecentImageryReadout from './recentImagery/RecentImageryReadout.vue';
 import { listCardMemory } from './kit/ContextListCard.vue';
-import { setContextListPresence } from './contextLists.js';
 import {
   PRODUCTS,
   boxKey,
@@ -216,7 +215,7 @@ function revealCard(scroller, card) {
 
 /**
  * Mount the readout into the panel body.
- * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, onPresence?: (state: ?{count: ?number}) => void }} deps
+ * @param {{ container: HTMLElement, layer: object, viewer?: object, tool?: object, createSplit?: Function, fetchImpl?: typeof fetch, createObjectUrl?: Function, revokeObjectUrl?: Function, requestRender?: Function, onPresence: (state: ?{count: ?number}) => void }} deps
  * @returns {{ root: HTMLElement, exportImage: (slot?: 'a' | 'b') => Promise<boolean>, update: () => void, destroy: () => void } | null}
  */
 export function createRecentImageryPanel({
@@ -229,7 +228,7 @@ export function createRecentImageryPanel({
   createObjectUrl = (blob) => URL.createObjectURL(blob),
   revokeObjectUrl = (url) => URL.revokeObjectURL(url),
   requestRender = () => findFrame(viewer)?.requestRender('recent-imagery'),
-  onPresence = (state) => setContextListPresence('recent-imagery', state),
+  onPresence,
 } = {}) {
   const document = container?.ownerDocument;
   if (!document?.createElement || !layer) return null;
@@ -262,6 +261,10 @@ export function createRecentImageryPanel({
   let split = null;
   let splitSignature = '';
   let exportError = null;
+  // A day clicked while still being checked, `{key, a, box}`: shown once it
+  // proves to have imagery, so the pass on the map stays until then; dropped
+  // if A or the box changed meanwhile (`a`, `box`: A's key and the box then).
+  let pendingShow = null;
   const exporting = new Set();
   let destroyed = false;
   let detailsOpen = false;
@@ -721,6 +724,7 @@ export function createRecentImageryPanel({
       // A preview or the box tool to undo: Esc is the readout's, not
       // Context's (which would clear its pick with the same key press).
       ownsEscape: Boolean(
+        pendingShow ||
         snapshot.preview.key ||
         snapshot.preview.pending ||
         snapshot.toolActive ||
@@ -871,9 +875,10 @@ export function createRecentImageryPanel({
   }
 
   // ---- input ------------------------------------------------------------
-  /** Escape clears the preview, then cancels the box tool. */
+  /** Escape drops a pending show and clears the preview, then cancels the box tool. */
   function escape() {
-    if (layer.clearPreview()) return true;
+    const pending = dropPendingShow();
+    if (layer.clearPreview() || pending) return true;
     if (tool?.isActive()) {
       tool.cancel('escape');
       return true;
@@ -881,10 +886,19 @@ export function createRecentImageryPanel({
     return false;
   }
 
+  /** Drop the day clicked while being checked; the readout paints again, so it no longer claims Escape. True when one was pending. */
+  function dropPendingShow() {
+    if (!pendingShow) return false;
+    pendingShow = null;
+    preserveScroll(paint);
+    return true;
+  }
+
   function pin(slotId, key) {
     if (!key) return;
     if (slotId === 'b' && snapshot.mode !== 'ab') return;
     exportError = null;
+    dropPendingShow();
     layer.toggleAssignment(slotId, key);
   }
 
@@ -900,10 +914,26 @@ export function createRecentImageryPanel({
     // A and B chips pick the side.
     if (card && target.closest('.ri-card-open')) {
       exportError = null;
+      dropPendingShow();
+      const key = card.dataset.key;
       const show = card.querySelector('.ri-chip[data-slot="a"]');
-      if (snapshot.mode === 'ab' || !show || show.disabled)
-        layer.preview(card.dataset.key);
-      else layer.setAssignment('a', card.dataset.key);
+      if (snapshot.mode === 'ab' || !show || show.disabled) {
+        layer.preview(key);
+        return;
+      }
+      const day = snapshot.candidates.find((c) => c.key === key);
+      if (day?.drapable || !snapshot.shown.a) layer.setAssignment('a', key);
+      else {
+        // Still being checked while a pass shows (pinned or previewed): it
+        // stays until this day proves to have imagery (applyChanges), and a
+        // day found empty drops it.
+        pendingShow = {
+          key,
+          a: snapshot.pins.a.key,
+          box: snapshot.box ? boxKey(snapshot.box) : '',
+        };
+        layer.preview(key);
+      }
       return;
     }
     if (target?.closest?.('.ri-swap') && !swap.disabled) {
@@ -911,8 +941,10 @@ export function createRecentImageryPanel({
       return;
     }
     const unpin = target?.closest?.('.ri-unpin');
-    if (unpin && !unpin.disabled)
+    if (unpin && !unpin.disabled) {
+      dropPendingShow();
       layer.setAssignment(unpin.dataset.unpin, null);
+    }
     // The layer owns the camera flight; the panel only asks.
     if (target?.closest?.('.ri-zoom-in') && !zoomIn.disabled)
       layer.zoomToFit?.();
@@ -927,7 +959,10 @@ export function createRecentImageryPanel({
       // An outer handler (Context, on the way down) took this Esc already.
       if (
         !event.defaultPrevented &&
-        (snapshot.preview.key || snapshot.preview.pending || tool?.isActive())
+        (snapshot.preview.key ||
+          snapshot.preview.pending ||
+          pendingShow ||
+          tool?.isActive())
       ) {
         event.preventDefault();
         escape();
@@ -1006,6 +1041,31 @@ export function createRecentImageryPanel({
     // takes this in-place path, without the divider or visible range.
     else if (changes.has('alpha') || changes.has('thumbnail'))
       preserveScroll(paint);
+    settlePendingShow();
+  }
+
+  /** Show the day clicked while being checked once it can drape, or drop it. */
+  function settlePendingShow() {
+    if (!pendingShow) return;
+    const day = snapshot.candidates.find((c) => c.key === pendingShow.key);
+    const status = day?.thumbnail?.status;
+    if (
+      !day ||
+      // The arrows (or another pick) moved on to another day.
+      snapshot.focus?.key !== pendingShow.key ||
+      snapshot.mode === 'ab' ||
+      status === 'empty' ||
+      status === 'error' ||
+      snapshot.pins.a.key !== pendingShow.a ||
+      (snapshot.box ? boxKey(snapshot.box) : '') !== pendingShow.box
+    )
+      dropPendingShow();
+    else if (day.drapable) {
+      const { key } = pendingShow;
+      // Cleared first: the assignment notifies and can come back here.
+      pendingShow = null;
+      layer.setAssignment('a', key);
+    }
   }
   // The readout's text is translated here; show it again in a new locale.
   const offLocale = onLocaleChange(render);
@@ -1015,9 +1075,12 @@ export function createRecentImageryPanel({
     root,
     exportImage,
     update: applyChanges,
+    // The box tool takes Escape first (src/app/tools.js): a pending show goes too.
+    cancelPendingShow: dropPendingShow,
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      pendingShow = null;
       stopPaging();
       body.disconnect();
       offLocale();

@@ -3048,7 +3048,7 @@
   "Show the Nepal context callout without a border or country fill": "הצגת הערת ההקשר של נפאל ללא גבול או מילוי מדינה",
   "Show the complete infrared image; 0% filter strength": "הצג את תמונת האינפרא-אדום המלאה; עוצמת סינון 0%",
   "Show the globe without a visual filter.": "הצגת הגלובוס ללא מסנן ראייה.",
-  "Show the street-level view full screen (Esc shrinks it)": "הצגת תצוגת הרחוב במסך מלא (Esc מכווץ אותה)",
+  "Enlarge the street-level view (Esc shrinks it)": "הגדלת תצוגת הרחוב (Esc מכווץ אותה)",
   "Show the two-line element set": "הצגת ערכת האלמנטים הדו-שורתית",
   "Show this scene on the Stories page": "הצגת הסצנה בדף Stories",
   "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "הצגת קבצי GeoJSON, KML, KMZ או GPX משלך על הגלובוס (או גרירתם אליו). תוכן הקבצים נשאר במכשיר הזה; שכבות-על עשויות להופיע בצילומי מסך המשותפים עם הקול.",
@@ -4719,6 +4719,7 @@
     "other": "{n} שיגורים"
   },
   "{n} m": "{n} m",
+  "{n} m ({quality})": "{n} מ׳ ({quality})",
   "{n} military aircraft": {
     "one": "{n} מטוס צבאי",
     "two": "{n} מטוסים צבאיים",

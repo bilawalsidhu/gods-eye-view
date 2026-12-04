@@ -1569,7 +1569,7 @@ test('Ask withholds a pinned wildlife location when its source or exact observat
   assert.equal(store.card.identity.id, sighting.stableId);
 });
 
-test('Nearby rows give the navigation owner the wildlife cell, a wreck and locator pin frames', async (t) => {
+test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin and plate reader frames', async (t) => {
   const nowMs = Date.UTC(2026, 10, 24, 12);
   const [sighting] = normalizeInatObservations(
     [
@@ -1595,7 +1595,21 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck and locat
     ({ id }) => id === 'immediate-collapse-viewpoint',
   );
 
-  for (const { id, module, center, height, radius, range } of [
+  const reader = {
+    getAnalystRecords: () => [{ id: 'c1', lat: 39.74, lon: -104.99 }],
+    getContextRecord: () => ({ id: 'c1', lat: 39.74, lon: -104.99 }),
+  };
+  for (const {
+    id,
+    name = id,
+    kind,
+    module,
+    center,
+    height,
+    radius,
+    range,
+    sampleHeightNow = () => 0,
+  } of [
     {
       id: 'wildlife-sightings',
       module: wildlife,
@@ -1624,8 +1638,31 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck and locat
       radius: 1,
       range: 8_000,
     },
+    // A plate reader with no known ground under it is framed from farther out.
+    {
+      id: 'alpr-cameras',
+      name: 'plate reader, ground unknown',
+      kind: 'plate reader',
+      module: reader,
+      center: { lat: 39.74, lon: -104.99 },
+      height: 0,
+      radius: 1,
+      range: 7_000,
+      sampleHeightNow: () => null,
+    },
+    {
+      id: 'alpr-cameras',
+      name: 'plate reader over known ground',
+      kind: 'plate reader',
+      module: reader,
+      center: { lat: 39.74, lon: -104.99 },
+      height: 1500,
+      radius: 1,
+      range: 700,
+      sampleHeightNow: () => 1500,
+    },
   ]) {
-    await t.test(id, (t) => {
+    await t.test(name, (t) => {
       const viewer = { scene: {} };
       const input = fakeInput(viewer);
       const flights = [];
@@ -1635,6 +1672,8 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck and locat
           on: () => () => {},
           flyToBounds: (bounds, options) => flights.push({ bounds, options }),
         },
+        // The ground under each row: sea level unless the row says.
+        query: { sampleHeightNow },
       });
       const layer = { id, enabled: true, module };
       const pinia = createPinia();
@@ -1660,6 +1699,7 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck and locat
         radiusKm: 25,
       });
       assert.ok(store.select(list.items[0].identity, { fly: true }));
+      if (kind) assert.equal(store.card.kind, kind);
       assert.equal(
         flights.length,
         0,
@@ -3484,7 +3524,7 @@ test('Esc on the globe lets a standalone mission go first', (t) => {
   assert.equal(store.card, null);
 });
 
-test('closing a bike station, airspace zone or ALPR camera card lets its map selection go', (t) => {
+test('closing a bike station, airspace zone, ALPR camera or storm card lets its map selection go', (t) => {
   const cleared = [];
   const make = (id) => ({
     module: {
@@ -3495,10 +3535,9 @@ test('closing a bike station, airspace zone or ALPR camera card lets its map sel
   const { store } = selectionFixture(
     t,
     new Map(
-      ['bikeshare', 'drone-airspace', 'alpr-cameras'].map((id) => [
-        id,
-        make(id),
-      ]),
+      ['bikeshare', 'drone-airspace', 'alpr-cameras', 'weather-cyclones'].map(
+        (id) => [id, make(id)],
+      ),
     ),
   );
   const pick = (id) => {
@@ -3508,6 +3547,160 @@ test('closing a bike station, airspace zone or ALPR camera card lets its map sel
   store.card = null;
   pick('drone-airspace');
   pick('alpr-cameras');
+  pick('weather-cyclones');
   pick('flights');
-  assert.deepEqual(cleared, ['bikeshare', 'drone-airspace', 'alpr-cameras']);
+  assert.deepEqual(cleared, [
+    'bikeshare',
+    'drone-airspace',
+    'alpr-cameras',
+    'weather-cyclones',
+  ]);
+});
+
+test('an explicit reselection of the open camera lets a standalone mission over its card go', (t) => {
+  const { store, dismiss, show } = selectionFixture(t);
+  store.card = { key: 'cctv:a', layerId: 'cctv', identity: { id: 'a' } };
+  show();
+  document.dispatchEvent(
+    new CustomEvent(CCTV_SELECTED_EVENT, {
+      detail: { cameraId: 'a', explicitReselection: true },
+    }),
+  );
+  assert.equal(dismiss.mock.callCount(), 1);
+  assert.equal(store.card.key, 'cctv:a');
+});
+
+test('an explicit Open of the photo already on the card brings the card back from the overview', (t) => {
+  const photo = { id: 'mapillary:A', name: 'A', lat: 47, lon: 2 };
+  const { store } = selectionFixture(
+    t,
+    new Map([
+      [
+        'street-level',
+        { module: { getAnalystRecords: () => [photo], openPhoto: () => true } },
+      ],
+    ]),
+  );
+  assert.equal(
+    store.select({ layerId: 'street-level', id: photo.id }, { reveal: false }),
+    true,
+  );
+  const shown = [];
+  const dispatchEvent = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (event) => {
+    if (event.type === 'gev:context-show-view') shown.push(event.detail);
+    return dispatchEvent?.(event);
+  };
+  t.after(() => {
+    if (dispatchEvent) globalThis.dispatchEvent = dispatchEvent;
+    else delete globalThis.dispatchEvent;
+  });
+  document.dispatchEvent(
+    new CustomEvent(STREET_LEVEL_PHOTO_REQUEST_EVENT, {
+      detail: { requestId: 1 },
+    }),
+  );
+  document.dispatchEvent(
+    new CustomEvent(STREET_LEVEL_PHOTO_EVENT, {
+      detail: {
+        id: photo.id,
+        lat: 47,
+        lon: 2,
+        requestId: 1,
+        revealFromOpen: true,
+      },
+    }),
+  );
+  assert.ok(
+    shown.some((detail) => detail?.inspect === true && detail?.card === true),
+    JSON.stringify(shown),
+  );
+});
+
+test("a mission opened by any route cancels the open card's pending marker pick", (t) => {
+  const cancelPendingSelect = t.mock.fn();
+  const { store, show } = selectionFixture(
+    t,
+    new Map([
+      [
+        'alpr-cameras',
+        { module: { isSelected: () => false, cancelPendingSelect } },
+      ],
+    ]),
+  );
+  store.card = {
+    key: 'alpr-cameras:c1',
+    layerId: 'alpr-cameras',
+    identity: { id: 'c1' },
+  };
+  show();
+  assert.equal(cancelPendingSelect.mock.callCount(), 1);
+  assert.deepEqual(cancelPendingSelect.mock.calls[0].arguments, ['c1']);
+});
+
+test('a vessel back in its feed keeps a standalone mission over its card', (t) => {
+  const layerId = 'ais-live-vessels';
+  const vessel = {
+    id: 'v1',
+    vesselId: 'v1',
+    name: 'Vessel one',
+    lat: 30,
+    lon: -97,
+  };
+  const records = [vessel];
+  const modules = new Map([
+    [
+      layerId,
+      {
+        module: {
+          getAnalystRecords: () => records,
+          selectById: (id) =>
+            globalThis.dispatchEvent(
+              new CustomEvent('gev:entity-selected', {
+                detail: {
+                  layerId,
+                  id: `ais-${id}`,
+                  properties: { vesselId: id },
+                },
+              }),
+            ),
+        },
+      },
+    ],
+  ]);
+  const { store, dismiss, show } = selectionFixture(t, modules);
+  store.select({ layerId, id: 'v1' });
+  show();
+  records.length = 0;
+  store.refresh({ forAction: true });
+  records.push(vessel);
+  store.refresh({ forAction: true });
+  assert.equal(dismiss.mock.callCount(), 0);
+});
+
+test('Esc on the globe steps back from a mission opened from another mission', (t) => {
+  const { store, missions, dismiss } = selectionFixture(t);
+  const roster = {
+    entries: [
+      { id: 'm1', index: 0, label: 'One' },
+      { id: 'm2', index: 1, label: 'Two' },
+    ],
+  };
+  const selectMissionAt = (i) =>
+    missions.publish({
+      roster,
+      mission: { id: roster.entries[i].id, title: roster.entries[i].label },
+    });
+  missions.connect({ selectMissionAt, deselectMission: dismiss });
+  missions.layer.selectMissionAt(0);
+  store.open({ layerId: 'rocket-launches', id: 'm2' }, { fromCard: true });
+  document.body.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  assert.equal(missions.mission.id, 'm1');
+  assert.equal(dismiss.mock.callCount(), 0);
 });

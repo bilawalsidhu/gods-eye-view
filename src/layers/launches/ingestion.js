@@ -44,6 +44,13 @@ export function createIngestion({
   source,
   services,
 }) {
+  /** Show Satellites the way Space Missions takes them: points (and orbits) like the layer's own. */
+  function borrowSatelliteDisplay(manager) {
+    const { showPoints, showOrbits } =
+      parts.policyHelpers.satelliteParamsForSpaceMissions(null);
+    manager.setLayerParams('satellites', { showPoints, showOrbits });
+  }
+
   function clearPostTleRetry() {
     if (layerState._retryTimer) clearTimeout(layerState._retryTimer);
     layerState._retryTimer = null;
@@ -146,9 +153,7 @@ export function createIngestion({
     }
     if (layerState._satelliteStateBeforeMission.display) {
       // Missions turns Satellites on, so its points show like the layer's own.
-      const { showPoints, showOrbits } =
-        parts.policyHelpers.satelliteParamsForSpaceMissions(null);
-      manager.setLayerParams('satellites', { showPoints, showOrbits });
+      borrowSatelliteDisplay(manager);
     }
     if (manager.isEnabled('satellites')) return;
     const activation = Promise.resolve(manager.setEnabled('satellites', true));
@@ -189,10 +194,7 @@ export function createIngestion({
       enabled: false,
       display: { showPoints, showOrbits },
     };
-    manager.setLayerParams('satellites', {
-      showPoints: true,
-      showOrbits: false,
-    });
+    borrowSatelliteDisplay(manager);
   }
 
   function keepRestoredSatellites() {

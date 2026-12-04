@@ -1,5 +1,6 @@
 import { readResponseJsonCapped } from '../../sources/httpBody.js';
 import { requestWithDeadline } from '../../sources/requestDeadline.js';
+import { parseRetryAfterMs } from '../../sources/retryAfter.js';
 
 const MAX_ANSWER_BYTES = 16 * 1024;
 /** How long a cell's answer is used, and a failed ask waits before the next. */
@@ -58,10 +59,13 @@ export function createAirQualitySpotModelSource({
         );
         if (!response.ok) {
           void response.body?.cancel().catch(() => {});
-          const seconds = Number(response.headers?.get('retry-after'));
+          const waitMs = parseRetryAfterMs(
+            response.headers?.get('retry-after'),
+            now(),
+          );
           const retryMs =
-            Number.isFinite(seconds) && seconds > 0
-              ? Math.min(MAX_RETRY_MS, Math.max(1000, seconds * 1000))
+            waitMs > 0
+              ? Math.min(MAX_RETRY_MS, Math.max(1000, waitMs))
               : FAILED_MS;
           throw Object.assign(
             new Error(`Air-quality model HTTP ${response.status}`),

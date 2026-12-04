@@ -2501,10 +2501,10 @@
   },
   "{count} cities with mapped cameras — click one to fly in": {
     "zero": "{count} مدينة بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها",
-    "one": "{count} مدينة بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها",
-    "two": "{count} مدينة بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها",
-    "few": "{count} مدينة بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها",
-    "many": "{count} مدينة بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها",
+    "one": "مدينة واحدة بها كاميرات مرسومة على الخريطة ({count}) — انقر عليها للانتقال إليها",
+    "two": "مدينتان بهما كاميرات مرسومة على الخريطة ({count}) — انقر على إحداهما للانتقال إليها",
+    "few": "{count} مدن بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها",
+    "many": "{count} مدينةً بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها",
     "other": "{count} مدينة بها كاميرات مرسومة على الخريطة — انقر على إحداها للانتقال إليها"
   },
   "Direction": "الاتجاه",
@@ -3108,7 +3108,7 @@
   "Show the Nepal context callout without a border or country fill": "عرض بطاقة سياق نيبال دون حدود أو تعبئة للدولة",
   "Show the complete infrared image; 0% filter strength": "عرض صورة الأشعة تحت الحمراء كاملة؛ قوة المرشح 0%",
   "Show the globe without a visual filter.": "عرض الكرة الأرضية دون مرشح بصري.",
-  "Show the street-level view full screen (Esc shrinks it)": "عرض صورة مستوى الشارع بملء الشاشة (Esc للتصغير)",
+  "Enlarge the street-level view (Esc shrinks it)": "تكبير صورة مستوى الشارع (Esc للتصغير)",
   "Show the two-line element set": "إظهار مجموعة العناصر ثنائية السطر",
   "Show this scene on the Stories page": "عرض هذا المشهد في صفحة Stories",
   "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "اعرض ملفات GeoJSON أو KML أو KMZ أو GPX الخاصة بك على الكرة الأرضية (أو أفلتها عليها). تبقى بيانات الملفات على هذا الجهاز؛ وقد تظهر الطبقات في لقطات الخريطة التي تُشارك مع المساعد الصوتي.",
@@ -5010,6 +5010,7 @@
     "other": "{n} عملية إطلاق"
   },
   "{n} m": "{n} م",
+  "{n} m ({quality})": "{n} م ({quality})",
   "{n} military aircraft": {
     "zero": "{n} طائرة عسكرية",
     "one": "طائرة عسكرية واحدة ({n})",

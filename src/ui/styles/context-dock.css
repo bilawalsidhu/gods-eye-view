@@ -354,8 +354,6 @@ body.context-docked
 /* Worldwide counts: an even two-column grid of same-height tiles, icon and
    name on top, the number below, the age quieter under it. */
 .view-context__tiles--counts {
-  /* Horizontal swipes turn the tile pages; vertical ones scroll the panel. */
-  touch-action: pan-y;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 1fr;
   gap: 0.4rem;
@@ -387,35 +385,8 @@ body.context-docked
   font-variant-numeric: tabular-nums;
 }
 
-/* Count freshness is shown by the line along the tile’s foot. */
-.view-context__tiles--counts .view-context__tile {
-  position: relative;
-  overflow: hidden;
-}
-
-.view-context__fresh-line[data-freshness='stale'] {
-  background: #ffb547;
-}
-
-.view-context__fresh-line[data-freshness='off'] {
-  background: rgba(199, 214, 222, 0.3);
-}
-
-.view-context__fresh-line[data-freshness='live'] {
-  background: #3ee8a0;
-}
-
-.view-context__fresh-line {
-  position: absolute;
-  inset-inline-start: 0;
-  bottom: 0;
-  height: 2px;
-  background: linear-gradient(90deg, #3ee8a0, #4fd1e8);
-  transition: width 0.6s ease;
-}
-
 /* An On or Off mark under the name; a tile whose layer is on opens the layer's
-   card below. A layer that is off keeps its freshness in grey. */
+   card below. */
 .view-context__tiles--counts button.view-context__tile {
   font: inherit;
   color: inherit;
@@ -505,6 +476,7 @@ body.context-docked
   font-size: 0.6rem;
 }
 
+/* ViewContext.vue's TILE_COLUMNS_QUERY must match this query. */
 @media (max-width: 340px) {
   .view-context__tiles--counts {
     grid-template-columns: minmax(0, 1fr);

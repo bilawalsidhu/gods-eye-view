@@ -1,6 +1,7 @@
 <script setup>
 import { t } from '../../../i18n/index.js';
 import UiIcon from '../../kit/UiIcon.vue';
+import CamsCredit from './CamsCredit.vue';
 
 defineProps({
   pointWeather: Boolean,
@@ -12,7 +13,7 @@ defineProps({
 </script>
 
 <template>
-      <div v-if="pointWeather || weatherRows.length" class="spot-conditions__weather view-context__weather" :class="{ 'view-context__weather--globe': !pointWeather }" :aria-busy="String(pointWeather && !weatherNow && !weatherFailed)">
+      <div v-if="pointWeather || weatherRows.length" class="spot-conditions__weather view-context__weather" data-context-section="weather" :class="{ 'view-context__weather--globe': !pointWeather }" :aria-busy="String(pointWeather && !weatherNow && !weatherFailed)">
         <h4 v-if="!pointWeather" class="view-context__label view-context__weather-title">{{ t('Weather') }}</h4>
         <template v-if="pointWeather && weatherNow">
           <div class="spot-conditions__weather-now">
@@ -23,7 +24,7 @@ defineProps({
             <span :title="[weatherNow.conditions, weatherNow.stale].filter(Boolean).join(' · ')">{{ weatherNow.conditions }}<template v-if="weatherNow.stale"> · {{ weatherNow.stale }}</template></span>
             <a v-if="weatherNow.weatherCredit" class="ui-chip view-context__weather-source" href="https://open-meteo.com/" target="_blank" rel="noopener" :aria-label="t('Weather data by Open-Meteo.com')" translate="no">Open-Meteo</a>
           </div>
-          <dl v-if="weatherNow.facts.length" class="spot-conditions__weather-facts" :style="{ gridTemplateColumns: `repeat(${weatherNow.facts.length}, auto)` }">
+          <dl v-if="weatherNow.facts.length" class="spot-conditions__weather-facts" :style="{ gridTemplateColumns: `repeat(${weatherNow.facts.length}, minmax(0, 1fr))` }">
             <div v-for="fact in weatherNow.facts" :key="fact.label" :title="`${fact.label} · ${fact.value}`">
               <dt>{{ fact.label }}</dt>
               <dd>{{ fact.value }}</dd>
@@ -42,9 +43,8 @@ defineProps({
             <span v-if="tile.scale || tile.credit === 'open-meteo'" class="view-context__weather-scale">
               <i v-if="tile.scale" :style="{ background: tile.scale.gradient }" aria-hidden="true"></i>
               <span class="view-context__weather-scale-foot">
-                <a v-if="tile.credit === 'open-meteo'" class="view-context__weather-layer-credit" href="https://open-meteo.com/" target="_blank" rel="noopener" title="CC BY 4.0" :aria-label="t('Air quality data by Open-Meteo.com')" translate="no">Open-Meteo (CAMS)</a>
-                <small v-if="tile.credit === 'open-meteo'" class="view-context__weather-layer-licence" translate="no"><a class="view-context__weather-layer-credit" href="https://open-meteo.com/en/licence" target="_blank" rel="noopener">CC BY 4.0</a></small>
-                <small v-if="tile.scale">{{ tile.scale.range }}</small>
+                <CamsCredit v-if="tile.credit === 'open-meteo'" link-class="view-context__weather-layer-credit" />
+                <small v-if="tile.scale">{{ [tile.scale.label, tile.scale.range].filter(Boolean).join(' · ') }}</small>
               </span>
             </span>
           </li>

@@ -24,14 +24,17 @@ import {
   layerMatches,
   layerRecords,
   layerRecordsNear,
+  listTitle,
   nearbyByKind,
   nearbyForLayer,
   nearbyEntities,
   recordKey,
+  recordMatches,
   recordTitle,
   searchEntities,
   viewSummaryForLayer,
 } from './entityContext.js';
+import { sayWords } from '../ui/stores/entityCard.js';
 
 /** A data manager over fixed layer records. */
 function manager(layers) {
@@ -2135,4 +2138,141 @@ test('a GhostMaps report card hides its raw product id and lists its description
       ['Details', 'Reported near the bridge.'],
     ],
   );
+});
+
+test('a generated list title is searchable', async () => {
+  const rec = { id: '406123', lat: 1, lon: 2 };
+  assert.equal(listTitle('flights', rec).title, 'Aircraft');
+  assert.equal(recordMatches(rec, 'aircraft', 'Flights', 'flights'), true);
+  try {
+    await setLocale('de');
+    assert.equal(recordMatches(rec, 'flugzeug', 'Flights', 'flights'), true);
+  } finally {
+    await setLocale('en');
+  }
+});
+
+test('numeric transit fleet labels stay distinct', () => {
+  const records = [
+    { id: '417', label: '417', key: 'feed:v1', lat: 30.2, lon: -97.7 },
+    { id: '418', label: '418', key: 'feed:v2', lat: 30.3, lon: -97.7 },
+  ];
+  const m = manager({ transit: { name: 'Transit', records } });
+  const rows = records.map((r) => listTitle('transit', r).title);
+  const cards = [
+    describeEntity(m, {
+      layerId: 'transit',
+      id: 'feed:v1',
+      lat: 30.2,
+      lon: -97.7,
+    }).title,
+    describeEntity(m, {
+      layerId: 'transit',
+      id: 'feed:v2',
+      lat: 30.3,
+      lon: -97.7,
+    }).title,
+  ];
+
+  assert.deepEqual(rows, ['417', '418']);
+  assert.deepEqual(cards, ['417', '418']);
+});
+
+test('an unnamed AIS vessel row keeps its MMSI', () => {
+  const record = {
+    id: '211331640',
+    mmsi: '211331640',
+    vesselId: '211331640',
+    lat: 54,
+    lon: 10,
+  };
+  assert.equal(listTitle('ais-live-vessels', record).title, '211331640');
+});
+
+test('an aircraft with an all-digit ICAO24 keeps it in its row and card', () => {
+  const record = { id: '406543', icao24: '406543', lat: 51, lon: 0 };
+  const card = describeEntity(
+    manager({ flights: { name: 'Live Flights', records: [record] } }),
+    { layerId: 'flights', id: '406543' },
+  );
+  assert.equal(card?.title, '406543');
+  assert.equal(listTitle('flights', record).title, '406543');
+});
+
+test('compass point follows the language', async () => {
+  const fact = formatFact('directionDeg', 225);
+  try {
+    await setLocale('fr');
+    const fr = sayWords(fact.words, fact.value);
+    await setLocale('es');
+    const es = sayWords(fact.words, fact.value);
+
+    assert.match(fr, /SO/);
+    assert.match(es, /SO/);
+  } finally {
+    await setLocale('en');
+  }
+});
+
+test('perimeter cause/behavior/complexity translate', async () => {
+  try {
+    await setLocale('de');
+    const out = [
+      'cause:Human',
+      'behavior:Moderate',
+      'complexity:Type 3 Incident',
+    ].map((p) => {
+      const [f, v] = p.split(':');
+      const fact = formatFact(f, v);
+      return sayWords(fact.words, fact.value);
+    });
+
+    assert.deepEqual(out, ['Mensch', 'Mäßig', 'Einsatz Typ 3']);
+  } finally {
+    await setLocale('en');
+  }
+});
+
+test('nearest-first breakdown covers every counted vessel', () => {
+  const records = [];
+  for (let i = 0; i < 100; i++)
+    records.push({
+      id: 'c' + i,
+      mmsi: String(200000000 + i),
+      shipType: 70,
+      lat: 0.001 * (i % 10),
+      lon: 0.001 * Math.floor(i / 10),
+    });
+  for (let i = 0; i < 50; i++)
+    records.push({
+      id: 't' + i,
+      mmsi: String(300000000 + i),
+      shipType: 80,
+      lat: 0.5 + 0.001 * i,
+      lon: 0.5,
+    });
+  const m = manager({ 'ais-live-vessels': { name: 'Vessels', records } });
+  const row = m.layers.get('ais-live-vessels');
+  const rect = { west: -1, east: 1, south: -1, north: 1 };
+  const g = viewSummaryForLayer(
+    m,
+    row,
+    rect,
+    { lat: 0, lon: 0 },
+    {
+      perLayer: 100,
+      breakdown: true,
+      inspector: {
+        nearestOnly: true,
+        snapshot: { source: null, points: records },
+      },
+    },
+  );
+  const total = (g.breakdown?.splits?.[0]?.parts || []).reduce(
+    (s, p) => s + p.count,
+    0,
+  );
+
+  assert.equal(g.count, 150);
+  assert.equal(total, 150);
 });

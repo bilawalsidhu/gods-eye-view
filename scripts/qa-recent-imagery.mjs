@@ -348,55 +348,160 @@ const CONTROLS = {
   'export-b': `${PANEL} [data-action-id="export-b"]`,
   details: '#ri-details .rail-card-header',
 };
+// SWAP shows only while a comparison is live, and the exports then share its
+// row: their layout differs between modes, so each has its own baseline.
+const MODE_SIZED = new Set(['swap', 'export-a', 'export-b']);
 const measure = () =>
   page.evaluate((controls) => {
     const panel = document.querySelector('.view-context__imagery');
     const body = window.__riQa.scroller();
     const panelRect = panel?.getBoundingClientRect();
-    const out = { bodyScroll: body?.scrollTop ?? null, rects: {} };
+    // The day list lays its parts into the readout's column (display:
+    // contents): its heading and state line lead, then the area tools, then
+    // its rows. The tools are measured from the bottom of the leading parts,
+    // the controls under the list from the lowest of everything laid out
+    // before them, and the rest from the panel's top; a part ends at its
+    // margin's edge. A control with no box keeps the panel's top.
+    const lowest = (parts) =>
+      Math.max(
+        ...parts
+          .filter((part) => part?.checkVisibility())
+          .map(
+            (part) =>
+              part.getBoundingClientRect().bottom +
+              parseFloat(getComputedStyle(part).marginBottom),
+          ),
+      );
+    const stripParts = [
+      ...(document.querySelector('.view-context__imagery .ri-strip')
+        ?.children ?? []),
+    ];
+    const toolsTop = lowest(
+      stripParts.filter((part) =>
+        part.matches('.context-list-card__head, .context-list-card__state'),
+      ),
+    );
+    const listBottom = lowest([
+      ...stripParts,
+      document.getElementById('ri-actions'),
+      document.getElementById('ri-notice'),
+    ]);
+    const origin = (el) => {
+      if (!el?.checkVisibility()) return panelRect?.top;
+      const at = el.closest(
+        '#ri-selection, #ri-hint, #ri-controls, #ri-details',
+      )
+        ? listBottom
+        : el.closest('#ri-actions, #ri-notice')
+          ? toolsTop
+          : panelRect?.top;
+      return Number.isFinite(at) ? at : panelRect?.top;
+    };
+    const round = (v) => Math.round(v * 10) / 10;
+    const controlsRect = document
+      .getElementById('ri-controls')
+      ?.getBoundingClientRect();
+    const out = {
+      bodyScroll: body?.scrollTop ?? null,
+      noticeShown: Boolean(
+        document.getElementById('ri-notice')?.checkVisibility(),
+      ),
+      swapShown: Boolean(document.getElementById('ri-swap')?.checkVisibility()),
+      exportBShown: Boolean(
+        document.querySelector(controls['export-b'])?.checkVisibility(),
+      ),
+      toolsTop:
+        Number.isFinite(toolsTop) && panelRect
+          ? round(toolsTop - panelRect.top)
+          : null,
+      stripBottom:
+        Number.isFinite(listBottom) && panelRect
+          ? round(listBottom - panelRect.top)
+          : null,
+      controlsLeft:
+        controlsRect && panelRect
+          ? round(controlsRect.left - panelRect.left)
+          : null,
+      rects: {},
+    };
     for (const [name, selector] of Object.entries(controls)) {
-      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      const el = document.querySelector(selector);
+      const rect = el?.getBoundingClientRect();
+      const top = origin(el);
       out.rects[name] =
         rect && panelRect
           ? [
               rect.left - panelRect.left,
-              rect.top - panelRect.top,
+              rect.top - top,
               rect.width,
               rect.height,
-            ].map((v) => Math.round(v * 10) / 10)
+            ].map(round)
           : null;
     }
     return out;
   }, CONTROLS);
-let layoutBaseline = null;
-/** Every control's rect matches the baseline within 1 px. */
+const layoutBaselines = new Map();
+const modeBaselines = new Map();
+/**
+ * Every control's rect matches the baseline taken with the same notice-line
+ * visibility, within 1 px; SWAP and the exports match the one taken with the
+ * same notice line, SWAP and export B shown or hidden.
+ */
 async function checkLayout(label) {
   await wait(150);
   const now = await measure();
-  if (!layoutBaseline) {
-    layoutBaseline = now;
-    check(
-      `layout baseline recorded (${label})`,
-      Object.values(now.rects).every(Boolean),
-      JSON.stringify(now.rects),
-    );
-    return;
+  const key = now.noticeShown ? 'notice shown' : 'notice hidden';
+  const modeKey = `${key} · swap ${now.swapShown ? 'shown' : 'hidden'} · B ${now.exportBShown ? 'shown' : 'hidden'}`;
+  const { swap, 'export-a': exportA, 'row-a': rowA } = now.rects;
+  check(
+    `SWAP and exports share their row: ${label}`,
+    Boolean(swap && exportA && rowA) &&
+      (now.swapShown
+        ? Math.abs(swap[1] - exportA[1]) <= 1 &&
+          Math.abs(swap[3] - exportA[3]) <= 1 &&
+          swap[2] > 0 &&
+          exportA[0] > swap[0]
+        : // With SWAP hidden, EXPORT starts at the controls row's edge.
+          swap[2] === 0 && Math.abs(exportA[0] - now.controlsLeft) <= 1),
+    JSON.stringify({
+      swap,
+      exportA,
+      rowA,
+      controlsLeft: now.controlsLeft,
+      swapShown: now.swapShown,
+    }),
+  );
+  const pick = (rects, sized) =>
+    Object.entries(rects).filter(([name]) => MODE_SIZED.has(name) === sized);
+  const moved = [];
+  for (const [baselines, baseKey, sized] of [
+    [layoutBaselines, key, false],
+    [modeBaselines, modeKey, true],
+  ]) {
+    const baseline = baselines.get(baseKey);
+    if (!baseline) {
+      baselines.set(baseKey, now);
+      check(
+        `layout baseline recorded (${label}, ${baseKey})`,
+        pick(now.rects, sized).every(([, rect]) => Boolean(rect)),
+        JSON.stringify(Object.fromEntries(pick(now.rects, sized))),
+      );
+      continue;
+    }
+    for (const [name, rect] of pick(now.rects, sized)) {
+      const base = baseline.rects[name];
+      if (
+        !rect ||
+        !base ||
+        rect.some((value, i) => Math.abs(value - base[i]) > 1)
+      )
+        moved.push(`${name} ${JSON.stringify(base)}→${JSON.stringify(rect)}`);
+    }
   }
-  const moved = Object.entries(now.rects).filter(([name, rect]) => {
-    const base = layoutBaseline.rects[name];
-    return (
-      !rect || !base || rect.some((value, i) => Math.abs(value - base[i]) > 1)
-    );
-  });
   check(
     `no control moves: ${label}`,
     moved.length === 0,
-    moved
-      .map(
-        ([name, rect]) =>
-          `${name} ${JSON.stringify(layoutBaseline.rects[name])}→${JSON.stringify(rect)}`,
-      )
-      .join(' '),
+    `${moved.join(' ')} (tools from ${now.toolsTop}, list bottom ${now.stripBottom})`,
   );
 }
 
@@ -520,6 +625,20 @@ try {
     `${current.hintText} ${current.mode}`,
   );
   await checkLayout('empty');
+  // Nothing selected yet: the notice must be empty and take no room.
+  const empty = await page.evaluate(() => {
+    const line = document.getElementById('ri-notice');
+    return {
+      text: document.getElementById('ri-notice-text')?.textContent ?? '',
+      display: getComputedStyle(line).display,
+      height: line.getBoundingClientRect().height,
+    };
+  });
+  check(
+    'an empty notice line takes no room in Inspect',
+    empty.text === '' && (empty.display === 'none' || empty.height === 0),
+    JSON.stringify(empty),
+  );
   await panelShot('01-enabled-panel');
 
   // ── USE VIEW at 12 km: days and the live preview ────────────────────────

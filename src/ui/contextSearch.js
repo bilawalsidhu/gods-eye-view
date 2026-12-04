@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue';
+import { t } from '../i18n/index.js';
 
 // The Context panel's own search: one field in its header that narrows what
 // the panel is showing (the selected item's details, and every list of what
@@ -28,15 +29,33 @@ export function matchesContextSearch(...parts) {
   return matchesNeedle(contextNeedle.value, ...parts);
 }
 
-/** Match roster names and operator. Only a string overrides the panel search, including in array callbacks. */
-export function matchesMissionSearch(entry, needle) {
-  return matchesNeedle(
-    typeof needle === 'string' ? needle : contextNeedle.value,
-    entry.label,
-    entry.name,
-    entry.missionName,
-    entry.provider,
-  );
+/** The roster fields a mission search reads: names and operator. */
+export function missionSearchFields(entry) {
+  return [entry.label, entry.name, entry.missionName, entry.provider];
+}
+
+/** What a mission's stage row is searched by, as its card shows it. */
+export const stageSearchFields = (stage) => [
+  t('STAGE'),
+  stage?.name,
+  stage?.status,
+  stage?.detail,
+  stage?.destination,
+  stage?.position,
+];
+
+/** What a mission's payload row is searched by, as its card shows it. */
+export const payloadSearchFields = (payload) => [
+  t('PAYLOAD'),
+  payload?.name,
+  payload?.type,
+  payload?.detail,
+  payload?.destination,
+];
+
+/** Whether a roster entry matches the panel search. */
+export function matchesMissionSearch(entry) {
+  return matchesNeedle(contextNeedle.value, ...missionSearchFields(entry));
 }
 
 /** Close the field. The text is kept for the next time it opens. */

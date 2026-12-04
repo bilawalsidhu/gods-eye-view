@@ -4,10 +4,10 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
-import { formatDate, formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
-import { factFigure, factLabel, factValue, isCoverageLineCard, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
+import { factFigure, factLabel, factValue, isCoverageLineCard, missionCardKey, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import EntityPreview from './EntityPreview.vue';
 import ViewWeather from './ViewWeather.vue';
 import AltitudeGraph from './AltitudeGraph.vue';
@@ -20,24 +20,22 @@ import { useCctvStore } from '../../stores/cctv.js';
 import { useDockedStore } from '../../stores/docked.js';
 import SpotConditions from './SpotConditions.vue';
 import HazardSummary from './HazardSummary.vue';
-import { hazardSummary } from '../../hazardSummary.js';
+import { hazardRowSearchFields, hazardSummary } from '../../hazardSummary.js';
 import ReadingHero from './ReadingHero.vue';
 import { PANEL_LABEL_KEYS, shownLayerName } from '../../layerNames.js';
 import { countryName, nearestCity } from '../../../data/wikidataCities.js';
 import { reportingProviderCredit } from '../../../layers/wildlifeSightings/photoText.js';
-import { cameraCardFields, satelliteCardFacts } from '../../entityCardFacts.js';
+import { airspaceCardFields, cameraCardFields, satelliteCardFacts, streetPhotoFacts, streetPhotoFields } from '../../entityCardFacts.js';
 import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
-import { compassName } from '../../spotConditions.js';
 import ItemCharts from './ItemCharts.vue';
 import EntityMark from './EntityMark.vue';
 import { markKind } from '../../entityMark.js';
-import { roundHeadingDegrees } from '../../../data/headingDegrees.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { revealDataLayers, usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import SuggestedLayers from './SuggestedLayers.vue';
-import { PLACE_LAYER, groundSpeedTrend, placePin, spotCoordinates } from '../../placeCard.js';
+import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
@@ -74,9 +72,11 @@ function closeCard() {
 const { card, lost, locationWithheld, tick, fromPin, away, finding, located, lastSeen, restoreView } = storeToRefs(store);
 // A place or an airport: its own card parts.
 const hazard = computed(() => hazardSummary(store, card.value));
+const airspace = computed(() => airspaceCardFields(card.value));
+// The card facts a hazard's rows read with their class (Magnitude, Depth).
+const hazardFields = computed(() => new Set((hazard.value?.rows ?? []).flatMap((row) => row.fields ?? [])));
 const isPlace = computed(() => card.value?.layerId === PLACE_LAYER);
-const airportSpeeds = groundSpeedTrend();
-watch(() => card.value?.key, () => airportSpeeds.clear(), { flush: 'sync' });
+watch(() => card.value?.key, () => store.airportSpeeds.clear(), { flush: 'sync' });
 const omnibar = useOmnibarStore();
 const cardRoot = ref(null);
 // Back restores More details and scroll for a card in Context, including
@@ -187,8 +187,7 @@ const sourceLine = computed(() => {
   }
   // Airspace: whose data it is, and that it is not for planning, as its
   // map label warns.
-  if (current.layerId === 'drone-airspace')
-    return { tone: 'aged', text: [shownSource.value, t('Informational only · not for flight planning')].filter(Boolean).join(' · ') };
+  if (current.usageNote) return { tone: 'aged', text: [shownSource.value, t(current.usageNote)].filter(Boolean).join(' · ') };
   // A decoded still can be a cached frame or a fallback without a capture time.
   if (camera.value) {
     const owner = camera.value.credit !== shownSource.value ? camera.value.credit : '';
@@ -258,33 +257,9 @@ const streetPhoto = computed(() => {
   if (current?.layerId !== STREET_LEVEL_LAYER || !current.identity?.id) return null;
   const record = store.layerModule(STREET_LEVEL_LAYER)?.photo?.(current.identity.id) ||
     pinned.pinFor(current.key)?.photo;
-  if (!record) return null;
-  const at = record.capturedAt;
-  const captured = Number.isFinite(at)
-    ? formatDate(at, { year: 'numeric', month: 'short', ...(record.capturedAtPrecision === 'month' ? {} : { day: 'numeric' }), timeZone: 'UTC' })
-    : '';
-  const added = record.capturedAtSource === 'added';
-  const dateLabel = added ? t('Added') : t('Captured');
-  return {
-    providerId: record.providerId || '',
-    provider: record.provider ? translateKnown(record.provider) : '',
-    captured,
-    dateLabel,
-    sourceDate: captured && added ? t('{state}: {time}', { state: dateLabel, time: captured }) : captured,
-    heading: Number.isFinite(record.headingDeg) ? `${formatNumber(roundHeadingDegrees(record.headingDeg))}° ${t(compassName(record.headingDeg))}` : '',
-    type: record.pano ? t('360° panorama') : t('Flat photo'),
-  };
+  return streetPhotoFields(record);
 });
-const streetFacts = computed(() => {
-  const found = streetPhoto.value;
-  if (!found) return [];
-  return [
-    { label: t('Provider'), value: found.provider },
-    { label: found.dateLabel, value: found.captured },
-    { label: t('Heading'), value: found.heading },
-    { label: t('Image type'), value: found.type },
-  ].filter((fact) => fact.value);
-});
+const streetFacts = computed(() => streetPhotoFacts(streetPhoto.value));
 
 // A camera: where it is and what it sees (city, field of view, range) as
 // figures; which way it faces, how often its frame refreshes and who runs it
@@ -313,7 +288,10 @@ const extraFacts = computed(() => {
   const facts = [...streetFacts.value, ...launchFacts.value, ...cameraFields.value.facts];
   if (!contextNeedle.value) return facts;
   for (const tile of cameraFields.value.tiles) facts.push({ label: tile.label, value: tile.number });
-  return facts.filter((fact) => matchesContextSearch(fact.label, fact.value));
+  // A hazard row is found by the facts it stands for too (Sensor; 5.4, not only M 5,4).
+  for (const row of hazard.value?.rows ?? [])
+    facts.push({ label: row.label, value: row.value, link: row.link, search: hazardRowSearchFields(row, card.value) });
+  return facts.filter((fact) => matchesContextSearch(fact.label, fact.value, ...(fact.search ?? [])));
 });
 // The card's Dock button keeps a camera or street photo in the
 // bottom-right dock while inspecting other items. Pressing it again
@@ -483,12 +461,7 @@ const subtitle = computed(() => {
     return [camera.value.city, at].filter(Boolean).join(' · ');
   }
   // Airspace: what it is and who controls it, as its map label reads.
-  if (current.layerId === 'drone-airspace') {
-    const facts = current.facts ?? [];
-    const found = (field) => facts.find((fact) => fact.field === field);
-    const value = (field) => (found(field) ? factValue(found(field)) : '');
-    return [value('type'), value('agency')].filter(Boolean).join(' · ');
-  }
+  if (airspace.value) return airspace.value.subtitle;
   const cls = current.aircraftClass;
   const clsName =
     cls === 'unknown'
@@ -506,13 +479,15 @@ const subtitle = computed(() => {
 const HALF_WIDTH_CHARS = 18;
 const wideFact = (fact) => String(factValue(fact) ?? '').length > HALF_WIDTH_CHARS;
 
-// Layers whose facts show as open rows under the actions, not folded.
-const ROW_FACT_LAYERS = new Set(['fire-perimeters']);
+// A perimeter's facts show as open rows under the actions, not folded (outside a search).
+const factRows = computed(() => card.value?.layerId === 'fire-perimeters' && !contextNeedle.value);
 const gridFacts = computed(() => {
   // A street-level photo's record fields are its own facts (streetFacts).
   if (card.value?.layerId === STREET_LEVEL_LAYER) return [];
   const facts = card.value?.facts || [];
-  if (contextNeedle.value) return facts.filter((fact) => matchesContextSearch(factLabel(fact), factValue(fact), fact.value));
+  // A hazard's rows read its figures with their class (M 5.4 · Moderate); the
+  // search reads them in place of the facts they name.
+  if (contextNeedle.value) return facts.filter((fact) => !hazardFields.value.has(fact.field) && matchesContextSearch(factLabel(fact), factValue(fact), fact.value));
   const shown = new Set([...tiles.value.map((tile) => tile.field), ...(card.value?.reading ? card.value.headline || [] : [])]);
   return facts.filter(
     (fact) =>
@@ -520,14 +495,14 @@ const gridFacts = computed(() => {
       !(card.value?.operator && fact.field === 'operator') &&
       !(card.value?.aircraftClass && fact.field === 'aircraftClass') &&
       // Airspace reads its type and agency under its title.
-      !(card.value?.layerId === 'drone-airspace' && (fact.field === 'type' || fact.field === 'agency')),
+      !airspace.value?.fields.includes(fact.field),
   );
 });
 // Things that stay put also get the weather there and its local time.
 // A place shows its weather and local time on top already.
 const showLocal = computed(() => !locationWithheld.value && !isPlace.value && !card.value?.moving && Number.isFinite(card.value?.lat) && Number.isFinite(card.value?.lon));
 const hasMore = computed(
-  () => (!ROW_FACT_LAYERS.has(card.value?.layerId) && gridFacts.value.length) || extraFacts.value.length || showLocal.value || (!card.value?.obscured && position.value) || card.value?.links?.length,
+  () => (!factRows.value && gridFacts.value.length) || extraFacts.value.length || showLocal.value || (!card.value?.obscured && position.value) || card.value?.links?.length,
 );
 
 // How far along its route the flight is, when both airports are known: the
@@ -579,9 +554,10 @@ watch(
 const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && Number.isFinite(card.value?.altitudeM) && !routeProgress.value);
 // The strip leaves out what the graphs below always show with their trend:
 // a satellite's altitude and speed. An aircraft keeps its altitude here, as
-// its graph waits until the aircraft moves.
+// its graph waits until the aircraft moves. Out of its feed (lost) the graphs
+// take no reading, so the strip keeps the last known figures.
 const SATELLITE_GRAPH_FIELDS = new Set(['altitudeM', 'speedMps']);
-const stripTiles = computed(() => card.value?.kind === 'satellite'
+const stripTiles = computed(() => card.value?.kind === 'satellite' && !lost.value
   ? tiles.value.filter((tile) => !SATELLITE_GRAPH_FIELDS.has(tile.field)) : tiles.value);
 
 const kindLabel = computed(() => (card.value ? t(card.value.kind) : ''));
@@ -600,13 +576,11 @@ const kindLine = computed(() => {
   return plain(layer).includes(plain(current.kind)) ? shown : `${kindLabel.value} · ${shown}`;
 });
 
-// The item's first-person view leads when available. The action row offers
+// Every card shows its figures first in one strip, then the buttons. The
+// item's first-person view leads when available; the action row offers
 // Follow or Fly to, Pin, Dock for supported cameras and street photos, and
 // Ask with this item attached.
 const leadAction = computed(() => (store.canCockpit() ? 'cockpit' : store.canFollow() ? 'follow' : 'fly'));
-// Every card reads the same way: its figures first in one strip, then its
-// ride (cockpit, bridge, orbit) if it has one, then Follow or Fly to, Pin,
-// Dock and Ask joined in one bar.
 // The lead names the view it enters: an aircraft's cockpit, a satellite's
 // orbital view, a vessel's bridge, a subject provider's own face, or a
 // train's or a bus's cab (rideFace.js).
@@ -657,9 +631,9 @@ watch(
             <span>{{ card.warnings.map((warning, index) => sayWords(card.warningWords?.[index], warning)).join(' · ') }}</span>
           </div>
 
-          <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :airport-speeds="airportSpeeds" :after="placeAfterEl" />
+          <PlaceDetails v-if="isPlace && !contextNeedle" :key="`place:${card.key}`" :card="card" :after="placeAfterEl" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="head" />
-          <div v-if="stripTiles.length && !contextNeedle && !['earthquakes', 'local-firms'].includes(card.layerId)" class="entity-card__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${stripTiles.length}, minmax(0, 1fr))` }">
+          <div v-if="stripTiles.length && !contextNeedle && !hazard" class="entity-card__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${stripTiles.length}, minmax(0, 1fr))` }">
             <div v-for="tile in stripTiles" :key="tile.field" class="entity-card__tile" :title="[tile.number, tile.unit].filter(Boolean).join(' ')">
               <span>{{ tile.label }}</span>
               <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
@@ -692,7 +666,7 @@ watch(
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
-          <dl v-if="ROW_FACT_LAYERS.has(card.layerId) && !contextNeedle && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>
+          <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>
             <div v-for="fact in gridFacts" :key="fact.field" class="mission-card__row"><dt>{{ factLabel(fact) }}</dt><dd>{{ factValue(fact) }}</dd></div>
           </dl>
           <!-- A camera opened in the view shares Inspect's weather. -->
@@ -703,7 +677,7 @@ watch(
           <details v-if="contextNeedle ? gridFacts.length || extraFacts.length : hasMore" :key="`more:${detailsKey}`" class="entity-card__section entity-card__more" :open="!!contextNeedle">
             <summary class="entity-card__more-title">{{ contextNeedle ? t('Matching details') : t('More details') }}</summary>
             <dl class="entity-card__facts">
-              <div v-for="fact in (ROW_FACT_LAYERS.has(card.layerId) && !contextNeedle ? [] : gridFacts)" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
+              <div v-for="fact in (factRows ? [] : gridFacts)" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
                 <dt>{{ factLabel(fact) }}</dt>
                 <dd :title="factValue(fact)">{{ factValue(fact) }}</dd>
               </div>
@@ -715,7 +689,7 @@ watch(
                     class="entity-card__flag entity-card__flag--picture"
                     :style="flag.style"
                     aria-hidden="true"
-                  ></span>{{ fact.ownerLabel ?? fact.value }}
+                  ></span><a v-if="fact.link" :href="fact.link.href" target="_blank" rel="noopener noreferrer">{{ fact.value }}</a><template v-else>{{ fact.ownerLabel ?? fact.value }}</template>
                 </dd>
               </div>
               <template v-if="!contextNeedle">
@@ -792,7 +766,7 @@ watch(
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-speed:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.speedMps" :tick="tick" unit="km/s" :label="t('Speed')" />
           </template>
 
-          <ItemCharts :active="!contextNeedle" :key="`charts:${card.key}`" :card="card" :tick="tick" />
+          <ItemCharts :active="!contextNeedle" :key="`charts:${card.key}`" :card="card" :tick="tick" :lead="hazard?.lead.value ?? ''" />
 
           <!-- Satellite cards use the imaging swath when known, or the Nearby radius. -->
           <SpotConditions
@@ -801,6 +775,7 @@ watch(
             :lat="card.lat"
             :lon="card.lon"
             :exclude-key="card.key"
+            :row-exclude-key="card.place?.missionId ? missionCardKey(card.place.missionId) : ''"
             :own-layer="card.place?.layer || card.layerId"
             :embedded="embedded"
             :approximate="approximatePosition(card)"

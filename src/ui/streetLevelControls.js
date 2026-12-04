@@ -3,6 +3,7 @@ import { presentStreetLevel } from './streetLevelPresentation.js';
 import { streetLevelRowControls } from './streetLevelRowControls.js';
 import { useStreetLevelStore } from './stores/streetLevel.js';
 import { placeStreetLevelViewer } from './streetLevelViewerPlacement.js';
+import { createSurfaceKeyboard } from './surfaceKeyboard.js';
 import { applicationPinia } from './vueRuntime.js';
 import {
   isContextRailCovered,
@@ -19,6 +20,13 @@ function isEmbedPage() {
   return globalThis.document?.body?.classList?.contains('ui-embed') === true;
 }
 
+/** Stops a pointer or key event here: the expanded photo's outside press closes it and goes no further. */
+function swallow(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  event.stopImmediatePropagation?.();
+}
+
 /**
  * Drives Street Level's UI: the photo viewer on its card in Context
  * (StreetLevelViewer.vue, `gev-street-level` store) and the provider chips
@@ -26,12 +34,6 @@ function isEmbedPage() {
  * photo, and each image the viewer moves on to, is announced through
  * `actions.showPhoto`, so Context can show its card.
  */
-function swallow(event) {
-  event.preventDefault();
-  event.stopPropagation();
-  event.stopImmediatePropagation?.();
-}
-
 export class StreetLevelControls {
   constructor({
     root,
@@ -129,6 +131,7 @@ export class StreetLevelControls {
           ? 'fullscreen'
           : null;
     this._popoverOpen = false;
+    this._expandedShown = false;
     if (this._expandMode) {
       this.listen(el.viewerExpand, 'click', () => this._toggleExpanded());
       if (this._expandMode === 'fullscreen')
@@ -161,10 +164,14 @@ export class StreetLevelControls {
           window,
           'pointerdown',
           (event) => {
-            this._dismissing = outside(event)
-              ? { pointerId: event.pointerId }
-              : null;
-            if (this._dismissing) this._exitExpanded();
+            if (outside(event)) {
+              this._dismissing = { pointerId: event.pointerId };
+              this._exitExpanded();
+            } else if (this._dismissing && samePointer(event))
+              // A new press of the same pointer ends the guard; another
+              // pointer pressing while the dismissing one is still down
+              // keeps it.
+              this._dismissing = null;
           },
           { capture: true },
         );
@@ -180,19 +187,38 @@ export class StreetLevelControls {
               )
                 return;
               swallow(event);
+              if (type === 'pointerup') {
+                // The press's own mouseup and click follow in this task; a
+                // drag gives none.
+                const guard = this._dismissing;
+                setTimeout(() => {
+                  if (this._dismissing === guard) this._dismissing = null;
+                }, 0);
+              }
               if (type === 'click') this._dismissing = null;
             },
             { capture: true },
           );
       }
       // Esc shrinks the photo before Context's own Esc can close its card,
-      // in a browser that hands the key to the page while full screen too.
-      this.listen(el.viewerWrap, 'keydown', (event) => {
-        if (event.key !== 'Escape' || !this.isViewerExpanded()) return;
-        event.preventDefault();
-        event.stopPropagation();
-        this._exitExpanded();
+      // in a browser that hands the key to the page while full screen too;
+      // Tab cycles through the photo's own controls.
+      this._expandKeyboard = createSurfaceKeyboard({
+        root: el.viewerWrap,
+        isActive: () => this.isViewerExpanded(),
+        onEscape: () => this._exitExpanded(),
       });
+      // Focus leaving the expanded photo (a click or a screen reader moving
+      // it to the dimmed page) comes back to it.
+      this.listen(
+        document,
+        'focusin',
+        (event) => {
+          if (this.isViewerExpanded() && !el.viewerWrap.contains(event.target))
+            el.viewerExpand?.focus({ preventScroll: true });
+        },
+        { capture: true },
+      );
     }
     this.store.setExpandAvailable(Boolean(this._expandMode));
     // Embed mode: Esc closes an open photo, since the rail it would go back to
@@ -524,6 +550,17 @@ export class StreetLevelControls {
     const on = this.isViewerExpanded();
     this._watchPanelHidingModes(on);
     this.store.setExpanded(on);
+    if (on && !this._expandedShown) this._expandKeyboard?.activate();
+    else if (!on && this._expandedShown) this._expandKeyboard?.deactivate();
+    // Closing hands focus back to EXPAND unless it already went elsewhere.
+    const active = document.activeElement;
+    if (
+      this._expandedShown &&
+      !on &&
+      (active === document.body || this._elements.viewerWrap?.contains(active))
+    )
+      this._elements.viewerExpand?.focus({ preventScroll: true });
+    this._expandedShown = on;
     this._requestResize();
   }
 
@@ -632,6 +669,7 @@ export class StreetLevelControls {
       this._elements.viewerWrap?.removeAttribute('popover');
     this._watchPanelHidingModes(false);
     this._syncEmbedOverlay(false);
+    this._expandKeyboard?.destroy();
     this.listeners.abort();
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;

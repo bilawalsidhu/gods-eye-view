@@ -4,12 +4,9 @@ import { PbfWriter } from 'pbf';
 import { createAlprTileSource, alprDetailZoom } from './source.js';
 import { decodeAlprCoverageTile } from './tileRecords.js';
 import { ALPR_CITY_FLY_HEIGHT_M, ALPR_CITY_PREFIX } from './policy.js';
-import { bindRenderer } from '../../render/rendererOf.js';
 import { indexCities } from '../../data/wikidataCities.js';
-import {
-  citiesFromCells,
-  createCityMarkers,
-} from '../streetLevel/cityMarkers.js';
+import { citiesFromCellsInSlices } from '../streetLevel/cityMarkers.js';
+import { cityMarkerScene } from '../../testSupport/cityMarkerScene.mjs';
 
 /** The z0 heat tile has one untagged point feature per camera. */
 function heatTile(positions) {
@@ -33,12 +30,36 @@ function heatTile(positions) {
   });
   return tile.finish();
 }
+/** A detail tile: one `cameras` point at the tile's centre with string tags. */
+function cameraTile(properties) {
+  const tile = new PbfWriter();
+  tile.writeMessage(3, (_, layer) => {
+    layer.writeVarintField(15, 2);
+    layer.writeStringField(1, 'cameras');
+    layer.writeVarintField(5, 4096);
+    const keys = Object.keys(properties);
+    layer.writeMessage(2, (_, feature) => {
+      feature.writePackedVarint(
+        2,
+        keys.flatMap((_, i) => [i, i]),
+      );
+      feature.writeVarintField(3, 1); // Point
+      feature.writePackedVarint(4, [9, 4096, 4096]); // MoveTo(2048, 2048)
+    });
+    for (const key of keys) layer.writeStringField(3, key);
+    for (const key of keys)
+      layer.writeMessage(4, (_, value) =>
+        value.writeStringField(1, String(properties[key])),
+      );
+  });
+  return tile.finish();
+}
 const HEAT = heatTile([
   ...Array(3).fill([-97.74, 30.27]),
   ...Array(2).fill([-87.63, 41.88]),
 ]);
 
-test('a z0 heat tile becomes camera counts per cell, every camera counted', () => {
+test('a z0 heat tile becomes camera counts per cell, every camera counted', async () => {
   const cells = decodeAlprCoverageTile(HEAT, 0, 0, 0);
   const rows = [
     ['Austin', 30.27, -97.74, 960_000, 'US', 'Q16559'],
@@ -53,7 +74,7 @@ test('a z0 heat tile becomes camera counts per cell, every camera counted', () =
     assert.ok(Math.abs(lon - rows[i][2]) < 0.1);
   }
   assert.deepEqual(
-    citiesFromCells(cells, indexCities(rows)).map((city) => [
+    (await citiesFromCellsInSlices(cells, indexCities(rows))).map((city) => [
       city.name,
       city.count,
     ]),
@@ -159,11 +180,16 @@ for (const refused of ['metadata', 'tile']) {
                 `https://tiles.dontgetflocked.com/cameras-${country}-hourly/{z}/{x}/{y}.mvt`,
               ],
             })
-          : new Response(HEAT);
+          : url.includes('/0/0/0.mvt')
+            ? new Response(HEAT)
+            : new Response(cameraTile({ osmType: 'node', osmId: '42' }));
       },
     });
     t.after(() => source.destroy());
-    if (refused === 'tile') await source.fetch(austin);
+    const ids = async () =>
+      (await source.fetch(austin)).records.map((record) => record.id);
+    const before = refused === 'tile' ? await ids() : [];
+    if (refused === 'tile') assert.ok(before.length > 0, 'a camera loaded');
     busy = true;
     const partial = await source.coverage();
     assert.equal(partial.partial, true);
@@ -171,7 +197,7 @@ for (const refused of ['metadata', 'tile']) {
     assert.equal(partial.retryAfterSec, 600);
     const calls = asked.length;
     t.mock.timers.tick(6000);
-    if (refused === 'tile') await source.fetch(austin);
+    if (refused === 'tile') assert.deepEqual(await ids(), before);
     await assert.rejects(source.fetch(dallas), {
       status: 429,
       retryAfterSec: 594,
@@ -205,33 +231,12 @@ test('the fly height gives a view the camera tiles load for', () => {
   }
 });
 
-test('city icons show while zoomed out; a pick flies straight down', async () => {
+test('city icons show while zoomed out; a pick flies straight down', async (t) => {
   const rows = [['Austin', 30.27, -97.74, 960_000, 'US', 'Q16559']];
-  const pack = { rows, cells: indexCities(rows) };
-  let icons = null;
-  let flight = null;
-  const viewer = {};
-  const unbind = bindRenderer(viewer, {
-    camera: {
-      pose: () => ({ height: 2_000_000 }),
-      on: () => () => {},
-      flyTo: (to, options) => (flight = { to, options }),
-    },
-    draw: {
-      icons: () =>
-        (icons = {
-          show: false,
-          set(items) {
-            this.items = items;
-          },
-          dispose() {},
-        }),
-    },
-  });
-  const state = { enabled: true, viewer, services: {}, zoomedOut: true };
-  const markers = createCityMarkers({
-    state,
-    loadCityPack: async () => pack,
+  let zoomedOut = true;
+  const scene = cityMarkerScene(t, {
+    rows,
+    height: 2_000_000,
     own: {
       prefix: ALPR_CITY_PREFIX,
       setPrefix: 'alpr-cameras:',
@@ -239,15 +244,19 @@ test('city icons show while zoomed out; a pick flies straight down', async () =>
       iconSize: 28,
       flyHeight: ALPR_CITY_FLY_HEIGHT_M,
       countField: 'cameras',
-      shown: () => state.zoomedOut,
+      shown: () => zoomedOut,
       load: async (cityPack) => ({
-        cities: citiesFromCells([[-97.75, 30.3, 42]], cityPack.cells),
+        cities: await citiesFromCellsInSlices(
+          [[-97.75, 30.3, 42]],
+          cityPack.cells,
+        ),
         partial: false,
       }),
     },
   });
-  markers.attach(viewer);
+  const { markers } = scene;
   await new Promise((resolve) => setTimeout(resolve, 20));
+  const icons = scene.points();
   assert.equal(icons.show, true);
   assert.deepEqual(
     icons.items.map((item) => [item.id, item.image]),
@@ -264,13 +273,11 @@ test('city icons show while zoomed out; a pick flies straight down', async () =>
   ]);
   assert.equal(markers.handlePick('alpr:123'), false);
   assert.equal(markers.handlePick(`${ALPR_CITY_PREFIX}Q16559`), true);
-  assert.equal(flight.to.height, ALPR_CITY_FLY_HEIGHT_M);
-  assert.equal(flight.options.orientation.pitch, -Math.PI / 2);
+  assert.equal(scene.flights.at(-1).height, ALPR_CITY_FLY_HEIGHT_M);
+  assert.equal(scene.flightOptions.at(-1).orientation.pitch, -Math.PI / 2);
   // Once the cameras load the dots go.
-  state.zoomedOut = false;
+  zoomedOut = false;
   markers.update();
   assert.equal(icons.show, false);
   assert.equal(markers.shownCount(), null);
-  markers.destroy();
-  unbind();
 });

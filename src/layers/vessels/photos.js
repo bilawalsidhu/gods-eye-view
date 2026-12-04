@@ -3,7 +3,7 @@ import {
   vesselPhotoIds,
 } from '../../data/commonsVesselPhoto.js';
 
-/** A failed lookup is asked again after this long; a miss is final. */
+/** A failed lookup is asked again after this long. */
 const PHOTO_RETRY_MS = 5 * 60 * 1000;
 /** Lookups remembered per session, oldest dropped first. */
 const PHOTO_CACHE_LIMIT = 500;
@@ -21,7 +21,9 @@ const PHOTO_CACHE_LIMIT = 500;
  * meanwhile). A vessel with neither a valid IMO nor a valid MMSI is never
  * looked up and reads 'missing'. A miss holds for the ids it was asked with:
  * a changed hull is asked again. A later IMO confirms a photo already
- * identified by that number, or replaces the weaker MMSI-only lookup.
+ * identified by that number, or replaces the weaker MMSI-only lookup. A new
+ * MMSI or name keeps a photo only when its answer confirmed the vessel's IMO
+ * (`confirmedImo`).
  */
 export function createPhotos({ vesselState }) {
   const answers = new Map();
@@ -64,13 +66,15 @@ export function createPhotos({ vesselState }) {
       known.source === source &&
       known.mmsi === mmsi &&
       known.name === name;
-    const confirmedImo = known?.confirmedImo || known?.imo;
-    const sameImo = imo && confirmedImo === imo;
+    // Another MMSI or name keeps a photo only when its answer confirmed this IMO.
+    const confirmed =
+      imo && known?.status === 'found' && known.confirmedImo === imo;
     const matches =
       known &&
       known.source === source &&
-      (sameRecord || (sameImo && known.status === 'found')) &&
-      (!imo || sameImo);
+      (sameRecord
+        ? !imo || known.imo === imo || known.confirmedImo === imo
+        : confirmed);
     return {
       id,
       source,

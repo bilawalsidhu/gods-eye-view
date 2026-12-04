@@ -3028,7 +3028,7 @@
   "Show the Nepal context callout without a border or country fill": "Kontexthinweis zu Nepal ohne Grenze und Landesfläche zeigen",
   "Show the complete infrared image; 0% filter strength": "Vollständiges Infrarotbild zeigen; Filterstärke 0 %",
   "Show the globe without a visual filter.": "Globus ohne visuellen Filter anzeigen.",
-  "Show the street-level view full screen (Esc shrinks it)": "Ansicht auf Straßenebene im Vollbild zeigen (Esc verkleinert sie)",
+  "Enlarge the street-level view (Esc shrinks it)": "Ansicht auf Straßenebene vergrößern (Esc verkleinert sie)",
   "Show the two-line element set": "Zweizeilen-Bahnelemente anzeigen",
   "Show this scene on the Stories page": "Diese Szene auf der Stories-Seite zeigen",
   "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Eigene GeoJSON-, KML-, KMZ- oder GPX-Dateien auf dem Globus zeigen (oder auf ihn ziehen). Die Dateien bleiben auf diesem Gerät; Overlays können in Kartenscreenshots erscheinen, die mit der Sprachsteuerung geteilt werden.",
@@ -4622,6 +4622,7 @@
     "other": "{n} Starts"
   },
   "{n} m": "{n} m",
+  "{n} m ({quality})": "{n} m ({quality})",
   "{n} military aircraft": {
     "one": "{n} Militärluftfahrzeug",
     "other": "{n} Militärluftfahrzeuge"

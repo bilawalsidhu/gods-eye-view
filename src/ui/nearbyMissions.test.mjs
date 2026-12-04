@@ -16,6 +16,7 @@ import { createSelection as createMissionSelection } from '../layers/launches/se
 import { bindRenderer } from '../render/rendererOf.js';
 import { followedOf, stopFollowing } from '../data/followed.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
+import { until } from '../testSupport/until.mjs';
 import { toLonLatH } from '../geo/ellipsoid.js';
 import ContextView from './views/ContextView.vue';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -27,6 +28,7 @@ import {
   resetContextLists,
   showContextList,
 } from './contextLists.js';
+import { cardShown } from './cardsShown.js';
 import {
   closeContextSearch,
   contextSearchOpen,
@@ -34,9 +36,11 @@ import {
 } from './contextSearch.js';
 import {
   CONTEXT_MISSIONS_EVENT,
+  CONTEXT_NEARBY_EVENT,
   CONTEXT_SHOW_VIEW_EVENT,
 } from './contextEvents.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
+import { missionSitePin } from './placeCard.js';
 
 const HOUR = 3_600_000;
 const HERE = { lat: 30.27, lon: -97.74 };
@@ -341,6 +345,27 @@ test('launches are ordered across the page boundary, scheduled before recent', a
     'MISSION -3',
     'MISSION -4',
   ]);
+});
+
+test('the list reports its page and fold for the assistant’s export', async (t) => {
+  const { $, missionsOn } = fixture(t);
+  await missionsOn(TWELVE);
+  $(`${LIST} [data-list-next]`).click();
+  await settle();
+  const second = cardShown('space-missions');
+  assert.equal(second.page, 1);
+  assert.equal(second.pages, 3);
+  assert.equal(second.folded, false);
+  assert.deepEqual(
+    second.rows.map((entry) => entry.label),
+    ['MISSION 6', 'MISSION -1', 'MISSION -2', 'MISSION -3', 'MISSION -4'],
+  );
+  // settle() would unfold it again: one tick only.
+  $(`${LIST} .layer-card__toggle`).click();
+  await nextTick();
+  const folded = cardShown('space-missions');
+  assert.equal(folded.folded, true);
+  assert.deepEqual(folded.rows, []);
 });
 
 test('the Context search narrows the list; the count, the bar and the pager count the matches', async (t) => {
@@ -1084,9 +1109,11 @@ test("a mission opened from an item's Nearby row takes focus and gives it back t
   );
   document.activeElement.click();
   await settle();
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.equal(missions.mission, null);
-  assert.equal(document.activeElement.dataset.rowKey, key);
+  await until(
+    () =>
+      missions.mission === null &&
+      document.activeElement.dataset.rowKey === key,
+  );
 });
 
 test("the Context search narrows a mission card's fact rows and names the mission", async (t) => {
@@ -1145,4 +1172,308 @@ test('a nearby item opened from a standalone mission has Back to the mission', a
   await settle();
   assert.equal(missions.mission?.id, 'm24');
   assert.ok($('#space-mission-panel').contains(document.activeElement));
+});
+
+// Move the shown mission onto HERE, so its Nearby lists the items there.
+const missionAtHere = (missions, extra = {}) =>
+  missions.publish({
+    roster: missions.roster,
+    mission: { ...missions.mission, ...HERE, ...extra },
+  });
+
+test('Back to a mission whose layer is off keeps the current card', async (t) => {
+  const { $, cards, missions, missionsOn, globePick } = fixture(t);
+  await missionsOn(SEVEN);
+  await globePick('m24');
+  missionAtHere(missions);
+  await settle();
+  $(
+    '#space-mission-panel [data-row-key]:not([data-row-layer="rocket-launches"])',
+  ).click();
+  await settle();
+  assert.equal(cards.backTo?.title, 'MISSION 24');
+  const flightKey = cards.card?.key;
+  assert.ok(flightKey);
+  // Missions goes off: the real layer ignores selectMissionAt once disabled.
+  const layer = missions.layer;
+  const select = layer.selectMissionAt;
+  layer.selectMissionAt = (index) => {
+    if (missions.enabled) select(index);
+  };
+  missions.setEnabled(false);
+  missions.publish({ roster: missions.roster, mission: null });
+  await settle();
+  const ok = cards.back();
+  await settle();
+  assert.equal(ok, false, 'Back to a mission whose layer is off fails');
+  assert.equal(
+    cards.card?.key,
+    flightKey,
+    'a failed Back keeps the current card',
+  );
+  assert.equal(missions.mission ?? null, null, 'no mission is shown');
+});
+
+test("a mission opened from a card's Nearby keeps the follow", async (t) => {
+  const { $, missions, manager, missionsOn } = fixture(t);
+  manager.layers.get('rocket-launches').records = [
+    { id: 'm24', name: 'MISSION 24', lat: 30.28, lon: -97.75 },
+  ];
+  await missionsOn(SEVEN);
+  $('[data-row-layer="flights"]').click();
+  await settle();
+  const asked = [];
+  const select = missions.layer.selectMissionAt;
+  missions.layer.selectMissionAt = (index, options) => {
+    asked.push(options);
+    return select(index, options);
+  };
+  $('#entity-card [data-row-key][data-row-layer="rocket-launches"]').click();
+  await settle();
+  assert.equal(missions.mission?.id, 'm24');
+  assert.deepEqual(asked, [{ keepFollow: true }]);
+});
+
+test("Back from a mission opened from a card's Nearby restores its More details and scroll", async (t) => {
+  const { $, cards, missions, manager, missionsOn } = fixture(t);
+  manager.layers.get('rocket-launches').records = [
+    { id: 'm24', name: 'MISSION 24', lat: 30.28, lon: -97.75 },
+  ];
+  await missionsOn(SEVEN);
+  $('[data-row-layer="flights"]').click();
+  await settle();
+  const more = $('#entity-card .entity-card__more');
+  const scroller = $('#entity-card').closest('.global-context-panel-inner');
+  assert.ok(more, 'the flight card has More details');
+  more.open = true;
+  scroller.scrollTop = 140;
+  const saved = {
+    moreOpen: Boolean($('#entity-card .entity-card__more')?.open),
+    scrollTop: scroller.scrollTop,
+  };
+  $('#entity-card [data-row-key][data-row-layer="rocket-launches"]').click();
+  await settle();
+  assert.equal(missions.mission?.id, 'm24');
+  $('#space-mission-panel [data-missions-back]').click();
+  await settle();
+  await until(
+    () =>
+      $('#entity-card .entity-card__more')?.open &&
+      $('#entity-card')?.closest('.global-context-panel-inner')?.scrollTop ===
+        saved.scrollTop,
+  );
+  const after = {
+    moreOpen: Boolean($('#entity-card .entity-card__more')?.open),
+    scrollTop: $('#entity-card')?.closest('.global-context-panel-inner')
+      ?.scrollTop,
+  };
+  assert.equal(cards.card?.title, 'NEAR01');
+  const restored = $('#entity-card .entity-card__more');
+  assert.ok(restored, 'More details is back');
+  assert.equal(restored.open, true, 'and open');
+  assert.deepEqual(after, saved, 'Back restores More details and scroll');
+});
+
+test("a mission picked from the list over another takes focus, and its close does not return to the first mission's row", async (t) => {
+  const { $, missions, missionsOn } = fixture(t);
+  await missionsOn(SEVEN);
+  const a = rowButtons().find((button) => button.dataset.listKey === 'm24');
+  a.focus();
+  a.click();
+  await settle();
+  assert.equal(missions.mission?.id, 'm24');
+  globalThis.dispatchEvent(
+    new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+      detail: { inspect: true, overview: true },
+    }),
+  );
+  await settle();
+  const b = rowButtons().find((button) => button.dataset.listKey === 'm3');
+  assert.ok(b, 'the list shows over the first mission');
+  b.focus();
+  b.click();
+  await settle();
+  await until(() => document.activeElement?.closest?.('#space-mission-panel'));
+  assert.equal(missions.mission?.id, 'm3');
+  assert.ok(
+    document.activeElement?.closest?.('#space-mission-panel'),
+    "focus enters the second mission's card",
+  );
+  const close = $('#space-mission-panel [data-missions-close]');
+  close.focus();
+  close.click();
+  await nextTick();
+  await until(() => document.activeElement?.dataset?.listKey);
+  assert.equal(
+    document.activeElement?.dataset?.listKey,
+    'm3',
+    'closing the second mission returns focus to the row it was opened from',
+  );
+});
+
+test('a station picked on the globe over a standalone mission shows the Inspect lists', async (t) => {
+  const { $, cards, missionsOn, globePick } = fixture(t);
+  await missionsOn(SEVEN);
+  $('.nearby-lists__row--nearest button').click();
+  await settle();
+  assert.ok(cards.card);
+  await globePick('m24');
+  assert.ok(cards.card, 'the flight card stays under the mission');
+  document.dispatchEvent(
+    new CustomEvent('gev:radio-selected', { detail: { stationId: 'x' } }),
+  );
+  await settle();
+  assert.ok(
+    $('.view-context'),
+    'the Inspect lists (Radio, Cameras) show after the station pick',
+  );
+});
+
+test('an implicit Nearby request over a standalone mission shows the Inspect lists', async (t) => {
+  const { $, missionsOn, globePick } = fixture(t);
+  await missionsOn(SEVEN);
+  $('.nearby-lists__row--nearest button').click();
+  await settle();
+  await globePick('m24');
+  document.dispatchEvent(new CustomEvent(CONTEXT_NEARBY_EVENT));
+  await settle();
+  assert.ok(
+    $('.view-context'),
+    'the Inspect lists show after the assistant opens a nearby panel',
+  );
+});
+
+test("Esc in a mission opened from another mission's Nearby returns to the first", async (t) => {
+  const { $, missions, manager, missionsOn } = fixture(t);
+  manager.layers.get('rocket-launches').records = [
+    { id: 'm3', name: 'MISSION 3', lat: 30.28, lon: -97.75 },
+  ];
+  await missionsOn(SEVEN);
+  const rosterRow = rowButtons().find((b) => b.dataset.listKey === 'm24');
+  rosterRow.focus();
+  rosterRow.click();
+  await settle();
+  assert.equal(missions.mission?.id, 'm24');
+  missionAtHere(missions);
+  await settle();
+  const row = $(
+    '#space-mission-panel [data-row-key][data-row-layer="rocket-launches"]',
+  );
+  row.focus();
+  row.click();
+  await settle();
+  assert.equal(missions.mission?.id, 'm3');
+  assert.ok(
+    document.activeElement?.closest?.('#space-mission-panel'),
+    'focus lands on the new mission card',
+  );
+  escKey(document.activeElement);
+  await settle();
+  assert.equal(missions.mission?.id, 'm24');
+  assert.ok(
+    document.activeElement?.closest?.('#space-mission-panel'),
+    'focus stays in the mission card',
+  );
+});
+
+test('a pinned launch site leaves its own mission out of Nearby', async (t) => {
+  const { $, cards, missions, manager, missionsOn } = fixture(t);
+  manager.layers.get('rocket-launches').records = [
+    { id: 'm24', name: 'MISSION 24', lat: HERE.lat, lon: HERE.lon },
+    { id: 'm3', name: 'MISSION 3', lat: HERE.lat, lon: HERE.lon },
+  ];
+  await missionsOn(SEVEN);
+  const pin = missionSitePin({ id: 'm24', title: 'MISSION 24', ...HERE });
+  cards.open(pin.identity, { fromPin: true });
+  await settle();
+  const close = $('#space-mission-panel [data-missions-close]');
+  if (close) close.click();
+  else missions.layer.deselectMission();
+  await settle();
+  const keys = [
+    ...document.querySelectorAll(
+      '#entity-card [data-row-layer="rocket-launches"]',
+    ),
+  ].map((button) => button.dataset.rowKey);
+  assert.ok(
+    !keys.some((key) => key.endsWith(':m24')),
+    'the pinned mission is not in its own Nearby',
+  );
+  assert.ok(
+    keys.some((key) => key.endsWith(':m3')),
+    'another mission at the same pad stays',
+  );
+});
+
+test('a pinned mission opened from the keyboard takes focus into its card', async (t) => {
+  const { $, manager, missions, missionsOn, globePick, pinia } = fixture(t);
+  const pins = usePinnedStore(pinia);
+  const viewer = {};
+  const { port } = fakeCameraPort();
+  const unbind = bindRenderer(viewer, {
+    camera: { ...port, flyTo() {}, flyToBounds() {} },
+    input: { on: () => () => {}, isPointerFree: () => true },
+  });
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => manager,
+  });
+  t.after(() => {
+    disconnect();
+    unbind();
+  });
+  await missionsOn(SEVEN);
+  await globePick('m24');
+  $('[data-mission-pin]').click();
+  await settle();
+  assert.equal(pins.pins.length, 1);
+  $('#space-mission-panel [data-missions-close]').click();
+  await settle();
+  await until(() => missions.mission === null);
+  pins.show('pinned');
+  await settle();
+  const tile = $('.pinned-grid__open');
+  tile.focus();
+  assert.equal(document.activeElement, tile);
+  // A keyboard activation: a click with no pointer detail.
+  tile.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+  await settle();
+  await until(() => document.activeElement?.closest?.('#space-mission-panel'));
+  assert.equal(missions.mission?.id, 'm24');
+  assert.ok(
+    document.activeElement?.closest?.('#space-mission-panel'),
+    'focus moves into the mission card',
+  );
+});
+
+test('focus the user moved after a mission closed stays where it is', async (t) => {
+  const { $, missions, missionsOn, missionsWith } = fixture(t);
+  await missionsOn(TWELVE);
+  $(`${LIST} [data-list-next]`).click();
+  await settle();
+  const row = rowButtons()[2];
+  assert.equal(row.dataset.listKey, 'm-2');
+  row.focus();
+  row.click();
+  await settle();
+  const close = $('#space-mission-panel [data-missions-close]');
+  assert.equal(document.activeElement, close);
+  // The roster drops the row's mission while its card is open.
+  const updated = rosterOf(TWELVE);
+  const gone = updated.entries.find((e) => e.id === row.dataset.listKey);
+  gone.launchAt = Date.now() + 60_000;
+  await missionsWith(updated);
+  close.click();
+  await nextTick();
+  await new Promise((r) => setTimeout(r, 20));
+  // The user moves on during the wait, e.g. to the pager.
+  const chosen = $(`${LIST} [data-list-prev]`) ?? $(`${LIST} [data-list-next]`);
+  assert.ok(chosen, 'a pager control');
+  chosen.focus();
+  assert.equal(document.activeElement, chosen);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(missions.mission, null);
+  const active = document.activeElement;
+  assert.ok(active === chosen, 'focus stays on the control the user chose');
 });

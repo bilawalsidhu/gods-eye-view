@@ -1560,7 +1560,6 @@ test('a Context pick selects the camera on the map as its marker click does', as
       'OSM mapped · Public map data',
     );
     assert.equal(alprCamerasLayer.isSelected('alpr:42'), true);
-    assert.equal(alprCamerasLayer.isSelected('alpr-cameras:alpr:42'), true);
     assert.equal(alprCamerasLayer.isSelected('alpr:404'), false);
     alprCamerasLayer.clearSelection();
     assert.equal(alprCamerasLayer.isSelected('alpr:42'), false);

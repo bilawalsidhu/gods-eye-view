@@ -5,7 +5,7 @@ import { inViewTest, recordMatches } from '../../../data/entityContext.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { distanceText } from '../../distanceText.js';
 import { inspectorGroundDistance, inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
-import { inspectorScope, useSettledView, useEntityCardStore } from '../../stores/entityCard.js';
+import { inspectorScope, useEntityCardStore } from '../../stores/entityCard.js';
 import { usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useCctvStore } from '../../stores/cctv.js';
 import { inspectorFeedLabel } from '../../layerRowState.js';
@@ -84,9 +84,8 @@ const catalogTone = computed(() => ({ ready: 'nominal', failed: 'unavailable', l
 // In-view cameras lead the list, nearest the centre first. The rest of the
 // catalog follows, ranked from the view edge. Globe keeps the source order.
 const CLOSEST_CITY_SAMPLE = 3;
-const settledView = useSettledView(store);
 const localView = computed(() => {
-  const where = settledView.value;
+  const where = store.settledView;
   return where?.center && store.scopeTier && !store.scopeTier.globe ? where : null;
 });
 const ranked = (cameras, distanceKm) =>

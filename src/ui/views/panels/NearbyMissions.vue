@@ -1,9 +1,11 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, inject, onBeforeUnmount, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, shallowRef, watch } from 'vue';
 import { useNow } from '../../useNow.js';
+import { feedTroubled } from '../../layerRowState.js';
 import { t } from '../../../i18n/index.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
+import { clearCardShown, setCardShown } from '../../cardsShown.js';
 import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 import { contextNeedle, contextSearchText, matchesMissionSearch } from '../../contextSearch.js';
 import { missionIsUpcoming, missionsByTime } from '../../../data/missionsByTime.js';
@@ -32,7 +34,7 @@ function selectMission(entry) {
 }
 
 const entries = computed(() => (enabled.value && roster.value?.entries) || []);
-const troubled = computed(() => props.feed && !['nominal', 'loading'].includes(props.feed.tone));
+const troubled = computed(() => feedTroubled(props.feed?.tone));
 const state = computed(() => {
   if (entries.value.length) return 'ready';
   if (troubled.value) return 'failed';
@@ -41,6 +43,16 @@ const state = computed(() => {
 
 const now = useNow(60_000, () => entries.value.length > 0);
 onBeforeUnmount(() => layer.value?.rosterReset?.());
+
+// What the list shows, for the assistant's export (panelContext's missionRoster).
+const list = shallowRef(null);
+const owner = {};
+watch(
+  () => list.value && { ...list.value.shownPage, rows: list.value.visiblePageRows ?? [] },
+  (view) => (view ? setCardShown('space-missions', owner, view) : clearCardShown('space-missions', owner)),
+  { immediate: true, flush: 'sync' },
+);
+onBeforeUnmount(() => clearCardShown('space-missions', owner));
 
 // A new roster drops the layer's preview. A row that kept focus through the
 // refresh gets no new focus event, so its preview is asked for again here.
@@ -64,6 +76,7 @@ const upcoming = (entry) => missionIsUpcoming(entry, now.value);
   <ContextListCard
     v-if="enabled"
     id="space-missions"
+    ref="list"
     header-close
     collapsible
     :force-open="Boolean(contextNeedle)"

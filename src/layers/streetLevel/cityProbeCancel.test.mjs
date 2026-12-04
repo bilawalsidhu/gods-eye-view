@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindRenderer } from '../../render/rendererOf.js';
-import { indexCities } from '../../data/wikidataCities.js';
-import { createCityMarkers } from './cityMarkers.js';
+import { cityMarkerScene } from '../../testSupport/cityMarkerScene.mjs';
 
 const ROWS = Array.from({ length: 40 }, (_, i) => [
   `City${i}`,
@@ -12,18 +10,12 @@ const ROWS = Array.from({ length: 40 }, (_, i) => [
   `C${i}`,
   `Q${1000 + i}`,
 ]);
-const cells = indexCities(ROWS);
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
 
 async function checkSwitchOff(t, switchOff) {
   const calls = [];
-  const viewer = {};
-  const unbind = bindRenderer(viewer, {
-    camera: { pose: () => ({ height: 9_000_000 }), on: () => () => {} },
-    draw: { points: () => ({ show: false, set() {}, dispose() {} }) },
-  });
   const probe = (city, { signal }) => {
     let release;
     const promise = new Promise((resolve, reject) => {
@@ -35,31 +27,16 @@ async function checkSwitchOff(t, switchOff) {
     calls.push({ city: city.name, signal, release });
     return promise;
   };
-  const state = {
-    enabled: true,
-    viewer: null,
-    services: {},
-    providers: new Map([
-      [
-        'k',
-        {
-          on: true,
-          def: { id: 'kartaview' },
-          instance: { hasImageryNear: probe },
-        },
-      ],
-    ]),
-  };
-  const markers = createCityMarkers({
-    state,
-    loadCityPack: async () => ({ rows: ROWS, cells }),
+  const { markers, state } = cityMarkerScene(t, {
+    rows: ROWS,
+    providers: [
+      {
+        on: true,
+        def: { id: 'kartaview' },
+        instance: { hasImageryNear: probe },
+      },
+    ],
     flyTo: () => {},
-  });
-  state.viewer = viewer;
-  markers.attach(viewer);
-  t.after(() => {
-    markers.destroy();
-    unbind();
   });
   await flush();
   assert.equal(calls.length, 3, 'three workers probing');
@@ -87,6 +64,6 @@ test('switching the layer off stops the keyless city probes', (t) =>
 
 test('switching a provider off stops its outstanding city probes', (t) =>
   checkSwitchOff(t, (state, markers) => {
-    state.providers.get('k').on = false;
+    state.providers.get('kartaview').on = false;
     markers.update();
   }));

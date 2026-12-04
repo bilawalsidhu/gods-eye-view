@@ -1,20 +1,17 @@
-import { readResponseJsonCapped } from '../../../../sources/httpBody.js';
 import { msg } from '../../../../i18n/marker.js';
 import { requestWithDeadline } from '../../../../sources/requestDeadline.js';
+import { readResponseJsonCapped } from '../../../../sources/httpBody.js';
 import { NEAREST_RADIUS_M } from '../../policy.js';
 import {
   MAPILLARY_GRAPH_HOST,
   NEAREST_IMAGE_FIELDS,
   NEAREST_LIMIT,
   NEAREST_TIMEOUT_MS,
+  OVERVIEW_MAX_BYTES,
+  OVERVIEW_MAX_CELLS,
   SEQUENCE_IMAGE_FIELDS,
   SEQUENCE_IMAGES_LIMIT,
 } from './policy.js';
-
-// The server answers at most 20,000 cells.
-const OVERVIEW_MAX_CELLS = 20_000;
-const OVERVIEW_ERROR_MAX_BYTES = 64 * 1024;
-const OVERVIEW_MAX_BYTES = 4 * 1024 * 1024;
 
 /** English data: Street Level's UI translates it. */
 const NO_ANSWER = msg('Mapillary did not answer in time — try again');
@@ -34,19 +31,23 @@ export class MapillarySourceError extends Error {
   }
 }
 
+/**
+ * The response's JSON, or an error for a failed status. With `maxBytes` the
+ * body is read capped: an oversized body (or an abort) throws.
+ */
 async function readJsonOrThrow(
   response,
   label,
-  { maxBytes, errorMaxBytes = maxBytes, signal } = {},
+  { maxBytes = null, signal } = {},
 ) {
   let payload = null;
   try {
-    const cap = response.ok ? maxBytes : errorMaxBytes;
-    payload = cap
-      ? await readResponseJsonCapped(response, cap, signal)
+    payload = maxBytes
+      ? await readResponseJsonCapped(response, maxBytes, signal)
       : await response.json();
   } catch (error) {
-    if (maxBytes && response.ok) throw error;
+    if (error?.code === 'RESPONSE_TOO_LARGE' || signal?.aborted) throw error;
+    /* status is authoritative */
   }
   if (!response.ok)
     throw new MapillarySourceError(
@@ -143,21 +144,25 @@ export function createMapillarySource({
       return readJsonOrThrow(response, 'Mapillary status');
     },
 
-    /** World coverage cells `[lon, lat, count]`; `configured: false` without a server token. */
+    /** World coverage cells `[lon, lat, count, pointLon, pointLat]` (mean point, count, one real point of the cell); `configured: false` without a server token. */
     async getOverview({ signal } = {}) {
       const response = await fetchImpl(urls.overview, { signal });
-      const body = await readJsonOrThrow(response, 'Mapillary overview', {
+      const payload = await readJsonOrThrow(response, 'Mapillary overview', {
         maxBytes: OVERVIEW_MAX_BYTES,
-        errorMaxBytes: OVERVIEW_ERROR_MAX_BYTES,
         signal,
       });
-      if (Array.isArray(body?.cells) && body.cells.length > OVERVIEW_MAX_CELLS)
-        return {
-          ...body,
-          cells: body.cells.slice(0, OVERVIEW_MAX_CELLS),
-          partial: true,
-        };
-      return body;
+      if (
+        payload?.cells != null &&
+        (!Array.isArray(payload.cells) ||
+          payload.cells.length > OVERVIEW_MAX_CELLS)
+      )
+        throw new MapillarySourceError(
+          'Mapillary overview sent too many cells',
+          {
+            status: response.status,
+          },
+        );
+      return payload;
     },
 
     /** Raw protobuf bytes for one tile; an empty array means no data. */

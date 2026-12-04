@@ -496,7 +496,7 @@ export function createGhostMapsLayer({
             anchor[0].toFixed(6),
             anchor[1].toFixed(6),
             dateMs ?? '',
-            fnv1a(feature.description ?? ''),
+            feature.description ?? '',
           ]),
         )
           .toString(16)

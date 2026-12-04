@@ -1,5 +1,7 @@
 // A Missions-only share applied in a tab where the user had Satellites on
 // must leave the same state as a fresh tab: Satellites not independently on.
+// Restoring Space Missions alone must still apply the saved Satellites options
+// (catalog, class mask) that Missions' dependency will run with.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
@@ -7,13 +9,15 @@ import {
   LAYER_STATE_REGISTRY,
   REGISTERED_LAYER_IDS,
   createDefaultLayerState,
+  serializeStoredLayerState,
+  LAYER_STATE_STORAGE_KEY,
 } from './layerState.js';
 import { LayerStateCoordinator } from './layerStateCoordinator.js';
 import { createSatelliteIntents } from '../layers/launches/satelliteIntents.js';
 import { createIngestion } from '../layers/launches/ingestion.js';
 import { createPolicyHelpers } from '../layers/launches/policyHelpers.js';
 
-function layer(id) {
+function layer(id, satellites = {}) {
   let params =
     id === 'satellites'
       ? {
@@ -21,6 +25,7 @@ function layer(id) {
           classes: 'sitpd',
           showPoints: true,
           showOrbits: true,
+          ...satellites,
         }
       : null;
   return {
@@ -53,10 +58,10 @@ function layer(id) {
       : {}),
   };
 }
-function manager(overrides = {}) {
+function manager(overrides = {}, satellites) {
   const m = new DataLayerManager({});
   for (const id of REGISTERED_LAYER_IDS)
-    m.register({ ...layer(id), ...overrides[id] });
+    m.register({ ...layer(id, satellites), ...overrides[id] });
   m.finalizeRegistrations(LAYER_STATE_REGISTRY);
   return m;
 }
@@ -255,4 +260,53 @@ test('a share that disables Missions and Satellites supersedes their earlier own
   assert.equal(m.isEnabled('rocket-launches'), false);
   assert.equal(m.isEnabled('satellites'), false);
   assert.deepEqual(coordinator.getDurableState().enabledLayerIds, []);
+});
+
+function saved() {
+  const s = createDefaultLayerState();
+  s.enabledLayerIds = ['rocket-launches'];
+  s.options.satellites = {
+    ...s.options.satellites,
+    catalog: 'dense',
+    classes: 'sitp',
+  };
+  return s;
+}
+
+test('stored restore of Missions alone applies the saved satellite options', async () => {
+  const m = manager({}, { showPoints: false, showOrbits: false });
+  const storage = new Map([
+    [LAYER_STATE_STORAGE_KEY, serializeStoredLayerState(saved())],
+  ]);
+  const c = new LayerStateCoordinator(m, sink(), {
+    storage: {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, v),
+    },
+  });
+  await c.start();
+  const p = m.getLayerParams('satellites');
+  assert.equal(
+    p.catalog,
+    'dense',
+    `satellite catalog after restore: ${p.catalog}`,
+  );
+  assert.equal(p.classes, 'sitp');
+  c.destroy();
+});
+
+test('share restore of Missions alone applies the saved satellite options', async () => {
+  const m = manager({}, { showPoints: false, showOrbits: false });
+  const c = new LayerStateCoordinator(m, sink(), {
+    storage: { getItem: () => null, setItem() {} },
+  });
+  await c.start({ shareLayerState: saved() });
+  const p = m.getLayerParams('satellites');
+  assert.equal(
+    p.catalog,
+    'dense',
+    `satellite catalog after share restore: ${p.catalog}`,
+  );
+  assert.equal(p.classes, 'sitp');
+  c.destroy();
 });

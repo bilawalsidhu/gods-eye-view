@@ -47,6 +47,7 @@ function selectionHarness(t) {
         confidenceBucket: String,
       },
       cards: { rebuildAmbientLabels() {} },
+      ingestion: { syncHeld: () => false },
     },
     config: {
       id: 'firms',
