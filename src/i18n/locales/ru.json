@@ -1184,6 +1184,8 @@
   "Fog": "Туман",
   "Folk": "Фолк",
   "Follow": "Следить",
+  "Open card for {name}": "Открыть карточку {name}",
+  "Opening card for {name}": "Открывается карточка {name}",
   "Follow the Sun": "Следить за Солнцем",
   "Follow {name}": "Следить за {name}",
   "Follow {target}": "Следить за {target}",

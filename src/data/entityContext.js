@@ -1888,8 +1888,9 @@ export function describeEntity(
     lat: at?.lat ?? null,
     lon: at?.lon ?? null,
     altitudeM: finite(record?.altitudeM ?? identity.altitudeM),
-    // A landed aircraft's ring lies on the ground whatever height it last reported.
-    ...(record?.onGround === true && { onGround: true }),
+    // A landed aircraft reads so on the card, as in the Cockpit, and its ring
+    // lies on the ground whatever height it last reported.
+    onGround: record?.onGround === true,
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
