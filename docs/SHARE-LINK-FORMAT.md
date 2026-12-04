@@ -303,8 +303,8 @@ reserved: a decoder ignores that entry, as for collapsed 0.
 Panels 3, 4, 5, 6 and 11 are retired. Their numbers, tokens and defaults
 stay fixed so old links decode. The app omits their state from new links and
 ignores it on restore. Their content is in Context now (Radio's station list
-and tuner, a camera's or photo's card, the Recent Imagery list tab, and Space
-Missions in Inspect).
+and tuner, a camera's or photo's card, and Recent Imagery and Space Missions
+in Inspect).
 
 Panels 0 and 1 were the command dock's Visual Presets and Location trays,
 which no layout shows any more. Their numbers and tokens stay reserved: links

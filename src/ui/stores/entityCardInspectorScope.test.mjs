@@ -443,3 +443,41 @@ test('Overhead rows with nothing selected read their distance from the view cent
     ],
   );
 });
+
+test("an uncached read leaves the shown card's answer in place", (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { store } = harness([
+    {
+      id: 'earthquakes',
+      enabled: true,
+      stats: { recordsRevision: 1, count: 2 },
+      records: [point('A', 0, 0), point('B', 0.05, 0)],
+    },
+  ]);
+  t.after(() => store.setViewContextShown(false, null));
+  t.after(store.setSelectedScopeOwner(() => true));
+  store.setView({
+    center: { lat: 0, lon: 0 },
+    eye: { lat: 0, lon: 0 },
+    rect: { west: -0.1, east: 0.1, south: -0.1, north: 0.1 },
+    heightM: 10_000,
+  });
+  const card = () =>
+    store.inspectorGroup('earthquakes', 25, {
+      anchor: { lat: 0.00012, lon: 0 },
+      limit: 4,
+    });
+  let shown = card();
+  if (shown?.loading) {
+    t.mock.timers.tick(0);
+    shown = card();
+  }
+  assert.equal(shown.count, 2);
+  const other = store.inspectorGroup('earthquakes', 25, {
+    anchor: { lat: 0, lon: 0 },
+    limit: 5,
+    cache: false,
+  });
+  assert.equal(other.count, 2);
+  assert.equal(card(), shown, 'the card keeps its settled answer');
+});

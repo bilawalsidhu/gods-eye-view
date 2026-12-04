@@ -16,6 +16,8 @@
  * Pure: no fetch, no DOM.
  */
 
+import { dimension, httpsUrl, httpsUrlOn } from './photoUrl.js';
+
 /** The image host: Planespotters' thumbnail CDN and its subdomains. */
 const IMAGE_HOST = 'plnspttrs.net';
 /** The only page host a photo may link to. */
@@ -25,20 +27,6 @@ const NO_PHOTO = Object.freeze({ found: false });
 
 const isObject = (value) => Boolean(value) && typeof value === 'object';
 
-/** The parsed `https:` URL, or null for anything else or with userinfo/port. */
-function httpsUrl(value) {
-  if (typeof value !== 'string' || !value) return null;
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'https:' || url.username || url.password || url.port)
-    return null;
-  return url;
-}
-
 function imageSrc(value) {
   const url = httpsUrl(value);
   return url &&
@@ -47,17 +35,7 @@ function imageSrc(value) {
     : null;
 }
 
-function pageLink(value) {
-  const url = httpsUrl(value);
-  return url && url.hostname === PAGE_HOST ? url.href : null;
-}
-
-function dimension(value) {
-  const number = Number(value);
-  return value != null && Number.isFinite(number) && number > 0
-    ? Math.round(number)
-    : null;
-}
+const pageLink = (value) => httpsUrlOn(PAGE_HOST, value)?.href ?? null;
 
 /** One candidate `{src, width, height, photographer, link}`, checked. */
 function checked({ src, width, height, photographer, link }) {

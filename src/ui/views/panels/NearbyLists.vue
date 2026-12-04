@@ -21,6 +21,8 @@ const props = defineProps({
   /** Shown on the line above the lists. */
   title: { type: String, default: '' },
   approximate: Boolean,
+  /** One note under the lists says which rows are estimates, instead of a tag on each. */
+  estimateNote: Boolean,
   rowsOnly: Boolean,
   externalFocus: Boolean,
   selectItem: { type: Function, default: null },
@@ -113,6 +115,11 @@ onUpdated(() => {
   const next = replacementRow(section, was, 'button[data-via-key]') || section.querySelector('.nearby-lists__title');
   next?.focus?.();
 });
+// The note under the lists: the estimate's reason, when any row is one.
+const noteText = computed(() => {
+  for (const list of props.lists) for (const item of list.items) if (item.estimateReason) return `~ ${t('approximate')} · ${item.estimateReason}`;
+  return '';
+});
 </script>
 
 <template>
@@ -146,7 +153,8 @@ onUpdated(() => {
               />
               <EntityMark class="nearby-lists__mark" :layer="list.layerId" :kind="markKind(list.layerId, item.identity?.record)" :icon="list.icon" :size="16" />
               <span class="nearby-lists__name" :title="sayWords(item.titleWords, item.title)">{{ sayWords(item.titleWords, item.title) }}</span>
-              <span v-if="item.estimateReason" class="nearby-lists__badge" :title="item.estimateReason">{{ t('approximate') }}</span>
+              <span v-if="item.estimateReason && estimateNote" class="nearby-lists__estimate" role="img" :aria-label="t('approximate')" :title="item.estimateReason">~</span>
+              <span v-if="item.estimateReason && !estimateNote" class="nearby-lists__badge" :title="item.estimateReason">{{ t('approximate') }}</span>
               <span v-if="!list.noBadge && (list.firstIndex ?? 0) + index === 0" class="nearby-lists__badge">{{ t('Nearest') }}</span>
               <span class="nearby-lists__meta">{{ distance(item.distanceKm, approximate || approximatePosition(item.identity?.record)) }}</span>
             </UiButton>
@@ -156,5 +164,6 @@ onUpdated(() => {
         </ul>
       </div>
     </template>
+    <p v-if="estimateNote && noteText" class="nearby-lists__note">{{ noteText }}</p>
   </section>
 </template>
