@@ -175,16 +175,18 @@ export function routeSceneDoubleClick() {
   const offDown = input.onPointer('down', ({ position }) => {
     drop();
     const at = Date.now();
+    const picked =
+      position &&
+      sensorPickPosition(this.viewer, position, canvasOf(this.viewer));
+    // Where the track is drawn now, or where its click's centring began to
+    // slide it away: the double-click enters from either.
     const onSubject =
       !this.destroyed &&
       isPointerFree() &&
       (this.active
         ? Boolean(this.orbitalSiteUnder?.(position))
-        : withinClickReach(
-            position &&
-              sensorPickPosition(this.viewer, position, canvasOf(this.viewer)),
-            subjectCanvasPosition.call(this),
-          ));
+        : withinClickReach(picked, subjectCanvasPosition.call(this)) ||
+          doubleClickHitsSlideStart(this.viewer, picked));
     endsDouble =
       !!last?.onSubject &&
       at - last.at <= SUBJECT_PRESS_HOLD_MS &&
