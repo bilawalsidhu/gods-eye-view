@@ -176,18 +176,22 @@ test('a batch writes what it puts to the set once, as last put, and reads it at 
     book.put(mover({ id: 'b' }), { expiresAt: T0 + 9_000 });
     book.batch(() => book.put(mover({ id: 'a', scale: 2 })));
     book.putMany([mover({ id: 'c' })]);
-    book.put(mover({ id: 'gone', scale: 3 }));
-    book.remove('gone');
-    assert.deepEqual(set.calls, [['remove', ['gone']]], 'nothing written yet');
+    assert.deepEqual(set.calls, [], 'nothing written yet');
     assert.equal(book.item('a').scale, 2, 'read as put');
     assert.equal(book.expiresAt('b'), T0 + 9_000);
+    // A removal writes what was put before it first, so the set changes in
+    // the order it would have unbatched.
+    book.put(mover({ id: 'gone', scale: 3 }));
+    book.remove('gone');
+    assert.deepEqual(set.calls, [
+      ['upsert', ['a', 'b', 'c']],
+      ['remove', ['gone']],
+    ]);
+    book.put(mover({ id: 'f' }));
     return 'done';
   });
   assert.equal(result, 'done');
-  assert.deepEqual(set.calls, [
-    ['remove', ['gone']],
-    ['upsert', ['a', 'b', 'c']],
-  ]);
+  assert.deepEqual(set.calls.at(-1), ['upsert', ['f']]);
   assert.deepEqual(book.due(T0 + 6_000), ['a']);
   // A batch that throws still writes what it put.
   set.calls.length = 0;

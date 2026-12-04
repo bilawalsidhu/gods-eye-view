@@ -39,6 +39,13 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
     if (pending) for (const item of list) pending.set(item.id, item);
     else drawSet?.upsert(list);
   }
+  /** Write what the batch has put so far, so what comes next follows it. */
+  function flushBatch() {
+    if (!batched.size) return;
+    const list = [...batched.values()];
+    batched.clear();
+    drawSet?.upsert(list);
+  }
   // Reusable scan state + non-shrinking iterable view so `dueIterable()` scans
   // `expiries` via `Map.prototype.forEach` with zero `[id, at]` tuple,
   // iterator, or V8 array-regrowth allocations across arbitrary 0 <-> N swings.
@@ -165,11 +172,7 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
         batches -= 1;
         if (batches === 0 && pending) {
           pending = null;
-          if (batched.size) {
-            const list = [...batched.values()];
-            batched.clear();
-            drawSet?.upsert(list);
-          }
+          flushBatch();
         }
       }
     },
@@ -177,6 +180,9 @@ export function createIconBook(drawSet = null, { capabilities = null } = {}) {
       expiries.delete(id);
       pending?.delete(id);
       if (items.delete(id)) {
+        // The set removes in order with what the batch put before (a row
+        // removed takes the place of its set's last).
+        if (pending) flushBatch();
         idList = null;
         drawSet?.remove([id]);
       }
