@@ -38,6 +38,7 @@ import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import * as context from '../data/contextStore.js';
+import { createVehicleFollow } from '../data/followed.js';
 import { createEarthquakesLayer } from '../layers/earthquakes/index.js';
 import { gnssAreaRecord } from '../layers/gnss/records.js';
 import {
@@ -2134,6 +2135,98 @@ test('a train or transit card follows through its own layer, under the navigatio
     false,
     'a layer that cannot follow is not offered it',
   );
+});
+
+// The duplicate filter hands a followed train to another feed's copy: the
+// camera goes on with the same target, still named after the first copy. The
+// card of the copy now followed says Following, and its button stops it.
+test('the card of the copy a follow moved to says Following and stops it', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+    },
+  });
+  const first = {
+    id: 'renfe-cercanias:A1',
+    name: '4073',
+    lat: 40.4,
+    lon: -3.7,
+  };
+  const copy = { id: 'renfe-ld:B1', name: '4073', lat: 40.41, lon: -3.7 };
+  const tracking = createVehicleFollow({
+    layerId: 'rail',
+    viewerOf: () => viewer,
+    positionOf: () => null,
+    rangeM: 2000,
+    minRange: 100,
+  });
+  let selected = null;
+  const layer = {
+    id: 'rail',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [first, copy],
+      trackById(id) {
+        selected = id;
+        return tracking.follow(id);
+      },
+      isFollowed: () => selected !== null && tracking.isFollowed(),
+      isSelected: (id) => selected === String(id),
+    },
+  };
+  const dm = {
+    layers: new Map([[layer.id, layer]]),
+    getAll: () => [layer],
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  assert.ok(store.select({ layerId: 'rail', id: first.id }));
+  store.toggleFollow();
+  await setImmediate();
+  assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  const target = findCamera(viewer).followed;
+
+  // The duplicate filter moves the selection and the follow to the copy.
+  selected = copy.id;
+  assert.equal(tracking.retarget(copy.id), true);
+  assert.equal(findCamera(viewer).followed, target, 'the same follow goes on');
+
+  // A click on the copy drawn now opens its card.
+  assert.ok(store.select({ layerId: 'rail', id: copy.id }, { follow: false }));
+  await nextTick();
+  assert.equal(Boolean(store.isFollowing()), true, "the copy's card follows");
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null, 'and its button stops it');
+  assert.equal(Boolean(store.isFollowing()), false);
 });
 
 test('a row its layer cannot select now is still framed', (t) => {

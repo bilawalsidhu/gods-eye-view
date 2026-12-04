@@ -177,11 +177,25 @@ export function installEntityContext({
   // The renderer's camera; looked up on use, as a renderer can be bound
   // after Context is installed.
   const camera = () => findCamera(viewer);
-  /** Whether the camera follows this card's item (the follow's key). */
+  /**
+   * Whether the camera follows this card's item: the follow's key names it,
+   * or its layer follows it as its selection (a train's follow moved to
+   * another feed's copy keeps the first copy's key).
+   */
   const followsCard = (card, followed = followedOf(viewer)) => {
     const key = followed?.key;
     if (!key || !card) return false;
-    return key === card.key || key === `${card.layerId}:${card.identity?.id}`;
+    if (key === card.key || key === `${card.layerId}:${card.identity?.id}`)
+      return true;
+    const own = selfFollowing(card);
+    try {
+      return (
+        own?.isFollowed?.() === true &&
+        own.isSelected?.(card.identity?.id) === true
+      );
+    } catch {
+      return false;
+    }
   };
   const inCockpit = () =>
     Boolean(doc?.body?.classList.contains('cockpit-mode'));
@@ -1275,6 +1289,15 @@ export function installEntityContext({
       store.following = followsCard(now) ? now.key : null;
     }, 250);
   });
+  // A card opened on what the camera already follows (the copy a train's
+  // follow moved to) says so at once: no follow change announces it.
+  const offCardFollow = watch(
+    () => store.card?.key,
+    () => {
+      if (followsCard(store.card)) store.following = store.card.key;
+    },
+    { flush: 'sync' },
+  );
 
   // Custom layers open the card through ui/contextCard.js.
   const offSelection = onSelectionChanged(_mapSelectionChanged);
@@ -1653,6 +1676,7 @@ export function installEntityContext({
     clearTimeout(trailing);
     clearTimeout(quiet);
     offFollow();
+    offCardFollow();
     stopViewWatch();
     offCardSelection();
     offRevealedFire();
