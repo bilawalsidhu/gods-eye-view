@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   boxFromPin,
+  boxesOverlap,
   lonSpanDeg,
   nonCrossingBoxes,
   boxSideKm,
   coverageFor,
   boxCentre,
   dequantizeBox,
+  fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
   gibsTemplate,
@@ -51,6 +53,39 @@ function hls(product, day, clouds, extra = {}) {
   );
   return { ...groupGranulesByDay(granules)[0], ...extra };
 }
+
+test('a whole-globe view is refused for its size, not for reaching the poles', () => {
+  const globe = validateBox({ west: -180, south: -90, east: 180, north: 90 });
+  assert.equal(globe.reason, 'too-large');
+  assert.match(globe.message, /^Box is [\d,]+ km wide · limit 1,000 km$/);
+});
+
+test('boxesOverlap: shared ground, edges included, across the dateline both ways', () => {
+  assert.equal(boxesOverlap(BOX, BOX), true);
+  assert.equal(
+    boxesOverlap(BOX, { west: -97.7, south: 30.3, east: -97.6, north: 30.4 }),
+    true,
+    'touching corners overlap',
+  );
+  assert.equal(
+    boxesOverlap(BOX, { west: 30.4, south: 50.4, east: 30.6, north: 50.5 }),
+    false,
+  );
+  const fiji = { west: 179, south: -18, east: -177, north: -17 };
+  assert.equal(
+    boxesOverlap(fiji, { west: -178, south: -17.5, east: -176, north: -16 }),
+    true,
+  );
+  assert.equal(
+    boxesOverlap({ west: 178, south: -18, east: 179.5, north: -17 }, fiji),
+    true,
+  );
+  assert.equal(
+    boxesOverlap(fiji, { west: 0, south: -18, east: 1, north: -17 }),
+    false,
+  );
+  assert.equal(boxesOverlap(BOX, null), false);
+});
 
 test('validateBox refuses polar, degenerate, invalid and oversized boxes, and accepts a short dateline arc', () => {
   const reason = (box) => validateBox(box).reason;
@@ -148,6 +183,17 @@ test('ZOOM IN: the height whose top-down view is 400 km wide, clamped to 5–400
     lat: 1,
   });
   assert.equal(boxCentre(null), null);
+});
+
+test('fitCentreLat keeps the fitted view inside ±85.05°', () => {
+  assert.equal(fitCentreLat(50, 400_000, Math.PI / 3), 50);
+  assert.ok(Math.abs(fitCentreLat(88, 400_000, Math.PI / 3) - 82.954) < 1e-3);
+  assert.ok(Math.abs(fitCentreLat(-88, 400_000, Math.PI / 3) + 82.954) < 1e-3);
+  assert.equal(
+    fitCentreLat(88, 400_000),
+    fitCentreLat(88, 400_000, Math.PI / 3),
+    'without a FOV, a 60° view',
+  );
 });
 
 test('box width is the longitude span at the mid-latitude; a dateline box uses the short arc', () => {
