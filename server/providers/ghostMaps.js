@@ -248,7 +248,11 @@ export function createGhostMapsWatcher({
     clearTimeout(timer);
     if (!running) return;
     // Nobody holds the event stream and no request came for idleMs: stop
-    // asking GitHub. The next request starts the watcher again.
+    // asking GitHub. The next request starts the watcher again. This test
+    // runs only after a check finishes, so the stop lands after the timer
+    // already pending: pollMs normally, up to the longest backoff (5 min)
+    // while GitHub is failing, so during an outage it comes after the
+    // current backoff.
     if (idleMs > 0 && listeners.size === 0 && now() - wantedAt >= idleMs) {
       running = false;
       timer = null;
