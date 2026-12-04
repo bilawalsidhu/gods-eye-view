@@ -5,6 +5,7 @@ import {
 import { inputFor } from '../../input/dispatcher.js';
 import { CONTEXT_TOP_N } from './policy.js';
 import { t } from '../../i18n/index.js';
+import { isSpotlightActive } from '../../data/spotlight.js';
 
 export function createSelection({
   layerState,
@@ -149,6 +150,7 @@ export function createSelection({
       // context store unavailable — the selection label still works
     }
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
   }
 
   /**
@@ -177,6 +179,7 @@ export function createSelection({
     clearSelectedEntityContextForLayer(id);
     if (components.ingestion.syncHeld()) rerender();
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
   }
 
   /**

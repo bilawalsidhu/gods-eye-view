@@ -728,37 +728,61 @@ export const ACTION_DESCRIPTIONS = {
     },
   },
   spotlight_entities: {
-    description:
-      'Highlight matching live contacts and dim the rest ("highlight all Delta flights").',
+    description: 'Highlight, isolate, or hide live contacts.',
     $position: 1,
     parameters: {
       properties: {
+        mode: {
+          description: 'spotlight|isolate|exclude.',
+          $position: 1,
+        },
         query: {
-          description: 'Request text.',
+          description: 'Query.',
           $position: 1,
         },
         layer: {
-          description: 'Layer id.',
+          description: 'Layer.',
+          $position: 1,
+        },
+        layers: {
+          description: 'Layers.',
           $position: 1,
         },
         operator: {
-          description: 'Airline or operator.',
+          description: 'Airline/operator.',
           $position: 1,
         },
         callsignPrefix: {
-          description: 'Callsign prefix.',
+          description: 'Prefix.',
           $position: 1,
         },
         aircraftClass: {
-          description: 'Aircraft class.',
+          description: 'Class.',
+          $position: 1,
+        },
+        vesselCategory: {
+          description: 'Vessel.',
+          $position: 1,
+        },
+        flag: {
+          description: 'Flag.',
+          $position: 1,
+        },
+        minMagnitude: {
+          description: 'Min mag.',
+          $position: 1,
+        },
+        region: {
+          description:
+            'bbox, polygons, or center+radiusKm (resolve_area first).',
           $position: 1,
         },
         filters: {
-          description: 'ANDed filters, as analyst_query.',
+          description: 'ANDed filters.',
           $position: 1,
         },
         label: {
-          description: 'HUD chip label.',
+          description: 'Chip label.',
           $position: 1,
         },
       },
