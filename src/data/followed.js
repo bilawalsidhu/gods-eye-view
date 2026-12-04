@@ -77,6 +77,13 @@ export function followedOf(viewer) {
   return findCamera(viewer)?.followed ?? null;
 }
 
+/** The item (`{layerId, id}`) a follow's key (`layer:id`) names, or null. */
+export function followKeyItem(key) {
+  const text = String(key || '');
+  const at = text.indexOf(':');
+  return at > 0 ? { layerId: text.slice(0, at), id: text.slice(at + 1) } : null;
+}
+
 /** Whether `viewer`'s camera follows anything. */
 export function isFollowing(viewer) {
   return followedOf(viewer) !== null;

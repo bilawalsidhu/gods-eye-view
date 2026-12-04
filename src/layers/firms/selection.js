@@ -5,6 +5,7 @@ import {
 import { inputFor } from '../../input/dispatcher.js';
 import { CONTEXT_TOP_N } from './policy.js';
 import { t } from '../../i18n/index.js';
+import { isSpotlightActive } from '../../data/spotlight.js';
 
 export function createSelection({
   layerState,
@@ -126,6 +127,12 @@ export function createSelection({
     return keyed.byKey.get(fireDetectionKey(record)) ?? null;
   }
 
+  /** Draw again after the held fires changed the shown set. */
+  function rerender() {
+    if (layerState._enabled) components.rendering.renderCurrentLod(true);
+    layerState._panel?.invalidate();
+  }
+
   /**
    * Select a fire: show its detail label and mark it selected in the shared
    * context store so voice "what's selected" resolves to it.
@@ -134,6 +141,7 @@ export function createSelection({
 
   function selectFire(fire, publishSelection = true) {
     layerState._selectedFire = fire;
+    if (components.ingestion.syncHeld()) rerender();
     try {
       registerFireContext(fire);
       layerState._contextIds.add(fireDetectionKey(fire));
@@ -142,13 +150,36 @@ export function createSelection({
       // context store unavailable — the selection label still works
     }
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
+  }
+
+  /**
+   * Select a detection picked in Context by its key, as a click on its
+   * marker does; the caller moves the camera. Whether it is selected.
+   * @param {string} id A fire detection key.
+   */
+  function pickById(id) {
+    const key = String(id ?? '');
+    if (!layerState._enabled || !key.startsWith('firms:')) return false;
+    const [fire] = components.ingestion.firesWithKeys(new Set([key]));
+    if (!fire) return false;
+    if (fire !== layerState._selectedFire) selectFire(fire);
+    return true;
+  }
+
+  function isSelected(id) {
+    const fire = layerState._selectedFire;
+    return Boolean(fire && fireDetectionKey(fire) === String(id));
   }
 
   function clearFireSelection() {
-    if (!layerState._selectedFire) return;
+    const previous = layerState._selectedFire;
+    if (!previous) return;
     layerState._selectedFire = null;
     clearSelectedEntityContextForLayer(id);
+    if (components.ingestion.syncHeld()) rerender();
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
   }
 
   /**
@@ -265,6 +296,8 @@ export function createSelection({
     standInFire,
     selectFire,
     clearFireSelection,
+    pickById,
+    isSelected,
     refreshContextRegistrations,
     registerFireContext,
     clearContextRegistrations,

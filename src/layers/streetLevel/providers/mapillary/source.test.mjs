@@ -236,3 +236,18 @@ test('the caller’s abort still ends a nearest-image search before its deadline
   controller.abort(reason);
   await assert.rejects(pending, (error) => error === reason);
 });
+
+test('an overview refusal keeps its status and wait', async () => {
+  const source = createMapillarySource({
+    fetchImpl: async () =>
+      Response.json(
+        { error: 'rate limited', retryAfter: 600 },
+        { status: 429 },
+      ),
+  });
+  await assert.rejects(source.getOverview(), {
+    name: 'MapillarySourceError',
+    status: 429,
+    retryAfterSec: 600,
+  });
+});

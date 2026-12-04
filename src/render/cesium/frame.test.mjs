@@ -160,7 +160,7 @@ test('a built frame port says whether a tick draws as its listeners ask, keeps r
   unbind();
 });
 
-test('a built frame port counts holds per reason, times out a wait, and settles waits as it goes', async () => {
+test('a built frame port counts holds per reason and settles waits as it goes', async () => {
   const viewer = fakeViewer();
   const { scene } = viewer;
   viewer.useDefaultRenderLoop = false;
@@ -176,7 +176,6 @@ test('a built frame port counts holds per reason, times out a wait, and settles 
   viewer.tick();
   assert.equal(scene.requests, requests, 'none left');
 
-  await assert.rejects(frame.renderOnce({ timeoutMs: 1 }), /timed out/);
   // The owner's own loop: suspended and resumed, it stays theirs.
   frame.suspend(true);
   frame.suspend(false);

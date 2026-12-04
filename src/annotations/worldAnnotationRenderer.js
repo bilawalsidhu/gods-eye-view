@@ -4,6 +4,10 @@ import { fromDegrees } from '../geo/ellipsoid.js';
 import { drawOf, frameOf } from '../render/rendererOf.js';
 import { hexColor, withAlpha } from '../render/color.js';
 import { heightsOf } from '../queries/heights.js';
+import {
+  ANNOTATION_CASING_CSS,
+  ANNOTATION_COLOR_CSS,
+} from './annotationPalette.js';
 
 /**
  * World-space annotation renderer: the hybrid renderer's draped area
@@ -15,11 +19,14 @@ import { heightsOf } from '../queries/heights.js';
  * would be.
  *
  * Ground geometry (areas, routes) drapes onto 3D tiles and terrain alike
- * (`clampTo: 'both'`), so marks sit on the surface, not at sea level.
+ * (`clampTo: 'both'`), so marks sit on the surface, not at sea level. Sets
+ * are non-pickable (`pickable: false`) so entities and open-globe click-away
+ * underneath large draped polygons behave naturally while screen callout pills
+ * own mark selection.
  *
- * Fades follow the mark's alpha: the engine calls `sync` as it changes, and
- * each mark's items take their new colours where they are. Pulsing fills
- * are a declarative pulse the renderer runs.
+ * Fades and selection emphasis follow the mark's state: the engine calls
+ * `sync` as it changes, and each mark's items take their new colours where
+ * they are.
  *
  * Each mark draws into sets of its own, so adding or removing one leaves
  * the others' geometry alone.
@@ -28,24 +35,24 @@ import { heightsOf } from '../queries/heights.js';
  *   add(anno) / remove(anno) / sync(map) / destroy()
  */
 
-/** Each palette colour as a renderer colour. */
-const PALETTE = {
-  primary: hexColor('#8be9ff'),
-  amber: hexColor('#ffb547'),
-  cyan: hexColor('#39d0ff'),
-  green: hexColor('#5dff9f'),
-  red: hexColor('#ff6b6b'),
-};
+/** Each palette colour as a renderer colour, derived from the canonical palette. */
+const PALETTE = Object.fromEntries(
+  Object.entries(ANNOTATION_COLOR_CSS).map(([key, css]) => [
+    key,
+    hexColor(css),
+  ]),
+);
+/** Dark optical casing laid beneath 3D perimeters and routes for terrain contrast. */
+const CASING = hexColor(ANNOTATION_CASING_CSS);
 
 /** Terrain and 3D tiles both, so a keyless boot (globe imagery, no tiles) drapes too. */
 const CLAMP_TO = 'both';
 
-/**
- * The pulse of a pulsing fill: its alpha swings between 60% and all of its
- * own, a sine of about 0.8 Hz on the wall clock.
- */
-const PULSE_MS = (2 * Math.PI) / 0.005;
-const PULSE_LOW = 0.6;
+const prefersReducedMotion = () =>
+  Boolean(
+    globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)')
+      ?.matches,
+  );
 
 /**
  * Each renderer's sets have ids of their own, unique across copies of this
@@ -299,6 +306,7 @@ export function createWorldAnnotationRenderer(viewer) {
       sets[kind] = draw[kind]({
         id: `${sets.prefix}:${kind}`,
         clampTo: CLAMP_TO,
+        pickable: false,
         show: !anno.hidden,
       });
     }
@@ -323,7 +331,8 @@ export function createWorldAnnotationRenderer(viewer) {
     }
 
     const items = itemsOf(anno, options);
-    anno._drawn = { alpha: alphaOf(anno), items };
+    const selected = Boolean(anno.selected);
+    anno._drawn = { alpha: alphaOf(anno), selected, items };
     const current = () => options.isCurrent?.() ?? true;
     const building = anno.footprintKind === 'building';
     for (const kind of ['shapes', 'lines']) {
@@ -333,7 +342,9 @@ export function createWorldAnnotationRenderer(viewer) {
         continue;
       }
       if (building && !current()) throw new Error('Building install cancelled');
-      setOf(anno, kind).set(items[kind].map((item) => item(anno._drawn.alpha)));
+      setOf(anno, kind).set(
+        items[kind].map((item) => item(anno._drawn.alpha, selected)),
+      );
       if (building && !current()) {
         clearSets(anno);
         throw new Error('Building install cancelled');
@@ -380,11 +391,15 @@ export function createWorldAnnotationRenderer(viewer) {
         if (sets[kind] && sets[kind].show !== show) sets[kind].show = show;
       const was = anno._drawn;
       const alpha = alphaOf(anno);
-      if (!was || was.alpha === alpha) continue;
+      const selected = Boolean(anno.selected);
+      if (!was || (was.alpha === alpha && was.selected === selected)) continue;
       was.alpha = alpha;
+      was.selected = selected;
       for (const kind of ['shapes', 'lines'])
         if (sets[kind] && was.items[kind].length)
-          sets[kind].upsert(was.items[kind].map((item) => item(alpha)));
+          sets[kind].upsert(
+            was.items[kind].map((item) => item(alpha, selected)),
+          );
     }
   }
 
@@ -405,37 +420,26 @@ export function createWorldAnnotationRenderer(viewer) {
 /** A mark's alpha as drawn, 0..1. */
 const alphaOf = (anno) => Math.max(0, Math.min(1, anno.alpha ?? 1));
 
-/** A fill or outline that pulses about `alpha`. */
-const pulse = (alpha) => ({
-  property: 'alpha',
-  from: alpha * PULSE_LOW,
-  to: alpha,
-  periodMs: PULSE_MS,
-});
-
 /**
- * What a mark draws, as item makers by kind, each taking the mark's alpha:
- * built once per add, called again on each fade step.
+ * What a mark draws, as item makers by kind, each taking `(alpha, selected)`:
+ * built once per add, called again on each fade or selection step.
  */
 function itemsOf(anno, options) {
   const base = PALETTE[anno.color] || PALETTE.primary;
   const shapes = [];
   const lines = [];
-  const meta = { annotation: anno.id };
-  const draped = (id, positions, widthPx, style) => (alpha) => ({
+  const draped = (id, positions, widthPx, style) => (alpha, selected) => ({
     id,
     positions,
-    widthPx,
+    widthPx: typeof widthPx === 'function' ? widthPx(selected) : widthPx,
     mode: 'draped',
     clampTo: CLAMP_TO,
-    style: style(alpha),
-    meta,
+    style: style(alpha, selected),
   });
   if (anno.ring?.length >= 3 && anno.footprintKind === 'building') {
-    // Single building → the PRIMARY highlight is a translucent extruded
-    // column round the building that pulses, from just under its ground to
-    // well over its roof, with a faint wireframe cage on it as a secondary
-    // cue and a crisp draped base outline.
+    // Single building → calm translucent extruded enclosure around the
+    // building, a crisp static decimated wireframe cage, and a dark-cased
+    // draped base perimeter.
     const parts =
       Array.isArray(anno.polygons) && anno.polygons.length
         ? anno.polygons
@@ -446,75 +450,78 @@ function itemsOf(anno, options) {
         ? anno.anchor.height - (anno.buildingHeight || 25)
         : 0);
     const baseH = groundH - 3;
-    // Tall headroom so under-tagged building heights are covered too.
-    const topH = groundH + Math.max(18, anno.buildingHeight || 25) + 24;
+    // Clean headroom above the roof without towering over neighboring blocks.
+    const topH = groundH + Math.max(18, anno.buildingHeight || 25) + 10;
     const at = (ring) =>
       ring.map(([lon, lat]) => ({ lon, lat, height: baseH }));
     parts.forEach(([outer, ...holes], p) => {
       const buffered = bufferRing(outer, 3);
-      // Built once: a fade step only changes colours.
+      // Built once: a fade or selection step only updates colours.
       const volume = { kind: 'polygon', rings: [buffered, ...holes].map(at) };
-      shapes.push((alpha) => ({
+      shapes.push((alpha, selected) => ({
         id: `volume:${p}`,
         geometry: volume,
-        fill: withAlpha(base, 0.45 * alpha),
-        animate: pulse(0.45 * alpha),
+        fill: withAlpha(base, (selected ? 0.22 : 0.14) * alpha),
         extrudeHeight: topH,
         height: 'absolute',
-        meta,
       }));
-      // Faint, SIMPLIFIED wireframe cage: the footprint decimated so the
-      // extruded outline draws ~14 clean verticals, not one per (often
-      // 100+) ring vertex.
+      // Crisp, SIMPLIFIED wireframe cage: the footprint decimated so the
+      // extruded outline draws ~14 clean verticals, not one per ring vertex.
       const cage = {
         kind: 'polygon',
         rings: [at(decimateRing(buffered, 14))],
       };
-      shapes.push((alpha) => ({
+      shapes.push((alpha, selected) => ({
         id: `cage:${p}`,
         geometry: cage,
-        outline: withAlpha(base, 0.32 * alpha),
+        outline: withAlpha(base, (selected ? 0.48 : 0.32) * alpha),
         outlineOnly: true,
-        animate: pulse(0.32 * alpha),
         extrudeHeight: topH,
         height: 'absolute',
-        meta,
       }));
-      [outer, ...holes].forEach((ring, r) =>
+      [outer, ...holes].forEach((ring, r) => {
+        const positions = ecefOf(closedRing(ring));
         lines.push(
-          draped(`base:${p}:${r}`, ecefOf(closedRing(ring)), 3, (alpha) => ({
-            kind: 'glow',
-            color: withAlpha(base, 0.7 * alpha),
-            power: 0.25,
-          })),
-        ),
-      );
+          draped(
+            `base-casing:${p}:${r}`,
+            positions,
+            (selected) => (selected ? 5.5 : 4.5),
+            (alpha) => ({
+              kind: 'solid',
+              color: withAlpha(CASING, 0.56 * alpha),
+            }),
+          ),
+          draped(
+            `base:${p}:${r}`,
+            positions,
+            (selected) => (selected ? 3.5 : 2.5),
+            (alpha, selected) => ({
+              kind: 'solid',
+              color: withAlpha(base, (selected ? 1.0 : 0.9) * alpha),
+            }),
+          ),
+        );
+      });
     });
   } else if (anno.ring?.length >= 3) {
-    // Larger area (district / compound / park / state) → flat fill draped on
-    // the tiles + a glowing outline. Draping is right here: you can't extrude
-    // a whole neighbourhood, and the GIS overlay shows the boundary clearly.
-    // A multi-part outline (`anno.polygons`: Hawaii's islands, Berlin as a
-    // hole in Brandenburg) draws every part with its holes.
+    // Larger area (district / compound / park / state) → calm static translucent
+    // fill draped on the tiles + a dark-cased optical outline so boundaries stay
+    // legible over bright rooftops, snow, ocean, and FLIR thermal alike.
     const parts =
       Array.isArray(anno.polygons) && anno.polygons.length
         ? anno.polygons
         : [[anno.ring]];
-    // Synthesized (approximate) areas get a fainter fill so they don't read
-    // as solid, and a DASHED outline (signals "approximate, not an
-    // authoritative boundary", research §8.4/§8.6); real footprints a solid
-    // glow.
-    const fillAlpha = anno.synthesized ? 0.1 : 0.2;
-    const style = anno.synthesized
-      ? (alpha) => ({
+    const fillBase = anno.synthesized ? 0.04 : 0.08;
+    const fillSelected = anno.synthesized ? 0.08 : 0.14;
+    const coreStyle = anno.synthesized
+      ? (alpha, selected) => ({
           kind: 'dash',
-          color: withAlpha(base, 0.95 * alpha),
-          length: 24,
+          color: withAlpha(base, (selected ? 0.98 : 0.85) * alpha),
+          length: 14,
         })
-      : (alpha) => ({
-          kind: 'glow',
-          color: withAlpha(base, alpha),
-          power: 0.35,
+      : (alpha, selected) => ({
+          kind: 'solid',
+          color: withAlpha(base, (selected ? 1.0 : 0.92) * alpha),
         });
     parts.forEach(([outer, ...holes], p) => {
       if (!Array.isArray(outer) || outer.length < 3) return;
@@ -523,42 +530,89 @@ function itemsOf(anno, options) {
         kind: 'polygon',
         rings: rings.map((ring) => ring.map(([lon, lat]) => ({ lon, lat }))),
       };
-      shapes.push((alpha) => ({
+      shapes.push((alpha, selected) => ({
         id: `fill:${p}`,
         geometry: area,
-        fill: withAlpha(base, fillAlpha * alpha),
-        animate: pulse(fillAlpha * alpha),
+        fill: withAlpha(base, (selected ? fillSelected : fillBase) * alpha),
         height: 'clampGround',
         clampTo: CLAMP_TO,
-        meta,
       }));
-      rings.forEach((ring, r) =>
+      rings.forEach((ring, r) => {
+        const positions = ecefOf(closedRing(ring));
         lines.push(
-          draped(`outline:${p}:${r}`, ecefOf(closedRing(ring)), 6, style),
-        ),
-      );
+          draped(
+            `casing:${p}:${r}`,
+            positions,
+            (selected) => (selected ? 5.5 : 4.5),
+            (alpha) => ({
+              kind: 'solid',
+              color: withAlpha(CASING, 0.64 * alpha),
+            }),
+          ),
+          draped(
+            `outline:${p}:${r}`,
+            positions,
+            (selected) => (selected ? 3.25 : 2.25),
+            coreStyle,
+          ),
+        );
+      });
     });
   } else if (
     anno.type === 'route' &&
     Array.isArray(anno.path) &&
     anno.path.length >= 2
   ) {
-    // A real path (street-following) draped on the surface, with dashes that
-    // FLOW toward the destination.
-    lines.push(
-      draped(
-        'route',
-        anno.path.map((p) => fromDegrees(p.lon, p.lat, 0)),
-        9,
-        (alpha) => ({
-          kind: 'flow',
-          color: withAlpha(base, 0.95 * alpha),
-          repeat: 64,
-          duty: 0.46,
-          speed: 0.55,
-        }),
-      ),
-    );
+    // Manual lines and searched waterways render as crisp cased solid strokes;
+    // voice-narrated directional routes use a restrained flow cadence.
+    const positions = anno.path.map((p) => fromDegrees(p.lon, p.lat, 0));
+    if (anno.manual) {
+      lines.push(
+        draped(
+          'route-casing',
+          positions,
+          (selected) => (selected ? 5.5 : 4.5),
+          (alpha) => ({
+            kind: 'solid',
+            color: withAlpha(CASING, 0.56 * alpha),
+          }),
+        ),
+        draped(
+          'route',
+          positions,
+          (selected) => (selected ? 3.25 : 2.25),
+          (alpha, selected) => ({
+            kind: 'solid',
+            color: withAlpha(base, (selected ? 1.0 : 0.94) * alpha),
+          }),
+        ),
+      );
+    } else {
+      const flowSpeed = prefersReducedMotion() ? 0 : 0.25;
+      lines.push(
+        draped(
+          'route-casing',
+          positions,
+          (selected) => (selected ? 6.5 : 5.5),
+          (alpha) => ({
+            kind: 'solid',
+            color: withAlpha(CASING, 0.5 * alpha),
+          }),
+        ),
+        draped(
+          'route',
+          positions,
+          (selected) => (selected ? 4.5 : 3.5),
+          (alpha, selected) => ({
+            kind: 'flow',
+            color: withAlpha(base, (selected ? 1.0 : 0.94) * alpha),
+            repeat: 40,
+            duty: 0.62,
+            speed: flowSpeed,
+          }),
+        ),
+      );
+    }
   }
   return { shapes, lines };
 }

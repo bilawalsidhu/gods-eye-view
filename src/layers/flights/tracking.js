@@ -12,6 +12,7 @@ import {
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
 import { nextCockpitNearContacts } from '../../data/cockpitAirLod.js';
@@ -1211,7 +1212,7 @@ export function createTracking({
       flightState._viewer,
       (aheadMs) =>
         icons.position(icao24, parts.icons._displayMs() + aheadMs, vec()),
-      { clockId: 'flights' },
+      { clockId: 'flights', selection: { layerId: 'flights', id: icao24 } },
     );
   }
 
@@ -1252,6 +1253,7 @@ export function createTracking({
     const iconCourse = icons.course(icao24, t);
     flightState._displayCourse.set(icao24, iconCourse);
     flightState._trackedIcao = icao24;
+    parts.icons?._applyIconPresentation?.(icao24);
     _resetTrackedSelectionState(); // fresh selection: enter at the ENTER ceiling, full load-retry budget
     flightState._cachedDRFrame = -1;
     flightState._lastTrackedRotation =
@@ -1529,15 +1531,7 @@ export function createTracking({
           flightState._trackedIcao &&
           pickedIcao === flightState._trackedIcao
         ) {
-          followOnSecondClick('flights', pickedIcao, {
-            isFollowed: _trackedIsFollowed,
-            follow: () => {
-              _cancelPendingTrackingRestore();
-              if (!_followTracked()) return false;
-              _publishTrackedSelection(pickedIcao, 'user');
-              return true;
-            },
-          });
+          _secondClick(pickedIcao);
           return;
         }
 
@@ -1564,10 +1558,27 @@ export function createTracking({
       // stationary press may select above, but cannot release existing tracking.
       if (!isTrackingClickGesture(gesture)) return;
       if (flightState._trackedIcao) {
+        // Where its slide began: a second click on it (selectionSlide.js).
+        const icao = flightState._trackedIcao;
+        if (isOnSlidingSelection('flights', icao, event.position))
+          return _secondClick(icao);
         _cancelPendingTrackingRestore();
         _clearTracking(false, { origin: 'user' });
       }
     });
+
+    /** A second click on the selected plane follows it. */
+    function _secondClick(icao) {
+      followOnSecondClick('flights', icao, {
+        isFollowed: _trackedIsFollowed,
+        follow: () => {
+          _cancelPendingTrackingRestore();
+          if (!_followTracked()) return false;
+          _publishTrackedSelection(icao, 'user');
+          return true;
+        },
+      });
+    }
 
     document.addEventListener('keydown', _onKeyDown);
   }

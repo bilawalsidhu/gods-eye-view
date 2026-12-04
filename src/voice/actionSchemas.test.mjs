@@ -94,7 +94,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // and that in Cockpit it switches the ride.
     // Semantic spotlight adds spotlight_entities, clear_spotlight and
     // analyst_query.spotlight.
-    'bf97ee9a263e5de411bb4989551a2fa76def50024fe8450e04ed3ae3cfe576f1',
+    // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
+    // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+    '6e622eeee4aa0930b384cf2a603db7fd8ae24aa35b650ee96bb850489e6ea9d0',
   );
 });
 

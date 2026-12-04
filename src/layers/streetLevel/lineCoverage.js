@@ -63,6 +63,7 @@ export function sequenceIdFromPick(pickId, prefix) {
 export function freshCoverage({ keyless = false } = {}) {
   return {
     zoom: null,
+    tooHigh: false,
     /** Current zoom's tiles by `z/x/y` key. */
     tiles: new Map(),
     /**
@@ -73,6 +74,8 @@ export function freshCoverage({ keyless = false } = {}) {
     /** Tile key → its request's controller; any entry means LOADING. */
     pending: new Map(),
     lastError: null,
+    /** Tile key → failure text of a wanted tile whose last read failed. */
+    failed: new Map(),
     /**
      * Why tile requests are paused, or null: 'status' until the key status
      * answers, 'no-key', 'rejected' (until the provider goes off) or
@@ -216,6 +219,8 @@ export function createLineCoverage({
   const perTilePointCap = tuning.maxPoints
     ? Math.floor(tuning.maxPoints / tuning.maxTiles)
     : Infinity;
+  const firstFailure = () =>
+    state.coverage.failed.values().next().value ?? null;
   /** Bumped whenever the drawn lines change, so a lookup can be reused. */
   let drawnVersion = 0;
   // Decoded sequences and their parts are immutable until their tile is
@@ -510,7 +515,11 @@ export function createLineCoverage({
       entry.total = sequences.length;
       drawTile(entry);
       state.coverage.tiles.set(key, entry);
-      state.coverage.lastError = null;
+      // When a coverage read last finished, empty tiles included. An error
+      // stays until every failed tile of the view has loaded.
+      state.coverage.failed.delete(key);
+      state.coverage.loadedAt = Date.now();
+      state.coverage.lastError = firstFailure();
       // Over the new lines, and along any of the selection's parts they add.
       if (entry.sequences.has(state.sequence.selectedId)) highlight();
       requestRender();
@@ -523,10 +532,13 @@ export function createLineCoverage({
       // Every other tile would be refused too: stop asking.
       if (error?.keyRejected) block('rejected');
       else if (error?.keyRequired) block('no-key');
-      else if (error?.retryAfterSec) block('rate-limited', error.retryAfterSec);
-      else
-        state.coverage.lastError =
-          error?.message || msg('Coverage tile failed');
+      else if (Number(error?.retryAfterSec) > 0)
+        block('rate-limited', error.retryAfterSec);
+      else {
+        const text = error?.message || msg('Coverage tile failed');
+        state.coverage.failed.set(key, text);
+        state.coverage.lastError = text;
+      }
     } finally {
       // Only the request that still owns the key settles it: a superseded one
       // must not drop a newer request's entry (which is what counts as loading).
@@ -563,6 +575,7 @@ export function createLineCoverage({
     state.coverage.blockTimer = null;
     if (['rejected', 'rate-limited'].includes(state.coverage.blocked))
       state.coverage.blocked = null;
+    state.coverage.failed.clear();
     state.coverage.lastError = null;
   }
 
@@ -591,7 +604,8 @@ export function createLineCoverage({
       ? cameraHeight - (ground ?? 0)
       : null;
     const zoom = coverageZoom(zoomFor(height));
-    if (zoom == null) return { hint: messages.tooHigh || ZOOM_IN_HINT };
+    if (zoom == null)
+      return { hint: messages.tooHigh || ZOOM_IN_HINT, tooHigh: true };
     // Rays meet the ground where it really is (1,600 m up in Denver) and stop
     // short of the horizon, which would stretch the box to the world.
     const ranged = {
@@ -615,8 +629,12 @@ export function createLineCoverage({
   /** Recompute the tile set for the current camera and reconcile what is drawn. */
   function refresh() {
     const viewer = state.viewer;
-    if (!viewer || !state.context.isActive() || state.coverage.blocked) return;
-    const { zoom, tiles, hint } = wantedTiles(viewer);
+    if (!viewer || !state.context.isActive()) return;
+    // A key problem leaves nothing to read; a rate limit holds only the requests.
+    const { blocked } = state.coverage;
+    if (blocked && blocked !== 'rate-limited') return;
+    const { zoom, tiles, hint, tooHigh } = wantedTiles(viewer);
+    state.coverage.tooHigh = tooHigh === true;
     if (hint) {
       state.coverage.hint = hint;
       clear();
@@ -624,6 +642,11 @@ export function createLineCoverage({
       return;
     }
     state.coverage.hint = '';
+    // What is drawn stays until the wait is over (see `block`).
+    if (blocked) {
+      notify();
+      return;
+    }
     state.coverage.zoom = zoom;
     const wanted = new Set(tiles.map(tileKey));
     for (const key of [...state.coverage.tiles.keys()])
@@ -635,6 +658,9 @@ export function createLineCoverage({
         controller.abort();
         state.coverage.pending.delete(key);
       }
+    for (const key of [...state.coverage.failed.keys()])
+      if (!wanted.has(key)) state.coverage.failed.delete(key);
+    state.coverage.lastError = firstFailure();
     for (const tile of tiles) loadTile(tile);
     notify();
   }
@@ -670,6 +696,10 @@ export function createLineCoverage({
     for (const key of [...state.coverage.tiles.keys()]) removeTile(key);
     highlight(null);
     state.coverage.zoom = null;
+    // No tile wanted, no tile failure, no read of this view either.
+    state.coverage.failed.clear();
+    state.coverage.lastError = null;
+    state.coverage.loadedAt = null;
     requestRender();
   }
 
@@ -811,7 +841,9 @@ export function createLineCoverage({
   function stats() {
     const { blocked } = state.coverage;
     return {
+      tooHigh: state.coverage.tooHigh === true,
       count: sequenceCount(),
+      loadedAt: state.coverage.loadedAt ?? null,
       drawnVersion,
       // Waiting for the key status is loading too, not an empty view.
       loading:

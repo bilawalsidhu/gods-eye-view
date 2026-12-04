@@ -45,7 +45,9 @@ function enrichCooldownMs(error) {
  * after ENRICH_RETRY_COOLDOWN_MS, or after a rate-limit refusal's own
  * `retryAfterMs` (see enrichCooldownMs). Answers (found or not) and permanent
  * refusals are final. Fan-out is bounded by ENRICH_MAX_INFLIGHT and
- * ENRICH_DISPATCH_GAP_MS (policy.js); priority jobs go to the front.
+ * ENRICH_DISPATCH_GAP_MS (policy.js); priority jobs go to the front. A job's
+ * `onData` gets a found answer; its optional `onMiss` is called instead when
+ * the answer found nothing or the lookup failed (finally or for now).
  */
 export function createEnrichmentQueue({
   source,
@@ -68,13 +70,21 @@ export function createEnrichmentQueue({
     return false;
   }
 
-  function enqueue(key, query, onData, priority = false, read = null) {
-    if (signal().aborted || held(key)) return;
+  function enqueue(
+    key,
+    query,
+    onData,
+    priority = false,
+    read = null,
+    onMiss = null,
+  ) {
+    if (signal().aborted || held(key)) return false;
     seen.add(key);
-    const job = { key, query, onData, read };
+    const job = { key, query, onData, read, onMiss };
     if (priority) queue.unshift(job);
     else queue.push(job);
     drain();
+    return true;
   }
 
   function drain() {
@@ -102,12 +112,17 @@ export function createEnrichmentQueue({
         .then(
           (answer) => {
             const data = job.read ? job.read(answer) : answer;
-            if (!jobSignal.aborted && data?.found) job.onData(data);
+            if (jobSignal.aborted) return;
+            if (data?.found) job.onData(data);
+            else job.onMiss?.();
           },
           (error) => {
-            if (jobSignal.aborted || enrichFailureIsFinal(error)) return;
-            seen.delete(job.key);
-            retryAfter.set(job.key, now() + enrichCooldownMs(error));
+            if (jobSignal.aborted) return;
+            if (!enrichFailureIsFinal(error)) {
+              seen.delete(job.key);
+              retryAfter.set(job.key, now() + enrichCooldownMs(error));
+            }
+            job.onMiss?.();
           },
         )
         .catch(() => {

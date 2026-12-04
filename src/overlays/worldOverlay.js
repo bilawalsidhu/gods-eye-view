@@ -102,6 +102,8 @@ const PAINT_LANE_INDEX = new Map(
  *   ECEF metres.
  * @property {'label'|'track'|'card'|'thumbnail'|'selected'|'tracked'} variant
  * @property {string} [accessibilityLabel] Accessible name for an actionable card.
+ * @property {string} [activationStatus] What its activation announces, where
+ *   "Focusing {accessibilityLabel}" would not read right.
  * @property {function():*} [activate] Keyboard/assistive activation callback.
  */
 /**
@@ -341,6 +343,8 @@ let _layoutRevision = 0;
 
 const _uiOcclusionRects = [];
 const _calloutUiRects = [];
+const _emptyAnnotationRects = Object.freeze([]);
+const _annotationCalloutRects = { rects: _emptyAnnotationRects, count: 0 };
 const _uiOcclusionRectPool = [];
 const AMBIENT_LABEL_LANE = 1;
 const AMBIENT_TRACK_LANE = 2;
@@ -395,6 +399,7 @@ const _customPaintFrame = {
     overlayRectIntersectsAnyHard(rect, _uiOcclusionRects),
   uiRects: _uiOcclusionRects,
   calloutUiRects: _calloutUiRects,
+  annotationCalloutRects: _annotationCalloutRects,
   uiRectCount: 0,
   occupied: _occupiedSpatial,
   layoutRevision: 0,
@@ -650,6 +655,7 @@ export function normalizeOverlayEntry(sourceId, entry) {
         }) * 10,
     interactive: entry.interactive === true,
     accessibilityLabel: String(entry.accessibilityLabel || '').trim(),
+    activationStatus: String(entry.activationStatus || '').trim(),
     activate: typeof entry.activate === 'function' ? entry.activate : null,
     minDistance: Number.isFinite(Number(entry.minDistance))
       ? Math.max(0, Number(entry.minDistance))
@@ -3186,7 +3192,7 @@ export function activateWorldOverlayAction(owner, key) {
   if (accepted !== false && _actions?.owner === owner) {
     presentActions({
       ..._actions,
-      status: t('Focusing {label}', { label: item.label }),
+      status: item.status || t('Focusing {label}', { label: item.label }),
       announced: _actions.announced + 1,
     });
   }
@@ -3222,6 +3228,7 @@ function syncAccessibleActions() {
     items.push({
       key: rect.key,
       label: entry.accessibilityLabel,
+      status: entry.activationStatus,
       selected: entry.selected === true,
     });
   }
@@ -4024,6 +4031,8 @@ export function destroyWorldOverlay() {
   setClickCardHitTest(null);
   _uiOcclusionRects.length = 0;
   _calloutUiRects.length = 0;
+  _annotationCalloutRects.rects = _emptyAnnotationRects;
+  _annotationCalloutRects.count = 0;
   _uiOcclusionRectPool.length = 0;
   _destroyed = hadHost || _destroyed;
   _viewer = null;
@@ -4096,4 +4105,20 @@ export function destroyWorldOverlay() {
     entriesBySource: {},
     paintedBySource: _paintedBySource,
   });
+}
+
+/**
+ * Publish this frame's visible screen-space annotation callout rectangles so
+ * the detection paint lane can dodge them without per-frame allocations or
+ * touching `calloutUiRects` / DOM occluder queries.
+ * @param {object|null|undefined} viewer
+ * @param {Array<{x:number,y:number,w:number,h:number}>} rects
+ * @param {number} count
+ */
+export function setAnnotationCalloutRects(viewer, rects, count) {
+  if (_destroyed || (viewer && _viewer && viewer !== _viewer)) return;
+  const list = Array.isArray(rects) ? rects : _emptyAnnotationRects;
+  const n = Math.max(0, Math.min(Number(count) | 0, list.length));
+  _annotationCalloutRects.rects = list;
+  _annotationCalloutRects.count = n;
 }

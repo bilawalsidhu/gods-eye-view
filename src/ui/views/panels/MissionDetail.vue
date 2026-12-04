@@ -1,23 +1,39 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, inject, nextTick, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { missionCardFacts } from '../../entityCardFacts.js';
 import { t } from '../../../i18n/index.js';
+import { matchesContextSearch, payloadSearchFields, stageSearchFields } from '../../contextSearch.js';
 import UiSlider from '../../kit/UiSlider.js';
 import { missionSitePin } from '../../placeCard.js';
+import { readCardView, applyCardView, scrollerOf } from '../../cardView.js';
+import { missionCardKey, useEntityCardStore } from '../../stores/entityCard.js';
 import { usePinnedStore } from '../../stores/pinned.js';
 import { useSpaceMissionsStore } from '../../stores/spaceMissions.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import CloseUpMap from './CloseUpMap.vue';
+import SpotConditions from './SpotConditions.vue';
 
 // Inspect replaces the mission roster with these details. The header close
 // button in NearbyMissions.vue returns to the roster. The launches layer
 // handles replay and site focus. Pin saves the launch site, and the Data
 // Layers row handles stepping between missions.
+// Standalone, it fills Inspect as a selected item does, with its own close.
+const props = defineProps({
+  standalone: Boolean,
+  /** The card the mission was opened over, for Back. */
+  backName: { type: String, default: '' },
+});
+const emit = defineEmits(['back']);
 const { mission: m, layer } = storeToRefs(useSpaceMissionsStore());
 const pinned = usePinnedStore();
 const root = ref(null);
+const cards = useEntityCardStore();
+const saveView = () => readCardView(root.value);
+cards.setViewSaver(saveView);
+onBeforeUnmount(() => cards.dropViewSaver(saveView));
 const mapsAllowed = inject('contextMapsAllowed', ref(true));
 const contextViewShown = inject('contextViewShown', true);
 
@@ -25,24 +41,22 @@ const hasSite = computed(() => Number.isFinite(m.value?.lat) && Number.isFinite(
 const replaying = computed(() => Boolean(m.value?.replay.active));
 const hero = computed(() => (replaying.value ? 'replay' : mapsAllowed.value && hasSite.value ? 'map' : 'none'));
 // The map's caption names the launch site, as a place card names its place.
-const mapCard = computed(() => (m.value?.site ? { layerId: 'place', title: m.value.site } : null));
+const mapCard = computed(() => (m.value?.site ? { layerId: 'place', kind: 'launch site', title: m.value.site } : null));
 
-const tiles = computed(() => {
-  const mission = m.value;
-  if (!mission) return [];
-  return [
-    { field: 'time', label: t('Launch time'), value: mission.when || mission.time },
-    { field: 'orbit', label: t('Orbit'), value: mission.orbit },
-    { field: 'status', label: t('Status'), value: mission.status },
-  ].filter((tile) => tile.value);
-});
+const factAttributes = {
+  launchTime: 'data-mission-time', site: 'data-mission-site',
+  distance: 'data-mission-distance', speed: 'data-mission-speed',
+  ascent: 'data-mission-ascent-source',
+};
+const facts = computed(() => missionCardFacts(m.value).filter(
+  ({ label, value }) => value && matchesContextSearch(label, value),
+));
 
 const sitePin = computed(() => missionSitePin(m.value));
 const isPinned = computed(() => Boolean(sitePin.value && pinned.isPinned(sitePin.value.key)));
 function togglePin() {
   if (sitePin.value) pinned.toggle(sitePin.value);
 }
-
 
 // Each newly presented selection returns Context, which holds the Missions
 // list, to the top.
@@ -51,8 +65,13 @@ watch(
   async (request) => {
     if (request === undefined) return;
     await nextTick();
-    const scroller = root.value?.closest('body.mobile-shell #right-context-rail') ??
-      root.value?.closest('.global-context-panel-inner');
+    const view = cards.restoreView;
+    if (view?.key === missionCardKey(m.value?.id)) {
+      cards.restoreView = null;
+      await applyCardView(() => root.value, view);
+      return;
+    }
+    const scroller = scrollerOf(root.value);
     if (scroller) scroller.scrollTop = 0;
   },
   { immediate: true },
@@ -72,14 +91,18 @@ watch(
 
     <header class="entity-card__head">
       <div class="entity-card__name">
+        <UiButton v-if="props.backName" class="entity-card__back" data-missions-back :label="t('Back to {name}', { name: props.backName })" :title="t('Back to {name}', { name: props.backName })" @click="emit('back')">
+          <UiIcon name="chevron_left" :size="null" /><span class="entity-card__back-name">{{ props.backName }}</span>
+        </UiButton>
         <span class="entity-card__kind">{{ t('Space Missions') }}<template v-if="m?.provider"> · <span data-mission-provider>{{ m.provider }}</span></template></span>
         <h3 class="entity-card__title" data-mission-title>{{ m?.title }}</h3>
         <span v-if="m?.status" class="mission-card__status" data-mission-status>{{ m.status }}</span>
       </div>
+      <UiCloseButton v-if="props.standalone" class="entity-card__close" glyph="icon" data-missions-close :label="t('Close card')" :title="t('Close card')" @click="layer?.deselectMission()" />
     </header>
 
     <div v-if="m" class="entity-card__actions mission-card__actions">
-      <div class="entity-card__action-row">
+      <div class="entity-card__action-row entity-card__action-row--joined">
         <UiButton v-if="m?.replay.available && !replaying" class="entity-card__action" data-mission-replay :title="t('Replay the estimated ascent with a following camera')" @click="layer?.startSelectedReplay()">
           <UiIcon name="replay" :size="null" />{{ t('Replay') }}
         </UiButton>
@@ -102,54 +125,21 @@ watch(
       <div class="mission-replay-speed-scale" aria-hidden="true"><span>0.25×</span><span>1×</span><span>4×</span></div>
     </div>
 
-    <div v-if="tiles.length" class="entity-card__tiles" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
-      <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :data-mission-tile="tile.field" :title="tile.value">
-        <span>{{ tile.label }}</span>
-        <strong>{{ tile.value }}</strong>
+    <!-- Search matches each fact by its label and value. -->
+    <dl v-if="m" :key="`rows:${m.id}`" class="mission-card__rows" data-mission-more>
+      <div v-for="fact in facts" :key="fact.field" class="mission-card__row">
+        <dt>{{ fact.label }}</dt><dd v-bind="factAttributes[fact.field] ? { [factAttributes[fact.field]]: '' } : {}" :title="fact.title">{{ fact.value }}</dd>
       </div>
-    </div>
-
-    <!-- Open for each mission as it shows (the key makes it new), so its
-         payloads and stages are in view; folding it lasts while the same
-         mission stays. -->
-    <details v-if="m" :key="`more:${m.id}`" class="entity-card__section entity-card__more" data-mission-more open>
-      <summary class="entity-card__more-title">{{ t('More details') }}</summary>
-      <dl class="entity-card__facts">
-        <div v-if="m.site" class="entity-card__fact">
-          <dt>{{ t('Launch site') }}</dt>
-          <dd data-mission-site :title="m.site">{{ m.site }}</dd>
-        </div>
-        <div v-if="m.ascent" class="entity-card__fact">
-          <dt>{{ t('Ascent path') }}</dt>
-          <dd data-mission-ascent-source>{{ m.ascent }}</dd>
-        </div>
-        <div v-if="m.distance" class="entity-card__fact">
-          <dt>{{ t('Altitude') }}</dt>
-          <dd data-mission-distance>{{ m.distance }}</dd>
-        </div>
-        <div v-if="m.speed" class="entity-card__fact">
-          <dt>{{ t('Speed') }}</dt>
-          <dd data-mission-speed :title="m.speedTitle">{{ m.speed }}</dd>
-        </div>
-      </dl>
-      <section class="mission-data-section">
-        <h4>{{ t('PAYLOAD') }}</h4>
-        <div class="mission-table-scroll ui-scroll">
-          <table class="mission-data-table">
-            <thead><tr><th>{{ t('NAME') }}</th><th>{{ t('TYPE') }}</th><th>{{ t('DESTINATION') }}</th></tr></thead>
-            <tbody data-mission-payloads><tr v-if="!m.payloads.length"><td colspan="3" class="mission-table-empty">{{ t('PAYLOAD DATA UNAVAILABLE') }}</td></tr><tr v-for="(payload, index) in m.payloads" :key="index"><td>{{ payload.name }}<small v-if="payload.detail">{{ payload.detail }}</small></td><td>{{ payload.type }}</td><td>{{ payload.destination }}</td></tr><tr v-if="m.payloadsMore"><td colspan="3" class="mission-table-empty">{{ m.payloadsMore }}</td></tr></tbody>
-          </table>
-        </div>
-      </section>
-      <section v-if="m.stages.length" class="mission-data-section" data-mission-stages-section>
-        <h4>{{ t('STAGE / RE-ENTRY / RECOVERY') }}</h4>
-        <div class="mission-table-scroll ui-scroll">
-          <table class="mission-data-table">
-            <thead><tr><th>{{ t('STAGE') }}</th><th>{{ t('STATUS') }}</th><th>{{ t('FINAL POSITION') }}</th></tr></thead>
-            <tbody data-mission-stages><tr v-for="(stage, index) in m.stages" :key="index"><td>{{ stage.name }}<small v-if="stage.detail">{{ stage.detail }}</small></td><td>{{ stage.status }}</td><td>{{ stage.destination }}<small>{{ stage.position }}</small></td></tr></tbody>
-          </table>
-        </div>
-      </section>
-    </details>
+      <template v-for="(stage, index) in m.stages" :key="`stage-${index}`">
+        <div v-if="matchesContextSearch(...stageSearchFields(stage))" class="mission-card__row" data-mission-stage><dt>{{ t('STAGE') }}</dt><dd>{{ [stage.name, stage.status].filter(Boolean).join(' · ') }}<small v-if="stage.detail || stage.destination || stage.position">{{ [stage.detail, stage.destination, stage.position].filter(Boolean).join(' · ') }}</small></dd></div>
+      </template>
+      <template v-for="(payload, index) in m.payloads" :key="`payload-${index}`">
+        <div v-if="matchesContextSearch(...payloadSearchFields(payload))" class="mission-card__row" data-mission-payload><dt>{{ t('PAYLOAD') }}</dt><dd>{{ [payload.name, payload.type].filter(Boolean).join(' · ') }}<small v-if="payload.detail || payload.destination">{{ [payload.detail, payload.destination].filter(Boolean).join(' · ') }}</small></dd></div>
+      </template>
+      <div v-if="!m.payloads.length && matchesContextSearch(t('PAYLOAD'), t('PAYLOAD DATA UNAVAILABLE'))" class="mission-card__row"><dt>{{ t('PAYLOAD') }}</dt><dd class="mission-card__none">{{ t('PAYLOAD DATA UNAVAILABLE') }}</dd></div>
+      <div v-if="m.payloadsMore && matchesContextSearch(m.payloadsMore)" class="mission-card__row"><dt></dt><dd>{{ m.payloadsMore }}</dd></div>
+    </dl>
+    <!-- The other missions and layers' items round the launch site, as under a picked flight. -->
+    <SpotConditions v-if="props.standalone && hasSite" :key="`spot:${m.id}`" :lat="m.lat" :lon="m.lon" :exclude-key="missionCardKey(m.id)" own-layer="rocket-launches" :name="m.title" />
   </aside>
 </template>

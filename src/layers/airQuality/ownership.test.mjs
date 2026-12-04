@@ -350,7 +350,11 @@ test('disable aborts the request in flight', async () => {
   const { layer } = harness({
     getSnapshot: async ({ signal } = {}) => {
       seenSignal = signal;
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      // Answers only once the request is stopped.
+      await new Promise((resolve) => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener('abort', resolve, { once: true });
+      });
       signal?.throwIfAborted();
       return [];
     },
@@ -364,17 +368,20 @@ test('disable aborts the request in flight', async () => {
 
 test('a superseded refresh does not clobber the newer one', async () => {
   let call = 0;
+  // The first refresh answers only after the second has.
+  const secondAnswered = Promise.withResolvers();
   const { layer } = harness({
     getSnapshot: async ({ signal } = {}) => {
       call += 1;
       const mine = call;
-      await new Promise((resolve) => setTimeout(resolve, mine === 1 ? 40 : 1));
+      if (mine === 1) await secondAnswered.promise;
       signal?.throwIfAborted();
       return [reading(`call-${mine}`, mine)];
     },
   });
   const first = layer.update();
   const second = layer.update();
+  void second.then(() => secondAnswered.resolve());
   const [firstResult, secondResult] = await Promise.all([first, second]);
   assert.equal(
     firstResult,

@@ -332,6 +332,7 @@ export function createIngestion({
     return {
       id: record.id,
       mmsi: String(record.mmsi ?? '').trim(),
+      imo: String(record.imo ?? '').trim(),
       reference: record.reference,
       lat: record.latitude,
       lon: record.longitude,

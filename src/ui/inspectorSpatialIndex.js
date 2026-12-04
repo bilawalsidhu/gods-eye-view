@@ -26,7 +26,7 @@ export function inspectorScopeLabel(scope, radius, item) {
   if (scope === 'loaded') return t('Loaded', { context: 'Inspector scope' });
   if (scope === 'closest') return t('Closest to view');
   if (scope === 'none') return t('None in view');
-  if (scope === 'nearest') return t('In view · nearest 3');
+  if (scope === 'nearest') return t('In view · nearest first');
   if (scope === 'overhead')
     return t('Overhead within {n} km', { n: formatNumber(radius) });
   if (scope === 'nearby')
@@ -107,9 +107,12 @@ export function distanceToInspectorBounds({ lat, lon }, rect) {
     const nearest =
       Math.atan2(Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(delta)) /
       RAD;
-    return greatCircleKm(
-      { lat, lon },
-      { lat: clamp(nearest, rect.south, rect.north), lon: meridian },
+    // Past 90° of longitude the stationary point is the farthest: an end can be nearer.
+    return Math.min(
+      ...[clamp(nearest, rect.south, rect.north), rect.south, rect.north].map(
+        (edgeLat) =>
+          greatCircleKm({ lat, lon }, { lat: edgeLat, lon: meridian }),
+      ),
     );
   };
   return Math.min(edge(rect.west), edge(rect.east));

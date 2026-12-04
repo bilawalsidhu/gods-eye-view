@@ -1,5 +1,8 @@
 import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
-import { subscribeSpotlight } from '../../data/spotlight.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 import { msg, t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { AIS_FIRST_CONNECT_GRACE_MS, AIS_HEALTHY_STATUSES } from './policy.js';
@@ -215,7 +218,9 @@ export function createLifecycle({ vesselState, services, parts: components }) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('ais-live-vessels');
       vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
       vesselState._thinHigh = false;
       state.feed.enabled = false;
       components.rendering.forgetStationGround();
@@ -244,7 +249,9 @@ export function createLifecycle({ vesselState, services, parts: components }) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('ais-live-vessels');
       vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
       vesselState._thinHigh = false;
       vesselState._thinningHashes.clear();
       const activeViewer = viewer || state.viewer;

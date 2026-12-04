@@ -127,36 +127,44 @@ test('each mark draws in sets of its own; a hidden one has them hidden on sync, 
   );
 });
 
-test('a fading mark takes its new colours in place, its pulses with them', (t) => {
+test('a fading or selected mark takes its new colours in place without pulsing', (t) => {
   const { v, draw } = viewer(t);
   const renderer = createWorldAnnotationRenderer(v);
   const [route, area] = marks();
   renderer.add(route);
   renderer.add(area);
-  const line = () => [...setsOf(draw, route)[0].items.values()][0];
+  const routeCore = () => setsOf(draw, route)[0].items.get('route');
+  const routeCasing = () => setsOf(draw, route)[0].items.get('route-casing');
   const fill = () =>
     setsOf(draw, area)
       .find((r) => r.kind === 'shapes')
       .items.get('fill:0');
-  assert.ok(Math.abs(line().style.color[3] - 0.95) < 1e-9);
-  assert.ok(Math.abs(fill().fill[3] - 0.2) < 1e-9);
+  const core = () =>
+    setsOf(draw, area)
+      .find((r) => r.kind === 'lines')
+      .items.get('outline:0:0');
+  assert.ok(Math.abs(routeCore().style.color[3] - 0.94) < 1e-9);
+  assert.ok(Math.abs(routeCasing().style.color[3] - 0.5) < 1e-9);
+  assert.ok(Math.abs(fill().fill[3] - 0.08) < 1e-9);
+  assert.equal(fill().animate, undefined, 'calm static fill (no pulse)');
+  assert.equal(core().widthPx, 2.25);
   route.alpha = 0.5;
   area.alpha = 0.5;
+  area.selected = true;
   renderer.sync();
-  assert.ok(Math.abs(line().style.color[3] - 0.475) < 1e-9, 'fading');
-  assert.ok(Math.abs(fill().fill[3] - 0.1) < 1e-9);
-  assert.deepEqual(
-    [fill().animate.from, fill().animate.to].map((a) => Math.round(a * 1000)),
-    [60, 100],
-    'its pulse swings between 60% and all of its alpha',
+  assert.ok(Math.abs(routeCore().style.color[3] - 0.47) < 1e-9, 'fading');
+  assert.ok(
+    Math.abs(fill().fill[3] - 0.07) < 1e-9,
+    'selected fill elevates to 0.14 * alpha',
   );
+  assert.equal(core().widthPx, 3.25, 'selected core widens to 3.25px');
   route.alpha = 0;
   renderer.sync();
-  assert.equal(line().style.color[3], 0, 'faded out: nothing painted');
+  assert.equal(routeCore().style.color[3], 0, 'faded out: nothing painted');
   renderer.destroy();
 });
 
-test('every kind draws as it did: draped on terrain and tiles alike, pulses', (t) => {
+test('every kind draws draped, unpickable, and cased without glow or pulse', (t) => {
   const { v, draw } = viewer(t);
   const renderer = createWorldAnnotationRenderer(v);
   const [route, area] = marks();
@@ -167,39 +175,49 @@ test('every kind draws as it did: draped on terrain and tiles alike, pulses', (t
       .find((r) => r.kind === kind)
       ?.items.values() ?? []),
   ];
-  for (const record of [...draw.sets.values()])
+  for (const record of [...draw.sets.values()]) {
     assert.equal(record.spec.clampTo, 'both');
+    assert.equal(
+      record.spec.pickable,
+      false,
+      'world annotation primitives never swallow entity or click-away surface picks',
+    );
+  }
 
-  const [flow] = items(route, 'lines');
+  const routeLines = items(route, 'lines');
+  const casing = routeLines.find((l) => l.id === 'route-casing');
+  const flow = routeLines.find((l) => l.id === 'route');
+  assert.equal(casing.mode, 'draped');
+  assert.equal(casing.widthPx, 5.5);
   assert.equal(flow.mode, 'draped');
-  assert.equal(flow.widthPx, 9);
+  assert.equal(flow.widthPx, 3.5);
   assert.deepEqual(
     { ...flow.style, color: undefined },
-    { kind: 'flow', color: undefined, repeat: 64, duty: 0.46, speed: 0.55 },
+    { kind: 'flow', color: undefined, repeat: 40, duty: 0.62, speed: 0.25 },
   );
 
   const [areaFill] = items(area, 'shapes');
   assert.equal(areaFill.height, 'clampGround');
-  assert.equal(areaFill.animate.property, 'alpha');
-  assert.ok(Math.abs(areaFill.animate.periodMs - (2 * Math.PI) / 0.005) < 1e-9);
-  const [areaLine] = items(area, 'lines');
+  assert.equal(areaFill.animate, undefined);
+  const areaLines = items(area, 'lines');
+  const areaCasing = areaLines.find((l) => l.id === 'casing:0:0');
+  const areaCore = areaLines.find((l) => l.id === 'outline:0:0');
+  assert.deepEqual([areaCasing.widthPx, areaCasing.style.kind], [4.5, 'solid']);
+  assert.deepEqual([areaCore.widthPx, areaCore.style.kind], [2.25, 'solid']);
+
+  const synthCore = items(synth, 'lines').find((l) => l.id === 'outline:0:0');
   assert.deepEqual(
-    [areaLine.widthPx, areaLine.style.kind, areaLine.style.power],
-    [6, 'glow', 0.35],
-  );
-  const [synthLine] = items(synth, 'lines');
-  assert.deepEqual(
-    [synthLine.style.kind, synthLine.style.length],
-    ['dash', 24],
+    [synthCore.style.kind, synthCore.style.length],
+    ['dash', 14],
   );
   assert.ok(
-    Math.abs(items(synth, 'shapes')[0].fill[3] - 0.1) < 1e-9,
+    Math.abs(items(synth, 'shapes')[0].fill[3] - 0.04) < 1e-9,
     'an approximate area is fainter',
   );
   renderer.destroy();
 });
 
-test('a building waits for its ground probes, then draws a pulsing column, a cage and a draped base', async (t) => {
+test('a building waits for its ground probes, then draws a calm translucent column, crisp cage and cased base', async (t) => {
   const { v, draw, emit, frames } = viewer(t, { heights: () => 150 });
   const renderer = createWorldAnnotationRenderer(v);
   const ring = [
@@ -235,23 +253,31 @@ test('a building waits for its ground probes, then draws a pulsing column, a cag
       .items.values(),
   ];
   const volume = shapes.find((s) => s.id === 'volume:0');
-  assert.equal(volume.extrudeHeight, 150 + 40 + 24);
+  assert.equal(volume.extrudeHeight, 150 + 40 + 10);
   assert.equal(volume.geometry.rings[0][0].height, 147);
   assert.equal(volume.height, 'absolute');
   const cage = shapes.find((s) => s.id === 'cage:0');
   assert.equal(cage.outlineOnly, true);
   assert.ok(cage.geometry.rings[0].length <= 14);
-  const [base] = setsOf(draw, anno)
-    .find((r) => r.kind === 'lines')
-    .items.values();
+  const baseLines = [
+    ...setsOf(draw, anno)
+      .find((r) => r.kind === 'lines')
+      .items.values(),
+  ];
+  const base = baseLines.find((l) => l.id === 'base:0:0');
+  const baseCasing = baseLines.find((l) => l.id === 'base-casing:0:0');
   assert.deepEqual(
-    [base.mode, base.widthPx, base.style.kind, base.style.power],
-    ['draped', 3, 'glow', 0.25],
+    [base.mode, base.widthPx, base.style.kind],
+    ['draped', 2.5, 'solid'],
+  );
+  assert.deepEqual(
+    [baseCasing.mode, baseCasing.widthPx, baseCasing.style.kind],
+    ['draped', 4.5, 'solid'],
   );
   renderer.destroy();
 });
 
-test('each kind paints the alphas it painted as entities, at full alpha', (t) => {
+test('each kind paints the unified tactical alphas at full alpha', (t) => {
   const { v, draw } = viewer(t, { heights: () => 150 });
   const renderer = createWorldAnnotationRenderer(v);
   const [route, area] = marks();
@@ -278,19 +304,15 @@ test('each kind paints the alphas it painted as entities, at full alpha', (t) =>
       ?.items.values() ?? []),
   ];
   const alpha = (c) => Math.round(c[3] * 1000) / 1000;
-  assert.equal(alpha(items(route, 'lines')[0].style.color), 0.95);
-  assert.equal(alpha(items(area, 'lines')[0].style.color), 1);
-  assert.equal(alpha(items(synth, 'lines')[0].style.color), 0.95);
+  assert.equal(alpha(items(route, 'lines').find((l) => l.id === 'route').style.color), 0.94);
+  assert.equal(alpha(items(area, 'lines').find((l) => l.id === 'outline:0:0').style.color), 0.92);
+  assert.equal(alpha(items(synth, 'lines').find((l) => l.id === 'outline:0:0').style.color), 0.85);
   const [volume, cage] = items(building, 'shapes');
-  assert.equal(alpha(volume.fill), 0.45);
+  assert.equal(alpha(volume.fill), 0.14);
   assert.equal(alpha(cage.outline), 0.32);
-  assert.equal(
-    Math.round(cage.animate.from * 1000) / 1000,
-    0.192,
-    'the cage pulses too',
-  );
+  assert.equal(cage.animate, undefined, 'calm static cage without pulse');
   assert.equal(cage.geometry.rings[0].length, 14, 'decimated to 14');
-  assert.equal(alpha(items(building, 'lines')[0].style.color), 0.7);
+  assert.equal(alpha(items(building, 'lines').find((l) => l.id === 'base:0:0').style.color), 0.9);
   renderer.destroy();
 });
 

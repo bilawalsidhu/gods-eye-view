@@ -147,6 +147,11 @@ export class LayerLifecycle {
     return this._libraryLayerIds.has(layerId);
   }
 
+  /** Whether a layer was registered local-only: its state stays on this machine. */
+  isLocalOnly(layerId) {
+    return this._registrationDispositions?.get(layerId) === 'local-only';
+  }
+
   _registerLayer(layerModule) {
     if (!layerModule || typeof layerModule.id !== 'string' || !layerModule.id) {
       throw new Error('Data layer must provide a stable id');
@@ -847,7 +852,9 @@ export class LayerLifecycle {
         let compensated = false;
         let compensationError = null;
         try {
-          compensated = (await entry.module.enable(this.viewer)) !== false;
+          compensated =
+            (await entry.module.enable(this.viewer, { compensation: true })) !==
+            false;
           if (!compensated) {
             compensationError = lifecycleRejectedError(
               layerId,
@@ -1096,7 +1103,11 @@ export class LayerLifecycle {
       entry.lifecycleUncertain = false;
       this._setVisibilityIntentPhase(entry, intentEpoch, 'enable');
       try {
-        const enabled = await entry.module.enable(this.viewer, { signal });
+        // `visibilityOrigin`, not `origin`: bhoteKoshiEvent reads a missing `origin` as passive.
+        const enabled = await entry.module.enable(this.viewer, {
+          signal,
+          visibilityOrigin: origin,
+        });
         if (enabled === false) throw lifecycleRejectedError(layerId, 'enable');
       } catch (e) {
         if (signal?.aborted || isAbortError(e)) {

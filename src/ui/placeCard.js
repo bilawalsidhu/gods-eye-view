@@ -11,6 +11,7 @@ import { pinMap } from './mapTiles.js';
 import { msg } from '../i18n/marker.js';
 import { getLocale, t } from '../i18n/index.js';
 import { countryName } from '../data/wikidataCities.js';
+import { presentLayerRow } from './layerRowState.js';
 
 /**
  * Places and spots in Context. A place picked from search
@@ -27,6 +28,8 @@ export const PLACE_LAYER = 'place';
 export const BASES_LAYER = 'military-installations';
 /** How far an airport card looks for the flights coming and going. */
 export const AIRPORT_TRAFFIC_KM = 50;
+/** Flights listed under each of an airport's arrivals and departures. */
+export const AIRPORT_TRAFFIC_ROWS = 3;
 
 const fixed = (n) => (Number.isFinite(n) ? n.toFixed(4) : 'x');
 
@@ -232,6 +235,40 @@ export function airportTraffic(near, airport, { slowing = () => false } = {}) {
   return { arriving, departing, other, guessed, unknown };
 }
 
+/**
+ * An airport's arrival and departure figures, as its card and the assistant
+ * export show them: the flights feed's tone ('unavailable' when the read
+ * failed or nothing has been observed yet) and, per direction, a count
+ * (null when there is none to give) and whether it is an estimate.
+ * @param {ReturnType<typeof airportTraffic>} traffic
+ * @param {object|null} flightsRow The flights layer's row.
+ * @param {boolean} readFailed Whether reading the loaded flights failed.
+ * @returns {{tone: string, arriving: {count: number|null, estimated: boolean},
+ *   departing: {count: number|null, estimated: boolean}}}
+ */
+export function airportTrafficFigures(traffic, flightsRow, readFailed) {
+  const row = flightsRow || {};
+  const feed = presentLayerRow(row).tone;
+  // Outside historical coverage a clock jump clears the observation without starting a replacement.
+  const unobserved =
+    feed === 'nominal' &&
+    row.stats?.lastUpdate === null &&
+    row.stats?.count === 0;
+  const tone = readFailed || unobserved ? 'unavailable' : feed;
+  const empty =
+    !traffic.arriving.length &&
+    !traffic.departing.length &&
+    !traffic.other.length;
+  const figure = (field) => {
+    const count = traffic[field].length;
+    if (tone !== 'nominal' && empty) return { count: null, estimated: false };
+    if (!traffic.guessed) return { count, estimated: false };
+    if (!count && traffic.unknown) return { count: null, estimated: true };
+    return { count, estimated: true };
+  };
+  return { tone, arriving: figure('arriving'), departing: figure('departing') };
+}
+
 /** How near an airport a flight without a route is judged as its traffic. */
 export const AIRPORT_GUESS_KM = 30;
 /** How near a flight on the ground is taken to be at this airport. */
@@ -403,9 +440,15 @@ export function placePin(identity, title) {
 export function missionSitePin(mission) {
   if (!Number.isFinite(mission?.lat) || !Number.isFinite(mission?.lon))
     return null;
-  const { lat, lon, site, title } = mission;
-  const name = site || title;
-  return placePin(placeIdentity({ name, lat, lon, from: 'spot' }), name);
+  const { lat, lon, site, title, id } = mission;
+  const name = title || site;
+  const identity = placeIdentity({ name, lat, lon, from: 'spot' });
+  // The pin is the mission: opened with Space Missions off its card says so,
+  // and with the layer on the mission's own card opens again.
+  identity.place.layer = 'rocket-launches';
+  identity.place.missionId = id ? String(id) : null;
+  if (id) identity.id = `mission:${id}`;
+  return placePin(identity, name);
 }
 
 export function viewPlaceName(place) {
@@ -473,6 +516,47 @@ export function viewPin(view, place) {
       roll: pose.roll,
     },
     map: pinMap(center.lat, center.lon),
+  };
+}
+
+/**
+ * The flights near an airport's card by route, as its card reads them.
+ * `note` keeps their ground speeds for the next read (the card's own read);
+ * `shareable` leaves out flights whose position may not be shared (the export).
+ */
+export function readAirportTraffic(
+  store,
+  card,
+  speeds,
+  { note = true, shareable = false } = {},
+) {
+  let near = [];
+  let readFailed = false;
+  try {
+    near = store.recordsNear(
+      'flights',
+      card.lat,
+      card.lon,
+      AIRPORT_TRAFFIC_KM,
+      {
+        throwOnReadError: true,
+      },
+    );
+  } catch {
+    readFailed = true;
+  }
+  if (note) speeds?.note?.(near);
+  const counted = shareable
+    ? near.filter(
+        ({ record }) =>
+          !record?.positionUnconfirmed && !record?.locationWithheld,
+      )
+    : near;
+  return {
+    readFailed,
+    traffic: airportTraffic(counted, card.place.airport, {
+      slowing: speeds?.slowing,
+    }),
   };
 }
 

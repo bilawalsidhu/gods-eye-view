@@ -34,6 +34,128 @@ test('the announcement stays unread when a lazy Stories open resolves to false',
   assert.equal(localStorage.getItem('gevStoriesPopSeen'), '1');
 });
 
+test('the Stories announcement can be dismissed by keyboard and returns focus', async (t) => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  useStoriesStore(pinia).connect({ open: async () => true });
+  const app = createApp(StoriesView).use(pinia);
+  app.mount(host);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    localStorage.removeItem('gevStoriesPopSeen');
+  });
+
+  await nextTick();
+  const button = host.querySelector('#hPop .row button:last-child');
+  button.focus();
+  assert.equal(document.activeElement, button);
+  button.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  );
+  await nextTick();
+  assert.equal(host.querySelector('#hPop'), null);
+  assert.equal(document.activeElement, host.querySelector('#hStories'));
+  assert.equal(localStorage.getItem('gevStoriesPopSeen'), '1');
+});
+
+/** A box for getBoundingClientRect stubs. */
+const rect = (left, top, width, height) => ({
+  left,
+  top,
+  right: left + width,
+  bottom: top + height,
+  width,
+  height,
+  x: left,
+  y: top,
+});
+
+for (const [name, box, closes] of [
+  [
+    'focus moving onto a control under the first-visit card closes it',
+    rect(120, 20, 40, 30),
+    true,
+  ],
+  [
+    'focus on a control beside the first-visit card keeps it',
+    rect(400, 20, 40, 30),
+    false,
+  ],
+])
+  test(name, async (t) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const outside = document.body.appendChild(document.createElement('button'));
+    const pinia = createPinia();
+    useStoriesStore(pinia).connect({ open: async () => true });
+    const app = createApp(StoriesView).use(pinia);
+    app.mount(host);
+    t.after(() => {
+      app.unmount();
+      host.remove();
+      outside.remove();
+      localStorage.removeItem('gevStoriesPopSeen');
+    });
+
+    await nextTick();
+    const pop = host.querySelector('#hPop');
+    assert.ok(pop);
+    pop.getBoundingClientRect = () => rect(100, 0, 260, 180);
+    outside.getBoundingClientRect = () => box;
+    outside.focus();
+    await nextTick();
+    assert.equal(host.querySelector('#hPop') === null, closes);
+    assert.equal(
+      localStorage.getItem('gevStoriesPopSeen'),
+      closes ? '1' : null,
+    );
+  });
+
+for (const [name, setup] of [
+  [
+    'a first-visit card hidden behind onboarding survives focus on a control under it',
+    (pop) => {
+      pop.style.visibility = 'hidden';
+    },
+  ],
+  [
+    'focus inside the first-run launcher keeps the first-visit card',
+    (pop, control) => {
+      const launcher = document.body.appendChild(document.createElement('div'));
+      launcher.id = 'first-run-launcher';
+      launcher.appendChild(control);
+      return () => launcher.remove();
+    },
+  ],
+])
+  test(name, async (t) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const control = document.body.appendChild(document.createElement('button'));
+    const pinia = createPinia();
+    useStoriesStore(pinia).connect({ open: async () => true });
+    const app = createApp(StoriesView).use(pinia);
+    app.mount(host);
+    let undo;
+    t.after(() => {
+      app.unmount();
+      host.remove();
+      control.remove();
+      undo?.();
+      localStorage.removeItem('gevStoriesPopSeen');
+    });
+
+    await nextTick();
+    const pop = host.querySelector('#hPop');
+    assert.ok(pop);
+    pop.getBoundingClientRect = () => rect(100, 0, 260, 180);
+    control.getBoundingClientRect = () => rect(120, 20, 40, 30);
+    undo = setup(pop, control);
+    control.focus();
+    await nextTick();
+    assert.ok(host.querySelector('#hPop'));
+    assert.equal(localStorage.getItem('gevStoriesPopSeen'), null);
+  });
+
 test('the story screen previews a drag and seeks once on release', async (t) => {
   const host = document.body.appendChild(document.createElement('div'));
   const pinia = createPinia();
