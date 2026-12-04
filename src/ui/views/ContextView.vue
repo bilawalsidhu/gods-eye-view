@@ -851,6 +851,10 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
 <template>
   <!-- Global Context is deliberately independent from the left layer accordion. -->
   <aside id="right-context-rail" class="ui-scroll" v-class-toggle="{ 'bhote-event-active': !!bhotePanel }" @keydown.capture="onEscape">
+    <RailPanel id="replay-panel" hidden :title="t('REPLAY')" sideways rail-scroller>
+      <template #badge><span id="replay-panel-count" :aria-label="t('Replay state')"></span></template>
+      <div id="replay-panel-body" class="ui-scroll" data-rail-scroller></div>
+    </RailPanel>
     <RailPanel id="global-context-panel" start-collapsed :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" sideways scroll rail-scroller>
         <!-- Folded, the name opens the panel too, not only the ◀ button. -->
         <template #title>

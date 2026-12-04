@@ -1246,7 +1246,9 @@
       "src/ui/statusText.js",
       "src/ui/unitLabels.js",
       "src/ui/weather/WeatherReadout.vue",
-      "src/ui/weatherPanel.js"
+      "src/ui/weatherPanel.js",
+      "src/ui/rail/RailTimeline.vue",
+      "src/ui/railTimeline.js"
     ],
     "external": ["vue"]
   },
@@ -2014,7 +2016,9 @@
       "src/ui/wildlifeSightingCard.js",
       "src/ui/wildlifeSightingPlacement.js",
       "src/view/index.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/ui/rail/RailTimeline.vue",
+      "src/ui/railTimeline.js"
     ],
     "external": [
       "cesium",
@@ -2057,7 +2061,8 @@
       "src/ui/styles/voice-card.css",
       "src/ui/styles/voice-cost.css",
       "src/ui/styles/weather.css",
-      "style.css"
+      "style.css",
+      "src/ui/styles/replay.css"
     ],
     "external": []
   },
@@ -6261,7 +6266,22 @@
       "src/voice/voiceCost.js",
       "src/voice/voiceMiniPreview.js",
       "src/weatherEffectsMath.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/ui/replayPanel.js",
+      "src/ui/replayAlerts.js",
+      "src/ui/replayBackup.js",
+      "src/ui/replayViews.js",
+      "src/replay/model.js",
+      "src/replay/analysis.js",
+      "src/replay/controller.js",
+      "src/replay/clock.js",
+      "src/replay/contacts.js",
+      "src/replay/overlays.js",
+      "src/replay/sampling.js",
+      "src/ui/rail/RailTimeline.vue",
+      "src/ui/railTimeline.js",
+      "src/ui/kit/mountKit.js",
+      "src/ui/kit/UiInput.vue"
     ],
     "external": [
       "hls.js",
@@ -8881,7 +8901,9 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/layers/streetLevel/tileMath.js",
+      "src/layers/streetLevel/view.js"
     ],
     "external": ["cesium", "kdbush"]
   },

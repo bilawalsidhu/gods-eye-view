@@ -117,6 +117,7 @@ export class PanelLayoutController {
     this._leftPanelStack = document.getElementById('left-panel-stack');
     this._rightPanelStack = document.getElementById('right-context-rail');
     this._ppToggles = document.getElementById('pp-toggles');
+    this._replayPanel = document.getElementById('replay-panel');
   }
   _scheduleAdaptivePanelLayout({ settle = false } = {}) {
     if (this.destroyed) return;
@@ -145,6 +146,10 @@ export class PanelLayoutController {
       this._leftPanelStack.append(this._ppToggles);
     else stack.prepend(this._ppToggles);
     const globalContextPanel = document.getElementById('global-context-panel');
+    for (const panel of [this._replayPanel]) {
+      if (!panel) continue;
+      stack.insertBefore(panel, globalContextPanel);
+    }
     // Context leads the right column: it is the panel for whatever is picked,
     // with list tabs for Weather, News and Recent Imagery. Missions uses Inspect.
     if (globalContextPanel) stack.prepend(globalContextPanel);
@@ -153,7 +158,11 @@ export class PanelLayoutController {
         this._scheduleRightPanelLayout();
       });
       this._rightStackResizeObserver.observe(stack);
-      for (const panel of [this._ppToggles, globalContextPanel]) {
+      for (const panel of [
+        this._ppToggles,
+        this._replayPanel,
+        globalContextPanel,
+      ]) {
         if (panel) this._rightStackResizeObserver.observe(panel);
       }
       document
