@@ -1991,6 +1991,17 @@ export function createAirQualityLayer({
         jobs.push(state.job);
         continue;
       }
+      // The same view and time failed and waits for its retry time (a
+      // periodic update): it is not asked before then.
+      if (
+        state.status === 'failed' &&
+        state.ask === ask &&
+        state.retryAt !== null &&
+        Date.now() < state.retryAt
+      ) {
+        jobs.push(state.job);
+        continue;
+      }
       // Another area or hour: its stations have not answered there yet.
       if (
         state.requestedAt !== hour ||

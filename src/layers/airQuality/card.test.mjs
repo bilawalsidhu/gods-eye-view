@@ -727,6 +727,43 @@ test('the retry timer asks again only providers whose cooldown has ended', async
   layer.disable();
 });
 
+test('a scheduled update leaves a failed view alone until its retry time; a new view asks at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const down = () =>
+    Object.assign(new Error('Air quality provider unavailable'), {
+      retryAt: Date.now() + 300_000,
+    });
+  const { layer, calls, moveTo } = cardHarness(
+    { national: down },
+    { definitions: [definition('national', { viewDriven: true })] },
+  );
+  assert.equal(await layer.update(), true);
+  await flush();
+  calls.length = 0;
+  t.mock.timers.tick(60_000);
+  assert.equal(await layer.update(), true);
+  await flush();
+  assert.deepEqual(calls, []);
+  assert.equal(layer.getProviderStates()[0].status, 'failed');
+  // Its retry time asks again.
+  t.mock.timers.tick(240_200);
+  await flush();
+  assert.deepEqual(
+    calls.map((call) => call.provider),
+    ['national'],
+  );
+  // Another view is asked at once, its retry time still ahead.
+  calls.length = 0;
+  moveTo(PARIS, { west: -5, south: 40, east: 10, north: 55 });
+  t.mock.timers.tick(400);
+  await flush();
+  assert.deepEqual(
+    calls.map((call) => call.provider),
+    ['national'],
+  );
+  layer.disable();
+});
+
 test('the first update resolves on the first answer, or after five seconds', async (t) => {
   let release;
   const slow = new Promise((resolve) => {
