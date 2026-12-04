@@ -4,6 +4,7 @@
  * the routes `selectMapStartupRoute` (`src/maps/startupRoute.js`) names.
  */
 import { unloadFailedTiles } from './internals.js';
+import { attachTileTreePruning } from './photorealTilePruning.js';
 
 export { selectMapStartupRoute } from '../../maps/startupRoute.js';
 
@@ -106,8 +107,10 @@ export const PHOTOREAL_STREAMING_OPTIONS = Object.freeze({
  * server (see googleTokens.js). If direct access fails and an ion token is
  * available, ion is the recovery path.
  *
- * Every route caches tiles within `photorealCacheBudget` for this device and
- * asks again for tiles that failed (`retryFailedTiles`).
+ * Every route caches tiles within `photorealCacheBudget` for this device,
+ * asks again for tiles that failed (`retryFailedTiles`), and drops nested
+ * tilesets nothing has used for a while from the tile tree
+ * (`photorealTilePruning.js`), which Cesium otherwise keeps for good.
  *
  * @param {object} Cesium
  * @param {{googleApiKey?: string, cesiumToken?: string, googleTokens?: {token: Function}|null}} credentials
@@ -147,6 +150,7 @@ export async function loadPhotorealisticTileset(
     try {
       const tileset = await attempt.create();
       retryFailedTiles(tileset, requestRender);
+      attachTileTreePruning(tileset);
       return { tileset, route: attempt.route, errors };
     } catch (error) {
       errors.push(error instanceof Error ? error : new Error(String(error)));
