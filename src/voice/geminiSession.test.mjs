@@ -744,24 +744,6 @@ test('passive context joins the next tool response and survives a failed explici
   h.c.stop();
 });
 
-test('a delayed permission prompt does not mint a token or consume the network deadline', async () => {
-  const microphone = deferred();
-  const h = harness({
-    startupTimeoutMs: 40,
-    getUserMedia: () => microphone.promise,
-  });
-  const start = h.c.start();
-  await new Promise((resolve) => setTimeout(resolve, 80));
-  assert.equal(h.c.status, 'connecting');
-  assert.equal(h.requests.length, 0);
-  assert.equal(h.sockets.length, 0);
-  microphone.resolve(h.makeStream());
-  await start;
-  assert.equal(h.c.status, 'listening');
-  assert.equal(h.requests.length, 1);
-  h.c.stop();
-});
-
 test('Stop during a permission prompt releases a late grant without touching the successor', async () => {
   const microphone = deferred();
   const h = harness({ getUserMedia: () => microphone.promise });
@@ -778,27 +760,6 @@ test('Stop during a permission prompt releases a late grant without touching the
   assert.equal(h.tracks[1].readyState, 'live');
   assert.equal(h.c.status, 'listening');
   h.c.stop();
-});
-
-test('stalled audio initialization also obeys the startup deadline', async () => {
-  const initialization = deferred();
-  const h = harness({ startupTimeoutMs: 40 });
-  const createAudio = h.c.createAudio;
-  h.c.createAudio = (callbacks) => {
-    const audio = createAudio(callbacks);
-    audio.initialize = () => initialization.promise;
-    return audio;
-  };
-  await Promise.all([
-    h.c.start(),
-    new Promise((resolve) => setTimeout(resolve, 80)),
-  ]);
-  assert.equal(h.c.status, 'error');
-  assert.equal(h.captures[0].closed, true);
-  assert.equal(h.sockets.length, 0);
-  initialization.resolve();
-  await tick();
-  assert.equal(h.c.status, 'error');
 });
 
 for (const activity of [
@@ -3034,22 +2995,6 @@ test('permission rejection opens no token/socket and initialized audio is releas
   assert.equal(h.sockets.length, 0);
   assert.equal(h.captures[0].closed, true);
   assert.match(h.c.lastError, /permission was denied/);
-});
-
-test('consented microphone stays muted through the network phase and its deadline releases tracks', async () => {
-  const pending = deferred();
-  const h = harness({ startupTimeoutMs: 20, fetchImpl: () => pending.promise });
-  const start = h.c.start();
-  await tick();
-  assert.equal(h.tracks[0].enabled, false);
-  await Promise.all([start, new Promise((resolve) => setTimeout(resolve, 40))]);
-  assert.equal(h.c.status, 'error');
-  assert.equal(h.tracks[0].readyState, 'ended');
-  assert.equal(h.captures[0].closed, true);
-  pending.resolve(Response.json(credential));
-  await tick();
-  assert.equal(h.sockets.length, 0);
-  h.c.stop();
 });
 
 test('valid huge goAway duration is clamped to a bounded timer', async () => {

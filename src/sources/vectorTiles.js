@@ -1,4 +1,5 @@
 import { phaseTiming } from './phaseTiming.js';
+import { parseRetryAfterSeconds } from './retryAfter.js';
 import { tilesForBounds } from '../data/tomtomTiles.js';
 import { readResponseBytesCapped, readResponseJsonCapped } from './httpBody.js';
 
@@ -195,6 +196,7 @@ export function createVectorTileSource({
   maxCacheBytes = 24 * 1024 * 1024,
   maxResponseBytes = 4 * 1024 * 1024,
   metadataCooldownMs = 5000,
+  respectRetryAfter = false,
   now = Date.now,
   sharedDecodedCache = null,
   selectDecoded = (value) => value,
@@ -208,15 +210,37 @@ export function createVectorTileSource({
   let metadataError = null;
   let metadataFlight = null;
   let metadataRetryAt = 0;
+  let refusal = null;
   let generation = 0;
   let fetched = 0;
   let activeWorkers = 0;
   const waiters = [];
 
+  function httpError(status, retryAfterSec = 0) {
+    return Object.assign(
+      new Error(
+        status === null
+          ? msg('Vector tiles unavailable')
+          : // Shown through the 'Vector tiles unavailable (HTTP {status})' key.
+            `Vector tiles unavailable (HTTP ${status})`,
+      ),
+      { status, ...(retryAfterSec > 0 && { retryAfterSec }) },
+    );
+  }
+
+  function heldError(at) {
+    return refusal && refusal.until > at
+      ? httpError(refusal.status, Math.ceil((refusal.until - at) / 1000))
+      : null;
+  }
+
   async function request(url, parentSignal, read, trackAsSource = true) {
     const controller = new AbortController();
     const abort = () => controller.abort(parentSignal?.reason);
     parentSignal?.throwIfAborted();
+    // Cached tiles never reach request. Queued misses check at admission.
+    const held = heldError(now());
+    if (held) throw held;
     parentSignal?.addEventListener('abort', abort, { once: true });
     if (trackAsSource) active.add(controller);
     const timer = setTimeout(
@@ -239,15 +263,18 @@ export function createVectorTileSource({
         const status = Number.isFinite(response.status)
           ? response.status
           : null;
-        throw Object.assign(
-          new Error(
-            status === null
-              ? msg('Vector tiles unavailable')
-              : // Shown through the 'Vector tiles unavailable (HTTP {status})' key.
-                `Vector tiles unavailable (HTTP ${status})`,
-          ),
-          { status },
-        );
+        const at = now();
+        const seconds =
+          status === 429 || status === 503
+            ? parseRetryAfterSeconds(response.headers?.get?.('retry-after'), at)
+            : null;
+        const wait = Math.min(seconds ?? 0, 15 * 60);
+        if (respectRetryAfter && wait > 0) {
+          const until = at + wait * 1000;
+          if (!refusal || until > refusal.until) refusal = { status, until };
+          throw heldError(at);
+        }
+        throw httpError(status, wait);
       }
       const value = await read(response, controller.signal);
       controller.signal.throwIfAborted();
@@ -333,13 +360,17 @@ export function createVectorTileSource({
             }),
             {
               status: error.status ?? null,
+              retryAfterSec: error.retryAfterSec,
               name: error.name === 'TimeoutError' ? 'TimeoutError' : 'Error',
               retryable:
                 error.retryable !== false && !(error instanceof SyntaxError),
             },
           );
+          // A provider hold reports its remaining time on each read.
           metadataRetryAt =
-            now() + Math.min(30_000, Math.max(0, metadataCooldownMs));
+            respectRetryAfter && error.retryAfterSec > 0
+              ? 0
+              : now() + Math.min(30_000, Math.max(0, metadataCooldownMs));
           throw metadataError;
         })
         .finally(() => {
@@ -605,12 +636,15 @@ export function createVectorTileSource({
       if (epoch !== generation)
         throw new DOMException('Source cleared', 'AbortError');
       const good = results.filter((result) => !result.error);
-      if (!good.length && results.length) throw results[0].error;
+      const partial = good.length !== results.length;
+      const held = partial && heldError(now());
+      if (!good.length && partial) throw held || results[0].error;
       return {
         tiles: good.map((result) => result.value),
         loadedTiles: good.map((result) => result.tile),
-        partial: good.length !== results.length,
+        partial,
         limited,
+        ...(held && { retryAfterSec: held.retryAfterSec }),
       };
     },
     getStats: () => ({

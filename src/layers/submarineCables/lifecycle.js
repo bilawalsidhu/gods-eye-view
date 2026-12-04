@@ -136,6 +136,9 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
       return cableAnalystRecords(state, maxCount);
     },
 
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     /**
      * The cable collection the layer loaded, read-only, while the layer is
      * on; null while it is off. The bridge radar's chart draws it, whichever

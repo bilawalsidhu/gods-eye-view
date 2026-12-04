@@ -7,17 +7,13 @@ import CardMapCanvas from './CardMapCanvas.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { cardMapTheme, toggleCardMapTheme } from '../../cardMap.js';
-import { cardImagery, cityCaption, closeUpPlace, closeUpZoom, onTileMap, tileBlock } from '../../mapTiles.js';
+import { HAZARD_LAYERS } from '../../spotConditions.js';
+import { cardImagery, cityCaption, closeUpLook, closeUpPlace, closeUpZoom, imageryBlock, imageryCredit } from '../../mapTiles.js';
 
 // A close-up of where an item is, with a dot on the spot. Hazard cards
 // show cardImagery() (Esri World Imagery by default). Other cards, and
 // hazard cards when it is null, use the OpenFreeMap vector map.
-const HAZARD_LAYERS = new Set([
-  'earthquakes',
-  'local-firms',
-  'fire-perimeters',
-  'weather-cyclones',
-]);
+const HAZARD_LAYER_IDS = new Set(Object.values(HAZARD_LAYERS));
 
 const props = defineProps({
   lat: { type: Number, required: true },
@@ -34,8 +30,8 @@ const props = defineProps({
 
 const emit = defineEmits(['state', 'entered']);
 const zoom = computed(() => closeUpZoom(props.card));
-const look = cardImagery();
-const imagery = computed(() => HAZARD_LAYERS.has(props.card?.layerId) && look !== null);
+const look = closeUpLook(cardImagery());
+const imagery = computed(() => HAZARD_LAYER_IDS.has(props.card?.layerId) && look !== null);
 // A moving item is drawn where it was when the map was taken, so the map is
 // taken again only once it has moved about 0.01° (about 1 km).
 const spot = ref(null);
@@ -58,10 +54,8 @@ watch(
   { immediate: true },
 );
 
-const imageryTiles = computed(() => {
-  const at = spot.value;
-  return at?.imagery && onTileMap(at.lat) ? tileBlock(at.lat, at.lon, at.zoom, look.tiles) : [];
-});
+// The imagery, and town and region names over it, so a hazard reads against places.
+const block = computed(() => (spot.value?.imagery ? imageryBlock(look, spot.value.lat, spot.value.lon, spot.value.zoom) : { tiles: [], labels: [] }));
 
 // The caption names the place itself when the card does, else the city
 // nearest the spot.
@@ -80,7 +74,7 @@ watch(
 const place = computed(() => ownPlace.value || cityCaption(near.value));
 const credit = computed(() =>
   imagery.value
-    ? { short: look.credit, full: look.creditFull }
+    ? imageryCredit(look)
     : { short: OPENFREEMAP_CARD_CREDIT, full: OPENFREEMAP_CARD_CREDIT_FULL },
 );
 
@@ -106,9 +100,22 @@ function measure() {
     <div class="close-up-map__map" aria-hidden="true">
       <template v-if="imagery">
         <img
-          v-for="tile in imageryTiles"
+          v-for="tile in block.tiles"
           :key="tile.key"
           class="close-up-map__tile"
+          crossorigin="anonymous"
+          :src="tile.src"
+          :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }"
+          width="257"
+          height="257"
+          alt=""
+          decoding="async"
+          draggable="false"
+        />
+        <img
+          v-for="tile in block.labels"
+          :key="`label:${tile.key}`"
+          class="close-up-map__tile close-up-map__labels"
           crossorigin="anonymous"
           :src="tile.src"
           :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }"

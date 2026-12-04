@@ -21,20 +21,27 @@ export function unavailableRetryDelayMs(prevDelayMs) {
  */
 export function createUnavailableRetry(state, load) {
   return {
-    /** @param {number} [retryAfterMs] Server-requested floor for the delay. */
-    schedule(retryAfterMs = 0) {
+    /**
+     * @param {number} [retryAfterMs] Server-requested floor for the delay.
+     * @param {{grow?: boolean}} [options] false: wait exactly retryAfterMs, keeping the backoff.
+     */
+    schedule(retryAfterMs = 0, { grow = true } = {}) {
       if (!state.enabled) return;
       clearTimeout(state.retryTimer);
-      state.retryDelayMs = Math.max(
-        retryAfterMs,
-        unavailableRetryDelayMs(state.retryDelayMs),
-      );
-      state.retryAt = Date.now() + state.retryDelayMs;
+      let delayMs = Math.max(0, retryAfterMs);
+      if (grow) {
+        state.retryDelayMs = Math.max(
+          retryAfterMs,
+          unavailableRetryDelayMs(state.retryDelayMs),
+        );
+        delayMs = state.retryDelayMs;
+      }
+      state.retryAt = Date.now() + delayMs;
       state.retryTimer = setTimeout(() => {
         state.retryTimer = null;
         state.retryAt = 0;
         if (state.enabled && !state.loading) load();
-      }, state.retryDelayMs);
+      }, delayMs);
     },
     clear({ resetBackoff = true } = {}) {
       clearTimeout(state.retryTimer);

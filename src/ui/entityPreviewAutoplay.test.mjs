@@ -748,3 +748,105 @@ test('a flight card’s cockpit view has no Dock control', async () => {
     wrapper.unmount();
   }
 });
+
+test('an aircraft without a photo yet opens on its route; its Photos view says the lookup runs, then that none was found', async () => {
+  const wrapper = mountPreview(
+    flight('flight-2', { photo: null, photoStatus: 'pending' }),
+  );
+  try {
+    await settle(wrapper);
+    assert.deepEqual(shown(wrapper), ['Route'], 'the photo view does not lead');
+    assert.equal(wrapper.find('button[aria-label="Photos"]').exists(), true);
+    await wrapper.get('button[aria-label="Photos"]').trigger('click');
+    await settle(wrapper);
+    assert.deepEqual(shown(wrapper), ['Photos']);
+    const state = wrapper.get('.entity-hero__photo-state');
+    assert.equal(state.text(), 'Looking for a photo…');
+    assert.equal(state.classes().includes('is-shown'), true);
+    await wrapper.setProps({
+      card: flight('flight-2', { photo: null, photoStatus: 'missing' }),
+    });
+    await settle(wrapper);
+    assert.equal(
+      wrapper.get('.entity-hero__photo-state').text(),
+      'No photo available',
+    );
+    assert.equal(wrapper.find('.entity-hero__photo').exists(), false);
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+test('an aircraft whose layer looks up no photo has no Photos view', async () => {
+  const wrapper = mountPreview(
+    flight('flight-3', { photo: null, photoStatus: null }),
+  );
+  try {
+    await settle(wrapper);
+    assert.equal(wrapper.find('button[aria-label="Photos"]').exists(), false);
+    assert.equal(wrapper.find('.entity-hero__photo-state').exists(), false);
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+test('a vessel without a model or a photo shows that no photo is available', async () => {
+  const vessel = {
+    key: 'ais-live-vessels:v1',
+    kind: 'vessel',
+    layerId: 'ais-live-vessels',
+    identity: { id: 'v1' },
+    lat: null,
+    lon: null,
+    photo: null,
+    photoStatus: 'missing',
+  };
+  const wrapper = mountPreview(vessel);
+  try {
+    await settle(wrapper);
+    assert.equal(wrapper.get('.entity-hero').attributes('data-hero'), 'photo');
+    assert.equal(
+      wrapper.get('.entity-hero__photo-state').text(),
+      'No photo available',
+    );
+    await wrapper.setProps({ card: { ...vessel, photoStatus: 'pending' } });
+    await settle(wrapper);
+    assert.equal(
+      wrapper.get('.entity-hero__photo-state').text(),
+      'Looking for a photo…',
+    );
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+test('a lookup without a photo never changes the top image: a mapped vessel or a routeless aircraft keeps its map', async () => {
+  const cards = [
+    {
+      key: 'ais-live-vessels:v2',
+      kind: 'vessel',
+      layerId: 'ais-live-vessels',
+      identity: { id: 'v2' },
+      lat: 30,
+      lon: 32,
+      photo: null,
+      photoStatus: 'missing',
+    },
+    flight('flight-4', { route: null, photo: null, photoStatus: 'pending' }),
+  ];
+  for (const card of cards) {
+    const wrapper = mountPreview(card);
+    try {
+      await settle(wrapper);
+      assert.equal(
+        wrapper.get('.entity-hero').attributes('data-hero'),
+        'map',
+        card.key,
+      );
+      assert.equal(wrapper.find('.entity-hero__photo-state').exists(), false);
+      assert.equal(wrapper.find('button[aria-label="Photos"]').exists(), false);
+    } finally {
+      wrapper.unmount();
+    }
+  }
+});

@@ -16,6 +16,7 @@ import {
 import { createHorizonCull } from '../../render/horizonCull.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
+import { fnv1a } from '../../data/fnv1a.js';
 import { browserStorage } from '../../browserStorage.js';
 import {
   SELECTED_CARD_SOURCE_OPTIONS,
@@ -27,7 +28,7 @@ import {
   fieldLabel,
   GHOSTMAPS_AGE_OPTIONS,
   GHOSTMAPS_DEFAULT_AGE_DAYS,
-  ghostMapsEventDate,
+  ghostMapsEventTime,
   isGhostMapsEventExpired,
   parseDescriptionFields,
   wrapCardText,
@@ -96,6 +97,19 @@ function readStoredAge(storage) {
     /* unavailable or invalid storage uses the default */
   }
   return GHOSTMAPS_DEFAULT_AGE_DAYS;
+}
+
+/**
+ * The description lines a placemark's map card lists, labelled as it shows
+ * them. ArcGIS repeats the feature type as the first row; the title has it.
+ */
+function descriptionLines(name, fields) {
+  return fields
+    .filter(({ value }) => value !== name)
+    .map(({ label, value }) => ({
+      label: label ? fieldLabel(label) : '',
+      value,
+    }));
 }
 
 /** A round marker for placemarks whose icon is missing or remote. */
@@ -259,6 +273,7 @@ export function createGhostMapsLayer({
         for (const [kind, ids] of Object.entries(feature.itemIds))
           if (ids.length) item.sets?.[kind]?.remove(ids);
         item.features.delete(index);
+        item.byRecordKey.delete(feature.recordKey);
         if (_selectedKey === `${productId}:${index}`) clearSelection();
         changed = true;
       }
@@ -352,6 +367,8 @@ export function createGhostMapsLayer({
       const lines = [];
       const shapes = [];
       const features = new Map();
+      const byRecordKey = new Map();
+      const occurrences = new Map();
       const pins = [];
       const at = now();
       // Each distinct icon's own size, read once: icons draw at it, scaled.
@@ -370,7 +387,8 @@ export function createGhostMapsLayer({
       for (const [image, size] of sizes) sizes.set(image, await size);
       signal.throwIfAborted();
       parsed.features.forEach((feature, index) => {
-        const dateMs = ghostMapsEventDate(feature.description);
+        const event = ghostMapsEventTime(feature.description);
+        const dateMs = event?.atMs ?? null;
         if (isGhostMapsEventExpired(dateMs, at, ageDays)) return;
         const key = `${product.id}:${index}`;
         const { style } = feature;
@@ -469,13 +487,33 @@ export function createGhostMapsLayer({
               });
           }
         });
+        const anchor = anchorOf(feature.geometries[0]);
+        // Edits to details or their source link change identity, as date edits do.
+        const hash = fnv1a(
+          JSON.stringify([
+            feature.name ?? '',
+            feature.folder ?? '',
+            anchor[0].toFixed(6),
+            anchor[1].toFixed(6),
+            dateMs ?? '',
+            feature.description ?? '',
+          ]),
+        )
+          .toString(16)
+          .padStart(8, '0');
+        const ordinal = (occurrences.get(hash) ?? 0) + 1;
+        occurrences.set(hash, ordinal);
+        const recordKey = ordinal === 1 ? hash : `${hash}~${ordinal}`;
+        byRecordKey.set(recordKey, index);
         features.set(index, {
+          recordKey,
+          dateOnly: Boolean(event?.dateOnly),
           name: feature.name,
           folder: feature.folder,
           description: feature.description,
           dateMs,
           itemIds,
-          anchor: anchorOf(feature.geometries[0]),
+          anchor,
         });
       });
       return {
@@ -485,6 +523,7 @@ export function createGhostMapsLayer({
         sets: null,
         urls,
         features,
+        byRecordKey,
         pins,
       };
     } catch (error) {
@@ -606,6 +645,33 @@ export function createGhostMapsLayer({
     };
   }
 
+  const parsedDescription = (feature) =>
+    (feature.parsed ??= parseDescriptionFields(feature.description));
+
+  function contextRecord(productId, product, feature) {
+    const record = {
+      id: `${productId}:${feature.recordKey}`,
+      product: productId,
+      map: t(PRODUCT_LABELS[productId] || product?.title || '') || null,
+      name: feature.name,
+      folder: feature.folder,
+      ...(feature.dateOnly ? {} : { timeMs: feature.dateMs }),
+      lon: feature.anchor[0],
+      lat: feature.anchor[1],
+    };
+    // Read the description on demand and keep its text out of tool copies.
+    return Object.defineProperties(record, {
+      details: {
+        get: () =>
+          (feature.lines ??= descriptionLines(
+            feature.name,
+            parsedDescription(feature).fields,
+          )),
+      },
+      sourceLink: { get: () => parsedDescription(feature).links[0] ?? null },
+    });
+  }
+
   function publishCard() {
     if (!canSelect()) return;
     const { product, feature } = _selectedKey ? featureFor(_selectedKey) : {};
@@ -620,17 +686,15 @@ export function createGhostMapsLayer({
       );
       return;
     }
-    const { fields, links } = parseDescriptionFields(feature.description);
+    const { fields, links } = parsedDescription(feature);
     _selectedLink = links[0] || null;
     const heading = [t(PRODUCT_LABELS[product?.id] || product?.title || '')];
     if (feature.folder) heading.push(fieldLabel(feature.folder));
     if (product?.dateMs) heading.push(formatUtcDayMonth(product.dateMs));
     const details = [heading.filter(Boolean).join(' · ')];
-    for (const { label, value } of fields) {
+    for (const { label, value } of descriptionLines(feature.name, fields)) {
       if (details.length >= MAX_CARD_LINES) break;
-      // ArcGIS repeats the feature type as the first row; the title has it.
-      if (value === feature.name) continue;
-      const line = label ? `${fieldLabel(label)}: ${value}` : value;
+      const line = label ? `${label}: ${value}` : value;
       details.push(
         ...wrapCardText(line, 60, Math.min(4, MAX_CARD_LINES - details.length)),
       );
@@ -908,20 +972,44 @@ export function createGhostMapsLayer({
       };
     },
 
+    recordIdForPick(pickId, hit) {
+      if (typeof pickId !== 'string' || !pickId.startsWith(PICK_PREFIX))
+        return null;
+      const key = hit?.set
+        ? hitKey({ set: hit.set, id: pickId })
+        : pickId.slice(PICK_PREFIX.length);
+      if (!key) return null;
+      const [productId, index] = key.split(':');
+      if (!/^\d+$/.test(index)) return null;
+      const feature = _loaded.get(productId)?.features.get(Number(index));
+      return feature ? `${productId}:${feature.recordKey}` : null;
+    },
+
+    getContextRecord(id) {
+      const value = String(id);
+      const separator = value.indexOf(':');
+      if (separator < 0) return undefined;
+      const productId = value.slice(0, separator);
+      const key = value.slice(separator + 1);
+      const product = _catalog?.products.find((p) => p.id === productId);
+      if (!product && !Object.hasOwn(PRODUCT_LABELS, productId))
+        return undefined;
+      const item = _loaded.get(productId);
+      const feature = item?.features.get(item.byRecordKey.get(key));
+      return _enabled && feature
+        ? contextRecord(productId, product, feature)
+        : null;
+    },
+
     /** Loaded placemarks as plain records, for tools and QA. */
     getAnalystRecords(maxCount = Infinity) {
       if (!_enabled) return [];
       const out = [];
       for (const [productId, item] of _loaded) {
+        const product = _catalog?.products.find((p) => p.id === productId);
         for (const feature of item.features.values()) {
           if (out.length >= maxCount) return out;
-          out.push({
-            product: productId,
-            name: feature.name,
-            folder: feature.folder,
-            lon: feature.anchor[0],
-            lat: feature.anchor[1],
-          });
+          out.push(contextRecord(productId, product, feature));
         }
       }
       return out;

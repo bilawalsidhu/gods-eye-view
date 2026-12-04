@@ -10,6 +10,7 @@ import {
   createLayerCounts,
   LAYER_COUNTS_REFETCH_MS,
   LAYER_COUNTS_WARM_RETRY_MS,
+  selectCountTiles,
 } from './layerCounts.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 
@@ -72,6 +73,7 @@ test('one request per eligible entry, with a half-hour cooldown across owners on
   assert.equal(asks, 2);
   assert.deepEqual(useLayerCountsStore(createPinia()).state, {
     counts: {},
+    settled: {},
     lastAttemptAt: null,
   });
 });
@@ -234,7 +236,7 @@ test('hide releases the old request immediately; a late answer cannot touch the 
   assert.equal(asks.length, 2);
   asks[0].resolve(satellites(1272, 100));
   await first;
-  assert.deepEqual(store.state, { counts: {}, lastAttemptAt: 1 });
+  assert.deepEqual(store.state, { counts: {}, settled: {}, lastAttemptAt: 1 });
   assert.equal(asks[1].signal.aborted, false);
   asks[1].resolve(satellites(1300, 50));
   await second;
@@ -253,7 +255,11 @@ test('a completion that observes a coalesced hide admits one replacement on the 
   asks[0].resolve(satellites(1272, 100));
   await first;
   assert.ok(asks[0].signal.aborted);
-  assert.deepEqual(store.state, { counts: {}, lastAttemptAt: null });
+  assert.deepEqual(store.state, {
+    counts: {},
+    settled: {},
+    lastAttemptAt: null,
+  });
   assert.equal(asks.length, 1, 'the callback never starts a new ask');
   live.shown = true;
   const retry = counts.update(empty);
@@ -285,7 +291,7 @@ test('the configured deadline releases a noncooperating request and preserves it
   t.mock.timers.tick(1);
   await first;
   assert.equal(asks[0].signal.reason.name, 'TimeoutError');
-  assert.deepEqual(store.state, { counts: {}, lastAttemptAt: 0 });
+  assert.deepEqual(store.state, { counts: {}, settled: {}, lastAttemptAt: 0 });
   counts.update(leave);
   counts.update(empty);
   assert.equal(asks.length, 1);
@@ -595,4 +601,91 @@ test('a tile ready while Inspect was hidden shows once it reopens', async () => 
   await r.owner.update({ shown: true });
   await r.advanceTo(60_000);
   assert.equal(r.state().counts.cctv.count, 7);
+});
+
+test('first run with a layer on and no counts yet still fills the row to four', () => {
+  const rows = [
+    { id: 'rocket-launches', enabled: true, name: 'Space Missions' },
+    { id: 'satellites', enabled: true, name: 'Satellites' },
+    ...['flights', 'cctv', 'ais-live-vessels', 'local-firms'].map((id) => ({
+      id,
+      enabled: false,
+      name: id,
+    })),
+  ];
+  const tiles = selectCountTiles(rows, {
+    worldwide: {},
+    recent: () => null,
+    now: Date.now(),
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+  });
+  assert.equal(tiles.length, 4);
+  assert.ok(
+    tiles.every((tile) => !tile.pending || !tile.row.enabled),
+    'no placeholder for a layer that is on',
+  );
+});
+
+test('pending tiles preserve the recency order of enabled nonpriority counts', () => {
+  const tiles = selectCountTiles(
+    [
+      {
+        id: 'earthquakes',
+        enabled: true,
+        stats: { count: 7, lastUpdate: 2000 },
+      },
+      {
+        id: 'ais-live-vessels',
+        enabled: true,
+        stats: { count: 8, lastUpdate: 1000 },
+      },
+      { id: 'flights', enabled: false },
+      { id: 'cctv', enabled: false },
+    ],
+    {
+      worldwide: {},
+      recent: () => null,
+      now: 2000,
+      toneOf: () => 'nominal',
+      kindOf: () => 'items',
+    },
+  );
+  assert.deepEqual(
+    tiles.map(({ id }) => id),
+    ['earthquakes', 'ais-live-vessels', 'flights', 'cctv'],
+  );
+});
+
+test('a layer the server answered with zero keeps its placeholder without pending', async () => {
+  const { store, live, owner } = harness();
+  const counts = owner(() => ({
+    counts: [
+      { layerId: 'flights', count: 900, at: 1 },
+      { layerId: 'cctv', count: 0, at: 1 },
+    ],
+    warming: ['satellites'],
+  }));
+  live.shown = true;
+  await counts.update(empty);
+  counts.stop();
+  const rows = ['flights', 'satellites', 'cctv', 'ais-live-vessels'].map(
+    (id) => ({ id, enabled: false, name: id }),
+  );
+  const tiles = selectCountTiles(rows, {
+    worldwide: store.state.counts,
+    recent: () => null,
+    now: 2,
+    toneOf: () => 'nominal',
+    kindOf: () => 'items',
+    settled: store.state.settled,
+  });
+  const pending = Object.fromEntries(
+    tiles.filter((tile) => tile.count === null).map((t) => [t.id, t.pending]),
+  );
+  assert.deepEqual(pending, {
+    satellites: true,
+    cctv: false,
+    'ais-live-vessels': false,
+  });
 });

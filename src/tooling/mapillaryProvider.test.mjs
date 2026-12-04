@@ -6,6 +6,7 @@ import {
   TILE_ROUTE_MAX_PER_MIN,
 } from 'gods-eye-view/server/providers/mapillary';
 import { stripTileLayers } from '../../server/providers/mapillary/trim.js';
+import { until } from '../testSupport/until.mjs';
 import {
   MAX_RETRY_AFTER_SEC,
   TILE_MAX_BYTES,
@@ -127,9 +128,10 @@ async function withUpstream(answer, run) {
 
 const ok = (body = SEQUENCE) => new Response(body, { status: 200 });
 
-test('the plugin mounts the status and tile routes for dev and preview servers', () => {
+test('the plugin mounts the status, overview and tile routes for dev and preview servers', () => {
   for (const mode of ['configureServer', 'configurePreviewServer'])
     assert.deepEqual([...install(mode).routes.keys()].sort(), [
+      '/api/mapillary/overview',
       '/api/mapillary/status',
       '/api/mapillary/tiles',
     ]);
@@ -384,7 +386,7 @@ test('identical concurrent tile requests share one upstream fetch', async () => 
       const pending = [1, 2, 3].map(() =>
         call('/api/mapillary/tiles', '/coverage/14/1/1'),
       );
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await until(() => calls.length >= 1);
       assert.equal(calls.length, 1);
       release();
       const sources = (await Promise.all(pending)).map((res) => {
@@ -411,7 +413,8 @@ test('at most a few upstream fetches run at once; the rest wait their turn', asy
       const pending = Array.from({ length: tiles }, (_, i) =>
         call('/api/mapillary/tiles', `/coverage/14/${i}/3`),
       );
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      // The rest wait for a slot, which only a release frees.
+      await until(() => calls.length >= TILE_UPSTREAM_CONCURRENCY);
       assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY);
       release();
       const done = await Promise.all(pending);
@@ -423,7 +426,7 @@ test('at most a few upstream fetches run at once; the rest wait their turn', asy
       const again = Array.from({ length: tiles }, (_, i) =>
         call('/api/mapillary/tiles', `/coverage/14/${i}/4`),
       );
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await until(() => calls.length >= tiles + TILE_UPSTREAM_CONCURRENCY);
       assert.equal(calls.length, tiles + TILE_UPSTREAM_CONCURRENCY);
       reopen();
       await Promise.all(again);
@@ -446,8 +449,6 @@ function heldUpstream() {
   return { answer, release };
 }
 
-const settleSoon = () => new Promise((resolve) => setTimeout(resolve, 10));
-
 test(
   'a queued fetch whose client left never reaches Mapillary',
   { timeout: 5000 },
@@ -461,13 +462,13 @@ test(
       const queued = fetchTile(parseTilePath('/coverage/14/99/5'), {
         signal: client.signal,
       });
-      await settleSoon();
+      await until(() => calls.length >= TILE_UPSTREAM_CONCURRENCY);
       assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'the 7th waits');
       client.abort();
       await assert.rejects(queued, { name: 'AbortError' });
       upstream.release();
+      // The busy fetches handed their slots on before they answered.
       await Promise.all(busy);
-      await settleSoon();
       assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'and never ran');
       // The freed slots still serve a live request.
       await fetchTile(parseTilePath('/coverage/14/98/5'));
@@ -490,7 +491,7 @@ test(
         {},
         (r) => (res = r),
       );
-      await settleSoon();
+      await until(() => inits.length >= 1);
       res.close();
       await done;
       assert.equal(inits[0].signal.aborted, true, 'the upstream fetch stopped');
@@ -510,7 +511,7 @@ test(
       const second = new AbortController();
       const a = fetchTile(address, { signal: first.signal });
       const b = fetchTile(address, { signal: second.signal });
-      await settleSoon();
+      await until(() => calls.length >= 1);
       assert.equal(calls.length, 1, 'one fetch for both');
       first.abort();
       await assert.rejects(a, { name: 'AbortError' });
@@ -624,7 +625,7 @@ test(
       const queued = Array.from({ length: 3 }, (_, i) =>
         fetchTile(parseTilePath(`/coverage/14/${i}/7`)).catch((e) => e),
       );
-      await settleSoon();
+      await until(() => calls.length >= TILE_UPSTREAM_CONCURRENCY);
       assert.equal(calls.length, TILE_UPSTREAM_CONCURRENCY, 'three wait');
       release();
       const [first] = await Promise.all(busy);
