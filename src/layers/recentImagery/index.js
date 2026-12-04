@@ -13,7 +13,7 @@
  * the map controller's own fallback to Google 3D is not, so a failing Esri
  * map is never retried in a loop.
  */
-import { searchHls } from './catalog.js';
+import { CMR_PAGE_SIZE, searchHls } from './catalog.js';
 import { NO_IMAGERY_HOST, resolveImageryHost } from '../../maps/imageryHost.js';
 import {
   CATALOG_DAYS,
@@ -31,6 +31,7 @@ import {
   fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
+  hlsDaysOver,
   parseCandidateKey,
   quantizeBox,
   rankLatest,
@@ -1141,6 +1142,61 @@ export function createRecentImageryLayer({
         },
       );
       return height;
+    },
+
+    /**
+     * The catalog read behind `clearDayIn`: both HLS collections over `box`
+     * in the layer's window, one CMR page each, without choosing the box or
+     * changing what the layer shows.
+     * @param {object} box Degrees box.
+     * @param {{ signal?: AbortSignal }} [options]
+     * @returns {Promise<object | null>} The catalog answer, or null when the
+     *   box is refused. Rejects on abort.
+     */
+    async readClearDays(box, { signal } = {}) {
+      const result = validateBox(box);
+      if (!result.ok) return null;
+      const found = await catalog.searchHls({
+        box: result.box,
+        days: CATALOG_DAYS,
+        now: now(),
+        signal,
+        maxRecords: CMR_PAGE_SIZE,
+      });
+      signal?.throwIfAborted();
+      return found;
+    },
+
+    /**
+     * The newest clear day over `view` in a `readClearDays` answer for a box
+     * that holds it, by the layer's coverage and cloud rules.
+     * @param {object | null} answer
+     * @param {object} view Degrees box.
+     * @returns {{ day: string, resolutionM: number } | null} Null when no day
+     *   is clear, or none among the days a capped read holds whole. When a
+     *   collection failed, the day comes from the one that answered.
+     * @throws {Error} When a collection failed and no day is clear: nothing
+     *   is known then.
+     */
+    clearDayIn(answer, view) {
+      if (!answer) return null;
+      const { candidate, reason } = rankLatest(hlsDaysOver(answer, view));
+      if (reason === 'clear')
+        return {
+          day: candidate.day,
+          resolutionM: PRODUCTS[candidate.product].resolutionM,
+        };
+      if (answer.errors?.length) throw new Error('Imagery catalog unavailable');
+      return null;
+    },
+
+    /**
+     * The UTC day the clear-day window ends on, or null while the HLS source
+     * is off: no 30 m day can be offered then.
+     * @returns {string | null}
+     */
+    clearDayWindow() {
+      return _sources.hls ? utcDay(now()) : null;
     },
 
     /** A 10 km box centred on a point. */
