@@ -70,8 +70,8 @@ const modelKnown = computed(
 );
 // The view picked, or reached by the turns; null shows the first.
 const chosen = ref(null);
-// The photo the item's layer looked up (Planespotters for a tracked
-// airliner, Open Vessel Photos for a selected vessel), with its credit.
+// The photo the item's layer looked up (Planespotters for an airliner,
+// Wikimedia Commons for a vessel), with its credit.
 const failedPhoto = ref('');
 const photo = computed(() => {
   const found = card.value?.photo;
@@ -87,13 +87,24 @@ const photo = computed(() => {
   return { ...found, credit };
 });
 const photoAvailable = computed(() => Boolean(photo.value));
+// Without a photo, the photo view says why: its lookup is running
+// ('pending'), or it answered without one ('missing'). A photo whose image
+// failed to load has no view.
+const photoNotice = computed(() => {
+  if (photoAvailable.value) return null;
+  const status = card.value?.photoStatus;
+  return status === 'pending' || status === 'missing' ? status : null;
+});
+const photoView = computed(() => photoAvailable.value || Boolean(photoNotice.value));
 const onPhotoError = (event) => (failedPhoto.value = event.currentTarget.getAttribute('src'));
 /** Set by a switch asked for within one item: the next change of view holds the last one. */
 let holdNext = false;
+// A lookup without a photo adds its photo view only to a 'flight' or
+// 'model' top image; it never changes the kind or the view it opens on.
 const views = computed(() =>
   heroKind.value === 'flight' || heroKind.value === 'model'
     ? heroViews({
-        photo: photoAvailable.value,
+        photo: photoView.value,
         route: heroKind.value === 'flight' && routeKnown.value,
         model: modelKnown.value,
         cockpit: heroKind.value === 'flight' && cockpitKnown.value,
@@ -101,7 +112,7 @@ const views = computed(() =>
       })
     : [],
 );
-const activeFlightPreview = computed(() => shownHeroView(views.value, chosen.value));
+const activeFlightPreview = computed(() => shownHeroView(views.value, chosen.value, { photoFound: photoAvailable.value }));
 // The views shown so far for this item; only these are mounted.
 const made = reactive(new Set());
 
@@ -145,6 +156,7 @@ const heroKind = computed(() =>
     layerId: card.value?.layerId,
     placeStreet: Boolean(placePhoto.value),
     photo: photoAvailable.value,
+    photoNotice: Boolean(photoNotice.value),
     route: routeKnown.value,
     model: modelKnown.value,
     position: mapsAllowed.value && hasPosition.value,
@@ -178,7 +190,7 @@ watch(activeFlightPreview, (now, was) => {
   }
   behind.value = was;
   waiting.value = true;
-  if (drawn.has(now)) reveal();
+  if (isDrawn(now)) reveal();
   else revealTimer = setTimeout(reveal, now === 'cockpit' ? 2500 : 350);
 });
 const layerClass = (name) => ({
@@ -246,6 +258,8 @@ const dockFeed = computed(() => docked.feedOf(card.value?.key) || { dot: 'loadin
 // Each turn starts with the current image or renderer frame. A view that
 // never draws hands over after HERO_READY_WAIT_MS.
 const drawn = reactive(new Set());
+// The photo view's text needs no drawing.
+const isDrawn = (view) => drawn.has(view) || (view === 'photo' && Boolean(photoNotice.value));
 const onPhotoLoad = () => onDrawn('photo');
 watch(
   () => photo.value?.src,
@@ -279,7 +293,7 @@ const onMotionChange = (event) => {
   if (event.matches) stopPreview();
 };
 const turns = computed(() => views.value.length > 1);
-const currentDrawn = computed(() => drawn.has(activeFlightPreview.value));
+const currentDrawn = computed(() => isDrawn(activeFlightPreview.value));
 function choosePreview(which) {
   holdNext = activeFlightPreview.value !== which;
   chosen.value = which;
@@ -406,6 +420,9 @@ onBeforeUnmount(() => {
         <img :src="photo.src" :alt="t('Photo of {name}', { name: title })" v-on="{ error: onPhotoError, load: onPhotoLoad }" />
         <small v-if="photo.credit">{{ photo.credit }}</small>
       </a>
+      <p v-else-if="photoNotice && made.has('photo')" class="entity-hero__layer entity-hero__photo-state" :class="layerClass('photo')" :inert="layerInert('photo')">
+        {{ photoNotice === 'pending' ? t('Looking for a photo…') : t('No photo available') }}
+      </p>
       <RouteGlobe v-if="views.includes('route') && made.has('route')" :key="`route-${card.key}`" class="entity-hero__layer" :class="layerClass('route')" :inert="layerInert('route')" :shown="activeFlightPreview === 'route' && previewVisible" :active="activeFlightPreview === 'route' && playing && previewVisible" :from="card.route.fromAt" :to="card.route.toAt" :at="{ lat: card.lat, lon: card.lon }" @ready="onDrawn('route')" @failed="routeFailed = true" />
       <AircraftModelHero v-if="modelKnown && made.has('model')" :key="card.key" class="entity-hero__layer" :class="layerClass('model')" :inert="layerInert('model')" :active="activeFlightPreview === 'model' && playing && previewVisible" :subject="card.modelSubject" :heading="card.heading || 0" :callouts="callouts" @pending="drawn.delete('model')" @ready="onDrawn('model')" @failed="modelFailed = true" />
       <FlightCockpitView v-if="views.includes('cockpit') && made.has('cockpit')" :key="`cockpit-${card.key}`" class="entity-hero__layer" :class="layerClass('cockpit')" :inert="layerInert('cockpit')" :shown="activeFlightPreview === 'cockpit' && previewVisible" :active="activeFlightPreview === 'cockpit' && playing && previewVisible" :lat="card.lat" :lon="card.lon" :altitude-m="card.altitudeM" :heading="card.heading" :speed-mps="card.speedMps" @failed="cockpitFailed = true" @ready="onDrawn('cockpit')" />
@@ -423,10 +440,13 @@ onBeforeUnmount(() => {
         <UiButton class="entity-card__preview-play" :disabled="reducedMotion" :label="autoSwitching ? t('Pause preview') : t('Play preview')" @click="togglePreviewSwitching"><UiIcon :name="autoSwitching ? 'pause' : 'play_arrow'" :size="null" /></UiButton>
       </div>
     </template>
-    <a v-else-if="heroKind === 'photo'" :key="photo.src" class="entity-hero__layer entity-hero__photo is-shown" :href="photo.link || undefined" target="_blank" rel="noopener">
+    <a v-else-if="heroKind === 'photo' && photoAvailable" :key="photo.src" class="entity-hero__layer entity-hero__photo is-shown" :href="photo.link || undefined" target="_blank" rel="noopener">
       <img :src="photo.src" :alt="t('Photo of {name}', { name: title })" v-on="{ error: onPhotoError }" />
       <small v-if="photo.credit">{{ photo.credit }}</small>
     </a>
+    <p v-else-if="heroKind === 'photo'" class="entity-hero__layer entity-hero__photo-state is-shown">
+      {{ photoNotice === 'pending' ? t('Looking for a photo…') : t('No photo available') }}
+    </p>
     <SatelliteGroundView v-else-if="heroKind === 'satellite'" :key="`ground-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :swath-km="swathKm" />
     <CctvPreview v-else-if="heroKind === 'camera'" :camera-id="card.identity?.id || ''" :shown="contextViewShown && onScreen" :page-shown="pageShown" />
     <StreetViewHero v-else-if="heroKind === 'street'" :card="card" />

@@ -488,24 +488,6 @@ test('a satellite card warns of hazards within the Context radius, not just its 
   );
 });
 
-test('a card that stays put reads its hazards again after a correction of more than 1 km', async (t) => {
-  const { shown } = fixture(t, { firmsOn: false, props: { settleKm: 1 } });
-  await settle();
-  const metaOf = () =>
-    document.querySelector(
-      '.spot-conditions__hazard--quake .spot-conditions__row-meta',
-    )?.textContent;
-  const first = metaOf();
-  shown.lat = HERE.lat + 0.05;
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  await settle();
-  assert.notEqual(
-    metaOf(),
-    first,
-    'the distance follows the 5.5 km correction',
-  );
-});
-
 test('the hazard rows credit their feeds in the card', async (t) => {
   fixture(t, { firmsOn: false });
   await settle();

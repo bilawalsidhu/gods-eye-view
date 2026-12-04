@@ -78,7 +78,8 @@ export function createLifecycle({ state: layerState, services, parts }) {
         );
       }
 
-      void parts.viewport.runProximityCheck();
+      // Kept so a caller can wait for the cities this enable loads.
+      layerState._enabling = parts.viewport.runProximityCheck();
     },
 
     /**
