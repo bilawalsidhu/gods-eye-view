@@ -161,6 +161,18 @@ const GROUND_LABELS_MS = 500;
 const GROUND_MIN_M = -500;
 const GROUND_MAX_M = 9000;
 /**
+ * A view that failed is asked again after 5 s, doubling with each failure
+ * in a row up to a minute, or at the failure's own `retryAt` if later.
+ */
+const FAILED_VIEW_RETRY_MS = 5000;
+const FAILED_VIEW_RETRY_MAX_MS = 60_000;
+/**
+ * A refresh joins the same ask in flight only while it is younger than
+ * this; an older one (a host provider with no deadline of its own) is
+ * aborted and asked again.
+ */
+const JOIN_MAX_AGE_MS = 60_000;
+/**
  * A provider that answered "no key" is asked again after this long. Saving a
  * key in Provider Settings restarts the server and reloads the page, which
  * starts the layer afresh; a host that adds a key without a reload is caught
@@ -497,7 +509,15 @@ export function createAirQualityLayer({
     coverage: null,
     error: null,
     retryAt: null,
+    /** Failures in a row, for the failed-view backoff. */
+    failures: 0,
+    /** The network refused this key access (a 403 `access_denied`). */
+    accessDenied: false,
     request: null,
+    /** What the request in flight asks (view and time), when, and its `run`. */
+    ask: null,
+    askedAt: 0,
+    job: null,
     requestedView: null,
     /** The hour last asked for, null for now (`stationsAt`). */
     requestedAt: null,
@@ -722,6 +742,8 @@ export function createAirQualityLayer({
       },
       at - Date.now() + 100,
     );
+    // Under Node (tests, tools) a pending retry keeps no process alive.
+    retryTimer?.unref?.();
   };
   /** When the last station search stops being waited for, the card reads again: the model may answer. */
   const armSearchEnd = () => {
@@ -1795,9 +1817,11 @@ export function createAirQualityLayer({
       const coverage = source.getCoverage?.(entry.id) ?? null;
       state.request = null;
       state.status = 'ok';
+      state.failures = 0;
       state.settled = true;
       state.keyRejected = false;
       state.rateLimited = false;
+      state.accessDenied = false;
       state.error = null;
       parked.delete(entry.id);
       state.readings = usable;
@@ -1833,6 +1857,7 @@ export function createAirQualityLayer({
       // A key the network refused: the card says to check it.
       state.keyRejected = error?.code === 'key_rejected';
       state.rateLimited = error?.code === 'rate_limited';
+      state.accessDenied = error?.code === 'access_denied';
       // Earlier readings stay drawn: a failed refresh is degraded, not empty.
       state.status =
         error?.code === 'no_key'
@@ -1851,7 +1876,29 @@ export function createAirQualityLayer({
               : '') ||
             error?.message ||
             msg('Air quality request failed');
-      setRetry(entry, error?.retryAt);
+      // A failed view backs off, and waits at least until the failure's own
+      // `retryAt` (the server's clock: one past or near never asks sooner).
+      // A spent budget waits for its own time; a key the network refused
+      // waits for the user.
+      const ownRetry = Number.isFinite(error?.retryAt);
+      let retryAt = error?.retryAt;
+      if (
+        state.status === 'failed' &&
+        !state.keyRejected &&
+        !state.accessDenied &&
+        !state.rateLimited
+      ) {
+        const backoff = Math.min(
+          FAILED_VIEW_RETRY_MAX_MS,
+          FAILED_VIEW_RETRY_MS * 2 ** Math.min(state.failures, 4),
+        );
+        state.failures++;
+        retryAt = Math.max(
+          ownRetry ? error.retryAt : -Infinity,
+          Date.now() + backoff,
+        );
+      }
+      setRetry(entry, retryAt);
       if (!isParked(state))
         console.warn(
           `[Data:AirQuality] Refresh failed (${entry.id}):`,
@@ -1860,7 +1907,9 @@ export function createAirQualityLayer({
       // "No key" and "disabled" are guidance, not a failure: the layer stays
       // on and says so (`firstAnswer`).
       if (isParked(state)) return 'parked';
-      return state.retryAt !== null;
+      // A failure the network gave a time for is a wait, not a failed
+      // update; the backoff retries a failure without one.
+      return ownRetry && state.retryAt !== null;
     } finally {
       armRetry();
       armSearchEnd();
@@ -1928,6 +1977,31 @@ export function createAirQualityLayer({
     const jobs = [];
     for (const entry of entries) {
       const state = stateOf(entry);
+      const ask = JSON.stringify([
+        entry.viewDriven ? rect : null,
+        requestFor(),
+      ]);
+      // The same view and time still in flight (a periodic update, a retry):
+      // it is let finish, not asked again, unless it has hung for a minute.
+      if (
+        state.request &&
+        state.ask === ask &&
+        Date.now() - state.askedAt < JOIN_MAX_AGE_MS
+      ) {
+        jobs.push(state.job);
+        continue;
+      }
+      // The same view and time failed and waits for its retry time (a
+      // periodic update): it is not asked before then.
+      if (
+        state.status === 'failed' &&
+        state.ask === ask &&
+        state.retryAt !== null &&
+        Date.now() < state.retryAt
+      ) {
+        jobs.push(state.job);
+        continue;
+      }
       // Another area or hour: its stations have not answered there yet.
       if (
         state.requestedAt !== hour ||
@@ -1956,7 +2030,10 @@ export function createAirQualityLayer({
       }
       const request = new AbortController();
       state.request = request;
-      jobs.push(run(entry, state, request, entry.viewDriven ? rect : null));
+      state.ask = ask;
+      state.askedAt = Date.now();
+      state.job = run(entry, state, request, entry.viewDriven ? rect : null);
+      jobs.push(state.job);
     }
     armRetry();
     notify();
@@ -2640,13 +2717,22 @@ export function createAirQualityLayer({
     const key = JSON.stringify(currentView());
     // Only providers that fetch per view follow the camera; one still
     // waiting for a key is asked again by a scheduled refresh, once
-    // NO_KEY_RETRY_MS has passed.
+    // NO_KEY_RETRY_MS has passed. A view that failed is asked again on a
+    // stop even unmoved once its retry time has come, never sooner, and not
+    // while the network's budget or a refused key holds it back.
+    const retryDue = (state) =>
+      state.status === 'failed' &&
+      !state.rateLimited &&
+      !state.keyRejected &&
+      !state.accessDenied &&
+      (state.retryAt ?? 0) <= Date.now();
     const moved = asked().filter(
       (entry) =>
         entry.viewDriven &&
         !isParked(stateOf(entry)) &&
         (stateOf(entry).requestedView !== key ||
-          stateOf(entry).requestedAt !== stationsAt()),
+          stateOf(entry).requestedAt !== stationsAt() ||
+          retryDue(stateOf(entry))),
     );
     if (moved.length) {
       for (const entry of moved) {

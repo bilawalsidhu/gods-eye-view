@@ -702,7 +702,10 @@ test("one provider's request budget is its own line, not the card status", async
 test('the retry timer asks again only providers whose cooldown has ended', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const budget = (ms) =>
-    Object.assign(new Error('budget'), { retryAt: Date.now() + ms });
+    Object.assign(new Error('budget'), {
+      code: 'rate_limited',
+      retryAt: Date.now() + ms,
+    });
   const { layer, calls } = cardHarness(
     { soon: budget(1_000), later: budget(60_000) },
     {
@@ -720,6 +723,43 @@ test('the retry timer asks again only providers whose cooldown has ended', async
   assert.deepEqual(
     calls.map((call) => call.provider),
     ['soon'],
+  );
+  layer.disable();
+});
+
+test('a scheduled update leaves a failed view alone until its retry time; a new view asks at once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const down = () =>
+    Object.assign(new Error('Air quality provider unavailable'), {
+      retryAt: Date.now() + 300_000,
+    });
+  const { layer, calls, moveTo } = cardHarness(
+    { national: down },
+    { definitions: [definition('national', { viewDriven: true })] },
+  );
+  assert.equal(await layer.update(), true);
+  await flush();
+  calls.length = 0;
+  t.mock.timers.tick(60_000);
+  assert.equal(await layer.update(), true);
+  await flush();
+  assert.deepEqual(calls, []);
+  assert.equal(layer.getProviderStates()[0].status, 'failed');
+  // Its retry time asks again.
+  t.mock.timers.tick(240_200);
+  await flush();
+  assert.deepEqual(
+    calls.map((call) => call.provider),
+    ['national'],
+  );
+  // Another view is asked at once, its retry time still ahead.
+  calls.length = 0;
+  moveTo(PARIS, { west: -5, south: 40, east: 10, north: 55 });
+  t.mock.timers.tick(400);
+  await flush();
+  assert.deepEqual(
+    calls.map((call) => call.provider),
+    ['national'],
   );
   layer.disable();
 });
@@ -1325,14 +1365,12 @@ test('an age-out that changes a station changes the records revision', async (t)
   assert.equal(after.count, before.count);
   assert.equal(after.lastUpdate, before.lastUpdate);
   assert.notEqual(after.recordsRevision, before.recordsRevision);
-  assert.match(
-    layer.getContextSummary({ population: layer.getContextPopulation() })
-      .items[0].lead,
-    /9$/,
+  // PM2.5 is now 6.5 hours old: the station is not rated on NO2 alone.
+  assert.deepEqual(
+    layer.getContextSummary({ population: layer.getContextPopulation() }).items,
+    [],
   );
-  // PM2.5 is now 6.5 hours old: NO2 alone (20 µg/m³, 10 ppb: 9) sets the
-  // index.
-  assert.equal(row.lead, '9');
+  assert.equal(row.lead, '—');
   assert.match(row.title, /Not used: PM2\.5 \(too old\)/);
   layer.disable();
 });
