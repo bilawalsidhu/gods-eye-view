@@ -26,6 +26,7 @@ import { createShipwrecksSource } from '../layers/shipwrecks/source.js';
 import { createMapillarySource } from '../layers/streetLevel/providers/mapillary/source.js';
 import { createReferenceSources } from '../sources/reference.js';
 import { createLocalAirQualityFieldSource } from '../layers/airQuality/fieldSource.js';
+import { createAirQualitySpotModelSource } from '../layers/airQuality/spotModel.js';
 export { createReferenceSources as createStandaloneReferenceSources } from '../sources/reference.js';
 
 /**
@@ -103,6 +104,9 @@ export function createStandaloneLayerSources(
     // it the server answers "not configured" and the layer shows stations
     // only, asking once.
     'air-quality-field': createLocalAirQualityFieldSource(),
+    // Same-origin /api/air-quality/model: the CAMS model's value at a spot
+    // from Open-Meteo, keyless, where no station is near.
+    'air-quality-model': createAirQualitySpotModelSource(),
   };
   for (const name of Object.keys(overrides)) {
     if (!Object.hasOwn(defaults, name))

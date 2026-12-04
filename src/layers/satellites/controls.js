@@ -1,6 +1,6 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
-import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { t } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
@@ -281,6 +281,15 @@ export function createControls({ state: layerState, services, parts, source }) {
           object.cardEntryId = String(ISS_NORAD);
         }
         object.position = position;
+        object.noradId = noradId;
+        object.name = cat?.name || object.id;
+        object.group = cat?.group || '';
+        object.satelliteClass = cat?.satelliteClass || '';
+        object.constellation = cat?.constellation || '';
+        object.category = cat?.category || cat?.satelliteClass || '';
+        object.orbitClass = cat?.orbitClass || '';
+        object.countryCode = cat?.countryCode || cat?.country || '';
+        toLonLatInto(position, object);
         object.skipLabel = isTracked;
         result.push(object);
         if (result.length >= maxCount) break;
@@ -762,10 +771,8 @@ export function createControls({ state: layerState, services, parts, source }) {
      *   Row controls.
      */
     getRowControls() {
-      // A dependency owner (Space Missions) borrows this layer for TLE lookup
-      // with showPoints:false. Nothing is rendered, so a count would describe an
-      // empty sky and a chip write would be silently reverted by that owner's
-      // restore. Surrender the row rather than lie about it.
+      // With its points hidden nothing is rendered, so a count would describe
+      // an empty sky. Surrender the row rather than lie about it.
       if (!layerState._params.showPoints) return { chips: [] };
 
       const classes = _classes();

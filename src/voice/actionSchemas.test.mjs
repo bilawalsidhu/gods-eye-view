@@ -96,7 +96,9 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // 10 m and describes the size and sources-off refusals.
     // Semantic spotlight adds spotlight_entities, clear_spotlight and
     // analyst_query.spotlight.
-    'ee29d6aaaf8375e4691a371c43dc4b3ab1f53b71cd4c4f3b1810a432952baf2a',
+    // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
+    // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+    'f4345dff6c4a83e4e13f3a46869281d15ea6e879e4c8ec687e8b6f8dd47a9416',
   );
 });
 

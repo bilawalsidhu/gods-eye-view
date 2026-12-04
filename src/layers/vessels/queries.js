@@ -226,6 +226,20 @@ export function createQueries({
       view.viewportHeight,
     );
     object.skipLabel = record === state.selectedRecord;
+    object.shipType = record.type;
+    object.typeBroad = record.typeBroad;
+    object.virtual = Boolean(record.virtual);
+    object.mmsi = record.mmsi;
+    object.flagCode = record.flagCode;
+    object.flag = record.flag;
+    object.country = record.country;
+    object.name = record.name;
+    object.lat = Number.isFinite(visual.drawnLat)
+      ? visual.drawnLat
+      : record.lat;
+    object.lon = Number.isFinite(visual.drawnLon)
+      ? visual.drawnLon
+      : record.lon;
     object.headingDeg = Number.isFinite(record.heading)
       ? record.heading
       : Number.isFinite(record.course)

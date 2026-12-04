@@ -30,7 +30,7 @@ const SLOW_RENDER = process.env.QA_RECENT_IMAGERY_SLOW_RENDER === '1';
 const ZOOM_TIMEOUT_MS = SLOW_RENDER ? 4_000 : 2_000;
 const STEP_TIMEOUT = 20_000;
 const AUSTIN = { lon: -97.74, lat: 30.27, height: 12_000 };
-const PANEL = '#context-list-recent-imagery';
+const PANEL = '.view-context__imagery';
 
 async function reachable(url, init = {}) {
   try {
@@ -181,13 +181,14 @@ function installPageHelpers() {
       const line = document.getElementById('recent-imagery-split-line');
       return Boolean(line && !line.hidden);
     },
-    /** The Imagery list's tab label: its sub-tab, or the one Lists tab. */
-    imageryTab() {
-      const tab =
-        document.getElementById('context-list-tab-recent-imagery') ||
-        document.getElementById('context-tab-lists');
-      const text = tab?.textContent?.trim() || '';
-      return /^Imagery\b/.test(text) ? text : null;
+    imageryCount() {
+      return (
+        document
+          .querySelector(
+            '.view-context__imagery .ri-strip .context-list-card__head strong',
+          )
+          ?.textContent?.trim() || null
+      );
     },
     /** What scrolls the readout: its list body or the nearest scrolling ancestor. */
     scroller() {
@@ -250,9 +251,9 @@ const state = () =>
       borrowedEsri: snapshot.borrowedEsri,
       error: snapshot.error,
       diagnostics: qa.layer().diagnostics(),
-      cards: document.querySelectorAll('#context-list-recent-imagery .ri-card')
+      cards: document.querySelectorAll('.view-context__imagery .ri-card')
         .length,
-      listTab: window.__riQa.imageryTab(),
+      imageryCount: window.__riQa.imageryCount(),
       noticeText: text('ri-notice-text'),
       hintText: text('ri-hint'),
       rowA: text('ri-slot-a'),
@@ -371,7 +372,7 @@ const CONTROLS = {
   clear: `${PANEL} [data-action-id="clear"]`,
   notice: '#ri-notice',
   'zoom-in': '#ri-zoom-in',
-  strip: `${PANEL} .ri-strip`,
+  'strip-heading': `${PANEL} .ri-strip .context-list-card__head`,
   hint: '#ri-hint',
   'mode-image': `${PANEL} .ri-mode-btn[data-mode="image"]`,
   'mode-basemap': `${PANEL} .ri-mode-btn[data-mode="basemap"]`,
@@ -386,55 +387,160 @@ const CONTROLS = {
   'export-b': `${PANEL} [data-action-id="export-b"]`,
   details: '#ri-details .rail-card-header',
 };
+// SWAP shows only while a comparison is live, and the exports then share its
+// row: their layout differs between modes, so each has its own baseline.
+const MODE_SIZED = new Set(['swap', 'export-a', 'export-b']);
 const measure = () =>
   page.evaluate((controls) => {
-    const panel = document.getElementById('context-list-recent-imagery');
+    const panel = document.querySelector('.view-context__imagery');
     const body = window.__riQa.scroller();
     const panelRect = panel?.getBoundingClientRect();
-    const out = { bodyScroll: body?.scrollTop ?? null, rects: {} };
+    // The day list lays its parts into the readout's column (display:
+    // contents): its heading and state line lead, then the area tools, then
+    // its rows. The tools are measured from the bottom of the leading parts,
+    // the controls under the list from the lowest of everything laid out
+    // before them, and the rest from the panel's top; a part ends at its
+    // margin's edge. A control with no box keeps the panel's top.
+    const lowest = (parts) =>
+      Math.max(
+        ...parts
+          .filter((part) => part?.checkVisibility())
+          .map(
+            (part) =>
+              part.getBoundingClientRect().bottom +
+              parseFloat(getComputedStyle(part).marginBottom),
+          ),
+      );
+    const stripParts = [
+      ...(document.querySelector('.view-context__imagery .ri-strip')
+        ?.children ?? []),
+    ];
+    const toolsTop = lowest(
+      stripParts.filter((part) =>
+        part.matches('.context-list-card__head, .context-list-card__state'),
+      ),
+    );
+    const listBottom = lowest([
+      ...stripParts,
+      document.getElementById('ri-actions'),
+      document.getElementById('ri-notice'),
+    ]);
+    const origin = (el) => {
+      if (!el?.checkVisibility()) return panelRect?.top;
+      const at = el.closest(
+        '#ri-selection, #ri-hint, #ri-controls, #ri-details',
+      )
+        ? listBottom
+        : el.closest('#ri-actions, #ri-notice')
+          ? toolsTop
+          : panelRect?.top;
+      return Number.isFinite(at) ? at : panelRect?.top;
+    };
+    const round = (v) => Math.round(v * 10) / 10;
+    const controlsRect = document
+      .getElementById('ri-controls')
+      ?.getBoundingClientRect();
+    const out = {
+      bodyScroll: body?.scrollTop ?? null,
+      noticeShown: Boolean(
+        document.getElementById('ri-notice')?.checkVisibility(),
+      ),
+      swapShown: Boolean(document.getElementById('ri-swap')?.checkVisibility()),
+      exportBShown: Boolean(
+        document.querySelector(controls['export-b'])?.checkVisibility(),
+      ),
+      toolsTop:
+        Number.isFinite(toolsTop) && panelRect
+          ? round(toolsTop - panelRect.top)
+          : null,
+      stripBottom:
+        Number.isFinite(listBottom) && panelRect
+          ? round(listBottom - panelRect.top)
+          : null,
+      controlsLeft:
+        controlsRect && panelRect
+          ? round(controlsRect.left - panelRect.left)
+          : null,
+      rects: {},
+    };
     for (const [name, selector] of Object.entries(controls)) {
-      const rect = document.querySelector(selector)?.getBoundingClientRect();
+      const el = document.querySelector(selector);
+      const rect = el?.getBoundingClientRect();
+      const top = origin(el);
       out.rects[name] =
         rect && panelRect
           ? [
               rect.left - panelRect.left,
-              rect.top - panelRect.top,
+              rect.top - top,
               rect.width,
               rect.height,
-            ].map((v) => Math.round(v * 10) / 10)
+            ].map(round)
           : null;
     }
     return out;
   }, CONTROLS);
-let layoutBaseline = null;
-/** Every control's rect matches the baseline within 1 px. */
+const layoutBaselines = new Map();
+const modeBaselines = new Map();
+/**
+ * Every control's rect matches the baseline taken with the same notice-line
+ * visibility, within 1 px; SWAP and the exports match the one taken with the
+ * same notice line, SWAP and export B shown or hidden.
+ */
 async function checkLayout(label) {
   await wait(150);
   const now = await measure();
-  if (!layoutBaseline) {
-    layoutBaseline = now;
-    check(
-      `layout baseline recorded (${label})`,
-      Object.values(now.rects).every(Boolean),
-      JSON.stringify(now.rects),
-    );
-    return;
+  const key = now.noticeShown ? 'notice shown' : 'notice hidden';
+  const modeKey = `${key} · swap ${now.swapShown ? 'shown' : 'hidden'} · B ${now.exportBShown ? 'shown' : 'hidden'}`;
+  const { swap, 'export-a': exportA, 'row-a': rowA } = now.rects;
+  check(
+    `SWAP and exports share their row: ${label}`,
+    Boolean(swap && exportA && rowA) &&
+      (now.swapShown
+        ? Math.abs(swap[1] - exportA[1]) <= 1 &&
+          Math.abs(swap[3] - exportA[3]) <= 1 &&
+          swap[2] > 0 &&
+          exportA[0] > swap[0]
+        : // With SWAP hidden, EXPORT starts at the controls row's edge.
+          swap[2] === 0 && Math.abs(exportA[0] - now.controlsLeft) <= 1),
+    JSON.stringify({
+      swap,
+      exportA,
+      rowA,
+      controlsLeft: now.controlsLeft,
+      swapShown: now.swapShown,
+    }),
+  );
+  const pick = (rects, sized) =>
+    Object.entries(rects).filter(([name]) => MODE_SIZED.has(name) === sized);
+  const moved = [];
+  for (const [baselines, baseKey, sized] of [
+    [layoutBaselines, key, false],
+    [modeBaselines, modeKey, true],
+  ]) {
+    const baseline = baselines.get(baseKey);
+    if (!baseline) {
+      baselines.set(baseKey, now);
+      check(
+        `layout baseline recorded (${label}, ${baseKey})`,
+        pick(now.rects, sized).every(([, rect]) => Boolean(rect)),
+        JSON.stringify(Object.fromEntries(pick(now.rects, sized))),
+      );
+      continue;
+    }
+    for (const [name, rect] of pick(now.rects, sized)) {
+      const base = baseline.rects[name];
+      if (
+        !rect ||
+        !base ||
+        rect.some((value, i) => Math.abs(value - base[i]) > 1)
+      )
+        moved.push(`${name} ${JSON.stringify(base)}→${JSON.stringify(rect)}`);
+    }
   }
-  const moved = Object.entries(now.rects).filter(([name, rect]) => {
-    const base = layoutBaseline.rects[name];
-    return (
-      !rect || !base || rect.some((value, i) => Math.abs(value - base[i]) > 1)
-    );
-  });
   check(
     `no control moves: ${label}`,
     moved.length === 0,
-    moved
-      .map(
-        ([name, rect]) =>
-          `${name} ${JSON.stringify(layoutBaseline.rects[name])}→${JSON.stringify(rect)}`,
-      )
-      .join(' '),
+    `${moved.join(' ')} (tools from ${now.toolsTop}, list bottom ${now.stripBottom})`,
   );
 }
 
@@ -487,7 +593,7 @@ try {
       window.__godsEyeView.dataManager.isEnabled('recent-imagery'),
     ),
   );
-  // Its list is a tab in Context; the person opens Context to see it.
+  // Recent Imagery moves its readout into Inspect.
   await page.evaluate(() =>
     window.__godsEyeView.styleManager.setPanelCollapsed(
       'global-context-panel',
@@ -495,47 +601,19 @@ try {
       { persist: false, syncShare: false },
     ),
   );
-  check(
-    'Context offers the Imagery list once enabled',
-    await until(() => Boolean(window.__riQa.imageryTab())),
-  );
-  await click('#context-tab-lists');
-  // With other lists on, Imagery has a sub-tab of its own.
-  await page.evaluate(() =>
-    document.getElementById('context-list-tab-recent-imagery')?.click(),
-  );
-  check(
-    'its tab shows the Imagery list',
-    await until(() =>
-      document.getElementById('context-list-recent-imagery')?.checkVisibility(),
-    ),
-  );
-  const listPlacement = await page.evaluate(() => {
-    const list = document.getElementById('context-list-recent-imagery');
-    const body = document.getElementById('recent-imagery-panel-body');
-    return {
-      inContext: Boolean(list?.closest('#global-context-panel')),
-      bodyInList: body?.parentElement === list,
-      readoutInBody: body?.firstElementChild?.classList.contains(
-        'recent-imagery-readout',
-      ),
-      body: body?.offsetHeight,
-      tab: window.__riQa.imageryTab(),
-      selected:
-        document
-          .getElementById('context-tab-lists')
-          ?.getAttribute('aria-selected') === 'true',
-    };
+  await page.waitForSelector('.view-context__imagery .recent-imagery-readout', {
+    visible: true,
   });
+  await click('.view-context__imagery-more');
   check(
-    'the readout sits in the Context Imagery list, under its selected tab',
-    listPlacement.inContext &&
-      listPlacement.bodyInList &&
-      listPlacement.readoutInBody &&
-      listPlacement.body > 0 &&
-      listPlacement.selected &&
-      Boolean(listPlacement.tab),
-    JSON.stringify(listPlacement),
+    'the readout sits in Context Inspect',
+    await until(() =>
+      document
+        .querySelector(
+          '#context-tab-view .view-context__imagery .recent-imagery-readout',
+        )
+        ?.checkVisibility(),
+    ),
   );
   const listOf = (selector, key) =>
     page.evaluate(
@@ -582,7 +660,7 @@ try {
     (await page.evaluate(
       () =>
         document.querySelector(
-          '#context-list-recent-imagery [data-action-id="clear"]',
+          '.view-context__imagery [data-action-id="clear"]',
         )?.disabled,
     )) === true &&
       current.hintText === 'Select a box or use the view' &&
@@ -590,6 +668,20 @@ try {
     `${current.hintText} ${current.mode}`,
   );
   await checkLayout('empty');
+  // Nothing selected yet: the notice must be empty and take no room.
+  const empty = await page.evaluate(() => {
+    const line = document.getElementById('ri-notice');
+    return {
+      text: document.getElementById('ri-notice-text')?.textContent ?? '',
+      display: getComputedStyle(line).display,
+      height: line.getBoundingClientRect().height,
+    };
+  });
+  check(
+    'an empty notice line takes no room in Inspect',
+    empty.text === '' && (empty.display === 'none' || empty.height === 0),
+    JSON.stringify(empty),
+  );
   await panelShot('01-enabled-panel');
 
   // ── USE VIEW at 12 km: days and the live preview ────────────────────────
@@ -615,7 +707,7 @@ try {
       detail,
     ),
   );
-  const pageSize = 5; // ContextListCard's default page size.
+  const pageSize = 6;
   const dayKeys = current.candidates.map(({ key }) => key);
   const expectPage = (start) =>
     until(
@@ -637,7 +729,7 @@ try {
       },
     );
   check(
-    'the first page contains the first five days or fewer',
+    'the first page contains the first six days or fewer',
     dayKeys.length > 0 && (await expectPage(0)),
   );
   if (dayKeys.length > pageSize) {
@@ -651,10 +743,10 @@ try {
       (await click(`${PANEL} [data-list-previous]`)) && (await expectPage(0)),
     );
   }
-  const countText = await page.evaluate(() => window.__riQa.imageryTab());
+  const countText = await page.evaluate(() => window.__riQa.imageryCount());
   check(
-    'the Imagery tab reads the day count',
-    countText === `Imagery · ${current.candidates.length}`,
+    'the Imagery list shows the day count',
+    countText === String(current.candidates.length),
     countText,
   );
   const recommended = await page.evaluate(
@@ -667,12 +759,8 @@ try {
     if (!(await expectPage(pageIndex * pageSize))) break;
   }
   const startHere = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll(
-        '#context-list-recent-imagery .ri-card-start',
-      ),
-    ]
-      .filter((node) => !node.hidden)
+    [...document.querySelectorAll('.view-context__imagery .ri-card-start')]
+      .filter((node) => node.checkVisibility({ visibilityProperty: true }))
       .map((node) => node.closest('.ri-card').dataset.key),
   );
   check(
@@ -807,12 +895,12 @@ try {
   // The readout paints on the frame after the layer changes: wait for it.
   const cardFlag = (key) =>
     document.querySelector(
-      `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-card-flag`,
+      `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
     )?.textContent;
   await until(
     (key) =>
       document.querySelector(
-        `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-card-flag`,
+        `.view-context__imagery .ri-card[data-key="${key}"] .ri-card-flag`,
       )?.textContent === 'PREVIEW',
     targetKey,
     2_000,
@@ -830,7 +918,7 @@ try {
         (key) =>
           document
             .querySelector(
-              `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-chip[data-slot="a"]`,
+              `.view-context__imagery .ri-card[data-key="${key}"] .ri-chip[data-slot="a"]`,
             )
             ?.getAttribute('aria-pressed'),
         targetKey,
@@ -929,7 +1017,7 @@ try {
     (key) =>
       [
         ...document.querySelectorAll(
-          `#context-list-recent-imagery .ri-card[data-key="${key}"] .ri-chip`,
+          `.view-context__imagery .ri-card[data-key="${key}"] .ri-chip`,
         ),
       ].map((chip) => chip.textContent),
     targetKey,
@@ -1469,9 +1557,7 @@ try {
         })(),
       context: window.__riQa.headerOnScreen('global-context-panel'),
       list: Boolean(
-        document
-          .getElementById('context-list-recent-imagery')
-          ?.checkVisibility(),
+        document.querySelector('.view-context__imagery')?.checkVisibility(),
       ),
     }));
     check(
@@ -1558,9 +1644,11 @@ try {
     `${hostsDetail(current)} split=${current.splitVisible}`,
   );
   check(
-    'the Imagery list tab goes when the layer is off',
-    current.listTab === null,
-    String(current.listTab),
+    'the Recent Imagery section leaves Inspect when the layer is off',
+    await until(
+      () =>
+        !document.querySelector('.view-context__imagery')?.checkVisibility(),
+    ),
   );
   onPhotorealOnly('disabling hands Google 3D back', await backOnPhotoreal());
   await wait(1_500);

@@ -34,5 +34,38 @@ export const useSpaceMissionsStore = defineStore('gev-space-missions', () => {
   /** The Space Missions layer whose panel commands the components call. */
   const [layer, connect] = presented();
 
-  return { enabled, setEnabled, roster, mission, publish, layer, connect };
+  /** The roster entry of a mission, by id; null when it is not listed. */
+  function missionEntry(id) {
+    return (
+      roster.value?.entries?.find((item) => item.id === String(id)) ?? null
+    );
+  }
+
+  /** Whether a mission can open now: it is in the roster and the layer can select it. */
+  function canSelectMission(id) {
+    return Boolean(missionEntry(id) && layer.value?.selectMissionAt);
+  }
+
+  /**
+   * Select a listed mission, by id.
+   * @returns {boolean} Whether it was listed and the layer could select it.
+   */
+  function selectMissionById(id, options) {
+    if (!canSelectMission(id)) return false;
+    layer.value.selectMissionAt(missionEntry(id).index, options);
+    return true;
+  }
+
+  return {
+    enabled,
+    setEnabled,
+    roster,
+    mission,
+    publish,
+    layer,
+    connect,
+    missionEntry,
+    canSelectMission,
+    selectMissionById,
+  };
 });

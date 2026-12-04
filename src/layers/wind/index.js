@@ -351,6 +351,7 @@ export function createWindLayer({
           validTime: manifest?.cycle?.validIso,
           issuedTime: manifest?.cycle?.runIso,
           detail: forecastDetail(valid),
+          lines: historyStatus ? [{ id: 'history', text: historyStatus }] : [],
           status: loading
             ? t('Loading forecast')
             : preparing

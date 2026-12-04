@@ -3382,6 +3382,23 @@ test('a voice source set is shared exactly', () => {
   assert.equal(imageryOptions('1.d.30').detail, '30m');
 });
 
+test('a share opened while Space Missions holds Satellites on leaves Satellites on', async () => {
+  const manager = managerWithout([]);
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+  });
+  const incoming = createDefaultLayerState();
+  incoming.enabledLayerIds = ['rocket-launches'];
+  await coordinator.start({ shareLayerState: incoming });
+  await manager.setEnabled('satellites', true, { origin: 'system' });
+  assert.equal(manager.isEnabled('satellites'), true);
+
+  await coordinator.applyShareLayerState({ shareLayerState: incoming });
+  assert.equal(manager.isEnabled('rocket-launches'), true);
+  assert.equal(manager.isEnabled('satellites'), true);
+  coordinator.destroy();
+});
+
 test('SMART_LAYER_ORIGIN is non-explicit: smart changes stay out of storage and durable state, while pinning persists', async () => {
   assert.equal(SMART_LAYER_ORIGIN, 'smart');
   assert.equal(isExplicitLayerStateOrigin(SMART_LAYER_ORIGIN), false);
