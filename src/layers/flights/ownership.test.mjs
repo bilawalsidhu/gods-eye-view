@@ -360,6 +360,85 @@ test('a military aircraft or a converted TR-3B is never looked up for a photo', 
   flightState.lifetime.abort();
 });
 
+test('an aircraft’s photo is asked once when its card opens; its status reads pending, found or missing', async () => {
+  const SRC = 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg';
+  const LINK = 'https://www.planespotters.net/photo/1745410/x?utm_source=api';
+  const queries = [];
+  const layer = createCivilFlightLayer({
+    source: {
+      getSnapshot() {},
+      async getEnrichment(query) {
+        queries.push(query);
+        return query.id === 'a0f1bb'
+          ? {
+              found: true,
+              thumbnail: { src: SRC, width: 420, height: 280 },
+              photographer: 'Jan Seler',
+              link: LINK,
+            }
+          : { photos: [] };
+      },
+    },
+    services: { ...services(), ...enrichServices({ military: ['ae1234'] }) },
+  });
+  assert.equal(layer.getAircraftPhotoStatus('a0f1bb'), null, 'not asked');
+  layer.requestPhoto('A0F1BB');
+  assert.equal(layer.getAircraftPhotoStatus('a0f1bb'), 'pending');
+  assert.equal(layer.getAircraftPhoto('a0f1bb'), null);
+  await new Promise((done) => setTimeout(done, 250));
+  layer.requestPhoto('abc123');
+  layer.requestPhoto('ae1234');
+  await new Promise((done) => setTimeout(done, 250));
+  // Selected again: answered already, never asked again.
+  layer.requestPhoto('a0f1bb');
+  layer.requestPhoto('abc123');
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(queries, [
+    { kind: 'photo', id: 'a0f1bb' },
+    { kind: 'photo', id: 'abc123' },
+  ]);
+  assert.equal(layer.getAircraftPhotoStatus('a0f1bb'), 'found');
+  assert.deepEqual(layer.getAircraftPhoto('A0F1BB'), {
+    src: SRC,
+    width: 420,
+    height: 280,
+    photographer: 'Jan Seler',
+    link: LINK,
+  });
+  assert.equal(layer.getAircraftPhotoStatus('abc123'), 'missing');
+  assert.equal(layer.getAircraftPhoto('abc123'), null);
+  // A military aircraft is never looked up, so it has no photo view.
+  assert.equal(layer.getAircraftPhotoStatus('ae1234'), null);
+});
+
+test('a failed photo lookup reads missing, and a lookup the layer dropped is not left pending', async () => {
+  let answer = () => new Promise(() => {});
+  const flightState = createFlightState({
+    services: services(),
+    source: { getEnrichment: (query) => answer(query) },
+  });
+  const enrichment = createEnrichment({
+    flightState,
+    services: enrichServices(),
+    parts: {},
+  });
+  enrichment._requestPhotoEnrichment('a0f1bb');
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'pending');
+  // The layer stops: its queue forgets the lookup.
+  flightState.lifetime.abort();
+  flightState.lifetime = new AbortController();
+  flightState._enrich.reset();
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'missing');
+  answer = async () => {
+    throw new Error('outage');
+  };
+  enrichment._requestPhotoEnrichment('a0f1bb');
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'pending');
+  await new Promise((done) => setImmediate(done));
+  assert.equal(enrichment._aircraftPhotoStatus('a0f1bb'), 'missing');
+  flightState.lifetime.abort();
+});
+
 test('a photo answer in the upstream shape or a server’s cached shape lands checked', async () => {
   const SRC = 'https://t.plnspttrs.net/33043/1745410_822dfe330c_280.jpg';
   const LINK = 'https://www.planespotters.net/photo/1745410/x?utm_source=api';

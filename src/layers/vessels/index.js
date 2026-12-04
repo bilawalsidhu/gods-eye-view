@@ -93,9 +93,15 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
   );
   layer.source = source?.label || 'Vessels';
   Object.assign(layer, {
-    /** The vessel's Open Vessel Photos photo, once its lookup answered. */
+    /** The vessel's Wikimedia Commons photo, once its lookup found one. */
     getVesselPhoto: (id) =>
       parts.photos.vesselPhoto(vesselState.state.records.byId.get(id)),
+    /**
+     * Where the vessel's photo lookup stands: 'pending', 'found' or
+     * 'missing'; null when it was not asked for or the source has no photos.
+     */
+    getVesselPhotoStatus: (id) =>
+      parts.photos.vesselPhotoStatus(vesselState.state.records.byId.get(id)),
   });
   Object.defineProperty(layer, 'testing', { value: parts.testing });
   return layer;
