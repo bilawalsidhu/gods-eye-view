@@ -103,6 +103,27 @@ test('getValueAt reads the binned cell under a point', async () => {
   layer.destroy();
 });
 
+test('a point no sample covers reads the nearest sampled area within reach, said so', async () => {
+  const layer = layerWith([
+    row('n1', 50.0, 30.0, true),
+    row('n2', 50.001, 30.001, true),
+    row('n3', 50.002, 30.002, true),
+  ]);
+  layer.enable();
+  assert.equal(await layer.update(), true);
+  // About 1° of latitude (111 km) north: outside the cell, inside reach.
+  const near = layer.getValueAt(51.0, 30.0);
+  assert.equal(near.value, 'Low-accuracy score > 10%');
+  assert.equal(near.nearest, true);
+  assert.match(near.detail, /^Nearest sample · 1\d\d km away$/);
+  assert.equal(near.level, 'high');
+  // The cell itself reads as itself, not as a nearest sample.
+  assert.equal(layer.getValueAt(50.0005, 30.0005).nearest, undefined);
+  // Past reach (about 10° away), still nothing.
+  assert.equal(layer.getValueAt(60.0, 30.0), null);
+  layer.destroy();
+});
+
 test('getValueAt reads the same populated cell on either side of the dateline', async (t) => {
   const layer = layerWith([
     row('a1', 0, 179.999, false),
@@ -212,4 +233,36 @@ test('an all-good sample lists no areas and no "least accurate" heading', async 
   assert.equal(summary.headline, '1 area');
   assert.deepEqual(summary.items, []);
   assert.equal(summary.itemsLabel, undefined);
+});
+
+test('a least accurate area row carries the record of its own card, which its layer finds again while sampled', async (t) => {
+  const layer = layerWith([
+    row('b1', 10.0, 10.0, true),
+    row('b2', 10.001, 10.001, true),
+    row('b3', 10.002, 10.002, true),
+  ]);
+  t.after(() => layer.destroy());
+  layer.enable();
+  assert.equal(await layer.update(), true);
+  const [item] = layer.getContextSummary({
+    population: layer.getContextPopulation(),
+  }).items;
+  const [cell] = layer.getContextPopulation();
+  assert.deepEqual(item.record, {
+    id: cell.id,
+    lat: cell.lat,
+    lon: cell.lon,
+    lowAccuracyPct: 66.7,
+    scoreBand: 'high',
+    sampledAircraft: 3,
+    lowAccuracyAircraft: 3,
+    h3Cell: cell.id,
+    sampleWindowMin: 30,
+    observedAtMs: 9_500,
+    source: 'adsb.lol',
+  });
+  assert.deepEqual(layer.getContextRecord(cell.id), item.record);
+  assert.equal(layer.getContextRecord('8400000ffffffff'), null);
+  layer.disable();
+  assert.equal(layer.getContextRecord(cell.id), null, 'off');
 });

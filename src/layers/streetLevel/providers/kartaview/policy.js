@@ -17,6 +17,9 @@ export const KARTAVIEW_API_HOST = 'https://api.kartaview.org';
 /** KartaView's image proxy: resizes a photo given its base64url address. */
 const KARTAVIEW_CDN_HOST = 'https://cdn.kartaview.org';
 
+/** A city probe looks this far (m) from the city centre: the photo API's largest search radius (it answers 400 above it, and ignores zoomLevel). */
+export const CITY_PROBE_RADIUS_M = 500;
+
 /** Stable id prefixes for picked primitives; every one starts with `kv:`. */
 export const PICK_PREFIX = Object.freeze({
   root: 'kv:',

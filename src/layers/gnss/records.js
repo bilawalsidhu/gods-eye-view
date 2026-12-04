@@ -269,13 +269,19 @@ export function pruneGnssObservations(
  * high cells are navigation-integrity anomalies.
  */
 export function gnssIntegrityLevel(total, degraded) {
-  const percent = total > 0 ? (100 * Math.max(0, degraded - 1)) / total : 0;
+  const raw = total > 0 ? (100 * Math.max(0, degraded - 1)) / total : 0;
+  // Classify the unrounded score. Show a hundredth when a tenth would cross a band edge.
   const level =
-    percent > GNSS_HIGH_PERCENT
+    raw > GNSS_HIGH_PERCENT
       ? 'high'
-      : percent >= GNSS_MEDIUM_PERCENT
+      : raw >= GNSS_MEDIUM_PERCENT
         ? 'medium'
         : 'low';
+  let percent = Math.round(raw * 10) / 10;
+  if (level === 'low' && percent >= GNSS_MEDIUM_PERCENT)
+    percent = Math.floor(raw * 100) / 100;
+  if (level === 'high' && percent <= GNSS_HIGH_PERCENT)
+    percent = Math.ceil(raw * 100) / 100;
   const anomaly = level !== 'low';
   return {
     percent,
@@ -324,7 +330,7 @@ export function binGnssCells(store) {
       aircraft,
       degraded,
       observedAt,
-      percentDegraded: Math.round(percent * 10) / 10,
+      percentDegraded: percent,
       level,
       state,
       interpretation,
@@ -338,6 +344,34 @@ export function binGnssCells(store) {
     cells.push(cell);
   }
   return cells.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * A sampled cell as the record its card is built from: the score and band
+ * its legend names, the aircraft it rests on, the window they were sampled
+ * over and when it was last sampled. It is a sample of the aircraft that
+ * reported, not a measurement of the area.
+ *
+ * @param {ReturnType<typeof binGnssCells>[number]} cell
+ * @param {{windowMs?: number, source?: string}} [options]
+ */
+export function gnssAreaRecord(
+  cell,
+  { windowMs = GNSS_WINDOW_MS, source = 'adsb.lol' } = {},
+) {
+  return {
+    id: cell.id,
+    lat: cell.lat,
+    lon: cell.lon,
+    lowAccuracyPct: cell.percentDegraded,
+    scoreBand: cell.level,
+    sampledAircraft: cell.aircraft,
+    lowAccuracyAircraft: cell.degraded,
+    h3Cell: cell.id,
+    sampleWindowMin: windowMs / 60_000,
+    observedAtMs: cell.observedAt,
+    source,
+  };
 }
 
 /** Legend colors: gpsjam's green / amber / red convention. */

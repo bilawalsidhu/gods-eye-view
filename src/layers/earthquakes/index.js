@@ -25,6 +25,9 @@ import {
   earthquakeZoomLabel,
   earthquakeDiscRadiusM,
   describeEarthquake,
+  earthquakeSeverityName,
+  earthquakeDepthBandName,
+  earthquakeEventLink,
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { msg } from '../../i18n/marker.js';
@@ -50,8 +53,34 @@ const EQ_HEIGHT_OPTS = Object.freeze({});
 const EQ_HEIGHT_TERRAIN_OPTS = Object.freeze({ against: 'terrain' });
 const EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M = 1_000_000;
 const EQ_HEIGHT_RETRY_MS = 5_000;
+/** The pose fields the view's bounds follow from. */
+const VIEW_POSE_KEYS = [
+  'lon',
+  'lat',
+  'height',
+  'heading',
+  'pitch',
+  'roll',
+  'fovy',
+  'aspectRatio',
+];
 const _heightQueryPoint = { lon: 0, lat: 0 };
 let instances = 0;
+
+/**
+ * Whether `lon`, `lat` (degrees) lie in `rect`, one that crosses the
+ * antimeridian (`west > east`) included.
+ * @param {{west: number, south: number, east: number, north: number}|null} rect
+ * @param {number} lon
+ * @param {number} lat
+ * @returns {boolean}
+ */
+function inGeoRect(rect, lon, lat) {
+  if (!rect || !(lat >= rect.south && lat <= rect.north)) return false;
+  return rect.west <= rect.east
+    ? lon >= rect.west && lon <= rect.east
+    : lon >= rect.west || lon <= rect.east;
+}
 
 /**
  * Own one earthquake display and its refresh lifecycle.
@@ -114,6 +143,10 @@ export function createEarthquakesLayer({
   // What the discs were drawn from, so analyst reads come from the layer, not the
   // drawing, and the timeline reads its marks ({ mag, time, place, usgsId }).
   let _events = [];
+  /** The view's bounds height reads were last checked against, and the
+   *  camera pose they were asked at. */
+  let _viewRect = null;
+  let _viewRectPose = null;
   let _eventsByMag = [];
   const _detectResult = [];
   const _detectPool = [];
@@ -197,7 +230,25 @@ export function createEarthquakesLayer({
 
   /** The analyst record of an event, keyed by its stable id. */
   function contextRecord(event) {
-    return mapAnalystRecord({ ...event, usgsId: event.stableId });
+    const record = mapAnalystRecord({ ...event, usgsId: event.stableId });
+    // The card's lead: the class words (English keys the card translates),
+    // the depth band's colour and the USGS page.
+    Object.defineProperty(record, 'presentation', {
+      enumerable: false,
+      value: {
+        severity: Number.isFinite(record.magnitude)
+          ? earthquakeSeverityName(record.magnitude)
+          : '',
+        depthBand: Number.isFinite(record.depthKm)
+          ? earthquakeDepthBandName(record.depthKm)
+          : '',
+        depthColor: Number.isFinite(record.depthKm)
+          ? depthAccent(record.depthKm)
+          : '',
+        link: earthquakeEventLink(event.usgsId ?? event.stableId),
+      },
+    });
+    return record;
   }
 
   /** The drawn event a click's draw hit is on: an item of this layer's set. */
@@ -634,6 +685,9 @@ export function createEarthquakesLayer({
       return event ? contextRecord(event) : null;
     },
 
+    /** Its analyst records are every quake the feed holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     /**
      * Snapshot the layer's in-memory earthquake records as plain JSON-safe
      * objects for the analyst query engine. On-demand only (called at most
@@ -663,12 +717,34 @@ export function createEarthquakesLayer({
         : _eventsByMag.length;
       const limit = Math.min(_eventsByMag.length, maxCount);
       const now = Date.now();
-      const camHeight = _viewer
-        ? (findCamera(_viewer)?.pose?.()?.height ?? null)
-        : null;
+      const camera = _viewer ? findCamera(_viewer) : null;
+      const pose = camera?.pose?.() ?? null;
+      const camHeight = pose?.height ?? null;
       const allowHeightSample = !(
         Number.isFinite(camHeight) && camHeight > EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M
       );
+      // Heights are read only under quakes in view: a read elsewhere draws
+      // tiles the view does not show, on every frame it misses. The view's
+      // bounds are asked when a quake needs a height, and again only once
+      // the camera has moved.
+      let inView;
+      const viewNow = () => {
+        let moved = !_viewRectPose || !pose;
+        if (!moved)
+          for (const key of VIEW_POSE_KEYS)
+            if (_viewRectPose[key] !== pose[key]) {
+              moved = true;
+              break;
+            }
+        if (moved) {
+          _viewRect = camera?.viewRectangle?.() ?? null;
+          if (pose) {
+            _viewRectPose ??= {};
+            for (const key of VIEW_POSE_KEYS) _viewRectPose[key] = pose[key];
+          } else _viewRectPose = null;
+        }
+        return _viewRect;
+      };
       const heights =
         !groundHeight && allowHeightSample && _viewer
           ? heightsOf(_viewer)
@@ -695,7 +771,12 @@ export function createEarthquakesLayer({
         if (
           event._detHeight === null &&
           heightSamplesLeft > 0 &&
-          !(event._detHeightRetryAt > now)
+          !(event._detHeightRetryAt > now) &&
+          inGeoRect(
+            inView === undefined ? (inView = viewNow()) : inView,
+            event.lon,
+            event.lat,
+          )
         ) {
           heightSamplesLeft--;
           let h = null;

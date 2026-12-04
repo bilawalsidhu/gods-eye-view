@@ -258,6 +258,7 @@ export class StyleManager extends ShellFacade {
       pinia,
       pickWorld: services.pickWorldFromScreen,
       manualCameraInputCount: services.manualCameraInputCount,
+      navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
       spotWeather: services.fetchSpotWeather,
       inspector: {
@@ -269,6 +270,7 @@ export class StyleManager extends ShellFacade {
         }),
       },
       revealContext: () => this._revealContextInspector(),
+      contextSelectionCover: () => this.contextSelectionCover(),
       exitContextSelectionView: (cover) => this.exitContextSelectionView(cover),
       supersedeDeferredNavigation: () => this.supersedeDeferredNavigation(),
       creditAirports,

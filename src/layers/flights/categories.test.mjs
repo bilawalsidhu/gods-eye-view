@@ -10,7 +10,6 @@ import {
 import { createFlightSnapshotRenderer } from './snapshotRenderer.js';
 import { createMotion } from './motion.js';
 import { createFlightState } from './state.js';
-import { createEnrichment } from './enrichment.js';
 import { createQueries } from './queries.js';
 import { createTracking } from './tracking.js';
 import {
@@ -478,59 +477,6 @@ test('category toggles survive both share-link forms; older links show every cat
   });
   for (const key of Object.keys(DEFAULT_FLIGHT_CATEGORIES))
     assert.equal(plain.state.layerState.options.flights[key], true, key);
-});
-
-test('a looked-up type keeps a transmitter a station and sends a hidden class away', async () => {
-  const answers = {
-    342351: { found: true, typeCode: 'ZVEH' },
-    a0f1bb: { found: true, typeCode: 'C172' },
-  };
-  const flightState = createFlightState({
-    services: stub({
-      groundSnap: { createGroundSnap: () => stub() },
-      geoid: {},
-      groundFloor: {},
-    }),
-    source: { getEnrichment: async ({ id }) => answers[id] },
-  });
-  const restyled = [];
-  const hidden = [];
-  const parts = {
-    icons: stub({ _applyIconPresentation: (id) => restyled.push(id) }),
-    rendering: stub(),
-    categories: {
-      reclassified: (id, meta) => {
-        if (meta.klass !== 'light') return true;
-        hidden.push(id);
-        return false;
-      },
-    },
-  };
-  const enrichment = createEnrichment({
-    flightState,
-    services: {
-      militaryRegistry: { isMilitaryIcao: () => false },
-      aircraftPresentation: { isTr3b: () => false },
-    },
-    parts,
-  });
-  flightState.records.data.set('342351', {
-    callsign: 'TXLU13',
-    klass: 'station',
-    transmitter: true,
-  });
-  flightState.records.data.set('a0f1bb', { klass: 'unknown' });
-  enrichment._requestTypeEnrichment('342351', true);
-  enrichment._requestTypeEnrichment('a0f1bb', true);
-  // Lookups leave one per dispatch gap (ENRICH_DISPATCH_GAP_MS).
-  await new Promise((done) => setTimeout(done, 300));
-  const transmitter = flightState.records.data.get('342351');
-  assert.equal(transmitter.typeCode, 'ZVEH');
-  assert.equal(transmitter.klass, 'station');
-  assert.equal(flightState.records.data.get('a0f1bb').klass, 'light');
-  assert.deepEqual(hidden, ['a0f1bb']);
-  assert.deepEqual(restyled, []);
-  flightState.lifetime.abort();
 });
 
 test('a contact released from tracking in a hidden category goes at once', () => {

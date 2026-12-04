@@ -32,6 +32,7 @@ export function createVesselSnapshotRenderer({
   tracking,
   selection,
   cards,
+  photos,
   followsClock,
 }) {
   /**
@@ -78,6 +79,7 @@ export function createVesselSnapshotRenderer({
           if (record.id === state.trailId)
             tracking.appendSelectedVesselTrailFix(record);
           if (selected) {
+            photos?.requestVesselPhoto(record);
             cards.updateSelectedVesselHud(record);
             selection.registerSelectedContext(record);
           }
