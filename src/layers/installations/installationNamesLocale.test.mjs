@@ -5,6 +5,7 @@ import { readEntityRecord } from '../../data/entityRecords.js';
 import { setLocale } from '../../i18n/index.js';
 import { baladSite } from '../../testSupport/baladInstallation.mjs';
 import { installationsLayerHarness } from '../../testSupport/installationsLayerHarness.mjs';
+import { createControls } from './controls.js';
 
 test("the selected site's map label names it in the UI language and follows a switch", (t) => {
   setLocale('en');
@@ -53,4 +54,25 @@ test('a language switch relabels only while the layer is attached, once per swit
   setLocale('de');
   assert.equal(h.published(), count + 1, 'one relabel per switch');
   assert.equal(h.labels[0]?.title, 'Balad Air Base');
+});
+
+test('a detection callout names an unselected site as its map label does', (t) => {
+  t.after(() => setLocale('en'));
+  const record = baladSite({ lat: 0, lon: 0 });
+  const { methods } = createControls({
+    state: {
+      enabled: true,
+      records: [record],
+      recordById: new Map([[record.id, record]]),
+    },
+    services: {},
+    parts: {
+      namedMarkers: {
+        visit: (visitor) => visitor(record.id, { position: {}, show: true }),
+      },
+    },
+    source: {},
+  });
+  setLocale('ru');
+  assert.equal(methods.getDetectableObjects()[0]?.id, 'Авиабаза Балад');
 });

@@ -3,7 +3,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
-import { recordMatches, recordTitle, searchEntities } from './entityContext.js';
+import {
+  describeEntity,
+  recordMatches,
+  recordRow,
+  recordTitle,
+  searchEntities,
+} from './entityContext.js';
+import { installationTitle } from '../layers/installations/classLabel.js';
+import { sayWords } from '../ui/stores/entityCard.js';
 import { setLocale } from '../i18n/index.js';
 import { createControls } from '../layers/installations/controls.js';
 
@@ -65,4 +73,33 @@ test('omnibar and Context filter find a site by its shown, English and original 
   }
   // An unrelated name still misses.
   assert.deepEqual(searchEntities(dm, 'Ramstein'), []);
+});
+
+test('a site named only in Russian keeps that name over its class title', (t) => {
+  t.after(() => setLocale('en'));
+  const [record] = normalizeMilitaryInstallations({
+    elements: [
+      {
+        type: 'node',
+        id: 2,
+        lat: 1,
+        lon: 1,
+        tags: { military: 'range', 'name:ru': 'Полигон Капустин Яр' },
+      },
+    ],
+  }).records;
+  assert.equal(record.name, 'Firing range');
+  setLocale('ru');
+  const row = recordRow('military-installations', record);
+  assert.equal(row.title, 'Полигон Капустин Яр');
+  assert.equal(row.titleWords, null);
+  const card = describeEntity(null, row.identity);
+  assert.equal(card.title, 'Полигон Капустин Яр');
+  assert.equal(card.titleWords, null);
+  // Other languages still show the translated placeholder.
+  setLocale('de');
+  assert.equal(
+    sayWords(recordRow('military-installations', record).titleWords, ''),
+    installationTitle('Firing range'),
+  );
 });

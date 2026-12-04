@@ -270,6 +270,8 @@ export function createIngestion({
           layerState.seen.set(key, {
             id: record.id,
             name: record.name,
+            originalName: record.originalName,
+            localNames: record.localNames,
             class: record.class,
             kind: record.kind,
             latitude: record.latitude,

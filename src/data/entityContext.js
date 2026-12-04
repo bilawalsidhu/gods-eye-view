@@ -19,7 +19,7 @@ import {
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
 import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
-import { formatNumber, t } from '../i18n/index.js';
+import { formatNumber, getLocale, t } from '../i18n/index.js';
 import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
@@ -30,7 +30,10 @@ import {
 import { vesselCategory } from './vesselTypes.js';
 import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
 import { fireDetectionKey } from './firmsLabels.js';
-import { UNNAMED_PLACE_NAMES } from './installationNames.js';
+import {
+  UNNAMED_PLACE_NAMES,
+  installationShownName,
+} from './installationNames.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
@@ -502,9 +505,11 @@ const IDENTITY_NUMBER_FIELDS = ['mmsi', 'icao24', 'noradId'];
 
 /** An unnamed item or bare numeric ID uses its translated kind. A numeric fleet label is a name. */
 function kindTitle(layerId, record, own) {
-  // A site with names by language is titled in the UI language; its unnamed
-  // placeholder is still read from the data name.
-  const unnamed = record?.localNames ? text(record.name) : own;
+  // A site with names by language is titled in the UI language; it keeps its
+  // English placeholder only when that is the name it is shown under.
+  const unnamed = record?.localNames
+    ? text(installationShownName(record, getLocale()))
+    : own;
   if (
     layerId === 'military-installations' &&
     UNNAMED_PLACE_NAMES.includes(unnamed)

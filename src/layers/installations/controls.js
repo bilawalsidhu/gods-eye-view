@@ -1,5 +1,8 @@
 import { installationFeedback } from '../../data/installationFeedback.js';
-import { installationClassLabel, installationTitle } from './classLabel.js';
+import {
+  installationClassLabel,
+  installationDisplayName,
+} from './classLabel.js';
 import { upperFirst } from '../../data/sentenceCase.js';
 import {
   LAYER_ID,
@@ -353,7 +356,7 @@ export function createControls({
         if (!point?.position || point.show === false) return;
         const record = layerState.recordById.get(recordId);
         const shortName = record
-          ? installationTitle(record.name)
+          ? installationDisplayName(record)
           : String(recordId);
         const metric = record?.class
           ? installationClassLabel(record.class)
