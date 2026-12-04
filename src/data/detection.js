@@ -2737,35 +2737,55 @@ function _appendGroupedBracket(color, alpha, x, y, hw, hh, shape, orbital) {
   );
 }
 
-function clipHudText(ctx, frame) {
-  // The host caches HUD text and chrome bounds until layout changes. Intersect
-  // each inverse clip separately so overlapping HUD regions never reopen a hole.
-  // HUD text uses the padded box; frosted/solid chrome uses its painted surface
-  // box (inset from the 6 px occluder padding) so brackets and badges never
-  // bleed through translucent chrome while adjacent callouts stay intact.
+/**
+ * Call `each` with every region of the HUD and chrome the detection lanes keep
+ * clear of. The host caches HUD text and chrome bounds until layout changes.
+ * HUD text uses the padded box; frosted/solid chrome uses its painted surface
+ * box (inset from the 6 px occluder padding) so brackets and badges never
+ * bleed through translucent chrome while adjacent callouts stay intact.
+ */
+function forEachHudRegion(frame, each) {
   const rects = frame.uiRects;
   const fw = frame.width;
   const fh = frame.height;
   for (let i = 0; i < rects.length; i++) {
     const rect = rects[i];
     if (rect.hudText) {
-      ctx.beginPath();
-      ctx.rect(0, 0, fw, fh);
-      ctx.rect(rect.x, rect.y, rect.w, rect.h);
-      ctx.clip('evenodd');
-    } else {
-      const x0 = rect.x <= 0 ? 0 : rect.x + 6;
-      const y0 = rect.y <= 0 ? 0 : rect.y + 6;
-      const x1 = rect.x + rect.w >= fw ? fw : rect.x + rect.w - 6;
-      const y1 = rect.y + rect.h >= fh ? fh : rect.y + rect.h - 6;
-      if (x1 > x0 && y1 > y0) {
-        ctx.beginPath();
-        ctx.rect(0, 0, fw, fh);
-        ctx.rect(x0, y0, x1 - x0, y1 - y0);
-        ctx.clip('evenodd');
-      }
+      each(rect.x, rect.y, rect.w, rect.h);
+      continue;
     }
+    const x0 = rect.x <= 0 ? 0 : rect.x + 6;
+    const y0 = rect.y <= 0 ? 0 : rect.y + 6;
+    const x1 = rect.x + rect.w >= fw ? fw : rect.x + rect.w - 6;
+    const y1 = rect.y + rect.h >= fh ? fh : rect.y + rect.h - 6;
+    if (x1 > x0 && y1 > y0) each(x0, y0, x1 - x0, y1 - y0);
   }
+}
+
+/**
+ * Keep what is drawn next off the HUD, on a canvas that already holds other
+ * marks (the sensor surface's scan lines). One full-canvas clip per region is
+ * slow to draw through, so a canvas holding only detection marks erases the
+ * regions afterwards instead (`eraseHudRegions`).
+ */
+function clipHudText(ctx, frame) {
+  // Intersect each inverse clip separately so overlapping HUD regions never
+  // reopen a hole.
+  forEachHudRegion(frame, (x, y, w, h) => {
+    ctx.beginPath();
+    ctx.rect(0, 0, frame.width, frame.height);
+    ctx.rect(x, y, w, h);
+    ctx.clip('evenodd');
+  });
+}
+
+/** Erase what this lane painted over the HUD, one fill per region. */
+function eraseHudRegions(ctx, frame) {
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000';
+  forEachHudRegion(frame, (x, y, w, h) => ctx.fillRect(x, y, w, h));
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 /**
@@ -2784,8 +2804,6 @@ function _paintCalloutLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
   const ctx = frame.ctx;
   if (!ctx) return;
-
-  clipHudText(ctx, frame);
 
   // Sort active callout rows back-to-front by altitude stratum (zero-alloc
   // insertion sort over bounded `_calloutCount <= 140`).
@@ -2900,7 +2918,9 @@ function _paintCalloutLane(frame) {
     calloutPaintAlpha(row, cardAlpha);
     if (row.paintAlpha > 0.001) paintDetectionCallout(ctx, row, row.paintAlpha);
   }
-  ctx.globalAlpha = 1;
+  // This lane paints first on the shared canvas, cleared just before it, so
+  // only its own brackets and callouts lie under the HUD yet.
+  eraseHudRegions(ctx, frame);
 }
 
 /**

@@ -326,7 +326,8 @@ test('an action raised after its DOM event takes Cesium’s modifier', async () 
   doc.fire({ type: 'pointerdown', button: 0, pointerType: 'touch' });
   doc.fire({ type: 'pointermove', pointerType: 'mouse', ctrlKey: true });
   doc.fire({ type: 'pointerdown', button: 0, pointerType: 'touch' });
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  // The timer queued after the one that forgets the DOM event: it has run.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   // A touch held for a right click, raised on Cesium's timer.
   s.handler.fire(T.RIGHT_CLICK, { position: s.at(5, 6) }, SHIFT);
   assert.deepEqual(heard, [

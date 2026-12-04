@@ -11,6 +11,7 @@ import {
   openingWanted,
   playOpeningIntro,
 } from './openingIntro.js';
+import { bindRenderer } from '../render/rendererOf.js';
 import { APPROACH } from '../globeFlight.js';
 
 const LENS = { fovy: Math.PI / 4, viewportHeight: 800 };
@@ -148,6 +149,7 @@ function stage({
   height = 800,
   fovy = Math.PI / 4,
   planet = null,
+  ground,
 } = {}) {
   const window = new Window({ width, height });
   const doc = window.document;
@@ -183,10 +185,27 @@ function stage({
   };
   window.matchMedia = () => ({ matches: false });
   const views = [];
+  const preloads = [];
+  const preloadOptions = [];
+  const viewer = {};
+  const heightAsks = [];
+  if (ground !== undefined)
+    bindRenderer(viewer, {
+      query: {
+        sampleHeightNow: (at, options) => {
+          heightAsks.push({ lon: at.lon, lat: at.lat, ...options });
+          return ground;
+        },
+      },
+    });
   const commandListeners = new Set();
   let current = { ...target, fovy };
   const camera = {
     pose: () => ({ ...current }),
+    preloadView: (view, options) => {
+      preloads.push(view);
+      preloadOptions.push(options);
+    },
     rawMove(pose) {
       current = { ...pose, fovy };
     },
@@ -204,13 +223,16 @@ function stage({
     window,
     screen,
     views,
+    preloads,
+    preloadOptions,
+    heightAsks,
     camera,
     commandListeners,
     doc,
     current: () => current,
     play: () =>
       playOpeningIntro({
-        viewer: {},
+        viewer,
         loadingScreen: screen,
         win: window,
         camera,
@@ -257,6 +279,57 @@ test('the opening runs to the start view, then hides the cover', async () => {
   assert.equal(last.orientation.pitch, TARGET.pitch);
   assert.equal(openingPlaying(), false);
   assert.equal(s.commandListeners.size, 0);
+});
+
+test('the start view loads while the globe turns there, until the opening ends', async () => {
+  for (const end of ['land', 'skip', 'stop']) {
+    const s = stage();
+    const opening = s.play();
+    assert.deepEqual(s.preloads, [
+      {
+        destination: {
+          lon: TARGET.lon,
+          lat: TARGET.lat,
+          height: TARGET.height,
+        },
+        orientation: {
+          heading: TARGET.heading,
+          pitch: TARGET.pitch,
+          roll: TARGET.roll ?? 0,
+        },
+      },
+    ]);
+    s.advance(2000);
+    assert.equal(s.preloads.length, 1, end);
+    if (end === 'land') s.advanceTo(30000);
+    else if (end === 'skip')
+      s.window.dispatchEvent(new s.window.Event('keydown'));
+    else s.otherMove();
+    await opening.done;
+    assert.deepEqual(s.preloads.slice(1), [null], end);
+  }
+});
+
+test("the start view's ground height goes with its pre-load", async () => {
+  const target = {
+    lon: -68.15,
+    lat: -16.5,
+    height: 4500,
+    heading: 0,
+    pitch: -Math.PI / 6,
+  };
+  for (const ground of [3640, 5000]) {
+    const s = stage({ target, ground });
+    const opening = s.play();
+    opening.cancel();
+    await opening.done;
+    assert.deepEqual(s.heightAsks, [
+      { lon: target.lon, lat: target.lat, against: 'terrain' },
+    ]);
+    assert.deepEqual(s.preloadOptions[0], {
+      groundHeightM: ground === 3640 ? 3640 : undefined,
+    });
+  }
 });
 
 test("the person's input skips to the start view", async () => {

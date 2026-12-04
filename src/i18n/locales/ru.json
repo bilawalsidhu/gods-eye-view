@@ -2371,6 +2371,8 @@
   "Photo · {licence}": "Фото · {licence}",
   "Photo: {photographer} · {licence}": "Фото: {photographer} · {licence}",
   "Photos": "Фото",
+  "Looking for a photo…": "Ищем фото…",
+  "No photo available": "Фото нет",
   "Pick Line to measure a distance or Area for its size, then click points on the map; double-click or Enter finishes": "Выберите «Линия», чтобы измерить расстояние, или «Зона» — площадь, и щёлкайте точки на карте; двойной щелчок или Enter завершает",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "Выберите стиль: Обычный, CRT, NVG, FLIR, Аниме или Нуар (клавиши 1–6)",
   "Pick a shape, then click the map.": "Выберите фигуру и щёлкните по карте.",
