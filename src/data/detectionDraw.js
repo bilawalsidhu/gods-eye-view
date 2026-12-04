@@ -8,6 +8,7 @@
  * and supplies the actual drawing surface.
  */
 import { formatNumber, t } from '../i18n/index.js';
+import { snapToHalfPixel } from '../overlays/pixelSnap.js';
 
 /** @constant {number} Metres-to-feet conversion factor. */
 const M_TO_FT = 3.28084;
@@ -298,8 +299,8 @@ export function paintTransitBracket(ctx, path, color, alpha = 1) {
 export function appendTransitBracket(sink, sx, sy, halfW, halfH) {
   appendCornerBracket(
     sink,
-    Math.floor(sx) + 0.5,
-    Math.floor(sy) + 0.5,
+    snapToHalfPixel(sx),
+    snapToHalfPixel(sy),
     Math.round(halfW),
     Math.round(halfH),
   );
@@ -309,8 +310,8 @@ export function appendTransitBracket(sink, sx, sy, halfW, halfH) {
 export function appendSnappedHalfBracket(sink, sx, sy, halfW, halfH) {
   appendHalfBracket(
     sink,
-    Math.floor(sx) + 0.5,
-    Math.floor(sy) + 0.5,
+    snapToHalfPixel(sx),
+    snapToHalfPixel(sy),
     Math.round(halfW),
     Math.round(halfH),
   );
