@@ -2587,6 +2587,7 @@
   "Recent imagery": "最近の衛星画像",
   "Recent imagery A and B divider": "最近の衛星画像AとBの境界線",
   "Recent imagery against the basemap divider": "最近の衛星画像とベースマップの境界線",
+  "Recent imagery · clear {resolution} on {date}": "最近の衛星画像 · {date}の雲の少ない{resolution}画像",
   "Recent speech": "最近の発話",
   "Reclassify as TR-3B": "TR-3Bに再分類",
   "Reclassify the followed aircraft as TR-3B": "追跡中の航空機をTR-3Bに再分類",

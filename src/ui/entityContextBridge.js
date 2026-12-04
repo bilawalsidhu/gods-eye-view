@@ -57,6 +57,9 @@ import {
 import { useVoiceStore } from './stores/voice.js';
 import { recordLoadedCounts } from './contextLists.js';
 import { createViewWeather } from './viewWeather.js';
+import { contextNeedle } from './contextSearch.js';
+import { createViewImagery } from './viewImagery.js';
+import { layerOfferable } from '../data/layerOfferable.js';
 
 // These layers select a marker independently of the shared selection.
 const CARD_HELD_SELECTIONS = new Set([
@@ -1106,6 +1109,7 @@ export function installEntityContext({
 
   const stopInspectorWatchers = [];
   let weather;
+  let imagery;
   if (inspector) {
     const missions = useSpaceMissionsStore(pinia);
     const shown = () => store.inspector.shown;
@@ -1210,6 +1214,47 @@ export function installEntityContext({
             current.at(-1) !== previous.at(-1)
           )
             weather.pulse();
+        },
+        { immediate: true, flush: 'post' },
+      ),
+    );
+    // Recent Imagery row: its on/off switch comes from the Inspector rows already published.
+    const imageryModule = () =>
+      manager()?.layers?.get('recent-imagery')?.module;
+    imagery = createViewImagery({
+      search: (box, options) => imageryModule().readClearDays(box, options),
+      rank: (answer, view) => imageryModule().clearDayIn(answer, view),
+      publish: store.publishViewImagery,
+    });
+    stopInspectorWatchers.push(
+      watch(
+        [
+          shown,
+          () => store.view,
+          () => store.scopeTier,
+          motionPending,
+          () => store.inspectorRows,
+          () => store.card,
+          () => contextNeedle.value,
+        ],
+        () => {
+          const row = store.inspectorRows.find(
+            ({ id }) => id === 'recent-imagery',
+          );
+          const windowDay = imageryModule()?.clearDayWindow?.() ?? null;
+          imagery.update({
+            shown:
+              store.readViewContextShown() &&
+              !store.card &&
+              !contextNeedle.value &&
+              layerOfferable(row) &&
+              windowDay !== null,
+            layerOn: Boolean(row?.enabled),
+            moving: motionPending.value,
+            view: hasCameraSnapshot ? store.view : null,
+            tier: store.scopeTier,
+            windowDay,
+          });
         },
         { immediate: true, flush: 'post' },
       ),
@@ -1620,10 +1665,12 @@ export function installEntityContext({
     setRadiusRing(null);
     for (const stop of stopInspectorWatchers) stop();
     weather?.stop();
+    imagery?.stop();
     inspector?.counts.stop();
     if (inspector) {
       store.publishInspectorRows([]);
       store.publishViewWeather(null);
+      store.publishViewImagery(null);
     }
     clearTimeout(firstRead);
     offTrackedActivation();
