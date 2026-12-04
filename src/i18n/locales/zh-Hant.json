@@ -2313,6 +2313,8 @@
   "Photo · {licence}": "照片 · {licence}",
   "Photo: {photographer} · {licence}": "照片：{photographer} · {licence}",
   "Photos": "照片",
+  "Looking for a photo…": "正在查找照片…",
+  "No photo available": "沒有可用的照片",
   "Pick Line to measure a distance or Area for its size, then click points on the map; double-click or Enter finishes": "選擇“線”測量距離，或選擇“面”測量面積，然後在地圖上點擊各點；雙擊或按 Enter 完成",
   "Pick a look: Normal, CRT, NVG, FLIR, Anime or Noir (keys 1–6)": "選擇一種樣式：常規、CRT、NVG、FLIR、動漫或黑色電影（按鍵 1–6）",
   "Pick a shape, then click the map.": "先選擇形狀，再在地圖上點擊。",
