@@ -14,7 +14,7 @@ const REFUSALS = [
   'That point cannot anchor a box', // layers/recentImagery/index.js
   ...[
     { west: 170, south: 10, east: -170, north: 20 }, // dateline, over the size cap
-    { west: 10, south: 80, east: 20, north: 89 },
+    { west: 10, south: 84, east: 20, north: 89 }, // polar, under the size cap
     { west: 10, south: 10, east: 10, north: 20 },
     { west: 10, south: 10, east: 200, north: 20 },
     { west: Number.NaN, south: 10, east: 20, north: 20 },
