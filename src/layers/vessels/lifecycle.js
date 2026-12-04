@@ -1,4 +1,5 @@
 import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
+import { subscribeSpotlight } from '../../data/spotlight.js';
 import { msg, t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { AIS_FIRST_CONNECT_GRACE_MS, AIS_HEALTHY_STATUSES } from './policy.js';
@@ -196,7 +197,13 @@ export function createLifecycle({ vesselState, services, parts: components }) {
       if (camera)
         state.feed.removeViewListener = camera.on('moveEnd', () => {
           components.ingestion.refreshIfMoved(activeViewer);
+          components.rendering.updateVisibility(true);
         });
+      if (!vesselState._spotlightUnsub) {
+        vesselState._spotlightUnsub = subscribeSpotlight(() => {
+          if (state.feed.enabled) components.rendering.updateVisibility(true);
+        });
+      }
       vesselState.timeline?.start();
       return components.ingestion.loadLivePositions(activeViewer);
     },
@@ -204,6 +211,13 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     disable() {
       vesselState.timeline?.stop();
       removeViewListener();
+      if (vesselState._spotlightUnsub) {
+        vesselState._spotlightUnsub();
+        vesselState._spotlightUnsub = null;
+      }
+      vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
+      vesselState._thinHigh = false;
       state.feed.enabled = false;
       components.rendering.forgetStationGround();
       invalidateAisSession();
@@ -227,6 +241,14 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     destroy(viewer) {
       vesselState.timeline?.stop();
       removeViewListener();
+      if (vesselState._spotlightUnsub) {
+        vesselState._spotlightUnsub();
+        vesselState._spotlightUnsub = null;
+      }
+      vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
+      vesselState._thinHigh = false;
+      vesselState._thinningHashes.clear();
       const activeViewer = viewer || state.viewer;
       invalidateAisSession();
       releaseContinuousRender('ais-vessels');

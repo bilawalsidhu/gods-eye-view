@@ -12,6 +12,19 @@ const base = {
   sequence: { selectedId: null, images: 0, loading: false },
 };
 
+test('city mode only when every lit line source is above its zoom ceiling', async () => {
+  const { coverageTooHigh } = await import('./uiState.js');
+  const high = { on: true, tooHigh: true, count: 0 };
+  assert.equal(coverageTooHigh([high, { on: false }]), true);
+  assert.equal(
+    coverageTooHigh([high, { on: true, count: 0, hint: 'no photos in view' }]),
+    false,
+  );
+  assert.equal(coverageTooHigh([{ ...high, loading: true }]), false);
+  assert.equal(coverageTooHigh([{ on: true, groundClick: true }]), false);
+  assert.equal(coverageTooHigh([]), false);
+});
+
 test('counts add up across active providers only', () => {
   const ui = composeUIState({
     ...base,
@@ -103,6 +116,7 @@ test('summarizeCoverage is what getStats reports, without building a snapshot', 
     {
       count: 10,
       loading: true,
+      loadedAt: null,
       hint: 'Look down',
       error: 'boom',
       label: null,

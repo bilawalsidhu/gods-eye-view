@@ -1,18 +1,16 @@
 import { EARTH_RADIUS_KM, greatCircleKm } from '../geoDistance.js';
+import { unitVector } from '../geo/vector.js';
 import {
   CONTEXT_AREA,
   CONTEXT_FEATURE,
   CONTEXT_LINES,
   footprintGroundDistance,
-  unitVector,
 } from '../data/contextGeometry.js';
 import { preparedContextArea, recordPosition } from '../data/entityContext.js';
 import { formatNumber, t } from '../i18n/index.js';
+import { nextBand } from '../data/viewBands.js';
 
 const RAD = Math.PI / 180;
-const GLOBE_KM = 5000;
-const CITY_KM = 50;
-const HYSTERESIS = 0.15;
 
 const longitude = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 const longitudeSpan = ({ west, east }) =>
@@ -28,19 +26,12 @@ export function inspectorScopeLabel(scope, radius, item) {
   if (scope === 'loaded') return t('Loaded', { context: 'Inspector scope' });
   if (scope === 'closest') return t('Closest to view');
   if (scope === 'none') return t('None in view');
-  if (scope === 'nearest') return t('In view · nearest 3');
+  if (scope === 'nearest') return t('In view · nearest first');
   if (scope === 'overhead')
     return t('Overhead within {n} km', { n: formatNumber(radius) });
   if (scope === 'nearby')
     return t('Within {n} km', { n: formatNumber(radius) });
   return scope === 'view' ? t('In view', { context: 'Inspector scope' }) : '';
-}
-
-function bandAbove(value, edge, previous) {
-  if (previous == null) return value >= edge;
-  return previous
-    ? value >= edge * (1 - HYSTERESIS)
-    : value >= edge * (1 + HYSTERESIS);
 }
 
 /** At a tilt, ground distance influences scale without turning a low view into a high one. */
@@ -50,14 +41,17 @@ export function inspectorViewScale(view) {
   return Math.sqrt(height * Math.hypot(height, ground));
 }
 
+/**
+ * The view's tier on the shared zoom ladder (data/viewBands.js), with the
+ * shared hysteresis: `globe` is the Globe band, `city` City and District,
+ * the bands the HUD and Smart Layers name.
+ * @param {{heightM?: number}} view
+ * @param {{band?: number}|null} [previous]
+ * @returns {{band: number, globe: boolean, city: boolean}}
+ */
 export function inspectorViewTier(view, previous) {
-  const scale = inspectorViewScale(view);
-  return {
-    globe: bandAbove((view.heightM || 0) / 1000, GLOBE_KM, previous?.globe),
-    city: previous
-      ? !bandAbove(scale, CITY_KM, !previous.city)
-      : scale <= CITY_KM,
-  };
+  const band = nextBand(previous?.band ?? null, view.heightM || 0) ?? 0;
+  return { band, globe: band === 0, city: band >= 5 };
 }
 
 export function inspectorFootprintSpan(rect) {
@@ -113,9 +107,12 @@ export function distanceToInspectorBounds({ lat, lon }, rect) {
     const nearest =
       Math.atan2(Math.sin(lat * RAD), Math.cos(lat * RAD) * Math.cos(delta)) /
       RAD;
-    return greatCircleKm(
-      { lat, lon },
-      { lat: clamp(nearest, rect.south, rect.north), lon: meridian },
+    // Past 90° of longitude the stationary point is the farthest: an end can be nearer.
+    return Math.min(
+      ...[clamp(nearest, rect.south, rect.north), rect.south, rect.north].map(
+        (edgeLat) =>
+          greatCircleKm({ lat, lon }, { lat: edgeLat, lon: meridian }),
+      ),
     );
   };
   return Math.min(edge(rect.west), edge(rect.east));

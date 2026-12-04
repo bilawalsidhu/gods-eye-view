@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { h, nextTick, render } from 'vue';
 import RailCards from './rail/RailCards.vue';
-import { createWeatherPanel } from './weatherPanel.js';
 import { railDocumentFixture as railFixture } from './railTestFixture.mjs';
 
 const legend = {
@@ -615,71 +614,68 @@ test('a toggle block flips aria-checked and dispatches its params', () => {
   view.destroy();
 });
 
-test('a lead result renders first', () => {
+test('lead results mark the selected record and label its clear button', () => {
   const f = railFixture();
-  const entry = (lead) => ({
-    id: 'air-quality',
-    icon: '◍',
-    summary: {
-      label: 'Air quality',
-      status: '2 stations reporting',
-      toggles: [{ id: 'stations', label: 'STATIONS', on: true, params: {} }],
-      result: {
-        id: 'station',
-        lead,
-        label: 'Cape Town',
-        clear: { label: 'Deselect station', params: { station: null } },
-        lines: [{ id: 'station-source', muted: true, text: 'Measured' }],
+  const view = railCards(f);
+  const paint = (lead) =>
+    view.update([
+      {
+        ...card,
+        blocks: [
+          {
+            id: 'station',
+            type: 'result',
+            lead,
+            label: 'Cape Town',
+            clear: { label: 'Deselect station', params: { station: null } },
+          },
+        ],
       },
-    },
-    legend: [
-      { color: '#00e400', label: 'Good' },
-      { color: '#ffff00', label: 'Moderate' },
-    ],
-    legendCategorical: true,
-    sublists: [
-      { ...tilesBlock(), id: 'index' },
-      { id: 'empty', title: 'None', tiles: [] },
-    ],
-    list: {
-      title: 'HIGHEST IN VIEW',
-      ariaLabel: 'Observations in view',
-      items: [{ id: 'cape-town', lead: '56', text: 'Cape Town' }],
-    },
-  });
-  const panel = createWeatherPanel({ container: f.container });
-  const order = () =>
-    [...f.container.querySelectorAll('.weather-card [data-block-id]')]
-      .map((node) => node.dataset.blockId)
-      .filter((id, index, all) => all.indexOf(id) === index);
-  panel.update([entry(true)]);
-  // The selected station heads the card; the tiles follow the details and
-  // legend; the ranked list, under its title, comes last.
-  assert.deepEqual(order(), [
-    'station',
-    'result-lines',
-    'details',
-    'toggle-stations',
-    'legend',
-    'tiles-index',
-    'list-title',
-    'list',
-  ]);
-  // The heading result is framed by its class, and its close button says
-  // what it lets go of.
-  const head = f.container.querySelector('.weather-card .rail-card-result');
-  assert.ok(head.classList.contains('is-lead'));
-  const close = head.querySelector('[data-action-id="clear"]');
-  assert.equal(close.getAttribute('aria-label'), 'Deselect station');
-  panel.update([entry(false)]);
-  assert.ok(
-    !f.container
-      .querySelector('.weather-card .rail-card-result')
-      .classList.contains('is-lead'),
+    ]);
+  paint(true);
+  const result = f.container.querySelector('.rail-card-result');
+  assert.ok(result.classList.contains('is-lead'));
+  assert.equal(
+    result.querySelector('button').getAttribute('aria-label'),
+    'Deselect station',
   );
-  assert.equal(order()[0], 'details');
-  assert.equal(order().at(-2), 'station');
-  panel.destroy();
+  paint(false);
+  assert.equal(result.classList.contains('is-lead'), false);
+  view.destroy();
+});
+
+test('legend units follow the locale unless the source supplies them verbatim', () => {
+  const f = railFixture();
+  const view = railCards(f);
+  setLocale('ru');
+  try {
+    const paint = (unitsVerbatim) => {
+      view.update([
+        {
+          ...card,
+          blocks: [
+            {
+              id: 'legend',
+              type: 'legend',
+              legend: {
+                ...legend,
+                labels: ['1', '2'],
+                colors: ['#000000', '#ffffff'],
+                units: 'km/h',
+                unitsVerbatim,
+              },
+            },
+          ],
+        },
+      ]);
+      return f.container.querySelector('.rail-card-scale').textContent;
+    };
+    assert.equal(paint(false), '1 — 2 км/ч');
+    assert.equal(paint(true), '1 — 2 km/h');
+  } finally {
+    view.destroy();
+    setLocale('en');
+  }
 });
 
 test('a list row draws its colour dot before its value; a bad colour draws none', () => {

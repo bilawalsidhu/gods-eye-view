@@ -267,12 +267,12 @@ test('selection restoration uses the same key the cards and focus use', () => {
   // the wrong record. Reachable only through the 30-minute refetch, so this is
   // a source contract; the key's own behavior is proven above.
   const match = LAYER_SOURCE.match(
-    /function findMatchingFire\(previous\) \{([\s\S]*?)\n  \}\n/,
+    /const previousKey =([\s\S]*?const reselected =[\s\S]*?\|\|\s*null;)/,
   );
-  assert.ok(match, 'findMatchingFire is missing');
-  assert.match(match[1], /fireDetectionKey\(previous\)/);
-  assert.match(match[1], /fireDetectionKey\(fire\) === key/);
-  assert.doesNotMatch(match[1], /fire\.acqMs === previous\.acqMs/);
+  assert.ok(match, 'the reselection in loadHeatmap is missing');
+  assert.match(match[1], /fireDetectionKey\(previousSelection\)/);
+  assert.match(match[1], /fireDetectionKey\(fire\) === previousKey/);
+  assert.doesNotMatch(match[1], /acqMs/);
 });
 
 test('painted detection cards are keyed by the stable detection key', () => {
@@ -315,10 +315,11 @@ test('an aggregated cell card is never actionable — it is not one fire', () =>
 test('far-side detections cannot consume the bounded ambient-card cohort', () => {
   const front = makeFire({ index: 1, lat: 30.51, lon: -98.21, frp: 100 });
   const rear = makeFire({ index: 2, lat: -30.51, lon: 81.79, frp: 1000 });
+  // Stay below the 3,000 km orbital-quiet band while keeping rear antipodal.
   const cameraPosition = Cesium.Cartesian3.fromDegrees(
     front.lon,
     front.lat,
-    10_000_000,
+    2_000_000,
   );
   const h = harness({ fires: [rear, front], cameraPosition });
   try {
@@ -801,7 +802,11 @@ test('far zoom drapes one heatmap and the hand-off cross-fades it with the marke
     assert.equal(added.length, 1, 'one heat imagery layer');
     assert.equal(added[0].show, true);
     assert.equal(added[0].alpha, 1);
-    assert.ok(h.published.length > 0, 'the far band still paints cards');
+    assert.equal(
+      h.published.length,
+      0,
+      'orbital quiet suppresses ambient cards above 3,000 km',
+    );
     assert.equal(
       markers().items.size,
       2,
@@ -823,9 +828,13 @@ test('far zoom drapes one heatmap and the hand-off cross-fades it with the marke
     assert.equal(added[0].alpha, 0, 'faded out under the markers');
     assert.equal(markers().show, true);
     assert.equal(glow(0).alpha, 1);
+    assert.ok(
+      h.published.length > 0,
+      'descending below orbital quiet restores ambient cards',
+    );
 
     // Mid hand-off both are drawn, half each, in either band.
-    setHeight(4_500_000);
+    setHeight(3_750_000);
     h.layer._applyHandoffFadeForTest();
     assert.equal(added[0].alpha, 0.5);
     assert.equal(markers().show, true);
@@ -1012,4 +1021,22 @@ test("a sibling layer's item over a stand-in fire wins the click", () => {
     h.cleanup();
     unregisterPickOwner('flights');
   }
+});
+
+test("a fire revealed past the filter is drawn past the close band's cap", (t) => {
+  const fires = Array.from({ length: 3001 }, (_, i) => makeFire({
+    index: i, lat: 30.51 + i * 0.001, frp: 5000 - i, acqMs: 1_753_600_000_000 + i,
+  }));
+  const priorDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => null }) };
+  t.after(() => {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  });
+  const h = harness({ fires, withDataSource: true });
+  t.after(() => { h.layer.destroy(h.viewer); h.cleanup(); });
+  const weak = fires.at(-1);
+  h.layer.revealFire(fireDetectionKey(weak));
+  h.layer._renderLodForTest('close');
+  assert.ok(h.layer.getContextRecord(`firms-${weak.index}`));
 });

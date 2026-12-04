@@ -999,14 +999,6 @@ export function createSatelliteViewSprites({
       // companion (including when tracked).
       const owningModel = modelFor(parts, noradId);
       if (owningModel && stationGlbActive.has(owningModel.norad)) continue;
-      // Hide station sprite while Cockpit rides it if the station hides in Cockpit.
-      if (
-        isStation &&
-        cockpitHeld &&
-        owningModel?._trackedOnStation?.() &&
-        owningModel?.spec?.hideInCockpit
-      )
-        continue;
 
       const dotPos = isTracked
         ? trackedPos
@@ -1340,10 +1332,6 @@ export function createSatelliteViewSprites({
         layerState._cockpitHiddenPoints?.has(noradId) ||
         (noradId !== trackedNorad && !parts.controls._classVisible(noradId)) ||
         (prev.isStation && suppressedStations.has(noradId)) ||
-        (prev.isStation &&
-          cockpitHeld &&
-          owningModel?._trackedOnStation?.() &&
-          owningModel?.spec?.hideInCockpit) ||
         (!prev.isStation &&
           Boolean(owningModel) &&
           stationGlbActive.has(owningModel.norad));

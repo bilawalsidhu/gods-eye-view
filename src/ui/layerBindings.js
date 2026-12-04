@@ -11,7 +11,7 @@ import {
   routeWorldFocusRequest,
 } from '../worldFocus.js';
 import { registerNavigationAuthorityListener } from '../navigationPolicy.js';
-import { WEATHER_PANEL_LAYER_IDS } from './weatherPanel.js';
+import { WEATHER_PANEL_LAYER_IDS, lastLoadedCounts } from './contextLists.js';
 /** Own manager subscriptions and the camera-entry events that outlive controls. */
 export class LayerBindings {
   constructor({
@@ -36,7 +36,7 @@ export class LayerBindings {
     this._disposed = false;
     this._dataManager = null;
     this._directionsShellModule = null;
-    this._weatherShellModules = [];
+    this._shellModules = [];
     this._cctvRequestFocusHandler = null;
     this._removeCctvRequestFocusListener = null;
     this._worldRequestFocusHandler = null;
@@ -130,9 +130,8 @@ export class LayerBindings {
   }
 
   _connectWeatherCamera() {
-    for (const layer of this._weatherShellModules)
-      layer.attachShellServices?.(null);
-    this._weatherShellModules = [];
+    for (const layer of this._shellModules) layer.attachShellServices?.(null);
+    this._shellModules = [];
     // Air Quality attaches last, as it did before the shared id list, so the
     // imagery host sees the same redraw order when layers are already on.
     for (const id of [
@@ -149,31 +148,27 @@ export class LayerBindings {
           this.runImmediateNavigation(noun, navigate),
         imageryHost: this.services.imageryHost,
       });
-      this._weatherShellModules.push(layer);
+      this._shellModules.push(layer);
     }
     // Active Fires drapes its far-zoom heatmap on the same imagery host.
     const fires = this._dataManager?.layers?.get('local-firms')?.module;
     if (typeof fires?.attachShellServices === 'function') {
       fires.attachShellServices({ imageryHost: this.services.imageryHost });
-      this._weatherShellModules.push(fires);
+      this._shellModules.push(fires);
     }
-    // News flies to a chosen report or hotspot through the same release.
-    const news = this._dataManager?.layers?.get('news')?.module;
-    if (typeof news?.attachShellServices === 'function') {
-      news.attachShellServices({
+    // News, bike share and mapped ALPR fly to a chosen item through the same release.
+    for (const [id, noun] of [
+      ['news', 'news'],
+      ['bikeshare', 'bike share'],
+      ['alpr-cameras', 'camera'],
+    ]) {
+      const layer = this._dataManager?.layers?.get(id)?.module;
+      if (typeof layer?.attachShellServices !== 'function') continue;
+      layer.attachShellServices({
         runNavigation: (navigate) =>
-          this.runImmediateNavigation('news', navigate),
+          this.runImmediateNavigation(noun, navigate),
       });
-      this._weatherShellModules.push(news);
-    }
-    // Bike share flies into a covered city from its marker the same way.
-    const bikeshare = this._dataManager?.layers?.get('bikeshare')?.module;
-    if (typeof bikeshare?.attachShellServices === 'function') {
-      bikeshare.attachShellServices({
-        runNavigation: (navigate) =>
-          this.runImmediateNavigation('bike share', navigate),
-      });
-      this._weatherShellModules.push(bikeshare);
+      this._shellModules.push(layer);
     }
   }
 
@@ -262,13 +257,48 @@ export class LayerBindings {
       this._dataManagerUnsubscribe();
       this._dataManagerUnsubscribe = null;
     }
+    if (this._dataManagerActivityUnsubscribe) {
+      this._dataManagerActivityUnsubscribe();
+      this._dataManagerActivityUnsubscribe = null;
+    }
     this._contextControls.connect(this._dataManager);
     this._spaceMissionsControls?.connect(this._dataManager);
+    this.services?.registerDetectionLayers?.(
+      this._dataManager?.layers ?? new Map(),
+    );
     if (typeof this._dataManager?.subscribe === 'function') {
       this._dataManagerUnsubscribe = this._dataManager.subscribe((change) => {
+        if (
+          this._dataManager?.layers &&
+          (change?.type === 'registered' || change?.type === 'unregistered')
+        ) {
+          this.services?.registerDetectionLayers?.(this._dataManager.layers);
+        }
+        this.services?.markDetectionSourcesChanged?.(
+          change?.layerId || 'layer-change',
+        );
         this._feedback._loadingFeedbackEvent = change;
         this._updateGlobalLoadingFeedback(performance.now());
       });
+    }
+    if (typeof this._dataManager?.subscribeActivity === 'function') {
+      this._dataManagerActivityUnsubscribe =
+        this._dataManager.subscribeActivity((event) => {
+          if (event?.type !== 'registrations') return;
+          if (this._dataManager?.layers) {
+            this.services?.registerDetectionLayers?.(this._dataManager.layers);
+          }
+          this.services?.markDetectionSourcesChanged?.(
+            event?.layerId || 'registrations',
+          );
+          // A layer no longer registered (a removed library entry) loses its
+          // count; one added again may keep one.
+          const id = event?.layerId;
+          if (id && !this._dataManager?.layers?.has(id))
+            lastLoadedCounts.drop(id);
+          else if (id && this._dataManager?.isLibraryLayer?.(id))
+            lastLoadedCounts.undrop(id);
+        });
     }
     this._updateGlobalLoadingFeedback(performance.now());
     this._syncContextModeButtons();
@@ -326,6 +356,9 @@ export class LayerBindings {
   disconnect() {
     this._dataManagerUnsubscribe?.();
     this._dataManagerUnsubscribe = null;
+    this._dataManagerActivityUnsubscribe?.();
+    this._dataManagerActivityUnsubscribe = null;
+    this.services?.registerDetectionLayers?.(new Map());
     this._directionsShellModule?.attachShellServices?.(null);
     this._directionsShellModule = null;
     this._dataManager = null;

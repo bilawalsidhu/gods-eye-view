@@ -350,7 +350,11 @@ test('disable aborts the request in flight', async () => {
   const { layer } = harness({
     getSnapshot: async ({ signal } = {}) => {
       seenSignal = signal;
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      // Answers only once the request is stopped.
+      await new Promise((resolve) => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener('abort', resolve, { once: true });
+      });
       signal?.throwIfAborted();
       return [];
     },

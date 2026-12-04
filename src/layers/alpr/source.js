@@ -19,7 +19,7 @@ import {
   nearestToCentre,
   normalizeAlprNode,
 } from './records.js';
-import { decodeAlprTile } from './tileRecords.js';
+import { decodeAlprCoverageTile, decodeAlprTile } from './tileRecords.js';
 import { msg } from '../../i18n/marker.js';
 
 /**
@@ -78,8 +78,13 @@ export function createAlprTileSource({
     createVectorTileSource({
       tileJsonUrl: `https://tiles.dontgetflocked.com/cameras-${country}-hourly.json`,
       allowedOrigin: 'https://tiles.dontgetflocked.com',
-      decode: decodeAlprTile,
+      // Below z9 the extract holds every camera as a bare point: coverage.
+      decode: (bytes, z, x, y) =>
+        z < DETAIL_MIN_ZOOM
+          ? decodeAlprCoverageTile(bytes, z, x, y)
+          : decodeAlprTile(bytes, z, x, y),
       fetchImpl: tileFetchImpl,
+      respectRetryAfter: true,
       maxTiles: DETAIL_MAX_TILES,
       ttlMs: 60 * 60 * 1000,
     }),
@@ -92,8 +97,10 @@ export function createAlprTileSource({
      * @param {{south:number, west:number, north:number, east:number}} box View box.
      * @param {AbortSignal} [signal] Cancellation.
      * @returns {Promise<{records: Array<object>, stale: boolean, saturated: boolean,
-     *   noCoverage?: boolean, zoomIn?: boolean, coverage?: object, zoom?: number}>}
-     *   Records inside the fetched tiles; `coverage` is those tiles' bounds.
+     *   partial?: boolean, noCoverage?: boolean, zoomIn?: boolean, coverage?: object,
+     *   zoom?: number, retryAfterSec?: number}>}
+     *   Records inside the fetched tiles; `coverage` is those tiles' bounds;
+     *   `partial`: a tile was refused or failed.
      */
     async fetch(box, signal) {
       if (
@@ -129,6 +136,7 @@ export function createAlprTileSource({
       const records = new Map();
       let covered = false,
         partial = false;
+      let retryAfterSec = 0;
       for (const [index, source] of sources.entries()) {
         if (
           index === 1 &&
@@ -152,6 +160,7 @@ export function createAlprTileSource({
         covered = true;
         const result = await source.fetchBounds(box, { zoom, signal });
         partial ||= result.partial;
+        retryAfterSec = Math.max(retryAfterSec, result.retryAfterSec ?? 0);
         for (const record of result.tiles.flat())
           records.set(record.id, precise(record, zoom));
       }
@@ -164,13 +173,47 @@ export function createAlprTileSource({
         records: list,
         stale: false,
         saturated: partial || truncated,
+        partial,
         noCoverage: !covered,
         // A partial or truncated read does not cover its tiles; reuse only the box.
         coverage: partial || truncated ? { ...box } : coverage,
         zoom,
+        ...(retryAfterSec > 0 && { retryAfterSec }),
       };
     },
     detailZoom: alprDetailZoom,
+    /**
+     * Camera counts per cell across both extracts, from each one's single z0
+     * heat tile (one request per country, cached an hour).
+     * @param {AbortSignal} [signal] Cancellation.
+     * @returns {Promise<{cells: Array<[number, number, number]>, partial: boolean, retryAfterSec?: number}>} Cells, whether an extract is missing and its requested wait.
+     */
+    async coverage(signal) {
+      const world = { south: -85, west: -180, north: 85, east: 180 };
+      const reads = await Promise.allSettled(
+        sources.map((source) =>
+          source.fetchBounds(world, {
+            zoom: 0,
+            tiles: [{ z: 0, x: 0, y: 0 }],
+            signal,
+          }),
+        ),
+      );
+      signal?.throwIfAborted();
+      const good = reads.filter((read) => read.status === 'fulfilled');
+      const longestWait = reads
+        .filter((read) => read.status === 'rejected')
+        .map((read) => read.reason)
+        .sort((a, b) => (b.retryAfterSec ?? 0) - (a.retryAfterSec ?? 0))[0];
+      if (!good.length) throw longestWait;
+      return {
+        cells: good.flatMap((read) => read.value.tiles.flat()),
+        partial: good.length < reads.length,
+        ...(longestWait?.retryAfterSec && {
+          retryAfterSec: longestWait.retryAfterSec,
+        }),
+      };
+    },
     destroy() {
       for (const source of sources) source.clear();
       precision.clear();

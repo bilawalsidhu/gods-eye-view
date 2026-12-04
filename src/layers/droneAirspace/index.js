@@ -9,6 +9,7 @@ import { cssColor, withAlpha } from '../../render/color.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { SELECTED_CARD_SOURCE_OPTIONS } from '../../overlays/worldOverlayTokens.js';
 import { msg, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import {
   DRONE_AIRSPACE_OVERLAY_SOURCE_ID,
   droneAirspaceAnchorDegrees,
@@ -59,6 +60,7 @@ export function createDroneAirspaceLayer({
   overlayHost = null,
   inputFor = defaultInputFor,
   picking = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Drone airspace requires a snapshot source');
@@ -134,8 +136,11 @@ export function createDroneAirspaceLayer({
       const picked = event.topHit;
       const zoneId = picked ? pickedZoneId(event.drawHit) : null;
       if (zoneId) {
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
         _selectedId = zoneId;
         publishSelectedCard();
+        openContextCard?.({ layerId: layer.id, id: zoneId });
         return;
       }
       if (picked) {
@@ -318,6 +323,29 @@ export function createDroneAirspaceLayer({
       _lastError = null;
       _stale = false;
     },
+
+    /**
+     * Select a zone picked elsewhere (a Context row), as a click on it does:
+     * its outline lit and its label on the map. Whether it is selected.
+     */
+    selectById(id) {
+      const key = String(id ?? '');
+      if (!_rowById.has(key)) return false;
+      _selectedId = key;
+      publishSelectedCard();
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id ?? '');
+    },
+    clearSelection() {
+      if (!_selectedId) return;
+      _selectedId = null;
+      publishSelectedCard();
+    },
+
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
 
     getAnalystRecords(maxCount = 2000) {
       if (!_fills || !_fills.show) return [];

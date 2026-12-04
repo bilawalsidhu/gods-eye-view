@@ -14,6 +14,8 @@ import {
   snapshotAnswer,
 } from '../../time/snapshotTimeline.js';
 import { worldClock } from '../../time/worldClock.js';
+import { createTimelineRecords } from '../../data/timelineRecord.js';
+import { followsClock, writeTimelineState } from './policy.js';
 /** Compose one military-flight layer with application-owned scene services. */
 export function createMilitaryFlightLayer({
   source,
@@ -32,6 +34,13 @@ export function createMilitaryFlightLayer({
   parts.testing = createTesting(context);
   parts.queries = createQueries(context);
   parts.clockFollow = createClockFollow(context);
+  parts.timelineRecords = createTimelineRecords({
+    state: flightState,
+    parts,
+    followsClock: () => followsClock(flightState),
+    write: writeTimelineState,
+    ground: services.groundFloor,
+  });
   const applySnapshot = createMilitarySnapshotRenderer({
     flightState,
     placement: services.placement ?? null,
@@ -43,6 +52,7 @@ export function createMilitaryFlightLayer({
     motion: parts.motion,
     icons: parts.icons,
     queries: parts.queries,
+    timelineRecords: parts.timelineRecords,
   });
   parts.ingestion = createIngestion({
     feed: flightState.feed,

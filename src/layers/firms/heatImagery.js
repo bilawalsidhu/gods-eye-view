@@ -72,7 +72,7 @@ export function createHeatImagery({ getHost, createCanvas = defaultCanvas }) {
     ctx.putImageData(image, 0, 0);
     layer = host.globe.imagery.add({
       kind: 'single-image',
-      url: canvas.toDataURL('image/png'),
+      image: canvas,
       rectangle: WORLD,
       zOrder: HEAT_IMAGERY_Z,
     });

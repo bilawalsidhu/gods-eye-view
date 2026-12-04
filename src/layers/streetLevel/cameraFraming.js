@@ -86,5 +86,16 @@ export function createCameraFraming({ state }) {
     handle?.cancel();
   }
 
-  return { attachNavigation, begin, frame, cancel };
+  /** Release the current camera follow before flying if the shell accepts the action; whether it flew. */
+  function runFlight(fly) {
+    if (navigation?.begin && navigation.reassert) {
+      const generation = navigation.begin('street level');
+      if (generation === false || !navigation.reassert(generation))
+        return false;
+    }
+    fly();
+    return true;
+  }
+
+  return { attachNavigation, begin, frame, cancel, runFlight };
 }

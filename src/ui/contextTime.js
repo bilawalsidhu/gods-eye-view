@@ -1,16 +1,45 @@
 import { zonedParts } from '../data/railTimeZones.js';
 import { lowPrecisionSun } from '../geo/lowPrecisionSun.js';
-import { formatDate, formatNumber, t } from '../i18n/index.js';
+import { formatDate, formatNumber, msg, t } from '../i18n/index.js';
+
+/** Date and time of a hazard observation in UTC. */
+export function utcStamp(ms) {
+  return formatDate(ms, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
+  });
+}
+
+/** Fire radiative power in MW, to one decimal below 10 MW. */
+export function frpNumber(frp) {
+  return formatNumber(frp, { maximumFractionDigits: frp < 10 ? 1 : 0 });
+}
+
+function contextAge(ms) {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return [seconds, msg('{n} s ago'), msg('{n} s')];
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return [minutes, msg('{n} min ago'), msg('{n} min')];
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return [hours, msg('{n} h ago'), msg('{n} h')];
+  return [Math.round(hours / 24), msg('{n} d ago'), msg('{n} d')];
+}
 
 /** Localized age of an elapsed observation. */
 export function contextAgeText(ms) {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return t('{n} s ago', { n: formatNumber(seconds) });
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return t('{n} min ago', { n: formatNumber(minutes) });
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return t('{n} h ago', { n: formatNumber(hours) });
-  return t('{n} d ago', { n: formatNumber(Math.round(hours / 24)) });
+  const [n, label] = contextAge(ms);
+  return t(label, { n: formatNumber(n) });
+}
+
+/** The observation's age on a count tile. */
+export function contextAgeShort(ms) {
+  const [n, , label] = contextAge(ms);
+  return t(label, { n: formatNumber(n) });
 }
 
 const pad = (n) => String(n).padStart(2, '0');
