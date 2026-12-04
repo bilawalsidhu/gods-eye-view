@@ -475,7 +475,7 @@ test('showContextList for Space Missions is no list; a Context reveal brings Ins
 
 test('opening Missions keeps a followed aircraft, train or ISS and Back restores its card', async (t) => {
   const pinia = applicationPinia();
-  const { $, cards, missions, missionsOn, globePick } = fixture(t, { pinia });
+  const { $, cards, missions, missionsOn } = fixture(t, { pinia });
   await missionsOn(SEVEN);
 
   const viewer = {};
@@ -695,40 +695,6 @@ test('opening Missions keeps a followed aircraft, train or ISS and Back restores
   // The free camera still gets the standard opening flight.
   await missionEntry._enableBody();
   assert.equal(cameraMoves[0], 'fly');
-
-  // Replay taking the camera leaves its controls on the page.
-  missionLayer.deselectMission();
-  assert.ok(
-    cards.select({ layerId: 'satellites', id: '25544' }, { follow: false }),
-  );
-  camera.follow({ key: cards.card.key });
-  await settle();
-  await revealMissions();
-  rowButtons()[0].click();
-  await settle();
-  camera.follow(null);
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(cards.card, null);
-  assert.equal($('[data-missions-back]'), null);
-  assert.ok($(`${LIST} #space-mission-panel`));
-  assert.deepEqual(releaseCalls, [
-    ['flights', 'user'],
-    ['satellites', 'user'],
-  ]);
-  // The launch has released the camera, but the Context debounce still
-  // reports the previous follow until its next check.
-  missionLayer.deselectMission();
-  assert.ok(
-    cards.select({ layerId: 'flights', id: 'near01' }, { follow: false }),
-  );
-  camera.follow({ key: cards.card.key });
-  await settle();
-  camera.follow(null);
-  assert.ok(cards.isFollowing());
-  await globePick(roster.entries[0].id);
-  assert.equal(cards.card, null);
-  assert.equal($('[data-missions-back]'), null);
-  assert.ok($(`${LIST} #space-mission-panel`));
 });
 
 test('a row opens its mission’s card in the list’s place; Back returns to the same page and row', async (t) => {

@@ -1,10 +1,13 @@
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
 import {
+  celestrakOmmUrl,
   celestrakSatcatUrl,
-  celestrakTleUrl,
 } from '../../../src/data/spaceProviderRequests.js';
-import { parseTleText, tleCatalogNumber } from '../../../src/sources/tle.js';
+import {
+  elementsCatalogNumber,
+  parseOrbitalElements,
+} from '../../../src/sources/orbitalElements.js';
 import { providerCooldownMs } from './cooldown.js';
 import { admitSameSiteKeyless } from '../common/same-site.js';
 import {
@@ -12,19 +15,23 @@ import {
   writeJsonAtomic,
   readResponseTextCapped,
 } from '../common/http.js';
+import { encodedBody, gzipBody } from '../common/compress.js';
 
 /**
- * Vite plugin: CelesTrak TLE proxy.
+ * Vite plugin: CelesTrak GP proxy.
  *
  * CelesTrak does not send CORS headers, so this middleware fetches
- * satellite TLE data server-side and forwards it to the browser.
+ * satellite OMM JSON server-side and forwards it to the browser.
  * Upstream URL: https://celestrak.org/NORAD/elements/gp.php
  *
  * @returns {import('vite').Plugin}
  */
 /**
- * CelesTrak GP/TLE proxy with a memory + disk cache.
- * Upstream: https://celestrak.org/NORAD/elements/gp.php?GROUP=<group>&FORMAT=tle
+ * CelesTrak GP proxy with a memory + disk cache.
+ * Upstream: https://celestrak.org/NORAD/elements/gp.php?GROUP=<group>&FORMAT=json
+ * OMM JSON, because CelesTrak serves no catalog number above 99999 as TLE.
+ * Caches written as TLE text before the switch still parse in the browser.
+ * Bodies are gzipped for clients that accept it: OMM JSON is ~2.3x the TLE.
  * CelesTrak asks clients not to re-fetch GP data more than ~every 2 h and
  * throttles offenders; every dev reload used to refetch every group. Cache TTL
  * 6 h; on upstream failure the freshest stale copy is served (a stale TLE
@@ -64,16 +71,18 @@ export function celestrakProxy() {
       cacheHeader: 'x-tle-cache',
       cachedAtHeader: 'X-TLE-Cached-At',
       diskName: (group) => `celestrak-${group}.json`,
-      upstreamUrl: celestrakTleUrl,
+      upstreamUrl: celestrakOmmUrl,
       groups: new Set([
         ...coreGroups,
         'starlink',
         // Space Missions (`getActiveTle`) reads the full active catalog.
         'active',
       ]),
-      // An upstream error page parses to zero TLEs — treat as failure, keep cache.
-      validate: (body) => /^1 /m.test(body),
-      invalid: 'no TLE lines in response',
+      // An error page or a cut-off body parses to zero records — treat as
+      // failure, keep cache. The request asks for JSON, so TLE text is one too.
+      validate: (body) =>
+        /^\s*\[/.test(body) && parseOrbitalElements(body).length > 0,
+      invalid: 'no OMM records in response',
     },
     {
       route: '/api/celestrak-satcat',
@@ -90,10 +99,10 @@ export function celestrakProxy() {
   ];
   // CelesTrak throttling (403/429) is per client, so it holds every feed
   // off; any other failure holds off only the feed that failed, so a bad
-  // SATCAT answer never blocks the TLEs the layer cannot do without.
+  // SATCAT answer never blocks the element sets the layer cannot do without.
   let hostCooldownUntil = 0;
 
-  /** The largest group (`active`) measures ~2.7 MB; this bounds a runaway body. */
+  /** The largest group (`active`) measures ~7 MB as OMM JSON; this bounds a runaway body. */
   const CELESTRAK_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
   function createFeedHandler(feed) {
@@ -102,6 +111,16 @@ export function celestrakProxy() {
     const mem = new Map(); // group -> { at: epochMs, body: string }
     const inflight = new Map(); // group -> Promise<{at, body}|null>
     const diskPath = (group) => path.join(CACHE_DIR, feed.diskName(group));
+    // One gzip per cached body, shared by every request that serves it.
+    const gzipped = new WeakMap(); // entry -> Promise<Buffer|null>
+    const gzipEntry = (entry) => {
+      if (!gzipped.has(entry))
+        gzipped.set(
+          entry,
+          gzipBody(entry.body).catch(() => null),
+        );
+      return gzipped.get(entry);
+    };
 
     async function readDisk(group) {
       try {
@@ -194,7 +213,7 @@ export function celestrakProxy() {
       if (
         entry &&
         Date.now() - entry.at < feed.ttlMs &&
-        parseTleText(entry.body).length
+        parseOrbitalElements(entry.body).length
       )
         return;
       if (Date.now() < cooldownUntil()) return;
@@ -218,13 +237,19 @@ export function celestrakProxy() {
         res.end('invalid group');
         return;
       }
-      const send = (status, body, cacheStatus, entry) => {
+      const send = async (status, body, cacheStatus, entry) => {
         // Guard against a double-send (e.g. a throw AFTER a response already
         // went out routing into the catch's send): writeHead after headersSent
         // throws "Cannot set headers after they are sent".
         if (res.headersSent) return;
+        const encoded =
+          entry && body === entry.body
+            ? encodedBody(req, body, await gzipEntry(entry))
+            : { body, headers: {} };
+        if (res.headersSent) return;
         res.writeHead(status, {
           'Content-Type': 'text/plain',
+          ...encoded.headers,
           [feed.cacheHeader]: cacheStatus,
           'Cache-Control': 'no-store',
           ...(entry
@@ -238,17 +263,17 @@ export function celestrakProxy() {
               }
             : {}),
         });
-        res.end(body);
+        res.end(encoded.body);
       };
       try {
         const now = Date.now();
         const entry = mem.get(group) ?? (await restoreFromDisk(group));
         if (entry && now - entry.at < feed.ttlMs) {
-          send(200, entry.body, 'HIT', entry);
+          await send(200, entry.body, 'HIT', entry);
           return;
         }
         if (Date.now() < cooldownUntil()) {
-          send(
+          await send(
             entry ? 200 : 502,
             entry?.body || 'celestrak upstream cooling down',
             entry ? 'STALE-ERROR' : 'NONE',
@@ -259,15 +284,19 @@ export function celestrakProxy() {
         // Stale or missing → refresh, single-flight per group.
         const fresh = await refresh(group);
         if (fresh) {
-          send(200, fresh.body, 'MISS', fresh);
+          await send(200, fresh.body, 'MISS', fresh);
         } else if (entry) {
-          send(200, entry.body, 'STALE-ERROR', entry); // upstream down — stale beats empty
+          await send(200, entry.body, 'STALE-ERROR', entry); // upstream down — stale beats empty
         } else {
-          send(502, 'celestrak fetch failed and no cache available', 'NONE');
+          await send(
+            502,
+            'celestrak fetch failed and no cache available',
+            'NONE',
+          );
         }
       } catch (err) {
         console.error('[celestrak-proxy] request failed');
-        send(500, 'celestrak proxy error', 'ERROR');
+        await send(500, 'celestrak proxy error', 'ERROR');
       }
     };
     return { route: feed.route, handler, mem, readDisk, warm, cooldownUntil };
@@ -292,13 +321,14 @@ export function celestrakProxy() {
       // Counts don't warm the route cache. Prefer any refresh that landed
       // in memory while the count was reading the disk.
       const entry = tle.mem.get(group) ?? saved[index];
-      const records = entry ? parseTleText(entry.body) : [];
+      // OMM JSON, or TLE text from a cache written before the switch.
+      const records = entry ? parseOrbitalElements(entry.body) : [];
       if (!records.length) {
         missing++;
         continue;
       }
       at = Math.min(at, entry.at);
-      for (const { line1 } of records) ids.add(tleCatalogNumber(line1));
+      for (const record of records) ids.add(elementsCatalogNumber(record));
     }
     return ids.size ? { count: ids.size, at, complete: missing === 0 } : null;
   }

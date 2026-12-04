@@ -117,6 +117,38 @@ export function transitIconCacheSize() {
   return _iconCache.size;
 }
 
+const _pipCache = new Map();
+
+/**
+ * Compact circular corridor pip used above silhouette range (`imageLod` far
+ * image). White fill with a restrained dark edge so mode-colour tinting works
+ * identically to `transitIcon` and reads crisply at 5–7 px without jagged
+ * rectangular silhouettes.
+ *
+ * @param {string} [style='normal'] Active visual preset id.
+ * @returns {string} `data:image/svg+xml;base64,...`
+ */
+export function transitPipIcon(style = 'normal') {
+  const profile = transitStyleProfile(style);
+  let uri = _pipCache.get(profile);
+  if (!uri) {
+    const stroke =
+      profile === 'mono'
+        ? 'stroke="#05080C" stroke-opacity="0.95" stroke-width="10"'
+        : profile === 'crt'
+          ? 'stroke="#05080C" stroke-opacity="0.72" stroke-width="8"'
+          : 'stroke="rgba(4,12,20,0.68)" stroke-width="7"';
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${FLEET_RASTER_PX}" height="${FLEET_RASTER_PX}" viewBox="0 0 ${VIEW} ${VIEW}">` +
+      `<circle cx="${C}" cy="${C}" r="36" fill="white" ${stroke}/>` +
+      `<circle cx="${C}" cy="${C}" r="20" fill="white" fill-opacity="0.92"/>` +
+      `</svg>`;
+    uri = 'data:image/svg+xml;base64,' + _b64(svg);
+    _pipCache.set(profile, uri);
+  }
+  return uri;
+}
+
 /**
  * Data URI for one mode's silhouette, lazily built and cached per kind, size,
  * halo and whether the vehicle has a known course.

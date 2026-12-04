@@ -8,7 +8,7 @@ import {
   synthesizeForwardKinematicsFix,
 } from '../../data/motionModel.js';
 import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
-import { followsClock } from './policy.js';
+import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
 import { observeLiveAircraft } from './placed.js';
 import { aircraftCategory } from '../../data/aircraftClass.js';
@@ -17,6 +17,11 @@ import {
   mergeAircraftTimelineFixes,
   recordsGeoid,
 } from '../../data/timelineHistory.js';
+import {
+  fixesToFloor,
+  settleTimelineRecord,
+  unsettleTimelineRecord,
+} from '../../data/timelineRecord.js';
 
 /**
  * Note how late each report in a live snapshot is, and aim the display delay
@@ -55,6 +60,7 @@ export function createFlightSnapshotRenderer({
   enrichment,
   queries,
   categories = null,
+  timelineRecords = null,
 }) {
   const { refreshMilitaryRegistryIfStale, isMilitaryIcao } = militaryRegistry;
   const { warmGroundFloor, cachedGroundFloor } = groundFloor;
@@ -114,16 +120,19 @@ export function createFlightSnapshotRenderer({
       }
 
       currentIcaos.add(icao24);
-      const { prevMeta, meta, groundFlipped, fixEpochMs } = records.receive(
-        observation,
-        {
-          viewerLatDeg,
-          viewerLonDeg,
-          trackedId: flightState._trackedIcao,
-          floorWarmPoints,
-          followsClock: followsClock(flightState),
-        },
-      );
+      const shownOnGround = unsettleTimelineRecord(flightState, icao24);
+      const ownFloor =
+        followsClock(flightState) &&
+        Boolean(observation.fixes) &&
+        timelineRecords?.floors(icao24) === true;
+      const { prevMeta, meta, fixEpochMs } = records.receive(observation, {
+        viewerLatDeg,
+        viewerLonDeg,
+        trackedId: flightState._trackedIcao,
+        floorWarmPoints,
+        followsClock: followsClock(flightState),
+        ownFloor,
+      });
       const category = categories
         ? categories.categoryOf(icao24, meta)
         : aircraftCategory(meta.klass);
@@ -139,14 +148,6 @@ export function createFlightSnapshotRenderer({
         meta.rawLat,
         meta.renderAltitudeM,
       );
-      // Either flip retires the previous one-shot ground sample.
-      if (groundFlipped) flightState._groundSnap.forget(icao24);
-      if (meta.onGround) {
-        flightState._grounded.add(icao24);
-      } else if (flightState._grounded.delete(icao24)) {
-        flightState._floorPinned.delete(icao24);
-        motion._retireDisplayFloorState(icao24, Date.now());
-      }
       const isTracked = icao24 === flightState._trackedIcao;
 
       // Following the clock, a record may carry its own track around the
@@ -162,6 +163,23 @@ export function createFlightSnapshotRenderer({
             { geoidHeight: recordsGeoid(records) },
           )
         : null;
+      // The record is the snapshot's moment; it is shown at the clock's.
+      if (timelineHistory) {
+        flightState._positionHistory.set(icao24, timelineHistory);
+        // Drawn close, it stands on the ground under each of its fixes.
+        if (ownFloor) {
+          timelineRecords.floor(icao24);
+          floorWarmPoints.push(
+            ...fixesToFloor(timelineHistory, flightState.now()),
+          );
+        }
+        settleTimelineRecord(flightState, icao24, writeTimelineState);
+      }
+      const groundFlipped =
+        shownOnGround !== null && shownOnGround !== (meta.onGround === true);
+      // Either flip retires the previous one-shot ground sample.
+      if (groundFlipped) flightState._groundSnap.forget(icao24);
+      noteGrounded(flightState, motion, icao24, meta.onGround);
       // A host-supplied placement, if any, is told every fix as taken.
       observeLiveAircraft(
         flightState,
@@ -185,7 +203,6 @@ export function createFlightSnapshotRenderer({
               onGround: entry.onGround,
               track: entry.track,
             });
-        flightState._positionHistory.set(icao24, timelineHistory);
         meta.turnRateDps = 0;
       } else {
         // Append to position history stamped with the FEED's fix epoch
@@ -439,6 +456,8 @@ export function createFlightSnapshotRenderer({
     // contact does not move, so lifting its stored fix in place is safe.
     motion._refloorStaleGroundedContacts(currentIcaos);
     categories?.setCounts(categoryCounts);
+    flightState._thinningDirty = true;
+    icons._applyAltitudeThinning?.(icons._displayMs(), Date.now(), null, true);
 
     return { count: flightState._icons.count, ids: acceptedSnapshotIcaos };
   };

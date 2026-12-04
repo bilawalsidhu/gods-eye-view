@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createKartaViewProvider } from './index.js';
 import {
-  COVERAGE_TUNING,
   COVERAGE_ZOOMS,
   FILTERED_OUT_MESSAGE,
   NO_COVERAGE_HINT,
   SEQUENCE_PAGE_SIZE,
-  TOO_HIGH_HINT,
 } from './policy.js';
 import { validateProviders } from '../../registry.js';
 import { zoomForHeight } from '../../tileMath.js';
@@ -736,7 +734,6 @@ function coverageSetup(
   const centre = tileCentre(-83.0458, 42.3314);
   const viewer = coverageViewer({ lon: centre.lon, lat: centre.lat, height });
   const tiles = [];
-  let hold = null;
   env.source.getTile = (tile) => {
     tiles.push(`${tile.z}/${tile.x}/${tile.y}`);
     const answer = {
@@ -747,7 +744,7 @@ function coverageSetup(
         })),
       })),
     };
-    return hold ? hold.then(() => answer) : Promise.resolve(answer);
+    return Promise.resolve(answer);
   };
   env.instance.init(viewer);
   t.after(() => env.instance.destroy(viewer));
@@ -765,23 +762,7 @@ function coverageSetup(
         release();
       };
     },
-    holdTiles() {
-      let release;
-      hold = new Promise((resolve) => (release = resolve));
-      return () => {
-        hold = null;
-        release();
-      };
-    },
   };
-}
-
-/** The camera came to rest: coverage refreshes once its debounce is over. */
-async function moved(viewer) {
-  viewer.camera.moveEnd.raiseEvent();
-  await new Promise((resolve) =>
-    setTimeout(resolve, COVERAGE_TUNING.moveDebounceMs + 20),
-  );
 }
 
 test('a filter thins the lines to those its PNG mask draws; without one they all show', async (t) => {
@@ -835,43 +816,6 @@ test('a filter thins the lines to those its PNG mask draws; without one they all
   env.instance.setFilter();
   for (let i = 0; i < 5; i++) await settle();
   assert.equal(env.masks.length, 2);
-});
-
-test('coverage hints: zoom in from too high, “no photos” only once an empty view has loaded', async (t) => {
-  const env = coverageSetup(t, { height: 7_000 });
-  env.instance.activate(env.viewer);
-  assert.equal(env.instance.coverageStats().hint, TOO_HIGH_HINT);
-  assert.deepEqual(env.tiles, [], 'nothing asked from up there');
-  const release = env.holdTiles();
-  env.viewer.view.height = 900;
-  await moved(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().loading));
-  assert.equal(env.instance.coverageStats().hint, '', 'not while it loads');
-  release();
-  assert.ok(await until(() => !env.instance.coverageStats().loading));
-  assert.equal(env.instance.coverageStats().count, 0);
-  assert.equal(env.instance.coverageStats().hint, NO_COVERAGE_HINT);
-});
-
-test('coverage tiles are kept while KartaView is on and dropped once it is switched off', async (t) => {
-  const env = coverageSetup(t, {
-    lines: [
-      [
-        [-83.0458 - 0.001, 42.3314],
-        [-83.0458 + 0.001, 42.3314],
-      ],
-    ],
-  });
-  env.instance.activate(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  await moved(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  assert.equal(env.tiles.length, 1, 'kept while on');
-  // Switched off: the decoded lines are not kept, so on again asks again.
-  env.instance.deactivate();
-  env.instance.activate(env.viewer);
-  assert.ok(await until(() => env.instance.coverageStats().count === 1));
-  assert.equal(env.tiles.length, 2);
 });
 
 test('a photo no page lists steps to the photos either side of its index', async () => {

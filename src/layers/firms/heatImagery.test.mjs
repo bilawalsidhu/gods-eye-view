@@ -146,3 +146,11 @@ test('the shipped raster paints a lone weak fire as a distinct spot', () => {
     `spot ${Math.round(painted.length * kmPerPx)} km wide`,
   );
 });
+
+test('the public fire layer exposes the Smart Layers fade for its heat imagery', async () => {
+  const { createFirmsHeatmapLayer } =
+    await import('../../testSupport/firmsLayer.mjs');
+  const layer = createFirmsHeatmapLayer({});
+  assert.equal(typeof layer.setLayerOpacity, 'function');
+  assert.equal(layer.setLayerOpacity(0.5), true);
+});

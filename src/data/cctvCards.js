@@ -53,8 +53,8 @@ export const CCTV_FRAME_CACHE_MAX = 96;
 // 9,500 m; cards fade out across 7,500–9,500 m and are hidden above.
 const CCTV_CARD_SCALE_FULL_M = 1_800;
 const CCTV_CARD_SCALE_MID_M = 6_000;
-const CCTV_CARD_FADE_START_M = 7_500;
-const CCTV_CARD_FADE_END_M = 9_500;
+export const CCTV_CARD_FADE_START_M = 7_500;
+export const CCTV_CARD_FADE_END_M = 9_500;
 const CCTV_CARD_SCALE_AT_MID = 0.45;
 const CCTV_CARD_SCALE_MIN = 0.35;
 
