@@ -17,7 +17,7 @@ import { placeIdentity, viewPin, viewPlaceName } from '../../placeCard.js';
 import { beyondOnlyHead, cardScopeRank, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
-import { WEATHER_PANEL_LAYER_IDS, imageryInInspect, lastLoadedCounts, waitForImageryInInspect } from '../../contextLists.js';
+import { WEATHER_PANEL_LAYER_IDS, imageryDayButton, imageryInInspect, lastLoadedCounts, waitForImageryDay, waitForImageryInInspect } from '../../contextLists.js';
 import { clockLine, contextAgeShort, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
 import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
@@ -903,8 +903,11 @@ const imageryRow = computed(() => {
 // The Imagery readout shows in Inspect on its next panel frame. After the
 // timeout, focus stays where the row's removal put it.
 const IMAGERY_SHOW_WAIT_MS = 2_000;
+// The layer's own search lists the days. Focus waits on the day list until
+// then, and moves only if it is still there.
+const IMAGERY_DAY_WAIT_MS = 15_000;
 
-// When the row goes, hand its focus to the Imagery section unless the user moved it.
+// When the row goes, hand its focus to the Imagery section's days unless the user moved it.
 async function openImagery(event) {
   const button = event.currentTarget;
   const doc = globalThis.document;
@@ -919,11 +922,20 @@ async function openImagery(event) {
   const active = doc.activeElement;
   if (active && active !== doc.body && active !== fell) return;
   const box = viewBox.value;
-  (
-    box?.querySelector('[data-context-section="recent-imagery"] button') ??
+  const section = box?.querySelector('[data-context-section="recent-imagery"]');
+  const list = section?.querySelector('.context-list-card__head');
+  const target =
+    imageryDayButton(section) ??
+    list ??
+    section?.querySelector('button') ??
     (box && rowFallback(box)) ??
-    doc.querySelector('#global-context-panel [data-rail-scroller][tabindex]')
-  )?.focus({ preventScroll: true });
+    doc.querySelector('#global-context-panel [data-rail-scroller][tabindex]');
+  target?.focus({ preventScroll: true });
+  if (!list || target !== list) return;
+  const day = await waitForImageryDay(section, IMAGERY_DAY_WAIT_MS);
+  if (!day || doc.activeElement !== list) return;
+  day.focus({ preventScroll: true });
+  day.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
 const suggestions = computed(() => {
