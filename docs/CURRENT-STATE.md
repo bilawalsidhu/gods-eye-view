@@ -4551,9 +4551,11 @@ nearest): about 1,100 km up from London to Paris, the whole planet (the start
 view's height) from about 76° apart. Only then, at the top, the planet turns
 under the camera in longitude and latitude, as in the opening, so north stays
 up, over the poles too. Once the turn ends, the camera closes in, turning to
-the landing angles as the opening does. Nearer
-places, reduced motion, or a camera or landing at or below the ellipsoid keep
-the renderer's flight. A press, touch or wheel on the map,
+the landing angles as the opening does. Keyless Esri tiles wait for a server
+slot in Cesium's request scheduler like other map tiles, so tiles the jump flew
+past do not queue in the browser ahead of the landing's. Nearer places, reduced
+motion, or a camera or landing at or below the ellipsoid keep the renderer's
+flight. A press, touch or wheel on the map,
 a camera command other than a bare `release`, or a move on the renderer's own
 camera stops the jump where it is. The jump continues when the renderer lifts
 the eye off the ground. During a jump, orbits (including the O key's orbit)
@@ -10811,7 +10813,12 @@ unless its plugin hands the application a map engine of its own
 - Esri World Imagery as `xyz` imagery to its deepest level (23); Esri's "Map
   data not yet available" picture is answered as a missing tile, so the
   parent's imagery stays, and a refused tile counts toward the fallback to
-  OSM. OSM as `xyz` imagery to level 19.
+  OSM. OSM as `xyz` imagery to level 19. On Cesium, imagery tiles a layer
+  fetches through `fetchTile` (keyless Esri, a host's weather frames, the
+  library's tiles) go through Cesium's request scheduler as its own map
+  tiles do: each holds one of its URL's server slots (18 per server by
+  default) until it settles, a `defer`red one included, and a tile declined
+  for want of a slot is asked again on a later frame.
 - Cesium ion's world imagery as `world` imagery; on Cesium that is Bing
   through ion, its tiles over HTTPS on any page, with ion's credits
   (`src/render/cesium/mapImagery.js`).
