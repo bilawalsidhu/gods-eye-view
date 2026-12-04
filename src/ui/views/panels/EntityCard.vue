@@ -1,9 +1,10 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
+import { prefersReducedMotion } from '../../../reducedMotion.js';
 import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
@@ -164,6 +165,23 @@ watch(
   () => setFlyNote(''),
 );
 onBeforeUnmount(() => clearTimeout(flyNoteTimer));
+
+// Plays the store's controls cue, also when the card mounts after it.
+const actions = ref(null);
+const controlsCued = ref(false);
+let cueTimer = 0;
+async function playCue() {
+  if (!store.card || !store.takeControlsCue()) return;
+  clearTimeout(cueTimer);
+  controlsCued.value = false;
+  await nextTick();
+  actions.value?.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  controlsCued.value = true;
+  cueTimer = setTimeout(() => (controlsCued.value = false), 1400);
+}
+watch(() => store.controlsCue, playCue);
+onMounted(playCue);
+onBeforeUnmount(() => clearTimeout(cueTimer));
 
 // One small line on every card: where the data comes from and how old it
 // is, "ADS-B · 4 s ago". A moving item that dropped out of its feed says so.
@@ -551,7 +569,7 @@ watch(
   { immediate: true },
 );
 // Without a route to draw along, an aircraft keeps its altitude trace.
-const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && Number.isFinite(card.value?.altitudeM) && !routeProgress.value);
+const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && (Number.isFinite(card.value?.altitudeM) || card.value?.onGround === true) && !routeProgress.value);
 // The strip leaves out what the graphs below always show with their trend:
 // a satellite's altitude and speed. An aircraft keeps its altitude here, as
 // its graph waits until the aircraft moves. Out of its feed (lost) the graphs
@@ -639,7 +657,7 @@ watch(
               <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
             </div>
           </div>
-          <div class="entity-card__actions">
+          <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
             <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
               <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
             </UiButton>
@@ -760,7 +778,7 @@ watch(
               <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
             </p>
           </template>
-          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" compact />
+          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :on-ground="!lost && !contextNeedle && card.onGround === true" :tick="tick" compact />
           <template v-if="card.kind === 'satellite'">
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" unit="km" />
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-speed:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.speedMps" :tick="tick" unit="km/s" :label="t('Speed')" />

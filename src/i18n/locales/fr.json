@@ -1179,6 +1179,8 @@
   "Fog": "Brouillard",
   "Folk": "Folk",
   "Follow": "Suivre",
+  "Open card for {name}": "Ouvrir la fiche de {name}",
+  "Opening card for {name}": "Ouverture de la fiche de {name}",
   "Follow the Sun": "Suivre le Soleil",
   "Follow {name}": "Suivre {name}",
   "Follow {target}": "Suivre {target}",

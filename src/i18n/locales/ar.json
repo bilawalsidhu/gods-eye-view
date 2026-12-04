@@ -1200,6 +1200,8 @@
   "Fog": "ضباب",
   "Folk": "فولك",
   "Follow": "متابعة",
+  "Open card for {name}": "فتح بطاقة {name}",
+  "Opening card for {name}": "جارٍ فتح بطاقة {name}",
   "Follow the Sun": "اتبع الشمس",
   "Follow {name}": "تتبّع {name}",
   "Follow {target}": "تتبّع {target}",

@@ -1165,6 +1165,8 @@
   "Fog": "霧",
   "Folk": "フォーク",
   "Follow": "追従",
+  "Open card for {name}": "{name} のカードを開く",
+  "Opening card for {name}": "{name} のカードを開いています",
   "Follow the Sun": "太陽を追う",
   "Follow {name}": "{name}を追跡",
   "Follow {target}": "{target}を追跡",

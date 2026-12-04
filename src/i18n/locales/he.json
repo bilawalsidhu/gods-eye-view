@@ -1179,6 +1179,8 @@
   "Fog": "ערפל",
   "Folk": "פולק",
   "Follow": "מעקב",
+  "Open card for {name}": "פתיחת הכרטיס של {name}",
+  "Opening card for {name}": "הכרטיס של {name} נפתח",
   "Follow the Sun": "מעקב אחר השמש",
   "Follow {name}": "מעקב אחר {name}",
   "Follow {target}": "מעקב אחר {target}",

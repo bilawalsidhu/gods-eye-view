@@ -1179,6 +1179,8 @@
   "Fog": "Niebla",
   "Folk": "Folk",
   "Follow": "Seguir",
+  "Open card for {name}": "Abrir la ficha de {name}",
+  "Opening card for {name}": "Abriendo la ficha de {name}",
   "Follow the Sun": "Seguir al Sol",
   "Follow {name}": "Seguir a {name}",
   "Follow {target}": "Seguir a {target}",

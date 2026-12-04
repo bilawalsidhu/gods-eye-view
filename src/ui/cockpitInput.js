@@ -3,26 +3,14 @@ import { followedOf } from '../data/followed.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { lookKeyStep } from '../cockpitLook.js';
 import { isPointerFree } from '../data/inputOwnership.js';
+import {
+  slidingSelectionAt,
+  withinClickReach,
+} from '../data/selectionSlide.js';
 import { inputFor } from '../input/dispatcher.js';
-import { findInput, findQuery } from '../render/rendererOf.js';
+import { sensorPickPosition } from '../input/sensorPick.js';
+import { canvasOf, findInput, findQuery } from '../render/rendererOf.js';
 import { trackedPositionNow } from './cockpitCamera.js';
-
-/** How far from the followed track a double-click may land, CSS pixels. */
-const SUBJECT_DOUBLE_CLICK_RADIUS_PX = 32;
-
-/**
- * Whether a double-click landed on the followed track's mark.
- * @param {{x: number, y: number}|null} click Canvas position of the click.
- * @param {{x: number, y: number}|null|undefined} subject Canvas position of
- *   the track, or nothing when it is off screen.
- */
-function doubleClickHitsSubject(click, subject) {
-  if (!click || !subject) return false;
-  const distance = Math.hypot(click.x - subject.x, click.y - subject.y);
-  return (
-    Number.isFinite(distance) && distance <= SUBJECT_DOUBLE_CLICK_RADIUS_PX
-  );
-}
 
 /**
  * How long the first press of a double-click keeps its picture of the track,
@@ -30,6 +18,15 @@ function doubleClickHitsSubject(click, subject) {
  * on screen before the second click lands.
  */
 const DOUBLE_CLICK_MEMORY_MS = 700;
+
+/** Whether a double-click at `position` landed where the followed track's slide began. */
+function doubleClickHitsSlideStart(viewer, position) {
+  const sliding = slidingSelectionAt(position);
+  return (
+    Boolean(sliding) &&
+    followedOf(viewer)?.key === `${sliding.layerId}:${sliding.id}`
+  );
+}
 
 /** Where the track `kind` would ride is drawn now, as a world position. */
 function subjectWorldPosition(kind) {
@@ -87,7 +84,8 @@ export function onScenePointerDown(nowMs = performance.now()) {
 /**
  * Enter first person when the followed track itself is double-clicked: the
  * same entry, and the same gates, as the entry buttons. The click may
- * land where the track is drawn now or where it was as the gesture began. A
+ * land where the track is drawn now, where it was as the gesture began, or
+ * where its click's centring began to slide it away. A
  * double-click anywhere else, or one a tool owns (drawing ends a shape with
  * one), is left alone.
  * @param {{x: number, y: number}|null|undefined} position Canvas position.
@@ -101,15 +99,19 @@ export function onSceneDoubleClick(position, nowMs = performance.now()) {
   if (this.active || this.destroyed || !isPointerFree()) return false;
   if (!Number.isFinite(position?.x) || !Number.isFinite(position?.y))
     return false;
+  // In the pick buffer's pixels, as the track's projections and a click's
+  // `position` are: the sensor styles distort the picture.
+  const at = sensorPickPosition(this.viewer, position, canvasOf(this.viewer));
   const hit =
-    doubleClickHitsSubject(position, subjectCanvasPosition.call(this)) ||
+    withinClickReach(at, subjectCanvasPosition.call(this)) ||
+    doubleClickHitsSlideStart(this.viewer, at) ||
     (Boolean(start) &&
       nowMs - start.atMs <= DOUBLE_CLICK_MEMORY_MS &&
       // The memory is the ship's it was taken for: one followed since (an
       // aircraft, another ship) is hit only where it is drawn.
       this.resolveEntryKind() === 'vessel' &&
       start.vesselId === (this.readVesselInfo()?.id ?? null) &&
-      doubleClickHitsSubject(position, start));
+      withinClickReach(at, start));
   if (!hit) return false;
   this.enter();
   return true;
@@ -173,12 +175,18 @@ export function routeSceneDoubleClick() {
   const offDown = input.onPointer('down', ({ position }) => {
     drop();
     const at = Date.now();
+    const picked =
+      position &&
+      sensorPickPosition(this.viewer, position, canvasOf(this.viewer));
+    // Where the track is drawn now, or where its click's centring began to
+    // slide it away: the double-click enters from either.
     const onSubject =
       !this.destroyed &&
       isPointerFree() &&
       (this.active
         ? Boolean(this.orbitalSiteUnder?.(position))
-        : doubleClickHitsSubject(position, subjectCanvasPosition.call(this)));
+        : withinClickReach(picked, subjectCanvasPosition.call(this)) ||
+          doubleClickHitsSlideStart(this.viewer, picked));
     endsDouble =
       !!last?.onSubject &&
       at - last.at <= SUBJECT_PRESS_HOLD_MS &&

@@ -1165,6 +1165,8 @@
   "Fog": "霧",
   "Folk": "民謠",
   "Follow": "跟隨",
+  "Open card for {name}": "打開 {name} 的卡片",
+  "Opening card for {name}": "正在打開 {name} 的卡片",
   "Follow the Sun": "跟隨太陽",
   "Follow {name}": "跟蹤{name}",
   "Follow {target}": "跟蹤{target}",
