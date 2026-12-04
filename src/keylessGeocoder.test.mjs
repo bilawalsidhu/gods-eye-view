@@ -46,6 +46,8 @@ const MOSCOW_RESPONSES = JSON.parse(
 const HANOI = {
   geometry: { type: 'Point', coordinates: [105.854041, 21.0283334] },
   properties: {
+    osm_type: 'R',
+    osm_id: 1903516,
     osm_key: 'place',
     osm_value: 'city',
     type: 'city',
@@ -62,6 +64,7 @@ test('a city normalizes into the shape the Google path produces', () => {
   assert.equal(result.lat, 21.0283334);
   assert.equal(result.lng, 105.854041);
   assert.equal(result.label, 'Hà Nội, Việt Nam');
+  assert.deepEqual(result.osm, { type: 'relation', id: 1903516 });
   assert.deepEqual(result.types, ['locality']);
   assert.equal(geocodeNavigationMode(result.types), 'city-overview');
 });

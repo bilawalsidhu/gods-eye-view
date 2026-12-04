@@ -216,6 +216,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
         vesselState._spotlightUnsub = null;
       }
       vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
       vesselState._thinHigh = false;
       state.feed.enabled = false;
       components.rendering.forgetStationGround();
@@ -245,6 +246,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
         vesselState._spotlightUnsub = null;
       }
       vesselState._thinner.begin(0);
+      vesselState._thinner.clear();
       vesselState._thinHigh = false;
       vesselState._thinningHashes.clear();
       const activeViewer = viewer || state.viewer;

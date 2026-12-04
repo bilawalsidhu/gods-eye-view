@@ -381,7 +381,7 @@ export function createSubject({ state: layerState, services, parts }) {
 
   /**
    * The subject's photo, for the Contacts panel: the tracked airliner's
-   * Planespotters photo, or the selected vessel's Open Vessel Photos photo.
+   * Planespotters photo, or the selected vessel's Wikimedia Commons photo.
    *
    * The flights layer looks photos up only for the plane it tracks, the
    * vessel layer only for the vessel selected; an installation, a military

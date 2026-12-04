@@ -150,6 +150,7 @@ test("a click on a mission label over a camera's card never turns that camera on
       },
       ground: {
         resolveGroundPriors: async () => [],
+        shippedGroundPrior: () => null,
         currentSurfaceRegime: () => null,
       },
       rendering: inert({ refreshHorizonCulling: () => false }),
@@ -233,6 +234,7 @@ test('the card painted on top takes world clicks, whatever is drawn under it', a
     },
     ground: {
       resolveGroundPriors: async () => [],
+      shippedGroundPrior: () => null,
       currentSurfaceRegime: () => 'terrain-globe',
     },
     cards: { teardownAmbientCards: noop },
