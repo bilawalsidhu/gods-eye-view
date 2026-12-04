@@ -728,61 +728,61 @@ export const ACTION_DESCRIPTIONS = {
     },
   },
   spotlight_entities: {
-    description: 'Highlight, isolate ("only"), or hide matching live contacts.',
+    description: 'Highlight, isolate, or hide live contacts.',
     $position: 1,
     parameters: {
       properties: {
         mode: {
-          description: 'spotlight, isolate, or exclude.',
+          description: 'spotlight|isolate|exclude.',
           $position: 1,
         },
         query: {
-          description: 'Request text.',
+          description: 'Query.',
           $position: 1,
         },
         layer: {
-          description: 'Layer id.',
+          description: 'Layer.',
           $position: 1,
         },
         layers: {
-          description: 'Target layer ids.',
+          description: 'Layers.',
           $position: 1,
         },
         operator: {
-          description: 'Airline or operator.',
+          description: 'Airline/operator.',
           $position: 1,
         },
         callsignPrefix: {
-          description: 'Callsign prefix.',
+          description: 'Prefix.',
           $position: 1,
         },
         aircraftClass: {
-          description: 'Aircraft class.',
+          description: 'Class.',
           $position: 1,
         },
         vesselCategory: {
-          description: 'Vessel type.',
+          description: 'Vessel.',
           $position: 1,
         },
         flag: {
-          description: 'Flag/country.',
+          description: 'Flag.',
           $position: 1,
         },
         minMagnitude: {
-          description: 'Min magnitude.',
+          description: 'Min mag.',
           $position: 1,
         },
         region: {
           description:
-            'Area with bbox, polygons, or center+radiusKm (label alone invalid; use resolve_area first).',
+            'bbox, polygons, or center+radiusKm (resolve_area first).',
           $position: 1,
         },
         filters: {
-          description: 'ANDed filters, as analyst_query.',
+          description: 'ANDed filters.',
           $position: 1,
         },
         label: {
-          description: 'HUD chip label.',
+          description: 'Chip label.',
           $position: 1,
         },
       },
