@@ -4698,11 +4698,6 @@
       "src/voice/chatControl.js",
       "src/voice/chatPreferences.js",
       "src/voice/cloudVoiceAuth.js",
-      "src/voice/panelLayout.js",
-      "src/voice/voiceMiniPreview.js",
-      "src/voice/layerSummary.js",
-      "src/ui/panelRailGeometry.js",
-      "src/voice/voiceCost.js",
       "src/voice/commands.js",
       "src/voice/control.js",
       "src/voice/earcon.js",
@@ -4751,7 +4746,8 @@
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
       "src/voice/voiceCost.js",
-      "src/voice/voiceMiniPreview.js"
+      "src/voice/voiceMiniPreview.js",
+      "src/ui/panelRailGeometry.js"
     ],
     "external": ["vue", "pinia", "vue-i18n"]
   },
@@ -7897,21 +7893,6 @@
     "exports": ["./voice/session-controls"],
     "modules": [
       "src/browserStorage.js",
-      "src/voice/geminiTextChat.js",
-      "src/voice/textChat.js",
-      "src/voice/textProtocol.js",
-      "src/voice/chatAttachments.js",
-      "src/voice/chatPreferences.js",
-      "src/voice/panelLayout.js",
-      "src/ui/panelRailGeometry.js",
-      "src/voice/voiceMiniPreview.js",
-      "src/voice/voiceCard.js",
-      "src/voice/voiceCardPresentation.js",
-      "src/voice/resultDisplay.js",
-      "src/voice/referents.js",
-      "src/voice/layerManifest.js",
-      "src/voice/speech.js",
-      "src/data/aircraftLayerIds.js",
       "src/cityPois.js",
       "src/data/aircraftLayerIds.js",
       "src/data/displayText.js",
@@ -7961,7 +7942,8 @@
       "src/voice/textProtocol.js",
       "src/voice/voiceCard.js",
       "src/voice/voiceCardPresentation.js",
-      "src/voice/voiceMiniPreview.js"
+      "src/voice/voiceMiniPreview.js",
+      "src/ui/panelRailGeometry.js"
     ],
     "external": ["vue", "pinia", "vue-i18n"]
   },
