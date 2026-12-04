@@ -3320,6 +3320,7 @@
   "Telemetry not enabled on this server · computed values": "القياسات غير مفعّلة على هذا الخادم · قيم محسوبة",
   "Telemetry reads while the model is on screen": "تُقرأ القياسات أثناء ظهور النموذج على الشاشة",
   "Telemetry unavailable · computed values": "القياسات غير متاحة · قيم محسوبة",
+  "Telemetry incomplete · computed values": "القياسات غير مكتملة · قيم محسوبة",
   "Telemetry unavailable · last update {ago} ago · computed values": "القياسات غير متاحة · آخر تحديث قبل {ago} · قيم محسوبة",
   "Telemetry · updated {ago} ago": "القياسات · آخر تحديث قبل {ago}",
   "Temperature": "الحرارة",

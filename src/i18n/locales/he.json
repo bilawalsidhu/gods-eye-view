@@ -3257,6 +3257,7 @@
   "Telemetry not enabled on this server · computed values": "הטלמטריה אינה מופעלת בשרת זה · ערכים מחושבים",
   "Telemetry reads while the model is on screen": "הטלמטריה נקראת כל עוד הדגם מוצג על המסך",
   "Telemetry unavailable · computed values": "הטלמטריה אינה זמינה · ערכים מחושבים",
+  "Telemetry incomplete · computed values": "הטלמטריה אינה שלמה · ערכים מחושבים",
   "Telemetry unavailable · last update {ago} ago · computed values": "הטלמטריה אינה זמינה · עדכון אחרון לפני {ago} · ערכים מחושבים",
   "Telemetry · updated {ago} ago": "טלמטריה · עודכנה לפני {ago}",
   "Temperature": "טמפרטורה",

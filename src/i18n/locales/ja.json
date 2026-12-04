@@ -3215,6 +3215,7 @@
   "Telemetry not enabled on this server · computed values": "このサーバーではテレメトリが無効 · 計算値",
   "Telemetry reads while the model is on screen": "テレメトリはモデルが画面にある間に読み取られます",
   "Telemetry unavailable · computed values": "テレメトリ利用不可 · 計算値",
+  "Telemetry incomplete · computed values": "テレメトリ不完全 · 計算値",
   "Telemetry unavailable · last update {ago} ago · computed values": "テレメトリ利用不可 · 最終更新は{ago}前 · 計算値",
   "Telemetry · updated {ago} ago": "テレメトリ · {ago}前に更新",
   "Temperature": "気温",

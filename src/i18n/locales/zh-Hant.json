@@ -3215,6 +3215,7 @@
   "Telemetry not enabled on this server · computed values": "此服務器未啟用遙測 · 計算值",
   "Telemetry reads while the model is on screen": "模型顯示在屏幕上時讀取遙測",
   "Telemetry unavailable · computed values": "遙測不可用 · 計算值",
+  "Telemetry incomplete · computed values": "遙測不完整 · 計算值",
   "Telemetry unavailable · last update {ago} ago · computed values": "遙測不可用 · 最後更新於{ago}前 · 計算值",
   "Telemetry · updated {ago} ago": "遙測 · {ago}前更新",
   "Temperature": "氣溫",

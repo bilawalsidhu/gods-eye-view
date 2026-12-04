@@ -3257,6 +3257,7 @@
   "Telemetry not enabled on this server · computed values": "Telemetria não ativada neste servidor · valores calculados",
   "Telemetry reads while the model is on screen": "A telemetria é lida enquanto o modelo está no ecrã",
   "Telemetry unavailable · computed values": "Telemetria indisponível · valores calculados",
+  "Telemetry incomplete · computed values": "Telemetria incompleta · valores calculados",
   "Telemetry unavailable · last update {ago} ago · computed values": "Telemetria indisponível · última atualização há {ago} · valores calculados",
   "Telemetry · updated {ago} ago": "Telemetria · atualizada há {ago}",
   "Temperature": "Temperatura",

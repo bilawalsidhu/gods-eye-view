@@ -3278,6 +3278,7 @@
   "Telemetry not enabled on this server · computed values": "Телеметрия не включена на этом сервере · расчётные значения",
   "Telemetry reads while the model is on screen": "Телеметрия читается, пока модель на экране",
   "Telemetry unavailable · computed values": "Телеметрия недоступна · расчётные значения",
+  "Telemetry incomplete · computed values": "Телеметрия неполная · расчётные значения",
   "Telemetry unavailable · last update {ago} ago · computed values": "Телеметрия недоступна · последнее обновление {ago} назад · расчётные значения",
   "Telemetry · updated {ago} ago": "Телеметрия · обновлено {ago} назад",
   "Temperature": "Температура",
