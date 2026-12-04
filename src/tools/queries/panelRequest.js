@@ -1,5 +1,5 @@
 /**
- * The God's Eye View panel's requests. A panel cannot reach the app's server
+ * The GEV IIN panel's requests. A panel cannot reach the app's server
  * itself: hosts serve panels from their own sites and may refuse other
  * addresses, such as a server on the user's machine. The panel asks this
  * tool instead, and it requests the path from the app's server. Large

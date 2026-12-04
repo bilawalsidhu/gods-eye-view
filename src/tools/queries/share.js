@@ -1,4 +1,4 @@
-/** Links that open God's Eye View at a view. */
+/** Links that open GEV IIN at a view. */
 
 import { VIEW_PROPERTIES, createView, viewUrl } from '../../view/index.js';
 import { defineTool, ToolError } from '../catalog.js';
