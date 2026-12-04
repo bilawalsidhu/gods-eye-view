@@ -1401,16 +1401,20 @@ export function createRendering({
     // one a live update has drawn since (no world time drawn) stays there.
     const lastAtMs = on ? -Infinity : replannedAtMs;
     replannedAtMs = -Infinity;
-    for (const record of state.records.all) {
-      const drawnAtMs = visualRecords.get(record)?.drawnAtMs;
-      if (
-        lastAtMs > -Infinity &&
-        Number.isFinite(drawnAtMs) &&
-        catchUpVisual(record, lastAtMs)
-      )
-        continue;
-      syncRecordIcon(record);
-    }
+    const redraw = () => {
+      for (const record of state.records.all) {
+        const drawnAtMs = visualRecords.get(record)?.drawnAtMs;
+        if (
+          lastAtMs > -Infinity &&
+          Number.isFinite(drawnAtMs) &&
+          catchUpVisual(record, lastAtMs)
+        )
+          continue;
+        syncRecordIcon(record);
+      }
+    };
+    if (state.icons) state.icons.batch(redraw);
+    else redraw();
   }
 
   // The vessels drawn with a card (and the selected one): their cards are
@@ -1428,10 +1432,10 @@ export function createRendering({
    */
   function followClockSegments() {
     const atMs = vesselState.worldNow();
-    if (atMs < replannedAtMs)
-      for (const [id, from] of planFrom) if (from > atMs) replanIcon(id, atMs);
-    replannedAtMs = atMs;
-    for (const id of state.icons?.due(atMs) ?? []) replanIcon(id, atMs);
+    // The icons replanned go to the renderer in one write: a seek back
+    // replans nearly every vessel.
+    if (state.icons) state.icons.batch(replanTo, atMs);
+    else replanTo(atMs);
     for (const record of carded) catchUpVisual(record, atMs);
     for (const item of modelItems.values()) catchUpVisual(item.record, atMs);
     const ridden = state.cockpitSubjectId
@@ -1448,6 +1452,15 @@ export function createRendering({
    */
   function readVesselNow(record) {
     if (segmentsOn()) catchUpVisual(record, vesselState.worldNow());
+  }
+
+  /** Draw again the icons the clock moved past `atMs` left wrong: planned
+   *  after it (the time moved back) or run out by it. */
+  function replanTo(atMs) {
+    if (atMs < replannedAtMs)
+      for (const [id, from] of planFrom) if (from > atMs) replanIcon(id, atMs);
+    replannedAtMs = atMs;
+    for (const id of state.icons?.due(atMs) ?? []) replanIcon(id, atMs);
   }
 
   /** Draw an icon's vessel again where it is at `atMs`. */

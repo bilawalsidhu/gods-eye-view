@@ -165,3 +165,43 @@ test('a position is written into a given vector, and the kept id list lasts unti
   // ids() still hands each caller a copy of its own.
   assert.notEqual(book.ids(), book.ids());
 });
+
+test('a batch writes what it puts to the set once, as last put, and reads it at once', () => {
+  const set = recordingSet();
+  const book = createIconBook(set);
+  book.put(mover({ id: 'gone' }));
+  set.calls.length = 0;
+  const result = book.batch(() => {
+    book.put(mover({ id: 'a' }), { expiresAt: T0 + 5_000 });
+    book.put(mover({ id: 'b' }), { expiresAt: T0 + 9_000 });
+    book.batch(() => book.put(mover({ id: 'a', scale: 2 })));
+    book.putMany([mover({ id: 'c' })]);
+    book.put(mover({ id: 'gone', scale: 3 }));
+    book.remove('gone');
+    assert.deepEqual(set.calls, [['remove', ['gone']]], 'nothing written yet');
+    assert.equal(book.item('a').scale, 2, 'read as put');
+    assert.equal(book.expiresAt('b'), T0 + 9_000);
+    return 'done';
+  });
+  assert.equal(result, 'done');
+  assert.deepEqual(set.calls, [
+    ['remove', ['gone']],
+    ['upsert', ['a', 'b', 'c']],
+  ]);
+  assert.deepEqual(book.due(T0 + 6_000), ['a']);
+  // A batch that throws still writes what it put.
+  set.calls.length = 0;
+  assert.throws(() =>
+    book.batch(() => {
+      book.put(mover({ id: 'd' }));
+      throw new Error('stop');
+    }),
+  );
+  assert.deepEqual(set.calls, [['upsert', ['d']]]);
+  book.put(mover({ id: 'e' }));
+  assert.deepEqual(
+    set.calls.at(-1),
+    ['upsert', ['e']],
+    'written at once again',
+  );
+});
