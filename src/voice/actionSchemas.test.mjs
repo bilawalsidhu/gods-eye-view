@@ -56,7 +56,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // layer extends it too, with its own aliases and noQuery hint. The
     // conflict-events, insider and device-sweep layers each add their own
     // aliases and noQuery hint.
-    'dff266625168c81259d66a5dfb88b6e90851233ae86b767196275fc40424fdfc',
+    '0b2fa7559f18ff6e42d74ddb526170110c7aed9106ef952a0688675735ea8823',
   );
 });
 

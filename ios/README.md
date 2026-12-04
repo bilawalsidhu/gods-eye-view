@@ -1,4 +1,4 @@
-# God's Eye View — iOS shell
+# GEV IIN — iOS shell
 
 A single-view WKWebView that runs the same Vite build the browser, the desktop
 app and the APK run — served from `http://127.0.0.1:47821/` out of
@@ -333,7 +333,7 @@ server's address problem never empties a layer the phone could read itself.
 the simulator on a macOS runner, which proves the Swift, the project spec and the
 staged bundle build together; that needs nothing but the repository. The second
 archives the app, exports an **ad-hoc** `.ipa`, checks it, and publishes it as
-`gods-eye-view.ipa` in a rolling `ios-latest` release, the way `apk-latest`
+`gev-iin.ipa` in a rolling `ios-latest` release, the way `apk-latest`
 carries the APK.
 
 GitHub occasionally cancels the compiling job before it starts, with the
@@ -391,7 +391,7 @@ keychain on the runner and is deleted at the end of the job.
 
 To get the published `.ipa` onto a phone:
 
-- **From a Mac:** open Finder, select the device, drag `gods-eye-view.ipa` onto
+- **From a Mac:** open Finder, select the device, drag `gev-iin.ipa` onto
   it.
 - **From Windows:** the file is signed for devices but not by _your_ Apple ID,
   so re-sign it first — Sideloadly or AltStore does that, and the WebView's

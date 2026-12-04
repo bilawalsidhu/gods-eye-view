@@ -96,7 +96,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     const options = parseArgs(process.argv.slice(2));
     console.error(
-      `God's Eye View MCP server reading ${options.apiBase || DEFAULT_API_BASE}`,
+      `GEV IIN MCP server reading ${options.apiBase || DEFAULT_API_BASE}`,
     );
     // A client may start several of these for one connection; they share
     // the install's panel key so the panel works whichever one it reaches.

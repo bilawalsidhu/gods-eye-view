@@ -62,38 +62,47 @@ test('the installed desktop app is looked at before the checkout', () => {
     env: { LOCALAPPDATA: 'C:\\Users\\someone\\AppData\\Local' },
     root: 'C:\\repo',
   });
-  // Windows' install directory drops the apostrophe; both spellings are tried.
-  assert.equal(
-    windows[0],
+  // The current release installs as GEV IIN; the older names follow it, and
+  // Windows' install directory drops the apostrophe.
+  const installedWindows = (product) =>
     path.join(
       'C:\\Users\\someone\\AppData\\Local',
       'Programs',
-      'Gods Eye View',
+      product,
       'resources',
       'gods-eye-view',
       '.env',
-    ),
-  );
-  assert.equal(
-    windows[1],
-    path.join(
-      'C:\\Users\\someone\\AppData\\Local',
-      'Programs',
-      "God's Eye View",
-      'resources',
-      'gods-eye-view',
-      '.env',
-    ),
-  );
+    );
+  assert.deepEqual(windows.slice(0, 3), [
+    installedWindows('GEV IIN'),
+    installedWindows('Gods Eye View'),
+    installedWindows("God's Eye View"),
+  ]);
   assert.deepEqual(windows.slice(-2), [
     path.join('C:\\repo', '.env'),
     path.join('C:\\repo', '.env.deploy'),
   ]);
   // Normalized, so the check reads the same on a Windows host.
   const mac = envCandidates({ platform: 'darwin', env: {}, root: '/repo' });
-  assert.match(
-    mac[0].split(path.sep).join('/'),
-    /^\/Applications\/God's Eye View\.app\/Contents\/Resources/,
+  const installedMac = (product) =>
+    path
+      .join(
+        '/Applications',
+        `${product}.app`,
+        'Contents',
+        'Resources',
+        'gods-eye-view',
+        '.env',
+      )
+      .split(path.sep)
+      .join('/');
+  assert.deepEqual(
+    mac.slice(0, 3).map((p) => p.split(path.sep).join('/')),
+    [
+      installedMac('GEV IIN'),
+      installedMac("God's Eye View"),
+      installedMac('Gods Eye View'),
+    ],
   );
 });
 

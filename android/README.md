@@ -1,4 +1,4 @@
-# God's Eye View — Android shell
+# GEV IIN — Android shell
 
 A single-Activity WebView that runs the Vite build on a phone as a standalone
 APK. Nothing on the Android side is a second implementation: the console is the
@@ -35,7 +35,7 @@ Gradle; it only needs `JAVA_HOME` on JDK 17 and `ANDROID_HOME`.
 and uploads the APK to the rolling `apk-latest` release on every push:
 
 ```
-https://github.com/Neo690/gods-eye-view/releases/latest/download/gods-eye-view.apk
+https://github.com/Neo690/GEV-IIN/releases/latest/download/gev-iin.apk
 ```
 
 Open that link on the phone, download, and install (the browser asks once to
@@ -70,7 +70,7 @@ usual system confirmation.
   the shell opens Settings → Install unknown apps for its own package and the
   panel says what to do. The system dialog remains the last word: nothing
   installs silently.
-- Only `https` release URLs on `github.com/Neo690/gods-eye-view`, plus the
+- Only `https` release URLs on `github.com/Neo690/GEV-IIN`, plus the
   `objects.githubusercontent.com` redirect GitHub serves the asset from, are
   accepted, so page script cannot talk the shell into installing an arbitrary
   APK.

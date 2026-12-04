@@ -34,7 +34,7 @@
  * republished while it is read is re-read rather than reported as a mismatch,
  * because two uploads of one rolling tag are not the same feed and file pair.
  *
- *   node scripts/verify-published-assets.mjs --repo=Neo690/gods-eye-view
+ *   node scripts/verify-published-assets.mjs --repo=Neo690/GEV-IIN
  *   node scripts/verify-published-assets.mjs --channel=desktop --apple-signing=false
  *
  * Exit codes: 0 when every channel passes (a SKIP is a pass, see `ios`), 1 when
@@ -92,7 +92,7 @@ export const RELEASES = Object.freeze({
   ios: Object.freeze({
     label: 'iOS IPA',
     tag: 'ios-latest',
-    assetName: 'gods-eye-view.ipa',
+    assetName: 'gev-iin.ipa',
   }),
 });
 

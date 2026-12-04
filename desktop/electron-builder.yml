@@ -1,4 +1,4 @@
-# Windows installer for God's Eye View. `desktop/build-installer.mjs` runs this
+# Windows installer for GEV IIN. `desktop/build-installer.mjs` runs this
 # configuration; every path below is relative to desktop/.
 #
 # Windows only: macOS and Linux installation runs through the Pinokio launcher
@@ -6,8 +6,8 @@
 # the shell's support surface to what this repository can actually test.
 
 appId: com.godseyeview.desktop
-productName: God's Eye View
-copyright: God's Eye View — MIT
+productName: GEV IIN
+copyright: GEV IIN — MIT
 
 directories:
   output: release
@@ -39,7 +39,7 @@ extraResources:
 # update time, and it reads the release the workflow actually writes.
 publish:
   provider: generic
-  url: https://github.com/Neo690/gods-eye-view/releases/download/desktop-latest
+  url: https://github.com/Neo690/GEV-IIN/releases/download/desktop-latest
   channel: latest
 
 win:
@@ -50,7 +50,7 @@ win:
   # The release carries one rolling asset, and latest.yml has to name the file
   # the updater will fetch. A version-stamped name would leave the stable URL
   # and the feed pointing at different files.
-  artifactName: gods-eye-view-windows-setup.exe
+  artifactName: gev-iin-windows-setup.exe
 
 nsis:
   # An assisted installer, not a silent one: the user sees where it lands and
@@ -60,7 +60,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: God's Eye View
+  shortcutName: GEV IIN
   # Window state and the shell's log in %APPDATA% survive an uninstall; the
   # installed app itself, including any keys entered in POWER UP, does not.
   deleteAppDataOnUninstall: false

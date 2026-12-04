@@ -25,7 +25,7 @@ import {
 
 const INSTALLER = Buffer.from('a windows installer, in miniature');
 const INSTALLER_SHA = sha512Base64(INSTALLER);
-const INSTALLER_NAME = 'gods-eye-view-windows-setup.exe';
+const INSTALLER_NAME = 'gev-iin-windows-setup.exe';
 
 const FEED = [
   'version: 1.0.120',
@@ -110,7 +110,7 @@ function apkRelease({
     updatedAt: '2026-11-23T12:00:00Z',
     assets: [
       {
-        name: 'gods-eye-view.apk',
+        name: 'gev-iin.apk',
         size: bytes.length,
         updatedAt: '2026-11-23T12:00:00Z',
       },
@@ -164,7 +164,7 @@ test('quoted values and the older flat feed parse the same way', () => {
 test('a feed URL yields the file name the release carries', () => {
   assert.equal(
     assetNameFromUrl(
-      'https://github.com/o/r/releases/download/desktop-latest/gods-eye-view-windows-setup.exe',
+      'https://github.com/o/r/releases/download/desktop-latest/gev-iin-windows-setup.exe',
     ),
     INSTALLER_NAME,
   );
@@ -286,7 +286,7 @@ test('a truncated download fails even when the feed is intact', () => {
 });
 
 test('a feed naming a different file than the release carries fails the gate', () => {
-  const renamed = FEED.replaceAll(INSTALLER_NAME, 'gods-eye-view-1.0.120.exe');
+  const renamed = FEED.replaceAll(INSTALLER_NAME, 'gev-iin-1.0.120.exe');
   const checks = verifyDesktop({
     release: desktopRelease(),
     feedText: renamed,
@@ -302,7 +302,7 @@ test('a feed naming a different file than the release carries fails the gate', (
   );
   assert.match(
     checks.find((entry) => entry.name === 'feed.name').detail,
-    /gods-eye-view-1\.0\.120\.exe/,
+    /gev-iin-1\.0\.120\.exe/,
   );
 });
 
@@ -368,7 +368,9 @@ test('the installer the feed names is checked, whatever brand it carries', () =>
 });
 
 test('an older installer left beside the published one fails the gate', () => {
-  const stale = 'gev-iin-windows-setup.exe';
+  // The pre-rename installer is the copy that can linger: the publisher names
+  // the new one and deletes this, so a release still carrying it fails here.
+  const stale = 'gods-eye-view-windows-setup.exe';
   const checks = verifyDesktop({
     release: desktopRelease({
       assets: [
@@ -415,7 +417,7 @@ test('a release missing the installer or the feed fails before any download', ()
   assert.equal(named.status, 'fail');
   assert.match(
     named.detail,
-    /names gods-eye-view-windows-setup\.exe, but the release carries/,
+    /names gev-iin-windows-setup\.exe, but the release carries/,
   );
 
   const noRelease = verifyDesktop({ release: null });
@@ -468,7 +470,7 @@ test('build-tools 37 signer lines parse to one signer, not none', () => {
   const checks = verifyApk({
     release: apkRelease(),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING,
@@ -491,7 +493,7 @@ test('a matching APK passes the android channel', () => {
   const bytes = Buffer.from('apk bytes');
   const checks = verifyApk({
     release: apkRelease({ bytes }),
-    apk: { path: '/tmp/gods-eye-view.apk', bytes: bytes.length },
+    apk: { path: '/tmp/gev-iin.apk', bytes: bytes.length },
     badgingText: BADGING,
     signerText: SIGNER,
   });
@@ -506,13 +508,15 @@ test('an older APK left beside the published one fails the gate', () => {
   const bytes = Buffer.from('apk bytes');
   const release = apkRelease({ bytes });
   release.assets.push({
-    name: 'gev-iin.apk',
+    // The pre-rename APK: the publisher deletes it, so one left behind is what
+    // this check exists to catch.
+    name: 'gods-eye-view.apk',
     size: bytes.length,
     updatedAt: '2026-12-03T15:42:47Z',
   });
   const checks = verifyApk({
     release,
-    apk: { path: '/tmp/gods-eye-view.apk', bytes: bytes.length },
+    apk: { path: '/tmp/gev-iin.apk', bytes: bytes.length },
     badgingText: BADGING,
     signerText: SIGNER,
   });
@@ -526,7 +530,7 @@ test('the APK version must match the notes and its version code the name', () =>
   const wrongVersion = verifyApk({
     release: apkRelease(),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING.replace('1.0.1175', '1.0.1174').replace(
@@ -547,7 +551,7 @@ test('the APK version must match the notes and its version code the name', () =>
   const wrongCode = verifyApk({
     release: apkRelease(),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING.replace("versionCode='1175'", "versionCode='1174'"),
@@ -599,7 +603,7 @@ test('an APK for another package or without a v2/v3 signature fails', () => {
   const otherPackage = verifyApk({
     release: apkRelease(),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING.replace('com.godseye.view', 'com.example.other'),
@@ -613,7 +617,7 @@ test('an APK for another package or without a v2/v3 signature fails', () => {
   const v1Only = verifyApk({
     release: apkRelease(),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING,
@@ -644,7 +648,7 @@ test('a signature apksigner refuses fails the gate with its reason', () => {
   const checks = verifyApk({
     release: apkRelease(),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING,
@@ -666,7 +670,7 @@ test('a pinned certificate must match every signer', () => {
   const base = {
     release: apkRelease(),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING,
@@ -696,7 +700,7 @@ test('the APK is checked against the release notes, and their absence is a failu
   const checks = verifyApk({
     release: apkRelease({ body: 'Built by hand' }),
     apk: {
-      path: '/tmp/gods-eye-view.apk',
+      path: '/tmp/gev-iin.apk',
       bytes: Buffer.byteLength('apk bytes'),
     },
     badgingText: BADGING,
@@ -721,7 +725,7 @@ test('no IPA is required when the Apple secrets are absent, and a stale one is r
     release: {
       tag: 'ios-latest',
       body: '',
-      assets: [{ name: 'gods-eye-view.ipa', size: 10, updatedAt: null }],
+      assets: [{ name: 'gev-iin.ipa', size: 10, updatedAt: null }],
     },
     appleSigning: 'false',
   });
@@ -734,7 +738,7 @@ test('with the Apple secrets configured the IPA must exist', () => {
     release: {
       tag: 'ios-latest',
       body: '',
-      assets: [{ name: 'gods-eye-view.ipa', size: 10, updatedAt: null }],
+      assets: [{ name: 'gev-iin.ipa', size: 10, updatedAt: null }],
     },
     appleSigning: 'true',
   });

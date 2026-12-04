@@ -207,7 +207,7 @@ jobs:
             echo "::error::$BASE_URL/ answered $code"
             exit 1
           fi
-          grep -q "<title>God's Eye View</title>" "$RUNNER_TEMP/home.html" \
+          grep -q "<title>GEV IIN</title>" "$RUNNER_TEMP/home.html" \
             || { echo "::error::the served document is not the app"; exit 1; }
 
           curl -sS --fail-with-body --max-time 120 \

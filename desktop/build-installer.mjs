@@ -67,7 +67,7 @@ if (!existsSync(path.join(DESKTOP_DIR, 'node_modules', 'electron-builder'))) {
 }
 
 console.log(
-  `packaging God's Eye View ${version}${unpackedOnly ? ' (unpacked only)' : ''}`,
+  `packaging GEV IIN ${version}${unpackedOnly ? ' (unpacked only)' : ''}`,
 );
 run(
   'npx',

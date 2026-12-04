@@ -46,7 +46,7 @@ export const APK_WORKFLOW_FILE = 'android-apk.yml';
 
 /** The rolling release the workflow overwrites on every build. */
 export const APK_RELEASE_TAG = 'apk-latest';
-export const APK_ASSET_NAME = 'gods-eye-view.apk';
+export const APK_ASSET_NAME = 'gev-iin.apk';
 export const APK_APPLICATION_ID = 'com.godseye.view';
 
 /** Where the last installed build is remembered, so a watch loop is quiet. */

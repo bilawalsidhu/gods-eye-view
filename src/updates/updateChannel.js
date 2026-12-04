@@ -18,7 +18,7 @@
 import { msg } from '../i18n/marker.js';
 
 /** The one repository every channel reads from. */
-export const REPO = 'Neo690/gods-eye-view';
+export const REPO = 'Neo690/GEV-IIN';
 
 /** Rolling release tag per platform, and the artefact that proves it shipped. */
 export const CHANNELS = [
@@ -26,7 +26,7 @@ export const CHANNELS = [
     id: 'android',
     label: msg('Android'),
     tag: 'apk-latest',
-    assetMatch: 'gods-eye-view.apk',
+    assetMatch: 'gev-iin.apk',
     install:
       'The app downloads the APK itself and opens the system installer, after a one-time grant to install from this app. Settings and presets survive an in-place install.',
   },
@@ -37,7 +37,7 @@ export const CHANNELS = [
     // The armor does not exist until signing is configured in CI, so the
     // artefact is a probe, not a requirement: the release page itself is the
     // thing to open.
-    assetMatch: 'gods-eye-view.ipa',
+    assetMatch: 'gev-iin.ipa',
     install:
       'An ad-hoc .ipa installs through Finder, Sideloadly or AltStore; the WebView storage (provider keys) survives a re-sign.',
   },
@@ -45,6 +45,9 @@ export const CHANNELS = [
     id: 'windows',
     label: msg('Windows'),
     tag: 'desktop-latest',
+    // Generic on purpose: electron-builder names the installer after
+    // productName until the workflow renames it, so the channel looks for any
+    // Setup .exe rather than one exact file name.
     assetMatch: 'setup',
     assetMatchExtension: '.exe',
     install:

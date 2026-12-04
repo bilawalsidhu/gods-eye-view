@@ -47,7 +47,7 @@ final class ApkUpdater {
 
   private static final String TAG = "GodsEyeView";
   private static final String ACTION_STATUS = "com.godseye.view.UPDATE_STATUS";
-  private static final String APK_NAME = "gods-eye-view-update.apk";
+  private static final String APK_NAME = "gev-iin-update.apk";
 
   /** What this updater needs from the shell that owns it. */
   interface Host {
@@ -165,7 +165,7 @@ final class ApkUpdater {
     String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
     String path = uri.getPath() == null ? "" : uri.getPath();
     if ("github.com".equals(host)) {
-      return path.startsWith("/Neo690/gods-eye-view/releases/");
+      return path.startsWith("/Neo690/GEV-IIN/releases/");
     }
     return "objects.githubusercontent.com".equals(host);
   }

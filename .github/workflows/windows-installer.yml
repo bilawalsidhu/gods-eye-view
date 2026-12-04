@@ -123,8 +123,9 @@ jobs:
           # $LASTEXITCODE unset — a check against that empty value fails on
           # every run, whatever the app answered.
           $app = Start-Process -FilePath $exe.FullName -ArgumentList '--verify' -Wait -PassThru
-          # The shell writes why it failed into the profile it ran under.
-          $log = Join-Path $env:APPDATA "Gods Eye View/logs/main.log"
+          # The shell writes why it failed into the profile it ran under,
+          # which electron-builder names after the package's productName.
+          $log = Join-Path $env:APPDATA "GEV IIN/logs/main.log"
           if (Test-Path $log) { Get-Content $log -Tail 20 }
           if ($app.ExitCode -ne 0) { throw "the packaged app did not answer /api/setup/status (exit $($app.ExitCode))" }
           'the packaged app answered /api/setup/status'
@@ -150,13 +151,18 @@ jobs:
           $versionFile = 'desktop/release/version.txt'
           if (-not (Test-Path $versionFile)) { throw 'the build wrote no version.txt' }
           $version = (Get-Content $versionFile -Raw).Trim()
-          Copy-Item $installer.FullName gods-eye-view-windows-setup.exe
+          Copy-Item $installer.FullName gev-iin-windows-setup.exe
           $notes = "Built from $env:GITHUB_SHA ($version) on $env:GITHUB_REF_NAME."
           gh release view desktop-latest 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create desktop-latest --title "God's Eye View — Windows" --notes $notes
+            gh release create desktop-latest --title "GEV IIN — Windows" --notes $notes
           }
-          gh release upload desktop-latest gods-eye-view-windows-setup.exe --clobber
+          gh release upload desktop-latest gev-iin-windows-setup.exe --clobber
+          # The pre-rename installer and its block map must not linger: the feed
+          # names the new file, and a stale pair under the old name would keep an
+          # older build installable.
+          gh release delete-asset desktop-latest gods-eye-view-windows-setup.exe --yes 2>$null
+          gh release delete-asset desktop-latest gods-eye-view-windows-setup.exe.blockmap --yes 2>$null
           # The differential update needs the block map beside the feed; the
           # updater falls back to a full download without it, but the smaller
           # download is the point of shipping one.
@@ -175,4 +181,4 @@ jobs:
           # is read-only, so the id is resolved first.
           $desktopRelease = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/desktop-latest" --jq '.id'
           gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$desktopRelease" -f make_latest=false | Out-Null
-          "Download: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/desktop-latest/gods-eye-view-windows-setup.exe"
+          "Download: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/desktop-latest/gev-iin-windows-setup.exe"

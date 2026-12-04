@@ -127,8 +127,8 @@ const drain = () => new Promise((resolve) => setTimeout(resolve, 0));
 test('resolveUpdateInfo reports an available update per published channel', () => {
   const info = resolveUpdateInfo(
     [
-      release('apk-latest', NEWER, [asset('gods-eye-view.apk')]),
-      release('ios-latest', OLD, [asset('gods-eye-view.ipa')]),
+      release('apk-latest', NEWER, [asset('gev-iin.apk')]),
+      release('ios-latest', OLD, [asset('gev-iin.ipa')]),
       release('desktop-latest', NEWER, [asset("God's Eye View Setup 1.2.3.exe")]),
     ],
     bundled,
@@ -144,9 +144,9 @@ test('resolveUpdateInfo reports an available update per published channel', () =
   const android = info.channels[0];
   assert.equal(
     android.openUrl,
-    `https://github.com/${REPO}/releases/download/x/gods-eye-view.apk`,
+    `https://github.com/${REPO}/releases/download/x/gev-iin.apk`,
   );
-  assert.equal(android.artefactName, 'gods-eye-view.apk');
+  assert.equal(android.artefactName, 'gev-iin.apk');
 });
 
 test('resolveUpdateInfo falls back to the release page when an artefact is missing', () => {
@@ -202,7 +202,7 @@ test('a --clobber republication is an update despite the frozen release date', (
         published_at: '2026-10-22T18:49:11Z',
         updated_at: '2026-11-01T13:26:17Z',
         assets: [
-          asset('gods-eye-view.apk', {
+          asset('gev-iin.apk', {
             created_at: '2026-11-01T13:26:14Z',
             updated_at: '2026-11-01T13:26:16Z',
           }),
@@ -226,7 +226,7 @@ test('an artefact older than the bundle stays current even from a later page dat
         tag_name: 'apk-latest',
         published_at: '2026-10-22T18:49:11Z',
         updated_at: '2026-11-01T13:26:17Z',
-        assets: [asset('gods-eye-view.apk', {
+        assets: [asset('gev-iin.apk', {
           created_at: '2026-11-01T13:26:14Z',
           updated_at: '2026-11-01T13:26:16Z',
         })],
@@ -243,7 +243,7 @@ test('assets without stamps fall back to the release page timestamps', () => {
   // The stamp candidates never throw on an asset whose dates were stripped,
   // and resolve to the page's published_at as before.
   const info = resolveUpdateInfo(
-    [release('apk-latest', NEWER, [asset('gods-eye-view.apk')])],
+    [release('apk-latest', NEWER, [asset('gev-iin.apk')])],
     bundled,
   );
   const android = info.channels.find((c) => c.id === 'android');
@@ -289,7 +289,7 @@ test('fetchReleases returns [] instead of throwing on network failure', async ()
 test('the published API endpoint is the repository the channels read', () => {
   assert.equal(
     RELEASES_API,
-    'https://api.github.com/repos/Neo690/gods-eye-view/releases?per_page=20',
+    'https://api.github.com/repos/Neo690/GEV-IIN/releases?per_page=20',
   );
 });
 
@@ -310,7 +310,7 @@ test('the panel renders one row per channel and opens the artefact on click', as
   );
   info = resolveUpdateInfo(
     [
-      release('apk-latest', NEWER, [asset('gods-eye-view.apk')]),
+      release('apk-latest', NEWER, [asset('gev-iin.apk')]),
       release('desktop-latest', OLD, [asset('GEV Setup 1.0.exe')]),
     ],
     bundled,
@@ -337,7 +337,7 @@ test('the panel renders one row per channel and opens the artefact on click', as
   // the artefact url exactly once.
   list.children[0].children[3].dispatch('click');
   assert.deepEqual(opened, [
-    `https://github.com/${REPO}/releases/download/x/gods-eye-view.apk`,
+    `https://github.com/${REPO}/releases/download/x/gev-iin.apk`,
   ]);
   // The harness shell is Windows, whose channel resolved as current: the hero
   // exists but stays dimmed, offering the release page and not a fake
@@ -368,7 +368,7 @@ test('the shell\'s own platform gets an amber hero button that opens its artefac
   info = resolveUpdateInfo(
     [
       release('desktop-latest', NEWER, [asset('GEV Setup 1.1.0.exe')]),
-      release('apk-latest', OLD, [asset('gods-eye-view.apk')]),
+      release('apk-latest', OLD, [asset('gev-iin.apk')]),
     ],
     bundled,
   );
@@ -405,7 +405,7 @@ test('the hero is absent when the shell\'s channel was never published', async (
       checkForUpdate: () => info,
     },
   );
-  info = resolveUpdateInfo([release('apk-latest', NEWER, [asset('gods-eye-view.apk')])], bundled);
+  info = resolveUpdateInfo([release('apk-latest', NEWER, [asset('gev-iin.apk')])], bundled);
   button.dispatch('click');
   await drain();
   const dialog = doc.body.children.find((c) => c.tagName === 'DIV');
@@ -489,7 +489,7 @@ test('a shell that can install takes the update instead of opening a browser', a
   info = resolveUpdateInfo(
     [
       release('desktop-latest', NEWER, [asset('GEV Setup 1.1.0.exe')]),
-      release('apk-latest', OLD, [asset('gods-eye-view.apk')]),
+      release('apk-latest', OLD, [asset('gev-iin.apk')]),
     ],
     bundled,
   );

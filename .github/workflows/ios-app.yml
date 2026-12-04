@@ -550,7 +550,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cp ios/build/ipa/GodsEyeView.ipa gods-eye-view.ipa
+          cp ios/build/ipa/GodsEyeView.ipa gev-iin.ipa
           NOTES="Built from ${GITHUB_SHA} (${GEV_VERSION_NAME}) on ${GITHUB_REF_NAME}.
 
           Ad-hoc signed: it installs only on the devices the provisioning profile
@@ -558,8 +558,11 @@ jobs:
           (${GEV_PROFILE_EXPIRES}). On a Mac, drag it onto the device in Finder; on
           a PC, re-sign it with your own Apple ID (AltStore, Sideloadly)."
           gh release view ios-latest >/dev/null 2>&1 \
-            || gh release create ios-latest --title "God's Eye View — iOS" --notes "$NOTES"
-          gh release upload ios-latest gods-eye-view.ipa --clobber
+            || gh release create ios-latest --title "GEV IIN — iOS" --notes "$NOTES"
+          gh release upload ios-latest gev-iin.ipa --clobber
+          # Pre-rename name: removed once the new one is published, so the
+          # release page never offers a stale archive.
+          gh release delete-asset ios-latest gods-eye-view.ipa --yes 2>/dev/null || true
           gh release edit ios-latest --notes "$NOTES"
 
           # Only one release per repository can be "the latest", and the Android
@@ -571,7 +574,7 @@ jobs:
           # is read-only, so the id is resolved first.
           IOS_RELEASE="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/ios-latest" --jq '.id')"
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$IOS_RELEASE" -f make_latest=false >/dev/null
-          echo "Download: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/ios-latest/gods-eye-view.ipa"
+          echo "Download: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/ios-latest/gev-iin.ipa"
 
       # The runner is discarded, but the identity is not left where a later step
       # could use it, and the profile never survives into an artifact.

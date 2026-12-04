@@ -1,9 +1,9 @@
 {
   "name": "gods-eye-view-desktop",
-  "productName": "God's Eye View",
+  "productName": "GEV IIN",
   "version": "1.0.0",
   "private": true,
-  "description": "Desktop shell for God's Eye View: starts the app's local server and shows the globe in its own window.",
+  "description": "Desktop shell for GEV IIN: starts the app's local server and shows the globe in its own window.",
   "main": "main.js",
   "license": "MIT",
   "author": {

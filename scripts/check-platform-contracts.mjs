@@ -60,17 +60,17 @@ export const DESKTOP_APP_ID = 'com.godseyeview.desktop';
 export const RELEASE_CHANNELS = Object.freeze({
   android: Object.freeze({
     tag: 'apk-latest',
-    asset: 'gods-eye-view.apk',
+    asset: 'gev-iin.apk',
     workflow: '.github/workflows/android-apk.yml',
   }),
   ios: Object.freeze({
     tag: 'ios-latest',
-    asset: 'gods-eye-view.ipa',
+    asset: 'gev-iin.ipa',
     workflow: '.github/workflows/ios-app.yml',
   }),
   windows: Object.freeze({
     tag: 'desktop-latest',
-    asset: 'gods-eye-view-windows-setup.exe',
+    asset: 'gev-iin-windows-setup.exe',
     workflow: '.github/workflows/windows-installer.yml',
   }),
 });
@@ -469,7 +469,7 @@ export function evaluatePlatformContracts(files) {
         !desktopWorkflow.includes('GEV_DESKTOP_VERSION') &&
         !desktopWorkflow.includes('github.run_number') &&
         textOf(files, 'desktop/electron-builder.yml').includes(
-          'artifactName: gods-eye-view-windows-setup.exe',
+          'artifactName: gev-iin-windows-setup.exe',
         ),
       'the build stamps 1.<days>.<minutes> from the clock, overrides the package version with it, writes version.txt and the release reads that file instead of a declared 1.0.0 or a chosen run number',
     ),
