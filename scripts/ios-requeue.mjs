@@ -59,6 +59,9 @@ const USAGE =
  * Every condition matters. `runner_name` empty and `steps` empty together are
  * what distinguish "never acquired a runner" from "ran and was cancelled";
  * `conclusion` is what keeps a failed job out, however few steps it managed.
+ * A job whose `steps` list is missing is refused too: without it there is no
+ * proof that nothing ran, and this script only retries what it can prove did
+ * not start.
  *
  * @param {{conclusion?: string|null, runner_name?: string|null, steps?: unknown[]}} job
  * @returns {boolean}
@@ -67,7 +70,7 @@ export function neverAcquiredRunner(job) {
   if (!job) return false;
   if (job.conclusion !== 'cancelled') return false;
   if (job.runner_name) return false;
-  return Array.isArray(job.steps) ? job.steps.length === 0 : true;
+  return Array.isArray(job.steps) && job.steps.length === 0;
 }
 
 /**

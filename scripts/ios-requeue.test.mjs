@@ -74,6 +74,12 @@ test('a cancelled job whose steps list is non-empty is not starved', () => {
   );
 });
 
+test('a job whose steps list is missing is not treated as starved', () => {
+  const noSteps = { conclusion: 'cancelled', runner_name: '' };
+  assert.equal(neverAcquiredRunner(noSteps), false);
+  assert.equal(shouldRequeue(starvedRun, noSteps), false);
+});
+
 test('a successful job is left alone', () => {
   assert.equal(
     shouldRequeue(
