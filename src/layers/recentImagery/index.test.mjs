@@ -204,6 +204,14 @@ const settleTimes = async (count = 4) => {
   for (let i = 0; i < count; i += 1) await settle();
 };
 
+/** A `computeViewRectangle` fake: the view in degrees, answered in radians. */
+const viewRect = (west, south, east, north) => () => ({
+  west: Cesium.Math.toRadians(west),
+  south: Cesium.Math.toRadians(south),
+  east: Cesium.Math.toRadians(east),
+  north: Cesium.Math.toRadians(north),
+});
+
 test('a refused box is loud, says its size and persists until a box succeeds; so does a tool refusal', async () => {
   const f = fixture();
   f.layer.enable();
@@ -1011,6 +1019,152 @@ test('USE VIEW takes the camera rectangle and refuses a view over the cap instea
   assert.ok(Math.abs(f.snap().box.west + 97.8) < 1e-9, 'the box is kept');
 });
 
+test('at enable a remembered box off-screen gives way to the view; a box chosen for this enable, or one on screen, stays', () => {
+  const kyiv = viewRect(30.4, 50.4, 30.6, 50.5);
+  const near = (value, expected) => Math.abs(value - expected) < 1e-9;
+
+  // Restored from local storage while the camera looks at Kyiv: the view wins.
+  const local = fixture();
+  local.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  local.viewer.camera.computeViewRectangle = kyiv;
+  local.layer.enable();
+  assert.ok(near(local.snap().box.west, 30.4), 'the view is the box');
+  assert.equal(local.catalog.searches.length, 1, 'one search, for the view');
+
+  // A share link that turns the layer on keeps its box.
+  const shared = fixture();
+  shared.layer.setParams(LINK_BOX, { origin: 'share-restore' });
+  shared.viewer.camera.computeViewRectangle = kyiv;
+  shared.layer.enable(shared.viewer, { visibilityOrigin: 'share-restore' });
+  assert.ok(near(shared.snap().box.west, -97.8), 'the link box stays');
+
+  // A share link that turns the layer on without a box moves a remembered
+  // off-screen box to the view, and writes nothing as the recipient's choice.
+  const boxless = fixture();
+  boxless.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  boxless.viewer.camera.computeViewRectangle = kyiv;
+  boxless.layer.enable(boxless.viewer, { visibilityOrigin: 'share-restore' });
+  assert.ok(near(boxless.snap().box.west, 30.4), 'the view is the box');
+  assert.deepEqual(boxless.dataManager.adopted, [], 'nothing published');
+
+  // The same switch-on by a person publishes each key once.
+  const person = fixture();
+  person.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  person.viewer.camera.computeViewRectangle = kyiv;
+  person.layer.enable(person.viewer, { visibilityOrigin: 'user' });
+  assert.deepEqual(
+    person.dataManager.adopted.flatMap(([, params]) => Object.keys(params)),
+    ['west', 'south', 'east', 'north', 'a', 'b'],
+    'one write per key',
+  );
+
+  // The live hash restores the box while the layer stays off: the next enable follows the view.
+  const reloaded = fixture();
+  reloaded.layer.setParams(LINK_BOX, { origin: 'share-restore' });
+  reloaded.viewer.camera.computeViewRectangle = kyiv;
+  reloaded.layer.enable(reloaded.viewer, { visibilityOrigin: 'user' });
+  assert.ok(near(reloaded.snap().box.west, 30.4), 'the view is the box');
+
+  // A remembered box the camera still shows stays.
+  const onScreen = fixture();
+  onScreen.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  onScreen.viewer.camera.computeViewRectangle = viewRect(-98, 30, -97.5, 30.5);
+  onScreen.layer.enable();
+  assert.ok(near(onScreen.snap().box.west, -97.8), 'the box on screen stays');
+
+  // A box left from before the last disable gives way too.
+  const drawn = fixture();
+  drawn.layer.enable();
+  drawn.layer.setBox(BOX);
+  drawn.layer.disable();
+  drawn.viewer.camera.computeViewRectangle = kyiv;
+  drawn.layer.enable();
+  assert.ok(
+    near(drawn.snap().box.west, 30.4),
+    'the box from before the disable gives way',
+  );
+
+  // A box set while the layer is off is kept.
+  const setWhileOff = fixture();
+  setWhileOff.layer.setBox(BOX);
+  setWhileOff.viewer.camera.computeViewRectangle = kyiv;
+  setWhileOff.layer.enable();
+  assert.ok(near(setWhileOff.snap().box.west, -97.8), 'the set box stays');
+
+  const programmatic = fixture();
+  programmatic.layer.setParams(LINK_BOX);
+  programmatic.viewer.camera.computeViewRectangle = kyiv;
+  programmatic.layer.enable();
+  assert.ok(
+    near(programmatic.snap().box.west, -97.8),
+    'a programmatic box stays',
+  );
+
+  // Without ground in view the remembered box stays and is searched.
+  const noView = fixture();
+  noView.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  noView.layer.enable();
+  assert.ok(near(noView.snap().box.west, -97.8), 'the box stays');
+  assert.equal(noView.catalog.searches.length, 1);
+  assert.ok(
+    Math.abs(noView.catalog.searches[0].request.box.west + 97.8) < 1e-9,
+  );
+
+  // A dateline box overlaps a view across the dateline.
+  const dateline = fixture();
+  dateline.layer.enable();
+  dateline.layer.setBox(FIJI_BOX);
+  dateline.layer.disable();
+  dateline.viewer.camera.computeViewRectangle = viewRect(178, -19, -176, -16);
+  dateline.layer.enable();
+  assert.ok(near(dateline.snap().box.west, 179), 'the dateline box stays');
+});
+
+test('at enable a remembered box off-screen with a view over the cap is dropped and the view refused with its size', () => {
+  const f = fixture();
+  f.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  f.viewer.camera.computeViewRectangle = viewRect(0, 20, 40, 60);
+  f.layer.enable();
+  assert.equal(f.snap().box, null, 'the far box is not searched');
+  assert.match(f.snap().boxError, /^View is [\d,]+ km wide · limit 1,000 km$/);
+  assert.equal(f.catalog.searches.length, 0, 'nothing searched');
+  assert.deepEqual(
+    f.dataManager.adopted.at(-1)?.[1],
+    { west: null, south: null, east: null, north: null, a: null, b: null },
+    'the dropped box is published, so a reload does not bring it back',
+  );
+});
+
+test('leaving Contacts or a cancelled switch-off brings the box and pins back wherever the camera is', async () => {
+  for (const options of [
+    { visibilityOrigin: 'context-restore' },
+    { visibilityOrigin: 'context-intent-replay' },
+    { compensation: true },
+  ]) {
+    const message = String(JSON.stringify(options));
+    const f = fixture();
+    f.viewer.camera.computeViewRectangle = viewRect(-98, 30, -97.5, 30.5);
+    await f.ready();
+    f.layer.setMode('ab');
+    f.layer.setAssignment('a', S18);
+    f.layer.setAssignment('b', L16);
+    f.layer.disable();
+    f.viewer.camera.computeViewRectangle = viewRect(30.4, 50.4, 30.6, 50.5);
+    f.layer.enable(f.viewer, options);
+    assert.ok(Math.abs(f.snap().box.west - BOX.west) < 1e-9, message);
+    assert.equal(f.catalog.searches.length, 2, message);
+    f.catalog.resolveLast();
+    await settle();
+    assert.equal(f.snap().pins.a.key, S18, message);
+    assert.equal(f.snap().pins.b.key, L16, message);
+    assert.equal(
+      f.dataManager.adopted.some(([, params]) => params.west === null),
+      false,
+      message,
+    );
+  }
+});
+
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {
   // The renderer's query port picks the ellipsoid through the camera's own.
   const f = fixture({ ports: (viewer) => ({ query: fakeSceneQuery(viewer) }) });
@@ -1103,6 +1257,13 @@ test('ZOOM IN: an oversized box or view flies top-down to its centre at the heig
   assert.equal(f.snap().zoomToFit, false);
   assert.equal(f.layer.zoomToFit(), null);
   assert.equal(flights.length, 3);
+  // A polar box: its centre moves south until the fitted view is accepted.
+  f.layer.setBox({ west: 10, south: 82, east: 140, north: 89.9 });
+  assert.match(f.snap().boxError, /^Box is 1,022 km wide/);
+  f.layer.zoomToFit();
+  assert.equal(flights.length, 4);
+  assert.ok(Math.abs(deg(landing(3).longitude) - 75) < 1e-9);
+  assert.ok(Math.abs(deg(landing(3).latitude) - 84.151) < 1e-3);
 });
 
 test('alpha, split and visible range notify without re-rendering the row', async () => {
