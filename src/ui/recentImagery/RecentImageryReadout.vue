@@ -8,6 +8,7 @@ import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
+import { RI_BUTTON_LABELS } from './buttonLabels.js';
 import UiSlider from '../kit/UiSlider.js';
 
 // Every block exists from the start, in its final order. The owner computes
@@ -34,6 +35,9 @@ const modeOptions = computed(() =>
     :aria-label="t('Recent imagery')"
     :hidden="view.hidden"
     :data-mode="view.mode"
+    :data-days="view.days ?? undefined"
+    :data-day-pick="view.dayPick"
+    :data-day-pick-shown="view.dayPickShown || undefined"
     :data-owns-escape="view.ownsEscape || undefined"
     ><div id="ri-actions" class="ri-block ri-actions-row"
       ><RailCardBlocks :blocks="view.actions" card-id="recent-imagery" /></div
@@ -63,7 +67,7 @@ const modeOptions = computed(() =>
         :title="t('Fly in until the view fits the 1,000 km limit')"
         :disabled="!view.notice.fit"
         :aria-hidden="String(!view.notice.fit)"
-        >{{ t('ZOOM IN') }}</UiButton
+        >{{ t(RI_BUTTON_LABELS.zoomIn) }}</UiButton
       ></div
     ><ContextListCard
       id="recent-imagery"
