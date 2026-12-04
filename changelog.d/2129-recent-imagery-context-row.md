@@ -4,4 +4,4 @@
   after one catalogue check per settled view. It says nothing where there is
   no clear day. Tapping it, or pressing Enter on it, turns Recent Imagery on
   with its box on the view. Opening Context or zooming never turns the layer
-  on (Denis Groshev, @ZloyS, #0000).
+  on (Denis Groshev, @ZloyS, #2129).
