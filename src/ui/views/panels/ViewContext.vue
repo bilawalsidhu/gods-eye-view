@@ -17,10 +17,11 @@ import { placeIdentity, viewPin, viewPlaceName } from '../../placeCard.js';
 import { beyondOnlyHead, cardScopeRank, isOverheadLayer, overheadFold } from '../../inspectorOverhead.js';
 import { overheadRangeKm } from '../../contextRadius.js';
 import { weatherFacts, weatherLook } from '../../spotConditions.js';
-import { WEATHER_PANEL_LAYER_IDS, imageryInInspect, lastLoadedCounts } from '../../contextLists.js';
+import { WEATHER_PANEL_LAYER_IDS, imageryDayButton, imageryInInspect, lastLoadedCounts, waitForImageryDay, waitForImageryInInspect } from '../../contextLists.js';
 import { clockLine, contextAgeShort, contextAgeText, dayLengthMinutes } from '../../contextTime.js';
 import { SUGGESTED_LAYERS_SHOWN, suggestLayers } from '../../layerSuggestions.js';
 import { FIELD_ICONS, fieldReading } from '../../fieldReading.js';
+import { displayDay, displayMetres } from '../../../layers/recentImagery/display.js';
 import { useLayerFinderStore } from '../../stores/layerFinder.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -606,6 +607,8 @@ onBeforeUpdate(() => {
   if (!heldFocus && active.matches('.layer-card__toggle, .context-list-card__page-button')) {
     heldFocus = { fallback: active.closest('.layer-card') ?? active };
   }
+  // The imagery row goes while the camera moves and when its layer turns on.
+  if (!heldFocus && active.matches('[data-imagery-row]')) heldFocus = { fallback: rowFallback(viewBox.value) };
   if (!heldFocus && active.matches('.view-context__block, .view-context__blocks, .nearby-lists__title, .view-context__radius input')) {
     heldFocus = { fallback: active };
   }
@@ -884,6 +887,57 @@ function openDataLayers() {
   revealDataLayers(chrome);
 }
 
+// The date stays on one line in every locale, including those without word spaces.
+const imageryRow = computed(() => {
+  const offer = store.viewImagery;
+  if (!offer || store.card || contextNeedle.value || globeView.value) return null;
+  const text = t('Recent imagery · clear {resolution} on {date}', {
+    resolution: displayMetres(offer.resolutionM),
+    date: '\u0000',
+  });
+  const at = text.indexOf('\u0000');
+  if (at < 0) return { before: text, date: '', after: '' };
+  return { before: text.slice(0, at), date: displayDay(offer.day), after: text.slice(at + 1) };
+});
+
+// The Imagery readout shows in Inspect on its next panel frame. After the
+// timeout, focus stays where the row's removal put it.
+const IMAGERY_SHOW_WAIT_MS = 2_000;
+// The layer's own search lists the days. Focus waits on the day list until
+// then, and moves only if it is still there.
+const IMAGERY_DAY_WAIT_MS = 15_000;
+
+// When the row goes, hand its focus to the Imagery section's days unless the user moved it.
+async function openImagery(event) {
+  const button = event.currentTarget;
+  const doc = globalThis.document;
+  const held = button?.contains(doc?.activeElement);
+  await store.openViewImagery();
+  await nextTick();
+  if (!held || button.isConnected) return;
+  const fell = doc.activeElement;
+  if (fell && fell !== doc.body && !(viewBox.value && fell === rowFallback(viewBox.value))) return;
+  await waitForImageryInInspect(IMAGERY_SHOW_WAIT_MS);
+  await nextTick();
+  const active = doc.activeElement;
+  if (active && active !== doc.body && active !== fell) return;
+  const box = viewBox.value;
+  const section = box?.querySelector('[data-context-section="recent-imagery"]');
+  const list = section?.querySelector('.context-list-card__head');
+  const target =
+    imageryDayButton(section) ??
+    list ??
+    section?.querySelector('button') ??
+    (box && rowFallback(box)) ??
+    doc.querySelector('#global-context-panel [data-rail-scroller][tabindex]');
+  target?.focus({ preventScroll: true });
+  if (!list || target !== list) return;
+  const day = await waitForImageryDay(section, IMAGERY_DAY_WAIT_MS);
+  if (!day || doc.activeElement !== list) return;
+  day.focus({ preventScroll: true });
+  day.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
 const suggestions = computed(() => {
   if (!SUGGESTED_LAYERS_SHOWN || !finder.controlsMounted) return [];
   const rows = store.inspectorRows;
@@ -958,6 +1012,11 @@ function openSuggested() {
       </div>
     </template>
 
+    <UiButton v-if="imageryRow" class="view-context__pointer" data-imagery-row @click="openImagery">
+      <UiIcon :name="FIELD_ICONS['recent-imagery']" :size="null" />
+      <span class="view-context__pointer-text">{{ imageryRow.before }}<span class="view-context__pointer-date">{{ imageryRow.date }}</span>{{ imageryRow.after }}</span>
+      <span class="view-context__pointer-go">{{ t('Open') }} ›</span>
+    </UiButton>
 
     <template v-if="!anyOn">
       <p v-if="contextNeedle" class="view-context__empty" role="status">{{ tn(0, '{n} results', '{n} results', { n: formatNumber(0) }) }}</p>
