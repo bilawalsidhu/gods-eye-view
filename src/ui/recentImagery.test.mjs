@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
 import { createRecentImageryPanel } from './recentImagery.js';
+import { layerGuide, startGuide } from './omnibarGuide.js';
 import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
@@ -23,10 +24,20 @@ import {
 } from '../layers/recentImagery/testDoubles.mjs';
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
+import { t as translate } from '../i18n/index.js';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
+import { escapeRegExp } from './omnibarRows.js';
 
 const S18 = 'S30:2026-09-18';
 const L16 = 'L30:2026-09-16';
 const V21 = 'VIIRS:2026-09-21';
+
+// The walk names the Recent Imagery buttons by the buttons' own labels.
+const USE_VIEW = translate(RI_BUTTON_LABELS.useView);
+const ZOOM_IN = translate(RI_BUTTON_LABELS.zoomIn);
+/** A pattern from a template whose ${} parts match literally. */
+const said = (strings, ...parts) =>
+  new RegExp(String.raw(strings, ...parts.map(escapeRegExp)));
 
 // ---- the test document ------------------------------------------------------
 // The readout renders its cards with Vue, so it runs in a real document. These
@@ -589,6 +600,208 @@ test('cards carry thumbnail, date, sensor, cloud, START HERE and PREVIEW; the ch
   f.layer.setShowUnavailable(true);
   assert.equal(f.chip(V21, 'a').disabled, true);
   assert.equal(f.part(f.card(V21), 'ri-card-cloud').textContent, 'no imagery');
+});
+
+async function startDayStep(t) {
+  const steps = layerGuide(
+    { id: 'recent-imagery', shown: 'Recent Imagery' },
+    () => true,
+    { readAltitude: () => 0 },
+  );
+  const day = steps.at(-1);
+  t.after(startGuide([day], { title: 'Recent Imagery' }));
+  await settle();
+  return {
+    assertWaiting() {
+      assert.match(
+        document.querySelector('.gev-guide-text')?.textContent ?? '',
+        /Pick a day/,
+      );
+      assert.equal(day.done(), false);
+    },
+    waitForEnd() {
+      assert.equal(day.done(), true);
+      return t.waitFor(() => assert.ok(!document.querySelector('.gev-guide')), {
+        timeout: 5000,
+      });
+    },
+  };
+}
+
+test('the day step waits through an existing START HERE preview until another day is picked', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  assert.ok(f.card(S18).classList.contains('preview'));
+  const guide = await startDayStep(t);
+  guide.assertWaiting();
+  f.open(L16);
+  assert.equal(f.snap().pins.a.key, L16);
+  await guide.waitForEnd();
+});
+
+test('a late automatic preview keeps the day step open until the user pins it', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: false });
+  await f.ready();
+  assert.equal(f.snap().preview.key, null);
+  const guide = await startDayStep(t);
+  f.thumbnails.probe(V21, 'present');
+  assert.ok(f.card(V21).classList.contains('preview'));
+  guide.assertWaiting();
+  f.key('s');
+  assert.ok(f.chip(V21, 'a').classList.contains('active'));
+  await guide.waitForEnd();
+});
+
+test('with an existing pin the day step waits for another day to be shown', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.chip(S18, 'a').click();
+  assert.ok(f.chip(S18, 'a').classList.contains('active'));
+  const guide = await startDayStep(t);
+  guide.assertWaiting();
+  f.open(L16);
+  assert.equal(f.snap().pins.a.key, L16);
+  await guide.waitForEnd();
+});
+
+test('with an existing pin, a day clicked while being checked ends the day step once it shows as A', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.chip(S18, 'a').click();
+  const guide = await startDayStep(t);
+  // Not yet known to have imagery: previewed until its check lands.
+  f.open(V21);
+  assert.equal(f.snap().pins.a.key, S18);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  assert.equal(f.snap().pins.a.key, V21);
+  await guide.waitForEnd();
+});
+
+test('a day pinned before its check lands keeps the day step open until its image shows', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.chip(V21, 'a').click();
+  assert.equal(f.snap().pins.a.key, V21);
+  assert.equal(f.snap().shown.a, null);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  assert.equal(f.snap().shown.a, V21);
+  await guide.waitForEnd();
+});
+
+test('the day step follows an arrow-key pick once its preview arrives', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.key('Home');
+  assert.equal(f.snap().preview.pending, V21);
+  guide.assertWaiting();
+  f.thumbnails.probe(V21, 'present');
+  await guide.waitForEnd();
+});
+
+test('a pending day pick from a previous search cannot finish the day step', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: false });
+  await f.ready();
+  const guide = await startDayStep(t);
+  f.key('ArrowDown');
+  f.key('Home');
+  assert.equal(f.snap().preview.pending, V21);
+  f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
+  f.catalog.resolveLast();
+  await settle();
+  f.thumbnails.probe(V21, 'present');
+  assert.ok(f.card(V21).classList.contains('preview'));
+  guide.assertWaiting();
+  f.open(V21);
+  await guide.waitForEnd();
+});
+
+const imagerySteps = () =>
+  layerGuide({ id: 'recent-imagery', shown: 'Recent Imagery' }, () => true, {
+    readAltitude: () => 0,
+  });
+
+test('with the first day shown, the day step points at another day’s tile', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  f.thumbnails.probe(V21, 'present');
+  f.chip(V21, 'a').click();
+  assert.equal(f.cards()[0].dataset.key, V21);
+  assert.ok(f.chip(V21, 'a').classList.contains('active'));
+  const [target] = imagerySteps().at(-1).targets();
+  const key = target.closest('.ri-card').dataset.key;
+  assert.notEqual(key, V21);
+  // Outside A / B the tile shows the day as A.
+  assert.ok(target.matches('.ri-card-open'));
+  assert.equal(f.chip(key, 'a').disabled, false);
+});
+
+test('in A / B with both days pinned, the day step points at a third day', async (t) => {
+  const f = fixture(t);
+  await f.ready();
+  for (const key of [V21, S18, L16]) f.thumbnails.probe(key, 'present');
+  f.layer.setMode('ab');
+  f.chip(V21, 'b').click();
+  f.chip(L16, 'a').click();
+  await settle();
+  assert.deepEqual([f.snap().pins.a.key, f.snap().pins.b.key], [L16, V21]);
+  assert.equal(f.cards()[0].dataset.key, V21);
+  const [target] = imagerySteps().at(-1).targets();
+  assert.equal(target.closest('.ri-card').dataset.key, S18);
+  assert.equal(target.dataset.slot, 'a');
+});
+
+test('a search with no day to show gives the walk the list’s reason', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const steps = imagerySteps();
+  const useView = steps.find((step) => said`${USE_VIEW}`.test(step.text()));
+  const readout = document.querySelector('.recent-imagery-readout');
+  assert.equal(readout.dataset.days, undefined, 'not while it searches');
+  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
+  await settle();
+  assert.equal(readout.dataset.days, '0');
+  assert.match(useView.text(), /No imagery/);
+  // Every day probed empty: the cards go, and the day step says so.
+  f.layer.setSources({ hls: true, viirs: true });
+  f.layer.setBox({ ...BOX, west: BOX.west - 0.1 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.ok(f.cards().length > 0);
+  for (const card of f.cards()) f.thumbnails.probe(card.dataset.key, 'empty');
+  await settle();
+  assert.equal(f.cards().length, 0);
+  assert.equal(readout.dataset.days, '0');
+  assert.match(steps.at(-1).text(), /Every day is empty here/);
+});
+
+test('after Zoom in, a search with no day points the walk back at Use view', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox({ west: 0, south: 0, east: 20, north: 20 });
+  assert.equal(f.byId('ri-zoom-in').disabled, false);
+  const zoomStep = imagerySteps().find((step) =>
+    said`${ZOOM_IN}`.test(step.text()),
+  );
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ candidates: [], errors: [] });
+  await settle();
+  assert.equal(f.byId('ri-zoom-in').disabled, true);
+  assert.match(zoomStep.text(), /No imagery/);
+  assert.match(
+    zoomStep.text(),
+    said`Move or zoom the map, then press ${USE_VIEW}`,
+  );
+  assert.doesNotMatch(zoomStep.text(), said`${ZOOM_IN}`);
+  assert.deepEqual(zoomStep.targets(), [f.byAction('use-view')]);
 });
 
 test('the selection bar reads the mode, both rows and a preview, with × reserved when empty', async (t) => {
