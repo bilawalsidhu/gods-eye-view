@@ -9,6 +9,7 @@ import { allocateSourceCap, resolveCatalogCap } from './cap.js';
 import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
 import { loadLithuaniaSources } from './lithuania.js';
+import { loadMissouriSources } from './missouri.js';
 import { loadOttawaSourcesFromOpenData } from './ottawa.js';
 import { loadQuebecSources, QUEBEC_CAMERA_SOURCE_COUNT } from './quebec.js';
 import { loadTaiwanSources } from './taiwan.js';
@@ -189,6 +190,13 @@ const LIVE_PACKS = [
     name: 'houston',
     enabled: () => envOptIn('CCTV_HOUSTON_ENABLED'),
     load: loadHoustonSourcesFromOpenData,
+  },
+  {
+    // MoDOT publishes no reuse terms for its traveler-map cameras, so the pack
+    // is off unless the operator opts in (see DATA_SOURCES.md).
+    name: 'missouri',
+    enabled: () => envOptIn('CCTV_MISSOURI_ENABLED'),
+    load: loadMissouriSources,
   },
   {
     name: 'quebec',

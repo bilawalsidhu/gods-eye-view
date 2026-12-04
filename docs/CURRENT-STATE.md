@@ -4529,6 +4529,30 @@ cameras nearest downtown, Uptown, the Medical Center, IAH and Galveston.
 every 3 minutes. The 4,000 shared catalog slots are allocated round-robin, so
 this pack does not silently drop another region.
 
+## Missouri (MoDOT) CCTV source pack
+
+With `CCTV_MISSOURI_ENABLED=1`, the CCTV catalog adds Missouri cameras from the
+two JSON files behind MoDOT's public Traveler Information Map:
+`https://traveler.modot.org/timconfig/feed/desktop/StreamingCams2.json` for
+live cameras and `https://traveler.modot.org/map/js/snapshot.json` for rural
+stills. Each file is fetched on its own, so one failing leaves the other's
+cameras in place. Live cameras play through the HLS puller and are kept only
+when their stream is an HTTPS `/rtplive/<camera>/playlist.m3u8` on a MoDOT
+`sfsNN-traveler.modot.mo.gov` host or Ozarks Traffic's
+`sN.ozarkstrafficoneview.com`; rows MoDOT marks `err: true` are dropped. Stills
+must resolve inside `https://traveler.modot.org/traffic_camera_snapshots/` as a
+`.jpg`. Kansas City's KC Scout cameras use a different endpoint that refuses
+server requests and is not a playlist, so they are not loaded. The feeds carry
+no bearing; headings use the shared id-hash fallback at low confidence. A camera
+within 60 km of St. Louis, Springfield, Kansas City or Columbia takes that city;
+the rest are labelled Missouri. `server/providers/cctv/missouri.test.mjs`
+covers the pack.
+
+MoDOT publishes no reuse terms for these cameras, so the pack is off by default
+and makes no request to MoDOT unless the flag is exactly `1`. Once enabled, it
+loads up to 300 cameras nearest the four metros; `CCTV_MISSOURI_MAX_SOURCES`
+sets the cap (8–400). Video and frames are relayed on demand and not archived.
+
 ## Location controls
 
 Contacts and mapped-site search feedback filter subject-window installation matches by surface distance from the current subject position, within the stated 100 km radius; the retained tile-fetch square is only a loading window.
