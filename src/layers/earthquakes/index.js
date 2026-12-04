@@ -32,6 +32,7 @@ import {
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import {
   beginSpotlightReconcile,
+  clearSpotlightLayerCount,
   endSpotlightReconcile,
   hasLayerSpotlight,
   isSpotlightHidden,
@@ -275,10 +276,15 @@ export function createEarthquakesLayer({
   /** Fade one disc's flat fill (and restore the one faded before). */
   function fadeDisc(stableId) {
     if (!ripples || !_discs || _fadedDiscId === stableId) return;
+    const next = _eventById.get(stableId);
+    if (layerMatchesSpotlightTarget(EARTHQUAKES_LAYER_ID)) {
+      _fadedDiscId = next ? stableId : null;
+      rebuildDisplay();
+      return;
+    }
     const changed = [];
     const before = _eventById.get(_fadedDiscId);
     if (before) changed.push(discItem(before, false));
-    const next = _eventById.get(stableId);
     if (next) changed.push(discItem(next, true));
     _fadedDiscId = next ? stableId : null;
     if (changed.length) _discs.upsert(changed);
@@ -605,6 +611,7 @@ export function createEarthquakesLayer({
         _spotlightUnsub();
         _spotlightUnsub = null;
       }
+      clearSpotlightLayerCount(EARTHQUAKES_LAYER_ID);
       if (_discs) _discs.show = false;
       removeClickHandler();
       clearSelection();
@@ -691,6 +698,7 @@ export function createEarthquakesLayer({
         _spotlightUnsub();
         _spotlightUnsub = null;
       }
+      clearSpotlightLayerCount(EARTHQUAKES_LAYER_ID);
       removeClickHandler();
       clearSelection();
       ripples?.dispose?.();

@@ -7,6 +7,7 @@ import {
   beginSpotlightReconcile,
   buildSpotlightPredicate,
   clearSpotlight,
+  clearSpotlightLayerCount,
   computeFlightInterestScore,
   countryCodeForMmsi,
   endSpotlightReconcile,
@@ -482,7 +483,10 @@ test('spotlight modes follow the 3-state contract (spotlight, isolate, exclude) 
   assert.equal(isSpotlightMatch('flights', 'b2', ual), false);
   assert.equal(isSpotlightHidden('flights', 'a1', dal), false);
   assert.equal(isSpotlightHidden('flights', 'b2', ual), true);
-  assert.equal(isSpotlightHidden('ais-live-vessels', 'v1', { type: 'Cargo' }), false);
+  assert.equal(
+    isSpotlightHidden('ais-live-vessels', 'v1', { type: 'Cargo' }),
+    false,
+  );
 
   // 3) exclude: hides matches, NEVER dims non-matches, NEVER pins matches
   applySpotlight({
@@ -583,9 +587,18 @@ test('spatial region scoping supports antimeridian bbox, polygon with holes, and
       ],
     },
   });
-  assert.equal(polyPred('ais-live-vessels', { type: 'Tanker', lat: 1, lon: 1 }), true);
-  assert.equal(polyPred('ais-live-vessels', { type: 'Tanker', lat: 5, lon: 5 }), false); // inside hole
-  assert.equal(polyPred('ais-live-vessels', { type: 'Cargo', lat: 1, lon: 1 }), false); // wrong category
+  assert.equal(
+    polyPred('ais-live-vessels', { type: 'Tanker', lat: 1, lon: 1 }),
+    true,
+  );
+  assert.equal(
+    polyPred('ais-live-vessels', { type: 'Tanker', lat: 5, lon: 5 }),
+    false,
+  ); // inside hole
+  assert.equal(
+    polyPred('ais-live-vessels', { type: 'Cargo', lat: 1, lon: 1 }),
+    false,
+  ); // wrong category
 
   // 3) Center + radiusKm (near London 51.5074, -0.1278, 50 km)
   const londonPred = buildSpotlightPredicate({
@@ -680,4 +693,209 @@ test('createContactIcons spotlightHidden is independent of setThinned', () => {
 
   icons.setSpotlightHidden('a1', false);
   assert.equal(icons.shown('a1'), true);
+});
+
+test('frozen spotlight snapshot preserves numeric bbox and polygon rings across applySpotlight round-trip', () => {
+  const outer = [
+    [100, -1],
+    [104, -1],
+    [104, 3],
+    [100, 3],
+    [100, -1],
+  ];
+  const hole = [
+    [101.5, 0.5],
+    [102.5, 0.5],
+    [102.5, 1.5],
+    [101.5, 1.5],
+    [101.5, 0.5],
+  ];
+  applySpotlight({
+    mode: 'isolate',
+    layers: ['flights'],
+    operator: 'Delta',
+    label: 'Delta in polygon',
+    region: {
+      bbox: [100, -1, 104, 3],
+      polygons: [[outer, hole]],
+    },
+  });
+  const snap = getSpotlightState();
+  assert.deepEqual(snap.spec.region.bbox, [100, -1, 104, 3]);
+  assert.deepEqual(snap.spec.region.polygons[0][0][0], [100, -1]);
+
+  clearSpotlight();
+  applySpotlight(snap.spec);
+  assert.equal(
+    isSpotlightMatch('flights', 'in-shell', {
+      callsign: 'DAL1',
+      lat: 0,
+      lon: 100.5,
+    }),
+    true,
+    'point inside outer shell matches after snapshot round-trip',
+  );
+  assert.equal(
+    isSpotlightMatch('flights', 'in-hole', {
+      callsign: 'DAL2',
+      lat: 1.0,
+      lon: 102.0,
+    }),
+    false,
+    'point inside polygon hole does not match after snapshot round-trip',
+  );
+  assert.equal(
+    isSpotlightMatch('flights', 'outside', {
+      callsign: 'DAL3',
+      lat: 5.0,
+      lon: 102.0,
+    }),
+    false,
+    'point outside polygon does not match after snapshot round-trip',
+  );
+});
+
+test('live spatial predicate overrides stale seeded match IDs when a flight leaves the area', () => {
+  const spec = {
+    mode: 'exclude',
+    layers: ['flights'],
+    operator: 'Delta',
+    label: 'Delta near JFK',
+    region: { center: { lat: 40.6413, lon: -73.7781 }, radiusKm: 20 },
+  };
+  const predicate = buildSpotlightPredicate(spec);
+  const state = refreshSpotlightFromAnalystItems(
+    [{ layerKey: 'flights', id: 'dal-1', icao24: 'a00001' }],
+    {
+      label: spec.label,
+      mode: spec.mode,
+      layerKey: 'flights',
+      layers: ['flights'],
+      predicate,
+      spec,
+    },
+  );
+  assert.equal(state.matchCount, 1);
+
+  // While near JFK, the seeded flight is hidden under exclude.
+  assert.equal(
+    isSpotlightHidden('flights', 'dal-1', {
+      callsign: 'DAL100',
+      lat: 40.65,
+      lon: -73.78,
+    }),
+    true,
+  );
+  // Once it flies to Heathrow, live predicate wins over the stale seeded ID.
+  assert.equal(
+    isSpotlightHidden('flights', 'dal-1', {
+      callsign: 'DAL100',
+      lat: 51.47,
+      lon: -0.4543,
+    }),
+    false,
+  );
+});
+
+test('dateline-crossing polygons unwrap continuously and exclude Greenwich', () => {
+  const pred = buildSpotlightPredicate({
+    layers: ['flights'],
+    region: {
+      polygons: [
+        [
+          [
+            [179, -2],
+            [-179, -2],
+            [-179, 2],
+            [179, 2],
+            [179, -2],
+          ],
+          [
+            [179.7, -0.5],
+            [-179.7, -0.5],
+            [-179.7, 0.5],
+            [179.7, 0.5],
+            [179.7, -0.5],
+          ],
+        ],
+      ],
+    },
+  });
+  assert.equal(pred('flights', { lat: 0, lon: 179.5 }), true);
+  assert.equal(pred('flights', { lat: 0, lon: -179.5 }), true);
+  assert.equal(
+    pred('flights', { lat: 0, lon: 179.9 }),
+    false,
+    'point inside dateline-crossing hole is excluded',
+  );
+  assert.equal(
+    pred('flights', { lat: 0, lon: 0 }),
+    false,
+    'Greenwich must not match an antimeridian polygon',
+  );
+});
+
+test('flag matching rejects substring collisions (US vs Russia) and non-numeric MMSI strings', () => {
+  assert.equal(countryCodeForMmsi('273ABCDEF'), null);
+  assert.equal(countryCodeForMmsi('27312345 '), null);
+  assert.equal(countryCodeForMmsi(273123456.5), null);
+  assert.equal(countryCodeForMmsi('273456789'), 'RU');
+
+  const usPred = buildSpotlightPredicate({
+    layers: ['ais-live-vessels'],
+    flag: 'US',
+  });
+  assert.equal(
+    usPred('ais-live-vessels', { flag: 'Russia', country: 'Russia' }),
+    false,
+    'flag "US" must never false-match "Russia"',
+  );
+  assert.equal(
+    usPred('ais-live-vessels', { country: 'United States' }),
+    true,
+    'flag "US" matches "United States"',
+  );
+  assert.equal(
+    usPred('ais-live-vessels', { flagCode: 'US' }),
+    true,
+    'flag "US" matches exact ISO code "US"',
+  );
+});
+
+test('polar radius circle matches across opposite longitudes near the pole', () => {
+  const polarPred = buildSpotlightPredicate({
+    layers: ['flights'],
+    region: { center: { lat: 88, lon: 0 }, radiusKm: 250 },
+  });
+  // 88N 0E -> 89.9N 180E is ~233.5 km over the North Pole.
+  assert.equal(polarPred('flights', { lat: 89.9, lon: 180 }), true);
+  // 88N 0E -> 85N 0E is ~333.6 km.
+  assert.equal(polarPred('flights', { lat: 85, lon: 0 }), false);
+});
+
+test('clearSpotlightLayerCount clears a disabled layer count and notifies listeners', () => {
+  applySpotlight({
+    mode: 'spotlight',
+    layers: ['flights', 'military'],
+    aircraftClass: 'helicopter',
+    label: 'Helicopters',
+  });
+  beginSpotlightReconcile('flights');
+  spotlightVisit('flights', 'f1', { aircraftClass: 'helicopter' });
+  spotlightVisit('flights', 'f2', { aircraftClass: 'helicopter' });
+  endSpotlightReconcile('flights');
+
+  beginSpotlightReconcile('military');
+  spotlightVisit('military', 'm1', { aircraftClass: 'helicopter' });
+  endSpotlightReconcile('military');
+  assert.equal(getSpotlightLiveCount(), 3);
+
+  let notifiedCount = -1;
+  const unsub = subscribeSpotlightCount((s) => {
+    notifiedCount = s.matchCount;
+  });
+  clearSpotlightLayerCount('flights');
+  unsub();
+  assert.equal(getSpotlightLiveCount(), 1);
+  assert.equal(notifiedCount, 1);
 });

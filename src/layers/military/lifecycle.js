@@ -1,7 +1,10 @@
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
 import { forgetPlacedAircraft } from '../flights/placed.js';
-import { subscribeSpotlight } from '../../data/spotlight.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 
 export function createLifecycle({
   flightState,
@@ -191,6 +194,7 @@ export function createLifecycle({
         flightState._spotlightUnsub();
         flightState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('military');
     },
 
     /**
@@ -237,6 +241,7 @@ export function createLifecycle({
         flightState._spotlightUnsub();
         flightState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('military');
       parts.rendering._releaseModels();
       parts.icons._disposeIcons();
       parts.tracking._disposeTrackedIcon();

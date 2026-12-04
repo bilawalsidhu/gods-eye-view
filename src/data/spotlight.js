@@ -965,7 +965,7 @@ export function resolveSpotlightCountryCode(value) {
  */
 export function countryCodeForMmsi(mmsi) {
   if (typeof mmsi === 'number') {
-    if (!Number.isFinite(mmsi) || mmsi < 200_000_000 || mmsi >= 800_000_000) {
+    if (!Number.isInteger(mmsi) || mmsi < 200_000_000 || mmsi >= 800_000_000) {
       return null;
     }
     const mid = Math.floor(mmsi / 1_000_000);
@@ -979,10 +979,14 @@ export function countryCodeForMmsi(mmsi) {
   let end = len;
   while (end > start && mmsi.charCodeAt(end - 1) <= 32) end -= 1;
   if (end - start !== 9) return null;
+  for (let i = start; i < end; i += 1) {
+    const ch = mmsi.charCodeAt(i);
+    if (ch < 48 || ch > 57) return null;
+  }
   const d0 = mmsi.charCodeAt(start) - 48;
   const d1 = mmsi.charCodeAt(start + 1) - 48;
   const d2 = mmsi.charCodeAt(start + 2) - 48;
-  if (d0 < 2 || d0 > 7 || d1 < 0 || d1 > 9 || d2 < 0 || d2 > 9) return null;
+  if (d0 < 2 || d0 > 7) return null;
   const mid = d0 * 100 + d1 * 10 + d2;
   const idx = MMSI_MID_TO_IDX[mid];
   return idx ? MID_CODE_LIST[idx] : null;
@@ -1054,7 +1058,7 @@ function matchesFlag(layerId, record, targetIso, lowerRawFlag) {
     if (targetIso && equalsTrimmedIgnoreCase(val, targetIso.toLowerCase())) {
       return true;
     }
-    if (lowerRawFlag && includesIgnoreCase(val, lowerRawFlag)) {
+    if (lowerRawFlag && equalsTrimmedIgnoreCase(val, lowerRawFlag)) {
       return true;
     }
     if (targetIso) {
@@ -1083,7 +1087,14 @@ function matchesFlag(layerId, record, targetIso, lowerRawFlag) {
 const DEG_TO_RAD = Math.PI / 180;
 const EARTH_RADIUS_KM = 6371.0088;
 
-function compileRing(ring) {
+function unwrapLonNear(lon, refLon) {
+  let u = lon;
+  while (u - refLon > 180) u -= 360;
+  while (u - refLon < -180) u += 360;
+  return u;
+}
+
+function compileRing(ring, anchorLon = null) {
   if (!Array.isArray(ring) || ring.length < 3) return null;
   const n = ring.length;
   const coords = new Float64Array(n * 2);
@@ -1092,12 +1103,15 @@ function compileRing(ring) {
   let minLat = Infinity;
   let maxLat = -Infinity;
   let valid = 0;
+  let prevLon = Number.isFinite(anchorLon) ? anchorLon : null;
   for (let i = 0; i < n; i += 1) {
     const pt = ring[i];
     if (!Array.isArray(pt) || pt.length < 2) continue;
-    const lon = Number(pt[0]);
+    const rawLon = Number(pt[0]);
     const lat = Number(pt[1]);
-    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    if (!Number.isFinite(rawLon) || !Number.isFinite(lat)) continue;
+    const lon = prevLon === null ? rawLon : unwrapLonNear(rawLon, prevLon);
+    prevLon = lon;
     coords[valid * 2] = lon;
     coords[valid * 2 + 1] = lat;
     if (lon < minLon) minLon = lon;
@@ -1180,7 +1194,7 @@ function normalizePolygonsInput(raw) {
 function compileSpotlightRegion(region) {
   if (!region || typeof region !== 'object') return null;
 
-  // 1) Polygons (with holes)
+  // 1) Polygons (with holes, unwrapped continuously across the antimeridian)
   const rawPolys = normalizePolygonsInput(region.polygons ?? region.geometry);
   const compiledPolys = [];
   for (let p = 0; p < rawPolys.length; p += 1) {
@@ -1188,9 +1202,10 @@ function compileSpotlightRegion(region) {
     if (!Array.isArray(poly) || poly.length === 0) continue;
     const outer = compileRing(poly[0]);
     if (!outer) continue;
+    const outerAnchorLon = (outer.minLon + outer.maxLon) / 2;
     const holes = [];
     for (let h = 1; h < poly.length; h += 1) {
-      const hole = compileRing(poly[h]);
+      const hole = compileRing(poly[h], outerAnchorLon);
       if (hole) holes.push(hole);
     }
     compiledPolys.push({ outer, holes });
@@ -1235,8 +1250,12 @@ function compileSpotlightRegion(region) {
     const latRad = lat * DEG_TO_RAD;
     const cosLat = Math.cos(latRad);
     const latSpan = radiusKm / 110.574;
+    const maxAbsLat = Math.min(90, Math.abs(lat) + latSpan);
+    const cosMaxLat = Math.cos(maxAbsLat * DEG_TO_RAD);
     const lonSpan =
-      Math.abs(cosLat) > 0.02 ? radiusKm / (111.32 * Math.abs(cosLat)) : 360;
+      maxAbsLat < 80 && cosMaxLat > 0.02
+        ? radiusKm / (111.32 * cosMaxLat)
+        : 360;
     circle = {
       lat,
       lon,
@@ -1632,15 +1651,19 @@ function freezeStateSnapshot() {
 
 let _cachedState = freezeStateSnapshot();
 
-function deepFreezeShallowSpec(spec) {
-  if (!spec || typeof spec !== 'object') return null;
-  if (Array.isArray(spec))
-    return Object.freeze(spec.map(deepFreezeShallowSpec));
+function deepFreezeValue(val) {
+  if (!val || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return Object.freeze(val.map(deepFreezeValue));
   const out = {};
-  for (const [k, v] of Object.entries(spec)) {
-    out[k] = v && typeof v === 'object' ? deepFreezeShallowSpec(v) : v;
+  for (const [k, v] of Object.entries(val)) {
+    out[k] = deepFreezeValue(v);
   }
   return Object.freeze(out);
+}
+
+function deepFreezeShallowSpec(spec) {
+  if (!spec || typeof spec !== 'object') return null;
+  return deepFreezeValue(spec);
 }
 
 function getOrCreateLayerSet(layerId) {
@@ -1924,6 +1947,9 @@ export function hasLayerSpotlight(layerId) {
 
 function matchesRawSpotlight(layerId, entityId, record) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
+  if (_predicate && record) {
+    return Boolean(_predicate(layerId, record));
+  }
   if (entityId !== null && entityId !== undefined) {
     const key = typeof entityId === 'string' ? entityId : String(entityId);
     const set = _matchIdsByLayer.get(layerId);
@@ -1933,9 +1959,6 @@ function matchesRawSpotlight(layerId, entityId, record) {
       const aliasSet = _matchIdsByLayer.get(alias);
       if (aliasSet && aliasSet.has(key)) return true;
     }
-  }
-  if (_predicate && record) {
-    return Boolean(_predicate(layerId, record));
   }
   return false;
 }
@@ -2031,6 +2054,27 @@ export function endSpotlightReconcile(layerId) {
 }
 
 /**
+ * Remove a disabled or destroyed layer's reconciled spotlight match count so
+ * turning off a layer never leaves a stale match count in the status HUD.
+ * @param {string} layerId
+ */
+export function clearSpotlightLayerCount(layerId) {
+  if (!layerId) return;
+  const canonical = layerId === 'vessels' ? 'ais-live-vessels' : layerId;
+  const scratch = _reconcileScratchByLayer.get(layerId);
+  if (scratch) scratch.clear();
+  const had = _liveCountByLayer.delete(canonical);
+  if (!had) return;
+  let total = 0;
+  for (const count of _liveCountByLayer.values()) total += count;
+  if (_liveMatchCount !== total) {
+    _liveMatchCount = total;
+    _cachedState = freezeStateSnapshot();
+    notifyCountListeners();
+  }
+}
+
+/**
  * Populate spotlight membership directly from `analystEngine.query()` items
  * (`Array<{ layerKey, id, icao24?, vesselId?, mmsi?, noradId? }>`).
  *
@@ -2052,6 +2096,7 @@ export function refreshSpotlightFromAnalystItems(items, meta = {}) {
       ? meta.layerKey.trim()
       : null;
 
+  const shouldSeedIds = meta.seedIds !== false;
   let itemCount = 0;
   for (let i = 0; i < list.length; i += 1) {
     const item = list[i];
@@ -2062,6 +2107,10 @@ export function refreshSpotlightFromAnalystItems(items, meta = {}) {
       (_active ? _layerKey : null);
     if (!layerId) continue;
     layersSeen.add(layerId);
+    if (!shouldSeedIds) {
+      itemCount += 1;
+      continue;
+    }
     const set = getOrCreateLayerSet(layerId);
     let addedAny = false;
     const addKey = (val) => {

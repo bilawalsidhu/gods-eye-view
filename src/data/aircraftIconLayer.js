@@ -1211,6 +1211,7 @@ export function createAircraftIcons({
    */
   let _lastSpotlightRev = -1;
   let _lastSpotlightReconcileMs = -Infinity;
+  let _spotlightIconsDirty = false;
   function _syncSpotlightHidden(nowMs = Date.now()) {
     const icons = state._icons;
     if (!icons || typeof icons.setSpotlightHidden !== 'function') return;
@@ -1222,13 +1223,19 @@ export function createAircraftIcons({
       }
       _lastSpotlightRev = rev;
       _lastSpotlightReconcileMs = nowMs;
+      _spotlightIconsDirty = false;
       return;
     }
-    if (rev === _lastSpotlightRev && nowMs - _lastSpotlightReconcileMs < 500) {
+    if (
+      !_spotlightIconsDirty &&
+      rev === _lastSpotlightRev &&
+      nowMs - _lastSpotlightReconcileMs < 500
+    ) {
       return;
     }
     _lastSpotlightRev = rev;
     _lastSpotlightReconcileMs = nowMs;
+    _spotlightIconsDirty = false;
 
     const trackedId = state._trackedIcao;
     const pendingId = state._pendingTrackingRestoreIcao;
@@ -1577,6 +1584,20 @@ export function createAircraftIcons({
     state._icons.put(_baseItem(icao24, icao24 !== state._trackedIcao), {
       expiresAt: -Infinity,
     });
+    if (
+      layerMatchesSpotlightTarget(layerId) &&
+      typeof state._icons.setSpotlightHidden === 'function'
+    ) {
+      const record = state.records?.data?.get(icao24) ?? null;
+      const exempt =
+        icao24 === state._trackedIcao ||
+        icao24 === state._pendingTrackingRestoreIcao ||
+        icao24 === state._cockpitSubjectId;
+      if (!exempt && isSpotlightHidden(layerId, icao24, record)) {
+        state._icons.setSpotlightHidden(icao24, true);
+      }
+      _spotlightIconsDirty = true;
+    }
     _applyIconPresentation(icao24);
     _settleIcon(icao24);
   }
@@ -1604,6 +1625,7 @@ export function createAircraftIcons({
 
   /** Drop a contact and everything the layer keeps for it. */
   function _forgetContact(icao24) {
+    if (state._icons?.has(icao24)) _spotlightIconsDirty = true;
     state._icons?.remove(icao24);
     rotors.delete(icao24);
     planFrom.delete(icao24);
