@@ -77,6 +77,14 @@ const FOLLOWABLE = new Set([
 ]);
 
 /**
+ * A card item's height: a locator pin's, else its reported altitude, else
+ * the height it is drawn at.
+ */
+function cardHeightM(card) {
+  return card.pinHeightM ?? card.altitudeM ?? card.renderAltitudeM ?? 0;
+}
+
+/**
  * Connects the Context panel's entity card to the globe: a click on anything a
  * layer can identify opens its card, and the card's actions fly to it, follow
  * it or ask GEV about it. Layers keep their own click behaviour; this listens
@@ -167,7 +175,7 @@ export function installEntityContext({
     const port = camera();
     if (!port || !Number.isFinite(card?.lat) || !Number.isFinite(card?.lon))
       return null;
-    const height = card.pinHeightM ?? card.altitudeM ?? 0;
+    const height = cardHeightM(card);
     const framing = card.obscured ? WORLD_FOCUS_FRAMING['sighting-area'] : null;
     const pitch = framing?.pitchDeg ?? (card.kind === 'satellite' ? -90 : -45);
     const range = framing?.rangeM ?? FRAME_RANGE[card.kind] ?? DEFAULT_RANGE;
@@ -559,6 +567,7 @@ export function installEntityContext({
       lat: live.latitude,
       lon: live.longitude,
       altitudeM: live.altitudeM,
+      renderAltitudeM: live.renderAltitudeM,
       onGround: live.onGround === true,
     };
   }
@@ -575,6 +584,7 @@ export function installEntityContext({
       lat: fresh.lat,
       lon: fresh.lon,
       altitudeM: fresh.altitudeM,
+      renderAltitudeM: fresh.renderAltitudeM,
       onGround: fresh.onGround === true,
     };
   }
@@ -600,7 +610,9 @@ export function installEntityContext({
       (card?.moving ? recordCentre(card) : null) ??
       centre;
     ringCentre = centre;
-    const height = centre.onGround ? 0 : ringHeightM(centre.altitudeM);
+    const height = centre.onGround
+      ? 0
+      : ringHeightM(centre.altitudeM ?? centre.renderAltitudeM);
     const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}`;
     if (ringPositions && placeKey === ringPlaceKey && radiusKm === ringRadiusKm)
       return syncRingFollow();
@@ -679,12 +691,7 @@ export function installEntityContext({
       const pose = camera()?.pose();
       if (!pose || !Number.isFinite(card?.lat) || !Number.isFinite(card?.lon))
         return null;
-      return onScreen(
-        pose,
-        card.lat,
-        card.lon,
-        card.pinHeightM ?? card.altitudeM ?? 0,
-      );
+      return onScreen(pose, card.lat, card.lon, cardHeightM(card));
     },
     isOpen,
     replaceDockedPhoto(identity, { fromPin }) {

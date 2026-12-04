@@ -1567,7 +1567,7 @@ test('Ask withholds a pinned wildlife location when its source or exact observat
   assert.equal(store.card.identity.id, sighting.stableId);
 });
 
-test('Nearby rows give the navigation owner the wildlife cell and locator pin frames', async (t) => {
+test('Nearby rows give the navigation owner the wildlife cell, locator pin and aircraft frames', async (t) => {
   const nowMs = Date.UTC(2026, 10, 24, 12);
   const [sighting] = normalizeInatObservations(
     [
@@ -1609,6 +1609,27 @@ test('Nearby rows give the navigation owner the wildlife cell and locator pin fr
       height: place.heightM,
       radius: 1,
       range: 8_000,
+    },
+    {
+      id: 'flights',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'HLJ631',
+            icao24: 'a00001',
+            callsign: 'HLJ631',
+            lat: 30.3,
+            lon: -97.7,
+            onGround: false,
+            altitudeM: null,
+            renderAltitudeM: 10_000,
+          },
+        ],
+      },
+      center: { lat: 30.3, lon: -97.7 },
+      height: 10_000,
+      radius: 1,
+      range: 30_000,
     },
   ]) {
     await t.test(id, (t) => {

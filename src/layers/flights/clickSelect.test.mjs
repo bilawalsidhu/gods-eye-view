@@ -311,3 +311,17 @@ for (const kind of AIRCRAFT_LAYERS) {
     assert.equal(app.flightState._trackedIcao, 'abc123');
   });
 }
+
+test('flights: a follow frames an aircraft with no reported altitude by the height it is drawn at', (t) => {
+  const app = aircraftLayer(t, AIRCRAFT_LAYERS[0]);
+  app.flightState.records.data.set('abc123', {
+    callsign: 'ABC123',
+    altitude: null,
+    renderAltitudeM: 3000,
+  });
+  app.click('abc123');
+  // At 3,000 m the follow range is 3,000 × 1.1 + 2,500 = 5,800 m.
+  const { viewFrom } = app.flightState._followTarget;
+  assert.equal(viewFrom.y, -5800 * 0.8);
+  assert.equal(viewFrom.z, 5800 * 0.55);
+});

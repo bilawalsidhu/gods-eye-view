@@ -219,11 +219,8 @@ export function createQueries({
       position: clone(basePos),
       latitude: carto.lat,
       longitude: carto.lon,
-      // The cockpit instrument reports aviation altitude, not the Cesium
-      // ellipsoid height of the camera/ground-clamped render position. The
-      // latter can be slightly negative over terrain near the surface. An
-      // altitude the aircraft never reported stays null (the cockpit shows it
-      // as unavailable) rather than borrowing the 10 km render default.
+      // Reported barometric altitude in metres, sticky; null until the contact
+      // reports one or is seen on the ground.
       altitudeM: Number.isFinite(info?.altitude) ? info.altitude : null,
       renderAltitudeM: Number.isFinite(info?.renderAltitudeM)
         ? info.renderAltitudeM
@@ -304,7 +301,8 @@ export function createQueries({
    *   military flag + route-plausibility verdict.
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
    *   lon: number|null, altitudeM: number|null, measuredHeightM: number|null,
-   *   speedMps: number|null, heading: number|null, verticalRateMps: number|null, onGround: boolean,
+   *   renderAltitudeM: number|null, speedMps: number|null, heading: number|null,
+   *   verticalRateMps: number|null, onGround: boolean,
    *   military: boolean, aircraftClass: string|null, transmitter: boolean,
    *   stationType: string|null, originCountry: string|null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
@@ -352,6 +350,9 @@ export function createQueries({
         info?.renderAltitudeInvented === true
           ? null
           : num(info?.renderAltitudeM),
+      // Ellipsoid height the aircraft is drawn at; readers use it when
+      // `altitudeM` is null.
+      renderAltitudeM: num(info?.renderAltitudeM),
       speedMps: num(info?.velocity),
       heading: num(info?.true_track),
       verticalRateMps: num(info?.verticalRate),

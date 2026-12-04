@@ -27,6 +27,15 @@ import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { FOOT_M } from '../../data/units.js';
 
+/**
+ * Reported baro altitude in metres, or null. `altitudeFt` keeps the approach
+ * altitude after a landing, so a grounded contact uses only `groundAltitudeM`.
+ */
+function aviationAltitudeM(info) {
+  if (info?.onGround) return info.groundAltitudeM ?? null;
+  return Number.isFinite(info?.altitudeFt) ? info.altitudeFt * FOOT_M : null;
+}
+
 export function createQueries({
   flightState,
   services,
@@ -131,13 +140,7 @@ export function createQueries({
       position: clone(basePos),
       latitude: carto.lat,
       longitude: carto.lon,
-      // Keep the cockpit readout on the reported aviation altitude. Render
-      // terrain height is a separate visual datum and may be below zero.
-      // Military records keep it in feet (`altitudeFt`); an altitude the
-      // aircraft never reported stays null rather than the render height.
-      altitudeM: Number.isFinite(info?.altitudeFt)
-        ? info.altitudeFt * 0.3048
-        : null,
+      altitudeM: aviationAltitudeM(info),
       renderAltitudeM: Number.isFinite(info?.renderAltitudeM)
         ? info.renderAltitudeM
         : carto.height,
@@ -179,7 +182,7 @@ export function createQueries({
    * @param {string} icao24 - ICAO hex identifier of the aircraft.
    * @param {Object|null|undefined} info - `_flightData` record for this aircraft.
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
-   *   lon: number|null, altitudeM: number|null, speedMps: number|null,
+   *   lon: number|null, altitudeM: number|null, renderAltitudeM: number|null, speedMps: number|null,
    *   heading: number|null, verticalRateMps: number|null, onGround: boolean,
    *   military: boolean, aircraftClass: string|null, originCountry: null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
@@ -200,14 +203,10 @@ export function createQueries({
       callsign,
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
-      // altitudeFt is the sticky barometric/MSL aviation field — converted to
-      // meters here for shape parity with the flights layer.
-      // A grounded contact reports only an altitude it gave on the ground.
-      altitudeM: info?.onGround
-        ? (info.groundAltitudeM ?? null)
-        : Number.isFinite(info?.altitudeFt)
-          ? info.altitudeFt * FOOT_M
-          : null,
+      altitudeM: aviationAltitudeM(info),
+      // Ellipsoid height the aircraft is drawn at; readers use it when
+      // `altitudeM` is null.
+      renderAltitudeM: num(info?.renderAltitudeM),
       speedMps: num(info?.speedMps),
       heading: num(info?.track),
       verticalRateMps: num(info?.verticalRateMps),

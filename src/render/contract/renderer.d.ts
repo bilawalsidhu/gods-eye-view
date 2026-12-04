@@ -132,12 +132,22 @@ export interface CardRoute {
   at?: { lat: number; lon: number } | null;
 }
 
-/** An aircraft's position (degrees), height (metres) and heading (degrees). */
+/**
+ * An aircraft's position (degrees), reported altitude (metres) and heading
+ * (degrees).
+ */
 export interface CardCraft {
   lat: number;
   lon: number;
   altitudeM?: number | null;
+  /**
+   * Ellipsoid height it is drawn at, metres; the eye height without
+   * `altitudeM`.
+   */
+  renderAltitudeM?: number | null;
   heading?: number | null;
+  /** Ground speed, metres a second. */
+  speedMps?: number | null;
 }
 
 /** One preview: hidden, it rests on its last frame. */

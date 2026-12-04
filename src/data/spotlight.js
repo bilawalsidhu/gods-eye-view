@@ -757,7 +757,9 @@ export function buildSpotlightPredicate(spec = {}) {
         ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'].includes(op)
       ) {
         checks.push((_layerId, record) => {
-          const got = Number(readRecordField(record, field));
+          const value = readRecordField(record, field);
+          if (value === null || value === undefined) return false;
+          const got = Number(value);
           if (!Number.isFinite(got)) return false;
           if (op === 'gt') return got > rawVal;
           if (op === 'gte') return got >= rawVal;

@@ -84,6 +84,11 @@ function aircraftPickId(hit) {
   return isOtherTrackedIconSet(hit.set, 'flights') ? undefined : hit.id;
 }
 
+/** Convert reported metres to whole feet, preserving an unknown altitude. */
+function altitudeFeet(altitudeM) {
+  return Number.isFinite(altitudeM) ? Math.round(altitudeM * 3.28084) : null;
+}
+
 export function createTracking({
   flightState,
   services,
@@ -157,9 +162,7 @@ export function createTracking({
   function _contextSubjectMetadata(icao24) {
     const described = parts.queries._describeFlight(icao24);
     if (!described) return null;
-    const altFt = Number.isFinite(described.altitudeM)
-      ? Math.round(described.altitudeM * 3.28084)
-      : null;
+    const altFt = altitudeFeet(described.altitudeM);
     const route =
       described.route && _routeIsPlausible(icao24, described.route)
         ? `${described.route.origin.code} → ${described.route.destination.code}`
@@ -189,7 +192,7 @@ export function createTracking({
         altitude: described.onGround
           ? 'on ground'
           : altFt === null
-            ? ''
+            ? t('Alt unknown')
             : `${altFt.toLocaleString('en-US')} ft`,
         speed: Number.isFinite(described.velocityMps)
           ? `${Math.round(described.velocityMps * 1.944)} kt`
@@ -1020,10 +1023,7 @@ export function createTracking({
     // language ("0 фт · 1 уз").
     const quantity = (value, unit) =>
       `${formatNumber(value, { useGrouping: false })} ${unitLabel(unit)}`;
-    const altFt =
-      !info.onGround && Number.isFinite(info.altitude)
-        ? Math.round(info.altitude * 3.28084)
-        : null;
+    const altFt = altitudeFeet(info.altitude);
     const fl = info.onGround
       ? t('On the ground')
       : altFt === null
@@ -1356,14 +1356,11 @@ export function createTracking({
     // A follow (Follow, voice, a share link) has no view of the plane to
     // keep: a billboard has a ~zero bounding sphere, so the renderer's default
     // follow distance is far too tight. It gets a calibrated viewFrom — behind
-    // + above, distance scaled to altitude — for a readable initial frame with
-    // surrounding context. (ENU: east=+X, north=+Y, up=+Z.)
-    // An unreported altitude frames by the height the plane is drawn at.
+    // + above, distance scaled to the height it is drawn at — for a readable
+    // initial frame with surrounding context. (ENU: east=+X, north=+Y, up=+Z.)
     const followRange = Math.min(
       Math.max(
-        (info.onGround ? 0 : (info.altitude ?? info.renderAltitudeM) || 1500) *
-          1.1 +
-          2500,
+        (info.onGround ? 0 : (info.renderAltitudeM ?? 0)) * 1.1 + 2500,
         3000,
       ),
       30000,

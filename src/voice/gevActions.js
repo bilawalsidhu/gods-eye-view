@@ -25,6 +25,7 @@ import {
   AIRCRAFT_CATEGORY_LABELS,
   AIRCRAFT_CLASS_LABELS,
 } from '../data/aircraftClass.js';
+import { t } from '../i18n/index.js';
 import { useProviderSettingsStore } from '../ui/stores/providerSettings.js';
 import {
   findDataLayerRow,
@@ -6741,9 +6742,11 @@ function describeTargetEntity(dataManager, target) {
             operator: found.airline || '',
             type: found.typeName || found.typeCode || '',
             route,
-            altitude: Number.isFinite(found.altitudeM)
-              ? `${Math.round(found.altitudeM * 3.28084)} ft`
-              : '',
+            altitude: found.onGround
+              ? 'on ground'
+              : Number.isFinite(found.altitudeM)
+                ? `${Math.round(found.altitudeM * 3.28084)} ft`
+                : t('Alt unknown'),
           }
         : { name, mmsi: found.mmsi || '', noradId: found.noradId || '' },
     ),

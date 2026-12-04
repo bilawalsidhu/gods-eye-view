@@ -58,12 +58,14 @@ export function placeIdentity({
 
 /**
  * The height an item's Overhead looks up from: its own altitude, else the
- * ground it stands on (an airport's field), else sea level.
- * @param {{altitudeM?: number|null, groundAltitudeM?: number|null}|null} card
+ * height it is drawn at, else the ground it stands on (an airport's field),
+ * else sea level.
+ * @param {{altitudeM?: number|null, renderAltitudeM?: number|null, groundAltitudeM?: number|null}|null} card
  * @returns {number}
  */
 export function overheadAnchorAltitudeM(card) {
   if (Number.isFinite(card?.altitudeM)) return card.altitudeM;
+  if (Number.isFinite(card?.renderAltitudeM)) return card.renderAltitudeM;
   if (Number.isFinite(card?.groundAltitudeM)) return card.groundAltitudeM;
   return 0;
 }
@@ -260,11 +262,15 @@ export function guessTraffic({ record, km }, airport, slowing) {
   }
   if (!(km <= AIRPORT_GUESS_KM)) return null;
   const altitude = record?.altitudeM;
+  // With no reported altitude, the height it is drawn at decides the ceiling.
+  const ceilingM = Number.isFinite(altitude)
+    ? altitude
+    : record?.renderAltitudeM;
   const rate = record?.verticalRateMps;
   const fieldM = Number.isFinite(airport?.elevationFt)
     ? airport.elevationFt * FOOT_M
     : 0;
-  if (Number.isFinite(altitude) && altitude - fieldM > GUESS_CEILING_M)
+  if (Number.isFinite(ceilingM) && ceilingM - fieldM > GUESS_CEILING_M)
     return null;
   if (!Number.isFinite(altitude) || !Number.isFinite(rate)) return 'unknown';
   if (rate <= -CLIMB_MPS)

@@ -520,7 +520,7 @@ export function createAircraftModels({
       klass: meta.klass,
       onGround: meta.onGround === true,
       heightAboveGroundM: _heightAboveGround(meta),
-      altitudeM: _finite(meta.altitude, meta.altitudeM),
+      altitudeM: _finite(meta.altitude, meta.altitudeM, meta.renderAltitudeM),
       verticalRateMps: _finite(meta.verticalRate, meta.verticalRateMps),
       speedMps: _finite(meta.velocity, meta.speedMps),
     });

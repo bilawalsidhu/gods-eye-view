@@ -17,6 +17,7 @@ import {
   setSpotlight,
   subscribeSpotlight,
 } from './spotlight.js';
+import { mapAnalystRecord } from './flights.js';
 
 afterEach(() => {
   clearSpotlight();
@@ -434,4 +435,18 @@ test('aircraft class Spotlight uses the Flights categories and type classificati
     helicopters('flights', { typeCode: 'EC35', klass: 'station' }),
     false,
   );
+});
+
+test('a Spotlight altitude filter does not read an unknown altitude as 0 m', () => {
+  const low = buildSpotlightPredicate({
+    filters: [{ field: 'altitudeM', op: 'lt', value: 500 }],
+  });
+  // A civil contact first seen airborne with no barometric report.
+  const unknownLive = { altitude: null, renderAltitudeM: 10000, onGround: false };
+  const unknownRow = mapAnalystRecord('abc123', { ...unknownLive, rawLat: 1, rawLon: 1 });
+  assert.equal(unknownRow.altitudeM, null);
+  assert.equal(low('flights', unknownRow), false, 'analyst row');
+  assert.equal(low('flights', unknownLive), false, 'live record');
+  // A measured zero still matches.
+  assert.equal(low('flights', { altitude: 0 }), true);
 });

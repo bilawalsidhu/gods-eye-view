@@ -195,7 +195,7 @@ test('a flight that never reported an altitude reads as unknown, not FL328', () 
   );
   assert.equal(
     tracking._contextSubjectMetadata('abc123').properties.altitude,
-    '',
+    'Alt unknown',
   );
 });
 
