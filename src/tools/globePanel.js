@@ -96,7 +96,7 @@ function panelHtml(runtime, panelKey) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>God's Eye View</title>
+<title>GEV IIN</title>
 <style>
   html, body { margin: 0; height: 100%; min-height: ${PANEL_HEIGHT_PX}px; background: #05070a;
     color: #b8c4cc; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
@@ -112,7 +112,7 @@ function panelHtml(runtime, panelKey) {
 <div id="status">Waiting for a view…</div>
 <div id="actions">
 <button id="expand" type="button" hidden>Expand</button>
-<button id="open" type="button" hidden>Open in God's Eye View</button>
+<button id="open" type="button" hidden>Open in GEV IIN</button>
 </div>
 <script>${script}</script>
 </body>
@@ -137,8 +137,8 @@ export function createGlobePanelResource({ runtime, panelKey }) {
   return Object.freeze({
     uri: GLOBE_PANEL_URI,
     name: 'globe',
-    title: "God's Eye View globe",
-    description: "Live God's Eye View, showing the view a tool returns.",
+    title: 'GEV IIN globe',
+    description: 'Live GEV IIN, showing the view a tool returns.',
     mimeType: MCP_APP_MIME_TYPE,
     text: panelHtml(runtime, panelKey),
     _meta: {
