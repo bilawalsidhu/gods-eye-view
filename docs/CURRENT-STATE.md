@@ -5463,14 +5463,18 @@ tileset files, and Cesium keeps every tile header it has discovered for as
 long as the tileset lives, so the tile tree itself grows with every place
 visited. Every Google 3D route therefore prunes the tree
 (`src/render/cesium/photorealTilePruning.js`): every 2 seconds, once the
-scene has drawn since the last check and the tileset's tile counts have
-changed since the last pass, a pass walks the tree, at most about 6 ms at a
-time with 50 ms between slices. A tile whose nested tileset has nothing
-drawn, loading, processing or cached under it, no tile any of the tileset's
-tile lists holds, and no tile a traversal reached in the last three checks
-(about 6 seconds), is put back to unloaded, and the tiles under it are
-destroyed a slice at a time. Cesium asks for that tileset again if the view
-returns, so what is drawn does not change.
+scene has drawn since the frame recorded two checks back, and either the
+tileset's tile counts have changed since the last pass or that pass kept a
+nested tileset only because a traversal had reached it recently, a pass
+walks the tree, at most about 6 ms at a time with 50 ms between slices. A
+tile whose nested tileset has nothing drawn, loading, processing or cached
+under it, no tile any of the tileset's tile lists holds, and no tile a
+traversal reached since the frame recorded two checks back (about 4
+seconds), is put back to unloaded, and the tiles under it are destroyed a
+slice at a time. A tile last reached before Cesium's frame number wrapped
+(from 15,000,000 to 1) counts as old. A tree with nothing left to prune
+later and unchanged counts costs no pass. Cesium asks for a pruned tileset
+again if the view returns, so what is drawn does not change.
 
 ## Infrastructure marker visibility
 
