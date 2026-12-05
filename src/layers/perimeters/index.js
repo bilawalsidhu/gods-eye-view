@@ -703,7 +703,7 @@ export function createFirePerimetersLayer({
       const result = [];
       for (const fire of _fireById.values()) {
         if (result.length >= limit) break;
-        const { anchor, analystPoint, id, ...facts } = fire;
+        const { anchor, analystPoint, id, perimeterTime, ...facts } = fire;
         // A time after the moment shown is unknown in this snapshot.
         for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
           if (key in facts) facts[key] = knownAt(facts[key], _at);
@@ -720,15 +720,15 @@ export function createFirePerimetersLayer({
     },
 
     /**
-     * A fire's outline for its card: its pieces' polygons and when it was
-     * mapped (the record's `lastGrowthTime`); null for a fire not drawn.
-     * @param {{id: string, lastGrowthTime?: number|null}} record
+     * A fire's outline for its card: its pieces' polygons and the date of
+     * its polygon, if the feed gave one; null for a fire not drawn.
+     * @param {{id: string}} record
      * @returns {{area: Array, at: number|null} | null}
      */
     contextOutline(record) {
       const area = _areaByFire.get(record?.id);
       if (!area?.length) return null;
-      const at = record.lastGrowthTime;
+      const at = knownAt(_fireById.get(record.id)?.perimeterTime, _at);
       return { area, at: Number.isFinite(at) ? at : null };
     },
 

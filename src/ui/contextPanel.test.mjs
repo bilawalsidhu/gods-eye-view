@@ -630,8 +630,11 @@ test('Nearby fire cards localize the last growth fact', async (t) => {
   assert.equal(growthLabel.nextElementSibling.textContent, '15 juil. 2026');
 });
 
-/** A fire perimeter's record and its layer's outline reader, mapped `growth`. */
-function outlinedFire(growth) {
+/**
+ * A fire perimeter's record and its layer's outline reader, mapped `growth`;
+ * `at` overrides the outline's date.
+ */
+function outlinedFire(growth, { at } = {}) {
   const polygons = [
     [
       [
@@ -655,7 +658,7 @@ function outlinedFire(growth) {
     ],
     { now: growth + 60_000 },
   );
-  const { anchor, ...record } = fire;
+  const { anchor, perimeterTime, ...record } = fire;
   return {
     id: 'fire-perimeters',
     name: 'Fire Perimeters',
@@ -664,7 +667,7 @@ function outlinedFire(growth) {
     module: {
       contextOutline: (item) =>
         item.id === record.id
-          ? { area: polygons, at: item.lastGrowthTime }
+          ? { area: polygons, at: at === undefined ? perimeterTime : at }
           : null,
     },
   };
@@ -737,6 +740,40 @@ test('a fire card opens Recent Imagery over its perimeter, dated', async (t) => 
   assert.ok(Math.abs(box.north - 30.2815) < 1e-9, `north ${box.north}`);
   assert.equal(catalog.searches.length, 1);
   assert.equal(flights.length, 1, 'the camera flies over the fire');
+});
+
+test('a fire card with a date out of range offers its imagery undated', async (t) => {
+  const imagery = createRecentImageryLayer({
+    catalog: fakeCatalog(),
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+    host: () => ({ collection: {}, kind: 'globe' }),
+  });
+  const viewer = { camera: {}, scene: { requestRender() {} } };
+  bindFakeCesiumCamera(viewer, { globe: fakeGlobePort() });
+  imagery.init(viewer);
+  t.after(() => {
+    imagery.destroy();
+    resetContextLists();
+  });
+  const { $, cards } = fixture(t, [
+    outlinedFire(Date.UTC(2026, 6, 15), { at: -1e300 }),
+    {
+      id: 'recent-imagery',
+      name: 'Recent Imagery',
+      enabled: false,
+      stats: {},
+      module: imagery,
+    },
+  ]);
+  cards.select(
+    { layerId: 'fire-perimeters', id: 'fixture-fire' },
+    { follow: false },
+  );
+  await nextTick();
+  const button = $('[data-imagery-here]');
+  assert.ok(button, 'the card still renders its button');
+  assert.match(button.textContent, /Recent imagery here$/);
 });
 
 test('a fire card offers no imagery where Recent Imagery is not in the build', async (t) => {

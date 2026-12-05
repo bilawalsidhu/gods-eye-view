@@ -138,7 +138,8 @@ const imageryHereLabel = computed(() => {
     ?? omnibar.controls?.layers?.().find(layer => layer.id === IMAGERY_LAYER);
   if (!offersImageryHere(current, store.layerModule(IMAGERY_LAYER), row)) return '';
   const at = current.outline.at;
-  if (!Number.isFinite(at)) return t('Recent imagery here');
+  // A feed's time outside the Date range is no date either.
+  if (!Number.isFinite(new Date(at ?? NaN).getTime())) return t('Recent imagery here');
   const otherYear = new Date(at).getUTCFullYear() !== new Date().getUTCFullYear();
   const date = formatDate(at, { day: 'numeric', month: 'short', ...(otherYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
   return t('Recent imagery here · perimeter {date}', { date });
