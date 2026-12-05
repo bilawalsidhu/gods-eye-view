@@ -416,6 +416,7 @@
   "src/layers/flights/index.js",
   "src/layers/flights/enrichment.js",
   "src/layers/flights/ownership.test.mjs",
+  "src/layers/flights/tracking.test.mjs",
   "src/data/militaryFlights.js",
   "src/data/militaryRegistry.js",
   "src/layers/military/lifecycle.js",
