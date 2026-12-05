@@ -75,8 +75,8 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     id: 'ais-live-vessels',
     clock: worldClock,
     source: () => vesselState._source,
-    load: (atMs, { signal, replace }) =>
-      parts.ingestion.loadAt(atMs, { signal, replace }),
+    load: (atMs, { signal, replace, applying }) =>
+      parts.ingestion.loadAt(atMs, { signal, replace, applying }),
     clear: () => {
       const { state } = vesselState;
       if (state.viewer)

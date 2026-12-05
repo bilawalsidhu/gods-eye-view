@@ -2415,13 +2415,16 @@ export function createRendering({
   }
 
   /** Whether a vessel is there at the time drawn: following the clock, not
-   * more than TIMELINE_UNSEEN_MS before its first fix. */
+   * more than TIMELINE_UNSEEN_MS before its first fix, where the snapshots
+   * loaded tell (`knowsAt`); past them it is held at its first fix until
+   * the snapshot for the time lands. */
   function seenYet(record) {
     const first = record.fixes?.[0];
+    if (!first || !followsClock(vesselState)) return true;
+    const nowMs = vesselState.worldNow();
     return (
-      !first ||
-      !followsClock(vesselState) ||
-      vesselState.worldNow() >= first.atMs - TIMELINE_UNSEEN_MS
+      nowMs >= first.atMs - TIMELINE_UNSEEN_MS ||
+      vesselState.timeline?.knowsAt?.(nowMs) === false
     );
   }
 
