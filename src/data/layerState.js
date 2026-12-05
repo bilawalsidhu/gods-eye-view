@@ -382,8 +382,23 @@ const OPTION_GROUPS = Object.freeze({
       high: 'h',
     }),
   ]),
+  // Transit category toggles (layers/transit/categories.js), all shown by
+  // default. The keys mirror TRANSIT_CATEGORIES (pinned by the transit
+  // category tests); spelled out here because this file runs in isolation in
+  // the token-ledger tests.
+  transit: Object.freeze([
+    booleanOption('bus', 'b', true),
+    booleanOption('tram', 't', true),
+    booleanOption('metro', 'm', true),
+    booleanOption('rail', 'r', true),
+    booleanOption('ferry', 'f', true),
+    booleanOption('cable', 'c', true),
+    booleanOption('other', 'o', true),
+  ]),
+  // Rail category toggles (RAIL_CATEGORIES). `t` was the urban rail
+  // category, now drawn by Transit: a link that carries it still opens, with
+  // the token ignored, so `t` is never given to another rail option.
   rail: Object.freeze([
-    booleanOption('transit', 't', true),
     booleanOption('local', 'l', true),
     booleanOption('regional', 'r', true),
     booleanOption('national', 'n', true),
@@ -837,7 +852,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled+options',
     optionOwner: 'traffic',
   }),
-  Object.freeze({ id: 'transit', token: 'j', disposition: 'enabled-only' }),
+  Object.freeze({
+    id: 'transit',
+    token: 'j',
+    disposition: 'enabled+options',
+    optionOwner: 'transit',
+  }),
   Object.freeze({
     id: 'weather-cyclones',
     token: 'y',

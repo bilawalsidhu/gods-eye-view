@@ -415,6 +415,8 @@ function harness(
   // port, which reads the fake globe the same way. The selected trail is
   // drawn through the draw port.
   const draw = fakeDrawPort();
+  /** What the camera port follows (`follow`), as the renderer's holds it. */
+  let followed = null;
   const unbindCamera = bindRenderer(viewer, {
     draw,
     query: {
@@ -498,6 +500,13 @@ function harness(
           remove();
         };
       },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target ?? null;
+      },
+      cancelFlight() {},
       pose() {
         const carto = viewer.camera.positionCartographic;
         return {
@@ -595,6 +604,8 @@ function harness(
     vehicles: () => [
       ...layer.testing._transitStateForTest()._vehicles.values(),
     ],
+    /** What the camera follows now, or null. */
+    followed: () => followed,
     frame() {
       preRender.raiseEvent();
     },
@@ -2105,6 +2116,78 @@ test('the selected card anchors to the live marker every frame and republishes t
   // A hidden marker anchors nothing.
   entry.marker.show = false;
   assert.equal(card.position(), null);
+});
+
+test('a followed vehicle is followed where it is drawn, and let go when it leaves its feed', async (t) => {
+  const app = harness(t);
+  const start = Date.now();
+  let listed = true;
+  let lat = 42.36;
+  serveMbta(app, () =>
+    listed ? [vehicle('b', lat, -71.06, reported(), { label: '7' })] : [],
+  );
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.settle();
+  const entry = app.vehicles()[0];
+
+  // Its card's Follow: selected as a click selects it, then followed.
+  assert.equal(app.layer.trackById('7'), true);
+  assert.equal(app.state()._selectedKey, entry.key);
+  const target = app.followed();
+  assert.equal(target?.key, `transit:${entry.key}`);
+  assert.equal(app.layer.isFollowed(), true);
+  assert.equal(app.layer.trackById(entry.key), true, 'followed already');
+  assert.equal(app.followed(), target, 'and the same follow goes on');
+
+  // A report 280 m north: the vehicle glides there between reports, and the
+  // camera's target is the marker as drawn, frame by frame, never the fix.
+  app.advance(TRANSIT_POLL_MS);
+  lat = 42.3625;
+  await app.layer.update();
+  app.advance(start - AGE_MS + LAG_MS + 2_000 - Date.now());
+  let worst = 0;
+  let longest = 0;
+  let previous = null;
+  for (let f = 0; f < 60; f += 1) {
+    app.advance(16);
+    app.frame();
+    const at = target.position(Date.now());
+    worst = Math.max(
+      worst,
+      Cesium.Cartesian3.distance(at, entry.marker.position),
+    );
+    if (previous)
+      longest = Math.max(longest, Cesium.Cartesian3.distance(at, previous));
+    previous = at;
+  }
+  assert.ok(app.state()._moving.has(entry), 'it moved throughout');
+  assert.ok(worst < 1e-6, `on the drawn marker (worst gap ${worst} m)`);
+  assert.ok(
+    longest > 0 && longest < 10,
+    `smoothly (longest step ${longest} m)`,
+  );
+  assert.notEqual(
+    target.position(Date.now()),
+    entry.marker.position,
+    'a copy, never the marker’s own vector',
+  );
+  // It stays selected, its trail drawn, while it is followed.
+  assert.equal(app.state()._selectedKey, entry.key);
+  const trails = app.layer.testing._transitPartsForTest().trails;
+  assert.notEqual(trails.diagnostics(), null, 'its trail is drawn');
+
+  // It leaves its feed: two missed polls remove it, and the follow ends.
+  listed = false;
+  for (let i = 0; i < 2; i += 1) {
+    app.advance(TRANSIT_POLL_MS);
+    await app.layer.update();
+  }
+  assert.equal(app.vehicles().length, 0);
+  assert.equal(app.state()._selectedKey, null);
+  assert.equal(app.followed(), null, 'the camera lets go');
+  assert.equal(app.layer.isFollowed(), false);
+  assert.equal(trails.diagnostics(), null, 'and its trail goes');
 });
 
 test('DETECT gets the same candidate list back until something could have changed it', async (t) => {

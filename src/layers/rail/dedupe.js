@@ -361,7 +361,8 @@ export function createDuplicateFilter({
     const selected = state._selectedKey;
     if (selected && hidden.has(selected)) {
       const drawn = winners.get(selected);
-      if (drawn && state._trains.has(drawn)) parts.selection.selectTrain(drawn);
+      if (drawn && state._trains.has(drawn))
+        parts.selection.selectTrain(drawn, { sameTrain: true });
     }
     return { groups: new Set(winners.values()).size, hidden: hidden.size };
   }

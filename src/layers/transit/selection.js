@@ -11,15 +11,21 @@ import { isUnderOtherCard } from '../../data/pickRegistry.js';
 import {
   centerOnClick,
   claimSelection,
+  followOnSecondClick,
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { createVehicleFollow } from '../../data/followed.js';
+import { FOLLOW_MIN_RANGE_M } from '../../data/trackedCamera.js';
+import { VEHICLE_FOLLOW_RANGE_M } from '../../data/transitPolicy.js';
 import { t } from '../../i18n/index.js';
 
 /**
  * Click-to-select one vehicle and a card that follows it. A click selects
- * and centres the vehicle once; the camera does not follow it
- * (src/data/clickSelect.js).
+ * and centres the vehicle once (src/data/clickSelect.js); following it is
+ * asked for explicitly, as for a vessel: a second click on it, its card's
+ * Follow or `trackById`. The camera then follows it where it is drawn, its
+ * trail shown, until it is deselected or leaves its feed.
  * @param {object} context
  * @returns {object}
  */
@@ -27,6 +33,23 @@ export function createSelection({ state, services, parts }) {
   const { governorRequestRender } = services.render;
   /** Off for the one-selection rule's listener, while clicks are heard. */
   let offSelectionYield = null;
+  /** The viewer clicks are heard on, while they are. */
+  let boundViewer = null;
+
+  /** The follow camera on the selected vehicle, at its marker. */
+  const tracking = createVehicleFollow({
+    layerId: 'transit',
+    viewerOf: () => state._viewer || boundViewer,
+    // Where the marker is drawn, as its model is, moved every frame along
+    // the vehicle's playback.
+    positionOf: (key) => state._vehicles.get(key)?.marker?.position ?? null,
+    nameOf: (key) => {
+      const record = state._vehicles.get(key)?.record;
+      return String(record?.label || record?.id || key);
+    },
+    rangeM: VEHICLE_FOLLOW_RANGE_M,
+    minRange: FOLLOW_MIN_RANGE_M,
+  });
 
   /**
    * The card's anchor: the selected marker's CURRENT position, read by the
@@ -103,10 +126,16 @@ export function createSelection({ state, services, parts }) {
     }
   }
 
-  function clearSelection() {
+  /**
+   * @param {{keepFollow?: boolean}} [options] `keepFollow`: the vehicle is
+   *   selected again at once, and a follow of it goes on.
+   */
+  function clearSelection({ keepFollow = false } = {}) {
     const entry = state._selectedKey
       ? state._vehicles.get(state._selectedKey)
       : null;
+    // The vehicle let go is no longer followed.
+    if (!keepFollow) tracking.release();
     parts.trails.clear();
     if (state._selectedKey) releaseSelection('transit', state._selectedKey);
     state._selectedKey = null;
@@ -125,9 +154,15 @@ export function createSelection({ state, services, parts }) {
    * selects without it.
    */
   function selectVehicle(key, { byUser = false } = {}) {
-    clearSelection();
+    // Selected again (a pick, a hold): a follow of it goes on.
+    clearSelection({
+      keepFollow: key === state._selectedKey && tracking.isFollowed(),
+    });
     const entry = state._vehicles.get(key);
-    if (!entry?.marker) return;
+    if (!entry?.marker) {
+      tracking.release();
+      return;
+    }
     state._selectedKey = key;
     // The one selection: any other layer's selected thing lets go.
     claimSelection('transit', key);
@@ -137,6 +172,34 @@ export function createSelection({ state, services, parts }) {
     parts.trails.select(entry);
     refreshSelectedCard(true);
     governorRequestRender('transit-select');
+  }
+
+  /** Whether the camera follows the selected vehicle now. */
+  function isSelectedFollowed() {
+    return Boolean(state._selectedKey) && tracking.isFollowed();
+  }
+
+  /**
+   * Have the camera follow the selected vehicle where it is drawn (an
+   * explicit follow: its card's Follow, a second click, `trackById`).
+   * @returns {boolean} Whether the camera follows it.
+   */
+  function followSelected() {
+    if (!state._selectedKey || state._cockpitSubjectKey) return false;
+    return tracking.follow(state._selectedKey);
+  }
+
+  /**
+   * Select the vehicle a card names and follow it (its card's Follow); the
+   * one already followed stays followed.
+   * @returns {boolean} Whether the camera follows it.
+   */
+  function trackVehicle(id) {
+    if (!state._enabled || state._cockpitSubjectKey) return false;
+    const key = vehicleKeyFor(id);
+    if (!key || !state._vehicles.get(key)?.marker) return false;
+    if (key !== state._selectedKey) selectVehicle(key, { byUser: true });
+    return followSelected();
   }
 
   function onKeyDown(event) {
@@ -168,6 +231,18 @@ export function createSelection({ state, services, parts }) {
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;
+      if (key && key === state._selectedKey) {
+        // A click on the selected vehicle follows it, as the card's Follow
+        // does; one on the followed vehicle keeps the follow
+        // (src/data/clickSelect.js). Picked again by the user
+        // (cockpitSubject.js).
+        state._selectedAtMs = Date.now();
+        followOnSecondClick('transit', key, {
+          isFollowed: isSelectedFollowed,
+          follow: followSelected,
+        });
+        return;
+      }
       if (key) {
         selectVehicle(key, { byUser: true });
         const entry = state._vehicles.get(key);
@@ -178,6 +253,7 @@ export function createSelection({ state, services, parts }) {
       }
       if (state._selectedKey) clearSelection();
     });
+    boundViewer = viewer;
     document.addEventListener('keydown', onKeyDown);
     // Another layer selected something: let our vehicle go, unless a
     // first-person view holds it.
@@ -189,6 +265,7 @@ export function createSelection({ state, services, parts }) {
   }
 
   function removeClickHandler() {
+    boundViewer = null;
     offSelectionYield?.();
     offSelectionYield = null;
     state._clickSubscription?.();
@@ -240,6 +317,9 @@ export function createSelection({ state, services, parts }) {
     selectVehicle,
     vehicleKeyFor,
     pickVehicle,
+    followSelected,
+    isSelectedFollowed,
+    trackVehicle,
     onKeyDown,
     installClickHandler,
     removeClickHandler,

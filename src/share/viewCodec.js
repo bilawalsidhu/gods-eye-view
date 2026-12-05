@@ -342,8 +342,16 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     sinceDays: 0,
   }),
   radio: Object.freeze({ filter: 'all', volume: 0.8, source: 'internet' }),
+  transit: Object.freeze({
+    bus: true,
+    tram: true,
+    metro: true,
+    rail: true,
+    ferry: true,
+    cable: true,
+    other: true,
+  }),
   rail: Object.freeze({
-    transit: true,
     local: true,
     regional: true,
     national: true,

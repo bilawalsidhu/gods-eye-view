@@ -165,6 +165,13 @@ export function aggregateTransitFeedHealth(statuses, nowMs) {
   };
 }
 
+/**
+ * How far a follow camera starts from a train or transit vehicle, metres:
+ * south of and above it (east-north-up), as a vessel's (createVehicleFollow,
+ * src/data/followed.js), closer since it is smaller.
+ */
+export const VEHICLE_FOLLOW_RANGE_M = 1500;
+
 /** Host options of the selected vehicle's card source. */
 export const SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS = Object.freeze({
   cohortLimit: 1,
