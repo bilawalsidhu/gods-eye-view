@@ -1,5 +1,8 @@
 import { installationFeedback } from '../../data/installationFeedback.js';
-import { installationClassLabel, installationTitle } from './classLabel.js';
+import {
+  installationClassLabel,
+  installationDisplayName,
+} from './classLabel.js';
 import { upperFirst } from '../../data/sentenceCase.js';
 import {
   LAYER_ID,
@@ -53,6 +56,8 @@ export function createControls({
     kind: record.kind || null,
     lat: record.latitude,
     lon: record.longitude,
+    originalName: record.originalName ?? null,
+    ...(record.localNames && { localNames: record.localNames }),
   });
 
   const detectResult = [];
@@ -313,7 +318,8 @@ export function createControls({
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, name, class, kind, lat, lon}.
+     * @returns {Array<Object>} {id, name, class, kind, lat, lon, originalName}, and a mapped
+     *   site's `localNames` for its card.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!layerState.enabled) return [];
@@ -350,7 +356,7 @@ export function createControls({
         if (!point?.position || point.show === false) return;
         const record = layerState.recordById.get(recordId);
         const shortName = record
-          ? installationTitle(record.name)
+          ? installationDisplayName(record)
           : String(recordId);
         const metric = record?.class
           ? installationClassLabel(record.class)

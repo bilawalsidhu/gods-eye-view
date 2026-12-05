@@ -128,6 +128,7 @@ test('mapped installations flatten latitude/longitude', () => {
     kind: 'installation',
     lat: 31,
     lon: -97,
+    originalName: null,
   });
   assertDeclaredFields('military-installations', row);
 });

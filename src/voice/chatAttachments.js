@@ -196,6 +196,9 @@ export function bindChatAttachments({ ui, dataManager, onChange, setStatus }) {
                 ...item,
                 ...fresh,
                 name: itemText(fresh.name, 120) || item.name,
+                ...(fresh.dataName && {
+                  dataName: itemText(fresh.dataName, 120),
+                }),
               };
           } catch {
             // Keep the named attachment if its current position is unavailable.
