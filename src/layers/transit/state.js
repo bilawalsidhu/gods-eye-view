@@ -96,6 +96,8 @@ export function createState({ services }) {
   state._catalogRequest = null;
   state._catalogRetryTimer = null;
   state._catalogFailures = 0;
+  /** When a failed catalog may be asked for again (epoch ms); 0 for now. */
+  state._catalogRetryAt = 0;
   /** @type {Map<string, {count:number, lastUpdate:number|null, error:string|null, stale:boolean, pollSeq:number, loading:boolean}>} */
   state._feedStatus = new Map();
   /** @type {Map<string, {controller: AbortController, promise: Promise<void>}>} */
