@@ -3962,7 +3962,29 @@ shows nearby AIS ships heading-up and opens at 3 NM
 3, 6, 12 and 24 NM and the chosen range is kept across bridges. Own ship
 sits where the camera rides (its fix dead-reckoned) and contacts at their
 last fixes, where the vessel layer draws them, so the scope matches the view
-out of the window. With fewer than three contacts on the scope, a
+out of the window. Under the rings and echoes the radar draws a chart
+(`src/cockpitChart.js`, `src/ui/cockpitRadarChart.js`,
+`src/ui/cockpitChartPainter.js`): water and land from OpenFreeMap vector
+tiles, plus OpenSeaMap sea marks and the cables the Submarine Cables layer
+has loaded while those layers are on, credited under the scope. Each range
+has a tile zoom (`CHART_TILE_ZOOM`, about three tiles across), lowered by one
+for each doubling of the ground a tile loses to latitude, so a view needs
+9 to 25 tiles of each kind at any latitude and never more than
+`MAX_CHART_TILES` (32). Water rings are thinned at decode to under half a
+pixel and filled nonzero, so a dock inside a harbour basin stays water. Land
+and water are drawn only under tiles whose water has loaded: a tile still
+loading or failed leaves the plain scope, and is asked again after 15 s,
+doubling to 4 min (`src/ui/cockpitChartTiles.js`), or at once on a range
+change; when the OpenFreeMap TileJSON itself fails the radar shows no land or
+water until a tile lands. Nothing is fetched until a bridge opens, and the
+tile cache is emptied when it closes. The chart is drawn north up into a
+canvas of its own once per tile set, range or layer change (or a
+quarter-scope move) and a turn or a move only draws that canvas turned and
+shifted; nothing is painted while the scope has no size. The CHART switch
+(on) turns the chart off; the NAMES switch (off) names the eight nearest
+contacts whose labels fit inside the round scope as laid out, to the right of
+the echo or else to the left, and an echo shows its name on hover. With fewer
+than three contacts on the scope, a
 **Beyond radar range** list under it names the nearest civilian vessels
 outside the range with their distance. The radar header's Previous and Next
 move the bridge between civilian vessels (cargo, tankers, passenger, fishing
@@ -3976,10 +3998,11 @@ button's title names the vessel it reaches. On windows up to 760 px wide or
 the bottom right. On a wider window at most 600 px tall it sits at the bottom
 left, the physical left also in right-to-left languages. Contact Previous/Next
 and Live Signals aircraft handoffs do not apply on the bridge, and the
-Contact card stays hidden. Exit returns the camera to the vessel's map view
-through the layer's own focus. Tracking an aircraft or losing the vessel
+Contact card stays hidden. Exit returns to the vessel's follow camera at its
+usual range (`trackById`), with the layer's map focus as the fallback, so the
+camera never ends inside the hull. Tracking an aircraft or losing the vessel
 selection ends the bridge without refocusing the ship. `src/ui/cockpitBridge.test.mjs`
-covers entry, readouts, refusal and exit.
+covers entry, readouts, the chart and names, refusal and exit.
 
 ### Orbital view
 
