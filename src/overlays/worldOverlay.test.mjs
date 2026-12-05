@@ -1538,6 +1538,16 @@ test('accessible actions announce only accepted focus and expose selected state'
     'a refused focus announces nothing',
   );
   assert.equal(actions.announced, 2);
+  // An entry with its own status announces that instead.
+  setOverlayEntries('accessible-actions', [selectedEntry('tracked:1', {
+    interactive: true,
+    accessibilityLabel: 'Open card for UAL123',
+    activationStatus: 'Opening card for UAL123',
+    activate: () => true,
+  })]);
+  env.postRender.raise();
+  activateWorldOverlayAction(owner, actions.items[0].key);
+  assert.equal(actions.status, 'Opening card for UAL123');
   env.cleanup();
   assert.equal(actions, null, 'teardown withdraws the list');
   unsubscribe();

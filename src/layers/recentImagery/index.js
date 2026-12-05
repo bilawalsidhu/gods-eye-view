@@ -13,7 +13,7 @@
  * the map controller's own fallback to Google 3D is not, so a failing Esri
  * map is never retried in a loop.
  */
-import { searchHls } from './catalog.js';
+import { CMR_PAGE_SIZE, searchHls } from './catalog.js';
 import { NO_IMAGERY_HOST, resolveImageryHost } from '../../maps/imageryHost.js';
 import {
   CATALOG_DAYS,
@@ -21,14 +21,17 @@ import {
   boxCentre,
   boxFromPin,
   boxFromDegrees,
+  boxesOverlap,
   pointBoxMatches,
   boxKey,
   boxSideKm,
   candidateAtPoint,
   dayTime,
   dequantizeBox,
+  fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
+  hlsDaysOver,
   parseCandidateKey,
   quantizeBox,
   rankLatest,
@@ -55,6 +58,9 @@ export const SPLIT_PUBLISH_MS = 400;
 
 /** The three modes, in share-link order (`m` = index). */
 export const MODES = Object.freeze(['image', 'basemap', 'ab']);
+
+/** Visibility origins that bring the layer back as it was: leaving Contacts. */
+const RESUME_ORIGINS = new Set(['context-restore', 'context-intent-replay']);
 
 // Kept English in the snapshot (AI tools read it); the card translates them.
 const COMPARISON_IN_USE = msg('Comparison in use by another scene');
@@ -99,8 +105,13 @@ export function createRecentImageryLayer({
   let _enabled = false;
   let _destroyed = false;
   let _applyingParams = false;
+  // True while a share restore moves the box: nothing is published as the
+  // recipient's own choice.
+  let _passiveFollow = false;
 
   let _box = null;
+  /** Who set the box since the last disable: `user`, or a `setParams` origin; null for an older box. */
+  let _boxOrigin = null;
   /** The refusal notice; persists until the next successful box. */
   let _boxError = null;
   /** Where ZOOM IN flies for an oversized box or view (degrees), or null. */
@@ -372,7 +383,12 @@ export function createRecentImageryLayer({
    * intent would supersede the one being applied.
    */
   function publish(keys) {
-    if (_applyingParams || _destroyed || !_dataManager?.adoptLayerParams)
+    if (
+      _applyingParams ||
+      _passiveFollow ||
+      _destroyed ||
+      !_dataManager?.adoptLayerParams
+    )
       return;
     const params = layer.getParams();
     const picked = {};
@@ -781,8 +797,51 @@ export function createRecentImageryLayer({
   /** A user-chosen box, published once accepted. */
   function chooseBox(box) {
     const accepted = applyBox(box);
-    if (accepted) publish(BOX_EDGES);
+    if (accepted) {
+      _boxOrigin = 'user';
+      publish(BOX_EDGES);
+    }
     return accepted;
+  }
+
+  /**
+   * Whether the box was chosen for an enable with this visibility origin:
+   * set since the last disable by a person, an action or a caller. A share
+   * link's box counts only for the enable that same restore performs; one
+   * from local storage never does.
+   */
+  function boxChosenFor(visibilityOrigin) {
+    if (_boxOrigin === 'share-restore')
+      return visibilityOrigin === 'share-restore';
+    return _boxOrigin !== null && _boxOrigin !== 'local-restore';
+  }
+
+  /**
+   * At enable, a box that does not overlap the view gives way to it unless it
+   * was chosen for this enable (`boxChosenFor`): the pins drop and USE VIEW
+   * runs. A view refused for its size or latitude leaves no box, published as
+   * cleared. Without ground in view the box stays. Runs before the layer counts
+   * as enabled, so the new box searches once. A share restore moves the box
+   * without publishing it.
+   * @param {string | null} visibilityOrigin
+   */
+  function followViewIfAway(visibilityOrigin) {
+    if (!_box || boxChosenFor(visibilityOrigin)) return;
+    const rectangle = findCamera(_viewer)?.viewRectangle();
+    const view = rectangle ? boxFromDegrees(rectangle) : null;
+    if (!view || boxesOverlap(_box, view)) return;
+    _focusKey = null;
+    _assigned.a = null;
+    _assigned.b = null;
+    _box = null;
+    _passiveFollow = visibilityOrigin === 'share-restore';
+    try {
+      layer.useCurrentView();
+      // An accepted view has already published its edges.
+      publish(_box ? ['a', 'b'] : [...BOX_EDGES, 'a', 'b']);
+    } finally {
+      _passiveFollow = false;
+    }
   }
 
   function guidance() {
@@ -872,9 +931,18 @@ export function createRecentImageryLayer({
       return true;
     },
 
-    enable(viewer) {
+    /**
+     * @param {object} [viewer]
+     * @param {{ visibilityOrigin?: string, compensation?: boolean }} [options]
+     *   From the lifecycle: the request's origin, and whether this enable
+     *   undoes a cancelled switch-off.
+     */
+    enable(viewer, { visibilityOrigin = null, compensation = false } = {}) {
       if (_destroyed) return false;
       if (viewer) _viewer = viewer;
+      // Leaving Contacts or a cancelled switch-off brings the layer back as it was.
+      if (!compensation && !RESUME_ORIGINS.has(visibilityOrigin))
+        followViewIfAway(visibilityOrigin);
       _enabled = true;
       _comparisonError = null;
       _unsubscribeThumbnails?.();
@@ -929,6 +997,7 @@ export function createRecentImageryLayer({
       _toolHandler?.();
       _toolActive = false;
       _enabled = false;
+      _boxOrigin = null;
       resetCatalog();
       _previewKey = null;
       _swipeKind = 'none';
@@ -1047,7 +1116,8 @@ export function createRecentImageryLayer({
 
     /**
      * ZOOM IN: fly top-down to the refused box's or view's centre, at the
-     * height whose view is about 400 km wide for this canvas and FOV.
+     * height whose view is about 400 km wide for this canvas and FOV. Near a
+     * pole the target moves towards the equator so the view stays within ±85.05°.
      * @returns {number | null} The target height in metres, or null when
      * there is nothing to fit.
      */
@@ -1058,16 +1128,75 @@ export function createRecentImageryLayer({
       const port = findCamera(_viewer);
       if (!target || !port) return null;
       const canvas = canvasOf(_viewer);
+      const fovy = port.pose().fovy;
       const height = fitViewHeightM({
         width: canvas?.clientWidth,
         height: canvas?.clientHeight,
-        fovy: port.pose().fovy,
+        fovy,
       });
-      port.flyTo(fromDegrees(target.lon, target.lat, height), {
-        orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
-        durationS: ZOOM_FIT_SECONDS,
-      });
+      port.flyTo(
+        fromDegrees(target.lon, fitCentreLat(target.lat, height, fovy), height),
+        {
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+          durationS: ZOOM_FIT_SECONDS,
+        },
+      );
       return height;
+    },
+
+    /**
+     * The catalog read behind `clearDayIn`: both HLS collections over `box`
+     * in the layer's window, one CMR page each, without choosing the box or
+     * changing what the layer shows.
+     * @param {object} box Degrees box.
+     * @param {{ signal?: AbortSignal }} [options]
+     * @returns {Promise<object | null>} The catalog answer, or null when the
+     *   box is refused. Rejects on abort.
+     */
+    async readClearDays(box, { signal } = {}) {
+      const result = validateBox(box);
+      if (!result.ok) return null;
+      const found = await catalog.searchHls({
+        box: result.box,
+        days: CATALOG_DAYS,
+        now: now(),
+        signal,
+        maxRecords: CMR_PAGE_SIZE,
+      });
+      signal?.throwIfAborted();
+      return found;
+    },
+
+    /**
+     * The newest clear day over `view` in a `readClearDays` answer for a box
+     * that holds it, by the layer's coverage and cloud rules.
+     * @param {object | null} answer
+     * @param {object} view Degrees box.
+     * @returns {{ day: string, resolutionM: number } | null} Null when no day
+     *   is clear, or none among the days a capped read holds whole. When a
+     *   collection failed, the day comes from the one that answered.
+     * @throws {Error} When a collection failed and no day is clear: nothing
+     *   is known then.
+     */
+    clearDayIn(answer, view) {
+      if (!answer) return null;
+      const { candidate, reason } = rankLatest(hlsDaysOver(answer, view));
+      if (reason === 'clear')
+        return {
+          day: candidate.day,
+          resolutionM: PRODUCTS[candidate.product].resolutionM,
+        };
+      if (answer.errors?.length) throw new Error('Imagery catalog unavailable');
+      return null;
+    },
+
+    /**
+     * The UTC day the clear-day window ends on, or null while the HLS source
+     * is off: no 30 m day can be offered then.
+     * @returns {string | null}
+     */
+    clearDayWindow() {
+      return _sources.hls ? utcDay(now()) : null;
     },
 
     /** A 10 km box centred on a point. */
@@ -1163,6 +1292,7 @@ export function createRecentImageryLayer({
      */
     setAssignment(slot, key) {
       if (!SLOT_IDS.includes(slot)) return false;
+      const focusBefore = _focusKey;
       let next = null;
       if (key != null) {
         const candidate = candidateFor(key);
@@ -1171,7 +1301,10 @@ export function createRecentImageryLayer({
         next = candidate.key;
         if (stripList().includes(candidate)) _focusKey = next;
       }
-      if (_assigned[slot] === next) return false;
+      if (_assigned[slot] === next) {
+        if (_focusKey !== focusBefore) notify();
+        return false;
+      }
       if (next && _assigned[OTHER_SLOT[slot]] === next)
         _assigned[OTHER_SLOT[slot]] = null;
       _assigned[slot] = next;
@@ -1458,18 +1591,21 @@ export function createRecentImageryLayer({
     /**
      * Share-link and row-chip options: box edges as integers at degrees ×
      * 100000, the `a` and `b` pins, `mode` (0 image, 1 basemap, 2 A / B),
-     * `split` percent, `hls` / `viirs` source toggles.
+     * `split` percent, `hls` / `viirs` source toggles. A box set while the layer
+     * is off is kept at enable even off screen, unless its origin is
+     * `local-restore`, or `share-restore` and the restore leaves the layer off.
      * @param {object} params
+     * @param {{ origin?: string }} [options]
      * @returns {boolean}
      */
-    setParams(params) {
+    setParams(params, { origin = 'programmatic' } = {}) {
       if (!params || typeof params !== 'object') return false;
       _applyingParams = true;
       try {
         let changed = applySources(params);
         if (BOX_EDGES.every((edge) => params[edge] != null)) {
           const box = dequantizeBox(params);
-          if (box) applyBox(box);
+          if (box && applyBox(box)) _boxOrigin = origin;
         }
         // Read before the pins so a link's framing is in place when its
         // comparison first renders. Local storage never keeps the split, so

@@ -14,7 +14,7 @@ import {
 // Registers the shared `gev-trail:` no-op owner, as the app does.
 import '../../data/trailRenderer.js';
 import { getSelectedEntityContext } from '../../data/contextStore.js';
-import { layerRecords } from '../../data/entityContext.js';
+import { formatFact, layerRecords } from '../../data/entityContext.js';
 import {
   MISSION_LABEL,
   fakeInputUnderLabel,
@@ -440,6 +440,30 @@ test('a selected report carries the point voice projects to find what is in view
   assert.equal(record?.id, 'news-report:major');
   assert.ok(record.targetPosition, 'a position voice can project');
   assert.equal(record.targetPosition, record.entity.__localBaseCartesian);
+});
+
+test('a selected report carries the title and severity its map card shows', async (t) => {
+  const { layer } = fixture(t, {
+    source: {
+      getFeed: async () => ({
+        reports: [
+          report('translated', {
+            title: 'Удар по Харкову',
+            titleEn: 'Strike on Kharkiv',
+            severity: 3,
+          }),
+        ],
+        nextBefore: null,
+      }),
+    },
+  });
+  layer.enable();
+  await layer.update();
+  layer.setParams({ reportId: 'translated' });
+  const record = getSelectedEntityContext();
+  assert.equal(record?.label, 'Strike on Kharkiv');
+  assert.equal(record.properties.newsSeverity, 3);
+  assert.equal(formatFact('newsSeverity', 3).value, 'Major');
 });
 
 test('the severity floor changes what is shown, not what is read', async (t) => {

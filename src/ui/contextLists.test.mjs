@@ -442,12 +442,12 @@ test('voice set_context_mode space-missions shows Inspect with the missions list
 test('a pick, a pin and Pinned leave the list tab; its tab sits between Inspect and Pinned', async (t) => {
   const { $, tabs, cards, pinia, turnOn } = fixture(t);
   const pinned = usePinnedStore(pinia);
-  turnOn('wind');
-  setContextListPresence('weather', { count: 3 });
+  turnOn('news');
+  setContextListPresence('news', { count: 3 });
   await nextTick();
   await nextTick();
   assert.equal(contextListsActive.value, true);
-  assert.match($('#context-tab-lists').textContent, /Weather · 3/);
+  assert.match($('#context-tab-lists').textContent, /News · 3/);
 
   // A new pick shows its card on Inspect.
   cards.select({ layerId: 'flights', id: 'test01' }, { follow: false });
@@ -464,7 +464,7 @@ test('a pick, a pin and Pinned leave the list tab; its tab sits between Inspect 
     'context-tab-lists',
     'context-tab-pinned',
   ]);
-  showContextList('weather');
+  showContextList('news');
   await nextTick();
   assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
   // End goes to Pinned.
@@ -524,15 +524,18 @@ test('a list layer a link or a restore turns on adds its tab but does not take C
   setContextListPresence('weather', { count: 3 });
   await nextTick();
   assert.equal(contextListsActive.value, false);
-  // A person turning Imagery on shows its list.
+  // Imagery shows in Inspect: a person turning it on opens no list.
   turnOn('recent-imagery', 'user');
-  setContextListPresence('recent-imagery', { count: 9 });
+  await nextTick();
+  assert.equal(contextListsActive.value, false);
+  // A person turning News on shows its list.
+  turnOn('news', 'user');
   await nextTick();
   await nextTick();
   assert.equal(contextListsActive.value, true);
 });
 
-test('turning on Air Quality in Data Layers selects its Weather list', async (t) => {
+test('turning on Air Quality in Data Layers keeps Inspect: weather has no tab', async (t) => {
   const { $, turnOn } = fixture(t);
   await nextTick();
   const layer = {
@@ -561,28 +564,34 @@ test('turning on Air Quality in Data Layers selects its Weather list', async (t)
   host.querySelector('[data-layer-id="air-quality"] .data-toggle-btn').click();
   panel.rerender();
   await nextTick();
-  assert.equal($('#context-tab-lists').textContent.trim(), 'Weather · 1');
-  assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
+  // Its readings are in Inspect's weather card, so no Weather tab shows.
+  assert.equal($('#context-tab-lists'), null);
+  assert.ok($('.view-context'));
 });
 
-test('enabling a second weather layer opens Weather once, even when its list already exists', async (t) => {
+test('turning News on opens its list once, even when its list already exists', async (t) => {
   const { $, turnOn } = fixture(t);
-  turnOn('wind', 'restore');
+  turnOn('news', 'restore');
   setContextListPresence('weather', { count: 1 });
   setContextListPresence('news', { count: 3 });
   await nextTick();
   assert.equal($('#context-tab-inspect').getAttribute('aria-selected'), 'true');
 
+  // Weather layers read in Inspect: none opens a list.
   turnOn('weather-radar');
+  await nextTick();
+  assert.equal($('#context-tab-inspect').getAttribute('aria-selected'), 'true');
+
+  turnOn('news');
   await nextTick();
   assert.equal($('#context-tab-lists').getAttribute('aria-selected'), 'true');
   assert.equal(
-    $('#context-list-tab-weather').getAttribute('aria-selected'),
+    $('#context-list-tab-news').getAttribute('aria-selected'),
     'true',
   );
 
   $('#context-tab-inspect').click();
-  setContextListPresence('weather', { count: 2 });
+  setContextListPresence('news', { count: 2 });
   await nextTick();
   assert.equal($('#context-tab-inspect').getAttribute('aria-selected'), 'true');
 });
@@ -620,13 +629,13 @@ test('with its last list gone, the list tab does not come back for a quiet or re
   pinned.show('pinned');
   await nextTick();
   assert.equal($('#context-tab-pinned').getAttribute('aria-selected'), 'true');
-  turnOn('wind');
-  setContextListPresence('weather', { count: 3 });
+  turnOn('news');
+  setContextListPresence('news', { count: 3 });
   await nextTick();
   await nextTick();
   assert.equal(contextListsActive.value, true);
-  // Weather goes off: no list is on.
-  setContextListPresence('weather', null);
+  // News goes off: no list is on.
+  setContextListPresence('news', null);
   await nextTick();
   assert.equal(contextListsActive.value, false);
   assert.equal($('#context-tab-inspect').getAttribute('aria-selected'), 'true');

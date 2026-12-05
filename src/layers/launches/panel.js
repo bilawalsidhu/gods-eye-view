@@ -420,10 +420,14 @@ export function createPanel({ state: layerState, parts }) {
     if (republish) publishPanel();
   }
 
-  function selectMissionAt(index, { keepFollow = false } = {}) {
+  function selectMissionAt(
+    index,
+    { keepFollow = false, keepView = false } = {},
+  ) {
     const launch = layerState._launches[index];
     if (!launch) return;
     parts.selection.setSelectedMission(launch.id, true);
+    if (keepView) return;
     if (!keepFollow || !isFollowing(layerState._viewer))
       parts.selection.focusMission(launch);
   }
@@ -487,6 +491,10 @@ export function createPanel({ state: layerState, parts }) {
   const commands = {
     selectMissionAt,
     deselectMission: () => parts.selection.setSelectedMission(null),
+    /** While `hold()` is true, turning the layer on keeps the view. */
+    holdEntryFlight(hold) {
+      layerState._holdEntryFlight = typeof hold === 'function' ? hold : null;
+    },
     focusSelectedLaunchSite() {
       const launch = layerState._launches.find(
         (item) => item.id === layerState._selectedLaunchId,

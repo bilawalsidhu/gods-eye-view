@@ -199,8 +199,8 @@ export function createRecords({ state, parts }) {
     };
   }
   /**
-   * In-view records use the drawn standalone points. When Space Missions hides
-   * that buffer, use current orbital positions with the caller's record limit.
+   * In-view records use the drawn standalone points. When points are hidden,
+   * use current orbital positions with the caller's record limit.
    * @param {number} [maxCount] Limit for the analytic fallback.
    * @returns {Array<object>}
    */

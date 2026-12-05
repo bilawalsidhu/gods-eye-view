@@ -150,6 +150,26 @@ export function nonCrossingBoxes(box) {
 }
 
 /**
+ * Whether two boxes share any ground, edges included. Either may cross the
+ * dateline. A box with a missing or nonfinite edge overlaps nothing.
+ * @param {object} first Degrees box.
+ * @param {object} second Degrees box.
+ * @returns {boolean}
+ */
+export function boxesOverlap(first, second) {
+  const others = nonCrossingBoxes(second);
+  return nonCrossingBoxes(first).some((a) =>
+    others.some(
+      (b) =>
+        a.west <= b.east &&
+        b.west <= a.east &&
+        a.south <= b.north &&
+        b.south <= a.north,
+    ),
+  );
+}
+
+/**
  * Side lengths of a box in km: the longitude span at its mid-latitude (the
  * short arc when the box crosses the dateline; a west <= east box is not
  * shortened), and its latitude span.
@@ -184,6 +204,10 @@ export function validateBox(box) {
   const { west, south, east, north } = normalized;
   if (Math.abs(west) > 180 || Math.abs(east) > 180)
     return refuse('invalid', msg('Longitudes must be within ±180°'));
+  // Size first: a whole-globe view should offer ZOOM IN, not the ±85° refusal.
+  const { width, height } = boxSideKm(normalized);
+  if (width > MAX_BOX_SIDE_KM || height > MAX_BOX_SIDE_KM)
+    return refuse('too-large', sizeRefusal('Box', Math.max(width, height)));
   if (
     Math.abs(south) > MERCATOR_LAT_LIMIT ||
     Math.abs(north) > MERCATOR_LAT_LIMIT
@@ -194,9 +218,6 @@ export function validateBox(box) {
     );
   if (lonSpanDeg(west, east) === 0 || north === south)
     return refuse('degenerate', msg('Box must enclose an area'));
-  const { width, height } = boxSideKm(normalized);
-  if (width > MAX_BOX_SIDE_KM || height > MAX_BOX_SIDE_KM)
-    return refuse('too-large', sizeRefusal('Box', Math.max(width, height)));
   return { ok: true, box: normalized };
 }
 
@@ -224,6 +245,27 @@ export function fitViewHeightM({ width, height, fovy } = {}) {
   const halfWidth = valid ? Math.tan(fovy / 2) * aspect : Math.tan(Math.PI / 6);
   const km = FIT_VIEW_KM / (2 * halfWidth);
   return Math.min(FIT_HEIGHT_KM.max, Math.max(FIT_HEIGHT_KM.min, km)) * 1000;
+}
+
+/**
+ * The latitude ZOOM IN centres on: the target's, moved towards the equator
+ * until the top-down view at `heightM` stays inside ±85.05°, where boxes
+ * are accepted. The view's half-height is the arc a ray at half the
+ * vertical FOV reaches on a sphere (without a FOV, a 60° view).
+ * @param {number} lat Target latitude in degrees.
+ * @param {number} heightM Camera height in metres.
+ * @param {number} [fovy] Vertical FOV in radians.
+ * @returns {number}
+ */
+export function fitCentreLat(lat, heightM, fovy) {
+  const halfAngle = fovy > 0 && fovy < Math.PI ? fovy / 2 : Math.PI / 6;
+  const radiusKm = (KM_PER_DEG_LAT * 180) / Math.PI;
+  const ratio = (radiusKm + heightM / 1000) / radiusKm;
+  const halfArcDeg =
+    ((Math.asin(Math.min(1, ratio * Math.sin(halfAngle))) - halfAngle) * 180) /
+    Math.PI;
+  const limit = MERCATOR_LAT_LIMIT - halfArcDeg;
+  return Math.max(-limit, Math.min(limit, lat));
 }
 
 /**
@@ -559,6 +601,98 @@ export function coverageFor(candidate, box) {
   )
     ? 'full'
     : 'partial';
+}
+
+// Clip the segment's parameter interval [0, 1] against the four box edges.
+function segmentMeetsBox([x0, y0], [x1, y1], { west, south, east, north }) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [
+    [-dx, x0 - west],
+    [dx, east - x0],
+    [-dy, y0 - south],
+    [dy, north - y0],
+  ]) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+function ringMeetsBox(ring, part) {
+  return (
+    ring.some((point, i) =>
+      segmentMeetsBox(point, ring[(i + 1) % ring.length], part),
+    ) || pointInPolygon(part.west, part.south, ring)
+  );
+}
+
+// Check the footprint's bounds first, then its polygon. An unknown footprint
+// or one across the dateline counts as touching.
+function footprintTouches(ring, box) {
+  if (!Array.isArray(ring) || ring.length < 3) return true;
+  if (ring.some(([x], i) => Math.abs(x - ring[(i + 1) % ring.length][0]) > 180))
+    return true;
+  const lons = ring.map(([x]) => x);
+  const lats = ring.map(([, y]) => y);
+  const [west, east] = [Math.min(...lons), Math.max(...lons)];
+  const [south, north] = [Math.min(...lats), Math.max(...lats)];
+  return nonCrossingBoxes(box).some(
+    (part) =>
+      west <= part.east &&
+      east >= part.west &&
+      south <= part.north &&
+      north >= part.south &&
+      ringMeetsBox(ring, part),
+  );
+}
+
+/**
+ * The HLS days of a catalog answer read for a larger box, as a search of
+ * `box` would list them: the granules whose footprint touches `box`,
+ * coverage scored against `box`. A collection in `truncatedProducts` can hold
+ * only part of its oldest day read and none before it, so only its days newer
+ * than that day are kept; a collection read whole keeps all its days. Without
+ * that list, `truncated` caps both collections.
+ * @param {{ candidates?: Array<object>, truncated?: boolean, truncatedProducts?: string[] }} answer
+ * @param {object} box Degrees box.
+ * @returns {Array<object>}
+ */
+export function hlsDaysOver(
+  { candidates = [], truncated = false, truncatedProducts },
+  box,
+) {
+  const hls = candidates.filter((c) => c.granules?.length);
+  const capped = Array.isArray(truncatedProducts)
+    ? truncatedProducts
+    : truncated
+      ? ['S30', 'L30']
+      : [];
+  const cutoffs = new Map();
+  for (const product of capped) {
+    const days = hls.filter((c) => c.product === product).map((c) => c.day);
+    cutoffs.set(
+      product,
+      days.reduce((a, b) => (b < a ? b : a), days[0] ?? ''),
+    );
+  }
+  const granules = hls
+    .filter((c) => c.day > (cutoffs.get(c.product) ?? ''))
+    .flatMap((c) =>
+      c.granules.filter((g) => footprintTouches(g.footprint, box)),
+    );
+  return groupGranulesByDay(granules).map((c) => ({
+    ...c,
+    coverage: coverageFor(c, box),
+  }));
 }
 
 /**

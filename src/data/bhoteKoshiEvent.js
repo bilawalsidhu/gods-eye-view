@@ -3624,8 +3624,9 @@ export function createBhoteKoshiEventLayer({
   async function enable(viewer, { origin = 'local-restore', signal } = {}) {
     _viewer = viewer;
     _enabled = true;
-    // Public lifecycle passes signal, not intent origin, to enable. Its atomic
-    // restore has already applied the scene parameters; those own presentation.
+    // Public lifecycle never passes `origin` to enable (it passes `signal`,
+    // `visibilityOrigin` or `compensation`). Its atomic restore has already applied the scene parameters;
+    // those own presentation.
     // A missing origin is passive, never authority to focus or start playback.
     const sceneDirected = _presentation === BHOTE_KOSHI_SCENE_PRESENTATION;
     try {

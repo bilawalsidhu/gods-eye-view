@@ -2,6 +2,7 @@ import test from 'node:test';
 import * as Cesium from 'cesium';
 import assert from 'node:assert/strict';
 import { until } from '../../testSupport/kartaViewFakes.mjs';
+import { searchHls } from './catalog.js';
 import { createRecentImagerySource } from './source.js';
 import { createThumbnailLoader } from './thumbnails.js';
 import { boxKey, gibsTemplate, nonCrossingBoxes } from './model.js';
@@ -203,6 +204,14 @@ function fixture({
 const settleTimes = async (count = 4) => {
   for (let i = 0; i < count; i += 1) await settle();
 };
+
+/** A `computeViewRectangle` fake: the view in degrees, answered in radians. */
+const viewRect = (west, south, east, north) => () => ({
+  west: Cesium.Math.toRadians(west),
+  south: Cesium.Math.toRadians(south),
+  east: Cesium.Math.toRadians(east),
+  north: Cesium.Math.toRadians(north),
+});
 
 test('a refused box is loud, says its size and persists until a box succeeds; so does a tool refusal', async () => {
   const f = fixture();
@@ -1011,6 +1020,152 @@ test('USE VIEW takes the camera rectangle and refuses a view over the cap instea
   assert.ok(Math.abs(f.snap().box.west + 97.8) < 1e-9, 'the box is kept');
 });
 
+test('at enable a remembered box off-screen gives way to the view; a box chosen for this enable, or one on screen, stays', () => {
+  const kyiv = viewRect(30.4, 50.4, 30.6, 50.5);
+  const near = (value, expected) => Math.abs(value - expected) < 1e-9;
+
+  // Restored from local storage while the camera looks at Kyiv: the view wins.
+  const local = fixture();
+  local.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  local.viewer.camera.computeViewRectangle = kyiv;
+  local.layer.enable();
+  assert.ok(near(local.snap().box.west, 30.4), 'the view is the box');
+  assert.equal(local.catalog.searches.length, 1, 'one search, for the view');
+
+  // A share link that turns the layer on keeps its box.
+  const shared = fixture();
+  shared.layer.setParams(LINK_BOX, { origin: 'share-restore' });
+  shared.viewer.camera.computeViewRectangle = kyiv;
+  shared.layer.enable(shared.viewer, { visibilityOrigin: 'share-restore' });
+  assert.ok(near(shared.snap().box.west, -97.8), 'the link box stays');
+
+  // A share link that turns the layer on without a box moves a remembered
+  // off-screen box to the view, and writes nothing as the recipient's choice.
+  const boxless = fixture();
+  boxless.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  boxless.viewer.camera.computeViewRectangle = kyiv;
+  boxless.layer.enable(boxless.viewer, { visibilityOrigin: 'share-restore' });
+  assert.ok(near(boxless.snap().box.west, 30.4), 'the view is the box');
+  assert.deepEqual(boxless.dataManager.adopted, [], 'nothing published');
+
+  // The same switch-on by a person publishes each key once.
+  const person = fixture();
+  person.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  person.viewer.camera.computeViewRectangle = kyiv;
+  person.layer.enable(person.viewer, { visibilityOrigin: 'user' });
+  assert.deepEqual(
+    person.dataManager.adopted.flatMap(([, params]) => Object.keys(params)),
+    ['west', 'south', 'east', 'north', 'a', 'b'],
+    'one write per key',
+  );
+
+  // The live hash restores the box while the layer stays off: the next enable follows the view.
+  const reloaded = fixture();
+  reloaded.layer.setParams(LINK_BOX, { origin: 'share-restore' });
+  reloaded.viewer.camera.computeViewRectangle = kyiv;
+  reloaded.layer.enable(reloaded.viewer, { visibilityOrigin: 'user' });
+  assert.ok(near(reloaded.snap().box.west, 30.4), 'the view is the box');
+
+  // A remembered box the camera still shows stays.
+  const onScreen = fixture();
+  onScreen.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  onScreen.viewer.camera.computeViewRectangle = viewRect(-98, 30, -97.5, 30.5);
+  onScreen.layer.enable();
+  assert.ok(near(onScreen.snap().box.west, -97.8), 'the box on screen stays');
+
+  // A box left from before the last disable gives way too.
+  const drawn = fixture();
+  drawn.layer.enable();
+  drawn.layer.setBox(BOX);
+  drawn.layer.disable();
+  drawn.viewer.camera.computeViewRectangle = kyiv;
+  drawn.layer.enable();
+  assert.ok(
+    near(drawn.snap().box.west, 30.4),
+    'the box from before the disable gives way',
+  );
+
+  // A box set while the layer is off is kept.
+  const setWhileOff = fixture();
+  setWhileOff.layer.setBox(BOX);
+  setWhileOff.viewer.camera.computeViewRectangle = kyiv;
+  setWhileOff.layer.enable();
+  assert.ok(near(setWhileOff.snap().box.west, -97.8), 'the set box stays');
+
+  const programmatic = fixture();
+  programmatic.layer.setParams(LINK_BOX);
+  programmatic.viewer.camera.computeViewRectangle = kyiv;
+  programmatic.layer.enable();
+  assert.ok(
+    near(programmatic.snap().box.west, -97.8),
+    'a programmatic box stays',
+  );
+
+  // Without ground in view the remembered box stays and is searched.
+  const noView = fixture();
+  noView.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  noView.layer.enable();
+  assert.ok(near(noView.snap().box.west, -97.8), 'the box stays');
+  assert.equal(noView.catalog.searches.length, 1);
+  assert.ok(
+    Math.abs(noView.catalog.searches[0].request.box.west + 97.8) < 1e-9,
+  );
+
+  // A dateline box overlaps a view across the dateline.
+  const dateline = fixture();
+  dateline.layer.enable();
+  dateline.layer.setBox(FIJI_BOX);
+  dateline.layer.disable();
+  dateline.viewer.camera.computeViewRectangle = viewRect(178, -19, -176, -16);
+  dateline.layer.enable();
+  assert.ok(near(dateline.snap().box.west, 179), 'the dateline box stays');
+});
+
+test('at enable a remembered box off-screen with a view over the cap is dropped and the view refused with its size', () => {
+  const f = fixture();
+  f.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  f.viewer.camera.computeViewRectangle = viewRect(0, 20, 40, 60);
+  f.layer.enable();
+  assert.equal(f.snap().box, null, 'the far box is not searched');
+  assert.match(f.snap().boxError, /^View is [\d,]+ km wide · limit 1,000 km$/);
+  assert.equal(f.catalog.searches.length, 0, 'nothing searched');
+  assert.deepEqual(
+    f.dataManager.adopted.at(-1)?.[1],
+    { west: null, south: null, east: null, north: null, a: null, b: null },
+    'the dropped box is published, so a reload does not bring it back',
+  );
+});
+
+test('leaving Contacts or a cancelled switch-off brings the box and pins back wherever the camera is', async () => {
+  for (const options of [
+    { visibilityOrigin: 'context-restore' },
+    { visibilityOrigin: 'context-intent-replay' },
+    { compensation: true },
+  ]) {
+    const message = String(JSON.stringify(options));
+    const f = fixture();
+    f.viewer.camera.computeViewRectangle = viewRect(-98, 30, -97.5, 30.5);
+    await f.ready();
+    f.layer.setMode('ab');
+    f.layer.setAssignment('a', S18);
+    f.layer.setAssignment('b', L16);
+    f.layer.disable();
+    f.viewer.camera.computeViewRectangle = viewRect(30.4, 50.4, 30.6, 50.5);
+    f.layer.enable(f.viewer, options);
+    assert.ok(Math.abs(f.snap().box.west - BOX.west) < 1e-9, message);
+    assert.equal(f.catalog.searches.length, 2, message);
+    f.catalog.resolveLast();
+    await settle();
+    assert.equal(f.snap().pins.a.key, S18, message);
+    assert.equal(f.snap().pins.b.key, L16, message);
+    assert.equal(
+      f.dataManager.adopted.some(([, params]) => params.west === null),
+      false,
+      message,
+    );
+  }
+});
+
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {
   // The renderer's query port picks the ellipsoid through the camera's own.
   const f = fixture({ ports: (viewer) => ({ query: fakeSceneQuery(viewer) }) });
@@ -1103,6 +1258,13 @@ test('ZOOM IN: an oversized box or view flies top-down to its centre at the heig
   assert.equal(f.snap().zoomToFit, false);
   assert.equal(f.layer.zoomToFit(), null);
   assert.equal(flights.length, 3);
+  // A polar box: its centre moves south until the fitted view is accepted.
+  f.layer.setBox({ west: 10, south: 82, east: 140, north: 89.9 });
+  assert.match(f.snap().boxError, /^Box is 1,022 km wide/);
+  f.layer.zoomToFit();
+  assert.equal(flights.length, 4);
+  assert.ok(Math.abs(deg(landing(3).longitude) - 75) < 1e-9);
+  assert.ok(Math.abs(deg(landing(3).latitude) - 84.151) < 1e-3);
 });
 
 test('alpha, split and visible range notify without re-rendering the row', async () => {
@@ -2189,4 +2351,161 @@ test('Escape ends a deferred hand-over, and a followed pick keeps Esri through i
   await settleTimes(8);
   assert.equal(g.owned().a?.key, L16);
   assert.deepEqual(controller.calls.slice(before), [], 'no stack switches');
+});
+
+test("clearDayWindow is the window's last day, null while the HLS source is off", () => {
+  const { layer } = fixture();
+  assert.equal(layer.clearDayWindow(), '2026-09-21');
+  layer.setSources({ hls: false, viirs: true });
+  assert.equal(layer.clearDayWindow(), null);
+  layer.setSources({ hls: true });
+  assert.equal(layer.clearDayWindow(), '2026-09-21');
+});
+
+function sliver(product, day, cloud) {
+  const c = candidate(product, day, cloud);
+  const footprint = [
+    [-97.9, 30.1],
+    [-97.76, 30.1],
+    [-97.76, 30.4],
+    [-97.9, 30.4],
+  ];
+  return { ...c, granules: c.granules.map((g) => ({ ...g, footprint })) };
+}
+
+test('readClearDays and clearDayIn find the newest clear day for a box without changing what the layer shows', async () => {
+  const f = fixture();
+  const before = f.snap();
+  const reading = f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.length, 1);
+  const { request } = f.catalog.searches[0];
+  assert.deepEqual(request.box, BOX);
+  assert.equal(request.days, 30, "the layer's own window");
+  assert.equal(request.now, NOW, "the layer's own clock");
+  assert.equal(request.maxRecords, 200);
+  // A newer partial and a newer cloudy day lose to the clear one.
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    sliver('S30', '2026-09-20', 2),
+    candidate('L30', '2026-09-19', 60),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.deepEqual(f.layer.clearDayIn(await reading, BOX), {
+    day: '2026-09-18',
+    resolutionM: 30,
+  });
+  assert.equal(f.snap().box, null, 'no box is chosen');
+  assert.equal(f.snap().enabled, false);
+  assert.deepEqual(f.snap().candidates, before.candidates);
+  assert.deepEqual(f.dataManager.adopted, [], 'nothing is published');
+});
+
+test('clearDayIn answers null for no clear day or a refused box, and throws when a catalog failed', async () => {
+  const f = fixture();
+  const cloudy = f.layer.readClearDays(BOX);
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('L30', '2026-09-19', 60),
+    sliver('S30', '2026-09-18', 3),
+  ]);
+  assert.equal(f.layer.clearDayIn(await cloudy, BOX), null);
+  assert.equal(f.layer.clearDayIn(null, BOX), null);
+  assert.equal(
+    await f.layer.readClearDays({ west: 0, south: 0, east: 20, north: 20 }),
+    null,
+  );
+  assert.equal(f.catalog.searches.length, 1, 'a refused box is not searched');
+  const failed = f.layer.readClearDays(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [candidate('VIIRS', '2026-09-21')],
+    truncated: false,
+    errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
+  });
+  const answer = await failed;
+  assert.throws(
+    () => f.layer.clearDayIn(answer, BOX),
+    /Imagery catalog unavailable/,
+  );
+  // One collection failing still answers with the other's clear day.
+  const partly = f.layer.readClearDays(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [candidate('L30', '2026-09-17', 4)],
+    truncated: false,
+    errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
+  });
+  assert.equal(f.layer.clearDayIn(await partly, BOX)?.day, '2026-09-17');
+  const controller = new AbortController();
+  const aborted = f.layer.readClearDays(BOX, { signal: controller.signal });
+  assert.equal(f.catalog.searches.at(-1).request.signal, controller.signal);
+  controller.abort();
+  await assert.rejects(aborted);
+});
+
+test('the clear-day read takes one CMR page per collection', async () => {
+  const ring = [
+    [-98, 30],
+    [-97, 30],
+    [-97, 31],
+    [-98, 31],
+    [-98, 30],
+  ];
+  const item = (i, product, day) => ({
+    meta: { 'concept-id': `${product}-${i}` },
+    umm: {
+      TemporalExtent: {
+        RangeDateTime: { BeginningDateTime: day + 'T17:00:00Z' },
+      },
+      AdditionalAttributes: [{ Name: 'CLOUD_COVERAGE', Values: ['5'] }],
+      SpatialExtent: {
+        HorizontalSpatialDomain: {
+          Geometry: {
+            GPolygons: [
+              {
+                Boundary: {
+                  Points: ring.map(([Longitude, Latitude]) => ({
+                    Longitude,
+                    Latitude,
+                  })),
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const hitsOf = { C2021957295: 538, C2021957657: 386 };
+  for (const spread of [true, false]) {
+    const served = { C2021957295: 0, C2021957657: 0 };
+    const requests = [];
+    const fetchImpl = async (url) => {
+      const id = Object.keys(hitsOf).find((k) => url.includes(k));
+      requests.push(id);
+      const size = new URL(url).searchParams.get('page_size');
+      const pageSize = Number(size) || 200;
+      const rows = Math.min(pageSize, hitsOf[id] - served[id]);
+      const start = served[id];
+      served[id] += rows;
+      return {
+        ok: true,
+        headers: {
+          get: () => (served[id] < hitsOf[id] ? `cursor-${served[id]}` : null),
+        },
+        json: async () => ({
+          hits: hitsOf[id],
+          items: Array.from({ length: rows }, (_, i) => {
+            const index = start + i;
+            const day = spread ? 18 - Math.floor(index / 30) : 18;
+            return item(index, id, '2026-09-' + String(day).padStart(2, '0'));
+          }),
+        }),
+      };
+    };
+    const catalog = { searchHls: (q) => searchHls({ ...q, fetchImpl }) };
+    const layer = createRecentImageryLayer({ catalog, now: () => NOW });
+    const found = layer.clearDayIn(await layer.readClearDays(BOX), BOX);
+    if (spread) assert.equal(found?.day, '2026-09-18');
+    else assert.equal(found, null);
+    assert.deepEqual(requests.sort(), Object.keys(hitsOf));
+  }
 });

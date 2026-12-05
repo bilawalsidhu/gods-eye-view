@@ -1,6 +1,9 @@
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
-import { subscribeSpotlight } from '../../data/spotlight.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 import { forgetPlacedAircraft } from './placed.js';
 import { flightThinTuning } from './thinTuning.js';
 
@@ -223,6 +226,7 @@ export function createLifecycle({
         flightState._spotlightUnsub();
         flightState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('flights');
       if (flightState._thinTuningUnsub) {
         flightState._thinTuningUnsub();
         flightState._thinTuningUnsub = null;
@@ -280,6 +284,7 @@ export function createLifecycle({
         flightState._spotlightUnsub();
         flightState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('flights');
       if (flightState._thinTuningUnsub) {
         flightState._thinTuningUnsub();
         flightState._thinTuningUnsub = null;
