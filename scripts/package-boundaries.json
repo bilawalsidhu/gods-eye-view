@@ -6410,7 +6410,11 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/magneticLocalTime.js",
+      "src/layers/aurora/source.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "hls.js",
@@ -7372,7 +7376,10 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/layers/aurora/rendering.js",
+      "src/layers/aurora/magneticLocalTime.js",
+      "src/layers/aurora/index.js"
     ],
     "external": [
       "hls.js",
