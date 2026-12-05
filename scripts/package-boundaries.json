@@ -6410,7 +6410,8 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "hls.js",
@@ -7372,7 +7373,8 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/userLayers/index.js"
     ],
     "external": [
       "hls.js",
