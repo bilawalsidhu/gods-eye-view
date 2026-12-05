@@ -166,13 +166,13 @@ test("the Houston camera credit names TranStar's terms and the permission they r
   assert.match(credit.html, /TxDOT's written permission/);
 });
 
-test('the Missouri camera credit names both operators and the missing terms', () => {
+test('the Missouri camera credit names both operators and flags unconfirmed reuse terms', () => {
   const credit = DATA_CREDITS.find((entry) => entry.key === 'missouri-cctv');
   assert.ok(credit, 'Missouri camera frames must be credited');
   assert.match(credit.html, /\(Missouri, when enabled\)/);
   assert.match(credit.html, />MoDOT Traveler Information Map<\/a>/);
   assert.match(credit.html, />Ozarks Traffic<\/a>/);
-  assert.match(credit.html, /no reuse terms/);
+  assert.match(credit.html, /Reuse terms unconfirmed/);
 });
 
 test('every Street Level imagery source is in the attribution lightbox', () => {

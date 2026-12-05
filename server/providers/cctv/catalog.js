@@ -192,8 +192,7 @@ const LIVE_PACKS = [
     load: loadHoustonSourcesFromOpenData,
   },
   {
-    // MoDOT publishes no reuse terms for its traveler-map cameras, so the pack
-    // is off unless the operator opts in (see DATA_SOURCES.md).
+    // Reuse terms are unconfirmed for both operators (see DATA_SOURCES.md).
     name: 'missouri',
     enabled: () => envOptIn('CCTV_MISSOURI_ENABLED'),
     load: loadMissouriSources,

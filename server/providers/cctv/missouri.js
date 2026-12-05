@@ -110,12 +110,7 @@ function cleanName(value) {
     .trim();
 }
 
-/**
- * Convert a working MoDOT or Ozarks stream to a catalog entry.
- *
- * @param {object} row - `{location, x, y, html, err}`; x is longitude.
- * @returns {?object}
- */
+/** Read a StreamingCams2 row (x is longitude, y is latitude). */
 export function missouriStreamToSource(row) {
   if (!row || typeof row !== 'object' || row.err === true) return null;
   const lat = toFiniteNumber(row.y);
@@ -143,12 +138,7 @@ export function missouriStreamToSource(row) {
   };
 }
 
-/**
- * Resolve the camera's JPEG inside MoDOT's snapshot directory.
- *
- * @param {object} row - `{id, caption, url, location: {x, y}}`.
- * @returns {?object}
- */
+/** Resolve a snapshot row's relative JPEG path under the MoDOT camera directory. */
 export function missouriSnapshotToSource(row) {
   if (!row || typeof row !== 'object') return null;
   const number = toFiniteNumber(row.id);
@@ -244,11 +234,7 @@ export function loadMissouriSnapshotCameras() {
   });
 }
 
-/**
- * Combine the available catalogs, keeping cameras nearest the metro anchors.
- *
- * @returns {Promise<Array<object>>}
- */
+/** Combine the available catalogs, keeping cameras nearest the metro anchors. */
 export async function loadMissouriSources() {
   const [live, stills] = await Promise.all([
     loadMissouriStreamingCameras(),

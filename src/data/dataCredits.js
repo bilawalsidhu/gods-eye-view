@@ -384,7 +384,7 @@ export const DATA_CREDITS = [
       'CCTV cameras &amp; frames (Missouri, when enabled): ' +
       '<a href="https://traveler.modot.org/map/" target="_blank" rel="noopener">MoDOT Traveler Information Map</a> and ' +
       '<a href="https://www.ozarkstraffic.com/" target="_blank" rel="noopener">Ozarks Traffic</a>. ' +
-      'MoDOT publishes no reuse terms for these cameras',
+      'Reuse terms unconfirmed',
   },
   {
     key: 'hk-cctv',
