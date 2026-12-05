@@ -88,7 +88,7 @@ We've got a plurality of sensor systems watching the planet right now. Satellite
 - **📡 Nearby** — On a selected item’s card, choose a radius from 25 to 1,000 km to explore nearby contacts. Open a contact for details or enter an aircraft’s cockpit from its card.
 - **🎯 Click-to-track anything:** Camera locks on, draws a fading trail, surfaces full metadata — and a tracked fire or vessel hands you off to the nearest live camera in one click.
 - **🖊️ Voice whiteboard:** Speak annotations onto the world — real boundary polygons, marks, and routes.
-- **🛫 3D fleet:** 122 procedural models drawn life size by type — airliners, business jets, helicopters, drones, ships, buses, trams and trains — and every contact within 3 km of the camera swaps from glyph to its 3D model.
+- **🛫 3D fleet:** 125 procedural models at life size — airliners, business jets, helicopters, drones, ships, buses, trams and trains, drawn by their type, and three Starship rockets — and every contact within 3 km of the camera swaps from glyph to its 3D model.
 - **🎨 Reskin reality:** GLSL sensor looks over the normal globe — CRT, NVG, FLIR/thermal, Noir.
 - **🟩 Detection overlay:** Screen-space bounding boxes and IDs on everything in view.
 - **🎖️ Military HUD:** Tactical heads-up display with intelligence-style telemetry.
