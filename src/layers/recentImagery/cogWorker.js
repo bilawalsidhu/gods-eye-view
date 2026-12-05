@@ -27,6 +27,10 @@ import { clippedShare, isBrightScene, paintReflectance } from './tone.js';
 const OPEN_LIMIT = 24;
 // Clipped shares of scene previews, by URL.
 const PREVIEW_SHARES = 256;
+// A preview that has not answered by then counts as no evidence of bright ground.
+const PREVIEW_DEADLINE_MS = 5_000;
+// Tone decisions of recent days, by their scenes.
+const DAY_TONES = 64;
 // Compressed blocks of all open files share 32 MiB. Each read holds the blocks it needs.
 const BLOCK_CACHE_BYTES = 32 * 1024 * 1024;
 // Decoded tiles across all levels share 48 MiB.
@@ -424,6 +428,25 @@ function createExportCanvas({
 
 const BAND_ASSETS = ['red', 'green', 'blue'];
 
+/** The promise's value, unless the signal aborts first. */
+function untilAborted(promise, signal) {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const leave = () => reject(signal.reason);
+    signal.addEventListener('abort', leave, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', leave);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', leave);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** Whether a granule lists its three reflectance bands. */
 function hasBands(granule) {
   return BAND_ASSETS.every(
@@ -439,8 +462,8 @@ function listedScenes(scenes) {
 }
 
 /** Percent of a scene preview's pixels that are clipped (see tone.js). */
-async function measurePreview(url) {
-  const canvas = await loadPreviewImage(url);
+async function measurePreview(url, signal) {
+  const canvas = await loadPreviewImage(url, signal);
   const { width, height } = canvas;
   return clippedShare(
     canvas.getContext('2d').getImageData(0, 0, width, height).data,
@@ -455,8 +478,10 @@ async function measurePreview(url) {
  *   => Promise<ArrayBuffer>} [options.encodePng]
  * @param {(url: string, signal: AbortSignal) => Promise<object>}
  *   [options.loadPreview] URL → decoded preview image
- * @param {(url: string) => Promise<number | null>} [options.previewShare]
- *   URL → percent of the preview's pixels that are clipped (see tone.js)
+ * @param {(url: string, signal: AbortSignal) => Promise<number | null>}
+ *   [options.previewShare] URL → percent of the preview's pixels that are
+ *   clipped (see tone.js)
+ * @param {number} [options.previewDeadlineMs] how long a preview may take
  * @param {(placed: object[], size: number) => Promise<ArrayBuffer>}
  *   [options.drawPreviews] placed images, each with its pieces → PNG bytes
  * @param {(geometry: object) => { putBand: Function,
@@ -470,6 +495,7 @@ export function createCogHandler({
   encodePng = encodePngCanvas,
   loadPreview = loadPreviewImage,
   previewShare = measurePreview,
+  previewDeadlineMs = PREVIEW_DEADLINE_MS,
   drawPreviews = drawPreviewCanvas,
   exportCanvas = createExportCanvas,
   post,
@@ -479,6 +505,7 @@ export function createCogHandler({
   const decoded = createByteCache(DECODED_CACHE_BYTES);
   const prefixes = new WeakMap();
   const shares = createLru(PREVIEW_SHARES);
+  const tones = createLru(DAY_TONES);
   function levelsFor(tiff, url, options) {
     if (!opened.has(tiff)) {
       const value = levelsOf(
@@ -498,16 +525,30 @@ export function createCogHandler({
     return opened.get(tiff);
   }
 
-  /** A preview's clipped share, measured once; a failure is not kept. */
+  /**
+   * A preview's clipped share, measured once. A failure or a preview past
+   * the deadline answers null and is not kept.
+   */
   function shareOf(url) {
     let entry = shares.get(url);
     if (!entry) {
-      entry = Promise.resolve()
-        .then(() => previewShare(url))
+      const controller = new AbortController();
+      let timer;
+      const late = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error('Preview timed out'));
+        }, previewDeadlineMs);
+      });
+      entry = Promise.race([
+        Promise.resolve().then(() => previewShare(url, controller.signal)),
+        late,
+      ])
         .catch(() => {
           if (shares.get(url) === entry) shares.delete(url);
           return null;
-        });
+        })
+        .finally(() => clearTimeout(timer));
       shares.set(url, entry);
     }
     return entry;
@@ -515,22 +556,36 @@ export function createCogHandler({
 
   /**
    * Whether a day is drawn from its reflectance bands: when any of its
-   * scenes' previews clips beyond its cloud cover (bright ground the TCI
-   * flattens). The whole day goes together, so its scenes match.
+   * scenes with bands has a preview that clips at least 10 points beyond its
+   * cloud cover (bright ground the TCI flattens). The day is decided once,
+   * on its first request, so its tiles and its export match; a request
+   * cancelled meanwhile leaves without waiting.
    */
-  async function brightDay(listed, signal) {
-    if (!listed.some(hasBands)) return false;
-    const measured = await Promise.all(
-      listed.map((granule) =>
-        typeof granule.assets.thumbnail === 'string'
-          ? shareOf(granule.assets.thumbnail)
-          : null,
-      ),
+  function brightDay(listed, signal) {
+    const measured = listed.filter(
+      (granule) =>
+        hasBands(granule) && typeof granule.assets.thumbnail === 'string',
     );
-    signal.throwIfAborted();
-    return listed.some((granule, i) =>
-      isBrightScene(measured[i], granule.cloud),
-    );
+    if (!measured.length) return Promise.resolve(false);
+    const key = listed.map((granule) => granule.assets.visual).join(' ');
+    let tone = tones.get(key);
+    if (!tone) {
+      tone = anyBright(measured);
+      tones.set(key, tone);
+    }
+    return untilAborted(tone, signal);
+  }
+
+  /** True once one scene's preview is bright, false when none is. */
+  function anyBright(granules) {
+    return new Promise((resolve) => {
+      let left = granules.length;
+      for (const granule of granules)
+        shareOf(granule.assets.thumbnail).then((share) => {
+          if (isBrightScene(share, granule.cloud)) resolve(true);
+          else if (--left === 0) resolve(false);
+        });
+    });
   }
 
   /**

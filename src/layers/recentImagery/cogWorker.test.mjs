@@ -258,7 +258,7 @@ function brightScene(name, { bands = [3500, 1000, 500], ...band } = {}) {
 }
 
 /** handlerWith, its previews answering a clipped share (or throwing). */
-function toneHandler(tiffs, previewShare) {
+function toneHandler(tiffs, previewShare, options = {}) {
   const posts = [];
   const encoded = [];
   const opened = [];
@@ -269,10 +269,11 @@ function toneHandler(tiffs, previewShare) {
       if (!tiffs[url]) throw new Error(`no ${url}`);
       return tiffs[url];
     },
-    previewShare: async (url) => {
+    previewShare: async (url, signal) => {
       previews.push(url);
-      return previewShare(url);
+      return previewShare(url, signal);
     },
+    ...options,
     encodePng: async (rgba, width, height) => {
       encoded.push({ rgba, width, height });
       return new ArrayBuffer(8);
@@ -346,6 +347,55 @@ test('a scene with no bands listed is drawn from its TCI on a bright day', async
   const tciOnly = { ...desert.granule, assets: { visual, thumbnail } };
   const { centre } = toneHandler(desert.tiffs, () => 90);
   assert.deepEqual(await centre([tciOnly]), [10, 20, 30, 255]);
+});
+
+test('one qualifying preview starts the bands without waiting for a stalled neighbour', async () => {
+  const desert = brightScene('desert');
+  const coast = brightScene('coast');
+  const stalled = new Promise(() => {});
+  const { centre } = toneHandler({ ...desert.tiffs, ...coast.tiffs }, (url) =>
+    url.includes('desert') ? 60 : stalled,
+  );
+  const late = new Promise((resolve) => setTimeout(resolve, 1_000, 'late'));
+  assert.deepEqual(
+    await Promise.race([centre([coast.granule, desert.granule]), late]),
+    KNEED,
+  );
+});
+
+test('a preview that never answers is given up and the day stays on the TCI', async () => {
+  const { granule, tiffs } = brightScene('doha');
+  const { centre } = toneHandler(tiffs, () => new Promise(() => {}), {
+    previewDeadlineMs: 20,
+  });
+  assert.deepEqual(await centre([granule]), [10, 20, 30, 255]);
+});
+
+test('a cancelled tile does not wait for the previews of its day', async () => {
+  const { granule, tiffs } = brightScene('doha');
+  const { handler, posts } = toneHandler(tiffs, () => new Promise(() => {}));
+  const tile = handler.handle({
+    id: 7,
+    type: 'tile',
+    tile: tileAt(LON, LAT, 14),
+    scenes: [granule],
+  });
+  await handler.handle({ id: 7, type: 'cancel' });
+  const late = new Promise((resolve) => setTimeout(resolve, 1_000, 'late'));
+  assert.notEqual(await Promise.race([tile, late]), 'late');
+  assert.equal(posts.find((p) => p.message.id === 7)?.message.ok, false);
+});
+
+test('every tile of a day keeps the tone it started with after a preview fails once', async () => {
+  const { granule, tiffs } = brightScene('doha');
+  let calls = 0;
+  const { centre } = toneHandler(tiffs, () => {
+    calls += 1;
+    if (calls === 1) throw new Error('HTTP 503');
+    return 37.2;
+  });
+  const first = await centre([granule]);
+  assert.deepEqual(await centre([granule]), first);
 });
 
 test('a band that fails to open or read falls back to the TCI', async () => {
