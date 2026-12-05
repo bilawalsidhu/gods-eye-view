@@ -179,7 +179,12 @@ export function createMilitarySnapshotRenderer({
               aircraft,
               meta,
               meta.speedMps,
-              { geoidHeight: recordsGeoid(records) },
+              {
+                geoidHeight: recordsGeoid(records),
+                // As the trace keeps a point's altitude (tracking.js
+                // `_backfillTrail`): any.
+                hasAltitude: Number.isFinite,
+              },
             )
           : null;
         for (const entry of carried?.entries ?? [])

@@ -287,16 +287,19 @@ export function historyAfterTrail(history, trail, untilMs) {
  * of them, the newest included, rather than only through one report a
  * snapshot, and a report no newer than `throughMs` stays off the trail.
  *
- * A fix in the air with its own altitude is drawn at that barometric
- * altitude over the geoid, as a track read for the trail draws its points,
- * so the trail has no step where the two meet and stays put when the track
- * is read again over them. Others are drawn as at a time.
+ * A fix not on the ground is drawn as a track read for the trail draws its
+ * points: with an altitude the layer's track keeps (`hasAltitude`; above
+ * zero unless given), at that barometric altitude over the geoid; without
+ * one, as no position, the line breaking there. So the trail has no step
+ * where the two meet and stays put when the track is read again over them.
+ * A fix on the ground stands on the floor, as at a time.
  * @param {Array<{timeMs: number}>} trail The tracked trail's fixes, in time order.
  * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
  * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean,
  *   onGround?: boolean}} meta
  * @param {number|null} velocity The record's ground speed (m/s).
- * @param {{geoidHeight?: ((lat: number, lon: number) => number)|null}} [options]
+ * @param {{geoidHeight?: ((lat: number, lon: number) => number)|null,
+ *   hasAltitude?: (altitudeM: number) => boolean}} [options]
  * @returns {{entries: object[], throughMs: number}}
  */
 export function liveFixesAfterTrail(
@@ -324,18 +327,25 @@ export function liveFixesAfterTrail(
     options,
   );
   const entries = merged ? historyAfterTrail(merged, trail, Infinity) : [];
-  const geoidHeight = options?.geoidHeight;
-  if (geoidHeight)
-    for (const entry of entries) {
-      const fix = byTime.get(entry.epochMs);
-      if (!fix || fix.onGround === true || !(fix.altitudeM > 0)) continue;
-      const heightM = fix.altitudeM + geoidHeight(fix.lat, fix.lon);
-      entry.position = fromDegrees(fix.lon, fix.lat, heightM);
-      entry.lat = fix.lat;
-      entry.lon = fix.lon;
-      entry.heightM = heightM;
-      entry.inventedHeight = false;
-      entry.ownHeight = true;
+  const geoidHeight = options?.geoidHeight ?? null;
+  const hasAltitude = options?.hasAltitude ?? ((altitudeM) => altitudeM > 0);
+  for (const entry of entries) {
+    const fix = byTime.get(entry.epochMs);
+    if (!fix || fix.onGround === true) continue;
+    // No altitude a track point would be drawn at: the line breaks there, as
+    // it does at such a point of the track.
+    if (!(fix.altitudeM !== null && hasAltitude(fix.altitudeM))) {
+      entry.inventedHeight = true;
+      continue;
     }
+    const heightM =
+      fix.altitudeM + (geoidHeight ? geoidHeight(fix.lat, fix.lon) : 0);
+    entry.position = fromDegrees(fix.lon, fix.lat, heightM);
+    entry.lat = fix.lat;
+    entry.lon = fix.lon;
+    entry.heightM = heightM;
+    entry.inventedHeight = false;
+    entry.ownHeight = true;
+  }
   return { entries, throughMs };
 }

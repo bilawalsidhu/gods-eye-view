@@ -318,6 +318,43 @@ for (const kind of Object.keys(LAYERS)) {
       );
     }
   });
+  test(`${kind}: a carried fix with no altitude the ${kind === 'military' ? 'trace' : 'track'} keeps breaks the line, as a track read does; one it keeps is drawn at it over the geoid`, () => {
+    const h = harness(kind);
+    h.flightState.records.geoidReady = true;
+    h.snapshot(T, lonAt(T));
+    h.flightState._trackedIcao = ID;
+    h.tracking._startTrail(ID);
+    // In the air throughout: a fix with no altitude, then one at 0 m (a
+    // flights track keeps only an altitude above zero, a military trace any).
+    const fixes = fixesBetween(T + 5_000, T + 25_000);
+    fixes[1].altitudeM = null;
+    fixes[3].altitudeM = 0;
+    h.snapshot(T + 25_000, lonAt(T + 25_000), fixes);
+    const at = (s) =>
+      h.flightState._trailFixes.find((fix) => fix.timeMs === T + s * 1_000);
+    const none = at(10);
+    assert.ok(none, 'kept, so the line breaks there');
+    assert.equal(none.nullAltitude, true);
+    assert.equal(none.position, null);
+    const zero = at(20);
+    if (kind === 'military') {
+      assert.equal(zero.nullAltitude, false);
+      const height = Cesium.Cartographic.fromCartesian(zero.position).height;
+      assert.ok(Math.abs(height - GEOID_M) < 1e-3, `${height}`);
+    } else {
+      assert.equal(zero.nullAltitude, true);
+      assert.equal(zero.position, null);
+    }
+    // Those with an altitude are drawn at it.
+    const kept = at(5);
+    assert.equal(kept.nullAltitude, false);
+    assert.ok(
+      Math.abs(
+        Cesium.Cartographic.fromCartesian(kept.position).height -
+          (3_000 + GEOID_M),
+      ) < 1e-3,
+    );
+  });
 }
 
 test('liveFixesAfterTrail: none without fixes; with them, those past the trail and how far they all reach', () => {
