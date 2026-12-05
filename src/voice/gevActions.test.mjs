@@ -6,8 +6,11 @@ import * as Cesium from 'cesium';
 import { fromDegrees } from '../geo/index.js';
 import { CCTV_FOCUS_RESULT } from '../data/cctv.js';
 import {
+  clearTrackedSubjectContext,
   getContextStore,
   registerEntityContext,
+  selectEntityContext,
+  selectTrackedSubjectContext,
 } from '../data/contextStore.js';
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import {
@@ -37,10 +40,18 @@ import {
 import { useContextStore } from '../ui/stores/context.js';
 import { SpaceMissionsControls } from '../ui/spaceMissionsControls.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useLayerCountsStore } from '../ui/stores/layerCounts.js';
+import { useSpaceMissionsStore } from '../ui/stores/spaceMissions.js';
+import { contextSearchOpen, contextSearchText } from '../ui/contextSearch.js';
+import { useHazardSources } from '../ui/hazardSources.js';
 import { useStreetLevelStore } from '../ui/stores/streetLevel.js';
-import { STREET_LEVEL_PHOTO_EVENT } from '../ui/streetLevelEvents.js';
+import {
+  STREET_LEVEL_PHOTO_EVENT,
+  streetLevelCardKey,
+} from '../ui/streetLevelEvents.js';
 import {
   CAMERA_SETTINGS_EVENT,
+  CONTEXT_SHOW_VIEW_EVENT,
   PLACE_PICK_EVENT,
 } from '../ui/contextEvents.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
@@ -48,6 +59,7 @@ import {
   contextListChoice,
   contextListPresence,
   contextListsActive,
+  imageryInInspect,
   listsOn,
   resetContextLists,
   setContextListPresence,
@@ -3298,7 +3310,10 @@ test('a schema-valid Nearby request opens Context on Nearby and switches no mode
     },
   };
   const events = [];
-  const onNearby = () => events.push('nearby');
+  const onNearby = (event) => {
+    events.push('nearby');
+    if (event.detail?.explicit) event.detail.shown = true;
+  };
   globalThis.document?.addEventListener?.(CONTEXT_NEARBY_EVENT, onNearby);
   const viewer = fakeVoiceViewer();
   const runner = createGevActionRunner({
@@ -4970,7 +4985,10 @@ function spaceMissionsVoiceRig({
 /** Count the requests for Context's Inspect view (Space Missions' list). */
 function countMissionsReveal() {
   let count = 0;
-  const listener = () => (count += 1);
+  const listener = (event) => {
+    count++;
+    if (event.detail?.explicit) event.detail.shown = true;
+  };
   globalThis.document?.addEventListener?.(CONTEXT_MISSIONS_EVENT, listener);
   return {
     get count() {
@@ -5074,7 +5092,10 @@ test('set_context_mode space-missions says so when Context cannot open', async (
 
 test('set_context_mode nearby reports a Context panel that cannot open', async () => {
   const nearby = [];
-  const onNearby = () => nearby.push(true);
+  const onNearby = (event) => {
+    nearby.push(true);
+    if (event.detail?.explicit) event.detail.shown = true;
+  };
   globalThis.document?.addEventListener?.(CONTEXT_NEARBY_EVENT, onNearby);
   try {
     const { runner } = spaceMissionsVoiceRig({ panels: false });
@@ -6516,6 +6537,9 @@ test('imagery siblings from one response serialize panel ownership in call order
     setBox(box) {
       snapshot = { ...snapshot, box, searching: true };
       return true;
+    },
+    viewBox() {
+      return { west: 0, south: 0, east: 1, north: 1 };
     },
     useCurrentView() {
       snapshot = {
@@ -7984,6 +8008,41 @@ test('a link restore keeps its accepted photo without reopening Inspect after an
   assert.equal(announced.mock.callCount(), 0);
 });
 
+test('show_street_level requests the card for an accepted photo and reports a covering overview', async (t) => {
+  const h = createStreetLevelHarness({ enabled: true });
+  const id = 'mapillary:pano-a';
+  const read = h.layer.getUIState;
+  h.layer.getUIState = () => ({
+    ...read(),
+    photoRequests: 1,
+    acceptedPhoto: { id, requestId: 1 },
+  });
+  const cards = useEntityCardStore(applicationPinia());
+  const previous = cards.card;
+  const previousSurface = cards.panelSurface;
+  cards.card = { key: streetLevelCardKey(id) };
+  cards.panelSurface = 'item';
+  const events = [];
+  const dispatch = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (event) => {
+    if (event.type === CONTEXT_SHOW_VIEW_EVENT) events.push(event.detail);
+  };
+  t.after(() => {
+    globalThis.dispatchEvent = dispatch;
+    cards.card = previous;
+    cards.panelSurface = previousSurface;
+  });
+  const args = { latitude: 1, longitude: 2, provider: 'mapillary', fly: false };
+  const shown = await h.runner('show_street_level', args);
+  assert.equal(shown.ok, true, shown.error);
+  assert.deepEqual(events, [{ inspect: true, card: true }]);
+  cards.panelSurface = 'view';
+  const covered = await h.runner('show_street_level', args);
+  assert.equal(covered.ok, false);
+  assert.equal(covered.stage, 'view');
+  assert.equal(covered.photoOpened, true);
+});
+
 test('show_street_level tells a failed enable, a delisted source, a key refused mid-lookup and a layer switched off apart', async () => {
   const at = { latitude: 1, longitude: 2, provider: 'google', fly: false };
   const notEnabled = await createStreetLevelHarness({
@@ -8415,6 +8474,11 @@ function listPanelRig(state = {}) {
       scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
       camera: {
         moveEnd: { addEventListener() {} },
+        positionCartographic: Cesium.Cartographic.fromDegrees(
+          -97.7,
+          30.2,
+          state.height ?? 18_000_000,
+        ),
         positionWC: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 1000),
       },
     },
@@ -8428,7 +8492,10 @@ function listPanelRig(state = {}) {
     },
     dataManager: {
       layers: new Map([['rocket-launches', { module: {} }]]),
-      isEnabled: (id) => id === 'rocket-launches' && Boolean(state.missionsOn),
+      isEnabled: (id) =>
+        id === 'rocket-launches'
+          ? Boolean(state.missionsOn)
+          : Boolean(state.layersOn?.includes(id)),
       isEffectivelyEnabled: (id) =>
         id === 'rocket-launches' && Boolean(state.missionsOn || state.starting),
       getAll: () => [],
@@ -8745,7 +8812,8 @@ test('Missions aliases leave Context alone after a newer turn or Cockpit takes o
   }
 });
 
-test('set_panel_open for the Weather and Recent Imagery panels opens their list in Context while their layer is on', async () => {
+test('set_panel_open for the Weather and Recent Imagery panels shows Inspect while their layer is on', async () => {
+  const context = useContextStore(applicationPinia());
   for (const [panelId, list, words] of [
     ['weather-panel', 'weather', ['weather', 'weather panel']],
     [
@@ -8755,7 +8823,7 @@ test('set_panel_open for the Weather and Recent Imagery panels opens their list 
     ],
   ]) {
     for (const panel of [panelId, ...words]) {
-      const { calls, runner } = listPanelRig();
+      const { calls, runner, state } = listPanelRig();
       const refused = await runner('set_panel_open', {
         panelId: panel,
         open: true,
@@ -8766,24 +8834,170 @@ test('set_panel_open for the Weather and Recent Imagery panels opens their list 
         /^(No weather layer is on|Recent Imagery is off)/,
       );
       assert.deepEqual(calls, [], 'no layer is switched on for it');
-      setContextListPresence(list, { count: 3 });
-      const opened = await runner('set_panel_open', {
-        panelId: panel,
-        open: true,
-      });
-      assert.equal(opened.ok, true, panel);
-      assert.equal(opened.panelId, 'global-context-panel');
-      assert.equal(opened.requestedPanelId, panelId);
-      assert.equal(opened.list, list);
-      assert.deepEqual(calls, [
-        ['global-context-panel', false, { explicit: true }],
-        ['reveal', 'global-context-panel'],
-      ]);
-      assert.equal(contextListsActive.value, true);
-      assert.equal(contextListChoice.value, list);
+      if (list === 'weather') state.layersOn = ['wind'];
+      else imageryInInspect.value = true;
+      const views = [];
+      const dispatch = globalThis.dispatchEvent;
+      let shownAnswer = true;
+      let sectionAnswer = true;
+      globalThis.dispatchEvent = (event) => {
+        if (event.detail?.overview) {
+          event.detail.shown = shownAnswer;
+          event.detail.sectionShown = Promise.resolve(sectionAnswer);
+        }
+        views.push([event.type, event.detail]);
+      };
+      try {
+        const opened = await runner('set_panel_open', {
+          panelId: panel,
+          open: true,
+        });
+        assert.equal(opened.ok, true, panel);
+        assert.equal(opened.panelId, 'global-context-panel');
+        assert.equal(opened.requestedPanelId, panelId);
+        assert.equal(opened.list, list);
+        assert.deepEqual(calls, [
+          ['global-context-panel', false, { explicit: true }],
+          ['reveal', 'global-context-panel'],
+        ]);
+        assert.equal(views.length, 1);
+        assert.equal(views[0][0], CONTEXT_SHOW_VIEW_EVENT);
+        assert.equal(views[0][1].inspect, true);
+        assert.equal(views[0][1].overview, true);
+        assert.equal(views[0][1].section, list);
+        assert.equal(contextListsActive.value, false, 'no list tab');
+
+        // Another tab kept: the request does not claim Inspect.
+        context.setInspectorTab('pinned');
+        const kept = await runner('set_panel_open', {
+          panelId: panel,
+          open: true,
+        });
+        assert.equal(kept.ok, false, panel);
+        context.setInspectorTab('inspect');
+        shownAnswer = false;
+        const hidden = await runner('set_panel_open', {
+          panelId: panel,
+          open: true,
+        });
+        assert.equal(hidden.ok, false);
+        assert.match(hidden.say, /could not show/);
+        // Inspect shows, but the section could not be brought into view.
+        shownAnswer = true;
+        sectionAnswer = false;
+        const outOfView = await runner('set_panel_open', {
+          panelId: panel,
+          open: true,
+        });
+        assert.equal(outOfView.ok, false);
+        assert.match(outOfView.say, /could not show/);
+      } finally {
+        globalThis.dispatchEvent = dispatch;
+        context.setInspectorTab('inspect');
+        imageryInInspect.value = false;
+      }
     }
   }
   resetContextLists();
+});
+
+test('at globe view Cyclone advisories alone open no Weather and the reply says to zoom in', async (t) => {
+  const { calls, runner } = listPanelRig({ layersOn: ['weather-cyclones'] });
+  t.after(() => {
+    runner.dispose();
+    resetContextLists();
+  });
+  const answer = await runner('set_panel_open', {
+    panelId: 'weather-panel',
+    open: true,
+  });
+  assert.equal(answer.ok, false);
+  assert.match(answer.say, /Zoom in/);
+  assert.deepEqual(calls, []);
+});
+
+test('Weather uses the current camera height when folded Context still remembers the globe', async (t) => {
+  const { runner } = listPanelRig({ height: 1000 });
+  const cards = useEntityCardStore(applicationPinia());
+  const savedView = cards.view;
+  cards.setView({ center: { lat: 10, lon: 20 }, heightM: 18_000_000 });
+  t.after(() => {
+    cards.setView(savedView);
+    runner.dispose();
+  });
+  const dispatch = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (event) => {
+    event.detail.shown = true;
+    event.detail.sectionShown = Promise.resolve(true);
+    return true;
+  };
+  t.after(() => {
+    globalThis.dispatchEvent = dispatch;
+  });
+  const out = await runner('set_panel_open', { panelId: 'weather-panel' });
+  assert.equal(out.ok, true);
+  assert.match(out.say, /Weather/);
+});
+
+test('set_panel_open for the Weather panel refuses while Clean View covers Context', async (t) => {
+  const { calls, runner } = listPanelRig({ layersOn: ['wind'] });
+  const savedDocument = globalThis.document;
+  const dispatch = globalThis.dispatchEvent;
+  const events = [];
+  globalThis.document = {
+    body: { classList: { contains: (name) => name === 'ui-clean-view' } },
+  };
+  globalThis.dispatchEvent = (event) => {
+    if (event.detail?.overview) event.detail.shown = true;
+    events.push(event.type);
+  };
+  t.after(() => {
+    globalThis.document = savedDocument;
+    globalThis.dispatchEvent = dispatch;
+    runner.dispose();
+    resetContextLists();
+  });
+  const result = await runner('set_panel_open', {
+    panelId: 'weather-panel',
+    open: true,
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.say, /covered/);
+  assert.ok(!events.includes(CONTEXT_SHOW_VIEW_EVENT));
+  assert.deepEqual(calls, []);
+});
+
+test('a Nearby request refused while Clean View covers Context neither opens nor saves Context', async (t) => {
+  const savedDocument = globalThis.document;
+  globalThis.document = {
+    body: { classList: { contains: (name) => name === 'ui-clean-view' } },
+  };
+  const panels = [];
+  const runner = createGevActionRunner({
+    viewer: fakeVoiceViewer({
+      canvas: { addEventListener() {}, removeEventListener() {} },
+    }),
+    styleManager: {
+      getContextModeState: () => ({ mode: null, active: false }),
+      getCockpitState: () => ({ active: false }),
+      setPanelCollapsed: (...args) => panels.push(args),
+      async setContextMode(mode) {
+        return { ok: true, mode };
+      },
+    },
+    dataManager: fakeVoiceManager([], { isEnabled: () => false }),
+  });
+  t.after(() => {
+    globalThis.document = savedDocument;
+    runner.dispose();
+  });
+  const result = await runner('set_context_mode', { mode: 'nearby' });
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    panels,
+    [],
+    'a refused request does not expand and save Context',
+  );
 });
 
 test('set_panel_open reaches the Utilities panel by its name, Draw or Import', async () => {
@@ -9758,6 +9972,54 @@ test("the retired Street Level panel says so when the photo's card does not come
     assert.equal(result.applied, false);
     assert.match(result.say, /card is not showing/);
   } finally {
+    streetLevel.view = saved;
+  }
+});
+
+test("the retired Street Level panel says so when the overview still covers the photo's card", async () => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const runner = createGevActionRunner({
+    viewer: {
+      clock: { onTick: { addEventListener: () => () => {} } },
+      scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      camera: { moveEnd: { addEventListener() {} } },
+    },
+    styleManager: {
+      getCockpitState: () => ({ active: false }),
+      setPanelCollapsed() {},
+      revealPanel() {},
+    },
+    dataManager: acceptedStreetLevel(),
+  });
+  const streetLevel = useStreetLevelStore(applicationPinia());
+  const cards = useEntityCardStore(applicationPinia());
+  const saved = streetLevel.view;
+  const onPhoto = showsStreetPhotoCard(cards);
+  const priorCard = cards.card;
+  globalThis.document.addEventListener(STREET_LEVEL_PHOTO_EVENT, onPhoto);
+  try {
+    cards.panelSurface = 'view';
+    streetLevel.view = {
+      viewer: {
+        open: true,
+        photo: { id: 'mapillary:1', lat: 30.26, lon: -97.74 },
+      },
+    };
+    const result = await runner('set_panel_open', {
+      panelId: 'street-level-panel',
+      open: true,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.applied, false);
+    assert.match(result.say, /card is not showing/);
+  } finally {
+    cards.panelSurface = null;
+    cards.card = priorCard;
+    globalThis.document.removeEventListener(STREET_LEVEL_PHOTO_EVENT, onPhoto);
     streetLevel.view = saved;
   }
 });
@@ -11793,6 +12055,330 @@ test('fly_to_location with a preset and a place name that is not it searches the
   runner.dispose();
 });
 
+/** The Context panel's stores, filled as the panel's bridge and layers fill them. */
+function panelStores() {
+  const pinia = applicationPinia();
+  return {
+    cards: useEntityCardStore(pinia),
+    missions: useSpaceMissionsStore(pinia),
+    counts: useLayerCountsStore(pinia),
+  };
+}
+
+function panelRunner(dataManager) {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  return createActionRunner({ viewer, styleManager, dataManager });
+}
+
+function panelManager(modules) {
+  const rows = Object.entries(modules).map(([id, module]) => ({
+    id,
+    name: module.name || id,
+    enabled: true,
+    stats: { count: 1, lastUpdate: Date.now() },
+  }));
+  return {
+    layers: new Map(
+      Object.entries(modules).map(([id, module]) => [id, { module }]),
+    ),
+    isEnabled: (id) => id in modules,
+    getAll: () => rows,
+  };
+}
+
+test('get_entity_context returns the open card as the Context panel shows it', async () => {
+  const { cards } = panelStores();
+  cards.panelSurface = 'item';
+  const now = Date.now();
+  const quake = (id, lat, magnitude) => ({
+    id,
+    name: `M${magnitude} earthquake`,
+    lat,
+    lon: -118,
+    magnitude,
+    depthKm: 9,
+    timeMs: now - 60_000,
+    presentation: { severity: 'Light', depthBand: 'Shallow' },
+  });
+  const records = [quake('us1', 35, 4.8), quake('us2', 35.1, 2.1)];
+  const earthquakes = {
+    name: 'Earthquakes',
+    getAnalystRecords: () => records,
+    getContextRecord: (id) => records.find((record) => record.id === id),
+    getSeenRecords: () => [quake('us9', 40, 3)],
+  };
+  const air = {
+    name: 'Air Quality',
+    getValueAt: () => ({
+      value: 'US AQI 42 · Good',
+      detail: 'Model estimate · Open-Meteo (CAMS)',
+      model: true,
+      credit: 'open-meteo',
+      at: now - 600_000,
+    }),
+  };
+  const firms = {
+    name: 'Active Fires',
+    getAnalystRecords: () => [],
+    getParams: () => ({ minFrp: 10, confidence: 'all' }),
+    getRowControls: () => ({
+      filtersInCard: true,
+      slider: { value: 3, min: 0, valueText: '≥ 10 MW' },
+      segmented: { options: [] },
+      info: '2 of 7 shown',
+    }),
+    getFilteredOutNearest: () => ({
+      rows: [{ id: 'FIRE-00004', key: 'k4', frp: 3, distanceKm: 12.34 }],
+      total: 5,
+    }),
+  };
+  const dataManager = panelManager({
+    earthquakes,
+    'air-quality': air,
+    'local-firms': firms,
+  });
+  const stopHazards = useHazardSources({
+    earthquakes: {
+      getSnapshot: async () => [
+        { stableId: 'us3', mag: '3.9', lat: 35.2, lon: -118, place: 'Ridge' },
+      ],
+    },
+    cyclones: { getSnapshot: async () => ({ storms: [] }) },
+    perimeters: { getSnapshot: async () => ({ fires: [] }) },
+    fires: { getSnapshot: async () => ({ fires: [] }) },
+  });
+  cards.connect({
+    dataManager: () => dataManager,
+    spotWeather: async () => ({
+      weather: {
+        temperatureC: 21.4,
+        weatherCode: 0,
+        source: 'open-meteo',
+        observedAt: new Date(now).toISOString(),
+      },
+    }),
+  });
+  cards.select({ layerId: 'earthquakes', id: 'us1' }, { reveal: false });
+  try {
+    const ctx = await panelRunner(dataManager)('get_entity_context', {});
+    const { panel } = ctx;
+    assert.equal(panel.shows, 'item');
+    assert.equal(panel.item.title, 'M4.8 earthquake');
+    assert.deepEqual(panel.item.facts, [
+      { label: 'Magnitude', value: 'M 4.8' },
+      { label: 'Depth', value: '9 km' },
+    ]);
+    assert.equal(panel.item.quake.magnitude, 4.8);
+    assert.equal(panel.item.quake.depthBand, 'Shallow');
+    const conditions = panel.conditions;
+    assert.equal(conditions.weather.temperatureC, 21.4);
+    assert.equal(conditions.weather.modelEstimate, true);
+    const aq = conditions.fields.find(
+      (field) => field.layerId === 'air-quality',
+    );
+    assert.equal(aq.value, 'US AQI 42 · Good');
+    assert.equal(aq.modelEstimate, true);
+    assert.equal(aq.source, 'open-meteo');
+    assert.equal(conditions.hazards.status, 'ok');
+    assert.equal(conditions.hazards.rows[0].kind, 'quake');
+    assert.equal(conditions.hazards.rows[0].id, 'us3');
+    assert.ok(Math.abs(conditions.hazards.rows[0].distanceKm - 22.2) < 0.5);
+    const near = conditions.nearby.find(
+      (list) => list.layerId === 'earthquakes',
+    );
+    assert.deepEqual(
+      near.items.map((row) => row.id),
+      ['us2'],
+      'the open quake is left out of its own list',
+    );
+    assert.ok(Math.abs(near.items[0].distanceKm - 11.1) < 0.5);
+    assert.deepEqual(
+      near.beyond.map((row) => row.id),
+      ['us9'],
+      'rows the layer saw before fill the list',
+    );
+    const filter = conditions.filters.find(
+      (row) => row.layerId === 'local-firms',
+    );
+    assert.deepEqual(filter.params, { minFrp: 10, confidence: 'all' });
+    assert.equal(filter.outside.total, 5);
+    assert.deepEqual(filter.outside.nearest[0], {
+      id: 'FIRE-00004',
+      key: 'k4',
+      frpMw: 3,
+      distanceKm: 12.3,
+    });
+  } finally {
+    stopHazards();
+    cards.connect(null);
+  }
+});
+
+function switchPanelPickDuringRead(t) {
+  const { cards } = panelStores();
+  cards.panelSurface = 'item';
+  const records = ['us1', 'us2'].map((id, index) => ({
+    id,
+    name: id,
+    lat: 35 + index,
+    lon: -118,
+    magnitude: 3,
+  }));
+  const dataManager = panelManager({
+    earthquakes: {
+      getAnalystRecords: () => records,
+      getContextRecord: (id) => records.find((record) => record.id === id),
+    },
+  });
+  cards.connect({ dataManager: () => dataManager });
+  function select(record) {
+    cards.select({ layerId: 'earthquakes', id: record.id }, { reveal: false });
+    selectTrackedSubjectContext({
+      ...record,
+      layerId: 'earthquakes',
+      latitude: record.lat,
+      longitude: record.lon,
+    });
+  }
+  select(records[0]);
+  const stopHazards = useHazardSources({
+    earthquakes: {
+      getSnapshot: async () => {
+        if (cards.card?.identity.id === 'us1') select(records[1]);
+        return [];
+      },
+    },
+  });
+  t.after(() => {
+    stopHazards();
+    cards.connect(null);
+    clearTrackedSubjectContext('earthquakes');
+  });
+  return { cards, dataManager, selectFirst: () => select(records[0]) };
+}
+
+test('get_entity_context reports a changed panel when the pick changes during the read', async (t) => {
+  const { dataManager } = switchPanelPickDuringRead(t);
+  const ctx = await panelRunner(dataManager)('get_entity_context', {});
+  assert.equal(ctx.selected.id, 'us1');
+  assert.equal(ctx.panel.shows, 'changed');
+});
+
+test('get_entity_context reports a changed panel when the pick returns to the first card after the read', async (t) => {
+  const { cards, dataManager, selectFirst } = switchPanelPickDuringRead(t);
+  const { viewer } = createPrewarmHarness({
+    positionCartographic: () =>
+      Cesium.Cartographic.fromDegrees(-97.74, 30.26, 500),
+  });
+  let finishBasemap;
+  const run = createActionRunner({
+    viewer,
+    styleManager: {},
+    dataManager,
+    placeSearch: {
+      reverseGeocode: () =>
+        new Promise((resolve) => {
+          finishBasemap = resolve;
+        }),
+    },
+  });
+  t.after(() => run.dispose());
+  const pending = run('get_entity_context', {});
+  // The panel's source settles while the basemap waits.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(cards.card.identity.id, 'us2');
+  selectFirst();
+  finishBasemap(null);
+  const ctx = await pending;
+  assert.equal(ctx.selected.id, 'us1');
+  assert.equal(ctx.panel.shows, 'changed');
+});
+
+test('get_entity_context returns the selected mission card and the view count tiles', async () => {
+  const { cards, missions, counts } = panelStores();
+  cards.panelSurface = 'mission';
+  const now = Date.now();
+  const dataManager = panelManager({
+    'ais-live-vessels': { getAnalystRecords: () => [] },
+  });
+  cards.connect({ dataManager: () => dataManager });
+  const stopHazards = useHazardSources({});
+  missions.setEnabled(true);
+  missions.publish({
+    mission: {
+      id: 'm1',
+      title: 'Starlink 12-3',
+      provider: 'SpaceX',
+      when: 'Dec 3, 14:00 UTC',
+      site: 'SLC-40',
+      lat: 28.56,
+      lon: -80.58,
+      orbit: 'LEO',
+      stages: [],
+      payloads: [{ name: 'Starlink', type: 'Satellite' }],
+    },
+  });
+  try {
+    const run = panelRunner(dataManager);
+    const mission = (await run('get_entity_context', {})).panel;
+    assert.equal(mission.shows, 'mission');
+    assert.equal(mission.mission.site, 'SLC-40');
+    assert.equal(mission.mission.launchTime, 'Dec 3, 14:00 UTC');
+    assert.deepEqual(mission.mission.payloads, [
+      { name: 'Starlink', type: 'Satellite', destination: null, detail: null },
+    ]);
+    assert.equal(mission.conditions.hazards.status, 'unavailable');
+
+    missions.publish(null);
+    cards.panelSurface = 'view';
+    cards.setView({ center: { lat: 28.56, lon: -80.58 }, heightM: 300_000 });
+    counts.publish({ counts: { flights: { count: 9000, at: now - 60_000 } } });
+    cards.publishInspectorRows([
+      { id: 'flights', name: 'Flights', enabled: false, stats: {} },
+      {
+        id: 'ais-live-vessels',
+        name: 'Vessels',
+        enabled: true,
+        stats: { count: 50, lastUpdate: now - 30_000 },
+      },
+    ]);
+    cards.publishViewWeather({
+      reading: { temperatureC: 12, weatherCode: 3, source: 'open-meteo' },
+      freshnessAt: now,
+    });
+    const view = (await run('get_entity_context', {})).panel;
+    assert.equal(view.shows, 'view');
+    const flights = view.view.countTiles.find(
+      (tile) => tile.layerId === 'flights',
+    );
+    assert.equal(flights.count, 9000);
+    assert.equal(flights.scope, 'worldwide');
+    assert.ok(flights.ageMs >= 60_000);
+    const vessels = view.view.countTiles.find(
+      (tile) => tile.layerId === 'ais-live-vessels',
+    );
+    assert.equal(vessels.scope, 'loaded');
+    assert.equal(vessels.count, 50);
+    assert.equal(view.view.weather.temperatureC, 12);
+    assert.equal(view.view.weather.conditions, 'Overcast');
+    assert.equal(view.view.weather.observedAtMs, null);
+    assert.equal(view.view.weather.retrievedAtMs, now);
+  } finally {
+    stopHazards();
+    missions.publish(null);
+    missions.setEnabled(false);
+    counts.publish({ counts: {}, lastAttemptAt: null });
+    cards.publishInspectorRows([]);
+    cards.publishViewWeather(null);
+    cards.connect(null);
+  }
+});
+
 test('spotlight_entities and clear_spotlight match enriched and un-enriched live flights immediately', async () => {
   clearSpotlight();
   try {
@@ -12010,4 +12596,347 @@ test('the Spotlight chip translates generated labels at render time and preserve
     label: 'Flights spotlight',
   });
   assert.equal(await chip(), 'Flights spotlight');
+
+  // Unusable region (label without geometry) must fail closed instead of widening globally.
+  const badRegion = await runner('spotlight_entities', {
+    mode: 'isolate',
+    layers: ['flights'],
+    operator: 'Delta',
+    region: { label: 'Strait of Hormuz' },
+  });
+  assert.equal(badRegion.ok, false);
+  assert.match(badRegion.error, /resolve_area/);
+
+  // Scoped (non-anywhere) analyst_query spotlights tag spec.idScopedOnly = true
+  // so history restoration never widens them globally.
+  await runner('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'radius', lat: 10, lon: 20, radiusKm: 100 },
+    spotlight: true,
+  });
+  const scopedSpot = getSpotlightState();
+  assert.equal(scopedSpot.active, true);
+  assert.equal(scopedSpot.spec?.idScopedOnly, true);
+});
+
+function pendingPanelRead(
+  t,
+  layerId = 'wildlife-sightings',
+  record = {
+    id: 'obs1',
+    name: 'Lynx',
+    lat: 45.12345,
+    lon: -110.54321,
+    obscured: false,
+    source: 'iNaturalist',
+  },
+) {
+  const { cards } = panelStores();
+  const stopHazards = useHazardSources({});
+  t.after(stopHazards);
+  t.mock.method(cards, 'readWeather', async () => null);
+  const dataManager = panelManager({
+    [layerId]: {
+      getAnalystRecords: () => [record],
+      getContextRecord: (id) => (id === record.id ? record : null),
+    },
+  });
+  cards.connect({ dataManager: () => dataManager });
+  cards.panelSurface = 'item';
+  cards.select({ layerId, id: record.id }, { reveal: false });
+  const { viewer } = createPrewarmHarness({
+    positionCartographic: () =>
+      Cesium.Cartographic.fromDegrees(-110.5, 45.1, 500),
+  });
+  let finishBasemap;
+  const run = createActionRunner({
+    viewer,
+    deixis: {
+      pointer: { activeSnapshot: () => ({ fresh: true, lat: 1, lon: 2 }) },
+      referents: {
+        get: () => ({ layerId, ...record, label: 'Earlier label' }),
+      },
+    },
+    styleManager: {},
+    dataManager,
+    placeSearch: {
+      reverseGeocode: () =>
+        new Promise((r) => {
+          finishBasemap = r;
+        }),
+    },
+  });
+  t.after(() => {
+    run.dispose();
+    cards.connect(null);
+  });
+  return { cards, record, dataManager, run, finish: (v) => finishBasemap(v) };
+}
+
+for (const layerId of ['local-adsb', 'wildlife-sightings']) {
+  test(`a pending numbered ${layerId} target omits the subject and derived fields after sharing changes`, async (t) => {
+    const record = {
+      id: 'fixture',
+      name: 'Synthetic subject',
+      lat: 10.125,
+      lon: 20.625,
+    };
+    const { dataManager, run, finish } = pendingPanelRead(t, layerId, record);
+    let enabled = true;
+    t.mock.method(dataManager, 'isEnabled', () => enabled);
+    const pending = run('get_entity_context', { referent: 1 });
+    await new Promise(setImmediate);
+    if (layerId === 'local-adsb') enabled = false;
+    else record.positionUnconfirmed = true;
+    finish(null);
+    const result = await pending;
+    assert.equal(result.ok, false);
+    for (const field of [
+      'selected',
+      'visible',
+      'pointer',
+      'scene',
+      'display',
+      'identityLine',
+    ])
+      assert.equal(result[field], undefined);
+    assert.equal(result.resolvedFrom?.label, undefined);
+  });
+}
+
+test('a plain pointer keeps its ground position while a disabled receiver drops out of the scene', async (t) => {
+  const { dataManager, run, finish } = pendingPanelRead(t, 'local-adsb', {
+    id: 'fixture',
+    lat: 3,
+    lon: 4,
+  });
+  let enabled = true;
+  t.mock.method(dataManager, 'isEnabled', () => enabled);
+  const pending = run('get_entity_context', { scope: 'pointer' });
+  await new Promise(setImmediate);
+  enabled = false;
+  finish(null);
+  const result = await pending;
+  assert.deepEqual(result.pointer, { latitude: 1, longitude: 2 });
+  assert.deepEqual(result.scene.enabledLayers, []);
+  assert.deepEqual(result.visible, []);
+});
+
+test('a numbered obscured sighting shares only its current cell', async (t) => {
+  const record = {
+    id: 'cell',
+    name: 'Synthetic subject',
+    lat: 10.1,
+    lon: 20.1,
+    obscured: true,
+  };
+  const { run } = pendingPanelRead(t, 'wildlife-sightings', record);
+  const result = await run('get_entity_context', { referent: 1 });
+  assert.equal(result.ok, true);
+  assert.equal(result.selected.name, record.name);
+  assert.equal(result.resolvedFrom?.label, record.name);
+  assert.equal(result.selected.latitude, null);
+  assert.equal(result.selected.longitude, null);
+  assert.equal(result.selected.approximateCellCenter.lat, record.lat);
+  assert.equal(result.scene?.basemap?.target, undefined);
+});
+
+test('a corrected sighting never pairs its new point with the old scene', async (t) => {
+  const record = { id: 'sighting', lat: 10.125, lon: 20.625 };
+  const { run, finish } = pendingPanelRead(t, 'wildlife-sightings', record);
+  const pending = run('get_entity_context', { referent: 1 });
+  await new Promise(setImmediate);
+  record.lat = 11.125;
+  finish(null);
+  const result = await pending;
+  assert.equal(result.code, 'TARGET_UNAVAILABLE');
+  assert.equal(result.scene, undefined);
+  assert.equal(result.selected, undefined);
+});
+
+test('turning Local ADS-B off during a panel read omits its selection and visible rows', async (t) => {
+  const layerId = 'local-adsb';
+  const record = { id: 'test-plane', lat: 45.1, lon: -110.5 };
+  const { dataManager, run, finish } = pendingPanelRead(t, layerId, record);
+  const layer = dataManager.getAll()[0];
+  t.mock.method(
+    dataManager,
+    'isEnabled',
+    (id) => id === layerId && layer.enabled,
+  );
+  selectTrackedSubjectContext({
+    id: record.id,
+    layerId,
+    latitude: record.lat,
+    longitude: record.lon,
+    targetPosition: Cesium.Cartesian3.fromDegrees(record.lon, record.lat),
+  });
+  t.after(() => clearTrackedSubjectContext(layerId));
+  const project = t.mock.method(
+    Cesium.SceneTransforms,
+    'worldToWindowCoordinates',
+    () => ({ x: 100, y: 100 }),
+  );
+  const hazards = Promise.withResolvers();
+  t.after(
+    useHazardSources({ earthquakes: { getSnapshot: () => hazards.promise } }),
+  );
+  const pending = run('get_entity_context', { scope: 'in_view' });
+  await new Promise((resolve) => setImmediate(resolve));
+  finish(null);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(project.mock.callCount() > 0);
+  layer.enabled = false;
+  clearTrackedSubjectContext(layerId);
+  hazards.resolve([]);
+  const result = await pending;
+  assert.equal(result.selected, null);
+  assert.deepEqual(result.visible, []);
+  assert.equal(result.count, 0);
+  assert.equal(
+    result.scene.enabledLayers.some(({ id }) => id === layerId),
+    false,
+  );
+  assert.equal(result.panel.shows, 'changed');
+});
+
+test('a sighting obscured after the panel read but before delivery', async (t) => {
+  const { cards, record, run, finish } = pendingPanelRead(t);
+  assert.equal(
+    cards.card?.key?.startsWith('wildlife-sightings'),
+    true,
+    'card open',
+  );
+  const carrier = {};
+  registerEntityContext(carrier, {
+    id: record.id,
+    layerId: 'wildlife-sightings',
+    label: record.name,
+    latitude: record.lat,
+    longitude: record.lon,
+    properties: { obscured: false },
+    targetPosition: Cesium.Cartesian3.fromDegrees(record.lon, record.lat),
+  });
+  const dispatch = window.dispatchEvent;
+  window.dispatchEvent = () => true;
+  t.after(() => {
+    window.dispatchEvent = dispatch;
+  });
+  selectEntityContext(carrier);
+  t.after(() => clearTrackedSubjectContext('wildlife-sightings'));
+  t.mock.method(Cesium.SceneTransforms, 'worldToWindowCoordinates', () => ({
+    x: 100,
+    y: 100,
+  }));
+  const pending = run('get_entity_context', { scope: 'in_view' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(typeof finish, 'function');
+  Object.assign(record, { obscured: true, lat: 45.1, lon: -110.5 });
+  cards.refresh({ forAction: true });
+  assert.equal(cards.card.obscured, true, 'card now obscured');
+  finish(null);
+  const ctx = await pending;
+  assert.equal(
+    ctx.visible.length,
+    0,
+    'the coarsened sighting leaves the in-view list',
+  );
+  assert.equal(ctx.count, 0);
+  assert.equal(ctx.selected.id, record.id);
+  assert.equal(ctx.selected.latitude, null);
+  assert.equal(ctx.selected.longitude, null);
+  assert.ok(
+    ctx.panel?.shows === 'changed' || ctx.panel?.item?.approximateCellCenter,
+    JSON.stringify(ctx.panel),
+  );
+});
+
+for (const change of ['search', 'view']) {
+  test(`a changed Context ${change} invalidates a pending panel result`, async (t) => {
+    const { cards, run, finish } = pendingPanelRead(t);
+    cards.panelSurface = 'view';
+    const oldView = cards.view;
+    t.after(() => {
+      contextSearchOpen.value = false;
+      contextSearchText.value = '';
+      cards.setView(oldView);
+    });
+    const pending = run('get_entity_context', {});
+    await new Promise((resolve) => setImmediate(resolve));
+    if (change === 'search') {
+      contextSearchOpen.value = true;
+      contextSearchText.value = 'forest';
+    } else {
+      cards.setView({ center: { lat: 30, lon: 20 }, heightM: 1000 });
+    }
+    finish(null);
+    assert.equal((await pending).panel.shows, 'changed');
+  });
+}
+
+for (const list of ['cameras', 'radio']) {
+  test(`a pending Context read follows the displayed ${list} page`, async (t) => {
+    const { cards, run, finish } = pendingPanelRead(t);
+    cards.panelSurface = 'view';
+    t.after(() => cards.setInspectorList(list, null));
+    const page = (id) => ({ state: 'ready', count: 6, items: [{ id }] });
+    cards.setInspectorList(list, page('first'));
+    for (const id of ['first', 'next']) {
+      const pending = run('get_entity_context', {});
+      await new Promise((resolve) => setImmediate(resolve));
+      cards.setInspectorList(list, page(id));
+      finish(null);
+      const { panel } = await pending;
+      if (id === 'first') assert.equal(panel.view[list].items[0].id, 'first');
+      else assert.equal(panel.shows, 'changed');
+    }
+  });
+}
+
+test('a Context search changed during the panel read returns changed', async (t) => {
+  const { run, finish } = pendingPanelRead(t);
+  t.after(() => {
+    contextSearchOpen.value = false;
+    contextSearchText.value = '';
+  });
+  const pending = run('get_entity_context', {});
+  await new Promise((resolve) => setImmediate(resolve));
+  contextSearchOpen.value = true;
+  contextSearchText.value = 'lynx';
+  finish(null);
+  const ctx = await pending;
+  assert.equal(ctx.panel?.shows, 'changed', JSON.stringify(ctx.panel));
+});
+
+test('an unchanged withheld Acartia sighting keeps its panel card', async (t) => {
+  const { cards, record, run, finish } = pendingPanelRead(t);
+  record.source = 'Acartia';
+  cards.refresh({ forAction: true });
+  assert.equal(cards.card.source, 'Acartia');
+  record.id = 'gone';
+  cards.refresh({ forAction: true });
+  assert.equal(cards.locationWithheld, true, 'lost card keeps no position');
+  const pending = run('get_entity_context', {});
+  await new Promise((resolve) => setImmediate(resolve));
+  finish(null);
+  const ctx = await pending;
+  assert.equal(ctx.panel?.shows, 'item', JSON.stringify(ctx.panel));
+  assert.equal(ctx.panel.item.lat, null);
+});
+
+test('a wildlife item card coarsened by its source during the read does not export the old point', async (t) => {
+  const { cards, record, run, finish } = pendingPanelRead(t);
+  assert.equal(cards.card?.key?.startsWith('wildlife-sightings'), true);
+  const pending = run('get_entity_context', { scope: 'in_view' });
+  await new Promise((resolve) => setImmediate(resolve));
+  // The feed coarsens the observation; the card's own refresh has not run yet.
+  Object.assign(record, { obscured: true, lat: 45.1, lon: -110.5 });
+  finish(null);
+  const ctx = await pending;
+  const item = ctx.panel?.item;
+  assert.ok(
+    ctx.panel?.shows === 'changed' ||
+      (item?.approximateCellCenter && item.lat !== 45.123),
+    `panel.item keeps the earlier point: ${JSON.stringify(ctx.panel)}`,
+  );
 });

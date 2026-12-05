@@ -34,7 +34,15 @@ import {
   detectionNeedsFollowUpFrame,
   renderEntryIsAnimating,
 } from './detectionRenderDemand.js';
-import { clearSpotlight, setSpotlight } from './spotlight.js';
+import {
+  SPOTLIGHT_MATCH_COLOR_CSS,
+  applySpotlight,
+  beginSpotlightReconcile,
+  clearSpotlight,
+  endSpotlightReconcile,
+  setSpotlight,
+  spotlightVisit,
+} from './spotlight.js';
 import {
   destroyDetection,
   getDetectionDiagnostics,
@@ -480,7 +488,10 @@ test('HAL-1199 orbital repro: box cap <= 220, 15% outside cap, orbital satellite
   // Check continuous log-altitude weights at 3,448 km (satellites strongly outrank flights)
   const wSat = layerWeightFor('satellites', 3_448_000);
   const wFlt = layerWeightFor('flights', 3_448_000);
-  assert.ok(wSat > 1.55 && wSat < 1.8, `expected satellites ~1.67, got ${wSat}`);
+  assert.ok(
+    wSat > 1.55 && wSat < 1.8,
+    `expected satellites ~1.67, got ${wSat}`,
+  );
   assert.ok(wFlt > 0.7 && wFlt < 1.0, `expected flights ~0.91, got ${wFlt}`);
 
   // Exact allocator check for 4000 flights + 200 satellites at 3,448 km
@@ -4618,6 +4629,15 @@ test('[AR-MultiLayer] P2#7 + P2#11: earthquakes ground-clamped anchor refresh an
     quakesLayer.enable(env.viewer);
     await quakesLayer.update(env.viewer);
     rendererOf(env.viewer).draw = origDraw;
+    // Heights are read only under quakes in view: the Rockies are.
+    const camera = rendererOf(env.viewer).camera;
+    const origViewRect = camera.viewRectangle;
+    camera.viewRectangle = () => ({
+      west: -115,
+      south: 30,
+      east: -95,
+      north: 50,
+    });
 
     const first = quakesLayer.getDetectableObjects();
     const posRef = first[0].position;
@@ -4653,6 +4673,7 @@ test('[AR-MultiLayer] P2#7 + P2#11: earthquakes ground-clamped anchor refresh an
       Math.abs(toLonLatH(third[0].position).height - 2400) < 1,
       'transient height miss must preserve resolved 2400m quake anchor',
     );
+    camera.viewRectangle = origViewRect;
     quakesLayer.destroy(env.viewer);
   } finally {
     env.cleanup();
@@ -6753,7 +6774,11 @@ test(
 );
 
 test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly fades 20 Mm surface opacity', () => {
-  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 20_000_000 });
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 20_000_000,
+  });
   const surfaceCenter = new Cesium.Cartesian3(0, 0, 6_356_752);
   const emergencyFlight = {
     id: 'EMERG7700',
@@ -6799,10 +6824,15 @@ test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly f
     }
     const diag20 = getDetectionDiagnostics();
     const emerg20 = diag20.calloutRects.find((r) => r.sourceId === 'emerg-1');
-    assert.ok(emerg20, '20 Mm mid-handoff still retains attenuated surface callout');
+    assert.ok(
+      emerg20,
+      '20 Mm mid-handoff still retains attenuated surface callout',
+    );
     assert.ok(
       emerg20.alpha > 0.1 && emerg20.alpha < 0.75,
-      '20 Mm ambient surface callout fades smoothly (alpha=' + emerg20.alpha + ')',
+      '20 Mm ambient surface callout fades smoothly (alpha=' +
+        emerg20.alpha +
+        ')',
     );
 
     // Exiting at fixed 20 Mm must NOT double-multiply surfaceFactor on the first exit frame.
@@ -6827,7 +6857,11 @@ test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly f
 
     // Pull to 32 Mm GEO: ambient emergency squawk is suppressed; satellite remains alive.
     env.viewer.camera.positionCartographic.height = 32_000_000;
-    env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6_356_752 + 32_000_000);
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      0,
+      0,
+      6_356_752 + 32_000_000,
+    );
     for (let i = 0; i < 6; i++) {
       env.advance(200);
       env.postRender.raise();
@@ -6849,12 +6883,20 @@ test('deep-space GEO handoff suppresses ambient emergency squawks and smoothly f
 });
 
 test('Country arrival dissolves unbudgeted glyphs smoothly from 2,400 km without waiting for Country hysteresis', () => {
-  const env = installHostEnv({ width: 1600, height: 900, altitudeM: 3_200_000 });
+  const env = installHostEnv({
+    width: 1600,
+    height: 900,
+    altitudeM: 3_200_000,
+  });
   const objects = Array.from({ length: 12 }, (_, i) => ({
     id: 'FLT' + i,
     sourceId: 'f-' + i,
     type: 'AIR',
-    position: new Cesium.Cartesian3(-0.4 + i * 0.07, 0.05 * ((i % 3) - 1), 6_356_752),
+    position: new Cesium.Cartesian3(
+      -0.4 + i * 0.07,
+      0.05 * ((i % 3) - 1),
+      6_356_752,
+    ),
     bracketHalfWidth: 7,
     bracketHalfHeight: 7,
   }));
@@ -6876,7 +6918,11 @@ test('Country arrival dissolves unbudgeted glyphs smoothly from 2,400 km without
     // Descend to 2,250 km: still Continental by hysteresis, yet unbudgeted glyphs
     // already enter smoothly via all-visible dissolve (no 74% pop at 2,112 km).
     env.viewer.camera.positionCartographic.height = 2_250_000;
-    env.viewer.camera.positionWC = new Cesium.Cartesian3(0, 0, 6_356_752 + 2_250_000);
+    env.viewer.camera.positionWC = new Cesium.Cartesian3(
+      0,
+      0,
+      6_356_752 + 2_250_000,
+    );
     env.advance(300);
     env.postRender.raise();
     assert.equal(getDetectionDiagnostics().boxCoverage, 'all-visible');
@@ -6895,7 +6941,9 @@ test('Country bracket groups cap badges and never paint over HUD chrome', () => 
     style: { pointerEvents: 'auto' },
     getBoundingClientRect: () => chromeRect,
   };
-  const origQsa = globalThis.document.querySelectorAll?.bind(globalThis.document);
+  const origQsa = globalThis.document.querySelectorAll?.bind(
+    globalThis.document,
+  );
   globalThis.document.querySelectorAll = (sel) =>
     sel === '.panel-collapsible:not(.collapsed)'
       ? [panel]
@@ -6966,7 +7014,9 @@ test('Country bracket groups cap badges and never paint over HUD chrome', () => 
     const diag = getDetectionDiagnostics();
     assert.ok(
       diag.bracketGroups.length <= 12,
-      'Country caps active badges to <= 12 (got ' + diag.bracketGroups.length + ')',
+      'Country caps active badges to <= 12 (got ' +
+        diag.bracketGroups.length +
+        ')',
     );
     for (const badge of diag.bracketGroups) {
       const overlapsChrome =
@@ -7082,7 +7132,12 @@ test('stationary Country hub cell promotes to named badge as soon as deferred ai
       new Cesium.Cartesian3(),
     ),
   );
-  const options = { minCount: 10, minNamedCount: 6, maxBadges: 12, targetPx: 96 };
+  const options = {
+    minCount: 10,
+    minNamedCount: 6,
+    maxBadges: 12,
+    targetPx: 96,
+  };
   const sampleSix = () => {
     groups.begin(frame, mpp, options);
     for (let i = 0; i < positions.length; i++) {
@@ -7160,7 +7215,8 @@ test('peripheral labeled aircraft bracket opacity stays constant between solve a
     const center = Cesium.Cartesian3.fromDegrees(-74.0, 40.7);
     const eye = Cesium.Cartesian3.fromDegrees(-74.0, 40.7, altitude);
     const enu = Cesium.Transforms.eastNorthUpToFixedFrame(center);
-    const col = (i) => Cesium.Matrix4.getColumn(enu, i, new Cesium.Cartesian4());
+    const col = (i) =>
+      Cesium.Matrix4.getColumn(enu, i, new Cesium.Cartesian4());
     const down = Cesium.Cartesian3.negate(col(2), new Cesium.Cartesian3());
     camera.positionWC = eye;
     Cesium.Matrix4.computeView(eye, down, col(1), col(0), camera.viewMatrix);
@@ -7289,7 +7345,11 @@ test('named major airport hub badges coalesce at off-peak coverage and keep >= 0
   }));
   try {
     await loadAirports();
-    groups.begin(frame, 1800, { minCount: 10, minNamedCount: 4, maxBadges: 12 });
+    groups.begin(frame, 1800, {
+      minCount: 10,
+      minNamedCount: 4,
+      maxBadges: 12,
+    });
     // 4 off-peak aircraft near JFK with 6x6 half-boxes (~12% cell coverage,
     // above 0.08 named threshold and below 0.18 unnamed hold threshold) at 0.35 edge alpha.
     for (let i = 0; i < 4; i++) {
@@ -7358,5 +7418,517 @@ test('named major airport hub badges coalesce at off-peak coverage and keep >= 0
     );
   } finally {
     _setAirportsFetchForTest(null);
+  }
+});
+
+test('spotlight isolate/exclude skips hidden contacts on BOTH solve and non-solve frames with zero bracketGroup flicker', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const flights = [];
+    // 24 clustered flights outside the spotlight predicate (enough to form a cluster badge if leaked on non-solve frames)
+    for (let i = 0; i < 24; i++) {
+      flights.push({
+        id: `OUT${i}`,
+        sourceId: `out-${i}`,
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(300 + (i % 4) * 3, 280 + Math.floor(i / 4) * 3),
+      });
+    }
+    // 2 matching flights well separated on screen
+    flights.push(
+      {
+        id: 'JFK1',
+        sourceId: 'jfk-1',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(900, 320),
+      },
+      {
+        id: 'JFK2',
+        sourceId: 'jfk-2',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(980, 380),
+      },
+    );
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    setMode('BALANCED');
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['flights'],
+      label: 'Flights near JFK',
+      predicate: (_layerId, obj) => String(obj?.id || '').startsWith('JFK'),
+    });
+
+    // Step across 12 consecutive 16ms frames (covering both Solve and Non-Solve frames)
+    for (let f = 0; f < 12; f++) {
+      env.advance(16);
+      env.postRender.raise();
+      const diag = getDetectionDiagnostics();
+      assert.equal(
+        diag.bracketGroups.length,
+        0,
+        `frame ${f}: hidden flights must not emit cluster badges on solve or non-solve frames`,
+      );
+      assert.ok(
+        diag.boxCount <= 2,
+        `frame ${f}: hidden flights must not emit brackets (boxCount=${diag.boxCount})`,
+      );
+    }
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+test('spotlight pip glyph keeps electric-mint color across BOTH solve and non-solve frames (no 10 Hz strobe)', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const flights = [
+      {
+        id: 'DAL100',
+        sourceId: 'dal-100',
+        type: 'AIR',
+        tracked: false,
+        pipLod: true,
+        position: worldAtScreen(640, 360),
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => flights }],
+      () => {},
+    );
+    setMode('BALANCED');
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['flights'],
+      label: 'Delta flights',
+      predicate: (_layerId, obj) => String(obj?.id || '').startsWith('DAL'),
+    });
+
+    let sawSolve = false;
+    let sawNonSolve = false;
+    for (let f = 0; f < 12; f++) {
+      env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+      env.advance(16);
+      env.postRender.raise();
+      const diag = getDetectionDiagnostics();
+      if (diag.didSolve) sawSolve = true;
+      else sawNonSolve = true;
+      const strokes = env.ctx.calls
+        .filter((call) => call[0] === 'stroke')
+        .map((call) => call[2]);
+      assert.ok(
+        strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+        `frame ${f} (didSolve=${diag.didSolve}): spotlight pip glyph must stroke in ${SPOTLIGHT_MATCH_COLOR_CSS} on both solve and non-solve frames (got ${JSON.stringify(strokes)})`,
+      );
+    }
+    assert.ok(
+      sawSolve && sawNonSolve,
+      'test must exercise both solve and non-solve frames',
+    );
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+test('detection uses reconciled spotlight state identically on solve and non-solve frames across all 3 modes', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    // Deliberately omit callsign/operator from detectable objects so only the
+    // reconciled full-record spotlightVisit pass can identify `dal-slim`.
+    const slimFlights = [
+      {
+        id: 'FLIGHT-A',
+        sourceId: 'dal-slim',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(580, 360),
+      },
+      {
+        id: 'FLIGHT-B',
+        sourceId: 'ual-slim',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(720, 360),
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => slimFlights }],
+      () => {},
+    );
+    setMode('BALANCED');
+
+    for (const mode of ['spotlight', 'isolate', 'exclude']) {
+      applySpotlight({
+        mode,
+        layers: ['flights'],
+        operator: 'Delta',
+        label: 'Delta flights',
+      });
+      beginSpotlightReconcile('flights');
+      spotlightVisit('flights', 'dal-slim', { callsign: 'DAL999' });
+      spotlightVisit('flights', 'ual-slim', { callsign: 'UAL111' });
+      endSpotlightReconcile('flights');
+
+      let sawSolve = false;
+      let sawNonSolve = false;
+      for (let f = 0; f < 10; f++) {
+        env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+        env.advance(16);
+        env.postRender.raise();
+        const diag = getDetectionDiagnostics();
+        if (diag.didSolve) sawSolve = true;
+        else sawNonSolve = true;
+
+        const strokes = env.ctx.calls
+          .filter((call) => call[0] === 'stroke')
+          .map((call) => call[2]);
+        if (mode === 'spotlight') {
+          assert.equal(
+            diag.boxCount,
+            2,
+            `spotlight frame ${f} (didSolve=${diag.didSolve}): both contacts stay visible`,
+          );
+          assert.ok(
+            strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+            `spotlight frame ${f} (didSolve=${diag.didSolve}): reconciled match strokes in electric mint`,
+          );
+        } else if (mode === 'isolate') {
+          assert.equal(
+            diag.boxCount,
+            1,
+            `isolate frame ${f} (didSolve=${diag.didSolve}): non-match ual-slim hidden`,
+          );
+          assert.ok(
+            !strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+            `isolate frame ${f} (didSolve=${diag.didSolve}): isolate keeps native semantic colors`,
+          );
+        } else {
+          assert.equal(
+            diag.boxCount,
+            1,
+            `exclude frame ${f} (didSolve=${diag.didSolve}): reconciled match dal-slim hidden`,
+          );
+          assert.ok(
+            !strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+            `exclude frame ${f} (didSolve=${diag.didSolve}): exclude keeps native semantic colors`,
+          );
+        }
+      }
+      assert.ok(
+        sawSolve && sawNonSolve,
+        `${mode}: must cover both solve and non-solve frames`,
+      );
+    }
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+test('detection reconciled spotlight resolves FIRMS detectionKey alias on local-firms and vessel MMSI on vessels', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const slimFires = [
+      {
+        id: 'FIRE-1',
+        sourceId: 'firms-det-key-1',
+        type: 'FIRE',
+        tracked: false,
+        position: worldAtScreen(580, 360),
+      },
+      {
+        id: 'FIRE-2',
+        sourceId: 'firms-det-key-2',
+        type: 'FIRE',
+        tracked: false,
+        position: worldAtScreen(720, 360),
+      },
+    ];
+    const slimVessels = [
+      {
+        id: 'SHIP-1',
+        sourceId: '311000111',
+        type: 'SEA',
+        tracked: false,
+        position: worldAtScreen(580, 460),
+      },
+      {
+        id: 'SHIP-2',
+        sourceId: '311000222',
+        type: 'SEA',
+        tracked: false,
+        position: worldAtScreen(720, 460),
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'local-firms', getDetectableObjects: () => slimFires },
+        { id: 'vessels', getDetectableObjects: () => slimVessels },
+      ],
+      () => {},
+    );
+    setMode('BALANCED');
+
+    // FIRMS: visit primary index id + alias detectionKey on `firms` while detection layer is `local-firms`
+    applySpotlight({
+      mode: 'isolate',
+      layers: ['firms'],
+      minFrpMw: 25,
+      label: 'Fires >= 25 MW',
+    });
+    beginSpotlightReconcile('firms');
+    spotlightVisit('firms', '0', { frp: 42 }, 'firms-det-key-1');
+    spotlightVisit('firms', '1', { frp: 8 }, 'firms-det-key-2');
+    endSpotlightReconcile('firms');
+
+    env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    // 1 matching fire + 2 untouched vessels (not in spotlight layers) = 3 boxes.
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      3,
+      'FIRMS detectionKey alias on local-firms must match reconciled spotlight',
+    );
+
+    // Vessels: visit by MMSI on canonical ais-live-vessels while detection layer is `vessels`
+    applySpotlight({
+      mode: 'isolate',
+      layers: ['ais-live-vessels'],
+      vesselCategory: 'tanker',
+      label: 'Tankers',
+    });
+    beginSpotlightReconcile('ais-live-vessels');
+    spotlightVisit('ais-live-vessels', '311000111', { shipType: 'tanker' });
+    spotlightVisit('ais-live-vessels', '311000222', { shipType: 'cargo' });
+    endSpotlightReconcile('ais-live-vessels');
+
+    env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    // 2 untouched fires + 1 matching tanker = 3 boxes.
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      3,
+      'vessel MMSI on vessels layer alias must match reconciled spotlight',
+    );
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+test('spotlight challengers smoothly displace ordinary same-layer incumbents at rest under strict density caps while preserving emergencies', () => {
+  const arbiter = new LabelArbiter();
+  const capacity = 20;
+  const makeCand = (
+    key,
+    x,
+    y,
+    priority,
+    spotlightMatch = false,
+    layerId = 'flights',
+  ) => ({
+    key,
+    layerId,
+    sourceId: key,
+    type: layerId === 'vessels' ? 'SEA' : 'AIR',
+    priority,
+    spotlightMatch,
+    emphasis: spotlightMatch || priority >= 130,
+    screenX: x,
+    screenY: y,
+    centerDistance: Math.hypot(x - 640, y - 360),
+    keyholeAlpha: 1,
+    spreadRank: 0,
+    placements: [
+      {
+        corner: 'NE',
+        rect: { x: x + 4, y: y - 10, w: 60, h: 20 },
+      },
+    ],
+  });
+
+  // Step 1: 19 ordinary flights + 1 emergency flight fill all 20 incumbent slots.
+  const initial = [makeCand('emerg-0', 80, 80, 130, false)];
+  for (let i = 0; i < 19; i++) {
+    const col = (i + 1) % 10;
+    const row = Math.floor((i + 1) / 10);
+    initial.push(
+      makeCand(`ord-${i}`, 80 + col * 110, 80 + row * 70, 50, false),
+    );
+  }
+  let now = 1000;
+  const solveOpts = {
+    capacity,
+    maxNewAdmissions: 20,
+    preserveIncumbents: true,
+    holdAllIncumbents: false,
+    spread: 'radial',
+    incumbentOverlap: 'yield',
+    collectDiagnostics: true,
+  };
+  arbiter.solve(initial, { ...solveOpts, now });
+  assert.equal(arbiter.selectedKeys.size, capacity);
+
+  // Step 2: Same spotlight revision — 60 spotlighted flights enter while ordinary incumbents hold slots.
+  const withSpotlights = [...initial];
+  for (let i = 0; i < 60; i++) {
+    const col = i % 10;
+    const row = 2 + Math.floor(i / 10);
+    withSpotlights.push(
+      makeCand(`spot-${i}`, 80 + col * 110, 80 + row * 70, 125, true),
+    );
+  }
+  const spotKeys = new Set(
+    withSpotlights.filter((c) => c.spotlightMatch).map((c) => c.key),
+  );
+  // During camera motion (holdAllIncumbents: true), ordinary incumbents stay pinned (zero flicker).
+  now += 200;
+  arbiter.solve(withSpotlights, {
+    ...solveOpts,
+    now,
+    maxNewAdmissions: 6,
+    holdAllIncumbents: true,
+  });
+  assert.equal(arbiter.selectedKeys.size, capacity);
+  assert.equal(
+    Array.from(arbiter.selectedKeys).filter((k) => spotKeys.has(k)).length,
+    0,
+    'motion hold must not flicker incumbents',
+  );
+
+  // At rest (holdAllIncumbents: false), spotlight challengers displace ordinary incumbents within cap,
+  // while keeping the emergency incumbent intact and never exceeding capacity.
+  for (let step = 0; step < 5; step++) {
+    now += 250;
+    arbiter.solve(withSpotlights, {
+      ...solveOpts,
+      now,
+      maxNewAdmissions: 6,
+      holdAllIncumbents: false,
+    });
+    assert.ok(
+      arbiter.selectedKeys.size <= capacity,
+      `step ${step}: strict density cap (${arbiter.selectedKeys.size} <= ${capacity})`,
+    );
+    assert.ok(
+      arbiter.selectedKeys.has('emerg-0'),
+      `step ${step}: emergency incumbent must never be displaced`,
+    );
+  }
+  assert.equal(
+    Array.from(arbiter.selectedKeys).filter((k) => spotKeys.has(k)).length,
+    capacity - 1,
+    'after settling at rest, 19/20 slots belong to spotlight matches alongside the 1 emergency',
+  );
+
+  // Settle-ramp multi-layer collision guard: when spotlight challengers collide and
+  // cannot be placed while another layer competes for finite `maxNewAdmissions`, no
+  // ordinary incumbent may be dropped without a spotlight replacement in the same solve.
+  const multiArbiter = new LabelArbiter();
+  const baseFlights = [
+    makeCand('A-ord-0', 100, 100, 50, false, 'flights'),
+    makeCand('A-ord-1', 250, 100, 50, false, 'flights'),
+    makeCand('A-ord-2', 400, 100, 50, false, 'flights'),
+    makeCand('A-ord-3', 550, 100, 50, false, 'flights'),
+  ];
+  const baseVessels = [makeCand('B-ord-0', 100, 300, 50, false, 'vessels')];
+  multiArbiter.solve([...baseFlights, ...baseVessels], {
+    capacity: 8,
+    maxNewAdmissions: 8,
+    preserveIncumbents: true,
+    holdAllIncumbents: false,
+    spread: 'radial',
+    incumbentOverlap: 'yield',
+    now: 2000,
+  });
+  const beforeMulti = new Set(multiArbiter.selectedKeys);
+  assert.equal(beforeMulti.size, 5);
+
+  // Two spotlight challengers that collide directly with A-ord-0 / A-ord-1 (cannot place),
+  // plus 3 new vessel challengers competing for finite maxNewAdmissions = 2.
+  const collidingSpots = [
+    makeCand('A-spot-0', 100, 100, 125, true, 'flights'),
+    makeCand('A-spot-1', 250, 100, 125, true, 'flights'),
+  ];
+  const newVessels = [
+    makeCand('B-new-1', 250, 300, 50, false, 'vessels'),
+    makeCand('B-new-2', 400, 300, 50, false, 'vessels'),
+    makeCand('B-new-3', 550, 300, 50, false, 'vessels'),
+  ];
+  multiArbiter.solve(
+    [...baseFlights, ...collidingSpots, ...baseVessels, ...newVessels],
+    {
+      capacity: 8,
+      maxNewAdmissions: 2,
+      preserveIncumbents: true,
+      holdAllIncumbents: false,
+      spread: 'radial',
+      incumbentOverlap: 'yield',
+      now: 2250,
+    },
+  );
+  for (const key of beforeMulti) {
+    assert.ok(
+      multiArbiter.selectedKeys.has(key),
+      `unplaced colliding spotlight must never evict incumbent ${key}`,
+    );
+  }
+
+  // Cross-layer protection guard: a spotlight challenger in an earlier-visited
+  // layer (`flights`) whose rect overlaps a later layer's (`vessels`) emergency,
+  // spotlight, or retained ordinary incumbent must NEVER evict that incumbent.
+  for (const [label, priority, isSpot] of [
+    ['emergency', 130, false],
+    ['spotlight', 125, true],
+    ['ordinary', 50, false],
+  ]) {
+    const crossArbiter = new LabelArbiter();
+    const vesselInc = makeCand(`V0-${label}`, 300, 300, priority, isSpot, 'vessels');
+    const flightInc = makeCand('F0', 100, 100, 50, false, 'flights');
+    crossArbiter.solve([flightInc, vesselInc], {
+      capacity: 8,
+      maxNewAdmissions: 8,
+      preserveIncumbents: true,
+      holdAllIncumbents: false,
+      spread: 'radial',
+      incumbentOverlap: 'yield',
+      now: 3000,
+    });
+    assert.ok(crossArbiter.selectedKeys.has(vesselInc.key));
+    const overlappingFlightSpot = makeCand('FS0', 300, 300, 125, true, 'flights');
+    crossArbiter.solve([flightInc, overlappingFlightSpot, vesselInc], {
+      capacity: 8,
+      maxNewAdmissions: 4,
+      preserveIncumbents: true,
+      holdAllIncumbents: false,
+      spread: 'radial',
+      incumbentOverlap: 'yield',
+      now: 3250,
+    });
+    assert.ok(
+      crossArbiter.selectedKeys.has(vesselInc.key),
+      `flights spotlight challenger must never evict later-layer ${label} incumbent`,
+    );
   }
 });

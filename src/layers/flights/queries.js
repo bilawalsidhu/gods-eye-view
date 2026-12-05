@@ -15,7 +15,7 @@ import {
   GLYPH_HALF_EXTENT,
 } from '../../data/aircraftIconArt.js';
 import { displayedKinematics } from '../../data/motionModel.js';
-import { toLonLatH } from '../../geo/ellipsoid.js';
+import { toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import {
   clone,
   distance as distanceBetween,
@@ -344,7 +344,10 @@ export function createQueries({
       callsign,
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
-      altitudeM: num(info?.altitude), // barometric/MSL — the aviation field, not the render height
+      // Barometric/MSL, the aviation field, not the render height. On the
+      // ground it reads 0, as the Cockpit does: OpenSky sends no altitude
+      // there, so `altitude` still holds the last airborne one.
+      altitudeM: info?.onGround === true ? 0 : num(info?.altitude),
       // Overhead uses the reported height (geo, else baro), or null while invented.
       measuredHeightM:
         info?.renderAltitudeInvented === true
@@ -770,7 +773,17 @@ export function createQueries({
       if (object.operator !== operator) object.operator = operator;
       const klass = info?.klass || '';
       if (object.aircraftClass !== klass) object.aircraftClass = klass;
+      object.icao24 = icao24;
+      object.callsign = callsign || '';
+      object.registration = registration || '';
+      object.typeCode = typeCode || '';
+      object.category = info?.category;
+      object.countryCode = info?.countryCode || '';
+      object.originCountry = info?.originCountry || '';
+      object.military = Boolean(info?.military || isMilitaryIcao?.(icao24));
+      toLonLatInto(pos, object);
       const altitude = info?.onGround ? 0 : info?.altitude;
+      object.altitude = altitude;
       const interestDirty =
         object.interest === undefined ||
         object._altitude !== altitude ||
@@ -1170,6 +1183,39 @@ export function createQueries({
         parts.enrichment._requestRouteEnrichment(
           String(icao24).trim().toLowerCase(),
         );
+    },
+
+    /**
+     * Ask for an aircraft's photo, as tracking does: once per aircraft, the
+     * answer kept for its card (`getAircraftPhoto`). A military aircraft or a
+     * converted TR-3B is never looked up.
+     * @param {string} icao24
+     */
+    requestPhoto(icao24) {
+      if (icao24)
+        parts.enrichment._requestPhotoEnrichment(
+          String(icao24).trim().toLowerCase(),
+        );
+    },
+
+    /**
+     * An aircraft's photo for its card, once its lookup found one, or null.
+     * @param {string} icao24
+     * @returns {?{src: string, width: ?number, height: ?number,
+     *   photographer: string, link: string}}
+     */
+    getAircraftPhoto(icao24) {
+      return parts.enrichment._aircraftPhoto(icao24);
+    },
+
+    /**
+     * Where an aircraft's photo lookup stands: 'pending', 'found' or
+     * 'missing'; null when it was never asked for or is never looked up.
+     * @param {string} icao24
+     * @returns {?string}
+     */
+    getAircraftPhotoStatus(icao24) {
+      return parts.enrichment._aircraftPhotoStatus(icao24);
     },
 
     /**

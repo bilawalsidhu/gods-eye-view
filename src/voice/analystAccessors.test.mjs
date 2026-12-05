@@ -69,6 +69,8 @@ test('bikeshare stations join coordinates from station information', () => {
     docksAvailable: 6,
     capacity: 10,
     renting: true,
+    returning: true,
+    installed: true,
   });
   assertDeclaredFields('bikeshare', rows[0]);
   state._enabled = false;
@@ -122,9 +124,11 @@ test('mapped installations flatten latitude/longitude', () => {
     id: 'node/1',
     name: 'Fort Example',
     class: 'military_land',
+    installationType: 'Military land',
     kind: 'installation',
     lat: 31,
     lon: -97,
+    originalName: null,
   });
   assertDeclaredFields('military-installations', row);
 });
@@ -206,7 +210,7 @@ test('cyclones flatten the storm position and stay empty while off', async () =>
   await layer.update();
   const [row] = layer.getAnalystRecords();
   assert.deepEqual(row, {
-    id: 'Fay',
+    id: 'cyclone:al052026',
     name: 'Fay',
     classification: 'TS',
     basin: 'AL',

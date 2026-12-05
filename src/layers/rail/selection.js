@@ -7,19 +7,27 @@ import {
 import { getRegisteredRailFeed } from '../../data/railFeeds.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { isUnderOtherCard } from '../../data/pickRegistry.js';
-import { onFollowChanged } from '../../data/followed.js';
+import { createVehicleFollow, onFollowChanged } from '../../data/followed.js';
 import {
   claimSelection,
+  followOnSecondClick,
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { FOLLOW_MIN_RANGE_M } from '../../data/trackedCamera.js';
 import { t } from '../../i18n/index.js';
-import { SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS } from '../../data/transitPolicy.js';
+import {
+  SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS,
+  VEHICLE_FOLLOW_RANGE_M,
+} from '../../data/transitPolicy.js';
 
 /**
  * Click-to-select one train, a card that stays on it, and one camera
- * flight that centres it (focus.js); the camera does not follow it. Escape,
- * a click on anything else, or another layer's selection deselects it.
+ * flight that centres it (focus.js). Following it is asked for explicitly,
+ * as for a vessel: a second click on it, its card's Follow or `trackById`;
+ * the camera then follows it where it is drawn, with its line and stops.
+ * Escape, a click on anything else, or another layer's selection deselects
+ * it and ends the follow.
  * @param {object} context
  * @returns {object}
  */
@@ -28,6 +36,23 @@ export function createSelection({ state, services, parts }) {
   const { setOverlayEntries } = services.overlays;
   /** Offs for the listeners that let the selection go to another layer. */
   let yieldOffs = [];
+  /** The viewer clicks are heard on, while they are. */
+  let boundViewer = null;
+
+  /** The follow camera on the selected train, at its marker. */
+  const tracking = createVehicleFollow({
+    layerId: 'rail',
+    viewerOf: () => state._viewer || boundViewer,
+    // Where the marker is drawn, as its model is, moved every frame along
+    // the train's playback; hidden behind the Earth it is still there.
+    positionOf: (key) => state._trains.get(key)?.marker?.position ?? null,
+    nameOf: (key) => {
+      const record = state._trains.get(key)?.record;
+      return String(record?.label || record?.id || key);
+    },
+    rangeM: VEHICLE_FOLLOW_RANGE_M,
+    minRange: FOLLOW_MIN_RANGE_M,
+  });
 
   /**
    * The card's anchor: the marker's current position, read on every paint,
@@ -87,17 +112,24 @@ export function createSelection({ state, services, parts }) {
   }
 
   /**
-   * Select a train without touching the camera. Called by a click (through
+   * Select a train without moving the camera (a follow of the train let go
+   * ends where it is). Called by a click (through
    * selectAndFocusTrain) and by the duplicate filter, which moves the
    * selection to another feed's copy of the same train.
    * @param {string} key
+   * @param {{sameTrain?: boolean}} [options] `sameTrain`: the selection only
+   *   moves to another copy of its train, so a follow of it moves to that
+   *   copy, keeping its framing.
    */
-  function selectTrain(key) {
+  function selectTrain(key, { sameTrain = false } = {}) {
     if (!state._trains.has(key)) return;
     const hadSelection = state._selectedKey !== null;
     const previous = state._trains.get(state._selectedKey);
-    if (state._selectedKey !== null && state._selectedKey !== key)
+    const keepFollow = sameTrain && tracking.isFollowed();
+    if (state._selectedKey !== null && state._selectedKey !== key) {
       releaseSelection('rail', state._selectedKey);
+      if (!keepFollow) tracking.release();
+    }
     state._selectedKey = key;
     // The one selection: any other layer's selected thing lets go.
     claimSelection('rail', key);
@@ -114,6 +146,7 @@ export function createSelection({ state, services, parts }) {
     refreshSelectedCard(true);
     // Its feed is polled for it at any distance from now on.
     parts.viewport.requestProximityCheck();
+    if (keepFollow) tracking.retarget(key);
     governorRequestRender('rail-select');
   }
 
@@ -130,8 +163,44 @@ export function createSelection({ state, services, parts }) {
     parts.focus.focus(state._trains.get(key));
   }
 
+  /** Whether the camera follows the selected train now. */
+  function isSelectedFollowed() {
+    return state._selectedKey !== null && tracking.isFollowed();
+  }
+
+  /**
+   * Have the camera follow the selected train where it is drawn (an
+   * explicit follow: its card's Follow, a second click, `trackById`).
+   * @returns {boolean} Whether the camera follows it.
+   */
+  function followSelected() {
+    if (state._selectedKey === null || state._cockpitSubjectKey) return false;
+    return tracking.follow(state._selectedKey);
+  }
+
+  /**
+   * A click on a train: the first selects it and centres it once; a click
+   * on the selected one follows it, and one on the followed train keeps the
+   * follow (src/data/clickSelect.js).
+   * @param {string} key
+   */
+  function clickTrain(key) {
+    if (key !== state._selectedKey) {
+      selectAndFocusTrain(key);
+      return;
+    }
+    // Picked again by the user (cockpitSubject.js).
+    state._selectedAtMs = Date.now();
+    followOnSecondClick('rail', key, {
+      isFollowed: isSelectedFollowed,
+      follow: followSelected,
+    });
+  }
+
   /** Deselect, leaving the camera where it is. */
   function clearSelection() {
+    // The train let go is no longer followed.
+    tracking.release();
     const hadSelection = state._selectedKey !== null;
     if (hadSelection) releaseSelection('rail', state._selectedKey);
     state._selectedKey = null;
@@ -181,23 +250,26 @@ export function createSelection({ state, services, parts }) {
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;
       const key = trainKeyOf(event.drawHit);
-      if (key) selectAndFocusTrain(key);
+      if (key) clickTrain(key);
       else if (state._selectedKey) clearSelection();
     });
+    boundViewer = viewer;
     globalThis.document?.addEventListener?.('keydown', onKeyDown);
-    // Another layer's selection, or anything the camera starts following,
-    // takes the scene from the train, unless a first-person view holds it.
+    // Another layer's selection, or anything else the camera starts
+    // following, takes the scene from the train, unless a first-person view
+    // holds it.
     const yields = () =>
       state._selectedKey !== null && !state._cockpitSubjectKey;
     yieldOffs = [
       yieldSelectionToOthers('rail', yields, () => clearSelection()),
       onFollowChanged(viewer, (followed) => {
-        if (followed && yields()) clearSelection();
+        if (followed && !tracking.owns(followed) && yields()) clearSelection();
       }),
     ];
   }
 
   function removeClickHandler() {
+    boundViewer = null;
     state._clickSubscription?.();
     state._clickSubscription = null;
     globalThis.document?.removeEventListener?.('keydown', onKeyDown);
@@ -209,6 +281,8 @@ export function createSelection({ state, services, parts }) {
     refreshSelectedCard,
     selectTrain,
     selectAndFocusTrain,
+    followSelected,
+    isSelectedFollowed,
     clearSelection,
     onKeyDown,
     installClickHandler,

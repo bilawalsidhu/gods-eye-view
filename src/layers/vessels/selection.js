@@ -9,6 +9,7 @@ import {
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { FOLLOW_MIN_RANGE_M } from '../../data/trackedCamera.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { vec } from '../../geo/index.js';
@@ -95,6 +96,15 @@ export function createSelection({
 
       if (record) {
         clickVessel(record);
+      } else if (
+        // Where its slide began: a second click on it (selectionSlide.js).
+        isOnSlidingSelection(
+          'ais-live-vessels',
+          state.selectedRecord?.id,
+          event.position,
+        )
+      ) {
+        clickVessel(state.selectedRecord);
       } else if (state.selectedRecord?.id) clearVesselInspection();
     });
     state.keyTarget = keyTarget;
@@ -230,6 +240,7 @@ export function createSelection({
       position: components.rendering.iconPosition(record),
       // The camera keeps its distance and angle; the vessel slides to the centre.
       keepView: true,
+      selection: { layerId: 'ais-live-vessels', id: record.id },
     });
     return true;
   }
@@ -323,6 +334,7 @@ export function createSelection({
     keepFollow = false,
   } = {}) {
     const record = state.selectedRecord;
+    if (!keepFollow) components.photos.cancelVesselPhoto();
     // The ship let go is no longer followed.
     const following = isSelectedFollowed();
     state.followTarget = null;

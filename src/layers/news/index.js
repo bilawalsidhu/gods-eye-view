@@ -927,13 +927,15 @@ export function createNewsLayer({
       source: report.publisher,
       // Active while the layer draws.
       dataSource: contextSource,
-      label: report.title, // i18n-ignore: publisher headline (data)
+      // As its map card heads it: in English when the feed gave it one.
+      label: report.titleEn || report.title, // i18n-ignore: publisher headline (data)
       latitude: place.lat,
       longitude: place.lon,
       properties: {
         publisher: report.publisher,
         side: report.side,
         category: report.category,
+        newsSeverity: reportSeverity(report),
         place: place.place,
         publishedAt: report.publishedAt,
         url: report.url,

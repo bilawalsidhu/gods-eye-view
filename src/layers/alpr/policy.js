@@ -4,6 +4,8 @@
  * mapped locations, not footage, plate records or evidence of current activity.
  */
 
+/** How long a Context pick waits for the flight and its marker's tile read. */
+export const CONTEXT_PICK_WAIT_MS = 15_000;
 export const LAYER_ID = 'alpr-cameras';
 
 export const OVERPASS_URL = '/api/overpass';
@@ -12,6 +14,15 @@ export const REQUEST_DEBOUNCE_MS = 300;
 
 /** Keep camera acquisition city-scale, never globe-wide. */
 export const MAX_VIEWPORT_DEGREES = 3;
+
+/** Pick ids of the city coverage dots shown while zoomed out. */
+export const ALPR_CITY_PREFIX = 'alpr:city:';
+/**
+ * A city dot flies straight down to this height (m): the view box spans four
+ * times it (about 1° of latitude), inside MAX_VIEWPORT_DEGREES up to 60°N and
+ * a few z9 tiles wide, so the cameras load there.
+ */
+export const ALPR_CITY_FLY_HEIGHT_M = 25_000;
 
 /** Camera record cap; reaching it reports limited coverage. */
 export const QUERY_LIMIT = 1500;

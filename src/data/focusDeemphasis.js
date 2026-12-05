@@ -130,6 +130,40 @@ export function focusTargetEmphasis(
   return 1;
 }
 
+/** Slack (CSS px) for a place worked out apart from the renderer's projection. */
+const FOCUS_REACH_SLACK_PX = 2;
+
+/**
+ * Whether a sprite at full emphasis, drawn around `x`, `y` (CSS px), may
+ * compete with `target`: false only where `focusTargetEmphasis` is 1 whatever
+ * the sprite's distance, so a layer pass may leave it out without projecting
+ * it. The place may be the caller's own reckoning, within a pixel or two of
+ * the renderer's.
+ * @param {object|null} target
+ * @param {number} x
+ * @param {number} y
+ * @param {number} halfWidthPx Ambient visual half-width.
+ * @param {number} halfHeightPx Ambient visual half-height.
+ * @returns {boolean}
+ */
+export function focusTargetMayReach(target, x, y, halfWidthPx, halfHeightPx) {
+  const rect = target?.screenRect;
+  if (!rect) return false;
+  const padding =
+    _params.paddingPx -
+    (Number.isFinite(target.paddingPx) ? target.paddingPx : 0) +
+    FOCUS_REACH_SLACK_PX;
+  const reachX = padding + Math.max(0, halfWidthPx);
+  const reachY = padding + Math.max(0, halfHeightPx);
+  // Anything not a number is not ruled out.
+  return !(
+    x < rect.left - reachX ||
+    x > rect.right + reachX ||
+    y < rect.top - reachY ||
+    y > rect.bottom + reachY
+  );
+}
+
 /**
  * Pure time-based easing step. Attack means motion toward de-emphasis;
  * release means restoration toward full emphasis.

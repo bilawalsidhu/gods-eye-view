@@ -54,34 +54,8 @@ const RIGHT_STACK_OBSTACLE_SELECTOR = [
   '#gev-stories .gs-entry',
   ...SHARED_STACK_OBSTACLES,
   '#cockpit-signal-stream',
-  // The "NEW: GEV Stories" card under the Stories button: panels start below
-  // it while it is up, so its buttons never sit over a panel's controls.
-  '#hPop',
   '#command-dock',
 ].join(', ');
-/** The body class the welcome sets while BROWSE STORIES loads. */
-const OPENING_STORIES = 'first-run-opening-stories';
-/**
- * True when a mutation can show or hide the Stories card (`#hPop`): the card
- * itself coming or going, or the welcome that hides it (`#first-run-launcher`,
- * and the body class it sets while BROWSE STORIES loads) ending.
- */
-export function movesStoriesCard(record) {
-  if (record.type === 'attributes')
-    return (
-      (record.oldValue || '').split(/\s+/).includes(OPENING_STORIES) !==
-      record.target.classList.contains(OPENING_STORIES)
-    );
-  for (const list of [record.addedNodes, record.removedNodes])
-    for (const node of list)
-      if (
-        ['hPop', 'first-run-launcher'].includes(node.id) ||
-        node.querySelector?.('#hPop, #first-run-launcher')
-      )
-        return true;
-  return false;
-}
-
 export class PanelLayoutController {
   constructor({
     readHud,
@@ -109,9 +83,6 @@ export class PanelLayoutController {
     this._rightStackPreferredPanelId = null;
     this._rightStackReconsiderAutoCollapse = false;
     this._rightStackResizeObserver = null;
-    this._storiesCardObserver = null;
-    this._storiesCardShownHandler = null;
-    this._storiesHost = null;
     this._cockpitLayoutFrame = null;
     this._cockpitLayoutTimer = null;
     this._leftPanelStack = document.getElementById('left-panel-stack');
@@ -187,41 +158,6 @@ export class PanelLayoutController {
           'data-context-moving',
         ],
       });
-      // The Stories card comes and goes inside the Stories view; only its
-      // arrival or departure moves the rail, not the view's other changes.
-      // It fades in from transparent, which the layout skips, so the end of
-      // that fade (also replayed when the card is shown again after being
-      // hidden) lays the rail out once more.
-      const storiesHost = document.getElementById('gev-stories-host');
-      if (storiesHost) {
-        this._storiesHost = storiesHost;
-        this._storiesCardObserver = new MutationObserver((records) => {
-          if (records.some(movesStoriesCard)) this._scheduleRightPanelLayout();
-        });
-        this._storiesCardObserver.observe(storiesHost, {
-          subtree: true,
-          childList: true,
-        });
-        const welcomeHost = document.querySelector('[data-gev-view="welcome"]');
-        if (welcomeHost)
-          this._storiesCardObserver.observe(welcomeHost, {
-            subtree: true,
-            childList: true,
-          });
-        if (document.body)
-          this._storiesCardObserver.observe(document.body, {
-            attributes: true,
-            attributeFilter: ['class'],
-            attributeOldValue: true,
-          });
-        this._storiesCardShownHandler = (event) => {
-          if (event.target?.id === 'hPop') this._scheduleRightPanelLayout();
-        };
-        storiesHost.addEventListener(
-          'animationend',
-          this._storiesCardShownHandler,
-        );
-      }
       const hud = document.getElementById('intel-hud');
       if (hud) {
         this._rightStackMutationObserver.observe(hud, {
@@ -454,16 +390,10 @@ export class PanelLayoutController {
       '_leftStackMutationObserver',
       '_rightStackResizeObserver',
       '_rightStackMutationObserver',
-      '_storiesCardObserver',
     ]) {
       this[field]?.disconnect();
       this[field] = null;
     }
-    this._storiesHost?.removeEventListener(
-      'animationend',
-      this._storiesCardShownHandler,
-    );
-    this._storiesHost = this._storiesCardShownHandler = null;
     for (const field of [
       '_leftStackHudTransitionHandler',
       '_rightStackHudTransitionHandler',

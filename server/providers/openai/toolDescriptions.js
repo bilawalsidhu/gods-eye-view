@@ -653,7 +653,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   find_imagery: {
     description:
-      'Recent satellite imagery (Sentinel-2/Landsat 30 m, VIIRS daily; last 30 days): pins the best acquisition in the Recent Imagery panel. areaId from resolve_area; area=pointer for "this spot"; omit for the view. BOX_REFUSED: offer to zoom in. DISPLACED: leave it.',
+      'Recent satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; omit for the view. source s2 = 10 m only. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
     $position: 1,
     parameters: {
       properties: {
@@ -728,37 +728,61 @@ export const ACTION_DESCRIPTIONS = {
     },
   },
   spotlight_entities: {
-    description:
-      'Highlight matching live contacts and dim the rest ("highlight all Delta flights").',
+    description: 'Highlight, isolate, or hide live contacts.',
     $position: 1,
     parameters: {
       properties: {
+        mode: {
+          description: 'spotlight|isolate|exclude.',
+          $position: 1,
+        },
         query: {
-          description: 'Request text.',
+          description: 'Query.',
           $position: 1,
         },
         layer: {
-          description: 'Layer id.',
+          description: 'Layer.',
+          $position: 1,
+        },
+        layers: {
+          description: 'Layers.',
           $position: 1,
         },
         operator: {
-          description: 'Airline or operator.',
+          description: 'Airline/operator.',
           $position: 1,
         },
         callsignPrefix: {
-          description: 'Callsign prefix.',
+          description: 'Prefix.',
           $position: 1,
         },
         aircraftClass: {
-          description: 'Aircraft class.',
+          description: 'Class.',
+          $position: 1,
+        },
+        vesselCategory: {
+          description: 'Vessel.',
+          $position: 1,
+        },
+        flag: {
+          description: 'Flag.',
+          $position: 1,
+        },
+        minMagnitude: {
+          description: 'Min mag.',
+          $position: 1,
+        },
+        region: {
+          description:
+            'bbox, polygons, or center+radiusKm (resolve_area first).',
           $position: 1,
         },
         filters: {
-          description: 'ANDed filters, as analyst_query.',
+          description: 'ANDed filters.',
           $position: 1,
         },
         label: {
-          description: 'HUD chip label.',
+          description: 'Chip label.',
           $position: 1,
         },
       },

@@ -10,11 +10,6 @@ test('Tiangong is CSS (TIANHE) by NORAD number, with Cockpit views and joints', 
   const spec = tiangongModelSpec();
   assert.equal(spec.norad, TIANGONG_NORAD);
   assert.equal(typeof spec.cockpitMount, 'function');
-  assert.equal(
-    spec.hideInCockpit,
-    false,
-    'Cockpit views from its model, so the model stays while it rides',
-  );
   assert.equal(typeof spec.createArticulation().update, 'function');
 });
 
@@ -22,7 +17,6 @@ test("the ISS spec keeps the ISS's own rules; its ring has none", () => {
   const spec = issModelSpec({ parts: {} });
   assert.equal(spec.norad, ISS_NORAD);
   assert.equal(spec.key, 'iss');
-  assert.equal(spec.hideInCockpit, false);
   assert.equal(typeof spec.cockpitMount, 'function');
   assert.equal(typeof spec.createTelemetry, 'function');
   // Its ring is drawn only while tracked, as for every satellite.
@@ -45,20 +39,15 @@ test("the station's modules are CSS (…) entries; ships are vehicles", () => {
   );
 });
 
-test("a station hidden for the Cockpit stays hidden; the dot's rules otherwise", () => {
+test("a station model shows on its dot's rules", () => {
   const shown = {
     enabled: true,
     showPoints: true,
     hasStation: true,
     classVisible: true,
     tracked: false,
-    cockpitHidden: false,
   };
   assert.equal(stationModelShouldShow(shown), true);
-  assert.equal(
-    stationModelShouldShow({ ...shown, cockpitHidden: true }),
-    false,
-  );
   assert.equal(stationModelShouldShow({ ...shown, hasStation: false }), false);
   assert.equal(
     stationModelShouldShow({ ...shown, classVisible: false, tracked: true }),

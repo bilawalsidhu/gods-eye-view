@@ -6,10 +6,13 @@ import { formatNumber, t } from '../../../i18n/index.js';
 // satellite's altitude and speed):
 // each reading since it opened, left to right. The scale fits the readings (never less than about
 // 2,000 ft tall), so a climb or descent shows as a slope, and the fill
-// fades from the line down to the baseline.
+// fades from the line down to the baseline. An aircraft on the ground reads
+// "On the ground", drawn at 0, as the Cockpit reads 0 ft.
 const props = defineProps({
   /** The current altitude in metres, or null when unknown. */
   altitudeM: { type: Number, default: null },
+  /** An aircraft that reports being on the ground. */
+  onGround: { type: Boolean, default: false },
   /** Bumped on each card refresh; a reading is taken on every bump. */
   tick: { type: Number, default: 0 },
   /** The caption; 'Altitude' when not given. */
@@ -38,8 +41,9 @@ const readings = ref([]);
 watch(
   () => props.tick,
   () => {
-    if (!Number.isFinite(props.altitudeM)) return;
-    const next = [...readings.value, { at: Date.now(), m: Math.max(0, props.altitudeM) }];
+    const reading = props.onGround ? { m: 0, ground: true } : Number.isFinite(props.altitudeM) ? { m: Math.max(0, props.altitudeM) } : null;
+    if (!reading) return;
+    const next = [...readings.value, { at: Date.now(), ...reading }];
     readings.value = next.length > MAX_READINGS ? next.slice(-MAX_READINGS) : next;
   },
   { immediate: true },
@@ -100,7 +104,7 @@ function buildGraph(list) {
     line,
     area: `${line} L${WIDTH} ${HEIGHT} L0 ${HEIGHT} Z`,
     headY: y(last.m),
-    now: shown(last.m),
+    now: last.ground ? t('On the ground') : shown(last.m),
     top: shown(log ? 10 ** top : top),
     bottom: shown(log ? 10 ** bottom : bottom),
     trend: change > 0 ? 'up' : change < 0 ? 'down' : 'level',

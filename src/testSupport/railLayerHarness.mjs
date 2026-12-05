@@ -68,8 +68,8 @@ const headersOf = (values = {}) => ({
 
 /**
  * The harness. `feeds` scripts each feed's live answer, one call per poll:
- * an array of trains (200), `{positions: 'schedule'}` (a 200 answer with
- * no live positions, which the layer must not draw), `{status, backoff?, retryInSec?}` (a failure as the proxy
+ * an array of trains (200), `{positions, trains?}` (a 200 answer whose
+ * positions all come from `positions`, such as a server's `schedule`), `{status, backoff?, retryInSec?}` (a failure as the proxy
  * answers it), or nothing (502). `schedules` holds the schedule packs the
  * proxy serves for stop labels (404 otherwise).
  * `requested`, `requestedSchedules` and `requestedPaths` list the feed ids
@@ -320,15 +320,15 @@ export function railLayerHarness(
           headers: headersOf(),
           json: async () => ({ fetchedAt: Date.now(), trains: answer }),
         };
-      if (answer?.positions === 'schedule')
+      if (typeof answer?.positions === 'string')
         return {
           ok: true,
           status: 200,
           headers: headersOf({ 'x-gev-cache': 'SCHEDULE' }),
           json: async () => ({
             fetchedAt: Date.now(),
-            positions: 'schedule',
-            trains: [],
+            positions: answer.positions,
+            trains: answer.trains ?? [],
           }),
         };
       const status = answer?.status ?? 502;

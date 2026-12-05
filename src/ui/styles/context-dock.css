@@ -105,8 +105,14 @@ body.context-docked #global-context-panel .global-context-panel-inner {
   font-size: 16px;
 }
 
+/* Hover lifts the icon to white as the Data Layers buttons do; only a
+   pressed button (search open, expanded) is lit. */
 .context-dock-btn:hover,
-.context-dock-btn:focus-visible,
+.context-dock-btn:focus-visible {
+  color: var(--text-primary, #fff);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
 .context-dock-btn[aria-pressed='true'] {
   color: var(--accent);
   border-color: var(--accent-dim);
@@ -232,6 +238,9 @@ body.mobile-shell .context-dock-btn {
     .spot-conditions__loading,
     .spot-conditions__source,
     .view-context__tiles,
+    .view-context__counts-head,
+    .view-context__tile-pages,
+    .view-context__imagery,
     .view-context__label,
     .view-context__hint,
     .view-context__problem,
@@ -353,8 +362,8 @@ body.context-docked
 
 .view-context__tiles--counts .view-context__tile {
   justify-content: flex-start;
-  gap: 0.25rem;
-  padding: 0.5rem 0.6rem;
+  gap: 0.3rem;
+  padding: 0.6rem 0.7rem;
 }
 
 .view-context__tiles--counts .view-context__tile-name {
@@ -366,21 +375,171 @@ body.context-docked
   width: 1rem;
   font-size: 0.95rem;
   text-align: center;
+  color: var(--accent, #4fd1e8);
 }
 
 .view-context__tiles--counts .view-context__tile strong {
-  font-size: 1.05rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
+}
+
+/* An On or Off mark under the name; a tile whose layer is on opens the layer's
+   card below. */
+.view-context__tiles--counts button.view-context__tile {
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.view-context__tiles--counts button.view-context__tile:hover,
+.view-context__tiles--counts button.view-context__tile:focus-visible {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.view-context__tile-on {
+  flex: none;
+  white-space: nowrap;
+  align-self: flex-start;
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.25rem;
+  background: rgba(79, 209, 232, 0.16);
+  color: #4fd1e8;
+  font-size: 0.5rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.view-context__tile-on[data-on='false'] {
+  background: rgba(199, 214, 222, 0.08);
+  color: rgba(199, 214, 222, 0.55);
+}
+
+.view-context__tiles--counts .view-context__tile--blank {
+  visibility: hidden;
+}
+
+/* Page dots under the count tiles: the current page is a pill. */
+.view-context__tile-pages {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.15rem;
+  margin: -0.2rem 0 0.6rem;
+}
+
+/* Keep each dot small inside its own tap target. */
+.view-context__tile-pages > button {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.view-context__tile-page {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.view-context__tile-page::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: rgba(199, 214, 222, 0.28);
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.view-context__tile-page[aria-current='page']::before {
+  width: 1.1rem;
+  background: #4fd1e8;
+}
+
+.view-context__tile-page:focus-visible {
+  outline: 2px solid #4fd1e8;
+  outline-offset: 2px;
+}
+
+.view-context__tiles--counts .view-context__tile--pending strong {
+  color: rgba(199, 214, 222, 0.35);
 }
 
 .view-context__tiles--counts .view-context__tile-age {
   margin-top: auto;
-  color: rgba(199, 214, 222, 0.45);
-  font-size: 0.54rem;
+  color: rgba(199, 214, 222, 0.62);
+  font-size: 0.6rem;
 }
 
+/* ViewContext.vue's TILE_COLUMNS_QUERY must match this query. */
 @media (max-width: 340px) {
   .view-context__tiles--counts {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Small arrows either side of the count tiles' page dots. */
+.view-context__tile-step {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  background: transparent;
+  font-size: 0.95rem;
+  color: rgba(225, 236, 242, 0.75);
+}
+
+.view-context__tile-step:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.view-context__tile-step:disabled {
+  opacity: 0.3;
+}
+
+.view-context__tile-pages .view-context__tile-step .ui-icon {
+  font-size: inherit;
+}
+
+/* The weather card keeps a gap above what follows it (a camera, the layers). */
+.view-context__weather + .view-context__blocks {
+  margin-top: 0.75rem;
+}
+
+/* A layer's reading as a full-width row: its name at the left, the value
+   at the right, its notes and any list of its own under both. */
+.view-context__tiles--rows {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.view-context__tiles--rows .view-context__tile--value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.6rem;
+  row-gap: 0.15rem;
+  align-items: center;
+}
+
+.view-context__tiles--rows .view-context__tile--value > .view-context__tile-name {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.view-context__tiles--rows .view-context__tile--value > .field-pill {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  max-width: 100%;
+}
+
+.view-context__tiles--rows .view-context__tile--value > :not(.view-context__tile-name):not(.field-pill) {
+  grid-column: 1 / -1;
 }
