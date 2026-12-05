@@ -705,6 +705,19 @@ function routePreview(
 const MIN_EYE_M = 60;
 
 /**
+ * The cockpit view's eye height: the reported altitude, else the height the
+ * craft is drawn at, never below the floor.
+ * @param {{altitudeM?: number|null, renderAltitudeM?: number|null}} craft
+ * @returns {number}
+ */
+export function cockpitEyeHeightM(craft) {
+  const eyeM = Number.isFinite(craft?.altitudeM)
+    ? craft.altitudeM
+    : craft?.renderAltitudeM;
+  return Math.max(MIN_EYE_M, Number.isFinite(eyeM) ? eyeM : 0);
+}
+
+/**
  * What the crew sees: the view ahead from the aircraft's own position,
  * height and heading, a little nose down, over Esri World Imagery (the
  * app's keyless basemap) on a plain ellipsoid with the sky's haze. It draws
@@ -734,10 +747,7 @@ function cockpitPreview(
   const place = () => {
     if (!widget || !Number.isFinite(at?.lat) || !Number.isFinite(at?.lon))
       return;
-    const eyeM = Number.isFinite(at.altitudeM)
-      ? at.altitudeM
-      : at.renderAltitudeM;
-    const height = Math.max(MIN_EYE_M, Number.isFinite(eyeM) ? eyeM : 0);
+    const height = cockpitEyeHeightM(at);
     widget.camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(at.lon, at.lat, height),
       orientation: {
