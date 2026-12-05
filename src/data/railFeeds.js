@@ -63,11 +63,16 @@ export const RAIL_MODES = Object.freeze(['rail']);
 
 /**
  * Where a feed's positions come from, which the layer states to the user:
- * `gps` (the train reports where it is) or `event` (the train was last seen
+ * `gps` (the train reports where it is), `event` (the train was last seen
  * at a station or timing point by the signalling system, not tracked between
- * them).
+ * them) or `schedule` (a server placed the train from its timetable; the
+ * built-in proxy serves none).
  */
-export const RAIL_POSITION_SOURCES = Object.freeze(['gps', 'event']);
+export const RAIL_POSITION_SOURCES = Object.freeze([
+  'gps',
+  'event',
+  'schedule',
+]);
 
 /** One classified train: the category the layer filters on and the icon mode. */
 function train(category, mode) {
@@ -1143,7 +1148,7 @@ export function getRegisteredRailFeed(id) {
 /**
  * Where a feed's positions come from (RAIL_POSITION_SOURCES).
  * @param {object} feed
- * @returns {'gps'|'event'}
+ * @returns {'gps'|'event'|'schedule'}
  */
 export function railFeedPositions(feed) {
   return RAIL_POSITION_SOURCES.includes(feed?.positions)

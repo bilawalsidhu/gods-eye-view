@@ -1,7 +1,10 @@
 import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { findCamera, findFrame } from '../../render/rendererOf.js';
-import { isLiveRailPositionSource } from './policy.js';
+import {
+  isDrawnRailPositionSource,
+  isLiveRailPositionSource,
+} from './policy.js';
 import { scheduleRetryDelayMs } from './schedules.js';
 import {
   RAIL_ENABLED_FEEDS,
@@ -70,8 +73,10 @@ export function createViewport({ state, services, parts, source }) {
    * Read the server's feed catalog once per layer instance. It leaves out
    * the feeds whose packs are not built, which are then never polled; until
    * it answers (or with a source that has no catalog), only the feeds that
-   * need no pack are used. A feed it lists without live positions is never
-   * polled: no train is placed from a timetable. A catalog that fails is
+   * need no pack are used. A feed it lists with positions this layer does
+   * not draw (isDrawnRailPositionSource) is never polled: this layer places
+   * no train from a timetable itself, though a server may serve trains it
+   * placed (`schedule`). A catalog that fails is
    * asked for again after scheduleRetryDelayMs (schedules.js) while the
    * layer is on.
    */
@@ -93,14 +98,12 @@ export function createViewport({ state, services, parts, source }) {
             Number.isFinite(feed?.center?.lat) &&
             Number.isFinite(feed?.center?.lon) &&
             Number.isFinite(feed?.loadRadiusKm) &&
-            isLiveRailPositionSource(feed?.positions),
+            isDrawnRailPositionSource(feed?.positions),
         );
         state._catalog = Object.freeze(usable);
         state._catalogFailures = 0;
         state._catalogRequest = null;
-        console.log(
-          `[Data:Rail] Catalog lists ${usable.length} live train feeds`,
-        );
+        console.log(`[Data:Rail] Catalog lists ${usable.length} train feeds`);
         runProximityCheck();
       } catch (error) {
         if (error?.name === 'AbortError' || state._catalogRequest !== request)

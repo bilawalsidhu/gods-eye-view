@@ -19,10 +19,14 @@ import {
   getSpotlightRevision,
   getSpotlightState,
   hasLayerSpotlight,
+  hasReconciledSpotlight,
   isSpotlightActive,
   isSpotlightHidden,
   isSpotlightHighlighted,
   isSpotlightMatch,
+  isSpotlightReconciledHidden,
+  isSpotlightReconciledHighlighted,
+  isSpotlightReconciledMatch,
   layerMatchesSpotlightTarget,
   refreshSpotlightFromAnalystItems,
   resolveAirlineName,
@@ -1166,6 +1170,269 @@ test('vessel detection objects with type="SEA" and shipType="tanker" match tanke
   );
   assert.equal(
     isSpotlightMatch('ais-live-vessels', tankerOutside.sourceId, tankerOutside),
+    false,
+  );
+});
+
+test('reconciled spotlight parity holds across all 6 layers x 3 modes even on slimmed detectable records', () => {
+  const layerFixtures = [
+    {
+      layerId: 'flights',
+      spec: { layers: ['flights'], operator: 'Delta', label: 'Delta' },
+      matchId: 'a10001',
+      missId: 'a10002',
+      matchFull: { callsign: 'DAL101', lat: 33.6, lon: -84.4 },
+      missFull: { callsign: 'UAL202', lat: 33.6, lon: -84.4 },
+      slimStub: { id: 'STUB' },
+    },
+    {
+      layerId: 'military',
+      spec: {
+        layers: ['military'],
+        aircraftClass: 'helicopter',
+        label: 'Military helis',
+      },
+      matchId: 'ae0001',
+      missId: 'ae0002',
+      matchFull: { military: true, aircraftClass: 'helicopter', typeCode: 'H60' },
+      missFull: { military: true, aircraftClass: 'fighter', typeCode: 'F16' },
+      slimStub: { id: 'STUB' },
+    },
+    {
+      layerId: 'ais-live-vessels',
+      spec: {
+        layers: ['ais-live-vessels'],
+        vesselCategory: 'tanker',
+        label: 'Tankers',
+      },
+      matchId: 'vessel-1',
+      matchAlias: '477111222',
+      missId: 'vessel-2',
+      missAlias: '351333444',
+      matchFull: { shipType: 'tanker', mmsi: '477111222' },
+      missFull: { shipType: 'cargo', mmsi: '351333444' },
+      slimStub: { type: 'SEA' },
+    },
+    {
+      layerId: 'satellites',
+      spec: {
+        layers: ['satellites'],
+        query: 'Starlink',
+        label: 'Starlink',
+      },
+      matchId: '44713',
+      missId: '25544',
+      matchFull: { name: 'STARLINK-1007', noradId: 44713 },
+      missFull: { name: 'ISS (ZARYA)', noradId: 25544 },
+      slimStub: { type: 'SAT' },
+    },
+    {
+      layerId: 'earthquakes',
+      spec: { layers: ['earthquakes'], minMagnitude: 5, label: 'M5+' },
+      matchId: 'us7001',
+      missId: 'us7002',
+      matchFull: { mag: 6.1, lat: 35, lon: 140 },
+      missFull: { mag: 3.2, lat: 35, lon: 140 },
+      slimStub: { type: 'EQ' },
+    },
+    {
+      layerId: 'local-firms',
+      spec: { layers: ['local-firms'], minFrpMw: 20, label: 'Fires >=20 MW' },
+      matchId: 'FIRE-00001',
+      matchAlias: '34.1000:-118.2000:1700000000000',
+      missId: 'FIRE-00002',
+      missAlias: '34.2000:-118.3000:1700000000000',
+      matchFull: { frp: 45, lat: 34.1, lon: -118.2 },
+      missFull: { frp: 5, lat: 34.2, lon: -118.3 },
+      slimStub: { type: 'FIRE' },
+    },
+  ];
+
+  for (const mode of ['spotlight', 'isolate', 'exclude']) {
+    for (const fx of layerFixtures) {
+      applySpotlight({ ...fx.spec, mode });
+      beginSpotlightReconcile(fx.layerId);
+      assert.equal(
+        spotlightVisit(fx.layerId, fx.matchId, fx.matchFull, fx.matchAlias ?? null),
+        true,
+        `${fx.layerId}/${mode} match full`,
+      );
+      assert.equal(
+        spotlightVisit(fx.layerId, fx.missId, fx.missFull, fx.missAlias ?? null),
+        false,
+        `${fx.layerId}/${mode} miss full`,
+      );
+      endSpotlightReconcile(fx.layerId);
+
+      // Alias keys must never double-count the layer's live match count.
+      assert.equal(
+        getSpotlightLiveCount(),
+        1,
+        `${fx.layerId}/${mode} live count stays deduplicated on primary ID`,
+      );
+
+      // Reconciled readers must agree with full-record evaluation on BOTH primary
+      // and alias IDs, even when given a slim stub missing every predicate field.
+      for (const lookupId of [fx.matchId, ...(fx.matchAlias ? [fx.matchAlias] : [])]) {
+        assert.equal(
+          isSpotlightReconciledMatch(fx.layerId, lookupId, fx.slimStub),
+          mode !== 'exclude',
+          `${fx.layerId}/${mode} match parity (${lookupId})`,
+        );
+        assert.equal(
+          isSpotlightReconciledHighlighted(fx.layerId, lookupId, fx.slimStub),
+          mode === 'spotlight',
+          `${fx.layerId}/${mode} highlight parity (${lookupId})`,
+        );
+        assert.equal(
+          isSpotlightReconciledHidden(fx.layerId, lookupId, fx.slimStub),
+          mode === 'exclude',
+          `${fx.layerId}/${mode} hide parity (${lookupId})`,
+        );
+      }
+
+      for (const lookupId of [fx.missId, ...(fx.missAlias ? [fx.missAlias] : [])]) {
+        assert.equal(
+          isSpotlightReconciledMatch(fx.layerId, lookupId, fx.slimStub),
+          false,
+          `${fx.layerId}/${mode} miss parity (${lookupId})`,
+        );
+        assert.equal(
+          isSpotlightReconciledHighlighted(fx.layerId, lookupId, fx.slimStub),
+          false,
+          `${fx.layerId}/${mode} miss highlight parity (${lookupId})`,
+        );
+        assert.equal(
+          isSpotlightReconciledHidden(fx.layerId, lookupId, fx.slimStub),
+          mode === 'isolate',
+          `${fx.layerId}/${mode} miss hide parity (${lookupId})`,
+        );
+      }
+    }
+  }
+});
+
+test('reconciled spotlight updates moving contacts, falls back for unvisited contacts, and clears cleanly', () => {
+  applySpotlight({
+    mode: 'spotlight',
+    layers: ['flights'],
+    region: { bbox: [-100, 30, -90, 36] },
+    label: 'Texas flights',
+  });
+
+  // Pass 1: flight starts outside bbox.
+  beginSpotlightReconcile('flights');
+  assert.equal(
+    spotlightVisit('flights', 'fl-1', { lat: 40, lon: -95 }),
+    false,
+  );
+  endSpotlightReconcile('flights');
+  assert.equal(
+    isSpotlightReconciledMatch('flights', 'fl-1', { lat: 33, lon: -95 }),
+    false,
+    'reconciled visited ID trusts committed pass until next reconcile',
+  );
+
+  // Unvisited brand-new flight arriving between reconciles falls back to live predicate.
+  assert.equal(
+    isSpotlightReconciledMatch('flights', 'fl-new', { lat: 33, lon: -95 }),
+    true,
+    'unvisited contact falls back to live predicate without cold-start blink',
+  );
+
+  // Pass 2: fl-1 flies into bbox — spotlightVisit ALWAYS evaluates fresh full record.
+  beginSpotlightReconcile('flights');
+  assert.equal(
+    spotlightVisit('flights', 'fl-1', { lat: 33, lon: -95 }),
+    true,
+  );
+  endSpotlightReconcile('flights');
+  assert.equal(
+    isSpotlightReconciledMatch('flights', 'fl-1', { id: 'STUB' }),
+    true,
+    'updated reconcile pass immediately promotes moving contact',
+  );
+
+  // Disabling the layer invalidates committed buffers immediately.
+  assert.equal(hasReconciledSpotlight('flights'), true);
+  clearSpotlightLayerCount('flights');
+  assert.equal(hasReconciledSpotlight('flights'), false);
+  assert.equal(
+    isSpotlightReconciledMatch('flights', 'fl-1', { id: 'STUB' }),
+    false,
+    'clearSpotlightLayerCount invalidates stale reconciled IDs',
+  );
+});
+
+test('reconciled spotlight handles ID-only alias matches, spatial satellites, empty passes, and cross-alias layer names', () => {
+  // 1. ID-only matchIdsByLayer with only the FIRMS detection key survives reconcile.
+  const detKey = '34.1000:-118.2000:1700000000000';
+  setSpotlight({
+    mode: 'spotlight',
+    layers: ['local-firms'],
+    matchIdsByLayer: { 'local-firms': [detKey] },
+    label: 'Selected fire',
+  });
+  beginSpotlightReconcile('local-firms');
+  assert.equal(
+    spotlightVisit('local-firms', 'FIRE-00001', { frp: 40 }, detKey),
+    true,
+    'ID-only spotlightVisit checks aliasId when primary ID misses',
+  );
+  endSpotlightReconcile('local-firms');
+  assert.equal(getSpotlightLiveCount(), 1, 'alias match counts primary once');
+  assert.equal(
+    isSpotlightReconciledMatch('firms', detKey, { type: 'FIRE' }),
+    true,
+    'cross-alias layer lookup ("firms" vs "local-firms") finds reconciled match',
+  );
+
+  // 2. Spatial satellite spotlight stays live-evaluated so catalog records without
+  // propagated lat/lon never override in-region propagated coordinates in detection.
+  applySpotlight({
+    mode: 'spotlight',
+    layers: ['satellites'],
+    query: 'Starlink',
+    region: { bbox: [-105, 35, -95, 45] },
+    label: 'Starlink over US',
+  });
+  beginSpotlightReconcile('satellites');
+  // Catalog record has no lat/lon -> spotlightVisit misses on region.
+  assert.equal(
+    spotlightVisit('satellites', '44713', { name: 'STARLINK-1007' }),
+    false,
+  );
+  endSpotlightReconcile('satellites');
+  assert.equal(
+    isSpotlightReconciledMatch('satellites', '44713', {
+      name: 'STARLINK-1007',
+      lat: 40,
+      lon: -100,
+    }),
+    true,
+    'spatial satellite spotlight evaluates live propagated coordinates',
+  );
+
+  // 3. Empty reconcile pass clears stale committed count and membership.
+  applySpotlight({
+    mode: 'spotlight',
+    layers: ['ais-live-vessels'],
+    vesselCategory: 'tanker',
+    label: 'Tankers',
+  });
+  beginSpotlightReconcile('ais-live-vessels');
+  spotlightVisit('ais-live-vessels', 'v1', { shipType: 'tanker' }, '477111222');
+  endSpotlightReconcile('ais-live-vessels');
+  assert.equal(getSpotlightLiveCount(), 1);
+  assert.equal(
+    isSpotlightReconciledMatch('vessels', '477111222', { type: 'SEA' }),
+    true,
+  );
+  beginSpotlightReconcile('ais-live-vessels');
+  endSpotlightReconcile('ais-live-vessels');
+  assert.equal(getSpotlightLiveCount(), 0);
+  assert.equal(
+    isSpotlightReconciledMatch('vessels', '477111222', { type: 'SEA' }),
     false,
   );
 });

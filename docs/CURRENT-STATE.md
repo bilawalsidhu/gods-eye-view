@@ -6868,7 +6868,7 @@ by `scripts/qa-emergency-squawk.mjs`. Both accept `--timeout-ms` for slow boot.
 
 Fire Perimeters uses capped, timed server reads with stale-on-error caching and a per-client limit. A stale snapshot is served for at most 24 hours; the layer row then reads STALE, dated by that snapshot's fetch, and `get_fire_perimeters` returns `stale` and `retrieved_at` with "(data may be stale)" in its summary. Link checks cancel on disable or selection change.
 
-Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Each fire draws as one orange fill and its outer edge as a light amber line over a dark halo, so the map shows no age. Where a piece's line runs along another piece's ring of the fire (growth cut from the area around an older piece), that part runs inside the fire and is left out, so no lines run between growth bands (`src/layers/perimeters/edges.js`). From 80 km out each fire also has a flame marker at its card anchor, sized by its acres and drawn under aircraft, and from 80 to 1,200 km a "name · acres" label, at most 64 at once, the largest fires in view. A click on a marker or label selects the fire as a click on its area does. When every piece has its own `id`, each read compares the pieces by id and writes only the fills added or removed and the edges of their fires; `src/layers/perimeters/drawing.js` says how fills are kept in sets and edges in groups of fires. A revised fire's new piece can return to the set its old piece left, so that set swaps the old fill for the new in one rebuild. On renderers with `setDrawn`, including Cesium, the layer prefers the old set when it has room or holds nothing else. When a fire moves to a different set or splits across sets, each set it leaves keeps its old fill until every set receiving new pieces says `drawn`. Old and new fills can overlap for one rebuild. A fire moving between edge groups keeps its old edge and halo in the same way. Without `setDrawn`, the old fill and edge go at once. Halos draw over fills and edges over halos by `drawOrder`. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole into one set of each kind. It is redrawn when `revision` or the fires it draws change, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices, each growth ring cut from the last) on Cesium. The legend is one row, "Burned area", with the number of fires, and shows the source's `note`. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown.
+Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Each fire draws as one translucent ember fill and its outer edge as a crisp ember-orange line over a soft deep-crimson halo, so the map shows no age. Where a piece's line runs along another piece's ring of the fire (growth cut from the area around an older piece), that part runs inside the fire and is left out, so no lines run between growth bands (`src/layers/perimeters/edges.js`). From far out each fire also has a compact FIRMS-style radial ember glow at its card anchor (1 shared GPU icon slot, no hard rings or heavy dark outlines), sized gently by its acres (`12–26 px`), shrinking to `0.58×` at orbital distances (`PERIMETER_MARKER_SCALE_BY_DISTANCE`), drawn under aircraft, and dissolving smoothly over `3 × handoffM` into its 1:1 mapped boundary as the camera descends (`perimeterMarkerHandoffM`, 40 km floor up to 1,500 km for mega-fires with drawn geometry; fires without geometry hold the 40 km floor); from 80 to 1,200 km each fire also carries a "name · acres" label, at most 64 at once, the largest fires in view. A click on a marker or label selects the fire as a click on its area does. When every piece has its own `id`, each read compares the pieces by id and writes only the fills added or removed and the edges of their fires; `src/layers/perimeters/drawing.js` says how fills are kept in sets and edges in groups of fires. A revised fire's new piece can return to the set its old piece left, so that set swaps the old fill for the new in one rebuild. On renderers with `setDrawn`, including Cesium, the layer prefers the old set when it has room or holds nothing else. When a fire moves to a different set or splits across sets, each set it leaves keeps its old fill until every set receiving new pieces says `drawn`. Old and new fills can overlap for one rebuild. A fire moving between edge groups keeps its old edge and halo in the same way. Without `setDrawn`, the old fill and edge go at once. Halos draw over fills and edges over halos by `drawOrder`. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole into one set of each kind. It is redrawn when `revision` or the fires it draws change, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices, each growth ring cut from the last) on Cesium. The legend is one row, "Burned area", with the number of fires, and shows the source's `note`. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown.
 
 Analyst queries over a fixed scope (a region, a resolved or drawn area, an annotation, a radius around a given place) place a fire at its `analystPoint` when the snapshot gives a valid one (`getAnalystQueryRecords` passes it as `areaLat`/`areaLon`), else at its card anchor; distance sorting around a given place measures to the same point, and a follow-up applies the same rule to the remembered fires. In view and around the pointer (a radius the pointer resolves, marked `fromPointer`), the listed position, the card, Context, Nearby, search and `get_entity_context` use the anchor, where the fire is drawn. With `source.analystFields`, `analyst_query` refuses any other manifest field (`FIELD_UNAVAILABLE`) instead of answering zero. The derived field `ageHours` needs `discoveredTime`. Without a field list, every manifest field counts as carried (WFIGS).
 
@@ -7468,7 +7468,17 @@ Transit is off by default, and share links use token `j`. The movement panel ord
 places Transit directly after Street Traffic and before Rail. Cameras and
 utilities retain their own groups. The layer polls
 registered feeds near the camera every 15 seconds, below a 3,000 km altitude
-gate. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
+gate. The first time the gate opens it reads the server's catalog
+(`/api/transit/feeds`) once per layer instance; a server may list feeds this
+build does not register, and each one the catalog describes in full (id,
+name, region, centre, load radius, licence, licence link and attribution;
+`transitFeedFromCatalog`, `transitFeedsWithCatalog`) is polled and credited as
+a registered one is, its vehicles' mode taken from their route type, else the
+catalog's `defaultMode`. A catalog adds at most 500 feeds
+(`CATALOG_MAX_ADDED_FEEDS`), in its own order. A catalog entry never changes a registered feed, and
+the bundled proxy's catalog lists exactly the registered feeds. Until the
+catalog answers, or while it fails (asked again after 30 s, doubling to 10
+minutes, never sooner for a camera move), the registered feeds are polled. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
 Helsinki, the Netherlands, Norway, South East Queensland, Cairns, Rio de Janeiro
 (municipal buses and the Mobi-Rio BRT, two feeds), Szczecin, the Lisbon Metropolitan Area and the city of Lisbon, Prague and Central Bohemia, Warsaw, Kraków (buses and trams, two feeds), Poznań, Gdańsk, Rzeszów, Vilnius, Bucharest, Cluj-Napoca, Iași, Rome, Turin, Venice (buses and waterbuses, two feeds), Bordeaux, Montpellier, Rouen, Toulon, Le Havre, Tours, Málaga, Sendai, Johor Bahru, Kota Bharu, Adelaide, Atlanta, Denver, Edmonton, Halifax, Victoria,
 Philadelphia, Seattle, Cincinnati, Charlotte, Toyama (the Manyōsen and the
@@ -7502,6 +7512,16 @@ two streetcar lines), SEPTA's trolleys and its Norristown High Speed Line
 (metro), and Denver's light rail and commuter rail. ION, the Manyōsen and the
 Toyama city tram are tram-only feeds. These feeds bring positions only: no
 route lines, stops or delays.
+
+**Timetable positions.** A vehicle record may name where its position came
+from (`positionSource`, `TRANSIT_POSITION_SOURCES` in `sources/transit`):
+`gps`, reported (meant when a record names none), or `schedule`, placed from
+its timetable by a server that serves such vehicles. The bundled proxy
+serves reported positions only. A vehicle placed from its timetable is drawn
+at 0.6 of its colour's opacity inside a hollow ring, as its glyph (never a
+view sheet, true size or 3D model), and its card reads "Timetable position"
+where the report age goes. A record naming any other source is not drawn.
+Rail draws a train a server placed the same way.
 Le Havre's funicular is a correction, not read from routes.txt: its
 route hint and its correction both say funicular. Vilnius publishes no route ids in its positions, so
 its trolleybuses read as buses. TransLink labels drop the GTFS version and
@@ -7810,11 +7830,18 @@ was built. Rail sits in the Movement panel directly after Transit and before
 Bike Share. The layer lives in `src/layers/rail/` and is built by
 `src/app/layers/rail.js`; feeds are registered in `src/data/railFeeds.js`.
 
-Every train shown is live: it is where its operator last reported it, by GPS
-or, for Irish Rail, by the station or timing point the signalling last
-reported. No train is placed or moved from a timetable, and a feed whose live
-positions fail shows as unavailable while its trains age out as any quiet
-train does. Below a 3,000 km altitude gate (with 150 km hysteresis), the layer
+Every train the bundled proxy serves is live: it is where its operator last
+reported it, by GPS or, for Irish Rail, by the station or timing point the
+signalling last reported. The layer places or moves no train from a
+timetable, and a feed whose live positions fail shows as unavailable while its
+trains age out as any quiet train does. A server may serve trains it placed
+from their timetable (`schedule`, `RAIL_POSITION_SOURCES`). A train's source
+is its record's `positionSource`, else its answer's `positions`, else its
+feed's `positions`, settled once as it arrives: trains placed from their
+timetable are drawn as their category's
+badge hollowed to a ring at 0.6 opacity (never a view sheet, true size or 3D
+model), lose to any live copy of the same train, and their card reads
+"Timetable position" where the report age goes. Below a 3,000 km altitude gate (with 150 km hysteresis), the layer
 polls every 15 seconds each listed feed whose coverage circle contains the
 centre of the view; a feed already polled stays active 40 km past its edge. A
 feed's trip updates are polled every 30 seconds while one of its trains is
@@ -7837,7 +7864,8 @@ a host that has built nothing shows 17 feeds, in 13 regions, and the other two
 appear as their packs are built. The browser reads the catalog once per layer
 instance; until it answers, or while it fails (asked again after 30 s,
 doubling to 10 minutes), only the feeds that need no pack are polled. A feed
-the catalog lists without live positions is never polled.
+the catalog lists with positions of a source the layer does not draw
+(anything but `gps`, `event` or a server's `schedule`) is never polled.
 
 Three enabled feeds publish no licence for their train positions and are
 used on the basis their entries record, which is never a licence and never
@@ -7955,7 +7983,8 @@ read too, and numbers that differ are different trains. A short line name
 (S1, RB 1, U6) names a line many trains run: copies on different lines are
 different trains, and copies on one line match only in the same category
 within 15 km, the nearest pairs first. The copy drawn is scored by its
-position source (live GPS, then station reports), then by its line (bound to
+position source (live GPS, then station reports, then a server's timetable
+placement), then by its line (bound to
 its operator's shape in a built pack, then without one). A drawn copy stays
 until another scores strictly higher, and the comparison runs once per poll,
 never per frame.
