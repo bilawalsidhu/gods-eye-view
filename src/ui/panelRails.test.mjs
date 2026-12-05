@@ -90,11 +90,22 @@ function element(
       right: left + width,
       bottom: top + height,
     },
+    // As in the DOM, add() and remove() rewrite the class attribute (a
+    // mutation record) every time; toggle() with a force only on a change.
+    classWrites: 0,
     classList: {
       contains: (name) => classes.has(name),
-      add: (...names) => names.forEach((name) => classes.add(name)),
-      remove: (...names) => names.forEach((name) => classes.delete(name)),
+      add: (...names) => {
+        node.classWrites += 1;
+        names.forEach((name) => classes.add(name));
+      },
+      remove: (...names) => {
+        node.classWrites += 1;
+        names.forEach((name) => classes.delete(name));
+      },
       toggle(name, value) {
+        if (Boolean(value) === classes.has(name)) return;
+        node.classWrites += 1;
         if (value) classes.add(name);
         else classes.delete(name);
       },
@@ -352,6 +363,19 @@ for (const side of ['left', 'right']) {
       '',
     );
     assert.equal(f.first.getAttribute('aria-hidden'), undefined);
+  });
+  test(`${side} phone layout writes no class on a pass that changes nothing`, () => {
+    // The stack's MutationObserver lays the rail out again on any class
+    // write in it, so a rewrite of an unchanged class would lay it out on
+    // every frame.
+    const f = fixture(side, { mobile: true });
+    f.expand(f.first, 250);
+    f.run();
+    const writes = () =>
+      [f.stack, f.first, f.second].reduce((sum, n) => sum + n.classWrites, 0);
+    const before = writes();
+    f.run();
+    assert.equal(writes(), before);
   });
   test(`${side} constrained layout keeps the preferred panel without another pass`, () => {
     const f = fixture(side);

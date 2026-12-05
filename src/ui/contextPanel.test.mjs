@@ -4011,6 +4011,51 @@ test('Context shows only the Radio source chosen on its row: the stations, or th
   assert.equal($('.local-receiver'), null);
 });
 
+// On a phone the corner sits above the voice bar. The World Timeline lifts
+// the bar without resizing it; the class it puts on <html> says so.
+test('on a phone the corner follows the voice bar when the World Timeline lifts it', async (t) => {
+  const { $ } = await radioOnWithList(t);
+  const corner = $('.context-corner');
+  assert.ok(
+    corner.querySelector('.radio-mini'),
+    'something stands in the corner',
+  );
+  const bar = document.createElement('div');
+  bar.id = 'command-dock';
+  let barTop = 698;
+  bar.getBoundingClientRect = () => ({
+    top: barTop,
+    bottom: barTop + 56,
+    height: 56,
+    left: 0,
+    right: 390,
+    width: 390,
+  });
+  document.body.append(bar);
+  document.body.classList.add('mobile-shell');
+  t.after(() => {
+    bar.remove();
+    document.body.classList.remove('mobile-shell');
+    document.documentElement.classList.remove('has-world-timeline');
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  globalThis.dispatchEvent(new Event('resize'));
+  await settle();
+  const bottom = (top) => `${Math.round(globalThis.innerHeight - top + 8)}px`;
+  assert.equal(
+    corner.style.getPropertyValue('--phone-dock-bottom'),
+    bottom(698),
+  );
+  barTop = 618;
+  document.documentElement.classList.add('has-world-timeline');
+  await settle();
+  await settle();
+  assert.equal(
+    corner.style.getPropertyValue('--phone-dock-bottom'),
+    bottom(618),
+  );
+});
+
 // Under an open Context the dock and the mini player stand at the foot of
 // the column, wherever the panel above them ends, and the panel gives up
 // their height: neither measures the other, so a dock arriving lays the
