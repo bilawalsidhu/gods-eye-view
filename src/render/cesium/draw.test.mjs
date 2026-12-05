@@ -2669,6 +2669,8 @@ test('points show only within their display range', () => {
 test('the fire perimeters layer draws holed ground fills and draped edges over halos on a viewer of its own', async () => {
   const { createFirePerimetersLayer } =
     await import('../../layers/perimeters/index.js');
+  const { PERIMETER_EDGE, PERIMETER_HALO } =
+    await import('../../layers/perimeters/drawing.js');
   const scene = fakeScene();
   const viewer = { scene };
   const outer = [
@@ -2720,10 +2722,17 @@ test('the fire perimeters layer draws holed ground fills and draped edges over h
   const [halo, line] = of(Cesium.GroundPolylinePrimitive);
   assert.equal(line.classificationType, Cesium.ClassificationType.BOTH);
   assert.equal(line.geometryInstances.length, 2, 'the hole is outlined too');
-  assert.equal(line.geometryInstances[0].geometry.width, 3);
+  assert.equal(
+    line.geometryInstances[0].geometry.width,
+    PERIMETER_EDGE.widthPx,
+  );
   assert.equal(line.geometryInstances[0].id.id, 'fire-perimeter:a:line:0');
   assert.equal(halo.geometryInstances[0].id.id, 'fire-perimeter:a:halo:0');
-  assert.ok(halo.geometryInstances[0].geometry.width > 3);
+  assert.equal(
+    halo.geometryInstances[0].geometry.width,
+    PERIMETER_HALO.widthPx,
+  );
+  assert.ok(halo.geometryInstances[0].geometry.width > PERIMETER_EDGE.widthPx);
   layer.destroy();
   assert.equal(scene.added.length, 0);
 });
