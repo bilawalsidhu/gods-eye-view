@@ -198,18 +198,58 @@ test('a caller cancelled while the probe is pending stops waiting at once', asyn
 test('a failed terrain request carries the real heights the server had', async () => {
   const partial = [{ ellipsoid: 412.5 }, null];
   const services = createApplicationRequestServices({
-    fetchImpl: async () => Response.json({ error: 'x', partial }, { status: 502 }),
+    fetchImpl: async () =>
+      Response.json(
+        { error: 'x', partial },
+        {
+          status: 502,
+          headers: { 'Retry-After': '5' },
+        },
+      ),
   });
-  const points = [{ lat: 30, lon: -97 }, { lat: 31, lon: -97 }];
+  const points = [
+    { lat: 30, lon: -97 },
+    { lat: 31, lon: -97 },
+  ];
+
   await assert.rejects(services.terrain.getHeights(points), (error) => {
     assert.match(error.message, /Terrain heights unavailable \(502\)/);
+    assert.equal(error.status, 502);
+    assert.equal(error.retryAfterMs, 5000);
     assert.deepEqual(error.partial, partial);
     return true;
   });
-  await assert.rejects(services.terrain.getHeights(points.slice(0, 1)), (error) => {
-    assert.equal(error.partial, undefined, 'a list of the wrong length is not attached');
-    return true;
+
+  await assert.rejects(
+    services.terrain.getHeights(points.slice(0, 1)),
+    (error) => {
+      assert.equal(
+        error.partial,
+        undefined,
+        'a list of the wrong length is not attached',
+      );
+      return true;
+    },
+  );
+});
+
+test('terrain 429 preserves status and Retry-After for cooldown handling', async () => {
+  const services = createApplicationRequestServices({
+    fetchImpl: async () =>
+      new Response('rate limited', {
+        status: 429,
+        headers: { 'Retry-After': '5' },
+      }),
   });
+
+  await assert.rejects(
+    services.terrain.getHeights([{ lat: 30, lon: -97 }]),
+    (error) => {
+      assert.equal(error.status, 429);
+      assert.equal(error.retryAfterMs, 5000);
+      return true;
+    },
+  );
 });
 
 test('the summary capability probe is asked once and unknown when unanswered', async () => {
