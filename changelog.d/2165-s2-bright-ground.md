@@ -6,4 +6,4 @@
   before, and highlights roll off towards white instead of clipping. Other
   days are drawn as before; checking a day costs one small preview image per
   scene. A bright day downloads about 2.5 to 3 times the bytes. Export uses
-  the same rendering (Denis Groshev, @ZloyS).
+  the same rendering (Denis Groshev, @ZloyS, #2165).
