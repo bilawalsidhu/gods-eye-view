@@ -74,21 +74,24 @@ export const PRODUCTS = Object.freeze({
           'assets.visual.proj:epsg',
           'assets.visual.proj:code',
           'assets.thumbnail.href',
+          // The reflectance bands, read instead of the TCI where it clips
+          // (see tone.js).
+          'properties.earthsearch:boa_offset_applied',
+          'assets.red.href',
+          'assets.green.href',
+          'assets.blue.href',
         ]),
         exclude: Object.freeze([
           'links',
           ...[
             'aot',
-            'blue',
             'cloud',
             'coastal',
             'granule_metadata',
-            'green',
             'nir',
             'nir08',
             'nir09',
             'product_metadata',
-            'red',
             'rededge1',
             'rededge2',
             'rededge3',
