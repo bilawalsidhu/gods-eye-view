@@ -37,7 +37,7 @@ const near = (id, extra) =>
 test('a train with a course draws one car’s view along it, in its category colour, not its badge', async (t) => {
   const app = await trains(t, new Set(['viewSheets']), [
     near('T1', { bearing: 120, category: 'regional', mode: 'rail' }),
-    near('M1', { bearing: 30, category: 'transit', mode: 'metro' }),
+    near('I1', { bearing: 30, category: 'international', mode: 'rail' }),
     near('S1', { bearing: null }),
   ]);
   assert.deepEqual(
@@ -60,7 +60,7 @@ test('a train with a course draws one car’s view along it, in its category col
     regional.color.map((c) => Math.round(c * 255)),
     [0x7b, 0xe4, 0x95, 255],
   );
-  assert.equal(item(app, 'M1').image.first, TRANSIT_VIEWS.subjects.metro);
+  assert.equal(item(app, 'I1').image.first, TRANSIT_VIEWS.subjects.high_speed);
   // No course: a view has a front, so the round badge stays.
   const still = item(app, 'S1');
   assert.equal(still.image.views, undefined);
@@ -85,4 +85,31 @@ test('without view sheets a train keeps its badge', async (t) => {
   assert.equal(item(app, 'T1').image.views, undefined);
   assert.equal(item(app, 'T1').trueSizeM, undefined);
   assert.deepEqual(item(app, 'T1').scaleByDistance, RAIL_SCALE_BY_DISTANCE);
+});
+
+test('a train without a category draws as its mode’s train, not a bus, and stays counted', async (t) => {
+  const app = await trains(t, new Set(['viewSheets']), [
+    near('T1', { bearing: 120, category: null, mode: null }),
+    near('M1', { bearing: 30, category: null, mode: 'metro' }),
+    near('X1', { bearing: 60, category: 'suburban', mode: 'tram' }),
+  ]);
+  assert.equal(
+    item(app, 'T1').image.first,
+    TRANSIT_VIEWS.subjects.commuter_emu,
+  );
+  assert.equal(item(app, 'M1').image.first, TRANSIT_VIEWS.subjects.metro);
+  assert.equal(item(app, 'X1').image.first, TRANSIT_VIEWS.subjects.tram);
+  // In the local colour (#F2D04B), counted, and no category chip hides it.
+  assert.deepEqual(
+    item(app, 'T1').color.map((c) => Math.round(c * 255)),
+    [0xf2, 0xd0, 0x4b, 255],
+  );
+  assert.equal(app.layer.getStats().count, 3);
+  app.layer.setParams({
+    local: false,
+    regional: false,
+    national: false,
+    international: false,
+  });
+  assert.equal(app.layer.getStats().count, 3);
 });

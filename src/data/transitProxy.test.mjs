@@ -135,6 +135,11 @@ function encodeFeed({
     const feedEntity = new PbfWriter();
     feedEntity.writeStringField(1, entity.id);
     const vehicle = new PbfWriter();
+    if (entity.route) {
+      const trip = new PbfWriter();
+      trip.writeStringField(5, entity.route);
+      vehicle.writeBytesField(1, trip.finish());
+    }
     const position = new PbfWriter();
     position.writeFloatField(1, entity.lat);
     position.writeFloatField(2, entity.lon);
@@ -417,4 +422,48 @@ test('a feed refreshMs stretches its fresh window, never shortens it', () => {
   const entry = { at: now - 20_000 };
   assert.equal(transitCacheState(entry, now), 'stale');
   assert.equal(transitCacheState(entry, now, transitFeedTtlMs(johor)), 'fresh');
+});
+
+test('a filtered feed keeps only the vehicles its entry accepts, before the snapshot leaves the server', () => {
+  const at = { lat: 39.95, lon: -75.16, timestamp: 1_700_000_000 };
+  const ids = (snapshot) => snapshot.vehicles.map((v) => v.id);
+  // SEPTA's bus feed is registered for its trolleys and the Norristown line:
+  // buses, and the bus that replaces the M1, are dropped.
+  const septa = buildTransitSnapshot(
+    getTransitFeed('septa-philadelphia'),
+    encodeFeed({
+      entities: [
+        { id: 't1', route: 'T1', ...at },
+        { id: 'm1', route: 'M1', ...at },
+        { id: 'm1bus', route: 'M1_BUS', ...at },
+        { id: 'bus', route: '47', ...at },
+        { id: 'none', ...at },
+      ],
+    }),
+    1_700_000_000_000,
+  );
+  assert.deepEqual(ids(septa), ['t1', 'm1']);
+  assert.equal(septa.count, 2);
+  assert.equal(septa.entityCount, 5);
+  // The MBTA's Commuter Rail is the Rail layer's: dropped here, the rest kept.
+  const mbta = buildTransitSnapshot(
+    getTransitFeed('mbta'),
+    encodeFeed({
+      entities: [
+        { id: 'cr', route: 'CR-Lowell', ...at },
+        { id: 'red', route: 'Red', ...at },
+        { id: 'green', route: 'Green-D', ...at },
+        { id: 'bus', route: '39', ...at },
+      ],
+    }),
+    1_700_000_000_000,
+  );
+  assert.deepEqual(ids(mbta), ['red', 'green', 'bus']);
+  // A feed with no filter keeps everything.
+  const plain = buildTransitSnapshot(
+    getTransitFeed('ztm-poznan'),
+    encodeFeed({ entities: [{ id: 'a', route: '1', ...at }] }),
+    1_700_000_000_000,
+  );
+  assert.equal(plain.count, 1);
 });

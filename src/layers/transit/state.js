@@ -1,6 +1,7 @@
 import { createHistoryBudget } from '../../data/contactPlayback.js';
 import { Vec3 } from '../../geo/vector.js';
 import { worldTimeFor } from '../../time/worldClock.js';
+import { DEFAULT_TRANSIT_CATEGORIES } from './categories.js';
 
 /**
  * One Transit layer's mutable scene state. Every field lives on the instance,
@@ -91,6 +92,8 @@ export function createState({ services }) {
   state._inFlight = new Map();
   /** @type {Map<string, object>} vehicle key → runtime entry */
   state._vehicles = new Map();
+  /** Each category shown or hidden by the row's toggles (controls.js). */
+  state._categories = { ...DEFAULT_TRANSIT_CATEGORIES };
 
   /** Timer for the floor re-read cycle, and how many it has spent. */
   state._floorTimer = null;

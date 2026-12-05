@@ -1746,7 +1746,8 @@ function modelSubject(layerId, kind, record) {
     return {
       fleet: 'transit',
       railCategory: text(record.category) || null,
-      railMode: text(record.mode) || null,
+      // A train naming no mode is still a train (resolveTransit).
+      railMode: text(record.mode) || 'rail',
     };
   return null;
 }

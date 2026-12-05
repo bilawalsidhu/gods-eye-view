@@ -49,6 +49,7 @@ import {
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
 import { CAMERA_PERCENTAGE_CHANGED } from '../../data/transitPolicy.js';
+import { transitCategoryOfMode } from './categories.js';
 import {
   registerTransitViews,
   setTransitModelHandoff,
@@ -671,6 +672,38 @@ export function createRendering({ state, services, parts }) {
     return state._visible.has(entry) || entry.key === state._cockpitSubjectKey;
   }
 
+  /**
+   * Whether the row's toggles let a vehicle be drawn: its category is shown,
+   * or it is the selected vehicle or the one a first-person view holds,
+   * which stay drawn, selected and counted while their category is hidden
+   * and hide with it once let go (controls.js).
+   * @param {object} entry
+   * @returns {boolean}
+   */
+  function categoryShown(entry) {
+    if (state._categories?.[transitCategoryOfMode(entry.mode)] !== false)
+      return true;
+    return (
+      entry.key === state._selectedKey || entry.key === state._cockpitSubjectKey
+    );
+  }
+
+  /**
+   * Draw the fleet again after the category toggles changed: one sweep now,
+   * not the next throttled one. A hidden vehicle leaves the visible set, and
+   * with it its icon, model, rotation and detection label; one shown again
+   * comes back where its playback has reached.
+   */
+  function applyCategoryVisibility() {
+    state._detectRevision += 1;
+    if (!state._enabled) return;
+    state._visibilityAt = -Infinity;
+    refreshVisibility();
+    // The detection labels follow now, not at the next refresh.
+    state._detectBuiltAt = -Infinity;
+    parts.queries.refreshDetectCache();
+  }
+
   /** A preset tuple as a colour (0..1 channels), cached per profile+mode. */
   const _presetColors = new Map();
   function presetColor(style, mode) {
@@ -1237,7 +1270,10 @@ export function createRendering({ state, services, parts }) {
       // A held vehicle (cockpitSubject.js) is the camera's own: it stays in
       // play wherever the view looks.
       const held = entry.key === state._cockpitSubjectKey;
-      const visible = held || ((planes || bounds) && horizon && inFrustum);
+      // A vehicle of a hidden category is out of play wherever it is.
+      const visible =
+        held ||
+        (categoryShown(entry) && (planes || bounds) && horizon && inFrustum);
       const visibility = (entry.visibility ||= {});
       visibility.bounds = bounds;
       visibility.boundsApplied = !planes;
@@ -1320,6 +1356,8 @@ export function createRendering({ state, services, parts }) {
   function paintSelected(entry) {
     applySpriteStyle(entry);
     flushMarkers();
+    // Let go of, a vehicle of a hidden category hides with it.
+    if (!categoryShown(entry)) requestVisibility();
   }
 
   return {
@@ -1353,6 +1391,8 @@ export function createRendering({ state, services, parts }) {
     refreshEndpoints,
     refreshVisibility,
     vehicleInView,
+    categoryShown,
+    applyCategoryVisibility,
     addMarker,
     paintMode,
     paintSelected,

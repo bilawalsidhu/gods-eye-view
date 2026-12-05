@@ -180,11 +180,25 @@ export function installEntityContext({
   // The renderer's camera; looked up on use, as a renderer can be bound
   // after Context is installed.
   const camera = () => findCamera(viewer);
-  /** Whether the camera follows this card's item (the follow's key). */
+  /**
+   * Whether the camera follows this card's item: the follow's key names it,
+   * or its layer follows it as its selection (a train's follow moved to
+   * another feed's copy keeps the first copy's key).
+   */
   const followsCard = (card, followed = followedOf(viewer)) => {
     const key = followed?.key;
     if (!key || !card) return false;
-    return key === card.key || key === `${card.layerId}:${card.identity?.id}`;
+    if (key === card.key || key === `${card.layerId}:${card.identity?.id}`)
+      return true;
+    const own = selfFollowing(card);
+    try {
+      return (
+        own?.isFollowed?.() === true &&
+        own.isSelected?.(card.identity?.id) === true
+      );
+    } catch {
+      return false;
+    }
   };
   const inCockpit = () =>
     Boolean(doc?.body?.classList.contains('cockpit-mode'));
@@ -330,7 +344,25 @@ export function installEntityContext({
     return fly();
   }
 
+  /**
+   * The layer of `card` when it follows its items itself (`trackById`), as
+   * Rail and Transit do; the tracking action follows the FOLLOWABLE ones.
+   */
+  function selfFollowing(card) {
+    if (!card || FOLLOWABLE.has(card.layerId)) return null;
+    const module = getDataManager()?.layers?.get?.(card.layerId)?.module;
+    return typeof module?.trackById === 'function' ? module : null;
+  }
+
   function follow(card) {
+    const own = selfFollowing(card);
+    if (own) {
+      // Under the navigation owner, as a row's flight is.
+      const track = () => own.trackById(card.identity?.id) === true;
+      if (navigateToSelection) navigateToSelection(track);
+      else track();
+      return;
+    }
     const run = omnibar.runner;
     if (!run || !FOLLOWABLE.has(card.layerId)) return flyTo(card);
     Promise.resolve(
@@ -421,7 +453,8 @@ export function installEntityContext({
     if (!layer || !id) return;
     try {
       reselecting = true;
-      if (andFollow && FOLLOWABLE.has(card.layerId)) follow(card);
+      if (andFollow && (FOLLOWABLE.has(card.layerId) || selfFollowing(card)))
+        follow(card);
       else if (card.layerId === 'ais-live-vessels') layer.selectById?.(id);
     } catch {
       // A layer going away meanwhile has nothing to select.
@@ -855,9 +888,9 @@ export function installEntityContext({
           (card.layerId !== 'satellites' || satelliteRideable(card))
         : rideOffered(card)),
     canFollow: (card, { auto = false } = {}) =>
-      FOLLOWABLE.has(card?.layerId) &&
-      !store.layerOff(card.layerId) &&
-      (!auto || Boolean(omnibar.runner)),
+      (FOLLOWABLE.has(card?.layerId)
+        ? !auto || Boolean(omnibar.runner)
+        : Boolean(selfFollowing(card))) && !store.layerOff(card.layerId),
     // Where the camera is, so a search prefers what is close by.
     here: () => {
       const pose = camera()?.pose();
@@ -1310,6 +1343,15 @@ export function installEntityContext({
       store.following = followsCard(now) ? now.key : null;
     }, 250);
   });
+  // A card opened on what the camera already follows (the copy a train's
+  // follow moved to) says so at once: no follow change announces it.
+  const offCardFollow = watch(
+    () => store.card?.key,
+    () => {
+      if (followsCard(store.card)) store.following = store.card.key;
+    },
+    { flush: 'sync' },
+  );
 
   // Custom layers open the card through ui/contextCard.js.
   const offSelection = onSelectionChanged(_mapSelectionChanged);
@@ -1690,6 +1732,7 @@ export function installEntityContext({
     clearTimeout(trailing);
     clearTimeout(quiet);
     offFollow();
+    offCardFollow();
     stopViewWatch();
     offCardSelection();
     offRevealedFire();

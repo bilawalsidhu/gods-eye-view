@@ -32,12 +32,12 @@ const counts = {
 
 test('the rail registry holds the pinned feed counts', () => {
   assert.deepEqual(counts, {
-    registry: 30,
-    gps: 29,
+    registry: 19,
+    gps: 18,
     stationReports: 1,
-    outOfTheBox: 28,
-    tripUpdates: 22,
-    staticGtfs: 29,
+    outOfTheBox: 17,
+    tripUpdates: 14,
+    staticGtfs: 19,
   });
   assert.equal(RAIL_ENABLED_FEEDS.length, counts.registry, 'all switched on');
   assert.deepEqual(

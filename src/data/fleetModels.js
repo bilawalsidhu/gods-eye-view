@@ -257,7 +257,10 @@ export function resolveVessel(types, shipType, length, beam, name) {
  * (`transit`/`local`/`regional`/`national`/`international` × `rail`/`metro`/
  * `tram`), else a GTFS `route_type` (basic 0-12 or extended 100-1507), else a
  * mode name (`bus`, `tram`, `subway`, `rail`, `ferry`, `light_rail`, …),
- * else `transit.default`. Each comes with the length to draw it at.
+ * else `transit.default`. Each comes with the length to draw it at. A train
+ * (a vehicle with a `railMode`) whose category the table lacks draws its
+ * mode's model, plain rail for any mode but `metro` and `tram`: never the
+ * road default.
  * @param {object} types Parsed `types.json`.
  * @param {{railCategory?: string, railMode?: string, routeType?: number|string,
  *   mode?: string}} vehicle
@@ -275,6 +278,10 @@ export function resolveTransit(
       : String(Number(routeType));
   const [model, length] =
     (rail && (rail[railMode || 'rail'] ?? rail.rail)) ||
+    (railMode &&
+      transit.modes[
+        railMode === 'metro' || railMode === 'tram' ? railMode : 'rail'
+      ]) ||
     (routeKey && transit.route_types[routeKey]) ||
     (mode && transit.modes[mode]) ||
     transit.default;
