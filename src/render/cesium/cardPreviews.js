@@ -710,7 +710,7 @@ const MIN_EYE_M = 60;
  * app's keyless basemap) on a plain ellipsoid with the sky's haze. It draws
  * only when asked: a still, moved along with the craft while it shows.
  * @param {HTMLElement} container
- * @param {{lat: number, lon: number, altitudeM?: number|null,
+ * @param {{lat: number, lon: number, altitudeM?: number|null, renderAltitudeM?: number|null,
  *   heading?: number|null}} craft
  * @param {{onFailed?: () => void, onReady?: () => void}} [events] `onReady`
  *   each time a shown view has its imagery on and all its tiles in.
@@ -734,10 +734,10 @@ function cockpitPreview(
   const place = () => {
     if (!widget || !Number.isFinite(at?.lat) || !Number.isFinite(at?.lon))
       return;
-    const height = Math.max(
-      MIN_EYE_M,
-      Number.isFinite(at.altitudeM) ? at.altitudeM : 0,
-    );
+    const eyeM = Number.isFinite(at.altitudeM)
+      ? at.altitudeM
+      : at.renderAltitudeM;
+    const height = Math.max(MIN_EYE_M, Number.isFinite(eyeM) ? eyeM : 0);
     widget.camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(at.lon, at.lat, height),
       orientation: {
