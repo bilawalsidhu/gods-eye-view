@@ -2364,6 +2364,11 @@ export function publicTransitCatalog() {
 
 /** Longest text a catalog field may carry (a name, region or licence). */
 const CATALOG_TEXT_MAX = 200;
+/**
+ * Most feeds a server's catalog may add to the registry's. Far above any
+ * real catalog; it bounds how many feeds one view can set polling.
+ */
+export const CATALOG_MAX_ADDED_FEEDS = 500;
 /** Widest coverage circle a catalog feed may claim (km). */
 const CATALOG_MAX_RADIUS_KM = 1000;
 
@@ -2443,7 +2448,8 @@ export function transitFeedFromCatalog(entry) {
  * enabled registry feed as registered (a catalog entry never changes one),
  * then each feed the catalog adds: a registered feed this build leaves off
  * as registered (the server serves it), any other as the catalog describes
- * it ({@link transitFeedFromCatalog}). The
+ * it ({@link transitFeedFromCatalog}), up to CATALOG_MAX_ADDED_FEEDS in
+ * catalog order. The
  * built-in proxy's catalog lists exactly the enabled registry, so with it
  * this is the registry unchanged.
  * @param {unknown} catalog The catalog's `feeds` array.
@@ -2453,6 +2459,8 @@ export function transitFeedsWithCatalog(catalog) {
   const feeds = [...TRANSIT_ENABLED_FEEDS];
   const seen = new Set(feeds.map((feed) => feed.id));
   for (const entry of Array.isArray(catalog) ? catalog : []) {
+    if (feeds.length - TRANSIT_ENABLED_FEEDS.length >= CATALOG_MAX_ADDED_FEEDS)
+      break;
     if (seen.has(entry?.id)) continue;
     const feed = ANY_FEED_BY_ID.get(entry?.id) || transitFeedFromCatalog(entry);
     if (!feed) continue;

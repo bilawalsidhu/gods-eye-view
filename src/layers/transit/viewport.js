@@ -57,10 +57,15 @@ export function createViewport({ state, services, parts, source }) {
    * catalogRetryDelayMs while the layer is on.
    */
   function loadCatalog() {
-    if (state._catalogFeeds || state._catalogRequest) return;
+    // A retry already waiting is the next ask: a camera move never brings
+    // it forward, so a failing catalog is asked for on the backoff alone.
+    if (
+      state._catalogFeeds ||
+      state._catalogRequest ||
+      state._catalogRetryTimer !== null
+    )
+      return;
     if (typeof source?.getFeeds !== 'function') return;
-    clearTimeout(state._catalogRetryTimer);
-    state._catalogRetryTimer = null;
     const controller = new AbortController();
     const request = { controller };
     state._catalogRequest = request;

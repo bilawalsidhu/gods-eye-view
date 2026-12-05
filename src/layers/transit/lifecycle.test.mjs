@@ -4840,3 +4840,24 @@ test('a vehicle placed from its timetable is drawn dimmed with a hollow halo; it
   assert.match(text, /Reported/);
   assert.doesNotMatch(text, /Timetable position/);
 });
+
+test('camera moves never bring a failed catalog forward: it waits for its backoff', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t);
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  const asked = () =>
+    app.requested.filter((url) => url === '/api/transit/feeds').length;
+  assert.equal(asked(), 1);
+  const { viewport } = app.layer.testing._transitPartsForTest();
+  for (let i = 0; i < 5; i += 1) {
+    viewport.runProximityCheck();
+    for (let j = 0; j < 4; j += 1) await tickImmediate();
+  }
+  assert.equal(asked(), 1, 'five checks before the retry ask nothing');
+  assert.equal(app.state()._catalogFailures, 1);
+  app.advance(CATALOG_RETRY_FIRST_MS);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 2, 'the retry asks once');
+  assert.equal(app.state()._catalogFailures, 2);
+});

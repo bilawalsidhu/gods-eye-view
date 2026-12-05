@@ -341,7 +341,19 @@ export function createIngestion({ state, services, parts, source }) {
     for (const entry of state._trains.values())
       if (entry.duplicate !== true) held += 1;
     let capped = 0;
-    for (const record of snapshot.trains || []) {
+    // Where a train's position comes from: its record's own word, else the
+    // answer's (`positions`), else the feed's (the server's catalog entry
+    // when it has one: a feed polled before the catalog answered keeps its
+    // registry entry). Settled here once, so the look, the card and the
+    // duplicate choice all read the same source.
+    const listed = state._catalog?.find((entry) => entry.id === feed.id);
+    const answerSource =
+      snapshot.positions ?? listed?.positions ?? feed.positions ?? null;
+    for (const raw of snapshot.trains || []) {
+      const record =
+        raw && raw.positionSource == null && answerSource != null
+          ? { ...raw, positionSource: answerSource }
+          : raw;
       // A reported position is drawn, or one a server placed from the
       // timetable (drawn apart, rendering.js); this layer never places one.
       if (!isDrawnRailPositionSource(record?.positionSource)) continue;

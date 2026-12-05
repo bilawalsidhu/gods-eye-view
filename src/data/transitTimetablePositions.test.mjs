@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CATALOG_MAX_ADDED_FEEDS,
   TRANSIT_ENABLED_FEEDS,
   TRANSIT_FEED_REGISTRY,
   TRANSIT_POSITION_SOURCES,
@@ -214,4 +215,20 @@ test('a vehicle placed from its timetable is drawn dimmed in a hollow ring', () 
         decode(plain).match(/width="(\d+)"/)[1],
       );
     }
+});
+
+test('a server catalog adds at most CATALOG_MAX_ADDED_FEEDS feeds, in its order', () => {
+  assert.equal(CATALOG_MAX_ADDED_FEEDS, 500);
+  const many = Array.from({ length: CATALOG_MAX_ADDED_FEEDS + 50 }, (_, i) => ({
+    ...ENTRY,
+    id: `server-${i}`,
+  }));
+  const feeds = transitFeedsWithCatalog([...publicTransitCatalog(), ...many]);
+  assert.equal(
+    feeds.length,
+    TRANSIT_ENABLED_FEEDS.length + CATALOG_MAX_ADDED_FEEDS,
+  );
+  assert.equal(feeds.at(-1).id, `server-${CATALOG_MAX_ADDED_FEEDS - 1}`);
+  // The registry's feeds are kept whatever the catalog holds.
+  for (const feed of TRANSIT_ENABLED_FEEDS) assert.ok(feeds.includes(feed));
 });
