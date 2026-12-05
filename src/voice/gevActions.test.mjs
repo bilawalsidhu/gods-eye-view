@@ -12940,3 +12940,34 @@ test('a wildlife item card coarsened by its source during the read does not expo
     `panel.item keeps the earlier point: ${JSON.stringify(ctx.panel)}`,
   );
 });
+
+test('a target aircraft with no reported altitude reads as altitude unknown in its voice context', async () => {
+  globalThis.window = globalThis.window || {
+    clearTimeout,
+    setTimeout,
+    requestIdleCallback: null,
+  };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  const found = {
+    icao24: 'abc123',
+    callsign: 'ABC123',
+    latitude: 30.3,
+    longitude: -97.7,
+    onGround: false,
+    altitudeM: null,
+  };
+  const runner = createActionRunner({
+    viewer,
+    styleManager,
+    dataManager: {
+      layers: new Map([['flights', { module: { findByQuery: () => found } }]]),
+      isEnabled: () => true,
+      getAll: () => [],
+    },
+  });
+  const ctx = await runner('get_entity_context', {
+    scope: 'target',
+    target: { layerId: 'flights', id: 'abc123', lat: 30.3, lon: -97.7 },
+  });
+  assert.equal(ctx.selected.properties.altitude, 'Alt unknown');
+});

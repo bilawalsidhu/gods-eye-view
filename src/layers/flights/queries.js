@@ -182,7 +182,7 @@ export function createQueries({
    * Build a public descriptor for one aircraft using its best current position
    * (dead-reckoned when history exists, billboard position otherwise).
    * @param {string} icao24 - ICAO 24-bit transponder address.
-   * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
+   * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null, verticalRateMps: number|null}|null}
    *   Descriptor with a cloned position, or null if the aircraft is unknown.
    */
 
@@ -219,10 +219,9 @@ export function createQueries({
       position: clone(basePos),
       latitude: carto.lat,
       longitude: carto.lon,
-      // The cockpit instrument reports aviation altitude, not the Cesium
-      // ellipsoid height of the camera/ground-clamped render position. The
-      // latter can be slightly negative over terrain near the surface.
-      altitudeM: Number.isFinite(info?.altitude) ? info.altitude : carto.height,
+      // Reported barometric altitude in metres, sticky; null until the contact
+      // reports one or is seen on the ground.
+      altitudeM: Number.isFinite(info?.altitude) ? info.altitude : null,
       renderAltitudeM: Number.isFinite(info?.renderAltitudeM)
         ? info.renderAltitudeM
         : carto.height,
@@ -302,7 +301,8 @@ export function createQueries({
    *   military flag + route-plausibility verdict.
    * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
    *   lon: number|null, altitudeM: number|null, measuredHeightM: number|null,
-   *   speedMps: number|null, heading: number|null, verticalRateMps: number|null, onGround: boolean,
+   *   renderAltitudeM: number|null, speedMps: number|null, heading: number|null,
+   *   verticalRateMps: number|null, onGround: boolean,
    *   military: boolean, aircraftClass: string|null, transmitter: boolean,
    *   stationType: string|null, originCountry: string|null,
    *   operator: string|null, squawk: string|null, emergency: boolean,
@@ -353,6 +353,9 @@ export function createQueries({
         info?.renderAltitudeInvented === true
           ? null
           : num(info?.renderAltitudeM),
+      // Ellipsoid height the aircraft is drawn at; readers use it when
+      // `altitudeM` is null.
+      renderAltitudeM: num(info?.renderAltitudeM),
       speedMps: num(info?.velocity),
       heading: num(info?.true_track),
       verticalRateMps: num(info?.verticalRate),
@@ -904,7 +907,7 @@ export function createQueries({
      * Match priority: exact icao24 hex, exact callsign, callsign prefix,
      * then callsign substring (all case-insensitive, trimmed).
      * @param {string} query - ICAO24 hex or full/partial callsign.
-     * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null}|null}
+     * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null}|null}
      *   Best match with a cloned, dead-reckoned position, or null if none.
      */
     findByQuery(query) {
@@ -1371,7 +1374,7 @@ export function createQueries({
 
     /**
      * Describe the currently tracked aircraft at its dead-reckoned position.
-     * @returns {{icao24: string, callsign: string|null, latitude: number, longitude: number, altitudeM: number, velocityMps: number|null, track: number|null, verticalRateMps: number|null, photo: {src: string, width: number|null, height: number|null, photographer: string, link: string}|null}|null}
+     * @returns {{icao24: string, callsign: string|null, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null, verticalRateMps: number|null, photo: {src: string, width: number|null, height: number|null, photographer: string, link: string}|null}|null}
      *   Tracked aircraft info, or null when nothing is tracked. `photo` is the
      *   airframe's credited Planespotters photo, or null.
      */

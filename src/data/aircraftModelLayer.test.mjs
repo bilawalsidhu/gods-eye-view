@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAircraftModels, paceSpanMs } from './aircraftModelLayer.js';
+import {
+  createAircraftModels,
+  paceSpanMs,
+  partsAltitudeM,
+} from './aircraftModelLayer.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
@@ -1115,4 +1119,10 @@ test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting n
     undefined,
     'expired fade-out dissolve cleared so icon is visible, not alpha 0',
   );
+});
+
+test('a contact with no reported altitude poses its gear by the height it is drawn at', () => {
+  assert.equal(partsAltitudeM({ altitude: null, renderAltitudeM: 10_000 }), 10_000);
+  assert.equal(partsAltitudeM({ altitude: 3_000, renderAltitudeM: 10_000 }), 3_000);
+  assert.equal(partsAltitudeM({ altitude: null, renderAltitudeM: null }), null);
 });

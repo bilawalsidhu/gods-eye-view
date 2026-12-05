@@ -379,7 +379,7 @@ watch(
   [contextRadiusVisible, () => props.lat, () => props.lon, radiusKm, () => Boolean(cockpit.presence?.active), () => Boolean(store.locationWithheld), radiusUseful],
   ([draw, lat, lon, radius, inCockpit, withheld, useful]) => {
     const shown = draw && useful && !inCockpit && !withheld;
-    store.setRadiusRing(shown ? { lat, lon, altitudeM: subjectCard.value?.altitudeM, onGround: subjectCard.value ? subjectCard.value.onGround : true, key: props.excludeKey } : null, radius, { owned: true });
+    store.setRadiusRing(shown ? { lat, lon, altitudeM: subjectCard.value?.altitudeM, renderAltitudeM: subjectCard.value?.renderAltitudeM, onGround: subjectCard.value ? subjectCard.value.onGround : true, key: props.excludeKey } : null, radius, { owned: true });
   },
   { immediate: true },
 );
