@@ -1787,10 +1787,7 @@ function refreshUiOccluders(timestamp, force = false) {
         _expandedOccluderRect.width = rect.width + pad * 2;
         _expandedOccluderRect.height = rect.bottom - topEdge + pad;
         surfaceRect = targetRect = _expandedOccluderRect;
-      } else if (
-        element.matches?.('.gev-globe-timeline') &&
-        _canvasHeight > 0
-      ) {
+      } else if (element.matches?.('#world-timeline') && _canvasHeight > 0) {
         // Extend the timeline bar exclusion to the viewport bottom so labels
         // never get trapped or clipped in the dead strip beneath the timeline.
         const toBottom = canvasRect.top + _canvasHeight - rect.top;

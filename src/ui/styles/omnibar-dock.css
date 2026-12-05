@@ -315,13 +315,7 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
   }
 
   #intel-hud[data-variant='tactical'] .hud-top-left {
-    block-size: 6.25rem;
-  }
-
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    .hud-top-left
-    .hud-readout:has(> #hud-mode) {
-    display: none;
+    block-size: 4.5rem;
   }
   /* The globe actions sit on the title row, level with the title, with the
      loading line under them (status.css). Narrower, where the row would reach
