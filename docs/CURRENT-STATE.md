@@ -7474,10 +7474,11 @@ build does not register, and each one the catalog describes in full (id,
 name, region, centre, load radius, licence, licence link and attribution;
 `transitFeedFromCatalog`, `transitFeedsWithCatalog`) is polled and credited as
 a registered one is, its vehicles' mode taken from their route type, else the
-catalog's `defaultMode`. A catalog entry never changes a registered feed, and
+catalog's `defaultMode`. A catalog adds at most 500 feeds
+(`CATALOG_MAX_ADDED_FEEDS`), in its own order. A catalog entry never changes a registered feed, and
 the bundled proxy's catalog lists exactly the registered feeds. Until the
 catalog answers, or while it fails (asked again after 30 s, doubling to 10
-minutes), the registered feeds are polled. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
+minutes, never sooner for a camera move), the registered feeds are polled. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
 Helsinki, the Netherlands, Norway, South East Queensland, Cairns, Rio de Janeiro
 (municipal buses and the Mobi-Rio BRT, two feeds), Szczecin, the Lisbon Metropolitan Area and the city of Lisbon, Prague and Central Bohemia, Warsaw, Kraków (buses and trams, two feeds), Poznań, Gdańsk, Rzeszów, Vilnius, Bucharest, Cluj-Napoca, Iași, Rome, Turin, Venice (buses and waterbuses, two feeds), Bordeaux, Montpellier, Rouen, Toulon, Le Havre, Tours, Málaga, Sendai, Johor Bahru, Kota Bharu, Adelaide, Atlanta, Denver, Edmonton, Halifax, Victoria,
 Philadelphia, Seattle, Cincinnati, Charlotte, Toyama (the Manyōsen and the
@@ -7834,8 +7835,10 @@ reported it, by GPS or, for Irish Rail, by the station or timing point the
 signalling last reported. The layer places or moves no train from a
 timetable, and a feed whose live positions fail shows as unavailable while its
 trains age out as any quiet train does. A server may serve trains it placed
-from their timetable (`positionSource` or a feed's `positions` of
-`schedule`, `RAIL_POSITION_SOURCES`): those are drawn as their category's
+from their timetable (`schedule`, `RAIL_POSITION_SOURCES`). A train's source
+is its record's `positionSource`, else its answer's `positions`, else its
+feed's `positions`, settled once as it arrives: trains placed from their
+timetable are drawn as their category's
 badge hollowed to a ring at 0.6 opacity (never a view sheet, true size or 3D
 model), lose to any live copy of the same train, and their card reads
 "Timetable position" where the report age goes. Below a 3,000 km altitude gate (with 150 km hysteresis), the layer

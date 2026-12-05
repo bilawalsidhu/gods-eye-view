@@ -425,3 +425,39 @@ test('a source without a catalog polls only the feeds that need no pack', async 
     [],
   );
 });
+
+test('trains without a source of their own take the answer’s, else the feed’s', async (t) => {
+  const bare = (id) => train(id, LAT, -75.4, { positionSource: undefined });
+  for (const [name, catalog, answer] of [
+    [
+      'answer',
+      CATALOG,
+      () => ({ positions: 'schedule', trains: [bare('S1')] }),
+    ],
+    [
+      'feed',
+      CATALOG.map((feed) => ({ ...feed, positions: 'schedule' })),
+      () => [bare('S1')],
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      const app = harness(t, { at: PHILADELPHIA, catalog });
+      septa(app, answer);
+      await app.enable();
+      app.run(RAIL_POLL_MS);
+      await app.poll();
+      const key = railTrainKey(FEED, 'S1');
+      const entry = app.entry(key);
+      assert.ok(entry, 'drawn');
+      assert.equal(entry.timetable, true, 'drawn apart');
+      assert.equal(entry.record.positionSource, 'schedule');
+      // The card reads it too, and never says live GPS.
+      app.parts().selection.selectTrain(key);
+      await app.settle();
+      const card = app.overlayEntries.get('rail-selected')?.[0];
+      const text = card.details.join(' | ');
+      assert.match(text, /Timetable position/);
+      assert.doesNotMatch(text, /Live GPS|Reported/);
+    });
+  }
+});
