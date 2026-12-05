@@ -380,6 +380,31 @@ for (const kind of Object.keys(LAYERS)) {
       assert.ok(Math.abs(height - h.floorM()) < 1e-3, `${height} at ${s} s`);
     }
   });
+  test(`${kind}: no-altitude fixes just after a low point the trail holds rest on the floor next to it, as the track's do`, () => {
+    const h = harness(kind);
+    h.warm();
+    h.flightState.records.geoidReady = true;
+    // Just off the runway: in the air, 50 m over the field.
+    const low = { baroAltitudeM: FIELD_M + 50 };
+    h.snapshot(T, lonAt(T), undefined, ID, low);
+    h.flightState._trackedIcao = ID;
+    h.tracking._startTrail(ID);
+    assert.notEqual(h.flightState._trailFixes[0].position, null);
+    // 10 s on, nearby fixes with no altitude.
+    const fixes = fixesBetween(T + 10_000, T + 15_000).map((fix) => ({
+      ...fix,
+      altitudeM: null,
+    }));
+    h.snapshot(T + 15_000, lonAt(T + 15_000), fixes, ID, low);
+    for (const s of [10, 15]) {
+      const fix = h.flightState._trailFixes.find(
+        (entry) => entry.timeMs === T + s * 1_000,
+      );
+      assert.equal(fix.nullAltitude, false, `joins at ${s} s`);
+      const height = Cesium.Cartographic.fromCartesian(fix.position).height;
+      assert.ok(Math.abs(height - h.floorM()) < 1e-3, `${height} at ${s} s`);
+    }
+  });
 }
 
 test('liveFixesAfterTrail: none without fixes; with them, those past the trail and how far they all reach', () => {

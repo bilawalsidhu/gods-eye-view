@@ -347,12 +347,13 @@ export function liveFixesAfterTrail(
     if (!fix?.position || !(fix.timeMs >= firstMs - TRAIL_RUN_JOIN_MAX_MS))
       continue;
     const at = toLonLatH(fix.position);
+    if (!at) continue;
     points.push({
       lat: at.lat,
       lon: at.lon,
       timeMs: fix.timeMs,
       onGround: fix.onGround === true,
-      heightM: at.h,
+      heightM: at.height,
     });
   }
   const context = points.length;
