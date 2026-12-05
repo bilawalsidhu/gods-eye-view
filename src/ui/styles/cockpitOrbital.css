@@ -142,18 +142,9 @@
   }
 }
 
-/* Bottom-left, where the aircraft Contact card sits (hidden in orbit): clear
-   of the Intel HUD's top-left classification block and above its MGRS and
-   coordinate lines. */
-.cockpit-orbital-readout {
-  position: absolute;
-  bottom: clamp(150px, 19vh, 190px);
-  left: clamp(16px, 4vw, 48px);
-  max-width: min(320px, calc(100% - 32px));
-  padding: 8px 10px;
-  border: 1px solid var(--orbital-faint);
-  border-radius: 2px;
-  background: rgba(0, 9, 14, 0.62);
+.cockpit-orbital-summary {
+  gap: 8px;
+  padding-block-end: 5px;
 }
 .cockpit-orbital-readout p,
 .cockpit-orbital-data,
@@ -164,6 +155,23 @@
   color: var(--cockpit-accent, #00dcff);
   font-weight: 700;
   letter-spacing: 0.14em;
+  overflow-wrap: anywhere;
+}
+.cockpit-orbital-contacts {
+  margin-block-start: 7px;
+}
+.cockpit-orbital-contacts h3 {
+  margin-block-end: 4px;
+  font: inherit;
+}
+.cockpit-orbital-contacts li {
+  list-style: none;
+}
+.cockpit-orbital-contact span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cockpit-orbital-name {
   margin-top: 4px;
@@ -419,19 +427,6 @@
   .cockpit-orbital-optics {
     bottom: 200px;
   }
-  .cockpit-orbital-readout {
-    bottom: 284px;
-  }
-}
-
-/* A short window: the card stops below the left rail (DATA LAYERS,
-   UTILITIES, which end ~340px down) and scrolls its own content, the TLE
-   block included, instead of running into the rail. */
-@media (max-height: 760px) and (min-width: 561px) {
-  .cockpit-orbital-readout {
-    max-height: max(120px, calc(100vh - clamp(150px, 19vh, 190px) - 350px));
-    overflow-y: auto;
-  }
 }
 
 /* An instant cut: no focus pull and no lock motion. */
@@ -482,6 +477,21 @@
   color: #fff;
   outline: none;
 }
+/* A station view's arrows either side of its name. */
+.cockpit-orbital-views .cockpit-orbital-look-readout {
+  flex: 1;
+  text-align: center;
+}
+.cockpit-orbital-view-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 4px;
+  line-height: 1;
+}
+.cockpit-orbital-view-step .material-symbols-outlined {
+  font-size: 18px;
+}
 
 /* The Cockpit HUD in orbit (#cockpit-hud[data-subject='satellite']): the
    orbital readout names the satellite, so the topline keeps only the
@@ -489,10 +499,8 @@
 #cockpit-hud[data-subject='satellite'] .cockpit-topline > div:first-child {
   visibility: hidden;
 }
-:root[data-ui-theme='cyber'] #cockpit-hud[data-subject='satellite']::before {
-  clip-path: none;
-}
-:root:not([data-ui-theme='cyber']) body.cockpit-orbit {
+
+:root body.cockpit-orbit {
   --panel-radius: 2px;
   --btn-radius: 2px;
 }
@@ -502,7 +510,6 @@
     .cockpit-vision-controls button,
     .cockpit-card-actions button,
     .cockpit-utility-glyph,
-    .cockpit-radio-transport button,
     #cockpit-brief-auto
   ) {
   border-radius: 2px;
@@ -511,23 +518,10 @@ body.cockpit-orbit #view-switcher button {
   border-radius: 2px;
 }
 
-/* The imaging sensor's narrowest swath, to scale across the view's width. The
-   view is track-up, so the swath runs top to bottom along the ground track. */
-.cockpit-orbital-sensor-strip {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  min-width: 2px;
-  border-inline: 1px dashed var(--orbital-line);
-  background: color-mix(
-    in srgb,
-    var(--cockpit-accent, #00dcff) 6%,
-    transparent
-  );
-  transform: translateX(-50%);
-}
-.cockpit-orbital-sensor-swath {
+/* The imaging sensor's Swath and Reach readouts, in the hue drawn on the
+   ground. */
+.cockpit-orbital-sensor-swath,
+.cockpit-orbital-sensor-reach {
   color: var(--cockpit-accent, #00dcff);
 }
 .cockpit-orbital-sensor-step {

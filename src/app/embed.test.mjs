@@ -1,10 +1,11 @@
+import { bindLayerFinder, createLayerFinder } from '../ui/layerFinderFilter.js';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyView,
   installViews,
   isEmbedded,
-  keepPanelRendering,
   panelAwareVisibility,
 } from './embed.js';
 import { LayerLifecycle } from '../data/lifecycle.js';
@@ -12,7 +13,7 @@ import { createView, viewToParams } from '../view/index.js';
 
 const fakeViewer = () => {
   const flights = [];
-  return {
+  return bindFakeCesiumCamera({
     flights,
     camera: {
       flyTo(options) {
@@ -20,7 +21,7 @@ const fakeViewer = () => {
         options.complete();
       },
     },
-  };
+  });
 };
 const fakeLayers = (enabled) => ({
   getAll: () =>
@@ -163,7 +164,7 @@ test('a posted view without a photo point opens its photos where the camera look
     },
   });
   windowRef.dispatchEvent(event);
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await remove.whenIdle();
   remove();
   const [, args] = calls.find(([name]) => name === 'show_street_level');
   // 319 m above the ground at -30° looks ~550 m ahead, not the ~3.3 km the
@@ -226,7 +227,7 @@ test('an embedded page takes views only from its parent and answers it', async (
     id: 4,
     view: { camera: { lat: 1, lon: 2 }, style: 'snow' },
   });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await remove.whenIdle();
   assert.deepEqual(posted[1], {
     type: 'gev:view-applied',
     id: 2,
@@ -300,7 +301,7 @@ test('an inline panel opens a billed photo only for a view whose result is fresh
       });
       windowRef.dispatchEvent(event);
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await remove.whenIdle();
     assert.deepEqual(
       calls
         .filter(([name]) => name === 'show_street_level')
@@ -329,6 +330,7 @@ test('an app loaded inline into a panel page talks through its own window', asyn
   globalThis.GEV_EMBED_INLINE = true;
   try {
     assert.equal(isEmbedded({ search: '' }), true);
+    const kept = [];
     const remove = installViews({
       shell: { initialRestorePromise: Promise.resolve() },
       viewer: fakeViewer(),
@@ -336,7 +338,13 @@ test('an app loaded inline into a panel page talks through its own window', asyn
       run: recorder().run,
       location: { search: '', hash: '' },
       windowRef,
+      // The scene's panel rendering, kept on while the views are installed.
+      keepRendering: (options) => {
+        kept.push(options.windowRef === windowRef);
+        return () => kept.push('stopped');
+      },
     });
+    assert.deepEqual(kept, [true]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.deepEqual(posted, [{ type: 'gev:ready' }]);
     const event = new Event('message');
@@ -345,10 +353,11 @@ test('an app loaded inline into a panel page talks through its own window', asyn
       data: { type: 'gev:view', id: 7, view: { camera: { lat: 1, lon: 2 } } },
     });
     windowRef.dispatchEvent(event);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await remove.whenIdle();
     assert.equal(posted[1].id, 7);
     assert.equal(posted[1].ok, true);
     remove();
+    assert.deepEqual(kept, [true, 'stopped']);
   } finally {
     delete globalThis.GEV_EMBED_INLINE;
   }
@@ -425,73 +434,6 @@ test('annotations in a link are drawn after it restores, embedded or not', async
   assert.deepEqual(calls, [
     ['annotate_map', { annotations: [{ type: 'pin', target: 'Austin' }] }],
   ]);
-});
-
-test('a panel keeps drawing from a timer while animation frames stop', () => {
-  let clock = 0;
-  let tick = null;
-  let frame = null;
-  const windowRef = {
-    requestAnimationFrame: (fn) => ((frame = fn), 1),
-    cancelAnimationFrame: () => (frame = null),
-    setInterval: (fn) => ((tick = fn), 1),
-    clearInterval: () => (tick = null),
-  };
-  const drawn = [];
-  const viewer = {
-    resize: () => drawn.push('resize'),
-    render: () => drawn.push('render'),
-  };
-  const stop = keepPanelRendering(viewer, { windowRef, now: () => clock });
-  // Frames arrive: the render loop draws, so the timer does nothing.
-  clock = 100;
-  frame();
-  tick();
-  assert.deepEqual(drawn, []);
-  // Frames stop, as in a panel its host reports hidden: the timer draws.
-  clock = 400;
-  tick();
-  assert.deepEqual(drawn, ['resize', 'render']);
-  stop();
-  assert.equal(tick, null);
-  assert.equal(frame, null);
-});
-
-test('a panel reports a render error in full and stops drawing', () => {
-  let listener = null;
-  let tick = null;
-  const windowRef = {
-    requestAnimationFrame: () => 1,
-    cancelAnimationFrame() {},
-    setInterval: (fn) => ((tick = fn), 1),
-    clearInterval() {},
-  };
-  const drawn = [];
-  const viewer = {
-    resize() {},
-    render: () => drawn.push('render'),
-    scene: {
-      renderError: {
-        addEventListener: (fn) => ((listener = fn), () => (listener = null)),
-      },
-    },
-  };
-  const logged = [];
-  const original = console.error;
-  console.error = (...args) => logged.push(args.join(' '));
-  try {
-    let clock = 0;
-    const stop = keepPanelRendering(viewer, { windowRef, now: () => clock });
-    listener(viewer.scene, { name: 'RuntimeError', message: 'worker failed' });
-    assert.match(logged[0], /render error: .*"message":"worker failed"/);
-    clock = 1000;
-    tick();
-    assert.deepEqual(drawn, []);
-    stop();
-    assert.equal(listener, null);
-  } finally {
-    console.error = original;
-  }
 });
 
 test('a followed aircraft owns the camera, and cockpit view is entered after it', async () => {
@@ -725,6 +667,24 @@ test('a plain link never auto-loads a billed photo: it arms the panel and says s
   const toasts = [];
   const panels = [];
   const revealed = [];
+  const scrolled = [];
+  const linkWindow = new EventTarget();
+  const container = {};
+  const finder = createLayerFinder();
+  finder.select({ query: 'flights' });
+  const detachFinder = bindLayerFinder(container, finder);
+  const row = {
+    parentElement: container,
+    classList: {
+      contains: (name) => name === 'is-filtered' && finder.narrowed.value,
+    },
+    scrollIntoView: (options) =>
+      scrolled.push([options, finder.narrowed.value]),
+  };
+  linkWindow.document = {
+    querySelector: (selector) =>
+      selector === '#data-toggles [data-layer-id="street-level"]' ? row : null,
+  };
   const { calls, run } = recorder({
     show_street_level: () => ({ ok: true, armed: true }),
   });
@@ -743,7 +703,7 @@ test('a plain link never auto-loads a billed photo: it arms the panel and says s
       search: '',
       hash: '#v=2&lat=1&lon=2&map=photoreal&sl=google,38.57986,-121.49372',
     },
-    windowRef: new EventTarget(),
+    windowRef: linkWindow,
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(calls[0][1].autoOpen, false);
@@ -752,10 +712,16 @@ test('a plain link never auto-loads a billed photo: it arms the panel and says s
   ]);
   assert.deepEqual(
     panels,
-    [['street-level-panel', false, { explicit: true, persist: false }]],
-    "the panel opens so OPEN is in view, without saving the layout as the recipient's",
+    [['data-panel', false, { explicit: true, persist: false }]],
+    "Data Layers opens so OPEN (on Street Level's row) is in view, without saving the layout as the recipient's",
   );
-  assert.deepEqual(revealed, ['street-level-panel'], 'its phone sheet too');
+  assert.deepEqual(revealed, ['data-panel'], 'its phone sheet too');
+  detachFinder();
+  assert.deepEqual(
+    scrolled,
+    [[{ block: 'center' }, false]],
+    "Street Level's row is visible before it scrolls into view",
+  );
   // Adding ?embed=1 to a published link does not lift the gate: the page is
   // still a plain top-level load.
   const framedToasts = [];

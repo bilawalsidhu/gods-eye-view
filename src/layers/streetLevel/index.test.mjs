@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getEventListeners } from 'node:events';
 import * as Cesium from 'cesium';
+import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
 import { createStreetLevelLayer } from './index.js';
-import { MAPILLARY_CREDIT_HTML } from './providers/mapillary/policy.js';
 import { createMapillaryProvider } from './providers/mapillary/index.js';
 import { createKartaViewProvider } from './providers/kartaview/index.js';
 import {
@@ -11,8 +11,11 @@ import {
   fakeMapillarySource,
   fakePhotoViewer,
   fakeStreetLevelProvider as fakeProvider,
+  streetPorts,
 } from '../../testSupport/streetLevelFakes.mjs';
 import { setLocale } from '../../i18n/index.js';
+import { CITY_ROWS } from '../../testSupport/cityMarkerScene.mjs';
+import { until } from '../../testSupport/until.mjs';
 // Loaded up front: it brings Vue, which reads `document` once when it loads,
 // and several tests here stand a bare fake document in for the page.
 import { createGevActionRunner } from '../../voice/gevActions.js';
@@ -25,7 +28,9 @@ async function startLayer(
   t,
   {
     source = fakeMapillarySource(),
-    photoViewer = fakePhotoViewer(),
+    photoViewer = fakePhotoViewer({
+      pose: { position: { lon: -121.49, lat: 38.58 } },
+    }),
     providers = [createMapillaryProvider({ source, photoViewer })],
     view = false,
     enable = true,
@@ -68,17 +73,18 @@ function deferred() {
 const posingViewer = () =>
   fakePhotoViewer({ pose: { position: { lon: -121.49, lat: 38.58 } } });
 
-test('the CC BY-SA credit shows while Mapillary is on and goes with it', async (t) => {
+test("Mapillary's credit is in the Data attribution list while it is on, never on the map", async (t) => {
   const { layer, viewer } = await startLayer(t);
-  const shown = () => viewer.credits.map((credit) => credit.html);
-  assert.deepEqual(shown(), [MAPILLARY_CREDIT_HTML], 'shown on enable');
-  assert.match(shown()[0], /CC BY-SA 4\.0/);
+  const listed = () => viewer.credits.filter((credit) => !credit.showOnScreen);
+  assert.equal(viewer.credits.length, 1, 'credited while on');
+  assert.equal(listed().length, 1, 'in the list, not on the map');
+  assert.match(listed()[0].html, /CC BY-SA 4\.0/);
   layer.setParams({ mapillary: false });
-  assert.deepEqual(shown(), [], 'hidden with the switch');
+  assert.deepEqual(viewer.credits, [], 'goes with the switch');
   layer.setParams({ mapillary: true });
-  assert.deepEqual(shown(), [MAPILLARY_CREDIT_HTML]);
+  assert.equal(listed().length, 1);
   layer.disable();
-  assert.deepEqual(shown(), [], 'the credit goes with the layer');
+  assert.deepEqual(viewer.credits, [], 'goes with the layer');
 });
 
 test('coverage asks for no tiles before the key status is known, and none without a key', async (t) => {
@@ -330,16 +336,11 @@ function fakeViewer() {
     disableRootEvents: true,
     onwheel: null,
   });
-  return {
+  const viewer = {
     credits,
     flights,
     scene: {
       canvas,
-      primitives: { add: (p) => p, remove() {} },
-      // Enough of a scene for the position marker to clamp to the ground.
-      frameState: { mode: Cesium.SceneMode.SCENE3D },
-      updateHeight: () => () => {},
-      getHeight: () => undefined,
     },
     camera: {
       changed: new Cesium.Event(),
@@ -355,7 +356,9 @@ function fakeViewer() {
       },
     },
     creditDisplay: {
-      addStaticCredit: (credit) => credits.push(credit),
+      // The renderer's own CesiumJS credit aside.
+      addStaticCredit: (credit) =>
+        credit.html.includes('CesiumJS') || credits.push(credit),
       removeStaticCredit: (credit) => {
         // Cesium ignores a credit it does not hold.
         const at = credits.indexOf(credit);
@@ -363,6 +366,7 @@ function fakeViewer() {
       },
     },
   };
+  return bindFakeCesiumCamera(viewer, streetPorts(viewer));
 }
 
 /** A layer over `providers`, initialised and enabled on a stand-in viewer. */
@@ -466,7 +470,7 @@ test('openNearest without the panel reports it instead of loading forever', asyn
   assert.equal(await layer.openNearest({ lat: 38.58, lon: -121.49 }), false);
   const { street } = layer.getUIState();
   assert.equal(street.loading, false);
-  assert.match(street.error, /Open the Street Level panel/);
+  assert.match(street.error, /Open Context to view street-level imagery/);
   assert.equal(provider.calls.mount, 0);
 });
 
@@ -513,8 +517,60 @@ test('a provider withdraws only the error it reported', async (t) => {
   actions.reportError('Sequence images unavailable');
   await layer.openImage('mapillary', 'img1');
   actions.reportError(null);
-  assert.match(layer.getUIState().street.error, /Open the Street Level panel/);
+  assert.match(
+    layer.getUIState().street.error,
+    /Open Context to view street-level imagery/,
+  );
 });
+test('a line lookup stops playback whether or not it finds a photo', async (t) => {
+  const { lookups, nearestImage } = slowLookups();
+  const provider = posingProvider({ nearestImage });
+  const create = provider.create;
+  const playback = [];
+  provider.create = (context) => {
+    const instance = create(context);
+    instance.viewer.stopPlayback = () =>
+      playback.push([...provider.calls.open]);
+    return instance;
+  };
+  const { layer } = await enabledLayer(t, [provider]);
+  layer.attachViewerHost({});
+  assert.equal(await layer.openImage('mapillary', 'playing'), true);
+  const point = { lat: 38.58, lon: -121.49 };
+  const options = { replace: false, sequenceId: 'sequence', frame: false };
+  const miss = layer.openNearest(point, options);
+  lookups[0].answer.resolve(null);
+  assert.equal(await miss, false);
+  assert.deepEqual(playback, [['playing']]);
+
+  const found = layer.openNearest(point, options);
+  lookups[1].answer.resolve('picked');
+  assert.equal(await found, true);
+  assert.deepEqual(playback, [['playing'], ['playing']]);
+  assert.equal(layer.settledPhotoId(), 'mapillary:picked');
+});
+
+test('a line click on the sky opens nothing and stops playback, keeping the photo', async (t) => {
+  const provider = posingProvider({});
+  const create = provider.create;
+  let stops = 0;
+  provider.create = (context) => {
+    const instance = create(context);
+    instance.viewer.stopPlayback = () => stops++;
+    return instance;
+  };
+  const { layer } = await enabledLayer(t, [provider]);
+  layer.attachViewerHost({});
+  assert.equal(await layer.openImage('mapillary', 'playing'), true);
+  provider.context().actions.cancelNearest();
+  assert.equal(stops, 1);
+  assert.equal(
+    layer.settledPhotoId(),
+    'mapillary:playing',
+    'the photo stays open',
+  );
+});
+
 test('an older nearest lookup that answers late cannot replace a newer one', async (t) => {
   const { lookups, nearestImage } = slowLookups();
   const provider = fakeProvider({ nearestImage });
@@ -608,9 +664,9 @@ test('switching a provider on while the layer is off activates nothing (M01)', a
   layer.setProviderEnabled('mapillary', true);
   layer.setParams({ mapillary: false });
   layer.setParams({ mapillary: true });
-  await new Promise((resolve) => setTimeout(resolve, 40)); // past whenIdle
+  // Nothing above is async; a turn lets any stray follow-up run.
+  await settle();
   assert.equal(provider.calls.activate, 0, 'no coverage drawn');
-  assert.deepEqual(viewer.credits, [], 'no credit shown');
   assert.deepEqual(prewarmed, [], 'no viewer stood up');
   assert.equal(layer.getUIState().providers[0].on, true, 'the switch is kept');
   // Enabling the layer is what activates it, once.
@@ -657,9 +713,25 @@ async function withStreetView(
   const { layer, viewer } = await enabledLayer(t, [mapillary, google]);
   const stack = fakeMapStack(mapStack);
   layer.attachMapStackController(stack);
-  layer.attachViewerHost(fakeHost());
+  layer.attachViewerHost(fakeHost(), {
+    prepare: () => true,
+    isVisible: () => true,
+  });
   return { layer, viewer, stack, fake, loader, mapillaryLookups };
 }
+
+test("Street View's Google credit is on the map while it is lit, and goes with it", async (t) => {
+  const { layer, viewer } = await withStreetView(t);
+  const onMap = () => viewer.credits.filter((credit) => credit.showOnScreen);
+  assert.deepEqual(onMap(), [], 'Mapillary lit: nothing on the map');
+  layer.setProviderEnabled('google', true);
+  await settle();
+  assert.equal(onMap().length, 1);
+  assert.match(onMap()[0].html, /Google/);
+  layer.setProviderEnabled('google', false);
+  await settle();
+  assert.deepEqual(onMap(), []);
+});
 
 test('Street View starts off, and the layer row names the key of the providers that are on', async (t) => {
   const { layer } = await withStreetView(t);
@@ -811,7 +883,11 @@ test('under Google 3D the ground is measured again once its tiles load, without 
   const viewer = fakeViewer();
   // 4 km up the ellipsoid, 2 km over a city whose tiles are still loading.
   let ground;
-  viewer.camera.positionCartographic = { height: 4000 };
+  viewer.camera.positionCartographic = {
+    longitude: 0,
+    latitude: 0,
+    height: 4000,
+  };
   viewer.scene.globe = { show: false };
   viewer.scene.sampleHeightSupported = true;
   viewer.scene.sampleHeight = () => ground;
@@ -835,7 +911,11 @@ test('an unknown ground is measured only a few times, and not after the layer is
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = fakeViewer();
   let samples = 0;
-  viewer.camera.positionCartographic = { height: 4000 };
+  viewer.camera.positionCartographic = {
+    longitude: 0,
+    latitude: 0,
+    height: 4000,
+  };
   viewer.scene.globe = { show: false };
   viewer.scene.sampleHeightSupported = true;
   viewer.scene.sampleHeight = () => {
@@ -916,13 +996,12 @@ test('off Google 3D not even Google\u2019s script is loaded for Street View', as
   });
   layer.setProviderEnabled('google', true);
   layer.attachViewerHost({ ownerDocument: { createElement: () => ({}) } });
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await settle();
   assert.deepEqual(loader.imports, [], 'no prewarm, no lookup');
 });
 
 test('the button’s “centre of the view” is the ground under the middle of the screen', async (t) => {
   const { createStreetLevelLayer: create } = await import('./index.js');
-  const scenePick = await import('../../data/scenePick.js');
   const lookups = [];
   const provider = fakeProvider({
     nearestImage: async (point) => {
@@ -943,7 +1022,7 @@ test('the button’s “centre of the view” is the ground under the middle of 
   });
   viewer.scene.canvas.clientWidth = 1000;
   viewer.scene.canvas.clientHeight = 600;
-  const layer = create({ providers: [provider], services: { scenePick } });
+  const layer = create({ providers: [provider] });
   layer.init(viewer);
   layer.enable(viewer);
   t.after(() => {
@@ -956,9 +1035,45 @@ test('the button’s “centre of the view” is the ground under the middle of 
   assert.ok(Math.abs(lookups[0].lon - -121.4937) < 1e-9);
 });
 
+test('a pick that fails at the screen centre counts as a miss, and the ellipsoid answers', async (t) => {
+  const { createStreetLevelLayer: create } = await import('./index.js');
+  const lookups = [];
+  const provider = fakeProvider({
+    nearestImage: async (point) => {
+      lookups.push(point);
+      return null;
+    },
+  });
+  const saved = globalThis.document;
+  const drawing = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+  globalThis.document = Object.assign(new EventTarget(), {
+    createElement: () => ({ getContext: () => drawing }),
+  });
+  const viewer = fakeViewer();
+  Object.assign(viewer.scene, {
+    pickPositionSupported: true,
+    pickPosition: () => {
+      throw new Error('no depth');
+    },
+  });
+  viewer.camera.pickEllipsoid = () =>
+    Cesium.Cartesian3.fromDegrees(-121.4937, 38.5799, 0);
+  viewer.scene.canvas.clientWidth = 1000;
+  viewer.scene.canvas.clientHeight = 600;
+  const layer = create({ providers: [provider] });
+  layer.init(viewer);
+  layer.enable(viewer);
+  t.after(() => {
+    layer.destroy();
+    globalThis.document = saved;
+  });
+  await layer.openNearest(undefined, { aim: 'screen-centre' });
+  assert.equal(lookups.length, 1);
+  assert.ok(Math.abs(lookups[0].lat - 38.5799) < 1e-9);
+});
+
 test('OPEN after a link armed opens at its point only while the view centre is still near it', async (t) => {
   const { createStreetLevelLayer: create } = await import('./index.js');
-  const scenePick = await import('../../data/scenePick.js');
   const lookups = [];
   const provider = fakeProvider({
     nearestImage: async (point, options) => {
@@ -979,7 +1094,7 @@ test('OPEN after a link armed opens at its point only while the view centre is s
   });
   viewer.scene.canvas.clientWidth = 1000;
   viewer.scene.canvas.clientHeight = 600;
-  const layer = create({ providers: [provider], services: { scenePick } });
+  const layer = create({ providers: [provider] });
   layer.init(viewer);
   layer.enable(viewer);
   t.after(() => {
@@ -1006,7 +1121,6 @@ test('OPEN after a link armed opens at its point only while the view centre is s
 
 test('the button aimed at the sky opens nothing, and says to aim at a street', async (t) => {
   const { createStreetLevelLayer: create } = await import('./index.js');
-  const scenePick = await import('../../data/scenePick.js');
   const lookups = [];
   const provider = fakeProvider({
     nearestImage: async (point) => {
@@ -1028,7 +1142,7 @@ test('the button aimed at the sky opens nothing, and says to aim at a street', a
   viewer.camera.pickEllipsoid = () => undefined;
   viewer.scene.canvas.clientWidth = 1000;
   viewer.scene.canvas.clientHeight = 600;
-  const layer = create({ providers: [provider], services: { scenePick } });
+  const layer = create({ providers: [provider] });
   layer.init(viewer);
   layer.enable(viewer);
   t.after(() => {
@@ -1111,6 +1225,81 @@ test('a provider’s openNearest (a line click) asks only that provider and leav
   await lit.context().actions.openNearest(point);
   assert.deepEqual(lit.calls.open, ['lit-near']);
   assert.equal(viewer.flights.started, 0, 'the user picked the spot');
+});
+
+test('Context reads the drawn lines near a point, and a line opens the photo nearest it', async (t) => {
+  const asked = [];
+  const lit = posingProvider({
+    nearestImage: async (point) => {
+      asked.push(point);
+      return 'near-photo';
+    },
+  });
+  const create = lit.create;
+  lit.create = (context) => ({
+    ...create(context),
+    coverageNear: (point, radiusKm) =>
+      radiusKm >= 1
+        ? [
+            {
+              sequenceId: 's1',
+              lat: 38.581,
+              lon: -121.494,
+              km: 0.1,
+              capturedAt: 0,
+              isPano: true,
+            },
+            {
+              sequenceId: 's2',
+              lat: 38.585,
+              lon: -121.494,
+              km: 0.5,
+              capturedAt: 0,
+              isPano: false,
+            },
+          ]
+        : [],
+  });
+  const { layer } = await enabledLayer(t, [lit]);
+  layer.attachViewerHost({});
+  const here = { lat: 38.58, lon: -121.494 };
+  const records = layer.getRecordsNear(here, 2);
+  assert.deepEqual(
+    records.map((record) => [record.id, record.lat, record.provider]),
+    [
+      ['near:mapillary:38.581000,-121.494000:s1', 38.581, 'Mapillary'],
+      ['near:mapillary:38.585000,-121.494000:s2', 38.585, 'Mapillary'],
+    ],
+    'one record per drawn line in Nearby',
+  );
+  assert.deepEqual(
+    layer.getRecordsNear(here, 0.5),
+    [],
+    'nothing past the radius',
+  );
+  const beforeOpen = layer.getStats().recordsRevision;
+  assert.equal(await layer.openPhoto(records[0].id), true);
+  assert.notEqual(layer.getStats().recordsRevision, beforeOpen);
+  const beforeDraw = layer.getStats().recordsRevision;
+  lit.stats.drawnVersion = 1;
+  assert.notEqual(layer.getStats().recordsRevision, beforeDraw);
+  assert.deepEqual(
+    asked,
+    [{ lat: 38.581, lon: -121.494 }],
+    'the source is asked at the line',
+  );
+  assert.deepEqual(lit.calls.open, ['near-photo']);
+  assert.equal(
+    layer.getRecordsNear(here, 2)[0].id,
+    'mapillary:near-photo',
+    'the opened photo leads, before the lines',
+  );
+  layer.disable();
+  assert.deepEqual(
+    layer.getRecordsNear(here, 2),
+    [],
+    'nothing while the layer is off',
+  );
 });
 
 test('KartaView through the core: its lines counted as streets', async (t) => {
@@ -1260,7 +1449,6 @@ test('an armed lookup asks nothing until the OPEN press, then opens at its point
     { providerIds: ['google'], radiusM: 250 },
   );
   await settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
   // The click gate: arming is free. No provider was asked, nothing opened.
   assert.equal(
     fake.lookups.length,
@@ -1487,7 +1675,6 @@ test('an armed lookup dies with its source: switched off, or its map gone', asyn
 
 test('a lookup armed with no point opens under the middle of the screen on the press', async (t) => {
   const { createStreetLevelLayer: create } = await import('./index.js');
-  const scenePick = await import('../../data/scenePick.js');
   const lookups = [];
   const provider = fakeProvider({
     nearestImage: async (point, options) => {
@@ -1515,7 +1702,7 @@ test('a lookup armed with no point opens under the middle of the screen on the p
     layer?.destroy();
     globalThis.document = saved;
   });
-  layer = create({ providers: [provider], services: { scenePick } });
+  layer = create({ providers: [provider] });
   layer.init(viewer);
   layer.enable(viewer);
   layer.armNearest(null, { providerIds: [provider.id], radiusM: 250 });
@@ -1905,17 +2092,16 @@ test('show_street_level switches from KartaView to Panoramax and opens its photo
 });
 
 test('the panel says why a lit Street View draws nothing off Google 3D', async (t) => {
-  const { presentStreetLevelPanel } =
+  const { presentStreetLevel } =
     await import('../../ui/streetLevelPresentation.js');
   const { layer, stack } = await withStreetView(t);
   layer.setProviderEnabled('google', true);
   stack.switchTo('esri-imagery');
-  const view = presentStreetLevelPanel(layer.getUIState());
+  const view = presentStreetLevel(layer.getUIState());
   assert.match(view.meta, /Google Street View needs the Google 3D map/);
 });
 
 test('OPEN aimed at the sky after a link armed opens nothing: never the far link point', async (t) => {
-  const scenePick = await import('../../data/scenePick.js');
   const lookups = [];
   const provider = fakeProvider({
     nearestImage: async (point) => {
@@ -1924,7 +2110,6 @@ test('OPEN aimed at the sky after a link armed opens nothing: never the far link
     },
   });
   const { layer } = await enabledLayer(t, [provider], {
-    services: { scenePick },
     setup: (viewer) => {
       // Every pick misses the ground: the screen centre is sky.
       Object.assign(viewer.scene, {
@@ -1948,7 +2133,6 @@ test('OPEN aimed at the sky after a link armed opens nothing: never the far link
 });
 
 test('a request of its own (armed: false) neither uses nor drops the link’s armed point', async (t) => {
-  const scenePick = await import('../../data/scenePick.js');
   const lookups = [];
   const provider = fakeProvider({
     nearestImage: async (point, options) => {
@@ -1958,7 +2142,6 @@ test('a request of its own (armed: false) neither uses nor drops the link’s ar
   });
   const centre = Cesium.Cartesian3.fromDegrees(-121.4937, 38.5799, 0);
   const { layer } = await enabledLayer(t, [provider], {
-    services: { scenePick },
     setup: (viewer) => {
       Object.assign(viewer.scene, {
         pickPositionSupported: true,
@@ -2130,4 +2313,183 @@ test('proceed() is asked after the lookup: false loads nothing and clears the sp
     await layer.openNearest({ lat: 1, lon: 2 }, { proceed: () => true }),
     true,
   );
+});
+
+test('subscribePhotoViewer hands on the photo viewer a provider presents, the later mount’s while two overlap', async (t) => {
+  const presenting = (id, pickPrefix) => {
+    const provider = fakeProvider({ id, pickPrefix });
+    const create = provider.create;
+    const listeners = new Set();
+    provider.present = (view) => {
+      for (const listener of [...listeners]) listener(view);
+    };
+    provider.create = (context) => {
+      const instance = create(context);
+      instance.viewer.subscribeView = (listener) => {
+        listeners.add(listener);
+        listener(null);
+        return () => listeners.delete(listener);
+      };
+      return instance;
+    };
+    return provider;
+  };
+  const a = presenting('mapillary', 'mly:');
+  const b = presenting('other', 'oth:');
+  const { layer } = await enabledLayer(t, [a, b]);
+  const shown = [];
+  const unsubscribe = layer.subscribePhotoViewer((view) => shown.push(view));
+  assert.deepEqual(shown, [null], 'the current one first');
+  const supersede = () => {};
+  const viewA = { host: 'a', mountKey: 1, actions: { supersede } };
+  const viewB = { host: 'b', mountKey: 2, actions: { supersede } };
+  a.present(viewA);
+  b.present(viewB);
+  a.present(null);
+  b.present(null);
+  assert.deepEqual(shown, [null, viewA, viewB, null]);
+  unsubscribe();
+  a.present(viewA);
+  assert.equal(shown.length, 4, 'unsubscribed');
+});
+
+test('another pick withdraws a Mapillary line click’s lookup before it opens', async (t) => {
+  const answer = deferred();
+  const source = fakeMapillarySource({ nearestImages: () => answer.promise });
+  const photoViewer = posingViewer();
+  const def = createMapillaryProvider({ source, photoViewer });
+  let instance = null;
+  const { layer } = await startLayer(t, {
+    source,
+    photoViewer,
+    providers: [
+      {
+        ...def,
+        create(context) {
+          instance = def.create(context);
+          return instance;
+        },
+      },
+    ],
+  });
+  layer.attachViewerHost({});
+  const point = { lon: -121.49, lat: 38.58 };
+  assert.equal(
+    instance.handlePick('mly:seq:S', { groundPoint: () => point }),
+    true,
+  );
+  assert.equal(layer.getUIState().street.loading, true, 'looking it up');
+  assert.equal(layer.withdrawPhoto(), true);
+  answer.resolve([
+    {
+      id: 'S1',
+      sequence: 'S',
+      is_pano: false,
+      captured_at: 10,
+      geometry: { type: 'Point', coordinates: [point.lon, point.lat] },
+    },
+  ]);
+  await settle();
+  await settle();
+  assert.deepEqual(photoViewer.calls.open, [], 'nothing opens later');
+  const { street } = layer.getUIState();
+  assert.deepEqual([street.open, street.loading], [false, false]);
+});
+
+test('a card holds its lookup through stale steps and reselecting the displayed photo cancels it without another load', async (t) => {
+  const answer = deferred();
+  const provider = posingProvider({ nearestImage: () => answer.promise });
+  const { layer } = await enabledLayer(t, [provider]);
+  layer.attachViewerHost({});
+  await layer.openPhoto('mapillary:A');
+  const lookup = layer.openPhoto('near:mapillary:48.000000,2.000000:S');
+  assert.equal(
+    await provider.context().actions.openImage('step', { request: false }),
+    false,
+  );
+  assert.equal(await layer.openPhoto('mapillary:A'), true);
+  answer.resolve('B');
+  assert.equal(await lookup, null);
+  assert.deepEqual(provider.calls.open, ['A']);
+  assert.equal(layer.getUIState().acceptedPhoto.cardPhotoId, 'mapillary:A');
+});
+
+test('a line acceptance identifies the row which owns it', async (t) => {
+  const provider = posingProvider({ nearestImage: async () => 'B' });
+  const { layer } = await enabledLayer(t, [provider]);
+  layer.attachViewerHost({});
+  const near = 'near:mapillary:48.000000,2.000000:S';
+  assert.equal(await layer.openPhoto(near), true);
+  const accepted = layer.getUIState().acceptedPhoto;
+  assert.equal(accepted.id, 'mapillary:B');
+  assert.equal(accepted.cardPhotoId, near);
+  assert.ok(accepted.requestId > 0);
+});
+
+test('a remembered photo cannot open on a disabled provider, and a cancelled card load has no error', async (t) => {
+  const pending = deferred();
+  const first = posingProvider({ nearestImage: () => pending.promise });
+  const second = fakeProvider({ id: 'other', pickPrefix: 'oth:' });
+  const { layer } = await enabledLayer(t, [first, second]);
+  layer.attachViewerHost({});
+  await layer.openPhoto('mapillary:A');
+  const loading = layer.openPhoto('near:mapillary:48.000000,2.000000:S');
+  layer.setProviderEnabled('other', true);
+  pending.resolve('B');
+  assert.equal(await loading, null);
+  assert.equal(await layer.openPhoto('mapillary:A'), false);
+  assert.deepEqual(first.calls.open, ['A']);
+  assert.equal(layer.getUIState().street.error, null);
+});
+
+test('a plain view read keeps remembered photos while city dots show; the coverage read lists the cities', async (t) => {
+  const { layer } = await enabledLayer(t);
+  const city = { id: 'sl:city:Q90', name: 'Paris', lat: 48.85, lon: 2.35 };
+  const photo = { id: 'mapillary:1', lat: 48.85, lon: 2.35 };
+  layer.getCities = () => [city];
+  layer.getAnalystRecords = () => [photo];
+  layer.getRecordsNear = () => [photo];
+  assert.deepEqual(layer.getViewRecords(10), [photo]);
+  assert.deepEqual(
+    layer.getViewRecords(10, {
+      center: { lat: 48.85, lon: 2.35 },
+      rect: { west: 2, east: 3, south: 48, north: 49 },
+    }),
+    [city],
+  );
+});
+
+test('a filter change drops a city whose only imagery the new filter hides', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    String(url).endsWith('/cities.json')
+      ? Response.json({ meta: {}, rows: CITY_ROWS })
+      : new Response(null, { status: 404 }),
+  );
+  const kartaview = fakeProvider({ id: 'kartaview', pickPrefix: 'kv:' });
+  const create = kartaview.create;
+  kartaview.create = (providerContext) => ({
+    ...create(providerContext),
+    // Lyon has only flat photos; Paris has panoramas too.
+    hasImageryNear: async (city) =>
+      city.name === 'Paris' ||
+      (city.name === 'Lyon' && providerContext.getFilter().pano !== 'pano'),
+  });
+  // From orbit no coverage line draws: the city dots stand in.
+  Object.assign(kartaview.stats, { tooHigh: true, count: 0, loading: false });
+  const { layer } = await enabledLayer(t, [kartaview], {
+    setup: (viewer) => {
+      viewer.camera.positionCartographic = {
+        longitude: 0,
+        latitude: 0,
+        height: 9_000_000,
+      };
+    },
+  });
+  layer.setParams({ kartaview: true });
+  const names = () => (layer.getCities() ?? []).map((city) => city.name).sort();
+  await until(() => names().length >= 2);
+  assert.deepEqual(names(), ['Lyon', 'Paris']);
+  layer.setParams({ pano: 'pano' });
+  await until(() => names().length === 1);
+  assert.deepEqual(names(), ['Paris']);
 });

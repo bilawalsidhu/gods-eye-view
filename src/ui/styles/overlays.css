@@ -159,6 +159,39 @@
   left: 36px;
 }
 
+@media (min-width: 721px) {
+  /* The panel rail measures this corner. Reserve its space even when
+     the current summary is short or a translated label wraps. */
+  .hud-top-left {
+    inline-size: min(450px, calc(100vw - 72px));
+    block-size: 7.5rem;
+  }
+
+  #intel-hud[data-variant='minimal'] .hud-top-left {
+    inline-size: min(310px, calc(100vw - 72px));
+    block-size: 5rem;
+  }
+
+  .hud-top-left .hud-content {
+    min-inline-size: 0;
+  }
+
+  .hud-top-left .hud-mode {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /* Three summary lines, with their height kept while fewer show. */
+  #intel-hud[data-hud-style][data-variant='tactical']
+    .hud-top-left
+    .hud-summary {
+    -webkit-line-clamp: 3;
+    min-block-size: 3lh;
+  }
+}
+
 .hud-top-right {
   top: 120px;
   right: 36px;
@@ -310,8 +343,10 @@
   bottom: 12vh;
 }
 
+/* Minimal keeps its coordinates in the corner block, where the other layouts
+   have them; the full-width strip would only repeat the same position. */
 #intel-hud[data-variant='minimal'] .hud-bottom-bar {
-  display: flex;
+  display: none;
   bottom: calc(12vh + 4rem);
 }
 
@@ -327,7 +362,7 @@
 :root[data-scope-mask='off']
   #intel-hud:is([data-variant='minimal'], [data-variant='tactical'])
   .hud-readout,
-:root[data-scope-mask='off']:not([data-ui-theme='cyber']) .scene-text-holdout {
+:root[data-scope-mask='off'] .scene-text-holdout {
   background: rgba(0, 0, 0, 0.7);
   box-shadow: none;
   border-radius: 2px;
@@ -355,9 +390,7 @@
   #intel-hud:is([data-variant='minimal'], [data-variant='tactical'])
   :is(.hud-top-right, .hud-bottom-right)
   .hud-readout,
-:root[data-scope-mask='off']:not([data-ui-theme='cyber'])
-  #style-indicator
-  .scene-text-holdout {
+:root[data-scope-mask='off'] #style-indicator .scene-text-holdout {
   margin-inline-start: auto;
 }
 
@@ -397,9 +430,7 @@
   text-overflow: ellipsis;
 }
 
-:root[data-scope-mask='off']:not([data-ui-theme='cyber'])
-  #title-bar
-  h1::before {
+:root[data-scope-mask='off'] #title-bar h1::before {
   content: '';
   position: absolute;
   inset: -0.12em -6px;
@@ -408,18 +439,16 @@
   background: rgba(0, 0, 0, 0.7);
 }
 
-:root[data-scope-mask='off']:not([data-ui-theme='cyber'])
+:root[data-scope-mask='off']
   :is(#title-bar .subtitle, #style-indicator .indicator-label) {
   color: var(--text-secondary);
 }
 
-:root[data-scope-mask='off']:not([data-ui-theme='cyber']) #title-bar .subtitle {
+:root[data-scope-mask='off'] #title-bar .subtitle {
   margin-top: 8px;
 }
 
-:root[data-scope-mask='off']:not([data-ui-theme='cyber'])
-  #style-indicator
-  .indicator-value {
+:root[data-scope-mask='off'] #style-indicator .indicator-value {
   margin-top: 4px;
 }
 
@@ -429,8 +458,6 @@
   display: none;
 }
 
-:root[data-scope-mask='off']:not([data-ui-theme='cyber'])
-  #title-bar
-  .frame-rate-readout {
+:root[data-scope-mask='off'] #title-bar .frame-rate-readout {
   margin-top: 6px;
 }

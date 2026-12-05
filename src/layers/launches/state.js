@@ -1,26 +1,17 @@
-import * as Cesium from 'cesium';
 import { worldClock, worldTimeFor } from '../../time/worldClock.js';
+import { SATELLITE_SETTLE_TIMEOUT_MS } from './policy.js';
 
-export function createState({ services }) {
-  const { setOverlayEntries, setOverlaySourceVisible, clearOverlaySource } =
-    services.overlays;
+export function createState() {
   const state = {};
 
-  state.DEFAULT_OVERLAY_HOST = Object.freeze({
-    setEntries: setOverlayEntries,
-    setVisible: setOverlaySourceVisible,
-    clearSource: clearOverlaySource,
-  });
-
-  state._dataSource = null;
+  // The layer's draw sets by name, while it is initialised.
+  state._missionSets = null;
 
   state._count = 0;
 
   state._lastUpdate = null;
 
   state._lastError = null;
-
-  state._lastErrorAt = null;
 
   state._entryCameraView = null;
 
@@ -33,9 +24,7 @@ export function createState({ services }) {
 
   state._orbitMatches = 0;
 
-  state._clickHandler = null;
-
-  state._moveHandler = null;
+  state._inputSubscription = null;
 
   state._viewer = null;
 
@@ -55,9 +44,13 @@ export function createState({ services }) {
 
   state._lifecycleToken = 0;
 
+  /** Bound on waiting for pending Satellites work around a mission. */
+  state.satelliteSettleTimeoutMs = SATELLITE_SETTLE_TIMEOUT_MS;
+
   state._enabled = false;
 
   state._selectedLaunchId = null;
+  state._holdEntryFlight = null;
 
   state._explicitSelection = false;
 
@@ -70,6 +63,7 @@ export function createState({ services }) {
   state._missionPanelSignature = null;
 
   state._missionPanelListeners = new Set();
+  state._globePickListeners = new Set();
 
   state._missionRosterView = null;
 
@@ -132,30 +126,17 @@ export function createState({ services }) {
 
   state._missionOverlayRecords = new Map();
 
-  state._missionOverlayHost = state.DEFAULT_OVERLAY_HOST;
-
   state._selectedMissionOverlayTimeText = null;
-
-  state._missionZoomAnchorRemover = null;
 
   state._missionZoomAnchorId = null;
 
-  state._launchPadZonePrimitive = null;
+  state._launchPadZoneItem = null;
 
   state._launchPadZoneRemover = null;
 
   state._launchPadZoneLaunchId = null;
 
   state._missionOrbitPrimitives = new Map();
-
-  state._declutterTime = new Cesium.JulianDate();
-
-  state._declutterOccluder = new Cesium.EllipsoidalOccluder(
-    Cesium.Ellipsoid.WGS84,
-    new Cesium.Cartesian3(),
-  );
-
-  state._missionRingDate = new Date(0);
 
   /** The time the launch window ends at, in epoch ms. */
 
@@ -189,9 +170,6 @@ export function createState({ services }) {
 
   state._pendingLaunchIds = new Set();
 
-  state._missionOrbitPatternRegistered = false;
-
-  state._pathDistanceCache = new WeakMap();
   state._sourceController = new AbortController();
   return state;
 }

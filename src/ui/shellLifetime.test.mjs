@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LocationNavigation } from './locationNavigation.js';
 import { LayerBindings } from './layerBindings.js';
+import { bindRenderer } from '../render/rendererOf.js';
+import { worldClock } from '../time/worldClock.js';
 
 function replaceWindow(t, value) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -12,12 +14,13 @@ function replaceWindow(t, value) {
   });
 }
 
-function location(t) {
+function location(t, { homeView = null } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   replaceWindow(t, { setTimeout });
   const calls = [];
   let hooks;
   const owner = new LocationNavigation({
+    homeView,
     viewer: { camera: {
       cancelFlight() {}, lookAtTransform() {},
       positionCartographic: { latitude: 0, longitude: 0, height: 20000000 },
@@ -25,7 +28,11 @@ function location(t) {
     services: {
       OrbitController: class { stop() { calls.push('orbit-stop'); } },
       GLOBE_VIEW: { heightM: 20000000 },
-      flyToGlobeView(_viewer, callbacks) { hooks = callbacks; return {}; },
+      flyToGlobeView(_viewer, callbacks) {
+        hooks = callbacks;
+        calls.push(callbacks.view ? `fly ${callbacks.view.lat},${callbacks.view.lon}` : 'fly here');
+        return {};
+      },
       interruptCameraMotion() {},
       militaryAwarenessLayer: {}, satellitesLayer: {}, rocketLaunchesLayer: {},
       trafficLayer: {
@@ -38,6 +45,7 @@ function location(t) {
     elements: {}, navigation: {}, readCockpit: () => null,
     operations: {
       _stampNavigation() {}, _updateTrafficSyncChip() {},
+      _noteViewCommand() { calls.push('view-command'); },
       _runExplicitNavigation(_noun, run) { return run(); },
     },
   });
@@ -57,6 +65,72 @@ test('shell disposal settles a pending globe reset once and revokes its timeout'
   assert.deepEqual(calls, after);
   assert.equal(calls.filter(c => c === 'resume').length, 1);
   assert.equal((await owner.resetToGlobeView()).cancelled, true);
+});
+
+test('only a completed globe reset releases remembered Context list order', async (t) => {
+  const { owner, calls, readHooks } = location(t);
+  const notifications = () => calls.filter((call) => call === 'view-command').length;
+  const cancelled = owner.resetToGlobeView();
+  const old = readHooks();
+  assert.equal(notifications(), 0);
+  old.onCancel();
+  assert.equal((await cancelled).ok, false);
+  old.onComplete();
+  assert.equal(notifications(), 0);
+
+  const pending = owner.resetToGlobeView();
+  assert.equal(owner.resetToGlobeView(), pending);
+  assert.equal(notifications(), 0);
+  readHooks().onComplete();
+  assert.equal((await pending).ok, true);
+  readHooks().onComplete();
+  assert.equal(notifications(), 1);
+  owner.destroy();
+});
+
+test('only an explicit fullReset globe reset dispatches gev:globe-reset', async (t) => {
+  const { owner, readHooks } = location(t);
+  const events = [];
+  const prevDispatch = globalThis.window.dispatchEvent;
+  globalThis.window.dispatchEvent = (event) => {
+    events.push(event?.type);
+    return true;
+  };
+  t.after(() => {
+    if (globalThis.window) globalThis.window.dispatchEvent = prevDispatch;
+  });
+
+  // Camera-only resetToGlobeView (e.g. voice zoom_to_globe, logo returnToStart,
+  // first-run flyToGlobe) must NOT fire gev:globe-reset.
+  const camOnly = owner.resetToGlobeView();
+  readHooks().onComplete();
+  assert.equal((await camOnly).ok, true);
+  assert.deepEqual(events, []);
+
+  // Explicit Full Reset button dispatches gev:globe-reset once on completion.
+  const explicit = owner.resetToGlobeView({ fullReset: true });
+  readHooks().onComplete();
+  assert.equal((await explicit).ok, true);
+  assert.deepEqual(events, ['gev:globe-reset']);
+  owner.destroy();
+});
+
+test('the logo goes live and flies to the home view, replacing a globe reset under way', async (t) => {
+  const { owner, calls, readHooks } = location(t, {
+    homeView: { lon: -82.5, lat: 35, height: 23000000 },
+  });
+  worldClock.seek(Date.now() - 3 * 3600 * 1000);
+  assert.equal(worldClock.isLive(), false);
+  const reset = owner.resetToGlobeView();
+  const home = owner.returnToStart();
+  assert.notEqual(home, reset);
+  assert.equal((await reset).cancelled, true);
+  assert.equal(worldClock.isLive(), true);
+  assert.deepEqual(calls.filter((c) => c.startsWith('fly')), ['fly here', 'fly 35,-82.5']);
+  readHooks().onComplete();
+  assert.equal((await home).cancelled, false);
+  assert.equal((await home).heightKm, 23000);
+  owner.destroy();
 });
 
 test('world jump completion cannot revive navigation after shell disposal', (t) => {
@@ -128,12 +202,16 @@ test('camera-entry listeners are removed before any asynchronous layer cleanup',
   const { owner } = bindings(t);
   let changes = 0;
   let trackedCallback;
-  owner.viewer = { trackedEntityChanged: {
-    addEventListener(callback) {
+  // What the camera follows changes through its port's followChanged.
+  owner.viewer = {};
+  bindRenderer(owner.viewer, { camera: {
+    followed: null,
+    on(event, callback) {
+      if (event !== 'followChanged') return () => {};
       trackedCallback = callback;
       return () => { changes += 1; };
     },
-  } };
+  } });
   owner._stampNavigation = () => { changes += 100; };
   owner.observeCamera();
   owner.stop();
@@ -160,4 +238,16 @@ test('weather shell supplies live imagery hosts to wind and observations and rel
   for (const id of ids) assert.equal(attached.get(id).imageryHost(), host);
   owner.disconnect();
   for (const id of ids) assert.equal(attached.get(id), null);
+});
+
+test('the shell supplies city navigation to mapped cameras and releases it', (t) => {
+  const { owner } = bindings(t);
+  let attached;
+  owner.attachDataManager({
+    layers: new Map([['alpr-cameras', { module: { attachShellServices(services) { attached = services; } } }]]),
+    subscribe: () => () => {},
+  });
+  assert.equal(typeof attached.runNavigation, 'function');
+  owner.disconnect();
+  assert.equal(attached, null);
 });

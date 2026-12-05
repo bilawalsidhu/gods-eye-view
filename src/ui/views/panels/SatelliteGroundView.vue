@@ -1,0 +1,150 @@
+<script setup>
+import { computed, ref, watch } from 'vue';
+import { greatCircleKm } from '../../../geoDistance.js';
+import { nearestCity } from '../../../data/wikidataCities.js';
+import { placeBelow } from '../../../data/placeBelow.js';
+import { cardImagery, imageryBlock, imageryCredit, onTileMap } from '../../mapTiles.js';
+import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
+
+// The ground beneath the satellite, from cardImagery(). The still is
+// retaken as the satellite moves, and its tiles load only while the view shows.
+// With a swath, the view stands back so the swath, drawn to scale as a
+// faint outline, takes about half its width, with the coast and
+// places round it. Without one, near a town it looks close in, at
+// street-block scale; over open water or empty land, where a close view
+// would be a blank, it stands well back so coasts and terrain show. The
+// imagery's credit sits at the foot. The long form expands on demand.
+const props = defineProps({
+  lat: { type: Number, default: null },
+  lon: { type: Number, default: null },
+  /** Whether the view is the one showing; each showing takes a new still. */
+  active: { type: Boolean, default: false },
+  /** The swath it sees, in km: drawn to scale on the ground when known. */
+  swathKm: { type: Number, default: null },
+});
+
+const hasSwath = computed(() => Number.isFinite(props.swathKm) && props.swathKm > 0);
+
+const CLOSE_ZOOM = 13;
+const WIDE_ZOOM = 4;
+
+const root = ref(null);
+/** The view's laid-out width, or the usual one before layout. */
+function viewWidth() {
+  const width = root.value?.getBoundingClientRect?.().width;
+  return Number.isFinite(width) && width > 0 ? width : GROUND_VIEW_WIDTH_PX;
+}
+
+/** The spot the still was taken at, how close it looks and what is near. */
+const spot = ref(null);
+let taking = 0;
+let takenAt = 0;
+let framedWidth = 0;
+async function take() {
+  if (!Number.isFinite(props.lat) || !Number.isFinite(props.lon)) return;
+  const lat = props.lat;
+  const lon = props.lon;
+  const turn = ++taking;
+  takenAt = Date.now();
+  let city = null;
+  try {
+    city = await nearestCity(lat, lon, { radiusKm: 40, nearKm: 15 });
+  } catch {
+    city = null;
+  }
+  if (turn !== taking) return;
+  framedWidth = hasSwath.value ? viewWidth() : 0;
+  const frame = hasSwath.value ? groundFrame(lat, props.swathKm, framedWidth) : null;
+  const zoom = frame ? frame.zoom : city ? CLOSE_ZOOM : WIDE_ZOOM;
+  spot.value = { lat, lon, zoom, scale: frame?.scale ?? 1, near: city?.name || '' };
+  if (city?.name) return;
+  // The still is already visible while bundled geography names this point.
+  const place = await placeBelow(lat, lon).catch(() => null);
+  if (turn === taking && place?.name) {
+    spot.value = { ...spot.value, near: place.division || place.name };
+  }
+}
+watch(
+  () => props.active,
+  (shown) => {
+    if (shown) void take();
+    else taking++; // Discard a city lookup that started while this card was visible.
+  },
+  { immediate: true },
+);
+// Resizing changes the scale of the current still, not its location or age.
+watch(
+  () => props.active && hasSwath.value && root.value,
+  (element, _, onCleanup) => {
+    if (!element || typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!spot.value || !props.active || !hasSwath.value || width <= 0 || width === framedWidth) return;
+      const { zoom, scale } = groundFrame(spot.value.lat, props.swathKm, width);
+      framedWidth = width;
+      spot.value = { ...spot.value, zoom, scale };
+    });
+    observer.observe(element);
+    onCleanup(() => observer.disconnect());
+  },
+);
+// A swath that only becomes known after the still was taken reframes it.
+watch(hasSwath, (now) => now && props.active && take());
+// The ground under the craft moves on (several kilometres a second), so the
+// still is taken again while it shows once the craft has gone a quarter of
+// its swath (25 km without one) from it, at most every RETAKE_MS: the
+// picture and its label stay on the ground it sees now, as Nearby does.
+const RETAKE_MS = 30_000;
+watch(
+  () => [props.lat, props.lon],
+  ([lat, lon]) => {
+    const was = spot.value;
+    if (!props.active || !was || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const reach = hasSwath.value ? props.swathKm / 4 : 25;
+    if (greatCircleKm(was, { lat, lon }) <= reach) return;
+    if (Date.now() - takenAt < RETAKE_MS) return;
+    void take();
+  },
+);
+
+const look = cardImagery();
+const onMap = computed(() => Boolean(look && spot.value) && onTileMap(spot.value.lat));
+const block = computed(() => (spot.value ? imageryBlock(look, spot.value.lat, spot.value.lon, spot.value.zoom) : { tiles: [], labels: [] }));
+const credit = imageryCredit(look);
+
+// The geographic boundary uses the same origin, zoom and scale as the tiles.
+const swath = computed(() => {
+  if (!hasSwath.value || !onMap.value) return null;
+  const { lat, lon, zoom } = spot.value;
+  return swathPaths(lat, lon, props.swathKm, zoom);
+});
+
+const where = computed(() => {
+  if (!spot.value) return '';
+  const { lat, lon } = spot.value;
+  return `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+});
+</script>
+
+<template>
+  <div ref="root" class="satellite-ground" :class="{ 'satellite-ground--no-imagery': !look }">
+    <div :key="where" class="satellite-ground__map" aria-hidden="true">
+      <div class="satellite-ground__scale" :style="spot && spot.scale !== 1 ? { transform: `scale(${spot.scale})` } : undefined">
+        <div class="satellite-ground__imagery">
+          <img v-for="tile in block.tiles" crossorigin="anonymous" :key="tile.key" class="satellite-ground__tile" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+          <img v-for="tile in block.labels" crossorigin="anonymous" :key="`labels-${tile.key}`" class="satellite-ground__tile satellite-ground__tile--labels" :src="tile.src" alt="" draggable="false" :style="{ transform: `translate(${tile.left}px, ${tile.top}px)` }" />
+        </div>
+        <svg v-if="swath" class="satellite-ground__swath" aria-hidden="true">
+          <path class="satellite-ground__swath-fill" :d="swath.fill" />
+          <path class="satellite-ground__swath-edge" :d="swath.outline" />
+        </svg>
+      </div>
+    </div>
+    <span v-if="onMap" class="satellite-ground__point" aria-hidden="true"></span>
+    <span v-if="spot" class="satellite-ground__label"><strong>{{ spot.near ? `${spot.near} · ${where}` : where }}</strong></span>
+    <details v-if="onMap" class="satellite-ground__credit">
+      <summary class="map-credit">{{ credit.short }}</summary>
+      <small class="map-credit">{{ credit.full }}</small>
+    </details>
+  </div>
+</template>

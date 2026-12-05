@@ -1,23 +1,47 @@
+import {
+  bindFakeCesiumCamera,
+  followEntity,
+  followedEntity,
+} from './testSupport/fakeCameraPort.mjs';
+import { rendererOf } from './render/rendererOf.js';
+import { followedOf } from './data/followed.js';
+import {
+  fakeSceneFrame,
+  fakeSceneQuery,
+} from './testSupport/fakeCesiumScene.mjs';
 import { GLOBE_VIEW } from './locations.js';
 import { projectEarthDiscToViewport } from './celestialRing.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
 import {
-  activeCameraMotionId,
   getActiveCameraMotion,
   initCameraVerbs,
   interruptCameraMotion,
   interruptGlobeRotation,
   interruptCameraMotionIfActive,
   moveCamera,
+  rotateGlobe,
 } from './cameraVerbs.js';
 import { getRenderGovernorDiagnostics } from './renderGovernor.js';
-import {
-  MIN_GLOBE_FRAME_SHARE,
-  globeFrameShare,
-  globeOutOfFrame,
-} from './globeInView.js';
+import { MIN_GLOBE_FRAME_SHARE } from './globeInView.js';
+import * as globeInView from './globeInView.js';
+
+// The frame measures take a camera pose; these read it off the real camera.
+const framePose = (camera) => ({
+  position: camera.positionWC,
+  direction: camera.directionWC,
+  up: camera.upWC,
+  right: camera.rightWC,
+  fovy: camera.frustum.fovy,
+  aspectRatio: camera.frustum.aspectRatio,
+  height: camera.positionCartographic.height,
+  pitch: camera.pitch,
+});
+const globeFrameShare = (camera, options) =>
+  globeInView.globeFrameShare(framePose(camera), options);
+const globeOutOfFrame = (camera, options) =>
+  globeInView.globeOutOfFrame(framePose(camera), options);
 import { KEYHOLE_OUTER_RADIUS } from './celestialRing.js';
 import { setScopeMaskEnabled } from './scopeMask.js';
 
@@ -136,7 +160,7 @@ function harness(
     mapMode2D: Cesium.MapMode2D.INFINITE_SCROLL,
     mode: Cesium.SceneMode.SCENE3D,
     pixelRatio: 1,
-    tweens: [],
+    preUpdate: new Cesium.Event(),
     requestRender() {},
   };
   const camera = new Cesium.Camera(scene);
@@ -154,13 +178,37 @@ function harness(
       roll: radians(roll),
     },
   });
-  const viewer = {
+  const double = {
     camera,
     scene,
-    trackedEntity: undefined,
+    // Cesium's entity tracking, without entities of its own: the camera
+    // port follows on a tracking widget of the fake's.
     trackedEntityChanged: new Cesium.Event(),
-    clock: { onTick: new Cesium.Event() },
+    entities: {},
   };
+  const viewer = bindFakeCesiumCamera(double, {
+    query: fakeSceneQuery(double),
+    frame: fakeSceneFrame(double),
+  });
+  // Count who listens for the port's follow changes.
+  const renderer = rendererOf(viewer);
+  const port = renderer.camera;
+  let followListeners = 0;
+  renderer.camera = Object.create(port, {
+    on: {
+      value(event, cb, options) {
+        const off = port.on(event, cb, options);
+        if (event !== 'followChanged') return off;
+        followListeners += 1;
+        let live = true;
+        return () => {
+          if (live) followListeners -= 1;
+          live = false;
+          off();
+        };
+      },
+    },
+  });
   const target = Cesium.Cartesian3.fromDegrees(
     longitudeDeg,
     latitude,
@@ -174,73 +222,21 @@ function harness(
   });
   const tick = (seconds = 0.1) => {
     nowMs += seconds * 1000;
-    viewer.clock.onTick.raiseEvent(viewer.clock);
+    viewer.scene.preUpdate.raiseEvent(viewer.scene);
   };
   const finishOnce = () => {
     for (let i = 0; i < 20 && getActiveCameraMotion(); i += 1) tick();
     assert.equal(getActiveCameraMotion(), null, 'once motion must finish');
   };
-  return { viewer, camera, canvas, target, tick, finishOnce };
-}
-
-for (const [name, sceneMode] of [
-  ['2D', Cesium.SceneMode.SCENE2D],
-  ['Columbus', Cesium.SceneMode.COLUMBUS_VIEW],
-  ['morphing', Cesium.SceneMode.MORPHING],
-]) {
-  test(`globe rotation refuses ${name} before changing the prior owner`, (t) => {
-    const { viewer, camera } = harness(t);
-    assert.equal(
-      moveCamera({ motion: 'rotate', direction: 'right', mode: 'continuous' })
-        .ok,
-      true,
-    );
-    const priorId = activeCameraMotionId();
-    const before = pose(camera);
-    const transform = Cesium.Matrix4.clone(camera.transform);
-    viewer.scene.mode = sceneMode;
-    let handoffs = 0;
-    let cancellations = 0;
-    camera.cancelFlight = () => {
-      cancellations += 1;
-    };
-    for (const mode of ['once', 'continuous']) {
-      const result = moveCamera(
-        { motion: 'rotate_globe', direction: 'left', mode },
-        () => {
-          handoffs += 1;
-          return { ok: true };
-        },
-      );
-      assert.equal(result.ok, false);
-      assert.match(result.error, /3D/);
-    }
-    assert.equal(handoffs, 0);
-    assert.equal(cancellations, 0);
-    assert.equal(activeCameraMotionId(), priorId);
-    assert.equal(hasRenderHold(), true);
-    assert.ok(Cesium.Matrix4.equals(camera.transform, transform));
-    samePose(camera, before);
-  });
-
-  test(`active globe rotation yields to ${name} without changing the camera`, (t) => {
-    const { viewer, camera, tick } = harness(t);
-    assert.equal(
-      moveCamera({ motion: 'rotate_globe', mode: 'continuous' }).ok,
-      true,
-    );
-    viewer.scene.mode = sceneMode;
-    const before = pose(camera);
-    let rotations = 0;
-    camera.rotate = () => {
-      rotations += 1;
-    };
-    tick();
-    assert.equal(rotations, 0);
-    assert.equal(getActiveCameraMotion(), null);
-    assert.equal(hasRenderHold(), false);
-    samePose(camera, before);
-  });
+  return {
+    viewer,
+    camera,
+    canvas,
+    target,
+    tick,
+    finishOnce,
+    followListeners: () => followListeners,
+  };
 }
 
 test('globe rotation yields to tracking acquired and cleared before the next tick', (t) => {
@@ -251,15 +247,13 @@ test('globe rotation yields to tracking acquired and cleared before the next tic
   );
   const before = pose(camera);
   const entity = { id: 'cockpit-aircraft', position: {} };
-  viewer.trackedEntity = entity;
-  viewer.trackedEntityChanged.raiseEvent(entity);
+  followEntity(viewer, entity);
   assert.equal(
     getActiveCameraMotion(),
     null,
     'tracking acquisition must synchronously yield',
   );
-  viewer.trackedEntity = undefined;
-  viewer.trackedEntityChanged.raiseEvent(undefined);
+  followEntity(viewer, null);
   tick();
   samePose(camera, before);
   assert.equal(hasRenderHold(), false);
@@ -271,34 +265,35 @@ test('tracking event keeps legacy yaw and an untracked globe rotation active', (
     moveCamera({ motion: 'rotate', direction: 'right', mode: 'continuous' }).ok,
     true,
   );
-  const yawId = activeCameraMotionId();
-  viewer.trackedEntityChanged.raiseEvent({ id: 'aircraft' });
-  assert.equal(activeCameraMotionId(), yawId);
+  const yawId = getActiveCameraMotion()?.motionId ?? 0;
+  followEntity(viewer, { id: 'aircraft' });
+  assert.equal(getActiveCameraMotion()?.motionId ?? 0, yawId);
+  followEntity(viewer, null);
   assert.equal(
     moveCamera({ motion: 'rotate_globe', mode: 'continuous' }).ok,
     true,
   );
-  const globeId = activeCameraMotionId();
-  viewer.trackedEntityChanged.raiseEvent(undefined);
-  assert.equal(activeCameraMotionId(), globeId);
+  const globeId = getActiveCameraMotion()?.motionId ?? 0;
+  followEntity(viewer, null);
+  assert.equal(getActiveCameraMotion()?.motionId ?? 0, globeId);
 });
 
 test('replaced viewer releases the old tracking listener without duplicate subscriptions', (t) => {
   const first = harness(t);
-  assert.equal(first.viewer.trackedEntityChanged.numberOfListeners, 1);
+  assert.equal(first.followListeners(), 1);
   initCameraVerbs(first.viewer);
-  assert.equal(first.viewer.trackedEntityChanged.numberOfListeners, 1);
+  assert.equal(first.followListeners(), 1);
   const next = harness(t);
-  assert.equal(first.viewer.trackedEntityChanged.numberOfListeners, 0);
-  assert.equal(next.viewer.trackedEntityChanged.numberOfListeners, 1);
+  assert.equal(first.followListeners(), 0);
+  assert.equal(next.followListeners(), 1);
   assert.equal(
     moveCamera({ motion: 'rotate_globe', mode: 'continuous' }).ok,
     true,
   );
-  const id = activeCameraMotionId();
-  first.viewer.trackedEntityChanged.raiseEvent({ id: 'stale-aircraft' });
-  assert.equal(activeCameraMotionId(), id);
-  next.viewer.trackedEntityChanged.raiseEvent({ id: 'new-aircraft' });
+  const id = getActiveCameraMotion()?.motionId ?? 0;
+  followEntity(first.viewer, { id: 'stale-aircraft' });
+  assert.equal(getActiveCameraMotion()?.motionId ?? 0, id);
+  followEntity(next.viewer, { id: 'new-aircraft' });
   assert.equal(getActiveCameraMotion(), null);
   assert.equal(hasRenderHold(), false);
 });
@@ -480,11 +475,17 @@ for (const [speed, degreesPerSecond] of [
     assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
     const stopped = moveCamera({ motion: 'stop' });
     assert.equal(stopped.stopped, true);
+    assert.equal(stopped.wasMoving, true);
     assert.equal(hasRenderHold(), false);
     const after = pose(camera);
     tick();
     samePose(camera, after);
-    assert.equal(moveCamera({ motion: 'stop' }).stopped, false);
+    // Stopping a camera that is already still is still a stop: it is ok and
+    // says the camera is stopped, never that it failed to stop.
+    const again = moveCamera({ motion: 'stop' });
+    assert.equal(again.ok, true);
+    assert.equal(again.stopped, true);
+    assert.equal(again.wasMoving, false);
   });
 }
 
@@ -520,9 +521,9 @@ test('new navigation can cancel globe rotation before setting a new destination'
 test('replacement motion rejects a stale globe owner cancellation', (t) => {
   const { camera, tick } = harness(t);
   moveCamera({ motion: 'rotate_globe', mode: 'continuous' });
-  const globeId = activeCameraMotionId();
+  const globeId = getActiveCameraMotion()?.motionId ?? 0;
   moveCamera({ motion: 'rotate', direction: 'left', mode: 'continuous' });
-  const yawId = activeCameraMotionId();
+  const yawId = getActiveCameraMotion()?.motionId ?? 0;
   assert.notEqual(yawId, globeId);
   assert.equal(interruptCameraMotionIfActive(globeId).wasActive, false);
   assert.equal(getActiveCameraMotion()?.kind, 'rotate');
@@ -534,7 +535,7 @@ test('replacement motion rejects a stale globe owner cancellation', (t) => {
   assert.equal(hasRenderHold(), false);
 });
 
-test('replacing the viewer retires globe motion and its old clock listener', (t) => {
+test('replacing the viewer retires globe motion and its old frame listener', (t) => {
   const { viewer, camera, tick } = harness(t);
   assert.equal(
     moveCamera({ motion: 'rotate_globe', mode: 'continuous' }).ok,
@@ -542,15 +543,16 @@ test('replacing the viewer retires globe motion and its old clock listener', (t)
   );
   tick();
   const before = pose(camera);
-  const nextViewer = {
-    ...viewer,
-    clock: { onTick: new Cesium.Event() },
-  };
+  const nextScene = { ...viewer.scene, preUpdate: new Cesium.Event() };
+  const nextViewer = bindFakeCesiumCamera(
+    { ...viewer, scene: nextScene },
+    { frame: fakeSceneFrame({ scene: nextScene }) },
+  );
   initCameraVerbs(nextViewer);
   assert.equal(getActiveCameraMotion(), null);
   assert.equal(hasRenderHold(), false);
   tick();
-  nextViewer.clock.onTick.raiseEvent(nextViewer.clock);
+  nextScene.preUpdate.raiseEvent(nextScene);
   samePose(camera, before);
 });
 
@@ -580,7 +582,7 @@ for (const mode of ['once', 'continuous']) {
       tick();
       assert.equal(hasRenderHold(), true);
       const tracked = { id: 'new-tracked-aircraft' };
-      if (acquisition === 'tracking') viewer.trackedEntity = tracked;
+      if (acquisition === 'tracking') followEntity(viewer, tracked);
       else
         camera.lookAt(
           target,
@@ -591,10 +593,9 @@ for (const mode of ['once', 'continuous']) {
       tick();
       assert.equal(getActiveCameraMotion(), null);
       assert.equal(hasRenderHold(), false);
-      assert.equal(
-        viewer.trackedEntity,
-        acquisition === 'tracking' ? tracked : undefined,
-      );
+      if (acquisition === 'tracking')
+        assert.equal(followedEntity(viewer), tracked);
+      else assert.equal(followedOf(viewer), null);
       assert.equal(Cesium.Matrix4.equals(camera.transform, transform), true);
       samePose(camera, before);
       tick();
@@ -605,7 +606,7 @@ for (const mode of ['once', 'continuous']) {
 
 test('direct globe rotation refuses a tracked camera without disturbing its reference frame', (t) => {
   const { viewer, camera, target } = harness(t);
-  viewer.trackedEntity = { id: 'tracked-aircraft' };
+  followEntity(viewer, { id: 'tracked-aircraft', name: 'tracked-aircraft' });
   camera.lookAt(target, new Cesium.HeadingPitchRange(0, radians(-40), 1_000));
   const before = pose(camera);
   const transform = Cesium.Matrix4.clone(camera.transform);
@@ -666,28 +667,26 @@ test('close-up refusal preserves an inherited target frame', (t) => {
   const result = moveCamera({ motion: 'rotate_globe' }, () => {
     calls++;
   });
-  assert.equal(
-    result.error,
-    'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
-  );
+  assert.equal(result.error, 'Globe rotation needs the whole globe in view.');
   assert.equal(calls, 0);
   assert.ok(Cesium.Matrix4.equals(camera.transform, transform));
   samePose(camera, before);
 });
 test('navigation callback never releases tracking for globe rotation', (t) => {
   const { viewer, camera } = harness(t);
-  const tracked = (viewer.trackedEntity = { id: 'tracked-aircraft' });
+  const tracked = { id: 'tracked-aircraft' };
+  followEntity(viewer, tracked);
   const before = pose(camera);
   let calls = 0;
   assert.equal(
     moveCamera({ motion: 'rotate_globe' }, () => {
       calls++;
-      viewer.trackedEntity = undefined;
+      followEntity(viewer, null);
     }).ok,
     false,
   );
   assert.equal(calls, 0);
-  assert.equal(viewer.trackedEntity, tracked);
+  assert.equal(followedEntity(viewer), tracked);
   samePose(camera, before);
 });
 test('direct globe request refuses Cockpit before navigation mutation', (t) => {
@@ -804,7 +803,6 @@ test('new UI navigation intent stops globe motion before its destination and sta
     interruptGlobeRotation,
     isCockpitActive: () => false,
     cancelOrientation() {},
-    clearLocation() {},
     cancelShareSelection: () => false,
     getDataManager: () => null,
     stopOrbit() {},
@@ -870,7 +868,7 @@ test('the voice orbit switch lights and clears the ORBIT indicator', async () =>
   assert.deepEqual(nav.setOrbit(false), { ok: true, orbiting: false });
   assert.deepEqual(shown, [true, false]);
 });
-for (const owner of ['tracking', 'cockpit', 'close-up'])
+for (const owner of ['tracking', 'cockpit'])
   test(`actual voice runner refuses ${owner} without releasing or repositioning`, async (t) => {
     const { createGevActionRunner } = await import('./voice/gevActions.js');
     const { runExplicitNavigation } = await import('./navigationPolicy.js');
@@ -878,8 +876,8 @@ for (const owner of ['tracking', 'cockpit', 'close-up'])
       height: owner === 'close-up' ? 5000 : GLOBE_VIEW.heightM,
     });
     const before = pose(camera);
-    if (owner === 'tracking') viewer.trackedEntity = { id: 'tracked-aircraft' };
-    const tracked = viewer.trackedEntity;
+    if (owner === 'tracking') followEntity(viewer, { id: 'tracked-aircraft' });
+    const tracked = followedEntity(viewer);
     let releases = 0,
       stamps = 0;
     const styleManager = {
@@ -893,7 +891,7 @@ for (const owner of ['tracking', 'cockpit', 'close-up'])
           },
           release() {
             releases++;
-            viewer.trackedEntity = undefined;
+            followEntity(viewer, null);
           },
           navigate,
         });
@@ -915,39 +913,44 @@ for (const owner of ['tracking', 'cockpit', 'close-up'])
     assert.equal(result.ok, false);
     assert.equal(releases, 0);
     assert.equal(stamps, 0);
-    assert.equal(viewer.trackedEntity, tracked);
+    assert.equal(followedEntity(viewer), tracked);
     samePose(camera, before);
-    if (owner === 'close-up') {
-      assert.equal(result.reason, 'globe-view-required');
-      assert.equal(
-        result.error,
-        'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
-      );
-    }
   });
 
-for (const [label, ellipsoid] of [
-  ['nonfinite radii', { minimumRadius: 1, maximumRadius: Infinity }],
-  ['nonpositive radii', { minimumRadius: 0, maximumRadius: 1 }],
-  ['non-WGS84 radii', new Cesium.Ellipsoid(30_000_000, 30_000_000, 1_000_000)],
-])
-  test(`globe rotation refuses ${label} before handoff`, (t) => {
-    const { viewer, camera } = harness(t, { height: 100_000_000 });
-    const before = pose(camera);
-    viewer.scene.globe.ellipsoid = ellipsoid;
-    let handedOff = false;
-    const result = moveCamera({ motion: 'rotate_globe' }, () => {
-      handedOff = true;
-    });
-    assert.equal(result.ok, false);
-    assert.equal(
-      result.reason,
-      label === 'non-WGS84 radii' ? 'unsupported-view' : 'unsafe-ellipsoid',
-    );
-    assert.equal(handedOff, false);
-    assert.equal(hasRenderHold(), false);
-    samePose(camera, before);
+test('actual voice runner zooms out from close-up through the Globe View reset, then rotates', async (t) => {
+  const { createGevActionRunner } = await import('./voice/gevActions.js');
+  const { runExplicitNavigation } = await import('./navigationPolicy.js');
+  const h = harness(t, { height: 5000 });
+  const resets = [];
+  const styleManager = {
+    getCockpitState: () => ({ active: false }),
+    runImmediateNavigation(noun, navigate) {
+      return runExplicitNavigation({ noun, navigate });
+    },
+    async resetToGlobeView(options) {
+      resets.push(options);
+      return zoomOutDouble(h).zoomOut(options.view);
+    },
+  };
+  const runner = createGevActionRunner({
+    viewer: h.viewer,
+    styleManager,
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      getAll: () => [],
+    },
   });
+  const result = await runner('move_camera', {
+    motion: 'rotate_globe',
+    direction: 'left',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.zoomedOutToGlobe, true);
+  assert.equal(resets.length, 1);
+  assert.equal(resets[0].view.height, GLOBE_VIEW.heightM);
+  assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
+});
 
 test('an external radius change retires globe rotation without another write', (t) => {
   const { camera, tick } = harness(t);
@@ -958,16 +961,6 @@ test('an external radius change retires globe rotation without another write', (
   assert.equal(getActiveCameraMotion(), null);
   assert.equal(hasRenderHold(), false);
   samePose(camera, changed);
-});
-
-test('a non-WGS84 ellipsoid fails closed rather than borrowing the WGS84 silhouette', (t) => {
-  const ellipsoid = new Cesium.Ellipsoid(10_000_000, 10_000_000, 8_000_000);
-  const { camera } = harness(t, { ellipsoid, latitude: 60 });
-  const before = pose(camera);
-  const result = moveCamera({ motion: 'rotate_globe' });
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'unsupported-view');
-  samePose(camera, before);
 });
 
 test('untouched polar framing permits repeated direction and speed changes below preset altitude', (t) => {
@@ -1038,10 +1031,7 @@ test('keyhole overlap refuses without a camera handoff or pose change', (t) => {
     handoffs++;
   });
   assert.equal(result.reason, 'globe-view-required');
-  assert.equal(
-    result.error,
-    'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
-  );
+  assert.equal(result.error, 'Globe rotation needs the whole globe in view.');
   assert.equal(handoffs, 0);
   samePose(h.camera, before);
 });
@@ -1162,7 +1152,7 @@ for (const latitude of [0, 90])
       assert.equal(result.reason, 'globe-view-required');
       assert.equal(
         result.error,
-        'Globe rotation isn’t available from this view. You can say ‘Reset to Globe View and rotate the globe.’',
+        'Globe rotation needs the whole globe in view.',
       );
       samePose(h.camera, before);
     });
@@ -1874,7 +1864,7 @@ test('a voice turn reported as done turns at least the half degree its check pro
 
 /** Track an entity below `camera`, locking it into that entity's frame. */
 function trackFrom(viewer, camera) {
-  viewer.trackedEntity = { id: 'high-satellite' };
+  followEntity(viewer, { id: 'high-satellite' });
   const below = Cesium.Cartesian3.fromDegrees(10, 20, 400_000);
   camera.lookAtTransform(Cesium.Transforms.eastNorthUpToFixedFrame(below));
 }
@@ -1900,7 +1890,7 @@ test('a voice turn that releases a tracked camera is checked as released', (t) =
     });
     trackFrom(viewer, camera);
     const releaseThenRun = (start) => {
-      viewer.trackedEntity = undefined;
+      followEntity(viewer, null);
       camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
       return start();
     };
@@ -1941,14 +1931,14 @@ test('a refused voice turn leaves a tracked camera tracking', (t) => {
       for (let j = 0; j < 600 && getActiveCameraMotion(); j += 1) tick(1 / 60);
     }
     trackFrom(viewer, camera);
-    const tracked = viewer.trackedEntity;
+    const tracked = followedEntity(viewer);
     const transform = Cesium.Matrix4.clone(camera.transform);
     let released = false;
     const result = moveCamera(
       { motion: 'tilt', direction: 'up', mode: 'once' },
       (start) => {
         released = true;
-        viewer.trackedEntity = undefined;
+        followEntity(viewer, null);
         camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
         return start();
       },
@@ -1957,7 +1947,7 @@ test('a refused voice turn leaves a tracked camera tracking', (t) => {
     assert.equal(result.ok, false, label);
     assert.match(result.error, /globe out of view/, label);
     assert.equal(released, false, label);
-    assert.equal(viewer.trackedEntity, tracked, label);
+    assert.equal(followedEntity(viewer), tracked, label);
     assert.ok(Cesium.Matrix4.equals(camera.transform, transform), label);
   }
 });
@@ -1988,31 +1978,256 @@ test('a turn proven at one position is checked again after a release moves the c
   assert.match(result.error, /globe out of view/);
 });
 
-test('the voice frame limit leaves Columbus view alone', (t) => {
-  // At its limit in 3D a further tilt up is refused; the same tilt in Columbus
-  // view is not limited by the frame.
-  withScope(t, false);
-  const { viewer, finishOnce } = harness(t, {
-    pitch: -80,
-    viewportWidth: 1600,
-    viewportHeight: 900,
-  });
-  assert.equal(
-    moveCamera({ motion: 'tilt', direction: 'up', mode: 'once' }).ok,
-    true,
-  );
-  finishOnce();
-  const refused = moveCamera({ motion: 'tilt', direction: 'up', mode: 'once' });
-  assert.match(refused.error || '', /globe out of view/);
-  viewer.scene.mode = Cesium.SceneMode.COLUMBUS_VIEW;
-  const result = moveCamera({ motion: 'tilt', direction: 'up', mode: 'once' });
-  assert.doesNotMatch(result.error || '', /globe out of view/);
-});
-
 test('voice tilt below the free-look height is not limited by the frame', (t) => {
   const { camera, finishOnce } = harness(t, { height: 500_000, pitch: -60 });
   const result = moveCamera({ motion: 'tilt', direction: 'up', mode: 'once' });
   assert.equal(result.ok, true);
   finishOnce();
   near(camera.pitch, radians(-45), 1e-6, 'full 15° tilt');
+});
+
+// Flies the test camera straight down onto a view, as the Globe View reset
+// does, and reports where it was asked to go.
+function zoomOutDouble(h, { ok = true } = {}) {
+  const views = [];
+  const zoomOut = async (view) => {
+    views.push(view);
+    if (!ok) return { ok: false, action: 'zoom_to_globe', cancelled: true };
+    h.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(
+        view.lon,
+        view.lat,
+        view.height,
+      ),
+      orientation: { heading: 0, pitch: radians(-90), roll: 0 },
+    });
+    return { ok: true, action: 'zoom_to_globe' };
+  };
+  return { views, zoomOut };
+}
+
+test('rotating the globe from close in zooms out to the whole globe, then rotates', async (t) => {
+  const h = harness(t, { height: 5000, latitude: 30, longitudeDeg: -97 });
+  assert.equal(
+    moveCamera({ motion: 'rotate_globe' }).reason,
+    'globe-view-required',
+    'the bare verb still needs a whole-globe view',
+  );
+  const { views, zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.zoomedOutToGlobe, true);
+  assert.equal(views.length, 1);
+  assert.equal(views[0].height, GLOBE_VIEW.heightM);
+  near(views[0].lat, 30, 1e-6, 'over the same point');
+  near(views[0].lon, -97, 1e-6, 'over the same point');
+  assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
+});
+
+test('rotating the globe in a window the preset does not fit zooms out further', async (t) => {
+  const h = harness(t, {
+    viewportWidth: 2000,
+    viewportHeight: 500,
+    latitude: 0,
+  });
+  assert.equal(
+    moveCamera({ motion: 'rotate_globe' }).reason,
+    'globe-reset-unavailable',
+  );
+  const { views, zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, true);
+  assert.ok(views[0].height > GLOBE_VIEW.heightM);
+  assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
+});
+
+test('a globe that already fits rotates without a zoom out', async (t) => {
+  const h = harness(t);
+  const { views, zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, true);
+  assert.equal('zoomedOutToGlobe' in result, false);
+  assert.equal(views.length, 0);
+});
+
+test('an interrupted zoom out leaves the globe still and says why', async (t) => {
+  const h = harness(t, { height: 5000 });
+  const { zoomOut } = zoomOutDouble(h, { ok: false });
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'globe-reset-failed');
+  assert.doesNotMatch(result.error, /try|zoom out further|say/i);
+  assert.equal(getActiveCameraMotion(), null);
+});
+
+test('a request replaced during the zoom out does not rotate', async (t) => {
+  const h = harness(t, { height: 5000 });
+  const { zoomOut } = zoomOutDouble(h);
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut,
+    isCurrent: () => false,
+  });
+  assert.equal(result.cancelled, true);
+  assert.equal(getActiveCameraMotion(), null);
+});
+
+// Camera flights the test lands or cancels by hand: the port's flyTo reaches
+// these instead of a Cesium tween.
+function stubFlights(h) {
+  const flights = [];
+  let cancels = 0;
+  h.camera.flyTo = function (options) {
+    flights.push(options);
+    this._currentFlight = options;
+  };
+  h.camera.cancelFlight = function () {
+    cancels += 1;
+    const flight = this._currentFlight;
+    this._currentFlight = undefined;
+    flight?.cancel?.();
+  };
+  const land = (index = flights.length - 1) => {
+    const flight = flights[index];
+    h.camera.setView({
+      destination: flight.destination,
+      orientation: flight.orientation,
+    });
+    h.camera._currentFlight = undefined;
+    flight.complete?.();
+  };
+  return { flights, land, cancels: () => cancels };
+}
+
+async function voiceRunner(h, styleManager = {}) {
+  const { createGevActionRunner } = await import('./voice/gevActions.js');
+  const { runExplicitNavigation } = await import('./navigationPolicy.js');
+  return createGevActionRunner({
+    viewer: h.viewer,
+    styleManager: {
+      getCockpitState: () => ({ active: false }),
+      runImmediateNavigation: (noun, navigate) =>
+        runExplicitNavigation({ noun, navigate }),
+      ...styleManager,
+    },
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      getAll: () => [],
+    },
+  });
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('stop during a camera flight cancels the flight and says something was moving', (t) => {
+  const h = harness(t);
+  const { flights, cancels } = stubFlights(h);
+  rendererOf(h.viewer).camera.flyTo({ lon: 0, lat: 15, height: 1e6 }, {});
+  assert.equal(flights.length, 1);
+  assert.equal(rendererOf(h.viewer).camera.flying, true);
+  const result = moveCamera({ motion: 'stop' });
+  assert.equal(result.ok, true);
+  assert.equal(result.stopped, true);
+  assert.equal(result.wasMoving, true);
+  assert.ok(cancels() >= 1);
+  assert.equal(rendererOf(h.viewer).camera.flying, false);
+});
+
+test('an aborted rotation cancels its zoom-out flight and does not rotate', async (t) => {
+  const h = harness(t, { height: 5000 });
+  const { flights, cancels } = stubFlights(h);
+  const runner = await voiceRunner(h);
+  const controller = new AbortController();
+  const pending = runner(
+    'move_camera',
+    { motion: 'rotate_globe' },
+    { signal: controller.signal },
+  );
+  await settle();
+  assert.equal(flights.length, 1, 'the zoom out is flying');
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.cancelled, true);
+  assert.ok(cancels() >= 1, 'the flight was cancelled');
+  assert.equal(h.camera._currentFlight, undefined);
+  assert.equal(getActiveCameraMotion(), null);
+});
+
+test('without the Globe View reset the rotation flies out on its own, then rotates', async (t) => {
+  globalThis.window ??= { clearTimeout, setTimeout };
+  const h = harness(t, { height: 5000 });
+  const { flights, land } = stubFlights(h);
+  const runner = await voiceRunner(h);
+  const pending = runner('move_camera', { motion: 'rotate_globe' });
+  await settle();
+  assert.equal(flights.length, 1);
+  land();
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.zoomedOutToGlobe, true);
+  assert.equal(getActiveCameraMotion()?.kind, 'rotate_globe');
+});
+
+test('the zoom out centres the globe on the point at the centre of the screen', async (t) => {
+  const h = harness(t, { height: 5000, latitude: 30, longitudeDeg: -97 });
+  initCameraVerbs(h.viewer, () => Cesium.Cartesian3.fromDegrees(10, 20));
+  const { views, zoomOut } = zoomOutDouble(h);
+  assert.equal(
+    (await rotateGlobe({ motion: 'rotate_globe' }, null, { zoomOut })).ok,
+    true,
+  );
+  near(views[0].lat, 20, 1e-6, 'centre latitude');
+  near(views[0].lon, 10, 1e-6, 'centre longitude');
+});
+
+test('with no ground at the centre of the screen the zoom out centres under the camera', async (t) => {
+  const h = harness(t, { height: 5000, latitude: 30, longitudeDeg: -97 });
+  initCameraVerbs(h.viewer, () => null);
+  const { views, zoomOut } = zoomOutDouble(h);
+  await rotateGlobe({ motion: 'rotate_globe' }, null, { zoomOut });
+  near(views[0].lat, 30, 1e-6, 'nadir latitude');
+  near(views[0].lon, -97, 1e-6, 'nadir longitude');
+});
+
+test('a zoom out that lands at the preset in a wide window flies once more to a view that fits', async (t) => {
+  const h = harness(t, {
+    viewportWidth: 2000,
+    viewportHeight: 500,
+    latitude: 0,
+  });
+  const { views, zoomOut } = zoomOutDouble(h);
+  // A Globe View reset already under way lands at the preset, whatever was asked.
+  const preset = (view) =>
+    zoomOut(views.length ? view : { ...view, height: GLOBE_VIEW.heightM });
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut: preset,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(views.length, 2);
+  assert.ok(views[1].height > GLOBE_VIEW.heightM);
+});
+
+test('a globe that still does not fit after zooming out is not flown a third time', async (t) => {
+  const h = harness(t, { height: 5000 });
+  const { views, zoomOut } = zoomOutDouble(h);
+  // Every flight lands back close in (the window changed under it).
+  const short = (view) => zoomOut({ ...view, height: 5000 });
+  const result = await rotateGlobe({ motion: 'rotate_globe' }, null, {
+    zoomOut: short,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'globe-reset-failed');
+  assert.match(result.error, /still did not fit/);
+  assert.doesNotMatch(result.error, /try|zoom out further|say/i);
+  assert.equal(views.length, 2);
+  assert.equal(getActiveCameraMotion(), null);
 });

@@ -1,16 +1,24 @@
+import { followedOf } from '../../data/followed.js';
 import {
   AWARENESS_RADIUS_M,
   AWARENESS_RELATIONSHIP,
 } from '../../data/militaryAwarenessEngine.js';
-import * as Cesium from 'cesium';
 import { layerFeedState } from '../../data/feedState.js';
-import { t } from '../../i18n/index.js';
+import { msg, t } from '../../i18n/index.js';
+import { clone, distance, fromDegrees } from '../../geo/index.js';
 import {
   AWARENESS_QUERY_LIMIT,
   SOURCE_LABEL,
   SUBJECT_PRESENCE,
   AWARENESS_PAGE_SIZE,
 } from './policy.js';
+import { awarenessRefreshRequired } from './model.js';
+import {
+  isFlightLayer,
+  summarizeAwarenessCohortForNavigation,
+} from './navigation.js';
+import { summarizeInstallationViewport } from './queries.js';
+import { historySubjectSnapshot } from './history.js';
 
 // coverageLabel is machine-composed English from installations/controls.js
 // (pinned by src/data/militaryInstallations.test.mjs); translate the known
@@ -25,22 +33,24 @@ function localizeCoverageLabel(label) {
   return label;
 }
 
-export function createSubject({ state: layerState, services, parts, source }) {
+/** @typedef {import('../../render/contract/common').Ecef} Ecef */
+
+/**
+ * Decide whether a source-scoped context clear belongs to the current subject.
+ * @param {{layerId?: string}|null} subject Current awareness subject.
+ * @param {{layerId?: string}|null} cleared Cleared source detail.
+ * @returns {boolean} Whether the current subject should be cleared.
+ */
+
+export function awarenessClearMatchesSubject(subject, cleared) {
+  return Boolean(subject?.layerId && cleared?.layerId === subject.layerId);
+}
+
+export function createSubject({ state: layerState, services, parts }) {
   const aisLiveVesselsLayer = services.vessels;
   const militaryInstallationsLayer = services.installations;
   const flightsLayer = services.flights;
   const militaryFlightsLayer = services.military;
-
-  /**
-   * Decide whether a source-scoped context clear belongs to the current subject.
-   * @param {{layerId?: string}|null} subject Current awareness subject.
-   * @param {{layerId?: string}|null} cleared Cleared source detail.
-   * @returns {boolean} Whether the current subject should be cleared.
-   */
-
-  function awarenessClearMatchesSubject(subject, cleared) {
-    return Boolean(subject?.layerId && cleared?.layerId === subject.layerId);
-  }
 
   function evaluateSubject(
     subject,
@@ -75,6 +85,15 @@ export function createSubject({ state: layerState, services, parts, source }) {
         stats: { ...sourceState.stats, source: retainedSource },
       };
     };
+    const cohort = (id, label, sourceState, summary, extra = {}) => ({
+      id,
+      label: t(label),
+      source: sourceState.stats.source || SOURCE_LABEL[id],
+      sourceStatus: sourceStatus(sourceState),
+      provenance: retainedProvenance(id, label, sourceState, SOURCE_LABEL[id]),
+      ...extra,
+      summary,
+    });
     // Same engine the voice analyst calls — see collectAircraftProximityWindow.
     const aircraftWindow = parts.queries.collectAircraftProximityWindow(
       position,
@@ -103,83 +122,41 @@ export function createSubject({ state: layerState, services, parts, source }) {
       evaluatedAt,
       radiusM: AWARENESS_RADIUS_M,
       cohorts: [
-        {
-          id: 'flights',
-          label: t('Flights'),
-          source: flightsState.stats.source || SOURCE_LABEL.flights,
-          sourceStatus: sourceStatus(flightsState),
-          provenance: retainedProvenance(
-            'flights',
-            'Flights',
-            flightsState,
-            SOURCE_LABEL.flights,
-          ),
-          summary: parts.navigation.summarizeAwarenessCohortForNavigation(
-            flights,
-            flightsState,
-            {
-              navigationLimit: AWARENESS_QUERY_LIMIT,
-              complete: completeByLayer.flights,
-            },
-          ),
-        },
-        {
-          id: 'military',
-          label: t('Military flights'),
-          source: militaryState.stats.source || SOURCE_LABEL.military,
-          sourceStatus: sourceStatus(militaryState),
-          provenance: retainedProvenance(
-            'military',
-            'Military flights',
-            militaryState,
-            SOURCE_LABEL.military,
-          ),
-          summary: parts.navigation.summarizeAwarenessCohortForNavigation(
-            military,
-            militaryState,
-            {
-              navigationLimit: AWARENESS_QUERY_LIMIT,
-              complete: completeByLayer.military,
-            },
-          ),
-        },
-        {
-          id: 'ais-live-vessels',
-          label: t('AIS vessels'),
-          source: vesselsState.stats.source || SOURCE_LABEL['ais-live-vessels'],
-          sourceStatus: sourceStatus(vesselsState),
-          provenance: retainedProvenance(
-            'ais-live-vessels',
-            'AIS vessels',
-            vesselsState,
-            SOURCE_LABEL['ais-live-vessels'],
-          ),
-          summary: parts.navigation.summarizeAwarenessCohortForNavigation(
-            vessels,
-            vesselsState,
-          ),
-        },
-        {
-          id: 'military-installations',
-          label: t('Mapped installations'),
-          source:
-            installationsState.stats.source ||
-            SOURCE_LABEL['military-installations'],
-          sourceStatus: sourceStatus(installationsState),
-          provenance: retainedProvenance(
-            'military-installations',
-            'Mapped installations',
-            installationsState,
-            SOURCE_LABEL['military-installations'],
-          ),
-          coverage:
-            localizeCoverageLabel(installationsState.stats.coverageLabel) ||
-            t('CURRENT VIEWPORT ONLY'),
-          summary: parts.queries.summarizeInstallationViewport(
-            installations,
-            installationsState,
-          ),
-        },
+        cohort(
+          'flights',
+          msg('Flights'),
+          flightsState,
+          summarizeAwarenessCohortForNavigation(flights, flightsState, {
+            navigationLimit: AWARENESS_QUERY_LIMIT,
+            complete: completeByLayer.flights,
+          }),
+        ),
+        cohort(
+          'military',
+          msg('Military flights'),
+          militaryState,
+          summarizeAwarenessCohortForNavigation(military, militaryState, {
+            navigationLimit: AWARENESS_QUERY_LIMIT,
+            complete: completeByLayer.military,
+          }),
+        ),
+        cohort(
+          'ais-live-vessels',
+          msg('AIS vessels'),
+          vesselsState,
+          summarizeAwarenessCohortForNavigation(vessels, vesselsState),
+        ),
+        cohort(
+          'military-installations',
+          msg('Mapped installations'),
+          installationsState,
+          summarizeInstallationViewport(installations, installationsState),
+          {
+            coverage:
+              localizeCoverageLabel(installationsState.stats.coverageLabel) ||
+              t('CURRENT VIEWPORT ONLY'),
+          },
+        ),
       ],
     };
   }
@@ -200,21 +177,19 @@ export function createSubject({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * Resolve the source-owned aircraft that currently owns Cesium tracking.
+   * Resolve the source-owned aircraft that currently owns the follow camera.
    * Both flight layers may briefly retain local state during a cross-layer
    * handoff, so the viewer's normalized tracked identity is the tie-breaker.
-   * @returns {{layerId: string, id: string, label: string, position: Cesium.Cartesian3}|null}
+   * @returns {{layerId: string, id: string, label: string, position: Ecef}|null}
    *   Detached awareness subject, or null when no flight owns the follow camera.
    */
 
   function currentTrackedFlightSubject() {
-    const trackedKey = normalizeContextId(
-      layerState.viewer?.trackedEntity?.gevTrackedId,
-    );
+    const trackedKey = normalizeContextId(followedOf(layerState.viewer)?.key);
     if (!trackedKey) return null;
     const subjects = [
-      flightsLayer.getTrackedSubject?.(),
-      militaryFlightsLayer.getTrackedSubject?.(),
+      flightsLayer.getTrackedSubject(),
+      militaryFlightsLayer.getTrackedSubject(),
     ];
     return (
       subjects.find(
@@ -246,11 +221,11 @@ export function createSubject({ state: layerState, services, parts, source }) {
       if (subjectKey(current) !== key) {
         layerState.navigationHistory.splice(layerState.navigationIndex + 1);
         layerState.navigationHistory.push({
-          ...parts.history.historySubjectSnapshot(
+          ...historySubjectSnapshot(
             subject,
             parts.history.historySourceItem(subject),
           ),
-          position: Cesium.Cartesian3.clone(subject.position),
+          position: clone(subject.position),
         });
         layerState.navigationIndex = layerState.navigationHistory.length - 1;
       }
@@ -265,10 +240,10 @@ export function createSubject({ state: layerState, services, parts, source }) {
    * Resolve the currently displayed position for a selected live subject. Flight
    * tracking owns the motion callback, so awareness consumes its cached display
    * position instead of creating a second tracker or extrapolation path.
-   * @param {{layerId: string, id: string, position: Cesium.Cartesian3}} subject Current subject.
+   * @param {{layerId: string, id: string, position: Ecef}} subject Current subject.
    * @param {object} [options] Position materialization controls.
    * @param {boolean} [options.allowCollectionMaterialization=true] Whether a layer-wide fallback may run.
-   * @returns {Cesium.Cartesian3|null} A cloned live position when one is available.
+   * @returns {Ecef|null} A cloned live position when one is available.
    */
 
   function resolveSubjectPosition(
@@ -277,26 +252,25 @@ export function createSubject({ state: layerState, services, parts, source }) {
   ) {
     if (!subject?.position) return null;
     if (subject.layerId === 'flights' || subject.layerId === 'military') {
-      const trackedPosition =
-        layerState.viewer?.trackedEntity?.gevDisplayPosition?.();
+      const followed = followedOf(layerState.viewer);
+      const trackedPosition = followed?.displayPosition?.();
       if (trackedPosition) {
         return {
-          position: Cesium.Cartesian3.clone(trackedPosition),
+          position: clone(trackedPosition),
           // Only the follow camera's own contact proves presence this way; a
           // different tracked entity says nothing about this subject.
           presence:
-            String(layerState.viewer?.trackedEntity?.gevTrackedId || '') ===
-            subjectKey(subject)
+            String(followed?.key || '') === subjectKey(subject)
               ? SUBJECT_PRESENCE.LIVE
               : SUBJECT_PRESENCE.UNCHECKED,
         };
       }
-      // Cockpit already materializes its tracked position on a fixed 20 Hz loop.
+      // Cockpit already materializes its tracked position every rendered frame.
       // If that frame-owned cache is temporarily unavailable, keep the last
       // awareness position instead of allocating/scanning up to 1,000 contacts.
       if (!allowCollectionMaterialization) {
         return {
-          position: Cesium.Cartesian3.clone(subject.position),
+          position: clone(subject.position),
           presence: SUBJECT_PRESENCE.UNCHECKED,
         };
       }
@@ -311,7 +285,7 @@ export function createSubject({ state: layerState, services, parts, source }) {
     if (subject.layerId === 'ais-live-vessels') {
       if (!allowCollectionMaterialization) {
         return {
-          position: Cesium.Cartesian3.clone(subject.position),
+          position: clone(subject.position),
           presence: SUBJECT_PRESENCE.UNCHECKED,
         };
       }
@@ -324,7 +298,7 @@ export function createSubject({ state: layerState, services, parts, source }) {
     // Mapped installations come from static geometry, not a live feed: there is
     // nothing to be culled from.
     return {
-      position: Cesium.Cartesian3.clone(subject.position),
+      position: clone(subject.position),
       presence: SUBJECT_PRESENCE.LIVE,
     };
   }
@@ -338,10 +312,10 @@ export function createSubject({ state: layerState, services, parts, source }) {
    * ~11k contacts against a 1,000-row cap, so "not in the rows" is not "gone".
    * The rows are only consulted for a fresher position — a contact past the cap
    * keeps its last known position while still reading as present.
-   * @param {{id: string, position: Cesium.Cartesian3}} subject Current subject.
-   * @param {Array<{id: string, position: Cesium.Cartesian3}>} rows Live collection rows.
+   * @param {{id: string, position: Ecef}} subject Current subject.
+   * @param {Array<{id: string, position: Ecef}>} rows Live collection rows.
    * @param {{hasContact?: function}} layer The owning source layer.
-   * @returns {{position: Cesium.Cartesian3, presence: string}} Position plus presence verdict.
+   * @returns {{position: Ecef, presence: string}} Position plus presence verdict.
    */
 
   function collectionSubjectPosition(subject, rows, layer) {
@@ -359,8 +333,8 @@ export function createSubject({ state: layerState, services, parts, source }) {
           : SUBJECT_PRESENCE.UNCHECKED;
     return {
       position: current?.position
-        ? Cesium.Cartesian3.clone(current.position)
-        : Cesium.Cartesian3.clone(subject.position),
+        ? clone(current.position)
+        : clone(subject.position),
       presence,
     };
   }
@@ -396,10 +370,10 @@ export function createSubject({ state: layerState, services, parts, source }) {
    * @returns {?{id: string, label: string, photo?: ?object}}
    */
   function trackedSubjectOf(subject) {
-    if (!parts.navigation.isFlightLayer(subject?.layerId)) return null;
+    if (!isFlightLayer(subject?.layerId)) return null;
     const layer =
       subject.layerId === 'flights' ? flightsLayer : militaryFlightsLayer;
-    const tracked = layer.getTrackedSubject?.();
+    const tracked = layer.getTrackedSubject();
     return tracked && String(tracked.id) === String(subject.id)
       ? tracked
       : null;
@@ -407,7 +381,7 @@ export function createSubject({ state: layerState, services, parts, source }) {
 
   /**
    * The subject's photo, for the Contacts panel: the tracked airliner's
-   * Planespotters photo, or the selected vessel's Open Vessel Photos photo.
+   * Planespotters photo, or the selected vessel's Wikimedia Commons photo.
    *
    * The flights layer looks photos up only for the plane it tracks, the
    * vessel layer only for the vessel selected; an installation, a military
@@ -419,7 +393,7 @@ export function createSubject({ state: layerState, services, parts, source }) {
    */
   function resolveSubjectPhoto(subject, tracked = trackedSubjectOf(subject)) {
     if (subject?.layerId === 'ais-live-vessels')
-      return aisLiveVesselsLayer.getVesselPhoto?.(subject.id) ?? null;
+      return aisLiveVesselsLayer.getVesselPhoto(subject.id) ?? null;
     return subject?.layerId === 'flights' && tracked?.photo
       ? tracked.photo
       : null;
@@ -444,7 +418,7 @@ export function createSubject({ state: layerState, services, parts, source }) {
     // camera view. The installation layer moves its window only after the
     // subject travels far enough, so this per-refresh call is cheap.
     if (!layerState.passive)
-      militaryInstallationsLayer.setContextAnchor?.(position);
+      militaryInstallationsLayer.setContextAnchor(position);
     // UNCHECKED leaves the verdict alone: this tick simply did not look.
     if (presence === SUBJECT_PRESENCE.LIVE) layerState.subjectMissing = false;
     else if (presence === SUBJECT_PRESENCE.MISSING)
@@ -466,10 +440,10 @@ export function createSubject({ state: layerState, services, parts, source }) {
       (photo?.src ?? null) !== (layerState.panelView?.photo?.src ?? null);
     layerState.subject = { ...layerState.subject, position, label: nextLabel };
     const movementM = layerState.lastEvaluatedPosition
-      ? Cesium.Cartesian3.distance(layerState.lastEvaluatedPosition, position)
+      ? distance(layerState.lastEvaluatedPosition, position)
       : Infinity;
     if (
-      !parts.model.awarenessRefreshRequired({
+      !awarenessRefreshRequired({
         force,
         hasResults: Boolean(layerState.results),
         movementM,
@@ -490,10 +464,7 @@ export function createSubject({ state: layerState, services, parts, source }) {
     }
     layerState.results = evaluateSubject(layerState.subject, sources);
     layerState.sourceRevision = nextSourceRevision;
-    layerState.lastEvaluatedPosition = Cesium.Cartesian3.clone(
-      position,
-      layerState.lastEvaluatedPosition,
-    );
+    layerState.lastEvaluatedPosition = clone(position);
     for (const cohort of layerState.results.cohorts) {
       const maxPage = Math.max(
         0,
@@ -530,8 +501,31 @@ export function createSubject({ state: layerState, services, parts, source }) {
       // i18n-ignore: MMSI is a radio identity code, as on the vessel card
       label: mmsi && !label.includes(mmsi) ? `${label} · MMSI ${mmsi}` : label,
       memberNames: record.properties?.memberNames || [],
-      position: Cesium.Cartesian3.fromDegrees(longitude, latitude, 0),
+      // A mapped site's names, for its heading; `label` stays the data name.
+      localNames: record.properties?.localNames,
+      originalName: record.properties?.originalName,
+      position: fromDegrees(longitude, latitude, 0),
     };
+  }
+
+  /**
+   * The AIS vessel the user has selected, as a subject. Contacts turned on
+   * after the selection never heard its `gev:entity-selected`, so activation
+   * asks the vessel layer and shapes its answer as that event's record.
+   * @returns {object|null} Detached subject, or null when no vessel is selected.
+   */
+
+  function currentSelectedVesselSubject() {
+    const info = aisLiveVesselsLayer.getSelectedInfo();
+    if (!info?.id) return null;
+    return subjectFromContext({
+      layerId: 'ais-live-vessels',
+      id: info.id,
+      label: info.name || info.mmsi || info.id,
+      latitude: info.latitude,
+      longitude: info.longitude,
+      properties: { vesselId: info.id, mmsi: info.mmsi },
+    });
   }
 
   /**
@@ -549,7 +543,7 @@ export function createSubject({ state: layerState, services, parts, source }) {
   }
 
   function clearAwarenessSubject() {
-    militaryInstallationsLayer.setContextAnchor?.(null);
+    militaryInstallationsLayer.setContextAnchor(null);
     layerState.autoFocusRetryPending = false;
     layerState.subject = null;
     layerState.subjectPhoto = null;
@@ -568,20 +562,15 @@ export function createSubject({ state: layerState, services, parts, source }) {
     parts.panel.hidePanel();
   }
   return {
-    awarenessClearMatchesSubject,
     evaluateSubject,
     subjectKey,
-    normalizeContextId,
-    normalizedSubjectKey,
     currentTrackedFlightSubject,
     subjectCohortFeedUnknown,
     selectSubject,
-    resolveSubjectPosition,
-    collectionSubjectPosition,
-    resolveSubjectLabel,
     resolveSubjectPhoto,
     refreshSelectedSubject,
     subjectFromContext,
+    currentSelectedVesselSubject,
     markSubjectEvicted,
     clearAwarenessSubject,
   };

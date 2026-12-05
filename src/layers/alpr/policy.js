@@ -4,6 +4,8 @@
  * mapped locations, not footage, plate records or evidence of current activity.
  */
 
+/** How long a Context pick waits for the flight and its marker's tile read. */
+export const CONTEXT_PICK_WAIT_MS = 15_000;
 export const LAYER_ID = 'alpr-cameras';
 
 export const OVERPASS_URL = '/api/overpass';
@@ -12,6 +14,15 @@ export const REQUEST_DEBOUNCE_MS = 300;
 
 /** Keep camera acquisition city-scale, never globe-wide. */
 export const MAX_VIEWPORT_DEGREES = 3;
+
+/** Pick ids of the city coverage dots shown while zoomed out. */
+export const ALPR_CITY_PREFIX = 'alpr:city:';
+/**
+ * A city dot flies straight down to this height (m): the view box spans four
+ * times it (about 1° of latitude), inside MAX_VIEWPORT_DEGREES up to 60°N and
+ * a few z9 tiles wide, so the cameras load there.
+ */
+export const ALPR_CITY_FLY_HEIGHT_M = 25_000;
 
 /** Camera record cap; reaching it reports limited coverage. */
 export const QUERY_LIMIT = 1500;
@@ -41,8 +52,6 @@ export const MAX_RENDERED = 1500;
 export const DIRECTION_CONE_M = 90;
 export const DIRECTION_CONE_HALF_ANGLE_DEG = 20;
 
-export const EARTH_MEAN_RADIUS_M = 6371008.8;
-
 /** Query boxes are snapped outward to this grid so nearby camera moves reuse
  * one accepted viewport snapshot rather than rebuilding records on every pan. */
 export const QUERY_SNAP_DEGREES = 0.05;
@@ -63,18 +72,14 @@ export const MARKER_SCALE_BY_DISTANCE = Object.freeze([
 export const SELECTED_MARKER_ICON_SIZE = 60;
 export const MAX_CANVAS_FRUSTUMS = 64;
 
-/** Metres a floor-placed marker sits above its resolved ground cell. */
+/** Metres a marker sits above its floor cell or the sampled surface. */
 export const MARKER_FLOOR_LIFT_M = 1.5;
 
-/** Rendered-surface samples one overlay paint may take (each is a depth render). */
-export const ANCHOR_SAMPLES_PER_PAINT = 4;
+/** Checked depth-sample answers kept by camera id, so a refresh or re-enable
+ * does not sample those cameras again. */
+export const REMEMBERED_SURFACE_ANSWERS = 2048;
 
 /** Accepted rendered-surface window around a floor cell (a cut or an embankment
  * sits within it; a rooftop or an unstreamed tile usually does not). */
 export const SURFACE_BELOW_FLOOR_M = 30;
-/** Rendered-surface refinements per paint while the camera is still. */
-export const SURFACE_SAMPLES_PER_PAINT = 2;
 export const SURFACE_ABOVE_FLOOR_M = 40;
-
-/** OSM attribution may collapse after five seconds; full credit stays in Data attribution. */
-export const CREDIT_DISPLAY_MS = 5000;

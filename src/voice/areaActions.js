@@ -18,6 +18,7 @@
  */
 
 import { createAreaStore, summarizeArea } from '../data/areaStore.js';
+import { findCamera } from '../render/rendererOf.js';
 import { createAreaResolver, foldLatinMarks } from '../data/areaResolver.js';
 import { circleRing, displayParts } from '../data/areaGeometry.js';
 import { findNaturalRegion } from '../data/naturalEarthRegions.js';
@@ -176,12 +177,9 @@ export function createVoiceAreas({
     const picked = annotationResolver?.pickWorldFromScreen?.(viewer, 0.5, 0.5);
     if (Number.isFinite(picked?.lat) && Number.isFinite(picked?.lon))
       return picked;
-    const carto = viewer?.camera?.positionCartographic;
-    return carto
-      ? {
-          lat: (carto.latitude * 180) / Math.PI,
-          lon: (carto.longitude * 180) / Math.PI,
-        }
+    const pose = findCamera(viewer)?.pose();
+    return Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon)
+      ? { lat: pose.lat, lon: pose.lon }
       : null;
   }
 
@@ -298,8 +296,13 @@ export function createVoiceAreas({
       outline.adminArea ||
       sourceAdmin.level,
     );
+    // A natural ask names the place as it is, whatever level of unit that is:
+    // San Francisco is a city, Berlin a state. Only its name can ask for one.
     const expectedAdministrativeLevel =
-      requestedLevel || primaryAdmin.level || requestedAdmin.level || '';
+      (requestedLevel !== 'natural' && requestedLevel) ||
+      primaryAdmin.level ||
+      requestedAdmin.level ||
+      '';
     const verifiedSourceLevel =
       sourceLevel ||
       (directBundledOutline &&
@@ -420,6 +423,7 @@ export function createVoiceAreas({
     {
       flyTo = true,
       color = 'cyan',
+      transient = false,
       signal = null,
       isCurrent = () => true,
     } = {},
@@ -448,6 +452,7 @@ export function createVoiceAreas({
           label: record.name,
           color,
           approximate: record.approximate,
+          ...(transient ? { transient: true } : {}),
         },
       ],
       {
@@ -773,6 +778,7 @@ export function createVoiceAreas({
       draw && !boardCleared
         ? await drawArea(record, {
             flyTo: args.flyTo !== false,
+            transient: args.transient === true,
             signal: runOptions.signal,
             isCurrent: current,
           })

@@ -1,0 +1,443 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import {
+  atEndOfTick,
+  billboardLoadError,
+  cameraFlightActive,
+  commandExtents,
+  creditDisplayContents,
+  customShaderTexture,
+  defaultView,
+  globeTilesDrawn,
+  lastRenderTime,
+  lastSeenCamera,
+  materialTexture,
+  onEngineWorkCompleted,
+  pickOffscreenView,
+  renderPending,
+  trimGlobeTiles,
+  TILE_CONTENT_STATE,
+  tileContentState,
+  tilesetTileLists,
+  tileTouchedFrame,
+  unloadExternalTileset,
+  unloadFailedTiles,
+  updateCameraChanged,
+  webglContext,
+} from './internals.js';
+
+const ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+  '..',
+);
+const require = createRequire(import.meta.url);
+const packageSource = (name) =>
+  path.join(path.dirname(require.resolve(`${name}/package.json`)), 'Source');
+const ENGINE = packageSource('@cesium/engine');
+const WIDGETS = packageSource('@cesium/widgets');
+
+test('every private field the app reaches is still declared by the installed Cesium', () => {
+  const fields = [
+    [ENGINE, 'Scene/Scene.js', '_defaultView'],
+    [ENGINE, 'Scene/Scene.js', '_picking'],
+    [ENGINE, 'Scene/Picking.js', '_pickOffscreenView'],
+    [ENGINE, 'Scene/View.js', '_commandExtents'],
+    [ENGINE, 'Widget/CesiumWidget.js', '_renderLoopRunning'],
+    [ENGINE, 'Core/Event.js', '_listeners'],
+    [ENGINE, 'Core/Event.js', '_toAdd'],
+    [ENGINE, 'Core/Event.js', '_toRemove'],
+    [ENGINE, 'Core/Event.js', '_invokingListeners'],
+    [WIDGETS, 'Viewer/Viewer.js', '_cesiumWidget'],
+    [ENGINE, 'Renderer/Context.js', '_gl'],
+    [ENGINE, 'Scene/Scene.js', '_environmentState'],
+    [ENGINE, 'Renderer/Framebuffer.js', '_framebuffer'],
+    [ENGINE, 'Renderer/Texture.js', '_texture'],
+    [ENGINE, 'Scene/Camera.js', '_currentFlight'],
+    [ENGINE, 'Widget/CesiumWidget.js', '_entityView'],
+    [ENGINE, 'Scene/Scene.js', '_renderRequested'],
+    [ENGINE, 'Scene/Scene.js', '_logDepthBufferDirty'],
+    [ENGINE, 'Scene/Scene.js', '_hdrDirty'],
+    [ENGINE, 'Scene/Scene.js', '_lastRenderTime'],
+    [ENGINE, 'Scene/Scene.js', '_view'],
+    [ENGINE, 'Scene/View.js', '_cameraClone'],
+    [ENGINE, 'Scene/Scene.js', '_frameState'],
+    [ENGINE, 'Scene/Globe.js', '_surface'],
+    [ENGINE, 'Scene/QuadtreePrimitive.js', '_tilesToRender'],
+    [ENGINE, 'Scene/QuadtreePrimitive.js', '_tileReplacementQueue'],
+    [ENGINE, 'Scene/CreditDisplay.js', '_staticCredits'],
+    [ENGINE, 'Scene/CreditDisplay.js', '_currentFrameCredits'],
+    [ENGINE, 'Scene/CreditDisplay.js', '_currentCesiumCredit'],
+    [ENGINE, 'Scene/Scene.js', '_globeHeight'],
+    [ENGINE, 'Scene/Scene.js', '_globeHeightDirty'],
+    [ENGINE, 'Scene/Material.js', '_textures'],
+    [ENGINE, 'Scene/Cesium3DTile.js', '_contentState'],
+    [ENGINE, 'Scene/Cesium3DTile.js', '_touchedFrame'],
+    [ENGINE, 'Scene/Cesium3DTile.js', '_content'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_requestedTilesInFlight'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_processingQueue'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_requestedTiles'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTiles'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_selectedTilesToStyle'],
+    [ENGINE, 'Scene/Cesium3DTileset.js', '_emptyTiles'],
+    [ENGINE, 'Scene/Model/CustomShader.js', '_textureManager'],
+  ];
+  const missing = fields.filter(
+    ([root, file, field]) =>
+      !new RegExp(`this\\.${field}\\s*=`).test(
+        fs.readFileSync(path.join(root, file), 'utf8'),
+      ),
+  );
+  assert.deepEqual(missing, []);
+  const camera = fs.readFileSync(path.join(ENGINE, 'Scene/Camera.js'), 'utf8');
+  assert.match(camera, /Camera\.prototype\._updateCameraChanged = function/);
+  const billboard = fs.readFileSync(
+    path.join(ENGINE, 'Scene/Billboard.js'),
+    'utf8',
+  );
+  assert.match(billboard, /\n {2}loadError: \{/, 'Billboard#loadError');
+  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
+  assert.match(
+    read('Core/RequestScheduler.js'),
+    /\nRequestScheduler\.requestCompletedEvent = /,
+  );
+  assert.match(
+    read('Core/TaskProcessor.js'),
+    /\nTaskProcessor\.taskCompletedEvent = /,
+  );
+  assert.match(read('Scene/FrameState.js'), /this\.afterRender = \[\]/);
+  assert.match(
+    read('Scene/Cesium3DTileContentState.js'),
+    /UNLOADED: 0,[^\n]*\n\s*LOADING: 1,[^\n]*\n\s*PROCESSING: 2,[^\n]*\n\s*READY: 3,[^\n]*\n\s*EXPIRED: 4,[^\n]*\n\s*FAILED: 5,/,
+  );
+  // A material takes a texture handed to a uniform only as it updates,
+  // destroying the one it held: one handed over and replaced first is
+  // no one's (`materialTexture`, draw.js's `dropPendingTexture`).
+  assert.match(
+    read('Scene/Material.js'),
+    /uniformValue instanceof Texture && uniformValue !== texture\) \{[\s\S]{0,200}?tmp\.destroy\(\);[\s\S]{0,40}?material\._textures\[uniformId\] = uniformValue;/,
+    'Material takes a uniform texture on update',
+  );
+  // What makes them matter: each completion redraws the scene.
+  const scene = read('Scene/Scene.js');
+  // Every tick empties the after-render queue, outside its draw.
+  const render = scene.slice(
+    scene.indexOf('Scene.prototype.render = function'),
+  );
+  const body = render.slice(0, render.indexOf('\n};'));
+  assert.match(
+    body,
+    /\n {2}callAfterRenderFunctions\(this\);\n/,
+    'callAfterRenderFunctions runs at the top level of Scene#render',
+  );
+  for (const event of [
+    'RequestScheduler.requestCompletedEvent',
+    'TaskProcessor.taskCompletedEvent',
+  ])
+    assert.match(
+      scene,
+      new RegExp(
+        `${event.replace('.', '\\.')}\\.addEventListener\\(\\s*requestRenderAfterFrame\\(this\\)`,
+      ),
+      event,
+    );
+});
+
+test('the helpers read and write exactly those fields', () => {
+  const view = { _commandExtents: [{ command: {} }] };
+  assert.equal(defaultView({ _defaultView: view }), view);
+  assert.equal(
+    pickOffscreenView({ _picking: { _pickOffscreenView: view } }),
+    view,
+  );
+  assert.equal(commandExtents(view), view._commandExtents);
+  assert.deepEqual(commandExtents(undefined), []);
+  assert.equal(renderPending({}), false);
+  assert.equal(renderPending({ _renderRequested: true }), true);
+  assert.equal(renderPending({ _hdrDirty: true }), true);
+  assert.equal(renderPending({ _logDepthBufferDirty: true }), true);
+  const time = {};
+  assert.equal(lastRenderTime({ _lastRenderTime: time }), time);
+  const clone = {};
+  assert.equal(lastSeenCamera({ _view: { _cameraClone: clone } }), clone);
+  assert.equal(lastSeenCamera({}), undefined);
+  const texture = {};
+  assert.equal(
+    materialTexture({ _textures: { image: texture } }, 'image'),
+    texture,
+  );
+  assert.equal(materialTexture({}, 'image'), undefined);
+  const error = new Error('404');
+  assert.equal(billboardLoadError({ loadError: error }), error);
+  const gl = {};
+  assert.equal(webglContext({ context: { _gl: gl } }), gl);
+  assert.equal(cameraFlightActive({ _currentFlight: {} }), true);
+  assert.equal(cameraFlightActive({ _currentFlight: undefined }), false);
+  let checked = 0;
+  updateCameraChanged({ _updateCameraChanged: () => (checked += 1) });
+  assert.equal(checked, 1);
+  const afterRender = [];
+  const fn = () => {};
+  atEndOfTick({ _frameState: { afterRender } }, fn);
+  assert.deepEqual(afterRender, [fn]);
+  const logo = {};
+  const statics = [{}];
+  const screen = [{ credit: {}, count: 1 }];
+  const lightbox = [];
+  assert.deepEqual(
+    creditDisplayContents({
+      _staticCredits: statics,
+      _currentFrameCredits: {
+        screenCredits: { values: screen },
+        lightboxCredits: { values: lightbox },
+      },
+      _currentCesiumCredit: logo,
+    }),
+    { statics, screen, lightbox, logo },
+  );
+  assert.deepEqual(creditDisplayContents(undefined), {
+    statics: [],
+    screen: [],
+    lightbox: [],
+    logo: undefined,
+  });
+  const event = () => {
+    const listeners = new Set();
+    return {
+      addEventListener(cb) {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      raise: () => listeners.forEach((cb) => cb('ignored')),
+    };
+  };
+  const RequestScheduler = { requestCompletedEvent: event() };
+  const TaskProcessor = { taskCompletedEvent: event() };
+  const calls = [];
+  const off = onEngineWorkCompleted(
+    { RequestScheduler, TaskProcessor },
+    (...args) => calls.push(args),
+  );
+  RequestScheduler.requestCompletedEvent.raise();
+  TaskProcessor.taskCompletedEvent.raise();
+  assert.deepEqual(calls, [[], []]);
+  off();
+  TaskProcessor.taskCompletedEvent.raise();
+  assert.equal(calls.length, 2);
+});
+
+test('private Cesium fields are reached only through internals.js', () => {
+  // A private field is one Cesium assigns as `this._name`. The app's own objects
+  // use underscore fields too, and some share a name with one of Cesium's,
+  // so a name the app itself defines (on `this`, a state object or as a key) is
+  // the app's; any other `._name` from Cesium's set is a private Cesium read.
+  const walk = (dir, filter) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return walk(full, filter);
+      return filter(entry.name) ? [full] : [];
+    });
+  const cesiumPrivate = new Set();
+  for (const file of [
+    ...walk(ENGINE, (name) => name.endsWith('.js')),
+    ...walk(WIDGETS, (name) => name.endsWith('.js')),
+  ])
+    for (const [, name] of fs
+      .readFileSync(file, 'utf8')
+      .matchAll(/this\._([A-Za-z]\w*)/g))
+      cesiumPrivate.add(name);
+
+  const INTERNALS = 'src/render/cesium/internals.js';
+  const sources = walk(path.join(ROOT, 'src'), (name) =>
+    /\.(js|vue)$/.test(name),
+  )
+    .map((file) => path.relative(ROOT, file).split(path.sep).join('/'))
+    .filter((file) => file !== INTERNALS)
+    .map((file) => [
+      file,
+      fs
+        .readFileSync(path.join(ROOT, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, ''),
+    ]);
+  const coreOwn = new Set();
+  const definitions = [
+    /\b(?:this|\w*[sS]tate|owner|self|parts|anno|entry|record|rec|cal|label|controller)\._([A-Za-z]\w*)\s*=(?!=)/g,
+    /^\s*(?:static\s+)?(?:async\s+)?_([A-Za-z]\w*)\s*[(=:;]/gm,
+    /[{,]\s*_([A-Za-z]\w*)\s*:/g,
+  ];
+  for (const [, code] of sources)
+    for (const pattern of definitions)
+      for (const [, name] of code.matchAll(pattern)) coreOwn.add(name);
+
+  // A Cesium object's private field is flagged whatever the app names its own
+  // fields: on a receiver that is a Cesium object, or by bracket access.
+  const CESIUM_RECEIVER =
+    /\b_?(?:viewer|scene|camera|globe|context|frameState|clustering|tileset|imageryProvider|terrainProvider|screenSpaceCameraController|cesiumWidget|imageryLayers|primitives|dataSources|entities|clock)\??\._([A-Za-z]\w*)\b/g;
+  const BRACKET = /\[\s*['"`]_([A-Za-z]\w*)['"`]\s*\]/g;
+  // Not Cesium's: vector-tile's own layer fields, read where tiles are decoded.
+  const NOT_CESIUM = new Map([
+    ['src/layers/streetLevel/tileMath.js', new Set(['features'])],
+  ]);
+  const offenders = [];
+  for (const [file, code] of sources) {
+    for (const [, name] of code.matchAll(/\._([A-Za-z]\w*)\b/g))
+      if (
+        cesiumPrivate.has(name) &&
+        !coreOwn.has(name) &&
+        !NOT_CESIUM.get(file)?.has(name)
+      )
+        offenders.push(`${file} ._${name}`);
+    for (const pattern of [CESIUM_RECEIVER, BRACKET])
+      for (const [, name] of code.matchAll(pattern))
+        if (cesiumPrivate.has(name)) offenders.push(`${file} ._${name}`);
+  }
+  assert.deepEqual([...new Set(offenders)], []);
+});
+
+test('customShaderTexture reads the texture a custom shader made for a uniform', () => {
+  const texture = {};
+  const shader = {
+    _textureManager: {
+      getTexture: (name) => (name === 'u_a' ? texture : undefined),
+    },
+  };
+  assert.equal(customShaderTexture(shader, 'u_a'), texture);
+  assert.equal(customShaderTexture(shader, 'u_b'), undefined);
+  assert.equal(customShaderTexture(undefined, 'u_a'), undefined);
+});
+
+test('trimGlobeTiles empties the globe cache of what the frame did not draw', () => {
+  const trims = [];
+  trimGlobeTiles({
+    _surface: { _tileReplacementQueue: { trimTiles: (n) => trims.push(n) } },
+  });
+  trimGlobeTiles(undefined);
+  assert.deepEqual(trims, [0]);
+});
+
+test('globeTilesDrawn reads the tiles the globe last drew', () => {
+  const tiles = [{}];
+  assert.equal(globeTilesDrawn({ _surface: { _tilesToRender: tiles } }), tiles);
+  assert.deepEqual(globeTilesDrawn(undefined), []);
+});
+
+test('unloadFailedTiles puts only tiles that failed without content back to unloaded, at any depth', () => {
+  const tile = (_contentState, ...children) => ({ _contentState, children });
+  const deep = tile(5);
+  const ready = tile(3, deep);
+  const failed = tile(5);
+  const loading = tile(1);
+  // Its content was downloaded, and failed as Cesium processed it.
+  const unprocessed = Object.assign(tile(5), { content: {} });
+  const root = tile(3, ready, failed, loading, unprocessed);
+  assert.equal(unloadFailedTiles({ root }), 2);
+  assert.deepEqual(
+    [root, ready, deep, failed, loading, unprocessed].map(
+      (t) => t._contentState,
+    ),
+    [3, 3, 0, 0, 1, 5],
+  );
+});
+
+test('the tile helpers read and write exactly those fields', () => {
+  assert.deepEqual(TILE_CONTENT_STATE, {
+    UNLOADED: 0,
+    LOADING: 1,
+    PROCESSING: 2,
+    READY: 3,
+    EXPIRED: 4,
+    FAILED: 5,
+  });
+  assert.equal(tileContentState({ _contentState: 2 }), 2);
+  assert.equal(tileTouchedFrame({ _touchedFrame: 7 }), 7);
+  const lists = {
+    _requestedTilesInFlight: [{}],
+    _processingQueue: [{}],
+    _requestedTiles: [{}],
+    _selectedTiles: [{}],
+    _selectedTilesToStyle: [{}],
+    _emptyTiles: [{}],
+  };
+  assert.deepEqual(tilesetTileLists(lists), Object.values(lists));
+  assert.deepEqual(tilesetTileLists({}), []);
+  let destroyed = 0;
+  const tile = {
+    _content: { destroy: () => void (destroyed += 1) },
+    _contentState: 3,
+    hasTilesetContent: true,
+    hasRenderableContent: false,
+    children: [{}],
+  };
+  unloadExternalTileset(tile);
+  assert.equal(destroyed, 1);
+  assert.deepEqual(tile, {
+    _content: undefined,
+    _contentState: 0,
+    hasTilesetContent: false,
+    hasRenderableContent: true,
+    children: [],
+  });
+});
+
+test('Cesium keeps nested tilesets for good, and reloads a tile put back as before its tileset loaded', () => {
+  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
+  const tile = read('Scene/Cesium3DTile.js');
+  // Why pruning exists: unloading skips a tile without renderable content,
+  // and only expired content destroys a subtree.
+  assert.match(
+    tile,
+    /Cesium3DTile\.prototype\.unloadContent = function \(\) \{\s*if \(!this\.hasRenderableContent\) \{\s*return;/,
+  );
+  // A tile with a content address starts out as one with renderable content.
+  assert.match(tile, /this\.hasRenderableContent = !hasEmptyContent;/);
+  // Traversals request a tile with renderable content that is unloaded ...
+  assert.match(
+    tile,
+    /hasUnloadedRenderableContent: \{\s*get: function \(\) \{\s*return this\.hasRenderableContent && this\.contentUnloaded;/,
+  );
+  // ... and a nested tileset loaded into it marks it again.
+  assert.match(
+    tile,
+    /EXTERNAL_TILESET\) \{\s*tile\.hasTilesetContent = true;\s*tile\.hasRenderableContent = false;/,
+  );
+  // Only renderable content goes in the cache, which holds its tiles.
+  assert.match(
+    tile,
+    /if \(!this\.hasTilesetContent && !this\.hasImplicitContent\) \{[\s\S]{0,700}?tileset\._cache\.add\(this\);/,
+  );
+  // A tile is touched in every traversal that loads, keeps or selects it.
+  assert.match(
+    read('Scene/Cesium3DTilesetTraversal.js'),
+    /touchTile = function \(tile, frameState\) \{[\s\S]{0,200}?tile\._touchedFrame = frameState\.frameNumber;/,
+  );
+  // A tile no traversal reached holds frame 0, and the frame number wraps
+  // from 15,000,000 to 1, never to 0.
+  assert.match(tile, /this\._touchedFrame = 0;/);
+  assert.match(
+    read('Scene/Scene.js'),
+    /CesiumMath\.incrementWrap\(\s*frameState\.frameNumber,\s*15000000\.0,\s*1\.0,\s*\)/,
+  );
+  const tileset = read('Scene/Cesium3DTileset.js');
+  // A loaded nested tileset hangs under the tile that named it, counted.
+  assert.match(tileset, /parentTile\.children\.push\(rootTile\);/);
+  assert.match(tileset, /\+\+statistics\.numberOfTilesTotal;/);
+  // Cesium's own subtree removal, which pruning does as it does.
+  assert.match(
+    tileset,
+    /destroyTile\(tileset, tile\);\s*--tileset\._statistics\.numberOfTilesTotal;/,
+  );
+  assert.match(
+    tileset,
+    /\n {2}statistics: \{\s*get: function \(\) \{\s*return this\._statistics;/,
+  );
+  assert.match(
+    tileset,
+    /Cesium3DTileset\.prototype\.prePassesUpdate = function \(frameState\)/,
+  );
+});

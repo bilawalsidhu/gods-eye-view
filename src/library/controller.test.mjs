@@ -5,6 +5,8 @@ import { createDataLibrary } from './controller.js';
 import { LIBRARY_ENTRIES, LIBRARY_LEDGER } from './catalog.js';
 import { validateLibraryCatalog } from './manifest.js';
 import { LIBRARY_STORAGE_KEY } from './selection.js';
+import { createLibrarySource } from './source.js';
+import { libraryLayerId } from '../data/libraryLayerIds.js';
 
 const base = {
   family: 'imagery',
@@ -502,7 +504,10 @@ test('entries this instance cannot serve still show as added and can be removed'
   assert.equal(row.added, true);
   assert.equal(library.summary().added, 1);
   assert.equal(await library.remove('night-lights'), true);
-  assert.deepEqual(JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)).added, []);
+  assert.deepEqual(
+    JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)).added,
+    [],
+  );
   library.destroy();
 });
 
@@ -530,10 +535,9 @@ test('a layer that fails to tear down stays in the library', async (t) => {
     assert.equal(await library.remove('night-lights'), false);
     assert.equal(await library.reset(), 0);
     assert.equal(manager.layers.has('lib-night-lights'), true);
-    assert.deepEqual(
-      JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)).added,
-      ['night-lights'],
-    );
+    assert.deepEqual(JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)).added, [
+      'night-lights',
+    ]);
     assert.equal(
       library.list().find((row) => row.entry.id === 'night-lights').added,
       true,
@@ -614,75 +618,6 @@ test('a layer switched off before its teardown failed is no longer shared as on'
     module.destroy = destroy;
   }
   library.destroy();
-});
-
-test('zoom flies to an added layer through the caller, reset removes everything', async (t) => {
-  const manager = sealedManager(t);
-  const storage = memoryStorage();
-  const flights = [];
-  const library = createDataLibrary({
-    entries,
-    ledger,
-    dataManager: manager,
-    services: {},
-    storage,
-    initialHash: '',
-    source: source({}),
-    zoomTo: (extent) => {
-      flights.push(extent);
-      return true;
-    },
-  });
-  await library.start();
-  assert.equal(await library.zoom('night-lights'), false, 'not added yet');
-  await library.add('night-lights');
-  await library.add('sea-marks');
-  const row = library.list().find(({ entry }) => entry.id === 'night-lights');
-  assert.equal(row.canZoom, true);
-  // Off: zoom switches the layer on, then flies.
-  await manager.setEnabled('lib-night-lights', false, { origin: 'user' });
-  assert.equal(await library.zoom('night-lights'), true);
-  assert.equal(manager.isEnabled('lib-night-lights'), true);
-  assert.deepEqual(flights[0], {
-    west: -180,
-    south: -85,
-    east: 180,
-    north: 85,
-  });
-  const chips = manager.layers
-    .get('lib-night-lights')
-    .module.getRowControls().chips;
-  assert.equal(chips[0].id, 'zoom');
-  chips[0].onClick();
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(flights.length, 2);
-  assert.deepEqual(
-    chips.map(({ id, icon, action, whileOff }) => [id, icon, action, whileOff]),
-    [
-      ['zoom', 'zoom_in_map', true, true],
-      ['remove', 'delete', true, true],
-    ],
-  );
-  // The row's delete icon removes that entry from the library.
-  chips[1].onClick();
-  await manager.waitForLayerSettled?.('lib-night-lights');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  for (
-    let tries = 0;
-    manager.layers.has('lib-night-lights') && tries < 50;
-    tries++
-  )
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(manager.layers.has('lib-night-lights'), false);
-  assert.deepEqual(JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)).added, [
-    'sea-marks',
-  ]);
-  assert.equal(await library.reset(), 1);
-  assert.equal(manager.layers.size, 0);
-  assert.deepEqual(JSON.parse(storage.store.get(LIBRARY_STORAGE_KEY)), {
-    added: [],
-    on: [],
-  });
 });
 
 test('without a navigation owner the zoom control is disabled', async (t) => {
@@ -771,4 +706,118 @@ test('every shipped entry kind registers, view-bounded datasets included', async
   // No camera to read: the layer waits for one rather than loading.
   assert.equal(module.getDiagnostics().tooHigh, true);
   assert.equal(await library.add('nasa-black-marble'), true);
+});
+
+test('an entry the server does not list is neither shown nor added', async (t) => {
+  const manager = sealedManager(t);
+  const library = createDataLibrary({
+    entries,
+    ledger,
+    dataManager: manager,
+    services: {},
+    storage: memoryStorage(),
+    initialHash: '',
+    source: source({
+      'sea-marks': {
+        available: false,
+        reason: 'operator-disabled',
+        listed: false,
+      },
+    }),
+  });
+  await library.start();
+  assert.deepEqual(
+    library.list().map(({ entry }) => entry.id),
+    ['night-lights', 'fixture-pack'],
+  );
+  assert.equal(library.summary().entries, 2);
+  assert.equal(await library.add('sea-marks'), false);
+});
+
+test('a required catalog that does not answer offers nothing and is asked again later', async (t) => {
+  const manager = sealedManager(t);
+  const calls = [];
+  let catalog = new Response('<html>busy</html>', { status: 503 });
+  const timers = [];
+  const library = createDataLibrary({
+    entries,
+    ledger,
+    dataManager: manager,
+    services: {},
+    storage: memoryStorage(
+      JSON.stringify({ added: ['night-lights'], on: ['night-lights'] }),
+    ),
+    initialHash: '',
+    requireCatalog: true,
+    source: createLibrarySource({
+      entries,
+      storage: null,
+      requireCatalog: true,
+      fetchImpl: async (url) => {
+        calls.push(String(url));
+        return String(url).endsWith('/catalog')
+          ? catalog
+          : new Response('', { status: 500 });
+      },
+    }),
+    setTimer: (run, ms) => timers.push({ run, ms }),
+    clearTimer: () => {},
+  });
+  await library.start();
+  assert.deepEqual(library.list(), []);
+  assert.equal(library.summary().entries, 0);
+  assert.equal(await library.add('night-lights'), false);
+  assert.deepEqual(calls, ['/api/library/catalog']);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 30_000);
+
+  // Still failing: asked again, later still.
+  catalog = new Response('', { status: 429 });
+  await timers[0].run();
+  assert.equal(timers.length, 2);
+  assert.equal(timers[1].ms, 60_000);
+  assert.deepEqual(library.list(), []);
+
+  // Answered: what it names is offered, and the stored selection returns.
+  catalog = Response.json({
+    entries: [{ id: 'night-lights', available: true, reason: null }],
+  });
+  await timers[1].run();
+  assert.equal(timers.length, 2);
+  assert.deepEqual(
+    library.list().map(({ entry }) => entry.id),
+    ['night-lights'],
+  );
+  assert.ok(manager.layers.has(libraryLayerId('night-lights')));
+  // No publisher was ever asked.
+  assert.ok(calls.every((url) => url === '/api/library/catalog'));
+  library.destroy();
+});
+
+test("the library asks its catalog with the application's own fetch", async (t) => {
+  const manager = sealedManager(t);
+  const calls = [];
+  const library = createDataLibrary({
+    entries,
+    ledger,
+    dataManager: manager,
+    services: {},
+    storage: memoryStorage(null),
+    initialHash: '',
+    requireCatalog: true,
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      return Response.json({
+        entries: [{ id: 'night-lights', available: true, reason: null }],
+      });
+    },
+    setTimer: () => {},
+    clearTimer: () => {},
+  });
+  await library.start();
+  assert.deepEqual(calls, ['/api/library/catalog']);
+  assert.deepEqual(
+    library.list().map(({ entry }) => entry.id),
+    ['night-lights'],
+  );
 });

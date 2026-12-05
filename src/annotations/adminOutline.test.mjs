@@ -4,11 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FEATURE_SOURCE_METHODS } from '../sources/featureSource.js';
 import { createAnnotationResolver } from './resolver.js';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { createAnnotationEngine } from './annotationEngine.js';
 import { _resetRenderGovernorForTest } from '../renderGovernor.js';
 
 function viewerAt(lat, lon, height = 20_000) {
-  return {
+  // The resolver reads the camera through the renderer's camera port.
+  return bindFakeCesiumCamera({
     camera: {
       positionCartographic: {
         latitude: (lat * Math.PI) / 180,
@@ -16,7 +18,7 @@ function viewerAt(lat, lon, height = 20_000) {
         height,
       },
     },
-  };
+  });
 }
 
 /** A resolver whose boundary lookups and geocoder record every call. */
@@ -320,4 +322,21 @@ test('the engine keeps every part on the mark, drawn at once or upgraded', async
     seen.some(([kind, parts]) => kind === 'update' && parts === polygons),
   );
   engine.destroy();
+});
+
+test('a bundled outline says which level of unit it is', async () => {
+  // A US city geocoded from afar is its Census place: a city, not a unit
+  // of unknown level.
+  const denver = harness({
+    lat: 39.7392,
+    lng: -104.9903,
+    label: 'Denver',
+    name: 'Denver',
+    types: ['locality', 'political'],
+  });
+  const city = await denver.resolve('Denver', AUSTIN, { allowDistant: true });
+  const cityOutline = await city.resolveOutline();
+  assert.equal(cityOutline.outlineSource, 'us-census');
+  assert.equal(cityOutline.adminArea, 'Denver');
+  assert.equal(cityOutline.adminLevel, 'city');
 });

@@ -1,7 +1,7 @@
 /**
  * @file Queue-spawn helpers for jammed roads — platoon position math only.
  * Cesium-free so bumper-to-bumper spacing is unit-testable; the traffic
- * layer maps the returned distances onto Cartesian3 waypoints at spawn time.
+ * layer maps the returned distances onto ECEF waypoints at spawn time.
  *
  * Only ever used for live-flow jam-bucket roads (jamViz 'density'/'both');
  * the keyless simulation never calls into this module.
@@ -54,19 +54,6 @@ export function queuePlatoons(totalLen, count, rng = Math.random) {
     placed += platoonSize;
   }
   return platoons;
-}
-
-/**
- * Flat variant of {@link queuePlatoons} — platoon structure discarded.
- *
- * @param {number} totalLen - Road length in meters.
- * @param {number} count    - Dots to place.
- * @param {() => number} [rng=Math.random] - Uniform [0,1) source (injectable for tests).
- * @returns {number[]} Distances in [0, totalLen), length `count` (or empty on
- *   degenerate input).
- */
-export function queueDistances(totalLen, count, rng = Math.random) {
-  return queuePlatoons(totalLen, count, rng).flat();
 }
 
 /**

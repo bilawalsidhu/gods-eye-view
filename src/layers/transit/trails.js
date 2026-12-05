@@ -1,5 +1,5 @@
 import { getRegisteredTransitFeed } from '../../data/transitFeeds.js';
-import * as Cesium from 'cesium';
+import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
 import {
   readFix,
   correctHeight,
@@ -7,41 +7,33 @@ import {
   mergeHistory,
 } from '../../data/contactPlayback.js';
 import { createContactTrailRenderer } from '../../data/contactTrailRenderer.js';
-import { fixDistanceM } from './movement.js';
+import { approxDistanceM } from '../../data/approxDistance.js';
+import { TERRAIN_NEED, TRANSIT_MODE_COLORS } from './policy.js';
 import { transitStyleProfile } from '../../data/transitPresetStyle.js';
 
-const MODE_COLOR = {
-  bus: '#5EF08A',
-  tram: '#FFC24A',
-  subway: '#FF4538',
-  rail: '#D9A6FF',
-  ferry: '#5FD6FF',
-  unknown: '#D8DDE5',
-};
 // Final Cesium batching uses 3,152 bytes per two-lane edge.
 // The 1,278-instance body plus 64 bytes/instance reserve stays below 2 MiB.
-export const TRAIL_VERTEX_LIMIT = 640;
+const TRAIL_VERTEX_LIMIT = 640;
 const STEP_M = 25;
 
 /** Shared prepared paths. Floors are aligned to work with Google 3D tiles. */
 export function createTrails({ state, services, parts, source }) {
   let historyRequest = null;
-  let requestCount = 0,
-    abortCount = 0;
+  let abortCount = 0;
   let renderer = null,
     selected = null,
     fadeTimer = null,
     revision = 0;
   function ensureRenderer() {
     if (!renderer && state._viewer)
-      renderer = createContactTrailRenderer(state._viewer.scene);
+      renderer = createContactTrailRenderer(state._viewer);
     return renderer;
   }
   function style() {
     renderer?.setStyle(
       transitStyleProfile(state._stylePreset) === 'mono'
         ? '#FFFFFF'
-        : MODE_COLOR[selected?.mode] || MODE_COLOR.unknown,
+        : TRANSIT_MODE_COLORS[selected?.mode] || TRANSIT_MODE_COLORS.unknown,
     );
   }
   function releaseSelectionGeometry(entry) {
@@ -72,11 +64,17 @@ export function createTrails({ state, services, parts, source }) {
       b = {};
     let vertices = 0,
       signature = '';
-    const floor = (point) => {
-      const answer = parts.height.requestHeight(point.lat, point.lon, entry);
+    const floor = (point, need) => {
+      const answer = parts.height.requestHeight(
+        point.lat,
+        point.lon,
+        entry,
+        need,
+      );
       if (collect) collect(point, answer);
       return answer.height;
     };
+    const onGround = parts.height.nearGround();
     // Selected active corridor gets first access to both surface budgets.
     if (collect && entry.key === state._selectedKey) {
       readFix(
@@ -91,7 +89,7 @@ export function createTrails({ state, services, parts, source }) {
       );
       const n = Math.min(
         TRAIL_VERTEX_LIMIT - 1,
-        Math.max(1, Math.ceil(fixDistanceM(a, b) / STEP_M)),
+        Math.max(1, Math.ceil(approxDistanceM(a, b) / STEP_M)),
       );
       for (let i = 0; i <= n; i++)
         floor({
@@ -99,19 +97,27 @@ export function createTrails({ state, services, parts, source }) {
           lon: a.lon + ((b.lon - a.lon) * i) / n,
         });
     }
-    for (let i = 0; i < entry.track.count; i++) {
-      readFix(entry.track, i, a);
-      const h = floor(a);
-      if (h !== null) correctHeight(entry.track, a.seq, h);
-    }
-    const order = [];
-    const activeIndex = Math.max(
+    // A vehicle standing on its last fix draws no segment behind it.
+    const drawnFrom = Math.max(
       0,
       Math.min(
-        entry.track.count - 2,
+        entry.track.count - 1,
         entry.sample.fromSeq - entry.track.baseSeq,
       ),
     );
+    const activeIndex = Math.min(drawnFrom, Math.max(0, entry.track.count - 2));
+    // Fixes behind an unselected vehicle are kept but not drawn; above the
+    // ground gate its marker is placed from the fixes alone.
+    const needAt = (i, vertex) =>
+      entry === selected || (i >= drawnFrom && (!vertex || onGround))
+        ? TERRAIN_NEED.PATH
+        : TERRAIN_NEED.HISTORY;
+    for (let i = 0; i < entry.track.count; i++) {
+      readFix(entry.track, i, a);
+      const h = floor(a, needAt(i, false));
+      if (h !== null) correctHeight(entry.track, a.seq, h);
+    }
+    const order = [];
     for (let i = activeIndex; i + 1 < entry.track.count; i++) order.push(i);
     if (entry === selected)
       for (let i = activeIndex - 1; i >= 0; i--) order.push(i);
@@ -125,7 +131,7 @@ export function createTrails({ state, services, parts, source }) {
       if (markerCorridor) markerIntervals--;
       if (a.epoch !== b.epoch || b.flags & FIX_FLAGS.BREAK) continue;
       if (entry !== selected && b.t < entry.sample.displayT) continue;
-      const desired = Math.max(1, Math.ceil(fixDistanceM(a, b) / STEP_M));
+      const desired = Math.max(1, Math.ceil(approxDistanceM(a, b) / STEP_M));
       // Reserve endpoints for every future marker interval. Sparse reports
       // coarsen the active path instead of losing the vehicle to the body cap.
       const n = markerCorridor
@@ -147,25 +153,20 @@ export function createTrails({ state, services, parts, source }) {
           lat: a.lat + (b.lat - a.lat) * fraction,
           lon: a.lon + (((b.lon - a.lon + 540) % 360) - 180) * fraction,
         };
-        const h = floor(point);
+        const h = floor(point, needAt(i, true));
         heights.push(h);
         if (h === null) {
           valid = false;
           // Ground polylines consume longitude/latitude and drape themselves.
           // Unknown floors still disqualify the marker corridor.
-          positions.push(
-            draped ? Cesium.Cartesian3.fromDegrees(point.lon, point.lat) : null,
-          );
-        } else
-          positions.push(
-            Cesium.Cartesian3.fromDegrees(point.lon, point.lat, h),
-          );
+          positions.push(draped ? fromDegrees(point.lon, point.lat) : null);
+        } else positions.push(fromDegrees(point.lon, point.lat, h));
       }
       signature += `${a.seq}/${b.seq}:${heights.join(',')};`;
       if (retainBody) vertices += n + 1;
       if (valid) paths.set(a.seq, { positions, toSeq: b.seq });
       if (!valid && !draped) continue;
-      if (entry === selected && retainBody && fixDistanceM(a, b) > 0) {
+      if (entry === selected && retainBody && approxDistanceM(a, b) > 0) {
         for (let k = 0; k < n; k++)
           all.push({
             fromSeq: a.seq,
@@ -205,6 +206,18 @@ export function createTrails({ state, services, parts, source }) {
     nearGround = parts.height.nearGround(),
   ) {
     pruneMarkerPaths(entry, sample);
+    // Placed by a host-supplied placement, it is drawn at the placed point,
+    // at the height its own playback has reached; far above the ground, where
+    // no floor is asked for, on the ellipsoid as an unplaced vehicle is.
+    if (entry.placed === true) {
+      const heightM = Number.isFinite(sample.heightM)
+        ? sample.heightM
+        : nearGround
+          ? NaN
+          : 0;
+      if (!Number.isFinite(heightM)) return null;
+      return fromDegreesInto(sample.lon, sample.lat, heightM, out);
+    }
     if (!nearGround) {
       const a = entry.fromCart,
         b = entry.toCart,
@@ -216,7 +229,12 @@ export function createTrails({ state, services, parts, source }) {
     }
     if (sample.fromSeq === sample.toSeq) {
       if (!Number.isFinite(entry.segment.from.h)) return null;
-      Cesium.Cartesian3.clone(entry.fromCart, out);
+      const from = entry.fromCart;
+      if (from) {
+        out.x = from.x;
+        out.y = from.y;
+        out.z = from.z;
+      }
       return out;
     }
     const path = entry.displayPaths?.get(sample.fromSeq);
@@ -235,8 +253,11 @@ export function createTrails({ state, services, parts, source }) {
   }
   function update() {
     if (!selected || !renderer) return;
+    // A first-person view on the vehicle rides where its trail would start.
     renderer.setVisible(
-      state._enabled && state._vehicles.get(selected.key) === selected,
+      state._enabled &&
+        state._vehicles.get(selected.key) === selected &&
+        selected.key !== state._cockpitSubjectKey,
     );
     renderer.setDisplaySample(selected.sample, selected.marker?.position);
   }
@@ -248,11 +269,12 @@ export function createTrails({ state, services, parts, source }) {
     entry.pathRevision = -1;
     prepareEntry(entry);
     update();
-    const feed = getRegisteredTransitFeed(entry.feedId);
+    const feed =
+      state._activeFeeds?.get(entry.feedId) ||
+      getRegisteredTransitFeed(entry.feedId);
     if (feed?.historyRetention) {
       const controller = new AbortController();
       historyRequest = controller;
-      requestCount++;
       source
         .getHistory(entry.feedId, entry.record.id, {
           signal: controller.signal,
@@ -342,7 +364,6 @@ export function createTrails({ state, services, parts, source }) {
     style,
     destroy: clear,
     requestDiagnostics: () => ({
-      requestCount,
       abortCount,
       pending: historyRequest !== null,
     }),

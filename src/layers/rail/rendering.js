@@ -1,6 +1,29 @@
-import * as Cesium from 'cesium';
-import { applyDisplayCourse, updatePlayback } from '../transit/movement.js';
-import { HEIGHT_SAMPLE_MAX_ALTITUDE_M } from '../transit/policy.js';
+import {
+  canvasOf,
+  drawOf,
+  findCamera,
+  findFrame,
+  findGlobe,
+  rendererOf,
+} from '../../render/rendererOf.js';
+import { heightsOf } from '../../queries/heights.js';
+import {
+  fromDegreesInto,
+  scaleToGeodeticSurface,
+} from '../../geo/ellipsoid.js';
+import { horizonFrom } from '../../geo/horizon.js';
+import { distanceSquared } from '../../geo/vector.js';
+import {
+  approxDistanceKm,
+  approxDistanceM,
+} from '../../data/approxDistance.js';
+import {
+  PLACED_WAKE_MS,
+  applyDisplayCourse,
+  drawnVehicle,
+  playbackMoving,
+  updatePlayback,
+} from '../../data/transitMovement.js';
 import {
   COLD_CELL_FLUSH_MS,
   COLD_CELL_RETRY_MS,
@@ -22,41 +45,83 @@ import {
   FLOOR_WARM_MAX_DIST_KM,
   MARKER_PIXEL_SIZE,
   RAIL_CATEGORY_COLORS,
-  SELECTED_PIXEL_SIZE,
+  RAIL_SCALE_BY_DISTANCE,
   UNSELECTED_TRAIN_ALPHA,
 } from './policy.js';
 import { placeOnPath } from './pathBinding.js';
 import {
   fleetModelSet,
   loadFleetModelSet,
+  resolveTransit,
   transitModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
+import {
+  MODEL_HANDOFF_MIN_PREWARM_PX,
+  modelHandoffRangeM,
+} from '../../data/iconTrueSize.js';
+import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
+import {
+  HEIGHT_SAMPLE_MAX_ALTITUDE_M,
+  TIMETABLE_POSITION_ALPHA,
+} from '../../data/transitPolicy.js';
+import { transitIcon } from '../../data/transitIcons.js';
+import {
+  registerTransitViews,
+  setTransitModelHandoff,
+  transitViewQuadDiameterM,
+  transitViewRef,
+} from '../../data/transitViews.js';
 
 /** How often the trains near enough for a model are gathered again (wall ms). */
 const MODEL_CANDIDATES_MS = 500;
-/** Each category's colour, painted where a train model marks it. */
-const CATEGORY_TINTS = Object.fromEntries(
-  Object.entries(RAIL_CATEGORY_COLORS).map(([category, css]) => [
-    category,
-    Cesium.Color.fromCssColorString(css),
-  ]),
-);
 
 const SPRITE_PX = 64;
-/** Billboard tints; the setter copies, so sharing one instance is safe. */
-const FULL_TINT = Cesium.Color.WHITE;
-const DIM_TINT = new Cesium.Color(1, 1, 1, UNSELECTED_TRAIN_ALPHA);
+/** Icon tints (0..1 channels); frozen, so sharing one is safe. */
+const FULL_TINT = Object.freeze([1, 1, 1, 1]);
+const DIM_TINT = Object.freeze([1, 1, 1, UNSELECTED_TRAIN_ALPHA]);
+/** The same, for a train a server placed from its timetable: dimmed. */
+const TIMETABLE_TINT = Object.freeze([1, 1, 1, TIMETABLE_POSITION_ALPHA]);
+const TIMETABLE_DIM_TINT = Object.freeze([
+  1,
+  1,
+  1,
+  UNSELECTED_TRAIN_ALPHA * TIMETABLE_POSITION_ALPHA,
+]);
+
+/** A view's tint: its category colour, see-through when dimmed. */
+const viewTints = new Map();
+function viewTint(category, dim) {
+  const key = `${category}|${dim ? 1 : 0}`;
+  let tint = viewTints.get(key);
+  if (!tint) {
+    const hex = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
+    const n = Number.parseInt(hex.slice(1), 16);
+    tint = Object.freeze([
+      ((n >> 16) & 255) / 255,
+      ((n >> 8) & 255) / 255,
+      (n & 255) / 255,
+      dim ? UNSELECTED_TRAIN_ALPHA : 1,
+    ]);
+    viewTints.set(key, tint);
+  }
+  return tint;
+}
+
+/** Layers built so far, so each one's draw set has an id of its own. */
+let instances = 0;
 
 /**
- * Draw one category/mode sprite: a filled disc in the category colour with a
- * dark rim and a white glyph for what runs on the track (a train front, a
- * tram with its pantograph, or the metro "M"). Drawn once per pair and reused.
+ * Draw one category's sprite: a filled disc in the category colour with a
+ * dark rim and a white train front. Drawn once per category and reused. A
+ * train a server placed from its timetable wears the hollow variant: the
+ * disc is an open ring in the category colour, so it never reads as a
+ * reported position.
  * @param {string} category
- * @param {string} mode
+ * @param {boolean} [hollow]
  * @returns {HTMLCanvasElement}
  */
-function drawSprite(category, mode) {
+function drawSprite(category, hollow = false) {
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_PX;
   canvas.height = SPRITE_PX;
@@ -64,23 +129,31 @@ function drawSprite(category, mode) {
   const c = SPRITE_PX / 2;
   g.beginPath();
   g.arc(c, c, c - 3, 0, Math.PI * 2);
-  g.fillStyle = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
-  g.fill();
-  g.lineWidth = 4;
-  g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
-  g.stroke();
-  g.fillStyle = '#ffffff';
-  g.strokeStyle = '#ffffff';
-  if (mode === 'metro') {
-    g.font = 'bold 34px sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('M', c, c + 2);
-    return canvas;
+  if (hollow) {
+    g.lineWidth = 10;
+    g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
+    g.stroke();
+    g.lineWidth = 6;
+    g.strokeStyle =
+      RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
+    g.stroke();
+  } else {
+    g.fillStyle = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
+    g.stroke();
   }
+  g.fillStyle = '#ffffff';
   // Train front: body, windscreen cut out, two lamps.
   g.beginPath();
   g.roundRect(c - 13, c - 14, 26, 28, 6);
+  if (hollow) {
+    // No disc behind it: a dark edge keeps the front readable on any ground.
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(10, 14, 20, 0.85)';
+    g.stroke();
+  }
   g.fill();
   g.fillStyle = RAIL_CATEGORY_COLORS[category] || RAIL_CATEGORY_COLORS.local;
   g.fillRect(c - 9, c - 9, 18, 9);
@@ -88,14 +161,6 @@ function drawSprite(category, mode) {
   g.arc(c - 7, c + 7, 2.5, 0, Math.PI * 2);
   g.arc(c + 7, c + 7, 2.5, 0, Math.PI * 2);
   g.fill();
-  if (mode === 'tram') {
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(c - 6, c - 14);
-    g.lineTo(c, c - 22);
-    g.lineTo(c + 6, c - 14);
-    g.stroke();
-  }
   return canvas;
 }
 
@@ -118,31 +183,213 @@ export function createRendering({ state, services, parts }) {
     coarseFloorCoord = null,
   } = services.ground;
   const sprites = new Map();
-  const terrainPoint = new Cesium.Cartographic();
-  const scratchPosition = new Cesium.Cartesian3();
+  const terrainPoint = { lon: 0, lat: 0 };
   /** Scratch for the on-line position; place() runs every frame. */
   const pathPoint = { lat: NaN, lon: NaN, bearingDeg: NaN };
+  const instance = (instances += 1);
 
-  function spriteFor(category, mode) {
-    const id = `${category}:${mode}`;
-    if (!sprites.has(id)) sprites.set(id, drawSprite(category, mode));
-    return sprites.get(id);
+  /**
+   * The icon a category draws: one canvas per category, and one hollow one
+   * for trains placed from their timetable, reused.
+   */
+  function spriteFor(category, timetable = false) {
+    const key = timetable ? `rail:${category}:timetable` : `rail:${category}`;
+    if (!sprites.has(key))
+      sprites.set(key, { canvas: drawSprite(category, timetable), key });
+    return sprites.get(key);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Markers: one icon set. Each train's marker is a plain record (its
+  // position, whether it shows, its image, size and tint) pushed to the set
+  // with the one item object the train keeps, once per frame or task for the
+  // markers that changed.
+
+  /** Markers changed since they were last pushed to the set. */
+  const dirty = new Set();
+  /** Keys of markers to take out of the set at the next push. */
+  const removals = [];
+  const upserts = [];
+  let flushQueued = false;
+
+  /**
+   * The train icon set, hidden, at the layer's place in the shared sprite
+   * order.
+   * @param {object} viewer
+   */
+  function createMarkers(viewer) {
+    destroyMarkers();
+    const draw = drawOf(viewer);
+    state._icons = draw.icons({
+      id: `rail:${instance}`,
+      blend: 'translucent',
+      show: false,
+      drawOrder: services.sprites?.spriteDrawOrder?.('rail') ?? 0,
+    });
+    // On a renderer that draws view sheets a train with a course is the view
+    // of one of its cars from where the eye is, not the round badge; zoomed
+    // in, it grows to that car's true size, 3D models on or off.
+    const capabilities = rendererOf(viewer)?.capabilities ?? null;
+    state._views = registerTransitViews(
+      draw,
+      capabilities,
+      services.fleet?.resolveAsset,
+    );
+    state._trueSize = capabilities?.has?.('iconTrueSize') === true;
+    state._icons.set([]);
+  }
+
+  /** Show or hide the train icons (the layer on or off). */
+  function showMarkers(show) {
+    if (state._icons) state._icons.show = show;
+  }
+
+  /** Drop every marker from the set. */
+  function clearMarkers() {
+    dirty.clear();
+    removals.length = 0;
+    state._icons?.clear();
+  }
+
+  /** Let the set go. */
+  function destroyMarkers() {
+    dirty.clear();
+    removals.length = 0;
+    state._icons?.dispose();
+    state._icons = null;
+  }
+
+  /** The icon item a marker draws as, brought up to date. */
+  function itemOf(entry) {
+    const marker = entry.marker;
+    const item = (entry.iconItem ||= {
+      id: entry.key,
+      pos: marker.position,
+      image: marker.image,
+      size: [0, 0],
+      scaleByDistance: RAIL_SCALE_BY_DISTANCE,
+      color: marker.color,
+      show: false,
+      disableDepthTest: Infinity,
+      meta: { layer: 'rail', key: entry.key },
+    });
+    item.pos = marker.position;
+    item.image = marker.image;
+    item.size[0] = marker.width;
+    item.size[1] = marker.height;
+    item.color = marker.color;
+    // A view turns on the ground along the course; a badge stays upright.
+    if (marker.view) {
+      item.rotationMode = 'course';
+      item.course = marker.course;
+    } else {
+      delete item.rotationMode;
+      delete item.course;
+    }
+    if (marker.trueSizeM > 0) item.trueSizeM = marker.trueSizeM;
+    else delete item.trueSizeM;
+    item.show = marker.show;
+    if (entry.dissolve) item.dissolve = entry.dissolve;
+    else delete item.dissolve;
+    return item;
+  }
+
+  /** Push the markers changed since the last push to the set. */
+  function flushMarkers() {
+    const icons = state._icons;
+    if (!icons) {
+      dirty.clear();
+      removals.length = 0;
+      return;
+    }
+    if (!dirty.size && !removals.length) return;
+    for (const entry of dirty) if (entry.marker) upserts.push(itemOf(entry));
+    dirty.clear();
+    if (removals.length) icons.remove(removals);
+    if (upserts.length) icons.upsert(upserts);
+    removals.length = 0;
+    upserts.length = 0;
+  }
+
+  /** Note a marker changed; it is pushed this frame, or once this task ends. */
+  function touch(entry) {
+    if (!entry.marker) return;
+    dirty.add(entry);
+    if (flushQueued) return;
+    flushQueued = true;
+    queueMicrotask(() => {
+      flushQueued = false;
+      flushMarkers();
+    });
+  }
+
+  /** Show or hide a marker. */
+  function setShown(entry, shown) {
+    if (!entry.marker || entry.marker.show === shown) return;
+    entry.marker.show = shown;
+    touch(entry);
+  }
+
+  /** Take a train's marker out of the set. */
+  function removeMarker(entry) {
+    dirty.delete(entry);
+    entry.iconItem = null;
+    if (!entry.marker) return;
+    removals.push(entry.key);
+    if (flushQueued) return;
+    flushQueued = true;
+    queueMicrotask(() => {
+      flushQueued = false;
+      flushMarkers();
+    });
+  }
+
+  // The camera's pose and the globe's visibility, read once in a task: a
+  // frame asks for them per train. Forgotten when the task ends, and at the
+  // start of every frame.
+  let viewMemo = null;
+  let viewMemoQueued = false;
+  function viewOf() {
+    if (viewMemo) return viewMemo;
+    viewMemo = { pose: undefined, globeShown: undefined };
+    if (!viewMemoQueued) {
+      viewMemoQueued = true;
+      queueMicrotask(() => {
+        viewMemoQueued = false;
+        viewMemo = null;
+      });
+    }
+    return viewMemo;
+  }
+
+  /** The camera port's pose, or null without a camera. */
+  function cameraPose() {
+    const view = viewOf();
+    if (view.pose === undefined)
+      view.pose = findCamera(state._viewer)?.pose() ?? null;
+    return view.pose;
+  }
+
+  /** Whether the globe surface is drawn (not under the photoreal tiles). */
+  function globeShown() {
+    const view = viewOf();
+    if (view.globeShown === undefined)
+      view.globeShown = findGlobe(state._viewer)?.isGlobeVisible?.() === true;
+    return view.globeShown;
   }
 
   /** Whether ground matters at this camera (Transit's gate, shared). */
   function nearGround() {
-    const height = state._viewer?.camera?.positionCartographic?.height;
+    const height = cameraPose()?.height;
     return !Number.isFinite(height) || height <= HEIGHT_SAMPLE_MAX_ALTITUDE_M;
   }
 
   /** Kilometres from the camera's subpoint, or Infinity without a camera. */
   function cameraKm(lat, lon) {
-    const carto = state._viewer?.camera?.positionCartographic;
-    if (!carto) return Infinity;
-    const camLat = Cesium.Math.toDegrees(carto.latitude);
-    const camLon = Cesium.Math.toDegrees(carto.longitude);
-    const kLon = Math.cos((camLat * Math.PI) / 180);
-    return Math.hypot(lat - camLat, (lon - camLon) * kLon) * 111.32;
+    const pose = cameraPose();
+    if (!pose || !Number.isFinite(pose.lat) || !Number.isFinite(pose.lon))
+      return Infinity;
+    return approxDistanceKm(pose.lat, pose.lon, lat, lon);
   }
 
   /**
@@ -196,25 +443,22 @@ export function createRendering({ state, services, parts }) {
   const trackSamples = new Map();
   const trackQueue = new Map();
   const trackAsked = new Map();
-  const trackProbe = new Cesium.Cartographic();
-  function cameraCartographic() {
-    return state._viewer?.camera?.positionCartographic ?? null;
-  }
+  const trackProbe = { lon: 0, lat: 0 };
   /**
-   * Whether the photorealistic tiles have finished streaming for this view:
-   * there is a shown tileset, and every shown one reports its tiles loaded.
+   * Whether the photorealistic tiles are drawn alone and have finished
+   * streaming for this view: the globe is hidden, and the surface it leaves
+   * (the tiles) reports what is in view loaded.
    */
-  function tilesLoaded(scene) {
-    const primitives = scene.primitives;
-    let found = false;
-    for (let i = 0; i < (primitives?.length || 0); i++) {
-      const primitive = primitives.get(i);
-      if (!primitive?.show || typeof primitive.tilesLoaded !== 'boolean')
-        continue;
-      if (!primitive.tilesLoaded) return false;
-      found = true;
+  function tilesLoaded() {
+    try {
+      const globe = findGlobe(state._viewer);
+      return (
+        globe?.isGlobeVisible?.() === false &&
+        globe.isSettled('surface') === true
+      );
+    } catch {
+      return false; // mid-teardown
     }
-    return found;
   }
   function queueTrackSample(lat, lon, key, priority) {
     const now = Date.now();
@@ -224,7 +468,7 @@ export function createRendering({ state, services, parts }) {
     // floor yet, wait (the cold-cell queue is warming it). From higher up,
     // the tiles near the camera are coarse.
     const prior = cachedGroundFloor(lat, lon);
-    const height = cameraCartographic()?.height;
+    const height = cameraPose()?.height;
     if (
       !Number.isFinite(prior) ||
       !Number.isFinite(height) ||
@@ -237,21 +481,25 @@ export function createRendering({ state, services, parts }) {
     coldTimer ??= setTimeout(flushColdCells, COLD_CELL_FLUSH_MS);
   }
   function flushTrackSamples() {
-    const scene = state._viewer?.scene;
-    const carto = cameraCartographic();
+    const viewer = state._viewer;
+    const heights =
+      viewer && !viewer.isDestroyed?.() ? heightsOf(viewer) : null;
+    const pose = cameraPose();
     if (
       !trackQueue.size ||
-      typeof scene?.sampleHeight !== 'function' ||
-      !Number.isFinite(carto?.height) ||
-      !tilesLoaded(scene)
+      !heights?.supported().surface ||
+      !Number.isFinite(pose?.height) ||
+      !Number.isFinite(pose.lat) ||
+      !Number.isFinite(pose.lon) ||
+      !tilesLoaded()
     ) {
       trackQueue.clear();
       return;
     }
-    const camLat = Cesium.Math.toDegrees(carto.latitude);
-    const camLon = Cesium.Math.toDegrees(carto.longitude);
-    const kLon = Math.cos((camLat * Math.PI) / 180);
-    const excludeObjects = state._markers ? [state._markers] : [];
+    const camLat = pose.lat;
+    const camLon = pose.lon;
+    // The layer's own sets are not ground: heights see through them.
+    const exclude = state._icons ? [state._icons.id] : undefined;
     const now = performance.now();
     // The selected train first, then the rest in the order they asked.
     const items = [...trackQueue].sort(
@@ -261,18 +509,18 @@ export function createRendering({ state, services, parts }) {
     let sampled = 0;
     for (const [key, point] of items) {
       if (sampled >= TRACK_SAMPLES_PER_FLUSH) break;
-      const dKm =
-        Math.hypot(point.lat - camLat, (point.lon - camLon) * kLon) * 111.32;
+      const dKm = approxDistanceKm(camLat, camLon, point.lat, point.lon);
       if (dKm > TRACK_SAMPLE_MAX_DIST_KM) continue;
       const prior = cachedGroundFloor(point.lat, point.lon);
       if (!Number.isFinite(prior)) continue;
-      const camM = carto.height - prior;
+      const camM = pose.height - prior;
       if (camM > TRACK_SAMPLE_MAX_CAMERA_M) continue;
       let height;
       try {
         sampled += 1;
-        Cesium.Cartographic.fromDegrees(point.lon, point.lat, 0, trackProbe);
-        height = scene.sampleHeight(trackProbe, excludeObjects);
+        trackProbe.lon = point.lon;
+        trackProbe.lat = point.lat;
+        height = heights.now(trackProbe, { exclude });
       } catch {
         continue;
       }
@@ -347,25 +595,6 @@ export function createRendering({ state, services, parts }) {
     return floorAnswer;
   }
 
-  /**
-   * Height to draw a train at: the rendered terrain under it on a terrain
-   * globe, else the shared ground floor (which tracks the photorealistic mesh
-   * where one is loaded). Where that cell is not warm yet, a neighbouring
-   * cell's floor, else the floor this train last stood on, while the cell is
-   * warmed: a train running onto unsampled ground keeps its height instead of
-   * dropping to the ellipsoid, which lies tens to hundreds of metres under
-   * the photorealistic mesh (about 150 m around Chicago). Only a train with
-   * no floor yet, or a stop, stands on the ellipsoid, until its cell is warm.
-   * @param {number} lat
-   * @param {number} lon
-   * @param {{floorM?: number, key?: string}|null} [entry] the train, which
-   *   keeps its floor
-   * @param {boolean} [stop] a stop of the selected trip: its cell is warmed
-   *   first, however far from the camera
-   * @returns {{h: number, q: number}} The height, and how good it is: 3 the
-   *   rendered terrain, 2 the cell's floor, 1 a neighbouring cell's or the
-   *   train's last floor, 0 the ellipsoid. The same object every call.
-   */
   /** The last coarse cell asked for a stop (stops have no entry). */
   const stopCell = { kLat: NaN, kLon: NaN, cell: null };
 
@@ -392,11 +621,33 @@ export function createRendering({ state, services, parts }) {
     return memo.cell;
   }
 
+  /**
+   * Height to draw a train at: the rendered terrain under it on a terrain
+   * globe, else the shared ground floor (which tracks the photorealistic mesh
+   * where one is loaded). Where that cell is not warm yet, a neighbouring
+   * cell's floor, else the floor this train last stood on, while the cell is
+   * warmed: a train running onto unsampled ground keeps its height instead of
+   * dropping to the ellipsoid, which lies tens to hundreds of metres under
+   * the photorealistic mesh (about 150 m around Chicago). Only a train with
+   * no floor yet, or a stop, stands on the ellipsoid, until its cell is warm.
+   * @param {number} lat
+   * @param {number} lon
+   * @param {{floorM?: number, key?: string}|null} [entry] the train, which
+   *   keeps its floor
+   * @param {boolean} [stop] a stop of the selected trip: its cell is warmed
+   *   first, however far from the camera
+   * @returns {{h: number, q: number}} The height, and how good it is: 3 the
+   *   rendered terrain, 2 the cell's floor, 1 a neighbouring cell's or the
+   *   train's last floor, 0 the ellipsoid. The same object every call.
+   */
   function floorHeight(lat, lon, entry = null, stop = false) {
-    const globe = state._viewer?.scene?.globe;
-    if (globe?.show === true) {
-      Cesium.Cartographic.fromDegrees(lon, lat, 0, terrainPoint);
-      const rendered = globe.getHeight?.(terrainPoint);
+    if (globeShown()) {
+      // The loaded terrain under the point: cache work, no request.
+      terrainPoint.lon = lon;
+      terrainPoint.lat = lat;
+      const rendered = heightsOf(state._viewer).now(terrainPoint, {
+        against: 'terrain',
+      });
       if (Number.isFinite(rendered))
         return answer(rendered + GROUND_FLOOR_LIFT_M, 3);
     }
@@ -453,11 +704,10 @@ export function createRendering({ state, services, parts }) {
    * @returns {number}
    */
   function displayHeightFor(entry, lat, lon) {
-    const globe = state._viewer?.scene?.globe;
     const now = performance.now();
     let targetH = NaN;
     let targetQ = 0;
-    if (globe?.show !== true && nearGround()) {
+    if (!globeShown() && nearGround()) {
       const key = cellKey(lat, lon, TRACK_SAMPLE_GRID);
       const sampled = trackSamples.get(key);
       if (sampled) {
@@ -477,9 +727,7 @@ export function createRendering({ state, services, parts }) {
     const prev = entry.drawnHeight;
     let h = targetH;
     if (prev && Number.isFinite(prev.h)) {
-      const kLon = Math.cos((lat * Math.PI) / 180);
-      const moved =
-        Math.hypot(lat - prev.lat, (lon - prev.lon) * kLon) * 111_320;
+      const moved = approxDistanceM(prev, { lat, lon });
       const better =
         (prev.q === 0 && targetQ > 0) || (prev.q <= 1 && targetQ >= 2);
       if (moved <= TRACK_SNAP_M && !better) {
@@ -523,9 +771,25 @@ export function createRendering({ state, services, parts }) {
     );
   }
 
-  /** Whether a train's icon is drawn: shown, and not drawn by its model. */
+  /**
+   * Whether a train's icon is drawn: shown, not drawn by its model, and no
+   * first-person view rides it (cockpitSubject.js). A held train keeps its
+   * playback; only its icon and model hide.
+   */
   function markerShown(entry) {
-    return categoryShown(entry) && !entry.modelOwnsVisual;
+    return (
+      categoryShown(entry) &&
+      (!entry.modelOwnsVisual || Boolean(entry.dissolve)) &&
+      entry.key !== state._cockpitSubjectKey
+    );
+  }
+
+  /**
+   * Whether the train's playback runs: it is drawn, or a first-person view
+   * rides it, which keeps it moving, hidden, in a category turned off.
+   */
+  function playing(entry) {
+    return categoryShown(entry) || entry.key === state._cockpitSubjectKey;
   }
 
   /**
@@ -535,8 +799,11 @@ export function createRendering({ state, services, parts }) {
    */
   function place(entry) {
     const sample = entry.sample;
+    // Placed by a host-supplied placement, it is drawn where that puts it.
     const onPath =
-      entry.path && placeOnPath(entry.path, sample, entry.segment, pathPoint);
+      !entry.placed &&
+      entry.path &&
+      placeOnPath(entry.path, sample, entry.segment, pathPoint);
     const lat = onPath
       ? pathPoint.lat
       : Number.isFinite(sample?.lat)
@@ -547,35 +814,88 @@ export function createRendering({ state, services, parts }) {
       : Number.isFinite(sample?.lon)
         ? sample.lon
         : entry.record.lon;
-    // Write into scratch, never into `marker.position`: the getter returns the
-    // billboard's own vector, so filling it in place makes the setter see an
-    // unchanged position and skip the update that actually moves the sprite.
-    entry.marker.position = Cesium.Cartesian3.fromDegrees(
-      lon,
-      lat,
-      displayHeightFor(entry, lat, lon),
-      undefined,
-      scratchPosition,
-    );
-    entry.marker.show = markerShown(entry);
+    const p = entry.marker.position;
+    const x = p.x;
+    const y = p.y;
+    const z = p.z;
+    fromDegreesInto(lon, lat, displayHeightFor(entry, lat, lon), p);
+    if (p.x !== x || p.y !== y || p.z !== z) touch(entry);
+    // A course found or lost changes the image; a view turns with it.
+    const marker = entry.marker;
+    if (marker.heading !== Number.isFinite(entry.courseDeg)) paint(entry);
+    else if (marker.view && marker.course !== entry.courseDeg) {
+      marker.course = entry.courseDeg;
+      touch(entry);
+    }
+    setShown(entry, markerShown(entry));
   }
 
-  /** While a train is selected, every other train is drawn see-through. */
+  /**
+   * While a train is selected, every other train is drawn see-through; a
+   * train placed from its timetable is dimmed besides.
+   */
   function tintFor(entry) {
-    return state._selectedKey !== null && entry.key !== state._selectedKey
-      ? DIM_TINT
-      : FULL_TINT;
+    const dim = state._selectedKey !== null && entry.key !== state._selectedKey;
+    if (entry.timetable === true)
+      return dim ? TIMETABLE_DIM_TINT : TIMETABLE_TINT;
+    return dim ? DIM_TINT : FULL_TINT;
+  }
+
+  /**
+   * A train's look: on a renderer that draws view sheets, with a course and
+   * the fleet set loaded, the view of one car of the model it is drawn as up
+   * close (by category and mode, as its 3D model), in its category colour
+   * and pointed along its course, the pointed glyph its fallback; else its
+   * round badge. Zoomed in, a train with a model grows to the car's true
+   * size.
+   * @param {object} entry
+   * @param {object} marker
+   */
+  function lookOf(entry, marker) {
+    const heading = Number.isFinite(entry.courseDeg);
+    // A train placed from its timetable keeps its hollow badge: no view, no
+    // true size, so it never reads as a reported position.
+    const timetable = entry.timetable === true;
+    const set =
+      heading && !timetable && (state._views || state._trueSize)
+        ? fleetModelSet()
+        : null;
+    const model = set
+      ? resolveTransit(set.types, {
+          railCategory: entry.category,
+          // A train naming no mode is still a train, never the Transit bus.
+          railMode: entry.railMode || 'rail',
+        })
+      : null;
+    const view =
+      state._views && model
+        ? transitViewRef(
+            model.model,
+            transitIcon('rail', undefined, {
+              heading: true,
+            }),
+          )
+        : null;
+    const dim = state._selectedKey !== null && entry.key !== state._selectedKey;
+    marker.heading = heading;
+    marker.view = view !== null;
+    marker.course = view ? entry.courseDeg : undefined;
+    marker.image = view ?? spriteFor(entry.category, timetable);
+    // Selection dims the other trains; the selected one keeps its size.
+    marker.color = view ? viewTint(entry.category, dim) : tintFor(entry);
+    marker.trueSizeM =
+      state._trueSize && model
+        ? transitViewQuadDiameterM(model.model, model.length)
+        : 0;
+    marker.width = MARKER_PIXEL_SIZE;
+    marker.height = MARKER_PIXEL_SIZE;
   }
 
   function paint(entry) {
     if (!entry.marker) return;
-    const selected = entry.key === state._selectedKey;
-    const size = selected ? SELECTED_PIXEL_SIZE : MARKER_PIXEL_SIZE;
-    entry.marker.image = spriteFor(entry.category, entry.railMode);
-    entry.marker.width = size;
-    entry.marker.height = size;
-    entry.marker.color = tintFor(entry);
+    lookOf(entry, entry.marker);
     entry.marker.show = markerShown(entry);
+    touch(entry);
   }
 
   /** Re-tint every train after the selection appeared, moved or cleared. */
@@ -584,17 +904,15 @@ export function createRendering({ state, services, parts }) {
   }
 
   function addMarker(entry) {
-    const marker = state._markers.add({
-      id: entry.key,
-      position: Cesium.Cartesian3.ZERO,
-      image: spriteFor(entry.category, entry.railMode),
-      width: MARKER_PIXEL_SIZE,
-      height: MARKER_PIXEL_SIZE,
-      color: tintFor(entry),
-      disableDepthTestDistance: Number.POSITIVE_INFINITY,
-    });
+    const marker = {
+      position: { x: 0, y: 0, z: 0 },
+      show: false,
+    };
+    lookOf(entry, marker);
     entry.marker = marker;
+    entry.iconItem = null;
     place(entry);
+    touch(entry);
     return marker;
   }
 
@@ -613,16 +931,26 @@ export function createRendering({ state, services, parts }) {
     if (!entry.marker) return;
     place(entry);
     const sample = entry.sample;
-    const moving =
-      categoryShown(entry) &&
-      sample?.phase === 'playing' &&
-      sample.segmentSpeedMps > 0;
+    const moving = playing(entry) && playbackMoving(entry);
     if (moving) {
       state._moving.add(entry);
       return;
     }
     state._moving.delete(entry);
-    if (categoryShown(entry) && Number.isFinite(sample?.nextWakeMonoMs)) {
+    if (!playing(entry)) return;
+    // A train a host-supplied placement holds still is asked again every
+    // PLACED_WAKE_MS: it moves on once the placement does.
+    const monoNow = performance.now();
+    const placedWake = entry.placed === true;
+    const boundary = sample?.nextWakeMonoMs;
+    const wakeMonoMs = placedWake
+      ? Math.min(
+          Number.isFinite(boundary) ? boundary : Infinity,
+          monoNow + PLACED_WAKE_MS,
+        )
+      : boundary;
+    if (Number.isFinite(wakeMonoMs)) {
+      const atBoundary = !placedWake || boundary <= wakeMonoMs;
       entry.wakeTimer = setTimeout(
         () => {
           entry.wakeTimer = null;
@@ -630,9 +958,10 @@ export function createRendering({ state, services, parts }) {
           updatePlayback(entry, Date.now(), performance.now());
           schedulePlayback(entry);
           syncRenderHold();
-          governorRequestRender('rail-motion-boundary');
+          if (atBoundary || state._moving.has(entry))
+            governorRequestRender('rail-motion-boundary');
         },
-        Math.max(1, sample.nextWakeMonoMs - performance.now()),
+        Math.max(1, wakeMonoMs - monoNow),
       );
     }
   }
@@ -649,26 +978,20 @@ export function createRendering({ state, services, parts }) {
     }
   }
 
-  const horizon = new Cesium.EllipsoidalOccluder(Cesium.Ellipsoid.WGS84);
-  const surfaceScratch = new Cesium.Cartesian3();
-
-  /** Whether a point on the Earth is on the camera's side of it. */
-  function facesCamera(position) {
-    const viewer = state._viewer;
-    const cameraPosition = viewer?.camera?.positionWC;
-    if (
-      !position ||
-      !cameraPosition ||
-      viewer.scene?.mode !== Cesium.SceneMode.SCENE3D
-    )
-      return true;
-    const surface = Cesium.Ellipsoid.WGS84.scaleToGeodeticSurface(
-      position,
-      surfaceScratch,
-    );
-    if (!surface) return true;
-    horizon.cameraPosition = cameraPosition;
-    return horizon.isPointVisible(surface);
+  /**
+   * A test of whether a point on the Earth is on the camera's side of it,
+   * from where the camera is now; every point passes without a camera.
+   * @returns {(position: {x: number, y: number, z: number}) => boolean}
+   */
+  function horizonTest() {
+    const eye = cameraPose()?.position;
+    if (!eye) return () => true;
+    const horizon = horizonFrom(eye);
+    return (position) => {
+      if (!position) return true;
+      const surface = scaleToGeodeticSurface(position);
+      return !surface || horizon.isPointVisible(surface);
+    };
   }
 
   /**
@@ -679,15 +1002,30 @@ export function createRendering({ state, services, parts }) {
   function cullSelected() {
     const entry = state._trains.get(state._selectedKey);
     if (!entry?.marker) return;
-    const shown = markerShown(entry) && facesCamera(entry.marker.position);
-    if (entry.marker.show !== shown) entry.marker.show = shown;
+    const facesCamera = horizonTest();
+    setShown(entry, markerShown(entry) && facesCamera(entry.marker.position));
     parts.routes.cullStops(facesCamera);
   }
 
   function onPreRender() {
+    viewMemo = null;
     advanceMoving();
     if (state._enabled && state._selectedKey !== null) cullSelected();
     if (state._enabled) updateModels();
+    flushMarkers();
+  }
+
+  /** Run the per-frame pass before each render, once. */
+  function startFrames(viewer) {
+    if (!state._preRenderRemove)
+      state._preRenderRemove =
+        findFrame(viewer)?.on('preRender', onPreRender) ?? null;
+  }
+
+  /** Stop the per-frame pass. */
+  function stopFrames() {
+    state._preRenderRemove?.();
+    state._preRenderRemove = null;
   }
 
   // Under the DISPLAY rail's 3D toggle, trains near the camera are drawn as
@@ -705,22 +1043,47 @@ export function createRendering({ state, services, parts }) {
   function startModels() {
     const fleet = services.fleet;
     if (!fleet?.policy || !state._viewer) return;
-    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).catch(() => {
-      /* models stay off; trains keep their icons */
-    });
+    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).then(
+      restyleForViews,
+      () => {
+        /* models stay off; trains keep their icons */
+      },
+    );
     fleetModels ||= createFleetModelLayer({
       viewer: state._viewer,
       display: fleet.display,
       policy: fleet.policy,
       resolveAsset: fleet.resolveAsset,
+      partState: vehiclePartState,
     });
+  }
+
+  /**
+   * Wheels rolling at the speed it is drawn moving at (else its reported
+   * one), doors open while it is drawn standing at a stop.
+   */
+  function vehiclePartState(item, table) {
+    return groundVehiclePartState(table, drawnVehicle(item.entry));
+  }
+
+  /**
+   * Once the fleet set has loaded, draw each train with a course as its car's
+   * view, grown to true size (until then it drew its badge): one pass.
+   */
+  function restyleForViews() {
+    if (!(state._views || state._trueSize) || !state._icons) return;
+    paintAll();
+    governorRequestRender('rail-views');
   }
 
   /** Hand a train's visual back to its icon. */
   function handBack(entry) {
-    if (!entry.modelOwnsVisual) return;
+    if (!entry.modelOwnsVisual && !entry.dissolve) return;
     entry.modelOwnsVisual = false;
-    if (entry.marker) entry.marker.show = markerShown(entry);
+    const hadDissolve = Boolean(entry.dissolve);
+    entry.dissolve = undefined;
+    setShown(entry, markerShown(entry));
+    if (hadDissolve) touch(entry);
   }
 
   function modelItem(entry, set) {
@@ -738,13 +1101,18 @@ export function createRendering({ state, services, parts }) {
       item.specKey = specKey;
       item.spec = transitModelSpec(set, {
         railCategory: entry.category,
-        railMode: entry.railMode,
+        railMode: entry.railMode || 'rail',
       });
-      item.tint = CATEGORY_TINTS[entry.category] || CATEGORY_TINTS.local;
+      item.tint =
+        RAIL_CATEGORY_COLORS[entry.category] || RAIL_CATEGORY_COLORS.local;
     }
     item.position = entry.marker.position;
     item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
-    item.show = categoryShown(entry);
+    // The icon's drawn size, so the model matches the sprite it dissolves from.
+    setTransitModelHandoff(item, entry.marker.trueSizeM, entry.marker.width);
+    // A train a first-person view rides draws no model: the camera is inside
+    // it (cockpitSubject.js).
+    item.show = categoryShown(entry) && entry.key !== state._cockpitSubjectKey;
     return item;
   }
 
@@ -764,21 +1132,27 @@ export function createRendering({ state, services, parts }) {
     next.clear();
     if (now - modelCandidatesAtMs >= MODEL_CANDIDATES_MS) {
       modelCandidatesAtMs = now;
-      const camera = state._viewer?.camera;
-      const policy = services.fleet.policy;
-      const keepM =
-        services.fleet.display?.()?.models3dMode === 'all'
-          ? policy.keepAllM
-          : policy.keepM;
-      const limitSq = keepM * keepM * 1.44;
-      if (camera?.positionWC)
+      const pose = cameraPose();
+      const eye = pose?.position;
+      const keepM = services.fleet.policy.keepM;
+      const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
+      // Cover the longest train (~260 m) down to prewarmPx across any viewport/FOV.
+      const angularGatherM = modelHandoffRangeM(
+        260,
+        MODEL_HANDOFF_MIN_PREWARM_PX,
+        pose,
+        viewportHeight,
+      );
+      const gatherM = Math.max(keepM * 1.2, angularGatherM * 1.25, 6_000);
+      const limitSq = gatherM * gatherM;
+      if (eye)
         for (const entry of state._trains.values()) {
-          if (!entry.marker || !categoryShown(entry)) continue;
+          // A train placed from its timetable keeps its badge (lookOf).
+          if (!entry.marker || !categoryShown(entry) || entry.timetable)
+            continue;
           if (
-            Cesium.Cartesian3.distanceSquared(
-              camera.positionWC,
-              entry.marker.position,
-            ) > limitSq
+            !entry.modelOwnsVisual &&
+            distanceSquared(eye, entry.marker.position) > limitSq
           )
             continue;
           next.set(entry.key, modelItem(entry, set));
@@ -796,8 +1170,12 @@ export function createRendering({ state, services, parts }) {
     for (const item of modelItems.values()) {
       const entry = item.entry;
       if (item.modelOwnsVisual) {
+        const nextDissolve = item.iconDissolve;
+        const dissolveChanged = entry.dissolve !== nextDissolve;
         entry.modelOwnsVisual = true;
-        entry.marker.show = false;
+        entry.dissolve = nextDissolve;
+        setShown(entry, markerShown(entry));
+        if (dissolveChanged) touch(entry);
       } else handBack(entry);
     }
     if (fleetModels.settling) governorRequestRender('rail-models');
@@ -805,7 +1183,10 @@ export function createRendering({ state, services, parts }) {
 
   /** Drop every model (layer disabled); `destroy` also removes the collection. */
   function stopModels(destroy = false) {
-    for (const item of modelItems.values()) item.entry.modelOwnsVisual = false;
+    for (const item of modelItems.values()) {
+      item.entry.modelOwnsVisual = false;
+      item.entry.dissolve = undefined;
+    }
     modelItems.clear();
     spareItems.clear();
     modelCandidatesAtMs = -Infinity;
@@ -833,7 +1214,8 @@ export function createRendering({ state, services, parts }) {
       place(entry);
       if (
         entry.sample.phase !== 'playing' ||
-        entry.sample.segmentSpeedMps === 0
+        entry.sample.segmentSpeedMps === 0 ||
+        (entry.placed === true && entry.placedMoving !== true)
       )
         schedulePlayback(entry);
     }
@@ -844,7 +1226,7 @@ export function createRendering({ state, services, parts }) {
   function applyCategoryVisibility() {
     for (const entry of state._trains.values()) {
       if (!entry.marker) continue;
-      entry.marker.show = markerShown(entry);
+      setShown(entry, markerShown(entry));
       schedulePlayback(entry);
     }
     syncRenderHold();
@@ -853,6 +1235,13 @@ export function createRendering({ state, services, parts }) {
   }
 
   return {
+    createMarkers,
+    showMarkers,
+    clearMarkers,
+    destroyMarkers,
+    removeMarker,
+    startFrames,
+    stopFrames,
     addMarker,
     paint,
     paintAll,
@@ -862,7 +1251,6 @@ export function createRendering({ state, services, parts }) {
     cancelWake,
     schedulePlayback,
     syncRenderHold,
-    onPreRender,
     warmFloors,
     applyCategoryVisibility,
     categoryShown,

@@ -56,7 +56,7 @@ test('lists only hand-drawn marks, named or by kind, with Import-style actions',
   assert.equal(control('a1', 'name').value, '');
   assert.equal(control('a1', 'name').placeholder, 'Line · 950 m');
   assert.equal(control('a2', 'name').value, 'Camp');
-  assert.match(control('a2', 'swatch').style.background, /#ffb547|rgb\(255, 181, 71\)/);
+  assert.match(control('a2', 'swatch').style.background, /#f59e0b|rgb\(245, 158, 11\)/);
   assert.equal(control('a2', 'toggle').getAttribute('aria-label'), 'Hide Camp');
   assert.equal(control('a2', 'toggle').hasAttribute('aria-pressed'), false, 'the label says the state');
   assert.equal(control('a2', 'fly').getAttribute('aria-label'), 'Fly to Camp');
@@ -77,7 +77,7 @@ test('an application\'s row actions sit before fly to, labelled, and act on thei
   const note = row('a1').querySelector('.draw-mark-note');
   assert.equal(note.getAttribute('role'), 'status');
   assert.equal(note.textContent, '');
-  assert.equal(row('a2').querySelector('.draw-mark-note'), null, 'a row without actions has no note');
+  assert.equal(row('a2').querySelector('.draw-mark-note') === null, true, 'a row without actions has no note');
   const line = { ...LINE, path: [[0, 0], [1, 0]] };
   store.publishDraw({ active: true, shape: 'area', color: 'primary', hint: '', marks: presentDrawMarks([line], drawMarkActions([tag]), new Map([['a1', { busy: true, text: '' }]])) });
   await nextTick();

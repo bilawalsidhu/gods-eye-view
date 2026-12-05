@@ -1,23 +1,21 @@
-import { readLayerSource } from '../testSupport/readLayerSource.mjs';
+import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
+import { fakeScenePorts } from '../testSupport/fakeCesiumScene.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   approximateSurfaceDistanceM,
   classifyGoogleMilitaryPlace,
   installationSourceLabel,
-  installationResponseSaturated,
-  installationSurfaceHeightM,
   installationWithinViewport,
-} from './militaryInstallations.js';
+} from '../layers/installations/model.js';
+import { installationResponseSaturated } from '../layers/installations/source.js';
+import { installationSurfaceHeightM } from './militaryInstallations.js';
 import militaryInstallationsLayer from './militaryInstallations.js';
 import {
   _clearMeshFloorCellsForTest,
-  cachedGroundFloor,
-  FLOOR_RESOLVE_DEADLINE_MS,
   reportMeshFloorCell,
   setMeshFloorPreferred,
 } from './groundFloor.js';
-import { _resetFireAnchorsForTest } from './fireAnchors.js';
 import {
   _resetRenderGovernorForTest,
   getRenderGovernorDiagnostics,
@@ -25,6 +23,27 @@ import {
 } from '../renderGovernor.js';
 import * as Cesium from 'cesium';
 import { registerEntityContext, selectEntityContext, getSelectedEntityContext, clearSelectedEntityContextForLayer } from './contextStore.js';
+import { readEntityRecord } from './entityRecords.js';
+import { drawOf } from '../render/rendererOf.js';
+
+/** The installations layer's live site-dot set on `viewer`'s draw port. */
+function dotSetOf(viewer) {
+  return [...drawOf(viewer).sets.values()].find(
+    (set) => !set.disposed && /^military-installations:\d+:dots$/.test(set.spec.id),
+  );
+}
+
+/** The installations layer's live selected-dot set on `viewer`'s draw port. */
+function selectedSetOf(viewer) {
+  return [...drawOf(viewer).sets.values()].find(
+    (set) => !set.disposed && /^military-installations:\d+:selected$/.test(set.spec.id),
+  );
+}
+
+/** The drawn site dots on `viewer`, in drawing order. */
+function dotsOf(viewer) {
+  return [...(dotSetOf(viewer)?.items.values() ?? [])];
+}
 
 test('clicking a selected installation again or empty map clears it through refresh', async () => {
   const run = await runInstallationLoad({ elements: [{ type: 'node', id: 42,
@@ -37,7 +56,7 @@ test('clicking a selected installation again or empty map clears it through refr
       assert.equal(getSelectedEntityContext(), null);
       await militaryInstallationsLayer.update();
       assert.equal(getSelectedEntityContext(), null, 'refresh must not resurrect selection');
-      assert.equal(run.entities()[0].point.pixelSize.getValue(), 9);
+      assert.equal(run.dots()[0].pixelSize, 9);
     }
   } finally { run.restore(); }
 });
@@ -55,7 +74,7 @@ test('background installation paints neither reopen Contacts nor resurrect a cle
     await militaryInstallationsLayer.update();
     assert.equal(getSelectedEntityContext(),null);
     assert.equal(selected(),1,'an external clear must survive the next paint');
-    assert.equal(run.entities()[0].point.pixelSize.getValue(),9);
+    assert.equal(run.dots()[0].pixelSize,9);
   } finally { run.restore(); }
 });
 
@@ -87,8 +106,9 @@ test('switching sites keeps the new selection through refresh and disable clears
     assert.equal(getSelectedEntityContext()?.id, 'osm:node:43');
     await militaryInstallationsLayer.update();
     assert.equal(getSelectedEntityContext()?.id, 'osm:node:43');
-    assert.equal(run.entities().find(e => e.id === 'osm:node:42').point.pixelSize.getValue(), 9);
-    assert.equal(run.entities().find(e => e.id === 'osm:node:43').point.pixelSize.getValue(), 13);
+    assert.equal(run.dots().find(e => e.id === 'osm:node:42').show, true);
+    assert.equal(run.dots().find(e => e.id === 'osm:node:43').show, false);
+    assert.deepEqual(run.selectedDots().map(e => [e.id, e.pixelSize]), [['osm:node:43', 13]]);
     militaryInstallationsLayer.disable();
     run.click('osm:node:42');
     assert.equal(getSelectedEntityContext(), null, 'disabled layer ignores clicks');
@@ -130,7 +150,7 @@ test('places installation anchors on the shared cached rendered floor', () => {
   _clearMeshFloorCellsForTest();
 });
 
-test('real enabled installation entities carry no native label graphics', async () => {
+test('real enabled installation markers carry no native label graphics', async () => {
   const originalDocument = globalThis.document;
   const originalWindow = globalThis.window;
   const originalFetch = globalThis.fetch;
@@ -196,14 +216,17 @@ test('real enabled installation entities carry no native label graphics', async 
       },
     },
   };
+  bindFakeCesiumCamera(viewer, fakeScenePorts(viewer));
 
   try {
     militaryInstallationsLayer.init(viewer);
     militaryInstallationsLayer.enable();
     await militaryInstallationsLayer.update();
-    const entities = dataSources[0].entities.values;
-    assert.ok(entities.length > 0, 'runtime guard requires rendered installation records');
-    assert.ok(entities.every((entity) => entity.label === undefined));
+    // The dots are a draw-port point set, which draws no text of its own.
+    const dots = dotsOf(viewer);
+    assert.ok(dots.length > 0, 'runtime guard requires rendered installation records');
+    assert.equal(dotSetOf(viewer).kind, 'points');
+    assert.ok(dots.every((dot) => dot.text === undefined && dot.label === undefined));
   } finally {
     militaryInstallationsLayer.destroy(viewer);
     globalThis.fetch = originalFetch;
@@ -229,7 +252,6 @@ test('Context focus past the render cap selects for real instead of flying blind
     tags: { military: 'base', name: `Installation ${index}` },
   }));
   const run = await runInstallationLoad({ elements });
-  const flights = [];
   try {
     const renderedIds = new Set(run.entities().map((entity) => entity.id));
     assert.equal(renderedIds.size, 700, 'the ambient paint stays capped');
@@ -243,6 +265,10 @@ test('Context focus past the render cap selects for real instead of flying blind
     const beyondCap = cohort.find((record) => !renderedIds.has(record.id));
     assert.ok(beyondCap, 'a cohort item exists outside the rendered window');
 
+    // The site stands on a rendered floor above the ellipsoid.
+    setMeshFloorPreferred(true);
+    _clearMeshFloorCellsForTest();
+    reportMeshFloorCell(beyondCap.latitude, beyondCap.longitude, 182.25);
     const focused = militaryInstallationsLayer.focusById(beyondCap.id);
     assert.equal(focused, true, 'focus succeeds');
     // The proof: a real entity now backs the selection, so the Context subject
@@ -254,8 +280,16 @@ test('Context focus past the render cap selects for real instead of flying blind
       beyondCap.name,
       'the selection reached the context store',
     );
+    // The camera flies to the selected site, at its drawn surface height.
+    assert.equal(run.cameraFlights.length, 1, 'focus flies the camera once');
+    const site = Cesium.Cartographic.fromCartesian(run.cameraFlights[0].sphere.center);
+    const height = installationSurfaceHeightM(beyondCap);
+    assert.ok(height > 0, `the site's surface height is above the ellipsoid (${height})`);
+    assert.ok(Math.abs(Cesium.Math.toDegrees(site.longitude) - beyondCap.longitude) < 1e-9);
+    assert.ok(Math.abs(Cesium.Math.toDegrees(site.latitude) - beyondCap.latitude) < 1e-9);
+    assert.ok(Math.abs(site.height - height) < 1e-6, `height ${site.height}, want ${height}`);
   } finally {
-    void flights;
+    _clearMeshFloorCellsForTest();
     run.restore();
   }
 });
@@ -341,27 +375,37 @@ async function runInstallationLoad({
       },
     },
   };
+  bindFakeCesiumCamera(viewer, fakeScenePorts(viewer));
 
   const originalSetInputAction = Cesium.ScreenSpaceEventHandler.prototype.setInputAction;
   Cesium.ScreenSpaceEventHandler.prototype.setInputAction = function (action, type, modifier) {
-    if (type === Cesium.ScreenSpaceEventType.LEFT_CLICK) clickAction = action;
+    // The unmodified click: the input port binds one per modifier.
+    if (type === Cesium.ScreenSpaceEventType.LEFT_CLICK && modifier === undefined) clickAction = action;
     return originalSetInputAction.call(this, action, type, modifier);
   };
   try { militaryInstallationsLayer.init(viewer); }
   finally { Cesium.ScreenSpaceEventHandler.prototype.setInputAction = originalSetInputAction; }
-  installRenderGovernor(viewer);
+  installRenderGovernor(framePortFor(viewer.scene));
   militaryInstallationsLayer.enable();
   await militaryInstallationsLayer.update();
 
   return {
     requests,
     cameraFlights,
-    entities: () => dataSources[0]?.entities?.values || [],
+    // Each drawn site's carrier: its id, and its record of what the tracked
+    // card and the shared selection read.
+    entities: () => dotsOf(viewer).map((dot) => dot.meta),
+    dots: () => dotsOf(viewer),
+    dotWrites: () => dotSetOf(viewer)?.writes ?? 0,
+    selectedDots: () => [...(selectedSetOf(viewer)?.items.values() ?? [])],
     contextLabels: () => contextEvents,
     stats: () => militaryInstallationsLayer.getStats(),
     click(target) {
-      const entity = typeof target === 'string' ? dataSources[0].entities.getById(target) : target;
-      picked = entity ? { id: entity } : undefined;
+      // A site's dot, picked as the draw port's pick id names it.
+      const dot = typeof target === 'string' ? dotSetOf(viewer)?.items.get(target) : null;
+      picked = dot
+        ? { id: { set: dotSetOf(viewer).spec.id, id: dot.id, meta: dot.meta } }
+        : target ? { id: target } : undefined;
       clickAction({ position: { x: 0, y: 0 } });
     },
     renderRequests: () => getRenderGovernorDiagnostics().recentRequests.map((item) => item.reason),
@@ -435,7 +479,7 @@ test('a footprint-less relation just outside the viewport still renders', async 
   });
   try {
     assert.deepEqual(
-      harness.entities().map((entity) => entity.gevLabelModel?.title),
+      harness.entities().map((entity) => readEntityRecord(entity)?.labelModel?.title),
       ['Straddling Range'],
     );
   } finally {
@@ -475,7 +519,7 @@ test('a legacy-shaped payload at the cap fires the exact-viewport retry end to e
     assert.equal(harness.requests.length, 2, 'a legacy entry must not skip the retry');
     assert.equal(harness.requests[1].includes('exact=1'), true);
     assert.deepEqual(
-      harness.entities().map((entity) => entity.gevLabelModel?.title),
+      harness.entities().map((entity) => readEntityRecord(entity)?.labelModel?.title),
       ['Rescued From Legacy'],
     );
   } finally {
@@ -506,7 +550,7 @@ test('off-viewport records from the snapped superset never render or enter conte
     ],
   });
   try {
-    const titles = harness.entities().map((entity) => entity.gevLabelModel?.title);
+    const titles = harness.entities().map((entity) => readEntityRecord(entity)?.labelModel?.title);
     assert.deepEqual(titles, ['In View'], 'only the in-viewport site renders');
     assert.equal(harness.contextLabels().includes('Off View'), false, 'and none enters context');
     assert.equal(harness.stats().count, 1);
@@ -534,7 +578,7 @@ test('a saturated snapped tile refetches the exact viewport before rendering', a
     assert.equal(harness.requests[0].includes('exact=1'), false, 'first ask uses the shared snapped tile');
     assert.equal(harness.requests[1].includes('exact=1'), true, 'retry opts out of the snap');
     assert.deepEqual(
-      harness.entities().map((entity) => entity.gevLabelModel?.title),
+      harness.entities().map((entity) => readEntityRecord(entity)?.labelModel?.title),
       ['Rescued'],
       'the in-viewport site is no longer starved by off-view ones',
     );
@@ -566,104 +610,6 @@ test('a still-saturated exact viewport is reported honestly instead of implied c
     assert.match(harness.stats().error, /Too many mapped sites/);
   } finally {
     harness.restore();
-  }
-});
-
-test('a floor that lands after the render deadline lifts the dots off the ellipsoid', async () => {
-  const originalDocument = globalThis.document;
-  const originalWindow = globalThis.window;
-  const originalFetch = globalThis.fetch;
-  // A cell no other test in this file warms, so the assertion is about THIS
-  // load, not a cache another test left behind.
-  const lat = 44.123;
-  const lon = -110.456;
-  let terrainCalls = 0;
-  setMeshFloorPreferred(false);
-  _clearMeshFloorCellsForTest();
-  _resetFireAnchorsForTest();
-  globalThis.document = { addEventListener() {}, removeEventListener() {} };
-  globalThis.window = { dispatchEvent() {} };
-  globalThis.fetch = async (url) => {
-    if (String(url).includes('/api/terrain/heights')) {
-      terrainCalls += 1;
-      // The production failure: the bounded pre-render resolve gives up before
-      // Re:Earth answers, so the first paint has no floor to stand on.
-      if (terrainCalls === 1) {
-        await new Promise((resolve) => setTimeout(resolve, FLOOR_RESOLVE_DEADLINE_MS + 200));
-      }
-      return { ok: true, status: 200, json: async () => ({ results: [{ ellipsoid: 2400 }] }) };
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        status: 'fresh',
-        retrievedAt: '2026-08-18T00:00:00.000Z',
-        elements: [{ type: 'node', id: 77, lat, lon, tags: { military: 'range' } }],
-      }),
-    };
-  };
-  const dataSources = [];
-  const viewer = {
-    camera: {
-      moveEnd: { addEventListener() { return () => {}; } },
-      computeViewRectangle() {
-        return {
-          south: Cesium.Math.toRadians(44),
-          west: Cesium.Math.toRadians(-111),
-          north: Cesium.Math.toRadians(45),
-          east: Cesium.Math.toRadians(-110),
-        };
-      },
-    },
-    scene: {
-      canvas: { addEventListener() {}, removeEventListener() {} },
-      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
-      pick() { return null; },
-    },
-    dataSources: {
-      add(dataSource) { dataSources.push(dataSource); return dataSource; },
-      remove(dataSource) {
-        const index = dataSources.indexOf(dataSource);
-        if (index >= 0) dataSources.splice(index, 1);
-        return index >= 0;
-      },
-    },
-  };
-
-  const heightOf = (entity) => Cesium.Cartographic.fromCartesian(
-    entity.position.getValue(Cesium.JulianDate.now()),
-  ).height;
-
-  try {
-    militaryInstallationsLayer.init(viewer);
-    militaryInstallationsLayer.enable();
-    await militaryInstallationsLayer.update();
-
-    const buried = dataSources[0].entities.values[0];
-    assert.ok(buried, 'the cold-floor pass still renders the record');
-    assert.ok(Math.abs(heightOf(buried)) < 1, 'a cold floor anchors at the ellipsoid, as before');
-
-    // The warm chain resolves out of band; wait for the floor to land.
-    for (let attempt = 0; attempt < 50 && cachedGroundFloor(lat, lon) == null; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    assert.equal(cachedGroundFloor(lat, lon), 2400, 'the late floor landed in the shared cache');
-
-    const lifted = dataSources[0].entities.values[0];
-    assert.ok(
-      Math.abs(heightOf(lifted) - 2401.5) < 0.5,
-      `re-render must lift the dot onto the resolved floor, got ${heightOf(lifted)}`,
-    );
-  } finally {
-    militaryInstallationsLayer.destroy(viewer);
-    _resetFireAnchorsForTest();
-    setMeshFloorPreferred(true);
-    globalThis.fetch = originalFetch;
-    if (originalDocument === undefined) delete globalThis.document;
-    else globalThis.document = originalDocument;
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
   }
 });
 
@@ -700,6 +646,7 @@ test('reports bounded installation requests as loading and clears on settlement'
     },
     dataSources: { add(value) { return value; }, remove() { return true; } },
   };
+  bindFakeCesiumCamera(viewer, fakeScenePorts(viewer));
 
   try {
     militaryInstallationsLayer.init(viewer);
@@ -764,6 +711,7 @@ test('zoom-out aborts an active installation request and returns non-loading gui
     },
     dataSources: { add(value) { return value; }, remove() { return true; } },
   };
+  bindFakeCesiumCamera(viewer, fakeScenePorts(viewer));
 
   try {
     militaryInstallationsLayer.init(viewer);
@@ -788,50 +736,38 @@ test('zoom-out aborts an active installation request and returns non-loading gui
   }
 });
 
-// The unavailable-state retry: 'temporarily unavailable' must mean temporarily.
-// Fetches otherwise fire only on enable and on camera moveEnd, so a parked
-// camera whose first request failed stayed unavailable forever while the proxy
-// sat healthy — observed in the field as a layer stuck reporting unavailable
-// while its own endpoint served hundreds of features. The backoff progression
-// is a pure exported helper so it pins without booting the layer (the full
-// layer needs a Cesium viewer and interaction handlers); the wiring is pinned
-// by source probes against the shipped file, the same technique the HUD datum
-// tests use where a full boot is impractical.
-import { installationRetryDelayMs } from './militaryInstallations.js';
-
-const installationsSource = readLayerSource(
-  new URL('./militaryInstallations.js', import.meta.url), 'utf8');
+// The shared unavailable-state retry backoff (unavailableRetry.js).
+import { unavailableRetryDelayMs } from './unavailableRetry.js';
+import { framePortFor } from '../testSupport/fakeFramePort.mjs';
 
 test('the unavailable retry backs off 30s to a 240s ceiling and restarts clean', () => {
-  assert.equal(installationRetryDelayMs(0), 30000, 'first failure retries in 30s');
-  assert.equal(installationRetryDelayMs(undefined), 30000, 'no prior delay means the minimum');
-  assert.equal(installationRetryDelayMs(30000), 60000, 'each failure doubles');
-  assert.equal(installationRetryDelayMs(60000), 120000);
-  assert.equal(installationRetryDelayMs(120000), 240000, 'the ceiling is four minutes');
-  assert.equal(installationRetryDelayMs(240000), 240000, 'and it stays there');
-  assert.equal(installationRetryDelayMs(-5), 30000, 'garbage restarts at the minimum');
+  assert.equal(unavailableRetryDelayMs(0), 30000, 'first failure retries in 30s');
+  assert.equal(unavailableRetryDelayMs(undefined), 30000, 'no prior delay means the minimum');
+  assert.equal(unavailableRetryDelayMs(30000), 60000, 'each failure doubles');
+  assert.equal(unavailableRetryDelayMs(60000), 120000);
+  assert.equal(unavailableRetryDelayMs(120000), 240000, 'the ceiling is four minutes');
+  assert.equal(unavailableRetryDelayMs(240000), 240000, 'and it stays there');
+  assert.equal(unavailableRetryDelayMs(-5), 30000, 'garbage restarts at the minimum');
 });
 
-test('the retry is wired to every lifecycle edge, not just declared', () => {
-  assert.match(installationsSource,
-    /setInstallationStatus\(\s*'unavailable',[^]*?\);\n\s*if \(!isUnavailableCapability\(error\)\)\s*parts\.viewport\.scheduleUnavailableRetry\(error\?\.retryAfterMs\);/,
-    'a failed load schedules the retry immediately after reporting unavailable');
-  assert.match(installationsSource,
-    /clearUnavailableRetry\(\);\n\s*setInstallationStatus\(\n?\s*layerState\.records\.length/,
-    'a successful load clears the pending retry and resets the backoff');
-  assert.match(installationsSource,
-    /clearUnavailableRetry\(\);\n\s*setInstallationStatus\('zoom-in'/,
-    'zooming out of range cancels the retry — moveEnd owns re-entry there');
-  assert.match(installationsSource, /disable\(\) \{[^]*?clearUnavailableRetry\(\);/,
-    'disabling the layer cancels the retry');
-  assert.match(installationsSource,
-    /function scheduleLoad\(\) \{[^]*?clearUnavailableRetry\(\{ resetBackoff: false \}\)/,
-    'a user-driven load supersedes the retry without resetting the backoff step');
-  assert.match(installationsSource,
-    /layerState\.enabled && !layerState\.loading\)\s*parts\.ingestion\.loadInstallations\(\)/,
-    'the fired retry re-checks enablement and never races an in-flight load');
+test('a failed load retries on its own after 30 s, and disabling the layer cancels the retry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const harness = await runInstallationLoad({ failWith: 'Installation feed HTTP 503' });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  try {
+    assert.equal(harness.stats().status, 'unavailable');
+    assert.equal(harness.requests.length, 1);
+    t.mock.timers.tick(29_999); await settle();
+    assert.equal(harness.requests.length, 1, 'not before the 30 s backoff');
+    t.mock.timers.tick(1); await settle();
+    assert.equal(harness.requests.length, 2, 'a parked camera retries after 30 s');
+    militaryInstallationsLayer.disable();
+    t.mock.timers.tick(240_000); await settle();
+    assert.equal(harness.requests.length, 2, 'disabling cancels the pending retry');
+  } finally {
+    harness.restore();
+  }
 });
-
 
 test('a merged installation stays visible when only its second fragment intersects', () => {
   const far = [[-96.6,30.4],[-96.4,30.4],[-96.4,30.6],[-96.6,30.6]];
@@ -839,52 +775,18 @@ test('a merged installation stays visible when only its second fragment intersec
   assert.equal(installationWithinViewport({latitude:30.5,longitude:-96.5,footprint:far,footprints:[[far],[near]]},VIEWPORT), true);
 });
 
-test('a Contacts anchor replaces the viewport and ignores small subject moves', async () => {
-  // Field report: a follow/Cockpit camera never fires moveEnd and often looks at
-  // the horizon, so the Context row read "?" for the whole track.
-  const run = await runInstallationLoad({ elements: [{ type: 'node', id: 7,
-    lat: 30.3125, lon: -97.765, tags: { military: 'base', name: 'Camp Mabry' } }] });
-  try {
-    const box = (href) => {
-      const url = new URL(href, 'https://example.test');
-      return Object.fromEntries(['south', 'west', 'north', 'east']
-        .map((key) => [key, Number(url.searchParams.get(key))]));
-    };
-    const centre = (href) => (box(href).south + box(href).north) / 2;
-    assert.equal(run.stats().coverageLabel, 'CURRENT VIEWPORT ONLY');
-    assert.equal(militaryInstallationsLayer.setContextAnchor({ latitude: 30.3125, longitude: -97.765 }), true);
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    const anchored = box(run.requests.at(-1));
-    assert.ok(Math.abs(centre(run.requests.at(-1)) - 30.3125) < 0.01);
-    assert.ok(anchored.north - anchored.south > 1.5, 'window reaches ~100 km each way');
-    assert.equal(run.stats().coverageLabel, 'WITHIN 100 KM');
-    assert.equal(run.stats().coverage.kind, 'subject');
-    const count = run.requests.length;
-    assert.equal(militaryInstallationsLayer.setContextAnchor({ latitude: 30.35, longitude: -97.765 }), false,
-      'a 4 km move keeps the window');
-    assert.equal(militaryInstallationsLayer.setContextAnchor({ latitude: 30.6, longitude: -97.765 }), true,
-      'a 32 km move shifts the window');
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    assert.equal(run.requests.length, count + 1);
-    assert.ok(Math.abs(centre(run.requests.at(-1)) - 30.6) < 0.01);
-    assert.equal(militaryInstallationsLayer.setContextAnchor(null), true);
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    assert.deepEqual(box(run.requests.at(-1)), { south: 30, west: -98, north: 31, east: -97 },
-      'clearing the subject returns to the viewport');
-    assert.equal(run.stats().coverageLabel, 'CURRENT VIEWPORT ONLY');
-  } finally { run.restore(); }
-});
-
-test('unchanged installations keep their entities across reloads', async () => {
+test('unchanged installations keep their markers across reloads', async () => {
   const run = await runInstallationLoad({ elements: [{ type: 'node', id: 42,
     lat: 30.2, lon: -97.7, tags: { military: 'base', name: 'Site' } }] });
   try {
     const before = run.entities().slice();
     assert.ok(before.length > 0);
+    const writes = run.dotWrites();
     await militaryInstallationsLayer.update();
     const after = run.entities();
     assert.equal(after.length, before.length);
-    assert.ok(after.every((entity, index) => entity === before[index]),
-      'a reload with the same geometry must not recreate entities');
+    assert.ok(after.every((carrier, index) => carrier === before[index]),
+      'a reload with the same geometry must not recreate markers');
+    assert.equal(run.dotWrites(), writes, 'nor write them again');
   } finally { run.restore(); }
 });

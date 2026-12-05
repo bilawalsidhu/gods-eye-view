@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { markRaw, shallowRef } from 'vue';
+import { presented } from './presented.js';
 
 /**
  * The screen-space annotation board as its view renders it. The screen
@@ -15,24 +15,36 @@ export const useScreenAnnotationsStore = defineStore(
      * Each mark is `{key, className, opacity, display, drawn, children}`;
      * `owner` is passed back with each element and report.
      */
-    const board = shallowRef(null);
-
-    /** @param {?object} next A fresh presentation; every publish re-renders. */
-    function publish(next) {
-      board.value = next && markRaw(next);
-    }
+    const [board, publish] = presented();
 
     /**
      * The controls whose `attach(owner, key, kind, element)` and
      * `drawn(owner, key)` the view calls.
      */
-    const controls = shallowRef(null);
+    const [controls, connect] = presented();
 
-    /** @param {?object} next The controls, or null to disconnect. */
-    function connect(next) {
-      controls.value = next && markRaw(next);
-    }
+    /**
+     * Compact annotation board HUD state (`{ totalCount, keptCount,
+     * transientMark, selectedMark, undoCount }`), or null when no board exists.
+     */
+    const [hud, publishHud] = presented();
 
-    return { board, publish, controls, connect };
+    /**
+     * Actions wired by the annotation controller (`keep`, `dismissTransient`,
+     * `clearAll`, `undoClear`, `removeSelected`, `pauseUndoTimer`,
+     * `resumeUndoTimer`).
+     */
+    const [hudActions, connectHudActions] = presented();
+
+    return {
+      board,
+      publish,
+      controls,
+      connect,
+      hud,
+      publishHud,
+      hudActions,
+      connectHudActions,
+    };
   },
 );

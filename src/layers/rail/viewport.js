@@ -1,17 +1,23 @@
-import * as Cesium from 'cesium';
+import { rectangleCenter } from '../../geo/rectangle.js';
+import { toDegrees, toRadians } from '../../geo/vector.js';
+import { findCamera, findFrame } from '../../render/rendererOf.js';
 import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  ACTIVATION_EXIT_ALTITUDE_M,
-  CAMERA_DEBOUNCE_MS,
-  RANGE_SLACK_KM,
+  isDrawnRailPositionSource,
   isLiveRailPositionSource,
-  railCatalogRetryDelayMs,
 } from './policy.js';
+import { scheduleRetryDelayMs } from './schedules.js';
 import {
   RAIL_ENABLED_FEEDS,
   railFeedNeedsSchedulePack,
   railFeedsInRange,
 } from '../../data/railFeeds.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  ACTIVATION_EXIT_ALTITUDE_M,
+  CAMERA_DEBOUNCE_MS,
+  CAMERA_PERCENTAGE_CHANGED,
+  RANGE_SLACK_KM,
+} from '../../data/transitPolicy.js';
 
 /**
  * Camera-driven feed activation: only the feeds whose coverage circle contains
@@ -24,23 +30,27 @@ export function createViewport({ state, services, parts, source }) {
   const { governorRequestRender } = services.render;
 
   function cameraAltitude() {
-    const carto = state._viewer?.camera?.positionCartographic;
-    return carto && Number.isFinite(carto.height) ? carto.height : Infinity;
+    const height = findCamera(state._viewer)?.pose().height;
+    return Number.isFinite(height) ? height : Infinity;
   }
 
+  /** Where the camera looks: its view rectangle's middle, else under the eye. */
   function cameraCenter() {
-    const viewer = state._viewer;
-    const rect = viewer?.camera?.computeViewRectangle?.(
-      viewer.scene.globe?.ellipsoid,
-    );
-    const point = rect
-      ? Cesium.Rectangle.center(rect)
-      : viewer?.camera?.positionCartographic;
-    if (!point) return null;
-    return {
-      lat: Cesium.Math.toDegrees(point.latitude),
-      lon: Cesium.Math.toDegrees(point.longitude),
-    };
+    const camera = findCamera(state._viewer);
+    const rect = camera?.viewRectangle();
+    if (rect) {
+      const center = rectangleCenter({
+        west: toRadians(rect.west),
+        south: toRadians(rect.south),
+        east: toRadians(rect.east),
+        north: toRadians(rect.north),
+      });
+      return { lat: toDegrees(center.lat), lon: toDegrees(center.lon) };
+    }
+    const pose = camera?.pose();
+    if (pose && Number.isFinite(pose.lat) && Number.isFinite(pose.lon))
+      return { lat: pose.lat, lon: pose.lon };
+    return null;
   }
 
   /**
@@ -63,9 +73,12 @@ export function createViewport({ state, services, parts, source }) {
    * Read the server's feed catalog once per layer instance. It leaves out
    * the feeds whose packs are not built, which are then never polled; until
    * it answers (or with a source that has no catalog), only the feeds that
-   * need no pack are used. A feed it lists without live positions is never
-   * polled: no train is placed from a timetable. A catalog that fails is
-   * asked for again after railCatalogRetryDelayMs while the layer is on.
+   * need no pack are used. A feed it lists with positions this layer does
+   * not draw (isDrawnRailPositionSource) is never polled: this layer places
+   * no train from a timetable itself, though a server may serve trains it
+   * placed (`schedule`). A catalog that fails is
+   * asked for again after scheduleRetryDelayMs (schedules.js) while the
+   * layer is on.
    */
   function loadCatalog() {
     if (state._catalog || state._catalogRequest) return;
@@ -85,19 +98,18 @@ export function createViewport({ state, services, parts, source }) {
             Number.isFinite(feed?.center?.lat) &&
             Number.isFinite(feed?.center?.lon) &&
             Number.isFinite(feed?.loadRadiusKm) &&
-            isLiveRailPositionSource(feed?.positions),
+            isDrawnRailPositionSource(feed?.positions),
         );
         state._catalog = Object.freeze(usable);
         state._catalogFailures = 0;
         state._catalogRequest = null;
-        logCatalog(usable);
+        console.log(`[Data:Rail] Catalog lists ${usable.length} train feeds`);
         runProximityCheck();
       } catch (error) {
         if (error?.name === 'AbortError' || state._catalogRequest !== request)
           return;
-        state._catalogRequest = null;
         state._catalogFailures += 1;
-        const delay = railCatalogRetryDelayMs(state._catalogFailures);
+        const delay = scheduleRetryDelayMs(state._catalogFailures);
         console.warn(
           `[Data:Rail] feed catalog unavailable, trying again in ${Math.round(delay / 1000)}s:`,
           error?.message || error,
@@ -111,11 +123,6 @@ export function createViewport({ state, services, parts, source }) {
         if (state._catalogRequest === request) state._catalogRequest = null;
       }
     })();
-  }
-
-  /** Say once how many live feeds the catalog lists. */
-  function logCatalog(feeds) {
-    console.log(`[Data:Rail] Catalog lists ${feeds.length} live train feeds`);
   }
 
   function cancelCatalog() {
@@ -148,6 +155,12 @@ export function createViewport({ state, services, parts, source }) {
       ))
         if (state._activeFeeds.has(feed.id)) desired.set(feed.id, feed);
     }
+    // A first-person view whose train its feed dropped keeps the feed polled
+    // until it lets go (cockpitSubject.js): from the cab the camera looks
+    // along the ground, often at a point beyond the feed's range.
+    const lost = state._cockpitLostFeedId;
+    if (lost && !desired.has(lost) && state._activeFeeds.has(lost))
+      desired.set(lost, state._activeFeeds.get(lost));
     // The selected train's feed stays polled however far out or away the
     // camera goes, so the train and its line stay on the map; while nothing
     // else would keep the feed, it carries the selected train alone and its
@@ -184,7 +197,7 @@ export function createViewport({ state, services, parts, source }) {
     parts.routes.onCamera();
     parts.routes.applyNetwork();
     parts.rendering.syncRenderHold();
-    state._dataManager?.refreshLayerStats?.();
+    state._panel?.invalidate();
     governorRequestRender('rail-proximity');
   }
 
@@ -193,10 +206,55 @@ export function createViewport({ state, services, parts, source }) {
     // only writes when the fade crosses a step.
     parts.routes.onCamera();
     clearTimeout(state._cameraDebounceTimer);
+    // Retiring above the activation ceiling must not starve behind continuous
+    // zoom-out frames, or local city trains leak into orbital views.
+    if (
+      state._altitudeGateOpen &&
+      cameraAltitude() > ACTIVATION_EXIT_ALTITUDE_M
+    ) {
+      state._cameraDebounceTimer = null;
+      runProximityCheck();
+      return;
+    }
     state._cameraDebounceTimer = setTimeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();
     }, CAMERA_DEBOUNCE_MS);
+  }
+
+  /**
+   * Listen for the camera moving, at this layer's own threshold.
+   *
+   * The camera port measures `changed` per listener, so this layer's finer
+   * trigger (it needs to notice it has entered a feed's coverage) is its own
+   * and leaves every other listener's untouched.
+   * @param {object} viewer
+   */
+  function watchCamera(viewer) {
+    unwatchCamera();
+    state._cameraChangedOff =
+      findCamera(viewer)?.on('changed', onCameraChanged, {
+        threshold: CAMERA_PERCENTAGE_CHANGED,
+      }) ?? null;
+    // A new listener measures from the view at the next tick, so a move made
+    // before that tick never reaches it: look again once that tick is past.
+    if (!state._cameraChangedOff) return;
+    let ticks = 0;
+    state._cameraFirstTickOff =
+      findFrame(viewer)?.on('preUpdate', () => {
+        if (++ticks < 2) return;
+        state._cameraFirstTickOff?.();
+        state._cameraFirstTickOff = null;
+        onCameraChanged();
+      }) ?? null;
+  }
+
+  /** Stop listening for the camera moving. */
+  function unwatchCamera() {
+    state._cameraChangedOff?.();
+    state._cameraChangedOff = null;
+    state._cameraFirstTickOff?.();
+    state._cameraFirstTickOff = null;
   }
 
   /**
@@ -216,6 +274,8 @@ export function createViewport({ state, services, parts, source }) {
     runProximityCheck,
     onCameraChanged,
     requestProximityCheck,
+    watchCamera,
+    unwatchCamera,
     cameraAltitude,
     loadCatalog,
     cancelCatalog,

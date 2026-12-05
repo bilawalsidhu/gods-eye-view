@@ -2,37 +2,41 @@ import { createHistoryBudget } from '../../data/contactPlayback.js';
 import { createRailSource } from './source.js';
 import { createRendering } from './rendering.js';
 import { createSelection } from './selection.js';
-import { createFollow } from './follow.js';
+import { createFocus } from './focus.js';
 import { createIngestion } from './ingestion.js';
 import { createViewport } from './viewport.js';
 import { createControls } from './controls.js';
 import { createLifecycle } from './lifecycle.js';
+import { createRailCockpitSubject } from './cockpitSubject.js';
 import { createRouteDisplay } from './routeDisplay.js';
 import { createRailSchedules } from './schedules.js';
 import { getRegisteredRailFeed } from '../../data/railFeeds.js';
 import { DEFAULT_RAIL_CATEGORY_VISIBILITY, RAIL_POLL_MS } from './policy.js';
 
 /** One Rail layer's mutable scene state; nothing is module-global. */
-function createState({ services }) {
-  const { setOverlayEntries, setOverlaySourceVisible, clearOverlaySource } =
-    services.overlays;
+function createState() {
   return {
-    _overlayHost: Object.freeze({
-      setEntries: setOverlayEntries,
-      setVisible: setOverlaySourceVisible,
-      clearSource: clearOverlaySource,
-    }),
     _historyBudget: createHistoryBudget(),
+    /** The viewer the layer draws on, or null. */
     _viewer: null,
-    _markers: null,
+    /** The train icons' draw set, or null. */
+    _icons: null,
+    /** Whether the icon set draws views of the trains' cars. */
+    _views: false,
+    /** Whether the icons grow to their trains' true size zoomed in. */
+    _trueSize: false,
     _enabled: false,
     _generation: 0,
-    _cameraChangedAttached: false,
+    /** Removes the camera port listener; null when not listening. */
+    _cameraChangedOff: null,
+    /** Removes the one-shot look after the camera listener's first tick. */
+    _cameraFirstTickOff: null,
     _cameraDebounceTimer: null,
     _altitudeGateOpen: false,
     _preRenderRemove: null,
     _renderHeld: false,
-    _clickHandler: null,
+    /** Unsubscribes the train-selection click. */
+    _clickSubscription: null,
     /** Trains mid-glide; the frame pass walks only these. @type {Set<object>} */
     _moving: new Set(),
     /** feedId → registry entry currently polled. */
@@ -78,15 +82,25 @@ function createState({ services }) {
     _stopAnchors: new Map(),
     _categories: { ...DEFAULT_RAIL_CATEGORY_VISIBILITY },
     _selectedKey: null,
+    /** When the user last selected a train, even the selected one (ms). */
+    _selectedAtMs: null,
     _selectedCardAt: 0,
     _selectedCardText: null,
-    /** The camera's follow of the selected train (follow.js), or null. */
-    _follow: null,
     /** A feed polled only for the selected train (viewport.js), or null. */
     _heldFeedId: null,
+    /**
+     * The train a first-person view holds (cockpitSubject.js), or null: its
+     * marker, 3D model and card are hidden and the selection stays on it.
+     */
+    _cockpitSubjectKey: null,
+    /**
+     * The feed of a held train the feed dropped (ingestion.js), polled until
+     * the view takes a train again or lets go (cockpitSubject.js), or null.
+     */
+    _cockpitLostFeedId: null,
     _revision: 0,
-    _controlsListener: null,
-    _dataManager: null,
+    /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+    _panel: null,
     _lastUpdate: null,
     _error: null,
     /** Whether the train cap (MAX_TRAINS_TOTAL) was reported once. */
@@ -117,8 +131,9 @@ function createState({ services }) {
  * needs on its own. RailTripStop is described in stopLabels.js. Pass
  * `stops: null` to draw the selected line without stops.
  *
- * A selected train takes the camera through the optional `services.camera`
- * (follow.js): a moving train is followed, any other flown to once.
+ * A train the user selects is centred once through the optional
+ * `services.camera` (focus.js); the camera follows it only when asked to (a
+ * second click on it, `trackById`), until it is deselected or leaves.
  *
  * @param {{services: object, source?: object,
  *   stops?: {stopsFor: Function, onSelect?: Function}|null}} options
@@ -147,7 +162,7 @@ export function createRailLayer({
     typeof stops?.stopsFor !== 'function'
   )
     throw new TypeError('A rail stops provider needs a stopsFor operation');
-  const state = createState({ services });
+  const state = createState();
   const parts = {};
   const timetable = createRailSchedules({
     source,
@@ -170,27 +185,79 @@ export function createRailLayer({
   parts.rendering = createRendering(context);
   parts.routes = createRouteDisplay(context);
   parts.selection = createSelection(context);
-  parts.follow = createFollow(context);
+  parts.focus = createFocus(context);
   parts.controls = createControls(context);
   parts.ingestion = createIngestion(context);
   parts.viewport = createViewport(context);
   parts.lifecycle = createLifecycle(context);
+  parts.cockpit = createRailCockpitSubject(context);
 
-  return Object.assign(
+  const layer = Object.assign(
     { updateInterval: RAIL_POLL_MS },
     parts.lifecycle.methods,
     parts.controls.methods,
+    parts.cockpit.methods,
     {
-      /** Test seams: this instance's own state and parts. */
+      /**
+       * Select a train by the id its card has (its key), as a click on it
+       * does; `center: false` leaves the camera to the caller.
+       * @param {string} id
+       * @param {{center?: boolean}} [options]
+       */
+      pickById(id, { center = true } = {}) {
+        const key = String(id ?? '');
+        if (!state._trains.has(key)) return false;
+        if (center) parts.selection.selectAndFocusTrain(key);
+        else {
+          state._selectedAtMs = Date.now();
+          parts.selection.selectTrain(key);
+        }
+        services.render.governorRequestRender('rail-selection');
+        return state._selectedKey === key;
+      },
+      /**
+       * Follow a train by the id its card has (its key) with the camera (its
+       * card's Follow): selected as a click selects it, then followed where
+       * it is drawn, its line and stops shown. The one already followed
+       * stays followed.
+       * @param {string} id
+       * @returns {boolean} Whether the camera follows it; false for a train
+       *   the layer does not show (gone, in a category turned off, or a copy
+       *   another feed draws) and while a first-person view rides one.
+       */
+      trackById(id) {
+        const key = String(id ?? '');
+        const entry = state._trains.get(key);
+        if (!state._enabled || !entry || state._cockpitSubjectKey) return false;
+        if (!parts.rendering.categoryShown(entry)) return false;
+        if (state._selectedKey !== key) {
+          state._selectedAtMs = Date.now();
+          parts.selection.selectTrain(key);
+        }
+        return parts.selection.followSelected();
+      },
+      /** Whether the camera follows the selected train now. */
+      isFollowed() {
+        return parts.selection.isSelectedFollowed();
+      },
+      /** Whether the train a card names is the one selected. */
+      isSelected(id) {
+        return state._selectedKey !== null && state._selectedKey === String(id);
+      },
+      /** Deselect the selected train, as a click on the map does. */
+      clearSelection() {
+        parts.selection.clearSelection();
+        services.render.governorRequestRender('rail-selection');
+        return true;
+      },
+    },
+  );
+  /** Test seams: this instance's own state and parts. */
+  Object.defineProperty(layer, 'testing', {
+    value: {
       _railStateForTest: () => state,
       _railPartsForTest: () => parts,
     },
-  );
+  });
+  return layer;
 }
-
-export {
-  RAIL_CATEGORY_COLORS,
-  RAIL_POLL_MS,
-  buildRailSelectionCopy,
-  railTrainKey,
-} from './policy.js';

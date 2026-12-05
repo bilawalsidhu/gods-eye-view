@@ -1,0 +1,5953 @@
+/* ── Context panel: the card for one thing on the map ──────────────────
+   Sits at the top of the Context panel, above the mode switch. Glass like
+   the omnibar sheet; the title in the mono face the HUD uses. */
+.entity-card {
+  margin: 0 0 0.75rem;
+  padding: 0.7rem 0.75rem 0.6rem;
+  color: rgba(225, 236, 242, 0.92);
+  background: rgba(40, 44, 52, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+}
+
+.entity-card__head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.entity-card__kind {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.62rem;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+}
+
+.entity-card__kind > span:first-child {
+  color: rgba(225, 236, 242, 0.85);
+}
+
+/* A UiCloseButton: close-button.css draws no padding, border or background. */
+.entity-card__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: rgba(199, 214, 222, 0.6);
+  border-radius: 6px;
+}
+
+.entity-card__close:hover,
+.entity-card__close:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.entity-card__close .material-symbols-outlined {
+  font-size: 1rem;
+}
+
+/* Find it: shown while the selected item is off screen or out of its feed. */
+.entity-card__find {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  color: #36dcff;
+  background: rgba(29, 69, 81, 0.35);
+  border: 1px solid rgba(48, 194, 224, 0.55);
+  border-radius: 7px;
+}
+
+.entity-card__find:hover,
+.entity-card__find:focus-visible {
+  color: #fff;
+  background: rgba(48, 194, 224, 0.3);
+}
+
+.entity-card__find:disabled {
+  opacity: 0.55;
+}
+
+.entity-card__find .material-symbols-outlined {
+  font-size: 1.1rem;
+}
+
+.entity-card__title {
+  margin: 0.55rem 0 0.1rem;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02rem;
+}
+
+.entity-card__facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-auto-flow: row dense;
+  gap: 0.4rem 0.75rem;
+  margin: 0 0 0.55rem;
+}
+
+.entity-card__fact {
+  min-width: 0;
+}
+
+.entity-card__fact--wide {
+  grid-column: 1 / -1;
+}
+
+/* Above `.entity-card__fact dd`, whichever stylesheet loads last. */
+.entity-card__fact.entity-card__fact--wide dd {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.entity-card__fact dt {
+  color: rgba(199, 214, 222, 0.5);
+  font-size: 0.56rem;
+  letter-spacing: 0.05rem;
+  text-transform: uppercase;
+}
+
+.entity-card__fact dd {
+  /* Up to two lines, so a provider, a time or the weather is not cut short;
+     anything longer shows in full on hover (its title). */
+  display: -webkit-box;
+  margin: 0.1rem 0 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.entity-card__fact dd.entity-card__weather-credit-line {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+}
+
+.entity-card__links,
+.entity-card__attribution-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.55rem;
+}
+
+.entity-card__links a,
+.entity-card__attribution-links a {
+  padding: 0.15rem 0.5rem;
+  color: #36dcff;
+  font-size: 0.64rem;
+  text-decoration: none;
+  border: 1px solid rgba(48, 194, 224, 0.35);
+  border-radius: 999px;
+}
+
+.entity-card__links a:hover,
+.entity-card__links a:focus-visible,
+.entity-card__attribution-links a:hover,
+.entity-card__attribution-links a:focus-visible {
+  background: rgba(48, 194, 224, 0.12);
+}
+
+.entity-card__actions {
+  display: flex;
+  gap: 0.35rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Fly to held by Tracking or Cockpit: a short word under the buttons. */
+.entity-card__fly-note {
+  margin: 0;
+  color: #ffb547;
+  font-family: var(--font-mono);
+  font-size: var(--gev-tool-font-size);
+}
+
+.entity-card__fly-note:not(:empty) {
+  padding-top: 0.3rem;
+}
+
+.entity-card__action {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: 1.9rem;
+  padding: 0 0.4rem;
+  min-width: 0;
+  color: var(--gev-tool-text);
+  font-family: var(--font-mono);
+  font-size: var(--gev-tool-font-size);
+  letter-spacing: var(--gev-tool-tracking);
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: var(--gev-tool-fill);
+  border: 1px solid var(--gev-tool-border);
+  border-radius: var(--gev-tool-radius);
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.entity-card__action .material-symbols-outlined {
+  font-size: 0.95rem;
+}
+
+.entity-card__action:hover {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+.entity-card__action:focus-visible {
+  outline: 2px solid var(--gev-tool-on);
+  outline-offset: 2px;
+}
+
+.entity-card-enter-active,
+.entity-card-leave-active {
+  transition:
+    opacity 200ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.entity-card-enter-from,
+.entity-card-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entity-card-enter-active,
+  .entity-card-leave-active {
+    transition: opacity 120ms ease;
+  }
+
+  .entity-card-enter-from,
+  .entity-card-leave-to {
+    transform: none;
+  }
+}
+
+/* ── In view: what the panel shows while nothing is picked ───────────── */
+.view-context__empty {
+  margin: 0 0 0.4rem;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+.view-context {
+  margin: 0 0 0.75rem;
+  padding: 0.7rem 0.75rem 0.6rem;
+  color: rgba(225, 236, 242, 0.92);
+  background: rgba(40, 44, 52, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+}
+
+.view-context__title {
+  margin: 0.55rem 0 0.1rem;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* A warning leads the card, above the name: an emergency, a tsunami flag. */
+.entity-card__warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin: 0.55rem 0 0;
+  padding: 0.4rem 0.55rem;
+  color: #ffd6d0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.35;
+  background: rgba(255, 75, 62, 0.16);
+  border: 1px solid rgba(255, 75, 62, 0.55);
+  border-radius: 7px;
+}
+
+.entity-card__warning .material-symbols-outlined {
+  flex: none;
+  color: #ff6b5e;
+  font-size: 1rem;
+}
+
+/* Open, Context is as tall as what it shows, up to the room the right
+   column has (above the dock while one is docked), and scrolls only past
+   that: the column's layout allocates it (rightPanelRail.js). Expanded to a
+   full-height column it fills the screen edge (context-dock.css). */
+
+/* The aircraft's model, turning at the top of its card on a soft spotlight. */
+
+/* Origin to destination, as one line with the craft on it. */
+.entity-card__route {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.15rem 0 0.55rem;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.entity-card__route-line {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  height: 1rem;
+  background: linear-gradient(
+      90deg,
+      rgba(199, 214, 222, 0.35) 50%,
+      transparent 0
+    )
+    center / 7px 1px repeat-x;
+}
+
+.entity-card__route-line .material-symbols-outlined {
+  padding: 0 0.25rem;
+  color: #36dcff;
+  font-size: 0.95rem;
+  background: rgba(40, 44, 52, 1);
+  transform: rotate(90deg);
+}
+
+/* A reading on its layer's banded scale (ReadingHero.vue): the value in its
+   band's colour (--field-band, from the layer's legend), the band's pill,
+   the scale's bands with a mark at the value, then the health message. */
+.reading-hero {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.2rem 0 0.55rem;
+  padding: 0.55rem 0.6rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+}
+
+.reading-hero__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  min-width: 0;
+}
+
+.reading-hero__value {
+  color: var(--field-band, rgba(240, 247, 250, 0.98));
+  font-family: var(--font-mono);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.reading-hero__value small {
+  margin-inline-end: 0.3rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.06rem;
+}
+
+.reading-hero__scale {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  height: 0.35rem;
+}
+
+.reading-hero__scale span {
+  flex-basis: 0;
+  min-width: 2px;
+  border-radius: 2px;
+}
+
+.reading-hero__marker {
+  position: absolute;
+  top: -0.2rem;
+  width: 2px;
+  height: 0.75rem;
+  margin-inline-start: -1px;
+  background: rgba(240, 247, 250, 0.98);
+  border-radius: 1px;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+}
+
+.reading-hero__risk {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.62rem;
+  line-height: 1.35;
+}
+
+/* Headline figures: big numbers, small labels. */
+.entity-card__tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0.2rem 0 0.55rem;
+}
+
+/* Tiles in a row are as tall as the tallest: the label at the top, the value
+   at the bottom. */
+.entity-card__tile {
+  display: grid;
+  align-content: space-between;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.45rem 0.4rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+}
+
+.entity-card__tile span {
+  color: rgba(199, 214, 222, 0.5);
+  font-size: 0.54rem;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+}
+
+/* A long value wraps to a second line rather than being cut short; past
+   that it ends in an ellipsis, its full text in the tile's title. */
+.entity-card__tile strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: break-word;
+  color: rgba(236, 244, 248, 0.95);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* The callout on the turning model, in the frame's top-left corner. The
+   leader sits under the text: a dot near the craft lights first, the line
+   draws from it up to the corner, then the label and value fade in. */
+
+/* The parts legend and the scan caption, bottom right of the model. */
+
+/* ── Card, second pass ──────────────────────────────────────────────────
+   One surface: inside Context the card is the panel's content, not a box in
+   a box. Identity leads (kind, name, who and what), then status and place,
+   the model, headline figures, details, actions, what is near, the source. */
+#global-context-panel .entity-card,
+#global-context-panel .view-context {
+  margin: 0;
+  padding: 0.15rem 0 0.4rem;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.entity-card__head {
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.entity-card__name {
+  display: grid;
+  flex: 1;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+#entity-card .entity-card__kind {
+  display: block;
+  color: rgba(199, 214, 222, 0.5);
+  font-size: 0.56rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+
+#entity-card .entity-card__title {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.1;
+  letter-spacing: 0.03rem;
+}
+
+.entity-card__subtitle {
+  /* Two lines before it is cut, the whole of it in its tooltip: an operator
+     or a place ("108 km NNE of Punta Cana, Dominican Republic") is a fact. */
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  color: rgba(225, 236, 242, 0.72);
+  font-size: 0.7rem;
+}
+
+/* What the item is, in its data's own words. */
+.entity-card__description {
+  margin: 0.45rem 0 0.6rem;
+  color: rgba(225, 236, 242, 0.82);
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+/* The model sits edge to edge under the name, framed by hairlines. */
+
+/* Tiles: the number leads, its unit sits small beside it. */
+#entity-card .entity-card__tile strong {
+  font-size: 0.95rem;
+  letter-spacing: -0.01em;
+}
+
+#entity-card .entity-card__tile small {
+  margin-inline-start: 0.2rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.6rem;
+  font-weight: 500;
+}
+
+/* Sections get a quiet heading with a hairline under it. */
+.entity-card__section {
+  margin-top: 0.75rem;
+}
+
+.entity-card__section > h4,
+.entity-card__more > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.35rem;
+  padding-bottom: 0.3rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.entity-card__section > h4 span {
+  padding: 0 0.3rem;
+  color: rgba(54, 220, 255, 0.85);
+  font-family: var(--font-mono);
+  background: rgba(54, 220, 255, 0.1);
+  border-radius: 999px;
+}
+
+/* Actions: Cockpit (or Orbital view) across the width where it exists,
+   then Follow or Fly to, and the small Ask icon in one row. */
+#entity-card .entity-card__actions {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.8rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.entity-card__action-row {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.entity-card__action-row .entity-card__action {
+  flex: 1;
+  height: 2.1rem;
+}
+
+#entity-card .entity-card__action--lead {
+  width: 100%;
+  height: 2.2rem;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip,
+.cctv-cal-grid {
+  gap: 0;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip
+  .entity-card__tile {
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip
+  .entity-card__tile
+  + .entity-card__tile {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__actions:has(.entity-card__action-row--joined) {
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+/* The place line and figures precede the actions. Its lists follow them in DOM order. */
+#entity-card:has(> .place-details--ordered) {
+  display: flex;
+  flex-direction: column;
+}
+
+#entity-card > .place-details--ordered {
+  display: contents;
+}
+
+#entity-card:has(> .place-details--ordered) > .entity-card__actions {
+  margin-block: 0.6rem 0.75rem;
+}
+
+#entity-card .entity-card__codes {
+  color: var(--gev-tool-on, #36dcff);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+}
+
+.nearby-lists__note {
+  margin: 0.4rem 0 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.66rem;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined {
+  gap: 0;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action,
+.cctv-tools__row .gev-tool-button {
+  border-radius: 0;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action
+  + .entity-card__action,
+.cctv-tools__row .gev-tool-button + .gev-tool-button {
+  margin-inline-start: -1px;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action:first-child,
+.cctv-tools__row .gev-tool-button:first-child {
+  border-start-start-radius: 8px;
+  border-end-start-radius: 8px;
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__action-row--joined
+  .entity-card__action:last-child,
+.cctv-tools__row .gev-tool-button:last-child {
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+}
+
+/* Enter Cockpit: a quiet outline like Follow and Pin, the aircraft in a
+   cyan badge on the left and an arrow on the right. */
+#entity-card .entity-card__action.entity-card__action--lead {
+  justify-content: flex-start;
+  gap: 0.6rem;
+  padding-inline: 0.3rem 0.55rem;
+  color: #e8fbff;
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: none;
+}
+
+#entity-card .entity-card__action.entity-card__action--lead:hover,
+#entity-card .entity-card__action.entity-card__action--lead:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+#entity-card .entity-card__ride-badge {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 6px;
+  color: #04121a;
+  background: var(--gev-tool-on, #36dcff);
+  font-size: 1rem;
+}
+
+#entity-card .entity-card__ride-arrow {
+  margin-inline-start: auto;
+  color: var(--gev-tool-on, #36dcff);
+  font-size: 1rem;
+}
+
+:root[dir='rtl'] #entity-card .entity-card__ride-arrow {
+  transform: scaleX(-1);
+}
+
+/* The full list of details folds under its heading; the heading opens it. */
+.entity-card__more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.entity-card__more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.entity-card__more > summary::after {
+  width: 6px;
+  height: 6px;
+  margin-inline-start: auto;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  content: '';
+}
+
+.entity-card__more[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+/* ── Callout states ──────────────────────────────────────────────────────
+   Enter 0-2.3 s (dot, leader, text), hold to 5.2 s (dot breathes, timer
+   fills), exit over 1 s (text, then leader back into the dot, then dot). */
+
+/* Exit: text first, then the leader retracts toward the dot, then the dot. */
+
+/* The route on its small globe, and the Route / Model switch above it. */
+
+/* In view, richer: region, the view's figures as tiles, places in view and
+   layer switches as chips. */
+.view-context__region {
+  margin: 0 0 0.15rem;
+  color: rgba(225, 236, 242, 0.7);
+  font-size: 0.7rem;
+}
+
+/* A scheduled route that does not fit the plane's position: amber, dashed,
+   with a note, so it cannot pass for the flight's actual route. */
+.entity-card__route--unverified strong {
+  color: #ffb86b;
+}
+
+.entity-card__route--unverified .entity-card__route-line {
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 184, 107, 0.55) 50%,
+    transparent 0
+  );
+}
+
+.entity-card__route--unverified
+  .entity-card__route-line
+  .material-symbols-outlined {
+  color: #ffb86b;
+}
+
+.entity-card__route-note {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: -0.3rem 0 0.55rem;
+  color: rgba(255, 184, 107, 0.85);
+  font-size: 0.6rem;
+}
+
+.entity-card__route-note .material-symbols-outlined {
+  font-size: 0.85rem;
+}
+
+/* Route progress: the line filled from the origin up to the plane, which
+   sits at its share of the way, and dashed beyond it to the destination. */
+
+/* The route globe's corner label: each airport's code over its city and
+   state, on a soft scrim so it reads over the imagery. */
+
+/* The airports' cities, under the progress bar: origin left, destination right. */
+
+/* While the preview takes turns, a hairline under the active tab fills until
+   the switch; a tab the viewer picked stays put and shows no timer. */
+/* The minimap's compass, top right: north at the top (the view is north up),
+   the cyan needle on the course to the destination, its bearing beneath. */
+
+/* Follow, while the camera is on the craft. */
+#entity-card .entity-card__action--on {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+/* ── Context refinements: one heading style, one tile style, even rhythm ── */
+.spot-conditions__block h4,
+.entity-card__section h4,
+.item-charts h4,
+.view-context__suggest-heading {
+  margin: 0 0 0.4rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.14rem;
+  text-transform: uppercase;
+}
+
+.spot-conditions__block,
+.entity-card__section {
+  margin-top: 0.85rem;
+}
+
+/* ── In view: place, radius, counts, what's nearby ── */
+.view-context__eyebrow,
+.view-context__label,
+.nearby-lists__title {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.14rem;
+  text-transform: uppercase;
+}
+
+.view-context__title--place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 0.35rem;
+}
+
+/* The button has its own column so it stays alongside a wrapped place name. */
+.view-context__title .view-context__pin {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  color: rgba(199, 214, 222, 0.7);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.view-context__title .view-context__pin:hover,
+.view-context__title .view-context__pin.is-on {
+  color: var(--gev-tool-on);
+  border-color: var(--gev-tool-border);
+}
+
+.view-context__title .view-context__pin .material-symbols-outlined {
+  display: block;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.view-context__eyebrow + .view-context__title {
+  margin-top: 0.3rem;
+}
+
+.view-context__label {
+  margin-top: 0.75rem;
+  margin-bottom: 0.4rem;
+}
+
+/* Reserve a minimum height for the Inspector weather card as its spot changes. */
+.spot-conditions__weather.view-context__weather {
+  box-sizing: border-box;
+  block-size: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.65rem;
+  min-block-size: 6.6rem;
+}
+
+.view-context__temperature {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.view-context__weather .spot-conditions__weather-icon {
+  font-size: 1.5rem;
+}
+
+.view-context__weather .spot-conditions__weather-now strong {
+  font-size: 1.75rem;
+  white-space: nowrap;
+}
+
+.view-context__weather .spot-conditions__weather-now span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+}
+
+.view-context__weather .spot-conditions__weather-facts {
+  grid-column: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 0;
+  margin: 0;
+  line-height: 1.15;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+.view-context__weather .spot-conditions__weather-facts div {
+  gap: 0;
+  padding: 0.3rem 0.4rem;
+}
+
+.view-context__weather .spot-conditions__weather-facts :is(dt, dd) {
+  white-space: nowrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.view-context__weather .spot-conditions__weather-facts dt {
+  font-size: 0.48rem;
+  letter-spacing: 0;
+}
+
+.view-context__weather .spot-conditions__weather-facts dd {
+  font-size: 0.7rem;
+}
+
+.view-context__weather .view-context__weather-source {
+  padding-inline: 0.22rem;
+  font-size: 0.57rem;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+
+.view-context__weather .spot-conditions__weather-now {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.view-context__weather .spot-conditions__weather-facts div + div {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.view-context__weather-source {
+  align-self: start;
+  justify-self: start;
+  color: var(--text-primary);
+  font-size: 0.65rem;
+  text-decoration: none;
+  text-transform: none;
+}
+
+.view-context__weather-source:hover,
+.view-context__weather-source:focus-visible {
+  text-decoration: underline;
+}
+
+.entity-card__weather-credit {
+  color: inherit;
+  font-size: 0.65rem;
+}
+
+/* The radius, on the line above the counts it sets. */
+.view-context__radius {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.view-context__radius-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.view-context__radius-label {
+  flex: 1;
+  color: rgba(199, 214, 222, 0.7);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+
+.view-context__radius-toggle {
+  display: grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: inherit;
+}
+
+.view-context__radius-toggle.is-on {
+  color: #36dcff;
+  background: rgba(54, 220, 255, 0.12);
+}
+
+.view-context__radius-value {
+  white-space: nowrap;
+  color: rgba(240, 247, 250, 0.95);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+}
+
+.view-context__radius-steps {
+  display: flex;
+  justify-content: space-between;
+  color: rgba(199, 214, 222, 0.45);
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+}
+
+.view-context__radius-steps .is-on {
+  color: #36dcff;
+}
+
+/* One tile per layer that is on: a dot for its feed, then its count. */
+.view-context__tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr));
+  gap: 0.35rem;
+}
+
+.view-context__tile:has(.nearby-lists) {
+  grid-column: 1 / -1;
+}
+.view-context__tile-age {
+  color: rgba(199, 214, 222, 0.5);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  overflow-wrap: anywhere;
+}
+
+.view-context__tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+}
+
+.view-context__tile-name {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.58rem;
+  line-height: 1.25;
+}
+
+/* A long layer name ("Street Traffic") wraps to a second line rather than
+   being cut short. */
+.view-context__tile-name > span:last-child,
+.view-context__tile-name > .view-context__tile-label {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: break-word;
+}
+
+.view-context__tile-name .material-symbols-outlined {
+  flex: none;
+  color: #36dcff;
+  font-size: 0.85rem;
+}
+
+.view-context__tile strong {
+  /* Tiles in a row are as tall as the tallest; the counts line up below. */
+  margin-top: auto;
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* A count with nothing under it sits under the name, not at the tile's foot. */
+.view-context__tiles:not(.view-context__tiles--facts)
+  .view-context__tile
+  strong {
+  margin-top: 0;
+}
+
+/* A reading in its band leads its tile as a pill: one line, its words
+   whole in the tile's title. */
+.view-context__tile .field-pill {
+  margin-top: 0;
+  font-size: 0.72rem;
+}
+
+/* A reason in place of a 0 (bikeshare: zoom in), and a field layer's value
+   at the centre of the view: words, so smaller and allowed to wrap. */
+.view-context__tile strong.view-context__tile-status,
+.view-context__tile--value strong {
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.view-context__dot {
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  background: #4be3a0;
+  border-radius: 50%;
+}
+
+.view-context__dot--loading {
+  background: #36dcff;
+}
+
+.view-context__dot--stale,
+.view-context__dot--fallback,
+.view-context__dot--degraded,
+.view-context__dot--partial {
+  background: #ffb547;
+}
+
+.view-context__dot--unavailable {
+  background: #ff5c6c;
+}
+
+.view-context__problem,
+.view-context__hint {
+  margin: 0.5rem 0 0;
+  color: rgba(199, 214, 222, 0.65);
+  font-size: 0.62rem;
+  line-height: 1.45;
+}
+
+.view-context__problem {
+  color: #ffcf8a;
+}
+
+/* Globe view: each layer once, with what its count is made of. */
+.view-context__blocks {
+  display: grid;
+  /* One column the panel's width: a list's chip strip scrolls inside it
+     instead of widening the column. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4rem;
+}
+
+.view-context__block {
+  padding: 0.5rem 0.6rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+}
+
+.view-context__block-head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  color: rgba(199, 214, 222, 0.8);
+  font-size: 0.66rem;
+}
+
+/* A layer's mark: its map sprite (EntityMark.vue) or its glyph. */
+.view-context__block-head .entity-mark {
+  flex: none;
+  color: #36dcff;
+  font-size: 0.9rem;
+}
+
+.view-context__block-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-context__block-head strong {
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.view-context__block-rows {
+  margin-top: 0.4rem;
+}
+
+/* A layer card (LayerCard.vue): the head's fold toggle, the one scope line,
+   the divider into items past the range, and a note at the list's end. */
+.layer-card__toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0;
+  color: rgba(199, 214, 222, 0.75);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.layer-card__toggle:hover,
+.layer-card__toggle:focus-visible {
+  color: #e8fbff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.layer-card__toggle:focus-visible {
+  outline: 1px solid #36dcff;
+  outline-offset: 1px;
+}
+
+.layer-card__toggle .material-symbols-outlined {
+  font-size: 1rem;
+  transition: transform 0.15s ease;
+}
+
+/* Pager and folded card carets follow the reading direction. */
+:root[dir='rtl']
+  :is(.layer-card__toggle, .context-list-card__page-button)
+  .material-symbols-outlined {
+  transform: scaleX(-1);
+}
+
+.layer-card__toggle[aria-expanded='true'] .material-symbols-outlined {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer-card__toggle .material-symbols-outlined {
+    transition: none;
+  }
+}
+
+.layer-card__scope {
+  white-space: pre-line;
+  margin: 0.15rem 0 0.3rem;
+}
+
+.layer-card__divider {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0.2rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.layer-card__divider::before,
+.layer-card__divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+}
+
+.layer-card__end {
+  margin: 0.3rem 0 0;
+}
+
+.spot-conditions__near .layer-card {
+  margin-top: 0.4rem;
+}
+
+.layer-card .context-list-card__pager {
+  margin-top: 0.3rem;
+}
+
+.view-context__block-rows ul {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.view-context__bar {
+  display: flex;
+  gap: 2px;
+  height: 0.3rem;
+  margin-top: 0.45rem;
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.view-context__bar span {
+  flex-basis: 0;
+  min-width: 2px;
+}
+
+.view-context__bar [data-tone='0'],
+.view-context__bar-key [data-tone='0']::before {
+  background: #36dcff;
+}
+
+.view-context__bar [data-tone='1'],
+.view-context__bar-key [data-tone='1']::before {
+  background: #4be3a0;
+}
+
+.view-context__bar [data-tone='2'],
+.view-context__bar-key [data-tone='2']::before {
+  background: #ffb547;
+}
+
+.view-context__bar [data-tone='3'],
+.view-context__bar-key [data-tone='3']::before {
+  background: #c89bff;
+}
+
+.view-context__bar [data-tone='4'],
+.view-context__bar-key [data-tone='4']::before {
+  background: #b6f04a;
+}
+
+.view-context__bar [data-tone='5'],
+.view-context__bar-key [data-tone='5']::before {
+  background: #f2e35c;
+}
+
+.view-context__bar [data-tone='6'],
+.view-context__bar-key [data-tone='6']::before {
+  background: #5f8bff;
+}
+
+/* A folded "Other" tail. */
+.view-context__bar-key [data-tone='other']::before,
+.view-context__bar [data-tone='other'] {
+  background: rgba(199, 214, 222, 0.35);
+}
+
+.view-context__bar-key span::before {
+  content: '';
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-inline-end: 0.25rem;
+  border-radius: 2px;
+}
+
+/* A part in its layer's own legend colour (a band), in place of a tone. */
+.view-context__bar span[data-color],
+.view-context__bar-key span[data-color]::before {
+  background: var(--part-color);
+}
+
+/* A layer's summary in Context: its count line, the band bar, its coverage,
+   then the readings worth a look, each its band's pill and where. */
+.view-context__summary {
+  margin-top: 0.4rem;
+}
+
+.view-context__summary-note {
+  margin: 0.3rem 0 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.56rem;
+  line-height: 1.4;
+}
+
+.view-context__summary-rows .field-pill {
+  flex: none;
+  font-size: 0.62rem;
+}
+
+/* With nothing on: a pointer to Data Layers, not a switch. */
+.view-context__pointer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  margin-top: 0.7rem;
+  padding: 0.55rem 0.65rem;
+  color: rgba(225, 236, 242, 0.92);
+  font: inherit;
+  font-size: 0.7rem;
+  text-align: start;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.view-context__pointer:hover,
+.view-context__pointer:focus-visible {
+  background: rgba(54, 220, 255, 0.08);
+  border-color: rgba(54, 220, 255, 0.4);
+}
+
+.view-context__pointer-text {
+  flex: 1;
+}
+
+.view-context__pointer-date {
+  white-space: nowrap;
+}
+
+.view-context__pointer-go {
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+
+/* What's nearby: one list per layer, its first row the nearest. */
+.nearby-lists {
+  margin-top: 0.85rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.nearby-lists__layer {
+  margin-top: 0.45rem;
+}
+
+.nearby-lists__head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 0 0.2rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.1rem;
+  text-transform: uppercase;
+}
+
+.nearby-lists__head .material-symbols-outlined {
+  font-size: 0.9rem;
+}
+
+.nearby-lists__count {
+  color: #36dcff;
+}
+
+.nearby-lists ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Keep list rows distinct from actions, filters and paging controls. */
+.nearby-lists .nearby-lists__layer li > button,
+.view-context__block-rows li > button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  /* Room at the end for the panel's scrollbar, which draws over the rows. */
+  padding-block: 0.3rem;
+  padding-inline: 0.4rem 0.75rem;
+  color: rgba(225, 236, 242, 0.88);
+  font: inherit;
+  font-size: 0.68rem;
+  text-align: start;
+  background: none;
+  border: 0;
+  border-inline-start: 2px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.nearby-lists .nearby-lists__layer li > button:hover,
+.nearby-lists .nearby-lists__layer li > button:focus-visible,
+.view-context__block-rows li > button:hover,
+.view-context__block-rows li > button:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.nearby-lists__row--nearest button {
+  background: rgba(54, 220, 255, 0.07);
+  border-inline-start-color: #36dcff;
+}
+
+.nearby-lists__name {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.nearby-lists__estimate {
+  flex: none;
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.nearby-lists__badge {
+  --status-badge-background: transparent;
+  flex: none;
+  padding: 0.05rem 0.3rem;
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.48rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+  border: 1px solid rgba(54, 220, 255, 0.5);
+  border-radius: 3px;
+}
+
+.nearby-lists__meta {
+  flex: none;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+/* A moving item's state on its row: green moving, amber stopped, grey
+   while its feed has nothing new. */
+.nearby-lists__motion {
+  flex: none;
+  color: rgba(199, 214, 222, 0.5);
+  font-size: 14px;
+}
+
+.nearby-lists__motion[data-motion='moving'] {
+  color: #5dff9f;
+}
+
+.nearby-lists__motion[data-motion='stopped'] {
+  color: #ffb86b;
+}
+
+/* Context's Cameras list: every camera within the radius, one per row, its
+   city and provider under its name. */
+.camera-list.nearby-lists {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.camera-list__text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.camera-list__detail {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A list card in Context (kit/ContextListCard.vue): a layer's block, its
+   head a heading in the block head's look, then its rows, a pager under
+   them. */
+.context-list-card.nearby-lists {
+  margin-top: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.context-list-card .context-list-card__head {
+  margin: 0;
+  font-weight: inherit;
+}
+
+.context-list-card__head .context-list-card__close {
+  margin-inline-start: auto;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: 1.1rem;
+}
+
+.context-list-card__state {
+  margin: 0.45rem 0 0.1rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+/* Previous, where the page is, Next: small carets. At either end a button
+   stays in the tab order, dimmed. Layer cards use the same pager. */
+.context-list-card__pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.context-list-card__pager--paged {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.context-list-card__page-button,
+.context-list-card__back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+:is(.context-list-card__page-button, .context-list-card__back):not(
+    :disabled,
+    [aria-disabled='true']
+  ):hover {
+  border-color: rgba(54, 220, 255, 0.45);
+  background: rgba(54, 220, 255, 0.08);
+}
+
+:is(.context-list-card__page-button, .context-list-card__back):is(
+  :disabled,
+  [aria-disabled='true']
+) {
+  color: rgba(199, 214, 222, 0.55);
+  cursor: default;
+}
+
+.context-list-card__range {
+  min-width: 0;
+  margin-inline: auto;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  text-align: center;
+}
+
+.context-list-card__page-button,
+.context-list-card__back {
+  box-sizing: border-box;
+  min-block-size: 24px;
+  min-inline-size: 0;
+  padding-block: 0.15rem;
+  padding-inline: 0.3rem;
+  color: rgba(225, 236, 242, 0.88);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.context-list-card__page-button:focus-visible,
+.context-list-card__back:focus-visible {
+  outline: 1px solid #36dcff;
+  outline-offset: 1px;
+}
+
+/* Back to the list, above an item's detail in the list's place. */
+.context-list-card__back {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  margin-block: 0.4rem;
+}
+
+/* ── Selected camera: thumbnail, facts, More info ── */
+.cctv-preview {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.cctv-preview__frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #05080b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+}
+
+.cctv-preview__frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* "Acquiring frame…" or "Cameras off", over an empty box or a live canvas
+   that has not drawn its first frame. */
+.cctv-preview__wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(199, 214, 222, 0.5);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.12rem;
+  text-transform: uppercase;
+}
+
+.cctv-preview__badge {
+  position: absolute;
+  inset-inline-start: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  color: #8fe7ff;
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.1rem;
+  text-transform: uppercase;
+  background: rgba(5, 8, 11, 0.8);
+  border: 1px solid rgba(0, 212, 255, 0.35);
+  border-radius: 999px;
+}
+
+/* A live video camera's canvas, moved in from the Camera tools' home. */
+.cctv-preview__video,
+.cctv-preview__video canvas {
+  width: 100%;
+  height: 100%;
+}
+
+/* The frame's time, under the picture. */
+.cctv-preview__time {
+  margin-top: -0.25rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.06rem;
+}
+
+.cctv-preview__video canvas {
+  display: block;
+  object-fit: cover;
+}
+
+/* ── Camera tools: Context's Camera settings tab ── */
+.cctv-tools {
+  padding: 0.1rem 0.15rem 0.4rem;
+}
+
+.cctv-tools > .cctv-tools__group:first-child {
+  margin-top: 0.2rem;
+}
+
+.context-camera-settings__hint {
+  margin: 0.6rem 0.15rem;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.72rem;
+}
+
+/* View, Auto-hop, Calibration and Scene summary: one group each. */
+.cctv-tools__group,
+.cctv-tools__calibration {
+  margin-top: 0.7rem;
+}
+
+.cctv-tools__head {
+  margin: 0 0 0.35rem;
+  color: rgba(199, 214, 222, 0.65);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.cctv-tools__fold {
+  cursor: pointer;
+}
+
+.cctv-tools__toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+}
+
+.cctv-tools__interval {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: rgba(199, 214, 222, 0.75);
+  font-size: 0.62rem;
+}
+
+.cctv-tools__row {
+  display: flex;
+  margin-top: 0.6rem;
+}
+
+.cctv-tools__row .gev-tool-button {
+  flex: 1 1 0;
+}
+
+.cctv-tools__status {
+  display: inline-block;
+  margin: 0 0 0.45rem;
+  padding: 0.15rem 0.45rem;
+  color: rgba(225, 236, 242, 0.85);
+  font-size: 0.62rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+}
+
+.cctv-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+:is(#entity-card, #space-mission-panel, .radio-stations__now, .local-receiver)
+  .entity-card__tiles--strip {
+  margin-bottom: 0.4rem;
+}
+
+.cctv-cal-grid__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.35rem 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cctv-cal-grid__row:nth-child(-n + 2) {
+  border-top: 0;
+}
+
+.cctv-cal-grid__row:nth-child(even) {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cctv-cal-grid__label {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.62rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The scene summary as short labelled lines. */
+.cctv-tools__lines {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+}
+
+.cctv-tools__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.64rem;
+}
+
+.cctv-tools__line dt {
+  color: rgba(199, 214, 222, 0.7);
+}
+
+.cctv-tools__line dd {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.92);
+  text-align: end;
+}
+
+.cctv-tools__summary-text {
+  margin: 0;
+  color: rgba(225, 236, 242, 0.85);
+  font-size: 0.64rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 420px) {
+  .cctv-cal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cctv-cal-grid__row:nth-child(2) {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .cctv-cal-grid__row:nth-child(even) {
+    border-inline-start: 0;
+  }
+}
+
+/* The CAL chip's states: calibrated, curated, unsaved edits. */
+#cctv-quality-chip[data-cal-badge='calibrated'] {
+  color: #adffbf;
+  border-color: rgba(141, 255, 135, 0.42);
+  background: rgba(141, 255, 135, 0.12);
+}
+
+#cctv-quality-chip[data-cal-badge='curated'] {
+  color: #ffe6a2;
+  border-color: rgba(255, 217, 122, 0.35);
+  background: rgba(255, 217, 122, 0.1);
+}
+
+#cctv-quality-chip[data-cal-badge='edited'] {
+  color: #ffd08a;
+  border-color: rgba(255, 176, 82, 0.5);
+  background: rgba(255, 176, 82, 0.14);
+}
+
+.cctv-preview__expand {
+  position: absolute;
+  top: 6px;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: rgba(236, 244, 248, 0.9);
+  background: rgba(5, 8, 11, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.cctv-preview__expand .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.cctv-preview__expand:hover,
+.cctv-preview__expand:focus-visible {
+  color: #7af0ff;
+  border-color: rgba(54, 220, 255, 0.6);
+}
+
+/* ── Bigger camera view ── */
+.cctv-popup {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  /* Narrower on a phone, and the same on both sides. */
+  padding: clamp(0.75rem, 5vw, 2rem);
+  background: rgba(2, 4, 8, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  animation: cctv-popup-in 160ms ease;
+}
+
+@keyframes cctv-popup-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.cctv-popup__card {
+  display: grid;
+  gap: 0.6rem;
+  /* Within the overlay's padding: a viewport width would overflow it on the
+     right and sit off centre. */
+  box-sizing: border-box;
+  width: min(960px, 100%);
+  min-width: 0;
+  margin: 0;
+  padding: 0.7rem;
+  background: rgba(12, 12, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+.cctv-popup__head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0 0.2rem;
+  color: rgba(236, 244, 248, 0.94);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+}
+
+.cctv-popup__head > .material-symbols-outlined {
+  color: #36dcff;
+  font-size: 18px;
+}
+
+.cctv-popup__badge {
+  padding: 2px 8px;
+  color: #4be3a0;
+  font-size: 0.55rem;
+  letter-spacing: 0.1rem;
+  border: 1px solid rgba(75, 227, 160, 0.45);
+  border-radius: 999px;
+}
+
+/* A UiCloseButton (close-button.css). */
+.cctv-popup__close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: auto;
+  color: rgba(236, 244, 248, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+}
+
+.cctv-popup__close:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.cctv-popup__card img {
+  width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+  background: #000;
+  border-radius: 8px;
+}
+
+.cctv-popup__credit {
+  display: block;
+  padding: 0 0.2rem 0.1rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.6rem;
+}
+
+.cctv-popup__card figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.1rem;
+  padding: 0 0.2rem 0.1rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+
+.cctv-popup__card figcaption b {
+  color: rgba(236, 244, 248, 0.92);
+  font-weight: 500;
+}
+
+/* ── Hero tile ───────────────────────────────────────────────────────────
+   One slot at the top of every card: an aircraft's route globe and turning
+   model, a camera's frame, or a quiet placeholder with the item's icon and
+   name. */
+.entity-hero {
+  position: relative;
+  margin: 0 0 0.6rem;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+/* Both previews fill the tile, one over the other; the hidden one keeps its
+   size, so showing it needs no layout and no fresh canvas. */
+
+.entity-hero .cctv-preview {
+  margin: 0;
+}
+
+/* The accepted photo uses the viewer; other states can show its still. */
+.sl-hero__slot .sl-viewer-wrap {
+  border-radius: 10px;
+}
+
+.sl-hero__still {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: #05080b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+}
+
+.sl-hero__still img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sl-hero__glyph {
+  color: rgba(199, 214, 222, 0.45);
+  font-size: 2.2rem;
+}
+
+/* While the card's photo loads, or why it could not open, with Retry. */
+.sl-hero__state {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 1.6rem 0 0;
+  padding: 0 12px;
+  color: rgba(232, 251, 255, 0.85);
+  font-size: 0.62rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.sl-hero__foot {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.entity-hero__placeholder {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.9rem;
+  min-height: 84px;
+  padding: 0.7rem 0.9rem;
+  background:
+    radial-gradient(
+      ellipse 45% 90% at 12% 50%,
+      rgba(54, 220, 255, 0.1),
+      transparent 70%
+    ),
+    rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+}
+
+.entity-hero__placeholder--bare {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 0.3rem;
+  text-align: center;
+}
+
+.entity-hero__glyph.material-symbols-outlined {
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  text-align: center;
+  width: 3.2rem;
+  height: 3.2rem;
+  color: #36dcff;
+  font-size: 1.9rem;
+  background: rgba(54, 220, 255, 0.08);
+  border: 1px solid rgba(54, 220, 255, 0.18);
+  border-radius: 50%;
+}
+
+.entity-hero__kind {
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.12rem;
+  text-transform: uppercase;
+}
+
+/* ── Cockpit leads an aircraft's actions ─────────────────────────────── */
+/* The lead action reads as on: cyan outline and text, a faint tint, no
+   solid fill. */
+#entity-card .entity-card__action--primary {
+  width: 100%;
+  height: 2.3rem;
+  color: var(--gev-tool-on);
+  font-weight: 600;
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+  box-shadow: 0 0 18px rgba(54, 220, 255, 0.28);
+}
+
+/* Cued from the tracked box over the map: one accent pulse round the
+   controls. */
+#entity-card .entity-card__actions--cued {
+  border-radius: 9px;
+  animation: entity-card-controls-cue 1.4s ease-out 1;
+}
+
+@keyframes entity-card-controls-cue {
+  0%,
+  45% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0.85),
+      0 0 18px rgba(54, 220, 255, 0.45);
+  }
+
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(54, 220, 255, 0),
+      0 0 18px rgba(54, 220, 255, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #entity-card .entity-card__actions--cued {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(54, 220, 255, 0.85);
+  }
+}
+
+/* In the button row, the lead (Fly to, Follow) is as tall as the others. */
+#entity-card .entity-card__action-row .entity-card__action--primary {
+  width: auto;
+  height: 2.1rem;
+}
+
+#entity-card .entity-card__action--primary:hover {
+  color: #7be8ff;
+  background: rgba(0, 212, 255, 0.2);
+  border-color: #7be8ff;
+}
+
+/* An aircraft's altitude as a filled graph, graded by height: bright at
+   the top, fading towards the baseline. */
+.altitude-graph {
+  margin: 0 0 0.7rem;
+  padding: 0.5rem 0.6rem 0.45rem;
+  border: 1px solid rgba(160, 200, 220, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.altitude-graph__head,
+.altitude-graph__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.altitude-graph__label,
+.altitude-graph__foot {
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.altitude-graph__now {
+  color: #eef6fa;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.altitude-graph__plot {
+  position: relative;
+  height: 3.4rem;
+  margin: 0.35rem 0 0.3rem;
+  border-bottom: 1px solid rgba(160, 200, 220, 0.22);
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(160, 200, 220, 0.08) 0 1px,
+    transparent 1px 25%
+  );
+}
+
+.altitude-graph__plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.altitude-graph__stop--high {
+  stop-color: var(--accent);
+  stop-opacity: 0.75;
+}
+
+.altitude-graph__stop--mid {
+  stop-color: var(--accent);
+  stop-opacity: 0.3;
+}
+
+.altitude-graph__stop--low {
+  stop-color: var(--accent);
+  stop-opacity: 0.04;
+}
+
+.altitude-graph__line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.altitude-graph__head-dot {
+  position: absolute;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  transform: translateY(-50%);
+}
+
+.altitude-graph__scale {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  color: rgba(199, 214, 222, 0.45);
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+}
+
+.altitude-graph[data-trend='up'] .altitude-graph__change {
+  color: #7fe0a8;
+}
+
+.altitude-graph[data-trend='down'] .altitude-graph__change {
+  color: #f0b46a;
+}
+
+.altitude-graph__scale--low {
+  top: auto;
+  bottom: 1px;
+}
+
+/* What a layer that is on is made of: under its row, a bar per split whose
+   segments are the parts, and a legend with each part's count. */
+
+/* The compact graph: one slim row, the caption and figure beside a short
+   line, nothing else. */
+.altitude-graph--compact {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.6rem;
+}
+
+.altitude-graph--compact .altitude-graph__head {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.altitude-graph--compact .altitude-graph__plot {
+  height: 1.4rem;
+  margin: 0;
+  background: none;
+}
+
+/* The camera's height under the nothing-on facts: a full-width strip, its
+   caption and figure over a short curve of where the camera has been. */
+.view-context__camera.altitude-graph--compact {
+  display: block;
+  margin: 0.55rem 0 0;
+  padding: 0.5rem 0.6rem;
+}
+
+.view-context__camera.altitude-graph--compact .altitude-graph__head {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.view-context__camera.altitude-graph--compact .altitude-graph__plot {
+  height: 1.9rem;
+}
+
+/* "Layers on" leads the view, under the place name. */
+
+/* ── Card previews: the photo, route globe, turning model, cockpit view and
+   satellite ground view in the hero tile ─────────────────────────────── */
+
+.aircraft-hero {
+  position: relative;
+  height: 150px;
+  margin: 0.55rem -0.25rem 0.2rem;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse 60% 55% at 50% 58%,
+      rgba(54, 220, 255, 0.14),
+      transparent 70%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0));
+  border-radius: 8px;
+}
+
+.aircraft-hero__scene,
+.aircraft-hero__scene .cesium-widget,
+.aircraft-hero__scene canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.aircraft-hero__scene canvas {
+  display: block;
+}
+/* Leave room for the buttons without shifting the HUD or credits. */
+.entity-hero:has(> .entity-card__preview-switch) .aircraft-hero__scene canvas {
+  translate: 0 -14px;
+}
+.aircraft-hero__callout {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 1;
+  display: grid;
+  gap: 1px;
+  max-width: 62%;
+  pointer-events: none;
+}
+
+.aircraft-hero__label,
+.aircraft-hero__value {
+  opacity: 0;
+  animation: aircraft-hero-text 700ms ease-out 200ms forwards;
+}
+
+.aircraft-hero__value {
+  animation-delay: 1650ms;
+}
+
+.aircraft-hero__label {
+  color: rgba(54, 220, 255, 0.75);
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.1rem;
+  text-transform: uppercase;
+}
+
+.aircraft-hero__value {
+  overflow: hidden;
+  color: #e8fbff;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.aircraft-hero-callout-leave-active {
+  transition:
+    opacity 600ms ease-in,
+    filter 600ms ease-in;
+}
+
+.aircraft-hero-callout-leave-to {
+  opacity: 0;
+  filter: blur(2px);
+}
+
+@keyframes aircraft-hero-text {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aircraft-hero__label,
+  .aircraft-hero__value {
+    animation: none;
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  .aircraft-hero-callout-leave-active {
+    transition: none;
+  }
+}
+.aircraft-hero__scan {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 1;
+  margin: 0;
+  pointer-events: none;
+}
+
+.aircraft-hero__scan {
+  color: #36dcff;
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.14rem;
+  text-transform: uppercase;
+  animation: aircraft-hero-blink 1.1s steps(1, end) infinite;
+}
+
+@keyframes aircraft-hero-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.aircraft-hero-legend-enter-active,
+.aircraft-hero-legend-leave-active {
+  transition: opacity 500ms ease;
+}
+
+.aircraft-hero-legend-enter-from,
+.aircraft-hero-legend-leave-to {
+  opacity: 0;
+}
+.aircraft-hero__label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+
+.aircraft-hero__label em {
+  color: rgba(199, 214, 222, 0.4);
+  font-style: normal;
+  letter-spacing: 0.04rem;
+}
+
+.aircraft-hero__timer {
+  display: block;
+  width: 100%;
+  height: 1px;
+  margin-top: 4px;
+  background:
+    linear-gradient(90deg, rgba(54, 220, 255, 0.7), rgba(54, 220, 255, 0.7))
+      left / 0 100% no-repeat,
+    rgba(255, 255, 255, 0.08);
+  opacity: 0;
+  animation:
+    aircraft-hero-text 300ms ease-out 2000ms forwards,
+    aircraft-hero-timer 2900ms linear 2300ms forwards;
+}
+
+.aircraft-hero__label,
+.aircraft-hero__value {
+  animation-name: aircraft-hero-slide;
+}
+.aircraft-hero-callout-leave-active .aircraft-hero__label,
+.aircraft-hero-callout-leave-active .aircraft-hero__value,
+.aircraft-hero-callout-leave-active .aircraft-hero__timer {
+  opacity: 1;
+  animation: aircraft-hero-fade-out 350ms ease-in forwards;
+}
+
+.aircraft-hero-callout-leave-active .aircraft-hero__timer {
+  background-size:
+    100% 100%,
+    auto;
+}
+
+.aircraft-hero-callout-leave-active,
+.aircraft-hero-callout-leave-to {
+  transition: none;
+  opacity: 1;
+  filter: none;
+}
+
+@keyframes aircraft-hero-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes aircraft-hero-timer {
+  to {
+    background-size:
+      100% 100%,
+      auto;
+  }
+}
+
+@keyframes aircraft-hero-fade-out {
+  to {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aircraft-hero__timer,
+  .aircraft-hero-callout-leave-active .aircraft-hero__label,
+  .aircraft-hero-callout-leave-active .aircraft-hero__value {
+    animation: none;
+  }
+  .aircraft-hero__timer {
+    opacity: 1;
+  }
+}
+.route-globe {
+  position: relative;
+  height: 168px;
+  margin: 0.35rem 0 0.6rem;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse 55% 60% at 50% 55%,
+    rgba(54, 220, 255, 0.1),
+    transparent 70%
+  );
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.route-globe__scene,
+.route-globe__scene .cesium-widget,
+.route-globe__scene canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.entity-card__preview-switch {
+  display: inline-flex;
+  gap: 2px;
+  margin-top: 0.55rem;
+  padding: 2px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 7px;
+}
+
+.entity-card__preview-switch button {
+  padding: 0.22rem 0.6rem;
+  color: rgba(199, 214, 222, 0.65);
+  font-size: 0.6rem;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.entity-card__preview-switch button:is(.active, .is-on) {
+  color: #06151b;
+  background: #36dcff;
+}
+.route-globe__compass {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  pointer-events: auto;
+}
+
+.route-globe__compass svg {
+  width: 46px;
+  height: 46px;
+  overflow: visible;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+}
+
+.route-globe__compass-ring {
+  fill: rgba(6, 12, 16, 0.6);
+  stroke: rgba(199, 214, 222, 0.35);
+  stroke-width: 1;
+}
+
+.route-globe__compass-ticks line {
+  stroke: rgba(199, 214, 222, 0.55);
+  stroke-width: 1;
+}
+
+.route-globe__compass-n {
+  fill: #ff6b5e;
+  font: 700 7px var(--font-mono);
+  text-anchor: middle;
+}
+
+.route-globe__compass-needle path {
+  fill: #36dcff;
+  filter: drop-shadow(0 0 2px rgba(54, 220, 255, 0.8));
+}
+
+.route-globe__compass-needle {
+  transition: transform 600ms ease;
+}
+
+.route-globe__compass-hub {
+  fill: #e8fbff;
+}
+
+.route-globe__compass span {
+  padding: 0 0.3rem;
+  color: rgba(225, 236, 242, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  background: rgba(6, 12, 16, 0.6);
+  border-radius: 3px;
+}
+
+/* Every hero whose image layers are absolutely positioned needs its own
+   height, or it collapses to nothing: the close-up map most of all, the top
+   image of everything without a photo or a model. */
+.entity-hero:is(
+  [data-hero='flight'],
+  [data-hero='model'],
+  [data-hero='satellite'],
+  [data-hero='photo'],
+  [data-hero='place-street'],
+  [data-hero='map']
+) {
+  height: 168px;
+  background: radial-gradient(
+    ellipse 55% 60% at 50% 55%,
+    rgba(54, 220, 255, 0.1),
+    rgba(255, 255, 255, 0.02) 70%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* A satellite's ground view has a height of its own that no flex or grid
+   parent can shrink, and room under it, so the card's kind line sits fully
+   below the image. */
+.entity-hero[data-hero='satellite'] {
+  flex: none;
+  box-sizing: border-box;
+  height: 176px;
+  min-height: 176px;
+  margin-bottom: 0.75rem;
+}
+.entity-hero .entity-hero__layer {
+  transition: opacity 0.2s ease;
+  position: absolute;
+  inset: 0;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  visibility: hidden;
+}
+
+.entity-hero .entity-hero__layer.is-shown {
+  z-index: 1;
+  visibility: visible;
+}
+
+.entity-hero__photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.entity-hero__photo small {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  max-width: calc(100% - 12px);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(10, 14, 20, 0.86);
+  color: #fff;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* A photo view without a photo: its lookup still running, or none found. */
+.entity-hero .entity-hero__photo-state {
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  color: rgba(232, 251, 255, 0.85);
+  font-size: 0.62rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.entity-hero__photo:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.entity-hero .entity-card__preview-switch {
+  position: absolute;
+  z-index: 2;
+  bottom: 6px;
+  inset-inline-start: 6px;
+  margin: 0;
+  background: rgba(10, 14, 20, 0.78);
+  border-color: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+/* Play/Pause on its own, in the hero's opposite bottom corner. */
+.entity-hero .entity-hero__play {
+  inset-inline-start: auto;
+  inset-inline-end: 6px;
+}
+.satellite-ground {
+  overflow: hidden;
+  background: #05080b;
+}
+
+.satellite-ground__map {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+/* The tiles' scale, round the spot, so the swath takes the share of the
+   width it is framed for. */
+.satellite-ground__scale {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.satellite-ground__tile {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 257px;
+  height: 257px;
+  max-width: none;
+  user-select: none;
+}
+
+/* The projected swath shares the tile scale and stays clipped to the card. */
+.satellite-ground__swath {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.satellite-ground__swath-fill {
+  fill: rgba(54, 220, 255, 0.04);
+}
+
+.satellite-ground__swath-edge {
+  fill: none;
+  stroke: rgba(54, 220, 255, 0.3);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.satellite-ground__point {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #36dcff;
+  box-shadow: 0 0 0 1px #10171d;
+  pointer-events: none;
+}
+
+.satellite-ground__credit {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+}
+
+.satellite-ground__credit > summary {
+  display: list-item;
+  overflow-x: auto;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.satellite-ground__label {
+  position: absolute;
+  top: 8px;
+  inset-inline-start: 10px;
+  display: grid;
+  gap: 1px;
+  color: rgba(54, 220, 255, 0.75);
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.1rem;
+  text-transform: uppercase;
+}
+
+.satellite-ground__label strong {
+  color: #e8fbff;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.04rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* A card map's foot: its caption, if any, over its credit. The credit
+   names every source on screen, in full and without hover: a strip across
+   the whole width on the caption's dark backdrop, wrapping to as many lines
+   as it needs, its long form in its title. In a hero with a preview switch
+   the foot sits above the switch. */
+.map-foot {
+  position: absolute;
+  z-index: 2;
+  bottom: 0;
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.entity-hero:has(> .entity-card__preview-switch) .map-foot {
+  bottom: 38px;
+}
+
+.map-credit,
+.sl-hero__credit {
+  display: block;
+  align-self: stretch;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 2px 8px 3px;
+  color: rgba(232, 251, 255, 0.9);
+  font-size: 0.52rem;
+  line-height: 1.3;
+  text-align: start;
+  overflow-wrap: anywhere;
+  background: rgba(5, 8, 11, 0.7);
+  pointer-events: auto;
+}
+
+.map-credit:focus-visible {
+  outline: 1px solid rgba(54, 220, 255, 0.6);
+  outline-offset: -1px;
+}
+
+.flight-cockpit.is-paused .flight-cockpit__ticks,
+.preview-hud.is-paused * {
+  animation-play-state: paused;
+}
+
+.preview-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  --hud-line: rgba(200, 236, 248, 0.55);
+  --hud-dim: rgba(200, 236, 248, 0.22);
+}
+
+.preview-hud__corner {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid var(--hud-line);
+  animation: preview-hud-breathe 3.2s ease-in-out infinite;
+}
+
+.preview-hud__corner--tl {
+  top: 5px;
+  left: 5px;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+.preview-hud__corner--tr {
+  top: 5px;
+  right: 5px;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+.preview-hud__corner--bl {
+  bottom: 5px;
+  left: 5px;
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+}
+.preview-hud__corner--br {
+  right: 5px;
+  bottom: 5px;
+  border-right-width: 1px;
+  border-bottom-width: 1px;
+  animation-delay: 1.6s;
+}
+.preview-hud__ruler {
+  position: absolute;
+  top: 34%;
+  right: 9px;
+  width: 5px;
+  height: 40%;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--hud-dim) 0 1px,
+    transparent 1px 6px
+  );
+}
+
+.preview-hud__ruler i {
+  position: absolute;
+  right: -3px;
+  width: 8px;
+  height: 1px;
+  background: #e8fbff;
+  box-shadow: 0 0 4px rgba(200, 236, 248, 0.8);
+  animation: preview-hud-ride 5.5s ease-in-out infinite alternate;
+}
+.preview-hud__scale {
+  position: absolute;
+  bottom: 9px;
+  left: 12px;
+  width: 38%;
+  height: 4px;
+  background:
+    repeating-linear-gradient(
+      to right,
+      var(--hud-dim) 0 1px,
+      transparent 1px 5px
+    ),
+    repeating-linear-gradient(
+      to right,
+      var(--hud-line) 0 1px,
+      transparent 1px 25px
+    );
+  background-size:
+    100% 3px,
+    100% 4px;
+  background-repeat: repeat-x;
+  background-position:
+    0 bottom,
+    0 bottom;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 20%,
+    #000 80%,
+    transparent
+  );
+  animation: preview-hud-crawl 6s linear infinite;
+}
+.preview-hud__meter {
+  position: absolute;
+  top: 9px;
+  right: 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 9px;
+}
+
+.preview-hud__meter i {
+  width: 2px;
+  height: 100%;
+  background: var(--hud-line);
+  transform-origin: bottom;
+  animation: preview-hud-level 1.4s ease-in-out infinite;
+}
+
+.preview-hud__meter i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.preview-hud__meter i:nth-child(3) {
+  animation-delay: 0.45s;
+}
+.preview-hud__meter i:nth-child(4) {
+  animation-delay: 0.7s;
+}
+
+.preview-hud__meter b {
+  width: 4px;
+  height: 4px;
+  margin: 0 0 3px 4px;
+  border-radius: 50%;
+  background: #ff5a5a;
+  animation: preview-hud-blink 1.2s steps(1, end) infinite;
+}
+.preview-hud__ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 132px;
+  height: 132px;
+  overflow: visible;
+  transform: translate(-50%, -50%);
+}
+
+.preview-hud__dash {
+  fill: none;
+  stroke: var(--hud-dim);
+  stroke-dasharray: 2 6;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  transform-origin: 0 0;
+  animation: preview-hud-turn 30s linear infinite;
+}
+
+.preview-hud__ticks {
+  stroke: var(--hud-line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+@keyframes preview-hud-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes preview-hud-ride {
+  from {
+    top: 8%;
+  }
+  to {
+    top: 88%;
+  }
+}
+@keyframes preview-hud-crawl {
+  to {
+    background-position:
+      -25px bottom,
+      -25px bottom;
+  }
+}
+@keyframes preview-hud-level {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@keyframes preview-hud-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+@keyframes preview-hud-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .preview-hud *,
+  .preview-hud__dash {
+    animation: none !important;
+  }
+}
+
+.flight-cockpit {
+  overflow: hidden;
+  background: #05080b;
+}
+
+.flight-cockpit__scene,
+.flight-cockpit__scene .cesium-widget,
+.flight-cockpit__scene canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.flight-cockpit__horizon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 46px;
+  height: 1px;
+  transform: translate(-50%, -50%);
+  background: linear-gradient(
+    to right,
+    rgba(232, 251, 255, 0.7) 0 16px,
+    transparent 16px 30px,
+    rgba(232, 251, 255, 0.7) 30px
+  );
+}
+
+.flight-cockpit__horizon i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border: 1px solid rgba(232, 251, 255, 0.75);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.flight-cockpit__label {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 2;
+  display: grid;
+  gap: 1px;
+  color: rgba(54, 220, 255, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.1rem;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.flight-cockpit__label strong {
+  color: #e8fbff;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.04rem;
+}
+
+/* Esri's credit, in full, along the view's foot. In a card's hero it sits
+   above the preview switch's row and between the tapes, so the switch
+   covers it in neither direction, whatever number of buttons it holds. */
+.flight-cockpit__credit {
+  position: absolute;
+  z-index: 2;
+  bottom: 5px;
+  inset-inline: 8px;
+  color: rgba(225, 236, 242, 0.6);
+  font-size: 0.48rem;
+  line-height: 1.25;
+  text-align: end;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.entity-hero:has(> .entity-card__preview-switch) .flight-cockpit__credit {
+  bottom: 38px;
+  inset-inline: 66px;
+  text-align: center;
+}
+
+.preview-hud--cockpit {
+  opacity: 0.45;
+}
+
+.preview-hud--cockpit .preview-hud__ring {
+  display: none;
+}
+.flight-cockpit__tape {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  width: 44px;
+  height: 92px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.flight-cockpit__tape--speed {
+  left: 12px;
+}
+
+.flight-cockpit__tape--alt {
+  right: 12px;
+  width: 52px;
+}
+
+.flight-cockpit__ticks {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(232, 251, 255, 0.55) 0 1px,
+    transparent 1px 8px
+  );
+  background-size: 9px 100%;
+  background-repeat: repeat-y;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 25%,
+    #000 75%,
+    transparent
+  );
+  transition: background-position-y 1.2s linear;
+  animation: flight-cockpit-jitter 2.6s ease-in-out infinite;
+}
+
+.flight-cockpit__tape--speed .flight-cockpit__ticks {
+  background-position-x: right;
+  border-right: 1px solid rgba(232, 251, 255, 0.35);
+}
+
+.flight-cockpit__tape--alt .flight-cockpit__ticks {
+  border-left: 1px solid rgba(232, 251, 255, 0.35);
+}
+
+.flight-cockpit__tape b {
+  position: relative;
+  align-self: center;
+  grid-row: 1;
+  grid-column: 1;
+  min-width: 34px;
+  padding: 1px 4px;
+  border: 1px solid rgba(232, 251, 255, 0.8);
+  background: rgba(5, 8, 11, 0.7);
+  color: #e8fbff;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.flight-cockpit__tape em {
+  position: absolute;
+  bottom: -12px;
+  color: rgba(54, 220, 255, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.45rem;
+  font-style: normal;
+  letter-spacing: 0.1rem;
+}
+
+@keyframes flight-cockpit-jitter {
+  50% {
+    transform: translateY(2px);
+  }
+}
+
+.preview-hud--cockpit .preview-hud__ruler {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flight-cockpit__ticks {
+    animation: none;
+    transition: none;
+  }
+}
+/* At least 24 px each way: the smallest target a pointer can rely on. */
+.entity-card__preview-switch button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+}
+
+.entity-card__preview-switch button .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.entity-card__preview-switch button:not(:has(.material-symbols-outlined)) {
+  width: auto;
+  padding: 0 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+/* Play/Pause ends the row, set off from the views by a hairline. */
+.entity-card__preview-switch .entity-card__preview-play {
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.1);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-start-end-radius: 5px;
+  border-end-end-radius: 5px;
+}
+
+/* Alone in its row (a satellite's card), Play has no views to set off. */
+.entity-card__preview-switch .entity-card__preview-play:first-child {
+  border-inline-start: 0;
+  border-radius: 5px;
+}
+
+/* ── Close-up map: the hero for items without a photo ── */
+.close-up-map {
+  overflow: hidden;
+  background: #05080b;
+}
+
+.close-up-map__map {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+}
+
+/* A card's map (CardMapCanvas.vue): dark land while its tiles load or
+   when they cannot be drawn. */
+.card-map {
+  display: block;
+  background: #06080b;
+  user-select: none;
+}
+
+/* The block of tiles is placed from the spot, in whole pixels, at the centre
+   of the hero; a map is never mirrored. */
+.close-up-map__canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+}
+
+.close-up-map__top {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 0;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  padding: 0.25rem 0.35rem;
+  background: rgba(5, 8, 11, 0.7);
+  pointer-events: none;
+}
+
+.close-up-map__top .map-credit {
+  align-self: center;
+  padding: 0.125rem;
+  background: none;
+}
+
+.close-up-map__theme {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  /* The glyph fills the small square; a padding from elsewhere (a stylesheet
+     that brings jQuery UI's `.ui-button` rule into the page) would push it
+     off-centre. */
+  padding: 0;
+  font-size: 0.9rem;
+  color: #e8fbff;
+  background: #111921;
+  border: 1px solid #667480;
+  border-radius: 5px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.close-up-map__theme:hover,
+.close-up-map__theme[aria-pressed='true'] {
+  color: var(--accent, #00d4ff);
+  border-color: currentColor;
+}
+
+/* The item's mark (its map sprite, or its glyph) at the centre of a ring
+   glowing in the app's accent on the spot. */
+.close-up-map .close-up-map__icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 2.2rem;
+  height: 2.2rem;
+  color: var(--accent, #00d4ff);
+  font-size: 1.4rem;
+  line-height: 1;
+  text-align: center;
+  background: rgba(5, 8, 11, 0.7);
+  border: 1px solid var(--accent, #00d4ff);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow:
+    0 0 0 6px var(--accent-dim, rgba(0, 212, 255, 0.15)),
+    0 0 18px 4px var(--accent-glow, rgba(0, 212, 255, 0.4));
+}
+/* The close-up map marks its item with a dot, not a glyph in a ring. */
+.close-up-map .close-up-map__dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--accent, #00d4ff);
+  border: 2px solid rgba(5, 8, 11, 0.85);
+  box-shadow:
+    0 0 0 4px var(--accent-dim, rgba(0, 212, 255, 0.18)),
+    0 0 12px 3px var(--accent-glow, rgba(0, 212, 255, 0.4));
+}
+
+/* A pinned place wears the same marker as its card's map: its glyph in the
+   accent ring above. */
+.pinned-grid__icon.pinned-grid__icon--place.material-symbols-outlined {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 2rem;
+  height: 2rem;
+  color: var(--accent, #00d4ff);
+  font-size: 1.25rem;
+  line-height: 1;
+  text-align: center;
+  text-shadow: none;
+  background: rgba(5, 8, 11, 0.7);
+  border: 1px solid var(--accent, #00d4ff);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 6px var(--accent-dim, rgba(0, 212, 255, 0.15)),
+    0 0 14px 3px var(--accent-glow, rgba(0, 212, 255, 0.4));
+}
+
+.close-up-map__label {
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  margin-inline-start: 8px;
+  overflow: hidden;
+  padding: 0.15rem 0.4rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #e8fbff;
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.06rem;
+  background: rgba(5, 8, 11, 0.7);
+  border-radius: 3px;
+}
+
+/* ── Small charts of how a picked item is changing ── */
+.item-charts {
+  margin-top: 0.85rem;
+}
+
+.view-context__region--clock {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.45rem;
+  white-space: pre;
+}
+
+.view-context__region--clock span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.view-context__region--clock span:last-child {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.view-context__tiles--facts .view-context__tile strong {
+  display: block;
+}
+
+.view-context__tiles--facts
+  .view-context__tile
+  strong:not(.view-context__tile-status) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.item-charts__row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+}
+
+.item-charts__label {
+  color: rgba(199, 214, 222, 0.7);
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+
+.item-charts__chart {
+  width: 100%;
+  height: 1.8rem;
+}
+
+.item-charts__chart rect {
+  fill: rgba(225, 236, 242, 0.55);
+}
+
+.item-charts__chart rect.is-last {
+  fill: #ff7a45;
+}
+
+.item-charts__chart polyline {
+  fill: none;
+  stroke: #36dcff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.item-charts strong {
+  color: rgba(240, 247, 250, 0.95);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+}
+
+#entity-card .entity-card__action--ask-icon {
+  flex: 0 0 2.4rem;
+}
+
+.entity-card__flag {
+  margin-inline-end: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.entity-card__flag--picture {
+  display: inline-block;
+  width: 20px;
+  height: 15px;
+  vertical-align: middle;
+  background-repeat: no-repeat;
+}
+
+/* Context's tab row. */
+.context-pin-tabs {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0.2rem 0 0.6rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.context-pin-tabs button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.65rem;
+  padding: 0 0.55rem;
+  white-space: nowrap;
+  color: var(--gev-tool-text);
+  font-family: var(--font-mono);
+  font-size: var(--gev-tool-font-size);
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+  background: var(--gev-tool-fill);
+  border: 1px solid var(--gev-tool-border);
+  border-radius: var(--gev-tool-radius);
+  cursor: pointer;
+}
+
+.context-pin-tabs button:hover,
+.context-pin-tabs button[aria-selected='true'] {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+/* Context's main tab row is one line: Inspect at its start, the other tabs
+   in a strip that scrolls sideways with no scrollbar, its end fading while
+   more are out of view. */
+#context-body > .context-pin-tabs--main {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.context-pin-tabs__strip {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Room for a focused tab's outline. */
+  padding: 2px;
+  margin: -2px;
+}
+
+.context-pin-tabs__strip::-webkit-scrollbar {
+  display: none;
+}
+
+.context-pin-tabs__strip.is-clipped {
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+}
+
+:root[dir='rtl'] .context-pin-tabs__strip.is-clipped {
+  mask-image: linear-gradient(to left, #000 calc(100% - 1.5rem), transparent);
+}
+
+.view-context__tiles--facts {
+  margin-top: 0.7rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.context-pin-tabs button:focus-visible {
+  outline: 2px solid var(--gev-tool-on);
+  outline-offset: 2px;
+}
+
+.context-pin-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.6rem;
+  padding: 0.4rem 0.55rem;
+  color: rgba(225, 236, 242, 0.9);
+  font-size: 0.64rem;
+  background: rgba(255, 181, 71, 0.1);
+  border: 1px solid rgba(255, 181, 71, 0.35);
+  border-radius: 7px;
+}
+
+.context-pin-notice span {
+  flex: 1;
+}
+
+.context-pin-notice button {
+  color: #ffb547;
+  font: inherit;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* The Pinned grid: two to a row, as many rows as there are pins; the panel
+   scrolls. Every tile is a still. */
+.pinned-grid__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.pinned-grid__clear {
+  padding: 0;
+  color: rgba(199, 214, 222, 0.75);
+  font: inherit;
+  font-size: 0.62rem;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.pinned-grid__clear:hover,
+.pinned-grid__clear:focus-visible {
+  color: var(--gev-tool-on);
+  text-decoration: underline;
+}
+
+.pinned-grid__title {
+  margin: 0 0 0.45rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.14rem;
+  text-transform: uppercase;
+}
+
+.pinned-grid__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pinned-grid__tile {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+}
+
+.pinned-grid__open {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.pinned-grid__open:focus-visible {
+  outline: 2px solid #36dcff;
+  outline-offset: -2px;
+}
+
+.pinned-grid__frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pinned-grid__icon {
+  color: #36dcff;
+  font-size: 1.6rem;
+}
+
+/* On a still (a place's map, a moving item's last position): the icon
+   marks the spot. */
+.pinned-grid__icon--over {
+  position: relative;
+  text-shadow: 0 0 6px rgba(5, 8, 11, 0.9);
+}
+
+/* A view's feed state (FeedDot.vue): live green and pulsing, paused amber,
+   no feed red. */
+.feed-dot {
+  display: inline-block;
+  /* A dot, whatever row it sits in: never stretched by a flex row. */
+  flex: 0 0 auto;
+  width: 0.45rem;
+  min-width: 0.45rem;
+  max-width: 0.45rem;
+  height: 0.45rem;
+  background: #ff5c6c;
+  border-radius: 50%;
+}
+
+.feed-dot[data-state='live'] {
+  background: #4be3a0;
+  animation: feed-dot-pulse 1.6s ease-in-out infinite;
+}
+
+.feed-dot[data-state='paused'] {
+  background: #ffb547;
+}
+
+/* Loading: a hollow amber ring, neither live nor paused. */
+.feed-dot[data-state='loading'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #ffb547;
+}
+
+@keyframes feed-dot-pulse {
+  50% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 3px rgba(75, 227, 160, 0.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed-dot[data-state='live'] {
+    animation: none;
+  }
+}
+
+/* Paused (PausedChip.vue): one line, top left of the picture, clear of the
+   unpin ✕ on the other side; the reason is its tooltip. */
+.paused-chip {
+  position: absolute;
+  inset-inline-start: 0.35rem;
+  top: 0.3rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: calc(100% - 2.6rem);
+  padding: 0.1rem 0.4rem;
+  overflow: hidden;
+  color: #ffcf8a;
+  font-family: var(--font-mono);
+  font-size: 0.5rem;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: rgba(5, 8, 11, 0.8);
+  border: 1px solid rgba(255, 181, 71, 0.4);
+  border-radius: 999px;
+}
+
+.pinned-grid__state {
+  position: absolute;
+  inset-inline-start: 0.4rem;
+  top: 0.4rem;
+}
+
+.pinned-grid__name {
+  position: absolute;
+  inset-inline: 0.35rem;
+  bottom: 0.3rem;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.12rem 0.35rem;
+  color: #e8fbff;
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+  background: rgba(5, 8, 11, 0.72);
+  border-radius: 3px;
+}
+
+.pinned-grid__name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A street-level still's credit: under its name, in full, wrapping as it
+   needs. */
+.pinned-grid__name:has(.pinned-grid__photo-credit) {
+  flex-wrap: wrap;
+  row-gap: 0.1rem;
+}
+
+.pinned-grid__photo-credit {
+  flex-basis: 100%;
+  color: rgba(199, 214, 222, 0.8);
+  font-family: var(--font-sans);
+  font-size: 0.5rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.pinned-grid__unpin {
+  position: absolute;
+  top: 0.25rem;
+  inset-inline-end: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  padding: 0;
+  color: #e8fbff;
+  background: rgba(5, 8, 11, 0.72);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.pinned-grid__unpin .material-symbols-outlined {
+  font-size: 0.85rem;
+}
+
+.pinned-grid__credits {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 0.15rem 0 0.2rem;
+  background: linear-gradient(
+    to top,
+    rgba(8, 12, 16, 0.92) 70%,
+    rgba(8, 12, 16, 0)
+  );
+}
+
+.pinned-grid__credit {
+  margin: 0.35rem 0 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.52rem;
+  line-height: 1.35;
+}
+
+.pinned-grid__hint {
+  margin: 0.6rem 0 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+  line-height: 1.45;
+}
+
+/* ── Places and spots ── */
+.place-line {
+  margin: 0 0 0.6rem;
+}
+
+.place-line__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.place-line__name {
+  color: #e8fbff;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.place-line__pin {
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  color: rgba(199, 214, 222, 0.8);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.place-line__pin.is-on {
+  color: #ff5c6c;
+  border-color: rgba(255, 92, 108, 0.5);
+}
+
+.place-line__pin .material-symbols-outlined {
+  font-size: 0.9rem;
+}
+
+.place-line__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  margin: 0.2rem 0 0;
+  color: rgba(199, 214, 222, 0.72);
+  font-size: 0.64rem;
+}
+
+.place-line__near {
+  padding: 0;
+  color: #36dcff;
+  font: inherit;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.place-details__tiles {
+  margin-bottom: 0.7rem;
+}
+
+.view-context__suggest {
+  margin: 0.7rem 0;
+}
+
+.view-context__suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0 0 0.45rem;
+  padding: 0;
+  list-style: none;
+}
+
+.view-context__suggest-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  color: #e8fbff;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  text-transform: uppercase;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+}
+
+.view-context__suggest-item .material-symbols-outlined {
+  font-size: 0.8rem;
+}
+
+.view-context__suggest-open {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  color: #e8fbff;
+  font: inherit;
+  font-size: 0.7rem;
+  text-align: start;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.view-context__suggest-go {
+  flex: none;
+  color: rgba(199, 214, 222, 0.7);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  text-transform: uppercase;
+}
+
+/* An airport's card with Live Flights off: why its flight figures are
+   blank, and a way to the layer. */
+.place-details__flights-off {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  color: rgba(199, 214, 222, 0.8);
+  font: inherit;
+  font-size: 0.62rem;
+  text-align: start;
+  background: none;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.place-details__flights-off:hover,
+.place-details__flights-off:focus-visible {
+  color: #e8fbff;
+  border-color: rgba(54, 220, 255, 0.5);
+}
+
+/* An estimated or unknown arrival or departure figure: its reason on hover. */
+.place-details__estimate {
+  text-decoration: none;
+  cursor: help;
+}
+
+.entity-hero__place-street {
+  padding: 0;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* Radio in Context keeps its controls within the shared list card. */
+.radio-stations__now {
+  padding: 0.45rem 0.55rem;
+  background: rgba(54, 220, 255, 0.06);
+  border-inline-start: 2px solid #36dcff;
+  border-radius: 4px;
+}
+
+.radio-stations__now-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.74rem;
+}
+
+.radio-stations__now-head strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.radio-stations__state {
+  flex: none;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+
+.radio-stations__state.is-on {
+  color: #4be3a0;
+}
+
+.radio-stations__state.is-error {
+  color: #ff5c6c;
+}
+
+/* The local receiver in Context (LocalReceiverPlayer.vue): its status line
+   and volume, in the Now playing box. */
+.local-receiver__status.is-error {
+  color: #ff8f9b;
+}
+
+.local-receiver__volume {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.3rem 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.08rem;
+}
+
+.local-receiver__volume input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Why the selected station's stream failed, or why a pinned station did not play. */
+.radio-stations__error,
+.radio-stations__miss {
+  margin: 0.2rem 0 0.35rem;
+  color: #ff8f9b;
+  font-size: 0.66rem;
+}
+
+/* A station's category, coloured as its map marker; dark text on the
+   marker's light colour reads in either theme. */
+.radio-category {
+  display: inline-block;
+  flex: none;
+  margin-inline-end: 0.35rem;
+  padding: 0.05rem 0.35rem;
+  color: #071018;
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: 0.05em;
+  background: var(--radio-category, #9aa7b3);
+  border-radius: 4px;
+}
+
+.radio-category-dot {
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  background: var(--radio-category, #9aa7b3);
+  border-radius: 50%;
+}
+
+.radio-stations__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  margin: 0.2rem 0 0.45rem;
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.6rem;
+}
+
+.radio-stations__meta > .radio-category {
+  flex: none;
+}
+
+/* The details give way with an ellipsis; the distance keeps the line. */
+.radio-stations__meta-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.radio-stations__meta-distance {
+  flex: none;
+  white-space: nowrap;
+}
+
+.radio-stations__meta-distance::before {
+  content: '· ';
+}
+
+.radio-stations__actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.radio-stations__seek {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.radio-stations button[data-list-key]:has([aria-current='true']) {
+  background: rgba(54, 220, 255, 0.07);
+  border-inline-start-color: #36dcff;
+}
+
+.radio-stations__playing {
+  color: #4be3a0;
+  font-size: 0.9rem;
+}
+
+.radio-stations__privacy {
+  margin: 0.4rem 0 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.6rem;
+  line-height: 1.45;
+}
+
+/* Bottom right: a docked view above the Radio mini player, same width. */
+.context-corner {
+  position: fixed;
+  inset-inline-end: 4.5rem;
+  bottom: 3.6rem;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+  width: 17rem;
+  pointer-events: none;
+}
+
+.context-corner > * {
+  pointer-events: auto;
+}
+
+/* The mini player above a docked view that keeps its own place
+   (ContextView.vue's besideDock). */
+.context-corner--mini-first > .radio-mini {
+  order: -1;
+}
+
+.docked-view {
+  overflow: hidden;
+  color: rgba(225, 236, 242, 0.92);
+  background: rgba(14, 18, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.docked-view__head {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-block: 0.25rem;
+  padding-inline: 0.55rem 0.3rem;
+  font-size: 0.66rem;
+}
+
+.docked-view__head strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docked-view__head button {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.docked-view__head button:hover,
+.docked-view__head button:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.docked-view__head .material-symbols-outlined {
+  font-size: 0.95rem;
+}
+
+.docked-view__frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  background: #05080b;
+}
+
+.docked-view__frame img,
+.docked-view__stream {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A docked street-level photo: the photo itself, edge to edge, without its
+   bar and caption (its card has them). */
+.docked-view__street {
+  position: absolute;
+  inset: 0;
+}
+
+.docked-view__street .sl-viewer-wrap {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.docked-view__street :is(.sl-viewer-bar, .sl-image-meta) {
+  display: none;
+}
+
+.docked-view__street :is(.sl-viewer-stage, .sl-viewer) {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+.docked-view__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.docked-view__loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  background: #05080b;
+  color: var(--text, #c7d6de);
+  font-size: 0.7rem;
+}
+
+.docked-view__wait {
+  color: rgba(199, 214, 222, 0.6);
+  font-size: 0.62rem;
+}
+
+.docked-view__tag {
+  position: absolute;
+  inset-inline-start: 0.4rem;
+  bottom: 0.35rem;
+  padding: 0.1rem 0.35rem;
+  color: rgba(240, 247, 250, 0.9);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 4px;
+}
+
+/* A street photo's credit, in full under its picture. */
+.docked-view__credit {
+  margin: 0;
+  padding: 0.2rem 0.55rem 0.25rem;
+  color: rgba(199, 214, 222, 0.75);
+  font-size: 0.52rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* A docked camera frame's time, as its source gives it. */
+.docked-view__time {
+  display: block;
+  padding: 0.2rem 0.55rem 0;
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.06rem;
+}
+
+/* Opening in Context failed: the dock stays and says so. */
+.docked-view__notice {
+  position: absolute;
+  inset-inline: 0.4rem;
+  top: 0.35rem;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  color: #ffb547;
+  font-size: 0.6rem;
+  background: rgba(0, 0, 0, 0.7);
+  border-radius: 4px;
+}
+
+/* A docked item's own card: a slim bar, not the same feed a second time. */
+.entity-hero--docked {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 0;
+  aspect-ratio: auto;
+  padding: 0.45rem 0.55rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.66rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+}
+
+.entity-hero--docked > span:not(.feed-dot) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-hero__docked-show {
+  flex: none;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.45rem;
+  color: var(--gev-tool-on);
+  font: inherit;
+  background: none;
+  border: 1px solid var(--gev-tool-border);
+  border-radius: var(--gev-tool-radius);
+  cursor: pointer;
+}
+
+.entity-hero__docked-show .material-symbols-outlined {
+  font-size: 0.9rem;
+}
+
+.radio-mini {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.6rem;
+  color: rgba(225, 236, 242, 0.92);
+  font-size: 0.68rem;
+  background: rgba(14, 18, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+.radio-mini__icon {
+  color: #4be3a0;
+  font-size: 1rem;
+}
+
+.radio-mini__name {
+  flex: 1;
+  min-width: 0;
+  margin-inline-end: 0.3rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.radio-mini__miss {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.radio-mini button {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  color: var(--gev-tool-text);
+  background: var(--gev-tool-fill);
+  border: 1px solid var(--gev-tool-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.radio-mini button:focus-visible {
+  outline: 2px solid var(--gev-tool-on);
+  outline-offset: 1px;
+}
+
+.radio-mini button:hover {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+.radio-mini button .material-symbols-outlined {
+  font-size: 1rem;
+}
+
+/* Pin, Previous, Play or Pause, Next, Close and the volume never shrink or
+   wrap away: the name gives up its room first. */
+.radio-mini__controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.radio-mini button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.radio-mini button:disabled:hover {
+  color: var(--gev-tool-text);
+  background: var(--gev-tool-fill);
+  border-color: var(--gev-tool-border);
+}
+
+.radio-mini .radio-mini__pin.is-on {
+  color: var(--gev-tool-on);
+  background: var(--gev-tool-on-fill);
+  border-color: var(--gev-tool-on);
+}
+
+/* Radio's volume: a speaker that mutes and a slider (RadioVolume.vue). */
+.radio-volume {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.radio-volume__mute {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  color: var(--gev-tool-text);
+  background: var(--gev-tool-fill);
+  border: 1px solid var(--gev-tool-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.radio-volume__mute[aria-pressed='true'] {
+  color: var(--gev-tool-on);
+  border-color: var(--gev-tool-on);
+}
+
+.radio-volume__mute .material-symbols-outlined {
+  font-size: 1rem;
+}
+
+.radio-volume__slider {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.radio-volume__range {
+  flex: 1;
+  min-width: 0;
+}
+
+.radio-stations__volume {
+  margin-top: 0.4rem;
+}
+
+/* In the mini player the slider opens in the top layer (RadioVolume.vue
+   places it, above the speaker or to its left), over Context and the dock. */
+.radio-volume--compact .radio-volume__slider {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 1000;
+  display: none;
+  width: 9rem;
+  padding: 0.4rem 0.5rem;
+  color: inherit;
+  background: rgba(14, 18, 24, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+}
+
+/* Apart, so a browser without popovers still reads the second rule. */
+.radio-volume--compact .radio-volume__slider:popover-open {
+  display: flex;
+}
+
+.radio-volume--compact.is-open .radio-volume__slider {
+  display: flex;
+}
+
+/* A phone: a smaller tile at the side, above the voice bar and the tab bar
+   (--phone-dock-bottom, measured by ContextView.vue), so neither is
+   covered. */
+body.mobile-shell .context-corner {
+  inset-inline-start: auto;
+  inset-inline-end: 0.5rem;
+  bottom: var(
+    --phone-dock-bottom,
+    calc(var(--mobile-tab-space, 58px) + 0.5rem)
+  );
+  width: min(62vw, 15rem);
+}
+
+body.mobile-shell .radio-mini {
+  flex-wrap: wrap;
+  max-width: none;
+}
+
+/* The phone's narrow tile: the name keeps its line and every control sits
+   on the line under it. */
+body.mobile-shell .radio-mini__name {
+  flex: 1 1 0;
+}
+
+body.mobile-shell .radio-mini__controls {
+  flex: 1 0 100%;
+  justify-content: flex-end;
+}
+
+/* Waiting one layout for the column to make room (ContextView.vue). */
+.context-corner--settling {
+  visibility: hidden;
+}
+
+body.cockpit-mode .context-corner,
+body.ui-clean-view .context-corner,
+body.recording-mode .context-corner {
+  display: none;
+}
+
+/* Esc moves focus to the panel body so the next Esc reaches it; no ring. */
+#global-context-panel .cyber-panel-body:focus {
+  outline: none;
+}
+
+/* The one small line under the name: where the data comes from, how old. */
+.entity-card__source-line {
+  display: block;
+  margin-top: 0.2rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.02rem;
+}
+
+.entity-card__source-line--live::before {
+  display: inline-block;
+  width: 0.38rem;
+  height: 0.38rem;
+  margin-inline-end: 0.3rem;
+  vertical-align: 0.05rem;
+  background: #4be3a0;
+  border-radius: 50%;
+  content: '';
+}
+
+.entity-card__source-line--lost {
+  color: #ffcf8a;
+}
+
+.entity-hero__ufo:not(.is-on) {
+  filter: grayscale(1);
+}
+
+/* Switching views: the one that was showing stays under the new one until
+   it has drawn, then the new one fades in over it. Never a black tile. */
+.entity-hero .entity-hero__layer.is-behind {
+  z-index: 0;
+}
+
+.entity-hero .entity-hero__layer.is-waiting {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entity-hero .entity-hero__layer {
+    transition: none;
+  }
+}
+
+/* Route and altitude in one view. */
+.route-profile {
+  margin-top: 0.75rem;
+}
+
+.route-profile__head {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 0.3rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.56rem;
+  font-weight: 500;
+  letter-spacing: 0.08rem;
+  text-transform: uppercase;
+}
+
+.route-profile__head span:last-child {
+  color: rgba(240, 247, 250, 0.85);
+  font-family: var(--font-mono);
+  letter-spacing: 0.02rem;
+}
+
+.route-profile__chart {
+  position: relative;
+  height: 46px;
+}
+
+.route-profile__chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.route-profile__chart {
+  direction: ltr;
+}
+
+.route-profile__ground {
+  stroke: rgba(255, 255, 255, 0.1);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.route-profile__flown,
+.route-profile__ahead {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.route-profile__flown {
+  stroke: #36dcff;
+}
+
+.route-profile__flown-fill {
+  stroke: none;
+}
+
+.route-profile__ahead {
+  stroke: rgba(199, 214, 222, 0.45);
+  stroke-dasharray: 3 3;
+}
+
+.view-context__bar-key,
+.view-context__count-unit {
+  margin: 0.3rem 0 0;
+  color: rgba(199, 214, 222, 0.65);
+  font-size: 0.56rem;
+}
+
+.view-context__bar-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+}
+
+.route-profile__plane {
+  position: absolute;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: #f0f7fa;
+  border: 2px solid #36dcff;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.route-profile__note {
+  margin: 0.1rem 0 0;
+  text-align: center;
+  color: rgba(240, 247, 250, 0.85);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  white-space: nowrap;
+}
+
+.route-profile__ends {
+  direction: ltr;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+
+.route-profile__ends > .route-profile__end {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.route-profile__ends > .route-profile__end:last-child {
+  align-items: flex-end;
+  text-align: end;
+}
+
+.route-profile__ends strong {
+  color: rgba(240, 247, 250, 0.95);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.route-profile__ends small {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.55);
+  font-size: 0.55rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An airport named by its code (AirportLink): a quiet link to its card,
+   underlined on hover and ringed when focused from the keyboard. */
+button.airport-link {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+button.airport-link:hover {
+  color: #36dcff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button.airport-link:hover strong,
+button.airport-link:hover small {
+  color: inherit;
+}
+
+button.airport-link:focus-visible {
+  outline: 2px solid #36dcff;
+  outline-offset: 2px;
+}
+
+/* A row that names an airport beside it: the row and its airport link side
+   by side, the nearest one's mark on the whole row. */
+.nearby-lists__row--via {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 4px;
+}
+
+.nearby-lists__row--via > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.nearby-lists__row--nearest.nearby-lists__row--via {
+  background: rgba(54, 220, 255, 0.07);
+  box-shadow: inset 2px 0 0 #36dcff;
+}
+
+:root[dir='rtl'] .nearby-lists__row--nearest.nearby-lists__row--via {
+  box-shadow: inset -2px 0 0 #36dcff;
+}
+
+.nearby-lists__row--nearest.nearby-lists__row--via > button:first-child {
+  background: none;
+  border-inline-start-color: transparent;
+}
+
+.nearby-lists__via {
+  flex: none;
+  padding-inline-end: 0.75rem;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  white-space: nowrap;
+}
+
+/* A vessel's note is too long to sit beside its name: a line of its own
+   under the name, cut at the row's end. */
+.nearby-lists__row--note {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.nearby-lists__row--note > button:first-child {
+  flex-basis: 100%;
+}
+
+.nearby-lists__row--note > .nearby-lists__via {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: -0.2rem;
+  padding-block-end: 0.3rem;
+  /* The row's start padding and border, the 16 px mark and the gap. */
+  padding-inline: calc(0.4rem + 2px + 16px + 0.45rem) 0.75rem;
+}
+
+.nearby-lists .nearby-lists__via .airport-link {
+  display: inline;
+  width: auto;
+  padding: 0 0.1rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: inherit;
+  background: none;
+  border: 0;
+}
+
+.nearby-lists .nearby-lists__via .airport-link:hover {
+  color: #36dcff;
+}
+
+/* Back to the card this one was opened from. */
+.entity-card__back {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  margin: 0 0 0.4rem;
+  padding-block: 0.15rem;
+  padding-inline: 0.1rem 0.4rem;
+  color: var(--gev-tool-text);
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  line-height: 1.1;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.entity-card__back .material-symbols-outlined {
+  flex: none;
+  font-size: 1rem;
+}
+
+:root[dir='rtl'] .entity-card__back .material-symbols-outlined {
+  transform: scaleX(-1);
+}
+
+.entity-card__back-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entity-card__back:hover,
+.entity-card__back:focus-visible {
+  color: #e8fbff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.entity-card__back:focus-visible {
+  outline: 2px solid #36dcff;
+  outline-offset: 1px;
+}
+
+/* Radio with no station picked: a clear state under its name. */
+.radio-stations__idle {
+  margin: 0.15rem 0 0.5rem;
+  color: rgba(225, 236, 242, 0.85);
+  font-size: 0.66rem;
+}
+
+/* A name that scrolls when cut off (MarqueeText.vue): still and ellipsized
+   while it fits or motion is reduced; otherwise a wait at each end (a fifth
+   of the round trip each, 2 s at least) and 30 px/s across, edges faded. */
+.marquee {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.marquee.is-moving {
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 0.6rem,
+    #000 calc(100% - 0.6rem),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 0.6rem,
+    #000 calc(100% - 0.6rem),
+    transparent
+  );
+}
+
+.marquee.is-moving .marquee__text {
+  display: inline-block;
+  padding-inline: 0.6rem;
+  margin-inline-start: -0.6rem;
+  animation: marquee-scroll var(--marquee-duration, 10s) linear infinite;
+}
+
+.radio-stations__now:is(:hover, :focus-within) .marquee__text,
+.radio-mini:is(:hover, :focus-within) .marquee__text {
+  animation-play-state: paused;
+}
+
+@keyframes marquee-scroll {
+  0%,
+  20% {
+    transform: translateX(0);
+  }
+  50%,
+  70% {
+    transform: translateX(var(--marquee-shift, 0));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee.is-moving .marquee__text {
+    animation: none;
+  }
+}
+
+/* The receiver's seek pair joins the Connect bar: only the bar's two ends
+   keep their rounded corners. */
+.local-receiver .entity-card__action-row--joined .radio-stations__seek {
+  display: contents;
+}
+
+.local-receiver
+  .entity-card__action-row--joined
+  .radio-stations__seek
+  .entity-card__action:first-child {
+  margin-inline-start: -1px;
+  border-radius: 0;
+}
+
+.view-context__weather-layers {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.view-context__weather-layers li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.1rem 0.4rem;
+  padding: 0.35rem 0.5rem;
+  min-width: 0;
+}
+
+.view-context__weather-layers li + li {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.view-context__weather-layers .ui-icon {
+  color: var(--gev-tool-on, #36dcff);
+  font-size: 0.85rem;
+}
+
+.view-context__weather-layer-name {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.85);
+  font-size: 0.7rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  justify-self: end;
+  max-width: 100%;
+  overflow: hidden;
+  color: rgba(240, 247, 250, 0.98);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-swatch {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--field-band);
+  border-radius: 50%;
+  box-shadow: 0 0 5px color-mix(in srgb, var(--field-band) 70%, transparent);
+}
+
+.view-context__weather-layer-note {
+  grid-column: 3 / -1;
+  min-width: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  overflow-wrap: anywhere;
+}
+
+/* At the globe there is no place to read conditions at: the card holds the
+   weather layers' rows alone, under a title. */
+.spot-conditions__weather.view-context__weather--globe {
+  min-block-size: 0;
+}
+
+.view-context__weather-title {
+  margin: 0;
+}
+
+.view-context__weather-scale {
+  display: grid;
+  grid-column: 3 / -1;
+  gap: 0.15rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.view-context__weather-scale-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.view-context__weather-scale-foot small {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-credit {
+  overflow: hidden;
+  color: rgba(199, 214, 222, 0.75);
+  font-size: 0.52rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.view-context__weather-layer-credit:hover,
+.view-context__weather-layer-credit:focus-visible {
+  color: var(--text-primary);
+}
+
+.view-context__weather-scale i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.view-context__weather-scale small {
+  justify-self: end;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.52rem;
+}
+
+/* Recent Imagery in Inspect: the area tools and its passes lead, then the
+   compare modes; opacity, the hint and details fold under one button. */
+/* ContextView's host for the readout: the body stays a grid item of the section. */
+.view-context__imagery-host {
+  display: contents;
+}
+
+.view-context__imagery {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+  padding: 0.55rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(54, 220, 255, 0.22);
+  border-radius: 10px;
+}
+
+.view-context__imagery #ri-notice:empty,
+.view-context__imagery #ri-notice:not(:has(.ri-notice-text:not(:empty))) {
+  display: none;
+}
+
+.view-context__imagery .context-list__body {
+  overflow: visible;
+  max-height: none;
+}
+
+.view-context__imagery .recent-imagery-readout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.view-context__imagery :is(#ri-notice, #ri-actions) {
+  order: -1;
+}
+
+/* The passes list's heading leads the whole card: the list joins the card's
+   column, so the area tools can sit between its heading and its rows. */
+.view-context__imagery .ri-strip {
+  display: contents;
+}
+
+.view-context__imagery .ri-strip > * {
+  order: 1;
+}
+
+.view-context__imagery
+  .ri-strip
+  > :is(.context-list-card__head, .context-list-card__state) {
+  order: -2;
+}
+
+.view-context__imagery #ri-selection {
+  order: 2;
+}
+
+.view-context__imagery
+  .recent-imagery-readout
+  > :is(#ri-hint, #ri-controls, #ri-details) {
+  order: 3;
+}
+
+.view-context__imagery:not(.is-open)
+  .recent-imagery-readout
+  > :is(#ri-hint, #ri-controls, #ri-details) {
+  display: none;
+}
+
+.view-context__imagery-more {
+  --context-fold-padding: 0.35rem 0.55rem;
+  --context-fold-color: rgba(199, 214, 222, 0.75);
+}
+
+.view-context__imagery #ri-controls {
+  display: grid;
+  height: auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+}
+
+.view-context__imagery #ri-controls .ri-opacity-label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+}
+
+.view-context__imagery #ri-controls .ri-opacity {
+  width: 100%;
+}
+
+.view-context__imagery #ri-controls > :is(.ri-swap, .ri-exports) {
+  grid-row: 2;
+}
+
+.view-context__imagery #ri-controls .ri-swap {
+  grid-column: 1;
+  width: 100%;
+}
+
+.view-context__imagery #ri-controls .ri-exports {
+  grid-column: 2;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:is(.is-reserved, [aria-hidden='true']) {
+  display: none;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:is(.is-reserved, [aria-hidden='true'])
+  + .ri-exports {
+  grid-column: 1 / -1;
+}
+
+.view-context__imagery #ri-controls .ri-exports .rail-card-actions {
+  display: flex;
+  margin: 0;
+}
+
+.view-context__imagery #ri-controls .ri-exports .is-reserved {
+  display: none;
+}
+
+.view-context__imagery
+  #ri-controls
+  :is(.ri-swap, .ri-exports .data-toggle-chip) {
+  justify-content: center;
+  height: 1.9rem;
+}
+
+.view-context__imagery #ri-controls .ri-exports .data-toggle-chip {
+  flex: 1;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:not(.is-reserved, [aria-hidden='true']) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.view-context__imagery
+  #ri-controls
+  .ri-swap:not(.is-reserved, [aria-hidden='true'])
+  + .ri-exports
+  .data-toggle-chip {
+  margin-inline-start: calc(-0.7rem - 1px);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.view-context__imagery .ri-strip .nearby-lists__layer ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.view-context__imagery .ri-strip .nearby-lists__layer li {
+  margin: 0;
+}
+
+.view-context__imagery .ri-strip .ri-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  height: 100%;
+  margin: 0;
+  padding: 3px;
+}
+
+.view-context__imagery .ri-strip .ri-card-open {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 62px auto auto auto;
+}
+
+.view-context__imagery .ri-strip .ri-card-open .ri-thumb {
+  grid-row: 1;
+  width: 100%;
+  height: 62px;
+}
+
+.view-context__imagery .ri-strip .ri-card-flag {
+  font-size: 7px;
+}
+
+.view-context__imagery .ri-strip .ri-card-chips {
+  display: flex;
+  width: 100%;
+}
+
+.view-context__imagery .ri-strip .ri-card-chips .ri-chip:not(.is-reserved) {
+  flex: 1;
+  width: 100%;
+  justify-content: center;
+}
+
+.view-context__imagery .ri-strip .ri-card-chips .ri-chip.is-reserved {
+  display: none;
+}
+
+/* Outside A / B a tile's click shows it, so it has no SHOW chip. */
+.view-context__imagery
+  .recent-imagery-readout:not([data-mode='ab'])
+  .ri-strip
+  .ri-card-chips {
+  display: none;
+}
+
+:is(.street-card-controls, .layer-filters) {
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 0.75rem;
+}
+
+.street-card-controls__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+}
+
+.street-card-controls__label {
+  color: rgba(199, 214, 222, 0.6);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.street-card-controls__value {
+  justify-self: end;
+  color: var(--gev-tool-on, #36dcff);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+}
+
+.street-card-controls__since {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+:is(.street-card-controls, .layer-filters)
+  :is(.street-card-controls__info, .street-card-controls__alert) {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: rgba(199, 214, 222, 0.6);
+}
+
+:is(.street-card-controls, .layer-filters) .street-card-controls__alert {
+  color: #f5a623;
+}
+
+.context-fold-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--context-fold-padding, 0.4rem 0.55rem);
+  color: var(--context-fold-color, rgba(199, 214, 222, 0.8));
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+.context-fold-button:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.context-fold-button .ui-icon {
+  font-size: 1rem;
+  transition: transform 0.15s ease;
+}
+
+.context-fold-button[aria-expanded='true'] .ui-icon {
+  transform: rotate(90deg);
+}
+
+/* Airspace figures read as a list: label left, value right, one per row,
+   so a long ceiling ("1,000 ft MSL") never wraps. */
+#entity-card[data-layer='drone-airspace'] .entity-card__tiles--strip {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+#entity-card[data-layer='drone-airspace']
+  .entity-card__tiles--strip
+  .entity-card__tile {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.65rem;
+}
+
+#entity-card[data-layer='drone-airspace']
+  .entity-card__tiles--strip
+  .entity-card__tile
+  + .entity-card__tile {
+  border-inline-start: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+#entity-card[data-layer='drone-airspace']
+  .entity-card__tiles--strip
+  .entity-card__tile
+  strong {
+  font-size: 0.85rem;
+  text-align: end;
+}
+
+.quake-summary {
+  margin: 0.4rem 0 0.6rem;
+}
+
+.quake-summary__lead {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.quake-summary__mag {
+  font-size: 2.2rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.quake-summary__meta {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+}
+
+.quake-summary__class {
+  justify-self: start;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid rgba(255, 170, 80, 0.6);
+  border-radius: 5px;
+  color: rgb(255, 190, 120);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+}
+
+.quake-summary__ago {
+  color: rgba(225, 236, 242, 0.6);
+}
+
+.quake-summary__ago a {
+  color: inherit;
+}
+
+.quake-summary__depth {
+  margin-top: 0.7rem;
+}
+
+.quake-summary__depth-label {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(225, 236, 242, 0.6);
+}
+
+.quake-summary__bar {
+  position: relative;
+  height: 8px;
+  margin: 0.35rem 0 0.2rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.quake-summary__bar i {
+  background: rgba(225, 236, 242, 0.55);
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 4px;
+}
+
+.quake-summary__bar b {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.quake-summary__scale {
+  position: relative;
+  height: 0.9rem;
+  font-size: 0.62rem;
+  color: rgba(225, 236, 242, 0.45);
+}
+
+.quake-summary__scale span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.quake-summary__scale span:first-child {
+  transform: none;
+}
+
+.quake-summary__scale span:last-child {
+  transform: none;
+}
+
+.item-charts__quakes {
+  margin-top: 0.4rem;
+}
+
+.item-charts__quakes-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.item-charts__quakes-head strong {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.item-charts__scale {
+  max-width: 160px;
+  margin-inline: auto;
+  display: block;
+  width: 100%;
+  height: 22px;
+  margin-top: 0.3rem;
+  overflow: visible;
+}
+
+.item-charts__scale line {
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 1;
+}
+
+.item-charts__scale circle {
+  fill: rgba(225, 236, 242, 0.55);
+}
+
+.item-charts__scale circle.is-last {
+  fill: rgb(255, 140, 80);
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1;
+}
+
+.item-charts__scale-labels {
+  width: 100%;
+  max-width: 160px;
+  margin-inline: auto;
+  direction: ltr;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.62rem;
+  color: rgba(225, 236, 242, 0.45);
+}
+
+.item-charts__scale-labels span {
+  display: flex;
+  justify-content: center;
+  width: 0;
+  white-space: nowrap;
+}
+
+.quake-summary__rows a {
+  color: inherit;
+}
+
+.fire-summary__unit {
+  font-size: 0.8rem;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.fire-summary__bar {
+  height: 6px;
+}
+
+.fire-summary__mark {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  transform: translate(-50%, -50%);
+}
+
+.layer-filters {
+  margin-top: 0.4rem;
+}
+
+.street-card-controls .layer-filters {
+  margin: 0;
+}
+
+.layer-filters__ramp {
+  position: relative;
+  grid-column: 1 / -1;
+}
+
+.layer-filters__ramp::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--layer-filter-track, none);
+  clip-path: var(--layer-filter-steps, polygon(0 78%, 100% 0, 100% 100%, 0 100%));
+  pointer-events: none;
+}
+
+.layer-filters__ramp .street-card-controls__since {
+  position: relative;
+  min-height: 22px;
+  height: 22px;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* Keep the slider aligned with the low and high ends of its ramp and ticks. */
+.layer-filters__slider .street-card-controls__since {
+  direction: ltr;
+}
+
+.filtered-out__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filtered-out__row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  opacity: 0.6;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.filtered-out__row:hover,
+.filtered-out__row:focus-visible {
+  opacity: 0.9;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.filtered-out__row .nearby-lists__name {
+  flex: 1;
+}
+
+.filtered-out__value {
+  font-size: 0.72rem;
+  color: rgba(225, 236, 242, 0.7);
+}
+
+.layer-filters__ramp .street-card-controls__since::-webkit-slider-runnable-track {
+  height: 22px;
+  background: transparent;
+}
+
+.layer-filters__ramp .street-card-controls__since::-moz-range-track {
+  height: 22px;
+  background: transparent;
+}
+
+.layer-filters__ramp .street-card-controls__since::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 8px;
+  height: 28px;
+  margin-top: -3px;
+  border: 2px solid rgba(11, 17, 22, 0.9);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: ew-resize;
+}
+
+.layer-filters__ramp .street-card-controls__since::-moz-range-thumb {
+  width: 8px;
+  height: 28px;
+  border: 2px solid rgba(11, 17, 22, 0.9);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: ew-resize;
+}
+
+.layer-filters__ramp .street-card-controls__since:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgba(96, 205, 255, 0.6);
+}
+
+#entity-card .entity-card__more .entity-card__facts {
+  display: block;
+}
+
+#entity-card .entity-card__more .entity-card__fact,
+.mission-card__row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.78rem;
+}
+
+#entity-card .entity-card__more .entity-card__fact:first-child {
+  border-top: 0;
+}
+
+#entity-card .entity-card__more .entity-card__fact dt,
+.mission-card__row dt {
+  color: rgba(225, 236, 242, 0.55);
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#entity-card .entity-card__more .entity-card__fact dd,
+.mission-card__row dd {
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+#entity-card .entity-card__more .entity-card__weather-credit-line {
+  grid-column: 2;
+  font-size: 0.66rem;
+  opacity: 0.7;
+}
+
+.entity-card__weather:empty {
+  display: none;
+}
+.entity-card__weather > .view-context__weather {
+  margin: 0;
+}
+
+.view-context__counts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.view-context__counts-head .view-context__label {
+  margin-block-end: 0;
+}
+.view-context__counts-head + #view-context-counts {
+  margin-block-start: 6px;
+}
+
+.spot-conditions__field-source {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(199, 214, 222, 0.35);
+  text-underline-offset: 2px;
+}
+.spot-conditions__field-source:hover,
+.spot-conditions__field-source:focus-visible {
+  color: #e8fbff;
+}
+
+.layer-filters__ticks {
+  grid-column: 1 / -1;
+  margin: 0 4px;
+}

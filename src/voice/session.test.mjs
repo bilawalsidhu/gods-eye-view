@@ -11,14 +11,6 @@ import { realtimeSessionEvent } from './realtimeEvents.js';
 import { createVoiceCommands } from './sessionCommands.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 function fixture(
   runner = async (name, args) => ({ ok: true, name, ...args }),
   signal,
@@ -109,7 +101,7 @@ test('alternate protocol shares session events and action execution without Real
 
 test('stop, interruption and lifetime abort cancel actions and suppress stale results', async () => {
   for (const cancel of ['stop', 'interruption', 'lifetime']) {
-    const result = deferred();
+    const result = Promise.withResolvers();
     const lifetime = new AbortController();
     let observed;
     const f = fixture(async (_name, _args, options) => {
@@ -137,7 +129,7 @@ test('stop, interruption and lifetime abort cancel actions and suppress stale re
 });
 
 test('caller cancellation and sibling actions preserve independent ownership', async () => {
-  const first = deferred();
+  const first = Promise.withResolvers();
   const f = fixture(async (name) =>
     name === 'first' ? first.promise : { ok: true },
   );
@@ -429,12 +421,13 @@ test('a late rejection cannot settle a newer turn card', async () => {
   f.session.destroy();
 });
 
-function startReentrancyFixture() {
+function startReentrancyFixture(canStart) {
   let starts = 0;
   let stops = 0;
   const settings = [];
   const session = createVoiceSession({
     runner: async () => ({ ok: true }),
+    canStart,
     createAdapter: ({ emit }) => ({
       async start(options) {
         starts++;
@@ -518,6 +511,28 @@ test('Stop and explicit reentrant successor start acquire only for the successor
 test('ordinary start forwards caller settings once and remains stoppable', async () => {
   const f = startReentrancyFixture();
   const settings = { pushToTalk: true };
+  await f.session.start(settings);
+  assert.equal(f.settings.length, 1);
+  assert.equal(f.settings[0], settings);
+  assert.equal(f.starts(), 1);
+  assert.equal(f.session.state, 'listening');
+  f.session.stop();
+  assert.equal(f.session.state, 'idle');
+  f.session.destroy();
+});
+
+test('start admission rejects microphone use before connecting and allows typed chat', async () => {
+  const f = startReentrancyFixture((options) => options?.textOnly === true);
+  const states = [];
+  f.session.subscribe((event) => {
+    if (event.type === 'state') states.push(event.state);
+  });
+  await f.session.start({ pushToTalk: true });
+  assert.equal(f.starts(), 0);
+  assert.equal(f.session.state, 'idle');
+  assert.equal(states.includes('connecting'), false);
+
+  const settings = { textOnly: true };
   await f.session.start(settings);
   assert.equal(f.settings.length, 1);
   assert.equal(f.settings[0], settings);

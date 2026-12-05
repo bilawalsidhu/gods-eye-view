@@ -3,18 +3,18 @@ import { createWorldAnnotationRenderer } from './worldAnnotationRenderer.js';
 import { createScreenAnnotationRenderer } from './screenAnnotationRenderer.js';
 
 /**
- * Hybrid annotation renderer (Direction C — the recommended production blend).
+ * Hybrid annotation renderer.
  *
  * Routes each mark to the renderer that does it best:
- *   - `area` footprints  → WORLD-space, so the outline/fill drapes onto and
- *     conforms to the real 3D building/ground geometry (screen-space can only
- *     draw a flat polygon that ignores relief and building tops).
+ *   - `area` footprints and `route` paths → WORLD-space, so they drape onto
+ *     and conform to the real 3D building/ground geometry (screen-space can
+ *     only draw flat shapes that ignore relief and building tops).
  *   - everything else (highlight / pin / arrow / label) → SCREEN-space SVG, for
  *     the hand-drawn "whiteboard" aesthetic: pulsing reticles, bowed arrows,
  *     and glassy callout cards with leader lines.
  *
- * The area's text label is also drawn as a SCREEN callout (the world drape is
- * label-less) so every caption shares one consistent style.
+ * An area's or a route's text label is drawn as a SCREEN callout (the world
+ * drape is label-less) so every caption shares one consistent style.
  *
  * The hybrid surface honors add/update/remove/sync/destroy; update coordinates the
  * one route change that spans both sub-renderers. `screen` passes options to the

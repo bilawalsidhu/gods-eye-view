@@ -1,8 +1,15 @@
-import * as Cesium from 'cesium';
+/** The layer's id: what it claims the one map selection as (data/clickSelect.js). */
+export const CABLE_LAYER_ID = 'telegeography-submarine-cables';
 
 export const BASE_CABLE_COLOR = '#39d5ff';
 
 export const BASE_LANDING_COLOR = '#8fffd2';
+
+/**
+ * CSS px square a click searches for a cable when none is under the pointer
+ * itself: the lines are thin, so a click beside one still finds it.
+ */
+export const CABLE_CLICK_WINDOW_PX = 9;
 
 export const STEM_TARGET_PX = 66;
 
@@ -44,27 +51,13 @@ export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
 
 /**
- * Phase-5 depth decision, REVISED 2026-08-18: Option 2. Cable reference text
- * now renders in the shared world-overlay host (horizon-cull + keyhole fade,
- * no per-label tile depth test), superseding the 2026-08-02 Option-1 native
- * `LabelGraphics` exception. The native path evaluated 2 `CallbackProperty`
- * channels per reference entity per frame (5,258 across the 2,629-reference
- * dataset) and re-batched a 160-label `LabelCollection` on every sweep — the
- * layer alone cost ~9.5 ms/frame during camera motion. The depth cue this
- * trades away (photoreal tiles occluding label TEXT at low, city-level
- * cameras) matches the sibling dams/datacenters sources, which shipped
- * host-composited under the same ruling; the anchor points/stems remain
- * Cesium-native and depth-tested. See
- * the world-overlay consolidation design notes ("Depth-testing
- * decision") for both dated decisions.
+ * Landing pins added to their set per rendered frame. A pin without a
+ * height is a ground-clamped billboard, and Cesium reads the terrain height
+ * synchronously as it creates one, so adding every pin at once is one long
+ * task. The bundled ~1,900 pins take about 40 frames.
  */
 
-export const CABLE_LABEL_DEPTH_DECISION = Object.freeze({
-  option: 2,
-  decidedAt: '2026-08-18',
-  supersedes: '2026-08-02',
-  depthTested: false,
-});
+export const CABLE_LANDING_REVEALS_PER_FRAME = 48;
 
 /**
  * `MAP_STACKS` ids that render imagery on the SHOWN Cesium globe (the ion
@@ -81,23 +74,30 @@ export const CABLE_GLOBE_STACK_IDS = Object.freeze(
   new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']),
 );
 
-/** EntityCluster's private marker collections and their required types. */
+/** Landing-point pins: CSS pixels square, anchored at the bottom tip. */
 
-export const MARKER_COLLECTION_EXPECTATIONS = Object.freeze([
-  Object.freeze({
-    key: '_billboardCollection',
-    type: Cesium.BillboardCollection,
-  }),
-  Object.freeze({
-    key: '_pointCollection',
-    type: Cesium.PointPrimitiveCollection,
-  }),
-]);
+export const CABLE_PIN_SIZE_PX = 6;
 
 /**
- * Monotonic clock for the sweep gate's motion probe. A hoisted declaration:
- * the module's `export default createTeleGeographySubmarineCableLayer()`
- * runs before this point in source order.
+ * Pin sizes a GeoJSON feature may ask for (`marker-size`), the simplestyle
+ * names the map pins have always honoured.
+ */
+
+export const CABLE_PIN_SIZES = Object.freeze({
+  small: 24,
+  medium: 48,
+  large: 64,
+});
+
+/**
+ * Lines are placed along rhumb lines, as GeoJSON lines always were, at
+ * points no farther apart than this (metres); the renderer joins them.
+ */
+
+export const CABLE_LINE_GRANULARITY_M = 9999;
+
+/**
+ * Monotonic clock for the sweep gate's motion probe.
  * @returns {number}
  */
 
