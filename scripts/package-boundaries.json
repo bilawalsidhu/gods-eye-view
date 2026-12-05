@@ -5238,6 +5238,7 @@
       "src/hudPlaceLookup.js",
       "src/hudReadouts.js",
       "src/hudSummaryResponse.js",
+      "src/hudTelemetry.js",
       "src/i18n/index.js",
       "src/i18n/locale.js",
       "src/i18n/locales/ar.json",

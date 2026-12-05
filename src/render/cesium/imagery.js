@@ -734,6 +734,7 @@ export function createCesiumImagery(
           clock: options.clock === 'own' ? 'own' : 'scene',
           own: null,
           at: null,
+          shownIndex: null,
           announced: null,
           layers: new Map(),
           videos: source.kind === 'video' ? createTileVideos() : null,
@@ -784,6 +785,8 @@ export function createCesiumImagery(
             signals: entry.signals,
             urgency: () =>
               timed.at?.nearest === frame.slot ? 'shown' : 'prefetch',
+            started: record.ctx.started,
+            settled: record.ctx.settled,
           })
         : timed.video
           ? videoProvider(record.spec, frame, timed.videos)
@@ -880,6 +883,37 @@ export function createCesiumImagery(
         : timed.decoded
           ? decodedHeld(timed.decoded, at, timed.prefetch, ms)
           : heldFrames(timed.frames, at, timed.prefetch);
+      // Decoded timed layers keep the last drawn slot visible while a new
+      // target slot loads invisibly at alpha 0, avoiding blank flashes during
+      // scrubs and cold jumps. A gap (`!at`) clears the retained slot.
+      let retained = null;
+      if (timed.decoded) {
+        if (!at) {
+          timed.shownIndex = null;
+        } else {
+          const targetSlot = at.nearest;
+          const targetEntry = timed.layers.get(targetSlot);
+          const keptEntry =
+            timed.shownIndex !== null
+              ? timed.layers.get(timed.shownIndex)
+              : null;
+          if (!keptEntry || keptEntry.layer.isDestroyed())
+            timed.shownIndex = null;
+          if (
+            timed.shownIndex !== null &&
+            timed.shownIndex !== targetSlot &&
+            targetEntry &&
+            !targetEntry.layer.isDestroyed() &&
+            frameDrawn(targetEntry)
+          ) {
+            timed.shownIndex = targetSlot;
+          }
+          if (timed.shownIndex !== null && timed.shownIndex !== targetSlot) {
+            retained = timed.shownIndex;
+            if (!held.includes(retained)) held.push(retained);
+          }
+        }
+      }
       for (const [index, entry] of timed.layers)
         if (!held.includes(index) || entry.layer.isDestroyed()) {
           dropFrameLayer(entry);
@@ -888,7 +922,10 @@ export function createCesiumImagery(
       // Frames can drape even while their parent's provider is loading.
       const next = hostFor(record);
       const host = usable(next) ? next : null;
-      const weights = new Map(at?.shown.map((s) => [s.index, s.weight]));
+      const weights =
+        timed.decoded && retained !== null
+          ? new Map([[retained, 1]])
+          : new Map(at?.shown.map((s) => [s.index, s.weight]));
       let place = host ? firstFrameIndex(record, host) : -1;
       for (const index of held.sort((a, b) => a - b)) {
         let entry = timed.layers.get(index);
@@ -901,7 +938,8 @@ export function createCesiumImagery(
         }
         const layer = entry.layer;
         const weight = weights.get(index);
-        // Prefetched frames load unseen: shown, at alpha 0.
+        // Prefetched frames (and an incoming decoded frame staged behind a
+        // retained slot) load unseen: shown, at alpha 0.
         layer.show = record.show;
         layer.alpha = weight === undefined ? 0 : record.alpha * weight;
         layer.splitDirection = Cesium.SplitDirection[SPLITS[record.split]];
@@ -953,6 +991,17 @@ export function createCesiumImagery(
       if (time === timed.announced) continue;
       if (!timed.at.shown.every((s) => frameDrawn(timed.layers.get(s.index))))
         continue;
+      if (timed.decoded) {
+        const wasRetaining =
+          timed.shownIndex !== null && timed.shownIndex !== time;
+        timed.shownIndex = time;
+        // The candidate just finished at alpha 0 behind the retained frame:
+        // request the frame that swaps it to visible alpha before announcing.
+        if (wasRetaining) {
+          requestRender('imagery');
+          continue;
+        }
+      }
       timed.announced = time;
       record.listeners.frameReady.fire(time);
     }
