@@ -35,8 +35,9 @@ export function offersImageryHere(card, module, row) {
 
 /**
  * Recent imagery of a card's site, as the person's own action: the site's
- * box chosen in the layer and the layer turned on (origin `user`, as its
- * switch does). Its readout then shows in Inspect.
+ * box chosen in the layer, the layer turned on (origin `user`, as its
+ * switch does) and the camera flown over the site. The layer's readout
+ * then shows in Inspect.
  * @param {object} card An entity card with an `outline`.
  * @param {object} dataManager The layer manager.
  * @returns {Promise<boolean>} Whether the layer took the box; a refusal
@@ -55,5 +56,6 @@ export async function showImageryHere(card, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
+  if (accepted) layer.flyToBox?.();
   return accepted;
 }

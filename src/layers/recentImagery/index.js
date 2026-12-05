@@ -28,6 +28,7 @@ import {
   candidateAtPoint,
   dayTime,
   dequantizeBox,
+  boxViewHeightM,
   fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
@@ -1330,6 +1331,33 @@ export function createRecentImageryLayer({
       });
       port.flyTo(
         fromDegrees(target.lon, fitCentreLat(target.lat, height, fovy), height),
+        {
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+          durationS: ZOOM_FIT_SECONDS,
+        },
+      );
+      return height;
+    },
+
+    /**
+     * Fly top-down over the chosen box, high enough to see all of it (as
+     * ZOOM IN does for a refused one).
+     * @returns {number | null} The camera height in metres; null without a
+     *   box or a camera.
+     */
+    flyToBox() {
+      const port = findCamera(_viewer);
+      const centre = _box && boxCentre(_box);
+      if (!centre || !port) return null;
+      const canvas = canvasOf(_viewer);
+      const fovy = port.pose().fovy;
+      const height = boxViewHeightM(_box, {
+        width: canvas?.clientWidth,
+        height: canvas?.clientHeight,
+        fovy,
+      });
+      port.flyTo(
+        fromDegrees(centre.lon, fitCentreLat(centre.lat, height, fovy), height),
         {
           orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
           durationS: ZOOM_FIT_SECONDS,

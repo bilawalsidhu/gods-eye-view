@@ -339,6 +339,39 @@ export function fitViewHeightM({ width, height, fovy } = {}) {
   return Math.min(FIT_HEIGHT_KM.max, Math.max(FIT_HEIGHT_KM.min, km)) * 1000;
 }
 
+/** A box's view leaves this much room round it. */
+const BOX_VIEW_MARGIN = 1.2;
+/** No lower than this over a small site. */
+const BOX_VIEW_MIN_KM = 1;
+
+/**
+ * The camera height, in metres, at which a top-down view shows all of `box`
+ * with a little room round it: the box's ground width and height against
+ * the view's half-angles (as `fitViewHeightM`), at least 1 km.
+ * @param {object} box Degrees box (west > east across the dateline).
+ * @param {{ width?: number, height?: number, fovy?: number }} view Canvas size in px, vertical FOV in radians.
+ * @returns {number | null} Null without a valid box.
+ */
+export function boxViewHeightM(box, { width, height, fovy } = {}) {
+  const normalized = normalizeBox(box);
+  if (!normalized) return null;
+  const aspect = Number(width) / Number(height);
+  const valid =
+    Number.isFinite(aspect) && aspect > 0 && fovy > 0 && fovy < Math.PI;
+  const halfTall = valid ? Math.tan(fovy / 2) : Math.tan(Math.PI / 6);
+  const halfWide = valid ? halfTall * aspect : halfTall;
+  const lat = ((normalized.south + normalized.north) / 2) * (Math.PI / 180);
+  const wideKm =
+    lonSpanDeg(normalized.west, normalized.east) *
+    KM_PER_DEG_LAT *
+    Math.cos(lat);
+  const tallKm = (normalized.north - normalized.south) * KM_PER_DEG_LAT;
+  const km =
+    Math.max(wideKm / (2 * halfWide), tallKm / (2 * halfTall)) *
+    BOX_VIEW_MARGIN;
+  return Math.max(BOX_VIEW_MIN_KM, km) * 1000;
+}
+
 /**
  * The latitude ZOOM IN centres on: the target's, moved towards the equator
  * until the top-down view at `heightM` stays inside ±85.05°, where boxes

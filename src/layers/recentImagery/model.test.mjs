@@ -28,6 +28,7 @@ import {
   tenMetreAllowed,
   viirsCandidates,
   wvsSnapshotUrl,
+  boxViewHeightM,
 } from './model.js';
 import { BOX } from './testDoubles.mjs';
 import { READOUT_WORDS } from './display.js';
@@ -908,4 +909,44 @@ test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
     ),
     'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
   );
+});
+
+test('the height whose top-down view shows a whole box, a little wider than the box', () => {
+  const view = {
+    width: 1000,
+    height: 500,
+    fovy: 2 * Math.atan(Math.tan(Math.PI / 6) / 2),
+  };
+  const halfV = Math.tan(view.fovy / 2);
+  const halfH = halfV * 2;
+  const kmPerDeg = 111.32;
+  for (const box of [
+    { west: 51.3, south: 25.1, east: 51.7, north: 25.5 },
+    { west: -97.8, south: 30.2, east: -97.79, north: 30.4 },
+    { west: 10, south: 59, east: 12, north: 59.2 },
+  ]) {
+    const km = boxViewHeightM(box, view) / 1000;
+    const lat = ((box.south + box.north) / 2) * (Math.PI / 180);
+    const wideKm = (box.east - box.west) * kmPerDeg * Math.cos(lat);
+    const tallKm = (box.north - box.south) * kmPerDeg;
+    // Both sides fit, and the tighter one fills most of the view.
+    assert.ok(km * halfH * 2 >= wideKm, `${JSON.stringify(box)} wide`);
+    assert.ok(km * halfV * 2 >= tallKm, `${JSON.stringify(box)} tall`);
+    const fill = Math.max(wideKm / (km * halfH * 2), tallKm / (km * halfV * 2));
+    assert.ok(
+      fill > 0.7 && fill < 0.95,
+      `${JSON.stringify(box)} fills ${fill}`,
+    );
+  }
+  // Across the dateline as its mirror on the other side.
+  const across = boxViewHeightM(
+    { west: 179.8, south: -17, east: -179.9, north: -16.8 },
+    view,
+  );
+  const mirror = boxViewHeightM(
+    { west: -0.2, south: -17, east: 0.1, north: -16.8 },
+    view,
+  );
+  assert.ok(Math.abs(across - mirror) < 1e-6);
+  assert.equal(boxViewHeightM(null, view), null);
 });

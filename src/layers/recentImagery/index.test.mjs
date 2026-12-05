@@ -5,7 +5,12 @@ import { until } from '../../testSupport/kartaViewFakes.mjs';
 import { searchHls } from './catalog.js';
 import { createRecentImagerySource } from './source.js';
 import { createThumbnailLoader } from './thumbnails.js';
-import { boxKey, gibsTemplate, nonCrossingBoxes } from './model.js';
+import {
+  boxKey,
+  boxViewHeightM,
+  gibsTemplate,
+  nonCrossingBoxes,
+} from './model.js';
 import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
 import { acquireImageryComparison } from '../../maps/imageryComparison.js';
 import { MapSourceController } from '../../maps/controller.js';
@@ -1317,6 +1322,39 @@ test('leaving Contacts or a cancelled switch-off brings the box and pins back wh
       message,
     );
   }
+});
+
+test('flyToBox flies top-down to the chosen box, high enough to see all of it', () => {
+  const f = fixture();
+  const flights = [];
+  const landing = () =>
+    Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights[0].destination);
+  const deg = (rad) => (rad * 180) / Math.PI;
+  const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 2);
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  assert.equal(f.layer.flyToBox(), null, 'no box, no flight');
+  assert.equal(flights.length, 0);
+  const box = { west: 51.3, south: 25.1, east: 51.7, north: 25.5 };
+  assert.equal(f.layer.setBox(box), true);
+  const height = f.layer.flyToBox();
+  assert.ok(
+    Math.abs(height - boxViewHeightM(box, { width: 1000, height: 500, fovy })) <
+      1e-6,
+  );
+  assert.equal(flights.length, 1);
+  assert.ok(Math.abs(deg(landing().longitude) - 51.5) < 1e-9);
+  assert.ok(Math.abs(deg(landing().latitude) - 25.3) < 1e-9);
+  assert.ok(Math.abs(landing().height - height) < 1e-6);
+  assert.deepEqual(flights[0].orientation, {
+    heading: 0,
+    pitch: -Math.PI / 2,
+    roll: 0,
+  });
 });
 
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {

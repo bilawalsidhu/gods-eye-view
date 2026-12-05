@@ -684,7 +684,11 @@ test('a fire card opens Recent Imagery over its perimeter, dated', async (t) => 
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
-  const viewer = { camera: {}, scene: { requestRender() {} } };
+  const flights = [];
+  const viewer = {
+    camera: { flyTo: (options) => flights.push(options) },
+    scene: { requestRender() {} },
+  };
   bindFakeCesiumCamera(viewer, { globe: fakeGlobePort() });
   imagery.init(viewer);
   t.after(() => {
@@ -729,6 +733,7 @@ test('a fire card opens Recent Imagery over its perimeter, dated', async (t) => 
   assert.ok(Math.abs(box.west - -97.7515) < 1e-9, `west ${box.west}`);
   assert.ok(Math.abs(box.north - 30.2815) < 1e-9, `north ${box.north}`);
   assert.equal(catalog.searches.length, 1);
+  assert.equal(flights.length, 1, 'the camera flies over the fire');
 });
 
 test('a fire card offers no imagery where Recent Imagery is not in the build', async (t) => {

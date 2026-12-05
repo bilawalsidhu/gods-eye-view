@@ -1,5 +1,5 @@
-// "Recent imagery here" on a site's card: the site's box in Recent Imagery
-// and the layer turned on as the person's action.
+// "Recent imagery here" on a site's card: the site's box in Recent Imagery,
+// the layer turned on as the person's action, and the camera over the site.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +30,11 @@ function imagery(t, { on = false } = {}) {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
-  const viewer = { camera: {}, scene: { requestRender() {} } };
+  const flights = [];
+  const viewer = {
+    camera: { flyTo: (options) => flights.push(options) },
+    scene: { requestRender() {} },
+  };
   bindFakeCesiumCamera(viewer, { globe: fakeGlobePort() });
   layer.init(viewer);
   let enabled = on;
@@ -46,10 +50,10 @@ function imagery(t, { on = false } = {}) {
     },
   };
   t.after(() => layer.destroy());
-  return { layer, catalog, dataManager, turnedOn };
+  return { layer, catalog, dataManager, turnedOn, flights };
 }
 
-test('the site box is chosen and the layer turned on by the person', async (t) => {
+test('the site box is chosen, the layer turned on by the person and the camera flown over it', async (t) => {
   const f = imagery(t);
   assert.equal(await showImageryHere(fireCard, f.dataManager), true);
   assert.deepEqual(f.turnedOn, [['recent-imagery', true, 'user']]);
@@ -58,6 +62,7 @@ test('the site box is chosen and the layer turned on by the person', async (t) =
   assert.ok(Math.abs(box.north - 30.415) < 1e-9, `north ${box.north}`);
   // Chosen before the enable: one search, of the site's box.
   assert.equal(f.catalog.searches.length, 1);
+  assert.equal(f.flights.length, 1, 'the camera flies over the site');
 });
 
 test('with the layer already on, the site box replaces the last', async (t) => {
@@ -73,6 +78,7 @@ test('a site the layer refuses still turns it on, where the refusal shows', asyn
   const polar = { ...fireCard, outline: { ...SITE, south: 86, north: 86.1 } };
   assert.equal(await showImageryHere(polar, f.dataManager), false);
   assert.match(f.layer.getSnapshot().boxError, /^Imagery stops at/);
+  assert.equal(f.flights.length, 0, 'no flight to a refused box');
   assert.deepEqual(f.turnedOn, [['recent-imagery', true, 'user']]);
 });
 
