@@ -47,7 +47,12 @@ export function createFirmsState({ services, config }) {
     _contextIds: new Set(),
     _clickSubscription: null,
     _moveEndRemover: null,
+    _spotlightUnsub: null,
     _selectedFire: null,
+    // A fire kept drawn past the filter (picked from Context's outside list).
+    _revealedKey: null,
+    // Fires drawn past the filter and the band's cap.
+    _heldFires: [],
     /**
      * What an application draws in place of the markers (`setMarkerStandIn`):
      * while set, the glows, heatmap and ambient cards are hidden and clicks

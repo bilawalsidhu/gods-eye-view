@@ -275,12 +275,29 @@ function boundedIntegerOption(key, token, defaultValue, { min, max }) {
 }
 
 /**
- * Recent Imagery day: runtime key `S30:2026-09-18`, URL form `S20260918`.
+ * Recent Imagery day: runtime key `S30:2026-09-18`, URL form `S20260918`; Sentinel-2 10 m uses `E`.
  * The calendar is checked both ways, and "today" is never consulted, so a
  * link decodes the same whenever it is opened.
  */
-const IMAGERY_LETTERS = Object.freeze({ S30: 'S', L30: 'L', VIIRS: 'V' });
-const IMAGERY_PRODUCTS = Object.freeze({ S: 'S30', L: 'L30', V: 'VIIRS' });
+const IMAGERY_LETTERS = Object.freeze({
+  S30: 'S',
+  L30: 'L',
+  VIIRS: 'V',
+  S2: 'E',
+});
+const IMAGERY_PRODUCTS = Object.fromEntries(
+  Object.entries(IMAGERY_LETTERS).map(([name, letter]) => [letter, name]),
+);
+const IMAGERY_KEY = new RegExp(
+  '^(' +
+    Object.keys(IMAGERY_LETTERS).join('|') +
+    '):(\\d{4})-(\\d{2})-(\\d{2})$',
+);
+const IMAGERY_PIN = new RegExp(
+  '^([' +
+    Object.keys(IMAGERY_PRODUCTS).join('') +
+    '])(\\d{4})(\\d{2})(\\d{2})$',
+);
 
 function imageryKey(product, year, month, day) {
   const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
@@ -298,7 +315,7 @@ function imageryPinOption(key, token) {
     token,
     defaultValue: null,
     normalize: (value) => {
-      const match = /^(S30|L30|VIIRS):(\d{4})-(\d{2})-(\d{2})$/.exec(
+      const match = IMAGERY_KEY.exec(
         typeof value === 'string' ? value.trim() : '',
       );
       return match ? imageryKey(match[1], match[2], match[3], match[4]) : null;
@@ -308,9 +325,7 @@ function imageryPinOption(key, token) {
       return `${IMAGERY_LETTERS[product]}${day.replaceAll('-', '')}`;
     },
     decode: (value) => {
-      const match = /^([SLV])(\d{4})(\d{2})(\d{2})$/.exec(
-        typeof value === 'string' ? value : '',
-      );
+      const match = IMAGERY_PIN.exec(typeof value === 'string' ? value : '');
       return match
         ? imageryKey(IMAGERY_PRODUCTS[match[1]], match[2], match[3], match[4])
         : null;
@@ -382,8 +397,23 @@ const OPTION_GROUPS = Object.freeze({
       high: 'h',
     }),
   ]),
+  // Transit category toggles (layers/transit/categories.js), all shown by
+  // default. The keys mirror TRANSIT_CATEGORIES (pinned by the transit
+  // category tests); spelled out here because this file runs in isolation in
+  // the token-ledger tests.
+  transit: Object.freeze([
+    booleanOption('bus', 'b', true),
+    booleanOption('tram', 't', true),
+    booleanOption('metro', 'm', true),
+    booleanOption('rail', 'r', true),
+    booleanOption('ferry', 'f', true),
+    booleanOption('cable', 'c', true),
+    booleanOption('other', 'o', true),
+  ]),
+  // Rail category toggles (RAIL_CATEGORIES). `t` was the urban rail
+  // category, now drawn by Transit: a link that carries it still opens, with
+  // the token ignored, so `t` is never given to another rail option.
   rail: Object.freeze([
-    booleanOption('transit', 't', true),
     booleanOption('local', 'l', true),
     booleanOption('regional', 'r', true),
     booleanOption('national', 'n', true),
@@ -533,7 +563,38 @@ const OPTION_GROUPS = Object.freeze({
     shareOnlyOption(
       boundedIntegerOption('split', 'p', 50, { min: 0, max: 100 }),
     ),
+    // Older links enable the 250 m tier with this flag.
     booleanOption('viirs', 'v', false),
+    // A picked DETAIL tier or the exact sources a voice request chose.
+    shareOnlyOption(
+      enumOption(
+        'detail',
+        'd',
+        'auto',
+        [
+          'auto',
+          '10m',
+          '30m',
+          '250m',
+          'hls',
+          'viirs',
+          's2+viirs',
+          'hls+viirs',
+          'none',
+        ],
+        {
+          auto: 'a',
+          '10m': '10',
+          '30m': '30',
+          '250m': '250',
+          hls: 'h',
+          viirs: 'v',
+          's2+viirs': 'ev',
+          'hls+viirs': 'hv',
+          none: 'n',
+        },
+      ),
+    ),
   ]),
   'street-level': Object.freeze([
     // Preserve the published Mapillary token; custom switches use stable IDs.
@@ -837,7 +898,12 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
     disposition: 'enabled+options',
     optionOwner: 'traffic',
   }),
-  Object.freeze({ id: 'transit', token: 'j', disposition: 'enabled-only' }),
+  Object.freeze({
+    id: 'transit',
+    token: 'j',
+    disposition: 'enabled+options',
+    optionOwner: 'transit',
+  }),
   Object.freeze({
     id: 'weather-cyclones',
     token: 'y',

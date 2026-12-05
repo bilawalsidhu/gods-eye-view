@@ -128,9 +128,10 @@ async function withUpstream(answer, run) {
 
 const ok = (body = SEQUENCE) => new Response(body, { status: 200 });
 
-test('the plugin mounts the status and tile routes for dev and preview servers', () => {
+test('the plugin mounts the status, overview and tile routes for dev and preview servers', () => {
   for (const mode of ['configureServer', 'configurePreviewServer'])
     assert.deepEqual([...install(mode).routes.keys()].sort(), [
+      '/api/mapillary/overview',
       '/api/mapillary/status',
       '/api/mapillary/tiles',
     ]);

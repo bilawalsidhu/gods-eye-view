@@ -13,8 +13,7 @@ import {
 } from '../../data/transitMovement.js';
 import {
   MAX_TRAINS_TOTAL,
-  isLiveRailPositionSource,
-  playbackModeFor,
+  isDrawnRailPositionSource,
   railTrainKey,
 } from './policy.js';
 import {
@@ -23,6 +22,7 @@ import {
   FEED_STALE_AFTER_MS,
   MISSED_POLLS_TO_DROP,
   isStaleVehicleFix,
+  isTimetablePosition,
 } from '../../data/transitPolicy.js';
 import { bindTrainPath, followFix, rebindTrainPath } from './pathBinding.js';
 import { scheduleRetryDelayMs } from './schedules.js';
@@ -34,8 +34,9 @@ import { createDuplicateFilter } from './dedupe.js';
  * report time, a feed is judged by when its operator last answered, and both
  * a quiet train and a quiet feed end in removal rather than a frozen marker.
  *
- * Only live positions are drawn (isLiveRailPositionSource). A feed whose
- * positions fail is shown as unavailable: its trains are never placed from
+ * Live positions are drawn, and trains a server placed from their timetable
+ * (isDrawnRailPositionSource), those drawn apart. A feed whose positions
+ * fail is shown as unavailable: this layer never places its trains from
  * its timetable, and those already drawn age out as any quiet train does.
  * @param {object} context
  * @returns {object}
@@ -239,10 +240,15 @@ export function createIngestion({ state, services, parts, source }) {
     const heard = recordFix(entry, fix, observation);
     if (!heard.accepted) return heard;
     followPath(entry, record, fix);
-    if (entry.category !== record.category || entry.railMode !== record.mode) {
+    const timetable = isTimetablePosition(record);
+    if (
+      entry.category !== record.category ||
+      entry.railMode !== record.mode ||
+      entry.timetable !== timetable
+    ) {
       entry.category = record.category;
       entry.railMode = record.mode;
-      entry.mode = playbackModeFor(record.mode);
+      entry.timetable = timetable;
       parts.rendering.paint(entry);
     }
     updatePlayback(entry, observation.wallNowMs, observation.monoNowMs);
@@ -260,7 +266,11 @@ export function createIngestion({ state, services, parts, source }) {
       marker: null,
       category: record.category,
       railMode: record.mode,
-      mode: playbackModeFor(record.mode),
+      // Placed from its timetable by the server, not reported (drawn apart).
+      timetable: isTimetablePosition(record),
+      // The movement module's speed ceilings are keyed by Transit mode
+      // names; every train this layer shows is `rail`.
+      mode: 'rail',
       // A route the classifier named is a fact about the train, so its
       // speed ceiling applies; the movement module reads this flag.
       modeInferred: false,
@@ -331,9 +341,22 @@ export function createIngestion({ state, services, parts, source }) {
     for (const entry of state._trains.values())
       if (entry.duplicate !== true) held += 1;
     let capped = 0;
-    for (const record of snapshot.trains || []) {
-      // Only a reported position is drawn, never one from a timetable.
-      if (!isLiveRailPositionSource(record?.positionSource)) continue;
+    // Where a train's position comes from: its record's own word, else the
+    // answer's (`positions`), else the feed's (the server's catalog entry
+    // when it has one: a feed polled before the catalog answered keeps its
+    // registry entry). Settled here once, so the look, the card and the
+    // duplicate choice all read the same source.
+    const listed = state._catalog?.find((entry) => entry.id === feed.id);
+    const answerSource =
+      snapshot.positions ?? listed?.positions ?? feed.positions ?? null;
+    for (const raw of snapshot.trains || []) {
+      const record =
+        raw && raw.positionSource == null && answerSource != null
+          ? { ...raw, positionSource: answerSource }
+          : raw;
+      // A reported position is drawn, or one a server placed from the
+      // timetable (drawn apart, rendering.js); this layer never places one.
+      if (!isDrawnRailPositionSource(record?.positionSource)) continue;
       if (isStaleVehicleFix(record, now, fetchedAt)) continue;
       const key = railTrainKey(feed.id, record.id);
       if (
@@ -353,7 +376,7 @@ export function createIngestion({ state, services, parts, source }) {
         context: {
           trip: record.tripId || '',
           route: record.routeId || '',
-          mode: playbackModeFor(record.mode),
+          mode: 'rail',
         },
       };
       let entry = state._trains.get(key);
@@ -465,10 +488,11 @@ export function createIngestion({ state, services, parts, source }) {
           !state._activeFeeds.has(feed.id)
         )
           return;
-        // An answer whose positions are not live (anything but GPS or
-        // station reports) has no live data for this feed: none of its
-        // trains are drawn, and the feed shows unavailable.
-        if (!isLiveRailPositionSource(snapshot?.positions)) {
+        // An answer whose positions this layer does not draw (anything but
+        // GPS, station reports or a server's timetable placement) has no
+        // data for this feed: none of its trains are drawn, and the feed
+        // shows unavailable.
+        if (!isDrawnRailPositionSource(snapshot?.positions)) {
           console.warn(
             `[Data:Rail] ${feed.id} has no live positions on this server`,
           );

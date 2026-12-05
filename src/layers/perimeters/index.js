@@ -11,6 +11,7 @@ import {
   PERIMETER_OVERLAY_SOURCE_ID,
   buildFireLabel,
   buildIncidentCard,
+  titleCase,
 } from './cards.js';
 import {
   PERIMETER_LABEL_RANGE_M,
@@ -675,6 +676,9 @@ export function createFirePerimetersLayer({
       _stale = false;
     },
 
+    /** Its analyst records are every incident the feed holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     /** Snapshot incident facts at each fire's card anchor for Context, Nearby and search. */
     getAnalystRecords(maxCount = 2000) {
       if (!_draw || !_enabled) return [];
@@ -686,6 +690,8 @@ export function createFirePerimetersLayer({
         // A time after the moment shown is unknown in this snapshot.
         for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
           if (key in facts) facts[key] = knownAt(facts[key], _at);
+        // As the card names it: WFIGS sends it in capitals.
+        if (facts.complexName) facts.complexName = titleCase(facts.complexName);
         result.push({
           id,
           ...facts,
@@ -733,6 +739,21 @@ export function createFirePerimetersLayer({
       };
     },
 
+    /** Select an incident from Context, as a click on it does (no flight: the caller frames it). */
+    pickById(id) {
+      const key = String(id ?? '');
+      if (!_enabled || !_fireById.has(key)) return false;
+      selectFire(key);
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id);
+    },
+    clearSelection(id) {
+      if (!layer.isSelected(id)) return;
+      resetSelection();
+      publishSelectedCard();
+    },
     getStats() {
       return {
         count: _fireById.size,

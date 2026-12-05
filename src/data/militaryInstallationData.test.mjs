@@ -150,3 +150,43 @@ test('an inverted or dateline-spanning bounds box is dropped rather than midpoin
   assert.deepEqual(result.records, []);
   assert.equal(result.droppedCount, 3);
 });
+
+test('a site keeps its English name for data, its original name and its names in the shipped languages', () => {
+  const { records } = normalizeMilitaryInstallations({ elements: [
+    { type: 'way', id: 1, center: { lat: 33, lon: 44 }, tags: {
+      military: 'airfield',
+      name: 'قاعدة بلد الجوية',
+      'name:en': ' Balad Air Base ',
+      'name:ru': 'Авиабаза Балад',
+      'name:zh-Hans': '巴拉德空军基地',
+      'name:zh': '巴拉德',
+      // Dropped: an unshipped language, keys that are not a language, a blank name.
+      'name:ko': '발라드 공군 기지',
+      'name:etymology:wikidata': 'Q1',
+      old_name: 'Al Bakr',
+      'name:de': '   ',
+    } },
+  ] });
+  const [record] = records;
+  assert.equal(record.name, 'Balad Air Base', 'data keeps English for the server, tools and voice');
+  assert.equal(record.originalName, 'قاعدة بلد الجوية');
+  assert.deepEqual(record.localNames, {
+    en: 'Balad Air Base',
+    ru: 'Авиабаза Балад',
+    'zh-Hans': '巴拉德空军基地',
+    zh: '巴拉德',
+  });
+});
+
+test('without an English name the original name is the data name; unnamed sites keep their class', () => {
+  const { records } = normalizeMilitaryInstallations({ elements: [
+    { type: 'node', id: 1, lat: 35, lon: 51, tags: { military: 'base', name: 'پادگان', 'name:fa': 'پادگان' } },
+    { type: 'node', id: 2, lat: 35.1, lon: 51.1, tags: { military: 'range', 'name:ru': 'Полигон' } },
+    { type: 'node', id: 3, lat: 35.2, lon: 51.2, tags: { military: 'airfield' } },
+  ] });
+  assert.deepEqual(records.map((record) => [record.name, record.originalName, record.localNames]), [
+    ['پادگان', 'پادگان', {}],
+    ['Firing range', null, { ru: 'Полигон' }],
+    ['Military airfield', null, {}],
+  ]);
+});

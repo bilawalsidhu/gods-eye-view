@@ -41,6 +41,7 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     tracking: parts.tracking,
     selection: parts.selection,
     cards: parts.cards,
+    photos: parts.photos,
     followsClock: () => followsClock(vesselState),
   });
 
@@ -51,7 +52,11 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     readArea: vesselViewArea,
     getRowLimit: parts.rendering.renderRowLimit,
     readCount: () => vesselState.state.records.all.length,
-    applyRows: parts.snapshots.reconcileVessels,
+    applyRows: (...args) => {
+      parts.snapshots.reconcileVessels(...args);
+      // The water level under the vessels now in view, if not yet known.
+      parts.tracking.warmWaterSurface();
+    },
     classifySnapshot: parts.queries.classifyAisFeedSnapshot,
     isDefinitiveTransportFailure: parts.lifecycle.isDefinitiveTransportFailure,
     isGraceEligibleTransport: parts.lifecycle.isGraceEligibleTransport,
@@ -70,8 +75,8 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     id: 'ais-live-vessels',
     clock: worldClock,
     source: () => vesselState._source,
-    load: (atMs, { signal, replace }) =>
-      parts.ingestion.loadAt(atMs, { signal, replace }),
+    load: (atMs, { signal, replace, applying }) =>
+      parts.ingestion.loadAt(atMs, { signal, replace, applying }),
     clear: () => {
       const { state } = vesselState;
       if (state.viewer)

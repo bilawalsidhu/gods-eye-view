@@ -165,6 +165,13 @@ export function aggregateTransitFeedHealth(statuses, nowMs) {
   };
 }
 
+/**
+ * How far a follow camera starts from a train or transit vehicle, metres:
+ * south of and above it (east-north-up), as a vessel's (createVehicleFollow,
+ * src/data/followed.js), closer since it is smaller.
+ */
+export const VEHICLE_FOLLOW_RANGE_M = 1500;
+
 /** Host options of the selected vehicle's card source. */
 export const SELECTED_VEHICLE_OVERLAY_SOURCE_OPTIONS = Object.freeze({
   cohortLimit: 1,
@@ -218,8 +225,29 @@ export function motionText(entry, nowMs, t) {
   return t('Moving');
 }
 
-/** How old the newest report is, and how far behind real time the display runs. */
+/**
+ * Opacity a vehicle placed from its timetable is drawn at, a reported one
+ * being opaque: dimmed, so it never passes for a reported position.
+ */
+export const TIMETABLE_POSITION_ALPHA = 0.6;
+
+/**
+ * Whether a record was placed from its timetable by the server
+ * (`positionSource: 'schedule'`) rather than reported by the vehicle.
+ * @param {{positionSource?: unknown}|null|undefined} record
+ * @returns {boolean}
+ */
+export function isTimetablePosition(record) {
+  return record?.positionSource === 'schedule';
+}
+
+/**
+ * How old the newest report is, and how far behind real time the display
+ * runs. A vehicle placed from its timetable reports nothing: its card says
+ * so in the same place.
+ */
 export function reportAgeText(record, entry, nowMs, fetchedAtMs, t) {
+  if (isTimetablePosition(record)) return t('Timetable position');
   const ageS = Math.round(
     (Number.isFinite(entry?.sample?.latestReportAgeMs)
       ? entry.sample.latestReportAgeMs

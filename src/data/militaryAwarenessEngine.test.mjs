@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { inLocale } from '../testSupport/inLocale.mjs';
+import { baladSite } from '../testSupport/baladInstallation.mjs';
 import assert from 'node:assert/strict';
 import { setLocale, translateKnown } from '../i18n/index.js';
 import { classifyAircraft } from './aircraftClass.js';
@@ -297,4 +299,10 @@ test('a plural class word matches its class', () => {
   }
   assert.equal(aircraftClassMatches({ aircraftClass: 'airliner' }, 'widebodies'), false);
   assert.equal(aircraftClassMatches({ aircraftClass: 'light' }, 'gliders'), false);
+});
+
+test('the Contacts line names a mapped site in the UI language', () => {
+  inLocale('ru', () =>
+    assert.equal(formatAwarenessLabel(baladSite()), 'Авиабаза Балад'),
+  );
 });

@@ -152,6 +152,7 @@ export function createLifecycle({ state, services, parts }) {
       // Unconditional: whatever watching started, none of it outlives this.
       parts.rendering.unwatchCamera();
       parts.rendering.stopFrames();
+      parts.viewport.cancelCatalog();
       parts.ingestion.abortAllInFlight();
       state._activeFeeds.clear();
       state._feedStatus.clear();

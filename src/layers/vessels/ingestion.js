@@ -106,21 +106,26 @@ export function createIngestion({
    * whether it was applied: `{ reachMs }`, the newest fix its records carry,
    * when they carry fixes; else true, or false when it was not.
    * @param {number} atMs
-   * @param {{signal?: AbortSignal|null, replace?: boolean}} [options]
+   * @param {{signal?: AbortSignal|null, replace?: boolean,
+   *   applying?: () => void}} [options] `applying` is called just before
+   *   the snapshot's rows replace the drawn ones (snapshotTimeline).
    * @returns {Promise<boolean|{reachMs: number}>}
    */
-  async function loadAt(atMs, { signal = null, replace = false } = {}) {
+  async function loadAt(
+    atMs,
+    { signal = null, replace = false, applying = null } = {},
+  ) {
     // Whatever polls or loads for another time no longer applies: the
     // timeline asks for one time at a time.
     pendingMoveRefresh = false;
     pendingMoveViewer = null;
     if (feed.loading) dropLoad();
-    return loadPositions(readViewer(), { atMs, replace, signal });
+    return loadPositions(readViewer(), { atMs, replace, signal, applying });
   }
 
   async function loadPositions(
     viewer,
-    { atMs, replace = false, signal, request = null } = {},
+    { atMs, replace = false, signal, request = null, applying = null } = {},
   ) {
     const timed = atMs !== undefined;
     if (!viewer || feed.loading) return false;
@@ -176,6 +181,7 @@ export function createIngestion({
       if (!timed && followsClock()) return false;
       const takesOver = !timed && request?.handover === true;
       setSourceLabel(snapshot.source);
+      if (timed) applying?.();
       // Map observations into the existing display store; source fields stop here.
       const applied = applyAisFeedSnapshot(viewer, {
         rows: snapshot.records.map(vesselDisplayRow),

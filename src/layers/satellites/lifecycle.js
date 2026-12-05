@@ -5,6 +5,10 @@ import {
   SATELLITE_COVERAGE_MS,
 } from './policy.js';
 import { worldClock } from '../../time/worldClock.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 
 export function createLifecycle({
   state: layerState,
@@ -130,6 +134,14 @@ export function createLifecycle({
       if (!layerState._preRenderListener && viewer) {
         layerState._preRenderListener = onEachFrame(frameOf(viewer));
       }
+      if (!layerState._spotlightUnsub) {
+        layerState._spotlightUnsub = subscribeSpotlight(() => {
+          layerState._lastFocusUpdate = 0;
+          parts.rendering._syncSpotlight?.();
+          services.render?.governorRequestRender?.('satellites-spotlight');
+        });
+      }
+      parts.rendering._syncSpotlight?.();
       parts.tracking._applyPendingTrackingRestore();
       layerState.coverageChanged();
     },
@@ -159,6 +171,11 @@ export function createLifecycle({
         layerState._preRenderListener();
         layerState._preRenderListener = null;
       }
+      if (layerState._spotlightUnsub) {
+        layerState._spotlightUnsub();
+        layerState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('satellites');
       layerState.coverageChanged();
     },
 
@@ -182,6 +199,11 @@ export function createLifecycle({
         layerState._preRenderListener();
         layerState._preRenderListener = null;
       }
+      if (layerState._spotlightUnsub) {
+        layerState._spotlightUnsub();
+        layerState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('satellites');
       layerState._overlayHost.clearSource(ISS_OVERLAY_SOURCE_ID);
       layerState._overlayHost.setVisible(ISS_OVERLAY_SOURCE_ID, false);
       for (const model of parts.stationModels ?? [])

@@ -18,19 +18,44 @@ export const onTileMap = (lat) =>
 /**
  * How close the card's close-up map looks, by the kind of item (the card's
  * `kind`): an airport, a fire, a vessel, a quake or a base shows its
- * surroundings; a place or a spot, its streets; a camera, the block it
- * watches. Anything else uses `default`.
+ * surroundings; a place or a spot, its city and region with their names; a
+ * camera, the block it watches. Anything else uses `default`.
  */
 export const CLOSE_UP_ZOOM = Object.freeze({
   airport: 12,
   fire: 12,
-  'fire perimeter': 11,
+  'fire perimeter': 8,
   // Moving craft show the country round them, so the map has names to read.
   aircraft: 5,
   vessel: 5,
-  earthquake: 11,
+  // A quake reads against the towns and region round it.
+  earthquake: 8,
   installation: 12,
-  place: 14,
+  // An airspace zone spans kilometres, often over water: the town round it.
+  airspace: 10,
+  // A launch site sits on a coast or plain: the town round it.
+  'launch site': 10,
+  // A storm spans hundreds of kilometres: the coasts and countries round it.
+  storm: 5,
+  // A sampled GNSS area is a hexagon some 45 km across: the region round it.
+  'GNSS area': 6,
+  // A news report is pinned to a city or region: the region's names.
+  'news report': 8,
+  // A wreck lies off a coast: the harbour towns round it.
+  shipwreck: 9,
+  // A mapped report (a strike, a front line) reads by the towns round it.
+  report: 9,
+  // A station, a sighting or a train: the town it is in.
+  'air quality station': 10,
+  sighting: 11,
+  train: 11,
+  // A bus or tram: the district it runs through.
+  vehicle: 12,
+  // A road segment: its streets with their names.
+  'road segment': 13,
+  // A place from search or a spot (a strait, a region, a town) reads by the
+  // city and region names round it, not by streets it may not have.
+  place: 8,
   camera: 16,
   'plate reader': 16,
   default: 14,
@@ -85,6 +110,7 @@ const DEFAULT_CARD_IMAGERY = Object.freeze({
   labels: ESRI_PLACES_TILES,
   labelsCredit: ESRI_IMAGERY_PLACES_CARD_CREDIT,
   labelsCreditFull: ESRI_IMAGERY_PLACES_CREDIT,
+  closeUpLabels: true,
 });
 // Every running application's card imagery, newest last: the newest is drawn.
 const owners = [];
@@ -116,6 +142,8 @@ export function cardImageryLook(next) {
       throw new TypeError('Card imagery needs a credit');
     if (next.labels != null && typeof next.labels !== 'string')
       throw new TypeError('Card imagery labels need a tile address');
+    if (next.closeUpLabels != null && typeof next.closeUpLabels !== 'boolean')
+      throw new TypeError('Card imagery closeUpLabels must be true or false');
     const { credit } = next;
     look = {
       tiles: next.tiles,
@@ -125,10 +153,15 @@ export function cardImageryLook(next) {
       labelsCredit: next.labelsCredit ?? credit,
       labelsCreditFull:
         next.labelsCreditFull ?? next.labelsCredit ?? next.creditFull ?? credit,
+      closeUpLabels: next.closeUpLabels === true,
     };
   }
   return look;
 }
+
+/** The look a hazard close-up draws: its place names only when the map sources allow them there. */
+export const closeUpLook = (look) =>
+  look?.labels && !look.closeUpLabels ? { ...look, labels: null } : look;
 
 /**
  * A 3 by 3 block of tiles round a spot, each placed (in whole pixels, from
@@ -170,6 +203,21 @@ export function tileBlock(lat, lon, zoom, template = ESRI_TILES) {
     }
   return list;
 }
+
+/** Card imagery round a spot: its tiles, its place-name tiles when the look has them. */
+export function imageryBlock(look, lat, lon, zoom) {
+  if (!look || !onTileMap(lat)) return { tiles: [], labels: [] };
+  return {
+    tiles: tileBlock(lat, lon, zoom, look.tiles),
+    labels: look.labels ? tileBlock(lat, lon, zoom, look.labels) : [],
+  };
+}
+
+/** The credit for what imageryBlock draws. */
+export const imageryCredit = (look) =>
+  look?.labels
+    ? { short: look.labelsCredit, full: look.labelsCreditFull }
+    : { short: look?.credit, full: look?.creditFull };
 
 /** The map position captured when an item is pinned. */
 export function pinMap(lat, lon, zoom = 13) {

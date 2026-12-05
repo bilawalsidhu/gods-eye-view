@@ -2,8 +2,8 @@
 
 The project depends on third-party npm packages whose own licenses apply. This
 file records the packages added for the browser-local SDR feature, the
-Street Level viewer, the Data Library's GeoParquet reader and the GNSS Integrity
-layer's hexagon grid; the complete resolved dependency inventory remains in
+Street Level viewer, the Data Library's GeoParquet reader, the GNSS Integrity
+layer's hexagon grid and Recent Imagery's Sentinel-2 reader; the complete resolved dependency inventory remains in
 `package-lock.json`.
 
 ## Web RTL-SDR
@@ -78,3 +78,11 @@ layer's hexagon grid; the complete resolved dependency inventory remains in
 - Source: <https://github.com/uber/h3-js>
 - License: Apache License 2.0
 - License text: <https://www.apache.org/licenses/LICENSE-2.0>
+
+## geotiff
+
+- Package: `geotiff` 2.1.3, bundled in the Recent Imagery COG worker
+- Author: EOX IT Services GmbH and contributors
+- Source: <https://github.com/geotiffjs/geotiff.js>
+- License: MIT
+- Dependencies: lerc 3.0.0 and web-worker 1.5.0 ([Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)), pako 2.1.0 (MIT AND Zlib), zstddec 0.1.0 (MIT AND BSD-3-Clause), quick-lru 6.1.2, parse-headers 2.0.6 and @petamoriken/float16 3.9.3 (MIT), xml-utils 1.10.2 (CC0-1.0).

@@ -1,6 +1,5 @@
 // Pure Rail layer decisions: category toggles from share links, train keys,
-// report aging, the playback mode a train borrows from Transit, and the
-// selected-train card. The copy builder stays free of i18n (tools import
+// report aging and the selected-train card. The copy builder stays free of i18n (tools import
 // policy.js); the browser hands it t(), so a fake t() shows which words go
 // through translation.
 import test from 'node:test';
@@ -13,9 +12,9 @@ import {
   buildRailSelectionCopy,
   createRailSelectedOverlayEntry,
   formatRailRouteLabel,
+  isDrawnRailPositionSource,
   isLiveRailPositionSource,
   normalizeRailCategories,
-  playbackModeFor,
   railTrainKey,
 } from './policy.js';
 import {
@@ -24,7 +23,20 @@ import {
   vehicleFixAgeMs,
   vehicleReportTimeMs,
 } from '../../data/transitPolicy.js';
-import { RAIL_CATEGORIES } from '../../data/railFeeds.js';
+import {
+  RAIL_CATEGORIES,
+  RAIL_POSITION_SOURCES,
+} from '../../data/railFeeds.js';
+import {
+  createDefaultLayerState,
+  decodeLayerStateParams,
+  layerOptionsForRestore,
+  optionSpecs,
+} from '../../data/layerState.js';
+import {
+  SHARE_VIEW_LAYER_OPTION_ABSENT,
+  decodeShareView,
+} from '../../share/viewCodec.js';
 
 const NOW = 1_794_000_000_000;
 const feed = { name: 'MBTA', region: 'Boston, MA' };
@@ -58,12 +70,12 @@ const stampedTrain = Object.freeze({
   stopId: 'place-sstat',
 });
 
-const unstampedMetro = Object.freeze({
+const unstampedTrain = Object.freeze({
   id: '77',
   label: '77',
   routeId: null,
-  category: 'transit',
-  mode: 'metro',
+  category: 'local',
+  mode: 'rail',
   lat: 42.36,
   lon: -71.06,
 });
@@ -97,7 +109,6 @@ test('every category is on by default', () => {
 
 test('category toggles apply booleans and ignore anything else', () => {
   const current = {
-    transit: true,
     local: false,
     regional: true,
     national: true,
@@ -106,6 +117,7 @@ test('category toggles apply booleans and ignore anything else', () => {
   assert.deepEqual(
     normalizeRailCategories(
       {
+        // The urban category is the Transit layer's now: ignored.
         transit: false,
         local: 'true',
         regional: 0,
@@ -116,7 +128,6 @@ test('category toggles apply booleans and ignore anything else', () => {
       current,
     ),
     {
-      transit: false,
       local: false,
       regional: true,
       national: true,
@@ -131,6 +142,38 @@ test('a share link can switch a hidden category back on', () => {
     ...allOff,
     regional: true,
   });
+});
+
+// Links written while Rail had an urban category (`t`, now Transit's), with
+// it and Regional hidden: the long form and the compact code.
+const URBAN_RAIL_LONG_LINK = 'v=2&l=02&lo=f.e.1_02.t.0_02.r.0_k.o.n';
+const URBAN_RAIL_SHARE_CODE = 'AVIFAAAAAEBaBiY6ACY2AIk';
+
+test('a share link that hides the old urban rail category still opens', () => {
+  assert.deepEqual(
+    optionSpecs('rail').map((spec) => spec.key),
+    RAIL_CATEGORIES,
+  );
+  assert.ok(!optionSpecs('rail').some((spec) => spec.token === 't'));
+  assert.deepEqual(
+    SHARE_VIEW_LAYER_OPTION_ABSENT.rail,
+    DEFAULT_RAIL_CATEGORY_VISIBILITY,
+  );
+  const wanted = { ...DEFAULT_RAIL_CATEGORY_VISIBILITY, regional: false };
+  const long = decodeLayerStateParams(
+    new URLSearchParams(URBAN_RAIL_LONG_LINK),
+  );
+  assert.ok(long, 'the long form decodes');
+  assert.deepEqual(long.enabledLayerIds, ['rail']);
+  assert.deepEqual(layerOptionsForRestore(long, 'rail'), wanted);
+  const compact = decodeShareView(URBAN_RAIL_SHARE_CODE, {
+    nowMs: Date.UTC(2026, 11, 1),
+  });
+  assert.equal(compact.ok, true, compact.reason);
+  assert.deepEqual(compact.state.layerState.enabledLayerIds, ['rail']);
+  assert.deepEqual(compact.state.layerState.options.rail, wanted);
+  // The default state carries no urban toggle either.
+  assert.equal('transit' in createDefaultLayerState().options.rail, false);
 });
 
 test('train keys are namespaced so they never collide with Transit keys', () => {
@@ -157,13 +200,13 @@ test('a stamp ahead of now ages to zero, never below', () => {
 });
 
 test('an unstamped report is aged from the snapshot fetch time', () => {
-  assert.equal(vehicleFixAgeMs(unstampedMetro, NOW, NOW - 45_000), 45_000);
-  assert.equal(vehicleReportTimeMs(unstampedMetro, NOW - 45_000), NOW - 45_000);
+  assert.equal(vehicleFixAgeMs(unstampedTrain, NOW, NOW - 45_000), 45_000);
+  assert.equal(vehicleReportTimeMs(unstampedTrain, NOW - 45_000), NOW - 45_000);
   // Zero and negative stamps count as no stamp.
   assert.equal(vehicleFixAgeMs({ timestamp: 0 }, NOW, NOW - 2_000), 2_000);
   assert.equal(vehicleFixAgeMs({ timestamp: -1 }, NOW, NOW - 2_000), 2_000);
   // With neither a stamp nor a fetch time there is nothing to age from.
-  assert.equal(vehicleFixAgeMs(unstampedMetro, NOW), 0);
+  assert.equal(vehicleFixAgeMs(unstampedTrain, NOW), 0);
 });
 
 test('a report is stale only past the ten-minute limit', () => {
@@ -178,16 +221,8 @@ test('a report is stale only past the ten-minute limit', () => {
 
 test('an unstamped report from an old snapshot is stale, not live', () => {
   const oldFetch = NOW - VEHICLE_MAX_FIX_AGE_MS - 1;
-  assert.equal(isStaleVehicleFix(unstampedMetro, NOW, oldFetch), true);
-  assert.equal(isStaleVehicleFix(unstampedMetro, NOW, NOW - 60_000), false);
-});
-
-test('rail modes map onto the Transit playback modes', () => {
-  assert.equal(playbackModeFor('metro'), 'subway');
-  assert.equal(playbackModeFor('tram'), 'tram');
-  assert.equal(playbackModeFor('rail'), 'rail');
-  assert.equal(playbackModeFor('monorail'), 'rail');
-  assert.equal(playbackModeFor(undefined), 'rail');
+  assert.equal(isStaleVehicleFix(unstampedTrain, NOW, oldFetch), true);
+  assert.equal(isStaleVehicleFix(unstampedTrain, NOW, NOW - 60_000), false);
 });
 
 test('the card for a train with its own timestamp', () => {
@@ -195,7 +230,7 @@ test('the card for a train with its own timestamp', () => {
   const copy = buildRailSelectionCopy(feed, stampedTrain, NOW, NOW, null, t);
   assert.equal(copy.title, '🚆 T(Route CR-Worcester)');
   assert.deepEqual(copy.details, [
-    'T(Local rail) · T(Train) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(Reported 30 s ago)',
     'T(reported 72 km/h) · T(reported hdg 90°)',
     'T(Last report: next stop place-sstat)',
@@ -205,11 +240,11 @@ test('the card for a train with its own timestamp', () => {
   assert.ok(calls.every(({ text }) => !text.includes('MBTA')));
 });
 
-test('the card for an unstamped metro train says the time is the feed’s', () => {
+test('the card for an unstamped train says the time is the feed’s', () => {
   const { t } = fakeT();
   const copy = buildRailSelectionCopy(
     feed,
-    unstampedMetro,
+    unstampedTrain,
     NOW,
     NOW - 120_000,
     null,
@@ -217,9 +252,8 @@ test('the card for an unstamped metro train says the time is the feed’s', () =
   );
   assert.equal(copy.title, '🚆 T(Vehicle 77)');
   assert.deepEqual(copy.details, [
-    'T(Urban rail) · T(Subway) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(T(Reported 2 min ago) (feed time))',
-    'T(Shown at street level · depth not in the feed)',
     'T(Vehicle 77)',
   ]);
 });
@@ -237,29 +271,31 @@ test('a header-stamped report is feed time even with a timestamp', () => {
   assert.equal(copy.details[1], 'T(T(Reported 30 s ago) (feed time))');
 });
 
-test('only metro trains carry the street-level note', () => {
+test('every train reads as a train: metro and trams are Transit’s', () => {
   const { t } = fakeT();
   const note = 'T(Shown at street level · depth not in the feed)';
-  for (const mode of ['rail', 'tram']) {
+  for (const mode of ['rail', 'tram', 'metro']) {
     const copy = buildRailSelectionCopy(
       feed,
-      { ...unstampedMetro, mode },
+      { ...unstampedTrain, mode },
       NOW,
       NOW,
       null,
       t,
     );
     assert.equal(copy.details.includes(note), false, mode);
+    assert.equal(copy.details[0], 'T(Local rail) · MBTA · Boston, MA', mode);
   }
-  const metro = buildRailSelectionCopy(
+  // An unknown category names the train once.
+  const urban = buildRailSelectionCopy(
     feed,
-    { ...stampedTrain, mode: 'metro', category: 'transit' },
+    { ...stampedTrain, category: 'transit' },
     NOW,
     NOW,
     null,
     t,
   );
-  assert.equal(metro.details.includes(note), true);
+  assert.equal(urban.details[0], 'T(Train) · MBTA · Boston, MA');
 });
 
 test('playback state adds the motion word and the display delay', () => {
@@ -293,7 +329,7 @@ test('playback state adds the motion word and the display delay', () => {
 test('without a t() the card reads in plain English', () => {
   const copy = buildRailSelectionCopy(feed, stampedTrain, NOW, NOW);
   assert.equal(copy.title, '🚆 Route CR-Worcester');
-  assert.equal(copy.details[0], 'Local rail · Train · MBTA · Boston, MA');
+  assert.equal(copy.details[0], 'Local rail · MBTA · Boston, MA');
   assert.equal(copy.details[1], 'Reported 30 s ago');
 });
 
@@ -369,7 +405,7 @@ test('with the trip’s stops the card names the next and previous stops', () =>
   });
   assert.equal(copy.title, '🚆 T(Route CR-Worcester) · T(To Poughkeepsie)');
   assert.deepEqual(copy.details, [
-    'T(Local rail) · T(Train) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(Next Yonkers 14:32 T−4) T((+3 min late))',
     'T(Prev Riverdale 14:24 T+3)',
     'T(Reported 30 s ago)',
@@ -410,20 +446,20 @@ test('the card never grows past six lines', () => {
       motion: 'moving',
     },
   };
-  const busy = { ...stampedTrain, mode: 'metro', positionSource: 'gps' };
+  const busy = { ...stampedTrain, positionSource: 'gps' };
   const copy = buildRailSelectionCopy(feed, busy, NOW, NOW, entry, t, {
     stops: tripStopsNearYonkers,
   });
   assert.equal(copy.details.length, RAIL_CARD_MAX_LINES);
-  // What stays: who, motion, next, previous, report age and the depth note;
-  // the reported speed and the vehicle line give way first.
+  // What stays: who, motion, next, previous, report age and the vehicle;
+  // the reported speed gives way first.
   assert.deepEqual(copy.details, [
-    'T(Local rail) · T(Subway) · MBTA · Boston, MA',
+    'T(Local rail) · MBTA · Boston, MA',
     'T(Moving) · T(Live GPS)',
     'T(Next Yonkers 14:32 T−4) T((+3 min late))',
     'T(Prev Riverdale 14:24 T+3)',
     'T(Reported 5 s ago) · T(shown 30 s behind)',
-    'T(Shown at street level · depth not in the feed)',
+    'T(Vehicle 1712) · Train 1712',
   ]);
   // Without stops a full card also stays within the limit.
   const noStops = buildRailSelectionCopy(feed, busy, NOW, NOW, entry, t);
@@ -448,27 +484,41 @@ test('the card says where the position comes from', () => {
     // No playback state: the source stands on its own line.
     assert.equal(copy.details[1], word, positionSource);
   }
-  // A source the layer does not draw, a timetable's included, is never
-  // named as one.
-  for (const positionSource of ['psychic', 'schedule']) {
-    const unknown = buildRailSelectionCopy(
-      feed,
-      { ...stampedTrain, positionSource },
-      NOW,
-      NOW,
-      null,
-      t,
-    );
-    assert.equal(unknown.details[1], 'T(Reported 30 s ago)', positionSource);
-  }
+  // A source the layer does not draw is never named as one.
+  const unknown = buildRailSelectionCopy(
+    feed,
+    { ...stampedTrain, positionSource: 'psychic' },
+    NOW,
+    NOW,
+    null,
+    t,
+  );
+  assert.equal(unknown.details[1], 'T(Reported 30 s ago)');
+  // A train a server placed from its timetable reports nothing: its card
+  // says so where the report age goes, and names no live source.
+  const placed = buildRailSelectionCopy(
+    feed,
+    { ...stampedTrain, positionSource: 'schedule' },
+    NOW,
+    NOW,
+    null,
+    t,
+  );
+  assert.equal(placed.details[1], 'T(Timetable position)');
+  assert.ok(!placed.details.some((line) => /Reported|Live GPS/.test(line)));
 });
 
-test('only live positions are drawn: GPS and station reports', () => {
+test('live positions are GPS and station reports; a server timetable placement is drawn too', () => {
   assert.deepEqual([...RAIL_LIVE_POSITION_SOURCES], ['gps', 'event']);
+  assert.deepEqual([...RAIL_POSITION_SOURCES], ['gps', 'event', 'schedule']);
   for (const source of ['gps', 'event', undefined, null])
     assert.equal(isLiveRailPositionSource(source), true, String(source));
   for (const source of ['schedule', 'psychic', ''])
     assert.equal(isLiveRailPositionSource(source), false, source);
+  for (const source of ['gps', 'event', 'schedule', undefined, null])
+    assert.equal(isDrawnRailPositionSource(source), true, String(source));
+  for (const source of ['psychic', ''])
+    assert.equal(isDrawnRailPositionSource(source), false, source);
 });
 
 test('without a route the title prefers the headsign, then the label', () => {
