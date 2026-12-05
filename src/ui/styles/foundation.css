@@ -968,7 +968,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 5px;
-  color: var(--text-dim);
+  color: rgba(232, 234, 237, 0.58);
   margin-top: 8px;
   text-transform: uppercase;
 }
