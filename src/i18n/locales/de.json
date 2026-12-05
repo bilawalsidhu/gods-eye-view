@@ -4846,5 +4846,10 @@
   "Dismiss": "Verwerfen",
   "Keep": "Behalten",
   "Keep this outline on the board (K)": "Diesen Umriss behalten (K)",
-  "Search outline": "Suchumriss"
+  "Search outline": "Suchumriss",
+  "NOAA SWPC solar wind": "NOAA-SWPC-Sonnenwind",
+  "extrapolated": "extrapoliert",
+  "Solar wind feed unavailable": "Sonnenwind-Datenfeed nicht verfügbar",
+  "Field lines not re-traced · previous lines kept": "Feldlinien nicht neu verfolgt · vorherige Linien beibehalten",
+  "Magnetosphere": "Magnetosphäre"
 }
