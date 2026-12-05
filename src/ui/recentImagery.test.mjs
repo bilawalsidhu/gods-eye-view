@@ -1751,6 +1751,9 @@ test('when Max cloud hides every day, the list names Max cloud, not "No imagery"
   f.thumbnails.probe(c80.key, 'present');
   f.layer.setParams({ maxCloud: '10' });
   await settle();
-  assert.doesNotMatch(f.strip.textContent, /No imagery|Every day is empty here/);
+  assert.doesNotMatch(
+    f.strip.textContent,
+    /No imagery|Every day is empty here/,
+  );
   assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
 });
