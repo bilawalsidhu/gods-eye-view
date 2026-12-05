@@ -8701,7 +8701,11 @@ and unreachable upstream (502/504) separately from road geometry.
   enabled-layer tokens reject the whole layer payload (`l=` alone is the valid
   explicit-empty form); unknown option tokens are ignored. Restoration
   settles independently per layer so one failed or unavailable source cannot
-  block its siblings.
+  block its siblings. A start-up link whose `l=` payload is rejected this way
+  skips that layer selection, and the top-center status banner says `Shared
+  layer selection could not be restored` once the restore settles and the
+  start-up cover is gone. Teardown or another link opened in the tab withdraws it, and a
+  rejected link opened later in the tab gets none.
 - An application that registers fewer layers (an embedder with a smaller
   catalog) keeps only its own: `LayerStateCoordinator` drops enabled-layer ids
   the application did not register before it normalizes a share, saved state or
