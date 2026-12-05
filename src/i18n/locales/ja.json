@@ -4196,7 +4196,7 @@
   "within {radius} of {place} (Contacts window)": "{place}から{radius}以内（コンタクトの範囲）",
   "witness source": "目撃ソース",
   "your app configuration": "アプリの設定",
-  "your local .env": "ローカルの.env",
+  "your local .env.local": "ローカルの.env.local",
   "zoom in to a street to open {name}": "{name}を開くには通りまでズームイン",
   "zoom in to load this layer": "ズームインしてこのレイヤーを読み込む",
   "zoom in to see KartaView coverage": "ズームインしてKartaViewのカバー範囲を表示",

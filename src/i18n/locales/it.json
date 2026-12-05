@@ -4254,7 +4254,7 @@
   "within {radius} of {place} (Contacts window)": "entro {radius} da {place} (finestra Contatti)",
   "witness source": "fonte testimoniale",
   "your app configuration": "la configurazione della tua app",
-  "your local .env": "il tuo .env locale",
+  "your local .env.local": "il tuo .env.local locale",
   "zoom in to a street to open {name}": "ingrandisci su una strada per aprire {name}",
   "zoom in to load this layer": "ingrandisci per caricare questo livello",
   "zoom in to see KartaView coverage": "ingrandisci per vedere la copertura KartaView",

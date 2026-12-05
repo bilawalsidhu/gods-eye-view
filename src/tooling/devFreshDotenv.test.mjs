@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { makeFixtureRoot } from './fixtureRoot.mjs';
 import { readDotenvValue } from '../../scripts/read-dotenv-value.mjs';
 
 test('dotenv reader preserves values without executing shell metacharacters', async () => {
@@ -57,6 +61,22 @@ test('an inherited export never masks the value written in the file', async () =
   }
 });
 
+test('the launcher reads keys from .env.local, which overrides .env', async () => {
+  // Keys live in .env.local and settings in .env (npm run env:init), so the
+  // value dev-fresh resolves must come from the whole ladder, not .env alone.
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gev-dotenv-'));
+  try {
+    await fs.writeFile(path.join(root, '.env'), 'PORT=4173\n');
+    await fs.writeFile(path.join(root, '.env.local'), 'OPENSKY_CLIENT_ID=from-secrets\n');
+    assert.equal(readDotenvValue('OPENSKY_CLIENT_ID', root), 'from-secrets');
+    assert.equal(readDotenvValue('PORT', root), '4173');
+    await fs.writeFile(path.join(root, '.env'), 'OPENSKY_CLIENT_ID=stale-settings-copy\n');
+    assert.equal(readDotenvValue('OPENSKY_CLIENT_ID', root), 'from-secrets');
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test('dev-fresh gives explicit or dotenv Google configuration precedence over Keychain', async () => {
   const source = await fs.readFile(new URL('../../scripts/dev-fresh.sh', import.meta.url), 'utf8');
   const precedence = source.indexOf('if [[ -n "${GOOGLE_MAPS_API_KEY_ENV}" ]]');
@@ -81,6 +101,96 @@ test('dev-fresh passes names-only boot provenance before resolving file fallback
 });
 
 const bashTest = process.platform === 'win32' ? test.skip : test;
+
+// Run a launcher end to end in a throwaway root, stubbing only the programs
+// outside the repo: Keychain answers every lookup and logs it, and `npm`
+// records the environment the dev server would have started with.
+async function launchWithRetiredCredentialsStored(script, mode) {
+  const root = await makeFixtureRoot('gev-launch-');
+  try {
+    await fs.mkdir(path.join(root, 'bin'));
+    await fs.mkdir(path.join(root, 'scripts'));
+    for (const name of [script, 'read-dotenv-value.mjs']) {
+      await fs.copyFile(new URL(`../../scripts/${name}`, import.meta.url), path.join(root, 'scripts', name));
+    }
+    // dev-fresh refuses to start unless the CCTV layer is present and wired.
+    for (const [from, to] of [
+      ['../data/cctv.js', 'src/data/cctv.js'],
+      ['../standalone/catalog.js', 'src/standalone/catalog.js'],
+      ['../app/constructCatalog.js', 'src/app/constructCatalog.js'],
+    ]) {
+      await fs.mkdir(path.dirname(path.join(root, to)), { recursive: true });
+      await fs.copyFile(new URL(from, import.meta.url), path.join(root, to));
+    }
+    await fs.mkdir(path.join(root, 'node_modules'));
+    await fs.symlink(fileURLToPath(new URL('.', import.meta.resolve('vite/package.json'))), path.join(root, 'node_modules', 'vite'), 'dir');
+    await fs.writeFile(path.join(root, '.env'), 'OPENSKY_USERNAME=retired-user-from-dotenv\n');
+    await fs.writeFile(path.join(root, '.env.local'), [
+      'OPENSKY_PASSWORD=retired-password-from-dotenv',
+      'OPENSKY_CLIENT_ID=client-id-from-dotenv',
+      '',
+    ].join('\n'));
+    for (const command of ['pkill', 'lsof']) {
+      await fs.writeFile(path.join(root, 'bin', command), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    }
+    await fs.writeFile(path.join(root, 'bin', 'security'), `#!/bin/sh
+service=; account=
+while [ $# -gt 0 ]; do
+  case "$1" in -s) service="$2"; shift ;; -a) account="$2"; shift ;; esac
+  shift
+done
+printf '%s/%s\\n' "$service" "$account" >> "$LAUNCH_TEST_KEYCHAIN_LOG"
+printf 'keychain-%s-%s' "$service" "$account"
+`, { mode: 0o755 });
+    await fs.writeFile(path.join(root, 'bin', 'npm'), `#!/usr/bin/env node
+require('node:fs').writeFileSync(process.env.LAUNCH_TEST_CAPTURE, JSON.stringify(process.env));
+`, { mode: 0o755 });
+    const capture = path.join(root, 'capture.json');
+    const keychainLog = path.join(root, 'keychain.log');
+    await fs.writeFile(keychainLog, '');
+    await promisify(execFile)('bash', [path.join(root, 'scripts', script)], {
+      cwd: os.tmpdir(),
+      env: {
+        PATH: `${path.join(root, 'bin')}${path.delimiter}${process.env.PATH}`,
+        LAUNCH_TEST_CAPTURE: capture,
+        LAUNCH_TEST_KEYCHAIN_LOG: keychainLog,
+        OPENSKY_AUTH_MODE: mode,
+      },
+      timeout: 30_000,
+    });
+    return {
+      env: JSON.parse(await fs.readFile(capture, 'utf8')),
+      lookups: (await fs.readFile(keychainLog, 'utf8')).split('\n').filter(Boolean),
+    };
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+bashTest('neither launcher looks up or passes the retired OpenSky Basic credentials', async () => {
+  // OpenSky retired username/password sign-in on 2026-03-18 and the server no
+  // longer sends it; looking the values up (dotenv, Keychain) only moved an
+  // unused secret into the dev server's environment. Here both stores hold
+  // them, in the two modes that once read them.
+  for (const script of ['dev-fresh.sh', 'dev-secure.sh']) {
+    for (const mode of ['basic', 'auto']) {
+      const label = `${script}, ${mode} mode`;
+      const { env, lookups } = await launchWithRetiredCredentialsStored(script, mode);
+      assert.equal(env.OPENSKY_AUTH_MODE, mode, label);
+      assert.equal(env.OPENSKY_USERNAME, undefined, label);
+      assert.equal(env.OPENSKY_PASSWORD, undefined, label);
+      assert.deepEqual(Object.keys(env).filter((name) => env[name].includes('retired')), [], label);
+      const openSky = lookups.filter((entry) => entry.startsWith('opensky'));
+      assert.deepEqual(openSky.filter((entry) => /user|login|email|pass/.test(entry)), [], label);
+      if (mode === 'basic') {
+        assert.deepEqual(openSky, [], label);
+      } else {
+        // The OAuth client credentials still reach the dev server.
+        assert.ok(env.OPENSKY_CLIENT_ID && env.OPENSKY_CLIENT_SECRET, label);
+      }
+    }
+  }
+});
 
 bashTest('dev-fresh reports the real keyless startup map and fallback', async () => {
   const script = await fs.readFile(new URL('../../scripts/dev-fresh.sh', import.meta.url), 'utf8');

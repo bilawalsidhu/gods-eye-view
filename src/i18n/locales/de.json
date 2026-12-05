@@ -4225,7 +4225,7 @@
   "within {radius} of {place} (Contacts window)": "im Umkreis von {radius} um {place} (Kontaktfenster)",
   "witness source": "Augenzeugenquelle",
   "your app configuration": "der App-Konfiguration",
-  "your local .env": "der lokalen .env",
+  "your local .env.local": "der lokalen .env.local",
   "zoom in to a street to open {name}": "auf eine Straße hineinzoomen, um {name} zu öffnen",
   "zoom in to load this layer": "hineinzoomen, um diese Ebene zu laden",
   "zoom in to see KartaView coverage": "hineinzoomen, um die KartaView-Abdeckung zu sehen",

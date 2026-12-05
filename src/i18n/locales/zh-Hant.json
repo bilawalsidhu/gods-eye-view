@@ -4196,7 +4196,7 @@
   "within {radius} of {place} (Contacts window)": "{place} {radius} 範圍內（目標窗口）",
   "witness source": "目擊來源",
   "your app configuration": "你的應用配置",
-  "your local .env": "你的本地 .env",
+  "your local .env.local": "你的本地 .env.local",
   "zoom in to a street to open {name}": "放大到街道以打開 {name}",
   "zoom in to load this layer": "放大以加載此圖層",
   "zoom in to see KartaView coverage": "放大以查看 KartaView 覆蓋範圍",

@@ -1028,7 +1028,8 @@
       "server/standalone/key-setup.js",
       "src/i18n/marker.js",
       "src/keySetupCore.mjs",
-      "src/localRequestGate.mjs"
+      "src/localRequestGate.mjs",
+      "src/secretEnv.mjs"
     ],
     "external": []
   },

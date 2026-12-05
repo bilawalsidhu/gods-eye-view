@@ -4341,7 +4341,7 @@
   "within {radius} of {place} (Contacts window)": "ضمن {radius} من {place} (نطاق «الأهداف»)",
   "witness source": "مصدر شاهد عيان",
   "your app configuration": "إعدادات التطبيق لديك",
-  "your local .env": "ملف .env المحلي لديك",
+  "your local .env.local": "ملف .env.local المحلي لديك",
   "zoom in to a street to open {name}": "قرّب إلى شارع لفتح {name}",
   "zoom in to load this layer": "قرّب لتحميل هذه الطبقة",
   "zoom in to see KartaView coverage": "قرّب لرؤية تغطية KartaView",
