@@ -7640,3 +7640,99 @@ test('detection uses reconciled spotlight state identically on solve and non-sol
     env.cleanup();
   }
 });
+
+test('detection reconciled spotlight resolves FIRMS detectionKey alias on local-firms and vessel MMSI on vessels', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const slimFires = [
+      {
+        id: 'FIRE-1',
+        sourceId: 'firms-det-key-1',
+        type: 'FIRE',
+        tracked: false,
+        position: worldAtScreen(580, 360),
+      },
+      {
+        id: 'FIRE-2',
+        sourceId: 'firms-det-key-2',
+        type: 'FIRE',
+        tracked: false,
+        position: worldAtScreen(720, 360),
+      },
+    ];
+    const slimVessels = [
+      {
+        id: 'SHIP-1',
+        sourceId: '311000111',
+        type: 'SEA',
+        tracked: false,
+        position: worldAtScreen(580, 460),
+      },
+      {
+        id: 'SHIP-2',
+        sourceId: '311000222',
+        type: 'SEA',
+        tracked: false,
+        position: worldAtScreen(720, 460),
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [
+        { id: 'local-firms', getDetectableObjects: () => slimFires },
+        { id: 'vessels', getDetectableObjects: () => slimVessels },
+      ],
+      () => {},
+    );
+    setMode('BALANCED');
+
+    // FIRMS: visit primary index id + alias detectionKey on `firms` while detection layer is `local-firms`
+    applySpotlight({
+      mode: 'isolate',
+      layers: ['firms'],
+      minFrpMw: 25,
+      label: 'Fires >= 25 MW',
+    });
+    beginSpotlightReconcile('firms');
+    spotlightVisit('firms', '0', { frp: 42 }, 'firms-det-key-1');
+    spotlightVisit('firms', '1', { frp: 8 }, 'firms-det-key-2');
+    endSpotlightReconcile('firms');
+
+    env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    // 1 matching fire + 2 untouched vessels (not in spotlight layers) = 3 boxes.
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      3,
+      'FIRMS detectionKey alias on local-firms must match reconciled spotlight',
+    );
+
+    // Vessels: visit by MMSI on canonical ais-live-vessels while detection layer is `vessels`
+    applySpotlight({
+      mode: 'isolate',
+      layers: ['ais-live-vessels'],
+      vesselCategory: 'tanker',
+      label: 'Tankers',
+    });
+    beginSpotlightReconcile('ais-live-vessels');
+    spotlightVisit('ais-live-vessels', '311000111', { shipType: 'tanker' });
+    spotlightVisit('ais-live-vessels', '311000222', { shipType: 'cargo' });
+    endSpotlightReconcile('ais-live-vessels');
+
+    env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+    env.advance(16);
+    env.postRender.raise();
+    // 2 untouched fires + 1 matching tanker = 3 boxes.
+    assert.equal(
+      getDetectionDiagnostics().boxCount,
+      3,
+      'vessel MMSI on vessels layer alias must match reconciled spotlight',
+    );
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
