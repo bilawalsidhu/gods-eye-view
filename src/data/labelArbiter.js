@@ -1422,6 +1422,8 @@ export class LabelArbiter {
     this._layerWeights = new Float64Array(16);
     this._layerExhausted = new Uint8Array(16);
     this._layerQueueBuilt = new Uint8Array(16);
+    this._layerOrder = new Int32Array(16);
+    this._layerReserve = new Int32Array(16);
     this._layerBucketRefs = [];
   }
 
@@ -1473,6 +1475,8 @@ export class LabelArbiter {
       this._layerWeights = new Float64Array(cap);
       this._layerExhausted = new Uint8Array(cap);
       this._layerQueueBuilt = new Uint8Array(cap);
+      this._layerOrder = new Int32Array(cap);
+      this._layerReserve = new Int32Array(cap);
     }
   }
 
@@ -1957,12 +1961,17 @@ export class LabelArbiter {
 
     let newAdmitted = 0;
 
-    // 1. Incumbent pass across all layers (ordered by higher weight, then id).
+    // 1. Incumbent pass across all layers (ordered by higher weight, then id),
+    // split into three zero-allocation sweeps so every layer's protected
+    // incumbents claim screen space before any spotlight challenger in any
+    // layer, and unplaced reserved slots are refilled in the same solve.
     if (preserveIncumbents && activeCount > 0) {
-      // Build a quick descending-weight visit order without extra arrays using
-      // the already-pooled `_quotaPriorityScratch` index map? Actually activeCount
-      // is tiny; scan layers picking highest weight not yet visited, or simple
-      // loop over activeLayers sorted by descending weight.
+      const layerOrder = this._layerOrder;
+      const layerReserve = this._layerReserve;
+      let orderCount = 0;
+      let hasAnyReserve = false;
+
+      // 1a. Place protected incumbents + ordinary incumbents up to each layer's limit.
       for (let pass = 0; pass < activeCount; pass++) {
         // Pick layer index `l` by descending weight (ties by activeLayers order,
         // which is already lexicographical).
@@ -1975,6 +1984,8 @@ export class LabelArbiter {
         }
         if (bestL < 0) break;
         layerQueueBuilt[bestL] = 2; // reuse flag temporarily as "incumbent visited"
+        layerOrder[orderCount++] = bestL;
+        layerReserve[bestL] = 0;
         const bucket = layerBucketRefs[bestL];
         if (!bucket || bucket.count === 0) continue;
         const target =
@@ -1985,19 +1996,12 @@ export class LabelArbiter {
         const layerCount = bucket.count;
         let reserve = 0;
         let ordinaryIncumbentLimit = target;
-        const remainingAdmissions = Math.max(0, maxNewAdmissions - newAdmitted);
-        // At rest, when same-revision spotlight challengers enter a full quota
-        // held by lower-priority ordinary incumbents, reserve slots bounded by
-        // the remaining global `maxNewAdmissions` budget, try the spotlight
-        // challengers immediately, and refill any unplaced reserved slots with
-        // the skipped ordinary incumbents in the same solve so an incumbent is
-        // never evicted without a placed spotlight replacement.
         if (
           !holdAllIncumbents &&
           !options.retainAcrossQuotas &&
           Number.isFinite(target) &&
           target > 0 &&
-          remainingAdmissions > 0
+          maxNewAdmissions > 0
         ) {
           let spotChallengers = 0;
           let protectedIncumbents = 0;
@@ -2017,12 +2021,16 @@ export class LabelArbiter {
             reserve = Math.min(
               spotChallengers,
               Math.max(0, target - protectedIncumbents),
-              remainingAdmissions,
+              maxNewAdmissions,
             );
             ordinaryIncumbentLimit = Math.max(
               0,
               target - protectedIncumbents - reserve,
             );
+            if (reserve > 0) {
+              layerReserve[bestL] = reserve;
+              hasAnyReserve = true;
+            }
           }
         }
         let ordinaryAccepted = 0;
@@ -2040,13 +2048,26 @@ export class LabelArbiter {
             if (!isProtected) ordinaryAccepted++;
           }
         }
-        if (reserve > 0) {
+      }
+
+      // 1b. Place reserved spotlight challengers only after ALL layers' protected
+      // and retained incumbents have claimed screen space.
+      if (hasAnyReserve) {
+        for (let o = 0; o < orderCount; o++) {
+          const l = layerOrder[o];
+          const reserve = layerReserve[l];
+          if (reserve <= 0) continue;
+          const bucket = layerBucketRefs[l];
+          if (!bucket || bucket.count === 0) continue;
+          const target = layerTargets[l];
+          const layerList = bucket.list;
+          const layerCount = bucket.count;
           let spotPlaced = 0;
           for (
             let i = 0;
             i < layerCount &&
             spotPlaced < reserve &&
-            layerAccepted[bestL] < target &&
+            layerAccepted[l] < target &&
             selectedCount < capacity &&
             newAdmitted < maxNewAdmissions;
             i++
@@ -2060,15 +2081,27 @@ export class LabelArbiter {
               continue;
             }
             if (attempt(candidate, false, false)) {
-              layerAccepted[bestL]++;
+              layerAccepted[l]++;
               newAdmitted++;
               spotPlaced++;
             }
           }
+        }
+
+        // 1c. Refill any unspent reserved slots with skipped ordinary incumbents
+        // in the same solve so no incumbent is evicted without a placed replacement.
+        for (let o = 0; o < orderCount; o++) {
+          const l = layerOrder[o];
+          if (layerReserve[l] <= 0) continue;
+          const bucket = layerBucketRefs[l];
+          if (!bucket || bucket.count === 0) continue;
+          const target = layerTargets[l];
+          const layerList = bucket.list;
+          const layerCount = bucket.count;
           for (
             let i = 0;
             i < layerCount &&
-            layerAccepted[bestL] < target &&
+            layerAccepted[l] < target &&
             selectedCount < capacity;
             i++
           ) {
@@ -2080,7 +2113,7 @@ export class LabelArbiter {
               continue;
             }
             if (attempt(candidate, !yieldOnOverlap, true)) {
-              layerAccepted[bestL]++;
+              layerAccepted[l]++;
             }
           }
         }

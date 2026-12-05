@@ -7894,4 +7894,41 @@ test('spotlight challengers smoothly displace ordinary same-layer incumbents at 
       `unplaced colliding spotlight must never evict incumbent ${key}`,
     );
   }
+
+  // Cross-layer protection guard: a spotlight challenger in an earlier-visited
+  // layer (`flights`) whose rect overlaps a later layer's (`vessels`) emergency,
+  // spotlight, or retained ordinary incumbent must NEVER evict that incumbent.
+  for (const [label, priority, isSpot] of [
+    ['emergency', 130, false],
+    ['spotlight', 125, true],
+    ['ordinary', 50, false],
+  ]) {
+    const crossArbiter = new LabelArbiter();
+    const vesselInc = makeCand(`V0-${label}`, 300, 300, priority, isSpot, 'vessels');
+    const flightInc = makeCand('F0', 100, 100, 50, false, 'flights');
+    crossArbiter.solve([flightInc, vesselInc], {
+      capacity: 8,
+      maxNewAdmissions: 8,
+      preserveIncumbents: true,
+      holdAllIncumbents: false,
+      spread: 'radial',
+      incumbentOverlap: 'yield',
+      now: 3000,
+    });
+    assert.ok(crossArbiter.selectedKeys.has(vesselInc.key));
+    const overlappingFlightSpot = makeCand('FS0', 300, 300, 125, true, 'flights');
+    crossArbiter.solve([flightInc, overlappingFlightSpot, vesselInc], {
+      capacity: 8,
+      maxNewAdmissions: 4,
+      preserveIncumbents: true,
+      holdAllIncumbents: false,
+      spread: 'radial',
+      incumbentOverlap: 'yield',
+      now: 3250,
+    });
+    assert.ok(
+      crossArbiter.selectedKeys.has(vesselInc.key),
+      `flights spotlight challenger must never evict later-layer ${label} incumbent`,
+    );
+  }
 });
