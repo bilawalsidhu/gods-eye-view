@@ -1763,6 +1763,13 @@ export function createRecentImageryLayer({
         /** Whether the 10 m product serves the box; follows the box itself. */
         tenMetreAllowed: !_box || tenMetreAllowed(_box),
         maxCloud: _maxCloud,
+        /** Days with imagery that only the cloud limit keeps off the list. */
+        cloudHiddenCount:
+          _maxCloud === null
+            ? 0
+            : withoutEmpty(_candidates.filter(sourceOn)).filter(
+                (candidate) => !cloudListed(candidate),
+              ).length,
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
           ? 0
