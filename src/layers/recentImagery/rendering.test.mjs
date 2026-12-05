@@ -572,6 +572,22 @@ test('an S2 day asks for no tiles where its box is a speck; GIBS days are unchan
   assert.equal(globe.layers[1].spec.hiddenBelowMinLevel, undefined);
 });
 
+test('both halves of a dateline box appear at the zoom of the whole box', () => {
+  const { renderer, globe } = fixture();
+  // 0.9 + 0.1 degrees across ±180, 0.01 degrees tall: as one 1-degree box it
+  // spans 64 px at z7, so neither half waits for its own, finer zoom.
+  renderer.showSlot('a', S2A, {
+    west: 179.1,
+    south: 0,
+    east: -179.9,
+    north: 0.01,
+  });
+  assert.deepEqual(
+    globe.layers.map((layer) => layer.spec.minLevel),
+    [7, 7],
+  );
+});
+
 test('an undrawn tile answers missing', async () => {
   const { renderer, globe } = fixture({
     cog: { tile: async () => ({ bytes: null, drawn: false }) },
