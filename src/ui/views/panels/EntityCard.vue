@@ -53,6 +53,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { rideFaceFor } from '../../rideFace.js';
 import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
+import { localizeNotice } from '../../recentImagery.js';
 
 // The Context panel's card for one thing on the map. Every card is the same
 // card, in one order: its top image, then its name with one small line on
@@ -144,8 +145,16 @@ const imageryHereLabel = computed(() => {
   const date = formatDate(at, { day: 'numeric', month: 'short', ...(otherYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
   return t('Recent imagery here · perimeter {date}', { date });
 });
+// Why a site gets only its centre, or no box: Inspect, which would say so,
+// stays hidden while the card is open.
+const SITE_CENTRED = 'Site is larger than one box covers · showing its centre';
 function openImageryHere() {
+  // The box is chosen before the first await, so the layer's answer is in
+  // its snapshot now, before turning the layer on can replace it.
   void store.imageryHere();
+  const snapshot = store.layerModule(IMAGERY_LAYER)?.getSnapshot?.();
+  const said = snapshot?.boxError || (snapshot?.notice === SITE_CENTRED ? SITE_CENTRED : '');
+  setFlyNote(said ? { text: localizeNotice(said) } : '');
 }
 
 // A matching frame can supply a label for the camera card.
@@ -705,7 +714,7 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
-          <p class="entity-card__fly-note" role="status">{{ flyNote ? t(flyNote) : '' }}</p>
+          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : '' }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->

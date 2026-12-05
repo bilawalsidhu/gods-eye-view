@@ -632,19 +632,24 @@ test('Nearby fire cards localize the last growth fact', async (t) => {
 
 /**
  * A fire perimeter's record and its layer's outline reader, mapped `growth`;
- * `at` overrides the outline's date.
+ * `at` overrides the outline's date, `polygons` its area.
  */
-function outlinedFire(growth, { at } = {}) {
-  const polygons = [
-    [
+function outlinedFire(
+  growth,
+  {
+    at,
+    polygons = [
       [
-        [-97.75, 30.26],
-        [-97.73, 30.26],
-        [-97.73, 30.28],
-        [-97.75, 30.26],
+        [
+          [-97.75, 30.26],
+          [-97.73, 30.26],
+          [-97.73, 30.28],
+          [-97.75, 30.26],
+        ],
       ],
     ],
-  ];
+  } = {},
+) {
   const {
     fires: [fire],
   } = firePerimeterSnapshot(
@@ -740,6 +745,63 @@ test('a fire card opens Recent Imagery over its perimeter, dated', async (t) => 
   assert.ok(Math.abs(box.north - 30.2815) < 1e-9, `north ${box.north}`);
   assert.equal(catalog.searches.length, 1);
   assert.equal(flights.length, 1, 'the camera flies over the fire');
+});
+
+test('the card says why a site gets only its centre, or no box', async (t) => {
+  const imagery = createRecentImageryLayer({
+    catalog: fakeCatalog(),
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+    host: () => ({ collection: {}, kind: 'globe' }),
+  });
+  const viewer = { camera: { flyTo() {} }, scene: { requestRender() {} } };
+  bindFakeCesiumCamera(viewer, { globe: fakeGlobePort() });
+  imagery.init(viewer);
+  t.after(() => {
+    imagery.destroy();
+    resetContextLists();
+  });
+  const square = (west, south, side) => [
+    [
+      [
+        [west, south],
+        [west + side, south],
+        [west + side, south + side],
+        [west, south + side],
+        [west, south],
+      ],
+    ],
+  ];
+  const growth = Date.UTC(2026, 6, 15);
+  const [huge, polar] = [square(-110, 30, 20), square(10, 86, 1)].map(
+    (polygons) => outlinedFire(growth, { polygons }),
+  );
+  const imageryRow = {
+    id: 'recent-imagery',
+    name: 'Recent Imagery',
+    enabled: true,
+    stats: {},
+    module: imagery,
+  };
+  for (const [fire, said] of [
+    [huge, 'Site is larger than one box covers · showing its centre'],
+    [polar, 'Imagery stops at ±85.05° latitude'],
+  ]) {
+    const { $, cards } = fixture(t, [fire, imageryRow]);
+    cards.select(
+      { layerId: 'fire-perimeters', id: 'fixture-fire' },
+      { follow: false },
+    );
+    await nextTick();
+    $('[data-imagery-here]').click();
+    await turn();
+    await nextTick();
+    assert.equal(
+      $('#entity-card .entity-card__fly-note').textContent,
+      said,
+      'shown while the card stays open',
+    );
+  }
 });
 
 test('a fire card with a date out of range offers its imagery undated', async (t) => {
