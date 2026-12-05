@@ -29,6 +29,25 @@ import { createLocalAirQualityFieldSource } from '../layers/airQuality/fieldSour
 import { createAirQualitySpotModelSource } from '../layers/airQuality/spotModel.js';
 export { createReferenceSources as createStandaloneReferenceSources } from '../sources/reference.js';
 
+/**
+ * Asks the browser to open a connection to `origin`, which the COG worker
+ * reads cross-origin without credentials, through a preconnect link.
+ * Reinsert the link on each call because browsers act on insertion and
+ * close unused connections after a few seconds. Does nothing without a document.
+ * @param {string} origin
+ * @param {Document} [documentRef]
+ */
+export function preconnectOrigin(origin, documentRef = globalThis.document) {
+  const head = documentRef?.head;
+  if (!head || typeof documentRef.createElement !== 'function') return;
+  head.querySelector?.(`link[rel="preconnect"][href="${origin}"]`)?.remove();
+  const link = documentRef.createElement('link');
+  link.rel = 'preconnect';
+  link.href = origin;
+  link.crossOrigin = 'anonymous';
+  head.append(link);
+}
+
 /** Select standalone providers without starting their acquisition. */
 export function createStandaloneLayerSources(
   overrides = {},
@@ -45,7 +64,10 @@ export function createStandaloneLayerSources(
   const defaults = {
     ...createReferenceSources(),
     directions: createDirectionsSource(),
-    'recent-imagery': createRecentImagerySource(),
+    'recent-imagery': createRecentImagerySource({
+      // Opens the connection to the COG bucket while a Sentinel-2 search runs.
+      preconnect: (origin) => preconnectOrigin(origin),
+    }),
     flights: createFlightSource(),
     military: createMilitarySource(),
     vessels: createVesselSource({

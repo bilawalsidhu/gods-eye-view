@@ -64,7 +64,8 @@
     "MMSI {id}",
     "SQK {code}",
     "V/S",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "de": [
     "1090 MHz",
@@ -325,7 +326,8 @@
     "{value} M",
     "smart layers|AUTO",
     "smart layers|Live",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "es": [
     "1 min/s",
@@ -1080,7 +1082,9 @@
     "smart layers|AUTO",
     "smart layers|Replay",
     "smart layers|Live",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A",
+    "{metres} per pixel"
   ],
   "ja": [
     "1090 MHz",
@@ -1177,7 +1181,8 @@
     "V/S",
     "{value} FPM",
     "{value} M",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "pt": [
     "1 min/s",
@@ -1393,7 +1398,8 @@
     "{value} M",
     "smart layers|AUTO",
     "{layers} +{count}",
-    "view band|CONTINENTAL"
+    "view band|CONTINENTAL",
+    "Sentinel-2 L2A"
   ],
   "ru": [
     "1900–1945",
@@ -1448,7 +1454,8 @@
     "MMSI {id}",
     "SQK {code}",
     "V/S",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "sv": [
     "STATION",
@@ -1658,7 +1665,9 @@
     "{value} M",
     "smart layers|AUTO",
     "smart layers|Live",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A",
+    "{metres} per pixel"
   ],
   "uk": [
     "1900–1945",
@@ -1707,7 +1716,8 @@
     "MMSI {id}",
     "SQK {code}",
     "V/S",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -1801,7 +1811,8 @@
     "MMSI {id}",
     "SQK {code}",
     "V/S",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1895,7 +1906,8 @@
     "MMSI {id}",
     "SQK {code}",
     "V/S",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ],
   "he": [
     "{speed} kn",
@@ -2018,6 +2030,7 @@
     "MMSI {id}",
     "SQK {code}",
     "V/S",
-    "{layers} +{count}"
+    "{layers} +{count}",
+    "Sentinel-2 L2A"
   ]
 }

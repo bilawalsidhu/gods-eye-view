@@ -20,6 +20,7 @@ import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import { listCardMemory } from './kit/ContextListCard.vue';
 import {
   PRODUCTS,
+  creditFor,
   boxKey,
   hhmm,
   nonCrossingBoxes,
@@ -109,6 +110,16 @@ const START_HERE_REASONS = {
   partial: msg('newest day (partial coverage)'),
   overview: msg('newest overview'),
 };
+const START_HERE_PREFERRED_TITLE = msg(
+  '10 m day preferred over a newer 30 m day for this box',
+);
+const START_HERE_PREFERRED_REASON = msg('10 m preferred over a newer 30 m day');
+
+/** START HERE picked a 10 m day in place of a newer 30 m day. */
+function tenMetrePreferred(snapshot) {
+  return Boolean(snapshot.recommended?.finer);
+}
+
 const PLACEHOLDERS = {
   empty: msg('No imagery'),
   error: msg('Unavailable'),
@@ -271,6 +282,8 @@ export function createRecentImageryPanel({
   // if A or the box changed meanwhile (`a`, `box`: A's key and the box then).
   let pendingShow = null;
   const exporting = new Set();
+  /** Cancels the exports the worker is drawing, when the panel goes. */
+  const exportAborts = new Set();
   let destroyed = false;
   let detailsOpen = false;
   let stripKeys = '';
@@ -384,7 +397,7 @@ export function createRecentImageryPanel({
   }
 
   // ---- days -------------------------------------------------------------
-  function cardView(candidate, index) {
+  function cardView(candidate, index, preferred) {
     const day = displayDay(candidate.day);
     const ab = snapshot.mode === 'ab';
     const focused = index === snapshot.focusIndex;
@@ -436,8 +449,10 @@ export function createRecentImageryPanel({
       flag,
       start: recommended
         ? t(
-            START_HERE_TITLES[snapshot.recommended.reason] ||
-              msg('Newest day with imagery for this box'),
+            preferred
+              ? START_HERE_PREFERRED_TITLE
+              : START_HERE_TITLES[snapshot.recommended.reason] ||
+                  msg('Newest day with imagery for this box'),
           )
         : '',
       date: day,
@@ -455,6 +470,7 @@ export function createRecentImageryPanel({
 
   function stripView() {
     const candidates = snapshot.candidates;
+    const preferred = tenMetrePreferred(snapshot);
     // A day that leaves the list loses its image with its row.
     const keys = new Set(candidates.map((candidate) => candidate.key));
     for (const key of imaged) if (!keys.has(key)) imaged.delete(key);
@@ -462,8 +478,16 @@ export function createRecentImageryPanel({
     // list says how.
     const draw = !candidates.length && !snapshot.box && !snapshot.toolActive;
     const failed = Boolean(snapshot.box && snapshot.error);
+    // Over 200 km no Sentinel-2 day is searched: one greyed row says why.
+    const narrow =
+      snapshot.box && snapshot.sources.s2 && !snapshot.tenMetreAllowed
+        ? t('Narrow the box to 200 km for 10 m')
+        : '';
     return {
-      cards: candidates.map(cardView),
+      narrow,
+      cards: candidates.map((candidate, index) =>
+        cardView(candidate, index, preferred),
+      ),
       state: candidates.length
         ? 'ready'
         : snapshot.searching
@@ -479,7 +503,9 @@ export function createRecentImageryPanel({
         ? t('Drag a box on the map (Esc cancels)')
         : snapshot.hiddenCount
           ? t('Every day is empty here')
-          : !snapshot.sources.hls && !snapshot.sources.viirs
+          : !snapshot.sources.s2 &&
+              !snapshot.sources.hls &&
+              !snapshot.sources.viirs
             ? t('Sources off')
             : t('No imagery'),
     };
@@ -639,7 +665,9 @@ export function createRecentImageryPanel({
         });
       });
     }
-    const reason = START_HERE_REASONS[snapshot.recommended?.reason];
+    const reason = tenMetrePreferred(snapshot)
+      ? START_HERE_PREFERRED_REASON
+      : START_HERE_REASONS[snapshot.recommended?.reason];
     if (reason)
       lines.push({
         id: 'start',
@@ -658,13 +686,28 @@ export function createRecentImageryPanel({
         text: t('Daily overview shows little detail in a box this small'),
         muted: true,
       });
-    lines.push({
-      id: 'credit',
-      text: t(
-        'Imagery: NASA GIBS and Worldview · HLS (Sentinel-2, Landsat 8/9) and VIIRS',
-      ),
-      muted: true,
-    });
+    if (
+      snapshot.sources.hls ||
+      snapshot.sources.viirs ||
+      (snapshot.focus && snapshot.focus.product !== 'S2')
+    )
+      lines.push({
+        id: 'credit',
+        text: t(
+          'Imagery: NASA GIBS and Worldview · HLS (Sentinel-2, Landsat 8/9) and VIIRS',
+        ),
+        muted: true,
+      });
+    const s2Day =
+      snapshot.focus?.product === 'S2'
+        ? snapshot.focus.day
+        : snapshot.candidates.find((day) => day.product === 'S2')?.day;
+    if (s2Day)
+      lines.push({
+        id: 'credit-s2',
+        text: creditFor({ product: 'S2', day: s2Day }),
+        muted: true,
+      });
     return lines;
   }
 
@@ -828,13 +871,8 @@ export function createRecentImageryPanel({
   }
 
   // ---- export -----------------------------------------------------------
-  async function exportImage(slotId = 'a') {
-    const candidate = exportTarget(slotId);
-    if (destroyed || !candidate || !snapshot.box || exporting.has(slotId))
-      return false;
-    exporting.add(slotId);
-    exportError = null;
-    preserveScroll(paint);
+  /** The box's Worldview snapshot of an HLS or VIIRS day, as a blob. */
+  async function worldviewSnapshot(candidate) {
     // The snapshot is plate carrée: keep the box's degree aspect, with the
     // longer side at the size limit.
     const size = longerSideKm(snapshot.boxSizeKm) > 25 ? 2048 : 1024;
@@ -848,23 +886,45 @@ export function createRecentImageryPanel({
       1,
       Math.round(size * Math.min(1, spanLat / spanLon)),
     );
+    const response = await fetchImpl(
+      wvsSnapshotUrl({
+        product: candidate.product,
+        day: candidate.day,
+        box: snapshot.box,
+        width,
+        height,
+      }),
+    );
+    if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
+    return response.blob();
+  }
+
+  async function exportImage(slotId = 'a') {
+    const candidate = exportTarget(slotId);
+    if (destroyed || !candidate || !snapshot.box || exporting.has(slotId))
+      return false;
+    exporting.add(slotId);
+    exportError = null;
+    preserveScroll(paint);
+    const abort = new AbortController();
+    exportAborts.add(abort);
     try {
-      const response = await fetchImpl(
-        wvsSnapshotUrl({
-          product: candidate.product,
-          day: candidate.day,
-          box: snapshot.box,
-          width,
-          height,
-        }),
-      );
-      if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
-      const blob = await response.blob();
+      // A Sentinel-2 day is drawn by the layer's COG worker; the others come
+      // from Worldview.
+      let blob;
+      const fileName = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      if (PRODUCTS[candidate.product]?.cog) {
+        const bytes = await layer.exportImage(candidate, {
+          signal: abort.signal,
+        });
+        if (!bytes) throw new Error(t('No imagery in the box'));
+        blob = new Blob([bytes], { type: 'image/png' });
+      } else blob = await worldviewSnapshot(candidate);
       if (destroyed) return false;
       const href = createObjectUrl(blob);
       const anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = `recent-imagery-${candidate.product}-${candidate.day}.png`;
+      anchor.download = fileName;
       anchor.hidden = true;
       document.body.appendChild(anchor);
       try {
@@ -881,6 +941,7 @@ export function createRecentImageryPanel({
         });
       return false;
     } finally {
+      exportAborts.delete(abort);
       exporting.delete(slotId);
       if (!destroyed) preserveScroll(paint);
     }
@@ -1106,6 +1167,7 @@ export function createRecentImageryPanel({
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      for (const abort of exportAborts) abort.abort();
       pendingShow = null;
       stopPaging();
       body.disconnect();

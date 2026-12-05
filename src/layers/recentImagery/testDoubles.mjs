@@ -2,6 +2,8 @@
  * Test doubles shared by the Recent Imagery tests: manual timers, fetch
  * responses, and the Cesium/viewer/document fakes the box tool needs.
  */
+import { deflateSync, inflateSync, crc32 } from 'node:zlib';
+import { lonLatToUtm, utmFromEpsg, centralMeridian } from './utm.js';
 import { thumbnailOrder } from './model.js';
 import {
   FAKE_EVENT_TYPES as EVENT_TYPES,
@@ -226,9 +228,22 @@ export function fakeRenderer() {
   let peak = 0;
   /** Every host the renderer was bound to, as given. */
   const hosts = [];
+  const exports = [];
   return {
     calls,
     hosts,
+    /** Every `exportImage` call: `{ candidate, box, options }`. */
+    exports,
+    /** What `exportImage` answers. */
+    exportAnswer: {
+      bytes: new ArrayBuffer(8),
+      drawn: true,
+      metresPerPixel: 10,
+    },
+    async exportImage(candidate, box, options) {
+      exports.push({ candidate, box, options });
+      return this.exportAnswer;
+    },
     rebind(next) {
       calls.push(['rebind', next.kind]);
       hosts.push(next);
@@ -325,7 +340,7 @@ export function fakeCatalog() {
   const searches = [];
   return {
     searches,
-    searchHls(request) {
+    search(request) {
       return new Promise((resolve, reject) => {
         request.signal?.addEventListener('abort', () =>
           reject(new Error('aborted')),
@@ -366,4 +381,257 @@ export function fakeController({ refuse = false } = {}) {
     },
   };
   return controller;
+}
+
+/** A fake GeoTIFF image: only what the worker asks of one. */
+export function fakeImage({
+  width,
+  height,
+  resolution = [10, -10, 0],
+  origin = [0, 0, 0],
+  geoKeys = { GTRasterTypeGeoKey: 1 },
+  subfileType,
+  bands,
+  gate,
+}) {
+  const reads = [];
+  return {
+    reads,
+    fileDirectory:
+      subfileType === undefined
+        ? { ImageLength: height }
+        : { ImageLength: height, NewSubfileType: subfileType },
+    getWidth: () => width,
+    getResolution: () => resolution,
+    getOrigin: () => origin,
+    getGeoKeys: () => geoKeys,
+    async readRasters(options) {
+      if (gate) await gate;
+      reads.push(options);
+      options.signal?.throwIfAborted();
+      const [x0, y0, x1, y1] = options.window;
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const out = (bands ?? [1, 2, 3]).map((v) =>
+        new Uint8Array(w * h).fill(v),
+      );
+      out.width = w;
+      out.height = h;
+      return out;
+    },
+  };
+}
+
+/** A fake GeoTIFF over a list of images, the first the full resolution. */
+export function fakeTiff(images) {
+  return {
+    getImageCount: async () => images.length,
+    getImage: async (i = 0) => images[i],
+  };
+}
+
+/** XYZ tile holding a lon/lat at zoom z. */
+export function tileAt(lon, lat, z) {
+  const n = 2 ** z;
+  const rad = (lat * Math.PI) / 180;
+  return {
+    x: Math.floor(((lon + 180) / 360) * n),
+    y: Math.floor(
+      ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n,
+    ),
+    z,
+  };
+}
+
+export function utmScene({ epsg, lon, lat, sizeM }) {
+  const utm = utmFromEpsg(epsg);
+  const [cx, cy] = lonLatToUtm(lon, lat, utm);
+  const origin = [cx - sizeM / 2, cy + sizeM / 2];
+  const ring = [
+    [0, 0],
+    [sizeM, 0],
+    [sizeM, sizeM],
+    [0, sizeM],
+    [0, 0],
+  ].map(([dx, dy]) => utmToLonLat(origin[0] + dx, origin[1] - dy, utm));
+  return { origin, ring };
+}
+
+/** Invert the production projection for synthetic test pixels. */
+export function utmToLonLat(x, y, utm) {
+  let lon = centralMeridian(utm.zone),
+    lat = (y - (utm.south ? 10000000 : 0)) / 110574;
+  const step = 1e-7;
+  for (let i = 0; i < 10; i++) {
+    const [ex, ny] = lonLatToUtm(lon, lat, utm);
+    const [x1, y1] = lonLatToUtm(lon + step, lat, utm),
+      [x2, y2] = lonLatToUtm(lon, lat + step, utm);
+    const a = (x1 - ex) / step,
+      b = (x2 - ex) / step,
+      c = (y1 - ny) / step,
+      d = (y2 - ny) / step;
+    const det = a * d - b * c;
+    const dl = (d * (x - ex) - b * (y - ny)) / det,
+      dp = (a * (y - ny) - c * (x - ex)) / det;
+    lon += dl;
+    lat += dp;
+    if (Math.max(Math.abs(dl), Math.abs(dp)) < 1e-10) break;
+  }
+  return [((((lon + 180) % 360) + 360) % 360) - 180, lat];
+}
+
+/** CMR answers with no granules; Earth Search with `stac(url, init)`. */
+export function splitFetch(stac, cmr = () => ({ hits: 0, items: [] })) {
+  const requests = [];
+  const fetchImpl = async (url, init = {}) => {
+    requests.push({ url: String(url), init });
+    if (String(url).startsWith('https://cmr.earthdata.nasa.gov/'))
+      return new Response(JSON.stringify(cmr(url)));
+    return stac(url, init);
+  };
+  const stacRequests = () =>
+    requests.filter(({ url }) => url.includes('earth-search'));
+  return { fetchImpl, stacRequests };
+}
+
+/** Baseline RGB TIFF whose last strip ends at byte stripEnd (exclusive). */
+export function tiffEndingAt(
+  stripEnd,
+  origin,
+  { width = 16, stripRows = 16, strips = 1 } = {},
+) {
+  const stripBytes = width * stripRows * 3;
+  const stripOffset = stripEnd - strips * stripBytes;
+  const bytes = new Uint8Array(stripEnd + 4096);
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x49, 0x49]);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  const entries = [
+    [256, 4, 1, width],
+    [257, 4, 1, stripRows * strips],
+    [258, 3, 3, 0], // offset filled below
+    [259, 3, 1, 1],
+    [262, 3, 1, 2],
+    [273, 4, strips, strips === 1 ? stripOffset : 512],
+    [277, 3, 1, 3],
+    [278, 4, 1, stripRows],
+    [279, 4, strips, strips === 1 ? stripBytes : 512 + 4 * strips],
+    [284, 3, 1, 1],
+  ];
+  if (origin) {
+    entries.push([33550, 12, 3, 300], [33922, 12, 6, 340], [34735, 3, 8, 400]);
+    [300, 300, 0].forEach((v, i) => view.setFloat64(300 + i * 8, v, true));
+    [0, 0, 0, ...origin, 0].forEach((v, i) =>
+      view.setFloat64(340 + i * 8, v, true),
+    );
+    [1, 1, 0, 1, 3072, 0, 1, 32639].forEach((v, i) =>
+      view.setUint16(400 + i * 2, v, true),
+    );
+  }
+  const ifd = 8;
+  view.setUint16(ifd, entries.length, true);
+  const bpsOffset = ifd + 2 + entries.length * 12 + 4;
+  entries.forEach(([tag, type, count, value], i) => {
+    const o = ifd + 2 + i * 12;
+    view.setUint16(o, tag, true);
+    view.setUint16(o + 2, type, true);
+    view.setUint32(o + 4, count, true);
+    if (tag === 258) view.setUint32(o + 8, bpsOffset, true);
+    else if (type === 3) view.setUint16(o + 8, value, true);
+    else view.setUint32(o + 8, value, true);
+  });
+  view.setUint32(ifd + 2 + entries.length * 12, 0, true);
+  for (let k = 0; k < 3; k++) view.setUint16(bpsOffset + 2 * k, 8, true);
+  for (let i = 0; i < strips && strips > 1; i++) {
+    view.setUint32(512 + 4 * i, stripOffset + i * stripBytes, true);
+    view.setUint32(512 + 4 * (strips + i), stripBytes, true);
+  }
+  for (let i = stripOffset; i < stripEnd; i += 3) {
+    bytes[i] = 10;
+    bytes[i + 1] = 20;
+    bytes[i + 2] = 30;
+  }
+  return bytes;
+}
+
+export function serveRanges(files, { onRange, exposeRange = true } = {}) {
+  return async (url, init = {}) => {
+    const file = files[String(url)];
+    const range = /bytes=(\d+)-(\d+)/.exec(
+      new Headers(init.headers).get('range') ?? '',
+    );
+    const start = Number(range[1]);
+    const end = Math.min(Number(range[2]), file.length - 1);
+    if (onRange) await onRange(end - start + 1);
+    return new Response(file.slice(start, end + 1), {
+      status: 206,
+      headers: exposeRange
+        ? { 'Content-Range': `bytes ${start}-${end}/${file.length}` }
+        : {},
+    });
+  };
+}
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+/** Encode filter-0 RGBA scanlines as a PNG for the in-process worker. */
+export function encodePng(rgba, width, height) {
+  function chunk(name, data) {
+    const bytes = Buffer.alloc(12 + data.length);
+    bytes.writeUInt32BE(data.length, 0);
+    bytes.write(name, 4, 'ascii');
+    bytes.set(data, 8);
+    bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4);
+    return bytes;
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 6;
+  const stride = 4 * width;
+  const rows = Buffer.alloc(height * (1 + stride));
+  for (let y = 0; y < height; y++) {
+    rows.set(rgba.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  }
+  const png = Buffer.concat([
+    PNG_SIGNATURE,
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+  return Uint8Array.from(png).buffer;
+}
+
+/** Decode the filter-0 RGBA PNGs produced by the in-process worker. */
+export function decodePng(bytes) {
+  const png = Buffer.from(bytes);
+  if (!png.subarray(0, 8).equals(PNG_SIGNATURE))
+    throw new Error('Invalid PNG signature');
+  let width, height;
+  const data = [];
+  for (let offset = 8; offset < png.length;) {
+    const length = png.readUInt32BE(offset);
+    const name = png.toString('ascii', offset + 4, offset + 8);
+    const chunk = png.subarray(offset + 8, offset + 8 + length);
+    if (name === 'IHDR') {
+      width = chunk.readUInt32BE(0);
+      height = chunk.readUInt32BE(4);
+      if (chunk[8] !== 8 || chunk[9] !== 6)
+        throw new Error('Expected 8-bit RGBA');
+    } else if (name === 'IDAT') data.push(chunk);
+    offset += 12 + length;
+  }
+  const rows = inflateSync(Buffer.concat(data));
+  const stride = width * 4;
+  if (rows.length !== height * (stride + 1))
+    throw new Error('Invalid PNG scanlines');
+  const rgba = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y++) {
+    const start = y * (stride + 1);
+    if (rows[start] !== 0) throw new Error('Expected unfiltered row');
+    rgba.set(rows.subarray(start + 1, start + 1 + stride), y * stride);
+  }
+  return { width, height, rgba };
 }

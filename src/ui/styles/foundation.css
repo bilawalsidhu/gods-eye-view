@@ -393,6 +393,16 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #gev-credits .gev-credit--pinned {
   color: rgba(235, 238, 242, 0.72);
 }
+/* On phones a long linked credit (Sentinel-2's) shrinks to an ellipsis; its
+   title holds the full text. Logos and short marks keep their width. */
+@media (max-width: 767px) {
+  #gev-credits a.gev-credit:not(:has(.gev-credit-logo)) {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 /* Provider logos (e.g. Google Maps) stay unmodified, full opacity, with 10px clear space. */
 #gev-credits .gev-credit-logo {
   height: 16px;

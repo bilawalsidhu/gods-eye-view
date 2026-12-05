@@ -134,6 +134,7 @@ function fixture(t, { fetchImpl, controller = fakeController() } = {}) {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
+  layer.setParams({ detail: '30m' });
   layer.setSources({ viirs: true });
   const viewer = {
     camera: {},
@@ -1434,7 +1435,7 @@ test('destroy returns every listener, the divider and the list tab', async (t) =
 
 test('the Imagery list distinguishes both HLS catalogs failing from an empty search', async (t) => {
   const f = fixture(t);
-  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.setSources({ s2: false, hls: true, viirs: false });
   f.layer.enable();
   f.layer.setBox(BOX);
   f.catalog.searches.at(-1).resolve({
@@ -1498,6 +1499,202 @@ test('a new Imagery box resets the page but refreshes for its current box keep i
   await settle();
   assert.equal(range(), '1–6 of 7');
   assert.equal(f.cards()[0].dataset.key, days[0].key);
+});
+
+const S2_28 = 'S2:2026-09-20';
+
+test('a too-large box shows the narrow-the-box row and no S2 rows', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  // About 330 km: inside the 1,000 km limit, over the 200 km 10 m limit.
+  f.layer.setBox({ west: 0, south: 0, east: 3, north: 3 });
+  f.catalog.resolveLast();
+  await settle();
+  assert.equal(f.snap().tenMetreAllowed, false);
+  const rows = f.root.findAll((node) =>
+    node.classList.contains('ri-narrow-row'),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].textContent, 'Narrow the box to 200 km for 10 m');
+  assert.equal(rows[0].getAttribute('aria-disabled'), 'true');
+  assert.ok(!f.cards().some((node) => node.dataset.key.startsWith('S2:')));
+  // The chip off, or a box within 200 km, removes it.
+  f.layer.setSources({ s2: false });
+  assert.equal(
+    f.root.findAll((node) => node.classList.contains('ri-narrow-row')).length,
+    0,
+  );
+  f.layer.setSources({ s2: true });
+  f.layer.setBox(BOX);
+  assert.equal(
+    f.root.findAll((node) => node.classList.contains('ri-narrow-row')).length,
+    0,
+  );
+});
+
+test('the S2 row reads 10 m and its cloud', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    candidate('S2', '2026-09-20', 8),
+    ...CANDIDATES_NO_VIIRS,
+  ]);
+  await settle();
+  const row = f.card(S2_28);
+  assert.match(
+    row.querySelector('.ri-card-sensor').textContent,
+    /Sentinel-2 · 10 m/,
+  );
+  assert.equal(row.querySelector('.ri-card-cloud').textContent, '8% cloud');
+  assert.match(f.snap().readout, /Sentinel-⁠2 L2A · 10 m · 8% scene cloud$/);
+});
+
+const CANDIDATES_NO_VIIRS = [candidate('S30', '2026-09-18', 12)];
+
+test('EXPORT of an S2 day downloads the worker PNG, named by its day, and keeps Worldview for HLS', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([
+    candidate('S2', '2026-09-20', 8),
+    ...CANDIDATES_NO_VIIRS,
+  ]);
+  await settle();
+  const downloads = [];
+  const click = globalThis.HTMLAnchorElement.prototype.click;
+  globalThis.HTMLAnchorElement.prototype.click = function () {
+    downloads.push({ name: this.download, href: this.href });
+  };
+  try {
+    f.layer.setAssignment('a', S2_28);
+    assert.equal(await f.readout.exportImage('a'), true);
+    assert.deepEqual(f.fetches, [], 'no Worldview snapshot for S2');
+    assert.equal(f.renderer.exports.length, 1);
+    assert.equal(f.renderer.exports[0].candidate.key, S2_28);
+    assert.deepEqual(downloads, [
+      { name: 'recent-imagery-S2-2026-09-20.png', href: 'blob:export' },
+    ]);
+    assert.deepEqual(f.urls, {
+      created: ['blob:export'],
+      revoked: ['blob:export'],
+    });
+    // An HLS day still comes from Worldview.
+    f.layer.setAssignment('a', 'S30:2026-09-18');
+    assert.equal(await f.readout.exportImage('a'), true);
+    assert.match(
+      f.fetches[0],
+      /LAYERS=HLS_S30_Nadir_BRDF_Adjusted_Reflectance/,
+    );
+    assert.equal(f.renderer.exports.length, 1);
+    // A worker that drew nothing is a failed export.
+    f.layer.setAssignment('a', S2_28);
+    f.renderer.exportAnswer = { bytes: null, drawn: false };
+    assert.equal(await f.readout.exportImage('a'), false);
+    assert.equal(
+      f.byId('ri-notice-text').textContent,
+      'Export failed · No imagery in the box',
+    );
+  } finally {
+    globalThis.HTMLAnchorElement.prototype.click = click;
+  }
+});
+
+test('an S2 export in flight is cancelled when the panel goes', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('S2', '2026-09-20', 8)]);
+  await settle();
+  let signal = null;
+  f.renderer.exportImage = (candidate, box, options) => {
+    signal = options.signal;
+    return new Promise((resolve, reject) =>
+      signal.addEventListener('abort', () =>
+        reject(new DOMException('aborted', 'AbortError')),
+      ),
+    );
+  };
+  const pending = f.readout.exportImage('a');
+  await settle();
+  assert.equal(signal.aborted, false);
+  f.readout.destroy();
+  assert.equal(signal.aborted, true);
+  assert.equal(await pending, false);
+});
+
+test('with a too-large box and no days the list still says to narrow the box', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox({ west: 0, south: 0, east: 3, north: 3 });
+  f.catalog.resolveLast([]);
+  await settle();
+  assert.equal(f.cards().length, 0);
+  const rows = f.root.findAll((node) =>
+    node.classList.contains('ri-narrow-row'),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].textContent, 'Narrow the box to 200 km for 10 m');
+});
+
+test('an S2-only empty box does not say Sources off', async (t) => {
+  const f = fixture(t);
+  f.layer.setParams({ detail: '10m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([]);
+  await settle();
+  assert.match(f.strip.textContent, /No imagery/);
+  assert.doesNotMatch(f.strip.textContent, /Sources off/);
+});
+
+test('Details credits Copernicus for a 10 m day', async (t) => {
+  const f = fixture(t);
+  f.layer.setParams({ detail: '10m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([candidate('S2', '2026-09-20', 3)]);
+  await settle();
+  f.byId('ri-details')
+    .find((n) => n.classList.contains('rail-card-header'))
+    .click();
+  const text = () => f.byId('ri-details').textContent;
+  assert.match(text(), /Copernicus Sentinel data 2026/);
+  assert.doesNotMatch(text(), /NASA GIBS/);
+  f.layer.setParams({ detail: '30m' });
+  assert.match(text(), /NASA GIBS/);
+  assert.match(text(), /Copernicus Sentinel data 2026/);
+});
+
+test('START HERE credits 10 m only when it replaced a newer 30 m day', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const details = () => {
+    const header = f
+      .byId('ri-details')
+      .find((node) => node.classList.contains('rail-card-header'));
+    if (header.parentNode.dataset.open !== 'true') header.click();
+    return f.byId('ri-details').textContent;
+  };
+  // Clear sky decides: the newer HLS day is cloudy.
+  f.catalog.resolveLast([
+    candidate('S30', '2026-09-18', 90),
+    candidate('S2', '2026-09-12', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-12');
+  assert.match(details(), /START HERE · newest clear day/);
+  assert.doesNotMatch(details(), /10 m preferred/);
+  // Both clear: the 10 m day one day older replaces the newer HLS day.
+  f.layer.setBox({ ...BOX, west: -97.81 });
+  f.catalog.resolveLast([
+    candidate('S30', '2026-09-18', 5),
+    candidate('S2', '2026-09-17', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-17');
+  assert.match(details(), /START HERE · 10 m preferred over a newer 30 m day/);
 });
 
 test('clicking the shown pass tile again keeps it shown', async (t) => {

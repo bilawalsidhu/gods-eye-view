@@ -3119,6 +3119,10 @@
   "recent-imagery": {
     "exports": ["./layers/recent-imagery"],
     "modules": [
+      "src/data/areaGeometry.js",
+      "src/data/lru.js",
+      "src/data/tileBudget.js",
+      "src/data/tomtomTiles.js",
       "src/geo/ellipsoid.js",
       "src/geo/vector.js",
       "src/i18n/index.js",
@@ -3139,12 +3143,19 @@
       "src/i18n/marker.js",
       "src/i18n/shippedLocales.js",
       "src/layers/recentImagery/catalog.js",
+      "src/layers/recentImagery/cogClient.js",
+      "src/layers/recentImagery/cogSource.js",
+      "src/layers/recentImagery/cogTiles.js",
+      "src/layers/recentImagery/cogWorker.js",
       "src/layers/recentImagery/display.js",
       "src/layers/recentImagery/index.js",
       "src/layers/recentImagery/model.js",
       "src/layers/recentImagery/rendering.js",
       "src/layers/recentImagery/source.js",
+      "src/layers/recentImagery/stac.js",
       "src/layers/recentImagery/thumbnails.js",
+      "src/layers/recentImagery/utm.js",
+      "src/library/relief.js",
       "src/maps/attribution.js",
       "src/maps/engine.js",
       "src/maps/globeEngine.js",
@@ -3153,9 +3164,11 @@
       "src/render/applicationHooks.js",
       "src/render/rendererOf.js",
       "src/render/viewCentre.js",
+      "src/sources/httpBody.js",
+      "src/sources/requestDeadline.js",
       "src/ui/unitLabels.js"
     ],
-    "external": ["cesium"]
+    "external": ["cesium", "geotiff"]
   },
   "fire-layer": {
     "exports": ["./layers/firms"],
@@ -6385,6 +6398,14 @@
       "src/voice/voiceMiniPreview.js",
       "src/weatherEffectsMath.js",
       "src/worldFocus.js",
+      "src/layers/recentImagery/stac.js",
+      "src/layers/recentImagery/utm.js",
+      "src/layers/recentImagery/cogTiles.js",
+      "src/layers/recentImagery/cogClient.js",
+      "src/layers/recentImagery/cogWorker.js",
+      "src/layers/recentImagery/cogSource.js",
+      "src/sdr/sdr.worker.js",
+      "src/sdr/adsbDecoder.js",
       "src/data/selectionSlide.js",
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
@@ -6407,7 +6428,9 @@
       "vue",
       "pinia",
       "vue-i18n",
-      "kdbush"
+      "kdbush",
+      "geotiff",
+      "@jtarrio/signals"
     ]
   },
   "application-catalog": {
@@ -7334,6 +7357,16 @@
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
       "src/worldFocus.js",
+      "src/layers/recentImagery/stac.js",
+      "src/layers/recentImagery/utm.js",
+      "src/data/areaGeometry.js",
+      "src/layers/recentImagery/cogTiles.js",
+      "src/layers/recentImagery/cogClient.js",
+      "src/layers/recentImagery/cogWorker.js",
+      "src/layers/recentImagery/cogSource.js",
+      "src/library/relief.js",
+      "src/sdr/sdr.worker.js",
+      "src/sdr/adsbDecoder.js",
       "src/data/aircraftCountry.js",
       "src/data/selectionSlide.js",
       "src/data/norwayTrainLines.js",
@@ -7355,7 +7388,9 @@
       "vue",
       "pinia",
       "vue-i18n",
-      "kdbush"
+      "kdbush",
+      "geotiff",
+      "@jtarrio/signals"
     ]
   },
   "application-operations": {
@@ -7876,12 +7911,26 @@
   "recent-imagery-source": {
     "exports": ["./layers/recent-imagery/source"],
     "modules": [
+      "src/data/areaGeometry.js",
+      "src/data/lru.js",
+      "src/data/tileBudget.js",
+      "src/data/tomtomTiles.js",
+      "src/geo/vector.js",
       "src/i18n/marker.js",
       "src/layers/recentImagery/catalog.js",
+      "src/layers/recentImagery/cogClient.js",
+      "src/layers/recentImagery/cogSource.js",
+      "src/layers/recentImagery/cogTiles.js",
+      "src/layers/recentImagery/cogWorker.js",
       "src/layers/recentImagery/model.js",
-      "src/layers/recentImagery/source.js"
+      "src/layers/recentImagery/source.js",
+      "src/layers/recentImagery/stac.js",
+      "src/layers/recentImagery/utm.js",
+      "src/library/relief.js",
+      "src/sources/httpBody.js",
+      "src/sources/requestDeadline.js"
     ],
-    "external": []
+    "external": ["geotiff"]
   },
   "directions-layer": {
     "exports": ["./layers/directions"],
@@ -9296,6 +9345,7 @@
       "src/layers/radio/source.js",
       "src/layers/recentImagery/catalog.js",
       "src/layers/recentImagery/model.js",
+      "src/layers/recentImagery/stac.js",
       "src/layers/satellites/classes.js",
       "src/layers/satellites/sensors.js",
       "src/layers/satellites/source.js",

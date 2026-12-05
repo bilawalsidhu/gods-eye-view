@@ -98,6 +98,14 @@ const modeOptions = computed(() =>
           @click="onDrawArea"
           >{{ view.strip.draw.label }}</UiButton
         ><template v-else>{{ view.strip.empty }}</template></template
+      ><template #footer
+        ><div
+          v-if="view.strip.narrow"
+          class="ri-narrow-row"
+          aria-disabled="true"
+          :title="view.strip.narrow"
+          >{{ view.strip.narrow }}</div
+        ></template
       ></ContextListCard
     ><div id="ri-hint" class="ri-block ri-line ri-hint" :title="view.hint">{{
       view.hint

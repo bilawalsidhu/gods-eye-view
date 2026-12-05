@@ -21,7 +21,10 @@ const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
 const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
 const DAY_MS = 86_400_000;
-const PRODUCT_ORDER = ['S30', 'L30', 'VIIRS'];
+const PRODUCT_ORDER = ['S2', 'S30', 'L30', 'VIIRS'];
+
+/** Longest box side the 10 m Sentinel-2 product serves. */
+export const TEN_M_MAX_SIDE_KM = 200;
 
 /** The two imagery slots a comparison drapes. */
 export const SLOT_IDS = ['a', 'b'];
@@ -38,6 +41,87 @@ export function clampUnit(value, fallback = 1) {
  * `source` is the on/off group the row chips toggle.
  */
 export const PRODUCTS = Object.freeze({
+  S2: Object.freeze({
+    label: 'S2 L2A', // i18n-ignore: product code
+    name: msg('Sentinel-2'),
+    source: 's2',
+    sensor: msg('Sentinel-2 L2A'),
+    resolutionM: 10,
+    gibsLayer: null,
+    maxLevel: 16,
+    format: 'png',
+    cmrCollection: null,
+    cog: true,
+    stac: Object.freeze({
+      endpoint: 'https://earth-search.aws.element84.com/v1/search',
+      collection: 'sentinel-2-l2a',
+      assetOrigin: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com',
+      // Only what a granule reads: a 100-item page drops from about 2 MB to
+      // 155 kB. Earth Search keeps every asset an include does not name, so
+      // the unused ones are excluded by name.
+      fields: Object.freeze({
+        include: Object.freeze([
+          'id',
+          'geometry',
+          'collection',
+          'properties.datetime',
+          'properties.eo:cloud_cover',
+          'properties.proj:epsg',
+          'properties.proj:code',
+          'assets.visual.href',
+          'assets.visual.proj:transform',
+          'assets.visual.proj:shape',
+          'assets.visual.proj:epsg',
+          'assets.visual.proj:code',
+          'assets.thumbnail.href',
+        ]),
+        exclude: Object.freeze([
+          'links',
+          ...[
+            'aot',
+            'blue',
+            'cloud',
+            'coastal',
+            'granule_metadata',
+            'green',
+            'nir',
+            'nir08',
+            'nir09',
+            'product_metadata',
+            'red',
+            'rededge1',
+            'rededge2',
+            'rededge3',
+            'scl',
+            'snow',
+            'swir16',
+            'swir22',
+            'tileinfo_metadata',
+            'wvp',
+          ].map((name) => `assets.${name}`),
+          ...[
+            'aot',
+            'blue',
+            'coastal',
+            'green',
+            'nir',
+            'nir08',
+            'nir09',
+            'red',
+            'rededge1',
+            'rededge2',
+            'rededge3',
+            'scl',
+            'swir16',
+            'swir22',
+            'visual',
+            'wvp',
+          ].map((name) => `assets.${name}-jp2`),
+        ]),
+      }),
+    }),
+    overview: false,
+  }),
   S30: Object.freeze({
     label: 'HLS S30', // i18n-ignore: product code
     name: msg('Sentinel-2'),
@@ -347,6 +431,41 @@ export function dequantizeBox(ints) {
   return mapBox(ints, (value) => Number(value) / QUANTUM);
 }
 
+/**
+ * Whether the 10 m product serves a box: its longer side is at most `TEN_M_MAX_SIDE_KM`.
+ * Measured on the share-link rounding of the box, so a shared link gives the
+ * same answer as the box it came from.
+ * @param {object} box Degrees box.
+ * @returns {boolean}
+ */
+export function tenMetreAllowed(box) {
+  const ints = quantizeBox(box);
+  if (!ints) return false;
+  const { width, height } = boxSideKm(dequantizeBox(ints));
+  return Math.max(width, height) <= TEN_M_MAX_SIDE_KM;
+}
+
+/**
+ * The credit of a candidate's imagery. Licence and provider names stay
+ * as written, like the GIBS credit.
+ * @param {{ product?: string, day?: string }} candidate
+ * @returns {string}
+ */
+export function creditFor(candidate) {
+  if (candidate?.product === 'S2') {
+    const year = String(candidate.day ?? '').slice(0, 4);
+    return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
+  }
+  return 'NASA GIBS';
+}
+
+/** A day's scene ids in order. The same key with other scenes draws other pixels. */
+export function sceneKey(candidate) {
+  return (candidate?.granules ?? [])
+    .map((granule) => granule?.id ?? '')
+    .join('\n');
+}
+
 function isValidDay(day) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day));
   if (!match) return false;
@@ -395,7 +514,7 @@ function candidateKey(product, day) {
 
 /** Split a candidate key; null when the product is unknown or the day invalid. */
 export function parseCandidateKey(key) {
-  const match = /^(S30|L30|VIIRS):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
+  const match = /^(S2|S30|L30|VIIRS):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
   if (!match || !isValidDay(match[2])) return null;
   return { product: match[1], day: match[2] };
 }
@@ -482,8 +601,23 @@ export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
   return out;
 }
 
+/** Lon/lat bounds of a ring. */
+export function ringBounds(ring) {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const [lon, lat] of ring) {
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+  }
+  return { west, south, east, north };
+}
+
 /**
- * Merge candidate lists newest day first, then S30, L30, VIIRS; the first
+ * Merge candidate lists newest day first, then S2, S30, L30, VIIRS; the first
  * occurrence of a key wins.
  * @param {Array<Array<object>>} lists
  * @returns {Array<object>}
@@ -505,7 +639,7 @@ export function mergeCandidates(lists) {
   );
 }
 
-function pointInPolygon(lon, lat, ring) {
+export function pointInPolygon(lon, lat, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
     const [xi, yi] = ring[i];
@@ -696,25 +830,29 @@ export function hlsDaysOver(
 }
 
 /**
- * Pick the START HERE day. Coverage first: a present HLS day that covers the
+ * Pick the START HERE day. Coverage first: a present optical day (Sentinel-2
+ * 10 m or HLS, with S2 first on the same day) that covers the
  * whole box (`full`, or `unknown` without footprints) beats a newer sliver at
  * the box edge, which changes none of the frame when draped. Within a tier
  * the newest day whose granules ALL have known cloud ≤ `maxCloud` wins
  * (`clear`), else the newest (`cloudy`); only slivers left → `partial`; else
  * the newest non-empty VIIRS day (`overview`). `certain` is false when the
- * catalog was truncated.
+ * catalog was truncated. Within a tier, 'prefer' selects its newest 10 m
+ * day, and 'near' selects that day if it is at most one day older than the
+ * tier's newest acquisition. `finer` is true only when that 10 m day
+ * replaced a newer coarser one.
  * @param {Array<object>} candidates
- * @param {{ maxCloud?: number, truncated?: boolean }} [options]
- * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean }}
+ * @param {{ maxCloud?: number, truncated?: boolean, tenMetre?: 'near' | 'prefer' }} [options]
+ * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean, finer?: true }}
  */
 export function rankLatest(
   candidates,
-  { maxCloud = MAX_CLOUD_FOR_CLEAR, truncated = false } = {},
+  { maxCloud = MAX_CLOUD_FOR_CLEAR, truncated = false, tenMetre = 'near' } = {},
 ) {
   const sorted = mergeCandidates([candidates]);
   const certain = !truncated;
   const present = (c) => c.availability !== 'empty';
-  const hlsDay = (c) =>
+  const opticalDay = (c) =>
     PRODUCTS[c.product] &&
     !PRODUCTS[c.product].overview &&
     present(c) &&
@@ -726,15 +864,27 @@ export function rankLatest(
       return cloud !== null && cloud <= maxCloud;
     });
   const tiers = [
-    [(c) => hlsDay(c) && coversBox(c) && clearSky(c), 'clear'],
-    [(c) => hlsDay(c) && coversBox(c), 'cloudy'],
-    [(c) => hlsDay(c) && clearSky(c), 'partial'],
-    [hlsDay, 'partial'],
+    [(c) => opticalDay(c) && coversBox(c) && clearSky(c), 'clear'],
+    [(c) => opticalDay(c) && coversBox(c), 'cloudy'],
+    [(c) => opticalDay(c) && clearSky(c), 'partial'],
+    [opticalDay, 'partial'],
     [(c) => c.product === 'VIIRS' && present(c), 'overview'],
   ];
   for (const [matches, reason] of tiers) {
-    const candidate = sorted.find(matches);
-    if (candidate) return { candidate, reason, certain };
+    const first = sorted.find(matches);
+    if (!first) continue;
+    const finer =
+      PRODUCTS[first.product].resolutionM > 10 &&
+      sorted.find(
+        (c) =>
+          matches(c) &&
+          PRODUCTS[c.product].resolutionM <= 10 &&
+          (tenMetre === 'prefer' ||
+            dayTime(first.day) - dayTime(c.day) <= DAY_MS),
+      );
+    return finer
+      ? { candidate: finer, reason, certain, finer: true }
+      : { candidate: first, reason, certain };
   }
   return { candidate: null, reason: null, certain };
 }

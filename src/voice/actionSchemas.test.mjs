@@ -93,11 +93,13 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // control_cockpit's aircraft says analyst_query can find one to name,
     // and that in Cockpit it switches the ride.
     // Mapped installations expose originalName to analyst queries.
+    // find_imagery's source gains s2 and its description names Sentinel-2
+    // 10 m and describes the size and sources-off refusals.
     // Semantic spotlight adds spotlight_entities, clear_spotlight and
     // analyst_query.spotlight.
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
     // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
-    'e655fd64c46098e266db921d385aa868f940916f548ece7151cad8344cad97ab',
+    '6fbee116a2e471940a97fd897947fe6d20dba0f9cfea1ad6374e9fc96e4b58d9',
   );
 });
 

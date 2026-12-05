@@ -117,6 +117,7 @@ function realImageryLayer() {
     host: () => ({ collection: {}, kind: 'globe' }),
     now: () => new Date('2026-09-23T12:00:00Z'),
   });
+  layer.setParams({ detail: '30m' });
   layer.init({ camera: {} });
   layer.enable();
   return { layer, catalog };

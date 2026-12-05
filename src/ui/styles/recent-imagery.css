@@ -131,6 +131,18 @@
     border-color var(--transition-fast),
     background-color var(--transition-fast);
 }
+/* Keep the 10 m size guidance on one line. */
+.recent-imagery-readout .ri-narrow-row {
+  margin-block: 2px;
+  padding: 6px 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  opacity: 0.6;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .recent-imagery-readout .ri-card-open {
   /* Its own surface, wherever the readout shows (its list or Inspect). */
   background: none;

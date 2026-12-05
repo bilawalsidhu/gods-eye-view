@@ -24,6 +24,7 @@ import {
   utcDay,
   validateBox,
   sizeRefusal,
+  tenMetreAllowed,
   viirsCandidates,
   wvsSnapshotUrl,
 } from './model.js';
@@ -726,4 +727,105 @@ test('every edge and every box entry point refuses a missing edge', async () => 
     }
   }
   assert.ok(dequantizeBox({ west: 0, south: 0, east: 100000, north: 100000 }));
+});
+
+test('S2 sorts before S30 on the same day', () => {
+  const merged = mergeCandidates([
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-29', [5])],
+  ]);
+  assert.deepEqual(
+    merged.map((c) => c.product),
+    ['S2', 'S30'],
+  );
+});
+
+test('START HERE takes a clear S2 day over the same day HLS', () => {
+  const result = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-29', [5]),
+  ]);
+  assert.equal(result.candidate.product, 'S2');
+  assert.equal(result.reason, 'clear');
+});
+
+test('a newer clear HLS day beats an older clear S2 day', () => {
+  const result = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-27', [5]),
+  ]);
+  assert.equal(result.reason, 'clear');
+  assert.equal(result.candidate.product, 'S30');
+});
+
+test('a clear S2 day one day older beats a newer clear HLS day', () => {
+  const { candidate, reason } = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-28', [5]),
+  ]);
+  assert.equal(candidate.product, 'S2');
+  assert.equal(reason, 'clear');
+});
+
+test('prefer mode takes an older clear S2 day', () => {
+  const { candidate } = rankLatest(
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-22', [5])],
+    { tenMetre: 'prefer' },
+  );
+  assert.equal(candidate.product, 'S2');
+});
+
+test('prefer mode keeps the tier order', () => {
+  const { candidate } = rankLatest(
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-28', [95])],
+    { tenMetre: 'prefer' },
+  );
+  assert.equal(candidate.product, 'S30');
+});
+
+test('a cloudy S2 day does not beat a newer clear HLS day', () => {
+  assert.equal(
+    rankLatest([hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-28', [95])])
+      .candidate.product,
+    'S30',
+  );
+});
+
+test('the 10 m limit is 200 km', () => {
+  const square = (km) => {
+    const half = km / 2 / 111.32;
+    return { west: -half, east: half, south: -half, north: half };
+  };
+  assert.equal(tenMetreAllowed(square(199.9)), true);
+  assert.equal(tenMetreAllowed(square(200.1)), false);
+});
+
+test('the 200 km limit is measured on the share-rounded box and survives a round trip', () => {
+  for (const [south, east, allowed] of [
+    [-5000, 179662, true],
+    [-5000, 179663, false],
+    [5995000, 359324, true],
+    [5995000, 359325, false],
+  ]) {
+    const box = dequantizeBox({ west: 0, east, south, north: south + 10000 });
+    assert.equal(tenMetreAllowed(box), allowed);
+    assert.equal(tenMetreAllowed(dequantizeBox(quantizeBox(box))), allowed);
+  }
+});
+
+test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
+  assert.equal(
+    formatCandidateReadout(
+      groupGranulesByDay([
+        granule({
+          product: 'S2',
+          cloud: 7,
+          timeStart: '2026-09-20T07:22:45Z',
+          timeEnd: '2026-09-20T07:22:45Z',
+        }),
+      ])[0],
+      '2026-09-21T12:00:00Z',
+      READOUT_WORDS,
+    ),
+    'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
+  );
 });
