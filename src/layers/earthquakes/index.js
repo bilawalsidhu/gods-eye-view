@@ -199,9 +199,7 @@ export function createEarthquakesLayer({
   function discItem(event, faded = false, dimmed = false, highlighted = false) {
     const radius = earthquakeDiscRadiusM(event.mag);
     const [r, g, b] =
-      highlighted && !faded
-        ? SPOTLIGHT_MATCH_RGBA
-        : depthColor(event.depthKm || 0);
+      highlighted && !faded ? SPOTLIGHT_MATCH_RGBA : depthColor(event.depthKm);
     const baseAlpha = faded
       ? SELECTED_DISC_ALPHA
       : highlighted
@@ -255,7 +253,7 @@ export function createEarthquakesLayer({
         magnitude: event.mag,
         accent: highlighted
           ? SPOTLIGHT_MATCH_COLOR_CSS
-          : depthAccent(event.depthKm || 0),
+          : depthAccent(event.depthKm),
       });
       if (dimmed) label.opacity = 0.25;
       if (canSelect()) {
@@ -374,7 +372,7 @@ export function createEarthquakesLayer({
       interactive: true,
       title,
       details,
-      accent: depthAccent(event.depthKm || 0),
+      accent: depthAccent(event.depthKm),
       position: fromDegrees(event.lon, event.lat),
     });
     if (_selectedLink) {
@@ -417,7 +415,7 @@ export function createEarthquakesLayer({
           ? () => groundHeight(_viewer, event.lon, event.lat)
           : null,
         radiusM: earthquakeDiscRadiusM(event.mag),
-        color: depthAccent(event.depthKm || 0),
+        color: depthAccent(event.depthKm),
       },
       { restart: user },
     );
