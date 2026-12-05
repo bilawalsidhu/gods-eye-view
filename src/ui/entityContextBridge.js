@@ -537,9 +537,18 @@ export function installEntityContext({
           current.title !== current.key
             ? current.title
             : null;
-        return publicEventTitle && !shared.approximateCellCenter
-          ? { ...shared, name: publicEventTitle }
-          : shared;
+        // The chip and the person's echo keep the shown name; the model also
+        // gets the data name its tools know.
+        const dataName =
+          current.dataName && current.dataName !== title
+            ? current.dataName
+            : null;
+        if (shared.approximateCellCenter) return shared;
+        return {
+          ...shared,
+          ...(publicEventTitle && { name: publicEventTitle }),
+          ...(dataName && { dataName }),
+        };
       },
     });
   }

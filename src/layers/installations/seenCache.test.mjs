@@ -217,3 +217,30 @@ test('installation_seen_alias: one OSM way named in a wide view and loaded by Ov
     `one way listed under two ids: ${rows.map((r) => r.identity.id)}`,
   );
 });
+
+test('a remembered site keeps its names by language and its name as mapped', async () => {
+  const f = fixture();
+  await f.load({
+    boxNext: { west: 1, east: 1.1, south: 2, north: 2.1 },
+    mappedNext: {
+      records: [
+        site('osm:balad', 1.05, 2.05, {
+          name: 'Balad Air Base',
+          originalName: 'قاعدة بلد الجوية',
+          localNames: { en: 'Balad Air Base', ru: 'Авиабаза Балад' },
+        }),
+      ],
+      wide: false,
+    },
+  });
+  await f.load({
+    boxNext: { west: 5, east: 5.1, south: 6, north: 6.1 },
+    mappedNext: { records: [], wide: false },
+  });
+  const [seen] = f.methods.getSeenRecords();
+  assert.equal(seen.originalName, 'قاعدة بلد الجوية');
+  assert.deepEqual(seen.localNames, {
+    en: 'Balad Air Base',
+    ru: 'Авиабаза Балад',
+  });
+});
