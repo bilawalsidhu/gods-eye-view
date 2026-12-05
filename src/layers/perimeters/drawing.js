@@ -1,6 +1,7 @@
 /**
- * The Fire Perimeters layer's draw sets: each fire one fill, its outer edge
- * a bright line over a dark halo, and a flame marker for far zoom.
+ * The Fire Perimeters layer's draw sets: each fire one translucent ember fill,
+ * its outer edge a crisp ember-orange line over a soft deep-crimson glow, and
+ * a compact FIRMS-style radial ember glow from afar.
  */
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
@@ -16,16 +17,16 @@ export const PERIMETER_LEGEND = Object.freeze({
   label: msg('Burned area'),
 });
 
-/** Every piece's fill. */
-export const PERIMETER_FILL = hexColor(BURNED_COLOR, 0.62);
-/** Every fire's edge, and the dark halo under it. */
+/** Every piece's fill: translucent burn wash so terrain stays legible underneath. */
+export const PERIMETER_FILL = hexColor(BURNED_COLOR, 0.34);
+/** Every fire's outer edge, and a subtle warm ember-red halo under it (no heavy dark outline). */
 export const PERIMETER_EDGE = Object.freeze({
-  widthPx: 3,
-  style: { kind: 'solid', color: hexColor('#ffb347', 1) },
+  widthPx: 1.4,
+  style: { kind: 'solid', color: hexColor('#ff6e30', 0.84) },
 });
 export const PERIMETER_HALO = Object.freeze({
-  widthPx: 8,
-  style: { kind: 'solid', color: hexColor('#160904', 0.75) },
+  widthPx: 2.6,
+  style: { kind: 'solid', color: hexColor('#d2401f', 0.22) },
 });
 
 /**
@@ -68,22 +69,63 @@ const FILL_MIN_VERTICES = 6000;
 const LINE_SHARE = 8;
 export const LINE_MIN_VERTICES = 6000;
 
-/** Marker sizes, CSS pixels: by acres, from 100 acres up to a million. */
-const MARKER_PX = Object.freeze({ min: 22, max: 44, unknown: 24 });
 /**
- * Markers show from this eye distance out, metres; nearer, the perimeter
- * takes over. Labels (`PERIMETER_LABEL_RANGE_M`) show from here too.
+ * Compact FIRMS-style thermal ember marker sizes (CSS px, square): log-scaled
+ * gently from 12 px (small fires) up to 26 px (megafires), matching the scale
+ * and restraint of Active Fires' individual detection glows.
  */
-export const PERIMETER_MARKER_FROM_M = 80_000;
+const MARKER_PX = Object.freeze({ min: 12, max: 26, unknown: 14 });
 /**
- * Name labels show between these eye distances, metres: from where the
- * markers do (`PERIMETER_MARKER_FROM_M`).
+ * Floor and ceiling eye distances (metres) where a fire's far-zoom ember
+ * indicator has fully handed off to its mapped 1:1 perimeter polygon.
  */
-export const PERIMETER_LABEL_RANGE_M = Object.freeze([
-  PERIMETER_MARKER_FROM_M,
-  1_200_000,
-]);
-const FLAME_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="80" viewBox="0 0 64 80"><path d="M33 3c4 14 21 23 21 45a22 22 0 0 1-44 0c0-11 6-18 11-23 0 8 4 13 9 15-3-13 0-25 3-37z" fill="${BURNED_COLOR}" stroke="#160904" stroke-width="4" stroke-linejoin="round"/><path d="M32 40c4 6 11 10 11 18a11 11 0 0 1-22 0c0-7 5-11 11-18z" fill="#ffd27a"/></svg>`;
+export const PERIMETER_MARKER_FLOOR_M = 40_000;
+export const PERIMETER_MARKER_CEIL_M = 1_500_000;
+/**
+ * Eye distance multiplier against `sqrt(acres)` where a fire's 1:1 perimeter
+ * polygon spans cleanly on screen and takes over from the far-zoom ember glow.
+ */
+const PERIMETER_MARKER_HANDOFF_FACTOR = 2700;
+/**
+ * Dissolve band multiplier (`far = 3 * near`). Both Cesium and WorldFX ease
+ * NearFar curves by `t^0.2`, so a 3× band dissolves smoothly into the polygon.
+ */
+const PERIMETER_MARKER_FADE_MULT = 3;
+/**
+ * Orbital restraint: past regional altitude, embers shrink gently to 0.58× so
+ * globe and continental views stay light and clean instead of crowding the map.
+ */
+export const PERIMETER_MARKER_SCALE_BY_DISTANCE = Object.freeze({
+  near: 1_500_000,
+  nearValue: 1,
+  far: 18_000_000,
+  farValue: 0.58,
+});
+/** Minimum click target in CSS pixels so compact embers stay easy to select. */
+export const PERIMETER_MARKER_PICK_PROXY = Object.freeze({
+  size: Object.freeze([24, 24]),
+});
+/** Name labels show between these eye distances, metres. */
+export const PERIMETER_LABEL_RANGE_M = Object.freeze([80_000, 1_200_000]);
+
+/**
+ * Single shared FIRMS-style radial ember glow (1 atlas slot, 128 px square):
+ * warm near-white incandescent centre fading through `FRP_RAMP` flame orange
+ * and ember red to transparent — matching Active Fires' individual detection
+ * glow sprites with zero hard outlines or cartoon strokes.
+ */
+const PERIMETER_MARKER_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">` +
+  `<defs><radialGradient id="e" cx="64" cy="64" r="64" gradientUnits="userSpaceOnUse">` +
+  `<stop offset="0" stop-color="#fff9e2" stop-opacity="0.96"/>` +
+  `<stop offset="0.18" stop-color="#fdc84a" stop-opacity="0.92"/>` +
+  `<stop offset="0.34" stop-color="#f06a28" stop-opacity="0.82"/>` +
+  `<stop offset="0.56" stop-color="#d2401f" stop-opacity="0.38"/>` +
+  `<stop offset="0.78" stop-color="#9e2a1b" stop-opacity="0.12"/>` +
+  `<stop offset="1" stop-color="#9e2a1b" stop-opacity="0"/>` +
+  `</radialGradient></defs>` +
+  `<circle cx="64" cy="64" r="64" fill="url(#e)"/>` +
+  `</svg>`;
 
 const PICK_PREFIX = 'fire-perimeter:';
 
@@ -103,8 +145,7 @@ const validLine = (line, min) =>
   );
 
 /**
- * A fire's marker size for its `acres`, CSS pixels: `[width, height]`, 1.25
- * times as tall as wide.
+ * A fire's far-zoom ember quad size for its `acres`, CSS pixels: square `[px, px]`.
  */
 export function perimeterMarkerSize(acres) {
   let px = MARKER_PX.unknown;
@@ -113,7 +154,32 @@ export function perimeterMarkerSize(acres) {
     const t = Math.min(1, Math.max(0, (Math.log10(acres) - 2) / 4));
     px = Math.round(min + (max - min) * t);
   }
-  return [px, Math.round(px * 1.25)];
+  return [px, px];
+}
+
+/**
+ * Eye distance (metres) at which a fire's far-zoom ember indicator finishes
+ * handing off to its mapped 1:1 perimeter polygon, quantised to 1 km and
+ * clamped to `[FLOOR, CEIL]`.
+ */
+export function perimeterMarkerHandoffM(acres) {
+  if (!(Number.isFinite(acres) && acres > 0)) return PERIMETER_MARKER_FLOOR_M;
+  const rawKm = Math.round(
+    (PERIMETER_MARKER_HANDOFF_FACTOR * Math.sqrt(acres)) / 1000,
+  );
+  return Math.min(
+    PERIMETER_MARKER_CEIL_M,
+    Math.max(PERIMETER_MARKER_FLOOR_M, rawKm * 1000),
+  );
+}
+
+/**
+ * Vertical clearance (CSS px) for a fire's `"name · acres"` label above its
+ * centred ember marker.
+ */
+export function perimeterLabelGapPx(acres) {
+  const [px] = perimeterMarkerSize(acres);
+  return Math.ceil(px * 0.38) + 6;
 }
 
 /** Ids `<key><n>`, `n` counted from 0 for each key. */
@@ -171,6 +237,8 @@ export function createPerimeterDrawing({
    * vertices, chunk}`, with its valid rings and lines in degrees.
    */
   const drawn = new Map();
+  /** Fires that currently have at least one drawn fill or outline. */
+  const drawnFires = new Set();
   let markers = null;
   let markersKey = null;
   /**
@@ -374,6 +442,7 @@ export function createPerimeterDrawing({
     groupOf.clear();
     edges.clear();
     drawn.clear();
+    drawnFires.clear();
   }
 
   /**
@@ -388,6 +457,9 @@ export function createPerimeterDrawing({
     const parts = pieces.map((piece) =>
       pieceParts(piece, `${PICK_PREFIX}${piece.fireId}:`, nextId),
     );
+    drawnFires.clear();
+    for (const part of parts)
+      if (part.fills.length || part.outline.length) drawnFires.add(part.fireId);
     if (!chunks.length)
       chunks.push({
         set: makeSet('fills'),
@@ -547,6 +619,9 @@ export function createPerimeterDrawing({
         fillsHandedOff,
       );
     if (dirty.size) drawEdges(dirty, keys);
+    drawnFires.clear();
+    for (const part of drawn.values())
+      if (part.fills.length || part.outline.length) drawnFires.add(part.fireId);
     mode = 'changes';
     return { added: fresh.length, removed };
   }
@@ -669,35 +744,54 @@ export function createPerimeterDrawing({
   }
 
   /**
-   * A flame marker at each fire's card anchor (`fires`, by id), sized by
-   * its acres, shown from `PERIMETER_MARKER_FROM_M` out; written only when
-   * a fire, its marker size or its anchor changed.
+   * Compact FIRMS-style ember glow at each fire's card anchor (`fires`, by id):
+   * 1 shared GPU icon slot, 1 draw call, shrinking gently at orbital distances
+   * and dissolving smoothly over `3 × handoffM` into the 1:1 perimeter polygon.
+   * Written only when a fire, its size, its handoff distance, or anchor changed.
    */
   function drawMarkers(fires) {
+    const ordered = [...fires.values()].sort(
+      (a, b) => (Number(b.acres) || 0) - (Number(a.acres) || 0),
+    );
     const items = [];
     const key = [];
-    for (const fire of fires.values()) {
+    for (const fire of ordered) {
       const size = perimeterMarkerSize(fire.acres);
+      const handoffM = drawnFires.has(fire.id)
+        ? perimeterMarkerHandoffM(fire.acres)
+        : PERIMETER_MARKER_FLOOR_M;
       const { lon, lat } = fire.anchor;
-      key.push(`${fire.id}\n${size[0]}\n${lon}\n${lat}`);
+      key.push(`${fire.id}\n${size[0]}\n${handoffM}\n${lon}\n${lat}`);
       items.push({
         id: `${PICK_PREFIX}${fire.id}:marker`,
         meta: { fireId: fire.id },
         pos: fromDegrees(lon, lat),
         height: 'absolute',
-        image: { svg: FLAME_SVG },
+        image: { svg: PERIMETER_MARKER_SVG },
         size,
-        anchor: 'bottom',
-        displayRange: [PERIMETER_MARKER_FROM_M, Infinity],
+        anchor: 'center',
+        displayRange: [handoffM, Infinity],
+        fadeByDistance: {
+          near: handoffM,
+          nearValue: 0,
+          far: Math.round(handoffM * PERIMETER_MARKER_FADE_MULT),
+          farValue: 1,
+        },
+        scaleByDistance: PERIMETER_MARKER_SCALE_BY_DISTANCE,
         disableDepthTest: Infinity,
-        // The hold motion draws the flames on the renderer's moving-icon
-        // path, with the aircraft, so `drawOrder` keeps them under the planes.
-        ...(gpuMarkers ? { motion: { kind: 'hold' } } : {}),
+        // GPU icons carry both the hold motion (so `drawOrder` keeps them
+        // under aircraft) and the larger click target; WebGL 1 billboards
+        // omit both so Cesium never routes them onto the WebGL-1-rejected path.
+        ...(gpuMarkers
+          ? {
+              pickProxy: PERIMETER_MARKER_PICK_PROXY,
+              motion: { kind: 'hold' },
+            }
+          : {}),
       });
     }
     const joined = key.join('\n\n');
     if (joined === markersKey) return;
-    markersKey = joined;
     markers ??= draw.icons({
       id: `${prefix}:${count++}:markers`,
       show: show(),
@@ -705,6 +799,7 @@ export function createPerimeterDrawing({
       drawOrder: spriteDrawOrder('fire-perimeters'),
     });
     markers.set(items);
+    markersKey = joined;
   }
 
   return {
