@@ -960,6 +960,7 @@ test('share links restore the box, both pins, the mode and a non-default split o
     split: 30,
     viirs: false,
     detail: '250m',
+    maxCloud: 'any',
   });
   assert.deepEqual(f.dataManager.adopted, [], 'a restore publishes nothing');
   // String modes and junk.
