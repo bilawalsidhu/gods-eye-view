@@ -4861,3 +4861,29 @@ test('camera moves never bring a failed catalog forward: it waits for its backof
   assert.equal(asked(), 2, 'the retry asks once');
   assert.equal(app.state()._catalogFailures, 2);
 });
+
+test('turning the layer off and on never brings a failed catalog forward', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t);
+  const flush = async () => {
+    for (let i = 0; i < 4; i += 1) await tickImmediate();
+  };
+  const asked = () =>
+    app.requested.filter((url) => url === '/api/transit/feeds').length;
+  app.layer.enable(app.viewer);
+  await flush();
+  assert.equal(asked(), 1);
+  app.layer.disable(app.viewer);
+  app.layer.enable(app.viewer);
+  await flush();
+  assert.equal(asked(), 1, 'nothing asked on enable before the backoff');
+  app.advance(CATALOG_RETRY_FIRST_MS - 1_000);
+  await flush();
+  assert.equal(asked(), 1);
+  app.advance(1_000);
+  await flush();
+  assert.equal(asked(), 2, 'asked once when the backoff is due');
+  app.advance(1_000);
+  await flush();
+  assert.equal(asked(), 2);
+});
