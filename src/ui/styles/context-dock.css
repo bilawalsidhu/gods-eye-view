@@ -119,10 +119,23 @@ body.context-docked #global-context-panel .global-context-panel-inner {
   background: var(--accent-dim);
 }
 
+#global-context-panel {
+  --context-head-height: 28px;
+}
+
 /* Context's header buttons are one size on one line: search, expand, the
-   edge switch and the ▶ that folds it. */
+   edge switch and the ▶ that folds it. The header stays at the top while the
+   cards scroll under it, painted like the radio foot at the bottom; the
+   shadow covers the panel's top padding (14 px, 22 px expanded), where cards
+   would show above it. */
 #global-context-panel:not(.collapsed) .panel-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  min-height: var(--context-head-height);
   align-items: center;
+  background: rgba(12, 12, 20, 0.96);
+  box-shadow: 0 -24px 0 24px rgba(12, 12, 20, 0.96);
 }
 
 #global-context-panel:not(.collapsed)
@@ -130,8 +143,8 @@ body.context-docked #global-context-panel .global-context-panel-inner {
   :is(.ui-panel-edge, .panel-collapse-btn) {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--context-head-height);
+  height: var(--context-head-height);
   margin-block: 0;
   padding: 0;
   border-radius: var(--btn-radius);
@@ -148,7 +161,7 @@ body.mobile-shell .context-dock-btn {
 /* A UiSearchField (search-field.css). */
 .context-search {
   position: sticky;
-  top: 0;
+  top: var(--context-head-height);
   z-index: 2;
   flex: none;
   box-sizing: border-box;
