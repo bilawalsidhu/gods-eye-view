@@ -1060,6 +1060,8 @@ onMounted(() => {
   if (typeof MutationObserver === 'function' && globalThis.document?.body) {
     layoutObserver = new MutationObserver(queueLift);
     layoutObserver.observe(globalThis.document.body, { attributes: true, attributeFilter: ['class'] });
+    // The World Timeline lifts the voice bar without resizing it, and marks <html>.
+    layoutObserver.observe(globalThis.document.documentElement, { attributes: true, attributeFilter: ['class'] });
     const hudRoot = globalThis.document.getElementById('intel-hud');
     if (hudRoot) layoutObserver.observe(hudRoot, { attributes: true });
     // The column moves Context without resizing it (its top rises or
