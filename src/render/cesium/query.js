@@ -349,6 +349,65 @@ export function createCesiumQuery({
   const projectedPoint = new Cesium.Cartesian3();
   const projectedWindow = new Cesium.Cartesian2();
 
+  /**
+   * `worldToWindowCoordinates` for a batch in 3D: the same operations in
+   * the same order (eye offset zero), so each point lands where the
+   * per-point call puts it, bit for bit; NaN where it returns nothing.
+   * @param {ArrayLike<number>} source - x, y, z per point.
+   * @param {Float64Array|number[]} out - x, y per point.
+   */
+  function projectMany3d(source, out) {
+    const canvas = scene.canvas;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const v = scene.camera.viewMatrix;
+    const frustum = scene.camera.frustum;
+    const m = frustum.projectionMatrix;
+    const orthographic =
+      frustum instanceof Cesium.OrthographicFrustum ||
+      frustum instanceof Cesium.OrthographicOffCenterFrustum;
+    const halfWidth = width * 0.5;
+    const halfHeight = height * 0.5;
+    const offsetX = 0.0 + halfWidth;
+    const offsetY = 0.0 + halfHeight;
+    for (let i = 0, j = 0; i + 2 < source.length; i += 3, j += 2) {
+      const x = source[i];
+      const y = source[i + 1];
+      const z = source[i + 2];
+      // Eye coordinates (Matrix4.multiplyByVector, w = 1).
+      let ex = v[0] * x + v[4] * y + v[8] * z + v[12] * 1;
+      let ey = v[1] * x + v[5] * y + v[9] * z + v[13] * 1;
+      let ez = v[2] * x + v[6] * y + v[10] * z + v[14] * 1;
+      const ew = v[3] * x + v[7] * y + v[11] * z + v[15] * 1;
+      // The zero eye offset still adds 0 x normalize(eye), as Cesium does.
+      // A point at the eye gives NaN here and in Cesium's release build,
+      // the one shipped; only its debug build throws there instead.
+      const length = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      const zx = 0 * (ex / length);
+      const zy = 0 * (ey / length);
+      const zz = 0 * (ez / length);
+      ex += 0 + zx;
+      ey += 0 + zy;
+      ez += zz;
+      // Clip coordinates.
+      const cx = m[0] * ex + m[4] * ey + m[8] * ez + m[12] * ew;
+      const cy = m[1] * ex + m[5] * ey + m[9] * ez + m[13] * ew;
+      const cz = m[2] * ex + m[6] * ey + m[10] * ez + m[14] * ew;
+      const cw = m[3] * ex + m[7] * ey + m[11] * ez + m[15] * ew;
+      if (cz < 0 && !orthographic) {
+        out[j] = NaN;
+        out[j + 1] = NaN;
+        continue;
+      }
+      // Perspective divide, then the viewport transform.
+      const nx = cx / cw;
+      const ny = cy / cw;
+      const nz = cz / cw;
+      out[j] = halfWidth * nx + 0 * ny + 0 * nz + offsetX;
+      out[j + 1] = height - (0 * nx + halfHeight * ny + 0 * nz + offsetY);
+    }
+  }
+
   const query = {
     pick(x, y, window = {}) {
       const width = window.width ?? 3;
@@ -411,6 +470,13 @@ export function createCesiumQuery({
       return s ? { x: s.x, y: s.y } : null;
     },
     projectMany(source, out) {
+      // In 3D the scene's own projection, its arithmetic step for step
+      // (`SceneTransforms.worldToWindowCoordinates`), with the matrices and
+      // the canvas size read once for the batch, not once per point.
+      if (scene.frameState?.mode === Cesium.SceneMode.SCENE3D) {
+        projectMany3d(source, out);
+        return;
+      }
       const p = projectedPoint;
       const s = projectedWindow;
       for (let i = 0, j = 0; i + 2 < source.length; i += 3, j += 2) {

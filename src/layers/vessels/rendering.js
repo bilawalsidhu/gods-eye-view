@@ -230,11 +230,12 @@ const FIXED_MARKS = new Set(['aid', 'station', 'platform', 'beacon']);
 const recordClasses = new WeakMap();
 
 /**
- * What a record is (`nonVesselKind`) and its category (`vesselCategory`),
- * worked out again only when a field they read changes: the layer asks
- * several times per record on every poll and visibility pass.
+ * What a record is (`nonVesselKind`), its category (`vesselCategory`),
+ * whether it is a fixed mark and its ship kind (`vesselKind`), worked out
+ * again only when a field they read changes: the layer asks several times
+ * per record on every poll and visibility pass.
  * @param {Object} record - Vessel record.
- * @returns {{kind: ?string, category: string}}
+ * @returns {{kind: ?string, category: string, fixed: boolean, shipKind: string}}
  */
 function recordClass(record) {
   let entry = recordClasses.get(record);
@@ -254,7 +255,10 @@ function recordClass(record) {
       virtual: record.virtual,
       kind: nonVesselKind(record),
       category: vesselCategory(record),
+      fixed: false,
+      shipKind: vesselKind(record.type),
     };
+    entry.fixed = FIXED_MARKS.has(entry.kind);
     recordClasses.set(record, entry);
   }
   return entry;
@@ -268,7 +272,7 @@ function recordClass(record) {
  * @returns {boolean}
  */
 export function isFixedMark(record) {
-  return FIXED_MARKS.has(recordClass(record).kind);
+  return recordClass(record).fixed;
 }
 
 export function createRendering({
@@ -813,11 +817,14 @@ export function createRendering({
    * is not shown either (`noteGround`). A hidden one draws no icon, model or
    * card and is not picked.
    */
-  function categoryShown(record) {
+  function categoryShown(
+    record,
+    visual = getVisual(record),
+    cls = recordClass(record),
+  ) {
     // A station whose ground is not known yet is drawn nowhere.
-    if (getVisual(record).groundUnknown === true) return false;
-    if (vesselState.categories[recordClass(record).category] !== false)
-      return true;
+    if (visual.groundUnknown === true) return false;
+    if (vesselState.categories[cls.category] !== false) return true;
     const id = record?.id;
     return (
       Boolean(id) &&
@@ -920,8 +927,12 @@ export function createRendering({
   let lastAidsHidden = false;
 
   /** Whether `record` is hidden as a wide-altitude unselected aid/buoy. */
-  function isAidCulled(record, aidsHidden = lastAidsHidden) {
-    return aidsHidden && isFixedMark(record) && record !== state.selectedRecord;
+  function isAidCulled(record, aidsHidden = lastAidsHidden, cls = null) {
+    return (
+      aidsHidden &&
+      (cls ?? recordClass(record)).fixed &&
+      record !== state.selectedRecord
+    );
   }
 
   /** The icon item a record draws, as it now is. */
@@ -1056,10 +1067,9 @@ export function createRendering({
   }
 
   function shipScale(record) {
-    if (isFixedMark(record)) return AID_SCALE;
-    return (
-      VESSEL_KIND_SCALE[vesselKind(record?.type)] ?? VESSEL_KIND_SCALE.other
-    );
+    const { fixed, shipKind } = recordClass(record);
+    if (fixed) return AID_SCALE;
+    return VESSEL_KIND_SCALE[shipKind] ?? VESSEL_KIND_SCALE.other;
   }
 
   const bracketFrame = new Float64Array(16);
@@ -2052,15 +2062,16 @@ export function createRendering({
 
         for (let i = 0; i < total; i += 1) {
           const record = all[i];
+          const visual = getVisual(record);
+          const cls = recordClass(record);
           if (
-            !categoryShown(record) ||
+            !categoryShown(record, visual, cls) ||
             !seenYet(record) ||
-            isAidCulled(record, lastAidsHidden) ||
+            isAidCulled(record, lastAidsHidden, cls) ||
             vesselSpotlightHidden(record)
           ) {
             continue;
           }
-          const visual = getVisual(record);
           let pos = visual.position;
           let cullPos = visual.cullPosition;
           // Hidden/thinned vessels are skipped by placement & clock passes:
@@ -2096,7 +2107,8 @@ export function createRendering({
               thinMovedLon[i] = liveLon;
             }
           }
-          if (!pos || !isVisible(cullPos, occluder, record)) {
+          // Shown and seen were checked above: only the horizon is left.
+          if (!pos || !isVisible(cullPos, occluder)) {
             continue;
           }
           const p3 = projCount * 3;
@@ -2148,8 +2160,8 @@ export function createRendering({
                 isSpotlightMatch('vessels', record.id, record) ||
                 (record.mmsi &&
                   isSpotlightMatch('vessels', record.mmsi, record))));
-          const fixed = isFixedMark(record);
-          const kind = fixed ? 'other' : vesselKind(record.type);
+          const { fixed, shipKind } = recordClass(record);
+          const kind = fixed ? 'other' : shipKind;
           // Exempt naval/military vessels, primary shipping classes, and large
           // hulls (>= 100 m) from moored small-craft hiding at orbital height.
           const isLargeOrPrimary =
@@ -2202,7 +2214,8 @@ export function createRendering({
 
       for (let i = 0; i < total; i += 1) {
         const record = all[i];
-        const { category } = recordClass(record);
+        const cls = recordClass(record);
+        const { category } = cls;
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
         if (spotlightTargeted) {
@@ -2220,7 +2233,7 @@ export function createRendering({
           syncRecordIcon(record);
         }
         const wasVisible = visual.visible;
-        const aidHidden = isAidCulled(record, lastAidsHidden);
+        const aidHidden = isAidCulled(record, lastAidsHidden, cls);
         const spotlightHidden = vesselSpotlightHidden(record);
         const spotlightHiddenFlipped =
           Boolean(visual.spotlightHidden) !== spotlightHidden;
@@ -2247,7 +2260,7 @@ export function createRendering({
           !aidHidden &&
           !thinned &&
           !spotlightHidden &&
-          isVisible(visual.cullPosition, occluder, record);
+          isVisible(visual.cullPosition, occluder, record, visual, cls);
         // One that comes into view was not placed while hidden.
         if (visual.visible && wasVisible === false) cameIntoView = true;
         // One in view that the clock passes have not moved to the time yet
@@ -2394,8 +2407,9 @@ export function createRendering({
     return pose?.position ? horizonFrom(pose.position) : null;
   }
 
-  function isVisible(cullPosition, occluder, record) {
-    if (record && (!seenYet(record) || !categoryShown(record))) return false;
+  function isVisible(cullPosition, occluder, record, visual, cls) {
+    if (record && (!seenYet(record) || !categoryShown(record, visual, cls)))
+      return false;
     if (!cullPosition || !occluder) return true;
     return occluder.isPointVisible(cullPosition);
   }
