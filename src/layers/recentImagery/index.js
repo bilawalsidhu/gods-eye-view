@@ -771,14 +771,17 @@ export function createRecentImageryLayer({
   }
 
   /**
-   * A clicked or followed day the cloud limit now hides leaves the map, so
-   * the automatic preview can take its slot.
+   * A clicked or followed day the cloud limit now hides leaves the map, and
+   * a click's hold goes with it, so the automatic preview can take its slot.
+   * Focus on the hidden day moves to that new pick.
    */
   function dropHiddenPreview() {
     const hidden = (key) => key && !cloudListed(candidateFor(key) ?? {});
     if (hidden(_pending?.key)) clearPending();
     if (hidden(_followKey)) _followKey = null;
     if (hidden(_previewKey)) {
+      if (_focusKey === _previewKey) _focusKey = null;
+      _autoHeld = false;
       _previewKey = null;
       _auto = null;
     }

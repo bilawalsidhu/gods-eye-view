@@ -28,12 +28,14 @@ async function fixture({
   detail = '250m',
   before = null,
   watch = null,
+  resolve = true,
 } = {}) {
   const catalog = fakeCatalog();
+  const thumbnails = fakeThumbnails();
   const layer = createRecentImageryLayer({
     catalog,
     renderer: fakeRenderer(),
-    thumbnails: fakeThumbnails(),
+    thumbnails,
     host: () => ({ collection: {}, kind: 'globe' }),
     now: () => new Date('2026-09-21T15:00:00Z'),
     setTimeoutImpl: manualTimers().setTimeoutImpl,
@@ -49,10 +51,11 @@ async function fixture({
   layer.enable();
   if (before) layer.setParams(before);
   layer.setParams(QBOX);
-  for (const search of catalog.searches)
-    search.resolve({ candidates: days, errors: [], s2Cutoff: null });
+  if (resolve)
+    for (const search of catalog.searches)
+      search.resolve({ candidates: days, errors: [], s2Cutoff: null });
   await settle();
-  return { layer, snap: () => layer.getSnapshot() };
+  return { layer, catalog, thumbnails, snap: () => layer.getSnapshot() };
 }
 const keys = (snapshot) => snapshot.candidates.map((c) => c.key);
 
@@ -181,4 +184,45 @@ test('getParams and setParams carry Max cloud; an unknown value is ignored', asy
   assert.equal(layer.getParams().maxCloud, '20');
   layer.setParams({ maxCloud: 'any' });
   assert.equal(layer.getParams().maxCloud, 'any');
+});
+
+test('a clicked preview the limit hides lets a later clear day take the map', async () => {
+  const h1 = candidate('S30', '2026-09-19', 60);
+  const h2 = candidate('L30', '2026-09-17', 70);
+  const { layer, catalog, thumbnails, snap } = await fixture({
+    detail: '30m',
+    resolve: false,
+  });
+  const search = catalog.searches.at(-1);
+  search.request.onEarly({ candidates: [h1, h2], errors: [] });
+  thumbnails.probe(h1.key, 'present');
+  thumbnails.probe(h2.key, 'present');
+  await settle();
+  const other = snap().shown.a === h1.key ? h2.key : h1.key;
+  assert.equal(layer.preview(other), true);
+  layer.setParams({ maxCloud: '10' });
+  assert.deepEqual(keys(snap()), []);
+  const s2 = candidate('S2', '2026-09-20', 5);
+  search.resolve({ candidates: [s2, h1, h2], errors: [], s2Cutoff: null });
+  await settle();
+  thumbnails.probe(s2.key, 'present');
+  await settle();
+  assert.equal(snap().recommended?.key, s2.key);
+  assert.equal(snap().shown.a, s2.key);
+});
+
+test('when the limit hides the automatic preview, focus moves to START HERE and it drapes', async () => {
+  const v21 = candidate('VIIRS', '2026-09-21');
+  const o20 = candidate('S30', '2026-09-20', 40);
+  const v19 = candidate('VIIRS', '2026-09-19');
+  const { layer, thumbnails, snap } = await fixture({ days: [v21, o20, v19] });
+  thumbnails.probe(o20.key, 'present');
+  await settle();
+  assert.equal(snap().shown.a, o20.key);
+  layer.setParams({ maxCloud: '10' });
+  assert.equal(snap().recommended?.key, v21.key);
+  thumbnails.probe(v21.key, 'present');
+  await settle();
+  assert.equal(snap().focus?.key, v21.key);
+  assert.equal(snap().shown.a, v21.key);
 });
