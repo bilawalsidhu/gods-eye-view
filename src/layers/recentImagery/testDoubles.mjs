@@ -393,14 +393,18 @@ export function fakeImage({
   subfileType,
   bands,
   gate,
+  // A Sentinel-2 reflectance band: one 16-bit sample.
+  uint16 = false,
+  fail,
 }) {
   const reads = [];
   return {
     reads,
-    fileDirectory:
-      subfileType === undefined
-        ? { ImageLength: height }
-        : { ImageLength: height, NewSubfileType: subfileType },
+    fileDirectory: {
+      ImageLength: height,
+      ...(subfileType !== undefined && { NewSubfileType: subfileType }),
+      ...(uint16 && { SamplesPerPixel: 1, BitsPerSample: [16] }),
+    },
     getWidth: () => width,
     getResolution: () => resolution,
     getOrigin: () => origin,
@@ -409,12 +413,12 @@ export function fakeImage({
       if (gate) await gate;
       reads.push(options);
       options.signal?.throwIfAborted();
+      if (fail) throw new Error(fail);
       const [x0, y0, x1, y1] = options.window;
       const w = x1 - x0;
       const h = y1 - y0;
-      const out = (bands ?? [1, 2, 3]).map((v) =>
-        new Uint8Array(w * h).fill(v),
-      );
+      const Typed = uint16 ? Uint16Array : Uint8Array;
+      const out = (bands ?? [1, 2, 3]).map((v) => new Typed(w * h).fill(v));
       out.width = w;
       out.height = h;
       return out;

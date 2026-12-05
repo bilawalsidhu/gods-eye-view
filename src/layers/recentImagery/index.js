@@ -43,6 +43,9 @@ import {
   tenMetreAllowed,
   SLOT_IDS,
   clampUnit,
+  MAX_CLOUD_STEPS,
+  maxCloudPercent,
+  withinMaxCloud,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { exportGeometry } from './cogTiles.js';
@@ -162,6 +165,8 @@ export function createRecentImageryLayer({
   /** Where ZOOM IN flies for an oversized box or view (degrees), or null. */
   let _refusalTarget = null;
   let _candidates = [];
+  /** The Max cloud limit in percent, or null for Any. */
+  let _maxCloud = null;
   let _truncated = false;
   let _catalogErrors = [];
   let _catalogError = null;
@@ -288,12 +293,18 @@ export function createRecentImageryLayer({
     Boolean(PRODUCTS[candidate?.product]?.cog) &&
     thumbnailFor(candidate)?.status === 'error';
 
-  const sourcedCandidates = () => _candidates.filter(sourceOn);
-  /** Source-on candidates, minus confirmed-empty days unless asked for. */
-  const stripList = () =>
-    _showUnavailable
-      ? sourcedCandidates()
-      : sourcedCandidates().filter((c) => availability(c) !== 'empty');
+  /** Under the Max cloud limit, or pinned: a filter never takes a pick away. */
+  const cloudListed = (candidate) =>
+    withinMaxCloud(candidate, _maxCloud) ||
+    candidate.key === _assigned.a ||
+    candidate.key === _assigned.b;
+  const sourcedCandidates = () =>
+    _candidates.filter((c) => sourceOn(c) && cloudListed(c));
+  /** Minus confirmed-empty days unless asked for. */
+  const withoutEmpty = (list) =>
+    _showUnavailable ? list : list.filter((c) => availability(c) !== 'empty');
+  /** Source-on candidates under the cloud limit, minus confirmed-empty days. */
+  const stripList = () => withoutEmpty(sourcedCandidates());
   const focusIndexIn = (list) =>
     _focusKey ? list.findIndex((candidate) => candidate.key === _focusKey) : -1;
 
@@ -322,7 +333,11 @@ export function createRecentImageryLayer({
     if (_mode === 'ab') out.b = live(_assigned.b);
     const slot = previewSlot();
     const preview =
-      slot && !activeSlotOf(_previewKey) ? live(_previewKey) : null;
+      slot &&
+      !activeSlotOf(_previewKey) &&
+      cloudListed(candidateFor(_previewKey) ?? {})
+        ? live(_previewKey)
+        : null;
     if (preview) {
       out[slot] = preview;
       out.preview = slot;
@@ -369,9 +384,17 @@ export function createRecentImageryLayer({
   const rank = (list) =>
     rankLatest(
       list
-        .filter((candidate) => !previewFailed(candidate))
+        .filter(
+          (candidate) =>
+            !previewFailed(candidate) && withinMaxCloud(candidate, _maxCloud),
+        )
         .map(withAvailability),
-      { truncated: _truncated, tenMetre: preferTenMetre() ? 'prefer' : 'near' },
+      {
+        truncated: _truncated,
+        tenMetre: preferTenMetre() ? 'prefer' : 'near',
+        // A stricter limit raises the bar for a clear day with it.
+        ...(_maxCloud !== null && { maxCloud: Math.min(20, _maxCloud) }),
+      },
     );
 
   /**
@@ -770,6 +793,23 @@ export function createRecentImageryLayer({
     _searchAbort?.abort();
     _searchAbort = null;
     _searching = false;
+  }
+
+  /**
+   * A clicked or followed day the cloud limit now hides leaves the map, and
+   * a click's hold goes with it, so the automatic preview can take its slot.
+   * Focus on the hidden day moves to that new pick.
+   */
+  function dropHiddenPreview() {
+    const hidden = (key) => key && !cloudListed(candidateFor(key) ?? {});
+    if (hidden(_pending?.key)) clearPending();
+    if (hidden(_followKey)) _followKey = null;
+    if (hidden(_previewKey)) {
+      if (_focusKey === _previewKey) _focusKey = null;
+      _autoHeld = false;
+      _previewKey = null;
+      _auto = null;
+    }
   }
 
   function updateAutoPreview() {
@@ -1794,6 +1834,14 @@ export function createRecentImageryLayer({
         },
         /** Whether the 10 m product serves the box; follows the box itself. */
         tenMetreAllowed: !_box || tenMetreAllowed(_box),
+        maxCloud: _maxCloud,
+        /** Days with imagery that only the cloud limit keeps off the list. */
+        cloudHiddenCount:
+          _maxCloud === null
+            ? 0
+            : withoutEmpty(_candidates.filter(sourceOn)).filter(
+                (candidate) => !cloudListed(candidate),
+              ).length,
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
           ? 0
@@ -1858,7 +1906,10 @@ export function createRecentImageryLayer({
       return () => _listeners.delete(listener);
     },
 
-    /** The DETAIL switch: the coarsest resolution to list. */
+    /**
+     * The DETAIL switch (the coarsest resolution to list) and the Max cloud
+     * slider, with how many days the limit leaves listed.
+     */
     getRowControls() {
       const titles = {
         '10m': t('Only 10 m days: Sentinel-2 L2A, every 2–5 days'),
@@ -1878,6 +1929,33 @@ export function createRecentImageryLayer({
             params: { detail: tier, viirs: false },
           })),
         },
+        slider: {
+          id: 'max-cloud',
+          label: t('Max cloud'),
+          ariaLabel: t('Highest cloud cover to list'),
+          valueText:
+            _maxCloud === null
+              ? t('Any', { context: 'cloud filter' })
+              : t('≤ {value}%', { value: _maxCloud }),
+          min: 0,
+          max: MAX_CLOUD_STEPS.length - 1,
+          step: 1,
+          value: MAX_CLOUD_STEPS.indexOf(
+            _maxCloud === null ? 'any' : String(_maxCloud),
+          ),
+          ticks: MAX_CLOUD_STEPS.map((step, index) => ({
+            at: index / (MAX_CLOUD_STEPS.length - 1),
+            label:
+              step === 'any' ? t('Any', { context: 'cloud filter' }) : step,
+          })),
+          params: (value) => ({ maxCloud: MAX_CLOUD_STEPS[Number(value)] }),
+        },
+        ...(_maxCloud !== null && {
+          info: t('{shown} of {total} days shown', {
+            shown: stripList().length,
+            total: withoutEmpty(_candidates.filter(sourceOn)).length,
+          }),
+        }),
       };
     },
 
@@ -1931,6 +2009,14 @@ export function createRecentImageryLayer({
           changed = applyTier('30m');
         }
         changed ||= wasManual !== _detailManual;
+        if (MAX_CLOUD_STEPS.includes(params.maxCloud)) {
+          const limit = maxCloudPercent(params.maxCloud);
+          if (limit !== _maxCloud) {
+            _maxCloud = limit;
+            dropHiddenPreview();
+            changed = true;
+          }
+        }
         if (incomingBox && applyBox(incomingBox)) _boxOrigin = origin;
         if (changed) updateAutoPreview();
         searchForMissing();
@@ -1987,6 +2073,7 @@ export function createRecentImageryLayer({
         split: Math.round(_split * 100),
         viirs: false,
         detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
+        maxCloud: _maxCloud === null ? 'any' : String(_maxCloud),
       };
     },
 
@@ -2010,6 +2097,7 @@ export function createRecentImageryLayer({
         boxes?.some((box) => boxKey(box) === key);
       const usable = (candidate) =>
         sourceOn(candidate) &&
+        cloudListed(candidate) &&
         PRODUCTS[candidate.product] &&
         availability(candidate) !== 'empty';
       const newest = (list) =>

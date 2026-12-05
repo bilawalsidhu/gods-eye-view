@@ -3956,9 +3956,18 @@ test('[Visual-1] cross-continent 6,000 km camera teleport immediately flushes fa
   }
 });
 
+test('the timeline occluder is the element the World Timeline renders', () => {
+  const view = readFileSync(
+    new URL('../ui/views/panels/WorldTimeline.vue', import.meta.url),
+    'utf8',
+  );
+  assert.ok(view.includes('id="world-timeline"'));
+  assert.ok(WORLD_OVERLAY_OCCLUDER_SELECTORS.includes('#world-timeline'));
+});
+
 test('[Visual-2] ambient cards treat timeline bar, corner actions, command dock, and open drawers as hard exclusions', () => {
   for (const selector of [
-    '.gev-globe-timeline',
+    '#world-timeline',
     '#corner-actions',
     '#key-setup-chip',
     '.panel-collapsible:not(.collapsed)',
@@ -3975,7 +3984,7 @@ test('[Visual-2] ambient cards treat timeline bar, corner actions, command dock,
     dpr: 1,
     occluders: [
       {
-        selector: '.gev-globe-timeline',
+        id: 'world-timeline',
         rect: { left: 100, top: 520, width: 600, height: 56 },
       },
       {

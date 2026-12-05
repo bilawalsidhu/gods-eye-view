@@ -82,21 +82,24 @@ export const PRODUCTS = Object.freeze({
           'assets.visual.proj:epsg',
           'assets.visual.proj:code',
           'assets.thumbnail.href',
+          // The reflectance bands, read instead of the TCI where it clips
+          // (see tone.js).
+          'properties.earthsearch:boa_offset_applied',
+          'assets.red.href',
+          'assets.green.href',
+          'assets.blue.href',
         ]),
         exclude: Object.freeze([
           'links',
           ...[
             'aot',
-            'blue',
             'cloud',
             'coastal',
             'granule_metadata',
-            'green',
             'nir',
             'nir08',
             'nir09',
             'product_metadata',
-            'red',
             'rededge1',
             'rededge2',
             'rededge3',
@@ -916,6 +919,36 @@ export function hlsDaysOver(
     ...c,
     coverage: coverageFor(c, box),
   }));
+}
+
+/** The Max cloud stops, Any first; a share link stores one of these. */
+export const MAX_CLOUD_STEPS = Object.freeze(['any', '50', '20', '10']);
+
+/**
+ * The percent a Max cloud value stands for: null for Any or anything that is
+ * not one of the stops.
+ * @param {string | number | null | undefined} value
+ * @returns {number | null}
+ */
+export function maxCloudPercent(value) {
+  const step = String(value ?? '');
+  return step !== 'any' && MAX_CLOUD_STEPS.includes(step) ? Number(step) : null;
+}
+
+/**
+ * Whether a day stays listed under a cloud limit: its cloudiest scene, in
+ * the whole percent its card shows, is at or under it. The daily overview
+ * has no cloud figure and always stays; an optical day with no figure does
+ * not, as it cannot be said to be under.
+ * @param {object} candidate
+ * @param {number | null} limit Percent, or null for Any.
+ * @returns {boolean}
+ */
+export function withinMaxCloud(candidate, limit) {
+  if (limit === null || limit === undefined) return true;
+  if (PRODUCTS[candidate?.product]?.overview) return true;
+  const max = candidate?.cloud?.max;
+  return Number.isFinite(max) && Math.round(max) <= limit;
 }
 
 /**
