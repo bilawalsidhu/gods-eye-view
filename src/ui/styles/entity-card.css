@@ -3459,6 +3459,10 @@
   place-items: center;
   width: 1.5rem;
   height: 1.5rem;
+  /* The glyph fills the small square; a padding from elsewhere (a stylesheet
+     that brings jQuery UI's `.ui-button` rule into the page) would push it
+     off-centre. */
+  padding: 0;
   font-size: 0.9rem;
   color: #e8fbff;
   background: #111921;
