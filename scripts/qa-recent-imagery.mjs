@@ -315,6 +315,13 @@ const click = (selector) =>
 const clickAction = (id) => click(`${PANEL} [data-action-id="${id}"]`);
 const clickMode = (mode) => click(`${PANEL} .ri-mode-btn[data-mode="${mode}"]`);
 const focusStrip = async () => {
+  // A new box lists its days once its catalogue searches answer, which can
+  // take tens of seconds.
+  await until(
+    (panel) => Boolean(document.querySelector(`${panel} .ri-card-open`)),
+    PANEL,
+    60_000,
+  );
   const focused = await page.evaluate((panel) => {
     const button =
       document.querySelector(`${panel} .ri-card.focused .ri-card-open`) ||
@@ -467,13 +474,21 @@ const measure = () =>
       const el = document.querySelector(selector);
       const rect = el?.getBoundingClientRect();
       const top = origin(el);
+      // A hidden control has no place to keep: its box is 0×0 at an offset
+      // that follows the panel's scroll in Context.
+      if (el && !el.checkVisibility()) {
+        out.rects[name] = [0, 0, 0, 0];
+        continue;
+      }
       out.rects[name] =
         rect && panelRect
           ? [
               rect.left - panelRect.left,
               rect.top - top,
               rect.width,
-              rect.height,
+              // The day count makes the heading taller than its name alone;
+              // the parts under it are measured from its bottom.
+              name === 'strip-heading' ? 0 : rect.height,
             ].map(round)
           : null;
     }
@@ -1028,8 +1043,9 @@ try {
     JSON.stringify(chipLabels),
   );
   await checkLayout('A / B, A pinned');
+  // Home lands on the first day, so the other day is a later one.
   const secondIndex = (await state()).candidates.findIndex(
-    (c) => c.key !== targetKey && c.drapable,
+    (c, i) => i > 0 && c.key !== targetKey && c.drapable,
   );
   const secondKey = current.candidates[secondIndex]?.key;
   await focusStrip();
@@ -1612,10 +1628,18 @@ try {
     await page.keyboard.press('ArrowRight');
     await wait(600);
     const afterArrows = await bodyScroll();
+    // Arrows scroll the focused day into view, and no further.
+    const focusedInView = await page.evaluate(() => {
+      const body = window.__riQa.scroller().getBoundingClientRect();
+      const row = document.activeElement?.getBoundingClientRect();
+      return (
+        Boolean(row) && row.top >= body.top - 1 && row.bottom <= body.bottom + 1
+      );
+    });
     check(
-      'the body scroll position survives arrow navigation',
-      Math.abs(afterArrows.top - start.top) <= 1,
-      `before=${start.top} after=${JSON.stringify(afterArrows)}`,
+      'arrow navigation keeps the body scrolled and the focused day in view',
+      afterArrows.top > 0 && focusedInView,
+      `before=${start.top} after=${JSON.stringify(afterArrows)} inView=${focusedInView}`,
     );
     await shot('08-scrolled');
   }
