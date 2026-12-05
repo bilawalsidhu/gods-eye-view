@@ -2025,6 +2025,7 @@ export function createRecentImageryLayer({
         boxes?.some((box) => boxKey(box) === key);
       const usable = (candidate) =>
         sourceOn(candidate) &&
+        cloudListed(candidate) &&
         PRODUCTS[candidate.product] &&
         availability(candidate) !== 'empty';
       const newest = (list) =>

@@ -226,3 +226,20 @@ test('when the limit hides the automatic preview, focus moves to START HERE and 
   assert.equal(snap().focus?.key, v21.key);
   assert.equal(snap().shown.a, v21.key);
 });
+
+test('a map click names only a day the limit lists', async () => {
+  const footprint = [
+    [-97.8, 30.2],
+    [-97.7, 30.2],
+    [-97.7, 30.3],
+    [-97.8, 30.3],
+  ];
+  const cloudy = candidate('S30', '2026-09-20', 80);
+  cloudy.granules[0].footprint = footprint;
+  const clear = candidate('L30', '2026-09-17', 5);
+  clear.granules[0].footprint = footprint;
+  const { layer } = await fixture({ days: [cloudy, clear], detail: '30m' });
+  assert.equal(layer.getValueAt(30.25, -97.75).value, 'Sep 20, 2026');
+  layer.setParams({ maxCloud: '10' });
+  assert.equal(layer.getValueAt(30.25, -97.75).value, 'Sep 17, 2026');
+});
