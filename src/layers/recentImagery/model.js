@@ -463,8 +463,9 @@ export function boxForSite(outline) {
     2 * halfLonSpan * KM_PER_DEG_LAT * cosLat > MAX_BOX_SIDE_KM ||
     2 * halfLatSpan * KM_PER_DEG_LAT > MAX_BOX_SIDE_KM
   ) {
-    // A millimetre under the cap: rounding can put the cap itself over it.
-    const box = boxFromPin(centre.lon, centre.lat, MAX_BOX_SIDE_KM - 1e-6);
+    // 5 m under the cap: a share link rounds edges to 1e-5° (about 1 m),
+    // which can put the cap itself over it.
+    const box = boxFromPin(centre.lon, centre.lat, MAX_BOX_SIDE_KM - 0.005);
     if (box) return { box, centred: true };
   }
   const minHalfDeg = MIN_SITE_SIDE_KM / 2 / KM_PER_DEG_LAT;

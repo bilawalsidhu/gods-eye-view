@@ -950,3 +950,24 @@ test('the height whose top-down view shows a whole box, a little wider than the 
   assert.ok(Math.abs(across - mirror) < 1e-6);
   assert.equal(boxViewHeightM(null, view), null);
 });
+
+test('a centred site box stays under the cap through a share link', () => {
+  // Sites over the cap at many latitudes and widths; the link rounds edges.
+  for (let lat = -70; lat <= 70; lat += 3.7)
+    for (let span = 9; span <= 40; span += 2.3) {
+      const site = {
+        west: 10,
+        south: lat - 5,
+        east: 10 + span,
+        north: lat + 5,
+      };
+      const result = boxForSite(site);
+      assert.equal(result.centred, true, JSON.stringify(site));
+      const restored = dequantizeBox(quantizeBox(result.box));
+      assert.equal(
+        validateBox(restored).ok,
+        true,
+        `${JSON.stringify(site)} → ${validateBox(restored).message}`,
+      );
+    }
+});
