@@ -124,6 +124,7 @@
     "Ironbow",
     "Jazz",
     "LIVE",
+    "Land",
     "Landsat 8/9",
     "Latin",
     "Layout",
@@ -612,6 +613,7 @@
     "GEO",
     "GOOGLE STREET VIEW",
     "Gain",
+    "Gain, cm",
     "Globe",
     "Google Street View",
     "Grain",
@@ -713,6 +715,7 @@
     "Satellites",
     "Saturation",
     "Signal",
+    "Solution",
     "Sonar",
     "Soul",
     "Source",
@@ -1458,6 +1461,7 @@
     "Sentinel-2 L2A"
   ],
   "sv": [
+    "Land",
     "STATION",
     "NAV",
     "GEO",
