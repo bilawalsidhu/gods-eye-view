@@ -138,6 +138,17 @@ body.context-docked #global-context-panel .global-context-panel-inner {
   box-shadow: 0 -24px 0 24px rgba(12, 12, 20, 0.96);
 }
 
+/* A card the keyboard scrolls into view stops below the header (its 7 px
+   padding on each side included) and, while it is open, the search field. */
+#global-context-panel:not(.collapsed) .global-context-panel-inner {
+  scroll-padding-top: calc(var(--context-head-height) + 14px + 0.5rem);
+}
+
+#global-context-panel:not(.collapsed)
+  .global-context-panel-inner:has(.context-search) {
+  scroll-padding-top: calc(var(--context-head-height) + 14px + 34px + 1rem);
+}
+
 #global-context-panel:not(.collapsed)
   .panel-header
   :is(.ui-panel-edge, .panel-collapse-btn) {
@@ -304,7 +315,6 @@ html[dir='rtl'] body.context-docked #right-context-rail {
   left: 0 !important;
 }
 
-
 /* Folded, Context's name is a button that opens it: it looks like the plain
    title. */
 .context-title-open {
@@ -384,7 +394,9 @@ body.context-docked
   letter-spacing: 0.02em;
 }
 
-.view-context__tiles--counts .view-context__tile-name .material-symbols-outlined {
+.view-context__tiles--counts
+  .view-context__tile-name
+  .material-symbols-outlined {
   width: 1rem;
   font-size: 0.95rem;
   text-align: center;
@@ -466,7 +478,9 @@ body.context-docked
   height: 0.4rem;
   border-radius: 999px;
   background: rgba(199, 214, 222, 0.28);
-  transition: width 0.2s ease, background 0.2s ease;
+  transition:
+    width 0.2s ease,
+    background 0.2s ease;
 }
 
 .view-context__tile-page[aria-current='page']::before {
@@ -541,7 +555,9 @@ body.context-docked
   align-items: center;
 }
 
-.view-context__tiles--rows .view-context__tile--value > .view-context__tile-name {
+.view-context__tiles--rows
+  .view-context__tile--value
+  > .view-context__tile-name {
   grid-column: 1;
   min-width: 0;
 }
@@ -553,6 +569,8 @@ body.context-docked
   max-width: 100%;
 }
 
-.view-context__tiles--rows .view-context__tile--value > :not(.view-context__tile-name):not(.field-pill) {
+.view-context__tiles--rows
+  .view-context__tile--value
+  > :not(.view-context__tile-name):not(.field-pill) {
   grid-column: 1 / -1;
 }
