@@ -3,8 +3,17 @@ import {
   FIRMS_OVERLAY_SOURCE_ID,
   FIRMS_AMBIENT_COHORT_LIMIT,
 } from '../../data/firmsLabels.js';
-import { MAX_AMBIENT_LABELS, LABEL_VIEW_MARGIN_PX } from './policy.js';
+import {
+  MAX_AMBIENT_LABELS,
+  LABEL_VIEW_MARGIN_PX,
+  isFirmsOrbitalQuiet,
+} from './policy.js';
+import { isSpotlightActive, isSpotlightHidden } from '../../data/spotlight.js';
 import { canvasOf } from '../../render/rendererOf.js';
+
+function fireSpotlightId(fire) {
+  return fire?.id ?? `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`;
+}
 
 export function createCards({
   layerState,
@@ -14,6 +23,7 @@ export function createCards({
   feed,
 }) {
   const { overlayHost } = config;
+  const spotlightLayerId = 'firms';
 
   /**
    * Rebuild the card entries for the shared world-overlay host: the
@@ -77,11 +87,31 @@ export function createCards({
     let ambientCount = 0;
 
     // An application drawing the detections in place of the markers draws
-    // them unlabelled: only the selected fire's card shows then.
-    const candidates = layerState._standIn ? [] : layerState._labelCandidates;
+    // them unlabelled: only the selected fire's card shows then. At orbital
+    // altitudes (> 3,000 km with ±5% hysteresis), suppress ambient fire cards
+    // so volumetric glow dots read cleanly without floating text clutter.
+    const camHeightM = components.viewport?.cameraHeight?.();
+    const orbitalQuiet = isFirmsOrbitalQuiet(
+      camHeightM,
+      layerState._orbitalQuiet === true,
+    );
+    layerState._orbitalQuiet = orbitalQuiet;
+    const candidates =
+      layerState._standIn || orbitalQuiet ? [] : layerState._labelCandidates;
+    const spotlightActive = isSpotlightActive();
     for (const candidate of candidates) {
       if (ambientCount >= MAX_AMBIENT_LABELS) break;
       if (candidate.fire && candidate.fire === layerState._selectedFire)
+        continue;
+      if (
+        spotlightActive &&
+        candidate.fire &&
+        isSpotlightHidden(
+          spotlightLayerId,
+          fireSpotlightId(candidate.fire),
+          candidate.fire,
+        )
+      )
         continue;
       // Spend the bounded cohort only on the visible hemisphere. At global
       // LOD, far-side cells can still project on-canvas; accepting those first

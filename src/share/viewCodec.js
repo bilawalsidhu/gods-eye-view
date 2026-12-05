@@ -334,6 +334,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     mode: 0,
     split: 50,
     viirs: false,
+    detail: 'auto',
   }),
   'street-level': Object.freeze({
     mapillary: true,
@@ -342,8 +343,16 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     sinceDays: 0,
   }),
   radio: Object.freeze({ filter: 'all', volume: 0.8, source: 'internet' }),
+  transit: Object.freeze({
+    bus: true,
+    tram: true,
+    metro: true,
+    rail: true,
+    ferry: true,
+    cable: true,
+    other: true,
+  }),
   rail: Object.freeze({
-    transit: true,
     local: true,
     regional: true,
     national: true,
@@ -641,9 +650,10 @@ export const SHARE_VIEW_STYLE_DEFAULTS = Object.freeze(
           hudVisible: preset.hudVisible ?? g.hudVisible,
           detectionMode: detection.enabled ? detection.profile : 'OFF',
           detectionDensity: detection.densityPct,
-          detectionAllocation: normalizeAllocationStrategy(
-            g.detectionAllocation,
-          ),
+          // Frozen historical style default: compact share links authored
+          // before the first-run default moved to WEIGHTED omitted `da`
+          // expecting ELASTIC.
+          detectionAllocation: 'ELASTIC',
           detectionFadePct: g.detectionFadePct,
           detectionOutsideOpacityPct: g.detectionOutsideOpacityPct,
           // Leaving Normal switches the ring off (VisualSettings.setStyle).

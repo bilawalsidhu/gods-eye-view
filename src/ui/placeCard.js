@@ -6,10 +6,12 @@ import {
 } from '../data/entityContext.js';
 import { norm180, norm360, toDegrees } from '../geo/vector.js';
 import { bearingBetweenCoordinates, relativeBearing } from '../cockpitMath.js';
+import { FOOT_M } from '../data/units.js';
 import { pinMap } from './mapTiles.js';
 import { msg } from '../i18n/marker.js';
 import { getLocale, t } from '../i18n/index.js';
 import { countryName } from '../data/wikidataCities.js';
+import { presentLayerRow } from './layerRowState.js';
 
 /**
  * Places and spots in Context. A place picked from search
@@ -26,7 +28,8 @@ export const PLACE_LAYER = 'place';
 export const BASES_LAYER = 'military-installations';
 /** How far an airport card looks for the flights coming and going. */
 export const AIRPORT_TRAFFIC_KM = 50;
-const FT_TO_M = 0.3048;
+/** Flights listed under each of an airport's arrivals and departures. */
+export const AIRPORT_TRAFFIC_ROWS = 3;
 
 const fixed = (n) => (Number.isFinite(n) ? n.toFixed(4) : 'x');
 
@@ -54,6 +57,18 @@ export function placeIdentity({
     lon: airport ? airport.lon : lon,
     place: { from: airport ? 'airport' : from, airport: airport || null },
   };
+}
+
+/**
+ * The height an item's Overhead looks up from: its own altitude, else the
+ * ground it stands on (an airport's field), else sea level.
+ * @param {{altitudeM?: number|null, groundAltitudeM?: number|null}|null} card
+ * @returns {number}
+ */
+export function overheadAnchorAltitudeM(card) {
+  if (Number.isFinite(card?.altitudeM)) return card.altitudeM;
+  if (Number.isFinite(card?.groundAltitudeM)) return card.groundAltitudeM;
+  return 0;
 }
 
 /** The card key a place's identity makes. */
@@ -97,7 +112,7 @@ export function describePlace(identity) {
     if (airport.city)
       facts.push({ field: 'city', label: msg('City'), value: airport.city });
     if (Number.isFinite(airport.elevationFt)) {
-      const elevationM = Math.round(airport.elevationFt * FT_TO_M);
+      const elevationM = Math.round(airport.elevationFt * FOOT_M);
       facts.push({
         field: 'elevation',
         label: msg('Elevation'),
@@ -132,6 +147,11 @@ export function describePlace(identity) {
     lat: identity.lat,
     lon: identity.lon,
     altitudeM: null,
+    // The ground the place stands on: an airport's field elevation. Overhead
+    // looks up from here; the pin stays on the ground.
+    groundAltitudeM: Number.isFinite(airport?.elevationFt)
+      ? airport.elevationFt * FOOT_M
+      : null,
     facts,
     warnings: [],
     warningWords: [],
@@ -215,6 +235,40 @@ export function airportTraffic(near, airport, { slowing = () => false } = {}) {
   return { arriving, departing, other, guessed, unknown };
 }
 
+/**
+ * An airport's arrival and departure figures, as its card and the assistant
+ * export show them: the flights feed's tone ('unavailable' when the read
+ * failed or nothing has been observed yet) and, per direction, a count
+ * (null when there is none to give) and whether it is an estimate.
+ * @param {ReturnType<typeof airportTraffic>} traffic
+ * @param {object|null} flightsRow The flights layer's row.
+ * @param {boolean} readFailed Whether reading the loaded flights failed.
+ * @returns {{tone: string, arriving: {count: number|null, estimated: boolean},
+ *   departing: {count: number|null, estimated: boolean}}}
+ */
+export function airportTrafficFigures(traffic, flightsRow, readFailed) {
+  const row = flightsRow || {};
+  const feed = presentLayerRow(row).tone;
+  // Outside historical coverage a clock jump clears the observation without starting a replacement.
+  const unobserved =
+    feed === 'nominal' &&
+    row.stats?.lastUpdate === null &&
+    row.stats?.count === 0;
+  const tone = readFailed || unobserved ? 'unavailable' : feed;
+  const empty =
+    !traffic.arriving.length &&
+    !traffic.departing.length &&
+    !traffic.other.length;
+  const figure = (field) => {
+    const count = traffic[field].length;
+    if (tone !== 'nominal' && empty) return { count: null, estimated: false };
+    if (!traffic.guessed) return { count, estimated: false };
+    if (!count && traffic.unknown) return { count: null, estimated: true };
+    return { count, estimated: true };
+  };
+  return { tone, arriving: figure('arriving'), departing: figure('departing') };
+}
+
 /** How near an airport a flight without a route is judged as its traffic. */
 export const AIRPORT_GUESS_KM = 30;
 /** How near a flight on the ground is taken to be at this airport. */
@@ -222,7 +276,7 @@ export const AIRPORT_GROUND_KM = 5;
 /** How high above the field a flight is still taken to be coming or going: 10,000 ft. */
 const GUESS_CEILING_M = 3048;
 /** A climb or descent this fast or faster counts: about 300 ft a minute. */
-const CLIMB_MPS = 1.5;
+export const CLIMB_MPS = 1.5;
 /** Within this of the airport's point a climb is away from it whatever the heading. */
 const LIFT_OFF_KM = 3;
 /** A change in ground speed this large or larger counts as slowing or speeding up. */
@@ -236,7 +290,7 @@ const PARKED_READINGS = 5;
  * to judge by), or null when it is too far or too high to be this
  * airport's.
  */
-function guessTraffic({ record, km }, airport, slowing) {
+export function guessTraffic({ record, km }, airport, slowing) {
   if (record?.onGround === true) {
     if (!(km <= AIRPORT_GROUND_KM)) return null;
     return slowing(record) ? 'arriving' : 'nearby';
@@ -245,7 +299,7 @@ function guessTraffic({ record, km }, airport, slowing) {
   const altitude = record?.altitudeM;
   const rate = record?.verticalRateMps;
   const fieldM = Number.isFinite(airport?.elevationFt)
-    ? airport.elevationFt * FT_TO_M
+    ? airport.elevationFt * FOOT_M
     : 0;
   if (Number.isFinite(altitude) && altitude - fieldM > GUESS_CEILING_M)
     return null;
@@ -386,9 +440,15 @@ export function placePin(identity, title) {
 export function missionSitePin(mission) {
   if (!Number.isFinite(mission?.lat) || !Number.isFinite(mission?.lon))
     return null;
-  const { lat, lon, site, title } = mission;
-  const name = site || title;
-  return placePin(placeIdentity({ name, lat, lon, from: 'spot' }), name);
+  const { lat, lon, site, title, id } = mission;
+  const name = title || site;
+  const identity = placeIdentity({ name, lat, lon, from: 'spot' });
+  // The pin is the mission: opened with Space Missions off its card says so,
+  // and with the layer on the mission's own card opens again.
+  identity.place.layer = 'rocket-launches';
+  identity.place.missionId = id ? String(id) : null;
+  if (id) identity.id = `mission:${id}`;
+  return placePin(identity, name);
 }
 
 export function viewPlaceName(place) {
@@ -456,6 +516,47 @@ export function viewPin(view, place) {
       roll: pose.roll,
     },
     map: pinMap(center.lat, center.lon),
+  };
+}
+
+/**
+ * The flights near an airport's card by route, as its card reads them.
+ * `note` keeps their ground speeds for the next read (the card's own read);
+ * `shareable` leaves out flights whose position may not be shared (the export).
+ */
+export function readAirportTraffic(
+  store,
+  card,
+  speeds,
+  { note = true, shareable = false } = {},
+) {
+  let near = [];
+  let readFailed = false;
+  try {
+    near = store.recordsNear(
+      'flights',
+      card.lat,
+      card.lon,
+      AIRPORT_TRAFFIC_KM,
+      {
+        throwOnReadError: true,
+      },
+    );
+  } catch {
+    readFailed = true;
+  }
+  if (note) speeds?.note?.(near);
+  const counted = shareable
+    ? near.filter(
+        ({ record }) =>
+          !record?.positionUnconfirmed && !record?.locationWithheld,
+      )
+    : near;
+  return {
+    readFailed,
+    traffic: airportTraffic(counted, card.place.airport, {
+      slowing: speeds?.slowing,
+    }),
   };
 }
 

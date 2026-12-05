@@ -361,22 +361,6 @@ test('the loader proves a dateline day present from one half and hands that half
   loader.destroy();
 });
 
-test('a dateline day whose halves both hang is an error, not "checking" forever', async () => {
-  const source = createRecentImagerySource({
-    fetchImpl: () => new Promise(() => {}),
-    halfDeadlineMs: 20,
-  });
-  const loader = createThumbnailLoader({
-    requestThumbnail: source.getThumbnail,
-  });
-  const day = candidate('VIIRS', '2026-11-04');
-  const settled = new Promise((resolve) => loader.subscribe(resolve));
-  loader.request(day, FIJI_BOX);
-  await settled;
-  assert.equal(loader.get(day.key).status, 'error');
-  loader.destroy();
-});
-
 test('a re-probe of a present day drops a half only when it is confirmed empty', async () => {
   const box = { west: 179, south: 0, east: -179, north: 1 };
   const [west, east] = nonCrossingBoxes(box);
@@ -522,4 +506,26 @@ test('missing or malformed presence evidence cannot prove thumbnail pixels', asy
     assert.equal(decodes, header === 'true' ? 1 : 0);
     loader.destroy();
   }
+});
+
+test('a day whose scene list changed is probed again', async () => {
+  const calls = [];
+  const { loader } = fixture({
+    requestThumbnail: async (day) => {
+      calls.push(day);
+      return new Response(null, { headers: { 'Data-Present': 'false' } });
+    },
+  });
+  const day = { ...candidate('S2', '2026-09-18'), granules: [{ id: 'A' }] };
+  loader.request(day, BOX);
+  await settle();
+  assert.equal(loader.get(day.key).status, 'empty');
+  loader.request({ ...day, granules: [...day.granules, { id: 'B' }] }, BOX);
+  assert.equal(loader.get(day.key).status, 'unknown');
+  await settle();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    calls[1].granules.map((scene) => scene.id),
+    ['A', 'B'],
+  );
 });

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
 import {
+  LAYER_RESTORE_ORIGINS,
   LEGACY_LAYER_STATE_TOKENS,
   LAYER_STATE_REGISTRY,
   LAYER_STATE_STORAGE_KEY,
@@ -11,9 +12,11 @@ import {
   LAYER_STATE_TOKEN_RESERVATIONS,
   REGISTERED_LAYER_IDS,
   SHARE_TRACKING_RESTORE_POLICIES,
+  SMART_LAYER_ORIGIN,
   createDefaultLayerState,
   decodeLayerStateParams,
   encodeLayerStateParams,
+  isExplicitLayerStateOrigin,
   nextLayerStateToken,
   normalizeLayerState,
   parseStoredLayerState,
@@ -2622,6 +2625,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 0,
     split: 50,
     viirs: false,
+    detail: 'auto',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2635,6 +2639,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 2,
     split: 37,
     viirs: true,
+    detail: 'auto',
   };
   const encoded = encode(state);
   assert.ok(
@@ -2721,6 +2726,7 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       mode: 0,
       split: 50,
       viirs: false,
+      detail: 'auto',
     },
   );
   // An oversized payload fails closed at the shared 512-character cap.
@@ -3331,5 +3337,151 @@ test('a shared layer payload wins over start layers', async () => {
   assert.equal(coordinator.source, 'share');
   assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['radio']);
   assert.equal(manager.isEnabled('earthquakes'), false);
+  coordinator.destroy();
+});
+
+test('S2 days round-trip as E', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  state.options['recent-imagery'] = {
+    a: 'S2:2026-11-29',
+    b: 'S30:2026-09-18',
+  };
+  const encoded = encode(state);
+  assert.ok(encoded.includes('1.a.E20261129'), encoded);
+  assert.ok(encoded.includes('1.b.S20260918'), encoded);
+  const decoded = decodeLayerStateParams(new URLSearchParams(encoded));
+  assert.equal(decoded.options['recent-imagery'].a, 'S2:2026-11-29');
+  assert.equal(decoded.options['recent-imagery'].b, 'S30:2026-09-18');
+  assert.equal(imageryOptions('1.a.E20261329').a, null);
+});
+
+test('the detail tier is shared only when picked', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  assert.doesNotMatch(encode(state), /1\.d\./);
+  state.options['recent-imagery'] = { detail: '30m' };
+  assert.ok(encode(state).includes('1.d.30'));
+  assert.equal(imageryOptions('1.d.30').detail, '30m');
+  assert.equal(imageryOptions('1.a.S20260918').detail, 'auto');
+  assert.equal(
+    parseStoredLayerState(serializeStoredLayerState(state)).options[
+      'recent-imagery'
+    ].detail,
+    'auto',
+  );
+});
+
+test('a voice source set is shared exactly', () => {
+  const state = createDefaultLayerState();
+  state.options['recent-imagery'] = { detail: 'hls' };
+  state.enabledLayerIds = ['recent-imagery'];
+  assert.ok(encode(state).includes('1.d.h'));
+  assert.equal(imageryOptions('1.d.hv').detail, 'hls+viirs');
+  assert.equal(imageryOptions('1.d.x').detail, 'auto');
+  assert.equal(imageryOptions('1.d.30').detail, '30m');
+});
+
+test('a share opened while Space Missions holds Satellites on leaves Satellites on', async () => {
+  const manager = managerWithout([]);
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+  });
+  const incoming = createDefaultLayerState();
+  incoming.enabledLayerIds = ['rocket-launches'];
+  await coordinator.start({ shareLayerState: incoming });
+  await manager.setEnabled('satellites', true, { origin: 'system' });
+  assert.equal(manager.isEnabled('satellites'), true);
+
+  await coordinator.applyShareLayerState({ shareLayerState: incoming });
+  assert.equal(manager.isEnabled('rocket-launches'), true);
+  assert.equal(manager.isEnabled('satellites'), true);
+  coordinator.destroy();
+});
+
+test('SMART_LAYER_ORIGIN is non-explicit: smart changes stay out of storage and durable state, while pinning persists', async () => {
+  assert.equal(SMART_LAYER_ORIGIN, 'smart');
+  assert.equal(isExplicitLayerStateOrigin(SMART_LAYER_ORIGIN), false);
+
+  const storage = memoryStorage();
+  const manager = productionManager();
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage,
+  });
+  await coordinator.start({
+    allowLocalState: false,
+    startLayerIds: ['flights'],
+  });
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['flights']);
+  assert.deepEqual(storage.writes, []);
+
+  // Turning a layer on with origin 'smart' does not touch storage or durable state.
+  await manager.setEnabled('earthquakes', true, { origin: SMART_LAYER_ORIGIN });
+  assert.equal(manager.isEnabled('earthquakes'), true);
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['flights']);
+  assert.deepEqual(storage.writes, []);
+
+  // Pinning the already-on layer with origin 'user' promotes it into durable state without re-enabling.
+  await manager.setEnabled('earthquakes', true, { origin: 'user' });
+  assert.equal(manager.isEnabled('earthquakes'), true);
+  assert.deepEqual(coordinator.getDurableState().enabledLayerIds, [
+    'earthquakes',
+    'flights',
+  ]);
+  assert.ok(storage.writes.length >= 1);
+  coordinator.destroy();
+});
+
+test('start and applyShareLayerState honor an explicit local-restore origin while keeping share tracking stripping', async () => {
+  const manager = productionManager();
+  const seenOrigins = [];
+  manager.subscribeVisibilityRequests((req) => {
+    if (req.enabled) seenOrigins.push([req.layerId, req.origin]);
+  });
+  const coordinator = new LayerStateCoordinator(manager, shareSink(), {
+    storage: memoryStorage(),
+  });
+  const shared = createDefaultLayerState();
+  shared.enabledLayerIds = ['flights', 'satellites'];
+  shared.options = {
+    ...shared.options,
+    flights: { selectedFlightsTrackingId: 'abc123' },
+  };
+  await coordinator.start({
+    shareLayerState: shared,
+    allowLocalState: false,
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  assert.equal(coordinator.source, 'share');
+  assert.deepEqual(seenOrigins, [
+    ['flights', LAYER_RESTORE_ORIGINS.local],
+    ['satellites', LAYER_RESTORE_ORIGINS.local],
+  ]);
+  assert.equal(
+    manager.getLayerParams('flights')?.selectedFlightsTrackingId,
+    undefined,
+    'tracking option is still stripped for async share-tracking restore',
+  );
+
+  seenOrigins.length = 0;
+  const next = createDefaultLayerState();
+  next.enabledLayerIds = ['flights', 'ais-live-vessels'];
+  next.options = {
+    ...next.options,
+    flights: { selectedFlightsTrackingId: 'def456' },
+  };
+  await coordinator.applyShareLayerState({
+    shareLayerState: next,
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  assert.equal(coordinator.source, 'share');
+  assert.deepEqual(seenOrigins, [
+    ['ais-live-vessels', LAYER_RESTORE_ORIGINS.local],
+    ['flights', LAYER_RESTORE_ORIGINS.local],
+  ]);
+  assert.equal(
+    manager.getLayerParams('flights')?.selectedFlightsTrackingId,
+    undefined,
+  );
   coordinator.destroy();
 });

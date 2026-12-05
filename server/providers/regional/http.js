@@ -21,7 +21,7 @@ const REGIONAL_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
  * redirect cannot steer the proxy at a destination this code never named.
  *
  * @param {string} url
- * @param {{headers?: object, timeoutMs?: number, maxBytes?: number, redirect?: 'follow'|'error'|'manual'}} [options]
+ * @param {{headers?: object, timeoutMs?: number, maxBytes?: number, redirect?: 'follow'|'error'|'manual', fetchImpl?: typeof fetch}} [options]
  */
 async function fetchRegional(url, read, options = {}) {
   const {
@@ -29,16 +29,20 @@ async function fetchRegional(url, read, options = {}) {
     timeoutMs = 9000,
     maxBytes = REGIONAL_MAX_RESPONSE_BYTES,
     redirect = 'follow',
+    fetchImpl = globalThis.fetch,
   } = options;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       signal: controller.signal,
       headers,
       redirect,
     });
-    if (!response.ok) throw new Error(`Upstream returned ${response.status}`);
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new Error(`Upstream returned ${response.status}`);
+    }
     return await read(response, maxBytes, controller.signal);
   } finally {
     clearTimeout(timeout);

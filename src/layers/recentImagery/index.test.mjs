@@ -2,6 +2,7 @@ import test from 'node:test';
 import * as Cesium from 'cesium';
 import assert from 'node:assert/strict';
 import { until } from '../../testSupport/kartaViewFakes.mjs';
+import { searchHls } from './catalog.js';
 import { createRecentImagerySource } from './source.js';
 import { createThumbnailLoader } from './thumbnails.js';
 import { boxKey, gibsTemplate, nonCrossingBoxes } from './model.js';
@@ -129,11 +130,12 @@ function fixture({
   hostKind = 'globe',
   controller = fakeController(),
   viirs = true,
+  detail,
   globeOf,
   ports = () => ({}),
+  thumbnails = fakeThumbnails(),
 } = {}) {
   const renderer = fakeRenderer();
-  const thumbnails = fakeThumbnails();
   const catalog = fakeCatalog();
   const timers = manualTimers();
   const hostState = { kind: hostKind };
@@ -151,7 +153,9 @@ function fixture({
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
-  if (viirs) layer.setSources({ viirs: true });
+  if (detail) layer.setParams({ detail });
+  else if (viirs) layer.setSources({ viirs: true });
+  else layer.setParams({ detail: '30m' });
   const viewer = { camera: {} };
   bindFakeCesiumCamera(viewer, ports(viewer));
   const reasons = [];
@@ -203,6 +207,14 @@ function fixture({
 const settleTimes = async (count = 4) => {
   for (let i = 0; i < count; i += 1) await settle();
 };
+
+/** A `computeViewRectangle` fake: the view in degrees, answered in radians. */
+const viewRect = (west, south, east, north) => () => ({
+  west: Cesium.Math.toRadians(west),
+  south: Cesium.Math.toRadians(south),
+  east: Cesium.Math.toRadians(east),
+  north: Cesium.Math.toRadians(north),
+});
 
 test('a refused box is loud, says its size and persists until a box succeeds; so does a tool refusal', async () => {
   const f = fixture();
@@ -946,7 +958,8 @@ test('share links restore the box, both pins, the mode and a non-default split o
     b: L16,
     mode: 2,
     split: 30,
-    viirs: true,
+    viirs: false,
+    detail: '250m',
   });
   assert.deepEqual(f.dataManager.adopted, [], 'a restore publishes nothing');
   // String modes and junk.
@@ -970,20 +983,120 @@ test('restored pins the catalog no longer lists are dropped and START HERE previ
   assert.equal(f.snap().auto.reason, 'clear');
 });
 
-test('the data-panel row carries only the two source chips', async () => {
-  const f = fixture({ viirs: false });
-  await f.ready();
-  const { chips } = f.layer.getRowControls();
+test('the row is one DETAIL switch', () => {
+  const { layer } = fixture({ viirs: false });
+  const { segmented, chips } = layer.getRowControls();
+  assert.equal(chips, undefined);
+  assert.equal(segmented.id, 'detail');
   assert.deepEqual(
-    chips.map(({ id, label, active, params }) => [id, label, active, params]),
-    [
-      ['hls', 'MORE DETAIL · 30 m', true, { hls: false }],
-      ['viirs', 'DAILY OVERVIEW · 250 m', false, { viirs: true }],
-    ],
+    segmented.options.map((o) => o.id),
+    ['detail-10m', 'detail-30m', 'detail-250m'],
   );
-  f.layer.setParams(chips[1].params);
-  assert.equal(f.layer.getRowControls().chips[1].active, true);
-  assert.equal(f.layer.getParams().viirs, true);
+  assert.deepEqual(
+    segmented.options.map((o) => o.active),
+    [false, true, false],
+  );
+  layer.setSources({ s2: false, hls: true });
+  assert.equal(
+    layer.getRowControls().segmented.options.some((o) => o.active),
+    false,
+  );
+});
+
+test('automatic detail is 30 m and prefers 10 m within 200 km', async () => {
+  const { layer, snap, ready } = fixture({ detail: 'auto' });
+  await ready([hlsDay]);
+  assert.deepEqual(snap().detail, { tier: '30m', auto: true, prefer10m: true });
+  assert.ok(snap().candidates.some((c) => c.key === hlsDay.key));
+  layer.setBox({ ...BOX, north: 33 });
+  assert.deepEqual(snap().detail, {
+    tier: '30m',
+    auto: true,
+    prefer10m: false,
+  });
+  layer.setParams({ detail: '250m' });
+  layer.clear();
+  layer.setBox(BOX);
+  assert.deepEqual(snap().detail, {
+    tier: '250m',
+    auto: false,
+    prefer10m: false,
+  });
+});
+
+test('automatic START HERE drapes the newest clear S2 day over a newer clear HLS day', async () => {
+  const hls = candidate('S30', '2026-09-20', 1);
+  for (const day of ['2026-09-16', '2026-09-19']) {
+    const s2 = candidate('S2', day, 1);
+    const f = fixture({ detail: 'auto' });
+    await f.ready([hls, s2]);
+    for (const c of [s2, hls]) f.thumbnails.probe(c.key, 'present');
+    await settle();
+    assert.equal(f.snap().shown.a, s2.key);
+    f.layer.setParams({ detail: '30m' });
+    assert.equal(f.snap().shown.a, day === '2026-09-19' ? s2.key : hls.key);
+    f.layer.setParams({ detail: 'auto' });
+    assert.equal(f.snap().shown.a, s2.key);
+    f.layer.setSources({ hls: true });
+    assert.equal(f.snap().shown.a, day === '2026-09-19' ? s2.key : hls.key);
+  }
+});
+
+test('automatic START HERE uses HLS while S2 is loading or failed', async () => {
+  const f = fixture({ detail: 'auto' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const search = f.catalog.searches.at(-1);
+  search.request.onEarly({ candidates: [hlsDay], errors: [] });
+  f.thumbnails.probe(hlsDay.key, 'present');
+  await settle();
+  assert.equal(f.snap().shown.a, hlsDay.key);
+  search.resolve({
+    candidates: [hlsDay],
+    errors: [{ product: 'S2', message: 'offline' }],
+  });
+  await settle();
+  assert.equal(f.snap().shown.a, hlsDay.key);
+});
+
+test('setSources is a manual pick', () => {
+  const { layer, snap } = fixture({ detail: 'auto' });
+  layer.setSources({ hls: true });
+  layer.setBox(BOX);
+  assert.deepEqual(snap().detail, {
+    tier: '30m',
+    auto: false,
+    prefer10m: false,
+  });
+});
+
+test('a link without a tier opens automatic; v=1 opens 250 m', () => {
+  const { layer, snap } = fixture({ detail: 'auto' });
+  layer.setParams(LINK_BOX);
+  assert.deepEqual(snap().detail, { tier: '30m', auto: true, prefer10m: true });
+  layer.setParams({ ...LINK_BOX, detail: 'auto', viirs: true });
+  assert.deepEqual(snap().detail, {
+    tier: '250m',
+    auto: false,
+    prefer10m: false,
+  });
+});
+
+test('a catalog with only searchHls still lists days and offers no 10 m', async () => {
+  const layer = createRecentImageryLayer({
+    catalog: { searchHls: async () => ({ candidates: CANDIDATES }) },
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+    host: () => ({ collection: {}, kind: 'globe' }),
+  });
+  layer.enable();
+  layer.setBox(BOX);
+  await settle();
+  assert.ok(layer.getSnapshot().candidates.length);
+  assert.deepEqual(
+    layer.getRowControls().segmented.options.map((o) => o.id),
+    ['detail-30m', 'detail-250m'],
+  );
 });
 
 test('USE VIEW takes the camera rectangle and refuses a view over the cap instead of shrinking it', () => {
@@ -1009,6 +1122,152 @@ test('USE VIEW takes the camera rectangle and refuses a view over the cap instea
   assert.match(f.snap().boxError, /^View is 2,2\d\d km wide · limit 1,000 km$/);
   assert.equal(f.catalog.searches.length, 1, 'nothing searched');
   assert.ok(Math.abs(f.snap().box.west + 97.8) < 1e-9, 'the box is kept');
+});
+
+test('at enable a remembered box off-screen gives way to the view; a box chosen for this enable, or one on screen, stays', () => {
+  const kyiv = viewRect(30.4, 50.4, 30.6, 50.5);
+  const near = (value, expected) => Math.abs(value - expected) < 1e-9;
+
+  // Restored from local storage while the camera looks at Kyiv: the view wins.
+  const local = fixture();
+  local.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  local.viewer.camera.computeViewRectangle = kyiv;
+  local.layer.enable();
+  assert.ok(near(local.snap().box.west, 30.4), 'the view is the box');
+  assert.equal(local.catalog.searches.length, 1, 'one search, for the view');
+
+  // A share link that turns the layer on keeps its box.
+  const shared = fixture();
+  shared.layer.setParams(LINK_BOX, { origin: 'share-restore' });
+  shared.viewer.camera.computeViewRectangle = kyiv;
+  shared.layer.enable(shared.viewer, { visibilityOrigin: 'share-restore' });
+  assert.ok(near(shared.snap().box.west, -97.8), 'the link box stays');
+
+  // A share link that turns the layer on without a box moves a remembered
+  // off-screen box to the view, and writes nothing as the recipient's choice.
+  const boxless = fixture();
+  boxless.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  boxless.viewer.camera.computeViewRectangle = kyiv;
+  boxless.layer.enable(boxless.viewer, { visibilityOrigin: 'share-restore' });
+  assert.ok(near(boxless.snap().box.west, 30.4), 'the view is the box');
+  assert.deepEqual(boxless.dataManager.adopted, [], 'nothing published');
+
+  // The same switch-on by a person publishes each key once.
+  const person = fixture();
+  person.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  person.viewer.camera.computeViewRectangle = kyiv;
+  person.layer.enable(person.viewer, { visibilityOrigin: 'user' });
+  assert.deepEqual(
+    person.dataManager.adopted.flatMap(([, params]) => Object.keys(params)),
+    ['west', 'south', 'east', 'north', 'a', 'b'],
+    'one write per key',
+  );
+
+  // The live hash restores the box while the layer stays off: the next enable follows the view.
+  const reloaded = fixture();
+  reloaded.layer.setParams(LINK_BOX, { origin: 'share-restore' });
+  reloaded.viewer.camera.computeViewRectangle = kyiv;
+  reloaded.layer.enable(reloaded.viewer, { visibilityOrigin: 'user' });
+  assert.ok(near(reloaded.snap().box.west, 30.4), 'the view is the box');
+
+  // A remembered box the camera still shows stays.
+  const onScreen = fixture();
+  onScreen.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  onScreen.viewer.camera.computeViewRectangle = viewRect(-98, 30, -97.5, 30.5);
+  onScreen.layer.enable();
+  assert.ok(near(onScreen.snap().box.west, -97.8), 'the box on screen stays');
+
+  // A box left from before the last disable gives way too.
+  const drawn = fixture();
+  drawn.layer.enable();
+  drawn.layer.setBox(BOX);
+  drawn.layer.disable();
+  drawn.viewer.camera.computeViewRectangle = kyiv;
+  drawn.layer.enable();
+  assert.ok(
+    near(drawn.snap().box.west, 30.4),
+    'the box from before the disable gives way',
+  );
+
+  // A box set while the layer is off is kept.
+  const setWhileOff = fixture();
+  setWhileOff.layer.setBox(BOX);
+  setWhileOff.viewer.camera.computeViewRectangle = kyiv;
+  setWhileOff.layer.enable();
+  assert.ok(near(setWhileOff.snap().box.west, -97.8), 'the set box stays');
+
+  const programmatic = fixture();
+  programmatic.layer.setParams(LINK_BOX);
+  programmatic.viewer.camera.computeViewRectangle = kyiv;
+  programmatic.layer.enable();
+  assert.ok(
+    near(programmatic.snap().box.west, -97.8),
+    'a programmatic box stays',
+  );
+
+  // Without ground in view the remembered box stays and is searched.
+  const noView = fixture();
+  noView.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  noView.layer.enable();
+  assert.ok(near(noView.snap().box.west, -97.8), 'the box stays');
+  assert.equal(noView.catalog.searches.length, 1);
+  assert.ok(
+    Math.abs(noView.catalog.searches[0].request.box.west + 97.8) < 1e-9,
+  );
+
+  // A dateline box overlaps a view across the dateline.
+  const dateline = fixture();
+  dateline.layer.enable();
+  dateline.layer.setBox(FIJI_BOX);
+  dateline.layer.disable();
+  dateline.viewer.camera.computeViewRectangle = viewRect(178, -19, -176, -16);
+  dateline.layer.enable();
+  assert.ok(near(dateline.snap().box.west, 179), 'the dateline box stays');
+});
+
+test('at enable a remembered box off-screen with a view over the cap is dropped and the view refused with its size', () => {
+  const f = fixture();
+  f.layer.setParams(LINK_BOX, { origin: 'local-restore' });
+  f.viewer.camera.computeViewRectangle = viewRect(0, 20, 40, 60);
+  f.layer.enable();
+  assert.equal(f.snap().box, null, 'the far box is not searched');
+  assert.match(f.snap().boxError, /^View is [\d,]+ km wide · limit 1,000 km$/);
+  assert.equal(f.catalog.searches.length, 0, 'nothing searched');
+  assert.deepEqual(
+    f.dataManager.adopted.at(-1)?.[1],
+    { west: null, south: null, east: null, north: null, a: null, b: null },
+    'the dropped box is published, so a reload does not bring it back',
+  );
+});
+
+test('leaving Contacts or a cancelled switch-off brings the box and pins back wherever the camera is', async () => {
+  for (const options of [
+    { visibilityOrigin: 'context-restore' },
+    { visibilityOrigin: 'context-intent-replay' },
+    { compensation: true },
+  ]) {
+    const message = String(JSON.stringify(options));
+    const f = fixture();
+    f.viewer.camera.computeViewRectangle = viewRect(-98, 30, -97.5, 30.5);
+    await f.ready();
+    f.layer.setMode('ab');
+    f.layer.setAssignment('a', S18);
+    f.layer.setAssignment('b', L16);
+    f.layer.disable();
+    f.viewer.camera.computeViewRectangle = viewRect(30.4, 50.4, 30.6, 50.5);
+    f.layer.enable(f.viewer, options);
+    assert.ok(Math.abs(f.snap().box.west - BOX.west) < 1e-9, message);
+    assert.equal(f.catalog.searches.length, 2, message);
+    f.catalog.resolveLast();
+    await settle();
+    assert.equal(f.snap().pins.a.key, S18, message);
+    assert.equal(f.snap().pins.b.key, L16, message);
+    assert.equal(
+      f.dataManager.adopted.some(([, params]) => params.west === null),
+      false,
+      message,
+    );
+  }
 });
 
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {
@@ -1103,6 +1362,13 @@ test('ZOOM IN: an oversized box or view flies top-down to its centre at the heig
   assert.equal(f.snap().zoomToFit, false);
   assert.equal(f.layer.zoomToFit(), null);
   assert.equal(flights.length, 3);
+  // A polar box: its centre moves south until the fitted view is accepted.
+  f.layer.setBox({ west: 10, south: 82, east: 140, north: 89.9 });
+  assert.match(f.snap().boxError, /^Box is 1,022 km wide/);
+  f.layer.zoomToFit();
+  assert.equal(flights.length, 4);
+  assert.ok(Math.abs(deg(landing(3).longitude) - 75) < 1e-9);
+  assert.ok(Math.abs(deg(landing(3).latitude) - 84.151) < 1e-3);
 });
 
 test('alpha, split and visible range notify without re-rendering the row', async () => {
@@ -1646,17 +1912,18 @@ function realLayer({
   const globe = fakeGlobePort();
   const layer = createRecentImageryLayer({
     catalog: {
-      searchHls: async () => ({ candidates, truncated: false, errors: [] }),
+      search: async () => ({ candidates, truncated: false, errors: [] }),
     },
     renderer: createRecentImageryRenderer({
       tileTemplate: gibsTemplate,
-      credit: 'NASA GIBS',
+      creditFor: () => 'NASA GIBS',
     }),
     thumbnails: loader,
     host: () => ({ collection: globe.imagery, kind: 'globe' }),
     globeOf: () => globe,
     now: () => new Date('2026-11-13T15:00:00Z'),
   });
+  layer.setParams({ detail: '30m' });
   layer.init({ camera: {} });
   return { layer, loader, globe };
 }
@@ -2189,4 +2456,633 @@ test('Escape ends a deferred hand-over, and a followed pick keeps Esri through i
   await settleTimes(8);
   assert.equal(g.owned().a?.key, L16);
   assert.deepEqual(controller.calls.slice(before), [], 'no stack switches');
+});
+
+test('the S2 chip hides and shows Sentinel-2 days', async () => {
+  const E27 = 'S2:2026-09-20';
+  const f = fixture();
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  const keys = () => f.snap().candidates.map((c) => c.key);
+  assert.ok(keys().includes(E27));
+  assert.equal(f.snap().sources.s2, true);
+  assert.equal(f.layer.setSources({ s2: false }), true);
+  assert.equal(f.snap().sources.s2, false);
+  assert.deepEqual(keys(), [V21, S18]);
+  assert.equal(f.snap().recommended.key, S18);
+  assert.equal(f.layer.getParams().detail, 'hls+viirs');
+  assert.equal(f.layer.setSources({ s2: true }), true);
+  assert.ok(keys().includes(E27));
+  assert.equal(f.snap().detail.tier, '250m');
+});
+
+test('a 300 km box reports tenMetre too-large', async () => {
+  const f = fixture();
+  assert.equal(f.snap().tenMetreAllowed, true);
+  f.layer.enable();
+  assert.equal(
+    f.layer.setBox({ west: -99.5, south: 29, east: -96.5, north: 31.5 }),
+    true,
+  );
+  assert.equal(f.snap().tenMetreAllowed, false);
+  f.layer.setBox(BOX);
+  assert.equal(f.snap().tenMetreAllowed, true);
+});
+
+test('EXPORT of a pinned or previewed S2 day renders through the renderer and names the file by day', async () => {
+  const E20 = 'S2:2026-09-20';
+  const f = fixture();
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.equal(f.snap().preview.key, E20, 'START HERE previews the S2 day');
+  const signal = new AbortController().signal;
+  const bytes = await f.layer.exportImage(f.snap().preview.candidate, {
+    signal,
+  });
+  assert.ok(bytes instanceof ArrayBuffer);
+  const [call] = f.renderer.exports;
+  assert.equal(call.candidate.key, E20);
+  assert.deepEqual(call.box, BOX);
+  assert.equal(call.options.signal, signal);
+  // The footer names the metres per pixel of this box: native 10 m.
+  assert.equal(call.options.scale.replace(/\s/gu, ' '), '10 m per pixel');
+  // An HLS day is not the worker's: the panel keeps its Worldview export.
+  f.layer.setAssignment('a', S18);
+  assert.equal(await f.layer.exportImage(f.snap().pins.a.candidate), null);
+  assert.equal(f.renderer.exports.length, 1);
+});
+
+test('an S2 export with nothing drawn returns null', async () => {
+  const f = fixture();
+  await f.ready([candidate('S2', '2026-09-20', 3)]);
+  f.renderer.exportAnswer = { bytes: null, drawn: false };
+  assert.equal(await f.layer.exportImage(f.snap().preview.candidate), null);
+});
+
+test('the search asks for S2 only while its chip is on; turning it on searches again', async () => {
+  const E20 = 'S2:2026-09-20';
+  const f = fixture();
+  f.layer.setSources({ s2: false });
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.equal(f.catalog.searches.length, 1);
+  assert.equal(f.catalog.searches[0].request.s2, false);
+  // The row chip turns it on through setParams.
+  f.layer.setParams({ detail: '250m' });
+  assert.equal(f.catalog.searches.length, 2, 'S2 is searched now');
+  assert.equal(f.catalog.searches[1].request.s2, true);
+  assert.deepEqual(
+    f.snap().candidates.map((c) => c.key),
+    [V21, S18],
+    'the listed days stay while S2 is searched',
+  );
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  await settle();
+  assert.ok(f.snap().candidates.some((c) => c.key === E20));
+  // Off and on again: S2 days are already listed, no new search.
+  f.layer.setSources({ s2: false });
+  f.layer.setSources({ s2: true });
+  assert.equal(f.catalog.searches.length, 2);
+});
+
+test('turning the S2 chip on over a box wider than 200 km does not search again', async () => {
+  const f = fixture();
+  f.layer.setSources({ s2: false });
+  f.layer.enable();
+  f.layer.setBox({ west: -99.5, south: 29, east: -96.5, north: 31.5 });
+  f.catalog.resolveLast();
+  await settle();
+  f.layer.setSources({ s2: true });
+  assert.equal(f.catalog.searches.length, 1);
+});
+
+test('an automatic S2 day whose preview fails hands over to the next drapable day and stays listed', async () => {
+  const E20 = 'S2:2026-09-20';
+  const f = fixture();
+  await f.ready([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('S2', '2026-09-20', 3),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.equal(f.snap().preview.key, E20, 'START HERE previews the S2 day');
+  assert.deepEqual(f.drapes(), { a: `${E20}|none`, b: null });
+  f.thumbnails.probe(S18, 'present');
+  f.thumbnails.probe(E20, 'error');
+  assert.equal(f.snap().auto.key, S18);
+  assert.equal(f.snap().preview.key, S18);
+  assert.deepEqual(f.drapes(), { a: `${S18}|none`, b: null });
+  assert.ok(
+    f.snap().candidates.some((c) => c.key === E20),
+    'a failed preview is not an empty day',
+  );
+});
+
+const sentinelDay = candidate('S2', '2026-09-18', 3);
+const hlsDay = candidate('S30', '2026-09-18', 3);
+const landsatDay = candidate('L30', '2026-09-16', 60);
+
+test('an Earth Search outage with only S2 on is a catalog error, not an empty result', async () => {
+  const { layer, catalog } = fixture({ detail: 'auto' });
+  layer.setSources({ s2: true, hls: false, viirs: false });
+  layer.enable();
+  layer.setBox(BOX);
+  catalog.searches.at(-1).resolve({
+    candidates: [hlsDay, landsatDay],
+    truncated: false,
+    errors: [{ product: 'S2', message: 'STAC search failed (HTTP 503)' }],
+  });
+  await settle();
+  assert.ok(layer.getSnapshot().error, 'snapshot.error names the outage');
+});
+
+test('both CMR collections failing does not mark the catalog unavailable beside a valid S2 day', async () => {
+  const { layer, catalog } = fixture({ detail: 'auto' });
+  layer.setParams({ detail: '30m' });
+  layer.enable();
+  layer.setBox(BOX);
+  catalog.searches.at(-1).resolve({
+    candidates: [sentinelDay],
+    truncated: false,
+    errors: [
+      { product: 'S30', message: 'x' },
+      { product: 'L30', message: 'x' },
+    ],
+  });
+  await settle();
+  assert.notEqual(layer.getSnapshot().error, 'Imagery catalog unavailable');
+});
+
+test('an S2 chip refresh keeps a manual preview of a day still listed', async () => {
+  const { layer, catalog, thumbnails } = fixture({ detail: 'auto' });
+  layer.setSources({ s2: false });
+  layer.enable();
+  layer.setBox(BOX);
+  catalog.searches.at(-1).resolve({
+    candidates: [hlsDay, landsatDay],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  thumbnails.probe(hlsDay.key, 'present');
+  thumbnails.probe(landsatDay.key, 'present');
+  await settle();
+  layer.setSources({ s2: true });
+  assert.equal(catalog.searches.length, 2);
+  assert.equal(layer.preview(landsatDay.key), true);
+  assert.equal(layer.getSnapshot().shown.a, landsatDay.key);
+  catalog.searches.at(-1).resolve({
+    candidates: [sentinelDay, hlsDay, landsatDay],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  thumbnails.probe(sentinelDay.key, 'present');
+  await settle();
+  assert.equal(
+    layer.getSnapshot().shown.a,
+    landsatDay.key,
+    'manual preview kept',
+  );
+});
+
+test('a restored S2 pin survives a search that left Sentinel-2 out', async () => {
+  const { layer, catalog } = fixture({ detail: 'auto' });
+  layer.enable();
+  layer.setSources({ s2: false, hls: true });
+  layer.setParams({ ...LINK_BOX, mode: 0, a: sentinelDay.key });
+  assert.equal(catalog.searches.at(-1).request.s2, false);
+  catalog.searches.at(-1).resolve({
+    candidates: [hlsDay, landsatDay],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  assert.equal(
+    layer.getParams().a,
+    sentinelDay.key,
+    'the pin is kept while S2 is off',
+  );
+  layer.setSources({ s2: true });
+  catalog.searches.at(-1).resolve({
+    candidates: [sentinelDay, hlsDay, landsatDay],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  assert.equal(
+    layer.getParams().a,
+    sentinelDay.key,
+    'the pin is back in slot a',
+  );
+});
+
+test('turning S2 off hands the automatic preview to the next START HERE day', async () => {
+  const { layer, catalog, thumbnails } = fixture({ detail: 'auto' });
+  layer.setParams({ detail: '30m' });
+  layer.enable();
+  layer.setBox(BOX);
+  catalog.searches.at(-1).resolve({
+    candidates: [sentinelDay, hlsDay, landsatDay],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  for (const c of [sentinelDay, hlsDay, landsatDay])
+    thumbnails.probe(c.key, 'present');
+  await settle();
+  assert.equal(layer.getSnapshot().shown.a, sentinelDay.key);
+  layer.setSources({ s2: false });
+  await settle();
+  const snap = layer.getSnapshot();
+  assert.equal(snap.recommended.key, hlsDay.key);
+  assert.equal(snap.shown.a, hlsDay.key, 'the HLS START HERE day drapes');
+});
+
+test('a failed Sentinel-2 lookup is retried when the S2 chip comes back on', async () => {
+  const { layer, catalog } = fixture({ detail: 'auto' });
+  layer.enable();
+  layer.setBox(BOX);
+  catalog.searches.at(-1).resolve({
+    candidates: [hlsDay, landsatDay],
+    truncated: false,
+    errors: [{ product: 'S2', message: 'Sentinel-2 search timed out' }],
+  });
+  await settle();
+  assert.equal(catalog.searches.length, 1);
+  layer.setSources({ s2: false });
+  layer.setSources({ s2: true });
+  await settle();
+  assert.equal(catalog.searches.length, 2, 'the chip re-enable retries S2');
+});
+
+test('re-selecting the same box retries a failed S2 lookup', async () => {
+  const f = fixture({ detail: '10m' });
+  f.layer.enable();
+  f.layer.setParams({ ...LINK_BOX, a: sentinelDay.key });
+  f.catalog.searches.at(-1).resolve({
+    candidates: [],
+    errors: [{ product: 'S2', message: 'offline' }],
+  });
+  await settle();
+  assert.equal(f.layer.getParams().a, sentinelDay.key);
+  f.layer.setBox(BOX);
+  assert.equal(f.catalog.searches.length, 2);
+});
+test('HLS cards list before the S2 search lands', async () => {
+  const f = fixture({ detail: '30m' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches
+    .at(-1)
+    .request.onEarly({ candidates: [hlsDay], errors: [] });
+  assert.equal(f.snap().searching, true);
+  assert.equal(f.snap().recommended.key, hlsDay.key);
+  assert.deepEqual(
+    f.snap().candidates.map((c) => c.key),
+    [hlsDay.key],
+  );
+  f.catalog.resolveLast([sentinelDay, hlsDay]);
+  await settle();
+  assert.equal(f.snap().recommended.key, sentinelDay.key);
+});
+
+test("A/B keeps B's preview across a refresh", async () => {
+  const f = fixture({ detail: '30m' });
+  f.layer.setSources({ s2: false });
+  await f.ready();
+  f.layer.setMode('ab');
+  f.layer.setAssignment('a', S18);
+  f.thumbnails.probe(L16, 'present');
+  f.layer.preview(L16);
+  f.layer.setParams({ detail: '30m' });
+  f.catalog.resolveLast([sentinelDay, ...CANDIDATES]);
+  await settle();
+  assert.equal(f.snap().preview.key, L16);
+  assert.equal(f.snap().preview.slot, 'b');
+});
+test('picking 10 m hands an automatic HLS preview to the S2 START HERE day', async () => {
+  const f = fixture({ detail: '30m' });
+  const recent = candidate('S30', '2026-09-21', 1);
+  await f.ready([recent, sentinelDay]);
+  f.thumbnails.probe(recent.key, 'present');
+  f.thumbnails.probe(sentinelDay.key, 'present');
+  assert.equal(f.snap().shown.a, recent.key);
+  f.layer.setParams({ detail: '10m' });
+  assert.equal(f.snap().shown.a, sentinelDay.key);
+});
+
+test('a click on the automatic preview keeps it when a late result ranks another day first', async () => {
+  const f = fixture({ detail: 'auto' });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const search = f.catalog.searches.at(-1);
+  search.request.onEarly({ candidates: [hlsDay], errors: [] });
+  f.thumbnails.probe(hlsDay.key, 'present');
+  assert.equal(f.layer.preview(hlsDay.key), true);
+  const s2 = candidate('S2', '2026-09-20', 1);
+  search.resolve({ candidates: [s2, hlsDay], errors: [] });
+  await settle();
+  f.thumbnails.probe(s2.key, 'present');
+  assert.equal(f.snap().recommended.key, s2.key);
+  assert.equal(f.snap().shown.a, hlsDay.key);
+});
+
+test('a retry that fails Sentinel-2 again keeps the listed S2 day', async () => {
+  const f = fixture({ detail: '30m' });
+  const s2 = candidate('S2', '2026-09-19', 3);
+  const errors = [{ product: 'S2', message: 'again' }];
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ candidates: [s2, hlsDay], errors });
+  await settle();
+  for (const c of [s2, hlsDay]) f.thumbnails.probe(c.key, 'present');
+  f.layer.setMode('ab');
+  f.layer.setAssignment('a', s2.key);
+  f.layer.setAssignment('b', hlsDay.key);
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ candidates: [hlsDay], errors });
+  await settle();
+  assert.deepEqual(f.snap().shown, { a: s2.key, b: hlsDay.key, swipe: 'ab' });
+  f.layer.setBox(BOX);
+  f.catalog.resolveLast([hlsDay]);
+  await settle();
+  assert.equal(f.layer.getParams().a, null);
+});
+
+test('an S2 pin on or before the cap cutoff survives the final result', async () => {
+  const f = fixture({ detail: 'auto' });
+  const pin = 'S2:2026-09-01';
+  f.layer.setParams({ ...LINK_BOX, a: pin });
+  f.layer.enable();
+  const candidates = [candidate('S2', '2026-09-19', 3)];
+  f.catalog.searches
+    .at(-1)
+    .resolve({ candidates, errors: [], s2Cutoff: '2026-09-10' });
+  await settle();
+  assert.equal(f.layer.getParams().a, pin);
+  assert.ok(
+    f.dataManager.adopted.every(([, params]) => !Object.hasOwn(params, 'a')),
+  );
+  f.layer.setParams({ ...LINK_BOX, east: LINK_BOX.east + 100, a: pin });
+  f.catalog.searches.at(-1).resolve({ candidates, errors: [], s2Cutoff: null });
+  await settle();
+  assert.equal(f.layer.getParams().a, null);
+});
+
+test('a DETAIL pick clears the legacy viirs flag', () => {
+  const { layer } = fixture({ viirs: false });
+  for (const { id, params } of layer.getRowControls().segmented.options)
+    assert.deepEqual(params, {
+      detail: id.slice('detail-'.length),
+      viirs: false,
+    });
+  const restored = fixture({ viirs: true });
+  restored.layer.setParams({ detail: 'auto', viirs: false });
+  assert.deepEqual(restored.snap().detail, {
+    tier: '30m',
+    auto: true,
+    prefer10m: false,
+  });
+});
+
+test('a catalog with search but no 10 m capability offers no 10 m', () => {
+  const catalog = fakeCatalog();
+  const layer = createRecentImageryLayer({
+    catalog,
+    tenMetre: false,
+    renderer: fakeRenderer(),
+    thumbnails: fakeThumbnails(),
+    host: () => ({ collection: {}, kind: 'globe' }),
+  });
+  layer.enable();
+  layer.setBox(BOX);
+  assert.equal(catalog.searches.at(-1).request.s2, false);
+  assert.deepEqual(
+    layer.getRowControls().segmented.options.map((o) => o.id),
+    ['detail-30m', 'detail-250m'],
+  );
+  const tier = layer.getSnapshot().detail.tier;
+  layer.setParams({ detail: '10m' });
+  assert.equal(layer.getSnapshot().detail.tier, tier);
+  layer.destroy();
+});
+
+test('picking 30 m after a 10 m search loads NASA and restores its pin', async () => {
+  const f = fixture({ detail: '10m' });
+  f.layer.setParams({ ...LINK_BOX, a: hlsDay.key });
+  f.layer.enable();
+  assert.equal(f.catalog.searches.at(-1).request.nasa, false);
+  f.catalog.resolveLast([sentinelDay]);
+  await settle();
+  assert.equal(f.layer.getParams().a, hlsDay.key);
+  f.layer.setParams({ detail: '30m' });
+  assert.equal(f.catalog.searches.length, 2);
+  assert.equal(f.catalog.searches.at(-1).request.nasa, true);
+  f.catalog.resolveLast([hlsDay, sentinelDay]);
+  await settle();
+  f.thumbnails.probe(hlsDay.key, 'present');
+  assert.equal(f.snap().shown.a, hlsDay.key);
+});
+
+test('a same-box retry probes new scenes on a previously hidden empty day', async () => {
+  const calls = [];
+  const thumbnails = createThumbnailLoader({
+    requestThumbnail: async (day) => {
+      calls.push(day.granules.map((scene) => scene.id));
+      return new Response(null, {
+        headers: { 'Data-Present': day.granules.length > 1 ? 'true' : 'false' },
+      });
+    },
+  });
+  const f = fixture({ thumbnails, detail: '10m' });
+  const day = candidate('S2', '2026-09-18');
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [day],
+    errors: [{ product: 'S2', message: 'partial' }],
+  });
+  await settle();
+  assert.equal(thumbnails.get(day.key).status, 'empty');
+  assert.equal(f.snap().candidates.length, 0);
+  f.layer.setBox(BOX);
+  const expanded = {
+    ...day,
+    granules: [...day.granules, { ...day.granules[0], id: 'B' }],
+  };
+  f.catalog.resolveLast([expanded]);
+  await settle();
+  assert.deepEqual(calls, [[day.granules[0].id], [day.granules[0].id, 'B']]);
+  assert.equal(thumbnails.get(day.key).status, 'present');
+  assert.equal(f.snap().candidates[0].key, day.key);
+  f.layer.destroy();
+});
+
+test("clearDayWindow is the window's last day, null while the HLS source is off", () => {
+  const { layer } = fixture();
+  assert.equal(layer.clearDayWindow(), '2026-09-21');
+  layer.setSources({ hls: false, viirs: true });
+  assert.equal(layer.clearDayWindow(), null);
+  layer.setSources({ hls: true });
+  assert.equal(layer.clearDayWindow(), '2026-09-21');
+});
+
+function sliver(product, day, cloud) {
+  const c = candidate(product, day, cloud);
+  const footprint = [
+    [-97.9, 30.1],
+    [-97.76, 30.1],
+    [-97.76, 30.4],
+    [-97.9, 30.4],
+  ];
+  return { ...c, granules: c.granules.map((g) => ({ ...g, footprint })) };
+}
+
+test('readClearDays and clearDayIn find the newest clear day for a box without changing what the layer shows', async () => {
+  const f = fixture();
+  const before = f.snap();
+  const reading = f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.length, 1);
+  const { request } = f.catalog.searches[0];
+  assert.deepEqual(request.box, BOX);
+  assert.equal(request.days, 30, "the layer's own window");
+  assert.equal(request.now, NOW, "the layer's own clock");
+  assert.equal(request.maxRecords, 200);
+  // A newer partial and a newer cloudy day lose to the clear one.
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    sliver('S30', '2026-09-20', 2),
+    candidate('L30', '2026-09-19', 60),
+    candidate('S30', '2026-09-18', 12),
+  ]);
+  assert.deepEqual(f.layer.clearDayIn(await reading, BOX), {
+    day: '2026-09-18',
+    resolutionM: 30,
+  });
+  assert.equal(f.snap().box, null, 'no box is chosen');
+  assert.equal(f.snap().enabled, false);
+  assert.deepEqual(f.snap().candidates, before.candidates);
+  assert.deepEqual(f.dataManager.adopted, [], 'nothing is published');
+});
+
+test('clearDayIn answers null for no clear day or a refused box, and throws when a catalog failed', async () => {
+  const f = fixture();
+  const cloudy = f.layer.readClearDays(BOX);
+  f.catalog.resolveLast([
+    candidate('VIIRS', '2026-09-21'),
+    candidate('L30', '2026-09-19', 60),
+    sliver('S30', '2026-09-18', 3),
+  ]);
+  assert.equal(f.layer.clearDayIn(await cloudy, BOX), null);
+  assert.equal(f.layer.clearDayIn(null, BOX), null);
+  assert.equal(
+    await f.layer.readClearDays({ west: 0, south: 0, east: 20, north: 20 }),
+    null,
+  );
+  assert.equal(f.catalog.searches.length, 1, 'a refused box is not searched');
+  const failed = f.layer.readClearDays(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [candidate('VIIRS', '2026-09-21')],
+    truncated: false,
+    errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
+  });
+  const answer = await failed;
+  assert.throws(
+    () => f.layer.clearDayIn(answer, BOX),
+    /Imagery catalog unavailable/,
+  );
+  // One collection failing still answers with the other's clear day.
+  const partly = f.layer.readClearDays(BOX);
+  f.catalog.searches.at(-1).resolve({
+    candidates: [candidate('L30', '2026-09-17', 4)],
+    truncated: false,
+    errors: [{ product: 'S30', message: 'HTTP 503 from CMR' }],
+  });
+  assert.equal(f.layer.clearDayIn(await partly, BOX)?.day, '2026-09-17');
+  const controller = new AbortController();
+  const aborted = f.layer.readClearDays(BOX, { signal: controller.signal });
+  assert.equal(f.catalog.searches.at(-1).request.signal, controller.signal);
+  controller.abort();
+  await assert.rejects(aborted);
+});
+
+test('the clear-day read takes one CMR page per collection', async () => {
+  const ring = [
+    [-98, 30],
+    [-97, 30],
+    [-97, 31],
+    [-98, 31],
+    [-98, 30],
+  ];
+  const item = (i, product, day) => ({
+    meta: { 'concept-id': `${product}-${i}` },
+    umm: {
+      TemporalExtent: {
+        RangeDateTime: { BeginningDateTime: day + 'T17:00:00Z' },
+      },
+      AdditionalAttributes: [{ Name: 'CLOUD_COVERAGE', Values: ['5'] }],
+      SpatialExtent: {
+        HorizontalSpatialDomain: {
+          Geometry: {
+            GPolygons: [
+              {
+                Boundary: {
+                  Points: ring.map(([Longitude, Latitude]) => ({
+                    Longitude,
+                    Latitude,
+                  })),
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const hitsOf = { C2021957295: 538, C2021957657: 386 };
+  for (const spread of [true, false]) {
+    const served = { C2021957295: 0, C2021957657: 0 };
+    const requests = [];
+    const fetchImpl = async (url) => {
+      const id = Object.keys(hitsOf).find((k) => url.includes(k));
+      requests.push(id);
+      const size = new URL(url).searchParams.get('page_size');
+      const pageSize = Number(size) || 200;
+      const rows = Math.min(pageSize, hitsOf[id] - served[id]);
+      const start = served[id];
+      served[id] += rows;
+      return {
+        ok: true,
+        headers: {
+          get: () => (served[id] < hitsOf[id] ? `cursor-${served[id]}` : null),
+        },
+        json: async () => ({
+          hits: hitsOf[id],
+          items: Array.from({ length: rows }, (_, i) => {
+            const index = start + i;
+            const day = spread ? 18 - Math.floor(index / 30) : 18;
+            return item(index, id, '2026-09-' + String(day).padStart(2, '0'));
+          }),
+        }),
+      };
+    };
+    const catalog = { searchHls: (q) => searchHls({ ...q, fetchImpl }) };
+    const layer = createRecentImageryLayer({ catalog, now: () => NOW });
+    const found = layer.clearDayIn(await layer.readClearDays(BOX), BOX);
+    if (spread) assert.equal(found?.day, '2026-09-18');
+    else assert.equal(found, null);
+    assert.deepEqual(requests.sort(), Object.keys(hitsOf));
+  }
 });

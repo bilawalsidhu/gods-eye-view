@@ -2,6 +2,10 @@
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { compileStyle, parse } from 'vue/compiler-sfc';
+import LayerCard from './views/panels/LayerCard.vue';
 import { createPinia } from 'pinia';
 import { createApp, h, nextTick, reactive } from 'vue';
 import CameraList from './views/panels/CameraList.vue';
@@ -16,6 +20,7 @@ import {
 } from './contextSearch.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
 import { greatCircleKm } from '../geoDistance.js';
+import { readPanelContext } from './panelContext.js';
 import { CCTV_ACTIVATION_RESULT } from '../cctvFocusRequest.js';
 import { createControls } from '../layers/cctv/controls.js';
 import { createNavigation } from '../layers/cctv/navigation.js';
@@ -208,6 +213,11 @@ test('at globe height the Cameras list pages the loaded catalog in source order'
   card().querySelector('[data-list-next]').click();
   await nextTick();
   assert.deepEqual(names(), ['Camera 4']);
+  assert.equal(store.inspectorLists.cameras.count, 6);
+  assert.deepEqual(
+    store.inspectorLists.cameras.items.map(({ title }) => title),
+    names(),
+  );
   assert.equal(reads.mock.callCount(), 0);
   card().querySelector('[data-list-previous]').click();
   await nextTick();
@@ -234,6 +244,7 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
     'Camera 5',
   ]);
   assert.equal(card().querySelector('h4 strong').textContent.trim(), '5');
+  assert.equal(store.inspectorLists.cameras.count, 5);
   assert.equal(scope(), 'In view · 6 loaded');
   assert.match(
     card().querySelector('li .nearby-lists__meta').textContent,
@@ -243,9 +254,20 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
     card().querySelector('.view-context__bar-key').textContent.trim(),
     'TxDOT 5',
   );
+  const first = store.inspectorLists.cameras.items[0];
+  const shifted = { lat: HERE.lat - 0.03, lon: HERE.lon };
+  store.setView(cameraView(shifted));
+  await nextTick();
+  const moved = store.inspectorLists.cameras.items[0];
+  assert.equal(moved.id, first.id, 'camera order stayed the same');
+  assert.equal(moved.distanceKm, greatCircleKm(shifted, step(1)));
   card().querySelector('[data-list-next]').click();
   await nextTick();
   assert.deepEqual(names(), ['Dallas cam']);
+  assert.deepEqual(
+    store.inspectorLists.cameras.items.map(({ id }) => id),
+    ['dallas'],
+  );
   assert.equal(
     card().querySelector('[data-list-range]').textContent.trim(),
     '6–6 of 6',
@@ -271,6 +293,13 @@ test('below globe height in-view cameras lead the paged catalog', async (t) => {
   ]);
   assert.equal(card().querySelector('h4 strong').textContent.trim(), '0');
   assert.equal(scope(), 'In view · 6 loaded');
+  store.panelSurface = 'view';
+  const { view } = await readPanelContext(store);
+  assert.equal(view.cameras.count, 0);
+  assert.equal(view.cameras.scope, 'view');
+  assert.equal(view.cameras.loadedCount, 6);
+  assert.equal(view.cameras.items.length, 5);
+  assert.ok(view.cameras.items.every((row) => row.inView === false));
   // At globe height, the whole catalog in source order, with no distance.
   store.setView({ ...cameraView(HERE), heightM: 25_000_000 });
   await nextTick();
@@ -314,7 +343,7 @@ test('outside cameras rank from the view edge and share the in-view pager', asyn
 });
 
 test('Cameras can fold its rows and reopen the same page, including after search', async (t) => {
-  const { names } = fixture(t);
+  const { names, store } = fixture(t);
   await indexReady();
   const card = document.querySelector('[data-list-card="cctv"]');
   const toggle = () => card.querySelector('.layer-card__toggle');
@@ -325,6 +354,7 @@ test('Cameras can fold its rows and reopen the same page, including after search
   await nextTick();
   assert.equal(toggle().getAttribute('aria-expanded'), 'false');
   assert.deepEqual(names(), []);
+  assert.deepEqual(store.inspectorLists.cameras.items, []);
   assert.equal(card.querySelector('[data-list-range]'), null);
   assert.equal(card.querySelector('h4 strong').textContent.trim(), '5');
   assert.ok(card.querySelector('.view-context__bar'));
@@ -372,7 +402,7 @@ test('the list searches the complete catalog and reports no matches', async (t) 
 });
 
 test('a camera city filters the catalog and resets paging and the walk', async (t) => {
-  const { cctv, list, names } = fixture(t, [
+  const { cctv, list, names, store } = fixture(t, [
     ...CAMERAS,
     { ...step(6), city: 'Global' },
     { ...step(7), city: '' },
@@ -398,6 +428,11 @@ test('a camera city filters the catalog and resets paging and the walk', async (
     'Camera 4',
     'Camera 5',
   ]);
+  assert.equal(store.inspectorLists.cameras.count, 5);
+  assert.deepEqual(
+    store.inspectorLists.cameras.items.map(({ id }) => id),
+    ['cam1', 'cam2', 'cam3', 'cam4', 'cam5'],
+  );
   assert.deepEqual(cctv.state._nearbyArea.order, [
     'cam1',
     'cam2',
@@ -893,5 +928,63 @@ test('camera search ranking: typing does not re-rank the whole catalog per chara
   assert.ok(
     fullSorts <= 1,
     `at most one full ranking for five prefixes, got ${fullSorts}`,
+  );
+});
+
+/** Return the compiled selectors and declarations from a Vue component. */
+function sfcStyleRules(url, id) {
+  const filename = fileURLToPath(url);
+  const { descriptor } = parse(readFileSync(url, 'utf8'), { filename });
+  return descriptor.styles.flatMap((style) => {
+    const { code } = compileStyle({
+      source: style.content,
+      id,
+      scoped: style.scoped,
+      filename,
+    });
+    const css = code.replace(/\/\*[\s\S]*?\*\//g, '');
+    return Array.from(
+      css.matchAll(/([^{}]+)\{([^{}]*)\}/g),
+      ([, selector, body]) => ({
+        selector: selector.trim(),
+        body,
+      }),
+    );
+  });
+}
+
+test('a camera card hides only the Cameras heading, not the names of the blocks under it', async (t) => {
+  const { pinia } = fixture(t);
+  await indexReady();
+  document.querySelector('[data-list-key="cam2"]').click();
+  await nextTick();
+  await nextTick();
+  const card = document.querySelector('.camera-list--detail');
+  card.setAttribute('data-v-cam', '');
+  const rules = sfcStyleRules(
+    new URL('./views/panels/CameraList.vue', import.meta.url),
+    'data-v-cam',
+  ).filter(({ body }) => /clip-path:\s*inset\(50%\)/.test(body));
+  assert.equal(rules.length, 1, 'one visually-hidden rule');
+  const [{ selector }] = rules;
+  const cameras = card.querySelector(
+    '.context-list-card__head > .view-context__block-name',
+  );
+  assert.ok(cameras.matches(selector), 'the Cameras heading is hidden');
+  const host = card
+    .querySelector('#entity-card')
+    .appendChild(document.createElement('div'));
+  const app = createApp(LayerCard, {
+    memoryId: 'near-test',
+    layerId: 'cctv',
+    name: 'CCTV',
+  }).use(pinia);
+  app.mount(host);
+  t.after(() => app.unmount());
+  const cctv = host.querySelector('.view-context__block-name');
+  assert.equal(cctv.textContent, 'CCTV');
+  assert.ok(
+    !cctv.matches(selector),
+    'a block name under the card stays visible',
   );
 });

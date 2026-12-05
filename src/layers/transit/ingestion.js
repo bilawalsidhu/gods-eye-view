@@ -3,15 +3,21 @@ import {
   destroyTrack,
   trimTrack,
 } from '../../data/contactPlayback.js';
-import { MAX_VEHICLES_TOTAL, transitVehicleKey } from './policy.js';
+import {
+  MAX_VEHICLES_TOTAL,
+  TERRAIN_NEED,
+  transitVehicleKey,
+} from './policy.js';
 import {
   vehicleFix,
   FEED_EVICT_AFTER_MS,
   FEED_STALE_AFTER_MS,
   MISSED_POLLS_TO_DROP,
   isStaleVehicleFix,
+  isTimetablePosition,
 } from '../../data/transitPolicy.js';
 import {
+  isDrawnTransitPositionSource,
   transitModeFor,
   transitModeResolved,
   transitModelRouteType,
@@ -19,6 +25,7 @@ import {
 import {
   attachFloorToPlace,
   initializePlayback,
+  noteReport,
   recordFix,
   updatePlayback,
   syncPlayback,
@@ -193,7 +200,10 @@ export function createIngestion({ state, services, parts, source }) {
     }
 
     for (const record of records) {
+      // A position from a source this layer does not know is not drawn.
+      if (!isDrawnTransitPositionSource(record)) continue;
       if (isStaleVehicleFix(record, now, fetchedAt)) continue;
+      const timetable = isTimetablePosition(record);
       const key = transitVehicleKey(feed.id, record.id);
       const mode = transitModeFor(
         feed,
@@ -234,8 +244,12 @@ export function createIngestion({ state, services, parts, source }) {
         // set before the mode repaints it, and repainted when only it changed.
         const routeTypeChanged = entry.routeType !== routeType;
         entry.routeType = routeType;
+        // A vehicle placed from its timetable is drawn apart (rendering.js).
+        const timetableChanged = entry.timetable !== timetable;
+        entry.timetable = timetable;
         if (entry.mode !== mode) parts.rendering.paintMode(entry, mode);
-        else if (routeTypeChanged) parts.rendering.applySpriteStyle(entry);
+        else if (routeTypeChanged || timetableChanged)
+          parts.rendering.applySpriteStyle(entry);
         entry.modeInferred = modeInferred;
         updatePlayback(entry, now, monoNow);
         parts.rendering.schedulePlayback(entry);
@@ -243,7 +257,12 @@ export function createIngestion({ state, services, parts, source }) {
         // DEM one, or a change of map regime, moves a parked vehicle too. A
         // cell still cold takes the lowest neighbour as a prior.
         const priorHeightM = entry.heightM;
-        const height = parts.height.requestHeight(record.lat, record.lon);
+        const height = parts.height.requestHeight(
+          record.lat,
+          record.lon,
+          null,
+          TERRAIN_NEED.MARKER,
+        );
         if (height.height !== null) {
           entry.heightCell = height.cell;
           entry.heightM = height.height;
@@ -280,7 +299,12 @@ export function createIngestion({ state, services, parts, source }) {
           }
           continue;
         }
-        const height = parts.height.requestHeight(record.lat, record.lon);
+        const height = parts.height.requestHeight(
+          record.lat,
+          record.lon,
+          null,
+          TERRAIN_NEED.MARKER,
+        );
         // Keep the local prior separate from resolved historical floors.
         // A neighbouring cell is not a guaranteed lower bound.
         const prior = height.height === null ? height.prior : height.height;
@@ -293,6 +317,8 @@ export function createIngestion({ state, services, parts, source }) {
           mode,
           // The GTFS route type its model is chosen by, when it has one.
           routeType,
+          // Placed from its timetable by the server, not reported.
+          timetable,
           modeInferred,
           heightM: prior === null ? 0 : prior,
           heightCell: height.cell,
@@ -334,6 +360,7 @@ export function createIngestion({ state, services, parts, source }) {
         if (entry.courseDeg !== null) state._rotationDirty = true;
       }
       entry.record = record;
+      noteReport(entry, record);
       entry.fetchedAt = fetchedAt;
       entry.pollSeq = pollSeq;
       seen += 1;

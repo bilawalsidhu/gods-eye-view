@@ -154,3 +154,26 @@ test('a same-item public title is sanitized only when sending', () => {
     'Updatedevent',
   );
 });
+
+test('a data name for the model rides beside the chip name, sanitized', () => {
+  const ui = fakeUi();
+  const attachments = bindChatAttachments({
+    ui,
+    onChange() {},
+    setStatus: assert.fail,
+  });
+  ui.emit('chat-item', {
+    key: 'military-installations:osm:way:1',
+    name: 'Авиабаза Балад',
+    itemKind: 'installation',
+    layer: 'Mapped Installations',
+    resolveLocation: () => ({
+      lat: 33.94,
+      lon: 44.36,
+      dataName: 'Balad‮ Air\nBase',
+    }),
+  });
+  const [sent] = attachments.snapshot({ resolveLocations: true });
+  assert.equal(sent.name, 'Авиабаза Балад');
+  assert.equal(sent.dataName, 'Balad Air Base');
+});

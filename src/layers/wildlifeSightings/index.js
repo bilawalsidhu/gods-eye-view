@@ -128,5 +128,13 @@ export function createWildlifeSightingsLayer({
     getSightingPosition(id) {
       return state.positions.get(id) || null;
     },
+    /** Whether the layer draws this sighting now: rendered and on the near side of the globe. */
+    isSightingShown(id) {
+      if (!state.enabled || !state.rowById.has(id)) return false;
+      const horizon = parts.rendering.occluder();
+      return (
+        !horizon || horizon.isPointVisible(state.positions.get(id)) === true
+      );
+    },
   });
 }

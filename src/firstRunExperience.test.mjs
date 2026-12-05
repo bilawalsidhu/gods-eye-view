@@ -1013,13 +1013,24 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // layer's categories, airlines and types).
   // Pin the complete production schema before projecting the first-run contract.
   // control_time and filter_flights add two tools, and move_camera says a
-  // globe rotation from close in zooms out first.
+  // globe rotation from close in zooms out first. control_cockpit can name the
+  // aircraft to ride and reports candidates; annotate_map flyTo and
+  // resolve_area radiusM describe what they do. analyst_query and
+  // control_cockpit add enableLayers, and control_time and filter_flights
+  // describe their results. Action tools say they turn their layer on, and
+  // control_cockpit and resolve_area's AREA_TIMEOUT describe what they do.
+  // control_cockpit's aircraft says analyst_query can find one to name,
+  // and that in Cockpit it switches the ride. Mapped installations expose
+  // originalName to analyst queries. find_imagery's source gains s2 and
+  // guidance for the size and sources-off refusals.
+  // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
+  // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'a4691dec5aaf5097780a7c21b9531e461778e2457e43a2acdd3e27f11373134d',
+    '3b24163bd2963a2143a4e73bba4859680e43c88bc61e49a40765a5fc7fb4b710',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1033,8 +1044,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'open_stories',
         'control_time',
         'filter_flights',
+        'spotlight_entities',
+        'clear_spotlight',
       ].includes(tool.name),
   );
+  // Semantic spotlight adds an optional `spotlight` flag to analyst_query; strip it for the legacy pin.
+  const analystProps = legacyTools.find((tool) => tool.name === 'analyst_query')
+    .parameters.properties;
+  assert.equal(analystProps.spotlight?.type, 'boolean');
+  delete analystProps.spotlight;
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
     .parameters.properties.layout;
   assert.deepEqual(hudLayout.enum, ['tactical', 'minimal']);
@@ -1110,6 +1128,14 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
     'Use off to exit context mode.';
   legacyTools.find((tool) => tool.name === 'control_cctv').description =
     'CCTV camera operations: enable/disable the layer, select a camera by name, next/prev/nearest/focus, toggle coverage wedges / projection overlay / auto-hop, "viewshed" for color-coded per-camera coverage volumes, and "adjust" for the on-camera calibration gizmo.';
+  // Cockpit entry can name the aircraft to ride, a later argument.
+  delete legacyTools.find((tool) => tool.name === 'control_cockpit').parameters
+    .properties.aircraft;
+  // Cockpit entry and analyst queries can turn their layers that are off on,
+  // a later argument.
+  for (const name of ['control_cockpit', 'analyst_query'])
+    delete legacyTools.find((tool) => tool.name === name).parameters.properties
+      .enableLayers;
   const block = JSON.stringify(legacyTools);
   // Re-derived for the voice layer manifest (generated layer enums, alias and
   // field hints), point-and-ask's pointer/referent arguments and the prompt
@@ -1131,10 +1157,20 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // adds the analyst area scopes and the osm-places layer.
   // control_cockpit states the own-layer entry rule (Contacts not required).
   // Fire Perimeters queries add lastGrowthTime.
-  assert.equal(block.length, 31521, 'serialized tool schema length drifted');
+  // control_cockpit says entry can name the aircraft and reports candidates;
+  // annotate_map flyTo says it accepts far places.
+  // analyst_query names layersOff where it said off layers are turned on;
+  // control_cockpit says an entry whose targetLayer is off fails with layerOff.
+  // track_entity (fires) and frame_overhead say they turn their layer on;
+  // control_cockpit's entry/exit and resolve_area's AREA_TIMEOUT describe
+  // what they do. track_entity says a named layer that is off is turned on.
+  // control_radio says what each action does (which ones make sound).
+  // fly_to_location takes the place by name only; the city preset IDs are gone.
+  // Mapped installations expose originalName to analyst queries.
+  assert.equal(block.length, 31236, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'a59d033035fc56b2cb89c4d02642ca5fc00bb3ad9782f5a5463963f99c054a8d',
+    '3db4b551c767d1b8e24fb1ecc00c3b8b99c12ca1ad3717ec0ff2af9250c5d7e7',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

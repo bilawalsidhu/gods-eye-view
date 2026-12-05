@@ -36,16 +36,13 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
       };
       if (!state._preRenderRemover) {
         state._preRenderRemover = frameOf(viewer).on('preRender', () => {
+          if (!state._enabled || !state._loaded) return;
+          parts.rendering.revealLandingMarkers();
           // The camera is handed to the gate so tracked/orbit cameras — which
           // never emit moveEnd — reach the motion fallback. No render is
           // requested for a fallback sweep: it only fires while the camera is
           // already moving, so frames are flowing by construction.
-          if (
-            !state._enabled ||
-            !state._loaded ||
-            !state._referenceSweepGate.shouldRun(eye)
-          )
-            return;
+          if (!state._referenceSweepGate.shouldRun(eye)) return;
           parts.rendering.updateReferenceVisibility();
         });
       }
@@ -137,6 +134,18 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
     /** The cables and landing points drawn, as plain records (records.js). */
     getAnalystRecords(maxCount = Infinity) {
       return cableAnalystRecords(state, maxCount);
+    },
+
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
+    /**
+     * The cable collection the layer loaded, read-only, while the layer is
+     * on; null while it is off. The bridge radar's chart draws it, whichever
+     * source the application gave the layer.
+     */
+    loadedCables() {
+      return state._enabled ? state._cachedCableJson : null;
     },
 
     getStats() {

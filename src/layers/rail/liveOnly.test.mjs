@@ -1,6 +1,8 @@
-// Only live trains are drawn. A live feed whose positions fail is shown as
-// unavailable: no train is placed or moved from its timetable, nothing is
-// asked for to place one, and the trains it drew go as their reports age.
+// The layer draws live trains, and trains a server placed from their
+// timetable (drawn apart); it never places one itself. A live feed whose
+// positions fail is shown as unavailable: no train is placed or moved from
+// its timetable, nothing is asked for to place one, and the trains it drew
+// go as their reports age.
 // A schedule pack is read only for a selected live train's stops. Feeds
 // that read their routes from a schedule pack wait for the server's
 // catalog, which is asked for again with a backoff when it fails.
@@ -171,12 +173,15 @@ test('trains a failing feed drew are never moved on by its timetable; they age o
   assert.deepEqual(app.requestedSchedules, [FEED], 'asked for once, for stops');
 });
 
-test('a server that answers with timetable positions has no live data: nothing drawn', async (t) => {
+test('a server answer with positions of an unknown source has no data: nothing drawn', async (t) => {
   t.mock.method(console, 'warn', () => {});
-  // SEPTA's trains route answers 200 with no live positions
-  // (`positions: 'schedule'`, no trains).
+  // SEPTA's trains route answers 200 with positions from a source this
+  // layer does not know.
   const app = harness(t, { at: PHILADELPHIA, catalog: CATALOG });
-  septa(app, { positions: 'schedule' });
+  septa(app, {
+    positions: 'psychic',
+    trains: [train('V1', LAT, -75.4, { positionSource: 'psychic' })],
+  });
   await app.enable();
   for (let i = 0; i < 3; i += 1) {
     app.run(RAIL_POLL_MS);
@@ -185,32 +190,69 @@ test('a server that answers with timetable positions has no live data: nothing d
   assert.deepEqual(feedKeys(app), []);
   assert.match(feedStatus(app).error, /unavailable/);
   assert.deepEqual(app.requestedSchedules, []);
-  // It is not taken for a timetable feed: live is asked for every poll.
+  // Asked for every poll, as any feed.
   assert.equal(asked(app), 4);
 });
 
-test('a train record placed from a timetable is never drawn, whatever the feed says', async (t) => {
+test('a server that answers with the trains it placed from the timetable draws them as such', async (t) => {
+  // SEPTA's trains route answers 200 with every train placed by the
+  // server (`positions: 'schedule'`). The layer places none itself and asks
+  // for no schedule pack to do so.
+  const app = harness(t, { at: PHILADELPHIA, catalog: CATALOG });
+  septa(app, () => ({
+    positions: 'schedule',
+    trains: [train('S1', LAT, -75.4, { positionSource: 'schedule' })],
+  }));
+  await app.enable();
+  const key = railTrainKey(FEED, 'S1');
+  assert.deepEqual(feedKeys(app), [key]);
+  assert.equal(app.entry(key).timetable, true);
+  assert.equal(feedStatus(app).error, null);
+  assert.deepEqual(app.requestedSchedules, []);
+});
+
+test('a train record a server placed from its timetable is drawn apart; an unknown source is not drawn', async (t) => {
   const app = harness(t, { at: PHILADELPHIA, catalog: CATALOG });
   septa(app, () => [
     train('V1', LAT, -75.4, { positionSource: 'schedule' }),
     train('V2', LAT, -75.3, { positionSource: 'gps' }),
     train('V3', LAT, -75.35, { positionSource: 'event' }),
     train('V4', LAT, -75.32, { positionSource: undefined }),
+    train('V5', LAT, -75.31, { positionSource: 'psychic' }),
   ]);
   await app.enable();
   assert.deepEqual(feedKeys(app).sort(), [
+    railTrainKey(FEED, 'V1'),
     railTrainKey(FEED, 'V2'),
     railTrainKey(FEED, 'V3'),
     railTrainKey(FEED, 'V4'),
   ]);
+  const timetable = feedKeys(app).filter((key) => app.entry(key).timetable);
+  assert.deepEqual(timetable, [railTrainKey(FEED, 'V1')]);
   assert.equal(feedStatus(app).error, null);
 });
 
-test('a catalog feed without live positions is never polled', async (t) => {
-  // A catalog entry whose positions are not live is left alone.
+test('a catalog feed whose positions are a server timetable placement is polled', async (t) => {
   const app = harness(t, {
     at: PHILADELPHIA,
     catalog: CATALOG.map((feed) => ({ ...feed, positions: 'schedule' })),
+  });
+  septa(app, () => ({
+    positions: 'schedule',
+    trains: [train('S1', LAT, -75.4, { positionSource: 'schedule' })],
+  }));
+  await app.enable();
+  app.run(RAIL_POLL_MS);
+  await app.poll();
+  assert.ok(app.state()._activeFeeds.has(FEED));
+  assert.deepEqual(feedKeys(app), [railTrainKey(FEED, 'S1')]);
+  assert.deepEqual(app.requestedSchedules, []);
+});
+
+test('a catalog feed with positions of an unknown source is never polled', async (t) => {
+  const app = harness(t, {
+    at: PHILADELPHIA,
+    catalog: CATALOG.map((feed) => ({ ...feed, positions: 'psychic' })),
   });
   septa(app, liveV1);
   await app.enable();
@@ -382,4 +424,40 @@ test('a source without a catalog polls only the feeds that need no pack', async 
     [...app.requestedSchedules, ...app.requestedPaths].filter(needsPack),
     [],
   );
+});
+
+test('trains without a source of their own take the answer’s, else the feed’s', async (t) => {
+  const bare = (id) => train(id, LAT, -75.4, { positionSource: undefined });
+  for (const [name, catalog, answer] of [
+    [
+      'answer',
+      CATALOG,
+      () => ({ positions: 'schedule', trains: [bare('S1')] }),
+    ],
+    [
+      'feed',
+      CATALOG.map((feed) => ({ ...feed, positions: 'schedule' })),
+      () => [bare('S1')],
+    ],
+  ]) {
+    await t.test(name, async (t) => {
+      const app = harness(t, { at: PHILADELPHIA, catalog });
+      septa(app, answer);
+      await app.enable();
+      app.run(RAIL_POLL_MS);
+      await app.poll();
+      const key = railTrainKey(FEED, 'S1');
+      const entry = app.entry(key);
+      assert.ok(entry, 'drawn');
+      assert.equal(entry.timetable, true, 'drawn apart');
+      assert.equal(entry.record.positionSource, 'schedule');
+      // The card reads it too, and never says live GPS.
+      app.parts().selection.selectTrain(key);
+      await app.settle();
+      const card = app.overlayEntries.get('rail-selected')?.[0];
+      const text = card.details.join(' | ');
+      assert.match(text, /Timetable position/);
+      assert.doesNotMatch(text, /Live GPS|Reported/);
+    });
+  }
 });

@@ -425,7 +425,9 @@ const layers = [
     id: 'military-installations',
     aliases: ['military bases', 'bases', 'installations'],
     context: true,
-    query: { fields: { name: ['t'], class: ['t'], kind: ['t'] } },
+    query: {
+      fields: { name: ['t'], originalName: ['t'], class: ['t'], kind: ['t'] },
+    },
   },
   {
     id: 'local-datacenters',

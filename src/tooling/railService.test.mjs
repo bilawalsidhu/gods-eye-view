@@ -713,7 +713,7 @@ test('a viewer of every region at once is not refused by the global cap', async 
       backoffs.push(response.headers.get('X-Rail-Backoff'));
     }
   }
-  assert.ok(requests > 40, `${requests} resources, more than the old cap`);
+  assert.ok(requests >= feeds.length, `${requests} resources, every feed`);
   assert.ok(!backoffs.includes('rate-limited'), 'the global cap held back');
   assert.ok(railAdmissionGlobalMax() >= railNaturalRequestsPerMinute());
 });

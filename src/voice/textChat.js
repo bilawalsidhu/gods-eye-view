@@ -352,6 +352,7 @@ export function createTextChat({
                   signal: owner.signal,
                   isCurrent: current,
                   callId,
+                  textChat: true,
                 }),
               );
               void execution.catch(() => {});

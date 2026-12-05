@@ -1,5 +1,6 @@
-import { fromDegrees } from '../../geo/ellipsoid.js';
-import { drawOf } from '../../render/rendererOf.js';
+import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
+import { drawOf, findCamera } from '../../render/rendererOf.js';
+import { heightsOf } from '../../queries/heights.js';
 import { worldClock } from '../../time/worldClock.js';
 import {
   SELECTED_CARD_SOURCE_OPTIONS,
@@ -24,8 +25,25 @@ import {
   earthquakeZoomLabel,
   earthquakeDiscRadiusM,
   describeEarthquake,
+  earthquakeSeverityName,
+  earthquakeDepthBandName,
+  earthquakeEventLink,
 } from './model.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import {
+  SPOTLIGHT_MATCH_COLOR_CSS,
+  SPOTLIGHT_MATCH_RGBA,
+  beginSpotlightReconcile,
+  clearSpotlightLayerCount,
+  endSpotlightReconcile,
+  hasLayerSpotlight,
+  isSpotlightHidden,
+  isSpotlightHighlighted,
+  isSpotlightMatch,
+  layerMatchesSpotlightTarget,
+  spotlightVisit,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 import { msg } from '../../i18n/marker.js';
 export * from './model.js';
 export { createUsgsEarthquakeSource } from './source.js';
@@ -45,7 +63,38 @@ const PICK_PREFIX = 'earthquake:';
 const EARTHQUAKE_FOCUS_RANGE_PER_RADIUS = 3.5;
 /** The selected quake's flat fill, faint under the painted gradient. */
 const SELECTED_DISC_ALPHA = 0.04;
+const EQ_HEIGHT_OPTS = Object.freeze({});
+const EQ_HEIGHT_TERRAIN_OPTS = Object.freeze({ against: 'terrain' });
+const EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M = 1_000_000;
+const EQ_HEIGHT_RETRY_MS = 5_000;
+/** The pose fields the view's bounds follow from. */
+const VIEW_POSE_KEYS = [
+  'lon',
+  'lat',
+  'height',
+  'heading',
+  'pitch',
+  'roll',
+  'fovy',
+  'aspectRatio',
+];
+const _heightQueryPoint = { lon: 0, lat: 0 };
 let instances = 0;
+
+/**
+ * Whether `lon`, `lat` (degrees) lie in `rect`, one that crosses the
+ * antimeridian (`west > east`) included.
+ * @param {{west: number, south: number, east: number, north: number}|null} rect
+ * @param {number} lon
+ * @param {number} lat
+ * @returns {boolean}
+ */
+function inGeoRect(rect, lon, lat) {
+  if (!rect || !(lat >= rect.south && lat <= rect.north)) return false;
+  return rect.west <= rect.east
+    ? lon >= rect.west && lon <= rect.east
+    : lon >= rect.west || lon <= rect.east;
+}
 
 /**
  * Own one earthquake display and its refresh lifecycle.
@@ -108,6 +157,13 @@ export function createEarthquakesLayer({
   // What the discs were drawn from, so analyst reads come from the layer, not the
   // drawing, and the timeline reads its marks ({ mag, time, place, usgsId }).
   let _events = [];
+  /** The view's bounds height reads were last checked against, and the
+   *  camera pose they were asked at. */
+  let _viewRect = null;
+  let _viewRectPose = null;
+  let _eventsByMag = [];
+  const _detectResult = [];
+  const _detectPool = [];
   let _uncover = null;
   // The marks last told to the clock, so a refresh with the same strong
   // quakes does not tell it again.
@@ -131,6 +187,7 @@ export function createEarthquakesLayer({
   const canSelect = () => Boolean(input && picking);
   // The disc whose flat fill is faded while the painter draws its gradient.
   let _fadedDiscId = null;
+  let _spotlightUnsub = null;
 
   /**
    * A quake's disc: filled on the ground, with static axes (re-tessellating
@@ -139,14 +196,18 @@ export function createEarthquakesLayer({
    * quake's disc is all but clear: the ripples painter fills it with a
    * gradient instead, and the faint fill keeps it pickable.
    */
-  function discItem(event, faded = false) {
+  function discItem(event, faded = false, dimmed = false, highlighted = false) {
     const radius = earthquakeDiscRadiusM(event.mag);
-    const [r, g, b] = depthColor(event.depthKm || 0);
-    const fillAlpha = faded
+    const [r, g, b] =
+      highlighted && !faded ? SPOTLIGHT_MATCH_RGBA : depthColor(event.depthKm);
+    const baseAlpha = faded
       ? SELECTED_DISC_ALPHA
-      : event.mag >= 5.0
-        ? 0.4
-        : 0.3;
+      : highlighted
+        ? 0.55
+        : event.mag >= 5.0
+          ? 0.4
+          : 0.3;
+    const fillAlpha = dimmed && !faded ? baseAlpha * 0.25 : baseAlpha;
     return {
       id: `${PICK_PREFIX}${event.stableId}`,
       geometry: {
@@ -161,13 +222,82 @@ export function createEarthquakesLayer({
     };
   }
 
+  function rebuildDisplay() {
+    if (!_discs) return;
+    const spotlightTargeted = layerMatchesSpotlightTarget(EARTHQUAKES_LAYER_ID);
+    const spotlightDims = hasLayerSpotlight(EARTHQUAKES_LAYER_ID);
+    if (spotlightTargeted) beginSpotlightReconcile(EARTHQUAKES_LAYER_ID);
+
+    const nextDiscs = [];
+    const overlayEntries = [];
+    for (let i = 0; i < _events.length; i += 1) {
+      const event = _events[i];
+      const id = event.stableId;
+      const isSelected = id === _selectedId;
+      if (spotlightTargeted) spotlightVisit(EARTHQUAKES_LAYER_ID, id, event);
+      if (!isSelected && isSpotlightHidden(EARTHQUAKES_LAYER_ID, id, event)) {
+        continue;
+      }
+      const highlighted =
+        !isSelected && isSpotlightHighlighted(EARTHQUAKES_LAYER_ID, id, event);
+      const dimmed =
+        spotlightDims &&
+        !isSelected &&
+        !isSpotlightMatch(EARTHQUAKES_LAYER_ID, id, event);
+      nextDiscs.push(
+        discItem(event, Boolean(ripples) && isSelected, dimmed, highlighted),
+      );
+      const label = createEarthquakeOverlayEntry({
+        id,
+        position: event.position,
+        magnitude: event.mag,
+        accent: highlighted
+          ? SPOTLIGHT_MATCH_COLOR_CSS
+          : depthAccent(event.depthKm),
+      });
+      if (dimmed) label.opacity = 0.25;
+      if (canSelect()) {
+        label.interactive = true;
+        label.accessibilityLabel = earthquakeZoomLabel(
+          { mag: event.mag, place: event.place },
+          text,
+        );
+        label.activate = () => selectAndFocus(id);
+      }
+      overlayEntries.push(label);
+    }
+    if (spotlightTargeted) endSpotlightReconcile(EARTHQUAKES_LAYER_ID);
+
+    // Bigger quakes first, so a small quake inside a big one's disc is
+    // drawn, and picked, on top of it.
+    nextDiscs.sort((a, b) => b.geometry.semiMajor - a.geometry.semiMajor);
+    _discs.set(nextDiscs);
+    if (_enabled) {
+      overlayHost.setEntries(
+        EARTHQUAKE_OVERLAY_SOURCE_ID,
+        selectEarthquakeOverlayCohort(overlayEntries),
+        {
+          cohortLimit: EARTHQUAKE_OVERLAY_COHORT_LIMIT,
+          collisionCapacity: EARTHQUAKE_OVERLAY_COLLISION_CAPACITY,
+          moving: false,
+        },
+      );
+    }
+  }
+
   /** Fade one disc's flat fill (and restore the one faded before). */
   function fadeDisc(stableId) {
-    if (!ripples || !_discs || _fadedDiscId === stableId) return;
+    if (!_discs) return;
+    const next = _eventById.get(stableId);
+    if (layerMatchesSpotlightTarget(EARTHQUAKES_LAYER_ID)) {
+      _fadedDiscId = ripples && next ? stableId : null;
+      rebuildDisplay();
+      return;
+    }
+    if (!ripples || _fadedDiscId === stableId) return;
     const changed = [];
     const before = _eventById.get(_fadedDiscId);
     if (before) changed.push(discItem(before, false));
-    const next = _eventById.get(stableId);
     if (next) changed.push(discItem(next, true));
     _fadedDiscId = next ? stableId : null;
     if (changed.length) _discs.upsert(changed);
@@ -188,7 +318,25 @@ export function createEarthquakesLayer({
 
   /** The analyst record of an event, keyed by its stable id. */
   function contextRecord(event) {
-    return mapAnalystRecord({ ...event, usgsId: event.stableId });
+    const record = mapAnalystRecord({ ...event, usgsId: event.stableId });
+    // The card's lead: the class words (English keys the card translates),
+    // the depth band's colour and the USGS page.
+    Object.defineProperty(record, 'presentation', {
+      enumerable: false,
+      value: {
+        severity: Number.isFinite(record.magnitude)
+          ? earthquakeSeverityName(record.magnitude)
+          : '',
+        depthBand: Number.isFinite(record.depthKm)
+          ? earthquakeDepthBandName(record.depthKm)
+          : '',
+        depthColor: Number.isFinite(record.depthKm)
+          ? depthAccent(record.depthKm)
+          : '',
+        link: earthquakeEventLink(event.usgsId ?? event.stableId),
+      },
+    });
+    return record;
   }
 
   /** The drawn event a click's draw hit is on: an item of this layer's set. */
@@ -224,7 +372,7 @@ export function createEarthquakesLayer({
       interactive: true,
       title,
       details,
-      accent: depthAccent(event.depthKm || 0),
+      accent: depthAccent(event.depthKm),
       position: fromDegrees(event.lon, event.lat),
     });
     if (_selectedLink) {
@@ -267,7 +415,7 @@ export function createEarthquakesLayer({
           ? () => groundHeight(_viewer, event.lon, event.lat)
           : null,
         radiusM: earthquakeDiscRadiusM(event.mag),
-        color: depthAccent(event.depthKm || 0),
+        color: depthAccent(event.depthKm),
       },
       { restart: user },
     );
@@ -459,6 +607,12 @@ export function createEarthquakesLayer({
       if (_discs) _discs.show = true;
       overlayHost.setVisible(EARTHQUAKE_OVERLAY_SOURCE_ID, true);
       installClickHandler();
+      if (!_spotlightUnsub) {
+        _spotlightUnsub = subscribeSpotlight(() => {
+          if (_enabled && _events.length > 0) rebuildDisplay();
+        });
+      }
+      if (_events.length > 0) rebuildDisplay();
       coverageChanged();
     },
 
@@ -466,6 +620,11 @@ export function createEarthquakesLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
+      if (_spotlightUnsub) {
+        _spotlightUnsub();
+        _spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount(EARTHQUAKES_LAYER_ID);
       if (_discs) _discs.show = false;
       removeClickHandler();
       clearSelection();
@@ -486,10 +645,8 @@ export function createEarthquakesLayer({
         if (request.signal.aborted || _request !== request || !_enabled)
           return false;
 
-        const nextDiscs = [];
         const nextEvents = [];
         let count = 0;
-        const overlayEntries = [];
 
         for (const {
           stableId,
@@ -503,7 +660,7 @@ export function createEarthquakesLayer({
         } of rows) {
           count++;
           const position = fromDegrees(lon, lat);
-          const event = {
+          nextEvents.push({
             stableId: String(stableId),
             usgsId,
             mag,
@@ -512,54 +669,24 @@ export function createEarthquakesLayer({
             depthKm,
             lon,
             lat,
-          };
-          nextEvents.push(event);
-          nextDiscs.push(
-            discItem(event, Boolean(ripples) && event.stableId === _selectedId),
-          );
-          const label = createEarthquakeOverlayEntry({
-            id: String(stableId),
             position,
-            magnitude: mag,
-            accent: depthAccent(depthKm || 0),
           });
-          if (canSelect()) {
-            const id = String(stableId);
-            label.interactive = true;
-            label.accessibilityLabel = earthquakeZoomLabel(
-              { mag, place },
-              text,
-            );
-            label.activate = () => selectAndFocus(id);
-          }
-          overlayEntries.push(label);
         }
 
-        // Bigger quakes first, so a small quake inside a big one's disc is
-        // drawn, and picked, on top of it.
-        nextDiscs.sort((a, b) => b.geometry.semiMajor - a.geometry.semiMajor);
-        _discs.set(nextDiscs);
         _events = nextEvents;
+        _eventsByMag = nextEvents
+          .slice()
+          .sort((a, b) => (b.mag || 0) - (a.mag || 0));
         _eventById = new Map(
           nextEvents.map((event) => [event.stableId, event]),
         );
         _fadedDiscId =
           ripples && _eventById.has(_selectedId) ? _selectedId : null;
+        rebuildDisplay();
         // A selected quake still in the feed keeps its card, refreshed; one
         // that left the 24 h window loses it.
         if (_selectedId) publishCard();
         coverageChanged();
-        if (_enabled) {
-          overlayHost.setEntries(
-            EARTHQUAKE_OVERLAY_SOURCE_ID,
-            selectEarthquakeOverlayCohort(overlayEntries),
-            {
-              cohortLimit: EARTHQUAKE_OVERLAY_COHORT_LIMIT,
-              collisionCapacity: EARTHQUAKE_OVERLAY_COLLISION_CAPACITY,
-              moving: false,
-            },
-          );
-        }
 
         _count = count;
         _lastUpdate = Date.now();
@@ -580,6 +707,11 @@ export function createEarthquakesLayer({
     destroy(viewer = _viewer) {
       _request?.abort();
       _request = null;
+      if (_spotlightUnsub) {
+        _spotlightUnsub();
+        _spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount(EARTHQUAKES_LAYER_ID);
       removeClickHandler();
       clearSelection();
       ripples?.dispose?.();
@@ -592,6 +724,8 @@ export function createEarthquakesLayer({
       _discs?.dispose();
       _discs = null;
       _events = [];
+      _eventsByMag = [];
+      _detectResult.length = 0;
       _eventById = new Map();
       _uncover?.();
       _uncover = null;
@@ -619,6 +753,9 @@ export function createEarthquakesLayer({
       return event ? contextRecord(event) : null;
     },
 
+    /** Its analyst records are every quake the feed holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     /**
      * Snapshot the layer's in-memory earthquake records as plain JSON-safe
      * objects for the analyst query engine. On-demand only (called at most
@@ -631,6 +768,211 @@ export function createEarthquakesLayer({
       if (!_discs || !_enabled || !_events.length) return [];
       const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       return _events.slice(0, limit).map(contextRecord);
+    },
+
+    /**
+     * Detection-overlay seam: returns pooled seismic records sorted strongest
+     * magnitude first, coordinated with the earthquake overlay labels so
+     * detection brackets never double-label a quake label or selected card.
+     * @param {{maxCount?: number}} [options]
+     * @returns {Array<object>}
+     */
+    getDetectableObjects(options = {}) {
+      _detectResult.length = 0;
+      if (!_enabled || !_eventsByMag.length) return _detectResult;
+      const maxCount = Number.isFinite(options.maxCount)
+        ? Math.max(1, Math.floor(options.maxCount))
+        : _eventsByMag.length;
+      const limit = Math.min(_eventsByMag.length, maxCount);
+      const now = Date.now();
+      const camera = _viewer ? findCamera(_viewer) : null;
+      const pose = camera?.pose?.() ?? null;
+      const camHeight = pose?.height ?? null;
+      const allowHeightSample = !(
+        Number.isFinite(camHeight) && camHeight > EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M
+      );
+      // Heights are read only under quakes in view: a read elsewhere draws
+      // tiles the view does not show, on every frame it misses. The view's
+      // bounds are asked when a quake needs a height, and again only once
+      // the camera has moved.
+      let inView;
+      const viewNow = () => {
+        let moved = !_viewRectPose || !pose;
+        if (!moved)
+          for (const key of VIEW_POSE_KEYS)
+            if (_viewRectPose[key] !== pose[key]) {
+              moved = true;
+              break;
+            }
+        if (moved) {
+          _viewRect = camera?.viewRectangle?.() ?? null;
+          if (pose) {
+            _viewRectPose ??= {};
+            for (const key of VIEW_POSE_KEYS) _viewRectPose[key] = pose[key];
+          } else _viewRectPose = null;
+        }
+        return _viewRect;
+      };
+      const heights =
+        !groundHeight && allowHeightSample && _viewer
+          ? heightsOf(_viewer)
+          : null;
+      const canQuery = heights !== null;
+      let heightSamplesLeft = allowHeightSample
+        ? groundHeight || canQuery
+          ? 4
+          : 0
+        : 0;
+      for (let i = 0; i < limit; i++) {
+        const event = _eventsByMag[i];
+        const mag = Number(event.mag) || 0;
+        if (!event._detPos) {
+          event._detPos = fromDegrees(event.lon, event.lat, 0);
+          event._detHeight = null;
+          event._detHeightMisses = 0;
+          event._detHeightRetryAt = 0;
+        }
+        // Sample ground height only while unresolved and below 1,000 km
+        // altitude; once resolved, cache it forever. After two consecutive
+        // misses (off-screen/far-side/unloaded tile), back off per event so
+        // synchronous terrain raycasts never stall every detection solve frame.
+        if (
+          event._detHeight === null &&
+          heightSamplesLeft > 0 &&
+          !(event._detHeightRetryAt > now) &&
+          inGeoRect(
+            inView === undefined ? (inView = viewNow()) : inView,
+            event.lon,
+            event.lat,
+          )
+        ) {
+          heightSamplesLeft--;
+          let h = null;
+          if (groundHeight) {
+            try {
+              const sampled = groundHeight(_viewer, event.lon, event.lat);
+              if (
+                Number.isFinite(sampled) &&
+                sampled >= -500 &&
+                sampled <= 9000
+              ) {
+                h = sampled;
+              }
+            } catch {
+              // ignore height query failure
+            }
+          } else if (canQuery) {
+            _heightQueryPoint.lon = event.lon;
+            _heightQueryPoint.lat = event.lat;
+            try {
+              let sampled = heights.now(_heightQueryPoint, EQ_HEIGHT_OPTS);
+              if (
+                !(
+                  Number.isFinite(sampled) &&
+                  sampled >= -500 &&
+                  sampled <= 9000
+                ) &&
+                heightSamplesLeft > 0
+              ) {
+                heightSamplesLeft--;
+                sampled = heights.now(
+                  _heightQueryPoint,
+                  EQ_HEIGHT_TERRAIN_OPTS,
+                );
+              }
+              if (
+                Number.isFinite(sampled) &&
+                sampled >= -500 &&
+                sampled <= 9000
+              ) {
+                h = sampled;
+              }
+            } catch {
+              // ignore height query failure
+            }
+          }
+          if (h !== null) {
+            if (Math.abs(h) > 0.5) {
+              fromDegreesInto(event.lon, event.lat, h, event._detPos);
+            }
+            event._detHeight = h;
+            event._detHeightMisses = 0;
+            event._detHeightRetryAt = 0;
+          } else {
+            event._detHeightMisses = (event._detHeightMisses || 0) + 1;
+            if (event._detHeightMisses >= 2) {
+              event._detHeightRetryAt = now + EQ_HEIGHT_RETRY_MS;
+            }
+          }
+        }
+        if (event._detId === undefined) {
+          event._detId = `M${mag.toFixed(1)}`;
+          event._detDepthText = Number.isFinite(event.depthKm)
+            ? `${Math.max(0, Math.round(event.depthKm))}KM`
+            : '';
+          event._detAgeBucket = Number.NaN;
+          event._detMetric = event._detDepthText;
+        }
+        let olderThanDay = false;
+        let ageBucket = -1;
+        if (Number.isFinite(event.time)) {
+          const ageMs = Math.max(0, now - event.time);
+          olderThanDay = ageMs > 86_400_000;
+          const ageHours = ageMs / 3_600_000;
+          if (ageHours < 1) ageBucket = 0;
+          else if (ageHours < 48) ageBucket = Math.round(ageHours);
+          else ageBucket = 1000 + Math.round(ageHours / 24);
+        }
+        if (event._detAgeBucket !== ageBucket) {
+          event._detAgeBucket = ageBucket;
+          let ageText = '';
+          if (ageBucket === 0) ageText = '<1H';
+          else if (ageBucket > 0 && ageBucket < 1000) ageText = `${ageBucket}H`;
+          else if (ageBucket >= 1000) ageText = `${ageBucket - 1000}D`;
+          event._detMetric =
+            event._detDepthText && ageText
+              ? `${event._detDepthText} · ${ageText}`
+              : event._detDepthText || ageText;
+        }
+        let salience = mag >= 6.5 ? 3 : mag >= 5.5 ? 2 : mag >= 4.5 ? 1 : 0;
+        if (olderThanDay && salience > 0) salience -= 1;
+        let entry = _detectPool[i];
+        if (!entry) {
+          entry = {
+            sourceId: '',
+            position: null,
+            lat: 0,
+            lon: 0,
+            id: '',
+            metric: '',
+            type: 'QUAKE',
+            tier: 'seismic',
+            mag: 0,
+            magnitude: 0,
+            salience: 0,
+            cardSourceId: EARTHQUAKE_OVERLAY_SOURCE_ID,
+            cardEntryId: '',
+            skipLabel: false,
+          };
+          _detectPool[i] = entry;
+        }
+        entry.sourceId = event.stableId;
+        entry.position = event._detPos;
+        entry.lat = event.lat;
+        entry.lon = event.lon;
+        entry.id = event._detId;
+        entry.metric = event._detMetric;
+        entry.type = 'QUAKE';
+        entry.tier = 'seismic';
+        entry.mag = mag;
+        entry.magnitude = mag;
+        entry.salience = salience;
+        entry.cardSourceId = EARTHQUAKE_OVERLAY_SOURCE_ID;
+        entry.cardEntryId = event.stableId;
+        entry.skipLabel = event.stableId === _selectedId;
+        _detectResult.push(entry);
+      }
+      return _detectResult;
     },
 
     getStats() {

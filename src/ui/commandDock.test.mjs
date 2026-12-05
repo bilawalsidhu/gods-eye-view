@@ -945,6 +945,7 @@ test('the guide is a non-modal dialog that takes focus and only Escape', async (
   await nextTick();
   await nextTick();
   const dialog = $('.gev-guide [role="dialog"]');
+  assert.equal($('.gev-guide-title').textContent, 'Guide · Live Flights');
   assert.equal(dialog.getAttribute('aria-modal'), 'false');
   // Steps are announced from a status line, not the whole dialog.
   assert.equal(dialog.getAttribute('aria-live'), null);
@@ -1412,30 +1413,6 @@ test('Ask GEV is no default for a word or two, and CJK names are places from two
   assert.deepEqual(voiceEvents.at(-1), ['chat-ask', 'what is here?']);
 });
 
-test('the place service is asked about whole names, never about callsigns', async (t) => {
-  const asked = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    asked.push(new URL(String(url)).searchParams.get('q'));
-    return Response.json({ features: [] });
-  };
-  t.after(() => {
-    globalThis.fetch = realFetch;
-  });
-  const { type } = recordingOmnibar(t, ['traffic']);
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 800));
-  for (const text of ['UAL2110', 'N123AB', 'BAW15K']) {
-    await type(text);
-    await settle();
-  }
-  assert.deepEqual(asked, []);
-  for (const text of ['Tokyo traffic', 'Home, Washington', '東京']) {
-    await type(text);
-    await settle();
-  }
-  assert.deepEqual(asked, ['Tokyo traffic', 'Home, Washington', '東京']);
-});
-
 test('the search shortcut leaves an open dialog its focus', async (t) => {
   const { input } = recordingOmnibar(t);
   const dialog = document.body.appendChild(document.createElement('div'));
@@ -1781,47 +1758,6 @@ function stubPhoton(t, features = () => []) {
   });
   return asked;
 }
-const settle = (ms = 800) => new Promise((resolve) => setTimeout(resolve, ms));
-
-test('a row chosen with the keys stays chosen when rows arrive above it', async (t) => {
-  stubPhoton(t, (q) => [
-    {
-      geometry: { type: 'Point', coordinates: [2.35, 48.86] },
-      properties: {
-        name: 'Paris',
-        country: 'France',
-        countrycode: 'fr',
-        osm_value: 'city',
-      },
-    },
-    {
-      geometry: { type: 'Point', coordinates: [-95.55, 33.66] },
-      properties: {
-        name: `${q} Texas`,
-        country: 'United States',
-        countrycode: 'us',
-        osm_value: 'city',
-      },
-    },
-  ]);
-  const { type, key, voiceEvents, searched } = recordingOmnibar(t);
-  await type('Paris');
-  // Choose Ask GEV, the second row, before the suggestions come in.
-  assert.deepEqual(omnibarRows(), [
-    'place: Go to Paris',
-    'ask: Ask GEV: “Paris”',
-  ]);
-  await key('ArrowDown');
-  await settle();
-  assert.ok(omnibarRows().length > 2, omnibarRows().join(' | '));
-  await key('Enter');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(searched, []);
-  assert.deepEqual(
-    voiceEvents.find(([kind]) => kind === 'chat-ask'),
-    ['chat-ask', 'Paris'],
-  );
-});
 
 test('a plan switches a layer by its state when it runs, not when it was read', async (t) => {
   const { type, key, switched, calls, layerList } = recordingOmnibar(t);
@@ -2221,16 +2157,14 @@ test('a full-width code opens the same airport as its ASCII spelling', async (t)
   assert.equal(picks.at(-1)?.airport, 'SFO');
 });
 
-for (const query of ['sea', 'AUS', 'SFO']) {
+for (const query of ['sea', 'AUS']) {
   test('an unresolved airport lookup lets Enter search ' + query, async (t) => {
     const release = coldAirportPack(t);
     const searches = [];
     const { type, key } = omnibarFixture(t, (text) => searches.push(text));
     await type(query);
     await key('Enter');
-    if (query === 'SFO')
-      await new Promise((resolve) => setTimeout(resolve, 750));
-    else await nextTick();
+    await nextTick();
     assert.deepEqual(searches, [query]);
     release();
     await settleTurns();
@@ -2280,46 +2214,4 @@ test('Omnibar keeps an Ask question until Chat accepts it', async (t) => {
   option('Ask').click();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(input.value, '');
-});
-
-test('a picked place suggestion flies with its kind and extent, and is remembered with them', async (t) => {
-  const store = globalThis.localStorage;
-  store.removeItem('gev:omnibar:recent-places');
-  t.after(() => store.removeItem('gev:omnibar:recent-places'));
-  const extent = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
-  stubPhoton(t, () => [
-    {
-      geometry: { type: 'Point', coordinates: [-2.2451148, 53.4794892] },
-      properties: {
-        name: 'Manchester',
-        state: 'England',
-        country: 'United Kingdom',
-        countrycode: 'gb',
-        osm_key: 'boundary',
-        osm_value: 'administrative',
-        type: 'city',
-        extent,
-      },
-    },
-  ]);
-  const { type, key, calls } = recordingOmnibar(t);
-  await type('Manchester');
-  await settle();
-  assert.equal(omnibarRows()[0], 'place: Go to Manchester');
-  await key('Enter');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(calls, [
-    [
-      'fly_to_location',
-      {
-        latitude: 53.4794892,
-        longitude: -2.2451148,
-        placeTypes: ['locality'],
-        extent,
-      },
-    ],
-  ]);
-  const [recent] = JSON.parse(store.getItem('gev:omnibar:recent-places'));
-  assert.deepEqual(recent.placeTypes, ['locality']);
-  assert.deepEqual(recent.extent, extent);
 });

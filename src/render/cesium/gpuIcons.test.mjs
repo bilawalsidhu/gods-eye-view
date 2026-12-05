@@ -1065,8 +1065,7 @@ test('an SVG takes the atlas at its own size, other images at the item’s', asy
 });
 
 test('an image switch in CSS pixels stands for the aircraft layers’ 76 device pixels', async () => {
-  const { nearImageSwitchPx } =
-    await import('../../data/iconAtlas.js');
+  const { nearImageSwitchPx } = await import('../../data/iconAtlas.js');
   assert.equal(nearImageSwitchPx(2), 38);
   const display = globalThis.devicePixelRatio;
   globalThis.devicePixelRatio = 2;
@@ -1238,8 +1237,10 @@ test('a view takes its set onto the GPU, its row flagged and drawing its subject
   draw.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
   assert.notEqual(host._views(), sheet);
   // A row added once it is registered draws at once.
-  set.upsert([viewIcon('b', AIRCRAFT_VIEWS.subjects.helicopter2)]);
-  assert.equal(s.imageFar(s.row('b')), AIRCRAFT_VIEWS.subjects.helicopter2);
+  const rotorFrame2 =
+    AIRCRAFT_VIEWS.subjects.helicopter + 2 * AIRCRAFT_VIEWS.frames;
+  set.upsert([viewIcon('b', rotorFrame2)]);
+  assert.equal(s.imageFar(s.row('b')), rotorFrame2);
   set.dispose();
 });
 
@@ -1366,8 +1367,15 @@ test('a GPU icon set refuses, changing nothing, views it cannot draw', () => {
 
   // Two sheets in one write to a fresh set.
   const fresh = draw.icons({ id: 'gpu:view-two' });
-  assert.throws(() => fresh.set([viewIcon('a', 0, { image: { views: 'missing', first: 0 } })]), /call views\(\) first/);
-  assert.throws(() => fresh.set([viewIcon('a', 0, { rotationMode: 'screen' })]), /views but along a course/);
+  assert.throws(
+    () =>
+      fresh.set([viewIcon('a', 0, { image: { views: 'missing', first: 0 } })]),
+    /call views\(\) first/,
+  );
+  assert.throws(
+    () => fresh.set([viewIcon('a', 0, { rotationMode: 'screen' })]),
+    /views but along a course/,
+  );
   assert.equal(fresh.size(), 0);
   assert.throws(
     () =>
@@ -1476,4 +1484,124 @@ test('trueSizeM, dissolve, tintToModel and alignGroundPlane write to style4 and 
   assert.equal(s.dissolveRate(plane), 0);
   assert.equal(s.trueSizeFlags(plane), 0);
   set.dispose();
+});
+
+test('a write that only moves, shows or focuses a row writes nothing of its look', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:moves', motionClock: { kind: 'scene' } });
+  const look = { rotationMode: 'course', color: [0.2, 0.4, 0.6, 1] };
+  set.set([icon('a', { ...look, motion: { kind: 'hold', courseDeg: 10 } })]);
+  const { set: rowsOf, course, position } = rows(part, 'gpu:moves');
+  const looks = [];
+  for (const name of ['setImage', 'setSize', 'setColor', 'setOffset'])
+    rowsOf[name] = new Proxy(rowsOf[name], {
+      apply: (fn, self, args) => (looks.push(name), fn.apply(self, args)),
+    });
+  // A fresh item, its look's arrays fresh too, as a layer builds each time.
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.2, 51.95, 2));
+  set.upsert([
+    icon('a', {
+      ...look,
+      color: [...look.color],
+      pos: to,
+      show: false,
+      focus: 0.5,
+      motion: { kind: 'hold', courseDeg: 80 },
+    }),
+  ]);
+  assert.deepEqual(looks, [], 'its look is as written');
+  const row = rowsOf.row('a');
+  assert.ok(distance(position('a', Date.now()), to) < 0.01, 'moved');
+  assert.ok(Math.abs(course('a', Date.now()) - 80) < 0.01, 'turned');
+  assert.equal(rowsOf.shown(row), false, 'hidden');
+  // A look changed is written.
+  set.upsert([icon('a', { ...look, color: [1, 0, 0, 1], pos: to })]);
+  assert.ok(looks.includes('setColor'), 'a new tint is written');
+  assert.equal(rowsOf.shown(row), true);
+});
+
+test('a row takes its item’s look changed in place', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:look-in-place' });
+  const item = icon('a', {
+    motion: { kind: 'hold', courseDeg: 0 },
+    pixelOffset: { x: 0, y: 0 },
+  });
+  set.set([item]);
+  const { set: rowsOf } = rows(part, 'gpu:look-in-place');
+  const offsets = [];
+  rowsOf.setOffset = new Proxy(rowsOf.setOffset, {
+    apply: (fn, self, args) => (
+      offsets.push(args.slice(1)),
+      fn.apply(self, args)
+    ),
+  });
+  item.pixelOffset.y = 6;
+  set.upsert([item]);
+  assert.deepEqual(offsets, [[0, 6]], 'the written look is a copy');
+});
+
+test('a row whose look is as written is still refused what it adds that the set cannot draw', () => {
+  const { draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:still-checked' });
+  const item = icon('a', {
+    motion: { kind: 'hold', courseDeg: 0 },
+    pixelOffset: { x: 1, y: 2 },
+  });
+  set.set([item]);
+  assert.throws(
+    () => set.upsert([{ ...item, offsetScalesByDistance: true }]),
+    /pixel offsets scaled by distance/,
+  );
+});
+
+test('a typed-array look changed in place is written', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:typed-in-place' });
+  const color = new Float32Array([1, 1, 1, 1]);
+  const item = icon('a', { motion: { kind: 'hold', courseDeg: 0 }, color });
+  set.set([item]);
+  const { set: rowsOf } = rows(part, 'gpu:typed-in-place');
+  const tints = [];
+  rowsOf.setColor = new Proxy(rowsOf.setColor, {
+    apply: (fn, self, args) => (tints.push(args[1]), fn.apply(self, args)),
+  });
+  color[1] = 0;
+  set.upsert([item]);
+  assert.equal(tints.length, 1, 'the written look is a copy');
+  set.upsert([{ ...item, color: new Float32Array(color) }]);
+  assert.equal(tints.length, 1, 'the same values are the same look');
+});
+
+test('a look found as written by a refused write is compared again when next written', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:refused-then-changed' });
+  const item = icon('a', {
+    motion: { kind: 'hold', courseDeg: 0 },
+    pixelOffset: { x: 0, y: 0 },
+  });
+  set.set([item]);
+  const { set: rowsOf } = rows(part, 'gpu:refused-then-changed');
+  const offsets = [];
+  rowsOf.setOffset = new Proxy(rowsOf.setOffset, {
+    apply: (fn, self, args) => (
+      offsets.push(args.slice(1)),
+      fn.apply(self, args)
+    ),
+  });
+  // Its look is as written, but the write is refused for another item.
+  assert.throws(() =>
+    set.upsert([
+      item,
+      icon('b', {
+        motion: { kind: 'hold', courseDeg: 0 },
+        pixelOffset: { x: 1, y: 2 },
+        offsetScalesByDistance: true,
+      }),
+    ]),
+  );
+  assert.deepEqual(offsets, [], 'nothing written');
+  item.pixelOffset.y = 6;
+  set.upsert([item]);
+  assert.deepEqual(offsets, [[0, 6]], 'the look changed since is written');
 });

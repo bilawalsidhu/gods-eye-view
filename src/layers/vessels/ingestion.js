@@ -91,7 +91,14 @@ export function createIngestion({
     feed.loading = false;
     feed.loadingAtTime = false;
     feed.abort = null;
+    pendingMoveRefresh = false;
+    pendingMoveViewer = null;
+    pendingMoveSessionId = null;
   }
+
+  let pendingMoveRefresh = false;
+  let pendingMoveViewer = null;
+  let pendingMoveSessionId = null;
 
   /**
    * Apply the source's snapshot at world time `atMs` (its timeline says it
@@ -99,19 +106,26 @@ export function createIngestion({
    * whether it was applied: `{ reachMs }`, the newest fix its records carry,
    * when they carry fixes; else true, or false when it was not.
    * @param {number} atMs
-   * @param {{signal?: AbortSignal|null, replace?: boolean}} [options]
+   * @param {{signal?: AbortSignal|null, replace?: boolean,
+   *   applying?: () => void}} [options] `applying` is called just before
+   *   the snapshot's rows replace the drawn ones (snapshotTimeline).
    * @returns {Promise<boolean|{reachMs: number}>}
    */
-  async function loadAt(atMs, { signal = null, replace = false } = {}) {
+  async function loadAt(
+    atMs,
+    { signal = null, replace = false, applying = null } = {},
+  ) {
     // Whatever polls or loads for another time no longer applies: the
     // timeline asks for one time at a time.
+    pendingMoveRefresh = false;
+    pendingMoveViewer = null;
     if (feed.loading) dropLoad();
-    return loadPositions(readViewer(), { atMs, replace, signal });
+    return loadPositions(readViewer(), { atMs, replace, signal, applying });
   }
 
   async function loadPositions(
     viewer,
-    { atMs, replace = false, signal, request = null } = {},
+    { atMs, replace = false, signal, request = null, applying = null } = {},
   ) {
     const timed = atMs !== undefined;
     if (!viewer || feed.loading) return false;
@@ -167,6 +181,7 @@ export function createIngestion({
       if (!timed && followsClock()) return false;
       const takesOver = !timed && request?.handover === true;
       setSourceLabel(snapshot.source);
+      if (timed) applying?.();
       // Map observations into the existing display store; source fields stop here.
       const applied = applyAisFeedSnapshot(viewer, {
         rows: snapshot.records.map(vesselDisplayRow),
@@ -209,6 +224,7 @@ export function createIngestion({
       return false;
     } finally {
       if (timeout !== null) clearTimeout(timeout);
+      let followUpViewer = null;
       if (
         feed.abort === requestController &&
         feed.sessionId === requestSessionId
@@ -218,7 +234,29 @@ export function createIngestion({
         feed.loadingLabel =
           feed.firstConnectPhase === 'loading' ? AIS_FIRST_CONNECT_LABEL : '';
         feed.abort = null;
+        if (pendingMoveRefresh) {
+          const matchesSession = pendingMoveSessionId === requestSessionId;
+          pendingMoveRefresh = false;
+          const active = pendingMoveViewer || readViewer();
+          pendingMoveViewer = null;
+          pendingMoveSessionId = null;
+          if (
+            matchesSession &&
+            !timed &&
+            feed.enabled &&
+            !followsClock() &&
+            active &&
+            viewAreaMovedEnough(feed.lastArea ?? null, readArea(active))
+          ) {
+            followUpViewer = active;
+          }
+        }
+      } else if (!feed.enabled) {
+        pendingMoveRefresh = false;
+        pendingMoveViewer = null;
+        pendingMoveSessionId = null;
       }
+      if (followUpViewer) void loadLivePositions(followUpViewer);
     }
   }
 
@@ -300,6 +338,7 @@ export function createIngestion({
     return {
       id: record.id,
       mmsi: String(record.mmsi ?? '').trim(),
+      imo: String(record.imo ?? '').trim(),
       reference: record.reference,
       lat: record.latitude,
       lon: record.longitude,
@@ -323,7 +362,18 @@ export function createIngestion({
   /** Ask again when the view moved away from the last area asked for. */
   function refreshIfMoved(viewer) {
     const following = followsClock();
-    if (!feed.enabled || (feed.loading && !following)) return Promise.resolve();
+    if (!feed.enabled) {
+      pendingMoveRefresh = false;
+      pendingMoveViewer = null;
+      pendingMoveSessionId = null;
+      return Promise.resolve();
+    }
+    if (feed.loading && !following) {
+      pendingMoveRefresh = true;
+      pendingMoveViewer = viewer || null;
+      pendingMoveSessionId = feed.sessionId;
+      return Promise.resolve();
+    }
     const active = viewer || readViewer();
     if (!viewAreaMovedEnough(feed.lastArea ?? null, readArea(active)))
       return Promise.resolve();

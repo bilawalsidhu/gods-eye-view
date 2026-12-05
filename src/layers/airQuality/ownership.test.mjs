@@ -350,7 +350,11 @@ test('disable aborts the request in flight', async () => {
   const { layer } = harness({
     getSnapshot: async ({ signal } = {}) => {
       seenSignal = signal;
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      // Answers only once the request is stopped.
+      await new Promise((resolve) => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener('abort', resolve, { once: true });
+      });
       signal?.throwIfAborted();
       return [];
     },
@@ -362,13 +366,13 @@ test('disable aborts the request in flight', async () => {
   assert.equal(seenSignal.aborted, true);
 });
 
-test('a superseded refresh does not clobber the newer one', async () => {
+test('a refresh of the same ask joins the one in flight', async () => {
   let call = 0;
   const { layer } = harness({
     getSnapshot: async ({ signal } = {}) => {
       call += 1;
       const mine = call;
-      await new Promise((resolve) => setTimeout(resolve, mine === 1 ? 40 : 1));
+      await new Promise((resolve) => setTimeout(resolve, 10));
       signal?.throwIfAborted();
       return [reading(`call-${mine}`, mine)];
     },
@@ -376,13 +380,10 @@ test('a superseded refresh does not clobber the newer one', async () => {
   const first = layer.update();
   const second = layer.update();
   const [firstResult, secondResult] = await Promise.all([first, second]);
-  assert.equal(
-    firstResult,
-    true,
-    'supersession is not a failed lifecycle enable; the newer request owns data',
-  );
+  assert.equal(firstResult, true);
   assert.equal(secondResult, true);
-  assert.equal(layer.getAnalystRecords()[0].name, 'call-2');
+  assert.equal(call, 1, 'one request, not one aborted and one asked again');
+  assert.equal(layer.getAnalystRecords()[0].name, 'call-1');
 });
 
 test('update is a no-op while the layer is disabled', async () => {

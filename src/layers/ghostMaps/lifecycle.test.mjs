@@ -8,6 +8,7 @@ import { MISSION_LABEL } from '../../input/testDoubles.mjs';
 import { clickCard, setClickCardHitTest } from '../../data/pickRegistry.js';
 import { GHOSTMAPS_PRODUCTS, GHOSTMAPS_LATEST_DROP } from './catalog.js';
 import { makeZip } from '../../testSupport/zip.mjs';
+import { describeEntity, findRecord } from '../../data/entityContext.js';
 
 function element(localName, children = [], value = '', attributes = {}) {
   const node = {
@@ -786,4 +787,131 @@ test('a covered selected card yields while genuine GhostMaps markers still selec
   painted = [];
   click(null);
   assert.deepEqual(cards.at(-1), [], 'bare map still clears the selection');
+});
+
+test('a placemark record carries the id, map and date its card heads with', async (t) => {
+  const { layer, viewer } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports: [dated('Today', '11/3/2026')],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  assert.match(record.id, /^cip:[0-9a-f]{8}$/);
+  assert.equal(record.map, 'Intel Picture');
+  assert.equal('timeMs' in record, false);
+  const card = describeEntity(
+    {
+      layers: new Map([
+        ['s2-ghostmaps', { id: 's2-ghostmaps', enabled: true, module: layer }],
+      ]),
+      isEnabled: () => true,
+      getAll: () => [],
+    },
+    { layerId: 's2-ghostmaps', id: record.id },
+  );
+  assert.equal(card.kind, 'report');
+  assert.equal(card.title, 'Today');
+  assert.equal(card.observedAgeMs, null);
+  assert.ok(card.facts.some(({ field }) => field === 'map'));
+});
+
+test('a placemark card hides the raw product id and lists the lines its map card shows', async (t) => {
+  const { layer, viewer } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports: [
+      {
+        name: 'Strike',
+        description:
+          '<table><tr><td>Type</td><td>Strike</td></tr><tr><td>DateOfEvent</td><td>11/3/2026</td></tr><tr><td>Location</td><td>Near the bridge</td></tr></table>',
+      },
+    ],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  assert.equal(record.product, 'cip', 'tools keep the product id');
+  assert.equal(
+    JSON.stringify(record).includes('details'),
+    false,
+    'tools do not carry the lines',
+  );
+  const card = describeEntity(null, {
+    layerId: 's2-ghostmaps',
+    id: record.id,
+    record,
+  });
+  assert.equal(
+    card.facts.some(({ field }) => field === 'product'),
+    false,
+  );
+  assert.equal(
+    card.facts.some(({ value }) => value === 'Cip'),
+    false,
+  );
+  assert.deepEqual(
+    card.facts
+      .filter(({ field }) => field.startsWith('details:'))
+      .map(({ label, value }) => `${label}: ${value}`),
+    ['Date Of Event: 11/3/2026', 'Location: Near the bridge'],
+  );
+});
+
+test('a map click on a placemark names the record its list row opens', async (t) => {
+  const { layer, viewer, items } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports: [dated('Today', '11/3/2026')],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  const set = items().get('ghostmaps:cip:0:0');
+  assert.equal(layer.recordIdForPick('ghostmaps:cip:0:0', { set }), record.id);
+  assert.equal(layer.recordIdForPick('ghostmaps:cip:7:0', { set }), null);
+});
+
+test('a report survives reordering and a missing report cannot match a later namesake', async (t) => {
+  const reports = [dated('Recent', '11/2/2026'), dated('Older', '10/20/2026')];
+  const { layer, viewer } = fixture(t, {
+    now: () => Date.UTC(2026, 10, 3, 12),
+    reports,
+  });
+  await layer.update(viewer);
+  const { id } = layer.getAnalystRecords().find((r) => r.name === 'Recent');
+  const dm = {
+    layers: new Map([
+      ['s2-ghostmaps', { id: 's2-ghostmaps', enabled: true, module: layer }],
+    ]),
+    isEnabled: () => true,
+    getAll: () => [],
+  };
+  const lookup = () =>
+    findRecord(dm, { layerId: 's2-ghostmaps', id, label: 'Recent' });
+  reports.reverse();
+  await ageChip(layer, 14).onClick();
+  assert.equal(lookup()?.name, 'Recent');
+  const namesake = dated('Recent', '11/2/2026');
+  namesake.description += 'Different source';
+  reports.splice(0, reports.length, namesake);
+  await ageChip(layer, 30).onClick();
+  assert.equal(lookup(), null);
+  reports.splice(0, reports.length, dated('Recent', '10/21/2026'));
+  await ageChip(layer, null).onClick();
+  assert.equal(lookup(), null);
+});
+
+test('a timed report keeps its time and age', async (t) => {
+  const nowMs = Date.UTC(2026, 10, 3, 12);
+  const { layer, viewer } = fixture(t, {
+    now: () => nowMs,
+    reports: [dated('Timed', '11/3/2026 10:00 AM')],
+  });
+  await layer.update(viewer);
+  const [record] = layer.getAnalystRecords();
+  assert.equal(record.timeMs, nowMs - 2 * 3600_000);
+  assert.equal(
+    describeEntity(
+      null,
+      { layerId: 's2-ghostmaps', id: record.id, record },
+      { nowMs },
+    ).observedAgeMs,
+    2 * 3600_000,
+  );
 });
