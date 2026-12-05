@@ -595,6 +595,15 @@ const OPTION_GROUPS = Object.freeze({
         },
       ),
     ),
+    // The Max cloud limit on listed days, in percent.
+    shareOnlyOption(
+      enumOption('maxCloud', 'c', 'any', ['any', '50', '20', '10'], {
+        any: 'a',
+        50: '50',
+        20: '20',
+        10: '10',
+      }),
+    ),
   ]),
   'street-level': Object.freeze([
     // Preserve the published Mapillary token; custom switches use stable IDs.
