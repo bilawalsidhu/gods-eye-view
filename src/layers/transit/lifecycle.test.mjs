@@ -54,6 +54,18 @@ import {
 import { fakeSceneQuery } from '../../testSupport/fakeCesiumScene.mjs';
 import { framePortFor } from '../../testSupport/fakeFramePort.mjs';
 import { registerStyleStages } from '../../styles/styleStages.js';
+import {
+  getTransitFeed,
+  publicTransitCatalog,
+  transitFeedsInRange,
+} from '../../data/transitFeeds.js';
+import { TIMETABLE_RING } from '../../data/transitIcons.js';
+import { TIMETABLE_POSITION_ALPHA } from '../../data/transitPolicy.js';
+import {
+  CATALOG_RETRY_FIRST_MS,
+  CATALOG_RETRY_MAX_MS,
+  catalogRetryDelayMs,
+} from './viewport.js';
 
 const BOSTON = { lat: 42.3601, lon: -71.0589 };
 
@@ -4671,4 +4683,160 @@ test('a model hands over at the icon’s drawn size, its preset’s scale and ha
     assert.equal(item.symPx, entry.marker.width, style);
     if (style === 'thermal') assert.ok(item.symPx > 25, `${item.symPx}`);
   }
+});
+
+const SYDNEY = { lat: -33.8688, lon: 151.2093 };
+/** A feed a server's catalog lists that this build does not register. */
+const SERVER_FEED = Object.freeze({
+  id: 'server-sydney',
+  name: 'Sydney Light Rail',
+  operator: 'An operator',
+  region: 'Sydney, NSW',
+  center: { lat: SYDNEY.lat, lon: SYDNEY.lon },
+  loadRadiusKm: 40,
+  license: 'CC BY 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  attribution: 'An operator',
+  historyRetention: false,
+  defaultMode: 'tram',
+});
+const tickImmediate = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a feed the server catalog adds is polled and drawn where the camera looks', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const app = harness(t, { at: SYDNEY });
+  assert.deepEqual(
+    transitFeedsInRange(SYDNEY.lat, SYDNEY.lon, 40),
+    [],
+    'no registered feed covers Sydney',
+  );
+  app.serve('feeds', () => ({
+    status: 200,
+    body: { feeds: [...publicTransitCatalog(), SERVER_FEED] },
+  }));
+  app.serve(SERVER_FEED.id, () => ({
+    status: 200,
+    body: snapshot(
+      SERVER_FEED.id,
+      SERVER_FEED.name,
+      [vehicle('t1', SYDNEY.lat, SYDNEY.lon, reported(), { routeId: 'L1' })],
+      { fetchedAt: Date.now() },
+    ),
+  }));
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  await app.layer.update();
+  assert.ok(app.requested.includes('/api/transit/feeds'));
+  assert.ok(
+    app.requested.includes(`/api/transit/vehicles/${SERVER_FEED.id}`),
+    'the catalog feed is polled',
+  );
+  const [entry] = app.vehicles();
+  assert.equal(entry.feedId, SERVER_FEED.id);
+  // No route type: its mode is the catalog's default.
+  assert.equal(entry.mode, 'tram');
+  assert.ok(app.credits.includes(`transit-${SERVER_FEED.id}`));
+  app.settle();
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
+  const card = app.overlaySources.get('transit-selected')?.[0];
+  assert.match(card.details.join(' | '), /Sydney Light Rail · Sydney, NSW/);
+});
+
+test('without a catalog, or with the built-in one, the registry feeds are polled as before', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  for (const catalog of [null, publicTransitCatalog()]) {
+    await t.test(catalog ? 'built-in catalog' : 'catalog fails', async (t) => {
+      const app = harness(t);
+      if (catalog)
+        app.serve('feeds', () => ({ status: 200, body: { feeds: catalog } }));
+      serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+      app.layer.enable(app.viewer);
+      for (let i = 0; i < 4; i += 1) await tickImmediate();
+      await app.layer.update();
+      const expected = transitFeedsInRange(BOSTON.lat, BOSTON.lon).map(
+        (feed) => feed.id,
+      );
+      assert.deepEqual(
+        [...app.state()._activeFeeds.keys()].sort(),
+        expected.sort(),
+      );
+      for (const id of expected)
+        assert.equal(app.state()._activeFeeds.get(id), getTransitFeed(id));
+      assert.deepEqual(
+        app.vehicles().map((entry) => entry.key),
+        ['mbta:bus-1'],
+      );
+    });
+  }
+});
+
+test('a failing catalog is asked for again with a backoff while the layer is on', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t);
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  const asked = () =>
+    app.requested.filter((url) => url === '/api/transit/feeds').length;
+  assert.equal(asked(), 1);
+  app.advance(CATALOG_RETRY_FIRST_MS - 1);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 1);
+  app.advance(1);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 2);
+  assert.equal(catalogRetryDelayMs(2), 2 * CATALOG_RETRY_FIRST_MS);
+  assert.equal(catalogRetryDelayMs(99), CATALOG_RETRY_MAX_MS);
+  app.layer.disable(app.viewer);
+  app.advance(CATALOG_RETRY_MAX_MS);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 2, 'stopped with the layer');
+});
+
+test('a vehicle placed from its timetable is drawn dimmed with a hollow halo; its card says so', async (t) => {
+  const app = harness(t);
+  serveMbta(app, () => [
+    vehicle('live', 42.36, -71.06, reported(), { routeId: 'Red' }),
+    vehicle('sched:T1', 42.362, -71.062, reported(), {
+      routeId: 'Red',
+      positionSource: 'schedule',
+      headsign: 'Alewife',
+    }),
+    vehicle('odd', 42.364, -71.064, reported(), { positionSource: 'psychic' }),
+  ]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.settle();
+  const byKey = new Map(app.vehicles().map((entry) => [entry.key, entry]));
+  assert.deepEqual(
+    [...byKey.keys()].sort(),
+    ['mbta:live', 'mbta:sched:T1'],
+    'a position from an unknown source is not drawn',
+  );
+  const live = byKey.get('mbta:live');
+  const placed = byKey.get('mbta:sched:T1');
+  assert.equal(live.timetable, false);
+  assert.equal(placed.timetable, true);
+  const opaque = colourOf(live.marker.color);
+  const dimmed = colourOf(placed.marker.color);
+  assert.equal(opaque.alpha, 1);
+  assert.ok(Math.abs(dimmed.alpha - TIMETABLE_POSITION_ALPHA) < 1e-9);
+  for (const channel of ['red', 'green', 'blue'])
+    assert.ok(
+      Math.abs(dimmed[channel] - opaque[channel]) < 1e-6,
+      `the same mode colour, dimmed (${channel})`,
+    );
+  const svg = (uri) =>
+    Buffer.from(uri.split(',')[1], 'base64').toString('utf8');
+  assert.ok(svg(placed.marker.image).includes(TIMETABLE_RING));
+  assert.ok(!svg(live.marker.image).includes(TIMETABLE_RING));
+
+  const selection = app.layer.testing._transitPartsForTest().selection;
+  selection.selectVehicle(placed.key);
+  let text = app.overlaySources.get('transit-selected')[0].details.join(' | ');
+  assert.match(text, /Timetable position/);
+  assert.doesNotMatch(text, /Reported/);
+  selection.selectVehicle(live.key);
+  text = app.overlaySources.get('transit-selected')[0].details.join(' | ');
+  assert.match(text, /Reported/);
+  assert.doesNotMatch(text, /Timetable position/);
 });

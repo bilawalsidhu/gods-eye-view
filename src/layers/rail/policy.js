@@ -38,13 +38,12 @@ export const RAIL_POLL_MS = 15_000;
 export const MAX_TRAINS_TOTAL = 5_000;
 
 /**
- * Where a drawn train's position may come from: the operator's GPS, or the
- * station or timing point its signalling last reported. No train is placed
- * or moved from a timetable; between reports it only glides along its line
- * behind real time, as Transit's vehicles do. Every source the registry
- * knows (RAIL_POSITION_SOURCES) is a live one.
+ * The live sources of a train's position: the operator's GPS, or the
+ * station or timing point its signalling last reported. This layer never
+ * places or moves a train from a timetable itself; between reports it only
+ * glides along its line behind real time, as Transit's vehicles do.
  */
-export const RAIL_LIVE_POSITION_SOURCES = RAIL_POSITION_SOURCES;
+export const RAIL_LIVE_POSITION_SOURCES = Object.freeze(['gps', 'event']);
 
 /**
  * Whether a feed (a registry or catalog entry) or a train record reports
@@ -55,6 +54,19 @@ export const RAIL_LIVE_POSITION_SOURCES = RAIL_POSITION_SOURCES;
  */
 export function isLiveRailPositionSource(source) {
   return RAIL_LIVE_POSITION_SOURCES.includes(source ?? 'gps');
+}
+
+/**
+ * Whether a feed or a train record has positions this layer draws: a live
+ * source, or `schedule`, a train a server placed from its timetable, which
+ * is drawn apart from a live one (dimmed, a hollow ring) and whose card
+ * says so (RAIL_POSITION_SOURCES). Without a stated source, GPS is meant.
+ * @param {string|null|undefined} source `feed.positions` or
+ *   `record.positionSource`.
+ * @returns {boolean}
+ */
+export function isDrawnRailPositionSource(source) {
+  return RAIL_POSITION_SOURCES.includes(source ?? 'gps');
 }
 /**
  * Floor cells a moving train reaches cold are warmed in batches: at most
@@ -210,7 +222,11 @@ export function railTrainKey(feedId, trainId) {
   return `rail:${feedId}:${trainId}`;
 }
 
-/** Card words for where a train's position comes from. */
+/**
+ * Card words for where a train's position comes from. A train placed from
+ * its timetable (`schedule`) has none here: its card says "Timetable
+ * position" where the report age goes (reportAgeText).
+ */
 const RAIL_POSITION_SOURCE_WORDS = Object.freeze({
   gps: msg('Live GPS'),
   event: msg('Estimated from station reports'),

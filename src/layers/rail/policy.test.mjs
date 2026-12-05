@@ -12,6 +12,7 @@ import {
   buildRailSelectionCopy,
   createRailSelectedOverlayEntry,
   formatRailRouteLabel,
+  isDrawnRailPositionSource,
   isLiveRailPositionSource,
   normalizeRailCategories,
   railTrainKey,
@@ -22,7 +23,10 @@ import {
   vehicleFixAgeMs,
   vehicleReportTimeMs,
 } from '../../data/transitPolicy.js';
-import { RAIL_CATEGORIES } from '../../data/railFeeds.js';
+import {
+  RAIL_CATEGORIES,
+  RAIL_POSITION_SOURCES,
+} from '../../data/railFeeds.js';
 import {
   createDefaultLayerState,
   decodeLayerStateParams,
@@ -480,27 +484,41 @@ test('the card says where the position comes from', () => {
     // No playback state: the source stands on its own line.
     assert.equal(copy.details[1], word, positionSource);
   }
-  // A source the layer does not draw, a timetable's included, is never
-  // named as one.
-  for (const positionSource of ['psychic', 'schedule']) {
-    const unknown = buildRailSelectionCopy(
-      feed,
-      { ...stampedTrain, positionSource },
-      NOW,
-      NOW,
-      null,
-      t,
-    );
-    assert.equal(unknown.details[1], 'T(Reported 30 s ago)', positionSource);
-  }
+  // A source the layer does not draw is never named as one.
+  const unknown = buildRailSelectionCopy(
+    feed,
+    { ...stampedTrain, positionSource: 'psychic' },
+    NOW,
+    NOW,
+    null,
+    t,
+  );
+  assert.equal(unknown.details[1], 'T(Reported 30 s ago)');
+  // A train a server placed from its timetable reports nothing: its card
+  // says so where the report age goes, and names no live source.
+  const placed = buildRailSelectionCopy(
+    feed,
+    { ...stampedTrain, positionSource: 'schedule' },
+    NOW,
+    NOW,
+    null,
+    t,
+  );
+  assert.equal(placed.details[1], 'T(Timetable position)');
+  assert.ok(!placed.details.some((line) => /Reported|Live GPS/.test(line)));
 });
 
-test('only live positions are drawn: GPS and station reports', () => {
+test('live positions are GPS and station reports; a server timetable placement is drawn too', () => {
   assert.deepEqual([...RAIL_LIVE_POSITION_SOURCES], ['gps', 'event']);
+  assert.deepEqual([...RAIL_POSITION_SOURCES], ['gps', 'event', 'schedule']);
   for (const source of ['gps', 'event', undefined, null])
     assert.equal(isLiveRailPositionSource(source), true, String(source));
   for (const source of ['schedule', 'psychic', ''])
     assert.equal(isLiveRailPositionSource(source), false, source);
+  for (const source of ['gps', 'event', 'schedule', undefined, null])
+    assert.equal(isDrawnRailPositionSource(source), true, String(source));
+  for (const source of ['psychic', ''])
+    assert.equal(isDrawnRailPositionSource(source), false, source);
 });
 
 test('without a route the title prefers the headsign, then the label', () => {

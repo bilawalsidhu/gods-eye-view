@@ -17,6 +17,7 @@ import {
   TRANSIT_VIEWS,
   transitViewQuadDiameterM,
 } from '../../data/transitViews.js';
+import { TIMETABLE_POSITION_ALPHA } from '../../data/transitPolicy.js';
 
 /** Trains near Boston, the layer on, on a renderer with `capabilities`. */
 async function trains(t, capabilities, rows) {
@@ -112,4 +113,31 @@ test('a train without a category draws as its mode’s train, not a bus, and sta
     international: false,
   });
   assert.equal(app.layer.getStats().count, 3);
+});
+
+test('a train a server placed from its timetable keeps a hollow badge, dimmed, never a view or a true size', async (t) => {
+  const app = await trains(t, new Set(['viewSheets', 'iconTrueSize']), [
+    near('T1', { bearing: 120, category: 'regional', mode: 'rail' }),
+    near('P1', {
+      bearing: 120,
+      category: 'regional',
+      mode: 'rail',
+      positionSource: 'schedule',
+    }),
+  ]);
+  const live = item(app, 'T1');
+  const placed = item(app, 'P1');
+  assert.equal(live.image.views, 'transit-views');
+  assert.equal(placed.image.views, undefined, 'its badge, not a view');
+  assert.equal(placed.trueSizeM, undefined);
+  assert.equal(placed.image.key, 'rail:regional:timetable');
+  assert.notEqual(placed.image.canvas, null);
+  assert.equal(placed.color[3], TIMETABLE_POSITION_ALPHA);
+  // Selecting another train dims it further, as it dims every other train.
+  app.parts().selection.selectTrain(railTrainKey('mbta-rail', 'T1'));
+  await app.settle();
+  assert.ok(
+    item(app, 'P1').color[3] < TIMETABLE_POSITION_ALPHA,
+    'dimmed by the selection too',
+  );
 });

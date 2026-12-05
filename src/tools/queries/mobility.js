@@ -16,6 +16,7 @@ import {
 } from '../area.js';
 import { LIMIT_SCHEMA, capRows, countNoun, isoTime } from '../results.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
+import { isDrawnTransitPositionSource } from '../../data/transitFeeds.js';
 import {
   FEED_STALE_AFTER_MS,
   isStaleVehicleFix,
@@ -208,8 +209,11 @@ export const getTransitVehicles = defineTool({
           response.headers?.get?.('x-gev-cache') === 'STALE-ERROR' ||
           now - answeredAt > FEED_STALE_AFTER_MS;
         const vehicles = snapshot.vehicles || [];
+        // A position from a source the layer does not draw is left out too.
         const current = vehicles.filter(
-          (vehicle) => !isStaleVehicleFix(vehicle, now, fetchedAt),
+          (vehicle) =>
+            isDrawnTransitPositionSource(vehicle) &&
+            !isStaleVehicleFix(vehicle, now, fetchedAt),
         );
         return {
           stale,
@@ -253,6 +257,10 @@ export const getTransitVehicles = defineTool({
           ? isoTime(vehicle.timestamp * 1000)
           : null,
         distance_km: round(distanceKm(center, vehicle), 2),
+        // Placed from its timetable by the server, not reported.
+        ...(vehicle.positionSource === 'schedule'
+          ? { position_source: 'schedule' }
+          : {}),
       }))
       .sort((a, b) => a.distance_km - b.distance_km);
     const failed = results.filter(

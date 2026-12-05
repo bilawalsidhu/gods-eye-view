@@ -49,6 +49,26 @@ export const TRANSIT_MODES = Object.freeze([
   'unknown',
 ]);
 
+/**
+ * Where a vehicle's position may come from: `gps`, reported by the vehicle
+ * (meant when a record names no source), or `schedule`, placed from its
+ * timetable by a server that serves such vehicles. A vehicle placed from its
+ * timetable is drawn apart from a reported one, and its card says so. The
+ * built-in proxy only serves reported positions.
+ */
+export const TRANSIT_POSITION_SOURCES = Object.freeze(['gps', 'schedule']);
+
+/**
+ * Whether a record's position is one the Transit layer draws: a source it
+ * knows (TRANSIT_POSITION_SOURCES), or none stated.
+ * @param {{positionSource?: unknown}|null|undefined} record
+ * @returns {boolean}
+ */
+export function isDrawnTransitPositionSource(record) {
+  const source = record?.positionSource ?? 'gps';
+  return TRANSIT_POSITION_SOURCES.includes(source);
+}
+
 /** Per-mode icon used in labels and the selection card. */
 export const TRANSIT_MODE_ICON = Object.freeze({
   bus: '🚌',
@@ -2176,14 +2196,22 @@ export function getRegisteredTransitFeed(id) {
  * @param {number} lon
  * @param {number} [slackKm=0] Extra radius (hysteresis) so a feed at the edge
  *   of coverage does not flap on small camera moves.
+ * @param {readonly object[]} [feeds] The feeds to choose from; the enabled
+ *   registry by default.
  * @returns {object[]}
  */
-export function transitFeedsInRange(lat, lon, slackKm = 0) {
+export function transitFeedsInRange(
+  lat,
+  lon,
+  slackKm = 0,
+  feeds = TRANSIT_ENABLED_FEEDS,
+) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-  return TRANSIT_ENABLED_FEEDS.map((feed) => ({
-    feed,
-    km: greatCircleKm({ lat, lon }, feed.center),
-  }))
+  return feeds
+    .map((feed) => ({
+      feed,
+      km: greatCircleKm({ lat, lon }, feed.center),
+    }))
     .filter(({ feed, km }) => km <= feed.loadRadiusKm + Math.max(0, slackKm))
     .sort((a, b) => a.km - b.km)
     .map(({ feed }) => feed);
@@ -2332,4 +2360,104 @@ export function publicTransitCatalog() {
     attribution: feed.attribution,
     historyRetention: feed.historyRetention === true,
   }));
+}
+
+/** Longest text a catalog field may carry (a name, region or licence). */
+const CATALOG_TEXT_MAX = 200;
+/** Widest coverage circle a catalog feed may claim (km). */
+const CATALOG_MAX_RADIUS_KM = 1000;
+
+const catalogText = (value) =>
+  typeof value === 'string' && value.trim() && value.length <= CATALOG_TEXT_MAX
+    ? value.trim()
+    : null;
+
+/** An absolute http(s) URL as given, else null: a credit links to it. */
+function catalogUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A feed a server's catalog (`/api/transit/feeds`) lists that this build does
+ * not register, as the entry the layer polls and credits: its id, name,
+ * operator, region, centre, load radius and licence from the catalog. Its
+ * vehicles take their mode from their route type, else the catalog's
+ * `defaultMode` (one of TRANSIT_MODES), else `unknown`. Null for an entry
+ * missing any of these or giving one the layer cannot use, so a malformed
+ * entry is skipped rather than drawn without its credit.
+ * @param {unknown} entry One catalog entry.
+ * @returns {Readonly<object>|null}
+ */
+export function transitFeedFromCatalog(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const { id, center, loadRadiusKm } = entry;
+  if (typeof id !== 'string' || !TRANSIT_FEED_ID_PATTERN.test(id)) return null;
+  const lat = center?.lat;
+  const lon = center?.lon;
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    Math.abs(lat) > 90 ||
+    Math.abs(lon) > 180 ||
+    !Number.isFinite(loadRadiusKm) ||
+    loadRadiusKm <= 0 ||
+    loadRadiusKm > CATALOG_MAX_RADIUS_KM
+  )
+    return null;
+  const name = catalogText(entry.name);
+  const region = catalogText(entry.region);
+  const license = catalogText(entry.license);
+  const attribution = catalogText(entry.attribution);
+  const licenseUrl = catalogUrl(entry.licenseUrl);
+  if (!name || !region || !license || !attribution || !licenseUrl) return null;
+  const sourceUrl = catalogUrl(entry.sourceUrl);
+  return Object.freeze({
+    id,
+    name,
+    operator: catalogText(entry.operator) || name,
+    region,
+    center: Object.freeze({ lat, lon }),
+    loadRadiusKm,
+    license,
+    licenseUrl,
+    attribution,
+    ...(sourceUrl ? { sourceUrl } : {}),
+    ...(entry.creditDated === true ? { creditDated: true } : {}),
+    historyRetention: entry.historyRetention === true,
+    defaultMode:
+      typeof entry.defaultMode === 'string' &&
+      TRANSIT_MODES.includes(entry.defaultMode)
+        ? entry.defaultMode
+        : 'unknown',
+  });
+}
+
+/**
+ * The feeds the layer can poll once a server's catalog has answered: every
+ * enabled registry feed as registered (a catalog entry never changes one),
+ * then each feed the catalog adds: a registered feed this build leaves off
+ * as registered (the server serves it), any other as the catalog describes
+ * it ({@link transitFeedFromCatalog}). The
+ * built-in proxy's catalog lists exactly the enabled registry, so with it
+ * this is the registry unchanged.
+ * @param {unknown} catalog The catalog's `feeds` array.
+ * @returns {ReadonlyArray<Readonly<object>>}
+ */
+export function transitFeedsWithCatalog(catalog) {
+  const feeds = [...TRANSIT_ENABLED_FEEDS];
+  const seen = new Set(feeds.map((feed) => feed.id));
+  for (const entry of Array.isArray(catalog) ? catalog : []) {
+    if (seen.has(entry?.id)) continue;
+    const feed = ANY_FEED_BY_ID.get(entry?.id) || transitFeedFromCatalog(entry);
+    if (!feed) continue;
+    seen.add(feed.id);
+    feeds.push(feed);
+  }
+  return Object.freeze(feeds);
 }
