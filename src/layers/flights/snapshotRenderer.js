@@ -217,6 +217,7 @@ export function createFlightSnapshotRenderer({
               meta.velocity,
               {
                 geoidHeight: recordsGeoid(records),
+                groundFloor,
                 // As the track keeps a waypoint's altitude (tracking.js
                 // `_backfillTrail`): above zero.
                 hasAltitude: (altitudeM) => altitudeM > 0,

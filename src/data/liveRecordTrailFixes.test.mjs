@@ -355,6 +355,31 @@ for (const kind of Object.keys(LAYERS)) {
       ) < 1e-3,
     );
   });
+  test(`${kind}: a take-off roll with no altitude rests on the floor next to the ground fixes, as the track's points do`, () => {
+    const h = harness(kind);
+    h.warm();
+    h.flightState.records.geoidReady = true;
+    h.snapshot(T, lonAt(T));
+    h.flightState._trackedIcao = ID;
+    h.tracking._startTrail(ID);
+    // On the runway, then rolling with no altitude, then climbing.
+    const fixes = fixesBetween(T + 5_000, T + 40_000).map((fix, k) => ({
+      ...fix,
+      onGround: k < 3,
+      altitudeM: k < 6 ? null : FIELD_M + 100 * (k - 5),
+    }));
+    h.snapshot(T + 40_000, lonAt(T + 40_000), fixes, ID, {
+      baroAltitudeM: FIELD_M + 300,
+    });
+    const at = (s) =>
+      h.flightState._trailFixes.find((fix) => fix.timeMs === T + s * 1_000);
+    for (const s of [20, 25, 30]) {
+      const fix = at(s);
+      assert.equal(fix.nullAltitude, false, `the roll at ${s} s joins`);
+      const height = Cesium.Cartographic.fromCartesian(fix.position).height;
+      assert.ok(Math.abs(height - h.floorM()) < 1e-3, `${height} at ${s} s`);
+    }
+  });
 }
 
 test('liveFixesAfterTrail: none without fixes; with them, those past the trail and how far they all reach', () => {

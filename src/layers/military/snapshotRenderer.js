@@ -181,6 +181,7 @@ export function createMilitarySnapshotRenderer({
               meta.speedMps,
               {
                 geoidHeight: recordsGeoid(records),
+                groundFloor,
                 // As the trace keeps a point's altitude (tracking.js
                 // `_backfillTrail`): any.
                 hasAltitude: Number.isFinite,
