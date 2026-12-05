@@ -6029,34 +6029,30 @@ which embeds the MAP_KEY.
 
 ## First-run mission launcher
 
-`src/firstRunExperience.js`, `#first-run-launcher`, styles in
-`src/ui/styles/first-run.css`. After startup settles, a fresh session gets three
-steps: mode introduction, a starting mission, then quick tips and links. Default
-mode is available; Analyst is marked coming soon. **Space Missions ·
-Environmental · Explore manually** are the starting choices, with Explore
-selected by default; Live Contacts is not a starting mission (it stays a Context
-tab). The footer status line stays empty until a mission reports progress or an
-error. While the card is up, a click-through backdrop tints the globe behind it
-(`.first-run-backdrop`, a 28% dark tint with no blur); it never takes input, so
-the card stays non-modal. The last step links out to the GitHub repository and
-its author's channels (YouTube, X, Instagram, LinkedIn, bilawal.ai) and
-halfpixel.ai; each opens in a new tab with `rel="noopener noreferrer"`, and
-the addresses live in `FIRST_RUN_LINKS` (`src/firstRunCopy.js`). The GEV
-Stories card's BROWSE STORIES button closes the card (a session dismissal,
-like Skip) and opens the in-app Stories Explore view, keeping the Stories
-announcement hidden while Stories loads. Next and Back preserve that selection without starting
-a mission. Only **Enter Default mode** runs it; Back is inert while it is loading.
-Step changes focus the main action, announce the new heading separately from
-mission progress, and refresh the scrolling affordance after the transition. Repeated Enter keys,
-double-clicks and activation during a step transition cannot launch a mission; a quick second
-click on Next still moves to the next step. Tab cycles inside the card, and moves into it from
-the page only when focus has nowhere else to be: Tab from the search bar or another control
-follows the page's order.
-No layer and no optional API call happens until the final action is clicked.
-The Stories announcement waits, from startup until onboarding closes, without
-marking it seen.
-The right-hand DISPLAY rail (`pp-toggles`) starts **collapsed** on a first run;
-a stored collapse state wins.
+`src/firstRunExperience.js`, `#first-run-launcher` (`src/ui/views/WelcomeView.vue`),
+styles in `src/ui/styles/first-run.css`. Open-source Core presents a single-screen
+Keyhole welcome after startup settles, paired with the unified brand tagline
+`YOUR WINDOW TO THE WORLD` in `SceneChromeView.vue` (raised to `rgba(232, 234, 237, 0.58)`
+for legibility over space and imagery). The card frames the zero-asset animated
+Keyhole SVG hero (`KEYHOLE` / `CINEMATIC`), three quick-orientation tips
+(**Fly anywhere**, **Smart layers**, **Inspect & looks**), the custom-styled
+"Don't show this again" checkbox, and a single `ENTER KEYHOLE →` CTA that launches
+`explore` without enabling any layer or optional API call. While the card is up,
+a click-through glass scrim softens underlying side rails (`.first-run-backdrop`,
+`rgba(3, 8, 14, 0.48)` with `backdrop-filter: blur(2px)`); it never takes pointer
+input, so the card stays non-modal. Auto-reveal focuses `#first-run-launcher`
+(`tabindex="-1"`, `outline: none`) so no unsolicited focus halo flashes on the
+primary CTA; pressing `Enter` on the dialog launches Keyhole, `Escape` or `SKIP`
+dismisses for the session, and `Tab` / `Shift+Tab` cycle cleanly inside the card
+(including wrapping `Shift+Tab` from the focused dialog container to the last
+control via `src/ui/surfaceKeyboard.js`). Repeated Enter keys and double-clicks
+cannot double-launch. The footer status line stays empty until a mission or
+storage refusal reports a note. The Stories announcement waits from startup until
+onboarding closes without marking it seen, and the right-hand DISPLAY rail
+(`pp-toggles`) starts **collapsed** on a first run while a stored collapse state
+wins. `FIRST_RUN_MISSIONS` (`space-missions`, `environmental`, `explore`) and
+`runFirstRunChoice()` remain exported in `src/firstRunExperience.js` for voice
+and programmatic callers.
 
 **The ENVIRONMENTAL tile is quakes AND fires** — live USGS earthquakes plus
 NASA FIRMS active fires (`layerIds: ['earthquakes', 'local-firms']`), with the
