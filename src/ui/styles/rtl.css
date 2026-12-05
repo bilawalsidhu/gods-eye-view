@@ -262,3 +262,11 @@ html[dir='rtl']
     var(--edge-rail-row)
   );
 }
+
+/* A Data Layers row slider places its tick labels at a physical left; the
+   native range would run right to left under them. */
+html[dir='rtl']
+  .data-toggle-slider
+  :is(.data-toggle-slider-input, .data-toggle-slider-ticks) {
+  direction: ltr;
+}
