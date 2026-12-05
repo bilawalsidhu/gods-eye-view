@@ -180,8 +180,8 @@ function harness(kind) {
       terrain.floorM = FIELD_M;
     },
     /** One live snapshot at `atMs` of the aircraft, its record at
-     *  `lon` and carrying `fixes` (none when undefined). */
-    snapshot(atMs, lon, fixes, id = ID) {
+     *  `lon` and carrying `fixes` (none when undefined), with `extra`. */
+    snapshot(atMs, lon, fixes, id = ID, extra = {}) {
       clock.nowMs = atMs;
       apply({
         observedAtMs: atMs,
@@ -202,6 +202,7 @@ function harness(kind) {
             contactTimeMs: atMs,
             category: 3,
             ...(fixes ? { fixes } : {}),
+            ...extra,
           },
         ],
       });
@@ -274,9 +275,52 @@ for (const kind of Object.keys(LAYERS)) {
     h.snapshot(T + 60_000, 0, fixesBetween(T + 30_000, T + 60_000), 'ae0202');
     assert.deepEqual(trailTimes(h), [T, T + 30_000]);
   });
+  test(`${kind}: a report no newer than the fixes the record carries stays off the trail, though the trail holds them all`, () => {
+    const h = harness(kind);
+    h.snapshot(T, lonAt(T));
+    h.flightState._trackedIcao = ID;
+    h.tracking._startTrail(ID);
+    h.snapshot(T + 30_000, lonAt(T + 30_000), fixesBetween(T, T + 35_000));
+    // The next poll repeats the fixes held; its report, at T + 32 s, is
+    // older than the newest of them.
+    h.snapshot(T + 32_000, lonAt(T + 32_000), fixesBetween(T, T + 35_000));
+    assert.deepEqual(
+      trailTimes(h),
+      [0, 5, 10, 15, 20, 25, 30, 35].map((s) => T + s * 1_000),
+    );
+  });
+
+  test(`${kind}: a carried fix in the air is drawn at its altitude over the geoid, as a track read draws it, whatever the record's own height`, () => {
+    const h = harness(kind);
+    h.flightState.records.geoidReady = true;
+    // The record's height is its own geometric altitude, 150 m over what its
+    // barometric one and the geoid give.
+    const extra = { ellipsoidAltitudeM: 3_000 + GEOID_M + 150 };
+    h.snapshot(T, lonAt(T), undefined, ID, extra);
+    h.flightState._trackedIcao = ID;
+    h.tracking._startTrail(ID);
+    h.snapshot(
+      T + 30_000,
+      lonAt(T + 30_000),
+      fixesBetween(T + 5_000, T + 35_000),
+      ID,
+      extra,
+    );
+    const carried = h.flightState._trailFixes.filter(
+      (fix) => fix.timeMs > T && fix.timeMs <= T + 35_000,
+    );
+    assert.equal(carried.length, 7);
+    for (const fix of carried) {
+      const height = Cesium.Cartographic.fromCartesian(fix.position).height;
+      assert.ok(
+        Math.abs(height - (3_000 + GEOID_M)) < 1e-3,
+        `${height} at ${(fix.timeMs - T) / 1000} s`,
+      );
+    }
+  });
 }
 
-test('liveFixesAfterTrail: none without fixes, only those past the trail with them', () => {
+test('liveFixesAfterTrail: none without fixes; with them, those past the trail and how far they all reach', () => {
   const meta = { renderAltitudeM: 3_000, onGround: false };
   const observation = {
     baroAltitudeM: 3_000,
@@ -284,12 +328,25 @@ test('liveFixesAfterTrail: none without fixes, only those past the trail with th
   };
   assert.deepEqual(
     liveFixesAfterTrail([], { baroAltitudeM: 3_000 }, meta, 60),
-    [],
+    { entries: [], throughMs: -Infinity },
+  );
+  const after = liveFixesAfterTrail(
+    [{ timeMs: T + 10_000 }],
+    observation,
+    meta,
+    60,
   );
   assert.deepEqual(
-    liveFixesAfterTrail([{ timeMs: T + 10_000 }], observation, meta, 60).map(
-      (entry) => entry.epochMs,
-    ),
+    after.entries.map((entry) => entry.epochMs),
     [T + 15_000, T + 20_000],
   );
+  assert.equal(after.throughMs, T + 20_000);
+  // All held: none to add, still reaching to the newest.
+  const held = liveFixesAfterTrail(
+    [{ timeMs: T + 20_000 }],
+    observation,
+    meta,
+    60,
+  );
+  assert.deepEqual(held, { entries: [], throughMs: T + 20_000 });
 });

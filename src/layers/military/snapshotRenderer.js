@@ -181,16 +181,16 @@ export function createMilitarySnapshotRenderer({
               meta.speedMps,
               { geoidHeight: recordsGeoid(records) },
             )
-          : [];
-        for (const entry of carried)
+          : null;
+        for (const entry of carried?.entries ?? [])
           tracking._appendTrailFix(clone(entry.position), entry.epochMs, {
             nullAltitude: entry.inventedHeight,
             onGround: entry.onGround,
             track: entry.track,
           });
-        const carriedThroughMs = carried.length
-          ? carried[carried.length - 1].epochMs
-          : -Infinity;
+        // Every fix it carries, held already or not: a report no newer than
+        // them would step back along the trail.
+        const carriedThroughMs = carried?.throughMs ?? -Infinity;
         // Append to position history stamped with the FEED's fix epoch.
         // adsb.lol's seen_pos is the AGE in seconds of the last position
         // report, so the fix epoch is receipt time minus that age. Only

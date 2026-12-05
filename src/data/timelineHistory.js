@@ -281,27 +281,40 @@ export function historyAfterTrail(history, trail, untilMs) {
  * The fixes a tracked aircraft's live record carries (`observation.fixes`,
  * the shape a record at a time carries them in) that its trail has yet to
  * take: those after the trail's newest point, as trail entries made as
- * `mergeAircraftTimelineFixes` makes them. A live feed may send a record with
- * its recent fixes; the trail then runs through each of them, the newest
- * included, rather than only through one report a snapshot. Empty when the
- * record carries none.
+ * `mergeAircraftTimelineFixes` makes them (`entries`), and the newest fix the
+ * record carries (`throughMs`; -Infinity for none), held or not. A live feed
+ * may send a record with its recent fixes; the trail then runs through each
+ * of them, the newest included, rather than only through one report a
+ * snapshot, and a report no newer than `throughMs` stays off the trail.
+ *
+ * A fix in the air with its own altitude is drawn at that barometric
+ * altitude over the geoid, as a track read for the trail draws its points,
+ * so the trail has no step where the two meet and stays put when the track
+ * is read again over them. Others are drawn as at a time.
  * @param {Array<{timeMs: number}>} trail The tracked trail's fixes, in time order.
  * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
  * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean,
  *   onGround?: boolean}} meta
  * @param {number|null} velocity The record's ground speed (m/s).
- * @param {{geoidHeight?: (lat: number, lon: number) => number}} [options]
- * @returns {object[]}
+ * @param {{geoidHeight?: ((lat: number, lon: number) => number)|null}} [options]
+ * @returns {{entries: object[], throughMs: number}}
  */
 export function liveFixesAfterTrail(
   trail,
   observation,
   meta,
   velocity,
-  options,
+  options = {},
 ) {
-  if (!observation?.fixes) return [];
-  const entries = mergeAircraftTimelineFixes(
+  const fixes = readTimelineFixes(observation?.fixes);
+  if (!fixes) return { entries: [], throughMs: -Infinity };
+  let throughMs = -Infinity;
+  const byTime = new Map();
+  for (const fix of fixes) {
+    throughMs = Math.max(throughMs, fix.atMs);
+    byTime.set(fix.atMs, fix);
+  }
+  const merged = mergeAircraftTimelineFixes(
     [],
     observation,
     meta,
@@ -310,5 +323,19 @@ export function liveFixesAfterTrail(
     Number.MAX_SAFE_INTEGER,
     options,
   );
-  return entries ? historyAfterTrail(entries, trail, Infinity) : [];
+  const entries = merged ? historyAfterTrail(merged, trail, Infinity) : [];
+  const geoidHeight = options?.geoidHeight;
+  if (geoidHeight)
+    for (const entry of entries) {
+      const fix = byTime.get(entry.epochMs);
+      if (!fix || fix.onGround === true || !(fix.altitudeM > 0)) continue;
+      const heightM = fix.altitudeM + geoidHeight(fix.lat, fix.lon);
+      entry.position = fromDegrees(fix.lon, fix.lat, heightM);
+      entry.lat = fix.lat;
+      entry.lon = fix.lon;
+      entry.heightM = heightM;
+      entry.inventedHeight = false;
+      entry.ownHeight = true;
+    }
+  return { entries, throughMs };
 }

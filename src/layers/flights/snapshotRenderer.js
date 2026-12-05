@@ -217,16 +217,16 @@ export function createFlightSnapshotRenderer({
               meta.velocity,
               { geoidHeight: recordsGeoid(records) },
             )
-          : [];
-        for (const entry of carried)
+          : null;
+        for (const entry of carried?.entries ?? [])
           tracking._appendTrailFix(clone(entry.position), entry.epochMs, {
             nullAltitude: entry.inventedHeight,
             onGround: entry.onGround,
             track: entry.track,
           });
-        const carriedThroughMs = carried.length
-          ? carried[carried.length - 1].epochMs
-          : -Infinity;
+        // Every fix it carries, held already or not: a report no newer than
+        // them would step back along the trail.
+        const carriedThroughMs = carried?.throughMs ?? -Infinity;
         // Append to position history stamped with the FEED's fix epoch
         // (time_position), not client receipt time — OpenSky positions arrive
         // 5-15s stale and receipt-time stamping is what caused the
