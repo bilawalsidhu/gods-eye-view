@@ -231,7 +231,18 @@ export function createSnapshotTimeline({
       }, SNAPSHOT_RETRY_MS);
     };
     Promise.resolve()
-      .then(() => load(atMs, { signal: controller.signal, replace }))
+      .then(() =>
+        load(atMs, {
+          signal: controller.signal,
+          replace,
+          // The rows are planned as they apply: what they tell is known by
+          // then, not only once the load answers.
+          applying: () => {
+            if (mine === sequence && !controller.signal.aborted)
+              held(atMs, replace);
+          },
+        }),
+      )
       .then(
         (applied) => {
           if (mine !== sequence || controller.signal.aborted) {
@@ -515,6 +526,22 @@ export function createSnapshotTimeline({
     },
     /** Whether the layer shows the snapshots this loads instead of polling. */
     active: () => started && !clock.isLive(),
+    /**
+     * Whether the snapshots loaded since the last jump tell who was there at
+     * `timeMs`: where their fixes reach, a span either side of them (as
+     * `heldAt`), from as soon as a snapshot's rows apply. Outside it (a scrub past what is loaded, while the snapshot for
+     * the time loads) a contact before its first fix may well have been
+     * there, so it is held at its nearest fix, not hidden, until that
+     * snapshot lands and replaces it.
+     * @param {number} timeMs
+     * @returns {boolean}
+     */
+    knowsAt: (timeMs) =>
+      started &&
+      lead !== null &&
+      base !== null &&
+      timeMs >= base - (timeline.spanMs || 0) &&
+      timeMs <= lead + (timeline.spanMs || 0),
     /** The layer is on: follow the clock if its source declares a timeline. */
     start() {
       if (started) return;

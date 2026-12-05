@@ -886,7 +886,9 @@ export function createAircraftIcons({
         },
         { expiresAt: fixMs(regime.fix) - TIMELINE_UNSEEN_MS },
       );
-      planFrom.set(icao24, -Infinity);
+      // Planned again at a move back past the snapshots loaded, where it is
+      // held, not hidden (`knowsAt`), until the snapshot for it lands.
+      planFrom.set(icao24, Infinity);
       return;
     }
     icons.setUnseen(icao24, false);
@@ -1196,9 +1198,15 @@ export function createAircraftIcons({
   function _replanExpired(t, view = null) {
     planView = view;
     try {
-      if (followsClock() && t < replannedAt)
+      if (followsClock() && t < replannedAt) {
+        // An unseen row (planned from Infinity) is planned again only past
+        // the snapshots loaded, where it is held instead (`knowsAt`):
+        // within them it stays unseen however far back the time moves.
+        const unknown = state.timeline?.knowsAt?.(t) === false;
         for (const [icao24, from] of planFrom)
-          if (from > t) _planIcon(icao24, { rewound: true });
+          if (from > t && (unknown || from !== Infinity))
+            _planIcon(icao24, { rewound: true });
+      }
       replannedAt = t;
       for (const icao24 of state._icons.due(t)) {
         if (state._icons.thinned(icao24)) continue;
