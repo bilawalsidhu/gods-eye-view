@@ -1986,6 +1986,10 @@ export function createRendering({
         if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
         updateClusteredLabels([]);
         setCategoryCounts(new Map());
+        if (layerMatchesSpotlightTarget('ais-live-vessels')) {
+          beginSpotlightReconcile('ais-live-vessels');
+          endSpotlightReconcile('ais-live-vessels');
+        }
       }
       if (focusPass) {
         state.activeFocusCount = 0;
@@ -2219,7 +2223,12 @@ export function createRendering({
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
         if (spotlightTargeted) {
-          spotlightVisit('ais-live-vessels', record.id ?? record.mmsi, record);
+          const primaryId = record.id ?? record.mmsi;
+          const aliasId =
+            record.mmsi != null && record.mmsi !== primaryId
+              ? record.mmsi
+              : null;
+          spotlightVisit('ais-live-vessels', primaryId, record, aliasId);
         }
         // The ground under it changed since it was placed (its cell arrived,
         // or a reading of the drawn tiles replaced the bare earth): it moves

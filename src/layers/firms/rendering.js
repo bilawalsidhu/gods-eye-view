@@ -5,7 +5,10 @@ import {
   findGlobe,
   findQuery,
 } from '../../render/rendererOf.js';
-import { FIRMS_OVERLAY_SOURCE_ID } from '../../data/firmsLabels.js';
+import {
+  FIRMS_OVERLAY_SOURCE_ID,
+  fireDetectionKey,
+} from '../../data/firmsLabels.js';
 import { buildHeatRaster } from '../../data/firmsHeatRaster.js';
 import {
   SPOTLIGHT_MATCH_RGBA,
@@ -15,6 +18,7 @@ import {
   endSpotlightReconcile,
   getSpotlightMode,
   getSpotlightRevision,
+  hasReconciledSpotlight,
   isSpotlightActive,
   isSpotlightHidden,
   isSpotlightHighlighted,
@@ -101,7 +105,8 @@ export function createRendering({
     const rev = getSpotlightRevision();
     if (
       rev === reconciledSpotlightRev &&
-      layerState._fires === reconciledFiresRef
+      layerState._fires === reconciledFiresRef &&
+      hasReconciledSpotlight(spotlightLayerId)
     ) {
       return;
     }
@@ -110,7 +115,12 @@ export function createRendering({
     reconciledFiresRef = layerState._fires;
     beginSpotlightReconcile(spotlightLayerId);
     for (const fire of layerState._fires) {
-      spotlightVisit(spotlightLayerId, fireSpotlightId(fire), fire);
+      spotlightVisit(
+        spotlightLayerId,
+        fireSpotlightId(fire),
+        fire,
+        (fire._detKey ??= fireDetectionKey(fire)),
+      );
     }
     endSpotlightReconcile(spotlightLayerId);
   }
