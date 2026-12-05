@@ -13,6 +13,7 @@ import {
 import { bindFakeCesiumCamera } from '../testSupport/fakeCameraPort.mjs';
 import { fakeGlobePort } from '../testSupport/fakeGlobePort.mjs';
 import { offersImageryHere, showImageryHere } from './imageryHere.js';
+import { styleFixture } from '../testSupport/styleFixture.mjs';
 
 const SITE = { west: -97.8, south: 30.2, east: -97.6, north: 30.4, at: null };
 const fireCard = { layerId: 'fire-perimeters', outline: SITE };
@@ -121,4 +122,16 @@ test('offered only on an outlined site with Recent Imagery available', (t) => {
     'source unavailable',
   );
   assert.equal(offersImageryHere(null, layer, row), false);
+});
+
+test('the button’s label wraps onto a second line rather than run past the card', (t) => {
+  const css = styleFixture(
+    t,
+    ['kit', 'entity-card'],
+    `<div id="entity-card"><div class="entity-card__actions"><button class="ui-button entity-card__action entity-card__action--imagery">Aktuelle Bilddaten hier · Brandfläche 15. Juli 2025</button></div></div>`,
+  );
+  const button = css('.entity-card__action--imagery');
+  assert.equal(button.whiteSpace, 'normal');
+  assert.equal(button.height, 'auto');
+  assert.ok(parseFloat(button.minHeight) > 0, 'one line high at least');
 });

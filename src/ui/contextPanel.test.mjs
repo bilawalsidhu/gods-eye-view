@@ -726,8 +726,11 @@ test('a fire card opens Recent Imagery over its perimeter, dated', async (t) => 
   assert.ok(button, 'a fire perimeter offers its imagery');
   // After the icon's glyph name.
   assert.match(button.textContent, /Recent imagery here · perimeter Jul 15$/);
+  button.focus();
   button.click();
   await turn();
+  await nextTick();
+  assert.equal(document.activeElement, button, 'focus stays on the button');
   assert.deepEqual(turnedOn, [['recent-imagery', true, 'user']]);
   const { box } = imagery.getSnapshot();
   assert.ok(Math.abs(box.west - -97.7515) < 1e-9, `west ${box.west}`);
