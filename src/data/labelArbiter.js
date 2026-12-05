@@ -1955,6 +1955,8 @@ export class LabelArbiter {
       layerQueueBuilt[l] = 0;
     }
 
+    let newAdmitted = 0;
+
     // 1. Incumbent pass across all layers (ordered by higher weight, then id).
     if (preserveIncumbents && activeCount > 0) {
       // Build a quick descending-weight visit order without extra arrays using
@@ -1981,17 +1983,110 @@ export class LabelArbiter {
             : layerTargets[bestL];
         const layerList = bucket.list;
         const layerCount = bucket.count;
+        let reserve = 0;
+        let ordinaryIncumbentLimit = target;
+        const remainingAdmissions = Math.max(0, maxNewAdmissions - newAdmitted);
+        // At rest, when same-revision spotlight challengers enter a full quota
+        // held by lower-priority ordinary incumbents, reserve slots bounded by
+        // the remaining global `maxNewAdmissions` budget, try the spotlight
+        // challengers immediately, and refill any unplaced reserved slots with
+        // the skipped ordinary incumbents in the same solve so an incumbent is
+        // never evicted without a placed spotlight replacement.
+        if (
+          !holdAllIncumbents &&
+          !options.retainAcrossQuotas &&
+          Number.isFinite(target) &&
+          target > 0 &&
+          remainingAdmissions > 0
+        ) {
+          let spotChallengers = 0;
+          let protectedIncumbents = 0;
+          for (let i = 0; i < layerCount; i++) {
+            const candidate = layerList[i];
+            if (candidate.stateless) continue;
+            const isInc = Boolean(this.states.get(candidate.key)?.selected);
+            if (isInc) {
+              if (candidate.spotlightMatch || candidate.priority >= 130) {
+                protectedIncumbents++;
+              }
+            } else if (candidate.spotlightMatch) {
+              spotChallengers++;
+            }
+          }
+          if (spotChallengers > 0) {
+            reserve = Math.min(
+              spotChallengers,
+              Math.max(0, target - protectedIncumbents),
+              remainingAdmissions,
+            );
+            ordinaryIncumbentLimit = Math.max(
+              0,
+              target - protectedIncumbents - reserve,
+            );
+          }
+        }
+        let ordinaryAccepted = 0;
         for (let i = 0; i < layerCount && layerAccepted[bestL] < target; i++) {
           const candidate = layerList[i];
           if (candidate.stateless || !this.states.get(candidate.key)?.selected)
             continue;
-          if (attempt(candidate, !yieldOnOverlap, true)) layerAccepted[bestL]++;
+          const isProtected =
+            candidate.spotlightMatch || candidate.priority >= 130;
+          if (!isProtected && ordinaryAccepted >= ordinaryIncumbentLimit) {
+            continue;
+          }
+          if (attempt(candidate, !yieldOnOverlap, true)) {
+            layerAccepted[bestL]++;
+            if (!isProtected) ordinaryAccepted++;
+          }
+        }
+        if (reserve > 0) {
+          let spotPlaced = 0;
+          for (
+            let i = 0;
+            i < layerCount &&
+            spotPlaced < reserve &&
+            layerAccepted[bestL] < target &&
+            selectedCount < capacity &&
+            newAdmitted < maxNewAdmissions;
+            i++
+          ) {
+            const candidate = layerList[i];
+            if (
+              candidate.stateless ||
+              !candidate.spotlightMatch ||
+              this.states.get(candidate.key)?.selected
+            ) {
+              continue;
+            }
+            if (attempt(candidate, false, false)) {
+              layerAccepted[bestL]++;
+              newAdmitted++;
+              spotPlaced++;
+            }
+          }
+          for (
+            let i = 0;
+            i < layerCount &&
+            layerAccepted[bestL] < target &&
+            selectedCount < capacity;
+            i++
+          ) {
+            const candidate = layerList[i];
+            if (
+              candidate.stateless ||
+              !this.states.get(candidate.key)?.selected
+            ) {
+              continue;
+            }
+            if (attempt(candidate, !yieldOnOverlap, true)) {
+              layerAccepted[bestL]++;
+            }
+          }
         }
       }
       for (let l = 0; l < activeCount; l++) layerQueueBuilt[l] = 0;
     }
-
-    let newAdmitted = 0;
 
     if (selectedCount < capacity && newAdmitted < maxNewAdmissions) {
       if (radialSpread) {
