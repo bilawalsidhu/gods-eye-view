@@ -11055,6 +11055,22 @@ clears the source and removes marker listeners. Named point ids carry into polyg
 views; wide named points remain until their close polygons publish. Unnamed
 polygons remain “Military area”.
 
+Overpass sites: `name` (read by the server, analyst and voice) is OSM
+`name:en`, else the mapped `name`, else the class name. `originalName` is the
+mapped `name`. `localNames` keeps the `name:<lang>` tags for `en` and the
+shipped locales, in `nameKeys` order (`zh-CN` reads `zh-CN`, `zh-Hans`, then
+`zh`; `zh-Hant` reads `zh-Hant`, then `zh`). Every displayed title (map
+labels, Cockpit site rows and FOCUS readout, Contacts, the Context card) goes
+through `installationDisplayName`: the UI language's name, else
+`originalName` when most of its letters are in the UI language's script, else
+`name`. Never translate or transliterate. A locale switch relabels without a
+fetch, the card adds an Original name row when the mapped name differs, and
+search matches all of these names. An Ask GEV attachment shows and echoes the
+displayed name and also sends the model `dataName` (the data `name`) when it
+differs. Names-pack sites have no `localNames`, and their `name` may not be
+English; close in, ambient labels still come from the names pack, so only the
+selected site's label uses these names.
+
 ## OpenStreetMap attribution
 
 OSM-derived layers share one OpenStreetMap data attribution entry. Displayed

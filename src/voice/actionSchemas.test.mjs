@@ -92,11 +92,12 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // resolve_area's AREA_TIMEOUT describe what they do.
     // control_cockpit's aircraft says analyst_query can find one to name,
     // and that in Cockpit it switches the ride.
+    // Mapped installations expose originalName to analyst queries.
     // Semantic spotlight adds spotlight_entities, clear_spotlight and
     // analyst_query.spotlight.
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
     // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
-    '6e622eeee4aa0930b384cf2a603db7fd8ae24aa35b650ee96bb850489e6ea9d0',
+    'e655fd64c46098e266db921d385aa868f940916f548ece7151cad8344cad97ab',
   );
 });
 
