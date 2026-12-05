@@ -25,6 +25,7 @@ import {
   tenMetreAllowed,
   boxSideKm,
   rankLatest,
+  withinMaxCloud,
 } from '../layers/recentImagery/model.js';
 import {
   displacedLayerResult,
@@ -120,10 +121,7 @@ export function selectImagery(
   const last = dayOf(to);
   const inRange = (candidate) =>
     (!first || candidate.day >= first) && (!last || candidate.day <= last);
-  const cloudOk = (candidate) =>
-    maxCloudPct === null ||
-    PRODUCTS[candidate.product]?.overview ||
-    (candidate.cloud && candidate.cloud.max <= maxCloudPct);
+  const cloudOk = (candidate) => withinMaxCloud(candidate, maxCloudPct);
   const eligible = (candidates || []).filter(
     (c) => c.availability !== 'empty' && inRange(c) && cloudOk(c),
   );

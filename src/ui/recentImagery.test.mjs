@@ -1736,3 +1736,24 @@ test('a click on a day still being checked keeps the shown pass until that day p
     'an empty day never replaces the shown pass',
   );
 });
+
+test('when Max cloud hides every day, the list names Max cloud, not "No imagery"', async (t) => {
+  const f = fixture(t);
+  f.layer.setSources({ hls: true, viirs: false });
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const c80 = candidate('S30', '2026-09-20', 80);
+  const c5 = candidate('L30', '2026-09-17', 5);
+  f.catalog.searches.at(-1).resolve({ candidates: [c80, c5], errors: [] });
+  await settle();
+  // The clear day is empty; the cloudy one has pixels.
+  f.thumbnails.probe(c5.key, 'empty');
+  f.thumbnails.probe(c80.key, 'present');
+  f.layer.setParams({ maxCloud: '10' });
+  await settle();
+  assert.doesNotMatch(
+    f.strip.textContent,
+    /No imagery|Every day is empty here/,
+  );
+  assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
+});

@@ -5,6 +5,8 @@ import {
   boxFromPin,
   boxesOverlap,
   lonSpanDeg,
+  maxCloudPercent,
+  withinMaxCloud,
   nonCrossingBoxes,
   boxSideKm,
   coverageFor,
@@ -827,5 +829,36 @@ test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
       READOUT_WORDS,
     ),
     'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
+  );
+});
+
+test('withinMaxCloud: a day passes when its cloudiest scene is at or under the limit', () => {
+  const day = (max, product = 'S30') => ({
+    product,
+    cloud: max === null ? null : { min: 0, max },
+  });
+  assert.equal(withinMaxCloud(day(20), 20), true);
+  assert.equal(withinMaxCloud(day(21), 20), false);
+  // Unknown cloud cannot be said to be under a limit.
+  assert.equal(withinMaxCloud(day(null), 50), false);
+  // Any.
+  assert.equal(withinMaxCloud(day(90), null), true);
+  // The daily overview has no cloud figure and always passes.
+  assert.equal(withinMaxCloud(day(null, 'VIIRS'), 10), true);
+  assert.equal(withinMaxCloud(day(9, 'S2'), 10), true);
+});
+
+test('withinMaxCloud compares the whole percent a day card shows', () => {
+  const day = (max) => ({ product: 'S30', cloud: { min: 0, max } });
+  // The card reads "10% cloud" for 10.2%, so ≤10% keeps it.
+  assert.equal(withinMaxCloud(day(10.2), 10), true);
+  // 10.6% reads "11% cloud" and leaves.
+  assert.equal(withinMaxCloud(day(10.6), 10), false);
+});
+
+test('maxCloudPercent reads the option values and rejects the rest', () => {
+  assert.deepEqual(
+    ['any', '50', '20', '10', '33', null, undefined, 20].map(maxCloudPercent),
+    [null, 50, 20, 10, null, null, null, 20],
   );
 });
