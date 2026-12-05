@@ -1020,8 +1020,9 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // describe their results. Action tools say they turn their layer on, and
   // control_cockpit and resolve_area's AREA_TIMEOUT describe what they do.
   // control_cockpit's aircraft says analyst_query can find one to name,
-  // and that in Cockpit it switches the ride. find_imagery's source gains
-  // s2 and guidance for the size and sources-off refusals.
+  // and that in Cockpit it switches the ride. Mapped installations expose
+  // originalName to analyst queries. find_imagery's source gains s2 and
+  // guidance for the size and sources-off refusals.
   // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
   // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
   assert.equal(
@@ -1029,7 +1030,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'f86c35016679b1c3484819e28667a6f5c5fa9331f5a99f880327010bd4101d55',
+    '3b24163bd2963a2143a4e73bba4859680e43c88bc61e49a40765a5fc7fb4b710',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1165,10 +1166,11 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // what they do. track_entity says a named layer that is off is turned on.
   // control_radio says what each action does (which ones make sound).
   // fly_to_location takes the place by name only; the city preset IDs are gone.
-  assert.equal(block.length, 31223, 'serialized tool schema length drifted');
+  // Mapped installations expose originalName to analyst queries.
+  assert.equal(block.length, 31236, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'fbe6dbede221e9351c5b9cf5b7f23f9bd7d9441a0a976480abcdc223abbbcc04',
+    '3db4b551c767d1b8e24fb1ecc00c3b8b99c12ca1ad3717ec0ff2af9250c5d7e7',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(
