@@ -276,3 +276,39 @@ export function historyAfterTrail(history, trail, untilMs) {
     (entry) => entry.epochMs > lastMs && entry.epochMs <= untilMs,
   );
 }
+
+/**
+ * The fixes a tracked aircraft's live record carries (`observation.fixes`,
+ * the shape a record at a time carries them in) that its trail has yet to
+ * take: those after the trail's newest point, as trail entries made as
+ * `mergeAircraftTimelineFixes` makes them. A live feed may send a record with
+ * its recent fixes; the trail then runs through each of them, the newest
+ * included, rather than only through one report a snapshot. Empty when the
+ * record carries none.
+ * @param {Array<{timeMs: number}>} trail The tracked trail's fixes, in time order.
+ * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
+ * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean,
+ *   onGround?: boolean}} meta
+ * @param {number|null} velocity The record's ground speed (m/s).
+ * @param {{geoidHeight?: (lat: number, lon: number) => number}} [options]
+ * @returns {object[]}
+ */
+export function liveFixesAfterTrail(
+  trail,
+  observation,
+  meta,
+  velocity,
+  options,
+) {
+  if (!observation?.fixes) return [];
+  const entries = mergeAircraftTimelineFixes(
+    [],
+    observation,
+    meta,
+    velocity,
+    // The newest are kept: the trail grows at its end.
+    Number.MAX_SAFE_INTEGER,
+    options,
+  );
+  return entries ? historyAfterTrail(entries, trail, Infinity) : [];
+}
