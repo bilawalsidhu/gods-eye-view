@@ -50,6 +50,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { heightsOf } from '../../queries/heights.js';
 
 /**
  * Quiet time after the last arrow key before the focused day previews, so a
@@ -109,9 +110,26 @@ const modeFrom = (value) =>
       : null;
 
 /**
+ * The ground height under `point` from what is loaded (the drawn surface,
+ * else the terrain), or null.
+ * @param {object} viewer
+ * @param {{ lon: number, lat: number }} point
+ * @returns {number | null}
+ */
+function groundUnder(viewer, point) {
+  try {
+    const heights = heightsOf(viewer);
+    const h = heights.now(point) ?? heights.now(point, { against: 'terrain' });
+    return Number.isFinite(h) ? h : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Create the layer. tenMetre indicates that the catalog can draw 10 m days
  * through a COG client and defaults to whether the catalog has search.
- * @param {{ catalog?: { search?: Function, searchHls?: Function }, tenMetre?: boolean, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
+ * @param {{ catalog?: { search?: Function, searchHls?: Function }, tenMetre?: boolean, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, groundOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
  */
 export function createRecentImageryLayer({
   catalog = { searchHls },
@@ -120,6 +138,7 @@ export function createRecentImageryLayer({
   thumbnails,
   host = resolveImageryHost,
   globeOf = findGlobe,
+  groundOf = groundUnder,
   now = () => new Date(),
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
@@ -1340,10 +1359,10 @@ export function createRecentImageryLayer({
     },
 
     /**
-     * Fly top-down over the chosen box, high enough to see all of it (as
-     * ZOOM IN does for a refused one).
-     * @returns {number | null} The camera height in metres; null without a
-     *   box or a camera.
+     * Fly top-down over the chosen box, high enough above the ground under
+     * its centre to see all of it (as ZOOM IN does for a refused one).
+     * @returns {number | null} The camera height in metres above the
+     *   ellipsoid; null without a box or a camera.
      */
     flyToBox() {
       const port = findCamera(_viewer);
@@ -1351,13 +1370,16 @@ export function createRecentImageryLayer({
       if (!centre || !port) return null;
       const canvas = canvasOf(_viewer);
       const fovy = port.pose().fovy;
-      const height = boxViewHeightM(_box, {
+      const view = boxViewHeightM(_box, {
         width: canvas?.clientWidth,
         height: canvas?.clientHeight,
         fovy,
       });
+      // A site on a plateau: framed from sea level the camera would land
+      // inside the ground.
+      const height = view + (groundOf(_viewer, centre) ?? 0);
       port.flyTo(
-        fromDegrees(centre.lon, fitCentreLat(centre.lat, height, fovy), height),
+        fromDegrees(centre.lon, fitCentreLat(centre.lat, view, fovy), height),
         {
           orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
           durationS: ZOOM_FIT_SECONDS,

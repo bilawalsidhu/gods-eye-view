@@ -137,6 +137,7 @@ function fixture({
   viirs = true,
   detail,
   globeOf,
+  groundOf,
   ports = () => ({}),
   thumbnails = fakeThumbnails(),
 } = {}) {
@@ -154,6 +155,7 @@ function fixture({
       kind: hostState.kind,
     }),
     ...(globeOf && { globeOf }),
+    ...(groundOf && { groundOf }),
     now: () => NOW,
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
@@ -1355,6 +1357,37 @@ test('flyToBox flies top-down to the chosen box, high enough to see all of it', 
     pitch: -Math.PI / 2,
     roll: 0,
   });
+});
+
+test('flyToBox frames the box from the ground under it, not sea level', () => {
+  const asked = [];
+  let ground = 3600;
+  const f = fixture({
+    groundOf: (viewer, point) => (asked.push(point), ground),
+  });
+  const flights = [];
+  const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 2);
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  // About 1 km at La Paz, whose ground is about 3,600 m up.
+  const box = { west: -68.155, south: -16.505, east: -68.145, north: -16.495 };
+  assert.equal(f.layer.setBox(box), true);
+  const view = boxViewHeightM(box, { width: 1000, height: 500, fovy });
+  const landed = () =>
+    Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights.at(-1).destination)
+      .height;
+  f.layer.flyToBox();
+  assert.ok(Math.abs(asked[0].lat + 16.5) < 1e-9);
+  assert.ok(Math.abs(asked[0].lon + 68.15) < 1e-9);
+  assert.ok(Math.abs(landed() - (3600 + view)) < 1e-6, `landed ${landed()}`);
+  // Nothing known under the box: the view height alone, as before.
+  ground = null;
+  f.layer.flyToBox();
+  assert.ok(Math.abs(landed() - view) < 1e-6, `landed ${landed()}`);
 });
 
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {
