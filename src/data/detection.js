@@ -54,8 +54,8 @@ import {
   getSpotlightRevision,
   hasLayerSpotlight,
   isSpotlightActive,
-  isSpotlightHidden,
-  isSpotlightMatch,
+  isSpotlightReconciledHidden,
+  isSpotlightReconciledMatch,
   layerMatchesSpotlightTarget,
   subscribeSpotlight,
 } from './spotlight.js';
@@ -2522,6 +2522,48 @@ function _isTracked(obj) {
   return obj.skipLabel === true && obj.tracked !== false;
 }
 
+function _detectionSpotlightHidden(
+  spotlightActive,
+  isTracked,
+  layerId,
+  sourceId,
+  obj,
+) {
+  return (
+    spotlightActive &&
+    !isTracked &&
+    isSpotlightReconciledHidden(layerId, sourceId, obj)
+  );
+}
+
+function _detectionSpotlightMatched(
+  spotlightActive,
+  layerHasSpot,
+  layerId,
+  sourceId,
+  obj,
+) {
+  return (
+    spotlightActive &&
+    layerHasSpot &&
+    isSpotlightReconciledMatch(layerId, sourceId, obj)
+  );
+}
+
+function _detectionSpotlightColor(
+  isMatched,
+  obj,
+  baseColor,
+  isTracked = false,
+) {
+  return isMatched &&
+    !isTracked &&
+    obj.tier !== 'emergency' &&
+    getSpotlightMode() === 'spotlight'
+    ? SPOTLIGHT_MATCH_COLOR_CSS
+    : baseColor;
+}
+
 function _semanticPriority(obj, layerWeight = 1, isSpotlightMatched = false) {
   const salience = Number.isFinite(obj.salience)
     ? Math.max(0, Math.min(3, Math.floor(obj.salience)))
@@ -4161,6 +4203,7 @@ function _materializeCandidate(
   cameraHeadingRad,
   iconObstacles,
   now,
+  precomputedSpotMatch,
 ) {
   const rawPrimary = obj.id;
   const rawMicro = obj.metric;
@@ -4268,14 +4311,16 @@ function _materializeCandidate(
   rec.keyholeAlpha = isIncumbent ? 1 : keyholeAlpha;
   rec.spreadRank = spreadRank;
   const isSpotMatch =
-    isSpotlightActive() &&
-    hasLayerSpotlight(layerId) &&
-    isSpotlightMatch(layerId, sourceId, obj);
-  const isSpotHighlight =
-    isSpotMatch &&
-    obj.tier !== 'emergency' &&
-    getSpotlightMode() === 'spotlight';
-  rec.color = isSpotHighlight ? SPOTLIGHT_MATCH_COLOR_CSS : color;
+    precomputedSpotMatch !== undefined
+      ? precomputedSpotMatch
+      : _detectionSpotlightMatched(
+          isSpotlightActive(),
+          hasLayerSpotlight(layerId),
+          layerId,
+          sourceId,
+          obj,
+        );
+  rec.color = _detectionSpotlightColor(isSpotMatch, obj, color);
   rec.spotlightMatch = isSpotMatch;
   rec.emphasis = obj.tier === 'emergency' || isSpotMatch;
   rec.sonarFactor = sonarLabelFactor ?? 1;
@@ -4424,10 +4469,12 @@ function _drawOverlay(frame) {
   const isAmbientSurfaceInDeepSpace = (obj, layerId, sourceId, isTracked) =>
     obj.type !== 'SAT' &&
     !isTracked &&
-    !(
-      spotlightActive &&
-      hasLayerSpotlight(layerId) &&
-      isSpotlightMatch(layerId, sourceId, obj)
+    !_detectionSpotlightMatched(
+      spotlightActive,
+      hasLayerSpotlight(layerId),
+      layerId,
+      sourceId,
+      obj,
     );
   const sonarActive = isCyberSonarActive();
   const cyberMapActive = isCyberMapThemeActive();
@@ -4617,7 +4664,13 @@ function _drawOverlay(frame) {
     surfaceAtten = 1,
   ) => {
     const highlighted = spotlightActive && hasLayerSpotlight(layerId);
-    const matched = highlighted && isSpotlightMatch(layerId, sourceId, obj);
+    const matched = _detectionSpotlightMatched(
+      spotlightActive,
+      highlighted,
+      layerId,
+      sourceId,
+      obj,
+    );
     const hasRenderLabel = Boolean(
       renderIdentities.get(layerId)?.has(sourceId),
     );
@@ -4641,13 +4694,12 @@ function _drawOverlay(frame) {
     if (alpha <= 0.01) return false;
     const paths =
       obj.type === 'SAT' || matched ? ambientOrbitalPaths : ambientPaths;
-    const glyphColor =
-      matched &&
-      !_isTracked(obj) &&
-      obj.tier !== 'emergency' &&
-      getSpotlightMode() === 'spotlight'
-        ? SPOTLIGHT_MATCH_COLOR_CSS
-        : color;
+    const glyphColor = _detectionSpotlightColor(
+      matched,
+      obj,
+      color,
+      _isTracked(obj),
+    );
     if (
       groupBrackets &&
       bracketAlphaBand(alpha, AMBIENT_BRACKET_ALPHA_STEPS) > 0
@@ -4815,9 +4867,13 @@ function _drawOverlay(frame) {
       // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
       // viewport-clipped `_bracketGroups.sample()` and glyph/label sweeps.
       if (
-        spotlightActive &&
-        !isTracked &&
-        isSpotlightHidden(layerId, sourceId, obj)
+        _detectionSpotlightHidden(
+          spotlightActive,
+          isTracked,
+          layerId,
+          sourceId,
+          obj,
+        )
       ) {
         if (state) _retireBoxState(state);
         continue;
@@ -5106,14 +5162,14 @@ function _drawOverlay(frame) {
       _boxLayerDemand[layerIdx]++;
 
       _stampCohortHash(obj, layerId, sourceId);
-      const isSpotMatch =
-        layerHasSpot && isSpotlightMatch(layerId, sourceId, obj);
-      const sweepColor =
-        isSpotMatch &&
-        obj.tier !== 'emergency' &&
-        getSpotlightMode() === 'spotlight'
-          ? SPOTLIGHT_MATCH_COLOR_CSS
-          : color;
+      const isSpotMatch = _detectionSpotlightMatched(
+        spotlightActive,
+        layerHasSpot,
+        layerId,
+        sourceId,
+        obj,
+      );
+      const sweepColor = _detectionSpotlightColor(isSpotMatch, obj, color);
       if (state) {
         state.seenStamp = _paintFrameStamp;
         state.lastX = obj.position.x;
@@ -5833,6 +5889,7 @@ function _drawOverlay(frame) {
           cameraHeadingRad,
           _iconObstacleHash,
           now,
+          _sweepSpotlight[idx] === 1,
         );
         if (cand && !candidateMap.has(cand.key)) {
           candidateMap.set(cand.key, cand);
@@ -5900,6 +5957,7 @@ function _drawOverlay(frame) {
         cameraHeadingRad,
         _iconObstacleHash,
         now,
+        _sweepSpotlight[idx] === 1,
       );
       if (cand && !candidateMap.has(cand.key)) {
         candidateMap.set(cand.key, cand);
@@ -6188,9 +6246,13 @@ function _drawOverlay(frame) {
       // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
       // badges never strobe between solve and non-solve frames.
       if (
-        spotlightActive &&
-        !isTracked &&
-        isSpotlightHidden(layerId, sourceId, obj)
+        _detectionSpotlightHidden(
+          spotlightActive,
+          isTracked,
+          layerId,
+          sourceId,
+          obj,
+        )
       ) {
         if (state) _retireBoxState(state);
         continue;
@@ -6422,16 +6484,18 @@ function _drawOverlay(frame) {
         continue;
       }
 
-      const isSpotMatchNonSolve =
-        spotlightActive &&
-        hasLayerSpotlight(layerId) &&
-        isSpotlightMatch(layerId, sourceId, obj);
-      const nonSolveColor =
-        isSpotMatchNonSolve &&
-        obj.tier !== 'emergency' &&
-        getSpotlightMode() === 'spotlight'
-          ? SPOTLIGHT_MATCH_COLOR_CSS
-          : color;
+      const isSpotMatchNonSolve = _detectionSpotlightMatched(
+        spotlightActive,
+        hasLayerSpotlight(layerId),
+        layerId,
+        sourceId,
+        obj,
+      );
+      const nonSolveColor = _detectionSpotlightColor(
+        isSpotMatchNonSolve,
+        obj,
+        color,
+      );
       if (state) {
         state.seenStamp = _paintFrameStamp;
         state.lastX = obj.position.x;
@@ -6544,6 +6608,7 @@ function _drawOverlay(frame) {
           cameraHeadingRad,
           null,
           now,
+          isSpotMatchNonSolve,
         );
         if (cand && !candidateMap.has(cand.key)) {
           candidateMap.set(cand.key, cand);

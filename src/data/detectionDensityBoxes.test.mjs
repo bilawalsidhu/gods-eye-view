@@ -36,8 +36,12 @@ import {
 } from './detectionRenderDemand.js';
 import {
   SPOTLIGHT_MATCH_COLOR_CSS,
+  applySpotlight,
+  beginSpotlightReconcile,
   clearSpotlight,
+  endSpotlightReconcile,
   setSpotlight,
+  spotlightVisit,
 } from './spotlight.js';
 import {
   destroyDetection,
@@ -7533,6 +7537,104 @@ test('spotlight pip glyph keeps electric-mint color across BOTH solve and non-so
       sawSolve && sawNonSolve,
       'test must exercise both solve and non-solve frames',
     );
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+test('detection uses reconciled spotlight state identically on solve and non-solve frames across all 3 modes', () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    // Deliberately omit callsign/operator from detectable objects so only the
+    // reconciled full-record spotlightVisit pass can identify `dal-slim`.
+    const slimFlights = [
+      {
+        id: 'FLIGHT-A',
+        sourceId: 'dal-slim',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(580, 360),
+      },
+      {
+        id: 'FLIGHT-B',
+        sourceId: 'ual-slim',
+        type: 'AIR',
+        tracked: false,
+        position: worldAtScreen(720, 360),
+      },
+    ];
+
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => slimFlights }],
+      () => {},
+    );
+    setMode('BALANCED');
+
+    for (const mode of ['spotlight', 'isolate', 'exclude']) {
+      applySpotlight({
+        mode,
+        layers: ['flights'],
+        operator: 'Delta',
+        label: 'Delta flights',
+      });
+      beginSpotlightReconcile('flights');
+      spotlightVisit('flights', 'dal-slim', { callsign: 'DAL999' });
+      spotlightVisit('flights', 'ual-slim', { callsign: 'UAL111' });
+      endSpotlightReconcile('flights');
+
+      let sawSolve = false;
+      let sawNonSolve = false;
+      for (let f = 0; f < 10; f++) {
+        env.ctx.calls.length = env.detectionCtx.calls.length = 0;
+        env.advance(16);
+        env.postRender.raise();
+        const diag = getDetectionDiagnostics();
+        if (diag.didSolve) sawSolve = true;
+        else sawNonSolve = true;
+
+        const strokes = env.ctx.calls
+          .filter((call) => call[0] === 'stroke')
+          .map((call) => call[2]);
+        if (mode === 'spotlight') {
+          assert.equal(
+            diag.boxCount,
+            2,
+            `spotlight frame ${f} (didSolve=${diag.didSolve}): both contacts stay visible`,
+          );
+          assert.ok(
+            strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+            `spotlight frame ${f} (didSolve=${diag.didSolve}): reconciled match strokes in electric mint`,
+          );
+        } else if (mode === 'isolate') {
+          assert.equal(
+            diag.boxCount,
+            1,
+            `isolate frame ${f} (didSolve=${diag.didSolve}): non-match ual-slim hidden`,
+          );
+          assert.ok(
+            !strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+            `isolate frame ${f} (didSolve=${diag.didSolve}): isolate keeps native semantic colors`,
+          );
+        } else {
+          assert.equal(
+            diag.boxCount,
+            1,
+            `exclude frame ${f} (didSolve=${diag.didSolve}): reconciled match dal-slim hidden`,
+          );
+          assert.ok(
+            !strokes.includes(SPOTLIGHT_MATCH_COLOR_CSS),
+            `exclude frame ${f} (didSolve=${diag.didSolve}): exclude keeps native semantic colors`,
+          );
+        }
+      }
+      assert.ok(
+        sawSolve && sawNonSolve,
+        `${mode}: must cover both solve and non-solve frames`,
+      );
+    }
   } finally {
     clearSpotlight();
     env.cleanup();
