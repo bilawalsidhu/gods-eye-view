@@ -844,9 +844,10 @@ export function maxCloudPercent(value) {
 }
 
 /**
- * Whether a day stays listed under a cloud limit: its cloudiest scene is at
- * or under it. The daily overview has no cloud figure and always stays; an
- * optical day with no figure does not, as it cannot be said to be under.
+ * Whether a day stays listed under a cloud limit: its cloudiest scene, in
+ * the whole percent its card shows, is at or under it. The daily overview
+ * has no cloud figure and always stays; an optical day with no figure does
+ * not, as it cannot be said to be under.
  * @param {object} candidate
  * @param {number | null} limit Percent, or null for Any.
  * @returns {boolean}
@@ -855,7 +856,7 @@ export function withinMaxCloud(candidate, limit) {
   if (limit === null || limit === undefined) return true;
   if (PRODUCTS[candidate?.product]?.overview) return true;
   const max = candidate?.cloud?.max;
-  return Number.isFinite(max) && max <= limit;
+  return Number.isFinite(max) && Math.round(max) <= limit;
 }
 
 /**
