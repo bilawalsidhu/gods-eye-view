@@ -37,9 +37,11 @@
 
 /* The icon is a font ligature; `ui-icon` is also jQuery UI's sprite-icon class, and a stylesheet
    that brings jQuery UI's rule into the page (some browser extensions inject it everywhere) pushes
-   the glyph out of its box (`text-indent: -99999px`, `overflow: hidden`, a 16 px box). The doubled
-   class outranks that rule and sets only what the kit never sets elsewhere. */
+   the glyph out of its box (`text-indent: -99999px`, `overflow: hidden`, a 16 px box) and lifts
+   it (`margin-top: -.25em`). The doubled class outranks that rule and sets only what the kit
+   never sets elsewhere; a feature rule that sets an icon's margin loads later and still wins. */
 .ui-icon.ui-icon {
+  margin-top: 0;
   text-indent: 0;
   overflow: visible;
   background-image: none;
