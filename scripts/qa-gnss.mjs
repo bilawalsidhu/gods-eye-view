@@ -841,6 +841,12 @@ async function main() {
     phone.on('pageerror', (e) => errors.push(e.message));
     await stubRoute(phone);
     await boot(phone, { lon: 18.6, lat: 54.6, height: 450_000 });
+    // The phone shell hides Data Layers until its sheet is open.
+    const layersSheet = 'body.mobile-shell[data-mobile-sheet="layers"]';
+    if (!(await phone.$(layersSheet))) {
+      await phone.click('#mobile-tab-bar [data-mobile-sheet="layers"]');
+      await phone.waitForSelector(layersSheet, { timeout: TIMEOUT_MS });
+    }
     await showLayerRow(phone);
     await pressToggle(phone, 'Enter', true);
     await showLayerRow(phone);
@@ -850,6 +856,7 @@ async function main() {
       const rect = row.getBoundingClientRect();
       return {
         width: window.innerWidth,
+        rowWidth: Math.round(rect.width),
         rowLeft: Math.round(rect.left),
         rowRight: Math.round(rect.right),
         overflow: row.scrollWidth - row.clientWidth,
@@ -866,7 +873,8 @@ async function main() {
     }, LAYER_ID);
     record(
       'VIEWPORT: row and legend fit a 390 px viewport without horizontal overflow',
-      fit.rowLeft >= 0 &&
+      fit.rowWidth > 0 &&
+        fit.rowLeft >= 0 &&
         fit.rowRight <= fit.width &&
         fit.overflow <= 0 &&
         fit.legendItems === 3 &&
