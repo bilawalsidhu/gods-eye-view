@@ -64,9 +64,9 @@ export function localizeNotice(text) {
 /**
  * What START HERE stands for when the catalog window held no clear day:
  * how old the clear day found before it is, or that none was found in the
- * window actually searched. Empty while either search runs, and in every
- * other case: a partial day or a 10 m day picked over a newer 30 m one keeps
- * its own reason.
+ * window actually searched. Empty while either search runs, after an
+ * incomplete 30-day answer, and in every other case: a partial day or a
+ * 10 m day picked over a newer 30 m one keeps its own reason.
  * @param {object | null} snapshot The layer's snapshot (`searching`,
  *   `recommended` with its `ageDays` by the layer's clock, `candidates`,
  *   `lookback`).
@@ -80,6 +80,8 @@ export function clearDayNote(snapshot) {
     !lookback ||
     snapshot.searching ||
     lookback.state === 'searching' ||
+    // An incomplete 30-day answer cannot say no day in it was clear.
+    lookback.state === 'incomplete' ||
     recommended.finer
   )
     return '';

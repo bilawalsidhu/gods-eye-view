@@ -197,7 +197,8 @@ export function createRecentImageryLayer({
   let _catalogErrors = [];
   /**
    * The search before the catalog window, for a box with no clear day in it:
-   * 'none' | 'searching' | 'done' | 'failed' | 'skipped'.
+   * 'none' | 'searching' | 'done' | 'failed' | 'incomplete' (the 30-day
+   * answer failed, was capped or cut off) | 'skipped' (no optical source).
    */
   let _lookbackState = 'none';
   let _lookbackAbort = null;
@@ -902,10 +903,10 @@ export function createRecentImageryLayer({
         _catalogError ||
         _catalogErrors.length ||
         _truncated ||
-        _s2Cutoff ||
-        (!askS2 && !askHls)
+        _s2Cutoff
       )
-        _lookbackState = 'skipped';
+        _lookbackState = 'incomplete';
+      else if (!askS2 && !askHls) _lookbackState = 'skipped';
       else if (_lookbackAnswer?.signature === lookbackSignature()) {
         older = clearOlderDays(_lookbackAnswer.candidates);
         _lookbackState = _lookbackAnswer.failed ? 'failed' : 'done';

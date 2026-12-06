@@ -136,6 +136,14 @@ test('clearDayNote: nothing while the 30-day search still runs', () => {
   );
 });
 
+test('clearDayNote: nothing after an incomplete 30-day answer', () => {
+  setLocale('en');
+  assert.equal(
+    clearDayNote(noteSnapshot({ lookback: { state: 'incomplete', days: 30 } })),
+    '',
+  );
+});
+
 test('clearDayNote: look-back skipped or failed says 30 days', () => {
   setLocale('en');
   for (const state of ['skipped', 'failed'])

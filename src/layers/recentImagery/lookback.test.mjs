@@ -135,7 +135,7 @@ for (const [name, extra] of [
     answer(0, cloudy, extra);
     await settle();
     assert.equal(catalog.searches.length, 1);
-    assert.deepEqual(snap().lookback, { state: 'skipped', days: 30 });
+    assert.deepEqual(snap().lookback, { state: 'incomplete', days: 30 });
   });
 
 test('a failed look-back says 30 days', async () => {
