@@ -5,14 +5,14 @@ import { msg } from '../i18n/marker.js';
  *
  * Panchromatic luminance, a filmic S-curve (a rich shadow toe, crisp midtone
  * separation and a smooth highlight shoulder), a cool silver-neutral tone, a
- * soft round lens vignette and fine film grain that is strongest in the
- * midtones, as silver halide's is. The grain re-rolls on the style's clock,
+ * soft round lens vignette and clumped silver-halide grain weighted toward
+ * the shadows and midtones. The grain re-rolls on the style's clock,
  * which steps 15 times a second (`timeHz`), so an idle scene redraws at 15 Hz
  * and not every frame.
  *
  * Exposed uniforms:
  *   contrastAmt (0-2) — strength of the S-curve
- *   grainAmt (0-1)    — film grain
+ *   grainAmt (0-2)    — film grain
  *   vignetteAmt (0-1) — lens vignette
  */
 export const noirShader = {
@@ -20,7 +20,7 @@ export const noirShader = {
   timeHz: 15,
   uniforms: {
     contrastAmt: { default: 1.0, min: 0, max: 2, label: msg('Contrast') },
-    grainAmt: { default: 0.5, min: 0, max: 1, label: msg('Grain') },
+    grainAmt: { default: 1.0, min: 0, max: 2, digits: 2, label: msg('Grain') },
     vignetteAmt: { default: 0.5, min: 0, max: 1, label: msg('Vignette') },
   },
   fragmentShader: /* glsl */ `
@@ -37,6 +37,16 @@ export const noirShader = {
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
       p3 += dot(p3, p3.yzx + 33.33);
       return fract((p3.x + p3.y) * p3.z);
+    }
+
+    // Smoothly interpolate the density of four neighbouring grain clusters.
+    float clumpedGrain(vec2 p) {
+      vec2 cell = floor(p);
+      vec2 f = fract(p);
+      vec2 weight = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(cell), hash(cell + vec2(1.0, 0.0)), weight.x),
+                 mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0)), weight.x),
+                 weight.y);
     }
 
     // Filmic S-curve: x^a / (x^a + (1 - x)^a) pivots on mid-grey, so the toe
@@ -62,16 +72,18 @@ export const noirShader = {
       float exposed = pow(luma, 0.92);
       float tone = filmic(exposed, contrastAmt * intensity);
 
-      // ── Film grain: two scales of clumping, re-rolled each clock step,
-      //    strongest in the midtones ──
-      // The clock's step, wrapped so the hash seeds stay precise for hours.
-      float frame = mod(floor(time * 15.0), 251.0);
-      vec2 px = floor(gl_FragCoord.xy);
-      float fine = hash(px + frame * vec2(23.0, 71.0));
-      float clump = hash(floor(px * 0.5) + frame * vec2(5.0, 13.0));
-      float grain = (fine * 0.65 + clump * 0.35) - 0.5;
-      float midtone = 4.0 * tone * (1.0 - tone);
-      tone += grain * 0.11 * grainAmt * (0.35 + 0.65 * midtone) * intensity;
+      // A new exposure changes both the particles and the positions of their
+      // clusters. Keep a crisp render-pixel grain over a softer two-CSS-pixel grain.
+      float frame = mod(floor(time * 15.0 + 0.5), 251.0);
+      float fine = hash(floor(gl_FragCoord.xy) + frame * vec2(23.0, 71.0));
+      vec2 grainUV = gl_FragCoord.xy / max(2.0, 2.0 * czm_pixelRatio);
+      float clump = clumpedGrain(grainUV + frame * vec2(5.37, 13.61));
+      float grain = mix(fine, clump, 0.48) - 0.5;
+      // Leave the print's black and white points quiet. At equal distance
+      // from either end of the curve the darker tone carries more texture.
+      float density = 4.0 * tone * (1.0 - tone) * (1.2 - 0.4 * tone);
+      float strength = grainAmt * (0.20 + 0.035 * grainAmt);
+      tone += grain * strength * density * intensity;
 
       // ── Lens vignette: soft and round, corrected for aspect ──
       vec2 c = uv * 2.0 - 1.0;

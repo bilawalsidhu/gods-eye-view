@@ -689,13 +689,15 @@ test('VisualSettings publishes a styleâ€™s parameters and writes a moved sliderâ
     );
   assert.deepEqual(labels(), ['Contrast', 'Grain', 'Vignette']);
   const grain = $('param-sliders').querySelectorAll('input.param-slider')[1];
-  grain.value = '0.8';
+  assert.equal(grain.max, '2');
+  assert.equal(grain.step, '0.01');
+  grain.value = '1.83';
   grain.dispatchEvent(new Event('input', { bubbles: true }));
   await nextTick();
-  assert.equal(owner.stages.noir.uniforms.grainAmt, 0.8);
+  assert.equal(owner.stages.noir.uniforms.grainAmt, 1.83);
   assert.equal(
     $('param-sliders').querySelectorAll('.param-value')[1].textContent,
-    '0.80',
+    '1.83',
   );
   assert.deepEqual(renders, ['style-param-slider']);
   assert.equal(shared, 1);

@@ -238,7 +238,7 @@ export const SHARE_VIEW_STYLE_PARAMS = Object.freeze({
   ]),
   noir: freezeAll([
     { key: 'contrastAmt', token: 'c', min: 0, max: 2 },
-    { key: 'grainAmt', token: 'g', min: 0, max: 1 },
+    { key: 'grainAmt', token: 'g', min: 0, max: 2 },
     { key: 'vignetteAmt', token: 'v', min: 0, max: 1 },
   ]),
 });

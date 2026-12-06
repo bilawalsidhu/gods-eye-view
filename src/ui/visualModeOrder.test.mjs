@@ -153,6 +153,13 @@ test('share links: new canonical values round-trip, old links keep their meaning
     0.65,
   );
   assert.equal(SHARE_VIEW_STYLE_DEFAULTS.noir.styleParams.contrastAmt, 1.2);
+  const maxGrain = STYLES.noir.uniforms.grainAmt.max;
+  assert.equal(maxGrain, 2);
+  const shared = encodeShareView({
+    style: 'noir',
+    styleParams: { grainAmt: maxGrain },
+  });
+  assert.equal(decodeShareView(shared).state.styleParams.grainAmt, maxGrain);
 });
 
 test('canonical parameters are the shaders own defaults, presets included', () => {
@@ -174,8 +181,9 @@ test('the shader looks ship with crisp, modern defaults', () => {
   assert.ok(nvg.scanlineStr >= 0.12 && nvg.scanlineStr <= 0.2);
   assert.ok(nvg.pixelation >= 1 && nvg.pixelation <= 1.25);
   const crt = canonicalStyleParams('retro');
-  assert.ok(crt.pixelation >= 1.8 && crt.pixelation <= 2.2);
+  assert.equal(crt.pixelation, 2.8);
   assert.ok(crt.distortion >= 0.18 && crt.distortion <= 0.25);
+  assert.equal(canonicalStyleParams('noir').grainAmt, 1);
   // Noir's grain moves, so it reads the style clock.
   assert.match(STYLES.noir.fragmentShader, /uniform float time;/);
   for (const name of ['surveillance', 'thermal', 'retro', 'noir'])

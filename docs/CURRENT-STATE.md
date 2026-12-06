@@ -956,11 +956,17 @@ outside-keyhole floors (`apertureFloorsSuspended`, `outsideKeyholeBoxCap` in
 `src/data/detectionPolicy.js`) are off.
 
 NVG is a Gen-3 P43 intensifier tube (GaAs-weighted luminance, an exponential
-shoulder, two-pass halation, per-pixel scintillation and micro-channel plate);
-CRT a crisp tactical monitor (fine pixels, aperture grille, gentle curvature,
-rounded bezel); Noir panchromatic film (a filmic S-curve, cool silver tone,
-animated midtone grain, round vignette). NVG and FLIR bloom in two passes (a
-rows pass, then the columns in the style's own shader). NVG, FLIR, CRT and
+shoulder, two-pass halation, per-pixel scintillation and micro-channel plate).
+CRT uses an RGB aperture grille, dark scanline troughs and highlight halation
+on curved glass. At its default Pixelation of 2.8 the grille repeats every six
+CSS pixels horizontally and four vertically at 1× and 2× render density.
+Instability controls the rolling exposure, micro-flicker, chroma phase and
+phosphor noise. Noir combines a filmic S-curve and round vignette with
+fine and clumped silver grain in the shadows and midtones. Grain defaults to
+1.0 and reaches 2.0.
+
+NVG and FLIR bloom in two passes (a rows pass, then the columns in the
+style's own shader). NVG, FLIR, CRT and
 Noir step their clock at 15 Hz (`timeHz`): while one draws an idle scene
 redraws 15 times a second, and with Normal it does not redraw at all.
 

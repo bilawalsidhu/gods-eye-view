@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- CRT shows an RGB phosphor grille, soft highlight glow and a gently rolling
+  exposure on curved glass. Noir opens with stronger silver grain, and the
+  Grain slider now reaches 2.0.
+
 ## [0.4.0] — 2026-12-03 — Ask the Globe, Ride a Satellite, Tell a Story
 
 - A helicopter's box keeps its shape as its rotor turns, instead of being sized
