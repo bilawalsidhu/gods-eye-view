@@ -194,7 +194,7 @@ test('only visible animated stages keep the renderer’s clock alive at their ow
   assert.equal(f.timers.size, 0);
   assert.equal(f.preRender.size, 0);
   for (const name of ['retro', 'surveillance', 'thermal', 'noir']) {
-    const hz = name === 'retro' ? 30 : 15;
+    const hz = 15;
     const animated = f.effects.stages[name];
     f.effects.setStageIntensity(animated, 1);
     // Stepped: no continuous hold, one frame a clock step instead.

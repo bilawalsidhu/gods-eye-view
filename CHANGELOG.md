@@ -2,14 +2,17 @@
 
 ## [Unreleased]
 
-- CRT uses a fixed RGB grille on softer curved glass. A narrow tracking band
-  drifts down the picture. Pixelation controls signal resolution.
+- CRT uses a subtler fixed RGB phosphor grille on softer curved glass, with
+  analog RF grain and edge chroma separation instead of flicker or rolling waves.
+  Pixelation controls signal resolution.
 - Noir opens with subtler silver grain at 0.42, adjustable up to 2.0.
 - Night vision and FLIR have a wider, softer vignette. FLIR's rising haze
   follows the same temperature field in White-Hot, Black-Hot and Ironbow.
 - Satellite cards now show an offline world map with past and upcoming ground
   tracks. The sensor volume follows the satellite on every rendered frame, with
-  dashed amber corners and a finer footprint. Flight and ground rings are thinner.
+  solid amber corner rays and a finer dashed footprint. Flight and ground rings
+  are thinner, satellite dots stay visible after sprite crossfades, and Cockpit
+  views ignore background map clicks.
 
 ## [0.4.0] — 2026-12-03 — Ask the Globe, Ride a Satellite, Tell a Story
 

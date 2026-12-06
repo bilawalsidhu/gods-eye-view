@@ -187,8 +187,7 @@ test('the shader looks ship with crisp, modern defaults', () => {
   assert.equal(canonicalStyleParams('noir').grainAmt, 0.42);
   // Noir's grain moves, so it reads the style clock.
   assert.match(STYLES.noir.fragmentShader, /uniform float time;/);
-  assert.equal(STYLES.retro.timeHz, 30);
-  for (const name of ['surveillance', 'thermal', 'noir'])
+  for (const name of ['retro', 'surveillance', 'thermal', 'noir'])
     assert.equal(STYLES[name].timeHz, 15, `${name} idles at 15 Hz`);
   assert.equal(STYLES.anime.timeHz, undefined);
   assert.doesNotMatch(STYLES.anime.fragmentShader, /uniform float time/);
