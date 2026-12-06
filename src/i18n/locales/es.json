@@ -4951,5 +4951,8 @@
   "⚠️ Not installed": "⚠️ No instalada",
   "⚠️ Not renting": "⚠️ No alquila",
   "⚠️ Not returning": "⚠️ No admite devoluciones",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} anclajes · {capacity} cap"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} anclajes · {capacity} cap",
+  "newest clear day · {days} days ago": "día despejado más reciente · hace {days} días",
+  "no clear day in {days} days · newest shown, {percent}% cloud": "ningún día despejado en {days} días · se muestra el más reciente, {percent}% de nubes",
+  "no clear day in {days} days · newest shown": "ningún día despejado en {days} días · se muestra el más reciente"
 }

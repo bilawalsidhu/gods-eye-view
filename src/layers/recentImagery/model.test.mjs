@@ -31,8 +31,11 @@ import {
   viirsCandidates,
   wvsSnapshotUrl,
   boxViewHeightM,
+  isClearDay,
+  lookbackWindow,
+  olderClearDays,
 } from './model.js';
-import { BOX } from './testDoubles.mjs';
+import { BOX, candidate } from './testDoubles.mjs';
 import { READOUT_WORDS } from './display.js';
 
 function granule(overrides = {}) {
@@ -1002,5 +1005,47 @@ test('maxCloudPercent reads the option values and rejects the rest', () => {
   assert.deepEqual(
     ['any', '50', '20', '10', '33', null, undefined, 20].map(maxCloudPercent),
     [null, 50, 20, 10, null, null, null, 20],
+  );
+});
+
+test('isClearDay is the clear tier of rankLatest', () => {
+  const clear = candidate('S2', '2026-09-20', 10);
+  const cloudy = candidate('S2', '2026-09-21', 43);
+  assert.equal(isClearDay(clear), true);
+  assert.equal(isClearDay(cloudy), false);
+  assert.equal(isClearDay(clear, 5), false);
+  assert.equal(isClearDay(candidate('VIIRS', '2026-09-21')), false);
+  assert.equal(isClearDay({ ...clear, coverage: 'partial' }), false);
+  assert.equal(rankLatest([cloudy, clear]).candidate.key, clear.key);
+});
+
+test('lookbackWindow ends where the 30-day window starts and spans 60', () => {
+  // The 30-day window starts at 2026-11-07T00:00Z, whatever the hour now.
+  for (const now of ['2026-12-06T08:00:00Z', '2026-12-06T23:30:00Z']) {
+    const w = lookbackWindow(new Date(now));
+    assert.equal(w.now.toISOString(), '2026-11-06T23:59:59.999Z');
+    assert.equal(w.days, 60);
+  }
+});
+
+test('olderClearDays keeps the 3 newest clear optical days, never VIIRS', () => {
+  const list = [
+    candidate('VIIRS', '2026-11-04'),
+    candidate('S2', '2026-11-05', 10),
+    candidate('L30', '2026-10-30', 3),
+    candidate('S2', '2026-10-25', 80),
+    candidate('S2', '2026-10-16', 0),
+    candidate('S30', '2026-10-06', 2),
+  ];
+  const kept = olderClearDays(list);
+  assert.deepEqual(
+    kept.map((c) => c.day),
+    ['2026-11-05', '2026-10-30', '2026-10-16'],
+  );
+  assert.ok(kept.every((c) => c.older === true));
+  assert.equal(list[1].older, undefined, 'the input is not changed');
+  assert.deepEqual(
+    olderClearDays(list, { maxCloud: 5 }).map((c) => c.day),
+    ['2026-10-30', '2026-10-16', '2026-10-06'],
   );
 });

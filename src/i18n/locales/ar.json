@@ -5278,5 +5278,8 @@
   "⚠️ Not installed": "⚠️ غير مثبتة",
   "⚠️ Not renting": "⚠️ لا تؤجّر",
   "⚠️ Not returning": "⚠️ لا تستقبل الإرجاع",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}",
+  "newest clear day · {days} days ago": "أحدث يوم صافٍ · منذ {days} يومًا",
+  "no clear day in {days} days · newest shown, {percent}% cloud": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث، غيوم {percent}%",
+  "no clear day in {days} days · newest shown": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث"
 }

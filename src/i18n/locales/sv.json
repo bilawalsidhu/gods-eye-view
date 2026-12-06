@@ -4842,5 +4842,8 @@
   "⚠️ Not installed": "⚠️ Inte installerad",
   "⚠️ Not renting": "⚠️ Ingen uthyrning",
   "⚠️ Not returning": "⚠️ Ingen återlämning",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap."
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap.",
+  "newest clear day · {days} days ago": "senaste klara dag · för {days} dagar sedan",
+  "no clear day in {days} days · newest shown, {percent}% cloud": "ingen klar dag på {days} dagar · senaste visas, {percent} % moln",
+  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas"
 }

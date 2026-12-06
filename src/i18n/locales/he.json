@@ -4951,5 +4951,8 @@
   "⚠️ Not installed": "⚠️ לא מותקנת",
   "⚠️ Not renting": "⚠️ לא משכירה",
   "⚠️ Not returning": "⚠️ לא מקבלת החזרות",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת",
+  "newest clear day · {days} days ago": "היום הבהיר החדש ביותר · לפני {days} ימים",
+  "no clear day in {days} days · newest shown, {percent}% cloud": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר, {percent}% עננות",
+  "no clear day in {days} days · newest shown": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר"
 }

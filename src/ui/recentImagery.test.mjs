@@ -1757,3 +1757,53 @@ test('when Max cloud hides every day, the list names Max cloud, not "No imagery"
   );
   assert.match(f.strip.textContent, /Max cloud · 0 of 1 days shown/);
 });
+
+test('the panel START HERE line says how far back the clear day is', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const details = () => {
+    const header = f
+      .byId('ri-details')
+      .find((node) => node.classList.contains('rail-card-header'));
+    if (header.parentNode.dataset.open !== 'true') header.click();
+    return f.byId('ri-details').textContent;
+  };
+  // Nothing clear in 30 days, then the look-back finds one.
+  f.catalog.resolveLast([candidate('S30', '2026-09-18', 90)]);
+  await settle();
+  f.catalog.resolveLast([candidate('S30', '2026-08-20', 5)]);
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S30:2026-08-20');
+  assert.match(details(), /START HERE · newest clear day · 32 days ago/);
+});
+
+test('an older START HERE day turns the strip to its page', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const days = [];
+  for (let i = 0; i < 16; i += 1)
+    days.push(
+      candidate(
+        'S30',
+        new Date(Date.UTC(2026, 8, 20) - i * 86_400_000)
+          .toISOString()
+          .slice(0, 10),
+        60,
+      ),
+    );
+  f.catalog.resolveLast(days);
+  await settle();
+  f.catalog.resolveLast([
+    candidate('S30', '2026-08-20', 5),
+    candidate('S30', '2026-08-15', 5),
+    candidate('S30', '2026-08-10', 5),
+  ]);
+  await settle();
+  assert.equal(f.snap().focus.key, 'S30:2026-08-20');
+  const rows = [...f.strip.querySelectorAll('.ri-card')].map(
+    (card) => card.dataset.key,
+  );
+  assert.ok(rows.includes('S30:2026-08-20'), `rows on screen: ${rows}`);
+});
