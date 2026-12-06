@@ -523,7 +523,6 @@
   "Checking": "Kontrollerar",
   "Checking local ChatGPT OAuth sign-in…": "Kontrollerar lokal OAuth-inloggning för ChatGPT …",
   "Checking what this instance serves…": "Kontrollerar vad instansen tillhandahåller …",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Välj GeoJSON-, KML-, KMZ- eller GPX-filer",
   "Choose Internet stations to play this pin.": "Välj internetradiostationer för att spela den här fästa stationen.",
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Välj en TXT-, Markdown-, CSV-, JSON- eller GeoJSON-fil.",
   "Choose a different SDR or receiver channel": "Välj en annan SDR eller mottagarkanal",
@@ -2186,7 +2185,6 @@
   "On the map": "På kartan",
   "On the map now": "På kartan nu",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Endast dagar med 10 m: Sentinel-2 L2A, var 2–5:e dag",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Endast GeoJSON-, KML-, KMZ- och GPX-filer kan importeras.",
   "Only the first {count} turns of this route are shown": "Endast de första {count} svängarna på rutten visas",
   "Only what is loaded for this view is listed": "Bara det som laddats för den här vyn listas",
   "Only what this instance serves": "Bara det instansen tillhandahåller",
@@ -3037,7 +3035,6 @@
   "Show the globe without a visual filter.": "Visa globen utan visuellt filter.",
   "Show the two-line element set": "Visa banelementen (TLE)",
   "Show this scene on the Stories page": "Visa scenen på Stories-sidan",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Visa egna GeoJSON-, KML-, KMZ- eller GPX-filer på globen (eller släpp dem på den). Filinnehållet stannar på den här enheten; överlägg kan synas i kartskärmbilder som delas med röststyrningen.",
   "Show {category}": "Visa {category}",
   "Show {count} stories": {
     "one": "Visa {count} berättelse",
@@ -4845,5 +4842,11 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap.",
   "newest clear day · {days} days ago": "senaste klara dag · för {days} dagar sedan",
   "no clear day in {days} days · newest shown, {percent}% cloud": "ingen klar dag på {days} dagar · senaste visas, {percent} % moln",
-  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas"
+  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "Den här Shapefile-filen använder projicerade koordinater. Endast longitud- och latitudkoordinater (till exempel WGS84) kan importeras.",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Filen ingår i en Shapefile: importera den tillsammans med sin .shp-fil, eller packa dem tillsammans i en zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Endast GeoJSON-, KML-, KMZ-, GPX- och Shapefile-filer kan importeras.",
+  "That zip holds no KML document or Shapefile.": "Zip-filen innehåller varken ett KML-dokument eller en Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Visa egna GeoJSON-, KML-, KMZ-, GPX- eller Shapefile-filer på globen (eller släpp dem på den). Filinnehållet stannar på den här enheten; överlägg kan synas i kartskärmbilder som delas med röststyrningen.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Välj GeoJSON-, KML-, KMZ-, GPX- eller Shapefile-filer"
 }

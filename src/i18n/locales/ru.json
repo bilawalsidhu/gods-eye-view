@@ -529,7 +529,6 @@
   "Checking": "Проверка",
   "Checking local ChatGPT OAuth sign-in…": "Проверка локального входа в ChatGPT через OAuth…",
   "Checking what this instance serves…": "Проверяем, что доступно на этом экземпляре…",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Выберите файлы GeoJSON, KML, KMZ или GPX",
   "Choose Internet stations to play this pin.": "Выберите интернет-станции, чтобы включить эту закреплённую станцию.",
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Выберите файл TXT, Markdown, CSV, JSON или GeoJSON.",
   "Choose a different SDR or receiver channel": "Выбрать другой SDR или канал приёмника",
@@ -2218,7 +2217,6 @@
   "On the map": "На карте",
   "On the map now": "Сейчас на карте",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Только дни со снимками 10 м: Sentinel-2 L2A, каждые 2–5 дней",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Импортировать можно только файлы GeoJSON, KML, KMZ и GPX.",
   "Only the first {count} turns of this route are shown": "Показаны только первые повороты маршрута: {count}",
   "Only what is loaded for this view is listed": "Показано только загруженное для этого вида",
   "Only what this instance serves": "Только то, что доступно на этом экземпляре",
@@ -3073,7 +3071,6 @@
   "Show the globe without a visual filter.": "Показывает глобус без визуального фильтра.",
   "Show the two-line element set": "Показать двухстрочный набор элементов",
   "Show this scene on the Stories page": "Показать эту сцену на странице Stories",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показать на глобусе свои файлы GeoJSON, KML, KMZ или GPX (или перетащите их на глобус). Содержимое файлов остаётся на этом устройстве; наложения могут попасть в снимки карты, которые передаются голосовому ассистенту.",
   "Show {category}": "Показать: {category}",
   "Show {count} stories": {
     "one": "Показать {count} историю",
@@ -5063,5 +5060,11 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 доступно {bikes} · своб. мест {docks} · вмест. {capacity}",
   "newest clear day · {days} days ago": "самый свежий ясный день · {days} дн. назад",
   "no clear day in {days} days · newest shown, {percent}% cloud": "нет ясных дней за {days} дней · показан самый свежий, облачность {percent}%",
-  "no clear day in {days} days · newest shown": "нет ясных дней за {days} дней · показан самый свежий"
+  "no clear day in {days} days · newest shown": "нет ясных дней за {days} дней · показан самый свежий",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "В этом Shapefile используются спроецированные координаты. Импортировать можно только координаты в долготе и широте (например, WGS84).",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Этот файл — часть Shapefile: импортируйте его вместе с файлом .shp или упакуйте их вместе в zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Импортировать можно только файлы GeoJSON, KML, KMZ, GPX и Shapefile.",
+  "That zip holds no KML document or Shapefile.": "В этом zip нет ни документа KML, ни Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Показать на глобусе свои файлы GeoJSON, KML, KMZ, GPX или Shapefile (или перетащите их на глобус). Содержимое файлов остаётся на этом устройстве; наложения могут попасть в снимки карты, которые передаются голосовому ассистенту.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Выберите файлы GeoJSON, KML, KMZ, GPX или Shapefile"
 }

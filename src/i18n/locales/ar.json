@@ -535,7 +535,6 @@
   "Checking": "جارٍ الفحص",
   "Checking local ChatGPT OAuth sign-in…": "جارٍ التحقق من تسجيل الدخول المحلي إلى ChatGPT عبر OAuth…",
   "Checking what this instance serves…": "جارٍ التحقق مما يقدّمه هذا المثيل…",
-  "Choose GeoJSON, KML, KMZ or GPX files": "اختر ملفات GeoJSON أو KML أو KMZ أو GPX",
   "Choose Internet stations to play this pin.": "اختر محطات الإنترنت لتشغيل هذه المحطة المثبّتة.",
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "اختر ملف TXT أو Markdown أو CSV أو JSON أو GeoJSON.",
   "Choose a different SDR or receiver channel": "اختر جهاز SDR آخر أو قناة استقبال أخرى",
@@ -2250,7 +2249,6 @@
   "On the map": "على الخريطة",
   "On the map now": "على الخريطة الآن",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "أيام بدقة 10 م فقط: Sentinel-2 L2A كل 2–5 أيام",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "لا يمكن استيراد سوى ملفات GeoJSON وKML وKMZ وGPX.",
   "Only the first {count} turns of this route are shown": "لا يُعرض من هذا المسار سوى أول {count} من الانعطافات",
   "Only what is loaded for this view is listed": "لا يُعرض إلا ما حُمّل لهذا المشهد",
   "Only what this instance serves": "فقط ما يقدّمه هذا المثيل",
@@ -3109,7 +3107,6 @@
   "Show the globe without a visual filter.": "عرض الكرة الأرضية دون مرشح بصري.",
   "Show the two-line element set": "إظهار مجموعة العناصر ثنائية السطر",
   "Show this scene on the Stories page": "عرض هذا المشهد في صفحة Stories",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "اعرض ملفات GeoJSON أو KML أو KMZ أو GPX الخاصة بك على الكرة الأرضية (أو أفلتها عليها). تبقى بيانات الملفات على هذا الجهاز؛ وقد تظهر الطبقات في لقطات الخريطة التي تُشارك مع المساعد الصوتي.",
   "Show {category}": "إظهار {category}",
   "Show {count} stories": {
     "zero": "عرض {count} قصة",
@@ -5281,5 +5278,11 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}",
   "newest clear day · {days} days ago": "أحدث يوم صافٍ · منذ {days} يومًا",
   "no clear day in {days} days · newest shown, {percent}% cloud": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث، غيوم {percent}%",
-  "no clear day in {days} days · newest shown": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث"
+  "no clear day in {days} days · newest shown": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "يستخدم ملف Shapefile هذا إحداثيات مُسقَطة. لا يمكن استيراد سوى إحداثيات خطوط الطول والعرض (مثل WGS84).",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "هذا الملف جزء من ملف Shapefile: استورده مع ملف ‎.shp الخاص به، أو اضغطها معًا في ملف zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "لا يمكن استيراد سوى ملفات GeoJSON وKML وKMZ وGPX وShapefile.",
+  "That zip holds no KML document or Shapefile.": "لا يحتوي ملف zip هذا على مستند KML أو ملف Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "اعرض ملفات GeoJSON أو KML أو KMZ أو GPX أو Shapefile الخاصة بك على الكرة الأرضية (أو أفلتها عليها). تبقى بيانات الملفات على هذا الجهاز؛ وقد تظهر الطبقات في لقطات الخريطة التي تُشارك مع المساعد الصوتي.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "اختر ملفات GeoJSON أو KML أو KMZ أو GPX أو Shapefile"
 }
