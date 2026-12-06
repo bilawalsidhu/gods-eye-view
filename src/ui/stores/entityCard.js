@@ -2186,6 +2186,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const previous = card.value;
     if (!previous || previous.layerId !== identity?.layerId) return false;
     if (!read(identity)) return false;
+    requestLookups(identity);
     const entry = backTo.value;
     if (entry?.key === previous.key && card.value?.key !== previous.key)
       history.value = [

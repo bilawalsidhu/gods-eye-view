@@ -1016,11 +1016,27 @@ export function installEntityContext({
     },
   );
   // The Cockpit takes the screen: the ring and its follow timer go. When the
-  // Cockpit ends with Context open, Context draws the ring again.
+  // Cockpit ends after hopping subjects (Orbital View Next/Prev, Bridge View
+  // vessel switch, or station-home return), advance a same-layer card to the
+  // live selection so Context and its swath cone move to the new subject.
   const stopRingCockpit = watch(
     () => Boolean(cockpitStore.presence?.active),
-    (active) => {
-      if (active) setRadiusRing(null);
+    (active, wasActive) => {
+      if (active) {
+        setRadiusRing(null);
+        return;
+      }
+      if (!wasActive) return;
+      const card = store.card;
+      const selection = currentSelection();
+      if (
+        card &&
+        selection &&
+        selection.layerId === card.layerId &&
+        !selectsCard(card, selection)
+      ) {
+        store.advance({ layerId: selection.layerId, id: selection.id });
+      }
     },
   );
   // A mission's ring stays while Context is collapsed and the mission stays

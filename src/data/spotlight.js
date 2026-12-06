@@ -1677,6 +1677,45 @@ export function buildSpotlightPredicate(spec = {}) {
             : null;
         checks.push((_layerId, record) => {
           const got = readRecordField(record, field);
+          const groupTags =
+            field === 'group' && Array.isArray(record.groups)
+              ? record.groups
+              : null;
+          if (groupTags && groupTags.length > 0) {
+            if (op === 'eq') {
+              return (
+                (typeof got === 'string' &&
+                  equalsTrimmedIgnoreCase(got, lowerVal)) ||
+                groupTags.some(
+                  (tag) =>
+                    typeof tag === 'string' &&
+                    equalsTrimmedIgnoreCase(tag, lowerVal),
+                )
+              );
+            }
+            if (op === 'neq') {
+              return !(
+                (typeof got === 'string' &&
+                  equalsTrimmedIgnoreCase(got, lowerVal)) ||
+                groupTags.some(
+                  (tag) =>
+                    typeof tag === 'string' &&
+                    equalsTrimmedIgnoreCase(tag, lowerVal),
+                )
+              );
+            }
+            if (op === 'contains') {
+              return (
+                (typeof got === 'string' &&
+                  includesIgnoreCase(got, lowerVal)) ||
+                groupTags.some(
+                  (tag) =>
+                    typeof tag === 'string' &&
+                    includesIgnoreCase(tag, lowerVal),
+                )
+              );
+            }
+          }
           if (typeof got === 'string') {
             if (op === 'contains' && includesIgnoreCase(got, lowerVal))
               return true;
