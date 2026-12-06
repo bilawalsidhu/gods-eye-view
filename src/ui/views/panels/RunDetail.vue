@@ -60,8 +60,8 @@ function runAgain() {
         <span v-if="item.time" class="run-detail__meta" dir="ltr">{{ formatRunTime(item.time) }}</span>
         <span v-if="item.detail" class="run-detail__meta">{{ runText(item.detail) }}</span>
         <span class="run-detail__item-actions">
-          <UiButton v-if="item.at" size="compact" data-run-action="fly" :title="t('Fly to {name}', { name: runText(item.label) })" @click="store.flyTo(item.at)"><UiIcon name="near_me" :size="14" />{{ t('Fly to') }}</UiButton>
-          <UiButton v-if="item.open" size="compact" data-run-action="open" :title="t('Open {name}', { name: runText(item.label) })" @click="store.open(item.open)"><UiIcon name="open_in_new" :size="14" />{{ t('Open') }}</UiButton>
+          <UiButton v-if="item.at" variant="action" size="compact" data-run-action="fly" :title="t('Fly to {name}', { name: runText(item.label) })" @click="store.flyTo(item.at)"><UiIcon name="near_me" :size="14" />{{ t('Fly to') }}</UiButton>
+          <UiButton v-if="item.open" variant="action" size="compact" data-run-action="open" :title="t('Open {name}', { name: runText(item.label) })" @click="store.open(item.open)"><UiIcon name="open_in_new" :size="14" />{{ t('Open') }}</UiButton>
         </span>
       </li>
     </ul>

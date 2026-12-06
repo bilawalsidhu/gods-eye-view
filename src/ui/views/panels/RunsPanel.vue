@@ -20,6 +20,7 @@ const STATUS_ICONS = {
   failed: 'error',
   cancelled: 'cancel',
 };
+const statusIcon = (status) => STATUS_ICONS[status];
 const active = computed(() => runs.value.some((run) => run.status === 'queued' || run.status === 'running'));
 const failedCount = computed(() => runs.value.filter((run) => run.status === 'failed').length);
 const tone = computed(() => (active.value ? 'loading' : failedCount.value ? 'stale' : 'nominal'));
@@ -43,7 +44,7 @@ const toneText = computed(() => (active.value ? t('Running') : failedCount.value
     @back="store.select(null)"
   >
     <template #row="{ item }">
-      <UiIcon class="workflow-runs__status" :data-status="item.status" :name="STATUS_ICONS[item.status]" :size="16" />
+      <UiIcon class="workflow-runs__status" :name="statusIcon(item.status)" :size="16" />
       <span class="nearby-lists__name" :title="runText(runStatusText(item))">{{ translateKnown(item.title) }}</span>
       <span class="nearby-lists__meta">{{ scopeLabel(item.resolvedInput.scope) }}</span>
       <span class="nearby-lists__meta" dir="ltr">{{ formatRunTime(new Date(item.createdAt).toISOString()) }}</span>
