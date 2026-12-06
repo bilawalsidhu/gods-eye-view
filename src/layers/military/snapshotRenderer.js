@@ -9,6 +9,7 @@ import {
 } from '../../data/motionModel.js';
 import {
   historyAfterTrail,
+  liveFixesAfterTrail,
   mergeAircraftTimelineFixes,
   recordsGeoid,
 } from '../../data/timelineHistory.js';
@@ -169,6 +170,33 @@ export function createMilitarySnapshotRenderer({
             });
         meta.turnRateDps = 0;
       } else {
+        // A tracked aircraft's live record may carry its recent fixes: its
+        // trail runs through each of them, the newest included, and the
+        // record's own report joins the trail only past them.
+        const carried = isTracked
+          ? liveFixesAfterTrail(
+              flightState._trailFixes,
+              aircraft,
+              meta,
+              meta.speedMps,
+              {
+                geoidHeight: recordsGeoid(records),
+                groundFloor,
+                // As the trace keeps a point's altitude (tracking.js
+                // `_backfillTrail`): any.
+                hasAltitude: Number.isFinite,
+              },
+            )
+          : null;
+        for (const entry of carried?.entries ?? [])
+          tracking._appendTrailFix(clone(entry.position), entry.epochMs, {
+            nullAltitude: entry.inventedHeight,
+            onGround: entry.onGround,
+            track: entry.track,
+          });
+        // Every fix it carries, held already or not: a report no newer than
+        // them would step back along the trail.
+        const carriedThroughMs = carried?.throughMs ?? -Infinity;
         // Append to position history stamped with the FEED's fix epoch.
         // adsb.lol's seen_pos is the AGE in seconds of the last position
         // report, so the fix epoch is receipt time minus that age. Only
@@ -214,7 +242,7 @@ export function createMilitarySnapshotRenderer({
           // visible trail keeps growing while tracked. Grounded contacts append
           // too. _appendTrailFix stands their positions on the floor (left out
           // until it is known) so the ground leg drapes.
-          if (isTracked)
+          if (isTracked && fixEpochMs > carriedThroughMs)
             tracking._appendTrailFix(clone(position), fixEpochMs, {
               nullAltitude: meta.renderAltitudeInvented === true,
               // On the ground: the trail stands it on the floor there.

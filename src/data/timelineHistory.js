@@ -2,6 +2,7 @@ import {
   fromDegrees,
   fromRadians,
   toCartographicRadians,
+  toLonLatH,
 } from '../geo/ellipsoid.js';
 import {
   julianFromEpochMs,
@@ -9,6 +10,11 @@ import {
   secondsDifference,
 } from '../geo/julian.js';
 import { clone, copyInto } from '../geo/vector.js';
+import {
+  groundTrailPosition,
+  noHeightRunsAlone,
+  TRAIL_RUN_JOIN_MAX_MS,
+} from './trailFloor.js';
 import { greatCircleMeters, initialBearingDeg } from '../geoDistance.js';
 import {
   AIRCRAFT_FIX_SPACING_MS,
@@ -275,4 +281,132 @@ export function historyAfterTrail(history, trail, untilMs) {
   return history.filter(
     (entry) => entry.epochMs > lastMs && entry.epochMs <= untilMs,
   );
+}
+
+/**
+ * The fixes a tracked aircraft's live record carries (`observation.fixes`,
+ * the shape a record at a time carries them in) that its trail has yet to
+ * take: those after the trail's newest point, as trail entries made as
+ * `mergeAircraftTimelineFixes` makes them (`entries`), and the newest fix the
+ * record carries (`throughMs`; -Infinity for none), held or not. A live feed
+ * may send a record with its recent fixes; the trail then runs through each
+ * of them, the newest included, rather than only through one report a
+ * snapshot, and a report no newer than `throughMs` stays off the trail.
+ *
+ * A fix not on the ground is drawn as a track read for the trail draws its
+ * points: with an altitude the layer's track keeps (`hasAltitude`; above
+ * zero unless given), at that barometric altitude over the geoid; without
+ * one, by the track's floor rule (trailFloor.js `noHeightRunsAlone`, on
+ * `groundFloor`): on the floor when part of a short run next to the ground,
+ * else as no position, the line breaking there. So the trail has no step
+ * where the two meet and stays put when the track is read again over them.
+ * A fix on the ground stands on the floor, as at a time.
+ * @param {Array<{timeMs: number}>} trail The tracked trail's fixes, in time order.
+ * @param {object} observation The record, with `fixes` and `baroAltitudeM`.
+ * @param {{renderAltitudeM: number, renderAltitudeInvented?: boolean,
+ *   onGround?: boolean}} meta
+ * @param {number|null} velocity The record's ground speed (m/s).
+ * @param {{geoidHeight?: ((lat: number, lon: number) => number)|null,
+ *   hasAltitude?: (altitudeM: number) => boolean, groundFloor?: object}} [options]
+ * @returns {{entries: object[], throughMs: number}}
+ */
+export function liveFixesAfterTrail(
+  trail,
+  observation,
+  meta,
+  velocity,
+  options = {},
+) {
+  const fixes = readTimelineFixes(observation?.fixes);
+  if (!fixes) return { entries: [], throughMs: -Infinity };
+  let throughMs = -Infinity;
+  const byTime = new Map();
+  for (const fix of fixes) {
+    throughMs = Math.max(throughMs, fix.atMs);
+    byTime.set(fix.atMs, fix);
+  }
+  const merged = mergeAircraftTimelineFixes(
+    [],
+    observation,
+    meta,
+    velocity,
+    // The newest are kept: the trail grows at its end.
+    Number.MAX_SAFE_INTEGER,
+    options,
+  );
+  const entries = merged ? historyAfterTrail(merged, trail, Infinity) : [];
+  const geoidHeight = options?.geoidHeight ?? null;
+  const hasAltitude = options?.hasAltitude ?? ((altitudeM) => altitudeM > 0);
+  const groundFloor = options?.groundFloor ?? null;
+  // Each carried fix and the trail's own points just before them, as the
+  // track's points are floored (trailFloor.js): where it is, whether on the
+  // ground, its height over the ellipsoid (null for none).
+  const points = [];
+  const firstMs = entries.length ? entries[0].epochMs : Infinity;
+  for (const fix of trail ?? []) {
+    if (!fix?.position || !(fix.timeMs >= firstMs - TRAIL_RUN_JOIN_MAX_MS))
+      continue;
+    const at = toLonLatH(fix.position);
+    if (!at) continue;
+    points.push({
+      lat: at.lat,
+      lon: at.lon,
+      timeMs: fix.timeMs,
+      onGround: fix.onGround === true,
+      heightM: at.height,
+    });
+  }
+  const context = points.length;
+  for (const entry of entries) {
+    const fix = byTime.get(entry.epochMs);
+    const point = {
+      lat: fix?.lat ?? 0,
+      lon: fix?.lon ?? 0,
+      timeMs: entry.epochMs,
+      onGround: fix?.onGround === true,
+      heightM: null,
+    };
+    points.push(point);
+    if (!fix || fix.onGround === true) {
+      point.onGround = true;
+      continue;
+    }
+    if (!(fix.altitudeM !== null && hasAltitude(fix.altitudeM))) continue;
+    const heightM =
+      fix.altitudeM + (geoidHeight ? geoidHeight(fix.lat, fix.lon) : 0);
+    point.heightM = heightM;
+    entry.position = fromDegrees(fix.lon, fix.lat, heightM);
+    entry.lat = fix.lat;
+    entry.lon = fix.lon;
+    entry.heightM = heightM;
+    entry.inventedHeight = false;
+    entry.ownHeight = true;
+  }
+  // A fix with no altitude the track keeps is floored as the track's point
+  // would be: by the track's own rule, part of a short run next to the
+  // ground (a take-off roll) rests on the floor there; any other, or one
+  // whose floor is not known yet, breaks the line.
+  const floorOf = (lat, lon) =>
+    groundFloor ? groundTrailPosition(groundFloor, lat, lon) : null;
+  const alone = noHeightRunsAlone(
+    points,
+    points.map(({ lat, lon }) => floorOf(lat, lon)?.heightM ?? null),
+  );
+  entries.forEach((entry, index) => {
+    const point = points[context + index];
+    if (point.onGround || point.heightM !== null) return;
+    const placed = alone[context + index]
+      ? null
+      : floorOf(point.lat, point.lon);
+    if (!placed) {
+      entry.inventedHeight = true;
+      return;
+    }
+    entry.position = placed.position;
+    entry.lat = point.lat;
+    entry.lon = point.lon;
+    entry.heightM = placed.heightM;
+    entry.inventedHeight = false;
+  });
+  return { entries, throughMs };
 }
