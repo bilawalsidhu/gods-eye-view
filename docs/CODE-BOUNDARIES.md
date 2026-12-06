@@ -567,21 +567,19 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
-The registry can set `cardImagery` for hazard close-ups and satellite ground
-views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+The registry can set `cardImagery` for hazard close-ups. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
 `credit` are required: without them the application fails to start. The optional
-`labels` template adds place names to the ground view. Hazard close-ups draw
-them too only with `closeUpLabels: true` (the default Esri look does). While they are drawn,
-the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+`labels` template adds place names with `closeUpLabels: true` (the default Esri look does). While they are drawn,
+the hazard close-up shows `labelsCredit` (expanded, `labelsCreditFull`) in place
 of `credit`, so it names the providers of both the imagery and the names.
 `creditFull` and `labelsCredit` default to `credit`. For the expanded label
 credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
 then `credit`. Each credit is shown as plain text, not as credit markup.
 The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
 `labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
-With `cardImagery: null`, hazard cards use the vector card map
-and the ground view shows only its label. Omitting `cardImagery` selects
-Esri World Imagery with Esri's place names on the ground view.
+With `cardImagery: null`, hazard cards use the vector card map. Omitting
+`cardImagery` selects Esri World Imagery with Esri's place names. Satellite
+cards draw their world map from the offline Natural Earth pack.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and

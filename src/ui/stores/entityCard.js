@@ -2655,6 +2655,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   /** `owned`: whether an open Context view keeps the ring on the item. */
   const setRadiusRing = (centre, radiusKm, options) =>
     shell.value?.setRadiusRing?.(centre, radiusKm, options);
+  /** Whether an imaging sensor has a drawable ground swath at this altitude. */
+  const hasDrawableSwath = (sensor, altitudeM) =>
+    shell.value?.hasDrawableSwath
+      ? shell.value.hasDrawableSwath(sensor, altitudeM)
+      : true;
   /** Hide the range ring while a body mode covers the Context rail. */
   const coverRadiusRing = (covered) => shell.value?.coverRadiusRing?.(covered);
   const follow = () => {
@@ -2760,6 +2765,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refresh,
     flyTo,
     setRadiusRing,
+    hasDrawableSwath,
     shownKey,
     selectionCover: () => shell.value?.selectionCover?.() ?? null,
     coverRadiusRing,

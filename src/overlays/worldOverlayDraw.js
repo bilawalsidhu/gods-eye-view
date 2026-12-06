@@ -13,7 +13,7 @@ import {
   normalizeOverlayColor,
   WORLD_OVERLAY_STYLE,
 } from './worldOverlayTokens.js';
-import { snapToHalfPixel, snapToPixel } from './pixelSnap.js';
+import { strokeCenter, snapToPixel } from './pixelSnap.js';
 
 // Two high-cardinality infrastructure sources share this cache; 1024 avoids
 // repeated O(n) eviction scans while keeping host-lifetime retention bounded.
@@ -608,13 +608,14 @@ function writePlacement(
   h,
   anchorX,
   anchorY,
-  signedLeaderOffset = 0,
+  signedLeaderOffset,
+  continuous,
 ) {
   const placement = out || createOverlayPlacement();
   placement.corner = corner;
   if (!placement.rect) placement.rect = createPlacementRect();
-  placement.rect.x = snapToPixel(x);
-  placement.rect.y = snapToPixel(y);
+  placement.rect.x = continuous ? x : snapToPixel(x);
+  placement.rect.y = continuous ? y : snapToPixel(y);
   placement.rect.w = w;
   placement.rect.h = h;
   placement.centerX = placement.rect.x + w * 0.5;
@@ -622,8 +623,7 @@ function writePlacement(
   placement.anchorX = anchorX;
   placement.anchorY = anchorY;
   // This value is computed once per entry below and copied into every pooled
-  // placement. Keeping the signed pixel offset a Smi avoids boxing a fresh
-  // `anchor +/- offset` double on every placement write.
+  // placement. Native cards retain the fractional extent of their bracket.
   placement.leaderOffset = signedLeaderOffset;
   placement.paintScale = 1.0;
   if (corner === 'above' || corner === 'below') {
@@ -687,6 +687,7 @@ function clampPlacementCoordinate(value, size, viewportSize, margin = 4) {
  * @param {number} [input.leaderOffsetX]
  * @param {number} [input.leaderOffsetY]
  * @param {boolean} [input.verticalOnly]
+ * @param {boolean} [input.continuous] Keep a native detection card on the projected glyph.
  * @param {number} [input.viewportMargin]
  * @param {Array<object>} [out]
  * @returns {Array<object>}
@@ -708,15 +709,16 @@ export function placementVariants(
     leaderOffsetY = leaderOffset,
     verticalOnly = false,
     viewportMargin = 4,
+    continuous = true,
   },
   out = [],
 ) {
   const automatic = anchorY - gapY - height >= 4 ? 'above' : 'below';
   const orders = verticalOnly ? VERTICAL_PLACEMENT_ORDERS : PLACEMENT_ORDERS;
   const order = orders[preferred] || orders[automatic];
-  const posOffsetV = leaderOffsetY !== 0 ? Math.round(leaderOffsetY) : 0;
+  const posOffsetV = continuous ? leaderOffsetY : Math.round(leaderOffsetY);
   const negOffsetV = -posOffsetV;
-  const posOffsetH = leaderOffsetX !== 0 ? Math.round(leaderOffsetX) : 0;
+  const posOffsetH = continuous ? leaderOffsetX : Math.round(leaderOffsetX);
   const negOffsetH = -posOffsetH;
   for (let i = 0; i < order.length; i++) {
     const corner = order[i];
@@ -745,6 +747,7 @@ export function placementVariants(
       anchorX,
       anchorY,
       signedOffset,
+      continuous,
     );
   }
   out.length = order.length;
@@ -967,7 +970,7 @@ function fitNativeText(ctx, text, font, maxWidth) {
 /**
  * Shared AR Shelf + Cardinal Tick T-junction chrome used by both
  * `paintDetectionCallout` and `paintNativeCard` (and harmonized ambient
- * tactical cards). Builds ONE path for the half-pixel-snapped tick and
+ * tactical cards). Builds ONE path for the continuous tick and
  * target-facing full-width shelf, then strokes dark casing and tier accent
  * hairline on that same path (allocation-free).
  */
@@ -993,10 +996,10 @@ function drawShelfAndTickChrome(
   drawShelf = true,
   tickProgress = 1,
 ) {
-  const fx = snapToHalfPixel(leadFromX);
-  const fy = snapToHalfPixel(leadFromY);
-  const tx = snapToHalfPixel(leadToX);
-  const ty = snapToHalfPixel(leadToY);
+  const fx = strokeCenter(leadFromX);
+  const fy = strokeCenter(leadFromY);
+  const tx = strokeCenter(leadToX);
+  const ty = strokeCenter(leadToY);
   const reveal = Math.max(0, Math.min(1, Number(tickProgress) || 0));
 
   let shelfX1;
@@ -1010,65 +1013,65 @@ function drawShelfAndTickChrome(
   let elbowClamp = 0;
 
   if (side === 'TOP' || side === 'above') {
-    const sy = snapToHalfPixel(y + h);
-    shelfX1 = snapToHalfPixel(x);
+    const sy = strokeCenter(y + h);
+    shelfX1 = strokeCenter(x);
     shelfY1 = sy;
-    shelfX2 = snapToHalfPixel(x + w);
+    shelfX2 = strokeCenter(x + w);
     shelfY2 = sy;
     tickEndY = sy;
     if (tx < shelfX1 || tx > shelfX2) {
       elbowMode = 1;
       elbowClamp = tx < shelfX1 ? shelfX1 : shelfX2;
-      elbowMid = snapToHalfPixel((fy + sy) * 0.5);
+      elbowMid = (fy + sy) * 0.5;
       tickEndX = elbowClamp;
     }
   } else if (side === 'BOTTOM' || side === 'below') {
-    const sy = snapToHalfPixel(y);
-    shelfX1 = snapToHalfPixel(x);
+    const sy = strokeCenter(y);
+    shelfX1 = strokeCenter(x);
     shelfY1 = sy;
-    shelfX2 = snapToHalfPixel(x + w);
+    shelfX2 = strokeCenter(x + w);
     shelfY2 = sy;
     tickEndY = sy;
     if (tx < shelfX1 || tx > shelfX2) {
       elbowMode = 1;
       elbowClamp = tx < shelfX1 ? shelfX1 : shelfX2;
-      elbowMid = snapToHalfPixel((fy + sy) * 0.5);
+      elbowMid = (fy + sy) * 0.5;
       tickEndX = elbowClamp;
     }
   } else if (side === 'RIGHT' || side === 'right') {
-    const sx = snapToHalfPixel(x);
+    const sx = strokeCenter(x);
     shelfX1 = sx;
-    shelfY1 = snapToHalfPixel(y);
+    shelfY1 = strokeCenter(y);
     shelfX2 = sx;
-    shelfY2 = snapToHalfPixel(y + h);
+    shelfY2 = strokeCenter(y + h);
     tickEndX = sx;
     if (ty < shelfY1 || ty > shelfY2) {
       elbowMode = 2;
       elbowClamp = ty < shelfY1 ? shelfY1 : shelfY2;
-      elbowMid = snapToHalfPixel((fx + sx) * 0.5);
+      elbowMid = (fx + sx) * 0.5;
       tickEndY = elbowClamp;
     }
   } else if (side === 'LEFT' || side === 'left') {
-    const sx = snapToHalfPixel(x + w);
+    const sx = strokeCenter(x + w);
     shelfX1 = sx;
-    shelfY1 = snapToHalfPixel(y);
+    shelfY1 = strokeCenter(y);
     shelfX2 = sx;
-    shelfY2 = snapToHalfPixel(y + h);
+    shelfY2 = strokeCenter(y + h);
     tickEndX = sx;
     if (ty < shelfY1 || ty > shelfY2) {
       elbowMode = 2;
       elbowClamp = ty < shelfY1 ? shelfY1 : shelfY2;
-      elbowMid = snapToHalfPixel((fx + sx) * 0.5);
+      elbowMid = (fx + sx) * 0.5;
       tickEndY = elbowClamp;
     }
   } else {
     const isNorth = leadToY >= y + h * 0.5;
-    const sy = snapToHalfPixel(isNorth ? y + h : y);
+    const sy = strokeCenter(isNorth ? y + h : y);
     const elbowX =
       Math.abs(leadToX - x) <= Math.abs(leadToX - (x + w)) ? x : x + w;
-    shelfX1 = snapToHalfPixel(elbowX);
+    shelfX1 = strokeCenter(elbowX);
     shelfY1 = sy;
-    shelfX2 = snapToHalfPixel(elbowX === x ? x + w : x);
+    shelfX2 = strokeCenter(elbowX === x ? x + w : x);
     shelfY2 = sy;
     tickEndX = shelfX1;
     tickEndY = sy;
@@ -1137,11 +1140,11 @@ function drawShelfAndElbowChrome(
   ctx.beginPath();
 
   if (corner === 'above' || corner === 'below') {
-    const sy = snapToHalfPixel(corner === 'above' ? y + h : y);
-    const cardX = snapToHalfPixel(x + Math.max(18, Math.min(w - 18, w * 0.22)));
+    const sy = strokeCenter(corner === 'above' ? y + h : y);
+    const cardX = strokeCenter(x + Math.max(18, Math.min(w - 18, w * 0.22)));
     const anchorRadius = Math.abs(placement.leaderOffset || 0);
-    const anchorX = snapToHalfPixel(placement.leadFromX - anchorRadius);
-    const anchorY = snapToHalfPixel(placement.leadFromY);
+    const anchorX = strokeCenter(placement.leadFromX - anchorRadius);
+    const anchorY = strokeCenter(placement.leadFromY);
     const horizontalLength = Math.abs(anchorX - cardX);
     const verticalLength = Math.abs(anchorY - sy);
     let remaining = clampedReveal * (horizontalLength + verticalLength);
@@ -1161,16 +1164,16 @@ function drawShelfAndElbowChrome(
       }
     }
     if (drawShelf) {
-      ctx.moveTo(snapToHalfPixel(x), sy);
-      ctx.lineTo(snapToHalfPixel(x + w), sy);
+      ctx.moveTo(strokeCenter(x), sy);
+      ctx.lineTo(strokeCenter(x + w), sy);
     }
   } else {
-    const sx = snapToHalfPixel(corner === 'left' ? x + w : x);
-    const startX = snapToHalfPixel(
+    const sx = strokeCenter(corner === 'left' ? x + w : x);
+    const startX = strokeCenter(
       placement.leadFromX + (placement.leaderOffset || 0),
     );
-    const startY = snapToHalfPixel(placement.leadFromY);
-    const elbowY = snapToHalfPixel(y + Math.min(Math.max(12, h * 0.12), 26));
+    const startY = strokeCenter(placement.leadFromY);
+    const elbowY = strokeCenter(y + Math.min(Math.max(12, h * 0.12), 26));
     const verticalLength = Math.abs(elbowY - startY);
     const horizontalLength = Math.abs(sx - startX);
     let remaining = clampedReveal * (verticalLength + horizontalLength);
@@ -1190,8 +1193,8 @@ function drawShelfAndElbowChrome(
       }
     }
     if (drawShelf) {
-      ctx.moveTo(sx, snapToHalfPixel(y));
-      ctx.lineTo(sx, snapToHalfPixel(y + h));
+      ctx.moveTo(sx, strokeCenter(y));
+      ctx.lineTo(sx, strokeCenter(y + h));
     }
   }
 
@@ -1309,8 +1312,8 @@ export function paintNativeCard(
 ) {
   const cache = resolveNativeCardCache(entry);
   const details = Array.isArray(entry.details) ? entry.details : [];
-  const x = Math.round(placement.rect.x);
-  const y = Math.round(placement.rect.y);
+  const x = placement.rect.x;
+  const y = placement.rect.y;
   const w = Math.round(placement.rect.w);
   const h = Math.round(placement.rect.h);
   const corner = placement.corner || 'above';
@@ -1582,7 +1585,7 @@ export function paintNativeCard(
     // 6. Subtle 1 px divider hairline + 14 px-pitch detail rows (ease in 80-200 ms).
     if (details.length > 0 && detailT > 0.001) {
       const rowAlpha = cardAlpha * detailT;
-      const dividerY = snapToHalfPixel(
+      const dividerY = strokeCenter(
         y + padY + NATIVE_CARD_STYLE.titleHeight + 2.5,
       );
       ctx.globalAlpha = rowAlpha;
@@ -1648,8 +1651,8 @@ export function paintTacticalCard(
   }
   const details = Array.isArray(entry.details) ? entry.details : [];
   const layout = entry._overlayLayout || {};
-  const x = Math.round(placement.rect.x);
-  const y = Math.round(placement.rect.y);
+  const x = placement.rect.x;
+  const y = placement.rect.y;
   const w = Math.round(placement.rect.w);
   const h = Math.round(placement.rect.h);
   const corner = placement.corner || 'above';
@@ -2026,12 +2029,8 @@ export function paintTracked(
  * @param {number} alpha Composed opacity; already folded through every fade.
  */
 export function paintDetectionCallout(ctx, callout, alpha = 1) {
-  // Snap plate origin consistently alongside half-pixel shelf/tick strokes so
-  // slow drags produce zero 1 px text/shelf shimmer.
-  const x = Math.round(callout.x);
-  const y = Math.round(callout.y);
-  const dx = x - callout.x;
-  const dy = y - callout.y;
+  const x = callout.x;
+  const y = callout.y;
   const w = callout.w;
   const h = callout.h;
   const side = callout.side || '';
@@ -2044,22 +2043,22 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   if (callout.emphasis === true) {
     // Promoted emphasis state (Selected / Hovered / Emergency): solid inverse-video
     // chip using the exact same 15 px silhouette so transitions never change shape.
-    const leadFromX = snapToHalfPixel(callout.leadFromX);
-    const leadFromY = snapToHalfPixel(callout.leadFromY);
-    let tickEndX = snapToHalfPixel(callout.leadToX);
-    let tickEndY = snapToHalfPixel(callout.leadToY);
-    if (side === 'TOP') tickEndY = snapToHalfPixel(y + h);
-    else if (side === 'BOTTOM') tickEndY = snapToHalfPixel(y);
-    else if (side === 'RIGHT') tickEndX = snapToHalfPixel(x);
-    else if (side === 'LEFT') tickEndX = snapToHalfPixel(x + w);
+    const leadFromX = strokeCenter(callout.leadFromX);
+    const leadFromY = strokeCenter(callout.leadFromY);
+    let tickEndX = strokeCenter(callout.leadToX);
+    let tickEndY = strokeCenter(callout.leadToY);
+    if (side === 'TOP') tickEndY = strokeCenter(y + h);
+    else if (side === 'BOTTOM') tickEndY = strokeCenter(y);
+    else if (side === 'RIGHT') tickEndX = strokeCenter(x);
+    else if (side === 'LEFT') tickEndX = strokeCenter(x + w);
     else {
       const isNorth = callout.leadToY >= y + h * 0.5;
-      tickEndY = snapToHalfPixel(isNorth ? y + h : y);
+      tickEndY = strokeCenter(isNorth ? y + h : y);
       const elbowX =
         Math.abs(callout.leadToX - x) <= Math.abs(callout.leadToX - (x + w))
           ? x
           : x + w;
-      tickEndX = snapToHalfPixel(elbowX);
+      tickEndX = strokeCenter(elbowX);
     }
 
     // Single beginPath() reused for both dark casing and tier accent strokes.
@@ -2088,15 +2087,11 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
     ctx.fillStyle = '#05080C';
     ctx.font = callout.font;
     if (callout.primary)
-      ctx.fillText(
-        callout.primary,
-        callout.primaryX + dx,
-        callout.baseline + dy,
-      );
+      ctx.fillText(callout.primary, callout.primaryX, callout.baseline);
     if (callout.micro) {
       ctx.globalAlpha = alpha * 0.78;
       ctx.font = callout.microFont;
-      ctx.fillText(callout.micro, callout.microX + dx, callout.baseline + dy);
+      ctx.fillText(callout.micro, callout.microX, callout.baseline);
     }
     return;
   }
@@ -2163,25 +2158,21 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   if (callout.primary) {
     if (canStrokeText) {
       ctx.globalAlpha = alpha * 0.78;
-      ctx.strokeText(
-        callout.primary,
-        callout.primaryX + dx,
-        callout.baseline + dy,
-      );
+      ctx.strokeText(callout.primary, callout.primaryX, callout.baseline);
     }
     ctx.globalAlpha = alpha;
     ctx.fillStyle = callout.primaryColor || callout.label;
-    ctx.fillText(callout.primary, callout.primaryX + dx, callout.baseline + dy);
+    ctx.fillText(callout.primary, callout.primaryX, callout.baseline);
   }
   if (callout.micro) {
     ctx.font = callout.microFont;
     if (canStrokeText) {
       ctx.globalAlpha = alpha * 0.78;
-      ctx.strokeText(callout.micro, callout.microX + dx, callout.baseline + dy);
+      ctx.strokeText(callout.micro, callout.microX, callout.baseline);
     }
     ctx.globalAlpha = alpha * 0.92;
     ctx.fillStyle = callout.label;
-    ctx.fillText(callout.micro, callout.microX + dx, callout.baseline + dy);
+    ctx.fillText(callout.micro, callout.microX, callout.baseline);
   }
 }
 

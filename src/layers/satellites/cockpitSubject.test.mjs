@@ -7,6 +7,11 @@ import { createOrbits } from './orbits.js';
 import { createLabels } from './labels.js';
 import { createTracking } from './tracking.js';
 import { createRendering } from './rendering.js';
+import {
+  BUDGET_DISSOLVE_MS,
+  createSatelliteViewSprites,
+} from './viewSprites.js';
+import { claimSelection, releaseSelection } from '../../data/clickSelect.js';
 import { createCatalog } from './catalog.js';
 import { createLifecycle } from './lifecycle.js';
 import { createInteraction } from './interaction.js';
@@ -33,6 +38,7 @@ import {
 
 const COMPANION = 25545;
 const GPS = 32711;
+const IMAGER = 60001; // Synthetic orbit and catalog number.
 const STARLINK = 44713;
 
 /** The companion's mean anomaly: the ISS's own, so docked to it. */
@@ -182,12 +188,15 @@ const SENSORS = indexImagingSensors({
  */
 async function fixture(
   t,
-  { companionAnomaly = DOCKED, realFocus = false } = {},
+  { companionAnomaly = DOCKED, realFocus = false, imagingSprites = false } = {},
 ) {
   const elements = { companionAnomaly };
   const source = {
     async readGroup(group) {
-      const text = groupText(group, elements.companionAnomaly);
+      const text =
+        imagingSprites && group === 'sar'
+          ? tle('ICEYE-X59', IMAGER, '15.23000000', ' 97.0000', APART)
+          : groupText(group, elements.companionAnomaly);
       return { ok: true, status: 200, text, stale: false };
     },
     async readSatcat(group) {
@@ -252,6 +261,7 @@ async function fixture(
   })) {
     parts[name] = factory(context);
   }
+  if (imagingSprites) parts.viewSprites = createSatelliteViewSprites(context);
   parts.stationPanel = { _syncStationPanel() {}, _destroyStationPanel() {} };
   const viewer = { canvas: new EventTarget(), scene: {} };
   const camera = fakeFollowCamera();
@@ -261,6 +271,7 @@ async function fixture(
     camera,
     frame,
     ...(realFocus ? { query } : {}),
+    ...(imagingSprites ? { capabilities: new Set(['viewSheets']) } : {}),
   });
   const input = fakeInput(viewer);
   let frameNumber = 1;
@@ -447,6 +458,43 @@ test('the tracked satellite is a subject read from the per-frame sample', async 
   f.parts.orbits.propagatePosition = propagate;
 });
 
+test('a post-tick overlay reads the dot the follow camera framed, even with the next sample prepared', async (t) => {
+  const f = await fixture(t);
+  let now = Date.UTC(2026, 9, 16, 12);
+  f.state._trackedFrameNowForTest = () => now;
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  for (let i = 0; i < 3; i++) {
+    const framed = { ...f.camera.followed.position() };
+    now += 16;
+    f.nextFrame();
+    const dot = drawnSet(f, ':tracked').items.get(String(ISS_NORAD)).pos;
+    assert.deepEqual(dot, framed);
+    assert.notDeepEqual(dot, f.state._trackedFrameCartesian);
+    const ground = {};
+    assert.deepEqual(
+      f.methods.getCockpitPosition({}, { drawnFor: ISS_NORAD, ground }),
+      dot,
+    );
+    assert.ok(Math.abs(ground.lon - toLonLatH(dot).lon) < 1e-7);
+    assert.equal(f.methods.getCockpitPosition({}, { drawnFor: GPS }), null);
+  }
+});
+
+test('the world track covers 1.75 periods with a sample at the exact cursor', async (t) => {
+  const f = await fixture(t);
+  const at = Date.UTC(2026, 9, 16, 12);
+  const satrec = f.state._catalog.get(ISS_NORAD).satrec;
+  const periodMs = (2 * Math.PI * 60000) / satrec.no;
+  const points = f.parts.orbits.computeGroundTrack(satrec, at);
+  assert.ok(Math.abs(at - points[0].atMs - periodMs / 2) < 0.01);
+  assert.ok(Math.abs(points.at(-1).atMs - at - periodMs * 1.25) < 0.01);
+  assert.equal(points.filter((p) => p.atMs === at).length, 1);
+  assert.ok(points.every((p, i) => i === 0 || points[i - 1].atMs < p.atMs));
+  const now = f.parts.orbits.propagatePosition(satrec, new Date(at));
+  assert.equal(points.find((p) => p.atMs === at).longitude, now.longitude);
+});
+
 test('the subject says what it is, which TLE it flies, and who owns and runs it', async (t) => {
   const f = await fixture(t);
   f.track(ISS_NORAD);
@@ -604,6 +652,83 @@ test('untracking a held subject gives its marks back', async (t) => {
   assert.equal(f.ring(ISS_NORAD), undefined, 'untracked, its ring is gone');
   assert.equal(f.state._points.get(COMPANION).show, true);
   assert.equal(f.state._points.get(ISS_NORAD).show, true);
+});
+
+test('an imaging satellite keeps its orbital subject and regains its dot beyond the sprite band', async (t) => {
+  let now = Date.UTC(2026, 9, 17);
+  t.mock.method(Date, 'now', () => now);
+  const f = await fixture(t, { imagingSprites: true });
+  assert.equal(f.track(IMAGER), true);
+  f.nextFrame();
+  assert.equal(f.methods.getCockpitSubject().satelliteClass, 'imaging');
+  const pos = f.methods.getCockpitPosition();
+  let range = 500_000;
+  t.mock.method(f.camera, 'pose', () => ({
+    position: { x: pos.x + range, y: pos.y, z: pos.z },
+  }));
+  const tick = () => {
+    now += BUDGET_DISSOLVE_MS + 1;
+    f.nextFrame();
+  };
+
+  f.methods.setCockpitSubject(IMAGER);
+  tick();
+  assert.equal(dotShown(f), false);
+  claimSelection('ais-live-vessels', 'vessel');
+  t.after(() => releaseSelection('ais-live-vessels', 'vessel'));
+  assert.equal(
+    f.state._trackedNorad,
+    IMAGER,
+    'a foreign claim cannot untrack the ride',
+  );
+  f.methods.setCockpitSubject(null);
+  tick();
+  tick();
+  assert.equal(dotShown(f), true, 'the tracked mark returns on exit');
+  const sprites = drawnSet(f, ':views').items;
+  assert.equal(
+    sprites.get(String(IMAGER))?.alpha,
+    1,
+    'nearby sprite is opaque',
+  );
+
+  range = 10_000_000;
+  tick();
+  const trackedDot = drawnSet(f, ':tracked').items.get(String(IMAGER));
+  assert.equal(trackedDot.show, true);
+  assert.equal(
+    trackedDot.outlineColor[3],
+    1,
+    'selected sprite keeps its ring at any range',
+  );
+  assert.equal(sprites.get(String(IMAGER))?.alpha, 1);
+  range = 500_000;
+  tick();
+
+  // Snapshot each upsert, since the draw port retains item references.
+  const points = f.state._sets.points;
+  const upsert = points.upsert;
+  let uploaded;
+  t.mock.method(points, 'upsert', (items) => {
+    const point = items.find((item) => item.id === String(IMAGER));
+    if (point) uploaded = structuredClone(point);
+    upsert(items);
+  });
+  f.methods.stopTracking();
+  tick();
+  assert.equal(uploaded.show, true);
+  assert.equal(uploaded.color[3], 0, 'the sprite currently draws the payload');
+  range = 10_000_000;
+  tick();
+  tick();
+  assert.equal(sprites.has(String(IMAGER)), false);
+  assert.equal(drawnSet(f, ':tracked').items.size, 0);
+  assert.ok(f.detected().includes(IMAGER));
+  assert.equal(uploaded.show, true);
+  assert.equal(uploaded.color[3], 1);
+  assert.equal(uploaded._spriteAlphaFactor, 1);
+  assert.equal(uploaded._stationAlphaFactor, 1);
+  assert.equal(uploaded.displayRange, undefined);
 });
 
 test('a catalog refresh while held keeps the subject and its companions hidden', async (t) => {

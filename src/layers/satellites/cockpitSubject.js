@@ -108,6 +108,10 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     groundTrackDeg: Number.isFinite(fix.groundTrackDeg)
       ? fix.groundTrackDeg
       : null,
+    // Earth-relative horizontal sub-satellite ground speed, m/s.
+    groundSpeedMps: Number.isFinite(fix.groundSpeedMps)
+      ? fix.groundSpeedMps
+      : null,
     stale: false,
     // src/layers/satellites/classes.js: 'stations'|'imaging'|'telecom'|'starlink'|
     // 'probes'|'debris'.
@@ -275,15 +279,28 @@ export function createCockpitSubject({ state: layerState, parts }) {
      * cache the dot and follow camera read, never a separate propagation.
      * @param {{x: number, y: number, z: number}} [result] Receives the
      *   position.
+     * @param {{drawnFor: string|number, ground?: object}} [drawn] For a
+     *   render overlay, read the dot already drawn for this NORAD id. The
+     *   camera cache can already be prepared for the next frame. If supplied,
+     *   ground receives lat, lon, altitudeM and headingDeg at the dot's epoch.
      * @returns {{x: number, y: number, z: number}|null} Null while the layer is off, nothing
      *   is tracked or no sample has propagated.
      */
-    getCockpitPosition(result) {
+    getCockpitPosition(result, drawn) {
       if (!layerState._enabled || layerState._trackedNorad === null)
         return null;
-      if (!parts.tracking._getTrackedFramePosition()) return null;
-      layerState._trackedCameraReadFrame = parts.rendering._drawnFrameNumber();
-      const { x, y, z } = layerState._trackedFrameCartesian;
+      let position;
+      if (drawn) {
+        if (Number(drawn.drawnFor) !== layerState._trackedNorad) return null;
+        position = parts.rendering._trackedDrawnPosition(drawn.ground);
+        if (!position) return null;
+      } else {
+        if (!parts.tracking._getTrackedFramePosition()) return null;
+        layerState._trackedCameraReadFrame =
+          parts.rendering._drawnFrameNumber();
+        position = layerState._trackedFrameCartesian;
+      }
+      const { x, y, z } = position;
       const out = result ?? {};
       out.x = x;
       out.y = y;

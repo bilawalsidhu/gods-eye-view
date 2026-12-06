@@ -2510,8 +2510,7 @@ export function createRendering({
           activate: () => {
             const record = state.records.byId.get(id);
             if (!record || !categoryShown(record)) return false;
-            components.selection.selectAndFocusVessel(record);
-            return true;
+            return components.selection.selectAndFocusVessel(record);
           },
         };
       }),

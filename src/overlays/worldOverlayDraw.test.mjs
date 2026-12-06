@@ -1137,7 +1137,7 @@ test('paintNativeCard clamps oversized titles to maxWidth 236 and draws target-f
   }
 });
 
-test('paintDetectionCallout snaps fractional coordinates consistently and reuses one beginPath for shelf+tick', () => {
+test('paintDetectionCallout retains fractional coordinates and reuses one beginPath for shelf+tick', () => {
   const ctx = mockContext();
   paintDetectionCallout(
     ctx,
@@ -1156,11 +1156,11 @@ test('paintDetectionCallout snaps fractional coordinates consistently and reuses
     },
     1,
   );
-  // Plate snaps to Math.round(20.4)=20, Math.round(30.6)=31; primaryX shifts by dx=-0.4 -> 27, baseline shifts by dy=+0.4 -> 43.
+  // Text and plate retain their seven-pixel inset throughout the glide.
   const firstText = ctx.calls.find(([name]) => name === 'fillText');
   assert.equal(firstText[1], 'JA23NF');
-  assert.ok(Math.abs(firstText[2] - 27) < 1e-9);
-  assert.ok(Math.abs(firstText[3] - 43) < 1e-9);
+  assert.ok(Math.abs(firstText[2] - 27.4) < 1e-9);
+  assert.ok(Math.abs(firstText[3] - 42.6) < 1e-9);
   // Single beginPath() shared by casing + accent strokes on the shelf+tick.
   const ops = ctx.calls.map(([name]) => name);
   let sharedDoubleStrokeFound = false;
@@ -1175,7 +1175,7 @@ test('paintDetectionCallout snaps fractional coordinates consistently and reuses
   assert.equal(sharedDoubleStrokeFound, true);
 });
 
-test('a card anchored exactly between two pixels stays on one of them', () => {
+test('a card follows the projected anchor across a pixel boundary', () => {
   // The tracked satellite held at the centre of a view 2334 x 1015 px, as it
   // projected in frames a moment apart (measured): the card must not jump.
   const at = (anchorX, anchorY) =>
@@ -1189,7 +1189,8 @@ test('a card anchored exactly between two pixels stays on one of them', () => {
     })[0].rect;
   const first = at(1166.999999999998, 507.4999999999974);
   const second = at(1167.0000000000014, 507.5000000000026);
-  assert.deepEqual({ x: second.x, y: second.y }, { x: first.x, y: first.y });
+  assert.ok(Math.abs(second.x - first.x) < 1e-9);
+  assert.ok(Math.abs(second.y - first.y) < 1e-9);
   // A real move still moves it.
-  assert.equal(at(1167, 508.1).y, first.y + 1);
+  assert.ok(Math.abs(at(1167, 508.1).y - first.y - 0.6) < 1e-9);
 });

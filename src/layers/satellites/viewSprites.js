@@ -274,7 +274,9 @@ export function satelliteSpriteSizePx({
             (Math.log(NEARBY_PAYLOAD_MAX_M) - Math.log(distanceM)) /
               (Math.log(NEARBY_PAYLOAD_MAX_M) - Math.log(NEARBY_DENSE_MAX_M)),
           );
-  px = basePx * (1 + 0.25 * nearT) * (tracked ? TRACKED_SPRITE_SCALE : 1);
+  // A selected item stays readable at any orbit. Dense unselected classes retain their small bases.
+  const symbolicBase = tracked ? Math.max(48, basePx) : basePx;
+  px = symbolicBase * (1 + 0.25 * nearT) * (tracked ? TRACKED_SPRITE_SCALE : 1);
   // Perspective growth for close flybys (e.g. Cockpit approach) using nominal
   // spanM / mpp smooth-maxed onto the symbolic size, capped at 64 CSS px.
   if (meta?.spanM > 0 && Number.isFinite(mpp) && mpp > 0) {
@@ -503,6 +505,7 @@ export function createSatelliteViewSprites({
       id: `satellites:${++instances}:views`,
       blend: 'translucent',
       horizonCull: true,
+      positionBoundsPaddingPx: MAX_STATION_FALLBACK_PX,
       // Satellites own their adaptive render cadence (`rendering.js` pace +
       // dissolve `requestRender`); upserts must never force display-rate spin.
       motionClock: { kind: 'live', frames: 'owner' },
@@ -606,7 +609,7 @@ export function createSatelliteViewSprites({
   function _cardClearPx(noradId) {
     const rec = active.get(noradId);
     if (rec && rec.lastAlpha > 0.05) {
-      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 10;
+      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 26;
     }
     // On the exact zoom-out frame when a station's 3D GLB hands back to its
     // sprite, `_updateTrackedSatelliteLabelModel` runs before `_updateViewSprites`:

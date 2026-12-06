@@ -5,9 +5,30 @@
 
 :root {
   --bg-dark: #0a0a0f;
-  --glass-bg: rgba(12, 12, 20, 0.72);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-hover: rgba(255, 255, 255, 0.15);
+  /* The HUD's one glass: a neutral dark fill the globe shows through, blurred
+     and saturated so oceans, cloud and city lights read softly behind it,
+     with a lit top rim and a soft shadow so it holds over bright cloud and
+     black space alike. Panels, the Timeline, the Omnibar dock and its
+     results, and Hosted's pills all draw from these. */
+  --glass-bg: rgba(14, 16, 22, 0.72);
+  /* Denser glass for lists of small type over the globe (the Omnibar's
+     results). */
+  --glass-bg-strong: rgba(14, 16, 22, 0.8);
+  /* A well set into the glass (a field, a round button): a faint lift, no
+     second blur, as the glass under it already blurs. */
+  --glass-well: rgba(255, 255, 255, 0.05);
+  --glass-well-hover: rgba(255, 255, 255, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-hover: rgba(255, 255, 255, 0.18);
+  /* Focus lights the rim, not the fill. */
+  --glass-border-focus: rgba(170, 232, 255, 0.55);
+  --glass-focus-ring: 0 0 0 3px rgba(150, 225, 255, 0.14);
+  --glass-divider: rgba(255, 255, 255, 0.08);
+  --glass-blur: 22px;
+  --glass-backdrop: blur(var(--glass-blur)) saturate(1.6);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --glass-elevation: var(--glass-specular), var(--glass-shadow);
   --accent: #00d4ff;
   /* Every scrolling surface's scrollbar (the kit's .ui-scroll). */
   --scroll-thumb: rgba(0, 212, 255, 0.46);
@@ -735,13 +756,9 @@ body.cockpit-mode #cockpit-cloud-effects.active {
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   border-radius: 999px;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.03) inset,
-    0 1px 0 rgba(255, 255, 255, 0.06) inset,
-    0 0 20px rgba(0, 212, 255, 0.08);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: var(--glass-elevation);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
   font-family: var(--font-mono);
   pointer-events: auto;
 }

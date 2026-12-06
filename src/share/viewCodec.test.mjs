@@ -245,6 +245,23 @@ test('each setting costs bytes only when it differs from its default', () => {
   assert.equal(payloadBytes(assertRoundTrip(flipped)).length, base + 2);
 });
 
+test('v1 CRT and Noir links retain both omitted and explicit historical parameters', () => {
+  for (const [code, expected] of [
+    ['AXABzg', { pixelation: 3.5, distortion: 0, instability: 0.42 }],
+    [
+      'AXAB2gEHGZgCDRYSHiw',
+      { pixelation: 2.8, distortion: 0.22, instability: 0.3 },
+    ],
+    ['AXAF0g', { contrastAmt: 1.2, grainAmt: 0.5, vignetteAmt: 0.5 }],
+    ['AXAF2gEEDGQQZKY', { contrastAmt: 1, grainAmt: 1, vignetteAmt: 0.5 }],
+  ]) {
+    const decoded = decodeShareView(code);
+    assert.equal(decoded.ok, true);
+    assert.deepEqual(decoded.state.styleParams, expected);
+    assert.equal(encodeShareView(decoded.state), code);
+  }
+});
+
 test('a view just switched to any style costs its camera and style only', () => {
   const camera = { lat: 48.8584, lon: 2.2945, alt: 1200, heading: 120 };
   const cameraOnly = payloadBytes(encodeShareView(camera)).length;

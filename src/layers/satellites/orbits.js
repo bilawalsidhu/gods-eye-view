@@ -14,6 +14,7 @@ import {
 } from '../../sources/orbitalElements.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { ORBIT_PATH_STEPS, ISS_NORAD } from './policy.js';
+import { orbitChevrons } from './orbitChevrons.js';
 
 /** The Earth's rotation rate, rad/s (WGS84). */
 const EARTH_ROTATION_RAD_S = 7.292115e-5;
@@ -21,10 +22,14 @@ const EARTH_ROTATION_RAD_S = 7.292115e-5;
 /** Below this ground speed a satellite holds still over the ground (GEO), m/s. */
 const GROUND_TRACK_MIN_SPEED_MPS = 10;
 
+/** Mean Earth radius used to project horizontal orbital speed to ground speed, m. */
+const EARTH_MEAN_RADIUS_M = 6_371_008.8;
+
 /**
- * The ground track's bearing, degrees clockwise from north, from one SGP4
- * state: the inertial velocity turned into the Earth-fixed frame, less the
- * Earth's rotation under the satellite, read in the east/north plane at the
+ * The ground track's bearing (degrees clockwise from north) and Earth-relative
+ * horizontal sub-satellite ground speed (m/s), from one SGP4 state: the
+ * inertial velocity turned into the Earth-fixed frame, less the Earth's
+ * rotation under the satellite, read in the east/north plane at the
  * sub-satellite point. Null without a velocity, or for a satellite that holds
  * still over the ground (geostationary).
  * @param {{x: number, y: number, z: number}} positionKm TEME position, km.
@@ -32,9 +37,9 @@ const GROUND_TRACK_MIN_SPEED_MPS = 10;
  * @param {number} gmst Greenwich mean sidereal time, radians.
  * @param {number} latitudeDeg Sub-satellite latitude.
  * @param {number} longitudeDeg Sub-satellite longitude.
- * @returns {number|null}
+ * @returns {{bearingDeg: number, groundSpeedMps: number}|null}
  */
-export function groundTrackBearingDeg(
+export function groundTrackMotion(
   positionKm,
   velocityKmS,
   gmst,
@@ -47,6 +52,7 @@ export function groundTrackBearingDeg(
   // TEME to Earth-fixed is a turn about z by GMST.
   const rx = cosG * positionKm.x + sinG * positionKm.y;
   const ry = -sinG * positionKm.x + cosG * positionKm.y;
+  const rz = positionKm.z;
   const vx =
     (cosG * velocityKmS.x + sinG * velocityKmS.y + EARTH_ROTATION_RAD_S * ry) *
     1000;
@@ -61,9 +67,39 @@ export function groundTrackBearingDeg(
     -Math.sin(φ) * Math.cos(λ) * vx -
     Math.sin(φ) * Math.sin(λ) * vy +
     Math.cos(φ) * vz;
-  if (![east, north].every(Number.isFinite)) return null;
-  if (Math.hypot(east, north) < GROUND_TRACK_MIN_SPEED_MPS) return null;
-  return ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
+  if (![east, north, rx, ry, rz].every(Number.isFinite)) return null;
+  const horizMps = Math.hypot(east, north);
+  if (horizMps < GROUND_TRACK_MIN_SPEED_MPS) return null;
+  const radiusM = Math.hypot(rx, ry, rz) * 1000;
+  const groundSpeedMps =
+    horizMps * (EARTH_MEAN_RADIUS_M / Math.max(EARTH_MEAN_RADIUS_M, radiusM));
+  return {
+    bearingDeg: ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360,
+    groundSpeedMps,
+  };
+}
+
+/**
+ * The ground track's bearing, degrees clockwise from north, from one SGP4
+ * state. Null without a velocity, or for a geostationary satellite.
+ * @param {{x: number, y: number, z: number}} positionKm TEME position, km.
+ * @param {{x: number, y: number, z: number}|null} velocityKmS TEME velocity, km/s.
+ * @param {number} gmst Greenwich mean sidereal time, radians.
+ * @param {number} latitudeDeg Sub-satellite latitude.
+ * @param {number} longitudeDeg Sub-satellite longitude.
+ * @returns {number|null}
+ */
+export function groundTrackBearingDeg(
+  positionKm,
+  velocityKmS,
+  gmst,
+  latitudeDeg,
+  longitudeDeg,
+) {
+  return (
+    groundTrackMotion(positionKm, velocityKmS, gmst, latitudeDeg, longitudeDeg)
+      ?.bearingDeg ?? null
+  );
 }
 
 export function createOrbits({ state: layerState, services, parts, source }) {
@@ -95,18 +131,20 @@ export function createOrbits({ state: layerState, services, parts, source }) {
 
       const latitude = degreesLat(geo.latitude);
       const longitude = degreesLong(geo.longitude);
+      const trackMotion = groundTrackMotion(
+        posVel.position,
+        velocity,
+        gmst,
+        latitude,
+        longitude,
+      );
       return {
         longitude,
         latitude,
         altitude: geo.height * 1000, // km → meters
         speedMps: Number.isFinite(speedMps) ? speedMps : null,
-        groundTrackDeg: groundTrackBearingDeg(
-          posVel.position,
-          velocity,
-          gmst,
-          latitude,
-          longitude,
-        ),
+        groundTrackDeg: trackMotion?.bearingDeg ?? null,
+        groundSpeedMps: trackMotion?.groundSpeedMps ?? null,
       };
     } catch {
       return null;
@@ -190,6 +228,79 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     }
 
     return positions;
+  }
+
+  /**
+   * Direction chevrons round the ring `computeOrbitPath` bakes at
+   * `referenceDate` (`centered`): at uniform steps of orbital time
+   * (orbitChevrons.js), in the same frozen-GMST frame, so they turn with the
+   * ring. Each is `{atMs, points: [left wing, tip, right wing]}`, ECEF metres.
+   * @param {object} satrec
+   * @param {Date} referenceDate
+   * @returns {Array<{atMs: number, points: Array<{x: number, y: number, z: number}>}>}
+   */
+  function computeOrbitChevrons(satrec, referenceDate) {
+    const fixedGmst = gstime(referenceDate);
+    return orbitChevrons({
+      referenceMs: referenceDate.getTime(),
+      periodSec: orbitalPeriodSeconds(satrec),
+      positionAt(atMs) {
+        try {
+          const posVel = propagate(satrec, new Date(atMs));
+          if (!posVel.position || typeof posVel.position === 'boolean')
+            return null;
+          const geo = eciToGeodetic(posVel.position, fixedGmst);
+          return fromDegrees(
+            degreesLong(geo.longitude),
+            degreesLat(geo.latitude),
+            geo.height * 1000,
+          );
+        } catch {
+          return null;
+        }
+      },
+    });
+  }
+
+  /**
+   * The satellite's ground track around a time: sub-satellite points from
+   * `behindSec` before `atMs` to `aheadSec` after it, every `stepSec`, each
+   * on the Earth as it turned by then (not the frozen ring's frame). Times
+   * SGP4 cannot propagate are left out.
+   * @param {object} satrec
+   * @param {number} atMs Epoch ms.
+   * @param {{behindSec?: number, aheadSec?: number, stepSec?: number}} [options]
+   *   Half an orbit behind and one and a quarter ahead, at 160 steps per orbit.
+   * @returns {Array<{latitude: number, longitude: number, atMs: number}>}
+   */
+  function computeGroundTrack(satrec, atMs, options = {}) {
+    const periodSec = orbitalPeriodSeconds(satrec);
+    const behindSec = options.behindSec ?? periodSec / 2;
+    const aheadSec = options.aheadSec ?? periodSec * 1.25;
+    const stepSec = options.stepSec ?? periodSec / 160;
+    const track = [];
+    if (
+      ![atMs, stepSec, behindSec, aheadSec].every(Number.isFinite) ||
+      stepSec <= 0 ||
+      behindSec < 0 ||
+      aheadSec < 0
+    )
+      return track;
+    // Anchor the grid to the cursor: one propagation is at exactly atMs.
+    const before = Math.ceil(behindSec / stepSec - 1e-9);
+    const after = Math.ceil(aheadSec / stepSec - 1e-9);
+    for (let i = -before; i <= after; i++) {
+      const seconds = Math.max(-behindSec, Math.min(aheadSec, i * stepSec));
+      const t = atMs + seconds * 1000;
+      const pos = propagatePosition(satrec, new Date(t));
+      if (pos)
+        track.push({
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+          atMs: t,
+        });
+    }
+    return track;
   }
 
   /**
@@ -438,6 +549,8 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     parseTLE,
     propagatePosition,
     computeOrbitPath,
+    computeOrbitChevrons,
+    computeGroundTrack,
     getNextIssPass,
     getNextSatellitePass,
     resolveSatelliteForPass,

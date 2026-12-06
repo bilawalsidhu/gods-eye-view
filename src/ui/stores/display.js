@@ -71,6 +71,9 @@ export const useDisplayStore = defineStore('gev-display', () => {
    */
   const [frameRate, publishFrameRate] = presented();
 
+  /** Graphics quality: the selected preset, its resolved tier and renderer support. */
+  const [quality, publishQuality] = presented();
+
   /** The Draw controls; null until the draw tool first renders. */
   const draw = shallowRef(null);
 
@@ -146,6 +149,8 @@ export const useDisplayStore = defineStore('gev-display', () => {
     publishSky,
     frameRate,
     publishFrameRate,
+    quality,
+    publishQuality,
     draw,
     publishDraw,
     geoImport,

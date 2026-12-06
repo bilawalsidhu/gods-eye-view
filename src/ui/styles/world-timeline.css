@@ -43,9 +43,9 @@ body.cockpit-mode #world-timeline {
   border: 1px solid var(--glass-border);
   border-radius: 10px;
   background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  box-shadow: var(--glass-elevation);
   transform: translateX(-50%);
 }
 

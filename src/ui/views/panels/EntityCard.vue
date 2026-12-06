@@ -292,8 +292,19 @@ const orbitTiles = computed(() => {
   if (!Number.isFinite(orbit?.inclinationDeg)) return [];
   return [{ field: 'inclination', label: t('Inclination'), number: `${formatNumber(orbit.inclinationDeg, { maximumFractionDigits: 1 })}°`, unit: '' }];
 });
-// The records keep only a positive sensor width (widestSwathKm).
-const swathKm = computed(() => satellite.value?.sensor?.swathKm ?? null);
+// Only report a swath width when the sensor actually has a drawable ground
+// swath at this altitude (geostationary imagers fall back to Context radius).
+const swathKm = computed(() => {
+  const sensor = satellite.value?.sensor;
+  if (!sensor?.swathKm) return null;
+  if (sensor.imaging) {
+    const altM = Number.isFinite(card.value?.altitudeM)
+      ? card.value.altitudeM
+      : Number(sensor.imaging.altitudeKm) * 1000;
+    if (!store.hasDrawableSwath(sensor.imaging, altM)) return null;
+  }
+  return sensor.swathKm;
+});
 const launchFacts = computed(() => satelliteCardFacts(satellite.value));
 
 // A street-level photo: its source and capture date on the

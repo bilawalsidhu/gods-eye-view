@@ -238,7 +238,7 @@ export const SHARE_VIEW_STYLE_PARAMS = Object.freeze({
   ]),
   noir: freezeAll([
     { key: 'contrastAmt', token: 'c', min: 0, max: 2 },
-    { key: 'grainAmt', token: 'g', min: 0, max: 1 },
+    { key: 'grainAmt', token: 'g', min: 0, max: 2 },
     { key: 'vignetteAmt', token: 'v', min: 0, max: 1 },
   ]),
 });
@@ -612,12 +612,39 @@ function normalizeStyleParams(style, values) {
 }
 
 /**
+ * The style parameters a format v1 link leaves out, frozen: the values the
+ * styles applied when the format shipped. The shaders' canonical values
+ * have moved since (the Gen-3 NVG, the modern CRT and the filmic Noir), and
+ * a link that omits a parameter still means the value it was written
+ * against; a link written today carries its difference from these.
+ */
+const FORMAT_V1_STYLE_PARAMS = Object.freeze({
+  retro: Object.freeze({ pixelation: 3.5, distortion: 0, instability: 0.42 }),
+  surveillance: Object.freeze({
+    gain: 0.24,
+    bloom: 0.16,
+    scanlineStr: 0.65,
+    pixelation: 1.5,
+  }),
+  thermal: Object.freeze({
+    sensitivity: 0.78,
+    bloom: 0.18,
+    mode: 0.33,
+    pixelation: 1.25,
+    palette: 0,
+  }),
+  anime: Object.freeze({ saturation: 1, edgeThick: 0.5 }),
+  noir: Object.freeze({ contrastAmt: 1.2, grainAmt: 0.5, vignetteAmt: 0.5 }),
+});
+
+/**
  * What each style leaves the shareable settings at when it is selected in a
  * fresh session: the app's first-load baseline (GLOBAL_POST_DEFAULTS), with
  * the style's own preset (STYLE_PRESET_DEFAULTS) on top, and its shader
- * parameters at their defaults (the preset's, else the shader's). Read from
- * the tables the app applies, so a fresh view in any style encodes as its
- * camera and style alone.
+ * parameters at format v1's frozen values (FORMAT_V1_STYLE_PARAMS, else the
+ * shader's default for a parameter added later). Read from the tables the app
+ * applies, so a fresh view in any style encodes as its camera and style alone
+ * (and its parameters' difference from v1's).
  *
  * These are format v1's frozen meanings. If the app's tables move, the test
  * that pins this table fails: freeze the old values here then, rather than
@@ -636,7 +663,7 @@ export const SHARE_VIEW_STYLE_DEFAULTS = Object.freeze(
       const params = {};
       for (const spec of SHARE_VIEW_STYLE_PARAMS[style] ?? []) {
         const value =
-          preset.styleParams?.[style]?.[spec.key] ??
+          FORMAT_V1_STYLE_PARAMS[style]?.[spec.key] ??
           STYLES[style]?.uniforms?.[spec.key]?.default;
         if (finite(value)) params[spec.key] = value;
       }

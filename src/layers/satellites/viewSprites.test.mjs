@@ -265,6 +265,36 @@ test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and statio
   assert.ok(farDebris >= MIN_SPRITE_PX);
 });
 
+test('tracked catalog subjects are readable across orbits, dense ambient subjects keep their sizes', () => {
+  for (const subject of [
+    'imaging',
+    'telecom',
+    'probes',
+    'starlink',
+    'debrisRB',
+    'debrisFrag',
+  ]) {
+    for (const distanceM of [726_000, 20_200_000, 35_786_000]) {
+      const px = satelliteSpriteSizePx({ subject, distanceM, tracked: true });
+      assert.ok(
+        px >= 60 && px <= 64,
+        `${subject} at ${distanceM} m: ${px} CSS px`,
+      );
+    }
+  }
+  for (const subject of ['imaging', 'telecom', 'probes']) {
+    assert.ok(satelliteSpriteSizePx({ subject, distanceM: 300_000 }) >= 48);
+  }
+  assert.equal(
+    satelliteSpriteSizePx({ subject: 'starlink', distanceM: 300_000 }),
+    20,
+  );
+  assert.equal(
+    satelliteSpriteSizePx({ subject: 'debrisFrag', distanceM: 300_000 }),
+    17.5,
+  );
+});
+
 test('ISS stays warm cream across its entire sprite band, classes mix toward white for readability, IR boost is pure white', () => {
   const issFar = satelliteSpriteColor({
     noradId: ISS_NORAD,
@@ -1131,6 +1161,7 @@ test('icon set uses owner-paced motionClock, rejects occluded and seek-distant s
     kind: 'live',
     frames: 'owner',
   });
+  assert.ok(h.getIconSpec().positionBoundsPaddingPx >= 256);
 
   // 2. Earth-occluded candidate with valid in-viewport screen coords must not displace a visible sprite.
   const occPos = { x: 6_800_000 + 200_000, y: 0, z: 0 };
@@ -1356,7 +1387,7 @@ test('non-station tracked sprites advertise ring-clearing _cardClearPx and nativ
   const spritePx = h.vs._spritePx(36508);
   assert.equal(
     h.vs._cardClearPx(36508),
-    spritePx + 10,
+    spritePx + 26,
     'non-station card clearance clears outer edge of hollow white ring',
   );
 

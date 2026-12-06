@@ -71,6 +71,8 @@ import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { toLonLatH } from '../geo/ellipsoid.js';
 import { greatCircleKm } from '../geoDistance.js';
+import { indexImagingSensors } from '../layers/satellites/sensors.js';
+import imagingSensorsPack from '../data/local_data/imaging_sensors/imaging_sensors.json' with { type: 'json' };
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useRadioStore } from './stores/radio.js';
 import { createRadioLayer } from '../layers/radio/index.js';
@@ -222,6 +224,7 @@ function fixture(
     useInspector = Boolean(fetchImpl || brief),
     draw,
     weatherClock,
+    frame,
     startOpen = true,
     finderControls = true,
     pinia = createPinia(),
@@ -305,6 +308,7 @@ function fixture(
     let pose = {};
     const unbind = bindRenderer(viewer, {
       draw,
+      frame,
       camera: {
         pose: () => pose,
         viewRectangle: () => WHOLE_GLOBE,
@@ -16204,7 +16208,7 @@ test('a collapsed Context ring follows a landing aircraft down to the ground', a
   assert.equal(ring().mode, 'draped');
 });
 
-test('an airborne radius ring draws nothing behind the surface', async (t) => {
+test('an airborne radius ring stays at its level, drawn over the surface and kept dashed', async (t) => {
   const draw = fakeDrawPort();
   const plane = { ...flight('hgt02', 30, 10), altitudeM: 9000 };
   const { cards } = fixture(t, [flightsOn([plane])], {
@@ -16219,11 +16223,64 @@ test('an airborne radius ring draws nothing behind the surface', async (t) => {
   );
   await nextTick();
   const ring = draw.set('context-radius-ring').items.get('radius');
-  assert.equal(ring.mode, 'geodesic');
-  assert.equal(ring.depthFail, undefined);
+  // Over the surface: never cut by mountains or 3D tiles, and hidden past
+  // the horizon by the renderer, so nothing shows through the far side.
+  assert.equal(ring.mode, 'draped');
+  assert.equal(ring.clampTo, 'overlay');
+  assert.equal(ring.preserveDashOnDepthFail, true);
+  assert.equal(ring.style.kind, 'dash');
+  assert.equal(ring.widthPx, 1.75);
+  assert.equal(ring.depthFail, undefined, 'the renderer styles what is hidden');
+  const vertex = toLonLatH(ring.positions[0]);
+  assert.ok(Math.abs(vertex.height - 9000) < 1, 'at the aircraft level');
+  assert.equal(draw.set('context-sensor-volume'), undefined, 'no volume');
 });
 
-test('a collapsed Context ring follows a moving satellite', async (t) => {
+test('a ground or vessel ring is drawn over the surface and kept dashed', async (t) => {
+  const draw = fakeDrawPort();
+  const records = [
+    { id: 'v2', mmsi: '244000002', name: 'SHIP', lat: 10, lon: 20 },
+  ];
+  const { cards } = fixture(
+    t,
+    [{ id: 'ais-live-vessels', name: 'Vessels', enabled: true, records }],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'ais-live-vessels', id: 'v2' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'draped');
+  assert.equal(ring.clampTo, 'overlay');
+  assert.equal(ring.preserveDashOnDepthFail, true);
+  assert.ok(Math.abs(toLonLatH(ring.positions[0]).height) < 1, 'on the ground');
+});
+
+/** A satellites layer tracking one satellite, `live` read as it moves. */
+function trackedSatellite(live, extra = {}) {
+  return {
+    id: 'satellites',
+    name: 'Satellites',
+    enabled: true,
+    records: [
+      {
+        id: String(live().noradId),
+        noradId: live().noradId,
+        name: live().name,
+        lat: live().latitude,
+        lon: live().longitude,
+        altitudeM: live().altitudeM,
+      },
+    ],
+    module: { getTrackedInfo: () => live(), ...extra },
+  };
+}
+
+test('a tracked satellite draws one sensor volume, not a ring, and it follows the satellite', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const draw = fakeDrawPort();
   let live = {
@@ -16233,28 +16290,10 @@ test('a collapsed Context ring follows a moving satellite', async (t) => {
     longitude: 20,
     altitudeM: 500_000,
   };
-  const { cards, close } = fixture(
-    t,
-    [
-      {
-        id: 'satellites',
-        name: 'Satellites',
-        enabled: true,
-        records: [
-          {
-            id: '49260',
-            noradId: 49260,
-            name: 'SAT',
-            lat: 10,
-            lon: 20,
-            altitudeM: 500_000,
-          },
-        ],
-        module: { getTrackedInfo: () => live },
-      },
-    ],
-    { useInspector: true, draw },
-  );
+  const { cards, close } = fixture(t, [trackedSatellite(() => live)], {
+    useInspector: true,
+    draw,
+  });
   contextRadiusVisible.value = true;
   setContextRadiusKm(100);
   cards.select(
@@ -16262,17 +16301,224 @@ test('a collapsed Context ring follows a moving satellite', async (t) => {
     { fly: false, follow: false },
   );
   await nextTick();
-  const ring = () => draw.set('context-radius-ring').items.get('radius');
+  const lines = () => draw.set('context-radius-ring');
+  const walls = () => draw.set('context-sensor-volume');
+  assert.equal(lines().items.get('radius'), undefined, 'no flat ring');
+  const footprint = () => lines().items.get('footprint');
+  assert.equal(footprint().mode, 'draped');
+  assert.equal(footprint().clampTo, 'overlay');
+  assert.equal(footprint().preserveDashOnDepthFail, true);
+  assert.equal(footprint().widthPx, 1.5);
+  assert.equal(footprint().style.kind, 'dash');
+  assert.equal(footprint().style.length, 10);
+  const radiusAt = (centre) =>
+    greatCircleKm(centre, toLonLatH(footprint().positions[24]));
+  assert.ok(Math.abs(radiusAt({ lat: 10, lon: 20 }) - 100) < 1, 'nadir cone');
+  // Four gossamer rays from the satellite down to the footprint.
+  const rays = [...lines().items.values()].filter((item) =>
+    item.id.startsWith('ray-'),
+  );
+  assert.equal(rays.length, 4);
+  for (const ray of rays) {
+    assert.equal(ray.mode, '3d');
+    assert.equal(ray.widthPx, 1);
+    assert.deepEqual(ray.style, {
+      kind: 'solid',
+      color: [1, 176 / 255, 32 / 255, 0.55],
+    });
+    assert.equal(ray.positions.length, 2);
+    const [top, foot] = ray.positions.map((p) => toLonLatH(p));
+    assert.ok(Math.abs(top.height - 500_000) < 1, 'from the satellite');
+    assert.ok(Math.abs(foot.height) < 1, 'to the ground');
+  }
+  // Its airy walls: one flat translucent mesh.
+  const mesh = walls().items.get('walls');
+  assert.equal(walls().spec.pickable, false);
+  assert.equal(mesh.flat, true);
+  assert.ok(mesh.color[3] >= 0.07 && mesh.color[3] <= 0.1);
+  assert.equal(mesh.indices.length, 96 * 3, 'a fan round the footprint');
+
+  // The Radius slider sizes the cone.
+  setContextRadiusKm(250);
+  await nextTick();
+  assert.ok(Math.abs(radiusAt({ lat: 10, lon: 20 }) - 250) < 1);
+  assert.notEqual(walls().items.get('walls'), mesh, 'the walls rebuilt');
+
   close();
   await nextTick();
   live = { ...live, longitude: 25 };
   t.mock.timers.tick(4000);
   await nextTick();
-  const vertex = toLonLatH(ring().positions[24]);
   assert.ok(
-    Math.abs(greatCircleKm({ lat: 10, lon: 25 }, vertex) - 100) < 1,
-    'ring centred on the new position',
+    Math.abs(radiusAt({ lat: 10, lon: 25 }) - 250) < 1,
+    'footprint centred on the new position',
   );
+  assert.equal(lines().items.get('radius'), undefined, 'still no ring');
+
+  cards.clear();
+  await nextTick();
+  assert.equal(lines(), undefined, 'deselected: the lines go');
+  assert.equal(walls(), undefined, 'and the walls');
+});
+
+test('each moving frame updates the frustum apex exactly, and a held frame costs no draw writes', async (t) => {
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const live = {
+    noradId: 25544,
+    name: 'ISS',
+    latitude: 0,
+    longitude: 0,
+    altitudeM: 410000,
+  };
+  const position = { x: 6788137, y: 0, z: 0 };
+  const layer = trackedSatellite(() => live, {
+    getCockpitPosition(out, { drawnFor, ground }) {
+      assert.equal(Number(drawnFor), live.noradId);
+      Object.assign(ground, {
+        lat: 0,
+        lon: 0,
+        altitudeM: live.altitudeM,
+        headingDeg: 90,
+      });
+      return Object.assign(out, position);
+    },
+  });
+  const { cards } = fixture(t, [layer], { useInspector: true, draw, frame });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'satellites', id: '25544' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  const walls = draw.set('context-sensor-volume');
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+  for (let i = 1; i <= 6; i++) {
+    position.y += 0.125;
+    tick();
+    for (let ray = 0; ray < 4; ray++)
+      assert.deepEqual(lines.items.get('ray-' + ray).positions[0], position);
+    assert.equal(walls.items.get('walls').positions[0], position.y);
+  }
+  const writes = [lines.writes, walls.writes];
+  tick();
+  assert.deepEqual([lines.writes, walls.writes], writes);
+  cards.clear();
+  await nextTick();
+  assert.equal(draw.set('context-radius-ring'), undefined);
+});
+
+test("a tracked satellite's known sensor stands its volume on its swath, square to its track", async (t) => {
+  const draw = fakeDrawPort();
+  const { patterns } = indexImagingSensors(imagingSensorsPack);
+  const sensor = patterns.find(({ pattern }) =>
+    pattern.test('RESURS-P 4'),
+  )?.sensor;
+  assert.ok(sensor, 'the pack knows RESURS-P 4');
+  const live = {
+    noradId: 59371,
+    name: 'RESURS-P 4',
+    latitude: 10,
+    longitude: 20,
+    altitudeM: 475_000,
+    groundTrackDeg: 90,
+  };
+  const { cards, pinia } = fixture(
+    t,
+    [
+      trackedSatellite(() => live, {
+        describeSatellite: () => ({
+          sensor: { label: sensor.sensor, swathKm: 38, imaging: sensor },
+        }),
+      }),
+    ],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(400);
+  cards.select(
+    { layerId: 'satellites', id: '59371' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = () => draw.set('context-radius-ring');
+  const footprint = lines().items.get('footprint');
+  const ground = footprint.positions.map((p) => toLonLatH(p));
+  const centre = { lat: 10, lon: 20 };
+  const across = Math.max(...ground.map((p) => greatCircleKm(centre, p)));
+  // A 38 km scene: corners √2 × 19 km from the centre, never the 400 km radius.
+  assert.ok(Math.abs(across - Math.hypot(19, 19)) < 0.5, `corner at ${across}`);
+  // Heading east: the swath runs north-south across the track.
+  const lats = ground.map((p) => p.lat);
+  const span = (Math.max(...lats) - Math.min(...lats)) * 111.2;
+  assert.ok(Math.abs(span - 38) < 0.5, `swath ${span} km`);
+
+  // The Cockpit's orbital view draws its own swath: the volume goes.
+  const cockpit = useCockpitStore(pinia);
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  assert.equal(lines(), undefined);
+  assert.equal(draw.set('context-sensor-volume'), undefined);
+  cockpit.publishPresence({ active: false });
+});
+
+test('a satellite with no ground-track bearing turns its swath to the way it moved', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const draw = fakeDrawPort();
+  const { patterns } = indexImagingSensors(imagingSensorsPack);
+  const sensor = patterns.find(({ pattern }) =>
+    pattern.test('RESURS-P 4'),
+  )?.sensor;
+  let live = {
+    noradId: 59371,
+    name: 'RESURS-P 4',
+    latitude: 10,
+    longitude: 20,
+    altitudeM: 475_000,
+  };
+  const { cards } = fixture(
+    t,
+    [
+      trackedSatellite(() => live, {
+        describeSatellite: () => ({
+          sensor: { label: sensor.sensor, swathKm: 38, imaging: sensor },
+        }),
+      }),
+    ],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(200);
+  cards.select(
+    { layerId: 'satellites', id: '59371' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const farthest = (lat, lon) =>
+    Math.max(
+      ...draw
+        .set('context-radius-ring')
+        .items.get('footprint')
+        .positions.map((p) => greatCircleKm({ lat, lon }, toLonLatH(p))),
+    );
+  // No bearing yet: a nadir cone, as wide as its swath (Context's radius
+  // for a satellite with one).
+  assert.ok(Math.abs(farthest(10, 20) - 19) < 0.5);
+  // Moved north: the swath, square to that way.
+  live = { ...live, latitude: 10.5 };
+  t.mock.timers.tick(4000);
+  await nextTick();
+  assert.ok(Math.abs(farthest(10.5, 20) - Math.hypot(19, 19)) < 0.5);
 });
 
 test('a collapsed Context ring follows a moving vessel', async (t) => {

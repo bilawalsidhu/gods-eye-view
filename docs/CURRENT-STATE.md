@@ -923,12 +923,53 @@ included. In Cockpit,
 the groups that Cockpit's Display popover takes leave the panel and
 keep their own styling there.
 
-Visual presets are ordered Normal, CRT, NVG, FLIR, Anime, Noir. Configurable
+Visual presets are ordered Normal, FLIR, NVG, CRT, Noir, Anime: one order
+(`STYLE_ORDER` in `src/ui/visualPresets.js`) that the preset buttons, the 1–6
+keys and Cockpit's vision cycle all read. The ids stay `normal`, `thermal`,
+`surveillance`, `retro`, `noir` and `anime`, as share links, voice and
+telemetry carry them. Every way into a style (a preset, a key, Cockpit's
+vision cycle, a share link's style) puts its canonical parameters on it, the
+shader's own defaults (`canonicalStyleParams`), keeping any value the user set
+by hand this session; Reset to default drops those. Configurable
 preset selection—including same-style reselection—opens the shared Parameters
 surface directly below Detection and scrolls it into view; share-link
 restoration does not force that disclosure. Presets stay in the map Display
 (Cockpit does not portal the preset grid). Unavailable map sources remain
 tabbable with their reason exposed.
+
+### Sensor optics
+
+The sensor styles share the lens coefficients in `src/styles/sensorWarp.js`.
+NVG has a fixed barrel lens, CRT scales its curve with Distortion, and FLIR
+uses straight optics. The shaders use these coefficients to sample the scene.
+The click pick (`src/input/sensorPick.js`) uses them to find the corresponding
+scene pixel. The overlay host (`src/overlays/worldOverlay.js`) and detection
+(`src/data/detection.js`) invert the lens with Newton-Raphson to place brackets,
+callouts, leaders and labels on the picture.
+
+NVG and FLIR fade between 1.0 and 1.45 screen half-heights. Clicks reach the
+visible scene throughout that band. Overlay anchors are admitted inside 1.17
+half-heights, and both canvases clip at 1.31. That clip also bounds callout
+plates and their hit areas. The celestial keyhole has its own radius of 1.05.
+Its outside floors (`apertureFloorsSuspended`, `outsideKeyholeBoxCap` in
+`src/data/detectionPolicy.js`) are off while a tube draws.
+
+NVG is a Gen-3 P43 intensifier tube (GaAs-weighted luminance, an exponential
+shoulder, two-pass halation, per-pixel scintillation and micro-channel plate).
+CRT uses an RGB aperture grille, dark scanline troughs and highlight halation
+on softly curved glass (Distortion 0.12). The grille repeats every six CSS
+pixels horizontally and four vertically at 1× and 2× render density.
+Pixelation sets the signal sampling pitch and defaults to 1.8 CSS pixels.
+Instability (0.30) adds phosphor grain and a narrow tracking band that delays
+the picture and its red and blue channels once every 14 seconds. Noir combines
+a filmic S-curve and round vignette with fine and clumped silver grain in the
+shadows and midtones. Grain defaults to 0.42 and reaches 2.0 in steps of 0.01.
+
+NVG and FLIR bloom in two passes (a rows pass, then the columns in the
+style's own shader). FLIR's slow rising haze shifts cooler temperatures after
+contouring, with the same field feeding White-Hot, Black-Hot and Ironbow.
+Temperatures of 0.88 and above receive no haze. CRT requests idle frames at
+30 Hz. NVG, FLIR and Noir use 15 Hz, and Normal leaves an idle scene at rest.
 
 `#active-style-name` has exactly one writer: the style-name mapping in
 `setStyle`. Location, search, and scene paths report where the camera is through
@@ -1512,39 +1553,41 @@ them again with reduced motion off. On a phone the switch is hidden and the
 top image stays on its first view. Off-screen or hidden previews suspend
 automatic switching and motion (`EntityPreview.vue`). On other model cards,
 Play/Pause also controls model motion. A new pick
-scrolls the panel back to the top. A satellite's ground view shows a map with
-a ground point, the swath outline when available, a place or sea name, and
-expandable attribution. The view is taken again
-after enough movement to change the footprint, with a minimum interval between
-captures (`SatelliteGroundView.vue`). A
-vessel shows its Wikimedia Commons photo, a satellite the ground beneath it
-from Esri World Imagery with World Boundaries and Places labels over it
-(`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
-none, as `cardImagery`; with none, the view shows only its label (place name and coordinates),
-with no map, point, swath or credit). The ground view stands back so the swath,
-drawn to scale as a faint 1 px circle, takes about 45% of the image's width
-(`groundFrame` in `src/ui/satelliteSwath.js` picks the tile zoom from the
-swath and the view's width, and scales tiles and circle together); a swath
-too wide to frame even at the widest zoom takes more. Its credit (Esri's names
-every source in full; other imagery shows the credit its map sources give)
-sits on a dark strip at its foot, and its top image has a height of its own.
-Like the other previews it starts paused: its rings and readouts move
-only after Play, and never with reduced motion on. Inclination appears in a figure tile when known.
+scrolls the panel back to the top. A satellite's ground view plots its current position and
+known swath on an equirectangular world map using the bundled Natural Earth
+land polygons. Its ground track covers half an orbit behind the satellite in
+dashed amber and one and a quarter orbits ahead in gold with direction arrows.
+Both tracks break at the date line and at gaps in propagation. The map samples
+the layer clock once a second while visible and refreshes immediately on a
+time seek or satellite change. The place, coordinates and Natural Earth credit
+sit outside the plot. A vessel shows its Wikimedia Commons photo.
+Inclination appears in a figure tile when known.
 More details lists the orbit class under Orbit. The globe, model and cockpit view are drawn by the renderer through its `cardPreviews`
 application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
 of its own that frees its graphics context as it closes; the model comes from
 the fleet set loaded at startup, so opening a card fetches no model.
 
 The selected item's Nearby control draws a dashed amber ring at the same
-radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). A
-satellite uses its swath radius when known. The ring lies on the ground except
-for airborne aircraft below 30 km, whose rings are drawn at flight level.
-Every 4 s the ring reads a moving item's tracked position or latest record,
-including while Context is collapsed. Show range on map (a circle icon) is
+radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). The
+ring lies on the ground except for airborne aircraft below 30 km, whose rings
+are drawn at flight level. The 1.75 px ring is drawn over the surface (a draped line clamped
+as an `overlay`, kept dashed where the surface hides it with
+`preserveDashOnDepthFail`), so mountains and 3D tiles never cut it and the
+renderer hides it past the horizon. A satellite (30 km up or more) gets no
+ring: one sensor volume instead (`src/satelliteSensorVolume.js`), from the
+satellite down to a thin dashed footprint, with four solid amber corner rays and
+translucent walls. Where its imaging sensor is known and has a Swath at its
+altitude (`swathBands` in `src/cockpitSwath.js`), the footprint is that Swath
+as one scene square to its ground track (off to the look side for a radar);
+otherwise it is a nadir cone of the Context radius, so the Radius slider sizes
+it. Every 4 s the ring reads a moving item's tracked position or latest record,
+including while Context is collapsed; a satellite's volume uses the same drawn position and ground-track bearing
+as its dot on every rendered frame. A held position needs no geometry update. Show range on map (a circle icon) is
 on by default and remembers its state. Only a change in centre, height or
 radius redraws the ring. Collapsing Context keeps the ring with the selection.
 Clean View and recording hide it, also while Context is collapsed. Entering the
-Cockpit, clearing the selection or turning the toggle off removes it.
+Cockpit (the orbital view draws its own swath), clearing the selection or
+turning the toggle off removes it, a satellite's volume with it.
 
 ### Worldwide count tiles
 
@@ -2644,7 +2687,12 @@ The satellites layer draws through the renderer's draw port and does not
 reach Cesium: the dots are one point set moved in a single write a frame, the
 tracked satellite's dot a set of its own drawn where the follow camera framed
 it, and the orbit rings a line set hidden by the Earth behind it (no part drawn
-through the globe) and turned with the Earth each second. A caller handing it a Cesium viewer, with no
+through the globe) and turned with the Earth each second. Twelve direction
+chevrons ride each ring at uniform steps of orbital time, anchored to the
+epoch so a rebake or scrub never moves them along it
+(`src/layers/satellites/orbitChevrons.js`): short 3D V marks in the ring's
+style, turned, dimmed and hidden with it, the one beside the satellite
+hidden. A caller handing it a Cesium viewer, with no
 renderer bound, loads the `./render/cesium/unbound` export once first.
 
 The ISS (NORAD 25544, by number, not name) is drawn as NASA's 3D model within
@@ -3698,7 +3746,7 @@ announcement waits, unread, until Cockpit closes.
 ### Vision styles
 
 The top-center Cockpit vision cycle is the fixed, duplicate-free sequence
-Normal, CRT, NVG, FLIR, Anime, and Noir. Entry selects the map preset
+Normal, FLIR, NVG, CRT, Noir, and Anime (the map presets' order). Entry selects the map preset
 already in use, so a FLIR map opens on the existing FLIR item while
 Normal remains available exactly once. NONE is not offered. Cockpit choices
 temporarily override the map preset, while Exit Cockpit and Reset both restore
@@ -4251,15 +4299,49 @@ names it and the country in the reader's language through `Intl.DisplayNames`,
 "Sichuan, China", and from 8× the most prominent populated place within half
 the view's smaller side, so it is in the picture, "Sichuan, China · near
 Chengdu", from a bundled pack of Natural Earth populated places loaded on
-first use (each pack loads on the first lookup that needs it, and the
-top-centre loading status lists "Place names" until it arrives); else the
+first use (each pack loads on the first lookup that needs it; the
+top-centre loading status, which lists "Place names" until it arrives, waits
+while the Cockpit is open, see below); else the
 smallest named sea, gulf, strait, channel, sound or bay;
 else the ocean; nothing in a coastline gap), at most every 2 s and only after
 20 km of ground travel, or at once when a zoom step changes how much ground
 the view shows. A division or populated-places pack that fails to load drops
 only that part (the country still shows); a lookup that fails outright hides
 the band rather than leave the last place up, and the next HUD beat looks
-again. The readout card puts
+again. Over water the band also names the first land along the ground track,
+"LAND AHEAD Socotra, Yemen · 622 KM · T−1:28" (the country in the reader's
+language, an island Natural Earth names first, the distance, and the
+countdown at the ground speed), looked for once a second, or at once after
+a jump of the clock, up to 2,000 km ahead (`landfallAhead` in
+`src/ui/cockpitOrbitalGeo.js`).
+
+A map overlay frames the picture (`src/ui/cockpitOrbitalGeoOverlay.js`,
+painting what `src/ui/cockpitOrbitalGeo.js` works out): hairline country
+outlines and coastlines on a canvas under the reticle, from the same bundled
+countries pack, and upright callouts for the countries, seas, islands and
+cities in view (cities by Natural Earth rank for the ground scale, countries
+and seas only once large enough on screen, at most 12, kept apart and off the
+nadir cross), with a diamond on the coast the land ahead reaches. It paints
+after each rendered frame from the renderer's own projection (`postRender`,
+`query.projectMany`): outlines are split into short paths with a bounding cap
+each, culled to the view and the horizon, drawn from a coarser copy as the
+ground scale grows and traced at screen resolution (about 0.1 ms a frame
+for a low orbit's nadir view and 0.6 ms for the whole disc from
+geostationary orbit, measured with a JavaScript projection); the antimeridian needs nothing beyond dropping Natural Earth's seam
+edges. The packs are built into the overlay once a session on first entry,
+with no network beyond the bundled files. A station view shows none of it,
+and the exit removes the frame listener, the canvas's lines and every
+callout.
+
+The Intel HUD's top corners (`body.cockpit-orbit`, `src/ui/styles/cockpit.css`)
+read at full size and 0.94 opacity in orbit, the region line at 11–12px,
+rather than the aircraft visor's dimmed 0.78 scale, which the aircraft
+cockpit and the bridge keep. In every Cockpit the top-centre loading status
+holds back its routine states (loading, LOAD COMPLETE, an acquiring share)
+until the Cockpit closes; a failure, a retry, a missing key and a last-known
+notice still show, over the Cockpit HUD and, in orbit, below CURRENTLY OVER.
+
+The readout card puts
 the owner country's flag (drawn from one 15 KB sheet of every owner
 country's flag, built from `flag-icons` by `scripts/build-owner-flags.mjs`
 and loaded at startup, so a ride never waits for a flag; if the sheet will
@@ -8869,8 +8951,8 @@ and unreachable upstream (502/504) separately from road geometry.
   first, activates the Contacts sub-view, and returns the settled 250 km window.
   Its `aircraft` count is the exact civilian-plus-military total when both feeds
   can answer, or `unknown` when either component is unavailable.
-- Cockpit's top vision switch cycles all six map looks: Normal, CRT, NVG,
-  FLIR, Anime, and Noir. Entry selects the matching map style without adding
+- Cockpit's top vision switch cycles all six map looks: Normal, FLIR, NVG,
+  CRT, Noir, and Anime. Entry selects the matching map style without adding
   a duplicate carousel item. There is no empty `NONE` entry.
 
 ### Live AIS Vessels
@@ -10056,7 +10138,8 @@ apply to `public/` assets or built-preview serving.
 - Z ladder: panels around 100, voice pill 150, toast 200, clean-view exit 300.
 - Panel POSITION keys are versioned `v8` (`godsEyeView.v8.panelPos.<id>`); collapsed-state keys are `v6`. Position keys of earlier versions are ignored, so stale DISPLAY placements that could overlap the Context rail are not restored.
 - Map Source lives in the Visual panel. The left accordion contains no MAP STACK panel, and the share registry has no `k` panel token, so a `ui=k...` state takes the ordinary unknown-token skip.
-- The voice and chat panels share the left panels' glass surface (`--glass-bg`, `--glass-border`, blur(24px) saturate(1.4); `src/ui/styles/ai-chat.css`). The docked voice control draws its own blur on a layer behind it, so the panels inside it still blur the map.
+- The voice and chat panels share the left panels' glass surface (`--glass-bg`, `--glass-border`, blur(24px) saturate(1.4); `src/ui/styles/ai-chat.css`). The docked voice control draws its own blur (`--glass-backdrop`) on a layer behind it, so the panels inside it still blur the map.
+- The HUD has one dark glass, defined once in `src/ui/styles/foundation.css`: `--glass-bg` (and the denser `--glass-bg-strong` for small type), `--glass-well` for fields and round buttons set into it, `--glass-border`, `--glass-border-focus`, `--glass-divider`, `--glass-backdrop` (blur 22px, saturate 1.6) and `--glass-elevation` (a lit top rim and a soft shadow). The panels, the World Timeline, the voice control and the Omnibar dock and its results (`src/ui/styles/omnibar-dock.css`) draw it. The dock's two dividers are background layers, so its `::before` stays the blur layer.
 - The desktop right rail (`#right-context-rail`) holds Context (`#global-context-panel`) and the Bhote Koshi panel while its event is active. The open panel scrolls within the available space between the HUD controls. Cameras, Weather, News, Recent Imagery, Radio, Street Level and Space Missions use Context.
 - Visual (`#pp-toggles`) is in the left panel stack alongside Data Layers, Utilities and Authoring. On a phone, open Visual from More. See Panel rails for the desktop layout.
 - At 720px and below both panel stacks (`#left-panel-stack`, `#right-context-rail`) go edge-to-edge and scroll vertically. Every hosted panel's decorative `.panel-glow` is pinned to its panel box there (`inset: 0` in `src/ui/styles/responsive.css`): on desktop the glow overhangs the panel by 18–20 px as harmless paint, but inside a scroll container an overhang is scrollable overflow on both axes and draws a horizontal scrollbar band plus a vertical scrollbar that scrolls nothing but glow whenever Context, Data Layers or Authoring is expanded. The glow's blur is ink overflow and never scrolls, so the pin does not change the look. Do not fix this by clipping the stacks: `overflow-x: clip` would not remove the vertical scrollbar. Context draws no glow at all (`display: none`), so it is not part of that pin. Pinned by `src/ui/panelRails.test.mjs` against every `(max-width: 720px)` block in the flattened stylesheet.

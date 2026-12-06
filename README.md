@@ -361,7 +361,7 @@ Choose a first-run mission, or try these in order. Your starting basemap depends
 
 5. **Track something in orbit.** Turn on **Satellites** and click the ISS to select it — the camera centres it and shows its orbit ring — then click it again, or press **Follow** on its card, to ride along at orbital distance.
 
-6. **Switch the optics.** Tap `1`–`6` — CRT, NVG, FLIR — and the whole live planet re-renders through a different sensor.
+6. **Switch the optics.** Tap `1`–`6` — FLIR, NVG, CRT — and the whole live planet re-renders through a different sensor.
 
 7. **Talk to it** _(needs an OpenAI key)_: _"Take me to LAX and select the nearest airborne aircraft."_
 8. **Come home.** Hit **Reset Globe** — or just say _"zoom out to a globe view."_
