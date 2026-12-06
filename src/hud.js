@@ -62,7 +62,7 @@ import { onLocaleChange, t } from './i18n/index.js';
 import { isEmbeddedInline } from './app/embed.js';
 import { subscribeMapStack } from './app/mapStackEvents.js';
 import { subscribeSelectedVessel } from './hudReadouts.js';
-import { cursorReadout } from './hudCursor.js';
+import { CURSOR_LINE_BLANK, cursorReadout } from './hudCursor.js';
 
 // The HUD stamps its readouts with the world time; its sun is the sky's.
 const hudTime = worldTimeFor('hud');
@@ -266,8 +266,6 @@ export class IntelHUD {
     this._whereCellKey = null;
     this._whereCity = null;
     this._whereSeq = 0;
-    // "lat, lon" of the ground point under the mouse (setCursor), or null.
-    this._cursorCopy = null;
 
     this._onCameraMoveStart = () => {
       this._moving = true;
@@ -412,7 +410,8 @@ export class IntelHUD {
       ...this._timeViewPatch(),
       mgrs: 'MGRS: ---',
       latlon: `--°--'--"N ---°--'--"W`,
-      cursor: '',
+      cursor: CURSOR_LINE_BLANK,
+      cursorOn: false,
       gsd: 'VIEW: ---',
       alt: 'ALT: --m   SUN: --° EL',
       vessel: { active: false, text: t('AIS: --') },
@@ -761,30 +760,17 @@ export class IntelHUD {
 
   /**
    * The ground point under the mouse, or null when the mouse is off the
-   * ground: the cursor line under the camera's own lines.
+   * ground: the cursor line over the camera's own lines. Without a point
+   * the line keeps its place, hidden.
    * @param {?{lat: number, lon: number}} point
    */
   setCursor(point) {
     if (this._destroyed) return;
-    const readout = point
-      ? cursorReadout(point, this._mgrsOf(point.lat, point.lon))
-      : null;
-    this._cursorCopy = readout?.copy ?? null;
-    this._present({ cursor: readout?.line ?? '' });
-  }
-
-  /** @returns {?string} "lat, lon" of the point the cursor line shows. */
-  cursorText() {
-    return this._visible ? this._cursorCopy : null;
-  }
-
-  /** The formatted MGRS square of a point, or null where MGRS has none. */
-  _mgrsOf(lat, lon) {
-    try {
-      return this._formatMGRS(toMGRS([lon, lat], 4));
-    } catch {
-      return null;
-    }
+    const line = cursorReadout(point)?.line;
+    this._present({
+      cursor: line ?? CURSOR_LINE_BLANK,
+      cursorOn: Boolean(line),
+    });
   }
 
   /**

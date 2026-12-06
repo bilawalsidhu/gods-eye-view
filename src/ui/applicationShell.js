@@ -485,11 +485,22 @@ export class StyleManager extends ShellFacade {
     // The view says whether it is on screen; off screen the HUD does no
     // readout work.
     hudStore.connect(this.hud);
-    // The ground point under the mouse: the HUD's cursor line, which P copies.
+    // The ground point under the mouse: the HUD's cursor line, read while
+    // the line is on screen (the phone layout hides its corner). P copies
+    // the point under the mouse either way.
+    const cursorLineShown = () =>
+      globalThis.document?.getElementById('hud-cursor')?.checkVisibility?.() ??
+      true;
     this._hudCursor = trackHudCursor?.(viewer, {
       onPoint: (point) => this.hud?.setCursor(point),
-      isActive: () => Boolean(this.hud?.visible) && hudStore.displayed,
+      isActive: () =>
+        Boolean(this.hud?.visible) && hudStore.displayed && cursorLineShown(),
     });
+    // A HUD shown again reads the point under a still mouse at once.
+    this._hudCursorUnwatch = watch(
+      () => `${Boolean(hudStore.hud?.active)}:${hudStore.displayed}`,
+      () => this._hudCursor?.refresh(),
+    );
     this._recording.hud = this.hud;
     this._cockpitCoordinator = new CockpitCoordinator({
       viewer,
@@ -1345,11 +1356,11 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
-   * Copy the point the HUD's cursor line shows, as "lat, lon" (the P key).
+   * Copy the ground point under the mouse, as "lat, lon" (the P key).
    * @returns {Promise<boolean>} Whether a point was copied.
    */
   async _copyCursorPoint() {
-    const text = this.hud?.cursorText?.();
+    const text = this._hudCursor?.copyText();
     if (!text) {
       this._showToast(t('Point at the ground to copy its coordinates'));
       return false;
@@ -2004,6 +2015,8 @@ export class StyleManager extends ShellFacade {
     this._feedback.destroy();
 
     this._displayBindings.destroy();
+    this._hudCursorUnwatch?.();
+    this._hudCursorUnwatch = null;
     this._hudCursor?.destroy();
     this._hudCursor = null;
     this._mapSourceControls?.destroy();

@@ -1,4 +1,4 @@
-// P copies the point the HUD's cursor line shows, as "lat, lon".
+// P copies the ground point under the mouse, as "lat, lon".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shellMethod } from '../testSupport/readShellSource.mjs';
@@ -15,7 +15,7 @@ function shellWith(text, writeText) {
   });
   return {
     shell: {
-      hud: { cursorText: () => text },
+      _hudCursor: { copyText: () => text },
       _showToast: (message) => toasts.push(message),
     },
     toasts,
@@ -28,7 +28,9 @@ function shellWith(text, writeText) {
 
 test('P copies the point under the mouse and says so', async () => {
   const written = [];
-  const f = shellWith('30.26213, -97.74801', async (text) => written.push(text));
+  const f = shellWith('30.26213, -97.74801', async (text) =>
+    written.push(text),
+  );
   try {
     assert.equal(await copyCursorPoint.call(f.shell), true);
     assert.deepEqual(written, ['30.26213, -97.74801']);
