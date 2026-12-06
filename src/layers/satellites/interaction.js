@@ -5,7 +5,12 @@ import {
   followOnSecondClick,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { WGS84 } from '../../geo/ellipsoid.js';
 import { isOnSlidingSelection } from '../../data/selectionSlide.js';
+
+// On a surface miss, give tiny dots above low Earth orbit the same reach as a touch pick.
+const DOT_PICK_WINDOW_PX = 14;
+const LEO_OUTER_RADIUS_M = WGS84.radii.x + 2_000_000;
 
 export function createInteraction({
   state: layerState,
@@ -75,7 +80,12 @@ export function createInteraction({
       const picked = event.topHit;
       // `hit`, as the aircraft layers read it: on a touch screen the dot
       // under the finger's reach, where the exact pick found only the map.
-      const hit = event.hit?.set ? event.hit : null;
+      const exact = event.hit;
+      const nearby =
+        !exact && !picked && layerState._catalog.size
+          ? event.windowHit(DOT_PICK_WINDOW_PX, DOT_PICK_WINDOW_PX).drawHit
+          : null;
+      const hit = exact ?? nearby;
 
       // A second click on the selected satellite (its tracked dot, or its
       // station's model) follows it, as the card's Follow does; a click on
@@ -91,39 +101,20 @@ export function createInteraction({
       };
       if (parts.rendering._hitIsTracked(hit)) return followSelected();
 
-      // A satellite dot or view-sheet sprite (item id is the NORAD catalog
-      // number). Clicking the tracked satellite's sprite follows on second
-      // click; clicking another selects and centres it once.
-      const spriteNorad = parts.viewSprites?._hitSpriteId?.(hit) ?? null;
-      if (spriteNorad !== null) {
-        if (spriteNorad === layerState._trackedNorad) return followSelected();
-        if (layerState._catalog.has(spriteNorad)) {
-          parts.tracking._cancelPendingTrackingRestore();
-          parts.tracking._trackSatellite(spriteNorad, {
-            origin: 'user',
-            follow: false,
-          });
-          return;
-        }
-      }
-      const noradId = parts.rendering._hitPointId(hit);
+      // The dot can still be in the pick buffer when its selected sprite or station takes over.
+      const noradId =
+        parts.viewSprites?._hitSpriteId?.(hit) ??
+        parts.rendering._hitPointId(hit) ??
+        modelHitNorad(parts, hit);
       if (noradId !== null && layerState._catalog.has(noradId)) {
-        parts.tracking._cancelPendingTrackingRestore();
-        parts.tracking._trackSatellite(noradId, {
-          origin: 'user',
-          follow: false,
-        });
-        return;
-      }
-      // A station's 3D model (stationModel.js) names its station: the
-      // tracked station's own model is the selected satellite; another
-      // station's model selects that one.
-      const modelNorad = modelHitNorad(parts, hit);
-      if (modelNorad !== null) {
-        if (modelNorad === layerState._trackedNorad) return followSelected();
-        if (layerState._catalog.has(modelNorad)) {
+        if (noradId === layerState._trackedNorad) return followSelected();
+        const pos = nearby && parts.rendering._pointPosition(noradId);
+        if (
+          !nearby ||
+          (pos && Math.hypot(pos.x, pos.y, pos.z) > LEO_OUTER_RADIUS_M)
+        ) {
           parts.tracking._cancelPendingTrackingRestore();
-          parts.tracking._trackSatellite(modelNorad, {
+          parts.tracking._trackSatellite(noradId, {
             origin: 'user',
             follow: false,
           });

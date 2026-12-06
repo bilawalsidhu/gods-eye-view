@@ -497,6 +497,7 @@ export function createGpuIcons({
         clockTime(frameState, new Cesium.JulianDate()),
       requestRender: () => requestRender(`icons:${spec.id}`),
       cull: () => spec.horizonCull === true,
+      positionBoundsPaddingPx: () => spec.positionBoundsPaddingPx,
       recede: () => spec.recede,
       translucent: () => spec.blend === 'translucent',
       blend: () => spec.blend,

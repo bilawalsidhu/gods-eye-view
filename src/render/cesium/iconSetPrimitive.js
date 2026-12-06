@@ -813,6 +813,7 @@ export function overDepthBias(drawOrder = 0) {
 /**
  * @param {{ set: object, renderTime: (frameState: object) => Cesium.JulianDate,
  *   requestRender?: () => void, cull?: () => boolean,
+ *   positionBoundsPaddingPx?: () => number|undefined,
  *   translucent?: () => boolean, drawOrder?: () => number,
  *   pickObject?: (id: string, set: object, primitive: object) => object }} options
  *   `renderTime` gives the instant to draw at (the layer's delayed clock), from
@@ -836,6 +837,7 @@ export class IconSetPrimitive {
     renderTime,
     requestRender,
     cull,
+    positionBoundsPaddingPx,
     recede,
     translucent,
     blend,
@@ -860,6 +862,9 @@ export class IconSetPrimitive {
     );
     this._blank = null;
     this._cull = cull ?? (() => true);
+    this._positionBoundsPaddingPx = positionBoundsPaddingPx;
+    this._positionBounds = new Cesium.BoundingSphere();
+    this._rowBounds = new Cesium.BoundingSphere();
     // The set's `recede`, and the parameters last made from it.
     this._recede = recede ?? (() => null);
     this._recedeFrom = undefined;
@@ -1013,10 +1018,38 @@ export class IconSetPrimitive {
         : this._translucent()
           ? [this._singleCommand]
           : this._commands;
+    const bounds = this._drawBounds(frameState);
     for (const command of commands) {
+      command.boundingVolume = bounds;
       command.instanceCount = set.count;
       frameState.commandList.push(command);
     }
+  }
+
+  /** The volume Cesium culls and uses to assign this set to its depth frustums. */
+  _drawBounds({ camera, context }) {
+    const padding = this._positionBoundsPaddingPx?.();
+    if (!Number.isFinite(padding)) return EARTH_BOUNDS;
+    const row = this._rowBounds;
+    for (let i = 0; i < this.set.count; i++) {
+      this.set.position(i, this._tau, row.center);
+      row.radius = 0;
+      const mpp = camera.getPixelSize(
+        row,
+        context.drawingBufferWidth,
+        context.drawingBufferHeight,
+      );
+      // Include quads grazing the frustum edge and leave depth rounding room for a single anchor.
+      row.radius = 1 + mpp * Math.max(0, padding);
+      if (i === 0) Cesium.BoundingSphere.clone(row, this._positionBounds);
+      else
+        Cesium.BoundingSphere.union(
+          this._positionBounds,
+          row,
+          this._positionBounds,
+        );
+    }
+    return this._positionBounds;
   }
 
   /**

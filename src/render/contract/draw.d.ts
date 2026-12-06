@@ -113,6 +113,10 @@ export interface SetSpec {
   id: string;
   /** Hide items beyond the ellipsoid's horizon, for sets drawn without depth test. */
   horizonCull?: boolean;
+  /** GPU icons outside the Earth-bound fleet: bound the current row positions in both
+   * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
+   * its anchor in CSS pixels. Omitted for surface sets. */
+  positionBoundsPaddingPx?: number;
   /** `cluster`: screen-space clustering (icons only; see `ClusterSpec`). */
   cluster?: ClusterSpec | null;
   /**
