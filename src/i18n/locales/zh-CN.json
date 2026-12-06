@@ -350,7 +350,6 @@
   "Bridge radar": "驾驶台雷达",
   "Bridge view": "驾驶台视角",
   "Brightest naked-eye objects — CelesTrak visual group": "最亮的肉眼可见天体：CelesTrak visual 组",
-  "Brightest satellites": "最亮的卫星",
   "Broadband constellation shell — shown only in DENSE mode": "宽带星座壳层——仅在“密集”模式下显示",
   "Broadcast alerts": "已广播的警报",
   "Broadcaster stream could not be started.": "无法启动广播流。",
@@ -483,7 +482,6 @@
   "Cargo": "货船",
   "Cargo or finds: {value}": "货物或出水文物：{value}",
   "Casualties": "伤亡",
-  "Catalog group": "目录分组",
   "Catalog truncated · a newer clear day may exist": "目录已截断 · 可能还有更近的少云日期",
   "Category": "类别",
   "Cause": "起因",
@@ -1300,7 +1298,6 @@
   "Gemini voice requires a same-origin app request": "Gemini 语音需要与本应用同源的请求",
   "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": "Gemini 语音会话有时长限制。会话到期后，请重新启动语音以开始新对话。",
   "General emergency": "一般紧急情况",
-  "Geostationary": "地球静止轨道",
   "Geostationary belt — comms and weather, fixed over the equator": "地球静止轨道带：通信和气象，固定在赤道上空",
   "GhostMaps catalog unavailable": "GhostMaps 目录不可用",
   "GhostMaps file could not be read": "无法读取 GhostMaps 文件",
@@ -2882,7 +2879,6 @@
   "Satellite clouds": "卫星云图",
   "Satellite element sets and catalogue (U.S. government data)": "卫星轨道根数与目录（美国政府数据）",
   "Satellite mosaic": "卫星镶嵌图",
-  "Satellite name or NORAD number (empty: the ISS)": "卫星名称或 NORAD 编号（留空：ISS）",
   "Satellite operators, owners and purposes": "卫星运营者、所有者与用途",
   "Satellite orbital view": "卫星轨道视图",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "卫星轨道根据 CelesTrak 当前的轨道根数推算。",
@@ -4810,5 +4806,10 @@
   "This workflow is not available here.": "此工作流在这里不可用。",
   "The data source sent an answer that could not be read.": "数据源返回了无法读取的响应。",
   "The data source is busy. Try again in a moment.": "数据源繁忙。请稍后再试。",
-  "The workflow stopped with an error.": "工作流因错误而停止。"
+  "The workflow stopped with an error.": "工作流因错误而停止。",
+  "Any category": "任意类别",
+  "Imaging": "成像",
+  "Probes": "探测器",
+  "Satellite name or NORAD number (empty: any in the category)": "卫星名称或 NORAD 编号（留空：该类别中任意一颗）",
+  "The first of the matching satellites to rise.": "匹配卫星中最先升起的一颗。"
 }

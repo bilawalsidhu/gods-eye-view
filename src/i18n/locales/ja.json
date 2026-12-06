@@ -350,7 +350,6 @@
   "Bridge radar": "ブリッジレーダー",
   "Bridge view": "ブリッジビュー",
   "Brightest naked-eye objects — CelesTrak visual group": "肉眼で見える特に明るい衛星（CelesTrak visualグループ）",
-  "Brightest satellites": "特に明るい衛星",
   "Broadband constellation shell — shown only in DENSE mode": "ブロードバンドコンステレーションのシェル：高密度モードでのみ表示",
   "Broadcast alerts": "発信中の警報",
   "Broadcaster stream could not be started.": "放送局のストリームを開始できませんでした。",
@@ -483,7 +482,6 @@
   "Cargo": "貨物船",
   "Cargo or finds: {value}": "積荷・遺物：{value}",
   "Casualties": "死傷者",
-  "Catalog group": "カタロググループ",
   "Catalog truncated · a newer clear day may exist": "カタログ省略あり · より新しい雲の少ない日がある可能性",
   "Category": "カテゴリ",
   "Cause": "原因",
@@ -1300,7 +1298,6 @@
   "Gemini voice requires a same-origin app request": "Gemini音声には同一オリジンのアプリからのリクエストが必要です",
   "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": "Gemini音声のセッションには時間制限があります。セッションが期限切れになったら、音声をもう一度開始して新しい会話を始めてください。",
   "General emergency": "緊急事態",
-  "Geostationary": "静止軌道",
   "Geostationary belt — comms and weather, fixed over the equator": "静止軌道帯：通信と気象、赤道上空に固定",
   "GhostMaps catalog unavailable": "GhostMapsカタログを利用できません",
   "GhostMaps file could not be read": "GhostMapsファイルを読み取れませんでした",
@@ -2882,7 +2879,6 @@
   "Satellite clouds": "衛星雲画像",
   "Satellite element sets and catalogue (U.S. government data)": "衛星の軌道要素とカタログ (米国政府データ)",
   "Satellite mosaic": "衛星モザイク",
-  "Satellite name or NORAD number (empty: the ISS)": "衛星名またはNORAD番号（空欄：ISS）",
   "Satellite operators, owners and purposes": "衛星の運用者、所有者、用途",
   "Satellite orbital view": "衛星軌道ビュー",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "衛星の軌道は CelesTrak の最新の軌道要素から計算します。",
@@ -4810,5 +4806,10 @@
   "This workflow is not available here.": "このワークフローはここでは利用できません。",
   "The data source sent an answer that could not be read.": "データソースから読み取れない応答が返されました。",
   "The data source is busy. Try again in a moment.": "データソースが混み合っています。しばらくしてからもう一度お試しください。",
-  "The workflow stopped with an error.": "ワークフローはエラーで停止しました。"
+  "The workflow stopped with an error.": "ワークフローはエラーで停止しました。",
+  "Any category": "すべてのカテゴリ",
+  "Imaging": "地球観測",
+  "Probes": "探査機",
+  "Satellite name or NORAD number (empty: any in the category)": "衛星名またはNORAD番号（空欄：カテゴリ内のいずれか）",
+  "The first of the matching satellites to rise.": "該当する衛星のうち最初に昇るもの。"
 }

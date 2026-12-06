@@ -191,15 +191,17 @@ test('an entity with no position fails the run with a message to show', async ()
   assert.match(done.error.message, /no position/);
 });
 
-test('the next pass over a drawn point: the satellite, rise, peak and set, and the observer marker', async () => {
+test('the next pass over a drawn point: the satellite, rise, peak and set, and no second pin on the drawing', async () => {
   const runs = setup();
   const run = runs.start({
     workflowId: 'satellite_pass',
-    params: { satellite: '  ', minElevationDeg: 10 },
+    params: { satellite: ' ISS ', minElevationDeg: 10 },
     scope: {
       kind: 'aoi',
       geometry: 'point',
       positions: [{ lat: 40.7, lon: -74 }],
+      name: 'Spot',
+      drawn: true,
     },
   });
   const done = await runs.done(run.runId);
@@ -212,10 +214,65 @@ test('the next pass over a drawn point: the satellite, rise, peak and set, and t
   assert.ok(Date.parse(rises.time) < Date.parse(highest.time));
   assert.ok(Date.parse(highest.time) < Date.parse(sets.time));
   assert.deepEqual(highest.at, { lat: 40.7, lon: -74 });
+  assert.deepEqual(done.mapArtifacts, []);
+});
+
+test('a typed place gets a pin with its name, the view an unnamed one, a selected item none', async () => {
+  const runs = setup();
+  const pinsFor = async (scope) => {
+    const run = runs.start({ workflowId: 'satellite_pass', scope });
+    const done = await runs.done(run.runId);
+    assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+    return done.mapArtifacts.map(({ kind, label }) => ({ kind, label }));
+  };
+  const kyiv = { lat: 50.45, lon: 30.52 };
   assert.deepEqual(
-    done.mapArtifacts.map((a) => a.kind),
-    ['marker'],
+    await pinsFor({
+      kind: 'aoi',
+      geometry: 'point',
+      positions: [kyiv],
+      name: 'Kyiv',
+    }),
+    [{ kind: 'marker', label: 'Kyiv' }],
   );
+  assert.deepEqual(
+    await pinsFor({
+      kind: 'scene',
+      bounds: { west: 30, south: 50, east: 31, north: 51 },
+    }),
+    [{ kind: 'marker', label: undefined }],
+  );
+  assert.deepEqual(
+    await pinsFor({
+      kind: 'entity',
+      layer: 'cctv',
+      id: 'c',
+      position: kyiv,
+    }),
+    [],
+  );
+});
+
+test('a run with no settings is for the ISS; an emptied name with Any category is refused', async () => {
+  const runs = setup();
+  const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
+  const bare = await runs.done(
+    runs.start({ workflowId: 'satellite_pass', scope }).runId,
+  );
+  assert.equal(bare.status, 'succeeded', JSON.stringify(bare.error));
+  assert.equal(bare.evidence[0].label, 'ISS (ZARYA)');
+  const emptied = await runs.done(
+    runs.start({
+      workflowId: 'satellite_pass',
+      params: { category: 'any', satellite: ' ' },
+      scope,
+    }).runId,
+  );
+  assert.equal(emptied.status, 'failed');
+  assert.deepEqual(emptied.error, {
+    code: 'invalid_arguments',
+    message: 'Give a satellite name or pick a category.',
+  });
 });
 
 test('no pass in the window is a note, not a failure', async () => {

@@ -334,7 +334,11 @@ test('the list is newest first, and the oldest ended runs go past the limit', as
   const h = setup({ limit: 2 });
   const ids = [];
   for (let i = 0; i < 3; i += 1) {
-    const run = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
+    const run = h.runs.start({
+      workflowId: 'traffic_cctv',
+      params: { radiusM: 100 * (i + 1) },
+      scope: entity,
+    });
     ids.push(run.runId);
     await tick();
     h.calls[i].resolve(answer);
@@ -346,6 +350,35 @@ test('the list is newest first, and the oldest ended runs go past the limit', as
   );
   assert.equal(h.artifacts.has(ids[0]), false, 'its overlays went with it');
   assert.equal(h.drawn.size, 2);
+});
+
+test('running again with the same settings and place replaces the earlier run and its marks', async () => {
+  const h = setup();
+  const runOnce = async (params, i) => {
+    const run = h.runs.start({
+      workflowId: 'traffic_cctv',
+      params,
+      scope: entity,
+    });
+    await tick();
+    h.calls[i].resolve(answer);
+    await h.runs.done(run.runId);
+    return run.runId;
+  };
+  const first = await runOnce({ radiusM: 500 }, 0);
+  const again = await runOnce({ radiusM: 500 }, 1);
+  assert.deepEqual(
+    h.runs.list().map((run) => run.runId),
+    [again],
+  );
+  assert.equal(h.artifacts.has(first), false);
+  assert.equal(h.drawn.size, 1, 'one set of marks, not two stacked');
+  const wider = await runOnce({ radiusM: 900 }, 2);
+  assert.deepEqual(
+    h.runs.list().map((run) => run.runId),
+    [wider, again],
+    'other settings are another run',
+  );
 });
 
 test('a catalog loaded on demand is loaded once', async () => {

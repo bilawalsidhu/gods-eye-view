@@ -1,8 +1,8 @@
 <script setup>
 // TOOLS ▸ Workflows: the registered analysis workflows by group, each with
-// Run (its defaults) and Setup (its controls), on the place chosen under
-// "Runs on": the selected item, the newest drawn shape or the view. A run
-// opens in Context ▸ Runs.
+// Run and Setup (its controls; Run uses what Setup shows), on the place
+// chosen under "Runs on": the selected item, the newest drawn shape or the
+// view. A run opens in Context ▸ Runs.
 import { computed, reactive, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { msg, t, translateKnown } from '../../../i18n/index.js';
@@ -28,7 +28,9 @@ const readOpen = () => {
 const open = ref(readOpen());
 const scopeKey = ref('');
 const setupId = ref(null);
-const values = reactive({});
+// Each workflow's settings as Setup last showed them, for the page's life.
+const settings = reactive({});
+const settingsOf = (def) => (settings[def.workflowId] ??= defaultParams(def));
 const message = ref('');
 
 const groups = computed(() =>
@@ -65,9 +67,8 @@ function toggleSetup(def) {
     setupId.value = null;
     return;
   }
+  settingsOf(def);
   setupId.value = def.workflowId;
-  for (const key of Object.keys(values)) delete values[key];
-  Object.assign(values, defaultParams(def));
 }
 function clamp(control, value) {
   if (control.kind !== 'number') return value;
@@ -79,7 +80,7 @@ function clamp(control, value) {
   if (control.max !== undefined) number = Math.min(control.max, number);
   return number;
 }
-function run(def, params = defaultParams(def)) {
+function run(def, params = settingsOf(def)) {
   message.value = '';
   const shown = chosen.value;
   // The place as it is now, and only the one the select shows.
@@ -97,7 +98,8 @@ function run(def, params = defaultParams(def)) {
 </script>
 
 <template>
-  <div class="pp-toggle-group workflow-section" id="workflow-group">
+  <!-- The class change, unlike v-show's style, has the left panel fit its new height. -->
+  <div class="pp-toggle-group workflow-section" :class="{ 'workflow-section--open': open }" id="workflow-group">
     <UiButton class="pp-toggle-btn" id="workflow-toggle" :aria-expanded="String(open)" aria-controls="workflow-body" :title="t('Run an analysis on the selected item, a drawn shape or the view')" @click="toggle">
       <UiIcon class="pp-icon" name="play_circle" :size="null" />
       <span class="pp-label">{{ t('Workflows') }}</span>
@@ -114,17 +116,17 @@ function run(def, params = defaultParams(def)) {
           <span class="workflow-row__name">{{ translateKnown(def.title) }}</span>
           <UiButton class="pp-mode-btn" data-workflow-action="run" :disabled="!scopeOptions.length || running(def)" :title="t('Run {name} on {place}', { name: translateKnown(def.title), place: chosen?.label ?? '' })" @click="run(def)">{{ running(def) ? t('Running') : t('Run') }}</UiButton>
           <UiButton v-if="def.controls.length" class="pp-mode-btn" data-workflow-action="setup" :aria-expanded="String(setupId === def.workflowId)" :aria-controls="`workflow-setup-${def.workflowId}`" @click="toggleSetup(def)">{{ t('Setup') }}</UiButton>
-          <form v-if="setupId === def.workflowId" :id="`workflow-setup-${def.workflowId}`" class="workflow-setup" @submit.prevent="run(def, values)">
+          <form v-if="setupId === def.workflowId" :id="`workflow-setup-${def.workflowId}`" class="workflow-setup" @submit.prevent="run(def)">
             <template v-for="control in def.controls" :key="control.param">
-              <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="workflow-setup__field" :data-param="control.param" trailing>
+              <UiCheckbox v-if="control.kind === 'toggle'" v-model="settings[def.workflowId][control.param]" class="workflow-setup__field" :data-param="control.param" trailing>
                 <span>{{ translateKnown(control.label ?? control.param) }}</span>
               </UiCheckbox>
               <label v-else class="workflow-setup__field" :data-param="control.param">
                 <span>{{ translateKnown(control.label ?? control.param) }}</span>
-                <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
-                <UiSelect v-else-if="control.kind === 'select'" v-model="values[control.param]" :options="choicesOf(control)" />
-                <input v-else-if="control.kind === 'date'" v-model="values[control.param]" type="date" />
-                <input v-else v-model="values[control.param]" type="text" spellcheck="false" />
+                <input v-if="control.kind === 'number'" v-model.number="settings[def.workflowId][control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
+                <UiSelect v-else-if="control.kind === 'select'" v-model="settings[def.workflowId][control.param]" :options="choicesOf(control)" />
+                <input v-else-if="control.kind === 'date'" v-model="settings[def.workflowId][control.param]" type="date" />
+                <input v-else v-model="settings[def.workflowId][control.param]" type="text" spellcheck="false" />
               </label>
             </template>
             <UiButton type="submit" class="pp-mode-btn" data-workflow-action="run-setup" :disabled="!scopeOptions.length || running(def)">{{ t('Run') }}</UiButton>

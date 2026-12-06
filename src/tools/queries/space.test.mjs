@@ -203,7 +203,7 @@ test('the next pass defaults to the ISS and reports times, peak and direction', 
   );
 });
 
-test('satellites are matched by name or catalog number within the group', async () => {
+test('satellites are matched by name or catalog number, in any group but Starlink', async () => {
   const source = satellites();
   const catalog = composeCatalog({
     tools: coreTools,
@@ -214,27 +214,147 @@ test('satellites are matched by name or catalog number within the group', async 
     satellite: 'tianhe',
   });
   assert.equal(byName.data.norad, 48274);
+  assert.ok(source.calls.length > 2);
+  assert.ok(!source.calls.includes('starlink'), 'Starlink is not read');
+  source.calls.length = 0;
   const byNumber = await catalog.call('next_satellite_pass', {
     location: { lat: 0, lon: 0 },
     satellite: '48274',
     group: 'visual',
   });
   assert.equal(byNumber.data.satellite, 'CSS (TIANHE)');
-  assert.deepEqual(source.calls, ['stations', 'visual']);
+  assert.deepEqual(source.calls, ['visual']);
   await assert.rejects(
     catalog.call('next_satellite_pass', {
       location: { lat: 0, lon: 0 },
       satellite: 'Hubble',
     }),
-    /No satellite matching "Hubble" is in the stations group/,
+    /No satellite matching "Hubble" is in any group/,
   );
   await assert.rejects(
     catalog.call('next_satellite_pass', {
       location: { lat: 0, lon: 0 },
-      group: 'weather',
+      group: 'dense',
     }),
     /must be one of/,
   );
+});
+
+// The ISS's element set under another name and number, moved along its orbit
+// by `anomaly` degrees, or turned at `motion` revolutions a day.
+function elementSet(name, norad, { anomaly, motion } = {}) {
+  const [, line1, line2] = TLE.split('\n');
+  const id = String(norad).padStart(5, '0');
+  let second = `2 ${id}${line2.slice(7)}`;
+  if (anomaly !== undefined)
+    second = `${second.slice(0, 43)}${anomaly.toFixed(4).padStart(8)}${second.slice(51)}`;
+  if (motion !== undefined)
+    second = `${second.slice(0, 52)}${motion.toFixed(8).padStart(11)}${second.slice(63)}`;
+  return `${name}\n1 ${id}${line1.slice(7)}\n${second}\n`;
+}
+const GROUPED = {
+  stations: TLE,
+  resource:
+    elementSet('SENTINEL-2A', 40697, { anomaly: 10 }) +
+    elementSet('SENTINEL-2B', 42063, { anomaly: 200 }) +
+    elementSet('LANDSAT 9', 49260, { anomaly: 100 }),
+  galileo:
+    elementSet('GSAT0101 (GALILEO-PFM)', 37846, { anomaly: 50 }) +
+    elementSet('GSAT0102 (GALILEO-FM2)', 37847, { anomaly: 250 }),
+  geo: elementSet('INTELSAT 901', 26824, { motion: 1.0027 }),
+};
+const grouped = (failing = []) => ({
+  calls: [],
+  async readGroup(group) {
+    this.calls.push(group);
+    if (failing.includes(group)) return { ok: false, status: 503, text: '' };
+    return { ok: true, status: 200, text: GROUPED[group] ?? '' };
+  },
+});
+const passOf = (services, args) =>
+  composeCatalog({ tools: coreTools, services }).call('next_satellite_pass', {
+    location: { lat: 40.7, lon: -74 },
+    ...args,
+  });
+const byRise = (a, b) => Date.parse(a.pass.rise) - Date.parse(b.pass.rise);
+
+test('a name several satellites share, a constellation or a category gives the one that rises first', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const each = {};
+  for (const norad of [40697, 42063, 49260])
+    each[norad] = (await passOf(services, { satellite: String(norad) })).data;
+  const sentinel = await passOf(services, { satellite: 'Sentinel-2' });
+  const first = [each[40697], each[42063]].sort(byRise)[0];
+  assert.equal(sentinel.data.norad, first.norad);
+  assert.equal(sentinel.data.searched, 2);
+  assert.deepEqual(sentinel.data.pass, first.pass, 'its whole pass');
+  assert.match(sentinel.summary, /\(the first of 2 satellites\)/);
+  for (const spelling of ['sentinel 2', 'SENTINEL2', 'sentinel-2b'])
+    assert.ok(
+      [40697, 42063].includes(
+        (await passOf(services, { satellite: spelling })).data.norad,
+      ),
+      spelling,
+    );
+  assert.equal(
+    (await passOf(services, { satellite: 'sentinel-2b' })).data.searched,
+    1,
+  );
+  const galileo = await passOf(services, { satellite: 'Galileo' });
+  assert.equal(galileo.data.searched, 2);
+  assert.match(galileo.data.satellite, /^GSAT010[12]/);
+  const imaging = await passOf(services, { category: 'imaging' });
+  assert.equal(imaging.data.searched, 3);
+  assert.equal(imaging.data.norad, Object.values(each).sort(byRise)[0].norad);
+});
+
+test('a satellite in a high orbit is never the first of a category to rise', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const telecom = await passOf(services, { category: 'telecom' });
+  assert.equal(telecom.data.searched, 2, 'the two Galileo, not the GEO one');
+  const geoOnly = { satellites: grouped(['galileo']), clock: CLOCK };
+  await assert.rejects(
+    passOf(geoOnly, { category: 'telecom' }),
+    /No satellite in the telecom category passes over a place/,
+  );
+  assert.equal(
+    (await passOf(services, { satellite: 'Intelsat 901' })).data.norad,
+    26824,
+    'by name it is still found',
+  );
+});
+
+test('a name not in the group asked for is looked for in the others; a failed group is skipped', async () => {
+  const source = grouped(['weather', 'planet']);
+  const services = { satellites: source, clock: CLOCK };
+  const found = await passOf(services, {
+    satellite: 'Landsat 9',
+    group: 'stations',
+  });
+  assert.equal(found.data.norad, 49260);
+  assert.equal(source.calls[0], 'stations');
+  assert.ok(source.calls.includes('resource'));
+  const down = {
+    satellites: grouped(['resource', 'weather', 'planet', 'sar']),
+    clock: CLOCK,
+  };
+  await assert.rejects(
+    passOf(down, { category: 'imaging' }),
+    (error) => error.code === 'unavailable',
+  );
+});
+
+test('a satellite already overhead is not the first to rise among several', async () => {
+  const services = { satellites: grouped(), clock: CLOCK };
+  const lone = (await passOf(services, { satellite: '40697' })).data.pass;
+  const during = {
+    satellites: grouped(),
+    clock: { now: () => Date.parse(lone.peak) },
+  };
+  const alone = await passOf(during, { satellite: '40697' });
+  assert.equal(alone.data.pass.rise, lone.peak, 'asked alone: overhead now');
+  const among = await passOf(during, { satellite: 'Sentinel-2' });
+  assert.ok(Date.parse(among.data.pass.rise) > Date.parse(lone.set));
 });
 
 test('a pass that never comes is a normal answer, and catalog failures are unavailable', async () => {

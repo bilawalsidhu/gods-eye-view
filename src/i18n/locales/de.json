@@ -352,7 +352,6 @@
   "Bridge radar": "Brückenradar",
   "Bridge view": "Brückenansicht",
   "Brightest naked-eye objects — CelesTrak visual group": "Hellste mit bloßem Auge sichtbare Objekte: CelesTrak-Gruppe „visual“",
-  "Brightest satellites": "Hellste Satelliten",
   "Broadband constellation shell — shown only in DENSE mode": "Breitband-Konstellationsschale: nur im Modus DICHT sichtbar",
   "Broadcast alerts": "Ausgestrahlte Warnungen",
   "Broadcaster stream could not be started.": "Der Stream des Senders konnte nicht gestartet werden.",
@@ -486,7 +485,6 @@
   "Cargo": "Frachter",
   "Cargo or finds: {value}": "Ladung oder Funde: {value}",
   "Casualties": "Opfer",
-  "Catalog group": "Kataloggruppe",
   "Catalog truncated · a newer clear day may exist": "Katalog gekürzt · ein neuerer wolkenfreier Tag ist möglich",
   "Category": "Kategorie",
   "Cause": "Ursache",
@@ -1307,7 +1305,6 @@
   "Gemini voice requires a same-origin app request": "Gemini-Sprachsteuerung erfordert eine Anfrage vom selben Origin",
   "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": "Gemini-Sprachsitzungen sind zeitlich begrenzt. Wenn eine Sitzung abläuft, die Sprachsteuerung für ein neues Gespräch neu starten.",
   "General emergency": "Allgemeiner Notfall",
-  "Geostationary": "Geostationär",
   "Geostationary belt — comms and weather, fixed over the equator": "Geostationärer Gürtel: Kommunikation und Wetter, fest über dem Äquator",
   "GhostMaps catalog unavailable": "GhostMaps-Katalog nicht verfügbar",
   "GhostMaps file could not be read": "GhostMaps-Datei konnte nicht gelesen werden",
@@ -2900,7 +2897,6 @@
   "Satellite clouds": "Wolken (Satellit)",
   "Satellite element sets and catalogue (U.S. government data)": "Satelliten-Bahnelemente und Katalog (Daten der US-Regierung)",
   "Satellite mosaic": "Satellitenmosaik",
-  "Satellite name or NORAD number (empty: the ISS)": "Satellitenname oder NORAD-Nummer (leer: die ISS)",
   "Satellite operators, owners and purposes": "Betreiber, Eigentümer und Zwecke von Satelliten",
   "Satellite orbital view": "Orbitalansicht vom Satelliten",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "Satellitenbahnen werden aus den aktuellen Bahnelementen von CelesTrak berechnet.",
@@ -4919,5 +4915,10 @@
   "This workflow is not available here.": "Dieser Workflow ist hier nicht verfügbar.",
   "The data source sent an answer that could not be read.": "Die Datenquelle hat eine Antwort gesendet, die nicht gelesen werden konnte.",
   "The data source is busy. Try again in a moment.": "Die Datenquelle ist ausgelastet. Gleich noch einmal versuchen.",
-  "The workflow stopped with an error.": "Der Workflow wurde mit einem Fehler beendet."
+  "The workflow stopped with an error.": "Der Workflow wurde mit einem Fehler beendet.",
+  "Any category": "Jede Kategorie",
+  "Imaging": "Bildgebung",
+  "Probes": "Sonden",
+  "Satellite name or NORAD number (empty: any in the category)": "Satellitenname oder NORAD-Nummer (leer: jeder der Kategorie)",
+  "The first of the matching satellites to rise.": "Der erste der passenden Satelliten, der aufgeht."
 }

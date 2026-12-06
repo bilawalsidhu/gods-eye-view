@@ -84,8 +84,11 @@ async function open() {
 test('Workflows opens on demand, remembers it, and lists workflows by group', async (t) => {
   mount(t);
   assert.equal($('#workflow-body').style.display, 'none');
+  assert.equal($('#workflow-group').classList.contains('workflow-section--open'), false);
   await open();
   assert.equal($('#workflow-body').style.display, '');
+  // The left panel refits on a class change, not on v-show's style.
+  assert.equal($('#workflow-group').classList.contains('workflow-section--open'), true);
   assert.equal($('#workflow-toggle').getAttribute('aria-expanded'), 'true');
   assert.equal(globalThis.localStorage.getItem('gevWorkflowsOpen'), '1');
   assert.deepEqual(
@@ -136,6 +139,47 @@ test('Setup runs with the values entered, held to each control\'s limits', async
   const [run] = runs.list();
   assert.equal(run.resolvedInput.params.radiusKm, 50);
   assert.equal(run.resolvedInput.scope.kind, 'scene');
+});
+
+test('values entered in Setup stay, and the row’s Run uses them too', async (t) => {
+  const { runs } = mount(t);
+  await open();
+  button('live_cameras', 'setup').click();
+  await nextTick();
+  const radius = $('#workflow-setup-live_cameras [data-param="radiusKm"] input');
+  radius.value = '7';
+  radius.dispatchEvent(new Event('input'));
+  button('live_cameras', 'setup').click();
+  await nextTick();
+  button('live_cameras', 'setup').click();
+  await nextTick();
+  assert.equal(
+    $('#workflow-setup-live_cameras [data-param="radiusKm"] input').value,
+    '7',
+    'closing Setup keeps what was entered',
+  );
+  button('live_cameras', 'run').click();
+  await nextTick();
+  const [run] = runs.list();
+  assert.equal(run.resolvedInput.params.radiusKm, 7);
+});
+
+test('Next satellite pass offers the Satellites layer’s categories, with the ISS as the name', async (t) => {
+  const { runs } = mount(t);
+  await open();
+  button('satellite_pass', 'setup').click();
+  await nextTick();
+  const form = $('#workflow-setup-satellite_pass');
+  assert.deepEqual(
+    [...form.querySelectorAll('[data-param="category"] option')].map((o) => o.value),
+    ['any', 'stations', 'imaging', 'telecom', 'probes', 'starlink'],
+  );
+  assert.equal(form.querySelector('[data-param="satellite"] input').value, 'ISS');
+  button('satellite_pass', 'run').click();
+  await nextTick();
+  const [run] = runs.list();
+  assert.equal(run.resolvedInput.params.category, 'any');
+  assert.equal(run.resolvedInput.params.satellite, 'ISS');
 });
 
 test('a workflow that does not fit the chosen place says so and does not run', async (t) => {

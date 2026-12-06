@@ -161,13 +161,13 @@ export const liveCamerasWorkflow = defineWorkflow({
   },
 });
 
-const SATELLITE_GROUPS = [
+// The Satellites layer's categories (src/layers/satellites/classes.js).
+const SATELLITE_CATEGORIES = [
+  { value: 'any', label: msg('Any category') },
   { value: 'stations', label: msg('Space stations') },
-  { value: 'visual', label: msg('Brightest satellites') },
-  { value: 'gps-ops', label: 'GPS' }, // i18n-ignore: constellation name
-  { value: 'glo-ops', label: 'GLONASS' }, // i18n-ignore: constellation name
-  { value: 'galileo', label: 'Galileo' }, // i18n-ignore: constellation name
-  { value: 'geo', label: msg('Geostationary') },
+  { value: 'imaging', label: msg('Imaging') },
+  { value: 'telecom', label: msg('Telecom') },
+  { value: 'probes', label: msg('Probes') },
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
 
@@ -188,17 +188,17 @@ export const satellitePassWorkflow = defineWorkflow({
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
     {
-      param: 'satellite',
-      kind: 'text',
-      label: msg('Satellite name or NORAD number (empty: the ISS)'),
-      default: '',
+      param: 'category',
+      kind: 'select',
+      label: msg('Category'),
+      options: SATELLITE_CATEGORIES,
+      default: 'any',
     },
     {
-      param: 'group',
-      kind: 'select',
-      label: msg('Catalog group'),
-      options: SATELLITE_GROUPS,
-      default: 'stations',
+      param: 'satellite',
+      kind: 'text',
+      label: msg('Satellite name or NORAD number (empty: any in the category)'),
+      default: 'ISS',
     },
     {
       param: 'minElevationDeg',
@@ -227,21 +227,33 @@ export const satellitePassWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
-    const satellite = String(params.satellite ?? '').trim();
+    // No setting given (a host's own start) is the ISS; an emptied box is not.
+    const satellite = String(params.satellite ?? 'ISS').trim();
+    const category =
+      params.category && params.category !== 'any' ? params.category : null;
+    if (!satellite && !category)
+      throw new ToolError(
+        'invalid_arguments',
+        'Give a satellite name or pick a category.',
+      );
     return {
       location: { lat, lon },
       ...(satellite ? { satellite } : {}),
-      group: params.group || 'stations',
+      ...(category ? { category } : {}),
       min_elevation_deg: finite(params.minElevationDeg, 10),
       visible_only: Boolean(params.visibleOnly),
       hours: finite(params.hours, 24),
     };
   },
-  collect(result, { params }) {
+  collect(result, { params, scope }) {
     const data = result?.data ?? {};
     const observer = data.location
       ? { lat: data.location.lat, lon: data.location.lon }
       : null;
+    // A selected item or a drawn shape already shows where the observer is;
+    // a typed place gets a pin with its name, the view an unnamed one.
+    const typed = scope?.kind === 'aoi' && !scope.drawn;
+    const pinned = observer && (typed || scope?.kind === 'scene');
     const fallbacks = [];
     if (data.stale)
       fallbacks.push({
@@ -255,6 +267,10 @@ export const satellitePassWorkflow = defineWorkflow({
         open: Number.isFinite(data.norad)
           ? { layerId: 'satellites', id: String(data.norad) }
           : null,
+      });
+    if (data.searched > 1 && data.pass)
+      fallbacks.push({
+        text: msg('The first of the matching satellites to rise.'),
       });
     const pass = data.pass;
     // With "Only visible passes" on, a pass may well come, just not one to see.
@@ -308,12 +324,12 @@ export const satellitePassWorkflow = defineWorkflow({
           },
       evidence,
       fallbacks,
-      artifacts: observer
+      artifacts: pinned
         ? [
             {
               kind: 'marker',
               position: observer,
-              label: data.location.label,
+              ...(typed && scope.name ? { label: scope.name } : {}),
             },
           ]
         : [],

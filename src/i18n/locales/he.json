@@ -354,7 +354,6 @@
   "Bridge radar": "רדאר הגשר",
   "Bridge view": "מבט מהגשר",
   "Brightest naked-eye objects — CelesTrak visual group": "העצמים הבהירים ביותר לעין בלתי מזוינת — קבוצת הויזואל של CelesTrak",
-  "Brightest satellites": "הלוויינים הבהירים ביותר",
   "Broadband constellation shell — shown only in DENSE mode": "מעטפת קונסטלציית פס רחב — מוצגת במצב \"דחוס\" בלבד",
   "Broadcast alerts": "התרעות משודרות",
   "Broadcaster stream could not be started.": "לא ניתן להתחיל הזרמה מהמשדר.",
@@ -489,7 +488,6 @@
   "Cargo": "מטען",
   "Cargo or finds: {value}": "מטען או ממצאים: {value}",
   "Casualties": "נפגעים",
-  "Catalog group": "קבוצת קטלוג",
   "Catalog truncated · a newer clear day may exist": "הקטלוג נחתך · ייתכן שקיים יום בהיר חדש יותר",
   "Category": "קטגוריה",
   "Cause": "סיבה",
@@ -1314,7 +1312,6 @@
   "Gemini voice requires a same-origin app request": "הקול של Gemini דורש בקשה ממקור אחיד",
   "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": "הפעלות הקול של Gemini מוגבלות בזמן. כשההפעלה פגה, הפעל את הקול שוב לשיחה חדשה.",
   "General emergency": "חירום כללי",
-  "Geostationary": "גיאו-סטציונריים",
   "Geostationary belt — comms and weather, fixed over the equator": "חגורה גיאו-סטציונרית — תקשורת ומזג אוויר, קבועים מעל קו המשווה",
   "GhostMaps catalog unavailable": "קטלוג GhostMaps אינו זמין",
   "GhostMaps file could not be read": "קובץ GhostMaps לא ניתן לקריאה",
@@ -2918,7 +2915,6 @@
   "Satellite clouds": "עננים מלוויין",
   "Satellite element sets and catalogue (U.S. government data)": "רכיבי מסלול וקטלוג לוויינים (נתוני ממשלת ארה\"ב)",
   "Satellite mosaic": "פסיפס לווייני",
-  "Satellite name or NORAD number (empty: the ISS)": "שם לוויין או מספר NORAD (ריק: ISS)",
   "Satellite operators, owners and purposes": "מפעילי לוויינים, בעליהם ומטרותיהם",
   "Satellite orbital view": "התצוגה המסלולית של הלוויין",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "מסלולי הלוויינים מחושבים מרכיבי המסלול העדכניים של CelesTrak.",
@@ -5028,5 +5024,10 @@
   "This workflow is not available here.": "תהליך העבודה הזה אינו זמין כאן.",
   "The data source sent an answer that could not be read.": "מקור הנתונים שלח תשובה שלא ניתן היה לקרוא.",
   "The data source is busy. Try again in a moment.": "מקור הנתונים עמוס. נסו שוב בעוד רגע.",
-  "The workflow stopped with an error.": "תהליך העבודה נעצר עקב שגיאה."
+  "The workflow stopped with an error.": "תהליך העבודה נעצר עקב שגיאה.",
+  "Any category": "כל קטגוריה",
+  "Imaging": "צילום",
+  "Probes": "גשושיות",
+  "Satellite name or NORAD number (empty: any in the category)": "שם לוויין או מספר NORAD (ריק: כל לוויין בקטגוריה)",
+  "The first of the matching satellites to rise.": "הראשון מבין הלוויינים התואמים שעולה."
 }

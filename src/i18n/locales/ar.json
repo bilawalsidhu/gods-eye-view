@@ -360,7 +360,6 @@
   "Bridge radar": "رادار غرفة القيادة",
   "Bridge view": "عرض جسر السفينة",
   "Brightest naked-eye objects — CelesTrak visual group": "ألمع الأجرام المرئية بالعين المجردة — مجموعة CelesTrak المرئية",
-  "Brightest satellites": "ألمع الأقمار الصناعية",
   "Broadband constellation shell — shown only in DENSE mode": "غلاف كوكبة النطاق العريض — يظهر في وضع «كثيف» فقط",
   "Broadcast alerts": "تنبيهات مُذاعة",
   "Broadcaster stream could not be started.": "تعذّر بدء بث المحطة.",
@@ -498,7 +497,6 @@
   "Cargo": "شحن",
   "Cargo or finds: {value}": "الحمولة أو المكتشفات: {value}",
   "Casualties": "ضحايا",
-  "Catalog group": "مجموعة الفهرس",
   "Catalog truncated · a newer clear day may exist": "الفهرس مقتطع · قد يوجد يوم صافٍ أحدث",
   "Category": "الفئة",
   "Cause": "السبب",
@@ -1335,7 +1333,6 @@
   "Gemini voice requires a same-origin app request": "يتطلب صوت Gemini طلبًا من أصل التطبيق نفسه",
   "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": "للجلسات الصوتية في Gemini حد زمني. عند انتهاء الجلسة، ابدأ الصوت مجددًا لمحادثة جديدة.",
   "General emergency": "طوارئ عامة",
-  "Geostationary": "الأقمار الثابتة بالنسبة للأرض",
   "Geostationary belt — comms and weather, fixed over the equator": "الحزام الثابت بالنسبة للأرض — أقمار اتصالات وطقس ثابتة فوق خط الاستواء",
   "GhostMaps catalog unavailable": "فهرس GhostMaps غير متاح",
   "GhostMaps file could not be read": "تعذّرت قراءة ملف GhostMaps",
@@ -2972,7 +2969,6 @@
   "Satellite clouds": "الغيوم من الأقمار الصناعية",
   "Satellite element sets and catalogue (U.S. government data)": "العناصر المدارية للأقمار الصناعية وفهرسها (بيانات حكومة الولايات المتحدة)",
   "Satellite mosaic": "فسيفساء أقمار صناعية",
-  "Satellite name or NORAD number (empty: the ISS)": "اسم القمر الصناعي أو رقم NORAD (فارغ: محطة الفضاء الدولية)",
   "Satellite operators, owners and purposes": "مشغلو الأقمار الصناعية ومالكوها وأغراضها",
   "Satellite orbital view": "العرض المداري من القمر الصناعي",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "تُحسب مدارات الأقمار الصناعية من العناصر المدارية الحالية لدى CelesTrak.",
@@ -5355,5 +5351,10 @@
   "This workflow is not available here.": "مسار العمل هذا غير متاح هنا.",
   "The data source sent an answer that could not be read.": "أرسل مصدر البيانات ردًا تعذّرت قراءته.",
   "The data source is busy. Try again in a moment.": "مصدر البيانات مشغول. حاول مرة أخرى بعد قليل.",
-  "The workflow stopped with an error.": "توقف مسار العمل بسبب خطأ."
+  "The workflow stopped with an error.": "توقف مسار العمل بسبب خطأ.",
+  "Any category": "أي فئة",
+  "Imaging": "التصوير",
+  "Probes": "المسابير",
+  "Satellite name or NORAD number (empty: any in the category)": "اسم القمر الصناعي أو رقم NORAD (فارغ: أي قمر في الفئة)",
+  "The first of the matching satellites to rise.": "أول الأقمار المطابقة شروقًا."
 }

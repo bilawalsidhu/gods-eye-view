@@ -352,7 +352,6 @@
   "Bridge radar": "Bryggradar",
   "Bridge view": "Bryggvy",
   "Brightest naked-eye objects — CelesTrak visual group": "Ljusstarkaste objekten för blotta ögat – CelesTraks grupp ”visual”",
-  "Brightest satellites": "Ljusstarkaste satelliterna",
   "Broadband constellation shell — shown only in DENSE mode": "Skal i bredbandskonstellationen – visas bara i läget TÄT",
   "Broadcast alerts": "Sända varningar",
   "Broadcaster stream could not be started.": "Stationens ström kunde inte startas.",
@@ -486,7 +485,6 @@
   "Cargo": "Lastfartyg",
   "Cargo or finds: {value}": "Last eller fynd: {value}",
   "Casualties": "Döda och skadade",
-  "Catalog group": "Kataloggrupp",
   "Catalog truncated · a newer clear day may exist": "Katalogen avkortad · det kan finnas en nyare molnfri dag",
   "Category": "Kategori",
   "Cause": "Orsak",
@@ -1307,7 +1305,6 @@
   "Gemini voice requires a same-origin app request": "Gemini-röststyrningen kräver en appbegäran från samma ursprung",
   "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": "Gemini-röstsessioner har en tidsgräns. När en session går ut, starta röststyrningen igen för ett nytt samtal.",
   "General emergency": "Allmänt nödläge",
-  "Geostationary": "Geostationära",
   "Geostationary belt — comms and weather, fixed over the equator": "Geostationära bältet – kommunikation och väder, fast över ekvatorn",
   "GhostMaps catalog unavailable": "GhostMaps-katalogen otillgänglig",
   "GhostMaps file could not be read": "GhostMaps-filen kunde inte läsas",
@@ -2900,7 +2897,6 @@
   "Satellite clouds": "Satellitmoln",
   "Satellite element sets and catalogue (U.S. government data)": "Satelliters banelement och katalog (data från USA:s regering)",
   "Satellite mosaic": "Satellitmosaik",
-  "Satellite name or NORAD number (empty: the ISS)": "Satellitnamn eller NORAD-nummer (tomt: ISS)",
   "Satellite operators, owners and purposes": "Satelliters operatörer, ägare och syften",
   "Satellite orbital view": "Satellitens omloppsvy",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "Satellitbanorna beräknas från CelesTraks aktuella banelement.",
@@ -4919,5 +4915,10 @@
   "This workflow is not available here.": "Det här arbetsflödet är inte tillgängligt här.",
   "The data source sent an answer that could not be read.": "Datakällan skickade ett svar som inte gick att läsa.",
   "The data source is busy. Try again in a moment.": "Datakällan är upptagen. Försök igen om en stund.",
-  "The workflow stopped with an error.": "Arbetsflödet stoppades av ett fel."
+  "The workflow stopped with an error.": "Arbetsflödet stoppades av ett fel.",
+  "Any category": "Alla kategorier",
+  "Imaging": "Avbildning",
+  "Probes": "Sonder",
+  "Satellite name or NORAD number (empty: any in the category)": "Satellitnamn eller NORAD-nummer (tomt: vilken som helst i kategorin)",
+  "The first of the matching satellites to rise.": "Den första av de matchande satelliterna som går upp."
 }

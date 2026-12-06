@@ -356,7 +356,6 @@
   "Bridge radar": "Радар ходового містка",
   "Bridge view": "Вигляд з містка",
   "Brightest naked-eye objects — CelesTrak visual group": "Найяскравіші обʼєкти для неозброєного ока — група visual CelesTrak",
-  "Brightest satellites": "Найяскравіші супутники",
   "Broadband constellation shell — shown only in DENSE mode": "Оболонка широкосмугового угруповання — лише в режимі ЩІЛЬНО",
   "Broadcast alerts": "Передані сповіщення",
   "Broadcaster stream could not be started.": "Не вдалося запустити потік мовника.",
@@ -492,7 +491,6 @@
   "Cargo": "Вантажне",
   "Cargo or finds: {value}": "Вантаж або знахідки: {value}",
   "Casualties": "Жертви",
-  "Catalog group": "Група каталогу",
   "Catalog truncated · a newer clear day may exist": "Каталог скорочено · можливо, є пізніший ясний день",
   "Category": "Категорія",
   "Cause": "Причина",
@@ -1321,7 +1319,6 @@
   "Gemini voice requires a same-origin app request": "Голосовий режим Gemini потребує запиту з того самого джерела, що й застосунок",
   "Gemini voice sessions have a time limit. When a session expires, start voice again for a new conversation.": "Тривалість голосових сеансів Gemini обмежена. Коли сеанс завершиться, запустіть голосовий режим знову для нової розмови.",
   "General emergency": "Загальна аварійна ситуація",
-  "Geostationary": "Геостаціонарні",
   "Geostationary belt — comms and weather, fixed over the equator": "Геостаціонарний пояс — звʼязок і погода, нерухомо над екватором",
   "GhostMaps catalog unavailable": "Каталог GhostMaps недоступний",
   "GhostMaps file could not be read": "Не вдалося прочитати файл GhostMaps",
@@ -2936,7 +2933,6 @@
   "Satellite clouds": "Супутникова хмарність",
   "Satellite element sets and catalogue (U.S. government data)": "Елементи орбіт і каталог супутників (дані уряду США)",
   "Satellite mosaic": "Супутникова мозаїка",
-  "Satellite name or NORAD number (empty: the ISS)": "Назва супутника або номер NORAD (порожньо: МКС)",
   "Satellite operators, owners and purposes": "Оператори, власники та призначення супутників",
   "Satellite orbital view": "Орбітальний вигляд із супутника",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "Орбіти супутників розраховуються за поточними елементами орбіт CelesTrak.",
@@ -5137,5 +5133,10 @@
   "This workflow is not available here.": "Цей робочий процес тут недоступний.",
   "The data source sent an answer that could not be read.": "Джерело даних надіслало відповідь, яку не вдалося прочитати.",
   "The data source is busy. Try again in a moment.": "Джерело даних зайняте. Спробуйте ще раз трохи згодом.",
-  "The workflow stopped with an error.": "Робочий процес зупинено через помилку."
+  "The workflow stopped with an error.": "Робочий процес зупинено через помилку.",
+  "Any category": "Будь-яка категорія",
+  "Imaging": "Зйомка",
+  "Probes": "Зонди",
+  "Satellite name or NORAD number (empty: any in the category)": "Назва супутника або номер NORAD (порожньо: будь-який у категорії)",
+  "The first of the matching satellites to rise.": "Перший із відповідних супутників, що зійде."
 }

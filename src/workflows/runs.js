@@ -95,6 +95,18 @@ function scopeProblem(def, scope) {
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
 
+/** JSON with object keys sorted, so equal data compares equal. */
+const stableJson = (value) =>
+  JSON.stringify(value, (key, item) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.keys(item)
+            .sort()
+            .map((name) => [name, item[name]]),
+        )
+      : item,
+  );
+
 /** What a tool result holds for its run, unless the workflow says otherwise. */
 const collectFromData = (result) => ({
   evidence: listOf(result?.data?.evidence),
@@ -192,6 +204,20 @@ export function createRuns({
       if (records.size <= limit) return;
       if (ENDED.has(record.status)) forget(runId);
     }
+  };
+
+  // The same workflow, settings and place: one run, the newest.
+  const forgetRepeats = (workflowId, input) => {
+    const params = stableJson(input.params);
+    const scope = stableJson(input.scope);
+    for (const [runId, record] of records)
+      if (
+        record.workflowId === workflowId &&
+        ENDED.has(record.status) &&
+        stableJson(record.resolvedInput.params) === params &&
+        stableJson(record.resolvedInput.scope) === scope
+      )
+        forget(runId);
   };
 
   const cancel = (runId) => {
@@ -306,6 +332,8 @@ export function createRuns({
         throw new RunError('busy', `${def.title} is already running`, {
           runId: busy.get(workflowId),
         });
+      // Run again, or Run pressed twice: the earlier run and its marks go.
+      forgetRepeats(workflowId, resolvedInput);
       const runId = newId();
       const controller = new AbortController();
       let settle;

@@ -86,6 +86,7 @@ export function drawnScope(marks = []) {
           geometry: 'point',
           positions: [{ lat, lon }],
           name,
+          drawn: true,
         };
       continue;
     }
@@ -98,6 +99,7 @@ export function drawnScope(marks = []) {
         geometry: 'line',
         positions: geometry.coordinates.map(toPoint),
         name,
+        drawn: true,
       };
     const rings =
       geometry.type === 'Polygon'
@@ -106,7 +108,7 @@ export function drawnScope(marks = []) {
     // A ring repeats its first point at the end.
     const positions = rings.flatMap((ring) => ring.slice(0, -1).map(toPoint));
     if (positions.length >= 3)
-      return { kind: 'aoi', geometry: 'polygon', positions, name };
+      return { kind: 'aoi', geometry: 'polygon', positions, name, drawn: true };
   }
   return null;
 }

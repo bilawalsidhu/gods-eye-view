@@ -177,7 +177,7 @@ const PANEL_GROUPS = [
   // needs no heading there.
   {
     label: msg('Tools'),
-    ids: ['directions', 'osm-places'],
+    ids: ['directions'],
     containerId: 'utilities-toggles',
   },
   {

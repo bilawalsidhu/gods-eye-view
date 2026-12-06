@@ -8,15 +8,15 @@ To use them from Claude or Codex, see [MCP setup](MCP_SETUP.md).
 
 ## Layers
 
-| Owner                | Responsibility                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------- |
-| `src/tools/`         | Tool definitions, catalog composition, argument validation, shared `area` and result helpers      |
-| `src/tools/queries/` | Queries, one file per domain, reading only portable source contracts                              |
-| `src/tools/mcp/`     | MCP protocol (JSON-RPC) and a stateless HTTP transport; knows the catalog interface, not queries |
-| `src/tools/functions.js` | Function-calling adapter: tool records and results for function-calling clients |
-| `src/tools/services.js` | The default services: the layers' source factories and request services, given a resolving fetch |
-| `server/mcp/`        | Node composition: points the sources at a running app's `/api` routes; serves stdio and `/mcp`  |
-| `server/standalone/voiceTools.js`, `src/standalone/toolCatalog.js` | Standalone voice composition: the session's tool list and the browser catalog |
+| Owner                                                              | Responsibility                                                                                   |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `src/tools/`                                                       | Tool definitions, catalog composition, argument validation, shared `area` and result helpers     |
+| `src/tools/queries/`                                               | Queries, one file per domain, reading only portable source contracts                             |
+| `src/tools/mcp/`                                                   | MCP protocol (JSON-RPC) and a stateless HTTP transport; knows the catalog interface, not queries |
+| `src/tools/functions.js`                                           | Function-calling adapter: tool records and results for function-calling clients                  |
+| `src/tools/services.js`                                            | The default services: the layers' source factories and request services, given a resolving fetch |
+| `server/mcp/`                                                      | Node composition: points the sources at a running app's `/api` routes; serves stdio and `/mcp`   |
+| `server/standalone/voiceTools.js`, `src/standalone/toolCatalog.js` | Standalone voice composition: the session's tool list and the browser catalog                    |
 
 Dependencies point downward only. `gods-eye-view/tools` and
 `gods-eye-view/tools/mcp` are portable exports: they reach no application,
@@ -75,7 +75,7 @@ offer it. `src/workflows/` holds the registry and the runs; TOOLS ▸ Workflows
 starts them and Context ▸ Runs shows them.
 
 - `defineWorkflow({ workflowId, tool, title, phrases, group, appliesTo,
-  controls, toArgs, collect })` validates and freezes one. `phrases` are other
+controls, toArgs, collect })` validates and freezes one. `phrases` are other
   English names a typed or spoken line may use for it. `group` is `verify`,
   `detect` or `monitor`. `appliesTo.scopes` lists what a run starts from:
   `entity`, `aoi` (a drawn point, line or polygon, or a place found by name),
@@ -90,22 +90,23 @@ starts them and Context ▸ Runs shows them.
   `{ summary, evidence, fallbacks, steps, artifacts }` from the result and the
   run's frozen input (default: those keys of `result.data`). Text kept in a run
   is data shown as given, or English source text with values, `{ text,
-  values }`, translated where it is shown (`src/workflows/runText.js`).
+values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
   order. A host registers its own the same way. `findWorkflow(defs, name)`
   finds one by id, English title or phrase.
 - `createRuns({ registry, catalog, artifacts })` starts and keeps runs for the
   session. `catalog` is the full tool catalog or a loader for it, not the
   voice surface's (which leaves some tools out). `start({ workflowId, params,
-  scope, requestId, origin })` freezes the params and scope, calls the tool
+scope, requestId, origin })` freezes the params and scope, calls the tool
   once and returns the run's record. The same `requestId` returns the same run.
   A workflow runs one at a time; a second start while one is going throws
-  `RunError` `busy`. A record has `runId`, `workflowId`, `origin` (`ui`,
+  `RunError` `busy`. Starting it again with the same params and scope
+  forgets the ended run it repeats, with its overlays. A record has `runId`, `workflowId`, `origin` (`ui`,
   `omnibar`, `chat`, `voice`, `mcp`), `resolvedInput`, `status` (`queued`,
   `running`, `succeeded`, `failed`, `cancelled`), `summary` (from `collect`),
   `toolSummary` (the tool's own English sentence, which voice says), `data`,
   `steps`, `fallbacks`, `evidence`, `mapArtifacts` and `error` (`{ code,
-  message }`: a tool's own `ToolError` message, else code `internal` with a
+message }`: a tool's own `ToolError` message, else code `internal` with a
   fixed message; a page in another language shows the code's text). Every change replaces the record with a new frozen one;
   `subscribe(fn)` hears each change, and `done(runId)` settles with the ended
   record. The newest 50 ended runs are kept.
@@ -343,44 +344,44 @@ and the development server's internal routes. See SECURITY.md.
 
 ## Tools
 
-| Tool                  | Reads         | Returns                                                       |
-| --------------------- | ------------- | ------------------------------------------------------------- |
-| `get_earthquakes`     | `earthquakes` | USGS M2.5+ events in the last 24 hours, strongest first        |
-| `get_active_fires`    | `fires`       | NASA FIRMS detections in an area, highest radiative power first |
-| `get_recent_launches` | `launches`    | Launch Library 2 launches in the last 30 days, newest first    |
-| `aircraft_in_area`    | `aircraft`    | Aircraft in an area, nearest first; `military: true` reads the `military` feed; `group_by` and `stats` count and summarize every match |
-| `find_aircraft`       | `aircraft`    | Aircraft anywhere by callsign, ICAO address or registration    |
-| `get_aircraft_track`  | `aircraft`    | Recent positions of one aircraft, thinned to 200 points        |
-| `get_aircraft_info`   | `aircraft`    | Aircraft type and registration, and flight route, from adsbdb  |
-| `vessels_in_area` | `vessels` | Ships reported by AIS in an area, nearest first, optionally by type; `group_by` and `stats` count and summarize every match |
-| `find_vessel` | `vessels` | Ships anywhere by MMSI, IMO number or name |
-| `get_vessel_track` | `vessels` | Recent positions of one ship by vessel id or MMSI, thinned to 200 points |
-| `next_satellite_pass` | `satellites` | Next pass over a place or point (default the ISS), with naked-eye visibility |
-| `satellites_overhead` | `satellites` | Satellites in a CelesTrak group above a place or point now, highest first |
-| `find_cctv_cameras` | `cctv` | Public cameras in an area, nearest first |
-| `get_cctv_snapshot` | `cctv` | An image from one camera, returned as image content; Street View fallbacks are labelled historical |
-| `find_alpr_cameras` | `alpr` | OpenStreetMap-mapped license plate readers in a US/Canadian area up to 3° |
-| `find_radio_stations` | `radio` | Radio Browser stations by area and/or search terms, with stream URLs |
-| `search_places` | `placeSearch` | Points of interest matching a query within an area (Google Places) |
-| `places_nearby` | `placeSearch` | Notable places around a place or point (Google Places) |
-| `plan_route` | `routing` | Walking, driving or cycling route over OpenStreetMap, with a simplified path |
-| `get_bike_share` | `bikeshare` | Live GBFS stations in an area, with bikes and docks available |
-| `get_transit_vehicles` | `transit` | Live GTFS-Realtime vehicle positions in an area, optionally one route |
-| `get_traffic_flow` | `traffic` | TomTom flow in a city-sized area: speed vs free flow, congested and closed road |
-| `get_weather` | `weather` | Current conditions at a place or point |
-| `get_weather_map` | `weatherMaps` | The latest NOAA radar, satellite or lightning map image over an area |
-| `get_wind` | `wind` | GFS or IFS model wind 10 m above ground at a location |
-| `get_recent_imagery` | `imagery` | The most recent clear Landsat/Sentinel-2 image of an area (VIIRS fallback). Names the newest 10 m Sentinel-2 day for boxes up to 200 km across. |
-| `find_submarine_cables` | `cables` | TeleGeography cables and landing points by area or name (CC BY-NC-SA 3.0) |
-| `find_infrastructure` | `infrastructure` | OpenStreetMap datacenters or dams in an area, nearest first (ODbL) |
-| `get_bhote_koshi_flood` | `events` | The 2026 Bhote Koshi flood: evidence trail in story order, flood path and imagery dates (CC BY-NC 4.0) |
-| `get_regional_brief` | `regional` | What and where a location is, its weather and recent headlines |
-| `get_cyclones` | `cyclones` | Active NHC/CPHC tropical cyclones, optionally in an area |
-| `get_fire_perimeters` | `perimeters` | Mapped WFIGS wildfire perimeters in an area, largest first, with when each was last mapped (WFIGS mapping time, else the record's last edit) |
-| `get_terrain_height` | `terrain` | Ground, geoid and ellipsoid heights at up to 20 points |
-| `find_military_installations` | `installations` | OpenStreetMap military sites in an area of at most 10° per side |
-| `get_map_features` | `features` | Administrative areas, named places or monuments at a location (needs Overpass) |
-| `situation_brief` | `weather` | Weather, earthquakes, fires, aircraft, ships and cyclones for an area, by section |
-| `military_awareness` | `military` | Military and other aircraft, ships and military installations within 250 km of a point, by section |
-| `show_in_gods_eye_view` | `app` | A view in God's Eye View: the live panel in clients with MCP Apps, and a link everywhere; takes another answer's view or an area or camera, layers, style, map, marks, something to follow, or street-level photos (Street View or Mapillary) at a place |
-| `panel_request` | `app` | Panel only: loads a path from the app's server for the God's Eye View panel |
+| Tool                          | Reads            | Returns                                                                                                                                                                                                                                                  |
+| ----------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_earthquakes`             | `earthquakes`    | USGS M2.5+ events in the last 24 hours, strongest first                                                                                                                                                                                                  |
+| `get_active_fires`            | `fires`          | NASA FIRMS detections in an area, highest radiative power first                                                                                                                                                                                          |
+| `get_recent_launches`         | `launches`       | Launch Library 2 launches in the last 30 days, newest first                                                                                                                                                                                              |
+| `aircraft_in_area`            | `aircraft`       | Aircraft in an area, nearest first; `military: true` reads the `military` feed; `group_by` and `stats` count and summarize every match                                                                                                                   |
+| `find_aircraft`               | `aircraft`       | Aircraft anywhere by callsign, ICAO address or registration                                                                                                                                                                                              |
+| `get_aircraft_track`          | `aircraft`       | Recent positions of one aircraft, thinned to 200 points                                                                                                                                                                                                  |
+| `get_aircraft_info`           | `aircraft`       | Aircraft type and registration, and flight route, from adsbdb                                                                                                                                                                                            |
+| `vessels_in_area`             | `vessels`        | Ships reported by AIS in an area, nearest first, optionally by type; `group_by` and `stats` count and summarize every match                                                                                                                              |
+| `find_vessel`                 | `vessels`        | Ships anywhere by MMSI, IMO number or name                                                                                                                                                                                                               |
+| `get_vessel_track`            | `vessels`        | Recent positions of one ship by vessel id or MMSI, thinned to 200 points                                                                                                                                                                                 |
+| `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category` gives the first to rise), with naked-eye visibility                                                                  |
+| `satellites_overhead`         | `satellites`     | Satellites in a CelesTrak group above a place or point now, highest first                                                                                                                                                                                |
+| `find_cctv_cameras`           | `cctv`           | Public cameras in an area, nearest first                                                                                                                                                                                                                 |
+| `get_cctv_snapshot`           | `cctv`           | An image from one camera, returned as image content; Street View fallbacks are labelled historical                                                                                                                                                       |
+| `find_alpr_cameras`           | `alpr`           | OpenStreetMap-mapped license plate readers in a US/Canadian area up to 3°                                                                                                                                                                                |
+| `find_radio_stations`         | `radio`          | Radio Browser stations by area and/or search terms, with stream URLs                                                                                                                                                                                     |
+| `search_places`               | `placeSearch`    | Points of interest matching a query within an area (Google Places)                                                                                                                                                                                       |
+| `places_nearby`               | `placeSearch`    | Notable places around a place or point (Google Places)                                                                                                                                                                                                   |
+| `plan_route`                  | `routing`        | Walking, driving or cycling route over OpenStreetMap, with a simplified path                                                                                                                                                                             |
+| `get_bike_share`              | `bikeshare`      | Live GBFS stations in an area, with bikes and docks available                                                                                                                                                                                            |
+| `get_transit_vehicles`        | `transit`        | Live GTFS-Realtime vehicle positions in an area, optionally one route                                                                                                                                                                                    |
+| `get_traffic_flow`            | `traffic`        | TomTom flow in a city-sized area: speed vs free flow, congested and closed road                                                                                                                                                                          |
+| `get_weather`                 | `weather`        | Current conditions at a place or point                                                                                                                                                                                                                   |
+| `get_weather_map`             | `weatherMaps`    | The latest NOAA radar, satellite or lightning map image over an area                                                                                                                                                                                     |
+| `get_wind`                    | `wind`           | GFS or IFS model wind 10 m above ground at a location                                                                                                                                                                                                    |
+| `get_recent_imagery`          | `imagery`        | The most recent clear Landsat/Sentinel-2 image of an area (VIIRS fallback). Names the newest 10 m Sentinel-2 day for boxes up to 200 km across.                                                                                                          |
+| `find_submarine_cables`       | `cables`         | TeleGeography cables and landing points by area or name (CC BY-NC-SA 3.0)                                                                                                                                                                                |
+| `find_infrastructure`         | `infrastructure` | OpenStreetMap datacenters or dams in an area, nearest first (ODbL)                                                                                                                                                                                       |
+| `get_bhote_koshi_flood`       | `events`         | The 2026 Bhote Koshi flood: evidence trail in story order, flood path and imagery dates (CC BY-NC 4.0)                                                                                                                                                   |
+| `get_regional_brief`          | `regional`       | What and where a location is, its weather and recent headlines                                                                                                                                                                                           |
+| `get_cyclones`                | `cyclones`       | Active NHC/CPHC tropical cyclones, optionally in an area                                                                                                                                                                                                 |
+| `get_fire_perimeters`         | `perimeters`     | Mapped WFIGS wildfire perimeters in an area, largest first, with when each was last mapped (WFIGS mapping time, else the record's last edit)                                                                                                             |
+| `get_terrain_height`          | `terrain`        | Ground, geoid and ellipsoid heights at up to 20 points                                                                                                                                                                                                   |
+| `find_military_installations` | `installations`  | OpenStreetMap military sites in an area of at most 10° per side                                                                                                                                                                                          |
+| `get_map_features`            | `features`       | Administrative areas, named places or monuments at a location (needs Overpass)                                                                                                                                                                           |
+| `situation_brief`             | `weather`        | Weather, earthquakes, fires, aircraft, ships and cyclones for an area, by section                                                                                                                                                                        |
+| `military_awareness`          | `military`       | Military and other aircraft, ships and military installations within 250 km of a point, by section                                                                                                                                                       |
+| `show_in_gods_eye_view`       | `app`            | A view in God's Eye View: the live panel in clients with MCP Apps, and a link everywhere; takes another answer's view or an area or camera, layers, style, map, marks, something to follow, or street-level photos (Street View or Mapillary) at a place |
+| `panel_request`               | `app`            | Panel only: loads a path from the app's server for the God's Eye View panel                                                                                                                                                                              |

@@ -137,6 +137,7 @@ test('the newest shown hand-drawn shape is the drawn scope, by its name or its k
       { lat: 1, lon: 1 },
     ],
     name: 'Fence',
+    drawn: true,
   });
   const scope = drawnScope([
     area({ name: 'Depot' }),
@@ -144,6 +145,7 @@ test('the newest shown hand-drawn shape is the drawn scope, by its name or its k
   ]);
   assert.equal(scope.geometry, 'polygon');
   assert.equal(scope.name, 'Depot');
+  assert.equal(scope.drawn, true, 'so a run draws no second pin on it');
   assert.deepEqual(scope.positions, [
     { lat: 10, lon: 20 },
     { lat: 12, lon: 20 },
@@ -209,6 +211,7 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
       geometry: 'point',
       positions: [{ lat: 50, lon: 30 }],
       name: 'Spot',
+      drawn: true,
     },
   });
   assert.equal(drawnScope([area(), pin]).geometry, 'point');
