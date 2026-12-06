@@ -21,7 +21,13 @@ import { createWfigsPerimeterSource } from '../layers/perimeters/source.js';
 import { createRadioSource } from '../layers/radio/source.js';
 import { createBundledCableSource } from '../layers/submarineCables/bundledSource.js';
 import { searchHls } from '../layers/recentImagery/catalog.js';
-import { rankLatest, wvsSnapshotUrl } from '../layers/recentImagery/model.js';
+import {
+  rankLatest,
+  tenMetreAllowed,
+  validateBox,
+  wvsSnapshotUrl,
+} from '../layers/recentImagery/model.js';
+import { searchS2Days } from '../layers/recentImagery/stac.js';
 import { createSatelliteSource } from '../layers/satellites/source.js';
 import { createTrafficSource } from '../layers/traffic/source.js';
 import { createTransitSource } from '../layers/transit/source.js';
@@ -41,8 +47,18 @@ import {
   createRouteService,
 } from './places.js';
 
-/** Construct every service Core's tools read. */
-export function createToolServices({ fetchImpl, appUrl, panelKey }) {
+/**
+ * Construct every service Core's tools read. `keylessGeocoder` (e.g.
+ * `createPhotonGeocoder`) looks place names up when the app's own route says
+ * it has no geocoder; none, the default, sends them nowhere else.
+ */
+export function createToolServices({
+  fetchImpl,
+  appUrl,
+  panelKey,
+  viewBounds,
+  keylessGeocoder = null,
+}) {
   if (typeof fetchImpl !== 'function')
     throw new TypeError('A fetch implementation is required');
   const requests = createApplicationRequestServices({ fetchImpl });
@@ -86,13 +102,42 @@ export function createToolServices({ fetchImpl, appUrl, panelKey }) {
       fetchImpl,
       tileFetchImpl: fetchImpl,
     }),
-    places: createGeocodePlaceService({ fetchImpl }),
+    places: createGeocodePlaceService({
+      fetchImpl,
+      keylessGeocoder,
+      ...(typeof viewBounds === 'function' ? { bounds: viewBounds } : {}),
+    }),
   };
 }
 
-/** Recent keyless satellite imagery: the clearest recent day and its image. */
-function createImageryService({ fetchImpl }) {
+/** How long the Sentinel-2 10 m search may take before its line is left out. */
+const TEN_METRE_TIMEOUT_MS = 8_000;
+/** One page of the newest scenes holds the newest day over a 200 km box. */
+const TEN_METRE_MAX_ITEMS = 100;
+
+/**
+ * latest and getSnapshot provide the clearest recent HLS or VIIRS day and
+ * its image. For boxes within the 10 m limit, newestTenMetre returns the
+ * newest Sentinel-2 day as { day, cloud }, or null if none arrives in time.
+ */
+export function createImageryService({
+  fetchImpl,
+  tenMetreTimeoutMs = TEN_METRE_TIMEOUT_MS,
+}) {
   return {
+    async newestTenMetre({ box, signal }) {
+      const validated = validateBox(box);
+      if (!validated.ok || !tenMetreAllowed(validated.box)) return null;
+      const { candidates } = await searchS2Days({
+        box: validated.box,
+        fetchImpl,
+        signal,
+        deadlineMs: tenMetreTimeoutMs,
+        maxItems: TEN_METRE_MAX_ITEMS,
+      });
+      const newest = candidates[0];
+      return newest ? { day: newest.day, cloud: newest.cloud } : null;
+    },
     async latest({ box, signal }) {
       const result = await searchHls({ box, fetchImpl, signal });
       return {

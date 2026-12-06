@@ -3,6 +3,7 @@ export const SPRITE_LAYER_ORDER = Object.freeze([
   'shipwrecks',
   'cctv',
   'firms',
+  'fire-perimeters',
   'wildlife-sightings',
   'bikeshare',
   'transit',
@@ -29,3 +30,10 @@ export function spriteDrawOrder(layerId) {
   const index = SPRITE_LAYER_ORDER.indexOf(layerId);
   return index < 0 ? 0 : index - SPRITE_LAYER_ORDER.length;
 }
+
+/**
+ * The draw order (`SetSpec.drawOrder`) for trails and orbital paths: strictly
+ * below every sprite layer in `SPRITE_LAYER_ORDER`, so aircraft, vessel and
+ * satellite sprites always draw cleanly on top of trails in every renderer.
+ */
+export const TRAIL_DRAW_ORDER = -(SPRITE_LAYER_ORDER.length + 1);

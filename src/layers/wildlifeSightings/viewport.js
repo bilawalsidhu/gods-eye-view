@@ -1,12 +1,4 @@
-import {
-  WILDLIFE_MAX_VIEW_DEGREES,
-  WILDLIFE_RETRY_MIN_MS,
-  WILDLIFE_RETRY_MAX_MS,
-} from './policy.js';
-
-export { snapWildlifeBox } from './bounds.js';
-
-const cleanDegree = (value) => Math.round(value * 1e8) / 1e8;
+import { cleanDegree, WILDLIFE_MAX_VIEW_DEGREES } from './bounds.js';
 
 function validBox(box) {
   return (
@@ -68,11 +60,4 @@ export function wildlifeViewportBoxes(rectangle) {
       north: box.north,
       east,
     }));
-}
-
-/** 30 seconds, doubling to a four-minute ceiling, for local retry guidance. */
-export function retryDelayMs(previousMs) {
-  return Number.isFinite(previousMs) && previousMs > 0
-    ? Math.min(WILDLIFE_RETRY_MAX_MS, previousMs * 2)
-    : WILDLIFE_RETRY_MIN_MS;
 }

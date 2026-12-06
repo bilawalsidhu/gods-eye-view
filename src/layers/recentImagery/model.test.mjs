@@ -2,31 +2,38 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  boxForSite,
   boxFromPin,
+  boxesOverlap,
   lonSpanDeg,
+  maxCloudPercent,
+  withinMaxCloud,
   nonCrossingBoxes,
-  boxFromRectangle,
   boxSideKm,
   coverageFor,
   boxCentre,
   dequantizeBox,
+  fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
   gibsTemplate,
   groupGranulesByDay,
+  hlsDaysOver,
   mergeCandidates,
   parseCandidateKey,
   quantizeBox,
   rankLatest,
-  shortDay,
   thumbnailOrder,
   utcDay,
   validateBox,
-  viewTooLargeMessage,
+  sizeRefusal,
+  tenMetreAllowed,
   viirsCandidates,
   wvsSnapshotUrl,
+  boxViewHeightM,
 } from './model.js';
 import { BOX } from './testDoubles.mjs';
+import { READOUT_WORDS } from './display.js';
 
 function granule(overrides = {}) {
   return {
@@ -52,6 +59,39 @@ function hls(product, day, clouds, extra = {}) {
   );
   return { ...groupGranulesByDay(granules)[0], ...extra };
 }
+
+test('a whole-globe view is refused for its size, not for reaching the poles', () => {
+  const globe = validateBox({ west: -180, south: -90, east: 180, north: 90 });
+  assert.equal(globe.reason, 'too-large');
+  assert.match(globe.message, /^Box is [\d,]+ km wide · limit 1,000 km$/);
+});
+
+test('boxesOverlap: shared ground, edges included, across the dateline both ways', () => {
+  assert.equal(boxesOverlap(BOX, BOX), true);
+  assert.equal(
+    boxesOverlap(BOX, { west: -97.7, south: 30.3, east: -97.6, north: 30.4 }),
+    true,
+    'touching corners overlap',
+  );
+  assert.equal(
+    boxesOverlap(BOX, { west: 30.4, south: 50.4, east: 30.6, north: 50.5 }),
+    false,
+  );
+  const fiji = { west: 179, south: -18, east: -177, north: -17 };
+  assert.equal(
+    boxesOverlap(fiji, { west: -178, south: -17.5, east: -176, north: -16 }),
+    true,
+  );
+  assert.equal(
+    boxesOverlap({ west: 178, south: -18, east: 179.5, north: -17 }, fiji),
+    true,
+  );
+  assert.equal(
+    boxesOverlap(fiji, { west: 0, south: -18, east: 1, north: -17 }),
+    false,
+  );
+  assert.equal(boxesOverlap(BOX, null), false);
+});
 
 test('validateBox refuses polar, degenerate, invalid and oversized boxes, and accepts a short dateline arc', () => {
   const reason = (box) => validateBox(box).reason;
@@ -105,7 +145,7 @@ test('validateBox refuses polar, degenerate, invalid and oversized boxes, and ac
   );
   assert.equal(validateBox({ west: 0, south: 0, east: 8, north: 8 }).ok, true);
   assert.equal(
-    viewTooLargeMessage(2400),
+    sizeRefusal('View', 2400),
     'View is 2,400 km wide · limit 1,000 km',
   );
   // Latitudes are ordered; longitudes are never swapped.
@@ -149,6 +189,17 @@ test('ZOOM IN: the height whose top-down view is 400 km wide, clamped to 5–400
     lat: 1,
   });
   assert.equal(boxCentre(null), null);
+});
+
+test('fitCentreLat keeps the fitted view inside ±85.05°', () => {
+  assert.equal(fitCentreLat(50, 400_000, Math.PI / 3), 50);
+  assert.ok(Math.abs(fitCentreLat(88, 400_000, Math.PI / 3) - 82.954) < 1e-3);
+  assert.ok(Math.abs(fitCentreLat(-88, 400_000, Math.PI / 3) + 82.954) < 1e-3);
+  assert.equal(
+    fitCentreLat(88, 400_000),
+    fitCentreLat(88, 400_000, Math.PI / 3),
+    'without a FOV, a 60° view',
+  );
 });
 
 test('box width is the longitude span at the mid-latitude; a dateline box uses the short arc', () => {
@@ -195,15 +246,86 @@ test('boxFromPin builds a 10 km square within 2% at any latitude and refuses wha
   assert.equal(boxFromPin(0, 85.04).north, 85.0511, 'clamped, still valid');
 });
 
-test('rectangles convert from radians and the share-link quantization round-trips', () => {
-  const box = boxFromRectangle({
-    west: -Math.PI / 2,
-    south: 0,
-    east: -Math.PI / 4,
-    north: Math.PI / 6,
+test('a site box is its outline padded 7.5% a side, across the dateline too', () => {
+  const site = { west: -97.8, south: 30.2, east: -97.6, north: 30.4 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, false);
+  for (const [edge, value] of Object.entries({
+    west: -97.815,
+    south: 30.185,
+    east: -97.585,
+    north: 30.415,
+  }))
+    assert.ok(Math.abs(box[edge] - value) < 1e-9, `${edge} ${box[edge]}`);
+  // Fiji's outline spans the dateline: the padded box stays the short arc.
+  const fiji = boxForSite({
+    west: 179.8,
+    south: -17,
+    east: -179.8,
+    north: -16.6,
   });
-  assert.ok(Math.abs(box.west + 90) < 1e-9 && Math.abs(box.north - 30) < 1e-9);
-  assert.equal(boxFromRectangle(null), null);
+  assert.ok(fiji.box.west > fiji.box.east, 'still a dateline box');
+  assert.ok(Math.abs(fiji.box.west - 179.77) < 1e-9, `west ${fiji.box.west}`);
+  assert.ok(Math.abs(fiji.box.east - -179.77) < 1e-9, `east ${fiji.box.east}`);
+  assert.equal(validateBox(fiji.box).ok, true);
+  // Padding that passes ±180 wraps into the short-arc form.
+  const edge = boxForSite({ west: 179.5, south: 0, east: 179.99, north: 0.5 });
+  assert.ok(edge.box.west > edge.box.east && edge.box.east < -179.9);
+  assert.equal(boxForSite({ west: NaN, south: 0, east: 1, north: 1 }), null);
+});
+
+test('a small site grows about its centre to 1 km a side', () => {
+  // A data centre about 100 m across.
+  const site = { west: 8.68, south: 50.11, east: 8.6814, north: 50.1109 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, false);
+  const { width, height } = boxSideKm(box);
+  assert.ok(Math.abs(width - 1) < 0.01, `width ${width}`);
+  assert.ok(Math.abs(height - 1) < 0.01, `height ${height}`);
+  const centre = boxCentre(box);
+  assert.ok(Math.abs(centre.lon - 8.6807) < 1e-9);
+  assert.ok(Math.abs(centre.lat - 50.11045) < 1e-9);
+  // A long thin dam grows across only; along, it keeps its padding.
+  const dam = boxSideKm(
+    boxForSite({ west: 10, south: 45, east: 10.05, north: 45.0001 }).box,
+  );
+  assert.ok(Math.abs(dam.height - 1) < 0.01, `height ${dam.height}`);
+  assert.ok(dam.width > 4, `width ${dam.width}`);
+  // One point (a zero-size outline) gets the 1 km box too.
+  const point = boxSideKm(
+    boxForSite({ west: 5, south: 5, east: 5, north: 5 }).box,
+  );
+  assert.ok(
+    Math.abs(point.width - 1) < 0.01 && Math.abs(point.height - 1) < 0.01,
+  );
+});
+
+test('a site over the size cap gets the largest box allowed, centred on it', () => {
+  // About 1,500 km wide.
+  const site = { west: -120, south: 35, east: -104, north: 42 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, true);
+  assert.equal(validateBox(box).ok, true);
+  const { width, height } = boxSideKm(box);
+  assert.ok(width > 999 && height > 999, `${width} × ${height}`);
+  const centre = boxCentre(box);
+  assert.ok(Math.abs(centre.lon - -112) < 1e-9);
+  assert.ok(Math.abs(centre.lat - 38.5) < 1e-9);
+  // Its padding alone carries a 960 km site over the cap.
+  const padded = boxForSite({ west: 0, south: 0, east: 0.1, north: 8.6 });
+  assert.equal(padded.centred, true);
+});
+
+test('a site the layer cannot show keeps its box, for the layer to refuse', () => {
+  const polar = boxForSite({ west: 10, south: 86, east: 10.2, north: 86.1 });
+  assert.equal(polar.centred, false);
+  assert.equal(validateBox(polar.box).reason, 'polar');
+  // Padding never carries a site inside the limit beyond it.
+  const near = boxForSite({ west: 10, south: 85.04, east: 10.1, north: 85.05 });
+  assert.equal(validateBox(near.box).ok, true);
+});
+
+test('the share-link quantization round-trips', () => {
   const ints = quantizeBox({
     west: -97.812345678,
     south: 30.2,
@@ -232,8 +354,6 @@ test('days and candidate keys are real UTC calendar days', () => {
   });
   assert.equal(parseCandidateKey('X30:2026-09-10'), null);
   assert.equal(parseCandidateKey('S30:2026-02-30'), null);
-  assert.equal(shortDay('2026-09-18'), 'Sep 18');
-  assert.equal(shortDay('nope'), '');
 });
 
 test('granules group into one candidate per product and UTC day, newest first', () => {
@@ -300,6 +420,118 @@ test('merging sorts newest day first, then S30, L30, VIIRS, and the first key wi
     ],
   );
   assert.deepEqual(merged[0].cloud, { min: 7, max: 7 });
+});
+
+test('a complete collection keeps its clear day when only the other collection was capped', () => {
+  const view = { west: 0.1, south: 0.1, east: 0.9, north: 0.9 };
+  const footprint = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  const scene = (product, day, cloud) =>
+    granule({
+      id: `${product}-${day}`,
+      product,
+      cloud,
+      footprint,
+      timeStart: `${day}T17:12:00Z`,
+      timeEnd: `${day}T17:14:00Z`,
+    });
+  const cloudy = Array.from({ length: 10 }, (_, i) =>
+    scene('S30', `2026-11-${20 + i}`, 80),
+  );
+  const candidates = groupGranulesByDay([
+    ...cloudy,
+    scene('L30', '2026-12-01', 5),
+  ]);
+  const answer = { candidates, truncated: true, errors: [] };
+  const ranked = rankLatest(
+    hlsDaysOver({ ...answer, truncatedProducts: ['S30'] }, view),
+  );
+  assert.equal(ranked.reason, 'clear');
+  assert.equal(ranked.candidate.day, '2026-12-01');
+  assert.notEqual(rankLatest(hlsDaysOver(answer, view)).reason, 'clear');
+});
+
+test("a capped collection's oldest day cuts only its own days, not the other collection's", () => {
+  const view = { west: 0.1, south: 0.1, east: 0.9, north: 0.9 };
+  const footprint = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  ];
+  const scene = (product, day, cloud) =>
+    granule({
+      id: `${product}-${day}`,
+      product,
+      cloud,
+      footprint,
+      timeStart: `${day}T17:12:00Z`,
+      timeEnd: `${day}T17:14:00Z`,
+    });
+  // S30 was capped with Dec 2 its oldest day read, clear but maybe partial;
+  // L30 came back whole, its clear Dec 1 older than S30's cut.
+  const candidates = groupGranulesByDay([
+    scene('S30', '2026-12-03', 80),
+    scene('S30', '2026-12-02', 4),
+    scene('L30', '2026-12-02', 70),
+    scene('L30', '2026-12-01', 5),
+  ]);
+  const days = hlsDaysOver(
+    { candidates, truncated: true, truncatedProducts: ['S30'], errors: [] },
+    view,
+  );
+  assert.deepEqual(
+    days.map((c) => c.key),
+    ['S30:2026-12-03', 'L30:2026-12-02', 'L30:2026-12-01'],
+  );
+  const ranked = rankLatest(days);
+  assert.equal(ranked.reason, 'clear');
+  assert.equal(ranked.candidate.key, 'L30:2026-12-01');
+});
+
+test('a cloudy footprint whose bounds reach the view but whose polygon does not leaves the day clear', () => {
+  const view = { west: 0.03, south: 0.03, east: 1.03, north: 1.03 };
+  const scene = (id, cloud, footprint) =>
+    granule({
+      id,
+      cloud,
+      footprint,
+      timeStart: '2026-12-01T17:12:00Z',
+      timeEnd: '2026-12-01T17:14:00Z',
+    });
+  const clear = scene('clear', 4, [
+    [-0.5, -0.5],
+    [1.5, -0.5],
+    [1.5, 1.5],
+    [-0.5, 1.5],
+  ]);
+  const outside = scene('outside', 80, [
+    [0.99, 1.1],
+    [1.1, 0.99],
+    [1.21, 1.1],
+    [1.1, 1.21],
+  ]);
+  const inside = scene('inside', 80, [
+    [0.91, 1.02],
+    [1.02, 0.91],
+    [1.13, 1.02],
+    [1.02, 1.13],
+  ]);
+  const rankWith = (neighbour) =>
+    rankLatest(
+      hlsDaysOver(
+        {
+          candidates: groupGranulesByDay([clear, neighbour]),
+        },
+        view,
+      ),
+    );
+  assert.equal(rankWith(outside).reason, 'clear');
+  assert.notEqual(rankWith(inside).reason, 'clear');
 });
 
 test('coverage samples the box corners and centre against the union of footprints', () => {
@@ -420,10 +652,10 @@ test('START HERE prefers a day that covers the whole box over a newer sliver', (
 test('the readout is one UTC line with age, sensor, resolution and scene cloud', () => {
   const now = '2026-09-21T12:00:00Z';
   const readout = (granules) =>
-    formatCandidateReadout(groupGranulesByDay(granules)[0], now);
+    formatCandidateReadout(groupGranulesByDay(granules)[0], now, READOUT_WORDS);
   assert.equal(
     readout([granule({ timeStart: '2026-09-18T17:12:10Z' })]),
-    'Sep 18, 2026 17:12Z · 3 days ago · Sentinel-2 via HLS · 30 m · 12% scene cloud',
+    'Sep 18, 2026 17:12Z · 3 days ago · Sentinel-\u20602 via HLS · 30\u00a0m · 12% scene cloud',
   );
   assert.equal(
     readout([
@@ -435,7 +667,7 @@ test('the readout is one UTC line with age, sensor, resolution and scene cloud',
         timeEnd: '2026-09-18T17:20:30Z',
       }),
     ]),
-    'Sep 18, 2026 17:12–17:20Z · 3 days ago · Sentinel-2 via HLS · 30 m · 12–18% scene cloud',
+    'Sep 18, 2026 17:12–17:20Z · 3 days ago · Sentinel-\u20602 via HLS · 30\u00a0m · 12–18% scene cloud',
   );
   assert.equal(
     readout([
@@ -446,11 +678,15 @@ test('the readout is one UTC line with age, sensor, resolution and scene cloud',
         timeEnd: null,
       }),
     ]),
-    'Sep 20, 2026 16:05Z · yesterday · Landsat 8/9 via HLS · 30 m · cloud unknown',
+    'Sep 20, 2026 16:05Z · yesterday · Landsat 8/9 via HLS · 30\u00a0m · cloud unknown',
   );
   assert.equal(
-    formatCandidateReadout(viirsCandidates('2026-09-21', 1)[0], now),
-    'Sep 21, 2026 · today · VIIRS NOAA-21 · 250 m · overview · cloud unknown',
+    formatCandidateReadout(
+      viirsCandidates('2026-09-21', 1)[0],
+      now,
+      READOUT_WORDS,
+    ),
+    'Sep 21, 2026 · today · VIIRS NOAA-\u206021 · 250\u00a0m · overview · cloud unknown',
   );
   assert.equal(formatCandidateReadout(null), '');
 });
@@ -547,4 +783,224 @@ test('boxFromPin returns the short-arc box for a pin near the dateline', () => {
   const high = boxFromPin(-179.99, 60);
   spanOk(high);
   assert.ok(high.west > high.east);
+});
+
+test('missing imagery edges do not turn into invented zero coordinates', () => {
+  for (const value of [null, undefined, '', ' ', false, true]) {
+    const box = { west: value, south: 0, east: 1, north: 1 };
+    assert.equal(validateBox(box).ok, false);
+    assert.equal(validateBox(box).reason, 'invalid');
+    assert.equal(boxCentre(box), null);
+  }
+  assert.equal(validateBox({ west: 0, south: 0, east: 1, north: 1 }).ok, true);
+  assert.equal(
+    validateBox({ west: '0', south: '0', east: '1', north: '1' }).ok,
+    true,
+  );
+});
+
+test('every edge and every box entry point refuses a missing edge', async () => {
+  const blanks = [null, undefined, '', ' ', false, [], {}];
+  for (const edge of ['west', 'south', 'east', 'north']) {
+    for (const value of blanks) {
+      const box = { west: 1, south: 1, east: 2, north: 2, [edge]: value };
+      assert.equal(validateBox(box).ok, false, `${edge}=${String(value)}`);
+      // A share link with any blank edge decodes to no box.
+      assert.equal(dequantizeBox(box), null, `share ${edge}`);
+    }
+  }
+  assert.ok(dequantizeBox({ west: 0, south: 0, east: 100000, north: 100000 }));
+});
+
+test('S2 sorts before S30 on the same day', () => {
+  const merged = mergeCandidates([
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-29', [5])],
+  ]);
+  assert.deepEqual(
+    merged.map((c) => c.product),
+    ['S2', 'S30'],
+  );
+});
+
+test('START HERE takes a clear S2 day over the same day HLS', () => {
+  const result = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-29', [5]),
+  ]);
+  assert.equal(result.candidate.product, 'S2');
+  assert.equal(result.reason, 'clear');
+});
+
+test('a newer clear HLS day beats an older clear S2 day', () => {
+  const result = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-27', [5]),
+  ]);
+  assert.equal(result.reason, 'clear');
+  assert.equal(result.candidate.product, 'S30');
+});
+
+test('a clear S2 day one day older beats a newer clear HLS day', () => {
+  const { candidate, reason } = rankLatest([
+    hls('S30', '2026-11-29', [5]),
+    hls('S2', '2026-11-28', [5]),
+  ]);
+  assert.equal(candidate.product, 'S2');
+  assert.equal(reason, 'clear');
+});
+
+test('prefer mode takes an older clear S2 day', () => {
+  const { candidate } = rankLatest(
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-22', [5])],
+    { tenMetre: 'prefer' },
+  );
+  assert.equal(candidate.product, 'S2');
+});
+
+test('prefer mode keeps the tier order', () => {
+  const { candidate } = rankLatest(
+    [hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-28', [95])],
+    { tenMetre: 'prefer' },
+  );
+  assert.equal(candidate.product, 'S30');
+});
+
+test('a cloudy S2 day does not beat a newer clear HLS day', () => {
+  assert.equal(
+    rankLatest([hls('S30', '2026-11-29', [5]), hls('S2', '2026-11-28', [95])])
+      .candidate.product,
+    'S30',
+  );
+});
+
+test('the 10 m limit is 200 km', () => {
+  const square = (km) => {
+    const half = km / 2 / 111.32;
+    return { west: -half, east: half, south: -half, north: half };
+  };
+  assert.equal(tenMetreAllowed(square(199.9)), true);
+  assert.equal(tenMetreAllowed(square(200.1)), false);
+});
+
+test('the 200 km limit is measured on the share-rounded box and survives a round trip', () => {
+  for (const [south, east, allowed] of [
+    [-5000, 179662, true],
+    [-5000, 179663, false],
+    [5995000, 359324, true],
+    [5995000, 359325, false],
+  ]) {
+    const box = dequantizeBox({ west: 0, east, south, north: south + 10000 });
+    assert.equal(tenMetreAllowed(box), allowed);
+    assert.equal(tenMetreAllowed(dequantizeBox(quantizeBox(box))), allowed);
+  }
+});
+
+test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
+  assert.equal(
+    formatCandidateReadout(
+      groupGranulesByDay([
+        granule({
+          product: 'S2',
+          cloud: 7,
+          timeStart: '2026-09-20T07:22:45Z',
+          timeEnd: '2026-09-20T07:22:45Z',
+        }),
+      ])[0],
+      '2026-09-21T12:00:00Z',
+      READOUT_WORDS,
+    ),
+    'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
+  );
+});
+
+test('the height whose top-down view shows a whole box, a little wider than the box', () => {
+  const view = {
+    width: 1000,
+    height: 500,
+    fovy: 2 * Math.atan(Math.tan(Math.PI / 6) / 2),
+  };
+  const halfV = Math.tan(view.fovy / 2);
+  const halfH = halfV * 2;
+  const kmPerDeg = 111.32;
+  for (const box of [
+    { west: 51.3, south: 25.1, east: 51.7, north: 25.5 },
+    { west: -97.8, south: 30.2, east: -97.79, north: 30.4 },
+    { west: 10, south: 59, east: 12, north: 59.2 },
+  ]) {
+    const km = boxViewHeightM(box, view) / 1000;
+    const lat = ((box.south + box.north) / 2) * (Math.PI / 180);
+    const wideKm = (box.east - box.west) * kmPerDeg * Math.cos(lat);
+    const tallKm = (box.north - box.south) * kmPerDeg;
+    // Both sides fit, and the tighter one fills most of the view.
+    assert.ok(km * halfH * 2 >= wideKm, `${JSON.stringify(box)} wide`);
+    assert.ok(km * halfV * 2 >= tallKm, `${JSON.stringify(box)} tall`);
+    const fill = Math.max(wideKm / (km * halfH * 2), tallKm / (km * halfV * 2));
+    assert.ok(
+      fill > 0.7 && fill < 0.95,
+      `${JSON.stringify(box)} fills ${fill}`,
+    );
+  }
+  // Across the dateline as its mirror on the other side.
+  const across = boxViewHeightM(
+    { west: 179.8, south: -17, east: -179.9, north: -16.8 },
+    view,
+  );
+  const mirror = boxViewHeightM(
+    { west: -0.2, south: -17, east: 0.1, north: -16.8 },
+    view,
+  );
+  assert.ok(Math.abs(across - mirror) < 1e-6);
+  assert.equal(boxViewHeightM(null, view), null);
+});
+
+test('a centred site box stays under the cap through a share link', () => {
+  // Sites over the cap at many latitudes and widths; the link rounds edges.
+  for (let lat = -70; lat <= 70; lat += 3.7)
+    for (let span = 9; span <= 40; span += 2.3) {
+      const site = {
+        west: 10,
+        south: lat - 5,
+        east: 10 + span,
+        north: lat + 5,
+      };
+      const result = boxForSite(site);
+      assert.equal(result.centred, true, JSON.stringify(site));
+      const restored = dequantizeBox(quantizeBox(result.box));
+      assert.equal(
+        validateBox(restored).ok,
+        true,
+        `${JSON.stringify(site)} → ${validateBox(restored).message}`,
+      );
+    }
+});
+
+test('withinMaxCloud: a day passes when its cloudiest scene is at or under the limit', () => {
+  const day = (max, product = 'S30') => ({
+    product,
+    cloud: max === null ? null : { min: 0, max },
+  });
+  assert.equal(withinMaxCloud(day(20), 20), true);
+  assert.equal(withinMaxCloud(day(21), 20), false);
+  // Unknown cloud cannot be said to be under a limit.
+  assert.equal(withinMaxCloud(day(null), 50), false);
+  // Any.
+  assert.equal(withinMaxCloud(day(90), null), true);
+  // The daily overview has no cloud figure and always passes.
+  assert.equal(withinMaxCloud(day(null, 'VIIRS'), 10), true);
+  assert.equal(withinMaxCloud(day(9, 'S2'), 10), true);
+});
+
+test('withinMaxCloud compares the whole percent a day card shows', () => {
+  const day = (max) => ({ product: 'S30', cloud: { min: 0, max } });
+  // The card reads "10% cloud" for 10.2%, so ≤10% keeps it.
+  assert.equal(withinMaxCloud(day(10.2), 10), true);
+  // 10.6% reads "11% cloud" and leaves.
+  assert.equal(withinMaxCloud(day(10.6), 10), false);
+});
+
+test('maxCloudPercent reads the option values and rejects the rest', () => {
+  assert.deepEqual(
+    ['any', '50', '20', '10', '33', null, undefined, 20].map(maxCloudPercent),
+    [null, 50, 20, 10, null, null, null, 20],
+  );
 });

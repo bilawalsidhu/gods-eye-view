@@ -62,6 +62,7 @@ function make(log, overrides = {}) {
     canvas: { clientWidth: 800, clientHeight: 400 },
     screenSpaceCameraController: own,
     isDestroyed: () => false,
+    _globeHeightDirty: true,
   };
   const controller = fakeController(log);
   const part = createControlledCamera({
@@ -75,7 +76,14 @@ function make(log, overrides = {}) {
     keyTarget: null,
     ...overrides,
   });
-  return { part, camera, own, native: controller.given().native, controller };
+  return {
+    part,
+    scene,
+    camera,
+    own,
+    native: controller.given().native,
+    controller,
+  };
 }
 
 test('the native camera reads Cesium’s camera and writes the eye exactly', () => {
@@ -380,4 +388,13 @@ test('a canvas resized keeps the vertical field of view last written', () => {
   camera.frustum.aspectRatio = 0.5;
   part.before({ now: 2, time: 2 });
   assert.equal(camera.frustum.fov, 0.8);
+});
+
+test('Cesium’s read of the ground under the eye is paced while the controller drives, and its own again after', () => {
+  const { part, scene } = make([]);
+  const flag = () =>
+    Object.getOwnPropertyDescriptor(scene, '_globeHeightDirty');
+  assert.equal(typeof flag().get, 'function');
+  part.dispose();
+  assert.equal(flag().value, true);
 });

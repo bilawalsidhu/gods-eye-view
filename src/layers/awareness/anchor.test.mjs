@@ -35,8 +35,6 @@ test('passive Contacts releases its installation anchor and subject refresh cann
       collectSourceStates: () => ({}),
       sourceRevision: () => 'current',
     },
-    navigation: { isFlightLayer: () => false },
-    model: { awarenessRefreshRequired: () => false },
     rendering: { renderVisual() {}, scheduleDirectionOverlayUpdate() {} },
   };
   const controls = createControls({ state, services, parts }).methods;

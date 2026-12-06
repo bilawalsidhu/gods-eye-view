@@ -11,6 +11,7 @@ import { createPhotos } from './photos.js';
 import { createTesting } from './testing.js';
 import { createEvidence } from './evidence.js';
 import { createQueries } from './queries.js';
+import { createControls } from './controls.js';
 import { followsClock } from './policy.js';
 import {
   createSnapshotTimeline,
@@ -32,14 +33,15 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
   parts.testing = createTesting(context);
   parts.evidence = createEvidence(context);
   parts.queries = createQueries(context);
+  parts.controls = createControls(context);
   parts.snapshots = createVesselSnapshotRenderer({
     state: vesselState.state,
     placement: services?.placement ?? null,
-    records: vesselState.state.records,
     rendering: parts.rendering,
     tracking: parts.tracking,
     selection: parts.selection,
     cards: parts.cards,
+    photos: parts.photos,
     followsClock: () => followsClock(vesselState),
   });
 
@@ -50,7 +52,11 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     readArea: vesselViewArea,
     getRowLimit: parts.rendering.renderRowLimit,
     readCount: () => vesselState.state.records.all.length,
-    applyRows: parts.snapshots.reconcileVessels,
+    applyRows: (...args) => {
+      parts.snapshots.reconcileVessels(...args);
+      // The water level under the vessels now in view, if not yet known.
+      parts.tracking.warmWaterSurface();
+    },
     classifySnapshot: parts.queries.classifyAisFeedSnapshot,
     isDefinitiveTransportFailure: parts.lifecycle.isDefinitiveTransportFailure,
     isGraceEligibleTransport: parts.lifecycle.isGraceEligibleTransport,
@@ -69,8 +75,8 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     id: 'ais-live-vessels',
     clock: worldClock,
     source: () => vesselState._source,
-    load: (atMs, { signal, replace }) =>
-      parts.ingestion.loadAt(atMs, { signal, replace }),
+    load: (atMs, { signal, replace, applying }) =>
+      parts.ingestion.loadAt(atMs, { signal, replace, applying }),
     clear: () => {
       const { state } = vesselState;
       if (state.viewer)
@@ -88,30 +94,20 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     parts.queries.methods,
     parts.lifecycle.methods,
     parts.ingestion.methods,
+    parts.controls.methods,
   );
   layer.source = source?.label || 'Vessels';
   Object.assign(layer, {
-    applyVesselFocusDeemphasis: parts.rendering.applyVesselFocusDeemphasis,
-    buildVesselCard: parts.cards.buildVesselCard,
-    buildSelectedVesselCard: parts.cards.buildSelectedVesselCard,
-    cardScreenSeparated: parts.cards.cardScreenSeparated,
-    /** The vessel's Open Vessel Photos photo, once its lookup answered. */
+    /** The vessel's Wikimedia Commons photo, once its lookup found one. */
     getVesselPhoto: (id) =>
       parts.photos.vesselPhoto(vesselState.state.records.byId.get(id)),
+    /**
+     * Where the vessel's photo lookup stands: 'pending', 'found' or
+     * 'missing'; null when it was not asked for or the source has no photos.
+     */
+    getVesselPhotoStatus: (id) =>
+      parts.photos.vesselPhotoStatus(vesselState.state.records.byId.get(id)),
   });
   Object.defineProperty(layer, 'testing', { value: parts.testing });
   return layer;
 }
-export { AIS_FIRST_CONNECT_GRACE_MS } from './policy.js';
-export {
-  VESSEL_OVERLAY_SOURCE_ID,
-  VESSEL_LABEL_GRID_PX,
-  VESSEL_DEFAULT_LABEL_LIMIT,
-  VESSEL_OVERLAY_MAX_COHORT,
-  VESSEL_CARD_FADE_DISTANCE_M,
-  normalizeVesselType,
-  vesselTypeCss,
-  accentForVesselType,
-  vesselOverlayCohortLimit,
-  applyVesselOverlayPolicy,
-} from '../../data/vesselLabels.js';

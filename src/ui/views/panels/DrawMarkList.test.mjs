@@ -56,7 +56,7 @@ test('lists only hand-drawn marks, named or by kind, with Import-style actions',
   assert.equal(control('a1', 'name').value, '');
   assert.equal(control('a1', 'name').placeholder, 'Line · 950 m');
   assert.equal(control('a2', 'name').value, 'Camp');
-  assert.match(control('a2', 'swatch').style.background, /#ffb547|rgb\(255, 181, 71\)/);
+  assert.match(control('a2', 'swatch').style.background, /#f59e0b|rgb\(245, 158, 11\)/);
   assert.equal(control('a2', 'toggle').getAttribute('aria-label'), 'Hide Camp');
   assert.equal(control('a2', 'toggle').hasAttribute('aria-pressed'), false, 'the label says the state');
   assert.equal(control('a2', 'fly').getAttribute('aria-label'), 'Fly to Camp');

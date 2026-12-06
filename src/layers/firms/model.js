@@ -21,6 +21,12 @@ import {
   LABEL_MIN_SEP_PX,
 } from './policy.js';
 import { ICON_CULL_HEIGHT_M } from '../../data/iconSet.js';
+import { cardClearance } from '../../overlays/worldOverlayTokens.js';
+
+/** A fire's display id. Its index can change between snapshots. */
+export function fireId(fire) {
+  return `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`;
+}
 
 export function createModel({
   layerState,
@@ -50,7 +56,7 @@ export function createModel({
       return t || null;
     };
     return {
-      id: `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`,
+      id: fireId(fire),
       lat: num(fire?.lat),
       lon: num(fire?.lon),
       frp: num(fire?.frp),
@@ -131,7 +137,7 @@ export function createModel({
   /**
    * The ramp stop for a fire radiative power (stepped, weakest first).
    * Intensity alone drives the color: confidence feeds the card text and the
-   * switch, brightness is unreliable (saturates at 367 K) — see HAL-675.
+   * switch, brightness is unreliable (saturates at 367 K).
    * @param {number} frp - Megawatts.
    * @returns {{name: string, minFrp: number, color: number[]}}
    */
@@ -426,18 +432,16 @@ export function createModel({
 
   function applyFirmsOverlayPolicy(card, fadeDistance) {
     const selected = card?.selected === true;
-    const rawGap = Number(card?.gapPx) || 10;
-    const gapPx = Math.max(12, rawGap + 8);
     return {
       ...card,
       variant: selected ? 'selected' : 'card',
       protected: selected,
       collisionGroup: 'ambient-card',
       cardStyle: 'tactical',
-      gapPx,
-      leaderOffsetPx: Math.max(2, gapPx - 6),
-      verticalOnly: true,
-      viewportMargin: 4,
+      // A selected card's leader starts close to its tight renderer-owned bracket.
+      ...cardClearance(Number(card?.gapPx) || 10, {
+        leaderInsetPx: selected ? 10 : 6,
+      }),
       maxDistance: selected ? Number.POSITIVE_INFINITY : fadeDistance,
       distanceFadeStartRatio: 0.7,
       edgeFade: 'keyhole',
@@ -609,5 +613,6 @@ export function createModel({
     formatAgeLabel,
     formatAgoMinutes,
     confidenceBucket,
+    confidenceLabel,
   };
 }

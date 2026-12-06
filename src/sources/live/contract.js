@@ -1,3 +1,4 @@
+import { readResponseJsonCapped } from '../httpBody.js';
 /**
  * Browser live-source contract. Coordinates are WGS84 degrees; lengths and
  * velocities are metres and metres/second; times are Unix milliseconds.
@@ -15,6 +16,8 @@
  * only has MMSIs uses the MMSI as the id. A vessel record's `virtual` is true
  * for a virtual aid to navigation, a mark broadcast where nothing physical
  * stands (AIS message 21's virtual flag), else false; any source may set it.
+ * Its `type` is the most detailed type the source gives, and `typeBroad`
+ * the broad type beside it ('' or absent when the source gives one only).
  *
  * A source may also declare a timeline (see readSnapshotTimeline): it can
  * answer a snapshot at a given time, so the layer follows the world clock.
@@ -26,9 +29,12 @@
  * receives `{ signal, atMs }` and returns only points at or before `atMs`.
  *
  * A timeline that declares `spanMs` lets each record of a snapshot at a time
- * carry `fixes`: `{atMs, lat, lon, altitudeM?}` in time order, its own track
- * from `spanMs` before the time to `spanMs` after it (see
- * src/time/timelineFixes.js). The layer places the contact on them at any
+ * carry `fixes`: `{atMs, lat, lon, altitudeM?, onGround?}` in time order, its
+ * own track from `spanMs` before the time to `spanMs` after it (see
+ * src/time/timelineFixes.js). An aircraft fix's `onGround` says whether it
+ * was on the ground at that fix: a selected aircraft's trail stands such a
+ * fix on the ground, and leaves out a fix whose ground state it cannot know
+ * while the aircraft is on the ground. The layer places the contact on them at any
  * time they span, earlier ones too, so the clock can move within them,
  * forwards or back, without a new snapshot.
  */
@@ -122,6 +128,7 @@ export async function readResponse(
   url,
   { signal, ...init } = {},
   source = 'Live source',
+  { maxBytes } = {},
 ) {
   signal?.throwIfAborted();
   let response;
@@ -135,11 +142,21 @@ export async function readResponse(
       source,
     });
   }
+  if (maxBytes && !response.ok) {
+    void response.body?.cancel().catch(() => {});
+    return { response, payload: null };
+  }
   let payload = null;
   try {
-    payload = await response.json();
+    payload = maxBytes
+      ? await readResponseJsonCapped(response, maxBytes, signal)
+      : await response.json();
   } catch {
-    /* classified below */
+    signal?.throwIfAborted();
+    if (maxBytes)
+      throw new LiveSourceError('unavailable', `${source} answer unreadable`, {
+        source,
+      });
   }
   signal?.throwIfAborted();
   return { response, payload };

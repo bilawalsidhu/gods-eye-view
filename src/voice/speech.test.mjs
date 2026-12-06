@@ -279,7 +279,7 @@ test('frame_overhead keeps the essential scope audible and lists referents', () 
     layerId: 'satellites',
     error: 'The satellites layer is not enabled',
   });
-  assert.equal(off.say, 'The satellites layer is off. Turn it on?');
+  assert.equal(off.say, 'The satellites layer is off.');
   const empty = envelope('frame_overhead', {
     ok: false,
     layerId: 'flights',
@@ -357,6 +357,20 @@ test('view state speaks enabled layers only and is a silent lookup by default', 
   assertSpeakable(view.say);
 });
 
+test('view state moves a camera height that rounds to 1,000 m into kilometres', () => {
+  const camera = (heightM) =>
+    envelope('get_current_view_state', {
+      ok: true,
+      camera: { heightM },
+      layers: [],
+    }).say;
+  assert.equal(camera(999.4), 'Camera 999 m up. Normal style. No layers on.');
+  assert.equal(camera(999.6), 'Camera 1 km up. Normal style. No layers on.');
+  assert.equal(camera(999.5), 'Camera 1 km up. Normal style. No layers on.');
+  assert.equal(camera(1000), 'Camera 1 km up. Normal style. No layers on.');
+  assert.equal(camera(1499.6), 'Camera 1 km up. Normal style. No layers on.');
+});
+
 test('annotation speech names only what failed and never announces drawing', () => {
   const clean = envelope('annotate_map', {
     ok: true,
@@ -396,6 +410,46 @@ test('annotation speech names only what failed and never announces drawing', () 
   });
   assert.equal(pending.say, null);
   assert.deepEqual(pending.display.notes, ['Tracing outlines']);
+});
+
+test('annotation speech names far matches and an unmeasured line', () => {
+  const far = envelope('annotate_map', {
+    ok: false,
+    failedLabels: ['the Capitol'],
+    farMatches: [
+      {
+        target: 'the Capitol',
+        name: 'United States Capitol, Washington, DC',
+        distanceKm: 2101,
+      },
+    ],
+    items: [{ ok: false }],
+  });
+  assert.equal(
+    far.say,
+    "Couldn't place the Capitol. None near the view; found far away: United States Capitol, Washington, DC — 2,101 km away.",
+  );
+  const unmeasured = envelope('annotate_map', {
+    ok: false,
+    failedLabels: ['Nowhere'],
+    measured: false,
+    items: [{ ok: false }],
+  });
+  assert.equal(unmeasured.say, "Couldn't place Nowhere. Nothing was measured.");
+});
+
+test('analyst speech counts matches outside an empty view', () => {
+  const result = envelope('analyst_query', {
+    ok: true,
+    action: 'analyst_query',
+    count: 0,
+    complete: true,
+    scopeLabel: 'in view',
+    layers: ['ais-live-vessels'],
+    items: [],
+    outsideView: { count: 2, nearest: [] },
+  });
+  assert.match(result.say, / 2 outside the view\.$/);
 });
 
 test('analyst speech preserves exact counts, lower bounds and partial status', () => {
@@ -566,37 +620,57 @@ test('street-level failure cards are in the interface language; speech stays Eng
         ...extra,
       });
     const lines = (error, extra) => card(error, extra).display.lines;
-    assert.deepEqual(lines('Google Street View needs its key', { stage: 'key' }), [
-      'Google Street View braucht seinen Schlüssel',
-    ]);
     assert.deepEqual(
-      lines('Google Street View needs the photoreal map, which is not available', { stage: 'map' }),
-      ['Google Street View braucht die Karte „Google 3D“, die nicht verfügbar ist'],
+      lines('Google Street View needs its key', { stage: 'key' }),
+      ['Google Street View braucht seinen Schlüssel'],
     );
-    assert.deepEqual(lines('Mapillary could not be switched on', { stage: 'provider' }), [
-      'Mapillary konnte nicht eingeschaltet werden',
-    ]);
-    assert.deepEqual(lines('Street Level could not be enabled', { stage: 'layer' }), [
-      'Straßenebene konnte nicht eingeschaltet werden',
-    ]);
     assert.deepEqual(
-      lines('Latitude must be within ±90° and longitude within ±180°', { stage: 'location' }),
-      ['Der Breitengrad muss innerhalb von ±90° und der Längengrad innerhalb von ±180° liegen'],
+      lines(
+        'Google Street View needs the photoreal map, which is not available',
+        { stage: 'map' },
+      ),
+      [
+        'Google Street View braucht die Karte „Google 3D“, die nicht verfügbar ist',
+      ],
     );
-    assert.deepEqual(lines('Mapillary imagery could not be opened', { stage: 'imagery' }), [
-      'Bilder von Mapillary konnten nicht geöffnet werden',
-    ]);
+    assert.deepEqual(
+      lines('Mapillary could not be switched on', { stage: 'provider' }),
+      ['Mapillary konnte nicht eingeschaltet werden'],
+    );
+    assert.deepEqual(
+      lines('Street Level could not be enabled', { stage: 'layer' }),
+      ['Straßenebene konnte nicht eingeschaltet werden'],
+    );
+    assert.deepEqual(
+      lines('Latitude must be within ±90° and longitude within ±180°', {
+        stage: 'location',
+      }),
+      [
+        'Der Breitengrad muss innerhalb von ±90° und der Längengrad innerhalb von ±180° liegen',
+      ],
+    );
+    assert.deepEqual(
+      lines('Mapillary imagery could not be opened', { stage: 'imagery' }),
+      ['Bilder von Mapillary konnten nicht geöffnet werden'],
+    );
     // The filter clause wraps the reason, already in the interface language,
     // and names the filters as their chips do.
-    const filtered = card('No Mapillary imagery near Paris with the 360° and SINCE filters on', {
-      stage: 'imagery',
-      noImagery: true,
-      filter: { label: '360° and SINCE filters' },
-    });
+    const filtered = card(
+      'No Mapillary imagery near Paris with the 360° and SINCE filters on',
+      {
+        stage: 'imagery',
+        noImagery: true,
+        filter: { label: '360° and SINCE filters' },
+      },
+    );
     assert.deepEqual(filtered.display.lines, [
       'Keine Bilder von Mapillary in der Nähe von Paris (aktive Filter: 360°, SEIT)',
     ]);
-    assert.match(filtered.say, /with the 360° and SINCE filters on/, 'speech stays English');
+    assert.match(
+      filtered.say,
+      /with the 360° and SINCE filters on/,
+      'speech stays English',
+    );
   } finally {
     setLocale('en');
   }
@@ -661,9 +735,15 @@ test('street-level speech names the source and the place, and says which step fa
     providerName: 'Google Street View',
     label: '10th St, Sacramento',
   });
-  assert.equal(armed.say, 'Google Street View is ready at 10th St, Sacramento: press OPEN to load it.');
+  assert.equal(
+    armed.say,
+    'Google Street View is ready at 10th St, Sacramento: press OPEN to load it.',
+  );
   assertSpeakable(armed.say);
-  assert.deepEqual(armed.display.lines, ['10th St, Sacramento', 'Press OPEN to load the photo']);
+  assert.deepEqual(armed.display.lines, [
+    '10th St, Sacramento',
+    'Press OPEN to load the photo',
+  ]);
   const unfound = envelope('show_street_level', {
     ok: false,
     stage: 'location',
@@ -725,13 +805,19 @@ test('the capture month is a UTC month whatever the timezone, and labels name th
   );
   assert.equal(out, 'Captured May 2024');
   const { narrationLabel } = await import('./speech.js');
-  assert.equal(narrationLabel('show_street_level', { query: 'Eiffel Tower' }), 'Eiffel Tower');
+  assert.equal(
+    narrationLabel('show_street_level', { query: 'Eiffel Tower' }),
+    'Eiffel Tower',
+  );
   assert.equal(narrationLabel('show_street_level', {}), '');
   assert.equal(
     planStepLabel('show_street_level', { latitude: 1, longitude: 2 }),
     'Street level at this spot',
   );
-  assert.equal(planStepLabel('show_street_level', {}), 'Street level at the view centre');
+  assert.equal(
+    planStepLabel('show_street_level', {}),
+    'Street level at the view centre',
+  );
 });
 
 test('the plan step names KartaView as a source', () => {
@@ -793,7 +879,10 @@ test('the street-level card words "the view centre" and "this spot" as phrases, 
       'Straßenebene an dieser Stelle',
     );
     assert.equal(
-      planStepLabel('show_street_level', { query: 'Alexanderplatz', provider: 'kartaview' }),
+      planStepLabel('show_street_level', {
+        query: 'Alexanderplatz',
+        provider: 'kartaview',
+      }),
       'KartaView: Alexanderplatz',
     );
     assert.equal(
@@ -807,12 +896,18 @@ test('the street-level card words "the view centre" and "this spot" as phrases, 
 
 test('the street-level plan step names the place as show_street_level finds it', () => {
   // A pointed or numbered thing is located later, by deixis.
-  assert.equal(planStepLabel('show_street_level', { referent: 2 }), 'Street Level');
+  assert.equal(
+    planStepLabel('show_street_level', { referent: 2 }),
+    'Street Level',
+  );
   assert.equal(
     planStepLabel('show_street_level', { referent: 2, provider: 'mapillary' }),
     'Mapillary',
   );
-  assert.equal(planStepLabel('show_street_level', { query: ' Pointer ' }), 'Street Level');
+  assert.equal(
+    planStepLabel('show_street_level', { query: ' Pointer ' }),
+    'Street Level',
+  );
   // One coordinate alone is no spot: the action looks at the view centre.
   assert.equal(
     planStepLabel('show_street_level', { latitude: 10 }),

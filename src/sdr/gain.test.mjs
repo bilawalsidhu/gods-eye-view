@@ -2,31 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  R820T_GAIN_STEPS_DB,
+  HACKRF_GAIN_DEFAULTS,
   SDR_GAIN_DEFAULTS,
   SDR_GAIN_STORAGE_KEY,
   normalizeSdrGain,
+  readHackrfGainSettings,
   readSdrGainSettings,
   tunerGainValue,
+  writeHackrfGainSettings,
   writeSdrGainSettings,
 } from './gain.js';
+import { memoryStorage } from '../testSupport/memoryStorage.mjs';
 
-function memoryStorage(initial = {}) {
-  const values = new Map(Object.entries(initial));
-  return {
-    values,
-    getItem: (key) => (values.has(key) ? values.get(key) : null),
-    setItem: (key, value) => values.set(key, String(value)),
-  };
-}
-
-test('gain steps are the R820T table and ADS-B defaults to manual 28.0 dB', () => {
-  assert.equal(R820T_GAIN_STEPS_DB.length, 29);
-  assert.equal(R820T_GAIN_STEPS_DB[0], 0);
-  assert.equal(R820T_GAIN_STEPS_DB.at(-1), 49.6);
-  assert.ok(R820T_GAIN_STEPS_DB.includes(20.7));
-  assert.ok(R820T_GAIN_STEPS_DB.includes(28.0));
-  assert.deepEqual(SDR_GAIN_DEFAULTS, { fm: 'auto', adsb: 28.0 });
+test('AUTO hands gain to the tuner AGC; a step passes through', () => {
   assert.equal(tunerGainValue('auto'), null, 'AUTO hands gain to tuner AGC');
   assert.equal(tunerGainValue(20.7), 20.7);
 });
@@ -64,6 +52,19 @@ test('per-mode gain persists in storage and survives unavailable storage', () =>
   assert.deepEqual(readSdrGainSettings(throwing), SDR_GAIN_DEFAULTS);
   assert.equal(writeSdrGainSettings(throwing, SDR_GAIN_DEFAULTS), false);
   assert.deepEqual(readSdrGainSettings(null), SDR_GAIN_DEFAULTS);
+});
+
+test('HackRF gain settings are read and saved under their own key', () => {
+  const hackrfKey = 'gev:sdr:hackrf:gain:v1';
+  const storage = memoryStorage({
+    [hackrfKey]: '{"lna":"0","vga":21,"amp":false}',
+  });
+  const gain = readHackrfGainSettings(storage);
+  assert.deepEqual(gain, { lna: 0, vga: 16, amp: false });
+  assert.ok(Object.isFrozen(gain));
+  assert.deepEqual(readHackrfGainSettings(null), HACKRF_GAIN_DEFAULTS);
+  writeHackrfGainSettings(storage, { lna: 24, vga: 0, amp: true });
+  assert.equal(storage.values.get(hackrfKey), '{"lna":24,"vga":0,"amp":true}');
 });
 
 test('a stored ADS-B gain wins over the 28.0 dB default', () => {

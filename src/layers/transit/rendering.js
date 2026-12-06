@@ -4,10 +4,12 @@ import {
   findFrame,
   findGlobe,
   findQuery,
+  rendererOf,
 } from '../../render/rendererOf.js';
 import { poseSignature } from '../../render/camera/poseSignature.js';
 import { heightsOf } from '../../queries/heights.js';
 import { fromDegreesInto } from '../../geo/ellipsoid.js';
+import { liftedForHorizonInto } from '../../geo/horizon.js';
 import { Vec3 } from '../../geo/vector.js';
 import { viewPlanes } from '../../geo/frustum.js';
 import { perspectiveCourseRotation } from '../../data/screenRotation.js';
@@ -15,9 +17,10 @@ import {
   PLACED_WAKE_MS,
   updatePlayback,
   applyDisplayCourse,
+  drawnVehicle,
   playbackMoving,
   syncPlayback,
-} from './movement.js';
+} from '../../data/transitMovement.js';
 import {
   SELECTED_ICON_PX,
   haloFrame,
@@ -30,9 +33,9 @@ import {
   transitStyleProfile,
 } from '../../data/transitPresetStyle.js';
 import {
-  CAMERA_PERCENTAGE_CHANGED,
   MARKER_PIXEL_SIZE,
   ROTATION_REFRESH_MS,
+  TRANSIT_DETECT_MAX_ALTITUDE_M,
   VISIBILITY_REFRESH_MS,
   TRANSIT_MODE_COLORS,
   vehicleNearView,
@@ -40,10 +43,23 @@ import {
 import {
   fleetModelSet,
   loadFleetModelSet,
+  resolveTransit,
   transitModelSpec,
 } from '../../data/fleetModels.js';
 import { createFleetModelLayer } from '../../data/fleetModelInstances.js';
 import { groundVehiclePartState } from '../../data/modelPartDrivers.js';
+import {
+  CAMERA_PERCENTAGE_CHANGED,
+  TIMETABLE_POSITION_ALPHA,
+} from '../../data/transitPolicy.js';
+import { hexColor, withAlpha } from '../../render/color.js';
+import { transitCategoryOfMode } from './categories.js';
+import {
+  registerTransitViews,
+  setTransitModelHandoff,
+  transitViewQuadDiameterM,
+  transitViewRef,
+} from '../../data/transitViews.js';
 
 /** Layers built so far, so each one's draw sets have ids of their own. */
 let instances = 0;
@@ -115,20 +131,29 @@ export function createRendering({ state, services, parts }) {
   function createMarkers(viewer) {
     destroyMarkers(viewer);
     const draw = drawOf(viewer);
-    const drawOrder = (layerId) =>
-      services.sprites?.spriteDrawOrder?.(layerId) ?? 0;
     state._stillIcons = draw.icons({
       id: `transit:${instance}:still`,
       blend: 'translucent',
       show: false,
-      drawOrder: drawOrder('transit'),
+      drawOrder: services.sprites.spriteDrawOrder('transit'),
     });
     state._movingIcons = draw.icons({
       id: `transit:${instance}:moving`,
       blend: 'translucent',
       show: false,
-      drawOrder: drawOrder('transit-motion'),
+      drawOrder: services.sprites.spriteDrawOrder('transit-motion'),
     });
+    // On a renderer that draws view sheets a vehicle with a course is the
+    // view of its model from where the eye is, not the flat glyph.
+    const capabilities = rendererOf(viewer)?.capabilities ?? null;
+    state._views = registerTransitViews(
+      draw,
+      capabilities,
+      services.fleet?.resolveAsset,
+    );
+    // Zoomed in, a vehicle's icon grows to its true size, as an aircraft's
+    // does, 3D models on or off.
+    state._trueSize = capabilities?.has?.('iconTrueSize') === true;
     // Emptied, they are drawn now: in the scene at once.
     state._stillIcons.set([]);
     state._movingIcons.set([]);
@@ -181,16 +206,6 @@ export function createRendering({ state, services, parts }) {
     );
   }
 
-  /** Whether `setId` is one of this layer's sets. */
-  function ownsSet(setId) {
-    return (
-      typeof setId === 'string' &&
-      (setId === state._stillIcons?.id ||
-        setId === state._movingIcons?.id ||
-        setId === modelSetId())
-    );
-  }
-
   /** Which of the sets a draw set id is: `'moving'`, `'still'` or null. */
   function setNameOf(setId) {
     if (setId && setId === state._movingIcons?.id) return 'moving';
@@ -225,6 +240,7 @@ export function createRendering({ state, services, parts }) {
    */
   function itemOf(entry) {
     const marker = entry.marker;
+    const selected = state._selectedKey === entry.key;
     const item = (entry.iconItem ||= {
       id: entry.key,
       pos: marker.position,
@@ -242,8 +258,19 @@ export function createRendering({ state, services, parts }) {
     item.size[0] = marker.width;
     item.size[1] = marker.height;
     item.color = marker.color;
-    item.rotation = marker.rotation;
+    // A view turns on the ground along the course; a glyph turns on screen.
+    if (marker.view) {
+      item.rotationMode = 'course';
+      item.course = entry.courseDeg;
+    } else {
+      item.rotationMode = 'screen';
+      item.rotation = marker.rotation;
+    }
     item.show = marker.show;
+    if (marker.trueSizeM > 0) item.trueSizeM = marker.trueSizeM;
+    else delete item.trueSizeM;
+    if (entry.dissolve) item.dissolve = entry.dissolve;
+    else delete item.dissolve;
     return item;
   }
 
@@ -306,8 +333,11 @@ export function createRendering({ state, services, parts }) {
     });
   }
 
+  let terrainLoadCount = 0;
+  let terrainProgressOff = null;
   /**
-   * Listen for the camera moving, at this layer's own threshold.
+   * Listen for the camera moving, at this layer's own threshold, and for
+   * the globe loading terrain tiles.
    *
    * The camera port measures `changed` per listener, so this layer's finer
    * trigger (it needs to notice it has entered a feed's coverage) is its own
@@ -317,6 +347,10 @@ export function createRendering({ state, services, parts }) {
    */
   function watchCamera(viewer, onChanged) {
     unwatchCamera();
+    terrainProgressOff =
+      findGlobe(viewer)?.on?.('progress', (progress) => {
+        if (progress.terrainPending > 0) terrainLoadCount++;
+      }) ?? null;
     state._cameraChangedOff =
       findCamera(viewer)?.on('changed', onChanged, {
         threshold: CAMERA_PERCENTAGE_CHANGED,
@@ -334,8 +368,10 @@ export function createRendering({ state, services, parts }) {
       }) ?? null;
   }
 
-  /** Stop listening for the camera moving. */
+  /** Stop listening for camera movement and terrain loads. */
   function unwatchCamera() {
+    terrainProgressOff?.();
+    terrainProgressOff = null;
     state._cameraChangedOff?.();
     state._cameraChangedOff = null;
     state._cameraFirstTickOff?.();
@@ -411,11 +447,8 @@ export function createRendering({ state, services, parts }) {
   // that way.
   let flatVersion = null;
   let flatTerrain = false;
-  function askFlat(globe) {
-    const view = viewOf();
-    if (view.surface === undefined)
-      view.surface = globe.surfaceVersion?.() ?? 0;
-    const version = view.surface;
+  function askFlat() {
+    const version = surfaceVersion();
     if (version === flatVersion) return;
     flatVersion = version;
     const pose = cameraPose();
@@ -435,13 +468,39 @@ export function createRendering({ state, services, parts }) {
         flatTerrain = flat;
         // Floors read under the last answer are read again under this one,
         // in a fresh cycle (which replaces the one pending).
-        if (state._enabled) parts.height.anchorFloors?.();
+        if (state._enabled) parts.height.anchorFloors();
       },
       () => {
         // Asked again at the next read.
         if (flatVersion === version) flatVersion = null;
       },
     );
+  }
+
+  /**
+   * The globe's `surfaceVersion`, read once in a task; 0 without one.
+   * @returns {number}
+   */
+  function surfaceVersion() {
+    const view = viewOf();
+    if (view.surface === undefined)
+      view.surface = findGlobe(state._viewer)?.surfaceVersion?.() ?? 0;
+    return view.surface;
+  }
+
+  /** Whether the globe has loaded the terrain tiles in view. */
+  function terrainSettled() {
+    return findGlobe(state._viewer)?.isSettled?.('terrain') !== false;
+  }
+
+  /**
+   * How many of the globe's progress reports had terrain tiles loading. A
+   * height window that sees it move knows tiles loaded, even ones that
+   * finished between two windows.
+   * @returns {number}
+   */
+  function terrainLoads() {
+    return terrainLoadCount;
   }
 
   /**
@@ -452,7 +511,7 @@ export function createRendering({ state, services, parts }) {
   function globeSurface() {
     const globe = findGlobe(state._viewer);
     if (globe?.isGlobeVisible?.() !== true) return 'none';
-    askFlat(globe);
+    askFlat();
     return flatTerrain ? 'flat' : 'terrain';
   }
 
@@ -462,13 +521,13 @@ export function createRendering({ state, services, parts }) {
    * @param {object[]} cells
    */
   function sampleMeshFloors(cells) {
-    if (!sampleMeshFloorCells) return;
-    const sets = setIds();
-    for (let i = 0; i < cells.length; i += 8)
-      sampleMeshFloorCells(state._viewer, cells.slice(i, i + 8), {
-        sets,
-        ...viewerSubpoint(),
-      });
+    if (!sampleMeshFloorCells || !cells.length) return;
+    // One call: the sampler spreads its reads over frames, and a later call
+    // with the same sets takes the place of what an earlier one has left.
+    sampleMeshFloorCells(state._viewer, cells, {
+      sets: setIds(),
+      ...viewerSubpoint(),
+    });
   }
 
   /**
@@ -519,13 +578,7 @@ export function createRendering({ state, services, parts }) {
     entry.surfaceReady = !!known;
     entry.heightPending = !known;
     // A vehicle a first-person view rides keeps moving, unseen.
-    setShown(
-      entry,
-      !!known &&
-        vehicleInView(entry) &&
-        !entry.modelOwnsVisual &&
-        entry.key !== state._cockpitSubjectKey,
-    );
+    setShown(entry, Boolean(known) && markerShown(entry));
     if (known) {
       const p = entry.marker.position;
       const s = state._scratchCartesian;
@@ -623,6 +676,57 @@ export function createRendering({ state, services, parts }) {
     return state._visible.has(entry) || entry.key === state._cockpitSubjectKey;
   }
 
+  /**
+   * Whether the row's toggles let a vehicle be drawn: its category is shown,
+   * or it is the selected vehicle or the one a first-person view holds,
+   * which stay drawn, selected and counted while their category is hidden
+   * and hide with it once let go (controls.js).
+   * @param {object} entry
+   * @returns {boolean}
+   */
+  function categoryShown(entry) {
+    if (state._categories?.[transitCategoryOfMode(entry.mode)] !== false)
+      return true;
+    return (
+      entry.key === state._selectedKey || entry.key === state._cockpitSubjectKey
+    );
+  }
+
+  /**
+   * Draw the fleet again after the category toggles changed: one sweep now,
+   * not the next throttled one. A hidden vehicle leaves the visible set, and
+   * with it its icon, model, rotation and detection label; one shown again
+   * comes back where its playback has reached.
+   */
+  function applyCategoryVisibility() {
+    state._detectRevision += 1;
+    if (!state._enabled) return;
+    state._visibilityAt = -Infinity;
+    refreshVisibility();
+    // The detection labels follow now, not at the next refresh.
+    state._detectBuiltAt = -Infinity;
+    parts.queries.refreshDetectCache();
+  }
+
+  /** Timetable-placed vehicles' tints, by the tint they dim. */
+  const _timetableColors = new Map();
+  /**
+   * A tint at TIMETABLE_POSITION_ALPHA of its own opacity, cached.
+   * @param {string|readonly number[]} color `#rrggbb` or a renderer colour.
+   * @returns {readonly number[]}
+   */
+  function timetableColor(color) {
+    let dimmed = _timetableColors.get(color);
+    if (!dimmed) {
+      const rgba = typeof color === 'string' ? hexColor(color) : color;
+      dimmed = Object.freeze(
+        withAlpha(rgba, (rgba[3] ?? 1) * TIMETABLE_POSITION_ALPHA),
+      );
+      _timetableColors.set(color, dimmed);
+    }
+    return dimmed;
+  }
+
   /** A preset tuple as a colour (0..1 channels), cached per profile+mode. */
   const _presetColors = new Map();
   function presetColor(style, mode) {
@@ -666,31 +770,75 @@ export function createRendering({ state, services, parts }) {
     // without one the billboard sits at rotation 0 and a nose would say north.
     const heading = Number.isFinite(entry.courseDeg);
     entry.iconHeading = heading;
-    marker.image = transitIcon(
+    // A vehicle placed from its timetable keeps its glyph, ringed and dimmed,
+    // so it never reads as a reported position.
+    const timetable = entry.timetable === true;
+    const glyph = transitIcon(
       entry.mode,
       selected ? SELECTED_ICON_PX : undefined,
       {
         style,
         heading,
+        timetable,
       },
     );
+    const model = timetable ? null : modelOfVehicle(entry, heading);
+    const view =
+      state._views && model ? transitViewRef(model.model, glyph) : null;
+    marker.view = view !== null;
+    marker.image = view ?? glyph;
+    marker.trueSizeM =
+      state._trueSize && model
+        ? transitViewQuadDiameterM(model.model, model.length)
+        : 0;
     marker.width = px;
     marker.height = px;
     if (entry.detectContact) {
       entry.detectContact.bracketHalfWidth = Math.ceil(px / 2) + 2;
       entry.detectContact.bracketHalfHeight = Math.ceil(px / 2) + 2;
     }
-    marker.color =
+    const color =
       presetColor(style, entry.mode) ||
       TRANSIT_MODE_COLORS[entry.mode] ||
       TRANSIT_MODE_COLORS.unknown;
+    marker.color = timetable ? timetableColor(color) : color;
     dirty.add(entry);
+  }
+
+  /**
+   * The fleet model a vehicle's icon draws the view of and grows to the true
+   * size of (the one it is drawn as up close), `{model, length}`. Null
+   * without a course (a view has a front, and a glyph without one is a round
+   * badge), for a vehicle of no known mode and before the fleet set has
+   * loaded: the vehicle keeps its glyph at its icon size.
+   * @param {object} entry
+   * @param {boolean} heading Whether the vehicle has a course.
+   * @returns {{model: string, length: number}|null}
+   */
+  function modelOfVehicle(entry, heading) {
+    const set = state._views || state._trueSize ? fleetModelSet() : null;
+    if (!set || !heading || entry.mode === 'unknown') return null;
+    return resolveTransit(set.types, {
+      routeType: entry.routeType,
+      mode: entry.mode,
+    });
   }
 
   /** Swap between the pointed and the neutral glyph when a course appears or is lost. */
   function syncHeadingIcon(entry) {
     if (entry.marker && entry.iconHeading !== Number.isFinite(entry.courseDeg))
       applySpriteStyle(entry);
+  }
+
+  /**
+   * Once the fleet set has loaded, draw each vehicle that has a view as its
+   * view (until then it drew its glyph): one pass over the fleet.
+   */
+  function restyleForViews() {
+    if (!(state._views || state._trueSize) || !state._stillIcons) return;
+    for (const entry of state._vehicles.values()) applySpriteStyle(entry);
+    flushMarkers();
+    governorRequestRender('transit-views');
   }
 
   function addMarker(key, entry) {
@@ -738,20 +886,6 @@ export function createRendering({ state, services, parts }) {
   }
 
   /**
-   * The screen rotation that points a marker along `course`, projected
-   * exactly through the query port (see `perspectiveCourseRotation`).
-   */
-  function courseRotation(query, pose, position, course, previous) {
-    return perspectiveCourseRotation(
-      query.project,
-      pose,
-      position,
-      course,
-      previous,
-    );
-  }
-
-  /**
    * Point every glyph along its reported course.
    *
    * Icons are camera-facing quads, so a course has to be projected into
@@ -785,6 +919,14 @@ export function createRendering({ state, services, parts }) {
       if (entry.key === state._selectedKey) continue;
       const marker = entry.marker;
       const course = entry.courseDeg;
+      if (marker.view) {
+        // The renderer turns a view along its course: pushed when it changes.
+        if (entry.rotationCourse !== course) {
+          entry.rotationCourse = course;
+          dirty.add(entry);
+        }
+        continue;
+      }
       if (!Number.isFinite(course)) {
         if (marker.rotation !== 0) dirty.add(entry);
         marker.rotation = 0;
@@ -809,8 +951,8 @@ export function createRendering({ state, services, parts }) {
       // camera-basis helper aircraft use is orthographic — fine at altitude,
       // and wrong by twenty-odd degrees for a street-level contact away from
       // the centre of an obliquely pitched view, which is most of them.
-      const rotation = courseRotation(
-        query,
+      const rotation = perspectiveCourseRotation(
+        query.project,
         pose,
         position,
         course,
@@ -897,11 +1039,18 @@ export function createRendering({ state, services, parts }) {
     if (selected && state._visible.has(selected)) {
       syncHeadingIcon(selected);
       const marker = selected.marker;
-      const pose = Number.isFinite(selected.courseDeg) ? cameraPose() : null;
+      if (marker.view && selected.rotationCourse !== selected.courseDeg) {
+        selected.rotationCourse = selected.courseDeg;
+        dirty.add(selected);
+      }
+      const pose =
+        Number.isFinite(selected.courseDeg) && !marker.view
+          ? cameraPose()
+          : null;
       const query = pose?.position ? findQuery(state._viewer) : null;
       const rotation = query
-        ? courseRotation(
-            query,
+        ? perspectiveCourseRotation(
+            query.project,
             pose,
             marker.position,
             selected.courseDeg,
@@ -915,9 +1064,9 @@ export function createRendering({ state, services, parts }) {
         dirty.add(selected);
       }
     }
+    updateModels();
     flushMarkers();
     if (state._heightDirty.size) governorRequestRender('transit-height-batch');
-    updateModels();
     syncRenderHold();
   }
 
@@ -931,15 +1080,18 @@ export function createRendering({ state, services, parts }) {
   let modelItems = new Map();
   let spareItems = new Map();
   /** The lift icons are drawn with above the floor; a model stands on the floor. */
-  const groundLiftM = services.ground?.GROUND_FLOOR_LIFT_M || 0;
+  const groundLiftM = services.ground.GROUND_FLOOR_LIFT_M;
 
   /** Load the fleet set and create the layer's models (on enable). */
   function startModels() {
     const fleet = services.fleet;
     if (!fleet?.policy || !state._viewer) return;
-    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).catch(() => {
-      /* models stay off; vehicles keep their icons */
-    });
+    loadFleetModelSet({ resolveAsset: fleet.resolveAsset }).then(
+      restyleForViews,
+      () => {
+        /* models stay off; vehicles keep their icons */
+      },
+    );
     fleetModels ||= createFleetModelLayer({
       viewer: state._viewer,
       display: fleet.display,
@@ -951,34 +1103,33 @@ export function createRendering({ state, services, parts }) {
 
   /**
    * Wheels rolling at the speed it is drawn moving at (else its reported
-   * one), doors open while it stands at a stop.
+   * one), doors open while it is drawn standing at a stop.
    */
   function vehiclePartState(item, table) {
-    const entry = item.entry;
-    const drawn = entry?.sample?.segmentSpeedMps;
-    const reported = entry?.record?.speedMps;
-    return groundVehiclePartState(table, {
-      speedMps: Number.isFinite(drawn)
-        ? drawn
-        : Number.isFinite(reported)
-          ? reported
-          : null,
-      atStop: entry?.record?.status === 'STOPPED_AT',
-    });
+    return groundVehiclePartState(table, drawnVehicle(item.entry));
+  }
+
+  /** Whether an entry's badge should be drawn right now. */
+  function markerShown(entry) {
+    return Boolean(
+      vehicleInView(entry) &&
+      !entry.heightPending &&
+      entry.surfaceReady !== false &&
+      entry.key !== state._cockpitSubjectKey &&
+      (!entry.modelOwnsVisual || Boolean(entry.dissolve)),
+    );
   }
 
   /** Hand an entry's visual back to its icon, unless a view rides it. */
   function handBack(entry) {
-    if (!entry.modelOwnsVisual) return;
+    if (!entry.modelOwnsVisual && !entry.dissolve) return;
     entry.modelOwnsVisual = false;
-    if (entry.marker)
-      setShown(
-        entry,
-        vehicleInView(entry) &&
-          !entry.heightPending &&
-          entry.surfaceReady !== false &&
-          entry.key !== state._cockpitSubjectKey,
-      );
+    const hadDissolve = Boolean(entry.dissolve);
+    entry.dissolve = undefined;
+    if (entry.marker) {
+      setShown(entry, markerShown(entry));
+      if (hadDissolve) markDirty(entry);
+    }
   }
 
   function updateModels() {
@@ -995,8 +1146,14 @@ export function createRendering({ state, services, parts }) {
     const next = spareItems;
     next.clear();
     for (const entry of state._visible) {
-      // A vehicle of no known mode keeps its icon: no model says what it is.
-      if (!entry.marker || !entry.hasRendered || entry.mode === 'unknown')
+      // A vehicle of no known mode keeps its icon: no model says what it is;
+      // nor does one placed from its timetable, whose icon says so.
+      if (
+        !entry.marker ||
+        !entry.hasRendered ||
+        entry.mode === 'unknown' ||
+        entry.timetable === true
+      )
         continue;
       let item = modelItems.get(entry.key);
       if (!item || item.entry !== entry) {
@@ -1021,6 +1178,9 @@ export function createRendering({ state, services, parts }) {
       }
       item.position = entry.marker.position;
       item.headingDeg = Number.isFinite(entry.courseDeg) ? entry.courseDeg : 0;
+      // The icon's drawn size: the preset's scale and halo frame included,
+      // so the model matches the sprite it dissolves from.
+      setTransitModelHandoff(item, entry.marker.trueSizeM, entry.marker.width);
       // A vehicle a first-person view rides draws no model: the camera is
       // inside it (cockpitSubject.js).
       item.show =
@@ -1037,8 +1197,12 @@ export function createRendering({ state, services, parts }) {
     for (const item of modelItems.values()) {
       const entry = item.entry;
       if (item.modelOwnsVisual) {
+        const nextDissolve = item.iconDissolve;
+        const dissolveChanged = entry.dissolve !== nextDissolve;
         entry.modelOwnsVisual = true;
-        setShown(entry, false);
+        entry.dissolve = nextDissolve;
+        setShown(entry, markerShown(entry));
+        if (dissolveChanged) markDirty(entry);
       } else handBack(entry);
     }
     if (fleetModels.settling) governorRequestRender('transit-models');
@@ -1051,7 +1215,10 @@ export function createRendering({ state, services, parts }) {
 
   /** Drop every model (layer disabled); `destroy` also lets their set go. */
   function stopModels(destroy = false) {
-    for (const item of modelItems.values()) item.entry.modelOwnsVisual = false;
+    for (const item of modelItems.values()) {
+      item.entry.modelOwnsVisual = false;
+      item.entry.dissolve = undefined;
+    }
     modelItems.clear();
     spareItems.clear();
     if (destroy) {
@@ -1061,6 +1228,7 @@ export function createRendering({ state, services, parts }) {
   }
 
   const candidatePosition = { x: 0, y: 0, z: 0 };
+  const horizonCandidate = { x: 0, y: 0, z: 0 };
   /** Visibility work runs off the frame path, coalesced at four sweeps/second. */
   function requestVisibility() {
     state._visibilityDirty = true;
@@ -1086,9 +1254,14 @@ export function createRendering({ state, services, parts }) {
     forgetView();
     const pose = cameraPose();
     if (!pose) return 0;
+    const pipLod =
+      Number.isFinite(pose.height) &&
+      pose.height > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    const pipLodChanged = state._pipLod !== pipLod;
+    state._pipLod = pipLod;
     const query = findQuery(state._viewer);
     const planes = viewPlanes(pose);
-    let changed = false;
+    let changed = pipLodChanged;
     for (const entry of state._vehicles.values()) {
       if (!entry.marker) continue;
       // Refresh hidden clocks before testing admission, even if no frame has
@@ -1111,7 +1284,10 @@ export function createRendering({ state, services, parts }) {
       // view. The current frustum is authoritative; the horizon still rejects
       // the far side when the rectangle is missing or stale.
       const bounds = vehicleNearView(state._viewBounds, entry);
-      const horizon = !(query?.isOccluded(center) ?? false);
+      const horizon = !(
+        query?.isOccluded(liftedForHorizonInto(center, horizonCandidate)) ??
+        false
+      );
       let inFrustum = true;
       if (planes) {
         for (let i = 0; i < planes.length; i++) {
@@ -1128,7 +1304,10 @@ export function createRendering({ state, services, parts }) {
       // A held vehicle (cockpitSubject.js) is the camera's own: it stays in
       // play wherever the view looks.
       const held = entry.key === state._cockpitSubjectKey;
-      const visible = held || ((planes || bounds) && horizon && inFrustum);
+      // A vehicle of a hidden category is out of play wherever it is.
+      const visible =
+        held ||
+        (categoryShown(entry) && (planes || bounds) && horizon && inFrustum);
       const visibility = (entry.visibility ||= {});
       visibility.bounds = bounds;
       visibility.boundsApplied = !planes;
@@ -1160,16 +1339,7 @@ export function createRendering({ state, services, parts }) {
           placeSample(entry);
         }
       }
-      setShown(
-        entry,
-        Boolean(
-          !held &&
-          visible &&
-          !entry.heightPending &&
-          entry.surfaceReady !== false &&
-          !entry.modelOwnsVisual,
-        ),
-      );
+      setShown(entry, Boolean(!held && visible) && markerShown(entry));
       visibility.heightPending = !!entry.heightPending;
       visibility.surfaceReady = entry.surfaceReady ?? null;
       schedulePlayback(entry);
@@ -1217,10 +1387,11 @@ export function createRendering({ state, services, parts }) {
   }
 
   /** Grow the selected glyph (or shrink it back) through the one styling path. */
-  function paintSelected(entry, selected) {
-    void selected; // decided from state._selectedKey, which the caller has set
+  function paintSelected(entry) {
     applySpriteStyle(entry);
     flushMarkers();
+    // Let go of, a vehicle of a hidden category hides with it.
+    if (!categoryShown(entry)) requestVisibility();
   }
 
   return {
@@ -1229,7 +1400,6 @@ export function createRendering({ state, services, parts }) {
     clearMarkers,
     destroyMarkers,
     setIds,
-    ownsSet,
     setNameOf,
     markerShown,
     markDirty,
@@ -1241,6 +1411,9 @@ export function createRendering({ state, services, parts }) {
     stopFrames,
     cameraHeightM,
     globeSurface,
+    surfaceVersion,
+    terrainSettled,
+    terrainLoads,
     sampleMeshFloors,
     resumePlayback,
     maintainPresentation,
@@ -1249,10 +1422,11 @@ export function createRendering({ state, services, parts }) {
     cancelWake,
     schedulePlayback,
     placeSample,
-    cartesianFor,
     refreshEndpoints,
     refreshVisibility,
     vehicleInView,
+    categoryShown,
+    applyCategoryVisibility,
     addMarker,
     paintMode,
     paintSelected,
@@ -1261,6 +1435,8 @@ export function createRendering({ state, services, parts }) {
     onPreRender,
     syncRenderHold,
     startModels,
+    /** The model item a vehicle is drawn with this frame, if any (tests). */
+    _modelItemForTest: (key) => modelItems.get(key) ?? null,
     stopModels,
   };
 }

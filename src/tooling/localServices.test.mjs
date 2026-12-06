@@ -25,7 +25,9 @@ import { createDebugLogHandler } from '../../server/providers/openai/debug-log.j
 import { realtimeSessionTools } from '../../server/providers/openai/realtime.js';
 import { attachVoiceResult } from '../voice/speech.js';
 import { sanitizeDebugValue } from '../voice/realtimeDiagnostics.js';
+import { createApplicationRequestServices } from '../services/requests.js';
 import { standaloneVoiceTools } from '../../server/standalone/voiceTools.js';
+import { turns, until } from '../testSupport/until.mjs';
 
 function install(plugin, preview = false) {
   const routes = new Map();
@@ -123,6 +125,7 @@ test('standalone service guards run in development and preview without upstream 
 });
 
 test('weather-only requests share upstream work and retain fresh and stale responses', async (t) => {
+  const answered = Promise.withResolvers();
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
   let calls = 0;
@@ -130,7 +133,7 @@ test('weather-only requests share upstream work and retain fresh and stale respo
     calls++;
     assert.equal(new URL(url).hostname, 'api.open-meteo.com');
     if (calls > 1) throw Error('offline');
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await answered.promise;
     return Response.json({
       current: {
         time: '2026-09-12T12:00',
@@ -142,14 +145,17 @@ test('weather-only requests share upstream work and retain fresh and stale respo
   });
   const handler = install(weatherEffectsProxy()).get('/api/weather-effects');
   const query = { url: '/?latitude=34.61&longitude=-112.43' };
-  const pair = await Promise.all([
-    request(handler, query),
-    request(handler, query),
-  ]);
+  const asked = [request(handler, query), request(handler, query)];
+  // Open-Meteo holds its answer until both are in.
+  await until(() => calls > 0);
+  await turns();
+  answered.resolve();
+  const pair = await Promise.all(asked);
   assert.deepEqual(pair.map((r) => r.headers['x-weather-effects']).sort(), [
     'INFLIGHT',
     'MISS',
   ]);
+  assert.equal(pair[0].json().weather.source, 'open-meteo');
   assert.equal(calls, 1);
   assert.equal(
     (await request(handler, query)).headers['x-weather-effects'],
@@ -160,6 +166,63 @@ test('weather-only requests share upstream work and retain fresh and stale respo
     (await request(handler, query)).headers['x-weather-effects'],
     'STALE',
   );
+});
+
+test('the Inspector weather service separates exact points across a zone border and rereads a repeated point', async (t) => {
+  const handler = install(weatherEffectsProxy()).get('/api/weather-effects');
+  const { weather } = createApplicationRequestServices({
+    fetchImpl: async (url) => {
+      const result = await request(handler, { url });
+      return Response.json(result.json(), { status: result.status });
+    },
+  });
+  const longitudes = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const lon = Number(new URL(url).searchParams.get('longitude'));
+    longitudes.push(lon);
+    return Response.json({
+      timezone: lon === -114.735 ? 'America/Phoenix' : 'America/Los_Angeles',
+      current: { temperature_2m: 21, weather_code: 0 },
+    });
+  });
+  for (const [lon, expected] of [
+    [-114.735, 'America/Phoenix'],
+    [-114.746, 'America/Los_Angeles'],
+    [-114.746, 'America/Los_Angeles'],
+  ]) {
+    const response = await weather.getConditions(36.015, lon, {
+      exactPoint: true,
+    });
+    assert.equal(response.weather.timeZone, expected);
+    assert.equal(response.coordinates.longitude, lon);
+  }
+  assert.deepEqual(longitudes, [-114.735, -114.746, -114.746]);
+});
+
+test('exact weather reads are not cached and do not evict coarse weather', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ current: { temperature_2m: 20 } }),
+  );
+  const handler = install(weatherEffectsProxy()).get('/api/weather-effects');
+  const coarse = { url: '/?latitude=56.34&longitude=12.41' };
+  const exact = (index) => ({
+    url: `/?latitude=56.34&longitude=${(12.41 + index / 100_000).toFixed(5)}&exactPoint=1`,
+  });
+  const cacheStatus = async (query) => {
+    const response = await request(handler, {
+      ...query,
+      remoteAddress: '127.0.0.2',
+    });
+    assert.equal(response.status, 200);
+    return response.headers;
+  };
+  assert.equal((await cacheStatus(coarse))['x-weather-effects'], 'MISS');
+  for (const index of [0, 1, 0]) {
+    const headers = await cacheStatus(exact(index));
+    assert.equal(headers['x-weather-effects'], undefined);
+    assert.equal(headers['cache-control'], 'private, no-store');
+  }
+  assert.equal((await cacheStatus(coarse))['x-weather-effects'], 'HIT');
 });
 
 test('Realtime handler preserves tools and default instructions, isolates supplied annotation guidance, and keeps the upstream key server-side', async (t) => {
@@ -672,7 +735,8 @@ test('Realtime sessions carry supplied tools, and the standalone voice adds the 
   assert.ok(names.includes('get_weather'));
   assert.ok(names.includes('military_awareness'));
   assert.ok(!names.includes('show_in_gods_eye_view'));
-  assert.ok(!names.includes('aircraft_in_area'));
+  assert.ok(names.includes('aircraft_in_area'));
+  assert.ok(!names.includes('find_aircraft'));
   assert.ok(!names.includes('get_weather_map'));
   // The action of the same name answers satellite passes.
   assert.equal(
@@ -741,6 +805,29 @@ test('key setup writes only the supplied application root, retains request guard
     assert.equal(statSync(path.join(first, '.env')).mode & 0o777, 0o600);
   assert.equal(saved.body.includes('sk-fixture-only-not-a-real-key'), false);
   assert.equal(existsSync(path.join(untouched, '.env')), false);
+});
+
+test('an oversized key-setup POST gets 413 before the connection closes and changes nothing', async (t) => {
+  env(t, 'OPENAI_API_KEY', undefined);
+  const sourceRoot = root(t);
+  const server = createServer(
+    install(keySetupEndpoint({ sourceRoot })).get('/api/setup/keys'),
+  );
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const response = await fetch(`${base}/api/setup/keys`, {
+    method: 'POST',
+    headers: { origin: base, 'content-type': 'application/json' },
+    body: JSON.stringify({ OPENAI_API_KEY: `sk-${'x'.repeat(9000)}` }),
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), {
+    error: 'Request too large',
+    code: 'too-large',
+  });
+  assert.equal(existsSync(path.join(sourceRoot, '.env')), false);
 });
 
 test('Realtime sessions leave out the Unicode property patterns OpenAI refuses (#1618)', async (t) => {

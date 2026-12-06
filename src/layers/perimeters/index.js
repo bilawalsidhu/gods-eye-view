@@ -1,79 +1,81 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
-import { hexColor } from '../../render/color.js';
-import { drawOf } from '../../render/rendererOf.js';
-import { PERIMETER_OVERLAY_SOURCE_ID, buildIncidentCard } from './cards.js';
+import { isGeoPoint } from '../../geoDistance.js';
+import {
+  drawCapabilitiesOf,
+  drawOf,
+  findCamera,
+} from '../../render/rendererOf.js';
+import {
+  PERIMETER_LABEL_ID_PREFIX,
+  PERIMETER_LABEL_SOURCE_ID,
+  PERIMETER_OVERLAY_SOURCE_ID,
+  buildFireLabel,
+  buildIncidentCard,
+  titleCase,
+} from './cards.js';
+import {
+  PERIMETER_LABEL_RANGE_M,
+  PERIMETER_LEGEND,
+  createPerimeterDrawing,
+  perimeterLabelGapPx,
+} from './drawing.js';
 import {
   findInciwebLinks,
   inciwebNodeId,
   isCurrentPublication,
 } from './inciweb.js';
-import { msg, t } from '../../i18n/index.js';
+import { msg, onLocaleChange, t } from '../../i18n/index.js';
+import { isTrackingSelectionGesture } from '../../data/trackingClickGesture.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
+import { knownAt } from './records.js';
 export {
   normalizeFirePerimeterSnapshot,
   perimeterAnchorDegrees,
 } from './records.js';
+import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import {
+  MAX_SOURCE_COHORT_LIMIT,
+  SELECTED_CARD_SOURCE_OPTIONS,
+} from '../../overlays/worldOverlayTokens.js';
 export { createWfigsPerimeterSource } from './source.js';
 export * from './cards.js';
 export * from './inciweb.js';
+export {
+  PERIMETER_LEGEND,
+  PERIMETER_LABEL_RANGE_M,
+  PERIMETER_MARKER_FLOOR_M,
+  PERIMETER_MARKER_CEIL_M,
+  PERIMETER_MARKER_SCALE_BY_DISTANCE,
+  PERIMETER_MARKER_PICK_PROXY,
+  perimeterMarkerHandoffM,
+  perimeterLabelGapPx,
+} from './drawing.js';
 
-const HOUR_MS = 3600000;
-
-/**
- * Piece colours by age, newest first. A piece of unknown birth, or born after
- * the moment shown, is drawn as the oldest; the legend counts fires by
- * `lastGrowthTime` the same way.
- */
-export const PERIMETER_AGE_BANDS = Object.freeze(
-  [
-    { upToMs: 6 * HOUR_MS, color: '#ffc72e', label: msg('Last 6 hours') },
-    { upToMs: 24 * HOUR_MS, color: '#ff730d', label: msg('6–24 hours') },
-    { upToMs: 72 * HOUR_MS, color: '#d9290d', label: msg('1–3 days') },
-    {
-      upToMs: Infinity,
-      color: '#730f0a',
-      label: msg('Older or unknown'),
-    },
-  ].map((band) => Object.freeze(band)),
-);
-
-function perimeterAgeBand(time, atMs) {
-  const last = PERIMETER_AGE_BANDS.length - 1;
-  if (!Number.isFinite(time) || time > atMs) return last;
-  return PERIMETER_AGE_BANDS.findIndex(({ upToMs }) => atMs - time < upToMs);
-}
-
-const FILL_ALPHA = 0.35;
-const LINE_ALPHA = 0.9;
-const LINE_WIDTH_PX = 2;
-
-const ringDegrees = (ring) => ring.map(([lon, lat]) => ({ lon, lat }));
-const validLine = (line, min) =>
-  Array.isArray(line) &&
-  line.length >= min &&
-  line.every(
-    (point) =>
-      Array.isArray(point) &&
-      Number.isFinite(point[0]) &&
-      Number.isFinite(point[1]),
-  );
 const validAnchor = (anchor) =>
   Number.isFinite(anchor?.lon) && Number.isFinite(anchor?.lat);
 
 /**
  * The draw sets the perimeters are drawn in start with this; each layer has
- * its own (`fire-perimeters:1:fills`, …), so several can share a renderer.
- * Picks name them as `Hit.set`.
+ * its own (`fire-perimeters:1:…`), so several can share a renderer. Picks
+ * name them as `Hit.set`.
  */
-export const PERIMETER_SET_PREFIX = 'fire-perimeters';
+const PERIMETER_SET_PREFIX = 'fire-perimeters';
 let instances = 0;
 
-const PICK_PREFIX = 'fire-perimeter:';
-const CARD_HOST_OPTIONS = Object.freeze({
-  cohortLimit: 1,
-  collisionCapacity: 1,
-  moving: false,
-});
+// A piece id with a lone UTF-16 surrogate cannot be URI-encoded into its
+// items' ids: such a piece counts as one without an id.
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+/** The most name labels shown at once, the biggest fires in view. */
+const LABEL_LIMIT = 64;
+
+/** Whether `lon, lat` lies in `rect` (degrees; west > east crosses 180°). */
+const inRect = ({ lon, lat }, rect) =>
+  lat >= rect.south &&
+  lat <= rect.north &&
+  (rect.west <= rect.east
+    ? lon >= rect.west && lon <= rect.east
+    : lon >= rect.west || lon <= rect.east);
 // The InciWeb catalog changes on the order of days; refreshing it on the
 // 5-minute perimeter cadence would hammer a public .gov endpoint for ~200 KB
 // of near-identical bytes.
@@ -81,26 +83,55 @@ const INCIWEB_INDEX_TTL_MS = 6 * 3600000;
 
 /**
  * Own one fire-perimeter display, its refresh lifecycle, and click selection.
+ * Each fire draws as one fill with a bright edge over a dark halo; from far
+ * off, as a centered thermal perimeter contour glow sized by its acres that
+ * shrinks gently at orbital distances and fades out as the real outline takes
+ * over (`perimeterMarkerHandoffM`), named at middle zoom
+ * (`PERIMETER_LABEL_RANGE_M`).
  *
  * `source.getSnapshot({signal})` resolves to the snapshot the layer draws
  * (records.js `firePerimeterSnapshot` builds it from WFIGS):
- * - `at`: the moment shown, epoch ms, or null for now. Ages, colours and the
- *   legend count from it.
+ * - `at`: the moment shown, epoch ms, or null for now. The card's ages count
+ *   from it.
  * - `fetchedAt` (epoch ms or null) and `stale`: a stale snapshot is dated by
  *   its `fetchedAt`.
- * - `revision`: a string that changes whenever any piece does. Without a
- *   string revision the layer redraws on every read.
+ * - `revision`: for a snapshot drawn whole (see `pieces[].id`), a string
+ *   that changes whenever any piece does. Such a snapshot without a string
+ *   revision is redrawn on every read.
  * - `note`: text the layer row shows with the legend, or null.
  * - `fires`: `id` (string), `anchor` (`{lon, lat}` degrees, where the card
- *   stands), `lastGrowthTime` (epoch ms or null; the legend counts by it) and
+ *   stands), `lastGrowthTime` (epoch ms or null) and
  *   the card facts (`name`, `acres`, `containedPct`, `state`,
  *   `discoveredTime`, `updatedTime`, …). A fire without an id or anchor is
- *   dropped. A fire may have no pieces: it keeps its card and legend count.
+ *   dropped. A fire may have no pieces: it keeps its card, marker, label and
+ *   legend count.
+ *   Optional `analystPoint` (`{lon, lat}` degrees): where an analyst query
+ *   over a fixed scope (a region, a resolved or drawn area, an annotation, a
+ *   radius around a given place) places the fire, for a source whose
+ *   `anchor` follows the camera. In view and around the pointer, the card,
+ *   Context and Nearby use the anchor, where the fire is drawn; so does a
+ *   fixed scope without a valid point.
  * - `pieces`: `fireId` (a listed fire's id; any other piece is dropped),
- *   `born` (epoch ms or null; the piece's colour), `polygons` (each
+ *   `born` (epoch ms or null; not drawn), `polygons` (each
  *   `[outer, ...holes]`, rings of `[lon, lat]`) and `outline` (lines of
- *   `[lon, lat]` drawn as the fire line, apart from the fill, so a piece cut
- *   from a larger area has no line along the cut).
+ *   `[lon, lat]` drawn as the fire's edge, apart from the fill, so a piece
+ *   cut from a larger area has no line along the cut); a polygon with a ring,
+ *   or a line, with a point that is not a number in longitude [-180, 180]
+ *   and latitude [-90, 90] is not drawn.
+ *   Where a piece's line runs along another piece's ring of its fire (newer
+ *   growth cut from the area around it), it runs inside the fire and is not
+ *   drawn (edges.js).
+ *   Optional `id`: a string, unique among its fire's pieces, that the
+ *   source changes with any edit of the piece's `polygons` or `outline`; a
+ *   new `revision` alone does not redraw a piece with an id. With an id on
+ *   every piece, a read redraws only the fills added or removed since the
+ *   last, and the edges of their fires. A piece without an id, or with an
+ *   id repeated within its fire or holding a lone UTF-16 surrogate, has the
+ *   snapshot drawn whole.
+ *
+ * Optional `source.analystFields`, read once when the layer is created, lists
+ * the analyst fields (voice/layerManifest.js) its fires carry. Queries refuse
+ * other manifest fields. Without the list, every field counts as carried.
  *
  * When to read again (a timeline, the camera) is the host's call, through
  * the manager's `refreshLayer`. Given a Cesium viewer with no renderer bound,
@@ -114,23 +145,29 @@ export function createFirePerimetersLayer({
   inciwebSource = null,
   inciwebPublications = null,
   openExternal = null,
+  openContextCard = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Fire perimeters require a snapshot source');
+  const analystFields = Array.isArray(source.analystFields)
+    ? source.analystFields
+    : null;
   let _viewer = null;
   let _request = null;
   let _linkRequest = null;
-  // What the sets show: the snapshot revision and each piece's age band.
+  // The revision, and the fires drawn, the sets show when drawn whole (null
+  // on the id path).
   let _drawnKey = null;
-  let _fills = null;
-  let _lines = null;
+  let _draw = null;
+  let _setPrefix = null;
+  let _drawing = null;
+  // Whether the last read drew pieces by id (true) or whole (false). An empty
+  // snapshot stays in that mode. Null on startup or after an interrupted draw.
+  let _byPieceId = null;
   let _lastUpdate = null;
   // The moment the snapshot shows (null: now), and the source's legend note.
   let _at = null;
   let _note = null;
-  // The moment the drawn colours were computed at; the legend counts at it
-  // too, so it matches the map between reads.
-  let _bandsAt = null;
   // The proxy's last snapshot, served while WFIGS is unreachable.
   let _stale = false;
   let _lastError = null;
@@ -143,8 +180,10 @@ export function createFirePerimetersLayer({
   let _indexFetchedAt = 0;
   let _indexFetchInFlight = false;
   let _fireById = new Map();
-  /** `<set id>\n<item id>` → the fire that item belongs to. */
-  const _fireByItem = new Map();
+  let _offLocale = null;
+  let _offCamera = null;
+  /** Each fire's polygons, from all its pieces, for its card's outline. */
+  let _areaByFire = new Map();
   const shownAt = () => _at ?? Date.now();
   const _linkPublications = new Map();
   // Retry failed pages on reselection or when a read finds the card linkless.
@@ -251,7 +290,61 @@ export function createFirePerimetersLayer({
     return best;
   }
 
+  /**
+   * Name labels for every fire, biggest first, the selected one's card
+   * standing in for its label; the overlay shows at most `LABEL_LIMIT` at
+   * once, the biggest in view. With more fires than the host keeps
+   * (`MAX_SOURCE_COHORT_LIMIT`), those in view go first, and the labels are
+   * published again when the camera stops.
+   */
+  function publishLabels() {
+    if (!overlayHost) return;
+    let rows = [..._fireById.values()]
+      .filter(({ id }) => id !== _selectedId)
+      .sort((a, b) => (b.acres || 0) - (a.acres || 0));
+    if (rows.length > MAX_SOURCE_COHORT_LIMIT) {
+      const rect = findCamera(_viewer)?.viewRectangle() ?? null;
+      if (rect)
+        rows = [
+          ...rows.filter((row) => inRect(row.anchor, rect)),
+          ...rows.filter((row) => !inRect(row.anchor, rect)),
+        ];
+      rows = rows.slice(0, MAX_SOURCE_COHORT_LIMIT);
+    }
+    const entries = rows.map((row) => {
+      const entry = {
+        ...buildFireLabel(row, {
+          // Clear of the centered thermal contour it stands over.
+          gapPx: perimeterLabelGapPx(row.acres),
+          range: PERIMETER_LABEL_RANGE_M,
+        }),
+        position: fromDegrees(row.anchor.lon, row.anchor.lat),
+      };
+      if (canSelect())
+        entry.activate = () => {
+          selectFire(row.id);
+          return true;
+        };
+      else entry.interactive = false;
+      return entry;
+    });
+    overlayHost.setEntries(PERIMETER_LABEL_SOURCE_ID, entries, {
+      cohortLimit: Math.max(1, entries.length),
+      collisionCapacity: LABEL_LIMIT,
+      maxVisible: LABEL_LIMIT,
+      moving: false,
+    });
+  }
+
+  function selectFire(id) {
+    abortLinkVerification();
+    _linkFailures.clear();
+    _selectedId = id;
+    publishSelectedCard();
+  }
+
   function publishSelectedCard() {
+    publishLabels();
     if (!canSelect()) return;
     const row = _selectedId ? _fireById.get(_selectedId) : null;
     if (!row) {
@@ -259,7 +352,7 @@ export function createFirePerimetersLayer({
       overlayHost.setEntries(
         PERIMETER_OVERLAY_SOURCE_ID,
         [],
-        CARD_HOST_OPTIONS,
+        SELECTED_CARD_SOURCE_OPTIONS,
       );
       return;
     }
@@ -308,18 +401,23 @@ export function createFirePerimetersLayer({
     overlayHost.setEntries(
       PERIMETER_OVERLAY_SOURCE_ID,
       [card],
-      CARD_HOST_OPTIONS,
+      SELECTED_CARD_SOURCE_OPTIONS,
     );
   }
 
   /**
-   * The incident a click's draw hit (`Hit`, query.d.ts) belongs to: an item
-   * of this layer's own sets, for an incident drawn now; else null.
+   * The incident a click's draw hit (`Hit`, query.d.ts) belongs to, by its
+   * `meta.fireId` and this layer's set prefix, if still in the snapshot.
+   * A replaced set or item still counts: Cesium draws and picks the old
+   * ground primitives until the new ones are ready.
    */
   function pickedIncidentId(hit) {
-    if (!hit || hit.surface) return null;
-    const incidentId = _fireByItem.get(`${hit.set}\n${hit.id}`);
-    return incidentId != null && _fireById.has(incidentId) ? incidentId : null;
+    if (!hit || hit.surface || !hit.set?.startsWith(`${_setPrefix}:`))
+      return null;
+    const incidentId = hit.meta?.fireId;
+    return typeof incidentId === 'string' && _fireById.has(incidentId)
+      ? incidentId
+      : null;
   }
 
   function installClickHandler() {
@@ -337,7 +435,14 @@ export function createFirePerimetersLayer({
       // another layer's card or label painted over them.
       const cardHit = picking.clickCard?.(event) ?? null;
       if (cardHit) {
-        if (
+        // A fire's name label selects it.
+        const entryId = String(cardHit.entryId);
+        const labelled =
+          cardHit.sourceId === PERIMETER_LABEL_SOURCE_ID &&
+          entryId.startsWith(PERIMETER_LABEL_ID_PREFIX) &&
+          entryId.slice(PERIMETER_LABEL_ID_PREFIX.length);
+        if (labelled && _fireById.has(labelled)) selectFire(labelled);
+        else if (
           cardHit.sourceId === PERIMETER_OVERLAY_SOURCE_ID &&
           cardHit.entryId === _selectedCardId &&
           _selectedLink &&
@@ -349,10 +454,10 @@ export function createFirePerimetersLayer({
       const picked = event.topHit;
       const incidentId = picked ? pickedIncidentId(event.drawHit) : null;
       if (incidentId) {
-        abortLinkVerification();
-        _linkFailures.clear();
-        _selectedId = incidentId;
-        publishSelectedCard();
+        // A camera drag that ends near its start is not a selection.
+        if (!isTrackingSelectionGesture(event.gesture)) return;
+        selectFire(incidentId);
+        openContextCard?.({ layerId: layer.id, id: incidentId });
         return;
       }
       // A pick that belongs to a sibling layer (e.g. an aircraft) is not
@@ -368,54 +473,6 @@ export function createFirePerimetersLayer({
     });
   }
 
-  function drawPieces(pieces, bands) {
-    const nextFills = [];
-    const nextLines = [];
-    const counts = new Map();
-    _fireByItem.clear();
-    // `fire-perimeter:<fire>:<n>` for fills, `…:<fire>:line:<n>` for lines.
-    const itemId = (fireId, kind) => {
-      const key = `${kind}${fireId}`;
-      const n = counts.get(key) ?? 0;
-      counts.set(key, n + 1);
-      const id = `${PICK_PREFIX}${fireId}:${kind}${n}`;
-      _fireByItem.set(`${kind ? _lines.id : _fills.id}\n${id}`, fireId);
-      return id;
-    };
-    for (const [index, piece] of pieces.entries()) {
-      const { color } = PERIMETER_AGE_BANDS[bands[index]];
-      // Each exterior keeps its own holes.
-      for (const rings of Array.isArray(piece.polygons) ? piece.polygons : []) {
-        if (!Array.isArray(rings) || !rings.every((ring) => validLine(ring, 3)))
-          continue;
-        nextFills.push({
-          id: itemId(piece.fireId, ''),
-          geometry: { kind: 'polygon', rings: rings.map(ringDegrees) },
-          fill: hexColor(color, FILL_ALPHA),
-          height: 'clampGround',
-        });
-      }
-      // The fire line: the piece's outline draped on the ground, apart from
-      // its fill, so a piece cut from a larger area has no line along the
-      // cut (lines take ECEF, draw.d.ts `LineItem`).
-      for (const line of Array.isArray(piece.outline) ? piece.outline : []) {
-        if (!validLine(line, 2)) continue;
-        nextLines.push({
-          id: itemId(piece.fireId, 'line:'),
-          positions: line.map(([lon, lat]) => fromDegrees(lon, lat)),
-          widthPx: LINE_WIDTH_PX,
-          mode: 'draped',
-          style: { kind: 'solid', color: hexColor(color, LINE_ALPHA) },
-        });
-      }
-    }
-    _fills.set(nextFills);
-    _lines.set(nextLines);
-    console.log(
-      `[Data:FirePerimeters] Drew ${pieces.length} pieces of ${_fireById.size} fires`,
-    );
-  }
-
   function removeClickHandler() {
     _clickSubscription?.();
     _clickSubscription = null;
@@ -423,10 +480,14 @@ export function createFirePerimetersLayer({
 
   function clearSelection() {
     resetSelection();
-    if (overlayHost) {
-      overlayHost.clearSource(PERIMETER_OVERLAY_SOURCE_ID);
-      overlayHost.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, false);
-    }
+    if (overlayHost)
+      for (const id of [
+        PERIMETER_OVERLAY_SOURCE_ID,
+        PERIMETER_LABEL_SOURCE_ID,
+      ]) {
+        overlayHost.clearSource(id);
+        overlayHost.setVisible?.(id, false);
+      }
   }
 
   const layer = {
@@ -439,17 +500,15 @@ export function createFirePerimetersLayer({
     init(viewer) {
       if (_viewer)
         throw new Error('Fire perimeter layer is already initialized');
-      const draw = drawOf(viewer);
-      const prefix = `${PERIMETER_SET_PREFIX}:${++instances}`;
-      _fills = draw.shapes({
-        id: `${prefix}:fills`,
-        clampTo: 'both',
-        show: false,
-      });
-      _lines = draw.lines({
-        id: `${prefix}:lines`,
-        clampTo: 'both',
-        show: false,
+      _draw = drawOf(viewer);
+      _setPrefix = `${PERIMETER_SET_PREFIX}:${++instances}`;
+      const capabilities = drawCapabilitiesOf(viewer);
+      _drawing = createPerimeterDrawing({
+        draw: _draw,
+        prefix: _setPrefix,
+        show: () => _enabled,
+        gpuMarkers: capabilities.has('iconTrueSize'),
+        setDrawn: capabilities.has('setDrawn'),
       });
       _viewer = viewer;
       _lastUpdate = null;
@@ -461,22 +520,42 @@ export function createFirePerimetersLayer({
 
     enable() {
       _enabled = true;
-      if (_fills) _fills.show = _lines.show = true;
+      _drawing?.eachSet((set) => {
+        set.show = true;
+      });
       overlayHost?.setVisible?.(PERIMETER_OVERLAY_SOURCE_ID, true);
+      overlayHost?.setVisible?.(PERIMETER_LABEL_SOURCE_ID, true);
+      if (_fireById.size) publishLabels();
       installClickHandler();
+      // Labels and the card are written in the UI language.
+      _offLocale ??= onLocaleChange(() => {
+        if (_selectedId) publishSelectedCard();
+        else publishLabels();
+      });
+      _offCamera ??=
+        findCamera(_viewer)?.on('moveEnd', () => {
+          if (_enabled && _fireById.size > MAX_SOURCE_COHORT_LIMIT)
+            publishLabels();
+        }) ?? null;
     },
 
     disable() {
       _request?.abort();
       _request = null;
       _enabled = false;
-      if (_fills) _fills.show = _lines.show = false;
+      _drawing?.eachSet((set) => {
+        set.show = false;
+      });
       removeClickHandler();
+      _offLocale?.();
+      _offLocale = null;
+      _offCamera?.();
+      _offCamera = null;
       clearSelection();
     },
 
     async update(_viewerArg, { signal } = {}) {
-      if (!_enabled || !_fills) return false;
+      if (!_enabled || !_draw) return false;
       _request?.abort();
       const request = new AbortController();
       _request = request;
@@ -507,24 +586,68 @@ export function createFirePerimetersLayer({
         const pieces = snapshot.pieces.filter((piece) =>
           fires.has(piece?.fireId),
         );
-        const atMs = shownAt();
-        const bands = pieces.map((piece) => perimeterAgeBand(piece.born, atMs));
-        const drawKey =
-          typeof snapshot.revision === 'string'
-            ? `${snapshot.revision}\n${bands.join('')}`
-            : null;
+        // Pieces by id when every one has its own: `<fire>\n<piece id>`.
+        // An empty snapshot stays in the current mode.
+        let keys = pieces.map((piece) =>
+          typeof piece.id === 'string' &&
+          piece.id !== '' &&
+          !LONE_SURROGATE.test(piece.id)
+            ? `${piece.fireId}\n${piece.id}`
+            : null,
+        );
+        if (
+          keys.includes(null) ||
+          new Set(keys).size !== keys.length ||
+          (!keys.length && _byPieceId === false)
+        )
+          keys = null;
         _fireById = fires;
-        _bandsAt = atMs;
-        if (drawKey === null || drawKey !== _drawnKey) {
-          drawPieces(pieces, bands);
-          _drawnKey = drawKey;
+        _areaByFire = new Map();
+        for (const piece of pieces) {
+          if (!Array.isArray(piece.polygons)) continue;
+          const area = _areaByFire.get(piece.fireId);
+          if (area) area.push(...piece.polygons);
+          else _areaByFire.set(piece.fireId, [...piece.polygons]);
+        }
+        try {
+          if (keys) {
+            _byPieceId = true;
+            // Compared piece by piece: nothing unchanged is written.
+            const { added, removed } = _drawing.drawChanges(pieces, keys);
+            _drawnKey = null;
+            if (added || removed)
+              console.log(
+                `[Data:FirePerimeters] Drew ${added} new and ${removed} removed of ${pieces.length} pieces of ${fires.size} fires`,
+              );
+          } else {
+            // Sorted: a feed reordered under one revision draws nothing.
+            const fireIds = [...new Set(pieces.map(({ fireId }) => fireId))];
+            const drawKey =
+              typeof snapshot.revision === 'string'
+                ? `${snapshot.revision}\n${fireIds.sort().join('\n')}`
+                : null;
+            if (drawKey === null || drawKey !== _drawnKey) {
+              _byPieceId = false;
+              _drawing.drawAll(pieces);
+              _drawnKey = drawKey;
+              console.log(
+                `[Data:FirePerimeters] Drew ${pieces.length} pieces of ${fires.size} fires`,
+              );
+            }
+          }
+          _drawing.drawMarkers(fires);
+        } catch (e) {
+          // Retry the snapshot even if its revision has not changed.
+          _byPieceId = null;
+          _drawnKey = null;
+          throw e;
         }
         // Refresh (or drop) the selected incident's card against the new
         // snapshot: its ages move with `at` even when nothing is redrawn.
         if (_selectedId) {
           if (_selectedLink === null && !_linkRequest) _linkFailures.clear();
           publishSelectedCard();
-        }
+        } else publishLabels();
         _lastUpdate = updatedAt;
         _lastError = null;
         return true;
@@ -546,40 +669,46 @@ export function createFirePerimetersLayer({
       _request?.abort();
       _request = null;
       removeClickHandler();
+      _offLocale?.();
+      _offLocale = null;
+      _offCamera?.();
+      _offCamera = null;
       clearSelection();
       _fireById = new Map();
-      _fireByItem.clear();
+      _drawing?.dispose();
+      _drawing = null;
+      _areaByFire = new Map();
+      _byPieceId = null;
       _drawnKey = null;
       _at = null;
-      _bandsAt = null;
       _note = null;
       _inciwebIndex = [];
       _indexFetchedAt = 0;
       _linkPublications.clear();
       _viewer = null;
       _enabled = false;
-      _fills?.dispose();
-      _lines?.dispose();
-      _fills = _lines = null;
+      _draw = null;
       _lastUpdate = null;
       _lastError = null;
       _stale = false;
     },
 
-    /** Snapshot incident facts (with card-anchor coordinates) for the analyst query engine. */
+    /** Its analyst records are every incident the feed holds, for the nearest beyond the view. */
+    listsSeen: true,
+
+    /** Snapshot incident facts at each fire's card anchor for Context, Nearby and search. */
     getAnalystRecords(maxCount = 2000) {
-      if (!_fills || !_fills.show) return [];
-      const limit = Number.isFinite(maxCount)
-        ? Math.max(1, Math.floor(maxCount))
-        : 2000;
+      if (!_draw || !_enabled) return [];
+      const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const fire of _fireById.values()) {
         if (result.length >= limit) break;
-        const { anchor, id, ...facts } = fire;
+        const { anchor, analystPoint, id, perimeterTime, ...facts } = fire;
         // A time after the moment shown is unknown in this snapshot.
-        if (_at !== null)
-          for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
-            if (facts[key] > _at) facts[key] = null;
+        for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
+          if (key in facts) facts[key] = knownAt(facts[key], _at);
+        // As the card names it: WFIGS sends it in capitals.
+        if (facts.complexName) facts.complexName = titleCase(facts.complexName);
         result.push({
           id,
           ...facts,
@@ -590,30 +719,71 @@ export function createFirePerimetersLayer({
       return result;
     },
 
+    /**
+     * A fire's outline for its card: its pieces' polygons and the date of
+     * its polygon, if the feed gave one; null for a fire not drawn.
+     * @param {{id: string}} record
+     * @returns {{area: Array, at: number|null} | null}
+     */
+    contextOutline(record) {
+      const area = _areaByFire.get(record?.id);
+      if (!area?.length) return null;
+      const at = knownAt(_fireById.get(record.id)?.perimeterTime, _at);
+      return { area, at: Number.isFinite(at) ? at : null };
+    },
+
+    /**
+     * The records `analyst_query` counts: those of `getAnalystRecords`, with
+     * a valid `analystPoint` as `areaLat`/`areaLon` for area scopes.
+     */
+    getAnalystQueryRecords(maxCount = 2000) {
+      return layer.getAnalystRecords(maxCount).map((record) => {
+        const point = _fireById.get(record.id)?.analystPoint;
+        return isGeoPoint(point)
+          ? { ...record, areaLat: point.lat, areaLon: point.lon }
+          : record;
+      });
+    },
+
+    /** The analyst fields the source declares, or null for all of them. */
+    getAnalystFields() {
+      return analystFields;
+    },
+
     /** The moment the analyst records show: the snapshot's `at`, or null for now. */
     getAnalystRecordsAt() {
       return _at;
     },
 
     getRowControls() {
-      const atMs = _bandsAt;
-      const counts = PERIMETER_AGE_BANDS.map(() => 0);
-      for (const fire of _fireById.values())
-        counts[perimeterAgeBand(fire.lastGrowthTime, atMs)]++;
       return {
         chips: [],
-        legend: PERIMETER_AGE_BANDS.map((band, index) => ({
-          label: t(band.label),
-          color: band.color,
-          count: counts[index],
-          ...(index === 0
-            ? { blurb: t('Colour shows the age of each area.') }
-            : {}),
-        })),
+        legend: [
+          {
+            label: t(PERIMETER_LEGEND.label),
+            color: PERIMETER_LEGEND.color,
+            count: _fireById.size,
+          },
+        ],
         ...(_note ? { info: t(_note) } : {}),
       };
     },
 
+    /** Select an incident from Context, as a click on it does (no flight: the caller frames it). */
+    pickById(id) {
+      const key = String(id ?? '');
+      if (!_enabled || !_fireById.has(key)) return false;
+      selectFire(key);
+      return true;
+    },
+    isSelected(id) {
+      return _selectedId !== null && _selectedId === String(id);
+    },
+    clearSelection(id) {
+      if (!layer.isSelected(id)) return;
+      resetSelection();
+      publishSelectedCard();
+    },
     getStats() {
       return {
         count: _fireById.size,

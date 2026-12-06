@@ -105,7 +105,17 @@ function setup(
     t.mock.timers.tick(0);
     for (let i = 0; i < 30; i++) await Promise.resolve();
   };
-  return { layer, viewer, move, tick };
+  // Run due timers a turn at a time until `condition` holds. A load yields
+  // between surface slices of a wall-clock budget, so how many turns it takes
+  // depends on the machine's load: wait on its result, not a count of turns.
+  const until = async (condition, turns = 200) => {
+    for (let i = 0; i < turns && !condition(); i++) {
+      t.mock.timers.tick(0);
+      for (let j = 0; j < 30; j++) await Promise.resolve();
+    }
+    return condition();
+  };
+  return { layer, viewer, move, tick, until };
 }
 function roads(bounds) {
   return {
@@ -471,7 +481,7 @@ test('a settled footprint loads new tiles even when the camera centre stays put'
       viewer.camera.pickEllipsoid({ x, y }, Cesium.Ellipsoid.WGS84),
     pickRay: () => null,
   };
-  const { layer, viewer, tick } = setup(
+  const { layer, viewer, tick, until } = setup(
     t,
     async (bounds, { majorOnly, coverage }) => {
       if (!majorOnly) seen.push({ ...bounds, coverage });
@@ -495,6 +505,7 @@ test('a settled footprint loads new tiles even when the camera centre stays put'
     );
   layer.enable(viewer);
   await tick(400);
+  assert.ok(await until(() => seen.length > 0), 'the first view loads');
   assert.equal(seen.length, 1);
   const firstKey = seen[0].coverage.key;
   camera.changed.raiseEvent();
@@ -502,6 +513,7 @@ test('a settled footprint loads new tiles even when the camera centre stays put'
   reach = 0.08;
   camera.pitch = -Math.PI / 12;
   await tick(400);
+  assert.ok(await until(() => seen.length > 1), 'the settled view loads');
   assert.equal(seen.length, 2);
   assert.notEqual(seen[1].coverage.key, firstKey);
   assert.ok(

@@ -11,16 +11,17 @@
  *   2. Free-form name/description text ("5TH ST / WEST AVE", "N LAMAR BLVD") is
  *      full of STREET names that merely contain a cardinal word. Reading a bare
  *      "West" there as a facing direction mis-orients the camera with false
- *      confidence (59 of ~1000 Austin cameras hit this — owner adversarial review
- *      2026-07-04). There, only explicit travel forms ("WESTBOUND"/"WB") count —
+ *      confidence. There, bare NORTH/SOUTH/EAST/WEST are ignored; travel forms
+ *      ("WESTBOUND"/"WB") and intercardinals ("NE", "SOUTHWEST") still count —
  *      leave `allowBare=false` (the default).
  *
- * Recognizes full travel words ("NORTHBOUND"), abbreviations ("NB"), and —
- * only when `allowBare` is set — bare cardinals ("NORTH").
+ * Recognizes travel words ("NORTHBOUND", "NB"), intercardinals ("NORTHEAST",
+ * "NE"), and — only when `allowBare` is set — bare cardinals ("NORTH").
  *
  * @param {string} value - Direction text (case-insensitive).
- * @param {boolean} [allowBare=false] - Match bare cardinal words. Use ONLY for
- *   dedicated direction fields, never for free-form name inference.
+ * @param {boolean} [allowBare=false] - Also match bare NORTH/SOUTH/EAST/WEST.
+ *   Use ONLY for dedicated direction fields, never for free-form name
+ *   inference.
  * @returns {number} Heading in degrees [0..360), or NaN if unrecognized.
  */
 export function directionToHeading(value, allowBare = false) {

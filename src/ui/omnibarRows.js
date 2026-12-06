@@ -1,3 +1,4 @@
+import { countryName } from '../data/wikidataCities.js';
 // What the Omnibar offers for a typed line, and which row Enter runs. The
 // one pipeline from text to rows: the line is normalised once
 // (normalizeLine), read once (parseOmnibar), turned into rows here, and the
@@ -8,17 +9,15 @@
 // Pure: no DOM, no stores. Tested by an input-to-outcome table in
 // src/ui/omnibarRows.test.mjs.
 
-import { msg, t, tn } from '../i18n/index.js';
+import { isAirportCountryCode } from '../data/airports.js';
+import { getLocale, msg, t, tn } from '../i18n/index.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
-import {
-  mayBePrivate,
-  minPlaceChars,
-  onlyNumbersLookPrivate,
-} from '../search/placeSuggestions.js';
+import { minPlaceChars } from '../search/placeSuggestions.js';
 import { shownLayerName } from './layerNames.js';
 import { featureGuideFor } from './omnibarGuide.js';
 import { enterDefault, isPlaceWord, orderForEnter } from './omnibarEnter.js';
 import {
+  RECENT_WORDS,
   hasActionVerb,
   isPanelText,
   isRealQuestion,
@@ -31,7 +30,7 @@ import {
   writtenAsName,
 } from './omnibarIntent.js';
 
-export const GUIDE_LABELS = {
+const GUIDE_LABELS = {
   styles: msg('Visual styles'),
   hud: msg('HUD'),
   north: msg('North up'),
@@ -172,7 +171,7 @@ const SHOWN_THROUGH = new Map([['rocket-launches', ['satellites']]]);
 const EXCEPT =
   /^(?:turn off|switch off|disable|hide|remove|clear)\s+(?:everything|all(?: the)?(?: other)?(?: layers?)?|every layer)\s+(?:except(?: for)?|but(?: for)?|other than|apart from|besides|save for)\s+(.+)$/;
 // Layers people reach for first, so "turn on" offers these before the rest.
-export const POPULAR_LAYERS = [
+const POPULAR_LAYERS = [
   'flights',
   'ais-live-vessels',
   'satellites',
@@ -214,6 +213,25 @@ export const ALIASES = Object.freeze({
   buses: ['transit'],
   'radio stations': ['radio'],
   'radio station': ['radio'],
+  'satellite images': ['recent-imagery'],
+  sentinel: ['recent-imagery'],
+  'sentinel-2': ['recent-imagery'],
+  landsat: ['recent-imagery'],
+  hls: ['recent-imagery'],
+  'landsat 8': ['recent-imagery'],
+  'landsat 9': ['recent-imagery'],
+  'landsat 8/9': ['recent-imagery'],
+  'sentinel 2': ['recent-imagery'],
+  // "Satellite imagery" alone is the Esri map (STACKS in omnibarIntent.js);
+  // "recent", "latest" or "new" before it asks for the pictures.
+  ...Object.fromEntries(
+    RECENT_WORDS.flatMap((word) =>
+      ['imagery', 'satellite imagery', 'satellite images'].map((what) => [
+        `${word} ${what}`,
+        ['recent-imagery'],
+      ]),
+    ),
+  ),
 });
 
 export const escapeRegExp = (text) =>
@@ -273,7 +291,7 @@ function editDistance(a, b) {
  * name, a score and whether it names the whole layer (`exact`).
  * @param {Array<{id: string, name: string, enabled?: boolean, showInTogglePanel?: boolean}>} layers
  */
-export function createLayerIndex(layers = []) {
+function createLayerIndex(layers = []) {
   const index = layers
     .filter((layer) => layer.showInTogglePanel !== false)
     .map((layer) => {
@@ -296,14 +314,18 @@ export function createLayerIndex(layers = []) {
       .trim()
       .toLowerCase();
     if (!needle) return [];
-    // Synonyms match as they are typed: "cam" already means cameras.
+    // Synonyms match as they are typed: "cam" already means cameras. A
+    // multi-word synonym only matches once the text has a space:
+    // "satellite" stays Satellites, "new" is not "new imagery".
     const aliased = [
       ...new Set(
         Object.entries(ALIASES)
           .filter(
             ([word]) =>
               word === needle ||
-              (needle.length >= 3 && word.startsWith(needle)),
+              (needle.length >= 3 &&
+                word.startsWith(needle) &&
+                (needle.includes(' ') || !word.includes(' '))),
           )
           .flatMap(([, ids]) => ids),
       ),
@@ -454,7 +476,7 @@ const CAMERA_LABELS = {
 // type a command's name or one of its words to find it among the results.
 const cmd = (id, label, words, icon, step) =>
   Object.freeze({ id, label, words, icon, step });
-export const COMMANDS = Object.freeze([
+const COMMANDS = Object.freeze([
   cmd(
     'clear',
     msg('Clear all layers'),
@@ -671,7 +693,7 @@ const withoutPrefix = (label) => label.replace(/^[^:]+:\s*/, '');
  * north up"). One of its search words alone ("music", "link", "heat") only
  * finds it.
  */
-export function exactCommand(text) {
+function exactCommand(text) {
   return labelledCommand(readLine(text));
 }
 
@@ -710,7 +732,7 @@ export function readLine(text) {
 }
 
 /** Commands matching words typed in order from their starts, best first. */
-export function matchCommands(text) {
+function matchCommands(text) {
   const words = String(text || '')
     .toLowerCase()
     .split(/\s+/)
@@ -766,12 +788,23 @@ export function stepLabel(step) {
       return t('Nearest aircraft');
     case 'follow':
       return t('Follow {target}', { target: step.query.toUpperCase() });
+    case 'spotlight':
+      return step.action === 'clear'
+        ? t('Clear spotlight')
+        : t('Spotlight {target}', { target: step.label || step.query });
     default:
       return '';
   }
 }
 
 /** A callsign (UAL2110, BAW15K, N123AB) or a hex transponder code (a12b2e). */
+/** The icon of a row the host's entity lookup found, by kind. */
+const LOOKUP_ICONS = {
+  aircraft: 'flight',
+  vessel: 'directions_boat',
+  camera: 'videocam',
+};
+
 export const CALLSIGN =
   /^(?:[a-z]{2,3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}|[0-9a-f]{6})$/i;
 
@@ -798,7 +831,7 @@ export function drawAsked(text) {
  * Decimal degrees ("30.27, -97.74"), degrees-minutes-seconds ("30°16'N
  * 97°44'W") or an MGRS grid ("14R PU 2090 4906"), or null.
  */
-export function coordinateTarget(text) {
+function coordinateTarget(text) {
   const point = parseCoordinateQuery(text);
   if (!point) return null;
   const grid = /^\d{1,2}[C-HJ-NP-X][A-HJ-NP-Z]{2}(\d{2}){1,5}$/i.test(
@@ -816,12 +849,6 @@ function placeCoordinates(text, parsed) {
   if (!place || !coordinateTarget(place)) return null;
   const at = text.toLowerCase().indexOf(place.toLowerCase());
   return at < 0 ? null : text.slice(at, at + place.length);
-}
-
-/** The line without the coordinates it names, for the privacy rules. */
-function withoutCoordinates(text, parsed) {
-  const coordinates = placeCoordinates(text, parsed);
-  return coordinates ? text.replace(coordinates, ' ').trim() : text;
 }
 
 function coordinateRow(target, text) {
@@ -854,19 +881,60 @@ const placeRow = (place, shown = place) => ({
   label: t('Go to {place}', { place: titleCase(shown) }),
   hint: t('Place or coordinates'),
 });
+
+/**
+ * The airport a line is exactly the code of (IATA or ICAO), as its own row:
+ * its name, code and where it is, flying to the airport and opening its
+ * card. The code goes with the pick, so the card is that airport's.
+ * @param {{ident: string, iata: string, name: string, lat: number, lon: number, city?: string, country?: string}} airport
+ */
+function airportRow(airport) {
+  const code = airport.iata || airport.ident;
+  const where = [airport.city, countryName(airport.country, getLocale())]
+    .filter(Boolean)
+    .join(', ');
+  const named = `${airport.name} (${code})`;
+  return {
+    key: `airport:${airport.ident}`,
+    kind: 'place',
+    icon: 'local_airport',
+    place: airport.name,
+    airport: code,
+    coords: { latitude: airport.lat, longitude: airport.lon },
+    source: 'ourairports',
+    label: where ? `${named} · ${where}` : named,
+    hint: t('Airport'),
+  };
+}
+
+/**
+ * Whether an airport's own row takes Enter for the line: only a large
+ * airport whose code is typed in capitals and is not a country's code. A
+ * smaller airport ("USA" is a regional airport's code), a country code or
+ * a word typed in lower case ("sea", "man") keeps the place service's row
+ * as the default, with the airport listed after it.
+ */
+export const airportCanLead = (line) =>
+  line === line.toUpperCase() && !isAirportCountryCode(line);
+
+/** The airport the line is exactly the code of, or null. */
+const codeAirport = (line, airport) =>
+  airport &&
+  [airport.iata, airport.ident, airport.icao].some(
+    (code) => code && code.toUpperCase() === line.toUpperCase(),
+  )
+    ? airport
+    : null;
+
 /**
  * The line searched as a place only when picked: offered for a long name
- * read as a sentence, and for text that may be private ("Tverskaya 13
- * 125009 Moscow" looks like a number to keep). Never the Enter default, and
- * nothing is looked up while typing.
+ * read as a sentence. Never the Enter default, and nothing is looked up
+ * while typing.
  */
-const explicitPlaceRow = (text, { private: secret = false } = {}) => ({
+const explicitPlaceRow = (text) => ({
   ...placeRow(text),
   key: `place-explicit:${text}`,
   explicit: true,
-  ...(secret && {
-    label: t('Search “{query}” as a place anyway', { query: text }),
-  }),
 });
 /**
  * A layer's switch. `best`: the line names this layer before any other, so
@@ -899,8 +967,9 @@ const commandRow = (command, line = '') => ({
   hint: t('Command'),
 });
 /**
- * A guided walk. `loose`: found by forgiving a typo; `titled`: the line is
- * written as a title. Either way it is offered, never run on Enter.
+ * A guided walk; `guide.title` (required) is shown as "Guide · {topic}".
+ * `loose`: found by forgiving a typo; `titled`: the line is written as a
+ * title. Either way it is offered, never run on Enter.
  */
 const guideRow = (key, guide, label, icon = 'east', flags = {}) => ({
   key: `guide:${key}`,
@@ -917,7 +986,11 @@ const guideRow = (key, guide, label, icon = 'east', flags = {}) => ({
  * it offers, and what may go to the place service.
  * @param {{layers?: Array<object>, isEntity?: (text: string) => boolean}} options
  */
-export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
+export function createOmnibar({
+  layers = [],
+  isEntity = () => false,
+  entityTitle = (item) => item.title,
+} = {}) {
   const { matchLayers, matchLayersLoosely, all } = createLayerIndex(layers);
   const cache = new Map();
 
@@ -1080,25 +1153,31 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
 
   /**
    * Things loaded on the map whose name or id matches, added to a list. A
-   * callsign, tail number or transponder code leads it; otherwise a place
-   * row keeps the top ("Hamburg" goes to Hamburg, not to the ship HAMBURG),
-   * with exact names right after it, and they lead only when there is no
-   * place row.
+   * callsign, tail number or transponder code leads it; one that only starts
+   * with the line (BAW42DB for "BAW42") is listed there too but marked
+   * `loose`, so Enter never picks it. Otherwise a place row keeps the top
+   * ("Hamburg" goes to Hamburg, not to the ship HAMBURG), with exact names
+   * right after it, and they lead only when there is no place row.
    */
   function withEntities(list, line, entities) {
     if (!entities || line.length < 2 || line.startsWith('>')) return list;
     const callsign = CALLSIGN.test(line.replace(/\s+/g, ''));
     const rows = entities(line.replace(/\s+/g, callsign ? '' : ' '), {
       limit: callsign ? 5 : 3,
-    }).map((found) => ({
-      key: `entity:${found.key}`,
-      kind: 'entity',
-      icon: found.icon,
-      identity: found.identity,
-      exact: found.title.toLowerCase() === line.toLowerCase(),
-      label: found.title,
-      hint: found.layerName,
-    }));
+    })
+      .map((found) => {
+        const label = entityTitle(found);
+        return {
+          key: `entity:${found.key}`,
+          kind: 'entity',
+          icon: found.icon,
+          identity: found.identity,
+          exact: label.toLowerCase() === line.toLowerCase(),
+          label,
+          hint: found.layerName,
+        };
+      })
+      .map((row) => (callsign && !row.exact ? { ...row, loose: true } : row));
     if (!rows.length) return list;
     const place = list.findIndex((item) => item.kind === 'place');
     const exact = rows.filter((row) => row.exact);
@@ -1112,7 +1191,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
     return [...leads, ...list.slice(0, at), ...rest, ...list.slice(at)];
   }
 
-  /** The rows for a line that is neither private, coordinates nor a count. */
+  /** The rows for a line that is neither coordinates nor a count. */
   function lineRows(text, line, { places = [], entities } = {}) {
     const ask = askRow(text);
     const low = line.toLowerCase();
@@ -1124,15 +1203,26 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       icon: 'location_on',
       place: found.name,
       coords: { latitude: found.latitude, longitude: found.longitude },
+      // What frames it at its own scale when picked (see fly_to_location).
+      types: Array.isArray(found.types) ? found.types : [],
+      extent: Array.isArray(found.extent) ? found.extent : null,
       source: 'photon',
       label: t('Go to {place}', { place: found.name }),
       hint: found.detail || t('Place'),
     }));
+    // A line shaped like a callsign or flight number ("BA117") is searched
+    // as a place only when picked: the place service reads "BA11 7" as a
+    // postcode, and Enter would fly to it.
+    const coded = CALLSIGN.test(line.replace(/\s+/g, ''));
     const placeRows = (place) =>
       realPlaces.length
         ? realPlaces
         : place.trim().length >= minPlaceChars(place)
-          ? [placeRow(place, asTypedIn(text, place))]
+          ? [
+              coded
+                ? explicitPlaceRow(place)
+                : placeRow(place, asTypedIn(text, place)),
+            ]
           : [];
 
     const titled = writtenAsName(text.split(/\s+/));
@@ -1144,7 +1234,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
         return [
           guideRow(
             `settings:${layer.id}`,
-            { settings: layer },
+            { settings: layer, title: layer.shown },
             t('Show me {thing} settings', { thing: layer.shown }),
             'tune',
             { loose: !matchLayers(term).length, titled },
@@ -1180,12 +1270,13 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       const commandLoose = !content.every((word) => commandWords.has(word));
       const guides = [];
       const topic = guideTopic(subject);
-      if (topic)
+      if (topic) {
+        const thing = t(GUIDE_LABELS[topic]);
         guides.push(
           guideRow(
             `feature:${topic}`,
-            { feature: topic },
-            t('Show me how: {thing}', { thing: t(GUIDE_LABELS[topic]) }),
+            { feature: topic, title: thing },
+            t('Show me how: {thing}', { thing }),
             'east',
             { titled },
           ),
@@ -1195,6 +1286,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
             ? [commandRow(command, line)]
             : []),
         );
+      }
       // A feature's own walk wins over a layer the words only resemble
       // ("tilt the camera" is no CCTV walk, "change the map" no layer's).
       const layerNamed = named(matchLayers(subject)[0]);
@@ -1202,7 +1294,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
         const layerGuides = [
           guideRow(
             `layer:${layer.id}`,
-            { layer },
+            { layer, title: layer.shown },
             t('Show me how: {thing}', { thing: layer.shown }),
             'east',
             { loose: !matchLayers(subject).length, titled },
@@ -1219,21 +1311,20 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
         )
           guides.unshift(...layerGuides);
         else guides.push(...layerGuides);
-      } else if (command && !topic)
+      } else if (command && !topic) {
+        const feature = featureGuideFor(command.id);
+        const thing = t(GUIDE_LABELS[feature] || command.label);
         guides.push(
           guideRow(
             `feature:${command.id}`,
-            { feature: featureGuideFor(command.id) },
-            t('Show me how: {thing}', {
-              thing: t(
-                GUIDE_LABELS[featureGuideFor(command.id)] || command.label,
-              ),
-            }),
+            { feature, title: thing },
+            t('Show me how: {thing}', { thing }),
             'east',
             { titled, loose: commandLoose },
           ),
           commandRow(command, line),
         );
+      }
       return [...guides, ask];
     }
 
@@ -1347,6 +1438,17 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       ...steps
         .filter((step) => step.kind === 'layer')
         .map((step) => layerRow(step.layer, step.enabled)),
+      // "satellite im" can start a synonym even when parsed as a layer
+      // beside a place.
+      ...matchLayers(line)
+        .filter(
+          (layer) =>
+            !steps.some(
+              (step) => step.kind === 'layer' && step.layer.id === layer.id,
+            ),
+        )
+        .slice(0, 1)
+        .map((layer) => layerRow(layer)),
     ];
     // "Thermal, California", "Tilt Cove", "tokyo traffic": one keyword
     // without a verb may be part of the place's name, so the whole line as a
@@ -1495,7 +1597,10 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
    *   selection?: ?{title: string, layerName: string, canFollow: boolean, canCockpit: boolean},
    *   viewPlace?: ?{name: string, state?: string, country?: string},
    *   counted?: ?{count: number, what: string, placeName: string, place: object, layer: object},
+   *   airport?: ?object,
    * }} context
+   *   `airport`: the airport the line is the code of (airports.js
+   *   `findAirportByCode`). See `airportLeads` for Enter priority.
    * @returns {{rows: Array<object>, defaultIndex: number}}
    */
   function rows(typed, context = {}) {
@@ -1511,7 +1616,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
     const enterContext = { named: Boolean(exactCommand(line)) };
     const finish = (list) => {
       const ordered = orderForEnter(
-        withPlaceWord(list, line),
+        withLookup(withPlaceWord(list, line), line, context.found),
         line,
         parsed,
         enterContext,
@@ -1526,29 +1631,12 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
     const target =
       coordinateTarget(line) ??
       (onlyPlace ? coordinateTarget(coordinates) : null);
-    // Coordinates are a spot, not a secret; nothing about them leaves the
-    // app unless GEV is asked.
+    // Coordinates are a spot: nothing about them leaves the app unless GEV
+    // is asked.
     if (target)
       return finish([
         coordinateRow(target, onlyPlace ? coordinates : line),
-        ...(mayBePrivate(text) ? [] : [askRow(text)]),
-      ]);
-    // Coordinates named as a line's place ("flights near 30.27, -97.74") are
-    // no secret either: the rest of the line is what the rules read.
-    const privateText = withoutCoordinates(text, parsed);
-    // Text that may be private (an email address, a card, phone, SSN or
-    // account number, a password or key) is never offered to the place
-    // service, the place search or GEV: only things already loaded on the
-    // map may match it.
-    if (mayBePrivate(privateText))
-      return finish([
-        ...withEntities([], line, context.entities),
-        // An address may look like a number to keep; a bare number never
-        // names a place, and an email, password, key or code is never
-        // offered as one.
-        ...(onlyNumbersLookPrivate(text)
-          ? [explicitPlaceRow(text, { private: true })]
-          : []),
+        askRow(text),
       ]);
     const counted = context.counted;
     if (counted) {
@@ -1579,6 +1667,17 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
       ]);
     }
     const list = lineRows(text, line, context);
+    const airport = codeAirport(line, context.airport);
+    if (airport) {
+      const place = list.findIndex((item) => item.kind === 'place');
+      const at =
+        airport.size === 'large' && airportCanLead(line)
+          ? 0
+          : place === -1
+            ? list.length
+            : place + 1;
+      list.splice(at, 0, airportRow(airport));
+    }
     if (!drawAsked(line)) return finish(list);
     return finish(
       [
@@ -1596,15 +1695,123 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
   }
 
   /**
+   * What may go to the host's entity lookup for a typed line, or null: a
+   * bare name, code or number ("Ever Given", "JL58", "353136000"), never a
+   * command, a layer switch, a question, a sentence or coordinates.
+   */
+  function lookupQuery(typed) {
+    const text = String(typed || '').trim();
+    const line = readLine(text);
+    if (
+      line.length < 3 ||
+      line.startsWith('>') ||
+      line.includes('?') ||
+      isRealQuestion(line) ||
+      exactCommand(line) ||
+      coordinateTarget(line) ||
+      switchRows(line, askRow(text))
+    )
+      return null;
+    const { parsed } = read(line);
+    if (parsed.question || parsed.sentence || placeCoordinates(text, parsed))
+      return null;
+    // The line read as one place and nothing else ("go to Hamburg" and
+    // "show vessels" are commands).
+    const [step, ...more] = parsed.steps;
+    const bare =
+      !step ||
+      (!more.length &&
+        step.kind === 'place' &&
+        String(step.place).trim().toLowerCase() === line.toLowerCase());
+    return bare ? line : null;
+  }
+
+  /**
+   * What the host's entity lookup found for the line (`context.found`, from
+   * lookupMatches in src/ui/entityLookup.js), added to a list. One the line
+   * names exactly (its name, id or MMSI, case, spaces and punctuation aside)
+   * leads the list; the others come after the loaded items listed before
+   * any place row, ahead of the places. For a line shaped like a callsign
+   * or flight number, every aircraft found leads too: the host answers only
+   * codes it matched (JL58 is flown as JAL58), and a loaded aircraft that
+   * merely starts with the line must not be picked over it. One already
+   * listed as loaded (same layer, by id or MMSI) is not repeated: the loaded
+   * row leads in its place when the line names it exactly.
+   */
+  function withLookup(list, line, found) {
+    if (!found?.length || !lookupQuery(line)) return list;
+    const key = (value) =>
+      String(value ?? '')
+        .normalize('NFKD')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]/gu, '');
+    const wanted = key(line);
+    const coded = CALLSIGN.test(line.replace(/\s+/g, ''));
+    const lead = [];
+    const others = [];
+    let rest = list;
+    for (const match of found) {
+      const exact = [match.name, match.id, match.mmsi].some(
+        (value) => value && key(value) === wanted,
+      );
+      const loaded = rest.find(
+        (item) =>
+          item.kind === 'entity' &&
+          item.identity?.layerId === match.layerId &&
+          [item.identity.id, item.identity.record?.mmsi].some(
+            (value) =>
+              value != null &&
+              [match.id, match.mmsi].some(
+                (wantedId) =>
+                  wantedId &&
+                  String(value).toLowerCase() === wantedId.toLowerCase(),
+              ),
+          ),
+      );
+      if (loaded) {
+        if (exact) {
+          rest = rest.filter((item) => item !== loaded);
+          lead.push(loaded);
+        }
+        continue;
+      }
+      const row = {
+        key: `found:${match.layerId}:${match.id}`,
+        kind: 'found',
+        icon: LOOKUP_ICONS[match.kind] || 'search',
+        match,
+        label: match.name || match.id,
+        hint:
+          match.detail ||
+          layers.find((layer) => layer.id === match.layerId)?.name ||
+          match.layerId,
+      };
+      (exact || (coded && match.kind === 'aircraft') ? lead : others).push(row);
+    }
+    const place = rest.findIndex((item) => item.kind === 'place');
+    const lastEntity = rest.findLastIndex((item) => item.kind === 'entity');
+    const ask = rest.findIndex((item) => item.kind === 'ask');
+    const at =
+      place !== -1
+        ? place
+        : lastEntity !== -1
+          ? lastEntity + 1
+          : ask !== -1
+            ? ask
+            : rest.length;
+    return [...lead, ...rest.slice(0, at), ...others, ...rest.slice(at)];
+  }
+
+  /**
    * What may go to the place service (Photon) for a line, or null: the part
    * that names a place, or the whole line when it may be one name
-   * ("Satellite Beach", "Home, Washington"). Never private text, a question,
+   * ("Satellite Beach", "Home, Washington"). Never a question,
    * a pasted sentence, a command, coordinates, a callsign, a switch or
    * "villages near …".
    */
   function placeQuery(typed) {
     const text = String(typed || '').trim();
-    if (!text || mayBePrivate(text)) return null;
+    if (!text) return null;
     const line = readLine(text);
     if (line.length < minPlaceChars(line) || line.startsWith('>')) return null;
     if (/^[0-9a-f]{6}$/i.test(line) || CALLSIGN.test(line.replace(/\s+/g, '')))
@@ -1646,8 +1853,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
    */
   function countRequest(typed) {
     const text = String(typed || '').trim();
-    if (text.length < 5 || text.startsWith('>') || mayBePrivate(text))
-      return null;
+    if (text.length < 5 || text.startsWith('>')) return null;
     const { parsed, minMagnitude } = read(text);
     const layer = parsed.steps.find((step) => step.kind === 'layer');
     const place = parsed.steps.find((step) => step.kind === 'place');
@@ -1662,6 +1868,7 @@ export function createOmnibar({ layers = [], isEntity = () => false } = {}) {
   return {
     rows,
     placeQuery,
+    lookupQuery,
     countRequest,
     matchLayers,
     /** The line as read: for tests and diagnostics. */

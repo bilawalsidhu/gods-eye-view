@@ -60,8 +60,40 @@ test('detection labels carry the operator vocabulary within the field width', ()
   assert.equal(klass, 'STREETCAR TTC');
   assert.ok(klass.length <= 20, 'fits the detection class field');
   assert.equal(transitDetectionClass('tram', hsl()), 'TRAM HSL');
-  const metric = transitDetectionMetric({ mode: 'tram' }, 'tram', 0, ttc());
-  assert.match(metric, /^STREETCAR/);
+  // Ambient metric emits stale state only (silence while en route or stopped
+  // at a normal stop/signal, STALE when fix is stale).
+  assert.equal(
+    transitDetectionMetric(
+      { sample: { latestReportAgeMs: 0, phase: 'playing', motion: 'moving' } },
+      'tram',
+      0,
+      ttc(),
+    ),
+    '',
+  );
+  assert.equal(
+    transitDetectionMetric(
+      { sample: { latestReportAgeMs: 0, phase: 'playing', motion: 'stopped' } },
+      'tram',
+      0,
+      ttc(),
+    ),
+    '',
+  );
+  assert.equal(
+    transitDetectionMetric(
+      { sample: { latestReportAgeMs: 300_000, phase: 'playing', motion: 'moving' } },
+      'tram',
+      0,
+      ttc(),
+    ),
+    'STALE',
+  );
+});
+
+test('transit detection strips CR- commuter rail prefixes and suppresses orphan empty ids', () => {
+  assert.equal(transitDetectionId({ id: 'v1', routeId: 'CR-Fitchburg' }), 'FITCHBURG');
+  assert.equal(transitDetectionId({ id: 'v2' }), '');
 });
 
 test('a Guelph vehicle is labelled with the number on the bus, not the database key', () => {

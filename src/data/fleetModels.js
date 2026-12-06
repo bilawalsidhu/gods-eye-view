@@ -12,7 +12,9 @@
  * length over the model's built length is its scale.
  *
  * An aid to navigation (a buoy, beacon, mark, RACON or light) is drawn as
- * the set's buoy of its IALA mark, by the mark its type names.
+ * the set's buoy of its IALA mark, by the mark its type names; a platform an
+ * aid report names as the special-mark buoy, and a distress beacon as the
+ * small red can. Any other offshore platform has no model.
  *
  * The resolvers are plain functions over the parsed JSON; `loadFleetModelSet`
  * fetches the JSON and every GLB once, up front, so no model is fetched
@@ -22,7 +24,8 @@
 import { classifyAircraft } from './aircraftClass.js';
 import { readPartTable } from '../render/modelParts.js';
 import { FLEET_TRAIL_ANCHORS } from './fleetTrailAnchors.js';
-import { isAidToNavigation } from './vesselTypes.js';
+import { isPlatformAid, nonVesselKind } from './vesselTypes.js';
+import { OPENSKY_EMITTER_CATEGORY } from '../sources/adsbFields.js';
 
 /** Where the model set is served, relative to the application base. */
 export const FLEET_MODEL_BASE = '/models/fleet/';
@@ -38,7 +41,7 @@ const MAX_HULL_LENGTH_M = 460;
 const MAX_HULL_BEAM_M = 75;
 
 /** The model a known aircraft class draws when its type has no entry. */
-const CLASS_MODELS = Object.freeze({
+export const CLASS_MODELS = Object.freeze({
   light: 'c172',
   glider: 'glider',
   turboprop: 'at72',
@@ -48,28 +51,7 @@ const CLASS_MODELS = Object.freeze({
   fastjet: 't38',
   bizjet: 'c56x',
   uav: 'mq9',
-});
-
-/** OpenSky's integer aircraft category (state vector index 17) → ADS-B emitter category. */
-const OPENSKY_EMITTER_CATEGORY = Object.freeze({
-  2: 'A1',
-  3: 'A2',
-  4: 'A3',
-  5: 'A4',
-  6: 'A5',
-  7: 'A6',
-  8: 'A7',
-  9: 'B1',
-  10: 'B2',
-  11: 'B3',
-  12: 'B4',
-  14: 'B6',
-  15: 'B7',
-  16: 'C1',
-  17: 'C2',
-  18: 'C3',
-  19: 'C4',
-  20: 'C5',
+  station: 'radio_mast',
 });
 
 /** A text vessel type (as some AIS sources name it) → a representative AIS ship-type code. */
@@ -104,7 +86,7 @@ const AID_MODELS = [
   [/safe water/i, 'buoy_safe_water'],
   [/port hand/i, 'buoy_lateral_port'],
   [/starboard hand/i, 'buoy_lateral_starboard'],
-  [/special mark|light vessel|lanby/i, 'buoy_special'],
+  [/special mark|lightship|light[- ]?vessel|lanby/i, 'buoy_special'],
   [
     /^(beacon|light\b|leading light|racon|reference point|navigation aid)/i,
     'buoy_special',
@@ -113,6 +95,16 @@ const AID_MODELS = [
 
 /** The buoy an aid to navigation whose type names no mark is drawn as. */
 export const DEFAULT_AID_MODEL = 'can_red';
+
+/** The model a distress beacon ({@link nonVesselKind}) is drawn with. */
+const BEACON_MODEL = 'can_red';
+
+/**
+ * The model of a platform an aid report names (types 3 and 31,
+ * {@link isPlatformAid}), which also mark wind-farm turbines and
+ * substations: the special-mark buoy. Any other platform has none.
+ */
+const PLATFORM_AID_MODEL = 'buoy_special';
 
 /**
  * The buoy model of an aid to navigation's type, else undefined when the
@@ -265,7 +257,10 @@ export function resolveVessel(types, shipType, length, beam, name) {
  * (`transit`/`local`/`regional`/`national`/`international` × `rail`/`metro`/
  * `tram`), else a GTFS `route_type` (basic 0-12 or extended 100-1507), else a
  * mode name (`bus`, `tram`, `subway`, `rail`, `ferry`, `light_rail`, …),
- * else `transit.default`. Each comes with the length to draw it at.
+ * else `transit.default`. Each comes with the length to draw it at. A train
+ * (a vehicle with a `railMode`) whose category the table lacks draws its
+ * mode's model, plain rail for any mode but `metro` and `tram`: never the
+ * road default.
  * @param {object} types Parsed `types.json`.
  * @param {{railCategory?: string, railMode?: string, routeType?: number|string,
  *   mode?: string}} vehicle
@@ -283,6 +278,10 @@ export function resolveTransit(
       : String(Number(routeType));
   const [model, length] =
     (rail && (rail[railMode || 'rail'] ?? rail.rail)) ||
+    (railMode &&
+      transit.modes[
+        railMode === 'metro' || railMode === 'tram' ? railMode : 'rail'
+      ]) ||
     (routeKey && transit.route_types[routeKey]) ||
     (mode && transit.modes[mode]) ||
     transit.default;
@@ -381,8 +380,10 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
     category: model.category,
     icon: model.icon,
     length: model.length * scaleXYZ[0],
+    beam: (model.beam || 0) * scaleXYZ[1],
     scale: scaleXYZ[0],
     scaleXYZ: Object.freeze(scaleXYZ),
+    verticalHalfExtentM: Math.max(-model.min[2], model.max[2]) * scaleXYZ[2],
     clearanceM: model.clearance * scaleXYZ[2],
     elevationM,
     tinted: model.category === 'transit',
@@ -391,6 +392,18 @@ export function fleetModelSpec(set, name, length, { beam } = {}) {
     trailAnchorNative: FLEET_TRAIL_ANCHORS[name] || CENTRED,
     key: `${name}@${scaleXYZ.map((s) => s.toFixed(4)).join('x')}`,
   });
+}
+
+/**
+ * How wide a model is drawn (m): the diameter of its bounding sphere at the
+ * spec's scale, as its on-screen size is reckoned at the icon handoff.
+ * @param {{nativeRadiusM?: number, scale?: number}|null|undefined} spec
+ *   {@link fleetModelSpec}
+ * @returns {number} 0 without a spec or radius
+ */
+export function fleetModelDiameterM(spec) {
+  const radiusM = spec?.nativeRadiusM;
+  return radiusM > 0 ? 2 * radiusM * (spec.scale || 1) : 0;
 }
 
 const CENTRED = Object.freeze([0, 0, 0]);
@@ -406,16 +419,19 @@ function specOf(set, resolved, fallback, options) {
  * vehicle by its callsign), then the type's entry; then, for a
  * type the map lacks, the model of its class (a fast jet, a helicopter, a
  * glider) when the type names one; then the emitter category's; then
- * `default_aircraft`.
+ * `default_aircraft`. A ground transmitter (`transmitter`) is the ground
+ * station's model whatever its type.
  * @param {{catalog: object, types: object}} set
  * @param {{typeCode?: string|null, type?: string|null,
- *   category?: string|number|null, callsign?: string|null}} aircraft
+ *   category?: string|number|null, callsign?: string|null,
+ *   transmitter?: boolean}} aircraft
  * @returns {object} {@link fleetModelSpec}
  */
 export function aircraftModelSpec(
   set,
-  { typeCode, type, category, callsign } = {},
+  { typeCode, type, category, callsign, transmitter } = {},
 ) {
+  if (transmitter === true) return aircraftModelSpec(set, { typeCode: 'GRND' });
   const { types, catalog } = set;
   const code = String(typeCode ?? type ?? '')
     .trim()
@@ -441,24 +457,37 @@ export function aircraftModelSpec(
 /**
  * The model a vessel is drawn with, from its AIS ship type (a code or a text
  * family), reported length and beam (metres) and name. An aid to navigation
- * ({@link isAidToNavigation}: its type names a buoy, beacon, mark, RACON or
+ * ({@link nonVesselKind}: its type names a buoy, beacon, mark, RACON or
  * light, or its MMSI is an aid's) is the buoy of its mark
  * ({@link aidToNavigationModel}), else {@link DEFAULT_AID_MODEL}, drawn as
- * built and flagged `fixed`: it has no heading to turn to. A virtual aid
- * (`virtual`) is broadcast where nothing physical stands, so it has no model.
+ * built and flagged `fixed`: it has no heading to turn to. So is a platform
+ * an aid report names, as {@link PLATFORM_AID_MODEL}, and a distress beacon,
+ * as {@link BEACON_MODEL}; either has none when the catalog lacks it. A
+ * virtual aid or platform (`virtual`) is broadcast where nothing physical
+ * stands, so it has no model; nor has any other platform, a station or a
+ * search-and-rescue aircraft ({@link nonVesselKind}): no ship model is one.
  * @param {{catalog: object, types: object}} set
- * @param {{type?: string|number|null, mmsi?: string|number|null,
+ * @param {{type?: string|number|null, typeBroad?: string|null,
+ *   mmsi?: string|number|null, destination?: string|null,
  *   virtual?: boolean, length?: number|null, beam?: number|null,
  *   name?: string|null}} vessel
- * @returns {object|null} {@link fleetModelSpec}, with `fixed` for an aid;
- *   null for a virtual aid
+ * @returns {object|null} {@link fleetModelSpec}, with `fixed` for a fixed
+ *   mark; null for a virtual aid, a platform no aid report names, a station
+ *   and a SAR aircraft
  */
 export function vesselModelSpec(
   set,
-  { type, mmsi, virtual, length, beam, name } = {},
+  { type, typeBroad, mmsi, destination, virtual, length, beam, name } = {},
 ) {
   if (virtual === true) return null;
-  if (isAidToNavigation({ type, mmsi })) {
+  const mark = nonVesselKind({ type, typeBroad, mmsi, destination });
+  if (mark === 'beacon' || (mark === 'platform' && isPlatformAid(type))) {
+    const model = mark === 'beacon' ? BEACON_MODEL : PLATFORM_AID_MODEL;
+    if (!set.catalog[model]) return null;
+    return Object.freeze({ ...fleetModelSpec(set, model, null), fixed: true });
+  }
+  if (mark !== null && mark !== 'aid') return null;
+  if (mark === 'aid') {
     const model = aidToNavigationModel(type);
     const known = model && set.catalog[model] ? model : DEFAULT_AID_MODEL;
     if (set.catalog[known])
@@ -500,32 +529,21 @@ export function transitModelSpec(set, vehicle) {
 }
 
 /**
- * Every model the type map names, defaults and fallbacks included.
- * @param {object} types Parsed `types.json`.
- * @returns {Set<string>}
+ * The model an item is drawn with, from what picks it: `{fleet: 'aircraft'}`
+ * with an aircraft's fields ({@link aircraftModelSpec}), `'vessel'` with a
+ * vessel's ({@link vesselModelSpec}), `'transit'` with a transit or rail
+ * vehicle's ({@link transitModelSpec}).
+ * @param {{catalog: object, types: object}|null} set
+ * @param {{fleet: string}|null} subject
+ * @returns {object|null} {@link fleetModelSpec}; null without a set, for an
+ *   unknown table, or for a vessel drawn without one
  */
-export function namedFleetModels(types) {
-  const pairs = (map) => Object.values(map).map(([model]) => model);
-  const transit = types.transit;
-  return new Set([
-    ...pairs(types.aircraft),
-    ...pairs(types.helicopters),
-    ...pairs(types.categories),
-    ...Object.values(types.aircraft_callsign ?? {}).flatMap((rules) =>
-      rules.map((rule) => rule.model),
-    ),
-    ...types.vessels.flatMap((group) => group.rules.map((rule) => rule.model)),
-    types.default_aircraft[0],
-    types.default_vessel,
-    ...pairs(transit.modes),
-    ...pairs(transit.route_types),
-    ...Object.values(transit.rail).flatMap(pairs),
-    transit.default[0],
-    ...Object.keys(transit.elevation),
-    ...Object.values(CLASS_MODELS),
-    ...AID_MODELS.map(([, model]) => model),
-    DEFAULT_AID_MODEL,
-  ]);
+export function subjectModelSpec(set, subject) {
+  if (!set || !subject) return null;
+  if (subject.fleet === 'aircraft') return aircraftModelSpec(set, subject);
+  if (subject.fleet === 'vessel') return vesselModelSpec(set, subject);
+  if (subject.fleet === 'transit') return transitModelSpec(set, subject);
+  return null;
 }
 
 /** Each loaded set's part tables by model name (null for a model without one). */

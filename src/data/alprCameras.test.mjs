@@ -28,14 +28,13 @@ import {
   QUERY_LIMIT,
   QUERY_SNAP_DEGREES,
   QUERY_REUSE_MS,
-  alprRetryDelayMs,
   boxContains,
   buildOverpassQuery,
   snapAlprBox,
-  destinationPointDeg,
   isAlprSurveillanceType,
   normalizeAlprNode,
 } from './alprCameras.js';
+import { destinationPoint } from '../geoDistance.js';
 import { readEntityRecord } from './entityRecords.js';
 import { alprMarkers } from '../layers/alpr/markerState.js';
 
@@ -98,17 +97,10 @@ test('normalizeAlprNode: a present-but-blank direction tag reads as missing, not
   assert.equal(record.directionDeg, null);
 });
 
-test('destinationPointDeg: due-north offset increases latitude, keeps longitude', () => {
-  const dest = destinationPointDeg(30, -97, 0, 100);
-  assert.ok(dest.latitude > 30);
-  assert.ok(Math.abs(dest.longitude - -97) < 1e-6);
-});
-
-test('alprRetryDelayMs: doubles from a 30s floor to a 240s ceiling', () => {
-  assert.equal(alprRetryDelayMs(0), 30000);
-  assert.equal(alprRetryDelayMs(30000), 60000);
-  assert.equal(alprRetryDelayMs(200000), 240000);
-  assert.equal(alprRetryDelayMs(240000), 240000);
+test('destinationPoint: due-north offset increases latitude, keeps longitude', () => {
+  const dest = destinationPoint(30, -97, 0, 100);
+  assert.ok(dest.lat > 30);
+  assert.ok(Math.abs(dest.lon - -97) < 1e-6);
 });
 
 test('isAlprSurveillanceType: accepts semicolon multi-values and mixed case, rejects other cameras', () => {
@@ -422,24 +414,23 @@ function cameraHarness(layer = alprCamerasLayer) {
   };
 }
 
-test('OSM attribution stays inline while ALPR displays and follows toggles', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('ALPR adds nothing to the map credit line; its source is credited in Data attribution while on', async () => {
   const h = cameraHarness();
+  const alpr = () =>
+    [...h.credits].filter((credit) => credit.html.includes('ALPR:'));
   try {
-    assert.equal(h.credits.size, 0);
     await alprCamerasLayer.update();
-    assert.equal(h.credits.size, 1);
-    const [credit] = h.credits;
-    assert.equal(credit.showOnScreen, true);
-    assert.match(credit.html, />© OpenStreetMap</);
-    assert.doesNotMatch(credit.html, /OpenMapTiles|Map and place data/);
-    t.mock.timers.tick(6000);
-    assert.equal(h.credits.size, 1);
+    assert.equal(alpr().length, 1);
+    assert.match(alpr()[0].html, /ALPR: © OpenStreetMap contributors/);
+    assert.ok(
+      [...h.credits].every((credit) => !credit.showOnScreen),
+      'nothing on the map',
+    );
     alprCamerasLayer.disable();
-    assert.equal(h.credits.size, 0);
+    assert.equal(alpr().length, 0, 'goes with the layer');
     alprCamerasLayer.enable();
     await alprCamerasLayer.update();
-    assert.equal(h.credits.size, 1);
+    assert.equal(alpr().length, 1);
     assert.match(
       DATA_CREDITS.find((entry) => entry.key === 'openstreetmap').html,
       /OpenStreetMap contributors.*ODbL/,
@@ -738,7 +729,6 @@ test('state, country and dateline views never request data; returning to the cit
       await alprCamerasLayer.update();
       assert.equal(h.requests.length, 0, 'fresh wide view must not query');
       assert.equal(alprCamerasLayer.getStats().status, 'zoom-in');
-      assert.equal(h.credits.size, 0, 'no data presentation has occurred');
     }
     h.setBox(city);
     await alprCamerasLayer.update();
@@ -1548,4 +1538,34 @@ test('ALPR display tags collapse controls and cap final text without erasing Uni
   assert.equal(record.manufacturer, '😀'.repeat(90));
   assert.equal(record.cameraType, null);
   assert.equal(record.zone, 'traffic zone');
+});
+
+test('a Context pick selects the camera on the map as its marker click does', async () => {
+  const h = cameraHarness();
+  try {
+    await alprCamerasLayer.update();
+    const unselectedSize = h.icon('alpr:42').size[0];
+    assert.equal(alprCamerasLayer.selectById('alpr:404'), false);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    assert.equal(getSelectedEntityContext()?.id, 'alpr:42');
+    assert.equal(h.icon('alpr:42').size[0], 60);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    const record = alprCamerasLayer
+      .getAnalystRecords()
+      .find((r) => r.id === 'alpr:42');
+    assert.equal(record.name, 'ALPR-0042');
+    assert.equal(record.ref, null);
+    assert.equal(
+      getSelectedEntityContext().source,
+      'OSM mapped · Public map data',
+    );
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), true);
+    assert.equal(alprCamerasLayer.isSelected('alpr:404'), false);
+    alprCamerasLayer.clearSelection();
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), false);
+    assert.equal(h.icon('alpr:42').size[0], unselectedSize);
+    assert.notEqual(getSelectedEntityContext()?.id, 'alpr:42');
+  } finally {
+    h.restore();
+  }
 });

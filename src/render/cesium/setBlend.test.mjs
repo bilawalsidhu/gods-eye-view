@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import test from 'node:test';
-import { ADDITIVE_PASS, blendCommands, blendHost } from './setBlend.js';
+import {
+  ADDITIVE_PASS,
+  UNDER_PASS,
+  blendCommands,
+  blendHost,
+} from './setBlend.js';
 
 const { Pass, BlendingState, RenderState } = Cesium;
 
@@ -199,6 +204,121 @@ test('a host that draws the blend itself keeps its commands as made, and others 
   blend = undefined;
   drawsIt = false;
   assert.equal(frame().renderState, given.renderState, 'still as made');
+});
+
+test('under: alpha-blended after globe/3D tiles and before opaque commands, depth-tested without depth writes', () => {
+  const list = commands();
+  blendCommands(list, 0, 'under');
+  assert.deepEqual(
+    drawn(list).map(({ pass, blending, depthMask, depthTest }) => [
+      pass,
+      blending,
+      depthMask,
+      depthTest,
+    ]),
+    [
+      [UNDER_PASS, 'alpha', false, true],
+      [UNDER_PASS, 'alpha', false, true],
+      [Pass.TERRAIN_CLASSIFICATION, 'alpha', false, false],
+    ],
+  );
+  // A command whose bounding volume cannot compute distanceSquaredTo stays in
+  // Pass.TRANSLUCENT so Cesium's backToFront sort never throws.
+  const unbounded = new Cesium.DrawCommand({
+    pass: Pass.TRANSLUCENT,
+    renderState: translucentState,
+  });
+  blendCommands([unbounded], 0, 'under');
+  assert.equal(unbounded.pass, Pass.TRANSLUCENT);
+});
+
+test('blendHost keeps under in UNDER_PASS on ID picks, restores on depth picks and for additive picks', () => {
+  const bounds = new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, 100);
+  const translucentCmd = new Cesium.DrawCommand({
+    pass: Pass.TRANSLUCENT,
+    renderState: translucentState,
+    boundingVolume: bounds,
+  });
+  const opaqueCmd = new Cesium.DrawCommand({
+    pass: Pass.OPAQUE,
+    renderState: opaqueState,
+    boundingVolume: bounds,
+  });
+  let mode = 'under';
+  const host = blendHost(
+    {
+      update(frameState) {
+        frameState.commandList.push(translucentCmd, opaqueCmd);
+      },
+    },
+    () => mode,
+  );
+  // Render moves both commands to UNDER_PASS with alpha blend and depthMask=false.
+  host.update({ passes: { render: true, pick: false }, commandList: [] });
+  assert.equal(translucentCmd.pass, UNDER_PASS);
+  assert.equal(opaqueCmd.pass, UNDER_PASS);
+  assert.equal(opaqueCmd.renderState.depthMask, false);
+
+  // Colour-ID pick keeps UNDER_PASS so sprites in Pass.OPAQUE overwrite the
+  // trail's pick ID at crossings while exposed trail segments still pick.
+  host.update({
+    passes: { render: false, pick: true, depth: false },
+    commandList: [],
+  });
+  assert.equal(translucentCmd.pass, UNDER_PASS);
+  assert.equal(opaqueCmd.pass, UNDER_PASS);
+  assert.equal(opaqueCmd.renderState.depthMask, false);
+
+  // Depth-only pick (pickPosition) restores original passes and render states.
+  translucentCmd.dirty = false;
+  opaqueCmd.dirty = false;
+  host.update({
+    passes: { render: false, pick: true, depth: true },
+    commandList: [],
+  });
+  assert.equal(translucentCmd.pass, Pass.TRANSLUCENT);
+  assert.equal(translucentCmd.dirty, true);
+  assert.equal(opaqueCmd.pass, Pass.OPAQUE);
+  assert.equal(opaqueCmd.renderState, opaqueState);
+  assert.equal(opaqueCmd.dirty, true);
+
+  // Additive blends restore to their original pass on any pick pass.
+  mode = 'additive';
+  host.update({ passes: { render: true, pick: false }, commandList: [] });
+  assert.equal(translucentCmd.pass, ADDITIVE_PASS);
+  assert.equal(opaqueCmd.pass, ADDITIVE_PASS);
+  host.update({
+    passes: { render: false, pick: true, depth: false },
+    commandList: [],
+  });
+  assert.equal(translucentCmd.pass, Pass.TRANSLUCENT);
+  assert.equal(opaqueCmd.pass, Pass.OPAQUE);
+  assert.equal(opaqueCmd.renderState, opaqueState);
+});
+
+test('blendCommands never restores stale original state after Cesium mutates pass or renderState', () => {
+  const bounds = new Cesium.BoundingSphere(Cesium.Cartesian3.ZERO, 100);
+  const cmd = new Cesium.DrawCommand({
+    pass: Pass.OPAQUE,
+    renderState: opaqueState,
+    boundingVolume: bounds,
+  });
+  // First render turns opaque -> UNDER_PASS with translucentState.
+  blendCommands([cmd], 0, 'under');
+  assert.equal(cmd.pass, UNDER_PASS);
+  assert.equal(cmd.renderState.depthMask, false);
+
+  // Cesium updates the polyline's material from opaque to translucent, setting
+  // Pass.TRANSLUCENT and a cached renderState identical to the wrapper's made state.
+  cmd.pass = Pass.TRANSLUCENT;
+  cmd.renderState = translucentState;
+
+  // Clearing the blend override must NOT overwrite Cesium's new TRANSLUCENT state
+  // with the stale original OPAQUE state.
+  blendCommands([cmd], 0, undefined);
+  assert.equal(cmd.pass, Pass.TRANSLUCENT);
+  assert.equal(cmd.renderState, translucentState);
+  assert.equal(cmd.renderState.depthMask, false);
 });
 
 test('a collection built translucent keeps its commands where it draws them', () => {

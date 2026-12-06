@@ -112,6 +112,10 @@ export class MapSourceController {
       `${stack?.label || 'This map stack'} is unavailable`
     );
   }
+  /** The registry's `cardImagery` for hazard close-ups: undefined for Esri, null for none. */
+  getCardImagery() {
+    return this._registry.cardImagery;
+  }
   /** Return the shown supplied or controller-owned tileset, if any. */
   getImageryHostTileset() {
     if (this._destroyed) return null;
@@ -346,9 +350,12 @@ export class MapSourceController {
       this._activeImageryProvider !== resolution.provider
     ) {
       this._removeImageryLayer();
-      this._imageryLayer = this._createImageryLayer(resolution.provider);
-      this._activeImageryProvider = resolution.provider;
-      this._engine.addImageryLayer(this.viewer, this._imageryLayer, 0);
+      // A stack with no imagery (the plain globe) adds no layer.
+      if (resolution.provider) {
+        this._imageryLayer = this._createImageryLayer(resolution.provider);
+        this._activeImageryProvider = resolution.provider;
+        this._engine.addImageryLayer(this.viewer, this._imageryLayer, 0);
+      }
     }
     const source = this._sources.get(resolution.effectiveStackId);
     this._credits.show(source?.credit || null);

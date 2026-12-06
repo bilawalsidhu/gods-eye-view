@@ -1,6 +1,6 @@
-// src/ui/panelChromeButtons.test.mjs — panel collapse, dock tray and pin
-// buttons render each panel's state from the panel chrome store, and their
-// clicks reach PanelChrome only while it presents the panels.
+// src/ui/panelChromeButtons.test.mjs — panel collapse buttons render each
+// panel's state from the panel chrome store, and their clicks reach
+// PanelChrome only while it presents the panels.
 import '../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,14 +9,12 @@ import { createPinia } from 'pinia';
 import { settleSideAccordion } from './panelAccordion.js';
 import { PanelChrome } from './panelChrome.js';
 import { followPanelState, vPanelState } from './rail/panelState.js';
-import { bindPanelDisclosure } from './panelDisclosure.js';
 import PanelCollapseButton from './rail/PanelCollapseButton.vue';
 import RailPanel from './rail/RailPanel.vue';
 import UiPanel from './kit/UiPanel.vue';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useDisplayStore } from './stores/display.js';
 import { DisplayBindings } from './displayBindings.js';
-import CommandDockView from './views/CommandDockView.vue';
 
 function mount(t, component) {
   document.body.replaceChildren();
@@ -35,8 +33,6 @@ test('the store republishes a panel only when its state changes', () => {
   const first = store.panels;
   assert.deepEqual(store.panels['data-panel'], {
     collapsed: true,
-    pinned: false,
-    pinnedTop: false,
     auto: null,
   });
   store.publish(token, 'data-panel', { collapsed: true });
@@ -204,11 +200,8 @@ test('RailPanel follows the store, forwards clicks, and never restores a class i
   assert.equal(panel.classList.contains('collapsed'), false, 'written at once');
   await nextTick();
   assert.equal(toggle.textContent, '−');
-  // The re-render above left the class as written; pinning keeps it too.
-  store.publish(token, 'radio-panel', { pinned: true });
-  await nextTick();
+  // The re-render above left the class as written.
   assert.equal(panel.classList.contains('collapsed'), false);
-  assert.equal(panel.classList.contains('dock-pinned'), true);
   toggle.click();
   assert.deepEqual(toggled, ['radio-panel']);
 });
@@ -226,15 +219,11 @@ test('a panel whose class binding changes keeps the presented state', async (t) 
       }),
   });
   const panel = document.getElementById('cctv-panel');
-  store.publish(store.connect({}), 'cctv-panel', {
-    collapsed: false,
-    pinned: true,
-  });
+  store.publish(store.connect({}), 'cctv-panel', { collapsed: false });
   extra.value = 'two';
   await nextTick();
   assert.equal(panel.classList.contains('two'), true);
   assert.equal(panel.classList.contains('collapsed'), false);
-  assert.equal(panel.classList.contains('dock-pinned'), true);
 });
 
 test("Radio's collapse button keeps its own wording", async (t) => {
@@ -263,40 +252,10 @@ test("Radio's collapse button keeps its own wording", async (t) => {
   assert.equal(button.getAttribute('aria-label'), 'Collapse Radio section');
 });
 
-test('dock trays name their state and pins press without opening the tray', async (t) => {
-  const store = mount(t, CommandDockView);
-  const toggle = document.getElementById('location-bar-toggle');
-  const pin = document.querySelector(
-    '.dock-pin-btn[data-pin-target="location-bar"]',
-  );
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-  assert.equal(toggle.getAttribute('aria-label'), 'Expand LOCATION');
-  assert.equal(pin.getAttribute('aria-pressed'), 'false');
-  assert.equal(pin.getAttribute('aria-label'), 'Pin location tray');
-  assert.equal(pin.title, 'Keep location tray open');
-
-  const pinned = [];
-  const token = store.connect({ pin: (id) => pinned.push(id) });
-  store.publish(token, 'location-bar', { collapsed: false, pinned: true });
-  await nextTick();
-  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  assert.equal(toggle.getAttribute('aria-label'), 'Collapse LOCATION');
-  assert.equal(toggle.title, 'Collapse LOCATION');
-  assert.equal(pin.getAttribute('aria-pressed'), 'true');
-
-  let reachedTray = false;
-  document
-    .getElementById('location-bar')
-    .addEventListener('click', () => (reachedTray = true));
-  pin.click();
-  assert.deepEqual(pinned, ['location-bar']);
-  assert.equal(reachedTray, false, 'the pin click stops at the pin');
-});
-
 function panelChrome(store) {
   return new PanelChrome({
     elements: {},
-    operations: { _showToast() {}, _syncCctvPanelViewport() {} },
+    operations: { _showToast() {} },
     readHud: () => ({ visible: false, getVariant: () => null }),
     readCockpit: () => null,
     readShareLinks: () => null,
@@ -307,14 +266,37 @@ function panelChrome(store) {
   });
 }
 
-test('PanelChrome takes clicks only once initialized, pins only dock trays, and detaches on destroy', () => {
+test('opening a desktop right panel explicitly claims the rail while Context stays collapsed', (t) => {
   document.body.innerHTML = `
-    <div id="data-panel" class="collapsed"><button class="panel-collapse-btn" data-collapse-target="data-panel"></button></div>
-    <div id="cctv-panel"></div>
-    <div id="control-panel" class="collapsed"></div>`;
+    <aside id="right-context-rail">
+      <div id="global-context-panel" data-panel-id="global-context-panel" class="collapsed"></div>
+      <div id="cctv-panel" data-panel-id="cctv-panel" class="collapsed"></div>
+    </aside>`;
   const store = usePanelChromeStore(createPinia());
   const chrome = panelChrome(store);
-  for (const id of ['data-panel', 'cctv-panel', 'control-panel'])
+  t.after(() => chrome.destroy());
+  chrome._rightPanelStack = document.getElementById('right-context-rail');
+  for (const id of ['global-context-panel', 'cctv-panel'])
+    followPanelState(store, id, document.getElementById(id));
+  const revision = store.rightRailOpenRevision;
+  chrome.setPanelCollapsed('cctv-panel', false, { restore: true });
+  assert.equal(store.rightRailOpenRevision, revision);
+  chrome.setPanelCollapsed('cctv-panel', false, { explicit: true });
+  assert.equal(store.rightRailOpenRevision, revision + 1);
+  assert.ok(
+    document
+      .getElementById('global-context-panel')
+      .classList.contains('collapsed'),
+  );
+});
+
+test('PanelChrome takes clicks only once initialized, and detaches on destroy', () => {
+  document.body.innerHTML = `
+    <div id="data-panel" class="collapsed"><button class="panel-collapse-btn" data-collapse-target="data-panel"></button></div>
+    <div id="cctv-panel"></div>`;
+  const store = usePanelChromeStore(createPinia());
+  const chrome = panelChrome(store);
+  for (const id of ['data-panel', 'cctv-panel'])
     followPanelState(store, id, document.getElementById(id));
   const calls = [];
   const setPanelCollapsed = chrome.setPanelCollapsed.bind(chrome);
@@ -324,26 +306,12 @@ test('PanelChrome takes clicks only once initialized, pins only dock trays, and 
   };
 
   store.act('toggle', 'data-panel');
-  store.act('pin', 'control-panel');
   assert.deepEqual(calls, [], 'no clicks before the chrome is initialized');
   chrome._disclosurePanelIds = new Set(['data-panel']);
   store.act('toggle', 'data-panel');
   store.act('toggle', 'cctv-panel');
   assert.deepEqual(calls, [['data-panel', false, { explicit: true }]]);
   assert.equal(store.panels['data-panel'].collapsed, false);
-
-  assert.equal(chrome._setCommandDockPanelPinState('data-panel'), undefined);
-  store.act('pin', 'control-panel');
-  assert.deepEqual(store.panels['control-panel'], {
-    collapsed: false,
-    pinned: true,
-    pinnedTop: true,
-    auto: null,
-  });
-  assert.equal(
-    document.getElementById('control-panel').classList.contains('dock-pinned'),
-    true,
-  );
 
   chrome.destroy();
   const before = calls.length;
@@ -357,35 +325,23 @@ test('PanelChrome takes clicks only once initialized, pins only dock trays, and 
   );
 });
 
-test('a remounted chrome starts from its own states, not a pin left behind', () => {
-  document.body.innerHTML = '<div id="location-bar" class="collapsed"></div>';
+test('a remounted chrome starts from its own states, not one left behind', () => {
+  document.body.innerHTML = '<div id="scene-panel"></div>';
   const store = usePanelChromeStore(createPinia());
   const first = panelChrome(store);
-  first._disclosurePanelIds = new Set();
-  store.act('pin', 'location-bar');
-  assert.equal(store.panels['location-bar'].pinned, true);
+  first._disclosurePanelIds = new Set(['scene-panel']);
+  first._presentPanel('scene-panel', { collapsed: false });
+  assert.equal(store.panels['scene-panel'].collapsed, false);
   first.destroy();
-  document.body.innerHTML = '<div id="location-bar" class="collapsed"></div>';
+  document.body.innerHTML = '<div id="scene-panel" class="collapsed"></div>';
   const second = panelChrome(store);
-  assert.equal(store.panels['location-bar'], undefined);
-  second._presentPanel('location-bar');
-  assert.deepEqual(store.panels['location-bar'], {
+  assert.equal(store.panels['scene-panel'], undefined);
+  second._presentPanel('scene-panel');
+  assert.deepEqual(store.panels['scene-panel'], {
     collapsed: true,
-    pinned: false,
-    pinnedTop: false,
     auto: null,
   });
   second.destroy();
-});
-
-test('bindPanelDisclosure refuses the retired button wiring', () => {
-  const panel = new EventTarget();
-  for (const retired of [{ buttons: [] }, { onChange() {} }]) {
-    assert.throws(
-      () => bindPanelDisclosure({ panel, onEscape() {}, ...retired }),
-      TypeError,
-    );
-  }
 });
 
 test('a panel root draws its state at once, keeping classes others own', async (t) => {
@@ -408,9 +364,6 @@ test('a panel root draws its state at once, keeping classes others own', async (
   assert.equal(panel.classList.contains('accordion-collapsed'), false);
   assert.equal(panel.classList.contains('running'), true);
   assert.equal(panel.classList.contains('panel-collapsible'), true);
-  store.publish(token, 'scene-panel', { pinned: true, pinnedTop: true });
-  assert.ok(panel.classList.contains('dock-pinned'));
-  assert.ok(panel.classList.contains('dock-pinned-top'));
 });
 
 test('destroying the chrome inside Cockpit puts back the panels its entry closed', () => {
@@ -429,27 +382,39 @@ test('destroying the chrome inside Cockpit puts back the panels its entry closed
   assert.equal(data.classList.contains('collapsed'), false);
 });
 
-test('Cockpit entry folds the Space Missions panel away and exit brings it back', () => {
-  document.body.innerHTML = `<div id="space-missions-panel"></div>`;
+test('Cockpit entry folds Context, which holds the Space Missions list, away and exit brings it back', () => {
+  document.body.innerHTML = `<div id="global-context-panel"></div>`;
   const store = usePanelChromeStore(createPinia());
   const chrome = panelChrome(store);
-  const missions = document.getElementById('space-missions-panel');
-  followPanelState(store, 'space-missions-panel', missions);
+  const context = document.getElementById('global-context-panel');
+  followPanelState(store, 'global-context-panel', context);
   chrome.enterCockpit();
-  assert.equal(missions.classList.contains('collapsed'), true);
+  assert.equal(context.classList.contains('collapsed'), true);
   chrome.exitCockpit();
-  assert.equal(missions.classList.contains('collapsed'), false);
+  assert.equal(context.classList.contains('collapsed'), false);
   chrome.destroy();
 });
 
-test('a share link records whether the Space Missions panel is open', () => {
-  document.body.innerHTML = `<div id="space-missions-panel"></div>`;
+test('a share link records no state for the retired list panels', () => {
+  // Space Missions, Weather, News and Recent Imagery are lists in Context:
+  // their old panels' codes still decode (viewCodec), but none is written.
+  document.body.innerHTML = [
+    'space-missions-panel',
+    'weather-panel',
+    'news-panel',
+    'recent-imagery-panel',
+    'global-context-panel',
+  ]
+    .map((id) => `<div id="${id}"></div>`)
+    .join('');
   const store = usePanelChromeStore(createPinia());
   const chrome = panelChrome(store);
   const state = chrome._buildSharePanelState();
   assert.deepEqual(
-    state.specs.filter((spec) => spec.id === 'space-missions-panel'),
-    [{ id: 'space-missions-panel', collapsed: false }],
+    state.specs
+      .map((spec) => spec.id)
+      .filter((id) => id !== 'global-context-panel'),
+    [],
   );
   chrome.destroy();
 });
@@ -475,8 +440,6 @@ test('the accordion closes peers through the real store, and opens them again', 
   });
   assert.deepEqual(store.panels['data-panel'], {
     collapsed: true,
-    pinned: false,
-    pinnedTop: false,
     auto: 'accordion',
   });
   assert.equal(panels[0].className, 'collapsed accordion-collapsed');
@@ -506,7 +469,6 @@ test('F collapses Data Layers like its button and keeps its rail entry', (t) => 
   const bindings = new DisplayBindings({
     viewer: null,
     services: { isScopeMaskEnabled: () => false, cycleDetectionMode() {} },
-    elements: { _locationSearch: document.createElement('input') },
     operations: {
       _setScope() {},
       _togglePanel: (panelId) => chrome._togglePanel(panelId),
@@ -554,7 +516,7 @@ test('F that folds a focused peer hands the focus to a rail entry', (t) => {
   const store = usePanelChromeStore(createPinia());
   const chrome = new PanelChrome({
     elements: { _leftPanelStack: stack },
-    operations: { _showToast() {}, _syncCctvPanelViewport() {} },
+    operations: { _showToast() {} },
     readHud: () => ({ visible: false, getVariant: () => null }),
     readCockpit: () => null,
     readShareLinks: () => null,
@@ -575,7 +537,6 @@ test('F that folds a focused peer hands the focus to a rail entry', (t) => {
   const bindings = new DisplayBindings({
     viewer: null,
     services: { isScopeMaskEnabled: () => false, cycleDetectionMode() {} },
-    elements: { _locationSearch: document.createElement('input') },
     operations: {
       _setScope() {},
       _togglePanel: (panelId) => chrome._togglePanel(panelId),
@@ -628,7 +589,7 @@ test('opening Data Layers in Cockpit hands the focus from the folded Contact car
   };
   const chrome = new PanelChrome({
     elements: { _leftPanelStack: document.getElementById('left-panel-stack') },
-    operations: { _showToast() {}, _syncCctvPanelViewport() {} },
+    operations: { _showToast() {} },
     readHud: () => ({ visible: false, getVariant: () => null }),
     readCockpit: () => cockpit,
     readShareLinks: () => null,

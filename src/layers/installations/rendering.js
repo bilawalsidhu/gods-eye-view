@@ -1,6 +1,10 @@
-import { installationClassLabel, installationTitle } from './classLabel.js';
-import { t } from '../../i18n/index.js';
+import {
+  installationClassLabel,
+  installationDisplayName,
+} from './classLabel.js';
+import { onLocaleChange, t } from '../../i18n/index.js';
 import { LAYER_ID, MAX_RENDERED, COLOR_BY_CLASS } from './policy.js';
+import { colorFor as classColor, installationSourceLabel } from './model.js';
 import { entityRecord } from '../../data/entityRecords.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { drawOf, findGlobe } from '../../render/rendererOf.js';
@@ -42,12 +46,38 @@ export function createRendering({
 
   /** A record's class colour with alpha `alpha`, as the draw port takes it. */
   function colorFor(record, alpha = null) {
-    const [r, g, b, a] = parts.model.colorFor(record);
+    const [r, g, b, a] = classColor(record);
     return [r, g, b, alpha ?? a];
+  }
+
+  let offLocale = null;
+
+  /** The tracked card's title, class and colour for a site, in the UI language. */
+  function labelModelFor(record) {
+    return {
+      title: installationDisplayName(record) || t('MAPPED INSTALLATION'),
+      details: [
+        installationClassLabel(record.class),
+        ...(record.memberNames || []).slice(0, 3),
+      ],
+      accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
+    };
+  }
+
+  /** Name the drawn sites again in a new UI language, from the loaded records. */
+  function relabel() {
+    for (const [id, rendered] of layerState.renderedKeys) {
+      const record = layerState.recordById.get(id);
+      if (record)
+        entityRecord(rendered.carrier).labelModel = labelModelFor(record);
+    }
+    // Enabling syncs the markers anyway.
+    if (layerState.enabled) parts.namedMarkers?.sync(layerState.records);
   }
 
   /** Make the layer's draw sets, hidden until the layer is enabled. */
   function attach(viewer) {
+    offLocale ??= onLocaleChange(relabel);
     const draw = drawOf(viewer);
     selectedDotKey = null;
     const prefix = `${LAYER_ID}:${++instances}`;
@@ -60,6 +90,8 @@ export function createRendering({
   }
 
   function detach() {
+    offLocale?.();
+    offLocale = null;
     if (layerState.sets)
       for (const set of Object.values(layerState.sets)) set.dispose();
     layerState.sets = null;
@@ -247,15 +279,9 @@ export function createRendering({
   }
 
   /**
-   * The records that get drawn this paint: the nearest `MAX_RENDERED`, plus
-   * the selected one when it falls outside that window.
-   *
-   * Context navigation walks the FULL nearby cohort, which is not bounded by the
-   * render cap, so selecting item 701+ used to produce no marker at all — the
-   * camera flew, the lookup returned null, and the selection was silently dropped
-   * on the floor, leaving the Context subject stale so NEXT offered the same
-   * installation forever. One extra marker keeps every cohort item selectable
-   * and the cohort count honest.
+   * The records that get drawn this paint: the nearest `MAX_RENDERED`, plus the
+   * selected one beyond the cap: Context navigation walks the whole cohort, and
+   * every item must stay selectable.
    * @returns {Array<object>} Records to render this paint.
    */
 
@@ -295,21 +321,8 @@ export function createRendering({
       }
     }
     // Post-moveEnd debounced fetches commit after the camera settles; the
-    // rebuilt markers need one frame in idle mode. (perf wave 2 fix)
+    // rebuilt markers need one frame in idle mode.
     governorRequestRender('installations-render');
-    if (
-      layerState.records.some((r) =>
-        r.sources?.some((s) => s.name === 'OpenStreetMap'),
-      )
-    )
-      services.credits?.showOsmCredit?.(layerState.viewer, LAYER_ID, {
-        openMapTiles: layerState.records.some((r) =>
-          r.sources?.some(
-            (s) => s.name === 'OpenStreetMap' && s.id?.startsWith('tile:'),
-          ),
-        ),
-      });
-    else services.credits?.hideOsmCredit?.(layerState.viewer, LAYER_ID);
     const records = renderableRecords();
     const keys = new Map(
       records.map((record) => [record.id, renderKey(record)]),
@@ -381,14 +394,7 @@ export function createRendering({
       }
       entityRecord(carrier).trackedId = `installations:${record.id}`;
       entityRecord(carrier).displayPosition = () => displayPosition;
-      entityRecord(carrier).labelModel = {
-        title: installationTitle(record.name) || t('MAPPED INSTALLATION'),
-        details: [
-          installationClassLabel(record.class),
-          ...(record.memberNames || []).slice(0, 3),
-        ],
-        accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
-      };
+      entityRecord(carrier).labelModel = labelModelFor(record);
       registerEntityContext(carrier, {
         id: record.id,
         layerId: LAYER_ID,
@@ -396,13 +402,16 @@ export function createRendering({
           record.kind === 'place_candidate'
             ? 'Military Site Search Candidates'
             : 'Mapped Military Installations',
-        source: parts.model.installationSourceLabel(record),
+        source: installationSourceLabel(record),
         label: record.name,
         latitude: record.latitude,
         longitude: record.longitude,
         properties: {
           class: record.class,
           memberNames: record.memberNames || [],
+          // For the Contacts heading, in the UI language.
+          localNames: record.localNames || null,
+          originalName: record.originalName || null,
           primaryType: record.primaryType || null,
           placeTypes: Array.isArray(record.placeTypes) ? record.placeTypes : [],
           validation: record.validation,
@@ -434,8 +443,7 @@ export function createRendering({
    * `resolveGroundFloorCellsBounded` gives up after FLOOR_RESOLVE_DEADLINE_MS so
    * a cold DEM can never hold the dots hostage — but the resolve keeps running
    * and lands seconds later, and without this the records it covers stay pinned
-   * at ellipsoid height 0, sitting visibly under the 3D tiles (owner playtest
-   * 2026-08-18: "orange dots at the bottom").
+   * at ellipsoid height 0, under the 3D tiles.
    *
    * This is the render -> warm -> re-render chain FIRMS already uses, with one
    * difference the installations path forces: the trigger is whether a cell that

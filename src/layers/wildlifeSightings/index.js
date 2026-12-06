@@ -53,6 +53,9 @@ export function createWildlifeSightingsLayer({
     cellSets: null,
     selectedId: null,
     selectedRow: null,
+    contextRecord: null,
+    /** Rows retained by selection after a successful page omitted them. */
+    heldRows: new WeakSet(),
     carriers: new Map(),
     contextIds: new Set(),
     publishingContext: false,
@@ -63,7 +66,8 @@ export function createWildlifeSightingsLayer({
     drawnParams: null,
     pendingParams: null,
     failedParams: null,
-    controlsListener: null,
+    /** @type {{ invalidate: () => void } | null} the panels' handle, from init */
+    panel: null,
     lastUpdate: null,
     error: null,
     stale: false,
@@ -123,6 +127,14 @@ export function createWildlifeSightingsLayer({
     /** Return the current surface anchor for a retained observation. */
     getSightingPosition(id) {
       return state.positions.get(id) || null;
+    },
+    /** Whether the layer draws this sighting now: rendered and on the near side of the globe. */
+    isSightingShown(id) {
+      if (!state.enabled || !state.rowById.has(id)) return false;
+      const horizon = parts.rendering.occluder();
+      return (
+        !horizon || horizon.isPointVisible(state.positions.get(id)) === true
+      );
     },
   });
 }

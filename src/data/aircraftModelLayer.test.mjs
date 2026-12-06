@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAircraftModels } from './aircraftModelLayer.js';
+import { createAircraftModels, paceSpanMs } from './aircraftModelLayer.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
@@ -29,7 +29,15 @@ const SPEC = {
  * models layer over a fake draw port whose fleet set can be told to fail a
  * write. The eye sits at `eyeM`, by default 1 km above them (`EYE_M`).
  */
-function fleetFixture(positions, { eyeM = EYE_M } = {}) {
+function fleetFixture(
+  positions,
+  {
+    eyeM = EYE_M,
+    trackedRegime = false,
+    isTr3b = () => false,
+    policy = POLICY,
+  } = {},
+) {
   const base = fakeDrawPort();
   const removes = [];
   let failNextUpsert = false;
@@ -60,7 +68,7 @@ function fleetFixture(positions, { eyeM = EYE_M } = {}) {
       };
     },
   };
-  const eye = fromDegrees(-97.71, 30.21, eyeM);
+  let eye = fromDegrees(-97.71, 30.21, eyeM);
   const viewer = {};
   bindRenderer(viewer, {
     draw,
@@ -114,11 +122,14 @@ function fleetFixture(positions, { eyeM = EYE_M } = {}) {
   };
   let now = 1_000_000;
   let iconRecedeSyncs = 0;
+  const replanViews = [];
   const parts = {
     icons: {
       _displayMs: () => now,
       _syncImageSwitch() {},
-      _replanExpired() {},
+      _replanExpired(_t, view) {
+        replanViews.push(view);
+      },
       _focusIcons() {},
       _occluder: () => null,
       _aboveHorizon: () => true,
@@ -126,16 +137,26 @@ function fleetFixture(positions, { eyeM = EYE_M } = {}) {
         iconRecedeSyncs += 1;
       },
     },
-    motion: { _displayTimeAt: () => null },
+    motion: {
+      _displayTimeAt: () => null,
+      _trackedDisplayPosition: (id) => positions.get(id) ?? null,
+      _trackedDisplayCourse: () => 90,
+    },
     tracking: {
       _refreshCockpitNearContacts() {},
-      _trackedModelRegimeActive: () => false,
+      // Opted in: the layer's own rule (tracking.js), the fleet pass's
+      // eligibility under the fleet's regime.
+      _trackedModelRegimeActive: () =>
+        trackedRegime &&
+        Boolean(state._trackedIcao) &&
+        state._trackedModelEligible === true &&
+        models._modelRegimeActive(),
     },
   };
   const models = createAircraftModels({
     state,
     services: {
-      aircraftPresentation: { isTr3b: () => false },
+      aircraftPresentation: { isTr3b },
       camera: { trackedModelScaleForPixelCap: ({ baseScale }) => baseScale },
       focus: { focusNowMs: () => now, getFocusTarget: () => null },
     },
@@ -143,7 +164,7 @@ function fleetFixture(positions, { eyeM = EYE_M } = {}) {
     resolveAsset: (url) => url,
     logLabel: 'Test',
     setPrefix: 'flights',
-    policy: POLICY,
+    policy,
     modelSpec: () => SPEC,
     modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
   });
@@ -160,6 +181,18 @@ function fleetFixture(positions, { eyeM = EYE_M } = {}) {
     failNextUpsert: () => (failNextUpsert = true),
     /** How often the icons were told to recede by the tuning as it is now. */
     iconRecedeSyncs: () => iconRecedeSyncs,
+    /** The camera each fleet tick re-planned the icons with. */
+    replanViews,
+    get eye() {
+      return eye;
+    },
+    /** Move the camera's eye, keeping where it looks. */
+    moveEye(position) {
+      eye = position;
+    },
+    /** The set the tracked model draws in. */
+    tracked: () => base.set(models._modelSetIds()[1]),
+    trackedId: () => models._modelSetIds()[1],
     /** Mark a contact as not there yet at the time drawn, or there again. */
     setUnseen(id, value) {
       if (value) unseenIds.add(id);
@@ -400,6 +433,11 @@ test('aircraft draw as models only within 3 km of the camera, in either mode', (
     f.tick();
     assert.equal(f.shown.get('inside'), false, `${mode}: a model at 2.9 km`);
     assert.equal(f.fleet().items.get('inside').show, true);
+    assert.equal(
+      f.fleet().items.get('inside').environmentMap,
+      false,
+      `${mode}: no dynamic environment map`,
+    );
     assert.equal(f.shown.get('outside'), true, `${mode}: an icon at 3.1 km`);
     assert.equal(f.fleet().items.has('outside'), false);
   }
@@ -444,6 +482,53 @@ test('a camera high above the ground still models an aircraft within 3 km of it'
   );
 });
 
+test('with 3D off every contact stays an icon; on again, it is modelled', () => {
+  for (const cockpit of [false, true]) {
+    const f = fleetFixture(new Map([['a1', north(1_000)]]));
+    // With no model drawn, the layer paces the loop by its icons' speed.
+    Object.assign(f.state._icons, { shown: () => true, expires: () => null });
+    f.state._cockpitContactMode = cockpit;
+    f.state._models3dEnabled = false;
+    f.tick();
+    f.tick();
+    assert.equal(f.fleet().items.has('a1'), false, `cockpit ${cockpit}`);
+    assert.equal(f.shown.get('a1'), true, `cockpit ${cockpit}: icon shown`);
+    f.state._models3dEnabled = true;
+    f.tick();
+    assert.equal(f.fleet().items.has('a1'), true, `cockpit ${cockpit}`);
+  }
+});
+
+test('a converted TR-3B stays an icon and leaves the model slot to an ordinary contact', () => {
+  const f = fleetFixture(
+    new Map([
+      ['conv', north(500)],
+      ['plain', north(1_000)],
+    ]),
+    { isTr3b: (id) => id === 'conv', policy: { ...POLICY, MODEL_MAX: 1 } },
+  );
+  f.tick();
+  f.draw.ready(f.fleetId, 'plain');
+  f.tick();
+  assert.equal(f.fleet().items.has('conv'), false);
+  assert.equal(f.shown.get('conv'), true);
+  assert.equal(f.fleet().items.get('plain')?.show, true);
+  assert.equal(f.shown.get('plain'), false);
+});
+
+test('Cockpit only ever lowers the model cap', () => {
+  const f = fleetFixture(new Map([['a1', north(1_000)]]));
+  const caps = [];
+  for (const mode of ['proximity', 'all']) {
+    f.state._models3dMode = mode;
+    for (const cockpit of [false, true]) {
+      f.state._cockpitContactMode = cockpit;
+      caps.push(f.models._modelCap());
+    }
+  }
+  assert.deepEqual(caps, [40, 40, POLICY.MODEL_MAX_ALL, 60]);
+});
+
 test('models are drawn at their true size, with no minimum pixel size', () => {
   const f = fleetFixture(new Map([['a1', near(1)]]));
   f.tick();
@@ -475,4 +560,559 @@ test('the selected contact keeps a loaded, hidden fleet model that takes it back
   f.models._handBackDeselected('a1');
   assert.equal(f.fleet().items.get('a1').show, true);
   assert.equal(f.shown.get('a1'), false);
+});
+
+test('a selected contact the camera leaves behind has its model hidden in the same frame, before it draws', () => {
+  const positions = new Map([['a1', north(2_000)]]);
+  const f = fleetFixture(positions, { trackedRegime: true });
+  f.state._trackedIcao = 'a1';
+  f.shown.set('a1', false);
+  // The fleet pass admits it; the tracked model loads and draws it.
+  f.tick();
+  assert.equal(f.state._trackedModelEligible, true);
+  f.models._updateTrackedModel();
+  f.draw.ready(f.trackedId(), 'a1');
+  f.models._updateTrackedModel();
+  assert.equal(f.tracked().items.get('a1').show, true, 'its model draws it');
+  assert.equal(f.models._modelOwnsVisual('a1'), true);
+
+  // The camera pulls out past the keep radius between two frames. The
+  // frame's fleet pass (preRender) takes the contact out of the model band:
+  // from then on its icon owns the visual (and is lifted onto the ground
+  // floor), so its model must not draw in this frame too.
+  f.moveEye(north(-4_000));
+  f.tick();
+  assert.equal(f.state._trackedModelEligible, false);
+  assert.equal(f.models._modelOwnsVisual('a1'), false, 'the icon owns it');
+  assert.equal(
+    f.tracked().items.get('a1').show,
+    false,
+    'its model is not drawn beside the icon that owns it',
+  );
+});
+
+test('the fleet tick re-plans the icons with the camera: its eye, and what it sees', () => {
+  const f = fleetFixture(new Map([['a1', far(1)]]));
+  f.tick();
+  const [view] = f.replanViews;
+  assert.equal(view.eye, f.eye);
+  // The camera looks along -z: ahead of the eye is in view, behind it not.
+  const ahead = { x: f.eye.x, y: f.eye.y, z: f.eye.z - 10_000 };
+  const behind = { x: f.eye.x, y: f.eye.y, z: f.eye.z + 10_000 };
+  assert.equal(view.inView(ahead), true);
+  assert.equal(view.inView(behind), false);
+});
+
+test("an icon's speed is read over what is left of its drawn path", () => {
+  assert.equal(paceSpanMs(1_000, null), 1_000);
+  assert.equal(paceSpanMs(1_000, Infinity), 1_000);
+  assert.equal(paceSpanMs(1_000, 5_000), 1_000);
+  assert.equal(paceSpanMs(1_000, 1_050), 50);
+  assert.equal(paceSpanMs(1_000, 1_010), 0);
+  assert.equal(paceSpanMs(1_000, 900), 0);
+});
+
+test('with iconTrueSize, eligibility uses apparent world size and dissolves smoothly on enter and exit', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const base = fakeDrawPort();
+  const viewer = {};
+  let eyeHeight = 11_000;
+  // Camera looking straight down along -z (in local test coords: place targets along -z from eye).
+  const eyePos = () => ({ x: 0, y: 0, z: eyeHeight });
+  bindRenderer(viewer, {
+    draw: base,
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    canvas: { clientWidth: 1280, clientHeight: 900 },
+    camera: {
+      pose: () => ({
+        position: eyePos(),
+        direction: { x: 0, y: 0, z: -1 },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: Math.PI / 3,
+        aspectRatio: 1280 / 900,
+        height: eyeHeight,
+      }),
+    },
+  });
+  // Widebody (70 m diameter) and small vehicle (8 m diameter) both 1.1 km below the eye:
+  // at 1.1 km depth with H=900, fovy=60deg -> mpp = 2*1100*tan(30)/900 = 1.411 m/px.
+  // Widebody truePx = 70 / 1.411 = 49.6 px (with symPx = 30, addPx = 41.8 -> ELIGIBLE!)
+  // Vehicle truePx = 8 / 1.411 = 5.7 px (below keepPx = 26 -> NOT eligible!)
+  const items = new Map([
+    [
+      'wide',
+      {
+        id: 'wide',
+        pos: { x: 0, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 70,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+    [
+      'veh',
+      {
+        id: 'veh',
+        pos: { x: 20, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 0.8,
+        scaleByDistance: { near: 1000, nearValue: 0.75, far: 8e6, farValue: 0.5 },
+        trueSizeM: 8,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+  ]);
+  const icons = {
+    show: true,
+    setId: 'flights-icons:ts',
+    ids: () => [...items.keys()],
+    has: (id) => items.has(id),
+    item: (id) => items.get(id),
+    position: (id) => items.get(id).pos,
+    course: () => 90,
+    alpha: () => 1,
+    focus: () => 1,
+    shown: (id) => items.get(id).show !== false,
+    setShown: (id, v) => {
+      items.get(id).show = v;
+    },
+    update: (id, patch) => Object.assign(items.get(id), patch),
+    unseen: () => false,
+    expires: () => Infinity,
+    flush() {},
+  };
+  const state = {
+    _viewer: viewer,
+    _icons: icons,
+    _models: new Map(),
+    _modelSets: null,
+    _trackedIcao: null,
+    _trackedModel: null,
+    _models3dEnabled: true,
+    _models3dMode: 'proximity',
+    _cockpitContactMode: false,
+    _irBoost: false,
+    _lastFleetTickMs: 0,
+    _lastModelCapWarnMs: 0,
+    records: {
+      data: new Map([
+        ['wide', { klass: 'widebody' }],
+        ['veh', { klass: 'vehicle' }],
+      ]),
+    },
+  };
+  const models = createAircraftModels({
+    state,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      focus: { focusNowMs: () => Date.now(), getFocusTarget: () => null },
+    },
+    parts: {
+      icons: {
+        _displayMs: () => Date.now(),
+        _syncImageSwitch() {},
+        _replanExpired() {},
+        _focusIcons() {},
+        _occluder: () => null,
+        _aboveHorizon: () => true,
+        _syncRecede() {},
+        expires: () => Infinity,
+      },
+      motion: { _displayTimeAt: () => null },
+      tracking: {
+        _refreshCockpitNearContacts() {},
+        _trackedModelRegimeActive: () => false,
+      },
+    },
+    resolveAsset: (u) => u,
+    logLabel: 'Test',
+    setPrefix: 'flights',
+    policy: POLICY,
+    modelSpec: () => SPEC,
+    modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
+  });
+  models._createModelSets(viewer);
+  const fleetId = models._modelSetIds()[0];
+  const tick = (advanceMs = 100) => {
+    t.mock.timers.tick(advanceMs);
+    models._fleetTick();
+  };
+
+  // Tick 1: widebody is admitted by angular size; small vehicle stays a sprite!
+  tick();
+  assert.deepEqual([...base.set(fleetId).items.keys()], ['wide']);
+  assert.equal(items.get('wide').show, true, 'sprite stays while loading');
+
+  // Model becomes ready: shows opaque 3D model and starts 180 ms sprite dissolve OUT!
+  base.ready(fleetId, 'wide');
+  tick(100);
+  assert.equal(base.set(fleetId).items.get('wide').show, true);
+  assert.equal(items.get('wide').show, true, 'kept visible during 180 ms dissolve');
+  assert.equal(items.get('wide').dissolve?.direction, 'out');
+
+  // After 180 ms: sprite hides cleanly and clears dissolve.
+  tick(200);
+  assert.equal(items.get('wide').show, false);
+  assert.equal(items.get('wide').dissolve, undefined);
+
+  // Pull camera out past prewarmPx (widebody truePx ~ 11.7 px < prewarmPx 14 px):
+  // model stays alive for 180 ms while sprite dissolves IN!
+  eyeHeight = 14_500;
+  tick(100);
+  assert.equal(items.get('wide').show, true);
+  assert.equal(items.get('wide').dissolve?.direction, 'in');
+  assert.ok(base.set(fleetId).items.has('wide'), '3D model kept alive during exit dissolve');
+
+  // After 180 ms: 3D model is released and sprite settles opaque with no dissolve.
+  tick(200);
+  assert.equal(base.set(fleetId).items.has('wide'), false);
+  assert.equal(items.get('wide').show, true);
+  assert.equal(items.get('wide').dissolve, undefined);
+});
+
+test('with iconTrueSize, prewarm loads hidden ahead of addPx, minPixelSize updates per frame (between 80 ms ticks), and deep zoom + ZVEH cars use minPixelSize 0', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 3_000_000 });
+  const base = fakeDrawPort();
+  const viewer = {};
+  // Widebody at z=9900 (trueSizeM=67.7, symPx=30 -> prewarm 14 / add 30 / keep 22 / exact >= 38).
+  // Airport car (ZVEH) at z=9900 (trueSizeM=4.62, symPx=14 -> prewarm 12 / add 20 / keep 16 / exact >= 22).
+  let eyeHeight = 12_900; // 3.0 km above target => mpp ~ 3.85 m/px => widebody truePx ~ 17.6 px (in prewarm!)
+  bindRenderer(viewer, {
+    draw: base,
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    canvas: { clientWidth: 1280, clientHeight: 900 },
+    camera: {
+      pose: () => ({
+        position: { x: 0, y: 0, z: eyeHeight },
+        direction: { x: 0, y: 0, z: -1 },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: Math.PI / 3,
+        aspectRatio: 1280 / 900,
+        height: eyeHeight,
+      }),
+    },
+  });
+  const items = new Map([
+    [
+      'wide',
+      {
+        id: 'wide',
+        pos: { x: 0, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 67.7,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+    [
+      'zveh',
+      {
+        id: 'zveh',
+        pos: { x: 10, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 0.7,
+        scaleByDistance: { near: 1000, nearValue: 1.0, far: 8e6, farValue: 0.5 },
+        trueSizeM: 4.62,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+  ]);
+  const icons = {
+    show: true,
+    setId: 'flights-icons:perframe',
+    ids: () => [...items.keys()],
+    has: (id) => items.has(id),
+    item: (id) => items.get(id),
+    position: (id) => items.get(id).pos,
+    course: () => 90,
+    alpha: () => 1,
+    focus: () => 1,
+    shown: (id) => items.get(id).show !== false,
+    setShown: (id, v) => {
+      items.get(id).show = v;
+    },
+    update: (id, patch) => Object.assign(items.get(id), patch),
+    unseen: () => false,
+    expires: () => Infinity,
+    flush() {},
+  };
+  const state = {
+    _viewer: viewer,
+    _icons: icons,
+    _models: new Map(),
+    _modelSets: null,
+    _trackedIcao: null,
+    _trackedModel: null,
+    _models3dEnabled: true,
+    _models3dMode: 'proximity',
+    _cockpitContactMode: false,
+    _irBoost: false,
+    _lastFleetTickMs: 0,
+    _lastModelCapWarnMs: 0,
+    records: {
+      data: new Map([
+        ['wide', { klass: 'widebody' }],
+        ['zveh', { klass: 'vehicle' }],
+      ]),
+    },
+  };
+  const specs = {
+    wide: {
+      url: '/models/fleet/aircraft/b789.glb',
+      model: 'b789',
+      scale: 1,
+      bellyM: 0,
+      nativeRadiusM: 43.76,
+      key: 'b789@1',
+    },
+    zveh: {
+      url: '/models/fleet/other/car.glb',
+      model: 'car',
+      scale: 1,
+      bellyM: 0,
+      nativeRadiusM: 2.6,
+      key: 'car@1',
+    },
+  };
+  const models = createAircraftModels({
+    state,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      focus: { focusNowMs: () => Date.now(), getFocusTarget: () => null },
+    },
+    parts: {
+      icons: {
+        _displayMs: () => Date.now(),
+        _syncImageSwitch() {},
+        _replanExpired() {},
+        _focusIcons() {},
+        _occluder: () => null,
+        _aboveHorizon: () => true,
+        _syncRecede() {},
+        expires: () => Infinity,
+      },
+      motion: { _displayTimeAt: () => null },
+      tracking: {
+        _refreshCockpitNearContacts() {},
+        _trackedModelRegimeActive: () => false,
+      },
+    },
+    resolveAsset: (u) => u,
+    logLabel: 'Test',
+    setPrefix: 'flights',
+    policy: { ...POLICY, MODEL_ALT_CEIL_M: 25_000 },
+    modelSpec: (meta) => (meta?.klass === 'vehicle' ? specs.zveh : specs.wide),
+    modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
+  });
+  models._createModelSets(viewer);
+  const fleetId = models._modelSetIds()[0];
+  const tick = (advanceMs = 100) => {
+    t.mock.timers.tick(advanceMs);
+    models._fleetTick();
+  };
+
+  // At 3.0 km: widebody is in [prewarmPx=14, addPx=30) -> pre-warmed hidden, sprite stays shown!
+  tick();
+  assert.ok(base.set(fleetId).items.has('wide'), 'widebody pre-warmed hidden');
+  assert.equal(base.set(fleetId).items.get('wide').show, false);
+  assert.equal(base.set(fleetId).items.has('zveh'), false, 'ZVEH car stays sprite at 3 km');
+  base.ready(fleetId, 'wide');
+  tick(100);
+  assert.equal(
+    base.set(fleetId).items.get('wide').show,
+    false,
+    'ready pre-warmed model stays hidden until addPx',
+  );
+
+  // Zoom into handoff band (1.7 km above target => mpp ~ 2.18 m/px => widebody truePx ~ 31 px in [30, 38)):
+  // already ready -> shows immediately with minPixelSize matching smooth-maxed sprite!
+  eyeHeight = 11_600;
+  tick(100);
+  assert.equal(base.set(fleetId).items.get('wide').show, true);
+  const bandMinPx = base.set(fleetId).items.get('wide').minPixelSize;
+  assert.ok(bandMinPx > 0, `handoff band sends positive minPixelSize (${bandMinPx})`);
+
+  // Advance ONLY 16 ms (well inside 80 ms FLEET_DR_INTERVAL_MS!) and zoom to deep zoom (100 m above target):
+  // per-frame _syncHandoffModelSizes drops widebody minPixelSize to exact 0 immediately!
+  eyeHeight = 10_000;
+  tick(16);
+  assert.equal(
+    base.set(fleetId).items.get('wide').minPixelSize,
+    0,
+    'per-frame sync drops widebody minPixelSize to exact 0 without waiting for 80 ms fleet tick',
+  );
+
+  // Next fleet tick at 100 m above target: ZVEH car (4.62 m -> ~36 px >= 22 px) admits with minPixelSize 0 (strictly 1.0x)!
+  tick(100);
+  base.ready(fleetId, 'zveh');
+  tick(100);
+  assert.equal(base.set(fleetId).items.get('zveh').show, true);
+  assert.equal(
+    base.set(fleetId).items.get('zveh').minPixelSize,
+    0,
+    'ZVEH airport car stays strictly 1.0x (minPixelSize === 0) at deep zoom',
+  );
+  const drawnCarScale = models._modelDrawnScale(
+    state._models.get('zveh'),
+    specs.zveh,
+  );
+  assert.equal(drawnCarScale, specs.zveh.scale);
+});
+
+test('with iconTrueSize, selecting mid-dissolve, disabling 3D, and deselecting never leaves an aircraft invisible', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 2_000_000 });
+  const base = fakeDrawPort();
+  const viewer = {};
+  const eyeHeight = 11_000;
+  bindRenderer(viewer, {
+    draw: base,
+    capabilities: new Set(['viewSheets', 'iconTrueSize']),
+    canvas: { clientWidth: 1280, clientHeight: 900 },
+    camera: {
+      pose: () => ({
+        position: { x: 0, y: 0, z: eyeHeight },
+        direction: { x: 0, y: 0, z: -1 },
+        up: { x: 0, y: 1, z: 0 },
+        right: { x: 1, y: 0, z: 0 },
+        fovy: Math.PI / 3,
+        aspectRatio: 1280 / 900,
+        height: eyeHeight,
+      }),
+    },
+  });
+  const items = new Map([
+    [
+      'wide',
+      {
+        id: 'wide',
+        pos: { x: 0, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 70,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+    [
+      'fallback',
+      {
+        id: 'fallback',
+        pos: { x: 10, y: 0, z: 9_900 },
+        size: [20, 20],
+        scale: 1,
+        scaleByDistance: { near: 1000, nearValue: 1.5, far: 8e6, farValue: 0.5 },
+        trueSizeM: 0,
+        show: true,
+        dissolve: undefined,
+      },
+    ],
+  ]);
+  const icons = {
+    show: true,
+    setId: 'flights-icons:repro',
+    ids: () => [...items.keys()],
+    has: (id) => items.has(id),
+    item: (id) => items.get(id),
+    position: (id) => items.get(id).pos,
+    course: () => 90,
+    alpha: () => 1,
+    focus: () => 1,
+    shown: (id) => items.get(id).show !== false,
+    setShown: (id, v) => {
+      items.get(id).show = v;
+    },
+    update: (id, patch) => Object.assign(items.get(id), patch),
+    unseen: () => false,
+    expires: () => Infinity,
+    flush() {},
+  };
+  const state = {
+    _viewer: viewer,
+    _icons: icons,
+    _models: new Map(),
+    _modelSets: null,
+    _trackedIcao: null,
+    _trackedModel: null,
+    _models3dEnabled: true,
+    _models3dMode: 'proximity',
+    _cockpitContactMode: false,
+    _irBoost: false,
+    _lastFleetTickMs: 0,
+    _lastModelCapWarnMs: 0,
+    records: {
+      data: new Map([
+        ['wide', { klass: 'widebody' }],
+        ['fallback', { klass: 'airliner' }],
+      ]),
+    },
+  };
+  const models = createAircraftModels({
+    state,
+    services: {
+      aircraftPresentation: { isTr3b: () => false },
+      focus: { focusNowMs: () => Date.now(), getFocusTarget: () => null },
+    },
+    parts: {
+      icons: {
+        _displayMs: () => Date.now(),
+        _syncImageSwitch() {},
+        _replanExpired() {},
+        _focusIcons() {},
+        _occluder: () => null,
+        _aboveHorizon: () => true,
+        _syncRecede() {},
+        expires: () => Infinity,
+      },
+      motion: { _displayTimeAt: () => null },
+      tracking: {
+        _refreshCockpitNearContacts() {},
+        _trackedModelRegimeActive: () => false,
+      },
+    },
+    resolveAsset: (u) => u,
+    logLabel: 'Test',
+    setPrefix: 'flights',
+    policy: POLICY,
+    modelSpec: () => SPEC,
+    modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
+  });
+  models._createModelSets(viewer);
+  const fleetId = models._modelSetIds()[0];
+  const tick = (advanceMs = 100) => {
+    t.mock.timers.tick(advanceMs);
+    models._fleetTick();
+  };
+
+  // Both true-size widebody AND trueSizeM=0 fallback inside addM admit models!
+  tick();
+  assert.deepEqual([...base.set(fleetId).items.keys()].sort(), ['fallback', 'wide']);
+
+  // Ready -> starts enter dissolve ('out') on fleet icon.
+  base.ready(fleetId, 'wide');
+  tick(100);
+  assert.equal(items.get('wide').dissolve?.direction, 'out');
+
+  // Select 'wide' mid-dissolve, disable 3D, advance past 180 ms, then deselect.
+  state._trackedIcao = 'wide';
+  items.get('wide').show = false;
+  state._models3dEnabled = false;
+  tick(250);
+  state._trackedIcao = null;
+  models._handBackDeselected('wide');
+  assert.equal(items.get('wide').show, true, 'fleet icon restored on deselect');
+  assert.equal(
+    items.get('wide').dissolve,
+    undefined,
+    'expired fade-out dissolve cleared so icon is visible, not alpha 0',
+  );
 });

@@ -2,20 +2,31 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { getLocale, t, tn } from '../../../i18n/index.js';
-import { EXCLUSIVE_SURFACE_CLASSES } from '../../../exclusiveSurfaces.js';
-import { createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
+import { exclusiveSurfaceActive } from '../../../exclusiveSurfaces.js';
+import { airportCanLead, CALLSIGN, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
+import { RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
+import { announcePlacePick } from '../../placePick.js';
+import { findAirportByCode, isAirportCode } from '../../../data/airports.js';
+import { lookupMatches } from '../../entityLookup.js';
 import { FEATURE_GUIDES, layerGuide, layerSettingsGuide, startGuide } from '../../omnibarGuide.js';
-import { citiesInRegion, createPlaceSuggester, inExtent, mayBePrivate, minPlaceChars } from '../../../search/placeSuggestions.js';
+import { citiesInRegion, createPlaceSuggester, inExtent, minPlaceChars } from '../../../search/placeSuggestions.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { PHOTON_SETTING } from '../../../search/photonSetting.js';
 import { citiesAround, countryName, findPlace, nearestCity, placesNear } from '../../../data/wikidataCities.js';
 import { CITY_POIS } from '../../../cityPois.js';
 import { useDisplayStore } from '../../stores/display.js';
-import { useEntityCardStore } from '../../stores/entityCard.js';
+import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
+import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
+import { worldClock } from '../../../time/worldClock.js';
+import {
+  clearSpotlight,
+  getSpotlightState,
+  subscribeSpotlight,
+} from '../../../data/spotlight.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { vRootClass } from '../../rail/rootClass.js';
@@ -24,6 +35,7 @@ import { vRootClass } from '../../rail/rootClass.js';
 // controls, layers through the shell's omnibar actions, and anything else can
 // go to GEV's typed chat. The mic starts voice, as the dock's button does.
 const { controls, runner } = storeToRefs(useOmnibarStore());
+const entityTitle = (item) => sayWords(item.titleWords, item.title);
 
 // A bundled city in the shape the place chips use, keyed by its Wikidata id
 // (namesakes are common). Showing one credits the Wikidata packs (once; the
@@ -36,8 +48,8 @@ const asPlace = (city) => {
 const placeKey = (place) => place.id || `${place.name}@${Number(place.latitude).toFixed(3)},${Number(place.longitude).toFixed(3)}`;
 const globeActions = useGlobeActionsStore();
 const locationStore = useLocationStore();
-// The preset cities and the current city's landmarks, as LocationControls
-// presents them: the omnibox offers them as the dock's location tray did.
+// The current city's landmarks, its lookup error and who ran the lookup, as
+// LocationControls presents them.
 const { view: locationView } = storeToRefs(locationStore);
 // "here", "this spot": the selected item, else the view.
 const HERE = /\b(here|there|this (spot|point|place|location|area)|around it|nearby)\b/i;
@@ -55,6 +67,16 @@ const dismissed = ref(false);
 const error = ref('');
 const busy = ref(false);
 let generation = 0;
+// The choice still running (a looked-up item being found in its layer):
+// aborted as soon as anything newer happens, so nothing it was waiting for
+// takes the selection or the camera afterwards.
+let running = null;
+/** Supersede whatever the field was still running. */
+function supersede() {
+  generation++;
+  running?.abort();
+  running = null;
+}
 let stopGuide;
 // A search's error shows under the line it was for: one that fails after
 // the line was edited says nothing under the new text.
@@ -68,16 +90,13 @@ const voiceOn = computed(() => voice.view?.root?.assistantMode === 'voice');
 // waiting on its flight changes nothing afterwards.
 watch(voiceOn, (active) => {
   if (!active) return;
-  generation++;
+  supersede();
   busy.value = false;
 });
 const assistantOpen = computed(() => voice.view?.root?.chatOpen || voice.view?.voicePanel?.hidden === false);
 watch(feedback, (message) => {
   if (message && results.value) results.value.scrollTop = 0;
 }, { flush: 'post' });
-function screenIsOwned() {
-  return EXCLUSIVE_SURFACE_CLASSES.some((name) => document.body.classList.contains(name));
-}
 const query = ref('');
 const focused = ref(false);
 // The row Enter picks. Until the arrow keys choose one it is the default
@@ -121,7 +140,7 @@ const suggester = createPlaceSuggester(
 // place service and count requests all come from it.
 const reader = computed(() => {
   void layerRevision.value;
-  return createOmnibar({ layers: controls.value?.layers() || [], isEntity });
+  return createOmnibar({ layers: controls.value?.layers() || [], isEntity, entityTitle });
 });
 
 /** Whether the text names something loaded on the map ("ISS"), to follow. */
@@ -139,8 +158,8 @@ watch(query, (value) => {
   clearTimeout(placesTimer);
   placesAbort?.abort();
   // Only text that may name a place goes to the place service, and only the
-  // part that names it: never private text, a question, a sentence, a
-  // command, a switch, coordinates or an aircraft code (see placeQuery).
+  // part that names it: never a question, a sentence, a command, a
+  // switch, coordinates or an aircraft code (see placeQuery).
   // Nothing is looked up for a field hidden under voice.
   const asked = suggester.enabled && !voiceOn.value ? reader.value.placeQuery(text) : null;
   if (!asked) {
@@ -168,6 +187,118 @@ onBeforeUnmount(() => {
   placesAbort?.abort();
 });
 
+// The airport a line is exactly the code of ("SFO"), from the bundled pack:
+// nothing leaves the app for it.
+const codeAirport = ref({ for: '', airport: null });
+// The lookup still running for the line, if any: the first code of a
+// session waits on the pack, and Enter waits for it rather than taking the
+// row that was the default before the airport's row arrived.
+let codeLookup = null;
+let pendingAirportEnter = null;
+// Give a cold bundled lookup a short head start before using the visible default.
+const AIRPORT_ENTER_WAIT_MS = 250;
+watch(query, async (value) => {
+  const text = value.trim();
+  if (!isAirportCode(text)) {
+    codeAirport.value = { for: '', airport: null };
+    codeLookup = null;
+    return;
+  }
+  const lookup = findAirportByCode(text).catch(() => null);
+  codeLookup = lookup;
+  const airport = await lookup;
+  if (codeLookup === lookup) codeLookup = null;
+  if (query.value.trim() === text) codeAirport.value = { for: text, airport };
+});
+
+// Things anywhere, from the host's lookup when it gives one (the
+// `entityLookup` option, src/app/controls.js), asked with the typed line once
+// typing pauses: only a bare name, code or number (lookupQuery in
+// omnibarRows.js), never while voice has the field. An edit or closing the
+// field aborts the request.
+const found = ref([]);
+const foundFor = ref('');
+let foundAbort = null;
+let foundTimer = null;
+// Settles when the lookup of the line typed answers, fails or gives way to
+// an edit: what Enter waits on for a code (see enterAfterLookup).
+let foundPending = null;
+let foundSettle = null;
+/** Whether the line goes to the host's lookup. */
+const asksHost = (text) => typeof controls.value?.lookupEntities === 'function' && !voiceOn.value && Boolean(reader.value.lookupQuery(text));
+watch(query, (value) => {
+  const text = value.trim();
+  clearTimeout(foundTimer);
+  foundAbort?.abort();
+  foundAbort = null;
+  foundSettle?.();
+  foundSettle = null;
+  foundPending = null;
+  if (!asksHost(text)) {
+    found.value = [];
+    foundFor.value = '';
+    return;
+  }
+  let settle;
+  foundPending = new Promise((resolve) => (settle = resolve));
+  foundSettle = settle;
+  foundTimer = setTimeout(async () => {
+    const controller = new AbortController();
+    foundAbort = controller;
+    try {
+      // A clock held in the past asks for things as they were then.
+      const at = worldClock.isLive() ? undefined : Math.round(worldClock.now());
+      const answer = await controls.value.lookupEntities({ text, at, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      found.value = lookupMatches(answer);
+      foundFor.value = text;
+    } catch {
+      if (!controller.signal.aborted) found.value = [];
+    } finally {
+      settle();
+    }
+  }, 250);
+});
+onBeforeUnmount(() => {
+  clearTimeout(foundTimer);
+  foundAbort?.abort();
+  foundSettle?.();
+});
+
+/** The longest Enter waits for the lookup of a code typed (see enterAfterLookup). */
+const LOOKUP_ENTER_WAIT_MS = 3000;
+/**
+ * Whether Enter waits for the host's lookup before running a row: the line
+ * is a callsign, flight number or tail number ("BA117", "N26909") whose
+ * lookup has yet to answer, and no row was chosen with the keyboard. Only
+ * the lookup can say what such a line is.
+ */
+function waitsForLookup() {
+  const text = query.value.trim();
+  return (
+    !navigated.value &&
+    foundPending !== null &&
+    foundFor.value !== text &&
+    CALLSIGN.test(text.replace(/\s+/g, ''))
+  );
+}
+/** Enter on a code: runs the default row once the lookup answers (or after
+ *  LOOKUP_ENTER_WAIT_MS), unless the line changed meanwhile. */
+async function enterAfterLookup() {
+  const text = query.value.trim();
+  const pending = foundPending;
+  busy.value = true;
+  let timer;
+  await Promise.race([pending, new Promise((resolve) => (timer = setTimeout(resolve, LOOKUP_ENTER_WAIT_MS)))]);
+  clearTimeout(timer);
+  // An edit cleared busy and stands; a closed field runs nothing.
+  if (query.value.trim() !== text) return;
+  busy.value = false;
+  if (!open.value) return;
+  await nextTick();
+  if (query.value.trim() === text && !navigated.value) choose(items.value[active.value], { viaKey: true });
+}
+
 // ── Place strip ──────────────────────────────────────────────────────
 // When the text names a place, a row of chips under the field offers
 // somewhere in it: a preset city's landmarks, the cities of a state or
@@ -188,15 +319,24 @@ function readRecent() {
 }
 
 /**
+ * What frames a looked-up place at its own scale when flown to: its kind and
+ * extent, as fly_to_location reads them. Typed coordinates have neither.
+ */
+function framingOf({ types, extent } = {}) {
+  if (!Array.isArray(types)) return {};
+  return { placeTypes: types, ...(Array.isArray(extent) && { extent }) };
+}
+
+/**
  * Keep a place you went to, newest first, for the strip, with where its
  * name came from (`photon`: OpenStreetMap data, `wikidata`: the bundled
  * packs), so its chip later shows that credit.
  */
-function rememberPlace({ id, name, latitude, longitude, source }) {
+function rememberPlace({ id, name, latitude, longitude, placeTypes, extent, source, airport }) {
   if (!name || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
   try {
     const list = readRecent().filter((place) => placeKey(place) !== placeKey({ id, name, latitude, longitude }));
-    list.unshift({ ...(id && { id }), name, latitude, longitude, ...(source && { source }) });
+    list.unshift({ ...(id && { id }), name, latitude, longitude, ...framingOf({ types: placeTypes, extent }), ...(source && { source }), ...(typeof airport === 'string' && airport && { airport }) });
     globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 20)));
     recentRevision.value++;
   } catch {
@@ -277,21 +417,20 @@ watch(stripPlace, async (place) => {
 
 const strip = computed(() => {
   const asked = query.value.trim();
-  if (asked && mayBePrivate(asked)) return null;
   if (asked && countQuery.value) {
     const counted = countQuery.value;
     return {
       title: tn(counted.count, '{what} in {place}: {count} item', '{what} in {place}: {count} items', { what: counted.what, place: counted.placeName }),
-      chips: counted.items.map((item) => ({ key: `count:${item.key}`, kind: 'entity', icon: item.icon, identity: item.identity, name: item.title })),
+      chips: counted.items.map((item) => ({ key: `count:${item.key}`, kind: 'entity', icon: item.icon, identity: item.identity, name: entityTitle(item) })),
     };
   }
   if (!asked && !selected.value) {
-    const groups = entityCard.inView({ perLayer: 2 });
+    const groups = entityCard.inView({ perLayer: 2, viewport: true });
     const chips = groups
       .flatMap((group) => group.items.map((item) => ({ ...item, icon: group.icon })))
       .sort((a, b) => a.distanceKm - b.distanceKm)
       .slice(0, 6)
-      .map((item) => ({ key: `inview:${item.key}`, kind: 'entity', icon: item.icon, identity: item.identity, name: item.title }));
+      .map((item) => ({ key: `inview:${item.key}`, kind: 'entity', icon: item.icon, identity: item.identity, name: entityTitle(item) }));
     const total = groups.reduce((sum, group) => sum + group.count, 0);
     return chips.length ? { title: tn(total, '{count} item in view', '{count} items in view'), chips } : null;
   }
@@ -300,17 +439,17 @@ const strip = computed(() => {
     const current = selected.value;
     const { same = [], other = [] } = selectedNearby.value || {};
     const chips = [
-      { key: `sel:${current.key}`, kind: 'entity', icon: current.icon, identity: current.identity, name: current.title, pressed: true },
+      { key: `sel:${current.key}`, kind: 'entity', icon: current.icon, identity: current.identity, name: entityTitle(current), pressed: true },
       ...[...same.slice(0, 5), ...other].map((item) => ({
         key: `sel-near:${item.key}`,
         kind: 'entity',
         icon: item.icon,
         identity: item.identity,
-        name: item.title,
+        name: entityTitle(item),
       })),
       ...selectedPlaces.value.map((place) => ({ key: `sel-place:${placeKey(place)}`, kind: 'place', icon: 'location_city', ...place })),
     ];
-    return { title: t('Selected · near {name}', { name: current.title }), chips };
+    return { title: t('Selected · near {name}', { name: entityTitle(current) }), chips };
   }
   if (villagesAsked.value && villages.value?.asked === villagesAsked.value && villages.value.places.length) {
     return {
@@ -386,24 +525,37 @@ const strip = computed(() => {
  * coordinates go: with its name, "Paris, Texas" would fly to the city
  * preset Paris.
  */
-async function goTo({ latitude, longitude }) {
-  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude }));
+async function goTo({ latitude, longitude, placeTypes, extent }) {
+  if (runner.value) return settled(await runner.value('fly_to_location', { latitude, longitude, ...framingOf({ types: placeTypes, extent }) }));
   const location = locationStore.controls;
   if (!location || location.destroyed) throw new Error();
   searchedFor.value = query.value;
-  await location.search(`${latitude}, ${longitude}`);
-  return true;
+  return (await location.search(`${latitude}, ${longitude}`)) === true;
+}
+
+function ownsPlaceChoice(current, selection) {
+  return current === generation && entityCard.selectionGeneration() === selection;
+}
+
+function publishPlaceChoice(place, current, selection) {
+  announcePlacePick({ ...place, isCurrent: () => ownsPlaceChoice(current, selection) });
+}
+
+function openEntityChoice(identity) {
+  if (identity.layerId === 'cctv' || identity.layerId === 'street-level')
+    return entityCard.open(identity);
+  return entityCard.select(identity, { fly: true });
 }
 
 function chooseChip(chip, { viaKey = false } = {}) {
-  if (screenIsOwned()) return;
-  generation++;
+  if (exclusiveSurfaceActive()) return;
+  supersede();
   busy.value = false;
   // A chip is a new request: the last one's error goes.
   error.value = '';
   locationStore.controls?.editSearch();
   if (chip.kind === 'entity') {
-    entityCard.select(chip.identity, { fly: true });
+    openEntityChoice(chip.identity);
     reset({ blur: !keepsFocus(viaKey) });
     return;
   }
@@ -419,24 +571,39 @@ function chooseChip(chip, { viaKey = false } = {}) {
     reset();
     return;
   }
+  let deferredPoi = false;
   // The city whose landmarks are open would only fold them: it is flown to.
   if (chip.kind === 'city' && locationView.value?.poiCity === chip.cityId && runner.value)
-    void runner.value('fly_to_location', { locationId: chip.cityId });
+    // This chip announces the card itself.
+    void runner.value('fly_to_location', { locationId: chip.cityId, waitForArrival: true });
   else if (chip.kind === 'city') locationStore.controls?.chooseCity(chip.cityId);
   else if (chip.kind === 'landmark') {
     if (locationView.value?.poiCity === chip.cityId) locationStore.controls?.choosePoi(chip.index);
     else {
       locationStore.controls?.chooseCity(chip.cityId);
-      if (chip.index > 0) setTimeout(() => locationStore.controls?.choosePoi(chip.index), 0);
+      deferredPoi = chip.index > 0;
     }
   }
   // Preset cities and landmarks are the app's own data, not Photon's.
   rememberPlace(chip.kind === 'city' || chip.kind === 'landmark' ? { ...chip, source: 'preset' } : chip);
   reset({ blur: !keepsFocus(viaKey) });
-  if (chip.kind === 'city' || chip.kind === 'landmark') return;
-  // A refused flight shows its error under the field, as a row's does.
+  // A place picked opens its card in Context (placePick.js).
+  const picked = { name: chip.name, latitude: chip.latitude, longitude: chip.longitude, ...(chip.airport && { airport: chip.airport }) };
   const current = generation;
-  goTo(chip).catch((failure) => {
+  const selection = entityCard.selectionGeneration();
+  if (deferredPoi) {
+    setTimeout(() => {
+      if (!ownsPlaceChoice(current, selection) || locationView.value?.poiCity !== chip.cityId) return;
+      locationStore.controls?.choosePoi(chip.index);
+      publishPlaceChoice(picked, current, selection);
+    }, 0);
+    return;
+  }
+  if (chip.kind === 'city' || chip.kind === 'landmark') return publishPlaceChoice(picked, current, selection);
+  // A refused flight shows its error under the field, as a row's does.
+  goTo(chip).then((ok) => {
+    if (ok && ownsPlaceChoice(current, selection)) publishPlaceChoice({ ...picked, framed: true }, current, selection);
+  }).catch((failure) => {
     if (current === generation)
       error.value = failure?.reason
         ? t('Unable to complete this action: {reason}', { reason: failure.reason })
@@ -521,6 +688,8 @@ const built = computed(() => {
   const card = selected.value;
   return reader.value.rows(text, {
     places: placesFor.value === text ? places.value : [],
+    airport: codeAirport.value.for === text ? codeAirport.value.airport : null,
+    found: foundFor.value === text ? found.value : [],
     entities: (needle, options) => entityCard.search(needle, options),
     selection: card
       ? { title: card.title, layerName: card.layerName, canFollow: entityCard.canFollow(), canCockpit: entityCard.canCockpit() }
@@ -620,38 +789,24 @@ const defaultRow = computed(() => built.value.defaultIndex);
 // Enter runs nothing.
 const open = computed(() => focused.value && !dismissed.value && !voiceOn.value && (items.value.length > 0 || Boolean(strip.value)));
 
-// Photon's suggestions (place rows, the strip built on them and recent
-// chips that came from them) are OpenStreetMap data: its credit shows while
-// they do. Recent chips from the bundled packs credit Wikidata.
-const photonShown = computed(
-  () =>
-    open.value &&
-    ((placesFor.value === query.value.trim() && places.value.length > 0) ||
-      Boolean(strip.value?.chips.some((chip) => chip.source === 'photon'))),
-);
+// Recent chips from the bundled packs credit Wikidata.
 watch(
   () => open.value && Boolean(strip.value?.chips.some((chip) => chip.source === 'wikidata')),
   (shown) => {
     if (shown) controls.value?.creditPlaces?.();
   },
 );
-watch(photonShown, (shown) => controls.value?.creditSuggestions?.(shown));
-onBeforeUnmount(() => {
-  if (photonShown.value) controls.value?.creditSuggestions?.(false);
-});
 const noCommand = computed(() => focused.value && !dismissed.value && query.value.trim().startsWith('>') && !items.value.length);
-// Text withheld as private says so, rather than showing nothing.
-const privateNote = computed(() => focused.value && !dismissed.value && mayBePrivate(query.value.trim()));
 // An error stays in view while voice is on, even with the voice panel open.
 const showFeedback = computed(() => feedback.value && (focused.value || !assistantOpen.value || voiceOn.value));
-const showResults = computed(() => open.value || showFeedback.value || noCommand.value || privateNote.value);
+const showResults = computed(() => open.value || showFeedback.value || noCommand.value);
 
 function onInput(event) {
   // Text an input method is still composing is read when it is committed
   // (compositionend), not sent to the place service half-written.
   if (event.isComposing) return;
   query.value = event.target.value;
-  generation++;
+  supersede();
   busy.value = false;
   dismissed.value = false;
   locationStore.controls?.editSearch();
@@ -667,7 +822,7 @@ function onInput(event) {
  * waiting on a flight) is superseded, so none of its later steps run.
  */
 function reset({ blur = true } = {}) {
-  generation++;
+  supersede();
   busy.value = false;
   dismissed.value = true;
   query.value = '';
@@ -680,8 +835,10 @@ function reset({ blur = true } = {}) {
 function askGev(text) {
   if (!voice.controls) throw new Error();
   voice.controls.emit('chat-restore');
-  voice.controls?.emit('chat-prompt', text);
-  voice.controls?.emit('chat-submit');
+  // Keep the original field until the chat session accepts this question.
+  let submission = false;
+  voice.controls.emit('chat-ask', text, result => { submission = result; });
+  return submission;
 }
 
 /**
@@ -736,7 +893,7 @@ class ActionFailed extends Error {
 async function runPlan(steps, current) {
   const run = runner.value;
   const needsRunner = steps.some((step) =>
-    ['style', 'stack', 'hud', 'radio', 'cockpit', 'nearest', 'follow'].includes(step.kind) ||
+    ['style', 'stack', 'hud', 'radio', 'cockpit', 'nearest', 'follow', 'spotlight'].includes(step.kind) ||
     (step.kind === 'camera' && step.name),
   );
   if (needsRunner && !run) throw new Error();
@@ -791,7 +948,9 @@ async function runPlan(steps, current) {
         result = await run('set_hud', { visible: step.visible });
         break;
       case 'panel':
-        if (!togglePanel(step)) throw new ActionFailed();
+        // Retired panels (Street Level, Space Missions): the runner routes them.
+        if (RETIRED_PANEL_TARGETS[step.item]) result = await run('set_panel_open', { panelId: RETIRED_PANEL_TARGETS[step.item], open: step.action === 'open' });
+        else if (!togglePanel(step)) throw new ActionFailed();
         break;
       case 'radio':
         result = await run(
@@ -813,6 +972,19 @@ async function runPlan(steps, current) {
       case 'follow':
         result = await run('track_entity', { query: step.query });
         break;
+      case 'spotlight':
+        result =
+          step.action === 'clear'
+            ? await run('clear_spotlight', {})
+            : await run('spotlight_entities', {
+                ...(step.layer && { layer: step.layer }),
+                ...(step.operator && { operator: step.operator }),
+                ...(step.callsignPrefixes?.length && {
+                  callsignPrefix: step.callsignPrefixes[0],
+                }),
+                ...(step.query && { query: step.query }),
+              });
+        break;
     }
     // A superseded plan neither reports nor goes on.
     if (current !== generation) return;
@@ -833,22 +1005,28 @@ const keepsFocus = (viaKey) =>
   !globalThis.document?.body.classList.contains('mobile-shell');
 
 async function choose(item, { viaKey = false } = {}) {
-  if (!item || item.kind === 'none' || screenIsOwned()) return;
-  const current = ++generation;
+  if (!item || item.kind === 'none' || exclusiveSurfaceActive()) return;
+  supersede();
+  const current = generation;
+  const controller = new AbortController();
+  running = controller;
+  const { signal } = controller;
   busy.value = true;
   error.value = '';
   try {
-    if (item.kind === 'view-ask') entityCard.askAboutView(entityCard.inView());
+    if (item.kind === 'view-ask') entityCard.askAboutView(entityCard.inView({ viewport: true }));
     else if (item.kind === 'sel-fly') entityCard.flyTo();
     else if (item.kind === 'sel-follow') entityCard.follow();
     else if (item.kind === 'sel-cockpit') entityCard.cockpit();
     else if (item.kind === 'sel-ask') entityCard.ask();
-    else if (item.kind === 'sel-close') entityCard.clear();
+    else if (item.kind === 'sel-close') entityCard.clear({ dismiss: true });
     else if (item.kind === 'count-show' || item.kind === 'place') {
       const { coords, place } = item;
+      const selection = entityCard.selectionGeneration();
       if (coords && runner.value) {
-        // The coordinates alone: a name would win over them (see goTo).
-        if (!settled(await runner.value('fly_to_location', { ...coords }))) return;
+        // The coordinates alone: a name would win over them (see goTo). A
+        // looked-up place's kind and extent frame it at its own scale.
+        if (!settled(await runner.value('fly_to_location', { ...coords, ...framingOf(item) }))) return;
       } else {
         const location = locationStore.controls;
         if (!location || location.destroyed) throw new Error();
@@ -858,8 +1036,17 @@ async function choose(item, { viaKey = false } = {}) {
         // one (undefined) keeps the line, as the plan path does.
         if (result !== true || locationView.value?.searchOrigin !== 'omnibar' || searchError.value) return;
       }
+      if (!ownsPlaceChoice(current, selection)) return;
       // A typed spot is the user's own; a looked-up place keeps its source.
-      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, source: item.source || 'typed' });
+      if (coords && item.kind === 'place') rememberPlace({ name: place, ...coords, ...framingOf(item), source: item.source || 'typed', airport: item.airport });
+      if (item.kind === 'place') {
+        reset({ blur: !keepsFocus(viaKey) });
+        const picked = coords
+          ? { name: place, ...coords, framed: true, ...(item.airport && { airport: item.airport }) }
+          : { name: place, query: place };
+        publishPlaceChoice(picked, generation, selection);
+        return;
+      }
     } else if (item.kind === 'layer') {
       if (!controls.value) throw new Error();
       // A layer already as asked ("show flights" with Flights on) is left alone.
@@ -867,7 +1054,23 @@ async function choose(item, { viaKey = false } = {}) {
       // A layer that is no longer there cannot be switched.
       if (!live) throw new Error();
       if (Boolean(live.enabled) !== item.enabled && (await controls.value.setLayer(item.id, item.enabled)) === false) throw new Error();
-    } else if (item.kind === 'entity') entityCard.select(item.identity, { fly: true });
+    } else if (item.kind === 'entity') openEntityChoice(item.identity);
+    else if (item.kind === 'found') {
+      // Found in its layer (switched on if need be), then opened as a
+      // Context row opens it; one the layer had yet to load is picked there
+      // already, with the camera centred on it, and only its card opens.
+      if (!controls.value?.findLookedUp) throw new Error();
+      const found = await controls.value.findLookedUp(item.match, { signal });
+      if (current !== generation || signal.aborted || found?.reason === 'cancelled') return;
+      // Nothing to pick at this time: the host's line says why, under the field.
+      if (found?.reason === 'unplaced' && item.match.detail) {
+        error.value = `${item.match.name || item.match.id} · ${item.match.detail}`;
+        return;
+      }
+      if (!found?.ok) throw new Error();
+      const shown = found.picked ? entityCard.select(found.identity) : openEntityChoice(found.identity);
+      if (!shown && !found.picked) throw new Error();
+    }
     else if (item.kind === 'plan') await runPlan(item.steps, current);
     else if (item.kind === 'mic') {
       // No voice connected: the row fails rather than passing for done.
@@ -891,10 +1094,10 @@ async function choose(item, { viaKey = false } = {}) {
       await nextTick();
       if (mine === generation) {
         stopGuide?.();
-        stopGuide = startGuide(steps, { title: t('Guide') });
+        stopGuide = startGuide(steps, { title: item.guide.title });
       }
       return;
-    } else if (item.kind === 'ask') askGev(item.query);
+    } else if (item.kind === 'ask' && !await askGev(item.query)) throw new Error();
     // Run with Enter, the field keeps focus, ready for the next line. Rows
     // that hand the keyboard to something else let it go: chat, voice, the
     // cockpit, following and drawing.
@@ -914,6 +1117,11 @@ async function choose(item, { viaKey = false } = {}) {
 }
 
 function enterStrip() {
+  navigated.value = true;
+  if (pendingAirportEnter === generation) {
+    supersede();
+    busy.value = false;
+  }
   inStrip.value = true;
   chipIndex.value = Math.min(chipIndex.value, strip.value.chips.length - 1);
   showChip();
@@ -925,7 +1133,7 @@ function showChip() {
 }
 
 function onKeydown(event) {
-  if (event.isComposing || event.keyCode === 229 || screenIsOwned()) return;
+  if (event.isComposing || event.keyCode === 229 || exclusiveSurfaceActive()) return;
   const chips = strip.value?.chips || [];
   if (inStrip.value && !chips.length) inStrip.value = false;
   if (inStrip.value && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
@@ -958,6 +1166,30 @@ function onKeydown(event) {
     // flight; an edited line (which clears busy) runs.
     if (event.repeat || busy.value) return;
     if (inStrip.value && chips[chipIndex.value]) chooseChip(chips[chipIndex.value], { viaKey: true });
+    else if (codeLookup && !navigated.value && airportCanLead(readLine(query.value))) {
+      // A code line whose airport is still being looked up: Enter picks
+      // once the rows settle. Hold this Enter while it still owns the field
+      // and the user has not picked anything else.
+      supersede();
+      const current = generation;
+      pendingAirportEnter = current;
+      const selection = entityCard.selectionGeneration();
+      busy.value = true;
+      let timer;
+      const deadline = new Promise((resolve) => { timer = setTimeout(resolve, AIRPORT_ENTER_WAIT_MS); });
+      void Promise.race([codeLookup, deadline])
+        .finally(() => clearTimeout(timer))
+        .then(() => nextTick())
+        .then(() => {
+          if (current === generation && open.value && !navigated.value && entityCard.selectionGeneration() === selection) {
+            return choose(items.value[active.value], { viaKey: true });
+          }
+        })
+        .finally(() => {
+          if (pendingAirportEnter === current) pendingAirportEnter = null;
+          if (current === generation) busy.value = false;
+        });
+    } else if (waitsForLookup()) enterAfterLookup();
     else choose(items.value[active.value], { viaKey: true });
   } else if (event.key === 'Escape' && !showResults.value && !query.value.trim()) {
     // An empty, closed field lets go, so the app's own keys work again.
@@ -976,13 +1208,22 @@ function onKeydown(event) {
 // `/` from anywhere outside a text input, or ⌘K on a Mac (Ctrl+K elsewhere),
 // focuses the field. Ctrl+K on a Mac is left to the text field it is in.
 const isMac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
+
+/** Whether an element is on screen: neither it nor a container is hidden. */
+function isShown(element) {
+  if (element.closest('[hidden]')) return false;
+  return element.checkVisibility ? element.checkVisibility({ visibilityProperty: true }) : element.getClientRects().length > 0;
+}
+
 function onGlobalKeydown(event) {
   // With voice on the field is hidden: the shortcut does not focus it.
-  if (event.defaultPrevented || event.isComposing || voiceOn.value || screenIsOwned() || !input.value?.getClientRects().length) return;
+  if (event.defaultPrevented || event.isComposing || voiceOn.value || exclusiveSurfaceActive() || !input.value?.getClientRects().length) return;
   // An open modal dialog, or focus inside any dialog (the guide), keeps its
-  // keys: the shortcut does not pull focus out of it.
+  // keys: the shortcut does not pull focus out of it. A modal counts only
+  // while it is shown: one kept in a hidden container is closed.
   const doc = globalThis.document;
-  if (doc.querySelector('[aria-modal="true"]:not([hidden]), dialog[open]') || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
+  const modals = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
+  if ([...modals].some(isShown) || doc.activeElement?.closest?.('[role="dialog"], dialog')) return;
   const typing = event.target?.closest?.('input, textarea, select, [contenteditable]');
   const commandK =
     (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
@@ -994,18 +1235,32 @@ function onGlobalKeydown(event) {
   }
 }
 
-onMounted(() => document.addEventListener('keydown', onGlobalKeydown));
+const spotlightState = ref(getSpotlightState());
+let unsubSpotlight = null;
+
+function onClearSpotlight() {
+  clearSpotlight();
+}
+
+onMounted(() => {
+  document.addEventListener('keydown', onGlobalKeydown);
+  unsubSpotlight = subscribeSpotlight((next) => {
+    spotlightState.value = next;
+  });
+});
 onBeforeUnmount(() => {
-  generation++;
+  supersede();
   stopGuide?.();
+  unsubSpotlight?.();
+  unsubSpotlight = null;
   document.removeEventListener('keydown', onGlobalKeydown);
 });
 
 /** The mic button; pressing it supersedes a plan still running. */
-function onMic(supersede = false) {
-  if (screenIsOwned()) return;
-  if (supersede) {
-    generation++;
+function onMic(stopRunning = false) {
+  if (exclusiveSurfaceActive()) return;
+  if (stopRunning) {
+    supersede();
     busy.value = false;
   }
   voice.controls?.emit('button');
@@ -1044,6 +1299,12 @@ watch(
 
 <template>
   <section id="gev-omnibar" ref="root" :class="{ 'has-results': showResults }" v-root-class="{ 'has-omnibar': true, 'omnibar-has-results': showResults, 'omnibar-focus-within': focusWithin }" :aria-label="t('Search')" @focusin="followFocus" @focusout="followFocus">
+    <div v-if="spotlightState?.active" id="gev-spotlight-pill" class="omnibar-spotlight-pill" role="status" aria-live="polite">
+      <span class="omnibar-spotlight-pill__dot" aria-hidden="true"></span>
+      <span class="omnibar-spotlight-pill__label">{{ sayWords(spotlightState.labelWords, spotlightState.label) }}</span>
+      <span v-if="Number.isFinite(spotlightState.matchCount)" class="omnibar-spotlight-pill__count">{{ spotlightState.matchCount }}</span>
+      <UiCloseButton class="omnibar-spotlight-pill__clear" bare :label="t('Clear spotlight')" :title="t('Clear spotlight')" @click="onClearSpotlight" />
+    </div>
     <div class="omnibar-field">
       <span class="omnibar-edge" aria-hidden="true"></span>
       <UiIcon class="omnibar-search-icon" name="search" :size="null" />
@@ -1119,7 +1380,6 @@ watch(
       </li>
     </ul>
       <p v-show="noCommand" role="status">{{ t('No matching command') }}</p>
-      <p v-show="privateNote" role="status">{{ t('Looks private, so nothing is searched or sent') }}</p>
     </div>
   </section>
 </template>
@@ -1137,6 +1397,61 @@ watch(
   color: var(--text-primary, #e6f5ff);
   font-family: var(--font-mono);
   font-size: 13px;
+}
+.omnibar-spotlight-pill {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: min(92vw, 340px);
+  padding: 0.24rem 0.5rem 0.24rem 0.62rem;
+  border-radius: 999px;
+  background: rgba(5, 16, 26, 0.88);
+  border: 1px solid rgba(54, 220, 255, 0.55);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px);
+  color: #e6fbff;
+  font: 600 0.7rem var(--font-mono, monospace);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  z-index: 4;
+}
+.omnibar-spotlight-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #36dcff;
+  box-shadow: 0 0 8px rgba(54, 220, 255, 0.85);
+  flex: none;
+}
+.omnibar-spotlight-pill__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.omnibar-spotlight-pill__count {
+  padding: 0.05rem 0.36rem;
+  border-radius: 999px;
+  background: rgba(54, 220, 255, 0.22);
+  color: #7eeeff;
+  font-size: 0.66rem;
+}
+.omnibar-spotlight-pill__clear {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  color: rgba(199, 235, 245, 0.85);
+  font-size: 0.9rem;
+  line-height: 1;
+}
+.omnibar-spotlight-pill__clear:hover {
+  color: #041018;
+  background: #36dcff;
 }
 .omnibar-field {
   position: relative;
@@ -1355,39 +1670,6 @@ small {
 }
 @media (pointer: coarse) {
   .omnibar-kbd { display: none; }
-}
-:global(body.mobile-shell #gev-omnibar) {
-  --omnibar-top: calc(var(--mobile-top-inset, 0px) + 88px);
-  --omnibar-credit-bottom: max(
-    calc(var(--mobile-tab-space) + 106px + var(--world-timeline-lift, 0px)),
-    calc(var(--mobile-sheet-cover, 0px) + 6px)
-  );
-  left: auto;
-  inset-inline: 16px;
-  width: auto;
-  transform: none;
-}
-/* The language picker sits at the right edge beside the field; the field leaves it room.
-   `.has-locale-picker`, `.has-world-timeline` and `.has-omnibar` are page-root classes (src/ui/rail/rootClass.js). */
-:global(body.mobile-shell:is(.has-locale-picker *, #locale-picker) #gev-omnibar) {
-  inset-inline: 16px 60px;
-}
-/* A lifted timeline leaves less map above the credits on short phones. */
-@media (max-height: 480px) {
-  :global(body.mobile-shell:is(.has-world-timeline *, #world-timeline) #gev-omnibar) {
-    --omnibar-top: calc(var(--mobile-top-inset, 0px) + 48px);
-    --omnibar-field-room: 34px;
-    --omnibar-field-height: 34px;
-    --omnibar-credit-room: 36px;
-    --omnibar-mic-size: 26px;
-    --omnibar-result-padding: 1px;
-    --omnibar-message-padding: 1px;
-    --omnibar-item-padding: 2px;
-  }
-  /* The field takes the HUD readout's row (48-82px): the readout sits under it. */
-  :global(body.mobile-shell:is(.has-world-timeline *, #world-timeline):is(.has-omnibar *, #gev-omnibar) #intel-hud .hud-bottom-left) {
-    top: calc(var(--mobile-top-inset, 0px) + 88px);
-  }
 }
 :global(body.ui-clean-view #gev-omnibar),
 :global(body.recording-mode #gev-omnibar),

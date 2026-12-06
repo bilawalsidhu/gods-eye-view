@@ -22,19 +22,6 @@ const schemas = [
       type: 'object',
       additionalProperties: false,
       properties: {
-        locationId: {
-          type: 'string',
-          enum: [
-            'austin',
-            'sf',
-            'nyc',
-            'tokyo',
-            'london',
-            'paris',
-            'dubai',
-            'dc',
-          ],
-        },
         query: {
           type: 'string',
         },
@@ -203,14 +190,14 @@ const schemas = [
           type: 'string',
           enum: [
             'data-panel',
-            'location-bar',
-            'control-panel',
             'cctv-panel',
+            'camera-settings',
             'radio-panel',
             'scene-panel',
             'utilities-panel',
             'pp-toggles',
             'global-context-panel',
+            'street-level-panel',
             'space-missions-panel',
             'weather-panel',
             'recent-imagery-panel',
@@ -243,7 +230,7 @@ const schemas = [
       properties: {
         mode: {
           type: 'string',
-          enum: ['off', 'contacts', 'flights', 'space-missions', 'missions'],
+          enum: ['off', 'nearby', 'space-missions', 'missions'],
         },
       },
       required: ['mode'],
@@ -271,6 +258,8 @@ const schemas = [
         aircraftClass: {
           type: 'string',
         },
+        aircraft: { type: 'string', maxLength: 40 },
+        enableLayers: { type: 'boolean' },
         voicePanel: { type: 'string', enum: ['preview', 'settings'] },
       },
       required: ['action'],
@@ -451,6 +440,94 @@ const schemas = [
         },
         sceneId: {
           type: 'string',
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'control_time',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['status', 'seek', 'play', 'pause', 'speed', 'live'],
+        },
+        at: {
+          type: 'string',
+          minLength: 4,
+          maxLength: 40,
+        },
+        dayOffset: {
+          type: 'integer',
+          minimum: -3660,
+          maximum: 3660,
+        },
+        offsetMinutes: {
+          type: 'number',
+          // Ten years either way (timeActions.js MAX_OFFSET_MINUTES).
+          minimum: -5_270_400,
+          maximum: 5_270_400,
+        },
+        relativeTo: {
+          type: 'string',
+          enum: ['timeline', 'now'],
+        },
+        speed: {
+          type: 'string',
+          // The timeline's speeds (src/ui/stores/worldTime.js).
+          enum: ['real', 'minute', 'hour', 'day', 'week'],
+        },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'filter_flights',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['set', 'clear', 'status'],
+        },
+        categories: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 7,
+          items: {
+            type: 'string',
+            // The Flights row's chips (AIRCRAFT_CATEGORIES,
+            // src/data/aircraftClass.js).
+            enum: [
+              'airliners',
+              'regional',
+              'bizjets',
+              'light',
+              'helicopters',
+              'ground',
+              'other',
+            ],
+          },
+        },
+        airlines: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'string',
+            pattern: '^[A-Za-z]{3}$',
+          },
+        },
+        types: {
+          type: 'array',
+          maxItems: 20,
+          items: {
+            type: 'string',
+            pattern: '^[A-Za-z0-9]{2,4}$',
+          },
         },
       },
       required: ['action'],
@@ -907,6 +984,12 @@ const schemas = [
         followUp: {
           type: 'boolean',
         },
+        enableLayers: {
+          type: 'boolean',
+        },
+        spotlight: {
+          type: 'boolean',
+        },
       },
     },
   },
@@ -961,7 +1044,7 @@ const schemas = [
           },
         },
         maxCloudPct: { type: 'number', minimum: 0, maximum: 100 },
-        source: { type: 'string', enum: ['hls', 'viirs', 'any'] },
+        source: { type: 'string', enum: ['s2', 'hls', 'viirs', 'any'] },
       },
     },
   },
@@ -1016,6 +1099,76 @@ const schemas = [
         minElevationDeg: { type: 'number', minimum: 5, maximum: 60 },
         visibleOnly: { type: 'boolean' },
       },
+    },
+  },
+  {
+    name: 'spotlight_entities',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['spotlight', 'isolate', 'exclude'],
+        },
+        query: {
+          type: 'string',
+        },
+        layer: {
+          type: 'string',
+        },
+        layers: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+        operator: {
+          type: 'string',
+        },
+        callsignPrefix: {
+          type: 'string',
+        },
+        aircraftClass: {
+          type: 'string',
+        },
+        vesselCategory: {
+          type: 'string',
+        },
+        flag: {
+          type: 'string',
+        },
+        minMagnitude: {
+          type: 'number',
+        },
+        maxMagnitude: {
+          type: 'number',
+        },
+        minFrpMw: {
+          type: 'number',
+        },
+        maxFrpMw: {
+          type: 'number',
+        },
+        region: {
+          type: 'object',
+        },
+        filters: {
+          type: 'array',
+          // Each item is an analyst_query filter ({field, op, value}); the
+          // runner validates them, so the schema stays short for the prompt.
+          items: { type: 'object' },
+        },
+        label: {
+          type: 'string',
+        },
+      },
+    },
+  },
+  {
+    name: 'clear_spotlight',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
     },
   },
 ];

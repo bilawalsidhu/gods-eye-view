@@ -71,7 +71,10 @@ function harness() {
     groundFloor: { warmGroundFloor() {}, cachedGroundFloor: () => null },
     militaryRegistry: { registerMilitaryIcaos() {} },
     rendering: parts.rendering,
-    tracking: {},
+    tracking: {
+      _floorBatch: (points) => ({ warm: points, mesh: points }),
+      _refloorTrail: () => false,
+    },
     motion: parts.motion,
     icons: parts.icons,
     queries: { _likelyLanded: () => false },

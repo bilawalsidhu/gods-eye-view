@@ -12,12 +12,7 @@ import {
   CREEP_BURST,
 } from './policy.js';
 
-export function createAnimation({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createAnimation({ state: layerState, services, parts }) {
   /** The dots' point items, gathered once a frame for one upsert. */
   const frameItems = [];
 
@@ -350,7 +345,6 @@ export function createAnimation({
   /** Remove all point primitives and reset dot/road arrays and counters. */
 
   function clearDots() {
-    services.credits?.hideOsmCredit?.(layerState._viewer, 'traffic');
     parts.retention.clear();
     if (layerState._dots.length) layerState._motion.rebuilds++;
     layerState._dotSet?.clear();
@@ -365,9 +359,7 @@ export function createAnimation({
   return {
     spawnDotsForRoad,
     animate,
-    maybeStopLight,
     clearDots,
     syncRenderDemand,
-    flushDots,
   };
 }

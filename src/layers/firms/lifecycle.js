@@ -1,12 +1,10 @@
-import { drawOf } from '../../render/rendererOf.js';
 import { FIRMS_OVERLAY_SOURCE_ID } from '../../data/firmsLabels.js';
-
-/**
- * The layer's shape sets start with this; each layer has its own
- * (`firms:1:cells`, …), so several can share a renderer.
- */
-export const FIRMS_CELL_SET_PREFIX = 'firms';
-let instances = 0;
+import {
+  clearSpotlightLayerCount,
+  isSpotlightActive,
+  layerMatchesSpotlightTarget,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 
 export function createLifecycle({
   layerState,
@@ -18,6 +16,8 @@ export function createLifecycle({
   const { registerPickOwner, unregisterPickOwner } = services.picking;
   const { clearSelectedEntityContextForLayer } = services.context;
   const { id, overlayHost } = config;
+  const spotlightLayerId = 'firms';
+  let spotlightTargeted = false;
 
   const methods = {
     /**
@@ -34,22 +34,19 @@ export function createLifecycle({
       layerState._heatImagery?.rehome();
     },
 
-    init(viewer) {
+    init(viewer, { panel = null } = {}) {
       if (layerState._destroyed) return;
       layerState._viewer = viewer;
-      layerState._cells = drawOf(viewer).shapes({
-        id: `${FIRMS_CELL_SET_PREFIX}:${++instances}:cells`,
-        clampTo: 'both',
-        show: false,
-      });
+      layerState._panel = panel ?? layerState._panel;
+      layerState._initialized = true;
     },
 
     async enable(viewer) {
       if (layerState._destroyed) return;
       layerState._enabled = true;
       layerState._viewer = viewer;
-      if (!layerState._cells) this.init(viewer);
-      if (layerState._cells) layerState._cells.show = true;
+      if (!layerState._initialized) this.init(viewer);
+      layerState._visibility.show = true;
       // The GPU culls the far side each frame, so retained rows are right
       // for wherever the camera went while the layer was off.
       if (layerState._icons) layerState._icons.show = !layerState._standIn;
@@ -63,11 +60,27 @@ export function createLifecycle({
       components.viewport.installLodWatcher();
       components.viewport.installMoveEndWatcher();
       components.selection.installClickHandler();
+      if (!layerState._spotlightUnsub) {
+        spotlightTargeted =
+          isSpotlightActive() && layerMatchesSpotlightTarget(spotlightLayerId);
+        layerState._spotlightUnsub = subscribeSpotlight(() => {
+          if (!layerState._enabled || layerState._destroyed) return;
+          const targetsNow =
+            isSpotlightActive() &&
+            layerMatchesSpotlightTarget(spotlightLayerId);
+          if (!targetsNow && !spotlightTargeted) return;
+          spotlightTargeted = targetsNow;
+          layerState._cellCacheByGrid.clear();
+          components.rendering.renderCurrentLod?.(true);
+        });
+      }
       registerPickOwner(id, (pickedId) =>
         layerState._pickIndexById.has(pickedId),
       );
       if (!layerState._fires.length && !layerState._loading)
         await components.ingestion.loadHeatmap();
+      else if (layerState._fires.length > 0)
+        components.rendering.renderCurrentLod?.(true);
     },
 
     /**
@@ -101,8 +114,14 @@ export function createLifecycle({
       layerState.request = null;
       layerState._loading = false;
       layerState._enabled = false;
+      if (layerState._spotlightUnsub) {
+        layerState._spotlightUnsub();
+        layerState._spotlightUnsub = null;
+      }
+      spotlightTargeted = false;
+      clearSpotlightLayerCount(spotlightLayerId);
       components.selection.clearFireSelection();
-      if (layerState._cells) layerState._cells.show = false;
+      layerState._visibility.show = false;
       if (layerState._icons) layerState._icons.show = false;
       layerState._heatImagery?.setShow(false);
       overlayHost.clearSource(FIRMS_OVERLAY_SOURCE_ID);
@@ -121,16 +140,23 @@ export function createLifecycle({
       if (layerState._destroyed) return;
       layerState._destroyed = true;
       layerState._enabled = false;
+      if (layerState._spotlightUnsub) {
+        layerState._spotlightUnsub();
+        layerState._spotlightUnsub = null;
+      }
+      spotlightTargeted = false;
+      clearSpotlightLayerCount(spotlightLayerId);
       components.viewport.removeLodWatcher();
       components.viewport.removeMoveEndWatcher();
       components.selection.removeClickHandler();
       unregisterPickOwner(id);
-      layerState._cells?.dispose();
-      layerState._cells = null;
+      layerState._initialized = false;
+      layerState._visibility.show = false;
       components.rendering.removeDetectionCollections(viewer);
       components.selection.clearContextRegistrations();
       clearSelectedEntityContextForLayer(id);
       layerState._allFires = [];
+      layerState._allFiresPayload = null;
       layerState._allFiresByFrp = [];
       layerState._fires = [];
       layerState._firesByFrp = [];
@@ -140,29 +166,15 @@ export function createLifecycle({
       layerState._heatImagery?.destroy();
       layerState._heatImagery = null;
       layerState._heatRaster = null;
-      layerState._handoffHeat = -1;
       layerState._imageryHost = null;
-      layerState._count = 0;
-      layerState._totalCount = 0;
-      layerState._rowControlsListener = null;
-      layerState._cellCount = 0;
-      layerState._lastUpdate = null;
-      layerState._at = null;
-      layerState._keyRequired = false;
-      layerState._stale = false;
-      layerState._error = null;
-      layerState._currentLodId = null;
+      layerState._panel = null;
       overlayHost.clearSource(FIRMS_OVERLAY_SOURCE_ID);
       overlayHost.setVisible(FIRMS_OVERLAY_SOURCE_ID, false);
-      layerState._currentLodIndex = -1;
-      layerState._lastViewRect = null;
       layerState._selectedFire = null;
       layerState._standIn = null;
       layerState._labelCandidates = [];
-      layerState._labelLodDistance = 0;
       layerState._pickIndexById.clear();
       layerState._fireByCardId.clear();
-      layerState._camSnapValid = false;
     },
   };
 

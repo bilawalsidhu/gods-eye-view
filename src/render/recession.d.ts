@@ -16,6 +16,8 @@ export interface RecedeFrame {
   limbM: number;
   /** 1 under the blend band, easing to 0 across it. */
   strength: number;
+  /** What icons shrink by with the eye's height (`heightShrink`). */
+  shrink: number;
 }
 
 export interface RecedeFactors {
@@ -37,6 +39,12 @@ export function recedeParams(
   spec: RecedeSpec | null | undefined,
   base?: RecedeParams,
 ): RecedeParams | null;
+
+/** What icons shrink by with the eye this high: 1 up to `shrinkFromM`. */
+export function heightShrink(
+  cameraHeightM: number,
+  params: RecedeParams,
+): number;
 
 /** The distance from an eye this high to the limb; NaN at or under the surface. */
 export function limbDistanceM(heightM: number, earthRadiusM?: number): number;

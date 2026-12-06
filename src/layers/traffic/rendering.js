@@ -17,12 +17,7 @@ import {
 import { distance } from '../../geo/vector.js';
 import { findCamera } from '../../render/rendererOf.js';
 
-export function createRendering({
-  state: layerState,
-  services,
-  parts,
-  source,
-}) {
+export function createRendering({ state: layerState, parts }) {
   /**
    * At high altitude only major roads render — shared by the render pass and
    * the late-flow heat-line rebuild so lines never mark roads without dots.
@@ -279,11 +274,6 @@ export function createRendering({
         })
       : null;
     parts.retention.reconcile(filteredRoads, altitude, replace);
-    if (layerState._dots.length && filteredRoads.some((r) => !r.directFlow))
-      services.credits?.showOsmCredit?.(layerState._viewer, 'traffic', {
-        openMapTiles: true,
-      });
-    else services.credits?.hideOsmCredit?.(layerState._viewer, 'traffic');
     parts.model.recolorDotsInPlace(label);
 
     const renderMetrics = state

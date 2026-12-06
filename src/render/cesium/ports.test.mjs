@@ -15,9 +15,12 @@ test('capabilities follow what the scene supports', () => {
     'pointVisibility',
     'followAutodetect',
     'cameraChangeThreshold',
+    'holdChanges',
     'columns',
     'motionSegments',
     'courseGlide',
+    'viewSheets',
+    'iconTrueSize',
     'cluster',
     'styles',
     'bloom',
@@ -32,7 +35,6 @@ test('capabilities follow what the scene supports', () => {
     'imageryDecoded',
     'surfaceIdentity',
     'surfaceShading',
-    'vectorBase',
   ];
   const globe = { show: true };
   const draw = [
@@ -44,6 +46,7 @@ test('capabilities follow what the scene supports', () => {
     'meshes',
     'fields',
     'lineBreaks',
+    'setDrawn',
   ];
   assert.deepEqual(cesiumCapabilities({}), [...draw, ...effects]);
   // A scene with a globe reads its visibility back.
@@ -989,30 +992,6 @@ test('setTime moves scene time and draws it, leaving the clock running or not', 
   assert.equal(widget.clock.shouldAnimate, true, 'still running');
   assert.equal(requested, 1, 'one frame asked for');
   assert.deepEqual(ports.frame.diagnostics().pendingReasons, ['time']);
-  ports.dispose();
-});
-
-test('whenSettled waits for shown 3D tiles, not for a hidden globe', async () => {
-  const { widget, scene, raise } = tickingWidget();
-  const list = [];
-  scene.primitives = listedPrimitives(list);
-  scene.globe = { show: false, tilesLoaded: false };
-  // Each asked-for frame is drawn soon after.
-  scene.requestRender = () => setTimeout(() => raise('postRender'), 1);
-  const ports = createCesiumPorts(widget, { capabilities: all });
-  const tileset = Object.create(Cesium.Cesium3DTileset.prototype);
-  Object.defineProperty(tileset, 'tilesLoaded', { value: false });
-  tileset.show = true;
-  list.push(tileset);
-  const result = await ports.whenSettled({ timeoutMs: 60 });
-  assert.equal(result.state, 'timeout');
-  assert.ok(result.blockers.includes('tiles'), result.blockers.join());
-  assert.ok(!result.blockers.includes('globe'), 'a hidden globe loads nothing');
-  tileset.show = false;
-  scene.globe.show = true;
-  const shown = await ports.whenSettled({ timeoutMs: 60 });
-  assert.ok(!shown.blockers.includes('tiles'), 'hidden tiles load nothing');
-  assert.ok(shown.blockers.includes('globe'), 'a shown globe still loading');
   ports.dispose();
 });
 

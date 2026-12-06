@@ -175,6 +175,32 @@ test('a multi-leg military trace becomes separate segments with no line across a
   );
 });
 
+test('the military trace read on selection replaces the reports seeded from the polls, up to its newest point', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  // Where the aircraft was drawn at each poll, 20 s apart over the last two
+  // minutes: not the source's points.
+  const liveFixes = Array.from({ length: 7 }, (_, i) => ({
+    timeMs: t0 + 8 * MINUTE + i * 20_000,
+    lat: 35.001,
+    lon: -106 + (8 * 60 + i * 20) * 0.002,
+  }));
+  // The trace: a point every 5 s for ten minutes, through the polls' span.
+  const trace = Array.from({ length: 121 }, (_, i) =>
+    point(t0 + i * 5_000, 35, -106 + i * 5 * 0.002),
+  );
+  const { flightState, tracking } = trackedHarness({
+    liveFixes,
+    trace,
+    nowMs: t0 + 10 * MINUTE,
+  });
+  tracking._startTrail('ae0001');
+  await settle();
+  assert.deepEqual(
+    flightState._trailFixes.map((fix) => fix.timeMs),
+    trace.map((fix) => fix.observedAtMs),
+  );
+});
+
 test('a military trace point with no altitude breaks the line and is never given a made-up height', async () => {
   const t0 = Date.UTC(2026, 10, 8, 0, 0);
   const trace = leg(t0, 35, -106, 7);

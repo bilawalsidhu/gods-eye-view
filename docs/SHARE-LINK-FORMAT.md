@@ -46,12 +46,13 @@ app starts as usual and says the link can't be opened.
 
 A thing view turns on its entity's layer and follows the entity by id, using
 the same restore as a long link's followed flight or satellite (and its
-expiry windows); a vessel is selected once the vessel feed has it. Opening is
+expiry windows); a vessel is selected once the vessel feed has it, and
+followed from the link's offset when the view says so (thing field 14). Opening is
 best effort: until the entity is found, and if it is not found in time, the
 camera is where the link was made, looking at the entity's last-known fix,
 and the app says that the entity isn't reporting and when the fix was taken.
 The share button makes a thing view while the camera follows an aircraft,
-military aircraft or satellite. While the camera follows nothing and a vessel
+military aircraft, satellite or vessel. While the camera follows nothing and a vessel
 is selected, it makes a vessel thing view: the fix is the vessel's position
 as drawn (as of the world time while the vessel layer follows the world
 clock, else as of its latest position report), and the offset is the one whose derived camera is
@@ -61,8 +62,11 @@ The opened camera is then within the offset's whole metres and degrees of
 where the link was made, looking at the vessel. When no offset can carry the
 camera, because it is not above the vessel's local horizontal (it would look
 up at the vessel, or through the earth) or its range is outside 1 m to
-10⁸ m, the link is a place view as before. A vessel is selected, not
-followed, so the camera stays where the user puts it. Following an entity
+10⁸ m, the link is a place view as before. A link made while the camera
+follows a vessel says so (thing field 14) and opens following it, from the
+link's offset; one made with the vessel only selected, and every link made
+before field 14, opens with the vessel selected and not followed, so the
+camera stays where the user puts it. Following an entity
 takes priority over a selected vessel, and a followed entity the format
 cannot name still makes a place view. Opening a vessel thing view with a
 world time waits for the vessel layer's snapshot at that time and selects the
@@ -73,16 +77,17 @@ vessel once it has it.
 Views built by `show_in_gods_eye_view` or `src/view/index.js` can add
 `sl=<source>,<lat>,<lon>` to the long form. Once the link has restored, the
 app opens the nearest photo there, or, for a source that bills every load,
-arms the panel so OPEN loads it (see `docs/TOOLS.md`). The app's own links do
-not carry it: the address bar's long form drops `sl` when the camera next
-moves, and the short form has no field for it. A reload or the app's Copy
+waits for you to press **OPEN** on the Street Level row in Data Layers
+(see `docs/TOOLS.md`). The app's own links do not carry it: the address
+bar's long form drops `sl` when the camera next moves, and the short form has no field for it. A reload or the app's Copy
 Link keeps the lit source, the layer and the map, but not the photo request.
 
 ## Payload
 
 The code is unpadded base64url (`A–Z a–z 0–9 - _`). The decoded bytes are:
 
-1. one **version byte**, currently `1`;
+1. one **version byte**: `1`, or `2` for a link that carries a Spotlight
+   (field 31);
 2. a sequence of **fields**, each a varint tag `field_number << 3 | wire_type`
    followed by its value;
 3. one **check byte**: the CRC-8 of everything before it.
@@ -149,6 +154,7 @@ probability of about 255 in 256 (many of them already fail as base64url).
 | 28  | `worldTime`                  | epoch | none (live) | zigzag seconds since 2026-01-01T00:00:00Z                             |
 | 29  | `library`                    | LEN   | none        | Data Library ledger tokens, two base-36 characters each, concatenated |
 | 30  | `scopeOpacityPct`            | uint  | 100         | 0–100, how strongly the scope mask shows                              |
+| 31  | `spotlight`                  | LEN   | none        | UTF-8 JSON tuple, see Spotlight; written only under version byte `2`  |
 
 Field 1 absent means `thing` when field 13 is present and `place` otherwise,
 so v1 never writes it; a later view kind writes its code.
@@ -174,6 +180,47 @@ in their panel, off. Tokens this build does not know are skipped.
 Field 30 is how strongly the scope mask shows, from the Visual panel's
 Opacity slider (the long form's `sco`). It is written only below 100, so a
 link made before it, which opens at full opacity, keeps its code.
+
+Field 31 is the active Spotlight, the filter that highlights, isolates or
+hides matching contacts. A view without one keeps version byte `1` and the
+same bytes as before. A view with one is written under version byte `2`, so
+a decoder that predates the field refuses the link rather than skipping the
+filter and opening an unfiltered view; a version `2` code without field 31 is
+refused too. Under version `1`, field 31 is an unknown field and skipped.
+
+The value is the UTF-8 JSON tuple `[layer tokens, mode, predicate, label?]`:
+the layers' numbers from the layer bitset tokens (at most 8, no repeats),
+the mode's index in `spotlight`, `isolate`, `exclude`, the predicate object,
+and an optional label of at most 120 characters. The value is at most 1024
+bytes and the whole code at most 2048 characters; a Spotlight that does not
+fit makes no link at all. The layers are `flights`, `military`,
+`ais-live-vessels`, `satellites`, `earthquakes`, `local-firms`,
+`fire-perimeters`, `air-quality`, `weather-cyclones`, `weather-lightning`,
+`transit` and `bikeshare`. The predicate keys keep the spelling of the
+Spotlight spec (`src/data/spotlight.js`), and a key that filters particular
+layers needs one of them in the list:
+
+| Key                                  | Layers                              | Value                                                                                                                        |
+| ------------------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `query`                              | any                                 | text, at most 120 characters                                                                                                 |
+| `operator`                           | flights, military                   | text, at most 80 characters                                                                                                  |
+| `callsignPrefix`, `callsignPrefixes` | flights, military                   | 2–8 letters or digits; the list holds 1–8 distinct ones                                                                      |
+| `aircraftClass`                      | flights, military                   | a class, category or synonym the predicate knows (`helicopters`, `heavy`, `bizjet`), stored lower case                       |
+| `militaryOnly`                       | flights, military                   | `true`                                                                                                                       |
+| `vesselCategory`                     | ais-live-vessels                    | `tankers`, `cargo`, `passenger`, `fishing`, `service`, `leisure`, `military`, `other` (aliases stored as these)              |
+| `flag`                               | flights, military, ais-live-vessels | text, at most 48 characters                                                                                                  |
+| `satelliteClass`                     | satellites                          | `stations`, `imaging`, `telecom`, `starlink`, `probes`, `debris`                                                             |
+| `minMagnitude`, `maxMagnitude`       | earthquakes                         | −10 to 15                                                                                                                    |
+| `minFrpMw`, `maxFrpMw`               | local-firms                         | 0 to 10⁷                                                                                                                     |
+| `…Exclusive` (four flags)            | beside its threshold                | boolean                                                                                                                      |
+| `region`                             | any                                 | `bbox`, `center` with `radiusKm` or `radiusM`, or `polygons`/`geometry` (at most 32 polygons, 96 vertices), optional `label` |
+| `filters`                            | any                                 | 1–8 `{field, op, value}` on a field one of the layers' query schemas declares                                                |
+
+The predicate needs at least one constraint, and a minimum may not exceed its
+maximum. Anything else rejects the whole link (`invalid-spotlight`): an
+unknown key or value, a layer outside the list, a constraint for none of the
+listed layers, or a malformed region. A filter is never dropped, because
+dropping it would open a different view from the one shared.
 
 Flag bits (field 9): 0 `bloom`, 1 `sharpen`, 2 `hudVisible`, 3
 `celestialRing` (each defaulting by style), 4 `scopeEnabled` (default on), 5
@@ -205,15 +252,15 @@ for it.) In v1:
 | allocation, fade, outside | ELASTIC, 7, 1 |
 | celestial ring            | off           |
 
-| Style        | Shader parameters (field 27 defaults)                           |
-| ------------ | --------------------------------------------------------------- |
-| normal       | none                                                            |
-| retro        | pixelation 1, distortion 0, instability 0.42                    |
-| surveillance | gain 0.18, bloom 0.22, scanlineStr 0.96, pixelation 1           |
-| thermal      | sensitivity 0.85, bloom 0.2, mode 0.33, pixelation 1, palette 0 |
-| anime        | saturation 1, edgeThick 0.5                                     |
-| noir         | contrastAmt 1.2, grainAmt 0.5, vignetteAmt 0.5                  |
-| snow         | retired: decodes as normal; its parameters are dropped          |
+| Style        | Shader parameters (field 27 defaults)                               |
+| ------------ | ------------------------------------------------------------------- |
+| normal       | none                                                                |
+| retro        | pixelation 3.5, distortion 0, instability 0.42                      |
+| surveillance | gain 0.24, bloom 0.16, scanlineStr 0.65, pixelation 1.5             |
+| thermal      | sensitivity 0.78, bloom 0.18, mode 0.33, pixelation 1.25, palette 0 |
+| anime        | saturation 1, edgeThick 0.5                                         |
+| noir         | contrastAmt 1.2, grainAmt 0.5, vignetteAmt 0.5                      |
+| snow         | retired: decodes as normal; its parameters are dropped              |
 
 These are frozen like every other default: the codec reads them from the
 app's tables today, and a test pins them, so if a table moves the old values
@@ -244,6 +291,14 @@ A layer's number is derived from its permanent layer-state token
 index in `0–9a–z`, a two-character token is 36 + first × 36 + second. The
 token ledger never reassigns a token, so layer numbers never change and new
 layers need no change here.
+
+Only durable layers (`LayerStateCoordinator.getDurableState()`, originating
+from explicit `'user' | 'voice' | 'tool'` choices or start layers) are written
+into a share link. Automatic toggles performed by Smart Layers carry the
+non-explicit origin `'smart'` (`SMART_LAYER_ORIGIN` in `src/data/layerState.js`)
+and are never persisted to `gev:layer-state:v2` or serialized into a share
+link; pinning an `AUTO` chip issues an explicit `'user'` request and promotes
+the layer into durable state like any manual toggle.
 
 Field 10 is a bitset: bit _n_ of byte ⌊n/8⌋ (least significant first) is set
 when layer _n_ is on. Present-but-empty means "every layer off"; an absent
@@ -288,6 +343,16 @@ reserved: a decoder ignores that entry, as for collapsed 0.
 | 10  | `param-slider-panel`   | `m`             | expanded            |
 | 11  | `space-missions-panel` | `n`             | collapsed           |
 
+Panels 3, 4, 5, 6 and 11 are retired. Their numbers, tokens and defaults
+stay fixed so old links decode. The app omits their state from new links and
+ignores it on restore. Their content is in Context now (Radio's station list
+and tuner, a camera's or photo's card, and Recent Imagery and Space Missions
+in Inspect).
+
+Panels 0 and 1 were the command dock's Visual Presets and Location trays,
+which no layout shows any more. Their numbers and tokens stay reserved: links
+that carry them still decode, and the app has no panel to apply them to.
+
 ### Style parameters (field 27)
 
 Pairs of varints `(token index, value × 100)` for the parameters of the
@@ -295,6 +360,12 @@ view's style that differ from its defaults, using the long form's `sp` tokens
 (`SHARE_VIEW_STYLE_PARAMS`). The decoded state always lists every parameter
 of the style: the stored ones over the style's defaults. A long link without
 `sp` converts to the style's defaults.
+
+The style defaults here are format v1's, frozen (`FORMAT_V1_STYLE_PARAMS` in
+`src/share/viewCodec.js`): the values the styles applied when the format
+shipped. The app's canonical style parameters have moved since, so a view at
+today's canonical values carries its difference from v1's, and a link that
+omits a parameter keeps the meaning it was written with.
 
 ## View kinds
 
@@ -318,6 +389,7 @@ sub-message:
 | 11  | fix age     | sint seconds the fix predates the created-at time        | 0       |
 | 12  | observed-at | epoch, when the fix was taken; only without a created-at | none    |
 | 13  | vessel id   | UUID, 16 bytes (LEN)                                     |         |
+| 14  | followed    | uint 1: the camera follows the vessel                    | absent  |
 
 The entity kind is the field that carries the id (its code in
 `SHARE_VIEW_ENTITY_KINDS`, or field 13 for a vessel), so it costs nothing;
@@ -334,6 +406,15 @@ lowercase dashed UUID. Field 13 of any other length is malformed. A decoder
 that predates field 13 skips it, finds no entity and opens the view as a
 place at its derived camera (`unknown-entity-kind`), as for a new entity kind,
 so the field needed no new version.
+
+Field 14 says a vessel view follows its vessel: the link was made while the
+camera followed it, and it opens following it. Absent, the vessel is only
+selected, as it was in every link made before the field existed, so those
+keep their meaning. Only a vessel view writes it; every other entity kind a
+thing view names is always followed, and a decoder ignores the field there.
+A value other than 1 reads as absent. It is written last, after field 13,
+and costs two bytes. A decoder that predates it skips it (reported in
+`unknownFields`) and opens the link selecting the vessel, as before.
 
 Fields 5–7 are the follow offset: the camera looks along (heading, pitch) at
 the entity from `range` metres away, heading clockwise from north, in the
@@ -411,8 +492,8 @@ the app that can open it.
    boolean takes the next flag bit instead, which costs nothing when it is at
    its default.
 6. **New view kinds and entity kinds** get the next code. A new entity kind's
-   id takes the next free thing field (14 onwards; 13 is a vessel id that is
-   a UUID), so older apps skip it and fall back to the camera. A thing that needs more than an id (for example a
+   id takes the next free thing field (15 onwards; 13 is a vessel id that is
+   a UUID and 14 a vessel's follow), so older apps skip it and fall back to the camera. A thing that needs more than an id (for example a
    CCTV camera, a radio station or a transit vehicle) adds further thing
    fields the same way.
 7. **A new layer option** needs an entry in `SHARE_VIEW_LAYER_OPTION_ABSENT`

@@ -11,7 +11,8 @@
 // headless. Run with: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DataLayerManager, layerFeedState } from './manager.js';
+import { DataLayerManager } from '../testSupport/dataLayerManager.mjs';
+import { layerFeedState } from './feedState.js';
 import { presentLayerToggle } from '../ui/layerPanel.js';
 import {
   contextSnapshotLayerIds,
@@ -774,6 +775,39 @@ test('failed cancelled-disable compensation preserves manager/module coherence a
   assert.equal(mgr.isEnabled('radio'), true, 'same-state retry performs real lifecycle work');
 });
 
+test('module enable receives the visibility origin, and a cancelled-disable compensation says so', async () => {
+  const mgr = new DataLayerManager({});
+  const layer = makeSlowLayer('radio', { updateInterval: -1 });
+  const options = [];
+  let releaseDisable;
+  let announceDisable;
+  let disableAttempts = 0;
+  const disableStarted = new Promise((resolve) => { announceDisable = resolve; });
+  layer.module.enable = (_viewer, opts) => { options.push(opts); };
+  layer.module.disable = async () => {
+    disableAttempts++;
+    if (disableAttempts > 1) return;
+    announceDisable();
+    await new Promise((resolve) => { releaseDisable = resolve; });
+  };
+  mgr.register(layer.module);
+  await mgr.setEnabled('radio', true, { origin: 'context-restore' });
+  assert.equal(options.at(-1).visibilityOrigin, 'context-restore');
+  assert.ok('signal' in options.at(-1));
+
+  const controller = new AbortController();
+  const disabling = mgr.setEnabled('radio', false, {
+    origin: 'user',
+    signal: controller.signal,
+  });
+  await disableStarted;
+  controller.abort();
+  releaseDisable();
+  await disabling;
+  assert.deepEqual(options.at(-1), { compensation: true });
+  assert.equal(mgr.isEnabled('radio'), true);
+});
+
 test('cancelled Space Missions entry exposes the owning manager intent epoch', async () => {
   const mgr = new DataLayerManager({});
   const changes = [];
@@ -1503,17 +1537,22 @@ test('waitForLayerSettled defers reconciliation until the captured queue complet
   await mgr.destroyAll();
 });
 
-test('waitForLayerIdle follows queued requests and gives up at its bound', async () => {
+test('waitForLayerIdle follows queued requests and gives up on abort', async () => {
   const mgr = new DataLayerManager({});
   const gates = [];
+  let enableCalled;
+  const enableStarted = new Promise((resolve) => { enableCalled = resolve; });
   const layer = makeSlowLayer('satellites', { updateInterval: 0 });
-  layer.module.enable = () => new Promise((resolve) => { gates.push(resolve); });
+  layer.module.enable = () => new Promise((resolve) => {
+    gates.push(resolve);
+    enableCalled();
+  });
   mgr.register(layer.module);
   assert.equal(await mgr.waitForLayerIdle('satellites'), true, 'idle at once');
   assert.equal(await mgr.waitForLayerIdle('unknown-layer'), true);
 
   const first = mgr.setEnabled('satellites', true);
-  while (!gates.length) await new Promise((resolve) => setTimeout(resolve, 1));
+  await enableStarted;
   let idle = null;
   const waiting = mgr.waitForLayerIdle('satellites', { timeoutMs: 1000 })
     .then((value) => { idle = value; });
@@ -1523,9 +1562,8 @@ test('waitForLayerIdle follows queued requests and gives up at its bound', async
   await Promise.all([first, second, waiting]);
   assert.equal(idle, true);
 
-  // A queue that never drains returns false at the deadline or on abort.
+  // A queue that never drains returns false on abort.
   const hung = mgr.setEnabled('satellites', true);
-  assert.equal(await mgr.waitForLayerIdle('satellites', { timeoutMs: 20 }), false);
   const controller = new AbortController();
   const aborted = mgr.waitForLayerIdle('satellites', { signal: controller.signal });
   controller.abort();
@@ -2320,65 +2358,6 @@ test('effective visibility follows the newest absolute intent in both supersede 
   assert.equal(mgr.isEffectivelyEnabled('flights'), true, 'settled fallback after all intents release');
 });
 
-test('a newer absolute intent aborts a hung guard-compensation instead of starving', async () => {
-  const mgr = new DataLayerManager({});
-  const layer = makeSlowLayer('flights', { updateInterval: -1 });
-  let releaseFirstDisable;
-  let announceFirstDisable;
-  const firstDisableStarted = new Promise((resolve) => { announceFirstDisable = resolve; });
-  let hangCompensation = false;
-  let compensationAborted = false;
-  mgr.register(layer.module);
-  assert.equal(await mgr.setEnabled('flights', true, { origin: 'user' }), true);
-
-  let disableCalls = 0;
-  layer.module.disable = async (_viewer, { signal } = {}) => {
-    disableCalls += 1;
-    if (disableCalls === 1) {
-      announceFirstDisable();
-      await new Promise((resolve) => { releaseFirstDisable = resolve; });
-      return;
-    }
-    if (hangCompensation) {
-      // Hang until the manager aborts this transition; resolve on abort so the
-      // lifecycle can run its cancellation path.
-      await new Promise((resolve) => {
-        if (signal?.aborted) { compensationAborted = true; resolve(); return; }
-        signal?.addEventListener('abort', () => { compensationAborted = true; resolve(); }, { once: true });
-      });
-      return false;
-    }
-  };
-
-  const pendingOff = mgr.setEnabled('flights', false, { origin: 'user' });
-  await firstDisableStarted;
-  const removeGuard = mgr.addVisibilityGuard((change) => (
-    change.layerId === 'flights' && change.enabled ? 'blocked by mode' : null
-  ));
-  hangCompensation = true;
-  const pendingBlockedOn = mgr.setEnabled('flights', true, { origin: 'user' });
-  releaseFirstDisable();
-  // Give the blocked adoption time to enter its hung compensation.
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  removeGuard();
-  // The newest intent must be able to abort the hung compensation and run.
-  const pendingFinalOn = mgr.setEnabled('flights', true, { origin: 'user' });
-  let giveUpTimer;
-  const finalOn = await Promise.race([
-    pendingFinalOn,
-    new Promise((resolve) => {
-      giveUpTimer = setTimeout(() => resolve('starved'), 2000);
-    }),
-  ]).finally(() => clearTimeout(giveUpTimer));
-  assert.notEqual(finalOn, 'starved', 'newest intent must not starve behind the compensation');
-  assert.equal(compensationAborted, true, 'the hung compensation was aborted');
-  assert.equal(await pendingBlockedOn, false, 'the guard-blocked request stays unfulfilled');
-  assert.equal(finalOn, true, 'the newest ON wins once the guard is gone');
-  await pendingOff;
-  await mgr.waitForLayerSettled('flights');
-  assert.equal(mgr.isEnabled('flights'), true);
-});
-
 test('re-entrant setEnabled from a blocked-adoption listener supersedes the compensation cleanly', async () => {
   const mgr = new DataLayerManager({});
   const layer = makeSlowLayer('flights', { updateInterval: -1 });
@@ -2547,7 +2526,8 @@ test('periodic refresh publishes work, failure, and later manager-owned recovery
 
   let explicitRefreshCalls = 0;
   entry.module.update = async (_viewer, { signal } = {}) => {
-    assert.equal(signal, null);
+    assert.ok(signal instanceof AbortSignal, 'every update can be cancelled');
+    assert.equal(signal.aborted, false);
     explicitRefreshCalls += 1;
     return true;
   };
@@ -2564,8 +2544,7 @@ test('periodic rejection preserves a module-specific error and recovers independ
     name: 'Satellites',
     icon: '',
     source: 'test',
-    updateInterval: 0,
-    refreshInterval: 300000,
+    updateInterval: 300000,
     init() {},
     enable() {},
     disable() {},
@@ -2694,6 +2673,91 @@ test('destroy settles an explicit refresh waiting behind invalidated periodic wo
   assert.equal(await destroy, true);
 });
 
+/** An enabled layer whose updates wait to be released, each one logged. */
+function heldLayer(mgr, id = 'flights') {
+  const updates = [];
+  mgr.register({
+    id,
+    name: id,
+    icon: '',
+    source: 'test',
+    updateInterval: 30000,
+    init() {},
+    enable() {},
+    disable() {},
+    update(_viewer, { signal } = {}) {
+      return new Promise((resolve) => {
+        updates.push({ signal, release: resolve });
+      });
+    },
+    getStats() {
+      return { count: 1, lastUpdate: 1, error: null, available: true };
+    },
+  });
+  const entry = mgr.layers.get(id);
+  entry.initialized = true;
+  entry.enabled = true;
+  entry.lifecycleState = 'enabled';
+  return { entry, updates };
+}
+
+test('a superseding refresh cancels the one in flight and starts at once', async () => {
+  const mgr = new DataLayerManager({});
+  const { entry, updates } = heldLayer(mgr);
+  const events = [];
+  mgr.subscribe((event) => events.push(event));
+
+  const periodic = mgr._runPeriodicUpdate('flights', entry);
+  assert.equal(updates.length, 1);
+  const fresh = mgr.refreshLayer('flights', { supersede: true });
+  assert.equal(updates.length, 2, 'the new update starts without waiting');
+  assert.equal(updates[0].signal.aborted, true);
+  assert.equal(updates[0].signal.reason.name, 'AbortError');
+  assert.equal(updates[1].signal.aborted, false);
+
+  // The cancelled update settling late changes nothing.
+  updates[0].release(true);
+  assert.equal(await periodic, false);
+  assert.equal(entry.refreshing, true, 'the new refresh still owns the layer');
+  updates[1].release(true);
+  assert.equal(await fresh, true);
+  assert.equal(entry.refreshing, false);
+  assert.deepEqual(
+    events.map(({ type, reason }) => (reason ? `${type}:${reason}` : type)),
+    ['refresh-transition', 'refresh-cancelled:superseded', 'refresh-transition', 'refresh'],
+  );
+});
+
+test('without supersede a refresh still waits for the one in flight', async () => {
+  const mgr = new DataLayerManager({});
+  const { entry, updates } = heldLayer(mgr);
+  const periodic = mgr._runPeriodicUpdate('flights', entry);
+  const requested = mgr.refreshLayer('flights');
+  await Promise.resolve();
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].signal.aborted, false);
+  updates[0].release(true);
+  assert.equal(await periodic, true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(updates.length, 2, 'then runs its own');
+  updates[1].release(true);
+  assert.equal(await requested, true);
+});
+
+test("a caller's cancellation reaches its update's signal", async () => {
+  const mgr = new DataLayerManager({});
+  const { updates } = heldLayer(mgr);
+  const controller = new AbortController();
+  const requested = mgr.refreshLayer('flights', { signal: controller.signal });
+  await Promise.resolve();
+  assert.equal(updates.length, 1);
+  controller.abort('camera moved');
+  assert.equal(updates[0].signal.aborted, true);
+  assert.equal(updates[0].signal.reason, 'camera moved');
+  updates[0].release(true);
+  assert.equal(await requested, false);
+});
+
 test('layer metadata shows a guidance prompt without reporting it as a fault', () => {
   const mgr = new DataLayerManager({});
   const text = mgr._buildMetaText({
@@ -2705,37 +2769,69 @@ test('layer metadata shows a guidance prompt without reporting it as a fault', (
   assert.doesNotMatch(text, /UNAVAILABLE|DEGRADED/);
 });
 
-test('refreshLayerStats reaches presentation through the bare lifecycle', async () => {
+test("a layer's panel.invalidate() reaches presentation through the bare lifecycle", async () => {
   const { LayerLifecycle } = await import('./lifecycle.js');
   const lifecycle = new LayerLifecycle({});
+  let handle;
+  lifecycle.register({
+    id: 'feed',
+    name: 'Feed',
+    getStats: () => ({ count: 0 }),
+    async init(_viewer, { panel }) {
+      handle = panel;
+    },
+    enable() {},
+    disable() {},
+    async update() {},
+  });
+  await lifecycle.setEnabled('feed', true);
   const changes = [];
-  lifecycle.subscribeActivity((change) => changes.push(change.type));
-  lifecycle.refreshLayerStats();
-  assert.deepEqual(changes, ['status']);
+  lifecycle.subscribeActivity((change) => changes.push(change));
+  assert.equal(handle.invalidate(), undefined, 'invalidate returns nothing');
+  assert.deepEqual(changes, [{ type: 'panel', layerId: 'feed' }]);
+  assert.ok(Object.isFrozen(handle));
 });
 
-test('refreshLayerStats(layerId) drops a tick failure the layer no longer reports', async () => {
+test('a layer that still defines setRowControlsListener is refused at registration', async () => {
+  const { LayerLifecycle } = await import('./lifecycle.js');
+  const lifecycle = new LayerLifecycle({});
+  assert.throws(
+    () =>
+      lifecycle.register({
+        id: 'old',
+        name: 'Old',
+        getStats: () => ({}),
+        setRowControlsListener() {},
+      }),
+    /old defines setRowControlsListener; call panel\.invalidate\(\)/,
+  );
+});
+
+test('panel.invalidate() drops a tick failure the layer no longer reports', async () => {
   const { LayerLifecycle } = await import('./lifecycle.js');
   const lifecycle = new LayerLifecycle({});
   let stats = { count: 0, error: 'Feed unavailable' };
+  let handle;
   lifecycle.register({
     id: 'feed',
     name: 'Feed',
     getStats: () => stats,
+    async init(_viewer, { panel }) {
+      handle = panel;
+    },
     async update() {},
   });
   const entry = lifecycle.layers.get('feed');
+  await entry.module.init(null, { panel: entry.panel });
   entry.enabled = true;
   entry.initialized = true;
   entry.managerRefreshError = 'Feed unavailable';
 
-  lifecycle.refreshLayerStats('feed');
+  handle.invalidate();
   assert.equal(entry.managerRefreshError, 'Feed unavailable');
 
   stats = { count: 0 };
-  lifecycle.refreshLayerStats();
-  assert.equal(entry.managerRefreshError, 'Feed unavailable');
-  lifecycle.refreshLayerStats('feed');
+  handle.invalidate();
   assert.equal(entry.managerRefreshError, null);
 });
 

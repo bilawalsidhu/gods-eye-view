@@ -1,10 +1,18 @@
 /** Card model for one selected fire-perimeter incident. Pure — no Cesium types. */
 import { formatNumber, t, tn } from '../../i18n/index.js';
+import { formatAge } from '../../data/ageFormat.js';
 
 export const PERIMETER_OVERLAY_SOURCE_ID = 'fire-perimeters';
+/** The overlay source of the fires' name labels at middle zoom. */
+export const PERIMETER_LABEL_SOURCE_ID = 'fire-perimeter-labels';
+/** A fire's name label's entry id: this, then the fire's id. */
+export const PERIMETER_LABEL_ID_PREFIX = 'fire-perimeter-label:';
+
+/** A longer fire name ends in an ellipsis on its map label. */
+const LABEL_NAME_MAX = 60;
 
 /** CSS accent for a perimeter card by containment progress. */
-export function containmentAccent(containedPct) {
+function containmentAccent(containedPct) {
   if (!Number.isFinite(containedPct) || containedPct <= 0) return '#ff3b30';
   if (containedPct < 50) return '#ff7a00';
   if (containedPct < 100) return '#ffb300';
@@ -78,23 +86,57 @@ function complexityLabel(complexity) {
 }
 
 /** WFIGS complex names arrive ALL-CAPS; render them in title case. */
-function titleCase(name) {
-  return String(name)
-    .toLowerCase()
-    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+export function titleCase(name) {
+  return (
+    String(name)
+      .toLowerCase()
+      // A letter not after a letter, mark or digit starts a word (Piñon,
+      // O'Brien, Smith-Jones); \b is ASCII only.
+      .replace(/(?<![\p{L}\p{M}\p{N}])\p{L}/gu, (letter) =>
+        letter.toUpperCase(),
+      )
+  );
 }
 
-/** Compact age, "5m" / "3h" / "2d", in the UI language ("3 h", "3 ч"). */
-function formatAge(deltaMs) {
-  if (!Number.isFinite(deltaMs) || deltaMs < 0) return null;
-  const hours = Math.floor(deltaMs / 3600000);
-  if (hours < 1)
-    return t('{count}m', {
-      context: 'age',
-      count: Math.max(1, Math.floor(deltaMs / 60000)),
-    });
-  if (hours < 24) return t('{count}h', { context: 'age', count: hours });
-  return t('{count}d', { context: 'age', count: Math.floor(hours / 24) });
+/** A fire's size in the UI language: "512 ac". */
+function acresText(value) {
+  const acres = value < 1 ? Math.round(value * 100) / 100 : Math.round(value);
+  return tn(acres, '{acres} ac', '{acres} ac', { acres: formatNumber(acres) });
+}
+
+/**
+ * A fire's name label, "name · acres", standing `gapPx` above its anchor
+ * (clear of its marker) and shown between the eye distances `range`
+ * (metres); a click on it selects the fire. Bigger fires win collisions.
+ * @param {Object} row - Snapshot fire.
+ * @param {{gapPx: number, range: number[]}} options
+ * @returns {Object} World-overlay entry without `position`.
+ */
+export function buildFireLabel(row, { gapPx, range }) {
+  const full = row.name || t('Unnamed incident');
+  const chars = [...full];
+  const name =
+    chars.length > LABEL_NAME_MAX
+      ? chars.slice(0, LABEL_NAME_MAX - 1).join('') + '…'
+      : full;
+  return {
+    id: `${PERIMETER_LABEL_ID_PREFIX}${row.id}`,
+    variant: 'label',
+    title: Number.isFinite(row.acres)
+      ? `${name} · ${acresText(row.acres)}`
+      : name,
+    details: [],
+    accent: containmentAccent(row.containedPct),
+    priority: Number.isFinite(row.acres) ? row.acres : 0,
+    interactive: true,
+    accessibilityLabel: t('Select fire {name}', { name }),
+    minDistance: range[0],
+    maxDistance: range[1],
+    gapPx,
+    verticalOnly: true,
+    placement: 'above',
+    stateless: true,
+  };
 }
 
 /**
@@ -110,13 +152,7 @@ export function buildIncidentCard(row, nowMs, { link = null } = {}) {
   // The row keeps WFIGS values as sent (AI tools read them); the card translates
   // the known cause, behavior and complexity values and the wording around them.
   const facts = [];
-  if (Number.isFinite(row.acres)) {
-    const acres =
-      row.acres < 1 ? Math.round(row.acres * 100) / 100 : Math.round(row.acres);
-    facts.push(
-      tn(acres, '{acres} ac', '{acres} ac', { acres: formatNumber(acres) }),
-    );
-  }
+  if (Number.isFinite(row.acres)) facts.push(acresText(row.acres));
   facts.push(
     Number.isFinite(row.containedPct)
       ? t('{percent}% contained', { percent: Math.round(row.containedPct) })

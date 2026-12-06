@@ -1,11 +1,14 @@
-import { followedOf } from '../data/followed.js';
+import { findMatch } from './entityLookup.js';
+import { worldClock } from '../time/worldClock.js';
 import { readEntityRecord } from '../data/entityRecords.js';
 import { nextTick, watch } from 'vue';
-import { resolveImageryHost } from '../layers/weather/imageryHost.js';
+import { getConfiguredLayerCounts } from '../services/application.js';
+import { resolveImageryHost } from '../maps/imageryHost.js';
 import { ShellFacade } from './shellFacade.js';
 import { AircraftDisplay } from './aircraftDisplay.js';
 import { LayerBindings } from './layerBindings.js';
 import { PanelChrome } from './panelChrome.js';
+import { isContextSelectionBlocked } from './mobileSheets.js';
 import {
   initMobileShell,
   MOBILE_SHELL_MEDIA_QUERY,
@@ -21,8 +24,14 @@ import { RecordingControls } from './recordingControls.js';
 import { readShellElements } from './shellElements.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import { ContextControls } from './context.js';
+import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
+import { useContextStore } from './stores/context.js';
 import { CctvControls } from './cctv.js';
 import { StreetLevelControls } from './streetLevelControls.js';
+import {
+  announceStreetLevelPhoto,
+  STREET_LEVEL_PHOTO_REQUEST_EVENT,
+} from './streetLevelEvents.js';
 import { createWildlifeSightingCard } from './wildlifeSightingCard.js';
 import { RadioControls } from './radio.js';
 import { LiveControls } from './liveControls.js';
@@ -31,7 +40,11 @@ import { LocationNavigation } from './locationNavigation.js';
 import { bindCameraOrientationControls } from './cameraOrientationControls.js';
 import { createMapSourceControls } from './mapSource.js';
 import { STYLES } from './effects.js';
-import { isHudLayout, isLegacySonarHudLayout } from '../hudLayouts.js';
+import {
+  isHudLayout,
+  isHudStyle,
+  isLegacySonarHudLayout,
+} from '../hudLayouts.js';
 import {
   getCyberSonarControlState,
   setCyberSonarControls,
@@ -50,68 +63,53 @@ import {
   readShareFollowSubject,
 } from './shareFollow.js';
 
-import { runCctvLayerEnableTransition } from '../cctvFocusPolicy.js';
-
-import {
-  getLocale,
-  onLocaleChange,
-  persistLocale,
-  setLocale,
-  t,
-} from '../i18n/index.js';
-import { applyLocaleChoice } from './localePicker.js';
+import { getLocale, onLocaleChange, t } from '../i18n/index.js';
+import { switchLocale } from '../i18n/page.js';
 import { PanelNavigation } from './panelNavigation.js';
 import { applicationPinia, createUiRuntime } from './vueRuntime.js';
-import { useContextStore } from './stores/context.js';
 import { useLiveStore } from './stores/live.js';
 import { useStationStore } from './stores/station.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { SpaceMissionsControls } from './spaceMissionsControls.js';
+import {
+  CONTEXT_MISSIONS_EVENT,
+  CONTEXT_SHOW_VIEW_EVENT,
+} from './contextEvents.js';
 import { useMissionReplayStore } from './stores/missionReplay.js';
 import { useStreetLevelPhotoStore } from './stores/streetLevelPhoto.js';
+import { useDockedStore } from './stores/docked.js';
 import { useCelestialRingStore } from './stores/celestialRing.js';
 import { icrfToFixedAxes } from '../sky/icrf.js';
 import { useWorldOverlayActionsStore } from './stores/worldOverlayActions.js';
 import { useAwarenessDirectionStore } from './stores/awarenessDirection.js';
 import { useHudStore } from './stores/hud.js';
 import { useDisplayStore } from './stores/display.js';
+import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useLocaleStore } from './stores/locale.js';
 import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
+import { useEntityCardStore } from './stores/entityCard.js';
+import { focusInCard } from './cardFocus.js';
+import { cardImageryLook, setCardImagery } from './mapTiles.js';
+import { useLayerCountsStore } from './stores/layerCounts.js';
 import { installEntityContext } from './entityContextBridge.js';
+import { createLayerCounts } from './layerCounts.js';
+import { installPlacePick } from './placePick.js';
 import { installRailEdgeScroll } from './railEdgeScroll.js';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useGlobeActionsStore } from './stores/globeActions.js';
 import { useRecordingStore } from './stores/recording.js';
 import { onPlacePacksLoadingChange } from '../data/placeBelow.js';
 import {
-  hideOsmCredit,
   registerDynamicCredit,
-  showOsmCredit,
+  OURAIRPORTS_CREDIT,
   WIKIDATA_PLACES_CREDIT,
 } from '../data/dataCredits.js';
 import { withPlacePacks } from './placePacksLoading.js';
 import { preloadOwnerFlags } from './ownerFlag.js';
+import { flushAllPanelContent } from './rail/panelContent.js';
 
-/**
- * Central UI orchestrator for the God's Eye View application.
- *
- * Responsibilities:
- * - Visual controls and presets backed by the VisualEffects controller.
- * - Bloom and sharpen post-processing toggle/intensity control.
- * - Collapsible rail panels with their collapsed state kept in localStorage.
- * - CCTV panel: camera selection, coverage toggle, projection, calibration
- *   sliders, auto-hop, and summary typewriter effect.
- * - Location bar with city/POI preset pills, QWERTY key navigation,
- *   geocoding search, and inter-city world-jump transitions.
- * - Orbit controller integration for POI fly-around.
- * - Recording mode with safe-frame overlay and HUD mode switching.
- * - Share link encoding/decoding (delegates to ShareLinkManager).
- * - Detection overlay mode cycling and density tuning.
- * - Toast notification system.
- * - Intel HUD lifecycle and variant switching.
- */
-
+/** Builds the page's UI controllers and connects them to the scene, layers and share link. */
 export class StyleManager extends ShellFacade {
   /**
    * @param {object} viewer - The scene object the renderer draws.
@@ -123,12 +121,16 @@ export class StyleManager extends ShellFacade {
    *   back to (degrees): the view the app started from.
    * @param {string[]} [options.startLayers] - the layers a bare address (one
    *   that carries no link) starts with; none by default.
+   * @param {?Function} [options.entityLookup] - the host's lookup of things
+   *   anywhere for the search box (createApplicationControls in
+   *   src/app/controls.js).
    */
   constructor(
     viewer,
     {
       mapStackController = null,
       placeSearch,
+      entityLookup = null,
       services,
       requestServices,
       initialShareCode = null,
@@ -138,6 +140,11 @@ export class StyleManager extends ShellFacade {
     } = {},
   ) {
     super();
+    // Checked first, so a refused config throws before the shell starts anything.
+    const cardImagery = mapStackController?.getCardImagery?.();
+    cardImageryLook(cardImagery);
+    const creditAirports = () =>
+      registerDynamicCredit(this.viewer, OURAIRPORTS_CREDIT);
     this._localePickerEnabled = localePicker;
     const {
       IntelHUD,
@@ -177,9 +184,8 @@ export class StyleManager extends ShellFacade {
       },
       operations: {
         _closeLocationSearch: () => this._locationNavigation?.closeSearch(),
-        _syncCctvPanelViewport: (...args) =>
-          this._syncCctvPanelViewport(...args),
         _showToast: (...args) => this._showToast(...args),
+        _revealPanel: (panelId) => this.revealPanel(panelId),
       },
       readHud: () => this.hud,
       readCockpit: () => this.cockpitView,
@@ -200,11 +206,33 @@ export class StyleManager extends ShellFacade {
       // The Omnibar shows names from the bundled Wikidata packs.
       creditPlaces: () =>
         registerDynamicCredit(this.viewer, WIKIDATA_PLACES_CREDIT),
-      // Photon's suggestions are OpenStreetMap data: credited while shown.
-      creditSuggestions: (shown) =>
-        shown
-          ? showOsmCredit(this.viewer, 'omnibar')
-          : hideOsmCredit(this.viewer, 'omnibar'),
+      // Things anywhere, from the host's lookup when it gives one.
+      lookupEntities:
+        typeof entityLookup === 'function'
+          ? (request) => entityLookup(request)
+          : null,
+      // A looked-up thing found in its layer, its layer switched on if need
+      // be (src/ui/entityLookup.js); the search box picks it.
+      findLookedUp: (match, { signal } = {}) =>
+        findMatch({
+          match,
+          dataManager: this._dataManager,
+          setLayer: (id, enabled) =>
+            this._dataManager?.setEnabled(id, enabled, { origin: 'user' }),
+          centre: (lat, lon, { onCancel } = {}) =>
+            this.runImmediateNavigation('target', () =>
+              this.services.flyToLandmark?.(this.viewer, lat, lon, {
+                range: 6000,
+                pitch: -45,
+                heading: 0,
+                buildingHeight: 0,
+                duration: 2.0,
+                onCancel,
+              }),
+            ),
+          seek: (ms) => worldClock.seek(ms),
+          signal,
+        }),
     });
     // Scrolling at a screen edge steps through that side's rail panels.
     this._removeRailEdgeScroll = installRailEdgeScroll();
@@ -220,12 +248,33 @@ export class StyleManager extends ShellFacade {
     );
     this.viewer = viewer;
     // A click on anything a layer can identify opens its card in Context.
+    const pinia = applicationPinia();
+    const cards = useEntityCardStore(pinia);
+    const layerCounts = useLayerCountsStore(pinia);
     this._removeEntityContext = installEntityContext({
       viewer,
+      navigateToSelection: (fly) => this.runImmediateNavigation('target', fly),
       getDataManager: () => this._dataManager,
-      pinia: applicationPinia(),
+      pinia,
       pickWorld: services.pickWorldFromScreen,
+      manualCameraInputCount: services.manualCameraInputCount,
+      navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
+      spotWeather: services.fetchSpotWeather,
+      inspector: {
+        counts: createLayerCounts({
+          getCounts: getConfiguredLayerCounts,
+          readState: () => layerCounts.state,
+          writeState: layerCounts.publish,
+          readShown: () => cards.inspector.shown,
+        }),
+      },
+      revealContext: () => this._revealContextInspector(),
+      contextSelectionCover: () => this.contextSelectionCover(),
+      exitContextSelectionView: (cover) => this.exitContextSelectionView(cover),
+      supersedeDeferredNavigation: () => this.supersedeDeferredNavigation(),
+      creditAirports,
+      setTrackedReadoutActivation: services.setTrackedReadoutActivation,
     });
     this.mapStackController = mapStackController;
     this.placeSearch = placeSearch;
@@ -240,12 +289,10 @@ export class StyleManager extends ShellFacade {
         militaryAwarenessLayer,
         rocketLaunchesLayer: services.rocketLaunchesLayer,
       },
-      settleSearch: (options) =>
-        this._locationNavigation?.settleSearch(options),
+      settleSearch: () => this._locationNavigation?.settleSearch(),
       interruptCameraMotion: services.interruptCameraMotion,
       interruptGlobeRotation: services.interruptGlobeRotation,
       isCockpitActive: () => !!this.cockpitView?.active,
-      clearLocation: () => this.clearSearchedLocation(),
       cancelShareSelection: () => this._shareRestoration.cancelSelection(),
       getDataManager: () => this._dataManager,
       stopOrbit: () => this._stopOrbit(),
@@ -331,6 +378,8 @@ export class StyleManager extends ShellFacade {
         cachedGroundFloor: services.cachedGroundFloor,
         warmGroundFloor: services.warmGroundFloor,
         cctvLayer: services.cctvLayer,
+        registerDetectionLayers: services.registerDetectionLayers,
+        markDetectionSourcesChanged: services.markDetectionSourcesChanged,
       },
       readControls: () => ({
         hud: this.hud,
@@ -341,6 +390,7 @@ export class StyleManager extends ShellFacade {
         _streetLevelControls: this._streetLevelControls,
       }),
       operations: {
+        _syncContextDataManager: cards.syncDataManager,
         _updateTrafficSyncChip: (...args) =>
           this._updateTrafficSyncChip(...args),
         _updateGlobalLoadingFeedback: (...args) =>
@@ -361,10 +411,6 @@ export class StyleManager extends ShellFacade {
 
     this._windowResizeHandler = null;
     this._disposed = false;
-
-    this._mapStackChangeHandler = null;
-
-    this._cockpitDisplayModeHandler = null;
 
     this._locationNavigation = new LocationNavigation({
       viewer,
@@ -393,9 +439,6 @@ export class StyleManager extends ShellFacade {
         militaryAwarenessLayer: services.militaryAwarenessLayer,
         rocketLaunchesLayer: services.rocketLaunchesLayer,
       },
-      elements: {
-        _locationSearch: this._locationSearch,
-      },
       operations: {
         _publishLocation: (view) =>
           useLocationStore(applicationPinia()).publish(view),
@@ -403,6 +446,7 @@ export class StyleManager extends ShellFacade {
           useLocationStore(applicationPinia()).connect(controls),
         _connectGlobeReset: (controls) => this._connectGlobeReset(controls),
         _publishGlobeResetting: (busy) => this._publishGlobeResetting(busy),
+        _noteViewCommand: cards.noteViewCommand,
         _beginDeferredNavigation: (...args) =>
           this._beginDeferredNavigation(...args),
         _reassertNavigationHandoff: (...args) =>
@@ -417,13 +461,24 @@ export class StyleManager extends ShellFacade {
         _showToast: (...args) => this._showToast(...args),
       },
     });
+    // A place picked (a search row or chip, voice) opens its card.
+    this._removePlacePick = installPlacePick({
+      pinia: applicationPinia(),
+      subscribeCameraHandoff: (listener) =>
+        this.subscribeCameraHandoff(listener),
+      subscribe: (listener) =>
+        this._locationNavigation.subscribeLocationSearch(listener, {
+          emitCurrent: false,
+        }),
+      getDataManager: () => this._dataManager,
+      creditAirports,
+    });
     this._lastTrafficChipUpdateAt = 0;
 
     // Intel HUD
     const hudStore = useHudStore(applicationPinia());
     this.hud = new IntelHUD(viewer, {
-      placeSearch,
-      summaryService: requestServices?.summary,
+      mapStackController: this.mapStackController,
       publish: (view) => hudStore.publish(view),
     });
     // The view says whether it is on screen; off screen the HUD does no
@@ -432,6 +487,7 @@ export class StyleManager extends ShellFacade {
     this._recording.hud = this.hud;
     this._cockpitCoordinator = new CockpitCoordinator({
       viewer,
+      cockpitStore: useCockpitStore(pinia),
       services: {
         flightsLayer: services.flightsLayer,
         militaryFlightsLayer: services.militaryFlightsLayer,
@@ -440,6 +496,7 @@ export class StyleManager extends ShellFacade {
         // Orbit's Live Signals rows list and focus its mapped sites.
         militaryInstallationsLayer: services.militaryInstallationsLayer,
         isTr3b: services.isTr3b,
+        isMilitaryIcao: services.isMilitaryIcao,
         toggleTr3b: services.toggleTr3b,
         militaryAwarenessLayer: services.militaryAwarenessLayer,
         cachedGroundFloor: services.cachedGroundFloor,
@@ -460,6 +517,7 @@ export class StyleManager extends ShellFacade {
         fetchRegionalBrief: services.fetchRegionalBrief,
         regionalDistanceM: services.regionalDistanceM,
         weatherCodeLabel: services.weatherCodeLabel,
+        chartSources: services.bridgeChartSources,
         // Orbit reads flat Esri imagery: Google 3D tiles stay coarse from
         // hundreds of kilometres up. The lease puts the map back on exit.
         acquireOrbitImagery: () =>
@@ -623,6 +681,7 @@ export class StyleManager extends ShellFacade {
       (modeLabel) => {
         this._updateDetectionButton(modeLabel);
       },
+      (navigate) => this.runImmediateLocationNavigation(navigate),
     );
     initTrackedReadout(viewer);
     setDetectionStyle(this.activeStyle);
@@ -636,12 +695,7 @@ export class StyleManager extends ShellFacade {
         cycleDetectionMode: services.cycleDetectionMode,
         isScopeMaskEnabled: services.isScopeMaskEnabled,
       },
-      elements: {
-        _locationSearch: this._locationSearch,
-      },
       operations: {
-        _closeLocationSearch: (options) =>
-          this._locationNavigation?.closeSearch(options),
         setStyle: (...args) => this.setStyle(...args),
         _updateHudButtonState: (...args) => this._updateHudButtonState(...args),
         _syncShareState: (...args) => this._syncShareState(...args),
@@ -654,6 +708,7 @@ export class StyleManager extends ShellFacade {
         _setSharpenEnabled: (...args) => this._setSharpenEnabled(...args),
         _setSharpenIntensity: (...args) => this._setSharpenIntensity(...args),
         _setHudVariant: (...args) => this._setHudVariant(...args),
+        _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
@@ -661,6 +716,7 @@ export class StyleManager extends ShellFacade {
           this._setDetectionAllocation(...args),
         _setDetectionFade: (...args) => this._setDetectionFade(...args),
         _setScope: (...args) => this._visualSettings._setScope(...args),
+        _resetStyleParams: () => this._visualSettings._resetStyleParams(),
         _applyGlobalPostDefaults: (...args) =>
           this._applyGlobalPostDefaults(...args),
         _adoptDetectionAsRestore: () =>
@@ -700,11 +756,11 @@ export class StyleManager extends ShellFacade {
     this._initRightPanelAdaptiveLayout();
     this._initRadioPanel();
     this._initCctvPanel();
-    this._initStreetLevelPanel();
+    this._initStreetLevelControls();
     this._initWildlifeSightingCard();
     this._initGlobalContextPanel();
     this._initSpaceMissionsPanel();
-    this._initLocationBar();
+    this._initLocationControls();
     this._initMobileShell();
     this._initShareButton();
     this._initCameraOrientationControls();
@@ -717,16 +773,13 @@ export class StyleManager extends ShellFacade {
     this._startAnimationLoop();
     this._startTrafficChipTicker();
     this._publishActiveStyle();
-    this._updateLocationMiniStatus();
 
     this._shareRestoration.start();
 
     // Keep the parameter panel from overlapping toggle controls.
     this._layoutRightPanels();
-    this._syncCctvPanelViewport();
     this._windowResizeHandler = () => {
       this._scheduleRightPanelLayout({ reconsiderAutoCollapse: true });
-      this._syncCctvPanelViewport();
       this._scheduleLeftPanelLayout({ reconsiderAutoCollapse: true });
     };
     window.addEventListener('resize', this._windowResizeHandler);
@@ -736,33 +789,25 @@ export class StyleManager extends ShellFacade {
     // re-arms its own ticker if the batch is still running.
     this._feedback.observeVisibility();
     this._layerBindings.observeCamera();
+    // Last, so a constructor that throws leaves the card imagery as it was.
+    this._releaseCardImagery = setCardImagery(cardImagery);
   }
 
   // Compatibility reads for existing controls, scene snapshots and Cockpit.
 
   /** Advance camera authority and settle any older search UI immediately. */
-  _stampNavigation({
-    cancelPendingSelection = true,
-    clearSearchedLocation = true,
-  } = {}) {
-    return this._navigation._stampNavigation(...arguments);
+  _stampNavigation(...args) {
+    return this._navigation._stampNavigation(...args);
   }
 
   /** Release every follow owner while preserving Contact and vessel selection. */
-  _releaseFollowCamera({
-    preserveVesselSelection = true,
-    preserveCameraFlight = false,
-    trackingOrigin = 'tool',
-  } = {}) {
-    return this._navigation._releaseFollowCamera(...arguments);
+  _releaseFollowCamera(...args) {
+    return this._navigation._releaseFollowCamera(...args);
   }
 
   /** Accept a delayed lookup without releasing its current camera owner. */
-  _beginDeferredNavigation(
-    noun = 'location',
-    { cancelPendingSelection = true } = {},
-  ) {
-    return this._navigation._beginDeferredNavigation(...arguments);
+  _beginDeferredNavigation(...args) {
+    return this._navigation._beginDeferredNavigation(...args);
   }
 
   /** Public lifecycle seam used by voice location navigation. */
@@ -801,13 +846,13 @@ export class StyleManager extends ShellFacade {
   }
 
   /** Apply a temporary cockpit-only CRT/NVG/FLIR/NOIR post-process override. */
-  _setCockpitVision(mode, active, { revealParameters = false } = {}) {
-    return this._visualSettings._setCockpitVision(...arguments);
+  _setCockpitVision(...args) {
+    return this._visualSettings._setCockpitVision(...args);
   }
 
   /** Reveal shared style parameters, optionally opening Cockpit Display first. */
-  _revealCockpitStyleParameters({ openDisplay = false } = {}) {
-    return this._visualSettings._revealCockpitStyleParameters(...arguments);
+  _revealCockpitStyleParameters(...args) {
+    return this._visualSettings._revealCockpitStyleParameters(...args);
   }
 
   /**
@@ -817,15 +862,13 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.syncShare=true] - Whether to push state to the share link.
    * @returns {void}
    */
-  _setBloomIntensity(intensity, { syncShare = true } = {}) {
-    return this._visualSettings._setBloomIntensity(...arguments);
+  _setBloomIntensity(...args) {
+    return this._visualSettings._setBloomIntensity(...args);
   }
 
   /**
-   * Wires up all primary UI event listeners: style buttons, keyboard shortcuts
-   * (1-8 style keys, H/O/V/F/D/C hotkeys, Escape), AI prompt input with
-   * debounce, bloom/sharpen/HUD toggles, detection density slider, and
-   * clean-view toggle.
+   * Binds keyboard shortcuts (1–6 style keys and H/O/V/F/D/C hotkeys) and the Display
+   * panel's controls through DisplayBindings.
    * @returns {void}
    */
   _initUI() {
@@ -860,22 +903,28 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
-   * Switch to `locale`: nothing for the active language, otherwise store it
-   * and apply it to the page.
+   * Switch to `locale` once its catalog is loaded: nothing for the active
+   * language, otherwise store it and apply it to the page. Choices made
+   * while a catalog loads replace it: the last one wins. A catalog that
+   * fails to load keeps the current language.
    * @param {string} locale
-   * @returns {'unchanged'|'switched'}
+   * @returns {Promise<'unchanged'|'switched'|'superseded'|'failed'>}
    */
-  _chooseLocale(locale) {
-    return applyLocaleChoice(locale, {
-      current: getLocale(),
-      switchLocale: (next) => {
-        setLocale(persistLocale(next));
-        // Focus once, as the redrawn picker mounts; a later remount leaves
-        // focus where it is.
-        this._publishLocalePicker({ focus: true });
-        void nextTick(() => this._publishLocalePicker());
-      },
-    });
+  async _chooseLocale(locale) {
+    let result;
+    try {
+      result = await switchLocale(locale);
+    } catch (error) {
+      console.error(`[i18n] the ${locale} catalog failed to load`, error);
+      return 'failed';
+    }
+    if (result === 'switched') {
+      // Focus once, as the redrawn picker mounts; a later remount leaves
+      // focus where it is.
+      this._publishLocalePicker({ focus: true });
+      void nextTick(() => this._publishLocalePicker());
+    }
+    return result;
   }
 
   /**
@@ -915,6 +964,14 @@ export class StyleManager extends ShellFacade {
         useDisplayStore(applicationPinia()).publishPhoneShell(view),
       afterPublish: (callback) => {
         void nextTick(callback);
+      },
+      canStepBack: () => {
+        const cards = useEntityCardStore(applicationPinia());
+        return Boolean(cards.card && cards.backTo?.key === cards.card.key);
+      },
+      stepBack: () => {
+        const cards = useEntityCardStore(applicationPinia());
+        if (cards.back()) void focusInCard([], cards);
       },
     });
   }
@@ -958,76 +1015,27 @@ export class StyleManager extends ShellFacade {
     return this._mapSourceControls.select(stackId, { syncShare });
   }
 
-  /**
-   * Syncs the map stack chip row and status chip with controller state. The
-   * lit chip always follows `state.activeId`, never the click — a rejected or
-   * superseded switch therefore leaves the genuinely active stack lit.
-   * @param {object} state - Map stack controller state.
-   * @returns {void}
-   */
-  _renderMapStackState(state) {
-    this._mapSourceControls?.render(state);
-  }
-
-  _setDetectionAllocation(strategy, { syncShare = true, persist = true } = {}) {
-    return this._visualSettings._setDetectionAllocation(...arguments);
+  _setDetectionAllocation(...args) {
+    return this._visualSettings._setDetectionAllocation(...args);
   }
 
   /**
-   * Pushes the current visual state (bloom, sharpen, HUD, detection) to
-   * the ShareLinkManager so the URL hash stays in sync.
+   * Tells the share state that the visual settings changed, so the link follows them.
    * @returns {void}
    */
-
   _syncShareState() {
     if (this._disposed) return;
     this._shareState.publish({ type: 'settings-changed' });
   }
 
-  _setCommandDockPanelPinState(
-    panelId,
-    pin,
-    { restore = false, persist = true, syncShare = true } = {},
-  ) {
-    return this._panelChrome._setCommandDockPanelPinState(...arguments);
-  }
-
-  /**
-   * Configures intentional hover-expand / leave-collapse behavior on a panel.
-   * Uses separate open/close timers to prevent accidental flicker from fast
-   * mouse passes. Wheel events cancel pending opens to avoid surprise expansion
-   * during scroll-through.
-   * @param {string} panelId - DOM id of the panel element.
-   * @param {object} [options]
-   * @param {number} [options.openDelayMs=850] - Hover dwell time before auto-expanding.
-   * @param {number} [options.closeDelayMs=1000] - Delay after pointer leaves before collapsing.
-   * @returns {void}
-   */
-  _initAutoHoverPanel(
-    panelId,
-    { openDelayMs = 850, closeDelayMs = 1000 } = {},
-  ) {
-    return this._panelChrome._initAutoHoverPanel(...arguments);
-  }
-
   _initGlobalContextPanel() {
-    const {
-      radioLayer,
-      militaryInstallationsLayer,
-      militaryAwarenessLayer,
-      satellitesLayer,
-    } = this.services;
-    const contextStore = useContextStore(applicationPinia());
+    const { radioLayer, militaryAwarenessLayer, satellitesLayer } =
+      this.services;
     this._contextControls = new ContextControls({
-      elements: {
-        _globalContextFlightsBtn: this._globalContextFlightsBtn,
-        _installationsSearchBtn: this._installationsSearchBtn,
-      },
-      installations: militaryInstallationsLayer,
-      publish: (view) => contextStore.publish(view),
       actions: {
         getCockpit: () => this.cockpitView,
         refreshRadio: () => this._renderRadioState(radioLayer.getUIState()),
+        revealPanel: (id) => this.revealPanel(id),
         claimVisualAuthority: () =>
           this.shareLinkManager?.claimRestoreLane?.('visual'),
         syncDetection: () => this._syncContactsDetection(),
@@ -1039,15 +1047,8 @@ export class StyleManager extends ShellFacade {
         setClearBusy: (busy) => this._publishClearBusy(busy),
       },
     });
-    // The Contacts layer publishes its panel; the view calls its navigation.
-    contextStore.connectAwareness(militaryAwarenessLayer);
-    // A panel left by an earlier shell must not outlive its layer.
-    this._awarenessPanelUnsubscribe?.();
-    contextStore.publishAwareness(null);
-    this._awarenessPanelUnsubscribe = militaryAwarenessLayer?.subscribePanel?.(
-      (view) => contextStore.publishAwareness(view),
-    );
-    // And its compass and contact bearings, which the scene chrome renders.
+    // The Contacts layer's compass and contact bearings, which the scene
+    // chrome renders.
     const awarenessDirectionStore =
       useAwarenessDirectionStore(applicationPinia());
     this._awarenessDirectionUnsubscribe?.();
@@ -1099,12 +1100,18 @@ export class StyleManager extends ShellFacade {
       layer: rocketLaunchesLayer,
       store: useSpaceMissionsStore(applicationPinia()),
       actions: {
-        setPanelCollapsed: (...args) => this.setPanelCollapsed(...args),
         isCockpitActive: () => Boolean(this.cockpitView?.active),
-        // After the panel has rendered as shown: the phone shell will not
-        // open the Missions sheet over a hidden panel.
-        revealPanel: () =>
-          nextTick(() => this.revealPanel('space-missions-panel')),
+        // Open Context (on a phone, its sheet) and show the Missions list
+        // or globe pick in Inspect. Context keeps an existing follow.
+        showMissions: (detail) => {
+          this.setPanelCollapsed('global-context-panel', false, {
+            explicit: true,
+          });
+          this.revealPanel('global-context-panel');
+          globalThis.document?.dispatchEvent?.(
+            new CustomEvent(CONTEXT_MISSIONS_EVENT, { detail }),
+          );
+        },
       },
     });
     // And its replay vehicle overlay, which the scene chrome renders.
@@ -1127,17 +1134,9 @@ export class StyleManager extends ShellFacade {
         _cockpitRadioEnableBtn: this._cockpitRadioEnableBtn,
         _cockpitRadioToggleBtn: this._cockpitRadioToggleBtn,
         _cockpitUtilityControls: this._cockpitUtilityControls,
-        _radioEnableBtn: this._radioEnableBtn,
-        _radioLayerState: this._radioLayerState,
         _radioPanel: this._radioPanel,
-        _radioPlaybackState: this._radioPlaybackState,
-        _radioStationHomepage: this._radioStationHomepage,
-        _radioStationMeta: this._radioStationMeta,
-        _radioStationName: this._radioStationName,
-        _radioStationTags: this._radioStationTags,
         _radioTunerSlider: this._radioTunerSlider,
         _radioVolume: this._radioVolume,
-        _radioVolumeValue: this._radioVolumeValue,
       },
       radio: radioLayer,
       canvas: canvasOf(this.viewer) ?? undefined,
@@ -1152,16 +1151,13 @@ export class StyleManager extends ShellFacade {
           this._dataManager?.getLayerLifecycleState?.('radio'),
         runUserAction: (...args) => this._runUserFacingContextAction(...args),
         setPanelCollapsed: (...args) => this.setPanelCollapsed(...args),
+        revealPanel: (id) => this.revealPanel(id),
         revealStyleParameters: () => this._revealCockpitStyleParameters(),
         setSignalCollapsed: (value) =>
           this.cockpitView?.setSignalCollapsed(value),
         isCockpitActive: () => this.cockpitView?.active,
         signalUserCollapsed: () => this.cockpitView?.signalUserCollapsed,
         layoutCockpit: () => this.cockpitView?.scheduleContextLayout(),
-        // An open local receiver keeps the shared Radio panel expanded.
-        preservePanelStateDuringClear: () =>
-          this._preservePanelStateDuringLayerClear ||
-          Boolean(this._localSdrControls?.isActive()),
         scheduleLayout: () => this._scheduleRightPanelLayout(),
       },
     });
@@ -1214,31 +1210,39 @@ export class StyleManager extends ShellFacade {
     });
   }
 
-  /** Compose the Street Level panel controls from its layer and application actions. */
-  _initStreetLevelPanel() {
+  /**
+   * Compose Street Level's controls from its layer and application actions:
+   * the photo viewer on its card in Context and the filters on its Data
+   * Layers row.
+   */
+  _initStreetLevelControls() {
     const { streetLevelLayer } = this.services;
     this._streetLevelControls?.destroy();
     this._streetLevelControls = null;
-    // The photo viewer (KartaView, Panoramax), which the layer panels draw
-    // into the viewer host. A viewer left by an earlier shell must
-    // not outlive its layer.
+    // A still viewer left by an earlier shell must not outlive its layer.
     const streetLevelPhotoStore = useStreetLevelPhotoStore(applicationPinia());
     this._streetLevelPhotoUnsubscribe?.();
     this._streetLevelPhotoUnsubscribe = null;
     streetLevelPhotoStore.publish(null);
-    if (!this._streetLevelPanel || !streetLevelLayer) return;
-    this._streetLevelPhotoUnsubscribe =
-      streetLevelLayer.subscribePhotoViewer?.((view) =>
-        streetLevelPhotoStore.publish(view),
-      ) ?? null;
-    // Photo framing yields to newer navigation and releases tracking like
-    // any deferred flight.
-    streetLevelLayer.attachNavigation?.({
-      begin: (noun) => this._beginDeferredNavigation(noun),
-      reassert: (generation) => this._reassertNavigationHandoff(generation),
-    });
+    if (!streetLevelLayer) return;
+    if (this._streetLevelViewer) {
+      this._streetLevelPhotoUnsubscribe =
+        streetLevelLayer.subscribePhotoViewer?.((view) =>
+          streetLevelPhotoStore.publish(view),
+        ) ?? null;
+      streetLevelLayer.attachNavigation?.({
+        begin: (noun, options) => this._beginDeferredNavigation(noun, options),
+        reassert: (generation) => this._reassertNavigationHandoff(generation),
+      });
+    }
+    const pinia = applicationPinia();
+    const display = useDisplayStore(pinia);
+    const chrome = usePanelChromeStore(pinia);
+    const bhote = useBhoteKoshiPanelStore(pinia);
+    const dock = useDockedStore(pinia);
+    const context = useContextStore(pinia);
     this._streetLevelControls = new StreetLevelControls({
-      root: this._streetLevelPanel,
+      root: this._streetLevelViewer,
       layer: streetLevelLayer,
       actions: {
         isEnabled: () => this._dataManager?.isEnabled('street-level') === true,
@@ -1248,16 +1252,55 @@ export class StyleManager extends ShellFacade {
           }),
         setParams: (params, options) =>
           this._dataManager?.setLayerParams('street-level', params, options),
-        setPanelCollapsed: (collapsed, options) =>
-          this.setPanelCollapsed('street-level-panel', collapsed, options),
-        revealPanel: () => this.revealPanel('street-level-panel'),
+        dockedPhoto: () => (dock.view?.kind === 'street' ? dock.view : null),
+        dockedPhotoCanPresent: () =>
+          !dock.stowed &&
+          !document.hidden &&
+          !document.body.classList.contains('stories-mode') &&
+          Boolean(
+            document
+              .querySelector('.docked-view[data-kind="street"]')
+              ?.getClientRects().length,
+          ),
+        // Tie the accepted photo to its pick so a newer selection can win.
+        contextSelectionCover: () => this.contextSelectionCover?.(),
+        photoRequested: (requestId, cover) =>
+          document.dispatchEvent(
+            new CustomEvent(STREET_LEVEL_PHOTO_REQUEST_EVENT, {
+              detail: { requestId, cover },
+            }),
+          ),
+        // A newer panel, tab or sheet choice owns the surface.
+        watchContextSurface: (changed) =>
+          watch(
+            [
+              () => chrome.panels['global-context-panel']?.collapsed,
+              () => chrome.rightRailOpenRevision,
+              () => display.phoneShell?.sheet,
+              () => bhote.visiblePanel?.owner,
+              () => context.inspectorTab,
+            ],
+            changed,
+            { flush: 'sync' },
+          ),
+        revealPaidPhoto: (cover) => {
+          if (!this.exitContextSelectionView(cover)) return false;
+          this.setPanelCollapsed('global-context-panel', false, {
+            persist: false,
+          });
+          this._revealContextInspector();
+          return true;
+        },
+        isInspectorTab: () => context.inspectorTab === 'inspect',
+        isContextExpanded: () =>
+          chrome.panels['global-context-panel']?.collapsed === false,
+        showPhoto: (photo, { revealFromOpen } = {}) =>
+          announceStreetLevelPhoto(photo, { revealFromOpen }),
+        focusContext: () =>
+          document
+            .querySelector('#global-context-panel .cyber-panel-body')
+            ?.focus?.({ preventScroll: true }),
         showToast: (message) => this._showToast(message),
-        // Lets the panel open for a user, voice or tool switch-on, not a restore.
-        subscribeEnableRequests: (listener) =>
-          this._dataManager?.subscribeVisibilityRequests?.((change) => {
-            if (change?.layerId === 'street-level' && change.enabled)
-              listener(change.origin);
-          }) || null,
       },
     });
     this._streetLevelControls.connect();
@@ -1271,24 +1314,16 @@ export class StyleManager extends ShellFacade {
       elements: {
         _cctvAdjustBtn: this._cctvAdjustBtn,
         _cctvAutoHopBtn: this._cctvAutoHopBtn,
+        _cctvAutoHopSec: this._cctvAutoHopSec,
         _cctvCalReadout: this._cctvCalReadout,
         _cctvCalibResetBtn: this._cctvCalibResetBtn,
         _cctvCalibSaveBtn: this._cctvCalibSaveBtn,
         _cctvCoverageBtn: this._cctvCoverageBtn,
-        _cctvEnableBtn: this._cctvEnableBtn,
-        _cctvFocusBtn: this._cctvFocusBtn,
         _cctvFrame: this._cctvFrame,
         _cctvFrameWrap: this._cctvFrameWrap,
         _cctvVideo: this._cctvVideo,
-        _cctvMeta: this._cctvMeta,
-        _cctvNearestBtn: this._cctvNearestBtn,
-        _cctvNextBtn: this._cctvNextBtn,
         _cctvPanel: this._cctvPanel,
-        _cctvPrevBtn: this._cctvPrevBtn,
         _cctvProjectionBtn: this._cctvProjectionBtn,
-        _cctvQualityChip: this._cctvQualityChip,
-        _cctvSelect: this._cctvSelect,
-        _cctvSourceBadge: this._cctvSourceBadge,
         _cctvSummary: this._cctvSummary,
       },
       cctv: cctvLayer,
@@ -1297,28 +1332,17 @@ export class StyleManager extends ShellFacade {
         isEnabled: () => this._dataManager?.isEnabled('cctv'),
         setParams: (params, options) =>
           this._dataManager?.setLayerParams('cctv', params, options),
-        toggleEnabled: (...args) => this._toggleCctvEnabled(...args),
-        runExplicitFocus: (...args) => this._runExplicitCctvFocus(...args),
-        setPanelCollapsed: (...args) => this.setPanelCollapsed(...args),
-        // Clear selected data layers and Context isolation switch the layer
-        // off without the user asking: the panel keeps its state for both.
-        preservePanelState: () =>
-          this._preservePanelStateDuringLayerClear ||
-          this._contextSuspendsLayer('cctv'),
         showToast: (message) => this._showToast(message),
-        syncViewport: () => this._syncCctvPanelViewport(),
       },
     });
   }
 
   /**
-   * Toggles the CCTV layer enabled state. When enabling and no camera is active,
-   * auto-focuses on the nearest camera.
+   * Toggles the CCTV layer without moving the globe.
    * @param {boolean} [forceState] - Explicit on/off. Omit to toggle.
-   * @returns {Promise<boolean>} True if the layer is now in the requested state.
+   * @returns {Promise<boolean>} False if the shell is disposed or the layer is unavailable.
    */
   async _toggleCctvEnabled(forceState) {
-    const { cctvLayer } = this.services;
     if (this._disposed) return false;
     if (!this._dataManager || !this._dataManager.layers?.has('cctv')) {
       this._showToast(t('CCTV layer unavailable'));
@@ -1327,25 +1351,7 @@ export class StyleManager extends ShellFacade {
     const enabled = this._dataManager.isEnabled('cctv');
     const target = typeof forceState === 'boolean' ? forceState : !enabled;
     if (target === enabled) return true;
-    await runCctvLayerEnableTransition({
-      target,
-      setEnabled: (next) =>
-        this._dataManager.setEnabled('cctv', next, { origin: 'user' }),
-      readOwnership: () => ({
-        followed: followedOf(this.viewer),
-        cockpitActive: !!this.cockpitView?.active,
-      }),
-      shouldFocus: () =>
-        !this._disposed &&
-        this._dataManager.isEnabled('cctv') &&
-        !this._cctvControls?.getState()?.activeCameraId,
-      activate: () => cctvLayer.focusNearest({ focus: false }),
-      fly: (cameraId) =>
-        this._runExplicitCctvFocus(
-          () => cameraId,
-          (selectedId) => cctvLayer.focusCamera(selectedId, 1.6),
-        ),
-    });
+    await this._dataManager.setEnabled('cctv', target, { origin: 'user' });
     return true;
   }
 
@@ -1358,17 +1364,8 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.explicit=false] Whether a direct user action owns the panel lane.
    * @returns {void}
    */
-  setPanelCollapsed(
-    panelId,
-    collapsed,
-    {
-      explicit = false,
-      restore = false,
-      persist = true,
-      syncShare = true,
-    } = {},
-  ) {
-    return this._panelChrome.setPanelCollapsed(...arguments);
+  setPanelCollapsed(...args) {
+    return this._panelChrome.setPanelCollapsed(...args);
   }
 
   /**
@@ -1378,11 +1375,44 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   revealPanel(panelId) {
-    const sheet = sheetForPanelId(panelId);
     if (!globalThis.matchMedia?.(MOBILE_SHELL_MEDIA_QUERY)?.matches) return;
+    const sheet = sheetForPanelId(panelId);
     if (sheet) this._mobileShell?.setSheet(sheet);
     // The sheet opens at its top; a panel lower in the rail is scrolled to.
     document.getElementById(panelId)?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  _revealContextInspector() {
+    this.revealPanel('global-context-panel');
+    globalThis.dispatchEvent(
+      new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { inspect: true } }),
+    );
+  }
+
+  contextSelectionCover() {
+    const clean = document.body.classList.contains('ui-clean-view');
+    return {
+      cleanView: clean ? (this._cleanViewRevision ?? 0) : null,
+      reconstruction:
+        useBhoteKoshiPanelStore(applicationPinia()).visiblePanel?.owner ?? null,
+    };
+  }
+
+  /** A deliberate item pick can leave Clean View or the reconstruction. */
+  exitContextSelectionView(expected) {
+    if (isContextSelectionBlocked(document.body)) return false;
+    const bhote = useBhoteKoshiPanelStore(applicationPinia());
+    const { cleanView, reconstruction } = this.contextSelectionCover();
+    if (
+      expected &&
+      ((cleanView !== null && cleanView !== expected.cleanView) ||
+        (reconstruction && reconstruction !== expected.reconstruction))
+    )
+      return false;
+    const clean = cleanView !== null;
+    if (reconstruction && bhote.controls?.leaveView?.() !== true) return false;
+    if (clean) this.setCleanView(false);
+    return true;
   }
 
   /**
@@ -1395,7 +1425,11 @@ export class StyleManager extends ShellFacade {
       typeof forceEnabled === 'boolean'
         ? forceEnabled
         : !document.body.classList.contains('ui-clean-view');
+    if (document.body.classList.contains('ui-clean-view') !== shouldEnable)
+      this._cleanViewRevision = (this._cleanViewRevision ?? 0) + 1;
     document.body.classList.toggle('ui-clean-view', shouldEnable);
+    // Leaving clean view shows the panels again: repaint what they owe first.
+    if (!shouldEnable) flushAllPanelContent();
     if (this._cleanViewBtn) {
       this._cleanViewBtn.classList.toggle('active', shouldEnable);
     }
@@ -1462,15 +1496,8 @@ export class StyleManager extends ShellFacade {
    * @param {number} [options.outsideOpacityPct] - Opacity beyond the fade distance, 0-100%.
    * @returns {{ok: boolean, detectionMode?: string, densityPct?: number|null, error?: string}}
    */
-  setDetection({
-    enabled,
-    mode,
-    densityPct,
-    allocationStrategy,
-    fadePct,
-    outsideOpacityPct,
-  } = {}) {
-    return this._visualSettings.setDetection(...arguments);
+  setDetection(...args) {
+    return this._visualSettings.setDetection(...args);
   }
 
   /**
@@ -1518,8 +1545,8 @@ export class StyleManager extends ShellFacade {
    * @param {number} [options.intensityPct] - 0-200.
    * @returns {{ok: boolean, bloom: {enabled: boolean, intensityPct: number|null}}}
    */
-  setBloom({ enabled, intensityPct } = {}) {
-    return this._visualSettings.setBloom(...arguments);
+  setBloom(...args) {
+    return this._visualSettings.setBloom(...args);
   }
 
   /**
@@ -1529,8 +1556,8 @@ export class StyleManager extends ShellFacade {
    * @param {number} [options.intensityPct] - 0-100.
    * @returns {{ok: boolean, sharpen: {enabled: boolean, intensityPct: number|null}}}
    */
-  setSharpen({ enabled, intensityPct } = {}) {
-    return this._visualSettings.setSharpen(...arguments);
+  setSharpen(...args) {
+    return this._visualSettings.setSharpen(...args);
   }
 
   /**
@@ -1543,8 +1570,8 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.focus=false]
    * @returns {{ok:boolean, celestialRing:{enabled:boolean,visible:boolean}, cameraFocused:boolean, error?:string}}
    */
-  setCelestialRingEnabled(enabled, { syncShare = true, focus = false } = {}) {
-    return this._visualSettings.setCelestialRingEnabled(...arguments);
+  setCelestialRingEnabled(...args) {
+    return this._visualSettings.setCelestialRingEnabled(...args);
   }
 
   /**
@@ -1566,6 +1593,33 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Switch the HUD visual style theme (`'dual-reg'`, `'vault'`, `'dual-bezel'`, `'classic'`).
+   * @param {string} styleName
+   * @returns {{ok: boolean, style?: string, visible?: boolean, error?: string}}
+   */
+  setHudStyle(styleName) {
+    const style = String(styleName ?? '').toLowerCase();
+    if (!isHudStyle(style)) {
+      return { ok: false, error: `Unknown HUD style: ${styleName}` };
+    }
+    this._setHudStyle(style);
+    return {
+      ok: true,
+      style: this.hud?.getHudStyle?.() ?? style,
+      visible: !!this.hud?.visible,
+    };
+  }
+
+  /**
+   * Set or clear optional host-supplied HUD identity banner lines.
+   * @param {{classification?: string|null, system?: string|null, accent?: boolean}|null} [identity]
+   */
+  setHudIdentity(identity = null) {
+    this.hud?.setIdentity?.(identity);
+    return this.hud?.getIdentity?.() ?? null;
+  }
+
+  /**
    * Full control-state snapshot — single source for voice read-back so the
    * agent confirms from the same state it acted on.
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
@@ -1577,6 +1631,7 @@ export class StyleManager extends ShellFacade {
       hud: {
         visible: !!this.hud?.visible,
         layout: this.hud?.getVariant?.() || null,
+        style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {
           hudActive: this.hud ? !!this.hud.visible : undefined,
         }),
@@ -1660,16 +1715,8 @@ export class StyleManager extends ShellFacade {
    *   Omit it and the method behaves as it always has.
    * @returns {Promise<boolean>} Whether the state was committed.
    */
-  async applyVisualState(state = {}, { isCurrent = null } = {}) {
-    return this._visualSettings.applyVisualState(...arguments);
-  }
-
-  /**
-   * Applies recording-friendly post-processing and shader uniform overrides.
-   * @param {object} preset
-   */
-  applyCinematicPreset(preset = {}) {
-    return this._visualSettings.applyCinematicPreset(...arguments);
+  async applyVisualState(...args) {
+    return this._visualSettings.applyVisualState(...args);
   }
 
   // ── Parameter Sliders ─────────────────────────
@@ -1681,8 +1728,8 @@ export class StyleManager extends ShellFacade {
    * @param {string} styleName - Style name whose uniforms to display.
    * @returns {void}
    */
-  _updateSliderPanel(styleName, { reveal = false } = {}) {
-    return this._visualSettings._updateSliderPanel(...arguments);
+  _updateSliderPanel(...args) {
+    return this._visualSettings._updateSliderPanel(...args);
   }
 
   // ── Style switching ───────────────────────────
@@ -1698,27 +1745,12 @@ export class StyleManager extends ShellFacade {
    * @param {boolean} [options.applyPreset=true] - Whether to apply STYLE_PRESET_DEFAULTS for the new style.
    * @returns {void}
    */
-  setStyle(
-    styleName,
-    {
-      applyPreset = true,
-      revealParameters = applyPreset,
-      restore = false,
-    } = {},
-  ) {
-    return this._visualSettings.setStyle(...arguments);
+  setStyle(...args) {
+    return this._visualSettings.setStyle(...args);
   }
 
   // ── Shader transitions ────────────────────────
 
-  /**
-   * Style animation loop — self-stopping (perf wave 2). Runs only while a
-   * crossfade is in flight or an animated (time-uniform) stage is visible,
-   * holding continuous scene render for exactly that long. Re-armed by
-   * _startTransition and by _setStageIntensity enabling an animated stage.
-   * The traffic sync chip no longer rides this loop — it has its own 500 ms
-   * interval (see _startTrafficChipTicker).
-   */
   _startAnimationLoop() {
     this._visualEffects.startAnimationLoop();
   }
@@ -1885,60 +1917,21 @@ export class StyleManager extends ShellFacade {
   // ── HUD Toggle ───────────────────────────────
 
   /**
-   * Wires the HUD toggle button, initializes the default HUD variant to 'tactical',
-   * and sets up the detection mode cycle button.
+   * Shows the tactical HUD and wires the Cockpit Display toggle and portal.
    * @returns {void}
    */
-  /**
-   * Wires the DISPLAY-rail "3D" toggle to the flights layer's `models3d` param.
-   * ON by default in `proximity` mode (owner directive 2026-08-22): the fleet
-   * renders as 3D glTF models once the camera is zoomed in past the layer's
-   * altitude ceiling, and only the nearest MODEL_MAX in view are admitted, so
-   * the default costs nothing at globe scale. `all` is the deliberate opt-in;
-   * turning the toggle off returns the fleet to flat billboards. The TRACKED
-   * contact follows the same rule: selecting a contact never changes its form.
-   * @returns {void}
-   */
-
   _initHUDToggle() {
     this._setHudVariant('tactical');
     this.hud.setMode('on');
     this._updateHudButtonState();
 
     this._lifetime.listen(this._cockpitDisplayToggleBtn, 'click', () => {
-      this._setCockpitDisclosure?.(
+      this._setCockpitDisclosure(
         'display',
         !this._cockpitDisclosureOpen('display'),
       );
     });
     this._initCockpitDisplayPortal();
-  }
-
-  /**
-   * Recalculates the CCTV panel max-height based on its current top position
-   * and the window height, enabling internal scroll without viewport overflow.
-   * @returns {void}
-   */
-  _syncCctvPanelViewport() {
-    if (!this._cctvPanel) return;
-    const inner = this._cctvPanel.querySelector('.cctv-panel-inner');
-    this._lifetime.frame(() => {
-      if (this._cctvPanel.parentElement?.id === 'right-context-rail') {
-        this._cctvPanel.style.maxHeight = '';
-        if (inner) inner.style.maxHeight = '';
-        this._scheduleRightPanelLayout();
-        return;
-      }
-      const rect = this._cctvPanel.getBoundingClientRect();
-      const availableHeight = Math.max(
-        190,
-        Math.floor(window.innerHeight - rect.top - 12),
-      );
-      this._cctvPanel.style.maxHeight = `${availableHeight}px`;
-      if (inner) {
-        inner.style.maxHeight = `${availableHeight}px`;
-      }
-    });
   }
 
   /** Terminal result for the complete initial share restoration. */
@@ -1959,9 +1952,13 @@ export class StyleManager extends ShellFacade {
     const { destroyTrackedReadout, destroyWorldOverlay, destroyDetection } =
       this.services;
     if (this._disposed) return;
+    // First, so a teardown step that throws cannot leave this application's card imagery drawn.
+    this._releaseCardImagery?.();
+    this._releaseCardImagery = null;
     useOmnibarStore(applicationPinia()).connect(null);
     this._removeRailEdgeScroll?.();
     this._removeEntityContext?.();
+    this._removePlacePick?.();
     this._shareRestoration.destroy();
     this._feedback.clearLoadingStatus();
     this._disposed = true;
@@ -1998,8 +1995,6 @@ export class StyleManager extends ShellFacade {
       useStationStore(applicationPinia()).detach(this._stationOwner);
     this._stationOwner = null;
     this._localSdrControls?.destroy();
-    this._awarenessPanelUnsubscribe?.();
-    this._awarenessPanelUnsubscribe = null;
     this._awarenessDirectionUnsubscribe?.();
     this._awarenessDirectionUnsubscribe = null;
     useAwarenessDirectionStore(applicationPinia()).publish(null);
@@ -2011,9 +2006,6 @@ export class StyleManager extends ShellFacade {
     this._streetLevelPhotoUnsubscribe = null;
     useMissionReplayStore(applicationPinia()).publish(null);
     useStreetLevelPhotoStore(applicationPinia()).publish(null);
-    const contextStore = useContextStore(applicationPinia());
-    contextStore.connectAwareness(null);
-    contextStore.publishAwareness(null);
     this._cockpitCoordinator.stop();
     this._visualSettings.stop();
     this.shareLinkManager?.destroy();
@@ -2031,7 +2023,7 @@ export class StyleManager extends ShellFacade {
     await this._contextControls.restoreForDisposal();
     // IR boost teardown BEFORE detaching the data manager: restore fog and
     // un-boost both aircraft layers so a surviving viewer or replacement
-    // manager doesn't inherit sensor state (review P2, 2026-08-16).
+    // manager doesn't inherit sensor state.
     this._visualSettings.releaseIrBoost();
     this._cockpitCoordinator.destroy();
     this._contextControls.disconnect();

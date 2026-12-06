@@ -5,22 +5,15 @@
  * listed, only `manual` ones.
  */
 import { msg, t } from '../i18n/index.js';
+import { wrapLongitude } from '../geo/vector.js';
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_COLOR_CSS,
+} from './annotationPalette.js';
 
-export const DRAW_COLORS = Object.freeze([
-  'primary',
-  'amber',
-  'cyan',
-  'green',
-  'red',
-]);
+export const DRAW_COLORS = ANNOTATION_COLORS;
 /** Each colour as drawn: the preview, the swatches and the drawn shape. */
-export const DRAW_COLOR_CSS = Object.freeze({
-  primary: '#8be9ff',
-  amber: '#ffb547',
-  cyan: '#39d0ff',
-  green: '#5dff9f',
-  red: '#ff6b6b',
-});
+export const DRAW_COLOR_CSS = ANNOTATION_COLOR_CSS;
 export const DRAW_COLOR_NAMES = Object.freeze({
   primary: msg('Primary'),
   amber: msg('Amber'),
@@ -55,8 +48,7 @@ const finitePairs = (points) =>
     .map(lonLat)
     .filter(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat));
 /** A longitude in [-180, 180]; an unwrapped outline can carry ±540. */
-const wrapLon = (lon) =>
-  lon >= -180 && lon <= 180 ? lon : ((((lon + 180) % 360) + 360) % 360) - 180;
+const wrapLon = (lon) => (lon >= -180 && lon <= 180 ? lon : wrapLongitude(lon));
 /** Whether consecutive positions step across the antimeridian once wrapped. */
 const crossesAntimeridian = (points) =>
   points.some(

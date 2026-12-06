@@ -352,9 +352,11 @@ test('a holding contact draws no head, and the trail ends at the last report, ne
     head: Cesium.Cartesian3.clone(last),
   });
   h.tracking._startTrail('00a001');
-  // Every report, including the last, is in the trail: the head no longer
-  // cuts from the one before it to the icon.
-  assert.equal(h.drawn().length, 4);
+  // Every report, including the last, is in the trail (joined along the
+  // curve through them): the head no longer cuts from the one before it to
+  // the icon.
+  for (const { position } of h.flightState._trailFixes)
+    assert.ok(h.drawn().includes(position));
   assert.equal(h.drawn().at(-1), h.flightState._trailFixes.at(-1).position);
   assert.deepEqual(h.head(), []);
 });

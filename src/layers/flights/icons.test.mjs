@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createFlightState } from './state.js';
 import { createIcons } from './icons.js';
-import { createContactIcons } from '../../data/aircraftIconLayer.js';
+import * as focusService from '../../data/focusDeemphasis.js';
+import { bindRenderer } from '../../render/rendererOf.js';
+import {
+  createContactIcons,
+  placedPlanSpread,
+} from '../../data/aircraftIconLayer.js';
 import { layerPlacement } from '../../data/placementProvider.js';
 import {
   aircraftMotionRegime,
@@ -88,6 +93,99 @@ test('focus advances for drawn rows and for rows a fleet model draws for', () =>
     "the model's alpha reads it",
   );
   assert.equal(flightState._iconFocusActive, 2);
+});
+
+test('the focus pass projects only rows near the target, and dims the same rows as projecting every one', (t) => {
+  // An eye at the origin looking along +x, the target ahead of it.
+  const eye = { x: 0, y: 0, z: 0 };
+  const pose = {
+    position: eye,
+    direction: { x: 1, y: 0, z: 0 },
+    right: { x: 0, y: -1, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    fovy: Math.PI / 3,
+  };
+  const canvas = { clientWidth: 1920, clientHeight: 1080 };
+  const focal = canvas.clientHeight / 2 / Math.tan(pose.fovy / 2);
+  const centred = new Float64Array(16);
+  centred[11] = -1;
+  const offCentre = Float64Array.from(centred);
+  offCentre[8] = 0.2;
+  const toScreen = (p) =>
+    p.x > 0
+      ? { x: 960 - (p.y / p.x) * focal, y: 540 - (p.z / p.x) * focal }
+      : null;
+
+  function run(focus, projection = centred) {
+    const { flightState, icons, set } = setup({
+      focus: { ...focusService, ...focus },
+    });
+    let projections = 0;
+    const viewer = {};
+    t.after(
+      bindRenderer(viewer, {
+        canvas,
+        camera: { pose: () => pose, matrices: () => ({ projection }) },
+        query: {
+          project(position) {
+            projections++;
+            return toScreen(position);
+          },
+        },
+      }),
+    );
+    flightState._viewer = viewer;
+    hold(set, 'beyond-target', { x: 9000, y: 0, z: 0 }, 0, true);
+    hold(set, 'before-target', { x: 900, y: 0, z: 0 }, 0, true);
+    // Its centre is outside the target's rectangle, its edge inside.
+    hold(set, 'edge', { x: 9000, y: (-45 / focal) * 9000, z: 0 }, 0, true);
+    for (let i = 0; i < 200; i++) {
+      const y = (i % 2 ? 1 : -1) * (2000 + i * 10);
+      hold(set, `aside-${i}`, { x: 9000, y, z: 0 }, 0, true);
+      hold(set, `behind-${i}`, { x: -9000, y: i, z: 0 }, 0, true);
+    }
+    const target = {
+      screenRect: { left: 920, top: 500, right: 1000, bottom: 580 },
+      paddingPx: focusService.getFocusDeemphasisParams().paddingPx,
+      cameraDistance: 5000,
+    };
+    icons._focusIcons(0, 0, target);
+    const first = projections;
+    for (let ms = 80; ms <= 480; ms += 80) icons._focusIcons(0, ms, target);
+    const dimmed = [...set.ids()]
+      .filter((id) => set.focus(id) < 1)
+      .map((id) => [id, set.focus(id)]);
+    return { first, dimmed, active: flightState._iconFocusActive };
+  }
+
+  const every = run({ spriteFocusAtRest: () => false });
+  const near = run({});
+  assert.equal(every.first, 403);
+  assert.equal(near.first, 3);
+  assert.deepEqual(
+    every.dimmed.map(([id]) => id),
+    ['beyond-target', 'edge'],
+  );
+  assert.deepEqual(near.dimmed, every.dimmed);
+  assert.equal(near.active, every.active);
+  // Its place cannot be worked out from the pose there.
+  assert.equal(run({}, offCentre).first, 403);
+  // A spotlight dims rows wherever they are on screen.
+  const spotlit = run({ focusPassIsNeeded: () => true });
+  assert.equal(spotlit.first, 403);
+});
+
+test('the focus pass writes the last step back to full emphasis, however small', () => {
+  const { icons, set } = setup({
+    focus: {
+      ...focusService,
+      advanceSpriteFocus: () => ({ factor: 1, active: false }),
+    },
+  });
+  const id = hold(set, 'relaxing', at(0), 0, true);
+  set.setFocus(id, 0.9956);
+  icons._focusIcons(0, 0, {});
+  assert.equal(set.focus(id), 1);
 });
 
 test('settling a pinned grounded contact re-floors it where it is now, nose kept', () => {
@@ -269,8 +367,10 @@ test('a live contact a placement places is drawn along where it places it', (t) 
   const now = icons._displayMs();
   const leadMs = Date.now() - now;
   icons._planIcon('p');
+  // A plan's length, as this contact's are spread (a second on average).
+  const planMs = 1000 * placedPlanSpread('p');
   // Asked for the wall times the segment's ends stand for.
-  assert.deepEqual(asked, [now + leadMs, now + 1000 + leadMs]);
+  assert.deepEqual(asked, [now + leadMs, now + planMs + leadMs]);
   assert.equal(regimes.length, 0, 'its own motion is not planned');
   const item = set.item('p');
   assert.equal(item.motion.kind, 'lerp');
@@ -284,16 +384,16 @@ test('a live contact a placement places is drawn along where it places it', (t) 
     Cesium.Cartesian3.distance(
       item.motion.to,
       Cesium.Cartesian3.fromDegrees(
-        (now + 1000 + leadMs - t0) / 10_000,
+        (now + planMs + leadMs - t0) / 10_000,
         30,
         2000,
       ),
     ) < 1e-6,
   );
   assert.equal(item.motion.t0, now);
-  assert.equal(item.motion.t1, now + 1000);
-  assert.ok(Math.abs(item.motion.courseSlopeDeg - 1) < 1e-9);
-  assert.equal(set.expires('p'), now + 1000);
+  assert.equal(item.motion.t1, now + planMs);
+  assert.ok(Math.abs(item.motion.courseSlopeDeg - planMs / 1000) < 1e-9);
+  assert.equal(set.expires('p'), now + planMs);
 
   // No answer: the layer's own motion plans it.
   places = false;
@@ -315,24 +415,30 @@ test('a live contact a placement places is drawn along where it places it', (t) 
  */
 function clockSetup(world) {
   const fields = { speed: 'velocity', track: 'true_track' };
+  const planned = { count: 0 };
   const { flightState, icons, set } = setup({
     motion: {
       _displayTimeAt: (ms) => julianFromEpochMs(ms),
       _fixEpochMs: fixEpochMs,
       _deadReckon: () => null,
-      _motionRegime: (history, info, renderTime) =>
-        aircraftMotionRegime(
+      _motionRegime: (history, info, renderTime) => {
+        planned.count += 1;
+        return aircraftMotionRegime(
           history,
           info,
           renderTime,
           fields,
           createMotionRegime(),
-        ),
+          {
+            knowsAt: (ms) => flightState.timeline?.knowsAt?.(ms) !== false,
+          },
+        );
+      },
     },
   });
   flightState.timeline = { active: () => true };
   flightState.now = () => world.ms;
-  return { flightState, icons, set };
+  return { flightState, icons, set, planned };
 }
 
 /** A contact's row, never planned, and its own fixes at `times` (ms). */
@@ -372,7 +478,7 @@ function onFixes(flightState, set, id, times) {
 test('following the clock, a contact is not drawn before it was there, and is from its warm-up on', () => {
   const first = Date.UTC(2026, 10, 9, 12);
   const world = { ms: first - 10 * 60_000 };
-  const { flightState, icons, set } = clockSetup(world);
+  const { flightState, icons, set, planned } = clockSetup(world);
   onFixes(flightState, set, 'c', [first, first + 60_000]);
   icons._planIcon('c');
   assert.equal(set.shown('c'), false, 'ten minutes before its first fix');
@@ -387,6 +493,21 @@ test('following the clock, a contact is not drawn before it was there, and is fr
   world.ms = first - 5 * 60_000;
   icons._replanExpired(world.ms);
   assert.equal(set.shown('c'), false);
+
+  // Further back within the snapshots loaded, it is not planned again.
+  flightState.timeline = { active: () => true, knowsAt: () => true };
+  const before = planned.count;
+  world.ms = first - 8 * 60_000;
+  icons._replanExpired(world.ms);
+  assert.equal(planned.count, before, 'an unseen row stays as planned');
+  assert.equal(set.shown('c'), false);
+
+  // Further back, past the snapshots loaded: held, not hidden, until the
+  // snapshot for the time lands.
+  flightState.timeline = { active: () => true, knowsAt: () => false };
+  world.ms = first - 20 * 60_000;
+  icons._replanExpired(world.ms);
+  assert.equal(set.shown('c'), true);
 });
 
 test('following the clock, a move back within the fixes draws a contact where it was then', () => {
@@ -413,5 +534,64 @@ test('following the clock, a move back within the fixes draws a contact where it
       Math.abs(Cesium.Cartesian3.distance(drawn, fix.position) - half / 2) <
         half * 0.05,
       'half way between its first two fixes',
+    );
+});
+
+test('a held contact is planned as a contact whose feed missed a poll: on along its accepted course from its newest fix', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 12);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const fix = (position, ms) => ({
+    position,
+    time: Cesium.JulianDate.fromDate(new Date(ms)),
+    epochMs: ms,
+    velocity: 250,
+    track: 90,
+  });
+  const plan = (info) => {
+    const regime = createMotionRegime();
+    const { flightState, icons, set } = setup({
+      motion: {
+        _motionRegime: (history, record, renderTime) =>
+          aircraftMotionRegime(
+            history,
+            record,
+            renderTime,
+            { speed: 'velocity', track: 'true_track' },
+            regime,
+          ),
+        _deadReckon: () => null,
+      },
+    });
+    const delay = Date.now() - icons._displayMs();
+    flightState._positionHistory.set('c', [
+      fix(at(0), t0),
+      fix(at(0.1), t0 + 40_000),
+    ]);
+    flightState.records.data.set('c', info);
+    hold(set, 'c', at(0), 90, true);
+    t.mock.timers.setTime(t0 + delay + 45_000);
+    icons._planIcon('c');
+    const item = set.item('c');
+    return {
+      motion: item.motion,
+      expires: set.expires('c'),
+      at: (ms) => set.position('c', ms),
+    };
+  };
+  const record = { velocity: 250, true_track: 90 };
+  const missed = plan(record);
+  const held = plan({
+    ...record,
+    positionUnconfirmed: true,
+    positionCandidate: { lat: 30, lon: 90, ms: t0 + 60_000 },
+  });
+  assert.equal(held.motion.kind, 'arc');
+  assert.equal(held.motion.trackDeg, 90, 'its accepted course');
+  assert.equal(held.motion.maxDtS, missed.motion.maxDtS, 'the usual coast');
+  assert.equal(held.expires, missed.expires);
+  for (const ms of [45_000, 120_000, 300_000])
+    assert.ok(
+      Cesium.Cartesian3.distance(held.at(t0 + ms), missed.at(t0 + ms)) < 1,
+      `${ms} ms`,
     );
 });

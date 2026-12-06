@@ -21,10 +21,13 @@ import {
 import {
   hasStructuredViewIdentity,
   shouldSendViewportImage,
-  shouldStopVoiceAfterRadioTool,
+  shouldReleaseRadioForVoice,
   responseInstructionForToolResult,
   isGlobeViewRefusal,
 } from './realtimeProtocol.js';
+
+/** Longest a tool's spoken follow-up holds Radio muted before it returns. */
+const TOOL_REPLY_WAIT_MS = 8000;
 
 const SOCKET_PATH =
   /^\/ws\/google\.ai\.generativelanguage\.v1(?:alpha|beta)\.GenerativeService\.BidiGenerateContentConstrained$/;
@@ -208,7 +211,6 @@ export class GeminiSessionController {
     this.modelComplete = false;
     this.pendingCompletionStatus = null;
     this.postToolOutput = false;
-    this.stopAfterReply = false;
     this.modelSpoke = false;
     this.transcripts = { assistant: '' };
     this.pendingMapEvents = [];
@@ -233,6 +235,9 @@ export class GeminiSessionController {
     this.microphoneRequested = false;
     this.captureOwner = null;
     this.userActivityOpen = false;
+    this.toolReplyOwed = false;
+    this.toolReplyTimer = null;
+    this.userInputPending = false;
     this.pointerSentKey = null;
     this.pointerAnnounced = null;
     this.pendingPointerContext = null;
@@ -264,6 +269,7 @@ export class GeminiSessionController {
         start: (settings) => this.start(settings),
         setStatus: (...args) => this.setStatus(...args),
         pauseRadioForVoice: () => this.radio.pauseRadioForVoice(),
+        releaseRadioForVoice: () => this.radio?.releaseRadioForVoice(),
         bargeIn: () => this.claimPttPlayback(),
         holdPointer: () => {
           this.heldPointerSnapshot = this.pointer?.hold('keydown');
@@ -321,6 +327,18 @@ export class GeminiSessionController {
         // The shared Radio owner already surfaces a failed start in the UI.
         queueResponseCreate: () => {},
         debugLog: () => {},
+        mayReleaseRadio: () =>
+          this.isActive() &&
+          !this.userActivityOpen &&
+          !this.toolReplyOwed &&
+          !this.userInputPending &&
+          !this.pendingTools &&
+          !this.audio?.pending &&
+          shouldReleaseRadioForVoice({
+            status: this.status,
+            speaker: this.input.speaker,
+            pushToTalkKeyHeld: this.input.pushToTalkKeyHeld,
+          }),
       },
     });
     this.earcon = createProgressEarcon({
@@ -394,6 +412,7 @@ export class GeminiSessionController {
     this.input.updateVoiceButtonLabel();
     if (['idle', 'connecting', 'error'].includes(status))
       this.input.setVoiceSpeaker('idle');
+    if (status === 'listening') this.radio?.releaseRadioForVoice();
   }
 
   send(
@@ -1070,6 +1089,8 @@ export class GeminiSessionController {
     } = {},
   ) {
     if (this.goAway && !serverInterrupted) return false;
+    // New user input owns the speaker until the model's reply completes.
+    this.userInputPending = true;
     const epoch = this.epoch;
     const generation = ++this.inputGeneration;
     const channel = this.channel;
@@ -1142,7 +1163,6 @@ export class GeminiSessionController {
     this.modelComplete = false;
     this.pendingCompletionStatus = null;
     this.postToolOutput = false;
-    this.stopAfterReply = false;
     this.transcripts.assistant = '';
     this.emit({
       type: 'interruption',
@@ -1333,6 +1353,8 @@ export class GeminiSessionController {
         !this.userActivityOpen
       ) {
         this.userActivityOpen = true;
+        this.userInputPending = true;
+        this.radio.pauseRadioForVoice();
         const typedPredecessor = this.typedIntent?.retiredAutomaticPredecessor;
         if (
           this.retiredReplyPending &&
@@ -1448,6 +1470,7 @@ export class GeminiSessionController {
     if (content?.outputTranscription?.text) {
       this.userTurnPending = false;
       this.postToolOutput = true;
+      this.setToolReplyOwed(false);
       this.transcript('assistant', content.outputTranscription);
       if (!messageCurrent()) {
         settleFencedBoundary();
@@ -1462,6 +1485,7 @@ export class GeminiSessionController {
         this.userTurnPending = false;
         this.modelComplete = false;
         this.postToolOutput = true;
+        this.setToolReplyOwed(false);
         if (!this.pttPlaybackSuppressed) {
           this.input.setVoiceSpeaker('ai');
           if (!messageCurrent()) {
@@ -1498,6 +1522,7 @@ export class GeminiSessionController {
       this.automaticActivityOwner = null;
       this.retiredAutomaticActivityOwner = null;
       this.modelComplete = true;
+      this.userInputPending = false;
       this.pendingCompletionStatus = content.interrupted
         ? 'interrupted'
         : 'completed';
@@ -1825,13 +1850,6 @@ export class GeminiSessionController {
           : {}),
       };
     }
-    if (
-      !this.cancelledCalls.has(call.id) &&
-      shouldStopVoiceAfterRadioTool(result) &&
-      !result.radioPlaybackRequested &&
-      !result.radioPlaybackSuppressed
-    )
-      this.stopAfterReply = true;
     // Native call cancellation suppresses its output, without canceling siblings.
     if (!this.cancelledCalls.has(call.id)) {
       if (isGlobeViewRefusal(result) && !skippedGlobeRotation)
@@ -1847,6 +1865,7 @@ export class GeminiSessionController {
           ? 'That action did not run. Wait for fresh user input; do not claim any change or call another tool.'
           : responseInstructionForToolResult(result),
       };
+      this.setToolReplyOwed(true);
       this.send(
         {
           toolResponse: {
@@ -1921,16 +1940,30 @@ export class GeminiSessionController {
     if (!this.isActive()) return;
     this.input.setVoiceSpeaker('idle');
     this.setStatus('listening', msg('Ask or command'));
-    if (this.stopAfterReply && this.postToolOutput) {
-      this.stop({ preserveRadioPlayback: true });
-      return;
-    }
     if (this.goAway) {
       this.finishGoAway();
       return;
     }
     if (this.postToolOutput && this.radio.pendingRadioPlaybackResult)
       void this.radio.startPendingRadioHandoff();
+  }
+
+  /**
+   * A tool result was sent and its spoken follow-up has not started. Radio
+   * stays muted until the model speaks again, or for a bounded wait when it
+   * answers silently.
+   */
+  setToolReplyOwed(owed) {
+    if (this.toolReplyTimer !== null) this.clearTimer(this.toolReplyTimer);
+    this.toolReplyTimer = null;
+    this.toolReplyOwed = Boolean(owed);
+    if (!owed) return;
+    this.toolReplyTimer = this.setTimer(() => {
+      this.toolReplyTimer = null;
+      this.toolReplyOwed = false;
+      this.radio?.releaseRadioForVoice();
+    }, TOOL_REPLY_WAIT_MS);
+    this.toolReplyTimer?.unref?.();
   }
 
   sendTextCommand(text) {
@@ -2489,11 +2522,7 @@ export class GeminiSessionController {
     };
   }
 
-  stop({
-    removeUi = false,
-    preserveStatus = false,
-    preserveRadioPlayback = false,
-  } = {}) {
+  stop({ removeUi = false, preserveStatus = false } = {}) {
     if (this.disposed) return;
     this.epoch++;
     this.inputGeneration++;
@@ -2506,7 +2535,7 @@ export class GeminiSessionController {
     this.abortTools();
     this.earcon.dispose();
     this.radio.invalidateHandoff();
-    this.radio.stopHandoff({ preserveRadioPlayback });
+    this.radio.stopHandoff();
     this.radio.clearPendingPlayback();
     if (this.channel) this.channel.readyState = 'closed';
     this.channel = null;
@@ -2546,7 +2575,6 @@ export class GeminiSessionController {
     this.pendingCompletionStatus = null;
     this.postToolOutput = false;
     this.modelSpoke = false;
-    this.stopAfterReply = false;
     this.seenCalls.clear();
     this.cancelledCalls.clear();
     this.pendingMapEvents = [];
@@ -2569,6 +2597,8 @@ export class GeminiSessionController {
     this.microphoneRequested = false;
     this.captureOwner = null;
     this.userActivityOpen = false;
+    this.setToolReplyOwed(false);
+    this.userInputPending = false;
     this.pointerSentKey = null;
     this.pointerAnnounced = null;
     this.pendingPointerContext = null;

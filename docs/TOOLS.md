@@ -55,7 +55,7 @@ as `structuredContent`, for clients that read only one of them.
 `src/tools/surfaces.js` lists which tools MCP and voice offer. A tool is on
 both unless `TOOL_SURFACES` turns it off; edit an entry to turn a tool on or
 off for one surface. MCP leaves out place search, routing, plain
-weather and wind, the regional brief, the HUD caption, radio, bike share and
+weather and wind, the regional brief, radio, bike share and
 transit, which assistants already cover or which add little without the
 globe. `catalogForSurface(catalog, surface, overrides)` is the
 view a surface exposes: it lists and calls only the tools it offers, while
@@ -80,7 +80,10 @@ The `weather`, `regional`, `terrain`, `summary` and `features` services are the
 application request services from `gods-eye-view/application/requests`.
 `situation_brief` and `military_awareness` run each section whose services are supplied and mark the
 others unavailable. `app` is `{ baseUrl }`, the address links open. The `bikeshare` service is `{ systems, getStations }`: the system registry and
-the GBFS source. `createGeocodePlaceService` resolves place names through `/api/geocode`;
+the GBFS source. `createGeocodePlaceService` resolves place names through `/api/geocode`, preferring
+places inside the box its optional `bounds()` returns (`createToolServices`' `viewBounds`; voice
+reads the view at each lookup with `viewBounds` in `src/voice/viewBounds.js`: the view rectangle, or
+with the horizon in frame a box around the camera, so a name over Austin finds the Austin place);
 `createPlaceSearchService` searches `/api/google/*` and reports when no search key
 is configured; `createRouteService` plans routes through `/api/route`.
 
@@ -237,8 +240,11 @@ skipping names an action already uses, so `next_satellite_pass` stays the
 action. The standalone server supplies the core queries that
 `src/tools/surfaces.js` offers on voice, which leaves out tools that answer
 with images, link to the app, or repeat what voice's app actions answer
-(aircraft, ships, earthquakes, fires, datacenters, dams and satellites
-overhead, which `analyst_query` covers).
+(finding aircraft and ships by name, earthquakes, fires, datacenters, dams
+and satellites overhead, which `analyst_query` covers). `aircraft_in_area`
+and `vessels_in_area` stay on voice: the flights and vessels layers load only
+around the view, and an `analyst_query` beyond the view that finds nothing
+there (or is still loading) names the area call in `loadedAroundView`.
 
 In the browser, `initGevVoiceCommands({ toolCatalog })` takes a function that
 resolves a catalog. App action names go to the action runner; other names the
@@ -304,7 +310,7 @@ and the development server's internal routes. See SECURITY.md.
 | `get_weather` | `weather` | Current conditions at a place or point |
 | `get_weather_map` | `weatherMaps` | The latest NOAA radar, satellite or lightning map image over an area |
 | `get_wind` | `wind` | GFS or IFS model wind 10 m above ground at a location |
-| `get_recent_imagery` | `imagery` | The most recent clear Landsat/Sentinel-2 image of an area (VIIRS fallback) |
+| `get_recent_imagery` | `imagery` | The most recent clear Landsat/Sentinel-2 image of an area (VIIRS fallback). Names the newest 10 m Sentinel-2 day for boxes up to 200 km across. |
 | `find_submarine_cables` | `cables` | TeleGeography cables and landing points by area or name (CC BY-NC-SA 3.0) |
 | `find_infrastructure` | `infrastructure` | OpenStreetMap datacenters or dams in an area, nearest first (ODbL) |
 | `get_bhote_koshi_flood` | `events` | The 2026 Bhote Koshi flood: evidence trail in story order, flood path and imagery dates (CC BY-NC 4.0) |
@@ -316,6 +322,5 @@ and the development server's internal routes. See SECURITY.md.
 | `get_map_features` | `features` | Administrative areas, named places or monuments at a location (needs Overpass) |
 | `situation_brief` | `weather` | Weather, earthquakes, fires, aircraft, ships and cyclones for an area, by section |
 | `military_awareness` | `military` | Military and other aircraft, ships and military installations within 250 km of a point, by section |
-| `get_hud_caption` | `weather`, `summary` | The app's heads-up display caption for an area |
 | `show_in_gods_eye_view` | `app` | A view in God's Eye View: the live panel in clients with MCP Apps, and a link everywhere; takes another answer's view or an area or camera, layers, style, map, marks, something to follow, or street-level photos (Street View or Mapillary) at a place |
 | `panel_request` | `app` | Panel only: loads a path from the app's server for the God's Eye View panel |

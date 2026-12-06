@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createLifecycle } from './lifecycle.js';
 import { createSelection } from './selection.js';
+import { ownsCctvPick } from './pickIds.js';
+import { GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
 import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
 import { fakeInput, fakeInputUnderLabel } from '../../input/testDoubles.mjs';
 import * as picking from '../../data/pickRegistry.js';
@@ -148,6 +150,7 @@ test("a click on a mission label over a camera's card never turns that camera on
       },
       ground: {
         resolveGroundPriors: async () => [],
+        shippedGroundPrior: () => null,
         currentSurfaceRegime: () => null,
       },
       rendering: inert({ refreshHorizonCulling: () => false }),
@@ -231,6 +234,7 @@ test('the card painted on top takes world clicks, whatever is drawn under it', a
     },
     ground: {
       resolveGroundPriors: async () => [],
+      shippedGroundPrior: () => null,
       currentSurfaceRegime: () => 'terrain-globe',
     },
     cards: { teardownAmbientCards: noop },
@@ -241,7 +245,7 @@ test('the card painted on top takes world clicks, whatever is drawn under it', a
       refreshHorizonCulling: () => false,
       refreshCoverageStyles: noop,
       extractPickedCameraId: (hit) =>
-        hit?.set === 'cctv:fixture' ? hit.id : null,
+        hit?.set === 'cctv:fixture' ? (hit.meta?.cameraId ?? hit.id) : null,
     },
     hover: { handleHoverMove: noop },
     health: { syncHealthState: async () => {} },
@@ -337,6 +341,20 @@ test('the card painted on top takes world clicks, whatever is drawn under it', a
   click(null, [ownCard], ['cam-1']);
   // With no card, the bare tap near the aircraft still deselects.
   click(null, [], ['clear']);
+  // Context accepts a registered ray inside the touch radius.
+  picking.registerPickOwner('cctv', (id) =>
+    ownsCctvPick(id, state._recordById, GIZMO_ID_PREFIX),
+  );
+  t.after(() => picking.unregisterPickOwner('cctv'));
+  drilled = [
+    {
+      set: 'cctv:fixture',
+      id: 'cctv-cam-1-ray-tl',
+      meta: { cameraId: 'cam-1' },
+    },
+  ];
+  click(null, [], ['cam-1']);
+  click(null, [foreignCard], []);
   // A contact whose layer acts only on exact hits leaves the card its tap.
   picking.registerPickOwner('test-exact', (id) => id === 'exact:1');
   drilled = ['exact:1'];
@@ -371,4 +389,49 @@ test('the card painted on top takes world clicks, whatever is drawn under it', a
   // A camera icon under another layer's card is that card's click.
   click({ set: 'cctv:fixture', id: 'cam-1' }, [foreignCard, ownCard], []);
   click({ set: 'cctv:fixture', id: 'cam-1' }, [], ['cam-1']);
+});
+
+test('moveStart immediately releases a hover-pinned camera card so it cannot ride up into high altitude', () => {
+  const { viewer, camera } = viewerWithCamera();
+  let hoverCleared = 0;
+  let ambientPushed = 0;
+  const state = {
+    _viewer: viewer,
+    _enabled: true,
+    _hoverCardId: 'cam-ruoholahti',
+  };
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      sprites: {},
+      activation: {},
+      picking: {},
+      focus: {},
+      render: {},
+    },
+    parts: {
+      rendering: { refreshHorizonCulling: () => false },
+      geometryQueue: { enqueueViewGeometry() {} },
+      hover: {
+        clearHoverCard() {
+          hoverCleared++;
+          state._hoverCardId = null;
+        },
+      },
+      cards: {
+        refreshAmbientCards() {},
+        pushAmbientCardEntries() {
+          ambientPushed++;
+        },
+      },
+      presentation: { notifyListeners() {} },
+      navigation: { reopenNearestCamera() {} },
+    },
+  });
+  lifecycle.attachViewListeners();
+  camera.emit('moveStart');
+  assert.equal(hoverCleared, 1);
+  assert.equal(ambientPushed, 1);
+  assert.equal(state._hoverCardId, null);
+  lifecycle.detachViewListeners();
 });

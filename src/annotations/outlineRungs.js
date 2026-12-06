@@ -87,7 +87,7 @@ export function nominatimKindFor({ scope, groundsLike, pointLike, around }) {
  * not pick the part the ask is about; with no part holding the anchor, the
  * order is kept.
  */
-export function anchorPartFirst(polygons, points) {
+function anchorPartFirst(polygons, points) {
   for (const { lat, lon } of points) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     const at = polygons.findIndex((polygon) =>
@@ -289,11 +289,10 @@ export function createOutlineRungs({
       if (!fp) return null;
       const patch = finish(fp, asScope);
       if (patch?.ring) {
-        patch.outlineCredit = provider === 'openfreemap' ? 'tiles' : 'osm';
         // Which source answered, so a stored area names it (OpenFreeMap or
         // Nominatim) instead of defaulting to the Overpass rungs.
         patch.outlineSource = provider;
-        ctx.credit?.(patch.outlineCredit);
+        ctx.credit?.(provider === 'openfreemap' ? 'tiles' : 'osm');
         // One line per answered outline, like the resolver's own trace.
         console.log(
           `[Outline] "${ctx.target || ''}": scope=${asScope} → ${provider}` +
@@ -372,5 +371,35 @@ export function createOutlineRungs({
     return baseResult;
   }
 
-  return { resolve };
+  /**
+   * A named city or administrative region's outline from the guarded
+   * Nominatim route, for counts over a region: the polygon (with holes) that
+   * contains the resolved place at `lat, lon`, or what the lookup said
+   * (null, undefined, unavailable or rateLimited).
+   *
+   * @param {{query: string, scope: string, lat: number, lon: number, signal?: AbortSignal}} ask
+   */
+  async function regionOutline({ query, scope, lat, lon, signal }) {
+    const text = String(query || '').trim();
+    if (!isNamedAsk(text)) return null;
+    const outline = await nominatim.lookup(
+      {
+        query: text,
+        kind: scope === 'city' ? 'city' : 'admin',
+        lat,
+        lon,
+        anchorLat: lat,
+        anchorLon: lon,
+      },
+      { signal },
+    );
+    if (!outline?.polygons?.length) return outline;
+    if (!containsAnchor(outline.polygons, lat, lon)) return null;
+    return {
+      polygons: anchorPartFirst(outline.polygons, [{ lat, lon }]),
+      name: outline.name,
+    };
+  }
+
+  return { resolve, regionOutline };
 }

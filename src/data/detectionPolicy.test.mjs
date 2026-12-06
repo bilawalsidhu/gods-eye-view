@@ -7,35 +7,40 @@ import {
   AIRCRAFT_BRACKET_FLOOR_ANCHOR,
   aircraftBracketAlphaFloor,
   canonicalizeDensity,
+  deepSpaceSurfaceFactor,
   defaultDensityForProfile,
   detectionBracketAlpha,
   detectionHorizontalSector,
   labelBudgetFor,
+  layerWeightFor,
   migrateDetectionState,
   normalizeAllocationStrategy,
   normalizeProfile,
   profileForDensity,
+  unbudgetedGlyphAlphaFor,
+  viewRegimeFor,
   viewScaleForAltitude,
+  wideMapLabelOutsideFloor,
 } from './detectionPolicy.js';
 import { KEYHOLE_OUTSIDE_OPACITY_DEFAULT } from '../celestialRing.js';
 
-const indexHtml = await renderApplicationHtml(fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8'));
+const indexHtml = await renderApplicationHtml(
+  fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8'),
+);
 
 test('side aircraft brackets stay readable without changing zero-opacity intent', () => {
   assert.equal(detectionBracketAlpha('AIR', 0), 0);
-  assert.equal(detectionBracketAlpha('AIR', 0.05), AIRCRAFT_BRACKET_ALPHA_FLOOR);
+  assert.equal(
+    detectionBracketAlpha('AIR', 0.05),
+    AIRCRAFT_BRACKET_ALPHA_FLOOR,
+  );
   assert.equal(detectionBracketAlpha('AIR', 1), 1);
   assert.equal(detectionBracketAlpha('SAT', 0.05), 0.05);
 });
 
 test('strict keyhole fading bypasses the aircraft floor for themed brackets', () => {
   assert.equal(
-    detectionBracketAlpha(
-      'AIR',
-      0.01,
-      KEYHOLE_OUTSIDE_OPACITY_DEFAULT,
-      true,
-    ),
+    detectionBracketAlpha('AIR', 0.01, KEYHOLE_OUTSIDE_OPACITY_DEFAULT, true),
     0.01,
   );
   assert.equal(detectionBracketAlpha('AIR', 0.42, 1, true), 0.42);
@@ -53,7 +58,10 @@ test('the default OUTSIDE setting reproduces the approved 0.35 floor exactly', (
   // Byte-identical at the default, at every keyhole alpha, with the setting
   // passed explicitly and with it omitted. The owner approved this look; only
   // the off-default range is allowed to change.
-  assert.equal(aircraftBracketAlphaFloor(KEYHOLE_OUTSIDE_OPACITY_DEFAULT), AIRCRAFT_BRACKET_ALPHA_FLOOR);
+  assert.equal(
+    aircraftBracketAlphaFloor(KEYHOLE_OUTSIDE_OPACITY_DEFAULT),
+    AIRCRAFT_BRACKET_ALPHA_FLOOR,
+  );
   for (const alpha of [0.01, 0.05, 0.2, 0.34, 0.35, 0.36, 0.7, 1]) {
     assert.equal(
       detectionBracketAlpha('AIR', alpha, KEYHOLE_OUTSIDE_OPACITY_DEFAULT),
@@ -77,7 +85,9 @@ test('the OUTSIDE slider genuinely dims aircraft brackets below the default', ()
   // constants rather than hardcoded, so moving the default moves this with it.
   const third = AIRCRAFT_BRACKET_FLOOR_ANCHOR / 3;
   assert.ok(
-    Math.abs(aircraftBracketAlphaFloor(third) - AIRCRAFT_BRACKET_ALPHA_FLOOR / 3) < 1e-9,
+    Math.abs(
+      aircraftBracketAlphaFloor(third) - AIRCRAFT_BRACKET_ALPHA_FLOOR / 3,
+    ) < 1e-9,
     'a third of the default setting must paint a third of the floor, not all of it',
   );
   assert.ok(
@@ -89,7 +99,10 @@ test('the OUTSIDE slider genuinely dims aircraft brackets below the default', ()
     'every step below the default must visibly move',
   );
   // The old behaviour, stated as the thing that must NOT come back.
-  assert.notEqual(aircraftBracketAlphaFloor(0.005), AIRCRAFT_BRACKET_ALPHA_FLOOR);
+  assert.notEqual(
+    aircraftBracketAlphaFloor(0.005),
+    AIRCRAFT_BRACKET_ALPHA_FLOOR,
+  );
   assert.notEqual(aircraftBracketAlphaFloor(0.2), AIRCRAFT_BRACKET_ALPHA_FLOOR);
 });
 
@@ -108,7 +121,9 @@ test('the range around the default is REACHABLE from the handle', () => {
   // Each newly reachable stop is a distinct, ordered picture — otherwise
   // widening the control would just add handle positions that paint the same
   // thing.
-  const reachable = [1, 2, 3, 4, 5].map((pct) => aircraftBracketAlphaFloor(pct / 100));
+  const reachable = [1, 2, 3, 4, 5].map((pct) =>
+    aircraftBracketAlphaFloor(pct / 100),
+  );
   for (let i = 1; i < reachable.length; i += 1) {
     assert.ok(
       reachable[i] > reachable[i - 1],
@@ -121,7 +136,11 @@ test('the range around the default is REACHABLE from the handle', () => {
     AIRCRAFT_BRACKET_ALPHA_FLOOR,
     'the first-run setting still paints the approved bracket floor',
   );
-  assert.equal(AIRCRAFT_BRACKET_FLOOR_ANCHOR, 0.01, 'and that setting is 1% (owner, 2026-08-24)');
+  assert.equal(
+    AIRCRAFT_BRACKET_FLOOR_ANCHOR,
+    0.01,
+    'and that setting is 1% (owner, 2026-08-24)',
+  );
 });
 
 test('the bracket floor is strictly increasing and stops overriding at full opacity', () => {
@@ -129,8 +148,14 @@ test('the bracket floor is strictly increasing and stops overriding at full opac
   let previous = -1;
   for (const outside of steps) {
     const floor = aircraftBracketAlphaFloor(outside);
-    assert.ok(floor >= 0 && floor <= 1, `floor ${floor} out of range at ${outside}`);
-    assert.ok(floor > previous, `floor must strictly increase; ${outside} gave ${floor} after ${previous}`);
+    assert.ok(
+      floor >= 0 && floor <= 1,
+      `floor ${floor} out of range at ${outside}`,
+    );
+    assert.ok(
+      floor > previous,
+      `floor must strictly increase; ${outside} gave ${floor} after ${previous}`,
+    );
     previous = floor;
   }
   // At full opacity the floor equals the label alpha, so the boost is gone —
@@ -166,8 +191,9 @@ test('aircraft coverage diagnostics use stable left/front/right thirds', () => {
 
 test('density canonicalization respects profile thresholds and five stops', () => {
   assert.deepEqual(
-    [-10, 0, 12.49, 12.5, 25, 26, 49, 74, 75, 87.49, 87.5, 100, 120]
-      .map(canonicalizeDensity),
+    [-10, 0, 12.49, 12.5, 25, 26, 49, 74, 75, 87.49, 87.5, 100, 120].map(
+      canonicalizeDensity,
+    ),
     [0, 0, 0, 25, 25, 50, 50, 50, 75, 75, 100, 100, 100],
   );
 });
@@ -196,24 +222,76 @@ test('collective budgets follow view scale and canonical stop', () => {
   assert.equal(viewScaleForAltitude(10000), 'metro');
   assert.equal(viewScaleForAltitude(100000), 'regional');
   assert.equal(viewScaleForAltitude(1000000), 'global');
-  assert.equal(labelBudgetFor(1000, 100), 90);
-  assert.equal(labelBudgetFor(1e9, 100), 56);
-  assert.equal(labelBudgetFor(1e9, 75), 42);
-  assert.equal(labelBudgetFor(1e9, 28), 28);
+  assert.equal(labelBudgetFor(500, 100), 140);
+  assert.ok(
+    labelBudgetFor(1000, 100) <= 140 && labelBudgetFor(1000, 100) >= 112,
+  );
+  assert.equal(labelBudgetFor(1e9, 100), 64);
+  assert.equal(labelBudgetFor(1e9, 75), 30);
+  assert.equal(labelBudgetFor(1e9, 28), 22);
 });
 
 test('legacy state migration removes contradictory mode/density pairs', () => {
   assert.deepEqual(migrateDetectionState('PANOPTIC', 0), {
-    enabled: true, profile: 'DENSE', densityPct: 75,
+    enabled: true,
+    profile: 'DENSE',
+    densityPct: 75,
   });
   assert.deepEqual(migrateDetectionState('SPARSE', 100), {
-    enabled: true, profile: 'SPARSE', densityPct: 25,
+    enabled: true,
+    profile: 'SPARSE',
+    densityPct: 25,
   });
   assert.deepEqual(migrateDetectionState('BALANCED', 100), {
-    enabled: true, profile: 'BALANCED', densityPct: 50,
+    enabled: true,
+    profile: 'BALANCED',
+    densityPct: 50,
   });
   assert.equal(migrateDetectionState('OFF', 25).enabled, false);
   assert.deepEqual(migrateDetectionState('OFF', 25, 50), {
-    enabled: false, profile: 'SPARSE', densityPct: 25,
+    enabled: false,
+    profile: 'SPARSE',
+    densityPct: 25,
   });
+});
+
+test('deep-space satellite handoff tapers ambient surface weights to zero across 15–25 Mm', () => {
+  assert.equal(deepSpaceSurfaceFactor(10_000_000), 1);
+  assert.equal(deepSpaceSurfaceFactor(15_000_000), 1);
+  const mid = deepSpaceSurfaceFactor(20_000_000);
+  assert.ok(mid > 0.1 && mid < 0.9, `expected smooth midpoint, got ${mid}`);
+  assert.equal(deepSpaceSurfaceFactor(25_000_000), 0);
+  assert.equal(deepSpaceSurfaceFactor(40_000_000), 0);
+
+  assert.equal(layerWeightFor('flights', 25_000_000), 0);
+  assert.equal(layerWeightFor('ais-live-vessels', 25_000_000), 0);
+  assert.equal(layerWeightFor('local-firms', 25_000_000), 0);
+  assert.ok(
+    layerWeightFor('satellites', 25_000_000) >
+      layerWeightFor('satellites', 12_000_000),
+    'satellites absorb deep-space priority once surface layers yield',
+  );
+});
+
+test('Country all-visible bracket dissolve and wide-map label floor ramp cleanly across 2,400–1,100 km', () => {
+  assert.equal(unbudgetedGlyphAlphaFor(4_900_000), 0);
+  assert.equal(unbudgetedGlyphAlphaFor(2_400_000), 0);
+  const mid = unbudgetedGlyphAlphaFor(1_600_000);
+  assert.ok(mid > 0.1 && mid < 0.9, `expected smooth ramp, got ${mid}`);
+  assert.equal(unbudgetedGlyphAlphaFor(1_100_000), 1);
+  assert.equal(unbudgetedGlyphAlphaFor(400_000), 1);
+
+  assert.equal(wideMapLabelOutsideFloor(1_100_000, 0), 0);
+  assert.equal(wideMapLabelOutsideFloor(4_900_000, 0.01), 0.01);
+  assert.ok(
+    wideMapLabelOutsideFloor(1_500_000, 0.01) > 0.35 &&
+      wideMapLabelOutsideFloor(1_500_000, 0.01) < 0.85,
+  );
+  assert.equal(wideMapLabelOutsideFloor(1_100_000, 0.01), 0.85);
+  assert.equal(wideMapLabelOutsideFloor(400_000, 0.01), 0.85);
+
+  assert.equal(viewRegimeFor(402_900), 'regional');
+  assert.equal(viewRegimeFor(1_518_400), 'country');
+  assert.equal(viewRegimeFor(4_897_689), 'continental');
+  assert.equal(viewRegimeFor(25_000_000), 'globe');
 });

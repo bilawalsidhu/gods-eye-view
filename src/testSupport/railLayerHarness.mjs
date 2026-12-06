@@ -1,7 +1,7 @@
 // A Rail layer on a scene host bound to fake renderer ports (draw, camera,
 // frame, globe, query, input), a scripted proxy and fake camera services
 // that record what the layer asks of the camera. Shared by the Rail layer's
-// tests that run a whole layer (camera follow, live-only feeds, ground
+// tests that run a whole layer (the camera on a selection, live-only feeds, ground
 // height, layer stats, selected route lines).
 import { createRailLayer } from '../layers/rail/index.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
@@ -10,13 +10,22 @@ import { scale } from '../geo/vector.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeDrawPort } from './fakeDrawPort.mjs';
 import { layerPlacement } from '../data/placementProvider.js';
-import { CAMERA_DEBOUNCE_MS } from '../layers/rail/policy.js';
-import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
 import { publicRailCatalog } from '../data/railFeeds.js';
+import { CAMERA_DEBOUNCE_MS } from '../data/transitPolicy.js';
 
 /** The tests' wall clock at the start: 2026-09-10T00:26:40Z. */
 export const RAIL_HARNESS_T0 = 1_789_000_000_000;
 export const BOSTON = Object.freeze({ lat: 42.3601, lon: -71.0589 });
+
+/**
+ * Whether a train's playback glides along its reports now: what the tests
+ * wait for before they pick a moving train.
+ * @param {{sample?: object}|null|undefined} entry
+ */
+export function railTrainMoving(entry) {
+  const sample = entry?.sample;
+  return sample?.phase === 'playing' && sample.segmentSpeedMps > 0;
+}
 
 /** A train as the rail proxy sends it. */
 export function railTrain(id, lat, lon, extra = {}) {
@@ -59,8 +68,8 @@ const headersOf = (values = {}) => ({
 
 /**
  * The harness. `feeds` scripts each feed's live answer, one call per poll:
- * an array of trains (200), `{positions: 'schedule'}` (a 200 answer with
- * no live positions, which the layer must not draw), `{status, backoff?, retryInSec?}` (a failure as the proxy
+ * an array of trains (200), `{positions, trains?}` (a 200 answer whose
+ * positions all come from `positions`, such as a server's `schedule`), `{status, backoff?, retryInSec?}` (a failure as the proxy
  * answers it), or nothing (502). `schedules` holds the schedule packs the
  * proxy serves for stop labels (404 otherwise).
  * `requested`, `requestedSchedules` and `requestedPaths` list the feed ids
@@ -71,7 +80,7 @@ const headersOf = (values = {}) => ({
  *   ground?: object,
  *   stops?: object|null, scheduleStops?: boolean,
  *   paths?: Record<string, object>|null, fleet?: object|null,
- *   placement?: object|null}} [options]
+ *   placement?: object|null, capabilities?: Set<string>|null}} [options]
  *   `ground`: a floor service in place of the always-cold stub; `catalog`:
  *   the server's feed catalog (it may list fewer feeds than are bundled; a
  *   promise answers when it settles, a function is called per request and
@@ -84,7 +93,8 @@ const headersOf = (values = {}) => ({
  *   source has no path route at all); `fleet`: the fleet-model services
  *   (testSupport/fleetModelFakes.mjs), with a camera that looks straight
  *   down for them (none by default: trains stay icons); `placement`: a
- *   host-supplied placement provider (../data/placementProvider.js).
+ *   host-supplied placement provider (../data/placementProvider.js);
+ *   `capabilities`: the renderer's (none by default).
  */
 /** The frame of an eye over `view`'s place looking straight down. */
 function lookingDown(view) {
@@ -104,6 +114,7 @@ export function railLayerHarness(
     paths = null,
     fleet = null,
     placement = null,
+    capabilities = null,
   } = {},
 ) {
   const T0 = RAIL_HARNESS_T0;
@@ -275,6 +286,7 @@ export function railLayerHarness(
     globe,
     query,
     input,
+    ...(capabilities ? { capabilities } : {}),
   });
 
   const feeds = new Map();
@@ -308,15 +320,15 @@ export function railLayerHarness(
           headers: headersOf(),
           json: async () => ({ fetchedAt: Date.now(), trains: answer }),
         };
-      if (answer?.positions === 'schedule')
+      if (typeof answer?.positions === 'string')
         return {
           ok: true,
           status: 200,
           headers: headersOf({ 'x-gev-cache': 'SCHEDULE' }),
           json: async () => ({
             fetchedAt: Date.now(),
-            positions: 'schedule',
-            trains: [],
+            positions: answer.positions,
+            trains: answer.trains ?? [],
           }),
         };
       const status = answer?.status ?? 502;
@@ -392,12 +404,11 @@ export function railLayerHarness(
       ...(fleet ? { fleet } : {}),
       ...(placement ? { placement: layerPlacement(placement, 'rail') } : {}),
       camera: {
-        framing: WORLD_FOCUS_FRAMING.train,
+        // The shell's policy refuses inside the Cockpit, after the request.
         requestWorldFocus(detail) {
           focusRequests.push(detail);
-          return true;
+          return !cockpit;
         },
-        isCockpitActive: () => cockpit,
       },
     },
   });
@@ -416,8 +427,8 @@ export function railLayerHarness(
     else globalThis.window = originalWindow;
   });
 
-  const state = () => layer._railStateForTest();
-  const parts = () => layer._railPartsForTest();
+  const state = () => layer.testing._railStateForTest();
+  const parts = () => layer.testing._railPartsForTest();
   /** Let pending promises (a poll's fetch, JSON and packs) settle. */
   const settle = async () => {
     for (let i = 0; i < 24; i += 1) await Promise.resolve();

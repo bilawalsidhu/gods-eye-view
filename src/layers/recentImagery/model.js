@@ -1,6 +1,4 @@
-// Marks text for i18n extraction; the UI translates it with t(). Kept local
-// because AI tool services import this module outside the browser.
-const msg = (text) => text;
+import { msg } from '../../i18n/marker.js';
 
 /**
  * Pure domain model for the Recent Imagery layer: products, the selection box,
@@ -19,12 +17,31 @@ const FIT_HEIGHT_KM = Object.freeze({ min: 5, max: 400 });
 const MERCATOR_LAT_LIMIT = 85.0511;
 const MAX_CLOUD_FOR_CLEAR = 20;
 const PIN_BOX_SIDE_KM = 10;
+/** A site's box reaches past its outline by this share of its span a side. */
+const SITE_PADDING = 0.075;
+/**
+ * A site's box grows to at least this side. The layer has no minimum of its
+ * own; at 30 m a pixel, 1 km is about 33 pixels, enough to show a building
+ * and what is round it.
+ */
+const MIN_SITE_SIDE_KM = 1;
 const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
 const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
 const DAY_MS = 86_400_000;
-const PRODUCT_ORDER = ['S30', 'L30', 'VIIRS'];
-const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+const PRODUCT_ORDER = ['S2', 'S30', 'L30', 'VIIRS'];
+
+/** Longest box side the 10 m Sentinel-2 product serves. */
+export const TEN_M_MAX_SIDE_KM = 200;
+
+/** The two imagery slots a comparison drapes. */
+export const SLOT_IDS = ['a', 'b'];
+
+/** `value` clamped to 0..1, or `fallback` when it is not a number. */
+export function clampUnit(value, fallback = 1) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.min(1, number)) : fallback;
+}
 
 /**
  * Keyless, browser-direct imagery products. HLS products are searched via
@@ -32,6 +49,90 @@ const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
  * `source` is the on/off group the row chips toggle.
  */
 export const PRODUCTS = Object.freeze({
+  S2: Object.freeze({
+    label: 'S2 L2A', // i18n-ignore: product code
+    name: msg('Sentinel-2'),
+    source: 's2',
+    sensor: msg('Sentinel-2 L2A'),
+    resolutionM: 10,
+    gibsLayer: null,
+    maxLevel: 16,
+    format: 'png',
+    cmrCollection: null,
+    cog: true,
+    stac: Object.freeze({
+      endpoint: 'https://earth-search.aws.element84.com/v1/search',
+      collection: 'sentinel-2-l2a',
+      assetOrigin: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com',
+      // Only what a granule reads: a 100-item page drops from about 2 MB to
+      // 155 kB. Earth Search keeps every asset an include does not name, so
+      // the unused ones are excluded by name.
+      fields: Object.freeze({
+        include: Object.freeze([
+          'id',
+          'geometry',
+          'collection',
+          'properties.datetime',
+          'properties.eo:cloud_cover',
+          'properties.proj:epsg',
+          'properties.proj:code',
+          'assets.visual.href',
+          'assets.visual.proj:transform',
+          'assets.visual.proj:shape',
+          'assets.visual.proj:epsg',
+          'assets.visual.proj:code',
+          'assets.thumbnail.href',
+          // The reflectance bands, read instead of the TCI where it clips
+          // (see tone.js).
+          'properties.earthsearch:boa_offset_applied',
+          'assets.red.href',
+          'assets.green.href',
+          'assets.blue.href',
+        ]),
+        exclude: Object.freeze([
+          'links',
+          ...[
+            'aot',
+            'cloud',
+            'coastal',
+            'granule_metadata',
+            'nir',
+            'nir08',
+            'nir09',
+            'product_metadata',
+            'rededge1',
+            'rededge2',
+            'rededge3',
+            'scl',
+            'snow',
+            'swir16',
+            'swir22',
+            'tileinfo_metadata',
+            'wvp',
+          ].map((name) => `assets.${name}`),
+          ...[
+            'aot',
+            'blue',
+            'coastal',
+            'green',
+            'nir',
+            'nir08',
+            'nir09',
+            'red',
+            'rededge1',
+            'rededge2',
+            'rededge3',
+            'scl',
+            'swir16',
+            'swir22',
+            'visual',
+            'wvp',
+          ].map((name) => `assets.${name}-jp2`),
+        ]),
+      }),
+    }),
+    overview: false,
+  }),
   S30: Object.freeze({
     label: 'HLS S30', // i18n-ignore: product code
     name: msg('Sentinel-2'),
@@ -144,6 +245,26 @@ export function nonCrossingBoxes(box) {
 }
 
 /**
+ * Whether two boxes share any ground, edges included. Either may cross the
+ * dateline. A box with a missing or nonfinite edge overlaps nothing.
+ * @param {object} first Degrees box.
+ * @param {object} second Degrees box.
+ * @returns {boolean}
+ */
+export function boxesOverlap(first, second) {
+  const others = nonCrossingBoxes(second);
+  return nonCrossingBoxes(first).some((a) =>
+    others.some(
+      (b) =>
+        a.west <= b.east &&
+        b.west <= a.east &&
+        a.south <= b.north &&
+        b.south <= a.north,
+    ),
+  );
+}
+
+/**
  * Side lengths of a box in km: the longitude span at its mid-latitude (the
  * short arc when the box crosses the dateline; a west <= east box is not
  * shortened), and its latitude span.
@@ -178,6 +299,10 @@ export function validateBox(box) {
   const { west, south, east, north } = normalized;
   if (Math.abs(west) > 180 || Math.abs(east) > 180)
     return refuse('invalid', msg('Longitudes must be within ±180°'));
+  // Size first: a whole-globe view should offer ZOOM IN, not the ±85° refusal.
+  const { width, height } = boxSideKm(normalized);
+  if (width > MAX_BOX_SIDE_KM || height > MAX_BOX_SIDE_KM)
+    return refuse('too-large', sizeRefusal('Box', Math.max(width, height)));
   if (
     Math.abs(south) > MERCATOR_LAT_LIMIT ||
     Math.abs(north) > MERCATOR_LAT_LIMIT
@@ -188,22 +313,17 @@ export function validateBox(box) {
     );
   if (lonSpanDeg(west, east) === 0 || north === south)
     return refuse('degenerate', msg('Box must enclose an area'));
-  const { width, height } = boxSideKm(normalized);
-  if (width > MAX_BOX_SIDE_KM || height > MAX_BOX_SIDE_KM)
-    return refuse('too-large', tooLargeMessage(Math.max(width, height)));
   return { ok: true, box: normalized };
 }
 
 const formatKm = (km) => Math.round(Number(km) || 0).toLocaleString('en-US');
 
-// One short line each: the panel's hint says what to do about it.
-function tooLargeMessage(sideKm) {
-  return `Box is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
-}
-
-/** The refusal for USE VIEW when the camera sees more than the cap allows. */
-export function viewTooLargeMessage(sideKm) {
-  return `View is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
+/**
+ * One short line; the panel's hint says what to do about it. `noun` is 'Box'
+ * or 'View' (USE VIEW), as src/ui/recentImagery.js reads it back.
+ */
+export function sizeRefusal(noun, sideKm) {
+  return `${noun} is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
 }
 
 /**
@@ -220,6 +340,60 @@ export function fitViewHeightM({ width, height, fovy } = {}) {
   const halfWidth = valid ? Math.tan(fovy / 2) * aspect : Math.tan(Math.PI / 6);
   const km = FIT_VIEW_KM / (2 * halfWidth);
   return Math.min(FIT_HEIGHT_KM.max, Math.max(FIT_HEIGHT_KM.min, km)) * 1000;
+}
+
+/** A box's view leaves this much room round it. */
+const BOX_VIEW_MARGIN = 1.2;
+/** No lower than this over a small site. */
+const BOX_VIEW_MIN_KM = 1;
+
+/**
+ * The camera height, in metres, at which a top-down view shows all of `box`
+ * with a little room round it: the box's ground width and height against
+ * the view's half-angles (as `fitViewHeightM`), at least 1 km.
+ * @param {object} box Degrees box (west > east across the dateline).
+ * @param {{ width?: number, height?: number, fovy?: number }} view Canvas size in px, vertical FOV in radians.
+ * @returns {number | null} Null without a valid box.
+ */
+export function boxViewHeightM(box, { width, height, fovy } = {}) {
+  const normalized = normalizeBox(box);
+  if (!normalized) return null;
+  const aspect = Number(width) / Number(height);
+  const valid =
+    Number.isFinite(aspect) && aspect > 0 && fovy > 0 && fovy < Math.PI;
+  const halfTall = valid ? Math.tan(fovy / 2) : Math.tan(Math.PI / 6);
+  const halfWide = valid ? halfTall * aspect : halfTall;
+  const lat = ((normalized.south + normalized.north) / 2) * (Math.PI / 180);
+  const wideKm =
+    lonSpanDeg(normalized.west, normalized.east) *
+    KM_PER_DEG_LAT *
+    Math.cos(lat);
+  const tallKm = (normalized.north - normalized.south) * KM_PER_DEG_LAT;
+  const km =
+    Math.max(wideKm / (2 * halfWide), tallKm / (2 * halfTall)) *
+    BOX_VIEW_MARGIN;
+  return Math.max(BOX_VIEW_MIN_KM, km) * 1000;
+}
+
+/**
+ * The latitude ZOOM IN centres on: the target's, moved towards the equator
+ * until the top-down view at `heightM` stays inside ±85.05°, where boxes
+ * are accepted. The view's half-height is the arc a ray at half the
+ * vertical FOV reaches on a sphere (without a FOV, a 60° view).
+ * @param {number} lat Target latitude in degrees.
+ * @param {number} heightM Camera height in metres.
+ * @param {number} [fovy] Vertical FOV in radians.
+ * @returns {number}
+ */
+export function fitCentreLat(lat, heightM, fovy) {
+  const halfAngle = fovy > 0 && fovy < Math.PI ? fovy / 2 : Math.PI / 6;
+  const radiusKm = (KM_PER_DEG_LAT * 180) / Math.PI;
+  const ratio = (radiusKm + heightM / 1000) / radiusKm;
+  const halfArcDeg =
+    ((Math.asin(Math.min(1, ratio * Math.sin(halfAngle))) - halfAngle) * 180) /
+    Math.PI;
+  const limit = MERCATOR_LAT_LIMIT - halfArcDeg;
+  return Math.max(-limit, Math.min(limit, lat));
 }
 
 /**
@@ -271,6 +445,54 @@ export function boxFromPin(lon, lat, sideKm = PIN_BOX_SIDE_KM) {
   return result.ok ? result.box : null;
 }
 
+/**
+ * The box for a site from its outline's degrees box (west > east across the
+ * dateline): padded `SITE_PADDING` a side, each side grown about the centre
+ * to at least `MIN_SITE_SIDE_KM`. A site over the size cap gets the largest
+ * box allowed, centred on it (`centred: true`). A box the layer cannot show
+ * (beyond the latitude limit) is returned for the layer to refuse.
+ * @param {object} outline Degrees box.
+ * @returns {{ box: object, centred: boolean } | null} Null for a nonfinite outline.
+ */
+export function boxForSite(outline) {
+  const site = normalizeBox(outline);
+  if (!site) return null;
+  const centre = boxCentre(site);
+  const cosLat = Math.cos(toRadians(centre.lat));
+  const halfLonSpan =
+    (lonSpanDeg(site.west, site.east) / 2) * (1 + 2 * SITE_PADDING);
+  const halfLatSpan = ((site.north - site.south) / 2) * (1 + 2 * SITE_PADDING);
+  if (
+    2 * halfLonSpan * KM_PER_DEG_LAT * cosLat > MAX_BOX_SIDE_KM ||
+    2 * halfLatSpan * KM_PER_DEG_LAT > MAX_BOX_SIDE_KM
+  ) {
+    // 5 m under the cap: a share link rounds edges to 1e-5° (about 1 m),
+    // which can put the cap itself over it.
+    const box = boxFromPin(centre.lon, centre.lat, MAX_BOX_SIDE_KM - 0.005);
+    if (box) return { box, centred: true };
+  }
+  const minHalfDeg = MIN_SITE_SIDE_KM / 2 / KM_PER_DEG_LAT;
+  const halfLon = Math.max(halfLonSpan, cosLat > 0 ? minHalfDeg / cosLat : 0);
+  const halfLat = Math.max(halfLatSpan, minHalfDeg);
+  // Padding never carries a site inside the latitude limit beyond it.
+  const inside =
+    Math.abs(site.south) <= MERCATOR_LAT_LIMIT &&
+    Math.abs(site.north) <= MERCATOR_LAT_LIMIT;
+  const clampLat = (value) =>
+    inside
+      ? Math.max(-MERCATOR_LAT_LIMIT, Math.min(MERCATOR_LAT_LIMIT, value))
+      : value;
+  return {
+    box: {
+      west: wrapLon(centre.lon - halfLon),
+      south: clampLat(centre.lat - halfLat),
+      east: wrapLon(centre.lon + halfLon),
+      north: clampLat(centre.lat + halfLat),
+    },
+    centred: false,
+  };
+}
+
 function mapBox(box, fn) {
   if (!box || typeof box !== 'object') return null;
   // Converting first would turn a blank edge into 0 before normalizeBox sees it.
@@ -291,11 +513,6 @@ export function boxFromDegrees(rectangle) {
   return mapBox(rectangle, (degrees) => degrees);
 }
 
-/** Degrees box from a radians rectangle (Cesium `Rectangle` shape). */
-export function boxFromRectangle(rectangle) {
-  return mapBox(rectangle, (radians) => (Number(radians) * 180) / Math.PI);
-}
-
 /** Degrees box → signed integers at degrees × 100000 (the share-link form). */
 export function quantizeBox(box) {
   return mapBox(normalizeBox(box), (value) => Math.round(value * QUANTUM));
@@ -304,6 +521,41 @@ export function quantizeBox(box) {
 /** Inverse of `quantizeBox`. */
 export function dequantizeBox(ints) {
   return mapBox(ints, (value) => Number(value) / QUANTUM);
+}
+
+/**
+ * Whether the 10 m product serves a box: its longer side is at most `TEN_M_MAX_SIDE_KM`.
+ * Measured on the share-link rounding of the box, so a shared link gives the
+ * same answer as the box it came from.
+ * @param {object} box Degrees box.
+ * @returns {boolean}
+ */
+export function tenMetreAllowed(box) {
+  const ints = quantizeBox(box);
+  if (!ints) return false;
+  const { width, height } = boxSideKm(dequantizeBox(ints));
+  return Math.max(width, height) <= TEN_M_MAX_SIDE_KM;
+}
+
+/**
+ * The credit of a candidate's imagery. Licence and provider names stay
+ * as written, like the GIBS credit.
+ * @param {{ product?: string, day?: string }} candidate
+ * @returns {string}
+ */
+export function creditFor(candidate) {
+  if (candidate?.product === 'S2') {
+    const year = String(candidate.day ?? '').slice(0, 4);
+    return `Contains modified Copernicus Sentinel data ${year} · Earth Search`;
+  }
+  return 'NASA GIBS';
+}
+
+/** A day's scene ids in order. The same key with other scenes draws other pixels. */
+export function sceneKey(candidate) {
+  return (candidate?.granules ?? [])
+    .map((granule) => granule?.id ?? '')
+    .join('\n');
 }
 
 function isValidDay(day) {
@@ -339,12 +591,6 @@ export function dayTime(day) {
   return isValidDay(day) ? Date.parse(`${day}T00:00:00Z`) : null;
 }
 
-/** `Sep 18` for a `YYYY-MM-DD` day; '' otherwise. */
-export function shortDay(day) {
-  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(day || ''));
-  return match ? `${MONTHS[Number(match[1]) - 1]} ${Number(match[2])}` : '';
-}
-
 /** `17:12` (UTC) for an ISO timestamp; '' when unparseable. */
 export function hhmm(iso) {
   const time = Date.parse(iso);
@@ -360,7 +606,7 @@ function candidateKey(product, day) {
 
 /** Split a candidate key; null when the product is unknown or the day invalid. */
 export function parseCandidateKey(key) {
-  const match = /^(S30|L30|VIIRS):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
+  const match = /^(S2|S30|L30|VIIRS):(\d{4}-\d{2}-\d{2})$/.exec(String(key));
   if (!match || !isValidDay(match[2])) return null;
   return { product: match[1], day: match[2] };
 }
@@ -447,8 +693,23 @@ export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
   return out;
 }
 
+/** Lon/lat bounds of a ring. */
+export function ringBounds(ring) {
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const [lon, lat] of ring) {
+    if (lon < west) west = lon;
+    if (lon > east) east = lon;
+    if (lat < south) south = lat;
+    if (lat > north) north = lat;
+  }
+  return { west, south, east, north };
+}
+
 /**
- * Merge candidate lists newest day first, then S30, L30, VIIRS; the first
+ * Merge candidate lists newest day first, then S2, S30, L30, VIIRS; the first
  * occurrence of a key wins.
  * @param {Array<Array<object>>} lists
  * @returns {Array<object>}
@@ -470,7 +731,7 @@ export function mergeCandidates(lists) {
   );
 }
 
-function pointInPolygon(lon, lat, ring) {
+export function pointInPolygon(lon, lat, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
     const [xi, yi] = ring[i];
@@ -481,6 +742,46 @@ function pointInPolygon(lon, lat, ring) {
     if (crosses) inside = !inside;
   }
   return inside;
+}
+
+// Return the point in each intersecting search box's longitude coordinates.
+export function pointBoxMatches(box, lon, lat) {
+  if (!Number.isFinite(lon) || Math.abs(lon) > 180 || !Number.isFinite(lat))
+    return [];
+  const matches = [];
+  for (const part of nonCrossingBoxes(box)) {
+    if (lat < part.south || lat > part.north) continue;
+    for (const x of [lon + 360, lon, lon - 360]) {
+      if (x >= part.west && x <= part.east)
+        matches.push({ lon: x, key: boxKey(part) });
+    }
+  }
+  return matches;
+}
+
+/**
+ * The part of a day candidate whose known footprints contain the point.
+ * @param {object} candidate
+ * @param {number} lon
+ * @param {number} lat
+ * @returns {?object}
+ */
+export function candidateAtPoint(candidate, lon, lat) {
+  const granules = (candidate?.granules || []).filter((granule) => {
+    const ring = granule?.footprint;
+    if (!Array.isArray(ring) || ring.length < 3) return false;
+    const crossesDateline = ring.some(
+      ([x], i) => Math.abs(x - ring[(i + 1) % ring.length][0]) > 180,
+    );
+    if (!crossesDateline) return pointInPolygon(lon, lat, ring);
+    // Shift the cut to Greenwich so a granule around ±180° stays together.
+    const shift = (value) => (value < 0 ? value + 360 : value);
+    const unwrapped = ring.map(([x, y]) => [shift(x), y]);
+    return pointInPolygon(shift(lon), lat, unwrapped);
+  });
+  return granules.length
+    ? buildCandidate(candidate.product, candidate.day, granules)
+    : null;
 }
 
 /**
@@ -528,26 +829,152 @@ export function coverageFor(candidate, box) {
     : 'partial';
 }
 
+// Clip the segment's parameter interval [0, 1] against the four box edges.
+function segmentMeetsBox([x0, y0], [x1, y1], { west, south, east, north }) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [
+    [-dx, x0 - west],
+    [dx, east - x0],
+    [-dy, y0 - south],
+    [dy, north - y0],
+  ]) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+function ringMeetsBox(ring, part) {
+  return (
+    ring.some((point, i) =>
+      segmentMeetsBox(point, ring[(i + 1) % ring.length], part),
+    ) || pointInPolygon(part.west, part.south, ring)
+  );
+}
+
+// Check the footprint's bounds first, then its polygon. An unknown footprint
+// or one across the dateline counts as touching.
+function footprintTouches(ring, box) {
+  if (!Array.isArray(ring) || ring.length < 3) return true;
+  if (ring.some(([x], i) => Math.abs(x - ring[(i + 1) % ring.length][0]) > 180))
+    return true;
+  const lons = ring.map(([x]) => x);
+  const lats = ring.map(([, y]) => y);
+  const [west, east] = [Math.min(...lons), Math.max(...lons)];
+  const [south, north] = [Math.min(...lats), Math.max(...lats)];
+  return nonCrossingBoxes(box).some(
+    (part) =>
+      west <= part.east &&
+      east >= part.west &&
+      south <= part.north &&
+      north >= part.south &&
+      ringMeetsBox(ring, part),
+  );
+}
+
 /**
- * Pick the START HERE day. Coverage first: a present HLS day that covers the
+ * The HLS days of a catalog answer read for a larger box, as a search of
+ * `box` would list them: the granules whose footprint touches `box`,
+ * coverage scored against `box`. A collection in `truncatedProducts` can hold
+ * only part of its oldest day read and none before it, so only its days newer
+ * than that day are kept; a collection read whole keeps all its days. Without
+ * that list, `truncated` caps both collections.
+ * @param {{ candidates?: Array<object>, truncated?: boolean, truncatedProducts?: string[] }} answer
+ * @param {object} box Degrees box.
+ * @returns {Array<object>}
+ */
+export function hlsDaysOver(
+  { candidates = [], truncated = false, truncatedProducts },
+  box,
+) {
+  const hls = candidates.filter((c) => c.granules?.length);
+  const capped = Array.isArray(truncatedProducts)
+    ? truncatedProducts
+    : truncated
+      ? ['S30', 'L30']
+      : [];
+  const cutoffs = new Map();
+  for (const product of capped) {
+    const days = hls.filter((c) => c.product === product).map((c) => c.day);
+    cutoffs.set(
+      product,
+      days.reduce((a, b) => (b < a ? b : a), days[0] ?? ''),
+    );
+  }
+  const granules = hls
+    .filter((c) => c.day > (cutoffs.get(c.product) ?? ''))
+    .flatMap((c) =>
+      c.granules.filter((g) => footprintTouches(g.footprint, box)),
+    );
+  return groupGranulesByDay(granules).map((c) => ({
+    ...c,
+    coverage: coverageFor(c, box),
+  }));
+}
+
+/** The Max cloud stops, Any first; a share link stores one of these. */
+export const MAX_CLOUD_STEPS = Object.freeze(['any', '50', '20', '10']);
+
+/**
+ * The percent a Max cloud value stands for: null for Any or anything that is
+ * not one of the stops.
+ * @param {string | number | null | undefined} value
+ * @returns {number | null}
+ */
+export function maxCloudPercent(value) {
+  const step = String(value ?? '');
+  return step !== 'any' && MAX_CLOUD_STEPS.includes(step) ? Number(step) : null;
+}
+
+/**
+ * Whether a day stays listed under a cloud limit: its cloudiest scene, in
+ * the whole percent its card shows, is at or under it. The daily overview
+ * has no cloud figure and always stays; an optical day with no figure does
+ * not, as it cannot be said to be under.
+ * @param {object} candidate
+ * @param {number | null} limit Percent, or null for Any.
+ * @returns {boolean}
+ */
+export function withinMaxCloud(candidate, limit) {
+  if (limit === null || limit === undefined) return true;
+  if (PRODUCTS[candidate?.product]?.overview) return true;
+  const max = candidate?.cloud?.max;
+  return Number.isFinite(max) && Math.round(max) <= limit;
+}
+
+/**
+ * Pick the START HERE day. Coverage first: a present optical day (Sentinel-2
+ * 10 m or HLS, with S2 first on the same day) that covers the
  * whole box (`full`, or `unknown` without footprints) beats a newer sliver at
  * the box edge, which changes none of the frame when draped. Within a tier
  * the newest day whose granules ALL have known cloud ≤ `maxCloud` wins
  * (`clear`), else the newest (`cloudy`); only slivers left → `partial`; else
  * the newest non-empty VIIRS day (`overview`). `certain` is false when the
- * catalog was truncated.
+ * catalog was truncated. Within a tier, 'prefer' selects its newest 10 m
+ * day, and 'near' selects that day if it is at most one day older than the
+ * tier's newest acquisition. `finer` is true only when that 10 m day
+ * replaced a newer coarser one.
  * @param {Array<object>} candidates
- * @param {{ maxCloud?: number, truncated?: boolean }} [options]
- * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean }}
+ * @param {{ maxCloud?: number, truncated?: boolean, tenMetre?: 'near' | 'prefer' }} [options]
+ * @returns {{ candidate: object | null, reason: 'clear' | 'cloudy' | 'partial' | 'overview' | null, certain: boolean, finer?: true }}
  */
 export function rankLatest(
   candidates,
-  { maxCloud = MAX_CLOUD_FOR_CLEAR, truncated = false } = {},
+  { maxCloud = MAX_CLOUD_FOR_CLEAR, truncated = false, tenMetre = 'near' } = {},
 ) {
   const sorted = mergeCandidates([candidates]);
   const certain = !truncated;
   const present = (c) => c.availability !== 'empty';
-  const hlsDay = (c) =>
+  const opticalDay = (c) =>
     PRODUCTS[c.product] &&
     !PRODUCTS[c.product].overview &&
     present(c) &&
@@ -559,15 +986,27 @@ export function rankLatest(
       return cloud !== null && cloud <= maxCloud;
     });
   const tiers = [
-    [(c) => hlsDay(c) && coversBox(c) && clearSky(c), 'clear'],
-    [(c) => hlsDay(c) && coversBox(c), 'cloudy'],
-    [(c) => hlsDay(c) && clearSky(c), 'partial'],
-    [hlsDay, 'partial'],
+    [(c) => opticalDay(c) && coversBox(c) && clearSky(c), 'clear'],
+    [(c) => opticalDay(c) && coversBox(c), 'cloudy'],
+    [(c) => opticalDay(c) && clearSky(c), 'partial'],
+    [opticalDay, 'partial'],
     [(c) => c.product === 'VIIRS' && present(c), 'overview'],
   ];
   for (const [matches, reason] of tiers) {
-    const candidate = sorted.find(matches);
-    if (candidate) return { candidate, reason, certain };
+    const first = sorted.find(matches);
+    if (!first) continue;
+    const finer =
+      PRODUCTS[first.product].resolutionM > 10 &&
+      sorted.find(
+        (c) =>
+          matches(c) &&
+          PRODUCTS[c.product].resolutionM <= 10 &&
+          (tenMetre === 'prefer' ||
+            dayTime(first.day) - dayTime(c.day) <= DAY_MS),
+      );
+    return finer
+      ? { candidate: finer, reason, certain, finer: true }
+      : { candidate: first, reason, certain };
   }
   return { candidate: null, reason: null, certain };
 }
@@ -582,47 +1021,20 @@ function daysBetween(day, now) {
   );
 }
 
-function cloudLabel(cloud) {
-  if (!cloud) return 'cloud unknown';
-  const min = Math.round(cloud.min);
-  const max = Math.round(cloud.max);
-  return min === max ? `${min}% scene cloud` : `${min}–${max}% scene cloud`;
-}
-
-/**
- * The words of the readout. The page passes its own (translated, locale
- * formatted) set; this module stays free of i18n because AI tool services
- * import it outside the browser.
- */
-const READOUT_WORDS = Object.freeze({
-  /** `Sep 18, 2026` for a valid `YYYY-MM-DD` day. */
-  date: (day) => {
-    const [y, m, d] = day.split('-').map(Number);
-    return `${MONTHS[m - 1]} ${d}, ${y}`;
-  },
-  /** Age in whole UTC days, 0 or less for today. */
-  daysAgo: (delta) =>
-    delta <= 0 ? 'today' : delta === 1 ? 'yesterday' : `${delta} days ago`,
-  sensor: (sensor) => sensor,
-  metres: (value) => `${value} m`,
-  overview: () => 'overview',
-  /** `{ min, max }` scene cloud in percent, or null. */
-  cloud: cloudLabel,
-});
-
 /**
  * One-line UTC readout, e.g.
  * `Sep 18, 2026 17:12Z · 3 days ago · Sentinel-2 via HLS · 30 m · 12% scene cloud`.
+ * The page passes its words; this module stays free of i18n because AI tool
+ * services import it outside the browser.
  * @param {object} candidate
  * @param {string | number | Date} [now]
- * @param {Partial<typeof READOUT_WORDS>} [words] the page's localized words
+ * @param {object} words the page's localized words (display.js READOUT_WORDS)
  * @returns {string}
  */
 export function formatCandidateReadout(candidate, now = new Date(), words) {
   const product = PRODUCTS[candidate?.product];
   if (!product || !isValidDay(candidate?.day)) return '';
-  const say = words ? { ...READOUT_WORDS, ...words } : READOUT_WORDS;
-  let when = say.date(candidate.day);
+  let when = words.date(candidate.day);
   if (candidate.timeRange?.start) {
     const start = hhmm(candidate.timeRange.start);
     const end = candidate.timeRange.end ? hhmm(candidate.timeRange.end) : start;
@@ -633,10 +1045,10 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   }
   const parts = [when];
   const delta = daysBetween(candidate.day, now);
-  if (delta !== null) parts.push(say.daysAgo(delta));
-  parts.push(say.sensor(product.sensor), say.metres(product.resolutionM));
-  if (product.overview) parts.push(say.overview());
-  parts.push(say.cloud(candidate.cloud));
+  if (delta !== null) parts.push(words.daysAgo(delta));
+  parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
+  if (product.overview) parts.push(words.overview());
+  parts.push(words.cloud(candidate.cloud));
   return parts.join(' · ');
 }
 

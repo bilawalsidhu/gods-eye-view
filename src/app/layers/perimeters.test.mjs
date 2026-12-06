@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createApplicationFirePerimeters } from './perimeters.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
+import { _connectContextCard } from '../../ui/contextCard.js';
 
 const ring = [
   [-108.1, 35.2],
@@ -52,3 +53,41 @@ for (const inciweb of [true, false]) {
     layer.destroy(viewer);
   });
 }
+
+test('clicking a drawn perimeter opens the matching Context card', async (t) => {
+  const viewer = {};
+  const { draw } = bindFakeDraw(viewer);
+  let click;
+  const select = t.mock.fn(() => true);
+  t.after(_connectContextCard({ select }));
+  const layer = createApplicationFirePerimeters({
+    source,
+    inciweb: false,
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+    inputFor: () => ({
+      onClick(handler) {
+        click = handler;
+        return () => {};
+      },
+    }),
+  });
+  t.after(() => layer.destroy());
+  layer.init(viewer);
+  layer.enable();
+  assert.equal(await layer.update(), true);
+
+  const [{ spec, items }] = [...draw.sets.values()].filter(({ spec }) =>
+    spec.id.endsWith(':fills'),
+  );
+  const [{ id, meta }] = [...items.values()];
+  const hit = { set: spec.id, id, meta, surface: false };
+  click({ topHit: hit, drawHit: hit, gesture: { travelPx: 0 } });
+  assert.deepEqual(
+    select.mock.calls.map(({ arguments: args }) => args[0]),
+    [{ layerId: 'fire-perimeters', id: 'f' }],
+  );
+
+  const unrelated = { ...hit, set: 'another-layer:fills' };
+  click({ topHit: unrelated, drawHit: unrelated, gesture: { travelPx: 0 } });
+  assert.equal(select.mock.callCount(), 1);
+});

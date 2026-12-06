@@ -15,9 +15,6 @@ import test from 'node:test';
 
 const html = await renderApplicationHtml(readFileSync(new URL('../index.html', import.meta.url), 'utf8'));
 const ui = readShellSource();
-const radio = ['playback', 'interaction'].map(name =>
-  readFileSync(new URL(`./layers/radio/${name}.js`, import.meta.url), 'utf8')
-).join('\n').replace(/layerState\.|parts\.\w+\./g, '');
 const missionDetail = readFileSync(new URL('./ui/views/panels/MissionDetail.vue', import.meta.url), 'utf8');
 const realtime = readRealtimeSource();
 const voice = ['./voice/actionSchemas.js', '../server/providers/openai/toolDescriptions.js', '../server/providers/openai/instructions.js'].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
@@ -25,11 +22,15 @@ const css = readStylesheet(new URL('../style.css', import.meta.url));
 
 function realtimeTools() { return GEV_REALTIME_TOOLS; }
 
-test('Realtime schema exposes the authoritative 36-tool inventory', () => {
+test('Realtime schema exposes the authoritative 40-tool inventory', () => {
   const tools = realtimeTools();
-  assert.equal(tools.length, 36);
+  assert.equal(tools.length, 40);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 36, 'tool names are unique');
+  assert.equal(new Set(names).size, 40, 'tool names are unique');
+  assert.ok(names.includes('control_time'));
+  assert.ok(names.includes('filter_flights'));
+  assert.ok(names.includes('spotlight_entities'));
+  assert.ok(names.includes('clear_spotlight'));
   assert.ok(names.includes('resolve_area'));
   assert.ok(names.includes('find_imagery'));
   assert.ok(names.includes('osm_query'));
@@ -64,9 +65,10 @@ test('the counting contract is stated in the Realtime instructions', () => {
   // One instruction per source line; the string carries escaped quotes, so take
   // the line rather than trying to match a quoted literal.
   const text = voice.slice(start, voice.indexOf('\n', start));
-  assert.match(text, /Contacts is ACTIVE/, 'rule 1: active means the Contacts window');
+  assert.match(text, /While Cockpit Contacts is up/, 'rule 1: only Cockpit still has a Contacts window');
   assert.match(text, /contactsWindow/, 'rule 1 names its mechanism');
-  assert.match(text, /call set_context_mode\{mode:"contacts"\} first/);
+  assert.match(text, /For a count around that subject use analyst_query/, 'rule 1: use the analyst for a count around the subject');
+  assert.doesNotMatch(text, /set_context_mode\{mode:"contacts"\}/);
   assert.match(text, /contactsWindow\.aircraft/);
   assert.match(text, /Contacts OFF, "nearby" means in view/, 'rule 2: off means in view');
   assert.match(text, /EVERY count names its scope in words/, 'rule 3');
@@ -82,13 +84,28 @@ test('the counting contract is stated in the Realtime instructions', () => {
   assert.match(analyst, /"37 loaded flights over Texas"/, 'rule 5: loaded scope stays audible');
 });
 
-test('Context panel opening stays distinct from Contacts activation', () => {
-  const text = realtimeInstructions().split('\n').find(line => line.startsWith('Panels:'));
+test('Context opens the current view while Contacts requests show Nearby', () => {
+  const text = realtimeInstructions()
+    .split('\n')
+    .find((line) => line.includes('"Open Context" calls set_panel_open'));
   assert.ok(text, 'panel-routing instruction is missing');
-  assert.match(text, /"Open Context" is only set_panel_open\{panelId:"global-context-panel",open:true\}/);
-  assert.match(text, /opening Context or selecting\/viewing an aircraft never enters them/);
-  assert.match(text, /"Open Contacts" is set_context_mode contacts/);
-  assert.match(text, /expands Context itself/);
+  assert.match(
+    text,
+    /"Open Context" calls set_panel_open\{panelId:"global-context-panel",open:true\}, preserving the card/,
+  );
+  assert.match(
+    text,
+    /Opening Context or selecting\/viewing an aircraft enters neither Space Missions nor Cockpit/,
+  );
+  assert.match(
+    text,
+    /"Open Contacts"\/"show nearby" is set_context_mode\{mode:"nearby"\}/,
+  );
+  assert.match(text, /it clears the selected card and shows Nearby/);
+  assert.doesNotMatch(
+    realtimeInstructions(),
+    /set_context_mode\{mode:"contacts"\}|set_context_mode contacts/,
+  );
 });
 
 test('nearest-aircraft selection stays out of Contacts and Cockpit', () => {
@@ -104,14 +121,15 @@ test('nearest-aircraft selection stays out of Contacts and Cockpit', () => {
   assert.match(text, /nearest airborne result/);
   assert.match(text, /healthy fallback feed is valid data/i);
   assert.match(text, /Do not also call fly_to_location, set_layer_visibility, analyst_query, track_entity/);
-  const routing = realtimeInstructions().split('\n').find(line => line.startsWith('Panels:'));
-  assert.match(routing, /Contacts, Space Missions and Cockpit need explicit naming/);
+  const routing = realtimeInstructions().split('\n').find(line => line.includes('"Open Context" calls set_panel_open'));
+  assert.match(routing, /enters neither Space Missions nor Cockpit/);
+  assert.match(routing, /refused until control_cockpit exit/);
   assert.match(text, /set_context_mode, or control_cockpit/);
 
   const byName = new Map(realtimeTools().map((tool) => [tool.name, tool]));
-  assert.match(byName.get('set_context_mode').description, /only when explicitly requested/);
-  assert.match(routing, /selecting\/viewing an aircraft never enters them/);
-  assert.match(byName.get('control_cockpit').description, /Explicit Cockpit requests only/);
+  assert.match(byName.get('set_context_mode').description, /Explicit Space Missions/);
+  assert.match(routing, /selecting\/viewing an aircraft enters neither/);
+  assert.match(byName.get('control_cockpit').description, /^Cockpit: enter on aircraft/);
   assert.equal(
     byName.get('fly_to_location').parameters.properties.waitForArrival.type,
     'boolean',
@@ -131,7 +149,7 @@ test('the two Context/Cockpit tools pin their enums and required arguments', () 
   assert.deepEqual(contextMode.parameters.required, ['mode']);
   assert.deepEqual(
     contextMode.parameters.properties.mode.enum,
-    ['off', 'contacts', 'flights', 'space-missions', 'missions'],
+    ['off', 'nearby', 'space-missions', 'missions'],
   );
 
   const cockpit = byName.get('control_cockpit');
@@ -157,7 +175,7 @@ test('the edited existing tools changed exactly as intended', () => {
   const panel = byName.get('set_panel_open');
   assert.deepEqual(
     panel.parameters.properties.panelId.enum,
-    ['data-panel', 'location-bar', 'control-panel', 'cctv-panel', 'radio-panel', 'scene-panel', 'utilities-panel', 'pp-toggles', 'global-context-panel', 'space-missions-panel', 'weather-panel', 'recent-imagery-panel', 'voice-settings', 'voice-preview', 'provider-settings'],
+    ['data-panel', 'cctv-panel', 'camera-settings', 'radio-panel', 'scene-panel', 'utilities-panel', 'pp-toggles', 'global-context-panel', 'street-level-panel', 'space-missions-panel', 'weather-panel', 'recent-imagery-panel', 'voice-settings', 'voice-preview', 'provider-settings'],
   );
   assert.deepEqual(panel.parameters.required, ['panelId', 'open']);
 
@@ -212,6 +230,15 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     'show_street_level',
     // Stories Explore: a new entry action.
     'open_stories',
+    // The CCTV panel is retired: next/prev walk Context's Nearby cameras
+    // and focus is the card's Fly to.
+    'control_cctv',
+    // The world timeline and the Flights filter: new tools.
+    'control_time',
+    'filter_flights',
+    // Semantic spotlight: new tools.
+    'spotlight_entities',
+    'clear_spotlight',
   ]);
   const unchanged = realtimeTools()
     .filter((tool) => !TOUCHED.has(tool.name))
@@ -236,7 +263,7 @@ test('no unchanged Realtime tool definition drifts silently', () => {
   ]);
   assert.equal(
     camera.description,
-    'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. It checks fit and may refuse.',
+    'Direct the camera like a drone operator: orbit the current view target, pan, tilt, or rotate — one bounded nudge (mode=once) or continuous motion until stopped (mode=continuous). Continuous motion also stops on any manual camera input or when a navigation tool runs. Say the RESULTING state when confirming ("Orbiting slowly"). Globe rotation (rotate_globe) spins Earth right continuously by default; explicit direction, mode and speed take precedence. From close in it zooms out first.',
   );
   // Tilt to an angle adds an absolute pitchDeg with its -45° default, and
   // names tilt steps among the direction's uses; check them, then restore
@@ -272,17 +299,25 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     'noir',
   ]);
   visualStyle.enum = [...visualStyle.enum, 'snow'];
-  assert.equal(unchanged.length, 14);
+  // frame_overhead says it turns the framed layer on; check that sentence,
+  // then restore the legacy description for the pin.
+  const frame = unchanged.find((tool) => tool.name === 'frame_overhead');
+  assert.match(frame.description, / Turns the framed layer on if off\.$/);
+  frame.description = frame.description.replace(
+    ' Turns the framed layer on if off.',
+    '',
+  );
+  assert.equal(unchanged.length, 13);
   const digest = createHash('sha256')
     .update(JSON.stringify(unchanged))
     .digest('hex')
     .slice(0, 16);
   // Analyst additions and ISS wording correction are explicitly excluded above; all other tool definitions retain their pin.
-  assert.equal(digest, '25d1b902ecaa22fb', 'an unchanged Realtime tool definition drifted');
+  assert.equal(digest, '7f38a59a6a0ba4d0', 'an unchanged Realtime tool definition drifted');
 });
 
 test('Radio volume and mission speed share the Sharpen slider visual language', () => {
-  for (const id of ['cockpit-radio-volume', 'radio-volume', 'sdr-volume']) {
+  for (const id of ['radio-volume', 'sdr-volume']) {
     assert.match(
       html,
       new RegExp(`id="${id}"[^>]*class="gev-quantitative-slider"[^>]*type="range"`),
@@ -302,22 +337,18 @@ test('Radio volume and mission speed share the Sharpen slider visual language', 
   assert.doesNotMatch(css, /#space-mission-panel \[data-mission-replay-speed\]::-webkit-slider-thumb/);
 });
 
-test('Radio is nested inside Context with its own disclosure and power controls', () => {
-  const contextStart = html.indexOf('id="global-context-panel"');
-  const radioStart = html.indexOf('id="radio-panel"');
-  // The Context view ends with the right rail, before the scene runtime.
-  const contextEnd = html.indexOf('id="scene-runtime"');
-  assert.ok(contextStart >= 0 && radioStart > contextStart && radioStart < contextEnd);
-  assert.match(html, /id="radio-panel"[^>]*data-panel-id="radio-panel"/);
+test('Radio folds its own controls under Context and keeps Cockpit power controls', () => {
+  // The standalone Radio panel is retired: its tuner, transport, volume
+  // and SDR card fold under Context's station list; Radio turns on in Data
+  // Layers.
+  assert.match(html, /<details id="radio-panel" class="radio-fold/);
+  assert.doesNotMatch(html, /data-panel-id="radio-panel"/);
+  assert.doesNotMatch(html, /id="radio-enable-btn"/);
   assert.match(html, /aria-label="Radio playback"/);
-  // The Context header carries no Radio shortcut; Radio lives in its own
-  // section below the modes, with one power control.
-  assert.doesNotMatch(html, /context-radio-/);
-  assert.match(html, /<button(?=[^>]*\sid="radio-enable-btn")(?=[^>]*\saria-pressed="false")/);
-  assert.match(html, /id="cockpit-radio-panel"[^>]*aria-label="Cockpit compact Radio controls"[^>]*hidden/);
+  assert.match(html, /id="cockpit-radio-panel"[^>]*aria-label="Radio"[^>]*hidden/);
   assert.match(html, /<button(?=[^>]*\sid="cockpit-radio-enable-btn")(?=[^>]*\saria-pressed="false")/);
-  assert.match(html, /id="cockpit-radio-(?:prev|play|next)-btn"/);
-  assert.match(html, /id="cockpit-radio-volume"/);
+  assert.match(html, /id="cockpit-radio-mini"/);
+  assert.match(html, /id="cockpit-radio-stations"/);
   assert.match(html, /id="radio-tuner"[^>]*hidden/);
   assert.match(html, /id="radio-tuner-band-label">DIRECTORY BAND/);
   assert.match(html, /id="radio-tuner-slider"[^>]*type="range"/);
@@ -325,7 +356,15 @@ test('Radio is nested inside Context with its own disclosure and power controls'
   assert.match(html, /SNAPS TO AVAILABLE STATIONS/);
   assert.match(html, /class="radio-tuner-scale" aria-hidden="true"[^>]*><\/div>/);
   assert.match(html, /DIRECTORY: RADIO BROWSER/);
-  assert.match(html, /Audio connects directly to the broadcaster/);
+  // The privacy note shows under the station list, out of the folded tuner:
+  // a row, a globe pick, voice or a pinned tile starts a stream too.
+  const read = (name) =>
+    readFileSync(new URL(`./ui/views/panels/${name}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(read('RadioFold.vue'), /radio-stations__privacy/);
+  assert.match(
+    read('RadioStations.vue'),
+    /<p class="radio-stations__privacy">\{\{ t\('Stations play straight from their broadcasters, who see your IP address\.'\) \}\}<\/p>/,
+  );
   assert.doesNotMatch(html, /radio-(?:favicon|visualizer|spectrum)/i);
   assert.match(css, /#radio-tuner-slider::-(?:webkit-slider-thumb|moz-range-thumb)/);
   assert.match(css, /\.radio-tuner\.is-static/);
@@ -341,23 +380,26 @@ test('Radio is nested inside Context with its own disclosure and power controls'
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.radio-tuner-needle,[\s\S]*?\.radio-tuner-tick\s*\{\s*transition: none;/);
   assert.doesNotMatch(ui, /_radioTunerCameraRemove = this\.viewer\?\.camera\?\.changed/);
   assert.match(radioPresentation, /classList\.toggle\('radio-broadcasting', state\.audioState === 'playing'\)/);
-  assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?rotate,[\s\S]*?stationIds:/);
-  const cycleStart = radioBindings.indexOf('const cycleRadio = (direction, { rotate = true } = {}) =>');
+  assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?rotate: !this\.actions\.isCockpitActive\?\.\(\),[\s\S]*?stationIds:/);
+  const cycleStart = radioBindings.indexOf('const cycleRadio = (direction) =>');
   const cycleMethod = radioBindings.slice(cycleStart, radioBindings.indexOf('const toggleRadio', cycleStart));
   assert.doesNotMatch(cycleMethod, /refreshTunerBand/);
   assert.match(radioBindings, /_radioTunerBandPinnedForNavigation = true/);
   assert.match(radioBindings, /listen\(\s*this\.canvas,\s*'pointerdown',\s*releaseNavigationBand/);
-  assert.match(radioBindings, /previewTuningStation\(station\?\.id \|\| null, \{ rotate \}\)/);
+  assert.match(radioBindings, /previewTuningStation\(station\?\.id \|\| null, \{\s*rotate: rotate && !this\.actions\.isCockpitActive\?\.\(\)/);
   assert.match(radioBindings, /tunerPreview\(\{\s*coordinate: this\._radioTunerCoordinate,\s*rotate: commit,?\s*\}\)/);
   assert.match(radioBindings, /this\.radio\.cancelTuning\(\)/);
   assert.match(radioControlsSource, /classList\.remove\('radio-broadcasting'\)/);
   assert.match(radioBindings, /this\.radio\.getTunerStations\(750\)/);
   assert.match(radioBindings, /radioTunerPointerPosition\(/);
-  // Radio stays embedded in Context; no stylesheet promotes it to a peer panel.
-  assert.doesNotMatch(css, /#right-context-rail\s*>\s*#radio-panel/);
-  assert.match(css, /#global-context-panel #radio-panel\.collapsed/);
-  assert.doesNotMatch(css, /\.context-radio-/);
-  assert.match(css, /#right-context-rail #global-context-panel:not\(\.collapsed\) \.context-mode-view,[\s\S]*?#right-context-rail #global-context-panel:not\(\.collapsed\) #radio-panel\s*\{[\s\S]*?flex: 0 0 auto;/);
+  // The standalone Radio panel is retired: its controls fold under Context's station list.
+  assert.doesNotMatch(
+    css,
+    /#radio-panel\s*\{/,
+    'the fold has no rail panel sizing',
+  );
+  assert.match(css, /\.radio-fold\s*\{/);
+  assert.doesNotMatch(css, /#global-context-panel #radio-panel/);
 });
 
 test('panel collapse is presentation-only and Radio exposes explicit voice playback controls', () => {
@@ -375,7 +417,7 @@ test('panel collapse is presentation-only and Radio exposes explicit voice playb
   const enableMethod = radioBindings;
   assert.doesNotMatch(enableMethod, /playSelectedRadio|togglePlayback\(\).*radio-enable/i);
   assert.doesNotMatch(enableMethod, /contextRadio/);
-  assert.match(enableMethod, /toggleRadio: \(where\) =>[\s\S]*?: this\._radioEnableBtn,/);
+  assert.match(enableMethod, /toggleRadio: \(\) => \{\s*if \(this\._cockpitRadioEnableBtn\)\s*void toggleRadio\(this\._cockpitRadioEnableBtn\);/);
   // The collapse buttons render aria-expanded from the state the chrome presents.
   assert.match(ui, /this\._presentPanel\(panelEl, \{ collapsed: nextCollapsed, auto: null \}\)/);
   assert.doesNotMatch(method, /panelId === 'global-context-panel'[\s\S]*?this\._radioState\?\.enabled[\s\S]*?setPanelCollapsed\('radio-panel', false\)/);
@@ -388,16 +430,9 @@ test('Radio disclosure is explicit, starts closed while off, and preserves playb
   assert.doesNotMatch(renderMethod, /_syncContextRadioLauncherState/);
 });
 
-test('successful explicit user playback hands the speaker from voice to Radio', () => {
-  const playStart = radio.indexOf('async function playSelectedRadio');
-  const playMethod = radio.slice(playStart, radio.indexOf('function confirmRadioPlayback', playStart + 10)).replace(/\s+/g, ' ');
-  const confirmedPlaying = playMethod.indexOf("_audioState = 'playing'");
-  const takeoverSignal = playMethod.indexOf("if (origin === 'user') emitPlaybackControl('play', origin, ownedAttemptId)");
-  assert.ok(confirmedPlaying >= 0 && takeoverSignal > confirmedPlaying);
-  assert.match(radio, /startPlayback: \(\) =>\s*playSelectedRadio\(\{\s*origin: 'voice',\s*attemptId: options\.attemptId,?\s*\}\)/);
-  assert.match(radio, /selectRadioStation\(stationId, \{\s*autoplay: true,\s*origin: 'user',?\s*\}\)/);
+test('successful explicit user playback is heard beside open voice', () => {
   assert.match(radioBindings, /togglePlayback\(\{ origin: 'user' \}\)/);
   assert.match(radioBindings, /cycleStation\(direction, \{[\s\S]*?origin: 'user'/);
   assert.match(radioBindings, /commitTuningStation\(station\.id, \{ origin: 'user' \}\)/);
-  assert.match(realtime, /event\.origin === 'user' &&\s*event\.action === 'play' &&\s*this\.isActive\(\)[\s\S]*?this\.stop\(\{ preserveRadioPlayback: true \}\)/);
+  assert.match(realtime, /event\.origin === 'user' &&\s*event\.action === 'play' &&\s*this\.isActive\(\)[\s\S]*?this\.releaseRadioForVoice\(\)/);
 });

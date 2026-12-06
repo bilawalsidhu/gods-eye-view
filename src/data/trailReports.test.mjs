@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import {
   insertTrailFix,
+  keepTrailPositions,
   trailBodySegments,
   trailHeadCurvePoints,
 } from './trailContinuity.js';
@@ -71,6 +72,44 @@ test('reports in a turn are joined along a smooth curve through each report', ()
     );
 });
 
+test('a body drawn again keeps the same point objects', () => {
+  // The trail renderer rewrites only lines whose point objects changed: a
+  // body drawn again as the display time passes a report must hand back the
+  // points it drew before, curve points included.
+  const fixes = [];
+  for (let t = 0; t <= 60; t += 15)
+    insertTrailFix(fixes, circle(t), t * SEC, LIMIT, { track: trackAt(t) });
+  const [before] = trailBodySegments(fixes, fixes.length - 1);
+  const [after] = trailBodySegments(fixes, fixes.length);
+  assert.ok(after.length > before.length);
+  before.forEach((point, i) => assert.equal(after[i], point, `point ${i}`));
+});
+
+test('a track read again draws through the same point objects where nothing moved', () => {
+  const read = (moved) => {
+    const fixes = [];
+    for (let t = 0; t <= 60; t += 15)
+      insertTrailFix(
+        fixes,
+        t === moved ? at(1, 1) : circle(t),
+        t * SEC,
+        LIMIT,
+        { track: trackAt(t) },
+      );
+    return fixes;
+  };
+  const before = read(-1);
+  const [drawn] = trailBodySegments(before, before.length);
+  const again = keepTrailPositions(before, read(-1));
+  const [redrawn] = trailBodySegments(again, again.length);
+  assert.equal(redrawn.length, drawn.length);
+  drawn.forEach((point, i) => assert.equal(redrawn[i], point, `point ${i}`));
+  // A fix that moved keeps its own new position.
+  const moved = keepTrailPositions(before, read(60));
+  assert.notEqual(moved[4].position, before[4].position);
+  assert.equal(moved[3].position, before[3].position);
+});
+
 test('reports with no track are joined straight, report to report', () => {
   const fixes = [];
   for (let t = 0; t <= 60; t += 15)
@@ -107,6 +146,27 @@ test('a report with no altitude keeps no position and breaks the line', () => {
   insertTrailFix(fixes, circle(30), 30 * SEC, LIMIT, { track: trackAt(30) });
   assert.equal(fixes[1].position, null);
   assert.equal(trailBodySegments(fixes, fixes.length).length, 2);
+});
+
+test('a report marked to break before starts a new segment, however near, and keeps it', () => {
+  // A confirmed position jump: near enough in time and place to join, but
+  // the pen lifts there.
+  const fixes = [];
+  insertTrailFix(fixes, at(0, 0), 0, LIMIT);
+  insertTrailFix(fixes, at(3_000, 0), 30 * SEC, LIMIT, { breakBefore: true });
+  assert.equal(fixes[1].breakBefore, true);
+  assert.equal(trailBodySegments(fixes, fixes.length).length, 2);
+  // A late report between them is judged again on both sides; the break stays.
+  insertTrailFix(fixes, at(1_500, 0), 15 * SEC, LIMIT);
+  assert.equal(fixes[1].breakBefore, false);
+  assert.equal(fixes[2].breakBefore, true);
+  // So does an estimated report taken out before it.
+  insertTrailFix(fixes, at(4_500, 0), 45 * SEC, LIMIT, { estimated: true });
+  insertTrailFix(fixes, at(6_000, 0), 60 * SEC, LIMIT);
+  assert.deepEqual(
+    fixes.map((fix) => fix.breakBefore),
+    [true, false, true, false],
+  );
 });
 
 test('an estimated report stands in only until the next received one', () => {
@@ -162,4 +222,16 @@ test('the head runs along the curve to the next report and stops before the disp
   assert.ok(sharpestTurnDeg([...body, ...head, drawnAt]) < 3);
   for (const p of head)
     assert.ok(Math.abs(Cesium.Cartesian3.distance(p, at(0, R)) - R) < 20);
+});
+
+test('a report at a time the trail already holds is not kept twice', () => {
+  const fixes = [];
+  insertTrailFix(fixes, at(0, 0), 0, LIMIT);
+  insertTrailFix(fixes, at(1_500, 0), 15 * SEC, LIMIT);
+  insertTrailFix(fixes, at(1_510, 0), 15 * SEC, LIMIT);
+  assert.deepEqual(
+    fixes.map((f) => f.timeMs),
+    [0, 15 * SEC],
+  );
+  assert.equal(fixes[1].breakBefore, false);
 });

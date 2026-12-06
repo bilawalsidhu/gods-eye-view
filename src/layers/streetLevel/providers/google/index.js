@@ -12,7 +12,6 @@ import {
   GROUND_CLICK_HINT,
   KEY_REJECTED_MESSAGE,
   NEAREST_RADIUS_M,
-  NEAREST_RADIUS_MAX_M,
   NEAREST_TIMEOUT_MS,
   NO_ANSWER_MESSAGE,
   PICK_PREFIX,
@@ -62,7 +61,8 @@ export function createGoogleProvider({
     requiresKeyId: GOOGLE_KEY_ID,
     pickPrefix: PICK_PREFIX.root,
     colors: COLORS,
-    credit: Object.freeze({ html: GOOGLE_CREDIT_HTML }),
+    // Google's attribution is shown on the map while its imagery is.
+    credit: Object.freeze({ html: GOOGLE_CREDIT_HTML, onMap: true }),
     groundClick: true,
     // Google's terms forbid Street View beside non-Google maps.
     requiresMapStack: GOOGLE_3D_MAP_STACK_ID,
@@ -89,7 +89,7 @@ export function createGoogleProvider({
       });
       const stopAuthWatch = loader.onAuthFailure(() => {
         // Switched off: its chip says so.
-        if (context.isActive?.())
+        if (context.isActive())
           context.actions.reportError(KEY_REJECTED_MESSAGE);
         context.notify();
       });
@@ -140,10 +140,8 @@ export function createGoogleProvider({
          */
         async nearestImage({ lat, lon }, { signal, radiusM } = {}) {
           if (loader.authFailed()) throw new Error(KEY_REJECTED_MESSAGE);
-          // Wider than the shared default only on request, never past the cap.
-          const radius = Number.isFinite(radiusM)
-            ? Math.min(NEAREST_RADIUS_MAX_M, Math.max(1, radiusM))
-            : NEAREST_RADIUS_M;
+          // The core passes a radius only when wider, already capped.
+          const radius = radiusM ?? NEAREST_RADIUS_M;
           signal?.throwIfAborted();
           // Set once the caller has its answer (aborted, timed out, refused):
           // a lookup still waiting on Google's script then asks nothing.

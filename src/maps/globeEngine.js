@@ -226,7 +226,7 @@ export const globeMapEngine = Object.freeze({
         tiling: 'webMercator',
         maxLevel: ESRI_MAX_LEVEL,
         fetchTile: fetchEsriTile,
-        credit: credit(ESRI_IMAGERY_CREDIT),
+        credit: { text: ESRI_IMAGERY_CREDIT, inline: true },
       }),
     async ion(style, accessToken, { signal } = {}) {
       const token = String(accessToken || '').trim();

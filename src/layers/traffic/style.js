@@ -12,7 +12,7 @@ import {
   SIM_DOT_COLOR,
 } from './policy.js';
 
-export function createStyle({ state: layerState, services, parts, source }) {
+export function createStyle({ state: layerState, parts }) {
   /** The colour of a dot in `bucket` (null: simulated white). */
   function dotColor(bucket) {
     return bucket ? layerState._activeBucketColors[bucket] : SIM_DOT_COLOR;

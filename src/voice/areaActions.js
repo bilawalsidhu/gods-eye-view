@@ -187,21 +187,37 @@ export function createVoiceAreas({
    * The outline ladder for one resolved anchor, awaited with a budget.
    * Resolves the resolver's tri-state outline, or `{timeout: true}`.
    */
-  async function awaitOutline(resolved, budgetMs) {
+  async function awaitOutline(resolved, budgetMs, signal = null) {
     if (resolved?.ring && !resolved.resolveOutline) return resolved;
     if (typeof resolved?.resolveOutline !== 'function') return null;
-    if (!Number.isFinite(budgetMs))
-      return resolved.resolveOutline().catch(() => undefined);
+    if (signal?.aborted) return undefined;
     let timer;
+    let onAbort;
     try {
-      return await Promise.race([
-        resolved.resolveOutline().catch(() => undefined),
-        new Promise((resolveTimeout) => {
-          timer = setTimeout(() => resolveTimeout({ timeout: true }), budgetMs);
-        }),
-      ]);
+      const racers = [resolved.resolveOutline().catch(() => undefined)];
+      if (Number.isFinite(budgetMs)) {
+        racers.push(
+          new Promise((resolveTimeout) => {
+            timer = setTimeout(
+              () => resolveTimeout({ timeout: true }),
+              budgetMs,
+            );
+            timer.unref?.();
+          }),
+        );
+      }
+      if (signal) {
+        racers.push(
+          new Promise((resolveAbort) => {
+            onAbort = () => resolveAbort(undefined);
+            signal.addEventListener('abort', onAbort, { once: true });
+          }),
+        );
+      }
+      return await Promise.race(racers);
     } finally {
       clearTimeout(timer);
+      if (onAbort && signal) signal.removeEventListener('abort', onAbort);
     }
   }
 
@@ -244,7 +260,7 @@ export function createVoiceAreas({
       !resolved.resolveOutline &&
       resolved.source === 'bundled',
     );
-    const outline = await awaitOutline(resolved, Infinity);
+    const outline = await awaitOutline(resolved, Infinity, signal);
     signal?.throwIfAborted?.();
     if (!outline?.ring || outline.ring.length < 3) {
       if (outline === null)
@@ -296,8 +312,13 @@ export function createVoiceAreas({
       outline.adminArea ||
       sourceAdmin.level,
     );
+    // A natural ask names the place as it is, whatever level of unit that is:
+    // San Francisco is a city, Berlin a state. Only its name can ask for one.
     const expectedAdministrativeLevel =
-      requestedLevel || primaryAdmin.level || requestedAdmin.level || '';
+      (requestedLevel !== 'natural' && requestedLevel) ||
+      primaryAdmin.level ||
+      requestedAdmin.level ||
+      '';
     const verifiedSourceLevel =
       sourceLevel ||
       (directBundledOutline &&
@@ -418,6 +439,7 @@ export function createVoiceAreas({
     {
       flyTo = true,
       color = 'cyan',
+      transient = false,
       signal = null,
       isCurrent = () => true,
     } = {},
@@ -446,6 +468,7 @@ export function createVoiceAreas({
           label: record.name,
           color,
           approximate: record.approximate,
+          ...(transient ? { transient: true } : {}),
         },
       ],
       {
@@ -771,6 +794,7 @@ export function createVoiceAreas({
       draw && !boardCleared
         ? await drawArea(record, {
             flyTo: args.flyTo !== false,
+            transient: args.transient === true,
             signal: runOptions.signal,
             isCurrent: current,
           })

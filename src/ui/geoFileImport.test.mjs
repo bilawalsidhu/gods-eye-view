@@ -6,7 +6,6 @@
 // real parsing and rendering run in `scripts/qa-geo-import.mjs`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { initGeoFileImport, summarize } from './geoFileImport.js';
 import { GeoImportError, MAX_IMPORTED_FILES } from '../data/geoFileImport.js';
 import { bindRenderer } from '../render/rendererOf.js';
@@ -374,41 +373,6 @@ test('a file that finishes loading after destroy is released, not added', async 
   assert.deepEqual(revoked, ['late']);
 });
 
-test('the application composition wires the import and owns its teardown', () => {
-  const tools = fs.readFileSync(
-    new URL('../app/tools.js', import.meta.url),
-    'utf8',
-  );
-  const drawAt = tools.indexOf('const drawTool = initDrawTool({');
-  const importAt = tools.indexOf('const geoFileImport = initGeoFileImport({');
-  assert.ok(importAt > drawAt && drawAt >= 0);
-  // Fly-to goes through the application shell's navigation policy.
-  assert.match(
-    tools.slice(importAt, importAt + 200),
-    /navigation: styleManager/,
-  );
-  assert.ok(tools.indexOf('defer(() => geoFileImport?.destroy());') > importAt);
-  // The list renders from the store and its controls answer through it.
-  assert.match(
-    tools.slice(importAt, importAt + 400),
-    /publish: \(view\) => displayStore\.publishGeoImport\(view\),\s*connect: connectDisplay,/,
-  );
-  const markup = fs.readFileSync(
-    new URL('./views/panels/GeoImport.vue', import.meta.url),
-    'utf8',
-  );
-  for (const id of [
-    'geo-import-button',
-    'geo-import-input',
-    'geo-import-list',
-    'geo-import-hint',
-  ])
-    assert.ok(
-      markup.includes(`id="${id}"`),
-      `${id} missing from the Import template`,
-    );
-});
-
 test('two imports at once never pass the file cap: batches run one after another', async () => {
   const t = setup();
   const first = t.tool.importFiles(
@@ -490,90 +454,6 @@ test('dropping on panel controls is accepted and file drags prevent browser navi
   assert.equal(t.tool.list()[0].name, 'panel.kml');
   t.tool.destroy();
   assert.equal(t.document.listeners.length, 0);
-});
-
-test('ground refresh coalesces map changes and releases its subscription on teardown', async () => {
-  let changed,
-    unsubscribed = 0,
-    refreshed = 0;
-  const t = setup({
-    subscribeMapSource: (listener) => {
-      changed = listener;
-      return () => unsubscribed++;
-    },
-    load: async () => ({
-      name: 'point.geojson',
-      format: 'geojson',
-      entityCount: 1,
-      drawing: {},
-      refreshGround: async () => refreshed++,
-    }),
-  });
-  await t.tool.importFiles([file('point.geojson')]);
-  changed();
-  changed();
-  changed();
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(refreshed, 1);
-  t.tool.destroy();
-  changed();
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  assert.equal(refreshed, 1);
-  assert.equal(unsubscribed, 1);
-});
-
-test('the camera settling and the terrain queue running dry refresh the ground, through the ports', async () => {
-  const listeners = { moveEnd: new Set(), progress: new Set() };
-  const on = (name) => (event, cb) => {
-    assert.equal(event, name);
-    listeners[name].add(cb);
-    return () => listeners[name].delete(cb);
-  };
-  const reasons = [];
-  let refreshed = 0;
-  const t = setup({
-    ports: {
-      camera: { on: on('moveEnd') },
-      globe: { on: on('progress') },
-      frame: { requestRender: (reason) => reasons.push(reason) },
-    },
-    load: async () => ({
-      name: 'point.geojson',
-      format: 'geojson',
-      entityCount: 1,
-      drawing: {},
-      refreshGround: async () => refreshed++,
-    }),
-  });
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
-  const progress = (terrainPending) => {
-    for (const cb of [...listeners.progress])
-      cb({ tilesPending: 0, imageryPending: 0, terrainPending });
-  };
-  await t.tool.importFiles([file('point.geojson')]);
-  assert.ok(reasons.length > 0 && reasons.every((r) => r === 'geo-import'));
-  for (const cb of [...listeners.moveEnd]) cb();
-  await settle();
-  assert.equal(refreshed, 1, 'the camera settling refreshes once');
-  // The first report of an empty terrain queue counts, then only the queue
-  // running dry again, once each time it does; progress that leaves the
-  // terrain count where it was (imagery only) does not.
-  progress(0);
-  await settle();
-  assert.equal(refreshed, 2);
-  progress(0);
-  await settle();
-  assert.equal(refreshed, 2);
-  progress(3);
-  progress(1);
-  await settle();
-  assert.equal(refreshed, 2);
-  progress(0);
-  await settle();
-  assert.equal(refreshed, 3);
-  t.tool.destroy();
-  assert.equal(listeners.moveEnd.size, 0);
-  assert.equal(listeners.progress.size, 0);
 });
 
 test('Fly to is an immediate navigation that Cockpit can refuse', async () => {

@@ -9,39 +9,31 @@ import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { createWorldAnnotationRenderer } from './worldAnnotationRenderer.js';
 
 /**
- * A viewer with a fake draw port, frame, camera and query bound. The camera
- * stands at `camera.height`; `preRender()` runs the frame's preRender
- * listeners, `emit()` its postRender ones.
+ * A viewer with a fake draw port, frame and query bound; `emit()` runs the
+ * frame's postRender listeners.
  */
 function viewer(t, { heights = () => null } = {}) {
   const draw = fakeDrawPort();
   const frames = new Set();
-  const before = new Set();
   const v = { requests: 0 };
   const frame = {
     on(phase, cb) {
-      const listeners =
-        phase === 'postRender' ? frames : phase === 'preRender' ? before : null;
-      if (!listeners) return () => {};
-      listeners.add(cb);
-      return () => listeners.delete(cb);
+      if (phase !== 'postRender') return () => {};
+      frames.add(cb);
+      return () => frames.delete(cb);
     },
     requestRender() {
       v.requests += 1;
     },
   };
-  const camera = { height: 2000, pose: () => ({ height: camera.height }) };
   const query = { sampleHeightNow: (point) => heights(point) };
-  const unbind = bindRenderer(v, { draw, frame, query, camera });
+  const unbind = bindRenderer(v, { draw, frame, query });
   t.after(unbind);
   return {
     v,
     draw,
     frames,
-    before,
-    camera,
     emit: () => [...frames].forEach((cb) => cb()),
-    preRender: () => [...before].forEach((cb) => cb()),
   };
 }
 
@@ -70,13 +62,6 @@ const marks = () => [
       [0, 0],
     ],
   },
-  {
-    id: 'pin',
-    type: 'pin',
-    color: 'primary',
-    alpha: 1,
-    anchor: { lat: 0.02, lon: 0.02 },
-  },
 ];
 
 /** The live sets a mark draws into. */
@@ -89,9 +74,20 @@ const setsOf = (draw, anno) =>
 test('each mark draws in sets of its own; a hidden one has them hidden on sync, and back when shown', (t) => {
   const { v, draw } = viewer(t);
   const renderer = createWorldAnnotationRenderer(v);
-  const [route, area, pin] = marks();
-  for (const anno of [route, area, pin]) renderer.add(anno);
-  for (const anno of [route, area, pin])
+  const [route, area] = marks();
+  const other = {
+    ...area,
+    id: 'other',
+    anchor: { lat: 0.025, lon: 0.025 },
+    ring: [
+      [0.02, 0.02],
+      [0.03, 0.02],
+      [0.03, 0.03],
+      [0.02, 0.02],
+    ],
+  };
+  for (const anno of [route, area, other]) renderer.add(anno);
+  for (const anno of [route, area, other])
     assert.ok(setsOf(draw, anno).length > 0, anno.id);
   const shown = (anno) => setsOf(draw, anno).map((record) => record.show);
 
@@ -107,7 +103,7 @@ test('each mark draws in sets of its own; a hidden one has them hidden on sync, 
     'the area is off',
   );
   assert.ok(
-    shown(pin).every((show) => show === true),
+    shown(other).every((show) => show === true),
     'a visible mark stays',
   );
 
@@ -131,178 +127,97 @@ test('each mark draws in sets of its own; a hidden one has them hidden on sync, 
   );
 });
 
-test('a fading mark takes its new colours in place, its pulses with them', (t) => {
+test('a fading or selected mark takes its new colours in place without pulsing', (t) => {
   const { v, draw } = viewer(t);
   const renderer = createWorldAnnotationRenderer(v);
   const [route, area] = marks();
   renderer.add(route);
   renderer.add(area);
-  const line = () => [...setsOf(draw, route)[0].items.values()][0];
+  const routeCore = () => setsOf(draw, route)[0].items.get('route');
+  const routeCasing = () => setsOf(draw, route)[0].items.get('route-casing');
   const fill = () =>
     setsOf(draw, area)
       .find((r) => r.kind === 'shapes')
       .items.get('fill:0');
-  assert.ok(Math.abs(line().style.color[3] - 0.95) < 1e-9);
-  assert.ok(Math.abs(fill().fill[3] - 0.2) < 1e-9);
+  const core = () =>
+    setsOf(draw, area)
+      .find((r) => r.kind === 'lines')
+      .items.get('outline:0:0');
+  assert.ok(Math.abs(routeCore().style.color[3] - 0.94) < 1e-9);
+  assert.ok(Math.abs(routeCasing().style.color[3] - 0.5) < 1e-9);
+  assert.ok(Math.abs(fill().fill[3] - 0.08) < 1e-9);
+  assert.equal(fill().animate, undefined, 'calm static fill (no pulse)');
+  assert.equal(core().widthPx, 2.25);
   route.alpha = 0.5;
   area.alpha = 0.5;
+  area.selected = true;
   renderer.sync();
-  assert.ok(Math.abs(line().style.color[3] - 0.475) < 1e-9, 'fading');
-  assert.ok(Math.abs(fill().fill[3] - 0.1) < 1e-9);
-  assert.deepEqual(
-    [fill().animate.from, fill().animate.to].map((a) => Math.round(a * 1000)),
-    [60, 100],
-    'its pulse swings between 60% and all of its alpha',
+  assert.ok(Math.abs(routeCore().style.color[3] - 0.47) < 1e-9, 'fading');
+  assert.ok(
+    Math.abs(fill().fill[3] - 0.07) < 1e-9,
+    'selected fill elevates to 0.14 * alpha',
   );
+  assert.equal(core().widthPx, 3.25, 'selected core widens to 3.25px');
   route.alpha = 0;
   renderer.sync();
-  assert.equal(line().style.color[3], 0, 'faded out: nothing painted');
+  assert.equal(routeCore().style.color[3], 0, 'faded out: nothing painted');
   renderer.destroy();
 });
 
-test('every kind draws as it did: draped on terrain and tiles alike, rings by camera height, pulses', (t) => {
+test('every kind draws draped, unpickable, and cased without glow or pulse', (t) => {
   const { v, draw } = viewer(t);
   const renderer = createWorldAnnotationRenderer(v);
-  const [route, area, pin] = marks();
+  const [route, area] = marks();
   const synth = { ...area, id: 'synth', synthesized: true };
-  const arrow = {
-    id: 'arrow',
-    type: 'arrow',
-    color: 'red',
-    alpha: 1,
-    anchor: { lon: 0, lat: 0 },
-    to: { lon: 0.01, lat: 0 },
-  };
-  const label = {
-    id: 'label',
-    type: 'label',
-    color: 'amber',
-    alpha: 1,
-    anchor: { lon: 0.03, lat: 0 },
-  };
-  for (const anno of [route, area, pin, synth, arrow, label])
-    renderer.add(anno);
+  for (const anno of [route, area, synth]) renderer.add(anno);
   const items = (anno, kind) => [
     ...(setsOf(draw, anno)
       .find((r) => r.kind === kind)
       ?.items.values() ?? []),
   ];
-  for (const record of [...draw.sets.values()])
+  for (const record of [...draw.sets.values()]) {
     assert.equal(record.spec.clampTo, 'both');
+    assert.equal(
+      record.spec.pickable,
+      false,
+      'world annotation primitives never swallow entity or click-away surface picks',
+    );
+  }
 
-  const [flow] = items(route, 'lines');
+  const routeLines = items(route, 'lines');
+  const casing = routeLines.find((l) => l.id === 'route-casing');
+  const flow = routeLines.find((l) => l.id === 'route');
+  assert.equal(casing.mode, 'draped');
+  assert.equal(casing.widthPx, 5.5);
   assert.equal(flow.mode, 'draped');
-  assert.equal(flow.widthPx, 9);
+  assert.equal(flow.widthPx, 3.5);
   assert.deepEqual(
     { ...flow.style, color: undefined },
-    { kind: 'flow', color: undefined, repeat: 64, duty: 0.46, speed: 0.55 },
+    { kind: 'flow', color: undefined, repeat: 40, duty: 0.62, speed: 0.25 },
   );
 
   const [areaFill] = items(area, 'shapes');
   assert.equal(areaFill.height, 'clampGround');
-  assert.equal(areaFill.animate.property, 'alpha');
-  assert.ok(Math.abs(areaFill.animate.periodMs - (2 * Math.PI) / 0.005) < 1e-9);
-  const [areaLine] = items(area, 'lines');
+  assert.equal(areaFill.animate, undefined);
+  const areaLines = items(area, 'lines');
+  const areaCasing = areaLines.find((l) => l.id === 'casing:0:0');
+  const areaCore = areaLines.find((l) => l.id === 'outline:0:0');
+  assert.deepEqual([areaCasing.widthPx, areaCasing.style.kind], [4.5, 'solid']);
+  assert.deepEqual([areaCore.widthPx, areaCore.style.kind], [2.25, 'solid']);
+
+  const synthCore = items(synth, 'lines').find((l) => l.id === 'outline:0:0');
   assert.deepEqual(
-    [areaLine.widthPx, areaLine.style.kind, areaLine.style.power],
-    [6, 'glow', 0.35],
-  );
-  const [synthLine] = items(synth, 'lines');
-  assert.deepEqual(
-    [synthLine.style.kind, synthLine.style.length],
-    ['dash', 24],
+    [synthCore.style.kind, synthCore.style.length],
+    ['dash', 14],
   );
   assert.ok(
-    Math.abs(items(synth, 'shapes')[0].fill[3] - 0.1) < 1e-9,
+    Math.abs(items(synth, 'shapes')[0].fill[3] - 0.04) < 1e-9,
     'an approximate area is fainter',
   );
-
-  const [arrowLine] = items(arrow, 'lines');
-  assert.deepEqual(
-    [arrowLine.mode, arrowLine.widthPx, arrowLine.style.kind],
-    ['draped', 16, 'arrow'],
-  );
-
-  const [ring] = items(pin, 'shapes');
-  assert.equal(ring.geometry.semiMajor, 60, '3% of the camera height');
-  assert.equal(ring.geometry.semiMinor, ring.geometry.semiMajor);
-  const [marker] = items(pin, 'points');
-  assert.deepEqual(
-    [
-      marker.pixelSize,
-      marker.height,
-      marker.outlineWidth,
-      marker.disableDepthTest,
-    ],
-    [14, 'clampGround', 3, Infinity],
-  );
-  assert.equal(items(label, 'shapes').length, 0, 'a label has no ring');
-  assert.equal(items(label, 'points')[0].pixelSize, 8);
   renderer.destroy();
 });
 
-test('target rings follow the camera height, sent again only when the radius changes, and catch up once shown', (t) => {
-  const { v, draw, camera, preRender, before } = viewer(t);
-  const renderer = createWorldAnnotationRenderer(v);
-  const [, , pin] = marks();
-  const other = { ...pin, id: 'pin2', anchor: { lat: 0.03, lon: 0.03 } };
-  renderer.add(pin);
-  renderer.add(other);
-  const ringOf = (anno) =>
-    setsOf(draw, anno)
-      .find((r) => r.kind === 'shapes')
-      .items.get('ring');
-  // Writes to the rings' sets since they were drawn.
-  const shapeSets = [pin, other].map((anno) =>
-    setsOf(draw, anno).find((r) => r.kind === 'shapes'),
-  );
-  const upserts = {
-    get length() {
-      return shapeSets.reduce((n, record) => n + record.writes - 1, 0);
-    },
-  };
-  assert.equal(ringOf(pin).geometry.semiMajor, 60);
-  assert.equal(before.size, 1, 'one listener for every ring');
-  // The camera has not moved: nothing is sent.
-  preRender();
-  assert.equal(upserts.length, 0);
-  // It climbs: both rings are sent at the new radius, once.
-  camera.height = 4000;
-  preRender();
-  preRender();
-  assert.equal(upserts.length, 2);
-  assert.equal(ringOf(pin).geometry.semiMajor, 120);
-  assert.equal(ringOf(pin).geometry.semiMinor, 120);
-  assert.equal(ringOf(other).geometry.semiMajor, 120);
-  // A change under 0.1% sends nothing.
-  camera.height = 4002;
-  preRender();
-  assert.equal(upserts.length, 2);
-  // Held within 14 m and 170 m.
-  camera.height = 1e6;
-  preRender();
-  assert.equal(ringOf(pin).geometry.semiMajor, 170);
-  camera.height = 10;
-  preRender();
-  assert.equal(ringOf(pin).geometry.semiMajor, 14);
-  // A hidden mark waits, and catches up when shown.
-  other.hidden = true;
-  renderer.sync();
-  camera.height = 3000;
-  preRender();
-  assert.equal(ringOf(pin).geometry.semiMajor, 90);
-  assert.equal(ringOf(other).geometry.semiMajor, 14, 'hidden: not sent');
-  other.hidden = false;
-  renderer.sync();
-  assert.equal(ringOf(other).geometry.semiMajor, 90, 'shown: caught up');
-  // The last ring gone, the listener goes with it.
-  renderer.remove(pin);
-  renderer.remove(other);
-  assert.equal(before.size, 0);
-  renderer.destroy();
-});
-
-test('a building waits for its ground probes, then draws a pulsing column, a cage and a draped base', async (t) => {
+test('a building waits for its ground probes, then draws a calm translucent column, crisp cage and cased base', async (t) => {
   const { v, draw, emit, frames } = viewer(t, { heights: () => 150 });
   const renderer = createWorldAnnotationRenderer(v);
   const ring = [
@@ -338,35 +253,35 @@ test('a building waits for its ground probes, then draws a pulsing column, a cag
       .items.values(),
   ];
   const volume = shapes.find((s) => s.id === 'volume:0');
-  assert.equal(volume.extrudeHeight, 150 + 40 + 24);
+  assert.equal(volume.extrudeHeight, 150 + 40 + 10);
   assert.equal(volume.geometry.rings[0][0].height, 147);
   assert.equal(volume.height, 'absolute');
   const cage = shapes.find((s) => s.id === 'cage:0');
   assert.equal(cage.outlineOnly, true);
   assert.ok(cage.geometry.rings[0].length <= 14);
-  const [base] = setsOf(draw, anno)
-    .find((r) => r.kind === 'lines')
-    .items.values();
+  const baseLines = [
+    ...setsOf(draw, anno)
+      .find((r) => r.kind === 'lines')
+      .items.values(),
+  ];
+  const base = baseLines.find((l) => l.id === 'base:0:0');
+  const baseCasing = baseLines.find((l) => l.id === 'base-casing:0:0');
   assert.deepEqual(
-    [base.mode, base.widthPx, base.style.kind, base.style.power],
-    ['draped', 3, 'glow', 0.25],
+    [base.mode, base.widthPx, base.style.kind],
+    ['draped', 2.5, 'solid'],
+  );
+  assert.deepEqual(
+    [baseCasing.mode, baseCasing.widthPx, baseCasing.style.kind],
+    ['draped', 4.5, 'solid'],
   );
   renderer.destroy();
 });
 
-test('each kind paints the alphas it painted as entities, at full alpha', (t) => {
+test('each kind paints the unified tactical alphas at full alpha', (t) => {
   const { v, draw } = viewer(t, { heights: () => 150 });
   const renderer = createWorldAnnotationRenderer(v);
-  const [route, area, pin] = marks();
+  const [route, area] = marks();
   const synth = { ...area, id: 'synth', synthesized: true };
-  const arrow = {
-    id: 'arrow',
-    type: 'arrow',
-    color: 'red',
-    alpha: 1,
-    anchor: { lon: 0, lat: 0 },
-    to: { lon: 0.01, lat: 0 },
-  };
   const ring = Array.from({ length: 40 }, (_, i) => [
     0.0005 + 0.0004 * Math.cos((i / 40) * 2 * Math.PI),
     0.0005 + 0.0004 * Math.sin((i / 40) * 2 * Math.PI),
@@ -381,7 +296,7 @@ test('each kind paints the alphas it painted as entities, at full alpha', (t) =>
     anchor: { lon: 0.0005, lat: 0.0005, height: 200 },
     ring,
   };
-  for (const anno of [route, area, pin, synth, arrow]) renderer.add(anno);
+  for (const anno of [route, area, synth]) renderer.add(anno);
   renderer.add(building, { sampledGroundHeight: 150 });
   const items = (anno, kind) => [
     ...(setsOf(draw, anno)
@@ -389,27 +304,15 @@ test('each kind paints the alphas it painted as entities, at full alpha', (t) =>
       ?.items.values() ?? []),
   ];
   const alpha = (c) => Math.round(c[3] * 1000) / 1000;
-  assert.equal(alpha(items(route, 'lines')[0].style.color), 0.95);
-  assert.equal(alpha(items(area, 'lines')[0].style.color), 1);
-  assert.equal(alpha(items(synth, 'lines')[0].style.color), 0.95);
-  assert.equal(alpha(items(arrow, 'lines')[0].style.color), 0.95);
-  assert.equal(alpha(items(pin, 'shapes')[0].fill), 0.38);
-  const marker = items(pin, 'points')[0];
-  assert.deepEqual(
-    [alpha(marker.color), alpha(marker.outlineColor)],
-    [1, 0.95],
-  );
-  assert.deepEqual(marker.outlineColor.slice(0, 3), [1, 1, 1]);
+  assert.equal(alpha(items(route, 'lines').find((l) => l.id === 'route').style.color), 0.94);
+  assert.equal(alpha(items(area, 'lines').find((l) => l.id === 'outline:0:0').style.color), 0.92);
+  assert.equal(alpha(items(synth, 'lines').find((l) => l.id === 'outline:0:0').style.color), 0.85);
   const [volume, cage] = items(building, 'shapes');
-  assert.equal(alpha(volume.fill), 0.45);
+  assert.equal(alpha(volume.fill), 0.14);
   assert.equal(alpha(cage.outline), 0.32);
-  assert.equal(
-    Math.round(cage.animate.from * 1000) / 1000,
-    0.192,
-    'the cage pulses too',
-  );
+  assert.equal(cage.animate, undefined, 'calm static cage without pulse');
   assert.equal(cage.geometry.rings[0].length, 14, 'decimated to 14');
-  assert.equal(alpha(items(building, 'lines')[0].style.color), 0.7);
+  assert.equal(alpha(items(building, 'lines').find((l) => l.id === 'base:0:0').style.color), 0.9);
   renderer.destroy();
 });
 
@@ -435,9 +338,18 @@ test('a mark removed and added again draws afresh; two renderers on one viewer k
       .map((r) => r.kind)
       .sort();
   assert.deepEqual(kinds(), ['lines']);
-  Object.assign(route, { type: 'pin', path: undefined });
+  Object.assign(route, {
+    type: 'area',
+    path: undefined,
+    ring: [
+      [0, 0],
+      [0.01, 0],
+      [0.01, 0.01],
+      [0, 0],
+    ],
+  });
   first.add(route);
-  assert.deepEqual(kinds(), ['points', 'shapes']);
+  assert.deepEqual(kinds(), ['lines', 'shapes']);
   assert.doesNotThrow(() => first.remove(null));
   first.destroy();
   second.destroy();

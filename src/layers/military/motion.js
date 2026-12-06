@@ -20,6 +20,7 @@ import {
   copyInto,
   distance,
   lerpInto,
+  RADIANS_PER_DEGREE,
   scale,
   sub,
   vec,
@@ -40,10 +41,12 @@ import {
   modelVisualAnchor,
   modelAnchorWorld,
 } from '../../data/modelVisualAnchor.js';
+import { headingFrame } from '../../data/modelRecord.js';
 import {
   displayDelayMs,
   followsClock,
   BILLBOARD_SCALE,
+  MODEL_HEADING_OFFSET_DEG,
   TRACKED_BILLBOARD_SCALE_BY_DISTANCE,
   DR_CORRECTION_MS,
   COURSE_SLEW_DT_MAX_SEC,
@@ -54,10 +57,7 @@ import {
   aircraftMotionRegime,
   createMotionRegime,
   fixEpochMs,
-  fixPosition,
-  copyPosition,
   historyFix,
-  julianAt,
   fixSpeedMps,
   fixTrackDeg,
   staleCoastSeconds,
@@ -200,6 +200,11 @@ export function createMotion({
    * (`aircraftMotionRegime`). The result is a reused scratch: read it before
    * the next call.
    */
+  /** Whether the snapshots loaded tell who was there at `epochMs`
+   * (snapshotTimeline's `knowsAt`): true when not following the clock. */
+  const knowsAt = (epochMs) =>
+    flightState.timeline?.knowsAt?.(epochMs) !== false;
+
   function _motionRegime(history, info, renderTime) {
     return aircraftMotionRegime(
       history,
@@ -207,7 +212,10 @@ export function createMotion({
       renderTime,
       RECORD_FIELDS,
       regime,
-      { cachedGroundFloor: services.groundFloor?.cachedGroundFloor },
+      {
+        cachedGroundFloor: services.groundFloor?.cachedGroundFloor,
+        knowsAt,
+      },
     );
   }
 
@@ -450,7 +458,6 @@ export function createMotion({
     } else flightState._drPrevRawStepSec = 0;
     copyInto(raw, flightState._drPrevRaw);
     copyInto(display, flightState._drPrevDisplay);
-    flightState._drPrevMs = nowMs;
     flightState._drPrevWorldMs = worldMs;
     flightState._drReconcileValid = true;
     flightState._cachedDRPosition = display;
@@ -562,6 +569,9 @@ export function createMotion({
   /** Trail endpoint for the rendered tracked owner. Brackets/readouts stay on
    * the visual centre; only the trail moves to the model's aft-belly hardpoint. */
 
+  /** Scratch 4x4 ENU heading frame for pre-model aft-belly trail anchoring. */
+  const _trailAnchorFrame = new Float64Array(16);
+
   function _trackedTrailCached() {
     if (
       flightState._trackedIcao &&
@@ -580,7 +590,38 @@ export function createMotion({
         flightState._trackedTrailPos,
       );
     }
-    return _trackedDisplayCached();
+    // Only this frame's: the trail head is drawn before the frame's own
+    // position callbacks run, and the frame before may be long gone.
+    const cached =
+      flightState._cachedDRFrame === renderedFrames(flightState._viewer)
+        ? _trackedDisplayCached()
+        : null;
+    if (!cached || !flightState._trackedIcao) return cached;
+    // Project the aft-belly hardpoint even before the 3D model owns the visual
+    // so the trail head never jumps laterally or aft at the 2D↔3D handoff.
+    const spec = parts.rendering._modelSpec?.(
+      flightState.records.data.get(flightState._trackedIcao),
+    );
+    const anchor = spec?.trailAnchorNative;
+    if (
+      spec?.url &&
+      anchor &&
+      (anchor[0] || anchor[1] || anchor[2]) &&
+      !services.aircraftPresentation?.isTr3b?.(flightState._trackedIcao)
+    ) {
+      const heading =
+        ((_trackedDisplayCourse() || 0) +
+          (spec.headingOffsetDeg ?? MODEL_HEADING_OFFSET_DEG)) *
+        RADIANS_PER_DEGREE;
+      headingFrame(cached, heading, _trailAnchorFrame);
+      return modelAnchorWorld(
+        _trailAnchorFrame,
+        anchor,
+        spec.scale,
+        flightState._trackedTrailPos,
+      );
+    }
+    return cached;
   }
 
   /** Smoothed world course for the tracked aircraft this frame. Reads the
@@ -640,9 +681,6 @@ export function createMotion({
     flightState._cachedDRHold = false;
     flightState._trackedCourseMs = 0;
   }
-  /** The display instant `epochMs` as a Julian date, for `_motionRegime`. */
-  const _displayTimeAt = (epochMs, result) => julianAt(epochMs, result);
-
   /**
    * Re-floor STALE grounded contacts (mirror of the flights layer): a parked
    * contact whose feed went quiet froze at its pre-warm height. The
@@ -684,24 +722,29 @@ export function createMotion({
    * Sample the rendered mesh under the collected floor cells (see
    * meshFloorSampler.js), leaving this layer's own icon and model sets out
    * of the probe so it cannot land on an aircraft instead of the pavement.
+   * @param {Array<{lat: number, lon: number}>} points
+   * @param {number|undefined} viewerLat @param {number|undefined} viewerLon
+   * @param {{onMissed?: Function, onRefused?: Function}} [reports] - The
+   *   sampler's reports of probes that kept no reading and of readings its
+   *   gate refused against a known DEM floor; they can come frames later.
    */
-  function _sampleMeshFloor(points, viewerLat, viewerLon) {
+  function _sampleMeshFloor(points, viewerLat, viewerLon, reports = {}) {
     services.meshFloor.sampleMeshFloorCells(flightState._viewer, points, {
       sets: parts.rendering._groundSampleExclusions().sets,
       viewerLat,
       viewerLon,
+      onMissed: reports.onMissed,
+      onRefused: reports.onRefused,
     });
   }
 
   return {
     _deadReckon,
-    _fixPosition: fixPosition,
-    _copyPosition: copyPosition,
     _historyFix: historyFix,
     _refloorStaleGroundedContacts,
     _sampleMeshFloor,
     _motionRegime,
-    _displayTimeAt,
+    _displayTimeAt: julianFromEpochMs,
     _fixEpochMs: fixEpochMs,
     _signalLost,
     _extrapolateFix,

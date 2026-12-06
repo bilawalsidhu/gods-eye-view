@@ -11,7 +11,12 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
  * rest: one contact per snapshot, the mesh floor probe and stale re-floor
  * recorded.
  */
-function harness({ viewer = null, floor = null } = {}) {
+function harness({
+  viewer = null,
+  floor = null,
+  tracking = null,
+  warmGroundFloor = () => {},
+} = {}) {
   const iconIds = new Set();
   const meshCalls = [];
   const presented = [];
@@ -79,10 +84,13 @@ function harness({ viewer = null, floor = null } = {}) {
   const apply = createMilitarySnapshotRenderer({
     flightState,
     records,
-    groundFloor: { warmGroundFloor() {}, cachedGroundFloor: () => floor },
+    groundFloor: { warmGroundFloor, cachedGroundFloor: () => floor },
     militaryRegistry: { registerMilitaryIcaos() {} },
     rendering: parts.rendering,
-    tracking: {},
+    tracking: tracking ?? {
+      _floorBatch: (points) => ({ warm: points, mesh: points }),
+      _refloorTrail: () => false,
+    },
     motion: parts.motion,
     icons: parts.icons,
     queries: { _likelyLanded: () => false },
@@ -124,6 +132,49 @@ test('the mesh floor probe takes the camera subpoint from the camera port', () =
   assert.equal(call.options.viewerLat, 30.5);
   assert.equal(call.options.viewerLon, -97.25);
   assert.deepEqual(call.options.sets, ['fleet-models', 'icons']);
+});
+
+test("a poll puts the tracked trail in its floor batch, samples it with the trail's reports, then re-floors it", () => {
+  const viewer = { scene: { id: 'scene' } };
+  bindRenderer(viewer, {
+    camera: fakeCameraPort({ pose: { lat: 30.5, lon: -97.25 } }).port,
+  });
+  const steps = [];
+  const trailPoint = { lat: 30.2, lon: -97.6 };
+  const coldPoint = { lat: 30.3, lon: -97.6 };
+  const onMissed = () => {};
+  const onRefused = () => {};
+  let sampled = () => 0;
+  const h = harness({
+    viewer,
+    warmGroundFloor: (points) => steps.push(['warm', points]),
+    tracking: {
+      _floorBatch: (points, viewerLat, viewerLon) => {
+        steps.push(['batch', points, viewerLat, viewerLon]);
+        return {
+          warm: [...points, coldPoint],
+          mesh: [trailPoint, ...points],
+          onMissed,
+          onRefused,
+        };
+      },
+      _refloorTrail: (...given) => steps.push(['refloor', given, sampled()]),
+    },
+  });
+  sampled = () => h.meshCalls.length;
+  h.apply(CONTACT, 1_700_000_000_000);
+  assert.deepEqual(
+    steps.map(([step]) => step),
+    ['batch', 'warm', 'refloor'],
+  );
+  assert.equal(steps[2][2], 1, 'sampled before the re-floor');
+  assert.deepEqual(steps[0].slice(2), [30.5, -97.25]);
+  assert.ok(steps[1][1].includes(coldPoint));
+  const [call] = h.meshCalls;
+  assert.equal(call.points[0], trailPoint);
+  assert.equal(call.options.onMissed, onMissed);
+  assert.equal(call.options.onRefused, onRefused);
+  assert.deepEqual(steps[2][1], []);
 });
 
 test('without a viewer the mesh floor probe has no camera subpoint', () => {

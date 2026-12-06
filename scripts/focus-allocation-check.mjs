@@ -11,7 +11,10 @@ if (typeof global.gc !== 'function') {
 const CALLS = 100_000;
 const TRIALS = 9;
 const WARMUP_CALLS = 200_000;
+
 const PURE_CALL_BUDGET = 16;
+// The sprite-tick budget includes the two options literals its caller builds
+// each tick; about 25% over the measured median.
 const PRODUCTION_SPRITE_TICK_BUDGET = 212;
 
 function median(values) {

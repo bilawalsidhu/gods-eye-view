@@ -45,7 +45,7 @@ export async function reportTransitVisibility(page, label) {
   const result = await page.evaluate(() => {
     const app = window.__godsEyeView;
     const layer = app.dataManager.layers.get('transit').module;
-    const state = layer._transitStateForTest();
+    const state = layer.testing._transitStateForTest();
     return {
       pageVisibility: document.visibilityState,
       total: state._vehicles.size,
@@ -56,7 +56,7 @@ export async function reportTransitVisibility(page, label) {
       renderLoop: app.viewer.useDefaultRenderLoop,
       renderErrors: window.__transitRenderErrors || [],
       bounds: state._viewBounds,
-      hidden: layer._transitVisibilityForTest().filter((e) => !e.shown),
+      hidden: layer.testing._transitVisibilityForTest().filter((e) => !e.shown),
     };
   });
   console.log(`  ${label}: ${JSON.stringify(result)}`);
@@ -81,7 +81,7 @@ export async function restoreRetainedTransit(retained) {
   const app = window.__godsEyeView;
   await app.dataManager.setEnabled('transit', true, { source: 'qa' });
   const layer = app.dataManager.layers.get('transit').module;
-  const state = layer._transitStateForTest();
+  const state = layer.testing._transitStateForTest();
   // enable() schedules proximity discovery; an empty pre-discovery map is not
   // evidence that every primed vehicle departed. Wait for this feed's poll.
   const deadline = Date.now() + 12000;
@@ -115,7 +115,7 @@ export async function restoreRetainedTransit(retained) {
     ),
     orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
   });
-  layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   return { key: entry.key, oldest: history.oldestT };
 }
 
@@ -124,7 +124,7 @@ export async function sampleTransitPixels(page, palette) {
     const app = window.__godsEyeView;
     const state = app.dataManager.layers
       .get('transit')
-      .module._transitStateForTest();
+      .module.testing._transitStateForTest();
     // Decode the actual billboard rasters before the paint being judged.
     const overlay = window.location
       ? await import('/src/overlays/worldOverlay.js')
@@ -164,7 +164,7 @@ export async function sampleTransitPixels(page, palette) {
         window.__godsEyeView.viewer.scene.postRender.addEventListener(() => {
           const app = window.__godsEyeView;
           const layer = app.dataManager.layers.get('transit').module;
-          const state = layer._transitStateForTest();
+          const state = layer.testing._transitStateForTest();
           const scene = app.viewer.scene;
           const canvas = scene.canvas;
           const view = scene.camera.viewMatrix;
@@ -180,7 +180,7 @@ export async function sampleTransitPixels(page, palette) {
           // The billboards the draw port drew for the layer's two sets, by
           // vehicle key, with the collection drawing each.
           const drawn = new Map();
-          const setIds = layer._transitSetIdsForTest();
+          const setIds = layer.testing._transitSetIdsForTest();
           for (let i = 0; i < scene.primitives.length; i++) {
             const host = scene.primitives.get(i);
             if (!setIds.includes(host?.drawSetId)) continue;
@@ -669,14 +669,15 @@ export async function sampleTransitPixels(page, palette) {
 /** A fleet-to-fleet comparison must not inherit the city's selected marker. */
 export function readTransitFleetStyle({ key, resetSelection = false } = {}) {
   const layer = window.__godsEyeView.dataManager.layers.get('transit').module;
-  const state = layer._transitStateForTest();
-  if (resetSelection) layer._transitPartsForTest().selection.clearSelection();
+  const state = layer.testing._transitStateForTest();
+  if (resetSelection)
+    layer.testing._transitPartsForTest().selection.clearSelection();
   const entry = key
     ? state._vehicles.get(key)
     : [...state._vehicles.values()].find((e) => e.marker?.show);
   // The billboard the draw port drew for it, in either of the layer's sets.
   const scene = window.__godsEyeView.viewer.scene;
-  const setIds = layer._transitSetIdsForTest();
+  const setIds = layer.testing._transitSetIdsForTest();
   let billboard = null;
   for (let i = 0; entry && !billboard && i < scene.primitives.length; i++) {
     const host = scene.primitives.get(i);

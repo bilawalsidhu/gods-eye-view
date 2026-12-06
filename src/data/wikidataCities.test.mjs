@@ -309,7 +309,6 @@ test('a lookup asked for the whole globe reads only the tiles near its centre', 
     .filter((name) => /^-?\d+_-?\d+\.json$/.test(name))
     .sort();
   // 500 km around Austin: latitude 25.8 to 34.8, longitude -103 to -92.5.
-  assert.equal(PLACE_TILE_KM, 500);
   assert.deepEqual(tileReads, [
     '25_-100.json',
     '25_-105.json',
@@ -338,4 +337,25 @@ test('a lookup asked for the whole globe reads only the tiles near its centre', 
     fetched.filter((name) => /^-?\d+_-?\d+\.json$/.test(name)).length,
     tileReads.length,
   );
+});
+
+test('a stalled city pack fetch times out and a later call can load it', async (t) => {
+  const { loadCities } = await import('./wikidataCities.js?timeout');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let signal;
+  const stalled = loadCities(
+    (url, options) =>
+      new Promise((_, reject) => {
+        signal = options.signal;
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      }),
+  );
+  await Promise.resolve();
+  t.mock.timers.tick(90_000);
+  assert.equal(signal.aborted, true);
+  await assert.rejects(stalled, { name: 'AbortError' });
+  const pack = await loadCities(async () => Response.json({ rows: ROWS }));
+  assert.equal(pack.rows.length, ROWS.length);
 });

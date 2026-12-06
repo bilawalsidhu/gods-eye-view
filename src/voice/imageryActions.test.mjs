@@ -37,6 +37,7 @@ function fakeLayer({
   candidates = CANDIDATES,
   refuse = null,
   error = null,
+  tenMetre = 'ok',
 } = {}) {
   let snapshot = {
     searching: false,
@@ -58,7 +59,7 @@ function fakeLayer({
     for (const l of listeners) l(snapshot);
   };
   const search = (box) => {
-    set({ box, searching: true, candidates: [] });
+    set({ box, searching: true, candidates: [], tenMetre });
     searchTimer = setTimeout(
       () => set({ searching: false, candidates, error }),
       5,
@@ -74,6 +75,16 @@ function fakeLayer({
         return false;
       }
       return search(box);
+    },
+    viewBox() {
+      return refuse
+        ? null
+        : {
+            west: 0,
+            south: 0,
+            east: tenMetre === 'too-large' ? 3 : 1,
+            north: 1,
+          };
     },
     useCurrentView() {
       calls.push(['useCurrentView']);
@@ -156,7 +167,7 @@ test('the newest clear acquisition is chosen and pinned through the layer', asyn
   assert.equal(result.say, 'Sentinel-2 from 2026-09-18, 12% cloud');
   assert.deepEqual(
     layer.calls.map((c) => c[0]),
-    ['setSources', 'setMode', 'useCurrentView', 'setAssignment'],
+    ['setMode', 'useCurrentView', 'setAssignment'],
   );
   assert.deepEqual(layer.calls.at(-1), [
     'setAssignment',
@@ -288,6 +299,87 @@ test('a small area across the date line is pinned at its short-arc centre', asyn
   assert.equal(lat, 0.005);
 });
 
+test('automatic voice selection pins the older clear S2 day', async () => {
+  const { layer, catalog, thumbnails } = realLayer();
+  layer.setParams({ detail: 'auto' });
+  const pending = findImagery(realDeps(layer), { areaId: 'osm:r1' });
+  const hls = candidate('S30', '2026-09-20', 2);
+  const s2 = candidate('S2', '2026-09-16', 4);
+  catalog.resolveLast([hls, s2]);
+  await settle();
+  for (const c of [hls, s2]) thumbnails.probe(c.key, 'present');
+  const result = await pending;
+  assert.equal(result.count, 2);
+  assert.equal(layer.getParams().a, s2.key);
+  assert.equal(result.shown.date, s2.day);
+});
+
+test('find_imagery with source s2 shows only Sentinel-2', async () => {
+  const { layer, catalog, thumbnails } = realLayer();
+  const pending = findImagery(realDeps(layer), {
+    source: 's2',
+    areaId: 'osm:r1',
+  });
+  catalog.resolveLast([
+    candidate('S30', '2026-09-22', 2),
+    candidate('S2', '2026-09-20', 4),
+  ]);
+  await settle();
+  thumbnails.probe('S2:2026-09-20', 'present');
+  const result = await pending;
+  assert.equal(result.total, 1);
+  assert.equal(result.count, 1);
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.shown, {
+    date: '2026-09-20',
+    source: 'Sentinel-2 L2A · 10 m',
+    resolutionM: 10,
+    cloudPct: 4,
+    onMap: true,
+  });
+  assert.equal(result.say, 'Sentinel-2 L2A · 10 m from 2026-09-20, 4% cloud');
+});
+
+test('every named source sets all three chips; no source keeps the chips that are on', async () => {
+  const cases = [
+    ['hls', { s2: false, hls: true, viirs: false }],
+    ['viirs', { s2: false, hls: false, viirs: true }],
+    ['s2', { s2: true, hls: false, viirs: false }],
+    ['any', { s2: true, hls: true, viirs: true }],
+  ];
+  for (const [source, sources] of cases) {
+    const layer = fakeLayer();
+    await findImagery(deps(layer).value, { source });
+    assert.deepEqual(layer.calls[0], ['setSources', sources], source);
+  }
+  const layer = fakeLayer();
+  await findImagery(deps(layer).value, {});
+  assert.ok(!layer.calls.some(([name]) => name === 'setSources'));
+  assert.deepEqual(layer.getSnapshot().sources, { hls: false, viirs: true });
+});
+
+test('source s2 over an area wider than 200 km says so and puts the chips back', async () => {
+  const layer = fakeLayer({ tenMetre: 'too-large' });
+  const result = await findImagery(deps(layer).value, { source: 's2' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'TEN_METRE_TOO_LARGE');
+  assert.equal(
+    result.error,
+    '10 m imagery needs an area up to 200 km across. Zoom in or pick a smaller area.',
+  );
+  const snap = layer.getSnapshot();
+  assert.deepEqual(snap.sources, { hls: false, viirs: true });
+  assert.equal(snap.mode, 'basemap');
+  assert.ok(!layer.calls.some(([name]) => name === 'setAssignment'));
+});
+
+test('another source over an area wider than 200 km searches as usual', async () => {
+  const layer = fakeLayer({ tenMetre: 'too-large' });
+  const result = await findImagery(deps(layer).value, { source: 'hls' });
+  assert.equal(result.ok, true);
+  assert.equal(result.shown.date, '2026-09-18');
+});
+
 test('a box the layer refuses is refused with its reason, and the layer is turned on first', async () => {
   const layer = fakeLayer({ refuse: 'Box is 1,200 km wide · limit 1,000 km' });
   const { value, toggles } = deps(layer, { enabled: false });
@@ -391,6 +483,7 @@ test('date ranges and selection helpers', () => {
 import { createRecentImageryLayer } from '../layers/recentImagery/index.js';
 import {
   candidate,
+  settle,
   fakeCatalog,
   fakeRenderer,
   fakeThumbnails,
@@ -409,12 +502,13 @@ function realLayer() {
     host: () => ({ collection: {}, kind: 'globe' }),
     now: () => new Date('2026-09-23T12:00:00Z'),
   });
+  layer.setParams({ detail: '30m' });
   layer.init({ camera: {} });
   layer.enable();
   return { layer, catalog, thumbnails };
 }
 
-function realDeps(layer) {
+function realDeps(layer, { name = 'Kathmandu', box = AREA_BOX } = {}) {
   return {
     dataManager: {
       layers: new Map([['recent-imagery', { module: layer }]]),
@@ -423,8 +517,8 @@ function realDeps(layer) {
     viewer: {},
     getArea: () => ({
       areaId: 'osm:r1',
-      name: 'Kathmandu',
-      bbox: [AREA_BOX.west, AREA_BOX.south, AREA_BOX.east, AREA_BOX.north],
+      name,
+      bbox: [box.west, box.south, box.east, box.north],
     }),
     enableLayer: async () => ({ ok: true }),
   };
@@ -552,4 +646,107 @@ test('manual OFF owns a pending imagery search before its fake catalog completes
   );
   assert.equal(result.say, undefined, 'no success narration is published');
   assert.equal(deps.activeVisibilityListeners(), 0, 'ownership watchers stop');
+});
+
+test('all sources off is reported as such, not as no imagery', async () => {
+  const { layer, catalog } = realLayer();
+  layer.setSources({ s2: false, hls: false, viirs: false });
+  const pending = findImagery(realDeps(layer), { areaId: 'osm:r1' });
+  await settle();
+  assert.equal(catalog.searches.length, 0);
+  const result = await pending;
+  assert.equal(result.ok, false, `answered: ${result.say}`);
+  assert.doesNotMatch(String(result.say ?? ''), /No imagery matches/);
+  const { sources } = layer.getSnapshot();
+  assert.deepEqual(
+    sources,
+    { s2: false, hls: false, viirs: false },
+    'chips untouched',
+  );
+});
+const BIG = { west: 10, south: 45, east: 13.5, north: 47 };
+
+function setup(sources) {
+  const { layer, catalog } = realLayer();
+  layer.setSources(sources);
+  return { catalog, deps: realDeps(layer, { name: 'Big', box: BIG }) };
+}
+
+test('S2-only chips over 200 km give the 10 m size refusal', async () => {
+  const { catalog, deps } = setup({ s2: true, hls: false, viirs: false });
+  const pending = findImagery(deps, { areaId: 'big' });
+  await settle();
+  assert.equal(catalog.searches.length, 0);
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'TEN_METRE_TOO_LARGE');
+});
+
+test('with HLS on the same area still finds HLS (control)', async () => {
+  const { catalog, deps } = setup({ s2: true, hls: true, viirs: false });
+  const pending = findImagery(deps, { areaId: 'big' });
+  await settle();
+  catalog.resolveLast([candidate('S30', '2026-09-20', 3)]);
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(result.shown?.date, '2026-09-20');
+});
+test('a 10 m refusal leaves the box, the search and both pins alone', async () => {
+  const { layer, catalog, thumbnails } = realLayer();
+  layer.setBox(OTHER_BOX);
+  const a = candidate('S30', '2026-09-20', 3);
+  const b = candidate('S30', '2026-09-18', 3);
+  catalog.resolveLast([a, b]);
+  await settle();
+  thumbnails.probeRequested('present');
+  layer.setMode('ab');
+  layer.setAssignment('a', a.key);
+  layer.setAssignment('b', b.key);
+  const searches = catalog.searches.length;
+
+  const result = await findImagery(realDeps(layer, { name: 'Big', box: BIG }), {
+    areaId: 'big',
+    source: 's2',
+  });
+  assert.equal(result.code, 'TEN_METRE_TOO_LARGE');
+  assert.equal(
+    catalog.searches.length,
+    searches,
+    'no search for the refused area',
+  );
+  await settle();
+  const snapshot = layer.getSnapshot();
+  assert.deepEqual(snapshot.box, OTHER_BOX, 'the box stays');
+  assert.equal(snapshot.pins.a.key, a.key);
+  assert.equal(snapshot.pins.b.key, b.key);
+  assert.equal(snapshot.mode, 'ab');
+});
+
+test('a manual 10 m tier refuses a large current view before changing the panel', async () => {
+  const { layer, catalog } = realLayer();
+  layer.setParams({ detail: '10m' });
+  layer.viewBox = () => BIG;
+  const result = await findImagery(realDeps(layer), {});
+  assert.equal(result.code, 'TEN_METRE_TOO_LARGE');
+  assert.equal(catalog.searches.length, 0);
+  assert.equal(layer.getSnapshot().box, null);
+});
+
+test('a 10 m refusal does not turn the layer on', async () => {
+  const { layer, catalog } = realLayer();
+  layer.setBox(OTHER_BOX);
+  catalog.resolveLast([]);
+  await settle();
+  layer.disable();
+  const searches = catalog.searches.length;
+  const deps = realDeps(layer, { name: 'Big', box: BIG });
+  deps.dataManager.isEnabled = () => false;
+  let enables = 0;
+  deps.enableLayer = () => {
+    enables++;
+  };
+  const result = await findImagery(deps, { areaId: 'big', source: 's2' });
+  assert.equal(result.code, 'TEN_METRE_TOO_LARGE');
+  assert.equal(enables, 0);
+  assert.equal(catalog.searches.length, searches);
 });

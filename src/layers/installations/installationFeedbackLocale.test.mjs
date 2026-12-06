@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLocale, t, tn } from '../../i18n/index.js';
+import { inLocale } from '../../testSupport/inLocale.mjs';
 import { translateStatusMessage } from '../../ui/statusText.js';
 import { createControls } from './controls.js';
 
@@ -13,15 +14,6 @@ function stats(state) {
     parts: {},
     source: {},
   }).methods.getStats();
-}
-
-function inLocale(locale, run) {
-  setLocale(locale);
-  try {
-    run();
-  } finally {
-    setLocale('en');
-  }
 }
 
 // A retry a minute out reads "60s" (rounded up).

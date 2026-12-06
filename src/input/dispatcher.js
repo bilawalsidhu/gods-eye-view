@@ -61,7 +61,7 @@ import {
   nativeClickOf,
   releaseUnboundInput,
 } from '../render/rendererOf.js';
-import { sensorPickPosition } from './sensorPick.js';
+import { sensorPickMasked, sensorPickPosition } from './sensorPick.js';
 
 // A tool takes the pointer with a lease before it subscribes with one.
 export {
@@ -133,6 +133,23 @@ function topHitOf(hit, foreign) {
   const other = foreign();
   if (!other) return null;
   return other.set ? other : { set: '', id: other.id, surface: false };
+}
+
+/** Whether `hit` is a trail line (src/data/trailRenderer.js). */
+function isTrailHit(hit) {
+  return Boolean(hit?.set) && findPickOwner(hit.id) === 'trails';
+}
+
+/**
+ * The first item drawn under a click that is not a trail. A trail is drawn
+ * up to the thing it follows, its line over that thing's icon: a click
+ * there is on the thing. Over nothing else, the trail stays the hit, so a
+ * click on a trail is still never one on empty ground.
+ * @param {Hit[]} hits Nearest first.
+ * @returns {Hit|null}
+ */
+function pastTrails(hits) {
+  return hits.find((hit) => hit && !hit.surface && !isTrailHit(hit)) ?? null;
 }
 
 /**
@@ -467,17 +484,23 @@ const DRILL_DEPTH = 16;
  *   handled overlay target hides the geometry beneath it from the click.
  */
 function createClickEvent(viewer, queryOf, at, gesture) {
-  const position = sensorPickPosition(viewer, at, canvasOf(viewer));
+  const canvas = canvasOf(viewer);
+  const masked = sensorPickMasked(viewer, at, canvas);
+  const position = masked
+    ? { x: at.x, y: at.y }
+    : sensorPickPosition(viewer, at, canvas);
   const { x, y } = position;
   const memo = new Map();
   const once = (key, compute) => {
     if (!memo.has(key)) memo.set(key, compute());
     return memo.get(key);
   };
-  const native = () => once('native', () => nativeClickOf(viewer, position));
-  const query = () => once('query', queryOf);
+  const native = () =>
+    masked ? null : once('native', () => nativeClickOf(viewer, position));
+  const query = () => (masked ? null : once('query', queryOf));
   /** The renderer's pick, with a window or not; null without a query port. */
   const pick = (window) => {
+    if (masked) return null;
     const q = query();
     return q ? (q.pick(x, y, window) ?? null) : null;
   };
@@ -508,7 +531,8 @@ function createClickEvent(viewer, queryOf, at, gesture) {
         // The adapter's own pick of this click is the renderer's pass, held
         // now: read later, it would be another, of a scene drawn since.
         void native()?.native.pick;
-        return topHitOf(hit, () => native()?.foreign() ?? null);
+        const top = topHitOf(hit, () => native()?.foreign() ?? null);
+        return isTrailHit(top) ? (pastTrails(this.drill()) ?? top) : top;
       });
     },
     get drawHit() {
@@ -544,10 +568,10 @@ function createClickEvent(viewer, queryOf, at, gesture) {
       return this.hit?.meta;
     },
     get surface() {
-      return !this.hit;
+      return !masked && !this.hit;
     },
     windowHit(width, height) {
-      if (covered) return { id: null, drawHit: null, surface: false };
+      if (covered || masked) return { id: null, drawHit: null, surface: false };
       return once(`windowHit:${width}x${height}`, () => {
         const picked = pick({ width, height });
         void native()?.native.pickWindow(width, height);

@@ -5,7 +5,6 @@ import { ISS_RELAY_LONGITUDES_DEG } from './issArticulation.js';
 import { TIANGONG_MODEL_URL } from './policy.js';
 import {
   TIANGONG_ARMS,
-  TIANGONG_HGA,
   TIANGONG_ONE_AXIS_WINGS,
   TIANGONG_RELAY_LONGITUDES_DEG,
   TIANGONG_TWO_AXIS_WINGS,
@@ -14,7 +13,11 @@ import {
   tiangongTwoAxisAngles,
   tiangongWingTargets,
 } from './tiangongArticulation.js';
-import { TIANGONG_JOINTS, tiangongJoint } from './tiangongJoints.js';
+import {
+  TIANGONG_JOINTS,
+  TIANGONG_VEHICLE_NODES,
+  tiangongJoint,
+} from './tiangongJoints.js';
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [
@@ -172,7 +175,6 @@ test('the antenna aims at Tianlian, not TDRS: unit vectors, highest first', () =
     directions[0][1] >= directions[1][1] &&
       directions[1][1] >= directions[2][1],
   );
-  assert.deepEqual(TIANGONG_HGA.axis, [0, 1, 0]);
 });
 
 test('the arms sway on one side of rest only, so they lift off the hull', () => {
@@ -235,4 +237,17 @@ test('the model file has every joint node, under its parent, with an identity re
     thin(wing.node.replace(/_ALPHA$/, ''), wing.normal);
   for (const pair of TIANGONG_TWO_AXIS_WINGS)
     thin(pair.beta.node.replace(/_BETA$/, ''), pair.normal);
+});
+
+test('the visiting vehicles are the parents their arrays hang from', () => {
+  assert.ok(Object.isFrozen(TIANGONG_VEHICLE_NODES));
+  const parents = TIANGONG_JOINTS.filter(({ node }) =>
+    /^(SHENZHOU|TIANZHOU)_/.test(node),
+  ).map(({ parent }) => parent);
+  assert.deepEqual(TIANGONG_VEHICLE_NODES, [...new Set(parents)].sort());
+  assert.deepEqual(TIANGONG_VEHICLE_NODES, [
+    'SHENZHOU_FORWARD',
+    'SHENZHOU_NADIR',
+    'TIANZHOU_AFT',
+  ]);
 });

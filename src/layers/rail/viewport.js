@@ -2,19 +2,22 @@ import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  ACTIVATION_EXIT_ALTITUDE_M,
-  CAMERA_DEBOUNCE_MS,
-  CAMERA_PERCENTAGE_CHANGED,
-  RANGE_SLACK_KM,
+  isDrawnRailPositionSource,
   isLiveRailPositionSource,
-  railCatalogRetryDelayMs,
 } from './policy.js';
+import { scheduleRetryDelayMs } from './schedules.js';
 import {
   RAIL_ENABLED_FEEDS,
   railFeedNeedsSchedulePack,
   railFeedsInRange,
 } from '../../data/railFeeds.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  ACTIVATION_EXIT_ALTITUDE_M,
+  CAMERA_DEBOUNCE_MS,
+  CAMERA_PERCENTAGE_CHANGED,
+  RANGE_SLACK_KM,
+} from '../../data/transitPolicy.js';
 
 /**
  * Camera-driven feed activation: only the feeds whose coverage circle contains
@@ -70,9 +73,12 @@ export function createViewport({ state, services, parts, source }) {
    * Read the server's feed catalog once per layer instance. It leaves out
    * the feeds whose packs are not built, which are then never polled; until
    * it answers (or with a source that has no catalog), only the feeds that
-   * need no pack are used. A feed it lists without live positions is never
-   * polled: no train is placed from a timetable. A catalog that fails is
-   * asked for again after railCatalogRetryDelayMs while the layer is on.
+   * need no pack are used. A feed it lists with positions this layer does
+   * not draw (isDrawnRailPositionSource) is never polled: this layer places
+   * no train from a timetable itself, though a server may serve trains it
+   * placed (`schedule`). A catalog that fails is
+   * asked for again after scheduleRetryDelayMs (schedules.js) while the
+   * layer is on.
    */
   function loadCatalog() {
     if (state._catalog || state._catalogRequest) return;
@@ -92,19 +98,18 @@ export function createViewport({ state, services, parts, source }) {
             Number.isFinite(feed?.center?.lat) &&
             Number.isFinite(feed?.center?.lon) &&
             Number.isFinite(feed?.loadRadiusKm) &&
-            isLiveRailPositionSource(feed?.positions),
+            isDrawnRailPositionSource(feed?.positions),
         );
         state._catalog = Object.freeze(usable);
         state._catalogFailures = 0;
         state._catalogRequest = null;
-        logCatalog(usable);
+        console.log(`[Data:Rail] Catalog lists ${usable.length} train feeds`);
         runProximityCheck();
       } catch (error) {
         if (error?.name === 'AbortError' || state._catalogRequest !== request)
           return;
-        state._catalogRequest = null;
         state._catalogFailures += 1;
-        const delay = railCatalogRetryDelayMs(state._catalogFailures);
+        const delay = scheduleRetryDelayMs(state._catalogFailures);
         console.warn(
           `[Data:Rail] feed catalog unavailable, trying again in ${Math.round(delay / 1000)}s:`,
           error?.message || error,
@@ -118,11 +123,6 @@ export function createViewport({ state, services, parts, source }) {
         if (state._catalogRequest === request) state._catalogRequest = null;
       }
     })();
-  }
-
-  /** Say once how many live feeds the catalog lists. */
-  function logCatalog(feeds) {
-    console.log(`[Data:Rail] Catalog lists ${feeds.length} live train feeds`);
   }
 
   function cancelCatalog() {
@@ -197,7 +197,7 @@ export function createViewport({ state, services, parts, source }) {
     parts.routes.onCamera();
     parts.routes.applyNetwork();
     parts.rendering.syncRenderHold();
-    state._dataManager?.refreshLayerStats?.();
+    state._panel?.invalidate();
     governorRequestRender('rail-proximity');
   }
 
@@ -206,6 +206,16 @@ export function createViewport({ state, services, parts, source }) {
     // only writes when the fade crosses a step.
     parts.routes.onCamera();
     clearTimeout(state._cameraDebounceTimer);
+    // Retiring above the activation ceiling must not starve behind continuous
+    // zoom-out frames, or local city trains leak into orbital views.
+    if (
+      state._altitudeGateOpen &&
+      cameraAltitude() > ACTIVATION_EXIT_ALTITUDE_M
+    ) {
+      state._cameraDebounceTimer = null;
+      runProximityCheck();
+      return;
+    }
     state._cameraDebounceTimer = setTimeout(() => {
       state._cameraDebounceTimer = null;
       runProximityCheck();

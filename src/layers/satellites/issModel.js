@@ -22,31 +22,10 @@ import {
   ISS_ORBIT_HIDE_M,
   ISS_SPAN_M,
 } from './policy.js';
-import {
-  createStationModel,
-  stationFlightAxes,
-  stationModelShouldShow,
-  temeToEcefAxes,
-} from './stationModel.js';
+import { createStationModel } from './stationModel.js';
 
 /** The model's scale for the real 109 m truss. */
 export const ISS_MODEL_SCALE = ISS_SPAN_M / ISS_MODEL_NATIVE_SPAN;
-
-// The station-independent rules live in stationModel.js; these names are
-// kept for the code and tests written against the ISS-only model.
-export { temeToEcefAxes };
-export const issFlightAxes = stationFlightAxes;
-
-/**
- * Whether the ISS model may be drawn (stationModelShouldShow with the ISS's
- * `hasIss` wording).
- * @param {{enabled: boolean, showPoints: boolean, hasIss: boolean,
- *   classVisible: boolean, tracked: boolean, cockpitHidden: boolean}} input
- * @returns {boolean}
- */
-export function issModelShouldShow({ hasIss, ...rest }) {
-  return stationModelShouldShow({ hasStation: hasIss, ...rest });
-}
 
 /**
  * Whether a catalog entry at the ISS is one of the station's own modules
@@ -56,7 +35,7 @@ export function issModelShouldShow({ hasIss, ...rest }) {
  * @param {{name?: string}|undefined} entry
  * @returns {boolean}
  */
-export function issIsModule(noradId, entry) {
+function issIsModule(noradId, entry) {
   return (
     noradId === ISS_NORAD ||
     noradId === ISS_NAUKA_NORAD ||
@@ -69,7 +48,7 @@ export function issIsModule(noradId, entry) {
  * The ISS as the station model factory describes it: NASA's model at the
  * real 109 m span, its joints on the Sun or NASA's telemetry, the Cockpit's
  * views from mounts on the model (so the model stays drawn in the Cockpit),
- * and its orbit ring, which has rules of its own (`_syncIssOrbit`).
+ * and its orbit ring, drawn only while the ISS is tracked.
  * @param {{parts: object}} context
  * @returns {import('./stationModel.js').StationModelSpec}
  */
@@ -116,29 +95,14 @@ export function issModelSpec({ parts }) {
         views,
       };
     },
-    // The Cockpit rides the station from a mount on the model, so the model
-    // stays while it does.
-    hideInCockpit: false,
-    syncOrbit: () => parts.controls._syncIssOrbit?.(),
+    syncOrbit: null,
   };
 }
 
 /**
- * The ISS as a 3D model when the camera is close (stationModel.js), with the
- * part's methods also under their former ISS-only names.
+ * The ISS as a 3D model when the camera is close (stationModel.js).
  * @param {{state: object, parts: object, resolveAsset?: (url: string) => string}} context
  */
 export function createIssModel(context) {
-  const model = createStationModel(issModelSpec(context), context);
-  return {
-    ...model,
-    _updateIssModel: model._updateStationModel,
-    _destroyIssModel: model._destroyStationModel,
-    _issVisualPosition: model._visualPosition,
-    _issCardClearPx: model._cardClearPx,
-    _issStandsInFor: model._standsInFor,
-    _issCockpitMount: model._cockpitMount,
-    _issTelemetryStatus: model._telemetryStatus,
-    _issArticulation: model._articulation,
-  };
+  return createStationModel(issModelSpec(context), context);
 }

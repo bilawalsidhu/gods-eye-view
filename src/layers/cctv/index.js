@@ -19,14 +19,22 @@ import { createControls } from './controls.js';
 import { createIngestion } from './ingestion.js';
 import { createState } from './state.js';
 import { createDrawSets } from './drawSets.js';
+import { CCTV_SOURCE_METHODS } from './sourcePolicy.js';
 
-/** Construct one layer with its own scene state and supplied application services. */
+/**
+ * Construct one layer with its own scene state and supplied application services.
+ *
+ * The camera source supplies `getCatalog`, `getHealth`, `getFrameUrl` and
+ * `getMediaUrl`. A source may also set `framesCarryTime: true` when each
+ * response from its frame URLs carries the frame's capture time, in
+ * milliseconds since the epoch, in the `X-CCTV-Frame-Time` header: the
+ * camera's card in Context, its bigger view and the docked view then fetch
+ * or show the frame with that time. Frames from another origin need the
+ * header listed in `Access-Control-Expose-Headers`. A frame without the
+ * header shows no time.
+ */
 export function createCctvLayer({ services, source }) {
-  if (
-    !['getCatalog', 'getHealth', 'getFrameUrl', 'getMediaUrl'].every(
-      (key) => typeof source?.[key] === 'function',
-    )
-  )
+  if (!CCTV_SOURCE_METHODS.every((key) => typeof source?.[key] === 'function'))
     throw new TypeError('A camera source is required');
   const state = createState({ services });
   const parts = {};
@@ -55,7 +63,7 @@ export function createCctvLayer({ services, source }) {
     {},
     parts.controls.methods,
     parts.lifecycle.methods,
-    parts.ingestion?.methods,
+    parts.ingestion.methods,
     {
       calibrationPatchMovesAnchor:
         parts.calibration.calibrationPatchMovesAnchor,
@@ -65,6 +73,7 @@ export function createCctvLayer({ services, source }) {
       _setCctvOverlayHostForTest: parts.testing._setCctvOverlayHostForTest,
       createCctvProjectionOverlayEntry:
         parts.projection.createCctvProjectionOverlayEntry,
+      setVideoConsumer: parts.projection.setVideoConsumer,
       getActiveVideoElement: parts.projection.getActiveVideoElement,
       setCctvCardPresentationOptions:
         parts.cards.setCctvCardPresentationOptions,
@@ -117,14 +126,15 @@ export function createCctvLayer({ services, source }) {
       _cctvDrawnForTest: parts.testing._cctvDrawnForTest,
       focusCctvRecord: parts.navigation.focusCctvRecord,
       maybeAutoHop: parts.navigation.maybeAutoHop,
+      setPreviewedCamera: parts.navigation.setPreviewedCamera,
       openingCameraId: parts.navigation.openingCameraId,
       reopenNearestCamera: parts.navigation.reopenNearestCamera,
       cctvCycleIndex: parts.navigation.cctvCycleIndex,
+      hasCamerasNear: parts.lifecycle.hasCamerasNear,
     },
   );
 }
 export {
-  CCTV_CALIBRATION_STORAGE_KEY_V1,
   CCTV_CALIBRATION_STORAGE_KEY_V2,
   FRUSTUM_GROUND_CLEARANCE_M,
   CCTV_FOCUS_RESULT,

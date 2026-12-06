@@ -1,19 +1,24 @@
 import {
-  ACTIVATION_ENTER_ALTITUDE_M,
-  FEED_STALE_AFTER_MS,
-  aggregateTransitFeedHealth,
+  TRANSIT_DETECT_MAX_ALTITUDE_M,
   transitDetectionClass,
   transitDetectionId,
   transitDetectionMetric,
-  vehicleReportTimeMs,
 } from './policy.js';
+import { canvasOf, findCamera } from '../../render/rendererOf.js';
+import { cssMetersPerPixel, iconDrawnPx } from '../../data/iconTrueSize.js';
 import {
   TRANSIT_ENABLED_FEEDS,
   getRegisteredTransitFeed,
   transitRouteLabel,
 } from '../../data/transitFeeds.js';
 import { transitModeTier } from '../../data/transitPresetStyle.js';
-import { displayMotion } from './movement.js';
+import { displayMotion } from '../../data/transitMovement.js';
+import {
+  ACTIVATION_ENTER_ALTITUDE_M,
+  FEED_STALE_AFTER_MS,
+  aggregateTransitFeedHealth,
+  vehicleReportTimeMs,
+} from '../../data/transitPolicy.js';
 
 /** The display's motion word as a record field for the Context card. */
 const MOTION_FIELD = Object.freeze({
@@ -55,12 +60,8 @@ export function createQueries({ state, parts }) {
   /**
    * A stable 32-bit hash of a vehicle key, mixed with the caller's seed.
    *
-   * Selection has to survive ordinary churn. Striding by position in the map
-   * meant that one bus leaving at the front renumbered every bus behind it, so
-   * a single removal swapped the whole labelled set for its neighbours —
-   * visible as every callout jumping one vehicle sideways. A hash of the key
-   * belongs to the vehicle, not to its place in a list, so a removal anywhere
-   * leaves every other vehicle's standing untouched.
+   * Ranking by a hash of the key preserves every other vehicle's standing
+   * when one is removed.
    *
    * @param {string} key
    * @param {number} seed
@@ -88,13 +89,10 @@ export function createQueries({ state, parts }) {
    * pass writes in place, so they are live without a copy; only the motion
    * word is re-read per paint, and only for the entries actually handed over.
    *
-   * Two older rules stand. Visibility is applied FIRST: sampling the whole
-   * fleet and then discarding the hidden ones meant a single visible bus in a
-   * fleet of five thousand could fall outside the sample and go unlabelled
-   * while the overlay had thousands of slots free. And selection among the
-   * visible is by hash, not by position, so the labelled set is stable as
-   * vehicles come and go. The selected vehicle is handed over with
-   * `skipLabel` — it has its own fuller card.
+   * Apply visibility before sampling so a visible vehicle is never lost to a
+   * sample of the whole fleet. Select among visible vehicles by hash so the
+   * labelled set stays stable as vehicles come and go. The selected vehicle
+   * is handed over with `skipLabel` — it has its own fuller card.
    *
    * @param {{maxCount?: number, seed?: number}} [options]
    * @returns {Array<object>}
@@ -137,6 +135,12 @@ export function createQueries({ state, parts }) {
     }
     if (cache)
       for (const contact of cache.contacts) contact._entry.detectContact = null;
+    const camera = state._viewer ? findCamera(state._viewer) : null;
+    const camPose = camera?.pose?.() ?? null;
+    const camHeightM = camPose?.height;
+    const pipOnly =
+      Number.isFinite(camHeightM) && camHeightM > TRANSIT_DETECT_MAX_ALTITUDE_M;
+    const viewportHeight = Number(canvasOf(state._viewer)?.clientHeight) || 0;
     const visible = [];
     for (const entry of state._visible) {
       const marker = entry.marker;
@@ -174,10 +178,32 @@ export function createQueries({ state, parts }) {
         );
         entry.labelMode = entry.mode;
       }
+      const isSelected = entry.key === state._selectedKey;
+      // The box hugs the sprite as drawn: its icon size, grown to the
+      // vehicle's true size up close (#1993, #2026).
+      let drawnW = entry.marker.width;
+      let drawnH = entry.marker.height;
+      const trueSizeM = entry.marker.trueSizeM;
+      if (
+        trueSizeM > 0 &&
+        camPose &&
+        viewportHeight > 0 &&
+        entry.marker.position
+      ) {
+        const mpp = cssMetersPerPixel(
+          camPose,
+          entry.marker.position,
+          viewportHeight,
+        );
+        if (mpp > 0) {
+          drawnW = iconDrawnPx(drawnW, trueSizeM, mpp);
+          drawnH = iconDrawnPx(drawnH, trueSizeM, mpp);
+        }
+      }
       const contact = {
         position: entry.marker.position,
-        bracketHalfWidth: Math.ceil(entry.marker.width / 2) + 2,
-        bracketHalfHeight: Math.ceil(entry.marker.height / 2) + 2,
+        bracketHalfWidth: Math.max(6, Math.ceil(drawnW / 2) + 2),
+        bracketHalfHeight: Math.max(6, Math.ceil(drawnH / 2) + 2),
         sourceId: entry.key,
         id: entry.labelId,
         type: 'VEH',
@@ -192,7 +218,13 @@ export function createQueries({ state, parts }) {
         // canvas sits above the post-FX chain, where the sprites' own colour
         // is lost under NVG and FLIR. Keyless too — the feeds are keyless.
         tier: transitModeTier(entry.mode),
-        skipLabel: entry.key === state._selectedKey,
+        headingDeg: Number.isFinite(entry.courseDeg)
+          ? entry.courseDeg
+          : Number.isFinite(entry.record?.bearing)
+            ? entry.record.bearing
+            : Number.NaN,
+        pipLod: pipOnly && !isSelected,
+        skipLabel: isSelected,
         _entry: entry,
       };
       entry.detectContact = contact;
@@ -226,6 +258,7 @@ export function createQueries({ state, parts }) {
      *   plus `key` (the layer's own vehicle key, which a map click carries),
      *   `route`, `operator`, `place`, `observedMs` and `motion` (what the
      *   display shows: moving, stopped, waiting or no-fix) for the Context card.
+     *   A vehicle of a hidden category is left out (controls.js).
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!state._enabled) return [];
@@ -234,6 +267,7 @@ export function createQueries({ state, parts }) {
       const result = [];
       for (const entry of state._vehicles.values()) {
         if (result.length >= maxCount) break;
+        if (parts.rendering?.categoryShown(entry) === false) continue;
         const record = entry.record || {};
         if (!Number.isFinite(record.lat) || !Number.isFinite(record.lon))
           continue;
@@ -244,6 +278,7 @@ export function createQueries({ state, parts }) {
           label: record.label || null,
           routeId: record.routeId || null,
           mode: entry.mode || null,
+          routeType: entry.routeType ?? null,
           lat: record.lat,
           lon: record.lon,
           speedMps: num(record.speedMps),
@@ -271,7 +306,6 @@ export function createQueries({ state, parts }) {
       );
       const now = Date.now();
       const health = aggregateTransitFeedHealth(statuses, now);
-      const count = state._vehicles.size;
       if (state._enabled && active.length === 0) {
         // English: the analyst's empty note and the row's prompt, both shown
         // through translateStatusMessage (ui/statusText.js).
@@ -288,6 +322,10 @@ export function createQueries({ state, parts }) {
           coverage: note,
         };
       }
+      // The count and each feed's number are the vehicles the map shows
+      // (controls.js), held ones included.
+      const shown = parts.controls.shownCounts();
+      const count = shown.total;
       // Age is shown by the same rule the row state uses, so the text and the
       // chip can never disagree about which feed has gone quiet.
       const coverage = active
@@ -301,7 +339,8 @@ export function createQueries({ state, parts }) {
             quiet && Number.isFinite(status.upstreamAt)
               ? ` (${Math.round((now - status.upstreamAt) / 1000)}s old)`
               : '';
-          return `${feed.name} ${status.count}${aged}`;
+          const number = shown.byFeed.get(feed.id) || 0;
+          return `${feed.name} ${number}${aged}`;
         })
         .join(' · ');
       return {

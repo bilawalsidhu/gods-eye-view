@@ -2179,6 +2179,66 @@
   "icon": "buoy",
   "parts": 1
  },
+ "starship": {
+  "category": "rockets",
+  "file": "rockets/starship.glb",
+  "min": [
+   -62.2,
+   -9.3,
+   -4.75
+  ],
+  "max": [
+   62.2,
+   9.3,
+   9.3
+  ],
+  "length": 124.4,
+  "beam": 18.6,
+  "clearance": 4.75,
+  "tris": 3684,
+  "icon": "rocket",
+  "parts": 1
+ },
+ "starship_ship": {
+  "category": "rockets",
+  "file": "rockets/starship_ship.glb",
+  "min": [
+   -26.05,
+   -8.5,
+   -4.5
+  ],
+  "max": [
+   26.05,
+   8.5,
+   4.75
+  ],
+  "length": 52.1,
+  "beam": 17.0,
+  "clearance": 4.5,
+  "tris": 1132,
+  "icon": "rocket",
+  "parts": 1
+ },
+ "super_heavy": {
+  "category": "rockets",
+  "file": "rockets/super_heavy.glb",
+  "min": [
+   -36.15,
+   -9.3,
+   -4.75
+  ],
+  "max": [
+   36.15,
+   9.3,
+   9.3
+  ],
+  "length": 72.3,
+  "beam": 18.6,
+  "clearance": 4.75,
+  "tris": 2552,
+  "icon": "rocket",
+  "parts": 1
+ },
  "superyacht": {
   "category": "ships",
   "file": "ships/superyacht.glb",

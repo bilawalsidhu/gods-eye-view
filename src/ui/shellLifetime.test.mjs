@@ -45,6 +45,7 @@ function location(t, { homeView = null } = {}) {
     elements: {}, navigation: {}, readCockpit: () => null,
     operations: {
       _stampNavigation() {}, _updateTrafficSyncChip() {},
+      _noteViewCommand() { calls.push('view-command'); },
       _runExplicitNavigation(_noun, run) { return run(); },
     },
   });
@@ -64,6 +65,54 @@ test('shell disposal settles a pending globe reset once and revokes its timeout'
   assert.deepEqual(calls, after);
   assert.equal(calls.filter(c => c === 'resume').length, 1);
   assert.equal((await owner.resetToGlobeView()).cancelled, true);
+});
+
+test('only a completed globe reset releases remembered Context list order', async (t) => {
+  const { owner, calls, readHooks } = location(t);
+  const notifications = () => calls.filter((call) => call === 'view-command').length;
+  const cancelled = owner.resetToGlobeView();
+  const old = readHooks();
+  assert.equal(notifications(), 0);
+  old.onCancel();
+  assert.equal((await cancelled).ok, false);
+  old.onComplete();
+  assert.equal(notifications(), 0);
+
+  const pending = owner.resetToGlobeView();
+  assert.equal(owner.resetToGlobeView(), pending);
+  assert.equal(notifications(), 0);
+  readHooks().onComplete();
+  assert.equal((await pending).ok, true);
+  readHooks().onComplete();
+  assert.equal(notifications(), 1);
+  owner.destroy();
+});
+
+test('only an explicit fullReset globe reset dispatches gev:globe-reset', async (t) => {
+  const { owner, readHooks } = location(t);
+  const events = [];
+  const prevDispatch = globalThis.window.dispatchEvent;
+  globalThis.window.dispatchEvent = (event) => {
+    events.push(event?.type);
+    return true;
+  };
+  t.after(() => {
+    if (globalThis.window) globalThis.window.dispatchEvent = prevDispatch;
+  });
+
+  // Camera-only resetToGlobeView (e.g. voice zoom_to_globe, logo returnToStart,
+  // first-run flyToGlobe) must NOT fire gev:globe-reset.
+  const camOnly = owner.resetToGlobeView();
+  readHooks().onComplete();
+  assert.equal((await camOnly).ok, true);
+  assert.deepEqual(events, []);
+
+  // Explicit Full Reset button dispatches gev:globe-reset once on completion.
+  const explicit = owner.resetToGlobeView({ fullReset: true });
+  readHooks().onComplete();
+  assert.equal((await explicit).ok, true);
+  assert.deepEqual(events, ['gev:globe-reset']);
+  owner.destroy();
 });
 
 test('the logo goes live and flies to the home view, replacing a globe reset under way', async (t) => {
@@ -189,4 +238,16 @@ test('weather shell supplies live imagery hosts to wind and observations and rel
   for (const id of ids) assert.equal(attached.get(id).imageryHost(), host);
   owner.disconnect();
   for (const id of ids) assert.equal(attached.get(id), null);
+});
+
+test('the shell supplies city navigation to mapped cameras and releases it', (t) => {
+  const { owner } = bindings(t);
+  let attached;
+  owner.attachDataManager({
+    layers: new Map([['alpr-cameras', { module: { attachShellServices(services) { attached = services; } } }]]),
+    subscribe: () => () => {},
+  });
+  assert.equal(typeof attached.runNavigation, 'function');
+  owner.disconnect();
+  assert.equal(attached, null);
 });

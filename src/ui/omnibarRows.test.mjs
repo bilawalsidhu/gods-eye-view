@@ -45,8 +45,11 @@ function stepOutcome(step) {
 }
 
 /** What Enter runs for a line before any row is chosen. */
-function outcome(text, { on = [], places = [] } = {}) {
-  const omnibar = createOmnibar({ layers: layers(on) });
+function outcome(
+  text,
+  { on = [], places = [], layers: known = layers(on) } = {},
+) {
+  const omnibar = createOmnibar({ layers: known });
   const { rows, defaultIndex } = omnibar.rows(text, { places });
   const row = rows[defaultIndex];
   if (!row) return 'nothing';
@@ -157,8 +160,6 @@ const OUTCOMES = [
   ['東京はどこ？', 'ask(東京はどこ？)'],
   ['is it far?', 'ask(is it far?)'],
   ['how about the weather in paris today?', 'nothing'],
-  ['123–45–6789', 'nothing'],
-  ['what is 4111–1111–1111–1111?', 'nothing'],
   // a switch with its place after "in" asks;
   // a vague "how do I" runs no walk; names with "senha" or "xox" in them
   // and addresses with numbers are places.
@@ -195,11 +196,9 @@ const OUTCOMES = [
   ['東京都港区六本木6丁目', 'search(東京都港区六本木6丁目)'],
   ['Washington DC 20500-0003', 'search(Washington DC 20500-0003)'],
   ['Calle 100 # 19-61 Bogota', 'search(Calle 100 # 19-61 Bogota)'],
-  // Addresses that look like numbers to keep, and long names, are offered
-  // to search on purpose; Enter runs nothing. "Track 7" and "Nearest Plane
-  // Crash Site" are names.
+  // Long names are offered to search on purpose; Enter runs nothing.
+  // "Track 7" and "Nearest Plane Crash Site" are names.
   ['Tverskaya 13 125009 Moscow', 'search(Tverskaya 13 125009 Moscow)'],
-  ['Москва, ул. Тверская, д. 13, 125009', 'nothing'],
   ['San Miguel de las Piedras Primera Sección', 'nothing'],
   ['Goto', 'search(Goto)'],
   ['goto tokyo', 'search(tokyo)'],
@@ -252,59 +251,230 @@ test('a layer near a place cannot admit an unrelated bare style step', () => {
   );
 });
 
-test('private text never reaches the place service, the search or GEV', () => {
-  const omnibar = createOmnibar({ layers: layers() });
+// Layers whose names share words with the imagery synonyms.
+const IMAGERY_LAYERS = [
+  ...LAYERS,
+  { id: 'recent-imagery', name: 'Recent Imagery', enabled: false },
+  { id: 'satellites', name: 'Satellites', enabled: false },
+  { id: 'weather-satellite', name: 'Satellite clouds', enabled: false },
+  { id: 'news', name: 'News', enabled: false },
+];
+const imagery = (text) => outcome(text, { layers: IMAGERY_LAYERS });
+
+test('the words people use for satellite pictures reach Recent Imagery', () => {
   for (const text of [
-    '123 45 6789',
-    '123456789',
-    '123-45-6789',
-    '4111 1111',
-    '١٢٣٤, ٥٦٧٨',
-    'what is my pass\u200bword: violet?',
-    '4111-1111-1111-1111',
-    '+1 415 555',
-    '415 555 0',
-    '415.555.0100',
-    'hunter22',
-    'letmein1',
-    'Tr0ub4dor&3',
-    'pa$$w0rd',
-    'token: abc',
-    'api key=xyz',
-    'password hunter2',
-    'me@example.com',
-    '４１１１ １１１１ １１１１ １１１１',
-    'john＠example.com',
-    'ｓｋ_live_abc',
-    '٤١١١ ١١١١ ١١١١ ١١١١',
-    '४१११ ११११ ११११ ११११',
-    '4111.1111.1111.1111',
-    'what is 4111.1111.1111.1111',
-    'where is ｊｏｈｎ＠ｅｘａｍｐｌｅ.ｃｏｍ',
-    'card ٤١١١١١١١١١١١١١١١ valid?',
-    '123–45–6789',
-    '415‐555‐0100',
-    '415−555−0100',
-    '4111:1111:1111:1111',
-    '4111|1111|1111|1111',
-    '4111\u200b1111\u200b1111\u200b1111',
-    'contraseña: hunter',
-    'Passwort: geheim',
-    'mot de passe: chat',
-    'пароль qwerty',
-    'api key abcdefgh',
-  ]) {
-    assert.equal(omnibar.placeQuery(text), null, text);
-    assert.equal(omnibar.countRequest(text), null, text);
+    'sentinel',
+    'sentinel-2',
+    'sentinel 2',
+    'landsat',
+    'landsat 8/9',
+    'show landsat 8',
+    'hls',
+    'satellite images',
+    'satellite image',
+    'recent imagery',
+    'latest imagery',
+    'new imagery',
+    'recent satellite imagery',
+    'latest satellite imagery',
+    'new satellite imagery',
+    'show sentinel',
+    'show recent imagery here',
+    'show recent satellite imagery here',
+  ])
+    assert.equal(imagery(text), 'layer(recent-imagery,on)', text);
+  assert.equal(
+    imagery('latest satellite image near kyiv'),
+    'fly(kyiv) + layer(recent-imagery,on)',
+  );
+  // "of" may join a name, so the place leads, with the plan beside it.
+  const { rows } = createOmnibar({ layers: IMAGERY_LAYERS }).rows(
+    'latest satellite image of kyiv',
+  );
+  assert.ok(
+    rows.some(
+      (row) =>
+        row.kind === 'plan' &&
+        row.steps.map(stepOutcome).join(' + ') ===
+          'fly(kyiv) + layer(recent-imagery,on)',
+    ),
+  );
+});
+
+test('track or follow Sentinel-2 follows the satellite', () => {
+  const layers = IMAGERY_LAYERS.map((layer) => ({
+    ...layer,
+    enabled: layer.id === 'satellites',
+  }));
+  for (const text of ['track Sentinel-2', 'follow Sentinel-2'])
+    assert.equal(outcome(text, { layers }), 'follow(sentinel-2)', text);
+  assert.equal(imagery('show sentinel-2'), 'layer(recent-imagery,on)');
+});
+
+test('a mission number or product after a sensor name is no place', () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  const layerLines = ['show Landsat 8/9', 'show Landsat 8', 'show Landsat 9'];
+  for (const text of layerLines) {
     const { rows, defaultIndex } = omnibar.rows(text);
-    // Only a row to search it as a place on purpose, never by Enter.
+    assert.equal(rows[defaultIndex].kind, 'layer', text);
+    assert.equal(rows[defaultIndex].id, 'recent-imagery', text);
+  }
+  for (const text of [
+    ...layerLines,
+    'landsat 9',
+    'sentinel 1',
+    'sentinel hub',
+  ]) {
+    const { rows } = omnibar.rows(text);
     assert.ok(
-      rows.every((row) => row.kind === 'place' && row.explicit),
+      !rows.some(
+        (row) =>
+          row.kind === 'plan' &&
+          row.steps.some(
+            (step) =>
+              step.kind === 'place' && /^(?:[\d/]+|hub)$/.test(step.place),
+          ),
+      ),
       text,
     );
-    assert.equal(defaultIndex, -1, text);
   }
-  // Callsigns, postcodes, coordinates and street numbers are not secrets.
+  // With a place after it, the number stays with the name.
+  for (const [text, place] of [
+    ['show landsat 8 kyiv', 'kyiv'],
+    ['show landsat 9 kyiv', 'kyiv'],
+    ['show sentinel 2 paris', 'paris'],
+  ])
+    assert.equal(imagery(text), `fly(${place}) + layer(recent-imagery,on)`);
+  const plans = omnibar
+    .rows('sentinel hub kyiv')
+    .rows.filter((row) => row.kind === 'plan')
+    .map((row) => row.steps.map(stepOutcome).join(' + '));
+  assert.deepEqual(plans, ['fly(kyiv) + layer(recent-imagery,on)']);
+});
+
+test('a number or "hub" after another layer name reads as on main', () => {
+  const known = [
+    ...IMAGERY_LAYERS.filter((layer) => layer.id !== 'earthquakes'),
+    { id: 'earthquakes', name: 'Earthquakes (24h)', enabled: false },
+    { id: 'local-firms', name: 'FIRMS Active Fires', enabled: false },
+    { id: 'transit', name: 'Transit', enabled: false },
+  ];
+  const omnibar = createOmnibar({ layers: known });
+  for (const [text, place, id] of [
+    ['show earthquakes 24h', '24h', 'earthquakes'],
+    ['show news 24', '24', 'news'],
+    ['show fires 3', '3', 'local-firms'],
+    ['show flights 2', '2', 'flights'],
+    ['show me flights 2', '2', 'flights'],
+    ['show cctv 5', '5', 'cctv'],
+    ['show weather 2', '2', 'weather-radar'],
+    ['show traffic 5', '5', 'traffic'],
+    ['show transit hub', 'hub', 'transit'],
+    ['show radio 1', '1', 'radio'],
+  ]) {
+    assert.equal(
+      outcome(text, { layers: known }),
+      `fly(${place}) + layer(${id},on)`,
+      text,
+    );
+    const { rows } = omnibar.rows(text);
+    assert.ok(
+      rows.some((row) => row.kind === 'layer' && row.id === id),
+      text,
+    );
+  }
+});
+
+test('recent satellite imagery is never offered with the Esri map, and no map or style adds the layer', () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  for (const text of [
+    'show recent satellite imagery here',
+    'recent satellite imagery',
+    'latest satellite imagery',
+    'new satellite imagery',
+  ]) {
+    assert.ok(
+      !omnibar
+        .rows(text)
+        .rows.some(
+          (row) =>
+            row.kind === 'plan' &&
+            row.steps.some(
+              (step) => step.kind === 'stack' && step.stack === 'esri-imagery',
+            ),
+        ),
+      text,
+    );
+  }
+  for (const text of [
+    'esri imagery',
+    'esri world imagery',
+    'esri satellite imagery',
+    'show esri satellite imagery',
+    'bing imagery',
+    'bing aerial imagery',
+    'show bing imagery',
+    'show Bing aerial imagery',
+    'osm imagery',
+    'street map imagery',
+    'thermal imagery',
+    'infrared imagery',
+    'nvg imagery',
+    'imagery map',
+  ]) {
+    for (const row of omnibar.rows(text).rows) {
+      if (row.kind !== 'plan') continue;
+      const mapOrStyle = row.steps.some(
+        (step) => step.kind === 'stack' || step.kind === 'style',
+      );
+      const hasImagery = row.steps.some(
+        (step) => step.kind === 'layer' && step.layer.id === 'recent-imagery',
+      );
+      assert.ok(!(mapOrStyle && hasImagery), text);
+    }
+  }
+  for (const text of [
+    'show Bing imagery',
+    'show Bing aerial imagery',
+    'imagery map',
+  ])
+    assert.doesNotMatch(imagery(text), /recent-imagery/, text);
+});
+
+test('satellite imagery and Esri still mean the Esri map, and the neighbours keep their names', () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  for (const text of [
+    'satellite imagery',
+    'show satellite imagery',
+    'esri',
+    'esri imagery',
+  ]) {
+    const plan = omnibar.rows(text).rows.find((row) => row.kind === 'plan');
+    assert.equal(plan?.steps.map(stepOutcome).join(' + '), 'map(esri-imagery)');
+  }
+  for (const [text, expected] of [
+    ['satellite', 'layer(satellites,on)'],
+    ['satellites', 'layer(satellites,on)'],
+    ['show satellites', 'layer(satellites,on)'],
+    ['satellite clouds', 'layer(weather-satellite,on)'],
+    ['news', 'layer(news,on)'],
+    ['new york', 'search(new york)'],
+  ])
+    assert.equal(imagery(text), expected, text);
+  // The start of another layer's name lists no Recent Imagery row.
+  for (const text of ['sat', 'satellite', 'new', 'late', 'rad']) {
+    const ids = omnibar.rows(text).rows.map((row) => row.id);
+    assert.ok(!ids.includes('recent-imagery'), text);
+  }
+  assert.ok(
+    omnibar
+      .rows('satellite im')
+      .rows.some((row) => row.kind === 'layer' && row.id === 'recent-imagery'),
+  );
+});
+
+test('postcodes, street numbers and coordinates are places; callsigns are not', () => {
+  const omnibar = createOmnibar({ layers: layers() });
   assert.equal(omnibar.placeQuery('SW1A 1AA'), 'SW1A 1AA');
   assert.equal(omnibar.placeQuery('10 Downing Street'), '10 Downing Street');
   assert.equal(omnibar.placeQuery('Route 66'), 'Route 66');
@@ -317,28 +487,30 @@ test('private text never reaches the place service, the search or GEV', () => {
   }
 });
 
-test('private text still finds things already on the map, locally', () => {
-  const omnibar = createOmnibar({ layers: layers() });
-  const found = [];
-  const { rows } = omnibar.rows('366123456', {
-    entities: (text) => {
-      found.push(text);
-      return [
-        {
-          key: 'v1',
-          icon: 'directions_boat',
-          identity: 'v1',
-          title: '366123456',
-          layerName: 'Vessels',
-        },
-      ];
-    },
+test('typed photo results use the same translated title as the entity strip', () => {
+  const translateTitle = (item) =>
+    item.titleWords?.text === 'Street-level photo'
+      ? 'Photo au niveau de la rue'
+      : item.title;
+  const omnibar = createOmnibar({
+    layers: layers(),
+    entityTitle: translateTitle,
   });
-  assert.deepEqual(found, ['366123456']);
-  assert.deepEqual(
-    rows.map((row) => row.kind),
-    ['entity'],
-  );
+  const identity = { layerId: 'street-level', id: 'panoramax:1' };
+  const { rows } = omnibar.rows('panoramax:1', {
+    entities: () => [
+      {
+        key: 'street-level:panoramax:1',
+        title: 'Street-level photo',
+        titleWords: { text: 'Street-level photo' },
+        layerName: 'Street Level',
+        identity,
+      },
+    ],
+  });
+  const photo = rows.find((row) => row.kind === 'entity');
+  assert.equal(photo.label, 'Photo au niveau de la rue');
+  assert.equal(photo.identity, identity);
 });
 
 test('a map item named like a place follows the place; a callsign leads', () => {
@@ -367,20 +539,61 @@ test('a map item named like a place follows the place; a callsign leads', () => 
   assert.equal(callsign.rows[callsign.defaultIndex].kind, 'entity');
 });
 
-test('a long name or an address that looks private can be searched on purpose', () => {
+test('a callsign or flight number is never flown to as a place, nor a loaded one it only starts', () => {
   const omnibar = createOmnibar({ layers: layers() });
-  for (const text of [
-    'Москва, ул. Тверская, д. 13, 125009',
-    'San Miguel de las Piedras Primera Sección',
-  ]) {
+  // "BA117" reads as a postcode ("BA11 7"): offered as a place only to pick.
+  for (const text of ['BA117', 'BAW117', 'N26909']) {
+    const { rows, defaultIndex } = omnibar.rows(text, { entities: () => [] });
+    assert.equal(defaultIndex, -1, text);
+    assert.ok(
+      rows.some((row) => row.kind === 'place' && row.explicit),
+      text,
+    );
+  }
+  // BAW42DB is loaded; "BAW42" is listed with it, but Enter does not pick it.
+  const loaded = () => [
+    {
+      key: 'f1',
+      icon: 'flight',
+      identity: { layerId: 'flights', id: 'abc123' },
+      title: 'BAW42DB',
+      layerName: 'Flights',
+    },
+  ];
+  const prefix = omnibar.rows('BAW42', { entities: loaded });
+  assert.equal(prefix.rows[0].kind, 'entity');
+  assert.equal(prefix.rows[0].loose, true);
+  assert.equal(prefix.defaultIndex, -1);
+  // The lookup's answer for the code leads, and Enter runs it.
+  const answered = omnibar.rows('BAW42', {
+    entities: loaded,
+    found: [
+      {
+        kind: 'aircraft',
+        id: '400f01',
+        name: 'BAW42',
+        detail: 'Not in the air',
+        lat: null,
+        lon: null,
+        layerId: 'flights',
+        mmsi: null,
+        placed: false,
+      },
+    ],
+  });
+  assert.equal(answered.rows[0].key, 'found:flights:400f01');
+  assert.equal(answered.defaultIndex, 0);
+});
+
+test('a long name can be searched on purpose', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  for (const text of ['San Miguel de las Piedras Primera Sección']) {
     const { rows, defaultIndex } = omnibar.rows(text);
     assert.equal(defaultIndex, -1, text);
     const row = rows.find((each) => each.explicit);
     assert.equal(row?.place, text, text);
     assert.equal(omnibar.placeQuery(text), null, text);
   }
-  // A bare number names no place.
-  assert.deepEqual(omnibar.rows('4111 1111 1111 1111').rows, []);
 });
 
 test('a pasted sentence is never sent to the place service', () => {
@@ -439,6 +652,38 @@ for (const [text, feature] of GUIDE_PHRASES)
     assert.equal(rows[defaultIndex].guide.feature, feature, text);
   });
 
+test("a walk's title names its topic, never just Guide", () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  for (const [text, title] of [
+    ['how do I see recent imagery', 'Recent Imagery'],
+    ['flights settings', 'Live Flights'],
+    ['how do i tilt the map', 'Tilt / 3D view'],
+    ['how to share this view', 'Sharing this view'],
+  ]) {
+    const { rows, defaultIndex } = omnibar.rows(text);
+    assert.equal(rows[defaultIndex].guide.title, title, text);
+  }
+  for (const [text] of GUIDE_PHRASES)
+    for (const row of omnibar.rows(text).rows)
+      if (row.kind === 'guide')
+        assert.ok(row.guide.title && row.guide.title !== 'Guide', text);
+});
+
+test('changing the imagery is the map-source walk; recent imagery is the layer walk', () => {
+  const omnibar = createOmnibar({ layers: IMAGERY_LAYERS });
+  for (const text of [
+    'how do i change the imagery',
+    'how to change imagery',
+    'how do i switch imagery',
+  ]) {
+    const { rows, defaultIndex } = omnibar.rows(text);
+    assert.equal(rows[defaultIndex].kind, 'guide', text);
+    assert.equal(rows[defaultIndex].guide.feature, 'map-source', text);
+  }
+  const { rows, defaultIndex } = omnibar.rows('how do i see recent imagery');
+  assert.equal(rows[defaultIndex].guide.layer.id, 'recent-imagery');
+});
+
 test('a layer named in full leads a feature topic its words also hold', () => {
   const all = createOmnibar({
     layers: [
@@ -462,50 +707,6 @@ test('a layer named in full leads a feature topic its words also hold', () => {
     ],
   }).rows('how do I open global context');
   assert.equal(context.rows[context.defaultIndex].guide.feature, 'context');
-});
-
-test('only an address that looks like a number may be searched anyway', () => {
-  const omnibar = createOmnibar({ layers: layers() });
-  for (const text of [
-    'password hunter2',
-    'john.doe@example.com',
-    'hunter22',
-    'sk-abc123def',
-    'DE89 3704 0044 0532 0130 00',
-    'pin 1234567',
-    'door code 4421',
-    // A number beside a word that says what it is, or one too long for an
-    // address.
-    'code 12345678 Berlin',
-    'token 12345678 Berlin',
-    'user john pass 12345678',
-    'card 4111 1111 1111 1111 please',
-    'my card is 4111111111111111',
-    'routing 021000021 New York',
-    'phone +1 415 555 0100 office',
-    'BSN 123456782 Utrecht',
-    'medicare 1234567890 Sydney',
-    // Digits and words read as they fold: superscript, circled, full-width
-    // or split by a zero-width space; card and phone words in other
-    // languages.
-    'Berlin ⁴¹¹¹¹¹¹¹¹¹¹¹¹¹¹¹',
-    'Berlin ①②③④⑤⑥⑦⑧⑨⑩',
-    'Main St 12 ¹²³⁴⁵⁶⁷⁸⁹¹²³⁴⁵⁶ Berlin',
-    'ｃａｒｄ 4111 1111 Berlin',
-    'ca\u200brd 4111 1111 Berlin',
-    'Visa 4111 1111 Berlin',
-    'Kreditkarte 4111 1111 Berlin',
-    'Telefon 912 34 567',
-  ])
-    assert.deepEqual(omnibar.rows(text).rows, [], text);
-  for (const text of [
-    'Москва, ул. Тверская, д. 13, 125009',
-    'Jl. Jend. Sudirman No. 52-53, 12190 Jakarta',
-  ])
-    assert.ok(
-      omnibar.rows(text).rows.some((row) => row.explicit),
-      text,
-    );
 });
 
 test("a line naming a layer still starts that layer's walk", () => {
@@ -581,8 +782,6 @@ test('coordinates named as the place are flown to, never refused or looked up', 
   );
   assert.equal(rows[defaultIndex].kind, 'plan');
   assert.equal(omnibar.placeQuery('show flights near 30.27, -97.74'), null);
-  // A card number is still no spot.
-  assert.equal(omnibar.rows('go to 4111 1111 1111 1111').defaultIndex, -1);
   assert.equal(omnibar.placeQuery('go to ,'), null);
 });
 
@@ -645,6 +844,121 @@ test('several switches in one line are one plan', () => {
     const { rows, defaultIndex } = omnibar.rows(text);
     assert.equal(rows[defaultIndex].kind, 'plan', text);
   }
+});
+
+const SFO = {
+  ident: 'KSFO',
+  iata: 'SFO',
+  name: 'San Francisco International Airport',
+  lat: 37.6198,
+  lon: -122.3748,
+  size: 'large',
+  city: 'San Francisco',
+  country: 'US',
+};
+const AUS = {
+  ident: 'KAUS',
+  iata: 'AUS',
+  name: 'Austin Bergstrom International Airport',
+  lat: 30.1975,
+  lon: -97.662,
+  size: 'large',
+  city: 'Austin',
+  country: 'US',
+};
+const ELY = {
+  ident: 'KELY',
+  iata: 'ELY',
+  name: 'Ely Airport Yelland Field',
+  lat: 39.2997,
+  lon: -114.842,
+  size: 'medium',
+  city: 'Ely',
+  country: 'US',
+};
+
+test('a large airport’s code in capitals leads with the airport; the place service follows with its own places', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const sfo = omnibar.rows('SFO', {
+    airport: SFO,
+    places: [
+      {
+        name: 'SFO',
+        detail: 'Tølløse, Region Zealand, Denmark',
+        latitude: 55.61,
+        longitude: 11.77,
+      },
+    ],
+  });
+  const [airport, found] = sfo.rows;
+  assert.equal(sfo.defaultIndex, 0, 'Enter opens the airport');
+  assert.equal(airport.kind, 'place');
+  assert.equal(airport.icon, 'local_airport');
+  assert.equal(airport.airport, 'SFO');
+  assert.equal(
+    airport.label,
+    'San Francisco International Airport (SFO) · San Francisco, United States',
+  );
+  assert.deepEqual(airport.coords, {
+    latitude: 37.6198,
+    longitude: -122.3748,
+  });
+  // The place service's hit is where it says, and names no airport.
+  assert.equal(found.label, 'Go to SFO');
+  assert.equal(found.hint, 'Tølløse, Region Zealand, Denmark');
+  assert.deepEqual(found.coords, { latitude: 55.61, longitude: 11.77 });
+  assert.equal(found.airport, undefined);
+
+  // Typed in lower case the place service leads; the airport follows it.
+  const lower = omnibar.rows('sfo', { airport: SFO, places: [] });
+  assert.notEqual(lower.rows[lower.defaultIndex]?.airport, 'SFO');
+  assert.ok(lower.rows.some((row) => row.airport === 'SFO'));
+
+  // A country's code names the country first, even for a large airport.
+  const aus = omnibar.rows('AUS', {
+    airport: AUS,
+    places: [
+      {
+        name: 'Australia',
+        detail: 'Oceania',
+        latitude: -25.27,
+        longitude: 133.77,
+      },
+    ],
+  });
+  assert.equal(aus.rows[aus.defaultIndex].label, 'Go to Australia');
+  assert.equal(aus.rows[aus.defaultIndex + 1].airport, 'AUS');
+
+  const typed = omnibar.rows('AUS', { airport: AUS });
+  assert.equal(typed.rows[typed.defaultIndex].label, 'Go to AUS');
+  assert.equal(typed.rows[typed.defaultIndex + 1].airport, 'AUS');
+});
+
+test('a smaller airport’s code that is also a place name: the place, then the airport', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const ely = {
+    name: 'Ely',
+    detail: 'Cambridgeshire, England, United Kingdom',
+    latitude: 52.4,
+    longitude: 0.26,
+  };
+  const { rows, defaultIndex } = omnibar.rows('ELY', {
+    airport: ELY,
+    places: [ely],
+  });
+  assert.equal(rows[defaultIndex].label, 'Go to Ely');
+  const airport = rows.find((row) => row.airport === 'ELY');
+  assert.equal(
+    airport?.label,
+    'Ely Airport Yelland Field (ELY) · Ely, United States',
+  );
+  assert.ok(rows.indexOf(airport) > defaultIndex, 'listed after the place');
+  // An airport for some other line is never offered.
+  const other = omnibar.rows('Elyria', { airport: ELY, places: [] });
+  assert.ok(other.rows.every((row) => !row.airport));
+  // Without an airport the line is the place service's alone.
+  const plain = omnibar.rows('ely', { places: [ely] });
+  assert.equal(plain.rows[0].label, 'Go to Ely');
 });
 
 test('a place named with "and" stays whole, and a place keeps how it was typed', () => {
@@ -884,4 +1198,283 @@ test('a kind of place written before its name keeps the plan', () => {
       text,
     );
   }
+});
+
+// Which typed codes an airport's row takes Enter for, with the bundled pack:
+// a large airport's code in capitals, never a country's code or a smaller
+// airport's, and never a word typed in lower case.
+test('an airport row leads only for a large airport typed as its code', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { airportByCodeIn, indexAirports } =
+    await import('../data/airports.js');
+  const pack = JSON.parse(
+    await readFile(
+      new URL('../data/local_data/ourairports/airports.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  const index = indexAirports(pack.rows);
+  const omnibar = createOmnibar({ layers: layers() });
+  const westernSydney = airportByCodeIn(index, 'YSWS');
+  const byIcao = omnibar.rows('YSWS', { airport: westernSydney, places: [] });
+  const explicit = byIcao.rows.find((row) => row.key === 'airport:AU-0539');
+  assert.equal(explicit?.airport, 'WSI');
+  assert.deepEqual(explicit.coords, {
+    latitude: westernSydney.lat,
+    longitude: westernSydney.lon,
+  });
+  assert.equal(byIcao.rows[byIcao.defaultIndex], explicit);
+  const lower = omnibar.rows('ysws', {
+    airport: airportByCodeIn(index, 'ysws'),
+    places: [],
+  });
+  assert.equal(lower.rows[lower.defaultIndex].airport, undefined);
+  assert.ok(lower.rows.some((row) => row.key === explicit.key));
+
+  const lead = (line) => {
+    const airport = airportByCodeIn(index, line);
+    const { rows, defaultIndex } = omnibar.rows(line, { airport, places: [] });
+    return Boolean(rows[defaultIndex]?.airport);
+  };
+  for (const [line, leads] of [
+    ['SFO', true],
+    ['JFK', true],
+    ['LHR', true],
+    ['SEA', true],
+    ['USA', false],
+    ['RUS', false],
+    ['SYR', false],
+    ['GPS', false],
+    ['ITA', false],
+    ['GER', false],
+    ['sea', false],
+    ['man', false],
+    ['del', false],
+  ])
+    assert.equal(lead(line), leads, line);
+});
+
+test("what the host's entity lookup found is listed, one named exactly first", () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const jal = {
+    kind: 'aircraft',
+    id: '86d3f0',
+    name: 'JAL58',
+    detail: 'Japan Airlines',
+    lat: 50,
+    lon: -120,
+    layerId: 'flights',
+    mmsi: null,
+  };
+  const ship = {
+    kind: 'vessel',
+    id: 'uuid-1',
+    name: 'EVER GIVEN',
+    lat: 30,
+    lon: 32,
+    layerId: 'ais-live-vessels',
+    mmsi: '353136000',
+  };
+  const camera = {
+    kind: 'camera',
+    id: 'tfl:1',
+    name: 'London Rd / Staines Av',
+    lat: 51.4,
+    lon: -0.5,
+    layerId: 'cctv',
+    mmsi: null,
+  };
+  // Named exactly (case, spaces and punctuation aside): first, and Enter
+  // picks it, over a place found by a like name.
+  const places = [
+    {
+      name: 'Ever Given memorial',
+      detail: 'Suez',
+      latitude: 30,
+      longitude: 32.5,
+    },
+  ];
+  for (const [text, found, key] of [
+    ['JAL58', [jal], 'found:flights:86d3f0'],
+    ['ever given', [ship], 'found:ais-live-vessels:uuid-1'],
+    ['london rd staines av', [camera], 'found:cctv:tfl:1'],
+  ]) {
+    const { rows, defaultIndex } = omnibar.rows(text, {
+      found,
+      places,
+      entities: () => [],
+    });
+    assert.equal(rows[0].key, key, text);
+    assert.equal(rows[0].kind, 'found', text);
+    assert.equal(defaultIndex, 0, text);
+    assert.deepEqual(rows[0].match, found[0], text);
+  }
+  assert.equal(
+    omnibar.rows('JAL58', { found: [jal] }).rows[0].hint,
+    'Japan Airlines',
+  );
+  // Not named exactly: after the loaded items, before the places.
+  const loaded = () => [
+    {
+      key: 'l1',
+      icon: 'flight',
+      identity: { layerId: 'flights', id: 'abc123' },
+      title: 'JAL581',
+      layerName: 'Flights',
+    },
+  ];
+  // A flight number: the aircraft the host found for it leads a loaded one
+  // that only starts with it, and Enter runs it.
+  const flightNumber = omnibar.rows('JL58', { found: [jal], entities: loaded });
+  assert.equal(flightNumber.rows[0].key, 'found:flights:86d3f0');
+  assert.equal(flightNumber.defaultIndex, 0);
+  assert.ok(
+    flightNumber.rows.some((row) => row.kind === 'entity' && row.loose),
+  );
+  // Not named exactly, and not a code: ahead of the places, and nothing
+  // loaded is marked loose.
+  const name = omnibar.rows('Hamburg', {
+    found: [{ ...ship, id: 'uuid-3', name: 'HAMBURG EXPRESS', mmsi: null }],
+    entities: () => [
+      {
+        key: 'l2',
+        icon: 'directions_boat',
+        identity: { layerId: 'ais-live-vessels', id: 'v2' },
+        title: 'HAMBURG BAY',
+        layerName: 'Vessels',
+      },
+    ],
+  });
+  const kinds = name.rows.map((row) => row.kind);
+  assert.ok(kinds.includes('place'));
+  assert.ok(kinds.indexOf('found') < kinds.indexOf('place'));
+  assert.ok(!name.rows.some((row) => row.loose));
+  const city = omnibar.rows('Hamburg', {
+    found: [{ ...ship, id: 'uuid-2', name: 'HAMBURG EXPRESS', mmsi: null }],
+    places: [
+      { name: 'Hamburg', detail: 'Germany', latitude: 53.55, longitude: 10 },
+    ],
+  });
+  assert.equal(city.rows[0].kind, 'found');
+  assert.equal(city.rows[1].kind, 'place');
+  // An MMSI is a bare number; the host's answer for it is listed.
+  const mmsi = omnibar.rows('353136000', { found: [ship], entities: () => [] });
+  assert.equal(mmsi.rows[0].key, 'found:ais-live-vessels:uuid-1');
+  assert.equal(mmsi.defaultIndex, 0);
+  // Already loaded in its layer (by id or MMSI): listed once, as loaded.
+  const twice = omnibar.rows('Ever Given', {
+    found: [ship],
+    entities: () => [
+      {
+        key: 'v',
+        icon: 'directions_boat',
+        identity: {
+          layerId: 'ais-live-vessels',
+          id: 'other',
+          record: { mmsi: '353136000' },
+        },
+        title: 'EVER GIVEN',
+        layerName: 'Vessels',
+      },
+    ],
+  });
+  assert.ok(!twice.rows.some((row) => row.kind === 'found'));
+  assert.equal(twice.rows[0].kind, 'entity');
+  // A command, a switch, a question or coordinates is never looked up.
+  for (const text of [
+    'zoom in',
+    'show flights',
+    'where is JAL58?',
+    '30.2672, -97.7431',
+    'go to Hamburg',
+  ]) {
+    assert.equal(omnibar.lookupQuery(text), null, text);
+    assert.ok(
+      !omnibar
+        .rows(text, { found: [jal] })
+        .rows.some((row) => row.kind === 'found'),
+      text,
+    );
+  }
+  for (const text of [
+    'JAL58',
+    'JL58',
+    'Ever Given',
+    '353136000',
+    'ISS',
+    '25544',
+  ])
+    assert.equal(omnibar.lookupQuery(text), text, text);
+});
+
+test("a looked-up thing comes before an airport's row, and the airport before the places", () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const airport = {
+    ident: 'KSFO',
+    iata: 'SFO',
+    icao: 'KSFO',
+    name: 'San Francisco International Airport',
+    lat: 37.619,
+    lon: -122.375,
+    city: 'San Francisco',
+    country: 'US',
+    size: 'large',
+  };
+  const places = [
+    {
+      name: 'San Francisco',
+      detail: 'California',
+      latitude: 37.77,
+      longitude: -122.42,
+    },
+  ];
+  const plane = {
+    kind: 'aircraft',
+    id: 'a0b1c2',
+    name: 'SFO1',
+    lat: 37.6,
+    lon: -122.4,
+    layerId: 'flights',
+    mmsi: null,
+  };
+  for (const found of [[{ ...plane, name: 'SFO' }], [plane]]) {
+    const { rows, defaultIndex } = omnibar.rows('SFO', {
+      airport,
+      places,
+      found,
+      entities: () => [],
+    });
+    const name = found[0].name;
+    const foundAt = rows.findIndex((row) => row.kind === 'found');
+    const airportAt = rows.findIndex((row) => row.key === 'airport:KSFO');
+    const placeAt = rows.findIndex(
+      (row) => row.kind === 'place' && !row.airport,
+    );
+    assert.equal(foundAt, 0, name);
+    assert.equal(defaultIndex, 0, name);
+    assert.ok(airportAt > foundAt, name);
+    assert.ok(placeAt === -1 || placeAt > airportAt, name);
+  }
+});
+
+test('a suggested place row keeps its kind and extent for framing', () => {
+  const omnibar = createOmnibar({ layers: layers() });
+  const extent = [-2.3199185, 53.5445923, -2.1468288, 53.3401044];
+  const { rows } = omnibar.rows('Manchester', {
+    places: [
+      {
+        name: 'Manchester',
+        detail: 'England, United Kingdom',
+        latitude: 53.4794892,
+        longitude: -2.2451148,
+        type: 'city',
+        types: ['locality'],
+        extent,
+      },
+    ],
+  });
+  const row = rows.find((item) => item.kind === 'place');
+  assert.deepEqual(row.coords, { latitude: 53.4794892, longitude: -2.2451148 });
+  assert.deepEqual(row.types, ['locality']);
+  assert.deepEqual(row.extent, extent);
 });

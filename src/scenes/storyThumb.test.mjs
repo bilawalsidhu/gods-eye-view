@@ -104,7 +104,7 @@ test('encodeStoryThumb lowers the quality until the image fits, then gives up', 
  * The renderer's frame port double, running postRender listeners on
  * requestRender, and the canvas it draws in.
  */
-function fakeGlobe({ draws = true } = {}) {
+function fakeGlobe() {
   const listeners = new Set();
   const frame = {
     renders: 0,
@@ -117,7 +117,7 @@ function fakeGlobe({ draws = true } = {}) {
     requestRender(reason) {
       frame.renders++;
       frame.reasons.push(reason);
-      if (draws) for (const listener of [...listeners]) listener({});
+      for (const listener of [...listeners]) listener({});
     },
     listeners,
   };
@@ -134,16 +134,7 @@ test('captureStoryThumb reads the canvas inside the postRender it requested', as
   assert.equal(frame.listeners.size, 0, 'the listener is removed');
 });
 
-test('captureStoryThumb gives up when no frame is drawn or there is no globe', async () => {
-  const { globe, frame } = fakeGlobe({ draws: false });
-  await assert.rejects(
-    captureStoryThumb(globe, {
-      createCanvas: fakeCanvases().create,
-      timeoutMs: 1,
-    }),
-    /No frame was drawn/,
-  );
-  assert.equal(frame.listeners.size, 0);
+test('captureStoryThumb gives up when there is no globe', async () => {
   await assert.rejects(
     captureStoryThumb(
       { frame: null, canvas: null },

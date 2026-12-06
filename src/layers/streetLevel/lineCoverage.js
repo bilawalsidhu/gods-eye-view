@@ -1,11 +1,37 @@
 import { passesImageryFilter } from './filter.js';
 import { STREET_LEVEL_SET_PREFIX } from './policy.js';
 import { groundUnderCamera, viewFocus, visibleBbox } from './view.js';
-import { tilesForBbox } from './tileMath.js';
+import { tilesForBbox, wrapLon, zoomForHeight } from './tileMath.js';
 import { msg } from '../../i18n/index.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import { nearestOnSegment } from '../../geoDistance.js';
+import { approxDistanceM } from '../../data/approxDistance.js';
+import { linePointInRect } from '../../data/contextGeometry.js';
 import { cssColor } from '../../render/color.js';
 import { findCamera, findDraw } from '../../render/rendererOf.js';
+
+/** Ground point on the picked line part nearest the pointer. */
+export function nearestOnLinePart(point, coordinates) {
+  if (!point || !coordinates?.length) return point;
+  const xScale = 111320 * Math.cos((point.lat * Math.PI) / 180);
+  let best = point;
+  let distance = Infinity;
+  for (let i = 1; i < coordinates.length; i++) {
+    const candidate = nearestOnSegment(
+      point,
+      coordinates[i - 1],
+      coordinates[i],
+      xScale,
+      111_320,
+    );
+    const metres = approxDistanceM(point, candidate);
+    if (metres < distance) {
+      best = candidate;
+      distance = metres;
+    }
+  }
+  return best;
+}
 
 /** Line parts per draw set: smaller batches build, and show, sooner. */
 const SEQUENCE_PRIMITIVE_BATCH = 120;
@@ -15,6 +41,8 @@ let lineSets = 0;
 
 /** Hint above the street-zoom ceiling, where no coverage is drawn. */
 export const ZOOM_IN_HINT = msg('Zoom in to see street-level coverage');
+/** The coverage label's action where a line click opens its nearest photo (KartaView, Panoramax). */
+export const LINE_CLICK_HINT = 'click a line for its nearest photo';
 /** Hint when no ground is in view within range (looking at the sky). */
 const NO_GROUND_HINT = msg(
   'Point the camera at the ground for street-level coverage',
@@ -35,6 +63,7 @@ export function sequenceIdFromPick(pickId, prefix) {
 export function freshCoverage({ keyless = false } = {}) {
   return {
     zoom: null,
+    tooHigh: false,
     /** Current zoom's tiles by `z/x/y` key. */
     tiles: new Map(),
     /**
@@ -45,6 +74,8 @@ export function freshCoverage({ keyless = false } = {}) {
     /** Tile key → its request's controller; any entry means LOADING. */
     pending: new Map(),
     lastError: null,
+    /** Tile key → failure text of a wanted tile whose last read failed. */
+    failed: new Map(),
     /**
      * Why tile requests are paused, or null: 'status' until the key status
      * answers, 'no-key', 'rejected' (until the provider goes off) or
@@ -97,7 +128,7 @@ function lineItems(sequences, color, widthPx, prefix) {
         mode: 'draped',
         clampTo: 'both',
         style,
-        meta: { pick, sequenceId: sequence.id },
+        meta: { pick, sequenceId: sequence.id, coordinates },
       });
     }
   }
@@ -159,7 +190,9 @@ export function coverageZoom(level) {
  * @param {(tile: {x: number, y: number, z: number}, init: {signal: AbortSignal}) => Promise<{sequences: Array<object>}>} options.fetchTile
  *   A decoded tile; sequences are `{id, parts, capturedAt, isPano}`. A
  *   rejection may carry `keyRequired`, `keyRejected` or `retryAfterSec`.
- * @param {(heightM: number|null) => number|{zoom: number, kind?: string}|null} options.zoomFor
+ * @param {ReadonlyArray<[number, number]>} [options.zooms]
+ *   `[maxHeightM, zoom]` bands, read by `zoomForHeight` when `zoomFor` is not given.
+ * @param {(heightM: number|null) => number|{zoom: number, kind?: string}|null} [options.zoomFor]
  *   Tile zoom for a camera height above ground; null draws nothing. The
  *   older `{zoom, kind}` shape is still read (see `coverageZoom`).
  * @param {{coverage: string, selected: string}} options.colors
@@ -172,7 +205,8 @@ export function coverageZoom(level) {
 export function createLineCoverage({
   state,
   fetchTile,
-  zoomFor,
+  zooms,
+  zoomFor = (heightM) => zoomForHeight(heightM, zooms),
   colors,
   pickPrefix,
   renderKey,
@@ -185,6 +219,65 @@ export function createLineCoverage({
   const perTilePointCap = tuning.maxPoints
     ? Math.floor(tuning.maxPoints / tuning.maxTiles)
     : Infinity;
+  const firstFailure = () =>
+    state.coverage.failed.values().next().value ?? null;
+  /** Bumped whenever the drawn lines change, so a lookup can be reused. */
+  let drawnVersion = 0;
+  // Decoded sequences and their parts are immutable until their tile is
+  // replaced. Bounds keep camera moves from rereading every drawn vertex.
+  const nearbyChunks = new WeakMap();
+  const viewPaths = new WeakMap();
+
+  function chunksOf(sequence) {
+    let chunks = nearbyChunks.get(sequence);
+    if (chunks) return chunks;
+    chunks = [];
+    for (const part of sequence.parts) {
+      for (let start = 0; start < part.length; start += 32) {
+        const end = Math.min(start + 33, part.length);
+        let west = Infinity;
+        let east = -Infinity;
+        let south = Infinity;
+        let north = -Infinity;
+        for (let i = start; i < end; i++) {
+          const [lon, lat] = part[i];
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+          west = Math.min(west, lon);
+          east = Math.max(east, lon);
+          south = Math.min(south, lat);
+          north = Math.max(north, lat);
+        }
+        chunks.push({ part, start, end, west, east, south, north });
+      }
+    }
+    nearbyChunks.set(sequence, chunks);
+    return chunks;
+  }
+
+  // A conservative lower bound for approxDistanceM's street-scale metric.
+  // Use the smallest longitude scale anywhere in the chunk; wrapped
+  // endpoint distances also cover lines crossing the antimeridian.
+  function chunkDistanceSquared(point, chunk) {
+    const { west, east, south, north } = chunk;
+    const dy = Math.max(south - point.lat, point.lat - north, 0) * 111_320;
+    const offset = (((point.lon - west) % 360) + 360) % 360;
+    const dlon =
+      offset <= east - west || east - west >= 180
+        ? 0
+        : Math.min(
+            Math.abs(wrapLon(west - point.lon)),
+            Math.abs(wrapLon(east - point.lon)),
+          );
+    const meanLatitude = Math.max(
+      Math.abs((point.lat + south) / 2),
+      Math.abs((point.lat + north) / 2),
+    );
+    const scale =
+      meanLatitude < 90 ? Math.cos((meanLatitude * Math.PI) / 180) : 0;
+    const dx = dlon * 111_320 * scale;
+    // Leave a little rounding slack at the radius/best-distance boundary.
+    return (dx * dx + dy * dy) * (1 - 1e-12);
+  }
 
   function requestRender() {
     render?.governorRequestRender?.(renderKey);
@@ -238,6 +331,28 @@ export function createLineCoverage({
     return drawn;
   }
 
+  // One lookup entry per sequence. Keep disconnected parts when the same
+  // sequence is split across features within a tile.
+  function sequencesById(sequences) {
+    const byId = new Map();
+    const joined = new Map();
+    for (const sequence of sequences) {
+      const previous = byId.get(sequence.id);
+      if (!previous) {
+        byId.set(sequence.id, sequence);
+        continue;
+      }
+      let parts = joined.get(sequence.id);
+      if (!parts) {
+        parts = previous.parts.slice();
+        joined.set(sequence.id, parts);
+      }
+      parts.push(...sequence.parts);
+    }
+    for (const [id, parts] of joined) byId.set(id, { ...byId.get(id), parts });
+    return byId;
+  }
+
   /** The sequence the highlight draws, whose lines the tiles hide; or null. */
   const highlighted = () => state.coverage.highlight?.sequenceId ?? null;
 
@@ -270,6 +385,7 @@ export function createLineCoverage({
   }
 
   function dropHighlight() {
+    if (highlighted() !== null) drawnVersion++;
     hideInTiles(null);
     state.coverage.highlight?.set.dispose();
     state.coverage.highlight = null;
@@ -288,9 +404,17 @@ export function createLineCoverage({
     // tiles were drawn may have been left out by their caps.
     const current = filter();
     const parts = [];
+    const selected = new Map();
     for (const entry of state.coverage.tiles.values()) {
-      const sequence = entry.sequenceList.find(({ id }) => id === sequenceId);
-      if (sequence && passes(sequence, current)) parts.push(...sequence.parts);
+      const sequence = sequencesById(
+        entry.sequenceList.filter(
+          (item) => item.id === sequenceId && passes(item, current),
+        ),
+      ).get(sequenceId);
+      if (sequence) {
+        selected.set(entry, sequence);
+        parts.push(...sequence.parts);
+      }
     }
     const items = lineItems(
       [{ id: sequenceId, parts }],
@@ -304,6 +428,8 @@ export function createLineCoverage({
       if (!set) return;
       state.coverage.highlight = { set, sequenceId: null };
     }
+    state.coverage.highlight.sequences = selected;
+    drawnVersion++;
     state.coverage.highlight.set.set(items);
     hideInTiles(sequenceId);
     requestRender();
@@ -317,7 +443,8 @@ export function createLineCoverage({
   function drawTile(entry) {
     // Lookup, picking and counts follow what is drawn, not the whole tile.
     const sequences = drawnSequences(entry);
-    entry.sequences = new Map(sequences.map((s) => [s.id, s]));
+    drawnVersion++;
+    entry.sequences = sequencesById(sequences);
     const hidden = highlighted();
     const items = lineItems(
       sequences,
@@ -357,6 +484,7 @@ export function createLineCoverage({
     if (!entry) return;
     undrawTile(entry);
     state.coverage.tiles.delete(key);
+    drawnVersion++;
   }
 
   async function loadTile(tile) {
@@ -387,7 +515,11 @@ export function createLineCoverage({
       entry.total = sequences.length;
       drawTile(entry);
       state.coverage.tiles.set(key, entry);
-      state.coverage.lastError = null;
+      // When a coverage read last finished, empty tiles included. An error
+      // stays until every failed tile of the view has loaded.
+      state.coverage.failed.delete(key);
+      state.coverage.loadedAt = Date.now();
+      state.coverage.lastError = firstFailure();
       // Over the new lines, and along any of the selection's parts they add.
       if (entry.sequences.has(state.sequence.selectedId)) highlight();
       requestRender();
@@ -400,10 +532,13 @@ export function createLineCoverage({
       // Every other tile would be refused too: stop asking.
       if (error?.keyRejected) block('rejected');
       else if (error?.keyRequired) block('no-key');
-      else if (error?.retryAfterSec) block('rate-limited', error.retryAfterSec);
-      else
-        state.coverage.lastError =
-          error?.message || msg('Coverage tile failed');
+      else if (Number(error?.retryAfterSec) > 0)
+        block('rate-limited', error.retryAfterSec);
+      else {
+        const text = error?.message || msg('Coverage tile failed');
+        state.coverage.failed.set(key, text);
+        state.coverage.lastError = text;
+      }
     } finally {
       // Only the request that still owns the key settles it: a superseded one
       // must not drop a newer request's entry (which is what counts as loading).
@@ -440,6 +575,7 @@ export function createLineCoverage({
     state.coverage.blockTimer = null;
     if (['rejected', 'rate-limited'].includes(state.coverage.blocked))
       state.coverage.blocked = null;
+    state.coverage.failed.clear();
     state.coverage.lastError = null;
   }
 
@@ -468,7 +604,8 @@ export function createLineCoverage({
       ? cameraHeight - (ground ?? 0)
       : null;
     const zoom = coverageZoom(zoomFor(height));
-    if (zoom == null) return { hint: messages.tooHigh || ZOOM_IN_HINT };
+    if (zoom == null)
+      return { hint: messages.tooHigh || ZOOM_IN_HINT, tooHigh: true };
     // Rays meet the ground where it really is (1,600 m up in Denver) and stop
     // short of the horizon, which would stretch the box to the world.
     const ranged = {
@@ -492,8 +629,12 @@ export function createLineCoverage({
   /** Recompute the tile set for the current camera and reconcile what is drawn. */
   function refresh() {
     const viewer = state.viewer;
-    if (!viewer || !state.context.isActive() || state.coverage.blocked) return;
-    const { zoom, tiles, hint } = wantedTiles(viewer);
+    if (!viewer || !state.context.isActive()) return;
+    // A key problem leaves nothing to read; a rate limit holds only the requests.
+    const { blocked } = state.coverage;
+    if (blocked && blocked !== 'rate-limited') return;
+    const { zoom, tiles, hint, tooHigh } = wantedTiles(viewer);
+    state.coverage.tooHigh = tooHigh === true;
     if (hint) {
       state.coverage.hint = hint;
       clear();
@@ -501,6 +642,11 @@ export function createLineCoverage({
       return;
     }
     state.coverage.hint = '';
+    // What is drawn stays until the wait is over (see `block`).
+    if (blocked) {
+      notify();
+      return;
+    }
     state.coverage.zoom = zoom;
     const wanted = new Set(tiles.map(tileKey));
     for (const key of [...state.coverage.tiles.keys()])
@@ -512,6 +658,9 @@ export function createLineCoverage({
         controller.abort();
         state.coverage.pending.delete(key);
       }
+    for (const key of [...state.coverage.failed.keys()])
+      if (!wanted.has(key)) state.coverage.failed.delete(key);
+    state.coverage.lastError = firstFailure();
     for (const tile of tiles) loadTile(tile);
     notify();
   }
@@ -547,6 +696,10 @@ export function createLineCoverage({
     for (const key of [...state.coverage.tiles.keys()]) removeTile(key);
     highlight(null);
     state.coverage.zoom = null;
+    // No tile wanted, no tile failure, no read of this view either.
+    state.coverage.failed.clear();
+    state.coverage.lastError = null;
+    state.coverage.loadedAt = null;
     requestRender();
   }
 
@@ -572,14 +725,126 @@ export function createLineCoverage({
     const ids = new Set();
     for (const entry of state.coverage.tiles.values())
       for (const id of entry.sequences.keys()) ids.add(id);
+    if (highlighted() !== null) ids.add(highlighted());
     return ids.size;
   }
 
-  /** What the panel and the layer list show: count, LOADING, key gate, error. */
+  let near = { asked: '', found: [] };
+
+  /**
+   * The drawn lines within `radiusKm` of a point, one entry per sequence at
+   * its point nearest there, nearest first: what Context counts and lists
+   * beside the Data Layers row count. The same question about the same lines
+   * is answered from the last answer.
+   * @param {{lat: number, lon: number}} point
+   * @param {number} radiusKm
+   * @param {?{west: number, south: number, east: number, north: number}} rect Optional viewport in degrees. Each result uses its nearest point inside these bounds.
+   * @param {?{visible: ?function, crossing?: ?function, key: string}} clip Screen visibility, segment clipping and their cache key.
+   * @returns {Array<{sequenceId: string, lat: number, lon: number, km: number,
+   *   capturedAt: number, isPano: boolean}>}
+   */
+  function linesNear(point, radiusKm, rect = null, clip = null) {
+    if (!Number.isFinite(point?.lat) || !Number.isFinite(point?.lon)) return [];
+    if (!(radiusKm > 0)) return [];
+    const box =
+      rect && [rect.west, rect.south, rect.east, rect.north].join(',');
+    const asked = `${drawnVersion}|${point.lat}|${point.lon}|${radiusKm}|${box || ''}|${clip?.key ?? ''}`;
+    if (near.asked === asked) return near.found;
+    const radiusM = radiusKm * 1000;
+    const xScale = 111320 * Math.cos((point.lat * Math.PI) / 180);
+    const best = new Map();
+    for (const entry of state.coverage.tiles.values()) {
+      const extra = state.coverage.highlight?.sequences.get(entry);
+      const sequences =
+        extra && !entry.sequences.has(extra.id)
+          ? [...entry.sequences.values(), extra]
+          : entry.sequences.values();
+      for (const drawn of sequences) {
+        const sequence = drawn.id === extra?.id ? extra : drawn;
+        let closest = best.get(sequence.id)?.metres ?? Infinity;
+        let at = null;
+        const chunks = chunksOf(sequence);
+        if (rect) {
+          let paths = viewPaths.get(sequence);
+          if (!paths) {
+            paths = chunks.map((chunk) => {
+              const { west, east, south, north, part, start, end } = chunk;
+              const wraps = east - west > 180;
+              let points;
+              return {
+                bounds: {
+                  west: wraps ? -180 : west,
+                  east: wraps ? 180 : east,
+                  south,
+                  north,
+                },
+                points: () =>
+                  (points ??= part
+                    .slice(start, end)
+                    .map(([lon, lat]) => ({ lon, lat }))),
+              };
+            });
+            viewPaths.set(sequence, paths);
+          }
+          const position = linePointInRect(
+            paths,
+            rect,
+            point,
+            false,
+            clip?.visible,
+            clip?.crossing,
+          );
+          if (position) {
+            const metres = approxDistanceM(point, position);
+            if (metres < closest && metres <= radiusM)
+              best.set(sequence.id, { sequence, metres, ...position });
+          }
+          continue;
+        }
+        for (const chunk of chunks) {
+          const reach = Math.min(closest, radiusM);
+          if (chunkDistanceSquared(point, chunk) > reach * reach) continue;
+          for (let i = chunk.start; i < chunk.end; i++) {
+            const position = nearestOnSegment(
+              point,
+              chunk.part[i],
+              chunk.part[Math.min(i + 1, chunk.end - 1)],
+              xScale,
+              111_320,
+            );
+            const metres = approxDistanceM(point, position);
+            if (metres < closest) {
+              closest = metres;
+              at = position;
+            }
+          }
+        }
+        if (at && closest <= radiusM)
+          best.set(sequence.id, { sequence, metres: closest, ...at });
+      }
+    }
+    const found = [...best.values()]
+      .sort((a, b) => a.metres - b.metres)
+      .map(({ sequence, metres, lat, lon }) => ({
+        sequenceId: sequence.id,
+        lat,
+        lon,
+        km: metres / 1000,
+        capturedAt: sequence.capturedAt || 0,
+        isPano: sequence.isPano === true,
+      }));
+    near = { asked, found };
+    return found;
+  }
+
+  /** Coverage count and status for the Street Level row in Data Layers. */
   function stats() {
     const { blocked } = state.coverage;
     return {
+      tooHigh: state.coverage.tooHigh === true,
       count: sequenceCount(),
+      loadedAt: state.coverage.loadedAt ?? null,
+      drawnVersion,
       // Waiting for the key status is loading too, not an empty view.
       loading:
         state.coverage.pending.size > 0 ||
@@ -606,7 +871,7 @@ export function createLineCoverage({
     rebuild,
     reload,
     highlight,
-    sequenceCount,
+    linesNear,
     stats,
   };
 }

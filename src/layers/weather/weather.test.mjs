@@ -1,12 +1,23 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWeatherRendering, READY_WAKE_MS } from './rendering.js';
-import { createWeatherLayer } from './index.js';
+import {
+  createWeatherLayer,
+  lightningAltitudeOpacityFactor,
+  LIGHTNING_ALTITUDE_BOTTOM_FULL_M,
+  LIGHTNING_ALTITUDE_BOTTOM_GONE_M,
+  radarAltitudeOpacityFactor,
+  RADAR_ALTITUDE_TOP_GONE_M,
+  RADAR_ALTITUDE_TOP_FULL_M,
+  RADAR_ALTITUDE_BOTTOM_FULL_M,
+  RADAR_ALTITUDE_BOTTOM_GONE_M,
+  RADAR_MANUAL_ALTITUDE_FLOOR,
+} from './index.js';
 import { createWeatherClock } from './clock.js';
 import { worldClock } from '../../time/worldClock.js';
 import * as Cesium from 'cesium';
 import { Color, ImageryLayerCollection, GeographicTilingScheme } from 'cesium';
-import { NO_IMAGERY_HOST } from './imageryHost.js';
+import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
 import { createWeatherShell } from './shellRendering.js';
 import { createCesiumFields } from '../../render/cesium/drawFields.js';
 import { WEATHER_IMAGERY_Z } from './imageryOrder.js';
@@ -584,6 +595,7 @@ function layerHarness({
   id,
   eventTarget = target(),
   enable = true,
+  panel = null,
 } = {}) {
   const stages = [];
   const motion = target({ matches: reducedMotion });
@@ -599,6 +611,9 @@ function layerHarness({
     rehome() {
       active?.finish(false);
     },
+    cancelPrefetch() {},
+    async prefetch() {},
+    updateSnapshot() {},
     setAlpha(value) {
       alpha = value;
     },
@@ -606,7 +621,7 @@ function layerHarness({
       hidden = value;
       if (value) active?.finish(false);
     },
-    setFrame(value, selected, { signal, infrared = 'filtered' } = {}) {
+    setFrame(value, selected, { signal, infrared = 100 } = {}) {
       if (active) active.finish(false);
       const task = deferred();
       const abort = () => stage.finish(false);
@@ -657,7 +672,7 @@ function layerHarness({
     matchMedia: () => motion,
     createRendering: () => rendering,
   });
-  layer.init(viewer);
+  layer.init(viewer, { panel });
   if (enable) layer.enable();
   harnessed.add(layer);
   return {
@@ -1270,7 +1285,7 @@ test('host switches tear one renderer down and restage the retained frame on the
   const clouds = { ...snapshot, product: 'clouds' };
   host = { collection: h.viewer.imageryLayers, kind: 'globe' };
   h.rendering.setAlpha(0.4);
-  const first = h.rendering.setFrame(clouds, times[1], { infrared: 'full' });
+  const first = h.rendering.setFrame(clouds, times[1], { infrared: 0 });
   await flush();
   h.settle();
   assert.equal(await first, true);
@@ -1295,7 +1310,7 @@ test('host switches tear one renderer down and restage the retained frame on the
   assert.equal(diagnostics.height, 5_500);
   assert.equal(diagnostics.loading, false);
   assert.equal(diagnostics.time, times[1]);
-  assert.equal(diagnostics.infrared, 'full');
+  assert.equal(diagnostics.infrared, 0);
   assert.equal(shell.appearance.material.uniforms.alpha, 0.4);
   host = { collection: h.viewer.imageryLayers, kind: 'globe' };
   assert.equal(h.rendering.rehome(), true);
@@ -1311,7 +1326,7 @@ test('host switches tear one renderer down and restage the retained frame on the
   assert.equal(diagnostics.host, 'globe');
   assert.equal(diagnostics.loading, false);
   assert.equal(diagnostics.time, times[1]);
-  assert.equal(diagnostics.infrared, 'full');
+  assert.equal(diagnostics.infrared, 0);
   assert.equal(h.layers[0].alpha, 0.4);
   assert.equal(h.layers[0].spec.tileSize, 256);
   h.rendering.clear();
@@ -1780,17 +1795,21 @@ for (const kind of ['globe']) {
     const previous = h.layers[0];
     assert.equal(await h.rendering.setFrame(clouds, times[0]), true);
     assert.equal(h.providers.length, 1);
-    const full = h.rendering.setFrame(clouds, times[0], { infrared: 'full' });
+    const full = h.rendering.setFrame(clouds, times[0], { infrared: 0 });
     await flush();
     const tile = await h.providers[1].requestImage(0, 0, 0);
-    assert.deepEqual([...tile.source.pixels], [194, 100, 0, 200]);
+    assert.equal(
+      tile.source.pixels,
+      undefined,
+      'Full never reads the mosaic back',
+    );
     now = 500;
     h.settle();
     assert.equal(await full, true);
     assert.equal(h.layers.length, 2);
     assert.equal(h.layers[1].alpha, 0.7);
     assert.equal(previous.removed, false);
-    assert.equal(h.rendering.getDiagnostics().infrared, 'full');
+    assert.equal(h.rendering.getDiagnostics().infrared, 0);
     h.postRender.emit();
     assert.equal(h.layers.length, 1);
     assert.equal(previous.removed, true);
@@ -1937,6 +1956,7 @@ test('a delayed installation failure retains the replacement and does not throw 
 test('a row steps the world clock through every registered observation; missing frames hide and latest goes live', async (t) => {
   const clock = createWeatherClock();
   const radar = layerHarness({ clock });
+  let satelliteChanges = 0;
   const satellite = layerHarness({
     clock,
     id: 'weather-satellite',
@@ -1948,6 +1968,7 @@ test('a row steps the world clock through every registered observation; missing 
         latest: times[1],
       }),
     },
+    panel: { invalidate: () => satelliteChanges++ },
   });
   t.after(() => {
     radar.layer.destroy();
@@ -1959,8 +1980,7 @@ test('a row steps the world clock through every registered observation; missing 
   radar.stages.at(-1).finish();
   satellite.stages.at(-1).finish();
   await Promise.all(updates);
-  let satelliteChanges = 0;
-  satellite.layer.setRowControlsListener(() => satelliteChanges++);
+  satelliteChanges = 0;
   const transport = (h) =>
     h.layer
       .getRowControls()
@@ -2302,7 +2322,7 @@ test('observed descriptors keep configuration only and label satellite clouds by
 });
 
 const globalSnapshot = { ...snapshot, product: 'clouds' };
-async function showMosaic(h, time, infrared = 'filtered') {
+async function showMosaic(h, time, infrared = 100) {
   const pending = h.rendering.setFrame(globalSnapshot, time, { infrared });
   await flush();
   h.settle();
@@ -2334,7 +2354,7 @@ test('mosaic cache skips fetch and decode, separates modes, evicts LRU at 6 and 
     cached: true,
     decodeMs: 0,
   });
-  await showMosaic(h, times[0], 'full');
+  await showMosaic(h, times[0], 0);
   assert.equal(fetches, 3);
   assert.equal(h.rendering.getDiagnostics().mosaic.cached, false);
   await showMosaic(h, times[0]);
@@ -3134,4 +3154,477 @@ test('a feed names the source behind each product, before any manifest does', (t
     feed: { getSnapshot: async () => snapshot },
   });
   assert.equal(unnamed.source, 'NOAA nowCOAST · OBSERVED');
+});
+
+const SATELLITE_CREDIT =
+  'NOAA nowCOAST · NESDIS GOES / global satellite partners';
+const BUILT_IN_CREDIT = {
+  radar: 'NOAA nowCOAST · NWS/OAR MRMS',
+  lightning: 'NOAA/NWS lightning density · derived from Vaisala NLDN/GLD360',
+  'clouds-regional': SATELLITE_CREDIT,
+  clouds: SATELLITE_CREDIT,
+};
+const creditBase = {
+  schemaVersion: 1,
+  times: times.slice(0, 2),
+  latest: times[1],
+  bounds: { west: -180, south: -60, east: 180, north: 80 },
+};
+/** The credit the shown frame owes. */
+const creditOf = (h) => h.credits.owed.at(-1)?.text;
+/** Let a staged frame land: its tiles settle over two rendered frames. */
+const landFrame = async (h) => {
+  await flush();
+  h.settle();
+  await flush();
+};
+
+/** Show a frame of `manifest` and return its rendering harness. */
+async function shownFrame(manifest) {
+  const h = renderingHarness();
+  const shown = h.rendering.setFrame(manifest, times[1]);
+  await landFrame(h);
+  assert.equal(await shown, true);
+  return h;
+}
+
+test('the imagery credit uses the source credit as plain text, else the built-in one', async () => {
+  for (const product of ['radar', 'lightning', 'clouds-regional', 'clouds']) {
+    for (const display of [undefined, { credit: 42 }]) {
+      const h = await shownFrame({
+        ...creditBase,
+        product,
+        ...(display ? { display } : {}),
+      });
+      assert.equal(creditOf(h), BUILT_IN_CREDIT[product], product);
+      h.rendering.clear();
+    }
+    const h = await shownFrame({
+      ...creditBase,
+      product,
+      display: { credit: 'Example <network> & partners' },
+    });
+    assert.equal(
+      creditOf(h),
+      'Example <network> & partners',
+      'plain text: the credits port escapes it',
+    );
+    h.rendering.clear();
+  }
+});
+
+test('a refreshed manifest updates the credit of the frame already shown', async () => {
+  for (const product of ['lightning', 'clouds']) {
+    const h = await shownFrame({
+      ...creditBase,
+      product,
+      display: { credit: 'First credit' },
+    });
+    assert.equal(creditOf(h), 'First credit');
+    const again = (display) =>
+      h.rendering.setFrame(
+        { ...creditBase, product, ...(display ? { display } : {}) },
+        times[1],
+      );
+    assert.equal(await again({ credit: 'Second credit' }), true);
+    assert.equal(h.providers.length, 1, 'the frame is not restaged');
+    assert.equal(creditOf(h), 'Second credit');
+    assert.equal(await again(), true);
+    assert.equal(creditOf(h), BUILT_IN_CREDIT[product]);
+    h.rendering.updateSnapshot({
+      ...creditBase,
+      product,
+      display: { credit: 'Third credit' },
+    });
+    assert.equal(creditOf(h), 'Third credit');
+    // Another product's manifest leaves this frame alone.
+    h.rendering.updateSnapshot({
+      ...creditBase,
+      product: 'radar',
+      display: { credit: 'Other' },
+    });
+    assert.equal(creditOf(h), 'Third credit');
+    h.rendering.clear();
+  }
+});
+
+test('a refreshed manifest leaves the shown snapshot for a host switch to restage', async () => {
+  let host;
+  const staged = [];
+  const h = renderingHarness({
+    getHost: () => host,
+    createShell: ({ product }) => ({
+      product,
+      setAlpha() {},
+      setHidden() {},
+      rehome: () => false,
+      cancelPrefetch() {},
+      clear() {},
+      async setFrame(snapshot, time) {
+        staged.push([snapshot, time]);
+        return true;
+      },
+    }),
+  });
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  const first = {
+    ...creditBase,
+    product: 'lightning',
+    display: { credit: 'First credit' },
+  };
+  const shown = h.rendering.setFrame(first, times[0]);
+  await landFrame(h);
+  assert.equal(await shown, true);
+  const refreshed = {
+    ...first,
+    times: [times[1]],
+    bounds: { west: -10, south: 0, east: 10, north: 5 },
+    display: { credit: 'Second credit' },
+  };
+  h.rendering.updateSnapshot(refreshed);
+  assert.equal(creditOf(h), 'Second credit');
+  host = { collection: {}, kind: 'tileset' };
+  assert.equal(h.rendering.rehome(), true);
+  await flush();
+  assert.deepEqual(staged, [[first, times[0]]]);
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  assert.equal(h.rendering.rehome(), true);
+  await landFrame(h);
+  assert.equal(h.providers.length, 2);
+  assert.deepEqual(
+    h.providers.at(-1).spec.rectangle,
+    first.bounds,
+    'the restaged frame keeps the bounds it was staged from',
+  );
+  assert.equal(creditOf(h), 'Second credit');
+  h.rendering.clear();
+});
+
+test('a refresh during a host-switch restage keeps the newest credit', async () => {
+  let host;
+  const h = renderingHarness({
+    getHost: () => host,
+    createShell: ({ product }) => ({
+      product,
+      setAlpha() {},
+      setHidden() {},
+      rehome: () => false,
+      cancelPrefetch() {},
+      clear() {},
+      async setFrame() {
+        return true;
+      },
+    }),
+  });
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  const first = {
+    ...creditBase,
+    product: 'lightning',
+    display: { credit: 'First credit' },
+  };
+  const shown = h.rendering.setFrame(first, times[0]);
+  await landFrame(h);
+  assert.equal(await shown, true);
+  h.rendering.updateSnapshot({
+    ...first,
+    display: { credit: 'Second credit' },
+  });
+  host = { collection: {}, kind: 'tileset' };
+  assert.equal(h.rendering.rehome(), true);
+  await flush();
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  assert.equal(h.rendering.rehome(), true);
+  h.rendering.updateSnapshot({ ...first, display: { credit: 'Third credit' } });
+  await landFrame(h);
+  assert.equal(h.providers.length, 2);
+  assert.equal(creditOf(h), 'Third credit');
+  h.rendering.clear();
+});
+
+test('a refresh while a frame loads survives a later host switch', async () => {
+  let host;
+  const h = renderingHarness({
+    getHost: () => host,
+    createShell: ({ product }) => ({
+      product,
+      setAlpha() {},
+      setHidden() {},
+      rehome: () => false,
+      cancelPrefetch() {},
+      clear() {},
+      async setFrame() {
+        return true;
+      },
+    }),
+  });
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  const first = {
+    ...creditBase,
+    product: 'lightning',
+    display: { credit: 'First credit' },
+  };
+  const shown = h.rendering.setFrame(first, times[0]);
+  h.rendering.updateSnapshot({
+    ...first,
+    display: { credit: 'Second credit' },
+  });
+  await landFrame(h);
+  assert.equal(await shown, true);
+  assert.equal(creditOf(h), 'Second credit');
+  host = { collection: {}, kind: 'tileset' };
+  assert.equal(h.rendering.rehome(), true);
+  await flush();
+  host = { collection: h.viewer.imageryLayers, kind: 'globe' };
+  assert.equal(h.rendering.rehome(), true);
+  await landFrame(h);
+  assert.equal(h.providers.length, 2);
+  assert.equal(creditOf(h), 'Second credit');
+  h.rendering.clear();
+});
+
+test('a refresh before a frame is installed gives it the newest credit', async () => {
+  for (const product of ['lightning', 'clouds']) {
+    const h = renderingHarness();
+    const first = {
+      ...creditBase,
+      product,
+      display: { credit: 'First credit' },
+    };
+    const shown = h.rendering.setFrame(first, times[1]);
+    h.rendering.updateSnapshot({
+      ...first,
+      display: { credit: 'Second credit' },
+    });
+    await landFrame(h);
+    assert.equal(await shown, true);
+    assert.equal(creditOf(h), 'Second credit', product);
+    h.rendering.clear();
+  }
+});
+
+test('a layer refresh with the same latest frame updates the imagery credit', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse(times[1]));
+  const h = renderingHarness();
+  h.viewer.camera = { moveEnd: event() };
+  bindRenderer(h.viewer, { camera: cameraOver(h.viewer) });
+  let manifest = {
+    ...creditBase,
+    product: 'lightning',
+    display: { credit: 'First credit' },
+  };
+  const layer = createWeatherLayer({
+    id: 'weather-lightning',
+    feed: { getSnapshot: async () => manifest },
+    documentRef: target({ hidden: false }),
+    eventTarget: target(),
+    matchMedia: () => target({ matches: false }),
+    createRendering: () => h.rendering,
+  });
+  layer.init(h.viewer);
+  layer.enable();
+  const first = layer.update();
+  await landFrame(h);
+  await first;
+  assert.equal(creditOf(h), 'First credit');
+  manifest = { ...manifest, display: { credit: 'Second credit' } };
+  await layer.update();
+  assert.equal(h.providers.length, 1, 'the frame is not restaged');
+  assert.equal(creditOf(h), 'Second credit');
+  manifest = { ...creditBase, product: 'lightning' };
+  await layer.update();
+  assert.equal(creditOf(h), BUILT_IN_CREDIT.lightning);
+  layer.destroy();
+});
+
+test('radarAltitudeOpacityFactor fades smoothly across 2,100→1,400 km and 350→100 km with manual safety floor', () => {
+  assert.equal(radarAltitudeOpacityFactor(NaN, { manualFloor: 0 }), 1);
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_TOP_GONE_M, { manualFloor: 0 }),
+    0,
+  );
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_TOP_FULL_M, { manualFloor: 0 }),
+    1,
+  );
+  const topMid = radarAltitudeOpacityFactor(1_700_000, { manualFloor: 0 });
+  assert.ok(topMid > 0.35 && topMid < 0.65, `top midpoint ${topMid}`);
+  assert.equal(
+    radarAltitudeOpacityFactor(600_000, { manualFloor: 0 }),
+    1,
+    'plateau across Country/Regional',
+  );
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_BOTTOM_FULL_M, {
+      manualFloor: 0,
+    }),
+    1,
+  );
+  const bottomMid = radarAltitudeOpacityFactor(190_000, { manualFloor: 0 });
+  assert.ok(
+    bottomMid > 0.35 && bottomMid < 0.65,
+    `bottom midpoint ${bottomMid}`,
+  );
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_BOTTOM_GONE_M, {
+      manualFloor: 0,
+    }),
+    0,
+  );
+  // Manual floor keeps user-enabled radar visible outside the auto altitude window.
+  assert.equal(radarAltitudeOpacityFactor(50_000), RADAR_MANUAL_ALTITUDE_FLOOR);
+  assert.equal(
+    radarAltitudeOpacityFactor(4_000_000),
+    RADAR_MANUAL_ALTITUDE_FLOOR,
+  );
+});
+
+test('rain radar uses translucent base alpha, tracks camera altitude smoothly, and composes setLayerOpacity and setAutoManaged', () => {
+  let height = 500_000;
+  const changed = event();
+  const moveEnd = event();
+  const setAlphaCalls = [];
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 39, lon: -98, height }),
+      on(name, cb) {
+        if (name === 'changed') return changed.addEventListener(cb);
+        if (name === 'moveEnd') return moveEnd.addEventListener(cb);
+        return () => {};
+      },
+    },
+  });
+  const layer = createWeatherLayer({
+    id: 'weather-radar',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    eventTarget: target(),
+    matchMedia: () => target({ matches: false }),
+    createRendering: () => ({
+      rehome: () => false,
+      cancelPrefetch: () => {},
+      updateSnapshot: () => {},
+      prefetch: async () => false,
+      setFrame: async () => true,
+      setHidden: () => {},
+      setAlpha: (value) => setAlphaCalls.push(value),
+      clear: () => {},
+      getDiagnostics: () => ({ time: null, loading: false, error: null }),
+    }),
+  });
+  layer.init(viewer);
+  assert.equal(setAlphaCalls.at(-1), 0.48, 'translucent radar Vivid default');
+  layer.enable();
+
+  // Panning at constant altitude emits zero redundant setAlpha calls.
+  const countBeforePan = setAlphaCalls.length;
+  changed.emit();
+  changed.emit();
+  assert.equal(setAlphaCalls.length, countBeforePan);
+
+  // Manual radar descending to 50 km stays visible at manual floor (0.48 * 0.55).
+  height = 50_000;
+  changed.emit();
+  assert.ok(
+    Math.abs(setAlphaCalls.at(-1) - 0.48 * RADAR_MANUAL_ALTITUDE_FLOOR) < 1e-6,
+  );
+
+  // Switching to Smart Layers auto-managed fades radar all the way to 0 at 50 km.
+  layer.setAutoManaged(true);
+  assert.equal(setAlphaCalls.at(-1), 0);
+
+  // Ascending into 500 km Regional brings radar smoothly back to 0.48.
+  height = 500_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0.48);
+
+  // Smart Layers dissolve multiplier composes cleanly with Soft preset (0.28).
+  layer.setParams({ opacity: 'light' });
+  assert.equal(setAlphaCalls.at(-1), 0.28);
+  layer.setLayerOpacity(0.5);
+  assert.ok(Math.abs(setAlphaCalls.at(-1) - 0.14) < 1e-6);
+
+  // Disable cleans up camera listeners and resets autoManaged.
+  layer.disable();
+  const countAfterDisable = setAlphaCalls.length;
+  height = 200_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.length, countAfterDisable);
+  assert.equal(layer.getDiagnostics().autoManaged, false);
+  layer.destroy();
+});
+
+test('lightningAltitudeOpacityFactor ramps smoothly across Regional -> Metro with auto/manual floors', () => {
+  assert.equal(lightningAltitudeOpacityFactor(NaN, { manualFloor: 0 }), 1);
+  assert.equal(
+    lightningAltitudeOpacityFactor(LIGHTNING_ALTITUDE_BOTTOM_FULL_M, {
+      manualFloor: 0,
+    }),
+    1,
+  );
+  assert.equal(
+    lightningAltitudeOpacityFactor(LIGHTNING_ALTITUDE_BOTTOM_GONE_M, {
+      manualFloor: 0,
+    }),
+    0,
+  );
+  assert.equal(
+    lightningAltitudeOpacityFactor(50_000, {
+      manualFloor: RADAR_MANUAL_ALTITUDE_FLOOR,
+    }),
+    RADAR_MANUAL_ALTITUDE_FLOOR,
+  );
+  const mid = lightningAltitudeOpacityFactor(210_000, { manualFloor: 0 });
+  assert.ok(mid > 0.3 && mid < 0.7, `expected smooth mid ramp, got ${mid}`);
+});
+
+test('lightning layer updates opacity live on camera height changes without refetching', () => {
+  let height = 600_000;
+  const changed = event();
+  const moveEnd = event();
+  const setAlphaCalls = [];
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 39, lon: -98, height }),
+      on(name, cb) {
+        if (name === 'changed') return changed.addEventListener(cb);
+        if (name === 'moveEnd') return moveEnd.addEventListener(cb);
+        return () => {};
+      },
+    },
+  });
+  const layer = createWeatherLayer({
+    id: 'weather-lightning',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    createRendering: () => ({
+      rehome: () => false,
+      cancelPrefetch: () => {},
+      updateSnapshot: () => {},
+      prefetch: async () => false,
+      setFrame: async () => true,
+      setHidden: () => {},
+      setAlpha: (value) => setAlphaCalls.push(value),
+      clear: () => {},
+      getDiagnostics: () => ({ time: null, loading: false, error: null }),
+    }),
+  });
+  layer.init(viewer);
+  layer.enable();
+  layer.setAutoManaged(true);
+  assert.equal(setAlphaCalls.at(-1), 0.8);
+  height = 100_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0);
+  height = 400_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0.8);
+  layer.setAutoManaged(false);
+  height = 80_000;
+  changed.emit();
+  assert.ok(
+    Math.abs(setAlphaCalls.at(-1) - 0.8 * RADAR_MANUAL_ALTITUDE_FLOOR) < 1e-6,
+  );
+  layer.destroy();
 });

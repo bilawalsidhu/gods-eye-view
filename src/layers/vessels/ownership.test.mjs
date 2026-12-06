@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createVesselLayer } from './index.js';
 import { createVesselState } from './state.js';
 import * as Cesium from 'cesium';
-import { createVesselIconBook } from './iconBook.js';
+import { createIconBook } from '../../render/motion/iconBook.js';
 import { liftedForHorizon } from '../../geo/horizon.js';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
@@ -53,7 +53,7 @@ function services() {
 }
 function setup(source, options = {}, viewer = {}) {
   const layer = createVesselLayer({ source, services: services(), options });
-  const icons = createVesselIconBook();
+  const icons = createIconBook();
   if (viewer.camera)
     bindFakeCesiumCamera(viewer, { query: offscreen, draw: fakeDrawPort() });
   layer.testing._setVesselStateForTest({ viewer, icons });
@@ -111,7 +111,7 @@ test('vessel construction is inert and each instance owns its records and clock'
   assert.notEqual(one.state.trailPositions, two.state.trailPositions);
   const { layer } = setup(source);
   const other = createVesselLayer({ source, services: services() });
-  layer.testing._beginAisSessionForTest();
+  layer.testing.parts.lifecycle.beginAisSession();
   assert.equal(other.getStats().loading, false);
   assert.equal(requested, 0);
   layer.testing._setVesselStateForTest({ enabled: false });
@@ -585,7 +585,7 @@ test('an aid to navigation is drawn as the upright buoy, a vessel as its kind’
   assert.equal(buoy.rotation, 0, 'never turned');
   assert.deepEqual(buoy.color, cssColor(AID_TO_NAVIGATION_STYLE.css));
   // The source's virtual flag reaches the layer's record.
-  const recordOf = (id) => layer.testing._vesselRecordForTest(id);
+  const recordOf = (id) => layer.testing.vesselState.state.records.byId.get(id);
   assert.equal(recordOf('993672001').virtual, false);
   assert.equal(recordOf('366999002').virtual, false);
   const cargo = itemOf('366999002');
@@ -637,7 +637,10 @@ test('a virtual aid to navigation keeps its buoy and its virtual flag', async ()
   });
   await layer.update();
   assert.ok(icons.has('993672009'));
-  assert.equal(layer.testing._vesselRecordForTest('993672009').virtual, true);
+  assert.equal(
+    layer.testing.vesselState.state.records.byId.get('993672009').virtual,
+    true,
+  );
   assert.equal(icons.item('993672009').image, aidSprite());
 });
 
@@ -657,4 +660,108 @@ test('a feed with no AISStream key reports its key as required, and a live one d
   current = snapshot([observation('111')]);
   await layer.update();
   assert.equal(layer.getStats().keyRequired, false);
+});
+
+test('a poll asks the terrain for the water under the vessels in view, and a lake vessel moves onto it', async () => {
+  // Lake Michigan: water 176.8 m above sea level, 140.4 m ellipsoidal.
+  const cache = new Map();
+  const requested = [];
+  const ground = {
+    cachedRealEllipsoidalGround: (lat, lon) =>
+      cache.get(`${lat},${lon}`) ?? null,
+    cachedRealOrthometricGround: (lat, lon) =>
+      cache.has(`${lat},${lon}`) ? cache.get(`${lat},${lon}`) + 36.4 : null,
+    async resolveEllipsoidalGround(cells) {
+      requested.push(...cells.map((c) => `${c.lat},${c.lon}`));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const c of cells) cache.set(`${c.lat},${c.lon}`, 140.4);
+    },
+  };
+  const viewer = {
+    camera: {
+      positionCartographic: {
+        latitude: (44 * Math.PI) / 180,
+        longitude: (-87 * Math.PI) / 180,
+        height: 5000,
+      },
+    },
+  };
+  bindFakeCesiumCamera(viewer, { query: offscreen, draw: fakeDrawPort() });
+  const lake = { ...observation('367000001'), latitude: 44, longitude: -87 };
+  const layer = createVesselLayer({
+    source: { getSnapshot: async () => snapshot([lake]) },
+    services: { ...services(), ground },
+  });
+  layer.testing._setVesselStateForTest({
+    viewer,
+    icons: createIconBook(),
+  });
+  layer.testing._setAisRuntimeForTest({
+    now: () => 1000,
+    setTimeout,
+    clearTimeout,
+  });
+  await layer.update();
+  for (let i = 0; i < 10; i += 1)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(requested.includes('44,-87'), 'the poll asked for its cell');
+  // Its own cell and the one it is heading into, each with the eight around.
+  assert.equal(requested.length, 18);
+  const [drawn] = layer.getAllPositions();
+  const height = Cesium.Cartographic.fromCartesian(drawn.position).height;
+  assert.ok(Math.abs(height - (140.4 + 3)) < 0.01, `drawn at ${height}`);
+});
+
+test('the bridge reads the lake under its ship, and its floor is the lower of sea and lake', async () => {
+  const cache = new Map();
+  const ground = {
+    cachedRealEllipsoidalGround: (lat, lon) =>
+      cache.get(`${lat},${lon}`) ?? null,
+    cachedRealOrthometricGround: (lat, lon) =>
+      cache.has(`${lat},${lon}`) ? cache.get(`${lat},${lon}`) + 36.4 : null,
+    async resolveEllipsoidalGround(cells) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const c of cells) cache.set(`${c.lat},${c.lon}`, 140.4);
+    },
+  };
+  const viewer = {
+    camera: {
+      positionCartographic: {
+        latitude: (44 * Math.PI) / 180,
+        longitude: (-87 * Math.PI) / 180,
+        height: 5000,
+      },
+    },
+  };
+  bindFakeCesiumCamera(viewer, { query: offscreen, draw: fakeDrawPort() });
+  const lake = {
+    ...observation('367000002'),
+    latitude: 44,
+    longitude: -87,
+    speedMps: 0,
+  };
+  const layer = createVesselLayer({
+    source: { getSnapshot: async () => snapshot([lake]) },
+    services: { ...services(), ground },
+  });
+  layer.testing._setVesselStateForTest({
+    viewer,
+    icons: createIconBook(),
+  });
+  layer.testing._setAisRuntimeForTest({
+    now: () => 1000,
+    setTimeout,
+    clearTimeout,
+  });
+  await layer.update();
+  for (let i = 0; i < 10; i += 1)
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  layer.selectById('367000002');
+  const subject = layer.getCockpitSubject();
+  assert.ok(subject, 'a selected vessel describes its bridge');
+  // The grid of the bundled geoid is not loaded in this test: the floor is
+  // the lower of what is known, the water it is drawn on.
+  assert.ok(Math.abs(subject.seaSurfaceHeightM - 140.4) < 0.01);
+  // The sprite is drawn 3 m above the lake.
+  assert.ok(Math.abs(subject.markHeightM - 143.4) < 0.01);
 });

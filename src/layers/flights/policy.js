@@ -111,30 +111,40 @@ export const TRACKED_BILLBOARD_SCALE_BY_DISTANCE = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
-// Track-history trail state (PRD WS-F F1/F4): a fading polyline behind the
-// tracked aircraft. The accumulation array is intentionally SEPARATE from
-// _positionHistory (capped at POSITION_HISTORY_LIMIT for drawing)
-// so the visible trail can grow to TRAIL_MAX_POINTS fixes.
+// Track-history trail state: a fading polyline behind the tracked aircraft. The
+// accumulation array is intentionally SEPARATE from _positionHistory (capped at
+// POSITION_HISTORY_LIMIT for drawing) so the visible trail can grow to
+// TRAIL_MAX_POINTS fixes.
 // ---------------------------------------------------------------------------
 
-/** @constant {string} Civilian trail hue (PRD F4, pinned). */
+/** @constant {string} Civilian trail hue. */
 
 export const TRAIL_COLOR = '#00d4ff';
 
 /** @constant {number} Combined cap on trail vertices (backfill + live accumulation). */
 
 export const TRAIL_MAX_POINTS = 2000;
+/** How often (ms) the tracked aircraft's dense track is read again for its trail. */
+export const TRAIL_REFRESH_MS = 60_000;
+
+// The tracked history's floor work per poll (see data/trailFloor).
+export {
+  TRAIL_FLOOR_MAX_CELLS,
+  TRAIL_FLOOR_PROBE_SHARE,
+  TRAIL_FLOOR_RETRY_POLLS,
+  TRAIL_FLOOR_MAX_REFUSALS,
+} from '../../data/trailFloorPolicy.js';
 
 // ---------------------------------------------------------------------------
-// Render-behind smoothing (PRD WS-C C2 — approved product decision): the fleet
-// renders at now − the display delay so positions run BETWEEN two known
-// fixes instead of extrapolating ahead and snapping back when the next poll
-// lands. The delay follows how late the feed really is (data/displayDelay.js:
-// the 90th percentile of how long the display waits for each next report,
-// plus 5 s, changed slowly), never under RENDER_DELAY_SEC. All consumers
-// (labels, HUD, detection, frame_overhead, the tracked camera, trails and the
-// renderer's motion clock) share this one delayed clock; removing the delay
-// reintroduces the back/forward oscillation and is a regression.
+// Render-behind smoothing: the fleet renders at now − the display delay so
+// positions run BETWEEN two known fixes instead of extrapolating ahead and
+// snapping back when the next poll lands. The delay follows how late the feed
+// really is (data/displayDelay.js: the 90th percentile of how long the display
+// waits for each next report, plus 5 s, changed slowly), never under
+// RENDER_DELAY_SEC. All consumers (labels, HUD, detection, frame_overhead, the
+// tracked camera, trails and the renderer's motion clock) share this one
+// delayed clock; removing the delay reintroduces the back/forward oscillation
+// and is a regression.
 // ---------------------------------------------------------------------------
 
 /** @constant {number} The shortest display delay in seconds (one poll interval). */
@@ -148,6 +158,23 @@ export const POLL_INTERVAL_MS = 30_000;
 /** Whether the layer shows the world clock's time instead of the live feed:
  *  its source declares a timeline and the clock is away from live. */
 export const followsClock = (state) => state.timeline?.active() === true;
+
+/** Write what a contact's fixes say at a time into its record
+ *  (src/data/timelineRecord.js), where they say. */
+export function writeTimelineState(record, { baroM, speedMps }) {
+  if (baroM !== undefined) record.altitude = baroM;
+  if (speedMps !== undefined) record.velocity = speedMps;
+}
+
+/** Keep which contacts stand on the floor under where they are drawn. */
+export function noteGrounded(state, motion, icao24, onGround) {
+  if (onGround) {
+    state._grounded.add(icao24);
+  } else if (state._grounded.delete(icao24)) {
+    state._floorPinned.delete(icao24);
+    motion._retireDisplayFloorState(icao24, Date.now());
+  }
+}
 
 /** How far behind the time contacts are drawn (ms): the feed's display
  *  delay live, none following the clock, whose snapshots are loaded ahead
@@ -239,8 +266,9 @@ export const FLOOR_FAR_EVERY_TICKS = 12;
 // concurrent requests, dispatches dripped ≥ENRICH_DISPATCH_GAP_MS apart
 // (≤5/s — adsbdb is a free community API; the dev-server proxy additionally
 // caches successful and 404 responses per key for 24 hours, so later sessions
-// may refresh them). Each key is requested at most once per
-// session. Priority jobs (tracked plane, model-eligible planes) jump the
+// may refresh them). Each key is requested at most once per session, except
+// that a temporary failure can be retried after ENRICH_RETRY_COOLDOWN_MS.
+// Priority jobs (tracked plane, model-eligible planes) jump the
 // queue; the ambient fleet sweep (below) fills the back at poll cadence.
 // ---------------------------------------------------------------------------
 
@@ -455,3 +483,50 @@ export const FLOOR_SEED_GRACE_MS = 90_000;
 
 /** Alpha of a contact that has missed an update or lost its signal: the stale fade, for the fleet and the tracked aircraft alike. */
 export const STALE_ALPHA = 0.45;
+
+// ---------------------------------------------------------------------------
+// Screen-space overlap thinning & GPU height shrink (HAL-1237 + PR #2051).
+// ---------------------------------------------------------------------------
+
+/** @constant {number} m: below this eye height every aircraft draws unthinned. */
+export const THIN_ALL_BELOW_M = 10_000;
+
+/** @constant {number} Min gap between shown centres as a share of mean icon size; lower = denser. */
+export const THIN_OVERLAP = 0.8;
+
+/** @constant {number} m: eye height where small types yield, and where they return (hysteresis). */
+export const THIN_SMALL_TYPES_FROM_M = 1_200_000;
+export const THIN_SMALL_TYPES_BACK_M = 1_000_000;
+
+/** Categories and classes left out zoomed out while a primary category is shown and no airline/type filter is active. */
+export const THIN_HIDDEN_CATEGORIES = Object.freeze(
+  new Set(['ground', 'light', 'helicopters']),
+);
+export const THIN_HIDDEN_CLASSES = Object.freeze(new Set(['glider']));
+
+/** @constant {number} ms between thinning passes while the camera moves, and while it is still. */
+export const THIN_MOVING_MS = 250;
+export const THIN_STILL_MS = 1_000;
+
+/** @constant {number} Eye move fraction / direction cosine thresholds for moving vs still cadence. */
+export const THIN_MOVED_FRACTION = 0.002;
+export const THIN_TURNED_COS = 0.999_999;
+
+/** @constant {number} m: above this camera height thinning reads icons as shrinking like `(THIN_SHRINK_FROM_M / height)^THIN_SHRINK_POWER` down to `THIN_SHRINK_MIN`. */
+export const THIN_SHRINK_FROM_M = 1_000_000;
+export const THIN_SHRINK_POWER = 0.8;
+export const THIN_SHRINK_MIN = 0.25;
+
+/** GPU height shrink drawn every frame (`recede`'s shrink): half the exponent of thinning shrink so thinned globe views stay readable and lush. */
+export const FLEET_HEIGHT_SHRINK = Object.freeze({
+  shrinkFromM: 1_000_000,
+  shrinkPower: 0.4,
+  shrinkFloor: 0.5,
+});
+
+/** @constant {number} Default drawn shrink strength (`0` = full size, `1` = full thinning shrink). */
+export const THIN_SIZE_STRENGTH =
+  FLEET_HEIGHT_SHRINK.shrinkPower / THIN_SHRINK_POWER;
+
+/** @constant {number} Fleet icons' scale at globe range (thinned, they have room to be larger than the 0.5 default). */
+export const FLEET_FAR_SCALE = 0.75;

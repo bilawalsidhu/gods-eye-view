@@ -29,6 +29,9 @@
 
 import { loadBundledJson } from './bundledJson.js';
 import { createRetryableLoader } from './retryableLoad.js';
+import { pointInRing } from '../geoDistance.js';
+
+export { pointInRing };
 
 const FOLD = {
   ß: 'ss',
@@ -120,22 +123,6 @@ export function decodeRing(encoded, decimals) {
     ring.push([x / factor, y / factor]);
   }
   return ring;
-}
-
-/** Even-odd point-in-ring test; ring is [[lon, lat], …], open or closed. */
-export function pointInRing(ring, lat, lon) {
-  if (!Array.isArray(ring) || ring.length < 3) return false;
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (
-      yi > lat !== yj > lat &&
-      lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi
-    )
-      inside = !inside;
-  }
-  return inside;
 }
 
 /**

@@ -214,6 +214,8 @@ function resolveAnalyst(args, { pointer }) {
         kind: 'radius',
         center: { lat: target.lat, lon: target.lon },
         km,
+        // Measured around what the pointer is on, as it is drawn.
+        fromPointer: true,
       },
     },
     used: { source: 'pointer', label: target.label || null, km },

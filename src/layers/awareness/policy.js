@@ -9,10 +9,8 @@ export const DEPENDENCIES = [
 
 export const AWARENESS_REFRESH_MS = 750;
 
-/** @constant {number} Refresh cadence while the camera pose is CHANGING.
- *  Owner playtest 2026-08-18: the Contacts direction arrows and card readouts
- *  "feel sluggish when you look around" — at the parked 750 ms cadence the
- *  arrows lag the view by up to three quarters of a second. */
+/** @constant {number} Refresh cadence while the camera moves, so direction arrows and
+ *  card readouts keep up with the view (the parked cadence lags up to 750 ms). */
 
 export const AWARENESS_MOTION_REFRESH_MS = 175;
 
@@ -153,3 +151,47 @@ export const SUBJECT_PRESENCE = Object.freeze({
   MISSING: 'missing',
   UNCHECKED: 'unchecked',
 });
+
+/**
+ * The counts the Contacts panel shows, read from the same snapshot
+ * (`buildAwarenessContextSnapshot`), so what the analyst says matches the
+ * panel. A cohort whose feed cannot answer is 'unknown', not 0.
+ * @param {object|null} snapshot `getContextSnapshot()` result.
+ * @returns {{centeredOn: string|null, radiusKm: number|null, aircraft: number|string,
+ *   flights: number|string, military: number|string, vessels: number|string,
+ *   complete: boolean}|null} Panel-equivalent counts; `complete` is false when an
+ *   aircraft cohort is unknown or capped.
+ */
+
+export function contactsWindowFromSnapshot(snapshot) {
+  if (!snapshot?.subject) return null;
+  const aircraftCohorts = (snapshot.cohorts || []).filter((cohort) =>
+    ['flights', 'military'].includes(cohort?.id),
+  );
+  const countFor = (cohortId) => {
+    const cohort = Array.isArray(snapshot.cohorts)
+      ? snapshot.cohorts.find((item) => item?.id === cohortId)
+      : null;
+    return Number.isFinite(cohort?.count) ? cohort.count : 'unknown';
+  };
+  const flights = countFor('flights');
+  const military = countFor('military');
+  return {
+    centeredOn: snapshot.subject.label || snapshot.subject.id || null,
+    radiusKm: Number.isFinite(snapshot.radiusM)
+      ? Math.round(snapshot.radiusM / 1000)
+      : null,
+    aircraft:
+      Number.isFinite(flights) && Number.isFinite(military)
+        ? flights + military
+        : 'unknown',
+    flights,
+    military,
+    vessels: countFor('ais-live-vessels'),
+    complete:
+      aircraftCohorts.length === 2 &&
+      aircraftCohorts.every(
+        (cohort) => Number.isFinite(cohort.count) && cohort.complete !== false,
+      ),
+  };
+}

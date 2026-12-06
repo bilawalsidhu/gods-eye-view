@@ -45,21 +45,6 @@ function isExplicitLayerIntentOrigin(origin) {
   return origin === 'user' || origin === 'voice' || origin === 'tool';
 }
 
-function cancelPendingLayerRestore(entry, origin, reason) {
-  if (!isExplicitLayerIntentOrigin(origin)) return;
-  try {
-    (
-      entry.module?.cancelPendingRestore ||
-      entry.module?.cancelPendingTrackingRestore
-    )?.({ origin, reason });
-  } catch (error) {
-    console.warn(
-      `[Data] ${entry.module?.id || 'layer'} pending restore cancellation error:`,
-      error,
-    );
-  }
-}
-
 function refreshFailureFromStats(stats, label) {
   const specific = stats?.error || stats?.lastError;
   if (specific)
@@ -162,6 +147,11 @@ export class LayerLifecycle {
     return this._libraryLayerIds.has(layerId);
   }
 
+  /** Whether a layer was registered local-only: its state stays on this machine. */
+  isLocalOnly(layerId) {
+    return this._registrationDispositions?.get(layerId) === 'local-only';
+  }
+
   _registerLayer(layerModule) {
     if (!layerModule || typeof layerModule.id !== 'string' || !layerModule.id) {
       throw new Error('Data layer must provide a stable id');
@@ -169,8 +159,20 @@ export class LayerLifecycle {
     if (this.layers.has(layerModule.id)) {
       throw new Error(`Duplicate data-layer id: ${layerModule.id}`);
     }
+    // A layer tells the panels its row changed only through the `panel`
+    // handle its init receives; the old per-module listener hook is gone.
+    if (typeof layerModule.setRowControlsListener === 'function')
+      throw new Error(
+        `Data layer ${layerModule.id} defines setRowControlsListener; call panel.invalidate() from the init options instead`,
+      );
+    const layerId = layerModule.id;
     this.layers.set(layerModule.id, {
       module: layerModule,
+      // What a layer calls when its row or rail readout may have changed. It
+      // only asks the panels to look again on their next frame.
+      panel: Object.freeze({
+        invalidate: () => this._invalidatePanel(layerId),
+      }),
       enabled: false,
       initialized: false,
       intervalId: null,
@@ -325,6 +327,12 @@ export class LayerLifecycle {
       return false;
     const refreshEpoch = ++entry.refreshEpoch;
     entry.refreshing = true;
+    // The update's own cancellation: the caller's, or a newer refresh that
+    // supersedes this one (`refreshLayer`'s `supersede`).
+    const controller = new AbortController();
+    const forward = () => controller.abort(signal.reason);
+    signal?.addEventListener?.('abort', forward, { once: true });
+    entry.refreshController = controller;
     this._publishActivity({ type: 'status' });
     this._notifyListeners({
       type: 'refresh-transition',
@@ -336,7 +344,9 @@ export class LayerLifecycle {
     let result;
     let failure = null;
     try {
-      result = await entry.module.update(this.viewer, { signal });
+      result = await entry.module.update(this.viewer, {
+        signal: controller.signal,
+      });
       // Even a rejected/partial update may have changed the data exposed by
       // the layer. Publish before classifying its result so observers see it.
       this._publishActivity({ type: 'data-updated', layerId });
@@ -349,9 +359,13 @@ export class LayerLifecycle {
         );
     } catch (error) {
       failure = error;
+    } finally {
+      signal?.removeEventListener?.('abort', forward);
+      if (entry.refreshController === controller)
+        entry.refreshController = null;
     }
 
-    if (signal?.aborted) {
+    if (controller.signal.aborted) {
       if (
         this.layers.get(layerId) === entry &&
         !entry.destroying &&
@@ -407,16 +421,18 @@ export class LayerLifecycle {
   }
 
   /**
-   * Request one fresh update for an already-enabled layer. If the periodic
-   * loop currently owns a refresh, wait for it to settle and then run a new
-   * update so viewport-dependent callers do not reuse work started for the
-   * prior camera location.
+   * Request one fresh update for an already-enabled layer. If a refresh is
+   * in flight, wait for it to settle and then run a new update so
+   * viewport-dependent callers do not reuse work started for the prior
+   * camera location; with `supersede`, cancel it instead (its update's
+   * signal aborts and it settles `false`) and start the new one at once.
    * @param {string} layerId Registered layer id.
    * @param {object} [options] Refresh authority.
    * @param {AbortSignal|null} [options.signal] Caller cancellation authority.
+   * @param {boolean} [options.supersede] Cancel a refresh in flight rather than wait for it.
    * @returns {Promise<boolean>} True only when the requested fresh update settles successfully.
    */
-  async refreshLayer(layerId, { signal = null } = {}) {
+  async refreshLayer(layerId, { signal = null, supersede = false } = {}) {
     const entry = this.layers.get(layerId);
     if (
       !entry ||
@@ -427,7 +443,14 @@ export class LayerLifecycle {
     )
       return false;
 
-    if (entry.refreshing) {
+    // Another caller may start a refresh while this one waits: wait again.
+    while (entry.refreshing) {
+      if (supersede) {
+        const controller = entry.refreshController;
+        this._invalidateRefresh(layerId, entry, 'superseded');
+        controller?.abort(new DOMException('Refresh superseded', 'AbortError'));
+        break;
+      }
       const settled = await new Promise((resolve) => {
         let done = false;
         const finish = (value) => {
@@ -471,6 +494,11 @@ export class LayerLifecycle {
    * Refresh one enabled tracked layer at the destination, then let that layer
    * decide whether the requested ID was present in an authoritative snapshot.
    * Lifecycle success alone is deliberately insufficient for this decision.
+   * A layer may hold the target drawable through that refresh
+   * (`prepareTrackingRestoreTarget`), without following it; it lets go once
+   * the module has resolved it (`releaseTrackingRestoreTarget`, called on
+   * every path after a prepare). Both hooks are optional and synchronous:
+   * each takes the target id and returns nothing.
    */
   async resolveLayerTrackingTarget(
     layerId,
@@ -502,37 +530,9 @@ export class LayerLifecycle {
       };
     }
 
-    const refreshSucceeded = await this.refreshLayer(layerId, { signal });
-    if (signal?.aborted) {
-      return {
-        ...base,
-        refreshSucceeded,
-        status: 'cancelled',
-        reason: String(signal.reason || 'aborted'),
-      };
-    }
-    if (
-      this.layers.get(layerId) !== entry ||
-      entry.destroying ||
-      !entry.enabled
-    ) {
-      return {
-        ...base,
-        refreshSucceeded,
-        status: 'destroyed',
-        reason: 'layer-destroyed',
-      };
-    }
-
+    entry.module.prepareTrackingRestoreTarget?.(targetId);
     try {
-      const resolution = await entry.module.resolveTrackingRestoreTarget(
-        targetId,
-        {
-          signal,
-          origin,
-          refreshSucceeded,
-        },
-      );
+      const refreshSucceeded = await this.refreshLayer(layerId, { signal });
       if (signal?.aborted) {
         return {
           ...base,
@@ -541,34 +541,67 @@ export class LayerLifecycle {
           reason: String(signal.reason || 'aborted'),
         };
       }
-      const status = [
-        'found',
-        'missing',
-        'source-unavailable',
-        'cancelled',
-        'superseded',
-        'destroyed',
-      ].includes(resolution?.status)
-        ? resolution.status
-        : 'source-unavailable';
-      return { ...base, refreshSucceeded, ...resolution, status };
-    } catch (error) {
-      if (signal?.aborted || isAbortError(error)) {
+      if (
+        this.layers.get(layerId) !== entry ||
+        entry.destroying ||
+        !entry.enabled
+      ) {
         return {
           ...base,
           refreshSucceeded,
-          status: 'cancelled',
-          reason: String(signal?.reason || error?.message || 'aborted'),
-          errorClass: 'AbortError',
+          status: 'destroyed',
+          reason: 'layer-destroyed',
         };
       }
-      return {
-        ...base,
-        refreshSucceeded,
-        status: 'source-unavailable',
-        reason: String(error?.message || error),
-        errorClass: error?.name || 'Error',
-      };
+
+      try {
+        const resolution = await entry.module.resolveTrackingRestoreTarget(
+          targetId,
+          {
+            signal,
+            origin,
+            refreshSucceeded,
+          },
+        );
+        if (signal?.aborted) {
+          return {
+            ...base,
+            refreshSucceeded,
+            status: 'cancelled',
+            reason: String(signal.reason || 'aborted'),
+          };
+        }
+        const status = [
+          'found',
+          'missing',
+          'source-unavailable',
+          'cancelled',
+          'superseded',
+          'destroyed',
+        ].includes(resolution?.status)
+          ? resolution.status
+          : 'source-unavailable';
+        return { ...base, refreshSucceeded, ...resolution, status };
+      } catch (error) {
+        if (signal?.aborted || isAbortError(error)) {
+          return {
+            ...base,
+            refreshSucceeded,
+            status: 'cancelled',
+            reason: String(signal?.reason || error?.message || 'aborted'),
+            errorClass: 'AbortError',
+          };
+        }
+        return {
+          ...base,
+          refreshSucceeded,
+          status: 'source-unavailable',
+          reason: String(error?.message || error),
+          errorClass: error?.name || 'Error',
+        };
+      }
+    } finally {
+      entry.module.releaseTrackingRestoreTarget?.(targetId);
     }
   }
 
@@ -580,15 +613,8 @@ export class LayerLifecycle {
   }
 
   _armUpdateLoop(layerId, entry) {
-    const configuredRefreshInterval = Number(entry.module.refreshInterval);
-    const updateInterval = Number(entry.module.updateInterval);
-    const refreshInterval =
-      configuredRefreshInterval > 0
-        ? configuredRefreshInterval
-        : updateInterval > 0
-          ? updateInterval
-          : 0;
-    if (refreshInterval > 0) {
+    const intervalMs = Number(entry.module.updateInterval);
+    if (intervalMs > 0) {
       const visibilityDocument = this._visibilityTarget;
       let intervalId = null;
       let dueAt = 0;
@@ -604,13 +630,13 @@ export class LayerLifecycle {
       // deadline; otherwise the old phase would skip its next tick.
       const schedule = () => {
         clearInterval(intervalId);
-        dueAt = Date.now() + refreshInterval;
-        intervalId = setInterval(onInterval, refreshInterval);
+        dueAt = Date.now() + intervalMs;
+        intervalId = setInterval(onInterval, intervalMs);
         entry.intervalId = intervalId;
       };
       const onInterval = () => {
         if (!canPoll()) return;
-        dueAt = Date.now() + refreshInterval;
+        dueAt = Date.now() + intervalMs;
         void this._runPeriodicUpdate(layerId, entry);
       };
       const onVisibilityChange = () => {
@@ -628,7 +654,7 @@ export class LayerLifecycle {
           'visibilitychange',
           onVisibilityChange,
         );
-    } else if (updateInterval === 0) {
+    } else if (intervalMs === 0) {
       entry.intervalId = setInterval(() => {
         if (!entry.enabled) return;
         this._publishActivity({ type: 'status' });
@@ -826,7 +852,9 @@ export class LayerLifecycle {
         let compensated = false;
         let compensationError = null;
         try {
-          compensated = (await entry.module.enable(this.viewer)) !== false;
+          compensated =
+            (await entry.module.enable(this.viewer, { compensation: true })) !==
+            false;
           if (!compensated) {
             compensationError = lifecycleRejectedError(
               layerId,
@@ -1032,7 +1060,10 @@ export class LayerLifecycle {
       if (!entry.initialized) {
         this._setVisibilityIntentPhase(entry, intentEpoch, 'init');
         try {
-          const initialized = await entry.module.init(this.viewer, { signal });
+          const initialized = await entry.module.init(this.viewer, {
+            signal,
+            panel: entry.panel,
+          });
           if (initialized === false)
             throw lifecycleRejectedError(layerId, 'init');
           entry.initialized = true;
@@ -1072,7 +1103,11 @@ export class LayerLifecycle {
       entry.lifecycleUncertain = false;
       this._setVisibilityIntentPhase(entry, intentEpoch, 'enable');
       try {
-        const enabled = await entry.module.enable(this.viewer, { signal });
+        // `visibilityOrigin`, not `origin`: bhoteKoshiEvent reads a missing `origin` as passive.
+        const enabled = await entry.module.enable(this.viewer, {
+          signal,
+          visibilityOrigin: origin,
+        });
         if (enabled === false) throw lifecycleRejectedError(layerId, 'enable');
       } catch (e) {
         if (signal?.aborted || isAbortError(e)) {
@@ -1115,8 +1150,8 @@ export class LayerLifecycle {
       }
 
       // Manager-owned periodic refresh work has one normalized loading/error
-      // contract. Camera-driven layers may keep updateInterval=0 and opt into
-      // a slower data fetch with refreshInterval.
+      // contract. Camera-driven layers keep updateInterval=0; a layer that
+      // also polls sets updateInterval.
       this._armUpdateLoop(layerId, entry);
       signal?.removeEventListener('abort', cancelEnable);
     }
@@ -1176,7 +1211,11 @@ export class LayerLifecycle {
         promise: Promise.resolve(desiredState === false),
       };
     }
-    cancelPendingLayerRestore(entry, origin, 'explicit-visibility');
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'explicit-visibility',
+      });
     const intentEpoch = ++entry.visibilityIntentEpoch;
     entry.visibilityIntentEnabled = desiredState;
     entry.visibilityIntentOrigin = origin;
@@ -1873,7 +1912,11 @@ export class LayerLifecycle {
       typeof entry.module?.setParams !== 'function'
     )
       return null;
-    cancelPendingLayerRestore(entry, origin, 'explicit-params');
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'explicit-params',
+      });
     const paramsIntentEpoch = ++entry.paramsIntentEpoch;
     entry.paramsIntentOrigin = origin;
     this._notifyListeners({
@@ -1993,12 +2036,11 @@ export class LayerLifecycle {
     { origin = 'programmatic', reason = 'cancelled' } = {},
   ) {
     const entry = this.layers.get(layerId);
-    const cancel =
-      entry?.module?.cancelPendingRestore ||
-      entry?.module?.cancelPendingTrackingRestore;
-    if (typeof cancel !== 'function') return false;
+    const module = entry?.module;
+    if (typeof module?.cancelPendingTrackingRestore !== 'function')
+      return false;
     try {
-      cancel.call(entry.module, { origin, reason });
+      module.cancelPendingTrackingRestore({ origin, reason });
       return true;
     } catch (error) {
       console.warn(
@@ -2063,11 +2105,11 @@ export class LayerLifecycle {
     const desiredState = Boolean(enabled);
     if (!entry || entry.enabled !== desiredState || entry.lifecycleUncertain)
       return false;
-    cancelPendingLayerRestore(
-      entry,
-      origin,
-      'superseded-by-explicit-visibility-adoption',
-    );
+    if (isExplicitLayerIntentOrigin(origin))
+      this.cancelPendingLayerRestore(layerId, {
+        origin,
+        reason: 'superseded-by-explicit-visibility-adoption',
+      });
     this._publishActivity({ type: 'status' });
     this._notifyListeners({
       type: 'visibility',
@@ -2214,18 +2256,24 @@ export class LayerLifecycle {
   }
 
   /**
-   * Read runtime parameters from a layer if it exposes `getParams()`.
+   * Read runtime parameters from a layer if it exposes `getParams()`. With
+   * `scene`, its `getSceneParams()` when it has one: what a scene shot keeps
+   * beyond the saved and shared params.
    */
-  getLayerParams(layerId) {
+  getLayerParams(layerId, { scene = false } = {}) {
     const entry = this.layers.get(layerId);
-    if (!entry || !entry.module || typeof entry.module.getParams !== 'function')
+    const read =
+      scene && typeof entry?.module?.getSceneParams === 'function'
+        ? 'getSceneParams'
+        : 'getParams';
+    if (!entry || !entry.module || typeof entry.module[read] !== 'function')
       return null;
     try {
-      const params = entry.module.getParams();
+      const params = entry.module[read]();
       if (!params || typeof params !== 'object') return null;
       return cloneLayerParams(params);
     } catch (error) {
-      console.warn(`[Data] ${layerId} getParams error:`, error);
+      console.warn(`[Data] ${layerId} ${read} error:`, error);
       return null;
     }
   }
@@ -2346,9 +2394,14 @@ export class LayerLifecycle {
         icon: entry.module.icon,
         source: entry.module.source,
         showInTogglePanel: entry.module.showInTogglePanel !== false,
+        // Whose row or readout text follows the scene's time: the panel reads
+        // it again when the time moves, and the layer pushes nothing for it.
+        followsTime: entry.module.panelFollowsTime === true,
         // Registry id of the provider key this layer needs, if any (mirrors
-        // showInTogglePanel). The layer reports stats.keyRequired while that
-        // key is absent; the panel builds the guidance text from the pair.
+        // showInTogglePanel), or an array of ids when a layer reads several
+        // keyed networks (Air quality names those it lacks). The layer reports
+        // stats.keyRequired while a key is absent; the panel builds the
+        // guidance text from the pair.
         requiresKeyId: entry.module.requiresKeyId || null,
         // Data Library entry id; the panel groups these under Library.
         libraryEntryId: this._libraryLayerIds.has(id)
@@ -2463,13 +2516,14 @@ export class LayerLifecycle {
   }
 
   /**
-   * Ask presentation to repaint layer rows now, for data that lands outside
-   * the manager tick (Transit's proximity polls, Directions' route steps).
-   * @param {string} [layerId] - The layer whose row changed.
+   * A layer's row or rail readout may have changed (`panel.invalidate()`).
+   * The panels look again on their next frame; nothing paints here.
+   * @param {string} layerId
    */
-  refreshLayerStats(layerId) {
+  _invalidatePanel(layerId) {
+    if (!this.layers.has(layerId)) return;
     this._dropRecoveredRefreshError(layerId);
-    this._publishActivity({ type: 'status' });
+    this._publishActivity({ type: 'panel', layerId });
   }
 
   /**

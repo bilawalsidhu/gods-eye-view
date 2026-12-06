@@ -1,9 +1,20 @@
 import { followedOf } from '../data/followed.js';
-import { getOverlayPaintRect } from '../overlays/worldOverlay.js';
+import {
+  getOverlayPaintRect,
+  setAnnotationCalloutRects,
+} from '../overlays/worldOverlay.js';
+import {
+  DETECTION_THEME_MAP,
+  WORLD_OVERLAY_STYLE,
+  nativeCardPlateForTheme,
+  resolveOverlayThemeKey,
+} from '../overlays/worldOverlayTokens.js';
 import {
   getActiveTrackedReadoutId,
   TRACKED_OVERLAY_SOURCE_ID,
 } from '../data/trackedReadout.js';
+import { isTrackingClickGesture } from '../data/trackingClickGesture.js';
+import { inputFor } from '../input/dispatcher.js';
 import { t } from '../i18n/index.js';
 import { nextTick } from 'vue';
 import { useScreenAnnotationsStore } from '../ui/stores/screenAnnotations.js';
@@ -16,8 +27,13 @@ import {
   canvasOf as sceneCanvasOf,
   findCamera,
   findFrame,
+  findGlobe,
   findQuery,
 } from '../render/rendererOf.js';
+import {
+  ANNOTATION_CASING_CSS,
+  ANNOTATION_COLOR_CSS,
+} from './annotationPalette.js';
 
 /** A label whose detailed outline could not be resolved. */
 function outlineUnavailableLabel(label) {
@@ -25,7 +41,7 @@ function outlineUnavailableLabel(label) {
 }
 
 /**
- * Screen-space annotation renderer (Direction B — the "whiteboard" aesthetic).
+ * Screen-space annotation renderer.
  *
  * Same world-anchored data model as the world-space renderer, but drawn as an
  * SVG overlay that is RE-PROJECTED every frame from the world coordinates via
@@ -34,8 +50,8 @@ function outlineUnavailableLabel(label) {
  *   - World-anchored, so marks PERSIST and track as the camera moves/orbits
  *     (unlike a frame-bound pixel overlay that has to clear on camera motion).
  *   - SVG-rendered, so we get the hand-drawn explainer look — sketchy strokes,
- *     pulsing rings, draw-on outlines, arrows, and glassy callout cards with
- *     leader lines — that native Cesium primitives can't express as nicely.
+ *     pulsing rings, draw-on arrows, and glassy callout cards with leader
+ *     lines — that native Cesium primitives can't express as nicely.
  *
  * Marks behind the globe horizon are culled with an EllipsoidalOccluder, and
  * anything that projects off-screen / behind the camera is hidden.
@@ -51,24 +67,47 @@ function outlineUnavailableLabel(label) {
 // Keys each mark, so a mark re-added while its predecessor fades out never
 // reuses the fading one's elements.
 let marks = 0;
-const PALETTE = {
-  primary: '#8be9ff',
-  amber: '#ffb547',
-  cyan: '#39d0ff',
-  green: '#5dff9f',
-  red: '#ff6b6b',
-};
 
 // Altitude-scaled marker geometry. Zoomed in (≤ NEAR_H) reticles are full-size; pulling
-// back shrinks them toward small recon dots (MIN floor) so many world-anchored marks no
+// back shrinks them toward compact recon dots (MIN floor) so many world-anchored marks no
 // longer collapse into an overlapping blob when their anchors project close together.
 const MARK_SCALE_NEAR_H = 800; // m: at/below this, full-size reticles
 const MARK_SCALE_FAR_H = 6000; // m: at/above this, minimum size
-const MARK_SCALE_MIN = 0.32; // floor so dots never vanish
-const RING_OUTER_R = 34;
-const RING_INNER_R = 18;
-const DOT_R = 5;
-const LABEL_DOT_R = 4;
+const MARK_SCALE_MIN = 0.55; // floor so dots stay legible
+const RING_INNER_R = 9;
+const SELECT_HALO_R = 6;
+const DOT_R = 3.2;
+const LABEL_DOT_R = 3.2;
+const CALLOUT_COLLISION_PAD_PX = 4;
+const CALLOUT_HIT_PAD_PX = 2;
+
+function readThemeVars() {
+  const styleName =
+    typeof document !== 'undefined'
+      ? document.documentElement?.dataset?.gevStyle
+      : null;
+  const key = resolveOverlayThemeKey(styleName);
+  const plate = nativeCardPlateForTheme(key);
+  const plateSelected = plate.replace(/[\d.]+\)$/, '0.94)');
+  if (key === 'noir') {
+    return {
+      '--gev-anno-plate': plate,
+      '--gev-anno-plate-selected': plateSelected,
+      '--gev-anno-border': 'rgba(220, 220, 226, 0.2)',
+      '--gev-anno-text': 'rgba(232, 232, 236, 0.96)',
+    };
+  }
+  const theme = DETECTION_THEME_MAP[key] || DETECTION_THEME_MAP._default;
+  const border = theme?.cardBorder || WORLD_OVERLAY_STYLE.border;
+  const text = theme?.label || WORLD_OVERLAY_STYLE.title;
+  return {
+    '--gev-anno-plate': plate,
+    '--gev-anno-plate-selected': plateSelected,
+    '--gev-anno-border': border,
+    '--gev-anno-text': text,
+  };
+}
+
 function markScale(h) {
   if (!(h > MARK_SCALE_NEAR_H)) return 1;
   if (h >= MARK_SCALE_FAR_H) return MARK_SCALE_MIN;
@@ -82,11 +121,20 @@ export function createScreenAnnotationRenderer(
     overlayPaintRect = getOverlayPaintRect,
     activeTrackedReadoutId = getActiveTrackedReadoutId,
     store = useScreenAnnotationsStore(applicationPinia()),
+    onSelectMark = null,
+    publishCalloutRects = setAnnotationCalloutRects,
   } = {},
 ) {
   // The arrowhead markers the board's defs hold, in the order first used.
   const arrowMarkers = new Map();
   let viewBox = null;
+  let themeVars = readThemeVars();
+  // Pooled zero-alloc per-frame screen callout bounds: one padded buffer for
+  // detection-label dodging (`publishCalloutRects`) and one hit buffer for
+  // click-to-select via `onOverlayClick` (keeping SVG `pointer-events: none`).
+  const calloutRectPool = [];
+  const calloutHitPool = [];
+  let calloutHitCount = 0;
 
   // Read the camera pose, query port, canvas and view-frustum planes once
   // per projection pass.
@@ -106,11 +154,15 @@ export function createScreenAnnotationRenderer(
   const shown = () => store.board?.owner === owner;
   // Per-point ground height cache. Marks must sit on the real surface, not at
   // sea level — otherwise in elevated cities (Austin ~150 m) they project
-  // underground and parallax sinks them at oblique angles. Sampled once the
-  // tiles under the point load, then settled (stable, no per-frame jitter).
+  // underground and parallax sinks them at oblique angles. Coarse tiles round
+  // a summit off, so a pin placed as the camera flies in would sit far below
+  // it: a height found while the ground in view is loading is drawn but asked
+  // again each second, and one found over loaded ground is kept (stable, no
+  // per-frame jitter) until the ground next finishes loading, when it is
+  // asked once more, as the tiles under it may be finer now.
   const heightCache = new Map();
   const HEIGHT_CACHE_SOFT = 600; // target size; over this we evict keys not used this frame
-  const HEIGHT_CACHE_HARD = 8000; // absolute ceiling (one big ring + others) — never exceeded
+  const HEIGHT_CACHE_HARD = 8000; // absolute ceiling — never exceeded
   // Accepted surface-height range; samples outside it are treated as misses.
   const MIN_SURFACE_HEIGHT = -430;
   const MAX_SURFACE_HEIGHT = 9000;
@@ -124,11 +176,20 @@ export function createScreenAnnotationRenderer(
   const heightRefused = new Set(); // keys refused during this pass
   let heightBudget = HEIGHT_SAMPLE_BUDGET; // unreserved slots left this pass
   let projGen = 0; // bumped each projection frame; entries used this frame are "hot"
+  // Times the ground in view has finished loading; a kept height is asked
+  // again after the next. A viewer with no globe port cannot say: its
+  // heights are kept once found.
+  let surfaceLoads = 0;
+  let surfaceWasLoaded = true;
+  const surfaceLoaded = () =>
+    findGlobe(viewer)?.isSettled?.('surface') !== false;
+  // Whether `cached` holds a height kept over the ground loaded now.
+  const current = (cached) =>
+    cached?.settled === true && cached.loads === surfaceLoads;
   function trimHeightCache() {
     if (heightCache.size <= HEIGHT_CACHE_SOFT) return;
-    // Evict COLD keys first (not touched this frame), so a single large area/route
-    // — the screen renderer can project a ring up to ~4000 points — cannot churn its
-    // OWN active heights out of cache and force a clampToHeight every frame.
+    // Evict COLD keys first (not touched this frame), so the marks in view cannot
+    // churn their OWN active heights out of cache and force a clampToHeight every frame.
     for (const [k, v] of heightCache) {
       if (heightCache.size <= HEIGHT_CACHE_SOFT) break;
       if (v.gen !== projGen) heightCache.delete(k);
@@ -145,9 +206,50 @@ export function createScreenAnnotationRenderer(
   // world. postRender runs after the camera/tiles update, so positions are exact.
   const onPostRender = () => projectAll();
   const removePostRender = findFrame(viewer)?.on('postRender', onPostRender);
+  const onStyleChange = () => {
+    themeVars = readThemeVars();
+    publish();
+  };
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function'
+  ) {
+    window.addEventListener('gev:style-change', onStyleChange);
+  }
+  let removeOverlayClick = null;
+  if (typeof onSelectMark === 'function') {
+    try {
+      removeOverlayClick = inputFor(viewer).onOverlayClick((event) => {
+        if (
+          !calloutHitCount ||
+          !isTrackingClickGesture(event?.gesture) ||
+          !event?.screenPosition
+        )
+          return false;
+        const px = event.screenPosition.x;
+        const py = event.screenPosition.y;
+        if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+        for (let i = calloutHitCount - 1; i >= 0; i--) {
+          const hit = calloutHitPool[i];
+          if (
+            px >= hit.x &&
+            px <= hit.x + hit.w &&
+            py >= hit.y &&
+            py <= hit.y + hit.h
+          ) {
+            onSelectMark(hit.id);
+            return true;
+          }
+        }
+        return false;
+      });
+    } catch {
+      /* headless/mock viewer without an input port */
+    }
+  }
 
   function color(anno) {
-    return PALETTE[anno.color] || PALETTE.primary;
+    return ANNOTATION_COLOR_CSS[anno.color] || ANNOTATION_COLOR_CSS.primary;
   }
 
   function clearHeights() {
@@ -163,7 +265,7 @@ export function createScreenAnnotationRenderer(
   // the validated height once the tile loads, null until then.
   // `key` and `cached` are the caller's cache lookup for this coordinate.
   function groundHeight(lon, lat, key, cached) {
-    if (cached?.settled) {
+    if (current(cached)) {
       // Mark hot for this frame + bump to most-recently-used so heights for live
       // marks survive eviction while places we've navigated away from age out.
       cached.gen = projGen;
@@ -174,7 +276,7 @@ export function createScreenAnnotationRenderer(
     const now = Date.now();
     if (cached && now < cached.nextAttempt) {
       cached.gen = projGen;
-      return null;
+      return cached.h ?? null;
     }
     if (heightReserved.has(key)) {
       heightReserved.delete(key);
@@ -182,7 +284,8 @@ export function createScreenAnnotationRenderer(
       heightBudget--;
     } else {
       heightRefused.add(key);
-      return null;
+      if (cached) cached.gen = projGen;
+      return cached?.h ?? null;
     }
     try {
       const heights = heightsOf(viewer);
@@ -196,8 +299,17 @@ export function createScreenAnnotationRenderer(
             h > MIN_SURFACE_HEIGHT &&
             h < MAX_SURFACE_HEIGHT
           ) {
-            heightCache.set(key, { h, settled: true, gen: projGen });
-            trimHeightCache();
+            heightCache.set(
+              key,
+              surfaceLoaded()
+                ? { h, settled: true, loads: surfaceLoads, gen: projGen }
+                : {
+                    h,
+                    settled: false,
+                    gen: projGen,
+                    nextAttempt: now + HEIGHT_RETRY_MS,
+                  },
+            );
             return h;
           }
         }
@@ -205,13 +317,15 @@ export function createScreenAnnotationRenderer(
     } catch {
       /* tiles not ready */
     }
+    // A miss keeps the height found before, if any.
+    const h = cached?.h ?? null;
     heightCache.set(key, {
+      ...(h === null ? {} : { h }),
       settled: false,
       gen: projGen,
       nextAttempt: now + HEIGHT_RETRY_MS,
     });
-    trimHeightCache();
-    return null;
+    return h;
   }
 
   function add(anno) {
@@ -219,33 +333,20 @@ export function createScreenAnnotationRenderer(
     const group = { opacity: '0', display: '', entered: false };
     const parts = {};
 
-    if (anno.type === 'area' && anno.ring && anno.ring.length >= 3) {
-      // Synthesized (buffered/approximate) areas render DASHED + fainter, with no
-      // "draw-on" gesture, so they never masquerade as an authoritative boundary.
-      parts.poly = svgPart('path', {
-        class: anno.synthesized ? 'gev-anno-area' : 'gev-anno-area gev-draw',
-        fill: c,
-        'fill-rule': 'evenodd',
-        stroke: c,
-        'fill-opacity': anno.synthesized ? '0.08' : '0.14',
-        'stroke-width': '2.5',
-        ...(anno.synthesized ? { 'stroke-dasharray': '9 7' } : {}),
-        filter: 'url(#gev-sketch)',
+    if (anno.type === 'arrow' && anno.to) {
+      parts.pathCasing = svgPart('path', {
+        class: 'gev-anno-arrow-casing gev-draw',
+        fill: 'none',
+        stroke: ANNOTATION_CASING_CSS,
+        'stroke-opacity': '0.56',
+        'stroke-width': '3.6',
       });
-      parts.label = makeCallout(
-        anno.outlineUnavailable
-          ? outlineUnavailableLabel(anno.label)
-          : anno.label,
-        c,
-      );
-    } else if (anno.type === 'arrow' && anno.to) {
       parts.path = svgPart('path', {
         class: 'gev-anno-arrow gev-draw',
         fill: 'none',
         stroke: c,
-        'stroke-width': '3',
+        'stroke-width': '2',
         'marker-end': `url(#gev-arrow-${anno.color || 'primary'})`,
-        filter: 'url(#gev-sketch)',
       });
       ensureArrowMarker(arrowMarkers, anno.color || 'primary', c);
       parts.label = makeCallout(
@@ -253,75 +354,49 @@ export function createScreenAnnotationRenderer(
           ? outlineUnavailableLabel(anno.label)
           : anno.label,
         c,
-      );
-    } else if (
-      anno.type === 'route' &&
-      Array.isArray(anno.path) &&
-      anno.path.length >= 2
-    ) {
-      // Multi-waypoint path: a drawn-on polyline with a dot at each waypoint.
-      parts.poly = svgPart('polyline', {
-        class: 'gev-anno-arrow gev-draw',
-        fill: 'none',
-        stroke: c,
-        'stroke-width': '3',
-        'marker-end': `url(#gev-arrow-${anno.color || 'primary'})`,
-        filter: 'url(#gev-sketch)',
-      });
-      ensureArrowMarker(arrowMarkers, anno.color || 'primary', c);
-      parts.dots = anno.path.map(() =>
-        svgPart('circle', {
-          class: 'gev-anno-dot',
-          fill: c,
-          stroke: '#06121c',
-          'stroke-width': '2',
-          r: '4',
-        }),
-      );
-      parts.label = makeCallout(
-        anno.outlineUnavailable
-          ? outlineUnavailableLabel(anno.label)
-          : anno.label,
-        c,
+        anno,
       );
     } else {
-      // pin / highlight / label — pulsing target rings + a marker dot + callout
+      // pin / highlight / label — crisp tactical dot, hairline ring for pin/highlight,
+      // static selection halo when selected, solid leader, and tactical callout pill.
       if (anno.type !== 'label') {
-        parts.ringOuter = svgPart('circle', {
-          class: 'gev-anno-ring gev-pulse',
-          fill: 'none',
-          stroke: c,
-          'stroke-width': '2',
-          r: '34',
-        });
         parts.ringInner = svgPart('circle', {
           class: 'gev-anno-ring',
-          fill: c,
-          'fill-opacity': '0.12',
+          fill: 'none',
           stroke: c,
-          'stroke-width': '2.5',
-          r: '18',
-          filter: 'url(#gev-sketch)',
+          'stroke-width': '1.15',
+          'stroke-opacity': '0.55',
+          r: String(RING_INNER_R),
         });
       }
+      parts.selectHalo = svgPart('circle', {
+        class: 'gev-anno-select-halo',
+        fill: 'none',
+        stroke: c,
+        'stroke-width': '1.25',
+        'stroke-opacity': '0.85',
+        r: String(SELECT_HALO_R),
+      });
+      parts.selectHalo.display = anno.selected ? '' : 'none';
       parts.dot = svgPart('circle', {
         class: 'gev-anno-dot',
         fill: c,
-        stroke: '#06121c',
-        'stroke-width': '2',
-        r: anno.type === 'label' ? '4' : '5',
+        stroke: ANNOTATION_CASING_CSS,
+        'stroke-width': '1.2',
+        r: String(anno.type === 'label' ? LABEL_DOT_R : DOT_R),
       });
       parts.leader = svgPart('line', {
         class: 'gev-anno-leader',
         stroke: c,
-        'stroke-width': '1.5',
-        'stroke-opacity': '0.7',
+        'stroke-width': anno.selected ? '1.5' : '1.25',
+        'stroke-opacity': anno.selected ? '0.92' : '0.65',
       });
       parts.label = makeCallout(
         anno.outlineUnavailable
           ? outlineUnavailableLabel(anno.label)
           : anno.label,
         c,
+        anno,
       );
     }
 
@@ -394,10 +469,9 @@ export function createScreenAnnotationRenderer(
 
     // Pending areas are initially rendered by this branch as point reticles. On
     // outline resolution the hybrid renderer changes only their screen proxy to a
-    // label, whose dot/leader/callout already exist; remove the two reticle rings and
+    // label, whose dot/leader/callout already exist; remove the hairline ring and
     // keep every remaining node (especially the group and callout) alive.
     if (anno.type === 'label' && rec.parts.dot) {
-      delete rec.parts.ringOuter;
       delete rec.parts.ringInner;
       rec.parts.dot.set.r = String(LABEL_DOT_R);
       projectAll();
@@ -408,18 +482,18 @@ export function createScreenAnnotationRenderer(
   }
 
   // The window position of a point at its surface height (0 m until that is
-  // sampled), or null when it is not in view. A point of an arrow, route or
-  // area (`connector`) is sampled even outside the view, so the part of the
-  // mark that is in view runs to the real height of the part that is not.
-  function project(lon, lat, allowOffscreen = false, connector = false) {
+  // sampled), or null when it is not in view. A point of an arrow (`connector`)
+  // is sampled even outside the view, so the visible end runs to the real
+  // height of the hidden one.
+  function project(lon, lat, connector = false) {
     if (!pose) return null;
     // Anchor at the real surface height (cached + validated), so marks sit on
-    // the ground/building instead of at sea level. The settle-once cache keeps
-    // it stable (no per-frame jitter that earlier broke nearby projections).
+    // the ground/building instead of at sea level. A kept height stays put
+    // between loads (no per-frame jitter that earlier broke nearby projections).
     const key = heightKey(lon, lat);
     const cached = heightCache.get(key);
     let sample = true;
-    if (!cached?.settled) {
+    if (!current(cached)) {
       // Unsettled: before sampling, cull only if the whole height range is hidden.
       const low = fromDegrees(lon, lat, MIN_SURFACE_HEIGHT);
       const high = fromDegrees(lon, lat, MAX_SURFACE_HEIGHT);
@@ -429,7 +503,9 @@ export function createScreenAnnotationRenderer(
       sample = connector || !rangeOutsideView(low, high);
       if (!sample && cached) cached.gen = projGen;
     }
-    const height = sample ? groundHeight(lon, lat, key, cached) : null;
+    const height = sample
+      ? groundHeight(lon, lat, key, cached)
+      : (cached?.h ?? null);
     const world = fromDegrees(lon, lat, height ?? 0);
     // Reject points behind the camera (they produce wrapped/extreme coords).
     if (behindEye(world)) return null;
@@ -442,11 +518,7 @@ export function createScreenAnnotationRenderer(
     const canvas = passCanvas;
     const w = canvas.clientWidth || canvas.width;
     const h = canvas.clientHeight || canvas.height;
-    if (
-      !allowOffscreen &&
-      (win.x < -w || win.x > 2 * w || win.y < -h || win.y > 2 * h)
-    )
-      return null;
+    if (win.x < -w || win.x > 2 * w || win.y < -h || win.y > 2 * h) return null;
     return { x: win.x, y: win.y };
   }
 
@@ -483,7 +555,7 @@ export function createScreenAnnotationRenderer(
   // Tracked-entity z-order: the tracked aircraft is a Cesium billboard in the
   // CANVAS, which sits BELOW this SVG overlay (z-90, HTML over canvas). So a screen mark
   // could hide it. After layout, any mark whose ACTUAL projected bounding box (rings,
-  // leader, polygon, route line, callout card — not just the anchor) INTERSECTS the
+  // leader, arrow, callout card — not just the anchor) INTERSECTS the
   // tracked subject's screen FOOTPRINT is faded. The complete card footprint comes
   // from the host's ACTUAL painted rectangle after final layout; the billboard extent
   // is unioned for aircraft/satellites that also own a native tracked graphic.
@@ -556,6 +628,8 @@ export function createScreenAnnotationRenderer(
 
   function projectAll() {
     if (!records.size) {
+      calloutHitCount = 0;
+      publishCalloutRects?.(viewer, calloutRectPool, 0);
       publish();
       return;
     }
@@ -567,6 +641,9 @@ export function createScreenAnnotationRenderer(
     heightBudget = HEIGHT_SAMPLE_BUDGET - heightReserved.size;
     heightRefused.clear();
     projGen += 1; // new frame: entries touched below are "hot" and survive trimming
+    const loaded = surfaceLoaded();
+    if (loaded && !surfaceWasLoaded) surfaceLoads += 1;
+    surfaceWasLoaded = loaded;
     pose = findCamera(viewer)?.pose() ?? null;
     cullingPlanes = viewPlanes(pose);
     passQuery = findQuery(viewer);
@@ -597,52 +674,19 @@ export function createScreenAnnotationRenderer(
             : 1),
       );
 
-      if (anno.type === 'area' && parts.poly) {
-        const paths = [];
-        let cx = 0;
-        let cy = 0;
-        let n = 0;
-        const polygons = anno.polygons?.length ? anno.polygons : [[anno.ring]];
-        for (const polygon of polygons) {
-          const projectedRings = polygon.map((ring) =>
-            ring.map(([lon, lat]) =>
-              project(lon, lat, polygon.length > 1, true),
-            ),
-          );
-          // Keep the historical visible-outer projection, but never fill over
-          // an unprojectable hole or hide another independently visible part.
-          const outer = projectedRings[0].filter(Boolean);
-          const holes = projectedRings.slice(1);
-          if (
-            outer.length < 3 ||
-            (holes.length && projectedRings[0].some((p) => !p)) ||
-            holes.some((ring) => ring.length < 3 || ring.some((p) => !p))
-          )
-            continue;
-          for (const projected of [outer, ...holes]) {
-            paths.push(
-              `M ${projected.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L ')} Z`,
-            );
-          }
-          if (!n) {
-            for (const p of outer) {
-              cx += p.x;
-              cy += p.y;
-              n++;
-            }
-          }
+      if (parts.label) {
+        const nextTransient = Boolean(anno.transient);
+        const nextSelected = Boolean(anno.selected);
+        if (parts.label.transient !== nextTransient) {
+          parts.label.transient = nextTransient;
+          if (parts.label.element) sizeCallout(parts.label);
         }
-        if (paths.length) {
-          parts.poly.set.d = paths.join(' ');
-          group.display = '';
-          if (parts.label)
-            positionCallout(parts.label, cx / n, cy / n - 6, true);
-        } else {
-          group.display = 'none';
-        }
-      } else if (anno.type === 'arrow' && parts.path) {
-        const a = project(anno.anchor.lon, anno.anchor.lat, false, true);
-        const b = project(anno.to.lon, anno.to.lat, false, true);
+        parts.label.selected = nextSelected;
+      }
+
+      if (anno.type === 'arrow' && parts.path) {
+        const a = project(anno.anchor.lon, anno.anchor.lat, true);
+        const b = project(anno.to.lon, anno.to.lat, true);
         if (a && b) {
           // gentle arc so the connector reads as a drawn gesture, not a ruler line
           const mx = (a.x + b.x) / 2;
@@ -653,7 +697,15 @@ export function createScreenAnnotationRenderer(
           const bow = Math.min(60, len * 0.18);
           const ctrlX = mx - (dy / len) * bow;
           const ctrlY = my + (dx / len) * bow;
-          parts.path.set.d = `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+          const pathD = `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+          parts.path.set.d = pathD;
+          parts.path.set['stroke-width'] = anno.selected ? '2.75' : '2';
+          if (parts.pathCasing) {
+            parts.pathCasing.set.d = pathD;
+            parts.pathCasing.set['stroke-width'] = anno.selected
+              ? '4.5'
+              : '3.6';
+          }
           group.display = '';
           // Anchor the label to the (stable) endpoint midpoint, lifted toward the bow.
           if (parts.label)
@@ -666,46 +718,17 @@ export function createScreenAnnotationRenderer(
         } else {
           group.display = 'none';
         }
-      } else if (anno.type === 'route' && parts.poly) {
-        const projected = anno.path.map((pt) =>
-          project(pt.lon, pt.lat, false, true),
-        );
-        const pts = [];
-        for (const p of projected) {
-          if (p) pts.push(`${p.x.toFixed(1)},${p.y.toFixed(1)}`);
-        }
-        if (pts.length >= 2) {
-          parts.poly.set.points = pts.join(' ');
-          // dots at each resolvable waypoint; hide the rest
-          parts.dots.forEach((dot, i) => {
-            const p = projected[i];
-            if (p) {
-              dot.set.cx = p.x.toFixed(1);
-              dot.set.cy = p.y.toFixed(1);
-              dot.display = '';
-            } else {
-              dot.display = 'none';
-            }
-          });
-          group.display = '';
-          // label at the middle waypoint
-          const mid =
-            projected.filter(Boolean)[
-              Math.floor(projected.filter(Boolean).length / 2)
-            ];
-          if (parts.label && mid)
-            positionCallout(parts.label, mid.x, mid.y - 12, true);
-        } else {
-          group.display = 'none';
-        }
       } else {
         const p = project(anno.anchor.lon, anno.anchor.lat);
         if (p) {
           group.display = '';
           const baseDotR = anno.type === 'label' ? LABEL_DOT_R : DOT_R;
+          if (parts.selectHalo) {
+            parts.selectHalo.display = anno.selected ? '' : 'none';
+          }
           for (const [part, radius] of [
             [parts.dot, baseDotR],
-            [parts.ringOuter, RING_OUTER_R],
+            [parts.selectHalo, SELECT_HALO_R],
             [parts.ringInner, RING_INNER_R],
           ]) {
             if (!part) continue;
@@ -714,15 +737,20 @@ export function createScreenAnnotationRenderer(
             part.set.r = (radius * mScale).toFixed(1);
           }
           if (parts.label) {
-            // Keep the callout tucked near the (now smaller) reticle by scaling its offset.
-            const lx = p.x + 18 * mScale;
-            const ly = p.y - 34 * mScale;
+            // Keep point-marker pills clear of the r=9 hairline target ring.
+            const offsetX = anno.type === 'label' ? 14 : 18;
+            const lx = p.x + offsetX * mScale;
+            const ly = p.y - 28 * mScale;
             positionCallout(parts.label, lx, ly, false);
             if (parts.leader) {
               parts.leader.set.x1 = p.x.toFixed(1);
               parts.leader.set.y1 = p.y.toFixed(1);
               parts.leader.set.x2 = lx.toFixed(1);
               parts.leader.set.y2 = (ly + parts.label.height).toFixed(1);
+              parts.leader.set['stroke-width'] = anno.selected ? '1.5' : '1.25';
+              parts.leader.set['stroke-opacity'] = anno.selected
+                ? '0.92'
+                : '0.65';
               parts.label._leader = parts.leader; // so de-collision can re-point it
             }
           }
@@ -736,6 +764,9 @@ export function createScreenAnnotationRenderer(
     for (const key of heightQueue)
       if (!heightRefused.has(key)) heightQueue.delete(key);
     for (const key of heightRefused) heightQueue.add(key);
+    // Trimmed once every anchor in view has been marked hot this pass, so
+    // no anchor loses the height it was drawn at to one sampled before it.
+    trimHeightCache();
 
     // Keep clustered callouts readable.
     const placed = [];
@@ -752,6 +783,36 @@ export function createScreenAnnotationRenderer(
     }
     if (placed.length > 1) decollideCallouts(placed);
     placeCalloutsAboveVoicePreview(placed, w, h);
+
+    // Publish pooled screen callout bounds for zero-alloc detection dodging and
+    // click-to-select hit testing.
+    calloutHitCount = 0;
+    for (let i = 0; i < placed.length; i++) {
+      const cal = placed[i];
+      if (!Number.isFinite(cal._x) || !Number.isFinite(cal._y)) continue;
+      let colRect = calloutRectPool[calloutHitCount];
+      if (!colRect) {
+        colRect = { x: 0, y: 0, w: 0, h: 0 };
+        calloutRectPool[calloutHitCount] = colRect;
+      }
+      colRect.x = cal._x - CALLOUT_COLLISION_PAD_PX;
+      colRect.y = cal._y - CALLOUT_COLLISION_PAD_PX;
+      colRect.w = cal.width + CALLOUT_COLLISION_PAD_PX * 2;
+      colRect.h = cal.height + CALLOUT_COLLISION_PAD_PX * 2;
+
+      let hitRect = calloutHitPool[calloutHitCount];
+      if (!hitRect) {
+        hitRect = { id: '', x: 0, y: 0, w: 0, h: 0 };
+        calloutHitPool[calloutHitCount] = hitRect;
+      }
+      hitRect.id = cal.annoId || '';
+      hitRect.x = cal._x - CALLOUT_HIT_PAD_PX;
+      hitRect.y = cal._y - CALLOUT_HIT_PAD_PX;
+      hitRect.w = cal.width + CALLOUT_HIT_PAD_PX * 2;
+      hitRect.h = cal.height + CALLOUT_HIT_PAD_PX * 2;
+      calloutHitCount++;
+    }
+    publishCalloutRects?.(viewer, calloutRectPool, calloutHitCount);
 
     publish();
     // Tracked-entity z-order — measured once the view shows this frame's
@@ -850,6 +911,7 @@ export function createScreenAnnotationRenderer(
     return {
       owner,
       viewBox,
+      themeVars,
       markers: [...arrowMarkers].map(([key, fill]) => ({ key, fill })),
       // In the order the marks were added, fading ones where they were.
       marks: [
@@ -937,6 +999,19 @@ export function createScreenAnnotationRenderer(
     } catch {
       /* torn down */
     }
+    try {
+      removeOverlayClick?.();
+    } catch {
+      /* torn down */
+    }
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.removeEventListener === 'function'
+    ) {
+      window.removeEventListener('gev:style-change', onStyleChange);
+    }
+    calloutHitCount = 0;
+    publishCalloutRects?.(viewer, calloutRectPool, 0);
     for (const timer of timers) clearTimeout(timer);
     timers.clear();
     if (shown()) {
@@ -983,11 +1058,10 @@ function partViews(parts) {
       attrs: { ...part.attrs, ...part.set },
       display: part.display,
     });
-  if (parts.poly) element('poly', parts.poly);
+  if (parts.pathCasing) element('path-casing', parts.pathCasing);
   if (parts.path) element('path', parts.path);
-  parts.dots?.forEach((dot, index) => element(`dot-${index}`, dot));
-  if (parts.ringOuter) element('ring-outer', parts.ringOuter);
   if (parts.ringInner) element('ring-inner', parts.ringInner);
+  if (parts.selectHalo) element('select-halo', parts.selectHalo);
   if (parts.dot) element('dot', parts.dot);
   if (parts.leader) element('leader', parts.leader);
   const label = parts.label;
@@ -997,27 +1071,34 @@ function partViews(parts) {
       tag: 'callout',
       text: label.text,
       fill: label.fill,
+      transient: Boolean(label.transient),
+      selected: Boolean(label.selected),
+      textX: label.transient ? '15' : '9',
+      midY: String((label.height || 22) / 2),
       transform: label.transform,
       // The card is sized to its text once the text has been measured.
       card: label.sized
         ? { width: String(label.width), height: String(label.height) }
         : {},
       accent: label.sized
-        ? { height: String(label.height - 8), x: '0', y: '4' }
+        ? { height: String(Math.max(8, label.height - 4)), x: '0', y: '2' }
         : {},
     });
   return views;
 }
 
-function makeCallout(text, c) {
+function makeCallout(text, c, anno = null) {
   if (!text) return null;
   return {
+    annoId: anno?.id ?? null,
     text,
     fill: c,
+    transient: Boolean(anno?.transient),
+    selected: Boolean(anno?.selected),
     element: null,
     transform: null,
     width: 0,
-    height: 26,
+    height: 22,
     sized: false,
   };
 }
@@ -1026,8 +1107,9 @@ function makeCallout(text, c) {
 function sizeCallout(callout) {
   try {
     const bbox = callout.element.getBBox();
-    const w = Math.max(24, bbox.width + 18);
-    const h = Math.max(22, bbox.height + 10);
+    const padX = callout.transient ? 23 : 17;
+    const w = Math.max(28, Math.ceil(bbox.width + padX));
+    const h = Math.max(22, Math.ceil(bbox.height + 8));
     callout.width = w;
     callout.height = h;
     callout.sized = true;

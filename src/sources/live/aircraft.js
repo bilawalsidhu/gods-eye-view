@@ -6,29 +6,46 @@ import {
   epoch,
   finite,
 } from './contract.js';
-import { readAdsbVerticalRateFpm } from '../adsbFields.js';
+import {
+  isReadsbGroundTransmitter,
+  openSkyAircraftId,
+  positionedOpenSkyAircraftId,
+  readAdsbVerticalRateFpm,
+} from '../adsbFields.js';
 
-const openSkyId = (row) =>
-  Array.isArray(row) ? cleanText(row[0]).toLowerCase() : '';
-
-/** The aircraft (lowercase ICAO) a state-vector snapshot's `estimatedByIcao` names. */
-const estimatedCache = new WeakMap();
-function estimatedIds(payload) {
-  const list = payload?.estimatedByIcao;
+/** The aircraft (lowercase ICAO) a state-vector snapshot's id list names. */
+const idListCache = new WeakMap();
+function listedIds(list) {
   if (!Array.isArray(list)) return EMPTY_IDS;
-  let ids = estimatedCache.get(list);
+  let ids = idListCache.get(list);
   if (!ids) {
     ids = new Set(list.map((id) => cleanText(id).toLowerCase()));
-    estimatedCache.set(list, ids);
+    idListCache.set(list, ids);
   }
   return ids;
 }
 const EMPTY_IDS = new Set();
 
+/**
+ * A fix a feed that judges positions itself holds back, `{lat, lon, atMs,
+ * sinceMs}` (reported at `atMs`, unix ms, held since `sinceMs`), or null when
+ * the hint is not one: neither time may be after the snapshot's (`snapshotMs`),
+ * and a snapshot of unknown time takes no hint.
+ */
+function feedHeldFix(hint, snapshotMs) {
+  const lat = finite(hint?.lat),
+    lon = finite(hint?.lon),
+    atMs = finite(hint?.atMs);
+  if (!coordinates(lat, lon) || atMs == null || snapshotMs == null) return null;
+  const sinceMs = finite(hint.sinceMs) ?? atMs;
+  if (atMs > snapshotMs || sinceMs > snapshotMs) return null;
+  return { lat, lon, atMs, sinceMs };
+}
+
 /** Normalize the OpenSky state-vector route, including its regional fallback. */
 export function normalizeOpenSkyAircraft(row) {
-  const id = openSkyId(row);
-  if (!id || !coordinates(row[6], row[5])) return null;
+  const id = positionedOpenSkyAircraftId(row);
+  if (!id) return null;
   return {
     id,
     reference: id,
@@ -94,6 +111,8 @@ export function normalizeReadsbAircraft(row, snapshotTimeMs) {
     operator: cleanText(row.ownOp),
     squawk: normalizeSquawk(row.squawk),
     emergency: cleanText(row.emergency).toLowerCase() || null,
+    // A ground transmitter (`isReadsbGroundTransmitter`) says so.
+    ...(isReadsbGroundTransmitter(row) && { transmitter: true }),
   };
 }
 
@@ -103,7 +122,7 @@ export function normalizeReadsbAircraft(row, snapshotTimeMs) {
  */
 function openSkyUnpositionedId(row) {
   return Array.isArray(row) && row[5] === null && row[6] === null
-    ? openSkyId(row)
+    ? openSkyAircraftId(row)
     : '';
 }
 
@@ -130,8 +149,26 @@ export function openSkySnapshot(
         record.typeCode = cleanText(types[record.id]).toUpperCase() || null;
       // Nor a position source; a feed that estimates some positions (carried
       // on the last course out of receiver range) names those aircraft.
-      if (record && estimatedIds(payload).has(record.id))
+      if (record && listedIds(payload?.estimatedByIcao).has(record.id))
         record.estimated = true;
+      // Nor what emits it; a feed names the ground transmitters it hears.
+      if (record && listedIds(payload?.transmitterByIcao).has(record.id))
+        record.transmitter = true;
+      // A feed that judges positions itself names the fix it holds back (the
+      // vector is its accepted position) and the jumps it confirmed.
+      const holds = payload?.heldByIcao;
+      const held =
+        record && holds && typeof holds === 'object'
+          ? feedHeldFix(
+              Object.hasOwn(holds, record.id)
+                ? holds[record.id]
+                : holds[record.id.toUpperCase()],
+              epoch(payload?.time, 1000),
+            )
+          : null;
+      if (held) record.feedHeld = held;
+      else if (record && listedIds(payload?.jumpedByIcao).has(record.id))
+        record.feedJumped = true;
       return record;
     },
     'OpenSky',
@@ -179,6 +216,11 @@ export function readsbSnapshot(
       const record = normalizeReadsbAircraft(row, observedAtMs);
       // A row whose position the feed estimated rather than received.
       if (record && row.estimated === true) record.estimated = true;
+      // A feed that judges positions itself: the fix it holds back (the row
+      // is its accepted position), or a jump it confirmed.
+      const held = record ? feedHeldFix(row.held, observedAtMs) : null;
+      if (held) record.feedHeld = held;
+      else if (record && row.jumped === true) record.feedJumped = true;
       return record;
     },
     'adsb.lol',
@@ -227,6 +269,9 @@ export function normalizeAircraftTrack(
         onGround: readsb
           ? cleanText(row[3]).toLowerCase() === 'ground'
           : row[5] === true,
+        // The reported track over the ground: the trail's curve between two
+        // points leaves one and reaches the next along it.
+        courseDeg: finite(row[readsb ? 5 : 4]),
       },
     ];
   });

@@ -1,3 +1,5 @@
+import { analystRecordLimit } from './analystRecordLimit.js';
+import { isFollowing } from './followed.js';
 import { isPointerFree } from './inputOwnership.js';
 import {
   clearOverlaySource,
@@ -5,6 +7,7 @@ import {
   setOverlayEntries,
   setOverlaySourceVisible,
 } from '../overlays/worldOverlay.js';
+import { drawCover } from '../overlays/worldOverlayDraw.js';
 import { WORLD_OVERLAY_STYLE } from '../overlays/worldOverlayTokens.js';
 import {
   governorRequestRender,
@@ -37,7 +40,14 @@ import {
 } from '../render/rendererOf.js';
 import { hexColor } from '../render/color.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
-import { clone, lerp, lerpInto, toRadians, vec } from '../geo/vector.js';
+import {
+  clone,
+  lerp,
+  lerpInto,
+  smoothstep,
+  toRadians,
+  vec,
+} from '../geo/vector.js';
 
 export const BHOTE_KOSHI_LAYER_ID = 'bhote-koshi-2026';
 export const BHOTE_KOSHI_OVERLAY_SOURCE_ID = 'bhote-koshi-witnesses';
@@ -347,12 +357,6 @@ export function evidenceSequenceWindow(beatId, timeline) {
   };
 }
 
-function smoothstep(from, to, value) {
-  if (to <= from) return value >= to ? 1 : 0;
-  const amount = clampUnit((value - from) / (to - from));
-  return amount * amount * (3 - 2 * amount);
-}
-
 /**
  * Resolve a card's reveal and recession from the one normalized story clock.
  * The stable hold matches the camera hold; no wall-clock TTL can drift from it.
@@ -479,21 +483,6 @@ function imageryEndpointText(entry) {
   return [name, date].filter(Boolean).join(' · ');
 }
 
-/** Compact, source-bounded disclosure for multi-source geolocation beats. */
-export function evidenceCorroborationLabel(observation) {
-  const count = Math.max(
-    0,
-    Math.floor(Number(observation?.corroboration?.sourceCount) || 0),
-  );
-  return count > 1
-    ? tn(
-        count,
-        '{count} GEOLOCATED SOURCE-MAP PLACEMENT',
-        '{count} GEOLOCATED SOURCE-MAP PLACEMENTS',
-      )
-    : '';
-}
-
 /** Interpolate headings across north using the shortest angular path. */
 export function interpolateHeadingDegrees(start, end, amount) {
   const from = Number(start) || 0;
@@ -571,42 +560,6 @@ export function sampleCinematicPose(progress, keyframes, result = {}) {
   return result;
 }
 
-/** Wrap a compact card summary without clipping a word at the canvas edge. */
-export function evidenceSummaryLines(value, maxChars = 52, maxLines = 2) {
-  const words = String(value || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const limit = Math.max(8, Math.floor(Number(maxChars) || 52));
-  const lineLimit = Math.max(1, Math.floor(Number(maxLines) || 2));
-  const lines = [];
-  let current = '';
-  let consumed = 0;
-
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length <= limit) {
-      current = candidate;
-      consumed = index + 1;
-      continue;
-    }
-    if (current) {
-      lines.push(current);
-      if (lines.length >= lineLimit) break;
-    }
-    current = word;
-    consumed = index + 1;
-  }
-  if (current && lines.length < lineLimit) lines.push(current);
-  if (consumed < words.length && lines.length > 0) {
-    let tail = lines.at(-1);
-    while (tail.length > limit - 1) tail = tail.slice(0, -1);
-    lines[lines.length - 1] = `${tail}…`;
-  }
-  return lines;
-}
-
 function closeFrame(frame) {
   try {
     frame?.close?.();
@@ -678,30 +631,6 @@ function evidenceFrameCanvas(observation) {
   canvas.height = layout.canvasHeight;
   canvas._bhoteEvidenceLayout = layout;
   return canvas;
-}
-
-function drawCover(ctx, image, x, y, width, height) {
-  const sourceWidth =
-    Number(image?.videoWidth || image?.width || image?.naturalWidth) || width;
-  const sourceHeight =
-    Number(image?.videoHeight || image?.height || image?.naturalHeight) ||
-    height;
-  const scale = Math.max(width / sourceWidth, height / sourceHeight);
-  const cropWidth = width / scale;
-  const cropHeight = height / scale;
-  const sourceX = Math.max(0, (sourceWidth - cropWidth) / 2);
-  const sourceY = Math.max(0, (sourceHeight - cropHeight) / 2);
-  ctx.drawImage(
-    image,
-    sourceX,
-    sourceY,
-    cropWidth,
-    cropHeight,
-    x,
-    y,
-    width,
-    height,
-  );
 }
 
 function drawContain(ctx, image, x, y, width, height) {
@@ -1016,6 +945,55 @@ function createPanelRecords(event) {
   });
 }
 
+/**
+ * Plain analyst records for an event pack's evidence spine: one per
+ * observation with a finite position, in pack order.
+ * @param {Array<object>} spine
+ * @param {number} [maxCount]
+ * @returns {Array<object>}
+ */
+export function bhoteKoshiEvidenceRecords(spine, maxCount = Infinity) {
+  const limit = analystRecordLimit(maxCount);
+  const clean = (value) =>
+    typeof value === 'string' && value.trim() ? value.trim() : null;
+  const result = [];
+  for (const observation of Array.isArray(spine) ? spine : []) {
+    if (result.length >= limit) break;
+    const lat = typeof observation?.lat === 'number' ? observation.lat : NaN;
+    const lon = typeof observation?.lon === 'number' ? observation.lon : NaN;
+    if (
+      !clean(observation?.id) ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon)
+    )
+      continue;
+    const captured = Date.parse(observation.timing?.capturedAt ?? '');
+    const geolocationName = clean(observation.provenance?.via);
+    const geolocationUrl = clean(observation.provenance?.viaUrl);
+    result.push({
+      id: observation.id,
+      name: clean(observation.shortTitle) || clean(observation.title),
+      summary: clean(observation.summary),
+      phase: clean(observation.phase),
+      lat,
+      lon,
+      capturedAtMs: Number.isFinite(captured) ? captured : null,
+      locationConfidence: clean(observation.confidence?.location),
+      timeConfidence: clean(observation.confidence?.time),
+      platform: clean(observation.media?.platform),
+      source:
+        clean(observation.media?.publisher) ||
+        clean(observation.media?.platform),
+      website: clean(observation.media?.sourceUrl),
+      geolocation:
+        geolocationName && geolocationUrl
+          ? { label: geolocationName, href: geolocationUrl }
+          : null,
+    });
+  }
+  return result;
+}
+
 export function createBhoteKoshiEventLayer({
   overlayHost = DEFAULT_OVERLAY_HOST,
   renderHost = DEFAULT_RENDER_HOST,
@@ -1084,6 +1062,7 @@ export function createBhoteKoshiEventLayer({
   let _sceneMediaPlaybackCompletedBeatId = null;
   let _sceneMediaPlaybackTimer = null;
   let _sceneMediaOwner = null;
+  let _lastPanelRunToken = null;
   let _removeSceneMediaAbort = null;
   let _witnessEmbedActive = false;
   let _sceneRevealAnimationFrame = null;
@@ -1371,6 +1350,17 @@ export function createBhoteKoshiEventLayer({
     _removeSceneMediaAbort?.();
     _removeSceneMediaAbort = null;
     _sceneMediaOwner = owner;
+    const token = owner?.token;
+    // The Director uses one token across the run, including later shots.
+    if (
+      token &&
+      token !== _lastPanelRunToken &&
+      !token.cancelled &&
+      !token.signal?.aborted
+    ) {
+      _lastPanelRunToken = token;
+      panelStore.showView(_panelOwner);
+    }
     stopSceneMediaPlayback();
     releaseEvidenceVideo({ restorePoster: false });
     _embeddedMedia?.hide?.({ immediate: true });
@@ -3634,8 +3624,9 @@ export function createBhoteKoshiEventLayer({
   async function enable(viewer, { origin = 'local-restore', signal } = {}) {
     _viewer = viewer;
     _enabled = true;
-    // Public lifecycle passes signal, not intent origin, to enable. Its atomic
-    // restore has already applied the scene parameters; those own presentation.
+    // Public lifecycle never passes `origin` to enable (it passes `signal`,
+    // `visibilityOrigin` or `compensation`). Its atomic restore has already applied the scene parameters;
+    // those own presentation.
     // A missing origin is passive, never authority to focus or start playback.
     const sceneDirected = _presentation === BHOTE_KOSHI_SCENE_PRESENTATION;
     try {
@@ -3666,6 +3657,16 @@ export function createBhoteKoshiEventLayer({
           _dataManager?.setEnabled(BHOTE_KOSHI_LAYER_ID, false, {
             origin: 'user',
           }),
+        leaveView: () => {
+          if (!panelStore.leaveView(owner)) return false;
+          invalidateIntroAutostart();
+          stopPlayback();
+          const camera = findCamera(_viewer);
+          stopCinematic({
+            releaseCamera: !isFollowing(_viewer) && camera?.flying !== true,
+          });
+          return true;
+        },
         play: handlePlay,
         playScene: playWholeScene,
         toggleCinematic,
@@ -4037,6 +4038,17 @@ export function createBhoteKoshiEventLayer({
     getSceneShotMediaHold,
     sceneShotRestartsMedia,
     setSceneMediaPlayback,
+    /**
+     * The event pack's geolocated evidence (its evidence spine), as plain
+     * records for the analyst and the Context panel. Each stands where the
+     * pack geolocated it; empty while the layer is off or the pack unloaded.
+     * @param {number} [maxCount]
+     * @returns {Array<object>}
+     */
+    getAnalystRecords(maxCount = Infinity) {
+      if (!_enabled || !Array.isArray(_event?.evidenceSpine)) return [];
+      return bhoteKoshiEvidenceRecords(_event.evidenceSpine, maxCount);
+    },
     getStats() {
       return {
         count: _enabled ? 1 : 0,
@@ -4068,6 +4080,3 @@ export function createBhoteKoshiEventLayer({
     },
   };
 }
-
-const bhoteKoshiEventLayer = createBhoteKoshiEventLayer();
-export default bhoteKoshiEventLayer;

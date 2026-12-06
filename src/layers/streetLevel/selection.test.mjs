@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as Cesium from 'cesium';
+import { createMapillaryProvider } from './providers/mapillary/index.js';
+import { fakeMapillarySource } from '../../testSupport/streetLevelFakes.mjs';
+import { approxDistanceM } from '../../data/approxDistance.js';
+import { NEAREST_RADIUS_M } from './policy.js';
 import { createSelection } from './selection.js';
-import { createPickRouter } from './pickRouter.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import * as pickRegistry from '../../data/pickRegistry.js';
+import { STREET_LEVEL_LAYER_ID } from './policy.js';
 
 /** The selection installed on a stand-in viewer, with what its clicks reach. */
 function harness({
@@ -74,9 +78,6 @@ function harness({
     ]),
   };
   const parts = {
-    router: createPickRouter(() => state.providers.values(), {
-      positionId: 'sl:pos',
-    }),
     hasSelectedSequence: () => sequences.selected,
     openAtGround: (click) => groundClicks.push(click),
     clearSequences() {
@@ -93,6 +94,7 @@ function harness({
     opened,
     groundClicks,
     scene,
+    ownsPick: (id) => pickRegistry.findPickOwner(id) === STREET_LEVEL_LAYER_ID,
     click: (x = 10) => input.click({ x, y: 10 }),
     /** A keydown reaching the document from `target`; the event as handled. */
     key(key, target, { defaultPrevented = false } = {}) {
@@ -134,6 +136,18 @@ test('a click on a line selects its sequence, on a cone opens its image, elsewhe
       h.groundClicks.map(({ surface }) => surface),
       [true, false],
     );
+  } finally {
+    h.restore();
+  }
+});
+
+test('the pick owner claims our prefixes and the position marker, nothing else', () => {
+  const h = harness();
+  try {
+    assert.equal(h.ownsPick('mly:img:2'), true);
+    assert.equal(h.ownsPick('sl:pos'), true);
+    for (const id of ['cctv:1', '', null, undefined, 42, {}])
+      assert.equal(h.ownsPick(id), false, String(id));
   } finally {
     h.restore();
   }
@@ -291,6 +305,70 @@ test('a click on a provider line hands it the ground under the click, measured o
     );
   } finally {
     h.restore();
+  }
+});
+
+test('a Mapillary line hit within the pick window searches the hit part', async (t) => {
+  // A 20 km-wide view on an 800 px canvas: three pixels put the pointer
+  // 75 m from the line, inside the 9 px window but outside the photo lookup.
+  const photo = { lon: 2, lat: 1 };
+  const pointAt = (x) => ({
+    lon: photo.lon + ((x - 40) * 25) / 111300,
+    lat: photo.lat,
+  });
+  const part = [
+    [2, 0.999],
+    [2, 1.001],
+  ];
+  const hit = {
+    set: 'street-level:mapillary-coverage:1',
+    id: 'mly:seq:A#1',
+    meta: { pick: 'mly:seq:A', sequenceId: 'A', coordinates: part },
+  };
+  const queries = [];
+  const source = fakeMapillarySource({
+    nearestImages: async (point) => {
+      queries.push(point);
+      return approxDistanceM(photo, point) <= NEAREST_RADIUS_M
+        ? [
+            {
+              id: 'own',
+              sequence: 'A',
+              computed_geometry: { coordinates: [2, 1] },
+            },
+          ]
+        : [];
+    },
+  });
+  let result;
+  const instance = createMapillaryProvider({ source }).create({
+    services: {},
+    notify() {},
+    getFilter: () => ({ pano: 'all', sinceMs: null }),
+    actions: {
+      openNearest(point, sequenceId) {
+        result = instance.nearestImage(point, { sequenceId });
+      },
+    },
+  });
+  const h = harness({
+    providers: [
+      ['mapillary', { def: { id: 'mapillary', pickPrefix: 'mly:' }, instance }],
+    ],
+    sceneExtras: {
+      pick: ({ x }, width = 1) =>
+        Math.abs(x - 40) <= width / 2 ? { id: hit } : null,
+      pickPositionSupported: true,
+      pickPosition: ({ x }) =>
+        Cesium.Cartesian3.fromDegrees(pointAt(x).lon, photo.lat),
+    },
+  });
+  t.after(h.restore);
+  assert.ok(approxDistanceM(pointAt(43), photo) > NEAREST_RADIUS_M);
+  for (const x of [40, 43]) {
+    h.click(x);
+    assert.equal(await result, 'own');
+    assert.ok(approxDistanceM(queries.at(-1), photo) < 1);
   }
 });
 

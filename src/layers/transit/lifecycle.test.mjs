@@ -3,23 +3,23 @@ import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import inspector from 'node:inspector/promises';
 import { createTransitLayer } from './index.js';
+import { createTrack, insertFix } from '../../data/contactPlayback.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import {
+  TRANSIT_POLL_MS,
+  TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
+} from './policy.js';
+import { FLOOR_WARM_PER_POLL, TERRAIN_NEED } from './policy.js';
+import { fleetModelFakes } from '../../testSupport/fleetModelFakes.mjs';
+import { layerPlacement } from '../../data/placementProvider.js';
+import { PLACED_WAKE_MS } from '../../data/transitMovement.js';
+import {
+  FUTURE_STAMP_TOLERANCE_MS,
   FEED_EVICT_AFTER_MS,
   FEED_STALE_AFTER_MS,
   MISSED_POLLS_TO_DROP,
-  TRANSIT_POLL_MS,
-  TRANSIT_SELECTED_OVERLAY_SOURCE_ID,
   VEHICLE_MAX_FIX_AGE_MS,
-} from './policy.js';
-import { FLOOR_WARM_PER_POLL } from './policy.js';
-import { fleetModelFakes } from '../../testSupport/fleetModelFakes.mjs';
-import { layerPlacement } from '../../data/placementProvider.js';
-import { PLACED_WAKE_MS } from './movement.js';
-import {
-  FUTURE_STAMP_TOLERANCE_MS,
-  ORDER_REJECTS_BEFORE_RESET,
-} from './ingestion.js';
+} from '../../data/transitPolicy.js';
 
 /**
  * Fixes in these tests are AGE_MS old when they arrive, which makes the lag
@@ -45,14 +45,36 @@ import {
 } from '../../renderGovernor.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { setClickCardHitTest } from '../../data/pickRegistry.js';
-import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
 import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
-import { bindRenderer, rendererOf } from '../../render/rendererOf.js';
+import {
+  bindRenderer,
+  findGlobe,
+  rendererOf,
+} from '../../render/rendererOf.js';
 import { fakeSceneQuery } from '../../testSupport/fakeCesiumScene.mjs';
 import { framePortFor } from '../../testSupport/fakeFramePort.mjs';
 import { registerStyleStages } from '../../styles/styleStages.js';
+import {
+  getTransitFeed,
+  publicTransitCatalog,
+  transitFeedsInRange,
+} from '../../data/transitFeeds.js';
+import { TIMETABLE_RING } from '../../data/transitIcons.js';
+import { TIMETABLE_POSITION_ALPHA } from '../../data/transitPolicy.js';
+import {
+  CATALOG_RETRY_FIRST_MS,
+  CATALOG_RETRY_MAX_MS,
+  catalogRetryDelayMs,
+} from './viewport.js';
 
 const BOSTON = { lat: 42.3601, lon: -71.0589 };
+
+/** A track holding one fix, the vehicle's newest. */
+function newestTrack(fix) {
+  const track = createTrack();
+  insertFix(track, { t: 1, lat: fix.lat, lon: fix.lon });
+  return track;
+}
 
 /** One decoded snapshot in the shape `/api/transit/vehicles/<id>` returns. */
 function snapshot(
@@ -93,6 +115,21 @@ function vehicle(id, lat, lon, atSeconds, extra = {}) {
     occupancy: null,
     ...extra,
   };
+}
+
+/**
+ * Answer every MBTA poll with a 200 snapshot of `vehicles()`. Both are read
+ * per request, so a test that advances the clock moves the fixes and the
+ * fetch time with it; `fetchedAt` pins the fetch time, `headers` go on the reply.
+ */
+function serveMbta(app, vehicles, { fetchedAt, headers } = {}) {
+  app.serve('mbta', () => ({
+    status: 200,
+    ...(headers && { headers }),
+    body: snapshot('mbta', 'MBTA', vehicles(), {
+      fetchedAt: fetchedAt ?? Date.now(),
+    }),
+  }));
 }
 
 /**
@@ -390,6 +427,8 @@ function harness(
   // port, which reads the fake globe the same way. The selected trail is
   // drawn through the draw port.
   const draw = fakeDrawPort();
+  /** What the camera port follows (`follow`), as the renderer's holds it. */
+  let followed = null;
   const unbindCamera = bindRenderer(viewer, {
     draw,
     query: {
@@ -473,6 +512,13 @@ function harness(
           remove();
         };
       },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target ?? null;
+      },
+      cancelFlight() {},
       pose() {
         const carto = viewer.camera.positionCartographic;
         return {
@@ -545,13 +591,13 @@ function harness(
     silence(feedId) {
       responders.delete(feedId);
     },
-    state: () => layer._transitStateForTest(),
+    state: () => layer.testing._transitStateForTest(),
     /**
      * The items of the markers' draw set, `still` or `moving`, as the draw
      * port holds them (none once the set is gone).
      */
     markers(name = 'still') {
-      const state = layer._transitStateForTest();
+      const state = layer.testing._transitStateForTest();
       const set = name === 'moving' ? state._movingIcons : state._stillIcons;
       return set ? (draw.set(set.id)?.items ?? new Map()) : new Map();
     },
@@ -560,14 +606,18 @@ function harness(
      * id for its item in the set that draws it now.
      */
     pickOf(entry) {
-      const state = layer._transitStateForTest();
+      const state = layer.testing._transitStateForTest();
       const set = entry.animated ? state._movingIcons : state._stillIcons;
       return {
         primitive: {},
         id: { set: set.id, id: entry.key, meta: { layer: 'transit' } },
       };
     },
-    vehicles: () => [...layer._transitStateForTest()._vehicles.values()],
+    vehicles: () => [
+      ...layer.testing._transitStateForTest()._vehicles.values(),
+    ],
+    /** What the camera follows now, or null. */
+    followed: () => followed,
     frame() {
       preRender.raiseEvent();
     },
@@ -604,7 +654,7 @@ function harness(
      */
     settle(rounds = 4) {
       for (let i = 0; i < rounds; i += 1) {
-        const parts = layer._transitPartsForTest();
+        const parts = layer.testing._transitPartsForTest();
         parts.height.rereadFloors();
         // The shown/hidden sweep is throttled in the app; running it here
         // keeps the clock out of it, so a test about glide timing is not also
@@ -637,17 +687,7 @@ function harness(
 test('a vehicle is played back a fixed lag behind its fixes, at 1x', async (t) => {
   const app = harness(t);
   const start = Date.now();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, reported())],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   const [entry] = app.vehicles();
@@ -666,17 +706,7 @@ test('a vehicle is played back a fixed lag behind its fixes, at 1x', async (t) =
   // A later poll gives it a new fix. Nothing is drawn yet: the display clock
   // has not reached the first fix.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.362, -71.06, reported())],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.362, -71.06, reported())]);
   await app.layer.update();
   assert.ok(
     entry.wakeTimer != null,
@@ -704,26 +734,13 @@ test('a vehicle the feed stops reporting is removed, and its primitive with it',
     vehicle('bus-1', 42.36, -71.06, now / 1000),
     vehicle('bus-2', 42.37, -71.07, now / 1000),
   ];
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', both, { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => both);
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.equal(app.vehicles().length, 2);
   assert.equal(app.markers('still').size, 2);
 
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.361, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.361, -71.06, Date.now() / 1000)]);
   // One missed poll is tolerated (feeds drop a vehicle for a beat), two is not.
   app.advance(TRANSIT_POLL_MS);
   await app.layer.update();
@@ -743,17 +760,7 @@ test('a vehicle the feed stops reporting is removed, and its primitive with it',
 
 test('one feed stale beside one fresh reads DEGRADED, not nominal', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
 
@@ -785,17 +792,7 @@ test('one feed stale beside one fresh reads DEGRADED, not nominal', async (t) =>
 
 test('a feed that goes silent has its vehicles evicted instead of frozen on the globe', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.equal(app.vehicles().length, 1);
@@ -814,27 +811,14 @@ test('a feed that goes silent has its vehicles evicted instead of frozen on the 
 test('inside a fresh snapshot, only the vehicle fixes that are too old are dropped', async (t) => {
   const app = harness(t);
   const now = Date.now();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('fresh', 42.36, -71.06, Date.now() / 1000),
-        // A live feed really does carry these: a vehicle parked since this
-        // morning, still listed, still reporting its last known position.
-        vehicle(
-          'ancient',
-          42.37,
-          -71.07,
-          (Date.now() - 4 * 60 * 60 * 1000) / 1000,
-        ),
-        // A clock ahead of ours is treated as current, never as negative age.
-        vehicle('future', 42.38, -71.08, (Date.now() + 60_000) / 1000),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('fresh', 42.36, -71.06, Date.now() / 1000),
+    // A live feed really does carry these: a vehicle parked since this
+    // morning, still listed, still reporting its last known position.
+    vehicle('ancient', 42.37, -71.07, (Date.now() - 4 * 60 * 60 * 1000) / 1000),
+    // A clock ahead of ours is treated as current, never as negative age.
+    vehicle('future', 42.38, -71.08, (Date.now() + 60_000) / 1000),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.deepEqual(
@@ -860,10 +844,7 @@ test('a snapshot the proxy replayed from its own cache for six minutes is refuse
     vehicle('bus-1', 42.36, -71.06, fetchedAt / 1000),
     vehicle('bus-2', 42.37, -71.07, fetchedAt / 1000),
   ];
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', vehicles, { fetchedAt }),
-  }));
+  serveMbta(app, () => vehicles, { fetchedAt });
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.equal(app.vehicles().length, 2);
@@ -871,11 +852,10 @@ test('a snapshot the proxy replayed from its own cache for six minutes is refuse
   // The operator stops answering. The proxy keeps handing back the SAME
   // snapshot every 15 s with STALE-ERROR; receiving bytes on a fresh cadence is
   // not the same as the buses being where they say.
-  app.serve('mbta', () => ({
-    status: 200,
+  serveMbta(app, () => vehicles, {
+    fetchedAt,
     headers: { 'x-gev-cache': 'STALE-ERROR' },
-    body: snapshot('mbta', 'MBTA', vehicles, { fetchedAt }),
-  }));
+  });
   for (let tick = 0; tick < 24; tick += 1) {
     app.advance(TRANSIT_POLL_MS);
     await app.layer.update();
@@ -926,17 +906,7 @@ test('disable aborts in-flight work and a response that lands late is ignored', 
     await pending;
     return originalFetch(url);
   };
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   const inFlight = app.layer.update();
 
@@ -963,15 +933,7 @@ test('disable aborts in-flight work and a response that lands late is ignored', 
  * once and settles; returns its entry.
  */
 async function oneBus(app, place = { lat: 42.36 }) {
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', place.lat, -71.06, reported())],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', place.lat, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -1029,15 +991,7 @@ test('a vehicle waits for its floor rather than standing on the ellipsoid', asyn
   // afterwards is exactly the floating the owner reported.
   let terrainReady = false;
   const app = harness(t, { floorAt: () => (terrainReady ? 47 : undefined) });
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   const entry = app.vehicles()[0];
@@ -1058,15 +1012,7 @@ test('a vehicle waits for its floor rather than standing on the ellipsoid', asyn
   // born in.
   app.advance(TRANSIT_POLL_MS);
   const cellBefore = entry.heightCell;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.362, -71.06, Date.now() / 1000)],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.362, -71.06, Date.now() / 1000)]);
   await app.layer.update();
   assert.notEqual(app.vehicles()[0].heightCell, cellBefore);
 });
@@ -1074,17 +1020,7 @@ test('a vehicle waits for its floor rather than standing on the ellipsoid', asyn
 test('the render hold follows real motion, and is released when everything settles', async (t) => {
   const app = harness(t);
   const start = Date.now();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, reported())],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   // The first poll draws each vehicle at its fix; there is nothing to play,
@@ -1100,17 +1036,7 @@ test('the render hold follows real motion, and is released when everything settl
 
   // A second fix IS motion to come: the vehicle is armed and the loop held.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.362, -71.06, reported())],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.362, -71.06, reported())]);
   await app.layer.update();
   const firstFixAt = start - AGE_MS;
   app.run(firstFixAt + LAG_MS + TRANSIT_POLL_MS / 2 - Date.now());
@@ -1169,21 +1095,11 @@ test('a move before the camera listener first measures is still looked at', asyn
 
 test('destroy releases every shared registration this layer took', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.ok(app.pickOwners.has('transit'));
-  const ids = app.layer._transitSetIdsForTest();
+  const ids = app.layer.testing._transitSetIdsForTest();
   assert.deepEqual(
     ids.map((id) => app.draw.set(id)?.spec.id),
     ids,
@@ -1204,7 +1120,7 @@ test('destroy releases every shared registration this layer took', async (t) => 
   );
   assert.equal(app.holds().includes('transit'), false);
   assert.equal(app.state()._viewer, null);
-  assert.equal(app.state()._dataManager, null);
+  assert.equal(app.state()._panel, null);
 });
 
 test('two layers built from the factory share no state', async (t) => {
@@ -1230,22 +1146,12 @@ test('two layers built from the factory share no state', async (t) => {
       },
     },
   });
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.equal(app.vehicles().length, 1);
-  assert.equal(second._transitStateForTest()._vehicles.size, 0);
-  assert.notEqual(second._transitStateForTest(), app.state());
+  assert.equal(second.testing._transitStateForTest()._vehicles.size, 0);
+  assert.notEqual(second.testing._transitStateForTest(), app.state());
   assert.equal(second.getStats().count, 0);
 });
 
@@ -1264,17 +1170,7 @@ test('a proxy cooldown reaches the row as a time, not just a shrug', async (t) =
   assert.equal(stats.retryInSec, 60);
 
   // A successful poll clears both the error and the countdown.
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.advance(TRANSIT_POLL_MS);
   await app.layer.update();
   const recovered = app.layer.getStats();
@@ -1284,17 +1180,7 @@ test('a proxy cooldown reaches the row as a time, not just a shrug', async (t) =
 
 test('the coverage text ages a quiet feed by the same rule the row state uses', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.equal(app.layer.getStats().coverage, 'MBTA 1');
@@ -1317,10 +1203,7 @@ test('a parked fleet that keeps reporting the same position stops asking for fra
     vehicle('bus-1', 42.36, -71.06, reported()),
     vehicle('bus-2', 42.37, -71.07, reported()),
   ];
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', parked(), { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => parked());
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.frame();
@@ -1346,18 +1229,10 @@ test('a parked fleet that keeps reporting the same position stops asking for fra
 
   // One vehicle finally moves: that IS work, and the hold comes back.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('bus-1', 42.3605, -71.06, reported()),
-        vehicle('bus-2', 42.37, -71.07, reported()),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('bus-1', 42.3605, -71.06, reported()),
+    vehicle('bus-2', 42.37, -71.07, reported()),
+  ]);
   await app.layer.update();
   assert.equal(
     app.holds().includes('transit'),
@@ -1393,15 +1268,7 @@ test('a vehicle a placement holds still stops asking for frames, and moves on wh
       }),
     },
   });
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, reported())],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -1486,33 +1353,13 @@ test('a vehicle a placement draws is shown from a high camera, as one it does no
 test('the last vehicle leaving mid-segment takes the render hold with it', async (t) => {
   const app = harness(t);
   const fetchedAt = Date.now();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, reported())],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
 
   // Second poll: the vehicle has somewhere to go, so the hold is taken.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.362, -71.06, reported())],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.362, -71.06, reported())]);
   await app.layer.update();
   app.advance(TRANSIT_POLL_MS / 3);
   app.frame();
@@ -1540,28 +1387,17 @@ test('only the vehicles near the view are animated frame by frame', async (t) =>
   // Far enough away to be outside any plausible inflation of the harness view
   // rectangle, but well inside the feed's coverage circle.
   const far = vehicle('far', 42.62, -71.44, reported());
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [near, far], { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => [near, far]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.frame();
 
   // Both move on the next poll; only the one in view is armed at all.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('near', 42.3625, -71.06, reported()),
-        vehicle('far', 42.6225, -71.44, reported()),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('near', 42.3625, -71.06, reported()),
+    vehicle('far', 42.6225, -71.44, reported()),
+  ]);
   await app.layer.update();
   const byId = new Map(app.vehicles().map((entry) => [entry.record.id, entry]));
   app.advance(6000);
@@ -1653,10 +1489,7 @@ test('a lone visible vehicle is offered to DETECT out of a large hidden fleet', 
     // index zero, which would hide the fault rather than show it.
     if (i === 0) vehicles.push(vehicle('visible', 42.361, -71.058, now / 1000));
   }
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', vehicles, { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => vehicles);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -1678,10 +1511,7 @@ test('removing one vehicle does not hand every label to its neighbour', async (t
   for (let i = 0; i < 40; i += 1) {
     fleet.push(vehicle(`bus-${i}`, 42.35 + i * 0.001, -71.06, now / 1000));
   }
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', fleet, { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => fleet);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -1695,15 +1525,9 @@ test('removing one vehicle does not hand every label to its neighbour', async (t
   // takes MISSED_POLLS_TO_DROP polls of silence for it to actually leave.
   for (let poll = 0; poll < MISSED_POLLS_TO_DROP + 1; poll += 1) {
     app.advance(TRANSIT_POLL_MS);
-    app.serve('mbta', () => ({
-      status: 200,
-      body: snapshot(
-        'mbta',
-        'MBTA',
-        fleet.slice(1).map((v) => ({ ...v, timestamp: Date.now() / 1000 })),
-        { fetchedAt: Date.now() },
-      ),
-    }));
+    serveMbta(app, () =>
+      fleet.slice(1).map((v) => ({ ...v, timestamp: Date.now() / 1000 })),
+    );
     await app.layer.update();
     app.frame();
   }
@@ -1737,12 +1561,7 @@ test('a vehicle inside the view drives out of it instead of vanishing', async (t
     view: { west: -71.062, south: 42.3585, east: -71.058, north: 42.3605 },
   });
   const now = Date.now();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.36, -71.06, now / 1000)], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.36, -71.06, now / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -1752,15 +1571,7 @@ test('a vehicle inside the view drives out of it instead of vanishing', async (t
   // Next fix is beyond the inflated rectangle; the vehicle is still drawn
   // inside it.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('b', 42.3625, -71.06, Date.now() / 1000)],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.3625, -71.06, Date.now() / 1000)]);
   await app.layer.update();
   app.frame();
 
@@ -1780,35 +1591,20 @@ test('the selected card lands where the vehicle stopped, not short of it', async
   // segment ends left it a few metres behind, and then the render hold was
   // released with no frame scheduled to close the gap.
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.36, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   // Its floor resolves, so the marker is shown: a hidden vehicle has no card.
   app.settle();
 
   const entry = app.vehicles()[0];
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
 
   app.advance(TRANSIT_POLL_MS);
   // Stamped exactly one poll after the first fix, so the vehicle's own lag
   // equals the feed's and the clock runs at exactly 1x through the segment.
   const secondFixS = (entry.fixes[0].t + TRANSIT_POLL_MS) / 1000;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('b', 42.3625, -71.0625, secondFixS)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.3625, -71.0625, secondFixS)]);
   await app.layer.update();
 
   // Codex's sequence: a card refresh 200 ms before the segment completes, then
@@ -1852,11 +1648,7 @@ test('a parked fleet over unsampled ground off screen stops asking for frames', 
   for (let i = 0; i < 200; i += 1) {
     parked.push(vehicle(`p-${i}`, 42.5 + i * 0.003, -71.4, now / 1000));
   }
-  const serve = () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', parked, { fetchedAt: Date.now() }),
-  });
-  app.serve('mbta', serve);
+  serveMbta(app, () => parked);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.frame();
@@ -1864,7 +1656,7 @@ test('a parked fleet over unsampled ground off screen stops asking for frames', 
   // Eight polls — two minutes — with nothing moving and nothing in view.
   for (let poll = 0; poll < 8; poll += 1) {
     app.advance(TRANSIT_POLL_MS);
-    app.serve('mbta', serve);
+    serveMbta(app, () => parked);
     await app.layer.update();
     for (let f = 0; f < 4; f += 1) {
       app.advance(100);
@@ -1891,10 +1683,7 @@ test('a height that arrives from a neighbour lifts a stationary vehicle too', as
   const app = harness(t, { floorAt: () => 125 });
   const now = Date.now();
   const parked = vehicle('still', 42.36, -71.06, now / 1000);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [parked], { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => [parked]);
   app.layer.enable(app.viewer);
   await app.layer.update();
 
@@ -1907,15 +1696,7 @@ test('a height that arrives from a neighbour lifts a stationary vehicle too', as
   app.ground._warm.set(app.ground._key(42.36, -71.06), 125);
 
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('still', 42.36, -71.06, Date.now() / 1000)],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('still', 42.36, -71.06, Date.now() / 1000)]);
   await app.layer.update();
   app.frame();
 
@@ -1994,46 +1775,6 @@ test('a feed that has genuinely stopped answering still ages out', async (t) => 
   assert.equal(app.vehicles().length, 0, 'a silent feed empties the globe');
 });
 
-test('a vehicle with no surface yet waits instead of floating', async (t) => {
-  // Ellipsoid zero is not street level — in Boston it is about thirty metres
-  // underground — so a marker drawn at +3 m while its sample is pending sits
-  // above its final height and then drops. The owner saw that as floating.
-  let allowSamples = false;
-  const app = harness(t, {
-    floorAt: () => (allowSamples ? 30 : undefined),
-  });
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('b', 42.36, -71.06, Date.now() / 1000)],
-      { fetchedAt: Date.now() },
-    ),
-  }));
-  app.layer.enable(app.viewer);
-  await app.layer.update();
-  app.frame();
-
-  const entry = app.vehicles()[0];
-  assert.equal(
-    entry.heightPending,
-    true,
-    'it knows it has nothing to stand on',
-  );
-  assert.equal(entry.marker.show, false, 'so it is not drawn');
-
-  allowSamples = true;
-  app.settle();
-  assert.equal(entry.heightPending, false);
-  assert.equal(entry.marker.show, true, 'and appears once the ground answers');
-  const carto = Cesium.Cartographic.fromCartesian(entry.marker.position);
-  assert.ok(
-    Math.abs(carto.height - 31.5) < 1,
-    `standing on its floor plus the shared lift, got ${carto.height.toFixed(1)} m`,
-  );
-});
-
 test('a new vehicle borrows the lowest surface resolved nearby', async (t) => {
   // The first visible frame uses the best prior available rather than a flat
   // +3 m, and the prior is biased LOW so a marker can only rise onto its own
@@ -2045,10 +1786,7 @@ test('a new vehicle borrows the lowest surface resolved nearby', async (t) => {
     vehicle('c', 42.36, -71.061, Date.now() / 1000),
     vehicle('d', 42.361, -71.061, Date.now() / 1000),
   ];
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', early, { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => early);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2057,19 +1795,11 @@ test('a new vehicle borrows the lowest surface resolved nearby', async (t) => {
   // neighbours are warm. The shared floor wants at least three resolved
   // neighbours before it will speak for a cold cell.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        ...early.map((v) => ({ ...v, timestamp: Date.now() / 1000 })),
-        // Its own cell is cold; the three around it are warm.
-        vehicle('second', 42.3605, -71.0605, Date.now() / 1000),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    ...early.map((v) => ({ ...v, timestamp: Date.now() / 1000 })),
+    // Its own cell is cold; the three around it are warm.
+    vehicle('second', 42.3605, -71.0605, Date.now() / 1000),
+  ]);
   await app.layer.update();
 
   const second = app.vehicles().find((e) => e.record.id === 'second');
@@ -2096,10 +1826,7 @@ test('only the vehicles in view have their ground warmed', async (t) => {
       vehicle(`far-${i}`, 42.6 + i * 0.002, -71.45, Date.now() / 1000),
     );
   }
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', fleet, { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => fleet);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2122,12 +1849,7 @@ test('a segment climbs from the ground it left to the ground it reaches', async 
   // drawn — so each fix carries its own floor.
   const app = harness(t, { floorAt: (lat) => (lat > 42.3615 ? 100 : 10) });
   const start = Date.now();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.36, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2138,12 +1860,7 @@ test('a segment climbs from the ground it left to the ground it reaches', async 
   // the poll resolves it immediately, on the fix that stands there.
   app.ground._warm.set(app.ground._key(42.362, -71.06), 100);
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.362, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.362, -71.06, reported())]);
   await app.layer.update();
   assert.ok(Math.abs(entry.heightM - 101.5) < 1, 'the destination is uphill');
   const height = () =>
@@ -2184,12 +1901,7 @@ test('a segment climbs from the ground it left to the ground it reaches', async 
 });
 test('a lone impossible fix leaves the displayed vehicle and health untouched', async (t) => {
   const app = harness(t, { floorAt: () => 5 });
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.36, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2197,12 +1909,7 @@ test('a lone impossible fix leaves the displayed vehicle and health untouched', 
 
   // Eleven kilometres in one poll: 2,600 km/h.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.46, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.46, -71.06, reported())]);
   await app.layer.update();
 
   assert.equal(
@@ -2222,42 +1929,26 @@ test('a lone impossible fix leaves the displayed vehicle and health untouched', 
 });
 test('the detection metric says what the display is doing, not what the feed claims', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('m', 42.36, -71.06, Date.now() / 1000, {
-          routeId: 'Green-C',
-          status: 'STOPPED_AT',
-          stopId: '49001',
-        }),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('m', 42.36, -71.06, Date.now() / 1000, {
+      routeId: 'Green-C',
+      status: 'STOPPED_AT',
+      stopId: '49001',
+    }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
 
   // It moves; the feed still says STOPPED_AT.
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('m', 42.362, -71.06, Date.now() / 1000, {
-          routeId: 'Green-C',
-          status: 'STOPPED_AT',
-          stopId: '49001',
-        }),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('m', 42.362, -71.06, Date.now() / 1000, {
+      routeId: 'Green-C',
+      status: 'STOPPED_AT',
+      stopId: '49001',
+    }),
+  ]);
   await app.layer.update();
   app.advance(2_000);
   app.frame();
@@ -2278,27 +1969,19 @@ test('the detection metric says what the display is doing, not what the feed cla
 
 test('the card keeps the operator claim as a report and says the mode plainly', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('m', 42.36, -71.06, Date.now() / 1000, {
-          routeId: 'Red',
-          status: 'STOPPED_AT',
-          stopId: '49001',
-        }),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('m', 42.36, -71.06, Date.now() / 1000, {
+      routeId: 'Red',
+      status: 'STOPPED_AT',
+      stopId: '49001',
+    }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
 
   const entry = app.vehicles()[0];
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   const card = app.overlaySources.get('transit-selected')?.[0];
   assert.ok(card, 'a card is shown');
   const text = card.details.join(' | ');
@@ -2323,17 +2006,7 @@ test('a vehicle reporting every 30 s moves continuously at its own speed', async
   const firstFixAt = start - AGE_MS;
   let fixAt = firstFixAt;
   let north = 42.36;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('b', north, -71.06, fixAt / 1000)],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('b', north, -71.06, fixAt / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2398,40 +2071,25 @@ test('the selected card anchors to the live marker every frame and republishes t
   // is re-sent only when it has changed.
   const app = harness(t);
   const start = Date.now();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.36, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   // Its floor resolves, so the marker is shown: a hidden vehicle has no card.
   app.settle();
   const entry = app.vehicles()[0];
   const published = [];
-  app.layer._setTransitOverlayHostForTest({
+  app.layer.testing._setTransitOverlayHostForTest({
     setEntries: (id, entries) => published.push(entries[0]),
     setVisible() {},
     clearSource() {},
   });
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   assert.equal(published.length, 1);
   const card = published[0];
   assert.equal(typeof card.position, 'function', 'the anchor is a getter');
 
   app.advance(TRANSIT_POLL_MS);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('b', 42.3625, -71.0625, reported())],
-      {
-        fetchedAt: Date.now(),
-      },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.3625, -71.0625, reported())]);
   await app.layer.update();
   // Frames at 16 ms through the segment: the anchor never lags the marker,
   // whether or not a card refresh happened to run.
@@ -2472,6 +2130,78 @@ test('the selected card anchors to the live marker every frame and republishes t
   assert.equal(card.position(), null);
 });
 
+test('a followed vehicle is followed where it is drawn, and let go when it leaves its feed', async (t) => {
+  const app = harness(t);
+  const start = Date.now();
+  let listed = true;
+  let lat = 42.36;
+  serveMbta(app, () =>
+    listed ? [vehicle('b', lat, -71.06, reported(), { label: '7' })] : [],
+  );
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.settle();
+  const entry = app.vehicles()[0];
+
+  // Its card's Follow: selected as a click selects it, then followed.
+  assert.equal(app.layer.trackById('7'), true);
+  assert.equal(app.state()._selectedKey, entry.key);
+  const target = app.followed();
+  assert.equal(target?.key, `transit:${entry.key}`);
+  assert.equal(app.layer.isFollowed(), true);
+  assert.equal(app.layer.trackById(entry.key), true, 'followed already');
+  assert.equal(app.followed(), target, 'and the same follow goes on');
+
+  // A report 280 m north: the vehicle glides there between reports, and the
+  // camera's target is the marker as drawn, frame by frame, never the fix.
+  app.advance(TRANSIT_POLL_MS);
+  lat = 42.3625;
+  await app.layer.update();
+  app.advance(start - AGE_MS + LAG_MS + 2_000 - Date.now());
+  let worst = 0;
+  let longest = 0;
+  let previous = null;
+  for (let f = 0; f < 60; f += 1) {
+    app.advance(16);
+    app.frame();
+    const at = target.position(Date.now());
+    worst = Math.max(
+      worst,
+      Cesium.Cartesian3.distance(at, entry.marker.position),
+    );
+    if (previous)
+      longest = Math.max(longest, Cesium.Cartesian3.distance(at, previous));
+    previous = at;
+  }
+  assert.ok(app.state()._moving.has(entry), 'it moved throughout');
+  assert.ok(worst < 1e-6, `on the drawn marker (worst gap ${worst} m)`);
+  assert.ok(
+    longest > 0 && longest < 10,
+    `smoothly (longest step ${longest} m)`,
+  );
+  assert.notEqual(
+    target.position(Date.now()),
+    entry.marker.position,
+    'a copy, never the marker’s own vector',
+  );
+  // It stays selected, its trail drawn, while it is followed.
+  assert.equal(app.state()._selectedKey, entry.key);
+  const trails = app.layer.testing._transitPartsForTest().trails;
+  assert.notEqual(trails.diagnostics(), null, 'its trail is drawn');
+
+  // It leaves its feed: two missed polls remove it, and the follow ends.
+  listed = false;
+  for (let i = 0; i < 2; i += 1) {
+    app.advance(TRANSIT_POLL_MS);
+    await app.layer.update();
+  }
+  assert.equal(app.vehicles().length, 0);
+  assert.equal(app.state()._selectedKey, null);
+  assert.equal(app.followed(), null, 'the camera lets go');
+  assert.equal(app.layer.isFollowed(), false);
+  assert.equal(trails.diagnostics(), null, 'and its trail goes');
+});
+
 test('DETECT gets the same candidate list back until something could have changed it', async (t) => {
   // Detection pulls the list on every paint. It used to be a fleet scan with
   // an allocation and, above the cap, a sort — on the demo path, sixty times
@@ -2484,10 +2214,7 @@ test('DETECT gets the same candidate list back until something could have change
         routeId: `${i}`,
       }),
     );
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', fleet(), { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => fleet());
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2498,7 +2225,7 @@ test('DETECT gets the same candidate list back until something could have change
   assert.equal(again, first, 'the same array, not a rebuilt one');
   app.layer.getDetectableObjects({ maxCount: 5, seed: 7 });
   app.advance(250);
-  app.layer._transitPartsForTest().queries.refreshDetectCache();
+  app.layer.testing._transitPartsForTest().queries.refreshDetectCache();
   const other = app.layer.getDetectableObjects({ maxCount: 5, seed: 7 });
   assert.notEqual(other, first, 'a different cap is a different list');
   assert.equal(other.length, 5);
@@ -2509,10 +2236,12 @@ test('DETECT gets the same candidate list back until something could have change
   assert.equal(first[0].id, entry.record.routeId);
 
   // Selecting a vehicle changes what the list says, so it is rebuilt.
-  app.layer._transitPartsForTest().selection.selectVehicle(first[0].sourceId);
+  app.layer.testing
+    ._transitPartsForTest()
+    .selection.selectVehicle(first[0].sourceId);
   app.layer.getDetectableObjects({ maxCount: 10, seed: 7 });
   app.advance(250);
-  app.layer._transitPartsForTest().queries.refreshDetectCache();
+  app.layer.testing._transitPartsForTest().queries.refreshDetectCache();
   const afterSelect = app.layer.getDetectableObjects({ maxCount: 10, seed: 7 });
   assert.notEqual(afterSelect, first);
   assert.equal(afterSelect[0].skipLabel, true);
@@ -2522,7 +2251,7 @@ test('DETECT gets the same candidate list back until something could have change
   app.advance(TRANSIT_POLL_MS);
   await app.layer.update();
   app.settle();
-  app.layer._transitPartsForTest().queries.refreshDetectCache();
+  app.layer.testing._transitPartsForTest().queries.refreshDetectCache();
   const afterPoll = app.layer.getDetectableObjects({ maxCount: 10, seed: 7 });
   assert.notEqual(afterPoll, afterSelect, 'rebuilt after the poll');
   assert.deepEqual(
@@ -2534,19 +2263,11 @@ test('DETECT gets the same candidate list back until something could have change
 
 test('under FLIR and NVG every sprite is white-hot with a dark halo, and selection cannot undo it', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('bus', 42.36, -71.06, reported(), { routeId: '742' }),
-        vehicle('metro', 42.361, -71.06, reported(), { routeId: 'Red' }),
-        vehicle('tram', 42.362, -71.06, reported(), { routeId: 'Green-E' }),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('bus', 42.36, -71.06, reported(), { routeId: '742' }),
+    vehicle('metro', 42.361, -71.06, reported(), { routeId: 'Red' }),
+    vehicle('tram', 42.362, -71.06, reported(), { routeId: 'Green-E' }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2572,7 +2293,7 @@ test('under FLIR and NVG every sprite is white-hot with a dark halo, and selecti
   }
   // Selecting under FLIR keeps the sprite white (cyan would dim it) and its
   // size: a selected vehicle is drawn no bigger than its neighbours.
-  app.layer._transitPartsForTest().selection.selectVehicle(bus.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(bus.key);
   assert.ok(
     Cesium.Color.equals(colourOf(bus.marker.color), Cesium.Color.WHITE),
     'still white when selected',
@@ -2582,7 +2303,7 @@ test('under FLIR and NVG every sprite is white-hot with a dark halo, and selecti
     Math.round(glyphPx(byRoute.get('Red').marker) * 1e6),
     'and no bigger than its neighbours',
   );
-  app.layer._transitPartsForTest().selection.clearSelection();
+  app.layer.testing._transitPartsForTest().selection.clearSelection();
   assert.ok(
     Cesium.Color.equals(colourOf(bus.marker.color), Cesium.Color.WHITE),
     'and white when deselected',
@@ -2604,12 +2325,7 @@ test('under FLIR and NVG every sprite is white-hot with a dark halo, and selecti
 
 test('a cockpit vision override wins over the map style while it lasts, and destroy stops listening', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.36, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2642,19 +2358,11 @@ test('a cockpit vision override wins over the map style while it lasts, and dest
 
 test('DETECT contacts carry a bracket tier per mode, keyed or keyless alike', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('bus', 42.36, -71.06, reported(), { routeId: '742' }),
-        vehicle('metro', 42.361, -71.06, reported(), { routeId: 'Red' }),
-        vehicle('tram', 42.362, -71.06, reported(), { routeId: 'Green-E' }),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('bus', 42.36, -71.06, reported(), { routeId: '742' }),
+    vehicle('metro', 42.361, -71.06, reported(), { routeId: 'Red' }),
+    vehicle('tram', 42.362, -71.06, reported(), { routeId: 'Green-E' }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2674,19 +2382,11 @@ test('the floor cycle samples the rendered mesh for the cells it warms, with its
   // proximity gate — with the layer's billboards excluded so a vertical probe
   // cannot land on a bus.
   const app = harness(t, { floorAt: () => 5 });
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('a', 42.36, -71.06, reported()),
-        vehicle('b', 42.37, -71.07, reported()),
-        vehicle('far', 42.62, -71.44, reported()),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('a', 42.36, -71.06, reported()),
+    vehicle('b', 42.37, -71.07, reported()),
+    vehicle('far', 42.62, -71.44, reported()),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2703,7 +2403,7 @@ test('the floor cycle samples the rendered mesh for the cells it warms, with its
   );
   assert.deepEqual(
     call.options.sets,
-    app.layer._transitPartsForTest().rendering.setIds(),
+    app.layer.testing._transitPartsForTest().rendering.setIds(),
     'both marker sets excluded',
   );
   assert.ok(
@@ -2727,10 +2427,7 @@ test('a failing prefix of cells cannot starve the vehicle behind it of a floor',
   const fleet = Array.from({ length: count }, (_, i) =>
     vehicle(`v${i}`, 42.36 + i * 0.002, -71.06, reported()),
   );
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', fleet, { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => fleet);
   app.layer.enable(app.viewer);
   await app.layer.update();
   // The unique-cell budget resets per poll; the next poll rotates priority.
@@ -2752,12 +2449,7 @@ test('a resolved floor still adopts a later mesh sample or a regime change on a 
   // changes to a 50 m mesh sample; the parked entry kept 11.5 m for ever
   // because ingestion only re-read a resolved height when the cell changed.
   const app = harness(t, { floorAt: () => 10 });
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('p', 42.36, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('p', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2793,12 +2485,7 @@ test('a stamp an hour ahead is bounded, so the honest fixes that follow are not 
   // survived eviction because every refused snapshot refreshed its record.
   const app = harness(t, { floorAt: () => 5 });
   const ahead = (Date.now() + 3_600_000) / 1000;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('c', 42.36, -71.06, ahead)], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('c', 42.36, -71.06, ahead)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2813,12 +2500,7 @@ test('a stamp an hour ahead is bounded, so the honest fixes that follow are not 
     app.advance(TRANSIT_POLL_MS);
     north += 0.0018;
     const fixAtS = (Date.now() - 2_000) / 1000;
-    app.serve('mbta', () => ({
-      status: 200,
-      body: snapshot('mbta', 'MBTA', [vehicle('c', north, -71.06, fixAtS)], {
-        fetchedAt: Date.now(),
-      }),
-    }));
+    serveMbta(app, () => [vehicle('c', north, -71.06, fixAtS)]);
     await app.layer.update();
   }
   assert.ok(
@@ -2836,34 +2518,21 @@ test('a stamp an hour ahead is bounded, so the honest fixes that follow are not 
 test('a run of out-of-order fixes restarts the history instead of freezing the vehicle', async (t) => {
   const app = harness(t, { floorAt: () => 5 });
   const later = (Date.now() + 5_000) / 1000; // within tolerance, but newer than what follows
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('o', 42.36, -71.06, later)], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('o', 42.36, -71.06, later)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
   const entry = app.vehicles()[0];
   const firstRecord = entry.record;
   // The feed's clock steps BACK: every following stamp is older than the first.
-  for (let poll = 1; poll <= ORDER_REJECTS_BEFORE_RESET; poll += 1) {
+  for (let poll = 1; poll <= 3; poll += 1) {
     app.advance(TRANSIT_POLL_MS);
     const stale = later - 60 + poll;
-    app.serve('mbta', () => ({
-      status: 200,
-      body: snapshot(
-        'mbta',
-        'MBTA',
-        [vehicle('o', 42.365, -71.06, stale, { label: `poll${poll}` })],
-        {
-          fetchedAt: Date.now(),
-        },
-      ),
-    }));
+    serveMbta(app, () => [
+      vehicle('o', 42.365, -71.06, stale, { label: `poll${poll}` }),
+    ]);
     await app.layer.update();
-    if (poll < ORDER_REJECTS_BEFORE_RESET) {
+    if (poll < 3) {
       assert.equal(
         entry.record,
         firstRecord,
@@ -2889,15 +2558,7 @@ test('a run of out-of-order fixes restarts the history instead of freezing the v
 test('selected trail and marker share revised start floors, with unknown history left as gaps', async (t) => {
   const app = harness(t, { floorAt: () => 10 });
   let position = 42.36;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('trail', position, -71.06, reported())],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('trail', position, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -2906,7 +2567,7 @@ test('selected trail and marker share revised start floors, with unknown history
   await app.layer.update();
   app.settle();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   parts.selection.selectVehicle(entry.key);
   app.run(8000, 16);
   let trail = parts.trails.diagnostics();
@@ -2943,17 +2604,12 @@ test('selected trail and marker share revised start floors, with unknown history
 
 test('selection restores retained history without changing clock or health; churn aborts late reads', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [vehicle('b', 42.36, -71.06, reported())], {
-      fetchedAt: Date.now(),
-    }),
-  }));
+  serveMbta(app, () => [vehicle('b', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   const liveT = entry.fixes[0].t;
   const payload = {
     version: 1,
@@ -3014,17 +2670,11 @@ test('selection restores retained history without changing clock or health; chur
 
 test('a long selected history shortens its oldest geometry before sacrificing the active corridor', async (t) => {
   const app = harness(t);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const { mergeHistory, seek } = await import('../../data/contactPlayback.js');
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('long', 42.36, -71.06, reported(), { routeId: 'CR-1' })],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('long', 42.36, -71.06, reported(), { routeId: 'CR-1' }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -3062,19 +2712,13 @@ test('a long selected history shortens its oldest geometry before sacrificing th
 
 test('sparse rail reports preserve a bounded marker corridor with and without selection', async (t) => {
   const app = harness(t);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const { seek } = await import('../../data/contactPlayback.js');
   let latitude = 42.36 - 16000 / 111320;
   let timestamp = reported();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('sparse', latitude, -71.06, timestamp, { routeId: 'CR-1' })],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('sparse', latitude, -71.06, timestamp, { routeId: 'CR-1' }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -3120,18 +2764,10 @@ test('sparse rail reports preserve a bounded marker corridor with and without se
 test('missing rectangle still rejects the far side, and frustum rejection wins', async (t) => {
   const app = harness(t, { altitude: 100_000 });
   app.viewer.camera.computeViewRectangle = () => undefined;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('near', 42.36, -71.06, reported()),
-        vehicle('far', -42.36, 108.94, reported()),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('near', 42.36, -71.06, reported()),
+    vehicle('far', -42.36, 108.94, reported()),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.advance(250);
@@ -3142,7 +2778,7 @@ test('missing rectangle still rejects the far side, and frustum rejection wins',
   );
   app.viewer.camera.view = lookingAway();
   app.advance(250);
-  app.layer._transitPartsForTest().rendering.refreshVisibility();
+  app.layer.testing._transitPartsForTest().rendering.refreshVisibility();
   assert.equal(app.state()._visible.size, 0);
   assert.equal(app.state()._moving.size, 0);
   assert.equal(app.holds().includes('transit'), false);
@@ -3151,15 +2787,7 @@ test('missing rectangle still rejects the far side, and frustum rejection wins',
 test('motion transitions migrate billboards and update cached positions; disable clears owners', async (t) => {
   const app = harness(t);
   let latitude = 42.36;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus', latitude, -71.06, reported())],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus', latitude, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -3179,7 +2807,7 @@ test('motion transitions migrate billboards and update cached positions; disable
   assert.equal(entry.animated, false);
   assert.ok(app.markers('still').has(entry.key));
   assert.equal(app.markers('moving').has(entry.key), false);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const contacts = app.layer.getDetectableObjects();
   const metric = contacts[0].metric;
   for (let i = 0; i < 20; i++) {
@@ -3200,20 +2828,14 @@ test('motion transitions migrate billboards and update cached positions; disable
 
 test('every styling path retains the mode palette and exact unpadded size', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus', 42.36, -71.06, reported(), { routeId: '741' })],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('bus', 42.36, -71.06, reported(), { routeId: '741' }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   const check = (hex, display) => {
     assert.equal(
       colourOf(entry.marker.color).toCssHexString().toUpperCase(),
@@ -3251,7 +2873,7 @@ test('QA fleets at both budgets exercise real marker motion', async (t) => {
   app.layer.enable(app.viewer);
   await app.layer.update();
   for (const count of [800, 3000]) {
-    const loaded = app.layer._loadTransitFleetForTest(count, BOSTON, 1);
+    const loaded = app.layer.testing._loadTransitFleetForTest(count, BOSTON, 1);
     assert.equal(loaded.count, count);
     assert.equal(loaded.moving, count);
     assert.equal(loaded.fixBytes, count * 128 * 48);
@@ -3267,10 +2889,10 @@ test('visible motion is recullable without a camera event and releases its hold 
   const app = harness(t, { altitude: 30000 });
   app.layer.enable(app.viewer);
   await app.layer.update();
-  app.layer._loadTransitFleetForTest(1, BOSTON, 1);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON, 1);
   assert.equal(app.state()._moving.size, 1);
   app.viewer.camera.view = lookingAway();
-  app.layer._transitPartsForTest().rendering.maintainPresentation();
+  app.layer.testing._transitPartsForTest().rendering.maintainPresentation();
   app.advance(250);
   assert.equal(app.state()._moving.size, 0);
   assert.equal(app.state()._renderHeld, false);
@@ -3285,7 +2907,11 @@ test('mesh refinement reaches all 100 retained DEM cells within five poll budget
     lat: i / 1000,
     lon: 0,
   }));
-  const entry = { key: 'selected', to: cells[0], fixes: [cells.at(-1)] };
+  const entry = {
+    key: 'selected',
+    to: cells[0],
+    track: newestTrack(cells.at(-1)),
+  };
   const probed = new Set();
   const state = {
     _enabled: true,
@@ -3316,6 +2942,7 @@ test('mesh refinement reaches all 100 retained DEM cells within five poll budget
         requestVisibility() {},
         cameraHeightM: () => 100,
         globeSurface: () => 'none',
+        surfaceVersion: () => 0,
         sampleMeshFloors(cells) {
           for (const point of cells) probed.add(point.cell);
         },
@@ -3338,7 +2965,7 @@ test('mesh refinement probes the latest point the path offers in a cell', async 
     { lat: 42.3612, lon: -71.0753 },
     { lat: 42.3614, lon: -71.0754 },
   ];
-  const entry = { key: 'train', to: path[0], fixes: [path.at(-1)] };
+  const entry = { key: 'train', to: path[0], track: newestTrack(path.at(-1)) };
   const probed = [];
   const state = {
     _enabled: true,
@@ -3374,6 +3001,7 @@ test('mesh refinement probes the latest point the path offers in a cell', async 
         requestVisibility() {},
         cameraHeightM: () => 100,
         globeSurface: () => 'none',
+        surfaceVersion: () => 0,
         sampleMeshFloors(points) {
           probed.push(...points.map((p) => [p.lat, p.lon]));
         },
@@ -3395,7 +3023,7 @@ test('the selected vehicle is probed at its newest fix in its own cell', async (
     { lat: 42.3612, lon: -71.0753 },
     { lat: 42.3611, lon: -71.0751 },
   ];
-  const entry = { key: 'train', to: offers[0], fixes: [newest] };
+  const entry = { key: 'train', to: offers[0], track: newestTrack(newest) };
   const probed = [];
   const state = {
     _enabled: true,
@@ -3431,6 +3059,7 @@ test('the selected vehicle is probed at its newest fix in its own cell', async (
         requestVisibility() {},
         cameraHeightM: () => 100,
         globeSurface: () => 'none',
+        surfaceVersion: () => 0,
         sampleMeshFloors(points) {
           probed.push(...points.map((p) => [p.lat, p.lon]));
         },
@@ -3445,18 +3074,12 @@ test('the selected vehicle is probed at its newest fix in its own cell', async (
 test('selection churn releases past geometry on every retained vehicle', async (t) => {
   const app = harness(t, { floorAt: () => 10 });
   const { mergeHistory, seek } = await import('../../data/contactPlayback.js');
-  const parts = app.layer._transitPartsForTest();
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      Array.from({ length: 5 }, (_, i) =>
-        vehicle(`churn-${i}`, 42.36, -71.06, reported()),
-      ),
-      { fetchedAt: Date.now() },
+  const parts = app.layer.testing._transitPartsForTest();
+  serveMbta(app, () =>
+    Array.from({ length: 5 }, (_, i) =>
+      vehicle(`churn-${i}`, 42.36, -71.06, reported()),
     ),
-  }));
+  );
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -3512,7 +3135,7 @@ test('selection churn releases past geometry on every retained vehicle', async (
 test('tab visibility synchronizes playback before the returning frame and removes its listener', async (t) => {
   const app = harness(t, { floorAt: () => 10 });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON, 5);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON, 5);
   app.settle();
   const entry = app.vehicles()[0];
   app.frame();
@@ -3549,14 +3172,14 @@ for (const bounds of ['null', 'stale']) {
     // A real view over the fleet: the frustum, not the bounds, admits it.
     app.viewer.camera.view = viewFrom(BOSTON.lon, BOSTON.lat, 4000);
     app.layer.enable(app.viewer);
-    const loaded = app.layer._loadTransitFleetForTest(4, BOSTON, 70, [
+    const loaded = app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70, [
       'Red',
       '741',
       '742',
       'Green-E',
     ]);
     const state = app.state(),
-      parts = app.layer._transitPartsForTest();
+      parts = app.layer.testing._transitPartsForTest();
     state._viewBounds =
       bounds === 'null' ? null : { south: 0, north: 1, west: 0, east: 1 };
     for (const entry of app.vehicles()) {
@@ -3582,19 +3205,11 @@ test('keyless loaded terrain resolves a pending surface without needing a frame 
   let floor;
   app.viewer.scene.globe.show = true;
   app.viewer.scene.globe.getHeight = () => floor;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus', 42.36, -71.06, reported())],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus', 42.36, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   assert.equal(entry.heightPending, true);
   assert.equal(entry.marker.show, false);
   floor = 12;
@@ -3608,7 +3223,7 @@ test('keyless loaded terrain resolves a pending surface without needing a frame 
 
 test('the terrain under a vehicle is asked through the query port, and a flat globe stands at the ellipsoid', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const lift = parts.height.requestHeight(0, 0).height;
   assert.equal(lift, null, 'with the globe hidden, no terrain is read');
   const asked = [];
@@ -3639,7 +3254,7 @@ test('a flat-globe answer that flips starts one fresh floor cycle, and a failed 
   const app = harness(t, { floorAt: () => undefined });
   app.viewer.scene.globe.show = true;
   app.layer.enable(app.viewer);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   const anchored = [];
   const anchorFloors = parts.height.anchorFloors;
   parts.height.anchorFloors = () => {
@@ -3685,8 +3300,8 @@ test('scripted keyless fleet keeps its known floor through selection and floor r
   const app = harness(t, { floorAt: () => undefined });
   app.viewer.scene.globe.show = true;
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
-  const parts = app.layer._transitPartsForTest(),
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
+  const parts = app.layer.testing._transitPartsForTest(),
     entry = app.vehicles()[0];
   parts.selection.selectVehicle(entry.key);
   parts.height.rereadFloors();
@@ -3709,7 +3324,7 @@ for (const count of [800, 3000]) {
       far: 100000,
     };
     app.layer.enable(app.viewer);
-    const loaded = app.layer._loadTransitFleetForTest(
+    const loaded = app.layer.testing._loadTransitFleetForTest(
       count,
       BOSTON,
       count === 800 ? 5 : 120,
@@ -3731,13 +3346,15 @@ for (const count of [800, 3000]) {
 test('click handler selects a migrated scripted billboard and prepares its draped trail', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0];
   assert.equal(entry.animated, true);
   app.viewer.scene.pick = () => app.pickOf(entry);
   app.input.click(new Cesium.Cartesian2(500, 400));
   assert.equal(app.state()._selectedKey, entry.key);
-  const body = app.layer._transitPartsForTest().trails.diagnostics().body;
+  const body = app.layer.testing
+    ._transitPartsForTest()
+    .trails.diagnostics().body;
   const lines = [...app.draw.sets.get(body.id).items.values()];
   assert.ok(lines.length > 0);
   assert.ok(lines.every((line) => line.mode === 'draped'));
@@ -3754,7 +3371,7 @@ test("another layer's card over a vehicle keeps the click", async (t) => {
   setClickCardHitTest(() => top);
   t.after(() => setClickCardHitTest(null));
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const [first, second] = app.vehicles();
   app.viewer.scene.pick = () => app.pickOf(first);
   app.input.click(new Cesium.Cartesian2(500, 400));
@@ -3772,17 +3389,11 @@ test("another layer's card over a vehicle keeps the click", async (t) => {
 
 test('intercepted scripted reports resolve their explicit floor and wake without a preRender bootstrap', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
-  app.layer._setTransitFixtureFloorsForTest(['mbta:sim-straight'], 20);
+  app.layer.testing._setTransitFixtureFloorsForTest(['mbta:sim-straight'], 20);
   let latitude = BOSTON.lat;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('sim-straight', latitude, BOSTON.lon, reported())],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('sim-straight', latitude, BOSTON.lon, reported()),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.advance(15000);
@@ -3850,7 +3461,7 @@ test('a moving fleet frame allocates next to nothing in the layer', async (t) =>
   const FLEET = 3000;
   const h = harness(t, { altitude: 600 });
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(FLEET, BOSTON, 120);
+  h.layer.testing._loadTransitFleetForTest(FLEET, BOSTON, 120);
   // Warm: the engine optimises the frame path before it is measured.
   for (let i = 0; i < 300; i++) {
     h.advance(16);
@@ -3878,9 +3489,9 @@ test('a moving fleet frame allocates next to nothing in the layer', async (t) =>
 test('hot path reuses sample outputs and reads camera altitude once per frame', async (t) => {
   const h = harness(t);
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(800, BOSTON, 5);
+  h.layer.testing._loadTransitFleetForTest(800, BOSTON, 5);
   const state = h.state();
-  const parts = h.layer._transitPartsForTest();
+  const parts = h.layer.testing._transitPartsForTest();
   const entry = state._vehicles.values().next().value;
   const out = new Cesium.Cartesian3();
   assert.equal(parts.trails.samplePosition(entry, entry.sample, out), out);
@@ -3988,8 +3599,8 @@ test('scripted straight and changing delay preserve ordinary-frame speed through
 test('a lost prepared surface releases moving playback on that frame', async (t) => {
   const h = harness(t);
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(1, BOSTON, 5);
-  const parts = h.layer._transitPartsForTest();
+  h.layer.testing._loadTransitFleetForTest(1, BOSTON, 5);
+  const parts = h.layer.testing._transitPartsForTest();
   assert.equal(h.state()._moving.size, 1);
   h.state()._heightDirty.clear();
   clearTimeout(h.state()._visibilityTimer);
@@ -4004,8 +3615,8 @@ test('a lost prepared surface releases moving playback on that frame', async (t)
 test('sensor brackets clear the padded hot body and retain their contact during style changes', async (t) => {
   const h = harness(t);
   await h.layer.enable(h.viewer);
-  h.layer._loadTransitFleetForTest(1, BOSTON, 5);
-  const parts = h.layer._transitPartsForTest(),
+  h.layer.testing._loadTransitFleetForTest(1, BOSTON, 5);
+  const parts = h.layer.testing._transitPartsForTest(),
     entry = h.vehicles()[0];
   const contact = h.layer.getDetectableObjects()[0];
   for (const style of ['thermal', 'surveillance', 'noir', 'normal']) {
@@ -4019,9 +3630,9 @@ test('sensor brackets clear the padded hot body and retain their contact during 
 test('selected anchor rejects nonfinite marker coordinates before sampling and during surface changes', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0];
-  app.layer._transitPartsForTest().selection.selectVehicle(entry.key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
   const card = app.overlaySources.get('transit-selected')[0];
   assert.ok(card.position());
   const position = Cesium.Cartesian3.clone(entry.marker.position);
@@ -4036,9 +3647,9 @@ test('selected anchor rejects nonfinite marker coordinates before sampling and d
 test('preset clicks pick the marker in whichever set draws it, moving or still', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   for (const style of ['normal', 'thermal', 'surveillance', 'noir', 'retro'])
     for (const animated of [true, false]) {
       parts.rendering.setStylePreset(style);
@@ -4064,11 +3675,11 @@ test('preset clicks pick the marker in whichever set draws it, moving or still',
 test('QA backwards seek reconstructs the pruned fixture paths before allocation measurement', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   app.run(10000, 16);
   const entry = app.vehicles()[0];
   entry.displayPaths.clear();
-  app.layer._resetTransitFixtureClockForTest();
+  app.layer.testing._resetTransitFixtureClockForTest();
   assert.ok(
     entry.displayPaths.size <= 6,
     'rewind retains only the active and future fixture corridor',
@@ -4083,7 +3694,7 @@ test('QA backwards seek reconstructs the pruned fixture paths before allocation 
 test('sensor clicks map displayed pixels into the pre-shader pick buffer', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(4, BOSTON, 70);
+  app.layer.testing._loadTransitFleetForTest(4, BOSTON, 70);
   const entry = app.vehicles()[0],
     scene = app.viewer.scene;
   let actual;
@@ -4101,7 +3712,7 @@ test('sensor clicks map displayed pixels into the pre-shader pick buffer', async
   let preset = 'surveillance';
   const stage = (name) =>
     name === preset ? { enabled: true, uniforms } : undefined;
-  registerStyleStages(scene, {
+  registerStyleStages(app.viewer, {
     get surveillance() {
       return stage('surveillance');
     },
@@ -4115,8 +3726,13 @@ test('sensor clicks map displayed pixels into the pre-shader pick buffer', async
   assert.equal(actual.y, 540);
   preset = 'thermal';
   uniforms.pixelation = 1.5;
+  // Clicks in the black margin outside the FLIR tube are ignored; clicks
+  // inside the circular aperture snap to the thermal pixel grid.
+  actual = null;
   click(new Cesium.Cartesian2(100.9, 200.1));
-  assert.ok(Math.abs(actual.x - 100.5) < 1e-6);
+  assert.equal(actual, null);
+  click(new Cesium.Cartesian2(700.9, 200.1));
+  assert.ok(Math.abs(actual.x - 700.5) < 1e-6);
   assert.ok(Math.abs(actual.y - 201) < 1e-6);
   assert.equal(app.state()._selectedKey, entry.key);
 });
@@ -4125,15 +3741,9 @@ test('rejected route metadata stays on the accepted bus', async (t) => {
   const app = harness(t);
   let routeId = '741',
     latitude = 42.36;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('b', latitude, -71.06, reported(), { routeId })],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('b', latitude, -71.06, reported(), { routeId }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -4160,15 +3770,7 @@ test('rejected route metadata stays on the accepted bus', async (t) => {
 test('reject then selected history backfill cannot resurrect a 111 km displacement', async (t) => {
   const app = harness(t);
   let latitude = 42.36;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('b', latitude, -71.06, reported())],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('b', latitude, -71.06, reported())]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -4202,7 +3804,7 @@ test('reject then selected history backfill cannot resurrect a 111 km displaceme
           ),
         )
       : priorFetch(url, options);
-  const parts = app.layer._transitPartsForTest();
+  const parts = app.layer.testing._transitPartsForTest();
   parts.selection.selectVehicle(entry.key);
   for (let i = 0; i < 30; i++) await Promise.resolve();
   assert.equal(entry.track.count, 2);
@@ -4213,140 +3815,11 @@ test('reject then selected history backfill cannot resurrect a 111 km displaceme
   assert.equal(entry.track.resets, 0);
 });
 
-test('the actual Transit lifecycle keeps exactly its own camera listener in every enable/disable order, Traffic and Bikeshare among them', async (t) => {
-  const { createLifecycle: trafficLifecycle } =
-    await import('../traffic/lifecycle.js');
-  const { createLifecycle: bikeLifecycle } =
-    await import('../bikeshare/lifecycle.js');
-  const app = harness(t);
-  const noop = () => {};
-  const traffic = trafficLifecycle({
-    state: { _pointCollection: {}, _loadGeneration: 0 },
-    services: {
-      render: { holdContinuousRender: noop, releaseContinuousRender: noop },
-    },
-    source: {},
-    parts: {
-      flow: { ensureFlowStatus: noop },
-      animation: { animate: noop, clearDots: noop, syncRenderDemand: noop },
-      viewport: { onCameraChanged: noop },
-      ingestion: { cancelActiveFetch: noop },
-    },
-  }).methods;
-  const bike = bikeLifecycle({
-    state: {
-      _stationSet: {},
-      _overlayHost: { setVisible: noop },
-      _cityRuntime: new Map(),
-      _failedCityIds: new Set(),
-    },
-    services: {
-      sprites: { spriteDrawOrder },
-      picking: { registerPickOwner: noop, unregisterPickOwner: noop },
-    },
-    source: {},
-    parts: {
-      selection: {
-        _installClickHandler: noop,
-        _clearSelection: noop,
-        _onKeyDown: noop,
-      },
-      viewport: {
-        onCameraChanged: noop,
-        runProximityCheck: noop,
-        deactivateAllCities: noop,
-        showCoverage: noop,
-      },
-      ingestion: { abortAllInFlight: noop },
-    },
-  }).methods;
-  app.viewer.camera.moveEnd = new Cesium.Event();
-  // Bikeshare listens through its renderer's camera port, at its own
-  // threshold: it takes no claim on the shared camera's sensitivity.
-  const bikeCamera = fakeCameraPort();
-  const bikeViewer = {};
-  const unbindBike = bindRenderer(bikeViewer, { camera: bikeCamera.port });
-  t.after(unbindBike);
-  // So does traffic, which animates on its renderer's frame port.
-  const trafficCamera = fakeCameraPort();
-  const trafficViewer = {};
-  const trafficFrames = new Set();
-  const unbindTraffic = bindRenderer(trafficViewer, {
-    camera: trafficCamera.port,
-    frame: {
-      on(_phase, cb) {
-        trafficFrames.add(cb);
-        return () => trafficFrames.delete(cb);
-      },
-      requestRender: noop,
-    },
-  });
-  t.after(unbindTraffic);
-  const layers = {
-    traffic: {
-      enable: () => traffic.enable(trafficViewer),
-      disable: () => traffic.disable(trafficViewer),
-    },
-    bikeshare: {
-      enable: () => bike.enable(bikeViewer),
-      disable: () => bike.disable(bikeViewer),
-    },
-    transit: app.layer,
-  };
-  // Only transit listens on this viewer's camera port.
-  const claimants = new Set(['transit']);
-  const orders = [
-    ['traffic', 'bikeshare', 'transit'],
-    ['traffic', 'transit', 'bikeshare'],
-    ['bikeshare', 'traffic', 'transit'],
-    ['bikeshare', 'transit', 'traffic'],
-    ['transit', 'traffic', 'bikeshare'],
-    ['transit', 'bikeshare', 'traffic'],
-  ];
-  try {
-    for (const enable of orders)
-      for (const disable of orders) {
-        const active = new Set();
-        for (const id of enable) {
-          layers[id].enable(app.viewer);
-          if (claimants.has(id)) active.add(id);
-          if (id === 'bikeshare')
-            assert.equal(bikeCamera.listenerCount('changed'), 1);
-          if (id === 'traffic') {
-            assert.equal(trafficCamera.listenerCount('changed'), 1);
-            assert.equal(trafficFrames.size, 1);
-          }
-          assert.deepEqual(
-            app.cameraThresholds(),
-            active.has('transit') ? [0.05] : [],
-          );
-          assert.equal(app.viewer.camera.percentageChanged, 0.5);
-        }
-        for (const id of disable) {
-          layers[id].disable(app.viewer);
-          active.delete(id);
-          assert.deepEqual(
-            app.cameraThresholds(),
-            active.has('transit') ? [0.05] : [],
-            `${enable} / ${disable} after ${id}`,
-          );
-          assert.equal(app.viewer.camera.percentageChanged, 0.5);
-        }
-        assert.equal(bikeCamera.listenerCount('changed'), 0);
-        assert.equal(trafficCamera.listenerCount('changed'), 0);
-        assert.equal(trafficCamera.listenerCount('moveEnd'), 0);
-        assert.equal(trafficFrames.size, 0);
-      }
-  } finally {
-    for (const layer of Object.values(layers)) layer.disable(app.viewer);
-  }
-});
-
 test('moving and stationary transit draw next to each other, above CCTV and Bikeshare and under flights', (t) => {
   const app = harness(t);
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON, 70);
-  const [still, moving] = app.layer
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON, 70);
+  const [still, moving] = app.layer.testing
     ._transitSetIdsForTest()
     .map((id) => app.draw.set(id).spec.drawOrder);
   assert.equal(still, spriteDrawOrder('transit'));
@@ -4396,7 +3869,7 @@ test('selected trail QA fixture survives repeated live CapMetro snapshots', asyn
     await import('../../data/transitFeeds.js');
   const app = harness(t, { at: { lat: 30.267, lon: -97.7431 } });
   app.layer.enable(app.viewer);
-  const { ingestion, selection } = app.layer._transitPartsForTest();
+  const { ingestion, selection } = app.layer.testing._transitPartsForTest();
   const now = Date.now();
   ingestion.applySnapshot(
     TRAIL_VISIBILITY_FEED,
@@ -4468,9 +3941,9 @@ for (const jump of ['setView', 'flyTo']) {
 test('selected history is prepared while its head is hidden and remains shown outside the head frustum', async (t) => {
   const app = harness(t);
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON);
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   entry.marker.show = false;
   app.state()._visible.delete(entry);
   app.state()._moving.delete(entry);
@@ -4490,9 +3963,9 @@ test('selected history is prepared while its head is hidden and remains shown ou
 test('selected draped history prepares geometry before surface heights resolve', async (t) => {
   const app = harness(t, { floorAt: () => undefined });
   app.layer.enable(app.viewer);
-  app.layer._loadTransitFleetForTest(1, BOSTON);
+  app.layer.testing._loadTransitFleetForTest(1, BOSTON);
   const entry = app.vehicles()[0],
-    parts = app.layer._transitPartsForTest();
+    parts = app.layer.testing._transitPartsForTest();
   delete entry.qaFloorM;
   entry.marker.show = false;
   entry.heightPending = true;
@@ -4635,6 +4108,7 @@ test('parked transit reprojects held and reported courses at the bounded camera 
         holdContinuousRender: noop,
         releaseContinuousRender: noop,
       },
+      ground: { GROUND_FLOOR_LIFT_M: 0 },
     },
     parts: { height: { nearGround: () => false }, trails: { update: noop } },
   });
@@ -4699,15 +4173,7 @@ test('parked transit reprojects held and reported courses at the bounded camera 
 
 test('a view with no feed reads its coverage prompt, not an undated feed', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, Date.now() / 1000)]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   assert.ok(app.layer.getStats().lastUpdate, 'Boston has a dated snapshot');
@@ -4751,21 +4217,13 @@ test('the prompt names the altitude the gate opens at, not 3,000 km', async (t) 
 /** A bus running north a step a poll, polled `polls` times; its key. */
 async function busRunningNorth(app, polls = 4, extra = {}) {
   let step = 0;
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('bus-1', 42.36 + step * 0.001, -71.06, reported(), {
-          stopId: 'place-1',
-          status: 'IN_TRANSIT_TO',
-          ...extra,
-        }),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('bus-1', 42.36 + step * 0.001, -71.06, reported(), {
+      stopId: 'place-1',
+      status: 'IN_TRANSIT_TO',
+      ...extra,
+    }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -4782,7 +4240,7 @@ test('the selected vehicle reads as a snapshot of its place, motion and source',
   const app = harness(t);
   const key = await busRunningNorth(app, 4, { speedMps: 9 });
   assert.equal(app.layer.getSelectedVehicle(), null);
-  app.layer._transitPartsForTest().selection.selectVehicle(key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(key);
   const view = app.layer.getSelectedVehicle();
   assert.ok(Object.isFrozen(view));
   assert.equal(view.key, key);
@@ -4806,7 +4264,7 @@ test('the selected vehicle reads as a snapshot of its place, motion and source',
 test('a vehicle read again while nothing changed is the snapshot read before', async (t) => {
   const app = harness(t);
   const key = await busRunningNorth(app);
-  app.layer._transitPartsForTest().selection.selectVehicle(key);
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(key);
   const first = app.layer.getSelectedVehicle();
   assert.equal(app.layer.getSelectedVehicle(), first, 'the same snapshot');
   // It moves on: a new snapshot at its new place, what did not change kept.
@@ -4844,6 +4302,12 @@ test('a held vehicle draws no 3D model either; let go, its model draws again', a
   assert.equal(models.drawn(key).length, 1, 'near the camera: its model');
   assert.equal(entry.modelOwnsVisual, true);
   assert.equal(entry.marker.show, false, 'its icon hands over');
+  assert.ok(
+    app.layer
+      .getDetectableObjects({ maxCount: 10, seed: 0 })
+      .some((contact) => contact.sourceId === key),
+    'drawn as its model, it keeps its detection entry',
+  );
 
   assert.equal(app.layer.setCockpitSubject(key), true);
   app.frame();
@@ -4907,7 +4371,7 @@ test('a held vehicle hides, keeps moving out of view, and lets go when it goes',
   app.lookAt({ west: 10, south: 10, east: 11, north: 11 });
   app.settle();
   assert.equal(
-    app.layer._transitPartsForTest().rendering.vehicleInView(entry),
+    app.layer.testing._transitPartsForTest().rendering.vehicleInView(entry),
     true,
   );
   const before = app.layer.getCockpitSubject().position.latitude;
@@ -4943,10 +4407,7 @@ test('a held vehicle hides, keeps moving out of view, and lets go when it goes',
 
   app.layer.setCockpitSubject(key);
   app.silence('mbta');
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot('mbta', 'MBTA', [], { fetchedAt: Date.now() }),
-  }));
+  serveMbta(app, () => []);
   for (let i = 0; i < MISSED_POLLS_TO_DROP + 1; i += 1) {
     app.run(TRANSIT_POLL_MS);
     await app.layer.update();
@@ -4995,15 +4456,9 @@ test('a held parked vehicle draws no icon; let go, it draws its icon again', asy
   // A parked bus with no course: nothing moves or turns its icon, so only the
   // hold itself can take the icon out of the set that draws it.
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [vehicle('bus-1', 42.36, -71.06, reported(), { stopId: 'place-1' })],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('bus-1', 42.36, -71.06, reported(), { stopId: 'place-1' }),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -5038,18 +4493,10 @@ test('a held parked vehicle draws no icon; let go, it draws its icon again', asy
 
 test('a hold moved to another vehicle lets the first go out of view', async (t) => {
   const app = harness(t);
-  app.serve('mbta', () => ({
-    status: 200,
-    body: snapshot(
-      'mbta',
-      'MBTA',
-      [
-        vehicle('bus-1', 42.36, -71.06, reported()),
-        vehicle('bus-2', 42.37, -71.05, reported()),
-      ],
-      { fetchedAt: Date.now() },
-    ),
-  }));
+  serveMbta(app, () => [
+    vehicle('bus-1', 42.36, -71.06, reported()),
+    vehicle('bus-2', 42.37, -71.05, reported()),
+  ]);
   app.layer.enable(app.viewer);
   await app.layer.update();
   app.settle();
@@ -5074,18 +4521,10 @@ test('a vehicle in view let go of a hold goes on from its own clock', async (t) 
       const app = harness(t, { floorAt: () => 5 });
       let fixAt = Date.now() - AGE_MS;
       let north = 42.36;
-      app.serve('mbta', () => ({
-        status: 200,
-        body: snapshot(
-          'mbta',
-          'MBTA',
-          [
-            vehicle('a', north, -71.06, fixAt / 1000),
-            vehicle('b', 42.37, -71.05, reported()),
-          ],
-          { fetchedAt: Date.now() },
-        ),
-      }));
+      serveMbta(app, () => [
+        vehicle('a', north, -71.06, fixAt / 1000),
+        vehicle('b', 42.37, -71.05, reported()),
+      ]);
       app.layer.enable(app.viewer);
       await app.layer.update();
       app.settle();
@@ -5148,4 +4587,308 @@ test('holding a vehicle out of view tells its view at once the floor it stands o
   assert.equal(app.layer.setCockpitSubject(entry.key), true);
   const floorM = app.layer.getCockpitSubject().position.groundHeightM;
   assert.ok(Math.abs(floorM - 100) < 1.5, `up the hill, got ${floorM} m`);
+});
+
+test('a reported vehicle asks for the terrain under it as a marker', async (t) => {
+  const app = harness(t);
+  const place = { lat: 42.36, lon: -71.06 };
+  app.serve('mbta', () => ({
+    status: 200,
+    body: snapshot(
+      'mbta',
+      'MBTA',
+      [vehicle('bus', place.lat, place.lon, reported())],
+      {
+        fetchedAt: Date.now(),
+      },
+    ),
+  }));
+  app.layer.enable(app.viewer);
+  const parts = app.layer.testing._transitPartsForTest();
+  const asked = [];
+  const requestHeight = parts.height.requestHeight;
+  parts.height.requestHeight = (lat, lon, entry, need) => {
+    asked.push({ lat, lon, need });
+    return requestHeight(lat, lon, entry, need);
+  };
+  await app.layer.update();
+  assert.ok(
+    asked.some(
+      (a) =>
+        a.lat === 42.36 && a.lon === -71.06 && a.need === TERRAIN_NEED.MARKER,
+    ),
+    JSON.stringify(asked),
+  );
+  asked.length = 0;
+  place.lat = 42.361;
+  place.lon = -71.061;
+  app.run(TRANSIT_POLL_MS);
+  await app.layer.update();
+  assert.ok(
+    asked.some(
+      (a) =>
+        a.lat === 42.361 && a.lon === -71.061 && a.need === TERRAIN_NEED.MARKER,
+    ),
+    JSON.stringify(asked),
+  );
+});
+
+test('the rendering part reads the surface version and terrain loading from the globe port', async (t) => {
+  const app = harness(t);
+  app.viewer.scene.globe.show = true;
+  const globe = findGlobe(app.viewer);
+  let progress = null,
+    offs = 0;
+  globe.on = (event, cb) => {
+    if (event !== 'progress') return () => {};
+    progress = cb;
+    return () => {
+      offs++;
+      progress = null;
+    };
+  };
+  app.layer.enable(app.viewer);
+  const parts = app.layer.testing._transitPartsForTest();
+  const first = parts.rendering.surfaceVersion();
+  app.viewer.terrainProvider = new Cesium.EllipsoidTerrainProvider();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.notEqual(
+    parts.rendering.surfaceVersion(),
+    first,
+    'a terrain swap is a new surface',
+  );
+  assert.equal(
+    parts.rendering.terrainSettled(),
+    true,
+    'a port that cannot tell counts as settled',
+  );
+  const loads = parts.rendering.terrainLoads();
+  progress({ tilesPending: 0, imageryPending: 0, terrainPending: 0 });
+  assert.equal(parts.rendering.terrainLoads(), loads);
+  progress({ tilesPending: 0, imageryPending: 0, terrainPending: 2 });
+  assert.equal(parts.rendering.terrainLoads(), loads + 1);
+  app.layer.disable(app.viewer);
+  assert.equal(offs, 1);
+});
+
+test('a model hands over at the icon’s drawn size, its preset’s scale and halo included', async (t) => {
+  const models = await fleetModelFakes();
+  const app = harness(t, { fleet: models.fleet, altitude: 1_000 });
+  models.watch(app.draw);
+  const key = await busRunningNorth(app);
+  const [entry] = app.vehicles();
+  const rendering = app.layer.testing._transitPartsForTest().rendering;
+  for (const style of ['normal', 'thermal']) {
+    app.style(style);
+    app.advance(250);
+    app.settle();
+    const item = rendering._modelItemForTest(key);
+    assert.ok(item, `${style}: a model item`);
+    // Under a mono preset the glyph draws larger and haloed (about 31 px).
+    assert.equal(item.symPx, entry.marker.width, style);
+    if (style === 'thermal') assert.ok(item.symPx > 25, `${item.symPx}`);
+  }
+});
+
+const SYDNEY = { lat: -33.8688, lon: 151.2093 };
+/** A feed a server's catalog lists that this build does not register. */
+const SERVER_FEED = Object.freeze({
+  id: 'server-sydney',
+  name: 'Sydney Light Rail',
+  operator: 'An operator',
+  region: 'Sydney, NSW',
+  center: { lat: SYDNEY.lat, lon: SYDNEY.lon },
+  loadRadiusKm: 40,
+  license: 'CC BY 4.0',
+  licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+  attribution: 'An operator',
+  historyRetention: false,
+  defaultMode: 'tram',
+});
+const tickImmediate = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a feed the server catalog adds is polled and drawn where the camera looks', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const app = harness(t, { at: SYDNEY });
+  assert.deepEqual(
+    transitFeedsInRange(SYDNEY.lat, SYDNEY.lon, 40),
+    [],
+    'no registered feed covers Sydney',
+  );
+  app.serve('feeds', () => ({
+    status: 200,
+    body: { feeds: [...publicTransitCatalog(), SERVER_FEED] },
+  }));
+  app.serve(SERVER_FEED.id, () => ({
+    status: 200,
+    body: snapshot(
+      SERVER_FEED.id,
+      SERVER_FEED.name,
+      [vehicle('t1', SYDNEY.lat, SYDNEY.lon, reported(), { routeId: 'L1' })],
+      { fetchedAt: Date.now() },
+    ),
+  }));
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  await app.layer.update();
+  assert.ok(app.requested.includes('/api/transit/feeds'));
+  assert.ok(
+    app.requested.includes(`/api/transit/vehicles/${SERVER_FEED.id}`),
+    'the catalog feed is polled',
+  );
+  const [entry] = app.vehicles();
+  assert.equal(entry.feedId, SERVER_FEED.id);
+  // No route type: its mode is the catalog's default.
+  assert.equal(entry.mode, 'tram');
+  assert.ok(app.credits.includes(`transit-${SERVER_FEED.id}`));
+  app.settle();
+  app.layer.testing._transitPartsForTest().selection.selectVehicle(entry.key);
+  const card = app.overlaySources.get('transit-selected')?.[0];
+  assert.match(card.details.join(' | '), /Sydney Light Rail · Sydney, NSW/);
+});
+
+test('without a catalog, or with the built-in one, the registry feeds are polled as before', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  for (const catalog of [null, publicTransitCatalog()]) {
+    await t.test(catalog ? 'built-in catalog' : 'catalog fails', async (t) => {
+      const app = harness(t);
+      if (catalog)
+        app.serve('feeds', () => ({ status: 200, body: { feeds: catalog } }));
+      serveMbta(app, () => [vehicle('bus-1', 42.36, -71.06, reported())]);
+      app.layer.enable(app.viewer);
+      for (let i = 0; i < 4; i += 1) await tickImmediate();
+      await app.layer.update();
+      const expected = transitFeedsInRange(BOSTON.lat, BOSTON.lon).map(
+        (feed) => feed.id,
+      );
+      assert.deepEqual(
+        [...app.state()._activeFeeds.keys()].sort(),
+        expected.sort(),
+      );
+      for (const id of expected)
+        assert.equal(app.state()._activeFeeds.get(id), getTransitFeed(id));
+      assert.deepEqual(
+        app.vehicles().map((entry) => entry.key),
+        ['mbta:bus-1'],
+      );
+    });
+  }
+});
+
+test('a failing catalog is asked for again with a backoff while the layer is on', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t);
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  const asked = () =>
+    app.requested.filter((url) => url === '/api/transit/feeds').length;
+  assert.equal(asked(), 1);
+  app.advance(CATALOG_RETRY_FIRST_MS - 1);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 1);
+  app.advance(1);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 2);
+  assert.equal(catalogRetryDelayMs(2), 2 * CATALOG_RETRY_FIRST_MS);
+  assert.equal(catalogRetryDelayMs(99), CATALOG_RETRY_MAX_MS);
+  app.layer.disable(app.viewer);
+  app.advance(CATALOG_RETRY_MAX_MS);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 2, 'stopped with the layer');
+});
+
+test('a vehicle placed from its timetable is drawn dimmed with a hollow halo; its card says so', async (t) => {
+  const app = harness(t);
+  serveMbta(app, () => [
+    vehicle('live', 42.36, -71.06, reported(), { routeId: 'Red' }),
+    vehicle('sched:T1', 42.362, -71.062, reported(), {
+      routeId: 'Red',
+      positionSource: 'schedule',
+      headsign: 'Alewife',
+    }),
+    vehicle('odd', 42.364, -71.064, reported(), { positionSource: 'psychic' }),
+  ]);
+  app.layer.enable(app.viewer);
+  await app.layer.update();
+  app.settle();
+  const byKey = new Map(app.vehicles().map((entry) => [entry.key, entry]));
+  assert.deepEqual(
+    [...byKey.keys()].sort(),
+    ['mbta:live', 'mbta:sched:T1'],
+    'a position from an unknown source is not drawn',
+  );
+  const live = byKey.get('mbta:live');
+  const placed = byKey.get('mbta:sched:T1');
+  assert.equal(live.timetable, false);
+  assert.equal(placed.timetable, true);
+  const opaque = colourOf(live.marker.color);
+  const dimmed = colourOf(placed.marker.color);
+  assert.equal(opaque.alpha, 1);
+  assert.ok(Math.abs(dimmed.alpha - TIMETABLE_POSITION_ALPHA) < 1e-9);
+  for (const channel of ['red', 'green', 'blue'])
+    assert.ok(
+      Math.abs(dimmed[channel] - opaque[channel]) < 1e-6,
+      `the same mode colour, dimmed (${channel})`,
+    );
+  const svg = (uri) =>
+    Buffer.from(uri.split(',')[1], 'base64').toString('utf8');
+  assert.ok(svg(placed.marker.image).includes(TIMETABLE_RING));
+  assert.ok(!svg(live.marker.image).includes(TIMETABLE_RING));
+
+  const selection = app.layer.testing._transitPartsForTest().selection;
+  selection.selectVehicle(placed.key);
+  let text = app.overlaySources.get('transit-selected')[0].details.join(' | ');
+  assert.match(text, /Timetable position/);
+  assert.doesNotMatch(text, /Reported/);
+  selection.selectVehicle(live.key);
+  text = app.overlaySources.get('transit-selected')[0].details.join(' | ');
+  assert.match(text, /Reported/);
+  assert.doesNotMatch(text, /Timetable position/);
+});
+
+test('camera moves never bring a failed catalog forward: it waits for its backoff', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t);
+  app.layer.enable(app.viewer);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  const asked = () =>
+    app.requested.filter((url) => url === '/api/transit/feeds').length;
+  assert.equal(asked(), 1);
+  const { viewport } = app.layer.testing._transitPartsForTest();
+  for (let i = 0; i < 5; i += 1) {
+    viewport.runProximityCheck();
+    for (let j = 0; j < 4; j += 1) await tickImmediate();
+  }
+  assert.equal(asked(), 1, 'five checks before the retry ask nothing');
+  assert.equal(app.state()._catalogFailures, 1);
+  app.advance(CATALOG_RETRY_FIRST_MS);
+  for (let i = 0; i < 4; i += 1) await tickImmediate();
+  assert.equal(asked(), 2, 'the retry asks once');
+  assert.equal(app.state()._catalogFailures, 2);
+});
+
+test('turning the layer off and on never brings a failed catalog forward', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const app = harness(t);
+  const flush = async () => {
+    for (let i = 0; i < 4; i += 1) await tickImmediate();
+  };
+  const asked = () =>
+    app.requested.filter((url) => url === '/api/transit/feeds').length;
+  app.layer.enable(app.viewer);
+  await flush();
+  assert.equal(asked(), 1);
+  app.layer.disable(app.viewer);
+  app.layer.enable(app.viewer);
+  await flush();
+  assert.equal(asked(), 1, 'nothing asked on enable before the backoff');
+  app.advance(CATALOG_RETRY_FIRST_MS - 1_000);
+  await flush();
+  assert.equal(asked(), 1);
+  app.advance(1_000);
+  await flush();
+  assert.equal(asked(), 2, 'asked once when the backoff is due');
+  app.advance(1_000);
+  await flush();
+  assert.equal(asked(), 2);
 });

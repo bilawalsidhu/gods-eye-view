@@ -28,6 +28,7 @@
 import * as Cesium from 'cesium';
 import { acquireCameraInput } from './cameraInput.js';
 import { sameEye } from './common.js';
+import { reuseEyeGroundHeight } from './eyeGroundHeight.js';
 
 /**
  * The input port's events for a controller made before the port: listeners
@@ -190,6 +191,8 @@ export function createControlledCamera({
   const own = scene.screenSpaceCameraController;
   const ownCollision = own?.enableCollisionDetection;
   if (own && ownCollision !== undefined) own.enableCollisionDetection = false;
+  // With it off, Cesium need not read the ground under the eye every frame.
+  const giveBackGroundHeight = reuseEyeGroundHeight(scene);
 
   let disposed = false;
   return {
@@ -223,6 +226,7 @@ export function createControlledCamera({
         made.destroy();
       } finally {
         ownInput.release();
+        if (!scene.isDestroyed?.()) giveBackGroundHeight();
         if (own && ownCollision !== undefined && !scene.isDestroyed?.())
           own.enableCollisionDetection = ownCollision;
       }

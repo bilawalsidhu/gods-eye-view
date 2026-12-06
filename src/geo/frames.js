@@ -4,18 +4,17 @@
  * east-north-up frame at a point, rotation about an axis, and the offset a
  * heading, pitch and range puts an eye at.
  */
-import { WGS84, geodeticSurfaceNormal } from './ellipsoid.js';
+import { geodeticSurfaceNormalInto } from './ellipsoid.js';
 import {
   EPSILON14,
   PI_OVER_TWO,
   add,
   clamp,
-  clone,
+  copyInto,
   cross,
   dot,
   equalsEpsilon,
   negate,
-  normalize,
   scale,
   sub,
   vec,
@@ -52,23 +51,38 @@ export const isIdentity = (frame) =>
 
 /** East-north-up at `origin`. */
 export function eastNorthUp(origin) {
+  return eastNorthUpInto(origin, {
+    x: vec(),
+    y: vec(),
+    z: vec(),
+    origin: vec(),
+  });
+}
+
+/** Write the local basis into an existing frame for a per-contact render sweep. */
+export function eastNorthUpInto(origin, out) {
+  const { x: east, y: north, z: up } = out;
+  copyInto(origin, out.origin);
+  east.z = 0;
   if (
     equalsEpsilon(origin.x, 0, EPSILON14) &&
     equalsEpsilon(origin.y, 0, EPSILON14)
   ) {
-    // At a pole: east is +y, north points away from the pole.
     const sign = Math.sign(origin.z) || 1;
-    return {
-      x: vec(0, 1, 0),
-      y: vec(-sign, 0, 0),
-      z: vec(0, 0, sign),
-      origin: clone(origin),
-    };
+    east.x = north.y = north.z = up.x = up.y = 0;
+    east.y = 1;
+    north.x = -sign;
+    up.z = sign;
+  } else {
+    geodeticSurfaceNormalInto(origin, up);
+    const horizontal = Math.sqrt(origin.y * origin.y + origin.x * origin.x);
+    east.x = -origin.y / horizontal;
+    east.y = origin.x / horizontal;
+    north.x = -up.z * east.y;
+    north.y = up.z * east.x;
+    north.z = up.x * east.y - up.y * east.x;
   }
-  const up = geodeticSurfaceNormal(origin);
-  const east = normalize(vec(-origin.y, origin.x, 0));
-  const north = cross(up, east);
-  return { x: east, y: north, z: up, origin: clone(origin) };
+  return out;
 }
 
 export const frameVector = (frame, v) =>
@@ -83,6 +97,32 @@ export const inverseFrameVector = (frame, v) =>
   vec(dot(frame.x, v), dot(frame.y, v), dot(frame.z, v));
 export const inverseFramePoint = (frame, p) =>
   inverseFrameVector(frame, sub(p, frame.origin));
+
+/**
+ * The heading, pitch and roll that turn the east-north-up frame at
+ * `position` onto `direction` and `up`, exactly: straight down included,
+ * where a renderer reading angles off a direction rounds the roll away.
+ */
+export function anglesAt(position, direction, up) {
+  const enu = eastNorthUp(position);
+  const d = inverseFrameVector(enu, direction);
+  const u = inverseFrameVector(enu, up);
+  // From both components: near straight down `asin` would lose precision.
+  const pitch = Math.atan2(d.z, Math.hypot(d.x, d.y));
+  // Straight up or down, any heading will do: the roll takes the rest.
+  const a = Math.abs(d.x) + Math.abs(d.y) > 0 ? Math.atan2(d.y, d.x) : 0;
+  const across = vec(-Math.sin(a), Math.cos(a), 0);
+  const lifted = vec(
+    Math.cos(a) * -Math.sin(pitch),
+    Math.sin(a) * -Math.sin(pitch),
+    Math.cos(pitch),
+  );
+  return {
+    heading: Math.PI / 2 - a,
+    pitch,
+    roll: Math.atan2(-dot(u, across), dot(u, lifted)),
+  };
+}
 
 /** Rotate `v` about unit `axis` by `angle` (right-handed). */
 export function rotate(v, axis, angle) {
@@ -112,37 +152,6 @@ export function offsetFromHeadingPitchRange(heading, pitch, range) {
     -h,
   );
   return scale(negate(offset), range);
-}
-
-/** The range the default renderer frames a sphere of no size from. */
-const MINIMUM_FIT_RANGE_M = 100;
-
-/**
- * Where the eye stands to follow a target, as the default renderer framed
- * an entity it started following with no view of its own: looking at the
- * centre of `sphere`, heading north, pitched down 45° (steeper far from the
- * ground), at the range that fits the sphere in view (100 m for one of no
- * size), within the camera's zoom limits. Returned as the eye's offset from
- * the centre, east-north-up there; `at` is where the target stands.
- * @param {{radius: number}} sphere
- * @param {{x: number, y: number, z: number}} at
- * @param {{fovy?: number, aspectRatio?: number, minDistance?: number,
- *   maxDistance?: number}} view The camera's field of view and zoom limits.
- */
-export function followOffsetFitting(sphere, at, view = {}) {
-  const fovy = Number.isFinite(view.fovy) ? view.fovy : Math.PI / 3;
-  const aspect = Number.isFinite(view.aspectRatio) ? view.aspectRatio : 1;
-  const tanPhi = Math.tan(fovy / 2);
-  const tanTheta = aspect * tanPhi;
-  let range =
-    sphere.radius === 0
-      ? MINIMUM_FIT_RANGE_M
-      : Math.max(sphere.radius / tanTheta, sphere.radius / tanPhi);
-  const { minDistance = 0, maxDistance = Infinity } = view;
-  range = Math.min(Math.max(range, minDistance), maxDistance);
-  const factor =
-    2 - 1 / Math.max(1, Math.hypot(at.x, at.y, at.z) / WGS84.radii.x);
-  return offsetFromHeadingPitchRange(0, (-Math.PI / 4) * factor, range);
 }
 
 /**

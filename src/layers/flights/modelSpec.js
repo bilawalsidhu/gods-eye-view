@@ -4,6 +4,26 @@ import {
   aircraftModelSpec,
   fleetModelSet,
 } from '../../data/fleetModels.js';
+import { isStationClass } from '../../data/aircraftClass.js';
+
+/** What a ground station's model is chosen by: a ground station's type. */
+export const GROUND_STATION_MODEL = Object.freeze({ typeCode: 'GRND' });
+
+/**
+ * What picks the model of a contact of a class: a station or test
+ * transmitter (`isStationClass`, a ground transmitter among them) draws the
+ * ground station's mast whatever its type, as its icon is the mast; any other
+ * contact is chosen by its own type, category and callsign. For the layers
+ * that class a ground transmitter by its class alone (Local ADS-B, Military
+ * Flights), so the model, and its cache key, follow the class.
+ * @template T
+ * @param {T} aircraft
+ * @param {string|null|undefined} klass Its {@link classifyAircraft} class.
+ * @returns {T|typeof GROUND_STATION_MODEL}
+ */
+export function modelAircraftOfClass(aircraft, klass) {
+  return isStationClass(klass) ? GROUND_STATION_MODEL : aircraft;
+}
 
 /**
  * What an aircraft draws with before the fleet model set has loaded: no

@@ -5,10 +5,14 @@ import * as Cesium from 'cesium';
 import { VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { layerFeedState } from '../../data/feedState.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
-import { ROTOR_STILL_FRAME, rotorFrame } from '../../data/rotorFrames.js';
+import { ROTOR_STILL_FRAME } from '../../data/aircraftIcons.js';
+import { HELICOPTER_VIEW } from '../../data/aircraftViews.js';
+import { spriteFrame } from '../../data/spriteFrames.js';
+
+/** A helicopter's rotor frame while its rotor turns. */
+const rotorFrame = (id, nowMs) => spriteFrame(HELICOPTER_VIEW, id, nowMs, true);
 import {
   createLocalAdsbLayer,
-  HEARD_BY_RECEIVER,
   localAdsbCardModel,
   localAdsbReceiverLine,
   localAdsbStatus,
@@ -25,6 +29,11 @@ import { inputFor } from '../../input/dispatcher.js';
 import { MISSION_LABEL, fakeInput } from '../../input/testDoubles.mjs';
 import { hexColor } from '../../render/color.js';
 import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
+import {
+  _resetSelectionForTest,
+  claimSelection,
+  currentSelection,
+} from '../../data/clickSelect.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 
 const MAGENTA = hexColor('#ff4fd8');
@@ -141,6 +150,21 @@ function fakeViewer(viewer = { scene: {} }, pose = {}) {
   const camera = fakeCameraPort({
     pose: { right: { x: 0, y: 1, z: 0 }, up: { x: 0, y: 0, z: 1 }, ...pose },
   });
+  // What a click asks of the camera: its centring flights, and any follow.
+  camera.flights = [];
+  camera.follows = [];
+  Object.assign(camera.port, {
+    flyTo(destination, options) {
+      camera.flights.push({ destination, options });
+      return { done: Promise.resolve('complete'), cancel() {} };
+    },
+    cancelFlight() {},
+    followed: null,
+    follow(target) {
+      camera.follows.push(target);
+      camera.port.followed = target;
+    },
+  });
   const query = {
     drillPick: (x, y, { limit } = {}) =>
       (viewer.drillHits ?? []).slice(0, limit),
@@ -223,6 +247,7 @@ async function enabledLayer(receiver, clock, feeds = null, options = {}) {
     feeds,
     services: { ...services, ...options.services },
     now: () => clock.now,
+    ...(options.resolveAsset ? { resolveAsset: options.resolveAsset } : {}),
   });
   layer.init(viewer);
   await layer.enable();
@@ -293,6 +318,11 @@ test('local aircraft use their class silhouette at one size in magenta', async (
       .details[1],
     'Helicopter · A7',
   );
+  assert.equal(
+    layer.getAnalystRecords().find((row) => row.icao24 === 'a0b702')
+      ?.aircraftClass,
+    'helicopter',
+  );
 
   // On the ground the silhouette shrinks like a grounded public flight.
   receiver.set({
@@ -317,6 +347,65 @@ test('local aircraft use their class silhouette at one size in magenta', async (
   const [detectable] = layer.getDetectableObjects();
   assert.equal(detectable.sourceId, 'a0b702');
   assert.equal(detectable.type, 'AIR');
+});
+
+test('on a renderer that draws view sheets, local aircraft draw their view along their track, airport vehicles too; masts stay flat', async (t) => {
+  const { aircraftViewRef } = await import('../../data/aircraftViews.js');
+  const { AIRCRAFT_VIEWS } = await import('../../data/aircraftViews.js');
+  const viewer = { scene: {} };
+  const camera = fakeCameraPort({
+    pose: { right: { x: 0, y: 1, z: 0 }, up: { x: 0, y: 0, z: 1 } },
+  });
+  const { draw } = bindFakeDraw(viewer, {
+    camera: camera.port,
+    query: { drillPick: () => [] },
+    capabilities: new Set(['viewSheets']),
+  });
+  fakeInput(viewer);
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  const { layer } = await enabledLayer(receiver, clock, null, {
+    viewer: { draw, viewer },
+    resolveAsset: (url) => `/gev${url}`,
+  });
+  t.after(() => layer.destroy());
+  // Registered once, at the layer's own asset URL.
+  assert.deepEqual(draw.viewSheets, [
+    [
+      AIRCRAFT_VIEWS.id,
+      { ...AIRCRAFT_VIEWS.sheet, image: '/gev/sprites/aircraft-views.webp' },
+    ],
+  ]);
+  receiver.set({
+    aircraft: [
+      record({ trackDeg: 0 }),
+      record({ icao: 'a0b702', category: 'A7' }),
+      record({ icao: 'a0c001', category: 'C1', trackDeg: 90 }),
+      record({ icao: 'a0c003', category: 'C3', trackDeg: 90 }),
+    ],
+  });
+  await layer.update();
+  const icon = iconOf(draw, 'local-adsb:abc123');
+  assert.equal(icon.image, aircraftViewRef('airliner'));
+  assert.equal(icon.rotationMode, 'course');
+  assert.equal(icon.course, 0);
+  assert.equal('rotation' in icon, false);
+  assert.deepEqual(icon.size, [20, 20]);
+  assert.deepEqual(icon.color, MAGENTA);
+  assert.equal(
+    iconOf(draw, 'local-adsb:a0b702').image,
+    aircraftViewRef('helicopter', rotorFrame('local-adsb:a0b702', clock.now)),
+    'the rotor turns through the sheet',
+  );
+  const vehicle = iconOf(draw, 'local-adsb:a0c001');
+  assert.equal(vehicle.image, aircraftViewRef('vehicle'));
+  assert.equal(vehicle.rotationMode, 'course');
+  assert.equal(vehicle.course, 90);
+  assert.deepEqual(vehicle.color, hexColor(VEHICLE_TINT_CSS));
+  const mast = iconOf(draw, 'local-adsb:a0c003');
+  assert.equal(mast.image, aircraftIcon('station'));
+  assert.equal(mast.rotationMode, 'screen');
+  assert.equal(mast.rotation, 0);
 });
 
 test('local airport vehicles draw the amber vehicle sprite, ground stations the upright mast', async (t) => {
@@ -474,7 +563,8 @@ test('selecting an aircraft draws a magenta trail of the fixes the receiver hear
       ],
     });
     await layer.update();
-    if (second === 1) assert.equal(layer.selectAircraft('abc123'), true);
+    if (second === 1)
+      assert.equal(layer.pickById('abc123', { center: false }), true);
   }
   assert.equal(trails.length, 1);
   assert.equal(trails[0].options.color, '#ff4fd8');
@@ -513,7 +603,7 @@ test('the trail head runs from the last fix to the marker every frame, dimmed be
   t.after(() => layer.destroy());
   receiver.set({ aircraft: [record()] });
   await layer.update();
-  assert.equal(layer.selectAircraft('abc123'), true);
+  assert.equal(layer.pickById('abc123', { center: false }), true);
   // The head is the shared trail's head line.
   const trailSet = () => draw.find('trail:');
   const heads = () =>
@@ -571,55 +661,6 @@ test('the trail head runs from the last fix to the marker every frame, dimmed be
   await layer.disable();
   assert.equal(listeners.has('preRender'), false, 'frames stop when off');
   assert.equal(heads().length, 0, 'the head leaves with the selection');
-});
-
-test('adsbdb type, operator and route reach the card for the selected aircraft only', async (t) => {
-  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
-  const clock = { now: 100_000 };
-  const queries = [];
-  const { layer, calls } = await enabledLayer(receiver, clock, null, {
-    services: {
-      enrichment: {
-        async getEnrichment(query) {
-          queries.push(`${query.kind}:${query.id}`);
-          if (query.kind === 'type')
-            return { found: true, typeCode: 'B407', typeName: 'Bell 407' };
-          return {
-            found: true,
-            airline: 'Air Evac',
-            origin: { code: 'AUS', lat: 0.1, lon: 0 },
-            destination: { code: 'SAT', lat: -0.1, lon: 0 },
-          };
-        },
-      },
-    },
-  });
-  t.after(() => layer.destroy());
-  receiver.set({
-    aircraft: [
-      record({ icao: 'a0b702', callsign: 'EVC145', category: 'A7' }),
-      record({ icao: 'def456', callsign: 'OTHER1' }),
-    ],
-  });
-  await layer.update();
-  assert.deepEqual(queries, [], 'no request per contact');
-  assert.equal(layer.selectAircraft('a0b702'), true);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  assert.deepEqual([...queries].sort(), ['route:EVC145', 'type:a0b702']);
-  const entity = calls.carriers.get('local-adsb:a0b702');
-  assert.deepEqual(readEntityRecord(entity)?.labelModel.details.slice(0, 4), [
-    'ICAO A0B702 · EVC145',
-    'Helicopter · A7',
-    'Air Evac · Bell 407',
-    'AUS → SAT',
-  ]);
-  assert.equal(
-    readEntityRecord(entity)?.labelModel.details.at(-1),
-    'Heard by your receiver · 1090 MHz · browser SDR',
-  );
-  layer.selectAircraft('a0b702');
-  await layer.update();
-  assert.equal(queries.length, 2, 'each key is asked for once');
 });
 
 test('the DISPLAY 3D toggle gives local aircraft their fleet models in their mesh colours', async (t) => {
@@ -723,9 +764,9 @@ test('selecting a marker publishes the readout card and eviction clears it', asy
   assert.equal(metadata.id, 'local-adsb:abc123');
   assert.equal(metadata.layerId, 'local-adsb');
   assert.equal(metadata.properties.icao, 'abc123');
-  assert.equal(layer.selectAircraft('abc123'), true);
+  assert.equal(layer.pickById('abc123', { center: false }), true);
   assert.deepEqual(calls.selected, ['local-adsb:abc123']);
-  assert.equal(layer.selectAircraft('ffffff'), false);
+  assert.equal(layer.pickById('ffffff', { center: false }), false);
 
   clock.now = 200_000;
   await layer.update();
@@ -757,7 +798,6 @@ test('the click card lists identity, kinematics, freshness and the receiver line
     'POSITION 4 S AGO · 48 MSGS',
     'Heard by your receiver · 1090 MHz · browser SDR',
   ]);
-  assert.equal(HEARD_BY_RECEIVER, 'Heard by your receiver');
   const bare = localAdsbCardModel(
     record({
       callsign: null,
@@ -776,6 +816,11 @@ test('the click card lists identity, kinematics, freshness and the receiver line
     'V/S -1,280 FPM',
     'POSITION 0 S AGO · 1 MSG',
   ]);
+  assert.equal(
+    localAdsbCardModel(record({ trackDeg: 359.7 }), 100_000).details[1],
+    'ALT 10,000 FT · GS 180 KT · TRK 0°',
+    'a 359.7° track reads 0°, not 360°',
+  );
 });
 
 test('layer stats guide the operator to the Radio card until ADS-B is streaming', () => {
@@ -832,7 +877,7 @@ test('the receiver line names every band and source that heard the aircraft', ()
   );
   assert.equal(
     localAdsbReceiverLine({ icao: 'abc123' }),
-    HEARD_BY_RECEIVER,
+    'Heard by your receiver',
     'a record without band or source keeps the plain line',
   );
 });
@@ -991,7 +1036,7 @@ test('row status reflects decoder feeds and the browser SDR together', () => {
 
   // No feeds configured: the WebUSB statuses are unchanged.
   assert.deepEqual(status(idle, null), {
-    source: 'RTL-SDR · WebUSB',
+    source: 'Browser SDR · WebUSB',
     status: 'idle',
     statusMessage: 'connect a receiver in Radio',
   });
@@ -1181,7 +1226,7 @@ function iconPick(draw, id) {
 
 /** A viewer with a canvas and scripted picks, plus the layer's click action.
  *  A click drills through the viewer's `drillHits`. */
-function clickHarness() {
+function clickHarness(pose = {}) {
   const scene = {
     canvas: {},
     pickResult: null,
@@ -1191,7 +1236,7 @@ function clickHarness() {
     drillPick: () =>
       (base.viewer.drillHits ?? []).map((hit) => ({ primitive: {}, id: hit })),
   };
-  const base = fakeViewer({ scene });
+  const base = fakeViewer({ scene }, pose);
   return {
     scene,
     viewer: base,
@@ -1219,6 +1264,104 @@ test('clicking the selected aircraft keeps it selected and republishes its card'
   harness.click();
   assert.deepEqual(calls.selected, ['local-adsb:abc123', 'local-adsb:abc123']);
   assert.deepEqual(calls.cleared, []);
+});
+
+test('a click on a local aircraft selects it and centres it once; a drag keeps it', async (t) => {
+  _resetSelectionForTest();
+  t.after(() => _resetSelectionForTest());
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  // Looking straight down on (0°, 0°) from 20 km.
+  const harness = clickHarness({
+    height: 20_000,
+    position: { x: 6_378_137 + 20_000, y: 0, z: 0 },
+    direction: { x: -1, y: 0, z: 0 },
+  });
+  const { layer, calls, draw } = await enabledLayer(receiver, clock, null, {
+    viewer: harness.viewer,
+  });
+  t.after(() => layer.destroy());
+  receiver.set({ aircraft: [record()] });
+  await layer.update();
+  harness.scene.pickResult = iconPick(draw, 'local-adsb:abc123');
+  harness.click();
+  const camera = harness.viewer.camera;
+  assert.deepEqual(calls.selected, ['local-adsb:abc123']);
+  assert.equal(camera.flights.length, 1, 'one centring flight');
+  assert.equal(camera.follows.length, 0, 'never followed');
+  assert.equal(camera.flights[0].options.maxHeight, 0);
+  assert.equal(currentSelection()?.layerId, 'local-adsb');
+  // A drag on the map is no click: the aircraft stays selected.
+  harness.scene.pickResult = null;
+  harness.viewer.input.down({ x: 10, y: 10 });
+  harness.viewer.input.move({ x: 240, y: 180 }, { x: 10, y: 10 });
+  harness.viewer.input.up({ x: 240, y: 180 });
+  assert.deepEqual(calls.cleared, []);
+  assert.equal(currentSelection()?.layerId, 'local-adsb');
+  assert.equal(camera.flights.length, 1);
+  assert.equal(camera.port.followed, null);
+  // Another layer's selection lets it go.
+  claimSelection('flights', 'def456');
+  assert.equal(calls.cleared.length, 1);
+});
+
+test('a click on a moving local aircraft meets it where it will be when the camera arrives', async (t) => {
+  _resetSelectionForTest();
+  t.after(() => _resetSelectionForTest());
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  // Looking straight down on (0°, 0°) from 20 km: north is +z.
+  const harness = clickHarness({
+    height: 20_000,
+    position: { x: 6_378_137 + 20_000, y: 0, z: 0 },
+    direction: { x: -1, y: 0, z: 0 },
+  });
+  const { layer, draw } = await enabledLayer(receiver, clock, null, {
+    viewer: harness.viewer,
+  });
+  t.after(() => layer.destroy());
+  // 180 kt due north: about 93 m in the second the camera takes.
+  receiver.set({ aircraft: [record({ groundSpeedKt: 180, trackDeg: 0 })] });
+  await layer.update();
+  harness.scene.pickResult = iconPick(draw, 'local-adsb:abc123');
+  harness.click();
+  const [flight] = harness.viewer.camera.flights;
+  const northM = flight.destination.z;
+  assert.ok(northM > 80 && northM < 110, `led by ${northM} m`);
+});
+
+test('a pick selects the aircraft its card names, by marker id, ICAO hex or callsign', async (t) => {
+  _resetSelectionForTest();
+  t.after(() => _resetSelectionForTest());
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  const harness = clickHarness({
+    height: 20_000,
+    position: { x: 6_378_137 + 20_000, y: 0, z: 0 },
+    direction: { x: -1, y: 0, z: 0 },
+  });
+  const { layer, calls } = await enabledLayer(receiver, clock, null, {
+    viewer: harness.viewer,
+  });
+  t.after(() => layer.destroy());
+  receiver.set({
+    aircraft: [
+      record(),
+      record({ icao: 'def456', callsign: 'LOCAL2', lat: 0.01 }),
+    ],
+  });
+  await layer.update();
+  assert.equal(layer.pickById('LOCAL2', { center: false }), true);
+  assert.deepEqual(calls.selected, ['local-adsb:def456']);
+  assert.equal(harness.viewer.camera.flights.length, 0);
+  assert.equal(currentSelection()?.id, 'local-adsb:def456');
+  assert.equal(layer.isSelected('LOCAL2'), true);
+  assert.equal(layer.isSelected('def456'), true);
+  assert.equal(layer.isSelected('LOCAL1'), false, 'never another aircraft');
+  assert.equal(layer.pickById('abc123'), true);
+  assert.equal(harness.viewer.camera.flights.length, 1, 'centred as a click');
+  assert.equal(layer.isSelected('local-adsb:abc123'), true);
+  assert.equal(layer.pickById('NOBODY'), false);
 });
 
 // The card or label painted on top takes the click: a local aircraft under
@@ -1499,4 +1642,24 @@ test('a tap near a local aircraft but on nothing selects nothing, as the exact p
   harness.viewer.viewer.drillHits = [];
   harness.click();
   assert.deepEqual(calls.selected, []);
+});
+
+test('analyst records carry the vertical rate in metres per second', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const { layer } = await enabledLayer(receiver, { now: 100_000 });
+  t.after(() => layer.destroy());
+  receiver.set({
+    aircraft: [
+      record({ verticalRateFpm: -1_000 }),
+      record({ icao: 'a0b702', verticalRateFpm: null }),
+    ],
+  });
+  await layer.update();
+  const rows = layer.getAnalystRecords();
+  const descending = rows.find((row) => row.icao24 === 'abc123');
+  assert.ok(Math.abs(descending.verticalRateMps - -5.08) < 1e-9);
+  assert.equal(
+    rows.find((row) => row.icao24 === 'a0b702').verticalRateMps,
+    null,
+  );
 });

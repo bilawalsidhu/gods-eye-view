@@ -8,18 +8,21 @@ import {
   satelliteOwner,
   tleEpochMs,
 } from './classes.js';
-import { ISS_NORAD } from './policy.js';
+import { ISS_COMPANION_COARSE_M, ISS_NORAD } from './policy.js';
 import { trackedStation } from './stationModels.js';
 
 /** The layer id a satellite subject carries through Cockpit events and state. */
-export const SATELLITE_COCKPIT_LAYER_ID = 'satellites';
+const SATELLITE_COCKPIT_LAYER_ID = 'satellites';
 
 /**
- * While the Cockpit rides a satellite, every other orbit ring (the ISS ring
- * included) draws at this fraction of its normal alpha, so the rings stay
- * legible without competing with the nadir picture.
+ * While the Cockpit rides a satellite, every other orbit ring draws at this
+ * fraction of its normal alpha, so the rings stay legible without competing
+ * with the nadir picture.
  */
 export const COCKPIT_ORBIT_DIM_FACTOR = 0.3;
+
+/** The most sub-satellite points one ground-track request returns. */
+export const GROUND_TRACK_MAX_POINTS = 512;
 
 /**
  * Who and what a catalog entry is: class, COSPAR id, TLE, owner, operator.
@@ -35,10 +38,17 @@ function satelliteIdentity(noradId, sat) {
   const epochMs = tleEpochMs(sat.satrec);
   const identity = Object.freeze({
     satelliteClass,
-    cosparId: sat.satcat?.cosparId || cosparIdFromTleLine1(sat.line1),
+    cosparId:
+      sat.satcat?.cosparId || sat.cosparId || cosparIdFromTleLine1(sat.line1),
+    // The epoch comes from the SGP4 record, so an OMM element set has one
+    // too; the lines exist only for TLE text, and the TLE disclosure needs both.
     tle:
-      sat.line1 && sat.line2 && epochMs !== null
-        ? Object.freeze({ line1: sat.line1, line2: sat.line2, epochMs })
+      epochMs !== null
+        ? Object.freeze({
+            line1: sat.line1 || null,
+            line2: sat.line2 || null,
+            epochMs,
+          })
         : null,
     owner: freezeOwner(
       satelliteOwner({ ucs: sat.ucs, satcat: sat.satcat, satelliteClass }),
@@ -98,12 +108,16 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     groundTrackDeg: Number.isFinite(fix.groundTrackDeg)
       ? fix.groundTrackDeg
       : null,
+    // Earth-relative horizontal sub-satellite ground speed, m/s.
+    groundSpeedMps: Number.isFinite(fix.groundSpeedMps)
+      ? fix.groundSpeedMps
+      : null,
     stale: false,
     // src/layers/satellites/classes.js: 'stations'|'imaging'|'telecom'|'starlink'|
     // 'probes'|'debris'.
     satelliteClass: identity.satelliteClass,
     // Whether its class may be ridden in the orbital view (debris may not);
-    // the Cockpit's entry gate reads it (orbitEntryAllowed).
+    // the Cockpit's entry gate reads it (entryAllowed).
     enterable: satelliteClassEnterable(identity.satelliteClass),
     // International designator, e.g. '1998-067A'.
     cosparId: identity.cosparId,
@@ -187,9 +201,7 @@ export function createCockpitSubject({ state: layerState, parts }) {
     const hiddenPath = layerState._cockpitHiddenPath;
     if (hiddenPath !== null && (!held || hiddenPath !== tracked)) {
       const hasPath = layerState._orbitPaths.has(hiddenPath);
-      // The ISS's ring also follows its class (and its tracking).
-      if (hasPath && hiddenPath === ISS_NORAD) parts.controls._syncIssOrbit();
-      else if (hasPath)
+      if (hasPath)
         parts.rendering._setOrbitPathShown(
           hiddenPath,
           parts.controls.satelliteVisualsVisible(
@@ -218,6 +230,26 @@ export function createCockpitSubject({ state: layerState, parts }) {
 
   const methods = {
     /**
+     * Whether a satellite in the catalog can be ridden in the orbital view:
+     * its class decides (debris never is). Asked before it is tracked, so a
+     * card offers the orbital view only where entry would follow.
+     * @param {string|number} noradId
+     * @returns {boolean} False for a satellite the catalog does not hold.
+     */
+    cockpitEnterable(noradId) {
+      const id = parts.tracking._normalizeTrackedNorad(noradId);
+      const sat = id === null ? null : layerState._catalog.get(id);
+      if (!sat) return false;
+      // Read as satelliteIdentity reads it, without keeping it: the catalog's
+      // records may still refine the class before the satellite is ridden.
+      return satelliteClassEnterable(
+        sat.cockpitIdentity?.satelliteClass ||
+          sat.satelliteClass ||
+          classifySatellite({ noradId: id, name: sat.name, group: sat.group }),
+      );
+    },
+
+    /**
      * The tracked satellite as Cockpit subject info, from the same per-frame
      * SGP4 sample the dot and the follow camera use.
      * @returns {{kind: 'satellite', layerId: 'satellites', id: string,
@@ -226,7 +258,7 @@ export function createCockpitSubject({ state: layerState, parts }) {
      *   velocityMps: number|null, stale: false,
      *   satelliteClass: 'stations'|'imaging'|'telecom'|'starlink'|'probes'|'debris',
      *   cosparId: string|null,
-     *   tle: {line1: string, line2: string, epochMs: number}|null,
+     *   tle: {line1: string|null, line2: string|null, epochMs: number}|null,
      *   owner: {countryCode: string|null, label: string|null}|null,
      *   operator: string|null}|null} Null while the layer is off or nothing
      *   is tracked.
@@ -247,14 +279,28 @@ export function createCockpitSubject({ state: layerState, parts }) {
      * cache the dot and follow camera read, never a separate propagation.
      * @param {{x: number, y: number, z: number}} [result] Receives the
      *   position.
+     * @param {{drawnFor: string|number, ground?: object}} [drawn] For a
+     *   render overlay, read the dot already drawn for this NORAD id. The
+     *   camera cache can already be prepared for the next frame. If supplied,
+     *   ground receives lat, lon, altitudeM and headingDeg at the dot's epoch.
      * @returns {{x: number, y: number, z: number}|null} Null while the layer is off, nothing
      *   is tracked or no sample has propagated.
      */
-    getCockpitPosition(result) {
+    getCockpitPosition(result, drawn) {
       if (!layerState._enabled || layerState._trackedNorad === null)
         return null;
-      if (!parts.tracking._getTrackedFramePosition()) return null;
-      const { x, y, z } = layerState._trackedFrameCartesian;
+      let position;
+      if (drawn) {
+        if (Number(drawn.drawnFor) !== layerState._trackedNorad) return null;
+        position = parts.rendering._trackedDrawnPosition(drawn.ground);
+        if (!position) return null;
+      } else {
+        if (!parts.tracking._getTrackedFramePosition()) return null;
+        layerState._trackedCameraReadFrame =
+          parts.rendering._drawnFrameNumber();
+        position = layerState._trackedFrameCartesian;
+      }
+      const { x, y, z } = position;
       const out = result ?? {};
       out.x = x;
       out.y = y;
@@ -263,10 +309,57 @@ export function createCockpitSubject({ state: layerState, parts }) {
     },
 
     /**
-     * Where the Cockpit camera sits and looks when the subject is the
-     * station: a view from a point on the ISS model (issMounts.js) in place
-     * of the straight-down picture. The station offers several (from Nauka,
-     * from Zarya, from a docked vehicle), whichever of its entries is ridden.
+     * The tracked satellite's ground track: its sub-satellite points from
+     * `fromMs` to `toMs` every `stepMs`, propagated as the dot is (SGP4, so
+     * the Earth turning under the orbit is in it). The Cockpit draws the
+     * imaging sensor's Swath and Reach along it. At most
+     * GROUND_TRACK_MAX_POINTS; a time SGP4 cannot propagate (a decayed
+     * orbit) is left out, so the points may be fewer than the steps, and
+     * each carries its time to show where.
+     * @param {{fromMs: number, toMs: number, stepMs: number}} window Epoch ms.
+     * @returns {Array<{latitude: number, longitude: number, atMs: number}>|null}
+     *   Null while the layer is off, nothing is tracked or the window is not
+     *   a range.
+     */
+    getCockpitGroundTrack({ fromMs, toMs, stepMs } = {}) {
+      if (!layerState._enabled || layerState._trackedNorad === null)
+        return null;
+      const sat = layerState._catalog.get(layerState._trackedNorad);
+      if (!sat?.satrec) return null;
+      if (
+        ![fromMs, toMs, stepMs].every(Number.isFinite) ||
+        stepMs <= 0 ||
+        toMs < fromMs
+      )
+        return null;
+      const count = Math.min(
+        GROUND_TRACK_MAX_POINTS,
+        Math.floor((toMs - fromMs) / stepMs) + 1,
+      );
+      const points = [];
+      for (let i = 0; i < count; i += 1) {
+        const atMs = fromMs + i * stepMs;
+        const pos = parts.orbits.propagatePosition(sat.satrec, new Date(atMs));
+        if (
+          pos &&
+          Number.isFinite(pos.latitude) &&
+          Number.isFinite(pos.longitude)
+        )
+          points.push({
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+            atMs,
+          });
+      }
+      return points;
+    },
+
+    /**
+     * Where the Cockpit camera sits and looks when the subject is a
+     * station: a view from a point on its model (issMounts.js,
+     * tiangongMounts.js) in place of the straight-down picture. Each station
+     * offers several (on the ISS from Nauka, from Zarya, from a docked
+     * vehicle), whichever of its entries is ridden.
      * @param {string|null} [key] The view asked for; the first on offer when
      *   it is not given or not on offer.
      * @returns {{position: object, direction: object, up: object,
@@ -278,11 +371,44 @@ export function createCockpitSubject({ state: layerState, parts }) {
      */
     getCockpitMount(key = null) {
       if (!_cockpitHeld()) return null;
-      // The station the subject belongs to; a station without views on its
-      // model (Tiangong) answers null, and the Cockpit keeps the nadir picture.
+      // The station the subject belongs to; until its model has loaded it
+      // answers null, and the Cockpit keeps the nadir picture.
       return (
         trackedStation(layerState, parts)?.model?._cockpitMount?.(key) ?? null
       );
+    },
+
+    /**
+     * Entries sharing a ridden station's place, left out of Next and Closest.
+     * Drawn points shortlist candidates within the station model's coarse reach.
+     * Tracking compares both orbits at one instant to confirm a companion.
+     * @returns {Array<number>} Empty outside the Cockpit or off a station.
+     */
+    getCockpitCompanions() {
+      if (!_cockpitHeld()) return [];
+      const station = trackedStation(layerState, parts);
+      if (!station) return [];
+      const ids = new Set(layerState._dockedCompanions);
+      const at = parts.rendering._pointPosition(station.norad);
+      if (at) {
+        ids.add(station.norad);
+        const reachSq = ISS_COMPANION_COARSE_M ** 2;
+        for (const noradId of layerState._points.keys()) {
+          if (noradId === station.norad) continue;
+          const p = parts.rendering._pointPosition(noradId);
+          if (!p) continue;
+          const dx = p.x - at.x;
+          const dy = p.y - at.y;
+          const dz = p.z - at.z;
+          if (
+            dx * dx + dy * dy + dz * dz <= reachSq &&
+            parts.tracking._dockedToStation(noradId) === station.norad
+          )
+            ids.add(noradId);
+        }
+      }
+      ids.delete(layerState._trackedNorad);
+      return [...ids];
     },
 
     /**

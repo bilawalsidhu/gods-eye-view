@@ -1,19 +1,28 @@
+import { greatCircleKm } from '../../geoDistance.js';
+import { insertRanked } from '../../data/insertRanked.js';
 import { rayEllipsoid, toLonLatH } from '../../geo/ellipsoid.js';
 import { rectangleCenter } from '../../geo/rectangle.js';
 import { toDegrees, toRadians } from '../../geo/vector.js';
 import { drawOf, findCamera } from '../../render/rendererOf.js';
 import { hexColor } from '../../render/color.js';
-import { formatNumber, msg, t } from '../../i18n/index.js';
+import { formatNumber, msg, t, tn } from '../../i18n/index.js';
+// The bands in short, beside the score's name (LEVEL_MEASURE).
+import { GNSS_BAND_WORDS } from '../../data/layerCodeWords.js';
 import { translateFeedError } from '../../ui/statusText.js';
 import {
   GNSS_LEVEL_COLORS,
   GNSS_WINDOW_MS,
   accumulateGnssObservations,
   binGnssCells,
+  gnssAreaRecord,
+  gnssCellKey,
   gnssCellRing,
   gnssProvenance,
   pruneGnssObservations,
 } from './records.js';
+/** Farthest a sampled area answers for a point it does not cover (km). */
+const NEAREST_SAMPLE_KM = 400;
+
 export * from './records.js';
 export { createAdsbGnssSource } from './source.js';
 
@@ -21,7 +30,7 @@ export { createAdsbGnssSource } from './source.js';
  * The draw set the cells are drawn in starts with this; each layer has its
  * own (`gnss-integrity:1`, …), so several can share a renderer.
  */
-export const GNSS_SET_PREFIX = 'gnss-integrity';
+const GNSS_SET_PREFIX = 'gnss-integrity';
 let instances = 0;
 
 /** Low stays visible over land so coverage reads apart from no data. */
@@ -31,6 +40,19 @@ const LEVEL_LABELS = Object.freeze({
   medium: msg('Low-accuracy score 2–10%'),
   high: msg('Low-accuracy score > 10%'),
 });
+const LEVEL_MEASURE = msg('Low-accuracy score');
+const EMPTY_POPULATION = Object.freeze([]);
+/** Worst first. */
+const LEVEL_RANK = Object.freeze({ high: 2, medium: 1, low: 0 });
+
+function compareAreas(a, b) {
+  return (
+    LEVEL_RANK[b.level] - LEVEL_RANK[a.level] ||
+    b.percentDegraded - a.percentDegraded ||
+    b.degraded - a.degraded ||
+    a.id.localeCompare(b.id)
+  );
+}
 
 /** The middle of a degree rectangle, across the antimeridian too. */
 function degreesCentre(rect) {
@@ -223,10 +245,13 @@ export function createGnssIntegrityLayer({
       if (_viewer)
         throw new Error('GNSS integrity layer is already initialized');
       // The cells never take part in picks: ground geometry under them
-      // (another layer's polygons) stays pickable.
+      // (another layer's polygons) stays pickable. They are an overlay:
+      // drawn flat over the 3D tiles and terrain, never draped onto the
+      // tiles (where a cell hundreds of kilometres wide streaks through
+      // them) nor hidden under them, and hidden past the horizon.
       _fills = drawOf(viewer).shapes({
         id: `${GNSS_SET_PREFIX}:${++instances}`,
-        clampTo: 'both',
+        clampTo: 'overlay',
         pickable: false,
         show: false,
       });
@@ -399,6 +424,131 @@ export function createGnssIntegrityLayer({
               }
             : {}),
         })),
+      };
+    },
+
+    /**
+     * The navigation-accuracy score band (its legend label, level and
+     * colour) and raw report counts for the already-binned cell under a
+     * point, or for the nearest sampled area within 400 km, marked
+     * `nearest: true` with its distance in `detail`. Null while off or when
+     * no sample lies within 400 km.
+     */
+    getValueAt(lat, lon) {
+      if (!_enabled || !_cells.length) return null;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+      if (Math.abs(lat) > 90) return null;
+      let id;
+      try {
+        id = gnssCellKey(lat, lon);
+      } catch {
+        return null;
+      }
+      let cell = _cells.find((candidate) => candidate.id === id);
+      // No sample here: the nearest sampled area within reach, said so.
+      let nearestKm = null;
+      if (!cell) {
+        for (const candidate of _cells) {
+          const km = greatCircleKm({ lat, lon }, candidate);
+          if (
+            km <= NEAREST_SAMPLE_KM &&
+            (nearestKm === null || km < nearestKm)
+          ) {
+            cell = candidate;
+            nearestKm = km;
+          }
+        }
+        if (!cell) return null;
+      }
+      return {
+        value: t(LEVEL_LABELS[cell.level]),
+        detail:
+          nearestKm === null
+            ? tn(
+                cell.aircraft,
+                '{degraded} of {count} aircraft reported low accuracy',
+                '{degraded} of {count} aircraft reported low accuracy',
+                { degraded: formatNumber(cell.degraded) },
+              )
+            : t('Nearest sample · {n} km away', {
+                n: formatNumber(Math.max(1, Math.round(nearestKm))),
+              }),
+        ...(nearestKm !== null && { nearest: true }),
+        at: cell.observedAt,
+        // The legend band and its colour, so a reading can match the map,
+        // and the band in short beside the score's name.
+        level: cell.level,
+        color: GNSS_LEVEL_COLORS[cell.level],
+        short: t(GNSS_BAND_WORDS[cell.level]),
+        measure: t(LEVEL_MEASURE),
+      };
+    },
+
+    /**
+     * A sampled area's card record by its cell id; null once it has left
+     * the window or while the layer is off.
+     */
+    getContextRecord(id) {
+      const cell = _enabled && _cells.find((candidate) => candidate.id === id);
+      return cell
+        ? gnssAreaRecord(cell, { windowMs, source: layer.source })
+        : null;
+    },
+
+    /** Sampled cells for spatial filtering, empty while the layer is off. */
+    getContextPopulation() {
+      return _enabled ? _cells : EMPTY_POPULATION;
+    },
+
+    /**
+     * What Context shows of the layer at globe view: the areas sampled, by
+     * band, the worst of them, and that they are a regional sample. Null
+     * while off.
+     */
+    getContextSummary({ population }) {
+      if (!_enabled) return null;
+      const counts = { low: 0, medium: 0, high: 0 };
+      const worst = [];
+      for (const cell of population) {
+        counts[cell.level]++;
+        if (LEVEL_RANK[cell.level] > 0)
+          insertRanked(worst, cell, 3, compareAreas);
+      }
+      const n = counts.low + counts.medium + counts.high;
+      return {
+        ...(_lastUpdate !== null &&
+          (!_lastError || _cells.length > 0) && {
+            headline: tn(n, '{n} area', '{n} areas', {
+              n: formatNumber(n),
+            }),
+          }),
+        bands: ['low', 'medium', 'high'].map((level) => ({
+          id: level,
+          label: GNSS_BAND_WORDS[level],
+          color: GNSS_LEVEL_COLORS[level],
+          count: counts[level],
+        })),
+        // Without areas worse than the best band, the layer's own name heads it.
+        ...(worst.length
+          ? { itemsLabel: t('Least accurate sampled areas') }
+          : {}),
+        items: worst.map((area) => ({
+          key: `gnss-integrity:${area.id}`,
+          lead: t(GNSS_BAND_WORDS[area.level]),
+          level: area.level,
+          color: GNSS_LEVEL_COLORS[area.level],
+          text: tn(
+            area.aircraft,
+            '{degraded} of {count} aircraft',
+            '{degraded} of {count} aircraft',
+            { degraded: formatNumber(area.degraded) },
+          ),
+          lat: area.lat,
+          lon: area.lon,
+          // Opens the area's own card.
+          record: gnssAreaRecord(area, { windowMs, source: layer.source }),
+        })),
+        note: t('Sampled around views you visited'),
       };
     },
 

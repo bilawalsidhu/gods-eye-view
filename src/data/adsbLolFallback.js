@@ -1,8 +1,21 @@
-import { readAdsbVerticalRateFpm } from '../sources/adsbFields.js';
+import {
+  OPENSKY_EMITTER_CATEGORY,
+  isReadsbGroundTransmitter,
+  readAdsbVerticalRateFpm,
+} from '../sources/adsbFields.js';
+import { FOOT_M, KNOT_MPS } from './units.js';
 
-const KNOT_TO_MPS = 0.514444;
-const FOOT_TO_M = 0.3048;
 const FPM_TO_MPS = 0.00508;
+
+// ADS-B emitter category → OpenSky integer category
+const EMITTER_CATEGORY_TO_OPENSKY = Object.freeze(
+  Object.fromEntries(
+    Object.entries(OPENSKY_EMITTER_CATEGORY).map(([code, category]) => [
+      category,
+      Number(code),
+    ]),
+  ),
+);
 
 function finiteNumber(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -14,22 +27,7 @@ function emitterCategory(value) {
   const category = String(value || '')
     .trim()
     .toUpperCase();
-  const categories = {
-    A1: 2,
-    A2: 3,
-    A3: 4,
-    A4: 5,
-    A5: 6,
-    A6: 7,
-    A7: 8,
-    B1: 9,
-    B2: 10,
-    B3: 11,
-    B4: 12,
-    B6: 14,
-    B7: 15,
-  };
-  return categories[category] || 0;
+  return EMITTER_CATEGORY_TO_OPENSKY[category] || 0;
 }
 
 /**
@@ -80,13 +78,13 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
     Number.isFinite(seen) ? Math.max(0, nowSeconds - seen) : null,
     longitude,
     latitude,
-    barometricFeet === null ? null : barometricFeet * FOOT_TO_M,
+    barometricFeet === null ? null : barometricFeet * FOOT_M,
     onGround,
-    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_TO_MPS,
+    groundSpeedKnots === null ? null : groundSpeedKnots * KNOT_MPS,
     track,
     verticalRateFpm === null ? null : verticalRateFpm * FPM_TO_MPS,
     null,
-    geometricFeet === null ? null : geometricFeet * FOOT_TO_M,
+    geometricFeet === null ? null : geometricFeet * FOOT_M,
     aircraft?.squawk || null,
     aircraft?.spi === 1,
     0,
@@ -98,7 +96,7 @@ export function normalizeAdsbLolAircraftState(aircraft, nowSeconds) {
  * Normalize an adsb.lol point response to an OpenSky-compatible response.
  * Invalid rows and positionless contacts are intentionally excluded.
  * @param {object} payload adsb.lol v2 response.
- * @returns {{time:number,states:Array[],emergencyByIcao?:object,typeByIcao?:object}}
+ * @returns {{time:number,states:Array[],emergencyByIcao?:object,typeByIcao?:object,transmitterByIcao?:string[]}}
  */
 export function normalizeAdsbLolPointResponse(payload) {
   const responseNow = finiteNumber(payload?.now);
@@ -115,6 +113,7 @@ export function normalizeAdsbLolPointResponse(payload) {
   const admitted = new Set();
   const statuses = [];
   const types = [];
+  const transmitters = [];
   for (const row of aircraft) {
     const state = normalizeAdsbLolAircraftState(row, nowSeconds);
     if (!state) continue;
@@ -128,6 +127,7 @@ export function normalizeAdsbLolPointResponse(payload) {
       statuses.push([id, row.emergency.trim().toLowerCase()]);
     const type = typeof row.t === 'string' ? row.t.trim().toUpperCase() : '';
     if (type) types.push([id, type]);
+    if (isReadsbGroundTransmitter(row)) transmitters.push(id);
   }
   const emergencyByIcao = Object.fromEntries(statuses);
   const typeByIcao = Object.fromEntries(types);
@@ -138,5 +138,8 @@ export function normalizeAdsbLolPointResponse(payload) {
     // The ICAO type designator (readsb `t`), so the aircraft is classed from
     // its first fix instead of after a lookup.
     ...(types.length ? { typeByIcao } : {}),
+    // Ground transmitters (emitter category C0, which the state vector's
+    // category cannot carry), so they class as ground stations.
+    ...(transmitters.length ? { transmitterByIcao: transmitters } : {}),
   };
 }

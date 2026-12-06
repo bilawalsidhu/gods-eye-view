@@ -1,15 +1,19 @@
 import { msg } from '../../../../i18n/marker.js';
+import { requestWithDeadline } from '../../../../sources/requestDeadline.js';
+import { readResponseJsonCapped } from '../../../../sources/httpBody.js';
 import { NEAREST_RADIUS_M } from '../../policy.js';
 import {
   MAPILLARY_GRAPH_HOST,
   NEAREST_IMAGE_FIELDS,
   NEAREST_LIMIT,
   NEAREST_TIMEOUT_MS,
+  OVERVIEW_MAX_BYTES,
+  OVERVIEW_MAX_CELLS,
   SEQUENCE_IMAGE_FIELDS,
   SEQUENCE_IMAGES_LIMIT,
 } from './policy.js';
 
-/** English data: the Street Level panel translates it. */
+/** English data: Street Level's UI translates it. */
 const NO_ANSWER = msg('Mapillary did not answer in time — try again');
 
 /** HTTP error flagged `keyRequired`, `keyRejected` or `retryAfterSec` (429). */
@@ -27,11 +31,22 @@ export class MapillarySourceError extends Error {
   }
 }
 
-async function readJsonOrThrow(response, label) {
+/**
+ * The response's JSON, or an error for a failed status. With `maxBytes` the
+ * body is read capped: an oversized body (or an abort) throws.
+ */
+async function readJsonOrThrow(
+  response,
+  label,
+  { maxBytes = null, signal } = {},
+) {
   let payload = null;
   try {
-    payload = await response.json();
-  } catch {
+    payload = maxBytes
+      ? await readResponseJsonCapped(response, maxBytes, signal)
+      : await response.json();
+  } catch (error) {
+    if (error?.code === 'RESPONSE_TOO_LARGE' || signal?.aborted) throw error;
     /* status is authoritative */
   }
   if (!response.ok)
@@ -70,6 +85,7 @@ export function createMapillarySource({
   const urls = {
     status: '/api/mapillary/status',
     tiles: '/api/mapillary/tiles',
+    overview: '/api/mapillary/overview',
     graph: MAPILLARY_GRAPH_HOST,
     ...endpoints,
   };
@@ -78,39 +94,15 @@ export function createMapillarySource({
     if (!timeoutMs) return graphOnce(path, params, { signal });
     // The whole answer, body included, within `timeoutMs`; the caller's
     // abort still wins.
-    if (signal?.aborted) throw signal.reason;
-    const controller = new AbortController();
-    const onAbort = () => controller.abort(signal.reason);
-    signal?.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(
-      () =>
-        controller.abort(
-          new MapillarySourceError(NO_ANSWER, {
-            status: 504,
-          }),
-        ),
-      timeoutMs,
-    );
     try {
-      // A body that never ends is given up too, whatever the fetch does.
-      const gaveUp = new Promise((_, reject) =>
-        controller.signal.addEventListener(
-          'abort',
-          () => reject(controller.signal.reason),
-          { once: true },
-        ),
+      return await requestWithDeadline(
+        (deadline) => graphOnce(path, params, { signal: deadline }),
+        { signal, timeoutMs },
       );
-      return await Promise.race([
-        graphOnce(path, params, { signal: controller.signal }),
-        gaveUp,
-      ]);
     } catch (error) {
-      if (signal?.aborted) throw signal.reason;
-      if (controller.signal.aborted) throw controller.signal.reason;
+      if (!signal?.aborted && error?.name === 'TimeoutError')
+        throw new MapillarySourceError(NO_ANSWER, { status: 504 });
       throw error;
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -150,6 +142,27 @@ export function createMapillarySource({
         cache: 'no-store',
       });
       return readJsonOrThrow(response, 'Mapillary status');
+    },
+
+    /** World coverage cells `[lon, lat, count, pointLon, pointLat]` (mean point, count, one real point of the cell); `configured: false` without a server token. */
+    async getOverview({ signal } = {}) {
+      const response = await fetchImpl(urls.overview, { signal });
+      const payload = await readJsonOrThrow(response, 'Mapillary overview', {
+        maxBytes: OVERVIEW_MAX_BYTES,
+        signal,
+      });
+      if (
+        payload?.cells != null &&
+        (!Array.isArray(payload.cells) ||
+          payload.cells.length > OVERVIEW_MAX_CELLS)
+      )
+        throw new MapillarySourceError(
+          'Mapillary overview sent too many cells',
+          {
+            status: response.status,
+          },
+        );
+      return payload;
     },
 
     /** Raw protobuf bytes for one tile; an empty array means no data. */

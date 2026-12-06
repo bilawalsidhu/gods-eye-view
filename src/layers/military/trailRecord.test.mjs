@@ -698,3 +698,81 @@ test('military: a report arriving after the plane has stopped far back: it jumps
     h.restore();
   }
 });
+
+test('military: a held tracked plane reads POSITION UNCONFIRMED, not STALE, and is drawn dimmed', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    assert.equal(h.tracking._trackedStaleCue(ICAO).dimmed, false);
+    Object.assign(h.flightState.records.data.get(ICAO), {
+      positionUnconfirmed: true,
+      positionCandidate: { lat: 43, lon: -18.05, ms: T0 + 40 * SEC },
+    });
+    h.flightState.records.fixRepeated.add(ICAO);
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'POSITION UNCONFIRMED',
+      dimmed: true,
+    });
+    const label = h.tracking._buildTrackedLabel(
+      h.flightState.records.data.get(ICAO),
+      ICAO,
+    );
+    assert.match(label, /POSITION UNCONFIRMED/);
+    assert.doesNotMatch(label, /STALE/);
+    assert.equal(h.tracking._trackedIconColor()[3], STALE_ALPHA);
+  } finally {
+    h.restore();
+  }
+});
+
+test('military: a tracked plane that really stopped reporting still reads STALE, position in doubt or not', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    h.flightState.records.missingPolls.set(ICAO, 1);
+    h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'STALE',
+      dimmed: true,
+    });
+  } finally {
+    h.restore();
+  }
+});
+
+test('military: a flagged position the feed keeps re-sending reads STALE: nothing is held back', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(pastReport(-2));
+    h.flightState.records.data.get(ICAO).positionUnconfirmed = true;
+    h.flightState.records.fixRepeated.add(ICAO);
+    assert.deepEqual(h.tracking._trackedStaleCue(ICAO), {
+      text: 'STALE',
+      dimmed: true,
+    });
+  } finally {
+    h.restore();
+  }
+});
+
+test('military: a report marked to break before lifts the pen in the tracked trail', () => {
+  const { fixes, info } = outOfCoverage();
+  const h = harness({ fixes, info, nowMs: pastReport(-5) });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.tracking._appendTrailFix(
+      Cesium.Cartesian3.fromDegrees(-108.0133, 43, 6_400),
+      T0 + 60 * SEC,
+      { breakBefore: true },
+    );
+    assert.equal(h.flightState._trailFixes.at(-1).breakBefore, true);
+  } finally {
+    h.restore();
+  }
+});

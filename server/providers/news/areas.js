@@ -27,9 +27,9 @@ let territories = [];
  * Country features without a code ("-99": Somaliland, Northern Cyprus,
  * sovereign base areas, no man's lands) are kept apart as territories.
  */
-function loadCountries(read = () => JSON.parse(readFileSync(PACK, 'utf8'))) {
+function loadCountries() {
   if (countries) return countries;
-  const pack = read();
+  const pack = JSON.parse(readFileSync(PACK, 'utf8'));
   const decimals = pack.meta?.decimals ?? 3;
   const byCode = new Map();
   const codeless = [];
@@ -61,12 +61,6 @@ function loadCountries(read = () => JSON.parse(readFileSync(PACK, 'utf8'))) {
   return countries;
 }
 
-/** Test seam: read another pack (or the bundled one again). */
-export function resetCountries(read) {
-  countries = null;
-  if (read) loadCountries(read);
-}
-
 const geometries = (entry) => entry.parts.map((part) => geometryOf(part));
 
 let disputed = null;
@@ -92,7 +86,7 @@ function loadDisputed() {
 }
 
 /** The disputed area at a point, or null. */
-export function disputedAt(lat, lon) {
+function disputedAt(lat, lon) {
   return (
     loadDisputed().find((area) =>
       area.rings.some((ring) => pointInRing(ring, lat, lon)),

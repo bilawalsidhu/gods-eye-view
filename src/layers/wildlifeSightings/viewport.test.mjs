@@ -1,11 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  wildlifeViewportBoxes,
-  snapWildlifeBox,
-  boxIntersects,
-  retryDelayMs,
-} from './viewport.js';
+import { wildlifeViewportBoxes, boxIntersects } from './viewport.js';
+import { snapWildlifeBox } from './bounds.js';
 import { ACARTIA_GUARD_BOX } from './policy.js';
 import { getWildlifeHeightBand } from './model.js';
 
@@ -116,11 +112,4 @@ test('height bands retain representations across +/-5% and switch beyond +/-10%'
   assert.equal(getWildlifeHeightBand(1_000_000), 'cells');
   assert.equal(getWildlifeHeightBand(30_000), 'cards');
   assert.equal(getWildlifeHeightBand(30_000, 'global'), 'cards');
-});
-
-test('retry guidance doubles from 30 seconds to a four-minute ceiling', () => {
-  assert.deepEqual(
-    [undefined, 30_000, 60_000, 120_000, 240_000].map(retryDelayMs),
-    [30_000, 60_000, 120_000, 240_000, 240_000],
-  );
 });

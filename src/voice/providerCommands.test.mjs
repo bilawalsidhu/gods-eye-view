@@ -13,19 +13,11 @@ import { createPointerTracker } from './pointerContext.js';
 import { createReferentRegistry } from './referents.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
 import { setLocale, t } from '../i18n/index.js';
+import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { applicationPinia } from '../ui/vueRuntime.js';
 
 const PROVIDER_KEY = 'gev.voice.provider';
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 
 // A real control whose listeners, removals and provider focus are counted.
 // Removal is counted but keeps the control, so an interaction after teardown
@@ -272,7 +264,7 @@ function compositionFixture(
             const job = (async () => {
               if (attempt !== generation || hooks.signal.aborted) return;
               if (gateStarts(instance)) {
-                const gate = deferred();
+                const gate = Promise.withResolvers();
                 instance.gates.push(gate);
                 await gate.promise;
               }
@@ -599,6 +591,8 @@ test('active switch keeps PTT mode, retires the held key, and disposes before mo
   assert.equal(f.facade.sendTextCommand('hello'), 'gemini:hello');
   assert.deepEqual(first.texts, []);
   assert.deepEqual(second.texts, ['hello']);
+  const cards = useEntityCardStore(applicationPinia());
+  const beforeZoom = cards.viewCommandRevision;
   const result = await f.facade.runner('adjust_camera_zoom', {
     direction: 'in',
     amount: 'little',
@@ -609,6 +603,7 @@ test('active switch keeps PTT mode, retires the held key, and disposes before mo
     'the actual shared action runner remains usable after switching',
   );
   assert.equal(f.state.zooms, 1);
+  assert.equal(cards.viewCommandRevision, beforeZoom + 1);
 });
 
 for (const initialState of ['idle', 'error']) {

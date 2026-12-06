@@ -1,4 +1,6 @@
 import { findCamera } from '../../render/rendererOf.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
+import { clone } from '../../geo/vector.js';
 import {
   turnRateFromFixHistory,
   liftRepeatedGroundFix,
@@ -8,9 +10,15 @@ import {
 import {
   historyAfterTrail,
   mergeAircraftTimelineFixes,
+  recordsGeoid,
 } from '../../data/timelineHistory.js';
-import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
-import { followsClock } from './policy.js';
+import {
+  fixesToFloor,
+  settleTimelineRecord,
+  unsettleTimelineRecord,
+} from '../../data/timelineRecord.js';
+import { POSITION_HISTORY_LIMIT } from '../flights/recordPolicy.js';
+import { followsClock, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
 import { observeLiveAircraft } from '../flights/placed.js';
 
@@ -49,6 +57,7 @@ export function createMilitarySnapshotRenderer({
   motion,
   icons,
   queries,
+  timelineRecords = null,
 }) {
   const { warmGroundFloor, cachedGroundFloor } = groundFloor;
   const { registerMilitaryIcaos } = militaryRegistry;
@@ -69,35 +78,42 @@ export function createMilitarySnapshotRenderer({
     if (!flightState._icons) return { count: 0, ids: new Set() };
     const currentIcaos = new Set();
     const receiptNowMs = snapshot.observedAtMs;
-    records.beginSnapshot(snapshot.observedAtMs);
+    // Following the clock, fixes are taken as reported: no quadrant check.
+    records.beginSnapshot(
+      snapshot.observedAtMs,
+      followsClock(flightState) ? null : snapshot.records,
+    );
     // Live, the display delay follows how late this delivery's reports are.
     if (!replace && !followsClock(flightState))
       noteDelivery(flightState, snapshot);
-    // Field-test fix (RS46): coarse floor cells to warm for the below-ground
-    // clamp — collected during the loop (low airborne contacts only),
-    // batch-resolved once after it. Never a fetch inside the loop.
+    // Coarse floor cells to warm for the below-ground clamp — collected during
+    // the loop (low airborne contacts only), batch-resolved once after it.
+    // Never a fetch inside the loop.
     const _floorWarmPoints = [];
 
     for (const aircraft of snapshot.records) {
       const icao24 = aircraft.id;
 
       currentIcaos.add(icao24);
-      const { prevMeta, meta, groundFlipped, fixEpochMs } = records.receive(
-        aircraft,
-        {
-          observedAtMs: receiptNowMs,
-          floorWarmPoints: _floorWarmPoints,
-          modelOwnsVisual: aircraft.onGround
-            ? rendering._modelOwnsVisual(icao24)
-            : false,
-        },
-      );
-      const position = motion._fixPosition(
+      const shownOnGround = unsettleTimelineRecord(flightState, icao24);
+      const ownFloor =
+        followsClock(flightState) &&
+        Boolean(aircraft.fixes) &&
+        timelineRecords?.floors(icao24) === true;
+      const { prevMeta, meta, fixEpochMs } = records.receive(aircraft, {
+        observedAtMs: receiptNowMs,
+        floorWarmPoints: _floorWarmPoints,
+        modelOwnsVisual: aircraft.onGround
+          ? rendering._modelOwnsVisual(icao24)
+          : false,
+        followsClock: followsClock(flightState),
+        ownFloor,
+      });
+      const position = fromDegrees(
         meta.rawLon,
         meta.rawLat,
         meta.renderAltitudeM,
       );
-      if (groundFlipped) flightState._groundSnap.forget(icao24);
       const isTracked = icao24 === flightState._trackedIcao;
 
       // Following the clock, a record may carry its own track around the
@@ -110,8 +126,24 @@ export function createMilitarySnapshotRenderer({
             meta,
             meta.speedMps,
             snapshot.observedAtMs ?? fixEpochMs,
+            { geoidHeight: recordsGeoid(records) },
           )
         : null;
+      // The record is the snapshot's moment; it is shown at the clock's.
+      if (timelineHistory) {
+        flightState._positionHistory.set(icao24, timelineHistory);
+        // Drawn close, it stands on the ground under each of its fixes.
+        if (ownFloor) {
+          timelineRecords.floor(icao24);
+          _floorWarmPoints.push(
+            ...fixesToFloor(timelineHistory, flightState.now()),
+          );
+        }
+        settleTimelineRecord(flightState, icao24, writeTimelineState);
+      }
+      const groundFlipped =
+        shownOnGround !== null && shownOnGround !== (meta.onGround === true);
+      if (groundFlipped) flightState._groundSnap.forget(icao24);
       // A host-supplied placement, if any, is told every fix as taken.
       observeLiveAircraft(
         flightState,
@@ -129,12 +161,12 @@ export function createMilitarySnapshotRenderer({
             flightState._trailFixes,
             snapshot.observedAtMs ?? fixEpochMs,
           ))
-            tracking._appendTrailFix(
-              motion._copyPosition(entry.position),
-              entry.epochMs,
-              { nullAltitude: entry.inventedHeight, track: entry.track },
-            );
-        flightState._positionHistory.set(icao24, timelineHistory);
+            tracking._appendTrailFix(clone(entry.position), entry.epochMs, {
+              nullAltitude: entry.inventedHeight,
+              // The fix's own ground state, never the record's now.
+              onGround: entry.onGround,
+              track: entry.track,
+            });
         meta.turnRateDps = 0;
       } else {
         // Append to position history stamped with the FEED's fix epoch.
@@ -169,8 +201,8 @@ export function createMilitarySnapshotRenderer({
               // Drawn at an invented height: a trail seeded from history keeps no
               // position for it.
               inventedHeight: meta.renderAltitudeInvented === true,
-              // Whether this report was on the ground: a trail backfill joins it
-              // only across a landing or take-off it saw.
+              // Whether this report was on the ground: a trail backfill joins
+              // it only across a landing or take-off it saw.
               onGround: meta.onGround === true,
             },
             POSITION_HISTORY_LIMIT,
@@ -178,20 +210,19 @@ export function createMilitarySnapshotRenderer({
           // Turn rate from the fix-track history — computed once per new fix
           // (≤5 samples), consumed by the extrapolation paths at tick rate.
           meta.turnRateDps = turnRateFromFixHistory(history.slice(-5));
-          // Trail accumulation is separate from the 5-fix DR history (PRD F2)
-          // so the visible trail keeps growing while tracked. Round 2
-          // (owner): ground traffic appends too — taxi history stays live
-          // after touchdown; _appendTrailFix floors grounded positions at
-          // the surface so the ground leg drapes instead of diving.
+          // Trail accumulation is separate from the 5-fix DR history so the
+          // visible trail keeps growing while tracked. Grounded contacts append
+          // too. _appendTrailFix stands their positions on the floor (left out
+          // until it is known) so the ground leg drapes.
           if (isTracked)
-            tracking._appendTrailFix(
-              motion._copyPosition(position),
-              fixEpochMs,
-              {
-                nullAltitude: meta.renderAltitudeInvented === true,
-                track: meta.track,
-              },
-            );
+            tracking._appendTrailFix(clone(position), fixEpochMs, {
+              nullAltitude: meta.renderAltitudeInvented === true,
+              // On the ground: the trail stands it on the floor there.
+              onGround: meta.onGround === true,
+              track: meta.track,
+              // A confirmed position jump: the pen lifts, however near.
+              breakBefore: meta.positionJumped === true,
+            });
         } else {
           const modelOwnsGroundVisual = rendering._modelOwnsVisual(icao24);
           if (!modelOwnsGroundVisual) {
@@ -206,7 +237,8 @@ export function createMilitarySnapshotRenderer({
             onGround: meta.onGround,
             cachedGroundFloor,
           });
-          if (kinematicsChanged && !holds) {
+          // A held jump's report is not believed: it adds nothing.
+          if (kinematicsChanged && !holds && !meta.positionCandidate) {
             const synthetic = synthesizeForwardKinematicsFix(newest, {
               // Following the clock, the snapshot's time is the moment it moves on from.
               epochMs: followsClock(flightState)
@@ -259,27 +291,32 @@ export function createMilitarySnapshotRenderer({
       }
     }
 
-    // Field-test fix (RS46): one batch warm of the low-airborne floor cells
-    // collected above — fire-and-forget, single-flight, results read
-    // synchronously by NEXT poll's clamp (same contract as flights.js's
-    // grounded-surface warm).
-    warmGroundFloor(_floorWarmPoints);
-    // Round 6: re-floor STALE grounded contacts (mirror of flights.js); the
-    // motion part owns the positions it rewrites.
+    // Warm the low-airborne floor cells in one fire-and-forget, single-flight
+    // batch. The next poll reads them synchronously. The tracked trail adds its
+    // cells: cold ones to the DEM warm, and ones the mesh can lift to the
+    // sampler, a few ahead of the contacts'. It is floored again on what they
+    // found.
+    const pose = findCamera(flightState._viewer)?.pose() ?? null;
+    const hasSubpoint =
+      Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon);
+    const viewerLat = hasSubpoint ? pose.lat : undefined;
+    const viewerLon = hasSubpoint ? pose.lon : undefined;
+    const floorBatch = tracking._floorBatch(
+      _floorWarmPoints,
+      viewerLat,
+      viewerLon,
+    ) ?? { warm: _floorWarmPoints, mesh: _floorWarmPoints };
+    warmGroundFloor(floorBatch.warm);
+    // Re-floor stale grounded contacts. The motion part owns their positions.
     motion._refloorStaleGroundedContacts(currentIcaos);
-    // Round 4: sample the RENDERED mesh for those cells (a few probes per
+    // Sample the RENDERED mesh for those cells (a few probes per
     // cell, budget-capped, viewer-proximate, google-3d regime only), excluding
-    // this layer's own icons/models from the probe.
-    {
-      const pose = findCamera(flightState._viewer)?.pose() ?? null;
-      const hasSubpoint =
-        Number.isFinite(pose?.lat) && Number.isFinite(pose?.lon);
-      motion._sampleMeshFloor(
-        _floorWarmPoints,
-        hasSubpoint ? pose.lat : undefined,
-        hasSubpoint ? pose.lon : undefined,
-      );
-    }
+    // this layer's own icons/models from the probe. The probes are spread
+    // over the frames after this poll; what they miss or the gate refuses
+    // reaches the trail's cells through the batch's reports, and readings
+    // they take are drawn on the next poll.
+    motion._sampleMeshFloor(floorBatch.mesh, viewerLat, viewerLon, floorBatch);
+    tracking._refloorTrail();
 
     // Remove aircraft only after MISSING_POLL_LIMIT consecutive absences.
     // adsb.lol routinely drops aircraft for a single poll; immediate removal
@@ -333,12 +370,11 @@ export function createMilitarySnapshotRenderer({
         continue;
       }
 
-      // If the tracked flight is truly gone, clear tracking BEFORE deleting
-      // its state (M3 ordering, keep it): teardown reads the maps this loop
-      // is about to delete (icon restore, DR cache reset), and we must
-      // never leave the camera mid-follow with stale tracking state. The
-      // camera is then RELEASED IN PLACE — it stays where the follow left
-      // it, fully free (owner decision 2026-07-02: no overview flyTo).
+      // If the tracked flight is truly gone, clear tracking BEFORE deleting its
+      // state: teardown reads the maps this loop is about to delete (icon
+      // restore, DR cache reset), and we must never leave the camera mid-follow
+      // with stale tracking state. The camera is then RELEASED IN PLACE — it
+      // stays where the follow left it, fully free, with no overview flyTo.
       if (icao24 === flightState._trackedIcao) {
         tracking._clearTracking(false, { evicted: true });
       }
@@ -355,7 +391,8 @@ export function createMilitarySnapshotRenderer({
     )
       tracking._startTrail(flightState._trackedIcao);
 
-    // Feed the shared registry so the flights layer can classify/suppress
+    // Feed the shared registry so the flights layer can classify these contacts
+    // as military.
     registerMilitaryIcaos(currentIcaos);
 
     return { count: flightState._icons.count, ids: currentIcaos };
