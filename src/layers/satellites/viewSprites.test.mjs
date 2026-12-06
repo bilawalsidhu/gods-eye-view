@@ -1387,7 +1387,7 @@ test('non-station tracked sprites advertise ring-clearing _cardClearPx and nativ
   const spritePx = h.vs._spritePx(36508);
   assert.equal(
     h.vs._cardClearPx(36508),
-    spritePx + 10,
+    spritePx + 26,
     'non-station card clearance clears outer edge of hollow white ring',
   );
 

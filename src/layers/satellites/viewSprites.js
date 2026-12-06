@@ -609,7 +609,7 @@ export function createSatelliteViewSprites({
   function _cardClearPx(noradId) {
     const rec = active.get(noradId);
     if (rec && rec.lastAlpha > 0.05) {
-      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 10;
+      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 26;
     }
     // On the exact zoom-out frame when a station's 3D GLB hands back to its
     // sprite, `_updateTrackedSatelliteLabelModel` runs before `_updateViewSprites`:

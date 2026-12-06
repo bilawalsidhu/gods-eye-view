@@ -27,6 +27,7 @@ import {
   facesEye,
   formatEta,
   geoViewOf,
+  labelBox,
   landfallAhead,
   landfallLabel,
   selectGeoLabels,
@@ -282,6 +283,44 @@ function paintOrbitalGeo(geo) {
   placeLabels.call(this, geo, view, query, nowMs, reselect);
 }
 
+/** Orbital HUD panels & telemetry chrome that AR map labels must never slide behind. */
+const HUD_KEEP_OUT_SELECTOR = [
+  '.cockpit-orbital-card',
+  '.cockpit-orbital-over',
+  '.cockpit-orbital-zoom',
+  '.cockpit-vision-bar',
+  '.cockpit-context-window',
+  '.cockpit-signal-window',
+  '.cockpit-utility-dock',
+  '.cockpit-view-switcher',
+  '.cockpit-controls-hint',
+  '#intel-hud .hud-top-left',
+  '#intel-hud .hud-top-right',
+  '#intel-hud .hud-bottom-left',
+  '#intel-hud .hud-bottom-right',
+  '.left-panel-rail',
+].join(', ');
+const HUD_KEEP_OUT_PAD_PX = 8;
+
+/** Measure visible Orbital HUD chrome rects in scene-canvas coordinates. */
+function measureHudKeepOutRects(scene) {
+  const doc = globalThis.document;
+  const base = scene?.getBoundingClientRect?.();
+  if (!doc?.querySelectorAll || !base) return [];
+  const rects = [];
+  for (const el of doc.querySelectorAll(HUD_KEEP_OUT_SELECTOR)) {
+    const r = el.getBoundingClientRect?.();
+    if (!r || r.width < 4 || r.height < 4) continue;
+    rects.push({
+      left: r.left - base.left - HUD_KEEP_OUT_PAD_PX,
+      right: r.right - base.left + HUD_KEEP_OUT_PAD_PX,
+      top: r.top - base.top - HUD_KEEP_OUT_PAD_PX,
+      bottom: r.bottom - base.top + HUD_KEEP_OUT_PAD_PX,
+    });
+  }
+  return rects;
+}
+
 /** Where the picture sits in the overlay, read only as often as callouts are chosen. */
 function measureOffset(geo, scene) {
   const from = scene.getBoundingClientRect?.();
@@ -290,6 +329,7 @@ function measureOffset(geo, scene) {
     from && to
       ? { x: from.left - to.left, y: from.top - to.top }
       : { x: 0, y: 0 };
+  geo.hudKeepOutRects = measureHudKeepOutRects(scene);
 }
 
 function drawLines(geo, view, query) {
@@ -331,6 +371,7 @@ function drawLines(geo, view, query) {
 function placeLabels(geo, view, query, nowMs, reselect) {
   const project = (point) =>
     query.project({ x: point.x, y: point.y, z: point.z });
+  const excludeRects = geo.hudKeepOutRects || [];
   if (reselect) {
     geo.selectedAtMs = nowMs;
     const landfall = landfallLabel(geo.landfall, t('LAND AHEAD'));
@@ -341,6 +382,7 @@ function placeLabels(geo, view, query, nowMs, reselect) {
         y: view.heightPx / 2,
         r: CROSS_KEEP_OUT_PX,
       },
+      excludeRects,
     }).map(({ label }) => label);
     const keep = new Set();
     for (const label of geo.selected) {
@@ -369,6 +411,20 @@ function placeLabels(geo, view, query, nowMs, reselect) {
     if (!screen || !Number.isFinite(screen.x) || !Number.isFinite(screen.y)) {
       node.style.visibility = 'hidden';
       continue;
+    }
+    if (excludeRects.length) {
+      const box = labelBox(label.kind, label.name, screen.x, screen.y);
+      const blocked = excludeRects.some(
+        (r) =>
+          box.left < r.right &&
+          r.left < box.right &&
+          box.top < r.bottom &&
+          r.top < box.bottom,
+      );
+      if (blocked) {
+        node.style.visibility = 'hidden';
+        continue;
+      }
     }
     node.style.visibility = '';
     node.style.transform = `translate3d(${(screen.x + geo.offset.x).toFixed(1)}px, ${(screen.y + geo.offset.y).toFixed(1)}px, 0)`;

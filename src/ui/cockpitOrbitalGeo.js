@@ -751,6 +751,7 @@ const overlaps = (a, b) =>
  * @param {object} view `geoViewOf`.
  * @param {(position: {x: number, y: number, z: number}) => ({x: number, y: number}|null)} project
  * @param {{limit?: number, extra?: object[], keepOut?: {x: number, y: number, r: number}|null,
+ *   excludeRects?: Array<{left: number, right: number, top: number, bottom: number}>,
  *   margin?: number}} [options] `extra` callouts (the land ahead) are
  *   placed first.
  * @returns {Array<{label: object, x: number, y: number}>}
@@ -760,6 +761,7 @@ export function selectGeoLabels(pack, view, project, options = {}) {
     limit = LABEL_LIMIT,
     extra = [],
     keepOut = null,
+    excludeRects = [],
     margin = 14,
   } = options;
   const rankLimit = cityRankLimit(view.mppM);
@@ -813,6 +815,8 @@ export function selectGeoLabels(pack, view, project, options = {}) {
       label.kind !== 'landfall' &&
       Math.hypot(screen.x - keepOut.x, screen.y - keepOut.y) < keepOut.r
     )
+      continue;
+    if (excludeRects.length && excludeRects.some((rect) => overlaps(rect, box)))
       continue;
     if (placed.some((other) => overlaps(other.box, box))) continue;
     placed.push({ label, x: screen.x, y: screen.y, box });
