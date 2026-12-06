@@ -4801,5 +4801,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 貸出可 {bikes}台 · 返却可 {docks}台 · 収容 {capacity}台",
   "newest clear day · {days} days ago": "雲の少ない最新の日 · {days}日前",
   "no clear day in {days} days · newest shown, {percent}% cloud": "{days}日間に雲の少ない日なし · 最新を表示、雲量 {percent}%",
-  "no clear day in {days} days · newest shown": "{days}日間に雲の少ない日なし · 最新を表示"
+  "no clear day in {days} days · newest shown": "{days}日間に雲の少ない日なし · 最新を表示",
+  "No place found for {place}.": "{place}に該当する場所が見つかりません。",
+  "No visible pass above {deg}° in the next {hours} hours.": "今後{hours}時間以内に{deg}°を超える見える通過はありません。",
+  "No visible pass in the next {hours} hours": "今後{hours}時間以内に見える通過はありません",
+  "The workflow could not use these settings.": "ワークフローはこの設定を使用できませんでした。",
+  "The data source is not available right now.": "データソースは現在利用できません。",
+  "This workflow is not available here.": "このワークフローはここでは利用できません。",
+  "The data source sent an answer that could not be read.": "データソースから読み取れない応答が返されました。",
+  "The data source is busy. Try again in a moment.": "データソースが混み合っています。しばらくしてからもう一度お試しください。",
+  "The workflow stopped with an error.": "ワークフローはエラーで停止しました。"
 }

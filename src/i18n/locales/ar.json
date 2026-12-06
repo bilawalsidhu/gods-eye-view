@@ -5346,5 +5346,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 المتاح {bikes} · المرابط {docks} · السعة {capacity}",
   "newest clear day · {days} days ago": "أحدث يوم صافٍ · منذ {days} يومًا",
   "no clear day in {days} days · newest shown, {percent}% cloud": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث، غيوم {percent}%",
-  "no clear day in {days} days · newest shown": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث"
+  "no clear day in {days} days · newest shown": "لا يوم صافيًا خلال {days} يومًا · يُعرض الأحدث",
+  "No place found for {place}.": "لم يُعثر على مكان باسم {place}.",
+  "No visible pass above {deg}° in the next {hours} hours.": "لا يوجد مرور مرئي فوق {deg}° في غضون {hours} س.",
+  "No visible pass in the next {hours} hours": "لا يوجد مرور مرئي في غضون {hours} س",
+  "The workflow could not use these settings.": "تعذّر على مسار العمل استخدام هذه الإعدادات.",
+  "The data source is not available right now.": "مصدر البيانات غير متاح الآن.",
+  "This workflow is not available here.": "مسار العمل هذا غير متاح هنا.",
+  "The data source sent an answer that could not be read.": "أرسل مصدر البيانات ردًا تعذّرت قراءته.",
+  "The data source is busy. Try again in a moment.": "مصدر البيانات مشغول. حاول مرة أخرى بعد قليل.",
+  "The workflow stopped with an error.": "توقف مسار العمل بسبب خطأ."
 }

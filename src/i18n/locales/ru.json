@@ -5128,5 +5128,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 доступно {bikes} · своб. мест {docks} · вмест. {capacity}",
   "newest clear day · {days} days ago": "самый свежий ясный день · {days} дн. назад",
   "no clear day in {days} days · newest shown, {percent}% cloud": "нет ясных дней за {days} дней · показан самый свежий, облачность {percent}%",
-  "no clear day in {days} days · newest shown": "нет ясных дней за {days} дней · показан самый свежий"
+  "no clear day in {days} days · newest shown": "нет ясных дней за {days} дней · показан самый свежий",
+  "No place found for {place}.": "Место не найдено: {place}.",
+  "No visible pass above {deg}° in the next {hours} hours.": "Нет видимых пролётов выше {deg}° в ближайшие {hours} ч.",
+  "No visible pass in the next {hours} hours": "Нет видимых пролётов в ближайшие {hours} ч",
+  "The workflow could not use these settings.": "Рабочий процесс не смог использовать эти настройки.",
+  "The data source is not available right now.": "Источник данных сейчас недоступен.",
+  "This workflow is not available here.": "Этот рабочий процесс здесь недоступен.",
+  "The data source sent an answer that could not be read.": "Источник данных прислал ответ, который не удалось прочитать.",
+  "The data source is busy. Try again in a moment.": "Источник данных занят. Повторите попытку чуть позже.",
+  "The workflow stopped with an error.": "Рабочий процесс остановлен из-за ошибки."
 }

@@ -5019,5 +5019,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} dispo · {docks} bornes libres · {capacity} places",
   "newest clear day · {days} days ago": "jour dégagé le plus récent · il y a {days} jours",
   "no clear day in {days} days · newest shown, {percent}% cloud": "aucun jour dégagé en {days} jours · le plus récent affiché, {percent} % de nuages",
-  "no clear day in {days} days · newest shown": "aucun jour dégagé en {days} jours · le plus récent affiché"
+  "no clear day in {days} days · newest shown": "aucun jour dégagé en {days} jours · le plus récent affiché",
+  "No place found for {place}.": "Aucun lieu trouvé pour {place}.",
+  "No visible pass above {deg}° in the next {hours} hours.": "Aucun passage visible au-dessus de {deg}° dans les {hours} prochaines heures.",
+  "No visible pass in the next {hours} hours": "Aucun passage visible dans les {hours} prochaines heures",
+  "The workflow could not use these settings.": "Le flux de travail n'a pas pu utiliser ces réglages.",
+  "The data source is not available right now.": "La source de données n'est pas disponible pour le moment.",
+  "This workflow is not available here.": "Ce flux de travail n'est pas disponible ici.",
+  "The data source sent an answer that could not be read.": "La source de données a envoyé une réponse illisible.",
+  "The data source is busy. Try again in a moment.": "La source de données est occupée. Réessayez dans un instant.",
+  "The workflow stopped with an error.": "Le flux de travail s'est arrêté sur une erreur."
 }

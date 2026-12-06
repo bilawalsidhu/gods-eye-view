@@ -4801,5 +4801,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}",
   "newest clear day · {days} days ago": "最近少雲日期 · {days} 天前",
   "no clear day in {days} days · newest shown, {percent}% cloud": "{days} 天內無少雲日期 · 顯示最近一天，雲量 {percent}%",
-  "no clear day in {days} days · newest shown": "{days} 天內無少雲日期 · 顯示最近一天"
+  "no clear day in {days} days · newest shown": "{days} 天內無少雲日期 · 顯示最近一天",
+  "No place found for {place}.": "未找到與 {place} 對應的地點。",
+  "No visible pass above {deg}° in the next {hours} hours.": "未來 {hours} 小時內沒有高於 {deg}° 的可見過境。",
+  "No visible pass in the next {hours} hours": "未來 {hours} 小時內沒有可見過境",
+  "The workflow could not use these settings.": "工作流無法使用這些設置。",
+  "The data source is not available right now.": "數據源目前不可用。",
+  "This workflow is not available here.": "此工作流在這裡不可用。",
+  "The data source sent an answer that could not be read.": "數據源返回了無法讀取的響應。",
+  "The data source is busy. Try again in a moment.": "數據源繁忙。請稍後再試。",
+  "The workflow stopped with an error.": "工作流因錯誤而停止。"
 }

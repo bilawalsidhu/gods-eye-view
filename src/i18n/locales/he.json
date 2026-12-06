@@ -5019,5 +5019,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת",
   "newest clear day · {days} days ago": "היום הבהיר החדש ביותר · לפני {days} ימים",
   "no clear day in {days} days · newest shown, {percent}% cloud": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר, {percent}% עננות",
-  "no clear day in {days} days · newest shown": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר"
+  "no clear day in {days} days · newest shown": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר",
+  "No place found for {place}.": "לא נמצא מקום עבור {place}.",
+  "No visible pass above {deg}° in the next {hours} hours.": "אין מעבר נראה לעין מעל {deg}° ב-{hours} השעות הקרובות.",
+  "No visible pass in the next {hours} hours": "אין מעבר נראה לעין ב-{hours} השעות הקרובות",
+  "The workflow could not use these settings.": "תהליך העבודה לא הצליח להשתמש בהגדרות האלה.",
+  "The data source is not available right now.": "מקור הנתונים אינו זמין כרגע.",
+  "This workflow is not available here.": "תהליך העבודה הזה אינו זמין כאן.",
+  "The data source sent an answer that could not be read.": "מקור הנתונים שלח תשובה שלא ניתן היה לקרוא.",
+  "The data source is busy. Try again in a moment.": "מקור הנתונים עמוס. נסו שוב בעוד רגע.",
+  "The workflow stopped with an error.": "תהליך העבודה נעצר עקב שגיאה."
 }

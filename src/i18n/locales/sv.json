@@ -4910,5 +4910,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap.",
   "newest clear day · {days} days ago": "senaste klara dag · för {days} dagar sedan",
   "no clear day in {days} days · newest shown, {percent}% cloud": "ingen klar dag på {days} dagar · senaste visas, {percent} % moln",
-  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas"
+  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas",
+  "No place found for {place}.": "Ingen plats hittades för {place}.",
+  "No visible pass above {deg}° in the next {hours} hours.": "Ingen synlig passage över {deg}° de närmaste {hours} h.",
+  "No visible pass in the next {hours} hours": "Ingen synlig passage de närmaste {hours} h",
+  "The workflow could not use these settings.": "Arbetsflödet kunde inte använda de här inställningarna.",
+  "The data source is not available right now.": "Datakällan är inte tillgänglig just nu.",
+  "This workflow is not available here.": "Det här arbetsflödet är inte tillgängligt här.",
+  "The data source sent an answer that could not be read.": "Datakällan skickade ett svar som inte gick att läsa.",
+  "The data source is busy. Try again in a moment.": "Datakällan är upptagen. Försök igen om en stund.",
+  "The workflow stopped with an error.": "Arbetsflödet stoppades av ett fel."
 }

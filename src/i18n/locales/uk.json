@@ -5128,5 +5128,14 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 вільно {bikes} · місць {docks} · містк. {capacity}",
   "newest clear day · {days} days ago": "останній ясний день · {days} дн. тому",
   "no clear day in {days} days · newest shown, {percent}% cloud": "немає ясних днів за {days} днів · показано останній, хмарність {percent}%",
-  "no clear day in {days} days · newest shown": "немає ясних днів за {days} днів · показано останній"
+  "no clear day in {days} days · newest shown": "немає ясних днів за {days} днів · показано останній",
+  "No place found for {place}.": "Місце не знайдено: {place}.",
+  "No visible pass above {deg}° in the next {hours} hours.": "Немає видимих прольотів вище {deg}° у найближчі {hours} год.",
+  "No visible pass in the next {hours} hours": "Немає видимих прольотів у найближчі {hours} год",
+  "The workflow could not use these settings.": "Робочий процес не зміг використати ці налаштування.",
+  "The data source is not available right now.": "Джерело даних зараз недоступне.",
+  "This workflow is not available here.": "Цей робочий процес тут недоступний.",
+  "The data source sent an answer that could not be read.": "Джерело даних надіслало відповідь, яку не вдалося прочитати.",
+  "The data source is busy. Try again in a moment.": "Джерело даних зайняте. Спробуйте ще раз трохи згодом.",
+  "The workflow stopped with an error.": "Робочий процес зупинено через помилку."
 }
