@@ -700,3 +700,26 @@ test('a feed ground transmitter reaches the observation in both shapes', () => {
     false,
   );
 });
+
+test('a transport failure keeps the generic wording unless the transport explained it', async () => {
+  const failing = (error) =>
+    createFlightSource({
+      fetchImpl: async () => {
+        throw error;
+      },
+    });
+  const at = { latitude: 30, longitude: -97 };
+  await assert.rejects(
+    failing(new TypeError('fetch failed')).getSnapshot(at),
+    (error) =>
+      error.name === 'LiveSourceError' && /network error$/.test(error.message),
+  );
+  // The MCP server's fetch names the host it could not reach as a ToolError.
+  const explained = Object.assign(new Error('Could not reach example.test'), {
+    name: 'ToolError',
+  });
+  await assert.rejects(failing(explained).getSnapshot(at), (error) => {
+    assert.equal(error, explained);
+    return true;
+  });
+});

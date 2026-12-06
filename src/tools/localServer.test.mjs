@@ -35,6 +35,86 @@ test('relative API requests resolve against the configured base', async () => {
   );
 });
 
+/** A rejection shaped like Node's fetch failing to connect. */
+function connectFailure(code) {
+  return new TypeError('fetch failed', {
+    cause: Object.assign(new Error(`connect ${code}`), { code }),
+  });
+}
+
+test('a failed connection names the unreachable host and why, never the path', async () => {
+  const apiFetch = createApiFetch({
+    apiBase: 'http://127.0.0.1:5000',
+    fetchImpl: async (url) => {
+      throw connectFailure(
+        String(url).includes('usgs')
+          ? 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+          : 'ECONNREFUSED',
+      );
+    },
+  });
+  await assert.rejects(
+    apiFetch('https://earthquake.usgs.gov/feed.geojson?key=secret'),
+    (error) => {
+      assert.equal(error.name, 'ToolError');
+      assert.equal(error.code, 'unavailable');
+      assert.match(error.message, /^Could not reach earthquake\.usgs\.gov /);
+      assert.match(error.message, /certificate was not trusted/);
+      assert.doesNotMatch(error.message, /feed|secret/);
+      return true;
+    },
+  );
+  await assert.rejects(apiFetch('/api/launches'), (error) => {
+    assert.equal(error.code, 'unavailable');
+    assert.match(
+      error.message,
+      /^Could not reach God's Eye View at http:\/\/127\.0\.0\.1:5000 \(the connection was refused\)/,
+    );
+    assert.match(error.message, /--api-base/);
+    return true;
+  });
+});
+
+test('aborts, bad requests and other errors pass through unchanged', async () => {
+  const thrown = [
+    new DOMException('aborted', 'AbortError'),
+    new TypeError('Request with GET/HEAD method cannot have body.'),
+    new Error('boom'),
+  ];
+  for (const error of thrown) {
+    const apiFetch = createApiFetch({
+      fetchImpl: async () => {
+        throw error;
+      },
+    });
+    await assert.rejects(apiFetch('https://example.com/'), (seen) => {
+      assert.equal(seen, error);
+      return true;
+    });
+  }
+});
+
+test('an MCP tool call reports an unreachable feed instead of a generic failure', async () => {
+  const server = createLocalMcpServer({
+    apiBase: 'http://127.0.0.1:5000',
+    fetchImpl: async () => {
+      throw connectFailure('ENOTFOUND');
+    },
+  });
+  const response = await server.handle({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'get_earthquakes', arguments: {} },
+  });
+  assert.equal(response.result.isError, true);
+  assert.equal(response.result.structuredContent.error, 'unavailable');
+  assert.match(
+    response.result.content[0].text,
+    /^Could not reach earthquake\.usgs\.gov from the MCP server \(its name did not resolve\)/,
+  );
+});
+
 test('the stdio server answers newline-delimited requests using only its data sources', async () => {
   const contacted = [];
   const server = createLocalMcpServer({
