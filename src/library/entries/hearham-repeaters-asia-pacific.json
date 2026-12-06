@@ -4,7 +4,7 @@
   "family": "infrastructure",
   "title": "Amateur radio repeaters, Asia-Pacific (HearHam)",
   "provider": "HearHam",
-  "description": "Operational ham radio repeaters in Asia, Australia, New Zealand and the Pacific (about 1,300) from the crowd-sourced HearHam directory: callsign, output frequency, offset, CTCSS tone and mode (FM, DMR, D-STAR, YSF).",
+  "description": "Operational ham radio repeaters in Asia, Australia, New Zealand and the Pacific west of the antimeridian (about 1,300) from the crowd-sourced HearHam directory: callsign, output frequency, offset, CTCSS tone and mode (FM, DMR, D-STAR, YSF).",
   "icon": "📡",
   "maintainer": "github:slagathor34",
   "coverage": {

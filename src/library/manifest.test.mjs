@@ -246,9 +246,15 @@ test('source.match filters json, csv and GeoJSON records by property values', ()
     validateLibraryManifest(
       dataset({ source: { ...dataset().source, ...source, match } }),
     );
-  assert.deepEqual(matched({ operational: 1, mode: 'FM', open: true }).errors, []);
   assert.deepEqual(
-    matched({ status: 'open' }, { format: 'json', url: 'https://a.example.org/x.json' }).errors,
+    matched({ operational: 1, mode: 'FM', open: true }).errors,
+    [],
+  );
+  assert.deepEqual(
+    matched(
+      { status: 'open' },
+      { format: 'json', url: 'https://a.example.org/x.json' },
+    ).errors,
     [],
   );
   const message =
@@ -264,7 +270,10 @@ test('source.match filters json, csv and GeoJSON records by property values', ()
   assert.ok(
     matched(
       { a: 1 },
-      { format: 'arcgis', url: 'https://a.example.org/arcgis/rest/services/x/FeatureServer/0' },
+      {
+        format: 'arcgis',
+        url: 'https://a.example.org/arcgis/rest/services/x/FeatureServer/0',
+      },
     ).errors.includes('source.match applies to geojson, geojsonl, csv, json'),
   );
 });
@@ -279,7 +288,10 @@ test('source.clipToCoverage needs a coverage bbox and is for whole datasets', ()
     );
   const bbox = { countries: ['US'], bbox: [-125, 32, -114, 42] };
   assert.deepEqual(clipped(bbox).errors, []);
-  assert.deepEqual(clipped({ global: true }, { clipToCoverage: false }).errors, []);
+  assert.deepEqual(
+    clipped({ global: true }, { clipToCoverage: false }).errors,
+    [],
+  );
   assert.ok(
     clipped({ global: true }).errors.includes(
       'source.clipToCoverage needs coverage.bbox',
@@ -298,6 +310,24 @@ test('source.clipToCoverage needs a coverage bbox and is for whole datasets', ()
   assert.ok(
     viewBounded.errors.includes(
       'source.clipToCoverage and source.view: a view-bounded source loads only what is in view',
+    ),
+  );
+  const arcgis = clipped(bbox, {
+    format: 'arcgis',
+    url: 'https://a.example.org/arcgis/rest/services/x/FeatureServer/0',
+  });
+  assert.ok(
+    arcgis.errors.includes(
+      'source.clipToCoverage applies to geojson, geojsonl, csv, json',
+    ),
+  );
+  const geoparquet = clipped(bbox, {
+    format: 'geoparquet',
+    url: 'https://a.example.org/x.parquet',
+  });
+  assert.ok(
+    geoparquet.errors.includes(
+      'source.clipToCoverage applies to geojson, geojsonl, csv, json',
     ),
   );
   const tiles = validateLibraryManifest({
@@ -321,7 +351,12 @@ test('display.formats scales numeric fields the card shows', () => {
   const formatted = (formats, display = {}) =>
     validateLibraryManifest(
       dataset({
-        display: { label: 'callsign', fields: ['frequency', 'offset'], formats, ...display },
+        display: {
+          label: 'callsign',
+          fields: ['frequency', 'offset'],
+          formats,
+          ...display,
+        },
       }),
     );
   assert.deepEqual(
@@ -332,15 +367,30 @@ test('display.formats scales numeric fields the card shows', () => {
     [],
   );
   assert.deepEqual(formatted({ callsign: { suffix: '!' } }).errors, []);
+  // A label named `name` is written back to `name`; formatting it would
+  // scale the value again when the browser presents the proxied feature.
+  assert.ok(
+    formatted({ name: { scale: 0.001 } }, { label: 'name' }).errors.includes(
+      'display.formats cannot format name: the label is written there, so it would be formatted twice',
+    ),
+  );
   const message =
     'display.formats maps up to five fields to { scale, decimals (0–6), suffix, signed }';
   assert.ok(formatted({}).errors.includes(message));
   assert.ok(formatted({ frequency: {} }).errors.includes(message));
   assert.ok(formatted({ frequency: { scale: 0 } }).errors.includes(message));
   assert.ok(formatted({ frequency: { decimals: 7 } }).errors.includes(message));
-  assert.ok(formatted({ frequency: { decimals: 1.5 } }).errors.includes(message));
-  assert.ok(formatted({ frequency: { suffix: ' far too long a suffix' } }).errors.includes(message));
-  assert.ok(formatted({ frequency: { signed: 'yes' } }).errors.includes(message));
+  assert.ok(
+    formatted({ frequency: { decimals: 1.5 } }).errors.includes(message),
+  );
+  assert.ok(
+    formatted({
+      frequency: { suffix: ' far too long a suffix' },
+    }).errors.includes(message),
+  );
+  assert.ok(
+    formatted({ frequency: { signed: 'yes' } }).errors.includes(message),
+  );
   assert.ok(formatted({ frequency: { unit: 'MHz' } }).errors.includes(message));
   assert.ok(
     formatted({ power: { suffix: ' W' } }).errors.includes(

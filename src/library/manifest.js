@@ -474,6 +474,12 @@ function checkSource(entry, errors) {
     else if (source.clipToCoverage) {
       if (!entry.coverage?.bbox)
         errors.push('source.clipToCoverage needs coverage.bbox');
+      // Only these loaders clip before the feature cap; ArcGIS paging and
+      // whole-file GeoParquet would clip after it.
+      if (!MATCH_FORMATS.includes(source.format))
+        errors.push(
+          `source.clipToCoverage applies to ${MATCH_FORMATS.join(', ')}`,
+        );
       if (source.view !== undefined)
         errors.push(
           'source.clipToCoverage and source.view: a view-bounded source loads only what is in view',
@@ -585,6 +591,12 @@ function checkDisplay(entry, errors) {
         `display.formats maps up to five fields to { scale, decimals (0–${MAX_FORMAT_DECIMALS}), suffix, signed }`,
       );
     if (kind !== 'dataset') errors.push('display.formats applies to datasets');
+    // The label is written to `name`; the browser presents a proxied feature
+    // again, so a format on `name` itself would apply twice.
+    if (Object.hasOwn(display.formats ?? {}, 'name'))
+      errors.push(
+        'display.formats cannot format name: the label is written there, so it would be formatted twice',
+      );
     const shown = new Set([display.label, ...(display.fields || [])]);
     for (const [field] of entries)
       if (!shown.has(field))
