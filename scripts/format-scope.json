@@ -1931,5 +1931,8 @@
   "src/ui/recentImageryBoxEscapePending.repro.test.mjs",
   "src/ui/recentImageryEscapeOwnership.repro.test.mjs",
   "src/ui/weatherRowWarnings.test.mjs",
-  "src/ui/windUnitsFocus.repro.test.mjs"
+  "src/ui/windUnitsFocus.repro.test.mjs",
+  "src/workflows/registry.test.mjs",
+  "src/workflows/artifacts.test.mjs",
+  "src/workflows/runs.test.mjs"
 ]

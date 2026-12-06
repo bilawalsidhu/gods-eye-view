@@ -1,0 +1,205 @@
+/**
+ * Analysis workflows: each is one tool from the tool catalog
+ * (src/tools/catalog.js), plus what it applies to and how its Setup form
+ * asks for its arguments. Core registers the workflows that run without a
+ * server; a host registers its own through the same registry.
+ */
+
+const WORKFLOW_ID = /^[a-z][a-z0-9_]{0,63}$/;
+const PARAM = /^[a-z][A-Za-z0-9_]{0,63}$/;
+/** Definitions made by defineWorkflow, so register() need not check them again. */
+const DEFINED = new WeakSet();
+
+/** What a run starts from: a picked entity, a drawn shape, the view, the world. */
+export const WORKFLOW_SCOPES = Object.freeze([
+  'entity',
+  'aoi',
+  'scene',
+  'global',
+]);
+/** The ANALYSIS groups. */
+export const WORKFLOW_GROUPS = Object.freeze(['verify', 'detect', 'monitor']);
+/** The drawn shapes an `aoi` run can start from. */
+export const WORKFLOW_GEOMETRY = Object.freeze(['point', 'line', 'polygon']);
+/** The Setup form's control kinds. */
+export const CONTROL_KINDS = Object.freeze([
+  'number',
+  'select',
+  'toggle',
+  'text',
+  'date',
+]);
+
+const fail = (id, what) => {
+  throw new TypeError(`Workflow ${id}: ${what}`);
+};
+
+const nameList = (id, value, allowed, what) => {
+  if (value === undefined) return Object.freeze([]);
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string'))
+    fail(id, `${what} must list names`);
+  if (allowed && value.some((v) => !allowed.includes(v)))
+    fail(id, `${what} must be among ${allowed.join(', ')}`);
+  return Object.freeze([...new Set(value)]);
+};
+
+function defineControl(id, control) {
+  const { param, kind, label, min, max, step, options } = control ?? {};
+  if (!PARAM.test(String(param))) fail(id, `a control needs a param name`);
+  if (!CONTROL_KINDS.includes(kind))
+    fail(id, `control ${param} has an unknown kind ${kind}`);
+  if (label !== undefined && typeof label !== 'string')
+    fail(id, `control ${param} label must be text`);
+  if (kind === 'number') {
+    for (const [key, value] of Object.entries({ min, max, step }))
+      if (value !== undefined && !Number.isFinite(value))
+        fail(id, `control ${param} ${key} must be a number`);
+    if (min !== undefined && max !== undefined && min > max)
+      fail(id, `control ${param} min is above max`);
+  }
+  if (kind === 'select') {
+    if (
+      !Array.isArray(options) ||
+      !options.length ||
+      options.some((o) => typeof o?.value !== 'string')
+    )
+      fail(id, `control ${param} needs options with a value`);
+  }
+  return Object.freeze({
+    ...control,
+    ...(options
+      ? { options: Object.freeze(options.map((o) => Object.freeze({ ...o }))) }
+      : {}),
+  });
+}
+
+/**
+ * Validate and freeze a workflow definition.
+ *
+ * - `workflowId`: stable, lowercase with `_`; runs and links keep it.
+ * - `tool`: the catalog tool a run calls.
+ * - `group`: one of WORKFLOW_GROUPS.
+ * - `appliesTo.scopes`: what a run may start from (at least one).
+ *   `appliesTo.layers` and `appliesTo.geometry`, when given, narrow where
+ *   it is suggested (see workflowApplies).
+ * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
+ *   min?, max?, step?, options?, default?}`.
+ * - `toArgs(params, scope)`: the tool's arguments; by default the params.
+ * - `collect(result)`: `{evidence, fallbacks, steps, artifacts}` from the
+ *   tool's result; by default the same keys of `result.data`.
+ * @returns {Readonly<object>}
+ */
+export function defineWorkflow({
+  workflowId,
+  tool,
+  title,
+  group,
+  appliesTo,
+  controls = [],
+  toArgs,
+  collect,
+}) {
+  const id = String(workflowId);
+  if (!WORKFLOW_ID.test(id))
+    fail(id, 'workflowId must be lowercase words joined by _');
+  if (typeof tool !== 'string' || !tool) fail(id, 'needs a tool name');
+  if (typeof title !== 'string' || !title) fail(id, 'needs a title');
+  if (!WORKFLOW_GROUPS.includes(group))
+    fail(id, `group must be one of ${WORKFLOW_GROUPS.join(', ')}`);
+  const scopes = nameList(
+    id,
+    appliesTo?.scopes,
+    WORKFLOW_SCOPES,
+    'appliesTo.scopes',
+  );
+  if (!scopes.length) fail(id, 'appliesTo.scopes must name at least one');
+  if (!Array.isArray(controls)) fail(id, 'controls must be a list');
+  const params = new Set();
+  const frozenControls = controls.map((control) => {
+    const defined = defineControl(id, control);
+    if (params.has(defined.param))
+      fail(id, `control ${defined.param} is listed twice`);
+    params.add(defined.param);
+    return defined;
+  });
+  for (const [key, fn] of Object.entries({ toArgs, collect }))
+    if (fn !== undefined && typeof fn !== 'function')
+      fail(id, `${key} must be a function`);
+  const def = Object.freeze({
+    workflowId: id,
+    tool,
+    title,
+    group,
+    appliesTo: Object.freeze({
+      layers: nameList(id, appliesTo?.layers, null, 'appliesTo.layers'),
+      geometry: nameList(
+        id,
+        appliesTo?.geometry,
+        WORKFLOW_GEOMETRY,
+        'appliesTo.geometry',
+      ),
+      scopes,
+    }),
+    controls: Object.freeze(frozenControls),
+    ...(toArgs ? { toArgs } : {}),
+    ...(collect ? { collect } : {}),
+  });
+  DEFINED.add(def);
+  return def;
+}
+
+/**
+ * Whether a workflow fits where the user is: the scope kind, plus the drawn
+ * shape's geometry and the layer of the entity or the layers that are on,
+ * where the workflow names them.
+ * @param {object} def A defined workflow.
+ * @param {{scope: string, geometry?: string, layer?: string,
+ *   layers?: Iterable<string>}} where
+ */
+export function workflowApplies(def, { scope, geometry, layer, layers } = {}) {
+  const { appliesTo } = def;
+  if (!appliesTo.scopes.includes(scope)) return false;
+  if (appliesTo.geometry.length && geometry !== undefined)
+    if (!appliesTo.geometry.includes(geometry)) return false;
+  if (!appliesTo.layers.length) return true;
+  const on = new Set(layers ?? []);
+  if (layer !== undefined) on.add(layer);
+  return appliesTo.layers.some((name) => on.has(name));
+}
+
+/**
+ * The workflows an application offers, in registration order.
+ * @returns {{register: (def: object) => () => void, get: (id: string) =>
+ *   (object|undefined), list: () => object[], subscribe: (fn: (list:
+ *   object[]) => void) => () => void}} `register` takes a definition or the
+ *   fields for one and returns its removal.
+ */
+export function createWorkflowRegistry() {
+  const byId = new Map();
+  const listeners = new Set();
+  const list = () => [...byId.values()];
+  const notify = () => {
+    const snapshot = list();
+    for (const fn of [...listeners]) fn(snapshot);
+  };
+  return Object.freeze({
+    register(fields) {
+      const def = DEFINED.has(fields) ? fields : defineWorkflow(fields);
+      if (byId.has(def.workflowId))
+        throw new TypeError(`Workflow ${def.workflowId} is already registered`);
+      byId.set(def.workflowId, def);
+      notify();
+      return () => {
+        if (byId.get(def.workflowId) !== def) return;
+        byId.delete(def.workflowId);
+        notify();
+      };
+    },
+    get: (workflowId) => byId.get(workflowId),
+    list,
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  });
+}

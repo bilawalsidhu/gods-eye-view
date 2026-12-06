@@ -68,6 +68,40 @@ Expected failures throw `ToolError` with one of `invalid_arguments`,
 `unavailable`, `unsupported`, `malformed` or `retry_later`. Other errors are
 reported to clients without details.
 
+## Workflows and runs
+
+An analysis workflow is one catalog tool plus what the analyst UI needs to
+offer it. `src/workflows/` holds the registry and the runs; no panel shows them
+yet.
+
+- `defineWorkflow({ workflowId, tool, title, group, appliesTo, controls,
+  toArgs, collect })` validates and freezes one. `group` is `verify`, `detect`
+  or `monitor`. `appliesTo.scopes` lists what a run starts from: `entity`, `aoi`
+  (a drawn point, line or polygon), `scene` (the view's bounds) or `global`.
+  `appliesTo.layers` and `appliesTo.geometry` narrow where it is suggested
+  (`workflowApplies`). `controls` are Setup form hints, one per argument.
+  `toArgs(params, scope)` builds the tool's arguments (default: the params).
+  `collect(result)` returns `{ evidence, fallbacks, steps, artifacts }`
+  (default: those keys of `result.data`).
+- `createWorkflowRegistry()` holds an application's workflows, in registration
+  order. A host registers its own the same way.
+- `createRuns({ registry, catalog, artifacts })` starts and keeps runs for the
+  session. `start({ workflowId, params, scope, requestId, origin })` freezes
+  the params and scope, calls the tool once and returns the run's record. The
+  same `requestId` returns the same run. A workflow runs one at a time; a
+  second start while one is going throws `RunError` `busy`. A record has
+  `runId`, `workflowId`, `origin` (`ui`, `omnibar`, `chat`, `voice`, `mcp`),
+  `resolvedInput`, `status` (`queued`, `running`, `succeeded`, `failed`,
+  `cancelled`), `summary`, `data`, `steps`, `fallbacks`, `evidence`,
+  `mapArtifacts` and `error` (`{ code, message }`: a tool's own `ToolError`
+  message, else code `internal` with a fixed message). Every change replaces
+  the record with a new frozen one; `subscribe(fn)` hears each change. The
+  newest 50 ended runs are kept.
+- `createRunArtifacts({ apply })` keeps each run's map overlays as plain data.
+  `apply(artifact)` draws one and returns its removal. Showing a run's overlays
+  again draws what was stored; reopening a run never calls its tool. Cancelling
+  or clearing a run removes its overlays.
+
 ## Services
 
 `gods-eye-view/tools/services` builds the default set with
