@@ -1289,7 +1289,9 @@
       "src/ui/rail/panelContent.js",
       "src/ui/rail/rangeValue.js",
       "src/ui/statusText.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": ["vue"]
   },
@@ -2090,7 +2092,9 @@
       "src/ui/wildlifeSightingCard.js",
       "src/ui/wildlifeSightingPlacement.js",
       "src/view/index.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js"
     ],
     "external": [
       "cesium",
@@ -2133,7 +2137,8 @@
       "src/ui/styles/voice-card.css",
       "src/ui/styles/voice-cost.css",
       "src/ui/styles/weather.css",
-      "style.css"
+      "style.css",
+      "src/ui/styles/gravity.css"
     ],
     "external": []
   },
@@ -6478,7 +6483,13 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/ui/gravityPanel.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "hls.js",
@@ -7443,7 +7454,12 @@
       "src/data/norwayTrainLines.js",
       "src/layers/transit/categories.js",
       "src/layers/transit/controls.js",
-      "src/maps/labelNames.js"
+      "src/maps/labelNames.js",
+      "src/layers/gravity/index.js",
+      "src/layers/gravity/rendering.js",
+      "src/layers/gravity/display.js",
+      "src/layers/gravity/landMask.js",
+      "src/layers/gravity/source.js"
     ],
     "external": [
       "hls.js",
@@ -9483,7 +9499,8 @@
       "src/tools/catalog.js",
       "src/tools/places.js",
       "src/tools/schema.js",
-      "src/tools/services.js"
+      "src/tools/services.js",
+      "src/layers/gravity/source.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf"]
   },
