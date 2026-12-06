@@ -70,7 +70,8 @@ export function createControls({ state: layerState, services, parts, source }) {
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat) return null;
     if (!getSpotlightState()?.spec?.region) return sat;
-    const pos = posOverride || layerState._points.get(noradId)?.pos || null;
+    const pos =
+      posOverride || parts.rendering?._pointPosition?.(noradId) || null;
     if (!pos) return sat;
     toLonLatInto(pos, _spotlightGeo);
     return {

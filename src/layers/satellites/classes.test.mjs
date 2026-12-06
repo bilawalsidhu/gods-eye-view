@@ -474,7 +474,11 @@ test('regional satellite Spotlight uses propagated point lat/lon for isolate and
     state,
     services: { layerState: { isExplicitLayerStateOrigin: () => false } },
     parts: {
-      rendering: { _setPointShown() {}, _syncSpotlight() {} },
+      rendering: {
+        _pointPosition: (id) => state._points.get(id)?.pos || null,
+        _setPointShown() {},
+        _syncSpotlight() {},
+      },
       labels: { _syncIssOverlay() {} },
     },
     source: {},
