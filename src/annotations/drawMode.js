@@ -22,7 +22,7 @@ import { t, tn } from '../i18n/index.js';
 
 import { greatCircleMeters } from '../geoDistance.js';
 import { wrapLongitude } from '../geo/vector.js';
-import { formatDistanceText } from '../data/distanceFormat.js';
+import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 
 export const DRAW_SHAPES = Object.freeze(['area', 'line', 'pin']);
 export const MIN_VERTICES = Object.freeze({ area: 3, line: 2, pin: 1 });
@@ -211,15 +211,8 @@ export function formatMeasure(session) {
   if (session.shape === 'line') {
     return formatDistanceText(pathLengthM(session.vertices)) ?? '';
   }
-  if (session.shape === 'area') {
-    const m2 = ringAreaM2(session.vertices);
-    // Round before each unit cut, as for a line. 9,999.6 m² was "10000 m²".
-    const whole = Math.round(m2);
-    const ha = (m2 / 1e4).toFixed(1);
-    if (whole < 1e4) return `${whole} m²`;
-    if (Number(ha) < 100) return `${ha} ha`;
-    return `${(m2 / 1e6).toFixed(2)} km²`;
-  }
+  if (session.shape === 'area')
+    return formatAreaText(ringAreaM2(session.vertices)) ?? '';
   return '';
 }
 

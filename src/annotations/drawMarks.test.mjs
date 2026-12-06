@@ -9,22 +9,68 @@ import {
   drawMarkGeometry,
   presentDrawMarks,
 } from './drawMarks.js';
+import { inLocale } from '../testSupport/inLocale.mjs';
 
-test('an unnamed shape is called by its kind, and an unnamed line by its length too', () => {
+test('an unnamed shape is called by its kind; its size is on its own line', () => {
   assert.equal(drawMarkFallbackName({ type: 'area' }), 'Area');
   assert.equal(drawMarkFallbackName({ type: 'pin' }), 'Pin');
   assert.equal(
-    drawMarkFallbackName({ type: 'route', label: '300 m' }),
-    'Line · 300 m',
-  );
-  assert.equal(
-    drawMarkFallbackName({
-      type: 'route',
-      name: 'Walk',
-      label: 'Walk — 300 m',
-    }),
+    drawMarkFallbackName({ type: 'route', label: '300 m', distanceM: 300 }),
     'Line',
   );
+});
+
+test('a row measures its shape: a line its length, a drawn area its size and perimeter', () => {
+  const [line, area, voiceArea, pin] = presentDrawMarks([
+    { id: 'l', type: 'route', manual: true, label: '950 m', distanceM: 948 },
+    {
+      id: 'a',
+      type: 'area',
+      manual: true,
+      origin: 'drawn',
+      name: 'Depot',
+      label: 'Depot — 26.8 ha',
+      areaM2: 268_000,
+      perimeterM: 2081,
+    },
+    { id: 'v', type: 'area', manual: true, origin: 'area', label: 'Region' },
+    { id: 'p', type: 'pin', manual: true },
+  ]);
+  assert.equal(line.measure, '950\u00a0m');
+  assert.equal(area.measure, '26.8\u00a0ha · perimeter 2.1\u00a0km');
+  assert.equal(voiceArea.measure, '');
+  assert.equal(pin.measure, '');
+});
+
+test('a short line or perimeter reads in whole metres, never 0 m', () => {
+  const [line, area] = presentDrawMarks([
+    { id: 'l', type: 'route', manual: true, distanceM: 3.2 },
+    {
+      id: 'a',
+      type: 'area',
+      manual: true,
+      origin: 'drawn',
+      areaM2: 1.2,
+      perimeterM: 4.4,
+    },
+  ]);
+  assert.equal(line.measure, '3\u00a0m');
+  assert.equal(area.measure, '1\u00a0m² · perimeter 4\u00a0m');
+});
+
+test('a row reads its numbers and units in the page language', () => {
+  const mark = {
+    id: 'a',
+    type: 'area',
+    manual: true,
+    origin: 'drawn',
+    areaM2: 268_000,
+    perimeterM: 2081,
+  };
+  const de = inLocale('de', () => presentDrawMarks([mark])[0].measure);
+  assert.equal(de, '26,8\u00a0ha · Umfang 2,1\u00a0km');
+  const ru = inLocale('ru', () => presentDrawMarks([mark])[0].measure);
+  assert.match(ru, /^26,8\u00a0га .* 2,1\u00a0км$/u);
 });
 
 test('rows list only hand-drawn marks, in board order, with their words', () => {
@@ -35,6 +81,7 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
       manual: true,
       name: null,
       label: '950 m',
+      distanceM: 948,
       color: 'amber',
     },
     { id: 'a2', type: 'area', manual: false, label: 'Texas', color: 'primary' },
@@ -59,7 +106,7 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
       {
         id: 'a1',
         name: '',
-        placeholder: 'Line · 950 m',
+        placeholder: 'Line',
         color: 'amber',
         hidden: false,
       },
@@ -72,7 +119,7 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
       },
     ],
   );
-  assert.equal(rows[0].labels.toggle, 'Hide Line · 950 m');
+  assert.equal(rows[0].labels.toggle, 'Hide Line');
   assert.equal(rows[1].labels.toggle, 'Show Camp');
   assert.equal(rows[1].labels.fly, 'Fly to Camp');
   assert.equal(rows[1].labels.colors, 'Colour of Camp');

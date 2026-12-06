@@ -6,6 +6,8 @@
  */
 import { msg, t } from '../i18n/index.js';
 import { wrapLongitude } from '../geo/vector.js';
+import { areaParts, distanceParts } from '../data/distanceFormat.js';
+import { formatQuantity } from '../ui/unitLabels.js';
 import {
   ANNOTATION_COLORS,
   ANNOTATION_COLOR_CSS,
@@ -27,13 +29,38 @@ const SHAPE_NAMES = Object.freeze({
   pin: msg('Pin'),
 });
 
-/** What a row calls a shape that has no name of its own. */
+/** What a row calls a shape that has no name of its own: its kind. Its size is on the row's measure line. */
 export function drawMarkFallbackName(mark) {
-  const shape = t(SHAPE_NAMES[mark?.type] || SHAPE_NAMES.pin);
-  // An unnamed line's label is its length; keep it, it is the useful part.
-  return mark?.type === 'route' && !mark.name && mark.label
-    ? `${shape} · ${mark.label}`
-    : shape;
+  return t(SHAPE_NAMES[mark?.type] || SHAPE_NAMES.pin);
+}
+
+/** A number and its unit in the page's language, at the parts' precision. */
+const quantity = (parts) =>
+  parts
+    ? formatQuantity(parts.value, parts.unit, {
+        minimumFractionDigits: parts.digits,
+        maximumFractionDigits: parts.digits,
+      })
+    : null;
+
+/** Whole metres below 100 m (a 3 m line is not "0 m"), tens to 1 km. */
+const lengthText = (m) =>
+  quantity(distanceParts(m, { metreStep: 10, exactBelowM: 100 }));
+
+/**
+ * A shape's size for its row, kept after drawing: a line's length, a drawn
+ * area's size and perimeter. Empty for a pin and for a voice area handle,
+ * which the engine does not measure.
+ */
+export function drawMarkMeasure(mark) {
+  if (mark?.type === 'route') return lengthText(mark.distanceM) ?? '';
+  if (mark?.type !== 'area') return '';
+  const area = quantity(areaParts(mark.areaM2));
+  if (!area) return '';
+  const perimeter = lengthText(mark.perimeterM);
+  return perimeter
+    ? t('{area} · perimeter {length}', { area, length: perimeter })
+    : area;
 }
 
 /** The kind of shape a row action is offered for: `area` or `line`. */
@@ -189,6 +216,7 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
         placeholder: fallback,
         color: DRAW_COLORS.includes(mark.color) ? mark.color : 'primary',
         hidden: !visible,
+        measure: drawMarkMeasure(mark),
         busy: notes.get(mark.id)?.busy === true,
         note: offered.length ? notes.get(mark.id)?.text || '' : '',
         actions: offered.map((action) => ({
