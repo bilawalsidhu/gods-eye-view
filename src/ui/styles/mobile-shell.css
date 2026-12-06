@@ -495,6 +495,7 @@ body.mobile-shell
   #entity-card:has(
     > .entity-hero:is(
         [data-hero='camera'],
+        [data-hero='satellite'],
         [data-hero='street'],
         [data-hero='place-street']
       )
@@ -516,13 +517,10 @@ body.mobile-shell
   display: none;
 }
 
-/* With no imagery, the label is all the ground view shows. */
-body.mobile-shell
-  #entity-card
-  > .entity-hero
-  .satellite-ground:not(.satellite-ground--no-imagery)
-  > .satellite-ground__label {
-  display: none;
+/* Keep the complete world and its captions readable on a phone. */
+body.mobile-shell #entity-card > .entity-hero[data-hero='satellite'] {
+  grid-column: 1 / -1;
+  height: 10rem;
 }
 
 /* Give interactive previews a full row so all choices fit beside Play.

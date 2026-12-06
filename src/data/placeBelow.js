@@ -184,11 +184,9 @@ function ringRank(ring) {
   return (Math.abs(sum) / 2) * Math.cos((meanLat * Math.PI) / 180);
 }
 
-async function readPlaces() {
-  const [countries, marine] = await Promise.all([
-    loadBundledJson(PACKS.countries),
-    loadBundledJson(PACKS.marine),
-  ]);
+/** Decoded Natural Earth countries shared by place lookup and the world map. */
+export const landPolygons = createRetryableLoader(async function readLand() {
+  const countries = await loadBundledJson(PACKS.countries);
   const decimals = countries.meta?.decimals ?? 3;
   const land = [];
   for (const feature of countries.features || []) {
@@ -204,6 +202,14 @@ async function readPlaces() {
       box: boxOf(parts),
     });
   }
+  return land;
+});
+
+async function readPlaces() {
+  const [land, marine] = await Promise.all([
+    landPolygons(),
+    loadBundledJson(PACKS.marine),
+  ]);
   const water = [];
   for (const feature of marine.features || []) {
     const kind = feature.featurecla;

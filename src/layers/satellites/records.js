@@ -204,7 +204,7 @@ export function createRecords({ state, parts }) {
   }
   /**
    * A satellite's ground track around a time, for its Context preview: a
-   * quarter of an orbit either side of `atMs` (orbits.js
+   * half orbit behind and one and a quarter ahead of `atMs` (orbits.js
    * `computeGroundTrack`), keyed by the satellite and the time it is for,
    * so a reader can tell a track for another satellite or instant.
    * @param {string|number} noradId

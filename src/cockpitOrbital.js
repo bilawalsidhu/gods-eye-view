@@ -27,15 +27,17 @@ export const ORBITAL_EARTH_RADIUS_M = 6371008.8;
  * its longitude wrapped to [-180, 180).
  * @returns {{lat: number, lon: number}} Degrees.
  */
-export function orbitalDestination(latDeg, lonDeg, bearingDeg, distanceM) {
+export function orbitalDestination(latDeg, lonDeg, bearingDeg, distanceM, out) {
   const point = greatCircleDestination(
     latDeg,
     lonDeg,
     bearingDeg,
     distanceM,
     ORBITAL_EARTH_RADIUS_M,
+    out,
   );
-  return { lat: point.lat, lon: wrapLongitude(point.lon) };
+  point.lon = wrapLongitude(point.lon);
+  return point;
 }
 
 /**

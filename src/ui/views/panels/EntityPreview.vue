@@ -330,8 +330,7 @@ const contextViewShown = inject('contextViewShown', true);
 const onScreen = ref(true);
 const pageShown = ref(globalThis.document?.visibilityState !== 'hidden');
 const previewVisible = computed(() => unref(contextViewShown) && onScreen.value && pageShown.value);
-// A satellite's ground view takes its still either way; its rings and HUD
-// move only while playing and seen, never with reduced motion.
+// Satellite ground tracks refresh only while their preview is visible.
 const onVisibility = () => (pageShown.value = globalThis.document?.visibilityState !== 'hidden');
 let observer = null;
 watch(heroElement, (element) => {

@@ -5,6 +5,9 @@
 - CRT shows an RGB phosphor grille, soft highlight glow and a gently rolling
   exposure on curved glass. Noir opens with stronger silver grain, and the
   Grain slider now reaches 2.0.
+- Satellite cards now show an offline world map with past and upcoming ground
+  tracks. The sensor volume follows the satellite on every rendered frame, with
+  dashed amber corners and a finer footprint. Flight and ground rings are thinner.
 
 ## [0.4.0] — 2026-12-03 — Ask the Globe, Ride a Satellite, Tell a Story
 

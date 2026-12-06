@@ -447,6 +447,43 @@ test('the tracked satellite is a subject read from the per-frame sample', async 
   f.parts.orbits.propagatePosition = propagate;
 });
 
+test('a post-tick overlay reads the dot the follow camera framed, even with the next sample prepared', async (t) => {
+  const f = await fixture(t);
+  let now = Date.UTC(2026, 9, 16, 12);
+  f.state._trackedFrameNowForTest = () => now;
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  for (let i = 0; i < 3; i++) {
+    const framed = { ...f.camera.followed.position() };
+    now += 16;
+    f.nextFrame();
+    const dot = drawnSet(f, ':tracked').items.get(String(ISS_NORAD)).pos;
+    assert.deepEqual(dot, framed);
+    assert.notDeepEqual(dot, f.state._trackedFrameCartesian);
+    const ground = {};
+    assert.deepEqual(
+      f.methods.getCockpitPosition({}, { drawnFor: ISS_NORAD, ground }),
+      dot,
+    );
+    assert.ok(Math.abs(ground.lon - toLonLatH(dot).lon) < 1e-7);
+    assert.equal(f.methods.getCockpitPosition({}, { drawnFor: GPS }), null);
+  }
+});
+
+test('the world track covers 1.75 periods with a sample at the exact cursor', async (t) => {
+  const f = await fixture(t);
+  const at = Date.UTC(2026, 9, 16, 12);
+  const satrec = f.state._catalog.get(ISS_NORAD).satrec;
+  const periodMs = (2 * Math.PI * 60000) / satrec.no;
+  const points = f.parts.orbits.computeGroundTrack(satrec, at);
+  assert.ok(Math.abs(at - points[0].atMs - periodMs / 2) < 0.01);
+  assert.ok(Math.abs(points.at(-1).atMs - at - periodMs * 1.25) < 0.01);
+  assert.equal(points.filter((p) => p.atMs === at).length, 1);
+  assert.ok(points.every((p, i) => i === 0 || points[i - 1].atMs < p.atMs));
+  const now = f.parts.orbits.propagatePosition(satrec, new Date(at));
+  assert.equal(points.find((p) => p.atMs === at).longitude, now.longitude);
+});
+
 test('the subject says what it is, which TLE it flies, and who owns and runs it', async (t) => {
   const f = await fixture(t);
   f.track(ISS_NORAD);

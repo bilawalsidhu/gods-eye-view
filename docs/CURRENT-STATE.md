@@ -1552,28 +1552,15 @@ them again with reduced motion off. On a phone the switch is hidden and the
 top image stays on its first view. Off-screen or hidden previews suspend
 automatic switching and motion (`EntityPreview.vue`). On other model cards,
 Play/Pause also controls model motion. A new pick
-scrolls the panel back to the top. A satellite's ground view shows a map with
-a ground point, the swath outline when available, its ground track through
-the point with an arrow the way it flies (the satellites layer's
-`groundTrack`, a quarter orbit either side, taken with the still for the same
-NORAD id and instant, so a new pick or a scrub never shows another's;
-`groundTrackPaths` in `src/ui/satelliteSwath.js`), a place or sea name, and
-expandable attribution. The view is taken again
-after enough movement to change the footprint, with a minimum interval between
-captures (`SatelliteGroundView.vue`). A
-vessel shows its Wikimedia Commons photo, a satellite the ground beneath it
-from Esri World Imagery with World Boundaries and Places labels over it
-(`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
-none, as `cardImagery`; with none, the view shows only its label (place name and coordinates),
-with no map, point, swath or credit). The ground view stands back so the swath,
-drawn to scale as a faint 1 px circle, takes about 45% of the image's width
-(`groundFrame` in `src/ui/satelliteSwath.js` picks the tile zoom from the
-swath and the view's width, and scales tiles and circle together); a swath
-too wide to frame even at the widest zoom takes more. Its credit (Esri's names
-every source in full; other imagery shows the credit its map sources give)
-sits on a dark strip at its foot, and its top image has a height of its own.
-Like the other previews it starts paused: its rings and readouts move
-only after Play, and never with reduced motion on. Inclination appears in a figure tile when known.
+scrolls the panel back to the top. A satellite's ground view plots its current position and
+known swath on an equirectangular world map using the bundled Natural Earth
+land polygons. Its ground track covers half an orbit behind the satellite in
+dashed amber and one and a quarter orbits ahead in gold with direction arrows.
+Both tracks break at the date line and at gaps in propagation. The map samples
+the layer clock once a second while visible and refreshes immediately on a
+time seek or satellite change. The place, coordinates and Natural Earth credit
+sit outside the plot. A vessel shows its Wikimedia Commons photo.
+Inclination appears in a figure tile when known.
 More details lists the orbit class under Orbit. The globe, model and cockpit view are drawn by the renderer through its `cardPreviews`
 application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
 of its own that frees its graphics context as it closes; the model comes from
@@ -1582,19 +1569,19 @@ the fleet set loaded at startup, so opening a card fetches no model.
 The selected item's Nearby control draws a dashed amber ring at the same
 radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). The
 ring lies on the ground except for airborne aircraft below 30 km, whose rings
-are drawn at flight level. It is drawn over the surface (a draped line clamped
+are drawn at flight level. The 1.75 px ring is drawn over the surface (a draped line clamped
 as an `overlay`, kept dashed where the surface hides it with
 `preserveDashOnDepthFail`), so mountains and 3D tiles never cut it and the
 renderer hides it past the horizon. A satellite (30 km up or more) gets no
 ring: one sensor volume instead (`src/satelliteSensorVolume.js`), from the
-satellite down to a thin dashed footprint, with four faint edge rays and
+satellite down to a thin dashed footprint, with four dashed amber corner rays and
 translucent walls. Where its imaging sensor is known and has a Swath at its
 altitude (`swathBands` in `src/cockpitSwath.js`), the footprint is that Swath
 as one scene square to its ground track (off to the look side for a radar);
 otherwise it is a nadir cone of the Context radius, so the Radius slider sizes
 it. Every 4 s the ring reads a moving item's tracked position or latest record,
-including while Context is collapsed; a satellite's volume also follows it as
-frames draw, at most every 100 ms. Show range on map (a circle icon) is
+including while Context is collapsed; a satellite's volume uses the same drawn position and ground-track bearing
+as its dot on every rendered frame. A held position needs no geometry update. Show range on map (a circle icon) is
 on by default and remembers its state. Only a change in centre, height or
 radius redraws the ring. Collapsing Context keeps the ring with the selection.
 Clean View and recording hide it, also while Context is collapsed. Entering the

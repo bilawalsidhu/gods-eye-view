@@ -183,3 +183,25 @@ test('the volume: apex at the satellite, a closed footprint on the ground, four 
     null,
   );
 });
+
+test('moving volumes reuse the footprint, ray endpoints and two mesh buffers', () => {
+  const subject = { ...centre, altitudeM: 410_000, radiusKm: 100 };
+  const volume = sensorVolume(subject);
+  const { footprint, rays, walls } = volume;
+  const groundPoint = volume.ground.ring[10];
+  const vertex = footprint[10];
+  const firstBuffer = walls.positions;
+  const indices = walls.indices;
+  const corner = rays.positions[1];
+  const apex = { ...volume.apex, x: volume.apex.x + 0.25 };
+  const next = { ...subject, apex };
+  assert.equal(sensorVolume(next, volume), volume);
+  assert.deepEqual(volume.apex, apex);
+  assert.equal(volume.ground.ring[10], groundPoint);
+  assert.equal(footprint[10], vertex);
+  assert.equal(rays.positions[1], corner);
+  assert.equal(walls.indices, indices);
+  assert.notEqual(walls.positions, firstBuffer);
+  sensorVolume(next, volume);
+  assert.equal(walls.positions, firstBuffer);
+});

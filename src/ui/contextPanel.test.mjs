@@ -224,6 +224,7 @@ function fixture(
     useInspector = Boolean(fetchImpl || brief),
     draw,
     weatherClock,
+    frame,
     startOpen = true,
     finderControls = true,
     pinia = createPinia(),
@@ -307,6 +308,7 @@ function fixture(
     let pose = {};
     const unbind = bindRenderer(viewer, {
       draw,
+      frame,
       camera: {
         pose: () => pose,
         viewRectangle: () => WHOLE_GLOBE,
@@ -15963,7 +15965,7 @@ test('an airborne radius ring stays at its level, drawn over the surface and kep
   assert.equal(ring.clampTo, 'overlay');
   assert.equal(ring.preserveDashOnDepthFail, true);
   assert.equal(ring.style.kind, 'dash');
-  assert.equal(ring.widthPx, 3);
+  assert.equal(ring.widthPx, 1.75);
   assert.equal(ring.depthFail, undefined, 'the renderer styles what is hidden');
   const vertex = toLonLatH(ring.positions[0]);
   assert.ok(Math.abs(vertex.height - 9000) < 1, 'at the aircraft level');
@@ -16044,6 +16046,7 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
   assert.equal(footprint().preserveDashOnDepthFail, true);
   assert.equal(footprint().widthPx, 1.5);
   assert.equal(footprint().style.kind, 'dash');
+  assert.equal(footprint().style.length, 10);
   const radiusAt = (centre) =>
     greatCircleKm(centre, toLonLatH(footprint().positions[24]));
   assert.ok(Math.abs(radiusAt({ lat: 10, lon: 20 }) - 100) < 1, 'nadir cone');
@@ -16055,6 +16058,7 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
   for (const ray of rays) {
     assert.equal(ray.mode, '3d');
     assert.equal(ray.widthPx, 1);
+    assert.equal(ray.style.kind, 'dash');
     const [top, foot] = ray.positions.map((p) => toLonLatH(p));
     assert.ok(Math.abs(top.height - 500_000) < 1, 'from the satellite');
     assert.ok(Math.abs(foot.height) < 1, 'to the ground');
@@ -16087,6 +16091,63 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
   await nextTick();
   assert.equal(lines(), undefined, 'deselected: the lines go');
   assert.equal(walls(), undefined, 'and the walls');
+});
+
+test('each moving frame updates the frustum apex exactly, and a held frame costs no draw writes', async (t) => {
+  const draw = fakeDrawPort();
+  const listeners = new Set();
+  const frame = {
+    on(phase, cb) {
+      if (phase === 'preRender') listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+  const live = {
+    noradId: 25544,
+    name: 'ISS',
+    latitude: 0,
+    longitude: 0,
+    altitudeM: 410000,
+  };
+  const position = { x: 6788137, y: 0, z: 0 };
+  const layer = trackedSatellite(() => live, {
+    getCockpitPosition(out, { drawnFor, ground }) {
+      assert.equal(Number(drawnFor), live.noradId);
+      Object.assign(ground, {
+        lat: 0,
+        lon: 0,
+        altitudeM: live.altitudeM,
+        headingDeg: 90,
+      });
+      return Object.assign(out, position);
+    },
+  });
+  const { cards } = fixture(t, [layer], { useInspector: true, draw, frame });
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'satellites', id: '25544' },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const lines = draw.set('context-radius-ring');
+  const walls = draw.set('context-sensor-volume');
+  const tick = () => {
+    for (const listener of listeners) listener({});
+  };
+  for (let i = 1; i <= 6; i++) {
+    position.y += 0.125;
+    tick();
+    for (let ray = 0; ray < 4; ray++)
+      assert.deepEqual(lines.items.get('ray-' + ray).positions[0], position);
+    assert.equal(walls.items.get('walls').positions[0], position.y);
+  }
+  const writes = [lines.writes, walls.writes];
+  tick();
+  assert.deepEqual([lines.writes, walls.writes], writes);
+  cards.clear();
+  await nextTick();
+  assert.equal(draw.set('context-radius-ring'), undefined);
 });
 
 test("a tracked satellite's known sensor stands its volume on its swath, square to its track", async (t) => {

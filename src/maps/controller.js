@@ -112,7 +112,7 @@ export class MapSourceController {
       `${stack?.label || 'This map stack'} is unavailable`
     );
   }
-  /** The registry's `cardImagery` for hazard close-ups and satellite ground views: undefined for Esri, null for none. */
+  /** The registry's `cardImagery` for hazard close-ups: undefined for Esri, null for none. */
   getCardImagery() {
     return this._registry.cardImagery;
   }

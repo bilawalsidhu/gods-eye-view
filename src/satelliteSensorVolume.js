@@ -20,9 +20,10 @@
  * @module satelliteSensorVolume
  */
 import { orbitalDestination } from './cockpitOrbital.js';
-import { initialBearingDeg, swathBands } from './cockpitSwath.js';
+import { swathBands } from './cockpitSwath.js';
+import { initialBearingDeg } from './geoDistance.js';
 import { fromDegreesInto } from './geo/ellipsoid.js';
-import { eastNorthUp, inverseFramePoint } from './geo/frames.js';
+import { eastNorthUp, eastNorthUpInto } from './geo/frames.js';
 
 /** Below this height an item is in the air (a ring), at or above it in orbit. */
 export const ORBITAL_MIN_ALTITUDE_M = 30_000;
@@ -54,31 +55,32 @@ export function hasDrawableSwath(sensor, altitudeM) {
   return Boolean(band && band.toKm > band.fromKm);
 }
 
-const destination = (lat, lon, bearingDeg, km) =>
-  km === 0 ? { lat, lon } : orbitalDestination(lat, lon, bearingDeg, km * 1000);
-
-/** The point `alongKm` along the track then `acrossKm` square to it. */
-function scenePoint(centre, headingDeg, alongKm, acrossKm) {
-  if (alongKm === 0) {
-    return acrossKm >= 0
-      ? destination(centre.lat, centre.lon, headingDeg + 90, acrossKm)
-      : destination(centre.lat, centre.lon, headingDeg - 90, -acrossKm);
+/** The point along the track then square to its local bearing at that point. */
+function scenePoint(centre, heading, along, across, out) {
+  let start = centre;
+  if (along !== 0) {
+    start = orbitalDestination(
+      centre.lat,
+      centre.lon,
+      along > 0 ? heading : heading + 180,
+      Math.abs(along) * 1000,
+      out,
+    );
+    const back = initialBearingDeg(
+      start.lat,
+      start.lon,
+      centre.lat,
+      centre.lon,
+    );
+    heading = along > 0 ? back + 180 : back;
   }
-  const ahead =
-    alongKm > 0
-      ? destination(centre.lat, centre.lon, headingDeg, alongKm)
-      : destination(centre.lat, centre.lon, headingDeg + 180, -alongKm);
-  // Great-circle heading turns with latitude (meridian convergence): use the
-  // local forward bearing at `ahead` before stepping square to the track.
-  const backBearing = initialBearingDeg(ahead, centre);
-  const localHeading = Number.isFinite(backBearing)
-    ? alongKm > 0
-      ? (backBearing + 180) % 360
-      : backBearing
-    : headingDeg;
-  return acrossKm >= 0
-    ? destination(ahead.lat, ahead.lon, localHeading + 90, acrossKm)
-    : destination(ahead.lat, ahead.lon, localHeading - 90, -acrossKm);
+  return orbitalDestination(
+    start.lat,
+    start.lon,
+    heading + (across >= 0 ? 90 : -90),
+    Math.abs(across) * 1000,
+    out,
+  );
 }
 
 /**
@@ -89,6 +91,7 @@ function scenePoint(centre, headingDeg, alongKm, acrossKm) {
  *   radiusKm?: number|null}} subject Its sub-satellite point, height,
  *   ground-track bearing (degrees clockwise from north), sensor and the
  *   Context radius for the nadir cone.
+ * @param {object} [previous] Previous result whose geometry can be overwritten.
  * @returns {?{kind: 'swath'|'nadir', ring: GroundPoint[],
  *   corners: GroundPoint[], band?: {fromKm: number, toKm: number},
  *   halfLengthKm?: number, radiusKm?: number}} `ring` is open (its first
@@ -96,62 +99,104 @@ function scenePoint(centre, headingDeg, alongKm, acrossKm) {
  *   volume's edge rays meet the ground. Null for a subject not in orbit or
  *   with neither a Swath nor a radius.
  */
-export function sensorFootprint({
-  lat,
-  lon,
-  altitudeM,
-  headingDeg = null,
-  sensor = null,
-  radiusKm = null,
-}) {
+export function sensorFootprint(subject, previous) {
+  const {
+    lat,
+    lon,
+    altitudeM,
+    headingDeg = null,
+    sensor = null,
+    radiusKm = null,
+  } = subject;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (!inOrbit(altitudeM)) return null;
-  const centre = { lat, lon };
+
   const band =
     sensor && Number.isFinite(headingDeg)
       ? (swathBands(sensor, altitudeM).swath[0] ?? null)
       : null;
-  if (band && band.toKm > band.fromKm) {
-    const halfLengthKm = Math.min(
-      (band.toKm - band.fromKm) / 2,
-      MAX_SCENE_HALF_KM,
-    );
-    const at = (along, across) => scenePoint(centre, headingDeg, along, across);
-    const lerp = (a, b, k) => a + ((b - a) * k) / SCENE_EDGE_STEPS;
-    const ring = [];
-    // Round it: the rear edge left to right, the right side forward, the
-    // front edge right to left, the left side back.
-    for (let k = 0; k < SCENE_EDGE_STEPS; k++)
-      ring.push(at(-halfLengthKm, lerp(band.fromKm, band.toKm, k)));
-    for (let k = 0; k < SCENE_EDGE_STEPS; k++)
-      ring.push(at(lerp(-halfLengthKm, halfLengthKm, k), band.toKm));
-    for (let k = 0; k < SCENE_EDGE_STEPS; k++)
-      ring.push(at(halfLengthKm, lerp(band.toKm, band.fromKm, k)));
-    for (let k = 0; k < SCENE_EDGE_STEPS; k++)
-      ring.push(at(lerp(halfLengthKm, -halfLengthKm, k), band.fromKm));
-    const corners = [0, 1, 2, 3].map((side) => ring[side * SCENE_EDGE_STEPS]);
-    return {
-      kind: 'swath',
-      ring,
-      corners,
-      band: { fromKm: band.fromKm, toKm: band.toKm },
-      halfLengthKm,
-    };
+  const swath = band && band.toKm > band.fromKm;
+  if (!swath && !(Number.isFinite(radiusKm) && radiusKm > 0)) return null;
+  const kind = swath ? 'swath' : 'nadir';
+  const count = swath ? 4 * SCENE_EDGE_STEPS : NADIR_SEGMENTS;
+  const ground =
+    previous?.kind === kind
+      ? previous
+      : {
+          kind,
+          ring: Array.from({ length: count }, () => ({})),
+          corners: Array.from({ length: 4 }, () => ({})),
+        };
+  if (swath) {
+    const half = Math.min((band.toKm - band.fromKm) / 2, MAX_SCENE_HALF_KM);
+    ground.halfLengthKm = half;
+    ground.band = band;
+    for (let k = 0; k < SCENE_EDGE_STEPS; k++) {
+      const f = k / SCENE_EDGE_STEPS;
+      const along = 2 * half * f;
+      const across = (band.toKm - band.fromKm) * f;
+      scenePoint(
+        subject,
+        headingDeg,
+        -half,
+        band.fromKm + across,
+        ground.ring[k],
+      );
+      scenePoint(
+        subject,
+        headingDeg,
+        -half + along,
+        band.toKm,
+        ground.ring[SCENE_EDGE_STEPS + k],
+      );
+      scenePoint(
+        subject,
+        headingDeg,
+        half,
+        band.toKm - across,
+        ground.ring[2 * SCENE_EDGE_STEPS + k],
+      );
+      scenePoint(
+        subject,
+        headingDeg,
+        half - along,
+        band.fromKm,
+        ground.ring[3 * SCENE_EDGE_STEPS + k],
+      );
+    }
+    for (let i = 0; i < 4; i++)
+      ground.corners[i] = ground.ring[i * SCENE_EDGE_STEPS];
+  } else {
+    ground.radiusKm = radiusKm;
+    for (let i = 0; i < count; i++)
+      orbitalDestination(
+        lat,
+        lon,
+        (i * 360) / count,
+        radiusKm * 1000,
+        ground.ring[i],
+      );
+    for (let i = 0; i < 4; i++)
+      orbitalDestination(
+        lat,
+        lon,
+        (Number.isFinite(headingDeg) ? headingDeg : 0) + i * 90,
+        radiusKm * 1000,
+        ground.corners[i],
+      );
   }
-  if (!Number.isFinite(radiusKm) || radiusKm <= 0) return null;
-  const turn = Number.isFinite(headingDeg) ? headingDeg : 0;
-  const ring = Array.from({ length: NADIR_SEGMENTS }, (_, index) =>
-    destination(lat, lon, (index * 360) / NADIR_SEGMENTS, radiusKm),
-  );
-  // Its four edge rays: ahead, right, behind and left of the track.
-  const corners = [0, 90, 180, 270].map((bearing) =>
-    destination(lat, lon, turn + bearing, radiusKm),
-  );
-  return { kind: 'nadir', ring, corners, radiusKm };
+  return ground;
 }
 
-const ecef = ({ lat, lon }, height = 0) =>
-  fromDegreesInto(lon, lat, height, { x: 0, y: 0, z: 0 });
+/** Write an Earth-fixed vertex into the wall mesh's local east-north-up coordinates. */
+function writeLocal(frame, point, positions, offset) {
+  const x = point.x - frame.origin.x;
+  const y = point.y - frame.origin.y;
+  const z = point.z - frame.origin.z;
+  positions[offset] = frame.x.x * x + frame.x.y * y + frame.x.z * z;
+  positions[offset + 1] = frame.y.x * x + frame.y.y * y + frame.y.z * z;
+  positions[offset + 2] = frame.z.x * x + frame.z.y * y + frame.z.z * z;
+}
 
 /**
  * The sensor volume as drawn: its apex at the satellite, its dashed
@@ -159,49 +204,63 @@ const ecef = ({ lat, lon }, height = 0) =>
  * rays from the apex down to the footprint's corners (one line, a run a
  * ray), and its walls, a fan of triangles from the apex round the
  * footprint, in the east-north-up frame at the sub-satellite point.
- * @param {Parameters<typeof sensorFootprint>[0]} subject
+ * @param {Parameters<typeof sensorFootprint>[0] & {apex?: Ecef}} subject
+ *   A drawn apex is copied exactly when supplied.
+ * @param {object} [previous] Previous volume to update in place.
  * @returns {?{kind: 'swath'|'nadir', apex: Ecef, footprint: Ecef[],
  *   rays: {positions: Ecef[], breaks: number[]},
  *   walls: {origin: Ecef, positions: Float32Array, indices: Uint16Array},
  *   ground: ReturnType<typeof sensorFootprint>}} Null where
  *   `sensorFootprint` is.
  */
-export function sensorVolume(subject) {
-  const ground = sensorFootprint(subject);
+export function sensorVolume(subject, previous) {
+  const ground = sensorFootprint(subject, previous?.ground);
   if (!ground) return null;
-  const apex = ecef(subject, subject.altitudeM);
-  const footprint = [...ground.ring, ground.ring[0]].map((point) =>
-    ecef(point),
-  );
-  const rays = { positions: [], breaks: [] };
-  for (const corner of ground.corners) {
-    if (rays.positions.length) rays.breaks.push(rays.positions.length);
-    rays.positions.push(apex, ecef(corner));
+  const count = ground.ring.length;
+  let volume = previous;
+  if (volume?.kind !== ground.kind) {
+    const apex = {};
+    const footprint = Array.from({ length: count }, () => ({}));
+    footprint.push(footprint[0]);
+    const rays = {
+      positions: [apex, {}, apex, {}, apex, {}, apex, {}],
+      breaks: [2, 4, 6],
+    };
+    const indices = new Uint16Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      indices[i * 3 + 1] = i + 1;
+      indices[i * 3 + 2] = ((i + 1) % count) + 1;
+    }
+    const origin = fromDegreesInto(subject.lon, subject.lat, 0, {});
+    volume = {
+      kind: ground.kind,
+      ground,
+      apex,
+      footprint,
+      rays,
+      frame: eastNorthUp(origin),
+      walls: { origin, indices, positions: new Float32Array((count + 1) * 3) },
+      sparePositions: new Float32Array((count + 1) * 3),
+    };
   }
-  const origin = ecef(subject);
-  const frame = eastNorthUp(origin);
-  const local = [apex, ...footprint.slice(0, -1)].map((p) =>
-    inverseFramePoint(frame, p),
-  );
-  const positions = new Float32Array(local.length * 3);
-  local.forEach((p, i) => {
-    positions[i * 3] = p.x;
-    positions[i * 3 + 1] = p.y;
-    positions[i * 3 + 2] = p.z;
-  });
-  const sides = ground.ring.length;
-  const indices = new Uint16Array(sides * 3);
-  for (let i = 0; i < sides; i++) {
-    indices[i * 3] = 0;
-    indices[i * 3 + 1] = 1 + i;
-    indices[i * 3 + 2] = 1 + ((i + 1) % sides);
+  const { apex, footprint, rays, walls, frame } = volume;
+  if (subject.apex) Object.assign(apex, subject.apex);
+  else fromDegreesInto(subject.lon, subject.lat, subject.altitudeM, apex);
+  fromDegreesInto(subject.lon, subject.lat, 0, walls.origin);
+  eastNorthUpInto(walls.origin, frame);
+  // Mesh positions signal changes by identity, including vertical-only motion.
+  const positions = volume.sparePositions;
+  volume.sparePositions = walls.positions;
+  walls.positions = positions;
+  writeLocal(frame, apex, positions, 0);
+  for (let i = 0; i < count; i++) {
+    const point = ground.ring[i];
+    fromDegreesInto(point.lon, point.lat, 0, footprint[i]);
+    writeLocal(frame, footprint[i], positions, (i + 1) * 3);
   }
-  return {
-    kind: ground.kind,
-    apex,
-    footprint,
-    rays,
-    walls: { origin, positions, indices },
-    ground,
-  };
+  for (let i = 0; i < 4; i++) {
+    const point = ground.corners[i];
+    fromDegreesInto(point.lon, point.lat, 0, rays.positions[2 * i + 1]);
+  }
+  return volume;
 }

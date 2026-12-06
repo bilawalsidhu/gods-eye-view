@@ -270,18 +270,28 @@ export function createOrbits({ state: layerState, services, parts, source }) {
    * @param {object} satrec
    * @param {number} atMs Epoch ms.
    * @param {{behindSec?: number, aheadSec?: number, stepSec?: number}} [options]
-   *   A quarter of an orbit either way, in 120 steps, by default.
+   *   Half an orbit behind and one and a quarter ahead, at 160 steps per orbit.
    * @returns {Array<{latitude: number, longitude: number, atMs: number}>}
    */
   function computeGroundTrack(satrec, atMs, options = {}) {
     const periodSec = orbitalPeriodSeconds(satrec);
-    const behindSec = options.behindSec ?? periodSec / 4;
-    const aheadSec = options.aheadSec ?? periodSec / 4;
-    const stepSec = options.stepSec ?? (behindSec + aheadSec) / 120;
+    const behindSec = options.behindSec ?? periodSec / 2;
+    const aheadSec = options.aheadSec ?? periodSec * 1.25;
+    const stepSec = options.stepSec ?? periodSec / 160;
     const track = [];
-    if (!Number.isFinite(atMs) || !(stepSec > 0)) return track;
-    for (let s = -behindSec; s <= aheadSec + 1e-9; s += stepSec) {
-      const t = atMs + s * 1000;
+    if (
+      ![atMs, stepSec, behindSec, aheadSec].every(Number.isFinite) ||
+      stepSec <= 0 ||
+      behindSec < 0 ||
+      aheadSec < 0
+    )
+      return track;
+    // Anchor the grid to the cursor: one propagation is at exactly atMs.
+    const before = Math.ceil(behindSec / stepSec - 1e-9);
+    const after = Math.ceil(aheadSec / stepSec - 1e-9);
+    for (let i = -before; i <= after; i++) {
+      const seconds = Math.max(-behindSec, Math.min(aheadSec, i * stepSec));
+      const t = atMs + seconds * 1000;
       const pos = propagatePosition(satrec, new Date(t));
       if (pos)
         track.push({

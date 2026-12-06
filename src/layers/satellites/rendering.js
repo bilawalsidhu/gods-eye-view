@@ -566,8 +566,17 @@ export function createRendering({
   }
 
   /** Drawn ECEF position of the tracked dot this frame, or null before first draw. */
-  function _trackedDrawnPosition() {
-    return trackedDot?.drawn ? trackedDot.item.pos : null;
+  function _trackedDrawnPosition(ground) {
+    if (!trackedDot?.drawn) return null;
+    if (ground) {
+      const fix = trackedDot.fix;
+      if (!fix) return null;
+      ground.lat = fix.latitude;
+      ground.lon = fix.longitude;
+      ground.altitudeM = fix.altitude;
+      ground.headingDeg = fix.groundTrackDeg;
+    }
+    return trackedDot.item.pos;
   }
 
   /** Remove every orbit ring. */
@@ -785,7 +794,8 @@ export function createRendering({
     pos.x = at.x;
     pos.y = at.y;
     pos.z = at.z;
-    trackedDot.atMs = layerState._trackedFrameGeo?.atMs ?? layerState.now();
+    trackedDot.fix = layerState._trackedFrameGeo;
+    trackedDot.atMs = trackedDot.fix?.atMs ?? layerState.now();
     sets.tracked.upsert([trackedDot.item]);
     trackedDot.drawn = true;
   }

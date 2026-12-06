@@ -104,7 +104,7 @@ test('tiles sit whole pixels apart, one tile step from each other, so no seam sh
   assert.match(css, /\.close-up-map__canvas\s*\{/);
 });
 
-test('the same block reads any tile service (the satellite ground view): World Imagery by default, the place names when asked', () => {
+test('the same block reads any card imagery tile service: World Imagery by default, the place names when asked', () => {
   const imagery = tileBlock(30.2672, -97.7431, 12);
   const names = tileBlock(30.2672, -97.7431, 12, ESRI_PLACES_TILES);
   assert.ok(imagery[4].src.startsWith(ESRI_TILES.split('{z}')[0]));
