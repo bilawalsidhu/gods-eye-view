@@ -302,20 +302,20 @@ const HUD_KEEP_OUT_SELECTOR = [
   '.cockpit-orbital-over',
   '.cockpit-orbital-optics',
   '.cockpit-orbital-zoom',
-  '.cockpit-vision-bar',
+  '.cockpit-vision-controls',
   '.cockpit-context-window',
   '.cockpit-signal-window',
   '.cockpit-utility-controls',
   '.cockpit-utility-dock',
   '#view-switcher',
   '.cockpit-view-switcher',
-  '.cockpit-controls-hint',
   '.cockpit-help',
   '#intel-hud .hud-top-left',
   '#intel-hud .hud-top-right',
   '#intel-hud .hud-bottom-left',
   '#intel-hud .hud-bottom-right',
-  '.left-panel-rail',
+  '#left-panel-stack > *',
+  '.ui-rail__item',
 ].join(', ');
 const HUD_KEEP_OUT_PAD_PX = 8;
 
