@@ -99,7 +99,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // analyst_query.spotlight.
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
     // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
-    '6fbee116a2e471940a97fd897947fe6d20dba0f9cfea1ad6374e9fc96e4b58d9',
+    // track_entity adds lookupOnly for aircraft feed lookups.
+    'a02da9160fca689c9b252b40bc6d6ef97740c6db39633e659097cfb4a471173b',
   );
 });
 
@@ -265,6 +266,8 @@ test('all legacy action arguments are byte-identical after removing the delibera
     }
   }
   const track = legacy.find((tool) => tool.name === 'track_entity').parameters;
+  // Feed lookup reuses tracking without changing legacy follow arguments.
+  delete track.properties.lookupOnly;
   delete track.anyOf;
   delete track.properties.query.minLength;
   delete track.properties.query.pattern;

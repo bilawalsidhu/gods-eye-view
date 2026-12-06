@@ -1,3 +1,4 @@
+import { lookupVoiceAircraft } from './aircraftLookup.js';
 import { announceCameraReselection } from '../ui/cctvEvents.js';
 import { nextTick } from 'vue';
 import {
@@ -454,6 +455,7 @@ export function createGevActionRunner({
   readVoicePanelOperation = null,
   osmSearch = null,
   areaOptions = null,
+  toolCatalog = null,
   contextCard = null,
   callTurnMs = CALL_TURN_MS,
 }) {
@@ -3163,6 +3165,33 @@ export function createGevActionRunner({
     }
 
     if (name === 'track_entity') {
+      // lookupOnly answers from the live aircraft feeds and never follows or
+      // changes a layer; an ordinary follow below is unchanged.
+      if (args.lookupOnly) {
+        const aircraftQuery =
+          /^(?:[a-f0-9]{6}|[a-z]{2,3}[ -]*\d{1,4}[a-z]?)$/i.test(
+            String(args.query || '').trim(),
+          );
+        const aircraftLayer =
+          !args.layerId ||
+          ['flights', 'military'].includes(normalizeLayerId(args.layerId));
+        if (!aircraftQuery || !aircraftLayer) {
+          const error =
+            'lookupOnly supports aircraft flight numbers or ICAO identifiers only. For ships or satellites use analyst_query on loaded layers.';
+          return {
+            ok: false,
+            tracking: false,
+            action: name,
+            error,
+            say: error,
+          };
+        }
+        return lookupVoiceAircraft(args, {
+          loadCatalog: toolCatalog,
+          signal: runOptions.signal,
+          isCurrent: current,
+        });
+      }
       // Fires are tracked on the FIRMS layer, and a named aircraft, vessel or
       // satellite layer is searched: either is turned on if it is off.
       const named = args.layerId ? normalizeLayerId(args.layerId) : null;
