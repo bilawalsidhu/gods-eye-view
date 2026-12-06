@@ -228,7 +228,7 @@ export function createRuns({
     update(runId, { status: 'running', startedAt: now() });
     const { params, scope } = records.get(runId).resolvedInput;
     const callStep = (status) => ({
-      label: tool.title,
+      label: { text: def.title },
       status,
       ms: now() - started,
     });
@@ -238,9 +238,10 @@ export function createRuns({
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      const found = (def.collect ?? collectFromData)(result);
+      const found = (def.collect ?? collectFromData)(result, { params, scope });
       const kept = frozenCopy({
-        summary: String(result?.summary ?? ''),
+        summary: found?.summary ?? String(result?.summary ?? ''),
+        toolSummary: String(result?.summary ?? ''),
         data: result?.data ?? null,
         steps: [callStep('succeeded'), ...listOf(found?.steps)],
         fallbacks: listOf(found?.fallbacks),
@@ -323,6 +324,7 @@ export function createRuns({
           startedAt: null,
           endedAt: null,
           summary: null,
+          toolSummary: null,
           data: null,
           steps: Object.freeze([]),
           fallbacks: Object.freeze([]),

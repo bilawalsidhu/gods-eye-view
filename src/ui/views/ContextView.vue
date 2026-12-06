@@ -19,11 +19,13 @@ import { useContextStore } from '../stores/context.js';
 import { useDisplayStore } from '../stores/display.js';
 import { useCockpitStore } from '../stores/cockpit.js';
 import { useRadioStore } from '../stores/radio.js';
+import { useRunsStore } from '../stores/runs.js';
 import BhoteKoshiPanel from './panels/BhoteKoshiPanel.vue';
 import EntityCard from './panels/EntityCard.vue';
 import ViewContext from './panels/ViewContext.vue';
 import MissionDetail from './panels/MissionDetail.vue';
 import PinnedGrid from './panels/PinnedGrid.vue';
+import RunsPanel from './panels/RunsPanel.vue';
 import PinUndoNotice from './panels/PinUndoNotice.vue';
 import RadioStations from './panels/RadioStations.vue';
 import RadioMiniPlayer from './panels/RadioMiniPlayer.vue';
@@ -290,8 +292,14 @@ const { settingsCameraId } = storeToRefs(cctvState);
 const cameraSettingsShown = computed(() => cameraSettingsAvailable.value &&
   Boolean(settingsCameraId.value) && settingsCameraId.value === entityCard.value.identity.id &&
   settingsCameraId.value === cctvState.view?.activeCameraId);
+// Analysis runs (src/workflows/): their tab shows while the session has
+// runs, and is the active one from a run started or a press on it until
+// something else is shown.
+const runsStore = useRunsStore();
+const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision } = storeToRefs(runsStore);
+const runsShown = computed(() => runsWanted.value && workflowRuns.value.length > 0);
 const tab = computed(() =>
-  listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
+  runsShown.value ? 'runs' : listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
 );
 const showInspect = computed(() => tab.value === 'inspect');
 const searchAvailable = computed(() => showInspect.value || tab.value === 'camera');
@@ -302,6 +310,7 @@ const tabIds = computed(() => [
   'inspect',
   ...(cameraSettingsAvailable.value ? ['camera'] : []),
   ...(lists.value.length ? ['lists'] : []),
+  ...(workflowRuns.value.length ? ['runs'] : []),
   ...(pins.value.length ? ['pinned'] : []),
 ]);
 // One rule for every list tab: its name and how many it holds, or, with
@@ -314,6 +323,8 @@ const listLabel = (list) =>
       : t(list.label);
 const listTabLabel = computed(() => (lists.value.length > 1 ? t('Lists') : lists.value[0] ? listLabel(lists.value[0]) : ''));
 function selectTab(id) {
+  if (id === 'runs') return showRuns();
+  runsStore.leave();
   if (id === 'camera') return showCameraSettings();
   settingsCameraId.value = null;
   if (id === 'lists') showContextList(shownList(lists.value, contextListChoice.value));
@@ -331,7 +342,13 @@ async function showCameraSettings() {
   }
   pinned.show('inspect');
   leaveContextLists();
+  runsStore.leave();
   settingsCameraId.value = card.identity.id;
+}
+function showRuns() {
+  settingsCameraId.value = null;
+  leaveContextLists();
+  runsStore.show();
 }
 function revealCameraSettings() {
   if (!cameraSettingsAvailable.value) return;
@@ -348,12 +365,16 @@ onBeforeUnmount(
   pinned.$onAction(({ name }) => {
     if (name !== 'show') return;
     leaveContextLists();
+    runsStore.leave();
     settingsCameraId.value = null;
   }),
 );
 // A list shown (a layer turned on, voice) leaves Camera settings too.
 watch(listShown, (shown, previous) => {
-  if (shown) settingsCameraId.value = null;
+  if (shown) {
+    settingsCameraId.value = null;
+    runsStore.leave();
+  }
   else if (previous && !lists.value.length) pinned.show('inspect');
 });
 // A list layer a person turned on directly shows its list; one a link or a
@@ -399,6 +420,7 @@ watch(tabIds, (ids, before) => {
     if (focused?.closest(`#context-tab-${id}`)) return true;
     if (id === 'camera') return focused?.closest('#cctv-tools-slot');
     if (id === 'lists') return focused?.closest('#context-lists');
+    if (id === 'runs') return focused?.closest('.workflow-runs');
     return false;
   });
   if (!stripGone && !focusLeaving) return;
@@ -781,6 +803,13 @@ function openContext(event) {
   if (event?.detail !== 0 || !contextOpen.value) return;
   void nextTick(() => globalThis.document?.querySelector('#global-context-panel .panel-collapse-btn')?.focus({ preventScroll: true }));
 }
+// A run started anywhere (TOOLS, the omnibar, voice) brings Context forward
+// on its detail; on phones the Context sheet opens.
+watch(runsRevealRevision, () => {
+  panelChrome.act('reveal', 'global-context-panel');
+  openContext();
+  showRuns();
+});
 // Keyboard Close returns to Context when visible, or to the phone tab bar.
 function onMiniPlayerClosed(event) {
   if (event?.detail !== 0) return;
@@ -1126,6 +1155,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <div ref="tabStrip" class="context-pin-tabs__strip" :class="{ 'is-clipped': tabsClipped }" role="presentation" @scroll.passive="measureTabStrip">
             <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
             <UiButton v-if="lists.length" id="context-tab-lists" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
+            <UiButton v-if="workflowRuns.length" id="context-tab-runs" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ t('Runs · {n}', { n: formatNumber(workflowRuns.length) }) }}</UiButton>
             <UiButton v-if="pins.length" id="context-tab-pinned" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
               {{ t('Pinned · {n}', { n: formatNumber(pins.length) }) }}
             </UiButton>
@@ -1167,6 +1197,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
               <div v-if="cctvToolsSlotShown" id="cctv-tools-slot" @vue:mounted="({ el }) => placeCctvTools(el)" @vue:before-unmount="returnCctvToolsHome"></div>
               <p v-else class="context-camera-settings__hint">{{ t('Clear the search to see the camera tools.') }}</p>
             </div>
+            <RunsPanel v-else-if="tab === 'runs'" />
             <PinnedGrid v-else :radio-on="Boolean(radioUi?.enabled)" />
           </div>
         </div>

@@ -85,8 +85,9 @@ function defineControl(id, control) {
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?}`.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
- * - `collect(result)`: `{evidence, fallbacks, steps, artifacts}` from the
- *   tool's result; by default the same keys of `result.data`.
+ * - `collect(result, {params, scope})`: `{evidence, fallbacks, steps,
+ *   artifacts}` from the tool's result and the run's frozen input; by
+ *   default the same keys of `result.data`.
  * @returns {Readonly<object>}
  */
 export function defineWorkflow({

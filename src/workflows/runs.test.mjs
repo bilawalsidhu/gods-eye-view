@@ -137,9 +137,9 @@ test('a run calls its tool with the frozen scope and records what it found', asy
   );
   assert.deepEqual(run.fallbacks, ['Street View not used: no live feed']);
   assert.deepEqual(
-    run.steps.map((s) => [s.label, s.status]),
+    run.steps.map((s) => [s.label.text ?? s.label, s.status]),
     [
-      ['Cameras near traffic', 'succeeded'],
+      ['Traffic → live cameras', 'succeeded'],
       ['Searched cameras', 'succeeded'],
     ],
   );
