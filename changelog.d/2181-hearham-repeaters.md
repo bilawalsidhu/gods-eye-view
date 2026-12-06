@@ -5,4 +5,4 @@
   this possible without per-entry code: `source.match` and
   `source.clipToCoverage` filter a feed before the feature cap, and
   `display.formats` scales numeric card values (Hz shown as MHz). Each entry
-  ranks by HearHam record id, newest listings first (slagathor34, #0000).
+  ranks by HearHam record id, newest listings first (slagathor34, #2181).
