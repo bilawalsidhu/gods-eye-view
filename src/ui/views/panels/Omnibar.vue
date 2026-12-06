@@ -19,6 +19,9 @@ import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
+import { useRunsStore } from '../../stores/runs.js';
+import { defaultParams } from '../../../workflows/registry.js';
+import { placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -35,6 +38,9 @@ import { vRootClass } from '../../rail/rootClass.js';
 // controls, layers through the shell's omnibar actions, and anything else can
 // go to GEV's typed chat. The mic starts voice, as the dock's button does.
 const { controls, runner } = storeToRefs(useOmnibarStore());
+// Analysis workflows a line may ask for at a place (omnibarWorkflows.js).
+const runsStore = useRunsStore();
+const { workflows } = storeToRefs(runsStore);
 const entityTitle = (item) => sayWords(item.titleWords, item.title);
 
 // A bundled city in the shape the place chips use, keyed by its Wikidata id
@@ -696,6 +702,7 @@ const built = computed(() => {
       : null,
     viewPlace: viewPlace.value,
     counted: text ? countQuery.value : null,
+    workflows: workflows.value,
   });
 });
 const items = computed(() => built.value.rows);
@@ -889,6 +896,36 @@ class ActionFailed extends Error {
   }
 }
 
+/**
+ * Start a workflow row's run on the place it names (typed coordinates, else
+ * the place service, else the bundled cities) or, without one, where TOOLS ▸
+ * Workflows would: the selected item, the newest drawn shape or the view. A
+ * named place is flown to, so the run's marks are in sight.
+ */
+async function runWorkflowRow(item, signal, current) {
+  let place = null;
+  let scope = null;
+  if (item.place) {
+    place = typedCoordinates(item.place);
+    if (!place && suggester.enabled) {
+      const [suggested] = await suggester.suggest(item.place, { signal }).catch(() => []);
+      place = suggested ?? null;
+    }
+    if (!place) {
+      const center = entityCard.view?.center;
+      place = await findPlace(item.place, { includeSmallPlaces: true, near: center ? { latitude: center.lat, longitude: center.lon } : null }).catch(() => null);
+    }
+    if (current !== generation || signal.aborted) return;
+    if (!place) throw new ActionFailed(`No place found for ${item.place}`);
+    scope = placeScope({ ...place, name: place.name || item.place });
+  } else scope = runsStore.scopes()[0]?.scope ?? null;
+  if (!scope) throw new ActionFailed('Select something, draw a shape or move the view, then try again');
+  const def = workflows.value.find((entry) => entry.workflowId === item.workflowId);
+  const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def), scope, origin: 'omnibar' });
+  if (error) throw new ActionFailed(error.code === 'busy' ? 'That workflow is already running' : error.message);
+  if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });
+}
+
 /** Run a plan's steps in order; the camera travels before layers load. */
 async function runPlan(steps, current) {
   const run = runner.value;
@@ -1072,6 +1109,7 @@ async function choose(item, { viaKey = false } = {}) {
       if (!shown && !found.picked) throw new Error();
     }
     else if (item.kind === 'plan') await runPlan(item.steps, current);
+    else if (item.kind === 'workflow') await runWorkflowRow(item, signal, current);
     else if (item.kind === 'mic') {
       // No voice connected: the row fails rather than passing for done.
       if (!voice.controls) throw new Error();

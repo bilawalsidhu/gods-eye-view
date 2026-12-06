@@ -6,7 +6,7 @@
 import { computed, reactive, ref, shallowRef } from 'vue';
 import { storeToRefs } from 'pinia';
 import { msg, t, translateKnown } from '../../../i18n/index.js';
-import { WORKFLOW_GROUPS } from '../../../workflows/registry.js';
+import { defaultParams, WORKFLOW_GROUPS } from '../../../workflows/registry.js';
 import { useRunsStore } from '../../stores/runs.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -61,9 +61,6 @@ const fits = (def, scope) =>
   (scope.kind !== 'aoi' || !def.appliesTo.geometry.length || def.appliesTo.geometry.includes(scope.geometry));
 const running = (def) => runs.value.some((run) => run.workflowId === def.workflowId && (run.status === 'queued' || run.status === 'running'));
 
-function defaults(def) {
-  return Object.fromEntries(def.controls.filter((c) => c.default !== undefined).map((c) => [c.param, c.default]));
-}
 function toggleSetup(def) {
   if (setupId.value === def.workflowId) {
     setupId.value = null;
@@ -71,7 +68,7 @@ function toggleSetup(def) {
   }
   setupId.value = def.workflowId;
   for (const key of Object.keys(values)) delete values[key];
-  Object.assign(values, defaults(def));
+  Object.assign(values, defaultParams(def));
 }
 function clamp(control, value) {
   if (control.kind !== 'number') return value;
@@ -81,7 +78,7 @@ function clamp(control, value) {
   if (control.max !== undefined) number = Math.min(control.max, number);
   return number;
 }
-function run(def, params = defaults(def)) {
+function run(def, params = defaultParams(def)) {
   message.value = '';
   refreshScopes();
   const scope = chosen.value?.scope;

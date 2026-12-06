@@ -1934,5 +1934,9 @@
   "src/ui/windUnitsFocus.repro.test.mjs",
   "src/workflows/registry.test.mjs",
   "src/workflows/artifacts.test.mjs",
-  "src/workflows/runs.test.mjs"
+  "src/workflows/runs.test.mjs",
+  "src/workflows/coreWorkflows.test.mjs",
+  "src/app/workflows.test.mjs",
+  "src/ui/contextRuns.test.mjs",
+  "src/ui/omnibarWorkflows.test.mjs"
 ]

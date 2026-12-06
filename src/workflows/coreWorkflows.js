@@ -70,6 +70,14 @@ export const liveCamerasWorkflow = defineWorkflow({
   workflowId: 'live_cameras',
   tool: 'find_cctv_cameras',
   title: msg('Live cameras here'),
+  phrases: [
+    'live cameras',
+    'cameras',
+    'webcams',
+    'traffic cameras',
+    'cctv',
+    'cctv cameras',
+  ],
   group: 'verify',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'] },
   controls: [
@@ -169,6 +177,14 @@ export const satellitePassWorkflow = defineWorkflow({
   workflowId: 'satellite_pass',
   tool: 'next_satellite_pass',
   title: msg('Next satellite pass'),
+  phrases: [
+    'next satellite pass',
+    'satellite pass',
+    'satellite passes',
+    'next pass',
+    'iss pass',
+    'next iss pass',
+  ],
   group: 'monitor',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'] },
   controls: [

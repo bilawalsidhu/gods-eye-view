@@ -78,6 +78,8 @@ function defineControl(id, control) {
  *
  * - `workflowId`: stable, lowercase with `_`; runs and links keep it.
  * - `tool`: the catalog tool a run calls.
+ * - `phrases`: other English names a typed or spoken line may use for it
+ *   ("cameras", "satellite pass"); its title always counts.
  * - `group`: one of WORKFLOW_GROUPS.
  * - `appliesTo.scopes`: what a run may start from (at least one).
  *   `appliesTo.layers` and `appliesTo.geometry`, when given, narrow where
@@ -85,8 +87,8 @@ function defineControl(id, control) {
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?}`.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
- * - `collect(result, {params, scope})`: `{evidence, fallbacks, steps,
- *   artifacts}` from the tool's result and the run's frozen input; by
+ * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
+ *   steps, artifacts}` from the tool's result and the run's frozen input; by
  *   default the same keys of `result.data`.
  * @returns {Readonly<object>}
  */
@@ -94,6 +96,7 @@ export function defineWorkflow({
   workflowId,
   tool,
   title,
+  phrases = [],
   group,
   appliesTo,
   controls = [],
@@ -105,6 +108,11 @@ export function defineWorkflow({
     fail(id, 'workflowId must be lowercase words joined by _');
   if (typeof tool !== 'string' || !tool) fail(id, 'needs a tool name');
   if (typeof title !== 'string' || !title) fail(id, 'needs a title');
+  if (
+    !Array.isArray(phrases) ||
+    phrases.some((p) => typeof p !== 'string' || !p.trim())
+  )
+    fail(id, 'phrases must list words');
   if (!WORKFLOW_GROUPS.includes(group))
     fail(id, `group must be one of ${WORKFLOW_GROUPS.join(', ')}`);
   const scopes = nameList(
@@ -130,6 +138,9 @@ export function defineWorkflow({
     workflowId: id,
     tool,
     title,
+    phrases: Object.freeze([
+      ...new Set(phrases.map((p) => p.trim().toLowerCase())),
+    ]),
     group,
     appliesTo: Object.freeze({
       layers: nameList(id, appliesTo?.layers, null, 'appliesTo.layers'),
@@ -147,6 +158,15 @@ export function defineWorkflow({
   });
   DEFINED.add(def);
   return def;
+}
+
+/** A workflow's params as its controls start: each control's `default`. */
+export function defaultParams(def) {
+  return Object.fromEntries(
+    (def?.controls ?? [])
+      .filter((control) => control.default !== undefined)
+      .map((control) => [control.param, control.default]),
+  );
 }
 
 /**

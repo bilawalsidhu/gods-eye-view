@@ -83,6 +83,14 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/ui/omnibarWorkflows.js",
+      "src/ui/stores/runs.js",
+      "src/ui/views/panels/RunDetail.vue",
+      "src/ui/views/panels/RunsPanel.vue",
+      "src/ui/views/panels/WorkflowsSection.vue",
+      "src/workflows/placeScope.js",
+      "src/workflows/registry.js",
+      "src/workflows/runText.js",
       "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",
       "src/app/application.js",
@@ -4893,6 +4901,16 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/app/workflows.js",
+      "src/tools/catalog.js",
+      "src/tools/schema.js",
+      "src/ui/stores/runs.js",
+      "src/workflows/artifacts.js",
+      "src/workflows/coreWorkflows.js",
+      "src/workflows/frozenCopy.js",
+      "src/workflows/placeScope.js",
+      "src/workflows/registry.js",
+      "src/workflows/runs.js",
       "src/data/layerCodeWords.js",
       "src/layers/streetLevel/cityMarkers.js",
       "scripts/qa-street-level.mjs",
