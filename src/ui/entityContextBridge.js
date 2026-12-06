@@ -662,10 +662,7 @@ export function installEntityContext({
     length: 10,
     pattern16: 0xff00,
   });
-  const SENSOR_RAY_DASH = Object.freeze({
-    ...SENSOR_FOOTPRINT_DASH,
-    color: [1, 176 / 255, 32 / 255, 0.55],
-  });
+  const SENSOR_RAY_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.55]);
   const SENSOR_WALL_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.08]);
   let ringCentre = null;
   // The item `ringCentre` was for: a bearing is never taken across items.
@@ -724,7 +721,7 @@ export function installEntityContext({
             mode: '3d',
             positions: volume.rays.positions.slice(index * 2, index * 2 + 2),
             widthPx: 1,
-            style: SENSOR_RAY_DASH,
+            style: { kind: 'solid', color: SENSOR_RAY_COLOR },
           })),
         ];
         radiusRing.set(sensorLines);

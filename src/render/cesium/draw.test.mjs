@@ -2495,6 +2495,62 @@ test('unclamped points join and leave their collection in place, and keep what h
   set.dispose();
 });
 
+test('a dot is visible in the Cesium vertex buffer after its sprite releases it', (t) => {
+  const { scene, draw } = drawOver();
+  const set = draw.points({ id: 'satellites:points' });
+  const point = {
+    id: 'payload',
+    pos: { x: 7_000_000, y: 0, z: 0 },
+    show: true,
+    pixelSize: 6,
+  };
+  const neighbour = { ...point, id: 'neighbour', pos: { ...point.pos } };
+  set.set([point, neighbour]);
+  const host = scene.added[0];
+  // Let Cesium pack its real vertices. Capture the upload instead of opening WebGL.
+  let vertexShown;
+  t.mock.method(Cesium.VertexArrayFacade.prototype, 'commit', function () {
+    const attribute = this._allBuffers
+      .flatMap((b) => b.arrayViews)
+      .find((v) => v.index === 3);
+    // compressedAttribute1.x packs show above the low byte of near translucency.
+    vertexShown = attribute.view[0] >= 256;
+  });
+  const frame = {
+    mode: Cesium.SceneMode.SCENE3D,
+    passes: { render: true },
+    commandList: [],
+    context: {
+      createPickId: () => ({ color: Cesium.Color.WHITE, destroy() {} }),
+    },
+  };
+  function step(show, alpha) {
+    point.show = show;
+    point.color = [0.8, 0.4, 1, alpha];
+    point.outlineColor = [0, 0, 0, alpha];
+    // Other moving satellites continue to crossfade in the same collection.
+    point.pos.y++;
+    neighbour.pos.y++;
+    neighbour.color = [1, 1, 1, neighbour.pos.y % 2 ? 0.4 : 0.6];
+    neighbour.outlineColor = neighbour.color;
+    set.upsert([point, neighbour]);
+    host.update(frame);
+    return vertexShown;
+  }
+  assert.equal(step(true, 1), true);
+  assert.equal(step(false, 1), false, 'tracked dot takes over');
+  step(false, 1);
+  for (let i = 0; i < 4; i++)
+    assert.equal(step(true, 0), false, 'ambient sprite takes over');
+  const fadingIn = step(true, 0.25);
+  const beyondSpriteBand = step(true, 1);
+  assert.equal(host.get(0).show, true);
+  assert.equal(host.get(0).color.alpha, 1);
+  assert.equal(beyondSpriteBand, true, 'full dot beyond the sprite band');
+  assert.equal(fadingIn, true, 'first frame fading back to the dot');
+  set.dispose();
+});
+
 test('a point moved in place sets only the members of its look that changed', () => {
   const { scene, draw } = drawOver();
   const set = draw.points({ id: 'per-frame' });
@@ -2509,11 +2565,19 @@ test('a point moved in place sets only the members of its look that changed', ()
   set.upsert([item]);
   const point = scene.added[0].get(0);
   const written = [];
-  for (const key of ['color', 'scaleByDistance', 'translucencyByDistance'])
+  for (const key of ['color', 'scaleByDistance', 'translucencyByDistance']) {
+    const original = Object.getOwnPropertyDescriptor(
+      Cesium.PointPrimitive.prototype,
+      key,
+    );
     Object.defineProperty(point, key, {
-      set: () => written.push(key),
-      get: () => undefined,
+      set(value) {
+        written.push(key);
+        original.set.call(this, value);
+      },
+      get: original.get,
     });
+  }
   item.pos.y = 10;
   item.pixelSize = 2;
   set.upsert([item]);

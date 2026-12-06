@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { modelHitNorad } from './stationModels.js';
 import { onFollowChanged } from '../../data/followed.js';
@@ -22,8 +23,8 @@ export function createInteraction({
     services.picking;
 
   function _onKeyDown(e) {
-    // The Cockpit owns Escape while it rides the tracked satellite.
-    if (parts.cockpit._cockpitHeld()) return;
+    // The active cockpit owns Escape.
+    if (parts.cockpit._cockpitHeld() || cockpitHoldsCamera()) return;
     if (layerState._enabled && e.key === 'Escape' && layerState._trackedNorad) {
       parts.tracking._cancelPendingTrackingRestore();
       parts.tracking._clearTracking(false, { origin: 'user', globeView: true });
@@ -39,10 +40,12 @@ export function createInteraction({
     // new owner controls it). Guarded so our OWN switch (viewer.trackedEntity
     // briefly undefined mid-_trackSatellite) doesn't self-clear.
     if (!layerState._trackedEntityChangedRemove) {
+      const canYield = () =>
+        Boolean(layerState._trackedNorad) && !parts.cockpit._cockpitHeld();
       const offFollow = onFollowChanged(viewer, (followed) => {
         if (!layerState._enabled) return;
         if (
-          layerState._trackedNorad &&
+          canYield() &&
           layerState._viewer &&
           followed &&
           followed !== layerState._followTarget
@@ -57,7 +60,7 @@ export function createInteraction({
       // follows our satellite.
       const offSelection = yieldSelectionToOthers(
         'satellites',
-        () => Boolean(layerState._trackedNorad),
+        canYield,
         (selection) =>
           parts.tracking._clearTracking(!parts.tracking._trackedIsFollowed(), {
             origin: selection.origin,
@@ -73,7 +76,7 @@ export function createInteraction({
       if (!layerState._enabled) return;
       // The Cockpit camera rides the tracked satellite: a click on the
       // picture below must not untrack it or switch satellites.
-      if (parts.cockpit._cockpitHeld()) return;
+      if (parts.cockpit._cockpitHeld() || cockpitHoldsCamera()) return;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard?.(event)) return;

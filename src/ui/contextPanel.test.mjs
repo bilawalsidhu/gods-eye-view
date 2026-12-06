@@ -16058,7 +16058,11 @@ test('a tracked satellite draws one sensor volume, not a ring, and it follows th
   for (const ray of rays) {
     assert.equal(ray.mode, '3d');
     assert.equal(ray.widthPx, 1);
-    assert.equal(ray.style.kind, 'dash');
+    assert.deepEqual(ray.style, {
+      kind: 'solid',
+      color: [1, 176 / 255, 32 / 255, 0.55],
+    });
+    assert.equal(ray.positions.length, 2);
     const [top, foot] = ray.positions.map((p) => toLonLatH(p));
     assert.ok(Math.abs(top.height - 500_000) < 1, 'from the satellite');
     assert.ok(Math.abs(foot.height) < 1, 'to the ground');

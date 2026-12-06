@@ -295,6 +295,17 @@ test('another satellite selects that one; the map or another layer lets go', (t)
   assert.equal(app.state._trackedNorad, null);
 });
 
+test('a satellite click in another cockpit leaves the map selection alone', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  globalThis.document.body.classList.contains = (name) =>
+    name === 'cockpit-mode';
+  app.click(DOT(48274));
+  app.click(null);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(app.camera.flights.length, 1);
+});
+
 test('a tap near a satellite on a touch screen selects and centres it', (t) => {
   const previous = globalThis.matchMedia;
   globalThis.matchMedia = (query) => ({ matches: query.includes('coarse') });

@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   centerOnClick,
   yieldSelectionToOthers,
@@ -9,7 +10,7 @@ export function createInteraction({ state, parts, inputFor, picking }) {
   function beginInteraction(viewer) {
     if (state._clickSubscription) return;
     state._clickSubscription = inputFor(viewer).onClick((event) => {
-      if (!state._enabled) return;
+      if (!state._enabled || cockpitHoldsCamera()) return;
       // Cable labels are not interactive, so any card or label painted on
       // top is another layer's, painted over the cable: its click (and its
       // selection, if it makes one, puts the name card away).

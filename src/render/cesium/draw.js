@@ -2193,6 +2193,7 @@ export function createCesiumDraw({
             item.outlineColor ?? [0, 0, 0, 0],
             setAlpha,
           );
+          syncPointShown(record, entry.placed, item);
         } else {
           entry.primitive.color = Cesium.Color.WHITE.withAlpha(setAlpha);
         }
@@ -2761,8 +2762,6 @@ export function createCesiumDraw({
     let dots = null;
     for (const item of record.items.values()) {
       const position = toCartesian(item.pos);
-      // An empty range shows it nowhere.
-      const show = item.show !== false && displayable(item.displayRange);
       const heightReference = heightReferenceOf(
         item.height,
         record.spec.clampTo,
@@ -2771,11 +2770,13 @@ export function createCesiumDraw({
         points ??= new Cesium.PointPrimitiveCollection({
           blendOption: pointBlendOf(record.spec.blend),
         });
-        addPoint(record, points, item, position, show);
+        addPoint(record, points, item, position);
         continue;
       }
       // Point primitives cannot follow the ground.
       dots ??= new Cesium.BillboardCollection({ scene });
+      // An empty range shows it nowhere.
+      const show = item.show !== false && displayable(item.displayRange);
       const primitive = addDot(dots, item, {
         position,
         heightReference,
@@ -2811,20 +2812,32 @@ export function createCesiumDraw({
   }
 
   /** Draw an unclamped point item on `points`, the set's collection. */
-  function addPoint(record, points, item, position, show) {
+  function addPoint(record, points, item, position) {
     const primitive = points.add({
       position,
       ...pointLook(item, setAlphaOf(record)),
-      show,
       id: pickId(record, item),
     });
+    const placed = place(record, primitive, position, true);
+    syncPointShown(record, placed, item);
     record.patchable ??= new Map();
     record.patchable.set(item.id, {
       primitive,
-      placed: place(record, primitive, position, show),
+      placed,
       at: placeOf(item),
       look: pointLookOf(item),
     });
+  }
+
+  // Cesium packs visibility into a separate vertex attribute. Restoring only
+  // the colours after both alphas reached zero can leave that attribute hidden.
+  function syncPointShown(record, placed, item) {
+    const point = placed.primitive;
+    placed.shown =
+      item.show !== false &&
+      displayable(item.displayRange) &&
+      (point.color.alpha !== 0 || point.outlineColor.alpha !== 0);
+    point.show = shownNow(record, placed);
   }
 
   /** How a point primitive draws an unclamped point item. */
@@ -3048,12 +3061,9 @@ export function createCesiumDraw({
     }
     for (const item of list) {
       const was = patchable.get(item.id);
-      const show = item.show !== false && displayable(item.displayRange);
       if (!was) {
         const position = toCartesian(item.pos);
-        addPoint(record, record.pointHost, item, position, show);
-        const placed = patchable.get(item.id).placed;
-        placed.primitive.show = shownNow(record, placed);
+        addPoint(record, record.pointHost, item, position);
         continue;
       }
       if (movedFrom(was.at, item)) {
@@ -3061,16 +3071,19 @@ export function createCesiumDraw({
         toCartesianInto(item.pos, was.placed.position);
         was.primitive.position = was.placed.position;
       }
-      if (was.dot === undefined) patchLook(was, item, setAlphaOf(record));
-      else {
+      if (was.dot === undefined) {
+        patchLook(was, item, setAlphaOf(record));
+        syncPointShown(record, was.placed, item);
+      } else {
         was.primitive.distanceDisplayCondition = displayConditionOf(
           item.displayRange,
         );
         was.primitive.disableDepthTestDistance = item.disableDepthTest ?? 0;
+        was.placed.shown =
+          item.show !== false && displayable(item.displayRange);
+        was.primitive.show = shownNow(record, was.placed);
       }
       was.primitive.id.meta = item.meta;
-      was.placed.shown = show;
-      was.primitive.show = shownNow(record, was.placed);
     }
     return added ? POINTS_ADDED : POINTS_KEPT;
   }

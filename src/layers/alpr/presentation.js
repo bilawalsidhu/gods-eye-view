@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { isFollowing } from '../../data/followed.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { isUnderOtherCard } from '../../data/pickRegistry.js';
@@ -543,7 +544,7 @@ export function createAlprPresentation({ state, services, source }) {
   function installInteraction(viewer) {
     if (state.clickSubscription) return;
     state.clickSubscription = inputFor(viewer).onClick((event) => {
-      if (!state.enabled) return;
+      if (!state.enabled || cockpitHoldsCamera()) return;
       state.pendingSelect = null;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.

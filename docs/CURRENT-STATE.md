@@ -1575,7 +1575,7 @@ as an `overlay`, kept dashed where the surface hides it with
 `preserveDashOnDepthFail`), so mountains and 3D tiles never cut it and the
 renderer hides it past the horizon. A satellite (30 km up or more) gets no
 ring: one sensor volume instead (`src/satelliteSensorVolume.js`), from the
-satellite down to a thin dashed footprint, with four dashed amber corner rays and
+satellite down to a thin dashed footprint, with four solid amber corner rays and
 translucent walls. Where its imaging sensor is known and has a Swath at its
 altitude (`swathBands` in `src/cockpitSwath.js`), the footprint is that Swath
 as one scene square to its ground track (off to the look side for a radar);
