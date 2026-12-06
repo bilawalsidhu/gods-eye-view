@@ -144,6 +144,7 @@ export function createMotion({
         info,
         history,
         out,
+        services.groundFloor?.cachedGroundFloor,
       )
     )
       return out;

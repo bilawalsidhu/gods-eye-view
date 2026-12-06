@@ -1,6 +1,10 @@
 import { fromDegreesInto, toCartographicRadians } from '../../geo/ellipsoid.js';
-import { COURSE_HOLD_SPEED_MPS } from '../../data/motionModel.js';
+import {
+  COAST_FLOOR_LIFT_M,
+  COURSE_HOLD_SPEED_MPS,
+} from '../../data/motionModel.js';
 import { followsClock } from './policy.js';
+import { GROUND_FLOOR_WARM_MAX_ALT_M } from './recordPolicy.js';
 
 /**
  * Where the host-supplied placement (`services.placement`,
@@ -8,16 +12,31 @@ import { followsClock } from './policy.js';
  * into `out`, with the course and speed it is drawn with; null when it has
  * no answer for this aircraft. A placement without a height keeps the
  * aircraft's newest drawn height, and one without a course or speed the
- * record's own.
+ * record's own. An aircraft is never drawn under the ground: where the
+ * ground under the placed point, or failing that under its own report, is
+ * known (`cachedGroundFloor`), a lower height is raised to COAST_FLOOR_LIFT_M over it, as the layer's
+ * own coast is (`floorCoastedPosition`). A placement's heights come from
+ * reported altitudes, and a barometric one near a runway can read tens of
+ * metres under the field.
  * @param {object} placement
  * @param {string} icao24
  * @param {number} wallMs
  * @param {object|undefined} info The aircraft's record.
  * @param {{position: {x: number, y: number, z: number}}[]} history Its fixes, newest last.
  * @param {{x: number, y: number, z: number}} out
+ * @param {(latDeg: number, lonDeg: number) => number|null} [cachedGroundFloor]
+ *   The known ground under a point, ellipsoidal metres, or null.
  * @returns {{courseDeg: number, speedMps: number, extrapolating: boolean}|null}
  */
-export function placeAircraftAt(placement, icao24, wallMs, info, history, out) {
+export function placeAircraftAt(
+  placement,
+  icao24,
+  wallMs,
+  info,
+  history,
+  out,
+  cachedGroundFloor,
+) {
   const placed = placement.place(icao24, wallMs);
   if (!placed) return null;
   let heightM = placed.altitudeM;
@@ -25,6 +44,16 @@ export function placeAircraftAt(placement, icao24, wallMs, info, history, out) {
   if (!Number.isFinite(heightM))
     heightM =
       toCartographicRadians(history[history.length - 1].position)?.height ?? 0;
+  // The ground under the placed point, else under the aircraft's own report,
+  // whose cell the layer warms. An aircraft on the ground is raised too: a
+  // layer that stands it on its surface does so from here.
+  if (cachedGroundFloor && heightM < GROUND_FLOOR_WARM_MAX_ALT_M) {
+    const groundM =
+      cachedGroundFloor(placed.lat, placed.lon) ??
+      cachedGroundFloor(info?.rawLat, info?.rawLon);
+    if (Number.isFinite(groundM) && heightM < groundM + COAST_FLOOR_LIFT_M)
+      heightM = groundM + COAST_FLOOR_LIFT_M;
+  }
   const speedMps = Number.isFinite(placed.speedMps)
     ? placed.speedMps
     : // Civil records carry velocity and true_track, military speedMps and track.
@@ -51,6 +80,8 @@ export function placeAircraftAt(placement, icao24, wallMs, info, history, out) {
  * @param {object|undefined} info The aircraft's record.
  * @param {{position: {x: number, y: number, z: number}}[]} history Its fixes, newest last.
  * @param {{x: number, y: number, z: number}} out
+ * @param {(latDeg: number, lonDeg: number) => number|null} [cachedGroundFloor]
+ *   The known ground under a point (`placeAircraftAt`).
  * @returns {boolean}
  */
 export function placeLiveAircraft(
@@ -60,6 +91,7 @@ export function placeLiveAircraft(
   info,
   history,
   out,
+  cachedGroundFloor,
 ) {
   flightState._drSpeedPlaced = false;
   if (!placement || followsClock(flightState)) return false;
@@ -70,6 +102,7 @@ export function placeLiveAircraft(
     info,
     history,
     out,
+    cachedGroundFloor,
   );
   if (!placed) return false;
   flightState._drCourseDeg = placed.courseDeg;
