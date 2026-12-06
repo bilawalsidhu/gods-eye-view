@@ -923,6 +923,7 @@ export function createVoiceAreas({
       ms: Date.now() - started,
       resolveMs: result.ms ?? null,
       ...(drawing ? { drawn: drawing.drawn } : {}),
+      ...(drawing?.annotationId ? { annotationId: drawing.annotationId } : {}),
       ...(drawFailed
         ? {
             partial: true,
