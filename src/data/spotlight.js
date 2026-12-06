@@ -16,6 +16,17 @@ import { isAircraftLayer } from './aircraftLayerIds.js';
 import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
 import { vesselCategory, vesselKind } from './vesselTypes.js';
 
+// Kept in sync with src/layers/satellites/classes.js (verified by spotlight.test.mjs)
+// so data-only packages importing spotlight do not pull in i18n locale bundles.
+const SATELLITE_CLASS_IDS = Object.freeze([
+  'stations',
+  'imaging',
+  'telecom',
+  'starlink',
+  'probes',
+  'debris',
+]);
+
 const EMPTY_PREFIXES = Object.freeze([]);
 
 /**
@@ -650,6 +661,19 @@ function classTargetsFor(name) {
   return Object.hasOwn(AIRCRAFT_CLASS_LABELS, name) ? [name] : null;
 }
 
+/**
+ * The aircraft class or Flights category a spotlight's `aircraftClass` names,
+ * lower-cased (`'helicopters'`, `'heavy'`, `'bizjet'`), or null when the
+ * predicate would only compare it as free text.
+ * @param {unknown} name
+ * @returns {string|null}
+ */
+export function canonicalSpotlightAircraftClass(name) {
+  if (typeof name !== 'string') return null;
+  const lower = name.trim().toLowerCase();
+  return classTargetsFor(lower) ? lower : null;
+}
+
 function matchesClass(layerId, record, targetClasses) {
   const klass =
     readRecordField(record, 'aircraftClass') ||
@@ -1064,6 +1088,32 @@ const VESSEL_CATEGORY_ALIASES = Object.freeze({
   patrol: 'military',
   'coast guard': 'military',
 });
+
+/**
+ * The vessel category a spotlight's `vesselCategory` names (`'tanker'` and
+ * `'tankers'` are both `'tankers'`), or null when it names none.
+ * @param {unknown} name
+ * @returns {string|null}
+ */
+export function canonicalSpotlightVesselCategory(name) {
+  if (typeof name !== 'string') return null;
+  const lower = name.trim().toLowerCase();
+  return Object.hasOwn(VESSEL_CATEGORY_ALIASES, lower)
+    ? VESSEL_CATEGORY_ALIASES[lower]
+    : null;
+}
+
+/**
+ * The satellite class a spotlight's `satelliteClass` names (one of
+ * SATELLITE_CLASS_IDS, such as `'starlink'`), or null.
+ * @param {unknown} name
+ * @returns {string|null}
+ */
+export function canonicalSpotlightSatelliteClass(name) {
+  if (typeof name !== 'string') return null;
+  const lower = name.trim().toLowerCase();
+  return SATELLITE_CLASS_IDS.includes(lower) ? lower : null;
+}
 
 const _vesselCatScratch = {
   type: undefined,
@@ -1505,6 +1555,14 @@ export function buildSpotlightPredicate(spec = {}) {
       if (spansAircraftAndVessels && !isVesselLayerId(layerId)) return true;
       return matchesVesselCategory(record, targetCat);
     });
+  }
+
+  // 2b') Satellite class (the satellites layer's legend classes)
+  if (typeof spec.satelliteClass === 'string' && spec.satelliteClass.trim()) {
+    const lowerClass = spec.satelliteClass.trim().toLowerCase();
+    checks.push((_layerId, record) =>
+      equalsTrimmedIgnoreCase(record.satelliteClass, lowerClass),
+    );
   }
 
   // 2c) Country / maritime flag match (ISO / demonym + 9-digit MMSI MID + ICAO24)
