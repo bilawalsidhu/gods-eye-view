@@ -432,6 +432,19 @@ async function settleInspectorIndex({ fold = false } = {}) {
   if (!fold) await openLayerCards();
 }
 
+async function waitForLayerCardReady(card, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (card.textContent.includes('Loading')) {
+    if (Date.now() >= deadline) {
+      assert.fail(
+        `layer card did not finish loading within ${timeoutMs}ms: ${card.textContent}`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await nextTick();
+  }
+}
+
 test('nothing picked: one list per layer that is on, nearest first; its first row is picked as a click picks it', async (t) => {
   const { $, cards, followed, flown, picked, letGone } = fixture(t, [
     {
@@ -16101,6 +16114,7 @@ test('Overhead aircraft past its listed rows are counted, not dropped', async (t
   cards.setView({ ...localView(), heightM: 2_000 });
   await settleInspectorIndex();
   const card = $('.layer-card[data-layer="flights"]');
+  await waitForLayerCardReady(card);
   assert.match(
     card.textContent,
     new RegExp(`Overhead within 50 km · ${LIST_ROWS + 5}`),
