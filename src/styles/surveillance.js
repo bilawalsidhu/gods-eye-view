@@ -112,7 +112,7 @@ ${SENSOR_WARP_GLSL}
       vec2 distUV = sensorBarrel(uv, SENSOR_NVG_K1 * intensity, SENSOR_NVG_K2 * intensity);
       float radius = sensorApertureRadius(uv, dims);
       float tubeMask = sensorTubeMask(radius);
-      if (tubeMask < 0.001 || distUV.x < 0.0 || distUV.x > 1.0 || distUV.y < 0.0 || distUV.y > 1.0) {
+      if (tubeMask <= 0.0 || distUV.x < 0.0 || distUV.x > 1.0 || distUV.y < 0.0 || distUV.y > 1.0) {
         out_FragColor = vec4(original * (1.0 - intensity), 1.0);
         return;
       }
@@ -182,7 +182,7 @@ ${SENSOR_WARP_GLSL}
       nvg += vec3(0.004, 0.014, 0.007); // the screen's own faint glow
 
       // ── Tube shading: the centre is brightest, the rim vignettes out ──
-      nvg *= 1.0 - radius * radius * 0.2;
+      nvg *= 1.0 - radius * radius * 0.12;
       nvg *= tubeMask;
 
       // Blend against the same warped scene coordinate so fades never double-image.

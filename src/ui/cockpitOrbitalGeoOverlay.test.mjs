@@ -245,13 +245,13 @@ test('each frame follows the active lens, clip and scene offset on canvas and DO
       `translate3d(${(screen.x + offsetX).toFixed(1)}px, ${(screen.y + offsetY).toFixed(1)}px, 0)`,
     );
     const clip = optics.tube
-      ? [WIDTH / 2 + offsetX, HEIGHT / 2 + offsetY, 342, 0, 2 * Math.PI]
+      ? [WIDTH / 2 + offsetX, HEIGHT / 2 + offsetY, 471.6, 0, 2 * Math.PI]
       : null;
     for (const stroke of strokes.slice(-2))
       assert.deepEqual(stroke.clipped, clip);
     assert.equal(
       labels.style.clipPath,
-      optics.tube ? 'circle(342px at 657px 352px)' : '',
+      optics.tube ? 'circle(471.6px at 657px 352px)' : '',
     );
     const { first } = strokes.at(-1);
     opticalStart ??= { x: first.x - offsetX, y: first.y - offsetY };
@@ -268,7 +268,7 @@ test('each frame follows the active lens, clip and scene offset on canvas and DO
     if (optics.tube) {
       const previous = raw;
       // Keep the same selected name as the moving image takes it to the rim.
-      raw = { x: 1010, y: HEIGHT / 2 };
+      raw = { x: 1190, y: HEIGHT / 2 };
       controller.orbital.geo.selectedAtMs = performance.now();
       render();
       assert.equal(

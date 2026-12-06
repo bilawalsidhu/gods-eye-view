@@ -186,7 +186,7 @@ test('a superseding transition starts from the current rendered intensity', () =
   f.effects.destroy();
 });
 
-test('only visible animated stages keep the renderer’s clock alive, at 15 Hz', () => {
+test('only visible animated stages keep the renderer’s clock alive at their own rate', () => {
   const f = fixture();
   f.effects.initStyles();
   // Normal: nothing draws, so nothing asks for frames (the scene idles at 0).
@@ -194,19 +194,20 @@ test('only visible animated stages keep the renderer’s clock alive, at 15 Hz',
   assert.equal(f.timers.size, 0);
   assert.equal(f.preRender.size, 0);
   for (const name of ['retro', 'surveillance', 'thermal', 'noir']) {
+    const hz = name === 'retro' ? 30 : 15;
     const animated = f.effects.stages[name];
     f.effects.setStageIntensity(animated, 1);
     // Stepped: no continuous hold, one frame a clock step instead.
     assert.equal(f.portHolds.size, 0, name);
     assert.deepEqual(
       [...f.timers].map((t) => t.ms),
-      [67],
-      `${name} redraws an idle scene at 15 Hz`,
+      [Math.round(1000 / hz)],
+      `${name} redraws an idle scene at ${hz} Hz`,
     );
     for (const cb of f.preRender) cb({ now: performance.now() + 1000 });
     const time = f.stage(name).uniforms.time;
     assert.ok(time > 0.9);
-    assert.ok(Math.abs(time * 15 - Math.round(time * 15)) < 1e-9);
+    assert.ok(Math.abs(time * hz - Math.round(time * hz)) < 1e-9);
     assert.equal(f.frames.size, 0, 'no frames of its own');
     f.effects.setStageIntensity(animated, 0);
     assert.equal(f.portHolds.size, 0);

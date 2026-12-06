@@ -399,7 +399,7 @@ function bindGroupClicks(viewer, runNavigation) {
     if (
       _sensor.tube &&
       surfaceW > 0 &&
-      !insideAperture(at.x, at.y, surfaceW, surfaceH)
+      !insideAperture(at.x, at.y, surfaceW, surfaceH, TUBE_OVERLAY_CLIP_RADIUS)
     )
       return null;
     const contains = (rect) =>
@@ -2819,7 +2819,13 @@ function calloutPaintAlpha(row, cardAlpha, width = 0, height = 0) {
   const clipped =
     _sensor.tube &&
     width > 0 &&
-    !insideAperture(row.x + row.w * 0.5, row.y + row.h * 0.5, width, height);
+    !insideAperture(
+      row.x + row.w * 0.5,
+      row.y + row.h * 0.5,
+      width,
+      height,
+      TUBE_OVERLAY_CLIP_RADIUS,
+    );
   const alpha = clipped
     ? 0
     : row.alpha * Math.max(0, 1 - cardAlpha / CARD_ALPHA_HIDING_CALLOUT);

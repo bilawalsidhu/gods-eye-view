@@ -20,7 +20,7 @@ export const noirShader = {
   timeHz: 15,
   uniforms: {
     contrastAmt: { default: 1.0, min: 0, max: 2, label: msg('Contrast') },
-    grainAmt: { default: 1.0, min: 0, max: 2, digits: 2, label: msg('Grain') },
+    grainAmt: { default: 0.42, min: 0, max: 2, digits: 2, label: msg('Grain') },
     vignetteAmt: { default: 0.5, min: 0, max: 1, label: msg('Vignette') },
   },
   fragmentShader: /* glsl */ `

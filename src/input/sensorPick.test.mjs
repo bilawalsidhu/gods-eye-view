@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sensorPickPosition } from './sensorPick.js';
+import { sensorPickMasked, sensorPickPosition } from './sensorPick.js';
 import { registerStyleStages } from '../styles/styleStages.js';
 import { lensCoefficients, warpScenePixel } from '../styles/sensorWarp.js';
 
@@ -46,6 +46,21 @@ test('NVG picks through its lens; FLIR only through its pixel grid', () => {
     { x: 400.4, y: 200.4 },
   );
   assert.ok(Math.abs(flir.x - 400.4) <= 1 && Math.abs(flir.y - 200.4) <= 1);
+});
+
+test('NVG and FLIR accept clicks in the feathered tube and mask its black rim', (t) => {
+  for (const style of ['surveillance', 'thermal']) {
+    const host = {};
+    t.after(
+      registerStyleStages(host, {
+        [style]: { enabled: true, uniforms: { intensity: 1 } },
+      }),
+    );
+    for (const radius of [1.05, 1.3, 1.44, 1.45, 1.46]) {
+      const at = { x: 800 + radius * 450, y: 450 };
+      assert.equal(sensorPickMasked(host, at, canvas), radius >= 1.45, style);
+    }
+  }
 });
 
 test('the strongest style of a cross-fade is the one picked through', () => {

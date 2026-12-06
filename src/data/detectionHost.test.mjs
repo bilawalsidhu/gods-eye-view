@@ -3513,8 +3513,8 @@ test('under an NVG or FLIR tube only contacts inside the aperture are drawn or l
   for (const style of ['surveillance', 'thermal', null]) {
     const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
     try {
-      // Left and right sit past the tube's rim (radius 315 px about 450, 300).
-      const objects = [-0.82, 0, 0.82].map((x, index) => ({
+      // Both side anchors remain past the cull radius after the NVG lens warp.
+      const objects = [-0.98, 0, 0.98].map((x, index) => ({
         position: new Cesium.Cartesian3(x, 0, 6_356_752),
         sourceId: `flight-${index}`,
         id: `TUBE-${index}`,
@@ -3552,9 +3552,9 @@ test('under an NVG or FLIR tube only contacts inside the aperture are drawn or l
         );
         assert.equal(diagnostics.visibleCount, 1);
         for (const rect of diagnostics.calloutRects ?? []) {
-          const cx = rect.x + rect.w / 2 - 450;
-          const cy = rect.y + rect.h / 2 - 300;
-          assert.ok(Math.hypot(cx, cy) / 300 < 1.05, `${style} callout inside`);
+          const dx = Math.max(Math.abs(rect.x - 450), Math.abs(rect.x + rect.w - 450));
+          const dy = Math.max(Math.abs(rect.y - 300), Math.abs(rect.y + rect.h - 300));
+          assert.ok(Math.hypot(dx, dy) / 300 < 1.31, `${style} callout fits inside the clip`);
         }
         assert.ok(
           env.detectionCtx.calls.some(([name]) => name === 'clip'),

@@ -107,7 +107,7 @@ test('a warped point is drawn closer to the centre than projected', () => {
   assert.ok(p.x < 1800 && p.y > 100);
 });
 
-test('the aperture is the celestial keyhole circle', () => {
+test('the default aperture remains the celestial keyhole circle', () => {
   assert.equal(KEYHOLE_OUTER_RADIUS, 1.05);
   assert.equal(CELESTIAL_KEYHOLE, KEYHOLE_OUTER_RADIUS);
   assert.equal(apertureRadius(960, 540, 1920, 1080), 0);
@@ -181,6 +181,8 @@ test('every sensor shader takes its lens and aperture from the shared GLSL', () 
   );
   assert.match(thermalShader.fragmentShader, /sensorTubeMask\(/);
   assert.match(SENSOR_WARP_GLSL, /SENSOR_KEYHOLE_OUTER_RADIUS = 1\.05;/);
+  assert.match(SENSOR_WARP_GLSL, /SENSOR_TUBE_INNER_RADIUS = 1\.0;/);
+  assert.match(SENSOR_WARP_GLSL, /SENSOR_TUBE_OUTER_RADIUS = 1\.45;/);
   assert.match(SENSOR_WARP_GLSL, /SENSOR_NVG_K1 = 0\.25;/);
   assert.match(SENSOR_WARP_GLSL, /SENSOR_CRT_K2 = 0\.0;/);
 });

@@ -461,18 +461,18 @@ test('NVG and FLIR admit only anchors and complete upright label boxes inside th
       return selectGeoLabels({ labels: [label] }, view, () => raw, { sensor })
         .length;
     };
-    assert.equal(selectAt(country, 960, 360), 1);
+    assert.equal(selectAt(country, 1060, 360), 1);
     assert.equal(
-      selectAt(country, 966, 360),
+      selectAt(country, 1063, 360),
       0,
-      'anchor outside 0.9, even though its short name fits',
+      'anchor outside 1.17, even though its short name fits',
     );
     const long = { ...country, name: 'An elongated name' };
-    assert.equal(selectAt(long, 400, 200), 0, 'upper left corner crosses 0.95');
+    assert.equal(selectAt(long, 270, 200), 0, 'upper left corner crosses 1.31');
     assert.equal(
-      selectAt(long, 880, 520),
+      selectAt(long, 1010, 520),
       0,
-      'lower right corner crosses 0.95',
+      'lower right corner crosses 1.31',
     );
     assert.equal(selectAt(long, 640, 440), 1);
   }

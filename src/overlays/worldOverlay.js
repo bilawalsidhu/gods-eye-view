@@ -1345,7 +1345,10 @@ export function getQueuedOverlayEntryAlpha(sourceId, entryId) {
 export function hitTestWorldOverlay(x, y, options = {}) {
   if (_destroyed || !Number.isFinite(x) || !Number.isFinite(y)) return null;
   // The part of a card clipped by an NVG / FLIR tube's rim is not there.
-  if (_sensor.tube && !insideAperture(x, y, _canvasWidth, _canvasHeight))
+  if (
+    _sensor.tube &&
+    !insideAperture(x, y, _canvasWidth, _canvasHeight, TUBE_OVERLAY_CLIP_RADIUS)
+  )
     return null;
   for (let i = _hitRectCount - 1; i >= 0; i--) {
     const hit = _hitRects[i];
@@ -3232,6 +3235,7 @@ function publishPaintRect(item) {
         placement.centerY,
         _canvasWidth,
         _canvasHeight,
+        TUBE_OVERLAY_CLIP_RADIUS,
       ))
   )
     _hitRects[_hitRectCount++] = rect;
@@ -3373,6 +3377,7 @@ function entryKeyholeAlpha(entry, placement, keyhole) {
       placement.centerY,
       _canvasWidth,
       _canvasHeight,
+      TUBE_OVERLAY_CLIP_RADIUS,
     )
       ? 1
       : 0;

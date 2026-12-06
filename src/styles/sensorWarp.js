@@ -17,20 +17,22 @@
  * `screenToScene` is that forward map (what a click hits); `sceneToScreen`
  * inverts it with Newton-Raphson on the radius (where a projected world
  * point is drawn). The aperture is measured on the screen, corrected for
- * aspect: radius = |(c.x * width / height, c.y)|, and the tube shows nothing
- * beyond KEYHOLE_OUTER_RADIUS. It is the same circle as the celestial keyhole.
+ * aspect: radius = |(c.x * width / height, c.y)|. The tube fades from
+ * TUBE_VIGNETTE_INNER_RADIUS to TUBE_VIGNETTE_OUTER_RADIUS.
  *
  * No imports and no state: plain numbers in, plain numbers out.
  */
 
-/** The aperture's outer radius, in half-heights of the screen. */
+/** The celestial keyhole's outer radius, in half-heights of the screen. */
 export const KEYHOLE_OUTER_RADIUS = 1.05;
 /** Where the tube's edge vignette starts darkening, in half-heights. */
-export const TUBE_VIGNETTE_INNER_RADIUS = 0.84;
+export const TUBE_VIGNETTE_INNER_RADIUS = 1.0;
+/** Where the tube's edge vignette reaches black, in half-heights. */
+export const TUBE_VIGNETTE_OUTER_RADIUS = 1.45;
 /** Visible tube radius inside which overlay anchors are admitted. */
-export const TUBE_ANCHOR_CULL_RADIUS = 0.9;
+export const TUBE_ANCHOR_CULL_RADIUS = 1.17;
 /** Visible tube radius used to clip overlay canvases and callout corners. */
-export const TUBE_OVERLAY_CLIP_RADIUS = 0.95;
+export const TUBE_OVERLAY_CLIP_RADIUS = 1.31;
 /** Below this a style draws nothing (the effects port's own threshold). */
 export const SENSOR_INTENSITY_OFF = 0.001;
 
@@ -271,6 +273,7 @@ const glslFloat = (value) => {
 export const SENSOR_WARP_GLSL = /* glsl */ `
     const float SENSOR_KEYHOLE_OUTER_RADIUS = ${glslFloat(KEYHOLE_OUTER_RADIUS)};
     const float SENSOR_TUBE_INNER_RADIUS = ${glslFloat(TUBE_VIGNETTE_INNER_RADIUS)};
+    const float SENSOR_TUBE_OUTER_RADIUS = ${glslFloat(TUBE_VIGNETTE_OUTER_RADIUS)};
     const float SENSOR_NVG_K1 = ${glslFloat(SENSOR_LENSES.surveillance.k1)};
     const float SENSOR_NVG_K2 = ${glslFloat(SENSOR_LENSES.surveillance.k2)};
     const float SENSOR_CRT_K1 = ${glslFloat(SENSOR_LENSES.retro.k1)};
@@ -292,6 +295,6 @@ export const SENSOR_WARP_GLSL = /* glsl */ `
     }
 
     float sensorTubeMask(float radius) {
-      return pow(1.0 - smoothstep(SENSOR_TUBE_INNER_RADIUS, 1.0, radius), 0.7);
+      return pow(1.0 - smoothstep(SENSOR_TUBE_INNER_RADIUS, SENSOR_TUBE_OUTER_RADIUS, radius), 0.7);
     }
 `;

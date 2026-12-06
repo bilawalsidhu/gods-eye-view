@@ -11,6 +11,7 @@ import { styleStagesOf } from '../styles/styleStages.js';
 import {
   SENSOR_INTENSITY_OFF,
   TUBE_STYLES,
+  TUBE_VIGNETTE_OUTER_RADIUS,
   WARP_STYLES,
   insideAperture,
   lensCoefficients,
@@ -46,7 +47,7 @@ export function sensorPickMasked(host, position, canvas) {
     if (
       TUBE_STYLES.includes(name) &&
       intensity >= OPAQUE_MASK_INTENSITY &&
-      !insideAperture(position.x, position.y, w, h, 1)
+      !insideAperture(position.x, position.y, w, h, TUBE_VIGNETTE_OUTER_RADIUS)
     )
       return true;
     if (intensity > strongest) {

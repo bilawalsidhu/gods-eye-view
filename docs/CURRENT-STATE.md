@@ -939,36 +939,37 @@ tabbable with their reason exposed.
 
 ### Sensor optics
 
-The sensor styles' lens and aperture live in one module,
-`src/styles/sensorWarp.js`: each style's barrel coefficients (NVG fixed, CRT
-scaled by its Distortion, FLIR straight) and the tube aperture,
-`KEYHOLE_OUTER_RADIUS` (1.05 half-heights, the celestial keyhole's circle).
-The NVG, CRT and FLIR shaders draw through its GLSL; the click pick
-(`src/input/sensorPick.js`, CRT included) maps a click back through it; and
-the overlay host (`src/overlays/worldOverlay.js`) and detection
-(`src/data/detection.js`) move every projected anchor to where the lens draws
-it (Newton-Raphson on the radius), so brackets, callouts, leaders and fire
-labels sit on their targets as crisp canvas text. While an NVG or FLIR tube
-draws, nothing is placed, painted or hit outside the aperture: both overlay
-canvases are clipped to the circle, entries and contacts past it are culled,
-callout plates centred past it lose their paint and hit area, and the
-outside-keyhole floors (`apertureFloorsSuspended`, `outsideKeyholeBoxCap` in
-`src/data/detectionPolicy.js`) are off.
+The sensor styles share the lens coefficients in `src/styles/sensorWarp.js`.
+NVG has a fixed barrel lens, CRT scales its curve with Distortion, and FLIR
+uses straight optics. The shaders use these coefficients to sample the scene.
+The click pick (`src/input/sensorPick.js`) uses them to find the corresponding
+scene pixel. The overlay host (`src/overlays/worldOverlay.js`) and detection
+(`src/data/detection.js`) invert the lens with Newton-Raphson to place brackets,
+callouts, leaders and labels on the picture.
+
+NVG and FLIR fade between 1.0 and 1.45 screen half-heights. Clicks reach the
+visible scene throughout that band. Overlay anchors are admitted inside 1.17
+half-heights, and both canvases clip at 1.31. That clip also bounds callout
+plates and their hit areas. The celestial keyhole has its own radius of 1.05.
+Its outside floors (`apertureFloorsSuspended`, `outsideKeyholeBoxCap` in
+`src/data/detectionPolicy.js`) are off while a tube draws.
 
 NVG is a Gen-3 P43 intensifier tube (GaAs-weighted luminance, an exponential
 shoulder, two-pass halation, per-pixel scintillation and micro-channel plate).
 CRT uses an RGB aperture grille, dark scanline troughs and highlight halation
-on curved glass. At its default Pixelation of 2.8 the grille repeats every six
-CSS pixels horizontally and four vertically at 1× and 2× render density.
-Instability controls the rolling exposure, micro-flicker, chroma phase and
-phosphor noise. Noir combines a filmic S-curve and round vignette with
-fine and clumped silver grain in the shadows and midtones. Grain defaults to
-1.0 and reaches 2.0.
+on softly curved glass (Distortion 0.12). The grille repeats every six CSS
+pixels horizontally and four vertically at 1× and 2× render density.
+Pixelation sets the signal sampling pitch and defaults to 1.8 CSS pixels.
+Instability (0.30) adds phosphor grain and a narrow tracking band that delays
+the picture and its red and blue channels once every 14 seconds. Noir combines
+a filmic S-curve and round vignette with fine and clumped silver grain in the
+shadows and midtones. Grain defaults to 0.42 and reaches 2.0 in steps of 0.01.
 
 NVG and FLIR bloom in two passes (a rows pass, then the columns in the
-style's own shader). NVG, FLIR, CRT and
-Noir step their clock at 15 Hz (`timeHz`): while one draws an idle scene
-redraws 15 times a second, and with Normal it does not redraw at all.
+style's own shader). FLIR's slow rising haze shifts cooler temperatures after
+contouring, with the same field feeding White-Hot, Black-Hot and Ironbow.
+Temperatures of 0.88 and above receive no haze. CRT requests idle frames at
+30 Hz. NVG, FLIR and Noir use 15 Hz, and Normal leaves an idle scene at rest.
 
 `#active-style-name` has exactly one writer: the style-name mapping in
 `setStyle`. Location, search, and scene paths report where the camera is through

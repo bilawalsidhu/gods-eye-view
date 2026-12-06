@@ -4,7 +4,7 @@ import { SENSOR_WARP_GLSL } from './sensorWarp.js';
 /**
  * FLIR — Forward Looking Infrared
  * Military-grade thermal imaging with White-Hot/Black-Hot modes,
- * coherent temporal noise, hot-spot bloom, temperature banding,
+ * rising thermal haze, hot-spot bloom, temperature banding,
  * soft IR diffraction, and full HUD overlay rendered in GLSL.
  *
  * Exposed uniforms:
@@ -202,10 +202,10 @@ ${SENSOR_WARP_GLSL}
       float radius = sensorApertureRadius(uv, dims);
       float lensMask = sensorTubeMask(radius);
       // Brightness falloff (center brightest)
-      float lensShading = max(1.0 - radius * radius * 0.25, 0.0);
+      float lensShading = max(1.0 - radius * radius * 0.14, 0.0);
 
       // Outside the optics the picture fades to black with the style.
-      if (lensMask < 0.001) {
+      if (lensMask <= 0.0) {
         out_FragColor = vec4(texture(colorTexture, uv).rgb * (1.0 - intensity), 1.0);
         return;
       }
@@ -244,6 +244,14 @@ ${SENSOR_WARP_GLSL}
       float contour = smoothstep(0.04, 0.06, bandLine);
       temp *= mix(1.0, contour * 0.85 + 0.15, 0.3 * intensity);
 
+      // Slowly rising thermal haze affects the same temperature field in all palettes.
+      vec2 hp = vec2((uv.x - 0.5) * dims.x / dims.y, uv.y - 0.5) * 1.6;
+      hp += vec2(0.018, -0.05) * time;
+      hp += 0.6 * (fbm(hp * 0.7 + vec2(0.0, time * 0.03)) - 0.47);
+      float haze = fbm(hp) - 0.47;
+      float hotGuard = 1.0 - smoothstep(0.60, 0.88, temp);
+      temp = clamp(temp + haze * 0.18 * hotGuard * intensity, 0.0, 1.0);
+
       // ── White-Hot / Black-Hot mode ──────────────────────
       float isBlackHot = step(0.5, mode);
       float thermal = mix(temp, 1.0 - temp, isBlackHot);
@@ -268,17 +276,9 @@ ${SENSOR_WARP_GLSL}
       bloomSample /= bloomWeight;
       thermalColor += bloomSample * bloom * 0.55 * (1.0 - 0.5 * thermalColor);
 
-      // ── Coherent temporal noise (slowly drifting, cloud-like) ──
-      vec2 noiseCoord = uv * 80.0 + vec2(time * 0.3, time * 0.2);
       // Fixed-pattern sensor grain, re-rolled each clock step.
       float frameStep = mod(floor(time * 15.0), 251.0);
       thermalColor += (hash(floor(gl_FragCoord.xy) + frameStep * vec2(29.0, 61.0)) - 0.5) * 0.035 * intensity;
-      float noise = fbm(noiseCoord);
-      noise = (noise - 0.5) * 0.08 * intensity;
-      thermalColor += noise;
-
-      // ── Subtle motion blur feel (slight blur) ───────────
-      // Already handled by the initial IR blur above
 
       // ── HUD Overlay ─────────────────────────────────────
       float hud = 0.0;
@@ -375,11 +375,7 @@ ${SENSOR_WARP_GLSL}
       // Clamp final
       thermalColor = clamp(thermalColor, 0.0, 1.0);
 
-      // Blend with original based on intensity, then fade to black at lens edges
-      vec3 finalColor = mix(original.rgb, thermalColor, intensity);
-      finalColor *= mix(1.0, lensMask, intensity);
-
-      out_FragColor = vec4(finalColor, 1.0);
+      out_FragColor = vec4(mix(original.rgb, thermalColor, intensity), 1.0);
     }
   `,
 };

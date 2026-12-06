@@ -2,9 +2,11 @@
 
 ## [Unreleased]
 
-- CRT shows an RGB phosphor grille, soft highlight glow and a gently rolling
-  exposure on curved glass. Noir opens with stronger silver grain, and the
-  Grain slider now reaches 2.0.
+- CRT uses a fixed RGB grille on softer curved glass. A narrow tracking band
+  drifts down the picture. Pixelation controls signal resolution.
+- Noir opens with subtler silver grain at 0.42, adjustable up to 2.0.
+- Night vision and FLIR have a wider, softer vignette. FLIR's rising haze
+  follows the same temperature field in White-Hot, Black-Hot and Ironbow.
 - Satellite cards now show an offline world map with past and upcoming ground
   tracks. The sensor volume follows the satellite on every rendered frame, with
   dashed amber corners and a finer footprint. Flight and ground rings are thinner.
