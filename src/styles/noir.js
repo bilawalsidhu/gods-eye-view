@@ -73,12 +73,14 @@ export const noirShader = {
       float tone = filmic(exposed, contrastAmt * intensity);
 
       // A new exposure changes both the particles and the positions of their
-      // clusters. Keep a crisp render-pixel grain over a softer two-CSS-pixel grain.
+      // clusters. Scale both octaves to CSS pixels so Retina 2x keeps organic
+      // silver-halide clumping instead of single-device-pixel static.
       float frame = mod(floor(time * 15.0 + 0.5), 251.0);
-      float fine = hash(floor(gl_FragCoord.xy) + frame * vec2(23.0, 71.0));
-      vec2 grainUV = gl_FragCoord.xy / max(2.0, 2.0 * czm_pixelRatio);
-      float clump = clumpedGrain(grainUV + frame * vec2(5.37, 13.61));
-      float grain = mix(fine, clump, 0.48) - 0.5;
+      vec2 cssPx = gl_FragCoord.xy / max(1.0, czm_pixelRatio);
+      float fine = hash(floor(cssPx * 1.15) + frame * vec2(23.0, 71.0));
+      float clump = clumpedGrain(cssPx * 0.45 + frame * vec2(5.37, 13.61));
+      float clumpSigned = clamp((clump - 0.5) * 1.35, -0.5, 0.5);
+      float grain = mix(fine - 0.5, clumpSigned, 0.58);
       // Leave the print's black and white points quiet. At equal distance
       // from either end of the curve the darker tone carries more texture.
       float density = 4.0 * tone * (1.0 - tone) * (1.2 - 0.4 * tone);

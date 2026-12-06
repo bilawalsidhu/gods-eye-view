@@ -310,6 +310,7 @@ const HUD_KEEP_OUT_SELECTOR = [
   '#view-switcher',
   '.cockpit-view-switcher',
   '.cockpit-controls-hint',
+  '.cockpit-help',
   '#intel-hud .hud-top-left',
   '#intel-hud .hud-top-right',
   '#intel-hud .hud-bottom-left',
