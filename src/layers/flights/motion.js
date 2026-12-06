@@ -236,6 +236,7 @@ export function createMotion({
         info,
         history,
         out,
+        cachedGroundFloor,
       )
     )
       return out;

@@ -100,8 +100,12 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // analyst_query.spotlight.
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
     // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+    // Unified analyst_query.show adds show (list|highlight|only|hide), marks
+    // spotlight_entities and legacy analyst_query.spotlight internal for
+    // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
+    // and clarifies kind="region" vs kind="radius" and sortBy field names.
     // run_workflow adds one tool.
-    '9d1c909aa9045eec2a0d662d55ee02c0f64d34ca94ac3fb709d98b2d7e76e120',
+    'bb3de4bb41a3fd032292623a2dbe9d53e02c374ebf3f819084da520c6186387f',
   );
 });
 
@@ -211,6 +215,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
   // layerManifest.test.mjs; the two shipped right-rail panels are additive.
   const property = (name) =>
     legacy.find((tool) => tool.name === name).parameters.properties;
+  delete property('analyst_query').show;
   delete property('analyst_query').spotlight;
   delete property('control_cockpit').voicePanel;
   // Cockpit entry can name the aircraft to ride.
@@ -438,10 +443,16 @@ test('set_panel_open accepts the Space Missions panel', () => {
   );
 });
 
-test('semantic spotlight schemas validate spotlight_entities, clear_spotlight, and analyst_query.spotlight', () => {
+test('semantic spotlight schemas validate analyst_query.show, legacy spotlight, internal spotlight_entities, and clear_spotlight', () => {
   const analyst = GEV_ACTION_SCHEMAS.find(
     (tool) => tool.name === 'analyst_query',
   ).parameters;
+  for (const show of ['list', 'highlight', 'only', 'hide']) {
+    assert.deepEqual(validateArgs(analyst, { layers: ['flights'], show }), []);
+  }
+  assert.ok(
+    validateArgs(analyst, { layers: ['flights'], show: 'isolate' }).length > 0,
+  );
   assert.deepEqual(
     validateArgs(analyst, {
       layers: ['flights'],
@@ -451,6 +462,26 @@ test('semantic spotlight schemas validate spotlight_entities, clear_spotlight, a
   );
   assert.ok(
     validateArgs(analyst, { layers: ['flights'], spotlight: 'yes' }).length > 0,
+  );
+
+  // Model-facing tool catalogs omit internal spotlight_entities and legacy
+  // analyst_query.spotlight while exposing analyst_query.show and clear_spotlight.
+  assert.equal(
+    GEV_REALTIME_TOOLS.some((tool) => tool.name === 'spotlight_entities'),
+    false,
+  );
+  const modelAnalyst = GEV_REALTIME_TOOLS.find(
+    (tool) => tool.name === 'analyst_query',
+  );
+  assert.deepEqual(modelAnalyst.parameters.properties.show.enum, [
+    'list',
+    'highlight',
+    'only',
+    'hide',
+  ]);
+  assert.equal(
+    Object.hasOwn(modelAnalyst.parameters.properties, 'spotlight'),
+    false,
   );
 
   const spotlight = GEV_ACTION_SCHEMAS.find(

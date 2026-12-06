@@ -6680,3 +6680,70 @@ test('stale sessionLockedOn after an empty share restore does not block Smart La
     ctrl.destroy();
   }
 });
+
+test('beginTourSession owns Step 1 satellites through District retirement, preserves user-pinned traffic, and restores Smart Layers OFF on skip', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 2_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels', 'traffic'],
+  });
+  const storage = memoryStorage();
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage,
+    startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  // Turn Smart Layers OFF and explicitly pin traffic ON before starting the tour.
+  ctrl.setEnabled(false);
+  const storedBeforeTour = storage.getItem('gev_smart_layers_enabled_v1');
+  await fm.manager.setEnabled('traffic', true, { origin: 'user' });
+  assert.equal(ctrl.getState().enabled, false);
+  assert.equal(fm.manager.isEnabled('satellites'), false);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+
+  // Begin temporary tour session: activates Smart Layers in-memory without writing storage.
+  const session = ctrl.beginTourSession();
+  assert.equal(ctrl.getState().enabled, true);
+  assert.equal(
+    storage.getItem('gev_smart_layers_enabled_v1'),
+    storedBeforeTour,
+  );
+
+  // Step 1: snap to Globe and ensure orbital layers -> satellites is AUTO-owned.
+  fc.moveTo({ height: 24_000_000 });
+  session.ensureAutoLayers(['satellites', 'flights', 'ais-live-vessels']);
+  await advance(20);
+  assert.equal(fm.manager.isEnabled('satellites'), true);
+  assert.equal(ctrl.isAuto('satellites'), true);
+
+  // Step 2: descend to District -> Smart Layers retires AUTO-owned satellites automatically!
+  fc.moveTo({ height: 1_900 });
+  fc.emit('moveEnd');
+  await advance(SETTLE_MS + LONG_DWELL_MS + 600);
+  assert.equal(
+    fm.manager.isEnabled('satellites'),
+    false,
+    'District settlement retires tour-ensured AUTO satellites cleanly',
+  );
+
+  // Step 3: releasing district traffic MUST preserve user-pinned traffic!
+  session.releaseAutoLayers(['traffic', 'cctv']);
+  await advance(20);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+
+  // Skip: ends session, restores Smart Layers OFF without mutating storage,
+  // keeps user-pinned traffic ON, and leaves satellites OFF.
+  session.end({ restoreVisibility: true });
+  await advance(20);
+  assert.equal(ctrl.getState().enabled, false);
+  assert.equal(
+    storage.getItem('gev_smart_layers_enabled_v1'),
+    storedBeforeTour,
+  );
+  assert.equal(fm.manager.isEnabled('satellites'), false);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+
+  ctrl.destroy();
+});

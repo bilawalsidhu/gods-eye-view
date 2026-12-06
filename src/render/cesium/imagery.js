@@ -890,6 +890,7 @@ export function createCesiumImagery(
       if (timed.decoded) {
         if (!at) {
           timed.shownIndex = null;
+          timed.announced = null;
         } else {
           const targetSlot = at.nearest;
           const targetEntry = timed.layers.get(targetSlot);

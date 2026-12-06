@@ -611,7 +611,15 @@ export function createAircraftIcons({
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
     ? (icao24, wallMs, info, history, out) =>
-        placeAircraftAt(placement, icao24, wallMs, info, history, out)
+        placeAircraftAt(
+          placement,
+          icao24,
+          wallMs,
+          info,
+          history,
+          out,
+          services.groundFloor?.cachedGroundFloor,
+        )
     : null;
   /** The focus pass's scratch position. */
   const focusPosition = { x: 0, y: 0, z: 0 };

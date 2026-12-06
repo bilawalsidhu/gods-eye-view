@@ -35,9 +35,12 @@ import { stationFlightAxes } from './stationModel.js';
 import {
   SPOTLIGHT_MATCH_RGBA,
   SPOTLIGHT_MATCH_SCALE_FACTOR,
+  applySpotlight,
   clearSpotlight,
+  getSpotlightLiveCount,
   setSpotlight,
 } from '../../data/spotlight.js';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 
 test('satelliteVelocityCourseDeg agrees with stationFlightAxes forward within 0.5 deg across inclinations', () => {
   // Test equatorial, ISS-like (51.6 deg), and polar orbits across longitudes.
@@ -523,6 +526,29 @@ test('createSatelliteViewSprites enforces declutter, budget, tracked hollow ring
     40003,
     'hit resolves NORAD id',
   );
+
+  // Spotlight exclude/isolate hide close-range sprites & pick proxies; clear restores.
+  setSpotlight({
+    mode: 'exclude',
+    layers: ['satellites'],
+    matchIdsByLayer: { satellites: ['40003'] },
+  });
+  vs._updateViewSprites(1400);
+  assert.equal(drawn.has('40003'), false);
+  assert.equal(vs._hitSpriteId({ set: setId, id: '40003' }), null);
+
+  setSpotlight({
+    mode: 'isolate',
+    layers: ['satellites'],
+    matchIdsByLayer: { satellites: ['40001'] },
+  });
+  vs._updateViewSprites(1500);
+  assert.equal(drawn.has('40003'), false);
+
+  clearSpotlight();
+  vs._updateViewSprites(1600);
+  vs._updateViewSprites(1900);
+  assert.equal(drawn.has('40003'), true);
 
   vs._destroy();
   assert.equal(ring, null, 'destroy clears tracked ring');
@@ -1470,7 +1496,7 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     );
     assert.equal(starlink.pixelSize, POINT_STYLES.visual.pixelSize);
 
-    // 2. Isolate mode does NOT apply mint highlight.
+    // 2. Isolate mode does NOT apply mint highlight and hides unmatched untracked dots.
     setSpotlight({
       mode: 'isolate',
       layers: ['satellites'],
@@ -1480,8 +1506,21 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
     assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+    assert.equal(iss.show, true);
+    assert.equal(starlink.show, false);
 
-    // 3. Re-highlight then clear cleanly restores base color & pixelSize.
+    // 2b. Exclude mode hides matched untracked dots and keeps unmatched dots shown.
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['50001'] },
+      label: 'Hide Starlink',
+    });
+    rendering._syncSpotlight();
+    assert.equal(iss.show, true);
+    assert.equal(starlink.show, false);
+
+    // 3. Re-highlight then clear cleanly restores base color, pixelSize, and visibility.
     setSpotlight({
       mode: 'spotlight',
       layers: ['satellites'],
@@ -1490,12 +1529,126 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     });
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+    assert.equal(starlink.show, true);
     clearSpotlight();
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
     assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+    assert.equal(starlink.show, true);
+
+    // 4. Adding a new point while exclude/isolate hides it keeps it hidden immediately.
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['50002'] },
+      label: 'Hide new point',
+    });
+    rendering._addPoint(
+      50002,
+      { x: 6_800_000, y: 300, z: 0 },
+      POINT_STYLES.visual,
+    );
+    assert.equal(state._points.get(50002).show, false);
   } finally {
     clearSpotlight();
     rendering._detach();
   }
+});
+
+test('satellite _syncSpotlight populates lat/lon from ECEF point.pos for regional spotlight predicates', (t) => {
+  const viewer = {};
+  const eyePos = fromDegrees(56.25, 26.56, 2_000_000);
+  const { draw } = bindFakeDraw(viewer, {
+    camera: { pose: () => ({ position: eyePos }) },
+    query: {
+      project: () => ({ x: 640, y: 360 }),
+      projectMany: (src, out) => out.fill(500, 0, (src.length / 3) * 2),
+    },
+  });
+  const state = {
+    _viewer: viewer,
+    _enabled: true,
+    _trackedNorad: null,
+    _params: { showPoints: true, showOrbits: false },
+    _points: new Map(),
+    _orbitPaths: new Map(),
+    _catalog: new Map([
+      [25544, { noradId: 25544, name: 'ISS (ZARYA)', group: 'stations' }],
+      [50001, { noradId: 50001, name: 'DISTANT SAT', group: 'visual' }],
+    ]),
+    _lastFocusUpdate: 0,
+    _activeFocusCount: 0,
+    now: () => 10_000,
+  };
+  const rendering = createRendering({
+    state,
+    services: { focus: focusDeemphasis },
+    parts: {
+      controls: {
+        _pointStyleFor: (_id, group) =>
+          group === 'stations' ? POINT_STYLES.iss : POINT_STYLES.visual,
+      },
+    },
+  });
+  t.after(() => {
+    clearSpotlight();
+    rendering._detach();
+  });
+
+  rendering._attach(viewer);
+  rendering._addPoint(
+    25544,
+    fromDegrees(56.25, 26.56, 420_000),
+    POINT_STYLES.iss,
+  );
+  rendering._addPoint(
+    50001,
+    fromDegrees(-120.0, -26.0, 550_000),
+    POINT_STYLES.visual,
+  );
+
+  const syncHormuz = (mode) => {
+    applySpotlight({
+      mode,
+      layers: ['satellites'],
+      label: 'Satellites over Hormuz',
+      region: { center: { lat: 26.56, lon: 56.25 }, radiusKm: 500 },
+    });
+    rendering._syncSpotlight();
+  };
+
+  syncHormuz('spotlight');
+  assert.equal(getSpotlightLiveCount(), 1);
+  const iss = state._points.get(25544);
+  const distant = state._points.get(50001);
+  assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+  assert.deepEqual(
+    distant.color.slice(0, 3),
+    POINT_STYLES.visual.color.slice(0, 3),
+  );
+
+  rendering._updatePointFocus(200);
+  assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+
+  const pointSet = [...draw.sets.values()].find((s) => s.kind === 'points');
+  for (const [mode, issShown, distantShown] of [
+    ['isolate', true, false],
+    ['exclude', false, true],
+  ]) {
+    syncHormuz(mode);
+    assert.equal(getSpotlightLiveCount(), 1);
+    assert.equal(iss.show, issShown);
+    assert.equal(distant.show, distantShown);
+    assert.equal(pointSet.items.get('25544')?.show, issShown);
+    assert.equal(pointSet.items.get('50001')?.show, distantShown);
+  }
+
+  syncHormuz('spotlight');
+  assert.equal(getSpotlightLiveCount(), 1);
+  assert.equal(iss.show, true);
+  assert.equal(distant.show, true);
+  rendering._movePoint(25544, fromDegrees(-110.0, -30.0, 420_000));
+  rendering._updatePointFocus(400);
+  assert.equal(getSpotlightLiveCount(), 0);
+  assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
 });

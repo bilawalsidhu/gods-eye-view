@@ -203,6 +203,14 @@ export function createIngestion({
         ...(replace && { replace }),
         ...(takesOver && { handover: true }),
       });
+      if (applied.reconciled || (replace && applied.acceptedRowCount === 0)) {
+        // Track the footprint and clock that actually landed in records, never
+        // the pre-fetch `lastArea`, so callers waiting on a destination move
+        // cannot treat an older viewport's completion as the new area.
+        feed.appliedArea = area ?? null;
+        feed.appliedAtMs = timed ? atMs : null;
+        feed.appliedGeneration = (feed.appliedGeneration || 0) + 1;
+      }
       // Back at live, a snapshot that placed no vessel could not take over.
       if (takesOver) return applied.reconciled;
       // At a time, what the clock's follower is told of it.
@@ -432,6 +440,12 @@ export function createVesselFeed() {
     abort: null,
     /** The area last asked for, null for every vessel. */
     lastArea: null,
+    /** The area whose snapshot has actually been applied (`undefined` before any lands, `null` for global). */
+    appliedArea: undefined,
+    /** World clock timestamp (ms) of the last applied snapshot, or `null` for live. */
+    appliedAtMs: null,
+    /** Monotonic counter bumped only when a snapshot is applied to records. */
+    appliedGeneration: 0,
     /** Stops listening for camera moves. */
     removeViewListener: null,
   };
