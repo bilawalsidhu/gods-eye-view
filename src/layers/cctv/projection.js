@@ -285,6 +285,7 @@ export function createProjection({
         parts.frames.mediaUrlFor(record.camera),
         feedType,
         {
+          refreshUrl: parts.frames.refreshMediaUrlFor(record.camera),
           onFailure: () => {
             if (runtime.disposed) return;
             runtime.video = null;

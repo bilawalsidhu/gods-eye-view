@@ -58,17 +58,23 @@ export function createCctvSource({
       throw new Error('Malformed camera ' + key + ' snapshot');
     return payload;
   }
+  async function getCatalog(options) {
+    const payload = await read('/api/cctv/sources', 'sources', options);
+    if (typeof payload.hlsGrant === 'string') hlsGrant = payload.hlsGrant;
+    return payload;
+  }
   return {
-    async getCatalog(options) {
-      const payload = await read('/api/cctv/sources', 'sources', options);
-      if (typeof payload.hlsGrant === 'string') hlsGrant = payload.hlsGrant;
-      return payload;
-    },
+    getCatalog,
     getHealth(options) {
       return read('/api/cctv/health', 'cameras', options);
     },
     getFrameUrl: frameUrlFor,
     getMediaUrl: (camera) => mediaUrlFor(camera, hlsGrant),
+    /** Re-read the catalog for the current grant, then build the media URL. */
+    async refreshMediaUrl(camera, options) {
+      await getCatalog(options);
+      return mediaUrlFor(camera, hlsGrant);
+    },
     /** Read a registered frame and its provenance, including fallback frames. */
     async getFrame(
       camera,

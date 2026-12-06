@@ -128,3 +128,56 @@ test('finite video feeds retain looping while live HLS does not loop', async () 
     }
   }
 });
+
+test('a playlist 403 re-reads the grant once and retries with it', async () => {
+  const handlers = {};
+  const loaded = [];
+  class Hls {
+    static isSupported() {
+      return true;
+    }
+    static Events = { ERROR: 'error' };
+    static ErrorTypes = { MEDIA_ERROR: 'media' };
+    on(name, fn) {
+      handlers[name] = fn;
+    }
+    attachMedia() {}
+    loadSource(url) {
+      loaded.push(url);
+    }
+    destroy() {}
+  }
+  let failures = 0;
+  let refreshes = 0;
+  const playback = attachCctvVideo(
+    video(),
+    '/api/cctv/media/a?grant=old',
+    'hls',
+    {
+      loadHls: async () => ({ default: Hls }),
+      onFailure: () => failures++,
+      fetchImpl: () => Promise.resolve(),
+      refreshUrl: async () => {
+        refreshes++;
+        return '/api/cctv/media/a?grant=new';
+      },
+    },
+  );
+  await playback.ready;
+  const forbidden = {
+    fatal: true,
+    type: 'networkError',
+    response: { code: 403 },
+  };
+  handlers.error('error', forbidden);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(refreshes, 1);
+  assert.equal(loaded.length, 2);
+  assert.match(loaded[1], /grant=new&lease=/);
+  assert.equal(failures, 0);
+  // A second 403 is not retried against the catalog again.
+  handlers.error('error', forbidden);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(refreshes, 1);
+  playback.dispose();
+});

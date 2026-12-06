@@ -11119,7 +11119,7 @@ coexist with at most eight independent consumer leases each; no-access lease
 expiry is 15 seconds. Opening a playlist needs the `hlsGrant` that
 `/api/cctv/sources` returns (one random value per server start); the camera
 source adds it to media URLs from the latest catalog read, and a playlist
-request without it gets 403 before any upstream pull. A viewer refused because every lease or session slot is
+request without it gets 403 before any upstream pull. When a playlist answers 403 (a server restart issued a new grant), the player re-reads the catalog once and retries with the new grant; if that also fails the viewer shows the frame fallback. `/api/cctv/sources` stream payload `mediaUrl` for HLS cameras carries no grant; only the app's own `getMediaUrl` adds it. A viewer refused because every lease or session slot is
 taken gets 503 with `Retry-After: 2` and leaves the camera's health unchanged;
 so does its frame fallback, since an HLS camera without a snapshot has no frame
 of its own. That viewer's panel badge reads FALLBACK · DEGRADED and its meta

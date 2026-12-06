@@ -235,3 +235,18 @@ test('a level camera asks for pitch 0, and one without a pitch for the -10° def
   assert.equal(pitch(0), '0');
   assert.equal(pitch(undefined), '-10');
 });
+
+test('refreshMediaUrl re-reads the catalog and returns a URL with the new grant', async () => {
+  let grant = 'one';
+  const source = createCctvSource({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ sources: [], hlsGrant: grant }),
+    }),
+  });
+  await source.getCatalog();
+  assert.match(source.getMediaUrl({ id: 'c' }), /grant=one/);
+  grant = 'two';
+  assert.match(await source.refreshMediaUrl({ id: 'c' }), /grant=two/);
+  assert.match(source.getMediaUrl({ id: 'c' }), /grant=two/);
+});

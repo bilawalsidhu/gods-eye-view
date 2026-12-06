@@ -33,6 +33,9 @@ export function attachCctvVideo(
     onFailure = () => {},
     fetchImpl = globalThis.fetch,
     cryptoImpl = globalThis.crypto,
+    // Resolves a fresh media URL (re-reading the catalog's grant). Used once
+    // when the playlist answers 403, e.g. after a server restart.
+    refreshUrl = null,
   } = {},
 ) {
   // Preserve replay for existing finite video feeds; live HLS must not loop.
@@ -40,10 +43,12 @@ export function attachCctvVideo(
   let disposed = false;
   let hls = null;
   const leaseId = feedType === 'hls' ? createLeaseId(cryptoImpl) : null;
-  const mediaUrl =
+  const withLease = (base) =>
     feedType === 'hls'
-      ? `${url}${url.includes('?') ? '&' : '?'}lease=${leaseId}`
-      : url;
+      ? `${base}${base.includes('?') ? '&' : '?'}lease=${leaseId}`
+      : base;
+  let mediaUrl = withLease(url);
+  let grantRefreshed = false;
   let timer = null;
   let startup = null;
   let governor = null;
@@ -107,6 +112,20 @@ export function attachCctvVideo(
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (disposed || !data?.fatal) return;
+        if (data.response?.code === 403 && refreshUrl && !grantRefreshed) {
+          // A stale grant: read the catalog once and retry with the new one.
+          grantRefreshed = true;
+          Promise.resolve()
+            .then(refreshUrl)
+            .then((fresh) => {
+              if (disposed) return;
+              if (typeof fresh !== 'string' || !fresh) return fail();
+              mediaUrl = withLease(fresh);
+              hls.loadSource(mediaUrl);
+            })
+            .catch(() => fail());
+          return;
+        }
         if (++retries > 2) {
           fail();
           return;

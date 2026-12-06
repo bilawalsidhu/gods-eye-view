@@ -201,7 +201,11 @@ export function cctvProxy({ sourceRoot = process.cwd() } = {}) {
   /** Snapshot all camera health entries as an array. */
   const listHealth = () => Array.from(health.values());
 
-  /** Build a JSON payload describing stream info (feedType, URLs) for a camera. */
+  /**
+   * Build a JSON payload describing stream info (feedType, URLs) for a camera.
+   * For an HLS camera `mediaUrl` carries no `grant`, so opening it gets 403;
+   * the app builds its playable URL with the catalog's `hlsGrant` instead.
+   */
   const buildStreamPayload = (source, cameraId) => {
     const feedType = normalizeFeedType(source?.feedType || 'image');
     return {

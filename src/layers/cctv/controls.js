@@ -382,7 +382,14 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (!camera || parts.model.isBrowserOverlayCamera(camera)) return null;
       const feedType = parts.model.normalizeFeedType(camera.feedType);
       if (!parts.model.isVideoFeedType(feedType)) return null;
-      return { url: source.getMediaUrl(camera), feedType };
+      return {
+        url: source.getMediaUrl(camera),
+        feedType,
+        refreshUrl:
+          typeof source.refreshMediaUrl === 'function'
+            ? () => source.refreshMediaUrl(camera)
+            : null,
+      };
     },
 
     /**
@@ -399,7 +406,10 @@ export function createControls({ state: layerState, services, parts, source }) {
       video.playsInline = true;
       video.crossOrigin = 'anonymous';
       video.preload = 'auto';
-      return attachCctvVideo(video, stream.url, stream.feedType, { onFailure });
+      return attachCctvVideo(video, stream.url, stream.feedType, {
+        onFailure,
+        refreshUrl: stream.refreshUrl,
+      });
     },
 
     /**
