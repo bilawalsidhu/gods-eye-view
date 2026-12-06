@@ -342,6 +342,16 @@ export function trailHeadCurvePoints(fixes, count, displayMs) {
   return curvePoints(curve, last.timeMs, displayMs);
 }
 
+/**
+ * The time of the trail's newest report: the time the trail runs to for an
+ * aircraft drawn past its newest fix.
+ * @param {object[]} fixes - The trail, chronological.
+ * @returns {number} Epoch ms; NaN for an empty trail.
+ */
+export function trailNewestMs(fixes) {
+  return fixes.length ? fixes[fixes.length - 1].timeMs : NaN;
+}
+
 /** @constant {number} How far back from the newest report `trailTimeAt` looks for the aircraft (ms). */
 const TRAIL_TIME_AT_SEARCH_MS = 15 * 60_000;
 
