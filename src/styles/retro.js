@@ -1,22 +1,28 @@
 import { msg } from '../i18n/marker.js';
+import { SENSOR_WARP_GLSL } from './sensorWarp.js';
 
 /**
- * CRT Terminal — Dynamic CRT Monitor Aesthetic
- * Pixelation + Bayer dithering + barrel distortion + scanlines +
- * chromatic aberration + vignette + phosphor persistence/ghosting +
- * horizontal jitter + flicker + glitch lines + RGB shadow mask subpixels
+ * CRT — a modern tactical CRT monitor.
+ *
+ * Fine pixels behind an aperture grille, gentle tube curvature with rounded
+ * screen corners, thin scanlines, a touch of convergence fringe and phosphor
+ * glow, and only rare signal instability. Sharp enough to read the world,
+ * unmistakably glass. The curvature is the CRT lens in `sensorWarp.js`, which
+ * the overlays and the click pick follow; the clock steps 15 times a second
+ * (`timeHz`), so an idle scene redraws at 15 Hz.
  *
  * Exposed uniforms:
  *   pixelation (1-10)  — pixel grid size
- *   distortion (0-1)   — CRT barrel/lens bulge strength
- *   instability (0-1)  — jitter, flicker, glitch frequency
+ *   distortion (0-1)   — tube curvature
+ *   instability (0-1)  — jitter, flicker and glitch lines
  */
 export const retroShader = {
   name: 'retro',
+  timeHz: 15,
   uniforms: {
-    pixelation: { default: 5.0, min: 1, max: 10, label: msg('Pixelation') },
-    distortion: { default: 0, min: 0, max: 1, label: msg('Distortion') },
-    instability: { default: 0.4, min: 0, max: 1, label: msg('Instability') },
+    pixelation: { default: 2.0, min: 1, max: 10, label: msg('Pixelation') },
+    distortion: { default: 0.22, min: 0, max: 1, label: msg('Distortion') },
+    instability: { default: 0.3, min: 0, max: 1, label: msg('Instability') },
   },
   fragmentShader: /* glsl */ `
     uniform sampler2D colorTexture;
@@ -27,154 +33,108 @@ export const retroShader = {
     uniform float instability;
     uniform float time;
     in vec2 v_textureCoordinates;
-
-    // ── Hash for noise/randomness ─────────────────────────
+${SENSOR_WARP_GLSL}
     float hash(vec2 p) {
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
       p3 += dot(p3, p3.yzx + 33.33);
       return fract((p3.x + p3.y) * p3.z);
     }
 
-    // 8x8 Bayer dithering matrix (normalized 0-1)
-    float bayer8(vec2 pos) {
-      ivec2 p = ivec2(mod(pos, 8.0));
-      int index = p.x + p.y * 8;
-      int bayer[64] = int[64](
-         0, 32,  8, 40,  2, 34, 10, 42,
-        48, 16, 56, 24, 50, 18, 58, 26,
-        12, 44,  4, 36, 14, 46,  6, 38,
-        60, 28, 52, 20, 62, 30, 54, 22,
-         3, 35, 11, 43,  1, 33,  9, 41,
-        51, 19, 59, 27, 49, 17, 57, 25,
-        15, 47,  7, 39, 13, 45,  5, 37,
-        63, 31, 55, 23, 61, 29, 53, 21
-      );
-      return float(bayer[index]) / 64.0;
-    }
-
-    // CRT barrel distortion
-    vec2 barrelDistort(vec2 uv, float strength) {
-      vec2 centered = uv * 2.0 - 1.0;
-      float r2 = dot(centered, centered);
-      float distort = 1.0 + r2 * strength * 0.4;
-      centered *= distort;
-      return centered * 0.5 + 0.5;
+    // 4x4 Bayer threshold, 0..1.
+    float bayer4(vec2 pos) {
+      ivec2 p = ivec2(mod(pos, 4.0));
+      int index = p.x + p.y * 4;
+      int bayer[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+      return float(bayer[index]) / 16.0;
     }
 
     void main() {
       vec2 uv = v_textureCoordinates;
       vec2 dims = colorTextureDimensions;
       vec2 texel = 1.0 / dims;
+      vec3 original = texture(colorTexture, uv).rgb;
+      // The clock's step, wrapped so the hash seeds stay precise for hours.
+      float frame = mod(floor(time * 15.0), 251.0);
 
-      // ── Barrel distortion (CRT monitor bulge) ───────────
-      float dist = distortion * intensity;
-      vec2 distUV = barrelDistort(uv, dist);
+      // ── Tube curvature (sensorWarp.js CRT lens) ──
+      float curve = distortion * intensity;
+      vec2 distUV = sensorBarrel(uv, SENSOR_CRT_K1 * curve, SENSOR_CRT_K2 * curve);
 
-      // Black outside the distorted area
-      if (distUV.x < 0.0 || distUV.x > 1.0 || distUV.y < 0.0 || distUV.y > 1.0) {
-        out_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      // Rounded screen corners: a soft bezel edge instead of a hard cut.
+      vec2 edgeDist = min(distUV, 1.0 - distUV) * dims / min(dims.x, dims.y);
+      float bezel = smoothstep(0.0, 0.004 + 0.01 * curve, min(edgeDist.x, edgeDist.y));
+      if (bezel <= 0.0) {
+        out_FragColor = vec4(original * (1.0 - intensity), 1.0);
         return;
       }
 
-      // ── Horizontal jitter (random scanline displacement) ──
+      // ── Signal instability: a few lines slip sideways now and then ──
       float lineY = floor(distUV.y * dims.y);
-      float jitterSeed = hash(vec2(lineY, floor(time * 8.0)));
-      // Only jitter a few lines at a time (sparse)
-      float jitterActive = step(0.97 - instability * 0.04, jitterSeed);
-      float jitterAmount = (hash(vec2(lineY * 7.0, floor(time * 12.0))) - 0.5) *
-                           0.008 * instability * jitterActive * intensity;
-      vec2 jitteredUV = distUV + vec2(jitterAmount, 0.0);
+      float slip = step(0.985 - instability * 0.02, hash(vec2(lineY, floor(frame / 2.0))));
+      float jitter = (hash(vec2(lineY * 7.0, frame)) - 0.5) * 0.006 * instability * slip * intensity;
+      vec2 jUV = distUV + vec2(jitter, 0.0);
 
-      // ── Chromatic aberration — slight RGB channel offset ──
-      vec2 centered = jitteredUV - 0.5;
-      float caStrength = length(centered) * 0.008 * intensity;
-      float r = texture(colorTexture, jitteredUV + centered * caStrength).r;
-      float g = texture(colorTexture, jitteredUV).g;
-      float b = texture(colorTexture, jitteredUV - centered * caStrength).b;
-      vec4 color = vec4(r, g, b, 1.0);
-
-      // ── Pixelation: snap UV to grid ─────────────────────
+      // ── Pixel grid ──
       float pixSize = mix(1.0, pixelation, intensity);
-      vec2 pixelUV = floor(jitteredUV * dims / pixSize) * pixSize / dims;
-      vec4 pixelColor = texture(colorTexture, mix(jitteredUV, pixelUV, intensity));
+      vec2 snappedUV = floor(jUV * dims / pixSize) * pixSize / dims;
+      vec2 pixUV = mix(jUV, snappedUV, intensity);
 
-      // Blend chromatic aberration with pixelated sample
-      color = mix(color, pixelColor, 0.7 * intensity);
-
-      // ── Bayer dithering before posterization ────────────
-      vec2 ditherCoord = jitteredUV * dims / pixSize;
-      float dither = bayer8(ditherCoord) - 0.5;
-      float ditherAmount = 0.12 * intensity;
-      vec3 dithered = color.rgb + dither * ditherAmount;
-
-      // ── Posterize: reduce color levels ──────────────────
-      float levels = mix(256.0, 10.0, intensity);
-      vec3 posterized = floor(dithered * levels + 0.5) / levels;
-
-      // ── Slight saturation boost ─────────────────────────
-      float gray = dot(posterized, vec3(0.299, 0.587, 0.114));
-      vec3 saturated = mix(vec3(gray), posterized, 1.0 + 0.3 * intensity);
-
-      // ── RGB shadow mask subpixel pattern ────────────────
-      // Each pixel shows faint R/G/B vertical stripes
-      float subpixelX = mod(distUV.x * dims.x, 3.0);
-      vec3 subpixelMask = vec3(
-        smoothstep(0.0, 0.8, 1.0 - abs(subpixelX - 0.5)),   // R stripe
-        smoothstep(0.0, 0.8, 1.0 - abs(subpixelX - 1.5)),   // G stripe
-        smoothstep(0.0, 0.8, 1.0 - abs(subpixelX - 2.5))    // B stripe
+      // ── Convergence fringe: red and blue land a hair off at the edges ──
+      vec2 fromCentre = pixUV - 0.5;
+      vec2 fringe = fromCentre * length(fromCentre) * 0.006 * intensity;
+      vec3 color = vec3(
+        texture(colorTexture, pixUV + fringe).r,
+        texture(colorTexture, pixUV).g,
+        texture(colorTexture, pixUV - fringe).b
       );
-      // Only apply at higher pixelation (visible "pixels")
-      float subpixelStrength = smoothstep(2.0, 6.0, pixSize) * 0.3 * intensity;
-      vec3 withSubpixels = mix(saturated, saturated * (subpixelMask * 0.7 + 0.3), subpixelStrength);
 
-      // ── Block edge darkening ────────────────────────────
-      vec2 pixelCenter = fract(distUV * dims / pixSize);
-      float blockEdge = smoothstep(0.0, 0.08, min(min(pixelCenter.x, 1.0 - pixelCenter.x),
-                                                    min(pixelCenter.y, 1.0 - pixelCenter.y)));
-      float edgeFactor = mix(1.0, blockEdge * 0.15 + 0.85, intensity);
+      // ── Phosphor glow: highlights bleed a little along the scan ──
+      vec3 glow = texture(colorTexture, pixUV - vec2(texel.x * pixSize, 0.0)).rgb +
+                  texture(colorTexture, pixUV + vec2(texel.x * pixSize, 0.0)).rgb;
+      float glowLuma = dot(glow * 0.5, vec3(0.299, 0.587, 0.114));
+      color += glow * 0.5 * smoothstep(0.55, 1.0, glowLuma) * 0.18 * intensity;
 
-      vec3 result = withSubpixels * edgeFactor;
+      // ── A video signal's limited levels, dithered so gradients stay smooth ──
+      float levels = mix(256.0, 48.0, intensity);
+      color += (bayer4(gl_FragCoord.xy) - 0.5) / levels;
+      color = floor(color * levels + 0.5) / levels;
 
-      // ── Horizontal scanlines — rolling CRT refresh ──────
-      float scanY = distUV.y * dims.y;
-      float scanline = sin(scanY * 1.0 + time * 2.5) * 0.5 + 0.5;
-      scanline = pow(scanline, 1.5);
-      float scanFade = 0.35 * intensity;
-      result *= mix(1.0, scanline * scanFade + (1.0 - scanFade), intensity);
+      // A slightly richer picture, as a tube's phosphors give.
+      float gray = dot(color, vec3(0.299, 0.587, 0.114));
+      color = mix(vec3(gray), color, 1.0 + 0.18 * intensity);
 
-      // ── Phosphor persistence / ghosting ─────────────────
-      // Approximate by blurring in a direction (simulates previous frame lingering)
-      vec3 ghost = texture(colorTexture, jitteredUV - vec2(texel.x * 2.0, 0.0)).rgb;
-      float ghostGray = dot(ghost, vec3(0.299, 0.587, 0.114));
-      // Blend a dim ghost of the offset sample
-      result = mix(result, result + vec3(ghostGray) * 0.08, instability * intensity);
+      // ── Aperture grille: fine vertical RGB stripes, one triad per three
+      //    device pixels, brightness kept ──
+      float stripe = mod(floor(gl_FragCoord.x), 3.0);
+      vec3 grille = vec3(stripe == 0.0 ? 1.0 : 0.62, stripe == 1.0 ? 1.0 : 0.62, stripe == 2.0 ? 1.0 : 0.62);
+      color *= mix(vec3(1.0), grille * 1.28, 0.32 * intensity);
 
-      // ── Flicker (overall brightness fluctuation ~50-60Hz) ──
-      float flicker = sin(time * 188.5) * 0.5 + 0.5; // ~60Hz equivalent
-      flicker = 1.0 - flicker * 0.03 * instability * intensity; // very subtle
-      result *= flicker;
+      // ── Scanlines: one thin dark device row between rows of the grid ──
+      float scanPeriod = max(3.0, floor(pixSize * 1.5 + 0.5));
+      float gap = step(scanPeriod - 1.0, mod(floor(gl_FragCoord.y), scanPeriod));
+      color *= 1.0 - gap * 0.2 * intensity;
 
-      // ── Glitch lines (rare horizontal bright bars) ──────
-      float glitchSeed = hash(vec2(floor(time * 2.0), 0.0));
-      float glitchLine = step(0.92 - instability * 0.08, glitchSeed);
-      if (glitchLine > 0.0) {
-        float glitchY = hash(vec2(floor(time * 2.0), 1.0));
-        float glitchHit = smoothstep(0.0, 0.003, abs(distUV.y - glitchY));
-        glitchHit = 1.0 - glitchHit;
-        result += glitchHit * 0.3 * instability * intensity;
+      // ── Refresh: a faint band rolls down the glass ──
+      float bandPhase = fract(distUV.y + time * 0.12);
+      float band = smoothstep(0.0, 0.08, bandPhase) * (1.0 - smoothstep(0.08, 0.16, bandPhase));
+      color *= 1.0 + band * 0.025 * intensity;
+
+      // ── Flicker and rare glitch lines, stepped with the clock ──
+      color *= 1.0 - hash(vec2(frame, 3.0)) * 0.025 * instability * intensity;
+      if (hash(vec2(frame, 0.0)) > 0.96 - instability * 0.04) {
+        float glitchY = hash(vec2(frame, 1.0));
+        float glitch = 1.0 - smoothstep(0.0, 0.0025, abs(distUV.y - glitchY));
+        color += glitch * 0.22 * instability * intensity;
       }
 
-      // ── Warm phosphor tint (P1 green-amber) ─────────────
-      vec3 warmTint = result * vec3(1.02, 1.0, 0.94);
-      result = mix(result, warmTint, 0.4 * intensity);
-
-      // ── Edge vignette (darker corners — CRT curvature) ──
+      // ── Warm phosphor white, curved-glass vignette and the bezel edge ──
+      color *= mix(vec3(1.0), vec3(1.02, 1.0, 0.95), 0.5 * intensity);
       vec2 vigUV = distUV * (1.0 - distUV);
-      float vig = vigUV.x * vigUV.y * 20.0;
-      vig = clamp(pow(vig, 0.25 + 0.15 * intensity), 0.0, 1.0);
-      result *= mix(1.0, vig, 0.6 * intensity);
+      float vig = clamp(pow(vigUV.x * vigUV.y * 18.0, 0.22), 0.0, 1.0);
+      color *= mix(1.0, vig, 0.45 * intensity);
+      color *= mix(1.0, bezel, intensity);
 
-      out_FragColor = vec4(mix(texture(colorTexture, uv).rgb, result, intensity), 1.0);
+      out_FragColor = vec4(mix(original, clamp(color, 0.0, 1.0), intensity), 1.0);
     }
   `,
 };

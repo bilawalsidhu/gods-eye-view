@@ -923,12 +923,46 @@ included. In Cockpit,
 the groups that Cockpit's Display popover takes leave the panel and
 keep their own styling there.
 
-Visual presets are ordered Normal, CRT, NVG, FLIR, Anime, Noir. Configurable
+Visual presets are ordered Normal, FLIR, NVG, CRT, Noir, Anime: one order
+(`STYLE_ORDER` in `src/ui/visualPresets.js`) that the preset buttons, the 1–6
+keys and Cockpit's vision cycle all read. The ids stay `normal`, `thermal`,
+`surveillance`, `retro`, `noir` and `anime`, as share links, voice and
+telemetry carry them. Every way into a style (a preset, a key, Cockpit's
+vision cycle, a share link's style) puts its canonical parameters on it, the
+shader's own defaults (`canonicalStyleParams`), keeping any value the user set
+by hand this session; Reset to default drops those. Configurable
 preset selection—including same-style reselection—opens the shared Parameters
 surface directly below Detection and scrolls it into view; share-link
 restoration does not force that disclosure. Presets stay in the map Display
 (Cockpit does not portal the preset grid). Unavailable map sources remain
 tabbable with their reason exposed.
+
+### Sensor optics
+
+The sensor styles' lens and aperture live in one module,
+`src/styles/sensorWarp.js`: each style's barrel coefficients (NVG fixed, CRT
+scaled by its Distortion, FLIR straight) and the tube aperture,
+`KEYHOLE_OUTER_RADIUS` (1.05 half-heights, the celestial keyhole's circle).
+The NVG, CRT and FLIR shaders draw through its GLSL; the click pick
+(`src/input/sensorPick.js`, CRT included) maps a click back through it; and
+the overlay host (`src/overlays/worldOverlay.js`) and detection
+(`src/data/detection.js`) move every projected anchor to where the lens draws
+it (Newton-Raphson on the radius), so brackets, callouts, leaders and fire
+labels sit on their targets as crisp canvas text. While an NVG or FLIR tube
+draws, nothing is placed, painted or hit outside the aperture: both overlay
+canvases are clipped to the circle, entries and contacts past it are culled,
+callout plates centred past it lose their paint and hit area, and the
+outside-keyhole floors (`apertureFloorsSuspended`, `outsideKeyholeBoxCap` in
+`src/data/detectionPolicy.js`) are off.
+
+NVG is a Gen-3 P43 intensifier tube (GaAs-weighted luminance, an exponential
+shoulder, two-pass halation, per-pixel scintillation and micro-channel plate);
+CRT a crisp tactical monitor (fine pixels, aperture grille, gentle curvature,
+rounded bezel); Noir panchromatic film (a filmic S-curve, cool silver tone,
+animated midtone grain, round vignette). NVG and FLIR bloom in two passes (a
+rows pass, then the columns in the style's own shader). NVG, FLIR, CRT and
+Noir step their clock at 15 Hz (`timeHz`): while one draws an idle scene
+redraws 15 times a second, and with Normal it does not redraw at all.
 
 `#active-style-name` has exactly one writer: the style-name mapping in
 `setStyle`. Location, search, and scene paths report where the camera is through
@@ -3698,7 +3732,7 @@ announcement waits, unread, until Cockpit closes.
 ### Vision styles
 
 The top-center Cockpit vision cycle is the fixed, duplicate-free sequence
-Normal, CRT, NVG, FLIR, Anime, and Noir. Entry selects the map preset
+Normal, FLIR, NVG, CRT, Noir, and Anime (the map presets' order). Entry selects the map preset
 already in use, so a FLIR map opens on the existing FLIR item while
 Normal remains available exactly once. NONE is not offered. Cockpit choices
 temporarily override the map preset, while Exit Cockpit and Reset both restore
@@ -8903,8 +8937,8 @@ and unreachable upstream (502/504) separately from road geometry.
   first, activates the Contacts sub-view, and returns the settled 250 km window.
   Its `aircraft` count is the exact civilian-plus-military total when both feeds
   can answer, or `unknown` when either component is unavailable.
-- Cockpit's top vision switch cycles all six map looks: Normal, CRT, NVG,
-  FLIR, Anime, and Noir. Entry selects the matching map style without adding
+- Cockpit's top vision switch cycles all six map looks: Normal, FLIR, NVG,
+  CRT, Noir, and Anime. Entry selects the matching map style without adding
   a duplicate carousel item. There is no empty `NONE` entry.
 
 ### Live AIS Vessels

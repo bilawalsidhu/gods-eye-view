@@ -318,6 +318,12 @@ view's style that differ from its defaults, using the long form's `sp` tokens
 of the style: the stored ones over the style's defaults. A long link without
 `sp` converts to the style's defaults.
 
+The style defaults here are format v1's, frozen (`FORMAT_V1_STYLE_PARAMS` in
+`src/share/viewCodec.js`): the values the styles applied when the format
+shipped. The app's canonical style parameters have moved since, so a view at
+today's canonical values carries its difference from v1's, and a link that
+omits a parameter keeps the meaning it was written with.
+
 ## View kinds
 
 A **place** view (field 13 absent) opens at its camera, fields 2–7.

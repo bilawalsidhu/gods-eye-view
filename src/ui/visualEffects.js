@@ -11,11 +11,13 @@ const OFF = 0.001;
 
 /**
  * A style as the renderer contract defines it
- * (`src/render/contract/effects.d.ts`).
+ * (`src/render/contract/effects.d.ts`): its parameters, whether it animates
+ * and at what clock rate (`timeHz`), and the passes it runs before its own
+ * shader.
  * @param {string} name
- * @param {{fragmentShader: string, uniforms?: Record<string, {default: number, min: number, max: number}>}} shader
+ * @param {{fragmentShader: string, uniforms?: Record<string, {default: number, min: number, max: number}>, timeHz?: number, passes?: Array<{name: string, texture: string, uniforms: string[], fragmentShader: string}>}} shader
  */
-function styleDefinition(name, shader) {
+export function styleDefinition(name, shader) {
   return {
     id: name,
     params: Object.entries(shader.uniforms || {}).map(([key, meta]) => ({
@@ -25,6 +27,17 @@ function styleDefinition(name, shader) {
       default: meta.default,
     })),
     animated: shader.fragmentShader.includes('uniform float time'),
+    ...(shader.timeHz > 0 ? { timeHz: shader.timeHz } : {}),
+    ...(shader.passes?.length
+      ? {
+          passes: shader.passes.map((pass) => ({
+            name: pass.name,
+            texture: pass.texture,
+            uniforms: [...(pass.uniforms ?? [])],
+            glsl: pass.fragmentShader,
+          })),
+        }
+      : {}),
     shader: { glsl: shader.fragmentShader },
   };
 }

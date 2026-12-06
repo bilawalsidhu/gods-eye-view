@@ -75,6 +75,7 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/sources/infrastructureData.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium", "kdbush"]
@@ -85,6 +86,7 @@
       "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",
       "src/app/application.js",
+      "src/bloom.js",
       "src/cityPois.js",
       "src/cockpitMath.js",
       "src/cockpitProgress.js",
@@ -214,6 +216,12 @@
       "src/stories/keyboard.js",
       "src/stories/storyMeta.js",
       "src/stories/thumbs.js",
+      "src/styles/anime.js",
+      "src/styles/noir.js",
+      "src/styles/retro.js",
+      "src/styles/sensorWarp.js",
+      "src/styles/surveillance.js",
+      "src/styles/thermal.js",
       "src/time/worldClock.js",
       "src/ui/cameraCredit.js",
       "src/ui/cardFocus.js",
@@ -314,6 +322,7 @@
       "src/ui/scenePresentation.js",
       "src/ui/spotConditions.js",
       "src/ui/nearbyGroups.js",
+      "src/ui/styleOrder.js",
       "src/ui/viewGroups.js",
       "src/ui/statusText.js",
       "src/ui/stores/awarenessDirection.js",
@@ -500,6 +509,7 @@
       "src/ui/views/stories/StoryRail.vue",
       "src/ui/views/stories/StoryScreen.vue",
       "src/ui/views/stories/StoryTimeline.vue",
+      "src/ui/visualPresets.js",
       "src/ui/vueRuntime.js",
       "src/voice/control.js"
     ],
@@ -1114,6 +1124,7 @@
       "src/ui/kit/UiSlider.js",
       "src/ui/rail/fieldValue.js",
       "src/ui/rail/rangeValue.js",
+      "src/ui/styleOrder.js",
       "src/ui/styleParameters.js",
       "src/ui/visualInput.js"
     ],
@@ -1166,10 +1177,12 @@
       "src/styles/anime.js",
       "src/styles/noir.js",
       "src/styles/retro.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/styles/surveillance.js",
       "src/styles/thermal.js",
       "src/ui/effects.js",
+      "src/ui/styleOrder.js",
       "src/ui/visualEffects.js",
       "src/ui/visualPresets.js"
     ],
@@ -1436,6 +1449,8 @@
       "src/cockpitOrbitalSatellites.js",
       "src/cockpitProgress.js",
       "src/cockpitRadar.js",
+      "src/overlays/canvasPixelRatio.js",
+      "src/styles/sensorWarp.js",
       "src/ui/cockpitRadarChart.js",
       "src/ui/cockpitChartTiles.js",
       "src/cockpitChart.js",
@@ -1565,6 +1580,7 @@
       "src/ui/layerNames.js",
       "src/ui/panelRailGeometry.js",
       "src/ui/rail/panelContent.js",
+      "src/ui/styleOrder.js",
       "src/ui/unitLabels.js"
     ],
     "external": ["cesium", "kdbush"]
@@ -1616,6 +1632,8 @@
       "src/cockpitOrbitalSatellites.js",
       "src/cockpitProgress.js",
       "src/cockpitRadar.js",
+      "src/overlays/canvasPixelRatio.js",
+      "src/styles/sensorWarp.js",
       "src/ui/cockpitRadarChart.js",
       "src/cockpitChart.js",
       "src/ui/cockpitChartTiles.js",
@@ -2043,6 +2061,7 @@
       "src/ui/streetLevelRowControls.js",
       "src/ui/streetLevelViewerPlacement.js",
       "src/ui/streetPhotoCredit.js",
+      "src/ui/styleOrder.js",
       "src/ui/styleParameters.js",
       "src/ui/surfaceKeyboard.js",
       "src/ui/toast.js",
@@ -2260,6 +2279,7 @@
       "src/scenes/shotPresentation.js",
       "src/scenes/storyTags.js",
       "src/scenes/storyThumb.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/ui/i18n.js",
       "src/ui/rail/panelContent.js",
@@ -2476,6 +2496,7 @@
       "src/sources/adsbFields.js",
       "src/sources/live/contract.js",
       "src/sources/httpBody.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/snapshotTimeline.js",
       "src/time/timelineFixes.js",
@@ -2649,6 +2670,7 @@
       "src/sources/adsbFields.js",
       "src/sources/live/contract.js",
       "src/sources/httpBody.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/snapshotTimeline.js",
       "src/time/timelineFixes.js",
@@ -2848,6 +2870,7 @@
       "src/sources/adsbFields.js",
       "src/sources/live/contract.js",
       "src/sources/httpBody.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/snapshotTimeline.js",
       "src/time/timelineFixes.js",
@@ -3186,6 +3209,7 @@
       "src/data/firmsHeatRaster.js",
       "src/data/firmsIntensity.js",
       "src/data/firmsLabels.js",
+      "src/data/focusDeemphasis.js",
       "src/data/iconAtlas.js",
       "src/data/iconOrientation.js",
       "src/data/iconSegment.js",
@@ -3200,6 +3224,7 @@
       "src/geo/celestial.js",
       "src/geo/ellipsoid.js",
       "src/geo/frames.js",
+      "src/geo/frustum.js",
       "src/geo/horizon.js",
       "src/geo/index.js",
       "src/geo/julian.js",
@@ -3279,6 +3304,7 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/data/spotlight.js",
       "src/data/aircraftClass.js",
@@ -3430,6 +3456,7 @@
       "src/renderPace.js",
       "src/sources/orbitalElements.js",
       "src/sources/tle.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js",
       "src/ui/unitLabels.js"
@@ -3542,6 +3569,7 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js"
     ],
@@ -3666,6 +3694,7 @@
       "src/sources/requestDeadline.js",
       "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
@@ -3955,6 +3984,7 @@
       "src/render/input/wheel.js",
       "src/render/rendererOf.js",
       "src/sources/gbfsStations.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium"]
@@ -4098,6 +4128,7 @@
       "src/render/occlusion/depthProbe.js",
       "src/render/recession.js",
       "src/render/rendererOf.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
@@ -4245,6 +4276,7 @@
       "src/sources/httpUrl.js",
       "src/sources/requestDeadline.js",
       "src/sources/retryAfter.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js"
     ],
@@ -4357,6 +4389,7 @@
       "src/sources/requestDeadline.js",
       "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
@@ -4477,6 +4510,7 @@
       "src/render/rendererOf.js",
       "src/sources/httpUrl.js",
       "src/sources/radioBrowser.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/ui/radioTunerModel.js"
     ],
@@ -4568,6 +4602,7 @@
       "src/render/input/wheel.js",
       "src/render/occlusion/depthProbe.js",
       "src/render/rendererOf.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js"
     ],
@@ -4925,6 +4960,7 @@
       "src/cockpitOrbitalSatellites.js",
       "src/cockpitProgress.js",
       "src/cockpitRadar.js",
+      "src/styles/sensorWarp.js",
       "src/ui/cockpitRadarChart.js",
       "src/cockpitChart.js",
       "src/ui/cockpitChartTiles.js",
@@ -5183,6 +5219,7 @@
       "src/ui/panelContext.js",
       "src/ui/cardsShown.js",
       "src/ui/nearbyGroups.js",
+      "src/ui/styleOrder.js",
       "src/ui/viewGroups.js",
       "src/ui/hazardSummary.js",
       "src/data/viewBands.js",
@@ -7341,6 +7378,7 @@
       "src/sources/tle.js",
       "src/sources/transitHistory.js",
       "src/sources/vectorTiles.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/frameWait.js",
       "src/time/snapshotTimeline.js",
@@ -7597,6 +7635,7 @@
       "src/render/input/router.js",
       "src/render/input/wheel.js",
       "src/render/rendererOf.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium"]
@@ -7768,6 +7807,7 @@
       "src/styles/anime.js",
       "src/styles/noir.js",
       "src/styles/retro.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/styles/surveillance.js",
       "src/styles/thermal.js",
@@ -7781,6 +7821,7 @@
       "src/ui/stores/display.js",
       "src/ui/stores/owners.js",
       "src/ui/stores/presented.js",
+      "src/ui/styleOrder.js",
       "src/ui/styleParameters.js",
       "src/ui/uiLifetime.js",
       "src/ui/visualEffects.js",
@@ -7985,6 +8026,7 @@
       "src/render/input/router.js",
       "src/render/input/wheel.js",
       "src/render/rendererOf.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/ui/unitLabels.js"
     ],
@@ -8620,6 +8662,7 @@
       "src/sources/requestDeadline.js",
       "src/sources/sourceSlot.js",
       "src/sources/transitHistory.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js"
     ],
@@ -8770,6 +8813,7 @@
       "src/render/rendererOf.js",
       "src/sources/adsbFields.js",
       "src/sources/transitHistory.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/time/worldClock.js"
     ],
@@ -8930,6 +8974,7 @@
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
       "src/sources/proxyRows.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium"]
@@ -9004,9 +9049,11 @@
       "src/styles/anime.js",
       "src/styles/noir.js",
       "src/styles/retro.js",
+      "src/styles/sensorWarp.js",
       "src/styles/surveillance.js",
       "src/styles/thermal.js",
       "src/time/worldClock.js",
+      "src/ui/styleOrder.js",
       "src/ui/visualPresets.js",
       "src/view/index.js"
     ],
@@ -9116,6 +9163,7 @@
       "src/render/recession.js",
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium", "kdbush"]
@@ -9200,6 +9248,7 @@
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
       "src/sources/proxyRows.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
     "external": ["cesium"]
@@ -9729,6 +9778,7 @@
       "src/render/rendererOf.js",
       "src/sources/httpBody.js",
       "src/sources/retryAfter.js",
+      "src/styles/sensorWarp.js",
       "src/styles/styleStages.js",
       "src/ui/layerNames.js",
       "src/ui/statusText.js"

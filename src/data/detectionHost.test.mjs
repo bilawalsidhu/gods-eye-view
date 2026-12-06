@@ -37,6 +37,7 @@ import {
   setAwarenessEchoField,
 } from '../awarenessEcho.js';
 import { resolveTier } from './detectionDraw.js';
+import { registerStyleStages } from '../styles/styleStages.js';
 import {
   createFakeDepthScene,
   createFakeGl,
@@ -3505,5 +3506,104 @@ test('a held plate slides to a clear side at the panel and viewport edges', () =
     } finally {
       env.cleanup();
     }
+  }
+});
+
+test('under an NVG or FLIR tube only contacts inside the aperture are drawn or labelled', () => {
+  for (const style of ['surveillance', 'thermal', null]) {
+    const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
+    try {
+      // Left and right sit past the tube's rim (radius 315 px about 450, 300).
+      const objects = [-0.82, 0, 0.82].map((x, index) => ({
+        position: new Cesium.Cartesian3(x, 0, 6_356_752),
+        sourceId: `flight-${index}`,
+        id: `TUBE-${index}`,
+        metric: 'FL120',
+        type: 'AIR',
+      }));
+      initWorldOverlay(env.viewer);
+      const forget = style
+        ? registerStyleStages(env.viewer, {
+            [style]: { enabled: true, uniforms: { intensity: 1 } },
+          })
+        : () => {};
+      initDetection(
+        env.viewer,
+        [{ id: 'flights', getDetectableObjects: () => objects }],
+        () => {},
+      );
+      setDetectionTuning({ densityPct: 25 });
+      setMode('SPARSE');
+      settleFrame(env);
+      settleFrame(env);
+      const diagnostics = getDetectionDiagnostics();
+      if (!style) {
+        // Outside a tube the floors keep the side aircraft on the map.
+        assert.deepEqual(diagnostics.aircraftBracketSectors, {
+          left: 1,
+          front: 1,
+          right: 1,
+        });
+      } else {
+        assert.deepEqual(
+          diagnostics.aircraftBracketSectors,
+          { left: 0, front: 1, right: 0 },
+          `${style}: nothing past the rim, whatever the outside floors say`,
+        );
+        assert.equal(diagnostics.visibleCount, 1);
+        for (const rect of diagnostics.calloutRects ?? []) {
+          const cx = rect.x + rect.w / 2 - 450;
+          const cy = rect.y + rect.h / 2 - 300;
+          assert.ok(Math.hypot(cx, cy) / 300 < 1.05, `${style} callout inside`);
+        }
+        assert.ok(
+          env.detectionCtx.calls.some(([name]) => name === 'clip'),
+          'the detection surface is clipped to the aperture',
+        );
+      }
+      forget();
+    } finally {
+      destroyDetection();
+      destroyWorldOverlay();
+      env.cleanup();
+    }
+  }
+});
+
+test('under the NVG lens a contact is bracketed where the tube draws it', () => {
+  const env = installEnvironment({ width: 900, height: 600, dpr: 1 });
+  try {
+    const objects = [
+      {
+        position: new Cesium.Cartesian3(0.5, 0.4, 6_356_752),
+        sourceId: 'flight-lens',
+        id: 'LENS',
+        metric: 'FL120',
+        type: 'AIR',
+      },
+    ];
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectableObjects: () => objects }],
+      () => {},
+    );
+    setDetectionTuning({ densityPct: 25 });
+    setMode('SPARSE');
+    for (let i = 0; i < 4; i++) settleFrame(env);
+    const straight = getDetectionDiagnostics().calloutRects?.[0];
+    const forget = registerStyleStages(env.viewer, {
+      surveillance: { enabled: true, uniforms: { intensity: 1 } },
+    });
+    for (let i = 0; i < 4; i++) settleFrame(env);
+    const warped = getDetectionDiagnostics().calloutRects?.[0];
+    assert.ok(straight && warped, 'the contact is labelled both times');
+    // The lens pulls the scene's off-centre point toward the centre.
+    assert.ok(warped.x + warped.w / 2 < straight.x + straight.w / 2);
+    forget();
+  } finally {
+    destroyDetection();
+    destroyWorldOverlay();
+    env.cleanup();
   }
 });

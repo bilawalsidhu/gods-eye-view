@@ -12,6 +12,14 @@ import {
   CYBER_SONAR_RENDER_INTERVAL_MS,
 } from '../cyberSonar.js';
 import { getKeyholeFadeTuning, getKeyholeGeometry } from '../celestialRing.js';
+import { styleStagesOf } from '../styles/styleStages.js';
+import {
+  apertureCircle,
+  createSensorOptics,
+  insideAperture,
+  readSensorOptics,
+  warpScenePixel,
+} from '../styles/sensorWarp.js';
 import { BoundedCohort, stableIdentityHash } from '../data/detectionCohort.js';
 import {
   LabelArbiter,
@@ -376,6 +384,13 @@ let _overlayCooldownAt = Number.POSITIVE_INFINITY;
 let _nextDomainCooldownAt = Number.POSITIVE_INFINITY;
 let _nextRecordUid = 1;
 
+/**
+ * The optics the picture is drawn through this frame (`styles/sensorWarp.js`):
+ * a sensor style's barrel lens, which every projected anchor follows, and the
+ * NVG / FLIR tube, outside which nothing is placed, painted or hit.
+ */
+const _sensor = createSensorOptics();
+
 /** Shared, allocation-free frame contract passed to custom paint lanes. */
 const _customPaintFrame = {
   canvas: null,
@@ -396,6 +411,9 @@ const _customPaintFrame = {
   cameraTeleported: false,
   occluder: null,
   keyhole: null,
+  // The sensor optics: lanes that project their own anchors warp them with
+  // its lens and keep them inside its tube.
+  sensor: _sensor,
   // Anchored custom glyphs yield to the same below-host chrome as entries.
   overlapsHardUi: (rect) =>
     overlayRectIntersectsAnyHard(rect, _uiOcclusionRects),
@@ -1324,6 +1342,9 @@ export function getQueuedOverlayEntryAlpha(sourceId, entryId) {
  */
 export function hitTestWorldOverlay(x, y, options = {}) {
   if (_destroyed || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  // The part of a card clipped by an NVG / FLIR tube's rim is not there.
+  if (_sensor.tube && !insideAperture(x, y, _canvasWidth, _canvasHeight))
+    return null;
   for (let i = _hitRectCount - 1; i >= 0; i--) {
     const hit = _hitRects[i];
     if (options.sourceId && hit.sourceId !== options.sourceId) continue;
@@ -2358,6 +2379,26 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
         invW *
         0.5) *
     _canvasHeight;
+  // Under a sensor lens the scene point shows where the lens draws it; under
+  // a tube nothing outside the aperture is drawn at all.
+  if (_sensor.warp)
+    warpScenePixel(
+      record.screen,
+      _canvasWidth,
+      _canvasHeight,
+      _sensor.k1,
+      _sensor.k2,
+    );
+  if (
+    _sensor.tube &&
+    !insideAperture(
+      record.screen.x,
+      record.screen.y,
+      _canvasWidth,
+      _canvasHeight,
+    )
+  )
+    return null;
   const nativeCard = isProtected(entry) && isNativeCardEntry(entry);
   if (nativeCard)
     alignOverlayAnchor(
@@ -2620,7 +2661,10 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
   // placement is exactly the maximum-alpha placement. Evaluate inline without
   // `Math.hypot` or cross-module double boxing, then re-evaluate at paint.
   let keyholeAlpha = 1;
-  if (entry.edgeFade === 'keyhole') {
+  if (_sensor.tube) {
+    // The tube is black past its rim: no outside floor, no feather band.
+    keyholeAlpha = centerDistance < keyhole.radius ? 1 : 0;
+  } else if (entry.edgeFade === 'keyhole') {
     const radius = keyhole.radius;
     if (!(radius > 0) || !Number.isFinite(centerDistance)) {
       keyholeAlpha = 0;
@@ -3168,7 +3212,17 @@ function publishPaintRect(item) {
   rect.key = record.key;
   rect.stamp = _frameStamp;
   _paintRectByKey.set(record.key, rect);
-  if (record.entry.interactive) _hitRects[_hitRectCount++] = rect;
+  if (
+    record.entry.interactive &&
+    (!_sensor.tube ||
+      insideAperture(
+        placement.centerX,
+        placement.centerY,
+        _canvasWidth,
+        _canvasHeight,
+      ))
+  )
+    _hitRects[_hitRectCount++] = rect;
 }
 
 /** Publish the action list to every subscriber. */
@@ -3255,6 +3309,15 @@ function syncAccessibleActions() {
 
 let _detectionSurfacePrepared = false;
 
+/** Clip a context to the tube's aperture while an NVG / FLIR tube draws. */
+function clipToSensorAperture(ctx) {
+  if (!_sensor.tube || typeof ctx?.arc !== 'function') return;
+  const circle = apertureCircle(_canvasWidth, _canvasHeight);
+  ctx.beginPath();
+  ctx.arc(circle.x, circle.y, circle.r, 0, Math.PI * 2);
+  ctx.clip();
+}
+
 function paintCustomLane(lane) {
   for (let i = 0; i < _customPaintLaneList.length; i++) {
     const record = _customPaintLaneList[i];
@@ -3272,6 +3335,7 @@ function paintCustomLane(lane) {
       _detectionSurfacePrepared = true;
     }
     ctx.save();
+    clipToSensorAperture(ctx);
     try {
       // Each custom lane applies the exclusions appropriate to its content.
       // Detection clips bracket strokes against HUD text on the shared lane.
@@ -3285,6 +3349,17 @@ function paintCustomLane(lane) {
 
 /** Keyhole edge fade of one placed entry (1 for entries that do not fade). */
 function entryKeyholeAlpha(entry, placement, keyhole) {
+  // Under an NVG / FLIR tube every entry, faded or not, shows only inside
+  // the aperture: outside it the picture is black.
+  if (_sensor.tube)
+    return insideAperture(
+      placement.centerX,
+      placement.centerY,
+      _canvasWidth,
+      _canvasHeight,
+    )
+      ? 1
+      : 0;
   if (entry.edgeFade !== 'keyhole') return 1;
   const cx = placement.centerX;
   const cy = placement.centerY;
@@ -3722,6 +3797,8 @@ function paintFrame(keyhole, timestamp) {
   // by placement, and every occluder composites above this host in the DOM, so
   // the clip could only ever carve voids out of legitimate world content.
   _ctx.save();
+  // Nothing paints past an NVG / FLIR tube's rim.
+  clipToSensorAperture(_ctx);
   let itemIndex = 0;
   for (let lane = 0; lane < WORLD_OVERLAY_PAINT_LANES.length; lane++) {
     // Source-owned painters run first inside their lane. Detection therefore
@@ -3827,6 +3904,13 @@ function drawWorldOverlay() {
     _keyholeOutsideOpacity = fadeTuning.outsideOpacity;
   }
   const keyhole = _keyhole;
+  const lensK1 = _sensor.k1;
+  const lensK2 = _sensor.k2;
+  const tube = _sensor.tube;
+  readSensorOptics(_viewer ? styleStagesOf(_viewer) : null, _sensor);
+  // A lens or tube that changed moved every anchor: place the cards again.
+  if (_sensor.k1 !== lensK1 || _sensor.k2 !== lensK2 || _sensor.tube !== tube)
+    _solveDirty = true;
   const viewProjection = prepareCustomPaintFrame(timestamp, keyhole);
   collectFrameCandidates(keyhole, viewProjection);
   _diagnostics.projectionMs = nowMs() - projectionStarted;

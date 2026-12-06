@@ -88,7 +88,7 @@ test('Cockpit heading tape leaves the bottom exit row unobstructed', () => {
 test('Cockpit vision cycle exposes every map preset exactly once', () => {
   assert.deepEqual(
     COCKPIT_VISION_MODES.map((mode) => createVisionState(mode).label),
-    ['NORMAL', 'CRT', 'NVG', 'FLIR', 'ANIME', 'NOIR'],
+    ['NORMAL', 'FLIR', 'NVG', 'CRT', 'NOIR', 'ANIME'],
   );
   assert.match(html, /id="cockpit-vision-current-label"[^>]*>NORMAL<\/strong>/);
 });

@@ -66,6 +66,7 @@ import {
   ALLOCATION_WEIGHTED,
   BRACKET_ALPHA_STEPS,
   aircraftBracketAlphaFloor,
+  apertureFloorsSuspended,
   boxBudgetFor,
   bracketAlphaBand,
   canonicalizeDensity,
@@ -76,6 +77,7 @@ import {
   labelBudgetFor,
   layerWeightFor,
   normalizeAllocationStrategy,
+  outsideKeyholeBoxCap,
   profileForDensity,
   unbudgetedGlyphAlphaFor,
   viewRegimeFor,
@@ -86,6 +88,11 @@ import {
 import { detectionBracketOpacity } from './detectionPresentation.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
+import {
+  createSensorOptics,
+  insideAperture,
+  warpScenePixel,
+} from '../styles/sensorWarp.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
 import { inputFor } from '../input/dispatcher.js';
 import {
@@ -383,6 +390,16 @@ function bindGroupClicks(viewer, runNavigation) {
       return null;
     const at = event.screenPosition;
     if (!at || !_bracketGroups.badges.length) return null;
+    // Past an NVG / FLIR tube's rim nothing is drawn, so nothing is hit.
+    const surface = _hostSurface || _hostCanvas;
+    const surfaceW = surface?.clientWidth || surface?.width || 0;
+    const surfaceH = surface?.clientHeight || surface?.height || 0;
+    if (
+      _sensor.tube &&
+      surfaceW > 0 &&
+      !insideAperture(at.x, at.y, surfaceW, surfaceH)
+    )
+      return null;
     const contains = (rect) =>
       at.x >= rect.x &&
       at.x <= rect.x + rect.w &&
@@ -414,6 +431,21 @@ function bindGroupClicks(viewer, runNavigation) {
   });
 }
 let _bracketPresentationAlpha = 1;
+/**
+ * The sensor optics of the frame being painted (`styles/sensorWarp.js`, set
+ * by the overlay host): contacts are drawn where the lens draws them, and
+ * under an NVG / FLIR tube only inside its aperture.
+ */
+const NO_SENSOR = Object.freeze(createSensorOptics());
+let _sensor = NO_SENSOR;
+let _paintedSensorK1 = 0;
+let _paintedSensorK2 = 0;
+let _paintedSensorTube = false;
+
+/** Whether a screen point is drawn: anywhere, or inside a sensor tube. */
+function _insideSensorAperture(x, y, width, height) {
+  return !_sensor.tube || insideAperture(x, y, width, height);
+}
 let _currentGlassWeight = 0;
 let _brightBasemapFloor = 0;
 const _lastPaintedVP = new Float64Array(16);
@@ -2212,10 +2244,16 @@ function _shouldPaintDetectionLane(frame) {
       }
     }
   }
+  const sensor = frame.sensor || NO_SENSOR;
+  const opticsChanged =
+    sensor.k1 !== _paintedSensorK1 ||
+    sensor.k2 !== _paintedSensorK2 ||
+    sensor.tube !== _paintedSensorTube;
   const layoutChanged =
     frame.layoutRevision !== _hostLayoutRevision ||
     frame.cameraMoveEnd === true ||
-    cameraMoved;
+    cameraMoved ||
+    opticsChanged;
   const nowMs = Number.isFinite(frame.timestamp) ? frame.timestamp : _nowMs();
   _frameCount++;
   if (isCyberSonarActive()) {
@@ -2259,6 +2297,18 @@ function _paintDetectionLane(frame) {
   }
   if (frame.layoutRevision !== _hostLayoutRevision) {
     _hostLayoutRevision = frame.layoutRevision;
+    _labelSolveDirty = true;
+  }
+  _sensor = frame.sensor || NO_SENSOR;
+  if (
+    _sensor.k1 !== _paintedSensorK1 ||
+    _sensor.k2 !== _paintedSensorK2 ||
+    _sensor.tube !== _paintedSensorTube
+  ) {
+    // The lens moved every contact on screen: place the labels again.
+    _paintedSensorK1 = _sensor.k1;
+    _paintedSensorK2 = _sensor.k2;
+    _paintedSensorTube = _sensor.tube;
     _labelSolveDirty = true;
   }
   const start = performance.now();
@@ -2758,9 +2808,16 @@ function _paintBracketMap(ctx, map, coreWidth) {
   }
 }
 
-function calloutPaintAlpha(row, cardAlpha) {
-  const alpha =
-    row.alpha * Math.max(0, 1 - cardAlpha / CARD_ALPHA_HIDING_CALLOUT);
+function calloutPaintAlpha(row, cardAlpha, width = 0, height = 0) {
+  // A plate whose centre is past an NVG / FLIR tube's rim is clipped away:
+  // it paints nothing and keeps no hit area.
+  const clipped =
+    _sensor.tube &&
+    width > 0 &&
+    !insideAperture(row.x + row.w * 0.5, row.y + row.h * 0.5, width, height);
+  const alpha = clipped
+    ? 0
+    : row.alpha * Math.max(0, 1 - cardAlpha / CARD_ALPHA_HIDING_CALLOUT);
   if (row.exitAt == null) {
     if (alpha > 0.001) row.releaseRecorded = false;
     else if (row.paintAlpha > 0.001) recordRelease(row.key, 'hidden-at-paint');
@@ -2880,6 +2937,7 @@ function _paintCalloutLane(frame) {
   if (_mode === MODE_OFF || _suspended) return;
   const ctx = frame.ctx;
   if (!ctx) return;
+  _sensor = frame.sensor || NO_SENSOR;
 
   // Sort active callout rows back-to-front by altitude stratum (zero-alloc
   // insertion sort over bounded `_calloutCount <= 140`).
@@ -2926,7 +2984,12 @@ function _paintCalloutLane(frame) {
       row.cardEntryId === ''
         ? 0
         : getQueuedOverlayEntryAlpha(row.cardSourceId, row.cardEntryId);
-    const paintAlpha = calloutPaintAlpha(row, cardAlpha);
+    const paintAlpha = calloutPaintAlpha(
+      row,
+      cardAlpha,
+      frame.width,
+      frame.height,
+    );
     if (paintAlpha > 0.001) {
       paintDetectionCallout(ctx, row, paintAlpha);
       subOrbitalPainted++;
@@ -2991,7 +3054,7 @@ function _paintCalloutLane(frame) {
       row.cardEntryId === ''
         ? 0
         : getQueuedOverlayEntryAlpha(row.cardSourceId, row.cardEntryId);
-    calloutPaintAlpha(row, cardAlpha);
+    calloutPaintAlpha(row, cardAlpha, frame.width, frame.height);
     if (row.paintAlpha > 0.001) paintDetectionCallout(ctx, row, row.paintAlpha);
   }
   // This lane paints first on the shared canvas, cleared just before it, so
@@ -3445,6 +3508,10 @@ function _projectGlyph(obj, vp, width, height) {
     ((vp[0] * x + vp[4] * y + vp[8] * z + vp[12]) * invW * 0.5 + 0.5) * width;
   _glyphScreen.y =
     (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) * invW * 0.5) * height;
+  // A host-projected anchor above is already on the lens; this one moves to
+  // where the sensor's lens draws it.
+  if (_sensor.warp)
+    warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
   return _glyphScreen;
 }
 
@@ -4630,12 +4697,17 @@ function _drawOverlay(frame) {
   _occlusionProbe.beginFrame(_surfaceOcclusion.now);
   const keyhole = frame.keyhole;
   const keyholeOutsideOpacity = getKeyholeFadeTuning().outsideOpacity;
-  _currentLabelOutsideFloor = cyberMapActive
+  // The Cyber map and an NVG / FLIR tube lift nothing outside the aperture.
+  const floorsSuspended = apertureFloorsSuspended({
+    cyberMap: cyberMapActive,
+    sensorTube: _sensor.tube,
+  });
+  _currentLabelOutsideFloor = floorsSuspended
     ? 0
     : wideMapLabelOutsideFloor(altitude, keyholeOutsideOpacity);
   // An acquired box can dim at the aperture without disappearing on alternate
   // solve and paint frames. Respect a deliberately opaque mask / zero outside.
-  const heldBoxFloor = cyberMapActive
+  const heldBoxFloor = floorsSuspended
     ? 0
     : aircraftBracketAlphaFloor(keyholeOutsideOpacity);
   const keyholeRadiusSq = keyhole.radius * keyhole.radius;
@@ -4734,10 +4806,12 @@ function _drawOverlay(frame) {
       hasRenderLabel
         ? 1
         : unbudgetedGlyphAlpha;
-    const apertureDim = Math.max(
-      hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
-      keyholeAlpha,
-    );
+    const apertureDim = floorsSuspended
+      ? keyholeAlpha
+      : Math.max(
+          hasRenderLabel ? CALLOUT_BRACKET_FLOOR : AIRCRAFT_BRACKET_ALPHA_FLOOR,
+          keyholeAlpha,
+        );
     const alpha =
       sonar *
       (highlighted && !matched ? 0.35 : 1) *
@@ -4911,6 +4985,17 @@ function _drawOverlay(frame) {
       }
       const sx = screen.x;
       const sy = screen.y;
+      if (!_insideSensorAperture(sx, sy, width, height)) {
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'edge',
+            'aperture',
+            sx,
+            sy,
+          );
+        continue;
+      }
 
       const isTracked = _isTracked(obj);
       // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
@@ -5002,17 +5087,19 @@ function _drawOverlay(frame) {
         obj.type,
         keyholeAlpha,
         keyholeOutsideOpacity,
-        cyberMapActive,
+        floorsSuspended,
       );
       const holdsLabel =
         !obj.skipLabel && selectedIdentities.get(layerId)?.has(sourceId);
       const admissionAlpha = Math.max(
         apertureAlpha,
-        !obj.skipLabel && renderIdentities.get(layerId)?.has(sourceId)
-          ? CALLOUT_BRACKET_FLOOR
-          : state?.selected
-            ? heldBoxFloor
-            : 0,
+        floorsSuspended
+          ? 0
+          : !obj.skipLabel && renderIdentities.get(layerId)?.has(sourceId)
+            ? CALLOUT_BRACKET_FLOOR
+            : state?.selected
+              ? heldBoxFloor
+              : 0,
       );
       const bracketAlpha =
         (allGlyphs && isTracked ? 1 : admissionAlpha) * sonarFactor;
@@ -5423,11 +5510,12 @@ function _drawOverlay(frame) {
     // Reserve the globe and continental overviews for the aperture. At Country
     // and closer scales the regular box budget and physical spacing apply across
     // the full wide viewport.
-    const outsideBoxCap =
-      keyholeOutsideOpacity < 0.99 &&
-      (viewRegime === 'globe' || viewRegime === 'continental')
-        ? Math.ceil(0.15 * effectiveBoxBudget)
-        : Number.POSITIVE_INFINITY;
+    const outsideBoxCap = outsideKeyholeBoxCap({
+      outsideOpacity: keyholeOutsideOpacity,
+      viewRegime,
+      boxBudget: effectiveBoxBudget,
+      sensorTube: _sensor.tube,
+    });
     // Physical bracket clearance with enter/exit hysteresis (no screen-grid seams!).
     const enterPad = _clamp(boxCellSize * 0.22, 3, 18);
     const exitPad = 0;
@@ -6145,9 +6233,10 @@ function _drawOverlay(frame) {
           _sweepSpotlight[idx] === 0
             ? 0.35
             : 1;
-        const boxAlpha = isT1
-          ? Math.max(CALLOUT_BRACKET_FLOOR, _sweepAdmissionAlpha[idx])
-          : _sweepAdmissionAlpha[idx];
+        const boxAlpha =
+          isT1 && !floorsSuspended
+            ? Math.max(CALLOUT_BRACKET_FLOOR, _sweepAdmissionAlpha[idx])
+            : _sweepAdmissionAlpha[idx];
         const surfaceAtten =
           surfaceFactor < 0.999 &&
           obj.type !== 'SAT' &&
@@ -6352,6 +6441,17 @@ function _drawOverlay(frame) {
       }
       const sx = screen.x;
       const sy = screen.y;
+      if (!_insideSensorAperture(sx, sy, width, height)) {
+        if (state)
+          markRelease(
+            _detectionKeyForObj(obj, layerId, sourceId),
+            'edge',
+            'aperture',
+            sx,
+            sy,
+          );
+        continue;
+      }
       const isSurfaceInDeepSpace =
         surfaceFactor < 0.999 &&
         isAmbientSurfaceInDeepSpace(obj, layerId, sourceId, isTracked);
@@ -6438,15 +6538,17 @@ function _drawOverlay(frame) {
         obj.type,
         keyholeAlpha,
         keyholeOutsideOpacity,
-        cyberMapActive,
+        floorsSuspended,
       );
       const admissionAlpha = Math.max(
         apertureAlpha,
-        liveForRender
-          ? CALLOUT_BRACKET_FLOOR
-          : state?.selected
-            ? heldBoxFloor
-            : 0,
+        floorsSuspended
+          ? 0
+          : liveForRender
+            ? CALLOUT_BRACKET_FLOOR
+            : state?.selected
+              ? heldBoxFloor
+              : 0,
       );
       const bracketShape = _bracketShapeFor(obj);
       if (allGlyphs && !isTracked) {
@@ -7185,6 +7287,21 @@ function _drawOverlay(frame) {
       frame.uiRects,
       occupied,
     );
+    // Group badges are placed from their members' projected centroid: under
+    // a sensor lens they move where it draws them, and under a tube those
+    // past the rim are dropped (no paint, no click).
+    if (_sensor.warp || _sensor.tube) {
+      const badges = _bracketGroups.badges;
+      let kept = 0;
+      for (let i = 0; i < badges.length; i++) {
+        const badge = badges[i];
+        if (_sensor.warp)
+          warpScenePixel(badge, width, height, _sensor.k1, _sensor.k2);
+        if (!_insideSensorAperture(badge.x, badge.y, width, height)) continue;
+        badges[kept++] = badge;
+      }
+      badges.length = kept;
+    }
     boxCount += _bracketGroups.badges.length - groupedGlyphCount;
   }
   const fadingCount = countFadingRenderEntries(renderEntries);
