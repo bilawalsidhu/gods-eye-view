@@ -55,6 +55,7 @@ import {
   olderClearDays,
   olderDaysToMeasure,
   siteCloudPct,
+  siteKeyOf,
   daysBetween,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
@@ -355,9 +356,13 @@ export function createRecentImageryLayer({
     PRODUCTS[candidate?.product]?.cog
       ? siteCloud.get(candidate.key)
       : SITE_UNKNOWN;
-  /** The day with its cloud over the box, once measured. */
+  /**
+   * The day with its cloud over the box, once measured; an HLS S30 day takes
+   * its Sentinel-2 overpass's figure.
+   */
   const withSite = (candidate) => {
-    const state = siteOf(candidate);
+    const key = siteKeyOf(candidate);
+    const state = key ? siteCloud.get(key) : SITE_UNKNOWN;
     return state.status === 'measured'
       ? {
           ...candidate,

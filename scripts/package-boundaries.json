@@ -3251,7 +3251,9 @@
       "src/render/viewCentre.js",
       "src/sources/httpBody.js",
       "src/sources/requestDeadline.js",
-      "src/ui/unitLabels.js"
+      "src/ui/unitLabels.js",
+      "src/layers/recentImagery/sclCloud.js",
+      "src/layers/recentImagery/siteCloud.js"
     ],
     "external": ["cesium", "geotiff"]
   },
@@ -6562,7 +6564,9 @@
       "src/workflows/placeScope.js",
       "src/workflows/registry.js",
       "src/workflows/runs.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/layers/recentImagery/sclCloud.js",
+      "src/layers/recentImagery/siteCloud.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -7534,7 +7538,9 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/layers/recentImagery/sclCloud.js",
+      "src/layers/recentImagery/siteCloud.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8103,7 +8109,9 @@
       "src/layers/recentImagery/utm.js",
       "src/library/relief.js",
       "src/sources/httpBody.js",
-      "src/sources/requestDeadline.js"
+      "src/sources/requestDeadline.js",
+      "src/layers/recentImagery/sclCloud.js",
+      "src/layers/recentImagery/siteCloud.js"
     ],
     "external": ["geotiff"]
   },

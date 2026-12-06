@@ -150,6 +150,8 @@ export const PRODUCTS = Object.freeze({
     format: 'png',
     cmrCollection: 'C2021957295-LPCLOUD',
     overview: false,
+    // The same Sentinel-2 overpass: its 10 m day's cloud over the box holds.
+    sameOverpass: 'S2',
   }),
   L30: Object.freeze({
     label: 'HLS L30', // i18n-ignore: product code
@@ -950,14 +952,28 @@ export function maxCloudPercent(value) {
 export const SITE_SKIP_TILE_CLOUD = 99;
 
 /**
- * A 10 m day's cloud over the box, measured from its scenes' classification
- * (`siteCloud`), or null when it has none.
+ * The key of the 10 m day whose measurement stands for this day: its own,
+ * or the same overpass's for an HLS S30 day; null for other products.
+ * @param {object} candidate
+ * @returns {string | null}
+ */
+export function siteKeyOf(candidate) {
+  const product = PRODUCTS[candidate?.product];
+  if (product?.cog) return candidate.key;
+  return product?.sameOverpass
+    ? candidateKey(product.sameOverpass, candidate.day)
+    : null;
+}
+
+/**
+ * A day's cloud over the box, measured from its 10 m scenes'
+ * classification (`siteCloud`), or null when it has none.
  * @param {object} candidate
  * @returns {number | null}
  */
 export function siteCloudPct(candidate) {
   const value = candidate?.siteCloud?.cloudPct;
-  return PRODUCTS[candidate?.product]?.cog && finite(value) ? value : null;
+  return siteKeyOf(candidate) && finite(value) ? value : null;
 }
 
 /**

@@ -1275,6 +1275,25 @@ test('a cloud request is cached by scene and box', async () => {
   assert.deepEqual(posts[1].result, posts[0].result);
 });
 
+test('a cloud request stops once every point of the box is decided', async () => {
+  const first = sclScene('https://example.test/d/SCL.tif');
+  const second = sclScene('https://example.test/e/SCL.tif');
+  second.granule.id = 'second';
+  const { handler, posts, opened } = cloudHandler({
+    [first.granule.assets.scl]: first.tiff,
+    [second.granule.assets.scl]: second.tiff,
+  });
+  await handler.handle({
+    id: 1,
+    type: 'cloud',
+    box: SITE,
+    scenes: [first.granule, second.granule],
+  });
+  assert.equal(posts.at(-1).ok, true, posts.at(-1).error);
+  assert.deepEqual(opened, [first.granule.assets.scl]);
+  assert.equal(second.image.reads.length, 0);
+});
+
 test('a cloud request fails when no scene has a mask', async () => {
   const { handler, posts } = cloudHandler({});
   await handler.handle({ id: 3, type: 'cloud', box: SITE, scenes: [GRANULE] });

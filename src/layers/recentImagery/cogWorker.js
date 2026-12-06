@@ -28,6 +28,7 @@ import {
   countAt,
   projectSamples,
   samplePoints,
+  SCL_NODATA,
   sclLevel,
 } from './sclCloud.js';
 
@@ -879,6 +880,8 @@ export function createCogHandler({
     const failures = [];
     for (const granule of masked) {
       signal.throwIfAborted();
+      // Later scenes cannot change a point the earlier ones decided.
+      if (!decided.includes(SCL_NODATA)) break;
       try {
         const url = granule.assets.scl;
         const { epsg, levels } = await levelsFor(await open(url), url, {
