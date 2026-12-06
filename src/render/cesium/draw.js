@@ -2072,6 +2072,16 @@ export function createCesiumDraw({
   }
 
   /**
+   * What an icon's billboard draws: its image as `iconImage` reads it, and
+   * for a view its flat fallback. A view draws on the GPU only: a set still
+   * drawing billboards while its images warm for the GPU draws the fallback
+   * until then, and an icon with none waits, undrawn.
+   */
+  function billboardImage(record, image) {
+    return iconImage(record, isViewRef(image) ? image.fallback : image);
+  }
+
+  /**
    * What a line pattern, a shape's fill or a quad draws: `toImage` of the
    * image, an atlas slot as the slot holds it when it is drawn (one not
    * registered is refused, as an image it cannot read).
@@ -2115,7 +2125,7 @@ export function createCesiumDraw({
     // each until the collection goes.
     record.imageKeys = new Set();
     for (const item of record.items.values()) {
-      const image = iconImage(record, item.image);
+      const image = billboardImage(record, item.image);
       if (image !== undefined) addIcon(record, item, image);
     }
     replaceHost(record, host);
@@ -2521,12 +2531,8 @@ export function createCesiumDraw({
 
   /** Give a billboard its image: a generated one under its key. */
   function setIconImage(record, billboard, image) {
-    // A view draws on the GPU only. A set still drawing billboards while its
-    // images warm for the GPU draws the view's flat fallback until then.
-    const shown = isViewRef(image) ? image.fallback : image;
-    if (shown === undefined) billboard.show = false;
-    else if (isKeyed(shown)) billboard.setImage(shown.key, shown.canvas);
-    else billboard.image = toImage(shown);
+    if (isKeyed(image)) billboard.setImage(image.key, image.canvas);
+    else billboard.image = toImage(image);
     record.imageKeys.add(imageKeyOf(image));
   }
 
@@ -2686,7 +2692,7 @@ export function createCesiumDraw({
     const images = new Map();
     for (const id of touched) {
       const item = record.items.get(id);
-      if (item) images.set(id, iconImage(record, item.image));
+      if (item) images.set(id, billboardImage(record, item.image));
     }
     if (record.items.size === 0) return false;
     const keeps = (id) =>
@@ -6848,7 +6854,8 @@ export function createCesiumDraw({
           // they are; a set that cannot is rebuilt.
           const drawing = [];
           for (const [itemId, item] of record.items)
-            if (item.image?.atlas === id) drawing.push(itemId);
+            if ((item.image?.fallback ?? item.image)?.atlas === id)
+              drawing.push(itemId);
           const synced = syncIcons(record, drawing);
           if (!synced) record.rebuild();
           else if (synced === ICONS_CHANGED) setsVersion += 1;

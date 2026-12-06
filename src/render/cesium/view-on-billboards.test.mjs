@@ -19,9 +19,9 @@ const icon = (id, image, extra = {}) => ({
   ...extra,
 });
 
-test('a view upserted into a set still drawing billboards draws its fallback', (t) => {
-  // As in a browser, where the atlas loads images: here they stay loading,
-  // so the set keeps its billboards while they warm.
+/** A draw port whose images stay loading, as a browser's do while they
+ *  load: an icon set keeps its billboards while they warm for the GPU. */
+function warming(t) {
   globalThis.Image ??= class {
     set src(_url) {}
   };
@@ -34,14 +34,46 @@ test('a view upserted into a set still drawing billboards draws its fallback', (
     scene: fakeDrawScene(),
     report: (e) => assert.fail(e),
   });
-  const draw = part.port;
-  draw.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
-  const set = draw.icons({ id: 'view-on-billboards' });
+  part.port.views(AIRCRAFT_VIEWS.id, AIRCRAFT_VIEWS.sheet);
+  return part;
+}
+
+const view = (fallback) => ({ views: AIRCRAFT_VIEWS.id, first: 0, fallback });
+const course = { rotationMode: 'course', course: 30 };
+
+test('a view upserted into a set still drawing billboards draws its fallback', (t) => {
+  const part = warming(t);
+  const set = part.port.icons({ id: 'view-on-billboards' });
   set.set([icon('a', GLYPH), icon('b', GLYPH)]);
   const record = part.sets.get('view-on-billboards');
-  const view = { views: AIRCRAFT_VIEWS.id, first: 0, fallback: GLYPH };
-  set.upsert([icon('b', view, { rotationMode: 'course', course: 30 })]);
+  set.upsert([icon('b', view(GLYPH), course)]);
   assert.equal(record.gpu ?? null, null, 'still on billboards');
+  assert.equal(record.billboards.get('b').billboard.image, GLYPH);
+  set.dispose();
+});
+
+test('a view whose fallback is an atlas slot draws what the slot holds', (t) => {
+  const part = warming(t);
+  part.port.atlas('flat', { a: GLYPH });
+  const set = part.port.icons({ id: 'view-atlas-fallback' });
+  set.set([icon('a', GLYPH), icon('b', GLYPH)]);
+  const record = part.sets.get('view-atlas-fallback');
+  set.upsert([icon('b', view({ atlas: 'flat', slot: 'a' }), course)]);
+  assert.equal(record.gpu ?? null, null, 'still on billboards');
+  assert.equal(record.billboards.get('b').billboard.image, GLYPH);
+  set.dispose();
+});
+
+test('a view with no fallback is not drawn while its set warms', (t) => {
+  const part = warming(t);
+  const set = part.port.icons({ id: 'view-no-fallback' });
+  set.set([icon('a', GLYPH), icon('b', GLYPH)]);
+  const record = part.sets.get('view-no-fallback');
+  set.upsert([icon('b', view(undefined), course)]);
+  assert.equal(record.gpu ?? null, null, 'still on billboards');
+  assert.equal(record.billboards.has('b'), false, 'its old glyph is gone');
+  // Flat again, it draws again.
+  set.upsert([icon('b', GLYPH)]);
   assert.equal(record.billboards.get('b').billboard.image, GLYPH);
   set.dispose();
 });
