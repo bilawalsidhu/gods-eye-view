@@ -18,6 +18,7 @@ import {
   CATALOG_DAYS,
   PRODUCTS,
   boxCentre,
+  boxForSite,
   boxFromPin,
   boxFromDegrees,
   boxesOverlap,
@@ -27,6 +28,7 @@ import {
   candidateAtPoint,
   dayTime,
   dequantizeBox,
+  boxViewHeightM,
   fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
@@ -41,6 +43,9 @@ import {
   tenMetreAllowed,
   SLOT_IDS,
   clampUnit,
+  MAX_CLOUD_STEPS,
+  maxCloudPercent,
+  withinMaxCloud,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { exportGeometry } from './cogTiles.js';
@@ -48,6 +53,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { heightsOf } from '../../queries/heights.js';
 
 /**
  * Quiet time after the last arrow key before the focused day previews, so a
@@ -69,6 +75,10 @@ const COMPARISON_IN_USE = msg('Comparison in use by another scene');
 const COMPARISON_UNAVAILABLE = msg('Esri map unavailable · no swipe');
 const COMPARISON_NEEDS_GLOBE = msg('Swipe needs a globe map');
 const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
+const SITE_CENTRED = msg(
+  'Site is larger than one box covers · showing its centre',
+);
+const NO_OUTLINE = msg('That outline cannot anchor a box');
 /** ZOOM IN's flight time, in seconds. */
 const ZOOM_FIT_SECONDS = 1.2;
 const DEFAULT_SPLIT = 0.5;
@@ -102,10 +112,44 @@ const modeFrom = (value) =>
       ? MODES[Number(value)] || null
       : null;
 
+/** How long a flight waits for the terrain under a site not loaded yet. */
+const GROUND_WAIT_MS = 2000;
+/** Added when the ground stays unknown: above any town (El Alto, ~4,100 m). */
+const UNKNOWN_GROUND_M = 4500;
+
+/**
+ * The terrain height under `point`: sampled at its finest (at most
+ * `GROUND_WAIT_MS`), else from the tiles already loaded; null when neither
+ * answers. Terrain only: the drawn surface answers from the screen, and a
+ * site far from the view is not on it.
+ * @param {object} viewer
+ * @param {{ lon: number, lat: number }} point
+ * @returns {Promise<number | null>}
+ */
+async function groundUnder(viewer, point) {
+  try {
+    const heights = heightsOf(viewer);
+    let timer = 0;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => resolve([null]), GROUND_WAIT_MS);
+    });
+    const [sampled] = await Promise.race([
+      heights.batch([point], { against: 'terrain' }).catch(() => [null]),
+      late,
+    ]).finally(() => clearTimeout(timer));
+    const ground = Number.isFinite(sampled)
+      ? sampled
+      : heights.now(point, { against: 'terrain' });
+    return Number.isFinite(ground) ? ground : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Create the layer. tenMetre indicates that the catalog can draw 10 m days
  * through a COG client and defaults to whether the catalog has search.
- * @param {{ catalog?: { search?: Function, searchHls?: Function }, tenMetre?: boolean, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
+ * @param {{ catalog?: { search?: Function, searchHls?: Function }, tenMetre?: boolean, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, groundOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
  */
 export function createRecentImageryLayer({
   catalog = { searchHls },
@@ -114,6 +158,7 @@ export function createRecentImageryLayer({
   thumbnails,
   host = resolveImageryHost,
   globeOf = findGlobe,
+  groundOf = groundUnder,
   now = () => new Date(),
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
@@ -137,6 +182,8 @@ export function createRecentImageryLayer({
   /** Where ZOOM IN flies for an oversized box or view (degrees), or null. */
   let _refusalTarget = null;
   let _candidates = [];
+  /** The Max cloud limit in percent, or null for Any. */
+  let _maxCloud = null;
   let _truncated = false;
   let _catalogErrors = [];
   let _catalogError = null;
@@ -263,12 +310,18 @@ export function createRecentImageryLayer({
     Boolean(PRODUCTS[candidate?.product]?.cog) &&
     thumbnailFor(candidate)?.status === 'error';
 
-  const sourcedCandidates = () => _candidates.filter(sourceOn);
-  /** Source-on candidates, minus confirmed-empty days unless asked for. */
-  const stripList = () =>
-    _showUnavailable
-      ? sourcedCandidates()
-      : sourcedCandidates().filter((c) => availability(c) !== 'empty');
+  /** Under the Max cloud limit, or pinned: a filter never takes a pick away. */
+  const cloudListed = (candidate) =>
+    withinMaxCloud(candidate, _maxCloud) ||
+    candidate.key === _assigned.a ||
+    candidate.key === _assigned.b;
+  const sourcedCandidates = () =>
+    _candidates.filter((c) => sourceOn(c) && cloudListed(c));
+  /** Minus confirmed-empty days unless asked for. */
+  const withoutEmpty = (list) =>
+    _showUnavailable ? list : list.filter((c) => availability(c) !== 'empty');
+  /** Source-on candidates under the cloud limit, minus confirmed-empty days. */
+  const stripList = () => withoutEmpty(sourcedCandidates());
   const focusIndexIn = (list) =>
     _focusKey ? list.findIndex((candidate) => candidate.key === _focusKey) : -1;
 
@@ -297,7 +350,11 @@ export function createRecentImageryLayer({
     if (_mode === 'ab') out.b = live(_assigned.b);
     const slot = previewSlot();
     const preview =
-      slot && !activeSlotOf(_previewKey) ? live(_previewKey) : null;
+      slot &&
+      !activeSlotOf(_previewKey) &&
+      cloudListed(candidateFor(_previewKey) ?? {})
+        ? live(_previewKey)
+        : null;
     if (preview) {
       out[slot] = preview;
       out.preview = slot;
@@ -344,9 +401,17 @@ export function createRecentImageryLayer({
   const rank = (list) =>
     rankLatest(
       list
-        .filter((candidate) => !previewFailed(candidate))
+        .filter(
+          (candidate) =>
+            !previewFailed(candidate) && withinMaxCloud(candidate, _maxCloud),
+        )
         .map(withAvailability),
-      { truncated: _truncated, tenMetre: preferTenMetre() ? 'prefer' : 'near' },
+      {
+        truncated: _truncated,
+        tenMetre: preferTenMetre() ? 'prefer' : 'near',
+        // A stricter limit raises the bar for a clear day with it.
+        ...(_maxCloud !== null && { maxCloud: Math.min(20, _maxCloud) }),
+      },
     );
 
   /**
@@ -745,6 +810,23 @@ export function createRecentImageryLayer({
     _searchAbort?.abort();
     _searchAbort = null;
     _searching = false;
+  }
+
+  /**
+   * A clicked or followed day the cloud limit now hides leaves the map, and
+   * a click's hold goes with it, so the automatic preview can take its slot.
+   * Focus on the hidden day moves to that new pick.
+   */
+  function dropHiddenPreview() {
+    const hidden = (key) => key && !cloudListed(candidateFor(key) ?? {});
+    if (hidden(_pending?.key)) clearPending();
+    if (hidden(_followKey)) _followKey = null;
+    if (hidden(_previewKey)) {
+      if (_focusKey === _previewKey) _focusKey = null;
+      _autoHeld = false;
+      _previewKey = null;
+      _auto = null;
+    }
   }
 
   function updateAutoPreview() {
@@ -1334,6 +1416,41 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * Fly top-down over the chosen box, high enough above the ground under
+     * its centre to see all of it (as ZOOM IN does for a refused one). The
+     * flight waits for that ground when it is not loaded yet, and is dropped
+     * if the box changes meanwhile.
+     * @returns {Promise<number | null>} The camera height in metres above
+     *   the ellipsoid; null without a box or a camera, or when dropped.
+     */
+    async flyToBox() {
+      const port = findCamera(_viewer);
+      const box = _box;
+      const centre = box && boxCentre(box);
+      if (!centre || !port) return null;
+      const canvas = canvasOf(_viewer);
+      const fovy = port.pose().fovy;
+      const view = boxViewHeightM(box, {
+        width: canvas?.clientWidth,
+        height: canvas?.clientHeight,
+        fovy,
+      });
+      // A site on a plateau: framed from sea level the camera would land
+      // inside the ground.
+      const ground = await groundOf(_viewer, centre);
+      if (_box !== box || _destroyed) return null;
+      const height = view + (ground ?? UNKNOWN_GROUND_M);
+      port.flyTo(
+        fromDegrees(centre.lon, fitCentreLat(centre.lat, view, fovy), height),
+        {
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+          durationS: ZOOM_FIT_SECONDS,
+        },
+      );
+      return height;
+    },
+
+    /**
      * The catalog read behind `clearDayIn`: both HLS collections over `box`
      * in the layer's window, one CMR page each, without choosing the box or
      * changing what the layer shows.
@@ -1394,6 +1511,23 @@ export function createRecentImageryLayer({
     boxFromPinAt(lon, lat) {
       const box = boxFromPin(lon, lat);
       return box ? chooseBox(box) : refuseBox('That point cannot anchor a box');
+    },
+
+    /**
+     * A site's box from its outline's degrees box (`boxForSite`), chosen as
+     * the person's. A site over the size cap shows its centre and says so.
+     * @param {object} outline Degrees box; west > east across the dateline.
+     * @returns {boolean}
+     */
+    boxFromOutline(outline) {
+      const site = boxForSite(outline);
+      if (!site) return refuseBox(NO_OUTLINE);
+      const accepted = chooseBox(site.box);
+      if (accepted && site.centred) {
+        _notice = SITE_CENTRED;
+        notify();
+      }
+      return accepted;
     },
 
     /**
@@ -1722,6 +1856,14 @@ export function createRecentImageryLayer({
         },
         /** Whether the 10 m product serves the box; follows the box itself. */
         tenMetreAllowed: !_box || tenMetreAllowed(_box),
+        maxCloud: _maxCloud,
+        /** Days with imagery that only the cloud limit keeps off the list. */
+        cloudHiddenCount:
+          _maxCloud === null
+            ? 0
+            : withoutEmpty(_candidates.filter(sourceOn)).filter(
+                (candidate) => !cloudListed(candidate),
+              ).length,
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
           ? 0
@@ -1786,7 +1928,10 @@ export function createRecentImageryLayer({
       return () => _listeners.delete(listener);
     },
 
-    /** The DETAIL switch: the coarsest resolution to list. */
+    /**
+     * The DETAIL switch (the coarsest resolution to list) and the Max cloud
+     * slider, with how many days the limit leaves listed.
+     */
     getRowControls() {
       const titles = {
         '10m': t('Only 10 m days: Sentinel-2 L2A, every 2–5 days'),
@@ -1806,6 +1951,33 @@ export function createRecentImageryLayer({
             params: { detail: tier, viirs: false },
           })),
         },
+        slider: {
+          id: 'max-cloud',
+          label: t('Max cloud'),
+          ariaLabel: t('Highest cloud cover to list'),
+          valueText:
+            _maxCloud === null
+              ? t('Any', { context: 'cloud filter' })
+              : t('≤ {value}%', { value: _maxCloud }),
+          min: 0,
+          max: MAX_CLOUD_STEPS.length - 1,
+          step: 1,
+          value: MAX_CLOUD_STEPS.indexOf(
+            _maxCloud === null ? 'any' : String(_maxCloud),
+          ),
+          ticks: MAX_CLOUD_STEPS.map((step, index) => ({
+            at: index / (MAX_CLOUD_STEPS.length - 1),
+            label:
+              step === 'any' ? t('Any', { context: 'cloud filter' }) : step,
+          })),
+          params: (value) => ({ maxCloud: MAX_CLOUD_STEPS[Number(value)] }),
+        },
+        ...(_maxCloud !== null && {
+          info: t('{shown} of {total} days shown', {
+            shown: stripList().length,
+            total: withoutEmpty(_candidates.filter(sourceOn)).length,
+          }),
+        }),
       };
     },
 
@@ -1859,6 +2031,14 @@ export function createRecentImageryLayer({
           changed = applyTier('30m');
         }
         changed ||= wasManual !== _detailManual;
+        if (MAX_CLOUD_STEPS.includes(params.maxCloud)) {
+          const limit = maxCloudPercent(params.maxCloud);
+          if (limit !== _maxCloud) {
+            _maxCloud = limit;
+            dropHiddenPreview();
+            changed = true;
+          }
+        }
         if (incomingBox && applyBox(incomingBox)) _boxOrigin = origin;
         if (changed) updateAutoPreview();
         searchForMissing();
@@ -1915,6 +2095,7 @@ export function createRecentImageryLayer({
         split: Math.round(_split * 100),
         viirs: false,
         detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
+        maxCloud: _maxCloud === null ? 'any' : String(_maxCloud),
       };
     },
 
@@ -1938,6 +2119,7 @@ export function createRecentImageryLayer({
         boxes?.some((box) => boxKey(box) === key);
       const usable = (candidate) =>
         sourceOn(candidate) &&
+        cloudListed(candidate) &&
         PRODUCTS[candidate.product] &&
         availability(candidate) !== 'empty';
       const newest = (list) =>

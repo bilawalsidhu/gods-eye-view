@@ -1809,3 +1809,48 @@ test('scope opacity is field 30; a link made before it opens at full opacity', (
     100,
   );
 });
+
+/** A Recent Imagery link over a small box at 30 m detail. */
+function imageryLinkState(options = {}) {
+  const layerState = createDefaultLayerState();
+  layerState.enabledLayerIds = ['recent-imagery'];
+  Object.assign(layerState.options['recent-imagery'], {
+    west: -9780000,
+    south: 3020000,
+    east: -9770000,
+    north: 3030000,
+    detail: '30m',
+    ...options,
+  });
+  return {
+    ...createDefaultShareViewState(),
+    lat: 25.3,
+    lon: 51.5,
+    alt: 90000,
+    layerState,
+  };
+}
+
+test('a Recent Imagery link keeps Max cloud', () => {
+  const code = encodeShareView(imageryLinkState({ maxCloud: '20' }));
+  const { state } = decodeShareView(code);
+  assert.equal(state.layerState.options['recent-imagery'].maxCloud, '20');
+});
+
+test('a Recent Imagery link without Max cloud is unchanged and opens as Any', () => {
+  // Encoded by main before Max cloud existed.
+  const before =
+    'ARCQ8R4Y8O4-IKD-ClIBAlobAUC_7KkJATjA0_ACARyf0KgJAS7g7_ECARo8DA';
+  assert.equal(encodeShareView(imageryLinkState()), before);
+  const { state } = decodeShareView(before);
+  assert.equal(state.layerState.options['recent-imagery'].maxCloud, 'any');
+});
+
+test('an unknown Max cloud value opens as Any', () => {
+  const spec = optionSpecs('recent-imagery').find((s) => s.key === 'maxCloud');
+  assert.equal(spec.decode('33'), null);
+  assert.equal(
+    SHARE_VIEW_LAYER_OPTION_ABSENT['recent-imagery'].maxCloud,
+    'any',
+  );
+});

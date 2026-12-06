@@ -138,6 +138,7 @@ const fire = {
   complexity: 'Type 3 Incident',
   complexName: 'ROWE CREEK COMPLEX',
   lastGrowthTime: 1757950000000,
+  perimeterTime: 1757940000000,
   anchor: perimeterAnchorDegrees([[ring]]),
 };
 /** One piece of `fireId`'s area: one polygon, outlined by its rings. */
@@ -746,6 +747,40 @@ test('analyst records expose incident facts without geometry payloads', async ()
   assert.ok(Math.abs(records[0].lat - 35.2333) < 0.01);
   assert.ok(Math.abs(records[0].lon - -108.0333) < 0.01);
   assert.equal('polygons' in records[0] || 'anchor' in records[0], false);
+  // The card's imagery date only: not a fact of its own.
+  assert.equal('perimeterTime' in records[0], false);
+});
+
+test("a fire's outline is every piece's polygons, with its mapping time", async () => {
+  const east = ring.map(([lon, lat]) => [lon + 1, lat]);
+  // Its feed row had no polygon date: the last edit is not one.
+  const other = { ...fire, id: 'other', perimeterTime: null };
+  const h = harness({
+    getSnapshot: async () =>
+      snap([fire, other], {
+        pieces: [
+          pieceOf(fire.id),
+          pieceOf(fire.id, { rings: [east] }),
+          pieceOf(other.id),
+        ],
+      }),
+  });
+  await h.layer.update(h.viewer);
+  const record = h.layer
+    .getAnalystRecords()
+    .find((item) => item.id === fire.id);
+  assert.deepEqual(h.layer.contextOutline(record), {
+    area: [[ring], [east]],
+    at: fire.perimeterTime,
+  });
+  const undated = h.layer
+    .getAnalystRecords()
+    .find((item) => item.id === 'other');
+  assert.equal(undated.lastGrowthTime, fire.lastGrowthTime);
+  assert.equal(h.layer.contextOutline(undated).at, null);
+  assert.equal(h.layer.contextOutline({ id: 'gone' }), null);
+  h.layer.destroy(h.viewer);
+  assert.equal(h.layer.contextOutline(record), null);
 });
 
 test('historical analyst records hold no time after the moment shown', async () => {

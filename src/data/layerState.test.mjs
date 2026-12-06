@@ -2626,6 +2626,7 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     split: 50,
     viirs: false,
     detail: 'auto',
+    maxCloud: 'any',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2640,11 +2641,12 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     split: 37,
     viirs: true,
     detail: 'auto',
+    maxCloud: '20',
   };
   const encoded = encode(state);
   assert.ok(
     encoded.includes(
-      '1.w.-9781235_1.s.-3020000_1.e.-9770000_1.n.3040000_1.a.S20260918_1.b.L20260910_1.m.2_1.p.37_1.v.1',
+      '1.w.-9781235_1.s.-3020000_1.e.-9770000_1.n.3040000_1.a.S20260918_1.b.L20260910_1.m.2_1.p.37_1.v.1_1.c.20',
     ),
     encoded,
   );
@@ -2727,8 +2729,13 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       split: 50,
       viirs: false,
       detail: 'auto',
+      maxCloud: 'any',
     },
   );
+  // Max cloud keeps its stops; anything else is Any.
+  assert.equal(imageryOptions('1.c.20').maxCloud, '20');
+  for (const bad of ['1.c.33', '1.c.x', '1.c.-10'])
+    assert.equal(imageryOptions(bad).maxCloud, 'any', bad);
   // An oversized payload fails closed at the shared 512-character cap.
   const long = '1.a.S20260918_'.repeat(40);
   assert.ok(imageryOptions(long.slice(0, 512)));

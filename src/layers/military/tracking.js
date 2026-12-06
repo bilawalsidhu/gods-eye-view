@@ -27,7 +27,6 @@ import {
   trackedIconColor,
 } from '../../data/trackedAircraftIcon.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
-import { julianToEpochMs } from '../../geo/julian.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
 import { clone, distanceSquared, vec } from '../../geo/vector.js';
 import { trailHeadLine } from '../../data/modelVisualAnchor.js';
@@ -51,6 +50,7 @@ import {
 import {
   drawTrailSegments,
   historyFixEpochMs,
+  keepTrailPositions,
   trailBodyCount,
   trailBodySegments,
   trailHeadCurvePoints,
@@ -660,12 +660,7 @@ export function createTracking({
       flightState._trailRefreshedAtMs = nowMs;
       // The trail now keeps its token (and its floor work) until the read
       // answers: a read that fails leaves it as it is.
-      _backfillTrail(
-        flightState._trackedIcao,
-        flightState._trailBackfillToken,
-        Infinity,
-        { refresh: true },
-      );
+      _backfillTrail(flightState._trackedIcao, flightState._trailBackfillToken);
     }
   }
 
@@ -856,34 +851,26 @@ export function createTracking({
     }
     _refreshTrailDisplay();
 
-    const oldestFixEpochSec = history.length
-      ? julianToEpochMs(history[0].time) / 1000
-      : Infinity;
+    // The track read now is the trail up to its newest fix, then the live
+    // reports after it, as each read again is: the reports seeded above are
+    // where the aircraft was drawn at each poll, not the source's fixes, and
+    // only stand in until the read answers (a read that fails keeps them).
     flightState._trailRefreshedAtMs = flightState.now();
-    _backfillTrail(icao24, flightState._trailBackfillToken, oldestFixEpochSec);
+    _backfillTrail(icao24, flightState._trailBackfillToken);
   }
 
   /**
-   * Fire-and-forget optional source history backfill. Every trace
-   * point strictly older than the oldest seeded fix is spliced AHEAD of the
-   * locally accumulated fine segment, each leg its own segment, capped at
-   * TRAIL_MAX_POINTS (newest kept). Any failure (404/timeout/
-   * malformed) silently keeps the local-only trail.
+   * Fire-and-forget read of the optional source trace, on selection and again
+   * each TRAIL_REFRESH_MS while tracked. On success the trace replaces every
+   * trail fix up to its newest point, each leg its own segment, and the live
+   * reports after that join it, capped at TRAIL_MAX_POINTS (newest kept). Any
+   * failure (404/timeout/malformed) or an empty trace keeps the trail as it is.
    * @param {string} icao24 - ICAO hex identifier being tracked.
    * @param {number} token - Backfill token captured at request time.
-   * @param {number} oldestFixEpochSec - Epoch seconds of the oldest seeded fix.
-   * @param {{refresh?: boolean}} [options] - `refresh`: the trace read again
-   *   while tracked (TRAIL_REFRESH_MS); it replaces every trail fix up to its
-   *   newest point, and the live reports after that join it.
    * @returns {Promise<void>}
    */
 
-  async function _backfillTrail(
-    icao24,
-    token,
-    oldestFixEpochSec,
-    { refresh = false } = {},
-  ) {
+  async function _backfillTrail(icao24, token) {
     let trace = null;
     // Following the world clock, the track ends at the world's time.
     const atMs = followsClock(flightState) ? flightState.now() : undefined;
@@ -901,11 +888,6 @@ export function createTracking({
       return; // silent fallback to the accumulated trail
     }
     if (!trace) return;
-    if (
-      token !== flightState._trailBackfillToken ||
-      icao24 !== flightState._trackedIcao
-    )
-      return;
 
     // Height-datum fix (Task 7, mirror of flights.js Task 6 _backfillTrail): a
     // readsb trace point's altitude is barometric feet (same datum as the live
@@ -913,6 +895,13 @@ export function createTracking({
     // documented visual FALLBACK the live path uses — baroM + geoidHeight(lat,lon)
     // — geometrically approximate, not exact.
     await ensureGeoidReady();
+    // Checked after every wait: a read for an aircraft no longer tracked, or
+    // overtaken by a newer read, must not take the trail from that one.
+    if (
+      token !== flightState._trailBackfillToken ||
+      icao24 !== flightState._trackedIcao
+    )
+      return;
 
     // readsb trace points: [secondsAfterTimestamp, lat, lon, alt_ft|'ground'|null, gs_kt, track, flags, ...]
     const parsed = [];
@@ -921,7 +910,7 @@ export function createTracking({
       const lat = point.latitude,
         lon = point.longitude;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      if (!Number.isFinite(t) || t >= oldestFixEpochSec) continue;
+      if (!Number.isFinite(t)) continue;
       if (atMs !== undefined && !(point.observedAtMs <= atMs)) continue;
       parsed.push({
         lat,
@@ -933,17 +922,14 @@ export function createTracking({
       });
     }
     if (!parsed.length) return;
-    if (refresh) {
-      // The read answered: the trail drawn so far, and its floor work, give
-      // way to this one.
-      token = ++flightState._trailBackfillToken;
-    }
-    // Read again: the trace is the trail up to its newest point, and only the
-    // live reports after it stay.
+    // The read answered: the trail drawn so far, and its floor work, give
+    // way to this one.
+    token = ++flightState._trailBackfillToken;
+    // The trace is the trail up to its newest point, and only the live
+    // reports after it stay.
     const newestMs = parsed[parsed.length - 1].timeMs;
-    const liveFixes = refresh
-      ? () => flightState._trailFixes.filter((fix) => fix.timeMs > newestMs)
-      : () => flightState._trailFixes;
+    const liveFixes = () =>
+      flightState._trailFixes.filter((fix) => fix.timeMs > newestMs);
 
     // A 'ground' point stands on the local floor (see data/trailFloor): a
     // fixed height or sea level puts it under any inland field. A point with
@@ -970,7 +956,10 @@ export function createTracking({
       current,
       fixes: liveFixes,
       show: (fixes) => {
-        flightState._trailFixes = fixes;
+        flightState._trailFixes = keepTrailPositions(
+          flightState._trailFixes,
+          fixes,
+        );
         _refreshTrailDisplay();
       },
       groundNow: () => ({

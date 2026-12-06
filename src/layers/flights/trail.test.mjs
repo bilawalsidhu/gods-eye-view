@@ -504,6 +504,89 @@ test('while tracked, the track is read again each TRAIL_REFRESH_MS and replaces 
   );
 });
 
+test('the track read on selection replaces the reports seeded from the polls, up to its newest fix', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  // Where the aircraft was drawn at each poll, 20 s apart over the last two
+  // minutes: not the source's fixes.
+  const polls = Array.from({ length: 7 }, (_, i) => ({
+    timeMs: t0 + 8 * MINUTE + i * 20 * SEC,
+    lat: 10.001,
+    lon: -100 + (8 * 60 + i * 20) * 0.002,
+  }));
+  // The source's track: a fix every 5 s for ten minutes, through the polls'
+  // span.
+  const fixes = Array.from({ length: 121 }, (_, i) =>
+    waypoint(t0 + i * 5 * SEC, 10, -100 + i * 5 * 0.002),
+  );
+  const h = trackedHarness({
+    liveFixes: polls,
+    nowMs: t0 + 10 * MINUTE,
+    source: {
+      label: 'Fixture aircraft',
+      async getTrack() {
+        return { records: fixes };
+      },
+    },
+  });
+  h.tracking._startTrail('abc123');
+  assert.equal(h.flightState._trailFixes.length, polls.length);
+  await settle();
+  const times = h.flightState._trailFixes.map((fix) => fix.timeMs);
+  assert.deepEqual(
+    times,
+    fixes.map((fix) => fix.observedAtMs),
+  );
+});
+
+test('a track read overtaken by a newer selection leaves that selection its own read', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  const pending = [];
+  const h = trackedHarness({
+    liveFixes: [{ timeMs: t0 + 9 * MINUTE, lat: 10, lon: -99 }],
+    nowMs: t0 + 10 * MINUTE,
+    source: {
+      label: 'Fixture aircraft',
+      getTrack() {
+        return new Promise((resolve) => pending.push(resolve));
+      },
+    },
+  });
+  h.tracking._startTrail('abc123');
+  // Selected again before the first read answers.
+  h.tracking._startTrail('abc123');
+  assert.equal(pending.length, 2);
+  const newer = Array.from({ length: 5 }, (_, i) =>
+    waypoint(t0 + i * MINUTE, 10, -100 + i * 0.12),
+  );
+  pending[1]({ records: newer });
+  await settle();
+  // The first read answers last, with another track.
+  pending[0]({
+    records: [waypoint(t0, 20, -50), waypoint(t0 + MINUTE, 20, -49)],
+  });
+  await settle();
+  assert.deepEqual(
+    h.flightState._trailFixes.map((fix) => fix.timeMs),
+    [...newer.map((fix) => fix.observedAtMs), t0 + 9 * MINUTE],
+  );
+});
+
+test('a track read on selection that fails keeps the reports seeded from the polls', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  const polls = Array.from({ length: 3 }, (_, i) => ({
+    timeMs: t0 + i * 20 * SEC,
+    lat: 10,
+    lon: -100 + i * 0.04,
+  }));
+  const h = trackedHarness({ liveFixes: polls, nowMs: t0 + MINUTE });
+  h.tracking._startTrail('abc123');
+  await settle();
+  assert.deepEqual(
+    h.flightState._trailFixes.map((fix) => fix.timeMs),
+    polls.map((fix) => fix.timeMs),
+  );
+});
+
 /** A trail of `count` reports one minute apart flying east from (50, 1). */
 function eastTrail(t0, count) {
   const fixes = [];

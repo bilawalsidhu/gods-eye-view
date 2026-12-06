@@ -5,7 +5,12 @@ import { until } from '../../testSupport/kartaViewFakes.mjs';
 import { searchHls } from './catalog.js';
 import { createRecentImagerySource } from './source.js';
 import { createThumbnailLoader } from './thumbnails.js';
-import { boxKey, gibsTemplate, nonCrossingBoxes } from './model.js';
+import {
+  boxKey,
+  boxViewHeightM,
+  gibsTemplate,
+  nonCrossingBoxes,
+} from './model.js';
 import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
 import { acquireImageryComparison } from '../../maps/imageryComparison.js';
 import { MapSourceController } from '../../maps/controller.js';
@@ -132,6 +137,7 @@ function fixture({
   viirs = true,
   detail,
   globeOf,
+  groundOf,
   ports = () => ({}),
   thumbnails = fakeThumbnails(),
 } = {}) {
@@ -149,6 +155,7 @@ function fixture({
       kind: hostState.kind,
     }),
     ...(globeOf && { globeOf }),
+    ...(groundOf && { groundOf }),
     now: () => NOW,
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
@@ -244,6 +251,55 @@ test('a refused box is loud, says its size and persists until a box succeeds; so
   assert.equal(f.snap().box, null);
   assert.equal(f.layer.setBox(BOX), true);
   assert.equal(f.snap().boxError, null);
+});
+
+test("a site's outline is the person's box, padded, and searched once on enable", async () => {
+  const f = fixture();
+  const site = { west: -97.8, south: 30.2, east: -97.6, north: 30.4 };
+  assert.equal(f.layer.boxFromOutline(site), true);
+  const { box } = f.snap();
+  assert.ok(
+    Math.abs(box.west - -97.815) < 1e-9 && Math.abs(box.north - 30.415) < 1e-9,
+  );
+  assert.deepEqual(
+    f.dataManager.adopted.map(([id, params, origin]) => [
+      id,
+      Object.keys(params),
+      origin,
+    ]),
+    [['recent-imagery', ['west', 'south', 'east', 'north'], 'user']],
+  );
+  assert.equal(f.catalog.searches.length, 0, 'no search while off');
+  f.layer.enable();
+  assert.equal(f.catalog.searches.length, 1);
+  assert.deepEqual(f.snap().box, box, 'the enable keeps it');
+  assert.equal(f.snap().notice, null);
+});
+
+test('an oversized site shows its centre with a notice; a polar one is refused', () => {
+  const f = fixture();
+  f.layer.enable();
+  assert.equal(
+    f.layer.boxFromOutline({ west: -120, south: 35, east: -104, north: 42 }),
+    true,
+  );
+  assert.equal(
+    f.snap().notice,
+    'Site is larger than one box covers · showing its centre',
+  );
+  assert.equal(f.snap().boxError, null);
+  assert.equal(f.catalog.searches.length, 1);
+  // The next box drops the notice.
+  f.layer.setBox(BOX);
+  assert.equal(f.snap().notice, null);
+  assert.equal(
+    f.layer.boxFromOutline({ west: 10, south: 86, east: 10.2, north: 86.1 }),
+    false,
+  );
+  assert.match(f.snap().boxError, /^Imagery stops at/);
+  assert.deepEqual(f.snap().box, BOX, 'the last box stays');
+  assert.equal(f.layer.boxFromOutline(null), false);
+  assert.equal(f.snap().boxError, 'That outline cannot anchor a box');
 });
 
 test('a valid box searches and previews the START HERE day alone in IMAGE mode', async () => {
@@ -960,6 +1016,7 @@ test('share links restore the box, both pins, the mode and a non-default split o
     split: 30,
     viirs: false,
     detail: '250m',
+    maxCloud: 'any',
   });
   assert.deepEqual(f.dataManager.adopted, [], 'a restore publishes nothing');
   // String modes and junk.
@@ -1268,6 +1325,97 @@ test('leaving Contacts or a cancelled switch-off brings the box and pins back wh
       message,
     );
   }
+});
+
+test('flyToBox flies top-down to the chosen box, high enough to see all of it', async () => {
+  const f = fixture({ groundOf: () => 0 });
+  const flights = [];
+  const landing = () =>
+    Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights[0].destination);
+  const deg = (rad) => (rad * 180) / Math.PI;
+  const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 2);
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  assert.equal(await f.layer.flyToBox(), null, 'no box, no flight');
+  assert.equal(flights.length, 0);
+  const box = { west: 51.3, south: 25.1, east: 51.7, north: 25.5 };
+  assert.equal(f.layer.setBox(box), true);
+  const height = await f.layer.flyToBox();
+  assert.ok(
+    Math.abs(height - boxViewHeightM(box, { width: 1000, height: 500, fovy })) <
+      1e-6,
+  );
+  assert.equal(flights.length, 1);
+  assert.ok(Math.abs(deg(landing().longitude) - 51.5) < 1e-9);
+  assert.ok(Math.abs(deg(landing().latitude) - 25.3) < 1e-9);
+  assert.ok(Math.abs(landing().height - height) < 1e-6);
+  assert.deepEqual(flights[0].orientation, {
+    heading: 0,
+    pitch: -Math.PI / 2,
+    roll: 0,
+  });
+});
+
+test('flyToBox frames the box from the ground under it, not sea level', async () => {
+  const asked = [];
+  let ground = 3600;
+  const f = fixture({
+    groundOf: async (viewer, point) => (asked.push(point), ground),
+  });
+  const flights = [];
+  const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 2);
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  // About 1 km at La Paz, whose ground is about 3,600 m up.
+  const box = { west: -68.155, south: -16.505, east: -68.145, north: -16.495 };
+  assert.equal(f.layer.setBox(box), true);
+  const view = boxViewHeightM(box, { width: 1000, height: 500, fovy });
+  const landed = () =>
+    Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights.at(-1).destination)
+      .height;
+  await f.layer.flyToBox();
+  assert.ok(Math.abs(asked[0].lat + 16.5) < 1e-9);
+  assert.ok(Math.abs(asked[0].lon + 68.15) < 1e-9);
+  assert.ok(Math.abs(landed() - (3600 + view)) < 1e-6, `landed ${landed()}`);
+  // The ground still unknown: high enough for any town.
+  ground = null;
+  await f.layer.flyToBox();
+  assert.ok(Math.abs(landed() - (4500 + view)) < 1e-6, `landed ${landed()}`);
+});
+
+test('flyToBox waits for the ground, and drops the flight if the box changed meanwhile', async () => {
+  let answer;
+  const f = fixture({
+    groundOf: () => new Promise((resolve) => (answer = resolve)),
+  });
+  const flights = [];
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy: 1 },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  assert.equal(
+    f.layer.setBox({ west: 51.3, south: 25.1, east: 51.7, north: 25.5 }),
+    true,
+  );
+  const first = f.layer.flyToBox();
+  assert.equal(flights.length, 0, 'no flight before the ground is known');
+  assert.equal(
+    f.layer.setBox({ west: 10, south: 50, east: 10.2, north: 50.2 }),
+    true,
+  );
+  answer(12);
+  assert.equal(await first, null);
+  assert.equal(flights.length, 0, 'the person chose another box meanwhile');
 });
 
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {

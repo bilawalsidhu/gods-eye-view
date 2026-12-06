@@ -1703,6 +1703,33 @@ function cardReading(dataManager, layerId, record) {
 }
 
 /**
+ * The degrees box round an item's outline, `{west, south, east, north, at}`
+ * (west > east across the dateline; `at` when it was mapped, or null): its
+ * drawn area, else its layer's `contextOutline(record)`. Null without one.
+ * @param {object} dataManager
+ * @param {string} layerId
+ * @param {object|null} record
+ * @returns {object|null}
+ */
+function cardOutline(dataManager, layerId, record) {
+  if (!record) return null;
+  let outline = record[CONTEXT_AREA]
+    ? { area: record[CONTEXT_AREA], at: null }
+    : null;
+  try {
+    outline ??= dataManager?.layers
+      ?.get?.(layerId)
+      ?.module?.contextOutline?.(record);
+  } catch {
+    return null;
+  }
+  const bbox = outline?.area && preparedContextArea(outline.area)?.bbox;
+  if (!bbox?.every(Number.isFinite)) return null;
+  const [west, south, east, north] = bbox;
+  return { west, south, east, north, at: finite(outline.at) };
+}
+
+/**
  * What picks the fleet model an item is drawn with (`fleet` names the
  * table: aircraft, vessel or transit), from its layer's record; null for
  * an item drawn without one.
@@ -1917,6 +1944,8 @@ export function describeEntity(
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
     reading: cardReading(dataManager, layerId, record),
+    // The box round its outline, for imagery of the whole site.
+    outline: cardOutline(dataManager, layerId, record),
     // Its class's English name, for the UI to translate; null when unknown.
     aircraftClassName: AIRCRAFT_CLASS_LABELS[aircraftClass] || null,
     // The country it is registered in (ISO code), when that can be told.

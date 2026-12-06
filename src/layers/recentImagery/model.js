@@ -17,6 +17,14 @@ const FIT_HEIGHT_KM = Object.freeze({ min: 5, max: 400 });
 const MERCATOR_LAT_LIMIT = 85.0511;
 const MAX_CLOUD_FOR_CLEAR = 20;
 const PIN_BOX_SIDE_KM = 10;
+/** A site's box reaches past its outline by this share of its span a side. */
+const SITE_PADDING = 0.075;
+/**
+ * A site's box grows to at least this side. The layer has no minimum of its
+ * own; at 30 m a pixel, 1 km is about 33 pixels, enough to show a building
+ * and what is round it.
+ */
+const MIN_SITE_SIDE_KM = 1;
 const WVS_ENDPOINT = 'https://wvs.earthdata.nasa.gov/api/v1/snapshot';
 const KM_PER_DEG_LAT = 111.32;
 const QUANTUM = 100000;
@@ -74,21 +82,24 @@ export const PRODUCTS = Object.freeze({
           'assets.visual.proj:epsg',
           'assets.visual.proj:code',
           'assets.thumbnail.href',
+          // The reflectance bands, read instead of the TCI where it clips
+          // (see tone.js).
+          'properties.earthsearch:boa_offset_applied',
+          'assets.red.href',
+          'assets.green.href',
+          'assets.blue.href',
         ]),
         exclude: Object.freeze([
           'links',
           ...[
             'aot',
-            'blue',
             'cloud',
             'coastal',
             'granule_metadata',
-            'green',
             'nir',
             'nir08',
             'nir09',
             'product_metadata',
-            'red',
             'rededge1',
             'rededge2',
             'rededge3',
@@ -331,6 +342,39 @@ export function fitViewHeightM({ width, height, fovy } = {}) {
   return Math.min(FIT_HEIGHT_KM.max, Math.max(FIT_HEIGHT_KM.min, km)) * 1000;
 }
 
+/** A box's view leaves this much room round it. */
+const BOX_VIEW_MARGIN = 1.2;
+/** No lower than this over a small site. */
+const BOX_VIEW_MIN_KM = 1;
+
+/**
+ * The camera height, in metres, at which a top-down view shows all of `box`
+ * with a little room round it: the box's ground width and height against
+ * the view's half-angles (as `fitViewHeightM`), at least 1 km.
+ * @param {object} box Degrees box (west > east across the dateline).
+ * @param {{ width?: number, height?: number, fovy?: number }} view Canvas size in px, vertical FOV in radians.
+ * @returns {number | null} Null without a valid box.
+ */
+export function boxViewHeightM(box, { width, height, fovy } = {}) {
+  const normalized = normalizeBox(box);
+  if (!normalized) return null;
+  const aspect = Number(width) / Number(height);
+  const valid =
+    Number.isFinite(aspect) && aspect > 0 && fovy > 0 && fovy < Math.PI;
+  const halfTall = valid ? Math.tan(fovy / 2) : Math.tan(Math.PI / 6);
+  const halfWide = valid ? halfTall * aspect : halfTall;
+  const lat = ((normalized.south + normalized.north) / 2) * (Math.PI / 180);
+  const wideKm =
+    lonSpanDeg(normalized.west, normalized.east) *
+    KM_PER_DEG_LAT *
+    Math.cos(lat);
+  const tallKm = (normalized.north - normalized.south) * KM_PER_DEG_LAT;
+  const km =
+    Math.max(wideKm / (2 * halfWide), tallKm / (2 * halfTall)) *
+    BOX_VIEW_MARGIN;
+  return Math.max(BOX_VIEW_MIN_KM, km) * 1000;
+}
+
 /**
  * The latitude ZOOM IN centres on: the target's, moved towards the equator
  * until the top-down view at `heightM` stays inside ±85.05°, where boxes
@@ -399,6 +443,54 @@ export function boxFromPin(lon, lat, sideKm = PIN_BOX_SIDE_KM) {
     north: clampLat(lat + halfLat),
   });
   return result.ok ? result.box : null;
+}
+
+/**
+ * The box for a site from its outline's degrees box (west > east across the
+ * dateline): padded `SITE_PADDING` a side, each side grown about the centre
+ * to at least `MIN_SITE_SIDE_KM`. A site over the size cap gets the largest
+ * box allowed, centred on it (`centred: true`). A box the layer cannot show
+ * (beyond the latitude limit) is returned for the layer to refuse.
+ * @param {object} outline Degrees box.
+ * @returns {{ box: object, centred: boolean } | null} Null for a nonfinite outline.
+ */
+export function boxForSite(outline) {
+  const site = normalizeBox(outline);
+  if (!site) return null;
+  const centre = boxCentre(site);
+  const cosLat = Math.cos(toRadians(centre.lat));
+  const halfLonSpan =
+    (lonSpanDeg(site.west, site.east) / 2) * (1 + 2 * SITE_PADDING);
+  const halfLatSpan = ((site.north - site.south) / 2) * (1 + 2 * SITE_PADDING);
+  if (
+    2 * halfLonSpan * KM_PER_DEG_LAT * cosLat > MAX_BOX_SIDE_KM ||
+    2 * halfLatSpan * KM_PER_DEG_LAT > MAX_BOX_SIDE_KM
+  ) {
+    // 5 m under the cap: a share link rounds edges to 1e-5° (about 1 m),
+    // which can put the cap itself over it.
+    const box = boxFromPin(centre.lon, centre.lat, MAX_BOX_SIDE_KM - 0.005);
+    if (box) return { box, centred: true };
+  }
+  const minHalfDeg = MIN_SITE_SIDE_KM / 2 / KM_PER_DEG_LAT;
+  const halfLon = Math.max(halfLonSpan, cosLat > 0 ? minHalfDeg / cosLat : 0);
+  const halfLat = Math.max(halfLatSpan, minHalfDeg);
+  // Padding never carries a site inside the latitude limit beyond it.
+  const inside =
+    Math.abs(site.south) <= MERCATOR_LAT_LIMIT &&
+    Math.abs(site.north) <= MERCATOR_LAT_LIMIT;
+  const clampLat = (value) =>
+    inside
+      ? Math.max(-MERCATOR_LAT_LIMIT, Math.min(MERCATOR_LAT_LIMIT, value))
+      : value;
+  return {
+    box: {
+      west: wrapLon(centre.lon - halfLon),
+      south: clampLat(centre.lat - halfLat),
+      east: wrapLon(centre.lon + halfLon),
+      north: clampLat(centre.lat + halfLat),
+    },
+    centred: false,
+  };
 }
 
 function mapBox(box, fn) {
@@ -827,6 +919,36 @@ export function hlsDaysOver(
     ...c,
     coverage: coverageFor(c, box),
   }));
+}
+
+/** The Max cloud stops, Any first; a share link stores one of these. */
+export const MAX_CLOUD_STEPS = Object.freeze(['any', '50', '20', '10']);
+
+/**
+ * The percent a Max cloud value stands for: null for Any or anything that is
+ * not one of the stops.
+ * @param {string | number | null | undefined} value
+ * @returns {number | null}
+ */
+export function maxCloudPercent(value) {
+  const step = String(value ?? '');
+  return step !== 'any' && MAX_CLOUD_STEPS.includes(step) ? Number(step) : null;
+}
+
+/**
+ * Whether a day stays listed under a cloud limit: its cloudiest scene, in
+ * the whole percent its card shows, is at or under it. The daily overview
+ * has no cloud figure and always stays; an optical day with no figure does
+ * not, as it cannot be said to be under.
+ * @param {object} candidate
+ * @param {number | null} limit Percent, or null for Any.
+ * @returns {boolean}
+ */
+export function withinMaxCloud(candidate, limit) {
+  if (limit === null || limit === undefined) return true;
+  if (PRODUCTS[candidate?.product]?.overview) return true;
+  const max = candidate?.cloud?.max;
+  return Number.isFinite(max) && Math.round(max) <= limit;
 }
 
 /**

@@ -335,6 +335,7 @@ export const SHARE_VIEW_LAYER_OPTION_ABSENT = Object.freeze({
     split: 50,
     viirs: false,
     detail: 'auto',
+    maxCloud: 'any',
   }),
   'street-level': Object.freeze({
     mapillary: true,

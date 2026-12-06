@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  boxForSite,
   boxFromPin,
   boxesOverlap,
   lonSpanDeg,
+  maxCloudPercent,
+  withinMaxCloud,
   nonCrossingBoxes,
   boxSideKm,
   coverageFor,
@@ -27,6 +30,7 @@ import {
   tenMetreAllowed,
   viirsCandidates,
   wvsSnapshotUrl,
+  boxViewHeightM,
 } from './model.js';
 import { BOX } from './testDoubles.mjs';
 import { READOUT_WORDS } from './display.js';
@@ -240,6 +244,85 @@ test('boxFromPin builds a 10 km square within 2% at any latitude and refuses wha
   );
   assert.equal(boxFromPin(0, 89), null, 'clamped to a degenerate polar box');
   assert.equal(boxFromPin(0, 85.04).north, 85.0511, 'clamped, still valid');
+});
+
+test('a site box is its outline padded 7.5% a side, across the dateline too', () => {
+  const site = { west: -97.8, south: 30.2, east: -97.6, north: 30.4 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, false);
+  for (const [edge, value] of Object.entries({
+    west: -97.815,
+    south: 30.185,
+    east: -97.585,
+    north: 30.415,
+  }))
+    assert.ok(Math.abs(box[edge] - value) < 1e-9, `${edge} ${box[edge]}`);
+  // Fiji's outline spans the dateline: the padded box stays the short arc.
+  const fiji = boxForSite({
+    west: 179.8,
+    south: -17,
+    east: -179.8,
+    north: -16.6,
+  });
+  assert.ok(fiji.box.west > fiji.box.east, 'still a dateline box');
+  assert.ok(Math.abs(fiji.box.west - 179.77) < 1e-9, `west ${fiji.box.west}`);
+  assert.ok(Math.abs(fiji.box.east - -179.77) < 1e-9, `east ${fiji.box.east}`);
+  assert.equal(validateBox(fiji.box).ok, true);
+  // Padding that passes ±180 wraps into the short-arc form.
+  const edge = boxForSite({ west: 179.5, south: 0, east: 179.99, north: 0.5 });
+  assert.ok(edge.box.west > edge.box.east && edge.box.east < -179.9);
+  assert.equal(boxForSite({ west: NaN, south: 0, east: 1, north: 1 }), null);
+});
+
+test('a small site grows about its centre to 1 km a side', () => {
+  // A data centre about 100 m across.
+  const site = { west: 8.68, south: 50.11, east: 8.6814, north: 50.1109 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, false);
+  const { width, height } = boxSideKm(box);
+  assert.ok(Math.abs(width - 1) < 0.01, `width ${width}`);
+  assert.ok(Math.abs(height - 1) < 0.01, `height ${height}`);
+  const centre = boxCentre(box);
+  assert.ok(Math.abs(centre.lon - 8.6807) < 1e-9);
+  assert.ok(Math.abs(centre.lat - 50.11045) < 1e-9);
+  // A long thin dam grows across only; along, it keeps its padding.
+  const dam = boxSideKm(
+    boxForSite({ west: 10, south: 45, east: 10.05, north: 45.0001 }).box,
+  );
+  assert.ok(Math.abs(dam.height - 1) < 0.01, `height ${dam.height}`);
+  assert.ok(dam.width > 4, `width ${dam.width}`);
+  // One point (a zero-size outline) gets the 1 km box too.
+  const point = boxSideKm(
+    boxForSite({ west: 5, south: 5, east: 5, north: 5 }).box,
+  );
+  assert.ok(
+    Math.abs(point.width - 1) < 0.01 && Math.abs(point.height - 1) < 0.01,
+  );
+});
+
+test('a site over the size cap gets the largest box allowed, centred on it', () => {
+  // About 1,500 km wide.
+  const site = { west: -120, south: 35, east: -104, north: 42 };
+  const { box, centred } = boxForSite(site);
+  assert.equal(centred, true);
+  assert.equal(validateBox(box).ok, true);
+  const { width, height } = boxSideKm(box);
+  assert.ok(width > 999 && height > 999, `${width} × ${height}`);
+  const centre = boxCentre(box);
+  assert.ok(Math.abs(centre.lon - -112) < 1e-9);
+  assert.ok(Math.abs(centre.lat - 38.5) < 1e-9);
+  // Its padding alone carries a 960 km site over the cap.
+  const padded = boxForSite({ west: 0, south: 0, east: 0.1, north: 8.6 });
+  assert.equal(padded.centred, true);
+});
+
+test('a site the layer cannot show keeps its box, for the layer to refuse', () => {
+  const polar = boxForSite({ west: 10, south: 86, east: 10.2, north: 86.1 });
+  assert.equal(polar.centred, false);
+  assert.equal(validateBox(polar.box).reason, 'polar');
+  // Padding never carries a site inside the limit beyond it.
+  const near = boxForSite({ west: 10, south: 85.04, east: 10.1, north: 85.05 });
+  assert.equal(validateBox(near.box).ok, true);
 });
 
 test('the share-link quantization round-trips', () => {
@@ -827,5 +910,97 @@ test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
       READOUT_WORDS,
     ),
     'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
+  );
+});
+
+test('the height whose top-down view shows a whole box, a little wider than the box', () => {
+  const view = {
+    width: 1000,
+    height: 500,
+    fovy: 2 * Math.atan(Math.tan(Math.PI / 6) / 2),
+  };
+  const halfV = Math.tan(view.fovy / 2);
+  const halfH = halfV * 2;
+  const kmPerDeg = 111.32;
+  for (const box of [
+    { west: 51.3, south: 25.1, east: 51.7, north: 25.5 },
+    { west: -97.8, south: 30.2, east: -97.79, north: 30.4 },
+    { west: 10, south: 59, east: 12, north: 59.2 },
+  ]) {
+    const km = boxViewHeightM(box, view) / 1000;
+    const lat = ((box.south + box.north) / 2) * (Math.PI / 180);
+    const wideKm = (box.east - box.west) * kmPerDeg * Math.cos(lat);
+    const tallKm = (box.north - box.south) * kmPerDeg;
+    // Both sides fit, and the tighter one fills most of the view.
+    assert.ok(km * halfH * 2 >= wideKm, `${JSON.stringify(box)} wide`);
+    assert.ok(km * halfV * 2 >= tallKm, `${JSON.stringify(box)} tall`);
+    const fill = Math.max(wideKm / (km * halfH * 2), tallKm / (km * halfV * 2));
+    assert.ok(
+      fill > 0.7 && fill < 0.95,
+      `${JSON.stringify(box)} fills ${fill}`,
+    );
+  }
+  // Across the dateline as its mirror on the other side.
+  const across = boxViewHeightM(
+    { west: 179.8, south: -17, east: -179.9, north: -16.8 },
+    view,
+  );
+  const mirror = boxViewHeightM(
+    { west: -0.2, south: -17, east: 0.1, north: -16.8 },
+    view,
+  );
+  assert.ok(Math.abs(across - mirror) < 1e-6);
+  assert.equal(boxViewHeightM(null, view), null);
+});
+
+test('a centred site box stays under the cap through a share link', () => {
+  // Sites over the cap at many latitudes and widths; the link rounds edges.
+  for (let lat = -70; lat <= 70; lat += 3.7)
+    for (let span = 9; span <= 40; span += 2.3) {
+      const site = {
+        west: 10,
+        south: lat - 5,
+        east: 10 + span,
+        north: lat + 5,
+      };
+      const result = boxForSite(site);
+      assert.equal(result.centred, true, JSON.stringify(site));
+      const restored = dequantizeBox(quantizeBox(result.box));
+      assert.equal(
+        validateBox(restored).ok,
+        true,
+        `${JSON.stringify(site)} → ${validateBox(restored).message}`,
+      );
+    }
+});
+
+test('withinMaxCloud: a day passes when its cloudiest scene is at or under the limit', () => {
+  const day = (max, product = 'S30') => ({
+    product,
+    cloud: max === null ? null : { min: 0, max },
+  });
+  assert.equal(withinMaxCloud(day(20), 20), true);
+  assert.equal(withinMaxCloud(day(21), 20), false);
+  // Unknown cloud cannot be said to be under a limit.
+  assert.equal(withinMaxCloud(day(null), 50), false);
+  // Any.
+  assert.equal(withinMaxCloud(day(90), null), true);
+  // The daily overview has no cloud figure and always passes.
+  assert.equal(withinMaxCloud(day(null, 'VIIRS'), 10), true);
+  assert.equal(withinMaxCloud(day(9, 'S2'), 10), true);
+});
+
+test('withinMaxCloud compares the whole percent a day card shows', () => {
+  const day = (max) => ({ product: 'S30', cloud: { min: 0, max } });
+  // The card reads "10% cloud" for 10.2%, so ≤10% keeps it.
+  assert.equal(withinMaxCloud(day(10.2), 10), true);
+  // 10.6% reads "11% cloud" and leaves.
+  assert.equal(withinMaxCloud(day(10.6), 10), false);
+});
+
+test('maxCloudPercent reads the option values and rejects the rest', () => {
+  assert.deepEqual(
+    ['any', '50', '20', '10', '33', null, undefined, 20].map(maxCloudPercent),
+    [null, 50, 20, 10, null, null, null, 20],
   );
 });
