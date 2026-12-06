@@ -3,6 +3,7 @@ import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { gstime } from 'satellite.js';
 import { reckonEarthFixed, sampleOrbit } from './motion.js';
+import { chevronNear } from './orbitChevrons.js';
 import {
   createRenderPace,
   createScreenSpeed,
@@ -305,7 +306,7 @@ export function createRendering({
     const changed = [];
     for (const path of layerState._orbitPaths.values()) {
       path.item.show = show;
-      changed.push(path.item);
+      changed.push(path.item, ..._chevronLooks(path));
     }
     if (sets && changed.length) sets.rings.upsert(changed);
   }
@@ -314,7 +315,7 @@ export function createRendering({
     const path = layerState._orbitPaths.get(noradId);
     if (!path || path.item.show === show) return;
     path.item.show = show;
-    sets?.rings.upsert([path.item]);
+    sets?.rings.upsert([path.item, ..._chevronLooks(path)]);
   }
 
   /**
@@ -337,7 +338,7 @@ export function createRendering({
       kind: 'solid',
       color: withAlpha(path.color, RING_ALPHA * effective),
     };
-    sets?.rings.upsert([path.item]);
+    sets?.rings.upsert([path.item, ..._chevronLooks(path)]);
     return true;
   }
 
@@ -571,9 +572,10 @@ export function createRendering({
 
   /** Remove every orbit ring. */
   function _clearOrbitPaths() {
-    const ids = [...layerState._orbitPaths.values()].map(
-      (path) => path.item.id,
-    );
+    const ids = [...layerState._orbitPaths.values()].flatMap((path) => [
+      path.item.id,
+      ..._chevronIds(path),
+    ]);
     layerState._orbitPaths.clear();
     if (sets && ids.length) sets.rings.remove(ids);
   }
@@ -805,12 +807,10 @@ export function createRendering({
     publishFocusTargetAt({ ...target, viewer: layerState._viewer });
   }
 
-  /** A ring's positions rotated from its bake-time frame to `gmst`'s. */
-  function _ringPositions(path, gmst) {
-    const angle = -(gmst - path.gmstAtBake);
+  /** Baked ECEF points turned about the pole by `angle`, packed. */
+  function _turned(base, angle) {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
-    const base = path.base;
     const out = new Float64Array(base.length * 3);
     for (let i = 0; i < base.length; i++) {
       const p = base[i];
@@ -821,11 +821,83 @@ export function createRendering({
     return out;
   }
 
+  /** A ring's positions rotated from its bake-time frame to `gmst`'s. */
+  function _ringPositions(path, gmst) {
+    return _turned(path.base, -(gmst - path.gmstAtBake));
+  }
+
+  /**
+   * The ring's direction chevrons (orbitChevrons.js), baked with it in its
+   * frame: one 3D line item each, `${ring id}:chevron:${k}`, in the ring's
+   * colour and width. None where the orbits part cannot make them.
+   */
+  function _bakeChevrons(path, sat, bakeDate) {
+    const chevrons =
+      parts.orbits.computeOrbitChevrons?.(sat.satrec, bakeDate) ?? [];
+    const meanMotion = Number(sat.satrec?.no); // radians per minute
+    path.periodSec = meanMotion > 0 ? (2 * Math.PI * 60) / meanMotion : null;
+    path.chevrons = chevrons.map((chevron, k) => ({
+      atMs: chevron.atMs,
+      base: chevron.points,
+      item: {
+        id: `${path.item.id}:chevron:${k}`,
+        positions: null,
+        widthPx: path.item.widthPx,
+        mode: '3d',
+        style: path.item.style,
+        show: path.item.show,
+      },
+    }));
+  }
+
+  /**
+   * Turn the chevrons to `gmst`, in the ring's style, each hidden while the
+   * satellite is beside it at `nowMs` or the ring is hidden.
+   * @returns {object[]} Their items, to upsert with the ring's.
+   */
+  function _chevronItems(path, gmst, nowMs) {
+    if (!path.chevrons?.length) return [];
+    const angle = -(gmst - path.gmstAtBake);
+    return path.chevrons.map((chevron) => {
+      chevron.item.positions = _turned(chevron.base, angle);
+      chevron.item.style = path.item.style;
+      chevron.item.show =
+        path.item.show !== false &&
+        !(
+          Number.isFinite(nowMs) &&
+          path.periodSec > 0 &&
+          chevronNear(chevron.atMs, nowMs, path.periodSec)
+        );
+      return chevron.item;
+    });
+  }
+
+  /** The chevrons' items as they are, restyled and reshown from the ring. */
+  function _chevronLooks(path) {
+    if (!path.chevrons?.length) return [];
+    return path.chevrons.map((chevron) => {
+      chevron.item.style = path.item.style;
+      if (path.item.show === false) chevron.item.show = false;
+      else
+        chevron.item.show = !(
+          path.periodSec > 0 &&
+          chevronNear(chevron.atMs, layerState.now(), path.periodSec)
+        );
+      return chevron.item;
+    });
+  }
+
+  /** The ids of a ring's chevrons. */
+  const _chevronIds = (path) =>
+    (path.chevrons ?? []).map((chevron) => chevron.item.id);
+
   /**
    * Show orbital path for a satellite: the ring over one orbit, baked once
    * in ECEF at the current GMST, drawn where it is in front of the globe and
    * hidden by the Earth behind it, and turned with the Earth each
-   * `RING_ROTATION_MS` (`_updateOrbitPathRotations`).
+   * `RING_ROTATION_MS` (`_updateOrbitPathRotations`). Direction chevrons
+   * ride it at uniform steps of orbital time (`_bakeChevrons`), turned,
+   * dimmed, hidden and rebaked with it; the one beside the satellite hides.
    */
 
   function _showOrbitPath(noradId, color) {
@@ -865,8 +937,12 @@ export function createRendering({
       // No `depthFail` style: the part behind the Earth is hidden by it.
       show: true,
     };
+    _bakeChevrons(path, sat, bakeDate);
     layerState._orbitPaths.set(noradId, path);
-    sets?.rings.upsert([path.item]);
+    sets?.rings.upsert([
+      path.item,
+      ..._chevronItems(path, path.gmstAtBake, path.bakeMs),
+    ]);
   }
 
   /**
@@ -903,6 +979,8 @@ export function createRendering({
     const gmst = gstime(nowDate);
     const nowMs = nowDate.getTime();
     const changed = [];
+    // Chevrons a rebake no longer makes.
+    const gone = [];
     for (const [noradId, path] of layerState._orbitPaths) {
       if (onlyNorads && !onlyNorads.has(noradId)) continue;
       if (onlyNorads && path.item.show === false) continue;
@@ -922,18 +1000,23 @@ export function createRendering({
             centered: true,
           });
           if (fresh.length >= 2) {
+            const was = _chevronIds(path);
             path.base = fresh;
             path.bakeMs = nowMs;
             path.gmstAtBake = gmst;
             path.item.positions = _ringPositions(path, gmst);
-            changed.push(path.item);
+            _bakeChevrons(path, sat, nowDate);
+            const kept = new Set(_chevronIds(path));
+            gone.push(...was.filter((id) => !kept.has(id)));
+            changed.push(path.item, ..._chevronItems(path, gmst, nowMs));
             continue;
           }
         }
       }
       path.item.positions = _ringPositions(path, gmst);
-      changed.push(path.item);
+      changed.push(path.item, ..._chevronItems(path, gmst, nowMs));
     }
+    if (gone.length) sets?.rings.remove(gone);
     if (changed.length) sets?.rings.upsert(changed);
   }
 
@@ -945,7 +1028,7 @@ export function createRendering({
     const path = layerState._orbitPaths.get(noradId);
     if (!path) return;
     layerState._orbitPaths.delete(noradId);
-    sets?.rings.remove([path.item.id]);
+    sets?.rings.remove([path.item.id, ..._chevronIds(path)]);
   }
 
   /**

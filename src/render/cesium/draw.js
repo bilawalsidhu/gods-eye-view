@@ -3960,15 +3960,26 @@ export function createCesiumDraw({
    * positions, in its colour where the surface hides it (so it draws over
    * the surface), as one colour where it had segments of its own. One with
    * segments runs from its first shown segment to its last, and is hidden
-   * with none shown.
+   * with none shown. A dashed one with `preserveDashOnDepthFail` keeps its
+   * dash where the surface hides it (a ring over mountains or 3D tiles);
+   * every other one is solid there.
    */
   function overlayLine(item) {
     if (item.mode !== 'draped') return item;
-    const { segmentColors, segmentShow, clampTo, ...rest } = item;
+    const {
+      segmentColors,
+      segmentShow,
+      clampTo,
+      preserveDashOnDepthFail,
+      ...rest
+    } = item;
     const line = {
       ...rest,
       mode: '3d',
-      depthFail: { kind: 'solid', color: item.style.color },
+      depthFail:
+        preserveDashOnDepthFail === true && item.style.kind === 'dash'
+          ? item.style
+          : { kind: 'solid', color: item.style.color },
       overlaid: true,
     };
     if (segmentShow?.length) {
@@ -4018,8 +4029,15 @@ export function createCesiumDraw({
   }
 
   /** An overlay line's look but its colours (its depth-fail style is its
-   *  colour too). */
-  const overlayShape = (item) => lineLook({ ...item, depthFail: null }, true);
+   *  colour too, solid or, kept dashed, its dash). */
+  const overlayShape = (item) =>
+    lineLook(
+      {
+        ...item,
+        depthFail: item.depthFail?.kind === 'dash' ? { kind: 'dash' } : null,
+      },
+      true,
+    );
 
   /** Stop tracking a line no longer drawn over the surface for a draped
    *  one. */

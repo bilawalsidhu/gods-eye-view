@@ -2,7 +2,12 @@ import { layerKindOf } from './layerRowState.js';
 import { ref, shallowRef, watch } from 'vue';
 import { assistantLocation } from './assistantLocation.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
-import { destinationPoint } from '../geoDistance.js';
+import { destinationPoint, initialBearingDeg } from '../geoDistance.js';
+import {
+  inOrbit,
+  ORBITAL_MIN_ALTITUDE_M,
+  sensorVolume,
+} from '../satelliteSensorVolume.js';
 import { isStreetViewerExpanded } from './streetLevelViewerPlacement.js';
 import { CCTV_SELECTED_EVENT } from './cctvEvents.js';
 import {
@@ -33,7 +38,12 @@ import {
   isTrackingSelectionGesture,
 } from '../data/trackingClickGesture.js';
 import { applicationHooksOf } from '../render/applicationHooks.js';
-import { findCamera, findGlobe, rendererOf } from '../render/rendererOf.js';
+import {
+  findCamera,
+  findFrame,
+  findGlobe,
+  rendererOf,
+} from '../render/rendererOf.js';
 import { WORLD_FOCUS_FRAMING } from '../worldFocus.js';
 import { heightsOf } from '../queries/heights.js';
 import { t } from '../i18n/index.js';
@@ -624,29 +634,58 @@ export function installEntityContext({
   }
 
   // The selected item's dashed amber ring redraws only when its centre,
-  // height or radius changes, so a parked view asks for no frames.
-  const RING_AIR_CEILING_M = 30000;
+  // height or radius changes, so a parked view asks for no frames. It is
+  // drawn over the surface (an `overlay` line kept dashed where the surface
+  // hides it), so mountains and 3D tiles never cut it and it never shows
+  // through the far side of the Earth. A satellite gets no ring: one sensor
+  // volume instead, from the satellite down to its footprint
+  // (src/satelliteSensorVolume.js).
   const ringHeightM = (altitudeM) =>
     Number.isFinite(altitudeM) &&
     altitudeM > 0 &&
-    altitudeM < RING_AIR_CEILING_M
+    altitudeM < ORBITAL_MIN_ALTITUDE_M
       ? altitudeM
       : 0;
   const RING_COLOR = '#ffb020';
+  const RING_DASH = Object.freeze({
+    kind: 'dash',
+    color: RING_COLOR,
+    length: 40,
+    pattern16: 0xff00,
+  });
+  // The sensor volume: a thin dashed footprint, gossamer edge rays and
+  // airy walls, all in the ring's amber.
+  const SENSOR_FOOTPRINT_DASH = Object.freeze({
+    kind: 'dash',
+    color: RING_COLOR,
+    length: 24,
+    pattern16: 0xff00,
+  });
+  const SENSOR_RAY_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.55]);
+  const SENSOR_WALL_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.08]);
   let ringCentre = null;
+  // The item `ringCentre` was for: a bearing is never taken across items.
+  let ringCentreKey = null;
   let ringCovered = false;
   let radiusRing = null;
+  let sensorWalls = null;
   let ringPositions = null;
+  // The tracked satellite's sensor volume, in place of `ringPositions`.
+  let ringVolume = null;
   let ringRadiusKm = null;
   let ringPlaceKey = '';
-  let ringHeight = 0;
   let ringOwned = false;
   // Only the open item's own ring follows its position.
   let ringKey = null;
+  function disposeSensorWalls() {
+    sensorWalls?.dispose();
+    sensorWalls = null;
+  }
   function drawRing() {
-    if (ringCovered || !ringPositions) {
+    if (ringCovered || (!ringPositions && !ringVolume)) {
       radiusRing?.dispose();
       radiusRing = null;
+      disposeSensorWalls();
       rendererOf(viewer)?.requestRender?.();
       return;
     }
@@ -655,21 +694,56 @@ export function installEntityContext({
       pickable: false,
     });
     if (!radiusRing) return;
-    radiusRing.upsert([
-      {
-        id: 'radius',
-        // Draped on the ground, or a line in the air at an aircraft's level.
-        mode: ringHeight > 0 ? 'geodesic' : 'draped',
-        positions: ringPositions,
-        widthPx: 3,
-        style: {
-          kind: 'dash',
-          color: RING_COLOR,
-          length: 40,
-          pattern16: 0xff00,
+    if (ringVolume) {
+      const volume = ringVolume;
+      radiusRing.set([
+        {
+          id: 'footprint',
+          mode: 'draped',
+          clampTo: 'overlay',
+          preserveDashOnDepthFail: true,
+          positions: volume.footprint,
+          widthPx: 1.5,
+          style: SENSOR_FOOTPRINT_DASH,
         },
-      },
-    ]);
+        ...volume.ground.corners.map((_, index) => ({
+          id: `ray-${index}`,
+          mode: '3d',
+          positions: volume.rays.positions.slice(index * 2, index * 2 + 2),
+          widthPx: 1,
+          style: { kind: 'solid', color: SENSOR_RAY_COLOR },
+        })),
+      ]);
+      sensorWalls ??=
+        rendererOf(viewer)?.draw?.meshes?.({
+          id: 'context-sensor-volume',
+          pickable: false,
+        }) ?? null;
+      sensorWalls?.set([
+        {
+          id: 'walls',
+          origin: volume.walls.origin,
+          positions: volume.walls.positions,
+          indices: volume.walls.indices,
+          color: SENSOR_WALL_COLOR,
+          flat: true,
+        },
+      ]);
+    } else {
+      disposeSensorWalls();
+      radiusRing.set([
+        {
+          id: 'radius',
+          // Over the surface, on the ground or at an aircraft's level.
+          mode: 'draped',
+          clampTo: 'overlay',
+          preserveDashOnDepthFail: true,
+          positions: ringPositions,
+          widthPx: 3,
+          style: RING_DASH,
+        },
+      ]);
+    }
     rendererOf(viewer)?.requestRender?.();
   }
   function coverRadiusRing(covered) {
@@ -695,6 +769,10 @@ export function installEntityContext({
       lon: live.longitude,
       altitudeM: live.altitudeM,
       onGround: live.onGround === true,
+      // A satellite's ground-track bearing orients its sensor's footprint.
+      ...(Number.isFinite(live.groundTrackDeg) && {
+        headingDeg: live.groundTrackDeg,
+      }),
     };
   }
   function recordCentre(card) {
@@ -713,6 +791,20 @@ export function installEntityContext({
       onGround: fresh.onGround === true,
     };
   }
+  // The open satellite's imaging sensor from the bundled pack, or null.
+  function ringSensor() {
+    const card = store.card;
+    if (card?.layerId !== 'satellites' || ringKey !== card.key) return null;
+    try {
+      return store.satellite?.(card.identity?.id)?.sensor?.imaging ?? null;
+    } catch {
+      return null;
+    }
+  }
+  function clearRingShape() {
+    ringPositions = null;
+    ringVolume = null;
+  }
   function setRadiusRing(centre, radiusKm, { owned } = {}) {
     if (owned !== undefined) ringOwned = owned;
     // A hand-over of ownership alone leaves the ring as it is.
@@ -721,9 +813,11 @@ export function installEntityContext({
       ringOwned = false;
       ringKey = null;
       ringCentre = null;
+      ringCentreKey = null;
       radiusRing?.dispose();
       radiusRing = null;
-      ringPositions = null;
+      disposeSensorWalls();
+      clearRingShape();
       ringRadiusKm = null;
       ringPlaceKey = '';
       syncRingFollow();
@@ -734,47 +828,114 @@ export function installEntityContext({
     ringKey = centre.key === undefined ? (card?.key ?? null) : centre.key;
     if (ringFollowsCard())
       centre = trackedCentre(card) ?? recordCentre(card) ?? centre;
+    // A satellite with no bearing of its own this time keeps the one it
+    // had, or takes the one from where it was to where it is.
+    const orbital = inOrbit(centre.altitudeM, centre.onGround);
+    if (
+      orbital &&
+      !Number.isFinite(centre.headingDeg) &&
+      ringCentre &&
+      ringCentreKey === ringKey
+    ) {
+      const moved =
+        ringCentre.lat !== centre.lat || ringCentre.lon !== centre.lon;
+      const headingDeg = moved
+        ? initialBearingDeg(
+            ringCentre.lat,
+            ringCentre.lon,
+            centre.lat,
+            centre.lon,
+          )
+        : ringCentre.headingDeg;
+      if (Number.isFinite(headingDeg)) centre = { ...centre, headingDeg };
+    }
     ringCentre = centre;
-    const height = centre.onGround ? 0 : ringHeightM(centre.altitudeM);
-    const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}`;
-    if (ringPositions && placeKey === ringPlaceKey && radiusKm === ringRadiusKm)
+    ringCentreKey = ringKey;
+    const sensor = orbital ? ringSensor() : null;
+    const height = orbital
+      ? Math.round(centre.altitudeM)
+      : centre.onGround
+        ? 0
+        : ringHeightM(centre.altitudeM);
+    // A satellite's volume also turns with its track (to a tenth of a degree).
+    const heading =
+      orbital && Number.isFinite(centre.headingDeg)
+        ? centre.headingDeg.toFixed(1)
+        : '';
+    const placeKey = `${centre.lat.toFixed(4)}:${centre.lon.toFixed(4)}:${Math.round(height)}:${heading}:${sensor?.id ?? ''}`;
+    if (
+      (ringPositions || ringVolume) &&
+      placeKey === ringPlaceKey &&
+      radiusKm === ringRadiusKm
+    )
       return syncRingFollow();
     ringPlaceKey = placeKey;
-    ringHeight = height;
-    const segments = 96;
     ringRadiusKm = radiusKm;
-    ringPositions = Array.from({ length: segments + 1 }, (_, index) => {
-      const bearing = ((index % segments) * 360) / segments;
-      const { lat, lon } = destinationPoint(
-        centre.lat,
-        centre.lon,
-        bearing,
-        radiusKm * 1000,
-      );
-      return fromDegreesInto(lon, lat, height, {});
-    });
+    clearRingShape();
+    if (orbital) {
+      ringVolume = sensorVolume({
+        lat: centre.lat,
+        lon: centre.lon,
+        altitudeM: centre.altitudeM,
+        headingDeg: centre.headingDeg,
+        sensor,
+        radiusKm,
+      });
+    } else {
+      const segments = 96;
+      ringPositions = Array.from({ length: segments + 1 }, (_, index) => {
+        const bearing = ((index % segments) * 360) / segments;
+        const { lat, lon } = destinationPoint(
+          centre.lat,
+          centre.lon,
+          bearing,
+          radiusKm * 1000,
+        );
+        return fromDegreesInto(lon, lat, height, {});
+      });
+    }
     drawRing();
     syncRingFollow();
   }
 
   // Every 4 s, open or collapsed, follow a moving item's tracked position or
-  // latest record, redrawing only when it moves.
+  // latest record, redrawing only when it moves. A satellite's sensor volume
+  // (several kilometres a second) also follows it as frames draw, at most
+  // every SENSOR_FOLLOW_MS of wall time, so its apex stays on the satellite.
   const RING_FOLLOW_MS = 4000;
+  const SENSOR_FOLLOW_MS = 100;
   let ringFollowTimer = null;
+  let sensorFollowOff = null;
+  let sensorFollowedAt = -Infinity;
   function ringFollowsCard() {
     return Boolean(store.card?.moving) && ringKey === store.card.key;
   }
   function followRing() {
-    if (!ringPositions || !ringCentre || !ringFollowsCard()) return;
+    if ((!ringPositions && !ringVolume) || !ringCentre || !ringFollowsCard())
+      return;
     setRadiusRing({ ...ringCentre, key: ringKey }, ringRadiusKm);
   }
+  function followSensorFrame() {
+    const now = globalThis.performance?.now?.() ?? Date.now();
+    if (now - sensorFollowedAt < SENSOR_FOLLOW_MS) return;
+    sensorFollowedAt = now;
+    followRing();
+  }
   function syncRingFollow() {
-    const wanted = Boolean(ringPositions) && ringFollowsCard();
+    const wanted = Boolean(ringPositions || ringVolume) && ringFollowsCard();
     if (wanted && !ringFollowTimer)
       ringFollowTimer = setInterval(followRing, RING_FOLLOW_MS);
     else if (!wanted && ringFollowTimer) {
       clearInterval(ringFollowTimer);
       ringFollowTimer = null;
+    }
+    const perFrame = wanted && Boolean(ringVolume);
+    if (perFrame && !sensorFollowOff)
+      sensorFollowOff =
+        findFrame(viewer)?.on?.('preRender', followSensorFrame) ?? null;
+    else if (!perFrame && sensorFollowOff) {
+      sensorFollowOff();
+      sensorFollowOff = null;
     }
   }
   const stopRingFollow = watch(
@@ -811,7 +972,11 @@ export function installEntityContext({
   const stopRingScope = watch(
     () => [store.layerRevision, store.managerVersion],
     () => {
-      if (!ringOwned && ringPositions && !store.liveLayers().length)
+      if (
+        !ringOwned &&
+        (ringPositions || ringVolume) &&
+        !store.liveLayers().length
+      )
         setRadiusRing(null);
     },
   );

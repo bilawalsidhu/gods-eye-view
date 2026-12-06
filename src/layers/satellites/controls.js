@@ -607,7 +607,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     /**
      * Get info about the currently tracked satellite.
-     * @returns {{ noradId: number, name: string, latitude: number, longitude: number, altitudeM: number }|null}
+     * @returns {{ noradId: number, name: string, latitude: number, longitude: number, altitudeM: number, groundTrackDeg: ?number }|null}
      */
     getTrackedInfo() {
       if (
@@ -625,6 +625,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         latitude: pos.latitude,
         longitude: pos.longitude,
         altitudeM: pos.altitude,
+        // Degrees clockwise from north, or null (orbits.js).
+        groundTrackDeg: pos.groundTrackDeg ?? null,
       };
     },
 

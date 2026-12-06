@@ -13,7 +13,9 @@ import {
   GROUND_VIEW_WIDTH_PX,
   GROUND_ZOOM,
   SWATH_SHARE,
+  TRACK_ARROW_AHEAD_PX,
   groundFrame,
+  groundTrackPaths,
 } from './satelliteSwath.js';
 import {
   ESRI_IMAGERY_PLACES_CARD_CREDIT,
@@ -707,5 +709,142 @@ test("the ground view draws the map sources' tiles and place names from their ow
   assert.equal(
     view('.satellite-ground__credit summary')[0].textContent,
     'Example imagery · Example names',
+  );
+});
+
+/** A ground track heading north-east over `lon` at `atMs`, a point a minute. */
+function trackThrough(
+  lat,
+  lon,
+  atMs,
+  { noradId = '25544', minutes = 20 } = {},
+) {
+  const points = [];
+  for (let m = -minutes; m <= minutes; m++)
+    points.push({
+      latitude: lat + m * 0.5,
+      longitude: lon + m * 3,
+      atMs: atMs + m * 60_000,
+    });
+  return { noradId, atMs, points };
+}
+
+const coordinates = (d) =>
+  [...d.matchAll(/([ML])(-?[\d.]+) (-?[\d.]+)/g)].map(([, op, x, y]) => [
+    op,
+    Number(x),
+    Number(y),
+  ]);
+
+test('the ground track passes through the dot, runs on across the antimeridian and points the way it flies', () => {
+  const atMs = Date.UTC(2026, 11, 5, 12);
+  const { points } = trackThrough(10, 178, atMs);
+  const paths = groundTrackPaths(points, atMs, 6, { scale: 1.5 });
+  const line = coordinates(paths.path);
+  assert.equal(line.length, points.length);
+  assert.equal(line.filter(([op]) => op === 'M').length, 1, 'one run');
+  // Through the dot: the point at the instant is the view's centre.
+  const centre = line[20];
+  assert.deepEqual(centre.slice(1), [0, 0]);
+  assert.deepEqual(paths.centre, { latitude: 10, longitude: 178 });
+  // Past 180°E it carries on east rather than jumping across the map.
+  for (let i = 1; i < line.length; i++)
+    assert.ok(line[i][1] > line[i - 1][1], `east at ${i}`);
+  assert.ok(line.at(-1)[1] < (2 ** 6 * 256) / 2, 'never spans the map');
+  // The arrow sits ahead of the dot (north-east, so up and right on the
+  // map), at its distance on screen whatever the scale.
+  const arrow = coordinates(paths.arrow);
+  const [, tipX, tipY] = arrow[1];
+  assert.ok(tipX > 0 && tipY < 0, 'ahead, the way it flies');
+  assert.ok(
+    Math.abs(Math.hypot(tipX, tipY) * 1.5 - TRACK_ARROW_AHEAD_PX) < 0.05,
+  );
+  // A gap in time breaks the line.
+  const gapped = points.filter((_, i) => i !== 25);
+  assert.equal(
+    coordinates(groundTrackPaths(gapped, atMs, 6).path).filter(
+      ([op]) => op === 'M',
+    ).length,
+    2,
+  );
+  assert.equal(groundTrackPaths(points.slice(0, 1), atMs, 6), null);
+});
+
+test('the ground view draws the satellite’s own ground track for the instant it shows, and never another’s', async (t) => {
+  const atMs = Date.UTC(2026, 11, 5, 12);
+  const tracks = {
+    25544: trackThrough(20, 30, atMs, { noradId: '25544' }),
+    20580: trackThrough(-10, -60, atMs + 5_000, { noradId: '20580' }),
+  };
+  const asked = [];
+  const props = reactive({
+    lat: 20,
+    lon: 30,
+    active: true,
+    swathKm: 290,
+    noradId: '25544',
+    groundTrack: () => {
+      asked.push(props.noradId);
+      return tracks[props.noradId];
+    },
+  });
+  const $$ = mount(t, props);
+  await turn();
+  await nextTick();
+  const [svg] = $$('.satellite-ground__track');
+  assert.ok(svg, 'the track is drawn');
+  assert.ok(svg.closest('.satellite-ground__scale'), 'at the tiles’ scale');
+  assert.equal(svg.dataset.noradId, '25544');
+  assert.equal(Number(svg.dataset.atMs), atMs);
+  assert.ok($$('.satellite-ground__track-line')[0].getAttribute('d'));
+  assert.ok($$('.satellite-ground__track-arrow')[0].getAttribute('d'));
+  assert.equal($$('.satellite-ground__swath').length, 1, 'with the swath');
+
+  // A new pick: its own track at once, for its own instant.
+  props.noradId = '20580';
+  props.lat = -10;
+  props.lon = -60;
+  await nextTick();
+  await turn();
+  await nextTick();
+  const [next] = $$('.satellite-ground__track');
+  assert.equal(next.dataset.noradId, '20580');
+  assert.equal(Number(next.dataset.atMs), atMs + 5_000);
+  assert.ok(asked.includes('20580'));
+
+  // A track handed over for another satellite is never drawn.
+  tracks['99999'] = { ...tracks['25544'] };
+  props.noradId = '99999';
+  await nextTick();
+  await turn();
+  await nextTick();
+  assert.equal($$('.satellite-ground__track').length, 0);
+});
+
+test('a scrub that jumps the satellite takes a new still and track at once', async (t) => {
+  const atMs = Date.UTC(2026, 11, 5, 12);
+  let track = trackThrough(20, 30, atMs);
+  const props = reactive({
+    lat: 20,
+    lon: 30,
+    active: true,
+    swathKm: 290,
+    noradId: '25544',
+    groundTrack: () => track,
+  });
+  const $$ = mount(t, props);
+  await turn();
+  await nextTick();
+  assert.equal(Number($$('.satellite-ground__track')[0].dataset.atMs), atMs);
+  // Scrubbed half an orbit on: thousands of kilometres in no time.
+  track = trackThrough(-40, 150, atMs + 2_700_000);
+  props.lat = -40;
+  props.lon = 150;
+  await nextTick();
+  await turn();
+  await nextTick();
+  assert.equal(
+    Number($$('.satellite-ground__track')[0].dataset.atMs),
+    atMs + 2_700_000,
   );
 });

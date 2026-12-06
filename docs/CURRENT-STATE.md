@@ -1547,7 +1547,11 @@ top image stays on its first view. Off-screen or hidden previews suspend
 automatic switching and motion (`EntityPreview.vue`). On other model cards,
 Play/Pause also controls model motion. A new pick
 scrolls the panel back to the top. A satellite's ground view shows a map with
-a ground point, the swath outline when available, a place or sea name, and
+a ground point, the swath outline when available, its ground track through
+the point with an arrow the way it flies (the satellites layer's
+`groundTrack`, a quarter orbit either side, taken with the still for the same
+NORAD id and instant, so a new pick or a scrub never shows another's;
+`groundTrackPaths` in `src/ui/satelliteSwath.js`), a place or sea name, and
 expandable attribution. The view is taken again
 after enough movement to change the footprint, with a minimum interval between
 captures (`SatelliteGroundView.vue`). A
@@ -1570,15 +1574,26 @@ of its own that frees its graphics context as it closes; the model comes from
 the fleet set loaded at startup, so opening a card fetches no model.
 
 The selected item's Nearby control draws a dashed amber ring at the same
-radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). A
-satellite uses its swath radius when known. The ring lies on the ground except
-for airborne aircraft below 30 km, whose rings are drawn at flight level.
-Every 4 s the ring reads a moving item's tracked position or latest record,
-including while Context is collapsed. Show range on map (a circle icon) is
+radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). The
+ring lies on the ground except for airborne aircraft below 30 km, whose rings
+are drawn at flight level. It is drawn over the surface (a draped line clamped
+as an `overlay`, kept dashed where the surface hides it with
+`preserveDashOnDepthFail`), so mountains and 3D tiles never cut it and the
+renderer hides it past the horizon. A satellite (30 km up or more) gets no
+ring: one sensor volume instead (`src/satelliteSensorVolume.js`), from the
+satellite down to a thin dashed footprint, with four faint edge rays and
+translucent walls. Where its imaging sensor is known and has a Swath at its
+altitude (`swathBands` in `src/cockpitSwath.js`), the footprint is that Swath
+as one scene square to its ground track (off to the look side for a radar);
+otherwise it is a nadir cone of the Context radius, so the Radius slider sizes
+it. Every 4 s the ring reads a moving item's tracked position or latest record,
+including while Context is collapsed; a satellite's volume also follows it as
+frames draw, at most every 100 ms. Show range on map (a circle icon) is
 on by default and remembers its state. Only a change in centre, height or
 radius redraws the ring. Collapsing Context keeps the ring with the selection.
 Clean View and recording hide it, also while Context is collapsed. Entering the
-Cockpit, clearing the selection or turning the toggle off removes it.
+Cockpit (the orbital view draws its own swath), clearing the selection or
+turning the toggle off removes it, a satellite's volume with it.
 
 ### Worldwide count tiles
 
@@ -2678,7 +2693,12 @@ The satellites layer draws through the renderer's draw port and does not
 reach Cesium: the dots are one point set moved in a single write a frame, the
 tracked satellite's dot a set of its own drawn where the follow camera framed
 it, and the orbit rings a line set hidden by the Earth behind it (no part drawn
-through the globe) and turned with the Earth each second. A caller handing it a Cesium viewer, with no
+through the globe) and turned with the Earth each second. Twelve direction
+chevrons ride each ring at uniform steps of orbital time, anchored to the
+epoch so a rebake or scrub never moves them along it
+(`src/layers/satellites/orbitChevrons.js`): short 3D V marks in the ring's
+style, turned, dimmed and hidden with it, the one beside the satellite
+hidden. A caller handing it a Cesium viewer, with no
 renderer bound, loads the `./render/cesium/unbound` export once first.
 
 The ISS (NORAD 25544, by number, not name) is drawn as NASA's 3D model within

@@ -124,6 +124,11 @@ optional:
 - A line item's `depthFail` style, solid or dashed, draws the parts behind
   the surface (the Draw tool's rubber band is dashed there too); without one
   they are hidden.
+- `LineItem.preserveDashOnDepthFail`: a dashed draped line drawn over the
+  surface (`clampTo: 'overlay'`, or where the renderer cannot drape) keeps
+  its dash where the surface hides it instead of the solid colour it draws
+  there by default (the Context ring over mountains and 3D tiles); it is
+  still hidden past the horizon.
 - `LineItem.ageFade` (capability `lineAgeFade`, `LineAgeFade`) fades a
   line with the age of its points on the scene clock (`frame.setTime`):
   each position has a time, a point's recency is

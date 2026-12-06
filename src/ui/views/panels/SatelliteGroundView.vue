@@ -4,7 +4,7 @@ import { greatCircleKm } from '../../../geoDistance.js';
 import { nearestCity } from '../../../data/wikidataCities.js';
 import { placeBelow } from '../../../data/placeBelow.js';
 import { cardImagery, imageryBlock, imageryCredit, onTileMap } from '../../mapTiles.js';
-import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSwath.js';
+import { GROUND_VIEW_WIDTH_PX, groundFrame, groundTrackPaths, swathPaths } from '../../satelliteSwath.js';
 
 // The ground beneath the satellite, from cardImagery(). The still is
 // retaken as the satellite moves, and its tiles load only while the view shows.
@@ -14,6 +14,10 @@ import { GROUND_VIEW_WIDTH_PX, groundFrame, swathPaths } from '../../satelliteSw
 // street-block scale; over open water or empty land, where a close view
 // would be a blank, it stands well back so coasts and terrain show. The
 // imagery's credit sits at the foot. The long form expands on demand.
+// With its ground track known, the track runs through the satellite's dot,
+// as a flight's path does, with an arrow the way it flies: the track is
+// taken with the still, for the same satellite and instant, so a new pick or
+// a scrub never shows another's.
 const props = defineProps({
   lat: { type: Number, default: null },
   lon: { type: Number, default: null },
@@ -21,6 +25,13 @@ const props = defineProps({
   active: { type: Boolean, default: false },
   /** The swath it sees, in km: drawn to scale on the ground when known. */
   swathKm: { type: Number, default: null },
+  /** The satellite's NORAD id: a track for another is never drawn. */
+  noradId: { type: [String, Number], default: null },
+  /**
+   * Its ground track now: `() => {noradId, atMs, points}` or null
+   * (the satellites layer's `groundTrack`).
+   */
+  groundTrack: { type: Function, default: null },
 });
 
 const hasSwath = computed(() => Number.isFinite(props.swathKm) && props.swathKm > 0);
@@ -35,6 +46,19 @@ function viewWidth() {
   return Number.isFinite(width) && width > 0 ? width : GROUND_VIEW_WIDTH_PX;
 }
 
+/** The ground track for this satellite now, or null (keyed: its id and instant). */
+function trackNow() {
+  let track = null;
+  try {
+    track = props.groundTrack?.() ?? null;
+  } catch {
+    track = null;
+  }
+  if (!Array.isArray(track?.points) || track.points.length < 2 || !Number.isFinite(track.atMs)) return null;
+  if (props.noradId == null || String(track.noradId) !== String(props.noradId)) return null;
+  return { noradId: String(track.noradId), atMs: track.atMs, points: track.points };
+}
+
 /** The spot the still was taken at, how close it looks and what is near. */
 const spot = ref(null);
 let taking = 0;
@@ -42,8 +66,12 @@ let takenAt = 0;
 let framedWidth = 0;
 async function take() {
   if (!Number.isFinite(props.lat) || !Number.isFinite(props.lon)) return;
-  const lat = props.lat;
-  const lon = props.lon;
+  // Taken with the still: its centre is where the satellite is at the
+  // track's instant, so the dot, the ground and the track agree.
+  const track = trackNow();
+  const centre = track ? groundTrackPaths(track.points, track.atMs, 0)?.centre : null;
+  const lat = centre ? centre.latitude : props.lat;
+  const lon = centre ? centre.longitude : props.lon;
   const turn = ++taking;
   takenAt = Date.now();
   let city = null;
@@ -56,7 +84,7 @@ async function take() {
   framedWidth = hasSwath.value ? viewWidth() : 0;
   const frame = hasSwath.value ? groundFrame(lat, props.swathKm, framedWidth) : null;
   const zoom = frame ? frame.zoom : city ? CLOSE_ZOOM : WIDE_ZOOM;
-  spot.value = { lat, lon, zoom, scale: frame?.scale ?? 1, near: city?.name || '' };
+  spot.value = { lat, lon, zoom, scale: frame?.scale ?? 1, near: city?.name || '', track };
   if (city?.name) return;
   // The still is already visible while bundled geography names this point.
   const place = await placeBelow(lat, lon).catch(() => null);
@@ -90,19 +118,34 @@ watch(
 );
 // A swath that only becomes known after the still was taken reframes it.
 watch(hasSwath, (now) => now && props.active && take());
+// Another satellite: a new still and its own track at once.
+watch(
+  () => props.noradId,
+  (id, was) => {
+    if (props.active && String(id ?? '') !== String(was ?? '')) void take();
+  },
+);
 // The ground under the craft moves on (several kilometres a second), so the
 // still is taken again while it shows once the craft has gone a quarter of
 // its swath (25 km without one) from it, at most every RETAKE_MS: the
 // picture and its label stay on the ground it sees now, as Nearby does.
 const RETAKE_MS = 30_000;
+// With a ground track drawn: faster than any satellite's ground track
+// (about 8 km/s in low orbit), a move this far since the still is the clock
+// jumping (a scrub), retaken at once so the still and its track show the
+// instant now shown.
+const GROUND_SPEED_MAX_KM_S = 8;
 watch(
   () => [props.lat, props.lon],
   ([lat, lon]) => {
     const was = spot.value;
     if (!props.active || !was || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
     const reach = hasSwath.value ? props.swathKm / 4 : 25;
-    if (greatCircleKm(was, { lat, lon }) <= reach) return;
-    if (Date.now() - takenAt < RETAKE_MS) return;
+    const movedKm = greatCircleKm(was, { lat, lon });
+    if (movedKm <= reach) return;
+    const sinceMs = Date.now() - takenAt;
+    const jumped = Boolean(was.track) && movedKm > reach + (GROUND_SPEED_MAX_KM_S * Math.max(sinceMs, 1000)) / 1000;
+    if (sinceMs < RETAKE_MS && !jumped) return;
     void take();
   },
 );
@@ -118,6 +161,14 @@ const swath = computed(() => {
   const { lat, lon, zoom } = spot.value;
   return swathPaths(lat, lon, props.swathKm, zoom);
 });
+
+// The track and its arrow, in the same tile pixels as the swath.
+const track = computed(() => {
+  if (!onMap.value || !spot.value?.track) return null;
+  const { zoom, scale, track: taken } = spot.value;
+  return groundTrackPaths(taken.points, taken.atMs, zoom, { scale });
+});
+const TRACK_SVG_STYLE = 'position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none';
 
 const where = computed(() => {
   if (!spot.value) return '';
@@ -137,6 +188,10 @@ const where = computed(() => {
         <svg v-if="swath" class="satellite-ground__swath" aria-hidden="true">
           <path class="satellite-ground__swath-fill" :d="swath.fill" />
           <path class="satellite-ground__swath-edge" :d="swath.outline" />
+        </svg>
+        <svg v-if="track" class="satellite-ground__track" :style="TRACK_SVG_STYLE" :data-norad-id="spot.track.noradId" :data-at-ms="spot.track.atMs" aria-hidden="true">
+          <path class="satellite-ground__track-line" :d="track.path" fill="none" stroke="rgba(255, 230, 0, 0.85)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+          <path v-if="track.arrow" class="satellite-ground__track-arrow" :d="track.arrow" fill="rgba(255, 230, 0, 0.95)" stroke="none" />
         </svg>
       </div>
     </div>

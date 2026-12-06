@@ -6375,6 +6375,79 @@ test('a draped line clamped as an overlay draws over the surface and hides past 
     assert.equal(scene.added.length, 0);
   }));
 
+test('a dashed overlay line is solid where the surface hides it unless it asks to keep its dash', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    const { draw, frame } = drawOver(scene);
+    const set = draw.lines({ id: 'rings', clampTo: 'overlay' });
+    const at = (lon) => Cesium.Cartesian3.fromDegrees(lon, 0, 0);
+    const dash = {
+      kind: 'dash',
+      color: [1, 0.69, 0.125, 1],
+      length: 40,
+      pattern16: 0xff00,
+    };
+    const ring = (id, extra = {}) => ({
+      id,
+      positions: [at(0), at(0.01), at(0.02)],
+      widthPx: 1.5,
+      mode: 'draped',
+      style: dash,
+      ...extra,
+    });
+    const primitives = () => {
+      const all = [];
+      const walk = (p) => {
+        all.push(p);
+        if (typeof p?.get === 'function' && Number.isFinite(p.length))
+          for (let i = 0; i < p.length; i++) walk(p.get(i));
+      };
+      for (const host of scene.added) walk(host);
+      return all.filter(
+        (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+      );
+    };
+    const behind = (primitive) => primitive.depthFailAppearance.material.type;
+    const inFront = (primitive) => primitive.appearance.material.type;
+    set.set([ring('default'), ring('kept', { preserveDashOnDepthFail: true })]);
+    const [plain, kept] = ['default', 'kept'].map((id) =>
+      primitives().find((p) => p.geometryInstances.id.id === id),
+    );
+    assert.ok(plain && kept, 'both draw over the surface');
+    assert.equal(inFront(plain), Cesium.Material.PolylineDashType);
+    assert.equal(
+      behind(plain),
+      Cesium.Material.ColorType,
+      'solid behind the surface by default, as every draped overlay line was',
+    );
+    assert.equal(inFront(kept), Cesium.Material.PolylineDashType);
+    assert.equal(
+      behind(kept),
+      Cesium.Material.PolylineDashType,
+      'dashed behind the surface on request',
+    );
+    // A solid line asking to keep a dash it does not have stays solid.
+    set.set([
+      {
+        ...ring('solid', { preserveDashOnDepthFail: true }),
+        style: { kind: 'solid', color: [1, 1, 1, 1] },
+      },
+    ]);
+    assert.equal(behind(primitives()[0]), Cesium.Material.ColorType);
+    // Turning the request on rebuilds the line dashed behind the surface.
+    set.set([ring('ring')]);
+    assert.equal(behind(primitives()[0]), Cesium.Material.ColorType);
+    set.upsert([ring('ring', { preserveDashOnDepthFail: true })]);
+    assert.equal(primitives().length, 1);
+    assert.equal(behind(primitives()[0]), Cesium.Material.PolylineDashType);
+    // Still hidden past the horizon, as every overlay line is.
+    scene.camera.positionWC = new Cesium.Cartesian3(-2e7, 0, 0);
+    frame();
+    assert.equal(primitives()[0].show, false, 'past the horizon');
+    set.dispose();
+    assert.equal(scene.added.length, 0);
+  }));
+
 test('an overlay shape draws its fill on the ellipsoid over everything, and its outline over the surface culled at the horizon', () =>
   withImageClasses(() => {
     const scene = fakeScene();

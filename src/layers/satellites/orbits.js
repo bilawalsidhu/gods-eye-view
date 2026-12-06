@@ -14,6 +14,7 @@ import {
 } from '../../sources/orbitalElements.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { ORBIT_PATH_STEPS, ISS_NORAD } from './policy.js';
+import { orbitChevrons } from './orbitChevrons.js';
 
 /** The Earth's rotation rate, rad/s (WGS84). */
 const EARTH_ROTATION_RAD_S = 7.292115e-5;
@@ -227,6 +228,69 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     }
 
     return positions;
+  }
+
+  /**
+   * Direction chevrons round the ring `computeOrbitPath` bakes at
+   * `referenceDate` (`centered`): at uniform steps of orbital time
+   * (orbitChevrons.js), in the same frozen-GMST frame, so they turn with the
+   * ring. Each is `{atMs, points: [left wing, tip, right wing]}`, ECEF metres.
+   * @param {object} satrec
+   * @param {Date} referenceDate
+   * @returns {Array<{atMs: number, points: Array<{x: number, y: number, z: number}>}>}
+   */
+  function computeOrbitChevrons(satrec, referenceDate) {
+    const fixedGmst = gstime(referenceDate);
+    return orbitChevrons({
+      referenceMs: referenceDate.getTime(),
+      periodSec: orbitalPeriodSeconds(satrec),
+      positionAt(atMs) {
+        try {
+          const posVel = propagate(satrec, new Date(atMs));
+          if (!posVel.position || typeof posVel.position === 'boolean')
+            return null;
+          const geo = eciToGeodetic(posVel.position, fixedGmst);
+          return fromDegrees(
+            degreesLong(geo.longitude),
+            degreesLat(geo.latitude),
+            geo.height * 1000,
+          );
+        } catch {
+          return null;
+        }
+      },
+    });
+  }
+
+  /**
+   * The satellite's ground track around a time: sub-satellite points from
+   * `behindSec` before `atMs` to `aheadSec` after it, every `stepSec`, each
+   * on the Earth as it turned by then (not the frozen ring's frame). Times
+   * SGP4 cannot propagate are left out.
+   * @param {object} satrec
+   * @param {number} atMs Epoch ms.
+   * @param {{behindSec?: number, aheadSec?: number, stepSec?: number}} [options]
+   *   A quarter of an orbit either way, in 120 steps, by default.
+   * @returns {Array<{latitude: number, longitude: number, atMs: number}>}
+   */
+  function computeGroundTrack(satrec, atMs, options = {}) {
+    const periodSec = orbitalPeriodSeconds(satrec);
+    const behindSec = options.behindSec ?? periodSec / 4;
+    const aheadSec = options.aheadSec ?? periodSec / 4;
+    const stepSec = options.stepSec ?? (behindSec + aheadSec) / 120;
+    const track = [];
+    if (!Number.isFinite(atMs) || !(stepSec > 0)) return track;
+    for (let s = -behindSec; s <= aheadSec + 1e-9; s += stepSec) {
+      const t = atMs + s * 1000;
+      const pos = propagatePosition(satrec, new Date(t));
+      if (pos)
+        track.push({
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+          atMs: t,
+        });
+    }
+    return track;
   }
 
   /**
@@ -475,6 +539,8 @@ export function createOrbits({ state: layerState, services, parts, source }) {
     parseTLE,
     propagatePosition,
     computeOrbitPath,
+    computeOrbitChevrons,
+    computeGroundTrack,
     getNextIssPass,
     getNextSatellitePass,
     resolveSatelliteForPass,
