@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- No more "an image is a URL, SVG, blob, canvas or atlas slot" in the console
+  while transit vehicles turn into views of their models: a vehicle draws its
+  flat glyph until the icons have moved to the GPU (Sameh Khamis,
+  @samehkhamis, #2176).
 - A tracked aircraft's trail no longer stalls the globe for up to a second
   every few seconds: as it grows, only its newest line is drawn again, not the
   whole trail. A dense trail (a fix every few seconds over hours) rebuilt all
