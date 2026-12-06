@@ -81,8 +81,9 @@ yet.
   `appliesTo.layers` and `appliesTo.geometry` narrow where it is suggested
   (`workflowApplies`). `controls` are Setup form hints, one per argument.
   `toArgs(params, scope)` builds the tool's arguments (default: the params).
-  `collect(result)` returns `{ evidence, fallbacks, steps, artifacts }`
-  (default: those keys of `result.data`).
+  `collect(result, { params, scope })` returns `{ evidence, fallbacks, steps,
+  artifacts }` from the result and the run's frozen input (default: those keys
+  of `result.data`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
   order. A host registers its own the same way.
 - `createRuns({ registry, catalog, artifacts })` starts and keeps runs for the

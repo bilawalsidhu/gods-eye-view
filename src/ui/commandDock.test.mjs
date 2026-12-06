@@ -1126,7 +1126,7 @@ test('pressing the mic stops a plan still waiting on its flight', async (t) => {
   assert.deepEqual(mutations, []);
 });
 
-test('"how to measure distance" walks to Draw in Utilities', async (t) => {
+test('"how to measure distance" walks to Draw in Tools', async (t) => {
   const { type, key, $ } = omnibarFixture(t);
   const rail = document.body.appendChild(document.createElement('div'));
   rail.className = 'ui-rail--left';
@@ -1217,7 +1217,7 @@ test('asking GEV hands the keyboard to the chat', async (t) => {
 
 test('a panel with no rail button fails rather than passing for done', async (t) => {
   const { enter, $ } = recordingOmnibar(t);
-  await enter('Open Utilities');
+  await enter('Open Tools');
   assert.match(
     $('#gev-omnibar [role="alert"]').textContent,
     /Unable to complete this action/,
@@ -1684,7 +1684,7 @@ async function enterOutcome(t, text, { hover = false } = {}) {
     button.dataset.railItem = `${side}-panel`;
     button.addEventListener('click', () => closed.push(side));
   }
-  // Utilities, closed, for "open draw options".
+  // Tools, closed, for "open draw options".
   const utilities = document
     .querySelector('.ui-rail--left')
     .appendChild(document.createElement('button'));

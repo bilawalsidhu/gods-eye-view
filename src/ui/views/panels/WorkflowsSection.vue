@@ -1,0 +1,137 @@
+<script setup>
+// TOOLS ▸ Workflows: the registered analysis workflows by group, each with
+// Run (its defaults) and Setup (its controls), on the place chosen under
+// "Runs on": the selected item, the newest drawn shape or the view. A run
+// opens in Context ▸ Runs.
+import { computed, reactive, ref, shallowRef } from 'vue';
+import { storeToRefs } from 'pinia';
+import { msg, t, translateKnown } from '../../../i18n/index.js';
+import { WORKFLOW_GROUPS } from '../../../workflows/registry.js';
+import { useRunsStore } from '../../stores/runs.js';
+import UiButton from '../../kit/UiButton.vue';
+import UiIcon from '../../kit/UiIcon.vue';
+
+const OPEN_KEY = 'gevWorkflowsOpen';
+const GROUP_NAMES = { verify: msg('Verify'), detect: msg('Detect'), monitor: msg('Monitor') };
+
+const store = useRunsStore();
+const { workflows, runs } = storeToRefs(store);
+const readOpen = () => {
+  try {
+    return globalThis.localStorage?.getItem(OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const open = ref(readOpen());
+// Plain objects, not reactive copies: a run keeps a structured clone of its
+// scope, and a reactive proxy cannot be cloned.
+const scopeOptions = shallowRef([]);
+const scopeKey = ref('');
+const setupId = ref(null);
+const values = reactive({});
+const message = ref('');
+
+const groups = computed(() =>
+  WORKFLOW_GROUPS.map((group) => ({
+    group,
+    items: workflows.value.filter((def) => def.group === group),
+  })).filter(({ items }) => items.length),
+);
+const chosen = computed(() => scopeOptions.value.find((option) => option.key === scopeKey.value) ?? scopeOptions.value[0] ?? null);
+
+function refreshScopes() {
+  scopeOptions.value = store.scopes();
+  if (!scopeOptions.value.some((option) => option.key === scopeKey.value)) scopeKey.value = scopeOptions.value[0]?.key ?? '';
+}
+function toggle() {
+  open.value = !open.value;
+  try {
+    globalThis.localStorage?.setItem(OPEN_KEY, open.value ? '1' : '0');
+  } catch {
+    // Private mode: the fold is for this page only.
+  }
+  if (open.value) refreshScopes();
+}
+if (open.value) refreshScopes();
+
+const fits = (def, scope) =>
+  Boolean(scope) &&
+  def.appliesTo.scopes.includes(scope.kind) &&
+  (scope.kind !== 'aoi' || !def.appliesTo.geometry.length || def.appliesTo.geometry.includes(scope.geometry));
+const running = (def) => runs.value.some((run) => run.workflowId === def.workflowId && (run.status === 'queued' || run.status === 'running'));
+
+function defaults(def) {
+  return Object.fromEntries(def.controls.filter((c) => c.default !== undefined).map((c) => [c.param, c.default]));
+}
+function toggleSetup(def) {
+  if (setupId.value === def.workflowId) {
+    setupId.value = null;
+    return;
+  }
+  setupId.value = def.workflowId;
+  for (const key of Object.keys(values)) delete values[key];
+  Object.assign(values, defaults(def));
+}
+function clamp(control, value) {
+  if (control.kind !== 'number') return value;
+  let number = Number(value);
+  if (!Number.isFinite(number)) return control.default;
+  if (control.min !== undefined) number = Math.max(control.min, number);
+  if (control.max !== undefined) number = Math.min(control.max, number);
+  return number;
+}
+function run(def, params = defaults(def)) {
+  message.value = '';
+  refreshScopes();
+  const scope = chosen.value?.scope;
+  if (!fits(def, scope)) {
+    message.value = t('{name} cannot run on {place}.', { name: translateKnown(def.title), place: chosen.value?.label ?? t('this place') });
+    return;
+  }
+  const clean = Object.fromEntries(def.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, clamp(c, params[c.param])]));
+  const { error } = store.start({ workflowId: def.workflowId, params: clean, scope, origin: 'ui' });
+  if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(def.title) });
+  else if (error) message.value = t('{name} could not start.', { name: translateKnown(def.title) });
+}
+</script>
+
+<template>
+  <div class="pp-toggle-group workflow-section" id="workflow-group">
+    <UiButton class="pp-toggle-btn" id="workflow-toggle" :aria-expanded="String(open)" aria-controls="workflow-body" :title="t('Run an analysis on the selected item, a drawn shape or the view')" @click="toggle">
+      <UiIcon class="pp-icon" name="play_circle" :size="null" />
+      <span class="pp-label">{{ t('Workflows') }}</span>
+    </UiButton>
+    <div v-show="open" id="workflow-body" class="workflow-body">
+      <label v-if="scopeOptions.length" class="workflow-scope">
+        <span>{{ t('Runs on') }}</span>
+        <select v-model="scopeKey" class="workflow-scope__select" @focus="refreshScopes" @pointerdown="refreshScopes">
+          <option v-for="option in scopeOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
+        </select>
+      </label>
+      <p v-else class="workflow-hint">{{ t('Select something on the map, draw a shape, or move the view to run a workflow.') }}</p>
+      <section v-for="{ group, items } in groups" :key="group" class="workflow-group" :data-group="group">
+        <h5 class="workflow-group__name">{{ translateKnown(GROUP_NAMES[group]) }}</h5>
+        <div v-for="def in items" :key="def.workflowId" class="workflow-row" :data-workflow="def.workflowId">
+          <span class="workflow-row__name">{{ translateKnown(def.title) }}</span>
+          <UiButton class="pp-mode-btn" data-workflow-action="run" :disabled="!scopeOptions.length || running(def)" :title="t('Run {name} on {place}', { name: translateKnown(def.title), place: chosen?.label ?? '' })" @click="run(def)">{{ running(def) ? t('Running') : t('Run') }}</UiButton>
+          <UiButton v-if="def.controls.length" class="pp-mode-btn" data-workflow-action="setup" :aria-expanded="String(setupId === def.workflowId)" :aria-controls="`workflow-setup-${def.workflowId}`" @click="toggleSetup(def)">{{ t('Setup') }}</UiButton>
+          <form v-if="setupId === def.workflowId" :id="`workflow-setup-${def.workflowId}`" class="workflow-setup" @submit.prevent="run(def, values)">
+            <label v-for="control in def.controls" :key="control.param" class="workflow-setup__field" :data-param="control.param">
+              <span>{{ translateKnown(control.label ?? control.param) }}</span>
+              <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />
+              <input v-else-if="control.kind === 'toggle'" v-model="values[control.param]" type="checkbox" />
+              <select v-else-if="control.kind === 'select'" v-model="values[control.param]">
+                <option v-for="option in control.options" :key="option.value" :value="option.value">{{ translateKnown(option.label ?? option.value) }}</option>
+              </select>
+              <input v-else-if="control.kind === 'date'" v-model="values[control.param]" type="date" />
+              <input v-else v-model="values[control.param]" type="text" spellcheck="false" />
+            </label>
+            <UiButton type="submit" class="pp-mode-btn" data-workflow-action="run-setup" :disabled="!scopeOptions.length || running(def)">{{ t('Run') }}</UiButton>
+          </form>
+        </div>
+      </section>
+      <p v-if="message" class="workflow-message" role="alert">{{ message }}</p>
+    </div>
+  </div>
+</template>

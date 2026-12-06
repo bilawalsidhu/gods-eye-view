@@ -16,7 +16,7 @@ export function layerFinderFor(container) {
   return findersByContainer.get(container)?.finder;
 }
 
-/** Look for a registered layer in Data Layers or Utilities. */
+/** Look for a registered layer in Data Layers or Tools. */
 export function findDataLayerRow(doc, escapedId) {
   const selector = `[data-layer-id="${escapedId}"]`;
   return (

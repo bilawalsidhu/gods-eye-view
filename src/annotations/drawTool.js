@@ -1,7 +1,7 @@
 /**
  * Manual whiteboard drawing: the scene + DOM half.
  *
- * UTILITIES ▸ Draw turns the globe into a whiteboard you draw on by hand: pick a
+ * TOOLS ▸ Draw turns the globe into a whiteboard you draw on by hand: pick a
  * shape (area, line or pin) and a colour, click the vertices on the real world,
  * double-click or press Enter to finish, then name, recolour, hide, fly to or
  * remove the shape from its row (drawMarks.js). Each finished shape goes through the

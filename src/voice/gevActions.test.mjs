@@ -2318,7 +2318,7 @@ test('Data Layers voice inventory hides the Context coordinator while current-vi
   assert.deepEqual(current.cockpit, { active: false, entryAllowed: true });
 });
 
-test('showing a layer opens the panel that holds its row: Directions lives in Utilities', async () => {
+test('showing a layer opens the panel that holds its row: Directions lives in Tools', async () => {
   const previous = { document: globalThis.document, CSS: globalThis.CSS };
   const focused = [];
   const rowIn = (panelId) => ({
@@ -9000,7 +9000,7 @@ test('a Nearby request refused while Clean View covers Context neither opens nor
   );
 });
 
-test('set_panel_open reaches the Utilities panel by its name, Draw or Import', async () => {
+test('set_panel_open reaches the Tools panel by its name, its old name, Draw or Import', async () => {
   const calls = [];
   const runner = createGevActionRunner({
     viewer: {
@@ -9020,7 +9020,15 @@ test('set_panel_open reaches the Utilities panel by its name, Draw or Import', a
       getAll: () => [],
     },
   });
-  for (const panel of ['utilities-panel', 'utilities', 'drawing', 'import']) {
+  for (const panel of [
+    'utilities-panel',
+    'tools',
+    'analysis',
+    'workflows',
+    'utilities',
+    'drawing',
+    'import',
+  ]) {
     const result = await runner('set_panel_open', {
       panelId: panel,
       open: true,

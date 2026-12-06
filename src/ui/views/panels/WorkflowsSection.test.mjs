@@ -1,0 +1,159 @@
+// src/ui/views/panels/WorkflowsSection.test.mjs — TOOLS ▸ Workflows: the
+// registered workflows by group, run on the place chosen under "Runs on".
+import '../../../testSupport/registerDom.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp, nextTick } from 'vue';
+import { createPinia } from 'pinia';
+import { composeCatalog, defineTool } from '../../../tools/catalog.js';
+import { CORE_WORKFLOWS } from '../../../workflows/coreWorkflows.js';
+import { createWorkflowRegistry } from '../../../workflows/registry.js';
+import { createRuns } from '../../../workflows/runs.js';
+import { useRunsStore } from '../../stores/runs.js';
+import WorkflowsSection from './WorkflowsSection.vue';
+
+const SELECTED = {
+  key: 'selected',
+  label: 'Selected: Congress at 6th',
+  scope: {
+    kind: 'entity',
+    layer: 'cctv',
+    id: 'austin-1',
+    position: { lat: 30.27, lon: -97.74 },
+    name: 'Congress at 6th',
+  },
+};
+const VIEW = {
+  key: 'view',
+  label: 'This view',
+  scope: {
+    kind: 'scene',
+    bounds: { west: -98, south: 30, east: -97, north: 31 },
+    name: 'This view',
+  },
+};
+
+const waiting = (name) =>
+  defineTool({
+    name,
+    title: name,
+    description: name,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    run: () => new Promise(() => {}),
+  });
+
+function mount(t, { scopes = [SELECTED, VIEW] } = {}) {
+  globalThis.localStorage.removeItem('gevWorkflowsOpen');
+  document.body.replaceChildren();
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  registry.register({
+    workflowId: 'dark_ships',
+    tool: 'find_cctv_cameras',
+    title: 'Dark ships',
+    group: 'detect',
+    appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({
+      tools: [waiting('find_cctv_cameras'), waiting('next_satellite_pass')],
+    }),
+  });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => scopes });
+  const app = createApp(WorkflowsSection).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    app.unmount();
+    store.connect(null);
+    globalThis.localStorage.removeItem('gevWorkflowsOpen');
+  });
+  return { store, runs };
+}
+
+const $ = (selector) => document.querySelector(selector);
+const button = (workflowId, action) =>
+  $(`[data-workflow="${workflowId}"] [data-workflow-action="${action}"]`);
+async function open() {
+  $('#workflow-toggle').click();
+  await nextTick();
+}
+
+test('Workflows opens on demand, remembers it, and lists workflows by group', async (t) => {
+  mount(t);
+  assert.equal($('#workflow-body').style.display, 'none');
+  await open();
+  assert.equal($('#workflow-body').style.display, '');
+  assert.equal($('#workflow-toggle').getAttribute('aria-expanded'), 'true');
+  assert.equal(globalThis.localStorage.getItem('gevWorkflowsOpen'), '1');
+  assert.deepEqual(
+    [...document.querySelectorAll('.workflow-group')].map((g) => g.dataset.group),
+    ['verify', 'detect', 'monitor'],
+  );
+  assert.deepEqual(
+    [...document.querySelectorAll('.workflow-row__name')].map((n) => n.textContent),
+    ['Live cameras here', 'Dark ships', 'Next satellite pass'],
+  );
+  assert.deepEqual(
+    [...document.querySelectorAll('.workflow-scope__select option')].map((o) => o.textContent),
+    ['Selected: Congress at 6th', 'This view'],
+  );
+});
+
+test('Run starts the workflow on the chosen place with its defaults and shows it in Context', async (t) => {
+  const { store, runs } = mount(t);
+  await open();
+  button('live_cameras', 'run').click();
+  await nextTick();
+  const [run] = runs.list();
+  assert.equal(run.workflowId, 'live_cameras');
+  assert.equal(run.origin, 'ui');
+  assert.deepEqual(run.resolvedInput.params, { radiusKm: 2, limit: 25 });
+  assert.equal(run.resolvedInput.scope.id, 'austin-1');
+  assert.equal(store.shown, true);
+  assert.equal(store.selectedRunId, run.runId);
+  assert.equal(button('live_cameras', 'run').disabled, true, 'one run at a time');
+  assert.equal(button('live_cameras', 'run').textContent.trim(), 'Running');
+});
+
+test('Setup runs with the values entered, held to each control\'s limits', async (t) => {
+  const { runs } = mount(t);
+  await open();
+  const select = $('.workflow-scope__select');
+  select.value = 'view';
+  select.dispatchEvent(new Event('change'));
+  button('live_cameras', 'setup').click();
+  await nextTick();
+  const radius = $('#workflow-setup-live_cameras [data-param="radiusKm"] input');
+  assert.equal(radius.value, '2');
+  radius.value = '500';
+  radius.dispatchEvent(new Event('input'));
+  await nextTick();
+  $('#workflow-setup-live_cameras').dispatchEvent(new Event('submit', { cancelable: true }));
+  await nextTick();
+  const [run] = runs.list();
+  assert.equal(run.resolvedInput.params.radiusKm, 50);
+  assert.equal(run.resolvedInput.scope.kind, 'scene');
+});
+
+test('a workflow that does not fit the chosen place says so and does not run', async (t) => {
+  const { runs } = mount(t);
+  await open();
+  button('dark_ships', 'run').click();
+  await nextTick();
+  assert.equal(runs.list().length, 0);
+  assert.equal(
+    $('.workflow-message').textContent,
+    'Dark ships cannot run on Selected: Congress at 6th.',
+  );
+});
+
+test('with nowhere to run, the section says how to get a place and Run is off', async (t) => {
+  mount(t, { scopes: [] });
+  await open();
+  assert.equal($('.workflow-scope'), null);
+  assert.match($('.workflow-hint').textContent, /draw a shape/);
+  assert.equal(button('live_cameras', 'run').disabled, true);
+});

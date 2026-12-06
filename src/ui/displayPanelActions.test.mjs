@@ -18,7 +18,7 @@ function mount(t) {
   const pinia = createPinia();
   const store = useDisplayStore(pinia);
   const app = createApp({
-    // Draw sits in UTILITIES now; it answers through the same store.
+    // Draw sits in TOOLS now; it answers through the same store.
     render: () => [h(DisplayControlsView), h(CommandDockView), h(DrawControls)],
   }).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));

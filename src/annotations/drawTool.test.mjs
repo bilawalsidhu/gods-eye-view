@@ -62,8 +62,8 @@ test('the engine resolves manual geometry before any name resolution', () => {
 });
 
 test('the Draw control markup carries the ids the tool binds to', () => {
-  // UTILITIES ▸ Draw is a Vue view (DrawControls, with DrawMarkList for the
-  // drawn shapes' rows), rendered into the Utilities panel.
+  // TOOLS ▸ Draw is a Vue view (DrawControls, with DrawMarkList for the
+  // drawn shapes' rows), rendered into the Tools panel.
   const html = [
     read('src/ui/views/panels/DrawControls.vue'),
     read('src/ui/views/panels/DrawMarkList.vue'),
@@ -98,7 +98,7 @@ test('the Draw control markup carries the ids the tool binds to', () => {
   }
   assert.ok(
     read('src/ui/views/LayerPanelsView.vue').includes('<DrawControls />'),
-    'the Utilities panel renders Draw',
+    'the Tools panel renders Draw',
   );
   assert.ok(
     !read('src/ui/views/panels/DisplayPanel.vue').includes('draw-toggle'),

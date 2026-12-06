@@ -1,5 +1,5 @@
 /**
- * The shapes drawn by hand, as UTILITIES ▸ Draw lists them: one row per shape
+ * The shapes drawn by hand, as TOOLS ▸ Draw lists them: one row per shape
  * with its colour, its name, and show/hide, fly-to and remove, the way Import
  * lists its files. The board is the annotation engine's; voice marks are not
  * listed, only `manual` ones.

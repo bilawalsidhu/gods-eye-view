@@ -560,7 +560,7 @@ function chooseChip(chip, { viaKey = false } = {}) {
     return;
   }
   if (chip.kind === 'draw') {
-    // Turn drawing on with that shape; the hint in Utilities explains the rest.
+    // Turn drawing on with that shape; the hint in Tools explains the rest.
     if (!drawView.value?.active) display.act('toggleDraw');
     display.act('setDrawShape', chip.shape);
     reset();
@@ -620,7 +620,7 @@ function onStripWheel(event) {
 
 // ── Tools by name ────────────────────────────────────────────────────
 // "draw" (or the start of it) offers the draw shapes in the strip and a row
-// that opens Draw's options in Utilities.
+// that opens Draw's options in Tools.
 const display = useDisplayStore();
 const { draw: drawView } = storeToRefs(display);
 
@@ -772,7 +772,7 @@ async function findVillages(asked) {
     }
 }
 
-/** Open Utilities and bring Draw's options into view. */
+/** Open Tools and bring Draw's options into view. */
 function openDrawOptions() {
   if (!togglePanel({ action: 'open', side: 'left', item: 'utilities-panel' })) throw new ActionFailed();
   setTimeout(() => {

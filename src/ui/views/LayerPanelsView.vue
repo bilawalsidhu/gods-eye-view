@@ -15,6 +15,7 @@ import SceneOptions from './SceneOptions.vue';
 import SceneShotList from './SceneShotList.vue';
 import DrawControls from './panels/DrawControls.vue';
 import GeoImport from './panels/GeoImport.vue';
+import WorkflowsSection from './panels/WorkflowsSection.vue';
 import UiSelect from '../kit/UiSelect.js';
 import LayerSectionIndex from './panels/LayerSectionIndex.vue';
 import LayerFinder from './panels/LayerFinder.vue';
@@ -95,10 +96,11 @@ onBeforeUnmount(() => stopOpenClass?.());
     <DataLibraryBrowse />
   </RailPanel>
 
-  <!-- Utilities: Directions (LayerPanel renders its row here), Draw, Import -->
-  <RailPanel id="utilities-panel" start-collapsed :title="t('UTILITIES')" :hint="t('Directions, drawing and your own files')" scroll>
+  <!-- TOOLS (id kept from its old name, Utilities): Directions (LayerPanel
+       renders its row here), Draw, Import, Workflows -->
+  <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" :hint="t('Directions, drawing, your own files and workflows')" scroll>
     <div id="utilities-toggles" class="data-toggle-list utilities-list"></div>
-    <div class="utilities-tools"><DrawControls /><GeoImport /></div>
+    <div class="utilities-tools"><DrawControls /><GeoImport /><WorkflowsSection /></div>
   </RailPanel>
 
 

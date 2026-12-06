@@ -11,7 +11,7 @@ import UiCloseButton from '../../kit/UiCloseButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useDisplayStore } from '../../stores/display.js';
 
-// UTILITIES ▸ Draw's shapes, one row each like Import's files: the colour
+// TOOLS ▸ Draw's shapes, one row each like Import's files: the colour
 // swatch (it opens the five colours in the row), the name typed in place,
 // and show/hide, the application's own row actions, fly to and remove. The
 // draw tool publishes the rows and answers the controls. Rows are keyed, so a

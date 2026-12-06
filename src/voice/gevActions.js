@@ -224,6 +224,11 @@ const PANEL_ALIASES = new Map([
   ['space missions panel', 'space-missions-panel'],
   ['missions panel', 'space-missions-panel'],
   ['mission panel', 'space-missions-panel'],
+  ['tools', 'utilities-panel'],
+  ['tools panel', 'utilities-panel'],
+  ['analysis', 'utilities-panel'],
+  ['analysis panel', 'utilities-panel'],
+  ['workflows', 'utilities-panel'],
   ['utilities', 'utilities-panel'],
   ['utilities panel', 'utilities-panel'],
   ['draw', 'utilities-panel'],
@@ -2362,7 +2367,7 @@ export function createGevActionRunner({
         layerId && dataManager.layers.has(layerId)
           ? findDataLayerRow(document, CSS.escape(layerId))
           : null;
-      // Open the panel that holds the row: Directions lives in Utilities.
+      // Open the panel that holds the row: Directions lives in Tools.
       const panelId = row?.closest('[data-panel-id]')?.id || 'data-panel';
       setPanelOpen(styleManager, panelId, true);
       styleManager?.revealPanel?.(panelId);

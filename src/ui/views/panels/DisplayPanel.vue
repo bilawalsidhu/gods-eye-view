@@ -20,7 +20,7 @@ import VisualPresets from './VisualPresets.vue';
 // The Display panel. VisualSettings presents the HUD, Sonar, Scope,
 // Celestial, detection, bloom and sharpen and AircraftDisplay the 3D group,
 // and each publishes them; until they do, the panel shows its initial markup.
-// Draw and Import live in UTILITIES (LayerPanelsView).
+// Draw and Import live in TOOLS (LayerPanelsView).
 const display = useDisplayStore();
 const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate, quality } = storeToRefs(display);
 // Cockpit borrows these controls while it is open; otherwise they stay here.

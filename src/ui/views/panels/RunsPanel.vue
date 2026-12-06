@@ -3,7 +3,7 @@
 // detail (src/workflows/runs.js).
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
-import { t } from '../../../i18n/index.js';
+import { t, translateKnown } from '../../../i18n/index.js';
 import { formatRunTime, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
 import ContextListCard from '../../kit/ContextListCard.vue';
@@ -44,7 +44,7 @@ const toneText = computed(() => (active.value ? t('Running') : failedCount.value
   >
     <template #row="{ item }">
       <UiIcon class="workflow-runs__status" :data-status="item.status" :name="STATUS_ICONS[item.status]" :size="16" />
-      <span class="nearby-lists__name" :title="runText(runStatusText(item))">{{ t(item.title) }}</span>
+      <span class="nearby-lists__name" :title="runText(runStatusText(item))">{{ translateKnown(item.title) }}</span>
       <span class="nearby-lists__meta">{{ scopeLabel(item.resolvedInput.scope) }}</span>
       <span class="nearby-lists__meta" dir="ltr">{{ formatRunTime(new Date(item.createdAt).toISOString()) }}</span>
     </template>

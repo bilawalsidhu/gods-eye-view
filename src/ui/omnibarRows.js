@@ -514,15 +514,15 @@ const COMMANDS = Object.freeze([
   ),
   cmd(
     'open-utilities',
-    msg('Open Utilities'),
-    'utilities tools panel open',
+    msg('Open Tools'),
+    'tools utilities analysis workflows panel open',
     'handyman',
     {
       kind: 'panel',
       action: 'open',
       side: 'left',
       item: 'utilities-panel',
-      name: 'Utilities',
+      name: 'Tools',
     },
   ),
   cmd(
@@ -1686,7 +1686,7 @@ export function createOmnibar({
           kind: 'open-draw',
           icon: 'draw',
           label: t('Open draw options'),
-          hint: t('Utilities'),
+          hint: t('Tools'),
         },
         ...list.filter((item) => item.kind !== 'place').slice(0, 3),
         ...list.filter((item) => item.kind === 'place').slice(0, 1),

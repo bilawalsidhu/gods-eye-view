@@ -1,4 +1,4 @@
-// src/ui/views/panels/DrawMarkList.test.mjs — UTILITIES ▸ Draw's shapes:
+// src/ui/views/panels/DrawMarkList.test.mjs — TOOLS ▸ Draw's shapes:
 // one row each, rendered from what the draw tool publishes, with the row
 // controls answered through the display store. Rows are updated in place, so
 // a board change never takes a half-typed name or the button under a click.

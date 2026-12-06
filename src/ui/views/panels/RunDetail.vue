@@ -3,7 +3,7 @@
 // evidence it found, each item with Fly to and Open where it has them. All of
 // it reads the run's record; nothing here calls the workflow again.
 import { computed } from 'vue';
-import { t } from '../../../i18n/index.js';
+import { t, translateKnown } from '../../../i18n/index.js';
 import { formatRunTime, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { useRunsStore } from '../../stores/runs.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -34,7 +34,7 @@ function runAgain() {
 
 <template>
   <div class="run-detail" :data-run="run.runId" :data-status="run.status">
-    <h4 class="run-detail__title">{{ t(run.title) }}</h4>
+    <h4 class="run-detail__title">{{ translateKnown(run.title) }}</h4>
     <p class="run-detail__scope">{{ scopeLabel(run.resolvedInput.scope) }} · <span dir="ltr">{{ formatRunTime(new Date(run.createdAt).toISOString()) }}</span></p>
     <p class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">{{ status }}</p>
     <div class="run-detail__actions">
