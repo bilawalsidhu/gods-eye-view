@@ -900,7 +900,7 @@ test('the 200 km limit is measured on the share-rounded box and survives a round
   }
 });
 
-test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
+test('the Sentinel-2 10 m readout names L2A, 10 m and the tile cloud', () => {
   assert.equal(
     formatCandidateReadout(
       groupGranulesByDay([
@@ -914,7 +914,7 @@ test('the Sentinel-2 10 m readout names L2A, 10 m and the scene cloud', () => {
       '2026-09-21T12:00:00Z',
       READOUT_WORDS,
     ),
-    'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% scene cloud',
+    'Sep 20, 2026 07:22Z · yesterday · Sentinel-⁠2 L2A · 10 m · 7% tile cloud',
   );
 });
 
@@ -1140,4 +1140,29 @@ test('olderDaysToMeasure skips 99 % tiles and stops after keep clear days', () =
     'S2:2026-10-28',
   ]);
   assert.deepEqual(olderDaysToMeasure(list, { keep: 1 }), ['S2:2026-11-04']);
+});
+
+test('a 10 m readout says cloud here once measured, tile cloud before', () => {
+  const now = '2026-12-06T12:00:00Z';
+  const day = candidate('S2', '2026-12-05', 12);
+  assert.match(
+    formatCandidateReadout(day, now, READOUT_WORDS),
+    / · 12% tile cloud$/,
+  );
+  assert.match(
+    formatCandidateReadout(
+      { ...day, siteCloud: { cloudPct: 31.4, snowPct: 0 } },
+      now,
+      READOUT_WORDS,
+    ),
+    / · 31% cloud here$/,
+  );
+  assert.match(
+    formatCandidateReadout(
+      candidate('S30', '2026-12-05', 12),
+      now,
+      READOUT_WORDS,
+    ),
+    / · 12% scene cloud$/,
+  );
 });

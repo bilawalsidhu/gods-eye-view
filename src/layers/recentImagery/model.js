@@ -1189,7 +1189,12 @@ export function formatCandidateReadout(candidate, now = new Date(), words) {
   if (delta !== null) parts.push(words.daysAgo(delta));
   parts.push(words.sensor(product.sensor), words.metres(product.resolutionM));
   if (product.overview) parts.push(words.overview());
-  parts.push(words.cloud(candidate.cloud));
+  parts.push(
+    words.cloud(candidate.cloud, {
+      here: siteCloudPct(candidate),
+      tile: Boolean(product.cog),
+    }),
+  );
   return parts.join(' · ');
 }
 
