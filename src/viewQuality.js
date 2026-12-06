@@ -1,0 +1,88 @@
+/** Graphics quality in the Display panel. Auto resolves once per renderer boot. */
+const STORAGE_KEY = 'godsEyeView.qualityPreset';
+const PRESETS = {
+  balanced: { dprCap: 1.5, msaa: 2, tiles3dDetail: 0.55, terrainDetail: 0.6 },
+  high: { dprCap: 2, msaa: 4, tiles3dDetail: 0.85, terrainDetail: 0.85 },
+  ultra: { dprCap: Infinity, msaa: 4, tiles3dDetail: 1, terrainDetail: 1 },
+};
+
+const isPreset = (value) =>
+  typeof value === 'string' &&
+  (value === 'auto' || Object.hasOwn(PRESETS, value));
+
+/**
+ * @param {object} options
+ * @param {import('./render/contract/quality').QualityPort} [options.quality]
+ * @param {object} options.store The Display store.
+ * @param {Storage} [options.storage]
+ */
+export function createViewQuality({ quality, store, storage }) {
+  let preset = 'auto';
+  try {
+    storage ??= globalThis.localStorage;
+    const saved = storage?.getItem(STORAGE_KEY);
+    if (isPreset(saved)) preset = saved;
+  } catch {
+    // Storage can be inaccessible in embedded or private browsing.
+  }
+
+  let probe;
+  try {
+    probe = quality?.probe?.();
+  } catch {
+    // The device facts can be inaccessible even when quality can be set.
+  }
+  const browser = probe?.browser;
+  const auto =
+    browser?.touchOnly === false && (browser.deviceMemory ?? Infinity) > 4
+      ? 'high'
+      : 'balanced';
+  const dpr = browser?.devicePixelRatio ?? globalThis.devicePixelRatio;
+  const nativeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  const knobs = probe?.knobs ?? quality?.knobs?.();
+  let available = typeof quality?.set === 'function';
+
+  function apply() {
+    const resolved = preset === 'auto' ? auto : preset;
+    const { dprCap, ...details } = PRESETS[resolved];
+    const patch = { pixelRatio: Math.min(nativeDpr, dprCap), ...details };
+    if (knobs) {
+      for (const key of Object.keys(patch)) {
+        const knob = knobs.find((item) => item.key === key);
+        if (!knob) delete patch[key];
+        else if (key === 'msaa' && knob.options) {
+          const allowed = knob.options.filter((n) => n <= patch.msaa);
+          if (allowed.length) patch.msaa = Math.max(...allowed);
+          else delete patch.msaa;
+        }
+      }
+    }
+    const keys = Object.keys(patch);
+    if (available && keys.length) {
+      const ignored = quality.set(patch) ?? [];
+      available = keys.some((key) => !ignored.includes(key));
+    } else available = false;
+    store.publishQuality({ preset, resolved, available });
+  }
+
+  const token = store.connect({
+    setQualityPreset(next) {
+      if (!available || !isPreset(next) || preset === next) return;
+      preset = next;
+      apply();
+      try {
+        storage?.setItem(STORAGE_KEY, preset);
+      } catch {
+        // The choice lasts this visit.
+      }
+    },
+  });
+  apply();
+
+  return {
+    destroy() {
+      store.detach(token);
+      store.publishQuality(null);
+    },
+  };
+}

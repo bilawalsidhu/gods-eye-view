@@ -887,3 +887,45 @@ test('a group added to Effects shows its toggles, notes and sliders, and goes', 
   await nextTick();
   assert.equal($('conditions-group'), null, 'gone once removed');
 });
+
+test('the Quality group shows the Auto tier, changes presets, and disables unavailable choices', async (t) => {
+  const { store, $ } = fixture(t);
+  const choices = [];
+  const show = (preset) =>
+    store.publishQuality({
+      preset,
+      resolved: preset === 'auto' ? 'balanced' : preset,
+      available: true,
+    });
+  store.connect({
+    setQualityPreset(preset) {
+      choices.push(preset);
+      show(preset);
+    },
+  });
+  store.publishFrameRate({ fps: 90, stop: 90, min: 30, max: 250, step: 10 });
+  show('auto');
+  await nextTick();
+  const group = $('quality-group');
+  assert.equal(group.nextElementSibling.id, 'frame-rate-group');
+  const radios = [...group.querySelectorAll('[role=radio]')];
+  assert.deepEqual(
+    radios.map((el) => el.textContent.trim()),
+    ['Auto', 'Balanced', 'High', 'Ultra'],
+  );
+  assert.equal(radios[0].getAttribute('aria-checked'), 'true');
+  assert.equal($('quality-hint').textContent.trim(), 'Auto · Balanced');
+  radios[2].click();
+  await nextTick();
+  assert.deepEqual(choices, ['high']);
+  assert.equal(radios[2].getAttribute('aria-checked'), 'true');
+  assert.equal($('quality-hint').textContent.trim(), '');
+  assert.equal($('frame-rate-slider').value, '90');
+  store.publishQuality({ preset: 'auto', resolved: 'high', available: true });
+  await nextTick();
+  assert.equal($('quality-hint').textContent.trim(), 'Auto · High');
+  store.publishQuality({ preset: 'auto', resolved: 'high', available: false });
+  await nextTick();
+  assert.ok(radios.every((el) => el.disabled));
+  assert.equal($('quality-hint').textContent.trim(), 'Unavailable');
+});
