@@ -1327,8 +1327,8 @@ test('leaving Contacts or a cancelled switch-off brings the box and pins back wh
   }
 });
 
-test('flyToBox flies top-down to the chosen box, high enough to see all of it', () => {
-  const f = fixture();
+test('flyToBox flies top-down to the chosen box, high enough to see all of it', async () => {
+  const f = fixture({ groundOf: () => 0 });
   const flights = [];
   const landing = () =>
     Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights[0].destination);
@@ -1340,11 +1340,11 @@ test('flyToBox flies top-down to the chosen box, high enough to see all of it', 
     flyTo: (options) => flights.push(options),
   });
   f.layer.enable();
-  assert.equal(f.layer.flyToBox(), null, 'no box, no flight');
+  assert.equal(await f.layer.flyToBox(), null, 'no box, no flight');
   assert.equal(flights.length, 0);
   const box = { west: 51.3, south: 25.1, east: 51.7, north: 25.5 };
   assert.equal(f.layer.setBox(box), true);
-  const height = f.layer.flyToBox();
+  const height = await f.layer.flyToBox();
   assert.ok(
     Math.abs(height - boxViewHeightM(box, { width: 1000, height: 500, fovy })) <
       1e-6,
@@ -1360,11 +1360,11 @@ test('flyToBox flies top-down to the chosen box, high enough to see all of it', 
   });
 });
 
-test('flyToBox frames the box from the ground under it, not sea level', () => {
+test('flyToBox frames the box from the ground under it, not sea level', async () => {
   const asked = [];
   let ground = 3600;
   const f = fixture({
-    groundOf: (viewer, point) => (asked.push(point), ground),
+    groundOf: async (viewer, point) => (asked.push(point), ground),
   });
   const flights = [];
   const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 2);
@@ -1381,14 +1381,41 @@ test('flyToBox frames the box from the ground under it, not sea level', () => {
   const landed = () =>
     Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights.at(-1).destination)
       .height;
-  f.layer.flyToBox();
+  await f.layer.flyToBox();
   assert.ok(Math.abs(asked[0].lat + 16.5) < 1e-9);
   assert.ok(Math.abs(asked[0].lon + 68.15) < 1e-9);
   assert.ok(Math.abs(landed() - (3600 + view)) < 1e-6, `landed ${landed()}`);
-  // Nothing known under the box: the view height alone, as before.
+  // The ground still unknown: high enough for any town.
   ground = null;
-  f.layer.flyToBox();
-  assert.ok(Math.abs(landed() - view) < 1e-6, `landed ${landed()}`);
+  await f.layer.flyToBox();
+  assert.ok(Math.abs(landed() - (4500 + view)) < 1e-6, `landed ${landed()}`);
+});
+
+test('flyToBox waits for the ground, and drops the flight if the box changed meanwhile', async () => {
+  let answer;
+  const f = fixture({
+    groundOf: () => new Promise((resolve) => (answer = resolve)),
+  });
+  const flights = [];
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy: 1 },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  assert.equal(
+    f.layer.setBox({ west: 51.3, south: 25.1, east: 51.7, north: 25.5 }),
+    true,
+  );
+  const first = f.layer.flyToBox();
+  assert.equal(flights.length, 0, 'no flight before the ground is known');
+  assert.equal(
+    f.layer.setBox({ west: 10, south: 50, east: 10.2, north: 50.2 }),
+    true,
+  );
+  answer(12);
+  assert.equal(await first, null);
+  assert.equal(flights.length, 0, 'the person chose another box meanwhile');
 });
 
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {

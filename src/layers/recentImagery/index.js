@@ -112,18 +112,33 @@ const modeFrom = (value) =>
       ? MODES[Number(value)] || null
       : null;
 
+/** How long a flight waits for the terrain under a site not loaded yet. */
+const GROUND_WAIT_MS = 2000;
+/** Added when the ground stays unknown: above any town (El Alto, ~4,100 m). */
+const UNKNOWN_GROUND_M = 4500;
+
 /**
- * The ground height under `point` from what is loaded (the drawn surface,
- * else the terrain), or null.
+ * The ground height under `point`: from what is loaded, else sampled from
+ * the terrain (at most `GROUND_WAIT_MS`); null when neither answers.
  * @param {object} viewer
  * @param {{ lon: number, lat: number }} point
- * @returns {number | null}
+ * @returns {Promise<number | null>}
  */
-function groundUnder(viewer, point) {
+async function groundUnder(viewer, point) {
   try {
     const heights = heightsOf(viewer);
-    const h = heights.now(point) ?? heights.now(point, { against: 'terrain' });
-    return Number.isFinite(h) ? h : null;
+    const now =
+      heights.now(point) ?? heights.now(point, { against: 'terrain' });
+    if (Number.isFinite(now)) return now;
+    let timer = 0;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => resolve([null]), GROUND_WAIT_MS);
+    });
+    const [sampled] = await Promise.race([
+      heights.batch([point], { against: 'terrain' }),
+      late,
+    ]).finally(() => clearTimeout(timer));
+    return Number.isFinite(sampled) ? sampled : null;
   } catch {
     return null;
   }
@@ -1400,24 +1415,29 @@ export function createRecentImageryLayer({
 
     /**
      * Fly top-down over the chosen box, high enough above the ground under
-     * its centre to see all of it (as ZOOM IN does for a refused one).
-     * @returns {number | null} The camera height in metres above the
-     *   ellipsoid; null without a box or a camera.
+     * its centre to see all of it (as ZOOM IN does for a refused one). The
+     * flight waits for that ground when it is not loaded yet, and is dropped
+     * if the box changes meanwhile.
+     * @returns {Promise<number | null>} The camera height in metres above
+     *   the ellipsoid; null without a box or a camera, or when dropped.
      */
-    flyToBox() {
+    async flyToBox() {
       const port = findCamera(_viewer);
-      const centre = _box && boxCentre(_box);
+      const box = _box;
+      const centre = box && boxCentre(box);
       if (!centre || !port) return null;
       const canvas = canvasOf(_viewer);
       const fovy = port.pose().fovy;
-      const view = boxViewHeightM(_box, {
+      const view = boxViewHeightM(box, {
         width: canvas?.clientWidth,
         height: canvas?.clientHeight,
         fovy,
       });
       // A site on a plateau: framed from sea level the camera would land
       // inside the ground.
-      const height = view + (groundOf(_viewer, centre) ?? 0);
+      const ground = await groundOf(_viewer, centre);
+      if (_box !== box || _destroyed) return null;
+      const height = view + (ground ?? UNKNOWN_GROUND_M);
       port.flyTo(
         fromDegrees(centre.lon, fitCentreLat(centre.lat, view, fovy), height),
         {

@@ -56,6 +56,6 @@ export async function showImageryHere(card, dataManager) {
       console.warn('[RecentImageryHere] turning the layer on failed:', error);
     }
   }
-  if (accepted) layer.flyToBox?.();
+  if (accepted) await layer.flyToBox?.();
   return accepted;
 }
