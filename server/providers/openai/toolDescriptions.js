@@ -821,4 +821,26 @@ export const ACTION_DESCRIPTIONS = {
       'Predict the next pass in 24 hours for one satellite in the loaded catalog, identified by exact NORAD ID or name. Ambiguous names return candidates: ask for a choice rather than selecting one. Defaults to geometric passes; visibleOnly requires estimated illumination and a dark observer sky, which does not guarantee naked-eye visibility. Uses camera location unless coordinates are supplied.',
     $position: 1,
   },
+  run_workflow: {
+    description:
+      'Run an analysis workflow the user asks for by name at a place: "live cameras in Austin" (live_cameras), "next satellite pass over Kyiv" (satellite_pass). The run and what it found show in Context under Runs with Fly to and Open; say its summary. It does not move the camera. UNKNOWN_WORKFLOW lists the workflows. BUSY: that workflow is already running.',
+    $position: 1,
+    parameters: {
+      properties: {
+        workflow: {
+          description: 'Its id or name, e.g. live_cameras, satellite_pass.',
+          $position: 1,
+        },
+        place: {
+          description: 'A named place as said; omit for here.',
+          $position: 1,
+        },
+        where: {
+          description:
+            'Without a place: here (the selected item, else the newest drawn shape, else the view), or that one alone.',
+          $position: 1,
+        },
+      },
+    },
+  },
 };

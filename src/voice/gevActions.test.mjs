@@ -9042,6 +9042,60 @@ test('set_panel_open reaches the Tools panel by its name, its old name, Draw or 
   ]);
 });
 
+test('run_workflow starts the named workflow on the workflows the app passed', async () => {
+  const started = [];
+  const record = {
+    runId: 'r1',
+    status: 'succeeded',
+    toolSummary: '3 cameras.',
+    evidence: [],
+  };
+  const runner = createGevActionRunner({
+    viewer: {
+      clock: { onTick: { addEventListener: () => () => {} } },
+      scene: { canvas: { addEventListener() {}, removeEventListener() {} } },
+      camera: {
+        moveEnd: { addEventListener() {} },
+        positionWC: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 1000),
+      },
+    },
+    styleManager: {},
+    dataManager: {
+      layers: new Map(),
+      isEnabled: () => false,
+      getAll: () => [],
+    },
+    workflows: {
+      registry: {
+        list: () => [
+          {
+            workflowId: 'live_cameras',
+            title: 'Live cameras here',
+            phrases: ['live cameras'],
+            controls: [],
+          },
+        ],
+      },
+      runs: { done: async () => record, get: () => record },
+      scopes: () => [],
+      start: (request) => {
+        started.push(request);
+        return { run: record };
+      },
+    },
+  });
+  const result = await runner('run_workflow', {
+    workflow: 'live cameras',
+    latitude: 30.27,
+    longitude: -97.74,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.action, 'run_workflow');
+  assert.equal(result.say, '3 cameras.');
+  assert.equal(started[0].workflowId, 'live_cameras');
+  assert.equal(started[0].origin, 'voice');
+});
+
 test('a partial analyst card shows one partial chip', () => {
   const card = presentResult('analyst_query', {
     ok: true,

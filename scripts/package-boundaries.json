@@ -4901,6 +4901,7 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/voice/workflowActions.js",
       "src/app/workflows.js",
       "src/tools/catalog.js",
       "src/tools/schema.js",

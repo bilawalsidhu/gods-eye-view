@@ -160,6 +160,26 @@ export function defineWorkflow({
   return def;
 }
 
+/**
+ * The workflow a name means, or null: its id ("live_cameras", "live
+ * cameras"), its English title or one of its phrases, in any case.
+ */
+export function findWorkflow(defs, name) {
+  const wanted = String(name ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  if (!wanted) return null;
+  return (
+    defs.find(
+      (def) =>
+        def.workflowId === wanted.replace(/ /g, '_') ||
+        def.title.toLowerCase() === wanted ||
+        def.phrases.includes(wanted),
+    ) ?? null
+  );
+}
+
 /** A workflow's params as its controls start: each control's `default`. */
 export function defaultParams(def) {
   return Object.fromEntries(

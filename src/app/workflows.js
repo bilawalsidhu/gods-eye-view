@@ -162,7 +162,10 @@ export function runScopes({ card, view, marks } = {}) {
  *   loader (src/standalone/toolCatalog.js `loadWorkflowCatalog`).
  * @param {(name: string, args: object) => Promise<object>} options.run The
  *   app's action runner, for flying the camera and opening an item.
- * @returns {{registry: object, runs: object, destroy: () => void}}
+ * @returns {{registry: object, runs: object, scopes: () => object[],
+ *   start: (request: object) => {run?: object, error?: Error},
+ *   destroy: () => void}} `scopes` and `start` as TOOLS ▸ Workflows uses
+ *   them: a started run shows in Context ▸ Runs.
  */
 export function installWorkflows({ pinia, annotations, catalog, run }) {
   const registry = createWorkflowRegistry();
@@ -174,6 +177,12 @@ export function installWorkflows({ pinia, annotations, catalog, run }) {
   });
   const cards = useEntityCardStore(pinia);
   const store = useRunsStore(pinia);
+  const scopes = () =>
+    runScopes({
+      card: cards.card,
+      view: cards.view,
+      marks: annotations?.list?.() ?? [],
+    });
   store.connect({
     runs,
     registry,
@@ -192,16 +201,13 @@ export function installWorkflows({ pinia, annotations, catalog, run }) {
         });
       return run('track_entity', { query: String(id), layerId });
     },
-    scopes: () =>
-      runScopes({
-        card: cards.card,
-        view: cards.view,
-        marks: annotations?.list?.() ?? [],
-      }),
+    scopes,
   });
   return {
     registry,
     runs,
+    scopes,
+    start: (request) => store.start(request),
     destroy() {
       store.connect(null);
       for (const record of runs.list()) runs.clear(record.runId);

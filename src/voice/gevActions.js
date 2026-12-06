@@ -168,6 +168,7 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { runWorkflowAction } from './workflowActions.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
 import {
   OSM_PLACES_CREDIT,
@@ -460,6 +461,7 @@ export function createGevActionRunner({
   osmSearch = null,
   areaOptions = null,
   contextCard = null,
+  workflows = null,
   callTurnMs = CALL_TURN_MS,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
@@ -3139,6 +3141,12 @@ export function createGevActionRunner({
     if (name === 'control_scene') {
       return controlScene(sceneDirector, args);
     }
+
+    if (name === 'run_workflow')
+      return runWorkflowAction(workflows, args, {
+        placeSearch,
+        signal: runOptions.signal,
+      });
 
     if (name === 'control_cctv') {
       const action = String(args.action || '').toLowerCase();

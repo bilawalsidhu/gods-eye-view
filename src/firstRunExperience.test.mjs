@@ -1025,12 +1025,13 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // guidance for the size and sources-off refusals.
   // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
   // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+  // run_workflow adds one tool.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '3b24163bd2963a2143a4e73bba4859680e43c88bc61e49a40765a5fc7fb4b710',
+    'fe4b25b6fbf38b6d9309aafdaadcc891b18af77e5181fccea96780ffde830913',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1046,6 +1047,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'filter_flights',
         'spotlight_entities',
         'clear_spotlight',
+        'run_workflow',
       ].includes(tool.name),
   );
   // Semantic spotlight adds an optional `spotlight` flag to analyst_query; strip it for the legacy pin.

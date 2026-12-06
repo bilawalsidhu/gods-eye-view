@@ -1171,6 +1171,24 @@ const schemas = [
       properties: {},
     },
   },
+  {
+    name: 'run_workflow',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['workflow'],
+      properties: {
+        workflow: { type: 'string', minLength: 1, maxLength: 80 },
+        place: { type: 'string', maxLength: 120 },
+        latitude: { type: 'number', minimum: -90, maximum: 90 },
+        longitude: { type: 'number', minimum: -180, maximum: 180 },
+        where: {
+          type: 'string',
+          enum: ['here', 'selected', 'drawn', 'view'],
+        },
+      },
+    },
+  },
 ];
 
 function freeze(value) {

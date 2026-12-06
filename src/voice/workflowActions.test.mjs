@@ -1,0 +1,188 @@
+// run_workflow: a workflow started by voice or typed chat on a named place, a
+// spot or here, answered with the run's summary once it ends.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRuns } from '../workflows/runs.js';
+import { runWorkflowAction } from './workflowActions.js';
+
+function setup({ scopes = [], answer } = {}) {
+  const calls = [];
+  const tool = defineTool({
+    name: 'find_cctv_cameras',
+    title: 'Cameras',
+    description: 'Cameras.',
+    inputSchema: { type: 'object', additionalProperties: true },
+    run: (args) => {
+      calls.push(args);
+      return answer ? answer(args) : new Promise(() => {});
+    },
+  });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'live_cameras',
+    tool: 'find_cctv_cameras',
+    title: 'Live cameras here',
+    phrases: ['live cameras', 'cameras'],
+    group: 'verify',
+    appliesTo: { scopes: ['entity', 'aoi', 'scene'] },
+    controls: [{ param: 'limit', kind: 'number', default: 25 }],
+    toArgs: (params, scope) => ({ ...params, scope }),
+  });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [tool] }),
+  });
+  const workflows = {
+    registry,
+    runs,
+    scopes: () => scopes,
+    start(request) {
+      try {
+        return { run: runs.start(request) };
+      } catch (error) {
+        return { error };
+      }
+    },
+  };
+  return { workflows, runs, calls };
+}
+
+const austin = {
+  lat: 30.27,
+  lng: -97.74,
+  label: 'Austin, Texas',
+  viewport: {
+    southwest: { lat: 30.1, lng: -97.94 },
+    northeast: { lat: 30.52, lng: -97.56 },
+  },
+};
+const placeSearch = (place) => ({
+  asked: [],
+  async geocode(query) {
+    this.asked.push(query);
+    return { place };
+  },
+});
+
+test('a named place is looked up and searched as its area; the answer is the run summary', async () => {
+  const { workflows, runs, calls } = setup({
+    answer: () => ({ summary: '2 cameras in Austin.', data: {} }),
+  });
+  const search = placeSearch(austin);
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'live cameras', place: 'Austin' },
+    { placeSearch: search },
+  );
+  assert.deepEqual(search.asked, ['Austin']);
+  assert.equal(result.ok, true);
+  assert.equal(result.workflow, 'live_cameras');
+  assert.equal(result.say, '2 cameras in Austin.');
+  assert.equal(result.place, 'Austin, Texas');
+  const [run] = runs.list();
+  assert.equal(run.origin, 'voice');
+  assert.deepEqual(run.resolvedInput.params, { limit: 25 });
+  assert.equal(calls[0].scope.geometry, 'polygon');
+  assert.equal(calls[0].scope.positions.length, 4);
+});
+
+test('a spot is a point; without a place it runs here, or on the one asked for', async () => {
+  const view = {
+    kind: 'scene',
+    bounds: { west: 0, south: 0, east: 1, north: 1 },
+    name: 'This view',
+  };
+  const drawn = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 0, lon: 0 },
+      { lat: 1, lon: 0 },
+      { lat: 1, lon: 1 },
+    ],
+    name: 'Depot',
+  };
+  const { workflows, calls } = setup({
+    scopes: [
+      { key: 'drawn', label: 'Drawn: Depot', scope: drawn },
+      { key: 'view', label: 'This view', scope: view },
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const options = { placeSearch: placeSearch(null) };
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'live_cameras', latitude: 50.45, longitude: 30.52 },
+    options,
+  );
+  assert.deepEqual(calls[0].scope.positions, [{ lat: 50.45, lon: 30.52 }]);
+  await runWorkflowAction(workflows, { workflow: 'cameras' }, options);
+  assert.equal(calls[1].scope.name, 'Depot', 'here: the best place first');
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', where: 'view' },
+    options,
+  );
+  assert.equal(calls[2].scope.kind, 'scene');
+  const none = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', where: 'selected' },
+    options,
+  );
+  assert.equal(none.ok, false);
+  assert.equal(none.code, 'NO_PLACE');
+  assert.equal(none.say, 'Nothing with a position is selected.');
+});
+
+test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {
+  const pending = setup();
+  const unknown = await runWorkflowAction(
+    pending.workflows,
+    { workflow: 'dark ships' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(unknown.code, 'UNKNOWN_WORKFLOW');
+  assert.deepEqual(unknown.workflows, ['live_cameras']);
+  const nowhere = await runWorkflowAction(
+    pending.workflows,
+    { workflow: 'cameras', place: 'Atlantis' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(nowhere.code, 'PLACE_NOT_FOUND');
+  // The first run never answers; a turn that moves on stops waiting.
+  const controller = new AbortController();
+  const waiting = runWorkflowAction(
+    pending.workflows,
+    { workflow: 'cameras', latitude: 1, longitude: 1 },
+    { placeSearch: placeSearch(null), signal: controller.signal },
+  );
+  const busy = await runWorkflowAction(
+    pending.workflows,
+    { workflow: 'cameras', latitude: 1, longitude: 1 },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(busy.code, 'BUSY');
+  controller.abort();
+  const left = await waiting;
+  assert.equal(left.ok, true);
+  assert.equal(left.status, 'running');
+  assert.match(left.say, /still running/);
+  const failing = setup({
+    answer: () => {
+      throw new ToolError('unavailable', 'The camera catalog is unavailable.');
+    },
+  });
+  const failed = await runWorkflowAction(
+    failing.workflows,
+    { workflow: 'cameras', latitude: 1, longitude: 1 },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(failed.ok, false);
+  assert.equal(failed.say, 'The camera catalog is unavailable.');
+  assert.equal(
+    (await runWorkflowAction(null, { workflow: 'cameras' }, {})).code,
+    'UNAVAILABLE',
+  );
+});

@@ -22,11 +22,12 @@ const css = readStylesheet(new URL('../style.css', import.meta.url));
 
 function realtimeTools() { return GEV_REALTIME_TOOLS; }
 
-test('Realtime schema exposes the authoritative 40-tool inventory', () => {
+test('Realtime schema exposes the authoritative 41-tool inventory', () => {
   const tools = realtimeTools();
-  assert.equal(tools.length, 40);
+  assert.equal(tools.length, 41);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 40, 'tool names are unique');
+  assert.equal(new Set(names).size, 41, 'tool names are unique');
+  assert.ok(names.includes('run_workflow'));
   assert.ok(names.includes('control_time'));
   assert.ok(names.includes('filter_flights'));
   assert.ok(names.includes('spotlight_entities'));
@@ -239,6 +240,8 @@ test('no unchanged Realtime tool definition drifts silently', () => {
     // Semantic spotlight: new tools.
     'spotlight_entities',
     'clear_spotlight',
+    // Analysis workflows: a new tool.
+    'run_workflow',
   ]);
   const unchanged = realtimeTools()
     .filter((tool) => !TOUCHED.has(tool.name))

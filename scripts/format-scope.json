@@ -1938,5 +1938,6 @@
   "src/workflows/coreWorkflows.test.mjs",
   "src/app/workflows.test.mjs",
   "src/ui/contextRuns.test.mjs",
-  "src/ui/omnibarWorkflows.test.mjs"
+  "src/ui/omnibarWorkflows.test.mjs",
+  "src/voice/workflowActions.test.mjs"
 ]
