@@ -520,7 +520,6 @@
   "Checking": "確認中",
   "Checking local ChatGPT OAuth sign-in…": "このマシンのChatGPT OAuthサインインを確認中…",
   "Checking what this instance serves…": "このインスタンスの提供内容を確認中…",
-  "Choose GeoJSON, KML, KMZ or GPX files": "GeoJSON、KML、KMZ、GPXファイルを選択",
   "Choose Internet stations to play this pin.": "このピン留めした局を再生するには、インターネットラジオ局を選択してください。",
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "TXT、Markdown、CSV、JSON、GeoJSONのいずれかのファイルを選んでください。",
   "Choose a different SDR or receiver channel": "別のSDRまたは受信チャンネルを選択",
@@ -2170,7 +2169,6 @@
   "On the map": "地図上",
   "On the map now": "現在の地図に表示中",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "10 m の日のみ：Sentinel-2 L2A（2～5日ごと）",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "インポートできるのはGeoJSON、KML、KMZ、GPXファイルのみです。",
   "Only the first {count} turns of this route are shown": "このルートは最初の{count}件の案内のみ表示しています",
   "Only what is loaded for this view is listed": "このビュー用に読み込んだものだけを表示しています",
   "Only what this instance serves": "このインスタンスが提供するもののみ",
@@ -3019,7 +3017,6 @@
   "Show the globe without a visual filter.": "ビジュアルフィルターなしで地球儀を表示します。",
   "Show the two-line element set": "2行軌道要素を表示",
   "Show this scene on the Stories page": "このシーンをStoriesページに表示",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "手元のGeoJSON、KML、KMZ、GPXファイルを地球上に表示します（地球にドロップすることもできます）。ファイルのデータはこのデバイスから出ません。オーバーレイは、音声アシスタントと共有される地図のスクリーンショットに写る場合があります。",
   "Show {category}": "{category}を表示",
   "Show {count} stories": {
     "other": "{count}件のストーリーを表示"
@@ -4736,5 +4733,11 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 貸出可 {bikes}台 · 返却可 {docks}台 · 収容 {capacity}台",
   "newest clear day · {days} days ago": "雲の少ない最新の日 · {days}日前",
   "no clear day in {days} days · newest shown, {percent}% cloud": "{days}日間に雲の少ない日なし · 最新を表示、雲量 {percent}%",
-  "no clear day in {days} days · newest shown": "{days}日間に雲の少ない日なし · 最新を表示"
+  "no clear day in {days} days · newest shown": "{days}日間に雲の少ない日なし · 最新を表示",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "このShapefileは投影座標を使っています。インポートできるのは経度・緯度の座標（WGS84など）のみです。",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "このファイルはShapefileの一部です。対応する.shpファイルと一緒にインポートするか、まとめてzipにしてください。",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "インポートできるのはGeoJSON、KML、KMZ、GPX、Shapefileファイルのみです。",
+  "That zip holds no KML document or Shapefile.": "このzipにはKMLドキュメントもShapefileも含まれていません。",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "手元のGeoJSON、KML、KMZ、GPX、Shapefileファイルを地球上に表示します（地球にドロップすることもできます）。ファイルのデータはこのデバイスから出ません。オーバーレイは、音声アシスタントと共有される地図のスクリーンショットに写る場合があります。",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "GeoJSON、KML、KMZ、GPX、Shapefileファイルを選択"
 }

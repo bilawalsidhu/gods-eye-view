@@ -520,7 +520,6 @@
   "Checking": "检查中",
   "Checking local ChatGPT OAuth sign-in…": "正在检查本机 ChatGPT OAuth 登录…",
   "Checking what this instance serves…": "正在检查此实例提供的内容…",
-  "Choose GeoJSON, KML, KMZ or GPX files": "选择 GeoJSON、KML、KMZ 或 GPX 文件",
   "Choose Internet stations to play this pin.": "请选择网络电台以播放此固定电台。",
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "请选择 TXT、Markdown、CSV、JSON 或 GeoJSON 文件。",
   "Choose a different SDR or receiver channel": "选择其他 SDR 或接收通道",
@@ -2170,7 +2169,6 @@
   "On the map": "地图上",
   "On the map now": "当前地图显示",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "仅列出有 10 米影像的日期：Sentinel-2 L2A，每 2–5 天一次",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "只能导入 GeoJSON、KML、KMZ 和 GPX 文件。",
   "Only the first {count} turns of this route are shown": "此路线仅显示前 {count} 个转向",
   "Only what is loaded for this view is listed": "仅列出为此视图加载的内容",
   "Only what this instance serves": "仅显示此实例提供的内容",
@@ -3019,7 +3017,6 @@
   "Show the globe without a visual filter.": "显示不带视觉滤镜的地球。",
   "Show the two-line element set": "显示两行轨道根数",
   "Show this scene on the Stories page": "在 Stories 页面显示此场景",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上显示自己的 GeoJSON、KML、KMZ 或 GPX 文件（也可直接拖放到地球上）。文件内容仅保留在本设备上；叠加层可能出现在随语音分享的地图截图中。",
   "Show {category}": "显示{category}",
   "Show {count} stories": {
     "other": "显示 {count} 个故事"
@@ -4736,5 +4733,11 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 车桩 {docks} · 容量 {capacity}",
   "newest clear day · {days} days ago": "最近少云日期 · {days} 天前",
   "no clear day in {days} days · newest shown, {percent}% cloud": "{days} 天内无少云日期 · 显示最近一天，云量 {percent}%",
-  "no clear day in {days} days · newest shown": "{days} 天内无少云日期 · 显示最近一天"
+  "no clear day in {days} days · newest shown": "{days} 天内无少云日期 · 显示最近一天",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "该 Shapefile 使用投影坐标。只能导入经纬度坐标（例如 WGS84）。",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "该文件是 Shapefile 的一部分：请与对应的 .shp 文件一起导入，或将它们一起打包为 zip。",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "只能导入 GeoJSON、KML、KMZ、GPX 和 Shapefile 文件。",
+  "That zip holds no KML document or Shapefile.": "该 zip 中既没有 KML 文档，也没有 Shapefile。",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "在地球上显示自己的 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件（也可直接拖放到地球上）。文件内容仅保留在本设备上；叠加层可能出现在随语音分享的地图截图中。",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "选择 GeoJSON、KML、KMZ、GPX 或 Shapefile 文件"
 }

@@ -526,7 +526,6 @@
   "Checking": "Verificando",
   "Checking local ChatGPT OAuth sign-in…": "Verificando o login OAuth local do ChatGPT…",
   "Checking what this instance serves…": "Verificando o que esta instância oferece…",
-  "Choose GeoJSON, KML, KMZ or GPX files": "Escolha arquivos GeoJSON, KML, KMZ ou GPX",
   "Choose Internet stations to play this pin.": "Selecione Estações de Internet para ouvir esta estação fixada.",
   "Choose a TXT, Markdown, CSV, JSON or GeoJSON file.": "Escolha um arquivo TXT, Markdown, CSV, JSON ou GeoJSON.",
   "Choose a different SDR or receiver channel": "Escolher outro SDR ou outro canal do receptor",
@@ -2202,7 +2201,6 @@
   "On the map": "No mapa",
   "On the map now": "No mapa agora",
   "Only 10 m days: Sentinel-2 L2A, every 2–5 days": "Apenas dias a 10 m: Sentinel-2 L2A, a cada 2–5 dias",
-  "Only GeoJSON, KML, KMZ and GPX files can be imported.": "Só é possível importar arquivos GeoJSON, KML, KMZ e GPX.",
   "Only the first {count} turns of this route are shown": "Só as primeiras {count} conversões desta rota são mostradas",
   "Only what is loaded for this view is listed": "Só é listado o que foi carregado para esta vista",
   "Only what this instance serves": "Só o que esta instância oferece",
@@ -3055,7 +3053,6 @@
   "Show the globe without a visual filter.": "Mostrar o globo sem filtro visual.",
   "Show the two-line element set": "Mostrar o conjunto de elementos de duas linhas",
   "Show this scene on the Stories page": "Mostrar esta cena na página Stories",
-  "Show your own GeoJSON, KML, KMZ or GPX files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Mostre no globo seus próprios arquivos GeoJSON, KML, KMZ ou GPX (ou solte-os sobre ele). Os arquivos não saem deste dispositivo; as sobreposições podem aparecer em capturas do mapa compartilhadas com a voz.",
   "Show {category}": "Mostrar {category}",
   "Show {count} stories": {
     "one": "Mostrar {count} história",
@@ -4954,5 +4951,11 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp. · {docks} vagas · {capacity} cap.",
   "newest clear day · {days} days ago": "dia limpo mais recente · há {days} dias",
   "no clear day in {days} days · newest shown, {percent}% cloud": "nenhum dia limpo em {days} dias · mostrando o mais recente, {percent}% de nuvens",
-  "no clear day in {days} days · newest shown": "nenhum dia limpo em {days} dias · mostrando o mais recente"
+  "no clear day in {days} days · newest shown": "nenhum dia limpo em {days} dias · mostrando o mais recente",
+  "That Shapefile uses projected coordinates. Only longitude and latitude coordinates (such as WGS84) can be imported.": "Esse Shapefile usa coordenadas projetadas. Só é possível importar coordenadas de longitude e latitude (como WGS84).",
+  "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Esse arquivo faz parte de um Shapefile: importe-o junto com o arquivo .shp ou compacte-os juntos em um zip.",
+  "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Só é possível importar arquivos GeoJSON, KML, KMZ, GPX e Shapefile.",
+  "That zip holds no KML document or Shapefile.": "Esse zip não contém nenhum documento KML nem Shapefile.",
+  "Show your own GeoJSON, KML, KMZ, GPX or Shapefile files on the globe (or drop them onto it). File bytes stay on this device; overlays can appear in map screenshots shared with voice.": "Mostre no globo seus próprios arquivos GeoJSON, KML, KMZ, GPX ou Shapefile (ou solte-os sobre ele). Os arquivos não saem deste dispositivo; as sobreposições podem aparecer em capturas do mapa compartilhadas com a voz.",
+  "Choose GeoJSON, KML, KMZ, GPX or Shapefile files": "Escolha arquivos GeoJSON, KML, KMZ, GPX ou Shapefile"
 }
