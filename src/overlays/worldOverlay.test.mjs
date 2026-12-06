@@ -4330,10 +4330,10 @@ test('under an NVG or FLIR tube cards show, paint and hit only inside the apertu
     assert.equal(getOverlayPaintRect('tube', 'corner'), null, `${style}: outside is gone`);
     assert.equal(hitTestWorldOverlay(18, 16), null);
     assert.equal(getWorldOverlayDiagnostics().hitRectCount, 1);
-    // Both surfaces are clipped to the aperture circle.
+    // Both surfaces are clipped to the visible tube aperture circle (0.95 half-heights).
     for (const ctx of [env.ctx, env.detectionCtx]) {
       const arc = ctx.calls.find(([name]) => name === 'arc');
-      assert.deepEqual(arc.slice(1, 4), [200, 150, 157.5], style);
+      assert.deepEqual(arc.slice(1, 4), [200, 150, 142.5], style);
       assert.ok(ctx.calls.some(([name]) => name === 'clip'));
     }
     assert.equal(laneFrame.sensor.tube, true);

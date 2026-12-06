@@ -14,6 +14,8 @@ import {
 import { getKeyholeFadeTuning, getKeyholeGeometry } from '../celestialRing.js';
 import { styleStagesOf } from '../styles/styleStages.js';
 import {
+  TUBE_ANCHOR_CULL_RADIUS,
+  TUBE_OVERLAY_CLIP_RADIUS,
   apertureCircle,
   createSensorOptics,
   insideAperture,
@@ -2405,6 +2407,7 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
       record.screen.y,
       _canvasWidth,
       _canvasHeight,
+      TUBE_ANCHOR_CULL_RADIUS,
     )
   )
     return null;
@@ -3321,7 +3324,11 @@ let _detectionSurfacePrepared = false;
 /** Clip a context to the tube's aperture while an NVG / FLIR tube draws. */
 function clipToSensorAperture(ctx) {
   if (!_sensor.tube || typeof ctx?.arc !== 'function') return;
-  const circle = apertureCircle(_canvasWidth, _canvasHeight);
+  const circle = apertureCircle(
+    _canvasWidth,
+    _canvasHeight,
+    TUBE_OVERLAY_CLIP_RADIUS,
+  );
   ctx.beginPath();
   ctx.arc(circle.x, circle.y, circle.r, 0, Math.PI * 2);
   ctx.clip();

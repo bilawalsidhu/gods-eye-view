@@ -125,14 +125,14 @@ ${SENSOR_WARP_GLSL}
 
       // ── Photocathode: GaAs sees red and near-IR better than the eye ──
       float lum = dot(scene, vec3(0.42, 0.45, 0.13));
-      float exposure = mix(1.1, 3.4, gain);
+      float exposure = mix(0.65, 2.15, gain);
 
       // ── Tube response: a toe that keeps the blacks deep, a long linear
       //    midtone and an exponential shoulder, so lit terrain stays textured
       //    instead of clipping into flat neon ──
       float signal = lum * exposure;
-      float response = 1.0 - exp(-1.6 * signal);
-      response = pow(response, 1.18);
+      float response = 1.0 - exp(-1.25 * signal);
+      response = pow(response, 1.32);
 
       // Local contrast: a light unsharp step keeps the phosphor crisp.
       float lumN = dot(texture(colorTexture, sampleUV + vec2(0.0, texel.y)).rgb, vec3(0.42, 0.45, 0.13));
@@ -162,8 +162,8 @@ ${SENSOR_WARP_GLSL}
       float grain = hash(grainPx + frame * vec2(37.0, 17.0)) +
                     hash(grainPx * 1.618 + frame * vec2(11.0, 53.0)) - 1.0;
       float shadow = 1.0 - smoothstep(0.0, 0.85, response);
-      response += grain * mix(0.028, 0.085, gain) * (0.35 + 0.65 * shadow) * intensity;
-      float sparkle = step(0.9992 - 0.0006 * gain, hash(grainPx * 0.731 + frame * vec2(91.0, 7.0)));
+      response += grain * mix(0.055, 0.135, gain) * (0.4 + 0.6 * shadow) * intensity;
+      float sparkle = step(0.9988 - 0.0008 * gain, hash(grainPx * 0.731 + frame * vec2(91.0, 7.0)));
       response += sparkle * shadow * 0.45 * gain * intensity;
       response = max(response, 0.0);
 
@@ -173,10 +173,10 @@ ${SENSOR_WARP_GLSL}
       response *= 1.0 - raster * scanlineStr * 0.22 * intensity;
 
       // ── P43 phosphor: near-black green in the shadows, yellow-green
-      //    midtones, pale mint where the screen saturates ──
-      vec3 phosphor = vec3(0.30, 1.0, 0.36);
-      vec3 phosphorHot = vec3(0.86, 1.0, 0.80);
-      float hot = smoothstep(0.62, 1.15, response);
+      //    midtones, pale mint only where the screen genuinely saturates ──
+      vec3 phosphor = vec3(0.24, 1.0, 0.30);
+      vec3 phosphorHot = vec3(0.72, 1.0, 0.62);
+      float hot = smoothstep(0.76, 1.25, response);
       vec3 nvg = response * mix(phosphor, phosphorHot, hot);
       nvg = nvg / (1.0 + 0.18 * nvg);
       nvg += vec3(0.004, 0.014, 0.007); // the screen's own faint glow

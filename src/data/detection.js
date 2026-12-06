@@ -89,6 +89,8 @@ import { detectionBracketOpacity } from './detectionPresentation.js';
 import { SurfaceOcclusion } from './detectionOcclusion.js';
 import { DetectionBracketGroups } from './detectionBracketGroups.js';
 import {
+  TUBE_ANCHOR_CULL_RADIUS,
+  TUBE_OVERLAY_CLIP_RADIUS,
   createSensorOptics,
   insideAperture,
   warpScenePixel,
@@ -444,7 +446,10 @@ let _paintedSensorTube = false;
 
 /** Whether a screen point is drawn: anywhere, or inside a sensor tube. */
 function _insideSensorAperture(x, y, width, height) {
-  return !_sensor.tube || insideAperture(x, y, width, height);
+  return (
+    !_sensor.tube ||
+    insideAperture(x, y, width, height, TUBE_ANCHOR_CULL_RADIUS)
+  );
 }
 let _currentGlassWeight = 0;
 let _brightBasemapFloor = 0;
@@ -6986,6 +6991,39 @@ function _drawOverlay(frame) {
       rect.y + rect.h > height ||
       rectIntersectsAny(rect, calloutOcclusionRects) ||
       _rectIntersectsAnnotationCallouts(rect, _frameAnnotationRects)
+    ) {
+      return true;
+    }
+    if (
+      _sensor.tube &&
+      (!insideAperture(
+        rect.x,
+        rect.y,
+        width,
+        height,
+        TUBE_OVERLAY_CLIP_RADIUS,
+      ) ||
+        !insideAperture(
+          rect.x + rect.w,
+          rect.y,
+          width,
+          height,
+          TUBE_OVERLAY_CLIP_RADIUS,
+        ) ||
+        !insideAperture(
+          rect.x,
+          rect.y + rect.h,
+          width,
+          height,
+          TUBE_OVERLAY_CLIP_RADIUS,
+        ) ||
+        !insideAperture(
+          rect.x + rect.w,
+          rect.y + rect.h,
+          width,
+          height,
+          TUBE_OVERLAY_CLIP_RADIUS,
+        ))
     ) {
       return true;
     }

@@ -34,7 +34,7 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
     },
     {
       name: 'thermal',
-      icon: '🌡️',
+      icon: '◈',
       label: msg('FLIR'),
       title: msg(
         'Simulate FLIR-style thermal contrast. Turn up Ironbow for color.',
@@ -42,7 +42,7 @@ export const STYLE_PRESET_BUTTONS = Object.freeze(
     },
     {
       name: 'surveillance',
-      icon: '🌙',
+      icon: '☾',
       label: msg('NVG'),
       title: msg(
         'Simulate night-vision goggles with green intensification and a tube vignette.',

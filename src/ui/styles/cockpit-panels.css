@@ -24,6 +24,14 @@
   height: min(27vh, 260px);
 }
 
+/* In Orbital View the cards grow to fit their telemetry, switcher and weather
+   tiles cleanly instead of clipping the bottom row at 27vh. */
+body.cockpit-orbit .cockpit-context-window:not([data-collapsed='true']),
+body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
+  height: auto;
+  max-height: min(46vh, 420px);
+}
+
 #cockpit-context[data-state='contact-standby'] {
   height: auto;
 }

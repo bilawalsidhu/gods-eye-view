@@ -26,7 +26,11 @@
 /** The aperture's outer radius, in half-heights of the screen. */
 export const KEYHOLE_OUTER_RADIUS = 1.05;
 /** Where the tube's edge vignette starts darkening, in half-heights. */
-export const TUBE_VIGNETTE_INNER_RADIUS = 0.6;
+export const TUBE_VIGNETTE_INNER_RADIUS = 0.84;
+/** Visible tube radius inside which overlay anchors are admitted. */
+export const TUBE_ANCHOR_CULL_RADIUS = 0.9;
+/** Visible tube radius used to clip overlay canvases and callout corners. */
+export const TUBE_OVERLAY_CLIP_RADIUS = 0.95;
 /** Below this a style draws nothing (the effects port's own threshold). */
 export const SENSOR_INTENSITY_OFF = 0.001;
 
@@ -288,6 +292,6 @@ export const SENSOR_WARP_GLSL = /* glsl */ `
     }
 
     float sensorTubeMask(float radius) {
-      return pow(1.0 - smoothstep(SENSOR_TUBE_INNER_RADIUS, SENSOR_KEYHOLE_OUTER_RADIUS, radius), 0.7);
+      return pow(1.0 - smoothstep(SENSOR_TUBE_INNER_RADIUS, 1.0, radius), 0.7);
     }
 `;

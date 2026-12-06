@@ -46,7 +46,7 @@ export function sensorPickMasked(host, position, canvas) {
     if (
       TUBE_STYLES.includes(name) &&
       intensity >= OPAQUE_MASK_INTENSITY &&
-      !insideAperture(position.x, position.y, w, h)
+      !insideAperture(position.x, position.y, w, h, 1)
     )
       return true;
     if (intensity > strongest) {
