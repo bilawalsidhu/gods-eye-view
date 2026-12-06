@@ -1,6 +1,6 @@
-// src/firstRunLauncherView.test.mjs — the welcome view renders the mission
-// launcher initFirstRunExperience presents, and its buttons and checkbox call
-// the launcher's controls.
+// src/firstRunLauncherView.test.mjs — the welcome view renders the 1-screen
+// Keyhole launcher initFirstRunExperience presents, and its controls, keyboard
+// handlers, and checkbox call the launcher's controls.
 import './testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,6 @@ import {
   initFirstRunExperience,
 } from './firstRunExperience.js';
 import { useFirstRunStore } from './ui/stores/firstRun.js';
-import { useStoriesStore } from './ui/stores/stories.js';
 import WelcomeView from './ui/views/WelcomeView.vue';
 
 function memoryStorage(key, { refuse = false } = {}) {
@@ -89,21 +88,7 @@ async function launch(
   };
 }
 
-async function move(root, frames, selector = '[data-first-run-next]') {
-  root.querySelector(selector).click();
-  await settle(frames);
-}
-
-async function settle(frames) {
-  for (let i = 0; i < 4; i++) {
-    await nextTick();
-    for (const frame of frames.splice(0)) frame();
-    await new Promise((resolve) => setTimeout(resolve));
-  }
-  await nextTick();
-}
-
-test('the card is hidden until initialized, then revealed with its copy', async (t) => {
+test('the card is hidden until initialized, then reveals the 1-screen Keyhole welcome', async (t) => {
   document.body.replaceChildren();
   const pinia = createPinia();
   const app = createApp(WelcomeView).use(pinia);
@@ -113,147 +98,59 @@ test('the card is hidden until initialized, then revealed with its copy', async 
   assert.equal(hidden.className, '');
   app.unmount();
 
-  const { root, list, frames } = await launch(t);
+  const { root, list } = await launch(t);
   assert.equal(root.hidden, false);
   assert.equal(root.classList.contains('visible'), true);
   assert.equal(root.hasAttribute('aria-hidden'), false);
+  assert.equal(root.getAttribute('tabindex'), '-1');
   assert.equal(list.dataset.scrollable, 'true');
   assert.equal(root.querySelector('[data-first-run-status]').textContent, '');
-  assert.equal(root.querySelector('[data-first-run-choice]'), null);
-  const keyholeMode = root.querySelector('[data-first-run-mode="god"]');
   assert.equal(
-    keyholeMode.querySelector('.first-run-mode-title strong').textContent,
-    'Keyhole',
+    root.querySelector('#first-run-title').textContent,
+    'Your window to the world',
+  );
+  // Auto-reveal focuses the dialog container itself rather than the primary
+  // button so no unsolicited keyboard focus ring flashes on first paint.
+  assert.ok(document.activeElement === root);
+
+  // Keyhole hero is present; dead multi-step / analyst chrome is gone.
+  const keyholeHero = root.querySelector('[data-first-run-mode="god"]');
+  assert.ok(keyholeHero);
+  assert.equal(
+    keyholeHero.querySelector('.first-run-mode-title strong').textContent,
+    'KEYHOLE',
   );
   assert.equal(
-    keyholeMode.querySelector('.first-run-tag').textContent,
+    keyholeHero.querySelector('.first-run-tag').textContent,
     'CINEMATIC',
   );
+  assert.equal(root.querySelector('[data-first-run-mode="analyst"]'), null);
+  assert.equal(root.querySelector('.first-run-dots'), null);
+  assert.equal(root.querySelector('.first-run-back'), null);
+  assert.equal(root.querySelector('[data-first-run-start]'), null);
+  assert.equal(root.querySelector('[data-first-run-stories]'), null);
+
+  // Three tips render directly on the single screen.
   assert.deepEqual(
-    [...keyholeMode.querySelectorAll('.first-run-mode-points li')].map(
+    [...root.querySelectorAll('.first-run-tips .first-run-tip strong')].map(
       (node) => node.textContent,
     ),
-    ['Tactical HUD', 'FLIR, NVG & CRT'],
+    ['Fly anywhere', 'Smart layers', 'Inspect & looks'],
   );
-  assert.ok(
-    document.activeElement === root.querySelector('[data-first-run-primary]'),
-  );
-  await move(root, frames);
-  assert.deepEqual(
-    [...root.querySelectorAll('[data-first-run-start]')].map(
-      (node) => node.dataset.firstRunStart,
-    ),
-    ['space-missions', 'environmental', 'explore'],
-  );
-  const environmental = root.querySelector(
-    '[data-first-run-start="environmental"]',
-  );
-  assert.equal(
-    environmental.querySelector('strong').textContent,
-    'ENVIRONMENTAL',
-  );
-  assert.match(
-    environmental.querySelector('small').textContent,
-    /earthquakes.*fires/i,
-  );
-  assert.equal(
-    root
-      .querySelector('[data-first-run-start="explore"]')
-      .getAttribute('aria-pressed'),
-    'true',
-  );
-  assert.ok(
-    document.activeElement === root.querySelector('[data-first-run-primary]'),
-  );
-});
 
-test('a quick second click on NEXT moves on, and never launches', async (t) => {
-  let calls = 0;
-  const { root, frames } = await launch(t, {
-    dataManager: {
-      setEnabled: async () => {
-        calls++;
-        return true;
-      },
-    },
-  });
+  // Single-click CTA launches Keyhole directly.
   const primary = root.querySelector('[data-first-run-primary]');
-  const press = (detail) => {
-    primary.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    primary.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
-  };
-  press(1);
-  await settle(frames);
-  assert.ok(root.querySelector('[data-first-run-start]'), 'on the second step');
-  // The second click of a double click, after the step settled, moves on.
-  press(2);
-  await settle(frames);
-  assert.equal(primary.dataset.firstRunChoice, 'explore', 'on the last step');
+  assert.equal(primary.dataset.firstRunChoice, 'explore');
   assert.match(primary.textContent, /ENTER KEYHOLE/);
-  press(2);
-  await settle(frames);
-  assert.equal(calls, 0);
-  assert.equal(root.dataset.state ?? null, null, 'a double click never starts');
-  press(1);
-  await settle(frames);
-  assert.ok(root.dataset.state, 'a single click starts');
-});
-
-test('a busy mission marks the choices aria-disabled, never disabled', async (t) => {
-  let finish;
-  let calls = 0;
-  const { root, frames } = await launch(t, {
-    dataManager: {
-      setEnabled: () => {
-        calls++;
-        return new Promise((resolve) => (finish = resolve));
-      },
-    },
-  });
-  await move(root, frames);
-  root.querySelector('[data-first-run-start="space-missions"]').click();
-  await nextTick();
-  const primary = root.querySelector('[data-first-run-next]');
-  primary.click();
-  await nextTick();
-  const enter = root.querySelector('[data-first-run-primary]');
-  assert.equal(
-    enter,
-    primary,
-    'one persistent button keeps native click counting and focus',
-  );
-  assert.equal(enter.dataset.firstRunChoice, 'space-missions');
-  enter.click();
-  assert.equal(
-    calls,
-    0,
-    'the new action cannot launch during the step transition',
-  );
-  // A press begun during the transition and released after it runs nothing.
-  enter.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-  await settle(frames);
-  enter.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
-  assert.equal(calls, 0, 'a press held through the step change never launches');
-  assert.ok(
-    document.activeElement === enter,
-    'the primary action retains focus',
-  );
-  assert.deepEqual(enter.getAttribute('aria-describedby').split(' '), [
+  assert.deepEqual(primary.getAttribute('aria-describedby').split(' '), [
     'first-run-title',
     'first-run-description',
   ]);
-  const announcement = root.querySelector('.first-run-step-announcement');
-  assert.equal(announcement.getAttribute('aria-live'), 'polite');
-  assert.equal(announcement.getAttribute('aria-atomic'), 'true');
-  assert.equal(
-    announcement.textContent,
-    root.querySelector('#first-run-title').textContent,
-  );
-  for (const id of enter.getAttribute('aria-describedby').split(' ')) {
-    assert.ok(root.querySelector(`#${id}`).textContent.trim());
-  }
-  enter.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
-  assert.equal(calls, 0, 'a second click from Next never confirms a mission');
+});
+
+test('a single click or Enter launches Keyhole and dismisses for the session', async (t) => {
+  const { root, sessionStorageRef } = await launch(t);
+  const enter = root.querySelector('[data-first-run-primary]');
   const repeated = new KeyboardEvent('keydown', {
     key: 'Enter',
     repeat: true,
@@ -262,51 +159,53 @@ test('a busy mission marks the choices aria-disabled, never disabled', async (t)
   });
   enter.dispatchEvent(repeated);
   assert.equal(repeated.defaultPrevented, true);
-  // A fresh keyboard/assistive click has detail 0 and remains supported.
-  enter.click();
-  assert.equal(calls, 1);
+  // Double-click detail > 1 is ignored.
+  enter.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
   await nextTick();
-  assert.equal(root.dataset.state, 'loading');
-  assert.equal(root.getAttribute('aria-busy'), 'true');
-  assert.equal(enter.getAttribute('aria-disabled'), 'true');
-  assert.equal(enter.disabled, false);
-  assert.ok(document.activeElement === enter, 'focus stays on the action');
-  assert.equal(
-    root.querySelector('[data-first-run-status]').textContent,
-    'Opening space missions…',
-  );
-  root.querySelector('.first-run-back').click();
-  await nextTick();
-  assert.equal(
-    root.querySelector('[data-first-run-next]'),
-    null,
-    'Back is inert while busy',
-  );
+  assert.equal(root.classList.contains('visible'), true);
+
   enter.click();
-  assert.equal(calls, 1, 'a busy action cannot start a second request');
-  // A failed mission says so and stays on the card.
-  finish(false);
   await new Promise((resolve) => setTimeout(resolve));
   await nextTick();
-  assert.equal(root.dataset.state, 'ready');
-  assert.equal(enter.getAttribute('aria-disabled'), 'false');
-  assert.match(
-    root.querySelector('[data-first-run-status]').textContent,
-    /^Could not open that mission/,
+  assert.equal(root.classList.contains('visible'), false);
+  assert.equal(root.getAttribute('aria-hidden'), 'true');
+  assert.notEqual(sessionStorageRef.read(), null);
+});
+
+test('pressing Enter on the auto-focused dialog launches Keyhole', async (t) => {
+  const { root, sessionStorageRef } = await launch(t);
+  assert.ok(document.activeElement === root);
+  root.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    }),
   );
-  await move(root, frames, '.first-run-back');
-  assert.equal(
-    root
-      .querySelector('[data-first-run-start="space-missions"]')
-      .getAttribute('aria-pressed'),
-    'true',
-  );
-  root.querySelector('.first-run-back').focus();
-  await move(root, frames, '.first-run-back');
-  assert.equal(root.querySelector('.first-run-back'), null);
+  await new Promise((resolve) => setTimeout(resolve));
+  await nextTick();
+  assert.equal(root.classList.contains('visible'), false);
+  assert.notEqual(sessionStorageRef.read(), null);
+});
+
+test('Shift+Tab on the auto-focused dialog wraps to the last control instead of escaping', async (t) => {
+  const { root } = await launch(t);
+  const rect = () => [{ left: 0, top: 0, width: 100, height: 32 }];
+  root.getClientRects = rect;
+  for (const control of root.querySelectorAll('button, input'))
+    control.getClientRects = rect;
+  assert.ok(document.activeElement === root);
+  const event = new KeyboardEvent('keydown', {
+    key: 'Tab',
+    shiftKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  root.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
   assert.ok(
     document.activeElement === root.querySelector('[data-first-run-primary]'),
-    'focus moves when Back is removed',
+    'Shift+Tab from the dialog container wraps cleanly to the primary CTA',
   );
 });
 
@@ -340,7 +239,7 @@ test('the SKIP button closes the card the way ESC does', async (t) => {
   assert.equal(root.getAttribute('aria-hidden'), 'true');
   assert.notEqual(sessionStorageRef.read(), null, 'dismissed for the session');
   root
-    .querySelector('.first-run-step')
+    .querySelector('.first-run-hero')
     .dispatchEvent(new Event('transitionend', { bubbles: true }));
   await nextTick();
   assert.equal(
@@ -353,85 +252,13 @@ test('the SKIP button closes the card the way ESC does', async (t) => {
   assert.equal(document.getElementById('first-run-launcher') === null, true);
 });
 
-test('BROWSE STORIES closes the card and opens Stories in place', async (t) => {
-  const { root, pinia, frames, sessionStorageRef } = await launch(t);
-  const stories = useStoriesStore(pinia);
-  let opened = 0;
-  let finishLoading;
-  stories.connect({
-    open: () => {
-      opened++;
-      return new Promise((resolve) => (finishLoading = resolve));
-    },
-  });
-  await move(root, frames);
-  await move(root, frames);
-  const button = root.querySelector('[data-first-run-stories]');
-  assert.ok(button, 'the Stories card offers its button on the last step');
-  assert.equal(button.tagName, 'BUTTON', 'opens in the app, not a new tab');
-  assert.equal(button.hasAttribute('href'), false);
-  button.click();
-  await nextTick();
-  assert.equal(opened, 1, 'Stories opened once');
-  assert.equal(root.classList.contains('visible'), false, 'the card closed');
-  assert.notEqual(sessionStorageRef.read(), null, 'dismissed for the session');
-  assert.equal(
-    document.body.classList.contains('first-run-opening-stories'),
-    true,
-    'the Stories announcement stays hidden while Stories loads',
-  );
-  finishLoading();
-  await new Promise((resolve) => setTimeout(resolve));
-  assert.equal(
-    document.body.classList.contains('first-run-opening-stories'),
-    false,
-    'and may show again once Stories has opened (or failed to)',
-  );
-  button.dispatchEvent(new MouseEvent('click', { detail: 1 }));
-  await nextTick();
-  assert.equal(opened, 1, 'a closing card cannot open Stories again');
-});
-
-test('BROWSE STORIES keeps the welcome up when Stories refuses to open', async (t) => {
-  const { root, pinia, frames, sessionStorageRef } = await launch(t);
-  const stories = useStoriesStore(pinia);
-  stories.connect({ open: () => false });
-  await move(root, frames);
-  await move(root, frames);
-  root.querySelector('[data-first-run-stories]').click();
-  await nextTick();
-  assert.equal(root.classList.contains('visible'), true, 'the card stays');
-  assert.equal(sessionStorageRef.read(), null, 'not dismissed');
-  assert.equal(
-    document.body.classList.contains('first-run-opening-stories'),
-    false,
-  );
-});
-
-test('the Stories card is left out where Stories is not offered', async (t) => {
-  const { root, pinia, frames } = await launch(t);
-  const stories = useStoriesStore(pinia);
-  stories.available = false;
-  await move(root, frames);
-  await move(root, frames);
-  assert.equal(root.querySelector('.first-run-stories'), null);
-  assert.equal(root.querySelector('[data-first-run-stories]'), null);
-});
-
-test('the scroll fade clears when the tiles fit after a resize', async (t) => {
-  const { root, list, box, frames } = await launch(t);
+test('the scroll fade clears when the content fits after a resize', async (t) => {
+  const { list, box } = await launch(t);
   assert.equal(list.dataset.scrollable, 'true');
   box.scrollHeight = 200;
   window.dispatchEvent(new Event('resize'));
   await nextTick();
   assert.equal(list.dataset.scrollable, 'false');
-  box.scrollHeight = 400;
-  await move(root, frames);
-  assert.equal(
-    list.dataset.scrollable,
-    'true',
-    'new step refreshes overflow without a resize',
-  );
 });
 
 test('ESC closes the card, returns focus, and removes it without a transition', async (t) => {
