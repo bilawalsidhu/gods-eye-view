@@ -23,13 +23,19 @@ import {
   findQuery,
 } from '../render/rendererOf.js';
 import {
+  apertureCircle,
+  createSensorOptics,
+  readSensorOptics,
+  TUBE_OVERLAY_CLIP_RADIUS,
+} from '../styles/sensorWarp.js';
+import { styleStagesOf } from '../styles/styleStages.js';
+import {
   buildGeoPack,
-  facesEye,
   formatEta,
   geoViewOf,
-  labelBox,
   landfallAhead,
   landfallLabel,
+  placeGeoLabel,
   selectGeoLabels,
   traceGeoPaths,
 } from './cockpitOrbitalGeo.js';
@@ -48,8 +54,8 @@ export const LANDFALL_REFRESH_MS = 1_000;
 const LANDFALL_JUMP_KM = 150;
 
 /** The outlines: a soft underglow and a gossamer core, in the HUD's cyan. */
-const GLOW_STYLE = 'rgba(0, 220, 255, 0.07)';
-const LINE_STYLE = 'rgba(150, 230, 255, 0.42)';
+const GLOW_STYLE = 'rgba(0, 220, 255, 0.035)';
+const LINE_STYLE = 'rgba(150, 230, 255, 0.21)';
 
 /** Clear of the nadir cross at the picture's centre, px. */
 const CROSS_KEEP_OUT_PX = 28;
@@ -104,6 +110,7 @@ export function startOrbitalGeo() {
     selected: [],
     selectedAtMs: -Infinity,
     offset: { x: 0, y: 0 },
+    sensor: createSensorOptics(),
     scratch: { out: new Float32Array(0) },
     landfall: null,
     landfallAt: null,
@@ -277,10 +284,16 @@ function paintOrbitalGeo(geo) {
   const view = geoViewOf(pose, scene.clientWidth, scene.clientHeight);
   if (!view) return;
   const nowMs = globalThis.performance?.now?.() ?? Date.now();
-  const reselect = nowMs - geo.selectedAtMs >= GEO_LABEL_SELECT_MS;
-  if (reselect) measureOffset(geo, scene);
+  const wasTube = geo.sensor.tube;
+  readSensorOptics(styleStagesOf(this.viewer), geo.sensor);
+  const reselect =
+    nowMs - geo.selectedAtMs >= GEO_LABEL_SELECT_MS ||
+    wasTube !== geo.sensor.tube ||
+    view.widthPx !== geo.widthPx ||
+    view.heightPx !== geo.heightPx;
+  if (reselect) measureOverlay(geo, scene, view);
   drawLines(geo, view, query);
-  placeLabels.call(this, geo, view, query, nowMs, reselect);
+  placeLabels(geo, view, query, nowMs, reselect);
 }
 
 /** Orbital HUD panels & telemetry chrome that AR map labels must never slide behind. */
@@ -325,7 +338,7 @@ function measureHudKeepOutRects(scene) {
 }
 
 /** Where the picture sits in the overlay, read only as often as callouts are chosen. */
-function measureOffset(geo, scene) {
+function measureOverlay(geo, scene, view) {
   const from = scene.getBoundingClientRect?.();
   const to = geo.canvas.getBoundingClientRect?.();
   geo.offset =
@@ -333,6 +346,21 @@ function measureOffset(geo, scene) {
       ? { x: from.left - to.left, y: from.top - to.top }
       : { x: 0, y: 0 };
   geo.hudKeepOutRects = measureHudKeepOutRects(scene);
+  geo.widthPx = view.widthPx;
+  geo.heightPx = view.heightPx;
+  geo.compact = globalThis.matchMedia?.('(max-width: 560px)').matches ?? false;
+  geo.aperture = geo.sensor.tube
+    ? apertureCircle(view.widthPx, view.heightPx, TUBE_OVERLAY_CLIP_RADIUS)
+    : null;
+  if (geo.aperture) {
+    const circle = geo.aperture;
+    circle.x += geo.offset.x;
+    circle.y += geo.offset.y;
+    // Also contain text shadows and fallback glyphs wider than the estimate.
+    geo.labels.style.clipPath = `circle(${circle.r}px at ${circle.x}px ${circle.y}px)`;
+  } else {
+    geo.labels.style.clipPath = '';
+  }
 }
 
 function drawLines(geo, view, query) {
@@ -347,6 +375,13 @@ function drawLines(geo, view, query) {
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, width, height);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  if (geo.aperture) {
+    const { x, y, r } = geo.aperture;
+    context.save();
+    context.beginPath();
+    context.arc(x, y, r, 0, 2 * Math.PI);
+    context.clip();
+  }
   context.beginPath();
   traceGeoPaths(
     geo.pack,
@@ -357,6 +392,7 @@ function drawLines(geo, view, query) {
       offsetX: geo.offset.x,
       offsetY: geo.offset.y,
       scratch: geo.scratch,
+      sensor: geo.sensor,
     },
   );
   context.lineJoin = 'round';
@@ -368,36 +404,46 @@ function drawLines(geo, view, query) {
   // One device pixel at most densities: a hairline, not a stroke.
   context.lineWidth = ratio >= 2 ? 0.75 : 1;
   context.stroke();
+  if (geo.aperture) context.restore();
   geo.cleared = false;
 }
 
 function placeLabels(geo, view, query, nowMs, reselect) {
-  const project = (point) =>
-    query.project({ x: point.x, y: point.y, z: point.z });
-  const excludeRects = geo.hudKeepOutRects || [];
+  const project = (point) => query.project(point);
+  const options = {
+    sensor: geo.sensor,
+    keepOut: {
+      x: view.widthPx / 2,
+      y: view.heightPx / 2,
+      r: CROSS_KEEP_OUT_PX,
+    },
+    excludeRects: geo.hudKeepOutRects,
+    textOf: labelText,
+    compact: geo.compact,
+  };
   if (reselect) {
     geo.selectedAtMs = nowMs;
     const landfall = landfallLabel(geo.landfall, t('LAND AHEAD'));
     geo.selected = selectGeoLabels(geo.pack, view, project, {
       extra: landfall ? [landfall] : [],
-      keepOut: {
-        x: view.widthPx / 2,
-        y: view.heightPx / 2,
-        r: CROSS_KEEP_OUT_PX,
-      },
-      excludeRects,
-    }).map(({ label }) => label);
+      ...options,
+    });
     const keep = new Set();
-    for (const label of geo.selected) {
+    for (const entry of geo.selected) {
+      const { label } = entry;
       const key = labelKey(label);
       keep.add(key);
-      if (geo.nodes.has(key)) continue;
-      const node = globalThis.document.createElement('span');
-      node.className = 'cockpit-orbital-geo-label';
-      node.dataset.kind = label.kind;
-      node.textContent = labelText(label);
-      geo.labels.append(node);
-      geo.nodes.set(key, node);
+      let node = geo.nodes.get(key);
+      if (!node) {
+        node = globalThis.document.createElement('span');
+        node.className = 'cockpit-orbital-geo-label';
+        node.dataset.kind = label.kind;
+        geo.labels.append(node);
+        geo.nodes.set(key, node);
+      }
+      const text = labelText(label);
+      if (node.textContent !== text) node.textContent = text;
+      entry.node = node;
     }
     for (const [key, node] of geo.nodes)
       if (!keep.has(key)) {
@@ -405,30 +451,17 @@ function placeLabels(geo, view, query, nowMs, reselect) {
         geo.nodes.delete(key);
       }
   }
-  for (const label of geo.selected) {
-    const node = geo.nodes.get(labelKey(label));
-    if (!node) continue;
-    const screen = facesEye(label.x, label.y, label.z, view)
-      ? project(label)
-      : null;
-    if (!screen || !Number.isFinite(screen.x) || !Number.isFinite(screen.y)) {
+  const placed = [];
+  for (const entry of geo.selected) {
+    const { node } = entry;
+    const screen = reselect
+      ? entry
+      : placeGeoLabel(entry.label, view, project, options, placed);
+    if (!screen) {
       node.style.visibility = 'hidden';
       continue;
     }
-    if (excludeRects.length) {
-      const box = labelBox(label.kind, label.name, screen.x, screen.y);
-      const blocked = excludeRects.some(
-        (r) =>
-          box.left < r.right &&
-          r.left < box.right &&
-          box.top < r.bottom &&
-          r.top < box.bottom,
-      );
-      if (blocked) {
-        node.style.visibility = 'hidden';
-        continue;
-      }
-    }
+    if (!reselect) placed.push(screen);
     node.style.visibility = '';
     node.style.transform = `translate3d(${(screen.x + geo.offset.x).toFixed(1)}px, ${(screen.y + geo.offset.y).toFixed(1)}px, 0)`;
   }

@@ -593,7 +593,7 @@ body.cockpit-orbit #view-switcher button {
   translate: -50% -50%;
   color: rgba(196, 238, 255, 0.62);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0.22em;
@@ -607,19 +607,19 @@ body.cockpit-orbit #view-switcher button {
 }
 .cockpit-orbital-geo-label[data-kind='country'] {
   color: rgba(226, 246, 255, 0.78);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.32em;
 }
 .cockpit-orbital-geo-label[data-kind='sea'] {
   color: rgba(120, 214, 255, 0.58);
-  font-size: 9.5px;
+  font-size: 11.5px;
   font-style: italic;
   letter-spacing: 0.36em;
 }
 .cockpit-orbital-geo-label[data-kind='island'] {
   color: rgba(196, 238, 255, 0.6);
-  font-size: 8.5px;
+  font-size: 10.5px;
 }
 /* A city: a small ring on its point, its name to the right. */
 .cockpit-orbital-geo-label[data-kind='city'] {
@@ -628,7 +628,7 @@ body.cockpit-orbit #view-switcher button {
   align-items: center;
   gap: 5px;
   color: rgba(226, 246, 255, 0.7);
-  font-size: 8.5px;
+  font-size: 10.5px;
   letter-spacing: 0.16em;
 }
 .cockpit-orbital-geo-label[data-kind='city']::before {
@@ -647,7 +647,7 @@ body.cockpit-orbit #view-switcher button {
   gap: 4px;
   translate: -50% -5px;
   color: rgba(255, 214, 140, 0.9);
-  font-size: 8.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.2em;
 }
@@ -673,7 +673,7 @@ body.cockpit-orbit #view-switcher button {
 }
 @media (max-width: 560px) {
   .cockpit-orbital-geo-label[data-kind='country'] {
-    font-size: 10px;
+    font-size: 12px;
     letter-spacing: 0.24em;
   }
 }

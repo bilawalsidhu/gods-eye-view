@@ -7,6 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { bindRenderer } from '../render/rendererOf.js';
+import { readSensorOptics, warpScenePixel } from '../styles/sensorWarp.js';
+import { registerStyleStages } from '../styles/styleStages.js';
 import { buildGeoPack } from './cockpitOrbitalGeo.js';
 import {
   GEO_CANVAS_ID,
@@ -111,16 +113,40 @@ function mountOverlay() {
   Object.defineProperty(canvas, 'clientWidth', { value: WIDTH });
   Object.defineProperty(canvas, 'clientHeight', { value: HEIGHT });
   const strokes = [];
-  canvas.getContext = () => ({
+  let circle = null;
+  let clipped = null;
+  let first = null;
+  const context = {
     setTransform() {},
-    clearRect() {},
-    beginPath() {},
-    moveTo() {},
+    clearRect() {
+      assert.equal(clipped, null, 'the whole canvas clears on each frame');
+    },
+    beginPath() {
+      circle = null;
+      first = null;
+    },
+    save() {
+      assert.equal(clipped, null);
+    },
+    arc(...args) {
+      circle = args;
+    },
+    clip() {
+      assert.ok(circle);
+      clipped = circle;
+    },
+    restore() {
+      clipped = null;
+    },
+    moveTo(x, y) {
+      first ??= { x, y };
+    },
     lineTo() {},
     stroke() {
-      strokes.push(this.strokeStyle);
+      strokes.push({ style: this.strokeStyle, clipped, first });
     },
-  });
+  };
+  canvas.getContext = () => context;
   const labels = document.createElement('div');
   labels.id = GEO_LABELS_ID;
   document.body.append(canvas, labels);
@@ -155,7 +181,10 @@ test('the overlay paints after each rendered frame and places its callouts', asy
   assert.ok(calls.requestRender >= 1, 'asks for a frame once the pack lands');
   render();
   assert.ok(calls.projectMany > 0, 'outlines projected in one batch a path');
-  assert.equal(strokes.length, 2, 'an underglow and a hairline');
+  assert.deepEqual(
+    strokes.map((s) => s.style),
+    ['rgba(0, 220, 255, 0.035)', 'rgba(150, 230, 255, 0.21)'],
+  );
   const names = [...labels.children].map((node) => [
     node.dataset.kind,
     node.textContent,
@@ -170,6 +199,88 @@ test('the overlay paints after each rendered frame and places its callouts', asy
       /^translate3d\(-?\d+(\.\d)?px, -?\d+(\.\d)?px, 0\)$/,
     );
   assert.ok(controller.orbital.geo.pack, 'the pack is held');
+});
+
+test('each frame follows the active lens, clip and scene offset on canvas and DOM', async (t) => {
+  const { controller, renderer, labels, strokes, render } = await start(t);
+  const sensor = controller.orbital.geo.sensor;
+  const stages = Object.fromEntries(
+    ['surveillance', 'thermal', 'retro'].map((style) => [
+      style,
+      { enabled: false, uniforms: { intensity: 1, distortion: 1 } },
+    ]),
+  );
+  t.after(registerStyleStages(controller.viewer, stages));
+  const offsetX = 17,
+    offsetY = -8;
+  renderer.canvas.getBoundingClientRect = () => ({
+    left: offsetX,
+    top: offsetY,
+  });
+  let raw = { x: 860, y: 310 };
+  renderer.query.project = () => raw;
+  let opticalStart;
+  for (const style of [null, 'surveillance', 'thermal', 'retro', null]) {
+    for (const [name, stage] of Object.entries(stages))
+      stage.enabled = name === style;
+    render();
+    const optics = readSensorOptics(stages);
+    assert.equal(
+      sensor,
+      controller.orbital.geo.sensor,
+      'the frame reuses its optics',
+    );
+    const screen = warpScenePixel(
+      { ...raw },
+      WIDTH,
+      HEIGHT,
+      optics.k1,
+      optics.k2,
+    );
+    const node = labels.querySelector('[data-kind="country"]');
+    assert.ok(node);
+    assert.equal(node.style.visibility, '');
+    assert.equal(
+      node.style.transform,
+      `translate3d(${(screen.x + offsetX).toFixed(1)}px, ${(screen.y + offsetY).toFixed(1)}px, 0)`,
+    );
+    const clip = optics.tube
+      ? [WIDTH / 2 + offsetX, HEIGHT / 2 + offsetY, 342, 0, 2 * Math.PI]
+      : null;
+    for (const stroke of strokes.slice(-2))
+      assert.deepEqual(stroke.clipped, clip);
+    assert.equal(
+      labels.style.clipPath,
+      optics.tube ? 'circle(342px at 657px 352px)' : '',
+    );
+    const { first } = strokes.at(-1);
+    opticalStart ??= { x: first.x - offsetX, y: first.y - offsetY };
+    const warped = warpScenePixel(
+      { ...opticalStart },
+      WIDTH,
+      HEIGHT,
+      optics.k1,
+      optics.k2,
+    );
+    assert.ok(Math.abs(first.x - warped.x - offsetX) < 1e-6);
+    assert.ok(Math.abs(first.y - warped.y - offsetY) < 1e-6);
+
+    if (optics.tube) {
+      const previous = raw;
+      // Keep the same selected name as the moving image takes it to the rim.
+      raw = { x: 1010, y: HEIGHT / 2 };
+      controller.orbital.geo.selectedAtMs = performance.now();
+      render();
+      assert.equal(
+        node.style.visibility,
+        'hidden',
+        'the box is checked between selections',
+      );
+      raw = previous;
+      render();
+      assert.equal(node.style.visibility, '');
+    }
+  }
 });
 
 test('the land ahead is looked for once a second, or at once after a jump', async (t) => {

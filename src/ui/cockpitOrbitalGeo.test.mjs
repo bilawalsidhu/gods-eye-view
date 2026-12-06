@@ -9,6 +9,11 @@ import { placePolygons, populatedPlaces } from '../data/placeBelow.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { pointInRing } from '../geoDistance.js';
 import {
+  readSensorOptics,
+  unwarpScreenPixel,
+  warpScenePixel,
+} from '../styles/sensorWarp.js';
+import {
   COARSE_MPP_M,
   FAR_MPP_M,
   LABEL_LIMIT,
@@ -33,6 +38,11 @@ import {
 
 const WIDTH = 1280;
 const HEIGHT = 720;
+
+const optics = (style) =>
+  readSensorOptics({
+    [style]: { enabled: true, uniforms: { intensity: 1, distortion: 1 } },
+  });
 
 const norm = (v) => {
   const m = Math.hypot(v.x, v.y, v.z);
@@ -256,19 +266,82 @@ test('outlines in view are traced, and nothing over the horizon', async () => {
   assert.ok(middle.every(([x, y]) => x >= 10 - WIDTH && y >= 20 - HEIGHT));
 });
 
+test('long crossing borders are clipped, sampled and then bent through the NVG and CRT lenses', () => {
+  const { view } = nadirCamera(0, 0, 500_000, 1);
+  const { x, y, z } = fromDegrees(0, 0);
+  const positions = Float64Array.of(x, y, z, x, y, z);
+  const pack = { paths: [{ positions, cap: boundingCap(positions) }] };
+  const project = (_, out) => out.set([-1e6, 180, 1e6, 180]);
+  for (const style of ['surveillance', 'retro', 'thermal']) {
+    const sensor = optics(style);
+    const sink = recorder();
+    const stats = traceGeoPaths(pack, view, project, sink, {
+      sensor,
+      offsetX: 7,
+      offsetY: -9,
+    });
+    assert.equal(sink.lines.length, 1);
+    const [line] = sink.lines;
+    if (!sensor.warp) {
+      assert.equal(
+        stats.segments,
+        1,
+        'the FLIR aperture alone does not subdivide',
+      );
+      assert.deepEqual(line, [
+        [5, 171],
+        [WIDTH + 9, 171],
+      ]);
+      continue;
+    }
+    const steps = Math.ceil(WIDTH / 28);
+    assert.equal(stats.segments, steps, 'only the clipped length counts');
+    assert.equal(line.length, steps + 1);
+    for (let i = 0; i <= steps; i++) {
+      const point = warpScenePixel(
+        { x: (WIDTH * i) / steps, y: 180 },
+        WIDTH,
+        HEIGHT,
+        sensor.k1,
+        sensor.k2,
+      );
+      assert.ok(Math.abs(line[i][0] - (point.x + 7)) < 1e-6);
+      assert.ok(Math.abs(line[i][1] - (point.y - 9)) < 1e-6);
+    }
+    assert.ok(
+      line[0][1] - line[steps / 2][1] > 10,
+      'the off-axis border bows away from its chord',
+    );
+  }
+  const wide = recorder();
+  traceGeoPaths(pack, { ...view, widthPx: 65_536 }, project, wide, {
+    sensor: optics('retro'),
+  });
+  assert.ok(
+    wide.lines[0].length <= 129,
+    'one segment has bounded work at any viewport size',
+  );
+});
+
 test('a frame in view stays well inside a millisecond of tracing', async (t) => {
   const pack = await packPromise;
   const low = nadirCamera(11, 50, 500_000, 1);
   const sink = { moveTo() {}, lineTo() {} };
   const scratch = { out: new Float32Array(0) };
-  traceGeoPaths(pack, low.view, low.projectMany, sink, { scratch });
-  const start = performance.now();
-  for (let i = 0; i < 20; i += 1)
-    traceGeoPaths(pack, low.view, low.projectMany, sink, { scratch });
-  const ms = (performance.now() - start) / 20;
-  t.diagnostic(`trace ${ms.toFixed(3)} ms a frame (JS projection)`);
-  // Generous for a loaded CI runner: the point is the culling, not the clock.
-  assert.ok(ms < 8, `${ms} ms`);
+  for (const sensor of [null, optics('surveillance')]) {
+    const options = { scratch, sensor };
+    for (let i = 0; i < 50; i += 1)
+      traceGeoPaths(pack, low.view, low.projectMany, sink, options);
+    const start = performance.now();
+    for (let i = 0; i < 200; i += 1)
+      traceGeoPaths(pack, low.view, low.projectMany, sink, options);
+    const ms = (performance.now() - start) / 200;
+    t.diagnostic(
+      `${sensor?.style ?? 'optical'} trace ${ms.toFixed(3)} ms a frame (JS projection)`,
+    );
+    // Generous for a loaded CI runner: the point is the culling, not the clock.
+    assert.ok(ms < 8, `${ms} ms`);
+  }
   assert.ok(COARSE_MPP_M < FAR_MPP_M);
 });
 
@@ -316,6 +389,104 @@ test('callouts fit the scale, stay apart and keep off the nadir cross', async ()
   });
   assert.equal(withAhead[0].label.kind, 'landfall');
   assert.equal(withAhead[0].label.name, 'LAND AHEAD');
+});
+
+test('country names collide with each other and HUD chrome at their warped, localized positions', () => {
+  const { view } = nadirCamera(0, 0, 500_000, 1);
+  const first = {
+    ...fromDegrees(0, 0),
+    kind: 'country',
+    sizeKm: 150,
+    name: 'Boundary',
+  };
+  const second = { ...first, sizeKm: 140, name: 'Neighbor' };
+  const pack = { labels: [first, second] };
+  const raw = Object.freeze({ x: 150, y: 220 });
+  const project = (label) => (label === first ? raw : { x: 260, y: raw.y });
+  assert.equal(selectGeoLabels(pack, view, project).length, 2);
+  const sensor = optics('retro');
+  const selected = selectGeoLabels(pack, view, project, { sensor });
+  const { x, y } = warpScenePixel(
+    { ...raw },
+    WIDTH,
+    HEIGHT,
+    sensor.k1,
+    sensor.k2,
+  );
+  assert.deepEqual(selected, [{ label: first, x, y }]);
+
+  // A panel just beyond the English name still covers the longer translation.
+  const excludeRects = [
+    { left: x + 60, right: x + 90, top: y - 5, bottom: y + 5 },
+  ];
+  const one = { labels: [first] };
+  assert.equal(
+    selectGeoLabels(one, view, project, { sensor, excludeRects }).length,
+    1,
+  );
+  assert.equal(
+    selectGeoLabels(one, view, project, {
+      sensor,
+      excludeRects,
+      textOf: () => 'Longer country name',
+    }).length,
+    0,
+  );
+  assert.equal(
+    selectGeoLabels(one, view, () => ({ x: -20, y: HEIGHT / 2 }), { sensor })
+      .length,
+    0,
+    'a point outside the source texture cannot warp into the picture',
+  );
+});
+
+test('NVG and FLIR admit only anchors and complete upright label boxes inside their tube', () => {
+  const { view } = nadirCamera(0, 0, 500_000, 1);
+  const country = {
+    ...fromDegrees(0, 0),
+    kind: 'country',
+    sizeKm: 200,
+    name: 'I',
+  };
+  for (const style of ['surveillance', 'thermal']) {
+    const sensor = optics(style);
+    const selectAt = (label, x, y) => {
+      const raw = unwarpScreenPixel(
+        { x, y },
+        WIDTH,
+        HEIGHT,
+        sensor.k1,
+        sensor.k2,
+      );
+      return selectGeoLabels({ labels: [label] }, view, () => raw, { sensor })
+        .length;
+    };
+    assert.equal(selectAt(country, 960, 360), 1);
+    assert.equal(
+      selectAt(country, 966, 360),
+      0,
+      'anchor outside 0.9, even though its short name fits',
+    );
+    const long = { ...country, name: 'An elongated name' };
+    assert.equal(selectAt(long, 400, 200), 0, 'upper left corner crosses 0.95');
+    assert.equal(
+      selectAt(long, 880, 520),
+      0,
+      'lower right corner crosses 0.95',
+    );
+    assert.equal(selectAt(long, 640, 440), 1);
+  }
+});
+
+test('city and landfall boxes include their offset markers and text', () => {
+  const city = labelBox('city', 'City', 100, 100);
+  assert.ok(city.left <= 97 && city.right >= 108 + 4 * 10.5 * 0.76);
+  const landfall = labelBox('landfall', 'Land ahead', 100, 100);
+  assert.ok(landfall.top <= 93 && landfall.bottom >= 108 + 10.5);
+  assert.ok(
+    labelBox('country', 'Country', 100, 100, true).right <
+      labelBox('country', 'Country', 100, 100).right,
+  );
 });
 
 test('city callouts thin out as the ground scale grows', () => {

@@ -21,9 +21,19 @@ import {
   destinationPoint,
   pointInRing,
 } from '../geoDistance.js';
+import {
+  insideAperture,
+  TUBE_ANCHOR_CULL_RADIUS,
+  TUBE_OVERLAY_CLIP_RADIUS,
+  warpScenePixel,
+} from '../styles/sensorWarp.js';
 
 /** Vertices closer than this on screen to the last one drawn are skipped. */
 export const MIN_SEGMENT_PX = 1.25;
+
+/** Sample long chords before bending them through the lens, in scene CSS pixels. */
+const WARP_STEP_PX = 28;
+const MAX_WARP_STEPS = 128;
 
 /** Ground spacing of the coarse copy of each outline, metres. */
 export const COARSE_STEP_M = 20_000;
@@ -504,14 +514,22 @@ export function geoViewOf(pose, widthPx, heightPx) {
   const c = eyeR * eyeR - EARTH_RADIUS_M * EARTH_RADIUS_M;
   const disc = b * b - c;
   const groundM = disc >= 0 && b < 0 ? -b - Math.sqrt(disc) : Math.sqrt(c);
+  const halfDiag = Math.atan(tanHalf * Math.hypot(1, aspect));
+  const discRadius = Math.asin(EARTH_RADIUS_M / eyeR);
   return {
     eye: { x: eye.x, y: eye.y, z: eye.z },
     eyeUnit: { x: eye.x / eyeR, y: eye.y / eyeR, z: eye.z / eyeR },
-    // The eye in ellipsoid-scaled space, for the per-vertex horizon test.
-    eyeScaled: { x: eye.x / A, y: eye.y / A, z: eye.z / B },
+    // Normal of the ellipsoid's horizon plane in Earth-fixed coordinates.
+    horizonNormal: {
+      x: eye.x / (A * A),
+      y: eye.y / (A * A),
+      z: eye.z / (B * B),
+    },
     eyeR,
     direction: { x: direction.x, y: direction.y, z: direction.z },
-    halfDiag: Math.atan(tanHalf * Math.hypot(1, aspect)),
+    halfDiag,
+    discInCone:
+      halfDiag > discRadius && -b / eyeR >= Math.cos(halfDiag - discRadius),
     // Geocentric angle from the point under the eye to its horizon.
     horizon: Math.acos(Math.min(1, EARTH_RADIUS_M / eyeR)),
     widthPx,
@@ -525,7 +543,7 @@ export function capInView(cap, view) {
   // Over the horizon, all of it.
   const gamma = Math.acos(Math.max(-1, Math.min(1, dot(cap, view.eyeUnit))));
   if (gamma - cap.radius > view.horizon + 0.002) return false;
-  if (cap.radius > Math.PI / 3) return true;
+  if (view.discInCone || cap.radius > Math.PI / 3) return true;
   // Outside the camera's cone.
   const vx = cap.x * EARTH_RADIUS_M - view.eye.x;
   const vy = cap.y * EARTH_RADIUS_M - view.eye.y;
@@ -550,8 +568,8 @@ export function capInView(cap, view) {
 
 /** Whether a point on the ellipsoid faces the eye (not over the horizon). */
 export function facesEye(x, y, z, view) {
-  const e = view.eyeScaled;
-  return (x / A) * e.x + (y / A) * e.y + (z / B) * e.z > 1;
+  const n = view.horizonNormal;
+  return x * n.x + y * n.y + z * n.z > 1;
 }
 
 /**
@@ -562,12 +580,14 @@ export function facesEye(x, y, z, view) {
  * @param {(source: Float64Array, out: Float32Array) => void} projectMany
  *   The query port's batch projection (NaN behind the eye).
  * @param {{moveTo: Function, lineTo: Function}} sink
- * @param {{offsetX?: number, offsetY?: number, scratch?: {out: Float32Array}}} [options]
+ * @param {{offsetX?: number, offsetY?: number, sensor?: object,
+ *   scratch?: {out: Float32Array, pixel?: {x: number, y: number}}}} [options]
  * @returns {{paths: number, points: number, segments: number}}
  */
 export function traceGeoPaths(pack, view, projectMany, sink, options = {}) {
-  const { offsetX = 0, offsetY = 0 } = options;
+  const { offsetX = 0, offsetY = 0, sensor } = options;
   const scratch = options.scratch ?? { out: new Float32Array(0) };
+  const pixel = sensor?.warp ? (scratch.pixel ??= { x: 0, y: 0 }) : null;
   const detail =
     view.mppM > FAR_MPP_M
       ? 'far'
@@ -578,27 +598,32 @@ export function traceGeoPaths(pack, view, projectMany, sink, options = {}) {
   // Clip projected segments to a slight viewport pad so long borders crossing
   // the screen at high zoom (e.g. 8×) still draw even when both endpoints fall
   // outside the viewport.
-  const clipMinX = -2;
-  const clipMinY = -2;
-  const clipMaxX = view.widthPx + 2;
-  const clipMaxY = view.heightPx + 2;
+  // The warped picture only samples pixels inside the source texture.
+  const pad = pixel ? 0 : 2;
+  const clipMinX = -pad;
+  const clipMinY = -pad;
+  const clipMaxX = view.widthPx + pad;
+  const clipMaxY = view.heightPx + pad;
   const stats = { paths: 0, points: 0, segments: 0 };
   for (const path of pack.paths) {
     if (!capInView(path.cap, view)) continue;
     const source = path[detail];
     const n = source.length / 3;
-    if (scratch.out.length < n * 2)
+    if (scratch.out.length < n * 2) {
       scratch.out = new Float32Array(Math.max(n * 2, 512));
-    const out = scratch.out.subarray(0, n * 2);
+      scratch.views = [];
+    }
+    // Keep the query's exact-size output views across frames.
+    const views = (scratch.views ??= []);
+    const out = (views[n] ??= scratch.out.subarray(0, n * 2));
     projectMany(source, out);
     stats.paths += 1;
     stats.points += n;
     let penDown = false;
-    let lastX = 0;
-    let lastY = 0;
     let hasPrev = false;
     let prevX = 0;
     let prevY = 0;
+    let prevInside = false;
     for (let i = 0; i < n; i += 1) {
       const sx = out[i * 2];
       const sy = out[i * 2 + 1];
@@ -611,83 +636,105 @@ export function traceGeoPaths(pack, view, projectMany, sink, options = {}) {
         penDown = false;
         continue;
       }
+      const inside =
+        sx >= clipMinX && sx <= clipMaxX && sy >= clipMinY && sy <= clipMaxY;
       if (!hasPrev) {
         hasPrev = true;
         prevX = sx;
         prevY = sy;
+        prevInside = inside;
         continue;
       }
       const dx = sx - prevX;
       const dy = sy - prevY;
       // Skip tiny interior steps when already inside the viewport.
-      if (
-        dx * dx + dy * dy < minSeg2 &&
-        i < n - 1 &&
-        prevX >= clipMinX &&
-        prevX <= clipMaxX &&
-        prevY >= clipMinY &&
-        prevY <= clipMaxY
-      ) {
+      if (dx * dx + dy * dy < minSeg2 && i < n - 1 && prevInside) {
         continue;
       }
       // Liang-Barsky clip of segment (prevX, prevY) → (sx, sy) to viewport box.
-      let t0 = 0;
-      let t1 = 1;
+      let x0 = prevX;
+      let y0 = prevY;
+      let x1 = sx;
+      let y1 = sy;
       let visible = true;
-      for (let edge = 0; edge < 4; edge += 1) {
-        const p = edge === 0 ? -dx : edge === 1 ? dx : edge === 2 ? -dy : dy;
-        const q =
-          edge === 0
-            ? prevX - clipMinX
-            : edge === 1
-              ? clipMaxX - prevX
-              : edge === 2
-                ? prevY - clipMinY
-                : clipMaxY - prevY;
-        if (p === 0) {
-          if (q < 0) {
-            visible = false;
-            break;
-          }
-        } else {
-          const r = q / p;
-          if (p < 0) {
-            if (r > t1) {
+      if (!prevInside || !inside) {
+        let t0 = 0;
+        let t1 = 1;
+        for (let edge = 0; edge < 4; edge += 1) {
+          const p = edge === 0 ? -dx : edge === 1 ? dx : edge === 2 ? -dy : dy;
+          const q =
+            edge === 0
+              ? prevX - clipMinX
+              : edge === 1
+                ? clipMaxX - prevX
+                : edge === 2
+                  ? prevY - clipMinY
+                  : clipMaxY - prevY;
+          if (p === 0) {
+            if (q < 0) {
               visible = false;
               break;
             }
-            if (r > t0) t0 = r;
           } else {
-            if (r < t0) {
-              visible = false;
-              break;
+            const r = q / p;
+            if (p < 0) {
+              if (r > t1) {
+                visible = false;
+                break;
+              }
+              if (r > t0) t0 = r;
+            } else {
+              if (r < t0) {
+                visible = false;
+                break;
+              }
+              if (r < t1) t1 = r;
             }
-            if (r < t1) t1 = r;
           }
         }
+        x0 = prevX + t0 * dx;
+        y0 = prevY + t0 * dy;
+        x1 = prevX + t1 * dx;
+        y1 = prevY + t1 * dy;
       }
       if (visible) {
-        const x0 = prevX + t0 * dx;
-        const y0 = prevY + t0 * dy;
-        const x1 = prevX + t1 * dx;
-        const y1 = prevY + t1 * dy;
-        if (
-          !penDown ||
-          Math.abs(x0 - lastX) > 1e-3 ||
-          Math.abs(y0 - lastY) > 1e-3
-        ) {
-          sink.moveTo(x0 + offsetX, y0 + offsetY);
+        // A run continues exactly when the previous segment ended at its
+        // original vertex inside the viewport.
+        if (pixel) {
+          const dx = x1 - x0;
+          const dy = y1 - y0;
+          const length2 = dx * dx + dy * dy;
+          const steps =
+            length2 <= WARP_STEP_PX * WARP_STEP_PX
+              ? 1
+              : Math.min(
+                  MAX_WARP_STEPS,
+                  Math.ceil(Math.sqrt(length2) / WARP_STEP_PX),
+                );
+          for (let step = penDown ? 1 : 0; step <= steps; step += 1) {
+            pixel.x = x0 + (step / steps) * dx;
+            pixel.y = y0 + (step / steps) * dy;
+            warpScenePixel(
+              pixel,
+              view.widthPx,
+              view.heightPx,
+              sensor.k1,
+              sensor.k2,
+            );
+            if (step === 0) sink.moveTo(pixel.x + offsetX, pixel.y + offsetY);
+            else sink.lineTo(pixel.x + offsetX, pixel.y + offsetY);
+          }
+          stats.segments += steps;
+        } else {
+          if (!penDown) sink.moveTo(x0 + offsetX, y0 + offsetY);
+          sink.lineTo(x1 + offsetX, y1 + offsetY);
+          stats.segments += 1;
         }
-        sink.lineTo(x1 + offsetX, y1 + offsetY);
-        stats.segments += 1;
-        lastX = x1;
-        lastY = y1;
-        penDown = t1 === 1;
-      } else {
-        penDown = false;
       }
+      penDown = visible && inside;
       prevX = sx;
       prevY = sy;
+      prevInside = inside;
     }
   }
   return stats;
@@ -709,38 +756,84 @@ export function cityRankLimit(mppM) {
   return 9;
 }
 
-/** Each kind's minimum size on screen, pixels, and its order of precedence. */
+/** Selection precedence and the type size and tracking in cockpitOrbital.css. */
 const KIND_RULES = Object.freeze({
-  landfall: { order: 0 },
-  country: { order: 1, minPx: 40 },
-  sea: { order: 2, minPx: 70 },
-  island: { order: 3, minPx: 10, maxPx: 900 },
-  city: { order: 4 },
+  landfall: { order: 0, fontPx: 10.5, tracking: 0.2 },
+  country: { order: 1, minPx: 40, fontPx: 13, tracking: 0.32 },
+  sea: { order: 2, minPx: 70, fontPx: 11.5, tracking: 0.36 },
+  island: { order: 3, minPx: 10, maxPx: 900, fontPx: 10.5, tracking: 0.22 },
+  city: { order: 4, fontPx: 10.5, tracking: 0.16 },
 });
+const COMPACT_COUNTRY_TYPE = { fontPx: 12, tracking: 0.24 };
+const DEFAULT_TYPE = { fontPx: 11, tracking: 0.22 };
 
-/** A callout's box on screen, estimated: monospace at its kind's size. */
-export function labelBox(kind, name, x, y) {
-  const charPx = kind === 'country' ? 8.4 : kind === 'sea' ? 7.6 : 7;
-  const width = String(name).length * charPx + 10;
-  const height = kind === 'country' ? 16 : 13;
-  // A city's dot sits at the point, its name to the right.
-  return kind === 'city'
-    ? {
-        left: x - 4,
-        right: x + 10 + width,
-        top: y - height / 2,
-        bottom: y + height / 2,
-      }
-    : {
-        left: x - width / 2,
-        right: x + width / 2,
-        top: y - height / 2,
-        bottom: y + height / 2,
-      };
+/** The upright callout including its tracking, shadow and any dot or diamond. */
+export function labelBox(kind, name, x, y, compact = false) {
+  const smallCountry = compact && kind === 'country';
+  const { fontPx, tracking } = smallCountry
+    ? COMPACT_COUNTRY_TYPE
+    : (KIND_RULES[kind] ?? DEFAULT_TYPE);
+  const width = String(name).toUpperCase().length * (0.6 + tracking) * fontPx;
+  // A city's ring starts 3px left of its anchor, with the text 5px past it.
+  const left = kind === 'city' ? x - 3 : x - width / 2;
+  const right = kind === 'city' ? x + 8 + width : x + width / 2;
+  // The landfall diamond sits above the text, rather than alongside it.
+  const top = kind === 'landfall' ? y - 7 : y - fontPx / 2;
+  const bottom = kind === 'landfall' ? y + 8 + fontPx : y + fontPx / 2;
+  return { left: left - 4, right: right + 4, top: top - 3, bottom: bottom + 4 };
 }
 
 const overlaps = (a, b) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/** Place one callout in display pixels, both at selection and between selections. */
+export function placeGeoLabel(label, view, project, options, placed) {
+  if (!facesEye(label.x, label.y, label.z, view)) return null;
+  const scene = project(label);
+  const { widthPx: w, heightPx: h } = view;
+  if (!scene || !(scene.x >= 0 && scene.x <= w && scene.y >= 0 && scene.y <= h))
+    return null;
+  const { sensor, keepOut, margin = 14 } = options;
+  const screen = { x: scene.x, y: scene.y };
+  if (sensor?.warp) warpScenePixel(screen, w, h, sensor.k1, sensor.k2);
+  const { x, y } = screen;
+  if (sensor?.tube && !insideAperture(x, y, w, h, TUBE_ANCHOR_CULL_RADIUS))
+    return null;
+  if (
+    keepOut &&
+    label.kind !== 'landfall' &&
+    Math.hypot(x - keepOut.x, y - keepOut.y) < keepOut.r
+  )
+    return null;
+  const name = options.textOf?.(label) ?? label.name;
+  const box = labelBox(label.kind, name, x, y, options.compact);
+  if (
+    box.left < margin ||
+    box.top < margin ||
+    box.right > w - margin ||
+    box.bottom > h - margin
+  )
+    return null;
+  if (sensor?.tube) {
+    // The farthest corner from the tube centre bounds all four corners.
+    const farX =
+      Math.abs(box.left - w / 2) > Math.abs(box.right - w / 2)
+        ? box.left
+        : box.right;
+    const farY =
+      Math.abs(box.top - h / 2) > Math.abs(box.bottom - h / 2)
+        ? box.top
+        : box.bottom;
+    if (!insideAperture(farX, farY, w, h, TUBE_OVERLAY_CLIP_RADIUS))
+      return null;
+  }
+  if (
+    options.excludeRects?.some((rect) => overlaps(rect, box)) ||
+    placed.some((other) => overlaps(other.box, box))
+  )
+    return null;
+  return { label, x, y, box };
+}
 
 /**
  * The callouts to show in the view: in view and facing the eye, large enough
@@ -752,18 +845,12 @@ const overlaps = (a, b) =>
  * @param {(position: {x: number, y: number, z: number}) => ({x: number, y: number}|null)} project
  * @param {{limit?: number, extra?: object[], keepOut?: {x: number, y: number, r: number}|null,
  *   excludeRects?: Array<{left: number, right: number, top: number, bottom: number}>,
- *   margin?: number}} [options] `extra` callouts (the land ahead) are
+ *   sensor?: object, textOf?: Function, compact?: boolean, margin?: number}} [options] `extra` callouts (the land ahead) are
  *   placed first.
  * @returns {Array<{label: object, x: number, y: number}>}
  */
 export function selectGeoLabels(pack, view, project, options = {}) {
-  const {
-    limit = LABEL_LIMIT,
-    extra = [],
-    keepOut = null,
-    excludeRects = [],
-    margin = 14,
-  } = options;
+  const { limit = LABEL_LIMIT, extra = [] } = options;
   const rankLimit = cityRankLimit(view.mppM);
   const candidates = [];
   const consider = (label) => {
@@ -784,7 +871,6 @@ export function selectGeoLabels(pack, view, project, options = {}) {
       Math.cos(view.horizon) - 0.01
     )
       return;
-    if (!facesEye(label.x, label.y, label.z, view)) return;
     candidates.push(label);
   };
   for (const label of extra) consider(label);
@@ -799,27 +885,8 @@ export function selectGeoLabels(pack, view, project, options = {}) {
   const placed = [];
   for (const label of candidates) {
     if (placed.length >= limit) break;
-    const screen = project(label);
-    if (!screen || !Number.isFinite(screen.x) || !Number.isFinite(screen.y))
-      continue;
-    const box = labelBox(label.kind, label.name, screen.x, screen.y);
-    if (
-      box.left < margin ||
-      box.top < margin ||
-      box.right > view.widthPx - margin ||
-      box.bottom > view.heightPx - margin
-    )
-      continue;
-    if (
-      keepOut &&
-      label.kind !== 'landfall' &&
-      Math.hypot(screen.x - keepOut.x, screen.y - keepOut.y) < keepOut.r
-    )
-      continue;
-    if (excludeRects.length && excludeRects.some((rect) => overlaps(rect, box)))
-      continue;
-    if (placed.some((other) => overlaps(other.box, box))) continue;
-    placed.push({ label, x: screen.x, y: screen.y, box });
+    const screen = placeGeoLabel(label, view, project, options, placed);
+    if (screen) placed.push(screen);
   }
   return placed.map(({ label, x, y }) => ({ label, x, y }));
 }
