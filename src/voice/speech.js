@@ -1117,6 +1117,8 @@ const STEP_TITLES = Object.freeze({
   move_camera: msg('Move camera'),
   fly_route: msg('Fly route'),
   analyst_query: msg('Analyst query'),
+  spotlight_entities: msg('Spotlight matching entities'),
+  clear_spotlight: msg('Clear spotlight'),
   next_iss_pass: msg('Next ISS pass'),
   next_satellite_pass: msg('Next satellite pass'),
 });

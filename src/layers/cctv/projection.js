@@ -1,5 +1,9 @@
 import { attachCctvVideo } from './videoPlayback.js';
 import {
+  CCTV_CARD_FADE_START_M,
+  CCTV_CARD_FADE_END_M,
+} from '../../data/cctvCards.js';
+import {
   CCTV_PROJECTION_OVERLAY_SOURCE_ID,
   CCTV_PROJECTION_OVERLAY_SOURCE_OPTIONS,
   PLANE_OUTLINE_COLOR,
@@ -49,6 +53,8 @@ function createCctvProjectionOverlayEntry({ cameraId, name, position }) {
     gapPx: 6,
     verticalOnly: true,
     placement: 'above',
+    altitudeFadeStart: CCTV_CARD_FADE_START_M,
+    altitudeFadeEnd: CCTV_CARD_FADE_END_M,
     edgeFade: 'keyhole',
     horizonCull: true,
     terrainOcclusion: false,

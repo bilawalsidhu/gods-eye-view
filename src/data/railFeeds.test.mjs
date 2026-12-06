@@ -16,6 +16,11 @@ import {
   railFeedPositions,
   railFeedsInRange,
 } from './railFeeds.js';
+import {
+  getRegisteredTransitFeed,
+  TRANSIT_FEED_REGISTRY,
+} from './transitFeeds.js';
+import { keepsRouteType } from '../../scripts/build-rail-paths.mjs';
 
 const isHttps = (url) => new URL(url).protocol === 'https:';
 
@@ -115,13 +120,10 @@ function accessParams(url) {
     .map(([name, value]) => `${name}=${value}`);
 }
 
-// The only access parameter allowed, a fixed public value the publisher
-// prints in the published link for everyone, the same for every user and not
-// a credential of the deployer's: Bordeaux Métropole's TBM `apiKey` (on the
-// dataset page).
-const PUBLISHED_ACCESS_VALUES = new Set([
-  'tbm-bordeaux apiKey=opendata-bordeaux-metropole-flux-gtfs-rt',
-]);
+// Access parameters allowed: fixed public values a publisher prints in the
+// published link for everyone, the same for every user and not a credential
+// of the deployer's. No rail feed needs one.
+const PUBLISHED_ACCESS_VALUES = new Set([]);
 
 test('an access parameter in a feed URL is found, whatever its spelling', () => {
   for (const url of [
@@ -216,9 +218,9 @@ test('classifiers keep trains and drop buses in mixed feeds', () => {
     category: 'local',
     mode: 'rail',
   });
-  assert.equal(kind('mbta-rail', 'Red').mode, 'metro');
-  assert.equal(kind('mbta-rail', 'Green-E').mode, 'tram');
-  assert.equal(kind('mbta-rail', 'Mattapan').category, 'transit');
+  // Rapid transit, the Green Line and Mattapan are city-core rail: Transit.
+  for (const route of ['Red', 'Orange', 'Blue', 'Green-E', 'Mattapan'])
+    assert.equal(kind('mbta-rail', route), null, route);
   assert.equal(kind('mbta-rail', '1'), null);
   assert.equal(kind('mbta-rail', 'Boat-F1'), null);
   assert.equal(kind('mbta-rail', 'Shuttle-Generic'), null);
@@ -227,22 +229,19 @@ test('classifiers keep trains and drop buses in mixed feeds', () => {
   assert.equal(kind('rtd-denver-rail', 'A').category, 'local');
   assert.equal(kind('rtd-denver-rail', '113G').category, 'local');
   assert.equal(kind('rtd-denver-rail', '117N').category, 'local');
-  assert.equal(kind('rtd-denver-rail', '101E').category, 'transit');
-  assert.equal(kind('rtd-denver-rail', '107R').category, 'transit');
+  // Light rail is Transit's.
+  assert.equal(kind('rtd-denver-rail', '101E'), null);
+  assert.equal(kind('rtd-denver-rail', '107R'), null);
   assert.equal(kind('rtd-denver-rail', '15'), null);
   assert.equal(kind('rtd-denver-rail', '15L'), null);
 
   assert.equal(kind('capmetro-rail', '550').category, 'local');
   assert.equal(kind('capmetro-rail', '801'), null);
-  // Northstar's old route id is a bus now and must not come back as a train.
-  assert.equal(kind('metrotransit-rail', '888'), null);
-  assert.equal(kind('metrotransit-rail', '902').mode, 'tram');
-  assert.equal(kind('septa-trolley', 'M1').mode, 'metro');
-  assert.equal(kind('septa-trolley', '17'), null);
   assert.equal(kind('translink-seq-rail', 'BRCA-5').category, 'local');
   assert.equal(kind('translink-seq-rail', '61-3'), null);
   assert.equal(kind('adelaide-metro', 'SEAFRD').category, 'local');
-  assert.equal(kind('adelaide-metro', 'GLNELG').mode, 'tram');
+  for (const tram of ['GLNELG', 'BTANIC', 'FESTVL'])
+    assert.equal(kind('adelaide-metro', tram), null, `${tram} is Transit's`);
   assert.equal(kind('adelaide-metro', 'J1A'), null);
   assert.equal(kind('mta-metro-north', null).category, 'local');
 });
@@ -474,8 +473,7 @@ test('feeds that read routes from their schedule pack can build one', () => {
       assert.ok(!/@/.test(value), feed.id);
 });
 
-test('a feed Transit also reads declares the same speed unit', async () => {
-  const { TRANSIT_FEED_REGISTRY } = await import('./transitFeeds.js');
+test('a feed Transit also reads declares the same speed unit', () => {
   const transitByUrl = new Map(
     TRANSIT_FEED_REGISTRY.map((feed) => [feed.url, feed]),
   );
@@ -487,5 +485,88 @@ test('a feed Transit also reads declares the same speed unit', async () => {
     assert.equal(feed.speedUnit, transit.speedUnit, feed.id);
   }
   assert.ok(shared > 0);
-  assert.equal(getRegisteredRailFeed('tam-montpellier').speedUnit, 'km/h');
+});
+
+// Railway only: city-core rail (trams, light rail, streetcars, metro) is the
+// Transit layer's, so no Rail feed may sort a vehicle into it.
+test('no rail feed classifies a vehicle as city-core rail', () => {
+  assert.deepEqual(RAIL_CATEGORIES, [
+    'local',
+    'regional',
+    'national',
+    'international',
+  ]);
+  assert.deepEqual(RAIL_MODES, ['rail']);
+  // The route ids the mixed feeds use for their trams and metro.
+  const cityRoutes = [
+    'Red',
+    'Orange',
+    'Blue',
+    'Green-B',
+    'Green-E',
+    'Mattapan',
+    '101E',
+    '103W',
+    '107R',
+    'GLNELG',
+    'BTANIC',
+    'FESTVL',
+    'L1-32',
+  ];
+  for (const feed of RAIL_FEED_REGISTRY)
+    for (const route of cityRoutes) {
+      const kind = feed.classify(route, { tripId: null });
+      if (!kind) continue;
+      assert.notEqual(kind.category, 'transit', `${feed.id} ${route}`);
+      assert.equal(kind.mode, 'rail', `${feed.id} ${route}`);
+    }
+  assert.equal(
+    classifyTrain({ classify: () => ({ category: 'transit', mode: 'tram' }) }),
+    null,
+    'a stray urban category is dropped, not drawn',
+  );
+  // The tram feeds Transit polls instead.
+  for (const [railId, transitId] of [
+    ['tbm-bordeaux', 'tbm-bordeaux'],
+    ['tam-montpellier', 'tam-montpellier'],
+    ['metrotransit-rail', 'metrotransit-msp'],
+    ['septa-trolley', 'septa-philadelphia'],
+    ['cincinnati-connector', 'sorta-cincinnati'],
+    ['charlotte-lynx', 'cats-charlotte'],
+    ['grt-ion', 'grt-ion'],
+    ['jp-toyama-tram', 'jp-toyama-tram'],
+    ['translink-seq-tram', 'translink-seq'],
+    ['seattle-streetcar', 'king-county-metro'],
+    ['jp-manyosen', 'jp-manyosen'],
+  ]) {
+    assert.equal(getRegisteredRailFeed(railId), null, railId);
+    assert.ok(getRegisteredTransitFeed(transitId), transitId);
+  }
+});
+
+// Hosts whose robots.txt disallows the download paths French publishers use.
+const DISALLOWED = [
+  /^https:\/\/eu\.ftp\.opendatasoft\.com\//,
+  /^https:\/\/thello\.axelor\.com\//,
+  /^https:\/\/static\.data\.gouv\.fr\/resources\//,
+  /^https:\/\/www\.data\.gouv\.fr\/(fr\/)?(api\/1\/)?datasets\/r\//,
+  /\/explore\/dataset\/.*\/download/,
+];
+
+test('no registry URL is on a download path its robots.txt disallows', () => {
+  for (const feed of [...RAIL_FEED_REGISTRY, ...TRANSIT_FEED_REGISTRY])
+    for (const url of [feed.url, feed.tripUpdatesUrl, feed.staticGtfsUrl])
+      if (url)
+        for (const pattern of DISALLOWED)
+          assert.ok(!pattern.test(url), `${feed.id} ${url}`);
+});
+
+test('a listed staticRouteTypes is the whole list, so trains coded as buses build', () => {
+  assert.equal(keepsRouteType({}, '3'), false, 'a bus by default');
+  assert.equal(keepsRouteType({}, ' 2 '), true);
+  assert.equal(keepsRouteType({ staticRouteTypes: [3] }, '3'), true);
+  assert.equal(keepsRouteType({ staticRouteTypes: [3] }, '2'), false);
+  assert.equal(keepsRouteType({ staticRouteTypes: [0, 2] }, '0'), true);
+  assert.equal(keepsRouteType({ staticRouteTypes: [0, 2] }, '1'), false);
+  assert.equal(keepsRouteType({ staticRouteTypes: [3] }, ''), false);
 });

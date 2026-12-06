@@ -109,6 +109,10 @@ export function createControls({ state: layerState, services, parts }) {
           id: `${subject.layerId}:${subject.id}`,
           name: subject.label || null,
           subjectLayer: subject.layerId || null,
+          ...(subject.localNames && {
+            localNames: subject.localNames,
+            originalName: subject.originalName ?? null,
+          }),
           lat: at.lat,
           lon: at.lon,
           radiusKm: (results?.radiusM ?? AWARENESS_RADIUS_M) / 1000,

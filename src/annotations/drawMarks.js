@@ -6,22 +6,14 @@
  */
 import { msg, t } from '../i18n/index.js';
 import { wrapLongitude } from '../geo/vector.js';
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_COLOR_CSS,
+} from './annotationPalette.js';
 
-export const DRAW_COLORS = Object.freeze([
-  'primary',
-  'amber',
-  'cyan',
-  'green',
-  'red',
-]);
+export const DRAW_COLORS = ANNOTATION_COLORS;
 /** Each colour as drawn: the preview, the swatches and the drawn shape. */
-export const DRAW_COLOR_CSS = Object.freeze({
-  primary: '#8be9ff',
-  amber: '#ffb547',
-  cyan: '#39d0ff',
-  green: '#5dff9f',
-  red: '#ff6b6b',
-});
+export const DRAW_COLOR_CSS = ANNOTATION_COLOR_CSS;
 export const DRAW_COLOR_NAMES = Object.freeze({
   primary: msg('Primary'),
   amber: msg('Amber'),

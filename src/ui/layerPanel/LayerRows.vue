@@ -18,6 +18,7 @@ const props = defineProps({
   items: { type: Array, required: true },
   filtered: Set,
   onToggle: { type: Function, default: () => {} },
+  onPin: { type: Function, default: () => {} },
   onChip: { type: Function, default: () => {} },
   onListItem: { type: Function, default: () => {} },
   onSlider: { type: Function, default: () => {} },
@@ -38,6 +39,27 @@ onBeforeUpdate(() => {
   if (!row) return;
   const item = props.items.find((entry) => entry.id === row.dataset.layerId);
   const sliderId = focused.dataset.sliderId;
+  // A chip that goes (Clear reading) hands focus to the first chip that stays.
+  const chipId = focused.dataset.chipId;
+  const kept = new Set([
+    ...(item?.controls?.chips || []).map((chip) => chip.id),
+    ...(item?.controls?.segmented?.options || []).map((option) => option.id),
+  ]);
+  if (
+    item &&
+    !props.filtered?.has(item.key) &&
+    chipId &&
+    !item.controls?.hidden &&
+    !kept.has(chipId)
+  ) {
+    const next = [
+      ...row.querySelectorAll('.data-toggle-controls [data-chip-id]'),
+    ].find((node) => node !== focused && kept.has(node.dataset.chipId));
+    (next || row.querySelector('.data-toggle-btn'))?.focus({
+      preventScroll: true,
+    });
+    return;
+  }
   if (
     item &&
     !props.filtered?.has(item.key) &&
@@ -72,6 +94,13 @@ onBeforeUpdate(() => {
           ><span class="data-icon" aria-hidden="true">{{ item.icon }}</span
           ><RowText class="data-name" :text="item.name" /></div
         ><div class="data-toggle-right"
+          ><UiButton
+            v-if="item.auto"
+            class="data-auto-chip"
+            :title="item.auto.title"
+            :aria-label="item.auto.title"
+            @click="onPin(item.id)"
+            >{{ item.auto.text }}</UiButton
           ><RowText
             v-if="item.count"
             :class="['data-count', { 'data-count-empty': item.count.empty }]"

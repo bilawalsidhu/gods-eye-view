@@ -18,9 +18,16 @@ const INTERMEDIATE = Object.freeze({
   css: 'rgb(255,165,0)',
 });
 const DEEP = Object.freeze({ rgba: [1, 1, 0, 1], css: 'rgb(255,255,0)' });
+const UNKNOWN_DEPTH = Object.freeze({
+  rgba: [176 / 255, 176 / 255, 176 / 255, 1],
+  css: 'rgb(176,176,176)',
+});
 
-const depthBand = (depthKm) =>
-  depthKm < 70 ? SHALLOW : depthKm < 300 ? INTERMEDIATE : DEEP;
+function depthBand(depthKm) {
+  if (!Number.isFinite(depthKm)) return UNKNOWN_DEPTH;
+  if (depthKm < 70) return SHALLOW;
+  return depthKm < 300 ? INTERMEDIATE : DEEP;
+}
 
 /**
  * The smallest magnitude the timeline marks. Most quakes are small shakes;
@@ -90,7 +97,8 @@ export function earthquakeCoverage(events) {
  * Color by depth, as a renderer colour `[r, g, b, a]` (0..1):
  *  - Shallow (<70km): Red
  *  - Intermediate (70-300km): Orange
- *  - Deep (>300km): Yellow
+ *  - Deep (≥300km): Yellow
+ *  - Unknown: Grey
  */
 export function depthColor(depthKm) {
   return [...depthBand(depthKm).rgba];
@@ -284,14 +292,16 @@ export function earthquakeSeverityMeter(magnitude) {
 
 /**
  * The depth band the disc's colour shows, as a word: shallow (under 70 km,
- * red), intermediate (to 300 km, orange), deep (yellow).
+ * red), intermediate (under 300 km, orange), deep (yellow), or null when
+ * there is no depth.
  */
 export function earthquakeDepthBandName(depthKm, t = englishText) {
   const band = depthBand(depthKm);
   if (band === SHALLOW) return t('Shallow', { context: 'earthquake' });
   if (band === INTERMEDIATE)
     return t('Intermediate', { context: 'earthquake' });
-  return t('Deep', { context: 'earthquake' });
+  if (band === DEEP) return t('Deep', { context: 'earthquake' });
+  return null;
 }
 
 /**

@@ -8,6 +8,7 @@ import { createFlow } from './flow.js';
 import { createGroundFloor } from '../../services/groundFloor.js';
 import { surfaceViewer } from '../../testSupport/fakeSceneSurface.mjs';
 import '../../render/cesium/camera.js';
+import { until } from '../../testSupport/until.mjs';
 
 const A = [-105.0, 39.74],
   B = [-104.9996, 39.7402]; // one floor cell
@@ -104,7 +105,11 @@ async function run(reuse) {
   try {
     const flow = createFlow(ctx);
     const p = flow.applyFlowThenRender(final, {}, 1, 3000, 'Loaded full');
-    await new Promise((r) => setTimeout(r, 50));
+    let settled = false;
+    const done = () => (settled = true);
+    p.then(done, done);
+    // A newer load supersedes this one once its first paint is budgeted.
+    await until(() => selected.includes(final[0]) || settled);
     state._loadGeneration++;
     await p;
   } finally {

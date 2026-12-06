@@ -29,6 +29,7 @@ export inventory. Use declared exports rather than reaching into internal files.
 | `src/app/`             | Construct supplied components, share scene/request services, cancel startup and dispose the application |
 | `src/standalone/`      | Select the default catalog, local sources and setup controls                                            |
 | `src/ui/`              | Navigation generations, restoration, visual state, panel snapshots and their subscriptions              |
+| `src/smartLayers/`     | Pure zoom/time/coverage layer policy, preference storage and DOM-free Smart Layers state machine        |
 | `src/data/`            | Lifecycle, context and feed state; legacy default-layer facades                                         |
 | `src/layers/<family>/` | Source acquisition, records and Cesium resources with explicit controller/renderer owners               |
 | `src/sources/`         | Portable protocols and source contracts; request state belongs to each factory instance                 |
@@ -331,29 +332,15 @@ share restoration and movement of controls between containers remain caller-owne
 
 ### Adding a Context list
 
-Weather, News and Recent Imagery expose their readouts as tabs in Context.
-Add its id, label and layers to `CONTEXT_LISTS` and `LIST_LAYERS` in
-`src/ui/contextLists.js`, and its body (`#context-list-<id>`, holding a
-dedicated body element) to `#context-lists` in `src/ui/views/ContextView.vue`.
-The body stays in the page while Context is closed or shows another tab, so
-the readout renders into it at any time. The readout reports
+To add a list, give it an id and label in `CONTEXT_LISTS` and its layers in
+`LIST_LAYERS` (`src/ui/contextLists.js`). `src/ui/views/ContextView.vue` then
+renders `#context-list-<id>` in `#context-lists` with an empty body
+`#<id>-panel-body` for the list's readout to draw into. The readout calls
 `setContextListPresence(id, { count })` while its layer is on and
 `setContextListPresence(id, null)` when it goes off; that adds and removes the
-list tab. When one list is active, it has its own tab. When several are
-active, Lists holds a sub-tab for each.
-
-`showContextList(id)` selects the list tab. For an explicit open action, follow
-`showListInContext` in `src/voice/gevActions.js`. It selects the list, opens
-`global-context-panel` with `setPanelCollapsed(id, false, { explicit: true })`,
-then calls `revealPanel(id)` with that panel ID to show its sheet on phones.
-Feed refreshes update the readout in place. Context owns the rail scroller.
-
-Use `src/ui/kit/ContextListCard.vue` for the list. In
-`src/ui/weather/WeatherReadout.vue`, each active product supplies a row.
-The readout passes the selected product ID, handles `select` and `back`, and
-renders the product's settings and readings in the `detail` slot. The readout
-owner clears the selection when the product turns off. The briefing and
-observed frame time use the `filter` slot above the rows.
+list tab. The body stays mounted across tab changes, and `showContextList(id)`
+selects it. Weather and Recent Imagery show in Inspect, not as lists. Context
+owns the rail scroller; on phones, the panel's reveal action opens its sheet.
 
 ### Rail accordions and shared content blocks
 
@@ -365,8 +352,7 @@ compactStatus, blocks }` in place. Their full-width native button headers expose
 adapter owns accordion state. Generic cards do not select data or enable layers.
 
 `blocks` is an ordered array of loose, optional `{ id, type, ... }` descriptors,
-rendered by `src/ui/rail/RailCardBlocks.vue`. The Weather readout also uses
-this component directly for its briefing and selected product details.
+rendered by `src/ui/rail/RailCardBlocks.vue`.
 
 - `summary`: `text`, a single summary line.
 - `list`: `list: { ariaLabel, items }`, keyed by `rail/RailRowList.vue`.
@@ -391,16 +377,16 @@ focused controls survive feed refreshes.
 Weather descriptors retain top-level `chips`, `list` and `legend` for non-DOM
 consumers. They expose `summary.settings`, `summary.actions` and optional
 `summary.result`; wind also retains its raw captured `summary.reading`.
-`readout: true` layer rows render only the toggle and source/meta line; their
-subscriptions still refresh the cards. Cards own configuration and readings.
+Data Layers renders each weather product’s settings, toggles and actions, and wind's
+captured reading with Clear reading. Inspect shows the readings at the centre of the
+view. Other `readout: true` rows keep the toggle and source line.
 
 Optional card/badge class names provide feature styling. Card titles use
 `.data-name` typography; meta/time/badges use `.data-toggle-meta` typography;
 setting/result labels use `.panel-title`; chips retain `.data-toggle-chip`.
-Reserve one status line, even without a legend. Use app tokens. Wind's footer
-reads the map center into a result after the action. The captured location stays
+Use app tokens. Wind's read action samples the map center. The captured location stays
 fixed until another read; model changes resample that location, units reformat
-it, and × clears both reading and map marker.
+it, and Clear reading clears both reading and map marker.
 
 Feature adapters own data mapping and service subscriptions;
 generic modules own DOM/listeners/timers and release them in `destroy()`.
@@ -409,8 +395,7 @@ Keep persistence with panel chrome: collapse uses
 `godsEyeView.v6.panelCollapsed.<panelId>`, positions are
 not stored (`godsEyeView.v8.panelPos.<panelId>` stays reserved), and share state uses the registered panel id.
 Do not rename existing
-ids or reset persistence versions when adding a body. The WEATHER adapter is
-`src/ui/weatherPanel.js`; it keeps no time of its own and shows the world clock's.
+ids or reset persistence versions when adding a body.
 
 ## Visual input
 
@@ -582,20 +567,19 @@ engine as the controller's and `createDefaultMapSources`' `engine` option.
 Without one, constructing a controller throws, naming that export.
 
 A registry supplies `sources`, `defaultId`, `unknownId` and optional `recoveryId`.
-The registry can set `cardImagery` for hazard close-ups and satellite ground
-views. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
+The registry can set `cardImagery` for hazard close-ups. `tiles`, a template holding `{z}`, `{x}` and `{y}`, and a non-empty
 `credit` are required: without them the application fails to start. The optional
-`labels` template adds place names to the ground view. While they are drawn,
-the ground view shows `labelsCredit` (expanded, `labelsCreditFull`) in place
+`labels` template adds place names with `closeUpLabels: true` (the default Esri look does). While they are drawn,
+the hazard close-up shows `labelsCredit` (expanded, `labelsCreditFull`) in place
 of `credit`, so it names the providers of both the imagery and the names.
 `creditFull` and `labelsCredit` default to `credit`. For the expanded label
 credit, `labelsCreditFull` falls back to `labelsCredit`, then `creditFull`,
 then `credit`. Each credit is shown as plain text, not as credit markup.
 The cards load these tiles with `crossorigin="anonymous"`, so the `tiles` and
 `labels` servers must allow cross-origin reads (`Access-Control-Allow-Origin`).
-With `cardImagery: null`, hazard cards use the vector card map
-and the ground view shows only its label. Omitting `cardImagery` selects
-Esri World Imagery with Esri's place names on the ground view.
+With `cardImagery: null`, hazard cards use the vector card map. Omitting
+`cardImagery` selects Esri World Imagery with Esri's place names. Satellite
+cards draw their world map from the offline Natural Earth pack.
 Each source has a user-facing `descriptor`, availability/reason, and either an
 `imagery({ signal })` factory or a supplied `tileset`/`createTileset({ signal })`.
 Imagery sources can share a terrain definition with a stable `id` and
@@ -795,6 +779,10 @@ server adapters without importing search composition.
 `./sources/overpass` exports the quoted-string/comment lexer. The lexer alone is
 not a query validator: spatial bounds, timeouts and other policy remain in the
 server sanitizer. Existing server imports keep their compatibility exports.
+
+`./sources/osm-features` exports the browser client for `/api/osm/features`;
+`./sources/osm-feature-query` exports that route's query compiler, limits and
+answer summary, with no Node dependency, for a server that has its own route.
 
 Runtime formatting discovers tracked and new non-ignored `.js`, `.mjs` and `.cjs`
 files under the configured owned roots. Tests retain explicit adoption. Git and

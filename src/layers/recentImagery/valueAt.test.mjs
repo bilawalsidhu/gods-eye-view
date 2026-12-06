@@ -33,6 +33,7 @@ function fixture() {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
+  layer.setParams({ detail: '30m' });
   layer.init({ camera: {} });
   return { layer, catalog, thumbnails };
 }
@@ -215,5 +216,24 @@ test('getValueAt finds a dateline-crossing granule from either side', async () =
     );
   }
   assert.equal(candidateAtPoint(crossing, 0, 51.9), null);
+  layer.destroy();
+});
+
+test('a Sentinel-2 10 m day names its sensor line and resolution', async () => {
+  const { layer, catalog } = fixture();
+  layer.enable();
+  layer.setBox(BOX);
+  const s2 = candidate('S2', '2026-09-20', 3);
+  s2.granules[0].footprint = [
+    [-97.8, 30.2],
+    [-97.7, 30.2],
+    [-97.7, 30.3],
+    [-97.8, 30.3],
+  ];
+  catalog.resolveLast([s2, candidate('S30', '2026-09-18', 12)]);
+  await settle();
+  const reading = layer.getValueAt(30.25, -97.75);
+  assert.equal(reading.value, 'Sep 20, 2026');
+  assert.equal(plain(reading.detail), 'Sentinel-2 L2A · 10 m · 3% scene cloud');
   layer.destroy();
 });

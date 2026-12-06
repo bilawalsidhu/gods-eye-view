@@ -1,3 +1,4 @@
+import { layerOfferable } from '../data/layerOfferable.js';
 import coverage from './suggestionCoverage.json' with { type: 'json' };
 import { coverageCell } from './suggestionCoverage.js';
 
@@ -27,6 +28,9 @@ const COMPANIONS = Object.freeze({
 });
 
 const MAX_SUGGESTIONS = 3;
+
+/** Suggested layers are deferred: Context shows no suggestion chips for now. */
+export const SUGGESTED_LAYERS_SHOWN = false;
 
 /**
  * Up to `MAX_SUGGESTIONS` layer ids to suggest.
@@ -77,13 +81,7 @@ export function suggestLayers(
         (id === 'cctv' && cameras.has(cell)) ||
         (id === 'street-level' && photos.has(cell))
       ) ||
-      row.showInTogglePanel === false ||
-      row.stats?.keyRequired === true ||
-      row.stats?.sourceUnavailable === true ||
-      // AIS and FIRMS use server-side keys. Before a successful update the
-      // browser cannot distinguish a keyless host from an unused feed.
-      ((id === 'ais-live-vessels' || id === 'local-firms') &&
-        !row.stats?.lastUpdate)
+      !layerOfferable(row)
     )
       continue;
     picked.push(id);

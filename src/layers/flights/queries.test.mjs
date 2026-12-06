@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
+import { fetchPublicFile } from '../../testSupport/fleetGlb.mjs';
+import {
+  loadFleetModelSet,
+  resetFleetModelSet,
+} from '../../data/fleetModels.js';
+import { aircraftViewRef } from '../../data/aircraftViews.js';
+import { bindRenderer } from '../../render/rendererOf.js';
 import { createQueries } from './queries.js';
 import { createRendering } from './rendering.js';
 import { createIcons } from './icons.js';
@@ -23,7 +30,7 @@ function placeAt(record, at) {
   record.placed = true;
 }
 
-function fixture() {
+function fixture({ isMilitaryIcao = () => false, isTr3b = () => false } = {}) {
   const info = {
     callsign: ' TEST123 ',
     registration: ' N123 ',
@@ -36,12 +43,12 @@ function fixture() {
     _models: new Map(),
     _detectionObjects: new Map(),
     _displayDelay: { currentMs: 0, step: () => 0 },
-    records: { data: new Map([['abc123', info]]) },
+    records: { data: new Map([['abc123', info]]), missingPolls: new Map() },
   };
   let formats = 0;
   const services = {
-    aircraftPresentation: {},
-    militaryRegistry: {},
+    aircraftPresentation: { isTr3b, tr3bAircraftClass: (_, kind) => kind },
+    militaryRegistry: { isMilitaryIcao },
     camera: {},
     focus: {},
     recession: {},
@@ -84,6 +91,75 @@ function fixture() {
   };
 }
 
+test('analyst records carry the reported height, null while it is invented', () => {
+  const f = fixture();
+  const record = () => f.queries.mapAnalystRecord('abc123', f.info);
+  f.info.renderAltitudeM = 300;
+  assert.equal(record().measuredHeightM, 300);
+  f.info.renderAltitudeInvented = true;
+  assert.equal(record().measuredHeightM, null);
+});
+
+test('Cockpit airline query admits known passenger callsigns without route enrichment', () => {
+  let military = false;
+  let reclassified = false;
+  const f = fixture({
+    isMilitaryIcao: () => military,
+    isTr3b: () => reclassified,
+  });
+  const nearby = () =>
+    f.queries.getNearby(f.drawn(), 1000, 5, { passengerOnly: true });
+  f.info.callsign = 'DAL120';
+  assert.deepEqual(
+    nearby().map(({ callsign }) => callsign),
+    ['DAL120'],
+  );
+  military = true;
+  assert.deepEqual(nearby(), []);
+  military = false;
+  reclassified = true;
+  assert.deepEqual(nearby(), []);
+  reclassified = false;
+  f.info.callsign = 'TEST123';
+  assert.deepEqual(nearby(), []);
+});
+
+test('Cockpit airline query admits passenger carriers from every region and leaves cargo out', () => {
+  const f = fixture();
+  const nearby = () =>
+    f.queries.getNearby(f.drawn(), 1000, 5, { passengerOnly: true });
+  for (const callsign of [
+    'RYR4KP',
+    'WZZ1234',
+    'QTR8',
+    'CCA981',
+    'CES5101',
+    'CSN3101',
+    'KAL017',
+    'ETH500',
+    'LAN800',
+    'AMX400',
+    'AXM123',
+    'CEB511',
+    'EXS42',
+    'FFT1234',
+    'TGW301',
+    'VOI800',
+    'CMP101',
+    'ABY123',
+  ]) {
+    f.info.callsign = callsign;
+    assert.deepEqual(
+      nearby().map((row) => row.callsign),
+      [callsign],
+    );
+  }
+  for (const callsign of ['FDX1234', 'UPS2871', 'GTI8401', 'CLX771']) {
+    f.info.callsign = callsign;
+    assert.deepEqual(nearby(), []);
+  }
+});
+
 test('candidate text follows in-place enrichment without freezing identity or positions', () => {
   const f = fixture();
   const [first] = f.queries.getDetectableObjects();
@@ -108,6 +184,27 @@ test('candidate text follows in-place enrichment without freezing identity or po
   f.flightState.records.data.delete('abc123');
   assert.equal(f.queries.getDetectableObjects()[0].id, 'abc123');
   assert.equal(first.sourceId, 'abc123');
+});
+
+test('a callout names a contact by callsign, registration, else type; a grounded hex-only contact keeps its box without a label', () => {
+  const f = fixture();
+  const read = () => f.queries.getDetectableObjects()[0];
+  f.info.callsign = '';
+  f.info.registration = '';
+  f.info.typeCode = 'B738';
+  assert.equal(read().id, 'B738');
+  assert.equal(read().skipLabel, false);
+  f.info.typeCode = null;
+  f.info.onGround = false;
+  assert.equal(read().id, 'abc123', 'airborne: the address, as before');
+  assert.equal(read().skipLabel, false);
+  f.info.onGround = true;
+  const grounded = read();
+  assert.ok(grounded, 'still detectable: its box draws');
+  assert.equal(grounded.skipLabel, true, 'no hex label on the apron');
+  f.info.callsign = 'UAL1';
+  assert.equal(read().id, 'UAL1');
+  assert.equal(read().skipLabel, false);
 });
 
 test('unchanged candidate text is normalized once across paints', (t) => {
@@ -148,7 +245,10 @@ test('candidate collection resolves models once and keeps handoffs live', (t) =>
   record.show = false;
   assert.deepEqual(f.queries.getDetectableObjects(), []);
   f.show(true);
-  assert.deepEqual({ ...f.queries.getDetectableObjects()[0].position }, f.drawn());
+  assert.deepEqual(
+    { ...f.queries.getDetectableObjects()[0].position },
+    f.drawn(),
+  );
   assert.equal(get.mock.callCount(), 6);
   record.show = true;
   assert.equal(f.parts.rendering._modelOwnsVisual('abc123'), true);
@@ -229,4 +329,106 @@ test('hasContact declines while the contact icons are hidden, whatever they stil
   assert.equal(queries.hasContact('abc123'), true);
   flightState._icons.show = false;
   assert.equal(queries.hasContact('abc123'), null);
+});
+
+test('a grounded aircraft reads 0 m, not the approach height kept from the air', () => {
+  const f = fixture();
+  // OpenSky sends no barometric altitude on the ground, so the record keeps
+  // the last airborne one (225 ft); the Cockpit reads 0 ft there.
+  const grounded = f.queries.mapAnalystRecord('abc123', {
+    altitude: 68.58,
+    onGround: true,
+  });
+  assert.equal(grounded.altitudeM, 0);
+  assert.equal(grounded.onGround, true);
+  const airborne = f.queries.mapAnalystRecord('abc123', {
+    altitude: 68.58,
+    onGround: false,
+  });
+  assert.equal(airborne.altitudeM, 68.58);
+  assert.equal(airborne.onGround, false);
+});
+
+test('aircraft brackets follow the visible sprite and then the model at its drawn scale', (t) => {
+  const f = fixture();
+  const position = { x: 1, y: 2, z: 3 };
+  const pose = {
+    position: { ...position, z: 1004 },
+    height: 1001,
+    fovy: Math.PI / 2,
+    direction: { x: 0, y: 0, z: -1 },
+    right: { x: 1, y: 0, z: 0 },
+    up: { x: 0, y: 1, z: 0 },
+  };
+  f.flightState._viewer = {};
+  t.after(
+    bindRenderer(f.flightState._viewer, {
+      camera: { pose: () => pose },
+      canvas: { clientHeight: 2000 },
+    }),
+  );
+  f.parts.icons._aboveHorizon = () => true;
+  const icons = f.flightState._icons;
+  icons.update('abc123', { size: [20, 20], scale: 1.5, trueSizeM: 0 });
+  const bulk = () => f.queries.getDetectableObjects()[0];
+  const one = () => f.queries.getDetectableObjectById('abc123');
+  assert.equal(
+    bulk().bracketHalfWidth,
+    16,
+    '30 px symbolic quad includes transparent padding',
+  );
+  icons.update('abc123', { trueSizeM: 120 });
+  assert.equal(
+    one().bracketHalfWidth,
+    57,
+    'a large true-size sprite clears the old 44 px cap',
+  );
+  const record = modelRecord({ ready: true, show: true, at: position });
+  f.flightState._models.set('abc123', record);
+  f.parts.rendering._modelSpec = () => ({
+    length: 32,
+    beam: 18,
+    scale: 1,
+    verticalHalfExtentM: 5,
+    visualCenterNative: [0, 0, 0],
+  });
+  f.show(false);
+  // Just over one metre per CSS pixel. The hidden sprite would still claim 57 px.
+  assert.equal(bulk().bracketHalfWidth, 11);
+  assert.equal(one().bracketHalfHeight, 18);
+  pose.position.z = 103.1;
+  assert.equal(bulk().bracketHalfWidth, 92);
+  assert.equal(one().bracketHalfHeight, 162);
+});
+
+test('a broadside aircraft view fits the baked airframe within its transparent sprite', async (t) => {
+  t.after(resetFleetModelSet);
+  await loadFleetModelSet({ fetchImpl: fetchPublicFile });
+  const f = fixture();
+  f.place(new Cesium.Cartesian3(6_378_137, 0, 0));
+  f.parts.icons._aboveHorizon = () => true;
+  f.flightState._viewer = {};
+  t.after(
+    bindRenderer(f.flightState._viewer, {
+      camera: {
+        pose: () => ({
+          position: { x: 6_378_137, y: 1001, z: 0 },
+          height: 1000,
+          fovy: Math.PI / 2,
+          direction: { x: 0, y: -1, z: 0 },
+          up: { x: 1, y: 0, z: 0 },
+          right: { x: 0, y: 0, z: 1 },
+        }),
+      },
+      canvas: { clientHeight: 2000 },
+    }),
+  );
+  f.flightState._icons.update('abc123', {
+    image: aircraftViewRef('airliner'),
+    trueSizeM: 120,
+  });
+  const object = f.queries.getDetectableObjects()[0];
+  // A320 sheet: 37.57 m long, 7.56 m above its origin, in a ~41 m cell.
+  assert.equal(object.bracketHalfWidth, 57);
+  assert.equal(object.bracketHalfHeight, 25);
 });

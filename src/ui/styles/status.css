@@ -511,3 +511,81 @@ html:not([lang='en']) #global-loading-detail {
   visibility: visible;
   transform: translateX(-50%) translateY(0);
 }
+
+/* Search results open upward over the toast's spot: the toast steps aside
+   while they are shown. `.omnibar-has-results` is a page-root class
+   (src/ui/rail/rootClass.js). */
+body:is(.omnibar-has-results *, #gev-omnibar.has-results) #toast.visible {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  box-sizing: border-box;
+}
+
+#toast .toast-text {
+  min-width: 0;
+  text-wrap: balance;
+}
+
+#toast.visible.has-action {
+  pointer-events: auto;
+  padding-inline-start: 18px;
+  padding-inline-end: 10px;
+}
+
+#toast .toast-action {
+  flex: none;
+  padding: 5px 10px;
+  font: inherit;
+  letter-spacing: 1.5px;
+  color: var(--bg-dark);
+  background: var(--accent);
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+#toast .toast-action:hover {
+  filter: brightness(1.1);
+}
+
+#toast .toast-action:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  #toast .toast-action {
+    min-height: 44px;
+    padding-inline: 16px;
+  }
+}
+
+body.mobile-shell #toast .toast-action {
+  min-height: 44px;
+  padding-inline: 16px;
+}
+
+body.mobile-shell #toast,
+body.mobile-shell:not(.ui-clean-view):not(.recording-mode):not(.cockpit-mode)
+  #toast {
+  bottom: calc(
+    var(--mobile-tab-space) + 104px + var(--world-timeline-lift, 0px)
+  );
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding-inline: 14px;
+}
+
+body.mobile-shell #toast.visible.has-action {
+  padding-inline-start: 14px;
+  padding-inline-end: 10px;
+}

@@ -56,10 +56,12 @@ export function detectionNeedsFollowUpFrame({
   enabledAtMs,
   fadeMs = DETECTION_ENABLE_FADE_MS,
   animatingLabelCount = 0,
+  animatingBoxCount = 0,
   solvePending = false,
 } = {}) {
   if (!active) return false;
   if (Number(animatingLabelCount) > 0) return true;
+  if (Number(animatingBoxCount) > 0) return true;
   if (solvePending === true) return true;
   if (!Number.isFinite(nowMs) || !Number.isFinite(enabledAtMs)) return false;
   const age = nowMs - enabledAtMs;
@@ -80,17 +82,20 @@ export const DETECTION_PAINT_SKIP_THRESHOLD_MS = 22;
  * deferral, so the caller must request another frame for every skip.
  * @param {object} input
  * @param {boolean} input.layoutChanged - The host's layout revision moved this frame.
+ * @param {boolean} [input.movingGlyphs] - Live positions need a fresh projection on every paint.
  * @param {number} input.lastPaintMs - Cost of the previous detection paint.
  * @param {number} input.frameCount - Monotonic detection frame counter.
  * @returns {boolean}
  */
 export function shouldSkipDetectionPaint({
   layoutChanged,
+  movingGlyphs = false,
   lastPaintMs,
   frameCount,
 } = {}) {
   return (
     !layoutChanged &&
+    !movingGlyphs &&
     Number(lastPaintMs) > DETECTION_PAINT_SKIP_THRESHOLD_MS &&
     Number(frameCount) % 2 !== 0
   );
@@ -110,7 +115,8 @@ export function shouldSkipDetectionPaint({
 export function renderEntryIsAnimating(entry) {
   if (!entry) return false;
   if (!entry.selected) return true;
-  return Number(entry.temporalAlpha) < 1;
+  if (Number(entry.temporalAlpha) < 1) return true;
+  return Number.isFinite(entry.slideT) && entry.slideT < 1;
 }
 
 /**

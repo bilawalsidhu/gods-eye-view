@@ -508,6 +508,34 @@ export function decodedHeld(source, at, prefetch, ms) {
   return held;
 }
 
+const isBitmap = (image) =>
+  typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap;
+
+/**
+ * Cesium uploads an `ImageBitmap` tile without flipping Y, expecting it
+ * pre-flipped as its own decoder produces (`imageOrientation: 'flipY'`).
+ * Re-orient upright bitmaps returned by `decoded` sources and close the
+ * consumed input (and output if aborted mid-flip).
+ */
+async function orientDecodedImage(image, signal) {
+  if (!isBitmap(image) || typeof createImageBitmap !== 'function') return image;
+  let flipped;
+  try {
+    flipped = await createImageBitmap(image, {
+      imageOrientation: 'flipY',
+      premultiplyAlpha: 'none',
+      colorSpaceConversion: 'none',
+    });
+  } finally {
+    image.close?.();
+  }
+  if (signal.aborted) {
+    flipped.close?.();
+    signal.throwIfAborted();
+  }
+  return flipped;
+}
+
 /**
  * A provider drawing one slot of a `decoded` source: each tile the image
  * the source answers for it, in the spec's tiling (an `xyz` spec), or one
@@ -517,7 +545,7 @@ export function decodedHeld(source, at, prefetch, ms) {
  * @param {number} slot
  * @param {Extract<import('../contract/globe').TimedSource, {kind: 'decoded'}>} source
  * @param {{laterFrame: () => Promise<void>, signals: Set<AbortController>,
- *   urgency: () => 'shown'|'prefetch'}} ctx
+ *   urgency: () => 'shown'|'prefetch', started?: () => void, settled?: () => void}} ctx
  */
 export function decodedProvider(spec, slot, source, ctx) {
   // The same tiling and bounds a video frame's provider draws in.
@@ -525,6 +553,7 @@ export function decodedProvider(spec, slot, source, ctx) {
   provider.requestImage = async (x, y, level) => {
     const controller = new AbortController();
     ctx.signals.add(controller);
+    ctx.started?.();
     try {
       for (;;) {
         const answer = await source.tile({
@@ -542,10 +571,11 @@ export function decodedProvider(spec, slot, source, ctx) {
           continue;
         }
         if (!answer?.image) throw new MissingTile();
-        return answer.image;
+        return await orientDecodedImage(answer.image, controller.signal);
       }
     } finally {
       ctx.signals.delete(controller);
+      ctx.settled?.();
     }
   };
   return provider;

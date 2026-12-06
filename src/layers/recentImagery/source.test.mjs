@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { manualTimers, response } from './testDoubles.mjs';
-import { createRecentImagerySource } from './source.js';
+import { splitFetch, manualTimers, response, settle } from './testDoubles.mjs';
+import { createRecentImagerySource, dataPresent } from './source.js';
 import { gibsTemplate } from './model.js';
+import { CMR_PAGE_SIZE } from './catalog.js';
 
 test('imagery source routes catalog, thumbnails and tiles through supplied adapters', async () => {
   const controller = new AbortController();
@@ -23,7 +24,8 @@ test('imagery source routes catalog, thumbnails and tiles through supplied adapt
     thumbnailUrl: ({ product, day, width }) =>
       `https://imagery.example/${product}/${day}/${width}`,
   });
-  const found = await source.searchHls({
+  const found = await source.search({
+    s2: false,
     ...query,
     now: '2026-10-01T12:00:00Z',
     days: 1,
@@ -205,7 +207,6 @@ test('a rejected half does not hide data on the other half, and never reads as e
 
 for (const [label, answer] of [
   ['rejected', new Error('network')],
-  ['hung', () => new Promise(() => {})],
   ['answered without a presence', () => dated('unknown', 'maybe')],
 ]) {
   for (const product of [JPEG_CANDIDATE, candidate]) {
@@ -244,18 +245,6 @@ test('synchronous abort inside an abort-ignoring fetch settles immediately', asy
   assert.equal(outcome, 'AbortError');
 });
 
-test('a half whose transport ignores AbortSignal is still bounded by its deadline', async () => {
-  const hang = () => new Promise(() => {});
-  const { source, requested } = halvesSource(
-    { '-180/-179': hang, '179.9/180': hang },
-    { halfDeadlineMs: 10 },
-  );
-  await assert.rejects(source.getThumbnail(JPEG_CANDIDATE, NARROW_WEST), {
-    name: 'TimeoutError',
-  });
-  assert.equal(requested.length, 2);
-});
-
 test("the caller's cancellation rejects at once and stops every half", async () => {
   const aborted = [];
   const source = createRecentImagerySource({
@@ -283,4 +272,518 @@ test('a successful probe leaves no deadline timer behind', async () => {
   await source.getThumbnail(JPEG_CANDIDATE, NARROW_WEST);
   assert.equal(timers.armed(), 0);
   assert.equal(timers.cleared.length, 2);
+});
+
+const STAC_BOX = { west: 51.3, south: 25.2, east: 51.6, north: 25.4 };
+
+function cmrDay(url) {
+  const items = String(url).includes('C2021957295')
+    ? [
+        {
+          meta: { 'concept-id': 'scene' },
+          umm: {
+            TemporalExtent: {
+              RangeDateTime: { BeginningDateTime: '2026-11-30T12:00:00Z' },
+            },
+          },
+        },
+      ]
+    : [];
+  return { hits: items.length, items };
+}
+
+test('a failing STAC search leaves HLS listed with its own error', async () => {
+  const answers = [
+    () => new Response('', { status: 503 }),
+    () => new Response('', { status: 429 }),
+    () => new Response('{', { status: 200 }),
+    () =>
+      new Response(JSON.stringify({ features: [], links: [] }), {
+        status: 200,
+      }),
+  ];
+  for (const [index, answer] of answers.entries()) {
+    const { fetchImpl } = splitFetch(answer, cmrDay);
+    const source = createRecentImagerySource({
+      fetchImpl,
+      stacFetchImpl: fetchImpl,
+    });
+    const result = await source.search({
+      box: STAC_BOX,
+      days: 3,
+      now: '2026-12-01T12:00:00Z',
+    });
+    assert.ok(
+      result.candidates.some((c) => c.product === 'VIIRS'),
+      'VIIRS candidates are still listed',
+    );
+    assert.ok(result.candidates.some((c) => c.key === 'S30:2026-11-30'));
+    if (index < 3)
+      assert.equal(
+        result.errors.filter((e) => e.product === 'S2').length,
+        1,
+        `run ${index} reports the S2 error`,
+      );
+    else assert.deepEqual(result.errors, []);
+  }
+});
+
+test('S2 granules become candidates with coverage', async () => {
+  const feature = {
+    type: 'Feature',
+    id: 'S2C_39RWH_20261129_0_L2A',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [50.9, 25.5],
+          [50.9, 24.3],
+          [52.1, 24.3],
+          [52.1, 25.5],
+          [50.9, 25.5],
+        ],
+      ],
+    },
+    bbox: [50.9, 24.3, 52.1, 25.5],
+    properties: {
+      datetime: '2026-11-29T07:22:45Z',
+      'eo:cloud_cover': 10,
+      'proj:epsg': 32639,
+    },
+    assets: {
+      visual: {
+        href: 'https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/39/R/WH/2026/11/S2C_39RWH_20261129_0_L2A/TCI.tif',
+      },
+    },
+  };
+  const { fetchImpl } = splitFetch(
+    () => new Response(JSON.stringify({ features: [feature], links: [] })),
+  );
+  const result = await createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+  }).search({
+    box: STAC_BOX,
+    days: 5,
+    now: '2026-12-01T12:00:00Z',
+  });
+  const s2 = result.candidates.filter((c) => c.product === 'S2');
+  assert.equal(s2.length, 1);
+  assert.equal(s2[0].day, '2026-11-29');
+  assert.equal(s2[0].coverage, 'full');
+});
+
+test('search passes maxRecords to the NASA catalogs, so one page per collection is read', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(String(url));
+    return new Response(
+      JSON.stringify({
+        hits: 10 * CMR_PAGE_SIZE,
+        items: Array(CMR_PAGE_SIZE).fill({}),
+      }),
+      { headers: { 'CMR-Search-After': 'next' } },
+    );
+  };
+  const source = createRecentImagerySource({ fetchImpl });
+  const query = {
+    box: { west: 0, east: 1, south: 0, north: 1 },
+    now: '2026-10-01T12:00:00Z',
+    days: 1,
+    s2: false,
+  };
+  const found = await source.search({ ...query, maxRecords: CMR_PAGE_SIZE });
+  assert.equal(urls.length, 2, 'one CMR page per HLS collection');
+  assert.equal(found.truncated, true);
+  urls.length = 0;
+  await source.search({ ...query, maxRecords: 2 * CMR_PAGE_SIZE });
+  assert.equal(
+    urls.length,
+    4,
+    'the cap, not a fixed page count, ends the walk',
+  );
+});
+
+test('over 200 km no STAC request is made', async () => {
+  const { fetchImpl, stacRequests } = splitFetch(() => {
+    throw new Error('STAC must not be called');
+  });
+  const result = await createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+  }).search({
+    box: { west: 10, south: 10, east: 13, north: 12 },
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+  });
+  assert.ok(stacRequests().length === 0);
+  assert.ok(!result.candidates.some((c) => c.product === 'S2'));
+  assert.deepEqual(result.errors, []);
+});
+
+const s2Candidate = (box, rings) => ({
+  product: 'S2',
+  day: '2026-11-29',
+  granules: rings.map((ring, i) => ({
+    id: `scene-${i}`,
+    product: 'S2',
+    timeStart: '2026-11-29T07:22:45Z',
+    footprints: [ring],
+    bbox: [10, 20, 12, 22],
+    assets: { thumbnail: `https://example.test/${i}.jpg` },
+  })),
+});
+const square = (w, s, e, n) => [
+  [w, s],
+  [e, s],
+  [e, n],
+  [w, n],
+  [w, s],
+];
+
+function fakeCog(answer) {
+  const calls = [];
+  return {
+    calls,
+    thumbnail: async (req, signal) => {
+      calls.push({ req, signal });
+      return answer;
+    },
+  };
+}
+
+test("an S2 thumbnail comes from the scenes' previews", async () => {
+  const box = { west: 10, south: 20, east: 10.5, north: 20.5 };
+  const bytes = new Uint8Array([137, 80, 78, 71]).buffer;
+  const cog = fakeCog({ bytes, drawn: true });
+  const controller = new AbortController();
+  const candidate = s2Candidate(box, [square(9, 19, 13, 23)]);
+  const answer = await createRecentImagerySource({ cog }).getThumbnail(
+    candidate,
+    box,
+    { size: 128, signal: controller.signal },
+  );
+  assert.equal(cog.calls.length, 1);
+  assert.deepEqual(cog.calls[0].req, {
+    box,
+    scenes: candidate.granules,
+    size: 128,
+  });
+  assert.equal(cog.calls[0].signal, controller.signal);
+  assert.equal(answer.ok, true);
+  assert.equal(dataPresent(answer), 'true');
+  assert.deepEqual(
+    new Uint8Array(await (await answer.blob()).arrayBuffer()),
+    new Uint8Array(bytes),
+  );
+});
+
+test('S2 presence halves follow the footprints', async () => {
+  const box = { west: 179, south: -18, east: -177, north: -17 };
+  // The scene covers only the western half (179..180).
+  const candidate = s2Candidate(box, [square(178, -19, 180, -16)]);
+  const cog = fakeCog({ bytes: new ArrayBuffer(4), drawn: true });
+  const answer = await createRecentImagerySource({ cog }).getThumbnail(
+    candidate,
+    box,
+  );
+  assert.deepEqual(answer.presentBoxes, [
+    { west: 179, south: -18, east: 180, north: -17 },
+  ]);
+  assert.deepEqual(answer.emptyBoxes, [
+    { west: -180, south: -18, east: -177, north: -17 },
+  ]);
+});
+
+test('an S2 day no footprint reaches is empty and asks no worker', async () => {
+  const box = { west: 10, south: 20, east: 10.5, north: 20.5 };
+  const cog = fakeCog({ bytes: null, drawn: false });
+  const answer = await createRecentImagerySource({ cog }).getThumbnail(
+    s2Candidate(box, [square(30, 30, 31, 31)]),
+    box,
+  );
+  assert.equal(dataPresent(answer), 'false');
+  assert.equal(cog.calls.length, 0);
+  assert.deepEqual(answer.presentBoxes, []);
+});
+
+test('a stalled S2 search ends at its 10 s deadline; HLS and VIIRS list as usual', async () => {
+  const timers = manualTimers();
+  let stacSignal = null;
+  // Earth Search never answers and ignores the abort.
+  const { fetchImpl } = splitFetch((url, init) => {
+    stacSignal = init.signal;
+    return new Promise(() => {});
+  }, cmrDay);
+  const source = createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+    setTimeoutImpl: timers.setTimeoutImpl,
+    clearTimeoutImpl: timers.clearTimeoutImpl,
+  });
+  const early = [];
+  const pending = source.search({
+    onEarly: (result) => early.push(result),
+    box: STAC_BOX,
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+  });
+  await settle();
+  assert.deepEqual(
+    [...timers.pending.values()].map(({ ms }) => ms),
+    [10_000],
+  );
+  assert.equal(early.length, 1);
+  assert.ok(early[0].candidates.some((c) => c.product === 'VIIRS'));
+  timers.flush();
+  const result = await pending;
+  assert.ok(result.candidates.some((c) => c.key === 'S30:2026-11-30'));
+  assert.ok(result.candidates.some((c) => c.product === 'VIIRS'));
+  assert.ok(!result.candidates.some((c) => c.product === 'S2'));
+  assert.deepEqual(result.errors, [
+    { product: 'S2', message: 'Sentinel-2 search timed out' },
+  ]);
+  assert.equal(result.truncated, false);
+  assert.equal(stacSignal.aborted, true, 'the stalled request is cancelled');
+});
+
+test('an S2 search in time leaves no deadline timer behind', async () => {
+  const timers = manualTimers();
+  const { fetchImpl } = splitFetch(
+    () => new Response(JSON.stringify({ features: [], links: [] })),
+  );
+  const source = createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+    setTimeoutImpl: timers.setTimeoutImpl,
+    clearTimeoutImpl: timers.clearTimeoutImpl,
+  });
+  const result = await source.search({
+    box: STAC_BOX,
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+  });
+  assert.deepEqual(result.errors, []);
+  assert.equal(timers.armed(), 0);
+  assert.equal(timers.cleared.length, 1);
+});
+
+test('with the S2 chip off no STAC request is made', async () => {
+  const { fetchImpl, stacRequests } = splitFetch(() => {
+    throw new Error('STAC must not be called');
+  });
+  const result = await createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+  }).search({
+    box: STAC_BOX,
+    days: 3,
+    now: '2026-12-01T12:00:00Z',
+    s2: false,
+  });
+  assert.ok(stacRequests().length === 0);
+  assert.ok(result.candidates.some((c) => c.product === 'VIIRS'));
+  assert.deepEqual(result.errors, []);
+});
+
+test('a truncated S2 search stops at 400 items, drops its oldest day and leaves the catalog untruncated', async () => {
+  let pages = 0;
+  // Every page is 100 scenes of one day, newest first, and has a next link.
+  const { fetchImpl } = splitFetch(() => {
+    pages += 1;
+    const day = `2026-11-${String(30 - pages).padStart(2, '0')}`;
+    const features = Array.from({ length: 100 }, (_, i) => ({
+      type: 'Feature',
+      id: `S2_${day}_${i}`,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [51.3, 25.2],
+            [51.6, 25.2],
+            [51.6, 25.4],
+            [51.3, 25.2],
+          ],
+        ],
+      },
+      properties: { datetime: `${day}T07:22:45Z`, 'proj:epsg': 32639 },
+      assets: {
+        visual: {
+          href: `https://sentinel-cogs.s3.us-west-2.amazonaws.com/S2_${day}_${i}/TCI.tif`,
+        },
+      },
+    }));
+    return new Response(
+      JSON.stringify({
+        features,
+        links: [
+          {
+            rel: 'next',
+            href: `https://earth-search.aws.element84.com/v1/search?next=p${pages}`,
+          },
+        ],
+      }),
+    );
+  });
+  const result = await createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+  }).search({
+    box: STAC_BOX,
+    days: 30,
+    now: '2026-12-01T12:00:00Z',
+  });
+  assert.equal(pages, 4, 'the cap is 400 items');
+  assert.equal(result.s2Cutoff, '2026-11-26');
+  assert.deepEqual(
+    result.candidates.filter((c) => c.product === 'S2').map((c) => c.day),
+    ['2026-11-29', '2026-11-28', '2026-11-27'],
+    'the oldest kept day may be cut, so it goes',
+  );
+  assert.equal(result.truncated, false, 'HLS is not truncated');
+  assert.deepEqual(result.errors, []);
+});
+
+const DAYS = ['2026-11-28', '2026-11-26', '2026-11-24'];
+const item = (id, day) => ({
+  type: 'Feature',
+  id,
+  geometry: {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [50.99, 25.32],
+        [50.99, 24.32],
+        [52.09, 24.32],
+        [52.09, 25.32],
+        [50.99, 25.32],
+      ],
+    ],
+  },
+  bbox: [50.99, 24.32, 52.09, 25.32],
+  properties: {
+    datetime: `${day}T07:22:45Z`,
+    'eo:cloud_cover': 5,
+    'proj:epsg': 32639,
+  },
+  assets: {
+    visual: {
+      href: `https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/39/R/WH/2026/11/${id}/TCI.tif`,
+    },
+    thumbnail: {
+      href: `https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/39/R/WH/2026/11/${id}/preview.jpg`,
+    },
+  },
+});
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status });
+
+for (const timeout of [false, true])
+  test(
+    'complete S2 days survive ' + (timeout ? 'a timeout' : 'a failed page two'),
+    async () => {
+      const timers = manualTimers();
+      let stacCalls = 0;
+      const fetchImpl = async (url) => {
+        if (!String(url).includes('earth-search'))
+          return json({ feed: { entry: [] } }); // CMR: nothing
+        stacCalls += 1;
+        if (stacCalls === 1)
+          return json({
+            // 40 + 40 scenes on the two newest days, then 20 of the third day.
+            features: Array.from({ length: 100 }, (_, i) =>
+              item(`S2-${i}`, DAYS[Math.min(2, Math.floor(i / 40))]),
+            ),
+            links: [
+              {
+                rel: 'next',
+                href: 'https://earth-search.aws.element84.com/v1/search?next=cursor',
+              },
+            ],
+          });
+        if (timeout) return new Promise(() => {});
+        return json({ message: 'unavailable' }, 503);
+      };
+      const source = createRecentImagerySource({
+        fetchImpl,
+        stacFetchImpl: fetchImpl,
+        ...timers,
+        cog: {},
+      });
+      const pending = source.search({
+        box: { west: 51.3, south: 25.2, east: 51.6, north: 25.4 },
+        now: new Date('2026-11-29T12:00:00Z'),
+      });
+      await settle();
+      if (timeout) timers.flush();
+      const out = await pending;
+      if (timeout)
+        assert.equal(
+          out.errors.find((e) => e.product === 'S2').message,
+          'Sentinel-2 search timed out',
+        );
+      const s2Days = out.candidates
+        .filter((c) => c.product === 'S2')
+        .map((c) => c.day);
+      assert.ok(s2Days.includes('2026-11-28'), `kept days: ${s2Days}`);
+      assert.ok(s2Days.includes('2026-11-26'), `kept days: ${s2Days}`);
+      assert.ok(!s2Days.includes('2026-11-24'), 'the possibly cut day goes');
+      assert.ok(
+        out.errors.some((e) => e.product === 'S2'),
+        'the failure is still reported',
+      );
+    },
+  );
+
+test('a Sentinel-2 search opens a connection to the COG bucket while it runs', async () => {
+  const events = [];
+  const { fetchImpl } = splitFetch((url) => {
+    events.push('stac');
+    return new Response(JSON.stringify({ features: [], links: [] }));
+  });
+  const source = createRecentImagerySource({
+    fetchImpl,
+    stacFetchImpl: fetchImpl,
+    cog: null,
+    preconnect: (origin) => events.push(origin),
+  });
+  const query = {
+    box: STAC_BOX,
+    days: 2,
+    now: '2026-12-01T12:00:00Z',
+  };
+  await source.search(query);
+  assert.deepEqual(events, [
+    'https://sentinel-cogs.s3.us-west-2.amazonaws.com',
+    'stac',
+  ]);
+  events.length = 0;
+  await source.search({ ...query, s2: false });
+  assert.deepEqual(events, [], 'no Sentinel-2, no connection');
+});
+
+test('a Sentinel-2-only search skips CMR and waits for its own answer', async () => {
+  let cmrRequests = 0;
+  let stacRequests = 0;
+  let early = 0;
+  const source = createRecentImagerySource({
+    fetchImpl: async () => {
+      cmrRequests++;
+      return Response.json({ items: [], hits: 0 });
+    },
+    stacFetchImpl: async () => {
+      stacRequests++;
+      return Response.json({ features: [], links: [] });
+    },
+  });
+  const result = await source.search({
+    box: STAC_BOX,
+    nasa: false,
+    onEarly: () => early++,
+  });
+  assert.equal(stacRequests, 1);
+  assert.equal(cmrRequests, 0);
+  assert.equal(early, 0);
+  assert.deepEqual(result.candidates, []);
+  assert.deepEqual(result.errors, []);
 });

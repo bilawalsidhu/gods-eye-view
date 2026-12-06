@@ -1,4 +1,5 @@
 import { clamp } from '../../geo/vector.js';
+import { findCamera } from '../../render/rendererOf.js';
 import { stepChips } from '../../data/layerSteps.js';
 import {
   ACTIVE_FRAME_REFRESH_MS,
@@ -12,6 +13,8 @@ import { CCTV_HELPER_PICK_ID } from './pickIds.js';
 import { isHeadingEstimated } from './headingConfidence.js';
 import { t } from '../../i18n/index.js';
 import { attachCctvVideo } from './videoPlayback.js';
+import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
+import { stableSampleHash } from '../../data/detectionCohort.js';
 
 export function createControls({ state: layerState, services, parts, source }) {
   const { holdContinuousRender, releaseContinuousRender } = services.render;
@@ -221,29 +224,83 @@ export function createControls({ state: layerState, services, parts, source }) {
      */
     getDetectableObjects(options = {}) {
       // The cameras the view pass shows, not icons it has hidden.
+      const result = (layerState._detectResult ??= []);
+      result.length = 0;
       const records = layerState._viewRecords;
-      if (!layerState._enabled || records.length === 0) return [];
+      if (!layerState._enabled || records.length === 0) return result;
+      const total = records.length;
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
-        : records.length;
-      const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-      const stride = Math.max(1, Math.ceil(records.length / maxCount));
-      const start = seed % stride;
+        : total;
+      const activeId = layerState._activeCameraId || null;
+      const cameraHeightM = findCamera(layerState._viewer)?.pose()?.height;
+      // Suppress ambient CAM-* detection tags during active camera motion and
+      // above 35 km so raw camera ids never flash mid-ascent or clutter wide
+      // regional views, while preserving stationary City/Metro detection (20 km).
+      const suppressAmbientAtAltitude =
+        layerState._cameraMoving === true ||
+        (Number.isFinite(cameraHeightM) && cameraHeightM > 35_000);
+      if (suppressAmbientAtAltitude && !activeId) return result;
+      const pool = (layerState._detectPool ??= []);
 
-      const objects = [];
-      for (let i = start; i < records.length; i += stride) {
-        const camera = records[i].camera;
-        objects.push({
-          // A camera sharing its mount is drawn beside its mates.
-          position: records[i].spreadPosition ?? records[i].position,
-          sourceId: camera.id,
-          // Short semantic code where the id is opaque (see cameraDisplayCode).
-          id: `CAM-${camera.code || camera.id}`,
-          type: 'CAM',
-        });
-        if (objects.length >= maxCount) break;
+      const pushCamera = (record) => {
+        const camera = record.camera;
+        const slot = result.length;
+        let entry = pool[slot];
+        if (!entry) {
+          entry = {
+            position: null,
+            sourceId: '',
+            id: '',
+            type: 'CAM',
+            tier: 'fixture',
+            cardSourceId: CCTV_OVERLAY_SOURCE_ID,
+            cardEntryId: '',
+          };
+          pool[slot] = entry;
+        }
+        // A camera sharing its mount is drawn beside its mates.
+        entry.position = record.spreadPosition ?? record.position;
+        entry.sourceId = camera.id;
+        // Short semantic code where the id is opaque (see cameraDisplayCode).
+        entry.id = camera._detId ??= `CAM-${camera.code || camera.id}`;
+        entry.type = 'CAM';
+        entry.tier = 'fixture';
+        entry.cardSourceId = CCTV_OVERLAY_SOURCE_ID;
+        entry.cardEntryId = camera.id;
+        result.push(entry);
+      };
+
+      let reservedActive = false;
+      if (activeId) {
+        for (let i = 0; i < total; i++) {
+          if (records[i].camera.id !== activeId) continue;
+          pushCamera(records[i]);
+          reservedActive = true;
+          break;
+        }
       }
-      return objects;
+      if (result.length >= maxCount || suppressAmbientAtAltitude) return result;
+
+      const remaining = maxCount - result.length;
+      const otherTotal = total - (reservedActive ? 1 : 0);
+      const threshold =
+        remaining >= otherTotal
+          ? 0x100000000
+          : Math.floor((0x100000000 * remaining) / otherTotal);
+
+      for (let i = 0; i < total; i++) {
+        const camera = records[i].camera;
+        if (reservedActive && camera.id === activeId) continue;
+        if (
+          threshold < 0x100000000 &&
+          stableSampleHash('cctv', camera.id) >= threshold
+        )
+          continue;
+        pushCamera(records[i]);
+        if (result.length >= maxCount) break;
+      }
+      return result;
     },
 
     /**

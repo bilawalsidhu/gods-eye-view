@@ -81,11 +81,12 @@ export const DATA_CREDITS = [
       '· each photo is © its photographer, credited beside it',
   },
   {
-    key: 'openvesselphotos',
+    key: 'wikimedia-commons',
     html:
       'Vessel photos: ' +
-      '<a href="https://openvesselphotos.org" target="_blank" rel="noopener">Open Vessel Photos</a> ' +
-      "· each photo keeps its author's open licence, credited beside it",
+      '<a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a>, ' +
+      'found through <a href="https://www.wikidata.org" target="_blank" rel="noopener">Wikidata</a> ' +
+      "· each photo keeps its author's free licence, credited beside it",
   },
   {
     key: 'aisstream',
@@ -170,6 +171,13 @@ export const DATA_CREDITS = [
       'Data and Information System (ESDIS). ' +
       '<a href="https://gibs.earthdata.nasa.gov" target="_blank" rel="noopener">gibs.earthdata.nasa.gov</a> · ' +
       '<a href="https://lpdaac.usgs.gov/products/hlss30v002/" target="_blank" rel="noopener">HLS product page</a>',
+  },
+  {
+    key: 'copernicus-sentinel',
+    html:
+      'Recent imagery 10 m: Contains modified Copernicus Sentinel data · Earth Search by Element 84 · ' +
+      '<a href="https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" target="_blank" rel="noopener">Sentinel data legal notice</a> · ' +
+      '<a href="https://registry.opendata.aws/sentinel-2-l2a-cogs/" target="_blank" rel="noopener">Sentinel-2 L2A COGs</a>',
   },
   {
     key: 'wfigs',

@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { isFollowing } from '../../data/followed.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { isUnderOtherCard } from '../../data/pickRegistry.js';
@@ -14,7 +15,7 @@ import {
 import { boxContains, nearestToCentre } from './model.js';
 import { msg } from '../../i18n/index.js';
 import { createAlprFloorResolver } from './floors.js';
-import { createAlprOverlay } from './overlay.js';
+import { createAlprOverlay, heightUnder } from './overlay.js';
 import { lookupAlprModelSpec } from './modelSpecs.js';
 import { specSummary } from '../cctv/modelSpecs.js';
 import {
@@ -58,25 +59,14 @@ export function createAlprPresentation({ state, services, source }) {
   let floorResolve = null;
   const floors = createAlprFloorResolver(services.groundFloor);
 
-  /** Heights under a camera now, through the renderer's query port. */
-  function heightNow(record, against) {
-    const query = findQuery(state.viewer);
-    if (!query) return null;
-    const point = { lon: record.longitude, lat: record.latitude };
-    // A miss is tiles still streaming. The markers are no ground: the
-    // height sees through them.
-    return against === 'terrain'
-      ? query.sampleHeightNow(point, { against: 'terrain' })
-      : query.sampleHeightNow(point, { exclude: [markers.icons?.id] });
-  }
-
   /**
    * The ground under a camera: the rendered surface, else the terrain,
    * else the cached floor; null when none is plausible.
    */
   function groundHeight(record) {
-    let height = heightNow(record);
-    if (!validAlprGroundHeight(height)) height = heightNow(record, 'terrain');
+    let height = heightUnder(state, record);
+    if (!validAlprGroundHeight(height))
+      height = heightUnder(state, record, 'terrain');
     if (!validAlprGroundHeight(height))
       height = cachedGroundFloor(record.latitude, record.longitude);
     return validAlprGroundHeight(height) ? height : null;
@@ -405,8 +395,13 @@ export function createAlprPresentation({ state, services, source }) {
         // Hidden with the layer: the context store reads its `show`.
         dataSource: markers.icons,
         layerName: 'ALPR Cameras',
+        // The card's source line, as the label says it.
         source:
-          source.attribution?.description || source.label || 'Camera source',
+          source.attribution?.name === 'OpenStreetMap'
+            ? msg('OSM mapped · Public map data')
+            : source.attribution?.description ||
+              source.label ||
+              'Camera source',
         label: msg('ALPR camera'),
         latitude: record.latitude,
         longitude: record.longitude,
@@ -429,6 +424,18 @@ export function createAlprPresentation({ state, services, source }) {
     }
     if (changed) state.renderRevision += 1;
     state.onScreen = countOnScreen();
+    const pending = state.pendingSelect;
+    if (pending) {
+      if (
+        Date.now() > pending.until ||
+        (getSelectedEntityContext()?.id ?? null) !== pending.since
+      )
+        state.pendingSelect = null;
+      else if (markers.get(pending.id)) {
+        state.pendingSelect = null;
+        selectRecord(pending.id);
+      }
+    }
     for (const carrier of markers.values())
       if (alprMarkers.read(carrier)?.clamped)
         clampedMarkers.set(carrier.id, carrier);
@@ -537,10 +544,12 @@ export function createAlprPresentation({ state, services, source }) {
   function installInteraction(viewer) {
     if (state.clickSubscription) return;
     state.clickSubscription = inputFor(viewer).onClick((event) => {
-      if (!state.enabled) return;
+      if (!state.enabled || cockpitHoldsCamera()) return;
+      state.pendingSelect = null;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;
+      if (state.onCityClick?.(event)) return;
       // The painted overlay answers first; the scene is picked only if not.
       const hit = event.drawHit;
       const id =
@@ -550,9 +559,9 @@ export function createAlprPresentation({ state, services, source }) {
         id &&
         state.recordById.has(id) &&
         (id !== state.selectedId || getSelectedEntityContext()?.id !== id)
-      )
+      ) {
         selectRecord(id);
-      else if (state.selectedId) clearSelection();
+      } else if (state.selectedId) clearSelection();
     });
   }
   return {

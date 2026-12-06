@@ -1074,6 +1074,16 @@ export function createAnalystEngine(providers) {
           }
         : null;
 
+    // Around a given place, distance is to the point the radius measured;
+    // a follow-up keeps it.
+    const distanceOf =
+      rememberedDistanceOf ||
+      (aroundPlace
+        ? (row) =>
+            Math.round(greatCircleKm(resolvedScope.center, placed(row)) * 10) /
+            10
+        : null);
+
     // 3) Filter, count and rank in one pass, yielding between slices.
     const selection = await selectAnalystRows(groups, {
       filters: spec.filters,
@@ -1081,15 +1091,7 @@ export function createAnalystEngine(providers) {
       sortDir: spec.sortDir,
       limit: spec.limit,
       layerKeys: layers,
-      // Around a given place, distance is to the point the radius measured.
-      distanceOf:
-        rememberedDistanceOf ||
-        (aroundPlace
-          ? (row) =>
-              Math.round(
-                greatCircleKm(resolvedScope.center, placed(row)) * 10,
-              ) / 10
-          : null),
+      distanceOf,
       ref:
         spec.sortBy === 'distance'
           ? resolvedScope?.center || providers.getViewContext()
@@ -1197,7 +1199,7 @@ export function createAnalystEngine(providers) {
     lastResult = {
       matched: memoryOverride?.matched || selection.matched,
       recordsAt,
-      distanceOf: memoryOverride?.distanceOf || rememberedDistanceOf,
+      distanceOf: memoryOverride?.distanceOf || distanceOf,
       layerKeys: [...(memoryOverride?.layerKeys || layers)],
       coverage: memoryOverride?.coverage || result.coverage,
       unanswered: [

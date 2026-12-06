@@ -244,6 +244,17 @@ test('a contact with no altitude yet is marked as drawn at an invented height; a
   assert.equal(parked.meta.renderAltitudeInvented, false);
 });
 
+test('a contact that has never reported a height stays invented while the height is held', () => {
+  const store = records();
+  const missing = { baroAltitudeM: null, ellipsoidAltitudeM: null };
+  store.receive(observation(missing), view());
+  const held = store.receive(
+    observation({ ...missing, positionTimeMs: 1700000005000 }),
+    view(),
+  );
+  assert.equal(held.meta.renderAltitudeInvented, true);
+});
+
 test('the tracked contact is stale from its first missed update and kept until ten minutes after its newest fix', () => {
   const realNow = Date.now;
   const fixMs = Date.UTC(2026, 10, 9, 20, 0);

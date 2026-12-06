@@ -1,4 +1,10 @@
 import { findCamera, findQuery } from '../render/rendererOf.js';
+import {
+  hasLayerSpotlight,
+  isSpotlightActive,
+  isSpotlightMatch,
+  subscribeSpotlight,
+} from './spotlight.js';
 
 /**
  * Focus-aware sprite treatment shared by the live contact layers.
@@ -122,6 +128,40 @@ export function focusTargetEmphasis(
   if (farther) return floor;
   if (tuning.nearerBehavior === 'partial') return floor + (1 - floor) * 0.5;
   return 1;
+}
+
+/** Slack (CSS px) for a place worked out apart from the renderer's projection. */
+const FOCUS_REACH_SLACK_PX = 2;
+
+/**
+ * Whether a sprite at full emphasis, drawn around `x`, `y` (CSS px), may
+ * compete with `target`: false only where `focusTargetEmphasis` is 1 whatever
+ * the sprite's distance, so a layer pass may leave it out without projecting
+ * it. The place may be the caller's own reckoning, within a pixel or two of
+ * the renderer's.
+ * @param {object|null} target
+ * @param {number} x
+ * @param {number} y
+ * @param {number} halfWidthPx Ambient visual half-width.
+ * @param {number} halfHeightPx Ambient visual half-height.
+ * @returns {boolean}
+ */
+export function focusTargetMayReach(target, x, y, halfWidthPx, halfHeightPx) {
+  const rect = target?.screenRect;
+  if (!rect) return false;
+  const padding =
+    _params.paddingPx -
+    (Number.isFinite(target.paddingPx) ? target.paddingPx : 0) +
+    FOCUS_REACH_SLACK_PX;
+  const reachX = padding + Math.max(0, halfWidthPx);
+  const reachY = padding + Math.max(0, halfHeightPx);
+  // Anything not a number is not ruled out.
+  return !(
+    x < rect.left - reachX ||
+    x > rect.right + reachX ||
+    y < rect.top - reachY ||
+    y > rect.bottom + reachY
+  );
 }
 
 /**
@@ -297,6 +337,22 @@ function publishFocusRect({
 }
 
 const _focusAppearListeners = new Set();
+let _wasSpotlightActive = isSpotlightActive();
+
+subscribeSpotlight((state) => {
+  const nowActive = Boolean(state?.active);
+  const appeared = !_wasSpotlightActive && nowActive;
+  _wasSpotlightActive = nowActive;
+  if (appeared && !_focusTarget) {
+    for (const listener of _focusAppearListeners) {
+      try {
+        listener();
+      } catch (e) {
+        console.warn('[focus] appear listener error:', e);
+      }
+    }
+  }
+});
 
 /**
  * Notify on the null→set edge of the shared focus target. Consumers that
@@ -331,6 +387,74 @@ export function getFocusTarget() {
 }
 
 /**
+ * Pure spotlight emphasis decision for one contact sprite.
+ * Returns `1` when spotlight is inactive for `layerId` or when the contact
+ * matches the spotlight; returns `dimFloor` (default `0.25`) otherwise.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object|null} [record=null]
+ * @param {Partial<typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS>} [params]
+ * @returns {number}
+ */
+export function spotlightTargetEmphasis(
+  layerId,
+  entityId,
+  record = null,
+  params = undefined,
+) {
+  if (!hasLayerSpotlight(layerId)) return 1;
+  if (isSpotlightMatch(layerId, entityId, record)) return 1;
+  const tuning = resolvedParams(params);
+  return clamp(tuning.dimFloor, 0.01, 1);
+}
+
+/**
+ * Zero-allocation incremental spotlight alpha step for a contact sprite.
+ * Smoothly eases non-matching contacts down to `dimFloor` (default `0.25`,
+ * `300 ms` attack) while holding matched contacts at `1.0` and smoothly
+ * releasing back to `1.0` (`600 ms` release) when spotlight clears or changes.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {number} currentAlpha Current sprite emphasis alpha in `[dimFloor, 1]`.
+ * @param {number} dtMs Elapsed milliseconds since the previous sample.
+ * @param {object|null} [record=null] Optional live contact record for predicate fallback.
+ * @param {Partial<typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS>} [params]
+ * @returns {number} Next emphasis alpha in `[dimFloor, 1]`.
+ */
+export function spotlightSpriteAlpha(
+  layerId,
+  entityId,
+  currentAlpha,
+  dtMs,
+  record = null,
+  params = undefined,
+) {
+  const tuning = resolvedParams(params);
+  const floor = clamp(tuning.dimFloor, 0.01, 1);
+  const from = clamp(
+    Number.isFinite(currentAlpha) ? currentAlpha : 1,
+    floor,
+    1,
+  );
+  const desired =
+    hasLayerSpotlight(layerId) && !isSpotlightMatch(layerId, entityId, record)
+      ? floor
+      : 1;
+  if (Math.abs(desired - from) < Number.EPSILON) return desired;
+  const duration = desired < from ? tuning.attackMs : tuning.releaseMs;
+  if (duration <= 0) return desired;
+  const dt = Math.max(0, Number.isFinite(dtMs) ? dtMs : 0);
+  const range = 1 - floor;
+  if (range <= 0) return desired;
+  const step = range * (dt / duration);
+  return desired < from
+    ? Math.max(desired, from - step)
+    : Math.min(desired, from + step);
+}
+
+/**
  * Advance one sprite's persistent focus state. The caller owns the eventual
  * color write so focus can compose with freshness/horizon alpha at one site.
  * @param {object} sprite Stable billboard/point primitive identity.
@@ -342,6 +466,9 @@ export function getFocusTarget() {
  * @param {Partial<typeof DEFAULT_FOCUS_DEEMPHASIS_PARAMS>} [input.params]
  * @param {number} [input.spriteHalfWidthPx=0]
  * @param {number} [input.spriteHalfHeightPx=input.spriteHalfWidthPx]
+ * @param {string|null} [input.layerId=null] Optional layer id for multi-entity spotlight de-emphasis.
+ * @param {string|number|null} [input.entityId=null] Optional entity id for multi-entity spotlight matching.
+ * @param {object|null} [input.record=null] Optional live contact record for spotlight predicate fallback.
  *
  * IMPORTANT: the returned object is a module-owned mutable singleton. Consume
  * every needed property before the next call; never retain it as a snapshot.
@@ -357,12 +484,16 @@ export function advanceSpriteFocus(
     params,
     spriteHalfWidthPx = 0,
     spriteHalfHeightPx = spriteHalfWidthPx,
+    layerId = null,
+    entityId = null,
+    record = null,
   },
 ) {
   const tuning = resolvedParams(params);
+  const spotlightApplies = layerId !== null && hasLayerSpotlight(layerId);
   let state = _spriteStates.get(sprite);
   if (!state) {
-    if (!target) {
+    if (!target && !spotlightApplies) {
       _advanceResult.factor = 1;
       _advanceResult.changed = false;
       _advanceResult.transitioning = false;
@@ -392,7 +523,7 @@ export function advanceSpriteFocus(
     oldElapsedMs,
     tuning,
   );
-  const desired = focusTargetEmphasis(
+  const targetDesired = focusTargetEmphasis(
     screenPosition,
     cameraDistance,
     target,
@@ -402,6 +533,13 @@ export function advanceSpriteFocus(
     spriteHalfHeightPx,
     state.wasFarther,
   );
+  const spotlightDesired = spotlightApplies
+    ? isSpotlightMatch(layerId, entityId, record)
+      ? 1
+      : clamp(tuning.dimFloor, 0.01, 1)
+    : 1;
+  const desired =
+    targetDesired < spotlightDesired ? targetDesired : spotlightDesired;
   if (desired !== state.desired) {
     state.transitionFrom = current;
     state.transitionStartMs = nowMs;
@@ -418,12 +556,14 @@ export function advanceSpriteFocus(
   state.factor = next;
   state.desired = desired;
   state.wasFarther =
+    Boolean(target) &&
     tuning.nearerBehavior !== 'dim' &&
-    Math.abs(desired - tuning.dimFloor) <= tuning.writeEpsilon;
+    Math.abs(targetDesired - tuning.dimFloor) <= tuning.writeEpsilon;
   const transitioning = Math.abs(next - desired) > tuning.writeEpsilon;
   const active = Math.abs(next - 1) > tuning.writeEpsilon;
 
-  if (!target && !transitioning && next === 1) _spriteStates.delete(sprite);
+  if (!target && !spotlightApplies && !transitioning && next === 1)
+    _spriteStates.delete(sprite);
   _advanceResult.factor = next;
   _advanceResult.changed = changed;
   _advanceResult.transitioning = transitioning;
@@ -437,12 +577,14 @@ export function advanceSpriteFocus(
  * returned to identity, even when no target remains.
  * @param {object|null} target
  * @param {number} activeCount Count of emphasis factors outside the 1.0 deadband.
+ * @param {string} [layerId] Optional layer id to scope the active-spotlight check.
  * @returns {boolean}
  */
-export function focusPassIsNeeded(target, activeCount) {
+export function focusPassIsNeeded(target, activeCount, layerId) {
   return (
     (target !== null && target !== undefined) ||
-    (Number.isFinite(activeCount) && activeCount > 0)
+    (Number.isFinite(activeCount) && activeCount > 0) ||
+    (layerId !== undefined ? hasLayerSpotlight(layerId) : isSpotlightActive())
   );
 }
 

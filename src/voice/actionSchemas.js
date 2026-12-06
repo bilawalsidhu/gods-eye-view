@@ -988,6 +988,9 @@ const schemas = [
         enableLayers: {
           type: 'boolean',
         },
+        spotlight: {
+          type: 'boolean',
+        },
       },
     },
   },
@@ -1042,7 +1045,7 @@ const schemas = [
           },
         },
         maxCloudPct: { type: 'number', minimum: 0, maximum: 100 },
-        source: { type: 'string', enum: ['hls', 'viirs', 'any'] },
+        source: { type: 'string', enum: ['s2', 'hls', 'viirs', 'any'] },
       },
     },
   },
@@ -1097,6 +1100,76 @@ const schemas = [
         minElevationDeg: { type: 'number', minimum: 5, maximum: 60 },
         visibleOnly: { type: 'boolean' },
       },
+    },
+  },
+  {
+    name: 'spotlight_entities',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['spotlight', 'isolate', 'exclude'],
+        },
+        query: {
+          type: 'string',
+        },
+        layer: {
+          type: 'string',
+        },
+        layers: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+        operator: {
+          type: 'string',
+        },
+        callsignPrefix: {
+          type: 'string',
+        },
+        aircraftClass: {
+          type: 'string',
+        },
+        vesselCategory: {
+          type: 'string',
+        },
+        flag: {
+          type: 'string',
+        },
+        minMagnitude: {
+          type: 'number',
+        },
+        maxMagnitude: {
+          type: 'number',
+        },
+        minFrpMw: {
+          type: 'number',
+        },
+        maxFrpMw: {
+          type: 'number',
+        },
+        region: {
+          type: 'object',
+        },
+        filters: {
+          type: 'array',
+          // Each item is an analyst_query filter ({field, op, value}); the
+          // runner validates them, so the schema stays short for the prompt.
+          items: { type: 'object' },
+        },
+        label: {
+          type: 'string',
+        },
+      },
+    },
+  },
+  {
+    name: 'clear_spotlight',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
     },
   },
 ];

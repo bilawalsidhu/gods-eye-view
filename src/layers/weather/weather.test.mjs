@@ -1,7 +1,18 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWeatherRendering, READY_WAKE_MS } from './rendering.js';
-import { createWeatherLayer } from './index.js';
+import {
+  createWeatherLayer,
+  lightningAltitudeOpacityFactor,
+  LIGHTNING_ALTITUDE_BOTTOM_FULL_M,
+  LIGHTNING_ALTITUDE_BOTTOM_GONE_M,
+  radarAltitudeOpacityFactor,
+  RADAR_ALTITUDE_TOP_GONE_M,
+  RADAR_ALTITUDE_TOP_FULL_M,
+  RADAR_ALTITUDE_BOTTOM_FULL_M,
+  RADAR_ALTITUDE_BOTTOM_GONE_M,
+  RADAR_MANUAL_ALTITUDE_FLOOR,
+} from './index.js';
 import { createWeatherClock } from './clock.js';
 import { worldClock } from '../../time/worldClock.js';
 import * as Cesium from 'cesium';
@@ -3422,5 +3433,198 @@ test('a layer refresh with the same latest frame updates the imagery credit', as
   manifest = { ...creditBase, product: 'lightning' };
   await layer.update();
   assert.equal(creditOf(h), BUILT_IN_CREDIT.lightning);
+  layer.destroy();
+});
+
+test('radarAltitudeOpacityFactor fades smoothly across 2,100→1,400 km and 350→100 km with manual safety floor', () => {
+  assert.equal(radarAltitudeOpacityFactor(NaN, { manualFloor: 0 }), 1);
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_TOP_GONE_M, { manualFloor: 0 }),
+    0,
+  );
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_TOP_FULL_M, { manualFloor: 0 }),
+    1,
+  );
+  const topMid = radarAltitudeOpacityFactor(1_700_000, { manualFloor: 0 });
+  assert.ok(topMid > 0.35 && topMid < 0.65, `top midpoint ${topMid}`);
+  assert.equal(
+    radarAltitudeOpacityFactor(600_000, { manualFloor: 0 }),
+    1,
+    'plateau across Country/Regional',
+  );
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_BOTTOM_FULL_M, {
+      manualFloor: 0,
+    }),
+    1,
+  );
+  const bottomMid = radarAltitudeOpacityFactor(190_000, { manualFloor: 0 });
+  assert.ok(
+    bottomMid > 0.35 && bottomMid < 0.65,
+    `bottom midpoint ${bottomMid}`,
+  );
+  assert.equal(
+    radarAltitudeOpacityFactor(RADAR_ALTITUDE_BOTTOM_GONE_M, {
+      manualFloor: 0,
+    }),
+    0,
+  );
+  // Manual floor keeps user-enabled radar visible outside the auto altitude window.
+  assert.equal(radarAltitudeOpacityFactor(50_000), RADAR_MANUAL_ALTITUDE_FLOOR);
+  assert.equal(
+    radarAltitudeOpacityFactor(4_000_000),
+    RADAR_MANUAL_ALTITUDE_FLOOR,
+  );
+});
+
+test('rain radar uses translucent base alpha, tracks camera altitude smoothly, and composes setLayerOpacity and setAutoManaged', () => {
+  let height = 500_000;
+  const changed = event();
+  const moveEnd = event();
+  const setAlphaCalls = [];
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 39, lon: -98, height }),
+      on(name, cb) {
+        if (name === 'changed') return changed.addEventListener(cb);
+        if (name === 'moveEnd') return moveEnd.addEventListener(cb);
+        return () => {};
+      },
+    },
+  });
+  const layer = createWeatherLayer({
+    id: 'weather-radar',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    eventTarget: target(),
+    matchMedia: () => target({ matches: false }),
+    createRendering: () => ({
+      rehome: () => false,
+      cancelPrefetch: () => {},
+      updateSnapshot: () => {},
+      prefetch: async () => false,
+      setFrame: async () => true,
+      setHidden: () => {},
+      setAlpha: (value) => setAlphaCalls.push(value),
+      clear: () => {},
+      getDiagnostics: () => ({ time: null, loading: false, error: null }),
+    }),
+  });
+  layer.init(viewer);
+  assert.equal(setAlphaCalls.at(-1), 0.48, 'translucent radar Vivid default');
+  layer.enable();
+
+  // Panning at constant altitude emits zero redundant setAlpha calls.
+  const countBeforePan = setAlphaCalls.length;
+  changed.emit();
+  changed.emit();
+  assert.equal(setAlphaCalls.length, countBeforePan);
+
+  // Manual radar descending to 50 km stays visible at manual floor (0.48 * 0.55).
+  height = 50_000;
+  changed.emit();
+  assert.ok(
+    Math.abs(setAlphaCalls.at(-1) - 0.48 * RADAR_MANUAL_ALTITUDE_FLOOR) < 1e-6,
+  );
+
+  // Switching to Smart Layers auto-managed fades radar all the way to 0 at 50 km.
+  layer.setAutoManaged(true);
+  assert.equal(setAlphaCalls.at(-1), 0);
+
+  // Ascending into 500 km Regional brings radar smoothly back to 0.48.
+  height = 500_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0.48);
+
+  // Smart Layers dissolve multiplier composes cleanly with Soft preset (0.28).
+  layer.setParams({ opacity: 'light' });
+  assert.equal(setAlphaCalls.at(-1), 0.28);
+  layer.setLayerOpacity(0.5);
+  assert.ok(Math.abs(setAlphaCalls.at(-1) - 0.14) < 1e-6);
+
+  // Disable cleans up camera listeners and resets autoManaged.
+  layer.disable();
+  const countAfterDisable = setAlphaCalls.length;
+  height = 200_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.length, countAfterDisable);
+  assert.equal(layer.getDiagnostics().autoManaged, false);
+  layer.destroy();
+});
+
+test('lightningAltitudeOpacityFactor ramps smoothly across Regional -> Metro with auto/manual floors', () => {
+  assert.equal(lightningAltitudeOpacityFactor(NaN, { manualFloor: 0 }), 1);
+  assert.equal(
+    lightningAltitudeOpacityFactor(LIGHTNING_ALTITUDE_BOTTOM_FULL_M, {
+      manualFloor: 0,
+    }),
+    1,
+  );
+  assert.equal(
+    lightningAltitudeOpacityFactor(LIGHTNING_ALTITUDE_BOTTOM_GONE_M, {
+      manualFloor: 0,
+    }),
+    0,
+  );
+  assert.equal(
+    lightningAltitudeOpacityFactor(50_000, {
+      manualFloor: RADAR_MANUAL_ALTITUDE_FLOOR,
+    }),
+    RADAR_MANUAL_ALTITUDE_FLOOR,
+  );
+  const mid = lightningAltitudeOpacityFactor(210_000, { manualFloor: 0 });
+  assert.ok(mid > 0.3 && mid < 0.7, `expected smooth mid ramp, got ${mid}`);
+});
+
+test('lightning layer updates opacity live on camera height changes without refetching', () => {
+  let height = 600_000;
+  const changed = event();
+  const moveEnd = event();
+  const setAlphaCalls = [];
+  const viewer = {};
+  bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ lat: 39, lon: -98, height }),
+      on(name, cb) {
+        if (name === 'changed') return changed.addEventListener(cb);
+        if (name === 'moveEnd') return moveEnd.addEventListener(cb);
+        return () => {};
+      },
+    },
+  });
+  const layer = createWeatherLayer({
+    id: 'weather-lightning',
+    feed: { getSnapshot: async () => snapshot },
+    documentRef: target({ hidden: false }),
+    createRendering: () => ({
+      rehome: () => false,
+      cancelPrefetch: () => {},
+      updateSnapshot: () => {},
+      prefetch: async () => false,
+      setFrame: async () => true,
+      setHidden: () => {},
+      setAlpha: (value) => setAlphaCalls.push(value),
+      clear: () => {},
+      getDiagnostics: () => ({ time: null, loading: false, error: null }),
+    }),
+  });
+  layer.init(viewer);
+  layer.enable();
+  layer.setAutoManaged(true);
+  assert.equal(setAlphaCalls.at(-1), 0.8);
+  height = 100_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0);
+  height = 400_000;
+  changed.emit();
+  assert.equal(setAlphaCalls.at(-1), 0.8);
+  layer.setAutoManaged(false);
+  height = 80_000;
+  changed.emit();
+  assert.ok(
+    Math.abs(setAlphaCalls.at(-1) - 0.8 * RADAR_MANUAL_ALTITUDE_FLOOR) < 1e-6,
+  );
   layer.destroy();
 });

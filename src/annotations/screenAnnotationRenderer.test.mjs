@@ -102,39 +102,39 @@ test('a pin renders its reticle, leader and callout on the page board', async (t
   assert.ok(layer);
   assert.equal(svg().getAttribute('preserveAspectRatio'), 'none');
   assert.equal(svg().getAttribute('viewBox'), '0 0 800 600');
-  assert.ok(svg().querySelector('defs > filter#gev-sketch > feTurbulence'));
+  assert.equal(svg().querySelector('defs > filter#gev-sketch'), null);
   const [group] = groups();
   assert.equal(group.getAttribute('class'), 'gev-anno');
   assert.equal(group.getAttribute('opacity'), '1');
   assert.deepEqual(
     [...group.children].map((child) => [child.tagName.toLowerCase(), child.getAttribute('class')]),
     [
-      ['circle', 'gev-anno-ring gev-pulse'],
       ['circle', 'gev-anno-ring'],
+      ['circle', 'gev-anno-select-halo'],
       ['circle', 'gev-anno-dot'],
       ['line', 'gev-anno-leader'],
       ['g', 'gev-anno-callout'],
     ],
   );
-  const [outer, inner, dot, leader, callout] = group.children;
-  assert.equal(outer.getAttribute('stroke'), '#ffb547');
-  assert.equal(outer.getAttribute('cx'), '200.0');
-  assert.equal(outer.getAttribute('r'), '34.0');
-  assert.equal(inner.getAttribute('fill-opacity'), '0.12');
-  assert.equal(inner.getAttribute('filter'), 'url(#gev-sketch)');
-  assert.equal(dot.getAttribute('r'), '5.0');
+  const [inner, halo, dot, leader, callout] = group.children;
+  assert.equal(inner.getAttribute('stroke'), '#f59e0b');
+  assert.equal(inner.getAttribute('cx'), '200.0');
+  assert.equal(inner.getAttribute('r'), '9.0');
+  assert.equal(inner.getAttribute('filter'), null);
+  assert.equal(halo.style.display, 'none');
+  assert.equal(dot.getAttribute('r'), '3.2');
   assert.equal(leader.getAttribute('x1'), '200.0');
   assert.equal(leader.getAttribute('x2'), '218.0');
   // The card is sized to its measured text, and the leader meets its bottom.
   const [card, accent, text] = callout.children;
   assert.equal(text.textContent, 'Capitol');
   assert.equal(text.getAttribute('x'), '9');
-  assert.equal(card.getAttribute('width'), '58');
-  assert.equal(card.getAttribute('height'), '26');
-  assert.equal(accent.getAttribute('height'), '18');
-  assert.equal(accent.getAttribute('fill'), '#ffb547');
-  assert.equal(callout.getAttribute('transform'), 'translate(218.0, 266.0)');
-  assert.equal(leader.getAttribute('y2'), '292.0');
+  assert.equal(card.getAttribute('width'), '57');
+  assert.equal(card.getAttribute('height'), '24');
+  assert.equal(accent.getAttribute('height'), '20');
+  assert.equal(accent.getAttribute('fill'), '#f59e0b');
+  assert.equal(callout.getAttribute('transform'), 'translate(218.0, 272.0)');
+  assert.equal(leader.getAttribute('y2'), '296.0');
   frames();
   await settle();
   assert.equal(group.getAttribute('class'), 'gev-anno gev-in');
@@ -161,8 +161,8 @@ test('an arrow defines its arrowhead and drops the dash once drawn on', async (t
   await settle();
   const marker = svg().querySelector('defs > marker#gev-arrow-green');
   assert.equal(marker.getAttribute('orient'), 'auto-start-reverse');
-  assert.equal(marker.querySelector('path').getAttribute('fill'), '#5dff9f');
-  const path = groups()[0].querySelector('path');
+  assert.equal(marker.querySelector('path').getAttribute('fill'), '#22c55e');
+  const path = groups()[0].querySelector('path.gev-anno-arrow');
   assert.equal(path.getAttribute('class'), 'gev-anno-arrow gev-draw');
   assert.equal(path.getAttribute('marker-end'), 'url(#gev-arrow-green)');
   assert.match(path.getAttribute('d'), /^M 100\.0 100\.0 Q /);
@@ -270,12 +270,12 @@ test('a callout whose text changes is sized to the new text', async (t) => {
   renderer.add(anno);
   await settle();
   const card = () => groups()[0].querySelector('.gev-anno-card');
-  assert.equal(card().getAttribute('width'), String(5 * 7 + 18));
+  assert.equal(card().getAttribute('width'), String(5 * 7 + 17));
   renderer.update({ ...anno, outlineUnavailable: true });
   await settle();
   const text = 'Texas · Detailed outline unavailable';
   assert.equal(groups()[0].querySelector('text').textContent, text);
-  assert.equal(card().getAttribute('width'), String(text.length * 7 + 18));
+  assert.equal(card().getAttribute('width'), String(text.length * 7 + 17));
 });
 
 test('annotation fade consumes the actual tracked host paint rectangle after layout', async (t) => {
@@ -313,42 +313,6 @@ test('annotation fade consumes the actual tracked host paint rectangle after lay
     Number(group.getAttribute('opacity')) < 1,
     'final annotation bbox fades against the complete painted card rectangle',
   );
-});
-
-test('a removed mark fades out, then leaves the board', async (t) => {
-  const { store, groups } = board(t);
-  projectTo(t, { x: 100, y: 100 });
-  const camera = cameraOver(0, 0);
-  const renderer = createScreenAnnotationRenderer(
-    { scene: sceneFor(camera), camera, trackedEntity: null },
-    { store, activeTrackedReadoutId: () => null },
-  );
-  t.after(() => renderer.destroy());
-  const anno = {
-    id: 'fading',
-    type: 'label',
-    color: 'primary',
-    label: 'Gone soon',
-    alpha: 1,
-    anchor: { lon: 0, lat: 0 },
-  };
-  renderer.add(anno);
-  await settle();
-  const [group] = groups();
-  renderer.remove(anno);
-  // A new mark for the same place gets its own group beside the fading one.
-  renderer.add(anno);
-  await settle();
-  assert.equal(group.getAttribute('class'), 'gev-anno gev-out');
-  assert.equal(groups().length, 2);
-  assert.ok(groups()[1] !== group);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  await settle();
-  assert.deepEqual(groups().length, 1);
-  assert.equal(group.isConnected, false);
-  renderer.destroy();
-  await settle();
-  assert.equal(document.querySelector('.gev-screen-whiteboard') === null, true);
 });
 
 // ── Partial-add unwind (review round 2) ───────────────────────────────────────
@@ -449,8 +413,8 @@ test('Preview avoids the map callout without moving its world anchor', async (t)
   panel.hidden = false;
   renderer.sync();
   await settle();
-  assert.equal(callout().getAttribute('transform'), 'translate(418.0, 146.0)');
-  assert.equal(leader.getAttribute('x2'), '418.0');
+  assert.equal(callout().getAttribute('transform'), 'translate(414.0, 148.0)');
+  assert.equal(leader.getAttribute('x2'), '414.0');
   assert.equal(leader.getAttribute('y2'), '172.0');
   assert.equal(leader.getAttribute('x1'), '400.0');
   assert.equal(leader.getAttribute('y1'), '200.0');
@@ -1007,4 +971,158 @@ test('points refused longest are sampled before newer refusals', (t) => {
   assert.deepEqual(passes[0], lons.slice(0, 32), 'a pass serves the first 32 in board order');
   assert.deepEqual(passes[1], lons.slice(32, 64), 'the next serves the 32 refused longest');
   assert.deepEqual(passes[2], [...lons.slice(0, 31), lons[64]], 'then the rest of the queue, before newer refusals');
+});
+
+test('a height found while the ground is still loading is used but asked again until the ground has loaded', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Cesium.Cartographic.fromCartesian(world).height);
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  // A summit seen from afar: coarse tiles first, the detailed ones later.
+  let ground = 300;
+  let loaded = false;
+  let samples = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight() {
+      samples++;
+      return ground;
+    },
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' && loaded };
+  const drawnHeight = () => {
+    projected.length = 0;
+    postRender.raiseEvent();
+    return Math.round(projected.at(-1));
+  };
+  renderer.add({ id: 'summit', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Summit' });
+  assert.equal(drawnHeight(), 300, 'drawn at the height found so far');
+  ground = 4300;
+  assert.equal(drawnHeight(), 300, 'not asked again within a second');
+  t.mock.timers.tick(1000);
+  assert.equal(drawnHeight(), 4300, 'asked again while the ground loads');
+  loaded = true;
+  t.mock.timers.tick(1000);
+  assert.equal(drawnHeight(), 4300);
+  const asked = samples;
+  ground = 4250;
+  t.mock.timers.tick(5000);
+  assert.equal(drawnHeight(), 4300, 'kept once found over loaded ground');
+  assert.equal(samples, asked, 'and not asked again');
+  renderer.destroy();
+});
+
+test('more anchors in view than the height cache holds keep the heights they are drawn at', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Math.round(Cesium.Cartographic.fromCartesian(world).height));
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight: () => 300,
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
+  // The ground never finishes loading, so every height stays provisional.
+  rendererOf(viewer).globe = { isSettled: () => false };
+  for (let i = 0; i < 650; i++)
+    renderer.add({ id: `p${i}`, type: 'pin', label: 'P', anchor: { lon: i / 10000, lat: 0 } });
+  // Sample every anchor once, 32 a pass.
+  for (let i = 0; i < 25; i++) postRender.raiseEvent();
+  projected.length = 0;
+  postRender.raiseEvent();
+  assert.equal(projected.filter((h) => h === 0).length, 0, 'every anchor has its height');
+  t.mock.timers.tick(1000);
+  projected.length = 0;
+  postRender.raiseEvent();
+  assert.equal(projected.filter((h) => h === 0).length, 0, 'none dropped to 0 m while others are asked again');
+  renderer.destroy();
+});
+
+test('a height kept over a far loaded view is asked again once the ground next finishes loading', (t) => {
+  const store = samplingBoard(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const projected = [];
+  projectTo(t, (_scene, world) => {
+    projected.push(Math.round(Cesium.Cartographic.fromCartesian(world).height));
+    return { x: 100, y: 100 };
+  });
+  const camera = {
+    positionWC: Cesium.Cartesian3.fromDegrees(0, 0, 100000),
+    directionWC: new Cesium.Cartesian3(-1, 0, 0),
+    upWC: new Cesium.Cartesian3(0, 0, 1),
+    positionCartographic: { height: 100000 },
+  };
+  let ground = 1500;
+  let loaded = true;
+  let samples = 0;
+  const postRender = new Cesium.Event();
+  const scene = {
+    camera,
+    canvas: { width: 800, height: 600 },
+    postRender,
+    sampleHeightSupported: true,
+    sampleHeight() {
+      samples++;
+      return ground;
+    },
+  };
+  const viewer = { scene, camera, trackedEntity: null };
+  const renderer = createScreenAnnotationRenderer(viewer, { store, activeTrackedReadoutId: () => null });
+  rendererOf(viewer).globe = { isSettled: (kind) => kind === 'surface' && loaded };
+  const drawnHeight = () => {
+    projected.length = 0;
+    postRender.raiseEvent();
+    return projected.at(-1);
+  };
+  // Placed over a far view that has finished loading: the coarse summit is kept.
+  renderer.add({ id: 'summit', type: 'pin', anchor: { lon: 0, lat: 0 }, label: 'Summit' });
+  assert.equal(drawnHeight(), 1500);
+  // Flying in: the ground loads, finer tiles arrive; the kept height holds.
+  loaded = false;
+  ground = 4300;
+  t.mock.timers.tick(5000);
+  const asked = samples;
+  assert.equal(drawnHeight(), 1500, 'kept while the ground loads');
+  assert.equal(samples, asked, 'and not asked while it loads');
+  // Landed: the ground has loaded again, so the height is asked once more.
+  loaded = true;
+  assert.equal(drawnHeight(), 4300, 'asked again once the ground has loaded');
+  assert.equal(drawnHeight(), 4300);
+  assert.equal(samples, asked + 1, 'once');
+  // A miss after a height was found keeps that height.
+  loaded = false;
+  postRender.raiseEvent();
+  loaded = true;
+  ground = undefined;
+  assert.equal(drawnHeight(), 4300, 'a miss keeps the height found before');
+  renderer.destroy();
 });

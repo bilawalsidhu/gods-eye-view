@@ -3,6 +3,7 @@ import { wrapLongitude } from '../geo/vector.js';
 import { findCamera } from '../render/rendererOf.js';
 import { isEmbedded } from './embed.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
+import { cameraDriver, easeInOutCubic, globeFlight } from '../globeFlight.js';
 
 /**
  * The opening: once the world has loaded, the loading screen's logo turns
@@ -27,10 +28,6 @@ export const OPENING = Object.freeze({
   /** It turns there, slowing to a stop over the view it ends at: the turn
    * starts halfway through the zoom and ends this long after it. */
   spinMs: 600,
-  /** Then the camera closes in on a closer view (a shared one), per tenfold
-   * change of height, within `approachMs`. */
-  approachPerDecadeMs: 770,
-  approachMs: Object.freeze([840, 2800]),
   /** How far the globe turns, degrees. */
   spinDeg: 120,
 });
@@ -50,6 +47,18 @@ const PLANET_HEIGHT_M = START_VIEW.height;
 
 /** Openings in progress on this page. */
 let playing = 0;
+const openingListeners = new Set();
+
+function notifyOpeningListeners() {
+  const active = playing > 0;
+  for (const listener of [...openingListeners]) {
+    try {
+      listener(active);
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
 
 /**
  * Whether an opening is playing: the far start shows the globe as a speck,
@@ -59,16 +68,16 @@ export function openingPlaying() {
   return playing > 0;
 }
 
+/** Subscribe to opening start/end transitions. */
+export function subscribeOpeningState(listener) {
+  if (typeof listener !== 'function') return () => {};
+  openingListeners.add(listener);
+  return () => openingListeners.delete(listener);
+}
+
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
 const easeInCubic = (x) => x ** 3;
-const easeOutCubic = (x) => 1 - (1 - x) ** 3;
-const easeInOutCubic = (x) =>
-  x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2;
-const smoothstep = (x) => x * x * (3 - 2 * x);
 const span = (t, [from, to]) => clamp01((t - from) / (to - from));
-/** An angle, radians, the short way round. */
-const shortWay = (angle) =>
-  angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
 
 /** Where each part of the opening stands `t` ms after it starts. */
 export function openingStage(t) {
@@ -101,53 +110,20 @@ export function openingStage(t) {
  * Returns `{ ms, pose(at) }`: its length, and its pose `at` ms into it.
  */
 export function openingFlight({ target, farHeight }) {
-  const headingTo = shortWay(target.heading ?? 0);
-  const rollTo = shortWay(target.roll ?? 0);
-  const pitchTo = target.pitch ?? -Math.PI / 2;
-  const turns =
-    Math.abs(headingTo) > 1e-3 ||
-    Math.abs(rollTo) > 1e-3 ||
-    Math.abs(pitchTo + Math.PI / 2) > 1e-3;
-  const above = Math.max(PLANET_HEIGHT_M, target.height);
-  const decades = Math.log10(above / target.height);
-  const [shortest, longest] = OPENING.approachMs;
-  const approachMs =
-    decades > 0.05 || turns
-      ? Math.min(
-          longest,
-          Math.max(shortest, decades * OPENING.approachPerDecadeMs),
-        )
-      : 0;
-  const planet = approachMs ? above : target.height;
-  const ms = OPENING.zoomMs + OPENING.spinMs + approachMs;
-  const logLerp = (from, to, k) =>
-    Math.exp(Math.log(from) + (Math.log(to) - Math.log(from)) * k);
   // The turn starts halfway through the zoom, as the drawn planet fades out.
-  const spinFrom = OPENING.zoomMs / 2;
-  const spinLength = OPENING.zoomMs + OPENING.spinMs - spinFrom;
-  return {
-    ms,
-    pose(at) {
-      const t = Math.min(Math.max(at, 0), ms);
-      const zoom = smoothstep(clamp01(t / OPENING.zoomMs));
-      const spin = easeOutCubic(clamp01((t - spinFrom) / spinLength));
-      const approach = approachMs
-        ? clamp01((t - OPENING.zoomMs - OPENING.spinMs) / approachMs)
-        : 0;
-      const turning = easeInOutCubic(approach);
-      return {
-        lon: wrapLongitude(target.lon + OPENING.spinDeg * (1 - spin)),
-        lat: target.lat * spin,
-        height:
-          approach > 0
-            ? logLerp(planet, target.height, smoothstep(approach))
-            : logLerp(farHeight, planet, zoom),
-        heading: headingTo * turning,
-        pitch: -Math.PI / 2 + (pitchTo + Math.PI / 2) * turning,
-        roll: rollTo * turning,
-      };
+  const turnFromMs = OPENING.zoomMs / 2;
+  return globeFlight({
+    from: {
+      lon: wrapLongitude(target.lon + OPENING.spinDeg),
+      lat: 0,
+      height: farHeight,
     },
-  };
+    target,
+    cruise: Math.max(PLANET_HEIGHT_M, target.height),
+    riseMs: OPENING.zoomMs,
+    turnFromMs,
+    turnMs: OPENING.zoomMs + OPENING.spinMs - turnFromMs,
+  });
 }
 
 /**
@@ -274,6 +250,7 @@ export function playOpeningIntro({
 
   loadingScreen.classList.add('opening');
   playing += 1;
+  notifyOpeningListeners();
   // Cancel the logo gaze's offset (src/logoGaze.js): the pupil starts centred.
   for (const element of pupil) element.style.transform = 'none';
   // The globe takes over from the drawn planet inside the blue disc, at its size.
@@ -306,30 +283,7 @@ export function playOpeningIntro({
       })
     : 1;
 
-  let driving = false;
-  /** The camera as the opening last left it. */
-  let placed = null;
-  const place = ({ lon, lat, height, heading, pitch, roll = 0 }) => {
-    driving = true;
-    try {
-      camera.setView({
-        destination: { lon, lat, height },
-        orientation: { heading, pitch, roll },
-      });
-    } finally {
-      driving = false;
-    }
-    placed = camera.pose();
-  };
-  // A move made on the renderer's own camera sends no command.
-  const movedElsewhere = () => {
-    const now = camera.pose();
-    return (
-      Math.abs(now.lat - placed.lat) > 1e-6 ||
-      Math.abs(wrapLongitude(now.lon - placed.lon)) > 1e-6 ||
-      Math.abs(now.height - placed.height) > 1
-    );
-  };
+  const driver = cameraDriver(camera);
 
   let resolveDone;
   const done = new Promise((resolve) => {
@@ -339,7 +293,7 @@ export function playOpeningIntro({
   let finished = false;
   const hide = () => loadingScreen.classList.add('hidden');
   const stopCommands = camera.onCommand(() => {
-    if (!driving) finish();
+    if (!driver.driving) finish();
   });
   const inputs = ['pointerdown', 'click', 'wheel', 'keydown', 'touchstart'];
   const onInput = () => finish({ land: true });
@@ -355,9 +309,10 @@ export function playOpeningIntro({
       stopCommands();
       for (const type of inputs)
         win.removeEventListener(type, onInput, { capture: true });
-      if (land) place(target);
+      if (land) driver.place(target);
     } finally {
       hide();
+      notifyOpeningListeners();
       resolveDone();
     }
   }
@@ -368,7 +323,7 @@ export function playOpeningIntro({
     frame = 0;
     if (finished) return;
     try {
-      if (placed && movedElsewhere()) {
+      if (driver.since() === 'moved') {
         finish();
         return;
       }
@@ -380,7 +335,7 @@ export function playOpeningIntro({
       }
       const stage = openingStage(t);
       const pose = flight.pose(flown);
-      place(pose);
+      driver.place(pose);
       const scale =
         (globeRadiusPx(pose.height, lens) / startRadius) *
         (1 + (discScale - 1) * stage.centre);

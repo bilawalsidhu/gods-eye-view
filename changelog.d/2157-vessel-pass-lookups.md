@@ -1,0 +1,1 @@
+- The vessel layer's visibility pass is cheaper. It looks up each vessel's class once per pass instead of about six times, and projects its points to the screen in one batch with the camera read once, which also speeds up flight and satellite thinning. Nothing drawn changes (Sameh Khamis, #2157).

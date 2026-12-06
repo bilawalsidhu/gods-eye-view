@@ -1284,7 +1284,7 @@ body.cockpit-mode #view-switcher button {
     inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .cockpit-utility-control.is-expanded:has([data-cockpit-launcher='radio']) {
-  width: var(--cockpit-radio-expanded-width, 232px);
+  width: min(var(--cockpit-radio-expanded-width), calc(100vw - 24px));
 }
 .cockpit-utility-controls.layout-primary-only
   > .cockpit-utility-control:not(.is-expanded) {
@@ -1420,49 +1420,17 @@ body.cockpit-mode #view-switcher button {
   min-height: 38px;
   box-sizing: border-box;
 }
-.cockpit-radio-compact {
+#cockpit-radio-panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+#cockpit-radio-panel .radio-mini {
   width: 100%;
+  box-sizing: border-box;
 }
-.cockpit-radio-station {
-  overflow: hidden;
-  color: #fff;
-  font: 500 8px/1.2 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cockpit-radio-transport {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-}
-.cockpit-radio-transport button {
-  min-height: 32px;
-  border: 1px solid rgba(65, 220, 231, 0.24);
-  border-radius: 6px;
-  background: rgba(65, 220, 231, 0.05);
-  color: #9ceaf1;
-  cursor: pointer;
-}
-.cockpit-radio-transport button:disabled {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-.cockpit-radio-transport button.active {
-  border-color: var(--cockpit-accent);
-  color: #fff;
-}
-.cockpit-radio-volume {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 8px;
-  color: rgba(244, 251, 255, 0.58);
-  font: 7px/1 var(--font-mono);
-  letter-spacing: 0.1em;
-}
-.cockpit-radio-volume input {
-  width: 100%;
+#cockpit-radio-mini:empty,
+#cockpit-radio-stations:empty,
+#cockpit-contact-route:not(:has(.cockpit-route-card:not([hidden]))) {
+  display: none;
 }
 .cockpit-signal-header {
   gap: 10px;
@@ -2073,6 +2041,82 @@ body.cockpit-mode #intel-hud .hud-right-edge {
   right: 22px;
 }
 
+/* The global loading line (status.css) sits top-centre, where the Cockpit
+   keeps its vision selector and, in orbit, CURRENTLY OVER. Routine states
+   (loading, LOAD COMPLETE, a silent cancel, an acquiring share) wait until
+   Cockpit closes; a failure, a retry, a missing key and a last-known notice
+   still show, above the Cockpit HUD and clear of the centre line's
+   readouts. */
+body.cockpit-mode
+  #global-loading-status:not(
+    :is(
+      [data-state='error'],
+      [data-state='key-required'],
+      [data-state='retry'],
+      [data-state='last-known']
+    )
+  ) {
+  display: none !important;
+}
+body.cockpit-mode #global-loading-status {
+  /* Clear of the aircraft roll arc (~66–120px from top at 720p). */
+  top: calc(clamp(62px, 9vh, 90px) + 72px);
+  z-index: 148;
+}
+body.cockpit-bridge #global-loading-status {
+  top: calc(clamp(18px, 3vh, 34px) + 50px);
+}
+body.cockpit-orbit #global-loading-status {
+  top: calc(clamp(18px, 3vh, 34px) + 88px);
+}
+
+/* In orbit the Intel HUD's corners are the console's own telemetry: full
+   size and contrast rather than the aircraft visor's dimmed 0.78 scale, with
+   the region line at a readable size. The aircraft cockpit and the bridge
+   keep the subordinate treatment above. */
+body.cockpit-orbit #intel-hud.active {
+  opacity: 0.94;
+}
+body.cockpit-orbit #intel-hud :is(.hud-top-left, .hud-top-right) {
+  top: clamp(108px, 14vh, 142px);
+  transform: none;
+}
+body.cockpit-orbit #intel-hud :is(.hud-bottom-left, .hud-bottom-right) {
+  transform: scale(0.9);
+}
+body.cockpit-orbit #intel-hud .hud-content {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+body.cockpit-orbit #intel-hud .hud-classification {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+}
+body.cockpit-orbit #intel-hud .hud-summary-wrap {
+  max-width: min(32vw, 420px);
+}
+body.cockpit-orbit #intel-hud .hud-where {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+body.cockpit-orbit #intel-hud .hud-summary {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+@media (max-width: 1100px) {
+  body.cockpit-orbit #intel-hud :is(.hud-top-left, .hud-top-right) {
+    transform: scale(0.88);
+  }
+  body.cockpit-orbit #intel-hud .hud-top-left {
+    transform-origin: left top;
+  }
+  body.cockpit-orbit #intel-hud .hud-top-right {
+    transform-origin: right top;
+  }
+}
+
 @media (max-width: 760px) {
   #view-switcher {
     right: 16px;
@@ -2091,7 +2135,7 @@ body.cockpit-mode #intel-hud .hud-right-edge {
   }
   body.cockpit-mode #left-panel-stack,
   body.cockpit-mode #intel-hud,
-  body.cockpit-mode .cockpit-context-window,
+  body.cockpit-mode .cockpit-context-window:not(.cockpit-orbital-readout),
   body.cockpit-mode .cockpit-signal-window {
     display: none !important;
   }

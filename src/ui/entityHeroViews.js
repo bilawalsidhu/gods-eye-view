@@ -41,14 +41,18 @@ export function heroModelReady(subject, { set = null, loading = null } = {}) {
 }
 
 /**
- * The kind of top image a card has.
+ * The kind of top image a card has. `photo` is true when the item has a
+ * photo found; `photoNotice` when its photo lookup is still running or
+ * answered without one. A notice never changes the kind, except for a vessel
+ * that has nothing else to show: its top image is then the notice.
  * - 'place-street': a place with a street-level photo a short walk away;
  * - 'flight': an aircraft with a photo, a route or a model;
  * - 'model': anything else drawn with a fleet model (a vessel, a train);
- * - 'photo', 'satellite' (the ground beneath it: the fleet has no satellite
- *   models), 'camera', 'street', 'map', or 'none'.
+ * - 'photo' (a vessel without a model), 'satellite' (the ground beneath it:
+ *   the fleet has no satellite models), 'camera', 'street', 'map', or 'none'.
  * @param {{kind?: string, layerId?: string, placeStreet?: boolean,
- *   photo?: boolean, route?: boolean, model?: boolean, position?: boolean, mapped?: boolean}} item
+ *   photo?: boolean, photoNotice?: boolean, route?: boolean, model?: boolean,
+ *   position?: boolean, mapped?: boolean}} item
  * @returns {string}
  */
 export function heroKindOf({
@@ -56,6 +60,7 @@ export function heroKindOf({
   layerId,
   placeStreet,
   photo,
+  photoNotice,
   route,
   model,
   position,
@@ -70,12 +75,15 @@ export function heroKindOf({
   if (layerId === 'street-level') return 'street';
   // Use a close-up only where the imagery covers the item's position.
   if (mapped) return 'map';
+  if (kind === 'vessel' && photoNotice) return 'photo';
   return 'none';
 }
 
 /**
  * The views a 'flight' or 'model' top image offers, in the switch's order:
- * the close-up map for positions covered by the imagery.
+ * the photo view when the item has a photo, or a lookup still running or
+ * answered without one (the view then says so), and the close-up map for
+ * positions covered by the imagery.
  * @param {{photo?: boolean, route?: boolean, model?: boolean,
  *   cockpit?: boolean, position?: boolean}} has
  * @returns {string[]}
@@ -90,14 +98,28 @@ const LEAD = ['photo', 'model'];
 
 /**
  * The view showing: the one picked or reached, while the item has it;
- * otherwise the photo, else the model, else the first view.
+ * otherwise the photo, else the model, else the first view. A photo view
+ * without a photo (its lookup running, or answered without one) is shown
+ * first only when it is the item's only view.
  * @param {string[]} views {@link heroViews}
  * @param {string|null} chosen The view picked or reached, or null.
+ * @param {{photoFound?: boolean}} [options] Whether the photo view shows a
+ *   photo.
  * @returns {string|null}
  */
-export function shownHeroView(views, chosen = null) {
+export function shownHeroView(
+  views,
+  chosen = null,
+  { photoFound = true } = {},
+) {
   if (chosen && views.includes(chosen)) return chosen;
-  return LEAD.find((view) => views.includes(view)) ?? views[0] ?? null;
+  const lead = photoFound ? LEAD : LEAD.filter((view) => view !== 'photo');
+  return (
+    lead.find((view) => views.includes(view)) ??
+    (photoFound ? views[0] : views.find((view) => view !== 'photo')) ??
+    views[0] ??
+    null
+  );
 }
 
 /**

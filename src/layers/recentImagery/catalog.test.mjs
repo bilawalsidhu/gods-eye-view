@@ -191,6 +191,7 @@ test('both HLS collections fold with the VIIRS days; one failing product is repo
     { product: 'L30', message: 'HTTP 503 from CMR' },
   ]);
   assert.equal(result.truncated, false);
+  assert.deepEqual(result.truncatedProducts, []);
   assert.equal(calls[0].init.signal, signal);
   assert.match(
     calls[0].url,
@@ -226,6 +227,7 @@ test('both HLS collections fold with the VIIRS days; one failing product is repo
     { product: 'S30', message: 'network down' },
   ]);
   assert.equal(thrown.truncated, true, 'CMR has more hits than were read');
+  assert.deepEqual(thrown.truncatedProducts, ['L30']);
   assert.deepEqual(
     thrown.candidates.map((c) => c.key),
     ['VIIRS:2026-09-21', 'VIIRS:2026-09-20', 'L30:2026-09-18'],

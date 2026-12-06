@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
+import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
 import { airportCode, findAirportByCode } from '../../../data/airports.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -13,6 +14,8 @@ import { focusInCard } from '../../cardFocus.js';
 // default.
 const props = defineProps({
   code: { type: String, required: true },
+  /** Lead with the airport country's flag (route ends). */
+  flag: Boolean,
 });
 
 const store = useEntityCardStore();
@@ -37,6 +40,8 @@ const label = computed(() => {
   return found.city ? t('Open {city} airport ({code})', { city: found.city, code }) : t('Open {name} ({code})', { name: found.name, code });
 });
 
+const shownFlag = useShownOwnerMark(() => props.flag ? { countryCode: airport.value?.country } : null);
+
 // The link goes with the card it was on: focus moves to the airport card's
 // Back, else its title.
 function open(event) {
@@ -46,7 +51,7 @@ function open(event) {
 
 <template>
   <UiButton v-if="airport" class="airport-link" :data-airport="airport.ident" :label="label" @click="open">
-    <slot>{{ code }}</slot>
+    <OwnerFlag :mark="shownFlag" class="entity-card__flag airport-link__flag" picture-class="entity-card__flag--picture" /><slot>{{ code }}</slot>
   </UiButton>
   <span v-else class="airport-link airport-link--plain">
     <slot>{{ code }}</slot>

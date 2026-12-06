@@ -169,7 +169,7 @@ const flightsLayer = (records, enabled = true) => ({
   stats: { count: records.length },
 });
 
-test('a place found by search opens its card: close-up map on top, place line, weather and daylight, suggestions', async (t) => {
+test('a place found by search opens its card: close-up map on top, place line, weather and daylight, no suggestions', async (t) => {
   useAirports(t, []);
   const { $, cards, search, flown, rows, pinia } = fixture(t, [
     flightsLayer([], false),
@@ -196,7 +196,7 @@ test('a place found by search opens its card: close-up map on top, place line, w
   assert.deepEqual(tiles, ['weather', 'daylight']);
   assert.match($('.place-details__tiles').textContent, /18 °C/);
   assert.equal(
-    $('.place-details__open'),
+    $('.view-context__suggest-open'),
     null,
     'no suggestions without mounted filter controls',
   );
@@ -205,16 +205,9 @@ test('a place found by search opens its card: close-up map on top, place line, w
   const presented = layerFinderFor(list);
   assert.ok(presented);
   await nextTick();
-  // Suggested here: global layers that are off, never Cameras (no declared coverage).
-  assert.deepEqual(
-    [...document.querySelectorAll('.place-details__chip')].map((chip) =>
-      chip.textContent.trim(),
-    ),
-    ['Live Flights', 'Satellites'],
-  );
-  $('.place-details__open').click();
-  assert.deepEqual(presented.selection.value.picked, ['flights', 'satellites']);
-  assert.deepEqual(finder.selection.picked, ['flights', 'satellites']);
+  // Suggested layers are deferred: no chips even with filter controls.
+  assert.equal($('.view-context__suggest'), null);
+  assert.equal(presented.selection.value.picked.length, 0);
   assert.ok(
     rows.every((row) => !row.enabled),
     'nothing switches on',
@@ -473,10 +466,11 @@ test('an airport from search opens its card with the flights already loaded with
   });
   assert.equal(cards.card?.key, 'place:airport:KAUS');
   assert.deepEqual(flown, ['place:airport:KAUS']);
-  assert.match(
+  assert.equal(
     $('.entity-card__title').textContent,
-    /Austin–Bergstrom International Airport \(AUS · KAUS\)/,
+    'Austin–Bergstrom International Airport',
   );
+  assert.equal($('.entity-card__codes').textContent, 'AUS · KAUS');
   assert.match($('.entity-card__kind').textContent, /Place · airport/);
   const tile = (field) =>
     $(`.place-details__tiles [data-field="${field}"] strong`).textContent;
@@ -491,6 +485,13 @@ test('an airport from search opens its card with the flights already loaded with
     ['arriving', 'departing', 'around'],
     'arrivals first',
   );
+  // The phone card spans these across its grid by this selector (mobile-shell.css).
+  const spans = '#entity-card > .place-details--ordered > *';
+  for (const part of ['.place-line', '.place-details__tiles', '.nearby-lists'])
+    assert.ok(
+      $(part)?.matches(spans),
+      `${part} is a direct child of an ordered place wrapper`,
+    );
   assert.match(
     $('.place-details [data-layer="arriving"]').textContent,
     /SWA1123/,
@@ -649,6 +650,15 @@ test('an airport card counts flights without a route by how they move, marks tho
     $('.place-details .nearby-lists__title').textContent,
     /Flights at SFO/,
   );
+  const actions = $('#entity-card .entity-card__actions');
+  assert.ok(
+    $('.place-details__tiles').compareDocumentPosition(actions) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  assert.ok(
+    actions.compareDocumentPosition($('.place-details .nearby-lists')) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   assert.deepEqual(listNames('arriving'), ['SKW5313', 'UAL1'], 'nearest first');
   assert.deepEqual(listNames('departing'), ['ACA761', 'UAL2']);
   assert.equal(listCount('arriving'), '~2');
@@ -665,14 +675,25 @@ test('an airport card counts flights without a route by how they move, marks tho
     viaOf('UAL1').querySelector('.nearby-lists__via').textContent,
     /from DEN/,
   );
-  for (const callsign of ['SKW5313', 'ACA761']) {
-    const button = viaOf(callsign).querySelector('button[data-row-key]');
-    assert.match(button.textContent, /approximate/);
-    assert.match(
-      button.querySelector('.nearby-lists__badge[title]').title,
-      /Estimated from altitude/,
+  // One note under the lists says which counts are estimates, not a tag
+  // on each row.
+  for (const callsign of ['SKW5313', 'ACA761'])
+    assert.equal(
+      viaOf(callsign)
+        .querySelector('button .nearby-lists__estimate')
+        ?.getAttribute('aria-label'),
+      'approximate',
     );
-  }
+  assert.equal(viaOf('UAL1').querySelector('.nearby-lists__estimate'), null);
+  for (const callsign of ['SKW5313', 'ACA761'])
+    assert.doesNotMatch(
+      viaOf(callsign).querySelector('button[data-row-key]').textContent,
+      /approximate/,
+    );
+  assert.match(
+    $('.place-details .nearby-lists__note').textContent,
+    /approximate · Estimated from altitude/,
+  );
   for (const callsign of ['UAL1', 'UAL2', 'JBU7'])
     assert.doesNotMatch(viaOf(callsign).textContent, /approximate/);
   assert.equal(viaOf('SKW5313').querySelector('.nearby-lists__via'), null);

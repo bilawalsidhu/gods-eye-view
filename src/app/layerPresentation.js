@@ -15,6 +15,7 @@ export class LayerPresentation {
     this.manager = manager;
     this.weatherClock = weatherClock;
     this._panel = null;
+    this._smartLayers = null;
     this._unsubscribe = manager.subscribeActivity((change) => {
       // A layer's state or its `panel.invalidate()`: the panel paints on its
       // next frame, whatever else changes before then included.
@@ -59,8 +60,15 @@ export class LayerPresentation {
         hasRowControls: (id) =>
           typeof this.manager.layers.get(id)?.module?.getRowControls ===
           'function',
+        isAutoLayer: (id) => Boolean(this._smartLayers?.isAuto?.(id)),
+        pinLayer: (id) => this._smartLayers?.pin?.(id),
       });
     return this._panel;
+  }
+  /** Connect or disconnect Smart Layers ownership queries for row `AUTO` chips. */
+  attachSmartLayers(controller) {
+    this._smartLayers = controller || null;
+    this._panel?.invalidate();
   }
   mount(container) {
     this.panel.mount(container);

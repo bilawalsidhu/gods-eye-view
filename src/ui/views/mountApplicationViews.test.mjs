@@ -18,6 +18,7 @@ import { useEntityCardStore } from '../stores/entityCard.js';
 import { LAYER_COUNTS_REFETCH_MS } from '../layerCounts.js';
 import { useCockpitStore } from '../stores/cockpit.js';
 import { applicationPinia } from '../vueRuntime.js';
+import { useLayerCountsStore } from '../stores/layerCounts.js';
 import { mountApplicationViews } from './index.js';
 
 function page(names) {
@@ -163,7 +164,7 @@ async function countInspector(t, requestServices, constructControls) {
     flyToBounds,
     stop,
     count: () =>
-      host.querySelector('.view-context__tile[data-layer="satellites"] strong')
+      host.querySelector('.view-context__tile[data-count-layer="satellites"] strong')
         ?.textContent,
     async show() {
       styleManager.setPanelCollapsed('global-context-panel', false);
@@ -310,6 +311,11 @@ function attachSatellites(styleManager) {
 }
 
 test('stock Context uses the configured layer counts through either public shell path', async (t) => {
+  // Earlier shells in this file also ask for counts; start outside their cooldown.
+  useLayerCountsStore(applicationPinia()).publish({
+    counts: {},
+    lastAttemptAt: null,
+  });
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const countResponse = (count) => ({
     counts: [{ layerId: 'satellites', count, at: Date.now() }],

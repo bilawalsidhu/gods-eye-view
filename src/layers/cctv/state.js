@@ -19,6 +19,8 @@ export function createState({ services }) {
 
   layerState._records = [];
 
+  layerState._catalogLoaded = false;
+
   layerState._recordById = new Map();
 
   layerState._coverageEntities = [];

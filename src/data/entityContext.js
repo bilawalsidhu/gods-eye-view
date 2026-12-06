@@ -11,7 +11,6 @@ import {
   CONTEXT_LINES,
   footprintTest,
   groundLineCrossing,
-  unitVector,
   linePointInCap,
   linePointInRect,
   linePointWithinRadius,
@@ -19,7 +18,9 @@ import {
 } from './contextGeometry.js';
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
-import { t } from '../i18n/index.js';
+import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
+import { formatNumber, getLocale, t } from '../i18n/index.js';
+import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
@@ -27,10 +28,17 @@ import {
   VESSEL_CATEGORY_LABELS,
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
+import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
 import { fireDetectionKey } from './firmsLabels.js';
+import {
+  UNNAMED_PLACE_NAMES,
+  installationShownName,
+} from './installationNames.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
+import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
 import { KNOT_MPS } from './units.js';
+import { compassName } from './compass.js';
 
 /**
  * One way to read any thing on the map, whichever layer holds it.
@@ -65,7 +73,7 @@ const KINDS = Object.freeze({
     kind: msg('vessel'),
     icon: 'directions_boat',
     moving: true,
-    headline: ['speedKts', 'courseDeg', 'navStatus'],
+    headline: ['vesselType', 'speedKts', 'courseDeg'],
   },
   satellites: {
     kind: msg('satellite'),
@@ -100,7 +108,11 @@ const KINDS = Object.freeze({
     icon: 'air',
     headline: ['value', 'band'],
   },
-  'military-installations': { kind: msg('installation'), icon: 'factory' },
+  'military-installations': {
+    kind: msg('installation'),
+    icon: 'factory',
+    headline: ['installationType'],
+  },
   'local-dams': { kind: msg('dam'), icon: 'factory', headline: ['capacity'] },
   'local-datacenters': {
     kind: msg('data centre'),
@@ -117,9 +129,14 @@ const KINDS = Object.freeze({
   bikeshare: {
     kind: msg('bike station'),
     icon: 'pedal_bike',
-    headline: ['bikesAvailable', 'docksAvailable'],
+    headline: ['bikesAvailable', 'docksAvailable', 'capacity'],
   },
-  'alpr-cameras': { kind: msg('plate reader'), icon: 'videocam' },
+  'alpr-cameras': {
+    kind: msg('plate reader'),
+    icon: 'videocam',
+    // Who runs it or, unmapped, who made it, as the map label names it.
+    headline: ['operator', 'manufacturer', 'directionDeg', 'cameraType'],
+  },
   cctv: { kind: msg('camera'), icon: 'videocam' },
   // A photo opened in Street Level.
   'street-level': {
@@ -130,7 +147,9 @@ const KINDS = Object.freeze({
   'drone-airspace': {
     kind: msg('airspace'),
     icon: 'pentagon',
-    headline: ['lowerAltitude', 'upperAltitude'],
+    // Floor, ceiling and when it is active; its type and agency read under
+    // the title.
+    headline: ['lowerAltitude', 'upperAltitude', 'timesOfUse'],
   },
   'wildlife-sightings': { kind: msg('sighting'), icon: 'pets' },
   rail: {
@@ -152,7 +171,22 @@ const KINDS = Object.freeze({
   'bhote-koshi-locator': { kind: msg('place'), icon: 'location_on' },
   'military-awareness': { kind: msg('contact'), icon: 'radar' },
   news: { kind: msg('news report'), icon: 'newspaper' },
-  shipwrecks: { kind: msg('shipwreck'), icon: 'directions_boat' },
+  shipwrecks: {
+    kind: msg('shipwreck'),
+    icon: 'directions_boat',
+    // Deaths lead, as on its map card.
+    headline: ['casualties', 'depthM'],
+  },
+  // A placemark of an S2 GhostMaps map; its map and category read as facts.
+  's2-ghostmaps': { kind: msg('report'), icon: 'flag' },
+  // A sampled cell of the GNSS Integrity layer: its low-accuracy score and
+  // band lead, as its legend names them.
+  'gnss-integrity': {
+    kind: msg('GNSS area'),
+    icon: 'my_location',
+    headline: ['lowAccuracyPct', 'scoreBand'],
+    name: msg('Sampled GNSS area'),
+  },
 });
 
 /** Fields a record may name itself by, best first. */
@@ -187,6 +221,10 @@ const SEARCH_FIELDS = [
 
 /** Fields that the card uses separately or does not show. */
 const HIDDEN_FACTS = new Set([
+  // A bike station's service flags show as its warning when one is off.
+  'installed',
+  'renting',
+  'returning',
   // Used for a wildlife sighting's viewing guidance.
   'cetacean',
   // Locator pin placement guides the camera.
@@ -240,10 +278,16 @@ const HIDDEN_FACTS = new Set([
   'routeId',
   'building',
   'key',
+  // Read with the depth it qualifies.
+  'depthQuality',
+  // A mapped site's names by language: its title is the UI language's.
+  'localNames',
 ]);
 
 /** Facts that lead the list when a record has them, in this order. */
 const FACT_ORDER = [
+  // A site's name as mapped, when the title is another language's.
+  'originalName',
   'callsign',
   'registration',
   'operator',
@@ -292,6 +336,7 @@ const FACT_ORDER = [
 
 /** Plain labels for record fields. Unlisted fields are spelled out. */
 const FACT_LABELS = Object.freeze({
+  originalName: msg('Original name'),
   flightsCount: msg('Flights'),
   militaryAircraftCount: msg('Military aircraft'),
   vesselsCount: msg('AIS vessels'),
@@ -307,6 +352,11 @@ const FACT_LABELS = Object.freeze({
   speedMps: msg('Speed'),
   speedKts: msg('Speed'),
   heading: msg('Heading'),
+  directionDeg: msg('Direction'),
+  cameraType: msg('Camera type'),
+  installationType: msg('Type'),
+  manufacturer: msg('Manufacturer'),
+  ref: msg('Ref'),
   courseDeg: msg('Course'),
   verticalRateMps: msg('Vertical rate'),
   squawk: msg('Squawk'),
@@ -330,6 +380,14 @@ const FACT_LABELS = Object.freeze({
   containedPct: msg('Contained'),
   discoveredTime: msg('Discovered'),
   lastGrowthTime: msg('Last growth time'),
+  updatedTime: msg('Updated'),
+  cause: msg('Cause'),
+  behavior: msg('Behavior'),
+  personnel: msg('Personnel'),
+  county: msg('County'),
+  costToDate: msg('Cost to date'),
+  complexity: msg('Incident type'),
+  complexName: msg('Complex'),
   category: msg('Type'),
   windKt: msg('Wind'),
   pressureHpa: msg('Pressure'),
@@ -343,6 +401,7 @@ const FACT_LABELS = Object.freeze({
   lowerAltitude: msg('Floor'),
   upperAltitude: msg('Ceiling'),
   timesOfUse: msg('Active'),
+  agency: msg('Controlling agency'),
   mode: msg('Mode'),
   noradId: msg('NORAD ID'),
   satelliteClass: msg('Class'),
@@ -373,18 +432,32 @@ const FACT_LABELS = Object.freeze({
   roadType: msg('Road type'),
   simulated: msg('Simulated'),
   source: msg('Source'),
+  sources: msg('Source'),
   scientificName: msg('Scientific name'),
   taxonGroup: msg('Group'),
   observedAtMs: msg('Observed'),
   phase: msg('Phase'),
   elevationM: msg('Elevation'),
+  depthM: msg('Depth'),
+  year: msg('Year'),
+  casualties: msg('Fatalities'),
+  survivors: msg('Survivors'),
+  newsSeverity: msg('Severity'),
+  folder: msg('Category'),
+  lowAccuracyPct: msg('Low-accuracy score'),
+  scoreBand: msg('Band'),
+  sampledAircraft: msg('Aircraft sampled'),
+  lowAccuracyAircraft: msg('Reporting low accuracy'),
+  h3Cell: msg('H3 cell'),
+  sampleWindowMin: msg('Sample window'),
 });
 
 /** OSM bookkeeping tags that say nothing about the place itself. */
 const NOISE_TAG =
   /^(name:|alt_name|old_name|official_name|short_name|osm_|source|note|fixme|check_date|ref:|wikimedia|wikipedia|wikidata|website|url|image|layer$|area$|type$|id$|@)|:wikidata$|:wikipedia$/;
 
-const MAX_FACTS = 8;
+// Enough for a wildfire incident's full record (cause, crews, county, cost).
+const MAX_FACTS = 14;
 
 const text = (value) => {
   if (value === null || value === undefined) return '';
@@ -400,12 +473,12 @@ const finite = (value) =>
       ? Number(value)
       : null;
 
-/**
- * The record field that tells a layer's kinds of item apart; the card names
- * the kind, so the field is not listed as a fact too.
- */
-const RECORD_KIND_FIELDS = Object.freeze({
-  'telegeography-submarine-cables': 'feature',
+/** Record fields a layer keeps for its tools that its card does not list. */
+const CARD_SKIPPED_FIELDS = Object.freeze({
+  // The field that tells its kinds of item apart: the card names the kind.
+  'telegeography-submarine-cables': ['feature'],
+  // A raw product id; the card names the map instead.
+  's2-ghostmaps': ['product'],
 });
 
 /** Items a layer lists beside its main kind, told apart by a record field. */
@@ -427,6 +500,36 @@ export function entityKind(layerId, record) {
   return own || KINDS[layerId] || { kind: msg('feature'), icon: 'location_on' };
 }
 
+/** Numbers that are an item's own identity, shown as its name when it has no other. */
+const IDENTITY_NUMBER_FIELDS = ['mmsi', 'icao24', 'noradId'];
+
+/** An unnamed item or bare numeric ID uses its translated kind. A numeric fleet label is a name. */
+function kindTitle(layerId, record, own) {
+  // A site with names by language is titled in the UI language; it keeps its
+  // English placeholder only when that is the name it is shown under.
+  const unnamed = record?.localNames
+    ? text(installationShownName(record, getLocale()))
+    : own;
+  if (
+    layerId === 'military-installations' &&
+    UNNAMED_PLACE_NAMES.includes(unnamed)
+  )
+    return { title: unnamed, titleWords: words(unnamed) };
+  const kind = KINDS[layerId]?.kind;
+  if (
+    !kind ||
+    (own &&
+      (!/^\d+$/.test(own) ||
+        TITLE_FIELDS.some((field) => text(record?.[field])) ||
+        IDENTITY_NUMBER_FIELDS.some((field) => text(record?.[field]) === own)))
+  )
+    return null;
+  return {
+    title: kind.charAt(0).toUpperCase() + kind.slice(1),
+    titleWords: { ...words(kind), upperFirst: true },
+  };
+}
+
 /**
  * The title an item goes by in its card, with `titleWords`
  * for the UI to translate when that is the kind's own name: an item with
@@ -442,20 +545,29 @@ function itemTitle(layerId, record, fallback = '') {
   const own = recordTitle(record);
   if (kind.name && (!own || own === text(record?.id)))
     return { title: kind.name, titleWords: words(kind.name) };
-  return { title: own || fallback, titleWords: null };
+  return (
+    kindTitle(layerId, record, own) || {
+      title: own || fallback,
+      titleWords: null,
+    }
+  );
 }
 
-function listTitle(layerId, record, fallback) {
-  return layerId === 'street-level'
-    ? itemTitle(layerId, record, fallback)
-    : { title: recordTitle(record) || fallback, titleWords: null };
+export function listTitle(layerId, record, fallback) {
+  if (layerId === 'street-level') return itemTitle(layerId, record, fallback);
+  const title = recordTitle(record);
+  return (
+    kindTitle(layerId, record, title) || {
+      title: title || fallback,
+      titleWords: null,
+    }
+  );
 }
 
-// IDs stay searchable alongside the English and translated photo label.
-function photoSearchTitles(layerId, record) {
-  if (layerId !== 'street-level') return [];
-  const { title, titleWords } = itemTitle(layerId, record);
-  return titleWords ? [title, t(title)] : [];
+// Generated titles stay searchable alongside IDs, in English and translated.
+function generatedSearchTitles(layerId, record) {
+  const { title, titleWords } = listTitle(layerId, record);
+  return titleWords ? [title, t(titleWords.text)] : [];
 }
 
 /** Latitude and longitude of a record, whichever names it uses. */
@@ -465,10 +577,17 @@ export function recordPosition(record) {
   return lat === null || lon === null ? null : { lat, lon };
 }
 
-/** The name a person would use for a record. */
+/**
+ * The name a person would use for a record. A record that carries its names
+ * by language (a mapped site's `localNames`) goes by the UI language's.
+ */
 export function recordTitle(record) {
   for (const field of TITLE_FIELDS) {
-    const value = text(record?.[field]);
+    const value = text(
+      field === 'name' && record?.localNames
+        ? installationDisplayName(record)
+        : record?.[field],
+    );
     if (value) return value;
   }
   // An unnamed site goes by its operator before a bare database number.
@@ -476,6 +595,23 @@ export function recordTitle(record) {
   const operator = text(record?.operator);
   if (operator && (!id || /^\d+$/.test(id))) return operator;
   return id;
+}
+
+/**
+ * A mapped site's other names, for search: the title it is shown under, its
+ * name as mapped and its names by language. None for other records.
+ * @param {object} record
+ * @returns {string[]}
+ */
+export function siteNames(record) {
+  if (!record?.localNames) return [];
+  return [
+    recordTitle(record),
+    record.originalName,
+    ...Object.values(record.localNames),
+  ]
+    .map(text)
+    .filter(Boolean);
 }
 
 const isGeoJsonKey = (value) =>
@@ -546,6 +682,18 @@ const isEpochMs = (value) =>
  */
 /** Codes the feeds use, in words. */
 const CODE_WORDS = Object.freeze({
+  cause: {
+    Human: 'Human',
+    Natural: 'Natural',
+    Undetermined: 'Undetermined',
+    Unknown: 'Unknown',
+  },
+  behavior: {
+    Minimal: 'Minimal',
+    Moderate: 'Moderate',
+    Active: 'Active',
+    Extreme: 'Extreme',
+  },
   motion: {
     moving: msg('Moving'),
     stopped: msg('Stopped'),
@@ -619,6 +767,10 @@ const CODE_WORDS = Object.freeze({
     unknown: msg('Unknown'),
   },
   aircraftClass: AIRCRAFT_CLASS_LABELS,
+  // A news report's severity, 0-3, as its map card words it.
+  newsSeverity: { ...NEWS_SEVERITY_WORDS },
+  // A GNSS area's low-accuracy band, as its legend names it.
+  scoreBand: GNSS_BAND_WORDS,
 });
 /**
  * A feed code in English words (`classification` `HU` → `Hurricane`), for the
@@ -639,6 +791,8 @@ const BAND_CONTEXTS = Object.freeze({
 });
 /** Code words whose English means something else elsewhere in the catalog. */
 const CODE_CONTEXTS = Object.freeze({
+  cause: 'fire cause',
+  behavior: 'fire behavior',
   'motion:stopped': 'vehicle motion',
   // The card word of an unlisted type, never another screen's plural label.
   'aircraftClass:unknown': 'aircraft class',
@@ -694,7 +848,7 @@ function shipTypeName(code) {
 export function formatFact(
   field,
   value,
-  { nowMs = Date.now(), kind = '' } = {},
+  { nowMs = Date.now(), kind = '', quality = '' } = {},
 ) {
   if (field === 'shipType' && shipTypeName(value)) {
     const name = shipTypeName(value);
@@ -704,6 +858,16 @@ export function formatFact(
   if (value === false || value === null || value === undefined) return null;
   const number = typeof value === 'number' ? value : null;
   if (number !== null && !Number.isFinite(number)) return null;
+  // A wildfire's estimated cost, in US dollars, short ("$15K").
+  if (field === 'costToDate' && number !== null)
+    return {
+      value: formatNumber(number, {
+        style: 'currency',
+        currency: 'USD',
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      }),
+    };
   const round = (n, digits = 0) =>
     n.toLocaleString('en-US', { maximumFractionDigits: digits });
   // A figure with its unit: English for the value, words for the UI.
@@ -712,6 +876,9 @@ export function formatFact(
       n: roundTo(n, digits),
     });
   if (number !== null) {
+    // A level the feed gives as a number, in words.
+    const level = CODE_WORDS[field]?.[number];
+    if (level) return said(level, level);
     if (
       /AtMs$|^timeMs$|^acqTime$|^observedMs$|^updatedTime$/.test(field) &&
       isEpochMs(number)
@@ -745,9 +912,31 @@ export function formatFact(
       return figure(number * 196.85, 0, msg('{n} ft/min'), '{n} ft/min');
     if (/^(heading|courseDeg)$/.test(field))
       return figure(number, 0, msg('{n}°'), '{n}°');
+    // A mapped camera's facing, with its compass point: "182° S".
+    if (field === 'directionDeg') {
+      const deg = Math.round(number) % 360;
+      const dir = compassName(number);
+      return said(`${deg}° ${dir}`, msg('{n}° {dir}'), {
+        n: deg,
+        dir: words(dir),
+      });
+    }
+    // A year reads as written, with no thousands separator.
+    if (field === 'year' && Number.isInteger(number))
+      return { value: String(number) };
     if (field === 'depthKm') return figure(number, 1, msg('{n} km'), '{n} km');
     if (field === 'magnitude') return figure(number, 1, msg('M {n}'), 'M {n}');
     if (field === 'frp') return figure(number, 1, msg('{n} MW'), '{n} MW');
+    // A GNSS area's score to the tenth its layer keeps (a hundredth beside a band edge); its window in minutes.
+    if (field === 'lowAccuracyPct')
+      return figure(
+        number,
+        roundTo(number, 1) === number ? 1 : 2,
+        msg('{n}%'),
+        '{n}%',
+      );
+    if (field === 'sampleWindowMin')
+      return figure(number, 0, msg('{n} min'), '{n} min');
     if (field === 'confidence' && number <= 1)
       return figure(number * 100, 0, msg('{n}%'), '{n}%');
     if (/Pct$/.test(field)) return figure(number, 0, msg('{n}%'), '{n}%');
@@ -756,21 +945,93 @@ export function formatFact(
     if (field === 'acres')
       return figure(number, 0, msg('{n} acres'), '{n} acres');
     if (/Km$/.test(field)) return figure(number, 1, msg('{n} km'), '{n} km');
+    if (field === 'depthM') {
+      const digits = number < 10 ? 1 : 0;
+      // What the depth measures, as the wreck's map card says it.
+      const measured = text(quality);
+      return measured
+        ? said(
+            `${round(number, digits)} m (${measured})`,
+            msg('{n} m ({quality})'),
+            { n: roundTo(number, digits), quality: measured },
+          )
+        : figure(number, digits, msg('{n} m'), '{n} m');
+    }
     if (/M$/.test(field)) return figure(number, 0, msg('{n} m'), '{n} m');
     // A bare number: only its digits follow the language.
     return figure(number, 2, '{n}', '{n}');
   }
   const raw = text(value);
   if (!raw) return null;
+  const incident =
+    field === 'complexity' && /^Type ([1-5]) Incident$/.exec(raw);
+  if (incident)
+    return said(raw, msg('Type {level} Incident'), { level: incident[1] });
   const coded = CODE_WORDS[field]?.[raw];
   if (coded)
     return said(coded, coded, null, {
-      context: CODE_CONTEXTS[`${field}:${raw}`],
+      context: CODE_CONTEXTS[field] ?? CODE_CONTEXTS[`${field}:${raw}`],
     });
   // Identifiers and names stay exactly as the feed gives them.
-  const verbatim = KEY_FIELDS.includes(field) || TITLE_FIELDS.includes(field);
+  const verbatim =
+    KEY_FIELDS.includes(field) ||
+    TITLE_FIELDS.includes(field) ||
+    field === 'originalName';
   const shown = verbatim ? raw : plainWord(raw);
-  return { value: shown.length > 80 ? `${shown.slice(0, 77)}…` : shown };
+  if (shown.length <= 80) return { value: shown };
+  // A name as mapped keeps its whole text for the title check and tooltip.
+  return {
+    value: `${shown.slice(0, 77)}…`,
+    ...(field === 'originalName' && { full: shown }),
+  };
+}
+
+/** Record fields vesselCardFacts shows. The generic fact list leaves these out. */
+const VESSEL_FACT_FIELDS = [
+  'shipType',
+  'speedKts',
+  'courseDeg',
+  'destination',
+  'mmsi',
+  'length',
+  'beam',
+  'positionEpochSec',
+];
+
+/** Type, Speed and Course always show. Destination, MMSI, Size (or Beam)
+ * and Position time show when known. Type and size carry words for translation.
+ */
+function vesselCardFacts(record) {
+  const facts = vesselFacts(record);
+  const unknown = { value: '—' };
+  const entries = [
+    ['vesselType', msg('Type'), vesselTypeFact(facts) ?? unknown],
+    [
+      'speedKts',
+      msg('Speed'),
+      facts.speedKn === null ? unknown : formatFact('speedKts', facts.speedKn),
+    ],
+    [
+      'courseDeg',
+      msg('Course'),
+      facts.courseDeg === null
+        ? unknown
+        : formatFact('courseDeg', facts.courseDeg),
+    ],
+    ['destination', msg('Destination'), { value: facts.destination }],
+    ['mmsi', msg('MMSI'), { value: facts.mmsi }],
+    facts.lengthM === null && facts.beamM !== null
+      ? ['beam', msg('Beam'), formatFact('beamM', facts.beamM)]
+      : ['size', msg('Size'), vesselSizeFact(facts) ?? { value: '' }],
+    [
+      'positionTime',
+      msg('Position time'),
+      { value: facts.positionTime && `${facts.positionTime}Z` },
+    ],
+  ];
+  return entries
+    .filter(([, , shown]) => shown.value)
+    .map(([field, label, shown]) => ({ field, label, ...shown }));
 }
 
 /**
@@ -808,7 +1069,11 @@ export function recordFacts(
           ? said(text(record.band), text(record.band), null, {
               context: BAND_CONTEXTS[scale],
             })
-          : formatFact(field, record[field], { nowMs, kind });
+          : formatFact(field, record[field], {
+              nowMs,
+              kind,
+              quality: field === 'depthM' ? record.depthQuality : '',
+            });
     if (!formatted) continue;
     if (formatted.age !== undefined) {
       observedAgeMs ??= formatted.age;
@@ -824,10 +1089,26 @@ export function recordFacts(
           FACT_LABELS[field] ||
           spellOut(field),
         value: formatted.value,
+        ...(formatted.full ? { full: formatted.full } : {}),
         ...(formatted.words ? { words: formatted.words } : {}),
       });
   }
   return { facts, observedAgeMs, observedAtMs };
+}
+
+/**
+ * The label and value lines a record's own map card lists (`details`), as
+ * facts after the record's fields; an unlabelled line goes by "Details".
+ */
+function detailFacts(record) {
+  if (!Array.isArray(record?.details)) return [];
+  return record.details
+    .filter((line) => text(line?.value))
+    .map((line, index) => ({
+      field: `details:${index}`,
+      label: text(line.label) || msg('Details'),
+      value: text(line.value),
+    }));
 }
 
 /** Facts from a context-store record's properties (GeoJSON / OSM tags). */
@@ -926,6 +1207,9 @@ function recordLinks(record, properties) {
       label: geolocationLabel,
       href: geolocationHref,
     });
+  const source = text(record?.sourceLink);
+  if (/^https?:\/\/\S+$/i.test(source))
+    links.push({ kind: 'source', label: msg('Source'), href: source });
   return links;
 }
 
@@ -1233,6 +1517,13 @@ function warningEntries(record) {
   if (squawk && !found.length) found.push(said(squawk, squawk));
   if (record.tsunami === true || Number(record.tsunami) === 1)
     found.push(said('Tsunami warning issued', msg('Tsunami warning issued')));
+  // A bike station out of service, as its map label says.
+  if (record.installed === false)
+    found.push(said('Not installed', msg('Not installed')));
+  if (record.renting === false)
+    found.push(said('Not renting', msg('Not renting')));
+  if (record.returning === false)
+    found.push(said('Not returning', msg('Not returning')));
   // `alert` is left out: feeds use it for a level (an earthquake's PAGER
   // colour), not a warning to read out.
   for (const field of ['warning', 'advisory']) {
@@ -1344,33 +1635,54 @@ export function aircraftInsights(record, { nowMs = Date.now() } = {}) {
   return out;
 }
 
+/** The photo lookup states a card shows without a photo. */
+const NO_PHOTO_STATUSES = new Set(['pending', 'missing']);
+
 /**
- * The item's photo, once its layer has looked one up: the tracked airliner's
- * Planespotters photo, or the selected vessel's Open Vessel Photos photo.
- * @returns {{src: string, link: string, photographer: string,
- *   licence: string}|null}
+ * The item's photo, once its layer has looked one up (an aircraft's
+ * Planespotters photo, a vessel's Wikimedia Commons photo), and where that
+ * lookup stands: 'pending', 'found' or 'missing'. The status is null when
+ * the item's layer looks up no photo for it (or has not asked yet).
+ * @returns {{photo: {src: string, link: string, photographer: string,
+ *   licence: string}|null, photoStatus: ?string}}
  */
 function cardPhoto(dataManager, layerId, record) {
   let photo = null;
+  let status = null;
   try {
     const layer = dataManager?.layers?.get?.(layerId)?.module;
-    if (layerId === 'ais-live-vessels')
-      photo = layer?.getVesselPhoto?.(text(record?.vesselId));
-    else if (layerId === 'flights') {
-      // Looked up only for the plane the layer tracks.
-      const tracked = layer?.getTrackedSubject?.();
-      if (tracked && text(tracked.id) === text(record?.icao24))
-        photo = tracked.photo;
+    if (layerId === 'ais-live-vessels') {
+      const id = text(record?.vesselId);
+      photo = layer?.getVesselPhoto?.(id);
+      status = layer?.getVesselPhotoStatus?.(id) ?? null;
+    } else if (layerId === 'flights') {
+      const icao24 = text(record?.icao24);
+      if (typeof layer?.getAircraftPhoto === 'function') {
+        photo = layer.getAircraftPhoto(icao24);
+        status = layer.getAircraftPhotoStatus?.(icao24) ?? null;
+      } else {
+        // A layer that keeps only the tracked plane's photo.
+        const tracked = layer?.getTrackedSubject?.();
+        if (tracked && text(tracked.id) === icao24) photo = tracked.photo;
+      }
     }
   } catch {
     photo = null;
+    status = null;
   }
-  if (!text(photo?.src)) return null;
+  if (!text(photo?.src))
+    return {
+      photo: null,
+      photoStatus: NO_PHOTO_STATUSES.has(status) ? status : null,
+    };
   return {
-    src: text(photo.src),
-    link: text(photo.link),
-    photographer: text(photo.photographer),
-    licence: text(photo.licence),
+    photo: {
+      src: text(photo.src),
+      link: text(photo.link),
+      photographer: text(photo.photographer),
+      licence: text(photo.licence),
+    },
+    photoStatus: 'found',
   };
 }
 
@@ -1388,6 +1700,33 @@ function cardReading(dataManager, layerId, record) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The degrees box round an item's outline, `{west, south, east, north, at}`
+ * (west > east across the dateline; `at` when it was mapped, or null): its
+ * drawn area, else its layer's `contextOutline(record)`. Null without one.
+ * @param {object} dataManager
+ * @param {string} layerId
+ * @param {object|null} record
+ * @returns {object|null}
+ */
+function cardOutline(dataManager, layerId, record) {
+  if (!record) return null;
+  let outline = record[CONTEXT_AREA]
+    ? { area: record[CONTEXT_AREA], at: null }
+    : null;
+  try {
+    outline ??= dataManager?.layers
+      ?.get?.(layerId)
+      ?.module?.contextOutline?.(record);
+  } catch {
+    return null;
+  }
+  const bbox = outline?.area && preparedContextArea(outline.area)?.bbox;
+  if (!bbox?.every(Number.isFinite)) return null;
+  const [west, south, east, north] = bbox;
+  return { west, south, east, north, at: finite(outline.at) };
 }
 
 /**
@@ -1434,7 +1773,8 @@ function modelSubject(layerId, kind, record) {
     return {
       fleet: 'transit',
       railCategory: text(record.category) || null,
-      railMode: text(record.mode) || null,
+      // A train naming no mode is still a train (resolveTransit).
+      railMode: text(record.mode) || 'rail',
     };
   return null;
 }
@@ -1514,15 +1854,23 @@ export function describeEntity(
     recordPosition(record) ||
     recordPosition(stored) ||
     recordPosition(identity);
+  const vessel = record && layerId === 'ais-live-vessels';
   const fromRecord = record
     ? recordFacts(record, {
         nowMs,
         kind: kind.kind,
-        skip: RECORD_KIND_FIELDS[layerId] ? [RECORD_KIND_FIELDS[layerId]] : [],
+        skip: [
+          ...(CARD_SKIPPED_FIELDS[layerId] || []),
+          ...(vessel ? VESSEL_FACT_FIELDS : []),
+        ],
       })
     : null;
   const fromStore = stored ? propertyFacts(stored.properties) : null;
-  const facts = [...(fromRecord?.facts || [])];
+  const facts = [
+    ...(vessel ? vesselCardFacts(record) : []),
+    ...(fromRecord?.facts || []),
+    ...detailFacts(record),
+  ].slice(0, MAX_FACTS);
   for (const fact of fromStore?.facts || []) {
     if (facts.length >= MAX_FACTS) break;
     const same = facts.some(
@@ -1536,8 +1884,9 @@ export function describeEntity(
     text(stored?.label) ||
     text(stored?.properties?.name) ||
     text(identity.label);
+  const named = record ? itemTitle(layerId, record) : null;
   const title =
-    (record ? itemTitle(layerId, record).title : '') ||
+    named?.title ||
     (!record && firmsIdentity && (!identityTitle || identityTitle === id)
       ? kind.name
       : identityTitle) ||
@@ -1557,11 +1906,19 @@ export function describeEntity(
     // The fields that lead the card as its big figures.
     headline: kind.headline || [],
     title,
+    // A mapped site's data name (English first), for the AI; `title` is the
+    // UI language's.
+    dataName: record?.localNames ? text(record.name) || null : null,
     // The kind's own name, when the item goes by it, for the UI to translate.
-    titleWords: kind.name && title === kind.name ? words(kind.name) : null,
+    titleWords:
+      (named?.title === title && named.titleWords) ||
+      (kind.name && title === kind.name ? words(kind.name) : null),
     lat: at?.lat ?? null,
     lon: at?.lon ?? null,
     altitudeM: finite(record?.altitudeM ?? identity.altitudeM),
+    // A landed aircraft reads so on the card, as in the Cockpit, and its ring
+    // lies on the ground whatever height it last reported.
+    onGround: record?.onGround === true,
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
@@ -1570,19 +1927,25 @@ export function describeEntity(
       wildlife && (record?.obscured ?? stored?.properties?.obscured) === true,
     positionUnconfirmed:
       (wildlife && !record) || record?.positionUnconfirmed === true,
-    facts: facts.filter((fact) => fact.value !== title),
+    facts: facts.filter((fact) => (fact.full ?? fact.value) !== title),
     warnings: warnings.map((entry) => entry.value),
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
+    // Airspace: not for planning, as its map label warns.
+    ...(layerId === 'drone-airspace' && {
+      usageNote: msg('Informational only · not for flight planning'),
+    }),
     // For the aircraft card's model and route line.
     aircraftClass,
     // What picks the fleet model the globe draws it with, for any item
     // drawn as one (aircraft, vessels, transit and rail); null otherwise.
     modelSubject: modelSubject(layerId, kind.kind, record),
-    photo: cardPhoto(dataManager, layerId, record),
+    ...cardPhoto(dataManager, layerId, record),
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
     reading: cardReading(dataManager, layerId, record),
+    // The box round its outline, for imagery of the whole site.
+    outline: cardOutline(dataManager, layerId, record),
     // Its class's English name, for the UI to translate; null when unknown.
     aircraftClassName: AIRCRAFT_CLASS_LABELS[aircraftClass] || null,
     // The country it is registered in (ISO code), when that can be told.
@@ -1678,18 +2041,24 @@ function insideRect(at, rect) {
  * @param {object|null} [options.rect] Limit the choice to parts inside this rectangle.
  * @param {number} [options.radiusKm] Bound the path search for a radius query.
  * @param {number} [options.refineKm] Within the radius, refine only paths close enough to enter the result.
+ * @param {Function|null} [options.visible] Ground footprint test for candidate points.
+ * @param {Function|null} [options.crossing] Find a segment crossing the footprint.
  * @returns {{at: ?{lat: number, lon: number}, km: number}}
  */
 function nearestPart(
   here,
   record,
-  { rect, radiusKm, refineKm = Infinity } = {},
+  { rect, radiusKm, refineKm = Infinity, visible = null, crossing = null } = {},
 ) {
   let at = recordPosition(record);
-  if (at && rect && !insideRect(at, rect)) at = null;
+  if (at && ((rect && !insideRect(at, rect)) || (visible && !visible(at))))
+    at = null;
   let km = at ? distanceKm(here, at) : Infinity;
   for (const part of Array.isArray(record?.parts) ? record.parts : []) {
-    if (rect && !insideRect(part, rect)) continue;
+    // A degree of latitude is more than 110 km: a part that far is not nearer.
+    if (Math.abs(part.lat - here.lat) * 110 >= km) continue;
+    if ((rect && !insideRect(part, rect)) || (visible && !visible(part)))
+      continue;
     const partKm = distanceKm(here, part);
     if (partKm < km) {
       at = { lat: part.lat, lon: part.lon };
@@ -1700,7 +2069,14 @@ function nearestPart(
   if (!paths) return { at, km };
   // Radius queries measure cables to their samples and other drawn lines to the line itself.
   const point = rect
-    ? linePointInRect(paths, rect, here, isGeoJsonKey(record.key))
+    ? linePointInRect(
+        paths,
+        rect,
+        here,
+        isGeoJsonKey(record.key),
+        visible,
+        crossing,
+      )
     : (isGeoJsonKey(record.key) || !Array.isArray(record.parts)) &&
         Number.isFinite(radiusKm)
       ? linePointWithinRadius(
@@ -1714,6 +2090,42 @@ function nearestPart(
     if (lineKm < km) return { at: { ...point, lineAnchor: true }, km: lineKm };
   }
   return { at, km };
+}
+
+/**
+ * Where a record is nearest a point, and how far, as Nearby measures it:
+ * its nearest part, its drawn line, or the point itself inside its area.
+ * A plain point more than `withinKm` away by latitude alone is not
+ * measured ({at: null, km: Infinity}).
+ */
+export function nearestRecordPoint(
+  here,
+  record,
+  { withinKm = Infinity, rect = null, visible = null, crossing = null } = {},
+) {
+  const drawn =
+    Array.isArray(record?.parts) ||
+    record?.[CONTEXT_LINES] ||
+    record?.[CONTEXT_AREA];
+  // A degree of latitude is more than 110 km.
+  if (
+    !drawn &&
+    Math.abs((record?.lat ?? record?.latitude) - here.lat) * 110 > withinKm
+  )
+    return { at: null, km: Infinity };
+  if (
+    record?.[CONTEXT_AREA] &&
+    areaContains(record[CONTEXT_AREA], here) &&
+    (!visible || visible(here))
+  )
+    return { at: { lat: here.lat, lon: here.lon, lineAnchor: true }, km: 0 };
+  return nearestPart(
+    here,
+    record,
+    Number.isFinite(withinKm)
+      ? { rect, radiusKm: withinKm, refineKm: withinKm, visible, crossing }
+      : { rect, radiusKm: Math.PI * EARTH_RADIUS_KM, visible, crossing },
+  );
 }
 
 /** The distance a new row must beat to enter the retained results. */
@@ -1954,6 +2366,7 @@ export function nearbyForLayer(
     excludeKey = '',
     breakdown = false,
     overheadRange = false,
+    groundDistance = null,
     closestFallback = false,
     beyond = 0,
     shownLayerName,
@@ -1993,17 +2406,22 @@ export function nearbyForLayer(
         continue;
       if (!source && matchRecord && !recordMatches(point, needle, '', layerId))
         continue;
-      const { at, km } = source
-        ? { at: point, km: distanceKm(here, point) }
-        : pointFallback
-          ? {
-              at: recordPosition(point),
-              km: distanceKm(here, recordPosition(point)),
-            }
-          : nearestPart(here, point, {
-              radiusKm,
-              refineKm: cutoffKm(best, keep),
-            });
+      const { at, km } = groundDistance
+        ? {
+            at: recordPosition(point),
+            km: groundDistance(recordPosition(point)),
+          }
+        : source
+          ? { at: point, km: distanceKm(here, point) }
+          : pointFallback
+            ? {
+                at: recordPosition(point),
+                km: distanceKm(here, recordPosition(point)),
+              }
+            : nearestPart(here, point, {
+                radiusKm,
+                refineKm: cutoffKm(best, keep),
+              });
       const within = km <= radiusKm;
       if (!within && (!reach || !at || !Number.isFinite(km))) continue;
       if (excludeKey || matchRecord || classified) {
@@ -2327,7 +2745,9 @@ export function recordMatches(record, needle, layerLabel = '', layerId) {
     if (typeof value === 'string' && value.toLowerCase().includes(needle))
       return true;
   }
-  return photoSearchTitles(layerId, record).some((title) =>
+  if (siteNames(record).some((name) => name.toLowerCase().includes(needle)))
+    return true;
+  return generatedSearchTitles(layerId, record).some((title) =>
     title.toLowerCase().includes(needle),
   );
 }
@@ -2365,8 +2785,10 @@ export function searchEntities(
       let score = 0;
       for (const field of fields)
         score = Math.max(score, scoreValue(record[field]));
+      for (const name of siteNames(record))
+        score = Math.max(score, scoreValue(name));
       if (layer.id === 'street-level') {
-        for (const title of photoSearchTitles(layer.id, record))
+        for (const title of generatedSearchTitles(layer.id, record))
           score = Math.max(score, scoreValue(title));
       }
       if (!score) continue;
@@ -2499,7 +2921,8 @@ export function inViewTest(
  * @property {object} [index] Point index used for eligible dense radius reads.
  * @property {?{source?: object, points: Iterable<object>}} [snapshot] Indexed candidates for this read.
  * @property {?{anchor: {lat: number, lon: number}, excludeKey?: string}} [localScopes] Read the radius around the selected item.
- * @property {boolean} [nearestOnly] Rank from the camera ground point and count retained rows.
+ * @property {boolean} [nearestOnly] Rank from the camera ground point, nearest first; every
+ *   row in view is counted and paged.
  * @property {(point: object) => boolean} [isPoint] Identify ordinary point records.
  * @property {number} [sampleRadiusKm] Limit a globe sample without changing its provider total.
  * @property {?{score: number, order: number}} [page] Resume after a score and tie order.
@@ -2615,6 +3038,8 @@ export function viewSummaryForLayer(
     const hasPointReader = typeof source?.recordForPoint === 'function';
     const best = [];
     const nearbyBest = [];
+    const overheadBest = [];
+    const overheadKeys = new Set();
     let nearbyCount = 0;
     const nearbyPopulation = dual && inspector.collectPopulation ? [] : null;
     const population = inspector?.collectPopulation ? [] : null;
@@ -2636,7 +3061,8 @@ export function viewSummaryForLayer(
       !classified &&
       !population &&
       !matchRecord &&
-      !aircraft;
+      !aircraft &&
+      !inspector.overhead;
     if (fastRadius) {
       const { x, y, z } = radiusVector;
       let cutoff = keep > 0 ? -Infinity : Infinity;
@@ -2665,6 +3091,41 @@ export function viewSummaryForLayer(
         )
       )
         continue;
+      const overhead = inspector?.overhead;
+      if (overhead && at && point.onGround === false) {
+        const km = overhead.distance(at);
+        if (km <= overhead.radius) {
+          const record = hasPointReader
+            ? source.recordForPoint(point, false)
+            : point;
+          const key = recordKey(layerId, record);
+          if (
+            !overhead.aircraft ||
+            overhead.aircraft(
+              at,
+              point.measuredHeightM === undefined
+                ? point.altitudeM
+                : point.measuredHeightM,
+              overhead.previous.has(key),
+            )
+          ) {
+            overheadKeys.add(key);
+            // The folded card counts these too: its bar covers them.
+            classified?.push(record);
+            nearbyClassified?.push(record);
+            // The range is measured to the view; a row reads its distance
+            // from the observer, which is not 0 inside the view.
+            keepBest(
+              overheadBest,
+              keep,
+              -(overhead.rowDistance?.(at) ?? km),
+              point,
+              at,
+            );
+            continue;
+          }
+        }
+      }
       let score = -Infinity;
       if (useRadius && !fastRadius) {
         if (indexed || inspector.isPoint(point)) {
@@ -2753,13 +3214,12 @@ export function viewSummaryForLayer(
           : point
         : null;
       if (matchRecord && !recordMatches(record, needle, '', layerId)) continue;
-      const nearestOnly = inspector?.nearestOnly;
-      if (classified && !nearestOnly)
+      if (classified)
         classified.push(
           record ??
             (hasPointReader ? source.recordForPoint(point, false) : point),
         );
-      if (!nearestOnly) population?.push(point);
+      population?.push(point);
       const order = count++;
       if (groups) {
         const provider = point.provider || '';
@@ -2770,14 +3230,7 @@ export function viewSummaryForLayer(
         score < page.score ||
         (score === page.score && order > page.order)
       )
-        keepBest(
-          best,
-          nearestOnly ? Math.min(3, keep) : keep,
-          score,
-          point,
-          at,
-          order,
-        );
+        keepBest(best, keep, score, point, at, order);
     }
     // Past the range: the nearest items outside the view, or outside the
     // radius around a selected item. Without `beyond`, only when nothing is
@@ -2797,6 +3250,16 @@ export function viewSummaryForLayer(
         for (const at of cell) {
           const point = at.point;
           if (!inspector.isPoint(point)) continue;
+          if (
+            overheadKeys.size &&
+            overheadKeys.has(
+              recordKey(
+                layerId,
+                hasPointReader ? source.recordForPoint(point, false) : point,
+              ),
+            )
+          )
+            continue;
           // In range already: listed above the divider.
           if (
             dual
@@ -2838,7 +3301,6 @@ export function viewSummaryForLayer(
     // otherwise its closest three stand in (the closest fallback).
     const closest = !count && outside.length > 0 && !(inspector?.beyond > 0);
     const nearestOnly = inspector?.nearestOnly;
-    const truncated = nearestOnly && count > best.length;
     if (!count && !closest && !includeEmpty) return null;
     const read = (point) =>
       hasPointReader ? source.recordForPoint(point) : point;
@@ -2846,14 +3308,23 @@ export function viewSummaryForLayer(
       outside.map(({ point, at, score }) =>
         spatialRow(layerId, name, read(point), at, -score),
       );
-    if (classified && (closest || nearestOnly))
-      for (const { point } of closest ? outside : best)
-        classified.push(read(point));
+    if (classified && closest)
+      for (const { point } of outside) classified.push(read(point));
+    const overheadGroup = inspector?.overhead
+      ? {
+          count: overheadKeys.size,
+          items: overheadBest.map(({ point, at, score }) =>
+            spatialRow(layerId, name, read(point), at, -score),
+          ),
+          keys: overheadKeys,
+        }
+      : null;
     const viewGroup = {
       layerId,
+      ...(overheadGroup && { overhead: overheadGroup }),
       layerName: name,
       icon: kind.icon,
-      count: closest ? outside.length : truncated ? best.length : count,
+      count: closest ? outside.length : count,
       ...(inspector && {
         scope: closest
           ? 'closest'
@@ -2864,10 +3335,7 @@ export function viewSummaryForLayer(
             : 'none',
       }),
       ...(population && {
-        population:
-          closest || nearestOnly
-            ? (closest ? outside : best).map(({ point }) => point)
-            : population,
+        population: closest ? outside.map(({ point }) => point) : population,
       }),
       ...(groups && {
         groups: [...groups],
@@ -2910,6 +3378,7 @@ export function viewSummaryForLayer(
       layerName: name,
       icon: kind.icon,
       scope: 'nearby',
+      ...(overheadGroup && { overhead: overheadGroup }),
       count: nearbyCount,
       items: nearbyBest.map(({ point, at, score }) =>
         spatialRow(

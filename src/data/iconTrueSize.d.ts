@@ -123,5 +123,22 @@ export declare function modelHandoffRangeM(
   viewportHeightCssPx: number,
 ): number;
 
+/**
+ * Fit a two-pixel bracket around the across, along and vertical dimensions of
+ * the visual, in the same units as `unitsPerPixel`.
+ */
+export declare function sizeOrientedBracket(
+  out: { bracketHalfWidth: number; bracketHalfHeight: number },
+  pose: {
+    right: { x: number; y: number; z: number };
+    up: { x: number; y: number; z: number };
+  },
+  frame: ArrayLike<number>,
+  beam: number,
+  length: number,
+  verticalHalfExtent: number,
+  unitsPerPixel: number,
+): void;
+
 /** Shared GLSL snippet matching the JS helpers bit-for-bit. */
 export declare const ICON_TRUE_SIZE_GLSL: string;

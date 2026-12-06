@@ -16,7 +16,7 @@
  *
  * The helicopter is a top-down body under a four-blade rotor drawn in three
  * frames (`aircraftIcon('helicopter', px, frame)`, turned by
- * `rotorFrames.js`). Two kinds are not aircraft: `vehicle`, one sprite for
+ * `spriteFrames.js`). Two kinds are not aircraft: `vehicle`, one sprite for
  * every airport vehicle, and `station`, a mast for ground stations, drawn
  * upright.
  *

@@ -25,7 +25,9 @@ const program = ts.createProgram([INDEX], {
 const checker = program.getTypeChecker();
 const contractFiles = program
   .getSourceFiles()
-  .filter((file) => path.dirname(file.fileName) === DIR);
+  .filter(
+    (file) => path.resolve(path.dirname(file.fileName)) === path.resolve(DIR),
+  );
 
 /** The named interface or type alias declared in the contract files. */
 function declared(name) {
@@ -64,7 +66,9 @@ function nestedShape(type) {
   const symbol = type.aliasSymbol ?? type.getSymbol();
   const declaration = symbol?.declarations?.[0];
   if (!declaration) return null;
-  const inContract = path.dirname(declaration.getSourceFile().fileName) === DIR;
+  const inContract =
+    path.resolve(path.dirname(declaration.getSourceFile().fileName)) ===
+    path.resolve(DIR);
   if (!inContract) return null;
   if (ts.isTypeLiteralNode(declaration)) return type;
   if (ts.isInterfaceDeclaration(declaration))
@@ -145,14 +149,13 @@ test('the capability list is the type’s own', () => {
   );
 });
 
-test('a draw set’s events: ready with the id, loadFailed with the id and why', () => {
-  const on = checker
-    .getTypeAtLocation(declared('DrawSet').name)
-    .getProperty('on');
+/** A set interface's events, each with its listener's parameter types. */
+function eventsOf(name) {
+  const on = checker.getTypeAtLocation(declared(name).name).getProperty('on');
   const signatures = checker
-    .getTypeOfSymbolAtLocation(on, declared('DrawSet'))
+    .getTypeOfSymbolAtLocation(on, declared(name))
     .getCallSignatures();
-  const events = Object.fromEntries(
+  return Object.fromEntries(
     signatures.map((signature) => {
       const [event, cb] = signature.getParameters();
       const callback = checker
@@ -170,9 +173,17 @@ test('a draw set’s events: ready with the id, loadFailed with the id and why',
       ];
     }),
   );
-  assert.deepEqual(events, {
+}
+
+test('a draw set’s events: ready with the id, loadFailed with the id and why; drawn only on a DrawnSet', () => {
+  assert.deepEqual(eventsOf('DrawSet'), {
     ready: ['string'],
     loadFailed: ['string', 'string'],
+  });
+  assert.deepEqual(eventsOf('DrawnSet'), {
+    ready: ['string'],
+    loadFailed: ['string', 'string'],
+    drawn: [],
   });
 });
 

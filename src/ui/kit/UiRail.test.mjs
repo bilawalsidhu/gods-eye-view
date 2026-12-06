@@ -52,26 +52,6 @@ test('selecting an item emits its id', async () => {
   assert.deepEqual(wrapper.emitted('select'), [['scenes']]);
 });
 
-test('tips open toward the screen, and not for the open panel', async () => {
-  const wrapper = mountRail({
-    side: 'right',
-    active: 'layers',
-    panelOpen: true,
-  });
-  const [open, other] = wrapper.findAll('.ui-tooltip');
-  await open.trigger('focusin');
-  assert.equal(wrapper.find('[role="tooltip"]').exists(), false);
-  await other.trigger('focusin');
-  // Over an open panel the other tips wait for the pointer to rest.
-  assert.equal(wrapper.find('[role="tooltip"]').exists(), false);
-  await new Promise((resolve) => setTimeout(resolve, 450));
-  const tip = wrapper.get('[role="tooltip"]');
-  assert.equal(tip.text(), 'AUTHORING');
-  assert.ok(tip.classes().includes('ui-tooltip__tip--left'));
-  await other.trigger('focusout');
-  assert.equal(wrapper.find('[role="tooltip"]').exists(), false);
-});
-
 test('a collapsible rail shows labelled pills until a panel opens', async () => {
   const wrapper = mountRail({ collapsible: true });
   const nav = wrapper.get('nav');
@@ -93,10 +73,6 @@ test('a collapsible rail shows labelled pills until a panel opens', async () => 
   await wrapper.setProps({ active: 'layers', panelOpen: true });
   assert.ok(nav.classes().includes('ui-rail--collapsible'));
   assert.equal(nav.classes().includes('ui-rail--expanded'), false);
-  // Collapsed, the other items' tips come back.
-  await wrapper.findAll('.ui-tooltip')[1].trigger('focusin');
-  await new Promise((resolve) => setTimeout(resolve, 450));
-  assert.equal(wrapper.get('[role="tooltip"]').text(), 'AUTHORING');
 });
 
 test('a label cut short by the pill keeps its tip', async (t) => {

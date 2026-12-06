@@ -256,6 +256,57 @@ export function cssMetersPerPixel(pose, position, viewportHeightCssPx) {
   return (2 * depth * Math.tan(pose.fovy / 2)) / viewportHeightCssPx;
 }
 
+/** Screen half-extent, in CSS pixels, of a posed model about its anchor.
+ * The placed frame columns are across, along and up. Project each physical
+ * half-axis onto camera right or up; the fitted bracket has a 2 px margin.
+ */
+function modelBracketHalfExtent(
+  axis,
+  frame,
+  beam,
+  length,
+  verticalHalfExtent,
+  mpp,
+) {
+  const component = (i) =>
+    Math.abs(axis.x * frame[i] + axis.y * frame[i + 1] + axis.z * frame[i + 2]);
+  const halfSpan =
+    (component(0) * beam) / 2 +
+    (component(4) * length) / 2 +
+    component(8) * verticalHalfExtent;
+  return Math.ceil(halfSpan / mpp) + 2;
+}
+
+/** Fit a two-pixel bracket around the across, along and vertical dimensions
+ * of the visual, expressed in the same units as unitsPerPixel.
+ */
+export function sizeOrientedBracket(
+  out,
+  pose,
+  frame,
+  beam,
+  length,
+  verticalHalfExtent,
+  unitsPerPixel,
+) {
+  out.bracketHalfWidth = modelBracketHalfExtent(
+    pose.right,
+    frame,
+    beam,
+    length,
+    verticalHalfExtent,
+    unitsPerPixel,
+  );
+  out.bracketHalfHeight = modelBracketHalfExtent(
+    pose.up,
+    frame,
+    beam,
+    length,
+    verticalHalfExtent,
+    unitsPerPixel,
+  );
+}
+
 /**
  * Match Cesium's shader-side `czm_nearFarScalar` interpolation (squared camera
  * distance with a 0.2 exponent) so CPU model-handoff eligibility agrees with

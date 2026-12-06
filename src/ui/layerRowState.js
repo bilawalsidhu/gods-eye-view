@@ -22,18 +22,22 @@ export function inspectorFeedLabel(tone) {
   return label.charAt(0).toLocaleUpperCase(locale) + label.slice(1);
 }
 
+/** Why Flights lists no aircraft, as a feed tone: 'unavailable', 'loading' (also before its first update), 'stale' or 'degraded'; '' when none is near. */
+export function flightsFeedTone({ readFailed, loading, tone, updatedAt }) {
+  if (readFailed || tone === 'unavailable') return 'unavailable';
+  if (loading || tone === 'loading' || updatedAt === null) return 'loading';
+  if (tone === 'stale' || tone === 'degraded') return tone;
+  return '';
+}
+
 /**
  * Why Flights lists no aircraft, when its feed says so: Unavailable, Loading
  * (also before its first update), or Stale or Degraded; '' when the feed is
  * fine and the answer is that none is near.
  */
-export function flightsFeedStatus({ readFailed, loading, tone, updatedAt }) {
-  if (readFailed || tone === 'unavailable')
-    return inspectorFeedLabel('unavailable');
-  if (loading || tone === 'loading' || updatedAt === null)
-    return inspectorFeedLabel('loading');
-  if (tone === 'stale' || tone === 'degraded') return inspectorFeedLabel(tone);
-  return '';
+export function flightsFeedStatus(tile) {
+  const tone = flightsFeedTone(tile);
+  return tone ? inspectorFeedLabel(tone) : '';
 }
 
 export const CONTEXT_EXEMPT = Object.freeze(['radio', 'directions']);
@@ -52,6 +56,11 @@ export function inspectorHasLayers(rows, missionsEnabled) {
     missionsEnabled ||
     rows.some((row) => row.enabled && row.id !== 'directions')
   );
+}
+
+/** Point weather reads one spot: shown off the globe at Regional band and closer, or in a camera's card. */
+export function showsPointWeather(scopeTier, inlineCamera = false) {
+  return !scopeTier?.globe && ((scopeTier?.band ?? 0) >= 3 || inlineCamera);
 }
 
 export function presentLayerRow(row) {
@@ -98,3 +107,16 @@ export function splitBar(found, minimumParts = 2) {
     })),
   };
 }
+
+export function layerKindOf(module) {
+  if (
+    typeof module?.getAnalystRecords === 'function' &&
+    module.supportsAnalystRecords !== false
+  )
+    return 'items';
+  return typeof module?.getValueAt === 'function' ? 'field' : 'overlay';
+}
+
+/** A feed in trouble: neither live nor still loading. */
+export const feedTroubled = (tone) =>
+  Boolean(tone) && !['nominal', 'loading'].includes(tone);

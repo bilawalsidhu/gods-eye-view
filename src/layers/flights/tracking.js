@@ -12,6 +12,7 @@ import {
   releaseSelection,
   yieldSelectionToOthers,
 } from '../../data/clickSelect.js';
+import { isOnSlidingSelection } from '../../data/selectionSlide.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { unitLabel } from '../../ui/unitLabels.js';
 import { nextCockpitNearContacts } from '../../data/cockpitAirLod.js';
@@ -26,7 +27,6 @@ import {
   trackedIconColor,
 } from '../../data/trackedAircraftIcon.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
-import { julianToEpochMs } from '../../geo/julian.js';
 import { renderedFrames } from '../../data/renderedFrames.js';
 import { clone, distanceSquared, vec } from '../../geo/vector.js';
 import { trailHeadLine } from '../../data/modelVisualAnchor.js';
@@ -51,6 +51,7 @@ import {
 import {
   drawTrailSegments,
   historyFixEpochMs,
+  keepTrailPositions,
   trailBodyCount,
   trailBodySegments,
   trailHeadCurvePoints,
@@ -391,12 +392,7 @@ export function createTracking({
       flightState._trailRefreshedAtMs = nowMs;
       // The trail now keeps its token (and its floor work) until the read
       // answers: a read that fails leaves it as it is.
-      _backfillTrail(
-        flightState._trackedIcao,
-        flightState._trailBackfillToken,
-        Infinity,
-        { refresh: true },
-      );
+      _backfillTrail(flightState._trackedIcao, flightState._trailBackfillToken);
     }
   }
 
@@ -594,33 +590,26 @@ export function createTracking({
     }
     _refreshTrailDisplay();
 
-    const oldestFixEpochSec = history.length
-      ? julianToEpochMs(history[0].time) / 1000
-      : Infinity;
+    // The track read now is the trail up to its newest fix, then the live
+    // reports after it, as each read again is: the reports seeded above are
+    // where the aircraft was drawn at each poll, not the source's fixes, and
+    // only stand in until the read answers (a read that fails keeps them).
     flightState._trailRefreshedAtMs = flightState.now();
-    _backfillTrail(icao24, flightState._trailBackfillToken, oldestFixEpochSec);
+    _backfillTrail(icao24, flightState._trailBackfillToken);
   }
 
   /**
-   * Fire-and-forget OpenSky /tracks backfill. On success, splices
-   * waypoints strictly older than the oldest seeded fix AHEAD of the locally
-   * accumulated fine segment, capped at TRAIL_MAX_POINTS (newest kept). Any
-   * failure (404/429/timeout/malformed) silently keeps the local-only trail.
+   * Fire-and-forget read of the source's track, on selection and again each
+   * TRAIL_REFRESH_MS while tracked. On success the track replaces every trail
+   * fix up to its newest waypoint, and the live reports after that join it,
+   * capped at TRAIL_MAX_POINTS (newest kept). Any failure (404/429/timeout/
+   * malformed) or an empty track keeps the trail as it is.
    * @param {string} icao24 - ICAO 24-bit transponder address being tracked.
    * @param {number} token - Backfill token captured at request time.
-   * @param {number} oldestFixEpochSec - Epoch seconds of the oldest seeded fix.
-   * @param {{refresh?: boolean}} [options] - `refresh`: the track read again
-   *   while tracked (TRAIL_REFRESH_MS); it replaces every trail fix up to its
-   *   newest waypoint, and the live reports after that join it.
    * @returns {Promise<void>}
    */
 
-  async function _backfillTrail(
-    icao24,
-    token,
-    oldestFixEpochSec,
-    { refresh = false } = {},
-  ) {
+  async function _backfillTrail(icao24, token) {
     let path = null;
     // Following the world clock, the track ends at the world's time.
     const atMs = followsClock(flightState) ? flightState.now() : undefined;
@@ -637,12 +626,7 @@ export function createTracking({
     } catch {
       return; // silent fallback to the accumulated trail
     }
-    if (
-      !path ||
-      token !== flightState._trailBackfillToken ||
-      icao24 !== flightState._trackedIcao
-    )
-      return;
+    if (!path) return;
 
     // OpenSky track waypoints: [time, latitude, longitude, baro_altitude, true_track, on_ground]
     // Height-datum fix (Task 6): /tracks only ever reports barometric/MSL altitude
@@ -651,6 +635,13 @@ export function createTracking({
     // — geometrically approximate, not exact, same honesty caveat as the live
     // baro-fallback branch of pickRenderAltitudeM.
     await ensureGeoidReady();
+    // Checked after every wait: a read for an aircraft no longer tracked, or
+    // overtaken by a newer read, must not take the trail from that one.
+    if (
+      token !== flightState._trailBackfillToken ||
+      icao24 !== flightState._trackedIcao
+    )
+      return;
     const parsed = [];
     for (const waypoint of path) {
       const {
@@ -662,29 +653,25 @@ export function createTracking({
       const time = observedAtMs / 1000;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       if (atMs !== undefined && !(observedAtMs <= atMs)) continue;
-      if (!Number.isFinite(time) || time >= oldestFixEpochSec) continue;
+      if (!Number.isFinite(time)) continue;
       parsed.push({
         lat,
         lon,
         baroAlt,
         onGround: waypoint.onGround === true,
         timeMs: observedAtMs,
+        track: waypoint.courseDeg,
       });
     }
-    if (refresh) {
-      if (!parsed.length) return;
-      // The read answered: the trail drawn so far, and its floor work, give
-      // way to this one.
-      token = ++flightState._trailBackfillToken;
-    }
-    // Read again: the track is the trail up to its newest waypoint, and only
-    // the live reports after it stay.
-    const newestMs = parsed.length
-      ? parsed[parsed.length - 1].timeMs
-      : -Infinity;
-    const liveFixes = refresh
-      ? () => flightState._trailFixes.filter((fix) => fix.timeMs > newestMs)
-      : () => flightState._trailFixes;
+    if (!parsed.length) return;
+    // The read answered: the trail drawn so far, and its floor work, give
+    // way to this one.
+    token = ++flightState._trailBackfillToken;
+    // The track is the trail up to its newest waypoint, and only the live
+    // reports after it stay.
+    const newestMs = parsed[parsed.length - 1].timeMs;
+    const liveFixes = () =>
+      flightState._trailFixes.filter((fix) => fix.timeMs > newestMs);
     // Floor every waypoint on the ground along the track so low baro segments
     // never dive below the mesh (see data/trailFloor). Only a positive baro altitude is
     // a height: the feed sends 0 (or nothing) for a waypoint with no
@@ -694,11 +681,12 @@ export function createTracking({
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
     await floorTrailHistory({
-      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs }) => ({
+      points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs, track }) => ({
         lat,
         lon,
         onGround,
         timeMs,
+        track,
         heightM: baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null,
       })),
       groundFloor: services.groundFloor,
@@ -707,7 +695,10 @@ export function createTracking({
       current,
       fixes: liveFixes,
       show: (fixes) => {
-        flightState._trailFixes = fixes;
+        flightState._trailFixes = keepTrailPositions(
+          flightState._trailFixes,
+          fixes,
+        );
         _refreshTrailDisplay();
       },
       groundNow: () => ({
@@ -1042,13 +1033,37 @@ export function createTracking({
     return lines.join('\n');
   }
 
+  function _buildTrackedLabelModel(icao24) {
+    const info = flightState.records.data.get(icao24);
+    const squawk = info?.squawk;
+    const emergency =
+      info?.emergency?.severity === 'emergency' ||
+      squawk === '7500' ||
+      squawk === '7600' ||
+      squawk === '7700';
+    const stale = _trackedStaleCue(icao24);
+    const model = trackedLabelModelFromText(
+      _trackedLabelText(icao24),
+      emergency ? '#FF4444' : '#39d0ff',
+    );
+    if (emergency) {
+      // i18n-ignore: canonical native-card status token
+      model.status = 'EMERGENCY';
+      model.emphasis = true;
+    } else if (stale.dimmed) {
+      // i18n-ignore: canonical native-card status token
+      model.status = 'STALE';
+    }
+    return model;
+  }
+
   /** Write the explicit tracked presentation model and refresh its host entry. */
 
   function _updateTrackedLabelModel(icao24) {
     if (!flightState._trackedEntity || icao24 !== flightState._trackedIcao)
       return;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(_trackedLabelText(icao24), '#39d0ff');
+      _buildTrackedLabelModel(icao24);
     refreshTrackedReadout(flightState._trackedEntity);
     // The readout and the context slot describe the same contact — refresh them
     // together so voice never narrates a fix the card has already replaced.
@@ -1185,7 +1200,7 @@ export function createTracking({
       flightState._viewer,
       (aheadMs) =>
         icons.position(icao24, parts.icons._displayMs() + aheadMs, vec()),
-      { clockId: 'flights' },
+      { clockId: 'flights', selection: { layerId: 'flights', id: icao24 } },
     );
   }
 
@@ -1226,6 +1241,7 @@ export function createTracking({
     const iconCourse = icons.course(icao24, t);
     flightState._displayCourse.set(icao24, iconCourse);
     flightState._trackedIcao = icao24;
+    parts.icons?._applyIconPresentation?.(icao24);
     _resetTrackedSelectionState(); // fresh selection: enter at the ENTER ceiling, full load-retry budget
     flightState._cachedDRFrame = -1;
     flightState._lastTrackedRotation =
@@ -1319,7 +1335,7 @@ export function createTracking({
     entityRecord(flightState._trackedEntity).trackedId = `flights:${icao24}`;
     entityRecord(flightState._trackedEntity).sprite = sprite;
     entityRecord(flightState._trackedEntity).labelModel =
-      trackedLabelModelFromText(_trackedLabelText(icao24), '#39d0ff');
+      _buildTrackedLabelModel(icao24);
 
     // A follow (Follow, voice, a share link) has no view of the plane to
     // keep: a billboard has a ~zero bounding sphere, so the renderer's default
@@ -1503,15 +1519,7 @@ export function createTracking({
           flightState._trackedIcao &&
           pickedIcao === flightState._trackedIcao
         ) {
-          followOnSecondClick('flights', pickedIcao, {
-            isFollowed: _trackedIsFollowed,
-            follow: () => {
-              _cancelPendingTrackingRestore();
-              if (!_followTracked()) return false;
-              _publishTrackedSelection(pickedIcao, 'user');
-              return true;
-            },
-          });
+          _secondClick(pickedIcao);
           return;
         }
 
@@ -1538,10 +1546,27 @@ export function createTracking({
       // stationary press may select above, but cannot release existing tracking.
       if (!isTrackingClickGesture(gesture)) return;
       if (flightState._trackedIcao) {
+        // Where its slide began: a second click on it (selectionSlide.js).
+        const icao = flightState._trackedIcao;
+        if (isOnSlidingSelection('flights', icao, event.position))
+          return _secondClick(icao);
         _cancelPendingTrackingRestore();
         _clearTracking(false, { origin: 'user' });
       }
     });
+
+    /** A second click on the selected plane follows it. */
+    function _secondClick(icao) {
+      followOnSecondClick('flights', icao, {
+        isFollowed: _trackedIsFollowed,
+        follow: () => {
+          _cancelPendingTrackingRestore();
+          if (!_followTracked()) return false;
+          _publishTrackedSelection(icao, 'user');
+          return true;
+        },
+      });
+    }
 
     document.addEventListener('keydown', _onKeyDown);
   }

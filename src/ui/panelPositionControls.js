@@ -50,6 +50,25 @@ export class PanelPositionControls {
     }
   }
 
+  /**
+   * One-time cleanup for visitors whose storage holds a stray `'0'` on
+   * `pp-toggles` written by the old wheel-trap, tour, or style-hotkey paths.
+   */
+  _resetStrayDisplayOpen() {
+    try {
+      const marker = `${this._panelCollapseStorageKey('pp-toggles')}.reset1`;
+      if (localStorage.getItem(marker)) return;
+      localStorage.setItem(marker, '1');
+      if (
+        localStorage.getItem(this._panelCollapseStorageKey('pp-toggles')) ===
+        '0'
+      )
+        localStorage.removeItem(this._panelCollapseStorageKey('pp-toggles'));
+    } catch {
+      // storage unavailable
+    }
+  }
+
   _panelCollapseStorageKey(panelId) {
     return `godsEyeView.${PANEL_LAYOUT_STORAGE_VERSION}.panelCollapsed.${panelId}`;
   }
@@ -68,7 +87,7 @@ export class PanelPositionControls {
         // storage unavailable
       }
     }
-    // DISPLAY starts COLLAPSED for a first-time visitor, then respects the
+    // VISUAL starts COLLAPSED for a first-time visitor, then respects the
     // user's persisted choice like every other panel.
     if (panelId === 'pp-toggles' && stored === null) collapsed = true;
     this._presentPanel(panelEl, { collapsed });
@@ -83,6 +102,11 @@ export class PanelPositionControls {
   }
 
   _savePanelCollapsedState(panelId, collapsed) {
+    const panelEl =
+      typeof document !== 'undefined'
+        ? document.getElementById?.(panelId)
+        : null;
+    if (panelEl?.dataset) panelEl.dataset.collapsedPreference = 'stored';
     try {
       localStorage.setItem(
         this._panelCollapseStorageKey(panelId),

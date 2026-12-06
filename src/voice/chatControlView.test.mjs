@@ -10,6 +10,9 @@ import { installEntityContext } from '../ui/entityContextBridge.js';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { createControls as createWildlifeControls } from '../layers/wildlifeSightings/controls.js';
 import { normalizeInatObservations } from '../layers/wildlifeSightings/records.js';
+import { createControls as createInstallationControls } from '../layers/installations/controls.js';
+import { baladSite } from '../testSupport/baladInstallation.mjs';
+import { setLocale } from '../i18n/index.js';
 import { bindChatControl } from './chatControl.js';
 import { CLOUD_VOICE_AUTH_STORAGE_KEY } from './cloudVoiceAuth.js';
 import { createTestVoiceUi } from '../testSupport/voiceUi.mjs';
@@ -264,6 +267,51 @@ test('Ask GEV uses the approved precision and omits unconfirmed wildlife positio
   assert.equal(retried.lat, undefined);
   assert.equal(retried.lon, undefined);
   assert.equal(retried.approximateCellCenter, undefined);
+});
+
+test('Ask GEV echoes a mapped site as its chip names it and sends the model its data name', async (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  const pinia = createPinia();
+  const { ui, session, send, texts } = chat(t, { pinia });
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  const balad = baladSite();
+  const id = 'military-installations';
+  const { methods: module } = createInstallationControls({
+    state: { enabled: true, records: [balad] },
+    services: {},
+    parts: {},
+    source: {},
+  });
+  const manager = {
+    layers: new Map([[id, { id, module }]]),
+    isEnabled: (layerId) => layerId === id,
+  };
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => manager,
+  });
+  const cards = useEntityCardStore(pinia);
+  t.after(() => {
+    cards.clear();
+    disconnect();
+    input.destroy();
+  });
+  assert.ok(cards.select({ layerId: id, id: balad.id }));
+  cards.ask();
+  await flush();
+  assert.deepEqual(
+    ui.state.chat.attachments.map((item) => item.name),
+    ['Авиабаза Балад'],
+  );
+  await send('Что рядом?');
+  const command = session.sent.at(-1);
+  const [reference] = JSON.parse(command.slice(command.lastIndexOf('\n') + 1));
+  assert.equal(reference.name, 'Авиабаза Балад');
+  assert.equal(reference.dataName, 'Balad Air Base');
+  assert.equal(texts().at(-1), 'user:Что рядом?\n📎 Авиабаза Балад');
 });
 
 test('a revealed reply writes only the message list each frame', async (t) => {
@@ -733,3 +781,39 @@ for (const pending of [false, true]) {
     );
   });
 }
+
+test('view-changing actions auto-minimize expanded chat once per turn and reset status on result/empty completion', async (t) => {
+  const { ui, session, send } = chat(t);
+  ui.emit('chat-button');
+  assert.equal(ui.state.chat.open, true);
+  assert.equal(ui.state.chat.minimized, false);
+
+  await send('Count ships in view');
+  // Read-only query leaves expanded chat panel open.
+  session.emit({ type: 'action-call', name: 'analyst_query' });
+  assert.equal(ui.state.chat.minimized, false);
+  assert.equal(ui.state.chat.miniReply, 'Working on the map…');
+  session.emit({
+    type: 'action-result',
+    name: 'analyst_query',
+    result: { ok: true },
+  });
+  assert.equal(ui.state.chat.miniReply, 'Thinking…');
+  session.emit({ type: 'completion', status: 'completed' });
+  // Empty final reply clears the transient status instead of stranding "Working on the map…".
+  assert.equal(ui.state.chat.miniReply, '');
+
+  // A view-changing action steps expanded chat down to its compact strip once.
+  await send('Take me to Istanbul and show only Turkish Airlines flights');
+  session.emit({ type: 'action-call', name: 'fly_to_location' });
+  assert.equal(ui.state.chat.open, true);
+  assert.equal(ui.state.chat.minimized, true);
+
+  // If the user explicitly restores during the turn, subsequent actions do not re-minimize.
+  ui.emit('chat-restore');
+  assert.equal(ui.state.chat.minimized, false);
+  session.emit({ type: 'action-call', name: 'spotlight_entities' });
+  assert.equal(ui.state.chat.minimized, false);
+  session.emit({ type: 'completion', status: 'completed' });
+  assert.equal(ui.state.chat.miniReply, '');
+});

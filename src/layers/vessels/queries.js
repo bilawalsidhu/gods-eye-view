@@ -1,4 +1,5 @@
 import { distance } from '../../geo/vector.js';
+import { canvasOf, findCamera } from '../../render/rendererOf.js';
 import { t, msg } from '../../i18n/index.js';
 import { vesselCockpitInfo } from './cockpitSubject.js';
 import { finiteNumber } from './records.js';
@@ -7,7 +8,11 @@ import {
   VESSEL_OVERLAY_SOURCE_ID,
   vesselTypeCss,
 } from '../../data/vesselLabels.js';
-import { nonVesselKind, normalizeMmsi } from '../../data/vesselTypes.js';
+import {
+  nonVesselKind,
+  normalizeMmsi,
+  vesselCategory,
+} from '../../data/vesselTypes.js';
 import { greatCircleMeters } from '../../geoDistance.js';
 import {
   AIS_DEGRADED_STATUSES,
@@ -38,6 +43,21 @@ function localizeFeedLabel(raw) {
 const UUID_KEY =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const CIVILIAN_CATALOGUE_CATEGORIES = new Set([
+  'cargo',
+  'tankers',
+  'passenger',
+  'fishing',
+  'leisure',
+]);
+
+/** Whether a record is a civilian vessel the Bridge may step to, by category. */
+function civilianCatalogueVessel(record) {
+  return Boolean(
+    record && CIVILIAN_CATALOGUE_CATEGORIES.has(vesselCategory(record)),
+  );
+}
+
 export function createQueries({
   vesselState,
   services,
@@ -57,6 +77,23 @@ export function createQueries({
   function radarColor(record) {
     const mark = nonVesselKind(record);
     return mark ? NON_VESSEL_STYLES[mark].css : vesselTypeCss(record.type);
+  }
+
+  const radarName = (record) => String(record.name || record.mmsi || '');
+
+  /** A record as a radar row; a ship with no id still needs a key of its own. */
+  function radarContact(record, index) {
+    return {
+      id: record.id ? String(record.id) : `unkeyed:${index}`,
+      name: radarName(record),
+      latitude: record.lat,
+      longitude: record.lon,
+      course: finiteNumber(record.course),
+      heading: finiteNumber(record.heading),
+      type: String(record.type || ''),
+      color: radarColor(record),
+      stale: (record.missedRefreshes || 0) > 0,
+    };
   }
 
   /**
@@ -88,15 +125,72 @@ export function createQueries({
   /** Each vessel's detection object, reused while its record is. */
   const detectionObjects = new WeakMap();
 
+  /** Camera pose and viewport height for true-size bracket sizing, read once per sweep. */
+  const view = { pose: null, viewportHeight: 0 };
+
+  function readCameraPosition() {
+    if (!state.viewer) return null;
+    const cam = findCamera(state.viewer);
+    view.pose = cam?.pose?.() ?? null;
+    view.viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
+    return view.pose?.position ?? cam?.position ?? null;
+  }
+
+  /**
+   * Whether the bridge can select this vessel right now. Shared by the
+   * Previous button's state and the step itself.
+   * @param {string} id Vessel id.
+   * @returns {boolean}
+   */
+  function bridgeSelectable(id) {
+    const target = recordFor(String(id));
+    return Boolean(
+      civilianBridge() &&
+      String(target?.id) !== state.cockpitSubjectId &&
+      bridgeTarget(target),
+    );
+  }
+
+  /**
+   * Whether the ridden ship is a civilian vessel whose bridge may step to
+   * others: the feed is on and the subject's category qualifies.
+   * @returns {boolean}
+   */
+  function civilianBridge() {
+    const subject = state.cockpitSubjectId;
+    return Boolean(
+      state.feed.enabled &&
+      subject &&
+      civilianCatalogueVessel(recordFor(subject)),
+    );
+  }
+
+  /**
+   * Whether a record is a vessel the bridge may step to: keyed, civilian,
+   * fresh, shown and drawn on known ground.
+   * @param {object|null} record
+   * @returns {boolean}
+   */
+  function bridgeTarget(record) {
+    return Boolean(
+      record?.id &&
+      civilianCatalogueVessel(record) &&
+      !(record.missedRefreshes > 0) &&
+      shown(record) &&
+      !groundPending(record),
+    );
+  }
+
   /**
    * A vessel's detection object where it is drawn now (its icon, or its
    * model on the water), or null when it is not drawn: past the horizon, not
    * there yet at the time drawn, or the ship the bridge camera rides with
    * its icon hidden (drawn as its model, it still counts).
    * @param {Object} record
+   * @param {{x: number, y: number, z: number}|null} [camPos]
    * @returns {Object|null}
    */
-  function detectableObject(record) {
+  function detectableObject(record, camPos = undefined) {
     const visual = components.rendering.getVisual(record);
     if (!visual.visible) return null;
     if (
@@ -120,8 +214,37 @@ export function createQueries({
       };
       detectionObjects.set(record, object);
     }
+    const eyePos = camPos === undefined ? readCameraPosition() : camPos;
+    const rangeM = eyePos ? distance(eyePos, position) : NaN;
     object.position = position;
+    components.rendering.sizeDetectionBracket(
+      object,
+      record,
+      rangeM,
+      position,
+      view.pose,
+      view.viewportHeight,
+    );
     object.skipLabel = record === state.selectedRecord;
+    object.shipType = record.type;
+    object.typeBroad = record.typeBroad;
+    object.virtual = Boolean(record.virtual);
+    object.mmsi = record.mmsi;
+    object.flagCode = record.flagCode;
+    object.flag = record.flag;
+    object.country = record.country;
+    object.name = record.name;
+    object.lat = Number.isFinite(visual.drawnLat)
+      ? visual.drawnLat
+      : record.lat;
+    object.lon = Number.isFinite(visual.drawnLon)
+      ? visual.drawnLon
+      : record.lon;
+    object.headingDeg = Number.isFinite(record.heading)
+      ? record.heading
+      : Number.isFinite(record.course)
+        ? record.course
+        : Number.NaN;
     // Text is rebuilt only when what it shows changes in place.
     const name = record.name || record.mmsi || 'VESSEL';
     if (object.id !== name) object.id = name;
@@ -257,8 +380,13 @@ export function createQueries({
   /** True when a raw AIS row can enter the production vessel normalizer. */
 
   function hasUsableVesselCoordinates(row) {
+    const lat = Number(row?.lat);
+    const lon = Number(row?.lon);
     return (
-      Number.isFinite(Number(row?.lat)) && Number.isFinite(Number(row?.lon))
+      Number.isFinite(lat) &&
+      Number.isFinite(lon) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lon) <= 180
     );
   }
 
@@ -351,18 +479,20 @@ export function createQueries({
   }
 
   /**
-   * Ellipsoidal render height (m) for a sea-surface object: the local geoid
-   * undulation N plus a small lift. The sea surface ≈ the geoid, which sits
-   * −106…+85 m off the WGS84 ellipsoid worldwide (Rotterdam ≈ +45 m — at
-   * height 0 the tile sea mesh occludes every chevron; Houston ≈ −27 m).
+   * Ellipsoidal render height (m) for a water-surface object: the surface's
+   * ellipsoidal height plus a small lift. At sea that is the local geoid
+   * undulation N: the sea surface ≈ the geoid, which sits −106…+85 m off the
+   * WGS84 ellipsoid worldwide (Rotterdam ≈ +45 m — at height 0 the tile sea
+   * mesh occludes every chevron; Houston ≈ −27 m). Inland it is the lake's or
+   * river's own level (tracking.currentWaterSurfaceM).
    * Pure seam, exported for unit tests.
-   * @param {number|null|undefined} geoidN - Undulation N (m), or null/undefined while the grid is cold.
-   * @param {number} liftM - Lift above the sea surface (m).
-   * @returns {number} Ellipsoidal height h = N + lift (N treated as 0 when absent).
+   * @param {number|null|undefined} surfaceM - Surface height (m), or null/undefined while the geoid grid is cold.
+   * @param {number} liftM - Lift above the water surface (m).
+   * @returns {number} Ellipsoidal height h = surface + lift (surface treated as 0 when absent).
    */
 
-  function vesselDatumHeightM(geoidN, liftM) {
-    return (Number.isFinite(geoidN) ? geoidN : 0) + liftM;
+  function vesselDatumHeightM(surfaceM, liftM) {
+    return (Number.isFinite(surfaceM) ? surfaceM : 0) + liftM;
   }
 
   function normalizeSelectionId(value) {
@@ -492,7 +622,6 @@ export function createQueries({
         Number.isFinite(maxCount) && maxCount > 0 ? Math.floor(maxCount) : 60;
       const center = { lat, lon };
       const subject = state.cockpitSubjectId;
-
       const entries = [];
       records.forEach((record, index) => {
         if (subject && String(record.id) === subject) return;
@@ -501,22 +630,77 @@ export function createQueries({
           lat: record.lat,
           lon: record.lon,
         });
-        if (!(distanceM <= rangeM)) return;
+        if (!Number.isFinite(distanceM) || distanceM > rangeM) return;
         entries.push({ record, index, distanceM });
       });
       entries.sort((a, b) => a.distanceM - b.distanceM);
-      return entries.slice(0, cap).map(({ record, index }) => ({
-        // A ship with no id still needs a key of its own on the scope.
-        id: record.id ? String(record.id) : `unkeyed:${index}`,
-        name: String(record.name || record.mmsi || ''),
-        latitude: record.lat,
-        longitude: record.lon,
-        course: finiteNumber(record.course),
-        heading: finiteNumber(record.heading),
-        type: String(record.type || ''),
-        color: radarColor(record),
-        stale: (record.missedRefreshes || 0) > 0,
-      }));
+      return entries
+        .slice(0, cap)
+        .map(({ record, index }) => radarContact(record, index));
+    },
+
+    /** One pass for the nearest unvisited bridge target and the nearest
+     * shown civilian vessels beyond the radar range. */
+    bridgeNeighbours(
+      lat,
+      lon,
+      { excludeIds = [], beyondM = null, beyondLimit = 0 } = {},
+    ) {
+      const records = state.records.all;
+      if (!Array.isArray(records) || !civilianBridge())
+        return { next: null, beyond: [] };
+      const cap = Math.floor(beyondLimit);
+      const wantBeyond = cap > 0 && Number.isFinite(beyondM);
+      const excluded = new Set(excludeIds.map(String));
+      const center = { lat, lon };
+      const entries = [];
+      let next = null;
+      records.forEach((record, index) => {
+        if (String(record.id) === state.cockpitSubjectId) return;
+        const target = !excluded.has(String(record.id)) && bridgeTarget(record);
+        const listed =
+          wantBeyond && shown(record) && civilianCatalogueVessel(record);
+        if (!target && !listed) return;
+        const distanceM = greatCircleMeters(center, {
+          lat: record.lat,
+          lon: record.lon,
+        });
+        if (!Number.isFinite(distanceM)) return;
+        if (target && (!next || distanceM < next.distanceM))
+          next = { record, index, distanceM };
+        if (!listed || distanceM <= beyondM) return;
+        if (entries.length === cap && distanceM >= entries[cap - 1].distanceM)
+          return;
+        let at = entries.length;
+        while (at > 0 && distanceM < entries[at - 1].distanceM) at -= 1;
+        entries.splice(at, 0, { record, index, distanceM });
+        if (entries.length > cap) entries.pop();
+      });
+      const contact = ({ record, index, distanceM }) => ({
+        ...radarContact(record, index),
+        distanceM,
+      });
+      return { next: next && contact(next), beyond: entries.map(contact) };
+    },
+
+    /** See bridgeSelectable above. */
+    bridgeSelectable,
+
+    /**
+     * A loaded vessel's name as the radar shows it (else its MMSI), or ''.
+     * @param {string} id Vessel id.
+     * @returns {string}
+     */
+    vesselName(id) {
+      const record = recordFor(String(id));
+      return record ? radarName(record) : '';
+    },
+
+    /** Select an eligible civilian vessel without letting the map take over the bridge camera. */
+    selectBridgeVessel(id) {
+      if (!bridgeSelectable(id)) return false;
+      components.selection.selectVessel(recordFor(String(id)));
+      return true;
     },
 
     /**
@@ -598,7 +782,14 @@ export function createQueries({
     getContextRecord(key, { exact = false } = {}) {
       if (!state.feed.enabled) return null;
       const record = state.records.byId.get(key);
-      if (record) return mapAnalystRecord(record);
+      // The card also shows when the position was fixed.
+      if (record)
+        return {
+          ...mapAnalystRecord(record),
+          positionEpochSec: Number.isFinite(record.lastPositionEpoch)
+            ? record.lastPositionEpoch
+            : null,
+        };
       return exact ? null : undefined;
     },
 
@@ -728,29 +919,43 @@ export function createQueries({
     /**
      * Describe the selected vessel for the Cockpit bridge view.
      * @returns {object|null} `vesselCockpitInfo` fields plus `seaSurfaceHeightM`
-     *   (the height of what it stands on or flies at: the local geoid for a
-     *   vessel, a station's ground, a SAR aircraft's altitude) and
-     *   `markHeightM` (the height the sprite is drawn at), or null when the
-     *   layer is off, nothing is selected or it is a station whose ground
+     *   (the bridge's floor, which it raises onto the water it reads off the
+     *   scene: the local geoid, or the water the ship is drawn on where that
+     *   lies lower, as on a flat globe or the Caspian; a station's ground; a
+     *   SAR aircraft's altitude) and `markHeightM` (the height the sprite is
+     *   drawn at: on a lake or river, the water's own level), or null when
+     *   the layer is off, nothing is selected or it is a station whose ground
      *   is not known yet.
      */
     getCockpitSubject() {
       if (!state.feed.enabled) return null;
-      const info = vesselCockpitInfo(state.selectedRecord);
-      if (!info || groundPending(state.selectedRecord)) return null;
-      // The surface under it and its mark's height as the layer draws it: a
-      // station's ground, a SAR aircraft's reported altitude, else the sea.
       const record = state.selectedRecord;
+      const info = vesselCockpitInfo(record);
+      if (!info || groundPending(record)) return null;
+      // The surface under it and its mark's height as the layer draws it: a
+      // station's ground, a SAR aircraft's reported altitude, else the water
+      // (read without moving the level the drawing keeps for the ship).
       const heightM = (liftM) =>
         components.rendering.anchorHeightM(
           info.latitude,
           info.longitude,
           liftM,
           record,
+          false,
         );
+      let seaSurfaceHeightM = heightM(0);
+      // A ship's bridge floor: the sea, or the water it is drawn on where
+      // that lies lower (a flat globe's 0, the Caspian). Raised water above
+      // it the bridge reads off the scene itself.
+      const geoidN = components.tracking.currentGeoidN(
+        info.latitude,
+        info.longitude,
+      );
+      if (!components.rendering.overGround(record) && Number.isFinite(geoidN))
+        seaSurfaceHeightM = Math.min(seaSurfaceHeightM, geoidN);
       return {
         ...info,
-        seaSurfaceHeightM: heightM(0),
+        seaSurfaceHeightM,
         markHeightM: heightM(VESSEL_LIFT_M),
       };
     },
@@ -825,10 +1030,24 @@ export function createQueries({
      * @param {number} [options.seed] - Seed offset for stride sampling.
      * @returns {Array<{position: {x: number, y: number, z: number}, id: string, type: string, skipLabel: boolean, cardSourceId: string, cardEntryId: string}>}
      */
+    getDetectableObjectById(id) {
+      if (!state.feed.enabled || !state.icons?.show || id == null) return null;
+      const record = state.records.byId?.get(id);
+      return record ? detectableObject(record) : null;
+    },
+
+    getTrackedDetectableObject() {
+      if (!state.feed.enabled || !state.icons?.show || !state.selectedRecord)
+        return null;
+      return detectableObject(state.selectedRecord);
+    },
+
     getDetectableObjects(options = {}) {
-      if (!state.feed.enabled || !state.icons?.show) return [];
+      const result = (state._detectionResult ??= []);
+      result.length = 0;
+      if (!state.feed.enabled || !state.icons?.show) return result;
       const records = state.records.all;
-      if (!Array.isArray(records) || !records.length) return [];
+      if (!Array.isArray(records) || !records.length) return result;
 
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
@@ -838,16 +1057,18 @@ export function createQueries({
       const stride = Math.max(1, Math.ceil(records.length / maxCount));
       const start = seed % stride;
 
+      const camPos = readCameraPosition();
       const selected = state.selectedRecord;
-      const result = [];
-      const selectedObject = selected ? detectableObject(selected) : null;
+      const selectedObject = selected
+        ? detectableObject(selected, camPos)
+        : null;
       if (selectedObject) result.push(selectedObject);
       for (let idx = 0; idx < records.length; idx += 1) {
         if (result.length >= maxCount) break;
         if ((idx - start) % stride !== 0) continue;
         const record = records[idx];
         if (record === selected) continue;
-        const object = detectableObject(record);
+        const object = detectableObject(record, camPos);
         if (object) result.push(object);
       }
       return result;

@@ -13,6 +13,8 @@
  * - `canvasOwned`: the overlay canvas draws the badge; the icon stays as a
  *   faint pick target at the canvas anchor.
  * - `shown`, `surfaceCheckedFor`: whether the icon shows and the anchor last checked.
+ * - `sampledBeforeFloor`: a checked depth sample taken before the floor
+ *   resolved; the floor window applies to it once it does.
  */
 import { createEntityStore } from '../../data/entityRecords.js';
 import {

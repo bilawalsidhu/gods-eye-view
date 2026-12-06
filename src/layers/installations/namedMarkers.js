@@ -1,4 +1,8 @@
-import { installationClassLabel, installationTitle } from './classLabel.js';
+import {
+  installationClassLabel,
+  installationDisplayName,
+  installationTitle,
+} from './classLabel.js';
 import {
   MILITARY_LABEL_CAP,
   MILITARY_POINT_CAP,
@@ -180,14 +184,55 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
     if (!viewer) return;
     points ??= drawOf(viewer).points({ id: setId, horizonCull: true });
     points.show = state.enabled;
-    const named = records
+    const rawNamed = records
       .filter((r) => r.namedArea || r.id === state.selectedId)
       .sort(
         (a, b) =>
           Number(b.id === state.selectedId) -
             Number(a.id === state.selectedId) || b.areaM2 - a.areaM2,
-      )
-      .slice(0, MILITARY_POINT_CAP);
+      );
+    // Deduplicate same-title non-touching OSM fragments within 50 km (e.g.
+    // an airfield polygon and a separate base relation both named "Edwards Air
+    // Force Base"), keeping the selected or largest-area canonical installation.
+    const named = [];
+    const keptByTitle = new Map();
+    for (
+      let i = 0;
+      i < rawNamed.length && named.length < MILITARY_POINT_CAP;
+      i++
+    ) {
+      const record = rawNamed[i];
+      const titleKey = installationTitle(record.name).trim().toLowerCase();
+      if (titleKey && record.id !== state.selectedId) {
+        const prior = keptByTitle.get(titleKey);
+        if (prior) {
+          let duplicate = false;
+          for (let j = 0; j < prior.length; j++) {
+            const p = prior[j];
+            const dLatM = (record.latitude - p.latitude) * 111_320;
+            const dLonM =
+              (record.longitude - p.longitude) *
+              111_320 *
+              Math.cos((record.latitude * Math.PI) / 180);
+            const d2 = dLatM * dLatM + dLonM * dLonM;
+            if (d2 > 1 && d2 <= 50_000 * 50_000) {
+              duplicate = true;
+              break;
+            }
+          }
+          if (duplicate) continue;
+        }
+      }
+      named.push(record);
+      if (titleKey) {
+        let list = keptByTitle.get(titleKey);
+        if (!list) {
+          list = [];
+          keptByTitle.set(titleKey, list);
+        }
+        list.push(record);
+      }
+    }
     const keep = new Set(named.map((r) => r.id));
     for (const record of named) {
       if (markers.has(record.id)) continue;
@@ -230,7 +275,7 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
             id: record.id,
             source: LAYER_ID,
             position,
-            title: installationTitle(record.name),
+            title: installationDisplayName(record),
             priority: record.areaM2 || 0,
             accent: COLOR_BY_CLASS[record.class] || '#9ca6b0',
           }),
@@ -250,7 +295,7 @@ export function createNamedMarkers({ state, services, parts, overlayHost }) {
           ]
         : [];
       marker.entry.position = position;
-      marker.entry.title = installationTitle(record.name);
+      marker.entry.title = installationDisplayName(record);
       marker.entry.priority = record.areaM2 || 0;
       entries.push(marker.entry);
       ordered.push(marker);

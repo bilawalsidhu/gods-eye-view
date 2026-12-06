@@ -235,7 +235,7 @@ test('each WFIGS polygon becomes one piece of its fire, born when it was mapped'
   assert.equal(snapshot.fetchedAt, NOW - 1000);
   assert.equal(
     snapshot.note,
-    "Age counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
+    "Last growth counts from WFIGS mapping time, else the record's last edit. Perimeters simplified to ~100 m.",
   );
   assert.equal(snapshot.fires.length, 1);
   const [fire] = snapshot.fires;
@@ -291,6 +291,22 @@ test('a perimeter without its mapping time falls back to the last edit; a future
   );
   assert.equal(skewed.fires[0].lastGrowthTime, NOW);
   assert.equal(skewed.pieces[0].born, NOW);
+});
+
+test("a fire's perimeter time is its polygon's own date, never its last edit", () => {
+  const [dated, edited] = firePerimeterSnapshot(
+    rowsOf(
+      fixture(1),
+      fixture(2, {
+        attr_UniqueFireIdentifier: 'edited',
+        poly_PolygonDateTime: null,
+      }),
+    ),
+    { now: NOW },
+  ).fires;
+  assert.equal(dated.perimeterTime, 1757940000000);
+  assert.equal(edited.lastGrowthTime, 1757950000000);
+  assert.equal(edited.perimeterTime, null);
 });
 
 test('the revision follows fire ids and update times, not feed order', () => {

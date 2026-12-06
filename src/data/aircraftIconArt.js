@@ -238,12 +238,9 @@ const HELI_BODY = `
              L 4.3,-30.6 L 4.2,-28 L 2.3,-32.1 Z" fill="white" ${STROKE}/>
     <circle cx="0" cy="-11.2" r="3.2" fill="white" ${STROKE}/>`;
 
-/** Main-rotor blade angle of each frame, degrees clockwise. */
-export const ROTOR_ANGLES_DEG = Object.freeze([15, 45, 75]);
-
 /**
- * The helicopter in each rotor frame of {@link ROTOR_ANGLES_DEG}: the disc, two
- * crossed blades, the body over them.
+ * The helicopter in each rotor frame, its blades 15°, 45° and 75° clockwise:
+ * the disc, two crossed blades, the body over them.
  */
 export const HELICOPTER_FRAMES = Object.freeze([
   HELI_DISC +

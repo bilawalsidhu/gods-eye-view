@@ -265,7 +265,7 @@ export function createSubject({ state: layerState, services, parts }) {
               : SUBJECT_PRESENCE.UNCHECKED,
         };
       }
-      // Cockpit already materializes its tracked position on a fixed 20 Hz loop.
+      // Cockpit already materializes its tracked position every rendered frame.
       // If that frame-owned cache is temporarily unavailable, keep the last
       // awareness position instead of allocating/scanning up to 1,000 contacts.
       if (!allowCollectionMaterialization) {
@@ -381,7 +381,7 @@ export function createSubject({ state: layerState, services, parts }) {
 
   /**
    * The subject's photo, for the Contacts panel: the tracked airliner's
-   * Planespotters photo, or the selected vessel's Open Vessel Photos photo.
+   * Planespotters photo, or the selected vessel's Wikimedia Commons photo.
    *
    * The flights layer looks photos up only for the plane it tracks, the
    * vessel layer only for the vessel selected; an installation, a military
@@ -501,6 +501,9 @@ export function createSubject({ state: layerState, services, parts }) {
       // i18n-ignore: MMSI is a radio identity code, as on the vessel card
       label: mmsi && !label.includes(mmsi) ? `${label} · MMSI ${mmsi}` : label,
       memberNames: record.properties?.memberNames || [],
+      // A mapped site's names, for its heading; `label` stays the data name.
+      localNames: record.properties?.localNames,
+      originalName: record.properties?.originalName,
       position: fromDegrees(longitude, latitude, 0),
     };
   }

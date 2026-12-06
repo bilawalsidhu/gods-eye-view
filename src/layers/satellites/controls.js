@@ -1,6 +1,6 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
-import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
+import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { t } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
@@ -8,7 +8,12 @@ import {
   SATELLITE_CLASS_IDS,
   mergeClassVisibility,
 } from './classes.js';
-import { ISS_NORAD, POINT_STYLES, classPointStyle } from './policy.js';
+import {
+  ISS_NORAD,
+  ISS_OVERLAY_SOURCE_ID,
+  POINT_STYLES,
+  classPointStyle,
+} from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
 
 /** satelliteClassText's options, made once rather than per satellite per paint. */
@@ -265,7 +270,26 @@ export function createControls({ state: layerState, services, parts, source }) {
           cat?.group,
           noradId === ISS_NORAD ? ISS_CLASS_TEXT : OTHER_CLASS_TEXT,
         );
+        object.salience =
+          noradId === ISS_NORAD
+            ? 3
+            : cat?.satelliteClass === 'stations'
+              ? 2
+              : 0;
+        if (noradId === ISS_NORAD) {
+          object.cardSourceId = ISS_OVERLAY_SOURCE_ID;
+          object.cardEntryId = String(ISS_NORAD);
+        }
         object.position = position;
+        object.noradId = noradId;
+        object.name = cat?.name || object.id;
+        object.group = cat?.group || '';
+        object.satelliteClass = cat?.satelliteClass || '';
+        object.constellation = cat?.constellation || '';
+        object.category = cat?.category || cat?.satelliteClass || '';
+        object.orbitClass = cat?.orbitClass || '';
+        object.countryCode = cat?.countryCode || cat?.country || '';
+        toLonLatInto(position, object);
         object.skipLabel = isTracked;
         result.push(object);
         if (result.length >= maxCount) break;
@@ -583,7 +607,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     /**
      * Get info about the currently tracked satellite.
-     * @returns {{ noradId: number, name: string, latitude: number, longitude: number, altitudeM: number }|null}
+     * @returns {{ noradId: number, name: string, latitude: number, longitude: number, altitudeM: number, groundTrackDeg: ?number }|null}
      */
     getTrackedInfo() {
       if (
@@ -601,6 +625,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         latitude: pos.latitude,
         longitude: pos.longitude,
         altitudeM: pos.altitude,
+        // Degrees clockwise from north, or null (orbits.js).
+        groundTrackDeg: pos.groundTrackDeg ?? null,
       };
     },
 
@@ -747,10 +773,8 @@ export function createControls({ state: layerState, services, parts, source }) {
      *   Row controls.
      */
     getRowControls() {
-      // A dependency owner (Space Missions) borrows this layer for TLE lookup
-      // with showPoints:false. Nothing is rendered, so a count would describe an
-      // empty sky and a chip write would be silently reverted by that owner's
-      // restore. Surrender the row rather than lie about it.
+      // With its points hidden nothing is rendered, so a count would describe
+      // an empty sky. Surrender the row rather than lie about it.
       if (!layerState._params.showPoints) return { chips: [] };
 
       const classes = _classes();

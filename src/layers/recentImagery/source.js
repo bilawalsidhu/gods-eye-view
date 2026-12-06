@@ -1,5 +1,19 @@
 import { searchHls } from './catalog.js';
-import { gibsTemplate, nonCrossingBoxes, wvsSnapshotUrl } from './model.js';
+import {
+  CATALOG_DAYS,
+  coverageFor,
+  creditFor,
+  gibsTemplate,
+  mergeCandidates,
+  nonCrossingBoxes,
+  PRODUCTS,
+  tenMetreAllowed,
+  validateBox,
+  wvsSnapshotUrl,
+} from './model.js';
+import { createCogClient } from './cogClient.js';
+import { presenceByHalf } from './cogTiles.js';
+import { searchS2Days } from './stac.js';
 
 /**
  * Deadline for one half's response headers, so a day whose other half
@@ -7,6 +21,8 @@ import { gibsTemplate, nonCrossingBoxes, wvsSnapshotUrl } from './model.js';
  */
 const DEFAULT_HALF_DEADLINE_MS = 15_000;
 
+/** Deadline of the Sentinel-2 search, so HLS and VIIRS never wait on it. */
+const DEFAULT_S2_DEADLINE_MS = 10_000;
 /**
  * Worldview Snapshots rejects a BBOX with west > east, so a dateline box is
  * probed as its two non-crossing halves, wider first. A plain box is its
@@ -83,8 +99,8 @@ function probeHalf(
 
 /**
  * Non-enumerable per-half evidence for the box's non-crossing halves:
- * presentBoxes lists the halves Worldview confirmed present, emptyBoxes
- * the halves it confirmed empty. What drapes is decided by drapedParts in rendering.js.
+ * presentBoxes lists the halves confirmed present by Worldview or S2 footprints.
+ * emptyBoxes lists the halves confirmed empty. drapedParts decides what drapes.
  */
 function withHalves(response, { presentBoxes, emptyBoxes }) {
   Object.defineProperties(response, {
@@ -95,9 +111,19 @@ function withHalves(response, { presentBoxes, emptyBoxes }) {
 }
 
 /**
- * NASA-compatible imagery acquisition; transport and URL builders are replaceable.
+ * NASA and Earth Search imagery acquisition; transport and URL builders are replaceable.
+ * search(query) passes maxRecords to the NASA catalogs. Host sources must
+ * honour maxRecords (the maximum per collection) so Context's background read
+ * can stop after one CMR page per collection.
  * Thumbnail responses must expose Data-Present: true for image admission, or
  * false for confirmed empty coverage, including injected getThumbnail sources.
+ * acquire() registers a consumer and returns its release. The worker this source
+ * created stops at the last release and starts again on the next request.
+ * The COG worker fetches Sentinel-2 previews and COG ranges straight from the
+ * public `sentinel-cogs` bucket. These reads use the worker's own fetch
+ * independently of `fetchImpl` and `stacFetchImpl`. `preconnect(origin)` is
+ * called with that bucket's origin as a Sentinel-2 search starts, so the
+ * connection is open when the first scene is read.
  * getThumbnail also sets presentBoxes and emptyBoxes (see withHalves),
  * also on the error it throws when another half was confirmed empty.
  * Without per-half evidence the renderer drapes every side of an HLS
@@ -107,15 +133,123 @@ export function createRecentImagerySource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   thumbnailUrl = wvsSnapshotUrl,
   halfDeadlineMs = DEFAULT_HALF_DEADLINE_MS,
+  s2DeadlineMs = DEFAULT_S2_DEADLINE_MS,
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
+  cog: suppliedCog,
+  stacFetchImpl = (...args) => globalThis.fetch(...args),
+  preconnect = () => {},
 } = {}) {
+  const cog = suppliedCog === undefined ? createCogClient() : suppliedCog;
+  let users = 0;
   return {
+    acquire() {
+      users += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        users -= 1;
+        if (users === 0 && suppliedCog === undefined) cog.close();
+      };
+    },
     credit: 'NASA GIBS',
-    searchHls: (query) => searchHls({ ...query, fetchImpl }),
+    creditFor,
+    /** The COG worker client the renderer drapes Sentinel-2 through. */
+    cog,
+    /**
+     * HLS and VIIRS candidates plus, when `s2` is on, Sentinel-2 10 m ones
+     * for boxes within the 10 m limit. A failed or timed-out Sentinel-2
+     * search is an error entry. s2Cutoff is the day on or before which a cap,
+     * failure or timeout may have left days out, or null. onEarly receives the
+     * NASA days first when Sentinel-2 is still searching. Pass nasa: false to
+     * skip the NASA catalogs.
+     */
+    async search({
+      box,
+      days = CATALOG_DAYS,
+      now = new Date(),
+      signal,
+      s2: wantS2 = true,
+      nasa: wantNasa = true,
+      maxRecords,
+      onEarly,
+    } = {}) {
+      const validated = validateBox(box);
+      const searchS2 =
+        wantS2 &&
+        validated.ok &&
+        tenMetreAllowed(validated.box) &&
+        Number.isFinite(new Date(now).getTime());
+      const searchNasa = Boolean(wantNasa);
+      if (searchS2)
+        try {
+          preconnect(PRODUCTS.S2.stac.assetOrigin);
+        } catch {
+          // Only a head start; the reads connect on their own.
+        }
+      const s2 = searchS2
+        ? searchS2Days({
+            box: validated.box,
+            days,
+            now,
+            fetchImpl: stacFetchImpl,
+            signal,
+            deadlineMs: s2DeadlineMs,
+            setTimeoutImpl,
+            clearTimeoutImpl,
+          })
+        : null;
+      let s2Pending = Boolean(s2);
+      const settled = () => {
+        s2Pending = false;
+      };
+      s2?.then(settled, settled);
+      const found = searchNasa
+        ? await searchHls({ box, days, now, signal, fetchImpl, maxRecords })
+        : { candidates: [], truncated: false, errors: [] };
+      if (!s2) return found;
+      signal?.throwIfAborted();
+      if (searchNasa && s2Pending && typeof onEarly === 'function')
+        onEarly(found);
+      const stac = await s2;
+      const candidates = stac.candidates.map((c) => ({
+        ...c,
+        coverage: coverageFor(c, validated.box),
+      }));
+      return {
+        candidates: mergeCandidates([found.candidates, candidates]),
+        truncated: found.truncated,
+        s2Cutoff: stac.cutoff,
+        errors: stac.error
+          ? [...found.errors, { product: 'S2', message: stac.error }]
+          : found.errors,
+      };
+    },
     async getThumbnail(candidate, box, { size = 256, signal } = {}) {
       signal?.throwIfAborted();
       const halves = requestBoxes(box);
+      if (PRODUCTS[candidate?.product]?.cog) {
+        // Sentinel-2: the scenes' own previews, drawn by the COG worker. The
+        // footprints say which halves of the box have data.
+        const evidence = presenceByHalf(candidate.granules ?? [], halves);
+        if (!evidence.presentBoxes.length)
+          return withHalves(
+            new Response(null, { headers: { 'Data-Present': 'false' } }),
+            evidence,
+          );
+        const { bytes } = await cog.thumbnail(
+          { box, scenes: candidate.granules, size },
+          signal,
+        );
+        return withHalves(
+          new Response(
+            bytes ? new Blob([bytes], { type: 'image/png' }) : null,
+            { headers: { 'Data-Present': bytes ? 'true' : 'false' } },
+          ),
+          evidence,
+        );
+      }
       const deadlineMs = halves.length > 1 ? halfDeadlineMs : 0;
       const results = await Promise.allSettled(
         halves.map((half) =>

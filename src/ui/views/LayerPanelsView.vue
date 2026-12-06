@@ -18,6 +18,7 @@ import GeoImport from './panels/GeoImport.vue';
 import UiSelect from '../kit/UiSelect.js';
 import LayerSectionIndex from './panels/LayerSectionIndex.vue';
 import LayerFinder from './panels/LayerFinder.vue';
+import SmartLayersSwitch from './panels/SmartLayersSwitch.vue';
 import DataLibraryBrowse from './panels/DataLibraryBrowse.vue';
 
 const finder = useLayerFinderStore();
@@ -86,6 +87,7 @@ onBeforeUnmount(() => stopOpenClass?.());
   <!-- Data Layer Toggle Panel -->
   <RailPanel id="data-panel" start-collapsed class="active" :title="t('DATA LAYERS')">
     <template #actions><LayerFinder part="buttons" /></template>
+    <SmartLayersSwitch />
     <LayerFinder part="bar" />
     <div id="data-toggles" ref="toggleList" class="data-toggle-list ui-scroll"></div>
     <LayerSectionIndex />

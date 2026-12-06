@@ -62,6 +62,25 @@ const vToastText = {
     if (value?.shown !== oldValue?.shown) el.textContent = value?.text ?? '';
   },
 };
+// Keep an action toast on screen while hovered or focused, releasing only once
+// neither pointer nor focus remains inside.
+let toastPointerInside = false;
+let toastFocusInside = false;
+function onToastEnter(kind) {
+  if (kind === 'pointer') toastPointerInside = true;
+  else toastFocusInside = true;
+  if (toast.value?.visible && toast.value?.action) toast.value.hold?.();
+}
+function onToastLeave(kind, event) {
+  if (kind === 'pointer') toastPointerInside = false;
+  else if (
+    event?.relatedTarget &&
+    event?.currentTarget?.contains?.(event.relatedTarget)
+  )
+    return;
+  else toastFocusInside = false;
+  if (!toastPointerInside && !toastFocusInside) toast.value?.release?.();
+}
 </script>
 
 <template>
@@ -106,7 +125,7 @@ const vToastText = {
   </div>
 
   <!-- Toast notification -->
-  <div id="toast" v-toast-text="toast" role="status" aria-live="polite" aria-atomic="true" v-class-toggle="{ visible: !!toast?.visible }"></div>
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true" v-class-toggle="{ visible: !!toast?.visible, 'has-action': !!toast?.action }" @pointerenter="onToastEnter('pointer')" @pointerleave="onToastLeave('pointer')" @focusin="onToastEnter('focus')" @focusout="onToastLeave('focus', $event)"><span class="toast-text" v-toast-text="toast"></span><UiButton v-if="toast?.action" class="toast-action" :disabled="!toast.visible" @click="toast.action.run()">{{ toast.action.label }}</UiButton></div>
 
   <!-- Safe frame guides for recording composition -->
   <div id="safe-frame-overlay" v-class-toggle="{ active: !!safeFrame, 'ratio-16-9': safeFrame === '16:9', 'ratio-9-16': safeFrame === '9:16' }">

@@ -20,7 +20,9 @@ import {
 import { presentCctvPanel } from './cctvPresentation.js';
 import DockedView from './views/panels/DockedView.vue';
 
-const frames = () => new Promise((resolve) => setTimeout(resolve, 60));
+// The dock paints on animation frames; a frame asked for after its own
+// runs once it has painted.
+const frames = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 const camera = {
   id: 'deldot-7',
@@ -325,7 +327,7 @@ test('a docked stream that failed tries again: after a growing wait, and at once
   scene.camerasOn(false);
   await settle();
   assert.equal(scene.attached.length, 1, 'the dock holds the stream itself');
-  // settle() waits on real timers; from here on only nextTick is awaited.
+  // The retry waits on a timer the test moves; from here on only nextTick is awaited.
   t.mock.timers.enable({ apis: ['setTimeout'] });
   scene.attached[0].onFailure();
   await nextTick();
@@ -495,8 +497,8 @@ test('the dock publishes what it says, so a stalled stream is never live on its 
   const realFrame = globalThis.requestAnimationFrame;
   const realCancel = globalThis.cancelAnimationFrame;
   globalThis.requestAnimationFrame = (paint) =>
-    setTimeout(() => paint((clock += 16)), 5);
-  globalThis.cancelAnimationFrame = (handle) => clearTimeout(handle);
+    setImmediate(() => paint((clock += 16)));
+  globalThis.cancelAnimationFrame = (handle) => clearImmediate(handle);
   t.after(() => {
     globalThis.requestAnimationFrame = realFrame;
     globalThis.cancelAnimationFrame = realCancel;
@@ -524,6 +526,8 @@ test('the dock publishes what it says, so a stalled stream is never live on its 
     value: 1,
     configurable: true,
   });
+  // Past the painter's frame interval, so that last frame is drawn.
+  clock += 1_000;
   await settle();
   clock += 20_000;
   await settle();

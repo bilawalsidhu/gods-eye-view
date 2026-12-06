@@ -340,7 +340,7 @@ export type FleetViewRef = ViewRef & { fallback: string };
 
 /** The aircraft view sheet (`/sprites/aircraft-views.webp`). */
 export const AIRCRAFT_VIEWS: FleetViewSheet;
-/** The view of an aircraft icon kind (and a helicopter's rotor frame), or null for a kind the sheet has none of. */
+/** The view of an aircraft icon kind (and its frame, a helicopter's rotor frame), or null for a kind the sheet has none of. */
 export function aircraftViewRef(
   kind: string,
   frame?: number,

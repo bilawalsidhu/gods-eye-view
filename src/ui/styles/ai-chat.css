@@ -571,6 +571,11 @@
   font-size: 0.75rem;
   line-height: 1.5;
 }
+@media (max-height: 720px) {
+  #gev-chat-mini-text {
+    max-height: 3.6rem;
+  }
+}
 @keyframes gev-reply-slide {
   from {
     opacity: 0;
@@ -1385,8 +1390,8 @@
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: var(--glass-backdrop);
+  backdrop-filter: var(--glass-backdrop);
 }
 
 /* The empty voice preview suggests a few things to say until voice starts. */

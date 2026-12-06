@@ -11,6 +11,16 @@ export const TIMELINE_FIXES_LIMIT = 240;
  * hour around the newest snapshot's time however dense the fixes come. */
 export const TIMELINE_FIX_SPACING_MS = 20_000;
 /**
+ * An aircraft's kept fixes are closer, at least this far apart: a circling
+ * helicopter turns a quarter circle in ten seconds, and is drawn on the curve
+ * between its fixes. The limit spans what TIMELINE_FIXES_LIMIT does at its own
+ * spacing, so snapshots loaded ahead of fast play never push out the fixes at
+ * the time drawn.
+ */
+export const AIRCRAFT_FIX_SPACING_MS = 5_000;
+export const AIRCRAFT_FIXES_LIMIT =
+  (TIMELINE_FIXES_LIMIT * TIMELINE_FIX_SPACING_MS) / AIRCRAFT_FIX_SPACING_MS;
+/**
  * The longest stretch of snapshot times a layer treats as loaded at once
  * (see src/time/snapshotTimeline.js). With each snapshot's fixes reaching a
  * span either side, it stays within what every contact keeps around the
@@ -29,8 +39,9 @@ export const TIMELINE_UNSEEN_MS = 60_000;
  * or null when it carries fewer than two.
  * @param {unknown} value
  * @returns {Array<{atMs: number, lat: number, lon: number,
- *   altitudeM: number|null, onGround?: boolean}>|null} `onGround` only where
- *   the fix says.
+ *   altitudeM: number|null, onGround?: boolean, courseDeg?: number,
+ *   speedMps?: number}>|null} `onGround`, `courseDeg` (its reported track over
+ *   the ground) and `speedMps` only where the fix says.
  */
 export function readTimelineFixes(value) {
   if (!Array.isArray(value)) return null;
@@ -55,6 +66,8 @@ export function readTimelineFixes(value) {
         fix?.altitudeM != null && Number.isFinite(altitudeM) ? altitudeM : null,
     };
     if (typeof fix?.onGround === 'boolean') read.onGround = fix.onGround;
+    if (Number.isFinite(fix?.courseDeg)) read.courseDeg = fix.courseDeg;
+    if (Number.isFinite(fix?.speedMps)) read.speedMps = fix.speedMps;
     fixes.push(read);
   }
   if (fixes.length < 2) return null;
@@ -93,7 +106,7 @@ export function fixesReachMs(records) {
  * Two runs of entries in time order (`timeOf` reads an entry's epoch ms) as
  * one: `newer` stands in for the entries of `older` within the time it
  * spans, the rest of `older` is kept, and an entry closer than
- * TIMELINE_FIX_SPACING_MS to the one kept before it is left out, but for
+ * `spacingMs` to the one kept before it is left out, but for
  * the newest of `newer`, which is always kept. Only the `limit` entries nearest
  * `centreMs` are kept, so the fixes kept span at least `limit` times that
  * spacing.
@@ -103,6 +116,7 @@ export function fixesReachMs(records) {
  * @param {(entry: T) => number} timeOf
  * @param {number} centreMs
  * @param {number} [limit]
+ * @param {number} [spacingMs]
  * @returns {T[]}
  */
 export function mergeTimelineRuns(
@@ -111,6 +125,7 @@ export function mergeTimelineRuns(
   timeOf,
   centreMs,
   limit = TIMELINE_FIXES_LIMIT,
+  spacingMs = TIMELINE_FIX_SPACING_MS,
 ) {
   const first = newer.length ? timeOf(newer[0]) : Infinity;
   const last = newer.length ? timeOf(newer[newer.length - 1]) : -Infinity;
@@ -120,7 +135,7 @@ export function mergeTimelineRuns(
   const merged = [];
   const take = (entry) => {
     const k = merged.length - 1;
-    if (k < 0 || timeOf(entry) - timeOf(merged[k]) >= TIMELINE_FIX_SPACING_MS) {
+    if (k < 0 || timeOf(entry) - timeOf(merged[k]) >= spacingMs) {
       merged.push(entry);
     } else if (entry === newest) {
       merged[k] = entry;

@@ -33,6 +33,7 @@ belongs with its owner. There is one application per page.
 | `mapSourceControls.js` | Map Source chips, source-state subscriptions and selection feedback; loading stays with the map controller |
 | `visualEffects.js` | Effect styles, crossfades, bloom and sharpen, defined on the renderer's effects port; no DOM |
 | `spaceMissionsControls.js` | Connects the launches layer to the Space Missions panel and store |
+| `smartLayersPresenter.js` | Smart Layers switch store, row `AUTO` chips and settled action toast with Undo |
 
 **Shared control CSS.** Shared styles own ordinary control surfaces and
 interaction states; feature CSS owns surrounding layout and context-specific

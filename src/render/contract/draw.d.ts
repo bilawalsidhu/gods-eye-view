@@ -92,6 +92,16 @@ export interface RecedeSpec {
   globeViewBlendEndM?: number;
   /** The radius of the sphere the limb is measured on, metres [6,378,137]. */
   earthRadiusM?: number;
+  /**
+   * Eye height from which icons shrink, metres [Infinity: never]. Above it
+   * they draw at `(shrinkFromM / height)^shrinkPower` of their scale, never
+   * under `shrinkFloor`, worked out every frame.
+   */
+  shrinkFromM?: number;
+  /** How fast icons shrink with height [0]. */
+  shrinkPower?: number;
+  /** The least an icon shrinks to [1]. */
+  shrinkFloor?: number;
 }
 
 /** Options of a whole set; the mutable ones can change later through `setOptions`. */
@@ -103,6 +113,10 @@ export interface SetSpec {
   id: string;
   /** Hide items beyond the ellipsoid's horizon, for sets drawn without depth test. */
   horizonCull?: boolean;
+  /** GPU icons outside the Earth-bound fleet: bound the current row positions in both
+   * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
+   * its anchor in CSS pixels. Omitted for surface sets. */
+  positionBoundsPaddingPx?: number;
   /** `cluster`: screen-space clustering (icons only; see `ClusterSpec`). */
   cluster?: ClusterSpec | null;
   /**
@@ -125,13 +139,19 @@ export interface SetSpec {
   /**
    * Among sets that do not depth-test against each other (items drawn with
    * `disableDepthTest`), a higher one draws over a lower one whatever order
-   * they were made in; equal ones keep that order. `pick` and `drillPick`
-   * name them topmost first. A line set at or below `TRAIL_DRAW_ORDER` with no
-   * explicit `blend` draws after globe and 3D-tile passes and before
-   * `Pass.OPAQUE` in each camera frustum (both render and colour-ID pick), so
-   * visible and terrain-dimmed (`depthFail`) trail segments sit beneath
-   * same-frustum sprites and 3D models while keeping terrain/3D-tile occlusion.
-   * Default 0.
+   * they were made in; equal ones keep that order. Among sets of ground
+   * items (clamped shapes, draped lines), a higher one draws over a lower
+   * one whatever order they were made or first drawn in; equal ones stack
+   * as the renderer stacks them. A set that holds any ground item stacks
+   * as ground, the rest of its items with it. Ground sets at or below
+   * `TRAIL_DRAW_ORDER` stack over every other ground set, and sets clamped
+   * to an `overlay` draw over all ground, whatever their order. `pick` and
+   * `drillPick` name them topmost first. A line set at or below
+   * `TRAIL_DRAW_ORDER` with no explicit `blend` draws after globe and
+   * 3D-tile passes and before `Pass.OPAQUE` in each camera frustum (both
+   * render and colour-ID pick), so visible and terrain-dimmed (`depthFail`)
+   * trail segments sit beneath same-frustum sprites and 3D models while
+   * keeping terrain/3D-tile occlusion. Default 0.
    */
   drawOrder?: number;
   /** `false`: the set never takes part in picks. */
@@ -163,6 +183,13 @@ export interface SetSpec {
       }
     | { kind: 'scene' };
   show?: boolean;
+  /**
+   * Whole-set opacity multiplier in `[0, 1]` (default `1`). Updated live via
+   * `setOptions({ alpha })` without rebuilding geometry — GPU icon sets apply
+   * it through a uniform (`u_setAlpha`); billboards, points, shapes and lines
+   * apply it in place.
+   */
+  alpha?: number;
 }
 
 /** Common to items placed at one position. */
@@ -478,6 +505,16 @@ export interface LineItem {
     | { kind: 'solid'; color: Color }
     | Extract<LineStyle, { kind: 'dash' }>
     | null;
+  /**
+   * A dashed `draped` line drawn over the surface (`clampTo: 'overlay'`, or
+   * any draped line where the renderer cannot drape) keeps its dash where
+   * the surface hides it, instead of the solid colour it draws there by
+   * default: a dashed ring stays dashed over mountains and 3D tiles. Like
+   * every overlay line it is still hidden past the ellipsoid's horizon.
+   * Ignored on lines that are not dashed or not drawn over the surface.
+   * [absent: solid]
+   */
+  preserveDashOnDepthFail?: boolean;
   /** Per-segment colours; changing them does not rebuild the line. */
   segmentColors?: Color[];
   segmentShow?: boolean[];
@@ -838,6 +875,24 @@ export interface DrawSet<T> {
   dispose(): void;
 }
 
+/**
+ * `setDrawn`: a shape or line set (`DrawPort.shapes`, `DrawPort.lines`)
+ * that says when its latest write is drawn.
+ */
+export interface DrawnSet<T> extends DrawSet<T> {
+  on(event: 'ready', cb: (id: string) => void): Off;
+  on(event: 'loadFailed', cb: (id: string, message: string) => void): Off;
+  /**
+   * The set's latest write (`set`, `upsert`, `remove`, `clear`,
+   * `setColumns`) is drawn whole, or is from the next frame drawn on, where
+   * a set disposed or hidden in the listener is gone too: items handed from
+   * one set to another can stay in the first until the second says so, with
+   * no frame where neither draws them. Once per write; writes made before
+   * one is drawn are told once, when the latest is; never while hidden.
+   */
+  on(event: 'drawn', cb: () => void): Off;
+}
+
 export interface DrawPort {
   icons(spec: SetSpec): DrawSet<IconItem>;
   points(spec: SetSpec): DrawSet<PointItem>;
@@ -867,4 +922,11 @@ export interface DrawPort {
   atlas(id: string, images: Record<string, ImageRef>): void;
   /** `viewSheets`: register the sheet before an icon draws from it. */
   views?(id: string, sheet: ViewSheet): void;
+  /**
+   * Apply a layer-level opacity multiplier (`[0, 1]`) across all live draw sets
+   * and `rasterShell` fields whose ids start with any of `prefixes`, and inherit
+   * it on sets/fields created while the multiplier is below `1`. Returns `true`
+   * when at least one live set or field matched.
+   */
+  setPrefixAlpha(prefixes: string | readonly string[], alpha: number): boolean;
 }

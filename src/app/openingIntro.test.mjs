@@ -11,6 +11,7 @@ import {
   openingWanted,
   playOpeningIntro,
 } from './openingIntro.js';
+import { APPROACH } from '../globeFlight.js';
 
 const LENS = { fovy: Math.PI / 4, viewportHeight: 800 };
 const TARGET = { lon: 10.4, lat: 51.1, height: 23e6, heading: 0, pitch: -1 };
@@ -89,7 +90,7 @@ test('a closer view at an angle is closed in on after the turn', () => {
   };
   const flight = openingFlight({ target: angled, farHeight: FAR });
   assert.ok(flight.ms > PLANET_FLIGHT_MS);
-  assert.ok(flight.ms <= PLANET_FLIGHT_MS + OPENING.approachMs[1]);
+  assert.ok(flight.ms <= PLANET_FLIGHT_MS + APPROACH.ms[1]);
   const turned = flight.pose(PLANET_FLIGHT_MS);
   assert.ok(Math.abs(turned.height - 23e6) < 1, 'over the whole planet');
   assert.ok(Math.abs(turned.lon - angled.lon) < 1e-9);

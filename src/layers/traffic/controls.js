@@ -9,9 +9,15 @@ import {
   trafficStyleProfile,
 } from '../../data/trafficPresetStyle.js';
 import { TRAFFIC_TIMING_ENABLED } from './policy.js';
+import { stableSampleHash } from '../../data/detectionCohort.js';
 import { t, translateKnown } from '../../i18n/index.js';
 import { findFrame } from '../../render/rendererOf.js';
 import { trafficAnalystRecords } from './records.js';
+
+/** Pre-allocated flow ratio strings ('0%'..'100%') for zero-alloc JAM callouts. */
+const FLOW_PCT_LABELS = Object.freeze(
+  Array.from({ length: 101 }, (_, i) => `${i}%`),
+);
 
 export function createControls({ state: layerState, parts, source }) {
   /** One status line: feed, drawn road source, then degraded-coverage notes. */
@@ -281,41 +287,76 @@ export function createControls({ state: layerState, parts, source }) {
      */
     getDetectableObjects(options = {}) {
       // Hidden dots are not on screen to detect.
+      const result = (layerState._detectResult ??= []);
+      result.length = 0;
       if (
         !layerState._enabled ||
         !layerState._showDots ||
         layerState._dots.length === 0
       )
-        return [];
+        return result;
+      const total = layerState._dots.length;
       const maxCount = Number.isFinite(options.maxCount)
         ? Math.max(1, Math.floor(options.maxCount))
-        : layerState._dots.length;
-      const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-      // Stride-based sampling: step through dots evenly to get ~maxCount samples
-      const stride = Math.max(1, Math.ceil(layerState._dots.length / maxCount));
-      const start = seed % stride;
+        : total;
+      const threshold =
+        maxCount >= total
+          ? 0x100000000
+          : Math.floor((0x100000000 * maxCount) / total);
+      const pool = (layerState._detectPool ??= []);
+      const liveMode = layerState._liveMode === true;
 
-      const result = [];
-      for (let i = start; i < layerState._dots.length; i += stride) {
-        const pos = layerState._dots[i].point.pos;
+      for (let i = 0; i < total; i++) {
+        const dot = layerState._dots[i];
+        // Skip hidden dots (closed roads or hidden uncovered roads).
+        if (dot.point?.show === false) continue;
+        if (
+          threshold < 0x100000000 &&
+          stableSampleHash('traffic', dot.id) >= threshold
+        )
+          continue;
+        const pos = dot.point.pos;
         if (!pos) continue;
-        const entry = {
-          position: pos,
-          id: `VEH-${String(layerState._dots[i].id).padStart(4, '0')}`,
-          type: 'VEH',
-          // The dots are depth-tested, so the overlay hides a contact's
-          // bracket and callout wherever the scene hides its dot.
-          depthTested: true,
-        };
+        const slot = result.length;
+        let entry = pool[slot];
+        if (!entry) {
+          entry = {
+            position: null,
+            sourceId: 0,
+            id: '',
+            metric: '',
+            type: 'VEH',
+            tier: undefined,
+            salience: 0,
+            depthTested: true,
+          };
+          pool[slot] = entry;
+        }
+        const isJam = liveMode && dot.bucket === 'jam';
+        entry.position = pos;
+        entry.sourceId = dot.id;
+        // Free-flow / simulated traffic dots stay bracket-only (no noisy
+        // VEH-0042 serials); jammed live-flow dots surface JAM + measured
+        // TomTom flow ratio (invariant to animation jitter and speedScale).
+        entry.id = isJam ? 'JAM' : '';
+        let metric = '';
+        if (isJam) {
+          const level = dot.road?.flow?.level;
+          if (Number.isFinite(level)) {
+            const pct = Math.max(0, Math.min(100, Math.round(level * 100)));
+            metric = FLOW_PCT_LABELS[pct];
+          }
+        }
+        entry.metric = metric;
+        entry.type = 'VEH';
+        entry.salience = isJam ? 1 : 0;
+        entry.depthTested = true;
         // Live mode: the detection bracket carries the congestion signal —
         // its canvas sits ABOVE the post-FX chain, so tier colors survive
-        // every preset (owner round 2: "bounding boxes do the heavy
-        // lifting"). Keyless mode sets no tier: contacts keep the stock
-        // 'vehicle' bracket and the keyless experience stays untouched.
-        if (layerState._liveMode) {
-          const tier = trafficBucketTier(layerState._dots[i].bucket || 'sim');
-          if (tier) entry.tier = tier;
-        }
+        // every preset. Keyless mode leaves tier undefined for stock 'vehicle'.
+        entry.tier = liveMode
+          ? trafficBucketTier(dot.bucket || 'sim')
+          : undefined;
         result.push(entry);
         if (result.length >= maxCount) break;
       }

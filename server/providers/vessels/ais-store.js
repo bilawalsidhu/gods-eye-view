@@ -129,9 +129,10 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
   const lon = numberValue(
     metadata.longitude ?? metadata.Longitude ?? message.Longitude,
   );
-  // A positionless but well-formed record (static data) is still the feed
-  // delivering AIS traffic, so it counts as liveness.
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return true;
+  // A positionless but well-formed record (static data, or a transponder
+  // without a fix) is still the feed delivering AIS traffic, so it counts as
+  // liveness.
+  if (!isAvailableAisPosition(lat, lon)) return true;
 
   const staticData = _aisStreamStatic.get(mmsi) || {};
   const aidReport = messageType === 'AidsToNavigationReport';
@@ -191,6 +192,20 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
   while (_aisStreamVessels.size > AISSTREAM_CACHE_MAX)
     evictAisVessel(_aisStreamVessels.keys().next().value);
   return true;
+}
+
+/**
+ * ITU-R M.1371 reports "position not available" as latitude 91 and longitude
+ * 181. Both are finite, so without a range check a transponder with no fix is
+ * drawn near the pole and seeds its trail with that point.
+ */
+function isAvailableAisPosition(lat, lon) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180
+  );
 }
 
 /** Drop a vessel and everything kept for it. */

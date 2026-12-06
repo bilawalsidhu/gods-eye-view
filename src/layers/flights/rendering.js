@@ -105,8 +105,11 @@ export function createRendering({
     // About to render in 3D: jump the ambient type-enrichment backlog.
     onModelEligible: (icao24) =>
       parts.enrichment._requestTypeEnrichment(icao24, true),
-    afterReplan: (renderTime, t, nowMs, eye) =>
-      parts.icons._floorGroundedIcons(renderTime, t, nowMs, eye),
+    afterReplan: (renderTime, t, nowMs, eye, pose) => {
+      parts.icons._syncFarScale?.();
+      parts.thinning?.tick(nowMs, pose);
+      parts.icons._floorGroundedIcons(renderTime, t, nowMs, eye);
+    },
   });
 
   /**

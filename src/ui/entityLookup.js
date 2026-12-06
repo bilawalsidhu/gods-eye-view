@@ -165,7 +165,7 @@ function waitForLoaded(
  * @param {{kind: string, id: string, name: ?string, detail?: ?string, lat: ?number, lon: ?number, layerId: string, mmsi?: ?string, placed?: boolean}} options.match
  * @param {object} options.dataManager The layers.
  * @param {(id: string, enabled: boolean) => Promise<boolean>|boolean} options.setLayer
- * @param {(lat: number, lon: number) => unknown} options.centre
+ * @param {(lat: number, lon: number, options?: {onCancel: Function}) => unknown} options.centre Calls onCancel when its flight is stopped.
  * @param {(ms: number) => unknown} [options.seek] Moves the world clock.
  * @param {AbortSignal} [options.signal]
  * @param {number} [options.timeoutMs]
@@ -213,9 +213,21 @@ export async function findMatch({
   const now = moved ? null : loadedId(dataManager, match);
   if (now) return { ok: true, identity: identity(now), picked: false };
   // Once, at the position the lookup gave: the layer loads around the view.
-  centre(match.lat, match.lon);
-  const id = await waitForLoaded(dataManager, match, { signal, timeoutMs });
-  if (signal?.aborted) return { ok: false, reason: 'cancelled' };
+  const stopped = new AbortController();
+  const onCancel = () => stopped.abort();
+  signal?.addEventListener('abort', onCancel, { once: true });
+  let id;
+  try {
+    centre(match.lat, match.lon, { onCancel });
+    id = await waitForLoaded(dataManager, match, {
+      signal: stopped.signal,
+      timeoutMs,
+    });
+  } finally {
+    signal?.removeEventListener('abort', onCancel);
+  }
+  if (stopped.signal.aborted || signal?.aborted)
+    return { ok: false, reason: 'cancelled' };
   if (!id) return { ok: false, reason: 'not-loaded' };
   let picked = false;
   try {

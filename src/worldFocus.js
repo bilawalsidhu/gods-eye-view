@@ -2,7 +2,7 @@
  * One-click camera transfer for layer-owned world targets.
  */
 import { WGS84, toRadians } from './geo/index.js';
-import { findCamera } from './render/rendererOf.js';
+import { findCamera, findQuery } from './render/rendererOf.js';
 import { flyKeepingView } from './data/clickSelect.js';
 
 export const WORLD_FOCUS_REQUEST_EVENT = 'gev:world-request-focus';
@@ -80,6 +80,8 @@ export function routeWorldFocusRequest(event, runExplicitFocus, fly) {
  * the view it has now (`keptViewFrom`). Any other is framed by its kind
  * (`WORLD_FOCUS_FRAMING`); a target's own `rangeM`, past the framed radius,
  * stands the camera off that far instead (a target larger than its kind).
+ * A clicked target's `selection` ({layerId, id}) names it as the selected
+ * thing, so a second click where it was still finds it during the slide.
  */
 export function flyToWorldTarget(viewer, target = {}) {
   const camera = findCamera(viewer);
@@ -93,6 +95,7 @@ export function flyToWorldTarget(viewer, target = {}) {
       camera,
       target.position,
       target.durationSec > 0 ? target.durationSec : undefined,
+      { selection: target.selection ?? null, query: findQuery(viewer) },
     )
   )
     return true;

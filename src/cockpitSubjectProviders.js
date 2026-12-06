@@ -211,8 +211,8 @@ function checkedWords(provider) {
  *   (`./i18n`). A read that throws or is malformed keeps the last
  *   good one; `look` is on or off and `restPitchDeg` fixed as read at
  *   registration;
- * - `cameraIntervalMs` (optional): 0..1000, null for the Cockpit's default; 0
- *   updates the camera every rendered frame;
+ * - `cameraIntervalMs` (optional): 0..1000; 0, or null for the Cockpit's
+ *   default, updates the camera every rendered frame;
  * - `headingSlewDps` (optional): how fast the view turns to a new heading,
  *   positive or Infinity, null for the Cockpit's default;
  * - `candidate()`, `isEntryAllowed(candidate)` (optional), `hold(id)`,

@@ -89,7 +89,11 @@ async function lifecycleFixture(t, targetEnabled) {
       return moduleEnabled;
     },
     gate(outcome = true) {
-      const gate = { entered: Promise.withResolvers(), release: Promise.withResolvers(), outcome };
+      const gate = {
+        entered: Promise.withResolvers(),
+        release: Promise.withResolvers(),
+        outcome,
+      };
       gates.push(gate);
       nextGate = gate;
       return gate;

@@ -159,6 +159,23 @@ export const POLL_INTERVAL_MS = 30_000;
  *  its source declares a timeline and the clock is away from live. */
 export const followsClock = (state) => state.timeline?.active() === true;
 
+/** Write what a contact's fixes say at a time into its record
+ *  (src/data/timelineRecord.js), where they say. */
+export function writeTimelineState(record, { baroM, speedMps }) {
+  if (baroM !== undefined) record.altitude = baroM;
+  if (speedMps !== undefined) record.velocity = speedMps;
+}
+
+/** Keep which contacts stand on the floor under where they are drawn. */
+export function noteGrounded(state, motion, icao24, onGround) {
+  if (onGround) {
+    state._grounded.add(icao24);
+  } else if (state._grounded.delete(icao24)) {
+    state._floorPinned.delete(icao24);
+    motion._retireDisplayFloorState(icao24, Date.now());
+  }
+}
+
 /** How far behind the time contacts are drawn (ms): the feed's display
  *  delay live, none following the clock, whose snapshots are loaded ahead
  *  of the time. */
@@ -466,3 +483,50 @@ export const FLOOR_SEED_GRACE_MS = 90_000;
 
 /** Alpha of a contact that has missed an update or lost its signal: the stale fade, for the fleet and the tracked aircraft alike. */
 export const STALE_ALPHA = 0.45;
+
+// ---------------------------------------------------------------------------
+// Screen-space overlap thinning & GPU height shrink (HAL-1237 + PR #2051).
+// ---------------------------------------------------------------------------
+
+/** @constant {number} m: below this eye height every aircraft draws unthinned. */
+export const THIN_ALL_BELOW_M = 10_000;
+
+/** @constant {number} Min gap between shown centres as a share of mean icon size; lower = denser. */
+export const THIN_OVERLAP = 0.8;
+
+/** @constant {number} m: eye height where small types yield, and where they return (hysteresis). */
+export const THIN_SMALL_TYPES_FROM_M = 1_200_000;
+export const THIN_SMALL_TYPES_BACK_M = 1_000_000;
+
+/** Categories and classes left out zoomed out while a primary category is shown and no airline/type filter is active. */
+export const THIN_HIDDEN_CATEGORIES = Object.freeze(
+  new Set(['ground', 'light', 'helicopters']),
+);
+export const THIN_HIDDEN_CLASSES = Object.freeze(new Set(['glider']));
+
+/** @constant {number} ms between thinning passes while the camera moves, and while it is still. */
+export const THIN_MOVING_MS = 250;
+export const THIN_STILL_MS = 1_000;
+
+/** @constant {number} Eye move fraction / direction cosine thresholds for moving vs still cadence. */
+export const THIN_MOVED_FRACTION = 0.002;
+export const THIN_TURNED_COS = 0.999_999;
+
+/** @constant {number} m: above this camera height thinning reads icons as shrinking like `(THIN_SHRINK_FROM_M / height)^THIN_SHRINK_POWER` down to `THIN_SHRINK_MIN`. */
+export const THIN_SHRINK_FROM_M = 1_000_000;
+export const THIN_SHRINK_POWER = 0.8;
+export const THIN_SHRINK_MIN = 0.25;
+
+/** GPU height shrink drawn every frame (`recede`'s shrink): half the exponent of thinning shrink so thinned globe views stay readable and lush. */
+export const FLEET_HEIGHT_SHRINK = Object.freeze({
+  shrinkFromM: 1_000_000,
+  shrinkPower: 0.4,
+  shrinkFloor: 0.5,
+});
+
+/** @constant {number} Default drawn shrink strength (`0` = full size, `1` = full thinning shrink). */
+export const THIN_SIZE_STRENGTH =
+  FLEET_HEIGHT_SHRINK.shrinkPower / THIN_SHRINK_POWER;
+
+/** @constant {number} Fleet icons' scale at globe range (thinned, they have room to be larger than the 0.5 default). */
+export const FLEET_FAR_SCALE = 0.75;

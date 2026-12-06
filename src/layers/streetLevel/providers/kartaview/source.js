@@ -25,6 +25,7 @@ import {
 } from './policy.js';
 import { msg } from '../../../../i18n/index.js';
 import { createLimiter } from '../../limiter.js';
+import { parseRetryAfterSeconds } from '../../../../sources/retryAfter.js';
 
 /**
  * An HTTP or API failure; `retryAfterSec` is set while KartaView rate-limits,
@@ -72,11 +73,13 @@ function wait(ms, signal) {
   });
 }
 
-/** Seconds from a Retry-After header, or null. */
+/** Seconds from a Retry-After header (delay seconds or an HTTP date), or null when absent, malformed or past. */
 function retryAfterSeconds(response) {
-  const header = response.headers?.get?.('retry-after');
-  const value = header == null || header === '' ? NaN : Number(header);
-  return Number.isFinite(value) && value >= 0 ? value : null;
+  const seconds = parseRetryAfterSeconds(
+    response.headers?.get?.('retry-after'),
+    Date.now(),
+  );
+  return seconds === null || seconds < 0 ? null : seconds;
 }
 
 /**
@@ -97,6 +100,19 @@ export function createKartaViewSource({
   const limiter = createLimiter(PHOTO_API_CONCURRENCY);
   const tileLimiter = createLimiter(TILE_CONCURRENCY);
   const pageLimiter = createLimiter(PAGE_CONCURRENCY, { lifo: true });
+
+  // A busy photo API pauses background city probes, including queued requests.
+  let probeRetryAt = 0;
+
+  function probeRefusal(now) {
+    return new KartaViewSourceError(
+      msg('KartaView is rate-limiting requests'),
+      {
+        status: 429,
+        retryAfterSec: Math.ceil((probeRetryAt - now) / 1000),
+      },
+    );
+  }
 
   /** GET JSON within `timeoutMs`; the caller's abort wins over the timeout. */
   function getJson(url, { signal, timeoutMs }) {
@@ -140,7 +156,11 @@ export function createKartaViewSource({
       if (!response.ok)
         throw new KartaViewSourceError(
           `KartaView answered HTTP ${response.status}`,
-          { status: response.status },
+          {
+            status: response.status,
+            retryAfterSec:
+              response.status === 503 ? retryAfterSeconds(response) : null,
+          },
         );
       const length = Number(response.headers?.get?.('content-length'));
       const tooMuch = () =>
@@ -216,7 +236,7 @@ export function createKartaViewSource({
   async function photoApi(
     path,
     params,
-    { signal } = {},
+    { signal, cityProbe = false } = {},
     {
       gate = limiter,
       timeoutMs = PHOTO_API_TIMEOUT_MS,
@@ -226,17 +246,15 @@ export function createKartaViewSource({
     const query = params ? `?${new URLSearchParams(params)}` : '';
     const url = `${apiHost}${path}${query}`;
     let timeouts = 0;
-    for (let attempt = 0; ; attempt++) {
+    async function read() {
+      signal?.throwIfAborted();
+      const now = Date.now();
+      if (cityProbe && probeRetryAt > now) throw probeRefusal(now);
       try {
-        const payload = await gate.run(
-          // A slow first answer is usually quick when asked again.
-          () =>
-            getJson(url, {
-              signal,
-              timeoutMs: timeouts === 0 ? firstTimeoutMs : timeoutMs,
-            }),
-          { signal },
-        );
+        const payload = await getJson(url, {
+          signal,
+          timeoutMs: timeouts === 0 ? firstTimeoutMs : timeoutMs,
+        });
         const code = Number(payload?.status?.apiCode);
         // 600 ok, 601 empty, 602 partial: anything else is a refusal.
         // Shown through 'KartaView refused the request (code {code})'.
@@ -247,9 +265,27 @@ export function createKartaViewSource({
           );
         return payload?.result ?? {};
       } catch (error) {
+        if (error?.status === 429 || error?.retryAfterSec > 0) {
+          const receivedAt = Date.now();
+          const delaySec = Math.min(
+            15 * 60,
+            error.retryAfterSec > 0 ? error.retryAfterSec : 60,
+          );
+          const until = receivedAt + delaySec * 1000;
+          if (until > probeRetryAt) probeRetryAt = until;
+          if (cityProbe) throw probeRefusal(receivedAt);
+        }
+        throw error;
+      }
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await gate.run(read, { signal });
+      } catch (error) {
         if (signal?.aborted) throw error;
         const timedOut = error?.timedOut === true;
         if (timedOut && timeouts++ < 1) continue;
+        if (cityProbe) throw error;
         if (error?.status !== 429 || attempt >= PHOTO_API_RETRIES) {
           if (error?.status === 429)
             throw new KartaViewSourceError(
@@ -364,8 +400,13 @@ export function createKartaViewSource({
     /**
      * Photo records around a point, nearest first; with a resolved imagery
      * `filter`, only those of its projection uploaded since its cut-off.
+     * `radius` (m, 1–500) widens the search past the few tens of metres a
+     * photo lookup needs; zoomLevel does not.
      */
-    async nearestPhotos({ lat, lon, filter = null }, { signal } = {}) {
+    async nearestPhotos(
+      { lat, lon, filter = null, radius = null },
+      options = {},
+    ) {
       const result = await photoApi(
         '/2.0/photo/',
         {
@@ -373,9 +414,10 @@ export function createKartaViewSource({
           lng: lon.toFixed(7),
           zoomLevel: String(NEAREST_SEARCH_ZOOM),
           itemsPerPage: String(NEAREST_LIMIT),
+          ...(radius ? { radius: String(radius) } : {}),
           ...photoFilterParams(filter),
         },
-        { signal },
+        options,
       );
       return Array.isArray(result.data) ? result.data : [];
     },

@@ -9,6 +9,32 @@ import { prefersReducedMotion } from '../reducedMotion.js';
 const MAX_COMMAND_CHARS = 15_000;
 
 /**
+ * View-changing actions that warrant stepping the expanded chat panel down to
+ * its compact bar once per turn so the framed destination stays unobstructed.
+ * Read-only queries (e.g. `analyst_query`, `get_entity_context`) leave it open.
+ */
+const VIEW_CHANGING_ACTIONS = Object.freeze(
+  new Set([
+    'fly_to_location',
+    'spotlight_entities',
+    'clear_spotlight',
+    'resolve_area',
+    'annotate_map',
+    'track_entity',
+    'set_layer_visibility',
+    'set_visual_style',
+    'zoom_to_globe',
+    'move_camera',
+    'adjust_camera_zoom',
+    'select_nearest_aircraft',
+    'control_cockpit',
+    'fly_route',
+    'frame_overhead',
+    'show_street_level',
+  ]),
+);
+
+/**
  * The typed chat's owner on the voice control presenter. The existing session
  * owns tools and cancellation; this writes the chat state and reacts to what
  * the person does in it.
@@ -31,6 +57,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   let lastTypingTime = 0;
   // Set by Stop until the cancelled turn reports its end or the next send.
   let stopping = false;
+  // Auto-minimize runs at most once per typed turn so manual Restore sticks.
+  let autoMinimizedThisTurn = false;
   const isTyped = () => Boolean(session.adapter.getStartOptions?.().textOnly);
   const chat = () => ui.state.chat;
   // Chat Settings are still chat: the dock keeps its chat state.
@@ -218,6 +246,23 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     if (event.type === 'action-call' && busy) {
       setStatus(() => t('Working on the map…'));
       preview(t('Working on the map…'));
+      if (
+        typed &&
+        !autoMinimizedThisTurn &&
+        chat().open &&
+        !chat().minimized &&
+        VIEW_CHANGING_ACTIONS.has(event.name)
+      ) {
+        autoMinimizedThisTurn = true;
+        const isMobile = Boolean(
+          globalThis.document?.body?.classList?.contains?.('mobile-shell'),
+        );
+        minimize({ focus: isMobile });
+      }
+    }
+    if (event.type === 'action-result' && busy && typed) {
+      setStatus(() => t('Thinking…'));
+      if (!latestReply) preview(t('Thinking…'));
     }
     if (typed && event.type === 'completion' && !event.intermediate) {
       busy = false;
@@ -235,6 +280,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
           preview(t('Reply interrupted. You can try again.'));
         } else if (latestReply && !typing.has(latestReply))
           preview(latestReply.entry.text);
+        else if (!latestReply) preview('');
       }
       sync();
     }
@@ -315,6 +361,7 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     busy = true;
     connecting = true;
     stopping = false;
+    autoMinimizedThisTurn = false;
     finishTyping();
     replies.clear();
     latestReply = undefined;

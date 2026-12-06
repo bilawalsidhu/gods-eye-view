@@ -803,7 +803,7 @@ function costlySatellites(clock, costMs) {
   return layer;
 }
 
-test('crossing 5,000 km switches the memoized view mode even during motion', (t) => {
+test('crossing into the Globe band (7,000 km) switches the memoized view mode even during motion', (t) => {
   const clock = { ms: 0 };
   t.mock.method(Date, 'now', () => 3_000_000_000_000);
   t.mock.method(performance, 'now', () => clock.ms);
@@ -812,14 +812,14 @@ test('crossing 5,000 km switches the memoized view mode even during motion', (t)
     ...GLOBE,
     rect: { west: -0.5, south: -0.5, east: 0.5, north: 0.5 },
   };
-  store.setView({ ...where, heightM: 4_999_999 });
+  store.setView({ ...where, heightM: 6_999_999 });
   assert.deepEqual(store.inView(), []);
-  store.setView({ ...where, heightM: 5_000_000 }, { settled: false });
+  store.setView({ ...where, heightM: 7_000_000 }, { settled: false });
   assert.deepEqual(
     store.inView()[0]?.items.map((item) => item.title),
     ['SAT'],
   );
-  store.setView({ ...where, heightM: 4_999_999 }, { settled: false });
+  store.setView({ ...where, heightM: 6_999_999 }, { settled: false });
   assert.deepEqual(store.inView(), []);
 });
 

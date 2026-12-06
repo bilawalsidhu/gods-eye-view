@@ -285,6 +285,40 @@ test('the fastest encodable reading below the unavailable code is kept', () => {
   assert.equal(row.course, 359.9);
 });
 
+// Position uses the same scheme: latitude 91 and longitude 181 mean "not
+// available". A transponder without a fix must neither appear at the pole nor
+// seed its trail with that point, yet it still proves the feed is live.
+test('a position reported as unavailable is not stored, but still counts as feed liveness', () => {
+  const report = positionReport('244690000', { Sog: 0 });
+  report.MetaData.latitude = 91;
+  report.MetaData.longitude = 181;
+  assert.equal(ingestAisStreamEnvelope(report), true);
+  assert.equal(rowFor('244690000'), undefined);
+  assert.deepEqual(readAisTrack('244690000'), []);
+});
+
+test('a fix following an unavailable position starts the trail at the real fix', (t) => {
+  // Keep the fixtures' 2026-09-17 report times inside the retention window.
+  t.mock.method(Date, 'now', () => Date.parse('2026-09-17T20:06:00Z'));
+  const unavailable = positionReport('244690001', { Sog: 9 });
+  unavailable.MetaData.latitude = 91;
+  unavailable.MetaData.longitude = 181;
+  ingestAisStreamEnvelope(unavailable);
+
+  const first = positionReport('244690001', { Sog: 9 });
+  const second = positionReport('244690001', { Sog: 9 });
+  second.MetaData.latitude = 53.41879;
+  second.MetaData.time_utc = '2026-09-17 20:05:00.000000000 +0000 UTC';
+  ingestAisStreamEnvelope(first);
+  ingestAisStreamEnvelope(second);
+
+  const row = rowFor('244690001');
+  assert.equal(row.lat, 53.41879);
+  const track = readAisTrack('244690001');
+  assert.equal(track.length, 2);
+  for (const sample of track) assert.ok(Math.abs(sample.lat) <= 90);
+});
+
 const sarAircraftReport = (mmsi, body) => ({
   MessageType: 'StandardSearchAndRescueAircraftReport',
   Message: {

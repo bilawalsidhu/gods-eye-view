@@ -164,7 +164,7 @@ test('a posted view without a photo point opens its photos where the camera look
     },
   });
   windowRef.dispatchEvent(event);
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await remove.whenIdle();
   remove();
   const [, args] = calls.find(([name]) => name === 'show_street_level');
   // 319 m above the ground at -30° looks ~550 m ahead, not the ~3.3 km the
@@ -227,7 +227,7 @@ test('an embedded page takes views only from its parent and answers it', async (
     id: 4,
     view: { camera: { lat: 1, lon: 2 }, style: 'snow' },
   });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await remove.whenIdle();
   assert.deepEqual(posted[1], {
     type: 'gev:view-applied',
     id: 2,
@@ -301,7 +301,7 @@ test('an inline panel opens a billed photo only for a view whose result is fresh
       });
       windowRef.dispatchEvent(event);
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await remove.whenIdle();
     assert.deepEqual(
       calls
         .filter(([name]) => name === 'show_street_level')
@@ -353,7 +353,7 @@ test('an app loaded inline into a panel page talks through its own window', asyn
       data: { type: 'gev:view', id: 7, view: { camera: { lat: 1, lon: 2 } } },
     });
     windowRef.dispatchEvent(event);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await remove.whenIdle();
     assert.equal(posted[1].id, 7);
     assert.equal(posted[1].ok, true);
     remove();

@@ -324,16 +324,25 @@ export async function readAirportsPack(fetchImpl, url) {
 }
 
 let loader = null;
+let loadedIndex = null;
+
+/** Already loaded spatial index, available to synchronous map painters. */
+export function loadedAirportIndex() {
+  return loadedIndex;
+}
+
 let fetcher = (...args) => globalThis.fetch(...args);
 /** The indexed pack, loaded once; a failed load is retried after a pause. */
 export function loadAirports() {
   // Vite bundles the pack from this literal URL.
-  loader ??= createRetryableLoader(() =>
-    readAirportsPack(
+  loader ??= createRetryableLoader(async () => {
+    const index = await readAirportsPack(
       fetcher,
       new URL('./local_data/ourairports/airports.json', import.meta.url),
-    ),
-  );
+    );
+    loadedIndex = index;
+    return index;
+  });
   return loader();
 }
 
@@ -341,6 +350,7 @@ export function loadAirports() {
 export function _setAirportsFetchForTest(fetchImpl) {
   fetcher = fetchImpl || ((...args) => globalThis.fetch(...args));
   loader = null;
+  loadedIndex = null;
 }
 
 /** Airports near a point, nearest first; none without the pack. */

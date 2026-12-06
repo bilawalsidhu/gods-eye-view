@@ -10,20 +10,26 @@
 const HEAT_FLOOR = 0.03;
 
 /**
+ * No stop is more opaque than this: the map, its coastlines and the layers
+ * under the heat stay readable through the hottest regions.
+ */
+export const HEAT_MAX_ALPHA = 0.6;
+
+/**
  * The FRP marker ramp as a continuous glow, from a red edge through orange
  * and gold to a pale white-hot core. The edge is a bright red, not the
- * markers' dark ember, and starts more than half opaque: most of the world
- * sits low on a scale set by the hottest regions, and a dark translucent red
- * vanishes into forest and savanna imagery.
+ * markers' dark ember, and starts half opaque so weak regions still read over
+ * forest and savanna, and never more than 60% opaque: the hottest regions used
+ * to reach 92% and hid the coast under them.
  */
 export const HEAT_PALETTE = Object.freeze([
   { at: 0.0, rgb: [232, 58, 30], alpha: 0 },
-  { at: 0.08, rgb: [232, 58, 30], alpha: 0.58 },
-  { at: 0.25, rgb: [242, 86, 34], alpha: 0.7 },
-  { at: 0.45, rgb: [248, 122, 40], alpha: 0.76 },
-  { at: 0.65, rgb: [252, 166, 52], alpha: 0.82 },
-  { at: 0.82, rgb: [254, 208, 92], alpha: 0.87 },
-  { at: 1.0, rgb: [255, 245, 190], alpha: 0.92 },
+  { at: 0.08, rgb: [232, 58, 30], alpha: 0.5 },
+  { at: 0.25, rgb: [242, 86, 34], alpha: 0.53 },
+  { at: 0.45, rgb: [248, 122, 40], alpha: 0.56 },
+  { at: 0.65, rgb: [252, 166, 52], alpha: 0.58 },
+  { at: 0.82, rgb: [254, 208, 92], alpha: 0.59 },
+  { at: 1.0, rgb: [255, 245, 190], alpha: HEAT_MAX_ALPHA },
 ]);
 
 export function heatColorAt(t) {
@@ -100,10 +106,18 @@ function kernel(sigma) {
   return { k, radius };
 }
 
-export function blurGaussian(grid, width, height, sigma) {
+export function blurGaussian(
+  grid,
+  width,
+  height,
+  sigma,
+  { out = null, scratch = null } = {},
+) {
   const { k, radius } = kernel(sigma);
-  const tmp = new Float32Array(grid.length);
-  const out = new Float32Array(grid.length);
+  const tmp =
+    scratch && scratch.length === grid.length
+      ? (scratch.fill(0), scratch)
+      : new Float32Array(grid.length);
   for (let y = 0; y < height; y++) {
     const row = y * width;
     for (let x = 0; x < width; x++) {
@@ -115,17 +129,21 @@ export function blurGaussian(grid, width, height, sigma) {
       }
     }
   }
+  const target =
+    out && out.length === grid.length
+      ? (out.fill(0), out)
+      : new Float32Array(grid.length);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const v = tmp[y * width + x];
       if (v === 0) continue;
       for (let i = -radius; i <= radius; i++) {
         const yy = Math.min(height - 1, Math.max(0, y + i)); // poles clamp
-        out[yy * width + x] += v * k[i + radius];
+        target[yy * width + x] += v * k[i + radius];
       }
     }
   }
-  return out;
+  return target;
 }
 
 /** Bins of the log-density histogram used to find the reference quantile. */
@@ -181,12 +199,10 @@ export function buildHeatRaster(
   fires,
   { width, height, sigmaPx, percentile = 0.995 },
 ) {
-  const density = blurGaussian(
-    binFires(fires, { width, height }),
-    width,
-    height,
-    sigmaPx,
-  );
+  // Reuse the binned grid as the vertical-pass output so peak Float32 memory
+  // stays at two buffers (grid + one scratch) instead of three.
+  const grid = binFires(fires, { width, height });
+  const density = blurGaussian(grid, width, height, sigmaPx, { out: grid });
   const reference = percentileOfNonZero(density, percentile);
   const rgba = new Uint8ClampedArray(width * height * 4);
   if (reference > 0) {

@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { cockpitLauncherFocusTarget } from './cockpitLauncherFocus.js';
 import {
   showRadioEnableBusy,
   showRadioTuner,
@@ -27,16 +28,11 @@ export function bindRadioControls() {
     this.store?.publishUtility({ ...this._cockpitDisclosure });
     if (displayOpen) this.actions.revealStyleParameters();
     if (!expanded && returnFocus) {
-      // The desktop cockpit hides the launchers' toggles behind its rail, so
-      // focus goes to whichever of the two is shown.
       const toggle =
         kind === 'display'
           ? this._cockpitDisplayToggleBtn
           : this._cockpitRadioToggleBtn;
-      const railItem = toggle?.ownerDocument?.querySelector?.(
-        `[data-cockpit-rail-item="${kind}"]`,
-      );
-      (toggle?.getClientRects?.().length ? toggle : railItem || toggle)?.focus({
+      cockpitLauncherFocusTarget(toggle?.ownerDocument, kind, toggle)?.focus({
         preventScroll: true,
       });
     }
@@ -99,7 +95,9 @@ export function bindRadioControls() {
         : t('No station available'),
     });
     if (syncStatic)
-      this.radio.previewTuningStation(station?.id || null, { rotate });
+      this.radio.previewTuningStation(station?.id || null, {
+        rotate: rotate && !this.actions.isCockpitActive?.(),
+      });
     return station;
   };
   const setTunerDirectory = (pool) => {
@@ -244,7 +242,7 @@ export function bindRadioControls() {
       }
     }
   };
-  const cycleRadio = (direction, { rotate = true } = {}) => {
+  const cycleRadio = (direction) => {
     this._radioTunerBandPinnedForNavigation = true;
     const pool = this._radioTunerPool.length
       ? this._radioTunerPool
@@ -252,7 +250,8 @@ export function bindRadioControls() {
     // Silent unless a stream is active; an active stream follows the selection.
     const { audioState } = this.radio.getUIState();
     const cycled = this.radio.cycleStation(direction, {
-      rotate,
+      // The Cockpit has no globe to turn to the station.
+      rotate: !this.actions.isCockpitActive?.(),
       stationIds: pool.map((station) => station.id),
       autoplay: ['loading', 'buffering', 'playing'].includes(audioState),
       origin: 'user',
@@ -330,6 +329,10 @@ export function bindRadioControls() {
       const displayOpen = this._cockpitDisclosureOpen('display');
       const radioOpen = this._cockpitDisclosureOpen('radio');
       if (!displayOpen && !radioOpen) return;
+      // A tuner gesture cancels on its own Escape; closing first would blur
+      // the tuner and commit the preview.
+      if (this._radioTunerDragging) return;
+      if (event.target?.closest?.('[data-owns-escape]')) return;
       const nestedPanel = event.target?.closest?.(
         '.panel-collapsible:not(.collapsed), #param-slider-panel:not(.collapsed)',
       );
@@ -550,6 +553,7 @@ export function bindRadioControls() {
       if (event.defaultPrevented) return;
       if (event.key === 'Escape' && this._radioTunerDragging) {
         event.preventDefault();
+        event.stopPropagation();
         finishTuner(false);
         return;
       }

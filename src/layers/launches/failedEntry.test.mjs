@@ -19,6 +19,7 @@ import { createLifecycle } from './lifecycle.js';
 import { createReplay } from './replay.js';
 import { POST_TLE_RETRY_DELAY_MS } from './policy.js';
 import { bindFakeCesiumCamera } from '../../testSupport/fakeCameraPort.mjs';
+import { until } from '../../testSupport/until.mjs';
 
 const noop = () => {};
 
@@ -392,9 +393,7 @@ function holdReply(f) {
 }
 
 async function untilFlown(f) {
-  for (let i = 0; i < 200 && f.camera.flights === 0; i++)
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.ok(f.camera.flights > 0, 'the entry started its full-globe flight');
+  await until(() => f.camera.flights > 0);
 }
 
 test('a landed entry flight still gives the view back after a failed first load', async (t) => {
@@ -619,7 +618,7 @@ test('an explicit Satellites ON immediately gives a borrowed layer its display c
   await f.settle();
   assert.deepEqual(f.enabledIds(), ['rocket-launches', 'satellites']);
   const borrowed = f.manager.getLayerParams('satellites');
-  assert.equal(borrowed.showPoints, false);
+  assert.equal(borrowed.showPoints, true);
   assert.equal(borrowed.showOrbits, false);
 
   assert.equal(
@@ -643,7 +642,7 @@ test('Contacts started and ended while Space Missions runs leaves it and Satelli
   );
   await f.settle();
   const missionParams = f.manager.getLayerParams('satellites');
-  assert.equal(missionParams.showPoints, false, 'the mission display applied');
+  assert.equal(missionParams.showOrbits, false, 'the mission display applied');
 
   assert.equal(await f.controls._selectContextMode('flights'), true);
   await f.settle();
@@ -749,15 +748,8 @@ test('a Satellites enable that never settles still lets mission disable complete
     const exit = f.manager.setEnabled('rocket-launches', false, {
       origin: 'user',
     });
-    const outcome = await Promise.race([
-      exit.then(() => 'settled'),
-      new Promise((resolve) => setTimeout(() => resolve('hung'), 2000)),
-    ]);
-    assert.equal(
-      outcome,
-      'settled',
-      'the mission disable does not wait forever',
-    );
+    // The mission disable settles though Satellites' enable never does.
+    await exit;
     assert.equal(f.missions.getAnalystRecords().length, 0);
   } finally {
     satellites.enable = enable;

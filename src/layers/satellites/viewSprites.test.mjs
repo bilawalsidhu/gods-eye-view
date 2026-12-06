@@ -32,6 +32,12 @@ import {
 } from './policy.js';
 import { createRendering } from './rendering.js';
 import { stationFlightAxes } from './stationModel.js';
+import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
+  clearSpotlight,
+  setSpotlight,
+} from '../../data/spotlight.js';
 
 test('satelliteVelocityCourseDeg agrees with stationFlightAxes forward within 0.5 deg across inclinations', () => {
   // Test equatorial, ISS-like (51.6 deg), and polar orbits across longitudes.
@@ -257,6 +263,36 @@ test('sprite sizes grow smoothly, stay within [12, 64] px for nearby, and statio
     distanceM: 3_000_000,
   });
   assert.ok(farDebris >= MIN_SPRITE_PX);
+});
+
+test('tracked catalog subjects are readable across orbits, dense ambient subjects keep their sizes', () => {
+  for (const subject of [
+    'imaging',
+    'telecom',
+    'probes',
+    'starlink',
+    'debrisRB',
+    'debrisFrag',
+  ]) {
+    for (const distanceM of [726_000, 20_200_000, 35_786_000]) {
+      const px = satelliteSpriteSizePx({ subject, distanceM, tracked: true });
+      assert.ok(
+        px >= 60 && px <= 64,
+        `${subject} at ${distanceM} m: ${px} CSS px`,
+      );
+    }
+  }
+  for (const subject of ['imaging', 'telecom', 'probes']) {
+    assert.ok(satelliteSpriteSizePx({ subject, distanceM: 300_000 }) >= 48);
+  }
+  assert.equal(
+    satelliteSpriteSizePx({ subject: 'starlink', distanceM: 300_000 }),
+    20,
+  );
+  assert.equal(
+    satelliteSpriteSizePx({ subject: 'debrisFrag', distanceM: 300_000 }),
+    17.5,
+  );
 });
 
 test('ISS stays warm cream across its entire sprite band, classes mix toward white for readability, IR boost is pure white', () => {
@@ -1125,6 +1161,7 @@ test('icon set uses owner-paced motionClock, rejects occluded and seek-distant s
     kind: 'live',
     frames: 'owner',
   });
+  assert.ok(h.getIconSpec().positionBoundsPaddingPx >= 256);
 
   // 2. Earth-occluded candidate with valid in-viewport screen coords must not displace a visible sprite.
   const occPos = { x: 6_800_000 + 200_000, y: 0, z: 0 };
@@ -1350,7 +1387,7 @@ test('non-station tracked sprites advertise ring-clearing _cardClearPx and nativ
   const spritePx = h.vs._spritePx(36508);
   assert.equal(
     h.vs._cardClearPx(36508),
-    spritePx + 10,
+    spritePx + 26,
     'non-station card clearance clears outer edge of hollow white ring',
   );
 
@@ -1363,4 +1400,102 @@ test('non-station tracked sprites advertise ring-clearing _cardClearPx and nativ
     h.vs._followMinRangeM(50001) >= 500 && h.vs._followMinRangeM(50001) <= 540,
   );
   assert.equal(h.vs._followMinRangeM(27843), 150);
+});
+
+test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, yields to tracked, and restores on clear', () => {
+  const viewer = {};
+  bindFakeDraw(viewer);
+  const state = {
+    _viewer: viewer,
+    _enabled: true,
+    _trackedNorad: null,
+    _params: { showPoints: true, showOrbits: false },
+    _points: new Map(),
+    _orbitPaths: new Map(),
+    _catalog: new Map([
+      [25544, { name: 'ISS (ZARYA)', group: 'stations' }],
+      [48274, { name: 'CSS (TIANHE)', group: 'stations' }],
+      [50001, { name: 'STARLINK-1001', group: 'dense' }],
+    ]),
+    _lastFocusUpdate: 0,
+    _activeFocusCount: 0,
+    now: () => 10_000,
+  };
+  const rendering = createRendering({
+    state,
+    services: { focus: focusDeemphasis },
+    parts: {
+      controls: {
+        _pointStyleFor: (_id, group) =>
+          group === 'stations' ? POINT_STYLES.iss : POINT_STYLES.visual,
+      },
+    },
+  });
+  try {
+    rendering._attach(viewer);
+    rendering._addPoint(25544, { x: 6_800_000, y: 0, z: 0 }, POINT_STYLES.iss);
+    rendering._addPoint(
+      48274,
+      { x: 6_800_000, y: 100, z: 0 },
+      POINT_STYLES.iss,
+    );
+    rendering._addPoint(
+      50001,
+      { x: 6_800_000, y: 200, z: 0 },
+      POINT_STYLES.visual,
+    );
+
+    // 1. Spotlight mode highlights matched untracked satellite, skips tracked.
+    state._trackedNorad = 48274;
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['25544', '48274'] },
+      label: 'Space stations',
+    });
+    rendering._syncSpotlight();
+    const iss = state._points.get(25544);
+    const css = state._points.get(48274);
+    const starlink = state._points.get(50001);
+    assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+    assert.equal(
+      iss.pixelSize,
+      POINT_STYLES.iss.pixelSize * SPOTLIGHT_MATCH_SCALE_FACTOR,
+    );
+    assert.deepEqual(css.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
+    assert.equal(css.pixelSize, POINT_STYLES.iss.pixelSize);
+    assert.deepEqual(
+      starlink.color.slice(0, 3),
+      POINT_STYLES.visual.color.slice(0, 3),
+    );
+    assert.equal(starlink.pixelSize, POINT_STYLES.visual.pixelSize);
+
+    // 2. Isolate mode does NOT apply mint highlight.
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['25544'] },
+      label: 'Space stations',
+    });
+    rendering._syncSpotlight();
+    assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
+    assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+
+    // 3. Re-highlight then clear cleanly restores base color & pixelSize.
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['25544'] },
+      label: 'Space stations',
+    });
+    rendering._syncSpotlight();
+    assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+    clearSpotlight();
+    rendering._syncSpotlight();
+    assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
+    assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+  } finally {
+    clearSpotlight();
+    rendering._detach();
+  }
 });

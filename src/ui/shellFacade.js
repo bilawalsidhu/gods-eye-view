@@ -432,6 +432,15 @@ export class ShellFacade {
   }
 
   /**
+   * Hold panel collapsed-state persistence while a guided flow (such as the
+   * Hosted tour) opens panels on the user's behalf. Returns the release.
+   * @returns {() => void}
+   */
+  suspendPanelPersistence() {
+    return this._panelChrome.suspendPanelPersistence();
+  }
+
+  /**
    * Builds one fixed right-side rail from Display, CCTV, its parameter
    * controls, and Global Context (which owns the nested Radio companion).
    * The rail then measures the live HUD chrome at runtime so it can stay

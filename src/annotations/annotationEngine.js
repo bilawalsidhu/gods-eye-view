@@ -22,6 +22,7 @@ import {
   recordWorkSlice,
 } from '../sources/phaseTiming.js';
 import { formatDistanceText } from '../data/distanceFormat.js';
+import { ANNOTATION_COLORS } from './annotationPalette.js';
 
 /**
  * Annotation engine — the voice agent's "whiteboard" over the 3D world.
@@ -36,7 +37,7 @@ import { formatDistanceText } from '../data/distanceFormat.js';
  */
 
 let _seq = 0;
-const COLORS = new Set(['primary', 'amber', 'cyan', 'green', 'red']);
+const COLORS = new Set(ANNOTATION_COLORS);
 // Entity FACTS the voice model may attach to an annotation (annotate_map.entityKind) —
 // what kind of thing the target IS, routing the resolver (e.g. point_feature keeps a
 // monument point-first). Unknown values are dropped, never guessed.
@@ -137,6 +138,8 @@ export function createAnnotationEngine({
   /** @type {Map<string, object>} live annotations keyed by id */
   const annotations = new Map();
   let destroyed = false;
+  let selectedId = null;
+  let undoSnapshot = null;
   let tickHandle = null;
   let assistFlightUntil = 0; // camera-assist debounce (see ensureMarksVisible)
   // Generation token + in-flight fetch controllers guard against clear / new-topic
@@ -162,6 +165,19 @@ export function createAnnotationEngine({
       } catch {
         /* one listener's failure must not stop the others */
       }
+    }
+  };
+  const dispatchBoardEvent = (name, detail) => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.dispatchEvent !== 'function' ||
+      typeof CustomEvent === 'undefined'
+    )
+      return;
+    try {
+      window.dispatchEvent(new CustomEvent(name, { detail }));
+    } catch {
+      /* listener errors must not break board mutations */
     }
   };
 
@@ -363,6 +379,10 @@ export function createAnnotationEngine({
           try {
             removeRendered(anno);
             annotations.delete(anno.id);
+            if (selectedId === anno.id) {
+              selectedId = null;
+              dispatchBoardEvent('gev:annotation-deselected', { id: anno.id });
+            }
             changed = true;
             expired = true;
           } catch {
@@ -420,7 +440,7 @@ export function createAnnotationEngine({
     const list = (Array.isArray(requests) ? requests : [requests]).map(
       promoteStreetHighlight,
     );
-    if (opts.clearPrevious) clear(); // bumps generation + aborts older pending work
+    if (opts.clearPrevious) clear({ recordUndo: false }); // bumps generation + aborts older pending work
 
     const persist = opts.persist !== false;
     // Per-call cancellation: bumped/aborted by any later clear() or destroy().
@@ -543,6 +563,13 @@ export function createAnnotationEngine({
           // stacked. De-dup runs BEFORE the cap so a re-narration still refreshes when full.
           const dup = findDuplicate(anno);
           if (dup) {
+            // A persistent mark (kept search, voice, or manual) is never downgraded
+            // to transient — nor given a TTL — by a subsequent plain search matching
+            // the same place.
+            if (!dup.transient) {
+              anno.transient = false;
+              if (dup.ttlMs == null) anno.ttlMs = null;
+            }
             const labelChanged =
               String(dup.label || '')
                 .trim()
@@ -553,6 +580,10 @@ export function createAnnotationEngine({
             const colorChanged =
               (dup.color || 'primary') !== (anno.color || 'primary');
             if (labelChanged || colorChanged) {
+              if (selectedId === dup.id) {
+                anno.selected = true;
+                selectedId = anno.id;
+              }
               // Same place + shape, but a NEW label and/or color ("Marina" → "Marina District",
               // or a recolor) → replace in place so the latest caption/color wins (count
               // unchanged, so no cap concern; no stale copy stacked underneath).
@@ -718,12 +749,15 @@ export function createAnnotationEngine({
               cancelReplacement(dup);
               // Identical re-narration → refresh the existing mark's lifecycle in place (keep
               // it visible whether persistent or TTL-based, and revive a fading-out one).
-              if (persist) {
+              // Never downgrade an already-persistent mark (`!dup.transient && dup.ttlMs == null`)
+              // back to a TTL on a transient/non-persistent re-search.
+              if (persist || (!dup.transient && dup.ttlMs == null)) {
                 dup.ttlMs = null;
               } else {
                 dup.createdAt = performance.now();
                 dup.ttlMs = anno.ttlMs;
               }
+              if (!anno.transient) dup.transient = false;
               dup.expiring = false;
               dup.fadeStart = null;
               ids.push(dup.id);
@@ -787,6 +821,7 @@ export function createAnnotationEngine({
             results.push(failResult(spec, 'annotation limit reached'));
             continue;
           }
+          undoSnapshot = null;
           annotations.set(anno.id, anno);
           syncAnnotationHold();
           try {
@@ -1185,6 +1220,11 @@ export function createAnnotationEngine({
               continue;
             if (!outlinesEqual(other, anno)) continue;
             try {
+              if (!other.transient) anno.transient = false;
+              if (selectedId === other.id) {
+                anno.selected = true;
+                selectedId = anno.id;
+              }
               removeRendered(other);
               annotations.delete(other.id);
             } catch {
@@ -1502,6 +1542,11 @@ export function createAnnotationEngine({
       manual: spec?.manual === true,
       name: spec?.manual === true ? cleanLabel(spec?.label) || null : null,
       hidden: false,
+      // Single-focus automatic search outlines set `transient: true` so the UI
+      // renders a hollow-circle cue and offers 1-click Keep; promoting via
+      // `keep(id)` flips `transient` to false in place.
+      transient: spec?.transient === true,
+      selected: false,
     };
 
     if (type === 'route') {
@@ -1589,15 +1634,43 @@ export function createAnnotationEngine({
     };
   }
 
-  function clear() {
+  function snapshotForUndo() {
+    const out = [];
+    for (const anno of annotations.values()) {
+      const clone = { ...anno };
+      clone.selected = false;
+      clone.expiring = false;
+      clone.fadeStart = null;
+      clone.pendingOutline = false;
+      delete clone._outlineTask;
+      delete clone._pendingReplacement;
+      delete clone._retiredRoutes;
+      delete clone.cleanupPending;
+      out.push(clone);
+    }
+    return out;
+  }
+
+  function clear(opts = {}) {
     // Bump first so any in-flight annotate() sees itself as superseded, and abort
     // its pending fetches so a slow resolve can never redraw onto the cleared board.
     generation += 1;
     abortPending();
     dropQueuedOutlineUpgrades();
-    if (!annotations.size) return;
+    const recordUndo = opts?.recordUndo !== false && !destroyed;
+    if (!annotations.size) {
+      if (!recordUndo && undoSnapshot) {
+        undoSnapshot = null;
+        notifyChange();
+      }
+      return;
+    }
+    undoSnapshot = recordUndo ? snapshotForUndo() : null;
+    const prevSelected = selectedId;
+    selectedId = null;
     let failure;
     for (const anno of annotations.values()) {
+      anno.selected = false;
       try {
         removeRendered(anno);
         annotations.delete(anno.id);
@@ -1608,7 +1681,150 @@ export function createAnnotationEngine({
     renderer.sync(annotations);
     syncAnnotationHold();
     notifyChange();
+    if (prevSelected != null) {
+      dispatchBoardEvent('gev:annotation-deselected', { id: prevSelected });
+    }
     if (failure) throw failure;
+  }
+
+  /** Restore the marks snapshot captured by the last `clear()`. */
+  function undoClear() {
+    if (destroyed || !undoSnapshot?.length) return false;
+    const snapshot = undoSnapshot;
+    undoSnapshot = null;
+    const now = performance.now();
+    const myGen = generation;
+    const controller = new AbortController();
+    let restored = 0;
+    for (const saved of snapshot) {
+      if (annotations.size >= MAX_LIVE_ANNOTATIONS) break;
+      const anno = {
+        ...saved,
+        alpha: 1,
+        bornAt: now - 260,
+        createdAt: now,
+        selected: false,
+        expiring: false,
+        fadeStart: null,
+        pendingOutline: false,
+      };
+      annotations.set(anno.id, anno);
+      try {
+        const ownership = installOptions(anno, controller, myGen);
+        const completion = renderer.add(anno, ownership);
+        if (completion?.then) {
+          anno.pendingOutline = true;
+          retainController(controller);
+          const record = beginBuildingInstall(anno);
+          Promise.resolve(completion)
+            .then((outcome) => {
+              if (!ownership.isCurrent())
+                throw new Error('Annotation superseded');
+              installedOutcome(anno, outcome);
+              record.accepted = true;
+              renderer.sync(annotations);
+              syncAnnotationHold();
+              governorRequestRender('annotations');
+              notifyChange();
+            })
+            .catch((error) => {
+              // i18n-ignore: structured annotation tool diagnostic, not UI text.
+              record.error = error?.message || 'Annotation installation failed';
+              anno.pendingOutline = false;
+              anno.outlineUnavailable = true;
+              const wasSelected = selectedId === anno.id;
+              if (wasSelected) selectedId = null;
+              try {
+                removeRendered(anno);
+                if (annotations.get(anno.id) === anno)
+                  annotations.delete(anno.id);
+              } catch {
+                /* keep failed cleanup addressable */
+              }
+              renderer.sync(annotations);
+              syncAnnotationHold();
+              governorRequestRender('annotations');
+              notifyChange();
+              if (wasSelected) {
+                dispatchBoardEvent('gev:annotation-deselected', {
+                  id: anno.id,
+                });
+              }
+            })
+            .finally(() => {
+              record.finish();
+              releaseController(controller);
+            });
+        }
+        restored += 1;
+      } catch {
+        rollbackRendererState(anno);
+        annotations.delete(anno.id);
+      }
+    }
+    renderer.sync(annotations);
+    syncAnnotationHold();
+    governorRequestRender('annotations');
+    ensureTicking();
+    notifyChange();
+    return restored > 0;
+  }
+
+  /** Drop any pending clear-all undo snapshot. */
+  function clearUndo() {
+    if (!undoSnapshot) return;
+    undoSnapshot = null;
+    notifyChange();
+  }
+
+  /** Select one visible mark so its geometry/callout elevate and Delete/Escape target it. */
+  function select(id) {
+    if (destroyed) return false;
+    const anno = annotations.get(id);
+    if (!anno || anno.hidden) return false;
+    if (selectedId === id) return true;
+    const prev = selectedId != null ? annotations.get(selectedId) : null;
+    if (prev) prev.selected = false;
+    selectedId = id;
+    anno.selected = true;
+    renderer.sync(annotations);
+    governorRequestRender('annotations');
+    notifyChange();
+    dispatchBoardEvent('gev:annotation-selected', { id, annotation: anno });
+    return true;
+  }
+
+  /** Clear the active annotation selection without removing any mark or moving the camera. */
+  function deselect() {
+    if (selectedId == null) return false;
+    const prevId = selectedId;
+    const prev = annotations.get(prevId);
+    selectedId = null;
+    if (prev) prev.selected = false;
+    renderer.sync(annotations);
+    governorRequestRender('annotations');
+    notifyChange();
+    dispatchBoardEvent('gev:annotation-deselected', { id: prevId });
+    return true;
+  }
+
+  /** Promote a transient search outline in place to persistent. */
+  function keep(id) {
+    if (destroyed) return false;
+    const anno = annotations.get(id);
+    if (!anno || !anno.transient) return false;
+    anno.transient = false;
+    anno.ttlMs = null;
+    anno.expiring = false;
+    anno.fadeStart = null;
+    renderer.sync(annotations);
+    governorRequestRender('annotations');
+    notifyChange();
+    dispatchBoardEvent('gev:annotation-kept', {
+      id: anno.id,
+      label: anno.label || null,
+    });
+    return true;
   }
 
   /** Take one mark off the board at once. */
@@ -1619,9 +1835,17 @@ export function createAnnotationEngine({
     // the board, still addressable, instead of an orphan nothing owns.
     removeRendered(anno);
     annotations.delete(id);
+    const wasSelected = selectedId === id;
+    if (wasSelected) {
+      anno.selected = false;
+      selectedId = null;
+    }
     renderer.sync(annotations);
     syncAnnotationHold();
     notifyChange();
+    if (wasSelected) {
+      dispatchBoardEvent('gev:annotation-deselected', { id });
+    }
     return true;
   }
 
@@ -1630,6 +1854,12 @@ export function createAnnotationEngine({
     const anno = annotations.get(id);
     if (!anno) return false;
     anno.hidden = Boolean(hidden);
+    let deselectedId = null;
+    if (anno.hidden && selectedId === id) {
+      anno.selected = false;
+      selectedId = null;
+      deselectedId = id;
+    }
     // Skip the fade-in, so showing it again is immediate.
     anno.bornAt = Math.min(anno.bornAt, performance.now() - 260);
     // Take it off (or put it back) now, not when its alpha next changes: a
@@ -1639,6 +1869,9 @@ export function createAnnotationEngine({
     governorRequestRender('annotations');
     ensureTicking();
     notifyChange();
+    if (deselectedId != null) {
+      dispatchBoardEvent('gev:annotation-deselected', { id: deselectedId });
+    }
     return true;
   }
 
@@ -1820,16 +2053,26 @@ export function createAnnotationEngine({
           )
         : viewportRange(anno.viewport) || 600;
       const camera = cameraOf(viewer);
+      const rawH =
+        Number.isFinite(anno.anchor.height) &&
+        anno.anchor.height > -430 &&
+        anno.anchor.height < 9000
+          ? anno.anchor.height
+          : sampleGroundHeight(viewer, target.lon, target.lat);
+      const groundH =
+        Number.isFinite(rawH) && rawH > -430 && rawH < 9000 ? rawH : 0;
+      const pitchDeg = anno.ring ? -48 : -35;
+      const rangeMul = anno.ring ? 2.5 : 2.4;
       camera.flyToBounds(
         {
-          center: fromDegrees(target.lon, target.lat, anno.anchor.height || 0),
+          center: fromDegrees(target.lon, target.lat, groundH),
           radius: range,
         },
         {
           offset: {
             heading: camera.pose().heading,
-            pitch: toRadians(-35),
-            range: range * 2.4,
+            pitch: toRadians(pitchDeg),
+            range: range * rangeMul,
           },
           durationS: 1.8,
         },
@@ -1842,6 +2085,13 @@ export function createAnnotationEngine({
   const engine = {
     annotate,
     clear,
+    undoClear,
+    clearUndo,
+    undoCount: () => undoSnapshot?.length ?? 0,
+    select,
+    deselect,
+    getSelectedId: () => selectedId,
+    keep,
     remove,
     setHidden,
     restyle,
@@ -1855,8 +2105,9 @@ export function createAnnotationEngine({
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      undoSnapshot = null;
       try {
-        clear();
+        clear({ recordUndo: false });
       } finally {
         if (tickHandle != null) cancelAnimationFrame(tickHandle);
         tickHandle = null;
@@ -2495,7 +2746,12 @@ function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {
   if (!dist) return baseLabel;
   const min = Number.isFinite(durS) ? Math.max(1, Math.round(durS / 60)) : null;
   const word = mode === 'car' ? 'drive' : mode === 'bike' ? 'ride' : 'walk';
-  if (mode === 'manual') return baseLabel ? `${baseLabel} — ${dist}` : dist;
+  if (mode === 'manual') {
+    if (baseLabel && /\b\d+(?:\.\d+)?\s*(?:km|mi|m|ft)\b/i.test(baseLabel)) {
+      return baseLabel;
+    }
+    return baseLabel ? `${baseLabel} — ${dist}` : dist;
+  }
   // Fallback = routing was unavailable, so we drew a straight line: label it as a
   // direct line with no travel time (never claim an "X min walk" we didn't compute).
   let metrics;

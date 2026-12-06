@@ -10,6 +10,7 @@ import {
   fakeVoiceViewer,
   installVoiceWindow,
 } from '../testSupport/voiceRunnerFakes.mjs';
+import { turns } from '../testSupport/until.mjs';
 
 installVoiceWindow();
 globalThis.document ??= Object.assign(new EventTarget(), { stub: true });
@@ -441,7 +442,7 @@ test('the calls one reply makes run in the order it made them', async () => {
     { layers: ['earthquakes'], scope: { kind: 'anywhere' } },
     reply,
   );
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await turns();
   assert.deepEqual(order, [], 'the second call waits for the first');
   release();
   const [on, counted] = await Promise.all([first, second]);
@@ -489,12 +490,6 @@ test('a call whose turn was given up on stops waiting for the one before it and 
   runner.dispose();
 });
 
-const within = (promise, ms) =>
-  Promise.race([
-    promise,
-    new Promise((resolve) => setTimeout(() => resolve('still waiting'), ms)),
-  ]);
-
 test('a call that never answers holds the next one only for the turn cap', async () => {
   const layer = fakeLayer(
     'earthquakes',
@@ -516,7 +511,7 @@ test('a call that never answers holds the next one only for the turn cap', async
     { layerId: 'satellites', enabled: true },
     { authorityGroup: 'reply-1' },
   );
-  const result = await within(next, 2000);
+  const result = await next;
   assert.equal(result.ok, true, result.error);
   assert.equal(dataManager.isEnabled('satellites'), true);
   runner.dispose();
@@ -566,7 +561,7 @@ test("each reply's calls keep their own order when replies interleave", async ()
   // The other reply's call runs meanwhile; this reply's second call waits.
   assert.equal((await b1).ok, true);
   assert.equal(dataManager.isEnabled('satellites'), true);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await turns();
   assert.deepEqual(order, []);
   release();
   const [on, counted] = await Promise.all([a1, a2]);
@@ -599,10 +594,10 @@ test('a voice reset releases the calls waiting their turn', async () => {
     { layerId: 'satellites', enabled: true },
     { authorityGroup: 'reply-1' },
   );
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await turns();
   assert.equal(aheadSettled, false, 'the call ahead has started');
   runner.resetConversation();
-  const result = await within(waiting, 200);
+  const result = await waiting;
   assert.equal(aheadSettled, false, 'the call ahead is still running');
   assert.equal(result.cancelled, true);
   assert.equal(dataManager.isEnabled('satellites'), false);

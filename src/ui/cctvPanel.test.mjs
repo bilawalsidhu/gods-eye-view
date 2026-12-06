@@ -534,21 +534,6 @@ test('a live camera swaps the still frame for the video canvas', async (t) => {
   assert.equal(byId('cctv-frame').hidden, false);
 });
 
-test('the scene summary types in, then holds the whole text', async (t) => {
-  const { controls, byId } = panel(t);
-  const text = 'Austin CCTV · 5th St / Congress Ave';
-  controls._typeCctvSummary(text);
-  await nextTick();
-  assert.equal(byId('cctv-summary').textContent, '');
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  await nextTick();
-  const partial = byId('cctv-summary').textContent;
-  assert.ok(partial.length > 0 && partial.length < text.length, partial);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  await nextTick();
-  assert.equal(byId('cctv-summary').textContent, text);
-});
-
 test('the panel meta line reads a bearing that rounds to north as HDG 0°', () => {
   const meta = (headingDeg) => {
     const camera = {

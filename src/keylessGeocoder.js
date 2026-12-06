@@ -1,4 +1,5 @@
 import { foldPlaceText } from './data/placeNames.js';
+import { osmIdentity } from './search/osmIdentity.js';
 
 /** Photon/OpenStreetMap place-search adapter. */
 const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/';
@@ -158,7 +159,7 @@ export function photonResultLabel(properties) {
  * this app can match; the composed label is the only honest use for it.
  * @param {object} feature - One entry of Photon's `features` array.
  * @returns {?{lat:number, lng:number, name:string, label:string,
- *   types:string[], viewport:?object}}
+ *   types:string[], viewport:?object, osm:?{type:string, id:number}}}
  */
 export function normalizePhotonFeature(feature) {
   if (
@@ -179,6 +180,7 @@ export function normalizePhotonFeature(feature) {
     label: photonResultLabel(properties) || name,
     types: photonResultTypes(properties),
     viewport: photonExtentToBounds(properties.extent),
+    osm: osmIdentity(properties.osm_type, properties.osm_id),
   };
 }
 

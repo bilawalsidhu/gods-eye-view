@@ -363,6 +363,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     warmGroundFloor([point]);
 
     if (regime === 'terrain-globe') {
+      parts.ground.requestExactGround(record);
       const cachedFloor = cachedGroundFloor(point.lat, point.lon);
       const ground = Number.isFinite(cachedFloor)
         ? cachedFloor

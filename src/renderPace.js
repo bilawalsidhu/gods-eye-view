@@ -23,7 +23,8 @@ export const PACE_MAX_HZ = 30;
 /** From this many draws a second the pace holds the loop instead. */
 const PACE_HOLD_HZ = 12;
 /** Below this the hold is let go again (a gap, so it does not flap; above
- * ROTOR_FPS, so a turning rotor alone draws on the timer at its own rate). */
+ * a helicopter's rotor frames a second, 10, so a turning rotor alone draws
+ * on the timer at its own rate). */
 const PACE_RELEASE_HZ = 11;
 /** Held rates, each dividing 60 and 120 evenly so draws come at even gaps. */
 const HELD_RATES = [15, 20, 30];

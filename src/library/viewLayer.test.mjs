@@ -160,6 +160,8 @@ test('returning to the drawn view cancels the request for the view in between', 
 
 test('returning to the drawn view clears an error from the view in between', async (t) => {
   let call = 0;
+  // Every load the layer settles ends by asking for a frame.
+  let rendered = () => {};
   const layer = createLibraryViewLayer(entry, {
     source: {
       loadDataset: async () => {
@@ -169,14 +171,19 @@ test('returning to the drawn view clears an error from the view in between', asy
       },
     },
     debounceMs: 0,
+    requestRender: () => rendered(),
   });
   const env = fakeViewer(t, { height: 2000 });
   const { viewer } = env;
   const moveTo = async (lon, lat) => {
+    const settled = new Promise((resolve) => {
+      rendered = resolve;
+    });
     env.moveTo(lon, lat);
     // The camera settles: the layer's moveEnd listener schedules a load.
     env.camera.emit('moveEnd');
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await settled;
+    rendered = () => {};
   };
   await layer.init(viewer);
   await layer.enable(viewer);

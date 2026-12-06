@@ -94,6 +94,12 @@ export function createFlightState({ source, services }) {
 
   flightState._iconFocusActive = 0;
 
+  /** Screen-space overlap thinning state (HAL-1237 + PR #2051). */
+  flightState._thinningHashes = new Map();
+  flightState._thinningDirty = true;
+  flightState._spotlightUnsub = null;
+  flightState._thinTuningUnsub = null;
+
   /** Stable lightweight records reused by the detection overlay between polls. */
 
   flightState._detectionObjects = new Map();

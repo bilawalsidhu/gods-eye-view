@@ -297,7 +297,9 @@ function terminalFromEvent(event, summary) {
 }
 
 function mergeTerminalOutcome(current, next) {
-  const severity = { complete: 1, cancelled: 2, 'key-required': 3, error: 4 };
+  // Expected cancellations (zoom/pan/layer-switch aborts) are silent, so a
+  // completed peer in the same batch always wins over a cancelled sibling.
+  const severity = { cancelled: 1, complete: 2, 'key-required': 3, error: 4 };
   if (!next) return current || null;
   if (!current || severity[next] > severity[current]) return next;
   return current;
@@ -361,16 +363,18 @@ export function reduceLoadingFeedback(previous, summary, nowMs, event = null) {
         eventParticipates ? terminalFromEvent(event, summary) : null,
       ) || 'complete';
     const wasVisible = state.visible || now >= state.showAt;
-    if (!wasVisible && terminal === 'complete')
+    if (!wasVisible && (terminal === 'complete' || terminal === 'cancelled'))
       return createLoadingFeedbackState();
     const dwell =
       terminal === 'error' || terminal === 'key-required'
         ? LOADING_FAILURE_DWELL_MS
-        : LOADING_TERMINAL_DWELL_MS;
+        : terminal === 'cancelled'
+          ? 0
+          : LOADING_TERMINAL_DWELL_MS;
     return {
       ...state,
       phase: 'terminal',
-      visible: true,
+      visible: terminal !== 'cancelled',
       hideAt: now + dwell,
       batchOutcome: terminal,
       terminal,
@@ -436,6 +440,9 @@ export function presentLoadingFeedback(state, summary, nowMs) {
   }
   if (!state?.visible) return null;
   if (state.phase === 'terminal') {
+    // Expected aborts from camera zoom/pan or layer switches dismiss silently
+    // rather than flashing an alarming LOAD CANCELLED banner.
+    if (state.terminal === 'cancelled') return null;
     const labels = {
       complete: 'LOAD COMPLETE',
       cancelled: 'LOAD CANCELLED',

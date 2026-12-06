@@ -89,6 +89,8 @@ export function cesiumCapabilities(scene, only) {
       : []),
     // Lines in runs, a piece a run (`draw.js`).
     'lineBreaks',
+    // Shape and line sets say when their latest write is drawn (`draw.js`).
+    'setDrawn',
     'followFrame',
     'pointVisibility',
     // Cesium's AUTODETECT tracking frame (`follow.js`).
@@ -407,6 +409,7 @@ export function createCesiumPorts(
       // The latch stays as Cesium keeps it: a resume before that callback
       // runs keeps the one loop rather than start a second.
       widget.useDefaultRenderLoop = !suspended;
+      effectsPart?.setSuspended?.(suspended);
       if (!suspended) scene.requestRender();
     },
     // Draws even when nothing asked for a frame; throws when it fails.

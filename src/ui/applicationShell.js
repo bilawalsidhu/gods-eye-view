@@ -8,6 +8,7 @@ import { ShellFacade } from './shellFacade.js';
 import { AircraftDisplay } from './aircraftDisplay.js';
 import { LayerBindings } from './layerBindings.js';
 import { PanelChrome } from './panelChrome.js';
+import { isContextSelectionBlocked } from './mobileSheets.js';
 import {
   initMobileShell,
   MOBILE_SHELL_MEDIA_QUERY,
@@ -218,7 +219,7 @@ export class StyleManager extends ShellFacade {
           dataManager: this._dataManager,
           setLayer: (id, enabled) =>
             this._dataManager?.setEnabled(id, enabled, { origin: 'user' }),
-          centre: (lat, lon) =>
+          centre: (lat, lon, { onCancel } = {}) =>
             this.runImmediateNavigation('target', () =>
               this.services.flyToLandmark?.(this.viewer, lat, lon, {
                 range: 6000,
@@ -226,6 +227,7 @@ export class StyleManager extends ShellFacade {
                 heading: 0,
                 buildingHeight: 0,
                 duration: 2.0,
+                onCancel,
               }),
             ),
           seek: (ms) => worldClock.seek(ms),
@@ -256,6 +258,7 @@ export class StyleManager extends ShellFacade {
       pinia,
       pickWorld: services.pickWorldFromScreen,
       manualCameraInputCount: services.manualCameraInputCount,
+      navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
       spotWeather: services.fetchSpotWeather,
       inspector: {
@@ -267,9 +270,11 @@ export class StyleManager extends ShellFacade {
         }),
       },
       revealContext: () => this._revealContextInspector(),
+      contextSelectionCover: () => this.contextSelectionCover(),
       exitContextSelectionView: (cover) => this.exitContextSelectionView(cover),
       supersedeDeferredNavigation: () => this.supersedeDeferredNavigation(),
       creditAirports,
+      setTrackedReadoutActivation: services.setTrackedReadoutActivation,
     });
     this.mapStackController = mapStackController;
     this.placeSearch = placeSearch;
@@ -373,6 +378,8 @@ export class StyleManager extends ShellFacade {
         cachedGroundFloor: services.cachedGroundFloor,
         warmGroundFloor: services.warmGroundFloor,
         cctvLayer: services.cctvLayer,
+        registerDetectionLayers: services.registerDetectionLayers,
+        markDetectionSourcesChanged: services.markDetectionSourcesChanged,
       },
       readControls: () => ({
         hud: this.hud,
@@ -471,8 +478,7 @@ export class StyleManager extends ShellFacade {
     // Intel HUD
     const hudStore = useHudStore(applicationPinia());
     this.hud = new IntelHUD(viewer, {
-      placeSearch,
-      summaryService: requestServices?.summary,
+      mapStackController: this.mapStackController,
       publish: (view) => hudStore.publish(view),
     });
     // The view says whether it is on screen; off screen the HUD does no
@@ -490,6 +496,7 @@ export class StyleManager extends ShellFacade {
         // Orbit's Live Signals rows list and focus its mapped sites.
         militaryInstallationsLayer: services.militaryInstallationsLayer,
         isTr3b: services.isTr3b,
+        isMilitaryIcao: services.isMilitaryIcao,
         toggleTr3b: services.toggleTr3b,
         militaryAwarenessLayer: services.militaryAwarenessLayer,
         cachedGroundFloor: services.cachedGroundFloor,
@@ -510,6 +517,7 @@ export class StyleManager extends ShellFacade {
         fetchRegionalBrief: services.fetchRegionalBrief,
         regionalDistanceM: services.regionalDistanceM,
         weatherCodeLabel: services.weatherCodeLabel,
+        chartSources: services.bridgeChartSources,
         // Orbit reads flat Esri imagery: Google 3D tiles stay coarse from
         // hundreds of kilometres up. The lease puts the map back on exit.
         acquireOrbitImagery: () =>
@@ -673,6 +681,7 @@ export class StyleManager extends ShellFacade {
       (modeLabel) => {
         this._updateDetectionButton(modeLabel);
       },
+      (navigate) => this.runImmediateLocationNavigation(navigate),
     );
     initTrackedReadout(viewer);
     setDetectionStyle(this.activeStyle);
@@ -707,6 +716,7 @@ export class StyleManager extends ShellFacade {
           this._setDetectionAllocation(...args),
         _setDetectionFade: (...args) => this._setDetectionFade(...args),
         _setScope: (...args) => this._visualSettings._setScope(...args),
+        _resetStyleParams: () => this._visualSettings._resetStyleParams(),
         _applyGlobalPostDefaults: (...args) =>
           this._applyGlobalPostDefaults(...args),
         _adoptDetectionAsRestore: () =>
@@ -1390,17 +1400,7 @@ export class StyleManager extends ShellFacade {
 
   /** A deliberate item pick can leave Clean View or the reconstruction. */
   exitContextSelectionView(expected) {
-    const body = document.body;
-    if (
-      [
-        'ui-embed',
-        'cockpit-mode',
-        'recording-mode',
-        'stories-mode',
-        'scene-playback-mode',
-      ].some((mode) => body.classList.contains(mode))
-    )
-      return false;
+    if (isContextSelectionBlocked(document.body)) return false;
     const bhote = useBhoteKoshiPanelStore(applicationPinia());
     const { cleanView, reconstruction } = this.contextSelectionCover();
     if (

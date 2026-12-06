@@ -13,11 +13,14 @@ import {
   SCOPE_FEATHER_RATIO_DEFAULT,
   clampScopeTerminusPct,
 } from './scopeMask.js';
+import { getSpotlightState } from './data/spotlight.js';
+import { ShareWireError } from './share/wire.js';
 import { worldClock as pageWorldClock } from './time/worldClock.js';
 import { clampScopeFeatherPct } from './scopeMaskPolicy.js';
 import {
   decodeLayerStateParams,
   encodeLayerStateParams,
+  normalizeLayerState,
 } from './data/layerState.js';
 import { STYLE_URL_NAMES } from './view/index.js';
 import {
@@ -217,6 +220,19 @@ export class ShareLinkManager {
     }
     const state = toLegacyShareState(result.state);
     state.shareView = result.state.view;
+    if (result.state.spotlight) {
+      state.spotlight = result.state.spotlight;
+      // A filter without a separate layer selection implies its own layers.
+      // An explicitly encoded layer selection retains its exact meaning.
+      if (!result.state.layerState)
+        state.layerState = normalizeLayerState({
+          ...state.layerState,
+          enabledLayerIds: [
+            ...(state.layerState?.enabledLayerIds || []),
+            ...state.spotlight.layers,
+          ],
+        });
+    }
     state.worldTime = result.state.worldTime;
     return state;
   }
@@ -352,25 +368,36 @@ export class ShareLinkManager {
   /**
    * Restore a share hash now, even when it is the one the address already
    * shows: an owner that changed the view under it (Stories, after a GEV
-   * scene) hands the person's view back this way. Navigation must be watched.
+   * scene, or tab view history) hands the person's view back this way.
+   * Navigation must be watched.
    * @param {string} hash Without the leading `#`.
+   * @param {{ layerOrigin?: string, dormantShare?: boolean }} [options] Optional
+   *   layer-restore origin override (e.g. `'local-restore'` for tab view
+   *   history so start layers keep Smart Layers ownership across reloads) and
+   *   whether Smart Layers should enter dormant mode on settle.
    * @returns {boolean} Whether a restore began: false when the hash is not a
    *   share state, which a later hashchange may then try again.
    */
-  restore(hash) {
+  restore(hash, { layerOrigin, dormantShare } = {}) {
     if (this._destroyed || !this._onNavigate || typeof hash !== 'string')
       return false;
     const url = new URL(window.location.href);
     url.hash = hash;
     history.replaceState(history.state, '', url.href);
     this._knownHash = null;
-    if (this._handleLocationChange(this._onNavigate)) return true;
+    if (
+      this._handleLocationChange(this._onNavigate, {
+        layerOrigin,
+        dormantShare,
+      })
+    )
+      return true;
     this._knownHash = null;
     return false;
   }
 
   /** @returns {boolean} Whether a restore began. */
-  _handleLocationChange(onNavigate) {
+  _handleLocationChange(onNavigate, { layerOrigin, dormantShare } = {}) {
     if (this._destroyed) return false;
     const hash = window.location.hash.slice(1);
     // Back/Forward fires both popstate and hashchange for one entry.
@@ -378,6 +405,8 @@ export class ShareLinkManager {
     this._knownHash = hash;
     const state = this._parseShareHash(hash);
     if (!state) return false;
+    if (layerOrigin) state.layerOrigin = layerOrigin;
+    if (typeof dormantShare === 'boolean') state.dormantShare = dormantShare;
     this._beginIncomingRestore(state);
     onNavigate(state);
     try {
@@ -671,7 +700,7 @@ export class ShareLinkManager {
    * its creation time, or null before the camera has a position. While the
    * camera follows an entity, the link follows it too.
    */
-  buildLink({ nowMs = Date.now() } = {}) {
+  buildLink({ nowMs = Date.now(), localSnapshot = false } = {}) {
     const params = this._buildHashParams();
     if (!params) return null;
     // The long form is the one description of the live state; the code is
@@ -697,7 +726,28 @@ export class ShareLinkManager {
         followed: subject.followed === true,
       };
     }
-    return shareLinkUrl(encodeShareView(state), window.location.href);
+    const spotlight = getSpotlightState();
+    // Local navigation carries the filter in page memory or history. Its
+    // camera and Follow still travel when the filter cannot fit in a URL.
+    if (spotlight.active && !localSnapshot) {
+      if (!spotlight.spec || spotlight.spec.idScopedOnly) return null;
+      state.spotlight = {
+        ...spotlight.spec,
+        mode: spotlight.mode,
+        layers: spotlight.layers,
+        ...(spotlight.label ? { label: spotlight.label } : {}),
+      };
+    }
+    try {
+      return shareLinkUrl(encodeShareView(state), window.location.href);
+    } catch (error) {
+      if (
+        error instanceof ShareWireError &&
+        error.reason === 'invalid-spotlight'
+      )
+        return null;
+      throw error;
+    }
   }
 
   /** Copy a current-state snapshot with a copy-time timestamp. Returns true on success. */

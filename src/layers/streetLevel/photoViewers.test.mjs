@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPhotoViewer } from './photoViewer.js';
 import { nextViewKey, subscribePhotoViewers } from './photoViewers.js';
+import { until } from '../../testSupport/until.mjs';
 
 /**
  * A photo viewer whose presentations the test sends; `superseded` counts.
@@ -161,12 +162,9 @@ test('a photo viewer mounting while a keyless presentation shows is drawn, and t
     for (const name of ['root', 'picture', 'canvas', 'prev', 'next'])
       view.actions.attach(name, element);
   });
-  const mounting = viewer.mount({});
-  const outcome = await Promise.race([
-    mounting.then(() => 'mounted'),
-    new Promise((resolve) => setTimeout(() => resolve('pending'), 50)),
-  ]);
-  assert.equal(outcome, 'mounted');
+  let mounted = false;
+  viewer.mount({}).then(() => (mounted = true));
+  await until(() => mounted);
   assert.ok(Number.isFinite(shown.at(-1)?.mountKey), 'the mount is drawn');
   assert.ok(superseded >= 1, 'the keyless one is told');
   viewer.unmount();

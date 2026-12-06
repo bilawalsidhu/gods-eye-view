@@ -12,6 +12,7 @@ import { militaryInstallationsProxy } from './military-installations.js';
 import { regionalBriefProxy } from './regional/briefing.js';
 import { geocodeProxy, NOMINATIM_CACHE_DIR } from './regional/place.js';
 import { weatherEffectsProxy } from './regional/weather-effects.js';
+import { airQualityModelProxy } from './regional/air-quality-model.js';
 import { cctvProxy } from './cctv.js';
 import { defaultSourceRoot } from './common/source-root.js';
 import { radioBrowserProxy } from './radio.js';
@@ -45,16 +46,19 @@ import { layerCountsEndpoint } from './common/layerCounts.js';
  * Construct the local provider plugins in their established order.
  * `realtime` configures OpenAI; `gemini` explicitly opts into Gemini Live.
  * `nominatimStorageDir` is the absolute geocode cache directory; it defaults
- * to NOMINATIM_CACHE_DIR.
+ * to NOMINATIM_CACHE_DIR. `layerCountWarmup: false` keeps `/api/layer-counts`
+ * to cached data only.
  */
 function localProviderPlugins({
   realtime,
   gemini,
   nominatimStorageDir = NOMINATIM_CACHE_DIR,
+  layerCountWarmup = true,
 } = {}) {
   const countReaders = {};
   function withCount(layerId, provider) {
-    countReaders[layerId] = provider.api.readLayerCount;
+    const { readLayerCount: read, warmLayerCount: warm } = provider.api;
+    countReaders[layerId] = { read, warm: layerCountWarmup ? warm : undefined };
     return provider;
   }
   return [
@@ -88,6 +92,7 @@ function localProviderPlugins({
     cycloneProxy(),
     openAqProxy(),
     airQualityFieldProxy(),
+    airQualityModelProxy(),
     mapillaryProxy(),
     firePerimetersProxy(),
     gnssIntegrityProxy(),

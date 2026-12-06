@@ -18,8 +18,12 @@ import {
   GTFS_INCREMENTALITY_FULL_DATASET,
   decodeVehiclePositions,
 } from './gtfsRealtime.js';
-import { getTransitFeed } from './transitFeeds.js';
-export { transitModeFor, transitRouteType } from './transitFeeds.js';
+import { getTransitFeed, transitKeepsVehicle } from './transitFeeds.js';
+export {
+  TRANSIT_POSITION_SOURCES,
+  transitModeFor,
+  transitRouteType,
+} from './transitFeeds.js';
 
 /** Fresh window: a snapshot younger than this is served without refetching. */
 export const TRANSIT_PROXY_TTL_MS = 15_000;
@@ -232,11 +236,16 @@ export function repairVehicleTimestamps(vehicles, headerTimestamp, fetchedAtS) {
  * not implemented, so the honest answer is to decline the feed, not to render
  * a wrong one.
  *
+ * A feed with a `keepVehicle` filter (src/data/transitFeeds.js) keeps only the
+ * vehicles it accepts, here, before the snapshot is cached, served, retained
+ * or counted.
+ *
  * @param {object} feed Registry entry.
  * @param {Uint8Array|ArrayBuffer} bytes Raw GTFS-RT FeedMessage.
  * @param {number} [now=Date.now()] Fetch time (ms epoch).
  * @returns {{ feedId: string, name: string, fetchedAt: number, feedTimestamp: number|null,
- *   version: string|null, entityCount: number, truncated: boolean, count: number, vehicles: object[] }}
+ *   version: string|null, entityCount: number, truncated: boolean, count: number,
+ *   vehicles: object[] }}
  */
 export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
   const decoded = decodeVehiclePositions(bytes);
@@ -246,6 +255,9 @@ export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
       'differential',
     );
   }
+  const vehicles = decoded.vehicles.filter((v) =>
+    transitKeepsVehicle(feed, v.routeId, v.id, v.tripId),
+  );
   return {
     feedId: feed.id,
     name: feed.name,
@@ -254,13 +266,13 @@ export function buildTransitSnapshot(feed, bytes, now = Date.now()) {
     version: decoded.version,
     entityCount: decoded.entityCount,
     truncated: decoded.truncated,
-    count: decoded.vehicles.length,
+    count: vehicles.length,
     vehicles: repairVehicleTimestamps(
       feed.speedUnit === 'km/h'
-        ? decoded.vehicles.map((v) =>
+        ? vehicles.map((v) =>
             v.speedMps === null ? v : { ...v, speedMps: v.speedMps / 3.6 },
           )
-        : decoded.vehicles,
+        : vehicles,
       decoded.timestamp,
       Math.floor(now / 1000),
     ),

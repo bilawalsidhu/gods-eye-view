@@ -17,7 +17,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 // listeners. The route card, the signal rows and the LIVE page render
 // themselves; the LIVE page and its tab are there only while the subject has
 // a stream (the live store's view), which the controller is told of.
-const { presence, brief } = storeToRefs(useCockpitStore());
+const { presence, brief, route } = storeToRefs(useCockpitStore());
 const { view: live } = storeToRefs(useLiveStore());
 const initial = createBriefState();
 const b = computed(() => brief.value ?? initial);
@@ -44,7 +44,9 @@ function leaveSignals() {
 
 <template>
   <aside id="cockpit-signal-stream" class="cockpit-signal-window" :aria-label="t('Cockpit briefing carousel')" :hidden="!presence?.active" v-bind="streamState" ref="stream">
-    <CockpitRoute />
+    <Teleport to="#cockpit-contact-route" :disabled="!presence?.context || route?.kind !== 'aircraft'" defer>
+      <CockpitRoute />
+    </Teleport>
     <header class="cockpit-card-header cockpit-signal-header">
       <div class="cockpit-brief-heading">
         <span id="cockpit-brief-kicker" class="cockpit-card-kicker cockpit-signal-kicker"><i aria-hidden="true"></i> {{ b.kicker }}</span>

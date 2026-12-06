@@ -17,7 +17,7 @@ const ISS_NAME = /^ISS\b/i;
 
 const SUBJECT_NAMES = Object.keys(manifest.subjects);
 const SHEET = Object.freeze({
-  image: `/sprites/${manifest.image}`,
+  image: `/sprites/${manifest.image}?v=${manifest.revision}`,
   cellPx: manifest.cellPx,
   columns: manifest.columns,
   rows: manifest.rows,
@@ -62,9 +62,9 @@ export const SATELLITE_DOT_FALLBACK = `data:image/svg+xml;base64,${_b64(SATELLIT
 export const SATELLITE_SUBJECT_BASE_PX = Object.freeze({
   iss: 28,
   tiangong: 26,
-  telecom: 22,
-  imaging: 20,
-  probes: 18,
+  telecom: 42,
+  imaging: 40,
+  probes: 40,
   starlink: 16,
   debrisRB: 14,
   debrisFrag: 14,

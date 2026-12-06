@@ -19,10 +19,15 @@ third-party artwork and are covered by the repository's
 
 ## Layout
 
-Each subject owns 302 consecutive cells, row-major: subject `i` starts at
-cell `i × 302`. The subjects, in order, are `airliner`, `widebody`, `quadjet`,
-`turboprop`, `light`, `glider`, `fastjet`, `bizjet`, `uav`, and `helicopter0`
-to `helicopter2` (the helicopter's three rotor frames, with angles set in `src/data/aircraftIcons.js`).
+Each subject owns 302 consecutive cells, row-major, from its `first` cell. A
+subject with frames owns one such block per frame, one after another: its
+manifest entry carries `frames: {count, fps, parts}`, the number of frames,
+how many a second it steps through (`spriteFrame`, `src/data/spriteFrames.js`)
+and the spin parts turned a step further in each. The subjects, in order, are
+`airliner`, `widebody`, `quadjet`, `turboprop`, `light`, `glider`, `fastjet`,
+`bizjet`, `uav`, `helicopter` (three rotor frames at 10 a second, its rotors
+turned 15°, 45° and 75°: four blades repeat every 90°, so the loop is
+seamless, and the middle frame is the still one) and `vehicle`.
 
 Each frame is an orthographic view centred on the model's origin. Its bounding
 sphere spans 0.92 of the cell. The bake script's constants are the one source

@@ -505,7 +505,8 @@ test('a selected station whose ground is no longer known has no card, and gets i
   layer.testing.parts.rendering.updateVisibility(true);
   const ids = cards();
   assert.equal(stationCard(ids), false, 'no card while not drawn');
-  assert.ok(ids.length > 0, 'the ship is still carded');
+  // Unselected vessels publish no ambient card: detection callouts label them.
+  assert.equal(ids.includes('366000002'), false, 'no ambient ship card');
   assert.equal(layer.getSelectedInfo()?.id, '002320001', 'still selected');
   ground.set(54.8, 10.2, 90);
   layer.testing.parts.rendering.updateVisibility(true);

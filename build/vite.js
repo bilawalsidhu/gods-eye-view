@@ -5,6 +5,7 @@ import { VUE_PLUGIN_OPTIONS } from './vueOptions.js';
 import { DEFAULT_ALLOWED_HOSTS, hostCheckPlugin } from './allowedHosts.js';
 import { embedFramingPlugin } from './embed-framing.js';
 import { panelBuildPlugin } from './panel.js';
+import { photonEndpointSetting } from './photonEndpoint.js';
 import { localeChunksPlugin } from './localeChunks.js';
 
 /**
@@ -25,32 +26,6 @@ export function escapeFsDenyPath(path) {
 }
 
 const REPO_ROOT_GLOB = escapeFsDenyPath(REPO_ROOT);
-
-/**
- * Browser-safe form of the optional Photon endpoint build input. Only https
- * is accepted: the page's connect-src allows no plain-http origin, so an
- * http endpoint would only fail later, silently, in the browser.
- */
-function photonEndpointSetting(value) {
-  if (value === undefined) return undefined;
-  const text = String(value ?? '').trim();
-  if (!text || ['off', 'none', 'disabled'].includes(text.toLowerCase()))
-    return null;
-  try {
-    const url = new URL(text);
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash
-    )
-      return null;
-    return url.href;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Content-Security-Policy for every document the dev/preview server serves.
@@ -199,6 +174,9 @@ export function createBrowserViteConfig({
     // A production build must not clean the dependency cache a running dev
     // server is still serving optimized module URLs from.
     ...(command === 'build' ? { cacheDir: 'node_modules/.vite-build' } : {}),
+    // One file per bundled worker: the 'iife' worker format cannot split
+    // code, and the COG worker's geotiff loads its decoders by import().
+    worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
     optimizeDeps: {
       // First reached through the SDR worker or a dynamic import. Pre-bundle
       // them at startup so first use cannot invalidate already-transformed
@@ -208,6 +186,8 @@ export function createBrowserViteConfig({
         '@jtarrio/signals/demod/modes.js',
         '@jtarrio/webrtlsdr/rtlsdr.js',
         'egm96-universal',
+        // Reached first through the Recent Imagery COG worker.
+        'geotiff',
         // Loaded on demand when the first street-level image opens.
         'mapillary-js',
       ],

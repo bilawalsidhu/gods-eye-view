@@ -509,13 +509,21 @@ test('surfaces cancellation and failure terminal states', () => {
     0,
   );
   const visible = reduceLoadingFeedback(pending, summary, 200);
-  assert.equal(
-    reduceLoadingFeedback(visible, aggregateLayerLoading([]), 250, {
+  const cancelledState = reduceLoadingFeedback(
+    visible,
+    aggregateLayerLoading([]),
+    250,
+    {
       type: 'visibility-cancelled',
       layerId: 'a',
       cancelled: true,
-    }).terminal,
-    'cancelled',
+    },
+  );
+  assert.equal(cancelledState.terminal, 'cancelled');
+  assert.equal(
+    presentLoadingFeedback(cancelledState, aggregateLayerLoading([]), 250),
+    null,
+    'expected zoom/layer aborts dismiss silently instead of flashing LOAD CANCELLED',
   );
   assert.equal(
     reduceLoadingFeedback(visible, aggregateLayerLoading([]), 250, {
@@ -774,7 +782,7 @@ test('retains the worst terminal outcome until every concurrent load drains', ()
   );
 });
 
-test('retains cancellation across overlapping success and resets it for a later epoch', () => {
+test('prefers completed peer over silent cancellation and resets outcome for a later epoch', () => {
   const both = aggregateLayerLoading([
     { id: 'a', name: 'A', lifecycleState: 'enabling' },
     { id: 'b', name: 'B', lifecycleState: 'enabling' },
@@ -793,7 +801,7 @@ test('retains cancellation across overlapping success and resets it for a later 
     layerId: 'b',
     enabled: true,
   });
-  assert.equal(state.terminal, 'cancelled');
+  assert.equal(state.terminal, 'complete');
 
   const next = aggregateLayerLoading([
     { id: 'c', name: 'C', lifecycleState: 'enabling' },
@@ -1318,4 +1326,46 @@ test('ALPR retry success does not inherit its prior error, including turning the
   });
   assert.equal(stopping.error, null);
   assert.equal(stopping.unavailable, false);
+});
+
+test('mixed complete and cancelled batch shows LOAD COMPLETE instead of going silent', () => {
+  const active = aggregateLayerLoading([
+    {
+      id: 'flights',
+      name: 'Flights',
+      enabled: true,
+      lifecycleState: 'enabling',
+      stats: { loading: true, count: 0, lastUpdate: null },
+    },
+    {
+      id: 'rail',
+      name: 'Rail',
+      enabled: true,
+      lifecycleState: 'enabling',
+      stats: { loading: true, count: 0, lastUpdate: null },
+    },
+  ]);
+  let state = reduceLoadingFeedback(createLoadingFeedbackState(), active, 0);
+  state = reduceLoadingFeedback(state, active, 250);
+  const onlyFlights = aggregateLayerLoading([
+    {
+      id: 'flights',
+      name: 'Flights',
+      enabled: true,
+      lifecycleState: 'enabling',
+      stats: { loading: true, count: 0, lastUpdate: null },
+    },
+  ]);
+  state = reduceLoadingFeedback(state, onlyFlights, 300, {
+    type: 'visibility-cancelled',
+    layerId: 'rail',
+    cancelled: true,
+  });
+  const idle = aggregateLayerLoading([]);
+  state = reduceLoadingFeedback(state, idle, 400, {
+    type: 'visibility',
+    layerId: 'flights',
+  });
+  assert.equal(state.terminal, 'complete');
+  assert.equal(presentLoadingFeedback(state, idle, 400)?.label, 'LOAD COMPLETE');
 });

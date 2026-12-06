@@ -79,23 +79,18 @@
    "radiusM": 9.811,
    "lengthM": 11.35
   },
-  "helicopter0": {
+  "helicopter": {
    "first": 2718,
    "model": "helicopters/generic_heli.glb",
    "radiusM": 7.556,
-   "lengthM": 13.297
-  },
-  "helicopter1": {
-   "first": 3020,
-   "model": "helicopters/generic_heli.glb",
-   "radiusM": 7.556,
-   "lengthM": 13.297
-  },
-  "helicopter2": {
-   "first": 3322,
-   "model": "helicopters/generic_heli.glb",
-   "radiusM": 7.556,
-   "lengthM": 13.297
+   "lengthM": 13.297,
+   "frames": {
+    "count": 3,
+    "fps": 10,
+    "parts": [
+     "rotor"
+    ]
+   }
   },
   "vehicle": {
    "first": 3624,

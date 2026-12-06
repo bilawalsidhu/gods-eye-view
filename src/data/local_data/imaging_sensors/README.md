@@ -1,6 +1,6 @@
 # Imaging sensor pack
 
-Swath widths and ground resolutions for 46 Earth-observation platforms and
+Swath widths and ground resolutions for 47 Earth-observation platforms and
 constellations, matched to satellites by NORAD catalog number or by their
 CelesTrak name. The orbital view draws a satellite's sensor swath to scale and
 lets it zoom past 8x only as far as that swath (`src/layers/satellites/sensors.js`,
@@ -8,7 +8,7 @@ lets it zoom past 8x only as far as that swath (`src/layers/satellites/sensors.j
 
 | File | Content | Entries |
 |------|---------|---------|
-| `imaging_sensors.json` | Platform, match rule, operator, instruments, altitude, imaging modes (swath km, best ground resolution m), narrowest standard swath, sources, unverified fields | 46 |
+| `imaging_sensors.json` | Platform, match rule, operator, instruments, altitude, imaging modes (swath km, best ground resolution m), narrowest standard swath, sources, unverified fields | 47 |
 
 **Compiled:** 2026-11-04, by hand from the pages cited per entry (`sources`).
 Each match pattern was checked against CelesTrak's active list that day.
@@ -70,6 +70,13 @@ agencies' mission pages, product specifications and tasking guides (ESA
 SentiWiki and Earth Online, NASA and ASF, CSA, DLR, ASI, JAXA, the Vantor
 WorldView tasking guide, Planet's tasking guide, ICEYE, Capella) and eoPortal,
 cited per entry.
+
+Resurs-P No. 4 (`resurs-p4`, its Geoton-L1 imager: a 38 km swath from the
+475 km reference altitude, pointed up to ±45° in roll and pitch for route
+imaging) was added on 2026-12-05 from RKTs Progress's Resurs-P sheet, eoPortal,
+the operator's (JSC Russian Space Systems) published abstract and WMO OSCAR;
+its catalog number and CelesTrak name (`RESURS-P 4`, NORAD 59371) were checked
+against CelesTrak's `resource` group as archived on 2026-12-04.
 
 **Unverified values.** A value not confirmed on an opened page is named in the
 entry's `unverified` list. `swathConfirmed` is false when the narrowest swath is

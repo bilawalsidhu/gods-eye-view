@@ -1,9 +1,12 @@
 // Edge scrolling for the side rails. While the pointer is in a screen edge's
-// strip (from the edge to just past its rail), that rail's border lights up,
-// and the scroll wheel steps to the next or previous panel on that side
-// instead of zooming the globe, wrapping round at either end. The open item's
-// highlight slides between items however the panel changes, and a panel
-// opened by the wheel slides in from the direction of travel.
+// strip (from the edge to just past its rail, vertically bounded to the rail's
+// own height plus the same margin), that rail's border lights up, and the
+// scroll wheel steps to the next or previous panel on that side instead of
+// zooming the globe, wrapping round at either end. When no panel on a rail is
+// open, only the rail itself takes the wheel: the margin around it switches
+// between panels and never opens the first one. The open item's highlight
+// slides between items however the panel changes, and a panel opened by the
+// wheel slides in from the direction of travel.
 
 /** How far past the rail the strip reaches, in pixels. */
 const STRIP_MARGIN = 16;
@@ -200,7 +203,7 @@ export function installRailEdgeScroll(doc = globalThis.document) {
 
   // ── The edge strip ──
   /** The rail whose strip holds the point, unless a control there owns it. */
-  function railAt(x, target) {
+  function railAt(x, y, target) {
     if (doc.body.classList.contains('mobile-shell') || coarse?.matches)
       return null;
     for (const { side, rail } of rails()) {
@@ -214,8 +217,15 @@ export function installRailEdgeScroll(doc = globalThis.document) {
           ? x <= Math.min(box.right + STRIP_MARGIN, STRIP_MAX)
           : x >= Math.max(box.left - STRIP_MARGIN, width - STRIP_MAX);
       if (!inStrip) continue;
+      // Vertically, only the rail's own box and the same margin around it: the
+      // strip is beside the rail, not the whole edge of the screen.
+      if (y < box.top - STRIP_MARGIN || y > box.bottom + STRIP_MARGIN) continue;
       if (rail.contains(target)) return rail;
       if (target?.closest?.(OWN_CONTROLS)) return null;
+      // With no panel open, only the rail itself takes the wheel: the margin
+      // around it switches between panels, it never opens the first one.
+      if (!rail.querySelector('.ui-rail__item[aria-pressed="true"]'))
+        return null;
       return rail;
     }
     return null;
@@ -237,7 +247,7 @@ export function installRailEdgeScroll(doc = globalThis.document) {
   }
 
   function onMove(event) {
-    setHot(railAt(event.clientX, event.target));
+    setHot(railAt(event.clientX, event.clientY, event.target));
   }
 
   function onLeave(event) {
@@ -288,7 +298,8 @@ export function installRailEdgeScroll(doc = globalThis.document) {
     const inGesture = now - lastWheel <= GESTURE_GAP_MS;
     // Recheck: the pointer may not have moved since the panels changed.
     const stillHot =
-      Boolean(hot) && railAt(event.clientX, event.target) === hot;
+      Boolean(hot) &&
+      railAt(event.clientX, event.clientY, event.target) === hot;
     if (!stillHot) {
       setHot(null);
       // The rest of a gesture that has already stepped is used up here, so

@@ -142,18 +142,21 @@ export async function floorTrailHistory({
   // the floor, and is left out (the line breaks there) until the floor under
   // it is known, never drawn at its own height. A point in the air with no
   // altitude rests on the floor too (see `layout`).
-  const waypoints = parsed.map(({ lat, lon, heightM, onGround, timeMs }) => ({
-    lat,
-    lon,
-    cell: null,
-    key: null,
-    timeMs,
-    onGround,
-    heightM,
-    noHeight: !onGround && heightM == null,
-    // Stands on the floor once it is known: cold until then.
-    restsOnFloor: onGround || heightM == null,
-  }));
+  const waypoints = parsed.map(
+    ({ lat, lon, heightM, onGround, timeMs, track }) => ({
+      lat,
+      lon,
+      track,
+      cell: null,
+      key: null,
+      timeMs,
+      onGround,
+      heightM,
+      noHeight: !onGround && heightM == null,
+      // Stands on the floor once it is known: cold until then.
+      restsOnFloor: onGround || heightM == null,
+    }),
+  );
   const count = waypoints.length;
   // A run of points in the air with no altitude joins the line where it is
   // next to a ground point, or one low over a known floor (within
@@ -227,11 +230,12 @@ export async function floorTrailHistory({
   };
   const backfillFixes = ({ alone }, positions) =>
     trailBackfillFixes(
-      waypoints.map(({ timeMs, onGround }, i) => ({
+      waypoints.map(({ timeMs, onGround, track }, i) => ({
         position: positions[i],
         timeMs,
         nullAltitude: alone[i],
         onGround,
+        track,
       })),
     );
   // A history that ends in the air does not join an aircraft now on the

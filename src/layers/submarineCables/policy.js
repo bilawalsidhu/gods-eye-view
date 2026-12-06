@@ -5,6 +5,12 @@ export const BASE_CABLE_COLOR = '#39d5ff';
 
 export const BASE_LANDING_COLOR = '#8fffd2';
 
+/**
+ * CSS px square a click searches for a cable when none is under the pointer
+ * itself: the lines are thin, so a click beside one still finds it.
+ */
+export const CABLE_CLICK_WINDOW_PX = 9;
+
 export const STEM_TARGET_PX = 66;
 
 export const CABLE_REFERENCE_LABEL_MAX_DISTANCE_M = 9000000;
@@ -43,6 +49,15 @@ export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
  */
 
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
+
+/**
+ * Landing pins added to their set per rendered frame. A pin without a
+ * height is a ground-clamped billboard, and Cesium reads the terrain height
+ * synchronously as it creates one, so adding every pin at once is one long
+ * task. The bundled ~1,900 pins take about 40 frames.
+ */
+
+export const CABLE_LANDING_REVEALS_PER_FRAME = 48;
 
 /**
  * `MAP_STACKS` ids that render imagery on the SHOWN Cesium globe (the ion

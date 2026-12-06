@@ -42,9 +42,11 @@ export async function setupVesselLayer(
     panel = null,
     groundFloor = null,
     meshFloor = null,
+    placement = null,
     track = null,
     camera = null,
     query = null,
+    canvas = null,
     drawSet = null,
   } = {},
 ) {
@@ -55,6 +57,7 @@ export async function setupVesselLayer(
   bindRenderer(viewer, {
     ...(camera && { camera }),
     ...(query && { query }),
+    ...(canvas && { canvas }),
     frame: {
       on(name, handler) {
         if (name !== 'preRender') return noop;
@@ -127,6 +130,7 @@ export async function setupVesselLayer(
       },
       ...(groundFloor && { groundFloor }),
       ...(meshFloor && { meshFloor }),
+      ...(placement && { placement }),
     },
   });
   const icons = createIconBook(drawSet);

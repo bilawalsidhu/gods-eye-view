@@ -200,6 +200,11 @@ export function createMotion({
    * (`aircraftMotionRegime`). The result is a reused scratch: read it before
    * the next call.
    */
+  /** Whether the snapshots loaded tell who was there at `epochMs`
+   * (snapshotTimeline's `knowsAt`): true when not following the clock. */
+  const knowsAt = (epochMs) =>
+    flightState.timeline?.knowsAt?.(epochMs) !== false;
+
   function _motionRegime(history, info, renderTime) {
     return aircraftMotionRegime(
       history,
@@ -207,7 +212,10 @@ export function createMotion({
       renderTime,
       RECORD_FIELDS,
       regime,
-      { cachedGroundFloor: services.groundFloor?.cachedGroundFloor },
+      {
+        cachedGroundFloor: services.groundFloor?.cachedGroundFloor,
+        knowsAt,
+      },
     );
   }
 

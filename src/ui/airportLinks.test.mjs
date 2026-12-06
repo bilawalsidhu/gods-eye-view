@@ -248,7 +248,7 @@ test('a new pick scrolls the panel back to the top', async (t) => {
   scroller.scrollTo = (options) => scrolled.push(options);
   cards.select(flight(OTHER), { fly: true });
   await settle();
-  assert.deepEqual(scrolled, [{ top: 0, behavior: 'smooth' }]);
+  assert.deepEqual(scrolled, [{ top: 0, behavior: 'instant' }]);
 });
 
 test('an aircraft card’s route ends open the airport’s card, and Back returns to the aircraft', async (t) => {

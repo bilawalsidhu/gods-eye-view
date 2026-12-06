@@ -150,6 +150,7 @@ test("a click on a mission label over a camera's card never turns that camera on
       },
       ground: {
         resolveGroundPriors: async () => [],
+        shippedGroundPrior: () => null,
         currentSurfaceRegime: () => null,
       },
       rendering: inert({ refreshHorizonCulling: () => false }),
@@ -233,6 +234,7 @@ test('the card painted on top takes world clicks, whatever is drawn under it', a
     },
     ground: {
       resolveGroundPriors: async () => [],
+      shippedGroundPrior: () => null,
       currentSurfaceRegime: () => 'terrain-globe',
     },
     cards: { teardownAmbientCards: noop },
@@ -387,4 +389,49 @@ test('the card painted on top takes world clicks, whatever is drawn under it', a
   // A camera icon under another layer's card is that card's click.
   click({ set: 'cctv:fixture', id: 'cam-1' }, [foreignCard, ownCard], []);
   click({ set: 'cctv:fixture', id: 'cam-1' }, [], ['cam-1']);
+});
+
+test('moveStart immediately releases a hover-pinned camera card so it cannot ride up into high altitude', () => {
+  const { viewer, camera } = viewerWithCamera();
+  let hoverCleared = 0;
+  let ambientPushed = 0;
+  const state = {
+    _viewer: viewer,
+    _enabled: true,
+    _hoverCardId: 'cam-ruoholahti',
+  };
+  const lifecycle = createLifecycle({
+    state,
+    services: {
+      sprites: {},
+      activation: {},
+      picking: {},
+      focus: {},
+      render: {},
+    },
+    parts: {
+      rendering: { refreshHorizonCulling: () => false },
+      geometryQueue: { enqueueViewGeometry() {} },
+      hover: {
+        clearHoverCard() {
+          hoverCleared++;
+          state._hoverCardId = null;
+        },
+      },
+      cards: {
+        refreshAmbientCards() {},
+        pushAmbientCardEntries() {
+          ambientPushed++;
+        },
+      },
+      presentation: { notifyListeners() {} },
+      navigation: { reopenNearestCamera() {} },
+    },
+  });
+  lifecycle.attachViewListeners();
+  camera.emit('moveStart');
+  assert.equal(hoverCleared, 1);
+  assert.equal(ambientPushed, 1);
+  assert.equal(state._hoverCardId, null);
+  lifecycle.detachViewListeners();
 });
