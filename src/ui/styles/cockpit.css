@@ -2059,8 +2059,12 @@ body.cockpit-mode
   display: none !important;
 }
 body.cockpit-mode #global-loading-status {
-  top: calc(clamp(18px, 3vh, 34px) + 50px);
+  /* Clear of the aircraft roll arc (~66–120px from top at 720p). */
+  top: calc(clamp(62px, 9vh, 90px) + 72px);
   z-index: 148;
+}
+body.cockpit-bridge #global-loading-status {
+  top: calc(clamp(18px, 3vh, 34px) + 50px);
 }
 body.cockpit-orbit #global-loading-status {
   top: calc(clamp(18px, 3vh, 34px) + 88px);

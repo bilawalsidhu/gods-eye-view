@@ -575,9 +575,13 @@ export function traceGeoPaths(pack, view, projectMany, sink, options = {}) {
         ? 'coarse'
         : 'positions';
   const minSeg2 = MIN_SEGMENT_PX * MIN_SEGMENT_PX;
-  // A margin so lines leaving the canvas still reach its edge.
-  const marginX = view.widthPx * 0.5;
-  const marginY = view.heightPx * 0.5;
+  // Clip projected segments to a slight viewport pad so long borders crossing
+  // the screen at high zoom (e.g. 8×) still draw even when both endpoints fall
+  // outside the viewport.
+  const clipMinX = -2;
+  const clipMinY = -2;
+  const clipMaxX = view.widthPx + 2;
+  const clipMaxY = view.heightPx + 2;
   const stats = { paths: 0, points: 0, segments: 0 };
   for (const path of pack.paths) {
     if (!capInView(path.cap, view)) continue;
@@ -592,53 +596,98 @@ export function traceGeoPaths(pack, view, projectMany, sink, options = {}) {
     let penDown = false;
     let lastX = 0;
     let lastY = 0;
-    // A vertex skipped as too close, drawn if the line ends after it.
-    let pendingX = NaN;
-    let pendingY = NaN;
+    let hasPrev = false;
+    let prevX = 0;
+    let prevY = 0;
     for (let i = 0; i < n; i += 1) {
       const sx = out[i * 2];
       const sy = out[i * 2 + 1];
-      const shown =
+      const valid =
         Number.isFinite(sx) &&
         Number.isFinite(sy) &&
-        sx > -marginX &&
-        sx < view.widthPx + marginX &&
-        sy > -marginY &&
-        sy < view.heightPx + marginY &&
         facesEye(source[i * 3], source[i * 3 + 1], source[i * 3 + 2], view);
-      if (!shown) {
-        if (penDown && Number.isFinite(pendingX)) {
-          sink.lineTo(pendingX + offsetX, pendingY + offsetY);
-          stats.segments += 1;
-        }
+      if (!valid) {
+        hasPrev = false;
         penDown = false;
-        pendingX = NaN;
         continue;
       }
-      if (!penDown) {
-        sink.moveTo(sx + offsetX, sy + offsetY);
-        penDown = true;
-        lastX = sx;
-        lastY = sy;
-        pendingX = NaN;
+      if (!hasPrev) {
+        hasPrev = true;
+        prevX = sx;
+        prevY = sy;
         continue;
       }
-      const dx = sx - lastX;
-      const dy = sy - lastY;
-      if (dx * dx + dy * dy < minSeg2 && i < n - 1) {
-        pendingX = sx;
-        pendingY = sy;
+      const dx = sx - prevX;
+      const dy = sy - prevY;
+      // Skip tiny interior steps when already inside the viewport.
+      if (
+        dx * dx + dy * dy < minSeg2 &&
+        i < n - 1 &&
+        prevX >= clipMinX &&
+        prevX <= clipMaxX &&
+        prevY >= clipMinY &&
+        prevY <= clipMaxY
+      ) {
         continue;
       }
-      sink.lineTo(sx + offsetX, sy + offsetY);
-      stats.segments += 1;
-      lastX = sx;
-      lastY = sy;
-      pendingX = NaN;
-    }
-    if (penDown && Number.isFinite(pendingX)) {
-      sink.lineTo(pendingX + offsetX, pendingY + offsetY);
-      stats.segments += 1;
+      // Liang-Barsky clip of segment (prevX, prevY) → (sx, sy) to viewport box.
+      let t0 = 0;
+      let t1 = 1;
+      let visible = true;
+      for (let edge = 0; edge < 4; edge += 1) {
+        const p = edge === 0 ? -dx : edge === 1 ? dx : edge === 2 ? -dy : dy;
+        const q =
+          edge === 0
+            ? prevX - clipMinX
+            : edge === 1
+              ? clipMaxX - prevX
+              : edge === 2
+                ? prevY - clipMinY
+                : clipMaxY - prevY;
+        if (p === 0) {
+          if (q < 0) {
+            visible = false;
+            break;
+          }
+        } else {
+          const r = q / p;
+          if (p < 0) {
+            if (r > t1) {
+              visible = false;
+              break;
+            }
+            if (r > t0) t0 = r;
+          } else {
+            if (r < t0) {
+              visible = false;
+              break;
+            }
+            if (r < t1) t1 = r;
+          }
+        }
+      }
+      if (visible) {
+        const x0 = prevX + t0 * dx;
+        const y0 = prevY + t0 * dy;
+        const x1 = prevX + t1 * dx;
+        const y1 = prevY + t1 * dy;
+        if (
+          !penDown ||
+          Math.abs(x0 - lastX) > 1e-3 ||
+          Math.abs(y0 - lastY) > 1e-3
+        ) {
+          sink.moveTo(x0 + offsetX, y0 + offsetY);
+        }
+        sink.lineTo(x1 + offsetX, y1 + offsetY);
+        stats.segments += 1;
+        lastX = x1;
+        lastY = y1;
+        penDown = t1 === 1;
+      } else {
+        penDown = false;
+      }
+      prevX = sx;
+      prevY = sy;
     }
   }
   return stats;
@@ -795,15 +844,21 @@ export function landAt(pack, lat, lon) {
  * over land, without a track, or with no land in range.
  * @param {object} pack `buildGeoPack`.
  * @param {{latitude: number, longitude: number, bearingDeg: number,
- *   altitudeM?: number, velocityMps?: number}} subject
+ *   altitudeM?: number, velocityMps?: number, groundSpeedMps?: number|null}} subject
  * @param {{maxKm?: number, stepKm?: number}} [options]
  * @returns {{name: string, countryCode: string|null, island: string|null,
  *   distanceKm: number, etaS: number|null, lat: number, lon: number}|null}
  */
 export function landfallAhead(pack, subject, options = {}) {
   const { maxKm = LANDFALL_MAX_KM, stepKm = LANDFALL_STEP_KM } = options;
-  const { latitude, longitude, bearingDeg, altitudeM, velocityMps } =
-    subject || {};
+  const {
+    latitude,
+    longitude,
+    bearingDeg,
+    altitudeM,
+    velocityMps,
+    groundSpeedMps,
+  } = subject || {};
   if (![latitude, longitude, bearingDeg].every(Number.isFinite)) return null;
   if (landAt(pack, latitude, longitude)) return null;
   const at = (km) =>
@@ -833,13 +888,16 @@ export function landfallAhead(pack, subject, options = {}) {
       const inland = at(highKm + Math.min(5, stepKm / 2));
       land.island = landAt(pack, inland.lat, inland.lon)?.island ?? null;
     }
-    // The ground point moves slower than the satellite by R / (R + h).
+    // Prefer Earth-relative horizontal ground speed from SGP4; fall back to
+    // circular-orbit inertial scaling only when callers omit it.
     const groundMps =
-      Number.isFinite(velocityMps) && velocityMps > 0
-        ? velocityMps *
-          (EARTH_RADIUS_M /
-            (EARTH_RADIUS_M + (Number.isFinite(altitudeM) ? altitudeM : 0)))
-        : null;
+      Number.isFinite(groundSpeedMps) && groundSpeedMps > 0
+        ? groundSpeedMps
+        : Number.isFinite(velocityMps) && velocityMps > 0
+          ? velocityMps *
+            (EARTH_RADIUS_M /
+              (EARTH_RADIUS_M + (Number.isFinite(altitudeM) ? altitudeM : 0)))
+          : null;
     return {
       ...land,
       distanceKm: highKm,

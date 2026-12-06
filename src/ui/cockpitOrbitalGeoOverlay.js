@@ -15,6 +15,7 @@ import { loadBundledJson } from '../data/bundledJson.js';
 import { placePolygons, populatedPlaces } from '../data/placeBelow.js';
 import { createRetryableLoader } from '../data/retryableLoad.js';
 import { getLocale, t } from '../i18n/index.js';
+import { overlayPixelRatio } from '../overlays/canvasPixelRatio.js';
 import {
   canvasOf,
   findCamera,
@@ -169,6 +170,7 @@ export function tickOrbitalGeo(info, nowMs) {
           bearingDeg: info.groundTrackDeg,
           altitudeM: info.altitudeM,
           velocityMps: info.velocityMps,
+          groundSpeedMps: info.groundSpeedMps,
         })
       : null;
 }
@@ -294,7 +296,7 @@ function drawLines(geo, view, query) {
   const canvas = geo.canvas;
   const context = canvas.getContext?.('2d');
   if (!context) return;
-  const ratio = globalThis.devicePixelRatio || 1;
+  const ratio = overlayPixelRatio(globalThis);
   const width = Math.round(canvas.clientWidth * ratio);
   const height = Math.round(canvas.clientHeight * ratio);
   if (canvas.width !== width) canvas.width = width;

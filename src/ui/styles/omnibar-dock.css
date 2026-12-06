@@ -65,6 +65,11 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
       var(--glass-bg);
     box-shadow: var(--glass-elevation);
   }
+  /* Suppress ai-chat.css's centre vertical divider behind the translucent search well;
+     keep ::before intact as the dock's backdrop-filter layer. */
+  #command-dock > #gev-voice-control[data-assistant-mode='idle']::after {
+    display: none;
+  }
   &:is(.omnibar-focus-within *, #gev-omnibar:focus-within)
     #command-dock
     > #gev-voice-control {
@@ -185,7 +190,9 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     text-overflow: ellipsis;
   }
   #gev-omnibar-input::placeholder {
-    color: rgba(232, 234, 237, 0.72);
+    /* Opaque light neutral clears 4.5:1 AA contrast over bright clouds in both
+       idle and focused states while staying visually softer than typed text. */
+    color: #dde2ea;
   }
   #gev-omnibar .omnibar-field:focus-within {
     border-color: var(--glass-border-focus);

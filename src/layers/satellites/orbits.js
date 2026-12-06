@@ -21,10 +21,14 @@ const EARTH_ROTATION_RAD_S = 7.292115e-5;
 /** Below this ground speed a satellite holds still over the ground (GEO), m/s. */
 const GROUND_TRACK_MIN_SPEED_MPS = 10;
 
+/** Mean Earth radius used to project horizontal orbital speed to ground speed, m. */
+const EARTH_MEAN_RADIUS_M = 6_371_008.8;
+
 /**
- * The ground track's bearing, degrees clockwise from north, from one SGP4
- * state: the inertial velocity turned into the Earth-fixed frame, less the
- * Earth's rotation under the satellite, read in the east/north plane at the
+ * The ground track's bearing (degrees clockwise from north) and Earth-relative
+ * horizontal sub-satellite ground speed (m/s), from one SGP4 state: the
+ * inertial velocity turned into the Earth-fixed frame, less the Earth's
+ * rotation under the satellite, read in the east/north plane at the
  * sub-satellite point. Null without a velocity, or for a satellite that holds
  * still over the ground (geostationary).
  * @param {{x: number, y: number, z: number}} positionKm TEME position, km.
@@ -32,9 +36,9 @@ const GROUND_TRACK_MIN_SPEED_MPS = 10;
  * @param {number} gmst Greenwich mean sidereal time, radians.
  * @param {number} latitudeDeg Sub-satellite latitude.
  * @param {number} longitudeDeg Sub-satellite longitude.
- * @returns {number|null}
+ * @returns {{bearingDeg: number, groundSpeedMps: number}|null}
  */
-export function groundTrackBearingDeg(
+export function groundTrackMotion(
   positionKm,
   velocityKmS,
   gmst,
@@ -47,6 +51,7 @@ export function groundTrackBearingDeg(
   // TEME to Earth-fixed is a turn about z by GMST.
   const rx = cosG * positionKm.x + sinG * positionKm.y;
   const ry = -sinG * positionKm.x + cosG * positionKm.y;
+  const rz = positionKm.z;
   const vx =
     (cosG * velocityKmS.x + sinG * velocityKmS.y + EARTH_ROTATION_RAD_S * ry) *
     1000;
@@ -61,9 +66,39 @@ export function groundTrackBearingDeg(
     -Math.sin(φ) * Math.cos(λ) * vx -
     Math.sin(φ) * Math.sin(λ) * vy +
     Math.cos(φ) * vz;
-  if (![east, north].every(Number.isFinite)) return null;
-  if (Math.hypot(east, north) < GROUND_TRACK_MIN_SPEED_MPS) return null;
-  return ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
+  if (![east, north, rx, ry, rz].every(Number.isFinite)) return null;
+  const horizMps = Math.hypot(east, north);
+  if (horizMps < GROUND_TRACK_MIN_SPEED_MPS) return null;
+  const radiusM = Math.hypot(rx, ry, rz) * 1000;
+  const groundSpeedMps =
+    horizMps * (EARTH_MEAN_RADIUS_M / Math.max(EARTH_MEAN_RADIUS_M, radiusM));
+  return {
+    bearingDeg: ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360,
+    groundSpeedMps,
+  };
+}
+
+/**
+ * The ground track's bearing, degrees clockwise from north, from one SGP4
+ * state. Null without a velocity, or for a geostationary satellite.
+ * @param {{x: number, y: number, z: number}} positionKm TEME position, km.
+ * @param {{x: number, y: number, z: number}|null} velocityKmS TEME velocity, km/s.
+ * @param {number} gmst Greenwich mean sidereal time, radians.
+ * @param {number} latitudeDeg Sub-satellite latitude.
+ * @param {number} longitudeDeg Sub-satellite longitude.
+ * @returns {number|null}
+ */
+export function groundTrackBearingDeg(
+  positionKm,
+  velocityKmS,
+  gmst,
+  latitudeDeg,
+  longitudeDeg,
+) {
+  return (
+    groundTrackMotion(positionKm, velocityKmS, gmst, latitudeDeg, longitudeDeg)
+      ?.bearingDeg ?? null
+  );
 }
 
 export function createOrbits({ state: layerState, services, parts, source }) {
@@ -95,18 +130,20 @@ export function createOrbits({ state: layerState, services, parts, source }) {
 
       const latitude = degreesLat(geo.latitude);
       const longitude = degreesLong(geo.longitude);
+      const trackMotion = groundTrackMotion(
+        posVel.position,
+        velocity,
+        gmst,
+        latitude,
+        longitude,
+      );
       return {
         longitude,
         latitude,
         altitude: geo.height * 1000, // km → meters
         speedMps: Number.isFinite(speedMps) ? speedMps : null,
-        groundTrackDeg: groundTrackBearingDeg(
-          posVel.position,
-          velocity,
-          gmst,
-          latitude,
-          longitude,
-        ),
+        groundTrackDeg: trackMotion?.bearingDeg ?? null,
+        groundSpeedMps: trackMotion?.groundSpeedMps ?? null,
       };
     } catch {
       return null;

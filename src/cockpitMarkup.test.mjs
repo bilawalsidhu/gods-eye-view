@@ -367,12 +367,13 @@ test('Cockpit holds back routine loading lines but never a failure, retry or mis
     css,
     /body\.cockpit-mode[^{]*#global-loading-status(?![:\w-])[^{]*\{[^}]*display:\s*none/,
   );
-  // What still shows sits over the Cockpit HUD (z-index 145) and, in orbit,
-  // below CURRENTLY OVER rather than on it.
+  // What still shows sits over the Cockpit HUD (z-index 145), clears the
+  // aircraft roll arc, and in orbit sits below CURRENTLY OVER rather than on it.
   const cockpitRule = css.match(
-    /body\.cockpit-mode #global-loading-status \{\s*top: calc\(clamp\(18px, 3vh, 34px\) \+ (\d+)px\);\s*z-index: (\d+);\s*\}/,
+    /body\.cockpit-mode #global-loading-status \{[^}]*top: calc\(clamp\(62px, 9vh, 90px\) \+ (\d+)px\);\s*z-index: (\d+);\s*\}/,
   );
-  assert.ok(cockpitRule, 'the Cockpit places the line');
+  assert.ok(cockpitRule, 'the Cockpit places the line clear of the roll arc');
+  assert.ok(Number(cockpitRule[1]) >= 64);
   assert.ok(Number(cockpitRule[2]) > 145);
   const orbitRule = css.match(
     /body\.cockpit-orbit #global-loading-status \{\s*top: calc\(clamp\(18px, 3vh, 34px\) \+ (\d+)px\);\s*\}/,

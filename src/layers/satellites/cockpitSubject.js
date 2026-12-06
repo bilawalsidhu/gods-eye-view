@@ -108,6 +108,10 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     groundTrackDeg: Number.isFinite(fix.groundTrackDeg)
       ? fix.groundTrackDeg
       : null,
+    // Earth-relative horizontal sub-satellite ground speed, m/s.
+    groundSpeedMps: Number.isFinite(fix.groundSpeedMps)
+      ? fix.groundSpeedMps
+      : null,
     stale: false,
     // src/layers/satellites/classes.js: 'stations'|'imaging'|'telecom'|'starlink'|
     // 'probes'|'debris'.
