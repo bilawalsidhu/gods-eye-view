@@ -1470,7 +1470,7 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     );
     assert.equal(starlink.pixelSize, POINT_STYLES.visual.pixelSize);
 
-    // 2. Isolate mode does NOT apply mint highlight.
+    // 2. Isolate mode does NOT apply mint highlight and hides unmatched untracked dots.
     setSpotlight({
       mode: 'isolate',
       layers: ['satellites'],
@@ -1480,8 +1480,21 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
     assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+    assert.equal(iss.show, true);
+    assert.equal(starlink.show, false);
 
-    // 3. Re-highlight then clear cleanly restores base color & pixelSize.
+    // 2b. Exclude mode hides matched untracked dots and keeps unmatched dots shown.
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['50001'] },
+      label: 'Hide Starlink',
+    });
+    rendering._syncSpotlight();
+    assert.equal(iss.show, true);
+    assert.equal(starlink.show, false);
+
+    // 3. Re-highlight then clear cleanly restores base color, pixelSize, and visibility.
     setSpotlight({
       mode: 'spotlight',
       layers: ['satellites'],
@@ -1490,10 +1503,26 @@ test('satellite point spotlight highlight tints & lifts ONLY in spotlight mode, 
     });
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), SPOTLIGHT_MATCH_RGBA.slice(0, 3));
+    assert.equal(starlink.show, true);
     clearSpotlight();
     rendering._syncSpotlight();
     assert.deepEqual(iss.color.slice(0, 3), POINT_STYLES.iss.color.slice(0, 3));
     assert.equal(iss.pixelSize, POINT_STYLES.iss.pixelSize);
+    assert.equal(starlink.show, true);
+
+    // 4. Adding a new point while exclude/isolate hides it keeps it hidden immediately.
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['satellites'],
+      matchIdsByLayer: { satellites: ['50002'] },
+      label: 'Hide new point',
+    });
+    rendering._addPoint(
+      50002,
+      { x: 6_800_000, y: 300, z: 0 },
+      POINT_STYLES.visual,
+    );
+    assert.equal(state._points.get(50002).show, false);
   } finally {
     clearSpotlight();
     rendering._detach();

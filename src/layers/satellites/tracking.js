@@ -106,8 +106,10 @@ export function createTracking({ state: layerState, services, parts, source }) {
         clearedNorad,
         layerState._catalog.get(clearedNorad)?.group,
       ),
-      // Back to its class's visibility: a hidden class stays hidden.
-      parts.controls._classVisible(clearedNorad),
+      // Back to its class + Spotlight visibility: a hidden satellite stays hidden.
+      typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(clearedNorad)
+        : parts.controls._classVisible(clearedNorad),
     );
 
     // Invalidate the per-frame tracked-position cache (WS-D2)

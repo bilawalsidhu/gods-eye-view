@@ -156,11 +156,12 @@ export function createCockpitSubject({ state: layerState, parts }) {
   }
 
   function _setPointShown(noradId, show) {
-    // Released points go back to their class's visibility.
-    parts.rendering._setPointShown(
-      noradId,
-      show && parts.controls._classVisible(noradId),
-    );
+    // Released points go back to their class + Spotlight visibility.
+    const visible =
+      typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(noradId)
+        : parts.controls._classVisible(noradId);
+    parts.rendering._setPointShown(noradId, show && visible);
   }
 
   /**

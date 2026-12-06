@@ -1,5 +1,6 @@
 import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
+import { getSpotlightState, isSpotlightHidden } from '../../data/spotlight.js';
 import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { t } from '../../i18n/index.js';
 import {
@@ -56,19 +57,56 @@ export function createControls({ state: layerState, services, parts, source }) {
     return _classes()[satelliteClass] === true;
   }
 
+  const _spotlightGeo = { lat: 0, lon: 0 };
+
   /**
-   * Show or hide every point by its class. The tracked satellite's point
-   * stays hidden (its entity draws the dot), as do points a Cockpit hold hid.
-   * The ISS's label goes with its class.
+   * Return the catalog record for spotlight evaluation, attaching propagated
+   * `lat`/`lon`/`latitude`/`longitude` only when the active spotlight carries
+   * a spatial region so global spotlights allocate nothing.
+   * @param {number} noradId
+   * @param {{x: number, y: number, z: number}|null} [posOverride]
+   */
+  function _spotlightRecord(noradId, posOverride = null) {
+    const sat = layerState._catalog?.get(noradId) ?? null;
+    if (!sat) return null;
+    if (!getSpotlightState()?.spec?.region) return sat;
+    const pos =
+      posOverride || parts.rendering?._pointPosition?.(noradId) || null;
+    if (!pos) return sat;
+    toLonLatInto(pos, _spotlightGeo);
+    return {
+      ...sat,
+      lat: _spotlightGeo.lat,
+      lon: _spotlightGeo.lon,
+      latitude: _spotlightGeo.lat,
+      longitude: _spotlightGeo.lon,
+    };
+  }
+
+  /** Whether an untracked satellite should draw given class + Spotlight visibility. */
+  function _pointVisible(noradId, posOverride = null) {
+    if (!_classVisible(noradId)) return false;
+    return !isSpotlightHidden(
+      'satellites',
+      noradId,
+      _spotlightRecord(noradId, posOverride),
+    );
+  }
+
+  /**
+   * Show or hide every point by its class and active Spotlight hide mask. The
+   * tracked satellite's point stays hidden (its entity draws the dot), as do
+   * points a Cockpit hold hid. The ISS's label goes with its visibility.
    */
   function _applyClassVisibility() {
     for (const noradId of layerState._points.keys()) {
       if (noradId === layerState._trackedNorad) continue;
       if (layerState._cockpitHiddenPoints?.has(noradId)) continue;
-      parts.rendering._setPointShown(noradId, _classVisible(noradId));
+      parts.rendering._setPointShown(noradId, _pointVisible(noradId));
     }
     parts.labels._syncIssOverlay();
     layerState._detectionObjects.clear();
+    parts.rendering?._syncSpotlight?.();
   }
 
   /**
@@ -284,6 +322,7 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.noradId = noradId;
         object.name = cat?.name || object.id;
         object.group = cat?.group || '';
+        object.groups = cat?.groups || null;
         object.satelliteClass = cat?.satelliteClass || '';
         object.constellation = cat?.constellation || '';
         object.category = cat?.category || cat?.satelliteClass || '';
@@ -827,6 +866,8 @@ export function createControls({ state: layerState, services, parts, source }) {
     _pointStyleFor,
     _notifyRowControls,
     _classVisible,
+    _spotlightRecord,
+    _pointVisible,
     _applyClassVisibility,
     satelliteVisualsVisible,
     satelliteCatalogModeChanged,
