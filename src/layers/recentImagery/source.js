@@ -231,6 +231,21 @@ export function createRecentImagerySource({
           : found.errors,
       };
     },
+    /**
+     * Cloud over the box for a 10 m day, from its scenes' classification
+     * files: `{ cloudPct, snowPct, validPx }` (null shares with no valid
+     * point).
+     */
+    async measureCloud(candidate, box, { signal } = {}) {
+      signal?.throwIfAborted();
+      if (!PRODUCTS[candidate?.product]?.cog)
+        throw new Error('Cloud over the box is measured for 10 m days only');
+      const { result } = await cog.cloud(
+        { box, scenes: candidate.granules },
+        signal,
+      );
+      return result;
+    },
     async getThumbnail(candidate, box, { size = 256, signal } = {}) {
       signal?.throwIfAborted();
       const halves = requestBoxes(box);
