@@ -183,7 +183,7 @@ test('the shader looks ship with crisp, modern defaults', () => {
   const crt = canonicalStyleParams('retro');
   assert.equal(crt.pixelation, 1.8);
   assert.equal(crt.distortion, 0.12);
-  assert.equal(crt.instability, 0.3);
+  assert.equal(crt.instability, 0.64);
   assert.equal(canonicalStyleParams('noir').grainAmt, 0.42);
   // Noir's grain moves, so it reads the style clock.
   assert.match(STYLES.noir.fragmentShader, /uniform float time;/);

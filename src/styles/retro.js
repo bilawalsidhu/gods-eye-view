@@ -12,7 +12,7 @@ export const retroShader = {
   uniforms: {
     pixelation: { default: 1.8, min: 1, max: 10, label: msg('Pixelation') },
     distortion: { default: 0.12, min: 0, max: 1, label: msg('Distortion') },
-    instability: { default: 0.3, min: 0, max: 1, label: msg('Instability') },
+    instability: { default: 0.64, min: 0, max: 1, label: msg('Instability') },
   },
   fragmentShader: /* glsl */ `
     uniform sampler2D colorTexture;
