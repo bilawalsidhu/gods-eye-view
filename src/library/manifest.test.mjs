@@ -240,3 +240,123 @@ test('aerial tiles may be bounded, kept on top and hide a no-data fill', () => {
   assert.ok(pointErrors.includes('display.aerial is a boolean for tiles'));
   assert.ok(pointErrors.includes('display.noDataColor applies to tiles only'));
 });
+
+test('source.match filters json, csv and GeoJSON records by property values', () => {
+  const matched = (match, source = {}) =>
+    validateLibraryManifest(
+      dataset({ source: { ...dataset().source, ...source, match } }),
+    );
+  assert.deepEqual(matched({ operational: 1, mode: 'FM', open: true }).errors, []);
+  assert.deepEqual(
+    matched({ status: 'open' }, { format: 'json', url: 'https://a.example.org/x.json' }).errors,
+    [],
+  );
+  const message =
+    'source.match needs 1–4 property → string, number or boolean values';
+  assert.ok(matched({}).errors.includes(message));
+  assert.ok(matched([]).errors.includes(message));
+  assert.ok(matched({ a: 1, b: 2, c: 3, d: 4, e: 5 }).errors.includes(message));
+  assert.ok(matched({ a: { nested: 1 } }).errors.includes(message));
+  assert.ok(matched({ a: null }).errors.includes(message));
+  assert.ok(matched({ a: Number.NaN }).errors.includes(message));
+  assert.ok(matched({ 'bad field': 1 }).errors.includes(message));
+  // ArcGIS filters upstream with query.where; GeoParquet is read by footer.
+  assert.ok(
+    matched(
+      { a: 1 },
+      { format: 'arcgis', url: 'https://a.example.org/arcgis/rest/services/x/FeatureServer/0' },
+    ).errors.includes('source.match applies to geojson, geojsonl, csv, json'),
+  );
+});
+
+test('source.clipToCoverage needs a coverage bbox and is for whole datasets', () => {
+  const clipped = (coverage, source = {}) =>
+    validateLibraryManifest(
+      dataset({
+        coverage,
+        source: { ...dataset().source, clipToCoverage: true, ...source },
+      }),
+    );
+  const bbox = { countries: ['US'], bbox: [-125, 32, -114, 42] };
+  assert.deepEqual(clipped(bbox).errors, []);
+  assert.deepEqual(clipped({ global: true }, { clipToCoverage: false }).errors, []);
+  assert.ok(
+    clipped({ global: true }).errors.includes(
+      'source.clipToCoverage needs coverage.bbox',
+    ),
+  );
+  assert.ok(
+    clipped(bbox, { clipToCoverage: 'yes' }).errors.includes(
+      'source.clipToCoverage is a boolean for datasets',
+    ),
+  );
+  const viewBounded = clipped(bbox, {
+    format: 'arcgis',
+    url: 'https://a.example.org/arcgis/rest/services/x/FeatureServer/0',
+    view: { maxAltitudeM: 20000 },
+  });
+  assert.ok(
+    viewBounded.errors.includes(
+      'source.clipToCoverage and source.view: a view-bounded source loads only what is in view',
+    ),
+  );
+  const tiles = validateLibraryManifest({
+    ...dataset(),
+    kind: 'tiles',
+    family: 'imagery',
+    coverage: bbox,
+    source: {
+      format: 'xyz',
+      url: 'https://t.example.org/{z}/{x}/{y}.png',
+      fetch: 'browser-direct',
+      clipToCoverage: true,
+    },
+  });
+  assert.ok(
+    tiles.errors.includes('source.clipToCoverage is a boolean for datasets'),
+  );
+});
+
+test('display.formats scales numeric fields the card shows', () => {
+  const formatted = (formats, display = {}) =>
+    validateLibraryManifest(
+      dataset({
+        display: { label: 'callsign', fields: ['frequency', 'offset'], formats, ...display },
+      }),
+    );
+  assert.deepEqual(
+    formatted({
+      frequency: { scale: 0.000001, decimals: 4, suffix: ' MHz' },
+      offset: { scale: 0.000001, signed: true, suffix: ' MHz' },
+    }).errors,
+    [],
+  );
+  assert.deepEqual(formatted({ callsign: { suffix: '!' } }).errors, []);
+  const message =
+    'display.formats maps up to five fields to { scale, decimals (0–6), suffix, signed }';
+  assert.ok(formatted({}).errors.includes(message));
+  assert.ok(formatted({ frequency: {} }).errors.includes(message));
+  assert.ok(formatted({ frequency: { scale: 0 } }).errors.includes(message));
+  assert.ok(formatted({ frequency: { decimals: 7 } }).errors.includes(message));
+  assert.ok(formatted({ frequency: { decimals: 1.5 } }).errors.includes(message));
+  assert.ok(formatted({ frequency: { suffix: ' far too long a suffix' } }).errors.includes(message));
+  assert.ok(formatted({ frequency: { signed: 'yes' } }).errors.includes(message));
+  assert.ok(formatted({ frequency: { unit: 'MHz' } }).errors.includes(message));
+  assert.ok(
+    formatted({ power: { suffix: ' W' } }).errors.includes(
+      'display.formats.power is neither display.label nor in display.fields',
+    ),
+  );
+  const tiles = validateLibraryManifest({
+    ...dataset(),
+    kind: 'tiles',
+    family: 'imagery',
+    source: {
+      format: 'xyz',
+      url: 'https://t.example.org/{z}/{x}/{y}.png',
+      fetch: 'browser-direct',
+    },
+    display: { formats: { value: { suffix: ' m' } } },
+  });
+  assert.ok(tiles.errors.includes('display.formats applies to datasets'));
+});
