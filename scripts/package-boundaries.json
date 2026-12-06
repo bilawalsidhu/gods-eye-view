@@ -6377,6 +6377,7 @@
       "src/ui/wildlifeSightingPlacement.js",
       "src/view/index.js",
       "src/viewFrameRate.js",
+      "src/viewQuality.js",
       "src/viewSky.js",
       "src/voice/actionSchemas.js",
       "src/voice/areaActions.js",

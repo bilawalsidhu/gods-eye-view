@@ -40,7 +40,13 @@ export { START_VIEW };
  * Without it the search box finds only what is already loaded.
  */
 export function createApplicationControls({
-  scene: { viewer, renderer, mapStackController, operations, viewerDrawsEntity },
+  scene: {
+    viewer,
+    renderer,
+    mapStackController,
+    operations,
+    viewerDrawsEntity,
+  },
   loaderStatus,
   Controls = StyleManager,
   services,
