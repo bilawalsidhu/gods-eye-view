@@ -2,6 +2,7 @@
 import {
   GeoImportError,
   MAX_IMPORTED_FILES,
+  bundleShapefileFiles,
   loadGeoFile,
 } from '../data/geoFileImport.js';
 import {
@@ -309,7 +310,8 @@ export function initGeoFileImport({
   }
 
   /**
-   * Import files, one after another. Returns one outcome per file.
+   * Import files, one after another. Returns one outcome per file, counting
+   * a Shapefile's parts chosen together as one.
    * @param {Iterable<File>} files
    * @param {{restore?: Array<{id: string, color: string, visible: boolean}>}}
    *   [options] `restore[i]` gives `files[i]` back the id, color and shown
@@ -319,7 +321,8 @@ export function initGeoFileImport({
    *   removed?: number, error?: string}>>}
    */
   function importFiles(files, { restore } = {}) {
-    const list = [...(files || [])];
+    // A Shapefile's .shp, .dbf and .prj chosen together import as one file.
+    const list = bundleShapefileFiles([...(files || [])]);
     if (destroyed || !list.length) return Promise.resolve([]);
     // Capture the user's intent when the files are chosen, including time
     // spent waiting for an earlier batch. Later navigation must still win.
