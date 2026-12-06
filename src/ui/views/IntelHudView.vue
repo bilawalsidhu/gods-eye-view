@@ -10,7 +10,8 @@ const hudStore = useHudStore();
 const { hud } = storeToRefs(hudStore);
 // The corners and edges render from mount, before IntelHUD presents them:
 // the panel layout controllers register them as obstacles synchronously,
-// right after IntelHUD is built.
+// right after IntelHUD is built. The cursor line keeps its place while the
+// mouse is off the ground, hidden, so the corner does not change size.
 const EMPTY = Object.freeze({ vessel: {}, sensor: [], recShown: null });
 const view = computed(() => hud.value ?? EMPTY);
 // Whether the HUD is on screen: a stylesheet can give #intel-hud or a parent
@@ -91,6 +92,7 @@ onBeforeUnmount(() => {
       <div class="hud-content">
         <div class="hud-readout"><div id="hud-mgrs" v-text-data="view.mgrs"></div></div>
         <div class="hud-readout"><div id="hud-latlon" v-text-data="view.latlon"></div></div>
+        <div class="hud-readout" :class="{ 'hud-cursor-off': !view.cursor }"><div id="hud-cursor" v-text-data="view.cursor || 'CURSOR'"></div></div>
       </div>
     </div>
     <div class="hud-corner hud-bottom-right">

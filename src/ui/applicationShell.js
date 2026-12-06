@@ -148,6 +148,7 @@ export class StyleManager extends ShellFacade {
     this._localePickerEnabled = localePicker;
     const {
       IntelHUD,
+      trackHudCursor,
       ShareLinkManager,
       CelestialRing,
       initTrackedReadout,
@@ -484,6 +485,11 @@ export class StyleManager extends ShellFacade {
     // The view says whether it is on screen; off screen the HUD does no
     // readout work.
     hudStore.connect(this.hud);
+    // The ground point under the mouse: the HUD's cursor line, which P copies.
+    this._hudCursor = trackHudCursor?.(viewer, {
+      onPoint: (point) => this.hud?.setCursor(point),
+      isActive: () => Boolean(this.hud?.visible) && hudStore.displayed,
+    });
     this._recording.hud = this.hud;
     this._cockpitCoordinator = new CockpitCoordinator({
       viewer,
@@ -702,6 +708,7 @@ export class StyleManager extends ShellFacade {
         _toggleOrbit: (...args) => this._toggleOrbit(...args),
         toggleCleanView: (...args) => this.toggleCleanView(...args),
         _toggleCctvEnabled: (...args) => this._toggleCctvEnabled(...args),
+        _copyCursorPoint: () => this._copyCursorPoint(),
         _togglePanel: (panelId) => this._panelChrome._togglePanel(panelId),
         _setBloomEnabled: (...args) => this._setBloomEnabled(...args),
         _setBloomIntensity: (...args) => this._setBloomIntensity(...args),
@@ -1335,6 +1342,26 @@ export class StyleManager extends ShellFacade {
         showToast: (message) => this._showToast(message),
       },
     });
+  }
+
+  /**
+   * Copy the point the HUD's cursor line shows, as "lat, lon" (the P key).
+   * @returns {Promise<boolean>} Whether a point was copied.
+   */
+  async _copyCursorPoint() {
+    const text = this.hud?.cursorText?.();
+    if (!text) {
+      this._showToast(t('Point at the ground to copy its coordinates'));
+      return false;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      this._showToast(t('Copy failed'));
+      return false;
+    }
+    this._showToast(t('Copied {point}', { point: text }));
+    return true;
   }
 
   /**
@@ -1977,6 +2004,8 @@ export class StyleManager extends ShellFacade {
     this._feedback.destroy();
 
     this._displayBindings.destroy();
+    this._hudCursor?.destroy();
+    this._hudCursor = null;
     this._mapSourceControls?.destroy();
     useDisplayStore(applicationPinia()).connectMapSource(null);
     useDisplayStore(applicationPinia()).publishMapSource(null);

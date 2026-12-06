@@ -5291,6 +5291,7 @@
       "src/globeJump.js",
       "src/homeCountry.js",
       "src/hud.js",
+      "src/hudCursor.js",
       "src/hudLayoutPolicy.js",
       "src/hudLayouts.js",
       "src/hudLocality.js",
