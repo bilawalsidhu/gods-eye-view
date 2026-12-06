@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DetectionBracketGroups } from './detectionBracketGroups.js';
+
+test('an orbital badge survives threshold chatter and splits after a sustained loss', () => {
+  const groups = new DetectionBracketGroups();
+  const frame = {
+    width: 800,
+    height: 600,
+    viewProjectionMatrix: [
+      0, 0, 0, 0, 0.0001, 0, 0, 0, 0, 0.0001, 0, 0, 0, 0, 0, 1,
+    ],
+    uiRects: [],
+  };
+  const pos = { x: 6378137, y: 0, z: 0 };
+  function paint(now, count) {
+    frame.timestamp = now;
+    groups.begin(frame, 10, { orbital: true, minCount: 3 });
+    for (let i = 0; i < count; i++) {
+      const cell = groups.sample(frame, pos, 400, 300, 30, 30, 'SEA');
+      groups.add(cell, 'vessels', i, '#fff', 1, 400, 300, 30, 30, 0, false);
+    }
+    groups.finish(frame, new Map(), () => {}, new Map([['vessels', count]]));
+    return groups.badges.length;
+  }
+  assert.equal(paint(0, 3), 1);
+  for (let i = 1; i < 20; i++) assert.equal(paint(16 * i, i % 2 ? 2 : 3), 1);
+  assert.equal(paint(395, 2), 1);
+  assert.equal(paint(600, 2), 0);
+  frame.uiRects = [{ x: 370, y: 280, w: 60, h: 40 }];
+  assert.equal(paint(620, 3), 0, 'chrome immediately wins');
+  for (let i = 0; i < 12; i++) {
+    frame.uiRects[0].x = i % 2 ? 400 : 0;
+    assert.equal(
+      paint(640 + i * 20, 3),
+      0,
+      'no flashing as the badge crosses the panel edge',
+    );
+  }
+  frame.uiRects = [];
+  assert.equal(paint(1100, 3), 1, 'badge returns once clear');
+});

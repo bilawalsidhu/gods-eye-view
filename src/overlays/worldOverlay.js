@@ -1,3 +1,4 @@
+import { alignOverlayAnchor } from './pixelSnap.js';
 import {
   HOST_OCCLUDER_SELECTOR,
   HUD_TEXT_SELECTOR,
@@ -249,6 +250,7 @@ class PlacementInput {
     this.leaderOffsetX = 0.0;
     this.leaderOffsetY = 0.0;
     this.verticalOnly = false;
+    this.continuous = false;
     this.viewportMargin = 4;
   }
 }
@@ -2356,6 +2358,14 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
         invW *
         0.5) *
     _canvasHeight;
+  const nativeCard = isProtected(entry) && isNativeCardEntry(entry);
+  if (nativeCard)
+    alignOverlayAnchor(
+      record.screen,
+      record,
+      _canvasDpr,
+      _customPaintFrame.timestamp,
+    );
   record.projectionStamp = _frameStamp;
   if (
     entry.safeTopRatio > 0 &&
@@ -2479,7 +2489,6 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
   input.viewportWidth = _canvasWidth;
   input.viewportHeight = _canvasHeight;
   let preferred = entry.placement;
-  const nativeCard = isProtected(entry) && isNativeCardEntry(entry);
   if (!nativeCard && !Number.isNaN(record.morphStartedAt)) {
     record.morphStartedAt = Number.NaN;
     record.morphHasFromRect = false;
@@ -2550,6 +2559,7 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
     input.leaderOffsetX = entry.leaderOffsetPx;
     input.leaderOffsetY = entry.leaderOffsetPx;
   }
+  input.continuous = nativeCard;
   input.preferred = preferred;
   input.verticalOnly = entry.verticalOnly;
   input.viewportMargin = entry.viewportMargin;

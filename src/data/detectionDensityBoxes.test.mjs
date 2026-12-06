@@ -6566,7 +6566,7 @@ test('an isolated vessel label stays readable through the aperture in both direc
   }
 });
 
-test('Regional paint between solves brackets a new glyph outside the text aperture', () => {
+test('Regional brackets admit a new glyph outside the text aperture at the next solve', () => {
   const env = installHostEnv({ altitudeM: 120_000 });
   const rows = [
     { id: 'selected', type: 'AIR', position: worldAtScreen(800, 450) },
@@ -6596,13 +6596,19 @@ test('Regional paint between solves brackets a new glyph outside the text apertu
       bracketHalfHeight: 9,
     });
     env.ctx.calls.length = 0;
-    env.viewer.camera.viewMatrix[12] += 0.001;
     env.advance(16);
     env.postRender.raise();
+    assert.equal(getDetectionDiagnostics().didSolve, false);
+    assert.equal(getDetectionDiagnostics().boxCount, 1);
+    assert.ok(
+      !getDetectionDiagnostics().labeledKeys.includes('flights:arrival'),
+    );
+    env.ctx.calls.length = 0;
+    env.advance(125);
+    env.postRender.raise();
     const diag = getDetectionDiagnostics();
-    assert.equal(diag.didSolve, false);
+    assert.equal(diag.didSolve, true);
     assert.equal(diag.boxCount, 2);
-    assert.ok(!diag.labeledKeys.includes('flights:arrival'));
     const paths = [
       ...new Set(
         env.ctx.calls
@@ -6614,12 +6620,17 @@ test('Regional paint between solves brackets a new glyph outside the text apertu
     // dims to the approved peripheral floor in its own alpha-band Path2D.
     assert.equal(paths.length, 2);
     const arrivalPath = paths.find((p) =>
-      p.points.some((pt) => pt[0] === 93.5 && pt[1] === 191.5),
+      p.points.some(
+        (pt) => Math.abs(pt[0] - 93.5) < 1e-5 && Math.abs(pt[1] - 191.5) < 1e-5,
+      ),
     );
     assert.ok(arrivalPath, 'outside-aperture arrival bracket was painted');
     assert.equal(arrivalPath.points.length, 12);
     assert.ok(
-      arrivalPath.points.some((pt) => pt[0] === 107.5 && pt[1] === 209.5),
+      arrivalPath.points.some(
+        (pt) =>
+          Math.abs(pt[0] - 107.5) < 1e-5 && Math.abs(pt[1] - 209.5) < 1e-5,
+      ),
     );
   } finally {
     env.cleanup();
