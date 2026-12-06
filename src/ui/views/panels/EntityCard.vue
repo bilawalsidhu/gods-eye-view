@@ -53,7 +53,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { rideFaceFor } from '../../rideFace.js';
 import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
-import { localizeNotice } from '../../recentImagery/notices.js';
+import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
 
 // The Context panel's card for one thing on the map. Every card is the same
 // card, in one order: its top image, then its name with one small line on
@@ -155,6 +155,32 @@ function openImageryHere() {
   const snapshot = store.layerModule(IMAGERY_LAYER)?.getSnapshot?.();
   const said = snapshot?.boxError || (snapshot?.notice === SITE_CENTRED ? SITE_CENTRED : '');
   setFlyNote(said ? { text: localizeNotice(said) } : '');
+  if (snapshot?.box) watchClearDay(store.layerModule(IMAGERY_LAYER), snapshot.box);
+}
+
+// Once the site's search settles, the card says when no clear day was found
+// (or how old the clear one is), for as long as the site's box is the one shown.
+let stopClearDay = null;
+function watchClearDay(layer, box) {
+  stopClearDay?.();
+  if (typeof layer?.subscribe !== 'function') return;
+  const site = JSON.stringify(box);
+  const check = (snapshot) => {
+    if (JSON.stringify(snapshot?.box ?? null) !== site) {
+      stopClearDay?.();
+      if (flyNote.value?.clearDay) setFlyNote('');
+      return;
+    }
+    if (snapshot.searching || snapshot.lookback?.state === 'searching') return;
+    const text = clearDayNote(snapshot);
+    if (text && flyNote.value?.text !== text) setFlyNote({ text, clearDay: true }, { keep: true });
+  };
+  const unsubscribe = layer.subscribe((snapshot) => check(snapshot ?? layer.getSnapshot()));
+  stopClearDay = () => {
+    unsubscribe();
+    stopClearDay = null;
+  };
+  check(layer.getSnapshot());
 }
 
 // A matching frame can supply a label for the camera card.
@@ -185,17 +211,23 @@ const FLY_HELD = { 'tracking-holds-view': msg('Tracking holds the view'), 'cockp
 const FLY_NOTE_MS = 4000;
 const flyNote = ref('');
 let flyNoteTimer = 0;
-function setFlyNote(text) {
+function setFlyNote(text, { keep = false } = {}) {
   clearTimeout(flyNoteTimer);
-  flyNoteTimer = text ? setTimeout(() => setFlyNote(''), FLY_NOTE_MS) : 0;
+  flyNoteTimer = text && !keep ? setTimeout(() => setFlyNote(''), FLY_NOTE_MS) : 0;
   flyNote.value = text;
 }
 const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
 watch(
   () => card.value?.key,
-  () => setFlyNote(''),
+  () => {
+    stopClearDay?.();
+    setFlyNote('');
+  },
 );
-onBeforeUnmount(() => clearTimeout(flyNoteTimer));
+onBeforeUnmount(() => {
+  stopClearDay?.();
+  clearTimeout(flyNoteTimer);
+});
 
 // Plays the store's controls cue, also when the card mounts after it.
 const actions = ref(null);
