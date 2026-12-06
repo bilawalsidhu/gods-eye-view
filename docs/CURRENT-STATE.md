@@ -911,28 +911,41 @@ sits collapsed in the Layers sheet under Data Layers.
 Workflows folds open on its own row (remembered in `gevWorkflowsOpen`) and
 lists the registered analysis workflows (docs/TOOLS.md, "Workflows and runs")
 under Verify, Detect and Monitor. "Runs on" picks where a run starts: the
-selected item when it has a position, the newest shape drawn by hand, or the
-view. Run starts a workflow with its defaults; Setup opens its controls
-(numbers are held to their limits). A workflow that does not fit the place
-says so, and one already running cannot start again. A started run opens in
+selected item when it has a position Context may share (not one it withholds
+or blurs), the newest pin or shape drawn by hand, or the view as the camera
+shows it when the run starts. The list follows the selection and the
+drawings; Run refuses when the place it shows has gone rather than run
+somewhere else. Run starts a workflow with its defaults; Setup opens its
+controls (numbers are held to their limits, and an emptied one takes its
+default). A workflow that does not fit the place says so (Next satellite pass
+does not start from a moving item: an aircraft, a ship or a satellite), and
+one already running cannot start again. A started run opens in
 Context ▸ Runs: a tab that shows while the session has runs, listing each with
 its state, and one run's detail with its summary, notes, what it found (Fly to
 and Open each), its steps, Hide/Show on map for its marks, Run again and
-Remove. Core's workflows are Live cameras here (public cameras in the area or
-around the point, `find_cctv_cameras`) and Next satellite pass (one pass of
-the ISS or a named satellite over the place, `next_satellite_pass`).
+Remove. A run's marks belong to the run: they stay out of Draw and its mark
+limit, Clear and Undo leave them, and they never move the camera. Core's
+workflows are Live cameras here (public cameras in the area or around the
+point, `find_cctv_cameras`) and Next satellite pass (one pass of the ISS or a
+named satellite over the place, `next_satellite_pass`).
 
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
-title or one of its phrases with a place or "here" ("live cameras in Austin",
-"next satellite pass over Kyiv", "cameras at 30.27, -97.74", "run satellite
-pass here"). Enter runs it on "run …", or when the line names the workflow in
-more than one word with a place or "here"; a one-word name such as "cctv near
-austin" keeps the layer's own rows first and offers the workflow after them.
-A named place is looked up with the place suggester, then the bundled cities;
-its extent becomes the area searched, and the camera flies there. Voice and
+title or one of its phrases with a place, "here" or "in this view" ("live
+cameras in Austin", "next satellite pass over Kyiv", "cameras at 50.45N,
+30.52E", "run satellite pass here", "live cameras near me"). Here is the
+first place "Runs on" offers that the workflow takes; "in this view" is the
+view. A time ("in 2 hours") or a subject ("for the ISS") is no place, so such
+a line is left to the other rows. Enter runs it on "run …", or when the line
+names the workflow in more than one word with a place or "here"; a one-word
+name such as "cctv near austin" keeps the layer's own rows first and offers
+the workflow after them. Coordinates are read in any form search reads; a
+named place is looked up with the place suggester, then the bundled cities;
+its extent becomes the area searched, and the camera flies there. A row that
+cannot start says why in the page language. Voice and
 typed chat use `run_workflow` (`src/voice/workflowActions.js`): a workflow by
-id or name on a named place, a spot or here, answered with the run's summary
-once it ends; it does not move the camera.
+id or name on a named place (a city or region as its area, a landmark or
+coordinates as a point), a spot or here, answered with the run's summary once
+it ends; it does not move the camera.
 
 ## The Visual panel
 

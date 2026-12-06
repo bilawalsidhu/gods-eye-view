@@ -80,7 +80,10 @@ starts them and Context ▸ Runs shows them.
   `detect` or `monitor`. `appliesTo.scopes` lists what a run starts from:
   `entity`, `aoi` (a drawn point, line or polygon, or a place found by name),
   `scene` (the view's bounds) or `global`. `appliesTo.layers` and
-  `appliesTo.geometry` narrow where it is suggested (`workflowApplies`).
+  `appliesTo.geometry` narrow where it is suggested (`workflowApplies`);
+  `appliesTo.moving: false` keeps a moving item (an aircraft, a ship, a
+  satellite: an `entity` scope with `moving: true`) from being where it runs.
+  `scopeFits(def, scope)` says whether a scope will do.
   `controls` are Setup form hints, one per argument; `defaultParams(def)` is
   their defaults. `toArgs(params, scope)` builds the tool's arguments
   (default: the params). `collect(result, { params, scope })` returns
@@ -103,7 +106,7 @@ starts them and Context ▸ Runs shows them.
   `toolSummary` (the tool's own English sentence, which voice says), `data`,
   `steps`, `fallbacks`, `evidence`, `mapArtifacts` and `error` (`{ code,
   message }`: a tool's own `ToolError` message, else code `internal` with a
-  fixed message). Every change replaces the record with a new frozen one;
+  fixed message; a page in another language shows the code's text). Every change replaces the record with a new frozen one;
   `subscribe(fn)` hears each change, and `done(runId)` settles with the ended
   record. The newest 50 ended runs are kept.
 - `createRunArtifacts({ apply })` keeps each run's map overlays as plain data.
@@ -117,7 +120,9 @@ app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
 registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here and
 Next satellite pass) and returns `workflows`: `{ registry, runs, scopes, start,
 destroy }`. A host registers more on `workflows.registry`. Overlays are drawn
-on the annotation board as lasting marks. A run starts from TOOLS ▸ Workflows
+on the annotation board as marks the workflow owns (`annotate(specs, { owner
+})`): placed as given, outside the person's mark limit, Draw, clear and undo,
+and never moving the camera. A run starts from TOOLS ▸ Workflows
 (on the selected item, the newest drawn shape or the view), from the omnibar
 ("live cameras in Austin", "run next satellite pass here";
 `src/ui/omnibarWorkflows.js`), or from voice and typed chat with the
