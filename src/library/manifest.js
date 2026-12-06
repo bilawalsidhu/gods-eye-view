@@ -184,6 +184,8 @@ const SOURCE_KEYS = new Set([
   'query',
   'columns',
   'records',
+  'match',
+  'clipToCoverage',
   'partitions',
   'view',
   'cacheSeconds',
@@ -208,11 +210,17 @@ const DISPLAY_KEYS = new Set([
   'opacity',
   'aerial',
   'noDataColor',
+  'formats',
 ]);
 const COUNTRY_PATTERN = /^[A-Z]{2}$/;
 const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 const ENV_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/;
 const FIELD_PATTERN = /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/;
+/** Formats whose features a manifest may filter after the fetch (ArcGIS filters with query.where). */
+const MATCH_FORMATS = Object.freeze(['geojson', 'geojsonl', 'csv', 'json']);
+const MAX_MATCH_FIELDS = 4;
+const FORMAT_KEYS = Object.freeze(['scale', 'decimals', 'suffix', 'signed']);
+const MAX_FORMAT_DECIMALS = 6;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_PARAM_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 
@@ -437,6 +445,41 @@ function checkSource(entry, errors) {
         'source.columns needs lat and lon column names (csv or json only)',
       );
   }
+  if (source.match !== undefined) {
+    // Keep only the records whose fields equal these values, before the
+    // feature cap: for a feed with no query API of its own.
+    const entries = isObject(source.match) ? Object.entries(source.match) : [];
+    const valid =
+      entries.length > 0 &&
+      entries.length <= MAX_MATCH_FIELDS &&
+      entries.every(
+        ([field, value]) =>
+          FIELD_PATTERN.test(field) &&
+          (typeof value === 'boolean' ||
+            Number.isFinite(value) ||
+            isText(value, 80)),
+      );
+    if (!valid)
+      errors.push(
+        `source.match needs 1–${MAX_MATCH_FIELDS} property → string, number or boolean values`,
+      );
+    if (!MATCH_FORMATS.includes(source.format))
+      errors.push(`source.match applies to ${MATCH_FORMATS.join(', ')}`);
+  }
+  if (source.clipToCoverage !== undefined) {
+    // Keep only features inside coverage.bbox, before the feature cap: one
+    // regional entry over a worldwide feed.
+    if (kind !== 'dataset' || typeof source.clipToCoverage !== 'boolean')
+      errors.push('source.clipToCoverage is a boolean for datasets');
+    else if (source.clipToCoverage) {
+      if (!entry.coverage?.bbox)
+        errors.push('source.clipToCoverage needs coverage.bbox');
+      if (source.view !== undefined)
+        errors.push(
+          'source.clipToCoverage and source.view: a view-bounded source loads only what is in view',
+        );
+    }
+  }
   if (source.bounded !== undefined) {
     // Request tiles only inside coverage.bbox (a provider that answers
     // outside its coverage with errors, or asks for fair use).
@@ -515,6 +558,40 @@ function checkDisplay(entry, errors) {
     )
   )
     errors.push('display.rank needs a property field and order (desc|asc)');
+  if (display.formats !== undefined) {
+    // How a numeric label or field reads on the card: 145270000 Hz scaled to
+    // "145.27 MHz". The feed's own value stays as it is.
+    const entries = isObject(display.formats)
+      ? Object.entries(display.formats)
+      : [];
+    const valid =
+      entries.length > 0 &&
+      entries.length <= 5 &&
+      entries.every(
+        ([field, format]) =>
+          FIELD_PATTERN.test(field) &&
+          isObject(format) &&
+          Object.keys(format).length > 0 &&
+          Object.keys(format).every((key) => FORMAT_KEYS.includes(key)) &&
+          (format.scale === undefined ||
+            (Number.isFinite(format.scale) && format.scale !== 0)) &&
+          (format.decimals === undefined ||
+            boundedInteger(format.decimals, 0, MAX_FORMAT_DECIMALS)) &&
+          (format.suffix === undefined || isText(format.suffix, 12)) &&
+          (format.signed === undefined || typeof format.signed === 'boolean'),
+      );
+    if (!valid)
+      errors.push(
+        `display.formats maps up to five fields to { scale, decimals (0–${MAX_FORMAT_DECIMALS}), suffix, signed }`,
+      );
+    if (kind !== 'dataset') errors.push('display.formats applies to datasets');
+    const shown = new Set([display.label, ...(display.fields || [])]);
+    for (const [field] of entries)
+      if (!shown.has(field))
+        errors.push(
+          `display.formats.${field} is neither display.label nor in display.fields`,
+        );
+  }
   if (display.colorBy !== undefined) {
     const { colorBy } = display;
     const colors = isObject(colorBy)
