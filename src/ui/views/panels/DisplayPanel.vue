@@ -70,10 +70,14 @@ const skyRows = computed(() => [
 const qualityOptions = computed(() => [
   { value: 'auto', label: t('Auto') },
   { value: 'balanced', label: t('Balanced') },
-  { value: 'high', label: t('High') },
-  { value: 'ultra', label: t('Ultra') },
+  { value: 'high', label: t('High', { context: 'Display quality' }) },
+  { value: 'ultra', label: t('Ultra', { context: 'Display quality' }) },
 ]);
-const autoTier = computed(() => quality.value?.resolved === 'high' ? t('High') : t('Balanced'));
+const autoTier = computed(() =>
+  quality.value?.resolved === 'high'
+    ? t('High', { context: 'Display quality' })
+    : t('Balanced'),
+);
 const models3dOn = computed(() => models3d.value?.pressed ?? true);
 const modelsMode = computed(() => models3d.value?.mode ?? 'proximity');
 const modelsOptions = computed(() => [
