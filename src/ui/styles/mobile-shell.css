@@ -205,13 +205,8 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
   );
 
   #command-dock > #gev-voice-control {
+    --omnibar-dock-divider-inset: 56px;
     padding: 0 6px;
-  }
-  #command-dock > #gev-voice-control::before {
-    inset-inline-start: 56px;
-  }
-  #command-dock > #gev-voice-control::after {
-    inset-inline-end: 56px;
   }
   #gev-voice-control > :is(#gev-voice-button, #gev-chat-button) {
     width: 44px;
