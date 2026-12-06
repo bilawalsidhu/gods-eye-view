@@ -6,7 +6,8 @@
  */
 import { msg, t } from '../i18n/index.js';
 import { wrapLongitude } from '../geo/vector.js';
-import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
+import { areaParts, distanceParts } from '../data/distanceFormat.js';
+import { formatQuantity } from '../ui/unitLabels.js';
 import {
   ANNOTATION_COLORS,
   ANNOTATION_COLOR_CSS,
@@ -33,18 +34,30 @@ export function drawMarkFallbackName(mark) {
   return t(SHAPE_NAMES[mark?.type] || SHAPE_NAMES.pin);
 }
 
+/** A number and its unit in the page's language, at the parts' precision. */
+const quantity = (parts) =>
+  parts
+    ? formatQuantity(parts.value, parts.unit, {
+        minimumFractionDigits: parts.digits,
+        maximumFractionDigits: parts.digits,
+      })
+    : null;
+
+/** Whole metres below 100 m (a 3 m line is not "0 m"), tens to 1 km. */
+const lengthText = (m) =>
+  quantity(distanceParts(m, { metreStep: 10, exactBelowM: 100 }));
+
 /**
  * A shape's size for its row, kept after drawing: a line's length, a drawn
  * area's size and perimeter. Empty for a pin and for a voice area handle,
  * which the engine does not measure.
  */
 export function drawMarkMeasure(mark) {
-  if (mark?.type === 'route')
-    return formatDistanceText(mark.distanceM, { metreStep: 10 }) ?? '';
+  if (mark?.type === 'route') return lengthText(mark.distanceM) ?? '';
   if (mark?.type !== 'area') return '';
-  const area = formatAreaText(mark.areaM2);
+  const area = quantity(areaParts(mark.areaM2));
   if (!area) return '';
-  const perimeter = formatDistanceText(mark.perimeterM, { metreStep: 10 });
+  const perimeter = lengthText(mark.perimeterM);
   return perimeter
     ? t('{area} · perimeter {length}', { area, length: perimeter })
     : area;

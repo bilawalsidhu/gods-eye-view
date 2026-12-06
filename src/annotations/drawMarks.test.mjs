@@ -9,6 +9,7 @@ import {
   drawMarkGeometry,
   presentDrawMarks,
 } from './drawMarks.js';
+import { inLocale } from '../testSupport/inLocale.mjs';
 
 test('an unnamed shape is called by its kind; its size is on its own line', () => {
   assert.equal(drawMarkFallbackName({ type: 'area' }), 'Area');
@@ -35,10 +36,41 @@ test('a row measures its shape: a line its length, a drawn area its size and per
     { id: 'v', type: 'area', manual: true, origin: 'area', label: 'Region' },
     { id: 'p', type: 'pin', manual: true },
   ]);
-  assert.equal(line.measure, '950 m');
-  assert.equal(area.measure, '26.8 ha · perimeter 2.1 km');
+  assert.equal(line.measure, '950\u00a0m');
+  assert.equal(area.measure, '26.8\u00a0ha · perimeter 2.1\u00a0km');
   assert.equal(voiceArea.measure, '');
   assert.equal(pin.measure, '');
+});
+
+test('a short line or perimeter reads in whole metres, never 0 m', () => {
+  const [line, area] = presentDrawMarks([
+    { id: 'l', type: 'route', manual: true, distanceM: 3.2 },
+    {
+      id: 'a',
+      type: 'area',
+      manual: true,
+      origin: 'drawn',
+      areaM2: 1.2,
+      perimeterM: 4.4,
+    },
+  ]);
+  assert.equal(line.measure, '3\u00a0m');
+  assert.equal(area.measure, '1\u00a0m² · perimeter 4\u00a0m');
+});
+
+test('a row reads its numbers and units in the page language', () => {
+  const mark = {
+    id: 'a',
+    type: 'area',
+    manual: true,
+    origin: 'drawn',
+    areaM2: 268_000,
+    perimeterM: 2081,
+  };
+  const de = inLocale('de', () => presentDrawMarks([mark])[0].measure);
+  assert.equal(de, '26,8\u00a0ha · Umfang 2,1\u00a0km');
+  const ru = inLocale('ru', () => presentDrawMarks([mark])[0].measure);
+  assert.match(ru, /^26,8\u00a0га .* 2,1\u00a0км$/u);
 });
 
 test('rows list only hand-drawn marks, in board order, with their words', () => {

@@ -2757,8 +2757,9 @@ function greatCircleM(a, b) {
   return greatCircleMeters(a, b);
 }
 
+/** Whole metres below 100 m (a 3 m line is not "0 m"), tens to 1 km. */
 function formatDistance(m) {
-  return formatDistanceText(m, { metreStep: 10 });
+  return formatDistanceText(m, { metreStep: 10, exactBelowM: 100 });
 }
 
 function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {

@@ -55,7 +55,7 @@ test('lists only hand-drawn marks, named or by kind, with Import-style actions',
   assert.deepEqual([...list.children].map((node) => node.dataset.markId), ['a1', 'a2']);
   assert.equal(control('a1', 'name').value, '');
   assert.equal(control('a1', 'name').placeholder, 'Line');
-  assert.equal(row('a1').querySelector('.draw-mark-measure')?.textContent, '950 m', 'a line keeps its length in its row');
+  assert.equal(row('a1').querySelector('.draw-mark-measure')?.textContent, '950\u00a0m', 'a line keeps its length in its row');
   assert.equal(row('a2').querySelector('.draw-mark-measure'), null, 'a pin has no measure');
   assert.equal(control('a2', 'name').value, 'Camp');
   assert.match(control('a2', 'swatch').style.background, /#f59e0b|rgb\(245, 158, 11\)/);

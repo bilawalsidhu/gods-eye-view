@@ -1579,7 +1579,9 @@ test('"mark the Capitol" over Austin reports the far match without placing it', 
     renderer,
     resolveTarget: farPlacesResolver(CAPITOL, received),
   });
-  const result = await engine.annotate([{ type: 'pin', target: 'the Capitol' }]);
+  const result = await engine.annotate([
+    { type: 'pin', target: 'the Capitol' },
+  ]);
   assert.equal(result.ok, false);
   assert.equal(result.drawn, 0);
   assert.equal(engine.count(), 0);
@@ -1593,9 +1595,12 @@ test('"mark the Capitol" over Austin reports the far match without placing it', 
   ]);
 
   received.length = 0;
-  const placed = await engine.annotate([{ type: 'pin', target: 'the Capitol' }], {
-    flyTo: true,
-  });
+  const placed = await engine.annotate(
+    [{ type: 'pin', target: 'the Capitol' }],
+    {
+      flyTo: true,
+    },
+  );
   assert.equal(placed.drawn, 1);
   assert.equal(placed.results[0].farMatches, undefined);
   assert.deepEqual(received, [['the Capitol', true]]);
@@ -1815,6 +1820,30 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   assert.equal(changes, seen, 'an unsubscribed listener hears nothing');
 });
 
+test('a short drawn line is labelled in whole metres, never 0 m', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  // 0.00003° of latitude: about 3.3 m.
+  await engine.annotate(
+    [
+      {
+        type: 'route',
+        manual: true,
+        path: [
+          [-97.75, 30.26],
+          [-97.75, 30.26003],
+        ],
+        label: '',
+      },
+    ],
+    { persist: true },
+  );
+  assert.equal(engine.list()[0].label, '3 m');
+});
+
 // A finished hand-drawn area keeps its size on the map, as a line keeps its
 // length: the size is measured once, from the ring as drawn, and a rename
 // puts it back after the new name.
@@ -1847,7 +1876,11 @@ test('hand-drawn areas: the size stays on the label, named or not', async (t) =>
     area.perimeterM > 2070 && area.perimeterM < 2090,
     `measured ${area.perimeterM} m`,
   );
-  assert.equal(area.label, '26.8 ha', 'an unnamed area is labelled by its size');
+  assert.equal(
+    area.label,
+    '26.8 ha',
+    'an unnamed area is labelled by its size',
+  );
 
   assert.equal(engine.restyle(area.id, { name: 'Depot' }), true);
   assert.equal(area.label, 'Depot — 26.8 ha', 'a named area keeps its size');
