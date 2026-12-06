@@ -1196,3 +1196,103 @@ test('a bright export prefetches the tiles of all three bands and draws them', a
   const o = Math.floor(rgba.length / 8) * 4;
   assert.deepEqual([...rgba.subarray(o, o + 4)], KNEED);
 });
+
+test('levelsOf takes an 8-bit class raster only when asked for one', async () => {
+  const scl = () =>
+    fakeTiff([fakeImage({ width: 100, height: 100, classAt: () => 4 })]);
+  await assert.rejects(levelsOf(scl()), /Unsupported COG samples/);
+  const { levels } = await levelsOf(scl(), undefined, { classes: true });
+  assert.equal(levels.length, 1);
+  await assert.rejects(
+    levelsOf(fakeTiff([fakeImage({ width: 100, height: 100 })]), undefined, {
+      classes: true,
+    }),
+    /Unsupported COG samples/,
+  );
+});
+
+/**
+ * A 5 km SCL raster of 50 m pixels around Qatar's test point, in quarters:
+ * cloud (8) north-west, vegetation (4) north-east and south-west, snow (11)
+ * south-east.
+ */
+function sclScene(url, { getTileOrStrip } = {}) {
+  const { origin } = utmScene({ epsg: 32639, lon: LON, lat: LAT, sizeM: 5000 });
+  const image = fakeImage({
+    width: 100,
+    height: 100,
+    resolution: [50, -50, 0],
+    origin: [...origin, 0],
+    classAt: (col, row) =>
+      col < 50 ? (row < 50 ? 8 : 4) : row < 50 ? 4 : 11,
+  });
+  if (getTileOrStrip) image.getTileOrStrip = getTileOrStrip;
+  return {
+    image,
+    tiff: fakeTiff([image]),
+    granule: { ...GRANULE, assets: { ...GRANULE.assets, scl: url } },
+  };
+}
+
+function cloudHandler(tiffs) {
+  const posts = [];
+  const opened = [];
+  const handler = createCogHandler({
+    open: async (url) => {
+      opened.push(url);
+      if (!tiffs[url]) throw new Error(`no ${url}`);
+      return tiffs[url];
+    },
+    post: (message) => posts.push(message),
+  });
+  return { handler, posts, opened };
+}
+
+const SITE = boxFromPin(LON, LAT, 2);
+
+test('a cloud request counts the mask over the box', async () => {
+  const url = 'https://example.test/a/SCL.tif';
+  const { tiff, granule } = sclScene(url);
+  const { handler, posts } = cloudHandler({ [url]: tiff });
+  await handler.handle({ id: 1, type: 'cloud', box: SITE, scenes: [granule] });
+  const message = posts.at(-1);
+  assert.equal(message.ok, true, message.error);
+  assert.equal(message.id, 1);
+  assert.ok(Math.abs(message.result.cloudPct - 25) < 2, message.result.cloudPct);
+  assert.ok(Math.abs(message.result.snowPct - 25) < 2, message.result.snowPct);
+  assert.ok(message.result.validPx > 0);
+});
+
+test('a cloud request is cached by scene and box', async () => {
+  const url = 'https://example.test/b/SCL.tif';
+  const { tiff, granule, image } = sclScene(url);
+  const { handler, posts } = cloudHandler({ [url]: tiff });
+  await handler.handle({ id: 1, type: 'cloud', box: SITE, scenes: [granule] });
+  await handler.handle({ id: 2, type: 'cloud', box: SITE, scenes: [granule] });
+  assert.equal(image.reads.length, 1);
+  assert.deepEqual(posts[1].result, posts[0].result);
+});
+
+test('a cloud request fails when no scene has a mask', async () => {
+  const { handler, posts } = cloudHandler({});
+  await handler.handle({ id: 3, type: 'cloud', box: SITE, scenes: [GRANULE] });
+  assert.equal(posts.at(-1).ok, false);
+  assert.match(posts.at(-1).error, /No cloud mask/);
+});
+
+test('a cloud request fails when every mask fails to open', async () => {
+  const url = 'https://example.test/missing/SCL.tif';
+  const { granule } = sclScene(url);
+  const { handler, posts } = cloudHandler({});
+  await handler.handle({ id: 4, type: 'cloud', box: SITE, scenes: [granule] });
+  assert.equal(posts.at(-1).ok, false);
+});
+
+test('cloud-mask blocks never enter the decoded-tile cache', async () => {
+  const url = 'https://example.test/c/SCL.tif';
+  const own = async () => ({ data: new Uint8Array(1) });
+  const { tiff, granule, image } = sclScene(url, { getTileOrStrip: own });
+  const { handler } = cloudHandler({ [url]: tiff });
+  await handler.handle({ id: 1, type: 'cloud', box: SITE, scenes: [granule] });
+  assert.equal(image.getTileOrStrip, own);
+});

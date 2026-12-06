@@ -395,6 +395,9 @@ export function fakeImage({
   gate,
   // A Sentinel-2 reflectance band: one 16-bit sample.
   uint16 = false,
+  // A Sentinel-2 scene classification (SCL) raster: one 8-bit sample, its
+  // class at each pixel from classAt(col, row).
+  classAt,
   fail,
 }) {
   const reads = [];
@@ -404,6 +407,7 @@ export function fakeImage({
       ImageLength: height,
       ...(subfileType !== undefined && { NewSubfileType: subfileType }),
       ...(uint16 && { SamplesPerPixel: 1, BitsPerSample: [16] }),
+      ...(classAt && { SamplesPerPixel: 1, BitsPerSample: [8] }),
     },
     getWidth: () => width,
     getResolution: () => resolution,
@@ -418,7 +422,13 @@ export function fakeImage({
       const w = x1 - x0;
       const h = y1 - y0;
       const Typed = uint16 ? Uint16Array : Uint8Array;
-      const out = (bands ?? [1, 2, 3]).map((v) => new Typed(w * h).fill(v));
+      const out = classAt
+        ? [
+            Uint8Array.from({ length: w * h }, (_, k) =>
+              classAt(x0 + (k % w), y0 + Math.floor(k / w)),
+            ),
+          ]
+        : (bands ?? [1, 2, 3]).map((v) => new Typed(w * h).fill(v));
       out.width = w;
       out.height = h;
       return out;
