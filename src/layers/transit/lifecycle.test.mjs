@@ -3726,8 +3726,13 @@ test('sensor clicks map displayed pixels into the pre-shader pick buffer', async
   assert.equal(actual.y, 540);
   preset = 'thermal';
   uniforms.pixelation = 1.5;
+  // Clicks in the black margin outside the FLIR tube are ignored; clicks
+  // inside the circular aperture snap to the thermal pixel grid.
+  actual = null;
   click(new Cesium.Cartesian2(100.9, 200.1));
-  assert.ok(Math.abs(actual.x - 100.5) < 1e-6);
+  assert.equal(actual, null);
+  click(new Cesium.Cartesian2(700.9, 200.1));
+  assert.ok(Math.abs(actual.x - 700.5) < 1e-6);
   assert.ok(Math.abs(actual.y - 201) < 1e-6);
   assert.equal(app.state()._selectedKey, entry.key);
 });
