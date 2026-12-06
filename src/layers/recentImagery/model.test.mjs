@@ -1101,7 +1101,10 @@ test('withinMaxCloud uses the rounded site figure', () => {
   const tile = candidate('S2', '2026-12-05', 60);
   assert.equal(withinMaxCloud(site(tile, 20.4), 20), true);
   assert.equal(withinMaxCloud(site(tile, 20.6), 20), false);
-  assert.equal(withinMaxCloud(site(candidate('S2', '2026-12-05', 5), 70), 20), false);
+  assert.equal(
+    withinMaxCloud(site(candidate('S2', '2026-12-05', 5), 70), 20),
+    false,
+  );
 });
 
 test('olderClearDays with siteRequired skips unmeasured 10 m days but keeps HLS', () => {
@@ -1132,6 +1135,9 @@ test('olderDaysToMeasure skips 99 % tiles and stops after keep clear days', () =
     candidate('S30', '2026-10-20', 1),
     candidate('S2', '2026-10-16', 0),
   ];
-  assert.deepEqual(olderDaysToMeasure(list), ['S2:2026-11-04', 'S2:2026-10-28']);
+  assert.deepEqual(olderDaysToMeasure(list), [
+    'S2:2026-11-04',
+    'S2:2026-10-28',
+  ]);
   assert.deepEqual(olderDaysToMeasure(list, { keep: 1 }), ['S2:2026-11-04']);
 });

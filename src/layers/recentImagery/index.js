@@ -129,6 +129,8 @@ const modeFrom = (value) =>
 const GROUND_WAIT_MS = 2000;
 /** The clear-day rule's bar, as rankLatest's default. */
 const CLEAR_CLOUD = 20;
+/** How long START HERE waits for the newest 10 m days' cloud over the box. */
+const SITE_WAIT_MS = 3000;
 const SITE_UNKNOWN = Object.freeze({
   status: 'unknown',
   cloudPct: null,
@@ -326,6 +328,9 @@ export function createRecentImageryLayer({
   let _unsubscribeThumbnails = null;
   let _unsubscribeMap = null;
   let _unsubscribeSiteCloud = null;
+  let _siteWaitTimer = null;
+  /** The wait for START HERE's measurements has ended for this answer. */
+  let _siteWaitOver = false;
   /** Whether the window held a clear day when the look-back was last decided. */
   let _windowClear = null;
   const _listeners = new Set();
@@ -504,6 +509,10 @@ export function createRecentImageryLayer({
    *   it is focused.
    */
   function autoPreview(emptyKey = null) {
+    if (siteWaiting()) {
+      armSiteWait();
+      return;
+    }
     const ranked = rank(sourcedCandidates());
     if (!ranked.candidate) return;
     const key = ranked.candidate.key;
@@ -939,6 +948,39 @@ export function createRecentImageryLayer({
     siteCloud.retain(keep);
   }
 
+  /**
+   * START HERE still waits: the window's answer is in, the wait has not
+   * ended, and a day it needs is not measured yet.
+   */
+  function siteWaiting() {
+    if (siteCloud === NO_SITE_CLOUD || !_answered || _siteWaitOver)
+      return false;
+    return pickChain().some((candidate) => {
+      const { status } = siteOf(candidate);
+      return status === 'unknown' || status === 'loading';
+    });
+  }
+
+  function clearSiteWait() {
+    if (_siteWaitTimer !== null) clearTimeoutImpl(_siteWaitTimer);
+    _siteWaitTimer = null;
+  }
+
+  /** At most SITE_WAIT_MS from the first pick it held; then pick on what is known. */
+  function armSiteWait() {
+    if (_siteWaitTimer !== null || _siteWaitOver) return;
+    _siteWaitTimer = setTimeoutImpl(() => {
+      _siteWaitTimer = null;
+      _siteWaitOver = true;
+      if (!_enabled || !_box) return;
+      if (_answered && !_searching) reconsiderLookback();
+      if (!_autoHeld) updateAutoPreview();
+      syncRender();
+      requestThumbnails();
+      notify();
+    }, SITE_WAIT_MS);
+  }
+
   /** The window holds a clear day by the figures known now. */
   const windowClear = () =>
     rank(sourcedCandidates().filter((c) => !c.older)).reason === 'clear';
@@ -949,6 +991,10 @@ export function createRecentImageryLayer({
    */
   function onSiteCloud() {
     if (!_enabled || !_box) return;
+    if (_answered && !siteWaiting()) {
+      clearSiteWait();
+      _siteWaitOver = true;
+    }
     if (lookbackCurrent())
       setOlderDays(clearOlderDays(_lookbackAnswer.candidates));
     if (_answered && !_searching && windowClear() !== _windowClear)
@@ -961,6 +1007,8 @@ export function createRecentImageryLayer({
 
   function resetCatalog() {
     _answered = false;
+    clearSiteWait();
+    _siteWaitOver = false;
     _s2Cutoff = null;
     _lookbackState = 'none';
     _lookbackAnswer = null;
@@ -1059,7 +1107,11 @@ export function createRecentImageryLayer({
       const askHls = _sources.hls;
       const inWindow = sourcedCandidates().filter((c) => !c.older);
       _windowClear = rank(inWindow).reason === 'clear';
-      if (_windowClear) _lookbackState = 'none';
+      if (siteWaiting()) {
+        // Decided when the window's measurements land or the wait ends.
+        _windowClear = null;
+        _lookbackState = 'none';
+      } else if (_windowClear) _lookbackState = 'none';
       else if (
         _catalogError ||
         _catalogErrors.length ||
@@ -2240,6 +2292,7 @@ export function createRecentImageryLayer({
       const list = stripList();
       const focusIndex = Math.max(0, focusIndexIn(list));
       const ranked = rank(list);
+      const waiting = siteWaiting();
       const shown = plan();
       const previewKey = shown.preview ? shown[shown.preview] : null;
       const pendingKey = _pending?.key || _followKey || null;
@@ -2312,21 +2365,24 @@ export function createRecentImageryLayer({
         readout: focus
           ? formatCandidateReadout(focus, now(), READOUT_WORDS)
           : '',
-        recommended: ranked.candidate
-          ? {
-              key: ranked.candidate.key,
-              reason: ranked.reason,
-              day: ranked.candidate.day,
-              ageDays: daysBetween(ranked.candidate.day, now()),
-              cloud:
-                siteCloudPct(ranked.candidate) ??
-                ranked.candidate.cloud?.max ??
-                null,
-              // The figure is the cloud over the box, not the scene's.
-              ...(siteCloudPct(ranked.candidate) !== null && { site: true }),
-              ...(ranked.finer && { finer: true }),
-            }
-          : null,
+        /** START HERE waits for the newest 10 m days' cloud over the box. */
+        siteWaiting: waiting,
+        recommended:
+          ranked.candidate && !waiting
+            ? {
+                key: ranked.candidate.key,
+                reason: ranked.reason,
+                day: ranked.candidate.day,
+                ageDays: daysBetween(ranked.candidate.day, now()),
+                cloud:
+                  siteCloudPct(ranked.candidate) ??
+                  ranked.candidate.cloud?.max ??
+                  null,
+                // The figure is the cloud over the box, not the scene's.
+                ...(siteCloudPct(ranked.candidate) !== null && { site: true }),
+                ...(ranked.finer && { finer: true }),
+              }
+            : null,
         lookback: {
           state: _lookbackState,
           days: _lookbackState === 'done' ? LOOKBACK_DAYS : CATALOG_DAYS,

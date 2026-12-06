@@ -296,7 +296,11 @@ export function fakeSiteCloud() {
     },
     get(key) {
       return (
-        statuses.get(key) ?? { status: 'unknown', cloudPct: null, snowPct: null }
+        statuses.get(key) ?? {
+          status: 'unknown',
+          cloudPct: null,
+          snowPct: null,
+        }
       );
     },
     request(candidate, box, priority = 1) {

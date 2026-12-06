@@ -1037,7 +1037,8 @@ export function lookbackWindow(now) {
 
 /** A 10 m day not yet measured at the site. */
 const unmeasuredTenMetre = (candidate) =>
-  Boolean(PRODUCTS[candidate?.product]?.cog) && siteCloudPct(candidate) === null;
+  Boolean(PRODUCTS[candidate?.product]?.cog) &&
+  siteCloudPct(candidate) === null;
 
 /**
  * The newest `keep` clear optical days of a look-back answer, newest first,
