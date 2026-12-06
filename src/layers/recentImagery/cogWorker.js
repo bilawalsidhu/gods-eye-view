@@ -862,9 +862,7 @@ export function createCogHandler({
       (granule) => typeof granule?.assets?.scl === 'string',
     );
     if (!masked.length) throw new Error('No cloud mask');
-    const key = [...masked.map((granule) => granule.id), boxKey(box)].join(
-      '|',
-    );
+    const key = [...masked.map((granule) => granule.id), boxKey(box)].join('|');
     const known = siteClouds.get(key);
     if (known) return { bytes: null, drawn: false, result: known };
     const points = samplePoints(box);

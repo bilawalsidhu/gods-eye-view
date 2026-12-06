@@ -162,8 +162,6 @@ test('a measured day carries its figure; a failed one keeps the tile figure', as
 test('START HERE follows the site figure and says so', async () => {
   const f = fixture();
   await searched(f);
-  assert.equal(f.snap().recommended.key, newest.key);
-  assert.equal(f.snap().recommended.site, undefined);
   f.siteCloud.answer(newest.key, { cloudPct: 70 });
   await settle();
   f.siteCloud.answer(middle.key, { cloudPct: 4 });
@@ -244,4 +242,103 @@ test('a window day measured cloudy at the site starts the look-back', async () =
   await settle();
   assert.equal(f.catalog.searches.length, 2);
   assert.equal(f.snap().lookback.state, 'searching');
+});
+
+/** Fire the 3 s wait for measurements (and no other timer). */
+function endWait(timers) {
+  const waits = [...timers.pending].filter(([, { ms }]) => ms === 3000);
+  assert.equal(waits.length, 1, 'one 3 s wait is armed');
+  const [[id, { fn }]] = waits;
+  timers.pending.delete(id);
+  fn();
+}
+
+const cloudyNewest = candidate('S2', '2026-09-20', 60);
+const clearOlder = candidate('S2', '2026-09-18', 10);
+
+test("the pick waits for the newest day's measurement", async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest, clearOlder]);
+  assert.equal(f.snap().recommended, null);
+  assert.equal(f.snap().siteWaiting, true);
+  assert.equal(f.snap().preview.key ?? null, null);
+  f.siteCloud.answer(cloudyNewest.key, { cloudPct: 3 });
+  await settle();
+  const snapshot = f.snap();
+  assert.equal(snapshot.siteWaiting, false);
+  assert.equal(snapshot.recommended.key, cloudyNewest.key);
+  assert.equal(snapshot.recommended.reason, 'clear');
+  assert.equal(snapshot.preview.key, cloudyNewest.key);
+});
+
+test('after 3 s the pick goes ahead on what it knows', async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest, clearOlder]);
+  endWait(f.timers);
+  assert.equal(f.snap().siteWaiting, false);
+  assert.equal(f.snap().recommended.key, clearOlder.key);
+  assert.equal(f.snap().preview.key, clearOlder.key);
+});
+
+test('a late measurement replaces an automatic pick', async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest, clearOlder]);
+  endWait(f.timers);
+  f.siteCloud.answer(cloudyNewest.key, { cloudPct: 3 });
+  await settle();
+  assert.equal(f.snap().preview.key, cloudyNewest.key);
+});
+
+test('a late measurement never replaces a pick the user made', async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest, clearOlder]);
+  endWait(f.timers);
+  f.layer.preview(clearOlder.key);
+  f.siteCloud.answer(cloudyNewest.key, { cloudPct: 3 });
+  await settle();
+  assert.equal(f.snap().preview.key, clearOlder.key);
+});
+
+test('a pick made during the wait stays when the wait ends', async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest, clearOlder]);
+  f.layer.preview(cloudyNewest.key);
+  endWait(f.timers);
+  assert.equal(f.snap().preview.key, cloudyNewest.key);
+});
+
+test('every measurement failing shows the pick at once', async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest, clearOlder]);
+  f.siteCloud.fail(cloudyNewest.key);
+  await settle();
+  f.siteCloud.fail(clearOlder.key);
+  await settle();
+  assert.equal(f.snap().siteWaiting, false);
+  assert.equal(f.snap().preview.key, clearOlder.key);
+});
+
+test('a box change during the wait clears it', async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest, clearOlder]);
+  const [[id]] = [...f.timers.pending].filter(([, { ms }]) => ms === 3000);
+  f.layer.setParams(OTHER_BOX);
+  assert.ok(f.timers.cleared.includes(id));
+});
+
+test('a box without 10 m days does not wait', async () => {
+  const f = fixture();
+  f.layer.setParams({ detail: '30m' });
+  await searched(f, [candidate('S30', '2026-09-20', 5)]);
+  assert.equal(f.snap().siteWaiting, false);
+  assert.equal(f.snap().recommended.key, 'S30:2026-09-20');
+});
+
+test("the look-back waits for the window's measurements", async () => {
+  const f = fixture();
+  await searched(f, [cloudyNewest]);
+  assert.equal(f.catalog.searches.length, 1);
+  f.siteCloud.answer(cloudyNewest.key, { cloudPct: 2 });
+  await settle();
+  assert.equal(f.catalog.searches.length, 1, 'clear at the site: no look-back');
 });

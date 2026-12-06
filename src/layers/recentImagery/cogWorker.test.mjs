@@ -1223,8 +1223,7 @@ function sclScene(url, { getTileOrStrip } = {}) {
     height: 100,
     resolution: [50, -50, 0],
     origin: [...origin, 0],
-    classAt: (col, row) =>
-      col < 50 ? (row < 50 ? 8 : 4) : row < 50 ? 4 : 11,
+    classAt: (col, row) => (col < 50 ? (row < 50 ? 8 : 4) : row < 50 ? 4 : 11),
   });
   if (getTileOrStrip) image.getTileOrStrip = getTileOrStrip;
   return {
@@ -1258,7 +1257,10 @@ test('a cloud request counts the mask over the box', async () => {
   const message = posts.at(-1);
   assert.equal(message.ok, true, message.error);
   assert.equal(message.id, 1);
-  assert.ok(Math.abs(message.result.cloudPct - 25) < 2, message.result.cloudPct);
+  assert.ok(
+    Math.abs(message.result.cloudPct - 25) < 2,
+    message.result.cloudPct,
+  );
   assert.ok(Math.abs(message.result.snowPct - 25) < 2, message.result.snowPct);
   assert.ok(message.result.validPx > 0);
 });
