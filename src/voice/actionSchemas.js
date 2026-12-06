@@ -1178,14 +1178,9 @@ const schemas = [
       additionalProperties: false,
       required: ['workflow'],
       properties: {
-        workflow: { type: 'string', minLength: 1, maxLength: 80 },
-        place: { type: 'string', maxLength: 120 },
-        latitude: { type: 'number', minimum: -90, maximum: 90 },
-        longitude: { type: 'number', minimum: -180, maximum: 180 },
-        where: {
-          type: 'string',
-          enum: ['here', 'selected', 'drawn', 'view'],
-        },
+        workflow: { type: 'string' },
+        place: { type: 'string' },
+        where: { type: 'string', enum: ['here', 'selected', 'drawn', 'view'] },
       },
     },
   },

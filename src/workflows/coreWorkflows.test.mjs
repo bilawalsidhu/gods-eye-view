@@ -208,7 +208,7 @@ test('the next pass over a drawn point: the satellite, rise, peak and set, and t
   assert.equal(satellite.label, 'ISS (ZARYA)');
   assert.deepEqual(satellite.open, { layerId: 'satellites', id: '25544' });
   assert.equal(rises.label.text, 'Rises');
-  assert.match(rises.detail.values.direction, /^[NESW]{1,3}$/);
+  assert.match(rises.detail.values.direction.text, /^[NESW]{1,3}$/);
   assert.ok(Date.parse(rises.time) < Date.parse(highest.time));
   assert.ok(Date.parse(highest.time) < Date.parse(sets.time));
   assert.deepEqual(highest.at, { lat: 40.7, lon: -74 });

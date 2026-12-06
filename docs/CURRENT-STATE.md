@@ -886,25 +886,53 @@ display (`#cesium-credits`) and the application's credit line
 (`#gev-credits`, `src/ui/creditsView.js`, with its list opening above it)
 alike, and exempts both from the rule that hides GEV's chrome.
 
-## Utilities panel
+## Tools panel
 
-UTILITIES is its own left-side panel, between Data Layers and Scenes, with
-its own rail item (`handyman`). It is a `RailPanel` (`#utilities-panel`) in
+TOOLS (named Utilities until December 2026) is its own left-side panel,
+between Data Layers and Scenes, with its own rail item (`handyman`). It is a
+`RailPanel` that keeps its old id, `#utilities-panel`, in
 `src/ui/views/LayerPanelsView.vue` and holds the Directions layer row, which
 `LayerPanel` renders into `#utilities-toggles` instead of the Data Layers
-list, then Draw (`DrawControls.vue`) and Import (`GeoImport.vue`), which keep
-the ids they had in DISPLAY. Without `#utilities-toggles` (a host that
-omits the panel) Directions stays in Data Layers under its Utilities heading.
-Radio stays in Data Layers under
+list, then Draw (`DrawControls.vue`), Import (`GeoImport.vue`) and Workflows
+(`WorkflowsSection.vue`); Draw and Import keep the ids they had in DISPLAY.
+Without `#utilities-toggles` (a host that omits the panel) Directions stays in
+Data Layers under its Tools heading. Radio stays in Data Layers under
 "Audio". Like the other side panels it follows the one-open-panel rule,
 remembers its state, and is not part of share links. It hides in clean view
 and recording. In Cockpit it stays with Directions alone, as Data Layers does;
-Draw and Import hide there, and opening Utilities folds
+Draw, Import and Workflows hide there, and opening Tools folds
 the Cockpit context rail away as Data Layers does (and Contact expanding
-closes it). Voice `show_data_layers_menu` for Directions opens Utilities, the
+closes it). Voice `show_data_layers_menu` for Directions opens Tools, the
 panel that holds its row, and `set_panel_open` reaches it as
-`utilities-panel` or by "utilities", "draw", "drawing" or "import". On a phone
-it sits collapsed in the Layers sheet under Data Layers.
+`utilities-panel` or by "tools", "analysis", "workflows", "utilities", "draw",
+"drawing" or "import"; the omnibar opens it by the same names. On a phone it
+sits collapsed in the Layers sheet under Data Layers.
+
+Workflows folds open on its own row (remembered in `gevWorkflowsOpen`) and
+lists the registered analysis workflows (docs/TOOLS.md, "Workflows and runs")
+under Verify, Detect and Monitor. "Runs on" picks where a run starts: the
+selected item when it has a position, the newest shape drawn by hand, or the
+view. Run starts a workflow with its defaults; Setup opens its controls
+(numbers are held to their limits). A workflow that does not fit the place
+says so, and one already running cannot start again. A started run opens in
+Context ▸ Runs: a tab that shows while the session has runs, listing each with
+its state, and one run's detail with its summary, notes, what it found (Fly to
+and Open each), its steps, Hide/Show on map for its marks, Run again and
+Remove. Core's workflows are Live cameras here (public cameras in the area or
+around the point, `find_cctv_cameras`) and Next satellite pass (one pass of
+the ISS or a named satellite over the place, `next_satellite_pass`).
+
+The omnibar offers "Run {workflow}" for a line that names a workflow by its
+title or one of its phrases with a place or "here" ("live cameras in Austin",
+"next satellite pass over Kyiv", "cameras at 30.27, -97.74", "run satellite
+pass here"). Enter runs it on "run …", or when the line names the workflow in
+more than one word with a place or "here"; a one-word name such as "cctv near
+austin" keeps the layer's own rows first and offers the workflow after them.
+A named place is looked up with the place suggester, then the bundled cities;
+its extent becomes the area searched, and the camera flies there. Voice and
+typed chat use `run_workflow` (`src/voice/workflowActions.js`): a workflow by
+id or name on a named place, a spot or here, answered with the run's summary
+once it ends; it does not move the camera.
 
 ## The Visual panel
 
@@ -1005,7 +1033,7 @@ imagery.
 ## Side rails and the screen edge
 
 Visual (`#pp-toggles`, the display settings, rail item `palette`) is the last
-panel of the left column, after Data Layers, Utilities and Authoring, and
+panel of the left column, after Data Layers, Tools and Authoring, and
 opens from the left rail like them (`PanelLayoutController`, falling back to
 the right column in a host without a left stack). Context and the Bhote Koshi event panel share
 the right column while the event is active. Cameras and Street Level photos
@@ -1695,7 +1723,7 @@ view is lit. Phones do not show it.
 
 On the desktop, the cockpit's side panels match the main page's
 (`src/ui/styles/cockpit-panels.css`). The left rail shows Data Layers only:
-Authoring, Utilities and Visual, with their panels, are hidden, since the
+Authoring, Tools and Visual, with their panels, are hidden, since the
 cockpit's own Display panel stands in for Visual. Display and Radio
 (`CockpitUtilityControls.vue`) become a right rail of two icons with their
 names beside them, and each opens one panel at a time beside the rail, with a
@@ -5029,7 +5057,7 @@ live viewport changes keep the complete tray inside the screen.
 On desktop each side stack has a floating icon rail (`src/ui/panelNavigation.js`,
 rendered by the Vue `PanelRailView` and the kit's `UiRail`) in the screen-edge
 gutter beside it. The rail lists every panel the side currently offers, in stack
-order. Data Layers, Utilities, Authoring and Visual sit on the left. Context
+order. Data Layers, Tools, Authoring and Visual sit on the left. Context
 sits on the right. Selecting an item opens its panel through `setPanelCollapsed(id, false, {explicit: true})`;
 selecting the open panel's item closes it. The item of the open panel is
 pressed (`aria-pressed`), and its tooltip is suppressed while the panel is open.
@@ -9340,7 +9368,7 @@ I …" and "how to …" find a walk by the words people use: a layer's name
 map underneath ("change the map", "switch to OpenStreetMap"), the HUD,
 north or the compass, tilt, the globe or a reset ("get back to the globe"),
 sharing, clearing all layers, and drawing and measuring ("how to measure
-distance": open Utilities, press Draw, pick Line for a distance or Area for
+distance": open Tools, press Draw, pick Line for a distance or Area for
 its size). A leading `>` opens the
 command menu; use it for exact layer commands such as `> show flights`.
 
@@ -9796,9 +9824,9 @@ request viewbox and continues searching without that geographic preference.
 
 ### Manual Whiteboard Drawing
 
-- UTILITIES ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex; Esc cancels the shape in progress, and a second Esc — Esc on an empty session — leaves draw mode. **Clear** wipes the board (the shape in progress and every placed mark), so removing marks does not require the console or the microphone.
+- TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex; Esc cancels the shape in progress, and a second Esc — Esc on an empty session — leaves draw mode. **Clear** wipes the board (the shape in progress and every placed mark), so removing marks does not require the console or the microphone.
 - **Drawn shapes are listed under Draw like Import's files** (`src/ui/views/panels/DrawMarkList.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape shows its kind, and an unnamed line its length; a renamed line keeps its length (`Ridge walk — 950 m`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
-- Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the UTILITIES panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
+- Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the TOOLS panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
 - **The pointer, for any other tool.** `createApplicationTools` also returns `pointer` (`data/inputOwnership.js`): `claim(owner, { onLost })` takes the pointer as Draw does, from any tool holding it, and returns its lease; `onLost` is called once when a newer claim takes it, and the tool turns itself off there; `release(lease)` gives it back; `isFree()` lets the application's own click handlers yield, as the layers' do.
 - **Row actions are an application's own.** `createApplicationTools({ drawMarkActions })` hands `initDrawTool` buttons for drawn areas' and lines' rows; the standalone shell passes none, so the open-source build shows no new button and makes no new request. Each action (`drawMarkActions` in `src/annotations/drawMarks.js`) is `{ id, icon, label(name), shapes: ['area', 'line'], accepts?(geometry, shape), run({ id, shape, name, title, geometry }) }`: the icon a Material Symbols name, the label worded by the application, `name` the person's own and `title` the row's (the name, else `Area` or `Line · 950 m`), the geometry `drawMarkGeometry`'s `[lon, lat]` `Polygon` (closed; a `MultiPolygon` for an area handle with several parts) or `LineString`, longitudes wrapped into [-180, 180]. A pin, and a shape that crosses the antimeridian or has a part that cannot be given whole, has no geometry and is offered nothing. Malformed actions and repeated ids are dropped once, at construction. What `run` returns or resolves to is a note under the row (`role=status`; past 200 characters it is cut at a word with an ellipsis); the row is busy (`aria-disabled`, no second press) until it settles, a rejection or a throw clears the note and is logged (so an action words its own refusals and resolves with them), and a shape's note goes with the shape, so a late answer never lands on a removed one.
 - Contract: a finished shape is submitted through the SAME `annotationEngine.annotate()` the voice agent uses, with geometry supplied and `manual: true` (`type: area` + `ring`, `type: route` + `path`, `type: pin` + coordinates). `resolveSpec` short-circuits manual specs (`resolveManualSpec`) so no geocoder, Places or Overpass call is made. A drawn area is a real (not synthesized) outline and drapes solid; a drawn line is a `route` with `mode: 'manual'`, labelled with its length and never a travel time; a pin is a point. Drawn marks therefore render with the whiteboard look, persist, appear in `.list()`, and clear with `clear_annotations` / `.clear()`. A drawn shape is never merged with another as a duplicate: every one is drawn on purpose, and every one is unnamed until its row names it, so two pins dropped close together are two pins.
@@ -9852,7 +9880,7 @@ request viewbox and continues searching without that geographic preference.
 
 ### Import Your Own Files
 
-- UTILITIES ▸ **Import** reads GeoJSON (`.geojson`/`.json`), KML, KMZ and GPX from the picker or a file drop anywhere in the app. Each file gets show/hide, Fly-to and Remove controls. GeoJSON and GPX use the row's color; KML/KMZ retain their styles and show a hatched swatch. The file bytes remain on the device for the page session. Rendered overlays can appear in map screenshots sent through voice or other existing screenshot tools.
+- TOOLS ▸ **Import** reads GeoJSON (`.geojson`/`.json`), KML, KMZ and GPX from the picker or a file drop anywhere in the app. Each file gets show/hide, Fly-to and Remove controls. GeoJSON and GPX use the row's color; KML/KMZ retain their styles and show a hatched swatch. The file bytes remain on the device for the page session. Rendered overlays can appear in map screenshots sent through voice or other existing screenshot tools.
 - **Ground and height.** GeoJSON XYZ coordinates become ground footprints. KML ground lines/rings are tessellated; static recorded tracks preserve their original vertices, segment gaps and explicit altitude modes. KML with absolute/relative altitude keeps that meaning. Ground pins resolve in batches of 256 through the height service: the loaded terrain's height (0 on the bare ellipsoid, whose coarse tiles can sag far below it) and, in the nearby camera footprint on photoreal maps, the mesh height (`clampBatch`). They then draw as static icons in the file's own draw sets (pins, lines and shapes), with no per-frame clamping callbacks. GeoJSON lines and polygon edges follow rhumb lines, split into steps of at most half a degree. Each file's sets mount only after admission, follow its show/hide, and are removed with it. Settled camera/map-source changes and completed terrain loads refresh visible files through the same serial queue; distant points retain their latest available height. No detailed worldwide terrain sweep is started. Nearby mesh sampling can add requests/time; configured photoreal providers require separate validation. The depth test is disabled for ground pins, matching Draw's marker visibility policy.
 - **Navigation.** Row Fly-to uses `runImmediateNavigation('file', …)`; Cockpit can refuse it and existing follow/track ownership is released first. Automatic Fly-to is stamped when a batch is submitted and reasserted before flying. Pointer/wheel gestures and newer navigation supersede it, including time spent in the queue. Framing uses every finite visible point/path/polygon-hole/wall vertex plus rotated overlay bounds, with viewport-aware range and a nadir view. The target uses available terrain/cached ground height and the ground guard on arrival. Empty footprints never fall back to deferred `viewer.flyTo`.
 - **Clock.** Imports keep no clock and no time ranges: everything in a file draws at all times. KML times/view metadata are removed before loading; recorded tracks become static lines. GPX segments remain separate and GPX times are ignored. The shared clock stays unchanged.
@@ -10142,7 +10170,7 @@ apply to `public/` assets or built-preview serving.
 - The voice and chat panels share the left panels' glass surface (`--glass-bg`, `--glass-border`, blur(24px) saturate(1.4); `src/ui/styles/ai-chat.css`). The docked voice control draws its own blur (`--glass-backdrop`) on a layer behind it, so the panels inside it still blur the map.
 - The HUD has one dark glass, defined once in `src/ui/styles/foundation.css`: `--glass-bg` (and the denser `--glass-bg-strong` for small type), `--glass-well` for fields and round buttons set into it, `--glass-border`, `--glass-border-focus`, `--glass-divider`, `--glass-backdrop` (blur 22px, saturate 1.6) and `--glass-elevation` (a lit top rim and a soft shadow). The panels, the World Timeline, the voice control and the Omnibar dock and its results (`src/ui/styles/omnibar-dock.css`) draw it. The dock's two dividers are background layers, so its `::before` stays the blur layer.
 - The desktop right rail (`#right-context-rail`) holds Context (`#global-context-panel`) and the Bhote Koshi panel while its event is active. The open panel scrolls within the available space between the HUD controls. Cameras, Weather, News, Recent Imagery, Radio, Street Level and Space Missions use Context.
-- Visual (`#pp-toggles`) is in the left panel stack alongside Data Layers, Utilities and Authoring. On a phone, open Visual from More. See Panel rails for the desktop layout.
+- Visual (`#pp-toggles`) is in the left panel stack alongside Data Layers, Tools and Authoring. On a phone, open Visual from More. See Panel rails for the desktop layout.
 - At 720px and below both panel stacks (`#left-panel-stack`, `#right-context-rail`) go edge-to-edge and scroll vertically. Every hosted panel's decorative `.panel-glow` is pinned to its panel box there (`inset: 0` in `src/ui/styles/responsive.css`): on desktop the glow overhangs the panel by 18–20 px as harmless paint, but inside a scroll container an overhang is scrollable overflow on both axes and draws a horizontal scrollbar band plus a vertical scrollbar that scrolls nothing but glow whenever Context, Data Layers or Authoring is expanded. The glow's blur is ink overflow and never scrolls, so the pin does not change the look. Do not fix this by clipping the stacks: `overflow-x: clip` would not remove the vertical scrollbar. Context draws no glow at all (`display: none`), so it is not part of that pin. Pinned by `src/ui/panelRails.test.mjs` against every `(max-width: 720px)` block in the flattened stylesheet.
 - `STYLE PRESETS` and `LOCATIONS` start collapsed, expand on intentional hover/click, and auto-collapse after hover leave delay.
 - Collapsed mini-status indicators show active style and active location/landmark.

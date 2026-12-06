@@ -1,9 +1,11 @@
 /**
  * Words for runs in the page language. A run keeps its text as data (a
  * camera's name, as given) or as English source text with values,
- * `{text, values}`, which is translated here, where it is shown.
+ * `{text, values}`, which is translated here, where it is shown. A count
+ * with its plural is written in the page language when the run ends (see
+ * coreWorkflows.js), since the catalog check reads plurals only from tn().
  */
-import { formatDate, formatNumber, msg, t, tn } from '../i18n/index.js';
+import { formatDate, formatNumber, msg, t } from '../i18n/index.js';
 
 const TIME = {
   hour: '2-digit',
@@ -13,11 +15,10 @@ const TIME = {
 };
 
 /**
- * @param {string|{text?: string, one?: string, other?: string,
- *   count?: number, values?: object}|null|undefined} value A string is shown
- *   as given. `{text, values}` is translated; `{one, other, count}` picks the
- *   plural form. A number value is formatted, and a `{time}` value (ISO) is
- *   shown as a local time.
+ * @param {string|{text: string, values?: object}|null|undefined} value A
+ *   string is shown as given; `{text, values}` is translated. A number value
+ *   is formatted, a `{time}` value (ISO) is shown as a local time, and a
+ *   `{text}` value is translated in its turn (a compass code, `NNE`).
  */
 export function runText(value) {
   if (value == null) return '';
@@ -29,12 +30,9 @@ export function runText(value) {
         ? formatNumber(item)
         : typeof item?.time === 'string'
           ? formatRunTime(item.time)
-          : item;
-  if (value.other !== undefined)
-    return tn(value.count, value.one, value.other, {
-      ...values,
-      count: formatNumber(value.count),
-    });
+          : typeof item?.text === 'string'
+            ? runText(item)
+            : item;
   return t(value.text, values);
 }
 

@@ -4,7 +4,7 @@
  * with values, `{text, values}`, translated where it is shown.
  */
 import { ToolError } from '../tools/catalog.js';
-import { msg } from '../i18n/index.js';
+import { formatNumber, msg, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
 
 /** The point a run is about: the entity, the drawn point or shape's centre, the view's centre. */
@@ -140,11 +140,9 @@ export const liveCamerasWorkflow = defineWorkflow({
       });
     return {
       summary: rows.length
-        ? {
-            one: msg('{count} camera'),
-            other: msg('{count} cameras'),
-            count: data.total ?? rows.length,
-          }
+        ? tn(data.total ?? rows.length, '{count} camera', '{count} cameras', {
+            count: formatNumber(data.total ?? rows.length),
+          })
         : { text: msg('No cameras found') },
       evidence: rows.map((row) => ({
         label: row.name || row.id,
@@ -273,7 +271,8 @@ export const satellitePassWorkflow = defineWorkflow({
           time: pass.rise,
           detail: {
             text: msg('in the {direction}'),
-            values: { direction: pass.rise_direction },
+            // A compass code (NNE), translated where it is shown.
+            values: { direction: { text: pass.rise_direction } },
           },
           at: observer,
         },

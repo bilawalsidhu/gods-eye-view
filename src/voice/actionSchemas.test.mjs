@@ -101,7 +101,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
     // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
     // run_workflow adds one tool.
-    'de994a8127db4211d97867b60084f141dce650bf280d2fb9a3922cb3308bd1cc',
+    '9d1c909aa9045eec2a0d662d55ee02c0f64d34ca94ac3fb709d98b2d7e76e120',
   );
 });
 

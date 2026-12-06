@@ -823,21 +823,16 @@ export const ACTION_DESCRIPTIONS = {
   },
   run_workflow: {
     description:
-      'Run an analysis workflow the user asks for by name at a place: "live cameras in Austin" (live_cameras), "next satellite pass over Kyiv" (satellite_pass). The run and what it found show in Context under Runs with Fly to and Open; say its summary. It does not move the camera. UNKNOWN_WORKFLOW lists the workflows. BUSY: that workflow is already running.',
+      'Analysis workflow by name at a place: "live cameras in Austin" (live_cameras), "next satellite pass over Kyiv" (satellite_pass). Shows in Context ▸ Runs; say its summary.',
     $position: 1,
     parameters: {
       properties: {
-        workflow: {
-          description: 'Its id or name, e.g. live_cameras, satellite_pass.',
-          $position: 1,
-        },
         place: {
-          description: 'A named place as said; omit for here.',
+          description: 'Place or coordinates as said; omit for here.',
           $position: 1,
         },
         where: {
-          description:
-            'Without a place: here (the selected item, else the newest drawn shape, else the view), or that one alone.',
+          description: 'here: selected item, else drawn shape, else view.',
           $position: 1,
         },
       },

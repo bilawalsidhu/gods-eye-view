@@ -36,8 +36,8 @@ function foundPlace(place, said) {
 /**
  * @param {?{registry: object, runs: object, scopes: Function, start: Function}} workflows
  *   The app's workflows (src/app/workflows.js `installWorkflows`).
- * @param {{workflow: string, place?: string, latitude?: number,
- *   longitude?: number, where?: string}} args
+ * @param {{workflow: string, place?: string, where?: string}} args A place
+ *   may be coordinates as said; the place search reads them.
  * @param {{placeSearch: {geocode: Function}, signal?: AbortSignal}} options
  */
 export async function runWorkflowAction(
@@ -60,13 +60,7 @@ export async function runWorkflowAction(
       },
     );
   let scope;
-  if (Number.isFinite(args.latitude) && Number.isFinite(args.longitude))
-    scope = placeScope({
-      name: args.place || '',
-      latitude: args.latitude,
-      longitude: args.longitude,
-    });
-  else if (String(args.place ?? '').trim()) {
+  if (String(args.place ?? '').trim()) {
     const said = String(args.place).trim();
     let place = null;
     try {

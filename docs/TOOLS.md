@@ -71,37 +71,57 @@ reported to clients without details.
 ## Workflows and runs
 
 An analysis workflow is one catalog tool plus what the analyst UI needs to
-offer it. `src/workflows/` holds the registry and the runs; no panel shows them
-yet.
+offer it. `src/workflows/` holds the registry and the runs; TOOLS ▸ Workflows
+starts them and Context ▸ Runs shows them.
 
-- `defineWorkflow({ workflowId, tool, title, group, appliesTo, controls,
-  toArgs, collect })` validates and freezes one. `group` is `verify`, `detect`
-  or `monitor`. `appliesTo.scopes` lists what a run starts from: `entity`, `aoi`
-  (a drawn point, line or polygon), `scene` (the view's bounds) or `global`.
-  `appliesTo.layers` and `appliesTo.geometry` narrow where it is suggested
-  (`workflowApplies`). `controls` are Setup form hints, one per argument.
-  `toArgs(params, scope)` builds the tool's arguments (default: the params).
-  `collect(result, { params, scope })` returns `{ evidence, fallbacks, steps,
-  artifacts }` from the result and the run's frozen input (default: those keys
-  of `result.data`).
+- `defineWorkflow({ workflowId, tool, title, phrases, group, appliesTo,
+  controls, toArgs, collect })` validates and freezes one. `phrases` are other
+  English names a typed or spoken line may use for it. `group` is `verify`,
+  `detect` or `monitor`. `appliesTo.scopes` lists what a run starts from:
+  `entity`, `aoi` (a drawn point, line or polygon, or a place found by name),
+  `scene` (the view's bounds) or `global`. `appliesTo.layers` and
+  `appliesTo.geometry` narrow where it is suggested (`workflowApplies`).
+  `controls` are Setup form hints, one per argument; `defaultParams(def)` is
+  their defaults. `toArgs(params, scope)` builds the tool's arguments
+  (default: the params). `collect(result, { params, scope })` returns
+  `{ summary, evidence, fallbacks, steps, artifacts }` from the result and the
+  run's frozen input (default: those keys of `result.data`). Text kept in a run
+  is data shown as given, or English source text with values, `{ text,
+  values }`, translated where it is shown (`src/workflows/runText.js`).
 - `createWorkflowRegistry()` holds an application's workflows, in registration
-  order. A host registers its own the same way.
+  order. A host registers its own the same way. `findWorkflow(defs, name)`
+  finds one by id, English title or phrase.
 - `createRuns({ registry, catalog, artifacts })` starts and keeps runs for the
-  session. `start({ workflowId, params, scope, requestId, origin })` freezes
-  the params and scope, calls the tool once and returns the run's record. The
-  same `requestId` returns the same run. A workflow runs one at a time; a
-  second start while one is going throws `RunError` `busy`. A record has
-  `runId`, `workflowId`, `origin` (`ui`, `omnibar`, `chat`, `voice`, `mcp`),
-  `resolvedInput`, `status` (`queued`, `running`, `succeeded`, `failed`,
-  `cancelled`), `summary`, `data`, `steps`, `fallbacks`, `evidence`,
-  `mapArtifacts` and `error` (`{ code, message }`: a tool's own `ToolError`
-  message, else code `internal` with a fixed message). Every change replaces
-  the record with a new frozen one; `subscribe(fn)` hears each change. The
-  newest 50 ended runs are kept.
+  session. `catalog` is the full tool catalog or a loader for it, not the
+  voice surface's (which leaves some tools out). `start({ workflowId, params,
+  scope, requestId, origin })` freezes the params and scope, calls the tool
+  once and returns the run's record. The same `requestId` returns the same run.
+  A workflow runs one at a time; a second start while one is going throws
+  `RunError` `busy`. A record has `runId`, `workflowId`, `origin` (`ui`,
+  `omnibar`, `chat`, `voice`, `mcp`), `resolvedInput`, `status` (`queued`,
+  `running`, `succeeded`, `failed`, `cancelled`), `summary` (from `collect`),
+  `toolSummary` (the tool's own English sentence, which voice says), `data`,
+  `steps`, `fallbacks`, `evidence`, `mapArtifacts` and `error` (`{ code,
+  message }`: a tool's own `ToolError` message, else code `internal` with a
+  fixed message). Every change replaces the record with a new frozen one;
+  `subscribe(fn)` hears each change, and `done(runId)` settles with the ended
+  record. The newest 50 ended runs are kept.
 - `createRunArtifacts({ apply })` keeps each run's map overlays as plain data.
   `apply(artifact)` draws one and returns its removal. Showing a run's overlays
   again draws what was stored; reopening a run never calls its tool. Cancelling
   or clearing a run removes its overlays.
+
+In the application, `createApplicationTools` installs workflows only when the
+host passes `workflowCatalog` (a loader of the full catalog; the standalone
+app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
+registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here and
+Next satellite pass) and returns `workflows`: `{ registry, runs, scopes, start,
+destroy }`. A host registers more on `workflows.registry`. Overlays are drawn
+on the annotation board as lasting marks. A run starts from TOOLS ▸ Workflows
+(on the selected item, the newest drawn shape or the view), from the omnibar
+("live cameras in Austin", "run next satellite pass here";
+`src/ui/omnibarWorkflows.js`), or from voice and typed chat with the
+`run_workflow` action (`src/voice/workflowActions.js`).
 
 ## Services
 

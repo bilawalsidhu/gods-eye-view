@@ -1031,7 +1031,7 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    'fe4b25b6fbf38b6d9309aafdaadcc891b18af77e5181fccea96780ffde830913',
+    'dbca2949d13fd9361d0ec0a9748c1185a1744835b23ddb7ed3bf98fbeea27b64',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(

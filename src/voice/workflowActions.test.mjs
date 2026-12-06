@@ -7,7 +7,17 @@ import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
 import { runWorkflowAction } from './workflowActions.js';
 
-function setup({ scopes = [], answer } = {}) {
+const VIEW = {
+  key: 'view',
+  label: 'This view',
+  scope: {
+    kind: 'scene',
+    bounds: { west: 0, south: 0, east: 1, north: 1 },
+    name: 'This view',
+  },
+};
+
+function setup({ scopes = [VIEW], answer } = {}) {
   const calls = [];
   const tool = defineTool({
     name: 'find_cctv_cameras',
@@ -88,7 +98,7 @@ test('a named place is looked up and searched as its area; the answer is the run
   assert.equal(calls[0].scope.positions.length, 4);
 });
 
-test('a spot is a point; without a place it runs here, or on the one asked for', async () => {
+test('a spot said as coordinates is a point; without a place it runs here, or on the one asked for', async () => {
   const view = {
     kind: 'scene',
     bounds: { west: 0, south: 0, east: 1, north: 1 },
@@ -111,13 +121,24 @@ test('a spot is a point; without a place it runs here, or on the one asked for',
     ],
     answer: () => ({ summary: 'No cameras found.', data: {} }),
   });
-  const options = { placeSearch: placeSearch(null) };
+  // The place search answers coordinates itself, exactly, with a small box.
+  const spot = {
+    lat: 50.45,
+    lng: 30.52,
+    label: '50.45, 30.52',
+    exact: true,
+    viewport: {
+      southwest: { lat: 50.4, lng: 30.47 },
+      northeast: { lat: 50.5, lng: 30.57 },
+    },
+  };
   await runWorkflowAction(
     workflows,
-    { workflow: 'live_cameras', latitude: 50.45, longitude: 30.52 },
-    options,
+    { workflow: 'live_cameras', place: '50.45, 30.52' },
+    { placeSearch: placeSearch(spot) },
   );
   assert.deepEqual(calls[0].scope.positions, [{ lat: 50.45, lon: 30.52 }]);
+  const options = { placeSearch: placeSearch(null) };
   await runWorkflowAction(workflows, { workflow: 'cameras' }, options);
   assert.equal(calls[1].scope.name, 'Depot', 'here: the best place first');
   await runWorkflowAction(
@@ -155,12 +176,12 @@ test('an unknown workflow names the ones there are; an unknown place, a busy wor
   const controller = new AbortController();
   const waiting = runWorkflowAction(
     pending.workflows,
-    { workflow: 'cameras', latitude: 1, longitude: 1 },
+    { workflow: 'cameras', where: 'view' },
     { placeSearch: placeSearch(null), signal: controller.signal },
   );
   const busy = await runWorkflowAction(
     pending.workflows,
-    { workflow: 'cameras', latitude: 1, longitude: 1 },
+    { workflow: 'cameras', where: 'view' },
     { placeSearch: placeSearch(null) },
   );
   assert.equal(busy.code, 'BUSY');
@@ -176,7 +197,7 @@ test('an unknown workflow names the ones there are; an unknown place, a busy wor
   });
   const failed = await runWorkflowAction(
     failing.workflows,
-    { workflow: 'cameras', latitude: 1, longitude: 1 },
+    { workflow: 'cameras', where: 'view' },
     { placeSearch: placeSearch(null) },
   );
   assert.equal(failed.ok, false);

@@ -9077,7 +9077,16 @@ test('run_workflow starts the named workflow on the workflows the app passed', a
         ],
       },
       runs: { done: async () => record, get: () => record },
-      scopes: () => [],
+      scopes: () => [
+        {
+          key: 'view',
+          label: 'This view',
+          scope: {
+            kind: 'scene',
+            bounds: { west: -98, south: 30, east: -97, north: 31 },
+          },
+        },
+      ],
       start: (request) => {
         started.push(request);
         return { run: record };
@@ -9086,8 +9095,7 @@ test('run_workflow starts the named workflow on the workflows the app passed', a
   });
   const result = await runner('run_workflow', {
     workflow: 'live cameras',
-    latitude: 30.27,
-    longitude: -97.74,
+    where: 'view',
   });
   assert.equal(result.ok, true);
   assert.equal(result.action, 'run_workflow');
