@@ -6469,33 +6469,59 @@ async function flyToRequestedLocation(
     label,
   });
   let settleArrival = null;
+  let arrivalSettled = false;
+  let arrivalTimer = null;
+  const finishArrival = (status) => {
+    if (arrivalSettled) return;
+    arrivalSettled = true;
+    if (arrivalTimer !== null) {
+      clearTimeout(arrivalTimer);
+      arrivalTimer = null;
+    }
+    signal?.removeEventListener?.('abort', onArrivalAbort);
+    settleArrival?.(status);
+    settleArrival = null;
+  };
+  const onArrivalAbort = () => finishArrival('cancelled');
   const arrival =
     args.waitForArrival === true
       ? new Promise((resolve) => {
           settleArrival = resolve;
+          if (signal?.aborted) {
+            finishArrival('cancelled');
+          } else {
+            signal?.addEventListener?.('abort', onArrivalAbort, { once: true });
+          }
         })
       : null;
   const arrivalHooks =
     arrival || onFlightEnd
       ? {
           onComplete: () => {
-            settleArrival?.('arrived');
+            finishArrival('arrived');
             onFlightEnd?.('arrived');
           },
           onCancel: () => {
-            settleArrival?.('cancelled');
+            finishArrival('cancelled');
             onFlightEnd?.('cancelled');
           },
         }
       : {};
   const afterArrival = async (result, label) => {
-    if (!arrival || result?.ok !== true) return result;
+    if (!arrival || result?.ok !== true) {
+      finishArrival('cancelled');
+      return result;
+    }
     onProgress('fly', label);
+    if (!arrivalSettled) {
+      // A flight whose completion callback never fires cannot hold the turn forever.
+      arrivalTimer = setTimeout(() => finishArrival('timeout'), 10_000);
+      arrivalTimer.unref?.();
+    }
     const status = await arrival;
-    settleArrival = null;
-    return status === 'arrived'
-      ? { ...result, arrived: true }
-      : cancelled(label);
+    if (status === 'arrived') return { ...result, arrived: true };
+    if (status === 'timeout') return { ...result, arrived: false };
+    return cancelled(label);
   };
 
   if (target?.locationId) {

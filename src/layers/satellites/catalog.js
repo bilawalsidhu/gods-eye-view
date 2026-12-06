@@ -179,6 +179,7 @@ export function createCatalog({ state: layerState, services, parts, source }) {
 
       layerState._count = layerState._points.size;
       layerState._catalogRevision++;
+      parts.rendering?._syncSpotlight?.();
       layerState.coverageChanged();
       layerState._denseStatus = 'ready';
       console.log(
@@ -255,6 +256,7 @@ export function createCatalog({ state: layerState, services, parts, source }) {
     layerState._denseCursor = 0;
     layerState._count = layerState._points.size;
     layerState._catalogRevision++;
+    parts.rendering?._syncSpotlight?.();
     layerState.coverageChanged();
   }
   return {

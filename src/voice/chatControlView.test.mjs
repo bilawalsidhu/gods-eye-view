@@ -781,3 +781,39 @@ for (const pending of [false, true]) {
     );
   });
 }
+
+test('view-changing actions auto-minimize expanded chat once per turn and reset status on result/empty completion', async (t) => {
+  const { ui, session, send } = chat(t);
+  ui.emit('chat-button');
+  assert.equal(ui.state.chat.open, true);
+  assert.equal(ui.state.chat.minimized, false);
+
+  await send('Count ships in view');
+  // Read-only query leaves expanded chat panel open.
+  session.emit({ type: 'action-call', name: 'analyst_query' });
+  assert.equal(ui.state.chat.minimized, false);
+  assert.equal(ui.state.chat.miniReply, 'Working on the map…');
+  session.emit({
+    type: 'action-result',
+    name: 'analyst_query',
+    result: { ok: true },
+  });
+  assert.equal(ui.state.chat.miniReply, 'Thinking…');
+  session.emit({ type: 'completion', status: 'completed' });
+  // Empty final reply clears the transient status instead of stranding "Working on the map…".
+  assert.equal(ui.state.chat.miniReply, '');
+
+  // A view-changing action steps expanded chat down to its compact strip once.
+  await send('Take me to Istanbul and show only Turkish Airlines flights');
+  session.emit({ type: 'action-call', name: 'fly_to_location' });
+  assert.equal(ui.state.chat.open, true);
+  assert.equal(ui.state.chat.minimized, true);
+
+  // If the user explicitly restores during the turn, subsequent actions do not re-minimize.
+  ui.emit('chat-restore');
+  assert.equal(ui.state.chat.minimized, false);
+  session.emit({ type: 'action-call', name: 'spotlight_entities' });
+  assert.equal(ui.state.chat.minimized, false);
+  session.emit({ type: 'completion', status: 'completed' });
+  assert.equal(ui.state.chat.miniReply, '');
+});
