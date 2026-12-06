@@ -2491,3 +2491,60 @@ test('ais analyst record: output is JSON-safe (extra record fields do not leak)'
   assert.deepEqual(JSON.parse(JSON.stringify(r)), r);
   assert.equal('position' in r, false);
 });
+
+test('a vessel focus pass reads the eye and the canvas once, not per vessel', () => {
+  const icons = createIconBook();
+  const records = [];
+  for (let i = 0; i < 5; i += 1) {
+    const id = `vessel-${i}`;
+    icons.put({
+      id,
+      size: [32, 32],
+      trueSizeM: 200,
+      meta: { layer: 'ais-live-vessels', id },
+    });
+    records.push({
+      iconId: id,
+      position: { x: 1 + i, y: 2, z: 3 },
+      visible: true,
+    });
+  }
+  let poses = 0;
+  let heights = 0;
+  const viewer = { scene: {} };
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => {
+        poses += 1;
+        return null;
+      },
+    },
+    canvas: {
+      get clientHeight() {
+        heights += 1;
+        return 900;
+      },
+    },
+  });
+  _setVesselStateForTest({ viewer });
+  try {
+    const result = applyVesselFocusDeemphasis({
+      records,
+      icons,
+      target: {
+        screenRect: { left: 40, top: 40, right: 60, bottom: 60 },
+        paddingPx: 0,
+        cameraDistance: 1000,
+      },
+      nowMs: 0,
+      screenPositionFor: () => ({ x: 50, y: 50 }),
+      cameraDistanceFor: () => 1200,
+    });
+    assert.equal(result.ran, true);
+    assert.equal(poses, 1);
+    assert.equal(heights, 1);
+  } finally {
+    _setVesselStateForTest();
+    unbind();
+  }
+});

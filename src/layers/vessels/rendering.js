@@ -2349,6 +2349,10 @@ export function createRendering({
     let writes = 0;
     let transitioning = false;
     let activeCount = 0;
+    // The eye and the canvas are the same for every vessel in the pass: read
+    // once, not per vessel (the height read can force a layout).
+    const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
+    const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
     for (const record of records || []) {
       const visual = getVisual(record);
       const id = visual?.iconId;
@@ -2366,8 +2370,6 @@ export function createRendering({
         !focusAlphaNeedsWrite(icons.focus(id), 1, params)
       )
         continue;
-      const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
-      const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
       // The sprite's size as drawn at its range from the eye: its scale by
       // distance, then grown to the hull's true size when that is larger.
       const cameraDistance = cameraDistanceFor(position);
