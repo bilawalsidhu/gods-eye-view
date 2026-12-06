@@ -271,6 +271,82 @@ test('the place below shows at the top once known', async (t) => {
   assert.equal(document.querySelector('#cockpit-orbital-over') === null, true);
 });
 
+test('over water the banner names the land ahead, how far and how soon', async (t) => {
+  const f = fixture(t);
+  const sea = { kind: 'sea', name: 'Arabian Sea', countryCode: null };
+  f.store.publishOrbital({
+    ...VIEW,
+    place: sea,
+    landfall: {
+      name: 'Somalia',
+      countryCode: 'SO',
+      island: null,
+      distanceKm: 968.6,
+      etaS: 137.4,
+      eta: 'T−2:17',
+    },
+  });
+  await nextTick();
+  const landfall = () =>
+    f
+      .section()
+      .querySelector('#cockpit-orbital-over .cockpit-orbital-landfall');
+  assert.equal(f.text('#cockpit-orbital-over strong'), 'Arabian Sea');
+  assert.equal(landfall().querySelector('span').textContent, 'LAND AHEAD');
+  assert.equal(
+    landfall().querySelector('em').textContent,
+    'Somalia · 969 KM · T−2:17',
+  );
+  // An island it names comes first.
+  f.store.publishOrbital({
+    ...VIEW,
+    place: sea,
+    landfall: {
+      name: 'Yemen',
+      countryCode: 'YE',
+      island: 'Socotra',
+      distanceKm: 621.9,
+      etaS: null,
+      eta: '',
+    },
+  });
+  await nextTick();
+  assert.equal(
+    landfall().querySelector('em').textContent,
+    'Socotra, Yemen · 622 KM',
+  );
+  // Over land, none.
+  f.store.publishOrbital({
+    ...VIEW,
+    place: { kind: 'country', name: 'Somalia', countryCode: 'SO' },
+    landfall: null,
+  });
+  await nextTick();
+  assert.equal(landfall(), null);
+});
+
+test('the map overlay layers sit under the reticle, and not in a station view', async (t) => {
+  const f = fixture(t);
+  f.store.publishOrbital({ ...VIEW, mount: null });
+  await nextTick();
+  const canvas = f.section().querySelector('canvas#cockpit-orbital-geo');
+  const labels = f.section().querySelector('#cockpit-orbital-geo-labels');
+  assert.ok(canvas && labels);
+  assert.equal(canvas.getAttribute('aria-hidden'), 'true');
+  assert.equal(labels.getAttribute('aria-hidden'), 'true');
+  // Painted first, so the reticle and readouts draw over it.
+  const order = [...f.section().children].map((node) => node.className);
+  assert.ok(
+    order.indexOf('cockpit-orbital-geo') <
+      order.indexOf('cockpit-orbital-reticle'),
+    order.join(),
+  );
+  f.store.publishOrbital({ ...VIEW, mount: 'From the Cupola' });
+  await nextTick();
+  assert.equal(f.section().querySelector('#cockpit-orbital-geo'), null);
+  assert.equal(f.section().querySelector('#cockpit-orbital-geo-labels'), null);
+});
+
 test('an owner country shows its flag from the sheet, or its code if the sheet will not load', async (t) => {
   // The sheet loads through an Image; this one answers when told.
   const images = [];

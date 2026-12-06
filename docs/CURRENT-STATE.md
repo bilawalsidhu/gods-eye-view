@@ -4251,15 +4251,49 @@ names it and the country in the reader's language through `Intl.DisplayNames`,
 "Sichuan, China", and from 8× the most prominent populated place within half
 the view's smaller side, so it is in the picture, "Sichuan, China · near
 Chengdu", from a bundled pack of Natural Earth populated places loaded on
-first use (each pack loads on the first lookup that needs it, and the
-top-centre loading status lists "Place names" until it arrives); else the
+first use (each pack loads on the first lookup that needs it; the
+top-centre loading status, which lists "Place names" until it arrives, waits
+while the Cockpit is open, see below); else the
 smallest named sea, gulf, strait, channel, sound or bay;
 else the ocean; nothing in a coastline gap), at most every 2 s and only after
 20 km of ground travel, or at once when a zoom step changes how much ground
 the view shows. A division or populated-places pack that fails to load drops
 only that part (the country still shows); a lookup that fails outright hides
 the band rather than leave the last place up, and the next HUD beat looks
-again. The readout card puts
+again. Over water the band also names the first land along the ground track,
+"LAND AHEAD Socotra, Yemen · 622 KM · T−1:28" (the country in the reader's
+language, an island Natural Earth names first, the distance, and the
+countdown at the ground speed), looked for once a second, or at once after
+a jump of the clock, up to 2,000 km ahead (`landfallAhead` in
+`src/ui/cockpitOrbitalGeo.js`).
+
+A map overlay frames the picture (`src/ui/cockpitOrbitalGeoOverlay.js`,
+painting what `src/ui/cockpitOrbitalGeo.js` works out): hairline country
+outlines and coastlines on a canvas under the reticle, from the same bundled
+countries pack, and upright callouts for the countries, seas, islands and
+cities in view (cities by Natural Earth rank for the ground scale, countries
+and seas only once large enough on screen, at most 12, kept apart and off the
+nadir cross), with a diamond on the coast the land ahead reaches. It paints
+after each rendered frame from the renderer's own projection (`postRender`,
+`query.projectMany`): outlines are split into short paths with a bounding cap
+each, culled to the view and the horizon, drawn from a coarser copy as the
+ground scale grows and traced at screen resolution (about 0.1 ms a frame
+for a low orbit's nadir view and 0.6 ms for the whole disc from
+geostationary orbit, measured with a JavaScript projection); the antimeridian needs nothing beyond dropping Natural Earth's seam
+edges. The packs are built into the overlay once a session on first entry,
+with no network beyond the bundled files. A station view shows none of it,
+and the exit removes the frame listener, the canvas's lines and every
+callout.
+
+The Intel HUD's top corners (`body.cockpit-orbit`, `src/ui/styles/cockpit.css`)
+read at full size and 0.94 opacity in orbit, the region line at 11–12px,
+rather than the aircraft visor's dimmed 0.78 scale, which the aircraft
+cockpit and the bridge keep. In every Cockpit the top-centre loading status
+holds back its routine states (loading, LOAD COMPLETE, an acquiring share)
+until the Cockpit closes; a failure, a retry, a missing key and a last-known
+notice still show, over the Cockpit HUD and, in orbit, below CURRENTLY OVER.
+
+The readout card puts
 the owner country's flag (drawn from one 15 KB sheet of every owner
 country's flag, built from `flag-icons` by `scripts/build-owner-flags.mjs`
 and loaded at startup, so a ride never waits for a flag; if the sheet will

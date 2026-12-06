@@ -225,6 +225,17 @@ const loadPlaces = createRetryableLoader(
   reportedPlacePackLoad('places', readPlaces),
 );
 
+/**
+ * The decoded country (`land`) and marine (`water`) polygons the lookup
+ * reads, each `{name, parts, box}` (a country with its `countryCode`, a sea
+ * with its `kind` and `rank`): the orbital view's map overlay draws and
+ * labels them from the same load, with no second read of either pack.
+ * @returns {Promise<{land: object[], water: object[]}>}
+ */
+export function placePolygons() {
+  return loadPlaces();
+}
+
 /** Divisions grouped by country code; rings decoded per country on demand. */
 async function readDivisions() {
   const pack = await loadBundledJson(PACKS.divisions);
@@ -275,6 +286,15 @@ async function readPopulatedPlaces() {
 const loadPopulatedPlaces = createRetryableLoader(
   reportedPlacePackLoad('populated-places', readPopulatedPlaces),
 );
+
+/**
+ * The populated places as `[name, latitude, longitude, scalerank, rankMax]`
+ * rows, from the load `nearPlace` uses.
+ * @returns {Promise<Array<[string, number, number, number, number]>>}
+ */
+export function populatedPlaces() {
+  return loadPopulatedPlaces();
+}
 
 /**
  * The most prominent populated place within `radiusKm` of a point (lowest
