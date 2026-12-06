@@ -591,6 +591,7 @@
       "server/providers/aircraft/opensky.js",
       "server/providers/aircraft/tracks.js",
       "server/providers/common/compress.js",
+      "server/providers/common/env-proxy-agent.js",
       "server/providers/common/http.js",
       "server/providers/common/query.js",
       "server/providers/common/rate-limit.js",

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { createAisStreamAdapter } from './ais-stream-adapter.js';
 import { parseSilenceTimeoutEnv } from './ais-watchdog.js';
 import { clampInt } from '../common/query.js';
+import { envProxyAgent } from '../common/env-proxy-agent.js';
 import {
   AISSTREAM_CACHE_MAX,
   AISSTREAM_STALE_MS,
@@ -268,7 +269,9 @@ function aisAdapter() {
     createSocket: (url) => {
       const WebSocketCtor = aisWebSocketImpl();
       if (!WebSocketCtor) throw new Error('ws transport unavailable');
-      return new WebSocketCtor(url);
+      // `ws` takes no proxy from the environment on its own.
+      const agent = envProxyAgent(url);
+      return agent ? new WebSocketCtor(url, { agent }) : new WebSocketCtor(url);
     },
     resolveUrl: () => aisWatchdogPolicy().url,
     buildSubscription: () => {
