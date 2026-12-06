@@ -63,6 +63,7 @@ import { heightsOf } from '../../queries/heights.js';
  * burst of key presses drapes only the day it lands on.
  */
 export const FOCUS_DEBOUNCE_MS = 250;
+const DAY_MS = 86_400_000;
 
 /** Quiet time after the last divider move before the split is published. */
 export const SPLIT_PUBLISH_MS = 400;
@@ -199,6 +200,8 @@ export function createRecentImageryLayer({
   let _lookbackAbort = null;
   /** The last look-back answer, so a Max cloud change filters it again. */
   let _lookbackAnswer = null;
+  /** Searches for pinned days from before the catalog window, by key. */
+  const _pinSearches = new Map();
   let _catalogError = null;
   let _searching = false;
   let _searchAbort = null;
@@ -928,8 +931,60 @@ export function createRecentImageryLayer({
     notify();
   }
 
+  /** The first UTC day of the catalog window. */
+  const windowStart = () =>
+    utcDay(new Date(now().getTime() - (CATALOG_DAYS - 1) * DAY_MS));
+
+  /**
+   * A pinned day from before the catalog window (a shared link's) is
+   * searched on its own day: found, it joins the list as an older day;
+   * answered without it, the pin goes; a failed search keeps the pin.
+   */
+  async function searchPinnedDay(key) {
+    if (_pinSearches.has(key)) return;
+    const { product, day } = parseCandidateKey(key);
+    const abort = new AbortController();
+    _pinSearches.set(key, abort);
+    let result = null;
+    try {
+      result = await search({
+        box: _box,
+        now: new Date(`${day}T23:59:59Z`),
+        days: 1,
+        signal: abort.signal,
+        s2: product === 'S2',
+        nasa: product !== 'S2',
+      });
+    } catch {
+      // A failed search keeps the pin, as an unanswered catalog does.
+    }
+    if (abort.signal.aborted) return;
+    _pinSearches.delete(key);
+    if (!result) return;
+    const found = result.candidates?.find((c) => c.key === key);
+    if (found) {
+      _candidates = mergeCandidates([_candidates, [{ ...found, older: true }]]);
+      if (!_focusKey) _focusKey = key;
+    } else if (!(result.errors || []).some((e) => e.product === product)) {
+      let dropped = false;
+      for (const slot of SLOT_IDS)
+        if (_assigned[slot] === key) {
+          _assigned[slot] = null;
+          dropped = true;
+        }
+      if (dropped) publish(['a', 'b'], 'programmatic');
+    } else return;
+    if (_enabled) {
+      syncRender();
+      requestThumbnails();
+    }
+    notify();
+  }
+
   function cancelSearch() {
     cancelLookback();
+    for (const abort of _pinSearches.values()) abort.abort();
+    _pinSearches.clear();
     _searchAbort?.abort();
     _searchAbort = null;
     _searching = false;
@@ -978,7 +1033,14 @@ export function createRecentImageryLayer({
       refresh && (!askedS2 || !final || !answered('S2'))
         ? _candidates.filter((c) => c.product === 'S2')
         : [];
-    _candidates = mergeCandidates([result?.candidates || [], keptS2]);
+    const pinnedOlder = _candidates.filter(
+      (c) => c.older && (c.key === _assigned.a || c.key === _assigned.b),
+    );
+    _candidates = mergeCandidates([
+      result?.candidates || [],
+      keptS2,
+      pinnedOlder,
+    ]);
     _truncated = Boolean(result?.truncated);
     if (final) _s2Cutoff = cutoff;
     _catalogErrors = result?.errors || [];
@@ -989,6 +1051,14 @@ export function createRecentImageryLayer({
       const key = _assigned[slot];
       if (!key || candidateFor(key)) continue;
       const { product, day } = parseCandidateKey(key);
+      if (
+        final &&
+        day < windowStart() &&
+        (product !== 'S2' || tenMetreAllowed(_box))
+      ) {
+        void searchPinnedDay(key);
+        continue;
+      }
       if (
         product === 'S2'
           ? final &&

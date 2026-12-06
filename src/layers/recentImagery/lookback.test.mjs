@@ -38,7 +38,7 @@ const older = [
   candidate('S30', '2026-07-10', 1),
 ];
 
-function fixture() {
+function fixture({ detail = '30m' } = {}) {
   const catalog = fakeCatalog();
   const timers = manualTimers();
   const layer = createRecentImageryLayer({
@@ -50,7 +50,7 @@ function fixture() {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
-  layer.setParams({ detail: '30m' });
+  layer.setParams({ detail });
   const viewer = { camera: {} };
   bindFakeCesiumCamera(viewer, {});
   layer.init(viewer, { panel: { invalidate() {} } });
@@ -183,4 +183,86 @@ test('a pinned older day survives a stricter Max cloud', async () => {
   await settle();
   assert.ok(olderKeys(snap()).includes('S30:2026-08-20'));
   assert.equal(snap().pins.a?.key, 'S30:2026-08-20');
+});
+
+/** The one-day search a pinned day older than the window starts. */
+const pinSearch = (catalog) =>
+  catalog.searches.find((search) => search.request.days === 1);
+
+for (const [age, day] of [
+  ['45 days', '2026-08-07'],
+  ['120 days', '2026-05-24'],
+])
+  test(`a link pinning a cloudy day ${age} old restores it`, async () => {
+    const { layer, catalog, answer, snap } = fixture();
+    const key = `S30:${day}`;
+    layer.setParams({ ...QBOX, a: key });
+    answer(0, cloudy);
+    await settle();
+    const search = pinSearch(catalog);
+    assert.ok(search, 'the pinned day is searched itself');
+    assert.equal(
+      new Date(search.request.now).toISOString(),
+      `${day}T23:59:59.000Z`,
+    );
+    assert.equal(search.request.s2, false);
+    assert.equal(search.request.nasa, true);
+    search.resolve({
+      candidates: [candidate('S30', day, 70)],
+      truncated: false,
+      errors: [],
+    });
+    await settle();
+    assert.equal(snap().pins.a.key, key);
+    const listed = snap().candidates.find((c) => c.key === key);
+    assert.equal(listed?.older, true);
+  });
+
+test('a pinned old day the catalogue no longer has is dropped', async () => {
+  const { layer, catalog, answer, snap } = fixture();
+  layer.setParams({ ...QBOX, a: 'S30:2026-08-07' });
+  answer(0, cloudy);
+  await settle();
+  pinSearch(catalog).resolve({ candidates: [], truncated: false, errors: [] });
+  await settle();
+  assert.equal(snap().pins.a.key, null);
+});
+
+test('a pinned old day is kept when its search fails', async () => {
+  const { layer, catalog, answer, snap } = fixture();
+  layer.setParams({ ...QBOX, a: 'S30:2026-08-07' });
+  answer(0, cloudy);
+  await settle();
+  pinSearch(catalog).reject(new Error('CMR down'));
+  await settle();
+  assert.equal(snap().pins.a.key, 'S30:2026-08-07');
+  assert.ok(!snap().candidates.some((c) => c.key === 'S30:2026-08-07'));
+});
+
+test('a pinned older day stays listed when the catalog answers again', async () => {
+  const { layer, catalog, answer, snap } = fixture({ detail: '10m' });
+  const s2Cloudy = [candidate('S2', '2026-09-20', 43)];
+  layer.setParams({ ...QBOX, a: 'S2:2026-08-07' });
+  answer(0, s2Cloudy);
+  await settle();
+  pinSearch(catalog).resolve({
+    candidates: [candidate('S2', '2026-08-07', 70)],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  const before = catalog.searches.length;
+  layer.setParams({ detail: '30m' });
+  await settle();
+  const again = catalog.searches.at(-1);
+  assert.equal(catalog.searches.length, before + 1, 'HLS is searched');
+  assert.equal(again.request.days, 30);
+  again.resolve({
+    candidates: [...s2Cloudy, ...cloudy],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  assert.equal(snap().pins.a.key, 'S2:2026-08-07');
+  assert.ok(snap().candidates.some((c) => c.key === 'S2:2026-08-07'));
 });
