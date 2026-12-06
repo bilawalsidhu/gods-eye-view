@@ -310,6 +310,7 @@
       "src/ui/rail/statusText.js",
       "src/ui/rail/textData.js",
       "src/ui/recentImagery/buttonLabels.js",
+      "src/ui/recentImagery/notices.js",
       "src/ui/rideFace.js",
       "src/ui/satelliteSwath.js",
       "src/ui/scenePresentation.js",
@@ -3168,6 +3169,7 @@
       "src/render/applicationHooks.js",
       "src/render/rendererOf.js",
       "src/render/viewCentre.js",
+      "src/queries/heights.js",
       "src/sources/httpBody.js",
       "src/sources/requestDeadline.js",
       "src/ui/unitLabels.js"
@@ -6240,6 +6242,7 @@
       "src/ui/recentImagery/RecentImageryCard.vue",
       "src/ui/recentImagery/RecentImageryReadout.vue",
       "src/ui/recentImagery/buttonLabels.js",
+      "src/ui/recentImagery/notices.js",
       "src/ui/recordingControls.js",
       "src/ui/rightPanelRail.js",
       "src/ui/sceneControls.js",
