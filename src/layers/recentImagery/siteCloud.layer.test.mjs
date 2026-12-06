@@ -11,6 +11,7 @@ const {
   manualTimers,
   settle,
 } = await import('./testDoubles.mjs');
+const { clearDayNote } = await import('../../ui/recentImagery/notices.js');
 const { bindFakeCesiumCamera } =
   await import('../../testSupport/fakeCameraPort.mjs');
 
@@ -31,9 +32,10 @@ function fixture({ siteCloud = fakeSiteCloud(), detail = '10m' } = {}) {
   const catalog = fakeCatalog();
   const timers = manualTimers();
   const thumbnails = fakeThumbnails();
+  const renderer = fakeRenderer();
   const layer = createRecentImageryLayer({
     catalog,
-    renderer: fakeRenderer(),
+    renderer,
     thumbnails,
     siteCloud,
     host: () => ({ collection: {}, kind: 'globe' }),
@@ -62,6 +64,7 @@ function fixture({ siteCloud = fakeSiteCloud(), detail = '10m' } = {}) {
     thumbnails,
     siteCloud,
     timers,
+    renderer,
     answer,
     snap: () => layer.getSnapshot(),
   };
@@ -244,9 +247,12 @@ test('a window day measured cloudy at the site starts the look-back', async () =
   assert.equal(f.snap().lookback.state, 'searching');
 });
 
+const siteWaits = (timers) =>
+  [...timers.pending].filter(([, { ms }]) => ms === 3000);
+
 /** Fire the 3 s wait for measurements (and no other timer). */
 function endWait(timers) {
-  const waits = [...timers.pending].filter(([, { ms }]) => ms === 3000);
+  const waits = siteWaits(timers);
   assert.equal(waits.length, 1, 'one 3 s wait is armed');
   const [[id, { fn }]] = waits;
   timers.pending.delete(id);
@@ -360,4 +366,135 @@ test('the HLS copy of an overpass measured cloudy is not a clear day', async () 
   f.layer.setParams({ maxCloud: '20' });
   await settle();
   assert.equal(entry(f.snap(), s30.key), undefined);
+});
+
+test('the pick made after the wait takes focus and the readout with it', async () => {
+  const f = fixture();
+  const cloudy = candidate('S2', '2026-09-20', 60);
+  const clear = candidate('S2', '2026-09-18', 60);
+  await searched(f, [cloudy, clear]);
+  assert.equal(f.snap().siteWaiting, true);
+  f.siteCloud.answer(cloudy.key, { cloudPct: 70 });
+  await settle();
+  f.siteCloud.answer(clear.key, { cloudPct: 2 });
+  await settle();
+  const s = f.snap();
+  assert.equal(s.recommended.key, clear.key);
+  assert.equal(s.preview.key, clear.key);
+  assert.equal(s.focus?.key, clear.key);
+  assert.match(s.readout, /Sep 18/);
+});
+
+/** A previewed day P measured after the user picked it, under Max cloud 20. */
+async function previewMeasured(cloudPct) {
+  const f = fixture();
+  f.layer.setParams({ maxCloud: '20' });
+  const q = candidate('S2', '2026-09-20', 10);
+  const p = candidate('S2', '2026-09-18', 10);
+  await searched(f, [q, p]);
+  f.siteCloud.answer(q.key, { cloudPct: 5 });
+  await settle();
+  assert.equal(f.layer.preview(p.key), true);
+  f.siteCloud.answer(p.key, { cloudPct });
+  await settle();
+  return { s: f.snap(), q: q.key, p: p.key };
+}
+
+test('a preview measured over Max cloud hands its slot to START HERE', async () => {
+  const hidden = await previewMeasured(70);
+  assert.equal(hidden.s.recommended.key, hidden.q);
+  assert.equal(hidden.s.shown.a, hidden.q);
+  const listed = await previewMeasured(15);
+  assert.equal(listed.s.shown.a, listed.p, 'a listed preview stays');
+});
+
+test('a measurement does not bring back a day the user unpinned', async () => {
+  const f = fixture();
+  const r = candidate('S2', '2026-09-20', 10);
+  const x = candidate('S2', '2026-09-18', 10);
+  await searched(f, [r, x]);
+  f.siteCloud.answer(r.key, { cloudPct: 2 });
+  await settle();
+  assert.equal(f.layer.setAssignment('a', r.key), true);
+  assert.equal(f.layer.setAssignment('a', null), true);
+  assert.equal(f.snap().shown.a, null);
+  f.siteCloud.answer(x.key, { cloudPct: 70 });
+  await settle();
+  assert.equal(f.snap().recommended.key, r.key);
+  assert.equal(f.snap().shown.a, null);
+});
+
+test('Escape stays when a measured older day joins', async () => {
+  const f = fixture();
+  const r = candidate('S2', '2026-09-20', 60);
+  await searched(f, [r]);
+  f.siteCloud.answer(r.key, { cloudPct: 70 });
+  await settle();
+  assert.equal(f.snap().shown.a, r.key);
+  assert.equal(f.layer.clearPreview(), true);
+  const older = candidate('S2', '2026-08-10', 30);
+  f.answer(1, [older]);
+  await settle();
+  f.siteCloud.answer(older.key, { cloudPct: 2 });
+  await settle();
+  assert.equal(f.snap().recommended.key, older.key);
+  assert.equal(f.snap().shown.a, null);
+});
+
+/** The no-clear-day note while an older day is measured, then after. */
+async function olderNote(cloudPct) {
+  const f = fixture();
+  const r = candidate('S2', '2026-09-20', 60);
+  await searched(f, [r]);
+  f.siteCloud.answer(r.key, { cloudPct: 70 });
+  await settle();
+  const older = candidate('S2', '2026-08-10', 40);
+  f.answer(1, [older]);
+  await settle();
+  const pending = clearDayNote(f.snap());
+  f.siteCloud.answer(older.key, { cloudPct });
+  await settle();
+  return { pending, after: clearDayNote(f.snap()) };
+}
+
+test('no "no clear day in 90 days" while an older day is still measured', async () => {
+  const clear = await olderNote(2);
+  assert.doesNotMatch(clear.pending ?? '', /no clear day in 90 days/);
+  assert.match(clear.after, /newest clear day/);
+  const cloudy = await olderNote(70);
+  assert.match(cloudy.after, /no clear day in 90 days/);
+});
+
+test('a pin restored from a link still arms the 3 s wait', async () => {
+  const f = fixture();
+  const r = candidate('S2', '2026-09-20', 60);
+  f.layer.setParams({ ...QBOX, a: r.key });
+  f.answer(0, [r]);
+  await settle();
+  assert.equal(f.snap().shown.a, r.key);
+  assert.equal(siteWaits(f.timers).length, 1);
+  endWait(f.timers);
+  await settle();
+  assert.equal(f.snap().siteWaiting, false);
+  assert.equal(f.snap().recommended?.key, r.key);
+  assert.equal(f.snap().shown.a, r.key);
+});
+
+test('an HLS day already on the map stays during the wait', async () => {
+  const f = fixture({ detail: '30m' });
+  const hls = candidate('S30', '2026-09-19', 3);
+  const s2 = candidate('S2', '2026-09-20', 60);
+  f.layer.setParams(QBOX);
+  await settle();
+  f.catalog.searches[0].request.onEarly?.({
+    candidates: [hls],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  assert.equal(f.snap().shown.a, hls.key);
+  f.answer(0, [s2, hls]);
+  await settle();
+  assert.equal(f.snap().siteWaiting, true);
+  assert.equal(f.snap().shown.a, hls.key);
 });
