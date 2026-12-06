@@ -463,3 +463,40 @@ test('a failed prefetch rejects nothing, and the read that needs the bytes fetch
   const [bytes] = await source.fetch([{ offset: 0, length: 512 * KIB }]);
   assert.equal(bytes.byteLength, 512 * KIB);
 });
+
+test('an urgent read starts ahead of reads already queued', async () => {
+  const limit = createRangeLimiter();
+  const started = [];
+  const releases = [];
+  const op = (name) => () =>
+    new Promise((resolve) => {
+      started.push(name);
+      releases.push(resolve);
+    });
+  // Six reads of six files fill every slot; another file's read waits.
+  const all = Array.from({ length: 6 }, (_, i) =>
+    limit(op(`a${i}`), undefined, {}),
+  );
+  await Promise.resolve();
+  all.push(limit(op('tile'), undefined, {}));
+  all.push(limit(op('mask'), undefined, {}, { urgent: true }));
+  releases.shift()();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(started.at(-1), 'mask');
+  while (releases.length) {
+    releases.shift()();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  await Promise.all(all);
+});
+
+test('a range source marked urgent asks the limiter to go first', async () => {
+  const calls = [];
+  const limiter = (operation, signal, lane, options) => {
+    calls.push(options);
+    return operation();
+  };
+  const read = rangeReader(async () => answer(), { limiter, urgent: true });
+  await read.fetch(slice);
+  assert.deepEqual(calls, [{ urgent: true }]);
+});

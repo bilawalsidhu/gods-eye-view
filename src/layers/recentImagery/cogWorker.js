@@ -288,13 +288,22 @@ export function createOpenCache(open, limit = OPEN_LIMIT) {
 
 export function createCogOpener({
   fetchImpl = (...args) => globalThis.fetch(...args),
+  // A cloud mask's few small reads go ahead of queued image reads, so a
+  // large drape cannot hold back the day's cloud figure.
+  urgent = (url) => /\/SCL\.tif$/.test(url),
 } = {}) {
   const blocks = createByteCache(BLOCK_CACHE_BYTES);
   const limiter = createRangeLimiter();
   const pending = new Map();
   return createOpenCache((url) =>
     GeoTIFF.fromSource(
-      createRangeSource(url, { fetchImpl, blocks, limiter, pending }),
+      createRangeSource(url, {
+        fetchImpl,
+        blocks,
+        limiter,
+        pending,
+        urgent: urgent(url),
+      }),
     ),
   );
 }
