@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { MOBILE_SHELL_MEDIA_QUERY } from './panelRailGeometry.js';
+import {
+  ASSISTANT_SHEET_MEDIA_QUERY,
+  MOBILE_SHELL_MEDIA_QUERY,
+} from './panelRailGeometry.js';
 
 test('phone shell query bounds short screens without changing tablet or desktop eligibility', () => {
   assert.equal(
@@ -15,7 +18,6 @@ test('shell and both rail engines consume the same phone query', () => {
     'mobileShell.js',
     'leftPanelRail.js',
     'rightPanelRail.js',
-    '../voice/panelLayout.js',
   ]) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.match(
@@ -25,4 +27,21 @@ test('shell and both rail engines consume the same phone query', () => {
     assert.match(source, /matchMedia(?:\?\.)?\(MOBILE_SHELL_MEDIA_QUERY\)/);
     assert.doesNotMatch(source, /matchMedia(?:\?\.)?\(['"`]\(max-width:/);
   }
+});
+
+test('the assistant sheet keeps the chat breakpoint and the shell short-landscape clause', () => {
+  assert.equal(
+    ASSISTANT_SHEET_MEDIA_QUERY,
+    '(max-width: 719.98px), (max-width: 1023px) and (max-height: 520px)',
+  );
+  const source = readFileSync(
+    new URL('../voice/panelLayout.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    source,
+    /import \{[^}]*ASSISTANT_SHEET_MEDIA_QUERY[^}]*\} from '\.\.\/ui\/panelRailGeometry\.js'/,
+  );
+  assert.match(source, /matchMedia(?:\?\.)?\(ASSISTANT_SHEET_MEDIA_QUERY\)/);
+  assert.doesNotMatch(source, /matchMedia(?:\?\.)?\(['"`]\(max-width:/);
 });

@@ -17,7 +17,10 @@ import { createProviderCommands } from '../providerCommands.js';
 import { createVoicePanelHost } from './host.js';
 import { createTestVoiceUi } from '../../testSupport/voiceUi.mjs';
 import { mountVoiceView } from '../../testSupport/voiceView.mjs';
-import { MOBILE_SHELL_MEDIA_QUERY } from '../../ui/panelRailGeometry.js';
+import {
+  ASSISTANT_SHEET_MEDIA_QUERY,
+  MOBILE_SHELL_MEDIA_QUERY,
+} from '../../ui/panelRailGeometry.js';
 
 const $ = (selector) => globalThis.document.querySelector(selector);
 const exists = (selector) => $(selector) !== null;
@@ -1567,7 +1570,10 @@ function phoneViewport(t, width, height, phone) {
     );
   }
   t.mock.method(view, 'matchMedia', (query) => ({
-    matches: query === MOBILE_SHELL_MEDIA_QUERY && phone,
+    matches:
+      phone &&
+      (query === MOBILE_SHELL_MEDIA_QUERY ||
+        query === ASSISTANT_SHEET_MEDIA_QUERY),
   }));
 }
 
