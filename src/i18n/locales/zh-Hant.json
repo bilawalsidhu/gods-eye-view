@@ -4733,5 +4733,8 @@
   "⚠️ Not installed": "⚠️ 未安裝",
   "⚠️ Not renting": "⚠️ 暫停租車",
   "⚠️ Not returning": "⚠️ 暫停還車",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}"
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 車樁 {docks} · 容量 {capacity}",
+  "newest clear day · {days} days ago": "最近少雲日期 · {days} 天前",
+  "no clear day in {days} days · newest shown, {percent}% cloud": "{days} 天內無少雲日期 · 顯示最近一天，雲量 {percent}%",
+  "no clear day in {days} days · newest shown": "{days} 天內無少雲日期 · 顯示最近一天"
 }

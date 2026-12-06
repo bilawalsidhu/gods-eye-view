@@ -60,3 +60,36 @@ export function localizeNotice(text) {
     ? t('Box is {size} wide · limit {limit}', values)
     : t('View is {size} wide · limit {limit}', values);
 }
+
+/**
+ * What START HERE stands for when the catalog window held no clear day:
+ * how old the clear day found before it is, or that none was found in the
+ * window actually searched. Empty in every other case.
+ * @param {object | null} snapshot The layer's snapshot (`recommended` with
+ *   its `ageDays` by the layer's clock, `candidates`, `lookback`).
+ * @returns {string}
+ */
+export function clearDayNote(snapshot) {
+  const recommended = snapshot?.recommended;
+  const lookback = snapshot?.lookback;
+  if (!recommended || !lookback || lookback.state === 'searching') return '';
+  if (recommended.reason === 'clear') {
+    const older = snapshot.candidates?.find(
+      (candidate) => candidate.key === recommended.key,
+    )?.older;
+    return older
+      ? t('newest clear day · {days} days ago', {
+          days: formatNumber(recommended.ageDays),
+        })
+      : '';
+  }
+  if (recommended.reason !== 'cloudy' && recommended.reason !== 'partial')
+    return '';
+  const days = formatNumber(lookback.days);
+  return Number.isFinite(recommended.cloud)
+    ? t('no clear day in {days} days · newest shown, {percent}% cloud', {
+        days,
+        percent: formatNumber(Math.round(recommended.cloud)),
+      })
+    : t('no clear day in {days} days · newest shown', { days });
+}

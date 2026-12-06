@@ -49,6 +49,7 @@ import {
   LOOKBACK_DAYS,
   lookbackWindow,
   olderClearDays,
+  daysBetween,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { exportGeometry } from './cogTiles.js';
@@ -2075,6 +2076,7 @@ export function createRecentImageryLayer({
               key: ranked.candidate.key,
               reason: ranked.reason,
               day: ranked.candidate.day,
+              ageDays: daysBetween(ranked.candidate.day, now()),
               cloud: ranked.candidate.cloud?.max ?? null,
               ...(ranked.finer && { finer: true }),
             }

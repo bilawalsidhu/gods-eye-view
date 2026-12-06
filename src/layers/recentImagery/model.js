@@ -1072,7 +1072,7 @@ export function rankLatest(
 }
 
 /** Whole UTC days from `day` to the day of `now`; null when either is invalid. */
-function daysBetween(day, now) {
+export function daysBetween(day, now) {
   const today = utcDay(now);
   if (!today) return null;
   return Math.round(

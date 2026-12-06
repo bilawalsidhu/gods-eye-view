@@ -319,6 +319,7 @@ test('a valid box searches and previews the START HERE day alone in IMAGE mode',
     key: S18,
     reason: 'clear',
     day: '2026-09-18',
+    ageDays: 3,
     cloud: 12,
   });
   assert.equal(snapshot.focus.key, S18, 'focus starts on it');
@@ -388,6 +389,7 @@ test('a catalog of partial-coverage days still yields a START HERE day, labelled
     key: S18,
     reason: 'partial',
     day: '2026-09-18',
+    ageDays: 3,
     cloud: 12,
   });
 });

@@ -4842,5 +4842,8 @@
   "⚠️ Not installed": "⚠️ Nicht installiert",
   "⚠️ Not renting": "⚠️ Keine Ausleihe",
   "⚠️ Not returning": "⚠️ Keine Rückgabe",
-  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} frei · {docks} Docks · {capacity} Kap."
+  "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} frei · {docks} Docks · {capacity} Kap.",
+  "newest clear day · {days} days ago": "neuester wolkenfreier Tag · vor {days} Tagen",
+  "no clear day in {days} days · newest shown, {percent}% cloud": "kein wolkenfreier Tag in {days} Tagen · neuester gezeigt, {percent} % Bewölkung",
+  "no clear day in {days} days · newest shown": "kein wolkenfreier Tag in {days} Tagen · neuester gezeigt"
 }
