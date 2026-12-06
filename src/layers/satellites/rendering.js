@@ -1,4 +1,5 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
+import { toLonLatInto } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { gstime } from 'satellite.js';
@@ -622,10 +623,24 @@ export function createRendering({
     }
   }
 
+  const _spotlightGeo = { lat: 0, lon: 0 };
+  let spotlightPositionsDirty = false;
   function _spotlightRecord(noradId, pos = null) {
     if (typeof parts.controls?._spotlightRecord === 'function')
       return parts.controls._spotlightRecord(noradId, pos);
-    return layerState._catalog?.get(noradId) ?? null;
+    const sat = layerState._catalog?.get(noradId) ?? null;
+    if (!sat || !pos || !getSpotlightState()?.spec?.region) return sat;
+    toLonLatInto(pos, _spotlightGeo);
+    return Number.isFinite(_spotlightGeo.lat) &&
+      Number.isFinite(_spotlightGeo.lon)
+      ? {
+          ...sat,
+          lat: _spotlightGeo.lat,
+          lon: _spotlightGeo.lon,
+          latitude: _spotlightGeo.lat,
+          longitude: _spotlightGeo.lon,
+        }
+      : sat;
   }
 
   /**
@@ -675,6 +690,7 @@ export function createRendering({
     point.pos.x = position.x;
     point.pos.y = position.y;
     point.pos.z = position.z;
+    spotlightPositionsDirty = true;
     _markDirty(noradId);
     return true;
   }
@@ -1441,11 +1457,15 @@ export function createRendering({
     }
     if (targeted) endSpotlightReconcile('satellites');
     else clearSpotlightLayerCount('satellites');
+    spotlightPositionsDirty = false;
     parts.labels?._syncIssOverlay?.();
     _flushPoints();
   }
 
   function _updatePointFocus(nowMs) {
+    if (spotlightPositionsDirty && layerMatchesSpotlightTarget('satellites')) {
+      _syncSpotlight();
+    }
     const target = getFocusTarget();
     let hasHighlighted = false;
     for (const point of layerState._points.values()) {
@@ -1556,7 +1576,7 @@ export function createRendering({
     let activeCount = 0;
     for (const [noradId, point] of points || []) {
       if (noradId === trackedId || !point?.pos) continue;
-      const satRecord = layerState._catalog?.get(noradId) ?? null;
+      const satRecord = _spotlightRecord(noradId, point.pos);
       const cameraDistance = cameraDistanceFor(point.pos);
       const distanceScale = nearFarScalarValueAtDistance(
         point.scaleByDistance,

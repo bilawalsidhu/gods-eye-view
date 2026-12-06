@@ -57,6 +57,7 @@ export function createModel({
     };
     return {
       id: fireId(fire),
+      key: fireDetectionKey(fire),
       lat: num(fire?.lat),
       lon: num(fire?.lon),
       frp: num(fire?.frp),

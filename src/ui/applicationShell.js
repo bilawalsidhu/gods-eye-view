@@ -24,6 +24,7 @@ import { RecordingControls } from './recordingControls.js';
 import { readShellElements } from './shellElements.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import { ContextControls } from './context.js';
+import { clearSpotlight } from '../data/spotlight.js';
 import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
 import { useContextStore } from './stores/context.js';
 import { CctvControls } from './cctv.js';
@@ -1038,6 +1039,7 @@ export class StyleManager extends ShellFacade {
         revealPanel: (id) => this.revealPanel(id),
         claimVisualAuthority: () =>
           this.shareLinkManager?.claimRestoreLane?.('visual'),
+        clearSpotlight: () => clearSpotlight(),
         syncDetection: () => this._syncContactsDetection(),
         scheduleLayout: () => this._scheduleRightPanelLayout(),
         setPanelCollapsed: (...args) => this.setPanelCollapsed(...args),

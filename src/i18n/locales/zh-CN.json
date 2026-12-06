@@ -4736,5 +4736,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 可用 {bikes} · 车桩 {docks} · 容量 {capacity}",
   "newest clear day · {days} days ago": "最近少云日期 · {days} 天前",
   "no clear day in {days} days · newest shown, {percent}% cloud": "{days} 天内无少云日期 · 显示最近一天，云量 {percent}%",
-  "no clear day in {days} days · newest shown": "{days} 天内无少云日期 · 显示最近一天"
+  "no clear day in {days} days · newest shown": "{days} 天内无少云日期 · 显示最近一天",
+  "Dock panel": "停靠面板",
+  "Undock panel": "取消停靠面板",
+  "No longer in feed": "已不在数据流中",
+  "result row|Could not open": "无法打开",
+  "Fires {target}": "火情 · {target}"
 }

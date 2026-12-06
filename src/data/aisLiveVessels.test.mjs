@@ -2438,6 +2438,8 @@ test('ais analyst record: full record maps every contract field', () => {
     speedKts: 12.3,
     courseDeg: 214.0,
     shipType: 'Cargo',
+    vesselCategory: 'cargo',
+    flag: 'PA',
     typeBroad: null,
     length: 110,
     beam: 11,

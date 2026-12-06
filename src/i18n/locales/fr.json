@@ -4954,5 +4954,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} dispo · {docks} bornes libres · {capacity} places",
   "newest clear day · {days} days ago": "jour dégagé le plus récent · il y a {days} jours",
   "no clear day in {days} days · newest shown, {percent}% cloud": "aucun jour dégagé en {days} jours · le plus récent affiché, {percent} % de nuages",
-  "no clear day in {days} days · newest shown": "aucun jour dégagé en {days} jours · le plus récent affiché"
+  "no clear day in {days} days · newest shown": "aucun jour dégagé en {days} jours · le plus récent affiché",
+  "Dock panel": "Ancrer le panneau",
+  "Undock panel": "Détacher le panneau",
+  "No longer in feed": "N’est plus dans le flux",
+  "result row|Could not open": "Impossible d'ouvrir",
+  "Fires {target}": "Incendies · {target}"
 }

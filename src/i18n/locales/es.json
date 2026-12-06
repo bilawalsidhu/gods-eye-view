@@ -4954,5 +4954,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} anclajes · {capacity} cap",
   "newest clear day · {days} days ago": "día despejado más reciente · hace {days} días",
   "no clear day in {days} days · newest shown, {percent}% cloud": "ningún día despejado en {days} días · se muestra el más reciente, {percent}% de nubes",
-  "no clear day in {days} days · newest shown": "ningún día despejado en {days} días · se muestra el más reciente"
+  "no clear day in {days} days · newest shown": "ningún día despejado en {days} días · se muestra el más reciente",
+  "Dock panel": "Acoplar panel",
+  "Undock panel": "Desacoplar panel",
+  "No longer in feed": "Ya no está en el feed",
+  "result row|Could not open": "No se pudo abrir",
+  "Fires {target}": "Incendios · {target}"
 }

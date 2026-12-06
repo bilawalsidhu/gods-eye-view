@@ -9151,7 +9151,7 @@ drained. Missing or ambiguous output evidence remains conservative. Gemini
 retires its per-audio observer wrappers on close, replacement or session end,
 so repeated Stop/Start does not retain old audio instances until the panel closes.
 
-Automatic Voice Preview uses output from the active mounted provider, including late replies that may answer an older request. Manual panel choices remain until genuine local input rearms automatic presentation. Preview stays off when disabled, remains hidden in Cockpit, and retires on Stop or provider replacement. In the panel, the last reply stays until the next turn replaces it; only the voice card floating on a control without the panel hides 14 s after its last update. Display events do not grant command authority.
+Automatic Voice Preview uses output from the active mounted provider, including late replies that may answer an older request. Manual panel choices remain until genuine local input rearms automatic presentation. Preview stays off when disabled, remains hidden in Cockpit, and retires on Stop or provider replacement. In the panel, the last reply stays until the next turn replaces it; only the voice card floating on a control without the panel hides 14 s after its last update, and not while it lists rows that open their items. Display events do not grant command authority.
 
 Typed chat sits beside voice in the dock. Chat replies are silent and never
 request microphone access. The first message connects with the selected
@@ -9186,13 +9186,27 @@ key changes: `API_KEY_REJECTED` for a `401` or Gemini's `400` with reason
 OpenAI's `429` `insufficient_quota`. Each refusal answers `502` with its code,
 and the chat shows a matching message.
 
-Chat and the voice panel float above the command dock. Right-dock preferences
+From 721px wide, chat and the voice panel dock at the bottom-start corner
+(bottom-left, bottom-right in right-to-left languages): where the left panel
+stack opens its drawers, above the command dock's top edge and the HUD's
+bottom readouts, and beside a drawer open on that side, so the centre of the
+globe and the right column (Context, docked CCTV, Radio, the bottom-right HUD)
+stay clear; a docked panel takes only the height above what it sits on
+(`src/voice/panelLayout.js`). Dragging either panel's header more than 6 px
+tears it off to float where it is dropped, kept 8 px inside the viewport and
+put back inside when the window shrinks; Escape during the drag returns it to
+where the drag started without closing it. The header's Undock button tears a
+docked panel off; Dock eases a floating one back to its corner (240 ms, none
+with reduced motion). Voice and chat share one spot, kept in this browser as
+`gev.assistant.panelOffset` (absent while docked). Phones keep the sheet
+above the dock, with no drag and no Undock. The voice card floating on a
+control without the panel docks at the same corner. Right-dock preferences
 fall back to this layout. A voice or chat action that selects
 something (`select_nearest_aircraft`, `track_entity`) opens its card in the
 Context panel as a click on it does (`createContextCardOpener` in
 `src/ui/stores/entityCard.js`, handed to voice by the app). In Cockpit or
 when another card was picked while the action ran, the existing card stays.
-Minimized panels sit as a bar above the dock. Panel height animates when one panel replaces the
+Minimized panels sit as a bar at the panels' spot. Panel height animates when one panel replaces the
 other or the voice view changes. Minimized voice shows the last sentence from
 each side, and the empty Voice Preview suggests things to say until voice
 starts. Settings opened from chat keep chat's frame and show the shared AI
@@ -9230,7 +9244,15 @@ provenance before voice adds speech/card fields, with no new network requests
 or mutations.
 
 The voice card nested in the mic control (`voiceCard.js`) shows captions, plan
-steps and the result. `resultDisplay.js` is the one adapter from a result to
+steps and the result. Typed chat shows each turn's results under its reply
+(`ChatResultCard.vue`), as the tool gave them. In both, a ranked row that names
+an item (`VoiceResultRows.vue`, `src/voice/resultRows.js`) is a button: it
+selects the item by its `{ layerId, id }`, never its number, so an older chat
+turn's rows still open their own items, and flies to it without following
+while Context opens its card. The row of the item Context shows stays marked.
+An item that has left its live feed reads "No longer in feed" on its row and
+the camera stays. Rows that are part of a larger result show "5 of 293 shown".
+`resultDisplay.js` is the one adapter from a result to
 the card: builder results show as built, and analyst results show a title
 with their scope, window and caveats. Caveats are on the card; the model speaks
 one only when it changes the answer, and always says lower bounds and partial

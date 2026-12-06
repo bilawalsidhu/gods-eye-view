@@ -5063,5 +5063,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 доступно {bikes} · своб. мест {docks} · вмест. {capacity}",
   "newest clear day · {days} days ago": "самый свежий ясный день · {days} дн. назад",
   "no clear day in {days} days · newest shown, {percent}% cloud": "нет ясных дней за {days} дней · показан самый свежий, облачность {percent}%",
-  "no clear day in {days} days · newest shown": "нет ясных дней за {days} дней · показан самый свежий"
+  "no clear day in {days} days · newest shown": "нет ясных дней за {days} дней · показан самый свежий",
+  "Dock panel": "Закрепить панель",
+  "Undock panel": "Открепить панель",
+  "No longer in feed": "Больше нет в ленте",
+  "result row|Could not open": "Не удалось открыть",
+  "Fires {target}": "Пожары · {target}"
 }

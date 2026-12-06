@@ -4845,5 +4845,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} lediga · {docks} platser · {capacity} kap.",
   "newest clear day · {days} days ago": "senaste klara dag · för {days} dagar sedan",
   "no clear day in {days} days · newest shown, {percent}% cloud": "ingen klar dag på {days} dagar · senaste visas, {percent} % moln",
-  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas"
+  "no clear day in {days} days · newest shown": "ingen klar dag på {days} dagar · senaste visas",
+  "Dock panel": "Docka panel",
+  "Undock panel": "Lossa panel",
+  "No longer in feed": "Inte längre i flödet",
+  "result row|Could not open": "Kunde inte öppnas",
+  "Fires {target}": "Bränder · {target}"
 }

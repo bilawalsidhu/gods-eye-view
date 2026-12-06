@@ -5063,5 +5063,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 вільно {bikes} · місць {docks} · містк. {capacity}",
   "newest clear day · {days} days ago": "останній ясний день · {days} дн. тому",
   "no clear day in {days} days · newest shown, {percent}% cloud": "немає ясних днів за {days} днів · показано останній, хмарність {percent}%",
-  "no clear day in {days} days · newest shown": "немає ясних днів за {days} днів · показано останній"
+  "no clear day in {days} days · newest shown": "немає ясних днів за {days} днів · показано останній",
+  "Dock panel": "Закріпити панель",
+  "Undock panel": "Відкріпити панель",
+  "No longer in feed": "Більше немає у стрічці",
+  "result row|Could not open": "Не вдалося відкрити",
+  "Fires {target}": "Пожежі · {target}"
 }

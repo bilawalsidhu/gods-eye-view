@@ -4954,5 +4954,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} disp · {docks} stalli · {capacity} tot",
   "newest clear day · {days} days ago": "giorno sereno più recente · {days} giorni fa",
   "no clear day in {days} days · newest shown, {percent}% cloud": "nessun giorno sereno in {days} giorni · mostrato il più recente, {percent}% di nuvole",
-  "no clear day in {days} days · newest shown": "nessun giorno sereno in {days} giorni · mostrato il più recente"
+  "no clear day in {days} days · newest shown": "nessun giorno sereno in {days} giorni · mostrato il più recente",
+  "Dock panel": "Ancora pannello",
+  "Undock panel": "Sgancia pannello",
+  "No longer in feed": "Non più nel feed",
+  "result row|Could not open": "Impossibile aprire",
+  "Fires {target}": "Incendi · {target}"
 }

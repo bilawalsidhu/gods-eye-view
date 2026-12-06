@@ -4954,5 +4954,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} זמינים · {docks} עמדות · {capacity} קיבולת",
   "newest clear day · {days} days ago": "היום הבהיר החדש ביותר · לפני {days} ימים",
   "no clear day in {days} days · newest shown, {percent}% cloud": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר, {percent}% עננות",
-  "no clear day in {days} days · newest shown": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר"
+  "no clear day in {days} days · newest shown": "אין יום בהיר ב-{days} הימים האחרונים · מוצג החדש ביותר",
+  "Dock panel": "עגן חלונית",
+  "Undock panel": "נתק חלונית",
+  "No longer in feed": "כבר לא בפיד",
+  "result row|Could not open": "לא ניתן לפתוח",
+  "Fires {target}": "שריפות · {target}"
 }
