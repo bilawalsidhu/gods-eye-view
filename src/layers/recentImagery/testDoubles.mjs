@@ -272,6 +272,73 @@ export function fakeRenderer() {
   };
 }
 
+/**
+ * A site cloud loader the test answers by hand: `requests` holds every
+ * `[key, priority]` asked, `answer(key, result)` and `fail(key)` settle a day
+ * and notify, `resets` counts resets.
+ */
+export function fakeSiteCloud() {
+  const listeners = new Set();
+  const statuses = new Map();
+  const requests = [];
+  const retained = [];
+  let resets = 0;
+  const settle = (key, state) => {
+    statuses.set(key, state);
+    for (const listener of [...listeners]) listener(key);
+  };
+  return {
+    requests,
+    retained,
+    statuses,
+    get resets() {
+      return resets;
+    },
+    get(key) {
+      return (
+        statuses.get(key) ?? { status: 'unknown', cloudPct: null, snowPct: null }
+      );
+    },
+    request(candidate, box, priority = 1) {
+      requests.push([candidate.key, priority]);
+      if (!statuses.has(candidate.key))
+        statuses.set(candidate.key, {
+          status: 'loading',
+          cloudPct: null,
+          snowPct: null,
+        });
+    },
+    retain(keys) {
+      retained.push([...keys]);
+    },
+    reset() {
+      resets += 1;
+      statuses.clear();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {
+      listeners.clear();
+    },
+    /** Asked keys in order, each once. */
+    asked() {
+      return [...new Set(requests.map(([key]) => key))];
+    },
+    answer(key, { cloudPct, snowPct = 0 }) {
+      settle(key, {
+        status: cloudPct === null ? 'none' : 'measured',
+        cloudPct,
+        snowPct: cloudPct === null ? null : snowPct,
+      });
+    },
+    fail(key) {
+      settle(key, { status: 'error', cloudPct: null, snowPct: null });
+    },
+  };
+}
+
 export function fakeThumbnails() {
   const calls = [];
   const listeners = new Set();
