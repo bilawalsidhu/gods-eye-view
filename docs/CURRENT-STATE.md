@@ -4711,6 +4711,17 @@ cameras nearest downtown, Uptown, the Medical Center, IAH and Galveston.
 every 3 minutes. The 4,000 shared catalog slots are allocated round-robin, so
 this pack does not silently drop another region.
 
+## Missouri (MoDOT) CCTV source pack
+
+With `CCTV_MISSOURI_ENABLED=1`, the catalog loads MoDOT and Ozarks Traffic live
+cameras and rural MoDOT stills. If either catalog fails, the other still loads.
+The pack excludes streams flagged offline and Kansas City’s KC Scout feeds.
+Neither catalog supplies a bearing, so headings use the low-confidence fallback.
+
+The default cap is 300 cameras, nearest St. Louis, Springfield, Kansas City or
+Columbia first. `CCTV_MISSOURI_MAX_SOURCES` accepts 8–400. Cameras within 60 km
+of a metro use its city label. The rest are labeled Missouri.
+
 ## Location controls
 
 Contacts and mapped-site search feedback filter subject-window installation matches by surface distance from the current subject position, within the stated 100 km radius; the retained tile-fetch square is only a loading window.

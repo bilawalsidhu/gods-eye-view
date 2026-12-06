@@ -386,6 +386,14 @@ export const DATA_CREDITS = [
       '<a href="https://traffic.houstontranstar.org/disclaimer.aspx" target="_blank" rel="noopener">TranStar Content Usage terms</a>',
   },
   {
+    key: 'missouri-cctv',
+    html:
+      'CCTV cameras &amp; frames (Missouri, when enabled): ' +
+      '<a href="https://traveler.modot.org/map/" target="_blank" rel="noopener">MoDOT Traveler Information Map</a> and ' +
+      '<a href="https://www.ozarkstraffic.com/" target="_blank" rel="noopener">Ozarks Traffic</a>. ' +
+      'Reuse terms unconfirmed',
+  },
+  {
     key: 'hk-cctv',
     html:
       'Traffic snapshot cameras (Hong Kong): ' +
