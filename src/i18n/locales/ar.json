@@ -3682,6 +3682,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "بيانات الاستخدام غير مكتملة لأن استجابة كانت ما تزال قيد الإرسال عند انتهاء الجلسة.",
   "Use OPENAI_API_KEY for the next cloud voice session": "استخدام OPENAI_API_KEY في الجلسة الصوتية السحابية التالية",
   "Use an empty JSON token request": "استخدم طلب رمز بكائن JSON فارغ",
+  "Shared layer selection could not be restored": "تعذّرت استعادة تحديد الطبقات من الرابط المشترك",
   "Use ordinary flight": "استخدام انتقال عادي",
   "Use the current view as the Stories card image": "استخدم العرض الحالي صورةً لبطاقة القصص",
   "Use the current view as the box": "استخدام العرض الحالي كمنطقة",
