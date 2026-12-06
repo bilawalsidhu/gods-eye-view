@@ -5,7 +5,11 @@ import { nextTick } from 'vue';
 import assert from 'node:assert/strict';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { readFileSync } from 'node:fs';
-import { createRecentImageryPanel } from './recentImagery.js';
+import {
+  cloudText,
+  createRecentImageryPanel,
+  startHereTitle,
+} from './recentImagery.js';
 import { layerGuide, startGuide } from './omnibarGuide.js';
 import { nonCrossingBoxes } from '../layers/recentImagery/model.js';
 import { resetListCardMemory } from './kit/ContextListCard.vue';
@@ -1546,8 +1550,11 @@ test('the S2 row reads 10 m and its cloud', async (t) => {
     row.querySelector('.ri-card-sensor').textContent,
     /Sentinel-2 · 10 m/,
   );
-  assert.equal(row.querySelector('.ri-card-cloud').textContent, '8% cloud');
-  assert.match(f.snap().readout, /Sentinel-⁠2 L2A · 10 m · 8% scene cloud$/);
+  assert.equal(
+    row.querySelector('.ri-card-cloud').textContent,
+    '8% tile cloud',
+  );
+  assert.match(f.snap().readout, /Sentinel-⁠2 L2A · 10 m · 8% tile cloud$/);
 });
 
 const CANDIDATES_NO_VIIRS = [candidate('S30', '2026-09-18', 12)];
@@ -1850,4 +1857,36 @@ test('each day names its satellites, and chips above the days filter by satellit
   await settle();
   assert.equal(f.layer.getParams().satellite, 'any');
   assert.equal(f.cards().length, 3);
+});
+
+test('a measured 10 m card reads cloud here; unmeasured, the tile figure as the tile’s', () => {
+  const s2 = candidate('S2', '2026-12-05', 12);
+  assert.equal(
+    cloudText({ ...s2, siteCloud: { cloudPct: 31.4, snowPct: 0 } }),
+    '31% cloud here',
+  );
+  assert.equal(cloudText(s2), '12% tile cloud');
+  assert.equal(
+    cloudText({ ...s2, cloud: { min: 12, max: 40 } }),
+    '12–40% tile cloud',
+  );
+});
+
+test('an HLS card keeps its cloud figure', () => {
+  assert.equal(cloudText(candidate('S30', '2026-12-05', 12)), '12% cloud');
+});
+
+test('START HERE drops the scene-cloud warning for a day measured at the site', () => {
+  assert.equal(
+    startHereTitle({ reason: 'clear' }),
+    'Newest low-cloud day for this box · scene cloud, not box cloud',
+  );
+  assert.equal(
+    startHereTitle({ reason: 'clear', site: true }),
+    'Newest low-cloud day for this box',
+  );
+  assert.equal(
+    startHereTitle({ reason: 'cloudy', site: true }),
+    'Newest day covering this box · cloudier than 20%',
+  );
 });

@@ -20,6 +20,7 @@ import {
   boxKey,
   hhmm,
   nonCrossingBoxes,
+  siteCloudPct,
   wvsSnapshotUrl,
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
@@ -57,6 +58,22 @@ const START_HERE_TITLES = {
   partial: msg('Newest day with imagery for this box · partial coverage'),
   overview: msg('Newest daily overview for this box'),
 };
+/** A 10 m clear day measured at the site: its cloud is the box's own. */
+const START_HERE_CLEAR_HERE = msg('Newest low-cloud day for this box');
+
+/**
+ * START HERE's title for the recommended day's reason. Exported for tests.
+ * @param {{ reason: string, site?: boolean }} recommended
+ * @returns {string}
+ */
+export function startHereTitle(recommended) {
+  return t(
+    recommended.reason === 'clear' && recommended.site
+      ? START_HERE_CLEAR_HERE
+      : START_HERE_TITLES[recommended.reason] ||
+          msg('Newest day with imagery for this box'),
+  );
+}
 const START_HERE_REASONS = {
   clear: msg('newest clear day'),
   cloudy: msg('newest day (cloudy)'),
@@ -133,11 +150,25 @@ function shownCoverage(candidate, box) {
   return 'unknown';
 }
 
-function cloudText(candidate) {
+/**
+ * A card's cloud line: a 10 m day's cloud over the box once measured, else
+ * its tile figure named as the tile's; an HLS day's scene figure. Exported
+ * for tests.
+ * @param {object} candidate
+ * @returns {string}
+ */
+export function cloudText(candidate) {
   if (candidate.thumbnail?.status === 'empty') return t('no imagery');
+  const here = siteCloudPct(candidate);
+  if (here !== null)
+    return t('{percent}% cloud here', { percent: Math.round(here) });
   if (!candidate.cloud) return t('cloud unknown');
   const min = Math.round(candidate.cloud.min);
   const max = Math.round(candidate.cloud.max);
+  if (PRODUCTS[candidate.product]?.cog)
+    return min === max
+      ? t('{percent}% tile cloud', { percent: min })
+      : t('{min}–{max}% tile cloud', { min, max });
   return min === max
     ? t('{percent}% cloud', { percent: min })
     : t('{min}–{max}% cloud', { min, max });
@@ -419,12 +450,9 @@ export function createRecentImageryPanel({
         : t('Checking'),
       flag,
       start: recommended
-        ? t(
-            preferred
-              ? START_HERE_PREFERRED_TITLE
-              : START_HERE_TITLES[snapshot.recommended.reason] ||
-                  msg('Newest day with imagery for this box'),
-          )
+        ? preferred
+          ? t(START_HERE_PREFERRED_TITLE)
+          : startHereTitle(snapshot.recommended)
         : '',
       date: day,
       sensor: sensorLine(candidate),
