@@ -2521,8 +2521,12 @@ export function createCesiumDraw({
 
   /** Give a billboard its image: a generated one under its key. */
   function setIconImage(record, billboard, image) {
-    if (isKeyed(image)) billboard.setImage(image.key, image.canvas);
-    else billboard.image = toImage(image);
+    // A view draws on the GPU only. A set still drawing billboards while its
+    // images warm for the GPU draws the view's flat fallback until then.
+    const shown = isViewRef(image) ? image.fallback : image;
+    if (shown === undefined) billboard.show = false;
+    else if (isKeyed(shown)) billboard.setImage(shown.key, shown.canvas);
+    else billboard.image = toImage(shown);
     record.imageKeys.add(imageKeyOf(image));
   }
 
