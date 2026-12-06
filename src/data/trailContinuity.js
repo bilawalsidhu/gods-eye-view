@@ -255,13 +255,59 @@ export function trailBodySegments(fixes, count) {
       const curve = trailPairCurve(prev, fix);
       if (curve)
         segments[segments.length - 1].push(
-          ...curvePoints(curve, prev.timeMs, fix.timeMs),
+          ...pairCurvePoints(curve, prev.timeMs, fix.timeMs),
         );
     }
     segments[segments.length - 1].push(fix.position);
     prev = fix;
   }
   return segments;
+}
+
+/**
+ * Give each fix of `next` that is at the same time and the same place as a
+ * fix of `previous` that fix's position object (mutates `next`). A track
+ * read again hands back the fixes the trail already draws as new objects:
+ * keeping their positions keeps their curves and the lines drawn through
+ * them, so the trail renderer rewrites only what moved.
+ * @param {object[]} previous - The trail's fixes before.
+ * @param {object[]} next - The fixes replacing them.
+ * @returns {object[]} `next`.
+ */
+export function keepTrailPositions(previous, next) {
+  if (!previous?.length || previous === next) return next;
+  const byTime = new Map();
+  for (const fix of previous)
+    if (fix.position) byTime.set(fix.timeMs, fix.position);
+  for (const fix of next) {
+    const was = fix.position && byTime.get(fix.timeMs);
+    if (
+      was &&
+      was !== fix.position &&
+      was.x === fix.position.x &&
+      was.y === fix.position.y &&
+      was.z === fix.position.z
+    )
+      fix.position = was;
+  }
+  return next;
+}
+
+/** Each pair curve's points between its two reports, by curve. */
+const pairPoints = new WeakMap();
+
+/**
+ * `curvePoints` between a pair's own two reports, the same point objects
+ * each time while the curve stays: the trail renderer keeps every line whose
+ * point objects are unchanged, so a body drawn again as the display time
+ * passes a report rewrites only its newest line, not every line.
+ */
+function pairCurvePoints(curve, fromMs, toMs) {
+  const hit = pairPoints.get(curve);
+  if (hit && hit.fromMs === fromMs && hit.toMs === toMs) return hit.points;
+  const points = curvePoints(curve, fromMs, toMs);
+  pairPoints.set(curve, { fromMs, toMs, points });
+  return points;
 }
 
 /** The curve between two consecutive trail reports, or null for a straight line. */

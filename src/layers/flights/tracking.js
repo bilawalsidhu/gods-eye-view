@@ -52,6 +52,7 @@ import {
 import {
   drawTrailSegments,
   historyFixEpochMs,
+  keepTrailPositions,
   trailBodyCount,
   trailBodySegments,
   trailHeadCurvePoints,
@@ -710,7 +711,10 @@ export function createTracking({
       current,
       fixes: liveFixes,
       show: (fixes) => {
-        flightState._trailFixes = fixes;
+        flightState._trailFixes = keepTrailPositions(
+          flightState._trailFixes,
+          fixes,
+        );
         _refreshTrailDisplay();
       },
       groundNow: () => ({
