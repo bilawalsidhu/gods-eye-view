@@ -118,8 +118,10 @@ const GROUND_WAIT_MS = 2000;
 const UNKNOWN_GROUND_M = 4500;
 
 /**
- * The ground height under `point`: from what is loaded, else sampled from
- * the terrain (at most `GROUND_WAIT_MS`); null when neither answers.
+ * The terrain height under `point`: sampled at its finest (at most
+ * `GROUND_WAIT_MS`), else from the tiles already loaded; null when neither
+ * answers. Terrain only: the drawn surface answers from the screen, and a
+ * site far from the view is not on it.
  * @param {object} viewer
  * @param {{ lon: number, lat: number }} point
  * @returns {Promise<number | null>}
@@ -127,18 +129,18 @@ const UNKNOWN_GROUND_M = 4500;
 async function groundUnder(viewer, point) {
   try {
     const heights = heightsOf(viewer);
-    const now =
-      heights.now(point) ?? heights.now(point, { against: 'terrain' });
-    if (Number.isFinite(now)) return now;
     let timer = 0;
     const late = new Promise((resolve) => {
       timer = setTimeout(() => resolve([null]), GROUND_WAIT_MS);
     });
     const [sampled] = await Promise.race([
-      heights.batch([point], { against: 'terrain' }),
+      heights.batch([point], { against: 'terrain' }).catch(() => [null]),
       late,
     ]).finally(() => clearTimeout(timer));
-    return Number.isFinite(sampled) ? sampled : null;
+    const ground = Number.isFinite(sampled)
+      ? sampled
+      : heights.now(point, { against: 'terrain' });
+    return Number.isFinite(ground) ? ground : null;
   } catch {
     return null;
   }
