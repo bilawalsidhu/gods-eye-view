@@ -4942,5 +4942,9 @@
   "Dismiss": "סגירה",
   "Keep": "השארה",
   "Keep this outline on the board (K)": "שמירת קו מתאר זה על הלוח (K)",
-  "Search outline": "קו מתאר מחיפוש"
+  "Search outline": "קו מתאר מחיפוש",
+  "Recent imagery here": "צילומים אחרונים כאן",
+  "Recent imagery here · perimeter {date}": "צילומים אחרונים כאן · היקף {date}",
+  "Site is larger than one box covers · showing its centre": "האתר גדול מתיבה אחת · מוצג מרכזו",
+  "That outline cannot anchor a box": "אין אפשרות לעגן תיבה בקו המתאר הזה"
 }

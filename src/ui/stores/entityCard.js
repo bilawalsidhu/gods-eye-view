@@ -30,6 +30,7 @@ import {
 } from '../inspectorOverhead.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
+import { showImageryHere } from '../imageryHere.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
   alertsNear,
@@ -2697,6 +2698,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       ? shell.value.spotWeather(lat, lon, options)
       : readBrief(lat, lon, options);
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
+  /** Recent Imagery over the card's site (src/ui/imageryHere.js). */
+  const imageryHere = () => showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
   /** Loaded items whose name or id matches typed text, for the omnibar. */
@@ -2766,6 +2769,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     cueControls,
     takeControlsCue,
     ask,
+    imageryHere,
     readBrief,
     readWeather,
     previews,

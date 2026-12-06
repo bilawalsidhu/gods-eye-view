@@ -18,6 +18,7 @@ import {
   CATALOG_DAYS,
   PRODUCTS,
   boxCentre,
+  boxForSite,
   boxFromPin,
   boxFromDegrees,
   boxesOverlap,
@@ -27,6 +28,7 @@ import {
   candidateAtPoint,
   dayTime,
   dequantizeBox,
+  boxViewHeightM,
   fitCentreLat,
   fitViewHeightM,
   formatCandidateReadout,
@@ -51,6 +53,7 @@ import { fromDegrees } from '../../geo/ellipsoid.js';
 import { READOUT_WORDS, displayDay, displayMetres } from './display.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { groundAtViewCentre } from '../../render/viewCentre.js';
+import { heightsOf } from '../../queries/heights.js';
 
 /**
  * Quiet time after the last arrow key before the focused day previews, so a
@@ -72,6 +75,10 @@ const COMPARISON_IN_USE = msg('Comparison in use by another scene');
 const COMPARISON_UNAVAILABLE = msg('Esri map unavailable · no swipe');
 const COMPARISON_NEEDS_GLOBE = msg('Swipe needs a globe map');
 const ESRI_KEPT = msg('Imagery stays on Esri · CLEAR to use Google 3D');
+const SITE_CENTRED = msg(
+  'Site is larger than one box covers · showing its centre',
+);
+const NO_OUTLINE = msg('That outline cannot anchor a box');
 /** ZOOM IN's flight time, in seconds. */
 const ZOOM_FIT_SECONDS = 1.2;
 const DEFAULT_SPLIT = 0.5;
@@ -105,10 +112,44 @@ const modeFrom = (value) =>
       ? MODES[Number(value)] || null
       : null;
 
+/** How long a flight waits for the terrain under a site not loaded yet. */
+const GROUND_WAIT_MS = 2000;
+/** Added when the ground stays unknown: above any town (El Alto, ~4,100 m). */
+const UNKNOWN_GROUND_M = 4500;
+
+/**
+ * The terrain height under `point`: sampled at its finest (at most
+ * `GROUND_WAIT_MS`), else from the tiles already loaded; null when neither
+ * answers. Terrain only: the drawn surface answers from the screen, and a
+ * site far from the view is not on it.
+ * @param {object} viewer
+ * @param {{ lon: number, lat: number }} point
+ * @returns {Promise<number | null>}
+ */
+async function groundUnder(viewer, point) {
+  try {
+    const heights = heightsOf(viewer);
+    let timer = 0;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => resolve([null]), GROUND_WAIT_MS);
+    });
+    const [sampled] = await Promise.race([
+      heights.batch([point], { against: 'terrain' }).catch(() => [null]),
+      late,
+    ]).finally(() => clearTimeout(timer));
+    const ground = Number.isFinite(sampled)
+      ? sampled
+      : heights.now(point, { against: 'terrain' });
+    return Number.isFinite(ground) ? ground : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Create the layer. tenMetre indicates that the catalog can draw 10 m days
  * through a COG client and defaults to whether the catalog has search.
- * @param {{ catalog?: { search?: Function, searchHls?: Function }, tenMetre?: boolean, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
+ * @param {{ catalog?: { search?: Function, searchHls?: Function }, tenMetre?: boolean, renderer: object, thumbnails: object, host?: Function, globeOf?: Function, groundOf?: Function, now?: () => Date, setTimeoutImpl?: Function, clearTimeoutImpl?: Function }} options
  */
 export function createRecentImageryLayer({
   catalog = { searchHls },
@@ -117,6 +158,7 @@ export function createRecentImageryLayer({
   thumbnails,
   host = resolveImageryHost,
   globeOf = findGlobe,
+  groundOf = groundUnder,
   now = () => new Date(),
   setTimeoutImpl = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeoutImpl = (id) => globalThis.clearTimeout(id),
@@ -1374,6 +1416,41 @@ export function createRecentImageryLayer({
     },
 
     /**
+     * Fly top-down over the chosen box, high enough above the ground under
+     * its centre to see all of it (as ZOOM IN does for a refused one). The
+     * flight waits for that ground when it is not loaded yet, and is dropped
+     * if the box changes meanwhile.
+     * @returns {Promise<number | null>} The camera height in metres above
+     *   the ellipsoid; null without a box or a camera, or when dropped.
+     */
+    async flyToBox() {
+      const port = findCamera(_viewer);
+      const box = _box;
+      const centre = box && boxCentre(box);
+      if (!centre || !port) return null;
+      const canvas = canvasOf(_viewer);
+      const fovy = port.pose().fovy;
+      const view = boxViewHeightM(box, {
+        width: canvas?.clientWidth,
+        height: canvas?.clientHeight,
+        fovy,
+      });
+      // A site on a plateau: framed from sea level the camera would land
+      // inside the ground.
+      const ground = await groundOf(_viewer, centre);
+      if (_box !== box || _destroyed) return null;
+      const height = view + (ground ?? UNKNOWN_GROUND_M);
+      port.flyTo(
+        fromDegrees(centre.lon, fitCentreLat(centre.lat, view, fovy), height),
+        {
+          orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
+          durationS: ZOOM_FIT_SECONDS,
+        },
+      );
+      return height;
+    },
+
+    /**
      * The catalog read behind `clearDayIn`: both HLS collections over `box`
      * in the layer's window, one CMR page each, without choosing the box or
      * changing what the layer shows.
@@ -1434,6 +1511,23 @@ export function createRecentImageryLayer({
     boxFromPinAt(lon, lat) {
       const box = boxFromPin(lon, lat);
       return box ? chooseBox(box) : refuseBox('That point cannot anchor a box');
+    },
+
+    /**
+     * A site's box from its outline's degrees box (`boxForSite`), chosen as
+     * the person's. A site over the size cap shows its centre and says so.
+     * @param {object} outline Degrees box; west > east across the dateline.
+     * @returns {boolean}
+     */
+    boxFromOutline(outline) {
+      const site = boxForSite(outline);
+      if (!site) return refuseBox(NO_OUTLINE);
+      const accepted = chooseBox(site.box);
+      if (accepted && site.centred) {
+        _notice = SITE_CENTRED;
+        notify();
+      }
+      return accepted;
     },
 
     /**

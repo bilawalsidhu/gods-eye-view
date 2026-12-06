@@ -5051,5 +5051,9 @@
   "Dismiss": "Закрити",
   "Keep": "Залишити",
   "Keep this outline on the board (K)": "Зберегти цей контур на дошці (K)",
-  "Search outline": "Контур пошуку"
+  "Search outline": "Контур пошуку",
+  "Recent imagery here": "Свіжі знімки тут",
+  "Recent imagery here · perimeter {date}": "Свіжі знімки тут · контур {date}",
+  "Site is larger than one box covers · showing its centre": "Об'єкт більший за одну область · показано його центр",
+  "That outline cannot anchor a box": "Від цього контуру не можна побудувати область"
 }

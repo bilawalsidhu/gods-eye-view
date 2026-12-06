@@ -4833,5 +4833,9 @@
   "Dismiss": "Verwerfen",
   "Keep": "Behalten",
   "Keep this outline on the board (K)": "Diesen Umriss behalten (K)",
-  "Search outline": "Suchumriss"
+  "Search outline": "Suchumriss",
+  "Recent imagery here": "Aktuelle Bilddaten hier",
+  "Recent imagery here · perimeter {date}": "Aktuelle Bilddaten hier · Brandfläche {date}",
+  "Site is larger than one box covers · showing its centre": "Standort ist größer als ein Bereich · seine Mitte wird gezeigt",
+  "That outline cannot anchor a box": "Dieser Umriss kann keinen Bereich verankern"
 }

@@ -714,6 +714,16 @@
   transform: scaleX(-1);
 }
 
+/* Recent imagery here: under the row, its label too long to share it. A
+   dated or translated label wraps onto a second line. */
+#entity-card .entity-card__action--imagery {
+  width: 100%;
+  height: auto;
+  min-height: 2.1rem;
+  white-space: normal;
+  text-align: center;
+}
+
 /* The full list of details folds under its heading; the heading opens it. */
 .entity-card__more > summary {
   list-style: none;

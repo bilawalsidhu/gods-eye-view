@@ -4942,5 +4942,9 @@
   "Dismiss": "Dispensar",
   "Keep": "Manter",
   "Keep this outline on the board (K)": "Manter este contorno no mapa (K)",
-  "Search outline": "Contorno da busca"
+  "Search outline": "Contorno da busca",
+  "Recent imagery here": "Imagens recentes aqui",
+  "Recent imagery here · perimeter {date}": "Imagens recentes aqui · perímetro {date}",
+  "Site is larger than one box covers · showing its centre": "O local é maior que uma área · mostrando o centro",
+  "That outline cannot anchor a box": "Esse contorno não pode ancorar uma área"
 }

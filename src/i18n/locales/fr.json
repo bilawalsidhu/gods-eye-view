@@ -4942,5 +4942,9 @@
   "Dismiss": "Fermer",
   "Keep": "Conserver",
   "Keep this outline on the board (K)": "Conserver ce contour sur la carte (K)",
-  "Search outline": "Contour de recherche"
+  "Search outline": "Contour de recherche",
+  "Recent imagery here": "Imagerie récente ici",
+  "Recent imagery here · perimeter {date}": "Imagerie récente ici · périmètre {date}",
+  "Site is larger than one box covers · showing its centre": "Le site dépasse une zone · son centre est affiché",
+  "That outline cannot anchor a box": "Ce contour ne peut pas ancrer une zone"
 }
