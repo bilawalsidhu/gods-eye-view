@@ -27,7 +27,7 @@ const newest = candidate('S2', '2026-09-20', 10);
 const middle = candidate('S2', '2026-09-18', 10);
 const oldest = candidate('S2', '2026-09-15', 10);
 
-function fixture({ siteCloud = fakeSiteCloud() } = {}) {
+function fixture({ siteCloud = fakeSiteCloud(), detail = '10m' } = {}) {
   const catalog = fakeCatalog();
   const timers = manualTimers();
   const thumbnails = fakeThumbnails();
@@ -41,7 +41,7 @@ function fixture({ siteCloud = fakeSiteCloud() } = {}) {
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
   });
-  layer.setParams({ detail: '10m' });
+  layer.setParams({ detail });
   const viewer = { camera: {} };
   bindFakeCesiumCamera(viewer, {});
   layer.init(viewer, { panel: { invalidate() {} } });
@@ -341,4 +341,23 @@ test("the look-back waits for the window's measurements", async () => {
   f.siteCloud.answer(cloudyNewest.key, { cloudPct: 2 });
   await settle();
   assert.equal(f.catalog.searches.length, 1, 'clear at the site: no look-back');
+});
+
+test('the HLS copy of an overpass measured cloudy is not a clear day', async () => {
+  const f = fixture({ detail: '30m' });
+  const s2 = candidate('S2', '2026-09-18', 5);
+  const s30 = candidate('S30', '2026-09-18', 5);
+  await searched(f, [s2, s30]);
+  f.siteCloud.answer(s2.key, { cloudPct: 60 });
+  await settle();
+  assert.notEqual(f.snap().recommended?.key, s30.key);
+  assert.equal(entry(f.snap(), s30.key).siteCloud?.cloudPct, 60);
+  assert.equal(
+    f.catalog.searches.length,
+    2,
+    'no clear day: the look-back runs',
+  );
+  f.layer.setParams({ maxCloud: '20' });
+  await settle();
+  assert.equal(entry(f.snap(), s30.key), undefined);
 });

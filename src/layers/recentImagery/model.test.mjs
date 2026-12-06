@@ -36,6 +36,7 @@ import {
   olderClearDays,
   olderDaysToMeasure,
   siteCloudPct,
+  siteKeyOf,
 } from './model.js';
 import { BOX, candidate } from './testDoubles.mjs';
 import { READOUT_WORDS } from './display.js';
@@ -1090,9 +1091,17 @@ test('an unmeasured 10 m day keeps the tile rule', () => {
   assert.equal(siteCloudPct(candidate('S2', '2026-12-05', 5)), null);
 });
 
-test('an HLS day ignores siteCloud', () => {
-  const day = site(candidate('S30', '2026-12-05', 60), 4);
+test('a Landsat day ignores siteCloud', () => {
+  const day = site(candidate('L30', '2026-12-05', 60), 4);
   assert.equal(siteCloudPct(day), null);
+  assert.equal(isClearDay(day), false);
+  assert.equal(withinMaxCloud(day, 20), false);
+});
+
+test('an HLS S30 day is judged by its Sentinel-2 overpass', () => {
+  const day = site(candidate('S30', '2026-12-05', 5), 60);
+  assert.equal(siteKeyOf(day), 'S2:2026-12-05');
+  assert.equal(siteCloudPct(day), 60);
   assert.equal(isClearDay(day), false);
   assert.equal(withinMaxCloud(day, 20), false);
 });
