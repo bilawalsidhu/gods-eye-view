@@ -164,11 +164,11 @@ export const liveCamerasWorkflow = defineWorkflow({
 const SATELLITE_GROUPS = [
   { value: 'stations', label: msg('Space stations') },
   { value: 'visual', label: msg('Brightest satellites') },
-  { value: 'gps-ops', label: 'GPS' },
-  { value: 'glo-ops', label: 'GLONASS' },
-  { value: 'galileo', label: 'Galileo' },
+  { value: 'gps-ops', label: 'GPS' }, // i18n-ignore: constellation name
+  { value: 'glo-ops', label: 'GLONASS' }, // i18n-ignore: constellation name
+  { value: 'galileo', label: 'Galileo' }, // i18n-ignore: constellation name
   { value: 'geo', label: msg('Geostationary') },
-  { value: 'starlink', label: 'Starlink' },
+  { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
 
 export const satellitePassWorkflow = defineWorkflow({
