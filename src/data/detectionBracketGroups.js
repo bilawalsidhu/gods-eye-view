@@ -295,7 +295,15 @@ export class DetectionBracketGroups {
     return false;
   }
 
-  finish(frame, live, append, boxesByLayer, uiRects = null, occupied = null) {
+  finish(
+    frame,
+    live,
+    append,
+    boxesByLayer,
+    uiRects = null,
+    occupied = null,
+    projectScreen = null,
+  ) {
     const groupedCells = this._groupedCells;
     let groupedCount = 0;
     const cellList = this._cellList;
@@ -418,6 +426,7 @@ export class DetectionBracketGroups {
         ((1 - (m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]) / w) *
           frame.height) /
         2;
+      if (projectScreen && !projectScreen(c)) continue;
       const index = c.airCount > c.count / 2 ? ensureAirportIndex() : null;
       if (c.airportIndex !== index) {
         c.airportIndex = index;

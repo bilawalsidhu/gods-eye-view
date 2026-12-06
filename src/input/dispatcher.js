@@ -61,7 +61,7 @@ import {
   nativeClickOf,
   releaseUnboundInput,
 } from '../render/rendererOf.js';
-import { sensorPickPosition } from './sensorPick.js';
+import { sensorPickMasked, sensorPickPosition } from './sensorPick.js';
 
 // A tool takes the pointer with a lease before it subscribes with one.
 export {
@@ -484,17 +484,23 @@ const DRILL_DEPTH = 16;
  *   handled overlay target hides the geometry beneath it from the click.
  */
 function createClickEvent(viewer, queryOf, at, gesture) {
-  const position = sensorPickPosition(viewer, at, canvasOf(viewer));
+  const canvas = canvasOf(viewer);
+  const masked = sensorPickMasked(viewer, at, canvas);
+  const position = masked
+    ? { x: at.x, y: at.y }
+    : sensorPickPosition(viewer, at, canvas);
   const { x, y } = position;
   const memo = new Map();
   const once = (key, compute) => {
     if (!memo.has(key)) memo.set(key, compute());
     return memo.get(key);
   };
-  const native = () => once('native', () => nativeClickOf(viewer, position));
-  const query = () => once('query', queryOf);
+  const native = () =>
+    masked ? null : once('native', () => nativeClickOf(viewer, position));
+  const query = () => (masked ? null : once('query', queryOf));
   /** The renderer's pick, with a window or not; null without a query port. */
   const pick = (window) => {
+    if (masked) return null;
     const q = query();
     return q ? (q.pick(x, y, window) ?? null) : null;
   };
@@ -562,10 +568,10 @@ function createClickEvent(viewer, queryOf, at, gesture) {
       return this.hit?.meta;
     },
     get surface() {
-      return !this.hit;
+      return !masked && !this.hit;
     },
     windowHit(width, height) {
-      if (covered) return { id: null, drawHit: null, surface: false };
+      if (covered || masked) return { id: null, drawHit: null, surface: false };
       return once(`windowHit:${width}x${height}`, () => {
         const picked = pick({ width, height });
         void native()?.native.pickWindow(width, height);

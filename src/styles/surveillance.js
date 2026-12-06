@@ -185,7 +185,9 @@ ${SENSOR_WARP_GLSL}
       nvg *= 1.0 - radius * radius * 0.2;
       nvg *= tubeMask;
 
-      out_FragColor = vec4(mix(original, clamp(nvg, 0.0, 1.0), intensity), 1.0);
+      // Blend against the same warped scene coordinate so fades never double-image.
+      vec3 warpedOriginal = texture(colorTexture, distUV).rgb;
+      out_FragColor = vec4(mix(warpedOriginal, clamp(nvg, 0.0, 1.0), intensity), 1.0);
     }
   `,
 };

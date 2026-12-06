@@ -134,7 +134,9 @@ ${SENSOR_WARP_GLSL}
       color *= mix(1.0, vig, 0.45 * intensity);
       color *= mix(1.0, bezel, intensity);
 
-      out_FragColor = vec4(mix(original, clamp(color, 0.0, 1.0), intensity), 1.0);
+      // Blend against the same warped scene coordinate so fades never double-image.
+      vec3 warpedOriginal = texture(colorTexture, distUV).rgb;
+      out_FragColor = vec4(mix(warpedOriginal, clamp(color, 0.0, 1.0), intensity), 1.0);
     }
   `,
 };

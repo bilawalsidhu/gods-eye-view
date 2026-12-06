@@ -3509,9 +3509,17 @@ function _projectGlyph(obj, vp, width, height) {
   _glyphScreen.y =
     (0.5 - (vp[1] * x + vp[5] * y + vp[9] * z + vp[13]) * invW * 0.5) * height;
   // A host-projected anchor above is already on the lens; this one moves to
-  // where the sensor's lens draws it.
-  if (_sensor.warp)
+  // where the sensor's lens draws it (rejecting out-of-texture source UVs).
+  if (_sensor.warp) {
+    if (
+      _glyphScreen.x < 0 ||
+      _glyphScreen.x > width ||
+      _glyphScreen.y < 0 ||
+      _glyphScreen.y > height
+    )
+      return null;
     warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
+  }
   return _glyphScreen;
 }
 
@@ -6840,10 +6848,23 @@ function _drawOverlay(frame) {
     const clipW = vp3 * px + vp7 * py + vp11 * pz + vp15;
     if (clipW <= 0) continue;
     const invW = 1 / clipW;
-    const sx =
+    _glyphScreen.x =
       ((vp0 * px + vp4 * py + vp8 * pz + vp12) * invW * 0.5 + 0.5) * width;
-    const sy =
+    _glyphScreen.y =
       (0.5 - (vp1 * px + vp5 * py + vp9 * pz + vp13) * invW * 0.5) * height;
+    if (_sensor.warp) {
+      if (
+        _glyphScreen.x < 0 ||
+        _glyphScreen.x > width ||
+        _glyphScreen.y < 0 ||
+        _glyphScreen.y > height
+      )
+        continue;
+      warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
+    }
+    const sx = _glyphScreen.x;
+    const sy = _glyphScreen.y;
+    if (!_insideSensorAperture(sx, sy, width, height)) continue;
     const drawW = _t2HalfW(
       state.lastType,
       state.lastBaseHalfW,
@@ -7216,9 +7237,28 @@ function _drawOverlay(frame) {
       row.exitAlpha = 0;
       continue;
     }
-    const sx = (((vp0 * x + vp4 * y + vp8 * z + vp12) / w) * 0.5 + 0.5) * width;
-    const sy =
+    _glyphScreen.x =
+      (((vp0 * x + vp4 * y + vp8 * z + vp12) / w) * 0.5 + 0.5) * width;
+    _glyphScreen.y =
       (0.5 - ((vp1 * x + vp5 * y + vp9 * z + vp13) / w) * 0.5) * height;
+    if (_sensor.warp) {
+      if (
+        _glyphScreen.x < 0 ||
+        _glyphScreen.x > width ||
+        _glyphScreen.y < 0 ||
+        _glyphScreen.y > height
+      ) {
+        row.exitAlpha = 0;
+        continue;
+      }
+      warpScenePixel(_glyphScreen, width, height, _sensor.k1, _sensor.k2);
+    }
+    const sx = _glyphScreen.x;
+    const sy = _glyphScreen.y;
+    if (!_insideSensorAperture(sx, sy, width, height)) {
+      row.exitAlpha = 0;
+      continue;
+    }
     const dx = sx - row.anchorX,
       dy = sy - row.anchorY;
     checkRect.x = sx + row.exitOffsetX;
@@ -7279,6 +7319,22 @@ function _drawOverlay(frame) {
   flushGlyphLayerCount();
   let groupedGlyphCount = 0;
   if (groupBrackets) {
+    const projectBadge =
+      _sensor.warp || _sensor.tube
+        ? (badge) => {
+            if (_sensor.warp) {
+              if (
+                badge.x < 0 ||
+                badge.x > width ||
+                badge.y < 0 ||
+                badge.y > height
+              )
+                return false;
+              warpScenePixel(badge, width, height, _sensor.k1, _sensor.k2);
+            }
+            return _insideSensorAperture(badge.x, badge.y, width, height);
+          }
+        : null;
     groupedGlyphCount = _bracketGroups.finish(
       frame,
       _renderIdentities,
@@ -7286,22 +7342,8 @@ function _drawOverlay(frame) {
       _boxesByLayerCounts,
       frame.uiRects,
       occupied,
+      projectBadge,
     );
-    // Group badges are placed from their members' projected centroid: under
-    // a sensor lens they move where it draws them, and under a tube those
-    // past the rim are dropped (no paint, no click).
-    if (_sensor.warp || _sensor.tube) {
-      const badges = _bracketGroups.badges;
-      let kept = 0;
-      for (let i = 0; i < badges.length; i++) {
-        const badge = badges[i];
-        if (_sensor.warp)
-          warpScenePixel(badge, width, height, _sensor.k1, _sensor.k2);
-        if (!_insideSensorAperture(badge.x, badge.y, width, height)) continue;
-        badges[kept++] = badge;
-      }
-      badges.length = kept;
-    }
     boxCount += _bracketGroups.badges.length - groupedGlyphCount;
   }
   const fadingCount = countFadingRenderEntries(renderEntries);

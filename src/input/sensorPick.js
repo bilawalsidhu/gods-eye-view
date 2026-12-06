@@ -10,12 +10,58 @@
 import { styleStagesOf } from '../styles/styleStages.js';
 import {
   SENSOR_INTENSITY_OFF,
+  TUBE_STYLES,
   WARP_STYLES,
+  insideAperture,
   lensCoefficients,
   unwarpScreenPixel,
 } from '../styles/sensorWarp.js';
 
 const _lens = { k1: 0, k2: 0 };
+const _probe = { x: 0, y: 0 };
+/** Intensity at which a sensor style's outer mask is fully black (opaque). */
+const OPAQUE_MASK_INTENSITY = 0.99;
+
+/**
+ * Whether a screen click lands on black pixels masked out by an active sensor
+ * tube aperture or lens bezel, where no world geometry is visible.
+ * @param {object} host
+ * @param {{x: number, y: number}} position CSS pixels on the canvas.
+ * @param {{clientWidth: number, clientHeight: number}|null} canvas
+ * @returns {boolean}
+ */
+export function sensorPickMasked(host, position, canvas) {
+  const stages = styleStagesOf(host);
+  if (!stages || !canvas || !position) return false;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!(w > 0) || !(h > 0)) return false;
+  let style = null;
+  let strongest = SENSOR_INTENSITY_OFF;
+  for (const name of WARP_STYLES) {
+    const stage = stages[name];
+    if (!stage?.enabled) continue;
+    const intensity = Number(stage.uniforms?.intensity) || 0;
+    if (!(intensity > SENSOR_INTENSITY_OFF)) continue;
+    if (
+      TUBE_STYLES.includes(name) &&
+      intensity >= OPAQUE_MASK_INTENSITY &&
+      !insideAperture(position.x, position.y, w, h)
+    )
+      return true;
+    if (intensity > strongest) {
+      strongest = intensity;
+      style = name;
+    }
+  }
+  if (!style || strongest < OPAQUE_MASK_INTENSITY) return false;
+  lensCoefficients(style, stages[style].uniforms, _lens);
+  if (_lens.k1 === 0 && _lens.k2 === 0) return false;
+  _probe.x = position.x;
+  _probe.y = position.y;
+  unwarpScreenPixel(_probe, w, h, _lens.k1, _lens.k2);
+  return _probe.x < 0 || _probe.x > w || _probe.y < 0 || _probe.y > h;
+}
 
 /**
  * The pick-buffer position for a screen click.

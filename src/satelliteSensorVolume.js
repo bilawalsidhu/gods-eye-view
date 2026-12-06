@@ -20,7 +20,7 @@
  * @module satelliteSensorVolume
  */
 import { orbitalDestination } from './cockpitOrbital.js';
-import { swathBands } from './cockpitSwath.js';
+import { initialBearingDeg, swathBands } from './cockpitSwath.js';
 import { fromDegreesInto } from './geo/ellipsoid.js';
 import { eastNorthUp, inverseFramePoint } from './geo/frames.js';
 
@@ -47,18 +47,38 @@ export const inOrbit = (altitudeM, onGround = false) =>
   Number.isFinite(altitudeM) &&
   altitudeM >= ORBITAL_MIN_ALTITUDE_M;
 
+/** Whether `sensor` has a drawable ground swath band at `altitudeM`. */
+export function hasDrawableSwath(sensor, altitudeM) {
+  if (!sensor || !Number.isFinite(altitudeM)) return false;
+  const band = swathBands(sensor, altitudeM).swath[0];
+  return Boolean(band && band.toKm > band.fromKm);
+}
+
 const destination = (lat, lon, bearingDeg, km) =>
   km === 0 ? { lat, lon } : orbitalDestination(lat, lon, bearingDeg, km * 1000);
 
 /** The point `alongKm` along the track then `acrossKm` square to it. */
 function scenePoint(centre, headingDeg, alongKm, acrossKm) {
+  if (alongKm === 0) {
+    return acrossKm >= 0
+      ? destination(centre.lat, centre.lon, headingDeg + 90, acrossKm)
+      : destination(centre.lat, centre.lon, headingDeg - 90, -acrossKm);
+  }
   const ahead =
-    alongKm >= 0
+    alongKm > 0
       ? destination(centre.lat, centre.lon, headingDeg, alongKm)
       : destination(centre.lat, centre.lon, headingDeg + 180, -alongKm);
+  // Great-circle heading turns with latitude (meridian convergence): use the
+  // local forward bearing at `ahead` before stepping square to the track.
+  const backBearing = initialBearingDeg(ahead, centre);
+  const localHeading = Number.isFinite(backBearing)
+    ? alongKm > 0
+      ? (backBearing + 180) % 360
+      : backBearing
+    : headingDeg;
   return acrossKm >= 0
-    ? destination(ahead.lat, ahead.lon, headingDeg + 90, acrossKm)
-    : destination(ahead.lat, ahead.lon, headingDeg - 90, -acrossKm);
+    ? destination(ahead.lat, ahead.lon, localHeading + 90, acrossKm)
+    : destination(ahead.lat, ahead.lon, localHeading - 90, -acrossKm);
 }
 
 /**

@@ -2379,9 +2379,17 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
         invW *
         0.5) *
     _canvasHeight;
-  // Under a sensor lens the scene point shows where the lens draws it; under
-  // a tube nothing outside the aperture is drawn at all.
-  if (_sensor.warp)
+  // Under a sensor lens the scene point shows where the lens draws it; points
+  // outside the source texture are black in the shader, and under a tube
+  // nothing outside the aperture is drawn at all.
+  if (_sensor.warp) {
+    if (
+      record.screen.x < 0 ||
+      record.screen.x > _canvasWidth ||
+      record.screen.y < 0 ||
+      record.screen.y > _canvasHeight
+    )
+      return null;
     warpScenePixel(
       record.screen,
       _canvasWidth,
@@ -2389,6 +2397,7 @@ function snapshotAndProject(entry, source, viewProjection, keyhole) {
       _sensor.k1,
       _sensor.k2,
     );
+  }
   if (
     _sensor.tube &&
     !insideAperture(

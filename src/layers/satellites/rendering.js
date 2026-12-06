@@ -807,11 +807,10 @@ export function createRendering({
     publishFocusTargetAt({ ...target, viewer: layerState._viewer });
   }
 
-  /** Baked ECEF points turned about the pole by `angle`, packed. */
-  function _turned(base, angle) {
+  /** Baked ECEF points turned about the pole by `angle`, packed into `out`. */
+  function _turned(base, angle, out = new Float64Array(base.length * 3)) {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
-    const out = new Float64Array(base.length * 3);
     for (let i = 0; i < base.length; i++) {
       const p = base[i];
       out[i * 3] = c * p.x - s * p.y;
@@ -823,7 +822,20 @@ export function createRendering({
 
   /** A ring's positions rotated from its bake-time frame to `gmst`'s. */
   function _ringPositions(path, gmst) {
-    return _turned(path.base, -(gmst - path.gmstAtBake));
+    if (
+      !path.ringBuffers ||
+      path.ringBuffers[0].length !== path.base.length * 3
+    ) {
+      const n = path.base.length * 3;
+      path.ringBuffers = [new Float64Array(n), new Float64Array(n)];
+      path.ringBufIdx = 0;
+    }
+    path.ringBufIdx ^= 1;
+    return _turned(
+      path.base,
+      -(gmst - path.gmstAtBake),
+      path.ringBuffers[path.ringBufIdx],
+    );
   }
 
   /**
@@ -836,18 +848,24 @@ export function createRendering({
       parts.orbits.computeOrbitChevrons?.(sat.satrec, bakeDate) ?? [];
     const meanMotion = Number(sat.satrec?.no); // radians per minute
     path.periodSec = meanMotion > 0 ? (2 * Math.PI * 60) / meanMotion : null;
-    path.chevrons = chevrons.map((chevron, k) => ({
-      atMs: chevron.atMs,
-      base: chevron.points,
-      item: {
-        id: `${path.item.id}:chevron:${k}`,
-        positions: null,
-        widthPx: path.item.widthPx,
-        mode: '3d',
-        style: path.item.style,
-        show: path.item.show,
-      },
-    }));
+    path.chevrons = chevrons.map((chevron, k) => {
+      const n = chevron.points.length * 3;
+      return {
+        atMs: chevron.atMs,
+        base: chevron.points,
+        buffers: [new Float64Array(n), new Float64Array(n)],
+        bufIdx: 0,
+        item: {
+          id: `${path.item.id}:chevron:${k}`,
+          positions: null,
+          widthPx: path.item.widthPx,
+          mode: '3d',
+          style: path.item.style,
+          show: path.item.show,
+        },
+      };
+    });
+    path.chevronItems = path.chevrons.map((chevron) => chevron.item);
   }
 
   /**
@@ -856,10 +874,17 @@ export function createRendering({
    * @returns {object[]} Their items, to upsert with the ring's.
    */
   function _chevronItems(path, gmst, nowMs) {
-    if (!path.chevrons?.length) return [];
+    const chevrons = path.chevrons;
+    if (!chevrons?.length) return [];
     const angle = -(gmst - path.gmstAtBake);
-    return path.chevrons.map((chevron) => {
-      chevron.item.positions = _turned(chevron.base, angle);
+    for (let i = 0; i < chevrons.length; i++) {
+      const chevron = chevrons[i];
+      chevron.bufIdx ^= 1;
+      chevron.item.positions = _turned(
+        chevron.base,
+        angle,
+        chevron.buffers[chevron.bufIdx],
+      );
       chevron.item.style = path.item.style;
       chevron.item.show =
         path.item.show !== false &&
@@ -868,8 +893,8 @@ export function createRendering({
           path.periodSec > 0 &&
           chevronNear(chevron.atMs, nowMs, path.periodSec)
         );
-      return chevron.item;
-    });
+    }
+    return path.chevronItems;
   }
 
   /** The chevrons' items as they are, restyled and reshown from the ring. */
@@ -1004,6 +1029,7 @@ export function createRendering({
             path.base = fresh;
             path.bakeMs = nowMs;
             path.gmstAtBake = gmst;
+            path.lastRotatedMs = nowMs;
             path.item.positions = _ringPositions(path, gmst);
             _bakeChevrons(path, sat, nowDate);
             const kept = new Set(_chevronIds(path));
@@ -1013,6 +1039,8 @@ export function createRendering({
           }
         }
       }
+      if (path.lastRotatedMs === nowMs) continue;
+      path.lastRotatedMs = nowMs;
       path.item.positions = _ringPositions(path, gmst);
       changed.push(path.item, ..._chevronItems(path, gmst, nowMs));
     }

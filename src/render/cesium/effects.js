@@ -157,6 +157,7 @@ export function createCesiumEffects(
   let offFrame = null;
   let stepTimer = null;
   let stepHz = 0;
+  let suspended = false;
   let disposed = false;
   const started = performance.now();
 
@@ -273,15 +274,17 @@ export function createCesiumEffects(
       release();
       release = null;
     }
-    if (stepped !== stepHz) {
+    const targetStepHz = suspended ? 0 : stepped;
+    if (targetStepHz !== stepHz) {
       stopStepTimer();
-      if (stepped > 0) {
-        stepHz = stepped;
+      if (targetStepHz > 0) {
+        stepHz = targetStepHz;
         stepTimer = every(
           () => {
-            if (!gone()) frame.requestRender('effects:animated-step');
+            if (!gone() && !suspended)
+              frame.requestRender('effects:animated-step');
           },
-          Math.round(1000 / stepped),
+          Math.round(1000 / targetStepHz),
         );
         // Under Node (tests, tooling) the clock must not keep the process up.
         stepTimer?.unref?.();
@@ -498,6 +501,14 @@ export function createCesiumEffects(
 
   return {
     port,
+    /** Pause or resume stepped shader timers when the renderer suspends. */
+    setSuspended(hidden) {
+      const next = Boolean(hidden);
+      if (next === suspended) return;
+      suspended = next;
+      if (suspended) stopStepTimer();
+      else if (!gone()) apply();
+    },
     /** Removes the port's stages and gives the scene's bloom back. */
     dispose() {
       if (disposed) return;

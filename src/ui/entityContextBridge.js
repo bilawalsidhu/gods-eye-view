@@ -4,6 +4,7 @@ import { assistantLocation } from './assistantLocation.js';
 import { resolvePickedContext } from '../data/pickedContext.js';
 import { destinationPoint, initialBearingDeg } from '../geoDistance.js';
 import {
+  hasDrawableSwath,
   inOrbit,
   ORBITAL_MIN_ALTITUDE_M,
   sensorVolume,
@@ -805,6 +806,12 @@ export function installEntityContext({
     ringPositions = null;
     ringVolume = null;
   }
+  function satelliteLayerOff() {
+    if (!ringKey?.startsWith('satellites:')) return false;
+    const dm = getDataManager?.();
+    if (!dm) return false;
+    return !store.liveLayers().some((row) => row.id === 'satellites');
+  }
   function setRadiusRing(centre, radiusKm, { owned } = {}) {
     if (owned !== undefined) ringOwned = owned;
     // A hand-over of ownership alone leaves the ring as it is.
@@ -826,6 +833,10 @@ export function installEntityContext({
     // Prefer a moving item's tracked position, then its latest record.
     const card = store.card;
     ringKey = centre.key === undefined ? (card?.key ?? null) : centre.key;
+    if (satelliteLayerOff()) {
+      setRadiusRing(null);
+      return;
+    }
     if (ringFollowsCard())
       centre = trackedCentre(card) ?? recordCentre(card) ?? centre;
     // A satellite with no bearing of its own this time keeps the one it
@@ -972,6 +983,10 @@ export function installEntityContext({
   const stopRingScope = watch(
     () => [store.layerRevision, store.managerVersion],
     () => {
+      if (ringVolume && satelliteLayerOff()) {
+        setRadiusRing(null);
+        return;
+      }
       if (
         !ringOwned &&
         (ringPositions || ringVolume) &&
@@ -991,6 +1006,7 @@ export function installEntityContext({
     pick,
     flyToPose,
     setRadiusRing,
+    hasDrawableSwath,
     coverRadiusRing,
     follow,
     unfollow(card) {
