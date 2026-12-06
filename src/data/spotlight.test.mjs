@@ -1462,3 +1462,31 @@ test('canonical class names are what the predicate understands', () => {
   assert.equal(canonicalSpotlightSatelliteClass('spy'), null);
   assert.equal(canonicalSpotlightSatelliteClass(7), null);
 });
+
+test('group filter matches multi-group satellite records via record.groups', () => {
+  const gps = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'group', op: 'eq', value: 'gps-ops' }],
+  });
+  // First accepted tag was 'visual', while 'gps-ops' is carried in `groups`.
+  assert.equal(
+    gps('satellites', { group: 'visual', groups: ['visual', 'gps-ops'] }),
+    true,
+  );
+  assert.equal(
+    gps('satellites', { group: 'galileo', groups: ['galileo'] }),
+    false,
+  );
+  const notGps = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'group', op: 'neq', value: 'gps-ops' }],
+  });
+  assert.equal(
+    notGps('satellites', { group: 'visual', groups: ['visual', 'gps-ops'] }),
+    false,
+  );
+  assert.equal(
+    notGps('satellites', { group: 'galileo', groups: ['galileo'] }),
+    true,
+  );
+});
