@@ -41,6 +41,7 @@ import { cycloneProxy } from './cyclones.js';
 import { windProxy } from './wind.js';
 import { libraryProxy } from './library.js';
 import { layerCountsEndpoint } from './common/layerCounts.js';
+import { magnetosphereProxy } from './magnetosphere.js';
 
 /**
  * Construct the local provider plugins in their established order.
@@ -94,6 +95,7 @@ function localProviderPlugins({
     airQualityFieldProxy(),
     airQualityModelProxy(),
     mapillaryProxy(),
+    magnetosphereProxy(),
     firePerimetersProxy(),
     gnssIntegrityProxy(),
     libraryProxy(),

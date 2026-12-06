@@ -4736,5 +4736,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 貸出可 {bikes}台 · 返却可 {docks}台 · 収容 {capacity}台",
   "newest clear day · {days} days ago": "雲の少ない最新の日 · {days}日前",
   "no clear day in {days} days · newest shown, {percent}% cloud": "{days}日間に雲の少ない日なし · 最新を表示、雲量 {percent}%",
-  "no clear day in {days} days · newest shown": "{days}日間に雲の少ない日なし · 最新を表示"
+  "no clear day in {days} days · newest shown": "{days}日間に雲の少ない日なし · 最新を表示",
+  "NOAA SWPC solar wind": "NOAA SWPC 太陽風",
+  "extrapolated": "外挿",
+  "Solar wind feed unavailable": "太陽風フィードを利用できません",
+  "Field lines not re-traced · previous lines kept": "磁力線は再追跡されていません · 前の磁力線を保持",
+  "Magnetosphere": "磁気圏"
 }
