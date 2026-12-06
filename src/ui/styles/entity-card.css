@@ -1641,7 +1641,7 @@
   gap: 0.3rem;
 }
 
-.run-detail__item-actions .ui-button {
+.run-detail__item-actions .ui-button--action {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;

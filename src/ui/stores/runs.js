@@ -18,6 +18,12 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const selectedRunId = ref(null);
   /** Bumped when something asks Context to come forward on Runs. */
   const revealRevision = ref(0);
+  /**
+   * Where a run can start, as TOOLS ▸ Workflows lists it: `[{key, label}]`,
+   * best first, republished by the app as the selection, the drawn shapes
+   * and the connection change. The scope itself is read when a run starts.
+   */
+  const scopeOptions = shallowRef([]);
   let host = null;
   let offs = [];
 
@@ -30,6 +36,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     host = next ? markRaw(next) : null;
     runs.value = host?.runs.list() ?? [];
     workflows.value = host?.registry.list() ?? [];
+    publishScopes(host ? (host.scopes?.() ?? []) : []);
     if (!host) return;
     offs = [
       host.runs.subscribe((list) => {
@@ -41,6 +48,19 @@ export const useRunsStore = defineStore('gev-runs', () => {
         workflows.value = list;
       }),
     ];
+  }
+
+  /** Replace the listed places a run can start from, when they changed. */
+  function publishScopes(list) {
+    const next = (list ?? []).map(({ key, label }) => ({ key, label }));
+    const same =
+      next.length === scopeOptions.value.length &&
+      next.every(
+        (option, i) =>
+          option.key === scopeOptions.value[i].key &&
+          option.label === scopeOptions.value[i].label,
+      );
+    if (!same) scopeOptions.value = next;
   }
 
   /** Bring Context forward on Runs, on one run's detail or on the list. */
@@ -72,7 +92,9 @@ export const useRunsStore = defineStore('gev-runs', () => {
     shown,
     selectedRunId,
     revealRevision,
+    scopeOptions,
     connect,
+    publishScopes,
     reveal,
     start,
     show: () => {

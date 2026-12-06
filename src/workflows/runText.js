@@ -5,7 +5,7 @@
  * with its plural is written in the page language when the run ends (see
  * coreWorkflows.js), since the catalog check reads plurals only from tn().
  */
-import { formatDate, formatNumber, msg, t } from '../i18n/index.js';
+import { formatDate, formatNumber, getLocale, msg, t } from '../i18n/index.js';
 
 const TIME = {
   hour: '2-digit',
@@ -58,6 +58,27 @@ export function scopeLabel(scope) {
   return '';
 }
 
+/** A failed run's reason by its code, for pages not in English. */
+const FAILURE_TEXT = {
+  invalid_arguments: msg('The workflow could not use these settings.'),
+  unavailable: msg('The data source is not available right now.'),
+  unsupported: msg('This workflow is not available here.'),
+  malformed: msg('The data source sent an answer that could not be read.'),
+  retry_later: msg('The data source is busy. Try again in a moment.'),
+  internal: msg('The workflow stopped with an error.'),
+};
+const FAILED = msg('Failed');
+
+/**
+ * Why a run failed: an English page shows the tool's own message (written in
+ * English, and the most precise), another language its code's text.
+ */
+function failureText(error) {
+  if (/^en\b/i.test(getLocale() || 'en') && error?.message)
+    return error.message;
+  return t(FAILURE_TEXT[error?.code] ?? FAILED);
+}
+
 /** A run's state in a few words: its summary once it succeeded. */
 export function runStatusText(run) {
   switch (run?.status) {
@@ -68,7 +89,7 @@ export function runStatusText(run) {
     case 'succeeded':
       return run.summary || t('Done');
     case 'failed':
-      return run.error?.message || t('Failed');
+      return failureText(run.error);
     case 'cancelled':
       return t('Cancelled');
     default:

@@ -157,3 +157,113 @@ test('with nowhere to run, the section says how to get a place and Run is off', 
   assert.match($('.workflow-hint').textContent, /draw a shape/);
   assert.equal(button('live_cameras', 'run').disabled, true);
 });
+
+test('the places follow the store: mounted before workflows connect, the list fills when they do and changes without reopening', async (t) => {
+  globalThis.localStorage.setItem('gevWorkflowsOpen', '1');
+  document.body.replaceChildren();
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [waiting('find_cctv_cameras')] }),
+  });
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  const app = createApp(WorkflowsSection).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    app.unmount();
+    store.connect(null);
+    globalThis.localStorage.removeItem('gevWorkflowsOpen');
+  });
+  assert.equal($('.workflow-scope'), null);
+  let now = [VIEW];
+  store.connect({ runs, registry, scopes: () => now });
+  await nextTick();
+  const labels = () =>
+    [...document.querySelectorAll('.workflow-scope__select option')].map(
+      (o) => o.textContent,
+    );
+  assert.deepEqual(labels(), ['This view']);
+  assert.equal(button('live_cameras', 'run').disabled, false);
+  now = [SELECTED, VIEW];
+  store.publishScopes(now);
+  await nextTick();
+  assert.deepEqual(labels(), ['Selected: Congress at 6th', 'This view']);
+  // The place already chosen stays chosen.
+  assert.equal($('.workflow-scope__select').value, 'view');
+  button('live_cameras', 'run').click();
+  await nextTick();
+  assert.equal(runs.list()[0].resolvedInput.scope.kind, 'scene');
+});
+
+test('Run refuses when the place the list shows is gone, rather than run somewhere else', async (t) => {
+  let now = [SELECTED, VIEW];
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [waiting('find_cctv_cameras')] }),
+  });
+  globalThis.localStorage.setItem('gevWorkflowsOpen', '1');
+  document.body.replaceChildren();
+  const pinia = createPinia();
+  const store = useRunsStore(pinia);
+  store.connect({ runs, registry, scopes: () => now });
+  const app = createApp(WorkflowsSection).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => {
+    app.unmount();
+    store.connect(null);
+    globalThis.localStorage.removeItem('gevWorkflowsOpen');
+  });
+  await nextTick();
+  // Another item was picked; the list has not caught up yet.
+  now = [
+    { ...SELECTED, label: 'Selected: Lamar at 5th', scope: { ...SELECTED.scope, id: 'austin-2' } },
+    VIEW,
+  ];
+  button('live_cameras', 'run').click();
+  await nextTick();
+  assert.equal(runs.list().length, 0);
+  assert.equal(
+    $('.workflow-message').textContent,
+    'Live cameras here cannot run on Selected: Congress at 6th.',
+  );
+});
+
+test('an emptied number field runs with the control’s default, and a toggle is a kit checkbox', async (t) => {
+  const { runs } = mount(t);
+  await open();
+  button('satellite_pass', 'setup').click();
+  await nextTick();
+  const hours = $('#workflow-setup-satellite_pass [data-param="hours"] input');
+  hours.value = '';
+  hours.dispatchEvent(new Event('input'));
+  const visible = $('#workflow-setup-satellite_pass .ui-checkbox[data-param="visibleOnly"] input');
+  visible.checked = true;
+  visible.dispatchEvent(new Event('change'));
+  await nextTick();
+  $('#workflow-setup-satellite_pass').dispatchEvent(new Event('submit', { cancelable: true }));
+  await nextTick();
+  const [run] = runs.list();
+  assert.equal(run.resolvedInput.params.hours, 24);
+  assert.equal(run.resolvedInput.params.visibleOnly, true);
+});
+
+test('a moving item is not where Next satellite pass runs', async (t) => {
+  const ship = {
+    key: 'selected',
+    label: 'Selected: Ever Given',
+    scope: { kind: 'entity', layer: 'ais-live-vessels', id: '353136000', position: { lat: 30, lon: 32.5 }, name: 'Ever Given', moving: true },
+  };
+  const { runs } = mount(t, { scopes: [ship, VIEW] });
+  await open();
+  button('satellite_pass', 'run').click();
+  await nextTick();
+  assert.equal(runs.list().length, 0);
+  assert.equal(
+    $('.workflow-message').textContent,
+    'Next satellite pass cannot run on Selected: Ever Given.',
+  );
+});

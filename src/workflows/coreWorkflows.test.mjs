@@ -238,3 +238,45 @@ test('no pass in the window is a note, not a failure', async () => {
   });
   assert.equal(done.evidence.length, 1, 'the satellite row only');
 });
+
+test('with only visible passes asked for, none to see says so, not "no pass"', async () => {
+  const runs = setup();
+  const run = runs.start({
+    workflowId: 'satellite_pass',
+    params: { minElevationDeg: 80, hours: 1, visibleOnly: true },
+    scope: {
+      kind: 'entity',
+      layer: 'cctv',
+      id: 'c',
+      position: { lat: 0, lon: 0 },
+    },
+  });
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded');
+  assert.deepEqual(done.fallbacks.at(-1), {
+    text: 'No visible pass above {deg}° in the next {hours} hours.',
+    values: { deg: 80, hours: 1 },
+  });
+  assert.deepEqual(done.summary, {
+    text: 'No visible pass in the next {hours} hours',
+    values: { hours: 1 },
+  });
+});
+
+test('Next satellite pass does not start from a moving item', () => {
+  const runs = setup();
+  assert.throws(
+    () =>
+      runs.start({
+        workflowId: 'satellite_pass',
+        scope: {
+          kind: 'entity',
+          layer: 'satellites',
+          id: '25544',
+          position: { lat: -40, lon: 150 },
+          moving: true,
+        },
+      }),
+    { code: 'invalid_scope' },
+  );
+});

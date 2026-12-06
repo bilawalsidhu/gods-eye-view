@@ -62,6 +62,8 @@ function scopeProblem(def, scope) {
       return 'an entity scope needs its id';
     if (scope.position !== undefined && !isPoint(scope.position))
       return 'the entity position is not a point on the globe';
+    if (scope.moving === true && def.appliesTo.moving === false)
+      return `${def.workflowId} does not start from a moving item`;
   }
   if (kind === 'aoi') {
     const { geometry, positions } = scope;

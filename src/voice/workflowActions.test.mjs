@@ -3,6 +3,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { composeCatalog, defineTool, ToolError } from '../tools/catalog.js';
+import { createDefaultPlaceSearch } from '../search/defaults.js';
+import { CITY_POIS } from '../cityPois.js';
+import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
 import { runWorkflowAction } from './workflowActions.js';
@@ -126,6 +129,7 @@ test('a spot said as coordinates is a point; without a place it runs here, or on
     lat: 50.45,
     lng: 30.52,
     label: '50.45, 30.52',
+    types: ['coordinate'],
     exact: true,
     viewport: {
       southwest: { lat: 50.4, lng: 30.47 },
@@ -206,4 +210,79 @@ test('an unknown workflow names the ones there are; an unknown place, a busy wor
     (await runWorkflowAction(null, { workflow: 'cameras' }, {})).code,
     'UNAVAILABLE',
   );
+});
+
+function coreWorkflows(scopes = []) {
+  const registry = createWorkflowRegistry();
+  for (const def of CORE_WORKFLOWS) registry.register(def);
+  const started = [];
+  return {
+    started,
+    registry,
+    scopes: () => scopes,
+    start(request) {
+      started.push(request);
+      return { run: { runId: `r${started.length}` } };
+    },
+    runs: {
+      done: async () => ({
+        status: 'succeeded',
+        toolSummary: 'ok',
+        evidence: [],
+      }),
+      get: () => null,
+    },
+  };
+}
+
+test('a bundled city is searched as the city, not as a point at its first landmark', async () => {
+  let fetched = 0;
+  const search = createDefaultPlaceSearch({
+    presets: CITY_POIS,
+    resolveApiKey: () => '',
+    fetchImpl: async () => {
+      fetched += 1;
+      throw new Error('offline');
+    },
+    endpoints: { photon: null, nominatim: 'https://invalid.example/' },
+  });
+  const workflows = coreWorkflows();
+  const result = await runWorkflowAction(
+    workflows,
+    { workflow: 'live cameras', place: 'Austin' },
+    { placeSearch: search },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(fetched, 0, 'the bundled city answers');
+  const { scope } = workflows.started[0];
+  assert.equal(scope.geometry, 'polygon');
+  assert.ok(CORE_WORKFLOWS[0].toArgs({ limit: 25 }, scope).area.bbox);
+});
+
+test('here, a workflow skips a place it does not take: a moving item is no observer', async () => {
+  const iss = {
+    key: 'selected',
+    label: 'Selected: ISS',
+    scope: {
+      kind: 'entity',
+      layer: 'satellites',
+      id: '25544',
+      position: { lat: -40, lon: 150 },
+      name: 'ISS',
+      moving: true,
+    },
+  };
+  const workflows = coreWorkflows([iss, VIEW]);
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'next satellite pass' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[0].scope.kind, 'scene');
+  await runWorkflowAction(
+    workflows,
+    { workflow: 'live cameras' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(workflows.started[1].scope.id, '25544', 'cameras near it do');
 });

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { annotationOverlay, drawnScope, runScopes } from './workflows.js';
+import { nextTick } from 'vue';
+import { createPinia } from 'pinia';
+import { useEntityCardStore } from '../ui/stores/entityCard.js';
+import { useRunsStore } from '../ui/stores/runs.js';
+import {
+  annotationOverlay,
+  drawnScope,
+  installWorkflows,
+  runScopes,
+  viewOf,
+} from './workflows.js';
 
 function fakeBoard({ duplicateOf = null } = {}) {
   const marks = new Map();
@@ -32,7 +42,7 @@ function fakeBoard({ duplicateOf = null } = {}) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('a marker becomes a lasting pin that does not fly the camera, and removing it removes that pin', async () => {
+test('a marker becomes a lasting workflow-owned pin that does not fly the camera, and removing it removes that pin', async () => {
   const board = fakeBoard();
   const remove = annotationOverlay(board)({
     kind: 'marker',
@@ -42,6 +52,7 @@ test('a marker becomes a lasting pin that does not fly the camera, and removing 
   await settle();
   assert.deepEqual(board.calls[0].specs[0], {
     type: 'pin',
+    manual: true,
     latitude: 30.27,
     longitude: -97.74,
     label: 'Cam 4',
@@ -49,6 +60,7 @@ test('a marker becomes a lasting pin that does not fly the camera, and removing 
   });
   assert.equal(board.calls[0].options.persist, true);
   assert.equal(board.calls[0].options.flyTo, false);
+  assert.equal(board.calls[0].options.owner, 'workflow');
   remove();
   await settle();
   assert.deepEqual(board.removed, ['m1']);
@@ -177,4 +189,154 @@ test('scopes: the selected item with a position, then the drawn shape, then the 
     [],
     'an item with no position, no shape and no view: nowhere to run',
   );
+});
+
+test('a dropped pin is the drawn place, as a point, and the newest drawing wins', () => {
+  const pin = {
+    id: 'p',
+    type: 'pin',
+    manual: true,
+    anchor: { lat: 50, lon: 30, height: 0 },
+    name: 'Spot',
+  };
+  const view = { rect: { west: 0, south: 0, east: 2, north: 2 } };
+  const alone = runScopes({ marks: [pin], view });
+  assert.deepEqual(alone[0], {
+    key: 'drawn',
+    label: 'Drawn: Spot',
+    scope: {
+      kind: 'aoi',
+      geometry: 'point',
+      positions: [{ lat: 50, lon: 30 }],
+      name: 'Spot',
+    },
+  });
+  assert.equal(drawnScope([area(), pin]).geometry, 'point');
+  assert.equal(
+    drawnScope([pin, area()]).geometry,
+    'polygon',
+    'an area drawn after the pin wins',
+  );
+  assert.equal(
+    drawnScope([area(), { ...pin, hidden: true }]).geometry,
+    'polygon',
+  );
+});
+
+test('a moving item is marked moving; a view with no ground in it is no place', () => {
+  const [iss] = runScopes({
+    card: {
+      title: 'ISS (ZARYA)',
+      identity: { layerId: 'satellites', id: '25544', lat: -40.1, lon: 150.2 },
+    },
+  });
+  assert.equal(iss.scope.moving, true);
+  const [camera] = runScopes({
+    card: {
+      title: 'Congress at 6th',
+      identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+    },
+  });
+  assert.equal('moving' in camera.scope, false);
+  assert.deepEqual(
+    runScopes({
+      view: {
+        rect: { west: -180, south: -90, east: 180, north: 90 },
+        groundFootprint: false,
+      },
+    }),
+    [],
+  );
+});
+
+test('viewOf reads the camera box "south,west|north,east" as a view', () => {
+  assert.deepEqual(viewOf('30.1000,-97.9000|30.5000,-97.5000'), {
+    rect: { west: -97.9, south: 30.1, east: -97.5, north: 30.5 },
+  });
+  assert.equal(viewOf(null), null);
+  assert.equal(viewOf(''), null);
+  assert.equal(viewOf('30,x|31,-97'), null);
+});
+
+function installed(t, { currentView = null, annotations = null } = {}) {
+  const pinia = createPinia();
+  const workflows = installWorkflows({
+    pinia,
+    annotations,
+    catalog: { get: () => null, call: async () => ({}) },
+    run: async () => ({}),
+    currentView,
+  });
+  t.after(() => workflows.destroy());
+  return {
+    workflows,
+    cards: useEntityCardStore(pinia),
+    store: useRunsStore(pinia),
+  };
+}
+
+test('"This view" is the camera’s view when the run starts, not an older copy', (t) => {
+  let bounds = '30.0000,-98.0000|31.0000,-97.0000';
+  const { workflows } = installed(t, { currentView: () => viewOf(bounds) });
+  const viewScope = () =>
+    workflows.scopes().find((option) => option.key === 'view').scope.bounds;
+  assert.deepEqual(viewScope(), { west: -98, south: 30, east: -97, north: 31 });
+  bounds = '50.0000,30.0000|51.0000,31.0000';
+  assert.deepEqual(viewScope(), { west: 30, south: 50, east: 31, north: 51 });
+});
+
+test('a card whose position Context withholds or blurs is no place to run from', (t) => {
+  const { workflows, cards } = installed(t);
+  const camera = {
+    layerId: 'cctv',
+    title: 'Congress at 6th',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+  };
+  const selected = () =>
+    workflows.scopes().some((option) => option.key === 'selected');
+  cards.card = camera;
+  assert.equal(selected(), true);
+  cards.card = { ...camera, positionUnconfirmed: true };
+  assert.equal(selected(), false, 'withheld');
+  cards.card = { ...camera, layerId: 'wildlife-sightings', obscured: true };
+  assert.equal(selected(), false, 'blurred to a cell');
+  const receiver = {
+    layerId: 'local-adsb',
+    title: 'N123AB',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'local-adsb', id: 'a1b2c3', lat: 30.27, lon: -97.74 },
+  };
+  cards.card = receiver;
+  assert.equal(cards.locationWithheld, true, 'its source is off');
+  assert.equal(selected(), false, 'a private receiver while its source is off');
+});
+
+test('the listed places follow the selection and the board', async (t) => {
+  const listeners = new Set();
+  let marks = [];
+  const annotations = {
+    list: () => marks,
+    onChange: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+  const { cards, store } = installed(t, { annotations });
+  const keys = () => store.scopeOptions.map((option) => option.key);
+  assert.deepEqual(keys(), []);
+  cards.card = {
+    layerId: 'cctv',
+    title: 'Congress at 6th',
+    lat: 30.27,
+    lon: -97.74,
+    identity: { layerId: 'cctv', id: 'austin-1', lat: 30.27, lon: -97.74 },
+  };
+  await nextTick();
+  assert.deepEqual(keys(), ['selected']);
+  marks = [area({ name: 'Depot' })];
+  for (const fn of listeners) fn();
+  assert.deepEqual(keys(), ['selected', 'drawn']);
 });

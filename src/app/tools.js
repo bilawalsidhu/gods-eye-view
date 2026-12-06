@@ -28,7 +28,7 @@ import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
 import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
-import { installWorkflows } from './workflows.js';
+import { installWorkflows, viewOf } from './workflows.js';
 import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
@@ -254,6 +254,7 @@ export function createApplicationTools({
         catalog: () =>
           workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
         run: (name, args) => voiceCommands.runner(name, args, { signal }),
+        currentView: () => viewOf(viewBoundsOf(viewer)),
       })
     : null;
   if (workflows) defer(() => workflows.destroy());

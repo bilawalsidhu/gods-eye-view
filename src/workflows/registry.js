@@ -45,6 +45,7 @@ const nameList = (id, value, allowed, what) => {
 
 function defineControl(id, control) {
   const { param, kind, label, min, max, step, options } = control ?? {};
+  const initial = control?.default;
   if (!PARAM.test(String(param))) fail(id, `a control needs a param name`);
   if (!CONTROL_KINDS.includes(kind))
     fail(id, `control ${param} has an unknown kind ${kind}`);
@@ -56,6 +57,22 @@ function defineControl(id, control) {
         fail(id, `control ${param} ${key} must be a number`);
     if (min !== undefined && max !== undefined && min > max)
       fail(id, `control ${param} min is above max`);
+    // The browser refuses to submit a number that is out of range or off
+    // the step grid, which starts at min: the default must be one it takes.
+    if (initial !== undefined) {
+      if (!Number.isFinite(initial))
+        fail(id, `control ${param} default must be a number`);
+      if (
+        (min !== undefined && initial < min) ||
+        (max !== undefined && initial > max)
+      )
+        fail(id, `control ${param} default is out of range`);
+      if (step !== undefined && min !== undefined) {
+        const steps = (initial - min) / step;
+        if (Math.abs(steps - Math.round(steps)) > 1e-9)
+          fail(id, `control ${param} default is not on the step grid`);
+      }
+    }
   }
   if (kind === 'select') {
     if (
@@ -83,7 +100,9 @@ function defineControl(id, control) {
  * - `group`: one of WORKFLOW_GROUPS.
  * - `appliesTo.scopes`: what a run may start from (at least one).
  *   `appliesTo.layers` and `appliesTo.geometry`, when given, narrow where
- *   it is suggested (see workflowApplies).
+ *   it is suggested (see workflowApplies). `appliesTo.moving: false` keeps
+ *   a moving item (an aircraft, a ship, a satellite) from being where it
+ *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
  *   min?, max?, step?, options?, default?}`.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
@@ -151,6 +170,7 @@ export function defineWorkflow({
         'appliesTo.geometry',
       ),
       scopes,
+      moving: appliesTo?.moving !== false,
     }),
     controls: Object.freeze(frozenControls),
     ...(toArgs ? { toArgs } : {}),
@@ -178,6 +198,21 @@ export function findWorkflow(defs, name) {
         def.phrases.includes(wanted),
     ) ?? null
   );
+}
+
+/**
+ * Whether a run of this workflow may start from a scope: its kind, a drawn
+ * shape's geometry, and whether a moving item will do.
+ */
+export function scopeFits(def, scope) {
+  if (!scope || !def?.appliesTo.scopes.includes(scope.kind)) return false;
+  if (
+    scope.kind === 'aoi' &&
+    def.appliesTo.geometry.length &&
+    !def.appliesTo.geometry.includes(scope.geometry)
+  )
+    return false;
+  return !(scope.moving === true && def.appliesTo.moving === false);
 }
 
 /** A workflow's params as its controls start: each control's `default`. */

@@ -1294,7 +1294,15 @@ test('"run satellite pass here" runs on the first place a run can start, and say
   await enter('run live cameras here');
   assert.match(
     $('#gev-omnibar [role="alert"]').textContent,
-    /Select something, draw a shape or move the view/,
+    /Select something on the map, draw a shape, or move the view/,
+  );
+  // Outside English the refusal keeps its reason, translated.
+  t.after(() => setLocale('en'));
+  setLocale('de');
+  await enter('run live cameras here');
+  assert.match(
+    $('#gev-omnibar [role="alert"]').textContent,
+    /Etwas auf der Karte auswählen, eine Form zeichnen/,
   );
 });
 

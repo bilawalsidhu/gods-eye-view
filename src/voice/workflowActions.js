@@ -6,7 +6,11 @@
  * other does; the camera stays where it is.
  */
 import { placeScope } from '../workflows/placeScope.js';
-import { defaultParams, findWorkflow } from '../workflows/registry.js';
+import {
+  defaultParams,
+  findWorkflow,
+  scopeFits,
+} from '../workflows/registry.js';
 
 const ACTION = 'run_workflow';
 const refusal = (code, say, extra = {}) => ({
@@ -22,14 +26,23 @@ const NO_SCOPE = {
   drawn: 'No shape is drawn.',
 };
 
-/** A geocoded place as `placeScope` reads it: its viewport, unless exact. */
+/** Answers that are a spot, not an area: typed coordinates, a landmark. */
+const SPOT_TYPES = new Set(['coordinate', 'point_of_interest']);
+
+/**
+ * A geocoded place as `placeScope` reads it: a city or region with its
+ * viewport (a bundled city is exact too), a spot as a point.
+ */
 function foundPlace(place, said) {
   const { southwest: sw, northeast: ne } = place.viewport ?? {};
+  const spot =
+    place.exact === true &&
+    (place.types ?? []).some((type) => SPOT_TYPES.has(type));
   return {
     name: place.label || place.name || said,
     latitude: place.lat,
     longitude: place.lng,
-    extent: !place.exact && sw && ne ? [sw.lng, ne.lat, ne.lng, sw.lat] : null,
+    extent: !spot && sw && ne ? [sw.lng, ne.lat, ne.lng, sw.lat] : null,
   };
 }
 
@@ -80,7 +93,13 @@ export async function runWorkflowAction(
   } else {
     const options = workflows.scopes();
     const where = args.where && args.where !== 'here' ? args.where : null;
-    scope = (where ? options.find((o) => o.key === where) : options[0])?.scope;
+    // Here: the first place the workflow takes (a moving item is no
+    // observer for a satellite pass).
+    scope = (
+      where
+        ? options.find((o) => o.key === where)
+        : options.find((o) => scopeFits(def, o.scope))
+    )?.scope;
     if (!scope)
       return refusal(
         'NO_PLACE',

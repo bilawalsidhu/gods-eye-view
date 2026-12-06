@@ -87,7 +87,7 @@ export const liveCamerasWorkflow = defineWorkflow({
       label: msg('Radius around a point (km)'),
       min: 0.1,
       max: 50,
-      step: 0.5,
+      step: 0.1,
       default: 2,
     },
     {
@@ -184,7 +184,8 @@ export const satellitePassWorkflow = defineWorkflow({
     'next iss pass',
   ],
   group: 'monitor',
-  appliesTo: { scopes: ['entity', 'aoi', 'scene'] },
+  // The observer stands still: a selected aircraft or satellite is not one.
+  appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
     {
       param: 'satellite',
@@ -256,9 +257,13 @@ export const satellitePassWorkflow = defineWorkflow({
           : null,
       });
     const pass = data.pass;
+    // With "Only visible passes" on, a pass may well come, just not one to see.
+    const visibleOnly = Boolean(params.visibleOnly);
     if (!pass)
       fallbacks.push({
-        text: msg('No pass above {deg}° in the next {hours} hours.'),
+        text: visibleOnly
+          ? msg('No visible pass above {deg}° in the next {hours} hours.')
+          : msg('No pass above {deg}° in the next {hours} hours.'),
         values: {
           deg: finite(params.minElevationDeg, 10),
           hours: finite(params.hours, 24),
@@ -296,7 +301,9 @@ export const satellitePassWorkflow = defineWorkflow({
             values: { satellite: data.satellite, time: { time: pass.rise } },
           }
         : {
-            text: msg('No pass in the next {hours} hours'),
+            text: visibleOnly
+              ? msg('No visible pass in the next {hours} hours')
+              : msg('No pass in the next {hours} hours'),
             values: { hours: finite(params.hours, 24) },
           },
       evidence,

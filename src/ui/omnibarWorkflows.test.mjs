@@ -5,7 +5,8 @@ import test from 'node:test';
 import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
 import { placeScope, typedCoordinates } from '../workflows/placeScope.js';
 import { createOmnibar } from './omnibarRows.js';
-import { workflowAsk } from './omnibarWorkflows.js';
+import { setLocale } from '../i18n/index.js';
+import { workflowAsk, workflowRefusal } from './omnibarWorkflows.js';
 
 const ask = (line) => {
   const found = workflowAsk(line, CORE_WORKFLOWS);
@@ -108,14 +109,70 @@ test('a found place is an area when it has an extent, else a point; typed coordi
     },
   );
   assert.equal(placeScope({ name: 'Nowhere' }), null);
-  assert.deepEqual(typedCoordinates('50.45, 30.52'), {
-    latitude: 50.45,
-    longitude: 30.52,
-  });
-  assert.deepEqual(typedCoordinates('-33.9 151.2'), {
-    latitude: -33.9,
-    longitude: 151.2,
-  });
+  const at = (text) => {
+    const found = typedCoordinates(text);
+    return found && [found.latitude, found.longitude];
+  };
+  assert.deepEqual(at('50.45, 30.52'), [50.45, 30.52]);
+  assert.deepEqual(at('-33.9 151.2'), [-33.9, 151.2]);
+  // Every form search reads, not decimals alone.
+  assert.deepEqual(at('50.45N, 30.52E'), [50.45, 30.52]);
+  assert.deepEqual(at('geo:50.45,30.52'), [50.45, 30.52]);
+  const dms = at('50°27′N 30°31′E');
+  assert.ok(
+    Math.abs(dms[0] - 50.45) < 1e-9 && Math.abs(dms[1] - 30.5167) < 1e-3,
+  );
+  assert.equal(typeof typedCoordinates('50.45, 30.52').name, 'string');
   assert.equal(typedCoordinates('95, 10'), null);
   assert.equal(typedCoordinates('Austin'), null);
+});
+
+test('"me" is here, "in this view" is the view, and a time or a subject is no place', () => {
+  const where = (line) => {
+    const found = workflowAsk(line, CORE_WORKFLOWS);
+    return found && [found.def.workflowId, found.place, found.where];
+  };
+  assert.deepEqual(where('live cameras near me'), [
+    'live_cameras',
+    null,
+    'here',
+  ]);
+  assert.deepEqual(where('satellite pass from my location'), [
+    'satellite_pass',
+    null,
+    'here',
+  ]);
+  assert.deepEqual(where('live cameras in this view'), [
+    'live_cameras',
+    null,
+    'view',
+  ]);
+  assert.deepEqual(where('run cctv in view'), ['live_cameras', null, 'view']);
+  assert.deepEqual(where('live cameras here'), ['live_cameras', null, 'here']);
+  for (const line of [
+    'next satellite pass in 2 hours',
+    'next satellite pass in the next 3 hours',
+    'satellite pass tonight',
+    'next satellite pass for the ISS',
+  ])
+    assert.equal(ask(line), null, line);
+  assert.deepEqual(ask('next iss pass from Kyiv'), [
+    'satellite_pass',
+    'Kyiv',
+    true,
+  ]);
+});
+
+test('a workflow row that cannot start says why in the page language', (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('fr');
+  assert.equal(
+    workflowRefusal('no_place', { place: 'Atlantide' }),
+    'Aucun lieu trouvé pour Atlantide.',
+  );
+  assert.equal(
+    workflowRefusal('busy', { name: 'Caméras en direct ici' }),
+    "Caméras en direct ici est déjà en cours d'exécution.",
+  );
+  assert.match(workflowRefusal('nowhere'), /^Sélectionnez un élément/);
 });

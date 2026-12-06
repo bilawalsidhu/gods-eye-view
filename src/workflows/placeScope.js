@@ -3,6 +3,7 @@
  * when the place service gives its extent ("live cameras in Austin" looks
  * across the city), else a point.
  */
+import { parseCoordinateQuery } from '../search/coordinateParser.js';
 
 const finite = (...values) => values.every(Number.isFinite);
 
@@ -37,15 +38,14 @@ export function placeScope({ name = '', latitude, longitude, extent } = {}) {
   };
 }
 
-const COORDINATES = /^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/;
-
-/** "30.27, -97.74" as `{latitude, longitude}`, or null. */
+/**
+ * Coordinates as typed, in any form search reads ("50.45N, 30.52E", degrees
+ * and minutes, `geo:` links, grid references): `{latitude, longitude,
+ * name}`, or null.
+ */
 export function typedCoordinates(text) {
-  const match = COORDINATES.exec(String(text ?? '').trim());
-  if (!match) return null;
-  const latitude = Number(match[1]);
-  const longitude = Number(match[2]);
-  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
-    ? { latitude, longitude }
+  const point = parseCoordinateQuery(String(text ?? ''));
+  return point
+    ? { latitude: point.lat, longitude: point.lon, name: point.label }
     : null;
 }

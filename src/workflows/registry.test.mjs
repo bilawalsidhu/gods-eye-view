@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CORE_WORKFLOWS } from './coreWorkflows.js';
 import {
   createWorkflowRegistry,
   defineWorkflow,
+  scopeFits,
   workflowApplies,
 } from './registry.js';
 
@@ -31,7 +33,53 @@ test('a definition is validated and frozen, with its lists copied', () => {
     layers: ['traffic'],
     geometry: [],
     scopes: ['entity'],
+    moving: true,
   });
+});
+
+test('a number default must be one the browser submits: in range and on the step grid from min', () => {
+  const number = (control) =>
+    defineWorkflow(
+      cctv({ controls: [{ param: 'x', kind: 'number', ...control }] }),
+    );
+  // 2 is not 0.1 + n × 0.5: the browser refuses the form (stepMismatch).
+  assert.throws(
+    () => number({ min: 0.1, max: 50, step: 0.5, default: 2 }),
+    /step grid/,
+  );
+  assert.throws(() => number({ min: 1, max: 9, default: 10 }), /range/);
+  assert.throws(() => number({ default: 'ten' }), /default must be a number/);
+  assert.doesNotThrow(() =>
+    number({ min: 0.1, max: 50, step: 0.1, default: 2 }),
+  );
+  assert.doesNotThrow(() => number({ step: 0.5, default: 2.2 }));
+  for (const def of CORE_WORKFLOWS)
+    assert.doesNotThrow(() => defineWorkflow({ ...def }), def.workflowId);
+});
+
+test('a scope fits a workflow by kind, drawn geometry, and whether a moving item will do', () => {
+  const still = defineWorkflow(
+    cctv({
+      appliesTo: {
+        scopes: ['entity', 'aoi'],
+        geometry: ['polygon'],
+        moving: false,
+      },
+    }),
+  );
+  const ship = {
+    kind: 'entity',
+    layer: 'ais-live-vessels',
+    id: '1',
+    moving: true,
+  };
+  assert.equal(scopeFits(still, ship), false);
+  assert.equal(scopeFits(still, { ...ship, moving: undefined }), true);
+  assert.equal(scopeFits(still, { kind: 'aoi', geometry: 'line' }), false);
+  assert.equal(scopeFits(still, { kind: 'aoi', geometry: 'polygon' }), true);
+  assert.equal(scopeFits(still, { kind: 'scene' }), false);
+  assert.equal(scopeFits(still, null), false);
+  assert.equal(scopeFits(defineWorkflow(cctv()), ship), true);
 });
 
 test('a bad definition is refused, naming what is wrong', () => {

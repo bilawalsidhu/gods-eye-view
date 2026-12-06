@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { getLocale, t, tn } from '../../../i18n/index.js';
+import { getLocale, t, tn, translateKnown } from '../../../i18n/index.js';
 import { exclusiveSurfaceActive } from '../../../exclusiveSurfaces.js';
 import { airportCanLead, CALLSIGN, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
 import { RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
@@ -20,7 +20,8 @@ import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
 import { useRunsStore } from '../../stores/runs.js';
-import { defaultParams } from '../../../workflows/registry.js';
+import { defaultParams, scopeFits } from '../../../workflows/registry.js';
+import { workflowRefusal } from '../../omnibarWorkflows.js';
 import { placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
@@ -888,8 +889,10 @@ function settled(result) {
  * languages get the translated message alone.
  */
 class ActionFailed extends Error {
-  constructor(say) {
-    const english = /^en\b/i.test(getLocale() || 'en');
+  // `translated`: the reason is in the page language already, not an
+  // action's English answer.
+  constructor(say, { translated = false } = {}) {
+    const english = translated || /^en\b/i.test(getLocale() || 'en');
     const reason = english && typeof say === 'string' && say.length <= 160 && !/[\r\n<>]/.test(say) ? say.trim() : '';
     super(reason);
     this.reason = reason;
@@ -898,11 +901,15 @@ class ActionFailed extends Error {
 
 /**
  * Start a workflow row's run on the place it names (typed coordinates, else
- * the place service, else the bundled cities) or, without one, where TOOLS ▸
- * Workflows would: the selected item, the newest drawn shape or the view. A
+ * the place service, else the bundled cities), on the view when the line
+ * asked for it, or else on the first place TOOLS ▸ Workflows offers that the
+ * workflow takes: the selected item, the newest drawn shape or the view. A
  * named place is flown to, so the run's marks are in sight.
  */
 async function runWorkflowRow(item, signal, current) {
+  const def = workflows.value.find((entry) => entry.workflowId === item.workflowId);
+  const name = translateKnown(def?.title ?? '');
+  const refuse = (text) => new ActionFailed(text, { translated: true });
   let place = null;
   let scope = null;
   if (item.place) {
@@ -916,13 +923,16 @@ async function runWorkflowRow(item, signal, current) {
       place = await findPlace(item.place, { includeSmallPlaces: true, near: center ? { latitude: center.lat, longitude: center.lon } : null }).catch(() => null);
     }
     if (current !== generation || signal.aborted) return;
-    if (!place) throw new ActionFailed(`No place found for ${item.place}`);
+    if (!place) throw refuse(workflowRefusal('no_place', { place: item.place }));
     scope = placeScope({ ...place, name: place.name || item.place });
-  } else scope = runsStore.scopes()[0]?.scope ?? null;
-  if (!scope) throw new ActionFailed('Select something, draw a shape or move the view, then try again');
-  const def = workflows.value.find((entry) => entry.workflowId === item.workflowId);
+  } else {
+    const options = runsStore.scopes();
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : options.find((option) => scopeFits(def, option.scope));
+    scope = chosen?.scope ?? null;
+  }
+  if (!scope) throw refuse(workflowRefusal('nowhere'));
   const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def), scope, origin: 'omnibar' });
-  if (error) throw new ActionFailed(error.code === 'busy' ? 'That workflow is already running' : error.message);
+  if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
   if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });
 }
 
