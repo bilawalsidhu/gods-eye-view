@@ -4290,6 +4290,7 @@
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · КАМЕРА ЗА КУРСОМ",
+  "{area} · perimeter {length}": "{area} · периметр {length}",
   "{before} {left} percent, {after} {right} percent": "{before}: {left}%, {after}: {right}%",
   "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "Перевірено байтів в архіві: {bytes}. Файли зберігаються в памʼяті лише протягом цього сеансу. Після перезавантаження застосунку імпортуйте архів знову.",
   "{category} BAND": "ДІАПАЗОН: {category}",

@@ -4234,6 +4234,7 @@
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · IN KURSRICHTUNG",
+  "{area} · perimeter {length}": "{area} · Umfang {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left} Prozent, {after} {right} Prozent",
   "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "{bytes} gebündelte Bytes verifiziert. Die Dateien bleiben für diese Sitzung im Speicher. Nach dem Neuladen der App das Bundle erneut importieren.",
   "{category} BAND": "SENDERSKALA · {category}",

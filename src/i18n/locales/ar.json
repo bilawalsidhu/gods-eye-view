@@ -4346,6 +4346,7 @@
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · بمحاذاة المسار",
+  "{area} · perimeter {length}": "{area} · المحيط {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left}%، {after} {right}%",
   "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "تم التحقق من {bytes} بايت في الحزمة. تبقى الملفات في الذاكرة طوال هذه الجلسة. أعد استيراد الحزمة بعد إعادة تحميل التطبيق.",
   "{category} BAND": "نطاق {category}",

@@ -4206,6 +4206,7 @@
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · 航向對準",
+  "{area} · perimeter {length}": "{area} · 周長 {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left}%，{after} {right}%",
   "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "已校驗打包內容 {bytes} 字節。文件僅保留在本次會話的內存中。重新加載應用後請再次導入資源包。",
   "{category} BAND": "{category} 頻段",

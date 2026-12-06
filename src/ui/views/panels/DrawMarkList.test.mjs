@@ -11,7 +11,7 @@ import { drawMarkActions, presentDrawMarks } from '../../../annotations/drawMark
 import { useDisplayStore } from '../../stores/display.js';
 import DrawMarkList from './DrawMarkList.vue';
 
-const LINE = { id: 'a1', type: 'route', manual: true, name: null, label: '950 m', color: 'primary', hidden: false };
+const LINE = { id: 'a1', type: 'route', manual: true, name: null, label: '950 m', distanceM: 948, color: 'primary', hidden: false };
 const PIN = { id: 'a2', type: 'pin', manual: true, name: 'Camp', label: 'Camp', color: 'amber', hidden: false };
 const VOICE = { id: 'a3', type: 'area', manual: false, label: 'Texas', color: 'primary', hidden: false };
 
@@ -54,7 +54,9 @@ test('lists only hand-drawn marks, named or by kind, with Import-style actions',
   assert.equal(list.classList.contains('visible'), true);
   assert.deepEqual([...list.children].map((node) => node.dataset.markId), ['a1', 'a2']);
   assert.equal(control('a1', 'name').value, '');
-  assert.equal(control('a1', 'name').placeholder, 'Line · 950 m');
+  assert.equal(control('a1', 'name').placeholder, 'Line');
+  assert.equal(row('a1').querySelector('.draw-mark-measure')?.textContent, '950 m', 'a line keeps its length in its row');
+  assert.equal(row('a2').querySelector('.draw-mark-measure'), null, 'a pin has no measure');
   assert.equal(control('a2', 'name').value, 'Camp');
   assert.match(control('a2', 'swatch').style.background, /#f59e0b|rgb\(245, 158, 11\)/);
   assert.equal(control('a2', 'toggle').getAttribute('aria-label'), 'Hide Camp');
@@ -68,7 +70,7 @@ test('an application\'s row actions sit before fly to, labelled, and act on thei
   const tag = { id: 'tag', icon: 'sell', label: (name) => `Tag ${name}`, shapes: ['line'], run: () => {} };
   await show(store, [{ ...LINE, path: [[0, 0], [1, 0]] }, PIN], [tag]);
   const button = control('a1', 'action-tag');
-  assert.equal(button.getAttribute('aria-label'), 'Tag Line · 950 m');
+  assert.equal(button.getAttribute('aria-label'), 'Tag Line');
   assert.equal(button.textContent, 'sell');
   assert.equal(button.nextElementSibling, control('a1', 'fly'));
   assert.equal(control('a2', 'action-tag'), null, 'a pin is not offered a line action');

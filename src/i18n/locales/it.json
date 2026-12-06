@@ -4262,6 +4262,7 @@
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · ROTTA ALLINEATA",
+  "{area} · perimeter {length}": "{area} · perimetro {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left} per cento, {after} {right} per cento",
   "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "{bytes} byte nel pacchetto verificati. I file restano in memoria per questa sessione. Reimporta il pacchetto dopo aver ricaricato l'app.",
   "{category} BAND": "BANDA {category}",

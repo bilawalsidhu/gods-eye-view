@@ -4234,6 +4234,7 @@
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · I KURSRIKTNING",
+  "{area} · perimeter {length}": "{area} · omkrets {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left} procent, {after} {right} procent",
   "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "{bytes} byte i paketet verifierade. Filerna finns kvar i minnet under den här sessionen. Importera paketet igen när appen har laddats om.",
   "{category} BAND": "SKALA · {category}",

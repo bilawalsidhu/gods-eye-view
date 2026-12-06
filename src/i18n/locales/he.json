@@ -4262,6 +4262,7 @@
   "{aircraftClass} · {distance}": "{aircraftClass} · {distance}",
   "{aircraftClass} · {emergency} · {feedState}": "{aircraftClass} · {emergency} · {feedState}",
   "{aircraftClass} · {feedState} · COURSE ALIGNED": "{aircraftClass} · {feedState} · מהלך תואם",
+  "{area} · perimeter {length}": "{area} · היקף {length}",
   "{before} {left} percent, {after} {right} percent": "{before} {left} אחוזים, {after} {right} אחוזים",
   "{bytes} bundled bytes verified. Files stay in memory for this session. Reimport the bundle after reloading the app.": "אומתו {bytes} בייטים בחבילה. הקבצים נשארים בזיכרון להפעלה הזאת. ייבא מחדש את החבילה אחרי טעינה מחדש של האפליקציה.",
   "{category} BAND": "פס {category}",

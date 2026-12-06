@@ -1815,6 +1815,84 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
   assert.equal(changes, seen, 'an unsubscribed listener hears nothing');
 });
 
+// A finished hand-drawn area keeps its size on the map, as a line keeps its
+// length: the size is measured once, from the ring as drawn, and a rename
+// puts it back after the new name.
+test('hand-drawn areas: the size stays on the label, named or not', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  // 0.005° square at 30° N: about 482 m × 557 m.
+  const square = [
+    [-97.75, 30.26],
+    [-97.745, 30.26],
+    [-97.745, 30.265],
+    [-97.75, 30.265],
+    [-97.75, 30.26],
+  ];
+  const result = await engine.annotate(
+    [{ type: 'area', manual: true, ring: square, label: '' }],
+    { persist: true },
+  );
+  assert.equal(result.drawn, 1);
+  const [area] = engine.list();
+  assert.equal(area.name, null);
+  assert.ok(
+    area.areaM2 > 266_000 && area.areaM2 < 270_000,
+    `measured ${area.areaM2} m²`,
+  );
+  assert.ok(
+    area.perimeterM > 2070 && area.perimeterM < 2090,
+    `measured ${area.perimeterM} m`,
+  );
+  assert.equal(area.label, '26.8 ha', 'an unnamed area is labelled by its size');
+
+  assert.equal(engine.restyle(area.id, { name: 'Depot' }), true);
+  assert.equal(area.label, 'Depot — 26.8 ha', 'a named area keeps its size');
+  assert.equal(engine.restyle(area.id, { name: '' }), true);
+  assert.equal(area.label, '26.8 ha', 'clearing the name leaves the size');
+  engine.clear();
+});
+
+// A voice area handle (a state, a country) is listed under Draw too, but its
+// outline came from a boundary, often in several parts with holes: no size is
+// put on it from the main ring alone.
+test('voice area handles get no size on their label', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const outer = [
+    [10, 50],
+    [11, 50],
+    [11, 51],
+    [10, 51],
+    [10, 50],
+  ];
+  await engine.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        polygons: [[outer]],
+        label: 'Region',
+      },
+    ],
+    { persist: true },
+  );
+  const [area] = engine.list();
+  assert.equal(area.origin, 'area');
+  assert.equal(area.label, 'Region');
+  assert.equal(area.areaM2 ?? null, null);
+  engine.restyle(area.id, { name: 'Renamed' });
+  assert.equal(area.label, 'Renamed');
+  engine.clear();
+});
+
 // The list trusts these calls to change the globe, not just the list: each
 // is checked by its effect (renderer calls, alpha, camera, notifications).
 test('hand-drawn marks: remove, hide, clear, expiry and framing have their effect', async (t) => {

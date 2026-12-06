@@ -41,3 +41,19 @@ export function formatDistanceText(meters, options) {
   if (!parts) return null;
   return `${parts.value.toFixed(parts.digits)} ${parts.unit}`;
 }
+
+/**
+ * Plain `840 m²` / `26.8 ha` / `1.07 km²` text for an area in square metres;
+ * null for one that is negative or not finite.
+ * @param {number} m2
+ * @returns {string|null}
+ */
+export function formatAreaText(m2) {
+  if (!Number.isFinite(m2) || m2 < 0) return null;
+  // Round before each unit cut, as for a line. 9,999.6 m² was "10000 m²".
+  const whole = Math.round(m2);
+  const ha = (m2 / 1e4).toFixed(1);
+  if (whole < 1e4) return `${whole} m²`;
+  if (Number(ha) < 100) return `${ha} ha`;
+  return `${(m2 / 1e6).toFixed(2)} km²`;
+}
