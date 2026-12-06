@@ -13,6 +13,10 @@ import {
   normalizeMmsi,
   vesselCategory,
 } from '../../data/vesselTypes.js';
+import {
+  resolveRecordFlagIso,
+  resolveVesselCategoryForRecord,
+} from '../../data/spotlight.js';
 import { greatCircleMeters } from '../../geoDistance.js';
 import {
   AIS_DEGRADED_STATUSES,
@@ -468,6 +472,8 @@ export function createQueries({
       speedKts: num(record?.speed),
       courseDeg: num(record?.course),
       shipType: text(record?.type),
+      vesselCategory: resolveVesselCategoryForRecord(record),
+      flag: resolveRecordFlagIso('ais-live-vessels', record),
       // With the MMSI and destination, what its category is read from.
       typeBroad: text(record?.typeBroad),
       length: num(record?.length),
@@ -1111,6 +1117,15 @@ export function createQueries({
         retryInSec: aisRetryInSec(),
         // Same field as flights and military, so Contacts names the provider.
         source: layer.source,
+        // Applied snapshot footprint/clock generation for viewport readiness checks.
+        ...(state.feed.appliedArea !== undefined && {
+          appliedArea: state.feed.appliedArea,
+        }),
+        appliedAtMs: state.feed.appliedAtMs ?? null,
+        appliedGeneration: state.feed.appliedGeneration || 0,
+        ...(vesselState.timeline?.knowsAt && {
+          timelineKnowsAt: (timeMs) => vesselState.timeline.knowsAt(timeMs),
+        }),
         // Following the world clock, the snapshot's age is told from its time.
         ...(followsClock(vesselState) && { atMs: vesselState.worldNow() }),
       };

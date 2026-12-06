@@ -987,6 +987,10 @@ const schemas = [
         enableLayers: {
           type: 'boolean',
         },
+        show: {
+          type: 'string',
+          enum: ['list', 'highlight', 'only', 'hide'],
+        },
         spotlight: {
           type: 'boolean',
         },
@@ -1181,6 +1185,21 @@ function freeze(value) {
   return value;
 }
 
+/**
+ * Actions kept in GEV_ACTION_SCHEMAS and the runner for programmatic callers
+ * (such as the search bar), but omitted from model-facing tool catalogs so
+ * models use analyst_query(show=...) as the single path.
+ */
+export const INTERNAL_ACTION_NAMES = Object.freeze(['spotlight_entities']);
+
+/**
+ * Legacy action properties kept in GEV_ACTION_SCHEMAS and the runner for
+ * backward compatibility, but omitted from model-facing tool catalogs.
+ */
+export const INTERNAL_ACTION_PROPERTIES = Object.freeze({
+  analyst_query: Object.freeze(['spotlight']),
+});
+
 /** Immutable action names and argument schemas, without model-facing wording. */
 export const GEV_ACTION_SCHEMAS = freeze(schemas);
 
@@ -1190,16 +1209,30 @@ export function createActionTools(descriptions = {}) {
     if (!schemas.some((schema) => schema.name === name))
       throw new TypeError('Unknown action description: ' + name);
   }
-  return schemas.map((schema) => {
-    const tool = {
-      type: 'function',
-      ...describe(schema, descriptions[schema.name] || {}),
-    };
-    // Function-calling APIs reject anyOf/oneOf/allOf at the top level of
-    // parameters; the runner and benchmark validate those rules themselves.
-    for (const key of TOP_LEVEL_COMBINATORS) delete tool.parameters?.[key];
-    return tool;
-  });
+  return schemas
+    .filter((schema) => !INTERNAL_ACTION_NAMES.includes(schema.name))
+    .map((schema) => {
+      const tool = {
+        type: 'function',
+        ...describe(schema, descriptions[schema.name] || {}),
+      };
+      // Function-calling APIs reject anyOf/oneOf/allOf at the top level of
+      // parameters; the runner and benchmark validate those rules themselves.
+      for (const key of TOP_LEVEL_COMBINATORS) delete tool.parameters?.[key];
+      const hiddenProps = INTERNAL_ACTION_PROPERTIES[schema.name];
+      if (hiddenProps && tool.parameters?.properties) {
+        for (const prop of hiddenProps) {
+          delete tool.parameters.properties[prop];
+        }
+        if (Array.isArray(tool.parameters.required)) {
+          tool.parameters.required = tool.parameters.required.filter(
+            (prop) => !hiddenProps.includes(prop),
+          );
+          if (!tool.parameters.required.length) delete tool.parameters.required;
+        }
+      }
+      return tool;
+    });
 }
 
 const TOP_LEVEL_COMBINATORS = ['anyOf', 'oneOf', 'allOf'];

@@ -94,7 +94,9 @@ import {
   SPOTLIGHT_MATCH_RGBA,
   SPOTLIGHT_MATCH_SCALE_FACTOR,
   beginSpotlightReconcile,
+  clearSpotlightLayerCount,
   endSpotlightReconcile,
+  getSpotlightState,
   hasLayerSpotlight,
   isSpotlightHidden,
   isSpotlightHighlighted,
@@ -102,6 +104,173 @@ import {
   layerMatchesSpotlightTarget,
   spotlightVisit,
 } from '../../data/spotlight.js';
+
+function haversineKm(aLat, aLon, bLat, bLon) {
+  const rad = Math.PI / 180;
+  const dLat = (bLat - aLat) * rad;
+  const dLon = (bLon - aLon) * rad;
+  const sinLat = Math.sin(dLat / 2);
+  const sinLon = Math.sin(dLon / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(aLat * rad) * Math.cos(bLat * rad) * sinLon * sinLon;
+  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function spotlightRegionBbox(region) {
+  const polys = [];
+  if (region?.geometry?.type === 'Polygon') {
+    polys.push(region.geometry.coordinates);
+  } else if (region?.geometry?.type === 'MultiPolygon') {
+    polys.push(...region.geometry.coordinates);
+  } else if (Array.isArray(region?.polygons)) {
+    polys.push(...region.polygons);
+  }
+  if (polys.length > 0) {
+    const wrapLon = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+    let west = Infinity;
+    let south = Infinity;
+    let east = -Infinity;
+    let north = -Infinity;
+    let prevLon = null;
+    for (const poly of polys) {
+      const outer = Array.isArray(poly?.[0]) ? poly[0] : [];
+      for (const pt of outer) {
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        let lon = Number(pt[0]);
+        const lat = Number(pt[1]);
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        if (prevLon !== null) {
+          while (lon - prevLon > 180) lon -= 360;
+          while (lon - prevLon < -180) lon += 360;
+        }
+        prevLon = lon;
+        if (lon < west) west = lon;
+        if (lon > east) east = lon;
+        if (lat < south) south = lat;
+        if (lat > north) north = lat;
+      }
+    }
+    if ([west, south, east, north].every(Number.isFinite)) {
+      if (east - west >= 360) return [-180, south, 180, north];
+      return [wrapLon(west), south, wrapLon(east), north];
+    }
+  }
+  if (
+    Array.isArray(region?.bbox) &&
+    region.bbox.length === 4 &&
+    region.bbox.every((n) => Number.isFinite(Number(n)))
+  ) {
+    return region.bbox.map(Number);
+  }
+  return null;
+}
+
+/**
+ * Whether the applied AIS viewport snapshot covers the active Spotlight's
+ * spatial region (preventing an undersized or stale prior-viewport snapshot
+ * from committing a premature reconciled 0 count to the pill).
+ */
+function feedCoversActiveSpotlight(feed) {
+  const region = getSpotlightState()?.spec?.region;
+  if (!region || typeof region !== 'object') return true;
+  if (!feed) return false;
+  const area = feed.appliedArea;
+  // Explicit null means a global AIS snapshot covering every vessel.
+  if (area === null) return true;
+  if (!area || typeof area !== 'object') return false;
+  const regionBbox = spotlightRegionBbox(region);
+  const center =
+    region.center &&
+    Number.isFinite(Number(region.center.lat)) &&
+    Number.isFinite(Number(region.center.lon))
+      ? { lat: Number(region.center.lat), lon: Number(region.center.lon) }
+      : regionBbox
+        ? {
+            lat: (regionBbox[1] + regionBbox[3]) / 2,
+            lon:
+              regionBbox[0] <= regionBbox[2]
+                ? (regionBbox[0] + regionBbox[2]) / 2
+                : (((((regionBbox[0] + regionBbox[2] + 360) / 2 + 180) % 360) +
+                    360) %
+                    360) -
+                  180,
+          }
+        : null;
+  if (!center) return true;
+  const needRadiusKm = Number.isFinite(Number(region.radiusKm))
+    ? Number(region.radiusKm)
+    : Number.isFinite(Number(region.radiusM))
+      ? Number(region.radiusM) / 1000
+      : 0;
+  const useCircle = Boolean(region.center) && needRadiusKm > 0;
+  const aLat = Number(area.lat);
+  const aLon = Number(area.lon);
+  const aRad = Number(area.radiusKm);
+  if (
+    area.lat !== undefined &&
+    area.lon !== undefined &&
+    area.radiusKm !== undefined &&
+    Number.isFinite(aLat) &&
+    Number.isFinite(aLon) &&
+    Number.isFinite(aRad) &&
+    aRad > 0
+  ) {
+    if (!useCircle && regionBbox) {
+      const [w, s, e, n] = regionBbox;
+      return [
+        center,
+        { lat: s, lon: w },
+        { lat: s, lon: e },
+        { lat: n, lon: w },
+        { lat: n, lon: e },
+      ].every((pt) => haversineKm(aLat, aLon, pt.lat, pt.lon) <= aRad);
+    }
+    return (
+      haversineKm(aLat, aLon, center.lat, center.lon) + needRadiusKm <= aRad
+    );
+  }
+  const west = Number(area.west);
+  const south = Number(area.south);
+  const east = Number(area.east);
+  const north = Number(area.north);
+  if (
+    area.west !== undefined &&
+    area.south !== undefined &&
+    area.east !== undefined &&
+    area.north !== undefined &&
+    [west, south, east, north].every(Number.isFinite)
+  ) {
+    const span = west > east ? 360 - west + east : east - west;
+    const wrapLon = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+    const inLon = (x) =>
+      west > east ? x >= west || x <= east : x >= west && x <= east;
+    if (!useCircle && regionBbox) {
+      const [tw, ts, te, tn] = regionBbox;
+      if (ts < south || tn > north) return false;
+      const tSpan = tw > te ? 360 - tw + te : te - tw;
+      if (span < tSpan) return false;
+      return (
+        inLon(wrapLon(center.lon)) && inLon(wrapLon(tw)) && inLon(wrapLon(te))
+      );
+    }
+    const padLat = needRadiusKm > 0 ? needRadiusKm / 111.32 : 0;
+    const padLon =
+      needRadiusKm > 0
+        ? needRadiusKm /
+          (111.32 * Math.max(0.1, Math.cos((center.lat * Math.PI) / 180)))
+        : 0;
+    if (center.lat - padLat < south || center.lat + padLat > north)
+      return false;
+    if (span < 2 * padLon) return false;
+    return (
+      inLon(wrapLon(center.lon)) &&
+      inLon(wrapLon(center.lon - padLon)) &&
+      inLon(wrapLon(center.lon + padLon))
+    );
+  }
+  return false;
+}
 
 /** Reusable solve summary for zero-alloc screen-space vessel thinning. */
 const _vesselThinOut = { kept: 0, thinned: 0 };
@@ -1986,9 +2155,19 @@ export function createRendering({
         if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
         updateClusteredLabels([]);
         setCategoryCounts(new Map());
-        if (layerMatchesSpotlightTarget('ais-live-vessels')) {
-          beginSpotlightReconcile('ais-live-vessels');
-          endSpotlightReconcile('ais-live-vessels');
+        if (
+          layerMatchesSpotlightTarget('ais-live-vessels') &&
+          !state.feed?.loading
+        ) {
+          if (
+            (state.feed?.appliedGeneration || 0) > 0 &&
+            feedCoversActiveSpotlight(state.feed)
+          ) {
+            beginSpotlightReconcile('ais-live-vessels');
+            endSpotlightReconcile('ais-live-vessels');
+          } else {
+            clearSpotlightLayerCount('ais-live-vessels');
+          }
         }
       }
       if (focusPass) {
@@ -2213,7 +2392,9 @@ export function createRendering({
       const keepMask = thinner.keepMask;
 
       const spotlightTargeted = layerMatchesSpotlightTarget('ais-live-vessels');
-      if (spotlightTargeted) beginSpotlightReconcile('ais-live-vessels');
+      const canReconcileSpotlight = spotlightTargeted && !state.feed?.loading;
+      let spotlightMatchedCount = 0;
+      if (canReconcileSpotlight) beginSpotlightReconcile('ais-live-vessels');
       let anySpotlightVisibilityFlip = false;
 
       for (let i = 0; i < total; i += 1) {
@@ -2222,13 +2403,15 @@ export function createRendering({
         const { category } = cls;
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
-        if (spotlightTargeted) {
+        if (canReconcileSpotlight) {
           const primaryId = record.id ?? record.mmsi;
           const aliasId =
             record.mmsi != null && record.mmsi !== primaryId
               ? record.mmsi
               : null;
-          spotlightVisit('ais-live-vessels', primaryId, record, aliasId);
+          if (spotlightVisit('ais-live-vessels', primaryId, record, aliasId)) {
+            spotlightMatchedCount += 1;
+          }
         }
         // The ground under it changed since it was placed (its cell arrived,
         // or a reading of the drawn tiles replaced the bare earth): it moves
@@ -2299,7 +2482,16 @@ export function createRendering({
           syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
       }
-      if (spotlightTargeted) endSpotlightReconcile('ais-live-vessels');
+      if (canReconcileSpotlight) {
+        if (
+          spotlightMatchedCount > 0 ||
+          feedCoversActiveSpotlight(state.feed)
+        ) {
+          endSpotlightReconcile('ais-live-vessels');
+        } else {
+          clearSpotlightLayerCount('ais-live-vessels');
+        }
+      }
       if (anySpotlightVisibilityFlip) modelCandidatesAtMs = -Infinity;
       if (cameIntoView) placeNow();
       setCategoryCounts(categoryCounts);

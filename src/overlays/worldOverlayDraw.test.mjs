@@ -1194,3 +1194,44 @@ test('a card follows the projected anchor across a pixel boundary', () => {
   // A real move still moves it.
   assert.ok(Math.abs(at(1167, 508.1).y - first.y - 0.6) < 1e-9);
 });
+
+test('paintLabel fills solid spotlight accent plate with dark text ONLY for emphasis === "spotlight"', () => {
+  const placement = { rect: { x: 10, y: 20, w: 48, h: 18 } };
+  const recordFills = (entry) => {
+    const fills = [];
+    const ctx = mockContext();
+    const origFill = ctx.fill.bind(ctx);
+    const origFillText = ctx.fillText.bind(ctx);
+    ctx.fill = (...args) => {
+      fills.push(['fill', ctx.fillStyle]);
+      return origFill(...args);
+    };
+    ctx.fillText = (...args) => {
+      fills.push(['text', ctx.fillStyle]);
+      return origFillText(...args);
+    };
+    paintLabel(ctx, entry, placement, 1);
+    return fills;
+  };
+
+  const spotlightFills = recordFills({
+    title: 'M4.6',
+    accent: '#3bff7a',
+    emphasis: 'spotlight',
+  });
+  assert.deepEqual(spotlightFills, [
+    ['fill', '#3bff7a'],
+    ['text', '#06130b'],
+  ]);
+
+  // Plain labels and other emphasis values (such as boolean true) keep normal chrome.
+  for (const emphasis of [false, true, 'emergency']) {
+    const fills = recordFills({
+      title: 'M4.6',
+      accent: '#ff4444',
+      emphasis,
+    });
+    assert.notEqual(fills[0][1], '#ff4444');
+    assert.notEqual(fills.at(-1)[1], '#06130b');
+  }
+});

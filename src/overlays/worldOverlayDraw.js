@@ -1734,8 +1734,21 @@ export function paintTacticalCard(
 export function paintLabel(ctx, entry, placement, alpha = 1) {
   ctx.save();
   ctx.globalAlpha = alpha;
-  drawCardChrome(ctx, entry, placement, false);
-  ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
+  if (entry?.emphasis === 'spotlight') {
+    const { x, y, w, h } = placement.rect;
+    const plate = entry.accent || WORLD_OVERLAY_STYLE.accent;
+    ctx.beginPath();
+    roundedRectPath(ctx, x, y, w, h);
+    ctx.fillStyle = plate;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#06130b';
+  } else {
+    drawCardChrome(ctx, entry, placement, false);
+    ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
+  }
   ctx.font = WORLD_OVERLAY_STYLE.fontLabel;
   ctx.textBaseline = 'top';
   ctx.fillText(

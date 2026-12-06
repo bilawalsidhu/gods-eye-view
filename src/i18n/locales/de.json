@@ -4845,5 +4845,10 @@
   "🚲 {bikes} avail · {docks} docks · {capacity} cap": "🚲 {bikes} frei · {docks} Docks · {capacity} Kap.",
   "newest clear day · {days} days ago": "neuester wolkenfreier Tag · vor {days} Tagen",
   "no clear day in {days} days · newest shown, {percent}% cloud": "kein wolkenfreier Tag in {days} Tagen · neuester gezeigt, {percent} % Bewölkung",
-  "no clear day in {days} days · newest shown": "kein wolkenfreier Tag in {days} Tagen · neuester gezeigt"
+  "no clear day in {days} days · newest shown": "kein wolkenfreier Tag in {days} Tagen · neuester gezeigt",
+  "Dock panel": "Panel andocken",
+  "Undock panel": "Panel abdocken",
+  "No longer in feed": "Nicht mehr im Feed",
+  "result row|Could not open": "Konnte nicht geöffnet werden",
+  "Fires {target}": "Brände · {target}"
 }

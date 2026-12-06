@@ -1347,6 +1347,17 @@ export function createSatelliteViewSprites({
         (noradId === trackedNorad && cockpitHeld) ||
         layerState._cockpitHiddenPoints?.has(noradId) ||
         (noradId !== trackedNorad && !parts.controls._classVisible(noradId)) ||
+        (noradId !== trackedNorad &&
+          isSpotlightHidden(
+            'satellites',
+            noradId,
+            typeof parts.controls?._spotlightRecord === 'function'
+              ? parts.controls._spotlightRecord(
+                  noradId,
+                  parts.rendering._pointPosition(noradId),
+                )
+              : sat,
+          )) ||
         (prev.isStation && suppressedStations.has(noradId)) ||
         (!prev.isStation &&
           Boolean(owningModel) &&
