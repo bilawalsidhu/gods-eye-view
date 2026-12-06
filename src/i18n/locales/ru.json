@@ -4268,7 +4268,7 @@
   "within {radius} of {place} (Contacts window)": "в радиусе {radius} — {place} (окно «Контактов»)",
   "witness source": "свидетельство очевидца",
   "your app configuration": "ваша конфигурация приложения",
-  "your local .env": "ваш локальный .env",
+  "your local .env.local": "ваш локальный .env.local",
   "zoom in to a street to open {name}": "приблизьтесь к улице, чтобы открыть {name}",
   "zoom in to load this layer": "приблизьте, чтобы загрузить этот слой",
   "zoom in to see KartaView coverage": "приблизьтесь, чтобы увидеть покрытие KartaView",

@@ -4239,7 +4239,7 @@
   "within {radius} of {place} (Contacts window)": "בטווח {radius} מ-{place} (חלון המגעים)",
   "witness source": "מקור עד ראייה",
   "your app configuration": "תצורת האפליקציה שלך",
-  "your local .env": "קובץ ה-.env המקומי שלך",
+  "your local .env.local": "קובץ ה-.env.local המקומי שלך",
   "zoom in to a street to open {name}": "התקרב לרחוב כדי לפתוח {name}",
   "zoom in to load this layer": "התקרב כדי לטעון את השכבה הזאת",
   "zoom in to see KartaView coverage": "התקרב לצפייה בכיסוי KartaView",

@@ -4239,7 +4239,7 @@
   "within {radius} of {place} (Contacts window)": "em um raio de {radius} de {place} (janela de Contatos)",
   "witness source": "fonte de testemunha",
   "your app configuration": "sua configuração do app",
-  "your local .env": "seu .env local",
+  "your local .env.local": "seu .env.local local",
   "zoom in to a street to open {name}": "aproxime-se de uma rua para abrir o {name}",
   "zoom in to load this layer": "aproxime o zoom para carregar esta camada",
   "zoom in to see KartaView coverage": "aproxime o zoom para ver a cobertura do KartaView",

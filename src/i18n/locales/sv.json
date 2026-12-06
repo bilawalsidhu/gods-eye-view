@@ -4210,7 +4210,7 @@
   "within {radius} of {place} (Contacts window)": "inom {radius} från {place} (fönstret Kontakter)",
   "witness source": "ögonvittneskälla",
   "your app configuration": "appens konfiguration",
-  "your local .env": "den lokala .env-filen",
+  "your local .env.local": "den lokala .env.local-filen",
   "zoom in to a street to open {name}": "zooma in på en gata för att öppna {name}",
   "zoom in to load this layer": "zooma in för att ladda lagret",
   "zoom in to see KartaView coverage": "zooma in för att se KartaView-täckningen",
