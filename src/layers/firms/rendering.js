@@ -1,6 +1,10 @@
 import { fromDegrees } from '../../geo/ellipsoid.js';
+import { poseProjector } from '../../geo/frustum.js';
+import { distance } from '../../geo/vector.js';
 import {
+  canvasOf,
   drawOf,
+  findCamera,
   findFrame,
   findGlobe,
   findQuery,
@@ -10,6 +14,15 @@ import {
   fireDetectionKey,
 } from '../../data/firmsLabels.js';
 import { buildHeatRaster } from '../../data/firmsHeatRaster.js';
+import {
+  advanceSpriteFocus,
+  focusNowMs,
+  focusTargetMayReach,
+  forgetSpriteFocus,
+  getFocusDeemphasisParams,
+  getFocusTarget,
+  spriteFocusAtRest,
+} from '../../data/focusDeemphasis.js';
 import {
   SPOTLIGHT_MATCH_RGBA,
   SPOTLIGHT_MATCH_SCALE_FACTOR,
@@ -220,6 +233,91 @@ export function createRendering({
 
   /** The opacity the drawn glows were last written with. */
   let glowAlpha = 1;
+  let lastGlowFocusMs = -Infinity;
+  let glowsDimmed = false;
+  let glowsTransitioning = false;
+  const standInFocus = {};
+  const targetCenter = { x: 0, y: 0 };
+  let lastTarget = null;
+
+  // A stand-in shades a continuous field. Give it one eased value for the
+  // target footprint and retain the last footprint through the release.
+  function updateStandInFocus(standIn, target) {
+    if (!standIn.setFocus || (!target && !lastTarget)) return;
+    if (target) {
+      lastTarget = target;
+      const { left, right, top, bottom } = target.screenRect;
+      targetCenter.x = (left + right) / 2;
+      targetCenter.y = (top + bottom) / 2;
+    }
+    const { factor, desired } = advanceSpriteFocus(standInFocus, {
+      target,
+      screenPosition: targetCenter,
+      // The stand-in tests the actual distance at each shaded fragment.
+      cameraDistance: Number.NaN,
+      nowMs: focusNowMs(performance.now()),
+    });
+    standIn.setFocus(lastTarget, factor, getFocusDeemphasisParams());
+    if (factor !== desired)
+      services.render.governorRequestRender('firms-focus');
+    if (!target && factor === 1) lastTarget = null;
+  }
+
+  function updateGlowFocus(target) {
+    if (!drawnGlows.size || (!target && !glowsDimmed)) return;
+    const nowMs = focusNowMs(performance.now());
+    if (nowMs >= lastGlowFocusMs && nowMs - lastGlowFocusMs < 80) {
+      if (glowsTransitioning || !target)
+        services.render.governorRequestRender('firms-focus');
+      return;
+    }
+    lastGlowFocusMs = nowMs;
+    const viewer = layerState._viewer;
+    const pose = findCamera(viewer)?.pose();
+    const canvas = canvasOf(viewer);
+    const query = findQuery(viewer);
+    const project =
+      pose?.direction &&
+      pose.up &&
+      canvas?.clientWidth &&
+      canvas.clientHeight &&
+      Number.isFinite(pose.fovy) &&
+      Number.isFinite(pose.aspectRatio)
+        ? poseProjector(pose, canvas.clientWidth, canvas.clientHeight)
+        : (pos) => query?.project(pos);
+    const writes = [];
+    glowsDimmed = glowsTransitioning = false;
+    for (const drawn of drawnGlows.values()) {
+      const { position, glow } = drawn;
+      const resting = spriteFocusAtRest(drawn);
+      if (!target && resting) continue;
+      const screen = target ? project(position) : null;
+      const extent = (glow.size[0] * glow.scale) / 2;
+      if (
+        resting &&
+        (!screen ||
+          !focusTargetMayReach(target, screen.x, screen.y, extent, extent))
+      )
+        continue;
+      const { factor, desired } = advanceSpriteFocus(drawn, {
+        target,
+        nowMs,
+        screenPosition: screen,
+        spriteHalfWidthPx: extent,
+        cameraDistance: pose?.position
+          ? distance(pose.position, position)
+          : Number.NaN,
+      });
+      glowsTransitioning ||= factor !== desired;
+      glowsDimmed ||= factor < 1 || desired < 1;
+      if (factor === (glow.focus ?? 1)) continue;
+      drawn.glow = { ...glow, focus: factor };
+      writes.push(drawn.glow);
+    }
+    if (writes.length) layerState._icons.upsert(writes);
+    if (glowsTransitioning)
+      services.render.governorRequestRender('firms-focus');
+  }
 
   /**
    * Cross-fade between markers and heatmap by camera height (HANDOFF_FADE),
@@ -229,11 +327,17 @@ export function createRendering({
    */
 
   function applyHandoffFade(force = false) {
+    const target = getFocusTarget();
     if (layerState._standIn) {
+      updateStandInFocus(layerState._standIn, target);
       notifyStandInFires();
       layerState._heatImagery?.setShow(false);
       if (layerState._icons) layerState._icons.show = false;
       return;
+    }
+    if (lastTarget) {
+      lastTarget = null;
+      forgetSpriteFocus(standInFocus);
     }
     if (
       standInSkipped &&
@@ -257,6 +361,9 @@ export function createRendering({
     const heat = spotlightMarkers
       ? 0
       : Math.round(t * t * (3 - 2 * t) * FADE_STEPS) / FADE_STEPS;
+    // The full-extent heat imagery has only a global opacity. Keep its zoom
+    // hand-off independent of the local focus treatment of individual glows.
+    if (heat < 1) updateGlowFocus(target);
     if (!force && heat === layerState._handoffHeat) return;
     layerState._handoffHeat = heat;
     if (spotlightMarkers) layerState._heatImagery?.setShow(false);
@@ -668,8 +775,12 @@ export function createRendering({
     if (gone.length) set.remove(gone);
     if (writes.length) {
       set.upsert(writes.map((write) => write.glow));
-      for (const { glow, fire, position, spotDim, highlighted } of writes)
-        drawnGlows.set(glow.id, { fire, position, glow, spotDim, highlighted });
+      for (const write of writes) {
+        const drawn = drawnGlows.get(write.glow.id);
+        // Terrain refinement and restyling keep the same fire's focus transition.
+        if (drawn?.fire === write.fire) Object.assign(drawn, write);
+        else drawnGlows.set(write.glow.id, write);
+      }
     }
     return markers;
   }
@@ -715,6 +826,7 @@ export function createRendering({
         ((corePx * 2) / GLOW_SPRITE_PX) *
         (highlighted ? SPOTLIGHT_MATCH_SCALE_FACTOR : 1),
       alpha: glowAlpha * spotDim,
+      focus: drawn?.fire === fire ? drawn.glow.focus : 1,
       disableDepthTest: Infinity,
       motion: { kind: 'hold' },
       meta: { layer: 'firms', id: pickId },

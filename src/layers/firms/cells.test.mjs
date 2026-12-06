@@ -4,6 +4,11 @@ import * as Cesium from 'cesium';
 import { createFirmsHeatmapLayer } from '../../testSupport/firmsLayer.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
 import { bindRenderer } from '../../render/rendererOf.js';
+import {
+  clearFocusTarget,
+  publishFocusTargetAt,
+  setFocusEvidenceNowMs,
+} from '../../data/focusDeemphasis.js';
 import { bindFakeCesiumScene } from '../../testSupport/fakeCesiumScene.mjs';
 import { fakeGlobePort } from '../../testSupport/fakeGlobePort.mjs';
 // Ports built over a viewer of the test's own, with no renderer bound: the
@@ -219,3 +224,85 @@ for (const sceneFromViewer of [false, true]) {
     }
   });
 }
+
+test('only overlapping background glows fade and release, independently of heat and layer opacity', async (t) => {
+  const h = harness([raw(30.2, -97.7, 100), raw(31, -99, 200)], 12_000_000);
+  t.after(() => {
+    clearFocusTarget();
+    setFocusEvidenceNowMs(null);
+    h.cleanup();
+  });
+  h.layer.init(h.viewer);
+  await h.layer.enable(h.viewer);
+  h.viewer.camera.frustum = new Cesium.OrthographicOffCenterFrustum();
+  moveTo(h, 3_750_000);
+  h.layer.setLayerOpacity(0.6);
+  const [heat] = h.globe.imagery.list();
+  const items = h.icons().items;
+  const satellite = Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 850_000);
+  const background = items.get('firms-0').pos;
+  Cesium.SceneTransforms.worldToWindowCoordinates = (_, p) => ({
+    x: p === satellite || Math.abs(p.x - background.x) < 1 ? 400 : 700,
+    y: 300,
+  });
+  const tick = (ms) => {
+    setFocusEvidenceNowMs(ms);
+    h.viewer.scene.preRender.raiseEvent();
+    assert.equal(heat.alpha, 0.3);
+    assert.equal(items.get('firms-0').alpha, 0.5);
+    assert.equal(items.get('firms-1').focus ?? 1, 1);
+    return items.get('firms-0').focus ?? 1;
+  };
+  publishFocusTargetAt({
+    viewer: h.viewer,
+    ownerLayer: 'satellites',
+    id: 'orbiter',
+    displayPosition: satellite,
+  });
+  assert.equal(tick(0), 1);
+  const attack = tick(150);
+  assert.ok(attack > 0.25 && attack < 1);
+  assert.equal(tick(300), 0.25);
+  clearFocusTarget('satellites', 'orbiter');
+  assert.equal(tick(400), 0.25);
+  const release = tick(700);
+  assert.ok(release > 0.25 && release < 1);
+  assert.equal(tick(1000), 1);
+});
+
+test('a marker stand-in receives the focus footprint through the final release frame', async (t) => {
+  const h = harness([raw(30.2, -97.7, 100)], 100_000);
+  t.after(() => {
+    clearFocusTarget();
+    setFocusEvidenceNowMs(null);
+    h.cleanup();
+  });
+  h.layer.init(h.viewer);
+  await h.layer.enable(h.viewer);
+  const frames = [];
+  h.layer.setMarkerStandIn({
+    hitTest: () => null,
+    setFocus: (target, factor) => frames.push([target, factor]),
+  });
+  const target = publishFocusTargetAt({
+    viewer: h.viewer,
+    ownerLayer: 'flights',
+    id: 'aircraft',
+    displayPosition: Cesium.Cartesian3.fromDegrees(-97.7, 30.2, 10_000),
+  });
+  for (const ms of [0, 150, 300, 400, 700, 1000]) {
+    setFocusEvidenceNowMs(ms);
+    if (ms === 400) clearFocusTarget();
+    h.viewer.scene.preRender.raiseEvent();
+  }
+  assert.deepEqual(
+    frames.map(([t]) => t),
+    Array(6).fill(target),
+  );
+  const factors = frames.map(([, factor]) => factor);
+  assert.equal(factors[0], 1);
+  assert.ok(factors[1] < 1 && factors[1] > 0.25);
+  assert.deepEqual(factors.slice(2, 4), [0.25, 0.25]);
+  assert.ok(factors[4] < 1 && factors[4] > 0.25);
+  assert.equal(factors[5], 1);
+});
