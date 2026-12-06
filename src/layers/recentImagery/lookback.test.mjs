@@ -38,13 +38,15 @@ const older = [
   candidate('S30', '2026-07-10', 1),
 ];
 
-function fixture({ detail = '30m' } = {}) {
+function fixture({ detail = '30m', enable = true } = {}) {
   const catalog = fakeCatalog();
   const timers = manualTimers();
+  const renderer = fakeRenderer();
+  const thumbnails = fakeThumbnails();
   const layer = createRecentImageryLayer({
     catalog,
-    renderer: fakeRenderer(),
-    thumbnails: fakeThumbnails(),
+    renderer,
+    thumbnails,
     host: () => ({ collection: {}, kind: 'globe' }),
     now: () => NOW,
     setTimeoutImpl: timers.setTimeoutImpl,
@@ -56,7 +58,7 @@ function fixture({ detail = '30m' } = {}) {
   layer.init(viewer, { panel: { invalidate() {} } });
   layer.attachMapStackController(fakeController());
   layer.attachDataManager({ adoptLayerParams: () => true });
-  layer.enable();
+  if (enable) layer.enable();
   const answer = (index, candidates, extra = {}) =>
     catalog.searches[index].resolve({
       candidates,
@@ -65,7 +67,14 @@ function fixture({ detail = '30m' } = {}) {
       s2Cutoff: null,
       ...extra,
     });
-  return { layer, catalog, answer, snap: () => layer.getSnapshot() };
+  return {
+    layer,
+    catalog,
+    renderer,
+    thumbnails,
+    answer,
+    snap: () => layer.getSnapshot(),
+  };
 }
 
 const olderKeys = (snapshot) =>
@@ -79,7 +88,7 @@ test('nothing clear in 30 days: one look-back search ending 30 days back', async
   assert.equal(catalog.searches.length, 2);
   const { request } = catalog.searches[1];
   assert.equal(request.days, 60);
-  assert.equal(new Date(request.now).toISOString(), '2026-08-22T15:00:00.000Z');
+  assert.equal(new Date(request.now).toISOString(), '2026-08-22T23:59:59.999Z');
   assert.equal(request.s2, catalog.searches[0].request.s2, 'same sources');
   assert.equal(request.nasa, true);
   assert.equal(snap().lookback.state, 'searching');
@@ -265,4 +274,110 @@ test('a pinned older day stays listed when the catalog answers again', async () 
   await settle();
   assert.equal(snap().pins.a.key, 'S2:2026-08-07');
   assert.ok(snap().candidates.some((c) => c.key === 'S2:2026-08-07'));
+});
+
+test('a restore while the layer is off searches nothing, and enable starts with 30 days', async () => {
+  const { layer, catalog, snap } = fixture({ enable: false });
+  layer.setParams({ ...QBOX, maxCloud: '20' }, { origin: 'local-restore' });
+  await settle();
+  assert.equal(snap().enabled, false);
+  assert.equal(catalog.searches.length, 0);
+  layer.enable();
+  await settle();
+  assert.equal(catalog.searches.at(-1)?.request.days, 30);
+});
+
+const lookedBack = async ({ layer, answer, thumbnails }) => {
+  layer.setParams(QBOX);
+  answer(0, cloudy);
+  await settle();
+  answer(1, older);
+  await settle();
+  thumbnails.probeRequested('present');
+  await settle();
+};
+
+test('a Max cloud change that keeps the older days keeps the drape', async () => {
+  const f = fixture();
+  await lookedBack(f);
+  assert.equal(f.renderer.getOwned().a?.key, 'S30:2026-08-20');
+  f.layer.setParams({ maxCloud: '50' });
+  await settle();
+  f.thumbnails.probeRequested('present');
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S30:2026-08-20');
+  assert.equal(f.renderer.getOwned().a?.key ?? null, 'S30:2026-08-20');
+});
+
+test('a Max cloud change keeps a clicked older day that still qualifies', async () => {
+  const f = fixture();
+  await lookedBack(f);
+  assert.equal(f.layer.preview('S30:2026-07-30'), true);
+  await settle();
+  f.layer.setParams({ maxCloud: '10' });
+  await settle();
+  f.thumbnails.probeRequested('present');
+  await settle();
+  assert.ok(olderKeys(f.snap()).includes('S30:2026-07-30'));
+  assert.equal(f.renderer.getOwned().a?.key ?? null, 'S30:2026-07-30');
+});
+
+test('a pinned older day does not count as a clear day of the window', async () => {
+  const { layer, catalog, answer, snap } = fixture();
+  layer.setParams(QBOX);
+  answer(0, cloudy);
+  await settle();
+  answer(1, older);
+  await settle();
+  layer.setParams({ a: 'L30:2026-08-12' });
+  layer.setParams({ maxCloud: '20' });
+  await settle();
+  assert.equal(catalog.searches.length, 2, 'the cached answer is reused');
+  assert.deepEqual(olderKeys(snap()), [
+    'S30:2026-08-20',
+    'L30:2026-08-12',
+    'S30:2026-07-30',
+  ]);
+  assert.equal(snap().recommended.key, 'S30:2026-08-20');
+  assert.deepEqual(snap().lookback, { state: 'done', days: 90 });
+});
+
+test('an early NASA answer keeps an old HLS pin for its own search', async () => {
+  const { layer, catalog, answer, snap } = fixture();
+  layer.setParams({ ...QBOX, a: 'S30:2026-08-07' });
+  const primary = catalog.searches[0];
+  assert.equal(primary.request.s2, true, 'the 30 m tier also asks Sentinel-2');
+  primary.request.onEarly({ candidates: cloudy, truncated: false, errors: [] });
+  assert.equal(layer.getParams().a, 'S30:2026-08-07');
+  answer(0, cloudy);
+  await settle();
+  const search = pinSearch(catalog);
+  assert.ok(search, 'the final answer starts the one-day search');
+  search.resolve({
+    candidates: [candidate('S30', '2026-08-07', 70)],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  assert.equal(snap().pins.a.key, 'S30:2026-08-07');
+});
+
+test('a restored old pin keeps focus until its own search finds it', async () => {
+  const { layer, catalog, answer, snap, thumbnails } = fixture();
+  const old = 'S30:2026-05-24';
+  layer.setParams({ ...QBOX, a: old, mode: 0 });
+  answer(0, [candidate('S30', '2026-09-18', 5), ...cloudy]);
+  await settle();
+  thumbnails.probeRequested('present');
+  await settle();
+  pinSearch(catalog).resolve({
+    candidates: [candidate('S30', '2026-05-24', 30)],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  thumbnails.probeRequested('present');
+  await settle();
+  assert.equal(snap().shown.a, old);
+  assert.equal(snap().focus?.key, old);
 });

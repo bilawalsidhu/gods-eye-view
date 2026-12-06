@@ -1019,10 +1019,13 @@ test('isClearDay is the clear tier of rankLatest', () => {
   assert.equal(rankLatest([cloudy, clear]).candidate.key, clear.key);
 });
 
-test('lookbackWindow ends 30 days back and spans 60', () => {
-  const w = lookbackWindow(new Date('2026-12-06T12:00:00Z'));
-  assert.equal(w.now.toISOString(), '2026-11-06T12:00:00.000Z');
-  assert.equal(w.days, 60);
+test('lookbackWindow ends where the 30-day window starts and spans 60', () => {
+  // The 30-day window starts at 2026-11-07T00:00Z, whatever the hour now.
+  for (const now of ['2026-12-06T08:00:00Z', '2026-12-06T23:30:00Z']) {
+    const w = lookbackWindow(new Date(now));
+    assert.equal(w.now.toISOString(), '2026-11-06T23:59:59.999Z');
+    assert.equal(w.days, 60);
+  }
 });
 
 test('olderClearDays keeps the 3 newest clear optical days, never VIIRS', () => {

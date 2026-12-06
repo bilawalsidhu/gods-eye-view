@@ -67,10 +67,20 @@ const noteSnapshot = ({
   day = '2026-12-05',
   cloud = 43,
   older = false,
+  finer = false,
+  searching = false,
   lookback = { state: 'done', days: 90 },
 } = {}) => ({
+  searching,
   recommended: reason
-    ? { key: `S2:${day}`, reason, day, cloud, ageDays: daysTo(day) }
+    ? {
+        key: `S2:${day}`,
+        reason,
+        day,
+        cloud,
+        ageDays: daysTo(day),
+        ...(finer ? { finer } : {}),
+      }
     : null,
   candidates: reason ? [{ key: `S2:${day}`, day, older }] : [],
   lookback,
@@ -97,9 +107,32 @@ test('clearDayNote: nothing clear after the look-back', () => {
     clearDayNote(noteSnapshot()),
     'no clear day in 90 days · newest shown, 43% cloud',
   );
+});
+
+test('clearDayNote: a partial day keeps its own reason', () => {
+  setLocale('en');
+  assert.equal(clearDayNote(noteSnapshot({ reason: 'partial', cloud: 5 })), '');
+});
+
+test('clearDayNote: a 10 m day picked over a newer 30 m day is not called the newest', () => {
+  setLocale('en');
+  const snapshot = noteSnapshot({
+    reason: 'clear',
+    day: '2026-11-05',
+    cloud: 3,
+    older: true,
+    finer: true,
+  });
+  assert.doesNotMatch(clearDayNote(snapshot), /newest/);
+});
+
+test('clearDayNote: nothing while the 30-day search still runs', () => {
+  setLocale('en');
   assert.equal(
-    clearDayNote(noteSnapshot({ reason: 'partial', cloud: 12.6 })),
-    'no clear day in 90 days · newest shown, 13% cloud',
+    clearDayNote(
+      noteSnapshot({ searching: true, lookback: { state: 'none', days: 30 } }),
+    ),
+    '',
   );
 });
 

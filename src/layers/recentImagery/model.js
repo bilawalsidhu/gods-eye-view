@@ -991,13 +991,17 @@ export function isClearDay(candidate, maxCloud = MAX_CLOUD_FOR_CLEAR) {
 
 /**
  * The catalog window before the CATALOG_DAYS one, out to LOOKBACK_DAYS, as
- * the `now` and `days` of a search.
+ * the `now` and `days` of a search. It ends 1 ms before the first UTC
+ * midnight of the CATALOG_DAYS window, so no hour falls between the two.
  * @param {Date} now
  * @returns {{ now: Date, days: number }}
  */
 export function lookbackWindow(now) {
+  const firstDay = Math.floor(
+    (new Date(now).getTime() - (CATALOG_DAYS - 1) * DAY_MS) / DAY_MS,
+  );
   return {
-    now: new Date(new Date(now).getTime() - CATALOG_DAYS * DAY_MS),
+    now: new Date(firstDay * DAY_MS - 1),
     days: LOOKBACK_DAYS - CATALOG_DAYS,
   };
 }

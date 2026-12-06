@@ -192,6 +192,8 @@ export function createRecentImageryLayer({
   let _truncated = false;
   /** The final answer's Sentinel-2 cutoff: days on or before it may be missing. */
   let _s2Cutoff = null;
+  /** The catalog window's final answer for this box has landed. */
+  let _answered = false;
   let _catalogErrors = [];
   /**
    * The search before the catalog window, for a box with no clear day in it:
@@ -393,8 +395,13 @@ export function createRecentImageryLayer({
       return;
     }
     if (focusIndexIn(list) >= 0) return;
-    // A pin restored before its day is listed keeps focus while the search runs.
-    if (_searching && activeSlotOf(_focusKey) && !candidateFor(_focusKey))
+    // A pin restored before its day is listed keeps focus while the search
+    // (or its own day's search) runs.
+    if (
+      (_searching || _pinSearches.has(_focusKey)) &&
+      activeSlotOf(_focusKey) &&
+      !candidateFor(_focusKey)
+    )
       return;
     const previous = _candidates.findIndex((c) => c.key === _focusKey);
     let best = list[0];
@@ -798,6 +805,7 @@ export function createRecentImageryLayer({
   }
 
   function resetCatalog() {
+    _answered = false;
     _s2Cutoff = null;
     _lookbackState = 'none';
     _lookbackAnswer = null;
@@ -832,14 +840,31 @@ export function createRecentImageryLayer({
     if (_lookbackState === 'searching') _lookbackState = 'none';
   }
 
-  /** Older days leave the list unless pinned: a rule never takes a pick away. */
-  function dropOlderDays() {
-    const pinned = new Set([_assigned.a, _assigned.b].filter(Boolean));
-    const kept = _candidates.filter(
-      (candidate) => !candidate.older || pinned.has(candidate.key),
+  /** The clear days of a look-back answer that may join the list. */
+  function clearOlderDays(candidates) {
+    return olderClearDays(
+      candidates.filter(
+        (candidate) =>
+          !PRODUCTS[candidate.product]?.overview && sourceOn(candidate),
+      ),
+      { maxCloud: _maxCloud === null ? undefined : Math.min(20, _maxCloud) },
     );
-    if (kept.length === _candidates.length) return;
-    _candidates = kept;
+  }
+
+  /**
+   * Replace the listed older days with `older`. Pinned older days stay: a
+   * rule never takes a pick away. A pending, focused, followed or previewed
+   * day that is still listed keeps its place; the automatic pick is decided
+   * again only when the older days changed.
+   */
+  function setOlderDays(older) {
+    const keysBefore = olderKeys();
+    const pinned = new Set([_assigned.a, _assigned.b].filter(Boolean));
+    _candidates = mergeCandidates([
+      _candidates.filter((c) => !c.older || pinned.has(c.key)),
+      older,
+    ]);
+    if (olderKeys() === keysBefore) return;
     if (!candidateFor(_pending?.key)) clearPending();
     if (!candidateFor(_focusKey)) _focusKey = null;
     if (!candidateFor(_followKey)) _followKey = null;
@@ -847,37 +872,32 @@ export function createRecentImageryLayer({
       _previewKey = null;
       _autoHeld = false;
     }
+    if (!_autoHeld) updateAutoPreview();
   }
 
-  /** The clear days of a look-back answer join the list, under Max cloud. */
-  function addOlderDays(candidates) {
-    const older = olderClearDays(
-      candidates.filter(
-        (candidate) =>
-          !PRODUCTS[candidate.product]?.overview && sourceOn(candidate),
-      ),
-      { maxCloud: _maxCloud === null ? undefined : Math.min(20, _maxCloud) },
-    );
-    _candidates = mergeCandidates([_candidates, older]);
-  }
+  const olderKeys = () =>
+    _candidates
+      .filter((c) => c.older)
+      .map((c) => c.key)
+      .join();
 
   const lookbackSignature = () =>
     `${boxSignature(_box)}|${s2Eligible()}|${_sources.hls}`;
 
   /**
-   * With no clear day listed, look before the catalog window for up to
-   * LOOKBACK_KEEP clear ones; never after a failed, capped or cut-off answer,
-   * which says nothing of older days. Older days of a previous decision go
-   * first, unless pinned.
+   * With no clear day in the catalog window, look before it for up to
+   * LOOKBACK_KEEP clear ones; only on the window's final answer while the
+   * layer is on, and never after a failed, capped or cut-off answer, which
+   * says nothing of older days.
    */
   function reconsiderLookback() {
     cancelLookback();
-    const before = _candidates.length;
-    dropOlderDays();
-    if (!_searching && _box) {
+    let older = [];
+    if (_enabled && _answered && !_searching && _box) {
       const askS2 = s2Eligible();
       const askHls = _sources.hls;
-      if (rank(sourcedCandidates()).reason === 'clear') _lookbackState = 'none';
+      const inWindow = sourcedCandidates().filter((c) => !c.older);
+      if (rank(inWindow).reason === 'clear') _lookbackState = 'none';
       else if (
         _catalogError ||
         _catalogErrors.length ||
@@ -887,11 +907,11 @@ export function createRecentImageryLayer({
       )
         _lookbackState = 'skipped';
       else if (_lookbackAnswer?.signature === lookbackSignature()) {
-        addOlderDays(_lookbackAnswer.candidates);
+        older = clearOlderDays(_lookbackAnswer.candidates);
         _lookbackState = _lookbackAnswer.failed ? 'failed' : 'done';
       } else void runLookback(askS2, askHls);
     }
-    if (_candidates.length !== before && !_autoHeld) updateAutoPreview();
+    setOlderDays(older);
   }
 
   async function runLookback(askS2, askHls) {
@@ -922,9 +942,7 @@ export function createRecentImageryLayer({
       failed,
     };
     _lookbackState = failed ? 'failed' : 'done';
-    const before = _candidates.length;
-    addOlderDays(_lookbackAnswer.candidates);
-    if (_candidates.length !== before && !_autoHeld) updateAutoPreview();
+    setOlderDays(clearOlderDays(_lookbackAnswer.candidates));
     if (_enabled) {
       syncRender();
       requestThumbnails();
@@ -1043,7 +1061,10 @@ export function createRecentImageryLayer({
       pinnedOlder,
     ]);
     _truncated = Boolean(result?.truncated);
-    if (final) _s2Cutoff = cutoff;
+    if (final) {
+      _s2Cutoff = cutoff;
+      _answered = true;
+    }
     _catalogErrors = result?.errors || [];
     _lastUpdate = Date.now();
     if (final && askedS2 && answered('S2')) _s2Found = true;
@@ -1052,12 +1073,9 @@ export function createRecentImageryLayer({
       const key = _assigned[slot];
       if (!key || candidateFor(key)) continue;
       const { product, day } = parseCandidateKey(key);
-      if (
-        final &&
-        day < windowStart() &&
-        (product !== 'S2' || tenMetreAllowed(_box))
-      ) {
-        void searchPinnedDay(key);
+      // An early answer cannot rule out a day from before the window.
+      if (day < windowStart() && (product !== 'S2' || tenMetreAllowed(_box))) {
+        if (final) void searchPinnedDay(key);
         continue;
       }
       if (

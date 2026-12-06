@@ -895,6 +895,72 @@ test('the card line clears when another box is drawn', async (t) => {
   assert.equal(note(), '');
 });
 
+async function settledCloudyNote(t) {
+  const context = await pressImageryHere(t);
+  await context.answer([candidate('S30', '2026-09-20', 43)]);
+  await context.answer([]);
+  assert.equal(
+    context.note(),
+    'no clear day in 90 days · newest shown, 43% cloud',
+  );
+  return context;
+}
+
+test('the card line clears when the imagery layer is turned off', async (t) => {
+  const { imagery, note } = await settledCloudyNote(t);
+  imagery.disable();
+  await turn();
+  await nextTick();
+  assert.equal(note(), '');
+});
+
+test('Fly to keeps the card line', async (t) => {
+  const { note } = await settledCloudyNote(t);
+  const flyButton = [...document.querySelectorAll('#entity-card button')].find(
+    (button) => /Fly to/.test(button.textContent),
+  );
+  flyButton.click();
+  await turn();
+  await nextTick();
+  assert.equal(note(), 'no clear day in 90 days · newest shown, 43% cloud');
+});
+
+test('a refused site says why, not the previous site line', async (t) => {
+  const { imagery } = await settledCloudyNote(t);
+  const polygons = [
+    [
+      [
+        [10, 86],
+        [11, 86],
+        [11, 87],
+        [10, 87],
+        [10, 86],
+      ],
+    ],
+  ];
+  const polar = outlinedFire(Date.UTC(2026, 8, 15), { polygons });
+  const imageryRow = {
+    id: 'recent-imagery',
+    name: 'Recent Imagery',
+    enabled: true,
+    stats: {},
+    module: imagery,
+  };
+  const { $, cards } = fixture(t, [polar, imageryRow]);
+  cards.select(
+    { layerId: 'fire-perimeters', id: 'fixture-fire' },
+    { follow: false },
+  );
+  await nextTick();
+  $('[data-imagery-here]').click();
+  await turn();
+  await nextTick();
+  assert.equal(
+    $('#entity-card .entity-card__fly-note').textContent,
+    'Imagery stops at ±85.05° latitude',
+  );
+});
+
 test('a fire card with a date out of range offers its imagery undated', async (t) => {
   const imagery = createRecentImageryLayer({
     catalog: fakeCatalog(),

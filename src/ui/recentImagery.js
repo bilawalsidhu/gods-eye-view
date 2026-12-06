@@ -263,6 +263,8 @@ export function createRecentImageryPanel({
   const root = container.lastElementChild;
   // The list card's page and page size: the days on it get thumbnails.
   const page = listCardMemory('recent-imagery');
+  /** The START HERE day the strip last turned to. */
+  let pagedStartHere = null;
   const zoomIn = root.querySelector('#ri-zoom-in');
   const swap = root.querySelector('#ri-swap');
   const opacity = root.querySelector('#ri-opacity');
@@ -1065,6 +1067,15 @@ export function createRecentImageryPanel({
         (snapshot.box ? boxKey(snapshot.box) : '');
     if (boxChanged) page.page = 0;
     if (boxChanged || snapshot.searching || !snapshot.enabled) dayPick = null;
+    // A new START HERE that took focus (an older day joins at the end of the
+    // list) turns the strip to its page, once.
+    const startHere = snapshot.recommended?.key ?? null;
+    if (startHere !== pagedStartHere) {
+      pagedStartHere = startHere;
+      const index = snapshot.focusIndex;
+      if (startHere && snapshot.candidates[index]?.key === startHere)
+        page.page = Math.floor(index / page.size);
+    }
     if (changes.has('split')) split?.setValue(snapshot.split);
     const keys = snapshot.candidates
       .map((candidate) => candidate.key)

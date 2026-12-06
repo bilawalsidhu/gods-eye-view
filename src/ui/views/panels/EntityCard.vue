@@ -155,25 +155,27 @@ function openImageryHere() {
   const snapshot = store.layerModule(IMAGERY_LAYER)?.getSnapshot?.();
   const said = snapshot?.boxError || (snapshot?.notice === SITE_CENTRED ? SITE_CENTRED : '');
   setFlyNote(said ? { text: localizeNotice(said) } : '');
-  if (snapshot?.box) watchClearDay(store.layerModule(IMAGERY_LAYER), snapshot.box);
+  stopClearDay?.();
+  clearDayText.value = '';
+  // A refused site has no box of its own: the layer still holds the last one.
+  if (snapshot?.box && !snapshot.boxError) watchClearDay(store.layerModule(IMAGERY_LAYER), snapshot.box);
 }
 
 // Once the site's search settles, the card says when no clear day was found
-// (or how old the clear one is), for as long as the site's box is the one shown.
+// (or how old the clear one is), for as long as the site's box is the one
+// shown. It shows whenever no passing fly note does, so Fly to keeps it.
+const clearDayText = ref('');
 let stopClearDay = null;
 function watchClearDay(layer, box) {
-  stopClearDay?.();
   if (typeof layer?.subscribe !== 'function') return;
   const site = JSON.stringify(box);
   const check = (snapshot) => {
     if (JSON.stringify(snapshot?.box ?? null) !== site) {
       stopClearDay?.();
-      if (flyNote.value?.clearDay) setFlyNote('');
+      clearDayText.value = '';
       return;
     }
-    if (snapshot.searching || snapshot.lookback?.state === 'searching') return;
-    const text = clearDayNote(snapshot);
-    if (text && flyNote.value?.text !== text) setFlyNote({ text, clearDay: true }, { keep: true });
+    clearDayText.value = clearDayNote(snapshot);
   };
   const unsubscribe = layer.subscribe((snapshot) => check(snapshot ?? layer.getSnapshot()));
   stopClearDay = () => {
@@ -211,9 +213,9 @@ const FLY_HELD = { 'tracking-holds-view': msg('Tracking holds the view'), 'cockp
 const FLY_NOTE_MS = 4000;
 const flyNote = ref('');
 let flyNoteTimer = 0;
-function setFlyNote(text, { keep = false } = {}) {
+function setFlyNote(text) {
   clearTimeout(flyNoteTimer);
-  flyNoteTimer = text && !keep ? setTimeout(() => setFlyNote(''), FLY_NOTE_MS) : 0;
+  flyNoteTimer = text ? setTimeout(() => setFlyNote(''), FLY_NOTE_MS) : 0;
   flyNote.value = text;
 }
 const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
@@ -221,6 +223,7 @@ watch(
   () => card.value?.key,
   () => {
     stopClearDay?.();
+    clearDayText.value = '';
     setFlyNote('');
   },
 );
@@ -757,7 +760,7 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
-          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : '' }}</p>
+          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
