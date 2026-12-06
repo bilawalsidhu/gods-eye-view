@@ -4,6 +4,7 @@ import {
   TILE_RENDER_REASON,
   createImageryBoxPreview,
   createRecentImageryRenderer,
+  minDrapeLevel,
 } from './rendering.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import {
@@ -536,6 +537,55 @@ test('an S2 day drapes through fetchTile, not a GIBS URL', async () => {
   assert.equal(globe.layers.length, 1, 'HLS keeps its URL path');
   renderer.showSlot('b', S30, BOX);
   assert.equal(globe.layers[1].spec.fetchTile, undefined);
+});
+
+test('a box is drawn from the zoom where it spans 64 pixels, never coarser', () => {
+  // Web Mercator tiles are 256 px: 0.1 degrees is 36 px at z9, 73 px at z10.
+  assert.equal(minDrapeLevel(BOX, 16), 10);
+  // A 7 km box over Doha: 51 px at z10, 102 px at z11.
+  const doha = { west: 51.6, south: 25.0, east: 51.67, north: 25.07 };
+  assert.equal(minDrapeLevel(doha, 16), 11);
+  // The largest box the 10 m tier allows, about 200 km a side.
+  const wide = { west: 50.0, south: 24.5, east: 51.8, north: 26.1 };
+  assert.equal(minDrapeLevel(wide, 16), 6);
+  // A thin half of a box split at the antimeridian is measured by its
+  // height: 1 degree of latitude is 48 px at z6, 95 px at z7.
+  const sliver = { west: 179.97, south: -18, east: 180, north: -17 };
+  assert.equal(minDrapeLevel(sliver, 16), 7);
+  // Never above the product's finest level.
+  assert.equal(
+    minDrapeLevel({ west: 0, south: 0, east: 1e-6, north: 1e-6 }, 16),
+    16,
+  );
+});
+
+test('an S2 day asks for no tiles where its box is a speck; GIBS days are unchanged', () => {
+  const { renderer, globe } = fixture();
+  renderer.showSlot('a', S2A, BOX);
+  const { spec } = globe.layers[0];
+  // Each S2 tile is a COG read through the worker: one for a box a few
+  // pixels wide costs as much as a full one and draws nothing visible.
+  assert.equal(spec.minLevel, 10);
+  assert.equal(spec.hiddenBelowMinLevel, true);
+  renderer.showSlot('b', S30, BOX);
+  assert.equal(globe.layers[1].spec.minLevel, 0);
+  assert.equal(globe.layers[1].spec.hiddenBelowMinLevel, undefined);
+});
+
+test('both halves of a dateline box appear at the zoom of the whole box', () => {
+  const { renderer, globe } = fixture();
+  // 0.9 + 0.1 degrees across ±180, 0.01 degrees tall: as one 1-degree box it
+  // spans 64 px at z7, so neither half waits for its own, finer zoom.
+  renderer.showSlot('a', S2A, {
+    west: 179.1,
+    south: 0,
+    east: -179.9,
+    north: 0.01,
+  });
+  assert.deepEqual(
+    globe.layers.map((layer) => layer.spec.minLevel),
+    [7, 7],
+  );
 });
 
 test('an undrawn tile answers missing', async () => {
