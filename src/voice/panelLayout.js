@@ -1,6 +1,6 @@
 import { nextTick } from 'vue';
 import { prefersReducedMotion } from '../reducedMotion.js';
-import { MOBILE_SHELL_MEDIA_QUERY } from '../ui/panelRailGeometry.js';
+import { ASSISTANT_SHEET_MEDIA_QUERY } from '../ui/panelRailGeometry.js';
 
 // The last height each dock root showed, so the next panel can grow from it.
 const handoffs = new WeakMap();
@@ -139,7 +139,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
       ...options,
       signal: lifetime.signal,
     });
-  const isMobile = () => view.matchMedia?.(MOBILE_SHELL_MEDIA_QUERY).matches;
+  const isMobile = () => view.matchMedia?.(ASSISTANT_SHEET_MEDIA_QUERY).matches;
   const shown = (element) =>
     !element.hidden && element.checkVisibility?.() !== false;
   // Shown on the page, as an obstacle a docked panel keeps clear of.
@@ -277,7 +277,7 @@ function layOut({ ui, name, placement = null, handle = null }) {
     const rightInset =
       parseFloat(phoneStyle?.getPropertyValue('--mobile-right-inset')) || 0;
     const sheetWidth = w - leftInset - rightInset - 16;
-    const landscape = mobile && w > h && dockRect?.width > 0;
+    const landscape = mobile && w > h && h <= 520 && dockRect?.width > 0;
     if (mobile && !minimized)
       panel.style.width = `${landscape ? Math.min(sheetWidth, dockRect.width) : sheetWidth}px`;
     else panel.style.removeProperty('width');
