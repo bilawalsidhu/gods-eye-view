@@ -113,6 +113,6 @@ watch(() => [props.lat, props.lon], ([lat, lon], [wasLat, wasLon]) => {
         </g>
       </svg>
     </svg>
-    <small v-if="land" class="satellite-ground__credit">Natural Earth</small>
+    <small v-if="land" class="satellite-ground__credit" translate="no">Natural Earth</small>
   </div>
 </template>
