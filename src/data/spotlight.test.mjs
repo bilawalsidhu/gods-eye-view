@@ -9,6 +9,9 @@ import {
   applySpotlight,
   beginSpotlightReconcile,
   buildSpotlightPredicate,
+  canonicalSpotlightAircraftClass,
+  canonicalSpotlightSatelliteClass,
+  canonicalSpotlightVesselCategory,
   clearSpotlight,
   clearSpotlightLayerCount,
   computeFlightInterestScore,
@@ -1435,4 +1438,27 @@ test('reconciled spotlight handles ID-only alias matches, spatial satellites, em
     isSpotlightReconciledMatch('vessels', '477111222', { type: 'SEA' }),
     false,
   );
+});
+
+test('a satellite class Spotlight matches that legend class alone', () => {
+  const starlink = buildSpotlightPredicate({
+    layers: ['satellites'],
+    satelliteClass: 'Starlink',
+  });
+  assert.equal(starlink('satellites', { satelliteClass: 'starlink' }), true);
+  assert.equal(starlink('satellites', { satelliteClass: 'telecom' }), false);
+  assert.equal(starlink('satellites', {}), false);
+  assert.equal(starlink('flights', { satelliteClass: 'starlink' }), false);
+});
+
+test('canonical class names are what the predicate understands', () => {
+  assert.equal(canonicalSpotlightAircraftClass(' Helicopters '), 'helicopters');
+  assert.equal(canonicalSpotlightAircraftClass('heavy'), 'heavy');
+  assert.equal(canonicalSpotlightAircraftClass('zeppelin'), null);
+  assert.equal(canonicalSpotlightVesselCategory('Tanker'), 'tankers');
+  assert.equal(canonicalSpotlightVesselCategory('coast guard'), 'military');
+  assert.equal(canonicalSpotlightVesselCategory('submarine'), null);
+  assert.equal(canonicalSpotlightSatelliteClass('DEBRIS'), 'debris');
+  assert.equal(canonicalSpotlightSatelliteClass('spy'), null);
+  assert.equal(canonicalSpotlightSatelliteClass(7), null);
 });
