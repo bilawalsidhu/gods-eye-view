@@ -122,6 +122,14 @@ function heightReferenceOf(height, clampTo = 'both') {
 const OVERLAY_HEIGHT_K = 100_000;
 
 /**
+ * The fewest plain lines drawn over the surface (`overlayBatchable`) that a
+ * set draws in one primitive. Fewer each draw in a primitive of their own,
+ * which takes a new colour in place; a batch is built anew when any of its
+ * lines changes.
+ */
+const OVERLAY_BATCH_MIN = 32;
+
+/**
  * Whether a fragment of an overlay (shapes clamped `'overlay'`, and draped
  * lines drawn over the surface) is past the ellipsoid's horizon from the eye,
  * given its position less the eye's (`rte`, world metres): then it is dropped,
@@ -208,10 +216,31 @@ void main()
  * end onto the near plane, that point, cut as Cesium cuts it, so the
  * fragments are tested along the segment drawn.
  */
-let overlayLineShaders;
+const overlayLineShaders = new Map();
 function overlayLineAppearance(material) {
-  if (!overlayLineShaders) {
-    const plain = new Cesium.PolylineMaterialAppearance();
+  return new Cesium.PolylineMaterialAppearance({
+    material,
+    ...overlayShadersOf(Cesium.PolylineMaterialAppearance),
+  });
+}
+
+/**
+ * The appearance of lines drawn over the surface in one batch, each in its
+ * own colour (`overlayBatch`): Cesium's per-instance colour polyline
+ * appearance, its fragments past the horizon dropped as
+ * `overlayLineAppearance` drops them.
+ */
+function overlayColorAppearance() {
+  return new Cesium.PolylineColorAppearance(
+    overlayShadersOf(Cesium.PolylineColorAppearance),
+  );
+}
+
+/** A polyline appearance's shaders, made to drop what is past the horizon. */
+function overlayShadersOf(Appearance) {
+  let shaders = overlayLineShaders.get(Appearance);
+  if (!shaders) {
+    const plain = new Appearance();
     const vs = plain.vertexShaderSource;
     const fs = plain.fragmentShaderSource;
     const main = /void main\(\)\s*\{/g;
@@ -237,7 +266,7 @@ function overlayLineAppearance(material) {
     if (vsBody === vs.slice(vsAt))
       throw new Error('Cesium polyline shader no longer places its corners');
     const fsAt = lastMain(fs);
-    overlayLineShaders = {
+    shaders = {
       vertexShaderSource: `${vs.slice(0, vsAt)}out vec3 v_overlayRte;\n${vsBody}`,
       fragmentShaderSource: `${fs.slice(0, fsAt)}in vec3 v_overlayRte;\n${OVERLAY_HORIZON}\n${fs
         .slice(fsAt)
@@ -246,11 +275,9 @@ function overlayLineAppearance(material) {
           'void main()\n{\n    if (overlayPastHorizon(v_overlayRte)) discard;',
         )}`,
     };
+    overlayLineShaders.set(Appearance, shaders);
   }
-  return new Cesium.PolylineMaterialAppearance({
-    material,
-    ...overlayLineShaders,
-  });
+  return shaders;
 }
 
 /** The longest straight step of an overlay fill's edges and triangles, in
@@ -1747,6 +1774,8 @@ export function createCesiumDraw({
   function cullOverlayLines() {
     let horizon;
     for (const record of sets.values()) {
+      // A batch takes the set's alpha once it is built.
+      if (record.overlayBatch) paintOverlayBatch(record);
       if (!record.overlayLines?.length) continue;
       horizon ??= horizonNow();
       for (const line of record.overlayLines) {
@@ -2269,6 +2298,7 @@ export function createCesiumDraw({
       return;
     }
     if (record.kind === 'lines' && record.lineParts) {
+      paintOverlayBatch(record);
       for (const [id, part] of record.lineParts) {
         const item = record.items.get(id);
         if (!item) continue;
@@ -3538,6 +3568,99 @@ export function createCesiumDraw({
     positions.some((p) => !Cesium.Cartesian3.equals(p, positions[0]));
 
   /**
+   * Whether a line drawn over the surface for a draped one (`overlayLine`)
+   * can draw in a set's batch of them (`overlayBatch`): one solid colour,
+   * the same where the surface hides it, not revealed, fading or in runs.
+   */
+  const overlayBatchable = (item) =>
+    item.overlaid === true &&
+    item.frame !== 'inertial' &&
+    item.style.kind === 'solid' &&
+    !item.style.outline &&
+    item.depthFail?.kind === 'solid' &&
+    !revealed(item) &&
+    !aged(item) &&
+    !segmented(item) &&
+    !broken(item);
+
+  /**
+   * A set's plain lines drawn over the surface, in one primitive: each line
+   * an instance under its pick id, in its colour (times the set's alpha)
+   * where the surface hides it too, and its fragments past the horizon
+   * dropped (`overlayColorAppearance`). Built at once, as `depthFailLine`
+   * builds one line. Null when none makes a line.
+   */
+  function overlayBatch(record, entries) {
+    const alpha = setAlphaOf(record);
+    const instances = [];
+    for (const { item, part } of entries) {
+      part.overlayBatch = null;
+      const positions = linePositions(item);
+      if (!drawable(positions)) continue;
+      const color = Cesium.ColorGeometryInstanceAttribute.fromColor(
+        toColor(item.style.color, alpha),
+      );
+      instances.push(
+        new Cesium.GeometryInstance({
+          geometry: new Cesium.PolylineGeometry({
+            positions,
+            width: item.widthPx,
+            vertexFormat: Cesium.PolylineColorAppearance.VERTEX_FORMAT,
+            // As `depthFailLine` draws a line drawn for a draped one.
+            arcType: Cesium.ArcType.GEODESIC,
+          }),
+          attributes: {
+            color,
+            depthFailColor: color,
+            show: new Cesium.ShowGeometryInstanceAttribute(item.show !== false),
+          },
+          id: part.id,
+        }),
+      );
+    }
+    if (!instances.length) return null;
+    const primitive = new Cesium.Primitive({
+      geometryInstances: instances,
+      appearance: overlayColorAppearance(),
+      depthFailAppearance: overlayColorAppearance(),
+      asynchronous: false,
+      // A set that never picks keeps these out of the pick pass too.
+      allowPicking: record.spec.pickable !== false,
+    });
+    for (const { part } of entries) part.overlayBatch = primitive;
+    record.overlayBatchAlpha = alpha;
+    return primitive;
+  }
+
+  /**
+   * Give a set's batch of overlay lines the set's alpha now, once it is
+   * built (its instances' colours are written only then).
+   */
+  function paintOverlayBatch(record) {
+    const batch = record.overlayBatch;
+    if (!batch || batch.isDestroyed() || !batch.ready) return;
+    const alpha = setAlphaOf(record);
+    if (record.overlayBatchAlpha === alpha) return;
+    record.overlayBatchAlpha = alpha;
+    for (const [id, part] of record.lineParts ?? []) {
+      if (part.overlayBatch !== batch) continue;
+      const raw = record.items.get(id);
+      const attributes = raw && batch.getGeometryInstanceAttributes(part.id);
+      if (!attributes) continue;
+      const item = overlaidLine(record, raw);
+      const color = toColor(item.style.color, alpha);
+      attributes.color = Cesium.ColorGeometryInstanceAttribute.toValue(
+        color,
+        attributes.color,
+      );
+      attributes.depthFailColor = Cesium.ColorGeometryInstanceAttribute.toValue(
+        color,
+        attributes.depthFailColor,
+      );
+    }
+  }
+
+  /**
    * A line not draped that has a `depthFail` style: a primitive of its own,
    * drawn in that style where the surface hides it. Built at once, so one
    * built anew where it moves draws in the frame it replaces the old one.
@@ -4148,6 +4271,19 @@ export function createCesiumDraw({
     const items = [...record.items.values()].map((item) =>
       overlaidLine(record, item),
     );
+    // Many plain lines clamped as an overlay draw in one primitive
+    // (`overlayBatch`), not one each. Draped lines drawn over the surface
+    // only because the scene cannot drape keep a primitive each, patched in
+    // place.
+    const asOverlay = new Set();
+    for (const item of record.items.values())
+      if ((item.clampTo ?? record.spec.clampTo) === 'overlay')
+        asOverlay.add(item.id);
+    const batches = (item) => asOverlay.has(item.id) && overlayBatchable(item);
+    const batchOverlay =
+      items.reduce((n, item) => n + (batches(item) ? 1 : 0), 0) >=
+      OVERLAY_BATCH_MIN;
+    const overlayBatched = [];
     record.overlayLines = [];
     const polylines = new Cesium.PolylineCollection();
     // Lines in the inertial frame, turned with the sky each frame.
@@ -4220,6 +4356,17 @@ export function createCesiumDraw({
         }
         if (!draped.has(clampTo)) draped.set(clampTo, []);
         draped.get(clampTo).push(drapedInstance(item, part, true));
+        continue;
+      }
+      if (batchOverlay && batches(item)) {
+        const part = {
+          look: lineLook(item),
+          id: pickId(record, item),
+          // Its batch, once built.
+          overlayBatch: null,
+        };
+        parts.set(item.id, part);
+        overlayBatched.push({ item, part });
         continue;
       }
       if (item.depthFail) {
@@ -4296,6 +4443,13 @@ export function createCesiumDraw({
     // Lines in the collection that can settle into a static batch draw
     // beside it once they do.
     const settling = items.some(settles);
+    record.overlayBatch = overlayBatched.length
+      ? overlayBatch(record, overlayBatched)
+      : null;
+    if (record.overlayBatch) {
+      deep ??= new Cesium.PrimitiveCollection();
+      deep.add(record.overlayBatch);
+    }
     if (deep || settling || inertial || pieces) {
       own = new Cesium.PrimitiveCollection();
       own.add(polylines);
@@ -4658,6 +4812,8 @@ export function createCesiumDraw({
     for (const item of list) {
       const was = parts.get(item.id);
       if (!was) return false;
+      // A batch of overlay lines is built anew when any of them changes.
+      if (was.overlayBatch !== undefined) return false;
       // A pieced line takes new colours, shows and meta in place; anything
       // else about it is built anew.
       if (was.pieces) {
