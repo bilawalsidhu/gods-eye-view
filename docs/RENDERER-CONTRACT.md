@@ -124,6 +124,11 @@ optional:
 - A line item's `depthFail` style, solid or dashed, draws the parts behind
   the surface (the Draw tool's rubber band is dashed there too); without one
   they are hidden.
+- `LineItem.preserveDashOnDepthFail`: a dashed draped line drawn over the
+  surface (`clampTo: 'overlay'`, or where the renderer cannot drape) keeps
+  its dash where the surface hides it instead of the solid colour it draws
+  there by default (the Context ring over mountains and 3D tiles); it is
+  still hidden past the horizon.
 - `LineItem.ageFade` (capability `lineAgeFade`, `LineAgeFade`) fades a
   line with the age of its points on the scene clock (`frame.setTime`):
   each position has a time, a point's recency is
@@ -575,7 +580,12 @@ The rules that hold everywhere:
 - **Picks see the scene before effects.** A style that moves pixels does not
   move what is picked, so the application maps a pointer through its own
   style first
-  (`src/input/sensorPick.js`). A bounded `drillPick` (`limit`) also bounds
+  (`src/input/sensorPick.js`, through the lens in `src/styles/sensorWarp.js`).
+- **Animated styles may step.** A style with `timeHz` steps its `time` at
+  that rate and asks for one frame a step instead of holding the loop, so an
+  idle scene redraws only that often. A style with `passes` runs them before
+  its own shader over the same frame colour and reads each one's output by
+  its `texture` name (the Cesium port builds one composite stage). A bounded `drillPick` (`limit`) also bounds
   its work: it looks through at most `max(limit, 16)` things under the
   pointer.
 - **Heights are physical.** All heights are metres above the ellipsoid,

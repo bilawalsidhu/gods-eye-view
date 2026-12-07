@@ -346,6 +346,28 @@ test('every bundled entry says how it images', async () => {
   }
 });
 
+test('Resurs-P No. 4 images a 38 km swath, agile to 45 degrees off nadir', async () => {
+  const sensor = matchImagingSensor(await loadImagingSensors(), {
+    noradId: 59371,
+    name: 'RESURS-P 4',
+  });
+  assert.equal(sensor?.id, 'resurs-p4');
+  assert.equal(sensor.sensor, 'Geoton-L1');
+  assert.equal(standardSwathKm(sensor), 38);
+  assert.equal(zoomableSwathKm(sensor), 38);
+  assert.equal(sensor.imagingMode, 'tasked_agile');
+  assert.equal(sensor.maxOffNadirDeg, 45);
+  assert.equal(sensor.tasked, true);
+  assert.equal(sensor.needsDaylight, true);
+  // Neither its older siblings nor Resurs-P 5 take its entry by name.
+  for (const name of ['RESURS-P 5', 'RESURS-P 41', 'RESURS-P4'])
+    assert.notEqual(
+      matchImagingSensor(await loadImagingSensors(), { noradId: 1, name })?.id,
+      'resurs-p4',
+      name,
+    );
+});
+
 test('the pack loads once and matches real catalog names', async () => {
   const index = await loadImagingSensors();
   assert.equal(index, await loadImagingSensors(), 'loaded once');
@@ -355,6 +377,8 @@ test('the pack loads once and matches real catalog names', async () => {
     [{ noradId: 1, name: 'FLOCK 4Q-12' }, 'planetscope'],
     [{ noradId: 1, name: 'ICEYE-X40' }, 'iceye'],
     [{ noradId: 1, name: 'SKYSAT-C19' }, 'skysat'],
+    [{ noradId: 59371, name: 'RESURS-P 4' }, 'resurs-p4'],
+    [{ noradId: 1, name: 'RESURS-P 4' }, 'resurs-p4'],
   ];
   for (const [satellite, id] of cases)
     assert.equal(matchImagingSensor(index, satellite)?.id, id, satellite.name);

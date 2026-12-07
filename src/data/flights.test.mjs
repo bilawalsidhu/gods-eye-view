@@ -14,6 +14,7 @@ import {
 } from './militaryRegistry.js';
 import {
   GROUND_FLOOR_LIFT_M,
+  cachedGroundFloor,
   reportMeshFloorCell,
   reportValidatedMeshFloorCell,
   setMeshFloorPreferred,
@@ -876,6 +877,50 @@ test('real civil track path creates no native label and publishes every cached h
     });
     assert.equal(_applyPendingFlightTrackingRestoreForTest(), true);
     assert.equal(flightsLayer.getParams().selectedFlightsTrackingId, 'late005');
+
+    // A low aircraft selected far from the view: the ground under it is
+    // asked for at once, not when the next poll comes in.
+    const asked = [];
+    globalThis.fetch = async (...request) => {
+      asked.push(JSON.stringify(request));
+      return String(request[0]).includes('/api/flights/track')
+        ? { ok: false }
+        : new Response(JSON.stringify({ results: [{ ellipsoid: 12 }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+    };
+    _addFlightTrackingCandidateForTest({
+      icao24: 'low001',
+      icon: {
+        ...billboard,
+        position: Cesium.Cartesian3.fromDegrees(-80.123, 25.456, 30),
+      },
+      meta: {
+        ...FULL_INFO,
+        callsign: 'LOW1',
+        rawLat: 25.456,
+        rawLon: -80.123,
+        renderAltitudeM: 30,
+      },
+      history: [],
+    });
+    assert.equal(flightsLayer.trackById('low001', { origin: 'user' }), true);
+    assert.ok(
+      asked.some((request) => /25\.456/.test(request)),
+      `the ground under a low selected aircraft is asked for: ${asked}`,
+    );
+    // And known as soon as it answers, with no poll in between.
+    for (let i = 0; i < 20 && cachedGroundFloor(25.456, -80.123) == null; i++)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(cachedGroundFloor(25.456, -80.123), 12);
+    // One high in the air needs none.
+    asked.length = 0;
+    assert.equal(flightsLayer.trackById(icao24, { origin: 'user' }), true);
+    assert.deepEqual(
+      asked.filter((request) => !request.includes('/api/flights/track')),
+      [],
+    );
   } finally {
     flightsLayer.stopTracking();
     viewer.scene.preUpdate.raiseEvent();

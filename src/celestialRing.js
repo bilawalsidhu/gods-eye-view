@@ -22,12 +22,16 @@ import {
   toRadians,
 } from './geo/vector.js';
 import { worldClock, worldTimeFor } from './time/worldClock.js';
+import { KEYHOLE_OUTER_RADIUS } from './styles/sensorWarp.js';
 
 // The ring shows the sun and moon at the time the sky is drawn.
 const skyTime = worldTimeFor('sky');
 
-/** Outer edge of the existing NVG/FLIR keyhole in normalized shader space. */
-export const KEYHOLE_OUTER_RADIUS = 1.05;
+/**
+ * Outer edge of the NVG/FLIR keyhole in normalized shader space: the sensor
+ * tubes' aperture, kept with their lens in `styles/sensorWarp.js`.
+ */
+export { KEYHOLE_OUTER_RADIUS };
 /** Clearance required before entering the visible state. */
 export const GLOBE_ENTER_CLEARANCE_PX = 24;
 /** Clearance below which the overlay leaves the visible state. */

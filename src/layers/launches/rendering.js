@@ -35,6 +35,15 @@ export function createRendering({
 }) {
   const { getSatelliteOrbitTrack, findSatelliteOrbitTrackInTle } =
     services.satellites;
+  // The pad's ground height, when the app's ground sampler has it; asking
+  // warms it for the next build of the mission's path.
+  const padGroundM = (launch) => {
+    const ground = services.groundFloor;
+    const height = ground?.cachedGroundFloor?.(launch.lat, launch.lon);
+    if (Number.isFinite(height)) return height;
+    ground?.warmGroundFloor?.([{ lat: launch.lat, lon: launch.lon }]);
+    return 0;
+  };
 
   /** The ids of this layer's draw sets, by name. */
   let setIds = null;
@@ -292,6 +301,42 @@ export function createRendering({
   }
 
   /**
+   * A path built before its pad's ground height arrived climbs from the
+   * ellipsoid, under high ground: a replay start lifts the climb and its line
+   * in place once the height is known. Returns whether it moved.
+   */
+  function liftReplayPath(launchId) {
+    const track = layerState._replayTracks.get(launchId);
+    const launch = layerState._launches.find((item) => item.id === launchId);
+    if (!track || !launch || track.groundM > 0) return false;
+    const ground = services.groundFloor?.cachedGroundFloor?.(
+      launch.lat,
+      launch.lon,
+    );
+    if (!(ground > 0)) return false;
+    parts.paths.liftAboveGround(track.ascentPath, ground, track.firstFixIndex);
+    track.groundM = ground;
+    const line = records.get(recordKey('lines', `rocket-transfer:${launchId}`));
+    if (line) {
+      line.item = { ...line.item, positions: track.ascentPath.map(clone) };
+      queue('lines', line.item);
+    }
+    // The pad marker, its reticle and overlay rise with the climb's start.
+    const pad = fromDegrees(launch.lon, launch.lat, ground);
+    for (const set of ['sites', 'reticles']) {
+      const record = records.get(recordKey(set, `rocket-launch:${launchId}`));
+      if (!record) continue;
+      record.position = pad;
+      record.item = { ...record.item, pos: pad };
+      queue(set, record.item);
+    }
+    const overlay = layerState._missionOverlayRecords.get(launchId);
+    if (overlay) overlay.anchorPosition = pad;
+    flush();
+    return true;
+  }
+
+  /**
    * Draw a launch's items. With `defer`, they wait for `flushLaunchEntities`,
    * so a whole roster writes each set once.
    */
@@ -301,9 +346,13 @@ export function createRendering({
     { defer = false } = {},
   ) {
     const position = fromDegrees(launch.lon, launch.lat);
+    // The pad marker, its reticle and overlay stand on the ground the path
+    // climbs from; the path itself lifts from `position` by `groundM`.
+    const groundM = padGroundM(launch);
+    const padPosition = fromDegrees(launch.lon, launch.lat, groundM);
     const overlayRecord = {
       launch,
-      anchorPosition: position,
+      anchorPosition: padPosition,
       elementEntryFactories: [],
       liveEventTime: null,
     };
@@ -355,7 +404,7 @@ export function createRendering({
       'sites',
       {
         id: `rocket-launch:${launch.id}`,
-        pos: position,
+        pos: padPosition,
         pixelSize: 5,
         color,
         outlineColor: color,
@@ -363,13 +412,13 @@ export function createRendering({
         disableDepthTest: Number.POSITIVE_INFINITY,
         meta: siteMeta,
       },
-      { position },
+      { position: padPosition },
     );
     addItem(
       'reticles',
       {
         id: `rocket-launch:${launch.id}`,
-        pos: position,
+        pos: padPosition,
         image: {
           canvas: parts.overlays.missionHoverReticleImage(),
           key: RETICLE_KEY,
@@ -379,7 +428,7 @@ export function createRendering({
         disableDepthTest: Number.POSITIVE_INFINITY,
         meta: siteMeta,
       },
-      { position, graphicShow: false },
+      { position: padPosition, graphicShow: false },
     );
     const points = launch.trajectory
       .filter(
@@ -482,12 +531,14 @@ export function createRendering({
           insertionProgress,
         );
       }
-      const { ascentPath, animatedOrbitPath } = parts.paths.buildMissionPaths(
-        position,
-        points.map((point) => point.position),
-        orbitPath,
-        insertionReference,
-      );
+      const { ascentPath, animatedOrbitPath, firstFixIndex } =
+        parts.paths.buildMissionPaths(
+          position,
+          points.map((point) => point.position),
+          orbitPath,
+          insertionReference,
+          groundM,
+        );
       const ascentDurationSec = parts.replay.replayAscentDurationSeconds(
         launch,
         ascentPath,
@@ -610,6 +661,8 @@ export function createRendering({
       });
       layerState._replayTracks.set(launch.id, {
         ascentPath,
+        firstFixIndex,
+        groundM,
         animatedOrbitPath,
         orbitFrameSphere:
           parts.camera.replayOrbitFrameSphere(animatedOrbitPath),
@@ -798,6 +851,7 @@ export function createRendering({
     isolateMission,
     projectedOrbitPath,
     updateMissionFrame,
+    liftReplayPath,
     addLaunchEntity,
     flushLaunchEntities: flush,
     get setIds() {

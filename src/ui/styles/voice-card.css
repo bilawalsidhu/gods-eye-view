@@ -51,14 +51,16 @@
   display: none;
 }
 
+/* The rise is its own translate, so it composes with the card's placement:
+   centred by transform, or placed at the dock corner (src/voice/panelLayout.js). */
 @keyframes gev-voice-card-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 0.45rem);
+    translate: 0 0.45rem;
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0);
+    translate: 0 0;
   }
 }
 
@@ -161,8 +163,7 @@
 }
 
 .gev-voice-card-plan,
-.gev-voice-card-lines,
-.gev-voice-card-referents {
+.gev-voice-card-lines {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -264,8 +265,7 @@
   border-color: rgba(255, 143, 157, 0.45);
 }
 
-.gev-voice-card-lines li,
-.gev-voice-card-referents li {
+.gev-voice-card-lines li {
   font-family: var(--font-sans);
   font-size: 0.66rem;
   line-height: 1.4;
@@ -274,22 +274,161 @@
   overflow-wrap: break-word;
 }
 
-.gev-voice-card-referents {
-  counter-reset: gev-referent;
+/* Ranked result rows (VoiceResultRows.vue), in the card and in chat's
+   result cards. A row that names an item is a button that selects it. */
+.gev-result-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
 }
 
-.gev-voice-card-referents li {
-  counter-increment: gev-referent;
+.gev-result-rows[hidden],
+.gev-result-rows [hidden] {
+  display: none;
 }
 
-.gev-voice-card-referents li::before {
-  content: counter(gev-referent);
-  display: inline-block;
-  min-width: 0.9rem;
-  margin-inline-end: 0.3rem;
+/* The rows are a slice of a larger result: say so, so the list never reads
+   as complete. */
+.gev-result-rows-count {
+  align-self: flex-end;
+  padding: 0.04rem 0.32rem;
+  color: var(--text-dim);
+  border: 1px solid rgba(54, 220, 255, 0.22);
+  border-radius: 0.18rem;
+  font-family: var(--font-mono);
+  font-size: 0.46rem;
+  font-weight: 600;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.gev-result-rows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gev-result-row-button,
+.gev-result-row-static {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 1.7rem;
+  margin: 0;
+  padding: 0.22rem 0.42rem;
+  color: rgba(223, 245, 250, 0.86);
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid transparent;
+  border-radius: 0.28rem;
+  font-family: var(--font-sans);
+  font-size: 0.66rem;
+  line-height: 1.35;
+  text-align: start;
+}
+
+.gev-result-row-button {
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.gev-result-row-button:hover {
+  color: var(--text-primary);
+  background: rgba(54, 220, 255, 0.08);
+  border-color: rgba(54, 220, 255, 0.28);
+}
+
+.gev-result-row-button:active {
+  background: rgba(54, 220, 255, 0.18);
+  border-color: rgba(54, 220, 255, 0.6);
+}
+
+.gev-result-row-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The row whose item the Context card shows. */
+.gev-result-row[data-selected] .gev-result-row-button {
+  color: var(--text-primary);
+  background: rgba(54, 220, 255, 0.12);
+  border-color: rgba(54, 220, 255, 0.55);
+  border-inline-start-color: var(--accent);
+  box-shadow: 0 0 0.8rem rgba(0, 212, 255, 0.12);
+}
+
+.gev-result-row-n {
+  flex: 0 0 auto;
+  min-width: 0.95rem;
   color: rgba(54, 220, 255, 0.72);
   font-family: var(--font-mono);
   font-size: 0.52rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.gev-result-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gev-result-row-go {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  opacity: 0.4;
+  transition:
+    opacity var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.gev-result-row-button:is(:hover, :focus-visible) .gev-result-row-go,
+.gev-result-row[data-selected] .gev-result-row-go {
+  color: var(--accent);
+  opacity: 1;
+}
+
+html[dir='rtl'] .gev-result-row-go {
+  transform: scaleX(-1);
+}
+
+/* An item that left its live feed: the row says so and the camera stays. */
+.gev-result-row[data-gone] .gev-result-row-label {
+  color: var(--text-dim);
+}
+
+.gev-result-row-gone {
+  flex: 0 0 auto;
+  color: #ffc46b;
+  font-family: var(--font-mono);
+  font-size: 0.46rem;
+  font-weight: 600;
+  letter-spacing: 0.06rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .gev-result-row-button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gev-result-row-button,
+  .gev-result-row-go {
+    transition: none;
+  }
 }
 
 .gev-voice-card-notes summary {

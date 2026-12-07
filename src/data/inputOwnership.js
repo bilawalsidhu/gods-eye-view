@@ -40,6 +40,13 @@
  * Ownership is page-scoped, like the layers and handlers it arbitrates.
  */
 
+/** Whether the Cockpit holds the camera (it keeps it through a click). */
+export function cockpitHoldsCamera() {
+  return Boolean(
+    globalThis.document?.body?.classList?.contains?.('cockpit-mode'),
+  );
+}
+
 /** @typedef {{owner: string, id: number}} PointerLease */
 
 /** @type {PointerLease|null} */

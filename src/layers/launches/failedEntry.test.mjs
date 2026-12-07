@@ -618,7 +618,7 @@ test('an explicit Satellites ON immediately gives a borrowed layer its display c
   await f.settle();
   assert.deepEqual(f.enabledIds(), ['rocket-launches', 'satellites']);
   const borrowed = f.manager.getLayerParams('satellites');
-  assert.equal(borrowed.showPoints, false);
+  assert.equal(borrowed.showPoints, true);
   assert.equal(borrowed.showOrbits, false);
 
   assert.equal(
@@ -642,7 +642,7 @@ test('Contacts started and ended while Space Missions runs leaves it and Satelli
   );
   await f.settle();
   const missionParams = f.manager.getLayerParams('satellites');
-  assert.equal(missionParams.showPoints, false, 'the mission display applied');
+  assert.equal(missionParams.showOrbits, false, 'the mission display applied');
 
   assert.equal(await f.controls._selectContextMode('flights'), true);
   await f.settle();

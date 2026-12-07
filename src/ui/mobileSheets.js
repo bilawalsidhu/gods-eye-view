@@ -36,6 +36,20 @@ export function isContextRailModeCovered(body = globalThis.document?.body) {
   );
 }
 
+/**
+ * Body modes in which Context cannot show a selection (embed, Cockpit,
+ * recording, stories, scene playback): `exitContextSelectionView` refuses.
+ */
+export function isContextSelectionBlocked(body = globalThis.document?.body) {
+  return [
+    'ui-embed',
+    'cockpit-mode',
+    'recording-mode',
+    'stories-mode',
+    'scene-playback-mode',
+  ].some((mode) => body?.classList.contains(mode));
+}
+
 /** Whether a body mode or the event panel covers the Context rail. */
 export function isContextRailCovered(body = globalThis.document?.body) {
   return (

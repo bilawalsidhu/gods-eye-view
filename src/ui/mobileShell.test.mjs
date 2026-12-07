@@ -711,6 +711,18 @@ test('the phone shell keeps the required attribution visible', () => {
   assert.ok(z(sheetUnifiedCredit) > z(railSheet));
 });
 
+test("a place card's line, figures and lists take the full width of the phone card", () => {
+  const css = readFileSync(
+    new URL('./styles/mobile-shell.css', import.meta.url),
+    'utf8',
+  ).replace(/\s+/g, ' ');
+  const selector = 'body.mobile-shell #entity-card > .place-details--ordered > * {';
+  const start = css.indexOf(selector);
+  assert.notEqual(start, -1, 'missing rule for the place card wrappers');
+  const block = css.slice(start, css.indexOf('}', start));
+  assert.ok(block.includes('grid-column: 1 / -1'), block);
+});
+
 function touchEvent(
   document,
   type,

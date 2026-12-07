@@ -8,7 +8,12 @@ import {
   selectedCard,
 } from '../../overlays/worldOverlayTokens.js';
 import { createHorizonCull } from '../../render/horizonCull.js';
-import { ERA_COLORS, ERA_LABELS, describeShipwreck } from './cards.js';
+import {
+  ERA_COLORS,
+  ERA_LABELS,
+  describeShipwreck,
+  shipwreckSourceLabel,
+} from './cards.js';
 import { SHIPWRECK_ERAS, eraOf } from './eras.js';
 import { inInlandWater } from './inlandWaters.js';
 import {
@@ -533,15 +538,21 @@ export function createShipwrecksLayer({
         if (!visible(record)) continue;
         out.push({
           id: record.id,
-          source: record.source,
+          // The card's source line, both sources when the wreck is in both.
+          source: shipwreckSourceLabel(record),
           name: record.name,
           vesselType: record.vesselType,
           year: record.year,
           era: eraOf(record),
           lat: record.lat,
           lon: record.lon,
-          depth: record.depth,
+          depthM: record.depth,
+          depthQuality: record.depthQuality,
+          // As its map card lists them.
           casualties: record.casualties,
+          survivors: record.survivors,
+          country: record.country,
+          cause: record.cause,
         });
       }
       return out;

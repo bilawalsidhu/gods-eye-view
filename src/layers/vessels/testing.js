@@ -107,11 +107,15 @@ export function createTesting({ vesselState, parts: components, layer }) {
 
   /**
    * Follow the world clock, standing at world time `atMs`; `null` goes back
-   * to live. Test-only seam.
+   * to live. `knows`: whether the snapshots loaded tell who was there then
+   * (snapshotTimeline's `knowsAt`). Test-only seam.
    */
 
-  function _followClockForTest(atMs) {
-    vesselState.timeline = { active: () => atMs !== null };
+  function _followClockForTest(atMs, knows = true) {
+    vesselState.timeline = {
+      active: () => atMs !== null,
+      knowsAt: () => knows,
+    };
     vesselState.worldNow = () => atMs ?? 0;
   }
 

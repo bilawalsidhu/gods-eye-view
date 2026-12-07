@@ -13,6 +13,8 @@
     transparent
   );
   --radar-readout-height: 22px;
+  /* Two lines: the ring spacing, then the chart's credit. */
+  --radar-footer-height: 20px;
   --radar-header-height: 28px;
   --radar-beyond-height: 0px;
   --radar-scope-min: 96px;
@@ -84,7 +86,7 @@
       var(--radar-scope-min),
       calc(
         100cqh - var(--radar-header-height) - var(--radar-readout-height) -
-          var(--radar-beyond-height) - 8px
+          var(--radar-footer-height) - var(--radar-beyond-height) - 12px
       )
     )
   );
@@ -98,6 +100,15 @@
     rgba(0, 9, 14, 0.82) 100%
   );
   box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.5);
+}
+/* The chart under everything else in the scope, fainter than the echoes. */
+.cockpit-radar-chart-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.85;
+  pointer-events: none;
 }
 .cockpit-radar-ring,
 .cockpit-radar-sweep,
@@ -177,6 +188,12 @@
   box-shadow: 0 0 4px var(--radar-contact-color);
   will-change: opacity;
 }
+/* A larger hover target, for the echo's name. */
+.cockpit-radar-contact::after {
+  position: absolute;
+  inset: -4px;
+  content: '';
+}
 .cockpit-radar-contact-stale {
   border: 1px solid var(--radar-contact-color);
   background: transparent;
@@ -196,6 +213,24 @@
 .cockpit-radar-own-vector {
   height: 14px;
   background: #f4fbff;
+}
+/* A contact's name, beside its echo and over everything in the scope. */
+.cockpit-radar-name {
+  position: absolute;
+  transform: translate(5px, -50%);
+  color: rgba(244, 251, 255, 0.9);
+  font-size: 8px;
+  line-height: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px #000,
+    0 0 3px #000;
+  pointer-events: none;
+}
+/* Short of room to the right, before the scope's edge, the name goes left. */
+.cockpit-radar-name-left {
+  transform: translate(calc(-100% - 5px), -50%);
 }
 .cockpit-radar-readout {
   display: flex;
@@ -225,15 +260,66 @@
   pointer-events: auto;
 }
 .cockpit-radar-range:hover,
-.cockpit-radar-range:focus-visible {
+.cockpit-radar-range:focus-visible,
+.cockpit-radar-switch:hover,
+.cockpit-radar-switch:focus-visible {
   border-color: var(--cockpit-accent, #00dcff);
   color: #fff;
   outline: none;
 }
-.cockpit-radar-rings,
+.cockpit-radar-switch {
+  flex: none;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--radar-faint);
+  border-radius: 2px;
+  background: rgba(0, 7, 12, 0.6);
+  color: rgba(244, 251, 255, 0.5);
+  font: inherit;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.cockpit-radar-switch[aria-pressed='true'] {
+  border-color: var(--radar-line);
+  color: var(--cockpit-accent, #00dcff);
+}
 .cockpit-radar-count {
+  margin-left: auto;
+}
+.cockpit-radar-rings,
+.cockpit-radar-count,
+.cockpit-radar-credit {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Ring spacing and the chart's credit, in small type under the readout, a
+   line each: side by side they do not fit the narrower consoles. */
+.cockpit-radar-footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--radar-footer-height);
+  overflow: hidden;
+  color: rgba(244, 251, 255, 0.55);
+  font-size: 7px;
+  line-height: calc(var(--radar-footer-height) / 2);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.cockpit-radar-footer > span {
+  max-width: 100%;
+}
+/* The 152 px console: the credit with Sea Marks on still fits. */
+@container (max-width: 179px) {
+  .cockpit-radar-footer {
+    font-size: 6px;
+  }
 }
 .cockpit-radar-count {
   color: var(--cockpit-accent, #00dcff);

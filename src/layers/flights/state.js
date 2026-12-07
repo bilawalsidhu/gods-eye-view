@@ -301,6 +301,11 @@ export function createFlightState({ source, services }) {
 
   flightState._cachedDRPlaced = false;
 
+  /** Sibling of `_cachedDRPlaced`: whether that placement drew it past its
+   *  newest fix, so its trail runs whole to its newest report. */
+
+  flightState._cachedDRPlacedPast = false;
+
   flightState._drCourseHold = false;
 
   /** Sibling scratch: whether the position `_deadReckon` just returned came from

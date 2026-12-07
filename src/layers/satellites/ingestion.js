@@ -377,6 +377,10 @@ export function createIngestion({
         }
 
         if (layerState._catalog.has(ISS_NORAD)) parts.labels._syncIssOverlay();
+        // Tracking carries on over the new catalog: the tracked satellite's
+        // dot stays hidden, its ring is drawn again, and whether it is docked
+        // is judged from the new elements.
+        parts.tracking._reconcileTrackedMarks();
 
         layerState._coreStale = coreStale;
         layerState._count = layerState._points.size;
@@ -404,6 +408,7 @@ export function createIngestion({
         // the rebuild must not block on that.
         void parts.tracking._reconcileTrackedSubjectContext();
         parts.tracking._applyPendingTrackingRestore();
+        parts.rendering?._syncSpotlight?.();
         layerState.coverageChanged();
       } catch (e) {
         if (updateSignal.aborted || e?.name === 'AbortError') {

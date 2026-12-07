@@ -22,7 +22,7 @@ import VisualPresets from './VisualPresets.vue';
 // and each publishes them; until they do, the panel shows its initial markup.
 // Draw and Import live in UTILITIES (LayerPanelsView).
 const display = useDisplayStore();
-const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate } = storeToRefs(display);
+const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate, quality } = storeToRefs(display);
 // Cockpit borrows these controls while it is open; otherwise they stay here.
 const detectionTarget = computed(() => cockpitPortal.value?.detection ?? null);
 const modelsTarget = computed(() => cockpitPortal.value?.models3d ?? null);
@@ -67,6 +67,17 @@ const skyRows = computed(() => [
   { key: 'moon', label: t('Moon'), icon: 'dark_mode' },
   { key: 'stars', label: t('Stars'), icon: 'flare' },
 ]);
+const qualityOptions = computed(() => [
+  { value: 'auto', label: t('Auto') },
+  { value: 'balanced', label: t('Balanced') },
+  { value: 'high', label: t('High', { context: 'Display quality' }) },
+  { value: 'ultra', label: t('Ultra', { context: 'Display quality' }) },
+]);
+const autoTier = computed(() =>
+  quality.value?.resolved === 'high'
+    ? t('High', { context: 'Display quality' })
+    : t('Balanced'),
+);
 const models3dOn = computed(() => models3d.value?.pressed ?? true);
 const modelsMode = computed(() => models3d.value?.mode ?? 'proximity');
 const modelsOptions = computed(() => [
@@ -253,6 +264,18 @@ const allocationOptions = computed(() => [
       <span class="pp-slider-mini-label">{{ t('Milky Way') }}</span>
       <UiSlider class="pp-slider" id="sky-milkyway-slider" @update:model-value="act('setSkyMilkyWay', $event)" min="0" max="100" :model-value="sky.milkyWay" :aria-label="t('Milky Way')" />
       <span class="pp-slider-value">{{ pct(sky.milkyWay) }}</span>
+    </div>
+  </div>
+  <div v-if="quality" class="pp-toggle-group" id="quality-group">
+    <div class="pp-slider-row visible">
+      <span class="pp-slider-mini-label">{{ t('Quality') }}</span>
+      <span id="quality-hint" class="pp-slider-value" role="status">
+        <template v-if="!quality.available">{{ t('Unavailable') }}</template>
+        <template v-else-if="quality.preset === 'auto'">{{ t('Auto') }} · {{ autoTier }}</template>
+      </span>
+    </div>
+    <div class="pp-slider-row visible">
+      <UiSegmented class="pp-mode-seg" item-class="pp-mode-btn" keyboard="radio" :label="t('Quality')" aria-describedby="quality-hint" :options="qualityOptions" :model-value="quality.preset" :disabled="!quality.available" @update:model-value="act('setQualityPreset', $event)" />
     </div>
   </div>
   <!-- Frame rate: the most frames a second the globe draws. -->

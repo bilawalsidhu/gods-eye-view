@@ -5,9 +5,13 @@ import * as render from '../../renderGovernor.js';
 import * as picking from '../../data/pickRegistry.js';
 
 /** Construct one layer using the application scene owners and a supplied source. */
-export function createApplicationLaunches({ source, satellites }) {
+export function createApplicationLaunches({
+  source,
+  satellites,
+  groundFloor = null,
+}) {
   return createRocketLaunchesLayer({
     source,
-    services: { satellites, geometry, overlays, render, picking },
+    services: { satellites, geometry, overlays, render, picking, groundFloor },
   });
 }

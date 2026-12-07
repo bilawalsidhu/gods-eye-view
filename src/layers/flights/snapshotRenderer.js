@@ -10,7 +10,7 @@ import {
 import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
 import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
-import { observeLiveAircraft } from './placed.js';
+import { askTrackedGround, observeLiveAircraft } from './placed.js';
 import { aircraftCategory } from '../../data/aircraftClass.js';
 import {
   historyAfterTrail,
@@ -326,6 +326,10 @@ export function createFlightSnapshotRenderer({
 
       // If this is the tracked aircraft, update label text
       // (position updates automatically via dead-reckoning CallbackProperty)
+      // The ground under the tracked aircraft's new report is asked for on
+      // its own, not behind every other contact's cells in this poll's batch:
+      // until it is known, only the ground last known under it keeps it up.
+      if (isTracked) askTrackedGround(flightState, groundFloor, meta);
       if (isTracked && flightState._trackedEntity) {
         tracking._updateTrackedLabelModel(icao24);
         // Re-ask the tracked plane's lookups each poll. Answered and queued

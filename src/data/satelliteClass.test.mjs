@@ -252,7 +252,7 @@ test('a dependency owner hiding the points surrenders the whole row', async () =
     _setDenseCatalogStateForTest({});
     assert.equal(satellitesLayer.getRowControls().chips.length, 6);
 
-    // Space Missions borrows this layer for TLE lookup with showPoints:false.
+    // Points hidden: nothing is drawn.
     satellitesLayer.setParams({ showPoints: false });
     const owned = satellitesLayer.getRowControls();
     assert.deepEqual(owned.chips, [], 'no chip to click while the owner holds the params');

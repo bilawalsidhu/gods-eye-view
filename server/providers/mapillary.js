@@ -1,5 +1,9 @@
 import { sameSiteGated } from './common/same-site.js';
-import { makeRateLimiter, clientKey } from './common/rate-limit.js';
+import {
+  makeRateLimiter,
+  clientKey,
+  clientNetworkKey,
+} from './common/rate-limit.js';
 import {
   fetchTile,
   mapillaryToken,
@@ -7,6 +11,7 @@ import {
   retryAfterWait,
   TileUpstreamError,
 } from './mapillary/tiles.js';
+import { getOverview } from './mapillary/overview.js';
 
 /**
  * Tile requests per client IP per minute, cache hits included: over 60 new
@@ -19,6 +24,34 @@ function sendJson(res, status, payload) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(payload));
+}
+
+function sendRetryLater(res, status, error, header) {
+  const retryAfter = retryAfterWait(header);
+  res.setHeader('Retry-After', String(retryAfter));
+  sendJson(res, status, { error, retryAfter });
+}
+
+/** Return whether the upstream refusal was sent to the client. */
+function sendRefusal(res, error) {
+  const status = error instanceof TileUpstreamError ? error.status : 0;
+  if (status === 401 || status === 403) {
+    sendJson(res, 403, {
+      error: 'Mapillary rejected the access token',
+      keyRejected: true,
+    });
+    return true;
+  }
+  if (status === 429) {
+    sendRetryLater(
+      res,
+      429,
+      'Mapillary is rate-limiting tile requests',
+      error.retryAfter,
+    );
+    return true;
+  }
+  return false;
 }
 
 /** GET /api/mapillary/status — whether a token is configured, never its value. */
@@ -60,30 +93,61 @@ async function handleTile(req, res, allow) {
     res.end(bytes.length ? bytes : undefined);
   } catch (error) {
     if (left.signal.aborted) return;
-    const status = error instanceof TileUpstreamError ? error.status : 0;
-    // A rejected token is a key problem the panel can name, not a fault.
-    if (status === 401 || status === 403)
-      return sendJson(res, 403, {
-        error: 'Mapillary rejected the access token',
-        keyRejected: true,
-      });
-    if (status === 429) {
-      const retryAfter = retryAfterWait(error.retryAfter);
-      res.setHeader('Retry-After', String(retryAfter));
-      return sendJson(res, 429, {
-        error: 'Mapillary is rate-limiting tile requests',
-        retryAfter,
-      });
-    }
+    if (sendRefusal(res, error)) return;
     // An upstream 400 must not read as a malformed request to this proxy.
     sendJson(res, 502, { error: error?.message || 'Tile fetch failed' });
   }
 }
 
 /**
- * Vite plugin: Mapillary coverage tiles with the token added server-side, and
- * a status route. Both refuse cross-site requests so another page cannot
- * spend the token.
+ * GET /api/mapillary/overview — world coverage as `{configured, zoom,
+ * cellDeg, cells: [[lon, lat, count, pointLon, pointLat]], partial}`: each
+ * cell's mean point, its count and one real point of the cell; `partial`
+ * while some tiles were not read or the build's cell budget left cells out.
+ * `{configured: false, cells: []}` without a token.
+ */
+export async function handleOverview(
+  req,
+  res,
+  load = getOverview,
+  allow = () => true,
+) {
+  if (req.method !== 'GET')
+    return sendJson(res, 405, { error: 'Method not allowed' });
+  const path = (req.url || '/').split('?')[0];
+  if (path && path !== '/') return sendJson(res, 404, { error: 'Not Found' });
+  if (!allow(clientNetworkKey(req)))
+    return sendRetryLater(res, 429, 'Too many overview requests', '10');
+  try {
+    const overview = await load();
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    // "Not configured" must not outlive a token being added.
+    res.setHeader(
+      'Cache-Control',
+      overview?.configured === false ? 'no-store' : 'public, max-age=3600',
+    );
+    res.end(JSON.stringify(overview));
+  } catch (error) {
+    if (sendRefusal(res, error)) return;
+    // A build that failed holds off the next one: the wait goes with it.
+    if (error?.retryAfter)
+      return sendRetryLater(
+        res,
+        502,
+        'Mapillary overview unavailable',
+        error.retryAfter,
+      );
+    console.warn('[Mapillary Proxy] overview failed:', error?.message);
+    sendJson(res, 502, { error: 'Overview fetch failed' });
+  }
+}
+
+/**
+ * Vite plugin: Mapillary coverage tiles with the token added server-side, a
+ * status route, and the world coverage overview (12 asks a minute per
+ * client). All refuse cross-site requests so another page cannot spend the
+ * token.
  */
 export function mapillaryProxy() {
   const install = (middlewares) => {
@@ -93,6 +157,18 @@ export function mapillaryProxy() {
       globalMax: TILE_ROUTE_MAX_PER_MIN * 4,
     });
     middlewares.use('/api/mapillary/status', sameSiteGated(handleStatus));
+    // The overview is one cached world answer: a few asks a minute each.
+    const allowOverview = makeRateLimiter({
+      windowMs: 60_000,
+      max: 12,
+      globalMax: 120,
+    });
+    middlewares.use(
+      '/api/mapillary/overview',
+      sameSiteGated((req, res) =>
+        handleOverview(req, res, getOverview, allowOverview),
+      ),
+    );
     middlewares.use(
       '/api/mapillary/tiles',
       sameSiteGated((req, res) => handleTile(req, res, allow)),
