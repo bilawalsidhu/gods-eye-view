@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  GNSS_CONSTELLATIONS,
   SATELLITE_CLASSES,
+  classificationGroupsFor,
+  isGnssConstellation,
+  resolveSatelliteConstellation,
+  resolveSatelliteCountryCode,
   satelliteClassColor,
   satelliteClassLabel,
   satelliteClassOf,
   satelliteClassText,
+  satelliteOrbitClass,
 } from './satelliteClass.js';
 import satellitesLayer from './satellites.js';
 import { CATALOG_GROUPS } from '../layers/satellites/policy.js';
 import { SATELLITE_CLASS_DISPLAY } from '../layers/satellites/classes.js';
+import { buildSpotlightPredicate } from './spotlight.js';
 
 const {
   _catalogGroupForTest,
@@ -373,5 +380,200 @@ test('the shown class is the six-class one, with a subtype that says more', () =
   assert.equal(
     satelliteClassText('telecom', 'gps-ops', { localize: false }),
     'TELECOM · GPS',
+  );
+  // Explicit constellation survives dedupe under `visual` or `geo`.
+  assert.equal(
+    satelliteClassText('telecom', 'visual', {
+      constellation: 'beidou',
+      localize: false,
+    }),
+    'TELECOM · BEIDOU',
+  );
+  assert.equal(
+    satelliteClassText('telecom', 'geo', {
+      constellation: 'oneweb',
+      localize: false,
+    }),
+    'TELECOM · ONEWEB',
+  );
+  // Debris never appends a constellation subtype.
+  assert.equal(
+    satelliteClassText('debris', 'beidou', {
+      constellation: 'beidou',
+      localize: false,
+    }),
+    'DEBRIS',
+  );
+});
+
+test('multi-constellation metadata helpers resolve GNSS, LEO comms, weather, orbit class, and country code', () => {
+  assert.deepEqual([...GNSS_CONSTELLATIONS].sort(), [
+    'beidou',
+    'galileo',
+    'glonass',
+    'gps',
+  ]);
+  for (const name of ['gps', 'galileo', 'glonass', 'beidou']) {
+    assert.equal(isGnssConstellation(name), true);
+  }
+  assert.equal(isGnssConstellation('starlink'), false);
+  assert.equal(isGnssConstellation(null), false);
+
+  // BeiDou shares the NAV family color and resolves cleanly by group or name.
+  assert.equal(satelliteClassColor('beidou'), SATELLITE_CLASSES.nav.color);
+  assert.equal(satelliteClassLabel('beidou'), 'NAV · BEIDOU');
+  assert.equal(satelliteClassLabel('oneweb'), 'COMMS · ONEWEB');
+  assert.equal(satelliteClassLabel('kuiper'), 'COMMS · KUIPER');
+  assert.equal(satelliteClassLabel('qianfan'), 'COMMS · QIANFAN');
+  assert.equal(satelliteClassLabel('iridium-NEXT'), 'COMMS · IRIDIUM');
+  assert.equal(satelliteClassLabel('spire'), 'VISUAL · SPIRE');
+
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['visual', 'beidou'],
+      name: 'BEIDOU-3 M1',
+    }),
+    'beidou',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['geo'],
+      name: 'BEIDOU-3 G1',
+    }),
+    'beidou',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['oneweb'], name: 'ONEWEB-0123' }),
+    'oneweb',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['kuiper'], name: 'KUIPER-0001' }),
+    'kuiper',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['qianfan'],
+      name: 'QIANFAN-1',
+    }),
+    'qianfan',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({
+      groups: ['iridium-NEXT'],
+      name: 'IRIDIUM 106',
+    }),
+    'iridium',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['spire'], name: 'LEMUR-2-X' }),
+    'spire',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['noaa'], name: 'NOAA 20' }),
+    'noaa',
+  );
+  assert.equal(
+    resolveSatelliteConstellation({ groups: ['goes'], name: 'GOES 18' }),
+    'goes',
+  );
+
+  // Classification group bridge preserves real groups and appends Core fallback aliases.
+  assert.deepEqual(classificationGroupsFor(['beidou']), ['beidou', 'galileo']);
+  assert.deepEqual(classificationGroupsFor(['oneweb', 'kuiper']), [
+    'oneweb',
+    'kuiper',
+    'galileo',
+  ]);
+  assert.deepEqual(classificationGroupsFor(['noaa', 'goes']), [
+    'noaa',
+    'goes',
+    'weather',
+  ]);
+  assert.deepEqual(classificationGroupsFor(['spire']), ['spire', 'resource']);
+  assert.deepEqual(classificationGroupsFor(['military']), ['military']);
+
+  // Country code resolution prefers SATCAT, then UCS, then constellation fallback.
+  assert.equal(
+    resolveSatelliteCountryCode({
+      satcatOwner: 'PRC',
+      constellation: 'beidou',
+    }),
+    'CN',
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({
+      satcatOwner: 'CIS',
+      constellation: 'glonass',
+    }),
+    'RU',
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({ constellation: 'beidou' }),
+    'CN',
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({ constellation: 'galileo' }),
+    null,
+  );
+  assert.equal(
+    resolveSatelliteCountryCode({ constellation: 'oneweb' }),
+    'GB',
+  );
+
+  // Orbit class buckets from satrec mean motion (rad/min) and eccentricity.
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 92, ecco: 0.001 }),
+    'LEO',
+  );
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 720, ecco: 0.002 }),
+    'MEO',
+  );
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 1436, ecco: 0.001 }),
+    'GEO',
+  );
+  assert.equal(
+    satelliteOrbitClass({ no: (2 * Math.PI) / 718, ecco: 0.72 }),
+    'HEO',
+  );
+  assert.equal(satelliteOrbitClass(null), null);
+
+  // Spotlight constellation subtype predicate matches analyst AND live catalog records
+  // in parity while keeping debris excluded.
+  const onewebPredicate = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'satelliteClass', op: 'contains', value: 'oneweb' }],
+  });
+  assert.equal(
+    onewebPredicate('satellites', { satelliteClass: 'TELECOM · ONEWEB' }),
+    true,
+    'matches analyst record text',
+  );
+  assert.equal(
+    onewebPredicate('satellites', {
+      satelliteClass: 'telecom',
+      constellation: 'oneweb',
+      groups: ['oneweb'],
+    }),
+    true,
+    'matches live catalog record via canonical constellation',
+  );
+  assert.equal(
+    onewebPredicate('satellites', {
+      satelliteClass: 'debris',
+      constellation: 'oneweb',
+      groups: ['oneweb'],
+    }),
+    false,
+    'debris is never mis-matched by constellation subtype',
+  );
+  assert.equal(
+    onewebPredicate('satellites', {
+      satelliteClass: 'telecom',
+      constellation: 'beidou',
+      groups: ['visual', 'beidou'],
+    }),
+    false,
   );
 });

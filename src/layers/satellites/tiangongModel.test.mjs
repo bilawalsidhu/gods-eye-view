@@ -1,10 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as Cesium from 'cesium';
+import { eciToGeodetic, gstime, propagate, twoline2satrec } from 'satellite.js';
+import { createControls } from './controls.js';
 import { issModelSpec } from './issModel.js';
-import { ISS_NORAD, TIANGONG_MODEL_URL, TIANGONG_NORAD } from './policy.js';
-import { stationModelShouldShow } from './stationModel.js';
+import { createOrbits } from './orbits.js';
+import {
+  ISS_NORAD,
+  POINT_STYLES,
+  TIANGONG_MODEL_URL,
+  TIANGONG_NORAD,
+} from './policy.js';
+import { createRendering } from './rendering.js';
+import { createStationModel, stationModelShouldShow } from './stationModel.js';
 import { tiangongIsModule, tiangongModelSpec } from './tiangongModel.js';
+import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
 
 test('Tiangong is CSS (TIANHE) by NORAD number, with Cockpit views and joints', () => {
   const spec = tiangongModelSpec();
@@ -101,4 +113,185 @@ test('the shipped asset is centred on the station, in meters, with its own textu
       Math.abs((min[i] + max[i]) / 2 + root.translation[i]) < 0.05,
       `centre ${i}`,
     );
+});
+
+test('Tiangong suppresses docked Shenzhou/Wentian companion dots at 20 Mm globe range and omits untracked ones from detectable objects', (t) => {
+  const CSS_TLE = twoline2satrec(
+    '1 48274U 21035A   24001.50000000  .00016717  00000-0  30370-3 0  9993',
+    '2 48274  41.4740 247.4627 0006703 130.5360 325.0288 15.59377579432323',
+  );
+  const STRANGER_TLE = twoline2satrec(
+    '1 32711U 08014A   24001.50000000  .00000015  00000-0  10000-3 0  9990',
+    '2 32711  97.5000 110.0000 0002000  90.0000 180.0000 14.80000000123456',
+  );
+  const AT_MS = Date.UTC(2024, 0, 1, 12, 30, 0);
+  const date = new Date(AT_MS);
+  const geo = eciToGeodetic(propagate(CSS_TLE, date).position, gstime(date));
+  const c = Cesium.Cartesian3.fromRadians(
+    geo.longitude,
+    geo.latitude,
+    geo.height * 1000,
+  );
+  const stationPos = { x: c.x, y: c.y, z: c.z };
+  const strangerPos = { ...stationPos, x: stationPos.x + 500_000 };
+  const camera = fakeCameraPort({
+    pose: { position: { ...stationPos, z: stationPos.z + 20_000_000 } },
+  });
+  const viewer = { canvas: { clientHeight: 1000 } };
+  const { draw, unbind } = bindFakeDraw(viewer, { camera: camera.port });
+  const WENTIAN = 53239;
+  const SHENZHOU = 60000;
+  const STRANGER = 32711;
+  const state = {
+    now: () => AT_MS,
+    _enabled: true,
+    _params: {
+      showPoints: true,
+      showOrbits: false,
+      classes: { stations: true, probes: true },
+    },
+    _points: new Map(),
+    _orbitPaths: new Map(),
+    _catalog: new Map([
+      [
+        TIANGONG_NORAD,
+        {
+          satrec: CSS_TLE,
+          group: 'stations',
+          satelliteClass: 'stations',
+          name: 'CSS (TIANHE)',
+        },
+      ],
+      [
+        WENTIAN,
+        {
+          satrec: CSS_TLE,
+          group: 'stations',
+          satelliteClass: 'stations',
+          name: 'CSS (WENTIAN)',
+        },
+      ],
+      [
+        SHENZHOU,
+        {
+          satrec: CSS_TLE,
+          group: 'stations',
+          satelliteClass: 'stations',
+          name: 'SHENZHOU-20',
+        },
+      ],
+      [
+        STRANGER,
+        {
+          satrec: STRANGER_TLE,
+          group: 'visual',
+          satelliteClass: 'probes',
+          name: 'STRANGER',
+        },
+      ],
+    ]),
+    _viewer: viewer,
+    _trackedNorad: null,
+    _trackedFrameGeo: null,
+    _trackedFrameNumber: -1,
+    _dockedCompanions: new Set(),
+    _cockpitHiddenPath: null,
+    _detectionObjects: new Map(),
+    _denseIds: [],
+  };
+  const parts = {
+    cockpit: { _cockpitHeld: () => false },
+  };
+  parts.orbits = createOrbits({ state, services: {}, parts });
+  parts.rendering = createRendering({
+    state,
+    services: { focus: {} },
+    parts,
+  });
+  parts.stationModels = [
+    createStationModel(
+      {
+        ...tiangongModelSpec(),
+        maxDistanceM: 1_000_000,
+      },
+      { state, services: {}, parts },
+    ),
+  ];
+  parts.controls = createControls({
+    state,
+    services: { layerState: { isExplicitLayerStateOrigin: () => false } },
+    parts,
+    source: {},
+  });
+  t.after(() => {
+    parts.stationModels[0]._destroyStationModel();
+    parts.rendering._detach();
+    unbind();
+  });
+
+  parts.rendering._attach(viewer);
+  parts.rendering._addPoint(TIANGONG_NORAD, stationPos, POINT_STYLES.iss);
+  parts.rendering._addPoint(WENTIAN, stationPos, POINT_STYLES.iss);
+  parts.rendering._addPoint(SHENZHOU, stationPos, POINT_STYLES.iss);
+  parts.rendering._addPoint(STRANGER, strangerPos, POINT_STYLES.visual);
+
+  parts.stationModels[0]._updateStationModel(AT_MS);
+  parts.rendering._flushPoints();
+
+  const pointsKey = [...draw.sets.keys()].find((id) => id.endsWith(':points'));
+  const pts = draw.set(pointsKey).items;
+  assert.deepEqual(
+    pts.get(String(WENTIAN)).displayRange,
+    [0, 0],
+    'docked Wentian module suppressed at 20 Mm globe range',
+  );
+  assert.deepEqual(
+    pts.get(String(SHENZHOU)).displayRange,
+    [0, 0],
+    'docked Shenzhou spacecraft suppressed at 20 Mm globe range',
+  );
+  assert.equal(pts.get(String(STRANGER)).displayRange, undefined);
+
+  const detectableIds = () =>
+    parts.controls.methods
+      .getDetectableObjects()
+      .map((entry) => entry.sourceId)
+      .sort((a, b) => a - b);
+
+  assert.deepEqual(
+    detectableIds(),
+    [STRANGER, TIANGONG_NORAD],
+    'untracked suppressed docked companions are omitted from detectable objects',
+  );
+
+  // Tracking a docked companion keeps it detectable while remaining companions stay suppressed.
+  state._trackedNorad = SHENZHOU;
+  assert.deepEqual(
+    detectableIds(),
+    [STRANGER, TIANGONG_NORAD, SHENZHOU],
+    'a tracked docked companion remains detectable at globe range',
+  );
+
+  // Even when the station GLB is visible up close (_visualPosition non-null),
+  // a tracked docked companion outside Cockpit remains detectable while the
+  // station GLB itself and untracked companions stay omitted.
+  const origModels = parts.stationModels;
+  parts.stationModels = [
+    {
+      norad: TIANGONG_NORAD,
+      _visualPosition: () => stationPos,
+      _standsInFor: (id) => id === WENTIAN || id === SHENZHOU,
+      _suppressesCompanion: (id) => id === WENTIAN || id === SHENZHOU,
+    },
+  ];
+  assert.deepEqual(
+    detectableIds(),
+    [STRANGER, SHENZHOU],
+    'tracked docked companion stays detectable when station GLB is visible up close',
+  );
+
+  // Non-array array-like stationModels (e.g. { length: 1 }) must not throw.
+  parts.stationModels = { length: 1 };
+  assert.doesNotThrow(() => detectableIds());
+  parts.stationModels = origModels;
 });

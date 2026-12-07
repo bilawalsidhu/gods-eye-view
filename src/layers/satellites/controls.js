@@ -2,7 +2,7 @@ import { satelliteClassText } from '../../data/satelliteClass.js';
 import { decodeSatelliteClassMask } from '../../data/satelliteClassMask.js';
 import { getSpotlightState, isSpotlightHidden } from '../../data/spotlight.js';
 import { fromDegrees, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
-import { t } from '../../i18n/index.js';
+import { formatNumber, t, tn } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
   SATELLITE_CLASS_DISPLAY,
@@ -110,11 +110,23 @@ export function createControls({ state: layerState, services, parts, source }) {
   }
 
   /**
-   * The row's info line while the classes rest on old or missing SATCAT
+   * The row's info line for a partial CelesTrak outage or old/missing SATCAT
    * evidence (`_satcatState`), and an empty one otherwise.
    * @returns {{info: string, infoTitle: string}}
    */
   function classEvidenceNotice() {
+    const partial = Number(layerState._partialFailedCount) || 0;
+    if (partial > 0) {
+      return {
+        info: tn(
+          partial,
+          '{count} CelesTrak group unavailable',
+          '{count} CelesTrak groups unavailable',
+          { count: formatNumber(partial) },
+        ),
+        infoTitle: '',
+      };
+    }
     const evidence = layerState._satcatState;
     if (evidence !== 'stale' && evidence !== 'unavailable')
       return { info: '', infoTitle: '' };
@@ -283,9 +295,25 @@ export function createControls({ state: layerState, services, parts, source }) {
         // that card instead. Only members of the tracked cluster are affected —
         // unrelated nearby satellites are never suppressed.
         if (!isTracked && layerState._dockedCompanions.has(noradId)) continue;
-        // Up close a station is its 3D model: no mark on it, nor on what is
-        // docked to it.
-        if (modelFor(parts, noradId)?._visualPosition?.()) continue;
+        // Up close a station is its 3D model, and at every altitude docked
+        // companions are consolidated onto the station itself: no duplicate
+        // detection mark on an untracked docked companion. A tracked docked
+        // companion outside Cockpit stays detectable even while the station GLB
+        // is visible.
+        const stationModel = modelFor(parts, noradId);
+        if (
+          stationModel?._visualPosition?.() &&
+          (!isTracked || stationModel.norad === noradId)
+        )
+          continue;
+        if (
+          !isTracked &&
+          Array.isArray(parts.stationModels) &&
+          parts.stationModels.some((model) =>
+            model._suppressesCompanion?.(noradId),
+          )
+        )
+          continue;
         // The Cockpit camera rides a held subject; a bracket on it would sit
         // on the lens.
         if (isTracked && parts.cockpit._cockpitHeld()) continue;
@@ -306,7 +334,14 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.klass = satelliteClassText(
           cat?.satelliteClass,
           cat?.group,
-          noradId === ISS_NORAD ? ISS_CLASS_TEXT : OTHER_CLASS_TEXT,
+          cat?.constellation
+            ? {
+                isIss: noradId === ISS_NORAD,
+                constellation: cat.constellation,
+              }
+            : noradId === ISS_NORAD
+              ? ISS_CLASS_TEXT
+              : OTHER_CLASS_TEXT,
         );
         object.salience =
           noradId === ISS_NORAD
@@ -842,18 +877,22 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     getStats() {
       const stale = Boolean(layerState._coreStale || layerState._denseStale);
+      const partial = (Number(layerState._partialFailedCount) || 0) > 0;
+      const unreachable = layerState._lastError === 'CelesTrak unreachable';
+      const degraded =
+        !unreachable && (partial || Boolean(layerState._lastError));
       return {
         count: layerState._count,
         lastUpdate: layerState._lastUpdate,
         stale,
-        status:
-          layerState._lastError === 'CelesTrak unreachable'
-            ? 'unavailable'
-            : layerState._lastError
-              ? 'degraded'
-              : stale
-                ? 'stale'
-                : 'nominal',
+        degraded,
+        status: unreachable
+          ? 'unavailable'
+          : degraded
+            ? 'degraded'
+            : stale
+              ? 'stale'
+              : 'nominal',
         error: layerState._lastError,
         // SATCAT refines the classes; when it is stale or unavailable the
         // classes rest on UCS, names and groups alone.

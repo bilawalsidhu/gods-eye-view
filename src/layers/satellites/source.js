@@ -1,4 +1,4 @@
-const GROUPS = new Set([
+const DEFAULT_GROUPS = Object.freeze([
   'stations',
   'visual',
   'gps-ops',
@@ -13,6 +13,35 @@ const GROUPS = new Set([
   'sar',
   'science',
 ]);
+
+const DEFAULT_GROUP_SET = new Set(DEFAULT_GROUPS);
+const VALID_GROUP_PATH = /^[A-Za-z0-9-]+$/;
+
+/** Normalize optional extra group entries (`'beidou'` or `{ path, tag?, satcat? }`). */
+function normalizeExtraGroups(extraGroups) {
+  if (!Array.isArray(extraGroups) || !extraGroups.length) return [];
+  const seen = new Set(DEFAULT_GROUP_SET);
+  const normalized = [];
+  for (const item of extraGroups) {
+    const path =
+      typeof item === 'string'
+        ? item.trim()
+        : typeof item?.path === 'string'
+          ? item.path.trim()
+          : '';
+    if (!path || !VALID_GROUP_PATH.test(path) || seen.has(path)) continue;
+    seen.add(path);
+    const tag =
+      typeof item === 'object' &&
+      typeof item?.tag === 'string' &&
+      item.tag.trim()
+        ? item.tag.trim()
+        : path;
+    const satcat = typeof item === 'object' ? item?.satcat === true : false;
+    normalized.push(Object.freeze({ tag, path, satcat }));
+  }
+  return Object.freeze(normalized);
+}
 
 /** The UCS pack, loaded on first use (see src/data/ucsSatellites.js). */
 async function loadBundledUcs() {
@@ -31,10 +60,19 @@ export function createSatelliteSource({
   fetchImpl = (...args) => globalThis.fetch(...args),
   loadUcs = loadBundledUcs,
   loadSensors = loadBundledSensors,
+  extraGroups = [],
 } = {}) {
+  const normalizedExtras = normalizeExtraGroups(extraGroups);
+  const groups = new Set(DEFAULT_GROUPS);
+  const satcatGroups = new Set(DEFAULT_GROUPS);
+  for (const extra of normalizedExtras) {
+    groups.add(extra.path);
+    if (extra.satcat) satcatGroups.add(extra.path);
+  }
   return {
+    ...(normalizedExtras.length ? { extraGroups: normalizedExtras } : {}),
     async readGroup(group, { signal } = {}) {
-      if (!GROUPS.has(group)) throw new TypeError('Unknown satellite group');
+      if (!groups.has(group)) throw new TypeError('Unknown satellite group');
       signal?.throwIfAborted();
       const response = await fetchImpl(`/api/celestrak/${group}`, { signal });
       const text = response.ok ? await response.text() : '';
@@ -50,7 +88,8 @@ export function createSatelliteSource({
      * status and owner, through the proxy's day-long cache.
      */
     async readSatcat(group, { signal } = {}) {
-      if (!GROUPS.has(group)) throw new TypeError('Unknown satellite group');
+      if (!satcatGroups.has(group))
+        throw new TypeError('Unknown satellite group');
       signal?.throwIfAborted();
       const response = await fetchImpl(`/api/celestrak-satcat/${group}`, {
         signal,
