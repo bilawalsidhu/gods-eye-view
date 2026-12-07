@@ -2,6 +2,7 @@
  * NASA CMR granule catalog for the HLS products, folded with the VIIRS
  * overview days into one candidate list.
  */
+import { archiveSatellite } from '../../data/archiveSatellites.js';
 import {
   CATALOG_DAYS,
   PRODUCTS,
@@ -142,6 +143,9 @@ export function parseCmrUmm(json, product) {
       timeStart,
       timeEnd: isoOrNull(range.EndingDateTime) || timeStart,
       cloud: finiteOrNull(cloud),
+      satellite: archiveSatellite(
+        Array.isArray(umm.Platforms) ? umm.Platforms[0]?.ShortName : null,
+      ),
       footprint: footprintOf(
         umm.SpatialExtent?.HorizontalSpatialDomain?.Geometry,
       ),

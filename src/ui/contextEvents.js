@@ -20,6 +20,12 @@ export const CONTEXT_MISSIONS_EVENT = 'gev:context-missions';
 export const PLACE_PICK_EVENT = 'gev:place-pick';
 
 /**
+ * Sent on the document when Draw asks Context for a drawn shape's card (its
+ * row's details button). `detail: {id}`, the shape's annotation id.
+ */
+export const DRAW_MARK_DETAILS_EVENT = 'gev:draw-mark-details';
+
+/**
  * Sent on the document when a request asks for a camera's settings (voice or
  * search naming the camera tools or the retired CCTV panel): with a camera's
  * card open, Context shows its Camera settings tab.

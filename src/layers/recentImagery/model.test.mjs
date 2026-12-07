@@ -1049,3 +1049,21 @@ test('olderClearDays keeps the 3 newest clear optical days, never VIIRS', () => 
     ['2026-10-30', '2026-10-16', '2026-10-06'],
   );
 });
+
+test('a day names the satellites that took its granules; the overview is NOAA-21’s', () => {
+  const granule = (id, satellite) => ({
+    id,
+    product: 'S30',
+    timeStart: '2026-09-18T17:12:00Z',
+    cloud: 5,
+    satellite,
+  });
+  const [day] = groupGranulesByDay([
+    granule('a', 'S2C'),
+    granule('b', 'S2B'),
+    granule('c', 'S2C'),
+    granule('d', null),
+  ]);
+  assert.deepEqual(day.satellites, ['S2B', 'S2C']);
+  assert.deepEqual(viirsCandidates('2026-09-21', 1)[0].satellites, ['N21']);
+});
