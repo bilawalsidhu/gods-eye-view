@@ -57,6 +57,37 @@ test('a number default must be one the browser submits: in range and on the step
     assert.doesNotThrow(() => defineWorkflow({ ...def }), def.workflowId);
 });
 
+test('a control may show only while another control holds a value, and must name one that exists', () => {
+  const show = {
+    param: 'show',
+    kind: 'select',
+    options: [{ value: 'some' }, { value: 'all' }],
+  };
+  const withWhen = (when, controls = [show]) =>
+    defineWorkflow(
+      cctv({
+        controls: [...controls, { param: 'floor', kind: 'number', when }],
+      }),
+    );
+  assert.deepEqual(withWhen({ param: 'show', value: 'all' }).controls[1].when, {
+    param: 'show',
+    value: 'all',
+  });
+  assert.throws(
+    () => withWhen({ param: 'show', value: 'all' }, []),
+    /names no control show/,
+  );
+  assert.throws(
+    () => withWhen({ param: 'floor', value: 'all' }),
+    /when needs another control/,
+  );
+  assert.throws(
+    () => withWhen({ param: 'show' }),
+    /when needs another control/,
+  );
+  assert.throws(() => withWhen('show'), /when needs another control/);
+});
+
 test('a scope fits a workflow by kind, drawn geometry, and whether a moving item will do', () => {
   const still = defineWorkflow(
     cctv({
@@ -80,6 +111,31 @@ test('a scope fits a workflow by kind, drawn geometry, and whether a moving item
   assert.equal(scopeFits(still, { kind: 'scene' }), false);
   assert.equal(scopeFits(still, null), false);
   assert.equal(scopeFits(defineWorkflow(cctv()), ship), true);
+});
+
+test('a summary and an icon are kept when given as text, and left out otherwise', () => {
+  const def = defineWorkflow(
+    cctv({ summary: 'Cameras along a jam.', icon: 'videocam' }),
+  );
+  assert.equal(def.summary, 'Cameras along a jam.');
+  assert.equal(def.icon, 'videocam');
+  const bare = defineWorkflow(cctv());
+  assert.equal('summary' in bare, false);
+  assert.equal('icon' in bare, false);
+  assert.throws(() => defineWorkflow(cctv({ summary: 7 })), /summary/);
+  assert.throws(() => defineWorkflow(cctv({ icon: {} })), /icon/);
+  for (const core of CORE_WORKFLOWS) {
+    assert.equal(
+      typeof core.summary,
+      'string',
+      `${core.workflowId} says what it does`,
+    );
+    assert.equal(
+      typeof core.icon,
+      'string',
+      `${core.workflowId} has its row icon`,
+    );
+  }
 });
 
 test('a bad definition is refused, naming what is wrong', () => {

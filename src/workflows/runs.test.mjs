@@ -422,3 +422,48 @@ test('a catalog that fails to load fails the run, and the next run tries again',
   h.calls[0].resolve(answer);
   assert.equal((await h.runs.done(b.runId)).status, 'succeeded');
 });
+
+test('a row with a path shows it with the run’s overlays, one at a time, and hides it again', async () => {
+  const h = setup();
+  const run = h.runs.start({ workflowId: 'traffic_cctv', scope: entity });
+  await tick();
+  const track = [
+    { lat: 30, lon: -98 },
+    { lat: 31, lon: -97 },
+  ];
+  h.calls[0].resolve({
+    ...answer,
+    data: {
+      ...answer.data,
+      evidence: [
+        { label: 'Pass A', track },
+        { label: 'Pass B', track: [...track].reverse() },
+        { label: 'No path' },
+      ],
+    },
+  });
+  await h.runs.done(run.runId);
+  const kinds = () => [...h.drawn].map((artifact) => artifact.kind).sort();
+  assert.deepEqual(kinds(), ['marker']);
+  assert.equal(h.runs.showPath(run.runId, 0), true);
+  assert.deepEqual(kinds(), ['marker', 'track']);
+  assert.equal([...h.drawn].find((a) => a.kind === 'track').label, 'Pass A');
+  assert.equal(h.runs.get(run.runId).pathShown, 0);
+  assert.equal(
+    h.runs.showPath(run.runId, 1),
+    true,
+    'another row swaps the path',
+  );
+  assert.deepEqual(kinds(), ['marker', 'track']);
+  assert.equal([...h.drawn].find((a) => a.kind === 'track').label, 'Pass B');
+  assert.equal(h.runs.showPath(run.runId, 1), false, 'the shown one hides it');
+  assert.deepEqual(kinds(), ['marker']);
+  assert.equal(h.runs.get(run.runId).pathShown, null);
+  assert.equal(
+    h.runs.showPath(run.runId, 2),
+    false,
+    'a row with no path draws nothing',
+  );
+  h.runs.clear(run.runId);
+  assert.equal(h.drawn.size, 0, 'clearing the run removes its path too');
+});

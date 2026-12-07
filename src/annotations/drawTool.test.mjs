@@ -73,7 +73,6 @@ test('the Draw control markup carries the ids the tool binds to', () => {
     'draw-mode-row',
     'draw-colors',
     'draw-label-row',
-    'draw-clear',
     'draw-hint',
     'draw-mark-list',
   ];
@@ -87,6 +86,8 @@ test('the Draw control markup carries the ids the tool binds to', () => {
   // Shapes are icons, named for screen readers and tooltips.
   for (const [shape, icon] of [
     ['area', 'pentagon'],
+    ['rect', 'crop_square'],
+    ['free', 'gesture'],
     ['line', 'timeline'],
     ['pin', 'location_on'],
   ]) {
@@ -110,7 +111,6 @@ test('the Draw control markup carries the ids the tool binds to', () => {
     "act('toggleDraw')",
     "act('setDrawShape', $event)",
     "act('setDrawColor', $event)",
-    "act('clearDraw')",
     "act('renameDrawMark', row.id, next)",
     "act('recolorDrawMark', row.id, color)",
     "act('toggleDrawMark', row.id)",
@@ -148,7 +148,6 @@ test('the DISPLAY rail styles live in their current owner, not the shim', () => 
     '#draw-label-row',
     '.draw-color',
     '.draw-mark-name',
-    '.draw-clear-btn',
     '.draw-hint',
     'body.gev-drawing',
   ]) {

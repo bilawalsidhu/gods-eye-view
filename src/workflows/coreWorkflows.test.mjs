@@ -3,7 +3,12 @@ import test from 'node:test';
 import { composeCatalog, coreTools } from '../tools/index.js';
 import { createWorkflowRegistry } from './registry.js';
 import { createRuns } from './runs.js';
-import { CORE_WORKFLOWS, scopeBox, scopePoint } from './coreWorkflows.js';
+import {
+  CORE_WORKFLOWS,
+  pathFrame,
+  scopeBox,
+  scopePoint,
+} from './coreWorkflows.js';
 
 const cameras = [
   {
@@ -100,6 +105,56 @@ test('the point and box of each scope kind', () => {
     scopePoint({ kind: 'entity', layer: 'cctv', id: 'x', position: austin }),
     austin,
   );
+});
+
+test('a path frames the place from far enough out to see the track’s nearest point', () => {
+  const shape = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 50, lon: 30 },
+      { lat: 50, lon: 31 },
+      { lat: 51, lon: 31 },
+      { lat: 51, lon: 30 },
+    ],
+  };
+  // A track running north–south about 286 km east of the shape's centre,
+  // across the antimeridian-free part of the map.
+  const track = [
+    { lat: 45, lon: 34.5 },
+    { lat: 50.5, lon: 34.5 },
+    { lat: 56, lon: 34.5 },
+  ];
+  const frame = pathFrame(shape, track);
+  assert.equal(frame.lat, 50.5);
+  assert.equal(frame.lon, 30.5);
+  assert.ok(
+    frame.rangeM > 600_000 && frame.rangeM < 800_000,
+    `${frame.rangeM}`,
+  );
+  // A track straight overhead still leaves the shape room around it.
+  assert.equal(
+    pathFrame(shape, [
+      { lat: 50, lon: 30.5 },
+      { lat: 51, lon: 30.5 },
+    ]).rangeM,
+    400_000,
+  );
+  // Unwrapped longitudes past 180° count as the same place on Earth.
+  const pacific = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 0, lon: 179.9 }],
+  };
+  assert.equal(
+    pathFrame(pacific, [
+      { lat: -1, lon: 180.1 },
+      { lat: 1, lon: 180.1 },
+    ]).rangeM,
+    400_000,
+  );
+  assert.equal(pathFrame(shape, []), null);
+  assert.equal(pathFrame(shape, null), null);
 });
 
 test('live cameras around an entity: nearest first, a marker each, Open on its camera', async () => {
@@ -335,5 +390,304 @@ test('Next satellite pass does not start from a moving item', () => {
         },
       }),
     { code: 'invalid_scope' },
+  );
+});
+
+test('satellite passes over a drawn point: coming up and recent rows, each with its path and Open', async () => {
+  const runs = setup();
+  const run = runs.start({
+    workflowId: 'satellite_passes',
+    params: { category: 'stations', hoursAhead: 24, hoursBack: 24 },
+    scope: {
+      kind: 'aoi',
+      geometry: 'point',
+      positions: [{ lat: 40.7, lon: -74 }],
+      name: 'Spot',
+      drawn: true,
+    },
+  });
+  const done = await runs.done(run.runId);
+  assert.equal(done.status, 'succeeded', JSON.stringify(done.error));
+  const sections = done.evidence.map((item) => item.section);
+  assert.deepEqual(sections, ['upcoming', 'recent'], 'the ISS once each side');
+  const [next, last] = done.evidence;
+  assert.equal(next.label, 'ISS (ZARYA)');
+  assert.deepEqual(next.open, { layerId: 'satellites', id: '25544' });
+  assert.ok(Date.parse(next.time) > Date.parse(last.time));
+  assert.match(next.detail.text, /^Peak \{deg\}°/);
+  assert.equal(Date.parse(next.window.from), Date.parse(next.time));
+  assert.ok(Date.parse(next.window.to) > Date.parse(next.window.from));
+  assert.ok(
+    done.fallbacks.some((note) =>
+      /listed by how high they rise/.test(note.text),
+    ),
+    'the ISS has no sensor data, and the run says so',
+  );
+  assert.match(next.detail.values.from.text, /^[NESW]{1,3}$/);
+  assert.ok(next.detail.values.minutes >= 1);
+  assert.ok(next.track.length > 10);
+  assert.ok(
+    next.track.every((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon)),
+  );
+  assert.equal(done.summary.values.ahead, 1);
+  assert.equal(done.summary.values.back, 1);
+  assert.deepEqual(
+    done.mapArtifacts,
+    [],
+    'the drawing already shows the place',
+  );
+});
+
+test('satellite passes asks for a category it can list; Starlink and Any are left to Next satellite pass', async () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const options = def.controls
+    .find((control) => control.param === 'category')
+    .options.map((option) => option.value);
+  assert.deepEqual(options, ['stations', 'imaging', 'telecom', 'probes']);
+  const scope = {
+    kind: 'aoi',
+    geometry: 'point',
+    positions: [{ lat: 1, lon: 2 }],
+  };
+  assert.equal(def.toArgs({ category: 'starlink' }, scope).category, 'imaging');
+  assert.deepEqual(
+    def.toArgs(
+      { category: 'telecom', satellite: ' GPS ', hoursAhead: 6, hoursBack: 0 },
+      scope,
+    ),
+    {
+      location: { lat: 1, lon: 2 },
+      category: 'telecom',
+      satellite: 'GPS',
+      hours_ahead: 6,
+      hours_back: 0,
+      min_elevation_deg: 10,
+      radius_km: 0,
+      show: 'imaging',
+    },
+  );
+  const shape = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 50, lon: 30 },
+      { lat: 50, lon: 31 },
+      { lat: 51, lon: 31 },
+      { lat: 51, lon: 30 },
+    ],
+  };
+  const args = def.toArgs({ show: 'all' }, shape);
+  assert.equal(args.show, 'all');
+  assert.ok(args.radius_km > 60 && args.radius_km < 70, `${args.radius_km}`);
+});
+
+test('a passes row says what the pass can do for the place: in its swath, in reach, in the dark, or its peak', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const base = {
+    norad: 1,
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:00:20.000Z',
+    peak: '2024-01-01T10:00:20.000Z',
+    set: '2024-01-01T10:00:40.000Z',
+    duration_s: 40,
+    max_elevation_deg: 70.4,
+    rise_direction: 'N',
+    set_direction: 'S',
+    closest_km: 84.6,
+    off_nadir_deg: 6.2,
+    sun_elevation_deg: 31.4,
+    track: [],
+  };
+  const rows = [
+    { ...base, satellite: 'SENTINEL-2B', coverage: 'swath' },
+    { ...base, satellite: 'ICEYE-X37', coverage: 'reach' },
+    { ...base, satellite: 'LANDSAT 9', coverage: 'swath-dark' },
+    { ...base, satellite: 'NONAME-1', coverage: 'overhead' },
+  ];
+  const { summary, evidence, fallbacks } = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        without_sensor_data: 3,
+        upcoming: { total: 4, coverage: { swath: 2, reach: 1 }, rows },
+        recent: { total: 0, coverage: { swath: 0, reach: 0 }, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  assert.match(
+    summary.text,
+    /\{swath\} satellites have the place in their swath/,
+  );
+  assert.equal(summary.values.swath, 2);
+  assert.equal(summary.values.reach, 1);
+  assert.deepEqual(
+    evidence.map((item) => item.detail.text),
+    [
+      'In its swath · {km} km from its track · sun {sun}°',
+      'In reach · {deg}° off nadir · {km} km from its track',
+      'In its swath, in the dark · sun {sun}°',
+      'Peak {deg}° · {from} to {to} · {minutes} min',
+    ],
+  );
+  assert.deepEqual(evidence[0].detail.values, { km: 85, deg: 6, sun: 31 });
+  // An area's row gives the distance to its near edge, where the angle points.
+  const [area] = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        upcoming: {
+          total: 1,
+          coverage: { reach: 1 },
+          rows: [{ ...rows[1], closest_km: 625, edge_km: 0, off_nadir_deg: 0 }],
+        },
+        recent: { total: 0, coverage: {}, rows: [] },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  ).evidence;
+  assert.deepEqual(area.detail.values, { km: 0, deg: 0, sun: 31 });
+  assert.equal(
+    evidence[0].time,
+    base.closest,
+    'an imaging pass at its closest',
+  );
+  assert.equal(evidence[3].time, base.rise, 'one only overhead at its rise');
+  assert.ok(fallbacks.some((note) => note.values?.n === 3));
+});
+
+test('a constellation’s passes sit together under its name, in the order its first one comes', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const row = (satellite, constellation, coverage = 'reach') => ({
+    satellite,
+    constellation,
+    coverage,
+    norad: 1,
+    rise: '2024-01-01T10:00:00.000Z',
+    closest: '2024-01-01T10:00:20.000Z',
+    peak: '2024-01-01T10:00:20.000Z',
+    set: '2024-01-01T10:00:40.000Z',
+    duration_s: 40,
+    max_elevation_deg: 40,
+    rise_direction: 'N',
+    set_direction: 'S',
+    closest_km: 600,
+    off_nadir_deg: 47,
+    sun_elevation_deg: 30,
+    track: [],
+  });
+  // Soonest first, as the tool gives them.
+  const rows = [
+    row('CSG-3', 'COSMO-SkyMed'),
+    row('ICEYE-X65', 'ICEYE'),
+    row('COSMO-SKYMED 1', 'COSMO-SkyMed', 'edge'),
+    row('NONAME-1', null),
+    row('ICEYE-X40', 'ICEYE'),
+  ];
+  const { evidence, fallbacks } = def.collect(
+    {
+      data: {
+        show: 'all',
+        edge_only: 2,
+        upcoming: { total: 5, rows },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: {}, scope: null },
+  );
+  assert.deepEqual(
+    evidence.map((item) => [item.label, item.group ?? null]),
+    [
+      ['CSG-3', 'COSMO-SkyMed'],
+      ['COSMO-SKYMED 1', 'COSMO-SkyMed'],
+      ['ICEYE-X65', 'ICEYE'],
+      ['ICEYE-X40', 'ICEYE'],
+      ['NONAME-1', null],
+    ],
+  );
+  assert.equal(
+    evidence[1].detail.text,
+    'Edge of reach · {deg}° off nadir · {km} km from its track',
+  );
+  // With every pass shown, the edge note has nothing left out to say.
+  assert.equal(
+    fallbacks.some((note) => /only at the edge/.test(note.text)),
+    false,
+  );
+  const imaging = def.collect(
+    {
+      data: {
+        show: 'imaging',
+        edge_only: 2,
+        upcoming: { total: 0, rows: [] },
+        recent: { total: 0, rows: [] },
+      },
+    },
+    { params: {}, scope: null },
+  );
+  assert.ok(
+    imaging.fallbacks.some(
+      (note) => /only at the edge/.test(note.text) && note.values.n === 2,
+    ),
+  );
+});
+
+test('a past pass in the swath of an open-archive satellite offers its picture of that day', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_passes',
+  );
+  const row = (satellite, norad, coverage, closest) => ({
+    satellite,
+    norad,
+    coverage,
+    rise: closest,
+    closest,
+    peak: closest,
+    set: closest,
+    duration_s: 600,
+    max_elevation_deg: 20,
+    rise_direction: 'N',
+    set_direction: 'S',
+    closest_km: 40,
+    off_nadir_deg: 3,
+    sun_elevation_deg: 30,
+    track: [],
+  });
+  const recent = [
+    row('SENTINEL-2B', 42063, 'swath', '2026-12-06T23:59:50Z'),
+    row('LANDSAT 9', 49260, 'swath-dark', '2026-12-06T03:00:00Z'),
+    row('ICEYE-X37', 52762, 'reach', '2026-12-06T09:00:00Z'),
+    row('NOAA 21 (JPSS-2)', 54234, 'swath', '2026-12-05T11:00:00Z'),
+  ];
+  const { evidence } = def.collect(
+    {
+      data: {
+        show: 'all',
+        upcoming: {
+          total: 1,
+          rows: [row('SENTINEL-2C', 60989, 'swath', '2026-12-07T10:00:00Z')],
+        },
+        recent: { total: recent.length, rows: recent },
+      },
+    },
+    { params: { hoursAhead: 24, hoursBack: 24 }, scope: null },
+  );
+  assert.deepEqual(
+    evidence.map((item) => item.imagery ?? null),
+    [
+      null,
+      // The UTC day of its closest approach.
+      { satellite: 'S2B', day: '2026-12-06' },
+      null,
+      null,
+      { satellite: 'N21', day: '2026-12-05' },
+    ],
+    'only past daylight passes in the swath, never one still to come',
   );
 });

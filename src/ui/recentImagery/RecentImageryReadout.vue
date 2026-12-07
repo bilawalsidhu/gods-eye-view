@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
+import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
 import UiSegmented from '../kit/UiSegmented.vue';
@@ -19,6 +20,8 @@ const props = defineProps({
   onOpenDetails: { type: Function, default: () => {} },
   onDrawArea: { type: Function, default: () => {} },
   onSetMode: { type: Function, default: () => {} },
+  // A satellite chip, by its name; '' is All.
+  onSetSatellite: { type: Function, default: () => {} },
 });
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
@@ -87,6 +90,14 @@ const modeOptions = computed(() =>
       "
       :row-button="false"
       :page-size="6"
+      ><template #filter
+        ><CityFilterChips
+          v-if="view.satellite"
+          class="ri-satellites"
+          :cities="view.satellite.names"
+          :model-value="view.satellite.chosen"
+          :label="t('Satellite')"
+          @update:model-value="onSetSatellite" /></template
       ><template #row="{ item }"><RecentImageryCard :card="item" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty

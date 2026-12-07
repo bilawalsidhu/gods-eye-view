@@ -137,7 +137,7 @@ const PANEL_GROUPS = [
   },
   {
     label: msg('Cameras'),
-    ids: ['cctv', 'recent-imagery', 'street-level'],
+    ids: ['cctv', 'street-level'],
   },
   {
     label: msg('Infrastructure'),
@@ -173,8 +173,14 @@ const PANEL_GROUPS = [
     label: msg('Weather'),
     ids: WEATHER_PANEL_LAYER_IDS,
   },
-  // Directions renders in the Tools panel, beside Draw and Import, and
-  // needs no heading there.
+  // Recent Imagery and Directions render in the TOOLS panel, under its
+  // Imagery and Vectors headings; without those lists (a host's own panels)
+  // they stay in Data Layers under these headings.
+  {
+    label: msg('Imagery'),
+    ids: ['recent-imagery'],
+    containerId: 'tools-imagery-toggles',
+  },
   {
     label: msg('Tools'),
     ids: ['directions'],

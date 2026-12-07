@@ -438,6 +438,29 @@ async function utilitiesFixture({
   return { container, utilities, panel, layers, headings, rowIds, restore };
 }
 
+test('Recent Imagery renders under TOOLS ▸ Imagery; Cameras keep live cameras and street level', async () => {
+  const imagery = document.createElement('div');
+  imagery.id = 'tools-imagery-toggles';
+  const { container, utilities, rowIds, headings, restore } =
+    await utilitiesFixture({
+      ids: ['cctv', 'recent-imagery', 'street-level', 'directions'],
+      prepareUtilities: (list) => document.body.append(list, imagery),
+    });
+  try {
+    assert.deepEqual(rowIds(imagery), ['recent-imagery']);
+    assert.deepEqual(
+      headings(imagery),
+      [],
+      'TOOLS gives the section its heading',
+    );
+    assert.deepEqual(rowIds(utilities), ['directions']);
+    assert.deepEqual(rowIds(container), ['cctv', 'street-level']);
+    assert.deepEqual(headings(container), ['Cameras']);
+  } finally {
+    restore();
+  }
+});
+
 test('Directions renders in the Tools list without a heading, and Radio under Audio', async () => {
   const { container, utilities, panel, headings, rowIds, restore } =
     await utilitiesFixture();

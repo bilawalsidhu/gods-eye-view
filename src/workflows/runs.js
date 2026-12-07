@@ -361,6 +361,8 @@ export function createRuns({
           evidence: Object.freeze([]),
           mapArtifacts: Object.freeze([]),
           artifactsShown: false,
+          // The evidence item whose path shows with the overlays, or null.
+          pathShown: null,
           error: null,
         }),
       );
@@ -401,6 +403,37 @@ export function createRuns({
     hideArtifacts(runId) {
       artifacts?.hide(runId);
       if (records.has(runId)) update(runId, { artifactsShown: false });
+    },
+    /**
+     * Show evidence item `index`'s path (its `track`) with the run's
+     * overlays, in place of any other item's; the shown one hides it again.
+     * Returns whether a path now shows.
+     */
+    showPath(runId, index) {
+      const record = records.get(runId);
+      const track = record?.evidence[index]?.track;
+      if (!artifacts || !record || !Array.isArray(track) || track.length < 2)
+        return false;
+      const next = record.pathShown === index ? null : index;
+      const label = record.evidence[index].label;
+      artifacts.set(runId, [
+        ...record.mapArtifacts,
+        ...(next === null
+          ? []
+          : [
+              {
+                kind: 'track',
+                positions: track,
+                label: typeof label === 'string' ? label : '',
+              },
+            ]),
+      ]);
+      artifacts.show(runId);
+      update(runId, {
+        pathShown: next,
+        artifactsShown: Boolean(artifacts.shown(runId)),
+      });
+      return next !== null;
     },
     /** `fn(list)` after every change; returns its removal. */
     subscribe(fn) {

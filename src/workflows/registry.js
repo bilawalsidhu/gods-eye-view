@@ -74,6 +74,14 @@ function defineControl(id, control) {
       }
     }
   }
+  const { when } = control;
+  if (
+    when !== undefined &&
+    (!PARAM.test(String(when?.param)) ||
+      when.param === param ||
+      typeof when.value !== 'string')
+  )
+    fail(id, `control ${param} when needs another control's param and a value`);
   if (kind === 'select') {
     if (
       !Array.isArray(options) ||
@@ -97,6 +105,9 @@ function defineControl(id, control) {
  * - `tool`: the catalog tool a run calls.
  * - `phrases`: other English names a typed or spoken line may use for it
  *   ("cameras", "satellite pass"); its title always counts.
+ * - `summary`: one English sentence on what a run finds, shown with its
+ *   Setup (optional; `msg()`-marked for translation).
+ * - `icon`: a Material Symbols name for its row (optional).
  * - `group`: one of WORKFLOW_GROUPS.
  * - `appliesTo.scopes`: what a run may start from (at least one).
  *   `appliesTo.layers` and `appliesTo.geometry`, when given, narrow where
@@ -104,7 +115,8 @@ function defineControl(id, control) {
  *   a moving item (an aircraft, a ship, a satellite) from being where it
  *   runs.
  * - `controls`: Setup form hints, one per argument, `{param, kind, label?,
- *   min?, max?, step?, options?, default?}`.
+ *   min?, max?, step?, options?, default?, when?}`. `when: {param, value}`
+ *   shows the control only while that other control holds that value.
  * - `toArgs(params, scope)`: the tool's arguments; by default the params.
  * - `collect(result, {params, scope})`: `{summary, evidence, fallbacks,
  *   steps, artifacts}` from the tool's result and the run's frozen input; by
@@ -115,6 +127,8 @@ export function defineWorkflow({
   workflowId,
   tool,
   title,
+  summary,
+  icon,
   phrases = [],
   group,
   appliesTo,
@@ -127,6 +141,9 @@ export function defineWorkflow({
     fail(id, 'workflowId must be lowercase words joined by _');
   if (typeof tool !== 'string' || !tool) fail(id, 'needs a tool name');
   if (typeof title !== 'string' || !title) fail(id, 'needs a title');
+  for (const [key, value] of Object.entries({ summary, icon }))
+    if (value !== undefined && (typeof value !== 'string' || !value))
+      fail(id, `${key} must be text`);
   if (
     !Array.isArray(phrases) ||
     phrases.some((p) => typeof p !== 'string' || !p.trim())
@@ -150,6 +167,9 @@ export function defineWorkflow({
     params.add(defined.param);
     return defined;
   });
+  for (const { param, when } of frozenControls)
+    if (when && !params.has(when.param))
+      fail(id, `control ${param} when names no control ${when.param}`);
   for (const [key, fn] of Object.entries({ toArgs, collect }))
     if (fn !== undefined && typeof fn !== 'function')
       fail(id, `${key} must be a function`);
@@ -157,6 +177,8 @@ export function defineWorkflow({
     workflowId: id,
     tool,
     title,
+    ...(summary ? { summary } : {}),
+    ...(icon ? { icon } : {}),
     phrases: Object.freeze([
       ...new Set(phrases.map((p) => p.trim().toLowerCase())),
     ]),

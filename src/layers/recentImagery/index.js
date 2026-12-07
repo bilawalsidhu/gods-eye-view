@@ -12,6 +12,10 @@
  * the map controller's own fallback to Google 3D is not, so a failing Esri
  * map is never retried in a loop.
  */
+import {
+  ARCHIVE_SATELLITES,
+  ARCHIVE_SATELLITE_IDS,
+} from '../../data/archiveSatellites.js';
 import { CMR_PAGE_SIZE, searchHls } from './catalog.js';
 import { NO_IMAGERY_HOST, resolveImageryHost } from '../../maps/imageryHost.js';
 import {
@@ -189,6 +193,8 @@ export function createRecentImageryLayer({
   let _candidates = [];
   /** The Max cloud limit in percent, or null for Any. */
   let _maxCloud = null;
+  /** The satellite filter, an ARCHIVE_SATELLITES id, or null for Any. */
+  let _satellite = null;
   let _truncated = false;
   /** The final answer's Sentinel-2 cutoff: days on or before it may be missing. */
   let _s2Cutoff = null;
@@ -330,13 +336,19 @@ export function createRecentImageryLayer({
     Boolean(PRODUCTS[candidate?.product]?.cog) &&
     thumbnailFor(candidate)?.status === 'error';
 
-  /** Under the Max cloud limit, or pinned: a filter never takes a pick away. */
-  const cloudListed = (candidate) =>
-    withinMaxCloud(candidate, _maxCloud) ||
+  /** Any satellite, or a day the chosen one took. */
+  const satelliteOn = (candidate) =>
+    _satellite === null || Boolean(candidate?.satellites?.includes(_satellite));
+  /**
+   * Under the Max cloud limit and taken by the satellite filter, or pinned:
+   * a filter never takes a pick away.
+   */
+  const filterListed = (candidate) =>
+    (withinMaxCloud(candidate, _maxCloud) && satelliteOn(candidate)) ||
     candidate.key === _assigned.a ||
     candidate.key === _assigned.b;
   const sourcedCandidates = () =>
-    _candidates.filter((c) => sourceOn(c) && cloudListed(c));
+    _candidates.filter((c) => sourceOn(c) && filterListed(c));
   /** Minus confirmed-empty days unless asked for. */
   const withoutEmpty = (list) =>
     _showUnavailable ? list : list.filter((c) => availability(c) !== 'empty');
@@ -372,7 +384,7 @@ export function createRecentImageryLayer({
     const preview =
       slot &&
       !activeSlotOf(_previewKey) &&
-      cloudListed(candidateFor(_previewKey) ?? {})
+      filterListed(candidateFor(_previewKey) ?? {})
         ? live(_previewKey)
         : null;
     if (preview) {
@@ -428,7 +440,9 @@ export function createRecentImageryLayer({
       list
         .filter(
           (candidate) =>
-            !previewFailed(candidate) && withinMaxCloud(candidate, _maxCloud),
+            !previewFailed(candidate) &&
+            withinMaxCloud(candidate, _maxCloud) &&
+            satelliteOn(candidate),
         )
         .map(withAvailability),
       {
@@ -1011,12 +1025,12 @@ export function createRecentImageryLayer({
   }
 
   /**
-   * A clicked or followed day the cloud limit now hides leaves the map, and
+   * A clicked or followed day the filters now hide leaves the map, and
    * a click's hold goes with it, so the automatic preview can take its slot.
    * Focus on the hidden day moves to that new pick.
    */
   function dropHiddenPreview() {
-    const hidden = (key) => key && !cloudListed(candidateFor(key) ?? {});
+    const hidden = (key) => key && !filterListed(candidateFor(key) ?? {});
     if (hidden(_pending?.key)) clearPending();
     if (hidden(_followKey)) _followKey = null;
     if (hidden(_previewKey)) {
@@ -2077,8 +2091,25 @@ export function createRecentImageryLayer({
         cloudHiddenCount:
           _maxCloud === null
             ? 0
+            : withoutEmpty(
+                _candidates.filter((c) => sourceOn(c) && satelliteOn(c)),
+              ).filter((candidate) => !filterListed(candidate)).length,
+        satellite: _satellite,
+        /** The satellites the source-on days came from, in display order. */
+        satellites: ARCHIVE_SATELLITE_IDS.filter((id) =>
+          _candidates.some(
+            (c) =>
+              sourceOn(c) &&
+              availability(c) !== 'empty' &&
+              c.satellites?.includes(id),
+          ),
+        ),
+        /** Days with imagery that only the satellite filter keeps off the list. */
+        satelliteHiddenCount:
+          _satellite === null
+            ? 0
             : withoutEmpty(_candidates.filter(sourceOn)).filter(
-                (candidate) => !cloudListed(candidate),
+                (candidate) => !satelliteOn(candidate),
               ).length,
         showUnavailable: _showUnavailable,
         hiddenCount: _showUnavailable
@@ -2262,6 +2293,18 @@ export function createRecentImageryLayer({
             changed = true;
           }
         }
+        if (
+          params.satellite === 'any' ||
+          Object.hasOwn(ARCHIVE_SATELLITES, params.satellite ?? '')
+        ) {
+          const satellite =
+            params.satellite === 'any' ? null : params.satellite;
+          if (satellite !== _satellite) {
+            _satellite = satellite;
+            dropHiddenPreview();
+            changed = true;
+          }
+        }
         if (incomingBox && applyBox(incomingBox)) _boxOrigin = origin;
         if (changed) updateAutoPreview();
         searchForMissing();
@@ -2320,6 +2363,7 @@ export function createRecentImageryLayer({
         viirs: false,
         detail: _detailManual ? (tierOf() ?? sourceSet()) : 'auto',
         maxCloud: _maxCloud === null ? 'any' : String(_maxCloud),
+        satellite: _satellite ?? 'any',
       };
     },
 
@@ -2343,7 +2387,7 @@ export function createRecentImageryLayer({
         boxes?.some((box) => boxKey(box) === key);
       const usable = (candidate) =>
         sourceOn(candidate) &&
-        cloudListed(candidate) &&
+        filterListed(candidate) &&
         PRODUCTS[candidate.product] &&
         availability(candidate) !== 'empty';
       const newest = (list) =>

@@ -724,12 +724,6 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   flex-basis: 100%;
   padding: 2px 0 4px 16px;
 }
-.draw-clear-btn {
-  flex: 0 0 auto;
-  padding: 0 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
-}
 .draw-hint {
   flex-basis: 100%;
   font-family: var(--font-mono);

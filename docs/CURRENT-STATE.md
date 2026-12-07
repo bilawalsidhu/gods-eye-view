@@ -891,49 +891,89 @@ alike, and exempts both from the rule that hides GEV's chrome.
 TOOLS (named Utilities until December 2026) is its own left-side panel,
 between Data Layers and Scenes, with its own rail item (`handyman`). It is a
 `RailPanel` that keeps its old id, `#utilities-panel`, in
-`src/ui/views/LayerPanelsView.vue` and holds the Directions layer row, which
-`LayerPanel` renders into `#utilities-toggles` instead of the Data Layers
-list, then Draw (`DrawControls.vue`), Import (`GeoImport.vue`) and Workflows
-(`WorkflowsSection.vue`); Draw and Import keep the ids they had in DISPLAY.
-Without `#utilities-toggles` (a host that omits the panel) Directions stays in
-Data Layers under its Tools heading. Radio stays in Data Layers under
-"Audio". Like the other side panels it follows the one-open-panel rule,
-remembers its state, and is not part of share links. It hides in clean view
-and recording. In Cockpit it stays with Directions alone, as Data Layers does;
-Draw, Import and Workflows hide there, and opening Tools folds
-the Cockpit context rail away as Data Layers does (and Contact expanding
-closes it). Voice `show_data_layers_menu` for Directions opens Tools, the
-panel that holds its row, and `set_panel_open` reaches it as
-`utilities-panel` or by "tools", "analysis", "workflows", "utilities", "draw",
-"drawing" or "import"; the omnibar opens it by the same names. On a phone it
-sits collapsed in the Layers sheet under Data Layers.
+`src/ui/views/LayerPanelsView.vue`, in three sections headed as Data Layers'
+groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`; and
+the Directions layer row, which `LayerPanel` renders into
+`#utilities-toggles`), Imagery (the Recent Imagery row, rendered into
+`#tools-imagery-toggles`; it was under Data Layers ▸ Cameras) and Workflows
+(`WorkflowsSection.vue`). Draw and Import keep the ids they had in DISPLAY.
+Without those two lists (a host that omits the panel) Directions and Recent
+Imagery stay in Data Layers under Tools and Imagery headings. Radio stays in
+Data Layers under "Audio". Like the other side panels it follows the
+one-open-panel rule, remembers its state, and is not part of share links. It
+hides in clean view and recording. In Cockpit it stays with Directions alone,
+as Data Layers does; Draw, Import and Workflows hide there, and opening Tools
+folds the Cockpit context rail away as Data Layers does (and Contact
+expanding closes it). Voice `show_data_layers_menu` for Directions opens
+Tools, the panel that holds its row, and `set_panel_open` reaches it as
+`utilities-panel` or by "tools", "analysis", "workflows", "utilities",
+"draw", "drawing" or "import"; the omnibar opens it by the same names. On a
+phone it sits collapsed in the Layers sheet under Data Layers.
 
-Workflows folds open on its own row (remembered in `gevWorkflowsOpen`) and
-lists the registered analysis workflows (docs/TOOLS.md, "Workflows and runs")
-under Verify, Detect and Monitor. "Runs on" picks where a run starts: the
-selected item when it has a position Context may share (not one it withholds
-or blurs), the newest pin or shape drawn by hand, or the view as the camera
-shows it when the run starts. The list follows the selection and the
-drawings; Run refuses when the place it shows has gone rather than run
-somewhere else. Setup opens a workflow's controls, which keep what was
-entered (numbers are held to their limits, and an emptied one takes its
-default); Run, on the row or in Setup, runs with them. A workflow that does not fit the place says so (Next satellite pass
-does not start from a moving item: an aircraft, a ship or a satellite), and
-one already running cannot start again. A started run opens in
-Context ▸ Runs: a tab that shows while the session has runs, listing each with
-its state, and one run's detail with its summary, notes, what it found (Fly to
-and Open each), its steps, Hide/Show on map for its marks, Run again and
-Remove. A run with the same settings and place replaces the ended one it
-repeats, marks and all, so Run pressed twice leaves one run. A run's marks belong to the run: they stay out of Draw and its mark
-limit, Clear and Undo leave them, and they never move the camera. Core's
-workflows are Live cameras here (public cameras in the area or around the
-point, `find_cctv_cameras`) and Next satellite pass (`next_satellite_pass`:
-the next pass over the place of a satellite by name or NORAD number, the ISS
-by default; a name several satellites share, such as Sentinel-2, a
-constellation, or an emptied name with one of the Satellites layer's
-categories gives the first to rise). A typed place or the view gets a pin
-for the observer, named for the place; a selected item or a drawn shape
-already shows where it is and gets none.
+A finished drawn area or line opens its own card in Context ▸ Inspect
+(`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's
+centre, `drawnPlaceIdentity` in `src/ui/placeCard.js`). It leads with the
+shape's figures (Area, Perimeter and Points, or Length and Points), then its
+centre and extent, and lists the workflows that can run on it ("Run a
+workflow here"); it has no weather or daylight strip. Each shape's row in
+Draw has a Details button that opens the card again. Renaming or reshaping
+the shape reads the card again, and removing the shape closes it.
+
+Workflows lists the registered analysis workflows (docs/TOOLS.md, "Workflows
+and runs") as rows, one per workflow, like Draw's. Pressing a row opens its
+Setup in Context ▸ Runs (`RunSetup.vue`) and keeps the row pressed while it
+shows; pressing it again closes Setup. Setup has "Runs on", the workflow's
+controls and a Run button that stays at the foot of the panel. "Runs on"
+picks where a run starts: the selected item when it has a position Context
+may share (not one it withholds or blurs), any shown pin or shape drawn by
+hand (newest first, each with its size), or the view as the camera shows it
+when the run starts. A drawn shape's card opens Setup on that shape. The list
+follows the selection and the drawings; Run refuses when the place it shows
+has gone rather than run somewhere else. Setup keeps what was entered
+(numbers are held to their limits, and an emptied one takes its default). A
+workflow that does not fit the place says so (Next satellite pass does not
+start from a moving item: an aircraft, a ship or a satellite), and one
+already running cannot start again. A started run shows in Context ▸ Runs in
+place of Setup: a tab that shows while the session has runs, listing each
+with its state, and one run's detail with its summary, notes, what it found
+(Fly to and Open each; items in sections under a heading each), its steps,
+Hide/Show on map for its marks, Run again, Setup and Remove. A run with the
+same settings and place replaces the ended one it repeats, marks and all, so
+Run pressed twice leaves one run. A run's marks belong to the run: they stay
+out of Draw and its mark limit, Clear and Undo leave them, and they never
+move the camera on their own. Core's workflows are Live cameras here (public
+cameras in the area or around the point, `find_cctv_cameras`), Satellite
+passes (`satellite_passes`: the low-orbit satellites of a category, imaging
+by default, or matching a name, that can image the place, listed under
+Coming up, its next pass, and Recent, its last. Each row says how, from the
+sensor data (`src/data/imagingSensors.js`): in its swath, in reach (it can
+point or look at the place within the angles its operator usually uses, with
+the off-nadir angle it needs and how far the place's near edge is from its
+track), at the edge of reach (only past those usual angles, up to its
+maximum: the pack's `usualOffNadirDeg` and `usualIncidenceDeg`), dark (an
+optical sensor with the sun below 5°) or overhead (no sensor data, only how
+high it rises). A drawn shape counts by its farthest corner. Show "Can image
+it", the default, keeps swath and reach passes in light, and a note counts
+the satellites left out because they reach the place only at the edge;
+"Every pass overhead" adds edge and dark passes and satellites without
+sensor data, and only then shows the lowest peak elevation for them. A
+constellation's passes (the pack's `constellation`: ICEYE, WorldView Legion,
+COSMO-SkyMed) sit together under its name with a count, folded to its first
+pass until the heading is pressed.
+Each row counts down to its pass ("in 12:34", "Up now · 3:20 left", then its
+age; `countdownText` in `src/ui/contextTime.js`), and has a Path button that
+draws its ground track on the map and flies the camera out above the place
+far enough to show it. A recent swath pass in light of Sentinel-2A, 2B or 2C,
+Landsat 8 or 9, or NOAA-21 also has an Image button: it turns Recent Imagery
+on over the place, filtered to that satellite, with that day pinned
+(`showPassImagery` in `src/ui/imageryHere.js`), and shows it in Inspect over
+the card) and Next satellite pass (`next_satellite_pass`: the next pass
+over the place of a satellite by name or NORAD number, the ISS by default; a
+name several satellites share, such as Sentinel-2, a constellation, or an
+emptied name with one of the Satellites layer's categories gives the first
+to rise). A typed place or the view gets a pin for the observer, named for
+the place; a selected item or a drawn shape already shows where it is and
+gets none.
 
 The omnibar offers "Run {workflow}" for a line that names a workflow by its
 title or one of its phrases with a place, "here" or "in this view" ("live
@@ -9873,7 +9913,7 @@ request viewbox and continues searching without that geographic preference.
 
 ### Manual Whiteboard Drawing
 
-- TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex; Esc cancels the shape in progress, and a second Esc — Esc on an empty session — leaves draw mode. **Clear** wipes the board (the shape in progress and every placed mark), so removing marks does not require the console or the microphone.
+- TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Rectangle, Freehand, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. A rectangle is dragged corner to corner, or clicked at two opposite corners; its sides run along meridians and parallels. Freehand is drawn with the button held down and finishes when it is let go: the samples (one per 3 px or more of movement, at most 4,096) are thinned to 0.5% of the outline's size and rounded off with two passes of corner cutting (`freehandRing` in `src/annotations/drawMode.js`). While a drag draws, the camera is held still; a release the map never reports (one with Shift, Ctrl or Alt held) is closed by the next press, which finishes a freehand stroke as drawn or takes a rectangle's opposite corner. Both finish as an area. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex of a clicked shape; Esc cancels the shape in progress, a drag included, and a second Esc — Esc on an empty session — leaves draw mode. Draw has no Clear of its own: the map's marks chip (“● 3 Clear”) wipes the board in one undoable step.
 - **Drawn shapes are listed under Draw like Import's files** (`src/ui/views/panels/DrawMarkList.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape's name field shows its kind. Under the name, a line's row shows its length and a drawn area's row its size and perimeter (`26.8 ha · perimeter 2.1 km`; `drawMarkMeasure`), in the page's language and in whole metres below 100 m; a pin shows none. On the map a line's label carries its length and a drawn area's label its size, named or not, and a rename or recolour keeps it (`Ridge walk — 950 m`, `Depot — 26.8 ha`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
 - Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the TOOLS panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
 - **The pointer, for any other tool.** `createApplicationTools` also returns `pointer` (`data/inputOwnership.js`): `claim(owner, { onLost })` takes the pointer as Draw does, from any tool holding it, and returns its lease; `onLost` is called once when a newer claim takes it, and the tool turns itself off there; `release(lease)` gives it back; `isFree()` lets the application's own click handlers yield, as the layers' do.
@@ -9965,6 +10005,13 @@ at the view center as unknown.
 - **Esri surface and the swipe.** While any image is on the map (a preview included) the layer holds the map lease (`acquireImageryComparison`, owner `recent-imagery`, `esri-if-photoreal`): on Google 3D the map switches to Esri, because 30 m pixels over 3D buildings do not read, and Cesium's split only works on the globe. The lease is handed back, and Google 3D restored unless the operator changed maps meanwhile, when the last image leaves the map or the layer is disabled; the notice line says so while it holds. While a day is shown the imagery keeps Esri: a manual switch that lands on Google 3D is answered at once with a new lease under the same policy (`keepEsri`), the notice reads `Imagery stays on Esri · CLEAR to use Google 3D`, and the divider never suspends because of a map switch. It re-leases once per switch generation and only for a manual one (`MapSourceController#getSwitchOrigin()` is `manual` for an outside `setStack`, `automatic` for the controller's own fallback or recovery), never for the lease's own switch and never while releasing, so CLEAR and disable still return to Google 3D; a lease another owner holds stays refused. When Esri fails and the controller falls back to Google 3D on its own, the layer lets the lease go without restoring anything, both days drape on the tileset without a swipe and the guidance reads `Esri map unavailable · no swipe`; only the next manual switch to Google 3D takes Esri again, so a failing Esri map is never retried in a loop. Switching between globe stacks (Esri, OSM, Bing) only rebinds. On a tileset host both images drape without a swipe. The split control (`createImagerySplit`, labels A / B, or IMAGE / BASEMAP) exists only while a swipe is live, recentres on every new comparison (not while scrubbing the second day), except once for a split restored from a link. There is no keyboard shortcut (Space is the app's push-to-talk): SWAP (`#ri-swap`, in the controls row, its slot reserved and the button disabled while no swipe is live) trades the two sides, A to the right and B to the left, or the image to the right of the basemap, and a second click restores; the hint reads `Drag the divider · SWAP trades sides`. The swap is not in the share link, and every new comparison starts unswapped. One opacity applies to both drapes. Another owner holding the lease is reported and the images still drape.
 - **Inspect.** `LayerPanel.attachRecentImagery(factory)` mounts the readout in
   `#recent-imagery-panel-body`, which Inspect displays while the layer is on.
+  Each day names the satellites it came from (Sentinel-2A, 2B, 2C, Landsat 8,
+  9 from the archives' platform field, `archiveSatellite` in
+  `src/data/archiveSatellites.js`; the VIIRS overview is NOAA-21), and with
+  two or more listed a Satellite chip row (`CityFilterChips`, as in the
+  camera list) shows one satellite's days, a shared day included. Pinned days
+  stay listed, START HERE picks from the days shown, and an empty list says
+  the satellite hid them. Share links keep the choice (share-only `k`).
   The box actions and notice lead into a paginated `ContextListCard` of
   passes, newest first. Each pass shows its thumbnail, date, sensor, cloud
   cover and assignment controls. Arrow keys move among passes, Enter previews

@@ -106,13 +106,12 @@ test('the Draw controls call the draw tool and show what it publishes', async (t
   $('draw-toggle').click();
   document.querySelector('[data-shape="pin"]').click();
   document.querySelector('#draw-colors [data-color="red"]').click();
-  $('draw-clear').click();
   assert.deepEqual(calls, [
     ['toggleDraw'],
     ['setDrawShape', 'pin'],
     ['setDrawColor', 'red'],
-    ['clearDraw'],
   ]);
+  assert.equal($('draw-clear'), null, 'the map’s own Clear clears the board');
   store.publishDraw({
     active: true,
     shape: 'line',

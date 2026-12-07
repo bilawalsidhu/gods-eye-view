@@ -20,6 +20,7 @@ import { useDisplayStore } from '../stores/display.js';
 import { useCockpitStore } from '../stores/cockpit.js';
 import { useRadioStore } from '../stores/radio.js';
 import { useRunsStore } from '../stores/runs.js';
+import { useDrawnShapeCards } from '../drawnShapeCards.js';
 import BhoteKoshiPanel from './panels/BhoteKoshiPanel.vue';
 import EntityCard from './panels/EntityCard.vue';
 import ViewContext from './panels/ViewContext.vue';
@@ -272,6 +273,8 @@ watch(() => entityCards.isFollowing(), (following) => {
 });
 // A nonempty grid adds the Pinned tab.
 const pinned = usePinnedStore();
+// A drawn shape's card: from Draw's details button or a shape just finished.
+onBeforeUnmount(useDrawnShapeCards({ display: useDisplayStore(), cards: entityCards, pinned }));
 const { pins, tab: pinnedTab } = storeToRefs(pinned);
 // Weather, News, Recent Imagery add a list while they are on.
 // Their bodies stay mounted while another tab shows. Space Missions
@@ -293,11 +296,13 @@ const cameraSettingsShown = computed(() => cameraSettingsAvailable.value &&
   Boolean(settingsCameraId.value) && settingsCameraId.value === entityCard.value.identity.id &&
   settingsCameraId.value === cctvState.view?.activeCameraId);
 // Analysis runs (src/workflows/): their tab shows while the session has
-// runs, and is the active one from a run started or a press on it until
-// something else is shown.
+// runs or a workflow's Setup is open, and is the active one from a run
+// started, a Setup opened or a press on it until something else is shown.
 const runsStore = useRunsStore();
-const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision } = storeToRefs(runsStore);
-const runsShown = computed(() => runsWanted.value && workflowRuns.value.length > 0);
+const { runs: workflowRuns, shown: runsWanted, revealRevision: runsRevealRevision, setupWorkflowId } = storeToRefs(runsStore);
+const runsTabAvailable = computed(() => workflowRuns.value.length > 0 || Boolean(setupWorkflowId.value));
+const runsShown = computed(() => runsWanted.value && runsTabAvailable.value);
+const runsTabLabel = computed(() => (workflowRuns.value.length ? t('Runs · {n}', { n: formatNumber(workflowRuns.value.length) }) : t('Runs')));
 const tab = computed(() =>
   runsShown.value ? 'runs' : listShown.value ? 'lists' : cameraSettingsShown.value ? 'camera' : pins.value.length ? pinnedTab.value : 'inspect',
 );
@@ -310,7 +315,7 @@ const tabIds = computed(() => [
   'inspect',
   ...(cameraSettingsAvailable.value ? ['camera'] : []),
   ...(lists.value.length ? ['lists'] : []),
-  ...(workflowRuns.value.length ? ['runs'] : []),
+  ...(runsTabAvailable.value ? ['runs'] : []),
   ...(pins.value.length ? ['pinned'] : []),
 ]);
 // One rule for every list tab: its name and how many it holds, or, with
@@ -1155,7 +1160,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
             <div ref="tabStrip" class="context-pin-tabs__strip" :class="{ 'is-clipped': tabsClipped }" role="presentation" @scroll.passive="measureTabStrip">
             <UiButton v-if="cameraSettingsAvailable" id="context-tab-camera" role="tab" :aria-selected="String(tab === 'camera')" :tabindex="tab === 'camera' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('camera')">{{ t('Camera settings') }}</UiButton>
             <UiButton v-if="lists.length" id="context-tab-lists" role="tab" :aria-selected="String(tab === 'lists')" :tabindex="tab === 'lists' ? 0 : -1" aria-controls="context-lists" @click="selectTab('lists')">{{ listTabLabel }}</UiButton>
-            <UiButton v-if="workflowRuns.length" id="context-tab-runs" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ t('Runs · {n}', { n: formatNumber(workflowRuns.length) }) }}</UiButton>
+            <UiButton v-if="runsTabAvailable" id="context-tab-runs" role="tab" :aria-selected="String(tab === 'runs')" :tabindex="tab === 'runs' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('runs')">{{ runsTabLabel }}</UiButton>
             <UiButton v-if="pins.length" id="context-tab-pinned" role="tab" :aria-selected="String(tab === 'pinned')" :tabindex="tab === 'pinned' ? 0 : -1" aria-controls="context-tab-panel" @click="selectTab('pinned')">
               {{ t('Pinned · {n}', { n: formatNumber(pins.length) }) }}
             </UiButton>
