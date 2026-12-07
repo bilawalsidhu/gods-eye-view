@@ -49,8 +49,8 @@ export const CABLE_REFERENCE_LABEL_WINNER_CAP = 40;
 /** Shared world-overlay source id (matches the layer id). */
 export const CABLE_OVERLAY_SOURCE_ID = 'telegeography-submarine-cables';
 
-/** Shared ambient-label paint budget, matching the infrastructure sources. */
-export const CABLE_OVERLAY_COLLISION_CAPACITY = 96;
+/** Shared ambient-label paint budget, bounded below `CABLE_REFERENCE_LABEL_WINNER_CAP` so dense coasts stay clean. */
+export const CABLE_OVERLAY_COLLISION_CAPACITY = 24;
 
 /** Ignore sub-metre camera-derived stem-tip noise at camera settle. */
 export const CABLE_STEM_TIP_EPSILON_M = 0.5;
