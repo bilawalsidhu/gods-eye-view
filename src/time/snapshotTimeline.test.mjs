@@ -65,10 +65,10 @@ function harness({
     id: 'flights',
     clock,
     source: () => source,
-    load: (atMs, { signal, replace }) =>
+    load: (atMs, { signal, replace, applying }) =>
       new Promise((resolve, reject) => {
         calls.push({ type: 'load', atMs, replace });
-        pending.push({ atMs, replace, signal, resolve, reject });
+        pending.push({ atMs, replace, signal, applying, resolve, reject });
       }),
     clear: () => calls.push({ type: 'clear' }),
     resumeLive: () => {
@@ -761,4 +761,35 @@ test('a layer answers how far an applied snapshot’s fixes reach', () => {
     fixes: [{ atMs: k === 0 ? 900 : 100 + k }],
   }));
   assert.deepEqual(snapshotAnswer({ records }), { reachMs: 118 });
+});
+
+test("knowsAt holds where the loaded snapshots' fixes reach, from as their rows apply, and not while a jump loads", async () => {
+  const SPAN = 120_000;
+  const h = harness({ spanMs: SPAN });
+  h.follower.start();
+  const at = WALL - 1_200_000;
+  h.clock.seek(at);
+  await flush();
+  assert.equal(h.follower.knowsAt(at), false, 'nothing is loaded yet');
+  await h.answer();
+  assert.equal(h.follower.knowsAt(at), true);
+  assert.equal(h.follower.knowsAt(at + SPAN), true, 'its fixes reach on');
+  assert.equal(h.follower.knowsAt(at + SPAN + 1), false);
+  assert.equal(h.follower.knowsAt(at - SPAN), true, 'and reach back');
+  assert.equal(h.follower.knowsAt(at - SPAN - 1), false);
+  // A jump far back: until its snapshot lands, nothing is known there, nor
+  // at the time shown before it.
+  const far = WALL - 3_000_000;
+  h.clock.seek(far);
+  await flush();
+  assert.equal(h.follower.knowsAt(far), false);
+  assert.equal(h.follower.knowsAt(at), false);
+  // Known as its rows apply, before the load answers: they are planned then.
+  h.pending[0].applying();
+  assert.equal(h.follower.knowsAt(far), true);
+  assert.equal(h.follower.knowsAt(at), false);
+  await h.answer();
+  assert.equal(h.follower.knowsAt(far), true);
+  h.follower.stop();
+  assert.equal(h.follower.knowsAt(far), false, 'a stopped layer knows nothing');
 });

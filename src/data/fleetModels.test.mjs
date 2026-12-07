@@ -386,6 +386,25 @@ test('aircraft specs are life size, standing on their scaled clearance', () => {
   assert.equal(aircraftModelSpec(set, { category: 'C1' }).scale, 1);
 });
 
+test('the Starship rockets are in the set at their published lengths, drawn as built', () => {
+  for (const [name, length] of [
+    ['starship', 124.4],
+    ['super_heavy', 72.3],
+    ['starship_ship', 52.1],
+  ]) {
+    const entry = catalog[name];
+    assert.equal(entry?.category, 'rockets', name);
+    assert.equal(entry.file, `rockets/${name}.glb`, name);
+    assert.ok(Math.abs(entry.length - length) < 1e-9, name);
+    // The origin is at the centre of the length, as every fleet model's.
+    assert.ok(Math.abs(entry.max[0] - length / 2) < 1e-9, name);
+    assert.ok(Math.abs(entry.min[0] + length / 2) < 1e-9, name);
+    const spec = fleetModelSpec(set, name, null);
+    assert.equal(spec.scale, 1, name);
+    assert.equal(spec.tinted, false, name);
+  }
+});
+
 test('vessel specs read AIS codes and text families, stretched to the reported beam', () => {
   assert.equal(aisShipTypeCode('70'), 70);
   assert.equal(aisShipTypeCode(' Cargo '), 70);
@@ -597,6 +616,42 @@ test('transit specs: rail category and mode, then route type, then mode, then th
     types.transit.elevation.gondola,
   );
   assert.equal(transitModelSpec(set, { mode: 'ferry' }).tinted, false);
+});
+
+test('a train without a listed category draws its mode’s train, never the road default', () => {
+  for (const railCategory of [null, undefined, '', 'suburban']) {
+    for (const [railMode, model] of [
+      ['rail', 'commuter_emu'],
+      ['metro', 'metro'],
+      ['tram', 'tram'],
+      // A mode the Rail layer does not name is still plain rail.
+      ['bus', 'commuter_emu'],
+    ])
+      assert.equal(
+        resolveTransit(types, { railCategory, railMode }).model,
+        model,
+        `${railCategory}/${railMode}`,
+      );
+  }
+  assert.deepEqual(
+    resolveTransit(types, { railCategory: null, railMode: 'rail' }),
+    {
+      model: 'commuter_emu',
+      length: types.transit.modes.rail[1],
+    },
+  );
+  assert.equal(
+    transitModelSpec(set, { railCategory: null, railMode: 'metro' }).model,
+    'metro',
+  );
+  // A listed category still picks its own model.
+  assert.equal(
+    resolveTransit(types, { railCategory: 'national', railMode: 'rail' }).model,
+    'intercity',
+  );
+  // A Transit vehicle (no rail mode) keeps the Transit fallbacks.
+  assert.equal(resolveTransit(types, {}).model, types.transit.default[0]);
+  assert.equal(resolveTransit(types, { mode: 'bus' }).model, 'city_bus');
 });
 
 test('a model missing from the catalog falls back to the default of its kind', () => {

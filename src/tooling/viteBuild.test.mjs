@@ -121,6 +121,14 @@ test('explicit build inputs preserve browser-only defines, plugin order and loop
   );
 });
 
+test('each bundled worker is one file, its dynamic imports inlined', () => {
+  // The default 'iife' worker format cannot split code; the COG worker's
+  // geotiff loads its decoders through dynamic import().
+  const { worker } = createBrowserViteConfig();
+  assert.equal(worker.format ?? 'iife', 'iife');
+  assert.equal(worker.rollupOptions.output.inlineDynamicImports, true);
+});
+
 test('build helper does not discover environment values or construct local providers', () => {
   const before = process.env.GOOGLE_MAPS_API_KEY;
   process.env.GOOGLE_MAPS_API_KEY = 'environment-fixture';

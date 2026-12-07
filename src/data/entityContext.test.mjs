@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { inLocale } from '../testSupport/inLocale.mjs';
+import { baladSite } from '../testSupport/baladInstallation.mjs';
+import { normalizeMilitaryInstallations } from './militaryInstallationData.js';
 import { getLocale, setLocale, t } from '../i18n/index.js';
 import { twoline2satrec } from 'satellite.js';
 import { EARTH_RADIUS_KM } from '../geoDistance.js';
@@ -322,6 +325,21 @@ test('a card lists facts with units and keeps the title out of them', () => {
     ),
   );
   assert.ok(!card.facts.some((fact) => fact.value === 'FLT1'));
+});
+
+test("an aircraft's card says it is on the ground; nothing else's does", () => {
+  const card = (record) =>
+    describeEntity(
+      manager({
+        flights: {
+          name: 'Live Flights',
+          records: [{ id: 'G', icao24: 'g00001', lat: 1, lon: 1, ...record }],
+        },
+      }),
+      { layerId: 'flights', id: 'g00001' },
+    );
+  assert.equal(card({ altitudeM: 0, onGround: true }).onGround, true);
+  assert.equal(card({ altitudeM: 900, onGround: false }).onGround, false);
 });
 
 test('nearby lists the closest of the same kind and one of each other layer', () => {
@@ -1375,6 +1393,34 @@ test("a card says where its photo lookup stands: the selected aircraft's, the ve
   assert.equal(card('flights', 'aa0002').photoStatus, null);
 });
 
+test('a train naming no category or mode picks its model as plain rail', () => {
+  const trains = manager({
+    rail: {
+      name: 'Rail',
+      records: [
+        { id: 'rail:feed:T1', lat: 59.9, lon: 10.7, category: null },
+        {
+          id: 'rail:feed:M1',
+          lat: 59.91,
+          lon: 10.71,
+          category: 'regional',
+          mode: 'rail',
+        },
+      ],
+    },
+  });
+  assert.deepEqual(
+    describeEntity(trains, { layerId: 'rail', id: 'rail:feed:T1' })
+      .modelSubject,
+    { fleet: 'transit', railCategory: null, railMode: 'rail' },
+  );
+  assert.deepEqual(
+    describeEntity(trains, { layerId: 'rail', id: 'rail:feed:M1' })
+      .modelSubject,
+    { fleet: 'transit', railCategory: 'regional', railMode: 'rail' },
+  );
+});
+
 test('Nearby reads one enabled layer, nearest first, with a count of what is in range', () => {
   const here = { lat: 30, lon: -97 };
   const layers = manager({
@@ -1962,6 +2008,42 @@ test('an unlisted type is named with the card word of its own context', () => {
   );
 });
 
+test('a mapped site’s card is titled in the UI language, with its original name beside it when that differs', () => {
+  const balad = baladSite();
+  const [plain] = normalizeMilitaryInstallations({
+    elements: [
+      {
+        type: 'node',
+        id: 2,
+        lat: 35.7,
+        lon: 51.4,
+        tags: { military: 'base', name: 'پادگان' },
+      },
+    ],
+  }).records;
+  const records = createInstallationControls({
+    state: { enabled: true, records: [balad, plain] },
+    services: {},
+    parts: {},
+    source: {},
+  }).methods.getAnalystRecords();
+  const dm = manager({
+    'military-installations': { name: 'Mapped Installations', records },
+  });
+  const card = (site) =>
+    describeEntity(dm, { layerId: 'military-installations', id: site.id });
+  const original = (shown) =>
+    shown.facts.find((fact) => fact.field === 'originalName')?.value;
+  assert.equal(card(balad).title, 'Balad Air Base');
+  assert.equal(original(card(balad)), 'قاعدة بلد الجوية');
+  inLocale('ru', () => {
+    assert.equal(card(balad).title, 'Авиабаза Балад');
+    assert.equal(original(card(balad)), 'قاعدة بلد الجوية');
+  });
+  assert.equal(card(plain).title, 'پادگان');
+  assert.equal(original(card(plain)), undefined);
+});
+
 test('a vessel card leads with Type, Speed and Course and lists Destination, MMSI, Size and position time, speed or not', () => {
   const ships = manager({
     'ais-live-vessels': {
@@ -2275,4 +2357,101 @@ test('nearest-first breakdown covers every counted vessel', () => {
 
   assert.equal(g.count, 150);
   assert.equal(total, 150);
+});
+
+test('a card carries the box round its outline and when it was mapped', () => {
+  const square = (west, south, side) => [
+    [west, south],
+    [west + side, south],
+    [west + side, south + side],
+    [west, south + side],
+    [west, south],
+  ];
+  // A drawn area: a data centre's two buildings, one across the dateline.
+  const site = {
+    id: 'dc',
+    name: 'DC',
+    lat: 0,
+    lon: 179.95,
+    [CONTEXT_AREA]: [[square(179.9, 0, 0.05)], [square(-179.98, 0.02, 0.01)]],
+  };
+  // A mapped installation: its footprint from the layer's own record.
+  const { methods: installations } = createInstallationControls({
+    state: {
+      enabled: true,
+      records: [],
+      recordById: new Map([
+        [
+          'osm:way/7',
+          {
+            id: 'osm:way/7',
+            kind: 'installation',
+            footprint: square(20, 10, 0.02),
+          },
+        ],
+      ]),
+    },
+    services: {},
+    parts: {},
+    source: {},
+  });
+  const layers = new Map(
+    Object.entries({
+      'local-datacenters': { records: [site, { id: 'bare', lat: 1, lon: 1 }] },
+      'military-installations': {
+        records: [{ id: 'osm:way/7', name: 'Fort', lat: 10.01, lon: 20.01 }],
+        contextOutline: installations.contextOutline,
+      },
+      'fire-perimeters': {
+        records: [{ id: 'F', name: 'F Fire', lat: 35, lon: -108 }],
+        contextOutline: (record) =>
+          record.id === 'F'
+            ? { area: [[square(-108, 35, 0.1)]], at: 1234 }
+            : null,
+      },
+    }).map(([id, { records, ...module }]) => [
+      id,
+      {
+        id,
+        enabled: true,
+        module: { getAnalystRecords: () => records, ...module },
+      },
+    ]),
+  );
+  const dm = {
+    layers,
+    isEnabled: () => true,
+    getAll: () => [...layers.values()],
+  };
+  const outline = (layerId, id) => describeEntity(dm, { layerId, id }).outline;
+  const close = (actual, expected) =>
+    Object.entries(expected).every(([key, value]) =>
+      value === null
+        ? actual[key] === null
+        : Math.abs(actual[key] - value) < 1e-9,
+    );
+  const dc = outline('local-datacenters', 'dc');
+  assert.ok(
+    close(dc, { west: 179.9, south: 0, east: -179.97, north: 0.05, at: null }),
+    JSON.stringify(dc),
+  );
+  assert.equal(outline('local-datacenters', 'bare'), null);
+  assert.ok(
+    close(outline('military-installations', 'osm:way/7'), {
+      west: 20,
+      south: 10,
+      east: 20.02,
+      north: 10.02,
+      at: null,
+    }),
+  );
+  assert.ok(
+    close(outline('fire-perimeters', 'F'), {
+      west: -108,
+      south: 35,
+      east: -107.9,
+      north: 35.1,
+      at: 1234,
+    }),
+  );
 });

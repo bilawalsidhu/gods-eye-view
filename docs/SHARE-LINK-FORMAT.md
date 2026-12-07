@@ -86,7 +86,8 @@ Link keeps the lit source, the layer and the map, but not the photo request.
 
 The code is unpadded base64url (`A–Z a–z 0–9 - _`). The decoded bytes are:
 
-1. one **version byte**, currently `1`;
+1. one **version byte**: `1`, or `2` for a link that carries a Spotlight
+   (field 31);
 2. a sequence of **fields**, each a varint tag `field_number << 3 | wire_type`
    followed by its value;
 3. one **check byte**: the CRC-8 of everything before it.
@@ -153,6 +154,7 @@ probability of about 255 in 256 (many of them already fail as base64url).
 | 28  | `worldTime`                  | epoch | none (live) | zigzag seconds since 2026-01-01T00:00:00Z                             |
 | 29  | `library`                    | LEN   | none        | Data Library ledger tokens, two base-36 characters each, concatenated |
 | 30  | `scopeOpacityPct`            | uint  | 100         | 0–100, how strongly the scope mask shows                              |
+| 31  | `spotlight`                  | LEN   | none        | UTF-8 JSON tuple, see Spotlight; written only under version byte `2`  |
 
 Field 1 absent means `thing` when field 13 is present and `place` otherwise,
 so v1 never writes it; a later view kind writes its code.
@@ -178,6 +180,47 @@ in their panel, off. Tokens this build does not know are skipped.
 Field 30 is how strongly the scope mask shows, from the Visual panel's
 Opacity slider (the long form's `sco`). It is written only below 100, so a
 link made before it, which opens at full opacity, keeps its code.
+
+Field 31 is the active Spotlight, the filter that highlights, isolates or
+hides matching contacts. A view without one keeps version byte `1` and the
+same bytes as before. A view with one is written under version byte `2`, so
+a decoder that predates the field refuses the link rather than skipping the
+filter and opening an unfiltered view; a version `2` code without field 31 is
+refused too. Under version `1`, field 31 is an unknown field and skipped.
+
+The value is the UTF-8 JSON tuple `[layer tokens, mode, predicate, label?]`:
+the layers' numbers from the layer bitset tokens (at most 8, no repeats),
+the mode's index in `spotlight`, `isolate`, `exclude`, the predicate object,
+and an optional label of at most 120 characters. The value is at most 1024
+bytes and the whole code at most 2048 characters; a Spotlight that does not
+fit makes no link at all. The layers are `flights`, `military`,
+`ais-live-vessels`, `satellites`, `earthquakes`, `local-firms`,
+`fire-perimeters`, `air-quality`, `weather-cyclones`, `weather-lightning`,
+`transit` and `bikeshare`. The predicate keys keep the spelling of the
+Spotlight spec (`src/data/spotlight.js`), and a key that filters particular
+layers needs one of them in the list:
+
+| Key                                  | Layers                              | Value                                                                                                                        |
+| ------------------------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `query`                              | any                                 | text, at most 120 characters                                                                                                 |
+| `operator`                           | flights, military                   | text, at most 80 characters                                                                                                  |
+| `callsignPrefix`, `callsignPrefixes` | flights, military                   | 2–8 letters or digits; the list holds 1–8 distinct ones                                                                      |
+| `aircraftClass`                      | flights, military                   | a class, category or synonym the predicate knows (`helicopters`, `heavy`, `bizjet`), stored lower case                       |
+| `militaryOnly`                       | flights, military                   | `true`                                                                                                                       |
+| `vesselCategory`                     | ais-live-vessels                    | `tankers`, `cargo`, `passenger`, `fishing`, `service`, `leisure`, `military`, `other` (aliases stored as these)              |
+| `flag`                               | flights, military, ais-live-vessels | text, at most 48 characters                                                                                                  |
+| `satelliteClass`                     | satellites                          | `stations`, `imaging`, `telecom`, `starlink`, `probes`, `debris`                                                             |
+| `minMagnitude`, `maxMagnitude`       | earthquakes                         | −10 to 15                                                                                                                    |
+| `minFrpMw`, `maxFrpMw`               | local-firms                         | 0 to 10⁷                                                                                                                     |
+| `…Exclusive` (four flags)            | beside its threshold                | boolean                                                                                                                      |
+| `region`                             | any                                 | `bbox`, `center` with `radiusKm` or `radiusM`, or `polygons`/`geometry` (at most 32 polygons, 96 vertices), optional `label` |
+| `filters`                            | any                                 | 1–8 `{field, op, value}` on a field one of the layers' query schemas declares                                                |
+
+The predicate needs at least one constraint, and a minimum may not exceed its
+maximum. Anything else rejects the whole link (`invalid-spotlight`): an
+unknown key or value, a layer outside the list, a constraint for none of the
+listed layers, or a malformed region. A filter is never dropped, because
+dropping it would open a different view from the one shared.
 
 Flag bits (field 9): 0 `bloom`, 1 `sharpen`, 2 `hudVisible`, 3
 `celestialRing` (each defaulting by style), 4 `scopeEnabled` (default on), 5
@@ -317,6 +360,12 @@ view's style that differ from its defaults, using the long form's `sp` tokens
 (`SHARE_VIEW_STYLE_PARAMS`). The decoded state always lists every parameter
 of the style: the stored ones over the style's defaults. A long link without
 `sp` converts to the style's defaults.
+
+The style defaults here are format v1's, frozen (`FORMAT_V1_STYLE_PARAMS` in
+`src/share/viewCodec.js`): the values the styles applied when the format
+shipped. The app's canonical style parameters have moved since, so a view at
+today's canonical values carries its difference from v1's, and a link that
+omits a parameter keeps the meaning it was written with.
 
 ## View kinds
 

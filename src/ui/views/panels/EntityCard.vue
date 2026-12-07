@@ -1,10 +1,11 @@
 <script setup>
 import { STREET_LEVEL_LAYER } from '../../streetLevelEvents.js';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { formatCockpitCoordinatePair } from '../../cockpitPresentation.js';
-import { formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
+import { prefersReducedMotion } from '../../../reducedMotion.js';
+import { formatDate, formatNumber, msg, t, translateKnown } from '../../../i18n/index.js';
 import { contextAgeText, durationText } from '../../contextTime.js';
 import { approximatePosition } from '../../distanceText.js';
 import { factFigure, factLabel, factValue, isCoverageLineCard, missionCardKey, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
@@ -39,6 +40,7 @@ import { PLACE_LAYER, placePin, spotCoordinates } from '../../placeCard.js';
 import { pinMap } from '../../mapTiles.js';
 import StreetLevelCardControls from './StreetLevelCardControls.vue';
 import PlaceDetails from './PlaceDetails.vue';
+import DrawnShapeWorkflows from './DrawnShapeWorkflows.vue';
 import CardBack from './CardBack.vue';
 import { applyCardView, readCardView } from '../../cardView.js';
 import { SUGGESTED_LAYERS_SHOWN } from '../../layerSuggestions.js';
@@ -51,6 +53,8 @@ import UiEmpty from '../../kit/UiEmpty.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { rideFaceFor } from '../../rideFace.js';
+import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
+import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
 
 // The Context panel's card for one thing on the map. Every card is the same
 // card, in one order: its top image, then its name with one small line on
@@ -125,6 +129,63 @@ function openPinnedLayer() {
   finder.pick([layer.id]);
 }
 
+// A site with an outline offers Recent Imagery over all of it; a fire's
+// perimeter says how old it is, as the imagery may be newer.
+const imageryHereLabel = computed(() => {
+  const current = card.value;
+  if (!current?.outline) return '';
+  // The published rows first: the card refreshes often, and a full read of
+  // the layers costs more.
+  const row = store.inspectorRows.find(layer => layer.id === IMAGERY_LAYER)
+    ?? omnibar.controls?.layers?.().find(layer => layer.id === IMAGERY_LAYER);
+  if (!offersImageryHere(current, store.layerModule(IMAGERY_LAYER), row)) return '';
+  const at = current.outline.at;
+  // A feed's time outside the Date range is no date either.
+  if (!Number.isFinite(new Date(at ?? NaN).getTime())) return t('Recent imagery here');
+  const otherYear = new Date(at).getUTCFullYear() !== new Date().getUTCFullYear();
+  const date = formatDate(at, { day: 'numeric', month: 'short', ...(otherYear ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+  return t('Recent imagery here · perimeter {date}', { date });
+});
+// Why a site gets only its centre, or no box: Inspect, which would say so,
+// stays hidden while the card is open.
+const SITE_CENTRED = 'Site is larger than one box covers · showing its centre';
+function openImageryHere() {
+  // The box is chosen before the first await, so the layer's answer is in
+  // its snapshot now, before turning the layer on can replace it.
+  void store.imageryHere();
+  const snapshot = store.layerModule(IMAGERY_LAYER)?.getSnapshot?.();
+  const said = snapshot?.boxError || (snapshot?.notice === SITE_CENTRED ? SITE_CENTRED : '');
+  setFlyNote(said ? { text: localizeNotice(said) } : '');
+  stopClearDay?.();
+  clearDayText.value = '';
+  // A refused site has no box of its own: the layer still holds the last one.
+  if (snapshot?.box && !snapshot.boxError) watchClearDay(store.layerModule(IMAGERY_LAYER), snapshot.box);
+}
+
+// Once the site's search settles, the card says when no clear day was found
+// (or how old the clear one is), for as long as the site's box is the one
+// shown. It shows whenever no passing fly note does, so Fly to keeps it.
+const clearDayText = ref('');
+let stopClearDay = null;
+function watchClearDay(layer, box) {
+  if (typeof layer?.subscribe !== 'function') return;
+  const site = JSON.stringify(box);
+  const check = (snapshot) => {
+    if (JSON.stringify(snapshot?.box ?? null) !== site) {
+      stopClearDay?.();
+      clearDayText.value = '';
+      return;
+    }
+    clearDayText.value = clearDayNote(snapshot);
+  };
+  const unsubscribe = layer.subscribe((snapshot) => check(snapshot ?? layer.getSnapshot()));
+  stopClearDay = () => {
+    unsubscribe();
+    stopClearDay = null;
+  };
+  check(layer.getSnapshot());
+}
+
 // A matching frame can supply a label for the camera card.
 const cctv = useCctvStore();
 const { frame: cctvFrame } = storeToRefs(cctv);
@@ -161,9 +222,33 @@ function setFlyNote(text) {
 const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
 watch(
   () => card.value?.key,
-  () => setFlyNote(''),
+  () => {
+    stopClearDay?.();
+    clearDayText.value = '';
+    setFlyNote('');
+  },
 );
-onBeforeUnmount(() => clearTimeout(flyNoteTimer));
+onBeforeUnmount(() => {
+  stopClearDay?.();
+  clearTimeout(flyNoteTimer);
+});
+
+// Plays the store's controls cue, also when the card mounts after it.
+const actions = ref(null);
+const controlsCued = ref(false);
+let cueTimer = 0;
+async function playCue() {
+  if (!store.card || !store.takeControlsCue()) return;
+  clearTimeout(cueTimer);
+  controlsCued.value = false;
+  await nextTick();
+  actions.value?.scrollIntoView?.({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+  controlsCued.value = true;
+  cueTimer = setTimeout(() => (controlsCued.value = false), 1400);
+}
+watch(() => store.controlsCue, playCue);
+onMounted(playCue);
+onBeforeUnmount(() => clearTimeout(cueTimer));
 
 // One small line on every card: where the data comes from and how old it
 // is, "ADS-B · 4 s ago". A moving item that dropped out of its feed says so.
@@ -243,8 +328,19 @@ const orbitTiles = computed(() => {
   if (!Number.isFinite(orbit?.inclinationDeg)) return [];
   return [{ field: 'inclination', label: t('Inclination'), number: `${formatNumber(orbit.inclinationDeg, { maximumFractionDigits: 1 })}°`, unit: '' }];
 });
-// The records keep only a positive sensor width (widestSwathKm).
-const swathKm = computed(() => satellite.value?.sensor?.swathKm ?? null);
+// Only report a swath width when the sensor actually has a drawable ground
+// swath at this altitude (geostationary imagers fall back to Context radius).
+const swathKm = computed(() => {
+  const sensor = satellite.value?.sensor;
+  if (!sensor?.swathKm) return null;
+  if (sensor.imaging) {
+    const altM = Number.isFinite(card.value?.altitudeM)
+      ? card.value.altitudeM
+      : Number(sensor.imaging.altitudeKm) * 1000;
+    if (!store.hasDrawableSwath(sensor.imaging, altM)) return null;
+  }
+  return sensor.swathKm;
+});
 const launchFacts = computed(() => satelliteCardFacts(satellite.value));
 
 // A street-level photo: its source and capture date on the
@@ -551,7 +647,7 @@ watch(
   { immediate: true },
 );
 // Without a route to draw along, an aircraft keeps its altitude trace.
-const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && Number.isFinite(card.value?.altitudeM) && !routeProgress.value);
+const altitudeTrace = computed(() => card.value?.kind === 'aircraft' && (Number.isFinite(card.value?.altitudeM) || card.value?.onGround === true) && !routeProgress.value);
 // The strip leaves out what the graphs below always show with their trend:
 // a satellite's altitude and speed. An aircraft keeps its altitude here, as
 // its graph waits until the aircraft moves. Out of its feed (lost) the graphs
@@ -568,6 +664,7 @@ const cardMark = computed(() => (card.value ? markKind(card.value.layerId, card.
 const kindLine = computed(() => {
   const current = card.value;
   if (!current) return '';
+  if (current.layerId === PLACE_LAYER && current.place?.drawn) return current.place.drawn.kind === 'line' ? t('Drawn line') : t('Drawn area');
   if (current.layerId === PLACE_LAYER)
     return current.place?.airport ? t('Place · airport') : current.place?.from === 'spot' ? t('Place · spot') : t('Place · from search');
   const layer = current.layerName || '';
@@ -639,7 +736,7 @@ watch(
               <strong>{{ tile.number }}<small v-if="tile.unit">{{ tile.unit }}</small></strong>
             </div>
           </div>
-          <div class="entity-card__actions">
+          <div ref="actions" class="entity-card__actions" :class="{ 'entity-card__actions--cued': controlsCued }">
             <UiButton v-if="leadAction === 'cockpit'" class="entity-card__action entity-card__action--primary entity-card__action--lead" :data-entity-cockpit-entry="card.key" @click="store.cockpit()">
               <UiIcon class="entity-card__ride-badge" :name="rideFace.icon" :size="null" />{{ rideFace.label }}<UiIcon class="entity-card__ride-arrow" name="arrow_forward" :size="null" />
             </UiButton>
@@ -661,9 +758,13 @@ watch(
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
               </UiButton>
             </div>
+            <UiButton v-if="imageryHereLabel" class="entity-card__action entity-card__action--imagery" data-imagery-here @click="openImageryHere">
+              <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
+            </UiButton>
           </div>
-          <p class="entity-card__fly-note" role="status">{{ flyNote ? t(flyNote) : '' }}</p>
+          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
+          <DrawnShapeWorkflows v-if="card.place?.drawn && !contextNeedle" :mark-id="card.place.drawn.markId" />
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->
           <dl v-if="factRows && gridFacts.length" class="mission-card__rows quake-summary__rows" data-fact-rows>
@@ -679,7 +780,8 @@ watch(
             <dl class="entity-card__facts">
               <div v-for="fact in (factRows ? [] : gridFacts)" :key="fact.field" class="entity-card__fact" :class="{ 'entity-card__fact--wide': wideFact(fact) }">
                 <dt>{{ factLabel(fact) }}</dt>
-                <dd :title="factValue(fact)">{{ factValue(fact) }}</dd>
+                <!-- A name as mapped is isolated in its own script's direction. -->
+                <dd :title="fact.full ?? factValue(fact)"><bdi v-if="fact.field === 'originalName'">{{ factValue(fact) }}</bdi><template v-else>{{ factValue(fact) }}</template></dd>
               </div>
               <div v-for="fact in extraFacts" :key="`extra:${fact.label}`" class="entity-card__fact">
                 <dt>{{ fact.label }}</dt>
@@ -760,7 +862,7 @@ watch(
               <UiIcon name="warning" :size="null" />{{ t('Scheduled · unverified: does not match where the plane is') }}
             </p>
           </template>
-          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" compact />
+          <AltitudeGraph v-if="altitudeTrace" v-show="!contextNeedle" :key="`altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :on-ground="!lost && !contextNeedle && card.onGround === true" :tick="tick" compact />
           <template v-if="card.kind === 'satellite'">
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-altitude:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.altitudeM" :tick="tick" unit="km" />
             <AltitudeGraph v-show="!contextNeedle" :key="`orbit-speed:${card.key}`" :altitude-m="lost || contextNeedle ? null : card.speedMps" :tick="tick" unit="km/s" :label="t('Speed')" />

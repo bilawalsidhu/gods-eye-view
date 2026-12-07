@@ -1,5 +1,8 @@
 import { installationFeedback } from '../../data/installationFeedback.js';
-import { installationClassLabel, installationTitle } from './classLabel.js';
+import {
+  installationClassLabel,
+  installationDisplayName,
+} from './classLabel.js';
 import { upperFirst } from '../../data/sentenceCase.js';
 import {
   LAYER_ID,
@@ -53,6 +56,8 @@ export function createControls({
     kind: record.kind || null,
     lat: record.latitude,
     lon: record.longitude,
+    originalName: record.originalName ?? null,
+    ...(record.localNames && { localNames: record.localNames }),
   });
 
   const detectResult = [];
@@ -226,6 +231,20 @@ export function createControls({
     },
 
     /**
+     * A mapped installation's outline for its card: its footprint polygons;
+     * null for one without a footprint or not loaded.
+     * @param {{id: string}} record An analyst record.
+     * @returns {{area: Array, at: null} | null}
+     */
+    contextOutline(record) {
+      const site = layerState.recordById?.get(String(record?.id));
+      const area =
+        site?.footprints ||
+        (site?.footprint?.length ? [[site.footprint]] : null);
+      return area?.length ? { area, at: null } : null;
+    },
+
+    /**
      * The mapped installation a query port's pick landed on: a site's dot,
      * outline or fill, or a named marker, each naming its installation in
      * its `meta`, as this layer's own click selection reads them. Null for
@@ -313,7 +332,8 @@ export function createControls({
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, name, class, kind, lat, lon}.
+     * @returns {Array<Object>} {id, name, class, kind, lat, lon, originalName}, and a mapped
+     *   site's `localNames` for its card.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!layerState.enabled) return [];
@@ -350,7 +370,7 @@ export function createControls({
         if (!point?.position || point.show === false) return;
         const record = layerState.recordById.get(recordId);
         const shortName = record
-          ? installationTitle(record.name)
+          ? installationDisplayName(record)
           : String(recordId);
         const metric = record?.class
           ? installationClassLabel(record.class)

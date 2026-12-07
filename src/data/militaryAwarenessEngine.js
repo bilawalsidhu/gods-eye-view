@@ -1,11 +1,12 @@
 /** Pure proximity helpers for Global Context. No capability modeling. */
 
-import { msg, t } from '../i18n/index.js';
-import { UNNAMED_PLACE_NAMES } from './installationNames.js';
+import { msg } from '../i18n/index.js';
+import {
+  installationDisplayName,
+  installationTitle,
+} from '../layers/installations/classLabel.js';
 import { formatDistanceText } from './distanceFormat.js';
 import { AIRCRAFT_CLASS_LABELS, aircraftCategory } from './aircraftClass.js';
-
-const UNNAMED_NAMES = new Set(UNNAMED_PLACE_NAMES);
 
 export const AWARENESS_RADIUS_M = 250000;
 export const AWARENESS_MAX_FLIGHT_SEARCH_RADIUS_M = 16000000;
@@ -167,13 +168,14 @@ export function formatAwarenessDistance(meters) {
 /**
  * Return a stable visible label without leaking missing values into UI text.
  * The English name the data gives an unnamed installation ("Military area")
- * is shown in the UI language; mapped names and callsigns show as they are.
+ * is shown in the UI language, and a mapped site by its OSM name in that
+ * language when it has one; other names and callsigns show as they are.
  */
 export function formatAwarenessLabel(value) {
   if (value && typeof value === 'object') {
     for (const candidate of [
       value.callsign,
-      value.name,
+      installationDisplayName(value),
       value.label,
       value.mmsi,
       value.id,
@@ -187,7 +189,7 @@ export function formatAwarenessLabel(value) {
   if (typeof value === 'string') {
     const text = value.trim();
     if (!text) return '—';
-    return UNNAMED_NAMES.has(text) ? t(text) : text;
+    return installationTitle(text);
   }
   if (Number.isFinite(value)) return String(value);
   return '—';

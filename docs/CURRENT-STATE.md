@@ -10,7 +10,7 @@ District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle (2.6 s long dwell
 for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
 viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
 measured session heap budgets (400 MB / max 10 automatic layers on desktop;
-130 MB / max 5 excluding Active Fires and Cameras on constrained devices).
+130 MB / max 6 excluding Active Fires and Cameras on constrained devices).
 Automatic layer changes use the non-explicit origin `'smart'`
 (`SMART_LAYER_ORIGIN`), never write `gev:layer-state:v2`, never appear in share
 links, never touch layers explicitly chosen by the user, and suppress failure /
@@ -461,12 +461,12 @@ construction. `createStandaloneApplication` and `createStandaloneCatalog` accept
 standalone defaults, and null entries explicitly remove a source. Street Level
 accepts an explicit provider list. An empty Street Level provider
 list uses the same unavailable lifecycle and disabled layer toggle. Directions (`getRoute`) and
-Recent Imagery (`searchHls`, `getThumbnail`, `getTileTemplate`) use the same source
+Recent Imagery (`search`, `getThumbnail`, `getTileTemplate`, with optional `cog`, `creditFor` and `acquire` for the 10 m product) use the same source
 configuration boundary. Standalone selects their default adapters; layers retain
 route normalization, imagery selection and rendering. Recent Imagery adapters
-consume the HLS/VIIRS product schema and provide their own tile attribution.
+consume the product schema and provide their own tile attribution.
 The source factories are exported at `layers/directions/source` and
-`layers/recent-imagery/source`. Configuration is applied at construction time;
+`layers/recent-imagery/source`. Vite hosts bundle its worker with `worker.format: 'es'` or `worker.rollupOptions.output.inlineDynamicImports: true`, as in `build/vite.js`. Configuration is applied at construction time;
 there is no live source replacement.
 
 Application catalog composition also accepts an optional `placement`, a
@@ -483,7 +483,9 @@ ask it. A tracked aircraft or military aircraft the provider places keeps its
 trail joined to it: the trail runs up to the time read off its own reports
 where the aircraft is drawn, not the layer's display delay, so it neither
 stops short of the aircraft nor runs on ahead of it, and it is drawn from the
-first report behind the aircraft. Transit and rail vehicles a provider places are advanced every frame
+first report behind the aircraft. One the provider draws past its newest fix
+(coasting on, or holding there) keeps its trail whole up to that fix, however
+close an earlier lap of the same path passes under it. Transit and rail vehicles a provider places are advanced every frame
 in view while their placed position changes; one it holds still lets the
 render loop idle and is asked again each second, moving on once its placement
 does. A placed transit vehicle is drawn at its placed point, and a placed
@@ -886,25 +888,112 @@ display (`#cesium-credits`) and the application's credit line
 (`#gev-credits`, `src/ui/creditsView.js`, with its list opening above it)
 alike, and exempts both from the rule that hides GEV's chrome.
 
-## Utilities panel
+## Tools panel
 
-UTILITIES is its own left-side panel, between Data Layers and Scenes, with
-its own rail item (`handyman`). It is a `RailPanel` (`#utilities-panel`) in
-`src/ui/views/LayerPanelsView.vue` and holds the Directions layer row, which
-`LayerPanel` renders into `#utilities-toggles` instead of the Data Layers
-list, then Draw (`DrawControls.vue`) and Import (`GeoImport.vue`), which keep
-the ids they had in DISPLAY. Without `#utilities-toggles` (a host that
-omits the panel) Directions stays in Data Layers under its Utilities heading.
-Radio stays in Data Layers under
-"Audio". Like the other side panels it follows the one-open-panel rule,
-remembers its state, and is not part of share links. It hides in clean view
-and recording. In Cockpit it stays with Directions alone, as Data Layers does;
-Draw and Import hide there, and opening Utilities folds
-the Cockpit context rail away as Data Layers does (and Contact expanding
-closes it). Voice `show_data_layers_menu` for Directions opens Utilities, the
-panel that holds its row, and `set_panel_open` reaches it as
-`utilities-panel` or by "utilities", "draw", "drawing" or "import". On a phone
-it sits collapsed in the Layers sheet under Data Layers.
+TOOLS (named Utilities until December 2026) is its own left-side panel,
+between Data Layers and Scenes, with its own rail item (`handyman`). It is a
+`RailPanel` that keeps its old id, `#utilities-panel`, in
+`src/ui/views/LayerPanelsView.vue`, in three sections headed as Data Layers'
+groups are: Vectors (Import, `GeoImport.vue`; Draw, `DrawControls.vue`; and
+the Directions layer row, which `LayerPanel` renders into
+`#utilities-toggles`), Imagery (the Recent Imagery row, rendered into
+`#tools-imagery-toggles`; it was under Data Layers ▸ Cameras) and Workflows
+(`WorkflowsSection.vue`). Draw and Import keep the ids they had in DISPLAY.
+Without those two lists (a host that omits the panel) Directions and Recent
+Imagery stay in Data Layers under Tools and Imagery headings. Radio stays in
+Data Layers under "Audio". Like the other side panels it follows the
+one-open-panel rule, remembers its state, and is not part of share links. It
+hides in clean view and recording. In Cockpit it stays with Directions alone,
+as Data Layers does; Draw, Import and Workflows hide there, and opening Tools
+folds the Cockpit context rail away as Data Layers does (and Contact
+expanding closes it). Voice `show_data_layers_menu` for Directions opens
+Tools, the panel that holds its row, and `set_panel_open` reaches it as
+`utilities-panel` or by "tools", "analysis", "workflows", "utilities",
+"draw", "drawing" or "import"; the omnibar opens it by the same names. On a
+phone it sits collapsed in the Layers sheet under Data Layers.
+
+A finished drawn area or line opens its own card in Context ▸ Inspect
+(`src/ui/drawnShapeCards.js`; a place card of kind `drawn` at the shape's
+centre, `drawnPlaceIdentity` in `src/ui/placeCard.js`). It leads with the
+shape's figures (Area, Perimeter and Points, or Length and Points), then its
+centre and extent, and lists the workflows that can run on it ("Run a
+workflow here"); it has no weather or daylight strip. Each shape's row in
+Draw has a Details button that opens the card again. Renaming or reshaping
+the shape reads the card again, and removing the shape closes it.
+
+Workflows lists the registered analysis workflows (docs/TOOLS.md, "Workflows
+and runs") as rows, one per workflow, like Draw's. Pressing a row opens its
+Setup in Context ▸ Runs (`RunSetup.vue`) and keeps the row pressed while it
+shows; pressing it again closes Setup. Setup has "Runs on", the workflow's
+controls and a Run button that stays at the foot of the panel. "Runs on"
+picks where a run starts: the selected item when it has a position Context
+may share (not one it withholds or blurs), any shown pin or shape drawn by
+hand (newest first, each with its size), or the view as the camera shows it
+when the run starts. A drawn shape's card opens Setup on that shape. The list
+follows the selection and the drawings; Run refuses when the place it shows
+has gone rather than run somewhere else. Setup keeps what was entered
+(numbers are held to their limits, and an emptied one takes its default). A
+workflow that does not fit the place says so (Next satellite pass does not
+start from a moving item: an aircraft, a ship or a satellite), and one
+already running cannot start again. A started run shows in Context ▸ Runs in
+place of Setup: a tab that shows while the session has runs, listing each
+with its state, and one run's detail with its summary, notes, what it found
+(Fly to and Open each; items in sections under a heading each), its steps,
+Hide/Show on map for its marks, Run again, Setup and Remove. A run with the
+same settings and place replaces the ended one it repeats, marks and all, so
+Run pressed twice leaves one run. A run's marks belong to the run: they stay
+out of Draw and its mark limit, Clear and Undo leave them, and they never
+move the camera on their own. Core's workflows are Live cameras here (public
+cameras in the area or around the point, `find_cctv_cameras`), Satellite
+passes (`satellite_passes`: the low-orbit satellites of a category, imaging
+by default, or matching a name, that can image the place, listed under
+Coming up, its next pass, and Recent, its last. Each row says how, from the
+sensor data (`src/data/imagingSensors.js`): in its swath, in reach (it can
+point or look at the place within the angles its operator usually uses, with
+the off-nadir angle it needs and how far the place's near edge is from its
+track), at the edge of reach (only past those usual angles, up to its
+maximum: the pack's `usualOffNadirDeg` and `usualIncidenceDeg`), dark (an
+optical sensor with the sun below 5°) or overhead (no sensor data, only how
+high it rises). A drawn shape counts by its farthest corner. Show "Can image
+it", the default, keeps swath and reach passes in light, and a note counts
+the satellites left out because they reach the place only at the edge;
+"Every pass overhead" adds edge and dark passes and satellites without
+sensor data, and only then shows the lowest peak elevation for them. A
+constellation's passes (the pack's `constellation`: ICEYE, WorldView Legion,
+COSMO-SkyMed) sit together under its name with a count, folded to its first
+pass until the heading is pressed.
+Each row counts down to its pass ("in 12:34", "Up now · 3:20 left", then its
+age; `countdownText` in `src/ui/contextTime.js`), and has a Path button that
+draws its ground track on the map and flies the camera out above the place
+far enough to show it. A recent swath pass in light of Sentinel-2A, 2B or 2C,
+Landsat 8 or 9, or NOAA-21 also has an Image button: it turns Recent Imagery
+on over the place, filtered to that satellite, with that day pinned
+(`showPassImagery` in `src/ui/imageryHere.js`), and shows it in Inspect over
+the card) and Next satellite pass (`next_satellite_pass`: the next pass
+over the place of a satellite by name or NORAD number, the ISS by default; a
+name several satellites share, such as Sentinel-2, a constellation, or an
+emptied name with one of the Satellites layer's categories gives the first
+to rise). A typed place or the view gets a pin for the observer, named for
+the place; a selected item or a drawn shape already shows where it is and
+gets none.
+
+The omnibar offers "Run {workflow}" for a line that names a workflow by its
+title or one of its phrases with a place, "here" or "in this view" ("live
+cameras in Austin", "next satellite pass over Kyiv", "cameras at 50.45N,
+30.52E", "run satellite pass here", "live cameras near me"). Here is the
+first place "Runs on" offers that the workflow takes; "in this view" is the
+view. A time ("in 2 hours") or a subject ("for the ISS") is no place, so such
+a line is left to the other rows. Enter runs it on "run …", or when the line
+names the workflow in more than one word with a place or "here"; a one-word
+name such as "cctv near austin" keeps the layer's own rows first and offers
+the workflow after them. Coordinates are read in any form search reads; a
+named place is looked up with the place suggester, then the bundled cities;
+its extent becomes the area searched, and the camera flies there. A row that
+cannot start says why in the page language. Voice and
+typed chat use `run_workflow` (`src/voice/workflowActions.js`): a workflow by
+id or name on a named place (a city or region as its area, a landmark or
+coordinates as a point), a spot or here, answered with the run's summary once
+it ends; it does not move the camera.
 
 ## The Visual panel
 
@@ -923,12 +1012,53 @@ included. In Cockpit,
 the groups that Cockpit's Display popover takes leave the panel and
 keep their own styling there.
 
-Visual presets are ordered Normal, CRT, NVG, FLIR, Anime, Noir. Configurable
+Visual presets are ordered Normal, FLIR, NVG, CRT, Noir, Anime: one order
+(`STYLE_ORDER` in `src/ui/visualPresets.js`) that the preset buttons, the 1–6
+keys and Cockpit's vision cycle all read. The ids stay `normal`, `thermal`,
+`surveillance`, `retro`, `noir` and `anime`, as share links, voice and
+telemetry carry them. Every way into a style (a preset, a key, Cockpit's
+vision cycle, a share link's style) puts its canonical parameters on it, the
+shader's own defaults (`canonicalStyleParams`), keeping any value the user set
+by hand this session; Reset to default drops those. Configurable
 preset selection—including same-style reselection—opens the shared Parameters
 surface directly below Detection and scrolls it into view; share-link
 restoration does not force that disclosure. Presets stay in the map Display
 (Cockpit does not portal the preset grid). Unavailable map sources remain
 tabbable with their reason exposed.
+
+### Sensor optics
+
+The sensor styles share the lens coefficients in `src/styles/sensorWarp.js`.
+NVG has a fixed barrel lens, CRT scales its curve with Distortion, and FLIR
+uses straight optics. The shaders use these coefficients to sample the scene.
+The click pick (`src/input/sensorPick.js`) uses them to find the corresponding
+scene pixel. The overlay host (`src/overlays/worldOverlay.js`) and detection
+(`src/data/detection.js`) invert the lens with Newton-Raphson to place brackets,
+callouts, leaders and labels on the picture.
+
+NVG and FLIR fade between 1.0 and 1.45 screen half-heights. Clicks reach the
+visible scene throughout that band. Overlay anchors are admitted inside 1.17
+half-heights, and both canvases clip at 1.31. That clip also bounds callout
+plates and their hit areas. The celestial keyhole has its own radius of 1.05.
+Its outside floors (`apertureFloorsSuspended`, `outsideKeyholeBoxCap` in
+`src/data/detectionPolicy.js`) are off while a tube draws.
+
+NVG is a Gen-3 P43 intensifier tube (GaAs-weighted luminance, an exponential
+shoulder, two-pass halation, per-pixel scintillation and micro-channel plate).
+CRT uses an RGB aperture grille, dark scanline troughs and highlight halation
+on softly curved glass (Distortion 0.12). The grille repeats every six CSS
+pixels horizontally and four vertically at 1× and 2× render density.
+Pixelation sets the signal sampling pitch and defaults to 1.8 CSS pixels.
+Instability (0.30) adds phosphor grain and a narrow tracking band that delays
+the picture and its red and blue channels once every 14 seconds. Noir combines
+a filmic S-curve and round vignette with fine and clumped silver grain in the
+shadows and midtones. Grain defaults to 0.42 and reaches 2.0 in steps of 0.01.
+
+NVG and FLIR bloom in two passes (a rows pass, then the columns in the
+style's own shader). FLIR's slow rising haze shifts cooler temperatures after
+contouring, with the same field feeding White-Hot, Black-Hot and Ironbow.
+Temperatures of 0.88 and above receive no haze. CRT requests idle frames at
+30 Hz. NVG, FLIR and Noir use 15 Hz, and Normal leaves an idle scene at rest.
 
 `#active-style-name` has exactly one writer: the style-name mapping in
 `setStyle`. Location, search, and scene paths report where the camera is through
@@ -964,7 +1094,7 @@ imagery.
 ## Side rails and the screen edge
 
 Visual (`#pp-toggles`, the display settings, rail item `palette`) is the last
-panel of the left column, after Data Layers, Utilities and Authoring, and
+panel of the left column, after Data Layers, Tools and Authoring, and
 opens from the left rail like them (`PanelLayoutController`, falling back to
 the right column in a host without a left stack). Context and the Bhote Koshi event panel share
 the right column while the event is active. Cameras and Street Level photos
@@ -1031,7 +1161,7 @@ can be entered (Enter Cockpit for an aircraft, Orbital view for a satellite
 that can be ridden, Bridge view for a vessel, Cab view for a train or a bus).
 For a vessel, train or bus the Cockpit candidate must match the card's
 layer and item (`presence.entryLayerId` and `presence.entryId`); an
-aircraft or satellite is tracked first and then entered. Follow or Fly to comes next, then Pin. Fly to selects the displayed vessel or transit vehicle and focuses
+aircraft or satellite is tracked first and then entered. Follow or Fly to comes next, then Pin. Trains and transit vehicles offer Follow as vessels do, and Fly to only with their layer off. Fly to selects the displayed vessel or transit vehicle and focuses
 a train through its layer when available. A saved camera or train location
 still works if its layer has no matching record. Static items have no
 first-person view. A small chat icon opens Chat with the item attached to
@@ -1040,6 +1170,29 @@ TR-3B swap appears in the preview toolbar when a followed aircraft’s 3D model 
 rate stays a fact under More details);
 with a verified route it gets one route and altitude view (`RouteProfile.vue`:
 share flown, flight level and time left), otherwise its altitude trace.
+Once an aircraft reports being on the ground the trace reads "On the ground",
+drawn at 0, and the altitude tape of the card's cockpit preview
+(`FlightCockpitView.vue`) reads 0 ft, as the Cockpit does
+(`cockpitAltitudeDisplayFt`); Live Flights' record then reads `altitudeM` 0,
+not the last airborne altitude OpenSky leaves behind.
+A click on an aircraft, satellite or vessel selects it and slides it to the
+middle of the view; a second click on it follows it, at any click speed.
+Picks read the frame drawn now, so while the slide runs and `SLIDE_GRACE_MS`
+after, a click on open map within `CLICK_REACH_PX` of where the item stood as
+it began is a click on it (`src/data/selectionSlide.js`). A double-click on
+the followed item, where it is drawn or where its slide began, enters the
+Cockpit (`src/ui/cockpitInput.js`); a click on what is already followed
+changes nothing.
+The tracked box over the map (the world-overlay readout above the tracked or
+selected item, `src/data/trackedReadout.js`) is a click target while Context
+is installed: a click on it, or its "Open card for {name}" entry in the
+map's action list, opens that item's card, reveals Context and the card, and
+scrolls the card's buttons into view with one pulse (`cueControls` in the
+entity-card store). It changes no follow, camera or selection and, being a
+card on top, is no click on the item or the map under it. A box over an item
+Context has no card for, or in a mode that hides Context (embed, recording,
+stories, scene playback), is no click target, nor is it where its item's
+slide began.
 Airports named in Context open the same card as the airport row in search
 (`AirportLink.vue`, the store's `openAirport`): an aircraft's
 route ends and its origin → destination line, and the airport an airport
@@ -1239,8 +1392,15 @@ leads with [last-known worldwide counts](#worldwide-count-tiles) for eligible
 feeds at every zoom, with or without layers on, without starting billed
 requests; the layers' own cards follow it, and a selection shows its card in
 its place. A local view shows weather, daylight, available ground elevation
-and camera height. Globe view shows the share of Earth in daylight. Layer
-suggestions are switched off (`SUGGESTED_LAYERS_SHOWN` in
+and camera height. While Recent Imagery is off and offered, with its 30 m
+source on, a view at bands 3–6 inside the layer's 1,000 km limit shows a
+Recent Imagery row when the layer's own rules find a clear 30 m day for it
+(`readClearDays`, `clearDayIn`). Context makes one CMR read per settled,
+grid-snapped view, one page per collection, cached for 30 minutes
+(`src/ui/viewImagery.js`). The row hides while the camera moves, a Context search
+is typed, or an item is selected. Only a tap or Enter on the row turns the layer on from
+Context, using the view as its box. Globe view shows the share of Earth in
+daylight. Layer suggestions are switched off (`SUGGESTED_LAYERS_SHOWN` in
 `src/ui/layerSuggestions.js`); with no layers on, a link opens Data Layers,
 and on a phone it opens Layers. The header search filters
 item rows. Expanded desktop Context forms a scrollable column at the trailing
@@ -1482,39 +1642,41 @@ them again with reduced motion off. On a phone the switch is hidden and the
 top image stays on its first view. Off-screen or hidden previews suspend
 automatic switching and motion (`EntityPreview.vue`). On other model cards,
 Play/Pause also controls model motion. A new pick
-scrolls the panel back to the top. A satellite's ground view shows a map with
-a ground point, the swath outline when available, a place or sea name, and
-expandable attribution. The view is taken again
-after enough movement to change the footprint, with a minimum interval between
-captures (`SatelliteGroundView.vue`). A
-vessel shows its Wikimedia Commons photo, a satellite the ground beneath it
-from Esri World Imagery with World Boundaries and Places labels over it
-(`SatelliteGroundView.vue`; an app's map sources can name other imagery, or
-none, as `cardImagery`; with none, the view shows only its label (place name and coordinates),
-with no map, point, swath or credit). The ground view stands back so the swath,
-drawn to scale as a faint 1 px circle, takes about 45% of the image's width
-(`groundFrame` in `src/ui/satelliteSwath.js` picks the tile zoom from the
-swath and the view's width, and scales tiles and circle together); a swath
-too wide to frame even at the widest zoom takes more. Its credit (Esri's names
-every source in full; other imagery shows the credit its map sources give)
-sits on a dark strip at its foot, and its top image has a height of its own.
-Like the other previews it starts paused: its rings and readouts move
-only after Play, and never with reduced motion on. Inclination appears in a figure tile when known.
+scrolls the panel back to the top. A satellite's ground view plots its current position and
+known swath on an equirectangular world map using the bundled Natural Earth
+land polygons. Its ground track covers half an orbit behind the satellite in
+dashed amber and one and a quarter orbits ahead in gold with direction arrows.
+Both tracks break at the date line and at gaps in propagation. The map samples
+the layer clock once a second while visible and refreshes immediately on a
+time seek or satellite change. The place, coordinates and Natural Earth credit
+sit outside the plot. A vessel shows its Wikimedia Commons photo.
+Inclination appears in a figure tile when known.
 More details lists the orbit class under Orbit. The globe, model and cockpit view are drawn by the renderer through its `cardPreviews`
 application hook (`src/render/cesium/cardPreviews.js`), each in a small scene
 of its own that frees its graphics context as it closes; the model comes from
 the fleet set loaded at startup, so opening a card fetches no model.
 
 The selected item's Nearby control draws a dashed amber ring at the same
-radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). A
-satellite uses its swath radius when known. The ring lies on the ground except
-for airborne aircraft below 30 km, whose rings are drawn at flight level.
-Every 4 s the ring reads a moving item's tracked position or latest record,
-including while Context is collapsed. Show range on map (a circle icon) is
+radius as its rows (`setRadiusRing` in `src/ui/entityContextBridge.js`). The
+ring lies on the ground except for airborne aircraft below 30 km, whose rings
+are drawn at flight level. The 1.75 px ring is drawn over the surface (a draped line clamped
+as an `overlay`, kept dashed where the surface hides it with
+`preserveDashOnDepthFail`), so mountains and 3D tiles never cut it and the
+renderer hides it past the horizon. A satellite (30 km up or more) gets no
+ring: one sensor volume instead (`src/satelliteSensorVolume.js`), from the
+satellite down to a thin dashed footprint, with four solid amber corner rays and
+translucent walls. Where its imaging sensor is known and has a Swath at its
+altitude (`swathBands` in `src/cockpitSwath.js`), the footprint is that Swath
+as one scene square to its ground track (off to the look side for a radar);
+otherwise it is a nadir cone of the Context radius, so the Radius slider sizes
+it. Every 4 s the ring reads a moving item's tracked position or latest record,
+including while Context is collapsed; a satellite's volume uses the same drawn position and ground-track bearing
+as its dot on every rendered frame. A held position needs no geometry update. Show range on map (a circle icon) is
 on by default and remembers its state. Only a change in centre, height or
 radius redraws the ring. Collapsing Context keeps the ring with the selection.
 Clean View and recording hide it, also while Context is collapsed. Entering the
-Cockpit, clearing the selection or turning the toggle off removes it.
+Cockpit (the orbital view draws its own swath), clearing the selection or
+turning the toggle off removes it, a satellite's volume with it.
 
 ### Worldwide count tiles
 
@@ -1622,7 +1784,7 @@ view is lit. Phones do not show it.
 
 On the desktop, the cockpit's side panels match the main page's
 (`src/ui/styles/cockpit-panels.css`). The left rail shows Data Layers only:
-Authoring, Utilities and Visual, with their panels, are hidden, since the
+Authoring, Tools and Visual, with their panels, are hidden, since the
 cockpit's own Display panel stands in for Visual. Display and Radio
 (`CockpitUtilityControls.vue`) become a right rail of two icons with their
 names beside them, and each opens one panel at a time beside the rail, with a
@@ -1755,6 +1917,18 @@ action accepts the same two. There is no Operator layout: share links
 keep its enum code so links that name it still parse, and a link, scene or
 saved state that names Operator restores the default Tactical layout. No
 layout shows a top banner bar on the HUD.
+
+The bottom-left corner holds the camera's MGRS and lat/lon lines and, over
+them, the cursor line: `CURSOR lat, lon` for the ground point under the mouse
+(five decimals, padded to one width). `src/hudCursor.js` picks the point at
+most every 100 ms: on pointer moves (with Shift, Ctrl or Alt held too), while
+the camera moves under a still pointer, and when the HUD shows again; not at
+all while the HUD, or its corner (the phone layout), is not on screen. Like a
+click it reads no ground on a sensor style's black mask and picks through the
+style's lens. The point clears when the pointer leaves the scene or points at
+sky; the line is then hidden but keeps its place and width, so the corner (a
+panel layout obstacle) does not change size. In the Tactical row the right
+block keeps its foot level with the left one.
 
 In both layouts the expanded right-rail Display panel scrolls inside an explicit
 remaining-height budget, computed without a self-reversing layout measurement.
@@ -2277,7 +2451,6 @@ An opt-in offline [Blender camera bridge](BLENDER-CAMERAS.md) exports a saved
 Director scene as a camera-only USD stage (`.usda`) with Director seek
 interpolation and runtime shot timing; format, units and limits are in that guide.
 
-
 Director's ordered shot runner is exported independently of rendering, UI,
 storage and scene content. The scene controller supplies an adapter for
 visual/layer state, camera travel, media holds and release.
@@ -2614,7 +2787,12 @@ The satellites layer draws through the renderer's draw port and does not
 reach Cesium: the dots are one point set moved in a single write a frame, the
 tracked satellite's dot a set of its own drawn where the follow camera framed
 it, and the orbit rings a line set hidden by the Earth behind it (no part drawn
-through the globe) and turned with the Earth each second. A caller handing it a Cesium viewer, with no
+through the globe) and turned with the Earth each second. Twelve direction
+chevrons ride each ring at uniform steps of orbital time, anchored to the
+epoch so a rebake or scrub never moves them along it
+(`src/layers/satellites/orbitChevrons.js`): short 3D V marks in the ring's
+style, turned, dimmed and hidden with it, the one beside the satellite
+hidden. A caller handing it a Cesium viewer, with no
 renderer bound, loads the `./render/cesium/unbound` export once first.
 
 The ISS (NORAD 25544, by number, not name) is drawn as NASA's 3D model within
@@ -3115,6 +3293,41 @@ loads the `./render/cesium/unbound` export once first.
 Vessels separate plain, stable MMSI records and source acquisition from scene
 resources. The renderer owns geometry and billboards; cards, picking and trails
 resolve those resources through it.
+
+Vessel water surface (`src/layers/vessels/waterSurface.js`): at sea a vessel
+is drawn on the geoid, but lakes, rivers and locked docks lie above or below
+sea level (Lake Michigan ~176 m, the Seine through Paris ~27 m, the Caspian
+~−28 m). With the application's surface services, the layer reads the terrain
+service's heights for each vessel's 0.001° cell: the vessel's own cell first,
+and the eight around it only when that cell is 4.5 m or more from sea level
+(as the service gives it). The water level is the lowest height another cell
+confirms within 1 m, used when it is at least 4.5 m above sea level, or below
+it when the vessel's own cell is too and three cells agree on a level no lower
+than −450 m (below the Dead Sea); otherwise the vessel stays on the geoid. The
+terrain must be the water's surface, as Re:Earth's is: a source with sea-floor
+depths could sink vessels over a flat harbour floor. Cells are fetched after
+each poll while the camera is at most 60 km up, for up to 120 vessels nearest
+the view (within 30–150 km, growing with the camera's height): where each is
+reported, drawn and heading, at most 512 cells a poll and 768 a minute in all
+(twelve requests; the terrain proxy allows a client 90 a minute, shared with
+aircraft, transit and rail floors); a cell the service did not answer rests a
+minute. The selected trail asks for up to 128 of its samples' own cells,
+spread along it, and a vertex not known yet takes the nearest known one's
+water along the trail.
+Batches of up to 256 cells (four proxy requests) run one at a time, the trail's
+first; a list asked for again, or left (the view moved on, the trail was
+cleared), drops its queued cells, and turning the layer off cancels them all.
+Icons, ship-model waterlines, the selected trail and the bridge's
+`markHeightM` move onto a level as it arrives; a vessel drawn over cells not
+fetched yet keeps the level last read for it within 5 km of where it was read
+(a trail vertex keeps the selected vessel's, however far). The bridge's floor
+(`seaSurfaceHeightM`) is the geoid, or the water the ship is drawn on where
+that lies lower. Under the photoreal stack the drawn water can differ from the
+terrain's by a few metres (a river's level on the day each was captured).
+When the shown globe is the bare ellipsoid (its terrain did not load), every
+vessel is drawn at height 0, where that globe draws the sea, in every host;
+the photoreal stack hides the globe and is never taken as flat. Hosts without
+surface services otherwise keep the geoid.
 
 Incomplete observations retain missing keyed vessels for at most five minutes
 since their last accepted receipt, within the renderer's row budget (plus the
@@ -3633,7 +3846,7 @@ announcement waits, unread, until Cockpit closes.
 ### Vision styles
 
 The top-center Cockpit vision cycle is the fixed, duplicate-free sequence
-Normal, CRT, NVG, FLIR, Anime, and Noir. Entry selects the map preset
+Normal, FLIR, NVG, CRT, Noir, and Anime (the map presets' order). Entry selects the map preset
 already in use, so a FLIR map opens on the existing FLIR item while
 Normal remains available exactly once. NONE is not offered. Cockpit choices
 temporarily override the map preset, while Exit Cockpit and Reset both restore
@@ -3860,8 +4073,11 @@ the fix, plus how far it trailed that refresh's newest fix, so a client clock
 running fast or slow neither projects the ship nor marks it stale, and a fix
 the feed keeps re-serving from its cache goes on ageing into STALE FEED. A
 stale vessel, or a projection past that limit, holds the camera on the target.
-The vessel layer floats ships on the geoid, which on a river or lake can lie
-well below the water (the Seine through Paris is ~27 m up), so the bridge also
+The bridge's floor is the geoid, or the water the ship is drawn on where that
+lies lower (`seaSurfaceHeightM`), while the layer draws a
+ship on a river or lake at the water's own level from the terrain service
+(`markHeightM`; see the vessel water surface above). The terrain is coarse
+and can be fetched late, so the bridge also
 reads the rendered surface around its ship: the ship's position and a ring of
 eight probes 30 m out, the lowest probe taken as the water when it is 2 m to
 4,000 m above sea level. The first read starts from the tiles already loaded, then
@@ -3894,7 +4110,29 @@ shows nearby AIS ships heading-up and opens at 3 NM
 3, 6, 12 and 24 NM and the chosen range is kept across bridges. Own ship
 sits where the camera rides (its fix dead-reckoned) and contacts at their
 last fixes, where the vessel layer draws them, so the scope matches the view
-out of the window. With fewer than three contacts on the scope, a
+out of the window. Under the rings and echoes the radar draws a chart
+(`src/cockpitChart.js`, `src/ui/cockpitRadarChart.js`,
+`src/ui/cockpitChartPainter.js`): water and land from OpenFreeMap vector
+tiles, plus OpenSeaMap sea marks and the cables the Submarine Cables layer
+has loaded while those layers are on, credited under the scope. Each range
+has a tile zoom (`CHART_TILE_ZOOM`, about three tiles across), lowered by one
+for each doubling of the ground a tile loses to latitude, so a view needs
+9 to 25 tiles of each kind at any latitude and never more than
+`MAX_CHART_TILES` (32). Water rings are thinned at decode to under half a
+pixel and filled nonzero, so a dock inside a harbour basin stays water. Land
+and water are drawn only under tiles whose water has loaded: a tile still
+loading or failed leaves the plain scope, and is asked again after 15 s,
+doubling to 4 min (`src/ui/cockpitChartTiles.js`), or at once on a range
+change; when the OpenFreeMap TileJSON itself fails the radar shows no land or
+water until a tile lands. Nothing is fetched until a bridge opens, and the
+tile cache is emptied when it closes. The chart is drawn north up into a
+canvas of its own once per tile set, range or layer change (or a
+quarter-scope move) and a turn or a move only draws that canvas turned and
+shifted; nothing is painted while the scope has no size. The CHART switch
+(on) turns the chart off; the NAMES switch (off) names the eight nearest
+contacts whose labels fit inside the round scope as laid out, to the right of
+the echo or else to the left, and an echo shows its name on hover. With fewer
+than three contacts on the scope, a
 **Beyond radar range** list under it names the nearest civilian vessels
 outside the range with their distance. The radar header's Previous and Next
 move the bridge between civilian vessels (cargo, tankers, passenger, fishing
@@ -3908,10 +4146,11 @@ button's title names the vessel it reaches. On windows up to 760 px wide or
 the bottom right. On a wider window at most 600 px tall it sits at the bottom
 left, the physical left also in right-to-left languages. Contact Previous/Next
 and Live Signals aircraft handoffs do not apply on the bridge, and the
-Contact card stays hidden. Exit returns the camera to the vessel's map view
-through the layer's own focus. Tracking an aircraft or losing the vessel
+Contact card stays hidden. Exit returns to the vessel's follow camera at its
+usual range (`trackById`), with the layer's map focus as the fallback, so the
+camera never ends inside the hull. Tracking an aircraft or losing the vessel
 selection ends the bridge without refocusing the ship. `src/ui/cockpitBridge.test.mjs`
-covers entry, readouts, refusal and exit.
+covers entry, readouts, the chart and names, refusal and exit.
 
 ### Orbital view
 
@@ -4160,15 +4399,49 @@ names it and the country in the reader's language through `Intl.DisplayNames`,
 "Sichuan, China", and from 8× the most prominent populated place within half
 the view's smaller side, so it is in the picture, "Sichuan, China · near
 Chengdu", from a bundled pack of Natural Earth populated places loaded on
-first use (each pack loads on the first lookup that needs it, and the
-top-centre loading status lists "Place names" until it arrives); else the
+first use (each pack loads on the first lookup that needs it; the
+top-centre loading status, which lists "Place names" until it arrives, waits
+while the Cockpit is open, see below); else the
 smallest named sea, gulf, strait, channel, sound or bay;
 else the ocean; nothing in a coastline gap), at most every 2 s and only after
 20 km of ground travel, or at once when a zoom step changes how much ground
 the view shows. A division or populated-places pack that fails to load drops
 only that part (the country still shows); a lookup that fails outright hides
 the band rather than leave the last place up, and the next HUD beat looks
-again. The readout card puts
+again. Over water the band also names the first land along the ground track,
+"LAND AHEAD Socotra, Yemen · 622 KM · T−1:28" (the country in the reader's
+language, an island Natural Earth names first, the distance, and the
+countdown at the ground speed), looked for once a second, or at once after
+a jump of the clock, up to 2,000 km ahead (`landfallAhead` in
+`src/ui/cockpitOrbitalGeo.js`).
+
+A map overlay frames the picture (`src/ui/cockpitOrbitalGeoOverlay.js`,
+painting what `src/ui/cockpitOrbitalGeo.js` works out): hairline country
+outlines and coastlines on a canvas under the reticle, from the same bundled
+countries pack, and upright callouts for the countries, seas, islands and
+cities in view (cities by Natural Earth rank for the ground scale, countries
+and seas only once large enough on screen, at most 12, kept apart and off the
+nadir cross), with a diamond on the coast the land ahead reaches. It paints
+after each rendered frame from the renderer's own projection (`postRender`,
+`query.projectMany`): outlines are split into short paths with a bounding cap
+each, culled to the view and the horizon, drawn from a coarser copy as the
+ground scale grows and traced at screen resolution (about 0.1 ms a frame
+for a low orbit's nadir view and 0.6 ms for the whole disc from
+geostationary orbit, measured with a JavaScript projection); the antimeridian needs nothing beyond dropping Natural Earth's seam
+edges. The packs are built into the overlay once a session on first entry,
+with no network beyond the bundled files. A station view shows none of it,
+and the exit removes the frame listener, the canvas's lines and every
+callout.
+
+The Intel HUD's top corners (`body.cockpit-orbit`, `src/ui/styles/cockpit.css`)
+read at full size and 0.94 opacity in orbit, the region line at 11–12px,
+rather than the aircraft visor's dimmed 0.78 scale, which the aircraft
+cockpit and the bridge keep. In every Cockpit the top-centre loading status
+holds back its routine states (loading, LOAD COMPLETE, an acquiring share)
+until the Cockpit closes; a failure, a retry, a missing key and a last-known
+notice still show, over the Cockpit HUD and, in orbit, below CURRENTLY OVER.
+
+The readout card puts
 the owner country's flag (drawn from one 15 KB sheet of every owner
 country's flag, built from `flag-icons` by `scripts/build-owner-flags.mjs`
 and loaded at startup, so a ride never waits for a flag; if the sheet will
@@ -4804,8 +5077,11 @@ Browser acceptance: `QA_BASE_URL=http://127.0.0.1:4173 node scripts/qa-segmented
 ## Application shortcuts and shader parameter controls
 
 `ui/input` supplies the bubbling application shortcut listener and generated
-shader-parameter rows. Number/style keys, H/O/V/F/D/C actions, native form-control
-typing and Escape behavior keep their mappings. `F` collapses and
+shader-parameter rows. Number/style keys, H/O/V/F/D/C/P actions, native form-control
+typing and Escape behavior keep their mappings. `P` picks the ground point under
+the mouse when pressed, shown on the HUD or not, copies it as "lat, lon" and a
+toast confirms it, or says to point at the ground when there is none; a held `P`
+(a repeat) does not copy again. `F` collapses and
 reopens Data Layers the way the panel's own collapse button does, so its rail
 entry stays; if focus was inside the panel, it moves to that rail entry.
 A shortcut key held
@@ -4856,7 +5132,7 @@ live viewport changes keep the complete tray inside the screen.
 On desktop each side stack has a floating icon rail (`src/ui/panelNavigation.js`,
 rendered by the Vue `PanelRailView` and the kit's `UiRail`) in the screen-edge
 gutter beside it. The rail lists every panel the side currently offers, in stack
-order. Data Layers, Utilities, Authoring and Visual sit on the left. Context
+order. Data Layers, Tools, Authoring and Visual sit on the left. Context
 sits on the right. Selecting an item opens its panel through `setPanelCollapsed(id, false, {explicit: true})`;
 selecting the open panel's item closes it. The item of the open panel is
 pressed (`aria-pressed`), and its tooltip is suppressed while the panel is open.
@@ -5856,34 +6132,30 @@ which embeds the MAP_KEY.
 
 ## First-run mission launcher
 
-`src/firstRunExperience.js`, `#first-run-launcher`, styles in
-`src/ui/styles/first-run.css`. After startup settles, a fresh session gets three
-steps: mode introduction, a starting mission, then quick tips and links. Default
-mode is available; Analyst is marked coming soon. **Space Missions ·
-Environmental · Explore manually** are the starting choices, with Explore
-selected by default; Live Contacts is not a starting mission (it stays a Context
-tab). The footer status line stays empty until a mission reports progress or an
-error. While the card is up, a click-through backdrop tints the globe behind it
-(`.first-run-backdrop`, a 28% dark tint with no blur); it never takes input, so
-the card stays non-modal. The last step links out to the GitHub repository and
-its author's channels (YouTube, X, Instagram, LinkedIn, bilawal.ai) and
-halfpixel.ai; each opens in a new tab with `rel="noopener noreferrer"`, and
-the addresses live in `FIRST_RUN_LINKS` (`src/firstRunCopy.js`). The GEV
-Stories card's BROWSE STORIES button closes the card (a session dismissal,
-like Skip) and opens the in-app Stories Explore view, keeping the Stories
-announcement hidden while Stories loads. Next and Back preserve that selection without starting
-a mission. Only **Enter Default mode** runs it; Back is inert while it is loading.
-Step changes focus the main action, announce the new heading separately from
-mission progress, and refresh the scrolling affordance after the transition. Repeated Enter keys,
-double-clicks and activation during a step transition cannot launch a mission; a quick second
-click on Next still moves to the next step. Tab cycles inside the card, and moves into it from
-the page only when focus has nowhere else to be: Tab from the search bar or another control
-follows the page's order.
-No layer and no optional API call happens until the final action is clicked.
-The Stories announcement waits, from startup until onboarding closes, without
-marking it seen.
-The right-hand DISPLAY rail (`pp-toggles`) starts **collapsed** on a first run;
-a stored collapse state wins.
+`src/firstRunExperience.js`, `#first-run-launcher` (`src/ui/views/WelcomeView.vue`),
+styles in `src/ui/styles/first-run.css`. Open-source Core presents a single-screen
+Keyhole welcome after startup settles, paired with the unified brand tagline
+`YOUR WINDOW TO THE WORLD` in `SceneChromeView.vue` (raised to `rgba(232, 234, 237, 0.58)`
+for legibility over space and imagery). The card frames the zero-asset animated
+Keyhole SVG hero (`KEYHOLE` / `CINEMATIC`), three quick-orientation tips
+(**Fly anywhere**, **Smart layers**, **Inspect & looks**), the custom-styled
+"Don't show this again" checkbox, and a single `ENTER KEYHOLE →` CTA that launches
+`explore` without enabling any layer or optional API call. While the card is up,
+a click-through glass scrim softens underlying side rails (`.first-run-backdrop`,
+`rgba(3, 8, 14, 0.48)` with `backdrop-filter: blur(2px)`); it never takes pointer
+input, so the card stays non-modal. Auto-reveal focuses `#first-run-launcher`
+(`tabindex="-1"`, `outline: none`) so no unsolicited focus halo flashes on the
+primary CTA; pressing `Enter` on the dialog launches Keyhole, `Escape` or `SKIP`
+dismisses for the session, and `Tab` / `Shift+Tab` cycle cleanly inside the card
+(including wrapping `Shift+Tab` from the focused dialog container to the last
+control via `src/ui/surfaceKeyboard.js`). Repeated Enter keys and double-clicks
+cannot double-launch. The footer status line stays empty until a mission or
+storage refusal reports a note. The Stories announcement waits from startup until
+onboarding closes without marking it seen, and the right-hand DISPLAY rail
+(`pp-toggles`) starts **collapsed** on a first run while a stored collapse state
+wins. `FIRST_RUN_MISSIONS` (`space-missions`, `environmental`, `explore`) and
+`runFirstRunChoice()` remain exported in `src/firstRunExperience.js` for voice
+and programmatic callers.
 
 **The ENVIRONMENTAL tile is quakes AND fires** — live USGS earthquakes plus
 NASA FIRMS active fires (`layerIds: ['earthquakes', 'local-firms']`), with the
@@ -6085,7 +6357,7 @@ Scene playback lives in `src/scenes/director.js`, with the pure decisions in
    supersession, and run teardown abort it — the data manager rolls an aborted
    enable back through the module's own `disable()`, so no layer is left on
    carrying stale params. Visuals: `styleManager.applyVisualState(state, {
-   isCurrent })` gates BOTH halves of the map-stack switch, which is its only
+isCurrent })` gates BOTH halves of the map-stack switch, which is its only
    suspension point. The switch is a _mutation_, not just a wait, and
    `mapStackController` invalidates a switch only when another `setStack()`
    arrives — a winning state that omits `mapStack` (every normalized shot does)
@@ -6418,8 +6690,7 @@ filtering. The surface is host-owned but **parented into `#cesiumContainer`
 at `z-index:5`**, not into `#world-overlay-root`: the root is a stacking
 context (`z-index:6`), i.e. an isolated blending group, and a surface inside
 it would have its `mix-blend-mode: screen` silently discarded by the browser
-instead of compositing against the WebGL scene. z-index (5 under the root's
-6) keeps it beneath ambient-through-tracked host paint.
+instead of compositing against the WebGL scene. z-index (5 under the root's 6) keeps it beneath ambient-through-tracked host paint.
 
 The >22 ms odd-frame relief valve applies: the host does not clear the
 detection surface on a held frame, while unrelated shared lanes repaint, and
@@ -6454,8 +6725,7 @@ Source renderers own no canvas, DPR, or world-overlay listener path.
 
 Browser/GPU performance comparison is operator-side; the repository records
 only comparable population counts and deterministic Node allocation/solve
-measurements. Those allocation gates run on both supported Node majors (24 and
-26) with the same byte ceilings; the CI matrix executes both probes on its
+measurements. Those allocation gates run on both supported Node majors (24 and 26) with the same byte ceilings; the CI matrix executes both probes on its
 Node 24.22.2 and Node 26 entries. Each probe compiles synchronously and
 discards explicit-GC transition chunks before applying the byte ceilings. The
 unit runner executes ordinary test files with Node's default parallelism, then
@@ -6713,38 +6983,38 @@ nearby place—always use station selection. Unqualified “turn on/start the ra
 requests use Play; a qualified Play-shaped tool call is normalized to Select so
 its criteria cannot be silently ignored.
 
-| Layer                                | Source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | File                                                                                                                                                      | Proxy                                                                                                                        | Update Interval                                                                                                             |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Live Flights ✈️                      | OpenSky Network; bounded adsb.lol regional fallback                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/data/flights.js`                                                                                                                                     | `/api/flights` (OAuth + fallback)                                                                                            | 30s                                                                                                                         |
-| Military Flights 🎖️                  | adsb.lol /v2/mil                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `src/data/militaryFlights.js`                                                                                                                             | `/api/military`                                                                                                              | 15s                                                                                                                         |
-| Live AIS Vessels 🚢                  | AISStream websocket                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/data/aisLiveVessels.js`                                                                                                                              | `/api/vessels`                                                                                                               | 60s (+800ms visibility pass)                                                                                                |
-| Mapped Installations ⌖               | OpenFreeMap military areas; optional configured Overpass names and Google Places search                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/data/militaryInstallations.js`                                                                                                                       | OpenFreeMap tiles, `/api/military-installations`, `/api/google/text-search`                                                  | viewport-driven; transient errors back off, missing capability switches to tiles                                            |
-| Earthquakes                          | USGS                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `src/layers/earthquakes/` via `src/app/layers/earthquakes.js`                                                                                             | —                                                                                                                            | 60s                                                                                                                         |
-| Air quality                          | US AQI computed per station (default view, the one index); EEA-band per-pollutant views (CO on WHO-based bands); OpenAQ observations (worldwide, optional key); optional host-supplied model field and forecast; keyless Open-Meteo CAMS global estimate where no station is within 50 km | `src/layers/airQuality/`                                                                                                                                  | `/api/air-quality/openaq`, optional `/api/air-quality/field`, `/api/air-quality/model` | OpenAQ per view                                                                                                             |
-| Satellites                           | CelesTrak TLE + SATCAT; bundled UCS pack (purpose)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/data/satellites.js`                                                                                                                                  | `/api/celestrak` + `/api/celestrak-satcat`                                                                                   | 120s                                                                                                                        |
-| Space Missions (30d)                 | Launch Library 2 + CelesTrak                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/data/rocketLaunches.js`                                                                                                                              | `/api/launches` + `/api/celestrak/active`                                                                                    | 5 min                                                                                                                       |
-| Traffic                              | Selectable TomTom / OpenStreetMap / Hybrid roads; optional TomTom flow (BYOK)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/data/traffic.js`                                                                                                                                     | browser-direct OpenFreeMap tiles; `/api/tomtom` for flow                                                                     | viewport-driven; capped tile cache                                                                                          |
-| CCTV                                 | Austin + Caltrans (CA) + TfL London + Ontario 511 + Fintraffic (FI) + DriveBC (BC) + TxDOT (TX) + Estonia (Tallinn, Tarktee) + Live Traffic NSW + Open Calgary Open Data + Statens vegvesen (NO, stills + live HLS, Kartverket ground heights) + King County (WA) Open Data + WSDOT (WA) Open Data + NYC DOT TMC (opt-in) + City of Toronto RESCU + Catalonia (Servei Català de Trànsit) + Iceland (Vegagerðin / IRCA) + Hong Kong Transport Department + FL511 (FL, opt-in) + Freeway Bureau, MOTC (Taiwan) + Houston TranStar (opt-in) + Autostrada del Brennero (IT, A22 stills) + Street View fallback | `src/data/cctv.js`                                                                                                                                        | `/api/cctv`                                                                                                                  | 10s (active)                                                                                                                |
-| Radio                                | Radio Browser (public-domain station directory)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/data/radio.js`                                                                                                                                       | `/api/radio/stations`, `/api/radio/click/:uuid`                                                                              | 45 min directory refresh                                                                                                    |
-| Transit 🚌                           | Operator GTFS-Realtime VehiclePositions (53 keyless feeds, 50 regions, `src/data/transitFeeds.js`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/layers/transit/` via `src/app/layers/transit.js`                                                                                                     | `/api/transit`                                                                                                               | 15s (poll + delayed playback)                                                                                               |
-| Rail 🚆                              | Live operator train positions (GPS, or station reports for Irish Rail) and trip updates, trains only, with opt-in route packs built from static GTFS (30 keyless feeds, all on, 28 out of the box; `src/data/railFeeds.js`)                                                                                                                                                                                                                                                                                                                                                                                | `src/layers/rail/` via `src/app/layers/rail.js`                                                                                                           | `/api/rail`                                                                                                                  | 15s (poll + delayed playback)                                                                                               |
-| Bikeshare 🚲                         | GBFS (Lyft + BCycle + Social Bicycles + PBSC incl. Bike Share Toronto, Bike Itaú (Brazil), Bicing (Barcelona) and seven other Spanish cities + Urban Sharing, Entur, JCDecaux (Lillestrøm, Valencia, Seville) + nextbike (AMBici))                                                                                                                                                                                                                                                                                                                                                                         | `src/data/bikeshare.js`                                                                                                                                   | `/api/gbfs`                                                                                                                  | 60s                                                                                                                         |
-| Directions 🧭                        | OSRM on FOSSGIS servers (OpenStreetMap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/layers/directions/` via `src/app/layers/directions.js`                                                                                               | `/api/route` (`steps=1`)                                                                                                     | on placement / mode change                                                                                                  |
-| Datacenters ▣                        | OSM extract (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/data/infrastructure.js`                                                                                                                              | —                                                                                                                            | static                                                                                                                      |
-| Dams ▰                               | OpenInfraMap/OSM extract (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/data/infrastructure.js`                                                                                                                              | —                                                                                                                            | static                                                                                                                      |
-| Submarine Cables ◠                   | TeleGeography public map (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/layers/submarineCables/` via `src/app/layers/submarineCables.js`                                                                                     | —                                                                                                                            | static                                                                                                                      |
-| FIRMS Active Fires ▲                 | NASA FIRMS live (VIIRS ×2 NRT + MODIS NRT, trailing 24h)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `src/layers/firms/`                                                                                                                                       | `/api/firms` (`FIRMS_MAP_KEY`)                                                                                               | 10 min (proxy TTL 30 min)                                                                                                   |
-| Street Level 📷 | Mapillary street-level imagery (vector tiles, Graph API, MapillaryJS) | `src/layers/streetLevel/` via `src/app/layers/streetLevel.js` | `/api/mapillary/status`, `/api/mapillary/tiles/coverage/{z}/{x}/{y}`, `/api/mapillary/overview` (`MAPILLARY_CLIENT_TOKEN`) | camera-driven (320 ms debounce, ≤9 tiles, cache 24 h). Overview: ≤64 zoom-3 tiles, 4 at once, 90 s deadline. Complete results cached 6 h, partial results 1 h, failure cooldown 5 min |
-| Wind 🌬                               | NOAA GFS 10 m wind (keyless, 0.25°→1° grid; animated particles)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/data/wind.js`                                                                                                                                        | `/api/wind`                                                                                                                  | 1 h (forecast cycle)                                                                                                        |
-| GNSS Integrity 📡 (`gnss-integrity`) | adsb.lol point snapshot, low navigation accuracy binned per H3 res-4 hexagon (GEV NIC/NACp threshold + gpsjam.org grid, formula and bands, keyless, ODbL)                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `src/layers/gnss/`                                                                                                                                        | `/api/gnss-integrity`                                                                                                        | camera-driven (600 ms debounce, minimum 2.5 s between reads) + 60s poll (server cache 60 s; 30 min rolling window)          |
-| S2 GhostMaps 👻 (`s2-ghostmaps`)     | S2 Underground's public GhostMaps repository on GitHub (KMZ intel products, keyless, CC BY-NC-SA 4.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/layers/ghostMaps/` via `src/app/layers/ghostMaps.js`                                                                                                 | `/api/ghostmaps/catalog`, `/api/ghostmaps/events` (server-sent events), `/api/ghostmaps/file/{product}`                      | branch head checked every 15 s; new commits pushed to the page; 5 min catalog backstop                                      |
-| Sea Marks ⚓ (`sea-marks`)           | OpenSeaMap seamark raster tiles (keyless; CC BY-SA 2.0 tiles, OSM data ODbL)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/data/osmOverlays.js`                                                                                                                                 | — (browser-direct tiles)                                                                                                     | on view (Cesium tile requests; no polling)                                                                                  |
-| Ski Pistes ⛷ (`ski-pistes`)          | OpenSnowMap piste raster tiles (keyless; CC BY-SA tiles, OSM data ODbL; no bulk download)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `src/data/osmOverlays.js`                                                                                                                                 | — (browser-direct tiles)                                                                                                     | on view (Cesium tile requests; no polling)                                                                                  |
-| Fire Perimeters 🔥                   | NIFC WFIGS current interagency perimeters (keyless, paged past the 2000-record cap); InciWeb catalog + incident page origin and update time checks for verified incident-page links                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/layers/perimeters/` via `src/app/layers/perimeters.js`                                                                                               | `/api/fire-perimeters` + `/api/fire-perimeters/inciweb/*`                                                                    | 5 min (server caches: catalog 1 h; publication 30 min)                                                                      |
-| Prohibited & Restricted Airspace 🚫  | FAA Special Use Airspace prohibited (P) and restricted (R) zones (keyless FeatureServer, simplified geometry)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/layers/droneAirspace/` via `src/app/layers/droneAirspace.js`                                                                                         | `/api/drone-airspace`                                                                                                        | 1 h (server cache 1 h; stale-on-error)                                                                                      |
-| Shipwrecks ⚓ (`shipwrecks`)         | EMODnet Human Activities heritage shipwrecks (European waters, keyless WFS, CC BY 4.0) and Wikidata (notable wrecks worldwide, keyless, CC0)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/layers/shipwrecks/` via `src/app/layers/shipwrecks.js`                                                                                               | `/api/shipwrecks`                                                                                                            | 6 h page check; server refresh once a day (stale-on-error up to 7 days)                                                     |
-| News ◆ (`news`)                      | The last 24 h of reports in two sections, Conflicts and Local, with hotspots, outlines and disputed areas: from a news server (`GEV_NEWS_ORIGIN`), else Core's own reading of GDELT 2.0 events (no key), Liveuamap (`LIVEUAMAP_API_KEY`) and World News API (`WORLDNEWSAPI_KEY`)                                                                                                                                                                                                                                                                                                                           | `src/layers/news/`; panel `src/ui/newsPanel.js`, `src/ui/news/`; server `server/providers/news.js`, `server/providers/news/`                              | `/api/news/hotspots`, `/api/news/feed`, `/api/news/outline` (forwarded to `GEV_NEWS_ORIGIN` when set, else answered by Core) | 2 min map refresh; Local re-read when the camera settles 0.8 s in a new half-degree cell below 3,000 km                     |
-| Wildlife Sightings 🦉                | iNaturalist wildlife observed within 48 h (whales 7 d), per view; Acartia Salish Sea marine mammal coverage (keyless)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/layers/wildlifeSightings/` via `src/app/layers/wildlifeSightings.js`                                                                                 | `/api/inaturalist/observations`, `/api/inaturalist/grid`, `/api/acartia/sightings`                                           | camera moveEnd (600 ms debounce; enable settles 300 ms) + 5 min (observations 5 / 10 min; tiles 15 min; stale ≤ 1 h / 24 h) |
+| Layer                                | Source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | File                                                                                                                         | Proxy                                                                                                                        | Update Interval                                                                                                                                                                       |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Live Flights ✈️                      | OpenSky Network; bounded adsb.lol regional fallback                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/data/flights.js`                                                                                                        | `/api/flights` (OAuth + fallback)                                                                                            | 30s                                                                                                                                                                                   |
+| Military Flights 🎖️                  | adsb.lol /v2/mil                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `src/data/militaryFlights.js`                                                                                                | `/api/military`                                                                                                              | 15s                                                                                                                                                                                   |
+| Live AIS Vessels 🚢                  | AISStream websocket                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/data/aisLiveVessels.js`                                                                                                 | `/api/vessels`                                                                                                               | 60s (+800ms visibility pass)                                                                                                                                                          |
+| Mapped Installations ⌖               | OpenFreeMap military areas; optional configured Overpass names and Google Places search                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/data/militaryInstallations.js`                                                                                          | OpenFreeMap tiles, `/api/military-installations`, `/api/google/text-search`                                                  | viewport-driven; transient errors back off, missing capability switches to tiles                                                                                                      |
+| Earthquakes                          | USGS                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `src/layers/earthquakes/` via `src/app/layers/earthquakes.js`                                                                | —                                                                                                                            | 60s                                                                                                                                                                                   |
+| Air quality                          | US AQI computed per station (default view, the one index); EEA-band per-pollutant views (CO on WHO-based bands); OpenAQ observations (worldwide, optional key); optional host-supplied model field and forecast; keyless Open-Meteo CAMS global estimate where no station is within 50 km                                                                                                                                                                                                                                                                                                                  | `src/layers/airQuality/`                                                                                                     | `/api/air-quality/openaq`, optional `/api/air-quality/field`, `/api/air-quality/model`                                       | OpenAQ per view                                                                                                                                                                       |
+| Satellites                           | CelesTrak TLE + SATCAT; bundled UCS pack (purpose)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/data/satellites.js`                                                                                                     | `/api/celestrak` + `/api/celestrak-satcat`                                                                                   | 120s                                                                                                                                                                                  |
+| Space Missions (30d)                 | Launch Library 2 + CelesTrak                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/data/rocketLaunches.js`                                                                                                 | `/api/launches` + `/api/celestrak/active`                                                                                    | 5 min                                                                                                                                                                                 |
+| Traffic                              | Selectable TomTom / OpenStreetMap / Hybrid roads; optional TomTom flow (BYOK)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/data/traffic.js`                                                                                                        | browser-direct OpenFreeMap tiles; `/api/tomtom` for flow                                                                     | viewport-driven; capped tile cache                                                                                                                                                    |
+| CCTV                                 | Austin + Caltrans (CA) + TfL London + Ontario 511 + Fintraffic (FI) + DriveBC (BC) + TxDOT (TX) + Estonia (Tallinn, Tarktee) + Live Traffic NSW + Open Calgary Open Data + Statens vegvesen (NO, stills + live HLS, Kartverket ground heights) + King County (WA) Open Data + WSDOT (WA) Open Data + NYC DOT TMC (opt-in) + City of Toronto RESCU + Catalonia (Servei Català de Trànsit) + Iceland (Vegagerðin / IRCA) + Hong Kong Transport Department + FL511 (FL, opt-in) + Freeway Bureau, MOTC (Taiwan) + Houston TranStar (opt-in) + Autostrada del Brennero (IT, A22 stills) + Street View fallback | `src/data/cctv.js`                                                                                                           | `/api/cctv`                                                                                                                  | 10s (active)                                                                                                                                                                          |
+| Radio                                | Radio Browser (public-domain station directory)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/data/radio.js`                                                                                                          | `/api/radio/stations`, `/api/radio/click/:uuid`                                                                              | 45 min directory refresh                                                                                                                                                              |
+| Transit 🚌                           | Operator GTFS-Realtime VehiclePositions (60 keyless feeds, 56 regions, `src/data/transitFeeds.js`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/layers/transit/` via `src/app/layers/transit.js`                                                                        | `/api/transit`                                                                                                               | 15s (poll + delayed playback)                                                                                                                                                         |
+| Rail 🚆                              | Live operator train positions (GPS, or station reports for Irish Rail) and trip updates, railway only (city-core rail is Transit's), with opt-in route packs built from static GTFS (19 keyless feeds, all on, 17 out of the box; `src/data/railFeeds.js`)                                                                                                                                                                                                                                                                                                                                                 | `src/layers/rail/` via `src/app/layers/rail.js`                                                                              | `/api/rail`                                                                                                                  | 15s (poll + delayed playback)                                                                                                                                                         |
+| Bikeshare 🚲                         | GBFS (Lyft + BCycle + Social Bicycles + PBSC incl. Bike Share Toronto, Bike Itaú (Brazil), Bicing (Barcelona) and seven other Spanish cities + Urban Sharing, Entur, JCDecaux (Lillestrøm, Valencia, Seville) + nextbike (AMBici))                                                                                                                                                                                                                                                                                                                                                                         | `src/data/bikeshare.js`                                                                                                      | `/api/gbfs`                                                                                                                  | 60s                                                                                                                                                                                   |
+| Directions 🧭                        | OSRM on FOSSGIS servers (OpenStreetMap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `src/layers/directions/` via `src/app/layers/directions.js`                                                                  | `/api/route` (`steps=1`)                                                                                                     | on placement / mode change                                                                                                                                                            |
+| Datacenters ▣                        | OSM extract (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/data/infrastructure.js`                                                                                                 | —                                                                                                                            | static                                                                                                                                                                                |
+| Dams ▰                               | OpenInfraMap/OSM extract (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/data/infrastructure.js`                                                                                                 | —                                                                                                                            | static                                                                                                                                                                                |
+| Submarine Cables ◠                   | TeleGeography public map (bundled)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `src/layers/submarineCables/` via `src/app/layers/submarineCables.js`                                                        | —                                                                                                                            | static                                                                                                                                                                                |
+| FIRMS Active Fires ▲                 | NASA FIRMS live (VIIRS ×2 NRT + MODIS NRT, trailing 24h)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `src/layers/firms/`                                                                                                          | `/api/firms` (`FIRMS_MAP_KEY`)                                                                                               | 10 min (proxy TTL 30 min)                                                                                                                                                             |
+| Street Level 📷                      | Mapillary street-level imagery (vector tiles, Graph API, MapillaryJS)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/layers/streetLevel/` via `src/app/layers/streetLevel.js`                                                                | `/api/mapillary/status`, `/api/mapillary/tiles/coverage/{z}/{x}/{y}`, `/api/mapillary/overview` (`MAPILLARY_CLIENT_TOKEN`)   | camera-driven (320 ms debounce, ≤9 tiles, cache 24 h). Overview: ≤64 zoom-3 tiles, 4 at once, 90 s deadline. Complete results cached 6 h, partial results 1 h, failure cooldown 5 min |
+| Wind 🌬                               | NOAA GFS 10 m wind (keyless, 0.25°→1° grid; animated particles)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `src/data/wind.js`                                                                                                           | `/api/wind`                                                                                                                  | 1 h (forecast cycle)                                                                                                                                                                  |
+| GNSS Integrity 📡 (`gnss-integrity`) | adsb.lol point snapshot, low navigation accuracy binned per H3 res-4 hexagon (GEV NIC/NACp threshold + gpsjam.org grid, formula and bands, keyless, ODbL)                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `src/layers/gnss/`                                                                                                           | `/api/gnss-integrity`                                                                                                        | camera-driven (600 ms debounce, minimum 2.5 s between reads) + 60s poll (server cache 60 s; 30 min rolling window)                                                                    |
+| S2 GhostMaps 👻 (`s2-ghostmaps`)     | S2 Underground's public GhostMaps repository on GitHub (KMZ intel products, keyless, CC BY-NC-SA 4.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/layers/ghostMaps/` via `src/app/layers/ghostMaps.js`                                                                    | `/api/ghostmaps/catalog`, `/api/ghostmaps/events` (server-sent events), `/api/ghostmaps/file/{product}`                      | branch head checked every 15 s; new commits pushed to the page; 5 min catalog backstop                                                                                                |
+| Sea Marks ⚓ (`sea-marks`)           | OpenSeaMap seamark raster tiles (keyless; CC BY-SA 2.0 tiles, OSM data ODbL)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/data/osmOverlays.js`                                                                                                    | — (browser-direct tiles)                                                                                                     | on view (Cesium tile requests; no polling)                                                                                                                                            |
+| Ski Pistes ⛷ (`ski-pistes`)          | OpenSnowMap piste raster tiles (keyless; CC BY-SA tiles, OSM data ODbL; no bulk download)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `src/data/osmOverlays.js`                                                                                                    | — (browser-direct tiles)                                                                                                     | on view (Cesium tile requests; no polling)                                                                                                                                            |
+| Fire Perimeters 🔥                   | NIFC WFIGS current interagency perimeters (keyless, paged past the 2000-record cap); InciWeb catalog + incident page origin and update time checks for verified incident-page links                                                                                                                                                                                                                                                                                                                                                                                                                        | `src/layers/perimeters/` via `src/app/layers/perimeters.js`                                                                  | `/api/fire-perimeters` + `/api/fire-perimeters/inciweb/*`                                                                    | 5 min (server caches: catalog 1 h; publication 30 min)                                                                                                                                |
+| Prohibited & Restricted Airspace 🚫  | FAA Special Use Airspace prohibited (P) and restricted (R) zones (keyless FeatureServer, simplified geometry)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `src/layers/droneAirspace/` via `src/app/layers/droneAirspace.js`                                                            | `/api/drone-airspace`                                                                                                        | 1 h (server cache 1 h; stale-on-error)                                                                                                                                                |
+| Shipwrecks ⚓ (`shipwrecks`)         | EMODnet Human Activities heritage shipwrecks (European waters, keyless WFS, CC BY 4.0) and Wikidata (notable wrecks worldwide, keyless, CC0)                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `src/layers/shipwrecks/` via `src/app/layers/shipwrecks.js`                                                                  | `/api/shipwrecks`                                                                                                            | 6 h page check; server refresh once a day (stale-on-error up to 7 days)                                                                                                               |
+| News ◆ (`news`)                      | The last 24 h of reports in two sections, Conflicts and Local, with hotspots, outlines and disputed areas: from a news server (`GEV_NEWS_ORIGIN`), else Core's own reading of GDELT 2.0 events (no key), Liveuamap (`LIVEUAMAP_API_KEY`) and World News API (`WORLDNEWSAPI_KEY`)                                                                                                                                                                                                                                                                                                                           | `src/layers/news/`; panel `src/ui/newsPanel.js`, `src/ui/news/`; server `server/providers/news.js`, `server/providers/news/` | `/api/news/hotspots`, `/api/news/feed`, `/api/news/outline` (forwarded to `GEV_NEWS_ORIGIN` when set, else answered by Core) | 2 min map refresh; Local re-read when the camera settles 0.8 s in a new half-degree cell below 3,000 km                                                                               |
+| Wildlife Sightings 🦉                | iNaturalist wildlife observed within 48 h (whales 7 d), per view; Acartia Salish Sea marine mammal coverage (keyless)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `src/layers/wildlifeSightings/` via `src/app/layers/wildlifeSightings.js`                                                    | `/api/inaturalist/observations`, `/api/inaturalist/grid`, `/api/acartia/sightings`                                           | camera moveEnd (600 ms debounce; enable settles 300 ms) + 5 min (observations 5 / 10 min; tiles 15 min; stale ≤ 1 h / 24 h)                                                           |
 
 GNSS Integrity samples a 250 nm circle around the Earth point under the screen
 centre. Camera reads debounce for 600 ms with a monotonic 2.5 s minimum gap;
@@ -6777,7 +7047,7 @@ by `scripts/qa-emergency-squawk.mjs`. Both accept `--timeout-ms` for slow boot.
 
 Fire Perimeters uses capped, timed server reads with stale-on-error caching and a per-client limit. A stale snapshot is served for at most 24 hours; the layer row then reads STALE, dated by that snapshot's fetch, and `get_fire_perimeters` returns `stale` and `retrieved_at` with "(data may be stale)" in its summary. Link checks cancel on disable or selection change.
 
-Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Each fire draws as one orange fill and its outer edge as a light amber line over a dark halo, so the map shows no age. Where a piece's line runs along another piece's ring of the fire (growth cut from the area around an older piece), that part runs inside the fire and is left out, so no lines run between growth bands (`src/layers/perimeters/edges.js`). From 80 km out each fire also has a flame marker at its card anchor, sized by its acres and drawn under aircraft, and from 80 to 1,200 km a "name · acres" label, at most 64 at once, the largest fires in view. A click on a marker or label selects the fire as a click on its area does. When every piece has its own `id`, each read compares the pieces by id and writes only the fills added or removed and the edges of their fires; `src/layers/perimeters/drawing.js` says how fills are kept in sets and edges in groups of fires. A revised fire's new piece can return to the set its old piece left, so that set swaps the old fill for the new in one rebuild. On renderers with `setDrawn`, including Cesium, the layer prefers the old set when it has room or holds nothing else. When a fire moves to a different set or splits across sets, each set it leaves keeps its old fill until every set receiving new pieces says `drawn`. Old and new fills can overlap for one rebuild. A fire moving between edge groups keeps its old edge and halo in the same way. Without `setDrawn`, the old fill and edge go at once. Halos draw over fills and edges over halos by `drawOrder`. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole into one set of each kind. It is redrawn when `revision` or the fires it draws change, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices, each growth ring cut from the last) on Cesium. The legend is one row, "Burned area", with the number of fires, and shows the source's `note`. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown.
+Fire Perimeters draws the fires and burned-area pieces of its source's snapshot. The `getSnapshot` contract is documented in the JSDoc of `createFirePerimetersLayer` (`src/layers/perimeters/index.js`). Each fire draws as one translucent ember fill and its outer edge as a crisp ember-orange line over a soft deep-crimson halo, so the map shows no age. Where a piece's line runs along another piece's ring of the fire (growth cut from the area around an older piece), that part runs inside the fire and is left out, so no lines run between growth bands (`src/layers/perimeters/edges.js`). From far out each fire also has a compact FIRMS-style radial ember glow at its card anchor (1 shared GPU icon slot, no hard rings or heavy dark outlines), sized gently by its acres (`12–26 px`), shrinking to `0.58×` at orbital distances (`PERIMETER_MARKER_SCALE_BY_DISTANCE`), drawn under aircraft, and dissolving smoothly over `3 × handoffM` into its 1:1 mapped boundary as the camera descends (`perimeterMarkerHandoffM`, 40 km floor up to 1,500 km for mega-fires with drawn geometry; fires without geometry hold the 40 km floor); from 80 to 1,200 km each fire also carries a "name · acres" label, at most 64 at once, the largest fires in view. A click on a marker or label selects the fire as a click on its area does. When every piece has its own `id`, each read compares the pieces by id and writes only the fills added or removed and the edges of their fires; `src/layers/perimeters/drawing.js` says how fills are kept in sets and edges in groups of fires. A revised fire's new piece can return to the set its old piece left, so that set swaps the old fill for the new in one rebuild. On renderers with `setDrawn`, including Cesium, the layer prefers the old set when it has room or holds nothing else. When a fire moves to a different set or splits across sets, each set it leaves keeps its old fill until every set receiving new pieces says `drawn`. Old and new fills can overlap for one rebuild. A fire moving between edge groups keeps its old edge and halo in the same way. Without `setDrawn`, the old fill and edge go at once. Halos draw over fills and edges over halos by `drawOrder`. A snapshot with a piece without an `id`, or with an id repeated within a fire or containing a lone UTF-16 surrogate, is drawn whole into one set of each kind. It is redrawn when `revision` or the fires it draws change, and on every read without a string `revision`. `scripts/qa-perimeters-perf.mjs` times an hourly step of a synthetic peak day (1,000 pieces, 0.8 million vertices, each growth ring cut from the last) on Cesium. The legend is one row, "Burned area", with the number of fires, and shows the source's `note`. Context's nearby hazards show a fire's update time, else its discovery time, only when it is not after `at`; with both after it, the row shows no time. A failed read keeps the last picture and the row shows the error. For a snapshot with a past `at`, a card can link only to an InciWeb incident that began by that time. Of several same-name incidents in the fire's state, it links the one that began nearest the fire's discovery. If none of them began by then, or the ones that did failed to load, it links the fire's complex page by the same rule. A page that fails to load is skipped until the fire is selected again or a read finds its card without a link. `analyst_query` counts `ageHours` from `at` too and treats times after `at` as unknown.
 
 Analyst queries over a fixed scope (a region, a resolved or drawn area, an annotation, a radius around a given place) place a fire at its `analystPoint` when the snapshot gives a valid one (`getAnalystQueryRecords` passes it as `areaLat`/`areaLon`), else at its card anchor; distance sorting around a given place measures to the same point, and a follow-up applies the same rule to the remembered fires. In view and around the pointer (a radius the pointer resolves, marked `fromPointer`), the listed position, the card, Context, Nearby, search and `get_entity_context` use the anchor, where the fire is drawn. With `source.analystFields`, `analyst_query` refuses any other manifest field (`FIELD_UNAVAILABLE`) instead of answering zero. The derived field `ageHours` needs `discoveredTime`. Without a field list, every manifest field counts as carried (WFIGS).
 
@@ -7377,12 +7647,25 @@ Transit is off by default, and share links use token `j`. The movement panel ord
 places Transit directly after Street Traffic and before Rail. Cameras and
 utilities retain their own groups. The layer polls
 registered feeds near the camera every 15 seconds, below a 3,000 km altitude
-gate. Fifty keyless regions are available: Boston, Austin, Minneapolis–St Paul,
+gate. The first time the gate opens it reads the server's catalog
+(`/api/transit/feeds`) once per layer instance; a server may list feeds this
+build does not register, and each one the catalog describes in full (id,
+name, region, centre, load radius, licence, licence link and attribution;
+`transitFeedFromCatalog`, `transitFeedsWithCatalog`) is polled and credited as
+a registered one is, its vehicles' mode taken from their route type, else the
+catalog's `defaultMode`. A catalog adds at most 500 feeds
+(`CATALOG_MAX_ADDED_FEEDS`), in its own order. A catalog entry never changes a registered feed, and
+the bundled proxy's catalog lists exactly the registered feeds. Until the
+catalog answers, or while it fails (asked again after 30 s, doubling to 10
+minutes, never sooner for a camera move), the registered feeds are polled. Fifty-six keyless regions are available: Boston, Austin, Minneapolis–St Paul,
 Helsinki, the Netherlands, Norway, South East Queensland, Cairns, Rio de Janeiro
-(municipal buses and the Mobi-Rio BRT, two feeds), Szczecin, the Lisbon Metropolitan Area and the city of Lisbon, Prague and Central Bohemia, Warsaw, Kraków (buses and trams, two feeds), Poznań, Gdańsk, Rzeszów, Vilnius, Bucharest, Cluj-Napoca, Iași, Rome, Turin, Venice (buses and waterbuses, two feeds), Bordeaux, Montpellier, Rouen, Toulon, Le Havre, Tours, Málaga, Sendai, Johor Bahru, Kota Bharu, Adelaide, Atlanta, Denver, Edmonton, Halifax, Victoria, and nine in
-Ontario — Toronto (TTC surface vehicles; the subway publishes no
-positions), MiWay, Hamilton HSR, Durham Region, YRT/Viva, Guelph,
-Burlington, Barrie and Kingston. Mode silhouettes
+(municipal buses and the Mobi-Rio BRT, two feeds), Szczecin, the Lisbon Metropolitan Area and the city of Lisbon, Prague and Central Bohemia, Warsaw, Kraków (buses and trams, two feeds), Poznań, Gdańsk, Rzeszów, Vilnius, Bucharest, Cluj-Napoca, Iași, Rome, Turin, Venice (buses and waterbuses, two feeds), Bordeaux, Montpellier, Rouen, Toulon, Le Havre, Tours, Málaga, Sendai, Johor Bahru, Kota Bharu, Adelaide, Atlanta, Denver, Edmonton, Halifax, Victoria,
+Philadelphia, Seattle, Cincinnati, Charlotte, Toyama (the Manyōsen and the
+city tram, two feeds), and ten in Ontario — Toronto (TTC surface vehicles; the
+subway publishes no positions), MiWay, Hamilton HSR, Durham Region, YRT/Viva,
+Guelph, Burlington, Barrie, Kingston and Waterloo Region (ION light rail).
+City-core rail (trams, light rail, streetcars and metro) is Transit's, not
+Rail's: the Rail layer draws railway only. Mode silhouettes
 identify buses, trolleybuses, trams, cable cars, subways, monorails, trains,
 funiculars, gondolas (aerial lifts), ferries and unclassified vehicles.
 
@@ -7401,11 +7684,66 @@ funicular, and Bucharest, Cluj-Napoca and Turin's trams, trolleybuses and metro
 lines (and Turin's Sassi–Superga rack tramway, typed a funicular in its
 routes.txt). Route-id hints also cover TransLink's rail, Gold Coast light rail
 and ferries, and Adelaide Metro's trains, trams and SeaLink ferry; their other
-routes stay buses by default. Le Havre's funicular is a correction, not read from routes.txt: its
+routes stay buses by default. Route-id tables from each operator's static GTFS
+give the trams of Bordeaux, Montpellier (lines 1 to 5), Minneapolis (Blue and
+Green lines), Charlotte (LYNX), Cincinnati (the Connector) and Seattle (the
+two streetcar lines), SEPTA's trolleys and its Norristown High Speed Line
+(metro), and Denver's light rail and commuter rail. ION, the Manyōsen and the
+Toyama city tram are tram-only feeds. These feeds bring positions only: no
+route lines, stops or delays.
+
+**Timetable positions.** A vehicle record may name where its position came
+from (`positionSource`, `TRANSIT_POSITION_SOURCES` in `sources/transit`):
+`gps`, reported (meant when a record names none), or `schedule`, placed from
+its timetable by a server that serves such vehicles. The bundled proxy
+serves reported positions only. A vehicle placed from its timetable is drawn
+at 0.6 of its colour's opacity inside a hollow ring, as its glyph (never a
+view sheet, true size or 3D model), and its card reads "Timetable position"
+where the report age goes. A record naming any other source is not drawn.
+Rail draws a train a server placed the same way.
+Le Havre's funicular is a correction, not read from routes.txt: its
 route hint and its correction both say funicular. Vilnius publishes no route ids in its positions, so
 its trolleybuses read as buses. TransLink labels drop the GTFS version and
 Cairns's `C` prefix (`C123-33` reads as route 123). Retained history classifies
 its epochs the same way, so a trail joins the live vehicle.
+
+**Feed filters.** An entry's `keepVehicle` (`transitKeepsVehicle`,
+`src/data/transitFeeds.js`) is applied in the proxy (`buildTransitSnapshot`,
+`src/data/transitProxy.js`) before a snapshot is cached, served, retained or
+counted. The SEPTA, King County, Cincinnati and Charlotte feeds keep only
+their tram and metro routes: those operators' buses are not registered. MBTA,
+CapMetro (MetroRail, route 550), HSL, TransLink South East Queensland, Adelaide
+Metro and Denver RTD drop their trains, and Entur drops the Vy, Go-Ahead,
+Flytoget and SJ Nord journeys on the lines the Rail layer draws
+(`src/data/norwayTrainLines.js`): the Rail layer draws them, so each train is
+drawn once. Vy's replacement buses, which run under train line ids, and trains
+on lines Rail does not list stay here. Prague's S and R trains and Entur's
+other train operators stay here, on the Rail chip.
+
+**Categories.** The Transit row has a Show/Hide chip per category, as Flights,
+Vessels and Rail have: Bus (bus, trolleybus), Tram (tram, cable tram), Metro
+(subway, monorail), Rail (rail, commuter rail among it), Ferry, Cable (aerial
+lift, funicular) and Other (a vehicle of no known mode), all shown by default
+(`TRANSIT_CATEGORIES`, `transitCategoryOfMode`,
+`src/layers/transit/categories.js`; chips in `src/layers/transit/controls.js`,
+worded with the `transit category` context). A vehicle's category follows its
+mode, so an extended route type places it as it places the mode: 200 and
+700–716 (a school bus, a rail replacement bus, an on-demand service) are Bus,
+900 Tram, 400–405 Metro, 100–117 Rail, 1000 and 1200 Ferry, 1300 and 1400
+Cable, and air, taxi and miscellaneous services Other. A shown chip carries the
+map colour of its main mode and its count of held vehicles. A hidden category's
+vehicles leave the visible set at once: no icon, model, rotation, detection
+label or analyst record, and they leave the row count and each feed's number in
+the coverage line. They stay held and keep playing, so showing the category
+again draws them where their playback has reached, without a fetch. The
+selected vehicle and the one a first-person view holds stay drawn, selected and
+counted while their category is hidden; let go, they hide with it. `pickById`,
+`trackById` and `focusVehicle` refuse a vehicle of a hidden category. The
+toggles are the layer's params (`getParams`/`setParams`) and travel in both
+share-link forms as the `transit` options `bus`, `tram`, `metro`, `rail`,
+`ferry`, `cable` and `other` (long-form tokens `j.b`, `j.t`, `j.m`, `j.r`,
+`j.f`, `j.c`, `j.o`), written only when hidden, so a link from before them
+shows every category.
 
 Retained transit history uses the same outlier quarantine as live observations and
 preserves the active live bracket. Rejected reports do not publish route or mode
@@ -7454,6 +7792,16 @@ The catalog and source tests pin that distinction and the MBTA / MassDOT credit.
 Epoch metadata grows as contexts arrive. Snapshot members are protected during
 ingestion, eviction uses receipt-ordered queues, and capacity loss is disclosed
 when history is recreated.
+
+**Tracking.** A click on a vehicle selects it and centres it once; a second
+click on the selected vehicle, or its card's Follow (`trackById`), tracks it
+as a vessel is tracked: the camera follows its marker where the layer draws
+it, gliding between reports, framed about 1.5 km south of and above it
+(east-north-up, as a vessel's; `createVehicleFollow`, `src/data/followed.js`),
+and its trail stays drawn. Transit has no stops to show. The follow ends,
+leaving the camera where it is, when the vehicle is deselected (Escape, a click
+on anything else, another layer's selection, the vehicle leaving its feed, the
+layer turned off).
 
 **Surface and route limitations.** Heights are aligned to work with Google 3D
 tiles. Draped history is prepared on selection even while marker floors are unresolved;
@@ -7647,22 +7995,36 @@ refreshes. A 304 confirms contact without appending history. Missing vehicles
 are removed after two missed polls; reports older than ten minutes and feeds
 silent for five minutes are removed. Credits appear when the feed is used.
 
-**Rail.** Rail is off by default, and share links use token `02`, with five
-boolean options for its categories: `t` (urban), `l` (local), `r`
-(regional), `n` (national) and `i` (international), all on by default. It sits
-in the Movement panel directly after Transit and before Bike Share. The layer
-lives in `src/layers/rail/` and is built by `src/app/layers/rail.js`; feeds are
-registered in `src/data/railFeeds.js`.
+**Rail.** Rail is off by default, and share links use token `02`, with four
+boolean options for its categories: `l` (local), `r` (regional), `n`
+(national) and `i` (international), all on by default. A link written while
+Rail had an urban category (`t`) still opens, the token ignored; `t` is not
+given to another rail option. Rail shows railway only: S-Bahn, RER and
+commuter rail, regional, national and international trains. City-core rail
+(trams, light rail, streetcars, metro, Stadtbahn and tram-trains) is the
+Transit layer's, drawn from the operators' own feeds there. Transit registers
+no static GTFS or trip updates for them, so a selected tram shows no route
+line, stop names, next stops or delays, which Rail gave the feeds whose pack
+was built. Rail sits in the Movement panel directly after Transit and before
+Bike Share. The layer lives in `src/layers/rail/` and is built by
+`src/app/layers/rail.js`; feeds are registered in `src/data/railFeeds.js`.
 
-Every train shown is live: it is where its operator last reported it, by GPS
-or, for Irish Rail, by the station or timing point the signalling last
-reported. No train is placed or moved from a timetable, and a feed whose live
-positions fail shows as unavailable while its trains age out as any quiet
-train does. Below a 3,000 km altitude gate (with 150 km hysteresis), the layer
+Every train the bundled proxy serves is live: it is where its operator last
+reported it, by GPS or, for Irish Rail, by the station or timing point the
+signalling last reported. The layer places or moves no train from a
+timetable, and a feed whose live positions fail shows as unavailable while its
+trains age out as any quiet train does. A server may serve trains it placed
+from their timetable (`schedule`, `RAIL_POSITION_SOURCES`). A train's source
+is its record's `positionSource`, else its answer's `positions`, else its
+feed's `positions`, settled once as it arrives: trains placed from their
+timetable are drawn as their category's
+badge hollowed to a ring at 0.6 opacity (never a view sheet, true size or 3D
+model), lose to any live copy of the same train, and their card reads
+"Timetable position" where the report age goes. Below a 3,000 km altitude gate (with 150 km hysteresis), the layer
 polls every 15 seconds each listed feed whose coverage circle contains the
 centre of the view; a feed already polled stays active 40 km past its edge. A
 feed's trip updates are polled every 30 seconds while one of its trains is
-selected and its schedule pack is loaded. The registry lists 30 feeds, all
+selected and its schedule pack is loaded. The registry lists 19 feeds, all
 switched on and all keyless: every realtime feed and every static timetable
 is published for anyone to fetch, so no feed needs a key, an account or a
 registration, and no rail request carries a credential.
@@ -7677,34 +8039,27 @@ pack's routes (`railFeedNeedsSchedulePack`), so `/api/rail/feeds` lists them
 only once `<id>.schedule.json` is in the pack directory (`publicRailCatalog`).
 The server checks that the file exists, never reading it for this, and keeps
 each answer for 60 seconds; the catalog itself is sent with `max-age=300`. So
-a host that has built nothing shows 28 feeds, in 22 regions, and the other two
+a host that has built nothing shows 17 feeds, in 13 regions, and the other two
 appear as their packs are built. The browser reads the catalog once per layer
 instance; until it answers, or while it fails (asked again after 30 s,
 doubling to 10 minutes), only the feeds that need no pack are polled. A feed
-the catalog lists without live positions is never polled.
+the catalog lists with positions of a source the layer does not draw
+(anything but `gps`, `event` or a server's `schedule`) is never polled.
 
-Five enabled feeds publish no licence for their train positions and are used
-on the basis their entries record, which is never a licence and never
-credited as one: MARC on what its publication says, and METRO light rail on
-the basis the Transit layer uses for the same file. Tri-Rail and Charlotte's
-LYNX are used without a published licence by project owner decision. The fifth is Irish Rail, whose train positions publish no licence
-while its NTA timetable is CC BY 4.0. The
-Montpellier tram's GTFS is ODbL, so the packs built from it are ODbL too: a
-deployer who serves them publicly makes them subject to the same licence,
-offered under it with the attribution kept, and France's national access
-point adds that a re-shared derived database must be published on
-transport.data.gouv.fr in its original format.
+Three enabled feeds publish no licence for their train positions and are
+used on the basis their entries record, which is never a licence and never
+credited as one: MARC on what its publication says, and Tri-Rail without a
+published licence by project owner decision. The third is Irish Rail, whose
+train positions publish no licence while its NTA timetable is CC BY 4.0.
 
-By position source, 29 feeds publish live GPS. 13 are in the US: Metro-North,
-LIRR, MBTA, SEPTA Regional Rail and trolleys, MARC, Tri-Rail, RTD, CapMetro,
-METRO, Charlotte's LYNX, the Seattle Streetcar and Cincinnati's Connector. Three are in Australia: Citytrain, G:link and Adelaide Metro. The
-remaining 13 are GRT ION in Canada, VR in Finland, Renfe long and medium
-distance and Cercanías in Spain, the four Entur operators in Norway (SJ Nord
-through SIRI VM), KTMB in Malaysia, the Bordeaux and Montpellier trams in
-France, and the Manyōsen and Toyama trams in Japan. Irish Rail publishes the
-station or timing point the signalling last reported.
+By position source, 18 feeds publish live GPS. 8 are in the US: Metro-North,
+LIRR, MBTA, SEPTA Regional Rail, MARC, Tri-Rail, RTD and CapMetro. Two are in
+Australia: Citytrain and Adelaide Metro. The remaining 8 are VR in Finland,
+Renfe long and medium distance and Cercanías in Spain, the four Entur
+operators in Norway (SJ Nord through SIRI VM) and KTMB in Malaysia. Irish Rail
+publishes the station or timing point the signalling last reported.
 
-22 feeds register trip updates; on a feed whose pack is built their delays
+14 feeds register trip updates; on a feed whose pack is built their delays
 reach the selected train's stops. Irish Rail and SJ Nord publish none, but
 each train's report states its delay: with the pack built, that delay moves
 the train's stops and the run its report is matched to, in the browser and,
@@ -7748,13 +8103,13 @@ by `builtAt`, so a browser never keeps one of them past a rebuild. The browser a
 30 s, doubling to 10 minutes. LIRR and Metro-North, whose positions and trip
 updates are one document, are fetched once per freshness window for both.
 Each feed's classifier runs on every decoded vehicle; only trains leave the
-server, each tagged with a `category` (`transit`, `local`, `regional`,
-`national`, `international`) and a `mode` (`rail`, `metro`, `tram`).
-Everything else, buses in a mixed feed included, is dropped and counted as
-`dropped`. There is no disk cache and no history.
+server, each tagged with a `category` (`local`, `regional`, `national`,
+`international`) and the `mode` `rail`. Everything else, buses and city-core
+rail in a mixed feed included, is dropped and counted as `dropped`. There is
+no disk cache and no history.
 
 **Packs.** `scripts/build-rail-paths.mjs` builds, for each feed it is given
-that has a static GTFS (29 of the 30), a path pack (`<id>.json`: the
+that has a static GTFS (all 19), a path pack (`<id>.json`: the
 operator's track shapes) and a schedule pack (`<id>.schedule.json`: routes,
 stops, stop patterns, run-time profiles and the service dates of a window) into `--out`, else `RAIL_PATHS_DIR` when the build's own environment sets it (the folder the server reads), else `.cache/rail-paths/`, which is gitignored. A
 build names its feeds (`--feed <id>`, repeatable) or passes `--all` for every
@@ -7795,9 +8150,7 @@ every route of a mode-specific feed. A frequency-based trip
 (`frequencies.txt`) becomes one run per departure, `<trip_id>@<HH:MM:SS>`, on
 its template's stops and run times. A stop the GTFS gives no coordinates,
 which some feeds write as (0, 0), is left out of the run with its times, so no
-line is drawn to it; a run needs two located stops. The Toyama tram has no
-static GTFS registered, so it has no packs and its trains move in straight
-lines between reports.
+line is drawn to it; a run needs two located stops.
 
 **Duplicates across feeds.** Where loaded feeds carry the same train,
 `src/layers/rail/dedupe.js` draws it once. Copies from different feeds match
@@ -7809,7 +8162,8 @@ read too, and numbers that differ are different trains. A short line name
 (S1, RB 1, U6) names a line many trains run: copies on different lines are
 different trains, and copies on one line match only in the same category
 within 15 km, the nearest pairs first. The copy drawn is scored by its
-position source (live GPS, then station reports), then by its line (bound to
+position source (live GPS, then station reports, then a server's timetable
+placement), then by its line (bound to
 its operator's shape in a built pack, then without one). A drawn copy stays
 until another scores strictly higher, and the comparison runs once per poll,
 never per frame.
@@ -7822,10 +8176,9 @@ stop whose id names Ukraine or whose position is inside its borders, either
 being enough, so an id naming another country does not keep a stop that
 lies inside. The proxy drops every live position inside it, for every feed.
 
-**Categories and markers.** Each train is a disc in its category colour (urban
-`#FF7A59`, local `#F2D04B`, regional `#7BE495`, national `#5AB8FF`,
-international `#C58BFF`) with a white glyph for its mode: a train front, a tram
-with a pantograph, or an "M" for metro. The layer row shows one chip per
+**Categories and markers.** Each train is a disc in its category colour
+(local `#F2D04B`, regional `#7BE495`, national `#5AB8FF`, international
+`#C58BFF`) with a white train front. The layer row shows one chip per
 category, which hides or shows that category, and a colour legend with live
 counts for the categories present. On photorealistic tiles a train's height
 is sampled from the rendered mesh at points on its own line
@@ -7861,31 +8214,30 @@ out of use for ten minutes gives back its network, path pack and schedule
 pack; they load again when it is next used. The selected train's line, its
 operator's shape from the path pack, is drawn ahead of it and, fainter,
 behind it. Clicking a train opens a card titled with its route or headsign,
-with at most six lines under it: category, mode, feed and region; displayed
+with at most six lines under it: category, feed and region; displayed
 motion and position source ("Live GPS" or "Estimated from station reports");
 the next and previous stops with their times and delays where the schedule
 pack gives them; report age (marked "feed time" when the feed stamps the
 header rather than the train) and display delay; reported speed and heading;
 the last reported stop status where no stops are known; and the vehicle id.
-Metro trains are shown at street level, as in Transit, and the card says so.
 
-**Camera.** Selecting a moving train gives it the camera as selecting an
-aircraft does: Cesium's tracked entity rides on the train's marker, framed
-2.5 km out and 35° down along the camera's heading (`WORLD_FOCUS_FRAMING.train`),
-and a drag or a zoom orbits or zooms around the train. A train counts as
-moving while it glides between reports, waits at a stop with its departure
-already reported, or waits for its next report after its last two moved it
-at least 15 m. Any other train (parked, known from one report, or not heard
-from for 90 seconds) gets one fly-to with the same framing, as a vessel does;
-in the Cockpit that fly-to is refused with "Exit cockpit to fly to a train".
-The follow lets go, leaving the camera where it is, when the train is
+**Camera.** A click on a train, moving or not, selects it and centres it
+once, keeping the camera's distance and angle (`src/data/clickSelect.js`);
+in the Cockpit that flight is refused with "Exit cockpit to fly to a train".
+A second click on the selected train, or its card's Follow (`trackById`),
+tracks it as a vessel is tracked: the camera follows the train's marker where
+the layer draws it, gliding between reports, framed about 1.5 km south of and
+above it (east-north-up, as a vessel's; `VEHICLE_FOLLOW_RANGE_M`,
+`createVehicleFollow` in `src/data/followed.js`), and its line and stops stay
+drawn. The follow lets go, leaving the camera where it is, when the train is
 deselected (a click on anything else, Escape, its category hidden, the train
-leaving its feed, the layer turned off) or another train is selected, which
-takes the camera in turn. An aircraft or satellite tracked by another layer
-clears the selection too; a navigation that only releases the follow camera
-(a search, a fly-to) keeps the train selected. When the duplicate filter moves
-the selection to another feed's copy of the train, the follow stays and
-glides to the new copy over 1.2 seconds.
+leaving its feed, the layer turned off) or another train is selected. Another
+layer's selection, or anything else the camera starts following, clears the
+selection too; a navigation that only releases the follow camera (a search, a
+fly-to, the card's Following pressed again) keeps the train selected. When the
+duplicate filter moves the selection to another feed's copy of the train, the
+follow moves to that copy without framing it again; it keeps the key and name
+of the copy it started on, which the open card names.
 
 **The selected train from far out.** While a train is selected its feed stays
 polled at any altitude and wherever the camera looks, so the train, its line
@@ -8391,7 +8743,7 @@ silently demoting every later lookup for the session.
   `activeCameraCardEnabled` presentation option publishes it as a
   protected card. Disable tears the tier down completely.
   The cards do not change coverage or viewshed.
-- **Satellites**: every point moves every frame. Each satellite's SGP4 sample (position, velocity, gravity and its rate of change; `src/layers/satellites/motion.js`) is reckoned forward or back to the world time and turned into the Earth-fixed frame, so points glide at any play speed instead of stepping once a second. Core satellites take a fresh sample every second, or as soon as the world time is 30 s from their sample (fast play, a seek), which keeps every point within about 10 m of SGP4; Starlink extras are sampled round-robin, more per frame the faster time plays, and a point more than two minutes from its sample waits for the next one. Hidden points are not moved until shown. Orbit rings rotate about Earth's Z by ΔGMST every ~1s (exact inertial→ECEF compensation; no SGP4 re-runs); the tracked satellite propagates per frame with one shared epoch for dot/label/camera. The tracked ISS holds <1km perpendicular to its ring. Pass prediction (`src/data/satellitePass.js`; `getNextSatellitePass`, `getNextIssPass`) scans at 20s, bisects rise/set to ~0.2s, fits the peak with a parabola, and marks a pass visible when the satellite is outside a cylindrical Earth shadow while the observer's Sun is at or below −6°. `next_iss_pass` preserves its geometric-pass ordering and appends visibility metadata. General `next_satellite_pass` accepts a loaded NORAD ID or unambiguous name, searches 24 hours and optionally requires estimated visibility. These estimates do not account for weather or satellite brightness.
+- **Satellites**: every point moves every frame. Each satellite's SGP4 sample (position, velocity, gravity and its rate of change; `src/layers/satellites/motion.js`) is reckoned forward or back to the world time and turned into the Earth-fixed frame, so points glide at any play speed instead of stepping once a second. Core satellites take a fresh sample every second, or as soon as the world time is 30 s from their sample (fast play, a seek), which keeps every point within about 10 m of SGP4; Starlink extras are sampled round-robin, more per frame the faster time plays, and a point more than two minutes from its sample waits for the next one. Hidden points are not moved until shown. Orbit rings rotate about Earth's Z by ΔGMST every ~1s (exact inertial→ECEF compensation; no SGP4 re-runs); the tracked satellite propagates per frame with one shared epoch for dot/label/camera. The tracked ISS holds <1km perpendicular to its ring. Pass prediction (`src/data/satellitePass.js`; `getNextSatellitePass`, `getNextIssPass`) scans at 20s, bisects rise/set to ~0.2s, fits the peak with a parabola, and marks a pass visible when the satellite is outside a cylindrical Earth shadow while the observer's Sun is at or below −6°. `next_iss_pass` preserves its geometric-pass ordering and appends visibility metadata. General `next_satellite_pass` accepts a NORAD ID or a name, compared without case, spaces or punctuation ("sentinel 2" is SENTINEL-2A and -2B), a constellation (GPS, GLONASS, Galileo, Starlink) or a Satellites layer `category`, and searches every CelesTrak group it loads (Starlink's only when named; a group that fails is skipped while another answers). Several satellites give the one that rises first: one already overhead counts from its next pass, and a satellite under 1.5 revolutions a day (geostationary and other high orbits) never wins. It searches 24 hours and optionally requires estimated visibility. These estimates do not account for weather or satellite brightness.
 - **Space Missions (30d)**: recent launches render as bounded shared-host, horizon-occluded mission markers using Launch Library 2 v2.3 detailed records. Enabling the layer opens its missions list in Context's Inspect view. Opening the list preserves an active camera follow, and Back restores the followed card. Satellites follows the dependency rule in Contacts and Space Missions. Disabling Missions removes the roster and restores the dependency changes still owned by Missions. Mission orbit lookup uses the loaded catalog and the active-orbit feed, with an approximate path if neither has a match. An explicit user or voice Satellites OFF requested after Space Missions ON exits Space Missions, including after returning from Stories; scene, story, preset and other programmatic Satellites changes do not. The controls under the Space Missions row cycle through available launches. Selecting a mission isolates its launch-to-orbit transfer and dashed satellite orbit, shows its own card in Inspect with Replay, Fly to and Pin above the fact rows, and animates a small phase-colored marker along the exact displayed Cartesian samples. Marker hit testing drill-picks through photorealistic tiles so the depth-test-free tactical dot remains reliably selectable. Clicking the launch name on the globe selects and focuses the same mission as its dot (in the cockpit, which holds the camera, a mission chosen by its name, its dot or the layer row's arrows is selected without flying to it, also once its orbit arrives); what is drawn beneath the name is not picked, and the other layers still hear the click as one on the name. The name is an interactive world-overlay label, so it is the card on top for every click handler (`clickCard`, `isUnderOtherCard` in `src/data/pickRegistry.js`): no other layer selects, turns on, focuses or opens the link of a contact, card or camera that lies under the name, and their selections stay. The selected pad is the camera's zoom pivot: the overview remains centered on its launch site, wheel zoom approaches that site instead of drifting elsewhere, and camera pitch progressively changes from global nadir to an oblique close 3D view. Its protected shared-host callout remains visible and expands to include both mission and launch-site names. **Fly to** flies directly to a 12 km oblique frame around the selected launch site and retains the same anchored zoom/orbit behavior. **Replay** resets the selected marker at the pad, frames it from an oblique third-person angle, and follows it through the mission-specific compressed ascent directly into one orbital lap at the default `1×` rate. A live `0.25×`–`4×` slider changes ascent and orbit playback speed; adjusting it mid-replay preserves the current path position and historical mission timestamp. Re-entry/recovery cannot be inserted into replay. At orbit insertion the camera smoothly pulls back over the first fifth of the orbital replay and pitches to a globe-scale nadir view while continuing to target the moving replay point. Replay Cancel, mission navigation, deselection, layer disable, and data refresh all release camera ownership. Reconstructed paths are one continuous 128-sample geodetic curve: horizontal departure begins near zero while altitude rises quickly, then the climb progressively bends toward insertion with no hard corner. Unmatched orbit fallbacks are smooth planar inclined rings rather than longitude/latitude ground-track curves. The mission's card lists disclosed payload names, types, operators/manufacturers, mass, multiplicity, and destination when supplied; an empty payload collection shows `PAYLOAD DATA UNAVAILABLE`. Launcher, spacecraft, and recoverable payload stages each get a fact row with serial/flight/reuse details, recovery outcome/type, destination, and final coordinates when those records exist; an empty recovery collection omits the section. Stage recoveries with confirmed coordinates use those coordinates; return-to-launch-site records use the pad; downrange-only records receive an explicitly labeled estimated endpoint along the ascent azimuth. Available endpoints render as static 2 px dashed descent/recovery paths with a fixed final-position dot and an estimated atmospheric-interface segment when applicable. The ascent is geodetically densified above the ellipsoid toward the orbit's nearest insertion point, then rendered with `ArcType.NONE`, so it neither cuts through Earth nor separates from the marker. Because LL2 does not normally supply continuous ascent telemetry, pad-to-insertion paths without upstream trajectory samples are labeled `RECONSTRUCTED ESTIMATE` / `ASCENT ESTIMATE`; only supplied trajectory samples receive the replay wording. Selected-orbit framing fits the complete ring, rear-side linework uses normal scene depth occlusion, and current distance, speed, and callout data come only from a launch-year-validated satellite match. Both the loaded-catalog and active-TLE lookups read the launch year from the TLE international designator through one parser (`src/sources/tle.js`); a blank or malformed designator is an unknown year, which skips the year check rather than rejecting the match. Speed is the magnitude of the SGP4 inertial velocity vector at the same propagation epoch as position, displayed in km/s with km/h available as hover detail. Unavailable operator, site, launch-time, orbit, current-altitude, and speed values omit their detail rows instead of reserving panel space with placeholders. Newly launched payloads absent from the core operational groups use CelesTrak's cached active TLE feed as a lookup-only fallback; weak constellation-name matches are rejected. The replay callout maps compressed animation progress onto Launch Library's mission-relative timeline, showing the historical UTC date/time at the marker's current path position; unavailable timelines remain explicit. Matched live satellite positions propagate at one-second cadence and use a distinct green dot/callout with the current UTC date/time.
   When no mission is selected, the missions list in Context's Inspect view pages through every launch in the rolling window by launch time, with its name and launch date. Hovering or keyboard-focusing a row shows four compact cyan corner brackets on its corresponding globe dot, rotates the globe at the current zoom to center it, and gives its label declutter priority without selecting it; the globe label remains unbracketed. Selecting a row opens the mission's details and keeps any active follow. With no active follow, the row also frames the mission. Picking the globe marker releases an active follow before framing the mission. The replay vehicle is one screen-space SVG/CSS HUD overlay rather than separate Cesium billboard, label, and reticle graphics. It is hidden during ordinary Fly to and manual close views, where the standard selected launch-site label remains visible, and exists only while ascent replay is active. Its fixed pixel scale is shared by ascent and insertion, so camera range never resizes the rocket on screen before the phase boundary. Generic Launch Library pad names are reduced to their identifying suffix, and replay timestamps use a cyan state title over unprefixed white UTC date/time values. **Replay** holds the unframed cyan/white rocket at the pad for a real-time `T−10` countdown, transitions through `LIFTOFF`, and attaches six tapered cyan/white ellipse waves directly below it from liftoff through insertion to convey thrust without adding scene geometry. While replay is active, the single start button is replaced by compact Play, Pause, and Cancel icon controls. Pause freezes countdown or mission time, vehicle/stage positions, camera target, labels, and thrust-wave animation; Play resumes from that exact frame, and Cancel releases replay camera ownership. The rocket and thrust group rotates from the path's live screen-space tangent, so its nose follows the visible ascent curve while the adjacent text remains upright. The camera begins as a close oblique launch chase, then smoothly widens between roughly 120 and 420 km vehicle altitude into a higher oblique context view that keeps the moving rocket targeted while exposing the ascent bend and orbit connection. At insertion the rocket/thrust glyph is replaced by the fixed-size cyan orbit dot, which follows the same orbit path and callout and which the camera follows through the globe-scale orbit pullback. The chase camera limits per-frame yaw changes across heading wraps so it cannot abruptly cross in front of the vehicle and make ascent read in reverse; the replay-speed slider affects mission playback but not countdown duration.
   Mission world text has no native `LabelGraphics`: overview launch markers publish at most 48 ambient candidates for a 24-winner budget, while selecting a mission clears that overview source and publishes its launch-site callout, stage re-entry annotations, live/estimated payload-position readout, and orbit annotation as protected selected-lane entries. Each entry keeps its mission label's text and color. Static anchors reuse the Cartesian values used to build their mission geometry; the moving payload entry reads the layer's per-frame live-position cache; catalog-backed orbit annotation positions are cached in the same one-second matrix update that realigns the orbit primitive. Keyhole edge fade, horizon culling, final collision placement, and UI exclusion are owned by the shared host. Deselect restores the bounded overview, and refresh, disable, and destroy replace or clear both mission sources.
@@ -8696,8 +9048,8 @@ and unreachable upstream (502/504) separately from road geometry.
   first, activates the Contacts sub-view, and returns the settled 250 km window.
   Its `aircraft` count is the exact civilian-plus-military total when both feeds
   can answer, or `unknown` when either component is unavailable.
-- Cockpit's top vision switch cycles all six map looks: Normal, CRT, NVG,
-  FLIR, Anime, and Noir. Entry selects the matching map style without adding
+- Cockpit's top vision switch cycles all six map looks: Normal, FLIR, NVG,
+  CRT, Noir, and Anime. Entry selects the matching map style without adding
   a duplicate carousel item. There is no empty `NONE` entry.
 
 ### Live AIS Vessels
@@ -8758,7 +9110,7 @@ and unreachable upstream (502/504) separately from road geometry.
 - **AIS feed watchdog:** feed liveness is judged by DATA, not
   socket state — AISStream can complete the handshake and then deliver
   nothing forever. `/api/vessels` reports `live | stale | reconnecting |
-  down | auth-failed` (plus `missing-key`/`unsupported`) with
+down | auth-failed` (plus `missing-key`/`unsupported`) with
   `silentForMs`, `reconnectAttempt` and `nextAttemptAt`. Silence is REPORTED
   at 120s and ACTED ON at 300s; recovery walks a 5s/15s/60s/300s ladder and
   then stops at a terminal `down` with a slow 15-min retry running behind it
@@ -8896,7 +9248,7 @@ drained. Missing or ambiguous output evidence remains conservative. Gemini
 retires its per-audio observer wrappers on close, replacement or session end,
 so repeated Stop/Start does not retain old audio instances until the panel closes.
 
-Automatic Voice Preview uses output from the active mounted provider, including late replies that may answer an older request. Manual panel choices remain until genuine local input rearms automatic presentation. Preview stays off when disabled, remains hidden in Cockpit, and retires on Stop or provider replacement. In the panel, the last reply stays until the next turn replaces it; only the voice card floating on a control without the panel hides 14 s after its last update. Display events do not grant command authority.
+Automatic Voice Preview uses output from the active mounted provider, including late replies that may answer an older request. Manual panel choices remain until genuine local input rearms automatic presentation. Preview stays off when disabled, remains hidden in Cockpit, and retires on Stop or provider replacement. In the panel, the last reply stays until the next turn replaces it; only the voice card floating on a control without the panel hides 14 s after its last update, and not while it lists rows that open their items. Display events do not grant command authority.
 
 Typed chat sits beside voice in the dock. Chat replies are silent and never
 request microphone access. The first message connects with the selected
@@ -8931,13 +9283,27 @@ key changes: `API_KEY_REJECTED` for a `401` or Gemini's `400` with reason
 OpenAI's `429` `insufficient_quota`. Each refusal answers `502` with its code,
 and the chat shows a matching message.
 
-Chat and the voice panel float above the command dock. Right-dock preferences
+From 721px wide, chat and the voice panel dock at the bottom-start corner
+(bottom-left, bottom-right in right-to-left languages): where the left panel
+stack opens its drawers, above the command dock's top edge and the HUD's
+bottom readouts, and beside a drawer open on that side, so the centre of the
+globe and the right column (Context, docked CCTV, Radio, the bottom-right HUD)
+stay clear; a docked panel takes only the height above what it sits on
+(`src/voice/panelLayout.js`). Dragging either panel's header more than 6 px
+tears it off to float where it is dropped, kept 8 px inside the viewport and
+put back inside when the window shrinks; Escape during the drag returns it to
+where the drag started without closing it. The header's Undock button tears a
+docked panel off; Dock eases a floating one back to its corner (240 ms, none
+with reduced motion). Voice and chat share one spot, kept in this browser as
+`gev.assistant.panelOffset` (absent while docked). Phones keep the sheet
+above the dock, with no drag and no Undock. The voice card floating on a
+control without the panel docks at the same corner. Right-dock preferences
 fall back to this layout. A voice or chat action that selects
 something (`select_nearest_aircraft`, `track_entity`) opens its card in the
 Context panel as a click on it does (`createContextCardOpener` in
 `src/ui/stores/entityCard.js`, handed to voice by the app). In Cockpit or
 when another card was picked while the action ran, the existing card stays.
-Minimized panels sit as a bar above the dock. Panel height animates when one panel replaces the
+Minimized panels sit as a bar at the panels' spot. Panel height animates when one panel replaces the
 other or the voice view changes. Minimized voice shows the last sentence from
 each side, and the empty Voice Preview suggests things to say until voice
 starts. Settings opened from chat keep chat's frame and show the shared AI
@@ -8975,7 +9341,15 @@ provenance before voice adds speech/card fields, with no new network requests
 or mutations.
 
 The voice card nested in the mic control (`voiceCard.js`) shows captions, plan
-steps and the result. `resultDisplay.js` is the one adapter from a result to
+steps and the result. Typed chat shows each turn's results under its reply
+(`ChatResultCard.vue`), as the tool gave them. In both, a ranked row that names
+an item (`VoiceResultRows.vue`, `src/voice/resultRows.js`) is a button: it
+selects the item by its `{ layerId, id }`, never its number, so an older chat
+turn's rows still open their own items, and flies to it without following
+while Context opens its card. The row of the item Context shows stays marked.
+An item that has left its live feed reads "No longer in feed" on its row and
+the camera stays. Rows that are part of a larger result show "5 of 293 shown".
+`resultDisplay.js` is the one adapter from a result to
 the card: builder results show as built, and analyst results show a title
 with their scope, window and caveats. Caveats are on the card; the model speaks
 one only when it changes the answer, and always says lower bounds and partial
@@ -9085,7 +9459,7 @@ I …" and "how to …" find a walk by the words people use: a layer's name
 map underneath ("change the map", "switch to OpenStreetMap"), the HUD,
 north or the compass, tilt, the globe or a reset ("get back to the globe"),
 sharing, clearing all layers, and drawing and measuring ("how to measure
-distance": open Utilities, press Draw, pick Line for a distance or Area for
+distance": open Tools, press Draw, pick Line for a distance or Area for
 its size). A leading `>` opens the
 command menu; use it for exact layer commands such as `> show flights`.
 
@@ -9182,7 +9556,11 @@ level) or a synonym, with a plural "s" allowed from four letters
 ("flights" yes; "a", "display", "Local", "Global", "new" no). "show
 flights" with Live Flights already on offers Live Flights, which then
 switches nothing; Military Flights, which also has the word, is only
-offered after it. Words about a layer after a switch are no place ("show radio
+offered after it. Recent Imagery is found by "satellite images", "Sentinel",
+"Sentinel-2", "Landsat", "Landsat 8/9", "HLS", and "recent", "latest" or "new"
+before "imagery" or "satellite imagery" (`ALIASES` in `src/ui/omnibarRows.js`);
+"satellite imagery" or "esri" alone stays the Esri map (`STACKS` in
+`src/ui/omnibarIntent.js`). Words about a layer after a switch are no place ("show radio
 stations", "show flights here"); without the switch the line may be a name
 ("Train Station"). A line of more than six words left over as a
 place (ten with a number in it), or of more than eight words that asks for
@@ -9537,12 +9915,12 @@ request viewbox and continues searching without that geographic preference.
 
 ### Manual Whiteboard Drawing
 
-- UTILITIES ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex; Esc cancels the shape in progress, and a second Esc — Esc on an empty session — leaves draw mode. **Clear** wipes the board (the shape in progress and every placed mark), so removing marks does not require the console or the microphone.
-- **Drawn shapes are listed under Draw like Import's files** (`src/ui/views/panels/DrawMarkList.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape shows its kind, and an unnamed line its length; a renamed line keeps its length (`Ridge walk — 950 m`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
-- Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the UTILITIES panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
+- TOOLS ▸ **Draw** turns the globe into a whiteboard drawn by hand. Pick a shape (icon buttons for Area, Rectangle, Freehand, Line and Pin) and a colour swatch for the next shape, click the vertices on the real world, and finish. A rectangle is dragged corner to corner, or clicked at two opposite corners; its sides run along meridians and parallels. Freehand is drawn with the button held down and finishes when it is let go: the samples (one per 3 px or more of movement, at most 4,096) are thinned to 0.5% of the outline's size and rounded off with two passes of corner cutting (`freehandRing` in `src/annotations/drawMode.js`). While a drag draws, the camera is held still; a release the map never reports (one with Shift, Ctrl or Alt held) is closed by the next press, which finishes a freehand stroke as drawn or takes a rectangle's opposite corner. Both finish as an area. **Keyboard contract, live only while Draw is on and never while you are typing in another field:** Enter finishes the shape (as does a double-click, and the two cannot both submit it — the session is replaced before the annotate call is awaited); Backspace removes the last vertex of a clicked shape; Esc cancels the shape in progress, a drag included, and a second Esc — Esc on an empty session — leaves draw mode. Draw has no Clear of its own: the map's marks chip (“● 3 Clear”) wipes the board in one undoable step.
+- **Drawn shapes are listed under Draw like Import's files** (`src/ui/views/panels/DrawMarkList.vue`, rows worded by `presentDrawMarks` in `src/annotations/drawMarks.js`): one row per hand-drawn mark (`manual: true`; voice marks are not listed) with its colour swatch, its name, and show/hide, fly-to and remove. The draw tool publishes the rows with the rest of its controls and answers the row actions (`renameDrawMark`, `recolorDrawMark`, `toggleDrawMark`, `flyToDrawMark`, `removeDrawMark`) through the display store; it republishes on the engine's `onChange`, so a voice clear or an expiry updates the list. Rows are keyed and updated in place: a board change never takes a name being typed (the field keeps its draft while focused) or the button under a click. The name is saved on Enter or on leaving the field, once; Esc restores it, before anything else and with the row's colours open too. Both keep focus in the field, so neither drops it to the page or leaves Draw. The swatch opens the five colours right after it (shown at the end of the row), with the current colour focused; the arrows, Home and End try another, and a click or Esc closes them and returns focus to the swatch. Both colour groups (the next shape's and a row's) are one `DrawSwatches` radio group with a single tab stop, coloured from `DRAW_COLOR_CSS`; on touch screens each dot answers a 24 px target. An unnamed shape's name field shows its kind. Under the name, a line's row shows its length and a drawn area's row its size and perimeter (`26.8 ha · perimeter 2.1 km`; `drawMarkMeasure`), in the page's language and in whole metres below 100 m; a pin shows none. On the map a line's label carries its length and a drawn area's label its size, named or not, and a rename or recolour keeps it (`Ridge walk — 950 m`, `Depot — 26.8 ha`). **Hidden** keeps a mark on the board at alpha 0, and the world renderer takes every one of its entities out (`show = false`), so no material that keeps its own colour (the line's flowing stroke) still paints it; the screen renderer does not project a hidden callout, so it cannot push a visible label aside; `fly_route` skips a hidden route; and with every mark hidden the annotations render hold is released. **Fly to** is an immediate navigation (`runImmediateNavigation('drawing', …)`), like Import's: Cockpit refuses it and a running orbit, follow or track lets go first. A line is framed by its whole path, across the antimeridian too.
+- Runtime entry: `createApplicationTools` (`src/app/tools.js`, behind the `src/standalone/tools.js` shim) calls `initDrawTool({ viewer, annotations, navigation, publish, connect, markActions })` after `initAnnotations` and defers its `destroy()`, so disposing the shell returns every DOM listener, the pointer subscriptions, the preview draw sets, the borrowed click actions and the `window.__gevDrawTool` handle. The live preview (a dashed rubber band, dashed behind the surface too through the line's `depthFail` style, and a dot per vertex) is two sets on the renderer's draw port, so the tool does not reach Cesium; the rubber band follows each move's `pickPosition`, the dispatcher's sensor-corrected pick-buffer point, as clicks do. Its controls are Vue views in the TOOLS panel (`DrawControls.vue`, `DrawMarkList.vue`) that render what the tool publishes to the display store and call its actions. That handle (`setActive`, `setShape`, `addVertex(lon, lat)`, `finish`, `cancel`, `clearAll`, `marks`, `setColor`, `diagnostics`) is the no-mouse test seam.
 - **The pointer, for any other tool.** `createApplicationTools` also returns `pointer` (`data/inputOwnership.js`): `claim(owner, { onLost })` takes the pointer as Draw does, from any tool holding it, and returns its lease; `onLost` is called once when a newer claim takes it, and the tool turns itself off there; `release(lease)` gives it back; `isFree()` lets the application's own click handlers yield, as the layers' do.
-- **Row actions are an application's own.** `createApplicationTools({ drawMarkActions })` hands `initDrawTool` buttons for drawn areas' and lines' rows; the standalone shell passes none, so the open-source build shows no new button and makes no new request. Each action (`drawMarkActions` in `src/annotations/drawMarks.js`) is `{ id, icon, label(name), shapes: ['area', 'line'], accepts?(geometry, shape), run({ id, shape, name, title, geometry }) }`: the icon a Material Symbols name, the label worded by the application, `name` the person's own and `title` the row's (the name, else `Area` or `Line · 950 m`), the geometry `drawMarkGeometry`'s `[lon, lat]` `Polygon` (closed; a `MultiPolygon` for an area handle with several parts) or `LineString`, longitudes wrapped into [-180, 180]. A pin, and a shape that crosses the antimeridian or has a part that cannot be given whole, has no geometry and is offered nothing. Malformed actions and repeated ids are dropped once, at construction. What `run` returns or resolves to is a note under the row (`role=status`; past 200 characters it is cut at a word with an ellipsis); the row is busy (`aria-disabled`, no second press) until it settles, a rejection or a throw clears the note and is logged (so an action words its own refusals and resolves with them), and a shape's note goes with the shape, so a late answer never lands on a removed one.
-- Contract: a finished shape is submitted through the SAME `annotationEngine.annotate()` the voice agent uses, with geometry supplied and `manual: true` (`type: area` + `ring`, `type: route` + `path`, `type: pin` + coordinates). `resolveSpec` short-circuits manual specs (`resolveManualSpec`) so no geocoder, Places or Overpass call is made. A drawn area is a real (not synthesized) outline and drapes solid; a drawn line is a `route` with `mode: 'manual'`, labelled with its length and never a travel time; a pin is a point. Drawn marks therefore render with the whiteboard look, persist, appear in `.list()`, and clear with `clear_annotations` / `.clear()`. A drawn shape is never merged with another as a duplicate: every one is drawn on purpose, and every one is unnamed until its row names it, so two pins dropped close together are two pins.
+- **Row actions are an application's own.** `createApplicationTools({ drawMarkActions })` hands `initDrawTool` buttons for drawn areas' and lines' rows; the standalone shell passes none, so the open-source build shows no new button and makes no new request. Each action (`drawMarkActions` in `src/annotations/drawMarks.js`) is `{ id, icon, label(name), shapes: ['area', 'line'], accepts?(geometry, shape), run({ id, shape, name, title, geometry }) }`: the icon a Material Symbols name, the label worded by the application, `name` the person's own and `title` the row's (the name, else its kind: `Area`, `Line`), the geometry `drawMarkGeometry`'s `[lon, lat]` `Polygon` (closed; a `MultiPolygon` for an area handle with several parts) or `LineString`, longitudes wrapped into [-180, 180]. A pin, and a shape that crosses the antimeridian or has a part that cannot be given whole, has no geometry and is offered nothing. Malformed actions and repeated ids are dropped once, at construction. What `run` returns or resolves to is a note under the row (`role=status`; past 200 characters it is cut at a word with an ellipsis); the row is busy (`aria-disabled`, no second press) until it settles, a rejection or a throw clears the note and is logged (so an action words its own refusals and resolves with them), and a shape's note goes with the shape, so a late answer never lands on a removed one.
+- Contract: a finished shape is submitted through the SAME `annotationEngine.annotate()` the voice agent uses, with geometry supplied and `manual: true` (`type: area` + `ring`, `type: route` + `path`, `type: pin` + coordinates). `resolveSpec` short-circuits manual specs (`resolveManualSpec`) so no geocoder, Places or Overpass call is made. A drawn area is a real (not synthesized) outline and drapes solid; a drawn line is a `route` with `mode: 'manual'`, labelled with its length and never a travel time; a hand-drawn area (`origin` not `'area'`) carries `areaM2` and `perimeterM` and is labelled with its size (`formatAreaText` in `src/data/distanceFormat.js`, which the draw tool's hint shares), while a voice area handle gets no size; a pin is a point. Drawn marks therefore render with the whiteboard look, persist, appear in `.list()`, and clear with `clear_annotations` / `.clear()`. A drawn shape is never merged with another as a duplicate: every one is drawn on purpose, and every one is unnamed until its row names it, so two pins dropped close together are two pins.
 - **A vertex is a lon/lat, and the mark is DRAPED.** Clicks are picked through `pickWorldFromScreen` — one of two scene helpers the annotation resolver factory (`src/annotations/resolver.js`) exposes alongside `sampleGroundHeight`, so the app has ONE depth-aware pick cascade rather than a second written beside it — which returns the height the pick landed on as well as the coordinate, so the live preview hangs on the roof or hillside under the pointer instead of sinking to sea level. The world renderer draws areas and routes with `clampToGround`, so the height is dropped at finish in one place (`finishSpec`) rather than being carried downstream and discarded silently: what you get is the outline you drew, lying on the surface beneath it.
 - **Draped marks classify onto `ClassificationType.BOTH`** — terrain AND 3D tiles — not onto 3D tiles alone. With `CESIUM_3D_TILE` alone, every area fill, area outline, route and arrow renders nothing on a keyless boot, where Cesium's own globe carries Esri/OSM imagery and there are no tiles to classify against: the labels appear and the geometry does not, for spoken and hand-drawn annotations alike. `scripts/qa-draw-tool.mjs` counts the mark's own colour in the rendered frame before and after a shape is finished, on a keyed AND a keyless server, so "the board says there is a mark" cannot pass for "the mark is on screen".
 - **A finished area is a CLOSED ring.** The fill polygon closes itself but the outline beside it is a polyline, so an open ring would draw every edge except the one back to the first vertex — a triangle with two sides. `finishSpec` repeats the first position at the end. A line is never closed: joining its ends would invent a segment nobody drew.
@@ -9593,7 +9971,7 @@ request viewbox and continues searching without that geographic preference.
 
 ### Import Your Own Files
 
-- UTILITIES ▸ **Import** reads GeoJSON (`.geojson`/`.json`), KML, KMZ and GPX from the picker or a file drop anywhere in the app. Each file gets show/hide, Fly-to and Remove controls. GeoJSON and GPX use the row's color; KML/KMZ retain their styles and show a hatched swatch. The file bytes remain on the device for the page session. Rendered overlays can appear in map screenshots sent through voice or other existing screenshot tools.
+- TOOLS ▸ **Import** reads GeoJSON (`.geojson`/`.json`), KML, KMZ and GPX from the picker or a file drop anywhere in the app. Each file gets show/hide, Fly-to and Remove controls. GeoJSON and GPX use the row's color; KML/KMZ retain their styles and show a hatched swatch. The file bytes remain on the device for the page session. Rendered overlays can appear in map screenshots sent through voice or other existing screenshot tools.
 - **Ground and height.** GeoJSON XYZ coordinates become ground footprints. KML ground lines/rings are tessellated; static recorded tracks preserve their original vertices, segment gaps and explicit altitude modes. KML with absolute/relative altitude keeps that meaning. Ground pins resolve in batches of 256 through the height service: the loaded terrain's height (0 on the bare ellipsoid, whose coarse tiles can sag far below it) and, in the nearby camera footprint on photoreal maps, the mesh height (`clampBatch`). They then draw as static icons in the file's own draw sets (pins, lines and shapes), with no per-frame clamping callbacks. GeoJSON lines and polygon edges follow rhumb lines, split into steps of at most half a degree. Each file's sets mount only after admission, follow its show/hide, and are removed with it. Settled camera/map-source changes and completed terrain loads refresh visible files through the same serial queue; distant points retain their latest available height. No detailed worldwide terrain sweep is started. Nearby mesh sampling can add requests/time; configured photoreal providers require separate validation. The depth test is disabled for ground pins, matching Draw's marker visibility policy.
 - **Navigation.** Row Fly-to uses `runImmediateNavigation('file', …)`; Cockpit can refuse it and existing follow/track ownership is released first. Automatic Fly-to is stamped when a batch is submitted and reasserted before flying. Pointer/wheel gestures and newer navigation supersede it, including time spent in the queue. Framing uses every finite visible point/path/polygon-hole/wall vertex plus rotated overlay bounds, with viewport-aware range and a nadir view. The target uses available terrain/cached ground height and the ground guard on arrival. Empty footprints never fall back to deferred `viewer.flyTo`.
 - **Clock.** Imports keep no clock and no time ranges: everything in a file draws at all times. KML times/view metadata are removed before loading; recorded tracks become static lines. GPX segments remain separate and GPX times are ignored. The shared clock stays unchanged.
@@ -9619,19 +9997,29 @@ chosen area, or its matching half at the date line. The tile marks coverage
 at the view center as unknown.
 
 - The layer sits in the Data Layers panel's Cameras group beside Cameras (CCTV); Mapped ALPR Cameras is in the Infrastructure group.
-- DATA ▸ **Recent Imagery** (`recent-imagery`, `src/layers/recentImagery/`) lists the last 30 UTC days of imagery for a selected box and drapes the days you pick: HLS S30 (Sentinel-2) and L30 (Landsat 8/9) at 30 m, and the VIIRS NOAA-21 daily overview at 250 m. Keyless and browser-direct: NASA CMR for which days have HLS granules in the box (`catalog.js`, both collections concurrently, paged with `CMR-Search-After` up to 2,000 records each, `truncated` against CMR `hits`), GIBS WMTS for tiles, Worldview Snapshots for thumbnails and exports. CMR gets a box across the dateline as one bounding box with west > east and reads it as the short box. Worldview's `Data-Present` header is the only availability signal: GIBS answers an empty tile with HTTP 200, and the JPEG overview would drape black, so a day confirmed empty never drapes.
-- **Box.** SELECT BOX (`src/ui/imageryBoxTool.js`) claims the pointer like Draw, borrows the stock click actions and freezes the camera only mid-drag; USE VIEW takes the camera rectangle; `boxFromPinAt` grows a 10 km box. Boxes must be ≤ 1,000 km a side and inside the Web-Mercator limit (`validateBox`). A drag whose corners are more than 180° of longitude apart is the short box across the dateline (west > east), measured on that short arc. The draw port previews the wrapped rectangle and its dashed outline during the drag. Worldview Snapshots rejects a west > east BBOX, so EXPORT (`Select one side of the dateline`) and `get_recent_imagery` (`The area must not cross the antimeridian`) refuse a dateline box without requesting one. A refusal (`boxError`, including the tool's own via `reportBoxRefusal`) stays at the top of the panel until a box succeeds; a view over the cap is refused with its size, never shrunk. An oversized box or view (`Box is … km wide · limit 1,000 km`, `View is … wide · …`) sets the hint to `Zoom in or draw a smaller box` and enables ZOOM IN: `zoomToFit()` flies top-down (1.2 s) to the refused box's centre, or the ground under the canvas centre for a view, at the height whose view is about 400 km wide for the canvas aspect and the camera's vertical FOV (`fitViewHeightM`, clamped 5–400 km), and returns that height.
-- **Modes, pins and the preview.** The mode is explicit: `image` (one pinned day, slot `a`), `basemap` (that day on the left of a swipe, the basemap on the right: slot `a` splits LEFT and there is no second layer) and `ab` (day `a` left, day `b` right). `setAssignment(slot, key | null)` / `toggleAssignment(slot, key)` pin and unpin; a day is in one slot at most (pinning it in the other slot moves it) and an empty day cannot be pinned. `setMode()` keeps both pins; `b` only drapes in `ab`. While the mode's first empty slot exists the focused day previews in it: a click at once, arrow keys after 250 ms of quiet (`FOCUS_DEBOUNCE_MS`, one timer, last day wins); an unprobed day is followed and previews when its probe says present, an empty or unknown day never drapes and the previous preview stays. A pin change drops the preview until focus moves again, and unpinning takes that layer off at once. `rankLatest` picks START HERE coverage first (a present HLS day whose footprints cover the box, or have none, beats a newer sliver), then newest with all granules ≤ 20% known cloud, then newest; slivers only as `partial`; else the newest non-empty VIIRS day; it is focused and previewed after each search when nothing is pinned. When that day probes empty the next ranked day takes over, and focus still on the empty day moves with it, so the successor drapes once its probe says present; a day the user picked meanwhile, still being probed or debounced, keeps the slot instead (and the Esri lease while it waits), and if that pick probes empty, fails, loses its source or gives way to an empty card the hand-over goes ahead. Escape clears the preview (`clearPreview()`), then cancels the box tool; with neither, the readout leaves it and it falls through to Context — with SELECT BOX armed too, through the tool's `onEscape` interceptor wired in `createApplicationTools`. Pins, mode, box and split changes made in the panel are published with `adoptLayerParams`, never while a share link is being applied.
-- **Rendering.** Each of the two slots owns up to two GIBS layers through the renderer's globe port, one on each side of ±180° for a dateline box. `src/maps/imageryHost.js` resolves the surface: the globe while it shows, the photoreal tileset while the globe is hidden, or none (the panel says so). The port moves layers between surfaces. A new port rebuilds them. `MapSourceController.subscribe()` fires after every settled stack switch (silent switches and fallbacks included) and the layer rebinds on it. Tile requests pass a six-slot semaphore of our own (Cesium's global limits are untouched). Under `requestRenderMode` a deferred tile needs a later frame, but a deferral must never request one itself or a stalled tile keeps the scene rendering every frame: a request that finds the semaphore full asks for nothing (the settling request asks for one frame), and a tile Cesium itself deferred goes through one coalesced 250 ms retry. A dateline probe requests both sides of ±180 concurrently, starting the wider side first. Each has a 15 s header deadline, and caller cancellation reaches both. Either side with data makes the day present. Only two confirmed-empty sides make it empty. A failed or timed-out request leaves that side unproven. Both products omit confirmed-empty sides. VIIRS drapes only confirmed imagery because its JPEG would show an empty side as black. HLS can also drape an unproven side. A re-probe keeps earlier proof, present or empty, for a side it could not reach and reuses the layers when the draped rectangles stay the same. DETAILS shows coverage `partial` when a side is confirmed empty and `unknown` when a side is only unproven. Thumbnails: three days probed at once (two fetches each for a dateline box), sixteen decoded images, least-recently-used where a `get` read is never a use; eviction keeps the probe result. The readout reports the current page's range for thumbnail probes. The layer also probes pinned and previewed days outside the page so their imagery can still drape. After each request pass, `retain()` cancels queued and in-flight work for days no longer needed. A cancelled day already probed present keeps its status. When an automatic day probes empty, its successor is requested again, since scrolling may have cancelled that probe.
+- DATA ▸ **Recent Imagery** (`recent-imagery`, `src/layers/recentImagery/`) lists the last 30 UTC days of imagery for a selected box and drapes the days you pick: HLS S30 (Sentinel-2) and L30 (Landsat 8/9) at 30 m, and the VIIRS NOAA-21 daily overview at 250 m. Keyless and browser-direct: NASA CMR for which days have HLS granules in the box (`catalog.js`, both collections concurrently, paged with `CMR-Search-After` up to 2,000 records each, `truncated` against CMR `hits`, and `truncatedProducts` naming the capped collections), GIBS WMTS for tiles, Worldview Snapshots for thumbnails and exports. While the layer is off, Context also reads CMR for the view, one page per collection (see the Context paragraph). CMR gets a box across the dateline as one bounding box with west > east and reads it as the short box. NASA days use Worldview's `Data-Present` header because GIBS answers an empty tile with HTTP 200 and an empty JPEG overview would drape black. Sentinel-2 uses scene footprints and decoded previews to confirm coverage. A day confirmed empty never drapes.
+- **Looking back for a clear day.** When the final 30-day answer holds no clear day (`rankLatest`'s first tier: an optical day covering the box with every scene at or under min(20 %, Max cloud) known cloud), one more search covers days 31–90 with the same optical sources, never VIIRS (`lookbackWindow`, ending 1 ms before the 30-day window's first UTC midnight). Up to three clear older days join the list (`older: true`), and START HERE takes the newest of them. It runs only while the layer is on, and never after a failed, capped or cut-off 30-day answer, which says nothing of older days. A new box, DETAIL or source change searches again; a Max cloud change filters the cached answer again without a request, and keeps a drape or pick that still qualifies. Pinned older days stay listed. Voice `find_imagery` uses the 30-day days only. START HERE's line, and the card of a site opened with **Recent imagery here**, say how old the clear day is (`newest clear day · 31 days ago`) or that none was found in the window actually searched (`no clear day in 90 days · newest shown, 43% cloud`, or `30 days` after a failed look-back; nothing after an incomplete 30-day answer). The sentence is empty while either search runs, and a partial day or a 10 m day picked over a newer 30 m one keeps its own reason.
+- **Sentinel-2 at 10 m.** The DETAIL switch in the data-panel row sets the coarsest resolution listed. The 10 m tier lists Sentinel-2 only, 30 m adds HLS, and 250 m adds the VIIRS overview. A pick holds for the session, and voice `setSources` counts as a pick. Earth Search lists Sentinel-2 L2A for boxes up to 200 km across while the S2 source is on (every DETAIL tier; voice can turn it off). NASA days can appear while Earth Search is still running. The 10 m tier asks Earth Search only; picking 30 m or 250 m then searches NASA. A deadline of 10 seconds bounds the search, which keeps complete days from earlier pages on failure. The search stops at 400 scenes or 10 pages and drops its oldest, possibly incomplete, day when complete newer days are available.
+- **Sentinel-2 images.** The worker places each scene's `preview.jpg` by its raster grid. It reads true-colour GeoTIFF ranges to draw map tiles and export the box in row bands, at native 10 m up to about 4,000 px a side. The footer gives the credit and pixel scale. The PNG also carries the credit in its Copyright text. The Copernicus credit, like the NASA credit, is in the Data attribution list, not on the map's credit line. The imagery tool names the newest 10 m day beside the NASA image. Voice accepts `source: s2`.
+- **Box.** SELECT BOX (`src/ui/imageryBoxTool.js`) claims the pointer like Draw, borrows the stock click actions and freezes the camera only mid-drag; USE VIEW takes the camera rectangle; `boxFromPinAt` grows a 10 km box. Boxes must be ≤ 1,000 km a side and inside the Web-Mercator limit (`validateBox`, size first, so a whole-globe view gets the size refusal; ZOOM IN moves its target towards the equator until the fitted view is inside ±85.05°, `fitCentreLat`). At enable, a box that does not overlap the view gives way to it (`followViewIfAway`: the pins drop and USE VIEW runs; a view over 1,000 km or past ±85.05° is refused and leaves no box, published as cleared; with no ground in view the box stays), unless it was set since the last disable by a person or an action (`setBox`, the panel) or by `setParams` with an origin other than `local-restore` or `share-restore`, or by the share link that turns the layer on (`share-restore` params, then an enable whose `visibilityOrigin` is `share-restore`). So a box the live hash brings back on a reload with the layer off follows the view at the next enable. The lifecycle passes `visibilityOrigin` to `enable()` and `compensation: true` to a cancelled switch-off's compensating enable; that enable and leaving Contacts (`context-restore`, `context-intent-replay`) bring the box and pins back as they were. A drag whose corners are more than 180° of longitude apart is the short box across the dateline (west > east), measured on that short arc. The draw port previews the wrapped rectangle and its dashed outline during the drag. Worldview Snapshots rejects a west > east BBOX, so EXPORT (`Select one side of the dateline`) and `get_recent_imagery` (`The area must not cross the antimeridian`) refuse a dateline box without requesting one. A refusal (`boxError`, including the tool's own via `reportBoxRefusal`) stays at the top of the panel until a box succeeds; a view over the cap is refused with its size, never shrunk. An oversized box or view (`Box is … km wide · limit 1,000 km`, `View is … wide · …`) sets the hint to `Zoom in or draw a smaller box` and enables ZOOM IN: `zoomToFit()` flies top-down (1.2 s) to the refused box's centre, or the ground under the canvas centre for a view, at the height whose view is about 400 km wide for the canvas aspect and the camera's vertical FOV (`fitViewHeightM`, clamped 5–400 km), and returns that height.
+- **Modes, pins and the preview.** The mode is explicit: `image` (one pinned day, slot `a`), `basemap` (that day on the left of a swipe, the basemap on the right: slot `a` splits LEFT and there is no second layer) and `ab` (day `a` left, day `b` right). `setAssignment(slot, key | null)` / `toggleAssignment(slot, key)` pin and unpin; a day is in one slot at most (pinning it in the other slot moves it) and an empty day cannot be pinned. `setMode()` keeps both pins; `b` only drapes in `ab`. While the mode's first empty slot exists the focused day previews in it: a click at once, arrow keys after 250 ms of quiet (`FOCUS_DEBOUNCE_MS`, one timer, last day wins); an unprobed day is followed and previews when its probe says present, an empty or unknown day never drapes and the previous preview stays. A pin change drops the preview until focus moves again, and unpinning takes that layer off at once. `rankLatest` picks START HERE coverage first (a present optical day whose footprints cover the box, or have none, beats a newer sliver), then newest with all granules ≤ 20% known cloud, then newest; within a tier, automatic DETAIL prefers the newest 10 m day for boxes up to 200 km across, even when an HLS day is newer. A clear HLS day still beats a cloudy 10 m day. Under a picked 30 m or 250 m tier, a 10 m day at most one day older wins, including ties on date. While Earth Search is loading or after it fails, available HLS and VIIRS days retain their usual ranking. S2 days whose previews failed are skipped. Slivers rank as `partial`; else the newest non-empty VIIRS day; it is focused and previewed after each search when nothing is pinned. When that day probes empty the next ranked day takes over, and focus still on the empty day moves with it, so the successor drapes once its probe says present; a day the user picked meanwhile, still being probed or debounced, keeps the slot instead (and the Esri lease while it waits), and if that pick probes empty, fails, loses its source or gives way to an empty card the hand-over goes ahead. Escape clears the preview (`clearPreview()`), then cancels the box tool; with neither, the readout leaves it and it falls through to Context — with SELECT BOX armed too, through the tool's `onEscape` interceptor wired in `createApplicationTools`. Pins, mode, box and split changes made in the panel are published with `adoptLayerParams`, never while a share link is being applied.
+- **Rendering.** Each of the two slots owns up to two imagery layers through the renderer's globe port, one on each side of ±180° for a dateline box. `src/maps/imageryHost.js` resolves the surface: the globe while it shows, the photoreal tileset while the globe is hidden, or none (the panel says so). The port moves layers between surfaces. A new port rebuilds them. `MapSourceController.subscribe()` fires after every settled stack switch (silent switches and fallbacks included) and the layer rebinds on it. Tile requests pass a six-slot semaphore of our own (Cesium's global limits are untouched). Under `requestRenderMode` a deferred tile needs a later frame, but a deferral must never request one itself or a stalled tile keeps the scene rendering every frame: a request that finds the semaphore full asks for nothing (the settling request asks for one frame), and a tile Cesium itself deferred goes through one coalesced 250 ms retry. A dateline probe requests both sides of ±180 concurrently, starting the wider side first. Each has a 15 s header deadline, and caller cancellation reaches both. Either side with data makes the day present. Only two confirmed-empty sides make it empty. A failed or timed-out request leaves that side unproven. Both products omit confirmed-empty sides. VIIRS drapes only confirmed imagery because its JPEG would show an empty side as black. HLS can also drape an unproven side. A re-probe keeps earlier proof, present or empty, for a side it could not reach and reuses the layers when the draped rectangles stay the same. DETAILS shows coverage `partial` when a side is confirmed empty and `unknown` when a side is only unproven. Thumbnails: three days probed at once (two fetches each for a dateline box), sixteen decoded images, least-recently-used where a `get` read is never a use; eviction keeps the probe result. The readout reports the current page's range for thumbnail probes. The layer also probes pinned and previewed days outside the page so their imagery can still drape. After each request pass, `retain()` cancels queued and in-flight work for days no longer needed. A cancelled day already probed present keeps its status. When an automatic day probes empty, its successor is requested again, since scrolling may have cancelled that probe.
 - **Esri surface and the swipe.** While any image is on the map (a preview included) the layer holds the map lease (`acquireImageryComparison`, owner `recent-imagery`, `esri-if-photoreal`): on Google 3D the map switches to Esri, because 30 m pixels over 3D buildings do not read, and Cesium's split only works on the globe. The lease is handed back, and Google 3D restored unless the operator changed maps meanwhile, when the last image leaves the map or the layer is disabled; the notice line says so while it holds. While a day is shown the imagery keeps Esri: a manual switch that lands on Google 3D is answered at once with a new lease under the same policy (`keepEsri`), the notice reads `Imagery stays on Esri · CLEAR to use Google 3D`, and the divider never suspends because of a map switch. It re-leases once per switch generation and only for a manual one (`MapSourceController#getSwitchOrigin()` is `manual` for an outside `setStack`, `automatic` for the controller's own fallback or recovery), never for the lease's own switch and never while releasing, so CLEAR and disable still return to Google 3D; a lease another owner holds stays refused. When Esri fails and the controller falls back to Google 3D on its own, the layer lets the lease go without restoring anything, both days drape on the tileset without a swipe and the guidance reads `Esri map unavailable · no swipe`; only the next manual switch to Google 3D takes Esri again, so a failing Esri map is never retried in a loop. Switching between globe stacks (Esri, OSM, Bing) only rebinds. On a tileset host both images drape without a swipe. The split control (`createImagerySplit`, labels A / B, or IMAGE / BASEMAP) exists only while a swipe is live, recentres on every new comparison (not while scrubbing the second day), except once for a split restored from a link. There is no keyboard shortcut (Space is the app's push-to-talk): SWAP (`#ri-swap`, in the controls row, its slot reserved and the button disabled while no swipe is live) trades the two sides, A to the right and B to the left, or the image to the right of the basemap, and a second click restores; the hint reads `Drag the divider · SWAP trades sides`. The swap is not in the share link, and every new comparison starts unswapped. One opacity applies to both drapes. Another owner holding the lease is reported and the images still drape.
 - **Inspect.** `LayerPanel.attachRecentImagery(factory)` mounts the readout in
   `#recent-imagery-panel-body`, which Inspect displays while the layer is on.
+  Each day names the satellites it came from (Sentinel-2A, 2B, 2C, Landsat 8,
+  9 from the archives' platform field, `archiveSatellite` in
+  `src/data/archiveSatellites.js`; the VIIRS overview is NOAA-21), and with
+  two or more listed a Satellite chip row (`CityFilterChips`, as in the
+  camera list) shows one satellite's days, a shared day included. Pinned days
+  stay listed, START HERE picks from the days shown, and an empty list says
+  the satellite hid them. Share links keep the choice (share-only `k`).
   The box actions and notice lead into a paginated `ContextListCard` of
   passes, newest first. Each pass shows its thumbnail, date, sensor, cloud
   cover and assignment controls. Arrow keys move among passes, Enter previews
   one, and S, A and B assign it. Opacity and acquisition details are behind
   **Opacity, details**. Share decoding ignores the retired panel token `i`.
-- **Share links.** Layer options (token `1`): box edges as integers at degrees × 100000, pins `a` and `b` as compact days (`S20260918`), `m` mode (0 image, 1 basemap, 2 A / B), `p` split percent (share-link only: never stored locally) and `v` for the daily overview. Row chips: `MORE DETAIL · 30 m` (on) and `DAILY OVERVIEW · 250 m` (off).
+- **Share links.** Recent Imagery (token `1`) carries box edges in degrees × 100000, pins `a` and `b` (for example `S20260918` for HLS or `E20260918` for a 10 m day), mode `m` and share-only split percent `p`. The share-only `d` token holds a picked DETAIL tier (10, 30 or 250) or, for a voice choice that matches no tier, the exact sources (`h` HLS, `v` VIIRS, `ev` Sentinel-2 and VIIRS, `hv` HLS and VIIRS, `n` none). Without a pick, DETAIL is 30 m (Sentinel-2 and HLS days), and for a box up to 200 km across START HERE prefers the newest clear 10 m day. Older links with `v` enabled select 250 m. A pin older than the 30-day window searches its own UTC day once the 30-day answer is final: found, it is listed and keeps focus; answered without it, the pin is dropped; a failed search keeps the pin.
 - Regression surface: the colocated `*.test.mjs` beside each module (shared doubles in `src/layers/recentImagery/testDoubles.mjs`; `src/ui/recentImagery.test.mjs` covers the readout DOM, the box controls, keyboard preview and pinning, and details scrolling), `src/ui/layerPanel.test.mjs` (mount), `src/maps/controller.test.mjs` (`subscribe`), `src/data/layerState.test.mjs` (codec), `src/sharelink.celestial.test.mjs` (panel token), and the live gate `scripts/qa-recent-imagery.mjs`, which also measures every control's rect across the transitions within 1 px (the area tools from the bottom of the day list's heading and state line, the controls under the list from the list's bottom, the rest from the panel's top); that measurement is the real layout-shift check. `QA_RECENT_IMAGERY_SLOW_RENDER=1` gives loaded software renderers a 4 s zoom deadline and an 8-sample stability tail; the default is 2 s and 12 samples.
 
 ### 3D Aircraft + Tracking
@@ -9643,12 +10031,12 @@ at the view center as unknown.
   normal four-samples-per-250-ms budget. Retry timestamps more than the maximum
   30-second backoff ahead of the current clock are ignored. A smaller rollback
   can retain a bounded retry delay of up to 30 seconds.
-- Commercial and military aircraft use the same high-level FLEET model regime: an aircraft draws as its glTF model only within 3 km of the camera (eye to aircraft: `MODEL_ADD_M` = 3,000 m, kept to `MODEL_KEEP_M` = 3,600 m so a contact on the edge does not flicker) and as its icon farther away, controlled by the DISPLAY rail `3D` toggle and `Proximity` / `All` modes. Both modes use the same radius and differ by their caps (`MODEL_MAX` 150, `MODEL_MAX_ALL` 350). Models are drawn at their true size, with no minimum pixel size. The fleet ceiling (`MODEL_ALT_CEIL_M`, 33,600 m) is the highest contact the layers draw (`MODEL_HIGHEST_CONTACT_M`, 30 km) plus the keep radius: above it no contact can be within range, so the eligibility pass is skipped; below it only the distance decides. Every model is one of the project's procedural fleet models (`public/models/fleet/`, MIT, 122 GLBs, about 2 MB in all; `public/models/README.md`), chosen per aircraft by `aircraftModelSpec` (`src/data/fleetModels.js`): the first of its ICAO type's callsign rules in `types.json` (`aircraft_callsign`) its callsign matches, else its type's entry, else the model of its `classifyAircraft` class for a type the map lacks, else its ADS-B emitter category's, else the default airliner. It is drawn LIFE SIZE: the type's published length over the model's built length (`src/layers/flights/modelSpec.js`, shared by Flights, Military Flights and Local ADS-B), and a grounded aircraft stands the model's scaled clearance (the catalog's `clearance`, measured below the model's origin) above the ground. An airport ground vehicle (feed type `ZVEH`) is a fire truck (`FIRE…`), pushback tug (`PUSH…`, `TUG…`), van (`DEICER…`, `SQUID…`, `SQB…`) or else a car by its callsign, and a ground station (`GRND`) is an 11.8 m radio mast; these models (catalog category `other`) are drawn at their built size, and such a contact with no altitude stands on the ground instead of at the airborne default (`src/layers/flights/records.js`). `classifyAircraft` picks the 2D icons (see the map sprites entry below). The whole set loads once, up front, when a layer that draws it starts (`loadFleetModelSet`, which logs `[Fleet] N/122 models (X MB) loaded in N ms`); models are built from those bytes, never fetched mid-session, and an aircraft stays its billboard until the set has loaded. Every aircraft model draws its mesh's own colours (`aircraftModelBlend`, `src/data/aircraftModelLighting.js`): Cesium's `ColorBlendMode.HIGHLIGHT` with white, in Flights, Military Flights and Local ADS-B alike; the emergency red is mixed in at 30% (`AIRCRAFT_MODEL_TINT_MIX`, `MIX`), so the paint still shows: multiplying by a saturated tint would zero the channels it lacks, drawing a red helicopter followed in cyan black and a white Cessna flat cyan. Tracking never recolours a model or an icon: the tracked contact draws in the colours it has untracked, and only its alpha changes (faded while stale, clear while its model draws it; `trackedIconColor`, `src/data/trackedAircraftIcon.js`). IR boost draws them flat white (`MIX` at `1.0`). Under NVG/FLIR (map preset or Cockpit vision) models render unlit flat-white at full alpha and scene fog is disabled (fog otherwise blacks out distant models with the globe hidden); state restores on exit.
+- Commercial and military aircraft use the same high-level FLEET model regime: an aircraft draws as its glTF model only within 3 km of the camera (eye to aircraft: `MODEL_ADD_M` = 3,000 m, kept to `MODEL_KEEP_M` = 3,600 m so a contact on the edge does not flicker) and as its icon farther away, controlled by the DISPLAY rail `3D` toggle and `Proximity` / `All` modes. Both modes use the same radius and differ by their caps (`MODEL_MAX` 150, `MODEL_MAX_ALL` 350). Models are drawn at their true size, with no minimum pixel size. The fleet ceiling (`MODEL_ALT_CEIL_M`, 33,600 m) is the highest contact the layers draw (`MODEL_HIGHEST_CONTACT_M`, 30 km) plus the keep radius: above it no contact can be within range, so the eligibility pass is skipped; below it only the distance decides. Every model is one of the project's procedural fleet models (`public/models/fleet/`, MIT, 125 GLBs, about 2.6 MB in all, three of them Starship rockets that no layer draws; `public/models/README.md`), chosen per aircraft by `aircraftModelSpec` (`src/data/fleetModels.js`): the first of its ICAO type's callsign rules in `types.json` (`aircraft_callsign`) its callsign matches, else its type's entry, else the model of its `classifyAircraft` class for a type the map lacks, else its ADS-B emitter category's, else the default airliner. It is drawn LIFE SIZE: the type's published length over the model's built length (`src/layers/flights/modelSpec.js`, shared by Flights, Military Flights and Local ADS-B), and a grounded aircraft stands the model's scaled clearance (the catalog's `clearance`, measured below the model's origin) above the ground. An airport ground vehicle (feed type `ZVEH`) is a fire truck (`FIRE…`), pushback tug (`PUSH…`, `TUG…`), van (`DEICER…`, `SQUID…`, `SQB…`) or else a car by its callsign, and a ground station (`GRND`) is an 11.8 m radio mast; these models (catalog category `other`) are drawn at their built size, and such a contact with no altitude stands on the ground instead of at the airborne default (`src/layers/flights/records.js`). `classifyAircraft` picks the 2D icons (see the map sprites entry below). The whole set loads once, up front, when a layer that draws it starts (`loadFleetModelSet`, which logs `[Fleet] N/125 models (X MB) loaded in N ms`); models are built from those bytes, never fetched mid-session, and an aircraft stays its billboard until the set has loaded. Every aircraft model draws its mesh's own colours (`aircraftModelBlend`, `src/data/aircraftModelLighting.js`): Cesium's `ColorBlendMode.HIGHLIGHT` with white, in Flights, Military Flights and Local ADS-B alike; the emergency red is mixed in at 30% (`AIRCRAFT_MODEL_TINT_MIX`, `MIX`), so the paint still shows: multiplying by a saturated tint would zero the channels it lacks, drawing a red helicopter followed in cyan black and a white Cessna flat cyan. Tracking never recolours a model or an icon: the tracked contact draws in the colours it has untracked, and only its alpha changes (faded while stale, clear while its model draws it; `trackedIconColor`, `src/data/trackedAircraftIcon.js`). IR boost draws them flat white (`MIX` at `1.0`). Under NVG/FLIR (map preset or Cockpit vision) models render unlit flat-white at full alpha and scene fog is disabled (fog otherwise blacks out distant models with the globe hidden); state restores on exit.
 - **Flights categories.** The Flights row has a Show/Hide chip per category, as Rail has: Airliners (airliner, widebody, four-engine jet), Regional (regional jet, turboprop), Business (business jet), Light (light aircraft), Helicopters, Ground (airport vehicle, ground station) and Other (glider, balloon, fast jet, drone, unknown) (`AIRCRAFT_CATEGORIES`, `aircraftCategory`, `src/data/aircraftClass.js`; `src/layers/flights/categories.js`; the chip words have the `aircraft category` context, apart from other uses of the same English). All are shown by default. A shown chip carries the category's count in the last snapshot. A contact in a hidden category is dropped as an absent one is, with its icon and 3D model, so it cannot be picked or counted, but what its airframe is (its looked-up type) is kept, up to 20,000 airframes, so it classes the same when shown again. Ambient type lookups (`src/layers/flights/enrichment.js`) also ask for untyped hidden contacts in view (an untyped contact with no category is an airliner), after the shown ones, since a type may move one into a shown category; the answer goes to its kept airframe. A category shown again brings the next poll forward, or, while the layer follows the world clock, loads the time shown again (`timeline.reload()`). A live poll that started before one already applied is dropped, answer or failure, so the poll brought forward and the scheduled one never apply out of order and an older poll's failure does not mark the feed failed (`src/layers/flights/ingestion.js`). The selected contact stays drawn while its category is hidden, whether it was selected by a click (not followed) or is followed, since both are the layer's one tracked contact (`_trackedIcao`), and so does one a share link is about to track; once it is let go, it goes at once. The card keeps the finer class word. The toggles are the Flights options `airliners`, `regional`, `bizjets`, `light`, `helicopters`, `ground` and `other` (long-form tokens `f.a`, `f.r`, `f.b`, `f.l`, `f.h`, `f.g`, `f.o`), written only when hidden, so a link from before them shows every category. The row also holds an airline and type filter, the Flights options `airlines` (ICAO airline designators: a callsign of the designator followed by a flight number matches, DAL123 for DAL) and `types` (ICAO type designators, matched exactly); an empty list filters nothing, a contact with no callsign or type passes no filter that asks for one, and a contact it leaves out goes as a hidden category's does, with the same exceptions for the tracked contact. While either is set the row's info line names the codes ("Only DAL, A320") and an ALL AIRLINES AND TYPES chip clears both. The filter is saved with the layer state and written to share links as the Flights options `airlines` (token `c`) and `types` (`y`), each the codes joined by `-` (`DAL-UAL`); a link or saved state without them filters nothing. A type lookup that changes a drawn contact's type rechecks the filter, so a contact found to be another type goes. Voice sets it with `filter_flights`. Military Flights has no category toggles. Voice and Cockpit class filters ("next airliner", `aircraftClassMatches`, `src/data/militaryAwarenessEngine.js`) match a word that names a class (its id, its card word or the card word's first part, singular or plural; not the `unknown` card word "Aircraft") to that class only, even where it also names a category: "turboprop" takes turboprops but not regional jets, "light" or "light aircraft" only `light`, "station" or "ground station" only ground stations, "vehicle" only airport vehicles, "unknown" only contacts of an unlisted type, and "airliner" airliners and regional jets, whose card word it is, but not widebodies or four-engine jets. A word or chip label that names only a category matches every class in it (regional; business; ground; other). A contact of an unlisted type (`unknown`) matches only other or unknown; one with no type and no category is an airliner and matches as one. A class or category word is never matched against the type fields: "glider" does not take an `unknown` contact whose type name reads "Experimental glider". Only a word that names neither, such as "boeing", or a word with no Latin letters or digits ("вертолёт"), is matched against part of the class or type fields.
 - **Map sprites.** Flat contact glyphs use a white sprite on the 96-unit, nose-up frame of `src/data/aircraftIcons.js`, tinted when it is drawn, so one icon-atlas slot serves every colour. Aircraft on a renderer with `viewSheets` draw grey cells from the aircraft view sheet described below. Sprites are the far level of detail: each layer keeps its own symbolic size rules (aircraft ×0.8 on the ground, vessels by speed), and on a renderer with `iconTrueSize` aircraft, vessels, transit vehicles and trains alike grow to their true size as the eye nears them (`src/data/iconTrueSize.js`), 3D models on or off, then dissolve into the model when 3D models are on. **Aircraft** keep their class glyphs as a fallback and on renderers without view sheets, and every class draws at one size: there is no per-class scale in Flights, Military Flights or Local ADS-B, and each glyph is fitted so its farthest edge sits 44 units from the centre of the 96-unit frame (`BODY_HALF_EXTENT`, re-measured from the rasters by `src/data/aircraftIcons.test.mjs`), so a light aircraft is as big as a quadjet and is told apart by shape. `classifyAircraft` (`src/data/aircraftClass.js`) has two classes that are not aircraft, each with a label: `vehicle` (Airport vehicle: feed type `ZVEH`, ADS-B emitter category `C1` or `C2`, OpenSky category 16 or 17), one van-shaped glyph (the car's views on a renderer with view sheets) for every kind, tinted orange amber (`VEHICLE_TINT_CSS`, `#FF8F1F`, apart from the military `#FFB800`), and `station` (Ground station / obstacle: type `GRND`, `TWR` or `GND`, or the point, cluster and line obstacles of emitter `C3` to `C5` and OpenSky 18 to 20), a radio mast drawn upright, also when tracked. A ground transmitter is a `station` whatever type its feed or a lookup gives it, `ZVEH` included (`isGroundTransmitter`): a `TXLU` callsign with digits, a test callsign (`ADSTEST` or `TEST`, alone or with digits) reported on the ground, or a readsb row of emitter category `C0` and message type `adsb_icao_nt` on the ground and standing still (at most 2 kt) (the regional adsb.lol fallback names those in a `transmitterByIcao` list beside its state vectors, since a state vector's category has no `C0`); its 3D model is the ground station's mast. A test callsign on the ground is class `testtransmitter` instead (card word Test transmitter, under Ground), with the station's mast and glyph. Narrow-body jets have one set; regional jets are class `regionaljet`, drawn and named as airliners. A contact with no type takes its OpenSky or ADS-B emitter category. So does one whose type code is in no class set (a `KODI` sent as `A1` is `light`, one sent as `A7` a helicopter, `A5` a widebody), except that a small or large category (OpenSky 3 to 5, ADS-B `A3` or `A4`), which names an airliner by weight alone, leaves it `unknown` (card word Aircraft, under Other), drawn as the default jet, as does no usable category. A contact with no type and no usable category is an `airliner` (under Airliners, card word Airliner), as before categories, since most feeds send neither for most contacts. A known type outranks the category. `BALL` and emitter `B2` are `balloon`, drawn as the default jet too. Both are known from a contact's first fix: Flights classes every contact by the feed's own ICAO type when the feed sends one (a readsb row's `t`, or the `typeByIcao` map an `/api/flights` answer may send beside its state vectors, by ICAO address, as the regional adsb.lol fallback does), and a looked-up type replaces it once the airframe lookup answers (`src/layers/flights/records.js`); a surface emitter category keeps only a ground type (`ZVEH`, `GRND`, `TWR`, `GND`) from the feed. A feed's `ZVEH` holds only for a contact that drives: one reported airborne, or faster than 40 m/s (`VEHICLE_MAX_SPEED_MPS`; a test transponder, a drone), is classed as any other aircraft. A station (type `GRND`, `TWR` or `GND`, from the feed or a lookup, or a ground transmitter) is fixed and stands on the ground whatever height its reports carry; a contact a lookup finds to be one is moved onto the ground floor under it with every fix it is drawn from (`FlightRecords.groundStation`, `src/layers/flights/records.js`), at once when that floor is cached, else as soon as the floor it asks for lands, however long that takes (`resolveGroundFloorCells`, with no deadline, one request per floor cell; the wait ends when the layer stops, whether or not the request settles), without waiting for its next report; until then it stays where it was drawn, never at the geoid or 0 m. One already on the ground is moved onto the floor too. The feed's own station type outranks a looked-up type and holds while the feed sends no type. A feed's transmitter flag holds while the contact stays on the ground and still (at most 1 m/s), so a report without it keeps the station; an airborne or moving report clears it. Flights keeps a feed's emitter category string (`"C1"`) as well as OpenSky's integer one; Local ADS-B classes it by its emitter category. Local ADS-B (`localAdsbClass`, `src/layers/localAdsb/enrichment.js`; a decoder feed's row carries `transmitter` from `isReadsbGroundTransmitter`) and Military Flights (`src/layers/military/records.js`) class a ground transmitter or a test transmitter as Flights does (Military Flights by the held callsign, so a report without one keeps the class), but only while it is reported on the ground; reported airborne, it classes as any other aircraft. There a contact of class `station` or `testtransmitter` draws the ground station's mast as its 3D model whatever its type (`modelAircraftOfClass`, `src/layers/flights/modelSpec.js`). The **helicopter** is a top-down body under a four-blade rotor drawn in three frames 30° apart (`aircraftIcon('helicopter', px, frame)`); four blades repeat every 90°, so the loop is seamless. The frame count and rate are the helicopter subject's `frames` in the aircraft sheet's manifest (`{count: 3, fps: 10, parts: ['rotor']}`, `src/data/aircraftViews.json`); `spriteFrame(subject, id, nowMs, moving)` (`src/data/spriteFrames.js`) steps any subject with frames at its `fps` from a phase hashed from the id, so helicopters flying together do not change in step, holds the middle frame (blades as an X) while its parts do not turn (`enginesTurn`: on the ground unless taxiing), and gives 0 for a subject without frames. Choosing a frame is O(1) and allocates nothing once the id has been seen. The Flights and Military Flights layers keep the airborne helicopters drawn as their glyph in a map and, on each fleet pass (about 12 a second), write new images only for those in the camera's view, above the horizon and shown, whose frame changed (`_turnRotors`, `src/data/aircraftIconLayer.js`); one judged out of view is not judged again until its frame steps on. The tracked one's billboard is given its new images, and the still frame as soon as it lands. With no airborne helicopter on the map the pass does nothing. Local ADS-B redraws its markers each frame and picks the frame as it does. **Angle-aware aircraft sprites.** On a renderer with the `viewSheets` capability, each aircraft class (the helicopter in its rotor frame: its subject holds one block per frame, one after another from its `first` cell) draws from the aircraft view sheet instead of its flat glyph: `/sprites/aircraft-views.webp`, the classes rendered shaded in neutral grey from a sphere of camera angles (`src/data/viewSheet.js`; see `public/sprites/README.md`). The icon lies flat on the earth along its course and the renderer draws the view that matches where the eye is, so an aircraft seen obliquely looks solid; the layer's tint (white fleet, amber military) multiplies the grey. A tracked contact keeps its fleet colour and only its alpha changes. `src/data/aircraftViews.js` maps an icon kind and its frame to its block of the sheet and registers the sheet once per draw port. Only an icon drawn along its course (`rotationMode: 'course'`) takes a view, and it has no near image (`imageLod`), the sheet having one resolution. Flights and Military Flights draw every fleet contact this way, and their tracked billboard too (drawn along the tracked display course instead of turned on screen, so selecting a contact preserves its view); Local ADS-B draws its markers along their track. An airport vehicle draws the car's block of the sheet, along its course and in its amber tint, whatever kind it is. The TR-3B triangle, ground stations and Cockpit's far-contact pips keep their flat sprites, and on a renderer without the capability every icon is the flat glyph. Cesium offers `viewSheets` on WebGL 2 only. An icon draws its flat glyph until `/sprites/aircraft-views.webp` loads, and for good if the request fails, the image dimensions disagree with the layout or the image exceeds the context’s texture limit. The sheet texture (about 37 MB) lives as long as the WebGL context. **Vessels** are drawn as the white hull of their kind (`vesselKind`, `src/data/vesselTypes.js`, by AIS type code or text family: cargo 70–79, tanker 80–89, passenger and ferry 60–69, high-speed 40–49, fishing 30, tug, pilot and service 31, 32, 50, 52–54, sailing 36, pleasure 37, military, law enforcement and rescue 35, 55, 51, and other), bow up and turned with course (`src/data/vesselSprites.js`), tinted by the kind's colour (`VESSEL_KIND_STYLES`, shared with the vessel card's accent; sailing `#b49cff`, pleasure `#ff6f61`, military and law `#a9bccb` and high-speed `#c6ff3d` are their own), in the same colour while selected. On a renderer with `viewSheets`, a vessel draws its hull shape's block of the vessel view sheet instead (`vesselShape`, `src/data/vesselViews.js`; `public/sprites/README.md`), laid flat on the water along its course and picked by its upright square; a record that is not a vessel keeps its own mark. Up close it grows to its true length as the aircraft do (`vesselViewQuadDiameterM`), with 3D models on or off. **Aids to navigation** are one buoy sprite, upright, never turned and with no halo, and keep their symbol's size; on a renderer with `iconTrueSize` an aid's buoy model hands over by its drawn size as an aircraft's does, its size its bounding diameter (`fleetModelDiameterM`, `src/data/fleetModels.js`), so the sprite stays until the buoy is drawn about as large; stations (the aircraft ground-station mast), offshore platforms (the aids' buoy), SAR aircraft (the turboprop glyph) and distress beacons (the aids' buoy in red) reuse those sprites (see Live AIS Vessels). **Transit and rail view sprites.** On a renderer with `viewSheets`, a transit vehicle with a course draws its fleet model's view from `/sprites/transit-views.webp` (`transitViewRef`, `src/data/transitViews.js`), laid flat on the ground along its course (`rotationMode: 'course'`) and tinted in its mode colour, with its glyph as the fallback while the sheet loads or if it fails. A Rail train with a course does the same in place of its round badge, by the model its category and mode pick (`resolveTransit`, `types.json` `transit.rail`), tinted in its category colour (see-through while another train is selected), its pointed transit glyph the fallback. A train set of several cars (metro, monorail, commuter, regional, intercity and high-speed: `CAR_VIEW_MODELS`) is drawn as one of its cars (an intercity train its locomotive, a high-speed set its leading end car); trams, light rail, cable cars and funiculars are one vehicle already. The model is the one it hands over to up close, so a view needs the fleet set loaded; until then, without a course or of an unknown mode, the vehicle keeps its glyph and the train its badge. On a renderer with `iconTrueSize` the view grows to true size as an aircraft's does (`transitViewQuadDiameterM`), 3D models on or off: a train to one car's length, never its whole set's, which only its 3D model shows. A view drawn whole hands over to its model as an aircraft's does (`setTransitModelHandoff`); a car's view, or a glyph or badge at its icon size, changes shape, so its model waits until it is about 4 px wide and dissolves over 260 ms.
 - **Aircraft heading:** An aircraft (civil or military) faces its reported ground track, else its true heading (readsb `true_heading`). With neither, it faces the way its own fixes went (`courseFromFixes`, `src/data/courseFromFixes.js`): the course runs from an anchor fix to the newest once they are 30 m apart, and the anchor then moves on, so frequent fixes of a slow aircraft add up while position noise on a parked one never makes a course. A fix that is not a second newer (a repeat, or an older position from another feed) and one reported slower than 2 m/s give no course and keep the last; an aircraft with no course at all faces north.
 - Fleet models with moving parts are posed live (`ModelItem.parts`, capability `modelParts`), by the rules in `src/data/modelPartDrivers.js`, read from each model's part table (`fleetPartTable`, `src/data/fleetModels.js`). Aircraft and helicopters (Flights, Military Flights, Local ADS-B): fans, propellers and rotors turn while airborne or taxiing faster than 1 m/s; the landing gear is down on the ground, comes down between 750 and 600 m above the ground when descending faster than 1 m/s, and otherwise is down below 100 m and up above 300 m; gear doors open over the first quarter of the gear's travel; flaps follow the gear in the air and are up on the ground. Height above the ground is the render altitude over the cached ground floor; where no ground height is known (always for Local ADS-B), the gear is down while the aircraft descends faster than 1 m/s, slower than 85 m/s, below 5,000 m, and up otherwise. Vessels: the radar sweeps while under way (over 0.5 m/s). Transit and rail: wheels roll at the speed drawn, doors open while stopped at a stop, and pantographs and trolley poles are raised while in service (always: a feed reports only vehicles in service); cranes, booms and ramps stay at rest. A model without parts, or a renderer without `modelParts`, draws the model whole, at rest. The bundled fleet set (`public/models/fleet/`) has no part tables, so its models draw whole, at rest.
-- Vessels, Transit and Rail draw fleet models under the same DISPLAY rail `3D` toggle, at the same altitude ceiling, caps and 3 km add/keep radii as the aircraft, at true size (`FLEET_MODEL_POLICY`, `src/layers/flights/policy.js`; `createFleetModelLayer`, `src/data/fleetModelInstances.js`). A vessel's model follows its AIS ship type and is drawn at its reported length and beam (AIS static dimensions A+B and C+D, carried on vessel rows as `length` and `beam`), standing at the sea surface, heading by true heading then course. Given a moving sea surface (`createApplicationCatalog({ seaSurface })`: once a frame, the surface's height and slope at a longitude and latitude, or null where the sea is flat), each vessel model is raised by the height under it and tilted so its deck lies on the slope (`fleetModelTilt`, `src/data/fleetModelDraw.js`), and is written again only while the surface under it moves; without one, models stand level at the sea surface. An aid to navigation is not a hull: a vessel record whose type names a buoy, beacon, mark, RACON or light, or whose MMSI is an aid-to-navigation station's (`99MIDxxxx`), is `isAidToNavigation` (`src/data/vesselTypes.js`) and is drawn as the set's `buoys` model of the IALA mark its type names (`aidToNavigationModel`, `src/data/fleetModels.js`: cardinal N/E/S/W, port or starboard hand, preferred channel by its side, safe water, isolated danger, special mark; a beacon, light, RACON or reference point with no mark of its own is the special mark; so is a lightship, light vessel or LANBY; a fixed offshore structure is a platform), else a red can (`DEFAULT_AID_MODEL`), at its built size and facing north whatever heading it reports. A type is an aid's when it is one of the 32 kinds an aid report names or uses a word for one (buoy, beacon, cardinal, safe water, RACON, lighthouse and so on); a vessel that works on aids (`Buoy Tender`, `Buoy Layer`) is not one. Its icon is the buoy sprite, tinted bone white (`AID_TO_NAVIGATION_STYLE`, `src/data/vesselLabels.js`), upright and never turned, and its card, selected card and HUD readout (`src/layers/vessels/cards.js`) show its kind alone, whole, in that colour: no speed or heading, since a fixed mark has neither. AISStream subscribes to `AidsToNavigationReport` (message 21) by default, and the server names each report's aid type code (0 to 31) as its kind (`aidToNavigationTypeName`: `20` is `Cardinal Mark N`) rather than reading it as a ship type, and its name runs on into the report's `NameExtension`. A virtual aid (the report's `VirtualAtoN` flag: a mark broadcast where nothing physical stands) carries `virtual: true` on its row, and on its vessel source record (the live-source contract's `virtual`, `src/sources/live/contract.js`, false unless a source says true; any source may set it). It keeps its buoy sprite but never gets a model (`vesselModelSpec` returns null for it, and the vessel layer gathers no model item for it), and its card and readout add `VIRTUAL` after its kind. `aisStreamRows` (`server/providers/vessels/ais-store.js`) puts every vessel ahead of every aid, so a capped request (the layer asks for 12,000 rows) never gives up a ship for a buoy. The `vessels_in_area` tool (and the brief built on it) counts ships only: it leaves aids, stations, SAR aircraft and distress beacons (`isVessel`) out of its rows, counts, breakdowns and speed stats. A transit vehicle's model follows its route's GTFS `route_type` when its record carries one and that type is a kind of the vehicle's mode (`types.json` `transit.route_types`: 200 a coach, 101 a high-speed set, 106 a regional DMU, 710 a double-decker), else its layer mode (`transit.modes`: bus, trolleybus, tram, cable car, subway, monorail, rail, funicular, gondola or ferry; a vehicle of `unknown` mode keeps its icon); a fleet hint that overrules the route (a bus on a tram route) leaves the type unused. A monorail and a gondola are raised by their `transit.elevation` lifts. A train's model follows its rail category and mode (rail, metro or tram). The bundled GTFS-Realtime proxy carries no route type, so its vehicles draw their mode's model; a source that adds `routeType` reaches the finer ones. Both stand on the road or rail top they are drawn on, without the 1.5 m `GROUND_FLOOR_LIFT_M` their icons carry, and are painted in their mode or category colour where the model's `_TINT` attribute marks it. A vessel model is clipped at its waterline (one clipping plane per model, at the model origin's horizontal plane), so its hull below the water never shows through a plain globe, which Cesium does not depth-test models against. Under the NVG/FLIR styles (the Flights `irBoost` parameter) these models render unlit flat white, as aircraft models do. Each vehicle's icon stays the visual until its model is loaded, ready and placed; a model is picked as its icon is, and a vehicle drawn as its model keeps its selection card and its place in the detection overlay.
+- Vessels, Transit and Rail draw fleet models under the same DISPLAY rail `3D` toggle, at the same altitude ceiling, caps and 3 km add/keep radii as the aircraft, at true size (`FLEET_MODEL_POLICY`, `src/layers/flights/policy.js`; `createFleetModelLayer`, `src/data/fleetModelInstances.js`). A vessel's model follows its AIS ship type and is drawn at its reported length and beam (AIS static dimensions A+B and C+D, carried on vessel rows as `length` and `beam`), standing at the sea surface, heading by true heading then course (standing at the sea surface means the water the layer draws the vessel on: see the vessel water surface). Given a moving sea surface (`createApplicationCatalog({ seaSurface })`: once a frame, the surface's height and slope at a longitude and latitude, or null where the sea is flat), each vessel model is raised by the height under it (on top of the water level it is drawn at, so a lake's or river's own level, not sea level) and tilted so its deck lies on the slope (`fleetModelTilt`, `src/data/fleetModelDraw.js`), and is written again only while the surface under it moves; without one, models stand level on that water. An aid to navigation is not a hull: a vessel record whose type names a buoy, beacon, mark, RACON or light, or whose MMSI is an aid-to-navigation station's (`99MIDxxxx`), is `isAidToNavigation` (`src/data/vesselTypes.js`) and is drawn as the set's `buoys` model of the IALA mark its type names (`aidToNavigationModel`, `src/data/fleetModels.js`: cardinal N/E/S/W, port or starboard hand, preferred channel by its side, safe water, isolated danger, special mark; a beacon, light, RACON or reference point with no mark of its own is the special mark; so is a lightship, light vessel or LANBY; a fixed offshore structure is a platform), else a red can (`DEFAULT_AID_MODEL`), at its built size and facing north whatever heading it reports. A type is an aid's when it is one of the 32 kinds an aid report names or uses a word for one (buoy, beacon, cardinal, safe water, RACON, lighthouse and so on); a vessel that works on aids (`Buoy Tender`, `Buoy Layer`) is not one. Its icon is the buoy sprite, tinted bone white (`AID_TO_NAVIGATION_STYLE`, `src/data/vesselLabels.js`), upright and never turned, and its card, selected card and HUD readout (`src/layers/vessels/cards.js`) show its kind alone, whole, in that colour: no speed or heading, since a fixed mark has neither. AISStream subscribes to `AidsToNavigationReport` (message 21) by default, and the server names each report's aid type code (0 to 31) as its kind (`aidToNavigationTypeName`: `20` is `Cardinal Mark N`) rather than reading it as a ship type, and its name runs on into the report's `NameExtension`. A virtual aid (the report's `VirtualAtoN` flag: a mark broadcast where nothing physical stands) carries `virtual: true` on its row, and on its vessel source record (the live-source contract's `virtual`, `src/sources/live/contract.js`, false unless a source says true; any source may set it). It keeps its buoy sprite but never gets a model (`vesselModelSpec` returns null for it, and the vessel layer gathers no model item for it), and its card and readout add `VIRTUAL` after its kind. `aisStreamRows` (`server/providers/vessels/ais-store.js`) puts every vessel ahead of every aid, so a capped request (the layer asks for 12,000 rows) never gives up a ship for a buoy. The `vessels_in_area` tool (and the brief built on it) counts ships only: it leaves aids, stations, SAR aircraft and distress beacons (`isVessel`) out of its rows, counts, breakdowns and speed stats. A transit vehicle's model follows its route's GTFS `route_type` when its record carries one and that type is a kind of the vehicle's mode (`types.json` `transit.route_types`: 200 a coach, 101 a high-speed set, 106 a regional DMU, 710 a double-decker), else its layer mode (`transit.modes`: bus, trolleybus, tram, cable car, subway, monorail, rail, funicular, gondola or ferry; a vehicle of `unknown` mode keeps its icon); a fleet hint that overrules the route (a bus on a tram route) leaves the type unused. A monorail and a gondola are raised by their `transit.elevation` lifts. A train's model follows its rail category and mode (every Rail train's mode is rail; the table keeps metro and tram models for any host that sends them); a train whose category the table lacks (a host serving none) draws its mode's model, plain rail when it names no mode, never the Transit default bus. The bundled GTFS-Realtime proxy carries no route type, so its vehicles draw their mode's model; a source that adds `routeType` reaches the finer ones. Both stand on the road or rail top they are drawn on, without the 1.5 m `GROUND_FLOOR_LIFT_M` their icons carry, and are painted in their mode or category colour where the model's `_TINT` attribute marks it. A vessel model is clipped at its waterline (one clipping plane per model, at the model origin's horizontal plane), so its hull below the water never shows through a plain globe, which Cesium does not depth-test models against. Under the NVG/FLIR styles (the Flights `irBoost` parameter) these models render unlit flat white, as aircraft models do. Each vehicle's icon stays the visual until its model is loaded, ready and placed; a model is picked as its icon is, and a vehicle drawn as its model keeps its selection card and its place in the detection overlay.
 - **Aircraft models skip Cesium's dynamic environment map.** Flights, Military Flights and Local ADS-B pass `environmentMapOptions: AIRCRAFT_ENVIRONMENT_MAP_OPTIONS` (`{ enabled: false }`, `src/data/aircraftModelLighting.js`) to every drawn model. Otherwise each `Model` renders the sky around it and reads it back from the GPU (`readPixels`) when it is first placed, and again whenever it moves more than 1 km, the scene's atmosphere settings change, or (under sunlight dynamic lighting) an hour of scene time passes (`DynamicEnvironmentMapManager`, Cesium 1.138). The models are lit from Cesium's default spherical harmonics, with no specular environment map, so the sky's model-lighting cube map does not reach aircraft. `src/data/aircraftModelLayer.test.mjs` and `src/layers/localAdsb/index.test.mjs` check the option on drawn models; every model is built from the fleet set loaded up front, so there is no separate preload.
 - The DISPLAY-rail `3D` toggle is the user-facing activation path for both aircraft layers. Their small approved GLBs build their render resources without Cesium's frame-spread job queue, so continuous Photorealistic 3D Tiles streaming cannot starve model readiness.
 - **The `3D` toggle DEFAULTS ON in `proximity` on a first run.** Proximity is itself the budget — models appear only within 3 km of the camera and only for the nearest `MODEL_MAX` — so the default costs nothing at globe scale, and `all` remains a deliberate opt-in. A fresh boot runs NO layer-state restoration (`LayerStateCoordinator.start()` returns early with neither a share payload nor stored state), so four independent initializers decide what a first-run operator sees and must agree: `booleanOption('models3d', 'e', true)` in `src/data/layerState.js`, `_models3dEnabled = true` in BOTH flight layers, `this._models3dEnabled = true` in `src/ui/aircraftDisplay.js`, and the `active` / `visible` classes on `#models3d-toggle` / `#models3d-mode-row` in `index.html`. `src/data/layerState.test.mjs` checks both flight layers against the codec, and `src/ui/displayPanel.test.mjs` checks the panel. Explicit state still wins: because the codec omits default-valued options, `models3d: false` is what travels in a link (`lo=…f.e.0`) and restores OFF at both aircraft layers. Start-up never reads a stored `gev:layer-state:v2` blob back: a bare URL starts from these defaults and a link from its hash (`src/ui/shareRestoration.js`, `allowLocalState: false`), so clearing the address always resets the view. ¶NL¶
@@ -9803,7 +10191,7 @@ at the view center as unknown.
   `step` is **1** so low values are reachable (at a step of 5 the entire
   sub-default range would be one stop wide). Both the markup and the ordering
   of 1–5 % are pinned in `detectionPolicy.test.mjs`.
-- `src/data/trackedReadout.js` publishes a protected shared-host callout above tracked aircraft and satellites or selected mapped installations. It reads only each layer's cached display position—never a fresh entity position evaluation—preventing readout jitter against the rendered target. AIS selection remains in the vessel source's protected card path.
+- `src/data/trackedReadout.js` publishes a protected shared-host callout above tracked aircraft and satellites or selected mapped installations. Once Context connects (`setTrackedReadoutActivation`), the callout is a click target that shows the item's card (see the Context panel). It reads only each layer's cached display position—never a fresh entity position evaluation—preventing readout jitter against the rendered target. AIS selection remains in the vessel source's protected card path.
 
 ### Not Currently in Runtime
 
@@ -9877,9 +10265,10 @@ apply to `public/` assets or built-preview serving.
 - Z ladder: panels around 100, voice pill 150, toast 200, clean-view exit 300.
 - Panel POSITION keys are versioned `v8` (`godsEyeView.v8.panelPos.<id>`); collapsed-state keys are `v6`. Position keys of earlier versions are ignored, so stale DISPLAY placements that could overlap the Context rail are not restored.
 - Map Source lives in the Visual panel. The left accordion contains no MAP STACK panel, and the share registry has no `k` panel token, so a `ui=k...` state takes the ordinary unknown-token skip.
-- The voice and chat panels share the left panels' glass surface (`--glass-bg`, `--glass-border`, blur(24px) saturate(1.4); `src/ui/styles/ai-chat.css`). The docked voice control draws its own blur on a layer behind it, so the panels inside it still blur the map.
+- The voice and chat panels share the left panels' glass surface (`--glass-bg`, `--glass-border`, blur(24px) saturate(1.4); `src/ui/styles/ai-chat.css`). The docked voice control draws its own blur (`--glass-backdrop`) on a layer behind it, so the panels inside it still blur the map.
+- The HUD has one dark glass, defined once in `src/ui/styles/foundation.css`: `--glass-bg` (and the denser `--glass-bg-strong` for small type), `--glass-well` for fields and round buttons set into it, `--glass-border`, `--glass-border-focus`, `--glass-divider`, `--glass-backdrop` (blur 22px, saturate 1.6) and `--glass-elevation` (a lit top rim and a soft shadow). The panels, the World Timeline, the voice control and the Omnibar dock and its results (`src/ui/styles/omnibar-dock.css`) draw it. The dock's two dividers are background layers, so its `::before` stays the blur layer.
 - The desktop right rail (`#right-context-rail`) holds Context (`#global-context-panel`) and the Bhote Koshi panel while its event is active. The open panel scrolls within the available space between the HUD controls. Cameras, Weather, News, Recent Imagery, Radio, Street Level and Space Missions use Context.
-- Visual (`#pp-toggles`) is in the left panel stack alongside Data Layers, Utilities and Authoring. On a phone, open Visual from More. See Panel rails for the desktop layout.
+- Visual (`#pp-toggles`) is in the left panel stack alongside Data Layers, Tools and Authoring. On a phone, open Visual from More. See Panel rails for the desktop layout.
 - At 720px and below both panel stacks (`#left-panel-stack`, `#right-context-rail`) go edge-to-edge and scroll vertically. Every hosted panel's decorative `.panel-glow` is pinned to its panel box there (`inset: 0` in `src/ui/styles/responsive.css`): on desktop the glow overhangs the panel by 18–20 px as harmless paint, but inside a scroll container an overhang is scrollable overflow on both axes and draws a horizontal scrollbar band plus a vertical scrollbar that scrolls nothing but glow whenever Context, Data Layers or Authoring is expanded. The glow's blur is ink overflow and never scrolls, so the pin does not change the look. Do not fix this by clipping the stacks: `overflow-x: clip` would not remove the vertical scrollbar. Context draws no glow at all (`display: none`), so it is not part of that pin. Pinned by `src/ui/panelRails.test.mjs` against every `(max-width: 720px)` block in the flattened stylesheet.
 - `STYLE PRESETS` and `LOCATIONS` start collapsed, expand on intentional hover/click, and auto-collapse after hover leave delay.
 - Collapsed mini-status indicators show active style and active location/landmark.
@@ -10914,6 +11303,22 @@ clears the source and removes marker listeners. Named point ids carry into polyg
 views; wide named points remain until their close polygons publish. Unnamed
 polygons remain “Military area”.
 
+Overpass sites: `name` (read by the server, analyst and voice) is OSM
+`name:en`, else the mapped `name`, else the class name. `originalName` is the
+mapped `name`. `localNames` keeps the `name:<lang>` tags for `en` and the
+shipped locales, in `nameKeys` order (`zh-CN` reads `zh-CN`, `zh-Hans`, then
+`zh`; `zh-Hant` reads `zh-Hant`, then `zh`). Every displayed title (map
+labels, Cockpit site rows and FOCUS readout, Contacts, the Context card) goes
+through `installationDisplayName`: the UI language's name, else
+`originalName` when most of its letters are in the UI language's script, else
+`name`. Never translate or transliterate. A locale switch relabels without a
+fetch, the card adds an Original name row when the mapped name differs, and
+search matches all of these names. An Ask GEV attachment shows and echoes the
+displayed name and also sends the model `dataName` (the data `name`) when it
+differs. Names-pack sites have no `localNames`, and their `name` may not be
+English; close in, ambient labels still come from the names pack, so only the
+selected site's label uses these names.
+
 ## OpenStreetMap attribution
 
 OSM-derived layers share one OpenStreetMap data attribution entry. Displayed
@@ -10945,7 +11350,10 @@ stations. A host using the reference source needs the `/api/air-quality` routes
 or its own providers, or should withhold the layer.
 There is no provider picker: the card offers views only, the US AQI (the
 default) or one pollutant (PM2.5, PM10, NO2, O3, SO2, CO). Observations retain
-original units and channel timestamps; each view rates them on its own scale
+original units and channel timestamps, except where OpenAQ mislabels a
+network's unit: India CPCB's NO2 and SO2 labelled ppb are read as µg/m³ and its
+CO as mg/m³ (a CO value of 50 or more keeps ppb; `openAqUnits`). Each view
+rates them on its own scale
 (below), and no network's own index is requested or shown. A view with no reporting station in sight is displayed as a coverage gap.
 Stations that would overlap on screen draw as one cluster dot at far zoom,
 coloured by the mean of its rated members. A click flies to where its stations
@@ -10983,7 +11391,13 @@ incomplete coverage and source attribution.
 Camera movement triggers debounced viewport discovery, starting near the
 map focus and continuing through the visible bounds (including dateline crossings).
 Loading and partial discovery are distinct from completed searches with no recent
-observations. Live coverage requires the operator's key.
+observations. A view that fails is asked again after 5 s, doubling to a minute
+with each failure in a row and never before a 503's own `retryAt`; a
+rate-limited view waits for its `retryAt` and does not count toward that
+backoff; a refused key waits for the user. A camera stop asks an unmoved failed
+view again only once its retry time has come. A refresh joins the same view and
+hour still in flight while that request is under a minute old.
+Live coverage requires the operator's key.
 OpenAQ navigation reuses stable catalog regions and recent station observations.
 Each pass fetches at most one new catalog page and checks four nearby stations (hours or `/latest`);
 nearby enrichment waits eight seconds and yields capacity to new regions.
@@ -11051,6 +11465,12 @@ marked as a sensor. Values more than three hours older than the
 station's newest value kept are left out, as are implausible ones (above a
 pollutant's ceiling, or PM2.5 more than 1.5 × PM10 + 10 µg/m³: smoke, where PM2.5
 nearly equals PM10, still counts); details name each value left out and why.
+A station that measures PM2.5 or PM10 but has no usable PM value gets no US
+AQI while its gases alone read 100 or below; a higher gas index stands. The
+OpenAQ server marks a PM sensor with no hours in its 13-hour NowCast window but
+a latest value under a week old as `excluded: 'nowcast'`, so the rule holds
+through a long outage where the station's `/latest` is read (it has NO2 or
+SO2); a PM sensor silent longer leaves a gas-only station.
 The pollutant views leave a value above the same ceilings unrated (CO's at
 200 mg/m³, so its top band, above 100, stays reachable). Gas
 mixing ratios convert at 25 °C (`units.js`) for both the US AQI and the EEA
@@ -11327,6 +11747,7 @@ editorial media layers (`cyclones`, `perimeters`, `gnss`, `droneAirspace`,
 Each solve enforces a unified two-rung hierarchy (`T1 ⊂ box set`,
 `paintedCallouts ⊆ paintedBrackets`) and distinct visual grammar in
 `src/data/detection.js` and `src/data/detectionDraw.js`:
+
 - **Three bracket geometries & semantic palette**: wide 4-corner rectangles for
   moving tracks, magnitude/FRP-scaled 4-corner squares for stationary events
   (`fire`, `seismic`, `launch`, `aq_good`..`aq_hazardous`), and diagonal

@@ -1,5 +1,9 @@
 import { findCamera, findFrame } from '../render/rendererOf.js';
-import { followedOf, followedPosition } from '../data/followed.js';
+import {
+  followKeyItem,
+  followedOf,
+  followedPosition,
+} from '../data/followed.js';
 import { toLonLatH } from '../geo/ellipsoid.js';
 import {
   eastNorthUp,
@@ -165,11 +169,9 @@ export function readShareFollowSubject({
     const vessel = readSelectedVessel?.() ?? null;
     return vessel ? selectedVesselSubject(cameraPosition, vessel, nowMs) : null;
   }
-  const trackedId = String(followed.key || '');
-  const separator = trackedId.indexOf(':');
-  if (separator <= 0) return null;
-  const kind = KIND_BY_LAYER.get(trackedId.slice(0, separator));
-  const id = trackedId.slice(separator + 1);
+  const item = followKeyItem(followed.key);
+  const kind = item && KIND_BY_LAYER.get(item.layerId);
+  const id = item?.id;
   const target = kind ? shownAt(viewer, followed) : null;
   if (!kind || !id || !target) return null;
   const offset = followOffsetFromEnu(enuOffset(target, cameraPosition));

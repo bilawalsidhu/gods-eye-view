@@ -2625,6 +2625,9 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 0,
     split: 50,
     viirs: false,
+    detail: 'auto',
+    maxCloud: 'any',
+    satellite: 'any',
   });
   const state = createDefaultLayerState();
   state.enabledLayerIds = ['recent-imagery', 'flights'];
@@ -2638,11 +2641,14 @@ test('recent-imagery box, days, mode, split and overview toggle round-trip under
     mode: 2,
     split: 37,
     viirs: true,
+    detail: 'auto',
+    maxCloud: '20',
+    satellite: 'L9',
   };
   const encoded = encode(state);
   assert.ok(
     encoded.includes(
-      '1.w.-9781235_1.s.-3020000_1.e.-9770000_1.n.3040000_1.a.S20260918_1.b.L20260910_1.m.2_1.p.37_1.v.1',
+      '1.w.-9781235_1.s.-3020000_1.e.-9770000_1.n.3040000_1.a.S20260918_1.b.L20260910_1.m.2_1.p.37_1.v.1_1.c.20_1.k.l9',
     ),
     encoded,
   );
@@ -2724,8 +2730,15 @@ test('recent-imagery rejects impossible days and out-of-range edges instead of r
       mode: 0,
       split: 50,
       viirs: false,
+      detail: 'auto',
+      maxCloud: 'any',
+      satellite: 'any',
     },
   );
+  // Max cloud keeps its stops; anything else is Any.
+  assert.equal(imageryOptions('1.c.20').maxCloud, '20');
+  for (const bad of ['1.c.33', '1.c.x', '1.c.-10'])
+    assert.equal(imageryOptions(bad).maxCloud, 'any', bad);
   // An oversized payload fails closed at the shared 512-character cap.
   const long = '1.a.S20260918_'.repeat(40);
   assert.ok(imageryOptions(long.slice(0, 512)));
@@ -3335,6 +3348,48 @@ test('a shared layer payload wins over start layers', async () => {
   assert.deepEqual(coordinator.getDurableState().enabledLayerIds, ['radio']);
   assert.equal(manager.isEnabled('earthquakes'), false);
   coordinator.destroy();
+});
+
+test('S2 days round-trip as E', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  state.options['recent-imagery'] = {
+    a: 'S2:2026-11-29',
+    b: 'S30:2026-09-18',
+  };
+  const encoded = encode(state);
+  assert.ok(encoded.includes('1.a.E20261129'), encoded);
+  assert.ok(encoded.includes('1.b.S20260918'), encoded);
+  const decoded = decodeLayerStateParams(new URLSearchParams(encoded));
+  assert.equal(decoded.options['recent-imagery'].a, 'S2:2026-11-29');
+  assert.equal(decoded.options['recent-imagery'].b, 'S30:2026-09-18');
+  assert.equal(imageryOptions('1.a.E20261329').a, null);
+});
+
+test('the detail tier is shared only when picked', () => {
+  const state = createDefaultLayerState();
+  state.enabledLayerIds = ['recent-imagery'];
+  assert.doesNotMatch(encode(state), /1\.d\./);
+  state.options['recent-imagery'] = { detail: '30m' };
+  assert.ok(encode(state).includes('1.d.30'));
+  assert.equal(imageryOptions('1.d.30').detail, '30m');
+  assert.equal(imageryOptions('1.a.S20260918').detail, 'auto');
+  assert.equal(
+    parseStoredLayerState(serializeStoredLayerState(state)).options[
+      'recent-imagery'
+    ].detail,
+    'auto',
+  );
+});
+
+test('a voice source set is shared exactly', () => {
+  const state = createDefaultLayerState();
+  state.options['recent-imagery'] = { detail: 'hls' };
+  state.enabledLayerIds = ['recent-imagery'];
+  assert.ok(encode(state).includes('1.d.h'));
+  assert.equal(imageryOptions('1.d.hv').detail, 'hls+viirs');
+  assert.equal(imageryOptions('1.d.x').detail, 'auto');
+  assert.equal(imageryOptions('1.d.30').detail, '30m');
 });
 
 test('a share opened while Space Missions holds Satellites on leaves Satellites on', async () => {

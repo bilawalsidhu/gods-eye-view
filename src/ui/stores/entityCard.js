@@ -30,6 +30,7 @@ import {
 } from '../inspectorOverhead.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
 import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
+import { showImageryHere } from '../imageryHere.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
   alertsNear,
@@ -137,6 +138,11 @@ export const cardFactText = (card, field) =>
  */
 export function factLabel(fact) {
   if (fact?.label === 'Country') return t('Country', { context: 'place' });
+  // A drawn shape's size: plain "Area" and "Length" name other things too.
+  if (fact?.measure === true && fact.label === 'Area')
+    return t('Area', { context: 'measure' });
+  if (fact?.measure === true && fact.label === 'Length')
+    return t('Length', { context: 'measure' });
   return t(fact?.label || '', fact?.labelValues);
 }
 
@@ -719,6 +725,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     viewMoving.value && previous ? previous : view.value,
   );
   /**
+   * A clear Recent Imagery day for the view while that layer is off
+   * (ui/viewImagery.js): `{day, resolutionM}`, or null.
+   */
+  const viewImagery = shallowRef(null);
+  /**
    * The cards opened one from another, oldest first, for Back: each entry is
    * the card that was left, `{key, identity, title, titleWords, fromNear,
    * viaKey, fromPin, following, view, card, revealedFire, leftAtMs}`, where
@@ -762,6 +773,26 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
 
   function publishViewWeather(weather) {
     viewWeather.value = weather;
+  }
+
+  function publishViewImagery(offer) {
+    viewImagery.value = offer;
+  }
+
+  /**
+   * The view becomes the box from the manager's viewer, which works before
+   * the layer's first init. Then the layer turns on as its Data Layers switch does.
+   */
+  async function openViewImagery() {
+    const dm = dataManager();
+    const layer = dm?.layers?.get('recent-imagery')?.module;
+    if (!viewImagery.value || !layer?.useCurrentView(dm.viewer)) return;
+    if (dm.isEnabled?.('recent-imagery')) return;
+    try {
+      await dm.setEnabled('recent-imagery', true, { origin: 'user' });
+    } catch {
+      // The layer's own row says why it did not turn on.
+    }
   }
 
   /** Manager identity changes invalidate row readers without a feed update. */
@@ -902,10 +933,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * An item's card model: a place's from the place card (it is no layer's
    * record), anything else's from its layer.
    */
-  const describeAny = (identity) =>
+  const describeAny = (identity, options) =>
     identity?.layerId === PLACE_LAYER
       ? describePlace(identity)
-      : describeEntity(dataManager(), identity);
+      : describeEntity(dataManager(), identity, options);
 
   /** A fresh description of an item, without making it the card (the dock). */
   function describe(identity) {
@@ -916,8 +947,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     }
   }
 
-  function read(identity) {
-    const next = describeAny(identity);
+  function read(identity, options) {
+    const next = describeAny(identity, options);
     if (!next) return false;
     card.value = markRaw(next);
     lost.value = false;
@@ -2049,8 +2080,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       keepHistory = false,
       keepMissionView = false,
       keepFollow = false,
+      requireLive = false,
     } = {},
   ) {
+    if (requireLive && identity?.layerId === 'local-firms') {
+      const fireLayer = layerOf('local-firms');
+      if (
+        !fireLayer ||
+        typeof fireLayer.getContextRecord !== 'function' ||
+        !fireLayer.getContextRecord(String(identity.id ?? ''))
+      ) {
+        return false;
+      }
+    }
     // A city row flies in (as its dot does) instead of opening a card;
     // there, the layer's own list takes over.
     const cityLayer = layerOf(identity?.layerId);
@@ -2074,8 +2116,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       }
     }
     const previous = card.value;
-    if (!read(identity)) return false;
+    if (!read(identity, { throwOnReadError: requireLive })) return false;
     if (previous?.key !== card.value?.key) cancelMapPick(previous);
+    // A cue left for an earlier card does not play on this one.
+    cuePlayed = controlsCue.value;
     openedWhileOff = layerOff(identity.layerId);
     dismissedKey = null;
     generation.value++;
@@ -2158,6 +2202,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const previous = card.value;
     if (!previous || previous.layerId !== identity?.layerId) return false;
     if (!read(identity)) return false;
+    requestLookups(identity);
     const entry = backTo.value;
     if (entry?.key === previous.key && card.value?.key !== previous.key)
       history.value = [
@@ -2337,8 +2382,19 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       keepHistory = false,
       keepMissionView = false,
       keepFollow = false,
+      requireLive = false,
     } = {},
   ) {
+    if (requireLive && identity?.layerId === 'local-firms') {
+      const fireLayer = layerOf('local-firms');
+      if (
+        !fireLayer ||
+        typeof fireLayer.getContextRecord !== 'function' ||
+        !fireLayer.getContextRecord(String(identity.id ?? ''))
+      ) {
+        return false;
+      }
+    }
     if (
       identity?.layerId === STREET_LEVEL_LAYER &&
       !layerOf(STREET_LEVEL_LAYER)?.isCity?.(identity.id)
@@ -2595,6 +2651,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     fromPin.value = false;
     if (card.value) shell.value?.letGo?.(card.value);
     following.value = null;
+    // A closed card plays no cue left for it.
+    cuePlayed = controlsCue.value;
     asked = null;
     clearInterval(timer);
     timer = null;
@@ -2625,6 +2683,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   /** `owned`: whether an open Context view keeps the ring on the item. */
   const setRadiusRing = (centre, radiusKm, options) =>
     shell.value?.setRadiusRing?.(centre, radiusKm, options);
+  /** Whether an imaging sensor has a drawable ground swath at this altitude. */
+  const hasDrawableSwath = (sensor, altitudeM) =>
+    shell.value?.hasDrawableSwath
+      ? shell.value.hasDrawableSwath(sensor, altitudeM)
+      : true;
   /** Hide the range ring while a body mode covers the Context rail. */
   const coverRadiusRing = (covered) => shell.value?.coverRadiusRing?.(covered);
   const follow = () => {
@@ -2636,6 +2699,20 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   function toggleFollow() {
     if (isFollowing()) shell.value?.unfollow?.(card.value);
     else follow();
+  }
+  /**
+   * Bumped to cue the card's controls: a click on the tracked box over the
+   * map asks for them. The card scrolls them into view and highlights them
+   * once; a card that mounts after the cue (Context was closed) plays it then.
+   */
+  const controlsCue = ref(0);
+  let cuePlayed = 0;
+  const cueControls = () => controlsCue.value++;
+  /** Whether a cue is still to play; taking it marks it played. */
+  function takeControlsCue() {
+    if (cuePlayed === controlsCue.value) return false;
+    cuePlayed = controlsCue.value;
+    return true;
   }
   const ask = (title) =>
     currentActionCard() &&
@@ -2654,6 +2731,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       ? shell.value.spotWeather(lat, lon, options)
       : readBrief(lat, lon, options);
   const canFollow = () => Boolean(shell.value?.canFollow?.(card.value));
+  /** Recent Imagery over the card's site (src/ui/imageryHere.js). */
+  const imageryHere = () => showImageryHere(card.value, dataManager());
   /** The renderer's card previews (`CardPreviews`), or null without them. */
   const previews = () => shell.value?.previews?.() ?? null;
   /** Loaded items whose name or id matches typed text, for the omnibar. */
@@ -2714,12 +2793,17 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     refresh,
     flyTo,
     setRadiusRing,
+    hasDrawableSwath,
     shownKey,
     selectionCover: () => shell.value?.selectionCover?.() ?? null,
     coverRadiusRing,
     follow,
     toggleFollow,
+    controlsCue,
+    cueControls,
+    takeControlsCue,
     ask,
+    imageryHere,
     readBrief,
     readWeather,
     previews,
@@ -2759,6 +2843,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     inspectorRows,
     inspectorPulse,
     viewWeather,
+    viewImagery,
     inspectorLists,
     setInspectorList,
     settledView,
@@ -2770,6 +2855,8 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     pulseInspector,
     publishInspectorRows,
     publishViewWeather,
+    publishViewImagery,
+    openViewImagery,
     flyToPose,
     matchesIn,
     sourceOf,

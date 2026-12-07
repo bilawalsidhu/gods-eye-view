@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { inputFor } from '../../input/dispatcher.js';
 import {
   clickCard,
@@ -214,7 +215,13 @@ export function createCyclonesLayer({
       // skips a held pointer); it never claims the pointer, camera, or
       // tracking state.
       const position = event.screenPosition;
-      if (!enabled || destroyed || selectionOwner !== owner || !position)
+      if (
+        !enabled ||
+        destroyed ||
+        selectionOwner !== owner ||
+        !position ||
+        cockpitHoldsCamera()
+      )
         return;
       // The card or label painted on top, as it was when the click landed.
       const card = clickCard(event);

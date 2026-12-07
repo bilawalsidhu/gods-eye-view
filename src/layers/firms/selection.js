@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
@@ -5,6 +6,7 @@ import {
 import { inputFor } from '../../input/dispatcher.js';
 import { CONTEXT_TOP_N } from './policy.js';
 import { t } from '../../i18n/index.js';
+import { isSpotlightActive } from '../../data/spotlight.js';
 
 export function createSelection({
   layerState,
@@ -34,6 +36,7 @@ export function createSelection({
     if (layerState._clickSubscription || !layerState._viewer) return;
     const input = inputFor(layerState._viewer);
     layerState._clickSubscription = input.onClick((event) => {
+      if (cockpitHoldsCamera()) return;
       // The card or label painted on top takes the click, read once per
       // click so every layer agrees: ours acts whatever is drawn under it;
       // another layer's is that layer's click.
@@ -149,6 +152,7 @@ export function createSelection({
       // context store unavailable — the selection label still works
     }
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
   }
 
   /**
@@ -177,6 +181,7 @@ export function createSelection({
     clearSelectedEntityContextForLayer(id);
     if (components.ingestion.syncHeld()) rerender();
     components.cards.rebuildAmbientLabels();
+    if (isSpotlightActive()) components.rendering?.renderCurrentLod?.(true);
   }
 
   /**
