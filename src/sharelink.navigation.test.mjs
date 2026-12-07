@@ -221,7 +221,11 @@ test('a hash write keeps the state another owner stored on the entry', (t) => {
   const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
   manager.completeInitialRestore(manager.parseInitialHash().restoreToken);
   manager._updateHash();
-  assert.deepEqual(written, [{ gevStories: { stories: 'explore', depth: 1 } }]);
+  assert.deepEqual(written, [
+    // The other owner's place is kept; the live-entry marker rides along so a
+    // reload of this address is not read as an authored share.
+    { gevStories: { stories: 'explore', depth: 1 }, gevLiveView: true },
+  ]);
   manager.destroy();
 });
 
@@ -607,6 +611,26 @@ test('restore forwards an optional layerOrigin on the navigated state', (t) => {
     ['share-restore', true],
     [undefined, undefined],
   ]);
+  manager.destroy();
+});
+
+// Regression: a tab-history replay restores this tab's own view, so it must not
+// count as an authored link; a pasted or bookmarked address still does.
+test('a tab-history replay is not an authored share, a pasted link is', (t) => {
+  installTab(t, '');
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  const seen = [];
+  manager.watchNavigation((state) => seen.push(state.authoredShare));
+  assert.equal(
+    manager.restore(SHARE_A, { layerOrigin: 'local-restore' }),
+    true,
+  );
+  assert.equal(
+    manager.restore(SHARE_B, { layerOrigin: 'share-restore' }),
+    true,
+  );
+  assert.equal(manager.restore(SHARE_A), true);
+  assert.deepEqual(seen, [false, true, true]);
   manager.destroy();
 });
 

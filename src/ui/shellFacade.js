@@ -785,4 +785,13 @@ export class ShellFacade {
   get hasShareState() {
     return !!this._hasShareState;
   }
+
+  /**
+   * Whether a share link authored elsewhere supplied this page's view. A reload
+   * of this app's own live address is not one, so first launch and Smart Layers
+   * keep working there (see `isAuthoredShareState`).
+   */
+  get hasAuthoredShareState() {
+    return !!this._shareRestoration?.hasAuthoredShareState;
+  }
 }

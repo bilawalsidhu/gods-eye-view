@@ -18,6 +18,7 @@ import { ShareWireError } from './share/wire.js';
 import { worldClock as pageWorldClock } from './time/worldClock.js';
 import { clampScopeFeatherPct } from './scopeMaskPolicy.js';
 import {
+  LAYER_RESTORE_ORIGINS,
   decodeLayerStateParams,
   encodeLayerStateParams,
   normalizeLayerState,
@@ -56,6 +57,29 @@ const LEGACY_BLOOM_FALLBACK = 50;
 const SHARE_UI_STATE_PARAM = 'ui';
 const SHARE_STYLE_PARAMS_PARAM = 'sp';
 const SHARE_CREATED_AT_PARAM = 'at';
+
+/**
+ * `history.state` marker the live writer stamps on this page's own entry.
+ * The entry survives a reload, so a parse can tell the app's own address from a
+ * share link that carries the same long form — including links made before the
+ * `at` stamp existed, which have to keep suppressing first launch.
+ */
+const LIVE_VIEW_STATE_KEY = 'gevLiveView';
+
+/** This page's history entry, marked as a view the app wrote itself. */
+function liveViewEntry(state) {
+  return {
+    ...(state && typeof state === 'object' ? state : {}),
+    [LIVE_VIEW_STATE_KEY]: true,
+  };
+}
+
+/** Whether the current history entry is one this app wrote. */
+function isLiveViewEntry(state = globalThis.history?.state) {
+  return Boolean(
+    state && typeof state === 'object' && state[LIVE_VIEW_STATE_KEY] === true,
+  );
+}
 
 // The panel and visual-preset parameter tables are the share format's own
 // (src/share/viewCodec.js); the long form spells their entries by token.
@@ -183,6 +207,15 @@ export class ShareLinkManager {
     const state =
       code === null ? this._parseShareHash(hash) : this._parseShareCode(code);
     if (!state) return null;
+    // Whether this address was authored elsewhere. A share code is a link by
+    // construction, and `buildLink()` stamps `at` into every long-form link it
+    // hands out. This app's own live address writer deletes `at` (`_updateHash`),
+    // so a reload of our own URL is not read as an authored view — which would
+    // stand Smart Layers down and hide first launch.
+    // Absent an author mark, the entry itself decides: a link in a fresh entry
+    // is authored, and a reload keeps the entry the live writer stamped.
+    state.authoredShare =
+      code !== null || state.sharedAtMs !== null || !isLiveViewEntry();
     // A share decides which library entries are on, as it does for core
     // layers: one without `lib` switches none on.
     this._initialLibraryTokens = state.library ?? [];
@@ -408,6 +441,11 @@ export class ShareLinkManager {
     this._knownHash = hash;
     const state = this._parseShareHash(hash);
     if (!state) return false;
+    // Reaching here means the address changed to one this app did not write
+    // (`_knownHash` filters our own writes), so it is authored even when the
+    // link carries no `at` stamp — except a tab-history replay, which restores
+    // this tab's own view and is classified by its layer origin.
+    state.authoredShare = layerOrigin !== LAYER_RESTORE_ORIGINS.local;
     if (layerOrigin) state.layerOrigin = layerOrigin;
     if (typeof dormantShare === 'boolean') state.dormantShare = dormantShare;
     this._beginIncomingRestore(state);
@@ -813,8 +851,9 @@ export class ShareLinkManager {
     url.hash = params.toString();
     this._knownHash = url.hash.slice(1);
     // Keep the entry's state: another owner (Stories) may have stored its
-    // place there, and a hash update is not a new place.
-    history.replaceState(history.state, '', url.href);
+    // place there, and a hash update is not a new place. Marking it as ours is
+    // what keeps a reload from reading this address as an authored share.
+    history.replaceState(liveViewEntry(history.state), '', url.href);
   }
 
   /** Capture the live share hash without changing the current history entry. */

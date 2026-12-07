@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   collectKeyUpdates,
   keySetupChipLabel,
+  stripKeylessBasemapFromAddress,
   stripKeylessBasemapFromHash,
   waitForChatGptOAuth,
   initKeySetup,
@@ -102,6 +103,37 @@ test('the first Google key strips ONLY the keyless OSM basemap from the share ha
   assert.equal(stripKeylessBasemapFromHash('lat=1&lon=2'), null, 'no stack, nothing to do');
   assert.equal(stripKeylessBasemapFromHash(''), null);
   assert.equal(stripKeylessBasemapFromHash(undefined), null);
+});
+
+// Regression: the rewrite after the first Google key may not clear the history
+// entry's state. The live writer's `gevLiveView` marker lives there, and
+// dropping it made the next reload read the app's own address as a share —
+// hiding first launch and standing Smart Layers down.
+test('stripping the keyless basemap keeps the entry state', () => {
+  const written = [];
+  const history = {
+    state: { gevLiveView: true, gevStories: { depth: 2 } },
+    replaceState(state, _title, url) { written.push([state, url]); },
+  };
+  const location = {
+    href: 'http://localhost:4173/#v=2&map=osm&l=',
+    hash: '#v=2&map=osm&l=',
+  };
+  assert.equal(stripKeylessBasemapFromAddress({ location, history }), true);
+  assert.deepEqual(written, [[
+    { gevLiveView: true, gevStories: { depth: 2 } },
+    'http://localhost:4173/#v=2&l=',
+  ]]);
+  // Nothing to strip leaves the address, and its state, untouched.
+  const untouched = [];
+  assert.equal(
+    stripKeylessBasemapFromAddress({
+      location: { href: 'http://localhost:4173/#v=2&l=', hash: '#v=2&l=' },
+      history: { state: null, replaceState: (...args) => untouched.push(args) },
+    }),
+    false,
+  );
+  assert.deepEqual(untouched, []);
 });
 
 test('aborting pending setup removes its surface and ignores a late response', async () => {

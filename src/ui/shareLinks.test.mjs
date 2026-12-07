@@ -58,7 +58,7 @@ function aircraftCode() {
  * A page at `href`. `history.replaceState` rewrites the address in place and
  * is counted; `pushState` (a new history entry) is counted too.
  */
-function installPage(t, href) {
+function installPage(t, href, historyState = null) {
   const prior = { window: globalThis.window, history: globalThis.history };
   const target = new EventTarget();
   const location = new URL(href);
@@ -66,6 +66,9 @@ function installPage(t, href) {
   globalThis.window = target;
   const writes = { replaced: 0, pushed: 0 };
   globalThis.history = {
+    // The live writer's own-entry marker travels with the history entry, so a
+    // reload test can open the address exactly as a reload finds it.
+    state: historyState,
     replaceState(_state, _title, next) {
       writes.replaced += 1;
       location.href = new URL(next, location.href).href;
@@ -224,8 +227,12 @@ function cameraInFrame(transform, position, looks) {
 }
 
 /** A ShareRestoration over a real ShareLinkManager, as the shell wires them. */
-function openPage(t, href, { managerOptions = {}, tracking = null } = {}) {
-  const page = installPage(t, href);
+function openPage(
+  t,
+  href,
+  { managerOptions = {}, tracking = null, historyState = null } = {},
+) {
+  const page = installPage(t, href, historyState);
   const clock = installManualTimers(t);
   const viewer = fakeViewer();
   const restores = [];
@@ -276,6 +283,67 @@ async function restore(page) {
   await flush();
   return result;
 }
+
+// The long form this app writes into its own address bar for every page. `at`
+// is deleted by the live writer, so nothing in it says someone authored it.
+const LIVE_ADDRESS =
+  'http://localhost/#v=2&lat=39.5&lon=-99.1&alt=23000000&heading=360&pitch=-90&roll=0&style=normal&map=esri-imagery&l=';
+
+// Regression: a reload of the app's own live address parses as a share state,
+// and treating that as authored stood Smart Layers down (so the feeds it had
+// turned on never came back) and hid the first-run card. Restore must still run
+// on it; only the authored flag may differ.
+test('a reload of the app’s own live address is not an authored share', async (t) => {
+  const live = openPage(t, LIVE_ADDRESS, {
+    historyState: { gevLiveView: true },
+  });
+  await restore(live);
+  assert.equal(live.owner._hasShareState, true, 'the view still restores');
+  assert.equal(
+    live.owner.hasAuthoredShareState,
+    false,
+    'our own address is nobody’s authored view',
+  );
+
+  // A link someone handed out is authored whether it carries the `at` stamp…
+  const stamped = openPage(
+    t,
+    `${LIVE_ADDRESS}&at=${Math.floor(Date.now() / 1000)}`,
+  );
+  await restore(stamped);
+  assert.equal(stamped.owner._hasShareState, true);
+  assert.equal(stamped.owner.hasAuthoredShareState, true);
+
+  // …or is a share code, which never carries one.
+  const coded = openPage(t, `http://localhost/share/${PLACE_CODE}`);
+  await restore(coded);
+  assert.equal(coded.owner.hasAuthoredShareState, true);
+});
+
+// Regression: links made before the `at` stamp existed carry the same long form
+// as the app's own address. A fresh history entry settles it — the link is
+// authored, so it keeps suppressing first launch rather than bringing it back.
+test('a long-form link with no `at` stamp keeps the first-run card away', async (t) => {
+  const link = openPage(t, LIVE_ADDRESS);
+  await restore(link);
+  assert.equal(
+    link.owner.hasAuthoredShareState,
+    true,
+    'no live-entry marker means it was authored',
+  );
+  const { shouldShowFirstRun } = await import('../firstRunExperience.js');
+  const empty = { getItem: () => null, setItem() {}, removeItem() {} };
+  assert.equal(
+    shouldShowFirstRun({
+      hasShareState: link.owner.hasAuthoredShareState,
+      storage: empty,
+      sessionStorageRef: empty,
+      location: { search: '' },
+    }),
+    false,
+    'the author already chose the view',
+  );
+});
 
 test('a /share/<code> address opens its place view through the start-up restore', async (t) => {
   const page = openPage(t, `http://localhost/share/${PLACE_CODE}`);

@@ -528,8 +528,10 @@ export function applyDocumentTranslations(doc) {
  * Store a locale choice for the next visit and keep the address in step
  * without reloading: ?lang is dropped once the choice is stored, or carries
  * the choice where storage is blocked (share links drop it:
- * ShareLinkManager.copyLink). The hash is kept exactly. setLocale applies
- * the choice to the page.
+ * ShareLinkManager.copyLink). The hash and the history entry's state are kept
+ * exactly: another owner's place lives there, and so does the live writer's
+ * `gevLiveView` marker, which is what stops a reload reading this address as
+ * an authored share. setLocale applies the choice to the page.
  * @returns {string} The normalized locale.
  */
 export function persistLocale(
@@ -546,7 +548,8 @@ export function persistLocale(
     const url = new URL(location.href);
     if (stored) url.searchParams.delete('lang');
     else url.searchParams.set('lang', normalized);
-    if (url.href !== location.href) history?.replaceState?.(null, '', url.href);
+    if (url.href !== location.href)
+      history?.replaceState?.(history?.state ?? null, '', url.href);
   } catch {
     // Without a location or history the stored choice still applies.
   }

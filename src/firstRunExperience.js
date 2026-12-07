@@ -323,7 +323,11 @@ export function initFirstRunExperience({
 
   if (
     !shouldShowFirstRun({
-      hasShareState: styleManager?.hasShareState,
+      // Only a share authored elsewhere outranks first launch. A reload of this
+      // app's own address parses as a share state but is not one, so it still
+      // offers the card.
+      hasShareState:
+        styleManager?.hasAuthoredShareState ?? styleManager?.hasShareState,
       storage,
       sessionStorageRef,
       location,

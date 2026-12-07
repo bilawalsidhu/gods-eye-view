@@ -120,12 +120,10 @@ export function createApplicationTools({
   onSceneDirector?.(sceneDirector);
   let smartLayersController = null;
   if (smartLayers !== false) {
-    const hasRealShareState = () =>
-      Boolean(
-        styleManager._initialShareState &&
-        styleManager._initialShareState.layerOrigin !==
-          LAYER_RESTORE_ORIGINS.local,
-      );
+    // A reload of this app's own live address parses as a share state but was
+    // not authored elsewhere, so Smart Layers keeps adapting there instead of
+    // standing down.
+    const hasRealShareState = () => Boolean(styleManager.hasAuthoredShareState);
     let initialSharePending = hasRealShareState();
     const isCorePaused = () =>
       isCoreSmartLayersPaused({

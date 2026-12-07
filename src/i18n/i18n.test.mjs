@@ -352,6 +352,28 @@ test('persistLocale stores the choice, keeps the hash, strips ?lang', () => {
   assert.deepEqual(calls, []);
 });
 
+// Regression: switching locale rewrites only the address. The entry's state
+// carries another owner's place and the live writer's `gevLiveView` marker, so
+// clearing it made the next reload read the app's own address as a share.
+test('persistLocale keeps the entry state rather than clearing it', () => {
+  const storage = memoryStorage();
+  const written = [];
+  const location = { href: 'https://gev.local/?lang=en#v=2&l=' };
+  const history = {
+    state: { gevLiveView: true, gevStories: { depth: 1 } },
+    replaceState(state, _title, url) {
+      written.push([state, url]);
+    },
+  };
+  assert.equal(persistLocale('ru', { location, history, storage }), 'ru');
+  assert.deepEqual(written, [
+    [
+      { gevLiveView: true, gevStories: { depth: 1 } },
+      'https://gev.local/#v=2&l=',
+    ],
+  ]);
+});
+
 test('tn() shows a caller-formatted count and still picks the form by number', () => {
   const label = (n) =>
     tn(n, '{count} map object', '{count} map objects', {
