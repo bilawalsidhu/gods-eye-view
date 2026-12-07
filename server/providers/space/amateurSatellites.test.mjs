@@ -6,6 +6,7 @@ import {
   AMATEUR_SATELLITES_ROUTE,
   FAILURE_COOLDOWN_MS,
   FRESH_MS,
+  MAX_ELEMENT_AGE_MS,
   amateurSatellitesProxy,
   mergeAmateurElementSets,
   tleEpochMs,
@@ -367,4 +368,33 @@ test('a kept ETag without its text asks for the whole file', async (t) => {
   assert.deepEqual(conditions, [undefined, undefined]);
   assert.equal(res.headers['x-tle-cache'], 'MISS');
   assert.notEqual(res.body, 'old');
+});
+
+test('a copy older than the oldest sets allowed is no longer served on failure', async (t) => {
+  isolateDisk(t);
+  let now = NOW;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(console, 'warn', () => {});
+  const files = upstream(NOW);
+  let down = false;
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    down
+      ? new Response('busy', { status: 503 })
+      : new Response(files[url].zip, { headers: { etag: files[url].etag } }),
+  );
+  const request = install(amateurSatellitesProxy());
+  assert.equal((await request()).status, 200);
+  down = true;
+  now += MAX_ELEMENT_AGE_MS;
+  const last = await request();
+  assert.equal(last.status, 200);
+  assert.equal(last.headers['x-tle-cache'], 'STALE-ERROR');
+  now += 1;
+  const held = await request();
+  assert.equal(held.status, 502, 'the cooldown answer drops it too');
+  assert.equal(held.headers['x-tle-cache'], 'NONE');
+  now += FAILURE_COOLDOWN_MS;
+  const failed = await request();
+  assert.equal(failed.status, 502);
+  assert.equal(failed.headers['x-tle-cache'], 'NONE');
 });

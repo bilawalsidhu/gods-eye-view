@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { promises as fsp } from 'node:fs';
+import { amateurElementSetsUrl } from '../../../src/data/spaceProviderRequests.js';
 import { parseTleText, tleCatalogNumber } from '../../../src/sources/tle.js';
 import { satrecFromElements } from '../../../src/sources/orbitalElements.js';
 import { providerCooldownMs } from './cooldown.js';
@@ -23,7 +24,8 @@ import { readZipEntry } from '../common/zip.js';
  * ETag so an unchanged file costs a 304. Both files are merged into one
  * three-line catalog (merge rules: mergeAmateurElementSets). The result is
  * kept in memory and on disk; when the server fails, the last good copy is
- * served marked STALE-ERROR and the route waits FAILURE_COOLDOWN_MS before
+ * served marked STALE-ERROR (while it is under MAX_ELEMENT_AGE_MS old; after
+ * that the route answers 502) and the route waits FAILURE_COOLDOWN_MS before
  * asking again.
  */
 
@@ -33,12 +35,12 @@ export const AMATEUR_SATELLITES_ROUTE = '/api/satellites/classified';
 export const AMATEUR_SATELLITE_FILES = Object.freeze([
   Object.freeze({
     id: 'classfd',
-    url: 'https://www.mmccants.org/tles/classfd.zip',
+    url: amateurElementSetsUrl('classfd').toString(),
     entry: 'classfd.tle',
   }),
   Object.freeze({
     id: 'inttles',
-    url: 'https://www.mmccants.org/tles/inttles.zip',
+    url: amateurElementSetsUrl('inttles').toString(),
     entry: 'inttles.tle',
   }),
 ]);
@@ -278,18 +280,23 @@ export function amateurSatellitesProxy({
         await send(200, entry.body, 'HIT', entry);
         return;
       }
+      // A copy older than its oldest element sets may be is not served on
+      // failure: every set in it would be out of date.
+      const stale =
+        entry && Date.now() - entry.at <= MAX_ELEMENT_AGE_MS ? entry : null;
       if (Date.now() < cooldownUntil) {
         await send(
-          entry ? 200 : 502,
-          entry?.body || 'classified satellites cooling down',
-          entry ? 'STALE-ERROR' : 'NONE',
-          entry,
+          stale ? 200 : 502,
+          stale?.body || 'classified satellites cooling down',
+          stale ? 'STALE-ERROR' : 'NONE',
+          stale,
         );
         return;
       }
+      // The old copy's ETags still save a download when nothing changed.
       const fresh = await refresh(entry);
       if (fresh) await send(200, fresh.body, 'MISS', fresh);
-      else if (entry) await send(200, entry.body, 'STALE-ERROR', entry);
+      else if (stale) await send(200, stale.body, 'STALE-ERROR', stale);
       else
         await send(
           502,
