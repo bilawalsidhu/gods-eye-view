@@ -48,6 +48,8 @@ export const FRESH_MS = 12 * 3600_000;
 export const FAILURE_COOLDOWN_MS = 2 * 3600_000;
 /** Element sets with an epoch older than this are left out: SGP4 drifts. */
 export const MAX_ELEMENT_AGE_MS = 30 * 24 * 3600_000;
+/** How far ahead an epoch may lie: past this it is a typo, and would always win as newest. */
+export const MAX_ELEMENT_LEAD_MS = 24 * 3600_000;
 /** Each zip measures ~25 KB and its TLE file ~75 KB; these bound a runaway. */
 const MAX_ZIP_BYTES = 2 * 1024 * 1024;
 const MAX_TLE_BYTES = 8 * 1024 * 1024;
@@ -68,8 +70,8 @@ export function tleEpochMs(line1) {
 
 /**
  * Merge the observers' TLE files into one catalog: the newest element set of
- * each catalog number across every file, sets older than MAX_ELEMENT_AGE_MS
- * or that SGP4 cannot read left out, sorted by catalog number, as three-line
+ * each catalog number across every file, sets older than MAX_ELEMENT_AGE_MS,
+ * more than MAX_ELEMENT_LEAD_MS ahead, or that SGP4 cannot read left out, sorted by catalog number, as three-line
  * text with names trimmed. Throws when nothing current is left: an empty
  * catalog would read as "no classified satellites" rather than a failure.
  * @param {string[]} texts
@@ -84,6 +86,7 @@ export function mergeAmateurElementSets(texts, nowMs) {
       const epoch = tleEpochMs(set.line1);
       if (number === null || !Number.isFinite(epoch)) continue;
       if (nowMs - epoch > MAX_ELEMENT_AGE_MS) continue;
+      if (epoch - nowMs > MAX_ELEMENT_LEAD_MS) continue;
       let satrec;
       try {
         satrec = satrecFromElements(set);
@@ -182,6 +185,10 @@ export function amateurSatellitesProxy({
     const text = new TextDecoder().decode(
       await readZipEntry(zip, { maxBytes: MAX_TLE_BYTES, name: file.entry }),
     );
+    // Each file must hold element sets, whatever their age: a broken file must
+    // not shrink the catalog to the other file's satellites.
+    if (!parseTleText(text).length)
+      throw new Error(`${file.entry} holds no element sets`);
     return { etag: res.headers.get('etag'), text };
   }
 

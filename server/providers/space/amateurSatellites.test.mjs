@@ -77,6 +77,21 @@ test('the merge keeps the newest set of each satellite, current ones only, sorte
   assert.ok(!merged.includes('\r'));
 });
 
+test('a set dated well ahead is left out rather than winning as newest', () => {
+  const current = elementSet('USA 224', 37348, NOW - DAY_MS);
+  const ahead = elementSet('USA 224', 37348, NOW + 400 * DAY_MS);
+  assert.equal(
+    mergeAmateurElementSets([current, ahead], NOW),
+    mergeAmateurElementSets([current], NOW),
+  );
+  // Predicted elements a few hours ahead still count.
+  const soon = elementSet('USA 224', 37348, NOW + 6 * 3600_000);
+  assert.equal(
+    mergeAmateurElementSets([current, soon], NOW),
+    mergeAmateurElementSets([soon], NOW),
+  );
+});
+
 test('a merge with nothing current is an error, not an empty catalog', () => {
   assert.throws(
     () =>
@@ -297,4 +312,59 @@ test('cross-site browsers, other methods and other paths are refused without fet
   assert.equal((await request({ method: 'POST' })).status, 405);
   assert.equal((await request({ url: '/../x' })).status, 404);
   assert.equal(calls, 0);
+});
+
+test('a broken file fails the refresh and the last catalog is served whole', async (t) => {
+  isolateDisk(t);
+  let now = NOW;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(console, 'warn', () => {});
+  const files = upstream(NOW);
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const file = files[url];
+    return new Response(file.zip, { headers: { etag: file.etag } });
+  });
+  const request = install(amateurSatellitesProxy());
+  const first = await request();
+  assert.equal(first.headers['x-tle-cache'], 'MISS');
+  // The first file now unzips to a page with no element sets.
+  files['https://www.mmccants.org/tles/classfd.zip'] = {
+    etag: '"classfd-2"',
+    zip: zipTable('<html>moved</html>', 'classfd.tle'),
+  };
+  now += FRESH_MS;
+  const stale = await request();
+  assert.equal(stale.headers['x-tle-cache'], 'STALE-ERROR');
+  assert.equal(stale.body, first.body);
+});
+
+test('a kept ETag without its text asks for the whole file', async (t) => {
+  t.mock.method(Date, 'now', () => NOW);
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(fsp, 'readFile', async () =>
+    JSON.stringify({
+      at: NOW - 2 * FRESH_MS,
+      body: 'old',
+      files: {
+        classfd: { etag: '"classfd-1"', text: '' },
+        inttles: { etag: '"inttles-1"' },
+      },
+    }),
+  );
+  t.mock.method(fsp, 'mkdir', async () => {});
+  t.mock.method(fsp, 'writeFile', async () => {});
+  t.mock.method(fsp, 'rename', async () => {});
+  const files = upstream(NOW);
+  const conditions = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    conditions.push(init.headers['If-None-Match']);
+    if (init.headers['If-None-Match'])
+      return new Response(null, { status: 304 });
+    const file = files[url];
+    return new Response(file.zip, { headers: { etag: file.etag } });
+  });
+  const res = await install(amateurSatellitesProxy())();
+  assert.deepEqual(conditions, [undefined, undefined]);
+  assert.equal(res.headers['x-tle-cache'], 'MISS');
+  assert.notEqual(res.body, 'old');
 });
