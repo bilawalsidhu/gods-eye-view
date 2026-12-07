@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import {
   RAIL_SELECTED_OVERLAY_SOURCE_ID,
   SELECTED_CARD_REFRESH_MS,
@@ -245,7 +246,7 @@ export function createSelection({ state, services, parts }) {
     state._clickSubscription = inputFor(viewer).onClick((event) => {
       if (!state._enabled) return;
       // A held train keeps the selection until its view lets it go.
-      if (state._cockpitSubjectKey) return;
+      if (state._cockpitSubjectKey || cockpitHoldsCamera()) return;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (isUnderOtherCard(event)) return;

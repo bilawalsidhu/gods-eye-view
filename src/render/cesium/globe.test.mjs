@@ -1206,3 +1206,100 @@ test('photoreal turned off is kept hidden, and the same spec shows it without lo
   assert.equal(first.isDestroyed(), true, 'the kept one goes');
   assert.notEqual(cesiumPhotorealOf(scene), first);
 });
+
+test('decoded timed layer retains last drawn slot across scrubs until incoming slot draws', () => {
+  const { scene, port, renders } = setup(
+    new Set(['imageryFrames', 'imageryDecoded']),
+  );
+  const readyStates = new WeakMap();
+  // One globe tile whose imagery entries reflect each added Cesium frame layer.
+  const tile = {
+    rectangle: Cesium.Rectangle.MAX_VALUE,
+    data: { imagery: [] },
+  };
+  scene.globe._surface = { _tilesToRender: [tile] };
+  const syncTileImagery = () => {
+    tile.data.imagery = [];
+    for (let i = 0; i < scene.imageryLayers.length; i += 1) {
+      const layer = scene.imageryLayers.get(i);
+      const state = readyStates.get(layer) ?? Cesium.ImageryState.TRANSITIONING;
+      const entry = { imageryLayer: layer, state };
+      tile.data.imagery.push({
+        loadingImagery: entry,
+        readyImagery: state === Cesium.ImageryState.READY ? entry : undefined,
+      });
+    }
+  };
+  const layerForIndex = (i) => scene.imageryLayers.get(i);
+  const frameLayers = () => {
+    const out = [];
+    for (let i = 1; i < scene.imageryLayers.length; i += 1)
+      out.push(layerForIndex(i));
+    return out;
+  };
+  const readyEvents = [];
+  const source = {
+    kind: 'decoded',
+    slotAt: (ms) => (ms >= 0 ? Math.floor(ms / 600_000) * 600_000 : null),
+    prefetch: () => [],
+    tile: async () => ({ image: { width: 256, height: 256 } }),
+  };
+  const layer = port.imagery.add({
+    kind: 'xyz',
+    url: '',
+    tiling: 'webMercator',
+    maxLevel: 7,
+  });
+  layer.on('frameReady', (slot) => readyEvents.push(slot));
+  layer.setFrames(source, { clock: 'own', prefetch: 0 });
+
+  // Cold start at slot 0: slot 0 renders at alpha 1 and announces once ready.
+  layer.setFrameTime(0);
+  scene.preRender.raiseEvent(scene);
+  const [slot0] = frameLayers();
+  assert.equal(slot0.alpha, 1);
+  readyStates.set(slot0, Cesium.ImageryState.READY);
+  syncTileImagery();
+  scene.postRender.raiseEvent(scene);
+  assert.deepEqual(readyEvents, [0]);
+
+  // Scrub forward to slot 600_000: slot 0 stays visible at alpha 1 while slot 1 stages at alpha 0.
+  layer.setFrameTime(600_000);
+  scene.preRender.raiseEvent(scene);
+  assert.equal(frameLayers().length, 2);
+  const slot1 = frameLayers().find((l) => l !== slot0);
+  assert.equal(slot0.alpha, 1, 'previous slot stays visible while staging');
+  assert.equal(slot1.alpha, 0, 'incoming slot stages invisibly');
+  syncTileImagery();
+  scene.postRender.raiseEvent(scene);
+  assert.deepEqual(readyEvents, [0], 'does not announce before staging finishes');
+
+  // Rapid scrub to slot 1_200_000 before slot 1 finishes: slot 1 drops, slot 0 stays visible.
+  layer.setFrameTime(1_200_000);
+  scene.preRender.raiseEvent(scene);
+  assert.equal(slot1.isDestroyed(), true, 'superseded candidate dropped');
+  const slot2 = frameLayers().find((l) => l !== slot0);
+  assert.equal(slot0.alpha, 1, 'retained slot still visible');
+  assert.equal(slot2.alpha, 0, 'newest candidate stages at alpha 0');
+
+  // Once slot 2 finishes loading: postRender requests a swap frame; next preRender promotes slot 2 and drops slot 0.
+  readyStates.set(slot2, Cesium.ImageryState.READY);
+  syncTileImagery();
+  renders.length = 0;
+  scene.postRender.raiseEvent(scene);
+  assert.ok(renders.includes('imagery'), 'swap render requested');
+  assert.deepEqual(readyEvents, [0], 'announces after the visible swap frame');
+
+  scene.preRender.raiseEvent(scene);
+  assert.equal(slot0.isDestroyed(), true, 'old slot retired on swap');
+  assert.equal(slot2.alpha, 1, 'promoted slot visible at alpha 1');
+  syncTileImagery();
+  scene.postRender.raiseEvent(scene);
+  assert.deepEqual(readyEvents, [0, 1_200_000]);
+
+  // Scrubbing into an archive gap clears the retained slot.
+  layer.setFrameTime(-1);
+  scene.preRender.raiseEvent(scene);
+  assert.equal(slot2.isDestroyed(), true, 'gap clears retained slot');
+  assert.equal(frameLayers().length, 0);
+});

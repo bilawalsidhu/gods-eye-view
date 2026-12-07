@@ -113,6 +113,10 @@ export interface SetSpec {
   id: string;
   /** Hide items beyond the ellipsoid's horizon, for sets drawn without depth test. */
   horizonCull?: boolean;
+  /** GPU icons outside the Earth-bound fleet: bound the current row positions in both
+   * render and pick passes. Supply the maximum reach of a drawn or pickable icon from
+   * its anchor in CSS pixels. Omitted for surface sets. */
+  positionBoundsPaddingPx?: number;
   /** `cluster`: screen-space clustering (icons only; see `ClusterSpec`). */
   cluster?: ClusterSpec | null;
   /**
@@ -501,6 +505,16 @@ export interface LineItem {
     | { kind: 'solid'; color: Color }
     | Extract<LineStyle, { kind: 'dash' }>
     | null;
+  /**
+   * A dashed `draped` line drawn over the surface (`clampTo: 'overlay'`, or
+   * any draped line where the renderer cannot drape) keeps its dash where
+   * the surface hides it, instead of the solid colour it draws there by
+   * default: a dashed ring stays dashed over mountains and 3D tiles. Like
+   * every overlay line it is still hidden past the ellipsoid's horizon.
+   * Ignored on lines that are not dashed or not drawn over the surface.
+   * [absent: solid]
+   */
+  preserveDashOnDepthFail?: boolean;
   /** Per-segment colours; changing them does not rebuild the line. */
   segmentColors?: Color[];
   segmentShow?: boolean[];

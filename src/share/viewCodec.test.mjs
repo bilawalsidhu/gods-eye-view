@@ -245,6 +245,23 @@ test('each setting costs bytes only when it differs from its default', () => {
   assert.equal(payloadBytes(assertRoundTrip(flipped)).length, base + 2);
 });
 
+test('v1 CRT and Noir links retain both omitted and explicit historical parameters', () => {
+  for (const [code, expected] of [
+    ['AXABzg', { pixelation: 3.5, distortion: 0, instability: 0.42 }],
+    [
+      'AXAB2gEHGZgCDRYSHiw',
+      { pixelation: 2.8, distortion: 0.22, instability: 0.3 },
+    ],
+    ['AXAF0g', { contrastAmt: 1.2, grainAmt: 0.5, vignetteAmt: 0.5 }],
+    ['AXAF2gEEDGQQZKY', { contrastAmt: 1, grainAmt: 1, vignetteAmt: 0.5 }],
+  ]) {
+    const decoded = decodeShareView(code);
+    assert.equal(decoded.ok, true);
+    assert.deepEqual(decoded.state.styleParams, expected);
+    assert.equal(encodeShareView(decoded.state), code);
+  }
+});
+
 test('a view just switched to any style costs its camera and style only', () => {
   const camera = { lat: 48.8584, lon: 2.2945, alt: 1200, heading: 120 };
   const cameraOnly = payloadBytes(encodeShareView(camera)).length;
@@ -548,6 +565,7 @@ test('the field registry is well formed and permanent', () => {
       [28, 'worldTime', null],
       [29, 'library', null],
       [30, 'scopeOpacityPct', 100],
+      [31, 'spotlight', null],
     ],
   );
   assert.deepEqual(
@@ -1791,4 +1809,376 @@ test('scope opacity is field 30; a link made before it opens at full opacity', (
     normalizeShareViewState({ scopeOpacityPct: 'x' }).scopeOpacityPct,
     100,
   );
+});
+
+/** A Recent Imagery link over a small box at 30 m detail. */
+function imageryLinkState(options = {}) {
+  const layerState = createDefaultLayerState();
+  layerState.enabledLayerIds = ['recent-imagery'];
+  Object.assign(layerState.options['recent-imagery'], {
+    west: -9780000,
+    south: 3020000,
+    east: -9770000,
+    north: 3030000,
+    detail: '30m',
+    ...options,
+  });
+  return {
+    ...createDefaultShareViewState(),
+    lat: 25.3,
+    lon: 51.5,
+    alt: 90000,
+    layerState,
+  };
+}
+
+test('a Recent Imagery link keeps Max cloud', () => {
+  const code = encodeShareView(imageryLinkState({ maxCloud: '20' }));
+  const { state } = decodeShareView(code);
+  assert.equal(state.layerState.options['recent-imagery'].maxCloud, '20');
+});
+
+test('a Recent Imagery link without Max cloud is unchanged and opens as Any', () => {
+  // Encoded by main before Max cloud existed.
+  const before =
+    'ARCQ8R4Y8O4-IKD-ClIBAlobAUC_7KkJATjA0_ACARyf0KgJAS7g7_ECARo8DA';
+  assert.equal(encodeShareView(imageryLinkState()), before);
+  const { state } = decodeShareView(before);
+  assert.equal(state.layerState.options['recent-imagery'].maxCloud, 'any');
+});
+
+test('an unknown Max cloud value opens as Any', () => {
+  const spec = optionSpecs('recent-imagery').find((s) => s.key === 'maxCloud');
+  assert.equal(spec.decode('33'), null);
+  assert.equal(
+    SHARE_VIEW_LAYER_OPTION_ABSENT['recent-imagery'].maxCloud,
+    'any',
+  );
+});
+
+test('filtered views preserve their mode, predicates and region; plain views keep their v1 bytes', () => {
+  const place = { lat: 35, lon: 140, worldTime: NOW_MS };
+  const plain = encodeShareView(place);
+  assert.equal(payloadBytes(plain)[0], 1);
+  assert.equal(Object.hasOwn(decodeOk(plain).state, 'spotlight'), false);
+  for (const mode of ['spotlight', 'isolate', 'exclude']) {
+    const spotlight = {
+      layers: ['earthquakes'],
+      mode,
+      minMagnitude: 3.5,
+      minMagnitudeExclusive: true,
+      region: { center: { lat: 35, lon: 140 }, radiusKm: 20, label: '東京' },
+      filters: [{ field: 'depthKm', op: 'lt', value: 30 }],
+      label: 'Shallow earthquakes',
+    };
+    const code = assertRoundTrip({ ...place, spotlight });
+    assert.notEqual(code, plain);
+    assert.equal(payloadBytes(code)[0], 2);
+    assert.deepEqual(decodeOk(code).state.spotlight, spotlight);
+  }
+  const airline = {
+    layers: ['flights'],
+    mode: 'spotlight',
+    operator: 'Delta',
+    callsignPrefixes: ['DAL'],
+  };
+  assert.deepEqual(
+    decodeOk(assertRoundTrip({ ...place, spotlight: airline })).state.spotlight,
+    airline,
+  );
+  assert.deepEqual(decodeOk('AQc').state, createDefaultShareViewState());
+  assert.equal(encodeShareView(decodeOk('AQc').state), 'AQc');
+  const legacy = new WireWriter();
+  legacy.bytes.push(1);
+  legacy.textField(31, 'unknown to v1');
+  const withUnknown = decodeOk(hashOf(legacy.finish()));
+  assert.deepEqual(withUnknown.state, decodeOk('AQc').state);
+  assert.deepEqual(withUnknown.unknownFields, [
+    { scope: 'view', field: 31, wireType: 2 },
+  ]);
+});
+
+test('filtered links reject unknown constraints, out-of-range regions and invalid filter operators in full', () => {
+  const spec = { layers: ['earthquakes'], mode: 'isolate', minMagnitude: 4 };
+  const layer = layerTokenNumber('e');
+  for (const override of [
+    { region: { bbox: [10, -100, 20, 40] } },
+    { region: { center: { lat: 10, lon: 45 }, radiusKm: 0 } },
+    {
+      region: {
+        bbox: [0, 0, 3, 3],
+        polygons: [
+          [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+            ],
+            [
+              [null, 0],
+              [1, 0],
+              [0, 1],
+            ],
+          ],
+        ],
+      },
+    },
+    { region: { label: 'Nowhere' } },
+    { filters: [{ field: 'depthKm', op: 'contains', value: 4 }] },
+    { filters: [{ field: 'unknown', op: 'eq', value: 5 }] },
+    { filters: [{ field: 'constructor', op: 'eq', value: 'oops' }] },
+    { minMagnitude: 180 },
+    { label: 'a'.repeat(121) },
+    { idScopedOnly: true },
+  ]) {
+    assert.throws(
+      () => encodeShareView({ spotlight: { ...spec, ...override } }),
+      /invalid-spotlight/,
+    );
+    const writer = new WireWriter();
+    writer.bytes.push(2);
+    writer.textField(
+      31,
+      JSON.stringify([[layer], 1, { minMagnitude: 4, ...override }]),
+    );
+    assert.deepEqual(decodeShareView(hashOf(writer.finish())), {
+      ok: false,
+      reason: 'invalid-spotlight',
+    });
+  }
+  for (const tuple of [
+    [[9999], 1, { minMagnitude: 4 }],
+    [[layer], 99, { minMagnitude: 4 }],
+    [[layer], 1, {}],
+  ]) {
+    const writer = new WireWriter();
+    writer.bytes.push(2);
+    writer.textField(31, JSON.stringify(tuple));
+    assert.equal(decodeShareView(hashOf(writer.finish())).ok, false);
+  }
+  const writer = new WireWriter();
+  writer.bytes.push(2);
+  writer.bytesField(31, new Uint8Array(1025));
+  assert.equal(
+    decodeShareView(hashOf(writer.finish())).reason,
+    'invalid-spotlight',
+  );
+});
+
+test('a bounded polygon with holes and antimeridian bbox round-trips intact', () => {
+  assertRoundTrip({
+    spotlight: {
+      layers: ['earthquakes'],
+      mode: 'exclude',
+      region: {
+        bbox: [179, 0, -179, 2],
+        polygons: [
+          [
+            [
+              [179, 0],
+              [-179, 0],
+              [-179, 2],
+              [179, 0],
+            ],
+            [
+              [179.5, 0.2],
+              [179.7, 0.2],
+              [179.5, 0.3],
+            ],
+          ],
+        ],
+      },
+    },
+  });
+});
+
+const HORMUZ = {
+  center: { lat: 26.57, lon: 56.25 },
+  radiusKm: 120,
+  label: 'Strait of Hormuz',
+};
+
+test('tankers in the Strait of Hormuz round-trip in every mode, the category in its canonical name', () => {
+  const camera = { lat: 26.57, lon: 56.25, alt: 400_000 };
+  for (const mode of ['spotlight', 'isolate', 'exclude']) {
+    const spotlight = {
+      layers: ['ais-live-vessels'],
+      mode,
+      vesselCategory: 'tankers',
+      region: HORMUZ,
+      label: 'Oil tankers',
+    };
+    const code = assertRoundTrip({ ...camera, spotlight });
+    assert.equal(payloadBytes(code)[0], 2);
+    assert.deepEqual(decodeOk(code).state.spotlight, spotlight);
+  }
+  // An alias is stored as the category it names, and a flag travels with it.
+  const aliased = decodeOk(
+    encodeShareView({
+      spotlight: {
+        layers: ['ais-live-vessels'],
+        layerKey: 'ais-live-vessels',
+        mode: 'exclude',
+        vesselCategory: 'Tanker',
+        flag: 'Iran',
+        label: undefined,
+      },
+    }),
+  ).state.spotlight;
+  assert.deepEqual(aliased, {
+    layers: ['ais-live-vessels'],
+    mode: 'exclude',
+    vesselCategory: 'tankers',
+    flag: 'Iran',
+  });
+  for (const vesselCategory of [
+    'cargo',
+    'passenger',
+    'fishing',
+    'service',
+    'leisure',
+    'military',
+  ])
+    assertRoundTrip({
+      spotlight: {
+        layers: ['ais-live-vessels'],
+        mode: 'isolate',
+        vesselCategory,
+      },
+    });
+});
+
+test('military helicopters, airline and callsign filters on the aircraft layers round-trip', () => {
+  const helicopters = {
+    layers: ['military'],
+    mode: 'isolate',
+    aircraftClass: 'helicopters',
+  };
+  assert.deepEqual(
+    decodeOk(assertRoundTrip({ spotlight: helicopters })).state.spotlight,
+    helicopters,
+  );
+  const both = {
+    layers: ['military', 'flights'],
+    mode: 'spotlight',
+    aircraftClass: 'helicopter',
+    militaryOnly: true,
+    callsignPrefix: 'RCH',
+    flag: 'US',
+    filters: [{ field: 'altitudeM', op: 'lt', value: 3000 }],
+  };
+  assert.deepEqual(
+    decodeOk(assertRoundTrip({ spotlight: both })).state.spotlight,
+    both,
+  );
+  // A class the predicate names case-blind is stored in lower case.
+  assert.equal(
+    decodeOk(
+      encodeShareView({
+        spotlight: {
+          layers: ['flights'],
+          mode: 'spotlight',
+          aircraftClass: 'Heavy',
+        },
+      }),
+    ).state.spotlight.aircraftClass,
+    'heavy',
+  );
+  // A flights Spotlight needs no airline: a region alone is a filter.
+  assertRoundTrip({
+    spotlight: { layers: ['flights'], mode: 'exclude', region: HORMUZ },
+  });
+});
+
+test('Starlink and every other satellite class round-trip on the satellites layer', () => {
+  for (const satelliteClass of [
+    'starlink',
+    'imaging',
+    'stations',
+    'telecom',
+    'probes',
+    'debris',
+  ]) {
+    const spotlight = {
+      layers: ['satellites'],
+      mode: 'isolate',
+      satelliteClass,
+      region: { bbox: [-10, 35, 30, 60], label: 'Europe' },
+    };
+    const code = assertRoundTrip({ lat: 50, lon: 10, alt: 2e7, spotlight });
+    assert.deepEqual(decodeOk(code).state.spotlight, spotlight);
+  }
+});
+
+test('a constraint on a layer the Spotlight does not target, or an unknown class, is rejected in full', () => {
+  for (const spec of [
+    { layers: ['earthquakes'], mode: 'isolate', vesselCategory: 'tankers' },
+    {
+      layers: ['ais-live-vessels'],
+      mode: 'isolate',
+      aircraftClass: 'helicopters',
+    },
+    { layers: ['flights'], mode: 'isolate', satelliteClass: 'starlink' },
+    { layers: ['satellites'], mode: 'isolate', satelliteClass: 'spy' },
+    {
+      layers: ['ais-live-vessels'],
+      mode: 'isolate',
+      vesselCategory: 'submarine',
+    },
+    { layers: ['military'], mode: 'isolate', aircraftClass: 'zeppelin' },
+    { layers: ['flights'], mode: 'isolate', callsignPrefix: 'R C H' },
+    { layers: ['flights'], mode: 'isolate', militaryOnly: false },
+    { layers: ['ais-live-vessels'], mode: 'isolate', flag: 'x'.repeat(49) },
+    { layers: ['vessels'], mode: 'isolate', vesselCategory: 'tankers' },
+    { layers: ['satellites'], mode: 'hide', satelliteClass: 'starlink' },
+    { layers: ['flights'], mode: 'spotlight' },
+  ])
+    assert.throws(
+      () => encodeShareView({ spotlight: spec }),
+      /invalid-spotlight/,
+      JSON.stringify(spec),
+    );
+  // The same rules hold for a code written by some other encoder.
+  const writer = new WireWriter();
+  writer.bytes.push(2);
+  writer.textField(
+    31,
+    JSON.stringify([
+      [layerTokenNumber('a')],
+      1,
+      { satelliteClass: 'starlink' },
+    ]),
+  );
+  assert.deepEqual(decodeShareView(hashOf(writer.finish())), {
+    ok: false,
+    reason: 'invalid-spotlight',
+  });
+});
+
+test('links made before filters open unchanged; a v1 code never carries a filter', () => {
+  // Fixed v1 codes: the all-default view and a place with a time.
+  assert.deepEqual(decodeOk('AQc').state, createDefaultShareViewState());
+  const place = { lat: 35.6762, lon: 139.6503, worldTime: NOW_MS };
+  const v1 = encodeShareView(place);
+  assert.equal(payloadBytes(v1)[0], 1);
+  assert.equal(decodeOk(v1).state.spotlight, undefined);
+  // A filter under the v1 byte is an unknown field, skipped and reported.
+  const writer = new WireWriter();
+  writer.bytes.push(1);
+  writer.textField(
+    31,
+    JSON.stringify([[layerTokenNumber('a')], 1, { vesselCategory: 'tankers' }]),
+  );
+  const skipped = decodeOk(hashOf(writer.finish()));
+  assert.equal(skipped.state.spotlight, undefined);
+  assert.deepEqual(skipped.unknownFields, [
+    { scope: 'view', field: 31, wireType: 2 },
+  ]);
+  // A v2 code without its filter is refused, never opened unfiltered.
+  const bare = new WireWriter();
+  bare.bytes.push(2);
+  assert.deepEqual(decodeShareView(hashOf(bare.finish())), {
+    ok: false,
+    reason: 'unsupported-version',
+  });
 });

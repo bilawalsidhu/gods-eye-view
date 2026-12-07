@@ -94,3 +94,54 @@ test('expanding Context cancels its gutter shift and keeps the panel finish', (t
   assert.deepEqual(finish(), ordinary);
   assert.deepEqual(glow(), ordinaryGlow);
 });
+
+test('Context keeps its header in view while its cards scroll, with the search field under it', (t) => {
+  const css = styleFixture(
+    t,
+    ['controls', 'context-dock'],
+    `<section id="global-context-panel" class="ui-panel panel-collapsible">
+      <div class="global-context-panel-inner ui-scroll">
+        <div class="ui-panel__head panel-header"></div>
+        <div class="cyber-panel-body ui-scroll"><div class="context-search"></div></div>
+        <div class="context-mini-foot"></div>
+      </div>
+    </section>`,
+  );
+  const head = css('.panel-header');
+  const search = css('.context-search');
+  assert.equal(head.position, 'sticky');
+  assert.equal(head.top, '0px');
+  // Cards scroll under it, so it is painted like the radio foot.
+  assert.equal(head.backgroundColor, css('.context-mini-foot').backgroundColor);
+  // ...and over the panel's top padding, where cards would show above it.
+  assert.match(head.boxShadow, /\b0(px)? -24px 0(px)? 24px\b/);
+  assert.match(head.boxShadow, /rgba\(12, 12, 20, 0\.96\)/);
+  assert.ok(Number(head.zIndex) > Number(search.zIndex));
+  // The search field stops right under the header instead of behind it.
+  assert.equal(search.position, 'sticky');
+  assert.equal(search.top, head.minHeight);
+  assert.notEqual(search.top, '0px');
+  // A card scrolled into view by the keyboard stops below both of them.
+  const padding = css('.global-context-panel-inner').scrollPaddingTop;
+  assert.ok(padding.startsWith(`calc(${head.minHeight} + 14px`), padding);
+  assert.match(padding, /34px/);
+});
+
+test('without its search field, Context scrolls a focused card just below the header', (t) => {
+  const css = styleFixture(
+    t,
+    ['controls', 'context-dock'],
+    `<section id="global-context-panel" class="ui-panel panel-collapsible">
+      <div class="global-context-panel-inner ui-scroll">
+        <div class="ui-panel__head panel-header"></div>
+        <div class="cyber-panel-body ui-scroll"></div>
+      </div>
+    </section>`,
+  );
+  const padding = css('.global-context-panel-inner').scrollPaddingTop;
+  assert.ok(
+    padding.startsWith(`calc(${css('.panel-header').minHeight} + 14px`),
+    padding,
+  );
+  assert.doesNotMatch(padding, /34px/);
+});

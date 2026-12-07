@@ -41,6 +41,18 @@ const props = defineProps({
 });
 const card = computed(() => props.card);
 const cards = useEntityCardStore();
+// A satellite's ground track for its ground view, keyed by its NORAD id
+// and the instant it is for (the satellites layer's `groundTrack`).
+const satelliteNoradId = computed(() => (heroKind.value === 'satellite' ? String(card.value?.identity?.id ?? '') || null : null));
+function satelliteGroundTrack() {
+  const id = satelliteNoradId.value;
+  if (!id) return null;
+  try {
+    return cards.layerModule?.('satellites')?.groundTrack?.(id) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const callouts = computed(() =>
   (card.value?.insights || []).map((item) => ({ label: t(item.label), value: sayWords(item.words, item.value) })),
@@ -318,8 +330,7 @@ const contextViewShown = inject('contextViewShown', true);
 const onScreen = ref(true);
 const pageShown = ref(globalThis.document?.visibilityState !== 'hidden');
 const previewVisible = computed(() => unref(contextViewShown) && onScreen.value && pageShown.value);
-// A satellite's ground view takes its still either way; its rings and HUD
-// move only while playing and seen, never with reduced motion.
+// Satellite ground tracks refresh only while their preview is visible.
 const onVisibility = () => (pageShown.value = globalThis.document?.visibilityState !== 'hidden');
 let observer = null;
 watch(heroElement, (element) => {
@@ -447,7 +458,7 @@ onBeforeUnmount(() => {
     <p v-else-if="heroKind === 'photo'" class="entity-hero__layer entity-hero__photo-state is-shown">
       {{ photoNotice === 'pending' ? t('Looking for a photo…') : t('No photo available') }}
     </p>
-    <SatelliteGroundView v-else-if="heroKind === 'satellite'" :key="`ground-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :swath-km="swathKm" />
+    <SatelliteGroundView v-else-if="heroKind === 'satellite'" :key="`ground-${card.key}`" class="entity-hero__layer is-shown" :active="previewVisible" :lat="card.lat" :lon="card.lon" :swath-km="swathKm" :norad-id="satelliteNoradId" :ground-track="satelliteGroundTrack" />
     <CctvPreview v-else-if="heroKind === 'camera'" :camera-id="card.identity?.id || ''" :shown="contextViewShown && onScreen" :page-shown="pageShown" />
     <StreetViewHero v-else-if="heroKind === 'street'" :card="card" />
     <UiButton v-else-if="heroKind === 'place-street'" :key="`place-street-${placePhoto.id}`" class="entity-hero__layer entity-hero__photo entity-hero__place-street is-shown" :title="t('Street-level photo')" :label="t('Open street-level photo')" :aria-describedby="placePhotoCredit ? 'place-street-credit' : undefined" @click="openPlacePhoto">

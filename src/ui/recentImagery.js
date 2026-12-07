@@ -7,13 +7,9 @@
  * rail-card blocks and cards. Source toggles live on the data-panel row.
  */
 import { h, nextTick, render as renderVue, watch } from 'vue';
-import {
-  formatNumber,
-  msg,
-  onLocaleChange,
-  t,
-  translateKnown,
-} from '../i18n/index.js';
+
+export { localizeNotice } from './recentImagery/notices.js';
+import { formatNumber, msg, onLocaleChange, t } from '../i18n/index.js';
 import { createImagerySplit, globeSplitTarget } from './imagerySplit.js';
 import RecentImageryReadout from './recentImagery/RecentImageryReadout.vue';
 import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
@@ -27,7 +23,11 @@ import {
   wvsSnapshotUrl,
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
-import { formatQuantity } from './unitLabels.js';
+import {
+  ESRI_NOTE,
+  clearDayNote,
+  localizeNotice,
+} from './recentImagery/notices.js';
 import { canvasOf, findFrame, findGlobe } from '../render/rendererOf.js';
 import { watchContextListBody } from './contextListBody.js';
 
@@ -42,57 +42,6 @@ const LAYER_READS = new Set([
 const LIGHT_CHANGES = new Set(['split', 'alpha', 'thumbnail']);
 
 const OVERVIEW_MIN_BOX_KM = 25;
-const ESRI_NOTE = msg('Imagery on Esri · Google 3D returns when cleared');
-
-// The layer keeps its notices and box refusals in English (AI tools read the
-// same snapshot); translate the ones we write, show anything else as it came.
-const LAYER_NOTICES = new Set([
-  ESRI_NOTE,
-  msg('Box and images cleared'),
-  msg('Search cancelled'),
-  msg('Esri map unavailable · no swipe'),
-  msg('Swipe needs a globe map'),
-  msg('Imagery stays on Esri · CLEAR to use Google 3D'),
-  // Box refusals the layer writes itself (layers/recentImagery/index.js).
-  msg('Point the camera at the ground to use the view'),
-  msg('That point cannot anchor a box'),
-]);
-// Refusals with a value in them (layers/recentImagery/model.js and
-// imageryBoxTool.js); fixed refusals there are msg() text for translateKnown.
-const TOO_LARGE = /^(Box|View) is ([\d,]+) km wide · limit ([\d,]+) km$/;
-const POLAR = /^Imagery stops at ±([\d.]+)° latitude$/;
-
-/**
- * The notice line in the UI language: notices and box refusals arrive in
- * English. Exported for tests.
- * @param {string} text
- * @returns {string}
- */
-export function localizeNotice(text) {
-  if (!text) return '';
-  if (LAYER_NOTICES.has(text)) return t(text);
-  const polar = POLAR.exec(text);
-  if (polar)
-    return t('Imagery stops at ±{limit}° latitude', {
-      limit: formatNumber(Number(polar[1]), {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }),
-    });
-  const tooLarge = TOO_LARGE.exec(text);
-  if (!tooLarge) return translateKnown(text);
-  const values = {
-    size: formatQuantity(Number(tooLarge[2].replace(/,/g, '')), 'km', {
-      useGrouping: true,
-    }),
-    limit: formatQuantity(Number(tooLarge[3].replace(/,/g, '')), 'km', {
-      useGrouping: true,
-    }),
-  };
-  return tooLarge[1] === 'Box'
-    ? t('Box is {size} wide · limit {limit}', values)
-    : t('View is {size} wide · limit {limit}', values);
-}
 const MODE_LABELS = [
   ['image', msg('IMAGE')],
   ['basemap', msg('VS BASEMAP')],
@@ -314,6 +263,8 @@ export function createRecentImageryPanel({
   const root = container.lastElementChild;
   // The list card's page and page size: the days on it get thumbnails.
   const page = listCardMemory('recent-imagery');
+  /** The START HERE day the strip last turned to. */
+  let pagedStartHere = null;
   const zoomIn = root.querySelector('#ri-zoom-in');
   const swap = root.querySelector('#ri-swap');
   const opacity = root.querySelector('#ri-opacity');
@@ -501,13 +452,15 @@ export function createRecentImageryPanel({
         : null,
       empty: !snapshot.box
         ? t('Drag a box on the map (Esc cancels)')
-        : snapshot.hiddenCount
-          ? t('Every day is empty here')
-          : !snapshot.sources.s2 &&
-              !snapshot.sources.hls &&
-              !snapshot.sources.viirs
-            ? t('Sources off')
-            : t('No imagery'),
+        : snapshot.cloudHiddenCount
+          ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenCount })}`
+          : snapshot.hiddenCount
+            ? t('Every day is empty here')
+            : !snapshot.sources.s2 &&
+                !snapshot.sources.hls &&
+                !snapshot.sources.viirs
+              ? t('Sources off')
+              : t('No imagery'),
     };
   }
 
@@ -665,13 +618,14 @@ export function createRecentImageryPanel({
         });
       });
     }
+    const note = clearDayNote(snapshot);
     const reason = tenMetrePreferred(snapshot)
       ? START_HERE_PREFERRED_REASON
       : START_HERE_REASONS[snapshot.recommended?.reason];
-    if (reason)
+    if (note || reason)
       lines.push({
         id: 'start',
-        text: t('START HERE · {reason}', { reason: t(reason) }),
+        text: t('START HERE · {reason}', { reason: note || t(reason) }),
       });
     for (const [index, note] of snapshot.notes.entries())
       lines.push({ id: `note-${index}`, text: note, muted: true });
@@ -1113,6 +1067,15 @@ export function createRecentImageryPanel({
         (snapshot.box ? boxKey(snapshot.box) : '');
     if (boxChanged) page.page = 0;
     if (boxChanged || snapshot.searching || !snapshot.enabled) dayPick = null;
+    // A new START HERE that took focus (an older day joins at the end of the
+    // list) turns the strip to its page, once.
+    const startHere = snapshot.recommended?.key ?? null;
+    if (startHere !== pagedStartHere) {
+      pagedStartHere = startHere;
+      const index = snapshot.focusIndex;
+      if (startHere && snapshot.candidates[index]?.key === startHere)
+        page.page = Math.floor(index / page.size);
+    }
     if (changes.has('split')) split?.setValue(snapshot.split);
     const keys = snapshot.candidates
       .map((candidate) => candidate.key)

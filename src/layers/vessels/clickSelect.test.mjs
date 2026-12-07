@@ -4,7 +4,11 @@
 // (src/data/clickSelect.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clickCard, isOwnedByOtherLayer } from '../../data/pickRegistry.js';
+import {
+  clickCard,
+  isOwnedByOtherLayer,
+  setClickCardHitTest,
+} from '../../data/pickRegistry.js';
 import { fakeInput } from '../../input/testDoubles.mjs';
 // Registers the trails' pick ids, as the app does on load.
 import '../../data/trailRenderer.js';
@@ -157,6 +161,51 @@ test('a click on a vessel selects it and centres it once; nothing is followed', 
   const look = normalize(sub(at, app.camera.flights[0].destination));
   assert.ok(distance(look, normalize(pose.direction)) < 1e-9, 'centred');
   assert.equal(currentSelection()?.layerId, 'ais-live-vessels');
+});
+
+test('a vessel icon, card and Escape leave an active cockpit in control', (t) => {
+  const app = vesselsLayer(t);
+  const previous = globalThis.document;
+  let cockpit = true;
+  globalThis.document = {
+    body: {
+      classList: { contains: (name) => cockpit && name === 'cockpit-mode' },
+    },
+  };
+  t.after(() => {
+    setClickCardHitTest(null);
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  claimSelection('satellites', '60001');
+  app.click('v1');
+  setClickCardHitTest(() => ({
+    sourceId: 'ais-live-vessels',
+    entryId: 'vessel:v1',
+  }));
+  app.click(null);
+  assert.equal(
+    app.selection.selectAndFocusVessel(app.vessel),
+    false,
+    'accessible card activation',
+  );
+  assert.equal(currentSelection()?.layerId, 'satellites');
+  assert.equal(app.state.selectedRecord, null);
+  assert.deepEqual(app.focusRequests, []);
+
+  cockpit = false;
+  setClickCardHitTest(null);
+  app.click('v1');
+  const escape = () =>
+    app.state.keyTarget.dispatchEvent(
+      Object.assign(new Event('keydown'), { key: 'Escape' }),
+    );
+  cockpit = true;
+  escape();
+  assert.equal(app.state.selectedRecord, app.vessel);
+  cockpit = false;
+  escape();
+  assert.equal(app.state.selectedRecord, null);
 });
 
 test('a second map click follows a ship keyed by its catalog UUID, with no MMSI, under its trail', (t) => {

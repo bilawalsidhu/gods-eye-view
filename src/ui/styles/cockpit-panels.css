@@ -7,15 +7,12 @@
 
 .cockpit-context-window,
 .cockpit-signal-window {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--glass-border);
   border-radius: 16px;
-  background: rgba(12, 12, 20, 0.72);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-elevation);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
   text-shadow: none;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
@@ -25,6 +22,14 @@
 .cockpit-signal-window:not([data-collapsed='true']) {
   width: min(280px, 23vw);
   height: min(27vh, 260px);
+}
+
+/* In Orbital View the cards grow to fit their telemetry, switcher and weather
+   tiles cleanly instead of clipping the bottom row at 27vh. */
+body.cockpit-orbit .cockpit-context-window:not([data-collapsed='true']),
+body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
+  height: auto;
+  max-height: min(46vh, 420px);
 }
 
 #cockpit-context[data-state='contact-standby'] {

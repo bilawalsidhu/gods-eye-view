@@ -255,7 +255,8 @@ export function createEarthquakesLayer({
           ? SPOTLIGHT_MATCH_COLOR_CSS
           : depthAccent(event.depthKm),
       });
-      if (dimmed) label.opacity = 0.25;
+      if (highlighted) label.emphasis = 'spotlight';
+      if (dimmed) label.sourceAlpha = 0.25;
       if (canSelect()) {
         label.interactive = true;
         label.accessibilityLabel = earthquakeZoomLabel(

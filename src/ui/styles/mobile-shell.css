@@ -205,13 +205,8 @@ body.mobile-shell:not(.cockpit-mode):not(.scene-playback-mode):not(
   );
 
   #command-dock > #gev-voice-control {
+    --omnibar-dock-divider-inset: 56px;
     padding: 0 6px;
-  }
-  #command-dock > #gev-voice-control::before {
-    inset-inline-start: 56px;
-  }
-  #command-dock > #gev-voice-control::after {
-    inset-inline-end: 56px;
   }
   #gev-voice-control > :is(#gev-voice-button, #gev-chat-button) {
     width: 44px;
@@ -500,6 +495,7 @@ body.mobile-shell
   #entity-card:has(
     > .entity-hero:is(
         [data-hero='camera'],
+        [data-hero='satellite'],
         [data-hero='street'],
         [data-hero='place-street']
       )
@@ -521,13 +517,10 @@ body.mobile-shell
   display: none;
 }
 
-/* With no imagery, the label is all the ground view shows. */
-body.mobile-shell
-  #entity-card
-  > .entity-hero
-  .satellite-ground:not(.satellite-ground--no-imagery)
-  > .satellite-ground__label {
-  display: none;
+/* Keep the complete world and its captions readable on a phone. */
+body.mobile-shell #entity-card > .entity-hero[data-hero='satellite'] {
+  grid-column: 1 / -1;
+  height: 10rem;
 }
 
 /* Give interactive previews a full row so all choices fit beside Play.

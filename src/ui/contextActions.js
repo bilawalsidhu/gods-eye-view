@@ -214,6 +214,11 @@ export function clearSelectedLayers() {
   this._userFacingContextNotificationTokens.add(notificationToken);
   this.setClearBusy(true);
 
+  // Clear any active Semantic Spotlight and invalidate in-flight analyst
+  // writes before tearing down layers so neither the pill nor transient
+  // companion outlines remain stranded once layers turn off.
+  this.actions?.clearSpotlight?.();
+
   const managerOperation = this._dataManager.clearSelectedLayers({
     origin: 'user',
     notificationToken,

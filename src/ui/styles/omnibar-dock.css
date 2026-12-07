@@ -46,48 +46,38 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     gap: 0;
     align-items: center;
     justify-content: space-between;
-    border: 1px solid rgba(120, 220, 255, 0.16);
-    border-radius: 18px;
-    background: linear-gradient(
-      180deg,
-      rgba(16, 28, 36, 0.9),
-      rgba(6, 14, 20, 0.94)
+    /* The HUD's glass (foundation.css), as the panels and the Timeline.
+       Its blur is the layer behind it (ai-chat.css), so the panels inside
+       it still blur the map. Two hairlines set the mic and chat apart,
+       16px from top and bottom. */
+    --omnibar-dock-divider: linear-gradient(
+      var(--glass-divider),
+      var(--glass-divider)
     );
-    box-shadow:
-      inset 0 1px 0 rgba(200, 245, 255, 0.07),
-      0 12px 32px rgba(0, 0, 0, 0.45);
-    backdrop-filter: none;
+    --omnibar-dock-divider-size: 1px calc(100% - 32px);
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    background:
+      var(--omnibar-dock-divider) left var(--omnibar-dock-divider-inset, 54px)
+        center / var(--omnibar-dock-divider-size) no-repeat,
+      var(--omnibar-dock-divider) right var(--omnibar-dock-divider-inset, 54px)
+        center / var(--omnibar-dock-divider-size) no-repeat,
+      var(--glass-bg);
+    box-shadow: var(--glass-elevation);
+  }
+  /* Suppress ai-chat.css's centre vertical divider behind the translucent search well;
+     keep ::before intact as the dock's backdrop-filter layer. */
+  #command-dock > #gev-voice-control[data-assistant-mode='idle']::after {
+    display: none;
   }
   &:is(.omnibar-focus-within *, #gev-omnibar:focus-within)
     #command-dock
     > #gev-voice-control {
-    border-color: rgba(54, 220, 255, 0.5);
-    box-shadow:
-      0 12px 32px rgba(0, 0, 0, 0.45),
-      0 0 0 3px rgba(54, 220, 255, 0.1);
-  }
-  #command-dock > #gev-voice-control::before,
-  #command-dock > #gev-voice-control::after {
-    content: '';
-    position: absolute;
-    top: 16px;
-    bottom: 16px;
-    width: 1px;
-    height: auto;
-    transform: none;
-    background: rgba(120, 220, 255, 0.12);
-    pointer-events: none;
-  }
-  #command-dock > #gev-voice-control::before {
-    inset-inline-start: 54px;
-    inset-inline-end: auto;
-  }
-  #command-dock > #gev-voice-control::after {
-    inset-inline-start: auto;
-    inset-inline-end: 54px;
+    border-color: var(--glass-border-focus);
+    box-shadow: var(--glass-elevation), var(--glass-focus-ring);
   }
   #gev-voice-control > :is(#gev-voice-button, #gev-chat-button):focus-visible {
-    outline: 2px solid #7bd3ef;
+    outline: 2px solid var(--glass-border-focus);
     outline-offset: 2px;
   }
   #gev-voice-control > :is(#gev-voice-button, #gev-chat-button) {
@@ -99,23 +89,27 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
     min-width: 0;
     margin: 0;
     padding: 0;
-    border: 1px solid rgba(120, 220, 255, 0.18);
+    /* Wells in the dock's glass: no blur of their own over its blur. */
+    border: 1px solid var(--glass-border);
     border-radius: 50%;
-    background: rgba(5, 17, 24, 0.48);
-    box-shadow:
-      inset 0 2px 4px rgba(0, 0, 0, 0.58),
-      inset 0 -1px 0 rgba(169, 226, 245, 0.12),
-      0 1px 0 rgba(169, 226, 245, 0.1);
+    background: var(--glass-well);
+    box-shadow: var(--glass-specular);
     transform: none;
+    transition:
+      background-color var(--transition-fast),
+      border-color var(--transition-fast);
+  }
+  #gev-voice-control > :is(#gev-voice-button, #gev-chat-button):hover {
+    background: var(--glass-well-hover);
+    border-color: var(--glass-border-hover);
   }
   #gev-voice-control
     > :is(#gev-voice-button, #gev-chat-button):is(
-      :hover,
       [aria-pressed='true'],
       [aria-expanded='true']
     ) {
-    background: rgba(54, 220, 255, 0.14);
-    border-color: rgba(54, 220, 255, 0.6);
+    background: var(--glass-well-hover);
+    border-color: var(--glass-border-focus);
   }
   #command-dock #gev-voice-control .gev-mic-orbit,
   #command-dock #gev-chat-button > svg {
@@ -183,25 +177,30 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
   #gev-omnibar .omnibar-field {
     height: 34px;
     padding-inline: 9px 6px;
-    border: 1px solid rgba(151, 213, 231, 0.27);
-    border-radius: 9px;
-    background: rgba(172, 219, 239, 0.07);
+    /* A well in the dock's glass, which already blurs what is under it. */
+    border: 1px solid var(--glass-border);
+    border-radius: 10px;
+    background: var(--glass-well);
     box-shadow: none;
     backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   #gev-omnibar-input {
     font-size: 0.86rem;
     text-overflow: ellipsis;
   }
   #gev-omnibar-input::placeholder {
-    color: #b6cbd4;
+    /* Opaque light neutral clears 4.5:1 AA contrast over bright clouds in both
+       idle and focused states while staying visually softer than typed text. */
+    color: #dde2ea;
   }
   #gev-omnibar .omnibar-field:focus-within {
-    border-color: rgba(95, 230, 255, 0.66);
-    background: rgba(109, 206, 232, 0.1);
+    border-color: var(--glass-border-focus);
+    background: var(--glass-well-hover);
+    box-shadow: none;
   }
   #gev-omnibar .omnibar-search-icon {
-    color: #a9cfda;
+    color: rgba(232, 234, 237, 0.78);
   }
   #gev-omnibar :is(.omnibar-mic, .omnibar-edge) {
     display: none;
@@ -216,12 +215,15 @@ body:not(.cockpit-mode):not(.scene-playback-mode):not(.ui-clean-view):not(
       max(0px, calc(100dvh - var(--omnibar-dock-raised) - 144px))
     );
     overflow: auto;
+    /* The dock's glass, denser for its small type. It meets the dock's
+       squared top edge, whose lit rim is the one line between them. */
     border-radius: 18px 18px 0 0;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(50, 54, 62, 0.86);
-    backdrop-filter: blur(26px) saturate(1.2);
-    -webkit-backdrop-filter: blur(26px) saturate(1.2);
-    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+    border: 1px solid var(--glass-border);
+    border-bottom: 0;
+    background: var(--glass-bg-strong);
+    backdrop-filter: var(--glass-backdrop);
+    -webkit-backdrop-filter: var(--glass-backdrop);
+    box-shadow: var(--glass-elevation);
   }
   &:is(.omnibar-has-results *, #gev-omnibar.has-results):not(
       .assistant-voice-mode *,
@@ -315,13 +317,7 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
   }
 
   #intel-hud[data-variant='tactical'] .hud-top-left {
-    block-size: 6.25rem;
-  }
-
-  #intel-hud:is([data-variant='tactical'], [data-variant='minimal'])
-    .hud-top-left
-    .hud-readout:has(> #hud-mode) {
-    display: none;
+    block-size: 4.5rem;
   }
   /* The globe actions sit on the title row, level with the title, with the
      loading line under them (status.css). Narrower, where the row would reach
@@ -433,6 +429,7 @@ body:not(.mobile-shell):not(.cockpit-mode):not(.scene-playback-mode):not(
   }
 }
 
+/* Listening is a live state, so it alone lights the rim in the accent. */
 @keyframes omnibar-listening {
   0%,
   100% {
