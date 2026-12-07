@@ -710,6 +710,7 @@
   "Couldn't find that fire on its layer": "Den branden hittades inte i sitt lager",
   "Couldn't find that quake on its layer": "Det jordskalvet hittades inte i sitt lager",
   "Couldn't find that storm on its layer": "Den stormen hittades inte i sitt lager",
+  "Count near {place}": "Räkna nära {place}",
   "Country": "Country",
   "Country view": "Landsvy",
   "County": "County",
@@ -2208,6 +2209,7 @@
   "Open {name} on Acartia": "Öppna {name} på Acartia",
   "Open {name} on iNaturalist": "Öppna {name} på iNaturalist",
   "Open {panel}": "Öppna {panel}",
+  "Open {place} to count": "Öppna {place} för att räkna",
   "Open {title} on InciWeb": "Öppna {title} på InciWeb",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "Kartlagd/observerad kontext från öppna källor. Uteblivna sändningar, kartområden som inte har laddats eller platser som inte är kartlagda bevisar inte att något saknas.",
   "OpenFreeMap tiles rate-limited": "OpenFreeMap-kartrutor: för många förfrågningar",
@@ -2384,6 +2386,7 @@
   "Place": "Plats",
   "Place A and B first": "Placera A och B först",
   "Place names": "Ortnamn",
+  "Place not found": "Platsen hittades inte",
   "Place or coordinates": "Plats eller koordinater",
   "Place · airport": "Plats · flygplats",
   "Place · from search": "Plats · från sökningen",
@@ -3459,6 +3462,7 @@
   "Turn on layers to see what is around": "Slå på lager för att se vad som finns omkring",
   "Turn on {layer} for more context.": "Slå på {layer} för mer sammanhang.",
   "Turn on {layer} here": "Slå på {layer} här",
+  "Turn on {layer} to count": "Slå på {layer} för att räkna",
   "Turn on {layer} with its switch": "Slå på {layer} med lagrets reglage",
   "Turn onto {road}": "Sväng in på {road}",
   "Turn {direction}": "Sväng {direction}",
@@ -4316,6 +4320,10 @@
     "one": "{count} filter på",
     "other": "{count} filter på"
   },
+  "{count} flights within {radius} km of {place}": {
+    "one": "{count} flygning inom {radius} km från {place}",
+    "other": "{count} flygningar inom {radius} km från {place}"
+  },
   "{count} heard": {
     "one": "{count} hört",
     "other": "{count} hörda"
@@ -4504,6 +4512,10 @@
   "{layer} options appear here once it has loaded.": "Inställningar för {layer} visas här när lagret har lästs in.",
   "{layer} options. {options}": "Alternativ för {layer}. {options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Objekten i {layer} är utspridda över ett stort område. Få syns så här nära. Zooma ut eller tryck på globknappen.",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "one": "{layer}: {count} objekt inom {radius} km från {place}",
+    "other": "{layer}: {count} objekt inom {radius} km från {place}"
+  },
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "ljud {level} dBFS",
   "{local} local, {utc} UTC": "{local} lokal tid, {utc} UTC",

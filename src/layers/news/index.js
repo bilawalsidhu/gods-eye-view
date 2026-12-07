@@ -264,6 +264,7 @@ export function createNewsLayer({
   let feed = emptyFeed();
   let inView = emptyInView();
   let filters = normalizeFilters();
+  let requestedHotspot = null;
   let selectedId = null,
     selectedPin = 0;
   let shownDetail = null;
@@ -1611,6 +1612,7 @@ export function createNewsLayer({
     },
     disable() {
       enabled = false;
+      requestedHotspot = null;
       listOrder = null;
       listOrderFor = '';
       unavailable = false;
@@ -1700,7 +1702,8 @@ export function createNewsLayer({
         mapReports = todays.reports.filter((r) =>
           withinNewsWindow(r, now(), maxWindowMs),
         );
-        filters = normalizeFilters({}, hotspots, filters);
+        if (!requestedHotspot)
+          filters = normalizeFilters({}, hotspots, filters);
         error = null;
         lastUpdate = now();
         render();
@@ -1736,6 +1739,37 @@ export function createNewsLayer({
         }
       }
     },
+    openHormuzFeed() {
+      if (!enabled || destroyed) return;
+      requestedHotspot = 'iran-hormuz';
+      if (
+        selectedId &&
+        !(selected()?.hotspotIds ?? [selected()?.hotspotId]).includes(
+          requestedHotspot,
+        )
+      )
+        select(null);
+      filters = { ...filters, section: 'conflicts', hotspot: requestedHotspot };
+      feed = emptyFeed();
+      render();
+      void loadFeed('replace');
+      notify();
+    },
+    getSelectedFeedCard() {
+      const report = selected();
+      const at = now();
+      if (!report || !withinNewsWindow(report, at, windowMs)) return null;
+      const seen = new Set([report.url || report.title]);
+      const grouped = [];
+      for (const entry of report.event?.sides ?? []) {
+        const key = entry.url || entry.title;
+        if (!key || seen.has(key) || !withinNewsWindow(entry, at, windowMs))
+          continue;
+        seen.add(key);
+        grouped.push({ title: entry.title, publisher: entry.publisher });
+      }
+      return { ...feedCardView(report, at), grouped };
+    },
     setParams(params = {}) {
       if (!enabled || destroyed) return;
       if (params.clear === true) {
@@ -1743,7 +1777,9 @@ export function createNewsLayer({
         return;
       }
       if (params.filters && typeof params.filters === 'object') {
+        if (Object.hasOwn(params.filters, 'hotspot')) requestedHotspot = null;
         const next = normalizeFilters(params.filters, hotspots, filters);
+        if (requestedHotspot) next.hotspot = requestedHotspot;
         // The severity floor and the section change what is shown, not what
         // the Conflicts feed reads.
         const readKey = ({ hotspot, category }) => `${hotspot}|${category}`;

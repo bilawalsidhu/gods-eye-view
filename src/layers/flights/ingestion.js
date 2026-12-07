@@ -139,6 +139,18 @@ export function createIngestion({
         : handover
           ? applySnapshot(snapshot, viewer, { handover: true })
           : applySnapshot(snapshot, viewer);
+      // This is the anchor of the applied response, even after the camera moved.
+      const regional = /^(\d+)nm regional fallback$/.exec(snapshot.coverage);
+      feed._loadedCountArea =
+        regional &&
+        Number.isFinite(query.latitude) &&
+        Number.isFinite(query.longitude)
+          ? {
+              lat: Math.round(Number(query.latitude.toFixed(4)) * 4) / 4,
+              lon: Math.round(Number(query.longitude.toFixed(4)) * 4) / 4,
+              radiusKm: Number(regional[1]) * 1.852,
+            }
+          : undefined;
       if (!timed) feed._appliedSeq = Math.max(feed._appliedSeq, seq);
       feed._count = accepted.count;
       // Freshness belongs to the source snapshot, not the moment this browser

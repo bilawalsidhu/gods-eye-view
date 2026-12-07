@@ -720,6 +720,7 @@
   "Couldn't find that fire on its layer": "Не вдалося знайти цю пожежу на її шарі",
   "Couldn't find that quake on its layer": "Не вдалося знайти цей землетрус на його шарі",
   "Couldn't find that storm on its layer": "Не вдалося знайти цей шторм на його шарі",
+  "Count near {place}": "Порахувати поблизу {place}",
   "Country": "Кантрі",
   "Country view": "Вигляд країни",
   "County": "Округ",
@@ -2240,6 +2241,7 @@
   "Open {name} on Acartia": "Відкрити {name} в Acartia",
   "Open {name} on iNaturalist": "Відкрити {name} в iNaturalist",
   "Open {panel}": "Відкрити {panel}",
+  "Open {place} to count": "Відкрийте {place} для підрахунку",
   "Open {title} on InciWeb": "Відкрити {title} в InciWeb",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "Контекст із відкритих джерел (нанесений/спостережений). Відсутність сигналів, незавантажені ділянки карти або ненанесені обʼєкти не є доказом відсутності.",
   "OpenFreeMap tiles rate-limited": "Тайли OpenFreeMap: перевищено ліміт запитів",
@@ -2418,6 +2420,7 @@
   "Place": "Місце",
   "Place A and B first": "Спершу поставте A і B",
   "Place names": "Назви місць",
+  "Place not found": "Місце не знайдено",
   "Place or coordinates": "Місце або координати",
   "Place · airport": "Місце · аеропорт",
   "Place · from search": "Місце · з пошуку",
@@ -3501,6 +3504,7 @@
   "Turn on layers to see what is around": "Увімкніть шари, щоб побачити, що довкола",
   "Turn on {layer} for more context.": "Увімкніть шар {layer}, щоб побачити більше відомостей.",
   "Turn on {layer} here": "Увімкнути {layer} тут",
+  "Turn on {layer} to count": "Увімкніть шар «{layer}» для підрахунку",
   "Turn on {layer} with its switch": "Увімкніть {layer} відповідним перемикачем",
   "Turn onto {road}": "Поверніть на {road}",
   "Turn {direction}": "Поверніть {direction}",
@@ -4420,6 +4424,12 @@
     "many": "{count} фільтрів увімкнено",
     "other": "{count} фільтра увімкнено"
   },
+  "{count} flights within {radius} km of {place}": {
+    "one": "{count} рейс у радіусі {radius} км від точки «{place}»",
+    "few": "{count} рейси у радіусі {radius} км від точки «{place}»",
+    "many": "{count} рейсів у радіусі {radius} км від точки «{place}»",
+    "other": "{count} рейсу у радіусі {radius} км від точки «{place}»"
+  },
   "{count} heard": {
     "one": "чутно бортів: {count}",
     "few": "чутно бортів: {count}",
@@ -4668,6 +4678,12 @@
   "{layer} options appear here once it has loaded.": "Параметри шару {layer} з’являться тут після завантаження.",
   "{layer} options. {options}": "Параметри шару {layer}. {options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Об’єкти шару {layer} розкидані по великій території, тож зблизька видно лише деякі з них. Зменште масштаб або натисніть кнопку глобуса.",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "one": "{layer}: {count} об’єкт у радіусі {radius} км від точки «{place}»",
+    "few": "{layer}: {count} об’єкти у радіусі {radius} км від точки «{place}»",
+    "many": "{layer}: {count} об’єктів у радіусі {radius} км від точки «{place}»",
+    "other": "{layer}: {count} об’єкта у радіусі {radius} км від точки «{place}»"
+  },
   "{length} × {beam} m": "{length} × {beam} м",
   "{level} dBFS audio": "аудіо {level} dBFS",
   "{local} local, {utc} UTC": "{local} місцевий, {utc} UTC",

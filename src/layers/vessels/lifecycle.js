@@ -100,6 +100,7 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.error = null;
     state.feed.loadingLabel = '';
     state.feed.lastUpdate = null;
+    state.feed.loadedCountArea = undefined;
     state.feed.count = 0;
     vesselState.categoryCounts = new Map();
     state.feed.newestPositionAt = null;

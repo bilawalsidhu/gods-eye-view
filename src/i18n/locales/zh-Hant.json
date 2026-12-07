@@ -705,6 +705,7 @@
   "Couldn't find that fire on its layer": "在其圖層上找不到該火災",
   "Couldn't find that quake on its layer": "在其圖層上找不到該地震",
   "Couldn't find that storm on its layer": "在其圖層上找不到該風暴",
+  "Count near {place}": "統計{place}附近的數量",
   "Country": "鄉村",
   "Country view": "國家視圖",
   "County": "縣",
@@ -2192,6 +2193,7 @@
   "Open {name} on Acartia": "在 Acartia 上打開 {name}",
   "Open {name} on iNaturalist": "在 iNaturalist 上打開 {name}",
   "Open {panel}": "打開{panel}",
+  "Open {place} to count": "前往{place}以統計數量",
   "Open {title} on InciWeb": "在 InciWeb 上打開 {title}",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "開源的地圖標註/觀測態勢信息。缺失的廣播、未加載的地圖區域或未標註的設施不能作為不存在的證據。",
   "OpenFreeMap tiles rate-limited": "OpenFreeMap 瓦片已被限流",
@@ -2367,6 +2369,7 @@
   "Place": "地點",
   "Place A and B first": "請先放置 A 和 B",
   "Place names": "地名",
+  "Place not found": "未找到地點",
   "Place or coordinates": "地點或座標",
   "Place · airport": "地點 · 機場",
   "Place · from search": "地點 · 來自搜索",
@@ -3438,6 +3441,7 @@
   "Turn on layers to see what is around": "開啟圖層以查看周邊",
   "Turn on {layer} for more context.": "開啟{layer}以查看更多背景信息。",
   "Turn on {layer} here": "在此開啟{layer}",
+  "Turn on {layer} to count": "開啟{layer}以統計數量",
   "Turn on {layer} with its switch": "用開關啟用{layer}",
   "Turn onto {road}": "轉彎進入 {road}",
   "Turn {direction}": "{direction}轉",
@@ -4264,6 +4268,9 @@
   "{count} filters on": {
     "other": "已啟用 {count} 個篩選"
   },
+  "{count} flights within {radius} km of {place}": {
+    "other": "{place}周邊{radius}公里內有{count}個航班"
+  },
   "{count} heard": {
     "other": "已接收 {count} 架飛機的信號"
   },
@@ -4422,6 +4429,9 @@
   "{layer} options appear here once it has loaded.": "加載完成後，{layer}的選項會顯示在此處。",
   "{layer} options. {options}": "{layer}的選項：{options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "{layer}分佈範圍很廣，當前視角太近，只能看到少量內容。請縮小視圖或切換到全球視圖。",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "other": "{layer}：{place}周邊{radius}公里內有{count}項"
+  },
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "音頻 {level} dBFS",
   "{local} local, {utc} UTC": "當地 {local}，UTC {utc}",

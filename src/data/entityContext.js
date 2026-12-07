@@ -29,6 +29,7 @@ import {
 } from './vesselCategoryLabels.js';
 import { vesselCategory } from './vesselTypes.js';
 import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
+import { firePassesFilter } from './firmsIntensity.js';
 import { fireDetectionKey } from './firmsLabels.js';
 import {
   UNNAMED_PLACE_NAMES,
@@ -2379,6 +2380,7 @@ export function nearbyForLayer(
     shownLayerName,
     throwOnReadError = false,
     onSnapshotFallback,
+    minFrpExclusive,
   } = {},
 ) {
   if (
@@ -2403,12 +2405,25 @@ export function nearbyForLayer(
   // not change how a normal Nearby query measures a drawn record.
   const pointFallback = overheadRange || closestFallback;
   const reach = pointFallback || beyond > 0;
+  const strictFireFilter =
+    minFrpExclusive === undefined
+      ? null
+      : { minFrp: minFrpExclusive, confidence: 'high' };
   function summarize({ source, points }) {
     const best = [];
     const closest = [];
     const classified = breakdown && BREAKDOWN_KINDS.has(kind.kind) ? [] : null;
     let count = 0;
     for (const point of points) {
+      // FIRMS can keep a selected detection visible outside the active filter.
+      // Use the raw point's confidence before formatting it for a Context row.
+      if (
+        strictFireFilter &&
+        (!Number.isFinite(point.frp) ||
+          point.frp <= minFrpExclusive ||
+          !firePassesFilter(point, strictFireFilter))
+      )
+        continue;
       if (!reach && source && Math.abs(point.lat - here.lat) > latitudeSpan)
         continue;
       if (!source && matchRecord && !recordMatches(point, needle, '', layerId))
@@ -3047,6 +3062,7 @@ export function viewSummaryForLayer(
     const nearbyBest = [];
     const overheadBest = [];
     const overheadKeys = new Set();
+    let overheadNearbyCount = 0;
     let nearbyCount = 0;
     const nearbyPopulation = dual && inspector.collectPopulation ? [] : null;
     const population = inspector?.collectPopulation ? [] : null;
@@ -3116,6 +3132,8 @@ export function viewSummaryForLayer(
               overhead.previous.has(key),
             )
           ) {
+            if (dual && !overheadKeys.has(key) && km <= inspector.radius)
+              overheadNearbyCount++;
             overheadKeys.add(key);
             // The folded card counts these too: its bar covers them.
             classified?.push(record);
@@ -3320,6 +3338,7 @@ export function viewSummaryForLayer(
     const overheadGroup = inspector?.overhead
       ? {
           count: overheadKeys.size,
+          ...(dual && { nearbyCount: overheadNearbyCount }),
           items: overheadBest.map(({ point, at, score }) =>
             spatialRow(layerId, name, read(point), at, -score),
           ),

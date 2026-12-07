@@ -1,6 +1,6 @@
 <script setup>
-import { ref, watch } from 'vue';
-import { t } from '../../i18n/index.js';
+import { computed, ref, watch } from 'vue';
+import { formatDate, t } from '../../i18n/index.js';
 import UiButton from '../kit/UiButton.vue';
 
 // One event in the News panel: the publisher's
@@ -57,6 +57,16 @@ const meta = () =>
   ]
     .filter(Boolean)
     .join(' · ');
+const publicationTime = computed(() => {
+  const date = Date.parse(props.item.publishedAt);
+  return Number.isFinite(date)
+    ? formatDate(date, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'UTC',
+      }) + ' UTC'
+    : '';
+});
 // The card's face is the slot of a UiButton, which renders inside the
 // button: a new item alone would reach it only on a later tick, but the panel
 // patches synchronously. A slot given under a condition (`redrawWithView`,
@@ -111,6 +121,12 @@ const redrawWithView = true;
             item.severityLabel
           }}</span
           >{{ item.severity >= 2 ? ` · ${meta()}` : meta() }}</span
+        >
+        <time
+          v-if="publicationTime"
+          class="news-card__note"
+          :datetime="item.publishedAt"
+          >{{ publicationTime }}</time
         >
         <span v-if="item.sides" class="news-card__sides">{{ item.sides }}</span>
         <span v-if="item.chips.length" class="news-card__chips"

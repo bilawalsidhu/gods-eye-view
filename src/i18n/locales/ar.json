@@ -730,6 +730,7 @@
   "Couldn't find that fire on its layer": "تعذّر العثور على هذا الحريق في طبقته",
   "Couldn't find that quake on its layer": "تعذّر العثور على هذا الزلزال في طبقته",
   "Couldn't find that storm on its layer": "تعذّر العثور على هذه العاصفة في طبقتها",
+  "Count near {place}": "العدّ بالقرب من {place}",
   "Country": "كانتري",
   "Country view": "عرض الدولة",
   "County": "المقاطعة",
@@ -2272,6 +2273,7 @@
   "Open {name} on Acartia": "فتح {name} على Acartia",
   "Open {name} on iNaturalist": "فتح {name} على iNaturalist",
   "Open {panel}": "فتح {panel}",
+  "Open {place} to count": "افتح {place} للعدّ",
   "Open {title} on InciWeb": "فتح {title} على InciWeb",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "سياق مرسوم/مرصود من مصادر مفتوحة. غياب البث أو عدم تحميل مناطق الخريطة أو وجود مواقع غير مرسومة لا يدل على عدم الوجود.",
   "OpenFreeMap tiles rate-limited": "بلاطات OpenFreeMap تجاوزت حد الطلبات",
@@ -2452,6 +2454,7 @@
   "Place": "المكان",
   "Place A and B first": "ضع A وB أولًا",
   "Place names": "أسماء الأماكن",
+  "Place not found": "لم يتم العثور على المكان",
   "Place or coordinates": "مكان أو إحداثيات",
   "Place · airport": "مكان · مطار",
   "Place · from search": "مكان · من البحث",
@@ -3543,6 +3546,7 @@
   "Turn on layers to see what is around": "فعّل طبقات لترى ما حولك",
   "Turn on {layer} for more context.": "فعّل {layer} لمزيد من السياق.",
   "Turn on {layer} here": "تشغيل {layer} هنا",
+  "Turn on {layer} to count": "شغّل {layer} للعدّ",
   "Turn on {layer} with its switch": "فعّل {layer} باستخدام مفتاح التبديل",
   "Turn onto {road}": "انعطف إلى {road}",
   "Turn {direction}": "انعطف {direction}",
@@ -4524,6 +4528,14 @@
     "many": "{count} مرشحًا مفعّلًا",
     "other": "{count} مرشح مفعّل"
   },
+  "{count} flights within {radius} km of {place}": {
+    "zero": "الرحلات الجوية ضمن {radius} كم من {place} · {count}",
+    "one": "رحلة جوية ضمن {radius} كم من {place} · {count}",
+    "two": "رحلتان جويتان ضمن {radius} كم من {place} · {count}",
+    "few": "{count} رحلات جوية ضمن {radius} كم من {place}",
+    "many": "{count} رحلة جوية ضمن {radius} كم من {place}",
+    "other": "{count} رحلة جوية ضمن {radius} كم من {place}"
+  },
   "{count} heard": {
     "zero": "الملتقطة: {count}",
     "one": "الملتقطة: {count}",
@@ -4832,6 +4844,14 @@
   "{layer} options appear here once it has loaded.": "تظهر خيارات {layer} هنا بعد اكتمال التحميل.",
   "{layer} options. {options}": "خيارات {layer}: ‏{options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "تنتشر عناصر {layer} على مساحة واسعة، فلا يظهر منها إلا القليل عند هذا التقريب. أبعد العرض أو انتقل إلى عرض الكرة الأرضية.",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "zero": "{layer} · {count} عناصر ضمن {radius} كم من {place}",
+    "one": "{layer}، عنصر ضمن {radius} كم من {place} · {count}",
+    "two": "{layer}، عنصران ضمن {radius} كم من {place} · {count}",
+    "few": "{layer} · {count} عناصر ضمن {radius} كم من {place}",
+    "many": "{layer} · {count} عنصرًا ضمن {radius} كم من {place}",
+    "other": "{layer} · {count} عنصر ضمن {radius} كم من {place}"
+  },
   "{length} × {beam} m": "{length} × {beam} م",
   "{level} dBFS audio": "الصوت {level} dBFS",
   "{local} local, {utc} UTC": "{local} بالتوقيت المحلي، {utc} UTC",

@@ -715,6 +715,7 @@
   "Couldn't find that fire on its layer": "לא נמצאה השריפה הזו בשכבה שלה",
   "Couldn't find that quake on its layer": "לא נמצאה רעידת האדמה הזו בשכבה שלה",
   "Couldn't find that storm on its layer": "לא נמצאה הסופה הזו בשכבה שלה",
+  "Count near {place}": "ספירה ליד {place}",
   "Country": "קאנטרי",
   "Country view": "תצוגת מדינה",
   "County": "מחוז",
@@ -2224,6 +2225,7 @@
   "Open {name} on Acartia": "פתיחת {name} ב-Acartia",
   "Open {name} on iNaturalist": "פתיחת {name} ב-iNaturalist",
   "Open {panel}": "פתיחת {panel}",
+  "Open {place} to count": "פתיחת {place} כדי לספור",
   "Open {title} on InciWeb": "פתיחת {title} ב-InciWeb",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "הקשר ממופה/נצפה ממקורות פתוחים. שידורים חסרים, אזורי מפה שלא נטענו או אתרים שלא מופו אינם הוכחה להיעדר.",
   "OpenFreeMap tiles rate-limited": "אריחי OpenFreeMap מוגבלים בקצב",
@@ -2401,6 +2403,7 @@
   "Place": "מקום",
   "Place A and B first": "קבע קודם את A ו-B",
   "Place names": "שמות מקומות",
+  "Place not found": "המקום לא נמצא",
   "Place or coordinates": "מקום או קואורדינטות",
   "Place · airport": "מקום · שדה תעופה",
   "Place · from search": "מקום · מהחיפוש",
@@ -3480,6 +3483,7 @@
   "Turn on layers to see what is around": "הפעילו שכבות כדי לראות מה מסביב",
   "Turn on {layer} for more context.": "הפעל את {layer} כדי לראות מידע נוסף.",
   "Turn on {layer} here": "הפעלת {layer} כאן",
+  "Turn on {layer} to count": "הפעלת {layer} כדי לספור",
   "Turn on {layer} with its switch": "הפעילו את {layer} באמצעות המתג",
   "Turn onto {road}": "פנה אל {road}",
   "Turn {direction}": "פנה {direction}",
@@ -4368,6 +4372,11 @@
     "two": "{count} מסננים פעילים",
     "other": "{count} מסננים פעילים"
   },
+  "{count} flights within {radius} km of {place}": {
+    "one": "טיסה ברדיוס {radius} ק״מ מ-{place} · {count}",
+    "two": "{count} טיסות ברדיוס {radius} ק״מ מ-{place}",
+    "other": "{count} טיסות ברדיוס {radius} ק״מ מ-{place}"
+  },
   "{count} heard": {
     "one": "{count} נשמע",
     "two": "{count} נשמעו",
@@ -4586,6 +4595,11 @@
   "{layer} options appear here once it has loaded.": "האפשרויות של {layer} יופיעו כאן לאחר הטעינה.",
   "{layer} options. {options}": "אפשרויות {layer}: ‏{options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "פריטי {layer} פרוסים על פני שטח רחב, ולכן רק מעטים נראים בתקריב הזה. התרחקו או עברו לתצוגת הגלובוס.",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "one": "{layer}, פריט ברדיוס {radius} ק״מ מ-{place} · {count}",
+    "two": "{layer} · {count} פריטים ברדיוס {radius} ק״מ מ-{place}",
+    "other": "{layer} · {count} פריטים ברדיוס {radius} ק״מ מ-{place}"
+  },
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "{level} dBFS שמע",
   "{local} local, {utc} UTC": "{local} שעון מקומי, {utc} UTC",

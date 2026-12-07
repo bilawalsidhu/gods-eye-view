@@ -4,8 +4,9 @@ import { reactive } from 'vue';
 // The card's per-card memory for the session and the split of its items
 // into groups for the bar under its heading.
 
-/** Rows on a page of every Context list. */
-export const LIST_PAGE_SIZE = 5;
+import { NEARBY_PAGE_SIZE } from '../contextNearby.js';
+
+export const LIST_PAGE_SIZE = NEARBY_PAGE_SIZE;
 
 /** How many groups the bar names before "Other". */
 export const GROUPS_NAMED = 3;

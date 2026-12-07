@@ -1478,3 +1478,148 @@ test('a suggested place row keeps its kind and extent for framing', () => {
   assert.deepEqual(row.types, ['locality']);
   assert.deepEqual(row.extent, extent);
 });
+
+test('count questions use the local layer index and keep the entire place name', () => {
+  const reader = createOmnibar({
+    layers: [
+      ...layers(),
+      { id: 'ais-live-vessels', name: 'Live Vessels' },
+      { id: 'satellites', name: 'Satellites' },
+    ],
+  });
+  for (const [line, id, place, enable] of [
+    ['how many flights near Austin?', 'flights', 'Austin', false],
+    ['how many flights are near Austin?', 'flights', 'Austin', false],
+    ['How many flights above Show Low?', 'flights', 'Show Low', false],
+    [
+      'number of vessels around Singapore',
+      'ais-live-vessels',
+      'Singapore',
+      false,
+    ],
+    ['count satellites over Japan', 'satellites', 'Japan', true],
+    [
+      'how many flights near How Hill, Norfolk',
+      'flights',
+      'How Hill, Norfolk',
+      false,
+    ],
+  ]) {
+    const request = reader.countNearRequest(line);
+    assert.deepEqual(
+      [request.layer.id, request.place, request.enable],
+      [id, place, enable],
+    );
+    assert.equal(reader.placeQuery(line), place);
+    assert.equal(reader.lookupQuery(line), null);
+    const { rows, defaultIndex } = reader.rows(line);
+    assert.deepEqual(
+      rows.map(({ kind }) => kind),
+      ['count-near-resolve'],
+    );
+    assert.equal(defaultIndex, 0);
+    const offer = reader.rows(line, {
+      nearCount: { state: 'off', place: { name: place } },
+    });
+    assert.equal(offer.rows[0].kind, 'count-near-enable');
+    assert.equal(offer.defaultIndex, enable ? 0 : -1);
+  }
+  for (const line of [
+    'How Hill',
+    'How To Train Your Dragon',
+    'Count Basie Square',
+    'how far is Austin',
+    'how many airports near Austin',
+    'flights above Austin',
+  ])
+    assert.equal(reader.countNearRequest(line), null, line);
+
+  for (const line of [
+    'how many flights near ' + 'Austin '.repeat(10),
+    'how many flights near ' + 'A'.repeat(201),
+  ]) {
+    assert.equal(reader.placeQuery(line), null);
+    assert.equal(reader.rows(line).rows[0].kind, 'count-near-status');
+    assert.equal(reader.rows(line).defaultIndex, -1);
+  }
+});
+
+test('Context queries share the resolved place and preserve each layer result', () => {
+  const reader = createOmnibar({
+    layers: [
+      ...layers(),
+      { id: 'ais-live-vessels', name: 'Live Vessels' },
+      { id: 'cctv', name: 'CCTV' },
+      { id: 'local-firms', name: 'Active Fires' },
+    ],
+  });
+  const query = 'How many flights and vessels near San Francisco?';
+  const {
+    layers: [flight, vessel],
+    place,
+  } = reader.countNearRequest(query);
+  assert.equal(place, 'San Francisco');
+  assert.deepEqual([flight.id, vessel.id], ['flights', 'ais-live-vessels']);
+  const { rows } = reader.rows(query, {
+    nearCount: {
+      place: { name: place },
+      results: [
+        { layer: flight, result: { state: 'count', value: 3, radius: 25 } },
+        { layer: vessel, result: { state: 'not-loaded' } },
+      ],
+    },
+  });
+  assert.equal(
+    rows.find(({ key }) => key === 'count-near:flights').label,
+    '3 flights within 25 km of San Francisco',
+  );
+  assert.equal(
+    rows.find(({ key }) => key === 'count-near:ais-live-vessels').hint,
+    vessel.shown,
+  );
+  assert.equal(
+    rows.find(({ key }) => key === 'count-near:ais-live-vessels').needsCoverage,
+    true,
+  );
+  assert.equal(
+    reader.countNearRequest('Open the public camera list near downtown Austin.')
+      .cameraList,
+    true,
+  );
+  assert.equal(
+    reader.countNearRequest(
+      'Show only high-confidence fire detections above 20 MW near Fresno.',
+    ).strictFire,
+    true,
+  );
+});
+
+test('News queries resolve Hormuz and use the selected report’s own publication time and grouping', () => {
+  const reader = createOmnibar();
+  assert.equal(
+    reader.rows('What are the latest developments on the striat of Hormuz?')
+      .rows[0].kind,
+    'news-hormuz',
+  );
+  const newsReport = () => ({
+    title: 'First report',
+    publisher: 'First publisher',
+    publishedAt: '2026-09-22T10:15:00Z',
+    grouped: [{ title: 'Grouped report', publisher: 'Second publisher' }],
+  });
+  assert.match(
+    reader.rows('When was the selected story published?', { newsReport })
+      .rows[0].hint,
+    /UTC$/,
+  );
+  assert.deepEqual(
+    reader
+      .rows('Which reports share this event grouping?', { newsReport })
+      .rows.map(({ label }) => label),
+    ['First report', 'Grouped report'],
+  );
+  assert.equal(
+    reader.rows('When was the selected story published?').rows[0].label,
+    'Unavailable',
+  );
+});

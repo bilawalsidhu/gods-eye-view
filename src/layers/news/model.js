@@ -564,6 +564,7 @@ export function feedCardView(report, now = Date.now()) {
     sources: tn(size, '{count} source', '{count} sources'),
     age: ageWords(report.event?.lastAt || report.publishedAt, now),
     publisher: report.publisher,
+    publishedAt: report.publishedAt,
     via: attributionLabel(report),
     sides: sidesLine(report, now),
     sourceLink: sourceLinkLabel(report.url),

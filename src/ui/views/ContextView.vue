@@ -72,6 +72,7 @@ const cameraListHost = ref(null);
 // Recent Imagery's readout shows in Inspect's section while it is mounted.
 const imageryListHost = ref(null);
 const cameraListMatches = ref(false);
+const cameraListScope = ref(null);
 const radioListMatches = ref(false);
 const radioStations = ref(null);
 const cockpitRadioStations = ref(null);
@@ -653,6 +654,13 @@ function setDocked(next) {
 const railCovered = ref(isContextRailModeCovered());
 const pageVisible = ref(globalThis.document?.visibilityState !== 'hidden');
 function showView(event) {
+  if (event?.detail?.camerasNear) {
+    cameraListScope.value = event.detail.camerasNear;
+    showView({ detail: { inspect: true, overview: true } });
+    if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
+    chrome.act('reveal', 'global-context-panel');
+    return;
+  }
   if (event?.detail?.list === 'news') {
     showContextList('news');
     if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
@@ -677,6 +685,7 @@ function showView(event) {
     }
     // An explicit request for the card brings it back from the overview.
     if (event.detail.card === true) {
+      cameraListScope.value = null;
       overviewMissionId.value = null;
       overviewGeneration.value = null;
       missionFollowGeneration.value = null;
@@ -694,6 +703,10 @@ function revealSection(section) {
   target.scrollIntoView?.({ block: 'nearest' });
   return true;
 }
+watch(() => entityCards.view?.manualInputCount, () => { cameraListScope.value = null; });
+watch(() => entityCard.value?.key, () => {
+  if (entityCard.value && entityCard.value.layerId !== 'cctv') cameraListScope.value = null;
+});
 onMounted(() => globalThis.addEventListener?.(CONTEXT_SHOW_VIEW_EVENT, showView));
 onBeforeUnmount(() => globalThis.removeEventListener?.(CONTEXT_SHOW_VIEW_EVENT, showView));
 function updatePageVisibility() {
@@ -704,6 +717,7 @@ const readInspectorVisibility = () =>
   !isContextRailModeCovered() && !bhotePanel.value && globalThis.document?.visibilityState !== 'hidden';
 // Only an open panel reads what is picked and in view; closed, it does no work.
 const contextOpen = computed(() => chromePanels.value['global-context-panel']?.collapsed === false);
+watch(contextOpen, (open) => { if (!open) cameraListScope.value = null; });
 const { presence: cockpit } = storeToRefs(useCockpitStore());
 const { utility: cockpitUtility } = storeToRefs(useRadioStore());
 const cockpitRadioOpen = computed(() => Boolean(cockpit.value?.active && cockpitUtility.value?.radio));
@@ -1231,7 +1245,7 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
   <!-- Keep the camera walk connected and release the previous Inspector host. -->
   <div ref="cameraListHome" hidden>
     <Teleport :to="cameraListHost ?? cameraListHome" :disabled="!cameraListHome">
-      <CameraList :shown="Boolean(cameraListHost && inspectorShown)" :selected="shownCameraId" :held="heldCameraId" @has-matches="cameraListMatches = $event" />
+      <CameraList :shown="Boolean(cameraListHost && inspectorShown)" :selected="shownCameraId" :held="heldCameraId" :near="cameraListScope" @has-matches="cameraListMatches = $event" />
     </Teleport>
   </div>
 </template>

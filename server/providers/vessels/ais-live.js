@@ -132,6 +132,15 @@ export function aisLiveProxy() {
           JSON.stringify({
             rows,
             source: 'AISStream',
+            countScope: aisSubscriptionIsWorldwide(
+              parseJsonEnv(
+                'AISSTREAM_BOUNDING_BOXES',
+                AISSTREAM_DEFAULT_BBOXES,
+                { warn: false },
+              ),
+            )
+              ? 'worldwide'
+              : 'configured-region',
             status: feed.status,
             error: feed.error,
             refreshing: feed.status !== 'live',

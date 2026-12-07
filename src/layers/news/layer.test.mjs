@@ -277,6 +277,20 @@ test('headlines stay out of the analyst records, also while reports are on the m
   );
 });
 
+test('opening the Hormuz feed preserves scope through the initial refresh without flying', async (t) => {
+  const { layer, calls, flights } = fixture(t);
+  layer.enable();
+  layer.openHormuzFeed();
+  await layer.update();
+  await settle();
+  assert.equal(layer.getRowControls().feed.filters.hotspot, 'iran-hormuz');
+  assert.equal(
+    calls.feed.filter((query) => !query.geo).at(-1).hotspot,
+    'iran-hormuz',
+  );
+  assert.deepEqual(flights, []);
+});
+
 test('the News list counts what the map shows, as the layer stats do', async (t) => {
   const { layer } = fixture(t);
   layer.enable();

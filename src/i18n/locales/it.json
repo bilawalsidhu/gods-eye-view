@@ -715,6 +715,7 @@
   "Couldn't find that fire on its layer": "Impossibile trovare quell'incendio nel suo livello",
   "Couldn't find that quake on its layer": "Impossibile trovare quel terremoto nel suo livello",
   "Couldn't find that storm on its layer": "Impossibile trovare quella tempesta nel suo livello",
+  "Count near {place}": "Conta vicino a {place}",
   "Country": "Country",
   "Country view": "Vista paese",
   "County": "Contea",
@@ -2224,6 +2225,7 @@
   "Open {name} on Acartia": "Apri {name} su Acartia",
   "Open {name} on iNaturalist": "Apri {name} su iNaturalist",
   "Open {panel}": "Apri {panel}",
+  "Open {place} to count": "Apri {place} per contare",
   "Open {title} on InciWeb": "Apri {title} su InciWeb",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "Contesto mappato/osservato da fonti aperte. Trasmissioni mancanti, aree di mappa non caricate o siti non mappati non sono prova di assenza.",
   "OpenFreeMap tiles rate-limited": "Tile OpenFreeMap con limite di richieste",
@@ -2401,6 +2403,7 @@
   "Place": "Luogo",
   "Place A and B first": "Posiziona prima A e B",
   "Place names": "Nomi dei luoghi",
+  "Place not found": "Luogo non trovato",
   "Place or coordinates": "Luogo o coordinate",
   "Place · airport": "Luogo · aeroporto",
   "Place · from search": "Luogo · dalla ricerca",
@@ -3480,6 +3483,7 @@
   "Turn on layers to see what is around": "Attiva dei livelli per vedere cosa c’è intorno",
   "Turn on {layer} for more context.": "Attiva {layer} per avere più contesto.",
   "Turn on {layer} here": "Attiva {layer} qui",
+  "Turn on {layer} to count": "Attiva {layer} per contare",
   "Turn on {layer} with its switch": "Attiva {layer} con il suo interruttore",
   "Turn onto {road}": "Svolta su {road}",
   "Turn {direction}": "Svolta {direction}",
@@ -4368,6 +4372,11 @@
     "many": "{count} di filtri attivi",
     "other": "{count} filtri attivi"
   },
+  "{count} flights within {radius} km of {place}": {
+    "one": "{count} volo entro {radius} km da {place}",
+    "other": "{count} voli entro {radius} km da {place}",
+    "many": "{count} voli entro {radius} km da {place}"
+  },
   "{count} heard": {
     "one": "{count} ricevuto",
     "many": "{count} ricevuti",
@@ -4586,6 +4595,11 @@
   "{layer} options appear here once it has loaded.": "Le opzioni di {layer} appaiono qui dopo il caricamento del livello.",
   "{layer} options. {options}": "Opzioni di {layer}. {options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Gli elementi di {layer} sono sparsi su un’area ampia e da vicino se ne vedono pochi. Riduci lo zoom o premi il pulsante del globo.",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "one": "{layer}: {count} elemento entro {radius} km da {place}",
+    "other": "{layer}: {count} elementi entro {radius} km da {place}",
+    "many": "{layer}: {count} elementi entro {radius} km da {place}"
+  },
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "audio {level} dBFS",
   "{local} local, {utc} UTC": "{local} ora locale, {utc} UTC",

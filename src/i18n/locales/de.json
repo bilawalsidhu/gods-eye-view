@@ -710,6 +710,7 @@
   "Couldn't find that fire on its layer": "Dieser Brand wurde auf seiner Ebene nicht gefunden",
   "Couldn't find that quake on its layer": "Dieses Erdbeben wurde auf seiner Ebene nicht gefunden",
   "Couldn't find that storm on its layer": "Dieser Sturm wurde auf seiner Ebene nicht gefunden",
+  "Count near {place}": "Bei {place} zählen",
   "Country": "Country",
   "Country view": "Länderansicht",
   "County": "County",
@@ -2208,6 +2209,7 @@
   "Open {name} on Acartia": "{name} auf Acartia öffnen",
   "Open {name} on iNaturalist": "{name} auf iNaturalist öffnen",
   "Open {panel}": "{panel} öffnen",
+  "Open {place} to count": "{place} zum Zählen öffnen",
   "Open {title} on InciWeb": "{title} auf InciWeb öffnen",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "Kontext aus offenen Quellen, kartiert/beobachtet. Fehlende Funksignale, nicht geladene Kartenbereiche oder nicht kartierte Standorte sind kein Beleg für Abwesenheit.",
   "OpenFreeMap tiles rate-limited": "OpenFreeMap-Kacheln: Anfragelimit erreicht",
@@ -2384,6 +2386,7 @@
   "Place": "Ort",
   "Place A and B first": "Zuerst A und B setzen",
   "Place names": "Ortsnamen",
+  "Place not found": "Ort nicht gefunden",
   "Place or coordinates": "Ort oder Koordinaten",
   "Place · airport": "Ort · Flughafen",
   "Place · from search": "Ort · aus der Suche",
@@ -3459,6 +3462,7 @@
   "Turn on layers to see what is around": "Schalte Ebenen ein, um zu sehen, was in der Nähe ist",
   "Turn on {layer} for more context.": "Aktiviere {layer} für mehr Kontext.",
   "Turn on {layer} here": "{layer} hier aktivieren",
+  "Turn on {layer} to count": "{layer} zum Zählen einschalten",
   "Turn on {layer} with its switch": "Aktiviere {layer} mit dem zugehörigen Schalter",
   "Turn onto {road}": "Auf {road} abbiegen",
   "Turn {direction}": "Hier {direction} abbiegen",
@@ -4316,6 +4320,10 @@
     "one": "{count} Filter aktiv",
     "other": "{count} Filter aktiv"
   },
+  "{count} flights within {radius} km of {place}": {
+    "one": "{count} Flug im Umkreis von {radius} km um {place}",
+    "other": "{count} Flüge im Umkreis von {radius} km um {place}"
+  },
   "{count} heard": {
     "one": "{count} empfangen",
     "other": "{count} empfangen"
@@ -4504,6 +4512,10 @@
   "{layer} options appear here once it has loaded.": "Die Optionen für {layer} erscheinen hier, sobald die Ebene geladen ist.",
   "{layer} options. {options}": "Optionen für {layer}. {options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "Die Elemente von {layer} sind weit verteilt. Aus dieser Nähe sind nur wenige zu sehen. Zoome heraus oder drücke die Globustaste.",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "one": "{layer}: {count} Eintrag im Umkreis von {radius} km um {place}",
+    "other": "{layer}: {count} Einträge im Umkreis von {radius} km um {place}"
+  },
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "Audio {level} dBFS",
   "{local} local, {utc} UTC": "{local} Ortszeit, {utc} UTC",

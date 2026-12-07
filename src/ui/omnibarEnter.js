@@ -123,6 +123,11 @@ export function mayRunOnEnter(item, text, parsed, context) {
       // A loaded item that only starts with a callsign typed (BAW42DB for
       // "BAW42") is offered, never run.
       return !item.loose;
+    case 'count-near-enable':
+      return Boolean(parsed.countNear?.enable);
+    case 'count-near-resolve':
+    case 'count-near-select':
+    case 'count-near-open':
     case 'count-show':
     case 'found':
     case 'view-ask':

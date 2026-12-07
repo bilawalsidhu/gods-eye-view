@@ -29,7 +29,12 @@ import {
   unlistedInScope,
 } from '../inspectorOverhead.js';
 import { STREET_LEVEL_LAYER } from '../streetLevelEvents.js';
-import { DEFAULT_CONTEXT_RADIUS_KM } from '../contextRadius.js';
+import {
+  contextRadiusKm,
+  DEFAULT_CONTEXT_RADIUS_KM,
+  overheadRangeKm,
+} from '../contextRadius.js';
+import { NEARBY_PAGE_SIZE, SATELLITE_NEARBY_LAYERS } from '../contextNearby.js';
 import { showImageryHere } from '../imageryHere.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
@@ -57,6 +62,7 @@ import {
   PLACE_LAYER,
   placeIdentity,
   placeKey,
+  overheadAnchorAltitudeM,
 } from '../placeCard.js';
 
 const LOCAL_SCOPE_LAYERS = new Set([
@@ -76,6 +82,38 @@ const LOCAL_SCOPE_LAYERS = new Set([
   'osm-places',
 ]);
 export const supportsLocalScopes = (id) => LOCAL_SCOPE_LAYERS.has(id);
+
+// Snapshots that can answer for a point without loading a camera window.
+// Flights may instead publish a regional ADS-B fallback.
+const WORLDWIDE = new Set([
+  'flights',
+  'military',
+  'satellites',
+  'earthquakes',
+  'weather-cyclones',
+  'local-firms',
+]);
+
+/** A camera rectangle alone says nothing about which data finished loading. */
+function nearbyCountCoverage(id, stats, center, radius) {
+  const area = stats?.loadedCountArea;
+  if (area === null) return null;
+  if (area === false) return 'unavailable';
+  if (area) {
+    if (!Number.isFinite(area.radiusKm) || radius > area.radiusKm)
+      return 'unavailable';
+    const distance = greatCircleKm(center, area);
+    return distance + radius <= area.radiusKm ? null : 'not-loaded';
+  }
+  if (
+    id === 'flights' &&
+    /regional|adsb\.lol/i.test(
+      `${stats?.coverage || ''} ${stats?.source || ''}`,
+    )
+  )
+    return 'not-loaded';
+  return WORLDWIDE.has(id) ? null : 'unavailable';
+}
 
 /** How Nearby presents an empty layer when its feed is unavailable or loading. */
 export function emptyFeedState(stats) {
@@ -1081,7 +1119,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         changed = true;
       }
     for (const row of rows) {
-      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}`;
+      const area = row.stats?.loadedCountArea;
+      const coverage = area
+        ? `${area.lat},${area.lon},${area.radiusKm}`
+        : (area ?? '');
+      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}:${coverage}`;
       const kept = cache.get(row.id);
       const refreshByAge =
         entityKind(row.id).moving || row.id === 'wildlife-sightings';
@@ -1219,6 +1261,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       row.stats?.recordsRevision,
       row.stats?.lastUpdate,
       row.stats?.count,
+      row.stats?.loadedCountArea,
       options.revision,
     ]);
     const settings = [
@@ -1841,6 +1884,151 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           .filter(Boolean),
       };
     return scope.last.lists;
+  }
+
+  /**
+   * Count the layer's loaded items within Context's Nearby radius. The target
+   * can be a search result, a card/identity, or the current view ('view').
+   * This read neither changes selection nor moves the camera.
+   */
+  function countNear(target, layerId, { minFrpExclusive } = {}) {
+    void managerVersion.value;
+    void layerRevision.value;
+    void inspectorPulse.value;
+    const row = allLayers().find(({ id }) => id === layerId);
+    const module = layerModule(layerId);
+    const unavailable = { state: 'unavailable' };
+    const loading = { state: 'loading' };
+    if (
+      !row?.enabled ||
+      typeof module?.getAnalystRecords !== 'function' ||
+      module.supportsAnalystRecords === false
+    )
+      return unavailable;
+    const stats = row.stats;
+    const tone = layerFeedState(stats);
+    if (
+      ['unavailable', 'degraded', 'stale'].includes(tone) ||
+      stats?.keyRequired ||
+      stats?.sourceUnavailable ||
+      (tone === 'fallback' &&
+        (stats?.stale || stats?.degraded || stats?.error)) ||
+      Number(stats?.status) >= 400
+    )
+      return unavailable;
+    if (
+      tone === 'loading' ||
+      (!stats?.count && !Number.isFinite(stats?.lastUpdate))
+    )
+      return loading;
+
+    const currentView = target === 'view';
+    const subject = currentView
+      ? null
+      : target === card.value || target === card.value?.identity
+        ? card.value
+        : target?.layerId && !target.key
+          ? describe(target)
+          : target;
+    if (
+      subject &&
+      (subject === card.value
+        ? locationWithheld.value
+        : subject.positionUnconfirmed ||
+          privatePositionWithheld(subject.layerId))
+    )
+      return unavailable;
+    const center = currentView
+      ? view.value?.center
+      : {
+          lat: subject?.lat ?? subject?.latitude,
+          lon: subject?.lon ?? subject?.longitude,
+          altitudeM: overheadAnchorAltitudeM(subject),
+        };
+    if (!Number.isFinite(center?.lat) || !Number.isFinite(center?.lon))
+      return unavailable;
+
+    const isSatellite = subject?.layerId === 'satellites';
+    const swathKm = isSatellite
+      ? satellite(subject.identity?.id)?.sensor?.swathKm
+      : null;
+    const radius =
+      Number.isFinite(swathKm) && swathKm > 0
+        ? swathKm / 2
+        : contextRadiusKm.value;
+    const coverage = nearbyCountCoverage(layerId, stats, center, radius);
+    if (coverage) return { state: coverage };
+    if (minFrpExclusive !== undefined) {
+      const filter = module.getParams?.();
+      if (filter?.confidence !== 'high' || filter?.minFrp !== minFrpExclusive)
+        return unavailable;
+    }
+
+    const excludeKey = subject?.key || '';
+    if (minFrpExclusive !== undefined) {
+      try {
+        const group = nearbyForLayer(dataManager(), row, center, {
+          radiusKm: radius,
+          limit: NEARBY_PAGE_SIZE,
+          minFrpExclusive,
+          excludeKey,
+          throwOnReadError: true,
+        });
+        if (!Number.isFinite(group?.count) || (!group.count && stats?.partial))
+          return unavailable;
+        return {
+          state: 'count',
+          value: group.count,
+          radius,
+          items: group.items,
+        };
+      } catch {
+        return unavailable;
+      }
+    }
+    const indexed =
+      !isSatellite && view.value?.center && selectedScopeOwner.value?.();
+    const group =
+      indexed &&
+      (supportsLocalScopes(layerId) || isOverheadAircraftLayer(layerId))
+        ? inspectorGroup(layerId, radius, {
+            row,
+            anchor: center,
+            excludeKey,
+            limit: LIST_ROWS,
+            beyond: LIST_BEYOND_ROWS,
+            overheadRadius: overheadRangeKm.value,
+            cache: false,
+          })
+        : nearbyLayers(center.lat, center.lon, {
+            onlyLayers: [layerId],
+            radiusKm: radius,
+            excludeKey,
+            limit: LIST_ROWS,
+            beyond: isSatellite ? NEARBY_PAGE_SIZE : LIST_BEYOND_ROWS,
+            beyondLayers: isSatellite ? SATELLITE_NEARBY_LAYERS : null,
+            closestFlights: !isSatellite,
+          })[0];
+    if (group?.loading) return loading;
+    if (!group || group.readFailed || !Number.isFinite(group.count))
+      return unavailable;
+    const { count } = composeNearbyRows(module, group, {
+      center,
+      radiusKm: radius,
+      pageSize: NEARBY_PAGE_SIZE,
+      remembers: !isSatellite || SATELLITE_NEARBY_LAYERS.includes(layerId),
+      excludeKey,
+    });
+    const value = count + (group.overhead?.nearbyCount ?? 0);
+    if (value === 0 && stats?.partial) return unavailable;
+    return {
+      state: 'count',
+      value,
+      radius,
+      label: currentView
+        ? t('This view')
+        : subject?.title || subject?.name || '',
+    };
   }
 
   function nearbySelected() {
@@ -2815,6 +3003,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     isLocalOnly,
     setLayerParams,
     nearbySelected,
+    countNear,
     alertsAt,
     liveLayers,
     allLayers,

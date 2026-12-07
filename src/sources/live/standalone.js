@@ -374,11 +374,11 @@ export function createVesselSource({
       url.searchParams.set('maxRows', String(maxRows));
       // An area asks for the vessels around a point; servers that hold every
       // vessel may ignore it, since callers still keep only what they need.
-      if (
+      const hasRequestedArea =
         Number.isFinite(area?.lat) &&
         Number.isFinite(area?.lon) &&
-        Number.isFinite(area?.radiusKm)
-      ) {
+        Number.isFinite(area?.radiusKm);
+      if (hasRequestedArea) {
         url.searchParams.set('lat', area.lat.toFixed(5));
         url.searchParams.set('lon', area.lon.toFixed(5));
         url.searchParams.set('radius_km', area.radiusKm.toFixed(1));
@@ -405,6 +405,14 @@ export function createVesselSource({
       }
       return {
         ...vesselSnapshot(payload, { source: feedSource(response, 'Vessels') }),
+        // Older proxies may ignore the area. Require the endpoint to confirm
+        // its coverage before Context uses the request to certify a count.
+        loadedCountArea:
+          payload.countScope === 'worldwide'
+            ? null
+            : payload.countScope === 'requested-area' && hasRequestedArea
+              ? area
+              : false,
         status: response.status,
       };
     },

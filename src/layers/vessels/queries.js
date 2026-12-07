@@ -1095,6 +1095,7 @@ export function createQueries({
       return {
         count: shownCount(),
         lastUpdate: state.feed.lastUpdate,
+        loadedCountArea: state.feed.loadedCountArea,
         loading: state.feed.loading || waitingForFirstPosition,
         loadingLabel: waitingForFirstPosition
           ? t('awaiting first AIS position…')

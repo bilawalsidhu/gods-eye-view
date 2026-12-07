@@ -705,6 +705,7 @@
   "Couldn't find that fire on its layer": "その火災がレイヤー上に見つかりませんでした",
   "Couldn't find that quake on its layer": "その地震がレイヤー上に見つかりませんでした",
   "Couldn't find that storm on its layer": "その嵐がレイヤー上に見つかりませんでした",
+  "Count near {place}": "{place}の周辺を数える",
   "Country": "カントリー",
   "Country view": "国ビュー",
   "County": "郡",
@@ -2192,6 +2193,7 @@
   "Open {name} on Acartia": "Acartiaで{name}を開く",
   "Open {name} on iNaturalist": "iNaturalistで{name}を開く",
   "Open {panel}": "{panel}を開く",
+  "Open {place} to count": "{place}を開いて数える",
   "Open {title} on InciWeb": "InciWebで{title}を開く",
   "Open-source mapped/observed context. Missing broadcasts, unloaded map areas, or unmapped sites are not evidence of absence.": "公開情報に基づくマップ済み/観測済みのコンテキストです。位置送信の欠落、未読込の地図範囲、地図に未登録の施設は、対象が存在しない証拠にはなりません。",
   "OpenFreeMap tiles rate-limited": "OpenFreeMapタイルがレート制限中",
@@ -2367,6 +2369,7 @@
   "Place": "場所",
   "Place A and B first": "先にAとBを配置してください",
   "Place names": "地名",
+  "Place not found": "場所が見つかりませんでした",
   "Place or coordinates": "場所または座標",
   "Place · airport": "場所 · 空港",
   "Place · from search": "場所 · 検索から",
@@ -3438,6 +3441,7 @@
   "Turn on layers to see what is around": "レイヤーをオンにして周囲を見る",
   "Turn on {layer} for more context.": "詳細を表示するには、{layer} をオンにしてください。",
   "Turn on {layer} here": "ここで{layer}をオンにする",
+  "Turn on {layer} to count": "{layer}をオンにして数える",
   "Turn on {layer} with its switch": "スイッチを使って{layer}をオンにします",
   "Turn onto {road}": "曲がって{road}に入る",
   "Turn {direction}": "{direction}に曲がる",
@@ -4264,6 +4268,9 @@
   "{count} filters on": {
     "other": "{count}件のフィルター適用中"
   },
+  "{count} flights within {radius} km of {place}": {
+    "other": "{place}から半径{radius} km以内に{count}便"
+  },
   "{count} heard": {
     "other": "受信 {count}機"
   },
@@ -4422,6 +4429,9 @@
   "{layer} options appear here once it has loaded.": "読み込みが完了すると、{layer}のオプションがここに表示されます。",
   "{layer} options. {options}": "{layer}のオプション：{options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "{layer}は広範囲に分布しているため、拡大すると一部しか見えません。縮小するか、地球全体の表示に切り替えてください。",
+  "{layer}: {count} items within {radius} km of {place}": {
+    "other": "{layer}：{place}から半径{radius} km以内に{count}件"
+  },
   "{length} × {beam} m": "{length} × {beam} m",
   "{level} dBFS audio": "音声 {level} dBFS",
   "{local} local, {utc} UTC": "現地 {local}、UTC {utc}",
