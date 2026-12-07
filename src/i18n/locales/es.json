@@ -5064,5 +5064,6 @@
   "That rectangle has no area — drag further.": "Ese rectángulo no tiene área: arrastra más lejos.",
   "Rectangle": "Rectángulo",
   "Freehand": "Mano alzada",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dibuja sobre el mundo: haz clic en puntos (doble clic o Enter termina) o arrastra un rectángulo o un contorno a mano alzada; Esc cancela"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dibuja sobre el mundo: haz clic en puntos (doble clic o Enter termina) o arrastra un rectángulo o un contorno a mano alzada; Esc cancela",
+  "The application could not start.": "No se pudo iniciar la aplicación."
 }
