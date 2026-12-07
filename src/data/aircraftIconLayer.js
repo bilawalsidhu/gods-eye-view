@@ -849,6 +849,17 @@ export function createAircraftIcons({
     return set.id;
   }
 
+  /** Drop every contact's icon and what was planned for it; the set stays. */
+  function _clearIcons() {
+    state._icons?.clear();
+    rotors.clear();
+    spotlightHighlighted.clear();
+    planFrom.clear();
+    easeEnds.clear();
+    placedPlans.clear();
+    replannedAt = -Infinity;
+  }
+
   /** Let the draw set go (the layer is destroyed). */
   function _disposeIcons() {
     state._icons?.dispose();
@@ -856,12 +867,7 @@ export function createAircraftIcons({
     liveSet = null;
     views = false;
     trueSize = false;
-    rotors.clear();
-    spotlightHighlighted.clear();
-    planFrom.clear();
-    easeEnds.clear();
-    placedPlans.clear();
-    replannedAt = -Infinity;
+    _clearIcons();
   }
 
   /** The near-image switch in CSS px for the scene's pixel ratio. */
@@ -1898,6 +1904,7 @@ export function createAircraftIcons({
     _syncMotionClock,
     _syncRecede,
     _createIcons,
+    _clearIcons,
     _disposeIcons,
     _syncImageSwitch,
     _iconPosition,
