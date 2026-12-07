@@ -787,6 +787,7 @@
       "server/providers/gbfs.js",
       "src/data/gbfsSource.js",
       "src/i18n/marker.js",
+      "src/localRequestGate.mjs",
       "src/sources/httpBody.js",
       "src/sources/rateLimit.js"
     ],
@@ -8532,6 +8533,7 @@
     "modules": [
       "server/providers/common/http.js",
       "server/providers/common/rate-limit.js",
+      "src/localRequestGate.mjs",
       "server/providers/transit.js",
       "server/providers/transitHistory.js",
       "src/data/gtfsRealtime.js",

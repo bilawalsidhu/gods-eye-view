@@ -664,8 +664,9 @@ redirects and off-manifest hosts, cap dataset bodies at the manifest's
 manifest's `cacheSeconds` (60 s – 24 h; at most 512 tiles), serve the last good
 dataset as stale on failure, rate-limit per client, and never return upstream
 text. A keyed entry must be proxied; its key comes from the server environment
-through the key registry and its routes use the strict cross-site gate, while
-keyless routes use the keyless gate so they work behind a reverse proxy.
+through the key registry and its routes use the strict cross-site gate (reachable
+behind a reverse proxy only when `GEV_TRUSTED_PROXY_IPS` lists it), while keyless
+routes use the keyless gate so they work behind any reverse proxy.
 Operators opt entries in with `GEV_LIBRARY_ENABLE` and remove them with
 `GEV_LIBRARY_DISABLE`. A static build with no server still serves every
 browser-direct, non-opt-in entry; proxied ones say they need the app's server.
@@ -5302,8 +5303,13 @@ Left unset, each takes its provider's resolved cap — `GEV_RATELIMIT_OPENAI_PER
 or `GEV_RATELIMIT_GEMINI_PER_MIN`, both 30 by default — so lowering a provider
 throttle lowers chat too; an explicit chat value, including `0`, wins. Its
 over-limit reply carries `Retry-After: 60`.
-The client key is the socket peer address only — a forwarded-for header is not
-trusted, so a proxied deployment shares one bucket per upstream hop.
+The client key is the socket peer address — a forwarded-for header is never
+trusted, so a proxied deployment shares one bucket per proxy address; a
+loopback socket that carries forwarding headers (a local reverse proxy) is
+keyed `proxied:<address>`, apart from the owner's direct requests. The
+cost-bearing routes admit forwarding headers only from a proxy whose socket
+address `GEV_TRUSTED_PROXY_IPS` lists, and then only one `X-Forwarded-For` and
+one `X-Forwarded-Proto`.
 
 CCTV media waits at most 15 seconds for upstream response headers and returns
 504 on timeout. Its timer stops when headers arrive, so live bodies can continue
@@ -5521,8 +5527,9 @@ rate limiting, cache access or upstream work: a `Sec-Fetch-Site` other than
 `Origin`, gets `403`. The per-client limiter keys on the socket address, which
 for such a request is the visitor's own browser, so without the gate any page
 could spend the visitor's 90/min quota and leave the app's own lookups on
-`429`. Unlike the cost-bearing routes, the terrain gate does not refuse
-reverse-proxy forwarding headers: terrain is keyless and needed for rendering,
+`429`. Unlike the cost-bearing routes, which admit forwarding headers only from
+a proxy listed in `GEV_TRUSTED_PROXY_IPS`, the terrain gate admits them from
+any peer: terrain is keyless and needed for rendering,
 and a `403` there would send every chunk to the geoid fallback for an instance
 served behind the documented reverse proxy. Same-origin app requests,
 non-browser local callers and proxied same-origin requests keep working.
@@ -8790,9 +8797,10 @@ answers; untagged entries stop serving once an instance is configured.
 The shared transport guards `/api/overpass` and `/api/military-installations`.
 Both query handlers refuse cross-site browser requests before any rate-limit,
 cache or upstream work: `/api/military-installations` through the shared
-local-request gate, which also refuses forwarded requests, and `/api/overpass`
-through the keyless same-site gate, which admits reverse-proxy forwarding
-headers, as for `/api/terrain/heights`.
+local-request gate, which refuses forwarded requests unless
+`GEV_TRUSTED_PROXY_IPS` lists the proxy, and `/api/overpass` through the keyless
+same-site gate, which admits reverse-proxy forwarding headers, as for
+`/api/terrain/heights`.
 With no configured upstream, each route serves existing cache data (including
 expired entries, marked stale with the original cache/retrieval date) without
 refresh. An annotation miss returns HTTP 503, `OVERPASS_NOT_CONFIGURED`,
