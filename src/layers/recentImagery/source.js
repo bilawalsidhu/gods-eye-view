@@ -220,6 +220,7 @@ export function createRecentImagerySource({
       return {
         candidates: mergeCandidates([found.candidates, candidates]),
         truncated: found.truncated,
+        truncatedProducts: found.truncatedProducts,
         s2Cutoff: stac.cutoff,
         errors: stac.error
           ? [...found.errors, { product: 'S2', message: stac.error }]

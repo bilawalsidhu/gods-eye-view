@@ -3271,6 +3271,107 @@ test('clearDayIn leaves out 10 m days over a view past the 10 m limit or on or b
   );
 });
 
+test("clearDayIn names START HERE's day under a stricter Max cloud", async () => {
+  const f = fixture({ detail: 'auto' });
+  f.layer.setParams({ maxCloud: '10' });
+  const answer = {
+    candidates: [
+      candidate('S2', '2026-09-19', 15),
+      candidate('S30', '2026-09-18', 5),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  const row = f.layer.clearDayIn(answer, BOX);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ ...answer });
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S30:2026-09-18');
+  assert.deepEqual(row, { day: '2026-09-18', resolutionM: 30 });
+});
+
+test('a clear-day read with Earth Search keeps which NASA collection was capped', async () => {
+  // S30 fills its one page with cloudy days; L30 is read whole and its one
+  // day is clear. Earth Search answers with no scenes.
+  const ring = [
+    [-98, 30],
+    [-97, 30],
+    [-97, 31],
+    [-98, 31],
+    [-98, 30],
+  ];
+  const item = (i, id, day, cloud) => ({
+    meta: { 'concept-id': `${id}-${i}` },
+    umm: {
+      TemporalExtent: {
+        RangeDateTime: { BeginningDateTime: day + 'T17:00:00Z' },
+      },
+      AdditionalAttributes: [
+        { Name: 'CLOUD_COVERAGE', Values: [String(cloud)] },
+      ],
+      SpatialExtent: {
+        HorizontalSpatialDomain: {
+          Geometry: {
+            GPolygons: [
+              {
+                Boundary: {
+                  Points: ring.map(([Longitude, Latitude]) => ({
+                    Longitude,
+                    Latitude,
+                  })),
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const hitsOf = { C2021957295: 538, C2021957657: 3 };
+  const fetchImpl = async (url) => {
+    const id = Object.keys(hitsOf).find((k) => url.includes(k));
+    const rows = Math.min(200, hitsOf[id]);
+    return {
+      ok: true,
+      headers: { get: () => (rows < hitsOf[id] ? 'cursor-x' : null) },
+      json: async () => ({
+        hits: hitsOf[id],
+        items: Array.from({ length: rows }, (_, i) =>
+          id === 'C2021957295'
+            ? item(
+                i,
+                id,
+                '2026-09-' + String(20 - Math.floor(i / 30)).padStart(2, '0'),
+                80,
+              )
+            : item(i, id, '2026-09-10', 3),
+        ),
+      }),
+    };
+  };
+  const empty = { type: 'FeatureCollection', features: [], links: [] };
+  const stacFetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/geo+json' },
+    text: async () => JSON.stringify(empty),
+    json: async () => empty,
+  });
+  const layer = createRecentImageryLayer({
+    catalog: createRecentImagerySource({ fetchImpl, stacFetchImpl, cog: null }),
+    tenMetre: true,
+    now: () => NOW,
+  });
+  const answer = await layer.readClearDays(BOX);
+  assert.deepEqual(answer.truncatedProducts, ['S30']);
+  assert.deepEqual(layer.clearDayIn(answer, BOX), {
+    day: '2026-09-10',
+    resolutionM: 30,
+  });
+});
+
 test('the clear-day read takes one CMR page per collection', async () => {
   const ring = [
     [-98, 30],

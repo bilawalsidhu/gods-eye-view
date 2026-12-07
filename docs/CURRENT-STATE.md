@@ -1395,12 +1395,12 @@ its place. A local view shows weather, daylight, available ground elevation
 and camera height. While Recent Imagery is off and offered, with its 10 m or
 30 m source on, a view at bands 3–6 inside the layer's 1,000 km limit shows a
 Recent Imagery row when the layer's own rules find a clear day for it, picked
-as START HERE picks: a clear 10 m day over a view within the 200 km 10 m limit
-comes first (`readClearDays`, `clearDayIn`). The day is judged by the tile's
-cloud figure, so START HERE can still move once the layer measures cloud over
-the box. Context makes one read per settled, grid-snapped view and source set,
-cached for 30 minutes (`src/ui/viewImagery.js`): one Earth Search query while
-the 10 m source is on and the view is within 200 km, and one CMR page per
+by START HERE's rules and its Max cloud: in automatic detail a clear 10 m day
+over a view within the 200 km 10 m limit comes first (`readClearDays`,
+`clearDayIn`). Context makes one read per settled, grid-snapped view and source set,
+cached for 30 minutes (`src/ui/viewImagery.js`): one Earth Search search (up
+to 400 scenes, in pages of 100) while the 10 m source is on and the view is
+within 200 km, and one CMR page per
 collection while the 30 m source is on. The row hides while the camera moves, a Context search
 is typed, or an item is selected. Only a tap or Enter on the row turns the layer on from
 Context, using the view as its box. Globe view shows the share of Earth in

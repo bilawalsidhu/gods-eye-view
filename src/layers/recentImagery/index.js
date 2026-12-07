@@ -435,6 +435,16 @@ export function createRecentImageryLayer({
     _focusKey = best.key;
   }
 
+  /**
+   * START HERE's ranking rules, shared with Context's clear-day row: 10 m
+   * first in automatic detail over a box within the 10 m limit, and a
+   * stricter Max cloud raises the bar for a clear day with it.
+   * @param {boolean} tenMetreArea
+   */
+  const rankRules = (tenMetreArea) => ({
+    tenMetre: !_detailManual && tenMetreArea ? 'prefer' : 'near',
+    ...(_maxCloud !== null && { maxCloud: Math.min(20, _maxCloud) }),
+  });
   const rank = (list) =>
     rankLatest(
       list
@@ -445,12 +455,7 @@ export function createRecentImageryLayer({
             satelliteOn(candidate),
         )
         .map(withAvailability),
-      {
-        truncated: _truncated,
-        tenMetre: preferTenMetre() ? 'prefer' : 'near',
-        // A stricter limit raises the bar for a clear day with it.
-        ...(_maxCloud !== null && { maxCloud: Math.min(20, _maxCloud) }),
-      },
+      { truncated: _truncated, ...rankRules(tenMetreBox()) },
     );
 
   /**
@@ -1707,9 +1712,9 @@ export function createRecentImageryLayer({
 
     /**
      * The clear day over `view` in a `readClearDays` answer for a box that
-     * holds it, by the layer's coverage and cloud rules, picked as START
-     * HERE picks: 10 m days count only over a view within the 10 m limit
-     * and after the answer's Sentinel-2 cutoff.
+     * holds it, picked by START HERE's rules (`rankRules`, Max cloud
+     * included): 10 m days count only over a view within the 10 m limit and
+     * after the answer's Sentinel-2 cutoff.
      * @param {object | null} answer
      * @param {object} view Degrees box.
      * @returns {{ day: string, resolutionM: number } | null} Null when no day
@@ -1723,11 +1728,11 @@ export function createRecentImageryLayer({
       const tenMetreView = tenMetreAllowed(view);
       const cutoff = answer.s2Cutoff ?? '';
       const days = hlsDaysOver(answer, view).filter(
-        (c) => !PRODUCTS[c.product].cog || (tenMetreView && c.day > cutoff),
+        (c) =>
+          withinMaxCloud(c, _maxCloud) &&
+          (!PRODUCTS[c.product].cog || (tenMetreView && c.day > cutoff)),
       );
-      const { candidate, reason } = rankLatest(days, {
-        tenMetre: !_detailManual && tenMetreView ? 'prefer' : 'near',
-      });
+      const { candidate, reason } = rankLatest(days, rankRules(tenMetreView));
       if (reason === 'clear')
         return {
           day: candidate.day,
