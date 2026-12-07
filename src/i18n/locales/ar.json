@@ -2839,6 +2839,7 @@
   "SIG": "إشارات",
   "SIGHTING": "مشاهدة",
   "SIGNAL LOST · {time}": "انقطعت الإشارة · {time}",
+  "SIM TRACK": "مسار محاكى",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "محاكى · الطرق: OpenStreetMap · التدفق: TomTom (لا تطابقات)",
   "SIMULATED · Roads: {source} · Flow {percent}%": "محاكى · الطرق: {source} · التدفق {percent}%",
   "SIMULATED — add TomTom key for live": "محاكى — أضف مفتاح TomTom للبيانات المباشرة",

@@ -716,6 +716,8 @@ watch(
               <span v-if="subtitle || card.countryCode" class="entity-card__subtitle" :title="subtitle || undefined">
                 <OwnerFlag v-if="card.countryCode" :mark="flag" class="entity-card__flag" picture-class="entity-card__flag--picture" />{{ subtitle }}
               </span>
+              <!-- A simulated contact's card always says so, in the line's own type, never hidden. -->
+              <span v-if="card.simulated" class="entity-card__source-line entity-card__simulated">{{ t('SIM TRACK') }}</span>
               <span v-if="sourceLine" class="entity-card__source-line" :class="`entity-card__source-line--${sourceLine.tone}`">{{ sourceLine.text }}</span>
               <span v-if="card.obscured && position" class="entity-card__source-line entity-card__where">{{ position }}</span>
             </div>

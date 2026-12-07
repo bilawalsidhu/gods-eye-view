@@ -2767,6 +2767,7 @@
   "SIG": "SIG",
   "SIGHTING": "BEOBACHTUNG",
   "SIGNAL LOST · {time}": "SIGNAL VERLOREN · {time}",
+  "SIM TRACK": "SIM-SPUR",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "SIMULIERT · Straßen: OpenStreetMap · Verkehrsfluss: TomTom (keine Treffer)",
   "SIMULATED · Roads: {source} · Flow {percent}%": "SIMULIERT · Straßen: {source} · Live-Abdeckung {percent} %",
   "SIMULATED — add TomTom key for live": "SIMULIERT: TomTom-Schlüssel für Live-Daten hinzufügen",
