@@ -561,7 +561,10 @@
       "src/ui/views/panels/AreasPanel.vue",
       "src/ui/views/panels/AreaPage.vue",
       "src/ui/views/panels/AreaInside.vue",
-      "src/annotations/drawMode.js"
+      "src/annotations/drawMode.js",
+      "src/ui/stores/solunar.js",
+      "src/ui/views/panels/SolunarPanel.vue",
+      "src/solunar/format.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -2170,7 +2173,14 @@
       "src/ui/wildlifeSightingPlacement.js",
       "src/view/index.js",
       "src/worldFocus.js",
-      "src/data/imageryExtensions.js"
+      "src/data/imageryExtensions.js",
+      "src/solunar/format.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
+      "src/ui/stores/solunar.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2179,7 +2189,9 @@
       "pbf",
       "pinia",
       "vue",
-      "vue-i18n"
+      "vue-i18n",
+      "astronomy-engine",
+      "tz-lookup"
     ]
   },
   "ui-styles": {
@@ -6752,7 +6764,14 @@
       "src/data/detectionFields.js",
       "src/data/imageryExtensions.js",
       "src/layers/recentImagery/displays.js",
-      "src/layers/recentImagery/channels.js"
+      "src/layers/recentImagery/channels.js",
+      "src/solunar/format.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
+      "src/ui/stores/solunar.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -6773,7 +6792,9 @@
       "pinia",
       "satellite.js",
       "vue",
-      "vue-i18n"
+      "vue-i18n",
+      "astronomy-engine",
+      "tz-lookup"
     ]
   },
   "application-catalog": {
