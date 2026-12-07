@@ -9,6 +9,7 @@ import RowSlider from './RowSlider.vue';
 import RowSwitch from './RowSwitch.vue';
 import RowText from './RowText.vue';
 import UiButton from '../kit/UiButton.vue';
+import LayerOpacityRow from './LayerOpacityRow.vue';
 import { vClassToggle } from '../rail/classToggle.js';
 
 // The data layer rows under their group headings. LayerPanel presents every
@@ -23,6 +24,8 @@ const props = defineProps({
   onListItem: { type: Function, default: () => {} },
   onSlider: { type: Function, default: () => {} },
   onRange: { type: Function, default: () => {} },
+  onOpacity: { type: Function, default: () => {} },
+  onOpacityReset: { type: Function, default: () => {} },
 });
 
 function rowPanel(item) {
@@ -169,6 +172,10 @@ onBeforeUpdate(() => {
         :element-id="rowPanel(item)" /><RailRowList
         v-if="item.controls"
         :list="item.controls.list"
-        :on-select="(entry) => onListItem(item.id, entry.id)" /></div
+        :on-select="(entry) => onListItem(item.id, entry.id)" /><LayerOpacityRow
+        v-if="item.opacity"
+        :opacity="item.opacity"
+        :on-change="(percent) => onOpacity(item.id, percent)"
+        :on-reset="() => onOpacityReset(item.id)" /></div
   ></template>
 </template>

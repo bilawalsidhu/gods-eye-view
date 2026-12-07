@@ -5172,5 +5172,6 @@
   "That rectangle has no area — drag further.": "У этого прямоугольника нет площади — тяните дальше.",
   "Rectangle": "Прямоугольник",
   "Freehand": "От руки",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена",
+  "{name} opacity": "Непрозрачность: {name}"
 }

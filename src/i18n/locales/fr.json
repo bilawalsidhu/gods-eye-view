@@ -5063,5 +5063,6 @@
   "That rectangle has no area — drag further.": "Ce rectangle n’a pas de surface — tirez plus loin.",
   "Rectangle": "Rectangle",
   "Freehand": "Main levée",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule",
+  "{name} opacity": "Opacité de {name}"
 }
