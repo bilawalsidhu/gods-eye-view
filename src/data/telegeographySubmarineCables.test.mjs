@@ -628,10 +628,13 @@ function createCableHarness({
     sweepClock: () => clockMs,
   });
   const preRender = new Set();
+  const renderRequests = [];
   const viewer = {
     scene: {
       canvas: { clientHeight: 900 },
-      requestRender() {},
+      requestRender(reason) {
+        renderRequests.push(reason ?? 'render');
+      },
       preRender: {
         addEventListener: (fn) => {
           preRender.add(fn);
@@ -669,6 +672,7 @@ function createCableHarness({
     set,
     hostCalls,
     flights,
+    renderRequests,
     setEye(lon, lat, height) {
       camera.setPose({ position: fromDegrees(lon, lat, height) });
     },
@@ -2079,5 +2083,118 @@ test('transatlantic cables stay visible at close coastal zoom over Bude (11-27 k
       `NY transatlantic cable stays visible at ${alt} m`,
     );
   }
+  env.layer.destroy();
+});
+
+test('Bude stem stays monotonic across moveEnd / LOAD COMPLETE paintRect invalidation bursts', async () => {
+  const landings = [
+    {
+      type: 'Feature',
+      id: 'bude-uk',
+      properties: { id: 'bude-uk', name: 'Bude, United Kingdom', n: 8 },
+      geometry: { type: 'Point', coordinates: [-4.55, 50.83] },
+    },
+  ];
+  const budeId = 'landing-point-reference-0-bude-uk';
+  const rects = new Map([
+    [budeId, { anchorX: 640, anchorY: 360, x: 580, y: 326, w: 120, h: 22 }],
+  ]);
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    paintRect: (_sourceId, entryId) => rects.get(entryId) ?? null,
+  });
+  await env.load();
+
+  // Descend to Bude at 11,048 m and simulate worldOverlay postRender reporting
+  // Bude painted via `onVisibilityChange`.
+  env.setEye(-4.55, 50.83, 11_048);
+  env.moveEnd();
+  env.raiseSweep();
+  const lastEntriesCall = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1);
+  const onVisibilityChange = lastEntriesCall?.[3]?.onVisibilityChange;
+  assert.equal(
+    typeof onVisibilityChange,
+    'function',
+    'paintRect-capable host registers onVisibilityChange for durable stem continuity',
+  );
+  onVisibilityChange(new Set([budeId]));
+
+  // Simulate worldOverlay.invalidateHost() clearing _paintRectByKey between
+  // postRender and preRender across 8 consecutive moveEnd / LOAD COMPLETE
+  // frames from 11,048 m through 16,300 m.
+  rects.clear();
+  const altitudes = [
+    11_048, 11_300, 11_600, 12_000, 12_400, 12_800, 14_500, 16_300,
+  ];
+  let prevTipH = 0;
+  for (let i = 0; i < altitudes.length; i++) {
+    const alt = altitudes[i];
+    env.setEye(-4.55, 50.83, alt);
+    if (i % 2 === 0) env.moveEnd();
+    env.raiseSweep();
+    const stem = env.set('stems').items.get(budeId);
+    assert.ok(
+      stem,
+      `Bude stem must not collapse at ALT ${alt} m during paintRect invalidation burst`,
+    );
+    const tipH = toLonLatH(stem.positions[1]).height;
+    assert.ok(
+      tipH > 200,
+      `Bude stem tip height (${tipH.toFixed(1)} m) must stay elevated at ALT ${alt} m`,
+    );
+    assert.ok(
+      tipH >= prevTipH,
+      `Bude stem tip height must stay monotonic (${tipH.toFixed(1)} m >= ${prevTipH.toFixed(1)} m) at ALT ${alt} m`,
+    );
+    prevTipH = tipH;
+  }
+
+  // Genuine disappearance reported by onVisibilityChange drops the stem cleanly
+  // (no naked pole) and requests a render on a settled camera.
+  const rendersBeforeHide = env.renderRequests.length;
+  onVisibilityChange(new Set());
+  assert.ok(
+    env.renderRequests.length > rendersBeforeHide,
+    'hiding a painted close-zoom label requests a sync render',
+  );
+  env.raiseSweep();
+  assert.equal(
+    env.set('stems').items.has(budeId),
+    false,
+    'genuinely hidden label drops its stem cleanly',
+  );
+
+  // Re-appearing on a settled camera requests one render and restores the stem.
+  rects.set(budeId, {
+    anchorX: 640,
+    anchorY: 360,
+    x: 580,
+    y: 326,
+    w: 120,
+    h: 22,
+  });
+  const rendersBeforeShow = env.renderRequests.length;
+  onVisibilityChange(new Set([budeId]));
+  assert.ok(
+    env.renderRequests.length > rendersBeforeShow,
+    're-appearing close-zoom label requests a sync render',
+  );
+  env.raiseSweep();
+  assert.equal(
+    env.set('stems').items.has(budeId),
+    true,
+    're-appearing close-zoom label restores its stem immediately',
+  );
+  // Steady-state repeat notification with identical membership requests zero renders.
+  const rendersAtSteady = env.renderRequests.length;
+  onVisibilityChange(new Set([budeId]));
+  assert.equal(
+    env.renderRequests.length,
+    rendersAtSteady,
+    'steady-state visibility snapshot requests zero extra renders',
+  );
+
   env.layer.destroy();
 });

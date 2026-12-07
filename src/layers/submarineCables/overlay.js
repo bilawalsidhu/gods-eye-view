@@ -213,10 +213,27 @@ export function createCableNameCard({ id, kind, label, position, accent }) {
 }
 
 /**
+ * Whether a painted overlay pill was placed directly below its anchor over the
+ * vertical stem (skewered). Side-placed or viewport-clamped above pills return
+ * false.
+ * @param {{x: number, y: number, w: number, h: number, anchorX: number, anchorY: number}} rect
+ * @returns {boolean}
+ */
+export function isPillSkeweredBelow(rect) {
+  return (
+    rect.y >= rect.anchorY + 2 &&
+    rect.x <= rect.anchorX + 2 &&
+    rect.x + rect.w >= rect.anchorX - 2
+  );
+}
+
+/**
  * Bind the cable layer's host visibility and entry lifecycle to the shared
  * world overlay (same contract as the infrastructure publisher). Also exposes
- * `paintRect(entryId)` when the host provides it so stems strictly track
- * painted, non-skewered labels.
+ * `paintRect(entryId)` and durable `onVisibilityChange` painted-label tracking
+ * when the host provides `paintRect`, so close-zoom stems stay continuous
+ * across `moveEnd` / `LOAD COMPLETE` host invalidations that temporarily clear
+ * the per-frame paint-rect cache between `postRender` and `preRender`.
  * @param {object} [options]
  * @param {string} [options.sourceId]
  * @param {object} [options.host] Test seam for the host lifecycle calls.
@@ -227,11 +244,35 @@ export function createCableOverlayPublisher({
 } = {}) {
   let visible = false;
   let published = false;
-  const sourceOptions = {
-    cohortLimit: CABLE_REFERENCE_LABEL_WINNER_CAP,
-    collisionCapacity: CABLE_OVERLAY_COLLISION_CAPACITY,
-    moving: false,
-  };
+  let hasVisibilitySignal = false;
+  let visibilityListener = null;
+  const paintedIds = new Set();
+  const skeweredIds = new Set();
+  const canInspectPaint = typeof host?.paintRect === 'function';
+  const sourceOptions = canInspectPaint
+    ? {
+        cohortLimit: CABLE_REFERENCE_LABEL_WINNER_CAP,
+        collisionCapacity: CABLE_OVERLAY_COLLISION_CAPACITY,
+        moving: false,
+        onVisibilityChange(visibleIds) {
+          hasVisibilitySignal = true;
+          paintedIds.clear();
+          skeweredIds.clear();
+          if (visibleIds) {
+            for (const id of visibleIds) {
+              paintedIds.add(id);
+              const rect = host.paintRect(sourceId, id);
+              if (rect && isPillSkeweredBelow(rect)) skeweredIds.add(id);
+            }
+          }
+          visibilityListener?.(paintedIds);
+        },
+      }
+    : {
+        cohortLimit: CABLE_REFERENCE_LABEL_WINNER_CAP,
+        collisionCapacity: CABLE_OVERLAY_COLLISION_CAPACITY,
+        moving: false,
+      };
 
   return {
     show() {
@@ -249,16 +290,33 @@ export function createCableOverlayPublisher({
       if (visible) host.setVisible(sourceId, false);
       visible = false;
       published = false;
+      hasVisibilitySignal = false;
+      paintedIds.clear();
+      skeweredIds.clear();
+    },
+    /** Register a callback fired when the host reports painted-id changes. */
+    setVisibilityListener(listener) {
+      visibilityListener = typeof listener === 'function' ? listener : null;
     },
     /** Whether the host can report which labels actually painted this frame. */
     hasPaintRect() {
-      return typeof host?.paintRect === 'function';
+      return canInspectPaint;
     },
-    /** Current frame's painted screen rect for `entryId`, or null if hidden. */
+    /** Whether the host has delivered a durable `onVisibilityChange` snapshot. */
+    hasPaintedVisibility() {
+      return hasVisibilitySignal;
+    },
+    /** Whether `entryId` painted on the host's most recent completed frame. */
+    isPainted(entryId) {
+      return paintedIds.has(entryId);
+    },
+    /** Whether `entryId` was skewered below its anchor on the last painted frame. */
+    isSkewered(entryId) {
+      return skeweredIds.has(entryId);
+    },
+    /** Current frame's painted screen rect for `entryId`, or null if hidden/invalidated. */
     paintRect(entryId) {
-      return typeof host?.paintRect === 'function'
-        ? host.paintRect(sourceId, entryId)
-        : null;
+      return canInspectPaint ? host.paintRect(sourceId, entryId) : null;
     },
   };
 }
