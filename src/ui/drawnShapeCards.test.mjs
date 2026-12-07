@@ -118,17 +118,24 @@ function setup(t, { active = true, marks = [] } = {}) {
     stop();
     scope.stop();
   });
-  const publish = (next, { drawing = display.draw.active } = {}) => {
-    display.draw = { active: drawing, marks: rowsOf(next) };
+  const publish = (
+    next,
+    { drawing = display.draw.active, finished = display.draw.finished } = {},
+  ) => {
+    display.draw = { active: drawing, marks: rowsOf(next), finished };
   };
   return { display, cards, opened, shownTabs, publish, cleared: () => cleared };
 }
 
-test('a shape just finished opens its card on Inspect; shapes already there or restored do not', async (t) => {
+test('a shape just finished opens its card on Inspect; shapes already there, restored or drawn for another feature do not', async (t) => {
   const { opened, shownTabs, publish } = setup(t, { marks: [ROAD] });
   await nextTick();
   assert.deepEqual(opened, [], 'the board as it was is not news');
-  publish([ROAD, YARD]);
+  // Draw is already off when the finished shape is published.
+  publish([ROAD, YARD], {
+    drawing: false,
+    finished: { id: 'a1', seq: 1, openCard: true },
+  });
   await nextTick();
   assert.deepEqual(
     opened.map(({ id, options }) => [id, options.explicit]),
@@ -139,14 +146,23 @@ test('a shape just finished opens its card on Inspect; shapes already there or r
     ['inspect'],
     'Inspect comes forward, leaving Runs',
   );
-  publish([ROAD, YARD, { ...YARD, id: 'a2', name: 'Pond' }], {
-    drawing: false,
+  const POND = { ...YARD, id: 'a2', name: 'Pond' };
+  publish([ROAD, YARD, POND]);
+  await nextTick();
+  assert.equal(
+    opened.length,
+    1,
+    'a shape that appears with nothing finished (a restore) opens nothing',
+  );
+  const MOAT = { ...YARD, id: 'a3', name: 'Moat' };
+  publish([ROAD, YARD, POND, MOAT], {
+    finished: { id: 'a3', seq: 2, openCard: false },
   });
   await nextTick();
   assert.equal(
     opened.length,
     1,
-    'a shape that appears while Draw is off (a restore) opens nothing',
+    'a shape drawn once for a feature opens nothing',
   );
 });
 

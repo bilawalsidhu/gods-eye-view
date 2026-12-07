@@ -8,6 +8,7 @@ import {
   drawMarkActionsFor,
   drawMarkFallbackName,
   drawMarkGeometry,
+  nextDrawMarkName,
   presentDrawMarks,
 } from './drawMarks.js';
 import { inLocale } from '../testSupport/inLocale.mjs';
@@ -410,5 +411,30 @@ test('row actions are checked once: malformed ones and repeated ids are dropped'
     presentDrawMarks([{ id: 'p', type: 'pin', manual: true }], actions)[0]
       .actions,
     [],
+  );
+});
+
+test('a new shape is named by its kind and the next number, in the page language', () => {
+  assert.equal(nextDrawMarkName('area', []), 'Area 1');
+  const board = [
+    { type: 'area', name: 'Area 1' },
+    { type: 'area', name: 'Area 3' },
+    { type: 'area', name: 'Yard 9' },
+    { type: 'area', name: 'Area 2b' },
+    { type: 'route', name: 'Line 2' },
+    { type: 'pin', label: 'Point 4' },
+  ];
+  assert.equal(
+    nextDrawMarkName('area', board),
+    'Area 4',
+    'never a name in use',
+  );
+  assert.equal(nextDrawMarkName('route', board), 'Line 3');
+  assert.equal(nextDrawMarkName('pin', board), 'Point 5');
+  assert.equal(
+    inLocale('de', () =>
+      nextDrawMarkName('area', [{ type: 'area', name: 'Fläche 2' }]),
+    ),
+    'Fläche 3',
   );
 });
