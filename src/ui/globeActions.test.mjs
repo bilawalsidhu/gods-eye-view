@@ -39,6 +39,35 @@ test('every button calls its owner', (t) => {
   assert.deepEqual(calls, ['clear', 'share', 'tilt', 'northUp', 'reset']);
 });
 
+test('the share button renders a Material Symbol icon matching its siblings', (t) => {
+  mount(t);
+  const share = $('share-btn');
+  assert.equal(share.getAttribute('aria-label'), 'Copy share link');
+  assert.equal(share.getAttribute('title'), 'Copy share link');
+  assert.equal(
+    share.querySelector('.share-icon'),
+    null,
+    'emoji share icon is retired',
+  );
+  for (const [id, glyph] of [
+    ['clear-selected-layers', 'layers_clear'],
+    ['share-btn', 'link'],
+    ['tilt-map-view', 'view_in_ar'],
+    ['north-up-view', 'navigation'],
+    ['reset-globe-view', 'public'],
+  ]) {
+    const icon = $(id).querySelector('span.ui-icon.material-symbols-outlined');
+    assert.ok(icon, `${id} renders a Material Symbol UiIcon`);
+    assert.equal(icon.textContent.trim(), glyph);
+    assert.equal(icon.getAttribute('aria-hidden'), 'true');
+    assert.equal(
+      icon.style.fontSize,
+      '',
+      `${id} leaves icon sizing to the stylesheet`,
+    );
+  }
+});
+
 test('the tilt and compass buttons show the published camera', async (t) => {
   const { store } = mount(t);
   const tilt = $('tilt-map-view');
