@@ -265,6 +265,64 @@ export const DENSE_CREATE_CHUNK = 1500;
 // satrec builds per macro-task while loading
 
 /**
+ * Non-dense catalog size above which steady-state SGP4 sampling switches from
+ * one full pass to per-frame round-robin chunks so expanded multi-constellation
+ * catalogs (3,000+ objects) keep smooth frame times without 200 ms spikes.
+ */
+export const CORE_ROUND_ROBIN_THRESHOLD = 1500;
+
+/** Target frames for one full steady-state pass over an expanded core catalog (~1 s @ 60 fps). */
+export const CORE_REFRESH_FRAMES = 60;
+
+/** Maximum non-dense round-robin SGP4 samples taken in a single paced tick. */
+export const CORE_SAMPLES_PER_FRAME_MAX = 400;
+
+const VALID_GROUP_PATH = /^[A-Za-z0-9-]+$/;
+
+/**
+ * Normalize optional extra CelesTrak group descriptors into immutable
+ * `{ tag, path, satcat }` entries, deduplicated against `baseGroups`.
+ * @param {Array<string|{tag?: string, path: string, satcat?: boolean}>|null|undefined} extraGroups
+ * @param {Array<{tag: string, path: string, satcat?: boolean}>} [baseGroups]
+ * @returns {ReadonlyArray<{tag: string, path: string, satcat: boolean}>}
+ */
+export function resolveCatalogGroups(extraGroups, baseGroups = CATALOG_GROUPS) {
+  const seenPaths = new Set();
+  const resolved = [];
+  for (const group of baseGroups) {
+    if (!group?.path || seenPaths.has(group.path)) continue;
+    seenPaths.add(group.path);
+    resolved.push(
+      Object.freeze({
+        tag: group.tag || group.path,
+        path: group.path,
+        satcat: group.satcat !== false,
+      }),
+    );
+  }
+  if (!Array.isArray(extraGroups)) return Object.freeze(resolved);
+  for (const item of extraGroups) {
+    const path =
+      typeof item === 'string'
+        ? item.trim()
+        : typeof item?.path === 'string'
+          ? item.path.trim()
+          : '';
+    if (!path || !VALID_GROUP_PATH.test(path) || seenPaths.has(path)) continue;
+    seenPaths.add(path);
+    const tag =
+      typeof item === 'object' &&
+      typeof item?.tag === 'string' &&
+      item.tag.trim()
+        ? item.tag.trim()
+        : path;
+    const satcat = typeof item === 'object' ? item?.satcat === true : false;
+    resolved.push(Object.freeze({ tag, path, satcat }));
+  }
+  return Object.freeze(resolved);
+}
+
+/**
  * Tracked-entity camera offset, east-north-up meters (Entity.viewFrom).
  * Magnitude ≈ 726 km — the user-validated "slightly zoomed out" framing for
  * LEO: far enough that per-frame satellite motion doesn't stutter the camera
@@ -357,6 +415,42 @@ export const POINT_STYLES = {
   galileo: {
     pixelSize: 6,
     color: _classColor('galileo'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  beidou: {
+    pixelSize: 6,
+    color: _classColor('beidou'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  oneweb: {
+    pixelSize: 4,
+    color: _classColor('oneweb'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  kuiper: {
+    pixelSize: 4,
+    color: _classColor('kuiper'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  qianfan: {
+    pixelSize: 4,
+    color: _classColor('qianfan'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  'iridium-NEXT': {
+    pixelSize: 5,
+    color: _classColor('iridium-NEXT'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
+  spire: {
+    pixelSize: 5,
+    color: _classColor('spire'),
     outlineColor: POINT_OUTLINE,
     outlineWidth: 0,
   },

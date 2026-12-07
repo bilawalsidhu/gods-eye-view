@@ -117,8 +117,9 @@ export function createTracking({ state: layerState, services, parts, source }) {
     layerState._trackedCameraReadFrame = -1;
     layerState._trackedFrameGeo = null;
 
-    // Remove the tracked dot and orbit path
+    // Remove the tracked dot, orbit path, and any GNSS sibling highlight
     parts.rendering._hideOrbitPath(clearedNorad);
+    parts.rendering._setConstellationHighlight?.(null);
     // Released before the camera hears of it: a follow listener that reads
     // the tracked position mid-release must find nothing, or it would publish
     // the focus rectangle again after it was cleared above.
@@ -363,6 +364,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
         class: satelliteClassText(sat.satelliteClass, sat.group, {
           isIss: noradId === ISS_NORAD,
           localize: false,
+          constellation: sat.constellation,
         }),
         altitude:
           altitudeKm === null ? '' : `${altitudeKm.toLocaleString('en-US')} km`,
@@ -487,6 +489,7 @@ export function createTracking({ state: layerState, services, parts, source }) {
     const details = [
       satelliteClassText(sat?.satelliteClass, sat?.group, {
         isIss: layerState._trackedNorad === ISS_NORAD,
+        constellation: sat?.constellation,
       }),
       detail,
     ];
@@ -619,6 +622,9 @@ export function createTracking({ state: layerState, services, parts, source }) {
     parts.rendering._hidePoint(noradId);
     _syncTrackedDocking();
     _showTrackedOrbit();
+    parts.rendering._setConstellationHighlight?.(
+      layerState._catalog.get(noradId)?.constellation ?? null,
+    );
   }
 
   /**
@@ -649,9 +655,10 @@ export function createTracking({ state: layerState, services, parts, source }) {
     // Hide the dot — the tracked dot draws it, larger and over everything.
     parts.rendering._hidePoint(noradId);
 
-    // Whether it is docked to a station, and its orbital path.
+    // Whether it is docked to a station, its orbital path, and GNSS sibling highlight.
     _syncTrackedDocking();
     _showTrackedOrbit();
+    parts.rendering._setConstellationHighlight?.(sat.constellation ?? null);
 
     // The tracked position propagates per evaluation through the per-frame
     // cache (WS-D2) — dot, host readout, and camera share one SGP4 epoch per frame.

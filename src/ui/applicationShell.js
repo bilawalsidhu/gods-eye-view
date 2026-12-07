@@ -1,6 +1,8 @@
 import { findMatch } from './entityLookup.js';
 import { worldClock } from '../time/worldClock.js';
 import { readEntityRecord } from '../data/entityRecords.js';
+import { currentSelection } from '../data/clickSelect.js';
+import { followedOf } from '../data/followed.js';
 import { nextTick, watch } from 'vue';
 import { getConfiguredLayerCounts } from '../services/application.js';
 import { resolveImageryHost } from '../maps/imageryHost.js';
@@ -311,6 +313,32 @@ export class StyleManager extends ShellFacade {
       updateFeedback: () => this._updateGlobalLoadingFeedback(),
       applyFollowOffset: (followed, offset) =>
         applyShareFollowOffset(viewer, followed, offset),
+      syncTrackedCard: (result) => {
+        if (
+          this.cockpitView?.active ||
+          !result?.layerId ||
+          result.targetId == null
+        )
+          return;
+        const targetId = String(result.targetId);
+        const expectedKey = `${result.layerId}:${targetId}`;
+        const selection = currentSelection();
+        const followed = followedOf(viewer);
+        const matchesLive =
+          (selection?.layerId === result.layerId &&
+            selection.id === targetId) ||
+          String(followed?.key || '') === expectedKey;
+        if (!matchesLive) return;
+        if (
+          cards.card?.layerId === result.layerId &&
+          String(cards.card.identity?.id ?? '') === targetId
+        )
+          return;
+        cards.select(
+          { layerId: result.layerId, id: targetId },
+          { fly: false, follow: false, reveal: false, openPanel: false },
+        );
+      },
       startLayers,
     });
 

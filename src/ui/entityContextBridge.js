@@ -67,6 +67,7 @@ import {
 } from './mobileSheets.js';
 import { useVoiceStore } from './stores/voice.js';
 import { recordLoadedCounts } from './contextLists.js';
+import { contextRadiusKm, contextRadiusVisible } from './contextRadius.js';
 import { createViewWeather } from './viewWeather.js';
 import { contextNeedle } from './contextSearch.js';
 import { createViewImagery } from './viewImagery.js';
@@ -1015,6 +1016,65 @@ export function installEntityContext({
         setRadiusRing(null);
     },
   );
+  // A cold share link (or collapsed Context) can restore a tracked satellite
+  // card while SpotConditions.vue is unmounted. Reconcile the 3D sensor cone
+  // here after stopRingFollow's cleanup, using the same swath/radius and
+  // visibility gates as SpotConditions, yielding immediately once a mounted
+  // SpotConditions view claims ownership (`ringOwned === true`).
+  const stopRingSatelliteCard = watch(
+    [
+      () => store.card,
+      () => Boolean(cockpitStore.presence?.active),
+      () => Boolean(store.locationWithheld),
+      contextRadiusVisible,
+      contextRadiusKm,
+      () => store.layerRevision,
+      () => store.managerVersion,
+    ],
+    ([card, inCockpitNow, withheld, visible, fallbackRadiusKm]) => {
+      if (ringOwned) return;
+      if (
+        !card ||
+        card.layerId !== 'satellites' ||
+        !inOrbit(card.altitudeM, card.onGround)
+      )
+        return;
+      if (
+        !visible ||
+        inCockpitNow ||
+        withheld ||
+        satelliteLayerOff() ||
+        !Number.isFinite(card.lat) ||
+        !Number.isFinite(card.lon)
+      ) {
+        if (ringKey === card.key && ringVolume) setRadiusRing(null);
+        return;
+      }
+      const sat = store.satellite?.(card.identity?.id) ?? null;
+      const sensor = sat?.sensor;
+      let radiusKm = fallbackRadiusKm;
+      if (sensor?.swathKm > 0) {
+        const altM = Number.isFinite(card.altitudeM)
+          ? card.altitudeM
+          : Number(sensor.imaging?.altitudeKm) * 1000;
+        if (!sensor.imaging || hasDrawableSwath(sensor.imaging, altM)) {
+          radiusKm = sensor.swathKm / 2;
+        }
+      }
+      setRadiusRing(
+        {
+          lat: card.lat,
+          lon: card.lon,
+          altitudeM: card.altitudeM,
+          onGround: card.onGround === true,
+          key: card.key,
+        },
+        radiusKm,
+        { owned: false },
+      );
+    },
+    { immediate: true, flush: 'post' },
+  );
   // The Cockpit takes the screen: the ring and its follow timer go. When the
   // Cockpit ends after hopping subjects (Orbital View Next/Prev, Bridge View
   // vessel switch, or station-home return), advance a same-layer card to the
@@ -1962,6 +2022,7 @@ export function installEntityContext({
     if (disposed) return;
     disposed = true;
     stopRingFollow();
+    stopRingSatelliteCard();
     stopRingCockpit();
     stopRingScope();
     stopRingMission();

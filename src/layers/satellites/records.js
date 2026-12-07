@@ -1,4 +1,7 @@
-import { satelliteClassText } from '../../data/satelliteClass.js';
+import {
+  satelliteClassText,
+  satelliteOrbitClass,
+} from '../../data/satelliteClass.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
 import { ISS_NORAD } from './policy.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
@@ -47,6 +50,7 @@ export function mapAnalystRecord(raw) {
         ? satelliteClassText(text(raw?.satelliteClass), group, {
             isIss,
             localize: false,
+            constellation: text(raw?.constellation),
           })
         : null,
     group,
@@ -68,6 +72,7 @@ export function createRecords({ state, parts }) {
       noradId,
       name: sat?.name,
       group: sat?.group,
+      constellation: sat?.constellation,
       satelliteClass: sat?.satelliteClass,
       ...position,
     });
@@ -152,17 +157,7 @@ export function createRecords({ state, parts }) {
     if (!sat) return null;
     const satrec = sat.satrec || null;
     const inclination = Number(satrec?.inclo);
-    const meanMotion = Number(satrec?.no); // radians per minute
-    const eccentricity = Number(satrec?.ecco);
-    const periodMin = meanMotion > 0 ? (2 * Math.PI) / meanMotion : Number.NaN;
-    let orbitClass = null;
-    if (Number.isFinite(periodMin)) {
-      if (Number.isFinite(eccentricity) && eccentricity > 0.25)
-        orbitClass = 'HEO';
-      else if (periodMin < 128) orbitClass = 'LEO';
-      else if (Math.abs(periodMin - 1436) < 30) orbitClass = 'GEO';
-      else if (periodMin <= 1406) orbitClass = 'MEO';
-    }
+    const orbitClass = sat.orbitClass ?? satelliteOrbitClass(satrec);
     const owner = satelliteOwner({
       ucs: sat.ucs,
       satcat: sat.satcat,
@@ -179,7 +174,7 @@ export function createRecords({ state, parts }) {
         : null,
       launchDate: text(sat.satcat?.launchDate),
       owner: text(owner?.label),
-      ownerCountryCode: text(owner?.countryCode),
+      ownerCountryCode: text(owner?.countryCode) || text(sat.countryCode),
       operator: text(
         satelliteOperator({ ucs: sat.ucs, satelliteClass: sat.satelliteClass }),
       ),

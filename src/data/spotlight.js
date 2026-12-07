@@ -842,7 +842,16 @@ export const SATELLITE_CLASS_SUBTYPE_TOKENS = Object.freeze(
     'gps',
     'glonass',
     'galileo',
+    'beidou',
+    'oneweb',
+    'kuiper',
+    'qianfan',
+    'iridium',
+    'spire',
+    'noaa',
+    'goes',
     'iss',
+    'tiangong',
     'geo',
     'visual',
     'comms',
@@ -2123,6 +2132,32 @@ export function buildSpotlightPredicate(spec = {}) {
             checks.push(() => false);
             continue;
           }
+          checks.push((layerId, record) => {
+            if (!record) return false;
+            const rawClass = readRecordField(record, 'satelliteClass', layerId);
+            if (
+              typeof rawClass === 'string' &&
+              rawClass.toLowerCase().includes(lowerVal)
+            )
+              return true;
+            if (canonicalSatelliteClass(rawClass) === 'debris') return false;
+            const constellation =
+              typeof record.constellation === 'string'
+                ? record.constellation.toLowerCase()
+                : '';
+            if (constellation && constellation.includes(lowerVal)) return true;
+            const groups = Array.isArray(record.groups)
+              ? record.groups
+              : typeof record.group === 'string'
+                ? [record.group]
+                : [];
+            return groups.some(
+              (group) =>
+                typeof group === 'string' &&
+                group.toLowerCase().includes(lowerVal),
+            );
+          });
+          continue;
         }
         if (field === 'flag') {
           const targetIso = resolveSpotlightCountryCode(trimmedVal);

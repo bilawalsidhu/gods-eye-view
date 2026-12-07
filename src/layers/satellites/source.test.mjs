@@ -185,3 +185,56 @@ test('a SATCAT read says when the proxy served its last copy', async () => {
   cache = 'HIT';
   assert.equal((await source.readSatcat('visual')).stale, false);
 });
+
+test('satellite sources admit validated extraGroups and refuse SATCAT on satcat:false groups', async () => {
+  const urls = [];
+  const source = createSatelliteSource({
+    extraGroups: [
+      { path: 'beidou', tag: 'beidou', label: 'BeiDou', satcat: false },
+      {
+        path: 'iridium-NEXT',
+        tag: 'iridium-NEXT',
+        label: 'Iridium NEXT',
+        satcat: false,
+      },
+      { path: 'spire', tag: 'spire', label: 'Spire', satcat: true },
+      { path: '../active', tag: 'bad', label: 'Bad', satcat: false },
+      { path: 'stations', tag: 'stations', label: 'Dup', satcat: false },
+    ],
+    fetchImpl: async (url) => {
+      urls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: async () => '',
+      };
+    },
+  });
+  assert.deepEqual(
+    source.extraGroups.map((group) => [group.path, group.satcat]),
+    [
+      ['beidou', false],
+      ['iridium-NEXT', false],
+      ['spire', true],
+    ],
+    'invalid paths and duplicates of Core CATALOG_GROUPS are filtered out',
+  );
+  assert.equal((await source.readGroup('beidou')).ok, true);
+  assert.equal((await source.readGroup('iridium-NEXT')).ok, true);
+  assert.equal((await source.readSatcat('spire')).ok, true);
+  await assert.rejects(source.readSatcat('beidou'), /Unknown satellite group/);
+  await assert.rejects(
+    source.readSatcat('iridium-NEXT'),
+    /Unknown satellite group/,
+  );
+  await assert.rejects(
+    source.readGroup('../active'),
+    /Unknown satellite group/,
+  );
+  assert.deepEqual(urls, [
+    '/api/celestrak/beidou',
+    '/api/celestrak/iridium-NEXT',
+    '/api/celestrak-satcat/spire',
+  ]);
+});
