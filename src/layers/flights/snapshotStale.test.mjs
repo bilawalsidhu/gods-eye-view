@@ -397,3 +397,21 @@ test("a poll puts the tracked history in its floor batch, samples it with the hi
   assert.equal(steps[1][2].onRefused, onRefused);
   assert.deepEqual(steps[2][1], []);
 });
+
+test('a simulated contact a snapshot leaves out but the layer keeps drawing stays out of the count', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const h = harness({});
+  h.poll({ ...lightAircraft(40, 90), simulated: true }, t0);
+  assert.equal(h.flightState._simulatedIds.has(ICAO), true);
+  // The next snapshot omits it; retained (tracked, in its grace), it is
+  // still drawn, and still simulated.
+  t.mock.timers.tick(10 * SEC);
+  h.snapshot([], t0 + 10 * SEC);
+  assert.equal(h.flightState._icons.has(ICAO), true);
+  assert.equal(h.flightState._simulatedIds.has(ICAO), true);
+  // Reported again as a real contact, it counts.
+  t.mock.timers.tick(10 * SEC);
+  h.poll(lightAircraft(40, 90), t0 + 20 * SEC);
+  assert.equal(h.flightState._simulatedIds.has(ICAO), false);
+});

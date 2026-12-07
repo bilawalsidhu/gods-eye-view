@@ -127,6 +127,12 @@ test('a simulated record is drawn but not counted', () => {
   assert.equal(queries.getStats().count, 1);
 });
 
+test('the count reads each drawn contact’s own record: one no longer simulated counts again', () => {
+  const { flightState, queries } = fixture();
+  flightState.records.data.set(SIM, { callsign: 'SIM1' });
+  assert.equal(queries.getStats().count, 2);
+});
+
 test('getAnalystRecords leaves it out by default and keeps it with includeSimulated', () => {
   const { queries } = fixture();
   assert.deepEqual(

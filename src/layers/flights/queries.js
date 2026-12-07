@@ -408,13 +408,20 @@ export function createQueries({
           : null,
     };
   }
-  /** How many simulated contacts are drawn: the count leaves them out. */
+  /**
+   * How many simulated contacts are drawn, by each one's own record: the
+   * count leaves them out. An id no longer drawn, or whose record is no
+   * longer simulated, is let go.
+   */
   function _simulatedDrawn() {
     const ids = flightState._simulatedIds;
     const icons = flightState._icons;
     if (!ids?.size || !icons) return 0;
+    const data = flightState.records.data;
     let drawn = 0;
-    for (const id of ids) if (icons.has(id)) drawn++;
+    for (const id of ids)
+      if (icons.has(id) && isSimulated(data.get(id))) drawn++;
+      else ids.delete(id);
     return drawn;
   }
 
