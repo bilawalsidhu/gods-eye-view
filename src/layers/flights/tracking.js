@@ -75,6 +75,7 @@ import {
   emitWindowEvent,
 } from '../../data/layerTracking.js';
 import { isStationClass } from '../../data/aircraftClass.js';
+import { isSimulated } from './recordPolicy.js';
 
 /**
  * The icao a click's hit carries (`event.hit`, the contract's `Hit`): a
@@ -357,12 +358,14 @@ export function createTracking({
    * @param {{x: number, y: number, z: number}} position - The report's ECEF position.
    * @param {number} [epochMs] - The report's time; defaults to the tracked
    *   aircraft's newest position-history fix, which every caller has just pushed.
-   * @param {{nullAltitude?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options] - `nullAltitude`:
+   * @param {{nullAltitude?: boolean, onGround?: boolean, track?: number, estimated?: boolean, breakBefore?: boolean}} [options] - `nullAltitude`:
    *   the report had no altitude, so its position is not kept and the line
-   *   breaks there; `track`: its reported track, which the line leaves it along;
+   *   breaks there; `onGround`: the report was on the ground, so it stands on
+   *   the floor there; `track`: its reported track, which the line leaves it along;
    *   `estimated`: the feed estimated it, so it stands in only until the next
    *   received report; `breakBefore`: it confirmed a position jump, so the
-   *   line breaks before it.
+   *   line breaks before it. A simulated tracked contact's report is marked
+   *   `simulated`, so its trail never breaks for speed (trailContinuity).
    */
 
   function _appendTrailFix(
@@ -388,7 +391,14 @@ export function createTracking({
       timeMs,
       TRAIL_MAX_POINTS,
       services.groundFloor,
-      { nullAltitude, onGround, track, estimated, breakBefore },
+      {
+        nullAltitude,
+        onGround,
+        track,
+        estimated,
+        breakBefore,
+        simulated: _trackedSimulated(flightState._trackedIcao),
+      },
     );
     _refreshTrailDisplay();
     // Live reports come every 20 s or so: an orbit flown in a minute would be
@@ -563,9 +573,20 @@ export function createTracking({
   }
 
   /**
+   * Whether a contact's record is simulated (`isSimulated`): its trail fixes
+   * are marked so, and never break for speed (trailContinuity).
+   * @param {string|null} icao24 - ICAO 24-bit transponder address.
+   * @returns {boolean}
+   */
+  function _trackedSimulated(icao24) {
+    return isSimulated(flightState.records.data.get(icao24));
+  }
+
+  /**
    * Start the trail for a newly tracked aircraft: seed it with the short
    * dead-reckoning history (chronological), render immediately, then
-   * fire-and-forget an OpenSky track backfill.
+   * fire-and-forget an OpenSky track backfill. A simulated contact's fixes
+   * are marked `simulated`.
    * @param {string} icao24 - ICAO 24-bit transponder address being tracked.
    */
 
@@ -574,6 +595,7 @@ export function createTracking({
     flightState._trailFloor = null;
     flightState._trailFixes = [];
     const history = flightState._positionHistory.get(icao24) || [];
+    const simulated = _trackedSimulated(icao24);
     // Seed every report. The body only draws those at or before the delayed
     // display time (now − displayDelayMs); newer ones join it as the display
     // passes them. A synthetic forward fix (it carries `reportEpochMs`) is a
@@ -593,6 +615,7 @@ export function createTracking({
           nullAltitude: fix.inventedHeight === true,
           onGround: fix.onGround,
           track: fix.track,
+          simulated,
         },
       );
     }
@@ -626,7 +649,9 @@ export function createTracking({
    * TRAIL_REFRESH_MS while tracked. On success the track replaces every trail
    * fix up to its newest waypoint, and the live reports after that join it,
    * capped at TRAIL_MAX_POINTS (newest kept). Any failure (404/429/timeout/
-   * malformed) or an empty track keeps the trail as it is.
+   * malformed) or an empty track keeps the trail as it is. A simulated
+   * contact's waypoints are marked `simulated`, so its track never breaks
+   * for speed (trailContinuity).
    * @param {string} icao24 - ICAO 24-bit transponder address being tracked.
    * @param {number} token - Backfill token captured at request time.
    * @returns {Promise<void>}
@@ -703,6 +728,7 @@ export function createTracking({
     const current = () =>
       token === flightState._trailBackfillToken &&
       icao24 === flightState._trackedIcao;
+    const simulated = _trackedSimulated(icao24);
     await floorTrailHistory({
       points: parsed.map(({ lat, lon, baroAlt, onGround, timeMs, track }) => ({
         lat,
@@ -711,6 +737,7 @@ export function createTracking({
         timeMs,
         track,
         heightM: baroAlt > 0 ? baroAlt + geoidHeight(lat, lon) : null,
+        simulated,
       })),
       groundFloor: services.groundFloor,
       meshReachKm,
