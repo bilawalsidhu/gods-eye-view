@@ -57,7 +57,7 @@ test('only live subscribers are notified when a shared view sheet settles', asyn
     fail(new Error('offline'));
     await tick();
     assert.equal(b.scene.renders - before, 1);
-    assert.equal(b.host._viewEntry.listeners.size, 0);
+    assert.equal(b.host._viewEntry[0].listeners.size, 0);
     assert.equal(b.host.viewsState(), 'failed');
     b.host.destroy();
   } finally {
@@ -92,7 +92,7 @@ test('a view sheet uses bitmap decoding and rejects an image of the wrong size',
     // A replacement layout at the same URL needs its own size check.
     draw.views(AIRCRAFT_VIEWS.id, {
       ...AIRCRAFT_VIEWS.sheet,
-      image: host._views().image,
+      image: host._views(0).image,
       rows: AIRCRAFT_VIEWS.sheet.rows + 1,
     });
     assert.equal(host.viewsState(), 'loading');

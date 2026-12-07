@@ -7,7 +7,7 @@ import {
   staleHoldsForFix,
   synthesizeForwardKinematicsFix,
 } from '../../data/motionModel.js';
-import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
+import { POSITION_HISTORY_LIMIT, isSimulated } from './recordPolicy.js';
 import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
 import { askTrackedGround, observeLiveAircraft } from './placed.js';
@@ -101,7 +101,10 @@ export function createFlightSnapshotRenderer({
 
     // Classification and display policy consume source-independent observations.
     refreshMilitaryRegistryIfStale();
-    // Contacts per category, drawn or not, for the layer row.
+    // Contacts per category, drawn or not, for the layer row; a simulated
+    // one is drawn but never counted. The simulated ids follow each
+    // contact's own record, not the snapshot: one this snapshot leaves out
+    // may still be drawn (its grace, or tracked).
     const categoryCounts = new Map();
     categories?.beginSnapshot();
     for (const observation of snapshot.records) {
@@ -136,7 +139,11 @@ export function createFlightSnapshotRenderer({
       const category = categories
         ? categories.categoryOf(icao24, meta)
         : aircraftCategory(meta.klass);
-      categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
+      if (isSimulated(meta)) flightState._simulatedIds.add(icao24);
+      else {
+        flightState._simulatedIds.delete(icao24);
+        categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
+      }
       // A hidden category's contact is not drawn: it goes, icon and model.
       if (categories && !categories.drawn(icao24, meta)) {
         currentIcaos.delete(icao24);
@@ -305,12 +312,14 @@ export function createFlightSnapshotRenderer({
         // style; motion re-plans from the updated history.
         icons._applyIconPresentation(icao24);
         icons._planIcon(icao24, handover ? { handover } : undefined);
-        // Poll-path type or category change: same model resync rule as the
-        // enrichment path — the fleet model or its scale may have changed.
+        // Poll-path type, category or own-model change: same model resync
+        // rule as the enrichment path — the fleet model or its scale, or the
+        // model the contact brings of its own, may have changed.
         if (
           prevMeta?.klass !== meta.klass ||
           prevMeta?.category !== meta.category ||
-          prevMeta?.typeCode !== meta.typeCode
+          prevMeta?.typeCode !== meta.typeCode ||
+          prevMeta?.model !== meta.model
         )
           rendering._syncModelToClass(icao24);
       } else {
@@ -370,17 +379,20 @@ export function createFlightSnapshotRenderer({
       if (!currentIcaos.has(icao24)) absentIds.push(icao24);
     }
     for (const icao24 of absentIds) {
-      const absence = replace
-        ? 'remove'
-        : handover
-          ? absenceAtHandover(icao24)
-          : records.absence(icao24, {
-              complete: snapshot.complete,
-              retainIds: snapshot.retainIds,
-              likelyLanded: queries._likelyLanded(icao24),
-              tracked: icao24 === flightState._trackedIcao,
-              nowMs: flightState.now?.(),
-            });
+      // A simulated contact's absence is deliberate, not a reception gap:
+      // it goes at once, with no grace, retention or tracked hold.
+      const absence =
+        replace || isSimulated(flightState.records.data.get(icao24))
+          ? 'remove'
+          : handover
+            ? absenceAtHandover(icao24)
+            : records.absence(icao24, {
+                complete: snapshot.complete,
+                retainIds: snapshot.retainIds,
+                likelyLanded: queries._likelyLanded(icao24),
+                tracked: icao24 === flightState._trackedIcao,
+                nowMs: flightState.now?.(),
+              });
       if (absence === 'retain') continue;
       if (absence === 'stale') {
         icons._applyIconPresentation(icao24); // the faded freshness alpha
