@@ -9,7 +9,7 @@ import { useDisplayStore } from '../../stores/display.js';
 import DrawMarkList from './DrawMarkList.vue';
 import DrawSwatches from './DrawSwatches.vue';
 
-// UTILITIES ▸ Draw: the toggle, the shape and the colour for the next shape,
+// TOOLS ▸ Draw: the toggle, the shape and the colour for the next shape,
 // the hint with Clear, and the drawn shapes' rows. The draw tool publishes
 // what they show and answers them through the display store.
 const display = useDisplayStore();

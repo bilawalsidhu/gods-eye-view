@@ -539,7 +539,7 @@ export const FEATURE_GUIDES = Object.freeze({
   // Drawing, and measuring with it: a line shows its length and an area its
   // size while it is drawn (src/annotations/drawMode.js).
   draw: () => [
-    ...openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Utilities')),
+    ...openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Tools')),
     {
       prepare: () => $('#draw-group')?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$('#draw-toggle')],

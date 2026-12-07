@@ -46,7 +46,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
     // S2 GhostMaps extends the generated layer enums.
-    // The Utilities panel (Directions, Draw, Import) adds one panel target.
+    // The Utilities panel, now Tools (Directions, Draw, Import), adds one
+    // panel target.
     // Panel adds named voice targets and timeout; shared Panel/Cockpit guidance
     // is consolidated without changing either feature's arguments.
     // Snow leaves the set_visual_style enum.
@@ -103,7 +104,8 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // spotlight_entities and legacy analyst_query.spotlight internal for
     // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
-    '375e895485e5986803432cf5a16d9a87814b6b1f0b7878a07c95870b05bd36a9',
+    // run_workflow adds one tool.
+    'bb3de4bb41a3fd032292623a2dbe9d53e02c374ebf3f819084da520c6186387f',
   );
 });
 
@@ -206,6 +208,7 @@ test('all legacy action arguments are byte-identical after removing the delibera
         'filter_flights',
         'spotlight_entities',
         'clear_spotlight',
+        'run_workflow',
       ].includes(tool.name),
   );
   // Layer enums are generated from the voice layer manifest and pinned by

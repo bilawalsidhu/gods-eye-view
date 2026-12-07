@@ -173,11 +173,11 @@ const PANEL_GROUPS = [
     label: msg('Weather'),
     ids: WEATHER_PANEL_LAYER_IDS,
   },
-  // Directions renders in the Utilities panel, beside Draw and Import, and
+  // Directions renders in the Tools panel, beside Draw and Import, and
   // needs no heading there.
   {
-    label: msg('Utilities'),
-    ids: ['directions', 'osm-places'],
+    label: msg('Tools'),
+    ids: ['directions'],
     containerId: 'utilities-toggles',
   },
   {
@@ -420,7 +420,7 @@ export class LayerPanel {
     if (container && !container._vnode) container.replaceChildren();
     this._toggleContainer = container;
     this.finder = layerFinderFor(container) ?? this._ownFinder;
-    // A group with a list of its own (Directions in Utilities) renders there;
+    // A group with a list of its own (Directions in Tools) renders there;
     // without that list it stays in Data Layers under its heading.
     this._groupContainers = new Map();
     for (const { containerId } of PANEL_GROUPS) {

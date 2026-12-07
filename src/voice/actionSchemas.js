@@ -1175,6 +1175,19 @@ const schemas = [
       properties: {},
     },
   },
+  {
+    name: 'run_workflow',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['workflow'],
+      properties: {
+        workflow: { type: 'string' },
+        place: { type: 'string' },
+        where: { type: 'string', enum: ['here', 'selected', 'drawn', 'view'] },
+      },
+    },
+  },
 ];
 
 function freeze(value) {

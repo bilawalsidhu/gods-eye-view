@@ -469,7 +469,7 @@ test('suggested layers are picked out, switched on by nobody, and the chip shows
   assert.deepEqual(shown(), ['flights', 'ais-live-vessels', 'weather-radar']);
 });
 
-test('independent apps keep their own selection and Utilities rows stay visible', (t) => {
+test('independent apps keep their own selection and Tools rows stay visible', (t) => {
   const { finder, shown } = fixture(t);
   const other = useLayerFinderStore(createPinia());
   other.pick(['weather-radar']);

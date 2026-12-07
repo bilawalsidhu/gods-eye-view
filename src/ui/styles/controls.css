@@ -604,7 +604,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   min-width: 0;
 }
 
-/* UTILITIES ▸ Draw: shape icons and colour swatches for the next shape, the
+/* TOOLS ▸ Draw: shape icons and colour swatches for the next shape, the
    hint with Clear, then one row per drawn shape (named and recoloured there) */
 #draw-mode-row {
   flex-wrap: wrap;
@@ -742,7 +742,7 @@ body.gev-drawing #cesiumContainer canvas {
   cursor: crosshair;
 }
 
-/* UTILITIES ▸ Import: one row per imported file, and the drop-target outline */
+/* TOOLS ▸ Import: one row per imported file, and the drop-target outline */
 .geo-import-list {
   display: none;
   flex-direction: column;
