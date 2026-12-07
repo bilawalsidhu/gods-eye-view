@@ -3129,6 +3129,8 @@ test('readClearDays and clearDayIn find the newest clear day for a box without c
   assert.equal(request.days, 30, "the layer's own window");
   assert.equal(request.now, NOW, "the layer's own clock");
   assert.equal(request.maxRecords, 200);
+  assert.equal(request.s2MaxItems, 100, 'one Earth Search page');
+  assert.equal(request.preconnect, false, 'no file is read for the row');
   // A newer partial and a newer cloudy day lose to the clear one.
   f.catalog.resolveLast([
     candidate('VIIRS', '2026-09-21'),
@@ -3235,7 +3237,7 @@ test('clearDayIn names the clear 10 m day START HERE would open on', async () =>
   });
 });
 
-test('clearDayIn leaves out 10 m days over a view past the 10 m limit or on or before the Sentinel-2 cutoff', async () => {
+test('clearDayIn leaves out 10 m days over a view past the 10 m limit', async () => {
   const { layer } = fixture({ detail: 'auto' });
   const answer = {
     candidates: [
@@ -3250,11 +3252,6 @@ test('clearDayIn leaves out 10 m days over a view past the 10 m limit or on or b
   // About 290 km across: within the layer's limit, past the 10 m one.
   const wide = { west: -99, south: 30, east: -96, north: 32 };
   assert.deepEqual(layer.clearDayIn(answer, wide), {
-    day: '2026-09-15',
-    resolutionM: 30,
-  });
-  const capped = { ...answer, s2Cutoff: '2026-09-19' };
-  assert.deepEqual(layer.clearDayIn(capped, BOX), {
     day: '2026-09-15',
     resolutionM: 30,
   });
@@ -3290,6 +3287,27 @@ test("clearDayIn names START HERE's day under a stricter Max cloud", async () =>
   await settle();
   assert.equal(f.snap().recommended.key, 'S30:2026-09-18');
   assert.deepEqual(row, { day: '2026-09-18', resolutionM: 30 });
+});
+
+test("after a capped Earth Search read, clearDayIn names START HERE's day", async () => {
+  const f = fixture({ detail: 'auto' });
+  // The cap kept only its newest day, on the cutoff (stac.js keeps one).
+  const answer = {
+    candidates: [
+      candidate('S2', '2026-09-19', 1),
+      candidate('S30', '2026-09-15', 4),
+    ],
+    truncated: false,
+    s2Cutoff: '2026-09-19',
+    errors: [],
+  };
+  const row = f.layer.clearDayIn(answer, BOX);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ ...answer });
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-19');
+  assert.deepEqual(row, { day: '2026-09-19', resolutionM: 10 });
 });
 
 test('a clear-day read with Earth Search keeps which NASA collection was capped', async () => {

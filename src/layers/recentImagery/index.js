@@ -69,6 +69,8 @@ import { heightsOf } from '../../queries/heights.js';
  */
 export const FOCUS_DEBOUNCE_MS = 250;
 const DAY_MS = 86_400_000;
+/** Context's clear-day read takes one Earth Search page (stac.js PAGE_SIZE). */
+const CLEAR_DAY_S2_ITEMS = 100;
 
 /** Quiet time after the last divider move before the split is published. */
 export const SPLIT_PUBLISH_MS = 400;
@@ -1686,9 +1688,10 @@ export function createRecentImageryLayer({
 
     /**
      * The catalog read behind `clearDayIn`, over `box` in the layer's window,
-     * without choosing the box or changing what the layer shows: Earth
-     * Search while Sentinel-2 is on (the search skips boxes past the 10 m
-     * limit), and both HLS collections, one CMR page each, while HLS is on.
+     * without choosing the box or changing what the layer shows: one Earth
+     * Search page while Sentinel-2 is on (the search skips boxes past the
+     * 10 m limit), and one CMR page per HLS collection while HLS is on. No
+     * connection is opened to the Sentinel-2 files, which only a tap reads.
      * @param {object} box Degrees box.
      * @param {{ signal?: AbortSignal }} [options]
      * @returns {Promise<object | null>} The catalog answer, or null when the
@@ -1705,6 +1708,8 @@ export function createRecentImageryLayer({
         s2: s2Supported && _sources.s2,
         nasa: _sources.hls,
         maxRecords: CMR_PAGE_SIZE,
+        s2MaxItems: CLEAR_DAY_S2_ITEMS,
+        preconnect: false,
       });
       signal?.throwIfAborted();
       return found;
@@ -1713,8 +1718,7 @@ export function createRecentImageryLayer({
     /**
      * The clear day over `view` in a `readClearDays` answer for a box that
      * holds it, picked by START HERE's rules (`rankRules`, Max cloud
-     * included): 10 m days count only over a view within the 10 m limit and
-     * after the answer's Sentinel-2 cutoff.
+     * included): 10 m days count only over a view within the 10 m limit.
      * @param {object | null} answer
      * @param {object} view Degrees box.
      * @returns {{ day: string, resolutionM: number } | null} Null when no day
@@ -1726,11 +1730,10 @@ export function createRecentImageryLayer({
     clearDayIn(answer, view) {
       if (!answer) return null;
       const tenMetreView = tenMetreAllowed(view);
-      const cutoff = answer.s2Cutoff ?? '';
       const days = hlsDaysOver(answer, view).filter(
         (c) =>
           withinMaxCloud(c, _maxCloud) &&
-          (!PRODUCTS[c.product].cog || (tenMetreView && c.day > cutoff)),
+          (!PRODUCTS[c.product].cog || tenMetreView),
       );
       const { candidate, reason } = rankLatest(days, rankRules(tenMetreView));
       if (reason === 'clear')
