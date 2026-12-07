@@ -9713,6 +9713,7 @@
       "src/data/vesselTypes.js",
       "src/data/vesselViews.js",
       "src/data/vesselViews.json",
+      "src/data/viewSheet.js",
       "src/fleet/index.js",
       "src/geo/vector.js",
       "src/i18n/marker.js",
