@@ -293,3 +293,159 @@ test('a canvas with no size has no pick ray: null, not a throw', () => {
   assert.deepEqual(ray.origin, { x: 2e7, y: 0, z: 0 });
   assert.ok(Math.abs(ray.direction.x + 1) < 1e-9);
 });
+
+test('projectMany in 3D puts every point where worldToWindowCoordinates does, bit for bit', async () => {
+  const { headlessCamera } = await import('./cameraGoldens.js');
+  const { scene, camera } = headlessCamera();
+  const viewer = { scene: Object.assign(fakeViewer().scene, scene) };
+  const query = queryOf(viewer);
+  // A seeded spread: points on and above the globe all round it, some
+  // behind the camera.
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const views = [
+    [-122.4, 37.8, 15_000_000, 0, -90],
+    [1.4, 51.0, 150_000, 30, -35],
+    [103.8, 1.2, 4_000, 200, -8],
+  ];
+  for (const [lon, lat, height, heading, pitch] of views) {
+    camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(lon, lat, height),
+      orientation: {
+        heading: Cesium.Math.toRadians(heading),
+        pitch: Cesium.Math.toRadians(pitch),
+      },
+    });
+    const points = [];
+    for (let i = 0; i < 2000; i += 1) {
+      const p = Cesium.Cartesian3.fromDegrees(
+        lon + (random() - 0.5) * (height > 1e6 ? 360 : 4),
+        Math.max(
+          -89,
+          Math.min(89, lat + (random() - 0.5) * (height > 1e6 ? 180 : 3)),
+        ),
+        random() * 12_000,
+      );
+      points.push(p.x, p.y, p.z);
+    }
+    // Behind the camera: nothing to project.
+    for (const back of [10, 1_000, 100_000]) {
+      const p = Cesium.Cartesian3.add(
+        camera.positionWC,
+        Cesium.Cartesian3.multiplyByScalar(
+          camera.directionWC,
+          -back,
+          new Cesium.Cartesian3(),
+        ),
+        new Cesium.Cartesian3(),
+      );
+      points.push(p.x, p.y, p.z);
+    }
+    const source = new Float64Array(points);
+    const out = new Float64Array((source.length / 3) * 2);
+    query.projectMany(source, out);
+    let shown = 0;
+    for (let k = 0; k < source.length / 3; k += 1) {
+      const w = Cesium.SceneTransforms.worldToWindowCoordinates(
+        viewer.scene,
+        new Cesium.Cartesian3(
+          source[k * 3],
+          source[k * 3 + 1],
+          source[k * 3 + 2],
+        ),
+      );
+      const x = w ? w.x : NaN;
+      const y = w ? w.y : NaN;
+      assert.ok(
+        Object.is(out[k * 2], x),
+        `x of point ${k}: ${out[k * 2]} vs ${x}`,
+      );
+      assert.ok(
+        Object.is(out[k * 2 + 1], y),
+        `y of point ${k}: ${out[k * 2 + 1]} vs ${y}`,
+      );
+      if (Number.isFinite(x)) shown += 1;
+    }
+    assert.ok(
+      shown > 0 && shown < source.length / 3,
+      'some points project, some do not',
+    );
+  }
+});
+
+test('projectMany takes the batch path only in 3D, and matches Cesium under an orthographic frustum too', async () => {
+  const { headlessCamera } = await import('./cameraGoldens.js');
+  const { scene, camera } = headlessCamera();
+  const viewer = { scene: Object.assign(fakeViewer().scene, scene) };
+  const query = queryOf(viewer);
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(1.4, 51, 200_000),
+  });
+  const points = [];
+  for (let i = 0; i < 50; i += 1) {
+    const p = Cesium.Cartesian3.fromDegrees(
+      1.4 + (i % 10) * 0.2 - 1,
+      51 + Math.floor(i / 10) * 0.2 - 0.5,
+      0,
+    );
+    points.push(p.x, p.y, p.z);
+  }
+  const source = new Float64Array(points);
+  const transforms = Cesium.SceneTransforms;
+  const original = transforms.worldToWindowCoordinates;
+  let perPoint = 0;
+  transforms.worldToWindowCoordinates = (...args) => {
+    perPoint += 1;
+    return original(...args);
+  };
+  try {
+    const expected = (out) => {
+      for (let k = 0; k < source.length / 3; k += 1) {
+        const w = original(
+          viewer.scene,
+          new Cesium.Cartesian3(
+            source[k * 3],
+            source[k * 3 + 1],
+            source[k * 3 + 2],
+          ),
+        );
+        assert.ok(Object.is(out[k * 2], w ? w.x : NaN), `x of point ${k}`);
+        assert.ok(Object.is(out[k * 2 + 1], w ? w.y : NaN), `y of point ${k}`);
+      }
+    };
+    const out = new Float64Array((source.length / 3) * 2);
+    query.projectMany(source, out);
+    assert.equal(perPoint, 0, 'in 3D no point goes through the per-point call');
+    expected(out);
+
+    const perspective = camera.frustum;
+    const ortho = new Cesium.OrthographicFrustum({
+      width: 400_000,
+      aspectRatio: perspective.aspectRatio,
+      near: 1,
+      far: 1e8,
+    });
+    camera.frustum = ortho;
+    const outOrtho = new Float64Array(out.length);
+    query.projectMany(source, outOrtho);
+    assert.equal(perPoint, 0);
+    expected(outOrtho);
+    camera.frustum = perspective;
+
+    // The stand-in scene has no map projection: only count the calls.
+    transforms.worldToWindowCoordinates = () => {
+      perPoint += 1;
+      return undefined;
+    };
+    viewer.scene.frameState.mode = Cesium.SceneMode.SCENE2D;
+    query.projectMany(source, new Float64Array(out.length));
+    assert.equal(
+      perPoint,
+      source.length / 3,
+      'in 2D every point goes through Cesium',
+    );
+  } finally {
+    transforms.worldToWindowCoordinates = original;
+    viewer.scene.frameState.mode = Cesium.SceneMode.SCENE3D;
+  }
+});

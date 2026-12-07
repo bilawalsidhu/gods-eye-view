@@ -7,6 +7,7 @@ import {
   MASK_SLOW_MESSAGE,
   NEAREST_LIMIT,
   NEAREST_SEARCH_ZOOM,
+  CITY_PROBE_RADIUS_M,
   PHOTO_API_CONCURRENCY,
   PHOTO_API_RETRIES,
   PHOTO_API_FIRST_TIMEOUT_MS,
@@ -491,6 +492,23 @@ test('a lookup that hangs is given up after a short first try, then the full tim
   assert.equal(outcome.at, PHOTO_API_FIRST_TIMEOUT_MS + PHOTO_API_TIMEOUT_MS);
 });
 
+test('a city probe sends its radius; a photo lookup none', async () => {
+  const radii = [];
+  const source = createKartaViewSource({
+    fetchImpl: async (url) => {
+      radii.push(new URL(url).searchParams.get('radius'));
+      return ok(photoPayload([]));
+    },
+  });
+  await source.nearestPhotos({
+    lat: 42.33,
+    lon: -83.04,
+    radius: CITY_PROBE_RADIUS_M,
+  });
+  await source.nearestPhotos({ lat: 42.33, lon: -83.04 });
+  assert.deepEqual(radii, ['500', null]);
+});
+
 test('the nearest lookup asks for the few photos around the point at the search zoom', async () => {
   const urls = [];
   const source = createKartaViewSource({
@@ -725,4 +743,23 @@ test('a filtered nearest search asks KartaView for the projection and upload dat
   assert.equal(urls[0].searchParams.get('startDate'), '2026-01-02');
   assert.equal(urls[1].searchParams.has('projection'), false);
   assert.equal(urls[1].searchParams.has('startDate'), false);
+});
+
+// A 503 whose Retry-After date is already past must not hand lineCoverage a wait that fires at once.
+test('an expired Retry-After date yields no immediate retry wait', async () => {
+  const past = new Date(Date.now() - 120_000).toUTCString();
+  const source = createKartaViewSource({
+    fetchImpl: async () =>
+      new Response('busy', { status: 503, headers: { 'retry-after': past } }),
+  });
+  const error = await source.getTile({ z: 14, x: 1, y: 1 }, {}).then(
+    () => null,
+    (e) => e,
+  );
+  assert.ok(error, 'the tile read fails');
+  // lineCoverage blocks on any truthy retryAfterSec and re-reads after it.
+  assert.ok(
+    !error.retryAfterSec || error.retryAfterSec > 0,
+    `retryAfterSec ${error.retryAfterSec} arms an immediate refresh`,
+  );
 });

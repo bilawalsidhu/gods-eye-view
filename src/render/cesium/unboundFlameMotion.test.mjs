@@ -1,11 +1,11 @@
-// Flames use GPU hold motion when the unbound viewer's draw port supports it.
+// Perimeter thermal markers use GPU hold motion when the unbound viewer's draw port supports it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { drawOf, drawCapabilitiesOf, rendererOf } from '../rendererOf.js';
 import { fakeScene } from '../../testSupport/perimeterCesiumScene.mjs';
 import './draw.js';
 
-test('flames on an unbound viewer whose port draws GPU icons use the hold motion', async () => {
+test('perimeter markers on an unbound viewer whose port draws GPU icons use the hold motion', async () => {
   const { createFirePerimetersLayer } =
     await import('../../layers/perimeters/index.js');
   const viewer = { scene: fakeScene() };
@@ -62,15 +62,15 @@ test('flames on an unbound viewer whose port draws GPU icons use the hold motion
   layer.init(viewer);
   layer.enable(viewer);
   await layer.update(viewer);
-  const flames = written.filter((item) => /marker/.test(item.id));
+  const markers = written.filter((item) => /marker/.test(item.id));
   assert.ok(
-    flames.length >= 1,
-    `a flame was written (${written.map((i) => i.id)})`,
+    markers.length >= 1,
+    `a perimeter marker was written (${written.map((i) => i.id)})`,
   );
   assert.deepEqual(
-    flames[0].motion,
+    markers[0].motion,
     { kind: 'hold' },
-    'the flame takes the moving-icon path, as aircraft do',
+    'the perimeter marker takes the moving-icon path, as aircraft do',
   );
   layer.destroy();
 });

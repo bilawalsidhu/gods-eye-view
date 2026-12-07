@@ -499,3 +499,12 @@ test('rectangle results open a cable crossing the viewport between vertices', ()
   );
   assert.equal(nearby.count, 0, 'radius keeps its existing sampling contract');
 });
+
+test('the loaded cables are read only while the layer is on', async () => {
+  const { createLifecycle } = await import('./lifecycle.js');
+  const state = loaded();
+  const layer = createLifecycle({ state, parts: {}, source: { label: 'X' } });
+  assert.equal(layer.loadedCables() === state._cachedCableJson, true);
+  state._enabled = false;
+  assert.equal(layer.loadedCables(), null);
+});

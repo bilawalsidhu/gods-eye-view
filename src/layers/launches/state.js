@@ -50,6 +50,7 @@ export function createState() {
   state._enabled = false;
 
   state._selectedLaunchId = null;
+  state._holdEntryFlight = null;
 
   state._explicitSelection = false;
 

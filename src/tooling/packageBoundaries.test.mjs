@@ -272,3 +272,33 @@ test('the local option fails when the local boundary file is missing', async (t)
     /ENOENT.*package-boundaries\.local\.json/,
   );
 });
+
+test('a module worker obeys the same ownership rule', async (t) => {
+  const groups = {
+    feature: {
+      exports: ['./feature'],
+      modules: ['entry.js', 'worker.js'],
+      external: [],
+    },
+  };
+  const root = await fixture(
+    t,
+    "export const worker = () => new Worker(new URL('./worker.js',import.meta.url),{type:'module'});",
+    {},
+    { groups },
+  );
+  await writeFile(path.join(root, 'worker.js'), "import './startup.js';");
+  await writeFile(path.join(root, 'startup.js'), 'self.ready=true;');
+  await assert.rejects(checkPackageBoundaries(root), /unowned module.*startup/);
+  groups.feature.modules.push('startup.js');
+  await writeFile(
+    path.join(root, 'scripts/package-boundaries.json'),
+    JSON.stringify(groups),
+  );
+  await checkPackageBoundaries(root);
+  await writeFile(path.join(root, 'worker.js'), "import 'somepkg';");
+  await assert.rejects(
+    checkPackageBoundaries(root),
+    /undeclared dependency: somepkg/,
+  );
+});

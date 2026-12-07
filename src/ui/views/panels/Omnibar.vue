@@ -1094,7 +1094,7 @@ async function choose(item, { viaKey = false } = {}) {
       await nextTick();
       if (mine === generation) {
         stopGuide?.();
-        stopGuide = startGuide(steps, { title: t('Guide') });
+        stopGuide = startGuide(steps, { title: item.guide.title });
       }
       return;
     } else if (item.kind === 'ask' && !await askGev(item.query)) throw new Error();

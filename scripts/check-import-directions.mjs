@@ -37,7 +37,7 @@ const compatibilityEdge = (from, to) =>
 // panel UI, its stores or Vue.
 const layerModule = (file) => /^src\/(?:layers|library)\//.test(file);
 const panelUi = (file) =>
-  /^src\/ui\/(?:layerPanel(?:\.js|\/)|layers\.js$|weatherPanel\.js$|newsPanel\.js$|recentImagery(?:\.js$|\/)|stores\/)/.test(
+  /^src\/ui\/(?:layerPanel(?:\.js|\/)|layers\.js$|newsPanel\.js$|recentImagery(?:\.js$|\/)|stores\/)/.test(
     file,
   );
 /**

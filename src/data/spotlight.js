@@ -13,6 +13,19 @@ import {
   classifyAircraft,
 } from './aircraftClass.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
+import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
+import { vesselCategory, vesselKind } from './vesselTypes.js';
+
+// Kept in sync with src/layers/satellites/classes.js (verified by spotlight.test.mjs)
+// so data-only packages importing spotlight do not pull in i18n locale bundles.
+const SATELLITE_CLASS_IDS = Object.freeze([
+  'stations',
+  'imaging',
+  'telecom',
+  'starlink',
+  'probes',
+  'debris',
+]);
 
 const EMPTY_PREFIXES = Object.freeze([]);
 
@@ -586,37 +599,343 @@ const AIRCRAFT_CLASS_SYNONYMS = Object.freeze({
   fighter: Object.freeze(['fastjet']),
   uav: Object.freeze(['uav']),
   drone: Object.freeze(['uav']),
+  tr3b: Object.freeze(['tr3b']),
 });
 
-function readRecordField(record, field) {
+const FOOT_TO_M = 0.3048;
+
+const EMERGENCY_BROADCAST_LABELS = Object.freeze({
+  general: 'general emergency',
+  unlawful: 'unlawful interference',
+  nordo: 'radio failure',
+  downed: 'downed aircraft',
+  minfuel: 'minimum fuel',
+  lifeguard: 'lifeguard (medical priority)',
+});
+
+function spotlightEmergencyBroadcastPhrase(status) {
+  if (!status || typeof status !== 'object') return null;
+  const label = EMERGENCY_BROADCAST_LABELS[status.kind];
+  if (!label) return null;
+  return status.source === 'squawk' && status.squawk
+    ? `broadcasting squawk ${status.squawk} (${label})`
+    : `ADS-B reports ${label}`;
+}
+
+/**
+ * Shared field-accessor / bridge table reading any analyst manifest field
+ * identically on both raw layer render records and mapped analyst records.
+ *
+ * @param {object} record
+ * @param {string} field
+ * @param {string|null} [layerId=null]
+ * @returns {*}
+ */
+export function readSpotlightRecordField(
+  record,
+  field,
+  layerId = null,
+  refNowMs = null,
+) {
   if (!record || typeof record !== 'object') return undefined;
-  const direct = record[field];
-  if (direct !== undefined) return direct;
-  // Bridge analyst field names <-> live internal layer record names.
   switch (field) {
+    case 'lat':
+      return record.lat ?? record.rawLat ?? record.latitude;
+    case 'lon':
+      return record.lon ?? record.rawLon ?? record.longitude ?? record.lng;
     case 'operator':
-      return record.airline;
+      return record.operator ?? record.airline;
     case 'airline':
-      return record.operator;
+      return record.airline ?? record.operator;
     case 'aircraftClass':
-      return record.klass;
+      return (
+        record.aircraftClass ??
+        record.klass ??
+        (isAircraftLayer(layerId) &&
+        (record.typeCode || record.category != null)
+          ? classifyAircraft(record)
+          : undefined)
+      );
     case 'klass':
-      return record.aircraftClass;
+      return record.klass ?? record.aircraftClass;
     case 'altitudeM':
-      return record.altitude;
-    case 'speedMps':
-      return record.velocity;
-    case 'verticalRateMps':
-      return record.verticalRate;
-    case 'heading':
-      return record.true_track;
-    case 'routeOrigin':
-      return record.origin ?? record.route?.origin?.code;
-    case 'routeDestination':
-      return record.destination ?? record.route?.destination?.code;
-    default:
+      if (record.altitudeM !== undefined) return record.altitudeM;
+      if (record.onGround === true) {
+        return layerId === 'military' ? (record.groundAltitudeM ?? null) : 0;
+      }
+      if (Number.isFinite(record.altitude)) return record.altitude;
+      if (Number.isFinite(record.altitudeFt))
+        return record.altitudeFt * FOOT_TO_M;
       return undefined;
+    case 'speedMps':
+      return record.speedMps ?? record.velocity;
+    case 'verticalRateMps':
+      return record.verticalRateMps ?? record.verticalRate;
+    case 'heading':
+      return record.heading ?? record.true_track ?? record.track;
+    case 'military':
+      if (typeof record.military === 'boolean') return record.military;
+      if (typeof record.isMilitary === 'boolean') return record.isMilitary;
+      if (layerId === 'military') return true;
+      return undefined;
+    case 'onGround':
+      if (typeof record.onGround === 'boolean') return record.onGround;
+      return isAircraftLayer(layerId) ? false : undefined;
+    case 'emergency':
+      if (record.emergency && typeof record.emergency === 'object') {
+        return record.emergency.severity === 'emergency';
+      }
+      if (record.emergency !== undefined) return record.emergency;
+      return isAircraftLayer(layerId) ? false : undefined;
+    case 'emergencyKind':
+      return (
+        record.emergencyKind ??
+        (record.emergency && typeof record.emergency === 'object'
+          ? (record.emergency.kind ?? null)
+          : undefined)
+      );
+    case 'emergencySource':
+      return (
+        record.emergencySource ??
+        (record.emergency && typeof record.emergency === 'object'
+          ? (record.emergency.source ?? null)
+          : undefined)
+      );
+    case 'emergencyBroadcast':
+      return (
+        record.emergencyBroadcast ??
+        (record.emergency && typeof record.emergency === 'object'
+          ? spotlightEmergencyBroadcastPhrase(record.emergency)
+          : undefined)
+      );
+    case 'lastContactAtMs':
+      return record.lastContactAtMs ?? record.lastContactEpochMs;
+    case 'routeOrigin':
+      return record.routeOrigin ?? record.origin ?? record.route?.origin?.code;
+    case 'routeDestination':
+      return (
+        record.routeDestination ??
+        record.route?.destination?.code ??
+        (isAircraftLayer(layerId) ? record.destination : undefined)
+      );
+    case 'speedKts':
+      return record.speedKts ?? record.speed;
+    case 'courseDeg':
+      return record.courseDeg ?? record.course;
+    case 'shipType':
+      if (record.shipType !== undefined) return record.shipType;
+      if (record.vesselType !== undefined) return record.vesselType;
+      return record.type !== undefined && record.type !== 'SEA'
+        ? record.type
+        : undefined;
+    case 'vesselCategory':
+      if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
+        return record.vesselCategory;
+      }
+      return resolveVesselCategoryForRecord(record);
+    case 'flag':
+      if (typeof record.flag === 'string' && record.flag.trim()) {
+        return record.flag;
+      }
+      return resolveRecordFlagIso(layerId, record);
+    case 'mmsi':
+      if (record.mmsi === null || record.mmsi === undefined) return undefined;
+      return String(record.mmsi).trim() || null;
+    case 'noradId':
+      if (record.noradId === null || record.noradId === undefined)
+        return undefined;
+      return Number.isFinite(Number(record.noradId))
+        ? String(Math.trunc(Number(record.noradId)))
+        : String(record.noradId).trim() || null;
+    case 'magnitude':
+      return record.magnitude ?? record.mag;
+    case 'mag':
+      return record.mag ?? record.magnitude;
+    case 'timeMs':
+      return record.timeMs ?? record.time;
+    case 'frp':
+      return record.frp ?? record.frpMw;
+    case 'acqTime':
+      if (record.acqTime !== undefined) return record.acqTime;
+      return Number.isFinite(record.acqMs) && record.acqMs > 0
+        ? record.acqMs
+        : null;
+    case 'ageHours': {
+      if (Number.isFinite(record.ageHours)) return record.ageHours;
+      const ts =
+        layerId === 'local-firms'
+          ? readSpotlightRecordField(record, 'acqTime', layerId)
+          : layerId === 'earthquakes'
+            ? readSpotlightRecordField(record, 'timeMs', layerId)
+            : (record.timeMs ??
+              record.time ??
+              record.acqTime ??
+              (Number.isFinite(record.acqMs) && record.acqMs > 0
+                ? record.acqMs
+                : null) ??
+              record.lastContactAtMs ??
+              record.timestamp);
+      if (!Number.isFinite(ts)) return null;
+      const ref = Number.isFinite(refNowMs) ? refNowMs : Date.now();
+      return Math.round(((ref - ts) / 3_600_000) * 10) / 10;
+    }
+    case 'satellite': {
+      const sat =
+        typeof record.satellite === 'string' ? record.satellite.trim() : '';
+      if (sat) return sat;
+      const sensor =
+        typeof record.sensor === 'string' ? record.sensor.trim() : '';
+      return sensor || undefined;
+    }
+    default:
+      return record[field];
   }
+}
+
+function readRecordField(record, field, layerId = null, refNowMs = null) {
+  return readSpotlightRecordField(record, field, layerId, refNowMs);
+}
+
+/** Canonical aircraft class / category values accepted by semantic filters. */
+export const ALLOWED_AIRCRAFT_CLASS_VALUES = Object.freeze([
+  ...new Set([...AIRCRAFT_CATEGORIES, ...Object.keys(AIRCRAFT_CLASS_LABELS)]),
+]);
+
+/**
+ * Resolve an aircraft class, category, or synonym to canonical target class
+ * ids, or `null` when unrecognized.
+ * @param {string} value
+ * @returns {readonly string[]|null}
+ */
+export function canonicalAircraftClassTargets(value) {
+  if (typeof value !== 'string') return null;
+  const norm = value.trim().toLowerCase();
+  if (!norm) return null;
+  return classTargetsFor(norm);
+}
+
+/** Canonical satellite class ids accepted by semantic filters. */
+export const ALLOWED_SATELLITE_CLASS_VALUES = Object.freeze([
+  'stations',
+  'imaging',
+  'telecom',
+  'starlink',
+  'probes',
+  'debris',
+]);
+
+const SATELLITE_CLASS_ALIASES = Object.freeze({
+  stations: 'stations',
+  station: 'stations',
+  imaging: 'imaging',
+  telecom: 'telecom',
+  starlink: 'starlink',
+  probes: 'probes',
+  probe: 'probes',
+  debris: 'debris',
+});
+
+/** Display subtype tokens still allowed for `satelliteClass contains ...`. */
+export const SATELLITE_CLASS_SUBTYPE_TOKENS = Object.freeze(
+  new Set([
+    'nav',
+    'gps',
+    'glonass',
+    'galileo',
+    'iss',
+    'geo',
+    'visual',
+    'comms',
+    'station',
+  ]),
+);
+
+/**
+ * Canonicalize a satellite class value (or `'STATIONS · ISS'` display label
+ * prefix), or return `null` when unrecognized.
+ * @param {string} value
+ * @returns {string|null}
+ */
+export function canonicalSatelliteClass(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return null;
+  const sep = trimmed.indexOf('·');
+  const head = (sep >= 0 ? trimmed.slice(0, sep) : trimmed).trim();
+  return Object.hasOwn(SATELLITE_CLASS_ALIASES, head)
+    ? SATELLITE_CLASS_ALIASES[head]
+    : null;
+}
+
+/**
+ * Test whether a satellite record (raw catalog or analyst shape) belongs to
+ * canonical `targetClass`.
+ * @param {object} record
+ * @param {string} targetClass
+ * @returns {boolean}
+ */
+export function matchesSatelliteClass(record, targetClass) {
+  if (!record || typeof record !== 'object' || !targetClass) return false;
+  const raw = record.satelliteClass;
+  if (typeof raw !== 'string' || !raw.trim()) return false;
+  return canonicalSatelliteClass(raw) === targetClass;
+}
+
+/**
+ * Match an operator/airline filter against a record, folding in canonical
+ * airline ICAO callsign prefixes on aircraft layers so analyst counts and live
+ * Spotlight stay 1:1.
+ *
+ * @param {string|null} layerId
+ * @param {object} record
+ * @param {'eq'|'neq'|'contains'} op
+ * @param {string} rawVal
+ * @returns {boolean}
+ */
+export function matchesSpotlightOperator(layerId, record, op, rawVal) {
+  if (typeof rawVal !== 'string') return false;
+  const trimmed = rawVal.trim();
+  if (!trimmed) return false;
+  const lowerVal = trimmed.toLowerCase();
+  const aircraft = isAircraftLayer(layerId);
+  const airlinePrefixes = aircraft
+    ? resolveAirlinePrefixes(trimmed).map((p) => p.toLowerCase())
+    : [];
+  const canonical = aircraft ? resolveAirlineName(trimmed) : null;
+  const lowerCanonical =
+    canonical && canonical.toLowerCase() !== lowerVal
+      ? canonical.toLowerCase()
+      : null;
+
+  const got = readSpotlightRecordField(record, 'operator', layerId);
+  let matched = false;
+  if (typeof got === 'string' && got.trim()) {
+    if (op === 'contains') {
+      matched =
+        includesIgnoreCase(got, lowerVal) ||
+        Boolean(lowerCanonical && includesIgnoreCase(got, lowerCanonical));
+    } else {
+      matched =
+        equalsTrimmedIgnoreCase(got, lowerVal) ||
+        Boolean(lowerCanonical && equalsTrimmedIgnoreCase(got, lowerCanonical));
+    }
+  }
+  if (!matched && airlinePrefixes.length > 0) {
+    matched = matchesAnyPrefix(record.callsign, airlinePrefixes);
+  }
+  if (op === 'neq') {
+    // Missing operator and non-matching callsign is still not equal if a
+    // record carries either an operator or a callsign; rows with neither stay
+    // excluded for aircraft unless callsign is present.
+    if (
+      (got === null || got === undefined || got === '') &&
+      !(typeof record.callsign === 'string' && record.callsign.trim())
+    ) {
+      return false;
+    }
+    return !matched;
+  }
+  return matched;
 }
 
 function matchesAnyPrefix(text, lowerPrefixes) {
@@ -638,6 +957,19 @@ function classTargetsFor(name) {
   return Object.hasOwn(AIRCRAFT_CLASS_LABELS, name) ? [name] : null;
 }
 
+/**
+ * The aircraft class or Flights category a spotlight's `aircraftClass` names,
+ * lower-cased (`'helicopters'`, `'heavy'`, `'bizjet'`), or null when the
+ * predicate would only compare it as free text.
+ * @param {unknown} name
+ * @returns {string|null}
+ */
+export function canonicalSpotlightAircraftClass(name) {
+  if (typeof name !== 'string') return null;
+  const lower = name.trim().toLowerCase();
+  return classTargetsFor(lower) ? lower : null;
+}
+
 function matchesClass(layerId, record, targetClasses) {
   const klass =
     readRecordField(record, 'aircraftClass') ||
@@ -651,10 +983,878 @@ function matchesClass(layerId, record, targetClasses) {
   return false;
 }
 
+/* ---------------- maritime flag, vessel category & region matchers ---------------- */
+
+/** Supported semantic spotlight modes. */
+export const SPOTLIGHT_MODES = Object.freeze([
+  'spotlight',
+  'isolate',
+  'exclude',
+]);
+
+/**
+ * Canonical spotlight match highlight color matching GEV's global `--ui-good`
+ * palette token (`#3bff7a`). Visually unmistakable from normal semantic colors
+ * and clearly distinct from clicked/tracked cyan (`#39d0ff`).
+ */
+export const SPOTLIGHT_MATCH_COLOR_CSS = '#3bff7a';
+
+/** Frozen normalized RGBA tuple `[r, g, b, 1]` for GPU icon/dot/disc tinting. */
+export const SPOTLIGHT_MATCH_RGBA = Object.freeze([
+  59 / 255,
+  255 / 255,
+  122 / 255,
+  1,
+]);
+
+/** Subtle scale lift applied to spotlight-highlighted icons in `spotlight` mode. */
+export const SPOTLIGHT_MATCH_SCALE_FACTOR = 1.12;
+
+const LAYER_ALIASES = Object.freeze({
+  vessels: ['ais-live-vessels'],
+  'ais-live-vessels': ['vessels'],
+  firms: ['local-firms'],
+  'local-firms': ['firms'],
+});
+
+const CANONICAL_LAYER_NAMES = Object.freeze({
+  fires: 'firms',
+  'active-fires': 'firms',
+  wildfires: 'firms',
+});
+
+function canonicalizeSpotlightLayerId(layerId) {
+  if (typeof layerId !== 'string') return '';
+  const trimmed = layerId.trim();
+  if (!trimmed) return '';
+  return CANONICAL_LAYER_NAMES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+function layerAliasesOf(layerId) {
+  return typeof layerId === 'string' ? (LAYER_ALIASES[layerId] ?? null) : null;
+}
+
+function normalizeLayerList(input) {
+  if (!input) return [];
+  const raw = Array.isArray(input) ? input : [input];
+  const out = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const id = canonicalizeSpotlightLayerId(raw[i]);
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+function buildTargetLayerSet(layers) {
+  if (!layers || layers.length === 0) return null;
+  const set = new Set();
+  for (let i = 0; i < layers.length; i += 1) {
+    const id = canonicalizeSpotlightLayerId(layers[i]);
+    if (!id) continue;
+    set.add(id);
+    const aliases = layerAliasesOf(id);
+    if (aliases) {
+      for (let j = 0; j < aliases.length; j += 1) set.add(aliases[j]);
+    }
+  }
+  return set.size > 0 ? set : null;
+}
+
+function normalizeSpotlightMode(mode, hasExplicitLayers) {
+  const raw = typeof mode === 'string' ? mode.trim().toLowerCase() : '';
+  if (raw === 'isolate' || raw === 'exclude') {
+    // Safety invariant: hiding non-matches or matches requires explicit target layers.
+    return hasExplicitLayers ? raw : 'spotlight';
+  }
+  return 'spotlight';
+}
+
+const COUNTRY_DEMONYM_TO_ISO = Object.freeze({
+  russian: 'RU',
+  russia: 'RU',
+  'russian federation': 'RU',
+  chinese: 'CN',
+  china: 'CN',
+  prc: 'CN',
+  iranian: 'IR',
+  iran: 'IR',
+  american: 'US',
+  usa: 'US',
+  'united states': 'US',
+  us: 'US',
+  british: 'GB',
+  uk: 'GB',
+  'united kingdom': 'GB',
+  panamanian: 'PA',
+  panama: 'PA',
+  liberian: 'LR',
+  liberia: 'LR',
+  marshallese: 'MH',
+  'marshall islands': 'MH',
+  singaporean: 'SG',
+  singapore: 'SG',
+  maltese: 'MT',
+  malta: 'MT',
+  bahamian: 'BS',
+  bahamas: 'BS',
+  greek: 'GR',
+  greece: 'GR',
+  norwegian: 'NO',
+  norway: 'NO',
+  japanese: 'JP',
+  japan: 'JP',
+  korean: 'KR',
+  'south korean': 'KR',
+  'south korea': 'KR',
+  'north korean': 'KP',
+  'north korea': 'KP',
+  turkish: 'TR',
+  turkey: 'TR',
+  german: 'DE',
+  germany: 'DE',
+  french: 'FR',
+  france: 'FR',
+  italian: 'IT',
+  italy: 'IT',
+  spanish: 'ES',
+  spain: 'ES',
+  dutch: 'NL',
+  netherlands: 'NL',
+  danish: 'DK',
+  denmark: 'DK',
+  swedish: 'SE',
+  sweden: 'SE',
+  finnish: 'FI',
+  finland: 'FI',
+  polish: 'PL',
+  poland: 'PL',
+  ukrainian: 'UA',
+  ukraine: 'UA',
+  israeli: 'IL',
+  israel: 'IL',
+  saudi: 'SA',
+  'saudi arabia': 'SA',
+  emirati: 'AE',
+  uae: 'AE',
+  'united arab emirates': 'AE',
+  indian: 'IN',
+  india: 'IN',
+  australian: 'AU',
+  australia: 'AU',
+  canadian: 'CA',
+  canada: 'CA',
+  brazilian: 'BR',
+  brazil: 'BR',
+  cypriot: 'CY',
+  cyprus: 'CY',
+  'hong kong': 'HK',
+  taiwanese: 'TW',
+  taiwan: 'TW',
+  vietnamese: 'VN',
+  vietnam: 'VN',
+  indonesian: 'ID',
+  indonesia: 'ID',
+  mexican: 'MX',
+  mexico: 'MX',
+  estonian: 'EE',
+  estonia: 'EE',
+  latvian: 'LV',
+  latvia: 'LV',
+  lithuanian: 'LT',
+  lithuania: 'LT',
+  belgian: 'BE',
+  belgium: 'BE',
+  portuguese: 'PT',
+  portugal: 'PT',
+  irish: 'IE',
+  ireland: 'IE',
+  swiss: 'CH',
+  switzerland: 'CH',
+  egyptian: 'EG',
+  egypt: 'EG',
+  qatari: 'QA',
+  qatar: 'QA',
+  kuwaiti: 'KW',
+  kuwait: 'KW',
+  omani: 'OM',
+  oman: 'OM',
+  bahraini: 'BH',
+  bahrain: 'BH',
+  yemeni: 'YE',
+  yemen: 'YE',
+  syrian: 'SY',
+  syria: 'SY',
+  venezuelan: 'VE',
+  venezuela: 'VE',
+  antiguan: 'AG',
+  'antigua and barbuda': 'AG',
+  belizean: 'BZ',
+  belize: 'BZ',
+  palauan: 'PW',
+  palau: 'PW',
+  gabonese: 'GA',
+  gabon: 'GA',
+  cameroonian: 'CM',
+  cameroon: 'CM',
+  tanzanian: 'TZ',
+  tanzania: 'TZ',
+  comorian: 'KM',
+  comoros: 'KM',
+  cook: 'CK',
+  'cook islands': 'CK',
+  bermudian: 'BM',
+  bermuda: 'BM',
+  cayman: 'KY',
+  'cayman islands': 'KY',
+  'isle of man': 'IM',
+  gibraltar: 'GI',
+});
+
+/** Compact ITU-R M.585 MID -> ISO 3166-1 alpha-2 table indexed directly by MID (0..999). */
+const MID_CODE_LIST = [''];
+const MID_CODE_INDEX = new Map();
+const MMSI_MID_TO_IDX = new Uint8Array(1000);
+
+function registerMids(iso, mids) {
+  let idx = MID_CODE_INDEX.get(iso);
+  if (idx === undefined) {
+    idx = MID_CODE_LIST.length;
+    MID_CODE_LIST.push(iso);
+    MID_CODE_INDEX.set(iso, idx);
+  }
+  for (let i = 0; i < mids.length; i += 1) {
+    const mid = mids[i];
+    if (mid >= 200 && mid <= 799) MMSI_MID_TO_IDX[mid] = idx;
+  }
+}
+
+registerMids('RU', [273]);
+registerMids('CN', [412, 413, 414]);
+registerMids('IR', [422]);
+registerMids('US', [303, 338, 366, 367, 368, 369]);
+registerMids('GB', [232, 233, 234, 235]);
+registerMids(
+  'PA',
+  [351, 352, 353, 354, 355, 356, 357, 370, 371, 372, 373, 374],
+);
+registerMids('LR', [636, 637]);
+registerMids('MH', [538]);
+registerMids('SG', [563, 564, 565, 566]);
+registerMids('MT', [215, 229, 248, 249, 256]);
+registerMids('BS', [308, 309, 311]);
+registerMids('GR', [237, 239, 240, 241]);
+registerMids('NO', [257, 258, 259]);
+registerMids('JP', [431, 432]);
+registerMids('KR', [440, 441]);
+registerMids('KP', [445]);
+registerMids('TR', [271]);
+registerMids('DE', [211, 218]);
+registerMids('FR', [226, 227, 228]);
+registerMids('IT', [247]);
+registerMids('ES', [224, 225]);
+registerMids('NL', [244, 245, 246]);
+registerMids('DK', [219, 220]);
+registerMids('SE', [265, 266]);
+registerMids('FI', [230]);
+registerMids('PL', [261]);
+registerMids('UA', [272]);
+registerMids('IL', [428]);
+registerMids('SA', [403]);
+registerMids('AE', [470, 471]);
+registerMids('IN', [419]);
+registerMids('AU', [503]);
+registerMids('CA', [316]);
+registerMids('BR', [710]);
+registerMids('CY', [209, 210, 212]);
+registerMids('HK', [477]);
+registerMids('TW', [416]);
+registerMids('VN', [574]);
+registerMids('ID', [525]);
+registerMids('MX', [345]);
+registerMids('EE', [276]);
+registerMids('LV', [275]);
+registerMids('LT', [277]);
+registerMids('BE', [205]);
+registerMids('PT', [255, 263]);
+registerMids('IE', [250]);
+registerMids('CH', [269]);
+registerMids('EG', [622]);
+registerMids('QA', [466]);
+registerMids('KW', [447]);
+registerMids('OM', [461]);
+registerMids('BH', [408]);
+registerMids('YE', [473, 475]);
+registerMids('SY', [468]);
+registerMids('VE', [775]);
+registerMids('AG', [304, 305]);
+registerMids('BZ', [312]);
+registerMids('PW', [511]);
+registerMids('GA', [626]);
+registerMids('CM', [613]);
+registerMids('TZ', [674, 677]);
+registerMids('KM', [616]);
+registerMids('CK', [518]);
+registerMids('BM', [310]);
+registerMids('KY', [319]);
+registerMids('IM', [234]);
+registerMids('GI', [236]);
+
+/**
+ * Resolve a country name, demonym (e.g. "Russian"), or 2-letter ISO code into
+ * an uppercase ISO 3166-1 alpha-2 code, or null when unrecognized.
+ */
+export function resolveSpotlightCountryCode(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (Object.hasOwn(COUNTRY_DEMONYM_TO_ISO, lower)) {
+    return COUNTRY_DEMONYM_TO_ISO[lower];
+  }
+  if (trimmed.length === 2 && /^[a-zA-Z]{2}$/.test(trimmed)) {
+    return trimmed.toUpperCase();
+  }
+  return countryCodeForName(trimmed);
+}
+
+/**
+ * Zero-allocation ISO 3166-1 alpha-2 country lookup from a 9-digit vessel MMSI
+ * (ITU-R M.585 MID in digits 0..2).
+ */
+export function countryCodeForMmsi(mmsi) {
+  if (typeof mmsi === 'number') {
+    if (!Number.isInteger(mmsi) || mmsi < 200_000_000 || mmsi >= 800_000_000) {
+      return null;
+    }
+    const mid = Math.floor(mmsi / 1_000_000);
+    const idx = MMSI_MID_TO_IDX[mid];
+    return idx ? MID_CODE_LIST[idx] : null;
+  }
+  if (typeof mmsi !== 'string') return null;
+  const len = mmsi.length;
+  let start = 0;
+  while (start < len && mmsi.charCodeAt(start) <= 32) start += 1;
+  let end = len;
+  while (end > start && mmsi.charCodeAt(end - 1) <= 32) end -= 1;
+  if (end - start !== 9) return null;
+  for (let i = start; i < end; i += 1) {
+    const ch = mmsi.charCodeAt(i);
+    if (ch < 48 || ch > 57) return null;
+  }
+  const d0 = mmsi.charCodeAt(start) - 48;
+  const d1 = mmsi.charCodeAt(start + 1) - 48;
+  const d2 = mmsi.charCodeAt(start + 2) - 48;
+  if (d0 < 2 || d0 > 7) return null;
+  const mid = d0 * 100 + d1 * 10 + d2;
+  const idx = MMSI_MID_TO_IDX[mid];
+  return idx ? MID_CODE_LIST[idx] : null;
+}
+
+const VESSEL_CATEGORY_ALIASES = Object.freeze({
+  tanker: 'tankers',
+  tankers: 'tankers',
+  cargo: 'cargo',
+  container: 'cargo',
+  containers: 'cargo',
+  bulk: 'cargo',
+  freighter: 'cargo',
+  freighters: 'cargo',
+  passenger: 'passenger',
+  passengers: 'passenger',
+  ferry: 'passenger',
+  ferries: 'passenger',
+  cruise: 'passenger',
+  fishing: 'fishing',
+  trawler: 'fishing',
+  trawlers: 'fishing',
+  service: 'service',
+  tug: 'service',
+  tugs: 'service',
+  leisure: 'leisure',
+  yacht: 'leisure',
+  yachts: 'leisure',
+  sailing: 'leisure',
+  pleasure: 'leisure',
+  other: 'other',
+  military: 'military',
+  naval: 'military',
+  navy: 'military',
+  warship: 'military',
+  warships: 'military',
+  patrol: 'military',
+  'coast guard': 'military',
+});
+
+/**
+ * The vessel category a spotlight's `vesselCategory` names (`'tanker'` and
+ * `'tankers'` are both `'tankers'`), or null when it names none.
+ * @param {unknown} name
+ * @returns {string|null}
+ */
+export function canonicalSpotlightVesselCategory(name) {
+  if (typeof name !== 'string') return null;
+  const lower = name.trim().toLowerCase();
+  return Object.hasOwn(VESSEL_CATEGORY_ALIASES, lower)
+    ? VESSEL_CATEGORY_ALIASES[lower]
+    : null;
+}
+
+/**
+ * The satellite class a spotlight's `satelliteClass` names (one of
+ * SATELLITE_CLASS_IDS, such as `'starlink'`), or null.
+ * @param {unknown} name
+ * @returns {string|null}
+ */
+export function canonicalSpotlightSatelliteClass(name) {
+  if (typeof name !== 'string') return null;
+  const lower = name.trim().toLowerCase();
+  return SATELLITE_CLASS_IDS.includes(lower) ? lower : null;
+}
+
+/** Canonical vessel categories accepted by semantic filters. */
+export const ALLOWED_VESSEL_CATEGORY_VALUES = Object.freeze([
+  'tankers',
+  'cargo',
+  'passenger',
+  'fishing',
+  'service',
+  'leisure',
+  'military',
+  'other',
+]);
+
+/**
+ * Canonicalize a vessel category or synonym (e.g. "tanker" -> "tankers",
+ * "warship" -> "military"), or return `null` when unrecognized.
+ * @param {string} value
+ * @returns {string|null}
+ */
+export function canonicalVesselCategory(value) {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim().toLowerCase();
+  if (!raw) return null;
+  return Object.hasOwn(VESSEL_CATEGORY_ALIASES, raw)
+    ? VESSEL_CATEGORY_ALIASES[raw]
+    : null;
+}
+const _vesselCatScratch = {
+  type: undefined,
+  typeBroad: undefined,
+  virtual: false,
+  mmsi: undefined,
+  destination: undefined,
+};
+
+/**
+ * Derive the canonical vessel category (`'military'` or a `VESSEL_CATEGORIES`
+ * key) from either a raw render record or an analyst vessel record.
+ * @param {object|null|undefined} record
+ * @returns {string|null}
+ */
+export function resolveVesselCategoryForRecord(record) {
+  if (!record || typeof record !== 'object') return null;
+  if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
+    return canonicalVesselCategory(record.vesselCategory);
+  }
+  const resolvedType =
+    record.shipType ??
+    record.vesselType ??
+    (record.type && record.type !== 'SEA' ? record.type : record.klass);
+  if (
+    resolvedType !== undefined &&
+    resolvedType !== null &&
+    resolvedType !== ''
+  ) {
+    if (vesselKind(resolvedType) === 'military') return 'military';
+  }
+  if (record.typeBroad && vesselKind(record.typeBroad) === 'military') {
+    return 'military';
+  }
+  if (record.type !== undefined && record.type !== 'SEA') {
+    return vesselCategory(record);
+  }
+  if (
+    resolvedType !== undefined ||
+    record.typeBroad !== undefined ||
+    record.virtual === true ||
+    record.mmsi !== undefined
+  ) {
+    _vesselCatScratch.type = resolvedType;
+    _vesselCatScratch.typeBroad = record.typeBroad;
+    _vesselCatScratch.virtual = Boolean(record.virtual);
+    _vesselCatScratch.mmsi = record.mmsi;
+    _vesselCatScratch.destination = record.destination;
+    return vesselCategory(_vesselCatScratch);
+  }
+  return null;
+}
+
+export function matchesVesselCategory(record, targetCat) {
+  if (!record || typeof record !== 'object' || !targetCat) return false;
+  if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
+    return canonicalVesselCategory(record.vesselCategory) === targetCat;
+  }
+  const resolvedType =
+    record.shipType ??
+    record.vesselType ??
+    (record.type && record.type !== 'SEA' ? record.type : record.klass);
+  if (targetCat === 'military') {
+    if (vesselKind(resolvedType) === 'military') return true;
+    if (record.typeBroad && vesselKind(record.typeBroad) === 'military') {
+      return true;
+    }
+    return false;
+  }
+  if (record.type !== undefined && record.type !== 'SEA') {
+    return vesselCategory(record) === targetCat;
+  }
+  _vesselCatScratch.type = resolvedType;
+  _vesselCatScratch.typeBroad = record.typeBroad;
+  _vesselCatScratch.virtual = Boolean(record.virtual);
+  _vesselCatScratch.mmsi = record.mmsi;
+  _vesselCatScratch.destination = record.destination;
+  return vesselCategory(_vesselCatScratch) === targetCat;
+}
+
+/**
+ * Resolve a record's canonical uppercase ISO 3166-1 alpha-2 country/flag code,
+ * checking explicit flag/country fields, vessel MMSI MID, and aircraft ICAO24.
+ * @param {string|null} layerId
+ * @param {object|null|undefined} record
+ * @returns {string|null}
+ */
+export function resolveRecordFlagIso(layerId, record) {
+  if (!record || typeof record !== 'object') return null;
+  const fields = [
+    record.flagCode,
+    record.countryCode,
+    record.flag,
+    record.flagCountry,
+    record.country,
+    record.originCountry,
+  ];
+  for (let i = 0; i < fields.length; i += 1) {
+    const val = fields[i];
+    if (typeof val !== 'string' || !val.trim()) continue;
+    const resolved = resolveSpotlightCountryCode(val);
+    if (resolved) return resolved;
+  }
+  if (record.mmsi !== undefined && record.mmsi !== null) {
+    const fromMmsi = countryCodeForMmsi(record.mmsi);
+    if (fromMmsi) return fromMmsi;
+  }
+  if (isAircraftLayer(layerId)) {
+    const fromIcao = aircraftCountryCode(record);
+    if (fromIcao) return fromIcao;
+  }
+  return null;
+}
+
+export function matchesSpotlightClass(layerId, record, targetClasses) {
+  return matchesClass(layerId, record, targetClasses);
+}
+
+export function matchesFlag(layerId, record, targetIso, lowerRawFlag) {
+  // 1) Explicit flag/country fields on vessel or aircraft records
+  const fields = [
+    record.flagCode,
+    record.countryCode,
+    record.flag,
+    record.flagCountry,
+    record.country,
+    record.originCountry,
+  ];
+  for (let i = 0; i < fields.length; i += 1) {
+    const val = fields[i];
+    if (typeof val !== 'string' || !val) continue;
+    if (targetIso && equalsTrimmedIgnoreCase(val, targetIso.toLowerCase())) {
+      return true;
+    }
+    if (lowerRawFlag && equalsTrimmedIgnoreCase(val, lowerRawFlag)) {
+      return true;
+    }
+    if (targetIso) {
+      const resolved = resolveSpotlightCountryCode(val);
+      if (resolved === targetIso) return true;
+    }
+  }
+  if (!targetIso) return false;
+  // 2) Vessel MMSI MID lookup (zero allocation)
+  if (
+    record.mmsi !== undefined &&
+    record.mmsi !== null &&
+    countryCodeForMmsi(record.mmsi) === targetIso
+  ) {
+    return true;
+  }
+  // 3) Aircraft ICAO24 allocation / originCountry lookup
+  if (isAircraftLayer(layerId) && aircraftCountryCode(record) === targetIso) {
+    return true;
+  }
+  return false;
+}
+
+/* ---------------- compiled spatial region matcher (zero alloc per test) ---------------- */
+
+const DEG_TO_RAD = Math.PI / 180;
+const EARTH_RADIUS_KM = 6371.0088;
+
+function unwrapLonNear(lon, refLon) {
+  let u = lon;
+  while (u - refLon > 180) u -= 360;
+  while (u - refLon < -180) u += 360;
+  return u;
+}
+
+function compileRing(ring, anchorLon = null) {
+  if (!Array.isArray(ring) || ring.length < 3) return null;
+  const n = ring.length;
+  const coords = new Float64Array(n * 2);
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let valid = 0;
+  let prevLon = Number.isFinite(anchorLon) ? anchorLon : null;
+  for (let i = 0; i < n; i += 1) {
+    const pt = ring[i];
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const rawLon = Number(pt[0]);
+    const lat = Number(pt[1]);
+    if (!Number.isFinite(rawLon) || !Number.isFinite(lat)) continue;
+    const lon = prevLon === null ? rawLon : unwrapLonNear(rawLon, prevLon);
+    prevLon = lon;
+    coords[valid * 2] = lon;
+    coords[valid * 2 + 1] = lat;
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    valid += 1;
+  }
+  if (valid < 3) return null;
+  return {
+    coords: valid === n ? coords : coords.subarray(0, valid * 2),
+    count: valid,
+    minLon,
+    maxLon,
+    minLat,
+    maxLat,
+  };
+}
+
+function pointInRingSingle(lon, lat, ring) {
+  if (
+    lat < ring.minLat ||
+    lat > ring.maxLat ||
+    lon < ring.minLon ||
+    lon > ring.maxLon
+  ) {
+    return false;
+  }
+  const c = ring.coords;
+  const n = ring.count;
+  let inside = false;
+  let xj = c[(n - 1) * 2];
+  let yj = c[(n - 1) * 2 + 1];
+  for (let i = 0; i < n; i += 1) {
+    const xi = c[i * 2];
+    const yi = c[i * 2 + 1];
+    if (
+      yi > lat !== yj > lat &&
+      lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi
+    ) {
+      inside = !inside;
+    }
+    xj = xi;
+    yj = yi;
+  }
+  return inside;
+}
+
+function pointInRing(lon, lat, ring) {
+  if (lat < ring.minLat || lat > ring.maxLat) return false;
+  return (
+    pointInRingSingle(lon, lat, ring) ||
+    pointInRingSingle(lon + 360, lat, ring) ||
+    pointInRingSingle(lon - 360, lat, ring)
+  );
+}
+
+function normalizePolygonsInput(raw) {
+  if (!raw) return [];
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    if (raw.type === 'Polygon' && Array.isArray(raw.coordinates)) {
+      return [raw.coordinates];
+    }
+    if (raw.type === 'MultiPolygon' && Array.isArray(raw.coordinates)) {
+      return raw.coordinates;
+    }
+    return [];
+  }
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const first = raw[0];
+  if (!Array.isArray(first) || first.length === 0) return [];
+  // Single ring: [[lon, lat], ...]
+  if (typeof first[0] === 'number') return [[raw]];
+  // Single polygon (array of rings): [[[lon, lat], ...], ...]
+  if (Array.isArray(first[0]) && typeof first[0][0] === 'number') return [raw];
+  // MultiPolygon: [[[[lon, lat], ...]], ...]
+  return raw;
+}
+
+function compileSpotlightRegion(region) {
+  if (!region || typeof region !== 'object') return null;
+
+  // 1) Polygons (with holes, unwrapped continuously across the antimeridian)
+  const rawPolys = normalizePolygonsInput(region.polygons ?? region.geometry);
+  const compiledPolys = [];
+  for (let p = 0; p < rawPolys.length; p += 1) {
+    const poly = rawPolys[p];
+    if (!Array.isArray(poly) || poly.length === 0) continue;
+    const outer = compileRing(poly[0]);
+    if (!outer) continue;
+    const outerAnchorLon = (outer.minLon + outer.maxLon) / 2;
+    const holes = [];
+    for (let h = 1; h < poly.length; h += 1) {
+      const hole = compileRing(poly[h], outerAnchorLon);
+      if (hole) holes.push(hole);
+    }
+    compiledPolys.push({ outer, holes });
+  }
+
+  // 2) Bbox [west, south, east, north] (antimeridian-safe)
+  let bbox = null;
+  if (Array.isArray(region.bbox) && region.bbox.length === 4) {
+    const west = Number(region.bbox[0]);
+    const south = Number(region.bbox[1]);
+    const east = Number(region.bbox[2]);
+    const north = Number(region.bbox[3]);
+    if (
+      Number.isFinite(west) &&
+      Number.isFinite(south) &&
+      Number.isFinite(east) &&
+      Number.isFinite(north) &&
+      north >= south
+    ) {
+      bbox = { west, south, east, north, crossesDateline: west > east };
+    }
+  }
+
+  // 3) Center + radiusKm (or radiusM)
+  let circle = null;
+  const center = region.center;
+  const radiusKm = Number.isFinite(Number(region.radiusKm))
+    ? Number(region.radiusKm)
+    : Number.isFinite(Number(region.radiusM))
+      ? Number(region.radiusM) / 1000
+      : null;
+  if (
+    center &&
+    typeof center === 'object' &&
+    Number.isFinite(Number(center.lat)) &&
+    Number.isFinite(Number(center.lon)) &&
+    radiusKm !== null &&
+    radiusKm > 0
+  ) {
+    const lat = Number(center.lat);
+    const lon = Number(center.lon);
+    const latRad = lat * DEG_TO_RAD;
+    const cosLat = Math.cos(latRad);
+    const latSpan = radiusKm / 110.574;
+    const maxAbsLat = Math.min(90, Math.abs(lat) + latSpan);
+    const cosMaxLat = Math.cos(maxAbsLat * DEG_TO_RAD);
+    const lonSpan =
+      maxAbsLat < 80 && cosMaxLat > 0.02
+        ? radiusKm / (111.32 * cosMaxLat)
+        : 360;
+    circle = {
+      lat,
+      lon,
+      latRad,
+      cosLat,
+      radiusKm,
+      latSpan,
+      lonSpan,
+    };
+  }
+
+  if (compiledPolys.length === 0 && !bbox && !circle) return null;
+
+  return (record) => {
+    const lat =
+      typeof record.lat === 'number'
+        ? record.lat
+        : typeof record.rawLat === 'number'
+          ? record.rawLat
+          : typeof record.latitude === 'number'
+            ? record.latitude
+            : NaN;
+    const lon =
+      typeof record.lon === 'number'
+        ? record.lon
+        : typeof record.rawLon === 'number'
+          ? record.rawLon
+          : typeof record.longitude === 'number'
+            ? record.longitude
+            : typeof record.lng === 'number'
+              ? record.lng
+              : NaN;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+
+    if (circle) {
+      if (Math.abs(lat - circle.lat) > circle.latSpan) return false;
+      let dLon = Math.abs(lon - circle.lon);
+      if (dLon > 180) dLon = 360 - dLon;
+      if (dLon > circle.lonSpan) return false;
+      const dLatRad = (lat - circle.lat) * DEG_TO_RAD;
+      const dLonRad = dLon * DEG_TO_RAD;
+      const sinDLat = Math.sin(dLatRad * 0.5);
+      const sinDLon = Math.sin(dLonRad * 0.5);
+      const a =
+        sinDLat * sinDLat +
+        circle.cosLat * Math.cos(lat * DEG_TO_RAD) * sinDLon * sinDLon;
+      const distKm =
+        2 *
+        EARTH_RADIUS_KM *
+        Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+      if (distKm > circle.radiusKm) return false;
+    }
+
+    if (bbox && compiledPolys.length === 0) {
+      if (lat < bbox.south || lat > bbox.north) return false;
+      const inLon = bbox.crossesDateline
+        ? lon >= bbox.west || lon <= bbox.east
+        : lon >= bbox.west && lon <= bbox.east;
+      if (!inLon) return false;
+    }
+
+    if (compiledPolys.length > 0) {
+      for (let p = 0; p < compiledPolys.length; p += 1) {
+        const poly = compiledPolys[p];
+        if (!pointInRing(lon, lat, poly.outer)) continue;
+        let inHole = false;
+        for (let h = 0; h < poly.holes.length; h += 1) {
+          if (pointInRing(lon, lat, poly.holes[h])) {
+            inHole = true;
+            break;
+          }
+        }
+        if (!inHole) return true;
+      }
+      return false;
+    }
+
+    return true;
+  };
+}
+
 /**
  * Compile a zero-allocation `(layerId, record) => boolean` predicate from a
  * spotlight spec so newly ingested live contacts match immediately (including
- * airline callsign prefix matching before adsbdb operator enrichment).
+ * airline callsign prefix matching before adsbdb operator enrichment, vessel
+ * category and flag/MMSI MID matching, earthquake magnitude thresholds, and
+ * spatial region scoping).
  *
  * @param {object} [spec]
  * @returns {((layerId: string, record: object) => boolean)|null}
@@ -662,20 +1862,41 @@ function matchesClass(layerId, record, targetClasses) {
 export function buildSpotlightPredicate(spec = {}) {
   if (!spec || typeof spec !== 'object') return null;
 
-  const targetLayer =
-    typeof spec.layerKey === 'string' && spec.layerKey.trim()
-      ? spec.layerKey.trim()
-      : typeof spec.layer === 'string' && spec.layer.trim()
-        ? spec.layer.trim()
-        : null;
-  const allowedLayers =
+  const targetLayers = normalizeLayerList(
     Array.isArray(spec.layers) && spec.layers.length > 0
-      ? new Set(spec.layers.map((k) => String(k).trim()).filter(Boolean))
-      : targetLayer
-        ? new Set([targetLayer])
-        : null;
+      ? spec.layers
+      : spec.layerKey || spec.layer || null,
+  );
+  const allowedLayers = buildTargetLayerSet(targetLayers);
+  const isVesselLayerId = (id) => id === 'ais-live-vessels' || id === 'vessels';
+  const hasAircraftTargets =
+    allowedLayers !== null &&
+    (allowedLayers.has('flights') || allowedLayers.has('military'));
+  const hasVesselTargets =
+    allowedLayers !== null &&
+    (allowedLayers.has('ais-live-vessels') || allowedLayers.has('vessels'));
+  const spansAircraftAndVessels = hasAircraftTargets && hasVesselTargets;
 
   const checks = [];
+
+  // 0) Spatial region scoping (compiled polygon/bbox/radius)
+  const regionCheck = compileSpotlightRegion(spec.region);
+  if (regionCheck) {
+    checks.push((_layerId, record) => regionCheck(record));
+  }
+
+  // 0b) Military-only aircraft guard (for multi-layer ['military', 'flights'] queries;
+  //     when paired with vessels, applies only to aircraft layers).
+  if (spec.militaryOnly === true) {
+    checks.push((layerId, record) => {
+      if (spansAircraftAndVessels && !isAircraftLayer(layerId)) return true;
+      return (
+        layerId === 'military' ||
+        record.military === true ||
+        record.isMilitary === true
+      );
+    });
+  }
 
   // 1) Operator + airline callsign prefix expansion (zero-latency ADS-B match)
   const operatorText =
@@ -732,7 +1953,94 @@ export function buildSpotlightPredicate(spec = {}) {
   if (typeof spec.aircraftClass === 'string' && spec.aircraftClass.trim()) {
     const normClass = spec.aircraftClass.trim().toLowerCase();
     const targets = classTargetsFor(normClass) || [normClass];
-    checks.push((layerId, record) => matchesClass(layerId, record, targets));
+    checks.push((layerId, record) => {
+      if (spansAircraftAndVessels && !isAircraftLayer(layerId)) return true;
+      return matchesClass(layerId, record, targets);
+    });
+  }
+
+  // 2b) Vessel category match (aligned with vesselTypes.js)
+  if (typeof spec.vesselCategory === 'string' && spec.vesselCategory.trim()) {
+    const rawCat = spec.vesselCategory.trim().toLowerCase();
+    const targetCat = VESSEL_CATEGORY_ALIASES[rawCat] || rawCat;
+    checks.push((layerId, record) => {
+      if (spansAircraftAndVessels && !isVesselLayerId(layerId)) return true;
+      return matchesVesselCategory(record, targetCat);
+    });
+  }
+
+  // 2b') Satellite class (the satellites layer's legend classes)
+  if (typeof spec.satelliteClass === 'string' && spec.satelliteClass.trim()) {
+    const lowerClass = spec.satelliteClass.trim().toLowerCase();
+    checks.push((_layerId, record) =>
+      equalsTrimmedIgnoreCase(record.satelliteClass, lowerClass),
+    );
+  }
+
+  // 2c) Country / maritime flag match (ISO / demonym + 9-digit MMSI MID + ICAO24)
+  if (typeof spec.flag === 'string' && spec.flag.trim()) {
+    const rawFlag = spec.flag.trim();
+    const targetIso = resolveSpotlightCountryCode(rawFlag);
+    const lowerRaw = rawFlag.toLowerCase();
+    checks.push((layerId, record) =>
+      matchesFlag(layerId, record, targetIso, lowerRaw),
+    );
+  }
+
+  // 2d) Earthquake minimum / maximum magnitude thresholds
+  if (
+    spec.minMagnitude !== undefined &&
+    spec.minMagnitude !== null &&
+    Number.isFinite(Number(spec.minMagnitude))
+  ) {
+    const minMag = Number(spec.minMagnitude);
+    const exclusive = spec.minMagnitudeExclusive === true;
+    checks.push((_layerId, record) => {
+      const mag = Number(record.mag ?? record.magnitude);
+      if (!Number.isFinite(mag)) return false;
+      return exclusive ? mag > minMag : mag >= minMag;
+    });
+  }
+  if (
+    spec.maxMagnitude !== undefined &&
+    spec.maxMagnitude !== null &&
+    Number.isFinite(Number(spec.maxMagnitude))
+  ) {
+    const maxMag = Number(spec.maxMagnitude);
+    const exclusive = spec.maxMagnitudeExclusive === true;
+    checks.push((_layerId, record) => {
+      const mag = Number(record.mag ?? record.magnitude);
+      if (!Number.isFinite(mag)) return false;
+      return exclusive ? mag < maxMag : mag <= maxMag;
+    });
+  }
+
+  // 2e) Active fires minimum / maximum FRP (MW) thresholds
+  if (
+    spec.minFrpMw !== undefined &&
+    spec.minFrpMw !== null &&
+    Number.isFinite(Number(spec.minFrpMw))
+  ) {
+    const minFrp = Number(spec.minFrpMw);
+    const exclusive = spec.minFrpExclusive === true;
+    checks.push((_layerId, record) => {
+      const frp = Number(record.frp ?? record.frpMw);
+      if (!Number.isFinite(frp)) return false;
+      return exclusive ? frp > minFrp : frp >= minFrp;
+    });
+  }
+  if (
+    spec.maxFrpMw !== undefined &&
+    spec.maxFrpMw !== null &&
+    Number.isFinite(Number(spec.maxFrpMw))
+  ) {
+    const maxFrp = Number(spec.maxFrpMw);
+    const exclusive = spec.maxFrpExclusive === true;
+    checks.push((_layerId, record) => {
+      const frp = Number(record.frp ?? record.frpMw);
+      if (!Number.isFinite(frp)) return false;
+      return exclusive ? frp < maxFrp : frp <= maxFrp;
+    });
   }
 
   // 3) Analyst-style structured filters
@@ -744,8 +2052,8 @@ export function buildSpotlightPredicate(spec = {}) {
       const rawVal = f.value;
 
       if (typeof rawVal === 'boolean') {
-        checks.push((_layerId, record) => {
-          const got = readRecordField(record, field);
+        checks.push((layerId, record) => {
+          const got = readRecordField(record, field, layerId);
           if (got === null || got === undefined) return false;
           return op === 'eq'
             ? Boolean(got) === rawVal
@@ -756,8 +2064,17 @@ export function buildSpotlightPredicate(spec = {}) {
         Number.isFinite(rawVal) &&
         ['gt', 'gte', 'lt', 'lte', 'eq', 'neq'].includes(op)
       ) {
-        checks.push((_layerId, record) => {
-          const got = Number(readRecordField(record, field));
+        const refNowFn =
+          typeof spec.clockNow === 'function' ? spec.clockNow : null;
+        const staticRefNow = Number.isFinite(spec.referenceTimeMs)
+          ? spec.referenceTimeMs
+          : null;
+        checks.push((layerId, record) => {
+          const refNow = refNowFn ? refNowFn() : staticRefNow;
+          const rawGot = readRecordField(record, field, layerId, refNow);
+          if (rawGot === null || rawGot === undefined || rawGot === '')
+            return false;
+          const got = Number(rawGot);
           if (!Number.isFinite(got)) return false;
           if (op === 'gt') return got > rawVal;
           if (op === 'gte') return got >= rawVal;
@@ -767,45 +2084,145 @@ export function buildSpotlightPredicate(spec = {}) {
           return got !== rawVal;
         });
       } else if (typeof rawVal === 'string' && rawVal.trim() !== '') {
-        const lowerVal = rawVal.trim().toLowerCase();
-        const isFlightOperator =
+        const trimmedVal = rawVal.trim();
+        const lowerVal = trimmedVal.toLowerCase();
+        if (field === 'vesselCategory') {
+          const targetCat = canonicalVesselCategory(trimmedVal);
+          if (!targetCat) {
+            checks.push(() => false);
+          } else {
+            checks.push((_layerId, record) => {
+              const matched = matchesVesselCategory(record, targetCat);
+              return op === 'neq' ? !matched : matched;
+            });
+          }
+          continue;
+        }
+        if (field === 'aircraftClass') {
+          const targets = canonicalAircraftClassTargets(trimmedVal);
+          if (!targets) {
+            checks.push(() => false);
+          } else {
+            checks.push((layerId, record) => {
+              const matched = matchesClass(layerId, record, targets);
+              return op === 'neq' ? !matched : matched;
+            });
+          }
+          continue;
+        }
+        if (field === 'satelliteClass') {
+          const targetClass = canonicalSatelliteClass(trimmedVal);
+          if (targetClass) {
+            checks.push((_layerId, record) => {
+              const matched = matchesSatelliteClass(record, targetClass);
+              return op === 'neq' ? !matched : matched;
+            });
+            continue;
+          }
+          if (op !== 'contains') {
+            checks.push(() => false);
+            continue;
+          }
+        }
+        if (field === 'flag') {
+          const targetIso = resolveSpotlightCountryCode(trimmedVal);
+          if (!targetIso) {
+            checks.push(() => false);
+          } else {
+            checks.push((layerId, record) => {
+              const matched = matchesFlag(layerId, record, targetIso, lowerVal);
+              return op === 'neq' ? !matched : matched;
+            });
+          }
+          continue;
+        }
+        if (
           (field === 'operator' || field === 'airline') &&
-          (op === 'contains' || op === 'eq');
-        const airlinePrefixes = isFlightOperator
-          ? resolveAirlinePrefixes(rawVal).map((p) => p.toLowerCase())
-          : [];
-        const canonical = isFlightOperator ? resolveAirlineName(rawVal) : null;
-        const lowerCanonical =
-          canonical && canonical.toLowerCase() !== lowerVal
-            ? canonical.toLowerCase()
-            : null;
-        checks.push((_layerId, record) => {
-          const got = readRecordField(record, field);
-          if (typeof got === 'string') {
-            if (op === 'contains' && includesIgnoreCase(got, lowerVal))
-              return true;
-            if (op === 'eq' && equalsTrimmedIgnoreCase(got, lowerVal))
-              return true;
-            if (op === 'neq') return !equalsTrimmedIgnoreCase(got, lowerVal);
-            if (
-              lowerCanonical &&
-              op === 'contains' &&
-              includesIgnoreCase(got, lowerCanonical)
-            )
-              return true;
+          (op === 'contains' || op === 'eq' || op === 'neq')
+        ) {
+          checks.push((layerId, record) =>
+            matchesSpotlightOperator(layerId, record, op, trimmedVal),
+          );
+          continue;
+        }
+        if (['gt', 'gte', 'lt', 'lte'].includes(op)) {
+          const parsedMs = Date.parse(trimmedVal);
+          if (Number.isFinite(parsedMs)) {
+            checks.push((layerId, record) => {
+              const rawGot = readRecordField(record, field, layerId);
+              if (rawGot === null || rawGot === undefined || rawGot === '')
+                return false;
+              const got =
+                typeof rawGot === 'number'
+                  ? rawGot
+                  : Number.isFinite(Number(rawGot))
+                    ? Number(rawGot)
+                    : Date.parse(String(rawGot));
+              if (!Number.isFinite(got)) return false;
+              if (op === 'gt') return got > parsedMs;
+              if (op === 'gte') return got >= parsedMs;
+              if (op === 'lt') return got < parsedMs;
+              return got <= parsedMs;
+            });
+            continue;
           }
-          if (airlinePrefixes.length > 0) {
-            if (matchesAnyPrefix(record.callsign, airlinePrefixes)) return true;
+        }
+        checks.push((layerId, record) => {
+          const rawGot = readRecordField(record, field, layerId);
+          const groupTags =
+            field === 'group' && Array.isArray(record.groups)
+              ? record.groups
+              : null;
+          if (groupTags && groupTags.length > 0) {
+            if (op === 'eq') {
+              return (
+                (typeof rawGot === 'string' &&
+                  equalsTrimmedIgnoreCase(rawGot, lowerVal)) ||
+                groupTags.some(
+                  (tag) =>
+                    typeof tag === 'string' &&
+                    equalsTrimmedIgnoreCase(tag, lowerVal),
+                )
+              );
+            }
+            if (op === 'neq') {
+              return !(
+                (typeof rawGot === 'string' &&
+                  equalsTrimmedIgnoreCase(rawGot, lowerVal)) ||
+                groupTags.some(
+                  (tag) =>
+                    typeof tag === 'string' &&
+                    equalsTrimmedIgnoreCase(tag, lowerVal),
+                )
+              );
+            }
+            if (op === 'contains') {
+              return (
+                (typeof rawGot === 'string' &&
+                  includesIgnoreCase(rawGot, lowerVal)) ||
+                groupTags.some(
+                  (tag) =>
+                    typeof tag === 'string' &&
+                    includesIgnoreCase(tag, lowerVal),
+                )
+              );
+            }
           }
+          if (rawGot === null || rawGot === undefined) return false;
+          const got = typeof rawGot === 'string' ? rawGot : String(rawGot);
+          if (op === 'contains') return includesIgnoreCase(got, lowerVal);
+          if (op === 'eq') return equalsTrimmedIgnoreCase(got, lowerVal);
+          if (op === 'neq') return !equalsTrimmedIgnoreCase(got, lowerVal);
           return false;
         });
       }
     }
   }
 
-  // 4) Free-text query fallback when no structured filters/operator/prefix/class were added
+  // 4) Free-text query fallback when no structured checks (other than region) were added
+  const hasNonRegionCheck = regionCheck ? checks.length > 1 : checks.length > 0;
   if (
-    checks.length === 0 &&
+    !hasNonRegionCheck &&
     typeof spec.query === 'string' &&
     spec.query.trim()
   ) {
@@ -874,45 +2291,81 @@ export function buildSpotlightPredicate(spec = {}) {
 
 let _active = false;
 let _revision = 0;
+let _clearEpoch = 0;
+let _mode = 'spotlight';
 let _label = '';
 let _labelWords = null;
 let _layerKey = null;
+let _layers = null;
+let _targetLayerSet = null;
 let _matchField = null;
 let _matchValue = null;
 let _spec = null;
 let _predicate = null;
 let _matchCount = 0;
+let _liveMatchCount = null;
 
 /** @type {Map<string, Set<string>>} */
 const _matchIdsByLayer = new Map();
+/** @type {Map<string, number>} */
+const _liveCountByLayer = new Map();
+/**
+ * Per-canonical-layer reusable double-buffered reconcile state:
+ * `scratch*` sets are filled during `beginSpotlightReconcile`..`endSpotlightReconcile`
+ * and swapped in O(1) into `committed*` on `endSpotlightReconcile` so readers
+ * (e.g. `detection.js`) always see a complete evaluation from the layer's full records.
+ * @type {Map<string, {
+ *   scratchCountIds: Set<string>,
+ *   scratchVisited: Set<string>,
+ *   scratchMatched: Set<string>,
+ *   committedVisited: Set<string>,
+ *   committedMatched: Set<string>,
+ *   committedRevision: number,
+ * }>}
+ */
+const _reconcileStateByLayer = new Map();
 /** @type {Set<(state: object) => void>} */
 const _listeners = new Set();
+/** @type {Set<(countState: object) => void>} */
+const _countListeners = new Set();
+/** @type {Set<() => void>} */
+const _clearListeners = new Set();
+
+function effectiveCount() {
+  return _liveMatchCount !== null ? _liveMatchCount : _matchCount;
+}
 
 function freezeStateSnapshot() {
   return Object.freeze({
     active: _active,
     revision: _revision,
+    mode: _mode,
     label: _label,
     labelWords: _labelWords,
     layerKey: _layerKey,
+    layers: _layers,
     matchField: _matchField,
     matchValue: _matchValue,
-    matchCount: _matchCount,
+    matchCount: effectiveCount(),
     spec: _spec,
   });
 }
 
 let _cachedState = freezeStateSnapshot();
 
-function deepFreezeShallowSpec(spec) {
-  if (!spec || typeof spec !== 'object') return null;
-  if (Array.isArray(spec))
-    return Object.freeze(spec.map(deepFreezeShallowSpec));
+function deepFreezeValue(val) {
+  if (!val || typeof val !== 'object') return val;
+  if (Array.isArray(val)) return Object.freeze(val.map(deepFreezeValue));
   const out = {};
-  for (const [k, v] of Object.entries(spec)) {
-    out[k] = v && typeof v === 'object' ? deepFreezeShallowSpec(v) : v;
+  for (const [k, v] of Object.entries(val)) {
+    out[k] = deepFreezeValue(v);
   }
   return Object.freeze(out);
+}
+
+function deepFreezeShallowSpec(spec) {
+  if (!spec || typeof spec !== 'object') return null;
+  return deepFreezeValue(spec);
 }
 
 function getOrCreateLayerSet(layerId) {
@@ -926,6 +2379,37 @@ function getOrCreateLayerSet(layerId) {
 
 function clearAllLayerSets() {
   for (const set of _matchIdsByLayer.values()) set.clear();
+}
+
+function getOrCreateReconcileSlot(canonical) {
+  let slot = _reconcileStateByLayer.get(canonical);
+  if (!slot) {
+    slot = {
+      scratchCountIds: new Set(),
+      scratchVisited: new Set(),
+      scratchMatched: new Set(),
+      committedVisited: new Set(),
+      committedMatched: new Set(),
+      committedRevision: -1,
+    };
+    _reconcileStateByLayer.set(canonical, slot);
+  }
+  return slot;
+}
+
+function clearReconcileSlot(slot) {
+  slot.scratchCountIds.clear();
+  slot.scratchVisited.clear();
+  slot.scratchMatched.clear();
+  slot.committedVisited.clear();
+  slot.committedMatched.clear();
+  slot.committedRevision = -1;
+}
+
+function resetLiveReconcileCounts() {
+  _liveMatchCount = null;
+  _liveCountByLayer.clear();
+  for (const slot of _reconcileStateByLayer.values()) clearReconcileSlot(slot);
 }
 
 function populateMatchIds(matchIdsByLayer) {
@@ -954,6 +2438,24 @@ function populateMatchIds(matchIdsByLayer) {
   return total;
 }
 
+function notifyCountListeners() {
+  if (_countListeners.size === 0) return;
+  const payload = Object.freeze({
+    active: _active,
+    revision: _revision,
+    mode: _mode,
+    label: _label,
+    matchCount: effectiveCount(),
+  });
+  for (const listener of _countListeners) {
+    try {
+      listener(payload);
+    } catch {
+      /* Subscribers must not break live count notifications. */
+    }
+  }
+}
+
 function notifyListeners() {
   _cachedState = freezeStateSnapshot();
   for (const listener of _listeners) {
@@ -963,14 +2465,38 @@ function notifyListeners() {
       /* Subscribers must not break spotlight updates. */
     }
   }
+  notifyCountListeners();
+}
+
+function resolveLayerTargeting(layerKey, layers) {
+  const cleanLayers = normalizeLayerList(layers);
+  const cleanKey =
+    typeof layerKey === 'string' && layerKey.trim() ? layerKey.trim() : null;
+  if (cleanLayers.length > 0) {
+    return {
+      layerKey: cleanLayers.length === 1 ? cleanLayers[0] : null,
+      layers: Object.freeze(cleanLayers),
+      targetSet: buildTargetLayerSet(cleanLayers),
+    };
+  }
+  if (cleanKey) {
+    return {
+      layerKey: cleanKey,
+      layers: Object.freeze([cleanKey]),
+      targetSet: buildTargetLayerSet([cleanKey]),
+    };
+  }
+  return { layerKey: null, layers: null, targetSet: null };
 }
 
 /**
  * Activate or replace the active semantic spotlight.
  *
  * @param {object} [input]
+ * @param {'spotlight'|'isolate'|'exclude'} [input.mode='spotlight']
  * @param {string} [input.label] Human-readable HUD chip text (e.g. `"Delta flights"`).
  * @param {string|null} [input.layerKey] Targeted layer id, or `null` for multi-layer.
+ * @param {string[]|null} [input.layers] Explicit targeted layer ids.
  * @param {Map<string, Iterable<string|number>>|Record<string, Iterable<string|number>>|null} [input.matchIdsByLayer]
  * @param {string|null} [input.matchField]
  * @param {string|null} [input.matchValue]
@@ -979,20 +2505,33 @@ function notifyListeners() {
  * @returns {object} Frozen spotlight state summary.
  */
 export function setSpotlight({
+  mode = 'spotlight',
   label = '',
+  labelWords = null,
   layerKey = null,
+  layers = null,
   matchIdsByLayer = null,
   matchField = null,
   matchValue = null,
   predicate = null,
   spec = null,
 } = {}) {
+  const targeting = resolveLayerTargeting(
+    layerKey ?? spec?.layerKey ?? spec?.layer ?? null,
+    layers ?? spec?.layers ?? null,
+  );
+  const resolvedMode = normalizeSpotlightMode(
+    mode ?? spec?.mode,
+    Boolean(targeting.targetSet),
+  );
   _active = true;
   _revision += 1;
-  _labelWords = null;
+  _mode = resolvedMode;
+  _labelWords = deepFreezeShallowSpec(labelWords);
   _label = typeof label === 'string' ? label.trim() : String(label ?? '');
-  _layerKey =
-    typeof layerKey === 'string' && layerKey.trim() ? layerKey.trim() : null;
+  _layerKey = targeting.layerKey;
+  _layers = targeting.layers;
+  _targetLayerSet = targeting.targetSet;
   _matchField =
     typeof matchField === 'string' && matchField.trim()
       ? matchField.trim()
@@ -1008,9 +2547,77 @@ export function setSpotlight({
       : _spec
         ? buildSpotlightPredicate(_spec)
         : null;
+  resetLiveReconcileCounts();
   _matchCount = populateMatchIds(matchIdsByLayer);
   notifyListeners();
   return _cachedState;
+}
+
+/**
+ * Apply a replayable plain-JSON spotlight spec (e.g. from view history or a
+ * client-side OmniBar/Voice command). Passing `null` or `undefined` clears any
+ * active spotlight.
+ *
+ * @param {object|null} spec
+ * @returns {object} Frozen spotlight state summary.
+ */
+export function applySpotlight(spec) {
+  if (!spec || typeof spec !== 'object') {
+    clearSpotlight();
+    return _cachedState;
+  }
+  const targeting = resolveLayerTargeting(
+    spec.layerKey ?? spec.layer ?? null,
+    spec.layers ?? null,
+  );
+  const mode = normalizeSpotlightMode(spec.mode, Boolean(targeting.targetSet));
+  const normalizedSpec = {
+    ...spec,
+    mode,
+    ...(targeting.layers ? { layers: [...targeting.layers] } : {}),
+    ...(targeting.layerKey ? { layerKey: targeting.layerKey } : {}),
+  };
+  const predicate = buildSpotlightPredicate(normalizedSpec);
+  return setSpotlight({
+    mode,
+    label: typeof spec.label === 'string' ? spec.label : '',
+    labelWords:
+      spec.labelWords && typeof spec.labelWords === 'object'
+        ? spec.labelWords
+        : null,
+    layerKey: targeting.layerKey,
+    layers: targeting.layers ? [...targeting.layers] : null,
+    matchField: typeof spec.matchField === 'string' ? spec.matchField : null,
+    matchValue:
+      spec.matchValue !== undefined && spec.matchValue !== null
+        ? String(spec.matchValue)
+        : null,
+    predicate,
+    spec: normalizedSpec,
+  });
+}
+
+/**
+ * Monotonic counter bumped on every explicit `clearSpotlight()` call, even
+ * when Spotlight was already inactive, so in-flight async queries can detect
+ * and abort before writing a stale Spotlight back.
+ * @returns {number}
+ */
+export function getSpotlightClearEpoch() {
+  return _clearEpoch;
+}
+
+/**
+ * Subscribe to explicit `clearSpotlight()` calls (even when already inactive).
+ * @param {() => void} listener
+ * @returns {() => void}
+ */
+export function subscribeSpotlightClear(listener) {
+  if (typeof listener !== 'function') return () => {};
+  _clearListeners.add(listener);
+  return () => {
+    _clearListeners.delete(listener);
+  };
 }
 
 /**
@@ -1019,17 +2626,29 @@ export function setSpotlight({
  * @returns {boolean} True when an active spotlight was cleared.
  */
 export function clearSpotlight() {
+  _clearEpoch += 1;
+  for (const listener of [..._clearListeners]) {
+    try {
+      listener();
+    } catch {
+      /* Clear listeners never block spotlight cleanup. */
+    }
+  }
   if (!_active) return false;
   _active = false;
   _revision += 1;
+  _mode = 'spotlight';
   _label = '';
   _labelWords = null;
   _layerKey = null;
+  _layers = null;
+  _targetLayerSet = null;
   _matchField = null;
   _matchValue = null;
   _spec = null;
   _predicate = null;
   _matchCount = 0;
+  resetLiveReconcileCounts();
   clearAllLayerSets();
   notifyListeners();
   return true;
@@ -1040,9 +2659,19 @@ export function isSpotlightActive() {
   return _active;
 }
 
+/** @returns {'spotlight'|'isolate'|'exclude'} Current spotlight mode. */
+export function getSpotlightMode() {
+  return _mode;
+}
+
 /** @returns {number} Monotonic counter bumped on every set, clear, or refresh. */
 export function getSpotlightRevision() {
   return _revision;
+}
+
+/** @returns {number} Current live (or seeded) matched entity count. */
+export function getSpotlightLiveCount() {
+  return effectiveCount();
 }
 
 /**
@@ -1054,24 +2683,55 @@ export function getSpotlightState() {
 }
 
 /**
- * True when spotlight is active AND either applies across all layers
- * (`layerKey === null`) or specifically targets `layerId`.
+ * True when spotlight is active and targets `layerId` regardless of mode
+ * (including `exclude`). Used by layer reconcile passes.
+ *
+ * @param {string} layerId
+ * @returns {boolean}
+ */
+export function layerMatchesSpotlightTarget(layerId) {
+  if (!_active) return false;
+  if (_targetLayerSet === null) return true;
+  return _targetLayerSet.has(layerId);
+}
+
+/**
+ * True when spotlight is active, dims/emphasizes non-matches (`spotlight` or
+ * `isolate` — never `exclude`), AND applies to `layerId`.
  *
  * @param {string} layerId
  * @returns {boolean}
  */
 export function hasLayerSpotlight(layerId) {
-  if (!_active) return false;
-  if (_layerKey === null) return true;
-  return _layerKey === layerId;
+  if (!_active || _mode === 'exclude') return false;
+  if (_targetLayerSet === null) return true;
+  return _targetLayerSet.has(layerId);
+}
+
+function matchesRawSpotlight(layerId, entityId, record) {
+  if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
+  if (_predicate && record) {
+    return Boolean(_predicate(layerId, record));
+  }
+  if (entityId !== null && entityId !== undefined) {
+    const key = typeof entityId === 'string' ? entityId : String(entityId);
+    const set = _matchIdsByLayer.get(layerId);
+    if (set && set.has(key)) return true;
+    const aliases = layerAliasesOf(canonicalizeSpotlightLayerId(layerId));
+    if (aliases) {
+      for (let i = 0; i < aliases.length; i += 1) {
+        const aliasSet = _matchIdsByLayer.get(aliases[i]);
+        if (aliasSet && aliasSet.has(key)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
- * Zero-allocation O(1) membership test for hot render and label loops.
- *
- * Checks the per-layer canonical ID `Set` first, then falls back to the
- * optional compiled zero-allocation record predicate so newly ingested
- * contacts highlight immediately.
+ * Zero-allocation O(1) membership test for emphasis & thinning pinning.
+ * Returns `false` in `exclude` mode so excluded contacts never receive label
+ * priority boosts or thinning pins, and non-matches never dim.
  *
  * @param {string} layerId
  * @param {string|number|null|undefined} entityId
@@ -1079,20 +2739,242 @@ export function hasLayerSpotlight(layerId) {
  * @returns {boolean}
  */
 export function isSpotlightMatch(layerId, entityId, record) {
-  if (!_active) return false;
-  if (_layerKey !== null && _layerKey !== layerId) return false;
-  const set = _matchIdsByLayer.get(layerId);
-  if (set && entityId !== null && entityId !== undefined) {
-    if (typeof entityId === 'string') {
-      if (set.has(entityId)) return true;
-    } else if (set.has(String(entityId))) {
-      return true;
+  if (!_active || _mode === 'exclude') return false;
+  return matchesRawSpotlight(layerId, entityId, record);
+}
+
+/**
+ * Zero-allocation O(1) highlight predicate for `spotlight` mode tint & scale
+ * lift. Returns `true` ONLY when spotlight is active in `'spotlight'` mode
+ * (never `'isolate'` or `'exclude'`), targets `layerId`, and matches the
+ * entity. Callers must check clicked/selected/tracked and emergency overrides
+ * first so those states always take precedence over spotlight highlight.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object} [record]
+ * @returns {boolean}
+ */
+export function isSpotlightHighlighted(layerId, entityId, record) {
+  if (!_active || _mode !== 'spotlight') return false;
+  return matchesRawSpotlight(layerId, entityId, record);
+}
+
+/**
+ * Zero-allocation O(1) visibility suppression predicate for `isolate` and
+ * `exclude` modes. Always `false` in `spotlight` mode or on non-targeted layers.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object} [record]
+ * @returns {boolean}
+ */
+export function isSpotlightHidden(layerId, entityId, record) {
+  if (!_active || _mode === 'spotlight') return false;
+  if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
+  const matched = matchesRawSpotlight(layerId, entityId, record);
+  return _mode === 'isolate' ? !matched : matched;
+}
+
+function matchesReconciledOrLive(layerId, entityId, record) {
+  if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
+  if (entityId !== null && entityId !== undefined) {
+    const canonical = canonicalCountLayerId(layerId);
+    // Satellites reconcile catalog records without propagated lat/lon while
+    // detection receives live propagated coordinates, so spatial satellite
+    // spotlights must stay live-evaluated rather than trusting catalog misses.
+    if (!(canonical === 'satellites' && _spec?.region)) {
+      const slot = _reconcileStateByLayer.get(canonical);
+      if (slot && slot.committedRevision === _revision) {
+        const key = typeof entityId === 'string' ? entityId : String(entityId);
+        if (slot.committedVisited.has(key)) {
+          return slot.committedMatched.has(key);
+        }
+      }
     }
   }
-  if (_predicate && record) {
-    return Boolean(_predicate(layerId, record));
+  return matchesRawSpotlight(layerId, entityId, record);
+}
+
+/**
+ * True when `layerId` has a committed reconcile buffer for the active
+ * spotlight revision (becomes `false` after `clearSpotlightLayerCount` or a
+ * spotlight revision bump, preventing stale layer-local memo skips on re-enable).
+ *
+ * @param {string} layerId
+ * @returns {boolean}
+ */
+export function hasReconciledSpotlight(layerId) {
+  if (!_active || !layerId) return false;
+  const slot = _reconcileStateByLayer.get(canonicalCountLayerId(layerId));
+  return Boolean(slot && slot.committedRevision === _revision);
+}
+
+/**
+ * Single-evaluation membership test for downstream consumers (such as
+ * `detection.js`) that receive slimmed detectable objects. Reads the layer's
+ * committed `spotlightVisit()` evaluation when available for the current
+ * revision and visited entity ID, falling back seamlessly to the live
+ * predicate for unvisited or not-yet-reconciled contacts.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object} [record]
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledMatch(layerId, entityId, record) {
+  if (!_active || _mode === 'exclude') return false;
+  return matchesReconciledOrLive(layerId, entityId, record);
+}
+
+/**
+ * Single-evaluation highlight test (`'spotlight'` mode only) preferring the
+ * layer's committed `spotlightVisit()` result for the current revision.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object} [record]
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledHighlighted(layerId, entityId, record) {
+  if (!_active || _mode !== 'spotlight') return false;
+  return matchesReconciledOrLive(layerId, entityId, record);
+}
+
+/**
+ * Single-evaluation hide test (`'isolate'` / `'exclude'`) preferring the
+ * layer's committed `spotlightVisit()` result for the current revision.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object} [record]
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledHidden(layerId, entityId, record) {
+  if (!_active || _mode === 'spotlight') return false;
+  if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
+  const matched = matchesReconciledOrLive(layerId, entityId, record);
+  return _mode === 'isolate' ? !matched : matched;
+}
+
+/**
+ * Begin a layer's slow-pass live match count reconciliation.
+ * Does NOT bump `_revision` or trigger `subscribeSpotlight` listeners.
+ * @param {string} layerId
+ */
+function canonicalCountLayerId(layerId) {
+  const norm = canonicalizeSpotlightLayerId(layerId);
+  if (norm === 'vessels') return 'ais-live-vessels';
+  if (norm === 'local-firms') return 'firms';
+  return norm;
+}
+
+export function beginSpotlightReconcile(layerId) {
+  if (!_active || !layerId || !layerMatchesSpotlightTarget(layerId)) return;
+  const slot = getOrCreateReconcileSlot(canonicalCountLayerId(layerId));
+  slot.scratchCountIds.clear();
+  slot.scratchVisited.clear();
+  slot.scratchMatched.clear();
+}
+
+/**
+ * Visit one rendered record during a layer's reconcile pass.
+ * Always evaluates the live predicate on `record` (never reads the prior
+ * committed reconcile cache) so moving or updated contacts stay fresh.
+ * Records primary `entityId` (plus optional `aliasId`, e.g. detection key or
+ * MMSI, without double-counting) for single-evaluation parity with `detection.js`.
+ *
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {object} [record]
+ * @param {string|number|null|undefined} [aliasId]
+ * @returns {boolean} Whether the record matched the raw spotlight predicate.
+ */
+export function spotlightVisit(layerId, entityId, record, aliasId = null) {
+  if (!_active || !layerId || !layerMatchesSpotlightTarget(layerId)) {
+    return false;
   }
-  return false;
+  let matched = matchesRawSpotlight(layerId, entityId, record);
+  // In ID-only spotlights (no predicate), matchIdsByLayer may hold only the
+  // alias identifier (e.g. a FIRMS detection key or vessel MMSI).
+  if (!matched && !_predicate && aliasId !== null && aliasId !== undefined) {
+    matched = matchesRawSpotlight(layerId, aliasId, null);
+  }
+  const slot = _reconcileStateByLayer.get(canonicalCountLayerId(layerId));
+  if (slot) {
+    if (entityId !== null && entityId !== undefined) {
+      const key = typeof entityId === 'string' ? entityId : String(entityId);
+      if (key) {
+        slot.scratchVisited.add(key);
+        if (matched) {
+          slot.scratchCountIds.add(key);
+          slot.scratchMatched.add(key);
+        }
+      }
+    }
+    if (aliasId !== null && aliasId !== undefined) {
+      const aliasKey = typeof aliasId === 'string' ? aliasId : String(aliasId);
+      if (aliasKey) {
+        slot.scratchVisited.add(aliasKey);
+        if (matched) slot.scratchMatched.add(aliasKey);
+      }
+    }
+  }
+  return matched;
+}
+
+/**
+ * Commit a layer's reconciled match count and visited/matched ID buffers, and
+ * notify `subscribeSpotlightCount` listeners if the total changed (without
+ * bumping `_revision`).
+ * @param {string} layerId
+ */
+export function endSpotlightReconcile(layerId) {
+  if (!_active || !layerId || !layerMatchesSpotlightTarget(layerId)) return;
+  const canonical = canonicalCountLayerId(layerId);
+  const slot = _reconcileStateByLayer.get(canonical);
+  if (!slot) return;
+  const prevVisited = slot.committedVisited;
+  const prevMatched = slot.committedMatched;
+  // The layer's first count for this spotlight: a count shown as loading
+  // until now reads as counted, even when it is still zero.
+  const firstCommit = slot.committedRevision !== _revision;
+  slot.committedVisited = slot.scratchVisited;
+  slot.committedMatched = slot.scratchMatched;
+  slot.scratchVisited = prevVisited;
+  slot.scratchMatched = prevMatched;
+  slot.committedRevision = _revision;
+  _liveCountByLayer.set(canonical, slot.scratchCountIds.size);
+  let total = 0;
+  for (const count of _liveCountByLayer.values()) total += count;
+  if (_liveMatchCount !== total) {
+    _liveMatchCount = total;
+    _cachedState = freezeStateSnapshot();
+    notifyCountListeners();
+  } else if (firstCommit) notifyCountListeners();
+}
+
+/**
+ * Remove a disabled or destroyed layer's reconciled spotlight match count and
+ * committed ID buffers so turning off a layer never leaves stale state.
+ * @param {string} layerId
+ */
+export function clearSpotlightLayerCount(layerId) {
+  if (!layerId) return;
+  const canonical = canonicalCountLayerId(layerId);
+  const slot = _reconcileStateByLayer.get(canonical);
+  if (slot) clearReconcileSlot(slot);
+  const had = _liveCountByLayer.delete(canonical);
+  if (!had) return;
+  let total = 0;
+  for (const count of _liveCountByLayer.values()) total += count;
+  if (_liveMatchCount !== total) {
+    _liveMatchCount = total;
+    _cachedState = freezeStateSnapshot();
+    notifyCountListeners();
+  } else {
+    notifyCountListeners();
+  }
 }
 
 /**
@@ -1117,6 +2999,7 @@ export function refreshSpotlightFromAnalystItems(items, meta = {}) {
       ? meta.layerKey.trim()
       : null;
 
+  const shouldSeedIds = meta.seedIds !== false;
   let itemCount = 0;
   for (let i = 0; i < list.length; i += 1) {
     const item = list[i];
@@ -1127,6 +3010,10 @@ export function refreshSpotlightFromAnalystItems(items, meta = {}) {
       (_active ? _layerKey : null);
     if (!layerId) continue;
     layersSeen.add(layerId);
+    if (!shouldSeedIds) {
+      itemCount += 1;
+      continue;
+    }
     const set = getOrCreateLayerSet(layerId);
     let addedAny = false;
     const addKey = (val) => {
@@ -1152,23 +3039,37 @@ export function refreshSpotlightFromAnalystItems(items, meta = {}) {
     if (addedAny) itemCount += 1;
   }
 
+  let resolvedLayers = null;
   let resolvedLayerKey;
-  if ('layerKey' in meta) {
+  if (Array.isArray(meta.layers) && meta.layers.length > 0) {
+    resolvedLayers = normalizeLayerList(meta.layers);
+    resolvedLayerKey = resolvedLayers.length === 1 ? resolvedLayers[0] : null;
+  } else if ('layerKey' in meta) {
     resolvedLayerKey = explicitLayerKey;
-  } else if (Array.isArray(meta.layers)) {
-    resolvedLayerKey =
-      meta.layers.length === 1 ? String(meta.layers[0]).trim() || null : null;
+    resolvedLayers = explicitLayerKey ? [explicitLayerKey] : null;
   } else if (layersSeen.size === 1) {
     resolvedLayerKey = layersSeen.values().next().value;
+    resolvedLayers = [resolvedLayerKey];
   } else if (layersSeen.size > 1) {
     resolvedLayerKey = null;
+    resolvedLayers = [...layersSeen];
   } else {
     resolvedLayerKey = _active ? _layerKey : null;
+    resolvedLayers = _active && _layers ? [..._layers] : null;
   }
+
+  const targetSet = buildTargetLayerSet(resolvedLayers);
+  const resolvedMode = normalizeSpotlightMode(
+    'mode' in meta ? meta.mode : (meta.spec?.mode ?? 'spotlight'),
+    Boolean(targetSet),
+  );
 
   _active = true;
   _revision += 1;
+  _mode = resolvedMode;
   _layerKey = resolvedLayerKey;
+  _layers = resolvedLayers ? Object.freeze(resolvedLayers) : null;
+  _targetLayerSet = targetSet;
   _label =
     'label' in meta
       ? typeof meta.label === 'string'
@@ -1194,7 +3095,7 @@ export function refreshSpotlightFromAnalystItems(items, meta = {}) {
   if ('spec' in meta) {
     _spec =
       meta.spec && typeof meta.spec === 'object'
-        ? deepFreezeShallowSpec(meta.spec)
+        ? deepFreezeShallowSpec({ ...meta.spec, mode: resolvedMode })
         : null;
   }
   if ('predicate' in meta) {
@@ -1202,13 +3103,14 @@ export function refreshSpotlightFromAnalystItems(items, meta = {}) {
   } else if ('spec' in meta) {
     _predicate = _spec ? buildSpotlightPredicate(_spec) : null;
   }
+  resetLiveReconcileCounts();
   _matchCount = itemCount;
   notifyListeners();
   return _cachedState;
 }
 
 /**
- * Subscribe to spotlight state changes.
+ * Subscribe to spotlight state changes (set, refresh, clear).
  * @param {(state: object) => void} listener
  * @returns {() => void} Unsubscribe callback.
  */
@@ -1217,6 +3119,20 @@ export function subscribeSpotlight(listener) {
   _listeners.add(listener);
   return () => {
     _listeners.delete(listener);
+  };
+}
+
+/**
+ * Subscribe to live spotlight match count updates without triggering heavy
+ * layer thinning/visibility invalidations.
+ * @param {(state: {active: boolean, revision: number, mode: string, label: string, matchCount: number}) => void} listener
+ * @returns {() => void} Unsubscribe callback.
+ */
+export function subscribeSpotlightCount(listener) {
+  if (typeof listener !== 'function') return () => {};
+  _countListeners.add(listener);
+  return () => {
+    _countListeners.delete(listener);
   };
 }
 

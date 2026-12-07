@@ -13,7 +13,6 @@ import {
   customShaderTexture,
   defaultView,
   globeTilesDrawn,
-  holdFlightPreload,
   lastRenderTime,
   lastSeenCamera,
   materialTexture,
@@ -42,7 +41,6 @@ const packageSource = (name) =>
   path.join(path.dirname(require.resolve(`${name}/package.json`)), 'Source');
 const ENGINE = packageSource('@cesium/engine');
 const WIDGETS = packageSource('@cesium/widgets');
-const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
 
 test('every private field the app reaches is still declared by the installed Cesium', () => {
   const fields = [
@@ -103,6 +101,7 @@ test('every private field the app reaches is still declared by the installed Ces
     'utf8',
   );
   assert.match(billboard, /\n {2}loadError: \{/, 'Billboard#loadError');
+  const read = (file) => fs.readFileSync(path.join(ENGINE, file), 'utf8');
   assert.match(
     read('Core/RequestScheduler.js'),
     /\nRequestScheduler\.requestCompletedEvent = /,
@@ -147,44 +146,6 @@ test('every private field the app reaches is still declared by the installed Ces
       ),
       event,
     );
-});
-
-test('the flight-destination pre-load still runs on what its helpers set', () => {
-  assert.match(
-    read('Scene/Camera.js'),
-    /\nCamera\.prototype\.canPreloadFlight = function/,
-  );
-  const scene = read('Scene/Scene.js');
-  const pass = scene.slice(scene.indexOf('function updatePreloadFlightPass('));
-  const body = pass.slice(0, pass.indexOf('\n}'));
-  assert.match(body, /if \(!camera\.canPreloadFlight\(\)\) \{/);
-  assert.match(body, /\.camera = scene\.preloadFlightCamera;/);
-  assert.match(body, /\.cullingVolume =\s+scene\.preloadFlightCullingVolume;/);
-  assert.match(
-    scene,
-    /tryAndCatchError\(this, updatePreloadFlightPass\);/,
-    'run each frame',
-  );
-});
-
-test('holdFlightPreload answers for the camera while allowed, then lets go', () => {
-  let flight = false;
-  const proto = {
-    canPreloadFlight() {
-      return flight;
-    },
-  };
-  const camera = Object.create(proto);
-  let allowed = true;
-  const release = holdFlightPreload(camera, () => allowed);
-  assert.equal(camera.canPreloadFlight(), true);
-  allowed = false;
-  assert.equal(camera.canPreloadFlight(), false);
-  flight = true;
-  assert.equal(camera.canPreloadFlight(), true, 'its own flight still does');
-  release();
-  assert.equal(Object.hasOwn(camera, 'canPreloadFlight'), false);
-  release();
 });
 
 test('the helpers read and write exactly those fields', () => {
@@ -319,10 +280,18 @@ test('private Cesium fields are reached only through internals.js', () => {
   const CESIUM_RECEIVER =
     /\b_?(?:viewer|scene|camera|globe|context|frameState|clustering|tileset|imageryProvider|terrainProvider|screenSpaceCameraController|cesiumWidget|imageryLayers|primitives|dataSources|entities|clock)\??\._([A-Za-z]\w*)\b/g;
   const BRACKET = /\[\s*['"`]_([A-Za-z]\w*)['"`]\s*\]/g;
+  // Not Cesium's: vector-tile's own layer fields, read where tiles are decoded.
+  const NOT_CESIUM = new Map([
+    ['src/layers/streetLevel/tileMath.js', new Set(['features'])],
+  ]);
   const offenders = [];
   for (const [file, code] of sources) {
     for (const [, name] of code.matchAll(/\._([A-Za-z]\w*)\b/g))
-      if (cesiumPrivate.has(name) && !coreOwn.has(name))
+      if (
+        cesiumPrivate.has(name) &&
+        !coreOwn.has(name) &&
+        !NOT_CESIUM.get(file)?.has(name)
+      )
         offenders.push(`${file} ._${name}`);
     for (const pattern of [CESIUM_RECEIVER, BRACKET])
       for (const [, name] of code.matchAll(pattern))

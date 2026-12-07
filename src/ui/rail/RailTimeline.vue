@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
 import { formatUtcDayMonth, t } from '../../i18n/index.js';
-import { utcClock } from './utcClock.js';
+import { utcClock } from '../contextTime.js';
 import UiButton from '../kit/UiButton.vue';
 import UiSlider from '../kit/UiSlider.js';
 
@@ -21,7 +21,7 @@ const props = defineProps({
 
 const utc = (tick) =>
   Number.isFinite(Date.parse(tick))
-    ? `${formatUtcDayMonth(tick)} ${utcClock(tick)}`
+    ? `${formatUtcDayMonth(tick)} ${utcClock(tick)} UTC`
     : '';
 
 // What the slider shows: the owner's ticks, index and readout, frozen while
@@ -151,8 +151,8 @@ const act = (fn) => {
         @click="act(() => onStep(1))"
         >›</UiButton
       ><div class="rail-timeline-endpoints"
-        ><span>{{ utcClock(shown.ticks[0]) }}</span
-        ><span>{{ utcClock(shown.ticks.at(-1)) }}</span></div
+        ><span>{{ utcClock(shown.ticks[0]) }} UTC</span
+        ><span>{{ utcClock(shown.ticks.at(-1)) }} UTC</span></div
       ></div
     ><div class="rail-timeline-controls"
       ><UiButton

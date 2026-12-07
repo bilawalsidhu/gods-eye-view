@@ -9,9 +9,10 @@ const contract = (layers, methods) =>
 /** Acquisition contracts and their consumers; records remain family-specific. */
 export const CATALOG_SOURCE_CONTRACTS = Object.freeze({
   directions: contract(['directions'], ['getRoute']),
+  // search(query) honours query.maxRecords. Context requests one page per collection.
   'recent-imagery': contract(
     ['recent-imagery'],
-    ['searchHls', 'getThumbnail', 'getTileTemplate'],
+    ['search', 'getThumbnail', 'getTileTemplate'],
   ),
   flights: contract(['flights'], ['getSnapshot']),
   // Optional `getIdentities`: the military registry's background refresh

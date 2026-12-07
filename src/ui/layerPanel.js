@@ -16,8 +16,7 @@ import {
   layerSourceText,
 } from './layerNames.js';
 export { localizeLayerName } from './layerNames.js';
-import { WEATHER_LIST_LAYERS } from './contextLists.js';
-import { WEATHER_PANEL_LAYER_IDS, createWeatherPanel } from './weatherPanel.js';
+import { WEATHER_PANEL_LAYER_IDS } from './contextLists.js';
 import { createNewsPanel } from './newsPanel.js';
 import { watchDisplayed } from './displayWatch.js';
 import { onPanelOpening } from './rail/panelContent.js';
@@ -33,6 +32,88 @@ import {
   onLocaleChange,
   t,
 } from '../i18n/index.js';
+
+function weatherProductControls(controls) {
+  const {
+    settings = [],
+    toggles = [],
+    actions = [],
+    lines = [],
+    result = null,
+  } = controls.summary ?? {};
+  const range = settings.find((setting) => setting.range)?.range;
+  const slider = range && {
+    ...range,
+    valueText: `${range.value}${range.unit || ''}`,
+    previewText: (value) => `${value}${range.unit || ''}`,
+    params: (value) => ({ [range.param]: value }),
+  };
+  // A group's label names its chips.
+  const grouped = (label, chips) =>
+    chips.map((chip) => (label ? { ...chip, group: label } : chip));
+  const chips = [
+    ...settings.flatMap((setting) =>
+      grouped(setting.label, setting.chips || []),
+    ),
+    ...(controls.sublists || []).flatMap((group) =>
+      grouped(
+        group.title,
+        (group.tiles || []).map((tile) => ({
+          ...tile,
+          label: [tile.label, tile.value, tile.note].filter(Boolean).join(' '),
+        })),
+      ),
+    ),
+    ...toggles.map((toggle) => ({ ...toggle, active: toggle.on })),
+    ...actions.map((item) => ({ ...item, action: true })),
+  ];
+  if (result?.clear)
+    chips.push({
+      ...result.clear,
+      id: 'clear-result',
+      label: result.clear.label || t('Clear reading'),
+      action: true,
+    });
+  // The captured reading inline with its model and valid time, its
+  // explanation in the title, then status lines.
+  const resultLines = result?.lines || [];
+  const resultLine = (id) => resultLines.find((line) => line.id === id)?.text;
+  const placed = new Set(['scalar', 'wind', 'explanation']);
+  const reading = result
+    ? [
+        result.label,
+        resultLine('scalar'),
+        resultLine('wind'),
+        ...resultLines
+          .filter((line) => !placed.has(line.id))
+          .map((line) => line.text),
+      ]
+    : [];
+  // Status lines (a provider still loading or refused, a model field missing,
+  // a storm's track/cone not yet matching its advisory, a forecast that does
+  // not follow history) and a source note; a selected storm's own lines stay
+  // in its list.
+  const status = lines
+    .filter(
+      (line) =>
+        line.id === 'note' ||
+        line.id === 'geometry' ||
+        line.id === 'history' ||
+        /^(provider-|model-)/.test(line.id || ''),
+    )
+    .map((line) => line.text);
+  const info = [...reading, ...status].filter(Boolean).join(' · ');
+  const infoTitle = resultLine('explanation') || result?.title || '';
+  // Only a categorical legend (a storm's track and cone) goes to the row; a
+  // graded scale shows in Inspect.
+  const legend =
+    controls.legendCategorical && controls.legend?.length
+      ? controls.legend
+      : null;
+  return chips.length || slider || info || legend
+    ? { chips, slider, info, infoTitle, ...(legend ? { legend } : {}) }
+    : null;
+}
 
 function lifecycleStateLabel(lifecycleState) {
   return t(lifecycleState === 'enabling' ? msg('ENABLING') : msg('DISABLING'));
@@ -266,8 +347,6 @@ export function presentLayerToggle(layer) {
 }
 
 const RECENT_IMAGERY_ID = 'recent-imagery';
-/** Marks the scene time as moved among the dirty layer ids. */
-const TIME = Symbol('time');
 
 /**
  * Layer rows over supplied state and actions. The standard row container's Finder
@@ -357,13 +436,6 @@ export class LayerPanel {
     this._offTime?.();
     this._offTime =
       this.weatherClock?.subscribe?.(() => this._onTimeMoved()) ?? null;
-    this._weatherPanel?.destroy();
-    this._weatherPanel = createWeatherPanel({
-      clock: this.weatherClock,
-      container:
-        container?.ownerDocument?.getElementById?.('weather-panel-body'),
-      setLayerParams: this.setLayerParams,
-    });
     this._newsPanel?.destroy();
     this._newsPanel = createNewsPanel({
       container: container?.ownerDocument?.getElementById?.('news-panel-body'),
@@ -373,8 +445,8 @@ export class LayerPanel {
     this._renderToggles();
   }
   /**
-   * Host the Recent Imagery readout in its rail body, like the weather
-   * readout. The application supplies the factory once the layer, viewer and
+   * Host the Recent Imagery readout in its rail body.
+   * The application supplies the factory once the layer, viewer and
    * box tool exist; a remount rebuilds the readout in place.
    * @param {((container: HTMLElement) => { destroy: () => void } | null) | null} factory
    */
@@ -468,8 +540,7 @@ export class LayerPanel {
    */
   invalidate(layerId) {
     if (this._destroyed) return;
-    if (typeof layerId === 'string' || layerId === TIME)
-      this._dirty.add(layerId);
+    if (typeof layerId === 'string') this._dirty.add(layerId);
     else this._dirtyAll = true;
     if (this._cancelFrame) return;
     const frame = () => {
@@ -499,12 +570,6 @@ export class LayerPanel {
     this._dirtyAll = false;
     this._dirty.clear();
     this._paint({ whileShown: true, only });
-    if (
-      !only ||
-      WEATHER_LIST_LAYERS.some((id) => only.has(id)) ||
-      only.has(TIME)
-    )
-      this._refreshWeatherPanel();
     if (!only || only.has('news')) this._refreshNewsPanel();
     if (!only || only.has(RECENT_IMAGERY_ID))
       this._recentImageryPanel?.update?.();
@@ -523,15 +588,8 @@ export class LayerPanel {
   /** The scene time moved: the rows and readouts that follow it are dirty. */
   _onTimeMoved() {
     if (this._destroyed) return;
-    let dirty = false;
     for (const id of this._timeFollowers)
-      if (this.isEnabled(id)) {
-        this._dirty.add(id);
-        dirty = true;
-      }
-    // The Weather readout's frame time and ages are read from the time.
-    if (WEATHER_LIST_LAYERS.some((id) => this.isEnabled(id))) dirty = true;
-    if (dirty) this.invalidate(TIME);
+      if (this.isEnabled(id)) this.invalidate(id);
   }
   _isDisplayed(element) {
     return this._displayWatches.get(element)?.shown() ?? true;
@@ -557,8 +615,6 @@ export class LayerPanel {
     this._owedLists.clear();
     this._offTime?.();
     this._offTime = null;
-    this._weatherPanel?.destroy();
-    this._weatherPanel = null;
     this._newsPanel?.destroy();
     this._newsPanel = null;
     this._recentImageryPanel?.destroy();
@@ -608,7 +664,8 @@ export class LayerPanel {
         id: layer.id,
         container,
         count: !readout,
-        controls: controls && !readout,
+        controls:
+          controls && (!readout || WEATHER_PANEL_LAYER_IDS.includes(layer.id)),
         info: false,
       });
     }
@@ -616,13 +673,11 @@ export class LayerPanel {
     this._removers.push(
       onLocaleChange(() => {
         this._paint();
-        this._refreshWeatherPanel();
         this._refreshNewsPanel();
       }),
     );
     this._paint();
     this._removers.push(this.finder.onInputs(() => this._onFinderInputs()));
-    this._refreshWeatherPanel();
     this._refreshNewsPanel();
   }
 
@@ -789,21 +844,16 @@ export class LayerPanel {
    * is hidden while the layer is off (or while a dependency owner has
    * surrendered it), so a quiet row stays quiet. Chips and list items are
    * keyed, so the refresh a chip's own click triggers keeps keyboard focus.
-   * It records on `row` what persists across paints: a readout drops the
-   * controls for good, and a shown info line stays.
+   * A shown info line stays mounted across paints.
    */
   _presentControls(row, layer) {
     // A quiet row stays quiet while off, except Data Library rows, whose
     // actions (zoom, remove) work on a layer that is off.
     const controls =
       layer.enabled || layer.libraryEntryId
-        ? this._rowControlsFor(layer.id)
+        ? this._controlsFor(layer.id)
         : null;
-    if (controls?.readout) {
-      // The row became a rail readout: its controls go for good.
-      row.controls = false;
-      return null;
-    }
+    if (!controls && WEATHER_PANEL_LAYER_IDS.includes(layer.id)) return null;
     // A chip's count is shortened as the row's is.
     const chips = (controls?.chips || []).map((chip) =>
       Number.isFinite(chip.count)
@@ -818,10 +868,12 @@ export class LayerPanel {
           ? String(item.label)
           : `${item.label} ${formatCount(item.count)}`,
     }));
-    const infoText = controls?.info ? String(controls.info) : '';
-    const alert = controls?.alert;
-    const segmented = controls?.segmented || null;
-    const slider = controls?.slider || null;
+    // Controls a Context card shows instead stay off the row.
+    const inCard = Boolean(controls?.filtersInCard);
+    const infoText = controls?.info && !inCard ? String(controls.info) : '';
+    const alert = inCard ? null : controls?.alert;
+    const segmented = (!inCard && controls?.segmented) || null;
+    const slider = (!inCard && controls?.slider) || null;
     const range = controls?.range || null;
     // An element of the page lent to the row while it shows (RowPanel.vue).
     const panel = typeof controls?.panel === 'string' ? controls.panel : null;
@@ -884,13 +936,22 @@ export class LayerPanel {
     }
   }
 
+  _controlsFor(id) {
+    const controls = this._rowControlsFor(id);
+    return controls?.readout
+      ? WEATHER_PANEL_LAYER_IDS.includes(id)
+        ? weatherProductControls(controls)
+        : null
+      : controls;
+  }
+
   // Re-read the live descriptor rather than trusting the rendered chip, so a
   // stale row can never apply an inverted toggle. Unmounted rows keep their
   // listeners, so a click from a released generation is dropped.
   _selectChip(id, chipId, generation = this._generation) {
     if (this._destroyed || this._generation !== generation) return;
     // A switch option carries the same fields as a chip.
-    const live = this._rowControlsFor(id);
+    const live = this._controlsFor(id);
     const chip = [
       ...(live?.chips || []),
       ...(live?.segmented?.options || []),
@@ -906,7 +967,7 @@ export class LayerPanel {
   // to params through the current descriptor.
   _moveSlider(id, sliderId, value, generation = this._generation) {
     if (this._destroyed || this._generation !== generation) return;
-    const slider = this._rowControlsFor(id)?.slider;
+    const slider = this._controlsFor(id)?.slider;
     if (
       !slider ||
       slider.id !== sliderId ||
@@ -938,21 +999,6 @@ export class LayerPanel {
     );
     if (item && !item.disabled && item.params)
       this.setLayerParams(id, item.params, { origin: 'user' });
-  }
-
-  _refreshWeatherPanel() {
-    this._weatherPanel?.update(
-      this.getAll()
-        .filter(
-          (layer) => layer.enabled && WEATHER_LIST_LAYERS.includes(layer.id),
-        )
-        .map((layer) => ({
-          id: layer.id,
-          icon: layer.icon,
-          auto: Boolean(this._isAutoLayer?.(layer.id)),
-          ...this._rowControlsFor(layer.id),
-        })),
-    );
   }
 
   /** Feed the News rail panel the view the news layer publishes while on. */

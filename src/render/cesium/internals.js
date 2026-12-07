@@ -203,45 +203,6 @@ export function cameraFlightActive(camera) {
 }
 
 /**
- * Aim Cesium's flight-destination pre-load at `view` (a Cesium `setView`
- * spec), seen through a copy of `frustum`. Sets the scene's private
- * `preloadFlightCamera` and `preloadFlightCullingVolume`, from which 3D
- * tilesets request tiles each frame while the camera's `canPreloadFlight()` holds.
- * @returns {object} The pre-load camera, now at `view`.
- */
-export function aimFlightPreload(scene, frustum, view) {
-  const preload = scene.preloadFlightCamera;
-  frustum.clone(preload.frustum);
-  preload.setView(view);
-  scene.preloadFlightCullingVolume = preload.frustum.computeCullingVolume(
-    preload.positionWC,
-    preload.directionWC,
-    preload.upWC,
-  );
-  return preload;
-}
-
-/**
- * Run the flight-destination pre-load (`aimFlightPreload`) with no Cesium
- * flight under way, while `allowed()` holds: `camera.canPreloadFlight`,
- * marked private, is true only during Cesium's own `flyTo`. Returns the
- * function that gives the camera its own check back.
- * @param {object} camera Cesium Camera.
- * @param {() => boolean} allowed
- * @returns {() => void}
- */
-export function holdFlightPreload(camera, allowed) {
-  const base = camera.canPreloadFlight;
-  const check = function () {
-    return allowed() || base.call(this);
-  };
-  camera.canPreloadFlight = check;
-  return () => {
-    delete camera.canPreloadFlight;
-  };
-}
-
-/**
  * Run the camera's `changed` check, as a scene does once a frame. For a
  * camera driven without a scene (the reference camera traces).
  * @param {object} camera Cesium Camera.

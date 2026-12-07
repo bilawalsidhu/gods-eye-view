@@ -33,7 +33,7 @@ export function createControls({ state: layerState, parts }) {
      * query engine. On demand only (once per spoken query); [] while the
      * layer is off.
      * @param {number} [maxCount=Infinity] Most records to return.
-     * @returns {Array<Object>} {id, name, city, lat, lon, bikesAvailable, docksAvailable, capacity, renting}.
+     * @returns {Array<Object>} {id, name, city, lat, lon, bikesAvailable, docksAvailable, capacity, renting, returning, installed}.
      */
     getAnalystRecords(maxCount = Infinity) {
       if (!layerState._enabled) return [];
@@ -57,6 +57,8 @@ export function createControls({ state: layerState, parts }) {
           docksAvailable: num(record.docksAvailable),
           capacity: num(record.capacity),
           renting: record.isRenting !== false,
+          returning: record.isReturning !== false,
+          installed: record.isInstalled !== false,
         });
       }
       return result;

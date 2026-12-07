@@ -269,7 +269,9 @@ export function createTrails({ state, services, parts, source }) {
     entry.pathRevision = -1;
     prepareEntry(entry);
     update();
-    const feed = getRegisteredTransitFeed(entry.feedId);
+    const feed =
+      state._activeFeeds?.get(entry.feedId) ||
+      getRegisteredTransitFeed(entry.feedId);
     if (feed?.historyRetention) {
       const controller = new AbortController();
       historyRequest = controller;

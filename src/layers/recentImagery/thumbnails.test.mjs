@@ -507,3 +507,25 @@ test('missing or malformed presence evidence cannot prove thumbnail pixels', asy
     loader.destroy();
   }
 });
+
+test('a day whose scene list changed is probed again', async () => {
+  const calls = [];
+  const { loader } = fixture({
+    requestThumbnail: async (day) => {
+      calls.push(day);
+      return new Response(null, { headers: { 'Data-Present': 'false' } });
+    },
+  });
+  const day = { ...candidate('S2', '2026-09-18'), granules: [{ id: 'A' }] };
+  loader.request(day, BOX);
+  await settle();
+  assert.equal(loader.get(day.key).status, 'empty');
+  loader.request({ ...day, granules: [...day.granules, { id: 'B' }] }, BOX);
+  assert.equal(loader.get(day.key).status, 'unknown');
+  await settle();
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    calls[1].granules.map((scene) => scene.id),
+    ['A', 'B'],
+  );
+});

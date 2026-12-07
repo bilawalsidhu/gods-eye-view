@@ -14,6 +14,7 @@ import {
   storiesOpener,
 } from '../stories/boot.js';
 import { t } from '../i18n/index.js';
+import { imageryInInspect, lastLoadedCounts } from '../ui/contextLists.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -290,6 +291,8 @@ export function createApplicationTools({
       // An application's own tile and dataset fetches, when it keeps them in
       // its own cache.
       fetchImpl: library.fetchImpl ?? undefined,
+      // A removed entry's kept count goes, its layer registered or not.
+      onRemoved: (layerId) => lastLoadedCounts.drop(layerId),
       fetchTile: library.fetchTile ?? null,
       fetchData: library.fetchData ?? null,
       requireCatalog: library.requireCatalog === true,
@@ -336,6 +339,7 @@ export function createApplicationTools({
   const recentImagery = dataManager.layers.get('recent-imagery')?.module;
   if (recentImagery) {
     recentImagery.attachTileset(tileset);
+    let imageryPanel = null;
     const imageryBoxTool = initImageryBoxTool({
       viewer,
       onBox: (box) => recentImagery.setBox(box),
@@ -345,17 +349,23 @@ export function createApplicationTools({
       onActive: (active) => recentImagery.setToolActive(active),
       // The tool takes Escape in a capture listener, so the panel's order
       // (clear a preview before cancelling the tool) is applied here.
-      onEscape: () => recentImagery.clearPreview(),
+      onEscape: () => {
+        imageryPanel?.cancelPendingShow();
+        return recentImagery.clearPreview();
+      },
     });
-    // The readout mounts in its rail body through the layer panel, like the
-    // weather readout.
-    data.presentation.attachRecentImagery((container) =>
-      createRecentImageryPanel({
-        container,
-        viewer,
-        layer: recentImagery,
-        tool: imageryBoxTool,
-      }),
+    // It shows in Inspect, not a tab of its own.
+    data.presentation.attachRecentImagery(
+      (container) =>
+        (imageryPanel = createRecentImageryPanel({
+          container,
+          viewer,
+          layer: recentImagery,
+          tool: imageryBoxTool,
+          onPresence: (state) => {
+            imageryInInspect.value = Boolean(state);
+          },
+        })),
     );
     // The live gate's handle (scripts/qa-recent-imagery.mjs).
     const recentImageryHandle = { layer: recentImagery, tool: imageryBoxTool };
@@ -364,6 +374,7 @@ export function createApplicationTools({
       if (window.__gevRecentImagery === recentImageryHandle)
         delete window.__gevRecentImagery;
       data.presentation.attachRecentImagery(null);
+      imageryPanel = null;
       imageryBoxTool?.destroy();
     });
   }

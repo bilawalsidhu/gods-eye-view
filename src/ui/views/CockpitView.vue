@@ -137,15 +137,6 @@ const tickStyle = (tick) =>
     <div v-if="generic && hud.veil" class="cockpit-veil" :class="{ streaks: hud.veil.streaks }" :style="veilStyle" aria-hidden="true"></div>
     <!-- In orbit the picture keeps only the nadir reticle, readout and zoom. -->
     <CockpitOrbital v-if="orbital" />
-    <!-- A bridge looks out through straight window mullions: a header beam,
-         two pane posts and the sill either side of the console. -->
-    <svg v-if="bridge" class="cockpit-frame-lines cockpit-bridge-frame" viewBox="0 0 1200 720" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-      <g fill="none" stroke="currentColor">
-        <path d="M0 96H1200 M0 101H1200"/>
-        <path d="M324 101V600 M876 101V600"/>
-        <path d="M0 600H324 M876 600H1200"/>
-      </g>
-    </svg>
     <div v-if="!orbital" class="cockpit-visor-shell" aria-hidden="true">
       <!-- A ship's bridge keeps no roll arc or pitch ladder. -->
       <div v-if="!bridge && !generic" class="cockpit-roll-arc">
@@ -172,7 +163,7 @@ const tickStyle = (tick) =>
         </svg>
         <small id="cockpit-route-direction-label">{{ direction.label }}</small>
       </div>
-      <div v-if="!generic" class="cockpit-visor-status cockpit-visor-status-left">{{ bridge ? t('BRIDGE WINDOW · FWD') : t('OPTICAL PLANE · 01') }}</div>
+      <div v-if="!generic && !bridge" class="cockpit-visor-status cockpit-visor-status-left">{{ t('OPTICAL PLANE · 01') }}</div>
       <div v-if="!generic" class="cockpit-visor-status cockpit-visor-status-right">{{ bridge ? (hud.trackSource === 'course' ? t('COURSE HOLD · AIS') : hud.trackSource === 'heading' ? t('HEADING HOLD · AIS') : t('NO HEADING · AIS')) : t('VISOR LOCK · ACTIVE') }}</div>
     </div>
     <div v-if="!orbital && !generic" id="cockpit-speed-rim" class="cockpit-altitude-rim cockpit-speed-rim" v-class-toggle="{ unavailable: hud.speedRim.unavailable }">

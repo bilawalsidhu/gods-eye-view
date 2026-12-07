@@ -1,7 +1,7 @@
 import { h, render } from 'vue';
 import RailTimeline from './rail/RailTimeline.vue';
 
-export { utcClock } from './rail/utcClock.js';
+export { utcClock } from './contextTime.js';
 
 /**
  * Stable native transport with local preview and a coalesced 150 ms drag

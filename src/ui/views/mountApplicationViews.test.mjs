@@ -164,7 +164,7 @@ async function countInspector(t, requestServices, constructControls) {
     flyToBounds,
     stop,
     count: () =>
-      host.querySelector('.view-context__tile[data-layer="satellites"] strong')
+      host.querySelector('.view-context__tile[data-count-layer="satellites"] strong')
         ?.textContent,
     async show() {
       styleManager.setPanelCollapsed('global-context-panel', false);

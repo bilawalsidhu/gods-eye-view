@@ -239,3 +239,15 @@ test('weather shell supplies live imagery hosts to wind and observations and rel
   owner.disconnect();
   for (const id of ids) assert.equal(attached.get(id), null);
 });
+
+test('the shell supplies city navigation to mapped cameras and releases it', (t) => {
+  const { owner } = bindings(t);
+  let attached;
+  owner.attachDataManager({
+    layers: new Map([['alpr-cameras', { module: { attachShellServices(services) { attached = services; } } }]]),
+    subscribe: () => () => {},
+  });
+  assert.equal(typeof attached.runNavigation, 'function');
+  owner.disconnect();
+  assert.equal(attached, null);
+});

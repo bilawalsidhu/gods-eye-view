@@ -27,15 +27,17 @@ export const ORBITAL_EARTH_RADIUS_M = 6371008.8;
  * its longitude wrapped to [-180, 180).
  * @returns {{lat: number, lon: number}} Degrees.
  */
-export function orbitalDestination(latDeg, lonDeg, bearingDeg, distanceM) {
+export function orbitalDestination(latDeg, lonDeg, bearingDeg, distanceM, out) {
   const point = greatCircleDestination(
     latDeg,
     lonDeg,
     bearingDeg,
     distanceM,
     ORBITAL_EARTH_RADIUS_M,
+    out,
   );
-  return { lat: point.lat, lon: wrapLongitude(point.lon) };
+  point.lon = wrapLongitude(point.lon);
+  return point;
 }
 
 /**
@@ -670,32 +672,11 @@ function ellipsoidTerrainLevelErrorM(level) {
 const MAX_TERRAIN_LEVEL = 30;
 
 /**
- * The terrain level Cesium refines to under a view where a CSS pixel
- * covers `metresPerPixel`: the first whose geometric error
- * (`terrainLevelErrorM`, the provider's getLevelMaximumGeometricError)
- * spans no more than `maximumScreenSpaceError` pixels (QuadtreePrimitive's
- * screenSpaceError divides the error by the ground a pixel covers).
- */
-export function terrainLevelForView(
-  terrainLevelErrorM,
-  metresPerPixel,
-  maximumScreenSpaceError,
-) {
-  const sse = maximumScreenSpaceError > 0 ? maximumScreenSpaceError : 2;
-  let level = 0;
-  while (
-    level < MAX_TERRAIN_LEVEL &&
-    !(terrainLevelErrorM(level) / metresPerPixel <= sse)
-  )
-    level += 1;
-  return level;
-}
-
-/**
  * The imagery level Cesium draws under the view, and so the one to pre-load.
- * Cesium refines the terrain under the view to `terrainLevelForView`, then
- * drapes the imagery level whose texel spacing is nearest that level's
- * geometric error (ImageryLayer's
+ * Cesium refines the terrain tile under the view while its geometric error
+ * spans more than `maximumScreenSpaceError` pixels (QuadtreePrimitive's
+ * screenSpaceError: error over the ground a pixel covers), then drapes the
+ * imagery level whose texel spacing is nearest that error (ImageryLayer's
  * getLevelWithMaximumTexelSpacing, rounded): about one to two screen pixels
  * per texel, not one. Fog, which below 800 km can only coarsen the choice,
  * is left out. Clamped to the provider's levels; null without a usable input.
@@ -725,11 +706,13 @@ export function imageryLevelForView(
   },
 ) {
   if (!(metresPerPixel > 0) || !Number.isFinite(latitudeDeg)) return null;
-  const terrainLevel = terrainLevelForView(
-    terrainLevelErrorM,
-    metresPerPixel,
-    maximumScreenSpaceError,
-  );
+  const sse = maximumScreenSpaceError > 0 ? maximumScreenSpaceError : 2;
+  let terrainLevel = 0;
+  while (
+    terrainLevel < MAX_TERRAIN_LEVEL &&
+    !(terrainLevelErrorM(terrainLevel) / metresPerPixel <= sse)
+  )
+    terrainLevel += 1;
   const errorM = terrainLevelErrorM(terrainLevel);
   if (!(errorM > 0)) return null;
   const rootTiles = tilingScheme?.getNumberOfXTilesAtLevel?.(0) || 1;

@@ -1,6 +1,10 @@
 import { findCamera, findFrame } from '../../render/rendererOf.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
 import { forgetPlacedAircraft } from '../flights/placed.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 
 export function createLifecycle({
   flightState,
@@ -138,6 +142,12 @@ export function createLifecycle({
           flightState._lastFleetTickMs = 0;
         });
       }
+      if (!flightState._spotlightUnsub) {
+        flightState._spotlightUnsub = subscribeSpotlight(() => {
+          flightState._lastFleetTickMs = 0;
+          services.render?.governorRequestRender?.('military-spotlight');
+        });
+      }
       flightState.timeline?.start();
     },
 
@@ -180,6 +190,11 @@ export function createLifecycle({
         flightState._moveEndRemove();
         flightState._moveEndRemove = null;
       }
+      if (flightState._spotlightUnsub) {
+        flightState._spotlightUnsub();
+        flightState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('military');
     },
 
     /**
@@ -222,6 +237,11 @@ export function createLifecycle({
         flightState._moveEndRemove();
         flightState._moveEndRemove = null;
       }
+      if (flightState._spotlightUnsub) {
+        flightState._spotlightUnsub();
+        flightState._spotlightUnsub = null;
+      }
+      clearSpotlightLayerCount('military');
       parts.rendering._releaseModels();
       parts.icons._disposeIcons();
       parts.tracking._disposeTrackedIcon();

@@ -30,6 +30,7 @@ const AIRCRAFT_FIELDS = {
   callsign: ['t'],
   icao24: ['t'],
   originCountry: ['t'],
+  flag: ['t'],
   operator: ['t'],
   aircraftClass: ['t'],
   military: ['f'],
@@ -137,8 +138,13 @@ const layers = [
         name: ['t'],
         mmsi: ['t'],
         shipType: ['t'],
+        vesselCategory: ['t'],
+        flag: ['t'],
         destination: ['t'],
       },
+      viewportLoaded: true,
+      viewportAreas: true,
+      viewportNote: 'the ships layer loads by viewport',
     },
   },
   {
@@ -425,7 +431,9 @@ const layers = [
     id: 'military-installations',
     aliases: ['military bases', 'bases', 'installations'],
     context: true,
-    query: { fields: { name: ['t'], class: ['t'], kind: ['t'] } },
+    query: {
+      fields: { name: ['t'], originalName: ['t'], class: ['t'], kind: ['t'] },
+    },
   },
   {
     id: 'local-datacenters',

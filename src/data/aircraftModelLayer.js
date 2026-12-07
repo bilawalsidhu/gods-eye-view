@@ -1510,6 +1510,9 @@ export function createAircraftModels({
       state._scratchFleetRenderTime,
     );
     afterReplan(renderTime, t, nowMs, pose?.position ?? null, pose);
+    // Reconcile spotlight visibility (`isolate` / `exclude`) & live counts
+    // before focus de-emphasis and 3D model eligibility.
+    parts.icons._syncSpotlightHidden?.(nowMs);
     const focusTarget = getFocusTarget();
     parts.icons._focusIcons(t, nowMs, focusTarget);
     // Airborne helicopters in view step their rotor frame (none: no work).
@@ -1558,6 +1561,8 @@ export function createAircraftModels({
       // `_updateTrackedModel`), so selecting it never changes its form; in
       // cockpit it is the airframe you sit in, and takes no slot.
       if (icao === state._trackedIcao && state._cockpitContactMode) continue;
+      // Spotlight-hidden contacts (`isolate`/`exclude`) must not draw 3D models.
+      if (icons.spotlightHidden?.(icao)) continue;
       // A converted TR-3B renders as an icon and can never take a model, so
       // it must not occupy a CAP SLOT either — excluded here at selection time,
       // not just at the handoff below, or accumulated conversions would starve
@@ -1648,6 +1653,7 @@ export function createAircraftModels({
         const iconPos = icons.position(icao, t);
         if (
           icons.unseen?.(icao) ||
+          icons.spotlightHidden?.(icao) ||
           !parts.icons._aboveHorizon(iconPos, occluder)
         ) {
           exitingModels.delete(icao);

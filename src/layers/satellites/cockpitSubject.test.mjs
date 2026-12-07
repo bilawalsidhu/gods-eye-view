@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { json2satrec } from 'satellite.js';
+import { json2satrec, twoline2satrec } from 'satellite.js';
 import { createState } from './state.js';
 import { createControls } from './controls.js';
 import { createOrbits } from './orbits.js';
 import { createLabels } from './labels.js';
 import { createTracking } from './tracking.js';
 import { createRendering } from './rendering.js';
+import {
+  BUDGET_DISSOLVE_MS,
+  createSatelliteViewSprites,
+} from './viewSprites.js';
+import { claimSelection, releaseSelection } from '../../data/clickSelect.js';
 import { createCatalog } from './catalog.js';
 import { createLifecycle } from './lifecycle.js';
 import { createInteraction } from './interaction.js';
@@ -20,6 +25,8 @@ import {
 import { groundTrackBearingDeg } from './orbits.js';
 import { indexImagingSensors } from './sensors.js';
 import { ISS_NORAD, TRACKED_ORBIT_COLOR } from './policy.js';
+import { createStationPanel } from './stationPanel.js';
+import { trackedStation } from './stationModels.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { fakeInput } from '../../input/testDoubles.mjs';
@@ -31,20 +38,40 @@ import {
 
 const COMPANION = 25545;
 const GPS = 32711;
+const IMAGER = 60001; // Synthetic orbit and catalog number.
+const STARLINK = 44713;
 
-function tle(name, id, motion = '15.48899044', inclination = ' 51.6326') {
+/** The companion's mean anomaly: the ISS's own, so docked to it. */
+const DOCKED = ' 88.1156';
+/** A degree on along the same orbit, about 120 km: apart from the ISS. */
+const APART = ' 89.1156';
+
+function tle(
+  name,
+  id,
+  motion = '15.48899044',
+  inclination = ' 51.6326',
+  anomaly = DOCKED,
+) {
   // Owned synthetic element sets; never live requests. The station pair
   // share elements, so the companion is docked to the ISS.
-  return `${name}\n1 ${id}U 98067A   26289.78971908  .00007803  00000+0  15012-3 0  9995\n2 ${id} ${inclination}  58.3278 0006748 271.9059  88.1156 ${motion}590607`;
+  return `${name}\n1 ${id}U 98067A   26289.78971908  .00007803  00000+0  15012-3 0  9995\n2 ${id} ${inclination}  58.3278 0006748 271.9059 ${anomaly} ${motion}590607`;
 }
 
-const GROUP_TEXT = {
-  stations: [
-    tle('ISS (ZARYA)', ISS_NORAD),
-    tle('PROGRESS-MS 31', COMPANION),
-  ].join('\n'),
-  'gps-ops': tle('GPS FIXTURE', GPS, ' 2.00563000', ' 55.0000'),
-};
+/** Each group's elements, with the companion at `companionAnomaly`. */
+function groupText(group, companionAnomaly) {
+  if (group === 'stations')
+    return [
+      tle('ISS (ZARYA)', ISS_NORAD),
+      tle('PROGRESS-MS 31', COMPANION, undefined, undefined, companionAnomaly),
+    ].join('\n');
+  if (group === 'gps-ops')
+    return tle('GPS FIXTURE', GPS, ' 2.00563000', ' 55.0000');
+  // The dense catalog (the Starlink shell), once asked for.
+  if (group === 'starlink')
+    return tle('STARLINK FIXTURE', STARLINK, '15.05000000', ' 53.0000');
+  return '';
+}
 
 /** The layer's live draw set whose id ends with `suffix`. */
 function drawnSet(f, suffix) {
@@ -150,15 +177,26 @@ const SENSORS = indexImagingSensors({
 });
 
 /**
+ * The whole layer over a fake draw port. `companionAnomaly` places the
+ * companion on the ISS (DOCKED) or apart from it (APART); `refresh` brings
+ * it new elements with the layer's five-minute catalog update.
+ *
  * @param {object} t The test context.
- * @param {{realFocus?: boolean}} [options] `realFocus` publishes through the
- *   shared focus rectangle, with a query port that projects every point to
- *   the screen centre.
+ * @param {{companionAnomaly?: string, realFocus?: boolean}} [options]
+ *   `realFocus` publishes through the shared focus rectangle, with a query
+ *   port that projects every point to the screen centre.
  */
-async function fixture(t, { realFocus = false } = {}) {
+async function fixture(
+  t,
+  { companionAnomaly = DOCKED, realFocus = false, imagingSprites = false } = {},
+) {
+  const elements = { companionAnomaly };
   const source = {
     async readGroup(group) {
-      const text = GROUP_TEXT[group] || '';
+      const text =
+        imagingSprites && group === 'sar'
+          ? tle('ICEYE-X59', IMAGER, '15.23000000', ' 97.0000', APART)
+          : groupText(group, elements.companionAnomaly);
       return { ok: true, status: 200, text, stale: false };
     },
     async readSatcat(group) {
@@ -223,6 +261,7 @@ async function fixture(t, { realFocus = false } = {}) {
   })) {
     parts[name] = factory(context);
   }
+  if (imagingSprites) parts.viewSprites = createSatelliteViewSprites(context);
   parts.stationPanel = { _syncStationPanel() {}, _destroyStationPanel() {} };
   const viewer = { canvas: new EventTarget(), scene: {} };
   const camera = fakeFollowCamera();
@@ -232,6 +271,7 @@ async function fixture(t, { realFocus = false } = {}) {
     camera,
     frame,
     ...(realFocus ? { query } : {}),
+    ...(imagingSprites ? { capabilities: new Set(['viewSheets']) } : {}),
   });
   const input = fakeInput(viewer);
   let frameNumber = 1;
@@ -274,6 +314,22 @@ async function fixture(t, { realFocus = false } = {}) {
     nextFrame() {
       frameNumber += 1;
       frame.step({ frame: frameNumber, time: Date.now() });
+    },
+    /** A frame on the docked scan's beat (once a second). */
+    nextScan() {
+      state._lastDockedScanMs = Number.NEGATIVE_INFINITY;
+      this.nextFrame();
+    },
+    /** The catalog update, with the companion at `anomaly`. */
+    async refresh(anomaly = elements.companionAnomaly) {
+      elements.companionAnomaly = anomaly;
+      const log = console.log;
+      console.log = noop;
+      try {
+        await parts.ingestion.methods.update(viewer);
+      } finally {
+        console.log = log;
+      }
     },
     ring: (id) => state._orbitPaths.get(id)?.item,
     detected: () =>
@@ -400,6 +456,43 @@ test('the tracked satellite is a subject read from the per-frame sample', async 
   assert.equal(f.methods.getCockpitPosition(target), target);
   assert.ok(Math.abs(toLonLatH(position).lat - subject.latitude) < 1e-6);
   f.parts.orbits.propagatePosition = propagate;
+});
+
+test('a post-tick overlay reads the dot the follow camera framed, even with the next sample prepared', async (t) => {
+  const f = await fixture(t);
+  let now = Date.UTC(2026, 9, 16, 12);
+  f.state._trackedFrameNowForTest = () => now;
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  for (let i = 0; i < 3; i++) {
+    const framed = { ...f.camera.followed.position() };
+    now += 16;
+    f.nextFrame();
+    const dot = drawnSet(f, ':tracked').items.get(String(ISS_NORAD)).pos;
+    assert.deepEqual(dot, framed);
+    assert.notDeepEqual(dot, f.state._trackedFrameCartesian);
+    const ground = {};
+    assert.deepEqual(
+      f.methods.getCockpitPosition({}, { drawnFor: ISS_NORAD, ground }),
+      dot,
+    );
+    assert.ok(Math.abs(ground.lon - toLonLatH(dot).lon) < 1e-7);
+    assert.equal(f.methods.getCockpitPosition({}, { drawnFor: GPS }), null);
+  }
+});
+
+test('the world track covers 1.75 periods with a sample at the exact cursor', async (t) => {
+  const f = await fixture(t);
+  const at = Date.UTC(2026, 9, 16, 12);
+  const satrec = f.state._catalog.get(ISS_NORAD).satrec;
+  const periodMs = (2 * Math.PI * 60000) / satrec.no;
+  const points = f.parts.orbits.computeGroundTrack(satrec, at);
+  assert.ok(Math.abs(at - points[0].atMs - periodMs / 2) < 0.01);
+  assert.ok(Math.abs(points.at(-1).atMs - at - periodMs * 1.25) < 0.01);
+  assert.equal(points.filter((p) => p.atMs === at).length, 1);
+  assert.ok(points.every((p, i) => i === 0 || points[i - 1].atMs < p.atMs));
+  const now = f.parts.orbits.propagatePosition(satrec, new Date(at));
+  assert.equal(points.find((p) => p.atMs === at).longitude, now.longitude);
 });
 
 test('the subject says what it is, which TLE it flies, and who owns and runs it', async (t) => {
@@ -559,6 +652,83 @@ test('untracking a held subject gives its marks back', async (t) => {
   assert.equal(f.ring(ISS_NORAD), undefined, 'untracked, its ring is gone');
   assert.equal(f.state._points.get(COMPANION).show, true);
   assert.equal(f.state._points.get(ISS_NORAD).show, true);
+});
+
+test('an imaging satellite keeps its orbital subject and regains its dot beyond the sprite band', async (t) => {
+  let now = Date.UTC(2026, 9, 17);
+  t.mock.method(Date, 'now', () => now);
+  const f = await fixture(t, { imagingSprites: true });
+  assert.equal(f.track(IMAGER), true);
+  f.nextFrame();
+  assert.equal(f.methods.getCockpitSubject().satelliteClass, 'imaging');
+  const pos = f.methods.getCockpitPosition();
+  let range = 500_000;
+  t.mock.method(f.camera, 'pose', () => ({
+    position: { x: pos.x + range, y: pos.y, z: pos.z },
+  }));
+  const tick = () => {
+    now += BUDGET_DISSOLVE_MS + 1;
+    f.nextFrame();
+  };
+
+  f.methods.setCockpitSubject(IMAGER);
+  tick();
+  assert.equal(dotShown(f), false);
+  claimSelection('ais-live-vessels', 'vessel');
+  t.after(() => releaseSelection('ais-live-vessels', 'vessel'));
+  assert.equal(
+    f.state._trackedNorad,
+    IMAGER,
+    'a foreign claim cannot untrack the ride',
+  );
+  f.methods.setCockpitSubject(null);
+  tick();
+  tick();
+  assert.equal(dotShown(f), true, 'the tracked mark returns on exit');
+  const sprites = drawnSet(f, ':views').items;
+  assert.equal(
+    sprites.get(String(IMAGER))?.alpha,
+    1,
+    'nearby sprite is opaque',
+  );
+
+  range = 10_000_000;
+  tick();
+  const trackedDot = drawnSet(f, ':tracked').items.get(String(IMAGER));
+  assert.equal(trackedDot.show, true);
+  assert.equal(
+    trackedDot.outlineColor[3],
+    1,
+    'selected sprite keeps its ring at any range',
+  );
+  assert.equal(sprites.get(String(IMAGER))?.alpha, 1);
+  range = 500_000;
+  tick();
+
+  // Snapshot each upsert, since the draw port retains item references.
+  const points = f.state._sets.points;
+  const upsert = points.upsert;
+  let uploaded;
+  t.mock.method(points, 'upsert', (items) => {
+    const point = items.find((item) => item.id === String(IMAGER));
+    if (point) uploaded = structuredClone(point);
+    upsert(items);
+  });
+  f.methods.stopTracking();
+  tick();
+  assert.equal(uploaded.show, true);
+  assert.equal(uploaded.color[3], 0, 'the sprite currently draws the payload');
+  range = 10_000_000;
+  tick();
+  tick();
+  assert.equal(sprites.has(String(IMAGER)), false);
+  assert.equal(drawnSet(f, ':tracked').items.size, 0);
+  assert.ok(f.detected().includes(IMAGER));
+  assert.equal(uploaded.show, true);
+  assert.equal(uploaded.color[3], 1);
+  assert.equal(uploaded._spriteAlphaFactor, 1);
+  assert.equal(uploaded._stationAlphaFactor, 1);
+  assert.equal(uploaded.displayRange, undefined);
 });
 
 test('a catalog refresh while held keeps the subject and its companions hidden', async (t) => {
@@ -936,6 +1106,205 @@ test('destroying the layer empties the result array detection last read', async 
     console.log = log;
   }
   assert.equal(list.length, 0, 'no satellite stays reachable through it');
+});
+
+test('a vehicle that undocks while tracked keeps its ring and is no longer the station', async (t) => {
+  const f = await fixture(t);
+  f.track(COMPANION);
+  f.nextFrame();
+  assert.equal(f.state._trackedDockedToStation, ISS_NORAD);
+  assert.equal(f.ring(COMPANION)?.show, true);
+  assert.deepEqual(f.methods.getLiveSubjectKeys(), ['station:iss']);
+  // The next elements have it a degree along the orbit: it has left.
+  await f.refresh(APART);
+  f.nextScan();
+  // The dots' own scan reads the tracked dot where it was last drawn, a
+  // frame behind: it lets go on the beat after.
+  f.nextScan();
+  assert.equal(f.state._trackedNorad, COMPANION, 'still tracked');
+  assert.equal(f.state._trackedDockedToStation, null);
+  assert.equal(f.ring(COMPANION)?.show, true, 'its ring is drawn again');
+  assert.deepEqual(f.methods.getLiveSubjectKeys(), []);
+  assert.equal(trackedStation(f.state, f.parts), null, 'no STATION section');
+});
+
+test('a vehicle that docks while tracked keeps its ring and is the station', async (t) => {
+  const f = await fixture(t, { companionAnomaly: APART });
+  f.track(COMPANION);
+  f.nextFrame();
+  assert.equal(f.state._trackedDockedToStation, null);
+  assert.equal(f.ring(COMPANION)?.show, true, 'its own ring while apart');
+  assert.deepEqual(f.methods.getLiveSubjectKeys(), []);
+  await f.refresh(DOCKED);
+  f.nextScan();
+  assert.equal(f.state._trackedDockedToStation, ISS_NORAD);
+  assert.equal(f.ring(COMPANION)?.show, true, 'its own ring docked too');
+  assert.equal(f.ring(ISS_NORAD), undefined, 'the ISS draws none for it');
+  assert.deepEqual(f.methods.getLiveSubjectKeys(), ['station:iss']);
+});
+
+test('docking is judged again once a second while tracked, between catalog updates', async (t) => {
+  const f = await fixture(t, { companionAnomaly: APART });
+  f.track(COMPANION);
+  f.nextScan();
+  assert.ok(f.ring(COMPANION));
+  // Its orbit now meets the station's, as a vehicle closing on it does.
+  const [, line1, line2] = tle('PROGRESS-MS 31', COMPANION).split('\n');
+  f.state._catalog.get(COMPANION).satrec = twoline2satrec(line1, line2);
+  // Between beats nothing is judged.
+  f.state._lastDockedScanMs = Number.POSITIVE_INFINITY;
+  f.nextFrame();
+  assert.equal(f.state._trackedDockedToStation, null);
+  f.nextScan();
+  assert.equal(f.state._trackedDockedToStation, ISS_NORAD);
+  assert.equal(f.ring(COMPANION)?.show, true, 'its ring stays');
+  // And it leaves again.
+  const [, apart1, apart2] = tle(
+    'PROGRESS-MS 31',
+    COMPANION,
+    undefined,
+    undefined,
+    APART,
+  ).split('\n');
+  f.state._catalog.get(COMPANION).satrec = twoline2satrec(apart1, apart2);
+  f.nextScan();
+  assert.equal(f.state._trackedDockedToStation, null);
+  assert.equal(f.ring(COMPANION)?.show, true);
+});
+
+test('a docked judgement holds out to three radii, so a pair near the radius does not flip', async (t) => {
+  const f = await fixture(t);
+  f.track(COMPANION);
+  f.nextScan();
+  assert.equal(f.state._trackedDockedToStation, ISS_NORAD);
+  const at = (anomaly) => {
+    const [, line1, line2] = tle(
+      'PROGRESS-MS 31',
+      COMPANION,
+      undefined,
+      undefined,
+      anomaly,
+    ).split('\n');
+    f.state._catalog.get(COMPANION).satrec = twoline2satrec(line1, line2);
+    f.nextScan();
+    return f.state._trackedDockedToStation === ISS_NORAD;
+  };
+  // About 8 km apart (0.068° along the orbit), past the 5 km radius: still
+  // docked, as a pair whose elements drift apart over an orbit is.
+  assert.equal(at(' 88.1836'), true);
+  // About 20 km apart, past three radii: undocked.
+  assert.equal(at(' 88.2856'), false);
+  // Back at 8 km it stays undocked: docking needs the radius itself.
+  assert.equal(at(' 88.1836'), false);
+  assert.equal(at(DOCKED), true);
+});
+
+test('a vehicle that undocks in Manual hands the station’s joints back to Automatic', async (t) => {
+  const f = await fixture(t);
+  const calls = [];
+  const articulation = {
+    isSunlit: () => true,
+    isLive: () => false,
+    setTelemetryAllowed: (allowed) => calls.push(['telemetry', allowed]),
+  };
+  // The STATION section over a stand-in ISS description; the layer's tick
+  // syncs it each frame, as index.js wires it.
+  f.parts.stationPanel = createStationPanel({
+    state: f.state,
+    parts: f.parts,
+    stations: [
+      {
+        key: 'iss',
+        title: 'ISS',
+        selected: () => trackedStation(f.state, f.parts)?.norad === ISS_NORAD,
+        subjectName: () => 'PROGRESS-MS 31',
+        articulation: () => articulation,
+        telemetry: () => null,
+        position: () => null,
+        zoomLabel: 'Zoom to the station',
+        notes: { computed: 'Computed.' },
+        groups: [],
+        automatic: () => calls.push(['automatic']),
+      },
+    ],
+  });
+  const views = [];
+  f.parts.stationPanel.methods.subscribeStationPanel((view) =>
+    views.push(view),
+  );
+  f.track(COMPANION);
+  f.nextFrame();
+  assert.equal(views.at(-1)?.key, 'iss');
+  f.parts.stationPanel.methods.getStationActions().setStationMode('manual');
+  assert.equal(views.at(-1).mode, 'manual');
+  await f.refresh(APART);
+  f.nextScan();
+  // The dots' own scan lets go a beat later (the tracked dot as last drawn).
+  f.nextScan();
+  assert.equal(views.at(-1), null, 'the section goes');
+  assert.deepEqual(calls.at(-1), ['automatic']);
+});
+
+test('a catalog update keeps a tracked satellite’s ring, and its own dot hidden', async (t) => {
+  const f = await fixture(t);
+  f.track(GPS);
+  f.nextFrame();
+  assert.equal(f.ring(GPS)?.show, true);
+  assert.equal(
+    f.state._points.get(GPS).show,
+    false,
+    'the tracked dot draws it',
+  );
+  await f.refresh();
+  f.nextFrame();
+  assert.equal(f.state._trackedNorad, GPS, 'still tracked');
+  assert.equal(f.ring(GPS)?.show, true, 'its ring is drawn again');
+  assert.equal(
+    f.state._points.get(GPS).show,
+    false,
+    'its own dot stays hidden',
+  );
+});
+
+test('a tracked Starlink keeps its ring, and its own dot hidden, over a catalog update', async (t) => {
+  const log = console.log;
+  console.log = () => {};
+  t.after(() => (console.log = log));
+  const f = await fixture(t);
+  f.methods.setParams({ catalog: 'dense' });
+  await f.state._denseLoadPromise;
+  assert.equal(f.track(STARLINK), true);
+  f.nextFrame();
+  assert.equal(f.ring(STARLINK)?.show, true);
+  // The core rebuild drops the dense extras; the dense load brings them back.
+  await f.refresh();
+  await f.state._denseLoadPromise;
+  f.nextFrame();
+  assert.equal(f.state._trackedNorad, STARLINK, 'still tracked');
+  assert.equal(f.ring(STARLINK)?.show, true, 'its ring is drawn again');
+  assert.equal(f.state._points.get(STARLINK).show, false);
+});
+
+test('with Orbits off a tracked satellite’s ring is built hidden, after a catalog update too', async (t) => {
+  const f = await fixture(t, { companionAnomaly: APART });
+  // Space Missions' Satellite params while it borrows the layer.
+  f.methods.setParams({ showPoints: false, showOrbits: false });
+  f.track(ISS_NORAD);
+  f.nextFrame();
+  assert.equal(f.ring(ISS_NORAD).show, false);
+  f.track(GPS);
+  f.nextFrame();
+  assert.equal(f.ring(GPS).show, false);
+  f.track(COMPANION);
+  f.nextFrame();
+  assert.equal(f.ring(COMPANION).show, false);
+  // A catalog update builds it again, still hidden.
+  await f.refresh();
+  f.nextFrame();
+  assert.equal(f.ring(COMPANION).show, false);
+  // Orbits on: every ring shows.
+  f.methods.setParams({ showOrbits: true });
+  assert.equal(f.ring(COMPANION).show, true);
 });
 
 test('an OMM element set still gives the Cockpit its epoch and COSPAR ID', () => {

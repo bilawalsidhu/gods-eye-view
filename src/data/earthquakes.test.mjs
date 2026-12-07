@@ -24,6 +24,12 @@ import {
 } from '../renderGovernor.js';
 import { framePortFor } from '../testSupport/fakeFramePort.mjs';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
+import {
+  buildSpotlightPredicate,
+  clearSpotlight,
+  isSpotlightHidden,
+  setSpotlight,
+} from './spotlight.js';
 
 const createEarthquakesLayer = ({
   source = createUsgsEarthquakeSource(),
@@ -57,19 +63,29 @@ test('earthquake analyst record: full record maps every contract field', () => {
 });
 
 test('earthquake analyst record: missing USGS id falls back to index-based id', () => {
-  assert.equal(mapAnalystRecord({ ...FULL_RAW, usgsId: null }, 3).id, 'QUAKE-0003');
-  assert.equal(mapAnalystRecord({ ...FULL_RAW, usgsId: '  ' }, 41).id, 'QUAKE-0041');
+  assert.equal(
+    mapAnalystRecord({ ...FULL_RAW, usgsId: null }, 3).id,
+    'QUAKE-0003',
+  );
+  assert.equal(
+    mapAnalystRecord({ ...FULL_RAW, usgsId: '  ' }, 41).id,
+    'QUAKE-0041',
+  );
   assert.equal(mapAnalystRecord(undefined).id, 'QUAKE-0000');
 });
 
 test('earthquake analyst record: missing fields become null, never NaN/undefined', () => {
-  const r = mapAnalystRecord({ usgsId: 'us1', mag: NaN, depthKm: undefined, place: '' }, 0);
+  const r = mapAnalystRecord(
+    { usgsId: 'us1', mag: NaN, depthKm: undefined, place: '' },
+    0,
+  );
   assert.equal(r.magnitude, null);
   assert.equal(r.depthKm, null);
   assert.equal(r.place, null);
   for (const [key, value] of Object.entries(r)) {
     assert.notEqual(value, undefined, `${key} must not be undefined`);
-    if (typeof value === 'number') assert.ok(Number.isFinite(value), `${key} must not be NaN`);
+    if (typeof value === 'number')
+      assert.ok(Number.isFinite(value), `${key} must not be NaN`);
   }
 });
 
@@ -95,10 +111,13 @@ test('earthquake overlay copy keeps source-side magnitude formatting and bounded
   assert.equal(entry.edgeFade, 'keyhole');
   assert.equal(entry.horizonCull, true);
 
-  const entries = Array.from({ length: EARTHQUAKE_OVERLAY_COHORT_LIMIT + 20 }, (_, index) => ({
-    id: `quake-${String(index).padStart(3, '0')}`,
-    priority: index,
-  }));
+  const entries = Array.from(
+    { length: EARTHQUAKE_OVERLAY_COHORT_LIMIT + 20 },
+    (_, index) => ({
+      id: `quake-${String(index).padStart(3, '0')}`,
+      priority: index,
+    }),
+  );
   const cohort = selectEarthquakeOverlayCohort(entries);
   assert.equal(cohort.length, EARTHQUAKE_OVERLAY_COHORT_LIMIT);
   assert.equal(cohort[0].id, `quake-${EARTHQUAKE_OVERLAY_COHORT_LIMIT + 19}`);
@@ -122,12 +141,20 @@ test('real earthquake lifecycle publishes host labels while the drawn discs carr
         {
           id: 'us-runtime-1',
           geometry: { coordinates: [-150.41, 61.02, 41.7] },
-          properties: { mag: 5.24, place: 'Runtime One', time: 1_753_600_000_000 },
+          properties: {
+            mag: 5.24,
+            place: 'Runtime One',
+            time: 1_753_600_000_000,
+          },
         },
         {
           id: 'us-runtime-2',
           geometry: { coordinates: [139.7, 35.6, 310] },
-          properties: { mag: 3.01, place: 'Runtime Two', time: 1_753_600_100_000 },
+          properties: {
+            mag: 3.01,
+            place: 'Runtime Two',
+            time: 1_753_600_100_000,
+          },
         },
       ],
     }),
@@ -139,11 +166,21 @@ test('real earthquake lifecycle publishes host labels while the drawn discs carr
     await layer.update(viewer);
 
     const discs = [...discsOf(draw).items.values()];
-    assert.equal(discs.length, 2, 'runtime guard requires populated real discs');
-    assert.ok(discs.every((disc) => disc.geometry.kind === 'ellipse'), 'discs, no label graphic');
+    assert.equal(
+      discs.length,
+      2,
+      'runtime guard requires populated real discs',
+    );
+    assert.ok(
+      discs.every((disc) => disc.geometry.kind === 'ellipse'),
+      'discs, no label graphic',
+    );
     const publication = hostCalls.find(([type]) => type === 'entries');
     assert.ok(publication, 'real update path must publish the overlay source');
-    assert.deepEqual(publication[2].map(({ title }) => title), ['M5.2', 'M3.0']);
+    assert.deepEqual(
+      publication[2].map(({ title }) => title),
+      ['M5.2', 'M3.0'],
+    );
     assert.deepEqual(publication[3], {
       cohortLimit: EARTHQUAKE_OVERLAY_COHORT_LIMIT,
       collisionCapacity: EARTHQUAKE_OVERLAY_COLLISION_CAPACITY,
@@ -184,11 +221,17 @@ test('quake disc axes are STATIC — a per-frame callback re-tessellates ground 
   globalThis.fetch = async () => ({
     ok: true,
     json: async () => ({
-      features: [{
-        id: 'us-static-1',
-        geometry: { coordinates: [-122.4, 37.79, 8.2] },
-        properties: { mag: 5.5, place: 'Static One', time: 1_753_600_000_000 },
-      }],
+      features: [
+        {
+          id: 'us-static-1',
+          geometry: { coordinates: [-122.4, 37.79, 8.2] },
+          properties: {
+            mag: 5.5,
+            place: 'Static One',
+            time: 1_753_600_000_000,
+          },
+        },
+      ],
     }),
   });
   try {
@@ -226,7 +269,10 @@ test('a quake poll still reaches the screen with the render loop idle', async ()
   const originalFetch = globalThis.fetch;
   const renderRequests = [];
   const viewer = {
-    scene: { requestRenderMode: false, requestRender: () => renderRequests.push(Date.now()) },
+    scene: {
+      requestRenderMode: false,
+      requestRender: () => renderRequests.push(Date.now()),
+    },
   };
   const { draw } = bindFakeDraw(viewer);
   const layer = createEarthquakesLayer({
@@ -235,11 +281,13 @@ test('a quake poll still reaches the screen with the render loop idle', async ()
   globalThis.fetch = async () => ({
     ok: true,
     json: async () => ({
-      features: [{
-        id: 'us-idle-1',
-        geometry: { coordinates: [-122.4, 37.79, 8.2] },
-        properties: { mag: 4.2, place: 'Idle One', time: 1_753_600_000_000 },
-      }],
+      features: [
+        {
+          id: 'us-idle-1',
+          geometry: { coordinates: [-122.4, 37.79, 8.2] },
+          properties: { mag: 4.2, place: 'Idle One', time: 1_753_600_000_000 },
+        },
+      ],
     }),
   });
 
@@ -256,44 +304,70 @@ test('a quake poll still reaches the screen with the render loop idle', async ()
     await manager.setEnabled('earthquakes', true, { origin: 'test' });
 
     // The whole point of the change: enabling quakes must not pin the loop on.
-    assert.equal(getRenderGovernorDiagnostics().mode, 'idle', 'quakes must not force continuous render');
+    assert.equal(
+      getRenderGovernorDiagnostics().mode,
+      'idle',
+      'quakes must not force continuous render',
+    );
     assert.deepEqual(getRenderGovernorDiagnostics().holds, []);
-    assert.equal(viewer.scene.requestRenderMode, true, 'the governor really is in idle mode');
+    assert.equal(
+      viewer.scene.requestRenderMode,
+      true,
+      'the governor really is in idle mode',
+    );
 
     // ...and the poll that populated the discs must still have asked for a frame,
     // because in idle mode nothing repaints on its own.
     assert.ok(discsOf(draw).items.size > 0, 'the enable poll produced discs');
-    assert.ok(renderRequests.length > 0, 'enabling the layer must request a render in idle mode');
+    assert.ok(
+      renderRequests.length > 0,
+      'enabling the layer must request a render in idle mode',
+    );
     // Named, not merely counted: the frame has to come from the manager's
     // visibility request, not from some incidental repaint.
     assert.ok(
-      getRenderGovernorDiagnostics().recentRequests.some(({ reason }) => reason === 'layer-visibility'),
-      'the enable frame must be the manager\'s layer-visibility request',
+      getRenderGovernorDiagnostics().recentRequests.some(
+        ({ reason }) => reason === 'layer-visibility',
+      ),
+      "the enable frame must be the manager's layer-visibility request",
     );
 
     // A LATER poll must request its own frame too — the enable-time
     // 'layer-visibility' request cannot cover refreshes that arrive minutes later.
     const beforeRefresh = renderRequests.length;
-    await manager._runPeriodicUpdate('earthquakes', manager.layers.get('earthquakes'));
+    await manager._runPeriodicUpdate(
+      'earthquakes',
+      manager.layers.get('earthquakes'),
+    );
     assert.ok(
       renderRequests.length > beforeRefresh,
       'each refresh tick must request its own render while the loop is idle',
     );
-    const reasons = getRenderGovernorDiagnostics().recentRequests.map(({ reason }) => reason);
+    const reasons = getRenderGovernorDiagnostics().recentRequests.map(
+      ({ reason }) => reason,
+    );
     assert.ok(
       reasons.includes('layer-tick:earthquakes'),
       `the tick request must be attributed to the layer, got ${JSON.stringify(reasons)}`,
     );
   } finally {
     globalThis.fetch = originalFetch;
-    await manager.setEnabled('earthquakes', false, { origin: 'test' }).catch(() => {});
+    await manager
+      .setEnabled('earthquakes', false, { origin: 'test' })
+      .catch(() => {});
     _resetRenderGovernorForTest();
   }
 });
 
 test('the earthquakes layer installs no per-frame callback and no continuous-render hold', () => {
-  const source = ['index', 'model', 'source'].map(name =>
-    readFileSync(new URL(`../layers/earthquakes/${name}.js`, import.meta.url), 'utf8')).join('\n');
+  const source = ['index', 'model', 'source']
+    .map((name) =>
+      readFileSync(
+        new URL(`../layers/earthquakes/${name}.js`, import.meta.url),
+        'utf8',
+      ),
+    )
+    .join('\n');
   assert.doesNotMatch(
     source,
     /CallbackProperty/,
@@ -338,12 +412,26 @@ test('malformed earthquake refresh preserves discs, overlays, count and timestam
   const publications = [];
   const viewer = {};
   const { draw } = bindFakeDraw(viewer);
-  const layer = createEarthquakesLayer({ overlayHost: {
-    setEntries(...args) { publications.push(args); }, setVisible() {}, clearSource() {},
-  } });
-  const good = { id: 'good', geometry: { type: 'Point', coordinates: [10, 20, 5] },
-    properties: { mag: 4, time: 100, place: 'Fixture' } };
-  const respond = (features) => { globalThis.fetch = async () => ({ ok: true, json: async () => ({ features }) }); };
+  const layer = createEarthquakesLayer({
+    overlayHost: {
+      setEntries(...args) {
+        publications.push(args);
+      },
+      setVisible() {},
+      clearSource() {},
+    },
+  });
+  const good = {
+    id: 'good',
+    geometry: { type: 'Point', coordinates: [10, 20, 5] },
+    properties: { mag: 4, time: 100, place: 'Fixture' },
+  };
+  const respond = (features) => {
+    globalThis.fetch = async () => ({
+      ok: true,
+      json: async () => ({ features }),
+    });
+  };
   try {
     layer.init(viewer);
     layer.enable(viewer);
@@ -364,14 +452,18 @@ test('malformed earthquake refresh preserves discs, overlays, count and timestam
         assert.equal(publications.length, 1);
       }
     }
-    for (const bad of [null, { ...good, geometry: null },
+    for (const bad of [
+      null,
+      { ...good, geometry: null },
       { ...good, geometry: { type: 'LineString', coordinates: [1, 2] } },
       { ...good, geometry: { coordinates: [181, 20] } },
       { ...good, geometry: { coordinates: [10, -91] } },
       { ...good, geometry: { coordinates: [null, 20] } },
       { ...good, properties: { mag: '4' } },
       { ...good, properties: { mag: Infinity } },
-      { ...good, id: 'bad-type', properties: { mag: 4, type: {} } }, good]) {
+      { ...good, id: 'bad-type', properties: { mag: 4, type: {} } },
+      good,
+    ]) {
       respond([good, bad]);
       assert.equal(await layer.update(viewer), false);
       assert.equal(discsOf(draw).items.size, 1);
@@ -401,8 +493,113 @@ test('malformed earthquake refresh preserves discs, overlays, count and timestam
 });
 
 test('depth bands keep the renderer colours and label accents they had as Cesium colours', () => {
-  for (const [depthKm, color] of [[10, Cesium.Color.RED], [100, Cesium.Color.ORANGE], [400, Cesium.Color.YELLOW]]) {
-    assert.deepEqual(depthColor(depthKm), [color.red, color.green, color.blue, color.alpha]);
+  for (const [depthKm, color] of [
+    [10, Cesium.Color.RED],
+    [100, Cesium.Color.ORANGE],
+    [400, Cesium.Color.YELLOW],
+  ]) {
+    assert.deepEqual(depthColor(depthKm), [
+      color.red,
+      color.green,
+      color.blue,
+      color.alpha,
+    ]);
     assert.equal(depthAccent(depthKm), color.toCssColorString());
+  }
+});
+
+test('earthquake pooled detection rows carry lat, lon, and mag for regional spotlight checks', async () => {
+  const originalFetch = globalThis.fetch;
+  const overlayHost = {
+    setEntries() {},
+    setVisible() {},
+    clearSource() {},
+  };
+  const viewer = {};
+  bindFakeDraw(viewer);
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      features: [
+        {
+          id: 'it-small',
+          geometry: { coordinates: [12.5, 41.9, 10] },
+          properties: {
+            mag: 3.2,
+            place: 'Rome, Italy',
+            time: Date.now(),
+            type: 'earthquake',
+          },
+        },
+        {
+          id: 'it-large',
+          geometry: { coordinates: [14.2, 40.8, 10] },
+          properties: {
+            mag: 5.1,
+            place: 'Naples, Italy',
+            time: Date.now(),
+            type: 'earthquake',
+          },
+        },
+      ],
+    }),
+  });
+  const layer = createEarthquakesLayer({ overlayHost });
+  try {
+    layer.init(viewer);
+    layer.enable(viewer);
+    assert.equal(await layer.update(viewer), true);
+
+    const italyRegion = {
+      polygons: [
+        [
+          [
+            [6.6, 36.6],
+            [18.5, 36.6],
+            [18.5, 47.1],
+            [6.6, 47.1],
+            [6.6, 36.6],
+          ],
+        ],
+      ],
+    };
+    const pred = buildSpotlightPredicate({
+      layers: ['earthquakes'],
+      maxMagnitude: 4,
+      maxMagnitudeExclusive: true,
+      region: italyRegion,
+    });
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['earthquakes'],
+      spec: {
+        maxMagnitude: 4,
+        maxMagnitudeExclusive: true,
+        region: italyRegion,
+      },
+      predicate: pred,
+      label: 'Quakes <M4 · Italy',
+    });
+
+    const rows = layer.getDetectableObjects(10);
+    const smallRow = rows.find((r) => r.sourceId === 'it-small');
+    const largeRow = rows.find((r) => r.sourceId === 'it-large');
+    assert.equal(smallRow?.lat, 41.9);
+    assert.equal(smallRow?.lon, 12.5);
+    assert.equal(smallRow?.mag, 3.2);
+    assert.equal(
+      isSpotlightHidden('earthquakes', smallRow.sourceId, smallRow),
+      true,
+      'regional <M4 quake detection row inside Italy must be hidden by isSpotlightHidden',
+    );
+    assert.equal(
+      isSpotlightHidden('earthquakes', largeRow.sourceId, largeRow),
+      false,
+      'regional >=M4 quake detection row inside Italy must stay visible',
+    );
+  } finally {
+    clearSpotlight();
+    globalThis.fetch = originalFetch;
+    layer.destroy(viewer);
   }
 });

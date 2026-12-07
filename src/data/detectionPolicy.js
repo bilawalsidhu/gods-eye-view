@@ -506,3 +506,42 @@ export function migrateDetectionState(mode, densityPct, fallbackDensity = 50) {
   const stop = canonicalizeDensity(densityPct, fallbackDensity);
   return { enabled: true, profile: profileForDensity(stop), densityPct: stop };
 }
+
+/**
+ * Whether detection's outside-aperture floors are off. The floors
+ * (`wideMapLabelOutsideFloor`, `AIRCRAFT_BRACKET_ALPHA_FLOOR`, the callout
+ * bracket floor, the outside box cap) lift brackets and labels beyond the
+ * keyhole so a wide map stays readable. The Cyber map draws its own aperture,
+ * and an NVG or FLIR tube is black past its rim, so there nothing is lifted
+ * (or, under a tube, placed) outside it.
+ * @param {{cyberMap?: boolean, sensorTube?: boolean}} [state]
+ * @returns {boolean}
+ */
+export function apertureFloorsSuspended({
+  cyberMap = false,
+  sensorTube = false,
+} = {}) {
+  return cyberMap === true || sensorTube === true;
+}
+
+/**
+ * How many boxes may be admitted outside the keyhole. The globe and
+ * continental overviews keep most of the box budget for the aperture; at
+ * Country and closer the regular budget applies across the whole viewport.
+ * Under an NVG or FLIR tube nothing outside the aperture is drawn, so none.
+ * @param {{outsideOpacity: number, viewRegime: string, boxBudget: number,
+ *   sensorTube?: boolean}} state
+ * @returns {number}
+ */
+export function outsideKeyholeBoxCap({
+  outsideOpacity,
+  viewRegime,
+  boxBudget,
+  sensorTube = false,
+}) {
+  if (sensorTube) return 0;
+  return outsideOpacity < 0.99 &&
+    (viewRegime === 'globe' || viewRegime === 'continental')
+    ? Math.ceil(0.15 * boxBudget)
+    : Number.POSITIVE_INFINITY;
+}

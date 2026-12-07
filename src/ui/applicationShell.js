@@ -8,6 +8,7 @@ import { ShellFacade } from './shellFacade.js';
 import { AircraftDisplay } from './aircraftDisplay.js';
 import { LayerBindings } from './layerBindings.js';
 import { PanelChrome } from './panelChrome.js';
+import { isContextSelectionBlocked } from './mobileSheets.js';
 import {
   initMobileShell,
   MOBILE_SHELL_MEDIA_QUERY,
@@ -23,6 +24,7 @@ import { RecordingControls } from './recordingControls.js';
 import { readShellElements } from './shellElements.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import { ContextControls } from './context.js';
+import { clearSpotlight } from '../data/spotlight.js';
 import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
 import { useContextStore } from './stores/context.js';
 import { CctvControls } from './cctv.js';
@@ -257,6 +259,7 @@ export class StyleManager extends ShellFacade {
       pinia,
       pickWorld: services.pickWorldFromScreen,
       manualCameraInputCount: services.manualCameraInputCount,
+      navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
       spotWeather: services.fetchSpotWeather,
       inspector: {
@@ -268,9 +271,11 @@ export class StyleManager extends ShellFacade {
         }),
       },
       revealContext: () => this._revealContextInspector(),
+      contextSelectionCover: () => this.contextSelectionCover(),
       exitContextSelectionView: (cover) => this.exitContextSelectionView(cover),
       supersedeDeferredNavigation: () => this.supersedeDeferredNavigation(),
       creditAirports,
+      setTrackedReadoutActivation: services.setTrackedReadoutActivation,
     });
     this.mapStackController = mapStackController;
     this.placeSearch = placeSearch;
@@ -474,8 +479,7 @@ export class StyleManager extends ShellFacade {
     // Intel HUD
     const hudStore = useHudStore(applicationPinia());
     this.hud = new IntelHUD(viewer, {
-      placeSearch,
-      summaryService: requestServices?.summary,
+      mapStackController: this.mapStackController,
       publish: (view) => hudStore.publish(view),
     });
     // The view says whether it is on screen; off screen the HUD does no
@@ -514,6 +518,7 @@ export class StyleManager extends ShellFacade {
         fetchRegionalBrief: services.fetchRegionalBrief,
         regionalDistanceM: services.regionalDistanceM,
         weatherCodeLabel: services.weatherCodeLabel,
+        chartSources: services.bridgeChartSources,
         // Orbit reads flat Esri imagery: Google 3D tiles stay coarse from
         // hundreds of kilometres up. The lease puts the map back on exit.
         acquireOrbitImagery: () =>
@@ -712,6 +717,7 @@ export class StyleManager extends ShellFacade {
           this._setDetectionAllocation(...args),
         _setDetectionFade: (...args) => this._setDetectionFade(...args),
         _setScope: (...args) => this._visualSettings._setScope(...args),
+        _resetStyleParams: () => this._visualSettings._resetStyleParams(),
         _applyGlobalPostDefaults: (...args) =>
           this._applyGlobalPostDefaults(...args),
         _adoptDetectionAsRestore: () =>
@@ -1033,6 +1039,7 @@ export class StyleManager extends ShellFacade {
         revealPanel: (id) => this.revealPanel(id),
         claimVisualAuthority: () =>
           this.shareLinkManager?.claimRestoreLane?.('visual'),
+        clearSpotlight: () => clearSpotlight(),
         syncDetection: () => this._syncContactsDetection(),
         scheduleLayout: () => this._scheduleRightPanelLayout(),
         setPanelCollapsed: (...args) => this.setPanelCollapsed(...args),
@@ -1395,17 +1402,7 @@ export class StyleManager extends ShellFacade {
 
   /** A deliberate item pick can leave Clean View or the reconstruction. */
   exitContextSelectionView(expected) {
-    const body = document.body;
-    if (
-      [
-        'ui-embed',
-        'cockpit-mode',
-        'recording-mode',
-        'stories-mode',
-        'scene-playback-mode',
-      ].some((mode) => body.classList.contains(mode))
-    )
-      return false;
+    if (isContextSelectionBlocked(document.body)) return false;
     const bhote = useBhoteKoshiPanelStore(applicationPinia());
     const { cleanView, reconstruction } = this.contextSelectionCover();
     if (
