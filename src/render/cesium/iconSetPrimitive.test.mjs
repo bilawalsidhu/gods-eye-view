@@ -380,7 +380,7 @@ test('WebGL 1 keeps 13 vertex attributes and omits ICON_TRUE_SIZE / style4', () 
   }
 });
 
-test('two view sheets: each row reads its own, a colour one draws white, an upright fallback never turns', () => {
+test('two view sheets: each row reads its own, a colour one’s views draw white beside a tinted fallback, an upright fallback never turns', () => {
   const source = fs.readFileSync(
     new URL('./iconSetPrimitive.js', import.meta.url),
     'utf8',
@@ -393,10 +393,25 @@ test('two view sheets: each row reads its own, a colour one draws white, an upri
   assert.match(vertex, /viewSheet = iconFlag\(flags, \$\{ICON_VIEWS_SECOND\.toFixed\(1\)\}\) \? 1 : 0;/);
   assert.match(vertex, /u_viewsReady\[viewSheet\]/);
   assert.match(source, /u_viewRings\[viewSheet \* \$\{VIEW_RINGS_MAX \/ 2\} \+ int\(ring \* 0\.5\)\]/);
-  // A colour sheet's views take a white tint.
+  // A colour sheet's views take a white tint, and only they: the item's
+  // tint stays on the row, so the fallback glyph a view fades with keeps it.
+  assert.doesNotMatch(vertex, /tintRgb = vec3\(1\.0\)/);
   assert.match(
     vertex,
-    /if \(views && u_viewsColour\[viewSheet\] > 0\.5\) tintRgb = vec3\(1\.0\);/,
+    /v_viewColour = views && u_viewsColour\[viewSheet\] > 0\.5 \? 1\.0 : 0\.0;/,
+  );
+  assert.match(fragment, /bool colourView = v_viewColour > 0\.5;/);
+  // The glyph wears the item's tint against a colour view; the view does not.
+  assert.match(
+    fragment,
+    /if \(colourView\) \{\s*glyphColor = czm_gammaCorrect\(glyphColor\);\s*glyphColor\.rgb \*= itemTint\.rgb;\s*\}/,
+  );
+  assert.doesNotMatch(fragment, /viewColor\.rgb \*= itemTint/);
+  assert.match(fragment, /tinted = colourView;/);
+  // Every other draw wears the tint as before; alpha applies to all.
+  assert.match(
+    fragment,
+    /if \(!tinted\) \{\s*color = czm_gammaCorrect\(color\);\s*color\.rgb \*= itemTint\.rgb;\s*\}\s*color\.a \*= itemTint\.a \* u_setAlpha;/,
   );
   // An upright fallback: no turn along the course, nor flattened on the ground.
   assert.match(vertex, /bool upright = iconFlag\(flags, \$\{ICON_UPRIGHT_FALLBACK\.toFixed\(1\)\}\);/);

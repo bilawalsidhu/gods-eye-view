@@ -238,7 +238,8 @@ export interface ViewSheet {
   rings: readonly number[];
   /**
    * The sheet is in colour: its views are drawn in their own colours, with
-   * a white tint whatever the icon's `color` (its alpha still applies).
+   * a white tint whatever the icon's `color` (its alpha still applies). The
+   * view's fallback keeps the icon's `color`, fading with the view too.
    * Every renderer with `viewSheets` honours it. [absent: grey]
    */
   colour?: boolean;

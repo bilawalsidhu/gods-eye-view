@@ -206,6 +206,7 @@ out float v_overDepth; // 1 for a row drawn over depth, on the near plane
 out float v_viewCell;
 out float v_viewWeight;
 out float v_viewSecond; // 1 for a row on the second sheet
+out float v_viewColour; // 1 for a view from a sheet in colour
 out vec2 v_glyphUv;
 out vec4 v_glyphRect;
 #endif
@@ -269,6 +270,7 @@ void main() {
   v_viewCell = -1.0;
   v_viewWeight = 1.0;
   v_viewSecond = 0.0;
+  v_viewColour = 0.0;
   v_glyphUv = vec2(0.0);
   v_glyphRect = vec4(0.0);
 #endif
@@ -540,8 +542,9 @@ void main() {
     : mix(rect.xy, rect.zw, vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5));
   vec3 tintRgb = color.rgb;
 #ifdef ICON_VIEW_SHEETS
-  // A sheet in colour draws its views in their own colours.
-  if (views && u_viewsColour[viewSheet] > 0.5) tintRgb = vec3(1.0);
+  // A sheet in colour draws its views in their own colours: the fragment
+  // shader leaves the tint off them, not off the glyph they fade with.
+  v_viewColour = views && u_viewsColour[viewSheet] > 0.5 ? 1.0 : 0.0;
 #endif
 #ifdef ICON_TRUE_SIZE
   if (trueSizeM > 0.0 && iconFlag(style4.w, ${ICON_TINT_TO_MODEL.toFixed(1)})) {
@@ -565,6 +568,7 @@ ${VIEW_SHEET_FRAGMENT_GLSL}
 in float v_viewCell;
 in float v_viewWeight;
 in float v_viewSecond;
+in float v_viewColour;
 in vec2 v_glyphUv;
 in vec4 v_glyphRect;
 #endif
@@ -577,6 +581,9 @@ in float v_overDepth;
 
 void main() {
   vec4 color = texture(u_atlas, v_uv);
+  vec4 itemTint = czm_gammaCorrect(v_color);
+  // Whether color already wears its tint (a view from a sheet in colour).
+  bool tinted = false;
 #ifdef ICON_VIEW_SHEETS
   // Compute texture derivatives before branching: WebGL requires uniform flow.
   bool second = v_viewSecond > 0.5;
@@ -587,10 +594,18 @@ void main() {
   vec2 gDx = dFdx(gUv);
   vec2 gDy = dFdy(gUv);
   if (v_viewCell >= 0.0) {
+    // A view from a sheet in colour keeps its own colours (a white tint);
+    // the fallback glyph it fades with keeps the item's tint.
+    bool colourView = v_viewColour > 0.5;
     vec4 viewColor = viewCell(second, v_viewCell, v_uv, lod);
+    if (colourView) viewColor = czm_gammaCorrect(viewColor);
     if (v_viewWeight < 0.999) {
       vec2 gIn = step(vec2(0.0), v_glyphUv) * step(v_glyphUv, vec2(1.0));
       vec4 glyphColor = textureGrad(u_atlas, gUv, gDx, gDy) * (gIn.x * gIn.y);
+      if (colourView) {
+        glyphColor = czm_gammaCorrect(glyphColor);
+        glyphColor.rgb *= itemTint.rgb;
+      }
       vec4 pmG = vec4(glyphColor.rgb * glyphColor.a, glyphColor.a);
       vec4 pmV = vec4(viewColor.rgb * viewColor.a, viewColor.a);
       vec4 blended = mix(pmG, pmV, v_viewWeight);
@@ -598,11 +613,14 @@ void main() {
     } else {
       color = viewColor;
     }
+    tinted = colourView;
   }
 #endif
-  color = czm_gammaCorrect(color);
-  color *= czm_gammaCorrect(v_color);
-  color.a *= u_setAlpha;
+  if (!tinted) {
+    color = czm_gammaCorrect(color);
+    color.rgb *= itemTint.rgb;
+  }
+  color.a *= itemTint.a * u_setAlpha;
   // A pick proxy is picked wherever it covers, drawn or not.
   if (v_proxy > 0.5) color = vec4(1.0);
   if (color.a < 0.005) discard;

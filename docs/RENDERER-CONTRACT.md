@@ -319,7 +319,8 @@ optional:
 - `DrawPort.views(id, sheet)` (capability `viewSheets`, type `ViewSheet`)
   registers a sheet of views, grey unless it says `colour: true`. A grey
   sheet's views take the icon's colour; a colour sheet's views keep their
-  own colours, drawn with a white tint (the icon's alpha still applies).
+  own colours, drawn with a white tint (the icon's alpha still applies),
+  while the view's fallback keeps the icon's colour, also as they fade.
   Registering the same id again replaces it
   unless a live view icon's frames would run past the new layout. In that case
   it throws a `RangeError` and keeps the previous sheet.
