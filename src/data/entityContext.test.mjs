@@ -2455,3 +2455,63 @@ test('a card carries the box round its outline and when it was mapped', () => {
     }),
   );
 });
+
+test('an aircraft card keeps the height it is drawn at for the camera, not as a fact', () => {
+  const data = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [
+        {
+          id: 'HLJ631',
+          icao24: 'a00001',
+          callsign: 'HLJ631',
+          lat: 1,
+          lon: 1,
+          onGround: false,
+          altitudeM: null,
+          renderAltitudeM: 10000,
+        },
+      ],
+    },
+  });
+  const card = describeEntity(data, { layerId: 'flights', id: 'a00001' });
+  assert.equal(card.altitudeM, null);
+  assert.equal(card.renderAltitudeM, 10000);
+  assert.equal(card.facts.some((fact) => /render/i.test(fact.label)), false);
+});
+
+test('a sky-only view counts an airborne aircraft with no reported altitude at the height it is drawn at', () => {
+  const skyFrustum = {
+    position: fromDegrees(0, 0, 100),
+    direction: { x: 1, y: 0, z: 0 },
+    right: { x: 0, y: 1, z: 0 },
+    up: { x: 0, y: 0, z: 1 },
+    tanX: 1,
+    tanY: 1,
+  };
+  const data = manager({
+    flights: {
+      name: 'Live Flights',
+      records: [
+        {
+          id: 'HLJ631',
+          icao24: 'a00001',
+          callsign: 'HLJ631',
+          lat: 0,
+          lon: 0.01,
+          onGround: false,
+          altitudeM: null,
+          renderAltitudeM: 10000,
+        },
+      ],
+    },
+  });
+  const result = viewSummaryForLayer(
+    data,
+    data.layers.get('flights'),
+    null,
+    { lat: 0, lon: 0 },
+    { hemisphere: true, skyFrustum, includeEmpty: true },
+  );
+  assert.equal(result.count, 1);
+});

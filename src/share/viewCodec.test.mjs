@@ -2182,3 +2182,16 @@ test('links made before filters open unchanged; a v1 code never carries a filter
     reason: 'unsupported-version',
   });
 });
+
+test('a Recent Imagery link keeps the satellite filter; without one it opens as Any', () => {
+  const code = encodeShareView(imageryLinkState({ satellite: 'S2B' }));
+  const { state } = decodeShareView(code);
+  assert.equal(state.layerState.options['recent-imagery'].satellite, 'S2B');
+  const spec = optionSpecs('recent-imagery').find((s) => s.key === 'satellite');
+  assert.equal(spec.decode('2x'), null);
+  assert.equal(
+    decodeShareView(encodeShareView(imageryLinkState())).state.layerState
+      .options['recent-imagery'].satellite,
+    'any',
+  );
+});

@@ -18,6 +18,7 @@ import { usePanelChromeStore } from './stores/panelChrome.js';
 import LayerPanelsView from './views/LayerPanelsView.vue';
 import { mountApplicationViews } from './views/index.js';
 import { useLayerFinderStore } from './stores/layerFinder.js';
+import { findDataLayerRow } from './layerFinderFilter.js';
 
 const flush = async () => {
   await nextTick();
@@ -469,7 +470,7 @@ test('suggested layers are picked out, switched on by nobody, and the chip shows
   assert.deepEqual(shown(), ['flights', 'ais-live-vessels', 'weather-radar']);
 });
 
-test('independent apps keep their own selection and Utilities rows stay visible', (t) => {
+test('independent apps keep their own selection and Tools rows stay visible', (t) => {
   const { finder, shown } = fixture(t);
   const other = useLayerFinderStore(createPinia());
   other.pick(['weather-radar']);
@@ -483,4 +484,15 @@ test('independent apps keep their own selection and Utilities rows stay visible'
       .classList.contains('is-filtered'),
     false,
   );
+});
+
+test('a layer row is found in Data layers, in Tools, or in Tools’ imagery list', () => {
+  const doc = document.implementation.createHTMLDocument('');
+  doc.body.innerHTML = `
+    <div id="data-toggles"><div data-layer-id="flights"></div></div>
+    <div id="utilities-toggles"><div data-layer-id="directions"></div></div>
+    <div id="tools-imagery-toggles"><div data-layer-id="recent-imagery"></div></div>`;
+  for (const id of ['flights', 'directions', 'recent-imagery'])
+    assert.equal(findDataLayerRow(doc, id)?.dataset.layerId, id);
+  assert.equal(findDataLayerRow(doc, 'nope'), null);
 });
