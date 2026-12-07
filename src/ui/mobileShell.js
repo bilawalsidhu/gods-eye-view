@@ -140,6 +140,7 @@ export function initMobileShell({
   const rails = ['left-panel-stack', 'right-context-rail']
     .map(element)
     .filter(Boolean);
+  const viewSwitcher = element('view-switcher');
   const shown = (node) =>
     node && globalThis.getComputedStyle?.(node).display !== 'none';
 
@@ -163,6 +164,12 @@ export function initMobileShell({
   // The required map attribution sits above everything the sheet covers.
   const measureSheet = () => {
     if (!body.classList.contains(MOBILE_SHELL_CLASS)) return;
+    // Buttons can appear later or wrap after a locale/font change. Reuse the
+    // shell observer so navigation clears the actual switcher, not a guess.
+    writeVar(
+      '--mobile-view-switcher-height',
+      `${Math.ceil(shown(viewSwitcher) ? viewSwitcher.getBoundingClientRect().height : 0)}px`,
+    );
     const height = Math.max(
       0,
       ...rails.map((rail) =>
@@ -367,7 +374,10 @@ export function initMobileShell({
           'content',
           `${viewportContent || ''}, viewport-fit=cover`,
         );
-      for (const node of rails) resize?.observe(node);
+      // An open sheet puts the dock away, so the sheet height follows the
+      // rails and the view switcher.
+      for (const node of [...rails, viewSwitcher].filter(Boolean))
+        resize?.observe(node);
       publishChrome();
       measureSheet();
       measureKeyboard();
@@ -582,6 +592,7 @@ export function initMobileShell({
       body.removeAttribute(MOBILE_SHEET_ATTR);
       body.style.removeProperty('--mobile-sheet-height');
       body.style.removeProperty('--mobile-sheet-cover');
+      body.style.removeProperty('--mobile-view-switcher-height');
       clearKeyboard();
       if (viewport && viewportContent !== null)
         viewport.setAttribute('content', viewportContent);
