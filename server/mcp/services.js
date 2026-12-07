@@ -57,10 +57,11 @@ const CONNECTION_REASONS = [
 
 /**
  * Turn a failure to connect at all into an error the tool can report: which
- * host this process could not reach and, when Node says, why. Node's fetch
- * reports these as a TypeError ("fetch failed") whose `cause` carries the
- * system code; an abort, an HTTP status or anything else returns null and
- * passes through.
+ * host this process could not reach and why. Node's fetch reports these as a
+ * TypeError ("fetch failed") whose `cause` carries the system code. Only the
+ * codes in CONNECTION_REASONS are rewritten: Node's fetch fails the same way
+ * after the host has answered (a refused redirect, a headers timeout), and
+ * those, like an abort or an HTTP status, return null and pass through.
  * Only the host is named, never the path or query, which can carry keys.
  */
 export function unreachableError(error, target, apiBase) {
@@ -74,7 +75,8 @@ export function unreachableError(error, target, apiBase) {
   }
   const code = String(error.cause.code ?? '');
   const reason = CONNECTION_REASONS.find(([pattern]) => pattern.test(code));
-  const why = reason ? ` (${reason[1]})` : '';
+  if (!reason) return null;
+  const why = ` (${reason[1]})`;
   if (url.origin === apiBase.origin)
     return new ToolError(
       'unavailable',

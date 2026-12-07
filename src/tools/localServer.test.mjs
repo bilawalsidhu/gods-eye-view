@@ -79,6 +79,8 @@ test('aborts, bad requests and other errors pass through unchanged', async () =>
   const thrown = [
     new DOMException('aborted', 'AbortError'),
     new TypeError('Request with GET/HEAD method cannot have body.'),
+    // Fails after the host answered: no connection code, so not "unreachable".
+    new TypeError('fetch failed', { cause: new Error('unexpected redirect') }),
     new Error('boom'),
   ];
   for (const error of thrown) {
