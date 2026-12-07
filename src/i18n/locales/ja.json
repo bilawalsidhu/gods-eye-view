@@ -2824,6 +2824,7 @@
   "Satellite element sets and catalogue (U.S. government data)": "衛星の軌道要素とカタログ (米国政府データ)",
   "Satellite mosaic": "衛星モザイク",
   "Satellite operators, owners and purposes": "衛星の運用者、所有者、用途",
+  "Classified satellites from amateur visual observations": "アマチュアの目視観測による機密衛星",
   "Satellite orbital view": "衛星軌道ビュー",
   "Satellite orbits are propagated from CelesTrak’s current element sets.": "衛星の軌道は CelesTrak の最新の軌道要素から計算します。",
   "Satellites": "衛星",
