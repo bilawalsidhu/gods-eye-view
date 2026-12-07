@@ -263,7 +263,12 @@ export function createControls({ state: layerState, services, parts, source }) {
       const result = (layerState._detectionResult ??= []);
       result.length = 0;
       if (!parts.rendering._pointsShown()) return result;
+      const activeConstellation = layerState._constellationHighlight ?? null;
       // Dense extras are points-only: excluded from the detection overlay.
+      // When a GNSS constellation highlight is active, only the tracked craft,
+      // live same-constellation siblings, and Spotlight highlights emit
+      // detection marks/labels so unrelated background labels/brackets do not
+      // compete with the highlighted constellation.
       const eligibleCount = Math.max(
         1,
         layerState._points.size - layerState._denseIds.length,
@@ -272,22 +277,30 @@ export function createControls({ state: layerState, services, parts, source }) {
         ? Math.max(1, Math.floor(options.maxCount))
         : eligibleCount;
       const seed = Number.isFinite(options.seed) ? Math.floor(options.seed) : 0;
-      const stride = Math.max(1, Math.ceil(eligibleCount / maxCount));
+      const stride = activeConstellation
+        ? 1
+        : Math.max(1, Math.ceil(eligibleCount / maxCount));
       const start = seed % stride;
 
       let idx = 0;
       for (const noradId of layerState._points.keys()) {
-        if (
-          layerState._denseIds.length > 0 &&
-          layerState._catalog.get(noradId)?.group === 'dense'
-        )
-          continue;
+        const cat = layerState._catalog.get(noradId);
+        if (layerState._denseIds.length > 0 && cat?.group === 'dense') continue;
+        const isTracked = noradId === layerState._trackedNorad;
+        if (activeConstellation && !isTracked) {
+          const isSibling =
+            cat?.satelliteClass !== 'debris' &&
+            cat?.constellation === activeConstellation;
+          const isSpotlit = Boolean(
+            parts.rendering._isPointSpotlightHighlighted?.(noradId),
+          );
+          if (!isSibling && !isSpotlit) continue;
+        }
         const shouldTake = (idx - start) % stride === 0;
         idx++;
         if (!shouldTake) continue;
         const position = parts.rendering._pointPosition(noradId);
         if (!position) continue;
-        const isTracked = noradId === layerState._trackedNorad;
         // A hidden class is not on screen, so nothing is bracketed on it.
         if (!isTracked && !_classVisible(noradId)) continue;
         // A docked companion sits at the tracked subject's own position, so its
@@ -317,7 +330,6 @@ export function createControls({ state: layerState, services, parts, source }) {
         // The Cockpit camera rides a held subject; a bracket on it would sit
         // on the lens.
         if (isTracked && parts.cockpit._cockpitHeld()) continue;
-        const cat = layerState._catalog.get(noradId);
         let object = layerState._detectionObjects.get(noradId);
         if (!object) {
           object = {
@@ -346,7 +358,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.salience =
           noradId === ISS_NORAD
             ? 3
-            : cat?.satelliteClass === 'stations'
+            : cat?.satelliteClass === 'stations' ||
+                (activeConstellation &&
+                  cat?.constellation === activeConstellation)
               ? 2
               : 0;
         if (noradId === ISS_NORAD) {

@@ -4207,3 +4207,104 @@ test('passive share-link satellite adoption hydrates the 3D sensor cone while Co
     'turning off Satellites clears the 3D sensor cone',
   );
 });
+
+test('programmatic satellite tracking (trackById / claimSelection) passively adopts WORLDVIEW-3 and hydrates its 3D imaging sensor cone', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const viewer = { scene: { pick: () => null, drillPick: () => [] } };
+  const { draw, unbind } = bindFakeDraw(viewer, {
+    frame: { on: () => () => {} },
+    camera: {
+      pose: () => ({ heading: 0, pitch: -1, roll: 0 }),
+      on: () => () => {},
+      followed: null,
+      follow() {},
+      release() {},
+      cancelFlight() {},
+    },
+  });
+  const input = fakeInput(viewer);
+  const pinia = createPinia();
+  const wv3 = {
+    noradId: 40115,
+    id: '40115',
+    name: 'WORLDVIEW-3 (WV-3)',
+    lat: 34.1,
+    lon: -118.2,
+    latitude: 34.1,
+    longitude: -118.2,
+    altitudeM: 622_000,
+    altitudeKm: 622,
+    moving: true,
+    sensor: {
+      swathKm: 13.1,
+      imaging: {
+        id: 'worldview-3',
+        type: 'multispectral',
+        modes: [{ swathKm: 13.1 }],
+        narrowestSwathKm: 13.1,
+        altitudeKm: 617,
+      },
+    },
+  };
+  const satRow = {
+    id: 'satellites',
+    name: 'Satellites',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [wv3],
+      describeSatellite: (id) => (String(id) === '40115' ? wv3 : null),
+    },
+  };
+  const dataManager = {
+    isEnabled: (id) => id === 'satellites',
+    layers: new Map([['satellites', satRow]]),
+    getAll: () => [satRow],
+  };
+
+  const panel = document.createElement('div');
+  panel.id = 'global-context-panel';
+  panel.classList.add('collapsed');
+  const rail = document.createElement('button');
+  rail.className = 'panel-collapsed-rail';
+  let railClicks = 0;
+  rail.addEventListener('click', () => {
+    railClicks += 1;
+  });
+  panel.appendChild(rail);
+  document.body.appendChild(panel);
+
+  const disconnect = installEntityContext({
+    viewer,
+    getDataManager: () => dataManager,
+    pinia,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    _resetSelectionForTest();
+    disconnect();
+    input.destroy();
+    unbind();
+    panel.remove();
+  });
+
+  // Simulate trackById(40115) calling claimSelection('satellites', 40115, { origin: 'programmatic' }).
+  claimSelection('satellites', 40115, { origin: 'programmatic' });
+  await nextTick();
+
+  assert.equal(store.card?.key, 'satellites:40115');
+  assert.equal(
+    railClicks,
+    0,
+    'programmatic trackById must not open collapsed desktop Context',
+  );
+  const walls = draw.set('context-sensor-volume')?.items.get('walls');
+  assert.ok(
+    walls,
+    'WORLDVIEW-3 3D imaging sensor cone walls render immediately on trackById',
+  );
+  assert.ok(
+    walls.positions.length > 0,
+    'WORLDVIEW-3 3D imaging sensor cone geometry is populated',
+  );
+});

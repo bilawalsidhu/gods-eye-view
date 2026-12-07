@@ -1850,6 +1850,10 @@ export function createRendering({
     }
     return { writes, transitioning, activeCount, ran: true };
   }
+  function _isPointSpotlightHighlighted(noradId) {
+    return Boolean(layerState._points.get(noradId)?._spotlightHighlighted);
+  }
+
   return {
     orbitFrameModelMatrix,
     _rendererPositions,
@@ -1859,6 +1863,7 @@ export function createRendering({
     _detach,
     _hasPointCollection,
     _pointsShown,
+    _isPointSpotlightHighlighted,
     _setPointsShown,
     _setOrbitPathsShown,
     _setOrbitPathShown,
