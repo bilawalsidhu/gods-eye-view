@@ -42,6 +42,7 @@ import { emergencyBroadcastPhrase } from '../../data/aircraftEmergency.js';
 import { locateOnTrack } from '../../data/locate.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
 import { matchesFlightFilter } from './categories.js';
+import { isSimulated } from './recordPolicy.js';
 
 // Public passenger-airline designators, major scheduled carriers from every
 // region. Cargo and charter operators stay out; a mixed carrier's freighter
@@ -260,11 +261,11 @@ export function createQueries({
       origin:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? info.route.origin.code
-          : null,
+          : (info?.ownOrigin ?? null),
       destination:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? info.route.destination.code
-          : null,
+          : (info?.ownDestination ?? null),
       route:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? {
@@ -299,7 +300,8 @@ export function createQueries({
    * @param {Object|null|undefined} info - `_flightData` record for this aircraft.
    * @param {{military?: boolean, routeOk?: boolean}} [flags] - Shared-registry
    *   military flag + route-plausibility verdict.
-   * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
+   * @returns {{id: string, icao24: string, callsign: string|null,
+   *   registration: string|null, lat: number|null,
    *   lon: number|null, altitudeM: number|null, measuredHeightM: number|null,
    *   renderAltitudeM: number|null, speedMps: number|null, heading: number|null,
    *   verticalRateMps: number|null, onGround: boolean,
@@ -342,6 +344,8 @@ export function createQueries({
       id: callsign || text(info?.registration) || icao24,
       icao24,
       callsign,
+      // A looked-up registration, else the record's own.
+      registration: text(info?.registration),
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
       // Barometric/MSL, the aviation field, not the render height. On the
@@ -385,11 +389,18 @@ export function createQueries({
       emergencyBroadcast: emergencyBroadcastPhrase(info?.emergency),
       // Its position is in doubt (records.js): the card says so and withholds it.
       ...(info?.positionUnconfirmed === true && { positionUnconfirmed: true }),
+      // Not a real aircraft: its card says the track is simulated.
+      ...(isSimulated(info) && { trackSource: 'simulated' }),
       // Latest known general aircraft-message contact, retained if a poll
       // has no time. This is not the receipt time of the current status.
       lastContactAtMs: num(info?.lastContactEpochMs),
-      routeOrigin: routeOk ? text(info?.route?.origin?.code) : null,
-      routeDestination: routeOk ? text(info?.route?.destination?.code) : null,
+      // A looked-up route that fits, else the record's own route ends.
+      routeOrigin: routeOk
+        ? text(info?.route?.origin?.code)
+        : text(info?.ownOrigin),
+      routeDestination: routeOk
+        ? text(info?.route?.destination?.code)
+        : text(info?.ownDestination),
       // The airports themselves, for the context card's route globe.
       routeFrom: routeOk ? routeEnd(info?.route?.origin) : null,
       routeTo: routeOk ? routeEnd(info?.route?.destination) : null,
@@ -405,6 +416,23 @@ export function createQueries({
           : null,
     };
   }
+  /**
+   * How many simulated contacts are drawn, by each one's own record: the
+   * count leaves them out. An id no longer drawn, or whose record is no
+   * longer simulated, is let go.
+   */
+  function _simulatedDrawn() {
+    const ids = flightState._simulatedIds;
+    const icons = flightState._icons;
+    if (!ids?.size || !icons) return 0;
+    const data = flightState.records.data;
+    let drawn = 0;
+    for (const id of ids)
+      if (icons.has(id) && isSimulated(data.get(id))) drawn++;
+      else ids.delete(id);
+    return drawn;
+  }
+
   const methods = {
     mapAnalystRecord,
 
@@ -907,10 +935,12 @@ export function createQueries({
      * Match priority: exact icao24 hex, exact callsign, callsign prefix,
      * then callsign substring (all case-insensitive, trimmed).
      * @param {string} query - ICAO24 hex or full/partial callsign.
+     * @param {{includeSimulated?: boolean}} [options] `includeSimulated`:
+     *   match simulated contacts too (`isSimulated`), left out by default.
      * @returns {{icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number|null, velocityMps: number|null, track: number|null}|null}
      *   Best match with a cloned, dead-reckoned position, or null if none.
      */
-    findByQuery(query) {
+    findByQuery(query, { includeSimulated = false } = {}) {
       if (!flightState.records.data || flightState.records.data.size === 0)
         return null;
       const q = String(query || '')
@@ -929,6 +959,7 @@ export function createQueries({
       // feed order alone.
       let best = null;
       for (const [icao24, info] of flightState.records.data) {
+        if (!includeSimulated && isSimulated(info)) continue;
         const candidate = {
           tier: rankContactMatch({
             query: q,
@@ -954,13 +985,19 @@ export function createQueries({
      * @param {object} [options] Query membership options.
      * @param {boolean} [options.includeHidden=false] Include loaded horizon-hidden aircraft.
      * @param {boolean} [options.passengerOnly=false] Only eligible public passenger-airline flights.
+     * @param {boolean} [options.includeSimulated=false] Include simulated
+     *   contacts (`isSimulated`).
      * @returns {Array<{id: string, icao24: string, callsign: string|null, position: {x: number, y: number, z: number}, distance: number, aircraftClass: string|null, altitudeM: number|null, velocityMps: number|null, track: number|null}>}
      */
     getNearby(
       center,
       range,
       maxCount = 50,
-      { includeHidden = false, passengerOnly = false } = {},
+      {
+        includeHidden = false,
+        passengerOnly = false,
+        includeSimulated = false,
+      } = {},
     ) {
       const icons = flightState._icons;
       if (!center || !icons || !icons.show) return [];
@@ -980,6 +1017,7 @@ export function createQueries({
 
       for (const icao24 of icons.ids()) {
         const info = flightState.records.data.get(icao24);
+        if (!includeSimulated && isSimulated(info)) continue;
         if (
           passengerOnly &&
           (!matchesFlightFilter(info, PASSENGER_AIRLINE_FILTER) ||
@@ -1047,6 +1085,8 @@ export function createQueries({
      * Cheap snapshot for voice-tool framing — drawn icon positions, no
      * extra dead reckoning.
      * @param {number} [maxCount=500] - Maximum number of entries to return.
+     * @param {{includeSimulated?: boolean}} [options] `includeSimulated`:
+     *   include simulated contacts (`isSimulated`), left out by default.
      * @returns {Array<{id: string, label: string, position: {x: number, y: number, z: number}, latitude: number, longitude: number, altitudeM: number}>}
      */
     /**
@@ -1071,7 +1111,7 @@ export function createQueries({
       return icons.has(id) || icons.has(id.toLowerCase());
     },
 
-    getAllPositions(maxCount = 500) {
+    getAllPositions(maxCount = 500, { includeSimulated = false } = {}) {
       const icons = flightState._icons;
       if (!icons || icons.count === 0) return [];
       const limit = analystRecordLimit(maxCount, { fallback: 500, min: 1 });
@@ -1079,10 +1119,11 @@ export function createQueries({
 
       const result = [];
       for (const icao24 of icons.ids()) {
+        const info = flightState.records.data.get(icao24);
+        if (!includeSimulated && isSimulated(info)) continue;
         const pos = icons.position(icao24, t, vec());
         const carto = toLonLatH(pos);
         if (!carto) continue;
-        const info = flightState.records.data.get(icao24);
         result.push({
           id: icao24, // identity (trackById resolves this)
           label: _contactLabel(icao24, info),
@@ -1097,11 +1138,11 @@ export function createQueries({
           origin:
             info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
               ? info.route.origin.code
-              : null,
+              : (info?.ownOrigin ?? null),
           destination:
             info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
               ? info.route.destination.code
-              : null,
+              : (info?.ownDestination ?? null),
         });
         if (result.length >= limit) break;
       }
@@ -1115,14 +1156,19 @@ export function createQueries({
      * enrichment fetches (cached adsbdb values only). Returns [] while the
      * layer is disabled or empty.
      * @param {number} [maxCount=2000] - Maximum records to return (truncation).
+     * @param {{includeSimulated?: boolean}} [options] `includeSimulated`:
+     *   include simulated contacts (`isSimulated`), left out by default so
+     *   no count or answer includes them; a card looking up its own record
+     *   asks with it.
      * @returns {Array<Object>} See mapAnalystRecord for the record shape.
      */
-    getAnalystRecords(maxCount = 2000) {
+    getAnalystRecords(maxCount = 2000, { includeSimulated = false } = {}) {
       if (!flightState._icons?.show || flightState.records.data.size === 0)
         return [];
       const limit = analystRecordLimit(maxCount, { fallback: 2000, min: 1 });
       const result = [];
       for (const [icao24, info] of flightState.records.data) {
+        if (!includeSimulated && isSimulated(info)) continue;
         const routeOk =
           !!info?.route && parts.tracking._routeIsPlausible(icao24, info.route);
         result.push(
@@ -1455,7 +1501,8 @@ export function createQueries({
       : {}),
 
     /**
-     * Return layer health/status for the HUD stats chip.
+     * Return layer health/status for the HUD stats chip. The count leaves
+     * out simulated contacts (`isSimulated`).
      * @returns {{count: number, lastUpdate: number|null, stale: boolean, error: string|null, status: number|null, retryInSec: number}}
      */
     getStats() {
@@ -1466,7 +1513,7 @@ export function createQueries({
           )
         : 0;
       return {
-        count: flightState.feed._count,
+        count: Math.max(0, flightState.feed._count - _simulatedDrawn()),
         lastUpdate: flightState.feed._lastUpdate,
         stale: flightState.feed._backoff,
         error: flightState.feed._lastError,

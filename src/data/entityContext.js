@@ -209,6 +209,10 @@ const KEY_FIELDS = ['icao24', 'mmsi', 'noradId', 'usgsId', 'id', 'key'];
  * large enough for most layers. FIRMS Nearby reads its filtered points directly.
  */
 const ALL_RECORDS = 100_000;
+/** The analyst records' option that keeps simulated items. */
+const INCLUDE_SIMULATED = Object.freeze({ includeSimulated: true });
+/** Layers whose analyst records take `INCLUDE_SIMULATED`. */
+const SIMULATED_LAYERS = new Set(['flights']);
 /** Fields searched by the omnibar, besides the key fields. */
 const SEARCH_FIELDS = [
   'callsign',
@@ -289,6 +293,8 @@ const HIDDEN_FACTS = new Set([
 
 /** Facts that lead the list when a record has them, in this order. */
 const FACT_ORDER = [
+  // A simulated contact's card says so before anything else.
+  'trackSource',
   // A site's name as mapped, when the title is another language's.
   'originalName',
   'callsign',
@@ -339,6 +345,7 @@ const FACT_ORDER = [
 
 /** Plain labels for record fields. Unlisted fields are spelled out. */
 const FACT_LABELS = Object.freeze({
+  trackSource: msg('Track'),
   originalName: msg('Original name'),
   flightsCount: msg('Flights'),
   militaryAircraftCount: msg('Military aircraft'),
@@ -857,6 +864,9 @@ export function formatFact(
     const name = shipTypeName(value);
     return said(name, name);
   }
+  // A simulated contact: "Track: Simulated".
+  if (field === 'trackSource' && value === 'simulated')
+    return said('Simulated', msg('Simulated'));
   if (value === true) return said('Yes', msg('Yes'));
   if (value === false || value === null || value === undefined) return null;
   const number = typeof value === 'number' ? value : null;
@@ -1228,12 +1238,19 @@ function enabledLayers(dataManager) {
 /**
  * Loaded items, empty while the layer is off or keeps no list.
  * By default each item must have a usable main position.
+ * `includeSimulated` keeps the simulated items a layer leaves out of its
+ * analyst records by default (the flights layer's `isSimulated`); only for
+ * a layer in `SIMULATED_LAYERS`.
  */
 export function layerRecords(
   dataManager,
   layerId,
   maxCount = ALL_RECORDS,
-  { requirePosition = true, throwOnReadError = false } = {},
+  {
+    requirePosition = true,
+    throwOnReadError = false,
+    includeSimulated = false,
+  } = {},
 ) {
   if (dataManager?.isEnabled && !dataManager.isEnabled(layerId)) return [];
   let records = [];
@@ -1241,7 +1258,10 @@ export function layerRecords(
     records =
       dataManager?.layers
         ?.get?.(layerId)
-        ?.module?.getAnalystRecords?.(maxCount) || [];
+        ?.module?.getAnalystRecords?.(
+          maxCount,
+          includeSimulated ? INCLUDE_SIMULATED : undefined,
+        ) || [];
   } catch (error) {
     if (throwOnReadError) throw error;
   }
@@ -1382,8 +1402,11 @@ export function findRecord(
     // null denotes a known identity that has left its feed.
     if (exact !== undefined) return exact;
   }
+  // A simulated contact has a card of its own, though no count or answer
+  // includes it.
   const records = layerRecords(dataManager, layerId, ALL_RECORDS, {
     throwOnReadError,
+    includeSimulated: SIMULATED_LAYERS.has(layerId),
   });
   if (!records.length) return null;
   // Each wildlife observation has its own identity and location policy.

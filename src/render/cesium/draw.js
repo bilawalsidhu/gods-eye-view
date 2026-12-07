@@ -6912,7 +6912,14 @@ export function createCesiumDraw({
                     );
               }
             }
-            viewSheets.set(id, Object.freeze({ image: sheet.image, layout }));
+            viewSheets.set(
+              id,
+              Object.freeze({
+                image: sheet.image,
+                layout,
+                colour: sheet.colour === true,
+              }),
+            );
             scene.requestRender();
           },
         }

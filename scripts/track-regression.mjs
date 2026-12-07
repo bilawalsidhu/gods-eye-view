@@ -482,6 +482,16 @@ async function main() {
             { status: 200, headers: { 'Content-Type': 'text/csv' } },
           ));
         }
+        // The classified group (amateur observers' element sets), stubbed so
+        // the run never reaches their server. It serves the same fixed
+        // catalog as the CelesTrak groups below: dedupe keeps the earlier
+        // tags, and a group left empty would count as failed and keep every
+        // refresh `partial`.
+        if (isAppRequest && url.pathname === '/api/satellites/classified') {
+          return Promise.resolve(new Response(window.__SYNTH.tle, {
+            status: 200, headers: { 'Content-Type': 'text/plain' },
+          }));
+        }
         // CelesTrak TLE groups. Served from a fixed two-satellite catalog so
         // the satellite assertions are deterministic and the run never depends
         // on an upstream that rate-limits (it was answering 403 the night this
