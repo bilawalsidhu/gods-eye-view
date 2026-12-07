@@ -379,17 +379,20 @@ export function createFlightSnapshotRenderer({
       if (!currentIcaos.has(icao24)) absentIds.push(icao24);
     }
     for (const icao24 of absentIds) {
-      const absence = replace
-        ? 'remove'
-        : handover
-          ? absenceAtHandover(icao24)
-          : records.absence(icao24, {
-              complete: snapshot.complete,
-              retainIds: snapshot.retainIds,
-              likelyLanded: queries._likelyLanded(icao24),
-              tracked: icao24 === flightState._trackedIcao,
-              nowMs: flightState.now?.(),
-            });
+      // A simulated contact's absence is deliberate, not a reception gap:
+      // it goes at once, with no grace, retention or tracked hold.
+      const absence =
+        replace || isSimulated(flightState.records.data.get(icao24))
+          ? 'remove'
+          : handover
+            ? absenceAtHandover(icao24)
+            : records.absence(icao24, {
+                complete: snapshot.complete,
+                retainIds: snapshot.retainIds,
+                likelyLanded: queries._likelyLanded(icao24),
+                tracked: icao24 === flightState._trackedIcao,
+                nowMs: flightState.now?.(),
+              });
       if (absence === 'retain') continue;
       if (absence === 'stale') {
         icons._applyIconPresentation(icao24); // the faded freshness alpha

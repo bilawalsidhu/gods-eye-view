@@ -2372,6 +2372,10 @@ Simulated". It is left out of the layer's count (`getStats`) and category
 counts, and out of `getAnalystRecords`, `getNearby`, `getAllPositions` and
 `findByQuery` unless they are asked with `{ includeSimulated: true }`; a card
 looking up its own record (`findRecord`, `src/data/entityContext.js`) asks so.
+A simulated contact a snapshot leaves out goes at once
+(`src/layers/flights/snapshotRenderer.js`): none of the missed-poll grace,
+`retainIds` or tracked hold that bridges a real contact's reception gaps, and
+a selection or follow of it is released as for any contact removed.
 
 Contacts nearest-aircraft follow-ups retain the snapshot's distance basis even
 after the camera moves. A follow-up after a radius around a given place keeps
