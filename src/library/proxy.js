@@ -228,8 +228,12 @@ export function createLibraryHandler({
   async function okUpstream(entry, url, options) {
     const result = await upstream(entry, url, options);
     if (!result.response.ok) {
+      const upstreamStatus = result.response.status;
       await result.response.body?.cancel?.().catch?.(() => {});
-      throw Object.assign(new Error('upstream_unavailable'), { status: 502 });
+      throw Object.assign(new Error('upstream_unavailable'), {
+        status: 502,
+        upstreamStatus,
+      });
     }
     return result;
   }
@@ -459,6 +463,12 @@ export function createLibraryHandler({
         },
       });
     } catch (error) {
+      // A provider marks "no imagery here" (a quadrangle it does not hold)
+      // with a 4xx. Pass that status through: the renderer draws nothing
+      // there, instead of counting an outage against the layer.
+      const upstreamStatus = error?.upstreamStatus;
+      if (upstreamStatus >= 400 && upstreamStatus < 500)
+        return json(upstreamStatus, { error: 'no_tile' });
       return failure(error);
     }
   }
