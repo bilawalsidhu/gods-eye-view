@@ -21,8 +21,10 @@
  * request was dropped, and a new base map starts the memory over. When the
  * view widens again the requests still pending are cancelled and the memory
  * starts over. Nothing while the camera is tilted off nadir, with the scene
- * clock away from now (paused, played back), with the camera still, or with
- * the globe hidden (Google 3D tiles drawn instead).
+ * clock away from now (paused, played back), with the camera still, with
+ * the globe hidden (Google 3D tiles drawn instead), or with the public
+ * OpenStreetMap tile server as the base map: its usage policy forbids
+ * fetching tiles ahead of the view beyond a browser's short look-ahead.
  */
 import * as Cesium from 'cesium';
 import { OSM_TILES } from '../../maps/attribution.js';
@@ -63,25 +65,22 @@ const OSM_HOST = new URL(OSM_TILES).hostname;
 const toRadians = (deg) => (deg * Math.PI) / 180;
 const toDegrees = (rad) => (rad * 180) / Math.PI;
 
-/**
- * Whether `provider`'s server lets tiles be asked for ahead of the view. The
- * public OpenStreetMap tile server's usage policy allows only tiles being
- * viewed.
- */
+/** False for the public OpenStreetMap tile server and its subdomains. */
 function preloadAllowed(provider) {
   let host;
   try {
-    host = new URL(provider.url).hostname;
+    // The base resolves a protocol-relative address; `host.` is `host`.
+    host = new URL(provider.url, 'https://base.invalid/').hostname;
   } catch {
     return true;
   }
+  host = host.replace(/\.$/, '');
   return host !== OSM_HOST && !host.endsWith(`.${OSM_HOST}`);
 }
 
 /**
  * The provider of the lowest shown imagery layer, the base map the globe
- * drapes, when it can be asked for a tile and permits loading ahead; else
- * null.
+ * drapes, when it can be asked for a tile ahead of the view; else null.
  */
 function baseImageryProvider(viewer) {
   const layers = viewer.imageryLayers ?? viewer.scene?.imageryLayers;
@@ -240,15 +239,15 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
       const globe = scene?.globe;
       if (!globe || globe.show === false) return 0;
       const base = baseImageryProvider(viewer);
-      if (!base) return 0;
-      // Another base map: its tiles have not been asked for. A fresh set,
-      // so a late failure from the old map's requests cannot drop a tile
-      // the new one has fetched.
+      // Another base map, or none that may be loaded ahead: its tiles have
+      // not been asked for. A fresh set, so a late failure from the old
+      // map's requests cannot drop a tile the new one has fetched.
       if (base !== provider) {
         cancelPending();
         memory = new Set();
         provider = base;
       }
+      if (!base) return 0;
       const aspect = Number.isFinite(camera.frustum.aspectRatio)
         ? camera.frustum.aspectRatio
         : 1;
