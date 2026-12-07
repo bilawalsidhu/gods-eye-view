@@ -23,6 +23,7 @@ import {
 import {
   airportTraffic,
   groundSpeedTrend,
+  guessTraffic,
   describePlace,
   drawnPlaceIdentity,
   placeIdentity,
@@ -1797,4 +1798,20 @@ test('saved map views relabel their tiles and controls on locale change and keep
   document.querySelectorAll('.pinned-grid__open')[1].click();
   await settle();
   assert.deepEqual(flown.at(-1), pose);
+});
+
+test('a flight with no reported altitude is judged airport traffic by the height it is drawn at', () => {
+  const airport = { lat: 30.19, lon: -97.67, elevationFt: 0 };
+  const flight = (renderAltitudeM) => ({
+    record: {
+      onGround: false,
+      altitudeM: null,
+      renderAltitudeM,
+      verticalRateMps: null,
+    },
+    km: 10,
+  });
+  const slowing = () => false;
+  assert.equal(guessTraffic(flight(10_000), airport, slowing), null);
+  assert.equal(guessTraffic(flight(1_000), airport, slowing), 'unknown');
 });

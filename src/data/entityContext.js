@@ -229,6 +229,8 @@ const HIDDEN_FACTS = new Set([
   'cetacean',
   // Locator pin placement guides the camera.
   'pinHeightM',
+  // The camera uses the aircraft's render height.
+  'renderAltitudeM',
   // What a vessel's category is read from; the card shows its type.
   'typeBroad',
   'virtual',
@@ -1926,6 +1928,7 @@ export function describeEntity(
     // A landed aircraft reads so on the card, as in the Cockpit, and its ring
     // lies on the ground whatever height it last reported.
     onGround: record?.onGround === true,
+    renderAltitudeM: finite(record?.renderAltitudeM),
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
@@ -3028,6 +3031,11 @@ export function viewSummaryForLayer(
       at.x === undefined ? unitVector(at.lat, at.lon, vector) : at;
     return cx * x + cy * y + cz * z;
   };
+  // Airborne contacts with no reported altitude are visible at their drawn height.
+  const seenHeightM = (point) =>
+    isSatelliteLayer || (aircraft && point?.onGround === false)
+      ? (point?.altitudeM ?? point?.renderAltitudeM)
+      : null;
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3166,9 +3174,7 @@ export function viewSummaryForLayer(
         }
         continue;
       }
-      const elevated =
-        isSatelliteLayer || (aircraft && point?.onGround === false);
-      score = scoreInView(at, elevated ? point?.altitudeM : null);
+      score = scoreInView(at, seenHeightM(point));
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -3271,12 +3277,7 @@ export function viewSummaryForLayer(
           if (
             dual
               ? distanceKm(dual.anchor, at) <= inspector.radius
-              : scoreInView(
-                  at,
-                  isSatelliteLayer || (aircraft && point?.onGround === false)
-                    ? point?.altitudeM
-                    : null,
-                ) !== -Infinity
+              : scoreInView(at, seenHeightM(point)) !== -Infinity
           )
             continue;
           if (
