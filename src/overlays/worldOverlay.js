@@ -328,6 +328,24 @@ class AltitudeOptions {
 let _protectedBracketLookup = null;
 /** Portable live air/maritime/orbital contact overlap hook: `fn(rect) => boolean`. */
 let _liveContactLookup = null;
+/** Portable fly-over aperture painter for z4 surface canvas: `fn(ctx, rects, count)`. */
+let _surfaceFlyOverAperture = null;
+/** Pooled painted z4 surface rectangles for zero-allocation fly-over cutout hit-checks. */
+const _surfacePaintRects = [];
+let _surfacePaintRectCount = 0;
+
+function recordSurfacePaintRect(x, y, w, h) {
+  let slot = _surfacePaintRects[_surfacePaintRectCount];
+  if (!slot) {
+    slot = { x: 0, y: 0, w: 0, h: 0 };
+    _surfacePaintRects[_surfacePaintRectCount] = slot;
+  }
+  slot.x = x;
+  slot.y = y;
+  slot.w = w;
+  slot.h = h;
+  _surfacePaintRectCount++;
+}
 const _bracketProbeRect = { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 const _bracketProbe = {
   halfW: 0.0,
@@ -435,6 +453,9 @@ const _customPaintFrame = {
     overlayRectIntersectsAnyHard(rect, _uiOcclusionRects),
   // Static surface-marker lanes yield to live moving air/maritime/orbital contacts.
   overlapsLiveContact: (rect) => Boolean(_liveContactLookup?.(rect)),
+  // Record painted z4 surface rects so live WebGL aircraft punch crisp fly-over apertures.
+  recordSurfaceRect: recordSurfacePaintRect,
+  hasSurfaceCanvas: false,
   uiRects: _uiOcclusionRects,
   calloutUiRects: _calloutUiRects,
   annotationCalloutRects: _annotationCalloutRects,
@@ -1296,6 +1317,18 @@ export function setProtectedBracketLookup(fn) {
  */
 export function setLiveContactLookup(fn) {
   _liveContactLookup = typeof fn === 'function' ? fn : null;
+  if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
+}
+
+/**
+ * Register a portable post-paint aperture hook (`fn(ctx, rects, count)`) that
+ * punches tight feathered `destination-out` fly-over windows through the z4
+ * surface canvas wherever live WebGL aircraft or orbital satellites sit over
+ * painted static markers (e.g. CCTV count bubbles, ambient infrastructure).
+ * @param {((ctx: CanvasRenderingContext2D, rects: OverlayRect[], count: number) => void)|null} fn
+ */
+export function setSurfaceFlyOverAperture(fn) {
+  _surfaceFlyOverAperture = typeof fn === 'function' ? fn : null;
   if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
 }
 
@@ -3680,7 +3713,11 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
     );
     paintCtx.restore();
   }
-  if (useSurfaceCanvas) paintCtx.restore();
+  if (useSurfaceCanvas) {
+    paintCtx.restore();
+    const r = activePlacement.rect;
+    recordSurfacePaintRect(r.x, r.y, r.w, r.h);
+  }
   if (morphFromRectActive) entry._overlayMorphFromRect = false;
   publishPaintRect(item);
   if (_paintedBySource[entry.source] === undefined) {
@@ -3965,6 +4002,8 @@ function paintFrame(keyhole, timestamp) {
   _paintRectCount = 0;
   _hitRectCount = 0;
   _activeMorphCount = 0;
+  _surfacePaintRectCount = 0;
+  _customPaintFrame.hasSurfaceCanvas = surfaceCanvasNeeded();
   declutterYieldingEntries(timestamp, keyhole);
   sortPooledRange(_paintQueue, _paintCount, comparePaintItems);
   // The shared canvas is not clipped either. Cards already avoid solid chrome
@@ -3990,6 +4029,17 @@ function paintFrame(keyhole, timestamp) {
   // frames when an active detection lane skips via `shouldPaint`.
   if (_surfaceCanvasNeedsClear && !_surfaceCanvasPrepared) {
     clearCanvas(false, false, true);
+  } else if (
+    _surfaceCanvasPrepared &&
+    _surfaceCtx &&
+    _surfacePaintRectCount > 0 &&
+    _surfaceFlyOverAperture
+  ) {
+    _surfaceFlyOverAperture(
+      _surfaceCtx,
+      _surfacePaintRects,
+      _surfacePaintRectCount,
+    );
   }
   _diagnostics.paintedCount = _paintRectCount;
   _diagnostics.hitRectCount = _hitRectCount;
@@ -4232,6 +4282,9 @@ export function destroyWorldOverlay() {
   _cockpitVisionActive = false;
   _protectedBracketLookup = null;
   _liveContactLookup = null;
+  _surfaceFlyOverAperture = null;
+  _surfacePaintRects.length = 0;
+  _surfacePaintRectCount = 0;
   _activeMorphCount = 0;
   _solveOptions.demandByLayer = null;
   _solveOptions.limitsByLayer = null;
