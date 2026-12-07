@@ -11,7 +11,12 @@ import {
 import {
   PERIMETER_LABEL_RANGE_M,
   PERIMETER_LABEL_SOURCE_ID,
-  PERIMETER_MARKER_FROM_M,
+  PERIMETER_MARKER_CEIL_M,
+  PERIMETER_MARKER_FLOOR_M,
+  PERIMETER_MARKER_PICK_PROXY,
+  PERIMETER_MARKER_SCALE_BY_DISTANCE,
+  perimeterLabelGapPx,
+  perimeterMarkerHandoffM,
 } from './index.js';
 
 /** The layer with an overlay host and clicks, its label entries kept. */
@@ -58,7 +63,7 @@ const markersOf = (h) => {
   return id ? h.renderer.testing.setRecord(id).items : new Map();
 };
 
-test('flame markers draw on the moving-icon path, as the aircraft do', async () => {
+test('thermal ember markers draw on the moving-icon path, as the aircraft do', async () => {
   const h = withOverlay(() =>
     snapshot(
       [fireAt('A', -120, 38), fireAt('B', -119, 39)],
@@ -73,34 +78,66 @@ test('flame markers draw on the moving-icon path, as the aircraft do', async () 
   h.layer.destroy();
 });
 
-test('each fire has a flame marker at its card anchor for far zoom, sized by acres', async () => {
+test('each fire has a compact FIRMS-style ember marker at its card anchor, sized and handed off by acres', async () => {
   const fires = [
     { ...fireAt('small', -120, 38), acres: 100 },
     { ...fireAt('big', -119, 39), acres: 1_000_000 },
+    { ...fireAt('mid', -117, 41), acres: 10_000 },
     fireAt('unsized', -118, 40),
   ];
   let list = fires;
-  const h = withOverlay(() =>
-    snapshot(list, [piece('small', 's1', AT - HOUR)]),
-  );
+  let pieces = [
+    piece('small', 's1', AT - HOUR),
+    piece('big', 'b1', AT - HOUR),
+    piece('mid', 'm1', AT - HOUR),
+  ];
+  const h = withOverlay(() => snapshot(list, pieces));
   await h.layer.update();
   const markers = markersOf(h);
   assert.deepEqual(
     [...markers.keys()],
     [
-      'fire-perimeter:small:marker',
       'fire-perimeter:big:marker',
+      'fire-perimeter:mid:marker',
+      'fire-perimeter:small:marker',
       'fire-perimeter:unsized:marker',
     ],
-    'a fire without pieces has its marker too',
+    'ordered largest first, including fires without pieces',
   );
   const small = markers.get('fire-perimeter:small:marker');
   const big = markers.get('fire-perimeter:big:marker');
-  assert.ok(big.size[0] > small.size[0], 'a bigger fire, a bigger flame');
+  const mid = markers.get('fire-perimeter:mid:marker');
+  const unsized = markers.get('fire-perimeter:unsized:marker');
+  assert.equal(small.size[0], small.size[1], 'marker quad is square');
+  assert.equal(big.size[0], big.size[1], 'marker quad is square');
+  assert.ok(
+    big.size[0] > small.size[0],
+    'a bigger fire gets a larger ember glow',
+  );
+  assert.equal(small.anchor, 'center');
   assert.deepEqual(small.meta, { fireId: 'small' });
-  assert.deepEqual(small.displayRange, [PERIMETER_MARKER_FROM_M, Infinity]);
+  const smallHandoff = perimeterMarkerHandoffM(100);
+  const bigHandoff = perimeterMarkerHandoffM(1_000_000);
+  assert.equal(smallHandoff, PERIMETER_MARKER_FLOOR_M);
+  assert.equal(bigHandoff, PERIMETER_MARKER_CEIL_M);
+  assert.ok(
+    bigHandoff > smallHandoff,
+    'bigger fire hands off to outline higher',
+  );
+  assert.deepEqual(small.displayRange, [smallHandoff, Infinity]);
+  assert.deepEqual(small.fadeByDistance, {
+    near: smallHandoff,
+    nearValue: 0,
+    far: Math.round(smallHandoff * 3),
+    farValue: 1,
+  });
+  assert.deepEqual(big.displayRange, [bigHandoff, Infinity]);
+  assert.deepEqual(unsized.displayRange, [PERIMETER_MARKER_FLOOR_M, Infinity]);
+  assert.deepEqual(small.scaleByDistance, PERIMETER_MARKER_SCALE_BY_DISTANCE);
+  assert.deepEqual(small.pickProxy, PERIMETER_MARKER_PICK_PROXY);
   assert.equal(small.height, 'absolute');
   assert.match(small.image.svg, /^<svg /);
+  assert.match(small.image.svg, /radialGradient/);
   h.iconWrites.length = 0;
   await h.layer.update();
   assert.deepEqual(
@@ -108,11 +145,45 @@ test('each fire has a flame marker at its card anchor for far zoom, sized by acr
     [],
     'nothing about the fires changed: the markers are not written',
   );
+  // Growth that changes handoff distance within the same pixel bucket rewrites.
+  const midPxBefore = mid.size[0];
+  list = [
+    { ...fireAt('small', -120, 38), acres: 100 },
+    { ...fireAt('big', -119, 39), acres: 1_000_000 },
+    { ...fireAt('mid', -117, 41), acres: 10_100 },
+    fireAt('unsized', -118, 40),
+  ];
+  await h.layer.update();
+  const midAfter = markersOf(h).get('fire-perimeter:mid:marker');
+  assert.equal(
+    midAfter.size[0],
+    midPxBefore,
+    'size bucket stayed the same across 10,000 → 10,100 acres',
+  );
+  assert.notEqual(
+    perimeterMarkerHandoffM(10_100),
+    perimeterMarkerHandoffM(10_000),
+    'handoff distance changed',
+  );
+  assert.equal(
+    h.iconWrites.length,
+    1,
+    'handoff distance change rewrites markers even within the same pixel bucket',
+  );
+  assert.deepEqual(midAfter.displayRange, [
+    perimeterMarkerHandoffM(10_100),
+    Infinity,
+  ]);
   list = fires.slice(1);
+  pieces = [piece('big', 'b1', AT - HOUR), piece('mid', 'm1', AT - HOUR)];
   await h.layer.update();
   assert.deepEqual(
     [...markersOf(h).keys()],
-    ['fire-perimeter:big:marker', 'fire-perimeter:unsized:marker'],
+    [
+      'fire-perimeter:big:marker',
+      'fire-perimeter:mid:marker',
+      'fire-perimeter:unsized:marker',
+    ],
   );
   h.layer.disable();
   const id = h.renderer.testing.sets().find((set) => set.endsWith(':markers'));
@@ -122,6 +193,59 @@ test('each fire has a flame marker at its card anchor for far zoom, sized by acr
     h.renderer.testing.sets().filter((set) => set.startsWith('fire')),
     [],
   );
+});
+
+test('a large fire without geometry keeps the floor handoff until its outline arrives', async () => {
+  const fires = [{ ...fireAt('huge', -119, 39), acres: 1_000_000 }];
+  let pieces = [];
+  const h = withOverlay(() => snapshot(fires, pieces));
+  await h.layer.update();
+  assert.deepEqual(
+    markersOf(h).get('fire-perimeter:huge:marker').displayRange,
+    [PERIMETER_MARKER_FLOOR_M, Infinity],
+    'no outline yet: stays visible down to the floor so there is no blind gap',
+  );
+  pieces = [piece('huge', 'h1', AT - HOUR)];
+  h.iconWrites.length = 0;
+  await h.layer.update();
+  assert.equal(h.iconWrites.length, 1, 'arriving geometry updates the marker');
+  assert.deepEqual(
+    markersOf(h).get('fire-perimeter:huge:marker').displayRange,
+    [PERIMETER_MARKER_CEIL_M, Infinity],
+    'with geometry: hands off at the acreage distance',
+  );
+  h.layer.destroy();
+});
+
+test('without GPU icon support, markers omit pickProxy and motion and retry after a failed write', async () => {
+  const h = harness(
+    () => snapshot([{ ...fireAt('a', -120, 38), acres: 5000 }], []),
+    {},
+    { capabilities: ['setDrawn'] },
+  );
+  let failOnce = true;
+  const origIcons = h.renderer.draw.icons.bind(h.renderer.draw);
+  h.renderer.draw.icons = (spec) => {
+    const set = origIcons(spec);
+    const origSet = set.set.bind(set);
+    set.set = (items) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('transient draw failure');
+      }
+      return origSet(items);
+    };
+    return set;
+  };
+  assert.equal(await h.layer.update(), false);
+  assert.match(h.layer.getStats().error, /transient draw failure/);
+  // Because markersKey is saved only after set() succeeds, the next update writes.
+  assert.equal(await h.layer.update(), true);
+  const marker = markersOf(h).get('fire-perimeter:a:marker');
+  assert.ok(marker, 'markers wrote on retry after a failed set()');
+  assert.equal('pickProxy' in marker, false, 'WebGL 1 omits pickProxy');
+  assert.equal('motion' in marker, false, 'WebGL 1 omits hold motion');
+  h.layer.destroy();
 });
 
 test('a fire has a "name · acres" label at middle zoom; a click on it selects the fire', async () => {
@@ -143,7 +267,7 @@ test('a fire has a "name · acres" label at middle zoom; a click on it selects t
   const [label] = labels;
   assert.equal(label.minDistance, PERIMETER_LABEL_RANGE_M[0]);
   assert.equal(label.maxDistance, PERIMETER_LABEL_RANGE_M[1]);
-  assert.equal(label.minDistance, PERIMETER_MARKER_FROM_M);
+  assert.equal(label.gapPx, perimeterLabelGapPx(50_000));
   assert.ok(Number.isFinite(label.position.x));
   assert.equal(label.interactive, true);
   h.clickLabel('fire-perimeter-label:a');
@@ -161,7 +285,7 @@ test('a fire has a "name · acres" label at middle zoom; a click on it selects t
   h.layer.destroy();
 });
 
-test("a fire's flame and its label stand on one point", async () => {
+test("a fire's thermal marker and its label stand on one point", async () => {
   const h = withOverlay(() =>
     snapshot([{ ...fireAt('a', -120, 38), acres: 5000 }], []),
   );
@@ -173,7 +297,7 @@ test("a fire's flame and its label stand on one point", async () => {
   h.layer.destroy();
 });
 
-test("a click on a flame marker selects its fire; another layer's does not", async () => {
+test("a click on a thermal perimeter marker selects its fire; another layer's does not", async () => {
   const h = withOverlay(() => snapshot([fireAt('a', -120, 38)], []));
   await h.layer.update();
   const set = h.renderer.testing.sets().find((id) => id.endsWith(':markers'));

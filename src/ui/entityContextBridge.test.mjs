@@ -1570,7 +1570,7 @@ test('Ask withholds a pinned wildlife location when its source or exact observat
   assert.equal(store.card.identity.id, sighting.stableId);
 });
 
-test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin and plate reader frames', async (t) => {
+test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator pin, plate reader and aircraft frames', async (t) => {
   const nowMs = Date.UTC(2026, 10, 24, 12);
   const [sighting] = normalizeInatObservations(
     [
@@ -1661,6 +1661,27 @@ test('Nearby rows give the navigation owner the wildlife cell, a wreck, locator 
       radius: 1,
       range: 700,
       sampleHeightNow: () => 1500,
+    },
+    {
+      id: 'flights',
+      module: {
+        getAnalystRecords: () => [
+          {
+            id: 'HLJ631',
+            icao24: 'a00001',
+            callsign: 'HLJ631',
+            lat: 30.3,
+            lon: -97.7,
+            onGround: false,
+            altitudeM: null,
+            renderAltitudeM: 10_000,
+          },
+        ],
+      },
+      center: { lat: 30.3, lon: -97.7 },
+      height: 10_000,
+      radius: 1,
+      range: 30_000,
     },
   ]) {
     await t.test(name, (t) => {
@@ -3919,4 +3940,82 @@ test('Esc on the globe steps back from a mission opened from another mission', (
   );
   assert.equal(missions.mission.id, 'm1');
   assert.equal(dismiss.mock.callCount(), 0);
+});
+
+test('exiting Orbital View after hopping satellites advances the Context card to the new satellite without reopening a closed panel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { claimSelection, _resetSelectionForTest } =
+    await import('../data/clickSelect.js');
+  const satellites = [
+    {
+      noradId: 32283,
+      id: '32283',
+      name: 'SAR-LUPE 2',
+      latitude: 12,
+      longitude: 20,
+      altitudeM: 500_000,
+    },
+    {
+      noradId: 68485,
+      id: '68485',
+      name: 'CAPELLA-20 (ACADIA-10)',
+      latitude: 14,
+      longitude: 25,
+      altitudeM: 607_000,
+    },
+  ];
+  let selectedId = '32283';
+  const modules = new Map([
+    [
+      'satellites',
+      {
+        module: {
+          getAnalystRecords: () => satellites,
+          isSelected: (id) => String(id) === selectedId,
+          getTrackedInfo: () =>
+            satellites.find((s) => s.id === selectedId) ?? null,
+        },
+      },
+    ],
+  ]);
+  const { store, pinia } = selectionFixture(t, modules);
+  const cockpit = useCockpitStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const setCollapsed = t.mock.fn();
+  const owner = chrome.connect({ setCollapsed });
+  chrome.publish(owner, 'global-context-panel', { collapsed: true });
+  t.after(() => {
+    store.clear();
+    chrome.detach(owner);
+    _resetSelectionForTest();
+  });
+
+  claimSelection('satellites', '32283', () => {});
+  store.select({ layerId: 'satellites', id: '32283' });
+  assert.equal(store.card?.identity?.id, '32283');
+  const openCallsBefore = setCollapsed.mock.callCount();
+
+  // Enter Orbital View, hop via Next to CAPELLA-20, then exit Orbital View.
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  selectedId = '68485';
+  claimSelection('satellites', '68485', () => {});
+  assert.equal(
+    store.card?.identity?.id,
+    '32283',
+    'card stays frozen in cockpit',
+  );
+
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  assert.equal(
+    store.card?.identity?.id,
+    '68485',
+    'card reconciles to the hopped satellite on Orbital View exit',
+  );
+  assert.equal(
+    setCollapsed.mock.callCount(),
+    openCallsBefore,
+    'reconciling the card must not open a closed panel',
+  );
 });

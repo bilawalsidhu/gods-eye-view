@@ -25,6 +25,7 @@ import {
   tenMetreAllowed,
   boxSideKm,
   rankLatest,
+  withinMaxCloud,
 } from '../layers/recentImagery/model.js';
 import {
   displacedLayerResult,
@@ -120,10 +121,7 @@ export function selectImagery(
   const last = dayOf(to);
   const inRange = (candidate) =>
     (!first || candidate.day >= first) && (!last || candidate.day <= last);
-  const cloudOk = (candidate) =>
-    maxCloudPct === null ||
-    PRODUCTS[candidate.product]?.overview ||
-    (candidate.cloud && candidate.cloud.max <= maxCloudPct);
+  const cloudOk = (candidate) => withinMaxCloud(candidate, maxCloudPct);
   const eligible = (candidates || []).filter(
     (c) => c.availability !== 'empty' && inRange(c) && cloudOk(c),
   );
@@ -371,7 +369,9 @@ export async function findImagery(
     if (snapshot.error && !snapshot.candidates.length)
       return fail('CATALOG_UNAVAILABLE', snapshot.error);
 
-    const { eligible, best } = selectImagery(snapshot.candidates, {
+    // Voice keeps to the catalog window: the panel's older clear days stay out.
+    const inWindow = snapshot.candidates.filter((c) => !c.older);
+    const { eligible, best } = selectImagery(inWindow, {
       ...(range || {}),
       maxCloudPct,
       truncated: snapshot.notes?.some((note) => /truncated/i.test(note)),
@@ -383,7 +383,7 @@ export async function findImagery(
         ok: true,
         action: 'find_imagery',
         count: 0,
-        total: snapshot.candidates.length,
+        total: inWindow.length,
         shown: null,
         say: `No imagery matches${maxCloudPct !== null ? ` under ${maxCloudPct}% cloud` : ''} — ${windowNote}.`,
         display: { window: windowNote },
@@ -431,7 +431,7 @@ export async function findImagery(
       ok: true,
       action: 'find_imagery',
       count: eligible.length,
-      total: snapshot.candidates.length,
+      total: inWindow.length,
       shown: {
         date: best.day,
         source,

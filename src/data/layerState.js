@@ -595,6 +595,33 @@ const OPTION_GROUPS = Object.freeze({
         },
       ),
     ),
+    // The Max cloud limit on listed days, in percent.
+    shareOnlyOption(
+      enumOption('maxCloud', 'c', 'any', ['any', '50', '20', '10'], {
+        any: 'a',
+        50: '50',
+        20: '20',
+        10: '10',
+      }),
+    ),
+    // The satellite filter on listed days (src/data/archiveSatellites.js).
+    shareOnlyOption(
+      enumOption(
+        'satellite',
+        'k',
+        'any',
+        ['any', 'S2A', 'S2B', 'S2C', 'L8', 'L9', 'N21'],
+        {
+          any: 'a',
+          S2A: '2a',
+          S2B: '2b',
+          S2C: '2c',
+          L8: 'l8',
+          L9: 'l9',
+          N21: 'n21',
+        },
+      ),
+    ),
   ]),
   'street-level': Object.freeze([
     // Preserve the published Mapillary token; custom switches use stable IDs.

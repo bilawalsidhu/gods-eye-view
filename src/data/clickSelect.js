@@ -30,6 +30,7 @@ import {
 } from '../geo/index.js';
 import { findCamera, findQuery } from '../render/rendererOf.js';
 import { worldClock } from '../time/worldClock.js';
+import { cockpitHoldsCamera } from './inputOwnership.js';
 import { stopFollowing } from './followed.js';
 import {
   keptViewFrom,
@@ -252,13 +253,6 @@ export function clockRateFor(clockId, clock = worldClock) {
   if (!state.following?.includes?.(clockId)) return 1;
   if (!state.playing || state.buffering) return 0;
   return Number.isFinite(state.rate) && state.rate > 0 ? state.rate : 1;
-}
-
-/** Whether the Cockpit holds the camera (it keeps it through a click). */
-function cockpitHoldsCamera() {
-  return Boolean(
-    globalThis.document?.body?.classList?.contains?.('cockpit-mode'),
-  );
 }
 
 /**

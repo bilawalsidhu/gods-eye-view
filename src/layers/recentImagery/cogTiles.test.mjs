@@ -156,6 +156,29 @@ test('a tile inside one scene samples it', async () => {
   assert.equal(calls[0].overview, 0);
 });
 
+test('a read that brings its own painter is painted with it', async () => {
+  const scene = sceneAround(LON, LAT, 32639, {
+    half: 2500,
+    pixelSize: 50,
+    colour: () => [10, 20, 30],
+  });
+  const { readWindow } = fakeReader();
+  const { rgba, drawn } = await renderTile({
+    openScene: (s) => s,
+    tile: tileAt(LON, LAT, 14),
+    scenes: [scene],
+    readWindow: async (s, options) => ({
+      ...(await readWindow(s, options)),
+      paint(bands, k, out, o) {
+        out.set([bands[0][k] * 2, bands[1][k] * 2, bands[2][k] * 2, 255], o);
+        return true;
+      },
+    }),
+  });
+  assert.equal(drawn, true);
+  assert.deepEqual(pixel(rgba, 128, 128), [20, 40, 60, 255]);
+});
+
 test('nodata of the newer scene shows the older one', async () => {
   const tile = tileAt(LON, LAT, 14);
   const b = tileToBBox(tile.z, tile.x, tile.y);

@@ -5,7 +5,12 @@ import { until } from '../../testSupport/kartaViewFakes.mjs';
 import { searchHls } from './catalog.js';
 import { createRecentImagerySource } from './source.js';
 import { createThumbnailLoader } from './thumbnails.js';
-import { boxKey, gibsTemplate, nonCrossingBoxes } from './model.js';
+import {
+  boxKey,
+  boxViewHeightM,
+  gibsTemplate,
+  nonCrossingBoxes,
+} from './model.js';
 import { NO_IMAGERY_HOST } from '../../maps/imageryHost.js';
 import { acquireImageryComparison } from '../../maps/imageryComparison.js';
 import { MapSourceController } from '../../maps/controller.js';
@@ -132,6 +137,7 @@ function fixture({
   viirs = true,
   detail,
   globeOf,
+  groundOf,
   ports = () => ({}),
   thumbnails = fakeThumbnails(),
 } = {}) {
@@ -149,6 +155,7 @@ function fixture({
       kind: hostState.kind,
     }),
     ...(globeOf && { globeOf }),
+    ...(groundOf && { groundOf }),
     now: () => NOW,
     setTimeoutImpl: timers.setTimeoutImpl,
     clearTimeoutImpl: timers.clearTimeoutImpl,
@@ -246,6 +253,55 @@ test('a refused box is loud, says its size and persists until a box succeeds; so
   assert.equal(f.snap().boxError, null);
 });
 
+test("a site's outline is the person's box, padded, and searched once on enable", async () => {
+  const f = fixture();
+  const site = { west: -97.8, south: 30.2, east: -97.6, north: 30.4 };
+  assert.equal(f.layer.boxFromOutline(site), true);
+  const { box } = f.snap();
+  assert.ok(
+    Math.abs(box.west - -97.815) < 1e-9 && Math.abs(box.north - 30.415) < 1e-9,
+  );
+  assert.deepEqual(
+    f.dataManager.adopted.map(([id, params, origin]) => [
+      id,
+      Object.keys(params),
+      origin,
+    ]),
+    [['recent-imagery', ['west', 'south', 'east', 'north'], 'user']],
+  );
+  assert.equal(f.catalog.searches.length, 0, 'no search while off');
+  f.layer.enable();
+  assert.equal(f.catalog.searches.length, 1);
+  assert.deepEqual(f.snap().box, box, 'the enable keeps it');
+  assert.equal(f.snap().notice, null);
+});
+
+test('an oversized site shows its centre with a notice; a polar one is refused', () => {
+  const f = fixture();
+  f.layer.enable();
+  assert.equal(
+    f.layer.boxFromOutline({ west: -120, south: 35, east: -104, north: 42 }),
+    true,
+  );
+  assert.equal(
+    f.snap().notice,
+    'Site is larger than one box covers · showing its centre',
+  );
+  assert.equal(f.snap().boxError, null);
+  assert.equal(f.catalog.searches.length, 1);
+  // The next box drops the notice.
+  f.layer.setBox(BOX);
+  assert.equal(f.snap().notice, null);
+  assert.equal(
+    f.layer.boxFromOutline({ west: 10, south: 86, east: 10.2, north: 86.1 }),
+    false,
+  );
+  assert.match(f.snap().boxError, /^Imagery stops at/);
+  assert.deepEqual(f.snap().box, BOX, 'the last box stays');
+  assert.equal(f.layer.boxFromOutline(null), false);
+  assert.equal(f.snap().boxError, 'That outline cannot anchor a box');
+});
+
 test('a valid box searches and previews the START HERE day alone in IMAGE mode', async () => {
   const f = fixture();
   f.layer.enable();
@@ -259,7 +315,13 @@ test('a valid box searches and previews the START HERE day alone in IMAGE mode',
   assert.equal(snapshot.mode, 'image');
   assert.equal(snapshot.candidates.length, 4);
   assert.deepEqual(snapshot.auto, { key: S18, reason: 'clear', certain: true });
-  assert.deepEqual(snapshot.recommended, { key: S18, reason: 'clear' });
+  assert.deepEqual(snapshot.recommended, {
+    key: S18,
+    reason: 'clear',
+    day: '2026-09-18',
+    ageDays: 3,
+    cloud: 12,
+  });
   assert.equal(snapshot.focus.key, S18, 'focus starts on it');
   assert.equal(snapshot.preview.key, S18);
   assert.equal(snapshot.preview.slot, 'a');
@@ -323,7 +385,13 @@ test('a catalog of partial-coverage days still yields a START HERE day, labelled
     ),
   );
   assert.equal(f.snap().auto.reason, 'partial');
-  assert.deepEqual(f.snap().recommended, { key: S18, reason: 'partial' });
+  assert.deepEqual(f.snap().recommended, {
+    key: S18,
+    reason: 'partial',
+    day: '2026-09-18',
+    ageDays: 3,
+    cloud: 12,
+  });
 });
 
 test('IMAGE: SHOW pins a day, focus stops moving the map, a second SHOW moves the pin and unpinning drops the layer at once', async () => {
@@ -960,6 +1028,8 @@ test('share links restore the box, both pins, the mode and a non-default split o
     split: 30,
     viirs: false,
     detail: '250m',
+    maxCloud: 'any',
+    satellite: 'any',
   });
   assert.deepEqual(f.dataManager.adopted, [], 'a restore publishes nothing');
   // String modes and junk.
@@ -1268,6 +1338,97 @@ test('leaving Contacts or a cancelled switch-off brings the box and pins back wh
       message,
     );
   }
+});
+
+test('flyToBox flies top-down to the chosen box, high enough to see all of it', async () => {
+  const f = fixture({ groundOf: () => 0 });
+  const flights = [];
+  const landing = () =>
+    Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights[0].destination);
+  const deg = (rad) => (rad * 180) / Math.PI;
+  const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 2);
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  assert.equal(await f.layer.flyToBox(), null, 'no box, no flight');
+  assert.equal(flights.length, 0);
+  const box = { west: 51.3, south: 25.1, east: 51.7, north: 25.5 };
+  assert.equal(f.layer.setBox(box), true);
+  const height = await f.layer.flyToBox();
+  assert.ok(
+    Math.abs(height - boxViewHeightM(box, { width: 1000, height: 500, fovy })) <
+      1e-6,
+  );
+  assert.equal(flights.length, 1);
+  assert.ok(Math.abs(deg(landing().longitude) - 51.5) < 1e-9);
+  assert.ok(Math.abs(deg(landing().latitude) - 25.3) < 1e-9);
+  assert.ok(Math.abs(landing().height - height) < 1e-6);
+  assert.deepEqual(flights[0].orientation, {
+    heading: 0,
+    pitch: -Math.PI / 2,
+    roll: 0,
+  });
+});
+
+test('flyToBox frames the box from the ground under it, not sea level', async () => {
+  const asked = [];
+  let ground = 3600;
+  const f = fixture({
+    groundOf: async (viewer, point) => (asked.push(point), ground),
+  });
+  const flights = [];
+  const fovy = 2 * Math.atan(Math.tan(Math.PI / 6) / 2);
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  // About 1 km at La Paz, whose ground is about 3,600 m up.
+  const box = { west: -68.155, south: -16.505, east: -68.145, north: -16.495 };
+  assert.equal(f.layer.setBox(box), true);
+  const view = boxViewHeightM(box, { width: 1000, height: 500, fovy });
+  const landed = () =>
+    Cesium.Ellipsoid.WGS84.cartesianToCartographic(flights.at(-1).destination)
+      .height;
+  await f.layer.flyToBox();
+  assert.ok(Math.abs(asked[0].lat + 16.5) < 1e-9);
+  assert.ok(Math.abs(asked[0].lon + 68.15) < 1e-9);
+  assert.ok(Math.abs(landed() - (3600 + view)) < 1e-6, `landed ${landed()}`);
+  // The ground still unknown: high enough for any town.
+  ground = null;
+  await f.layer.flyToBox();
+  assert.ok(Math.abs(landed() - (4500 + view)) < 1e-6, `landed ${landed()}`);
+});
+
+test('flyToBox waits for the ground, and drops the flight if the box changed meanwhile', async () => {
+  let answer;
+  const f = fixture({
+    groundOf: () => new Promise((resolve) => (answer = resolve)),
+  });
+  const flights = [];
+  Object.assign(f.viewer, { canvas: { clientWidth: 1000, clientHeight: 500 } });
+  Object.assign(f.viewer.camera, {
+    frustum: { fovy: 1 },
+    flyTo: (options) => flights.push(options),
+  });
+  f.layer.enable();
+  assert.equal(
+    f.layer.setBox({ west: 51.3, south: 25.1, east: 51.7, north: 25.5 }),
+    true,
+  );
+  const first = f.layer.flyToBox();
+  assert.equal(flights.length, 0, 'no flight before the ground is known');
+  assert.equal(
+    f.layer.setBox({ west: 10, south: 50, east: 10.2, north: 50.2 }),
+    true,
+  );
+  answer(12);
+  assert.equal(await first, null);
+  assert.equal(flights.length, 0, 'the person chose another box meanwhile');
 });
 
 test('ZOOM IN: an oversized box or view flies top-down to its centre at the height whose view is 400 km wide', () => {
@@ -2930,13 +3091,21 @@ test('a same-box retry probes new scenes on a previously hidden empty day', asyn
   f.layer.destroy();
 });
 
-test("clearDayWindow is the window's last day, null while the HLS source is off", () => {
+test("clearDayWindow is the window's last day and its sources, null while neither 10 m nor 30 m is on", () => {
   const { layer } = fixture();
-  assert.equal(layer.clearDayWindow(), '2026-09-21');
+  assert.equal(layer.clearDayWindow(), '2026-09-21 s2+hls');
   layer.setSources({ hls: false, viirs: true });
+  assert.equal(layer.clearDayWindow(), '2026-09-21 s2');
+  layer.setSources({ s2: false });
   assert.equal(layer.clearDayWindow(), null);
   layer.setSources({ hls: true });
-  assert.equal(layer.clearDayWindow(), '2026-09-21');
+  assert.equal(layer.clearDayWindow(), '2026-09-21 hls');
+  // A catalog that cannot draw 10 m days never offers them.
+  const hlsOnly = createRecentImageryLayer({
+    catalog: { searchHls: () => new Promise(() => {}) },
+    now: () => NOW,
+  });
+  assert.equal(hlsOnly.clearDayWindow(), '2026-09-21 hls');
 });
 
 function sliver(product, day, cloud) {
@@ -2960,6 +3129,8 @@ test('readClearDays and clearDayIn find the newest clear day for a box without c
   assert.equal(request.days, 30, "the layer's own window");
   assert.equal(request.now, NOW, "the layer's own clock");
   assert.equal(request.maxRecords, 200);
+  assert.equal(request.s2MaxItems, 100, 'one Earth Search page');
+  assert.equal(request.preconnect, false, 'no file is read for the row');
   // A newer partial and a newer cloudy day lose to the clear one.
   f.catalog.resolveLast([
     candidate('VIIRS', '2026-09-21'),
@@ -3016,6 +3187,325 @@ test('clearDayIn answers null for no clear day or a refused box, and throws when
   assert.equal(f.catalog.searches.at(-1).request.signal, controller.signal);
   controller.abort();
   await assert.rejects(aborted);
+});
+
+test('readClearDays asks Earth Search while Sentinel-2 is on and the NASA catalogs while HLS is on', async () => {
+  const f = fixture();
+  void f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.at(-1).request.s2, true);
+  assert.equal(f.catalog.searches.at(-1).request.nasa, true);
+  f.layer.setSources({ s2: false });
+  void f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.at(-1).request.s2, false);
+  assert.equal(f.catalog.searches.at(-1).request.nasa, true);
+  f.layer.setSources({ s2: true, hls: false });
+  void f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.at(-1).request.s2, true);
+  assert.equal(f.catalog.searches.at(-1).request.nasa, false);
+});
+
+test('clearDayIn names the clear 10 m day START HERE would open on', async () => {
+  const auto = fixture({ detail: 'auto' });
+  const answer = {
+    candidates: [
+      candidate('S30', '2026-09-20', 2),
+      candidate('S2', '2026-09-17', 3),
+      candidate('L30', '2026-09-16', 4),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  // Auto detail prefers the newest clear 10 m day, as START HERE does.
+  assert.deepEqual(auto.layer.clearDayIn(answer, BOX), {
+    day: '2026-09-17',
+    resolutionM: 10,
+  });
+  // A detail the person chose takes 10 m only within a day of the newest.
+  const manual = fixture();
+  assert.deepEqual(manual.layer.clearDayIn(answer, BOX), {
+    day: '2026-09-20',
+    resolutionM: 30,
+  });
+  const near = {
+    ...answer,
+    candidates: [...answer.candidates, candidate('S2', '2026-09-19', 1)],
+  };
+  assert.deepEqual(manual.layer.clearDayIn(near, BOX), {
+    day: '2026-09-19',
+    resolutionM: 10,
+  });
+});
+
+test('clearDayIn leaves out 10 m days over a view past the 10 m limit', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const answer = {
+    candidates: [
+      candidate('S2', '2026-09-19', 1),
+      candidate('S2', '2026-09-18', 1),
+      candidate('S30', '2026-09-15', 4),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  // About 290 km across: within the layer's limit, past the 10 m one.
+  const wide = { west: -99, south: 30, east: -96, north: 32 };
+  assert.deepEqual(layer.clearDayIn(answer, wide), {
+    day: '2026-09-15',
+    resolutionM: 30,
+  });
+  // Earth Search failing with no clear day left is not "no clear day".
+  const failed = {
+    candidates: [candidate('S30', '2026-09-15', 70)],
+    truncated: false,
+    s2Cutoff: '2026-09-21',
+    errors: [{ product: 'S2', message: 'STAC search failed (HTTP 503)' }],
+  };
+  assert.throws(
+    () => layer.clearDayIn(failed, BOX),
+    /Imagery catalog unavailable/,
+  );
+});
+
+test("clearDayIn names START HERE's day under a stricter Max cloud", async () => {
+  const f = fixture({ detail: 'auto' });
+  f.layer.setParams({ maxCloud: '10' });
+  const answer = {
+    candidates: [
+      candidate('S2', '2026-09-19', 15),
+      candidate('S30', '2026-09-18', 5),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  const row = f.layer.clearDayIn(answer, BOX);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ ...answer });
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S30:2026-09-18');
+  assert.deepEqual(row, { day: '2026-09-18', resolutionM: 30 });
+});
+
+test("after a capped Earth Search read, clearDayIn names START HERE's day", async () => {
+  const f = fixture({ detail: 'auto' });
+  // The cap kept only its newest day, on the cutoff (stac.js keeps one).
+  const answer = {
+    candidates: [
+      candidate('S2', '2026-09-19', 1),
+      candidate('S30', '2026-09-15', 4),
+    ],
+    truncated: false,
+    s2Cutoff: '2026-09-19',
+    errors: [],
+  };
+  const row = f.layer.clearDayIn(answer, BOX);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  f.catalog.searches.at(-1).resolve({ ...answer });
+  await settle();
+  assert.equal(f.snap().recommended.key, 'S2:2026-09-19');
+  assert.deepEqual(row, { day: '2026-09-19', resolutionM: 10 });
+});
+
+// A capped page: one cloudy 10 m day after the cutoff, a clear 30 m day.
+const CAPPED_PAGE = Object.freeze({
+  candidates: [
+    candidate('S2', '2026-09-20', 80),
+    candidate('S30', '2026-09-12', 4),
+  ],
+  truncated: false,
+  s2Cutoff: '2026-09-19',
+  errors: [],
+});
+
+test('a capped clear-day read takes one Earth Search page and no more', async () => {
+  const f = fixture({ detail: 'auto' });
+  const reading = f.layer.readClearDays(BOX);
+  f.catalog.searches[0].resolve({ ...CAPPED_PAGE });
+  assert.deepEqual(await reading, { ...CAPPED_PAGE });
+  assert.equal(f.catalog.searches.length, 1);
+});
+
+test('clearDayIn hides a 30 m day when an older clear 10 m day may lie past the Earth Search cap', async () => {
+  // Automatic detail: START HERE opens the newest clear 10 m day in the
+  // whole window, which may be one the capped page did not reach.
+  const auto = fixture({ detail: 'auto' });
+  assert.equal(auto.layer.clearDayIn({ ...CAPPED_PAGE }, BOX), null);
+  // A clear 10 m day after the cut is the newest one: the row names it.
+  const clear10 = {
+    ...CAPPED_PAGE,
+    candidates: [
+      candidate('S2', '2026-09-20', 6),
+      candidate('S30', '2026-09-12', 4),
+    ],
+  };
+  assert.deepEqual(auto.layer.clearDayIn(clear10, BOX), {
+    day: '2026-09-20',
+    resolutionM: 10,
+  });
+  // Chosen detail takes a 10 m day only within a day of the newest clear
+  // day, so a 30 m day more than a day after the cut stands.
+  const manual = fixture();
+  assert.equal(manual.layer.clearDayIn({ ...CAPPED_PAGE }, BOX), null);
+  const late = {
+    ...CAPPED_PAGE,
+    candidates: [candidate('S30', '2026-09-20', 4)],
+  };
+  assert.equal(manual.layer.clearDayIn(late, BOX), null);
+  const later = {
+    ...CAPPED_PAGE,
+    candidates: [candidate('S30', '2026-09-21', 4)],
+  };
+  assert.deepEqual(manual.layer.clearDayIn(later, BOX), {
+    day: '2026-09-21',
+    resolutionM: 30,
+  });
+  // Past the 10 m limit no 10 m day counts: the 30 m day stands.
+  const wide = { west: -99, south: 30, east: -96, north: 32 };
+  assert.deepEqual(auto.layer.clearDayIn({ ...CAPPED_PAGE }, wide), {
+    day: '2026-09-12',
+    resolutionM: 30,
+  });
+});
+
+// A day the one satellite took, as the catalog lists it (per granule).
+const takenBy = (product, day, cloud, satellite) => {
+  const c = candidate(product, day, cloud);
+  return { ...c, granules: c.granules.map((g) => ({ ...g, satellite })) };
+};
+
+test('clearDayIn names only a day the chosen satellite took', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const answer = {
+    candidates: [
+      takenBy('S2', '2026-09-20', 3, 'S2B'),
+      takenBy('S30', '2026-09-18', 4, 'S2C'),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  layer.setParams({ satellite: 'S2C' });
+  assert.deepEqual(layer.clearDayIn(answer, BOX), {
+    day: '2026-09-18',
+    resolutionM: 30,
+  });
+});
+
+test('with a Landsat satellite chosen, a capped Earth Search page does not hide the 30 m day', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const answer = {
+    ...CAPPED_PAGE,
+    candidates: [
+      takenBy('S2', '2026-09-20', 80, 'S2B'),
+      takenBy('L30', '2026-09-12', 4, 'L9'),
+    ],
+  };
+  assert.equal(layer.clearDayIn(answer, BOX), null);
+  // No 10 m day can win while only Landsat 9's days count.
+  layer.setParams({ satellite: 'L9' });
+  assert.deepEqual(layer.clearDayIn(answer, BOX), {
+    day: '2026-09-12',
+    resolutionM: 30,
+  });
+});
+
+test('clearDayIn cannot tell when Earth Search failed and a 30 m day is clear', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const failed = {
+    candidates: [candidate('S30', '2026-09-12', 4)],
+    truncated: false,
+    s2Cutoff: '2026-09-21',
+    errors: [{ product: 'S2', message: 'STAC search timed out' }],
+  };
+  // A throw is a failed read: the row drops it and reads again later.
+  assert.throws(
+    () => layer.clearDayIn(failed, BOX),
+    /Imagery catalog unavailable/,
+  );
+});
+
+test('a clear-day read with Earth Search keeps which NASA collection was capped', async () => {
+  // S30 fills its one page with cloudy days; L30 is read whole and its one
+  // day is clear. Earth Search answers with no scenes.
+  const ring = [
+    [-98, 30],
+    [-97, 30],
+    [-97, 31],
+    [-98, 31],
+    [-98, 30],
+  ];
+  const item = (i, id, day, cloud) => ({
+    meta: { 'concept-id': `${id}-${i}` },
+    umm: {
+      TemporalExtent: {
+        RangeDateTime: { BeginningDateTime: day + 'T17:00:00Z' },
+      },
+      AdditionalAttributes: [
+        { Name: 'CLOUD_COVERAGE', Values: [String(cloud)] },
+      ],
+      SpatialExtent: {
+        HorizontalSpatialDomain: {
+          Geometry: {
+            GPolygons: [
+              {
+                Boundary: {
+                  Points: ring.map(([Longitude, Latitude]) => ({
+                    Longitude,
+                    Latitude,
+                  })),
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const hitsOf = { C2021957295: 538, C2021957657: 3 };
+  const fetchImpl = async (url) => {
+    const id = Object.keys(hitsOf).find((k) => url.includes(k));
+    const rows = Math.min(200, hitsOf[id]);
+    return {
+      ok: true,
+      headers: { get: () => (rows < hitsOf[id] ? 'cursor-x' : null) },
+      json: async () => ({
+        hits: hitsOf[id],
+        items: Array.from({ length: rows }, (_, i) =>
+          id === 'C2021957295'
+            ? item(
+                i,
+                id,
+                '2026-09-' + String(20 - Math.floor(i / 30)).padStart(2, '0'),
+                80,
+              )
+            : item(i, id, '2026-09-10', 3),
+        ),
+      }),
+    };
+  };
+  const empty = { type: 'FeatureCollection', features: [], links: [] };
+  const stacFetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'application/geo+json' },
+    text: async () => JSON.stringify(empty),
+    json: async () => empty,
+  });
+  const layer = createRecentImageryLayer({
+    catalog: createRecentImagerySource({ fetchImpl, stacFetchImpl, cog: null }),
+    tenMetre: true,
+    now: () => NOW,
+  });
+  const answer = await layer.readClearDays(BOX);
+  assert.deepEqual(answer.truncatedProducts, ['S30']);
+  assert.deepEqual(layer.clearDayIn(answer, BOX), {
+    day: '2026-09-10',
+    resolutionM: 30,
+  });
 });
 
 test('the clear-day read takes one CMR page per collection', async () => {

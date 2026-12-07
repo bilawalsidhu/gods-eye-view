@@ -24,6 +24,7 @@ import { RecordingControls } from './recordingControls.js';
 import { readShellElements } from './shellElements.js';
 import { CockpitCoordinator } from './cockpitCoordinator.js';
 import { ContextControls } from './context.js';
+import { clearSpotlight } from '../data/spotlight.js';
 import { useBhoteKoshiPanelStore } from './stores/bhoteKoshiPanel.js';
 import { useContextStore } from './stores/context.js';
 import { CctvControls } from './cctv.js';
@@ -148,6 +149,7 @@ export class StyleManager extends ShellFacade {
     this._localePickerEnabled = localePicker;
     const {
       IntelHUD,
+      trackHudCursor,
       ShareLinkManager,
       CelestialRing,
       initTrackedReadout,
@@ -478,13 +480,28 @@ export class StyleManager extends ShellFacade {
     // Intel HUD
     const hudStore = useHudStore(applicationPinia());
     this.hud = new IntelHUD(viewer, {
-      placeSearch,
-      summaryService: requestServices?.summary,
+      mapStackController: this.mapStackController,
       publish: (view) => hudStore.publish(view),
     });
     // The view says whether it is on screen; off screen the HUD does no
     // readout work.
     hudStore.connect(this.hud);
+    // The ground point under the mouse: the HUD's cursor line, read while
+    // the line is on screen (the phone layout hides its corner). P copies
+    // the point under the mouse either way.
+    const cursorLineShown = () =>
+      globalThis.document?.getElementById('hud-cursor')?.checkVisibility?.() ??
+      true;
+    this._hudCursor = trackHudCursor?.(viewer, {
+      onPoint: (point) => this.hud?.setCursor(point),
+      isActive: () =>
+        Boolean(this.hud?.visible) && hudStore.displayed && cursorLineShown(),
+    });
+    // A HUD shown again reads the point under a still mouse at once.
+    this._hudCursorUnwatch = watch(
+      () => `${Boolean(hudStore.hud?.active)}:${hudStore.displayed}`,
+      () => this._hudCursor?.refresh(),
+    );
     this._recording.hud = this.hud;
     this._cockpitCoordinator = new CockpitCoordinator({
       viewer,
@@ -703,6 +720,7 @@ export class StyleManager extends ShellFacade {
         _toggleOrbit: (...args) => this._toggleOrbit(...args),
         toggleCleanView: (...args) => this.toggleCleanView(...args),
         _toggleCctvEnabled: (...args) => this._toggleCctvEnabled(...args),
+        _copyCursorPoint: () => this._copyCursorPoint(),
         _togglePanel: (panelId) => this._panelChrome._togglePanel(panelId),
         _setBloomEnabled: (...args) => this._setBloomEnabled(...args),
         _setBloomIntensity: (...args) => this._setBloomIntensity(...args),
@@ -717,6 +735,7 @@ export class StyleManager extends ShellFacade {
           this._setDetectionAllocation(...args),
         _setDetectionFade: (...args) => this._setDetectionFade(...args),
         _setScope: (...args) => this._visualSettings._setScope(...args),
+        _resetStyleParams: () => this._visualSettings._resetStyleParams(),
         _applyGlobalPostDefaults: (...args) =>
           this._applyGlobalPostDefaults(...args),
         _adoptDetectionAsRestore: () =>
@@ -1038,6 +1057,7 @@ export class StyleManager extends ShellFacade {
         revealPanel: (id) => this.revealPanel(id),
         claimVisualAuthority: () =>
           this.shareLinkManager?.claimRestoreLane?.('visual'),
+        clearSpotlight: () => clearSpotlight(),
         syncDetection: () => this._syncContactsDetection(),
         scheduleLayout: () => this._scheduleRightPanelLayout(),
         setPanelCollapsed: (...args) => this.setPanelCollapsed(...args),
@@ -1335,6 +1355,26 @@ export class StyleManager extends ShellFacade {
         showToast: (message) => this._showToast(message),
       },
     });
+  }
+
+  /**
+   * Copy the ground point under the mouse, as "lat, lon" (the P key).
+   * @returns {Promise<boolean>} Whether a point was copied.
+   */
+  async _copyCursorPoint() {
+    const text = this._hudCursor?.copyText();
+    if (!text) {
+      this._showToast(t('Point at the ground to copy its coordinates'));
+      return false;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      this._showToast(t('Copy failed'));
+      return false;
+    }
+    this._showToast(t('Copied {point}', { point: text }));
+    return true;
   }
 
   /**
@@ -1977,6 +2017,10 @@ export class StyleManager extends ShellFacade {
     this._feedback.destroy();
 
     this._displayBindings.destroy();
+    this._hudCursorUnwatch?.();
+    this._hudCursorUnwatch = null;
+    this._hudCursor?.destroy();
+    this._hudCursor = null;
     this._mapSourceControls?.destroy();
     useDisplayStore(applicationPinia()).connectMapSource(null);
     useDisplayStore(applicationPinia()).publishMapSource(null);

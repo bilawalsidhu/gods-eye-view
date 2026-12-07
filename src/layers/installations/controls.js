@@ -231,6 +231,20 @@ export function createControls({
     },
 
     /**
+     * A mapped installation's outline for its card: its footprint polygons;
+     * null for one without a footprint or not loaded.
+     * @param {{id: string}} record An analyst record.
+     * @returns {{area: Array, at: null} | null}
+     */
+    contextOutline(record) {
+      const site = layerState.recordById?.get(String(record?.id));
+      const area =
+        site?.footprints ||
+        (site?.footprint?.length ? [[site.footprint]] : null);
+      return area?.length ? { area, at: null } : null;
+    },
+
+    /**
      * The mapped installation a query port's pick landed on: a site's dot,
      * outline or fill, or a named marker, each naming its installation in
      * its `meta`, as this layer's own click selection reads them. Null for

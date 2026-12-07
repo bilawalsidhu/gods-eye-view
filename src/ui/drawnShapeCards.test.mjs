@@ -1,0 +1,185 @@
+// src/ui/drawnShapeCards.test.mjs — a drawn shape's card in Context: a place
+// at the shape's centre with the shape's figures, opened from Draw's details
+// button or when a shape is finished, read again when the shape changes and
+// closed when it goes.
+import './../testSupport/registerDom.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { effectScope, nextTick, reactive } from 'vue';
+import { presentDrawMarks } from '../annotations/drawMarks.js';
+import { describePlace, drawnPlaceIdentity } from './placeCard.js';
+import { DRAW_MARK_DETAILS_EVENT } from './contextEvents.js';
+import { useDrawnShapeCards } from './drawnShapeCards.js';
+import { factFigure, factLabel, factValue } from './stores/entityCard.js';
+
+const YARD = {
+  id: 'a1',
+  type: 'area',
+  manual: true,
+  name: 'Yard',
+  ring: [
+    [30, 50],
+    [30.02, 50],
+    [30.02, 50.01],
+    [30, 50.01],
+  ],
+  areaM2: 268_000,
+  perimeterM: 2_100,
+  color: 'primary',
+};
+const ROAD = {
+  id: 'l1',
+  type: 'route',
+  manual: true,
+  name: null,
+  path: [
+    [10, 0],
+    [10, 0.01],
+  ],
+  distanceM: 1_112,
+  color: 'amber',
+};
+const rowsOf = (marks) => presentDrawMarks(marks);
+
+test('a drawn area is a place at its centre that leads with its area, perimeter and points', () => {
+  const [row] = rowsOf([YARD]);
+  const identity = drawnPlaceIdentity(row);
+  assert.equal(identity.id, 'drawn:a1');
+  assert.equal(identity.label, 'Yard');
+  assert.equal(identity.place.from, 'drawn');
+  assert.equal(identity.place.drawn.markId, 'a1');
+  const card = describePlace(identity);
+  assert.equal(card.kind, 'drawn');
+  assert.equal(card.icon, 'pentagon');
+  assert.equal(card.title, 'Yard');
+  assert.ok(
+    Math.abs(card.lat - 50.005) < 1e-9 && Math.abs(card.lon - 30.01) < 1e-9,
+  );
+  assert.deepEqual(card.headline, ['area', 'perimeter', 'points']);
+  const fact = (field) => card.facts.find((entry) => entry.field === field);
+  assert.deepEqual(factFigure(fact('area')), { number: '26.8', unit: 'ha' });
+  assert.deepEqual(factFigure(fact('perimeter')), {
+    number: '2.1',
+    unit: 'km',
+  });
+  assert.equal(factValue(fact('points')), '4');
+  assert.equal(factLabel(fact('centre')), 'Centre');
+  assert.equal(factValue(fact('centre')), '50.0050, 30.0100');
+  assert.equal(factValue(fact('extent')), '1.4 km wide, 1.1 km north to south');
+});
+
+test('a drawn line leads with its length; a pin has no card of its own', () => {
+  const [line] = rowsOf([ROAD]);
+  const card = describePlace(drawnPlaceIdentity(line));
+  assert.equal(card.icon, 'timeline');
+  assert.equal(card.title, 'Line', 'an unnamed shape goes by its kind');
+  assert.deepEqual(card.headline, ['length', 'points']);
+  assert.deepEqual(factFigure(card.facts.find((f) => f.field === 'length')), {
+    number: '1.1',
+    unit: 'km',
+  });
+  assert.equal(
+    card.facts.some((f) => f.field === 'area'),
+    false,
+  );
+  const [pin] = rowsOf([
+    {
+      id: 'p',
+      type: 'pin',
+      manual: true,
+      name: 'Camp',
+      anchor: { lat: 1, lon: 2 },
+    },
+  ]);
+  assert.equal(drawnPlaceIdentity(pin), null);
+});
+
+function setup(t, { active = true, marks = [] } = {}) {
+  const display = reactive({ draw: { active, marks: rowsOf(marks) } });
+  const opened = [];
+  const shownTabs = [];
+  let cleared = 0;
+  const cards = reactive({
+    card: null,
+    select(identity, options = {}) {
+      opened.push({ id: identity.id, label: identity.label, options });
+      this.card = { identity };
+      return true;
+    },
+    clear() {
+      cleared += 1;
+      this.card = null;
+    },
+  });
+  const pinned = { show: (tab) => shownTabs.push(tab) };
+  const scope = effectScope();
+  const stop = scope.run(() => useDrawnShapeCards({ display, cards, pinned }));
+  t.after(() => {
+    stop();
+    scope.stop();
+  });
+  const publish = (next, { drawing = display.draw.active } = {}) => {
+    display.draw = { active: drawing, marks: rowsOf(next) };
+  };
+  return { display, cards, opened, shownTabs, publish, cleared: () => cleared };
+}
+
+test('a shape just finished opens its card on Inspect; shapes already there or restored do not', async (t) => {
+  const { opened, shownTabs, publish } = setup(t, { marks: [ROAD] });
+  await nextTick();
+  assert.deepEqual(opened, [], 'the board as it was is not news');
+  publish([ROAD, YARD]);
+  await nextTick();
+  assert.deepEqual(
+    opened.map(({ id, options }) => [id, options.explicit]),
+    [['drawn:a1', true]],
+  );
+  assert.deepEqual(
+    shownTabs,
+    ['inspect'],
+    'Inspect comes forward, leaving Runs',
+  );
+  publish([ROAD, YARD, { ...YARD, id: 'a2', name: 'Pond' }], {
+    drawing: false,
+  });
+  await nextTick();
+  assert.equal(
+    opened.length,
+    1,
+    'a shape that appears while Draw is off (a restore) opens nothing',
+  );
+});
+
+test('details opens that shape’s card; the card follows a rename and closes when the shape goes', async (t) => {
+  const { opened, publish, cards, cleared } = setup(t, {
+    active: false,
+    marks: [ROAD, YARD],
+  });
+  document.dispatchEvent(
+    new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id: 'a1' } }),
+  );
+  assert.deepEqual(
+    opened.map(({ id }) => id),
+    ['drawn:a1'],
+  );
+  document.dispatchEvent(
+    new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id: 'gone' } }),
+  );
+  assert.equal(opened.length, 1, 'an unknown shape opens nothing');
+  publish([ROAD, { ...YARD, name: 'Lot' }]);
+  await nextTick();
+  assert.equal(opened.at(-1).label, 'Lot');
+  assert.equal(
+    opened.at(-1).options.reveal,
+    false,
+    'read again in place, not brought forward',
+  );
+  const reads = opened.length;
+  publish([ROAD, { ...YARD, name: 'Lot', color: 'red' }]);
+  await nextTick();
+  assert.equal(opened.length, reads, 'a recolour changes no figure');
+  publish([ROAD]);
+  await nextTick();
+  assert.equal(cleared(), 1);
+  assert.equal(cards.card, null);
+});

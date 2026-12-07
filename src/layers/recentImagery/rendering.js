@@ -88,6 +88,29 @@ function admitTileRequests(admission, requestRender) {
   };
 }
 
+/** The fewest pixels across a box at which a COG day is drawn on it. */
+const MIN_DRAPE_BOX_PX = 64;
+
+/**
+ * The coarsest Web Mercator zoom at which `box` spans `MIN_DRAPE_BOX_PX`
+ * along its longer side, at most `maxLevel`. Each COG tile is a read through
+ * the worker; a tile for a box a few pixels wide costs as much as a full one
+ * and shows a speck.
+ * @param {{west: number, south: number, east: number, north: number}} box Degrees; may cross the antimeridian.
+ * @param {number} maxLevel
+ */
+export function minDrapeLevel(box, maxLevel) {
+  const mercator = (lat) =>
+    (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+  const span = Math.max(
+    lonSpanDeg(box.west, box.east),
+    mercator(box.north) - mercator(box.south),
+  );
+  if (!(span > 0)) return maxLevel;
+  const level = Math.ceil(Math.log2((MIN_DRAPE_BOX_PX * 360) / (256 * span)));
+  return Math.min(maxLevel, Math.max(0, level));
+}
+
 /**
  * Create the renderer. The host it is bound to (`rebind`) carries the
  * viewer's globe port.
@@ -137,13 +160,14 @@ export function createRecentImageryRenderer({
       });
   }
 
-  function specFor(candidate, box) {
+  /** A layer for one part of `box`; a COG day uses the whole box's cutoff. */
+  function specFor(candidate, part, box = part) {
     const product = PRODUCTS[candidate.product];
     const rectangle = {
-      west: box.west,
-      south: box.south,
-      east: box.east,
-      north: box.north,
+      west: part.west,
+      south: part.south,
+      east: part.east,
+      north: part.north,
     };
     const base = {
       kind: 'xyz',
@@ -157,6 +181,8 @@ export function createRecentImageryRenderer({
     return product.cog
       ? {
           ...base,
+          minLevel: minDrapeLevel(box, product.maxLevel),
+          hiddenBelowMinLevel: true,
           url: 'cog://{z}/{x}/{y}',
           fetchTile: (request) => fetchCogTile(candidate, request),
         }
@@ -182,15 +208,16 @@ export function createRecentImageryRenderer({
     }
   }
 
-  function mount(slotId, { candidate, parts, alpha, split }) {
+  function mount(slotId, { candidate, parts, box, alpha, split }) {
     if (!parts.length) return false;
     owned[slotId] = {
       layers: parts.map((part) =>
-        host.globe.imagery.add(specFor(candidate, part)),
+        host.globe.imagery.add(specFor(candidate, part, box)),
       ),
       globe: host.globe,
       candidate,
       parts,
+      box,
       alpha,
       split,
     };
@@ -251,11 +278,11 @@ export function createRecentImageryRenderer({
             const layer = previous.get(key);
             previous.delete(key);
             return (
-              layer ?? host.globe.imagery.add(specFor(candidate, part), at)
+              layer ?? host.globe.imagery.add(specFor(candidate, part, box), at)
             );
           });
           for (const layer of previous.values()) layer.remove();
-          Object.assign(current, { layers, parts, ...look });
+          Object.assign(current, { layers, parts, box, ...look });
           applyLook(current);
           requestRender('recent-imagery-show');
         } else if (
@@ -269,7 +296,7 @@ export function createRecentImageryRenderer({
         return true;
       }
       const removed = removeOwned(slotId);
-      if (!mount(slotId, { candidate, parts, ...look })) {
+      if (!mount(slotId, { candidate, parts, box, ...look })) {
         if (removed) requestRender('recent-imagery-hide');
         return false;
       }

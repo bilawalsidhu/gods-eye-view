@@ -1,9 +1,11 @@
 /**
  * Manual whiteboard drawing: the scene + DOM half.
  *
- * UTILITIES ▸ Draw turns the globe into a whiteboard you draw on by hand: pick a
+ * TOOLS ▸ Draw turns the globe into a whiteboard you draw on by hand: pick a
  * shape (area, line or pin) and a colour, click the vertices on the real world,
- * double-click or press Enter to finish, then name, recolour, hide, fly to or
+ * double-click or press Enter to finish (a rectangle or a freehand outline is
+ * dragged instead, and finishes when the button is let go, the camera held
+ * still only while the drag lasts), then name, recolour, hide, fly to or
  * remove the shape from its row (drawMarks.js). Each finished shape goes through the
  * SAME `annotationEngine.annotate()` the voice agent uses, with its geometry
  * supplied and `manual: true`, so it renders with the whiteboard look,
@@ -46,7 +48,9 @@ import {
   drawHint,
   finishReason,
   finishSpec,
+  isDragShape,
   normalizeShape,
+  rectangleRing,
   removeLastVertex,
 } from './drawMode.js';
 
@@ -133,6 +137,12 @@ export function initDrawTool({
   let unbindScene = null;
   let lease = null;
   let cursor = null; // last mouse position on the canvas, for the rubber band
+  let cursorPoint = null; // the same as lon/lat, for a rectangle's far corner
+  // A drag in progress (a rectangle or a freehand stroke): where it was
+  // pressed on the canvas, whether it started the shape, and where the last
+  // freehand sample was taken. The camera is held still only while it lasts.
+  let drag = null;
+  let releaseCamera = null;
   // Bumped by anything that supersedes an in-flight finish: cancelling, clearing
   // the board, leaving draw mode, teardown. An `annotate()` that resolves after
   // one of those must not write its outcome over the newer state.
@@ -202,9 +212,26 @@ export function initDrawTool({
       previewLines.clear();
       return;
     }
-    const pts = vertexPositions();
-    if (cursor) pts.push(cursor);
-    if (session.shape === 'area' && pts.length >= 3) pts.push(pts[0]);
+    let pts;
+    if (session.shape === 'rect') {
+      const [first, second] = session.vertices;
+      const far = cursorPoint ?? second;
+      const height = first?.height || 0;
+      pts =
+        first && far
+          ? rectangleRing(first, far).map((v) =>
+              fromDegrees(v.lon, v.lat, height),
+            )
+          : [];
+      if (pts.length) pts.push(pts[0]);
+    } else if (session.shape === 'free') {
+      pts = vertexPositions();
+      if (pts.length >= 3) pts.push(pts[0]);
+    } else {
+      pts = vertexPositions();
+      if (cursor) pts.push(cursor);
+      if (session.shape === 'area' && pts.length >= 3) pts.push(pts[0]);
+    }
     if (pts.length < 2) {
       previewLines.clear();
       return;
@@ -240,8 +267,15 @@ export function initDrawTool({
       return;
     }
     const stroke = cssColor(PREVIEW[color] || PREVIEW.primary);
+    // A freehand stroke's samples get no dots; a rectangle shows its anchor.
+    const dots =
+      session.shape === 'free'
+        ? []
+        : session.shape === 'rect'
+          ? session.vertices.slice(0, 1)
+          : session.vertices;
     previewPoints.set(
-      session.vertices.map((v, index) => ({
+      dots.map((v, index) => ({
         id: String(index),
         pos: { lon: v.lon, lat: v.lat, height: v.height || 0 },
         pixelSize: 8,
@@ -264,7 +298,7 @@ export function initDrawTool({
     return pickWorldFromScreen(viewer, position.x / w, position.y / h);
   };
   const onClick = (event) => {
-    if (!session || destroyed) return;
+    if (!session || destroyed || isDragShape(session.shape)) return;
     const p = worldAt(event.position);
     if (!p) return;
     const { added, reason } = addVertex(session, p);
@@ -290,8 +324,74 @@ export function initDrawTool({
     // follow the same point the click would place.
     const p = worldAt(event.pickPosition ?? event.endPosition);
     cursor = p ? fromDegrees(p.lon, p.lat, p.height || 0) : null;
+    cursorPoint = p;
+    if (session.shape === 'free') {
+      // A sample every few pixels while the button is down.
+      if (!drag || !p || !farOnScreen(drag.lastAt, event.endPosition, 3))
+        return;
+      if (addVertex(session, p).added) drag.lastAt = event.endPosition;
+    }
     syncPreviewLine();
     requestRender();
+  };
+
+  // ---- drag shapes: a rectangle or a freehand stroke ------------------
+  const farOnScreen = (a, b, px) =>
+    Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) >= px;
+  const holdCamera = () => {
+    releaseCamera ??= inputFor(viewer).suspendCamera('draw');
+  };
+  const letCameraGo = () => {
+    releaseCamera?.();
+    releaseCamera = null;
+  };
+  const endDrag = () => {
+    drag = null;
+    letCameraGo();
+  };
+  const onDown = (event) => {
+    if (!session || destroyed || !isDragShape(session.shape)) return;
+    // A release the map never reports (one with a modifier key held) leaves
+    // the last drag open: this press closes it. A freehand stroke finishes
+    // as drawn; a rectangle keeps its first corner and takes this press as
+    // the opposite one.
+    if (drag) {
+      endDrag();
+      if (session.shape === 'free') void finish();
+    }
+    const p = worldAt(event.position);
+    if (!p) {
+      setHint(() => t('That point is off the globe — click on the world.'));
+      return;
+    }
+    // A rectangle's first press sets its anchor; a second press (after a
+    // click) is its opposite corner.
+    const first = !session.vertices.length;
+    if (session.shape === 'free') {
+      session = createDrawSession('free');
+      addVertex(session, p);
+    } else if (first) addVertex(session, p);
+    drag = { at: event.position, lastAt: event.position, first };
+    cursorPoint = p;
+    holdCamera();
+    syncPreview();
+  };
+  const onUp = (event) => {
+    if (!drag || !session || destroyed) return;
+    const pressed = drag;
+    endDrag();
+    if (session.shape === 'rect') {
+      // A press and release on one spot sets the first corner; the next
+      // click sets the opposite one.
+      if (pressed.first && !farOnScreen(pressed.at, event.position, 5)) {
+        syncPreview();
+        return;
+      }
+      const p = worldAt(event.position) ?? cursorPoint;
+      if (p) addVertex(session, p);
+    }
+    cursorPoint = null;
+    void finish();
   };
 
   // ---- finish / cancel -------------------------------------------------
@@ -335,8 +435,10 @@ export function initDrawTool({
   const cancel = () => {
     if (!session) return;
     generation += 1;
+    endDrag();
     session = createDrawSession(shape);
     cursor = null;
+    cursorPoint = null;
     syncPreview();
   };
   /** Wipe the board: the shape in progress AND every mark already placed. */
@@ -359,9 +461,9 @@ export function initDrawTool({
   };
   /**
    * Enter is the finish key, but on a focused control Enter means "press this
-   * control". Keyboard-focusing Clear and pressing Enter must clear the board,
-   * not finish the shape — so the finish key is only taken from the canvas or
-   * the page body.
+   * control". Keyboard-focusing a shape button and pressing Enter must pick
+   * that shape, not finish the one drawn — so the finish key is only taken
+   * from the canvas or the page body.
    */
   const enterBelongsToDrawing = (event) => {
     const t = event.target;
@@ -397,7 +499,7 @@ export function initDrawTool({
       return;
     }
     if (event.key === 'Backspace') {
-      if (removeLastVertex(session)) {
+      if (!isDragShape(session?.shape) && removeLastVertex(session)) {
         event.preventDefault();
         syncPreview();
       }
@@ -427,8 +529,10 @@ export function initDrawTool({
       syncPreview();
     } else {
       generation += 1;
+      endDrag();
       session = null;
       cursor = null;
+      cursorPoint = null;
       releaseSceneHandler();
       releasePointer(lease);
       lease = null;
@@ -443,8 +547,16 @@ export function initDrawTool({
     const held = { lease: () => lease };
     const offs = [
       input.onPointer('click', onClick, held),
+      input.onPointer('down', onDown, held),
       input.onPointer('move', onMove, held),
-      input.onPointer('dblclick', () => void finish(), held),
+      input.onPointer('up', onUp, held),
+      input.onPointer(
+        'dblclick',
+        () => {
+          if (session && !isDragShape(session.shape)) void finish();
+        },
+        held,
+      ),
       // Cesium's Viewer binds BOTH stock click actions on its own handler: the
       // single click picks an entity into `viewer.selectedEntity`, the double
       // click tracks it. Neither goes through a layer, so neither yields to the
@@ -539,8 +651,10 @@ export function initDrawTool({
     present();
     if (active) {
       generation += 1;
+      endDrag();
       session = createDrawSession(shape);
       cursor = null;
+      cursorPoint = null;
       syncPreview();
     }
   }
@@ -552,7 +666,6 @@ export function initDrawTool({
       present();
       syncPreview();
     },
-    clearDraw: clearAll,
     renameDrawMark: (id, name) => annotations.restyle?.(id, { name }),
     recolorDrawMark: (id, next) => annotations.restyle?.(id, { color: next }),
     toggleDrawMark: (id) => {
@@ -621,6 +734,7 @@ export function initDrawTool({
         // while a session is open, back on after it closes.
         stockSingleClick: inputFor(viewer).stockEnabled('select'),
         stockDoubleClick: inputFor(viewer).stockEnabled('dblclickFollow'),
+        cameraHeld: Boolean(releaseCamera),
       };
     },
     /** Resolves once every deferred teardown step has run. */
@@ -632,6 +746,7 @@ export function initDrawTool({
       // Supersede any finish still in flight before anything is torn down.
       generation += 1;
       if (active) setActive(false);
+      endDrag();
       destroyed = true;
       offLocale();
       offBoard();

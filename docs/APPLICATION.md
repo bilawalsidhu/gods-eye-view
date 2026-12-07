@@ -131,8 +131,10 @@ takes its pointer events from the renderer's input port and its picks from
 its query port, so a viewer with no renderer bound needs the Cesium adapter's
 factories loaded (`gods-eye-view/render/cesium/unbound`), or `inputFor` throws.
 
-`onPointer(type, fn, { lease })` subscribes to `down`, `move`, `up`, `click`
-or `dblclick`; with a lease it runs only while that lease is current. A tool
+`onPointer(type, fn, { lease, modified })` subscribes to `down`, `move`, `up`,
+`click` or `dblclick`; with a lease it runs only while that lease is current.
+Only unmodified presses and moves arrive; a `move` subscriber with `modified`
+also hears moves made with Shift, Ctrl or Alt held. A tool
 takes its lease with `claimPointer(ownerId, { onLost })` from the same export
 (and gives it back with `releasePointer(lease)`), which also keeps every
 ambient subscriber off its clicks; `isPointerFree()` and `pointerOwner()`

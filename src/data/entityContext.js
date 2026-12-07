@@ -229,6 +229,8 @@ const HIDDEN_FACTS = new Set([
   'cetacean',
   // Locator pin placement guides the camera.
   'pinHeightM',
+  // The camera uses the aircraft's render height.
+  'renderAltitudeM',
   // What a vessel's category is read from; the card shows its type.
   'typeBroad',
   'virtual',
@@ -1346,7 +1348,11 @@ const sameText = (a, b) =>
  * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, usesGeoJsonKey?: boolean}} identity
  * @returns {object|null}
  */
-export function findRecord(dataManager, identity) {
+export function findRecord(
+  dataManager,
+  identity,
+  { throwOnReadError = false } = {},
+) {
   const { layerId } = identity || {};
   if (!layerId) return null;
   const id = text(identity.id);
@@ -1375,7 +1381,9 @@ export function findRecord(dataManager, identity) {
     // null denotes a known identity that has left its feed.
     if (exact !== undefined) return exact;
   }
-  const records = layerRecords(dataManager, layerId);
+  const records = layerRecords(dataManager, layerId, ALL_RECORDS, {
+    throwOnReadError,
+  });
   if (!records.length) return null;
   // Each wildlife observation has its own identity and location policy.
   if (wildlife)
@@ -1703,6 +1711,33 @@ function cardReading(dataManager, layerId, record) {
 }
 
 /**
+ * The degrees box round an item's outline, `{west, south, east, north, at}`
+ * (west > east across the dateline; `at` when it was mapped, or null): its
+ * drawn area, else its layer's `contextOutline(record)`. Null without one.
+ * @param {object} dataManager
+ * @param {string} layerId
+ * @param {object|null} record
+ * @returns {object|null}
+ */
+function cardOutline(dataManager, layerId, record) {
+  if (!record) return null;
+  let outline = record[CONTEXT_AREA]
+    ? { area: record[CONTEXT_AREA], at: null }
+    : null;
+  try {
+    outline ??= dataManager?.layers
+      ?.get?.(layerId)
+      ?.module?.contextOutline?.(record);
+  } catch {
+    return null;
+  }
+  const bbox = outline?.area && preparedContextArea(outline.area)?.bbox;
+  if (!bbox?.every(Number.isFinite)) return null;
+  const [west, south, east, north] = bbox;
+  return { west, south, east, north, at: finite(outline.at) };
+}
+
+/**
  * What picks the fleet model an item is drawn with (`fleet` names the
  * table: aircraft, vessel or transit), from its layer's record; null for
  * an item drawn without one.
@@ -1763,12 +1798,13 @@ function modelSubject(layerId, kind, record) {
 export function describeEntity(
   dataManager,
   identity,
-  { nowMs = Date.now() } = {},
+  { nowMs = Date.now(), throwOnReadError = false } = {},
 ) {
   if (!identity?.layerId) return null;
   const { layerId } = identity;
   const wildlife = layerId === 'wildlife-sightings';
-  const record = identity.record || findRecord(dataManager, identity);
+  const record =
+    identity.record || findRecord(dataManager, identity, { throwOnReadError });
   const kind = entityKind(layerId, record);
   const vesselId = vesselIdOf(layerId, record) || vesselIdOf(layerId, identity);
   // GeoJSON tags belong to the exact feature. Line parts do not register
@@ -1892,6 +1928,7 @@ export function describeEntity(
     // A landed aircraft reads so on the card, as in the Cockpit, and its ring
     // lies on the ground whatever height it last reported.
     onGround: record?.onGround === true,
+    renderAltitudeM: finite(record?.renderAltitudeM),
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
@@ -1917,6 +1954,8 @@ export function describeEntity(
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
     reading: cardReading(dataManager, layerId, record),
+    // The box round its outline, for imagery of the whole site.
+    outline: cardOutline(dataManager, layerId, record),
     // Its class's English name, for the UI to translate; null when unknown.
     aircraftClassName: AIRCRAFT_CLASS_LABELS[aircraftClass] || null,
     // The country it is registered in (ISO code), when that can be told.
@@ -2992,6 +3031,11 @@ export function viewSummaryForLayer(
       at.x === undefined ? unitVector(at.lat, at.lon, vector) : at;
     return cx * x + cy * y + cz * z;
   };
+  // Airborne contacts with no reported altitude are visible at their drawn height.
+  const seenHeightM = (point) =>
+    isSatelliteLayer || (aircraft && point?.onGround === false)
+      ? (point?.altitudeM ?? point?.renderAltitudeM)
+      : null;
   const keep = Math.max(0, Math.floor(perLayer));
   const minimumScore = Number.isFinite(inspector?.sampleRadiusKm)
     ? Math.cos(inspector.sampleRadiusKm / EARTH_RADIUS_KM)
@@ -3130,9 +3174,7 @@ export function viewSummaryForLayer(
         }
         continue;
       }
-      const elevated =
-        isSatelliteLayer || (aircraft && point?.onGround === false);
-      score = scoreInView(at, elevated ? point?.altitudeM : null);
+      score = scoreInView(at, seenHeightM(point));
       if (Array.isArray(point?.parts)) {
         for (const part of point.parts) {
           const position = recordPosition(part);
@@ -3235,12 +3277,7 @@ export function viewSummaryForLayer(
           if (
             dual
               ? distanceKm(dual.anchor, at) <= inspector.radius
-              : scoreInView(
-                  at,
-                  isSatelliteLayer || (aircraft && point?.onGround === false)
-                    ? point?.altitudeM
-                    : null,
-                ) !== -Infinity
+              : scoreInView(at, seenHeightM(point)) !== -Infinity
           )
             continue;
           if (

@@ -17,7 +17,7 @@ import {
   PERIMETER_LABEL_RANGE_M,
   PERIMETER_LEGEND,
   createPerimeterDrawing,
-  perimeterMarkerSize,
+  perimeterLabelGapPx,
 } from './drawing.js';
 import {
   findInciwebLinks,
@@ -43,7 +43,12 @@ export * from './inciweb.js';
 export {
   PERIMETER_LEGEND,
   PERIMETER_LABEL_RANGE_M,
-  PERIMETER_MARKER_FROM_M,
+  PERIMETER_MARKER_FLOOR_M,
+  PERIMETER_MARKER_CEIL_M,
+  PERIMETER_MARKER_SCALE_BY_DISTANCE,
+  PERIMETER_MARKER_PICK_PROXY,
+  perimeterMarkerHandoffM,
+  perimeterLabelGapPx,
 } from './drawing.js';
 
 const validAnchor = (anchor) =>
@@ -79,8 +84,10 @@ const INCIWEB_INDEX_TTL_MS = 6 * 3600000;
 /**
  * Own one fire-perimeter display, its refresh lifecycle, and click selection.
  * Each fire draws as one fill with a bright edge over a dark halo; from far
- * off, as a flame marker sized by its acres, named at middle zoom
- * (`PERIMETER_MARKER_FROM_M`, `PERIMETER_LABEL_RANGE_M`).
+ * off, as a centered thermal perimeter contour glow sized by its acres that
+ * shrinks gently at orbital distances and fades out as the real outline takes
+ * over (`perimeterMarkerHandoffM`), named at middle zoom
+ * (`PERIMETER_LABEL_RANGE_M`).
  *
  * `source.getSnapshot({signal})` resolves to the snapshot the layer draws
  * (records.js `firePerimeterSnapshot` builds it from WFIGS):
@@ -175,6 +182,8 @@ export function createFirePerimetersLayer({
   let _fireById = new Map();
   let _offLocale = null;
   let _offCamera = null;
+  /** Each fire's polygons, from all its pieces, for its card's outline. */
+  let _areaByFire = new Map();
   const shownAt = () => _at ?? Date.now();
   const _linkPublications = new Map();
   // Retry failed pages on reselection or when a read finds the card linkless.
@@ -305,8 +314,8 @@ export function createFirePerimetersLayer({
     const entries = rows.map((row) => {
       const entry = {
         ...buildFireLabel(row, {
-          // Clear of the marker it stands over.
-          gapPx: perimeterMarkerSize(row.acres)[1] + 4,
+          // Clear of the centered thermal contour it stands over.
+          gapPx: perimeterLabelGapPx(row.acres),
           range: PERIMETER_LABEL_RANGE_M,
         }),
         position: fromDegrees(row.anchor.lon, row.anchor.lat),
@@ -593,6 +602,13 @@ export function createFirePerimetersLayer({
         )
           keys = null;
         _fireById = fires;
+        _areaByFire = new Map();
+        for (const piece of pieces) {
+          if (!Array.isArray(piece.polygons)) continue;
+          const area = _areaByFire.get(piece.fireId);
+          if (area) area.push(...piece.polygons);
+          else _areaByFire.set(piece.fireId, [...piece.polygons]);
+        }
         try {
           if (keys) {
             _byPieceId = true;
@@ -661,6 +677,7 @@ export function createFirePerimetersLayer({
       _fireById = new Map();
       _drawing?.dispose();
       _drawing = null;
+      _areaByFire = new Map();
       _byPieceId = null;
       _drawnKey = null;
       _at = null;
@@ -686,7 +703,7 @@ export function createFirePerimetersLayer({
       const result = [];
       for (const fire of _fireById.values()) {
         if (result.length >= limit) break;
-        const { anchor, analystPoint, id, ...facts } = fire;
+        const { anchor, analystPoint, id, perimeterTime, ...facts } = fire;
         // A time after the moment shown is unknown in this snapshot.
         for (const key of ['discoveredTime', 'updatedTime', 'lastGrowthTime'])
           if (key in facts) facts[key] = knownAt(facts[key], _at);
@@ -700,6 +717,19 @@ export function createFirePerimetersLayer({
         });
       }
       return result;
+    },
+
+    /**
+     * A fire's outline for its card: its pieces' polygons and the date of
+     * its polygon, if the feed gave one; null for a fire not drawn.
+     * @param {{id: string}} record
+     * @returns {{area: Array, at: number|null} | null}
+     */
+    contextOutline(record) {
+      const area = _areaByFire.get(record?.id);
+      if (!area?.length) return null;
+      const at = knownAt(_fireById.get(record.id)?.perimeterTime, _at);
+      return { area, at: Number.isFinite(at) ? at : null };
     },
 
     /**

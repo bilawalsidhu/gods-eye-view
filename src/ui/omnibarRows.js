@@ -16,6 +16,7 @@ import { minPlaceChars } from '../search/placeSuggestions.js';
 import { shownLayerName } from './layerNames.js';
 import { featureGuideFor } from './omnibarGuide.js';
 import { enterDefault, isPlaceWord, orderForEnter } from './omnibarEnter.js';
+import { workflowAsk, workflowRow } from './omnibarWorkflows.js';
 import {
   RECENT_WORDS,
   hasActionVerb,
@@ -514,15 +515,15 @@ const COMMANDS = Object.freeze([
   ),
   cmd(
     'open-utilities',
-    msg('Open Utilities'),
-    'utilities tools panel open',
+    msg('Open Tools'),
+    'tools utilities analysis workflows panel open',
     'handyman',
     {
       kind: 'panel',
       action: 'open',
       side: 'left',
       item: 'utilities-panel',
-      name: 'Utilities',
+      name: 'Tools',
     },
   ),
   cmd(
@@ -955,6 +956,17 @@ const layerRow = (layer, enabled = !layer.enabled, { best = false } = {}) => ({
         ? t('Turn on')
         : t('Turn off'),
 });
+/**
+ * A workflow's row: first when the line asks for it outright, else after the
+ * other rows and before Ask GEV.
+ */
+function withWorkflow(rows, row) {
+  if (row.asked) return [row, ...rows];
+  const ask = rows.findIndex((item) => item.kind === 'ask');
+  return ask === -1
+    ? [...rows, row]
+    : [...rows.slice(0, ask), row, ...rows.slice(ask)];
+}
 const commandRow = (command, line = '') => ({
   key: `cmd:${command.id}`,
   command: command.id,
@@ -1598,9 +1610,12 @@ export function createOmnibar({
    *   viewPlace?: ?{name: string, state?: string, country?: string},
    *   counted?: ?{count: number, what: string, placeName: string, place: object, layer: object},
    *   airport?: ?object,
+   *   workflows?: Array<object>,
    * }} context
    *   `airport`: the airport the line is the code of (airports.js
    *   `findAirportByCode`). See `airportLeads` for Enter priority.
+   *   `workflows`: the registered workflows a line may ask for
+   *   (omnibarWorkflows.js).
    * @returns {{rows: Array<object>, defaultIndex: number}}
    */
   function rows(typed, context = {}) {
@@ -1614,7 +1629,9 @@ export function createOmnibar({
     const line = readLine(text);
     const { parsed } = read(line);
     const enterContext = { named: Boolean(exactCommand(line)) };
-    const finish = (list) => {
+    const workflow = workflowAsk(text, context.workflows);
+    const finish = (rows) => {
+      const list = workflow ? withWorkflow(rows, workflowRow(workflow)) : rows;
       const ordered = orderForEnter(
         withLookup(withPlaceWord(list, line), line, context.found),
         line,
@@ -1686,7 +1703,7 @@ export function createOmnibar({
           kind: 'open-draw',
           icon: 'draw',
           label: t('Open draw options'),
-          hint: t('Utilities'),
+          hint: t('Tools'),
         },
         ...list.filter((item) => item.kind !== 'place').slice(0, 3),
         ...list.filter((item) => item.kind === 'place').slice(0, 1),

@@ -53,6 +53,7 @@ import {
 } from './worldOverlay.js';
 import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
 import { NATIVE_CARD_THEME_PLATES } from './worldOverlayTokens.js';
+import { registerStyleStages } from '../styles/styleStages.js';
 
 class MockEvent {
   constructor() {
@@ -139,6 +140,9 @@ function mockContext(target, trace) {
     },
     closePath() {
       record('closePath');
+    },
+    arc(...args) {
+      record('arc', ...args);
     },
     fill() {
       record('fill');
@@ -3956,9 +3960,18 @@ test('[Visual-1] cross-continent 6,000 km camera teleport immediately flushes fa
   }
 });
 
+test('the timeline occluder is the element the World Timeline renders', () => {
+  const view = readFileSync(
+    new URL('../ui/views/panels/WorldTimeline.vue', import.meta.url),
+    'utf8',
+  );
+  assert.ok(view.includes('id="world-timeline"'));
+  assert.ok(WORLD_OVERLAY_OCCLUDER_SELECTORS.includes('#world-timeline'));
+});
+
 test('[Visual-2] ambient cards treat timeline bar, corner actions, command dock, and open drawers as hard exclusions', () => {
   for (const selector of [
-    '.gev-globe-timeline',
+    '#world-timeline',
     '#corner-actions',
     '#key-setup-chip',
     '.panel-collapsible:not(.collapsed)',
@@ -3975,7 +3988,7 @@ test('[Visual-2] ambient cards treat timeline bar, corner actions, command dock,
     dpr: 1,
     occluders: [
       {
-        selector: '.gev-globe-timeline',
+        id: 'world-timeline',
         rect: { left: 100, top: 520, width: 600, height: 56 },
       },
       {
@@ -4292,4 +4305,106 @@ test('setOverlayTheme and style/vision events keep native card plates aligned wi
   } finally {
     env.cleanup();
   }
+});
+
+test('under an NVG or FLIR tube cards show, paint and hit only inside the aperture', () => {
+  for (const style of ['surveillance', 'thermal']) {
+    const env = installMockEnvironment({ width: 600, height: 300, dpr: 1 });
+    initWorldOverlay(env.viewer);
+    const forget = registerStyleStages(env.viewer, {
+      [style]: { enabled: true, uniforms: { intensity: 1, distortion: 0 } },
+    });
+    let laneFrame = null;
+    const lane = registerWorldOverlayPaintLane(
+      'detection',
+      (frame) => {
+        laneFrame = frame;
+      },
+      { id: 'detection', active: true, target: 'detection' },
+    );
+    setOverlayEntries('tube', [
+      selectedEntry('centre', {
+        interactive: true,
+        position: positionAtScreen(300, 150, 600, 300),
+      }),
+      selectedEntry('band', {
+        interactive: true,
+        title: 'I',
+        position: positionAtScreen(style === 'thermal' ? 467 : 483, 150, 600, 300),
+      }),
+      // The corner falls beyond the overlay anchor radius in both lenses.
+      selectedEntry('corner', {
+        interactive: true,
+        edgeFade: 'none',
+        position: positionAtScreen(3, 3, 600, 300),
+      }),
+    ]);
+    env.postRender.raise();
+    assert.ok(getOverlayPaintRect('tube', 'centre'), `${style}: inside paints`);
+    assert.equal(getOverlayPaintRect('tube', 'corner'), null, `${style}: outside is gone`);
+    assert.equal(hitTestWorldOverlay(3, 3), null);
+    const band = getOverlayPaintRect('tube', 'band');
+    assert.ok(band, `${style}: card in the widened band paints`);
+    const x = band.x + band.w / 2;
+    const y = band.y + band.h / 2;
+    assert.ok(Math.hypot(x - 300, y - 150) > 157.5, 'card centre is past the old keyhole');
+    assert.equal(hitTestWorldOverlay(x, y)?.entryId, 'band');
+    assert.equal(getWorldOverlayDiagnostics().hitRectCount, 2);
+    // Both surfaces are clipped to the visible tube aperture circle (1.31 half-heights).
+    for (const ctx of [env.ctx, env.detectionCtx]) {
+      const arc = ctx.calls.find(([name]) => name === 'arc');
+      assert.deepEqual(arc.slice(1, 4), [300, 150, 196.5], style);
+      assert.ok(ctx.calls.some(([name]) => name === 'clip'));
+    }
+    assert.equal(laneFrame.sensor.tube, true);
+    lane.unregister?.();
+    forget();
+    env.cleanup();
+  }
+});
+
+test('with no sensor tube the same corner card paints and is hit', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  initWorldOverlay(env.viewer);
+  setOverlayEntries('plain', [
+    selectedEntry('corner', {
+      interactive: true,
+      edgeFade: 'none',
+      position: positionAtScreen(60, 40),
+    }),
+  ]);
+  env.postRender.raise();
+  assert.ok(getOverlayPaintRect('plain', 'corner'));
+  assert.equal(
+    env.ctx.calls.some(([name]) => name === 'arc'),
+    false,
+    'no aperture clip',
+  );
+  env.cleanup();
+});
+
+test('under the CRT lens an anchor is drawn where the curved glass shows it', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  initWorldOverlay(env.viewer);
+  const at = positionAtScreen(360, 40);
+  setOverlayEntries('crt', [selectedEntry('edge', { position: at })]);
+  env.postRender.raise();
+  const straight = { ...getOverlayProjectedAnchor('crt', 'edge', at) };
+  assert.ok(Math.abs(straight.x - 360) < 1e-6);
+  const forget = registerStyleStages(env.viewer, {
+    retro: { enabled: true, uniforms: { intensity: 1, distortion: 1 } },
+  });
+  setOverlayEntries('crt', [selectedEntry('edge', { position: at })]);
+  env.postRender.raise();
+  const warped = getOverlayProjectedAnchor('crt', 'edge', at);
+  // Barrel glass draws the scene's edge closer to the centre.
+  assert.ok(warped.x < straight.x - 5 && warped.y > straight.y + 5);
+  // And the click there maps back onto the same scene point.
+  const cx = (warped.x / 400) * 2 - 1;
+  const cy = (warped.y / 300) * 2 - 1;
+  const gain = 1 + 0.4 * (cx * cx + cy * cy);
+  assert.ok(Math.abs(((cx * gain + 1) / 2) * 400 - 360) < 0.01);
+  assert.ok(Math.abs(((cy * gain + 1) / 2) * 300 - 40) < 0.01);
+  forget();
+  env.cleanup();
 });

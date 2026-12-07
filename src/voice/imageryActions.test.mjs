@@ -750,3 +750,27 @@ test('a 10 m refusal does not turn the layer on', async () => {
   assert.equal(enables, 0);
   assert.equal(catalog.searches.length, searches);
 });
+
+test('find_imagery answers the same before and after the look-back settles', async () => {
+  const { layer, catalog } = realLayer();
+  const first = findImagery(realDeps(layer), {
+    areaId: 'osm:r1',
+    maxCloudPct: 20,
+  });
+  await tick();
+  catalog.resolveLast([candidate('S30', '2026-09-20', 43)]);
+  const before = await first;
+  // The look-back finds a clear day 45 days back.
+  catalog.searches.at(-1).resolve({
+    candidates: [candidate('S30', '2026-08-09', 5)],
+    truncated: false,
+    errors: [],
+  });
+  await settle();
+  const after = await findImagery(realDeps(layer), {
+    areaId: 'osm:r1',
+    maxCloudPct: 20,
+  });
+  assert.equal(after.count, before.count);
+  assert.equal(after.shown, null);
+});

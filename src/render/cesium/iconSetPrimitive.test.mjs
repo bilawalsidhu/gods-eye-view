@@ -3,6 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import * as Cesium from 'cesium';
 import { createIconSet } from '../../data/iconSet.js';
+import { writeHoldSegment } from '../../data/iconSegment.js';
 import { IconSetPrimitive, overDepthBias } from './iconSetPrimitive.js';
 
 // Node has no WebGL context to report line-width limits.
@@ -30,6 +31,82 @@ function commandsOf(options = {}, context = undefined) {
     Cesium.ShaderProgram.fromCache = fromCache;
   }
 }
+
+test('orbital render and pick commands cover LEO, MEO and GEO from below in the correct depth frustum', () => {
+  const set = createIconSet();
+  const row = set.add('satellite');
+  const { primitive } = commandsOf({
+    set,
+    positionBoundsPaddingPx: () => 64,
+    translucent: () => true,
+  });
+  // Stub the GL uploads only. Run the normal command selection for each camera pass.
+  primitive._syncAtlas =
+    primitive._syncViews =
+    primitive._syncCamera =
+      () => {};
+  primitive._allocate = primitive._upload = () => {};
+  primitive._texture = {};
+  const surface = commandsOf().primitive._surfaceCommand.boundingVolume;
+  const eye = new Cesium.Cartesian3(6_800_000, 0, 0);
+  const direction = Cesium.Cartesian3.UNIT_X;
+  const frustum = new Cesium.PerspectiveFrustum({
+    fov: 0.5,
+    aspectRatio: 1,
+    far: 100_000_000,
+  });
+  const culling = frustum.computeCullingVolume(
+    eye,
+    direction,
+    Cesium.Cartesian3.UNIT_Z,
+  );
+  assert.equal(culling.computeVisibility(surface), Cesium.Intersect.OUTSIDE);
+  for (const altitude of [1_340_000, 20_200_000, 35_786_000]) {
+    const anchor = Cesium.Cartesian3.fromDegrees(0, 0, altitude);
+    writeHoldSegment(set.segments, row, anchor, 0);
+    for (const pick of [false, true]) {
+      const commandList = [];
+      primitive.update({
+        context: {
+          defaultTexture: {},
+          drawingBufferWidth: 1000,
+          drawingBufferHeight: 1000,
+        },
+        camera: { getPixelSize: () => (anchor.x - eye.x) / 1000 },
+        passes: { render: !pick, pick },
+        commandList,
+        useLogDepth: true,
+        mode: Cesium.SceneMode.SCENE3D,
+      });
+      assert.equal(commandList.length, 1);
+      const command = commandList[0];
+      assert.equal(command.cull, true);
+      assert.equal(command.pickId, 'v_pickColor');
+      assert.deepEqual(
+        command.boundingVolume.center,
+        anchor,
+        'the bound moves with this row',
+      );
+      assert.notEqual(
+        culling.computeVisibility(command.boundingVolume),
+        Cesium.Intersect.OUTSIDE,
+      );
+      // Cesium View uses this interval to place the command in its near/far bins.
+      const interval = command.boundingVolume.computePlaneDistances(
+        eye,
+        direction,
+      );
+      assert.ok(
+        interval.start < anchor.x - eye.x && anchor.x - eye.x < interval.stop,
+      );
+      assert.equal(
+        surface.radius,
+        6_500_000,
+        'a separate surface set keeps its original bound',
+      );
+    }
+  }
+});
 
 test('a translucent set draws one blended pass in order, as translucent billboards do', () => {
   const { primitive } = commandsOf({ translucent: () => true });
