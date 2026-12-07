@@ -144,6 +144,7 @@ export function createMotion({
         info,
         history,
         out,
+        services.groundFloor?.cachedGroundFloor,
       )
     )
       return out;
@@ -359,6 +360,8 @@ export function createMotion({
     const raw = _deadReckon(icao24, flightState._scratchDrRaw);
     flightState._cachedDRPlaced =
       Boolean(raw) && flightState._drSpeedPlaced === true;
+    flightState._cachedDRPlacedPast =
+      flightState._cachedDRPlaced && flightState._drExtrapolating === true;
     flightState._cachedDRCourse = flightState._drCourseDeg;
     flightState._cachedDRSpeedMps = flightState._drSpeedMps;
     flightState._cachedDRHold = flightState._drCourseHold;
@@ -492,6 +495,13 @@ export function createMotion({
     return (
       _trackedDisplayCached() !== null && flightState._cachedDRPlaced === true
     );
+  }
+
+  /** Whether that placement drew the tracked aircraft past its newest fix
+   *  this frame (coasting on from it, or holding at it). */
+
+  function _trackedPlacedPast() {
+    return _trackedPlaced() && flightState._cachedDRPlacedPast === true;
   }
 
   function _trackedDisplayCached() {
@@ -753,6 +763,7 @@ export function createMotion({
     _trackedDisplayPosition,
     _trackedDisplayCached,
     _trackedPlaced,
+    _trackedPlacedPast,
     _trackedVisualCached,
     _trackedModelCenterWorld,
     _trackedModelEnvelopeM,

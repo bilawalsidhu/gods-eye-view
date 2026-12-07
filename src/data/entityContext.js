@@ -1346,7 +1346,11 @@ const sameText = (a, b) =>
  * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, usesGeoJsonKey?: boolean}} identity
  * @returns {object|null}
  */
-export function findRecord(dataManager, identity) {
+export function findRecord(
+  dataManager,
+  identity,
+  { throwOnReadError = false } = {},
+) {
   const { layerId } = identity || {};
   if (!layerId) return null;
   const id = text(identity.id);
@@ -1375,7 +1379,9 @@ export function findRecord(dataManager, identity) {
     // null denotes a known identity that has left its feed.
     if (exact !== undefined) return exact;
   }
-  const records = layerRecords(dataManager, layerId);
+  const records = layerRecords(dataManager, layerId, ALL_RECORDS, {
+    throwOnReadError,
+  });
   if (!records.length) return null;
   // Each wildlife observation has its own identity and location policy.
   if (wildlife)
@@ -1790,12 +1796,13 @@ function modelSubject(layerId, kind, record) {
 export function describeEntity(
   dataManager,
   identity,
-  { nowMs = Date.now() } = {},
+  { nowMs = Date.now(), throwOnReadError = false } = {},
 ) {
   if (!identity?.layerId) return null;
   const { layerId } = identity;
   const wildlife = layerId === 'wildlife-sightings';
-  const record = identity.record || findRecord(dataManager, identity);
+  const record =
+    identity.record || findRecord(dataManager, identity, { throwOnReadError });
   const kind = entityKind(layerId, record);
   const vesselId = vesselIdOf(layerId, record) || vesselIdOf(layerId, identity);
   // GeoJSON tags belong to the exact feature. Line parts do not register

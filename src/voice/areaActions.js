@@ -162,6 +162,7 @@ export function createVoiceAreas({
   annotationResolver = null,
   findRegion = findNaturalRegion,
   findAdminCandidates = findBundledAdminCandidates,
+  resolveNamedScope = null,
   aroundOutlineMs = AROUND_OUTLINE_MS,
 } = {}) {
   // An area an outline on the map still refers to is never evicted: its
@@ -564,6 +565,15 @@ export function createVoiceAreas({
                 areaId: record.areaId,
                 name: record.name,
                 prepared: record.prepared,
+                geometry: record.geometry,
+                bbox: record.bbox,
+                ...(record.meta?.center &&
+                Number.isFinite(record.meta?.radiusKm)
+                  ? {
+                      center: record.meta.center,
+                      radiusKm: record.meta.radiusKm,
+                    }
+                  : {}),
                 source: record.source,
                 sourceLabel: SOURCE_LABELS[record.source] || record.source,
                 approximate: record.approximate,
@@ -606,7 +616,9 @@ export function createVoiceAreas({
 
   /**
    * Provider for analyst_query's `region` scope: the same ladder, the base
-   * 3 s budget, answers in the engine's region shape.
+   * 3 s budget, answers in the engine's region shape. When no exact natural or
+   * administrative polygon matches, falls back to an optional source-aware
+   * silent scope resolver (`resolveNamedScope`) without drawing annotations.
    */
   async function resolveRegion(name, { signal } = {}) {
     const result = await resolver.resolve(
@@ -618,6 +630,7 @@ export function createVoiceAreas({
         name: result.record.name,
         prepared: result.record.prepared,
         geometry: result.record.geometry,
+        bbox: result.record.bbox,
         source: result.record.source,
         sourceLabel:
           SOURCE_LABELS[result.record.source] || result.record.source,
@@ -627,6 +640,85 @@ export function createVoiceAreas({
     if (result.needsClarification) return result;
     if (result.code === 'AREA_TIMEOUT')
       return { name, ring: null, error: 'region-timeout' };
+    if (typeof resolveNamedScope === 'function') {
+      let fallback = null;
+      try {
+        fallback = await resolveNamedScope(name, { signal });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        fallback = null;
+      }
+      if (signal?.aborted) return null;
+      if (fallback && typeof fallback === 'object') {
+        const hasCenterRadius =
+          fallback.center &&
+          Number.isFinite(Number(fallback.center.lat)) &&
+          Number.isFinite(Number(fallback.center.lon)) &&
+          Number.isFinite(Number(fallback.radiusKm)) &&
+          Number(fallback.radiusKm) > 0;
+        const center = hasCenterRadius
+          ? {
+              lat: Number(fallback.center.lat),
+              lon: Number(fallback.center.lon),
+            }
+          : null;
+        const radiusKm = hasCenterRadius ? Number(fallback.radiusKm) : null;
+        const geometry =
+          fallback.geometry ||
+          (Array.isArray(fallback.polygons) && fallback.polygons.length
+            ? fallback.polygons
+            : Array.isArray(fallback.ring) && fallback.ring.length >= 3
+              ? [[fallback.ring]]
+              : center && radiusKm
+                ? [[circleRing(center.lat, center.lon, radiusKm * 1000)]]
+                : null);
+        if (geometry) {
+          const approximate =
+            fallback.approximate !== undefined
+              ? Boolean(fallback.approximate)
+              : Boolean(
+                  center &&
+                  radiusKm &&
+                  !fallback.geometry &&
+                  !fallback.polygons &&
+                  !fallback.ring,
+                );
+          const record = store.put({
+            geometry,
+            name: String(fallback.name || name).trim() || String(name),
+            source:
+              fallback.source ||
+              (approximate ? 'approximate' : 'natural-earth'),
+            sourceId: fallback.sourceId || undefined,
+            level: fallback.level || 'natural',
+            approximate,
+            meta: {
+              ...(center && radiusKm ? { center, radiusKm } : {}),
+              ...(fallback.basis ? { basis: fallback.basis } : {}),
+            },
+          });
+          if (record) {
+            return {
+              name: record.name,
+              prepared: record.prepared,
+              geometry: record.geometry,
+              bbox:
+                Array.isArray(fallback.bbox) && fallback.bbox.length === 4
+                  ? fallback.bbox
+                  : record.bbox,
+              ...(center && radiusKm ? { center, radiusKm } : {}),
+              source: record.source,
+              sourceLabel:
+                fallback.sourceLabel ||
+                SOURCE_LABELS[record.source] ||
+                record.source,
+              areaId: record.areaId,
+              approximate: record.approximate,
+            };
+          }
+        }
+      }
+    }
     return null;
   }
 
@@ -787,7 +879,8 @@ export function createVoiceAreas({
       };
     }
     const { record } = result;
-    const draw = args.draw === true || Boolean(args.around);
+    const draw =
+      args.draw !== undefined ? args.draw === true : Boolean(args.around);
     const boardCleared = draw && boardGeneration() !== boardAtStart;
     if (draw && !boardCleared) progress('draw', record.name);
     const drawing =
@@ -830,6 +923,7 @@ export function createVoiceAreas({
       ms: Date.now() - started,
       resolveMs: result.ms ?? null,
       ...(drawing ? { drawn: drawing.drawn } : {}),
+      ...(drawing?.annotationId ? { annotationId: drawing.annotationId } : {}),
       ...(drawFailed
         ? {
             partial: true,
