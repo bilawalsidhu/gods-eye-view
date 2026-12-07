@@ -2803,6 +2803,10 @@ but preserves the layer, coverage mode, ambient cards, catalog, panel settings,
 and viewer pose. With no active camera the panel exposes no stale
 dropdown/FOCUS/calibration target; NEXT starts at the first catalog entry and
 PREVIOUS starts at the last.
+Turning the layer off frees the coverage lines, viewshed volumes, monitor plane
+and each camera's media runtime. None is built while it is off, even when a
+setting picks another camera, and the next enable builds them again. The camera
+catalog, ground heights and icons stay.
 
 A CCTV source's `getMediaUrl(camera)` is asked again each time the layer
 publishes its state (and on each docked-camera read); the projection plane and

@@ -246,6 +246,24 @@ export function createLifecycle({
     stopViewMotionTimer();
   }
 
+  /**
+   * Let go of what draws the cameras' coverage and monitor plane: the lines,
+   * volumes, plane and draw sets, and each camera's media runtime (canvases
+   * and image or video element). enable() builds them again as on first use.
+   * The camera catalog, its ground heights and the icons stay.
+   */
+  function releaseCoverage() {
+    parts.geometry.destroyCoverageEntities();
+    // The records outlive a disable, and a disposed runtime still holds its
+    // canvases.
+    for (const record of layerState._records) {
+      if (!record) continue;
+      record.coverageEntities = [];
+      record.projection = null;
+    }
+    parts.drawSets.dispose();
+  }
+
   /** Resets all module-scoped runtime state to initial values. */
 
   function clearRuntimeState() {
@@ -625,7 +643,10 @@ export function createLifecycle({
       parts.presentation.notifyListeners();
     },
 
-    /** Disables the layer: hides entities, stops the projection loop and load queue. */
+    /**
+     * Disables the layer: hides the icons, frees coverage and projection, and
+     * stops the projection loop and load queue.
+     */
     disable() {
       layerState._enabled = false;
       unregisterPickOwner('cctv');
@@ -645,6 +666,7 @@ export function createLifecycle({
       parts.rendering.resetAtlasSelection?.();
       parts.rendering.hideCctvVisuals();
       parts.rendering.hideViewIcons();
+      releaseCoverage();
       // Nothing is in view while the layer is off.
       layerState._viewRecords = [];
       parts.presentation.notifyListeners();
@@ -687,10 +709,9 @@ export function createLifecycle({
       parts.projection.stopProjectionLoop();
       parts.geometryQueue.stopGeometryLoadQueue();
       parts.cards.teardownAmbientCards();
-      parts.geometry.destroyCoverageEntities();
+      releaseCoverage();
       parts.rendering.resetAtlasSelection?.();
       parts.rendering.destroyCameraIcons();
-      parts.drawSets.dispose();
       clearRuntimeState();
       layerState._viewer = null;
       layerState._enabled = false;

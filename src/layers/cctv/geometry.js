@@ -1031,7 +1031,11 @@ export function createGeometry({ state: layerState, services, parts, source }) {
     return created;
   }
 
+  // A turned-off layer builds no coverage: a late ground answer or a camera
+  // picked by a setting would otherwise draw again what disable() freed.
+
   function ensureActiveCoverageEntities(record) {
+    if (!layerState._enabled) return [];
     return registerCoverageEntities(
       materializeCctvActiveCoverageEntities(
         record,
@@ -1041,6 +1045,7 @@ export function createGeometry({ state: layerState, services, parts, source }) {
   }
 
   function ensureVisibleCoverageEntities(records, visibleIds) {
+    if (!layerState._enabled) return [];
     return registerCoverageEntities(
       materializeCctvVisibleCoverageEntities(
         records,
