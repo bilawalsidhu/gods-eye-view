@@ -127,12 +127,3 @@ export function aircraftCountryCode(record) {
   if (registry === 'BM' || registry === 'KY') return registry;
   return allocation || registry;
 }
-
-/** The flag emoji for an ISO 3166-1 alpha-2 code ('' for anything else). */
-export function flagEmoji(code) {
-  const value = String(code ?? '').toUpperCase();
-  if (!/^[A-Z]{2}$/.test(value)) return '';
-  return String.fromCodePoint(
-    ...[...value].map((letter) => 0x1f1e6 + letter.charCodeAt(0) - 65),
-  );
-}
