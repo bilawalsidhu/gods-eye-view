@@ -49,6 +49,7 @@ import {
   pointerOwner,
 } from '../data/inputOwnership.js';
 import {
+  clickCard,
   findPickOwner,
   pickContact,
   resolvePickId,
@@ -259,6 +260,87 @@ export function pickAt(viewer, x, y) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Inspect what is under canvas CSS pixel `{x, y}` through the dispatcher's
+ * shared `ClickEvent` path without dispatching a click or mutating selection.
+ * Evaluates sensor masking, painted overlay cards (`clickCard`), trail
+ * pass-through, pick-registry ownership, wider-window fallback, and
+ * depth-aware ground picking.
+ * @param {object} viewer The scene object.
+ * @param {{x: number, y: number}} screenPosition Canvas CSS pixels.
+ * @param {object} [options]
+ * @param {{travelPx: number, durationMs: number}} [options.gesture]
+ * @param {import('../render/contract/query').QueryPort|null} [options.query]
+ * @returns {{
+ *   masked: boolean,
+ *   position: {x: number, y: number},
+ *   overlayCard: {sourceId: string, entryId: string}|null,
+ *   hit: Hit|null,
+ *   drawHit: Hit|null,
+ *   topHit: Hit|null,
+ *   id: string|null,
+ *   ownerId: string|null,
+ *   surface: boolean,
+ *   ground: {x: number, y: number, z: number}|null,
+ *   windowHit: (width: number, height: number) => {id: string|null, drawHit: Hit|null, surface: boolean},
+ * }|null}
+ */
+export function inspectScreenPoint(
+  viewer,
+  screenPosition,
+  { gesture = { travelPx: 0, durationMs: 0 }, query = null } = {},
+) {
+  if (
+    !viewer ||
+    viewer.isDestroyed?.() ||
+    !screenPosition ||
+    !Number.isFinite(screenPosition.x) ||
+    !Number.isFinite(screenPosition.y)
+  )
+    return null;
+  const at = { x: screenPosition.x, y: screenPosition.y };
+  const canvas = canvasOf(viewer);
+  if (sensorPickMasked(viewer, at, canvas)) {
+    return {
+      masked: true,
+      position: at,
+      overlayCard: null,
+      hit: null,
+      drawHit: null,
+      topHit: null,
+      id: null,
+      ownerId: null,
+      surface: false,
+      ground: null,
+      windowHit: () => ({ id: null, drawHit: null, surface: false }),
+    };
+  }
+  const { event } = createClickEvent(
+    viewer,
+    () => query ?? findQuery(viewer),
+    at,
+    gesture,
+  );
+  const overlayCard = clickCard(event);
+  const hit = overlayCard ? null : event.hit;
+  return {
+    masked: false,
+    position: event.position,
+    overlayCard,
+    hit,
+    drawHit: overlayCard ? null : event.drawHit,
+    topHit: overlayCard ? null : event.topHit,
+    id: overlayCard ? null : event.id,
+    ownerId: overlayCard ? null : event.ownerId,
+    surface: !overlayCard && event.surface,
+    ground: event.ground(),
+    windowHit: (width, height) =>
+      overlayCard
+        ? { id: null, drawHit: null, surface: false }
+        : event.windowHit(width, height),
+  };
 }
 
 /**
