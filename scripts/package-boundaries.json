@@ -83,8 +83,12 @@
   "application": {
     "exports": ["./application"],
     "modules": [
+      "src/ui/navControl/navMath.js",
       "src/ui/omnibarWorkflows.js",
+      "src/ui/stores/navControl.js",
       "src/ui/stores/runs.js",
+      "src/ui/views/panels/NavControl.vue",
+      "src/ui/views/panels/NavControlButton.vue",
       "src/ui/views/panels/RunDetail.vue",
       "src/ui/views/panels/RunsPanel.vue",
       "src/ui/views/panels/WorkflowsSection.vue",
@@ -1647,6 +1651,7 @@
       "src/cockpitOrbitalSatellites.js",
       "src/cockpitProgress.js",
       "src/cockpitRadar.js",
+      "src/geo/eyeMoves.js",
       "src/overlays/canvasPixelRatio.js",
       "src/styles/sensorWarp.js",
       "src/ui/cockpitRadarChart.js",
@@ -1990,6 +1995,8 @@
       "src/ui/mapTiles.js",
       "src/ui/mobileSheets.js",
       "src/ui/mobileShell.js",
+      "src/ui/navControl/navControl.js",
+      "src/ui/navControl/navMath.js",
       "src/ui/navigationController.js",
       "src/ui/news/NewsCard.vue",
       "src/ui/news/NewsFeed.vue",
@@ -2057,6 +2064,7 @@
       "src/ui/stores/locale.js",
       "src/ui/stores/location.js",
       "src/ui/stores/missionReplay.js",
+      "src/ui/stores/navControl.js",
       "src/ui/stores/omnibar.js",
       "src/ui/stores/owners.js",
       "src/ui/stores/panelChrome.js",
@@ -4906,6 +4914,9 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/ui/navControl/navControl.js",
+      "src/ui/navControl/navMath.js",
+      "src/ui/stores/navControl.js",
       "src/voice/workflowActions.js",
       "src/app/workflows.js",
       "src/tools/catalog.js",
