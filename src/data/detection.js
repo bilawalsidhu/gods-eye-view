@@ -7107,10 +7107,7 @@ function _drawOverlay(frame) {
     ) {
       return true;
     }
-    if (
-      cand.layerId === 'alpr-cameras' &&
-      _rectOverlapsPrevBadges(rect, 2)
-    ) {
+    if (cand.layerId === 'alpr-cameras' && _rectOverlapsPrevBadges(rect, 2)) {
       return true;
     }
     return false;
