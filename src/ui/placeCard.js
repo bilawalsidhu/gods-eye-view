@@ -12,6 +12,7 @@ import { msg } from '../i18n/marker.js';
 import { getLocale, t } from '../i18n/index.js';
 import { countryName } from '../data/wikidataCities.js';
 import { presentLayerRow } from './layerRowState.js';
+import { areaParts, distanceParts } from '../data/distanceFormat.js';
 
 /**
  * Places and spots in Context. A place picked from search
@@ -19,7 +20,8 @@ import { presentLayerRow } from './layerRowState.js';
  * pack, which is part of picking a place rather than a layer. A spot (a
  * click on empty ground, or a place) can be pinned as a still with a map.
  * A base is the Military Installations layer's own record and opens its
- * card; it is never copied here.
+ * card; it is never copied here. A shape drawn with TOOLS ▸ Draw opens as
+ * a place too, at its centre, with its own figures.
  */
 
 /** The card store's layer id for places: not a layer anyone turns on. */
@@ -81,6 +83,91 @@ export function spotCoordinates(lat, lon, format = (n) => n.toFixed(4)) {
 }
 
 /**
+ * A drawn shape's card identity, from its Draw row (drawMarks.js
+ * presentDrawMarks): a place at the centre of the shape's box that carries the
+ * shape's figures, so the card, its pin and Nearby treat it as a place. Null
+ * for a pin or a shape with no geometry.
+ * @param {{id: string, title: string, summary: ReturnType<typeof import('../annotations/drawMarks.js').drawMarkSummary>}} row
+ */
+export function drawnPlaceIdentity(row) {
+  const summary = row?.summary;
+  if (!summary) return null;
+  const { lat, lon } = summary.centre;
+  const identity = placeIdentity({ name: row.title, lat, lon, from: 'drawn' });
+  identity.id = `drawn:${row.id}`;
+  identity.place.drawn = { markId: row.id, ...summary };
+  return identity;
+}
+
+// A size in words, so a tile leads with its number (factFigure).
+const UNIT_WORDS = Object.freeze({
+  m: msg('{n} m'),
+  km: msg('{n} km'),
+  'm²': msg('{n} m²'),
+  ha: msg('{n} ha'),
+  'km²': msg('{n} km²'),
+});
+function sizeFact(field, label, parts) {
+  if (!parts) return null;
+  return {
+    field,
+    label,
+    // factLabel words Area and Length as measures.
+    measure: true,
+    value: `${parts.value} ${parts.unit}`,
+    words: {
+      text: UNIT_WORDS[parts.unit],
+      values: { n: parts.value },
+      fixed: parts.digits,
+    },
+  };
+}
+const lengthParts = (m) =>
+  distanceParts(m, { metreStep: 10, exactBelowM: 100 });
+
+/** A drawn shape's figures: its size, points, centre and the box it fills. */
+function drawnFacts(drawn) {
+  const facts = [
+    drawn.kind === 'line'
+      ? sizeFact('length', msg('Length'), lengthParts(drawn.lengthM))
+      : sizeFact('area', msg('Area'), areaParts(drawn.areaM2)),
+    drawn.kind === 'line'
+      ? null
+      : sizeFact('perimeter', msg('Perimeter'), lengthParts(drawn.perimeterM)),
+    { field: 'points', label: msg('Points'), value: String(drawn.points) },
+    {
+      field: 'centre',
+      label: msg('Centre'),
+      value: spotCoordinates(drawn.centre?.lat, drawn.centre?.lon),
+    },
+  ];
+  const width = lengthParts(drawn.widthM);
+  const height = lengthParts(drawn.heightM);
+  if (width && height)
+    facts.push({
+      field: 'extent',
+      label: msg('Extent'),
+      value: `${width.value} ${width.unit} × ${height.value} ${height.unit}`,
+      words: {
+        text: msg('{width} wide, {height} north to south'),
+        values: {
+          width: {
+            text: UNIT_WORDS[width.unit],
+            values: { n: width.value },
+            fixed: width.digits,
+          },
+          height: {
+            text: UNIT_WORDS[height.unit],
+            values: { n: height.value },
+            fixed: height.digits,
+          },
+        },
+      },
+    });
+  return facts.filter(Boolean);
+}
+
+/**
  * The card for a place, in the shape `describeEntity` gives every card, so
  * the card, its pin and Nearby treat it as any other item that stays put.
  * Its facts (an airport's codes, elevation and runways) go under More
@@ -96,6 +183,7 @@ export function describePlace(identity) {
     return null;
   const place = identity.place || { from: 'search', airport: null };
   const airport = place.airport || null;
+  const drawn = place.drawn || null;
   const codes =
     airport &&
     [
@@ -130,6 +218,7 @@ export function describePlace(identity) {
         value: String(airport.runways),
       });
   }
+  if (drawn) facts.push(...drawnFacts(drawn));
   const title = airport
     ? `${airport.name}${codes ? ` (${codes})` : ''}`
     : identity.label || '';
@@ -137,10 +226,21 @@ export function describePlace(identity) {
     key: placeKey(identity),
     layerId: PLACE_LAYER,
     layerName: 'Places',
-    kind: airport ? 'airport' : 'place',
-    icon: airport ? 'local_airport' : 'location_on',
+    kind: airport ? 'airport' : drawn ? 'drawn' : 'place',
+    icon: airport
+      ? 'local_airport'
+      : drawn
+        ? drawn.kind === 'line'
+          ? 'timeline'
+          : 'pentagon'
+        : 'location_on',
     moving: false,
-    headline: [],
+    // A drawn shape leads with its size.
+    headline: drawn
+      ? drawn.kind === 'line'
+        ? ['length', 'points']
+        : ['area', 'perimeter', 'points']
+      : [],
     title,
     // A spot without a name goes by what it is.
     titleWords: title ? null : { text: msg('Picked spot') },

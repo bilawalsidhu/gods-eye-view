@@ -276,6 +276,7 @@
     "Wikipedia",
     "Wind",
     "Wind (km/h)",
+    "Workflows",
     "ZOOM {zoom}×",
     "acartia.io ↗",
     "aircraft category|Regional",
@@ -284,10 +285,13 @@
     "fire behavior|Minimal",
     "ft",
     "hPa",
+    "ha",
     "iNaturalist",
     "iNaturalist ↗",
+    "in {time}",
     "km",
     "km/h",
+    "km²",
     "min",
     "mph",
     "radio|NEWS",
@@ -329,7 +333,9 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "es": [
     "1 min/s",
@@ -488,6 +494,7 @@
     "fire confidence|nominal",
     "ft",
     "hPa",
+    "ha",
     "hemisphere|E",
     "hemisphere|N",
     "hemisphere|S",
@@ -496,6 +503,7 @@
     "installation class|BASE",
     "km",
     "km/h",
+    "km²",
     "min",
     "mini",
     "mph",
@@ -546,7 +554,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "fr": [
     "1 min/s",
@@ -765,6 +775,7 @@
     "dB",
     "ft",
     "hPa",
+    "ha",
     "iNaturalist",
     "iNaturalist ↗",
     "image",
@@ -773,6 +784,7 @@
     "installation class|INSTALLATION",
     "km",
     "km/h",
+    "km²",
     "max {value} MW",
     "min",
     "mini",
@@ -833,7 +845,12 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Centre",
+    "Points",
+    "{n} ha",
+    "{n} km²",
+    "Rectangle"
   ],
   "it": [
     "1 min/s",
@@ -1026,11 +1043,13 @@
     "followers",
     "ft",
     "hPa",
+    "ha",
     "iNaturalist",
     "iNaturalist ↗",
     "installation class|BASE",
     "km",
     "km/h",
+    "km²",
     "max {value} MW",
     "min",
     "mini",
@@ -1092,7 +1111,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "ja": [
     "1090 MHz",
@@ -1157,10 +1178,12 @@
     "dB",
     "ft",
     "hPa",
+    "ha",
     "iNaturalist",
     "iNaturalist ↗",
     "km",
     "km/h",
+    "km²",
     "kt",
     "mph",
     "{city} CCTV",
@@ -1190,7 +1213,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "pt": [
     "1 min/s",
@@ -1357,11 +1382,13 @@
     "fire confidence|nominal",
     "ft",
     "hPa",
+    "ha",
     "iNaturalist",
     "iNaturalist ↗",
     "installation class|BASE",
     "km",
     "km/h",
+    "km²",
     "kt",
     "min",
     "mini",
@@ -1409,7 +1436,9 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "ru": [
     "1900–1945",
@@ -1632,9 +1661,11 @@
     "fire behavior|Minimal",
     "ft",
     "hPa",
+    "ha",
     "iNaturalist",
     "km",
     "km/h",
+    "km²",
     "min",
     "mini",
     "mph",
@@ -1679,7 +1710,9 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "uk": [
     "1900–1945",
@@ -1824,7 +1857,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} km²"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1919,7 +1953,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} km²"
   ],
   "he": [
     "1090 MHz",

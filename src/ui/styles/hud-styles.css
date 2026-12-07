@@ -453,7 +453,7 @@ html:not([dir='rtl'])
   text-shadow: var(--hud-reg-glow-hot);
 }
 
-#intel-hud[data-hud-style='dual-reg'] :is(#hud-latlon, #hud-alt) {
+#intel-hud[data-hud-style='dual-reg'] :is(#hud-latlon, #hud-cursor, #hud-alt) {
   font-size: 11px;
   font-weight: 400;
   letter-spacing: 0.14em;
@@ -728,7 +728,7 @@ html:not([dir='rtl']) #intel-hud[data-hud-style='vault'] #hud-timestamp::after {
   text-shadow: var(--hud-v-glow-hot);
 }
 
-#intel-hud[data-hud-style='vault'] :is(#hud-latlon, #hud-alt) {
+#intel-hud[data-hud-style='vault'] :is(#hud-latlon, #hud-cursor, #hud-alt) {
   font-size: 11px;
   font-weight: 400;
   letter-spacing: 0.14em;
@@ -957,7 +957,8 @@ html:not([dir='rtl'])
   text-shadow: var(--hud-b-glow-hot);
 }
 
-#intel-hud[data-hud-style='dual-bezel'] :is(#hud-latlon, #hud-alt) {
+#intel-hud[data-hud-style='dual-bezel']
+  :is(#hud-latlon, #hud-cursor, #hud-alt) {
   font-size: 11px;
   font-weight: 400;
   letter-spacing: 0.14em;
@@ -1152,7 +1153,7 @@ html:not([dir='rtl'])
   color: var(--hud-c-hot);
 }
 
-#intel-hud[data-hud-style='classic'] :is(#hud-latlon, #hud-alt) {
+#intel-hud[data-hud-style='classic'] :is(#hud-latlon, #hud-cursor, #hud-alt) {
   font-size: 11.5px;
   letter-spacing: 1.8px;
   line-height: 1.55;

@@ -60,6 +60,29 @@ export function durationText(minutes) {
   });
 }
 
+/** Seconds as "m:ss", in the page's own digits. */
+function clockSpan(seconds) {
+  return `${formatNumber(Math.floor(seconds / 60))}:${formatNumber(seconds % 60, { minimumIntegerDigits: 2 })}`;
+}
+
+/**
+ * A pass's countdown at `now`: "in 2 h 14 min", "in 12:34" within the hour,
+ * "Up now · 3:20 left" from `fromMs` to `toMs`, then its age ("3 h ago").
+ */
+export function countdownText(now, fromMs, toMs) {
+  if (now < fromMs) {
+    const seconds = Math.ceil((fromMs - now) / 1000);
+    return t('in {time}', {
+      time: seconds < 3600 ? clockSpan(seconds) : durationText(seconds / 60),
+    });
+  }
+  if (now <= toMs)
+    return t('Up now · {time} left', {
+      time: clockSpan(Math.ceil((toMs - now) / 1000)),
+    });
+  return contextAgeText(now - toMs);
+}
+
 /** "HH:MM" in UTC. */
 export function utcClock(now = Date.now()) {
   const at = new Date(now);

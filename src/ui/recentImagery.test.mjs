@@ -1807,3 +1807,47 @@ test('an older START HERE day turns the strip to its page', async (t) => {
   );
   assert.ok(rows.includes('S30:2026-08-20'), `rows on screen: ${rows}`);
 });
+
+test('each day names its satellites, and chips above the days filter by satellite as the camera list’s cities do', async (t) => {
+  const f = fixture(t);
+  f.layer.enable();
+  f.layer.setBox(BOX);
+  const took = (product, day, satellites) => ({
+    ...candidate(product, day),
+    satellites,
+  });
+  f.catalog.resolveLast([
+    took('S30', '2026-09-20', ['S2B']),
+    took('L30', '2026-09-19', ['L9']),
+    took('S30', '2026-09-18', ['S2B', 'S2C']),
+  ]);
+  await settle();
+  f.layer.setVisibleRange(0, 2);
+  assert.equal(
+    f.part(f.card('S30:2026-09-20'), 'ri-card-sensor').textContent,
+    'Sentinel-2B · 30 m',
+  );
+  assert.equal(
+    f.part(f.card('S30:2026-09-18'), 'ri-card-sensor').textContent,
+    'Sentinel-2B + Sentinel-2C · 30 m',
+  );
+  const chips = () =>
+    f.root.findAll((node) => node.classList.contains('city-filter__chip'));
+  assert.deepEqual(
+    chips().map((chip) => chip.textContent.trim()),
+    ['All', 'Sentinel-2B', 'Sentinel-2C', 'Landsat 9'],
+  );
+  chips()
+    .find((chip) => chip.textContent.trim() === 'Landsat 9')
+    .click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'L9');
+  assert.deepEqual(
+    f.cards().map((card) => card.dataset.key),
+    ['L30:2026-09-19'],
+  );
+  chips()[0].click();
+  await settle();
+  assert.equal(f.layer.getParams().satellite, 'any');
+  assert.equal(f.cards().length, 3);
+});

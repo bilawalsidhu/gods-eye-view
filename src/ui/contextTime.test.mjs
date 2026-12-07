@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  countdownText,
   clockLine,
   dayLengthMinutes,
   durationText,
@@ -57,4 +58,20 @@ test('a duration rounds to the minute before it splits into hours', () => {
   assert.equal(durationText(60 + 59.7), '2 h 0 min', 'never "1 h 60 min"');
   assert.equal(durationText(125), '2 h 5 min');
   assert.equal(durationText(1_500), '25 h 0 min');
+});
+
+test('a pass counts down to its start, counts what is left while it lasts, then reads its age', () => {
+  const from = Date.UTC(2026, 11, 7, 12);
+  const to = from + 9 * 60_000 + 30_000;
+  assert.equal(
+    countdownText(from - (2 * 3600 + 14 * 60) * 1000, from, to),
+    'in 2 h 14 min',
+  );
+  assert.equal(
+    countdownText(from - (12 * 60 + 34) * 1000, from, to),
+    'in 12:34',
+  );
+  assert.equal(countdownText(from - 5_000, from, to), 'in 0:05');
+  assert.equal(countdownText(from + 10_000, from, to), 'Up now · 9:20 left');
+  assert.equal(countdownText(to + 3 * 3_600_000, from, to), '3 h ago');
 });

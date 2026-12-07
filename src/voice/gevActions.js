@@ -173,6 +173,7 @@ import {
 } from './flightFilterActions.js';
 import { useWorldTimeStore } from '../ui/stores/worldTime.js';
 import { osmQuery } from './osmActions.js';
+import { runWorkflowAction } from './workflowActions.js';
 import { createOsmFeatureSource } from '../sources/osmFeatures.js';
 import {
   OSM_PLACES_CREDIT,
@@ -229,6 +230,11 @@ const PANEL_ALIASES = new Map([
   ['space missions panel', 'space-missions-panel'],
   ['missions panel', 'space-missions-panel'],
   ['mission panel', 'space-missions-panel'],
+  ['tools', 'utilities-panel'],
+  ['tools panel', 'utilities-panel'],
+  ['analysis', 'utilities-panel'],
+  ['analysis panel', 'utilities-panel'],
+  ['workflows', 'utilities-panel'],
   ['utilities', 'utilities-panel'],
   ['utilities panel', 'utilities-panel'],
   ['draw', 'utilities-panel'],
@@ -460,6 +466,7 @@ export function createGevActionRunner({
   osmSearch = null,
   areaOptions = null,
   contextCard = null,
+  workflows = null,
   callTurnMs = CALL_TURN_MS,
 }) {
   // Voice enable times and analyst follow-up memory belong to this runner.
@@ -2383,7 +2390,7 @@ export function createGevActionRunner({
         layerId && dataManager.layers.has(layerId)
           ? findDataLayerRow(document, CSS.escape(layerId))
           : null;
-      // Open the panel that holds the row: Directions lives in Utilities.
+      // Open the panel that holds the row: Directions lives in Tools.
       const panelId = row?.closest('[data-panel-id]')?.id || 'data-panel';
       setPanelOpen(styleManager, panelId, true);
       styleManager?.revealPanel?.(panelId);
@@ -3857,6 +3864,12 @@ export function createGevActionRunner({
     if (name === 'control_scene') {
       return controlScene(sceneDirector, args);
     }
+
+    if (name === 'run_workflow')
+      return runWorkflowAction(workflows, args, {
+        placeSearch,
+        signal: runOptions.signal,
+      });
 
     if (name === 'control_cctv') {
       const action = String(args.action || '').toLowerCase();
