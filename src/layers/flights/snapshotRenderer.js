@@ -7,7 +7,7 @@ import {
   staleHoldsForFix,
   synthesizeForwardKinematicsFix,
 } from '../../data/motionModel.js';
-import { POSITION_HISTORY_LIMIT } from './recordPolicy.js';
+import { POSITION_HISTORY_LIMIT, isSimulated } from './recordPolicy.js';
 import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 import { newestReport, pushReport } from '../../data/aircraftMotionRegime.js';
 import { askTrackedGround, observeLiveAircraft } from './placed.js';
@@ -101,8 +101,10 @@ export function createFlightSnapshotRenderer({
 
     // Classification and display policy consume source-independent observations.
     refreshMilitaryRegistryIfStale();
-    // Contacts per category, drawn or not, for the layer row.
+    // Contacts per category, drawn or not, for the layer row; a simulated
+    // one is drawn but never counted.
     const categoryCounts = new Map();
+    flightState._simulatedIds.clear();
     categories?.beginSnapshot();
     for (const observation of snapshot.records) {
       const icao24 = observation.id;
@@ -136,7 +138,9 @@ export function createFlightSnapshotRenderer({
       const category = categories
         ? categories.categoryOf(icao24, meta)
         : aircraftCategory(meta.klass);
-      categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
+      if (isSimulated(meta)) flightState._simulatedIds.add(icao24);
+      else
+        categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
       // A hidden category's contact is not drawn: it goes, icon and model.
       if (categories && !categories.drawn(icao24, meta)) {
         currentIcaos.delete(icao24);

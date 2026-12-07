@@ -442,6 +442,9 @@ export class FlightRecords {
       // The feed estimated this position: it places the aircraft, and stands
       // in on the tracked trail only until the next received report.
       estimated: observation.estimated === true,
+      // Not a real aircraft: drawn, but left out of counts and answers
+      // (`isSimulated`).
+      simulated: observation.simulated === true,
       groundM: Number.isFinite(groundM) ? groundM : null,
       onGround,
       // Sticky airborne history: the landed fast-cull only applies to contacts that flew
