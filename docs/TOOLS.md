@@ -85,7 +85,8 @@ controls, toArgs, collect })` validates and freezes one. `phrases` are other
   satellite: an `entity` scope with `moving: true`) from being where it runs.
   `scopeFits(def, scope)` says whether a scope will do.
   `controls` are Setup form hints, one per argument; `defaultParams(def)` is
-  their defaults. `toArgs(params, scope)` builds the tool's arguments
+  their defaults. A control with `when: { param, value }` shows only while
+  another control holds that value. `toArgs(params, scope)` builds the tool's arguments
   (default: the params). `collect(result, { params, scope })` returns
   `{ summary, evidence, fallbacks, steps, artifacts }` from the result and the
   run's frozen input (default: those keys of `result.data`). Text kept in a run
@@ -110,6 +111,15 @@ message }`: a tool's own `ToolError` message, else code `internal` with a
   fixed message; a page in another language shows the code's text). Every change replaces the record with a new frozen one;
   `subscribe(fn)` hears each change, and `done(runId)` settles with the ended
   record. The newest 50 ended runs are kept.
+- An evidence item may carry a `section` (consecutive items of one section
+  show under its heading: Satellite passes uses `upcoming` and `recent`), a
+  `group` (consecutive items of one group fold under its name to the first
+  until opened: Satellite passes' constellations), an
+  `imagery` pick, `{ satellite, day }`, which the Image button hands with the
+  run's place to `installWorkflows`' `showImagery(place, pick)` option
+  (`src/app/workflows.js`), and a `track`, `[{ lat, lon }]`. `showPath(runId, index)` draws item `index`'s
+  track with the run's overlays, or takes it away when it already shows; the
+  record's `pathShown` is the item whose path shows, or null.
 - `createRunArtifacts({ apply })` keeps each run's map overlays as plain data.
   `apply(artifact)` draws one and returns its removal. Showing a run's overlays
   again draws what was stored; reopening a run never calls its tool. Cancelling
@@ -118,13 +128,16 @@ message }`: a tool's own `ToolError` message, else code `internal` with a
 In the application, `createApplicationTools` installs workflows only when the
 host passes `workflowCatalog` (a loader of the full catalog; the standalone
 app passes `loadWorkflowCatalog` from `src/standalone/toolCatalog.js`). It
-registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here and
-Next satellite pass) and returns `workflows`: `{ registry, runs, scopes, start,
+registers Core's own (`src/workflows/coreWorkflows.js`: Live cameras here,
+Satellite passes and Next satellite pass) and returns `workflows`: `{ registry, runs, scopes, start,
 destroy }`. A host registers more on `workflows.registry`. Overlays are drawn
 on the annotation board as marks the workflow owns (`annotate(specs, { owner
 })`): placed as given, outside the person's mark limit, Draw, clear and undo,
-and never moving the camera. A run starts from TOOLS ▸ Workflows
-(on the selected item, the newest drawn shape or the view), from the omnibar
+and never moving the camera on their own: Path frames the place with the
+track it draws (`pathFrame` in `src/workflows/coreWorkflows.js`). A run
+starts from TOOLS ▸ Workflows (a row opens its Setup in Context ▸ Runs, on
+the selected item, a drawn shape or the view), from a drawn shape's card in
+Context, from the omnibar
 ("live cameras in Austin", "run next satellite pass here";
 `src/ui/omnibarWorkflows.js`), or from voice and typed chat with the
 `run_workflow` action (`src/voice/workflowActions.js`).
@@ -357,6 +370,7 @@ and the development server's internal routes. See SECURITY.md.
 | `find_vessel`                 | `vessels`        | Ships anywhere by MMSI, IMO number or name                                                                                                                                                                                                               |
 | `get_vessel_track`            | `vessels`        | Recent positions of one ship by vessel id or MMSI, thinned to 200 points                                                                                                                                                                                 |
 | `next_satellite_pass`         | `satellites`     | Next pass over a place or point (default the ISS; a name several satellites share, a constellation or a Satellites layer `category` gives the first to rise), with naked-eye visibility                                                                  |
+| `satellite_passes`            | `satellites`     | Low-orbit satellites of a category (default imaging) or a name that can image a place, by sensor swath or usual pointing reach (edge passes too with every pass): each one's next and last pass, coverage, constellation, off-nadir angle and track      |
 | `satellites_overhead`         | `satellites`     | Satellites in a CelesTrak group above a place or point now, highest first                                                                                                                                                                                |
 | `find_cctv_cameras`           | `cctv`           | Public cameras in an area, nearest first                                                                                                                                                                                                                 |
 | `get_cctv_snapshot`           | `cctv`           | An image from one camera, returned as image content; Street View fallbacks are labelled historical                                                                                                                                                       |

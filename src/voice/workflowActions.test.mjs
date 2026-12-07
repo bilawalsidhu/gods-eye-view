@@ -161,6 +161,32 @@ test('a spot said as coordinates is a point; without a place it runs here, or on
   assert.equal(none.say, 'Nothing with a position is selected.');
 });
 
+test('"the selected" is a drawn shape whose card is open', async () => {
+  const yard = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 0, lon: 0 },
+      { lat: 1, lon: 0 },
+      { lat: 1, lon: 1 },
+    ],
+    name: 'Yard',
+  };
+  const { workflows, calls } = setup({
+    scopes: [
+      { key: 'drawn', label: 'Drawn: Yard', selected: true, scope: yard },
+    ],
+    answer: () => ({ summary: 'No cameras found.', data: {} }),
+  });
+  const said = await runWorkflowAction(
+    workflows,
+    { workflow: 'cameras', where: 'selected' },
+    { placeSearch: placeSearch(null) },
+  );
+  assert.equal(said.ok, true);
+  assert.equal(calls[0].scope.name, 'Yard');
+});
+
 test('an unknown workflow names the ones there are; an unknown place, a busy workflow and a failed run say so', async () => {
   const pending = setup();
   const unknown = await runWorkflowAction(

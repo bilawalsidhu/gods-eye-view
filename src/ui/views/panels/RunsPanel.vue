@@ -1,6 +1,7 @@
 <script setup>
-// Context ▸ Runs: the session's analysis runs, newest first, and one run's
-// detail (src/workflows/runs.js).
+// Context ▸ Runs: a workflow's Setup while TOOLS has one open, else the
+// session's analysis runs, newest first, and one run's detail
+// (src/workflows/runs.js).
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, translateKnown } from '../../../i18n/index.js';
@@ -9,9 +10,10 @@ import { useRunsStore } from '../../stores/runs.js';
 import ContextListCard from '../../kit/ContextListCard.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import RunDetail from './RunDetail.vue';
+import RunSetup from './RunSetup.vue';
 
 const store = useRunsStore();
-const { runs, selectedRunId } = storeToRefs(store);
+const { runs, selectedRunId, setupWorkflowId } = storeToRefs(store);
 
 const STATUS_ICONS = {
   queued: 'hourglass_empty',
@@ -28,7 +30,9 @@ const toneText = computed(() => (active.value ? t('Running') : failedCount.value
 </script>
 
 <template>
+  <RunSetup v-if="setupWorkflowId" />
   <ContextListCard
+    v-else
     id="workflow-runs"
     class="workflow-runs"
     :title="t('Runs')"

@@ -9,6 +9,7 @@ import { createApp, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { drawMarkActions, presentDrawMarks } from '../../../annotations/drawMarks.js';
 import { useDisplayStore } from '../../stores/display.js';
+import { DRAW_MARK_DETAILS_EVENT } from '../../contextEvents.js';
 import DrawMarkList from './DrawMarkList.vue';
 
 const LINE = { id: 'a1', type: 'route', manual: true, name: null, label: '950 m', distanceM: 948, color: 'primary', hidden: false };
@@ -72,7 +73,8 @@ test('an application\'s row actions sit before fly to, labelled, and act on thei
   const button = control('a1', 'action-tag');
   assert.equal(button.getAttribute('aria-label'), 'Tag Line');
   assert.equal(button.textContent, 'sell');
-  assert.equal(button.nextElementSibling, control('a1', 'fly'));
+  assert.equal(button.nextElementSibling, control('a1', 'details'));
+  assert.equal(control('a1', 'details').nextElementSibling, control('a1', 'fly'));
   assert.equal(control('a2', 'action-tag'), null, 'a pin is not offered a line action');
   button.click();
   assert.deepEqual(calls, [['runDrawMarkAction', 'a1', 'tag']]);
@@ -89,6 +91,20 @@ test('an application\'s row actions sit before fly to, labelled, and act on thei
   await nextTick();
   assert.equal(control('a1', 'action-tag').getAttribute('aria-disabled'), 'false');
   assert.equal(row('a1').querySelector('.draw-mark-note').textContent, 'Tagged');
+});
+
+test('details asks Context for that shape’s card; a pin has none', async (t) => {
+  const { store } = mount(t);
+  await show(store, [{ ...LINE, path: [[0, 0], [1, 0]] }, PIN]);
+  const asked = [];
+  const listen = (event) => asked.push(event.detail);
+  document.addEventListener(DRAW_MARK_DETAILS_EVENT, listen);
+  t.after(() => document.removeEventListener(DRAW_MARK_DETAILS_EVENT, listen));
+  const details = control('a1', 'details');
+  assert.equal(details.getAttribute('aria-label'), 'Details of Line');
+  details.click();
+  assert.deepEqual(asked, [{ id: 'a1' }]);
+  assert.equal(control('a2', 'details'), null, 'a pin has no figures to show');
 });
 
 test('show/hide, fly to and remove act on that one mark', async (t) => {

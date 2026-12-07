@@ -4,9 +4,11 @@ import { nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { useEntityCardStore } from '../ui/stores/entityCard.js';
 import { useRunsStore } from '../ui/stores/runs.js';
+import { composeCatalog, defineTool } from '../tools/catalog.js';
 import {
   annotationOverlay,
   drawnScope,
+  imageryPlace,
   installWorkflows,
   runScopes,
   viewOf,
@@ -82,6 +84,31 @@ test('an outline becomes a drawn-style area ring in lon, lat order', async () =>
     [4, 3],
     [6, 5],
   ]);
+});
+
+test('a pass path across the antimeridian is drawn whole, its longitudes wrapped', async () => {
+  const board = fakeBoard();
+  annotationOverlay(board)({
+    kind: 'track',
+    // satellitePasses keeps a track's longitudes continuous: past 180.
+    positions: [
+      { lat: -20, lon: 178.6 },
+      { lat: -18, lon: 180.2 },
+      { lat: -16, lon: 181.0 },
+      { lat: -14, lon: 190.5 },
+    ],
+  });
+  await settle();
+  const tenths = (x) => Math.round(x * 10) / 10;
+  assert.deepEqual(
+    board.calls[0].specs[0].path.map((p) => p.map(tenths)),
+    [
+      [178.6, -20],
+      [-179.8, -18],
+      [-179, -16],
+      [-169.5, -14],
+    ],
+  );
 });
 
 test("a pin the board matched to someone else's mark is not removed with the run", async () => {
@@ -193,6 +220,62 @@ test('scopes: the selected item with a position, then the drawn shape, then the 
   );
 });
 
+test('every shown drawn shape is a place to run on, newest first, with its size', () => {
+  const view = { rect: { west: 0, south: 0, east: 2, north: 2 } };
+  const older = area({
+    id: 'a1',
+    name: 'Yard',
+    areaM2: 268000,
+    perimeterM: 2100,
+  });
+  const newer = area({
+    id: 'a2',
+    name: 'Depot',
+    areaM2: 5000,
+    perimeterM: 290,
+  });
+  const hidden = area({ id: 'a3', name: 'Gone', hidden: true });
+  const drawn = runScopes({ marks: [older, newer, hidden], view }).filter(
+    (option) => option.markId,
+  );
+  assert.deepEqual(
+    drawn.map(({ key, label, markId }) => ({ key, label, markId })),
+    [
+      { key: 'drawn', label: 'Drawn: Depot', markId: 'a2' },
+      { key: 'drawn:a1', label: 'Drawn: Yard', markId: 'a1' },
+    ],
+    'the newest keeps the plain key; a hidden shape is no place',
+  );
+  assert.match(drawn[0].detail, /^5.?000.m² · perimeter 290.m$/u);
+  assert.match(drawn[1].detail, /^26.8.ha · perimeter 2.1.km$/u);
+});
+
+test('a drawn shape whose card is open is first, as the shape, not its centre point', () => {
+  const view = { rect: { west: 0, south: 0, east: 2, north: 2 } };
+  const older = area({ id: 'a1', name: 'Yard' });
+  const newer = area({ id: 'a2', name: 'Depot' });
+  const scopes = runScopes({
+    // Its card on Inspect (src/ui/placeCard.js drawnPlaceIdentity).
+    card: {
+      title: 'Yard',
+      identity: { layerId: 'place', id: 'drawn:a1', lat: 11, lon: 22 },
+    },
+    marks: [older, newer],
+    view,
+  });
+  assert.deepEqual(
+    scopes.map(({ key, selected = false }) => [key, selected]),
+    [
+      ['drawn:a1', true],
+      ['drawn', false],
+      ['view', false],
+    ],
+    'no "Selected" point; the newest keeps its key',
+  );
+  assert.equal(scopes[0].scope.geometry, 'polygon');
+  assert.equal(scopes[0].label, 'Drawn: Yard');
+});
+
 test('a dropped pin is the drawn place, as a point, and the newest drawing wins', () => {
   const pin = {
     id: 'p',
@@ -206,6 +289,8 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
   assert.deepEqual(alone[0], {
     key: 'drawn',
     label: 'Drawn: Spot',
+    detail: '',
+    markId: 'p',
     scope: {
       kind: 'aoi',
       geometry: 'point',
@@ -342,4 +427,114 @@ test('the listed places follow the selection and the board', async (t) => {
   marks = [area({ name: 'Depot' })];
   for (const fn of listeners) fn();
   assert.deepEqual(keys(), ['selected', 'drawn']);
+});
+
+test('Recent Imagery looks at a drawn shape’s box, the view, or the point a run is on', () => {
+  const ring = [
+    { lat: 50.44, lon: 30.5 },
+    { lat: 50.46, lon: 30.5 },
+    { lat: 50.46, lon: 30.53 },
+  ];
+  assert.deepEqual(
+    imageryPlace({ kind: 'aoi', geometry: 'polygon', positions: ring }),
+    { bounds: { west: 30.5, south: 50.44, east: 30.53, north: 50.46 } },
+  );
+  assert.deepEqual(
+    imageryPlace({
+      kind: 'aoi',
+      geometry: 'point',
+      positions: [{ lat: 1, lon: 2 }],
+    }),
+    { lat: 1, lon: 2 },
+  );
+  assert.deepEqual(
+    imageryPlace({ kind: 'entity', position: { lat: 3, lon: 4 } }),
+    { lat: 3, lon: 4 },
+  );
+  assert.deepEqual(
+    imageryPlace({
+      kind: 'scene',
+      bounds: { west: -98, south: 30, east: -97, north: 31 },
+    }).bounds,
+    { west: -98, south: 30, east: -97, north: 31 },
+  );
+  assert.equal(imageryPlace({ kind: 'entity' }), null);
+  assert.equal(imageryPlace(null), null);
+});
+
+test('Image on a past pass shows that satellite’s day over the run’s own place', async (t) => {
+  const pinia = createPinia();
+  const shown = [];
+  const passes = defineTool({
+    name: 'satellite_passes',
+    title: 'Satellite passes',
+    description: 'Passes.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    run: async () => ({
+      summary: 'Passes.',
+      data: {
+        show: 'imaging',
+        upcoming: { total: 0, rows: [] },
+        recent: {
+          total: 1,
+          rows: [
+            {
+              satellite: 'SENTINEL-2B',
+              norad: 42063,
+              coverage: 'swath',
+              rise: '2026-12-06T09:00:00Z',
+              closest: '2026-12-06T09:04:00Z',
+              peak: '2026-12-06T09:04:00Z',
+              set: '2026-12-06T09:08:00Z',
+              duration_s: 480,
+              max_elevation_deg: 80,
+              rise_direction: 'N',
+              set_direction: 'S',
+              closest_km: 10,
+              off_nadir_deg: 1,
+              sun_elevation_deg: 20,
+              track: [],
+            },
+          ],
+        },
+      },
+    }),
+  });
+  const workflows = installWorkflows({
+    pinia,
+    annotations: null,
+    catalog: composeCatalog({ tools: [passes] }),
+    run: async () => ({}),
+    showImagery: async (place, pick) => shown.push({ place, pick }) > 0,
+  });
+  t.after(() => workflows.destroy());
+  const store = useRunsStore(pinia);
+  const scope = {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 50.44, lon: 30.5 },
+      { lat: 50.46, lon: 30.5 },
+      { lat: 50.46, lon: 30.53 },
+    ],
+    drawn: true,
+  };
+  const { run } = store.start({ workflowId: 'satellite_passes', scope });
+  for (let i = 0; i < 5; i += 1) await settle();
+  assert.equal(workflows.runs.get(run.runId).status, 'succeeded');
+  assert.equal(await store.showImagery(run.runId, 0), true);
+  assert.deepEqual(shown, [
+    {
+      place: {
+        bounds: { west: 30.5, south: 50.44, east: 30.53, north: 50.46 },
+      },
+      pick: { satellite: 'S2B', day: '2026-12-06' },
+    },
+  ]);
+  assert.equal(
+    await store.showImagery(run.runId, 7),
+    false,
+    'an item without a picture asks nothing',
+  );
+  assert.equal(shown.length, 1);
 });

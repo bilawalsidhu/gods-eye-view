@@ -78,6 +78,7 @@ export const PRODUCTS = Object.freeze({
           'collection',
           'properties.datetime',
           'properties.eo:cloud_cover',
+          'properties.platform',
           'properties.proj:epsg',
           'properties.proj:code',
           'assets.visual.href',
@@ -630,6 +631,10 @@ function buildCandidate(product, day, granules) {
     product,
     day,
     granules,
+    // The satellites that took the day's granules (ARCHIVE_SATELLITES ids).
+    satellites: [
+      ...new Set(granules.map((granule) => granule.satellite).filter(Boolean)),
+    ].sort(),
     cloud: clouds.length
       ? { min: Math.min(...clouds), max: Math.max(...clouds) }
       : null,
@@ -688,6 +693,7 @@ export function viirsCandidates(todayIso, days = CATALOG_DAYS) {
       product: 'VIIRS',
       day,
       granules: [],
+      satellites: ['N21'],
       cloud: null,
       timeRange: null,
       availability: 'unknown',

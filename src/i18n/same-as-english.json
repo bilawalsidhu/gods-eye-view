@@ -288,6 +288,7 @@
     "ha",
     "iNaturalist",
     "iNaturalist ↗",
+    "in {time}",
     "km",
     "km/h",
     "km²",
@@ -332,7 +333,9 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "es": [
     "1 min/s",
@@ -551,7 +554,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "fr": [
     "1 min/s",
@@ -840,7 +845,12 @@
     "ΔN",
     "Ⅱ PAUSE",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "Centre",
+    "Points",
+    "{n} ha",
+    "{n} km²",
+    "Rectangle"
   ],
   "it": [
     "1 min/s",
@@ -1101,7 +1111,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "ja": [
     "1090 MHz",
@@ -1201,7 +1213,9 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "pt": [
     "1 min/s",
@@ -1422,7 +1436,9 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "ru": [
     "1900–1945",
@@ -1694,7 +1710,9 @@
     "{value} km²",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} ha",
+    "{n} km²"
   ],
   "uk": [
     "1900–1945",
@@ -1839,7 +1857,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} km²"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -1934,7 +1953,8 @@
     "ΔE",
     "ΔN",
     "≥ {value} MW",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "{n} km²"
   ],
   "he": [
     "1090 MHz",

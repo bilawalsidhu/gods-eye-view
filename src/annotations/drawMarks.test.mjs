@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  drawMarkSummary,
   DRAW_COLORS,
   DRAW_COLOR_CSS,
   drawMarkActions,
@@ -123,6 +124,73 @@ test('rows list only hand-drawn marks, in board order, with their words', () => 
   assert.equal(rows[1].labels.toggle, 'Show Camp');
   assert.equal(rows[1].labels.fly, 'Fly to Camp');
   assert.equal(rows[1].labels.colors, 'Colour of Camp');
+  assert.equal(rows[0].title, 'Line');
+  assert.equal(rows[1].title, 'Camp');
+  assert.equal(rows[0].labels.details, 'Details of Line');
+  assert.equal(rows[1].summary, null, 'a pin has no figures');
+});
+
+test("a drawn shape's summary: kind, points, its box with centre, width and height, and its size", () => {
+  const area = drawMarkSummary({
+    id: 'a1',
+    type: 'area',
+    manual: true,
+    ring: [
+      [30, 50],
+      [30.02, 50],
+      [30.02, 50.01],
+      [30, 50.01],
+    ],
+    areaM2: 1_590_000,
+    perimeterM: 5_100,
+  });
+  assert.equal(area.kind, 'area');
+  assert.equal(area.points, 4, 'the ring’s closing point is not counted');
+  assert.deepEqual(area.extent, {
+    west: 30,
+    south: 50,
+    east: 30.02,
+    north: 50.01,
+  });
+  assert.ok(
+    Math.abs(area.centre.lat - 50.005) < 1e-9 &&
+      Math.abs(area.centre.lon - 30.01) < 1e-9,
+  );
+  assert.ok(Math.abs(area.widthM - 1430) < 10, `width ${area.widthM}`);
+  assert.ok(Math.abs(area.heightM - 1112) < 5, `height ${area.heightM}`);
+  assert.equal(area.areaM2, 1_590_000);
+  assert.equal(area.perimeterM, 5_100);
+  assert.equal(area.lengthM, null);
+  const line = drawMarkSummary({
+    id: 'l1',
+    type: 'route',
+    manual: true,
+    path: [
+      [10, 0],
+      [10, 1],
+      [11, 1],
+    ],
+    distanceM: 222_000,
+  });
+  assert.equal(line.kind, 'line');
+  assert.equal(line.points, 3);
+  assert.equal(line.lengthM, 222_000);
+  assert.equal(line.areaM2, null);
+  assert.equal(drawMarkSummary({ id: 'p', type: 'pin', manual: true }), null);
+  assert.equal(
+    drawMarkSummary({
+      id: 'x',
+      type: 'area',
+      manual: true,
+      ring: [
+        [179, 0],
+        [-179, 0],
+        [-179, 1],
+      ],
+    }),
+    null,
+    'a shape across the antimeridian has no summary',
+  );
 });
 
 test('every colour has its swatch', () => {

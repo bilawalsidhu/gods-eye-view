@@ -1,9 +1,10 @@
-// src/ui/views/panels/WorkflowsSection.test.mjs — TOOLS ▸ Workflows: the
-// registered workflows by group, run on the place chosen under "Runs on".
+// src/ui/views/panels/WorkflowsSection.test.mjs — TOOLS ▸ Workflows: one row
+// per registered workflow; a row opens its Setup in Context ▸ Runs
+// (RunSetup), which runs it on the place chosen under "Runs on".
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, nextTick } from 'vue';
+import { createApp, h, nextTick } from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { CORE_WORKFLOWS } from '../../../workflows/coreWorkflows.js';
@@ -11,6 +12,7 @@ import { createWorkflowRegistry } from '../../../workflows/registry.js';
 import { createRuns } from '../../../workflows/runs.js';
 import { useRunsStore } from '../../stores/runs.js';
 import WorkflowsSection from './WorkflowsSection.vue';
+import RunSetup from './RunSetup.vue';
 
 const SELECTED = {
   key: 'selected',
@@ -42,18 +44,48 @@ const waiting = (name) =>
     run: () => new Promise(() => {}),
   });
 
-function mount(t, { scopes = [SELECTED, VIEW] } = {}) {
-  globalThis.localStorage.removeItem('gevWorkflowsOpen');
-  document.body.replaceChildren();
+const DRAWN = {
+  key: 'drawn',
+  label: 'Drawn: Yard',
+  detail: '26.8 ha · perimeter 2.1 km',
+  markId: 'a1',
+  scope: {
+    kind: 'aoi',
+    geometry: 'polygon',
+    positions: [
+      { lat: 10, lon: 20 },
+      { lat: 12, lon: 20 },
+      { lat: 12, lon: 24 },
+    ],
+    name: 'Yard',
+    drawn: true,
+  },
+};
+
+function registryWith(extra = []) {
   const registry = createWorkflowRegistry();
   for (const def of CORE_WORKFLOWS) registry.register(def);
-  registry.register({
-    workflowId: 'dark_ships',
-    tool: 'find_cctv_cameras',
-    title: 'Dark ships',
-    group: 'detect',
-    appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
-  });
+  for (const def of extra) registry.register(def);
+  return registry;
+}
+const DARK_SHIPS = {
+  workflowId: 'dark_ships',
+  tool: 'find_cctv_cameras',
+  title: 'Dark ships',
+  group: 'detect',
+  appliesTo: { scopes: ['aoi'], geometry: ['polygon'] },
+};
+
+// TOOLS' section and Context's Setup, as the two panels show them.
+function mountBoth(t, pinia) {
+  document.body.replaceChildren();
+  const app = createApp({ render: () => [h(WorkflowsSection), h(RunSetup)] }).use(pinia);
+  app.mount(document.body.appendChild(document.createElement('div')));
+  t.after(() => app.unmount());
+}
+
+function mount(t, { scopes = [SELECTED, VIEW] } = {}) {
+  const registry = registryWith([DARK_SHIPS]);
   const runs = createRuns({
     registry,
     catalog: composeCatalog({
@@ -63,236 +95,203 @@ function mount(t, { scopes = [SELECTED, VIEW] } = {}) {
   const pinia = createPinia();
   const store = useRunsStore(pinia);
   store.connect({ runs, registry, scopes: () => scopes });
-  const app = createApp(WorkflowsSection).use(pinia);
-  app.mount(document.body.appendChild(document.createElement('div')));
-  t.after(() => {
-    app.unmount();
-    store.connect(null);
-    globalThis.localStorage.removeItem('gevWorkflowsOpen');
-  });
+  mountBoth(t, pinia);
+  t.after(() => store.connect(null));
   return { store, runs };
 }
 
 const $ = (selector) => document.querySelector(selector);
-const button = (workflowId, action) =>
-  $(`[data-workflow="${workflowId}"] [data-workflow-action="${action}"]`);
-async function open() {
-  $('#workflow-toggle').click();
+const row = (workflowId) => $(`.workflow-row[data-workflow="${workflowId}"]`);
+const setup = (workflowId) => $(`#workflow-setup-${workflowId}`);
+const field = (workflowId, param) => $(`#workflow-setup-${workflowId} [data-param="${param}"] input`);
+async function choose(workflowId) {
+  row(workflowId).click();
+  await nextTick();
+}
+async function run(workflowId) {
+  setup(workflowId).dispatchEvent(new Event('submit', { cancelable: true }));
   await nextTick();
 }
 
-test('Workflows opens on demand, remembers it, and lists workflows by group', async (t) => {
-  mount(t);
-  assert.equal($('#workflow-body').style.display, 'none');
-  assert.equal($('#workflow-group').classList.contains('workflow-section--open'), false);
-  await open();
-  assert.equal($('#workflow-body').style.display, '');
-  // The left panel refits on a class change, not on v-show's style.
-  assert.equal($('#workflow-group').classList.contains('workflow-section--open'), true);
-  assert.equal($('#workflow-toggle').getAttribute('aria-expanded'), 'true');
-  assert.equal(globalThis.localStorage.getItem('gevWorkflowsOpen'), '1');
+test('Workflows is a section of rows; a row shows its Setup in Context and stays pressed while it shows', async (t) => {
+  const { store } = mount(t);
+  assert.equal($('.tools-heading[data-group="workflows"]').textContent, 'Workflows');
   assert.deepEqual(
-    [...document.querySelectorAll('.workflow-group')].map((g) => g.dataset.group),
-    ['verify', 'detect', 'monitor'],
+    [...document.querySelectorAll('.workflow-row .pp-label')].map((n) => n.textContent),
+    ['Live cameras here', 'Satellite passes', 'Next satellite pass', 'Dark ships'],
   );
-  assert.deepEqual(
-    [...document.querySelectorAll('.workflow-row__name')].map((n) => n.textContent),
-    ['Live cameras here', 'Dark ships', 'Next satellite pass'],
-  );
+  assert.equal(document.querySelector('.run-setup'), null, 'no Setup until a row is pressed');
+  await choose('live_cameras');
+  assert.equal($('.run-setup').dataset.workflow, 'live_cameras');
+  assert.equal(row('live_cameras').getAttribute('aria-pressed'), 'true');
+  assert.equal(row('satellite_pass').getAttribute('aria-pressed'), 'false');
+  assert.equal(store.shown, true, 'Context comes forward on Runs');
   assert.deepEqual(
     [...document.querySelectorAll('.workflow-scope__select option')].map((o) => o.textContent),
     ['Selected: Congress at 6th', 'This view'],
   );
+  const runButton = $('.run-setup__foot [data-workflow-action="run"]');
+  assert.equal(runButton.getAttribute('type'), 'submit');
+  assert.equal(runButton.closest('form'), setup('live_cameras'), 'Run is the form\'s own button, at its foot');
+  await choose('satellite_pass');
+  assert.equal($('.run-setup').dataset.workflow, 'satellite_pass', 'another row swaps the Setup');
+  await choose('satellite_pass');
+  assert.equal($('.run-setup'), null, 'the pressed row closes it');
+  await choose('live_cameras');
+  $('.run-setup__close').click();
+  await nextTick();
+  assert.equal($('.run-setup'), null);
+  assert.equal(row('live_cameras').getAttribute('aria-pressed'), 'false');
 });
 
 test('Run starts the workflow on the chosen place with its defaults and shows it in Context', async (t) => {
   const { store, runs } = mount(t);
-  await open();
-  button('live_cameras', 'run').click();
-  await nextTick();
-  const [run] = runs.list();
-  assert.equal(run.workflowId, 'live_cameras');
-  assert.equal(run.origin, 'ui');
-  assert.deepEqual(run.resolvedInput.params, { radiusKm: 2, limit: 25 });
-  assert.equal(run.resolvedInput.scope.id, 'austin-1');
+  await choose('live_cameras');
+  await run('live_cameras');
+  const [started] = runs.list();
+  assert.equal(started.workflowId, 'live_cameras');
+  assert.equal(started.origin, 'ui');
+  assert.deepEqual(started.resolvedInput.params, { radiusKm: 2, limit: 25 });
+  assert.equal(started.resolvedInput.scope.id, 'austin-1');
   assert.equal(store.shown, true);
-  assert.equal(store.selectedRunId, run.runId);
-  assert.equal(button('live_cameras', 'run').disabled, true, 'one run at a time');
-  assert.equal(button('live_cameras', 'run').textContent.trim(), 'Running');
+  assert.equal(store.selectedRunId, started.runId);
+  assert.equal($('.run-setup'), null, 'the run\'s detail takes the Setup\'s place');
+  assert.equal(row('live_cameras').querySelector('.workflow-row__state').textContent, 'Running');
+  await choose('live_cameras');
+  const busy = $('.run-setup__foot [data-workflow-action="run"]');
+  assert.equal(busy.disabled, true, 'one run at a time');
+  assert.match(busy.textContent, /Running$/, 'the icon, then Running');
 });
 
 test('Setup runs with the values entered, held to each control\'s limits', async (t) => {
   const { runs } = mount(t);
-  await open();
+  await choose('live_cameras');
   const select = $('.workflow-scope__select');
   select.value = 'view';
   select.dispatchEvent(new Event('change'));
-  button('live_cameras', 'setup').click();
-  await nextTick();
-  const radius = $('#workflow-setup-live_cameras [data-param="radiusKm"] input');
+  const radius = field('live_cameras', 'radiusKm');
   assert.equal(radius.value, '2');
   radius.value = '500';
   radius.dispatchEvent(new Event('input'));
   await nextTick();
-  $('#workflow-setup-live_cameras').dispatchEvent(new Event('submit', { cancelable: true }));
-  await nextTick();
-  const [run] = runs.list();
-  assert.equal(run.resolvedInput.params.radiusKm, 50);
-  assert.equal(run.resolvedInput.scope.kind, 'scene');
+  await run('live_cameras');
+  const [started] = runs.list();
+  assert.equal(started.resolvedInput.params.radiusKm, 50);
+  assert.equal(started.resolvedInput.scope.kind, 'scene');
 });
 
-test('values entered in Setup stay, and the row’s Run uses them too', async (t) => {
+test('values entered in Setup stay when it closes and opens again', async (t) => {
   const { runs } = mount(t);
-  await open();
-  button('live_cameras', 'setup').click();
-  await nextTick();
-  const radius = $('#workflow-setup-live_cameras [data-param="radiusKm"] input');
+  await choose('live_cameras');
+  const radius = field('live_cameras', 'radiusKm');
   radius.value = '7';
   radius.dispatchEvent(new Event('input'));
-  button('live_cameras', 'setup').click();
-  await nextTick();
-  button('live_cameras', 'setup').click();
-  await nextTick();
-  assert.equal(
-    $('#workflow-setup-live_cameras [data-param="radiusKm"] input').value,
-    '7',
-    'closing Setup keeps what was entered',
-  );
-  button('live_cameras', 'run').click();
-  await nextTick();
-  const [run] = runs.list();
-  assert.equal(run.resolvedInput.params.radiusKm, 7);
+  await choose('live_cameras');
+  await choose('live_cameras');
+  assert.equal(field('live_cameras', 'radiusKm').value, '7', 'closing Setup keeps what was entered');
+  await run('live_cameras');
+  assert.equal(runs.list()[0].resolvedInput.params.radiusKm, 7);
 });
 
 test('Next satellite pass offers the Satellites layer’s categories, with the ISS as the name', async (t) => {
   const { runs } = mount(t);
-  await open();
-  button('satellite_pass', 'setup').click();
-  await nextTick();
-  const form = $('#workflow-setup-satellite_pass');
+  await choose('satellite_pass');
+  const form = setup('satellite_pass');
   assert.deepEqual(
     [...form.querySelectorAll('[data-param="category"] option')].map((o) => o.value),
     ['any', 'stations', 'imaging', 'telecom', 'probes', 'starlink'],
   );
   assert.equal(form.querySelector('[data-param="satellite"] input').value, 'ISS');
-  button('satellite_pass', 'run').click();
+  await run('satellite_pass');
+  const [started] = runs.list();
+  assert.equal(started.resolvedInput.params.category, 'any');
+  assert.equal(started.resolvedInput.params.satellite, 'ISS');
+});
+
+test('Satellite passes asks for a lowest peak only when every pass overhead is shown', async (t) => {
+  mount(t);
+  await choose('satellite_passes');
+  const form = setup('satellite_passes');
+  const peak = () => Boolean(form.querySelector('[data-param="minElevationDeg"]'));
+  const show = form.querySelector('[data-param="show"] select');
+  assert.equal(show.value, 'imaging');
+  assert.equal(peak(), false, 'each sensor’s field decides what can image the place');
+  show.value = 'all';
+  show.dispatchEvent(new Event('change'));
   await nextTick();
-  const [run] = runs.list();
-  assert.equal(run.resolvedInput.params.category, 'any');
-  assert.equal(run.resolvedInput.params.satellite, 'ISS');
+  assert.equal(peak(), true);
 });
 
 test('a workflow that does not fit the chosen place says so and does not run', async (t) => {
   const { runs } = mount(t);
-  await open();
-  button('dark_ships', 'run').click();
-  await nextTick();
+  await choose('dark_ships');
+  await run('dark_ships');
   assert.equal(runs.list().length, 0);
-  assert.equal(
-    $('.workflow-message').textContent,
-    'Dark ships cannot run on Selected: Congress at 6th.',
-  );
+  assert.equal($('.workflow-message').textContent, 'Dark ships cannot run on Selected: Congress at 6th.');
 });
 
-test('with nowhere to run, the section says how to get a place and Run is off', async (t) => {
+test('with nowhere to run, Setup says how to get a place and Run is off', async (t) => {
   mount(t, { scopes: [] });
-  await open();
-  assert.equal($('.workflow-scope'), null);
-  assert.match($('.workflow-hint').textContent, /draw a shape/);
-  assert.equal(button('live_cameras', 'run').disabled, true);
+  await choose('live_cameras');
+  assert.equal($('[data-param="scope"]'), null);
+  assert.match($('.run-setup__hint').textContent, /draw a shape/);
+  assert.equal($('.run-setup__foot [data-workflow-action="run"]').disabled, true);
 });
 
 test('the places follow the store: mounted before workflows connect, the list fills when they do and changes without reopening', async (t) => {
-  globalThis.localStorage.setItem('gevWorkflowsOpen', '1');
-  document.body.replaceChildren();
-  const registry = createWorkflowRegistry();
-  for (const def of CORE_WORKFLOWS) registry.register(def);
-  const runs = createRuns({
-    registry,
-    catalog: composeCatalog({ tools: [waiting('find_cctv_cameras')] }),
-  });
+  const registry = registryWith();
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [waiting('find_cctv_cameras')] }) });
   const pinia = createPinia();
   const store = useRunsStore(pinia);
-  const app = createApp(WorkflowsSection).use(pinia);
-  app.mount(document.body.appendChild(document.createElement('div')));
-  t.after(() => {
-    app.unmount();
-    store.connect(null);
-    globalThis.localStorage.removeItem('gevWorkflowsOpen');
-  });
-  assert.equal($('.workflow-scope'), null);
+  mountBoth(t, pinia);
+  t.after(() => store.connect(null));
+  assert.equal($('.workflow-row'), null, 'no workflows yet, no rows');
   let now = [VIEW];
   store.connect({ runs, registry, scopes: () => now });
   await nextTick();
-  const labels = () =>
-    [...document.querySelectorAll('.workflow-scope__select option')].map(
-      (o) => o.textContent,
-    );
+  await choose('live_cameras');
+  const labels = () => [...document.querySelectorAll('.workflow-scope__select option')].map((o) => o.textContent);
   assert.deepEqual(labels(), ['This view']);
-  assert.equal(button('live_cameras', 'run').disabled, false);
   now = [SELECTED, VIEW];
   store.publishScopes(now);
   await nextTick();
   assert.deepEqual(labels(), ['Selected: Congress at 6th', 'This view']);
-  // The place already chosen stays chosen.
-  assert.equal($('.workflow-scope__select').value, 'view');
-  button('live_cameras', 'run').click();
-  await nextTick();
+  assert.equal($('.workflow-scope__select').value, 'view', 'the place already chosen stays chosen');
+  await run('live_cameras');
   assert.equal(runs.list()[0].resolvedInput.scope.kind, 'scene');
 });
 
 test('Run refuses when the place the list shows is gone, rather than run somewhere else', async (t) => {
   let now = [SELECTED, VIEW];
-  const registry = createWorkflowRegistry();
-  for (const def of CORE_WORKFLOWS) registry.register(def);
-  const runs = createRuns({
-    registry,
-    catalog: composeCatalog({ tools: [waiting('find_cctv_cameras')] }),
-  });
-  globalThis.localStorage.setItem('gevWorkflowsOpen', '1');
-  document.body.replaceChildren();
+  const registry = registryWith();
+  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [waiting('find_cctv_cameras')] }) });
   const pinia = createPinia();
   const store = useRunsStore(pinia);
   store.connect({ runs, registry, scopes: () => now });
-  const app = createApp(WorkflowsSection).use(pinia);
-  app.mount(document.body.appendChild(document.createElement('div')));
-  t.after(() => {
-    app.unmount();
-    store.connect(null);
-    globalThis.localStorage.removeItem('gevWorkflowsOpen');
-  });
-  await nextTick();
+  mountBoth(t, pinia);
+  t.after(() => store.connect(null));
+  await choose('live_cameras');
   // Another item was picked; the list has not caught up yet.
-  now = [
-    { ...SELECTED, label: 'Selected: Lamar at 5th', scope: { ...SELECTED.scope, id: 'austin-2' } },
-    VIEW,
-  ];
-  button('live_cameras', 'run').click();
-  await nextTick();
+  now = [{ ...SELECTED, label: 'Selected: Lamar at 5th', scope: { ...SELECTED.scope, id: 'austin-2' } }, VIEW];
+  await run('live_cameras');
   assert.equal(runs.list().length, 0);
-  assert.equal(
-    $('.workflow-message').textContent,
-    'Live cameras here cannot run on Selected: Congress at 6th.',
-  );
+  assert.equal($('.workflow-message').textContent, 'Live cameras here cannot run on Selected: Congress at 6th.');
 });
 
 test('an emptied number field runs with the control’s default, and a toggle is a kit checkbox', async (t) => {
   const { runs } = mount(t);
-  await open();
-  button('satellite_pass', 'setup').click();
-  await nextTick();
-  const hours = $('#workflow-setup-satellite_pass [data-param="hours"] input');
+  await choose('satellite_pass');
+  const hours = field('satellite_pass', 'hours');
   hours.value = '';
   hours.dispatchEvent(new Event('input'));
   const visible = $('#workflow-setup-satellite_pass .ui-checkbox[data-param="visibleOnly"] input');
   visible.checked = true;
   visible.dispatchEvent(new Event('change'));
   await nextTick();
-  $('#workflow-setup-satellite_pass').dispatchEvent(new Event('submit', { cancelable: true }));
-  await nextTick();
-  const [run] = runs.list();
-  assert.equal(run.resolvedInput.params.hours, 24);
-  assert.equal(run.resolvedInput.params.visibleOnly, true);
+  await run('satellite_pass');
+  const [started] = runs.list();
+  assert.equal(started.resolvedInput.params.hours, 24);
+  assert.equal(started.resolvedInput.params.visibleOnly, true);
 });
 
 test('a moving item is not where Next satellite pass runs', async (t) => {
@@ -302,12 +301,23 @@ test('a moving item is not where Next satellite pass runs', async (t) => {
     scope: { kind: 'entity', layer: 'ais-live-vessels', id: '353136000', position: { lat: 30, lon: 32.5 }, name: 'Ever Given', moving: true },
   };
   const { runs } = mount(t, { scopes: [ship, VIEW] });
-  await open();
-  button('satellite_pass', 'run').click();
-  await nextTick();
+  await choose('satellite_pass');
+  await run('satellite_pass');
   assert.equal(runs.list().length, 0);
-  assert.equal(
-    $('.workflow-message').textContent,
-    'Next satellite pass cannot run on Selected: Ever Given.',
+  assert.equal($('.workflow-message').textContent, 'Next satellite pass cannot run on Selected: Ever Given.');
+});
+
+test('a drawn shape’s card opens Setup on that shape, with its size under the place', async (t) => {
+  const { store, runs } = mount(t, { scopes: [SELECTED, DRAWN, VIEW] });
+  assert.deepEqual(
+    store.workflowsForMark('a1').map((def) => def.workflowId),
+    ['live_cameras', 'satellite_passes', 'satellite_pass', 'dark_ships'],
   );
+  assert.deepEqual(store.workflowsForMark('gone'), []);
+  store.openSetup('dark_ships', { markId: 'a1' });
+  await nextTick();
+  assert.equal($('.workflow-scope__select').value, 'drawn');
+  assert.equal($('.run-setup__place-detail').textContent, '26.8 ha · perimeter 2.1 km');
+  await run('dark_ships');
+  assert.equal(runs.list()[0].resolvedInput.scope.name, 'Yard');
 });

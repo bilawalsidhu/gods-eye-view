@@ -6,6 +6,7 @@
  */
 import { msg, t } from '../i18n/index.js';
 import { wrapLongitude } from '../geo/vector.js';
+import { greatCircleKm } from '../geoDistance.js';
 import { areaParts, distanceParts } from '../data/distanceFormat.js';
 import { formatQuantity } from '../ui/unitLabels.js';
 import {
@@ -128,6 +129,58 @@ export function drawMarkGeometry(mark) {
 }
 
 /**
+ * A drawn area's or line's figures for its Context card: its kind, its
+ * points (a ring's closing point not counted), the box it fills and that
+ * box's centre, width and height on the ground, and the size the engine
+ * measured. Null for a pin and for a shape with no geometry
+ * (drawMarkGeometry).
+ */
+export function drawMarkSummary(mark) {
+  const geometry = drawMarkGeometry(mark);
+  if (!geometry) return null;
+  const line = geometry.type === 'LineString';
+  const rings = line
+    ? [geometry.coordinates]
+    : geometry.type === 'Polygon'
+      ? geometry.coordinates
+      : geometry.coordinates.flat();
+  let points = 0;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const ring of rings) {
+    points += line ? ring.length : ring.length - 1;
+    for (const [lon, lat] of ring) {
+      west = Math.min(west, lon);
+      east = Math.max(east, lon);
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+    }
+  }
+  const centre = { lat: (south + north) / 2, lon: (west + east) / 2 };
+  const metres = (from, to) => greatCircleKm(from, to) * 1000;
+  const size = (value) => (Number.isFinite(value) && value >= 0 ? value : null);
+  return {
+    kind: line ? 'line' : 'area',
+    points,
+    centre,
+    extent: { west, south, east, north },
+    widthM: metres(
+      { lat: centre.lat, lon: west },
+      { lat: centre.lat, lon: east },
+    ),
+    heightM: metres(
+      { lat: south, lon: centre.lon },
+      { lat: north, lon: centre.lon },
+    ),
+    areaM2: line ? null : size(mark.areaM2),
+    perimeterM: line ? null : size(mark.perimeterM),
+    lengthM: line ? size(mark.distanceM) : null,
+  };
+}
+
+/**
  * The actions an application adds to Draw's rows, checked once: each has an
  * `id`, a Material Symbols `icon`, a `label(name)` worded by the application,
  * the `shapes` it is for (`area`, `line`), an optional `accepts(geometry)` and
@@ -212,11 +265,13 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
       const offered = drawMarkActionsFor(mark, actions).actions;
       return {
         id: mark.id,
+        title,
         name: mark.name || '',
         placeholder: fallback,
         color: DRAW_COLORS.includes(mark.color) ? mark.color : 'primary',
         hidden: !visible,
         measure: drawMarkMeasure(mark),
+        summary: drawMarkSummary(mark),
         busy: notes.get(mark.id)?.busy === true,
         note: offered.length ? notes.get(mark.id)?.text || '' : '',
         actions: offered.map((action) => ({
@@ -232,6 +287,7 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
             ? t('Hide {name}', { name: title })
             : t('Show {name}', { name: title }),
           fly: t('Fly to {name}', { name: title }),
+          details: t('Details of {name}', { name: title }),
           remove: t('Remove {name}', { name: title }),
         },
       };

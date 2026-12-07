@@ -8,10 +8,17 @@ import { watch } from 'vue';
 import { t } from '../i18n/index.js';
 import {
   drawMarkFallbackName,
+  drawMarkMeasure,
   drawMarkGeometry,
 } from '../annotations/drawMarks.js';
 import { entityKind } from '../data/entityContext.js';
-import { CORE_WORKFLOWS } from '../workflows/coreWorkflows.js';
+import { wrapLon } from '../geoDistance.js';
+import {
+  CORE_WORKFLOWS,
+  pathFrame,
+  scopeBox,
+  scopePoint,
+} from '../workflows/coreWorkflows.js';
 import { createRunArtifacts } from '../workflows/artifacts.js';
 import { createWorkflowRegistry } from '../workflows/registry.js';
 import { createRuns } from '../workflows/runs.js';
@@ -21,10 +28,11 @@ import { useRunsStore } from '../ui/stores/runs.js';
 
 /**
  * Draw a run's overlay on the annotation board: a marker as a pin, an
- * outline as an area. The marks belong to the workflow, not to the person:
- * they are placed as given (no lookup, no merging with a mark already
- * there), stay out of Draw, the board's mark limit, clear and undo, and
- * never move the camera. Each run removes exactly the marks it placed.
+ * outline as an area, a track (a satellite's path) as a line. The marks
+ * belong to the workflow, not to the person: they are placed as given (no
+ * lookup, no merging with a mark already there), stay out of Draw, the
+ * board's mark limit, clear and undo, and never move the camera. Each run
+ * removes exactly the marks it placed.
  * @param {object} annotations The board (src/annotations/index.js).
  * @returns {(artifact: object) => ?(() => void)}
  */
@@ -48,7 +56,17 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
               label: artifact.label || '',
               color,
             }
-          : null;
+          : artifact?.kind === 'track'
+            ? {
+                type: 'route',
+                manual: true,
+                // A pass's track runs past ±180° to stay continuous; the
+                // board takes only [-180, 180] and draws the short way.
+                path: artifact.positions.map((p) => [wrapLon(p.lon), p.lat]),
+                label: artifact.label || '',
+                color: 'amber',
+              }
+            : null;
     if (!spec || !annotations?.annotate) return null;
     const controller = new AbortController();
     const ids = Promise.resolve(
@@ -72,61 +90,84 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
   };
 }
 
-/** The newest pin or shape drawn by hand as an `aoi` scope, or null. */
-export function drawnScope(marks = []) {
-  for (let i = marks.length - 1; i >= 0; i -= 1) {
-    const mark = marks[i];
-    if (mark?.manual !== true || mark.hidden || mark.owner) continue;
-    const name = mark.name || drawMarkFallbackName(mark);
-    if (mark.type === 'pin') {
-      const { lat, lon } = mark.anchor ?? {};
-      if (Number.isFinite(lat) && Number.isFinite(lon))
-        return {
+/**
+ * A pin or shape drawn by hand as an `aoi` scope, or null for a voice mark,
+ * a run's own mark, a hidden one, or one with no usable geometry.
+ */
+export function drawnScopeOf(mark) {
+  if (mark?.manual !== true || mark.hidden || mark.owner) return null;
+  const name = mark.name || drawMarkFallbackName(mark);
+  if (mark.type === 'pin') {
+    const { lat, lon } = mark.anchor ?? {};
+    return Number.isFinite(lat) && Number.isFinite(lon)
+      ? {
           kind: 'aoi',
           geometry: 'point',
           positions: [{ lat, lon }],
           name,
           drawn: true,
-        };
-      continue;
-    }
-    const geometry = drawMarkGeometry(mark);
-    if (!geometry) continue;
-    const toPoint = ([lon, lat]) => ({ lat, lon });
-    if (geometry.type === 'LineString')
-      return {
-        kind: 'aoi',
-        geometry: 'line',
-        positions: geometry.coordinates.map(toPoint),
-        name,
-        drawn: true,
-      };
-    const rings =
-      geometry.type === 'Polygon'
-        ? [geometry.coordinates[0]]
-        : geometry.coordinates.map((polygon) => polygon[0]);
-    // A ring repeats its first point at the end.
-    const positions = rings.flatMap((ring) => ring.slice(0, -1).map(toPoint));
-    if (positions.length >= 3)
-      return { kind: 'aoi', geometry: 'polygon', positions, name, drawn: true };
+        }
+      : null;
   }
-  return null;
+  const geometry = drawMarkGeometry(mark);
+  if (!geometry) return null;
+  const toPoint = ([lon, lat]) => ({ lat, lon });
+  if (geometry.type === 'LineString')
+    return {
+      kind: 'aoi',
+      geometry: 'line',
+      positions: geometry.coordinates.map(toPoint),
+      name,
+      drawn: true,
+    };
+  const rings =
+    geometry.type === 'Polygon'
+      ? [geometry.coordinates[0]]
+      : geometry.coordinates.map((polygon) => polygon[0]);
+  // A ring repeats its first point at the end.
+  const positions = rings.flatMap((ring) => ring.slice(0, -1).map(toPoint));
+  return positions.length >= 3
+    ? { kind: 'aoi', geometry: 'polygon', positions, name, drawn: true }
+    : null;
+}
+
+/** Every pin and shape drawn by hand as a scope, newest first, with its mark. */
+export function drawnScopes(marks = []) {
+  const found = [];
+  for (let i = marks.length - 1; i >= 0; i -= 1) {
+    const scope = drawnScopeOf(marks[i]);
+    if (scope) found.push({ mark: marks[i], scope });
+  }
+  return found;
+}
+
+/** The newest pin or shape drawn by hand as an `aoi` scope, or null. */
+export function drawnScope(marks = []) {
+  return drawnScopes(marks)[0]?.scope ?? null;
 }
 
 /**
  * Where a run can start now, best first: the selected item with a
- * position, the newest drawn pin or shape, the view. A moving item (an
+ * position, the drawn pins and shapes (newest first), the view. A moving item (an
  * aircraft, a ship, a satellite) is marked `moving`; a view with no ground
  * in it is no place.
  * @param {{card?: object, view?: object, marks?: object[]}} now
- * @returns {{key: string, label: string, scope: object}[]}
+ * @returns {{key: string, label: string, detail?: string, markId?: string,
+ *   selected?: boolean, scope: object}[]}
  */
 export function runScopes({ card, view, marks } = {}) {
   const scopes = [];
   const identity = card?.identity;
   const lat = identity?.lat ?? card?.lat;
   const lon = identity?.lon ?? card?.lon;
+  // A drawn shape's own card (src/ui/placeCard.js drawnPlaceIdentity): the
+  // shape is the place, listed first below, not a point at its centre.
+  const selectedMarkId =
+    typeof identity?.id === 'string' && identity.id.startsWith('drawn:')
+      ? identity.id.slice('drawn:'.length)
+      : null;
   if (
+    !selectedMarkId &&
     identity?.layerId &&
     identity.id != null &&
     Number.isFinite(lat) &&
@@ -146,13 +187,21 @@ export function runScopes({ card, view, marks } = {}) {
       },
     });
   }
-  const drawn = drawnScope(marks);
-  if (drawn)
-    scopes.push({
-      key: 'drawn',
-      label: t('Drawn: {name}', { name: drawn.name }),
-      scope: drawn,
-    });
+  // Every drawn shape, the newest under its own key `drawn`: the one whose
+  // card is open first, marked `selected`, then newest first; each carries
+  // its size for Setup to show.
+  const drawn = drawnScopes(marks).map(({ mark, scope }, index) => ({
+    key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
+    label: t('Drawn: {name}', { name: scope.name }),
+    detail: drawMarkMeasure(mark),
+    markId: mark.id,
+    ...(mark.id === selectedMarkId ? { selected: true } : {}),
+    scope,
+  }));
+  scopes.push(
+    ...drawn.filter((option) => option.selected),
+    ...drawn.filter((option) => !option.selected),
+  );
   const rect = view?.rect;
   if (
     rect &&
@@ -189,6 +238,22 @@ export function viewOf(bounds) {
 }
 
 /**
+ * Where Recent Imagery looks for a run's place: a drawn line or shape's box
+ * or the view's (`bounds`), or the point it runs on (`lat`, `lon`).
+ * @param {?object} scope
+ * @returns {?({bounds: object} | {lat: number, lon: number})}
+ */
+export function imageryPlace(scope) {
+  if (!scope) return null;
+  const bounds = scopeBox(scope);
+  if (bounds) return { bounds };
+  const at = scopePoint(scope);
+  return at && Number.isFinite(at.lat) && Number.isFinite(at.lon)
+    ? { lat: at.lat, lon: at.lon }
+    : null;
+}
+
+/**
  * @param {object} options
  * @param {object} options.pinia
  * @param {?object} options.annotations The annotation board.
@@ -199,6 +264,9 @@ export function viewOf(bounds) {
  * @param {?() => ?object} [options.currentView] The camera's view as
  *   runScopes reads it, at the moment of asking (see viewOf); without it,
  *   Context's last view.
+ * @param {?(place: object, pick: {satellite: string, day: string}) =>
+ *   Promise<boolean>} [options.showImagery] Shows a pass's picture in
+ *   Recent Imagery (see showPassImagery); without it, Image does nothing.
  * @returns {{registry: object, runs: object, scopes: () => object[],
  *   start: (request: object) => {run?: object, error?: Error},
  *   destroy: () => void}} `scopes` and `start` as TOOLS ▸ Workflows uses
@@ -210,6 +278,7 @@ export function installWorkflows({
   catalog,
   run,
   currentView = null,
+  showImagery = null,
 }) {
   const registry = createWorkflowRegistry();
   for (const def of CORE_WORKFLOWS) registry.register(def);
@@ -234,13 +303,27 @@ export function installWorkflows({
   store.connect({
     runs,
     registry,
-    flyTo: ({ lat, lon }) =>
+    flyTo: ({ lat, lon, rangeM = 3000 }) =>
       run('fly_to_location', {
         latitude: lat,
         longitude: lon,
         viewMode: 'overview',
-        rangeM: 3000,
+        rangeM,
       }),
+    // Where Path looks: the run's place with that pass's track in view.
+    framePath: (runId, index) => {
+      const record = runs.get(runId);
+      return record
+        ? pathFrame(record.resolvedInput.scope, record.evidence[index]?.track)
+        : null;
+    },
+    // A pass's picture: its satellite's day over the run's own place.
+    showImagery: (runId, index) => {
+      const record = runs.get(runId);
+      const pick = record?.evidence[index]?.imagery;
+      const place = pick ? imageryPlace(record.resolvedInput.scope) : null;
+      return place && showImagery ? showImagery(place, pick) : false;
+    },
     open: ({ layerId, id }) => {
       if (layerId === 'cctv')
         return run('control_cctv', {

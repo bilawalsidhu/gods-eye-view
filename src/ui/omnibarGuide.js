@@ -29,6 +29,8 @@ const LEFT_RAIL = '.ui-rail--left .ui-rail__item';
 const RIGHT_RAIL = '.ui-rail--right .ui-rail__item';
 const MOBILE_PANELS = {
   'data-panel': 'layers',
+  // The Layers sheet holds TOOLS too (src/ui/mobileSheets.js).
+  'utilities-panel': 'layers',
   'pp-toggles': 'more',
   'global-context-panel': 'context',
 };
@@ -202,10 +204,10 @@ export function layerGuide(
   { readAltitude = cameraAltitude } = {},
 ) {
   const rowSelector = `[data-layer-id="${layer.id}"]`;
-  return [
-    // The walk asks for Data layers to be opened (or skips that when it is
-    // open); it closes no panel the visitor has open.
-    ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
+  // A row in TOOLS (Recent Imagery, Directions) has no finder to search.
+  const inTools =
+    $(rowSelector)?.closest('[data-panel-id]')?.id === 'utilities-panel';
+  const findSteps = [
     {
       // A filter left on from before could hide the row; start from the full list.
       prepare: () => {
@@ -228,6 +230,16 @@ export function layerGuide(
       skip: () => isEnabled(layer.id) || !$(SEARCH_INPUT),
       done: () => hasSearchQuery() && !rowHidden(rowSelector),
     },
+  ];
+  return [
+    // The walk asks for the row's panel to be opened (or skips that when it
+    // is open); it closes no panel the visitor has open.
+    ...(inTools
+      ? openPanelSteps(LEFT_RAIL, 'utilities-panel', t('Tools'))
+      : [
+          ...openPanelSteps(LEFT_RAIL, 'data-panel', t('Data layers')),
+          ...findSteps,
+        ]),
     {
       prepare: () => $(rowSelector)?.scrollIntoView?.({ block: 'center' }),
       targets: () => [$(rowSelector), $(`${rowSelector} .data-toggle-btn`)],

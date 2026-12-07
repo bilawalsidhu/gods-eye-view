@@ -14,7 +14,12 @@ import {
   storiesOpener,
 } from '../stories/boot.js';
 import { t } from '../i18n/index.js';
-import { imageryInInspect, lastLoadedCounts } from '../ui/contextLists.js';
+import {
+  imageryInInspect,
+  lastLoadedCounts,
+  showImageryInInspect,
+} from '../ui/contextLists.js';
+import { showPassImagery } from '../ui/imageryHere.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -255,6 +260,11 @@ export function createApplicationTools({
           workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
         run: (name, args) => voiceCommands.runner(name, args, { signal }),
         currentView: () => viewOf(viewBoundsOf(viewer)),
+        showImagery: async (place, pick) => {
+          const shown = await showPassImagery(place, pick, dataManager);
+          if (shown) void showImageryInInspect();
+          return shown;
+        },
       })
     : null;
   if (workflows) defer(() => workflows.destroy());
