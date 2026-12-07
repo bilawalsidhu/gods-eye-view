@@ -10689,47 +10689,6 @@ function runSpotlightEntities(dataManager, args = {}) {
     0,
     8,
   );
-  const filters = [];
-  for (const f of rawFilters) {
-    if (
-      !f ||
-      typeof f !== 'object' ||
-      typeof f.field !== 'string' ||
-      !SPOTLIGHT_FILTER_OPS.has(f.op)
-    ) {
-      continue;
-    }
-    if (Array.isArray(f.value)) {
-      const normalized = normalizeSpotlightTextValues(f.value);
-      const nonTextOnTargetLayer =
-        NON_TEXT_SPOTLIGHT_FIELDS.has(f.field) ||
-        layers.some((layerId) => {
-          const schema = ANALYST_LAYERS[layerId];
-          return Boolean(
-            schema &&
-            (schema.numeric.includes(f.field) ||
-              schema.flags.includes(f.field) ||
-              schema.time.includes(f.field)),
-          );
-        });
-      if (
-        !normalized ||
-        nonTextOnTargetLayer ||
-        !['eq', 'neq', 'contains'].includes(f.op)
-      ) {
-        return {
-          ok: false,
-          action: 'spotlight_entities',
-          error: nonTextOnTargetLayer
-            ? `Filter on ${f.field} does not accept array string values.`
-            : `Filter on ${f.field} requires 1-16 non-empty string values for ${f.op}.`,
-        };
-      }
-      filters.push({ field: f.field, op: f.op, value: normalized });
-    } else {
-      filters.push(f);
-    }
-  }
 
   const queryPrefixes = query ? resolveAirlinePrefixes(query) : [];
   const operatorPrefixes = operator ? resolveAirlinePrefixes(operator) : [];
@@ -10773,6 +10732,47 @@ function runSpotlightEntities(dataManager, args = {}) {
       : inferredLayer
         ? [inferredLayer]
         : [];
+  const filters = [];
+  for (const f of rawFilters) {
+    if (
+      !f ||
+      typeof f !== 'object' ||
+      typeof f.field !== 'string' ||
+      !SPOTLIGHT_FILTER_OPS.has(f.op)
+    ) {
+      continue;
+    }
+    if (Array.isArray(f.value)) {
+      const normalized = normalizeSpotlightTextValues(f.value);
+      const nonTextOnTargetLayer =
+        NON_TEXT_SPOTLIGHT_FIELDS.has(f.field) ||
+        resolvedLayers.some((layerId) => {
+          const schema = ANALYST_LAYERS[layerId];
+          return Boolean(
+            schema &&
+            (schema.numeric.includes(f.field) ||
+              schema.flags.includes(f.field) ||
+              schema.time.includes(f.field)),
+          );
+        });
+      if (
+        !normalized ||
+        nonTextOnTargetLayer ||
+        !['eq', 'neq', 'contains'].includes(f.op)
+      ) {
+        return {
+          ok: false,
+          action: 'spotlight_entities',
+          error: nonTextOnTargetLayer
+            ? `Filter on ${f.field} does not accept array string values.`
+            : `Filter on ${f.field} requires 1-16 non-empty string values for ${f.op}.`,
+        };
+      }
+      filters.push({ field: f.field, op: f.op, value: normalized });
+    } else {
+      filters.push(f);
+    }
+  }
   const layerKey = resolvedLayers.length === 1 ? resolvedLayers[0] : null;
   const mode =
     (requestedMode === 'isolate' || requestedMode === 'exclude') &&
