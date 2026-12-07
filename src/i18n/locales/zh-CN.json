@@ -4845,5 +4845,19 @@
   "That rectangle has no area — drag further.": "这个矩形没有面积——再拖远一些。",
   "Rectangle": "矩形",
   "Freehand": "手绘",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消",
+  "USGS Lakes & Reservoirs": "USGS：湖泊与水库",
+  "USGS Rivers & Streams": "USGS：河流与溪流",
+  "Zoom in to a region to load river gauges": "放大到某个区域以加载河流水位站",
+  "Water": "水",
+  "USGS Springs": "USGS：泉水",
+  "Discharge": "流量",
+  "USGS Water Data · refreshed hourly": "USGS 水文数据 · 每小时刷新",
+  "as of {time}": "截至 {time}",
+  "Gage height": "水位",
+  "Lake elevation above NGVD29": "高于 NGVD29 的湖面高程",
+  "Reading": "读数",
+  "Lake elevation above NAVD88": "高于 NAVD88 的湖面高程",
+  "Lake/reservoir stage": "湖泊/水库水位",
+  "No current reading": "暂无当前读数"
 }

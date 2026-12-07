@@ -5063,5 +5063,19 @@
   "That rectangle has no area — drag further.": "למלבן הזה אין שטח — גררו רחוק יותר.",
   "Rectangle": "מלבן",
   "Freehand": "יד חופשית",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל",
+  "USGS Lakes & Reservoirs": "אגמים ומאגרי מים של USGS",
+  "Water": "מים",
+  "USGS Springs": "מעיינות של USGS",
+  "USGS Rivers & Streams": "נהרות ונחלים של USGS",
+  "Zoom in to a region to load river gauges": "התקרבו לאזור כדי לטעון מדי מפלס נהרות",
+  "Discharge": "ספיקה",
+  "USGS Water Data · refreshed hourly": "נתוני המים של USGS · מתעדכנים מדי שעה",
+  "as of {time}": "נכון ל-{time}",
+  "Gage height": "גובה מד המים",
+  "Lake elevation above NGVD29": "גובה האגם מעל NGVD29",
+  "Reading": "קריאה",
+  "Lake elevation above NAVD88": "גובה האגם מעל NAVD88",
+  "Lake/reservoir stage": "מפלס האגם/המאגר",
+  "No current reading": "אין קריאה עדכנית"
 }

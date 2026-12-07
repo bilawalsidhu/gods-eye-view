@@ -4954,5 +4954,19 @@
   "That rectangle has no area — drag further.": "Dieses Rechteck hat keine Fläche – weiter ziehen.",
   "Rectangle": "Rechteck",
   "Freehand": "Freihand",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Auf der Welt zeichnen: Punkte anklicken (Doppelklick oder Enter beendet) oder ein Rechteck bzw. einen Freihandumriss ziehen; Esc bricht ab"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Auf der Welt zeichnen: Punkte anklicken (Doppelklick oder Enter beendet) oder ein Rechteck bzw. einen Freihandumriss ziehen; Esc bricht ab",
+  "USGS Lakes & Reservoirs": "USGS: Seen und Stauseen",
+  "Water": "Wasser",
+  "Zoom in to a region to load river gauges": "Zoomen Sie in eine Region, um Pegelmessstellen zu laden",
+  "USGS Springs": "USGS: Quellen",
+  "USGS Rivers & Streams": "USGS: Flüsse und Bäche",
+  "Discharge": "Abfluss",
+  "USGS Water Data · refreshed hourly": "USGS-Wasserdaten · stündlich aktualisiert",
+  "as of {time}": "Stand: {time}",
+  "Gage height": "Pegelstand",
+  "Lake elevation above NGVD29": "Seespiegelhöhe über NGVD29",
+  "Reading": "Messwert",
+  "Lake elevation above NAVD88": "Seespiegelhöhe über NAVD88",
+  "Lake/reservoir stage": "See-/Stauseepegel",
+  "No current reading": "Keine aktuelle Messung"
 }

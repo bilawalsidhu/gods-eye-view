@@ -347,9 +347,9 @@ test('deixis prompt lint: one short rule, and every sentinel it names exists in 
   // included), in characters. Every session pays for it in latency and cost,
   // so a new tool or rule has to fit under this ceiling or earn a raise.
   // Raised to 57,500 for semantic spotlight (spotlight_entities, clear_spotlight,
-  // analyst_query.spotlight), and to 61,300 for run_workflow.
+  // analyst_query.spotlight), to 61,300 for run_workflow, and to 61,500 for the USGS water layers (+176 chars).
   const size = instructions.length + JSON.stringify(GEV_REALTIME_TOOLS).length;
-  assert.ok(size <= 61_300, `prompt size ${size}`);
+  assert.ok(size <= 61_500, `prompt size ${size}`);
 });
 
 test('after-tool speech allows returned items to answer requested lists and rankings', () => {

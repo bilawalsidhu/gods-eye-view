@@ -45,7 +45,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // Air quality includes each station's value, pollutant, averaging period, kind and method note.
     // Globe rotation adds one motion; visual keyhole fit and explicit
     // reset guidance/defaults update only move_camera and mode descriptions.
-    // S2 GhostMaps extends the generated layer enums.
+    // S2 GhostMaps and USGS water levels (rivers, lakes, springs) extend the generated layer enums.
     // The Utilities panel, now Tools (Directions, Draw, Import), adds one
     // panel target.
     // Panel adds named voice targets and timeout; shared Panel/Cockpit guidance
@@ -105,7 +105,7 @@ test('the complete Realtime tool payload pins the manifest-generated layer relea
     // model-facing catalogs, adds vesselCategory and flag to ais-live-vessels,
     // and clarifies kind="region" vs kind="radius" and sortBy field names.
     // run_workflow adds one tool.
-    'bb3de4bb41a3fd032292623a2dbe9d53e02c374ebf3f819084da520c6186387f',
+    'd0934ff44b0ef616f3adaf488b021ace2e3e58cc09ba1e04b921d28b078b3f9e',
   );
 });
 
