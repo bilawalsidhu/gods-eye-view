@@ -326,6 +326,8 @@ class AltitudeOptions {
 
 /** Portable detection-bracket hook: `fn(sourceId, entryId, out)` fills `{ halfW, halfH, side, rect }`. */
 let _protectedBracketLookup = null;
+/** Portable live air/maritime/orbital contact overlap hook: `fn(rect) => boolean`. */
+let _liveContactLookup = null;
 const _bracketProbeRect = { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
 const _bracketProbe = {
   halfW: 0.0,
@@ -431,6 +433,8 @@ const _customPaintFrame = {
   // Anchored custom glyphs yield to the same below-host chrome as entries.
   overlapsHardUi: (rect) =>
     overlayRectIntersectsAnyHard(rect, _uiOcclusionRects),
+  // Static surface-marker lanes yield to live moving air/maritime/orbital contacts.
+  overlapsLiveContact: (rect) => Boolean(_liveContactLookup?.(rect)),
   uiRects: _uiOcclusionRects,
   calloutUiRects: _calloutUiRects,
   annotationCalloutRects: _annotationCalloutRects,
@@ -1281,6 +1285,18 @@ export function setOverlaySourceAlpha(sourceId, alpha) {
  */
 export function setProtectedBracketLookup(fn) {
   _protectedBracketLookup = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * Register a portable overlap check against live air, maritime, and orbital
+ * contacts (`fn(rect) => boolean`) so static surface-marker overlays (CCTV
+ * count pills, ambient infrastructure labels) yield cleanly instead of covering
+ * live moving aircraft icons or targeting reticles.
+ * @param {((rect: OverlayRect) => boolean)|null} fn
+ */
+export function setLiveContactLookup(fn) {
+  _liveContactLookup = typeof fn === 'function' ? fn : null;
+  if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
 }
 
 /**
@@ -3611,6 +3627,16 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
   }
   const useSurfaceCanvas =
     item.lane === SURFACE_MARKER_LANE && Boolean(_surfaceCtx);
+  if (
+    item.lane === SURFACE_MARKER_LANE &&
+    !entry.selected &&
+    !entry.pinned &&
+    !entry.active &&
+    !entry.tracked &&
+    _liveContactLookup?.(activePlacement.rect)
+  ) {
+    return;
+  }
   const paintCtx = useSurfaceCanvas ? _surfaceCtx : _ctx;
   if (useSurfaceCanvas && !_surfaceCanvasPrepared) {
     clearCanvas(false, false, true);
@@ -4205,6 +4231,7 @@ export function destroyWorldOverlay() {
   _visionChangeHandler = null;
   _cockpitVisionActive = false;
   _protectedBracketLookup = null;
+  _liveContactLookup = null;
   _activeMorphCount = 0;
   _solveOptions.demandByLayer = null;
   _solveOptions.limitsByLayer = null;

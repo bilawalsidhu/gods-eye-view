@@ -50,22 +50,22 @@ const DEFAULT_COUNT_STYLE = Object.freeze({
 });
 
 const COMPACT_COUNT_STYLE = Object.freeze({
-  basePx: 24,
-  pxPerDecade: 3,
-  minHeightPx: 24,
-  maxHeightPx: 34,
-  textPaddingPx: 5,
-  glyphMinHeightPx: 28,
-  glyphMinPx: 6,
-  glyphMaxPx: 7.5,
-  glyphTopMinPx: 2,
-  glyphTopMaxPx: 3,
-  glyphPaddingPx: 2,
-  labelDrop: 0.24,
+  basePx: 18,
+  pxPerDecade: 2.5,
+  minHeightPx: 18,
+  maxHeightPx: 26,
+  textPaddingPx: 4,
+  glyphMinHeightPx: 999,
+  glyphMinPx: 0,
+  glyphMaxPx: 0,
+  glyphTopMinPx: 0,
+  glyphTopMaxPx: 0,
+  glyphPaddingPx: 0,
+  labelDrop: 0,
   font: WORLD_OVERLAY_STYLE.fontTrack,
-  ringPx: 1.25,
-  rimStroke: 'rgba(4, 12, 16, 0.92)',
-  fill: 'rgba(14, 23, 32, 0.8)',
+  ringPx: 1,
+  rimStroke: 'rgba(4, 10, 16, 0.72)',
+  fill: 'rgba(8, 16, 24, 0.56)',
   ringStroke: CCTV_COUNT_RING_HEX,
   textFill: CCTV_COUNT_TEXT_HEX,
   spriteUrl: COMPACT_COUNT_CAMERA_ICON,
@@ -372,6 +372,9 @@ export function createCountMarkers(
             marker.cell.lone?.some((cell) => cell.absorbed === hidden);
         }
         if (hidden) continue;
+        // Yield to live air/orbital contacts so a static CCTV count pill never
+        // covers an aircraft icon or targeting reticle directly underneath.
+        if (frame.overlapsLiveContact?.(rect)) continue;
         const fade =
           frame.keyhole && keyholeAlpha ? keyholeAlpha(x, y, frame.keyhole) : 1;
         if (!(fade > 0)) continue;

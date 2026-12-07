@@ -169,7 +169,7 @@ test('a restored count includes the lone camera it still covers at the HUD edge'
   m.dispose();
 });
 
-test('counts paint on the z4 surface-marker lane and compact mode stays within 24..34 px bounds', () => {
+test('counts paint on the z4 surface-marker lane, stay compact (18..26 px), and yield to live contacts', () => {
   let registered = null;
   const m = createCountMarkers(
     (lane, paintFn, options) => {
@@ -187,10 +187,16 @@ test('counts paint on the z4 surface-marker lane and compact mode stays within 2
   m.update([cellAt('small', 200, 2), cellAt('large', 600, 10000)], project);
   const small = m.markers.find((entry) => entry.text === '2');
   const large = m.markers.find((entry) => entry.cell.count === 10000);
-  assert.equal(small.height, 24);
-  assert.equal(small.glyphHeight, 0, 'compact <28px pill drops the glyph');
-  assert.ok(large.height >= 28 && large.height <= 34);
-  assert.ok(large.glyphHeight > 0, 'larger pill retains the camera glyph');
+  assert.equal(small.height, 18);
+  assert.equal(small.glyphHeight, 0, 'compact numeric pill stays clean');
+  assert.ok(large.height >= 24 && large.height <= 26);
+  assert.equal(large.glyphHeight, 0, 'compact pill omits tiny glyph clutter');
+  assert.deepEqual(
+    paint({ overlapsLiveContact: () => true }),
+    [],
+    'count markers yield when directly overlapping a live moving contact',
+  );
+  assert.equal(paint({ overlapsLiveContact: () => false }).length, 2);
   m.dispose();
 });
 

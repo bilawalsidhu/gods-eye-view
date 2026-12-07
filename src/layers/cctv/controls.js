@@ -16,7 +16,42 @@ import { attachCctvVideo } from './videoPlayback.js';
 import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
 import { stableSampleHash } from '../../data/detectionCohort.js';
 
-export function createControls({ state: layerState, services, parts, source }) {
+/**
+ * Format a compact, human-readable detection callout id for CCTV cameras when
+ * compact presentation is enabled (collapsing verbose `CA-caltrans-d4-d4-808`
+ * agency prefixes and repeated district tokens to `CAM-D4-808`).
+ */
+function formatCameraDetectId(camera, compact) {
+  const raw = String(camera.code || camera.id || '').trim();
+  if (!compact || !raw) return `CAM-${raw}`;
+  const tokens = raw.split('-').filter(Boolean);
+  const start =
+    tokens.length >= 4 &&
+    /^[A-Z]{2}$/.test(tokens[0]) &&
+    /^[a-z]{3,}$/i.test(tokens[1])
+      ? 2
+      : 0;
+  const deduped = [];
+  for (let i = start; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (
+      deduped.length > 0 &&
+      deduped[deduped.length - 1].toLowerCase() === tok.toLowerCase()
+    )
+      continue;
+    deduped.push(tok);
+  }
+  const short = (deduped.length ? deduped : tokens).join('-').toUpperCase();
+  return `CAM-${short}`;
+}
+
+export function createControls({
+  state: layerState,
+  services,
+  parts,
+  source,
+  presentation = null,
+}) {
   const { holdContinuousRender, releaseContinuousRender } = services.render;
   const { CCTV_ACTIVATION_RESULT } = services.activation;
   // Prev/Next are offered while a step has somewhere to go.
@@ -229,18 +264,39 @@ export function createControls({ state: layerState, services, parts, source }) {
       const records = layerState._viewRecords;
       if (!layerState._enabled || records.length === 0) return result;
       const total = records.length;
-      const maxCount = Number.isFinite(options.maxCount)
-        ? Math.max(1, Math.floor(options.maxCount))
+      const configuredCap = Number.isFinite(presentation?.detectMaxCount)
+        ? Math.max(1, Math.floor(presentation.detectMaxCount))
         : total;
+      const maxCount = Math.min(
+        configuredCap,
+        Number.isFinite(options.maxCount)
+          ? Math.max(1, Math.floor(options.maxCount))
+          : total,
+      );
       const activeId = layerState._activeCameraId || null;
+      const userOpenedActive =
+        Boolean(activeId) &&
+        (layerState._activeCameraCardEnabled === true ||
+          layerState._showProjection === true);
       const cameraHeightM = findCamera(layerState._viewer)?.pose()?.height;
-      // Suppress ambient CAM-* detection tags during active camera motion and
-      // above 35 km so raw camera ids never flash mid-ascent or clutter wide
-      // regional views, while preserving stationary City/Metro detection (20 km).
-      const suppressAmbientAtAltitude =
-        layerState._cameraMoving === true ||
-        (Number.isFinite(cameraHeightM) && cameraHeightM > 35_000);
-      if (suppressAmbientAtAltitude && !activeId) return result;
+      const detectMaxAltitudeM = Number.isFinite(
+        presentation?.detectMaxAltitudeM,
+      )
+        ? presentation.detectMaxAltitudeM
+        : 35_000;
+      const aboveAltitude =
+        Number.isFinite(cameraHeightM) && cameraHeightM > detectMaxAltitudeM;
+      // Suppress ambient CAM-* detection tags above `detectMaxAltitudeM` so raw
+      // camera ids never clutter orbital or regional views. An auto-seeded
+      // opening camera must never emit a stray pill at orbital/regional zoom;
+      // only an explicitly user-opened camera (and still below 150 km) bypasses
+      // the altitude ceiling. Inside the close-zoom band, keep callouts steady
+      // during slews instead of popping in after settle and vanishing on pan.
+      const allowActiveAboveAltitude =
+        userOpenedActive &&
+        !(Number.isFinite(cameraHeightM) && cameraHeightM > 150_000);
+      if (aboveAltitude && !allowActiveAboveAltitude) return result;
+      const compactDetectIds = presentation?.compactDetectIds === true;
       const pool = (layerState._detectPool ??= []);
 
       const pushCamera = (record) => {
@@ -263,7 +319,10 @@ export function createControls({ state: layerState, services, parts, source }) {
         entry.position = record.spreadPosition ?? record.position;
         entry.sourceId = camera.id;
         // Short semantic code where the id is opaque (see cameraDisplayCode).
-        entry.id = camera._detId ??= `CAM-${camera.code || camera.id}`;
+        entry.id = camera._detId ??= formatCameraDetectId(
+          camera,
+          compactDetectIds,
+        );
         entry.type = 'CAM';
         entry.tier = 'fixture';
         entry.cardSourceId = CCTV_OVERLAY_SOURCE_ID;
@@ -272,7 +331,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       };
 
       let reservedActive = false;
-      if (activeId) {
+      if (activeId && (!aboveAltitude || allowActiveAboveAltitude)) {
         for (let i = 0; i < total; i++) {
           if (records[i].camera.id !== activeId) continue;
           pushCamera(records[i]);
@@ -280,7 +339,7 @@ export function createControls({ state: layerState, services, parts, source }) {
           break;
         }
       }
-      if (result.length >= maxCount || suppressAmbientAtAltitude) return result;
+      if (result.length >= maxCount || aboveAltitude) return result;
 
       const remaining = maxCount - result.length;
       const otherTotal = total - (reservedActive ? 1 : 0);

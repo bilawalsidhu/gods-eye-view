@@ -49,6 +49,7 @@ import {
   setOverlaySourceAlpha,
   setOverlaySourceVisible,
   setOverlayTheme,
+  setLiveContactLookup,
   setProtectedBracketLookup,
 } from './worldOverlay.js';
 import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
@@ -4462,4 +4463,54 @@ test('under the CRT lens an anchor is drawn where the curved glass shows it', ()
   assert.ok(Math.abs(((cy * gain + 1) / 2) * 300 - 40) < 0.01);
   forget();
   env.cleanup();
+});
+
+test('setLiveContactLookup yields ambient z4 surface-marker entries and exposes overlapsLiveContact to custom lanes', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  let customSawOverlap = false;
+  try {
+    initWorldOverlay(env.viewer);
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        customSawOverlap = Boolean(
+          frame.overlapsLiveContact?.({ x: 180, y: 120, w: 30, h: 30 }),
+        );
+      },
+      { id: 'test-counts', active: true, target: 'surface' },
+    );
+    setLiveContactLookup(() => true);
+    setOverlayEntries('infra-z4', [
+      {
+        id: 'dc-1',
+        position: positionAtScreen(200, 150),
+        variant: 'label',
+        paintLane: 'surface-marker',
+        title: '360 Spear',
+        accent: '#c9a36a',
+        edgeFade: 'none',
+        horizonCull: false,
+      },
+    ]);
+    env.advanceTime(250);
+    env.postRender.raise();
+    assert.equal(customSawOverlap, true);
+    assert.equal(
+      getOverlayPaintRect('infra-z4', 'dc-1'),
+      null,
+      'ambient z4 surface label yields when overlapping a live air contact',
+    );
+    setLiveContactLookup(() => false);
+    env.advanceTime(250);
+    env.postRender.raise();
+    assert.equal(customSawOverlap, false);
+    assert.ok(
+      getOverlayPaintRect('infra-z4', 'dc-1'),
+      'ambient z4 surface label paints once the live air contact clears',
+    );
+    lane.unregister();
+  } finally {
+    setLiveContactLookup(null);
+    env.cleanup();
+  }
 });
