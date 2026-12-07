@@ -144,7 +144,8 @@ export function createRecords({ state, parts }) {
    * @returns {?{orbitClass: ?string, inclinationDeg: ?number,
    *   launchDate: ?string, owner: ?string, ownerCountryCode: ?string,
    *   operator: ?string, objectType: ?string, cosparId: ?string,
-   *   opsStatus: ?string, sensor: ?{label: ?string, swathKm: ?number}}}
+   *   opsStatus: ?string, sensor: ?{label: ?string, swathKm: ?number,
+   *   imaging: import('./sensors.js').ImagingSensor}}}
    */
   function describeSatellite(noradId) {
     const sat = state._catalog.get(Number(noradId));
@@ -194,10 +195,33 @@ export function createRecords({ state, parts }) {
         ? {
             label: text(sat.sensor.sensor) || text(sat.sensor.label),
             swathKm: widestSwathKm(sat.sensor),
+            // The pack entry itself, for drawing what it images
+            // (src/satelliteSensorVolume.js).
+            imaging: sat.sensor,
           }
         : null,
     };
   }
+  /**
+   * A satellite's ground track around a time, for its Context preview: a
+   * half orbit behind and one and a quarter ahead of `atMs` (orbits.js
+   * `computeGroundTrack`), keyed by the satellite and the time it is for,
+   * so a reader can tell a track for another satellite or instant.
+   * @param {string|number} noradId
+   * @param {number} [atMs] Epoch ms; the layer's world time by default.
+   * @returns {?{noradId: number, atMs: number,
+   *   points: Array<{latitude: number, longitude: number, atMs: number}>}}
+   *   Null for a satellite the layer does not hold, or with under two points.
+   */
+  function describeGroundTrack(noradId, atMs) {
+    const id = Number(noradId);
+    const sat = state._catalog.get(id);
+    if (!sat?.satrec || !parts.orbits?.computeGroundTrack) return null;
+    const at = Number.isFinite(atMs) ? atMs : state.now();
+    const points = parts.orbits.computeGroundTrack(sat.satrec, at);
+    return points.length >= 2 ? { noradId: id, atMs: at, points } : null;
+  }
+
   /**
    * In-view records use the drawn standalone points. When points are hidden,
    * use current orbital positions with the caller's record limit.
@@ -226,5 +250,10 @@ export function createRecords({ state, parts }) {
     return result;
   }
 
-  return { getAnalystRecords, getViewRecords, describeSatellite };
+  return {
+    getAnalystRecords,
+    getViewRecords,
+    describeSatellite,
+    describeGroundTrack,
+  };
 }

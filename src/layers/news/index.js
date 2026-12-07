@@ -1,5 +1,8 @@
 import { cycleIndex, stepChips } from '../../data/layerSteps.js';
-import { isPointerFree } from '../../data/inputOwnership.js';
+import {
+  cockpitHoldsCamera,
+  isPointerFree,
+} from '../../data/inputOwnership.js';
 import { inputFor as defaultInputFor } from '../../input/dispatcher.js';
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { cssColor } from '../../render/color.js';
@@ -1368,7 +1371,14 @@ export function createNewsLayer({
     if (clickOff || !viewer || !inputFor) return;
     clickOff = inputFor(viewer).onClick((event) => {
       const at = event?.screenPosition;
-      if (!enabled || destroyed || !isPointerFree() || !at) return;
+      if (
+        !enabled ||
+        destroyed ||
+        !isPointerFree() ||
+        !at ||
+        cockpitHoldsCamera()
+      )
+        return;
       // The card or label painted on top takes the click, read once per
       // click so every layer agrees: our own card acts whatever is drawn
       // under it; another layer's is that layer's click, so the pins under

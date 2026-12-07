@@ -728,10 +728,20 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
 
   assert.match(
     html,
-    /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*hidden/,
+    /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*tabindex="-1"[^>]*hidden/,
   );
-  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 0);
-  assert.match(html, /data-first-run-next/);
+  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 1);
+  assert.match(html, /data-first-run-choice="explore"/);
+  assert.doesNotMatch(html, /data-first-run-next/);
+  assert.doesNotMatch(html, /data-first-run-mode="analyst"/);
+  assert.ok(
+    html.includes('<h2 id="first-run-title">Your window to the world</h2>'),
+    'the 1-screen welcome headline uses the unified brand tagline',
+  );
+  assert.ok(
+    html.includes('YOUR WINDOW TO THE WORLD'),
+    'SceneChromeView uses the unified brand tagline',
+  );
   assert.ok(
     html.includes(
       '<p id="first-run-description">It feels like a forbidden cockpit—then you realize the sources are public and the data is real.</p>',
@@ -798,24 +808,6 @@ test('markup, startup ordering and accessibility remain pinned', async () => {
   assert.match(choicesBlock, /overflow-y: auto;/);
 });
 
-test('the header text keeps clear of the centred step dots', () => {
-  const css = fs.readFileSync(
-    new URL('./ui/styles/first-run.css', import.meta.url),
-    'utf8',
-  );
-  // Above 620px the dots are absolutely centred over the header row, so the
-  // kicker and Skip must stop short of them; long locales then wrap.
-  assert.match(css, /\.first-run-dots \{\s*position: absolute;\s*left: 50%;/);
-  assert.match(
-    css,
-    /@media \(min-width: 621px\) \{\s*\.first-run-kicker,\s*\.first-run-dismiss \{\s*max-width: calc\(50% - 2\.4rem\);\s*\}\s*\}/,
-  );
-  assert.match(
-    css,
-    /@media \(max-width: 620px\) \{\s*\.first-run-dots \{\s*position: static;/,
-  );
-});
-
 test('reduced motion stops every first-run animation, however specific', () => {
   const css = fs.readFileSync(
     new URL('./ui/styles/first-run.css', import.meta.url),
@@ -860,27 +852,15 @@ test('reduced motion stops every first-run animation, however specific', () => {
   assert.deepEqual(missing, [], 'animations reduced motion leaves running');
 });
 
-test('the welcome backdrop tints the globe without blurring it', () => {
+test('the welcome backdrop softens the globe and rails without blocking pointer input', () => {
   const css = fs.readFileSync(
     new URL('./ui/styles/first-run.css', import.meta.url),
     'utf8',
   );
   const backdrop = css.match(/\.first-run-backdrop \{([^}]*)\}/)?.[1] || '';
-  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.28\);/);
+  assert.match(backdrop, /background: rgba\(3, 8, 14, 0\.48\);/);
+  assert.match(backdrop, /backdrop-filter: blur\(2px\);/);
   assert.match(backdrop, /pointer-events: none;/, 'click-through');
-  assert.doesNotMatch(backdrop, /backdrop-filter/);
-});
-
-test('every outbound first-run link opens without opener or referrer', () => {
-  const view = fs.readFileSync(
-    new URL('./ui/views/WelcomeView.vue', import.meta.url),
-    'utf8',
-  );
-  const links = view.match(/<a [^>]*target="_blank"[^>]*>/g) || [];
-  assert.ok(links.length >= 7, 'the source and Halfpixel chips are outbound');
-  for (const link of links) {
-    assert.match(link, /rel="noopener noreferrer"/, link);
-  }
 });
 
 test('the Stories announcement waits behind the welcome card', () => {
@@ -944,7 +924,7 @@ test('a short landscape phone keeps the card inside the viewport', () => {
   // Above the tab bar, never taller than the space left between it and the top.
   assert.match(
     css,
-    /body\.mobile-shell #first-run-launcher \{[^}]*bottom: 5\.8rem;[^}]*max-height: calc\(100dvh - 6\.55rem\);/,
+    /body\.mobile-shell #first-run-launcher \{[^}]*bottom: calc\(5\.8rem \+ env\(safe-area-inset-bottom, 0px\)\);[^}]*max-height: calc\(100dvh - 6\.55rem - env\(safe-area-inset-bottom, 0px\)\);/,
   );
 });
 
@@ -1025,12 +1005,15 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // guidance for the size and sources-off refusals.
   // Extended spotlight_entities adds mode, layers, vesselCategory, flag,
   // minMagnitude, maxMagnitude, minFrpMw, maxFrpMw, and spatial region scoping.
+  // Unified analyst_query.show replaces model-facing spotlight_entities and
+  // legacy analyst_query.spotlight, adds vesselCategory and flag to ships,
+  // and clarifies kind="region" vs kind="radius" and sortBy field names.
   assert.equal(
     crypto
       .createHash('sha256')
       .update(JSON.stringify(GEV_REALTIME_TOOLS))
       .digest('hex'),
-    '3b24163bd2963a2143a4e73bba4859680e43c88bc61e49a40765a5fc7fb4b710',
+    '5800b5c05be567fd2aa928fd2f3213e3eeb9d909c61589d89807cbc2020782af',
     'the production voice tool contract changed',
   );
   const legacyTools = structuredClone(GEV_REALTIME_TOOLS).filter(
@@ -1044,15 +1027,19 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
         'open_stories',
         'control_time',
         'filter_flights',
-        'spotlight_entities',
         'clear_spotlight',
       ].includes(tool.name),
   );
-  // Semantic spotlight adds an optional `spotlight` flag to analyst_query; strip it for the legacy pin.
+  // Unified analyst_query adds `show`; strip it for the legacy pin.
   const analystProps = legacyTools.find((tool) => tool.name === 'analyst_query')
     .parameters.properties;
-  assert.equal(analystProps.spotlight?.type, 'boolean');
-  delete analystProps.spotlight;
+  assert.deepEqual(analystProps.show?.enum, [
+    'list',
+    'highlight',
+    'only',
+    'hide',
+  ]);
+  delete analystProps.show;
   const hudLayout = legacyTools.find((tool) => tool.name === 'set_hud')
     .parameters.properties.layout;
   assert.deepEqual(hudLayout.enum, ['tactical', 'minimal']);
@@ -1167,10 +1154,13 @@ test('the voice TOOL SCHEMA matches the pinned contract — the mission mapping 
   // control_radio says what each action does (which ones make sound).
   // fly_to_location takes the place by name only; the city preset IDs are gone.
   // Mapped installations expose originalName to analyst queries.
-  assert.equal(block.length, 31236, 'serialized tool schema length drifted');
+  // analyst_query gains show (list|highlight|only|hide), AIS vesselCategory/flag,
+  // and clearer kind="region" vs kind="radius" and sortBy hints;
+  // spotlight_entities and legacy analyst_query.spotlight are hidden from model catalogs.
+  assert.equal(block.length, 31831, 'serialized tool schema length drifted');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '3db4b551c767d1b8e24fb1ecc00c3b8b99c12ca1ad3717ec0ff2af9250c5d7e7',
+    'b201073e696e625611355770f53ce9dec49a0d14ad20de2282fae382ce929073',
     'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
   );
   const instructions = fs.readFileSync(

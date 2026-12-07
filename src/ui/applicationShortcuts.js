@@ -1,11 +1,7 @@
-const STYLE_KEYS = Object.freeze({
-  1: 'normal',
-  2: 'retro',
-  3: 'surveillance',
-  4: 'thermal',
-  5: 'anime',
-  6: 'noir',
-});
+import { STYLE_KEYS } from './styleOrder.js';
+
+// 1-6 select the styles in the one mode order (`STYLE_ORDER`):
+// Normal, FLIR, NVG, CRT, Noir, Anime.
 
 /**
  * Bind the application's existing bubbling keyboard shortcuts.

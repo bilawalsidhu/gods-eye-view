@@ -16,15 +16,9 @@ html:is(:lang(ar), :lang(he))
 }
 
 /* The intel HUD is an instrument overlay: corners, brackets, coordinates and
-   sensor codes keep the English geometry. Its translated lines still read
-   right to left inside that frame. */
+   sensor codes keep the English geometry and telemetry tracking. */
 html[dir='rtl'] #intel-hud {
   direction: ltr;
-}
-html[dir='rtl'] #intel-hud :is(.hud-mode, .hud-summary-label, .hud-summary) {
-  unicode-bidi: plaintext;
-  text-align: left;
-  letter-spacing: 0 !important;
 }
 
 /* Font stacks: JetBrains Mono and Inter have no Arabic glyphs, and the
@@ -261,4 +255,12 @@ html[dir='rtl']
     calc(-1 * var(--panel-rail-clearance, 48px)),
     var(--edge-rail-row)
   );
+}
+
+/* A Data Layers row slider places its tick labels at a physical left; the
+   native range would run right to left under them. */
+html[dir='rtl']
+  .data-toggle-slider
+  :is(.data-toggle-slider-input, .data-toggle-slider-ticks) {
+  direction: ltr;
 }

@@ -76,12 +76,13 @@ function satellitesLayer(
     body: { classList: { contains: () => false } },
   });
   let picked = null;
+  let nearby = null;
   let drilled = [];
   const viewer = {
     isDestroyed: () => false,
     scene: {
       canvas: new EventTarget(),
-      pick: () => picked,
+      pick: (_position, width) => picked ?? (width >= 14 ? nearby : null),
       drillPick: () => drilled,
     },
   };
@@ -106,6 +107,15 @@ function satellitesLayer(
   }
   const holder = () => ({ id: 'tracked' });
   const parts = {
+    viewSprites: {
+      _hitSpriteId: (hit) => (hit?.set === 'views' ? Number(hit.id) : null),
+    },
+    stationModels: [
+      {
+        norad: 25544,
+        _hitNorad: (hit) => (hit?.set === 'iss-model' ? 25544 : null),
+      },
+    ],
     rendering: part({
       _addTrackedEntity: holder,
       _hitPointId: (hit) => (hit?.set === 'dots' ? Number(hit.id) : null),
@@ -146,10 +156,12 @@ function satellitesLayer(
     camera,
     input,
     viewer,
-    click(hit, at = { x: 10, y: 10 }) {
+    click(hit, at = { x: 10, y: 10 }, windowHit = null) {
       picked = hit ? { id: hit } : null;
+      nearby = windowHit ? { id: windowHit } : null;
       input.tap(at);
       picked = null;
+      nearby = null;
     },
     /** A click on `hit` with a trail drawn over it. */
     clickUnderTrail(hit) {
@@ -170,6 +182,26 @@ function satellitesLayer(
 }
 
 const DOT = (norad) => ({ set: 'dots', id: String(norad) });
+
+test('a mouse miss beside a distant dot selects it, while an exact hit wins', (t) => {
+  const app = satellitesLayer(t);
+  app.click(null, undefined, DOT(GEO));
+  assert.equal(app.state._trackedNorad, GEO);
+  app.click(null, undefined, DOT(GEO));
+  assert.equal(app.camera.followed, app.state._followTarget);
+  app.click(DOT(48274), undefined, DOT(GEO));
+  assert.equal(app.state._trackedNorad, 48274);
+});
+
+for (const set of ['dots', 'views', 'iss-model', 'tracked']) {
+  test(`a second hit on the selected satellite via ${set} follows it`, (t) => {
+    const app = satellitesLayer(t);
+    app.click(DOT(25544));
+    app.click({ set, id: '25544' });
+    assert.equal(app.camera.followed, app.state._followTarget);
+    assert.equal(app.camera.flights.length, 1, 'only the first click centres');
+  });
+}
 
 for (const height of [20_000, 20_000_000]) {
   test(`a click on a satellite selects it and centres it once, from ${height / 1000} km`, (t) => {
@@ -261,6 +293,17 @@ test('another satellite selects that one; the map or another layer lets go', (t)
   app.click(DOT(25544));
   claimSelection('flights', 'abc123');
   assert.equal(app.state._trackedNorad, null);
+});
+
+test('a satellite click in another cockpit leaves the map selection alone', (t) => {
+  const app = satellitesLayer(t);
+  app.click(DOT(25544));
+  globalThis.document.body.classList.contains = (name) =>
+    name === 'cockpit-mode';
+  app.click(DOT(48274));
+  app.click(null);
+  assert.equal(app.state._trackedNorad, 25544);
+  assert.equal(app.camera.flights.length, 1);
 });
 
 test('a tap near a satellite on a touch screen selects and centres it', (t) => {
@@ -520,10 +563,14 @@ test('during the centring, a click on the map away from where the satellite was 
   assert.equal(app.camera.followed, null);
 });
 
-test('a fast double-click where the satellite was, as its centring slides it away, follows it and enters its view once', (t) => {
+test('two fast satellite clicks select and follow; a new double-click enters the followed satellite', (t) => {
   const { app, clock } = slidingSatellites(t);
   const cockpit = cockpitDouble(t, app.viewer, {
-    resolveEntryKind: () => (app.camera.followed ? 'satellite' : null),
+    resolveEntryKind: () => (app.state._trackedNorad ? 'satellite' : null),
+    readSatelliteInfo: () => ({ noradId: app.state._trackedNorad }),
+    services: {
+      satellitesLayer: { getCockpitPosition: () => fromDegrees(0, 0, 400_000) },
+    },
   });
   // As the browser raises a fast double-click: click, click, dblclick.
   app.click(DOT(25544), SLIDE_START);
@@ -535,5 +582,17 @@ test('a fast double-click where the satellite was, as its centring slides it awa
     'followed',
   );
   app.input.dblclick(SLIDE_START);
-  assert.equal(cockpit.entered, 1, 'its view, once');
+  assert.equal(
+    cockpit.entered,
+    0,
+    'the pair that starts follow stays on the map',
+  );
+  app.click(DOT(25544), SLIDE_START);
+  app.click(DOT(25544), SLIDE_START);
+  app.input.dblclick(SLIDE_START);
+  assert.equal(
+    cockpit.entered,
+    1,
+    'a fresh pair on the followed satellite enters once',
+  );
 });

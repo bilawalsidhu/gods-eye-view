@@ -164,6 +164,7 @@ export function routeSceneDoubleClick() {
   // The last left press (when, where, and whether it was on the track),
   // and whether the held press could end a double-click on the track.
   let last = null;
+  let previousPress = null;
   let endsDouble = false;
   const drop = () => {
     globalThis.clearTimeout(timer);
@@ -193,7 +194,14 @@ export function routeSceneDoubleClick() {
       at - last.at <= SUBJECT_PRESS_HOLD_MS &&
       Math.hypot(position?.x - last.x, position?.y - last.y) <=
         DOUBLE_CLICK_SLOP_PX;
-    last = { at, x: position?.x, y: position?.y, onSubject };
+    previousPress = last;
+    last = {
+      at,
+      x: position?.x,
+      y: position?.y,
+      onSubject,
+      followKey: followedOf(this.viewer)?.key,
+    };
     if (!onSubject) return;
     release = this.holdStockFollow
       ? this.holdStockFollow()
@@ -205,6 +213,23 @@ export function routeSceneDoubleClick() {
     if (!endsDouble) drop();
   });
   const offDouble = input.onPointer('dblclick', ({ position }) => {
+    // The browser delivers both clicks before dblclick. A pair that just selected
+    // and followed a satellite belongs to the map. Only a pair begun following
+    // this same satellite can enter its cockpit; explicit card entry is independent.
+    if (!this.active && this.resolveEntryKind() === 'satellite') {
+      const info = this.readSatelliteInfo();
+      const key = `satellites:${info?.noradId ?? info?.id}`;
+      if (
+        !previousPress?.onSubject ||
+        previousPress.followKey !== key ||
+        !last?.onSubject ||
+        last.followKey !== key ||
+        followedOf(this.viewer)?.key !== key
+      ) {
+        queueMicrotask(drop);
+        return;
+      }
+    }
     // In orbit, a double-click on a mapped ground point is a focus, never a
     // retarget that would end the view.
     if (!this.onSceneDoubleClick(position))

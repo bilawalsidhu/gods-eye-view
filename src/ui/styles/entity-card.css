@@ -714,6 +714,16 @@
   transform: scaleX(-1);
 }
 
+/* Recent imagery here: under the row, its label too long to share it. A
+   dated or translated label wraps onto a second line. */
+#entity-card .entity-card__action--imagery {
+  width: 100%;
+  height: auto;
+  min-height: 2.1rem;
+  white-space: normal;
+  text-align: center;
+}
+
 /* The full list of details folds under its heading; the heading opens it. */
 .entity-card__more > summary {
   list-style: none;
@@ -2828,106 +2838,80 @@
   inset-inline-end: 6px;
 }
 .satellite-ground {
+  --track-gold: #ffb020;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-  background: #05080b;
+  background: rgba(8, 15, 22, 0.94);
+  color: #b4c4cf;
+  font: 0.58rem/1.25 var(--font-mono);
 }
-
+.satellite-ground__label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  align-items: baseline;
+  padding: 4px 8px 2px;
+  overflow-wrap: anywhere;
+}
+.satellite-ground__label strong {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-weight: 500;
+}
 .satellite-ground__map {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 0;
-  height: 0;
-  transform-origin: 0 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  direction: ltr;
 }
-
-/* The tiles' scale, round the spot, so the swath takes the share of the
-   width it is framed for. */
-.satellite-ground__scale {
-  position: absolute;
-  top: 0;
-  left: 0;
-  transform-origin: 0 0;
-}
-
-.satellite-ground__tile {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 257px;
-  height: 257px;
-  max-width: none;
-  user-select: none;
-}
-
-/* The projected swath shares the tile scale and stays clipped to the card. */
-.satellite-ground__swath {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.satellite-ground__swath-fill {
-  fill: rgba(54, 220, 255, 0.04);
-}
-
-.satellite-ground__swath-edge {
-  fill: none;
-  stroke: rgba(54, 220, 255, 0.3);
-  stroke-width: 1px;
+.satellite-ground__map path {
   vector-effect: non-scaling-stroke;
 }
-
+.satellite-ground__land {
+  fill: #293944;
+  stroke: #536875;
+  stroke-width: 0.7;
+  paint-order: stroke fill;
+}
+.satellite-ground__grid {
+  fill: none;
+  stroke: rgb(151 174 188 / 18%);
+  stroke-width: 0.55;
+}
+.satellite-ground__track, .satellite-ground__swath {
+  fill: none;
+  stroke: var(--track-gold);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.satellite-ground__past {
+  stroke-opacity: 0.55;
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.satellite-ground__future, .satellite-ground__arrows {
+  stroke-width: 1.25;
+}
+.satellite-ground__swath {
+  stroke-opacity: 0.65;
+  stroke-width: 0.8;
+}
+.satellite-ground__halo {
+  fill: var(--track-gold);
+  opacity: 0.23;
+}
 .satellite-ground__point {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 8px;
-  height: 8px;
-  transform: translate(-50%, -50%);
-  border: 1px solid #fff;
-  border-radius: 50%;
-  background: #36dcff;
-  box-shadow: 0 0 0 1px #10171d;
-  pointer-events: none;
+  fill: #fff2c7;
+  stroke: var(--track-gold);
+  stroke-width: 0.9;
 }
-
 .satellite-ground__credit {
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 2;
-}
-
-.satellite-ground__credit > summary {
-  display: list-item;
-  overflow-x: auto;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.satellite-ground__label {
-  position: absolute;
-  top: 8px;
-  inset-inline-start: 10px;
-  display: grid;
-  gap: 1px;
-  color: rgba(54, 220, 255, 0.75);
-  font-family: var(--font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0.1rem;
-  text-transform: uppercase;
-}
-
-.satellite-ground__label strong {
-  color: #e8fbff;
-  font-size: 0.74rem;
-  font-weight: 600;
-  letter-spacing: 0.04rem;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  padding: 1px 8px 3px;
+  color: #9caeb9;
+  text-align: end;
+  font-size: 0.54rem;
 }
 
 /* A card map's foot: its caption, if any, over its credit. The credit

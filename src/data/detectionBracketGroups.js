@@ -12,6 +12,10 @@ import {
   worldCellWidthMeters,
 } from './worldHierarchy.js';
 
+// Wait through at least one label solve before splitting a sparse orbital
+// cell. An occupied UI rectangle still removes its badge on this paint.
+const GROUP_RELEASE_MS = 180;
+
 // Local projected area of a ground tangent square. The cross product of the
 // screen-coordinate gradients gives its area scale along the surface normal.
 function projectedCellArea(frame, p, sx, sy, cellMeters) {
@@ -129,6 +133,7 @@ export class DetectionBracketGroups {
       slot.w = (b.hw + 2) * 2;
       slot.h = (b.hh + 2) * 2;
     }
+    this.orbital = options?.orbital === true;
     this.minCount = options?.minCount ?? 2;
     this.minNamedCount = options?.minNamedCount ?? this.minCount;
     this.maxBadges = options?.maxBadges ?? Number.POSITIVE_INFINITY;
@@ -196,6 +201,9 @@ export class DetectionBracketGroups {
         layerId: '',
         alpha: 0,
         activeBadge: false,
+        releaseAt: Infinity,
+        retryAt: -Infinity,
+        rank: 0,
         population: -1,
         lastFootprint: -1,
         position: { x: 0, y: 0, z: 0 },
@@ -287,7 +295,15 @@ export class DetectionBracketGroups {
     return false;
   }
 
-  finish(frame, live, append, boxesByLayer, uiRects = null, occupied = null) {
+  finish(
+    frame,
+    live,
+    append,
+    boxesByLayer,
+    uiRects = null,
+    occupied = null,
+    projectScreen = null,
+  ) {
     const groupedCells = this._groupedCells;
     let groupedCount = 0;
     const cellList = this._cellList;
@@ -299,6 +315,7 @@ export class DetectionBracketGroups {
         continue;
       }
       cellList[writeIdx++] = c;
+      c.rank = c.count + (this.orbital && c.activeBadge ? 1 : 0);
       c.activeBadge = false;
       const airMajority = c.airCount > c.count / 2;
       let lostAirCode = false;
@@ -318,6 +335,7 @@ export class DetectionBracketGroups {
       // or a stationary glyph footprint changes.
       if (
         this.resized ||
+        c.releaseAt !== Infinity ||
         c.population !== c.count ||
         (!this.cameraMoved && c.lastFootprint !== c.footprint) ||
         lostAirCode ||
@@ -350,7 +368,20 @@ export class DetectionBracketGroups {
           : c.grouped
             ? 0.18
             : 0.25;
-        c.grouped = c.count >= required && coverage > minCoverage;
+        if (c.count >= required && coverage > minCoverage) {
+          c.grouped = true;
+          c.releaseAt = Infinity;
+        } else if (this.orbital && c.grouped && !lostAirCode) {
+          if (c.releaseAt === Infinity)
+            c.releaseAt = frame.timestamp + GROUP_RELEASE_MS;
+          if (frame.timestamp >= c.releaseAt) {
+            c.grouped = false;
+            c.releaseAt = Infinity;
+          }
+        } else {
+          c.grouped = false;
+          c.releaseAt = Infinity;
+        }
       }
       c.population = c.count;
       c.lastFootprint = c.footprint;
@@ -365,9 +396,9 @@ export class DetectionBracketGroups {
     // in-place insertion sort avoids V8 TimSort scratch allocations.
     for (let i = 1; i < groupedCount; i++) {
       const cur = groupedCells[i];
-      const cnt = cur.count;
+      const rank = cur.rank;
       let j = i - 1;
-      while (j >= 0 && groupedCells[j].count < cnt) {
+      while (j >= 0 && groupedCells[j].rank < rank) {
         groupedCells[j + 1] = groupedCells[j];
         j--;
       }
@@ -395,6 +426,7 @@ export class DetectionBracketGroups {
         ((1 - (m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]) / w) *
           frame.height) /
         2;
+      if (projectScreen && !projectScreen(c)) continue;
       const index = c.airCount > c.count / 2 ? ensureAirportIndex() : null;
       if (c.airportIndex !== index) {
         c.airportIndex = index;
@@ -424,8 +456,10 @@ export class DetectionBracketGroups {
           badgeCount,
         )
       ) {
+        if (this.orbital) c.retryAt = frame.timestamp + GROUP_RELEASE_MS;
         continue;
       }
+      if (this.orbital && frame.timestamp < c.retryAt) continue;
       c.activeBadge = true;
       this.badges[badgeCount++] = c;
     }

@@ -127,7 +127,9 @@ export function layoutRightPanelRail({
   }
 
   if (isMobile) {
-    stack.classList.remove('layout-focus');
+    // Only on a change: a class write lays the rail out again
+    // (see leftPanelRail.js).
+    stack.classList.toggle('layout-focus', false);
     stack.style.removeProperty('--right-stack-safe-top');
     stack.style.removeProperty('--right-stack-max-height');
     for (const panel of panels)

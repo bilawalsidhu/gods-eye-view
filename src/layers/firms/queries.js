@@ -23,9 +23,22 @@ import {
   isFirmsOrbitalQuiet,
 } from './policy.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { canvasOf } from '../../render/rendererOf.js';
+import {
+  getSpotlightMode,
+  getSpotlightRevision,
+  isSpotlightMatch,
+  layerMatchesSpotlightTarget,
+} from '../../data/spotlight.js';
 
 /** Slider resolution: whole-percent positions along the log axis. */
 const SLIDER_STEPS = 1000;
+/**
+ * Upper bound on Spotlight-matched fires admitted to the detection-callout
+ * path while FIRMS is in orbital quiet (> 3,150 km). Keeps global fire
+ * spotlights visibly highlighted without flooding orbital view.
+ */
+const ORBITAL_SPOTLIGHT_MAX_FIRES = 24;
 
 export function createQueries({
   layerState,
@@ -35,6 +48,33 @@ export function createQueries({
   feed,
 }) {
   const { id, name, icon, source } = config;
+
+  // WeakMap keyed by FRP-sorted feed array so replaced feeds remain
+  // immediately GC-eligible. Invalidated on Spotlight revision or 1-second
+  // clock bucket (for time-dependent `ageHours` predicates), and keeps all
+  // FRP-sorted matches so the 24-fire cap is applied after horizon culling.
+  const orbitalSpotlightCache = new WeakMap();
+
+  function orbitalSpotlightMatches() {
+    const sorted = layerState._firesByFrp;
+    if (!Array.isArray(sorted) || !sorted.length) return [];
+    const rev = getSpotlightRevision();
+    const sec = Math.floor(Date.now() / 1000);
+    const cached = orbitalSpotlightCache.get(sorted);
+    if (cached && cached.rev === rev && cached.sec === sec) {
+      return cached.matches;
+    }
+    const matches = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const fire = sorted[i];
+      const spotId = fire?.id ?? fireId(fire);
+      if (isSpotlightMatch(id, spotId, fire)) {
+        matches.push(fire);
+      }
+    }
+    orbitalSpotlightCache.set(sorted, { rev, sec, matches });
+    return matches;
+  }
 
   /** Whole-megawatt label for a slider value or tick ("0", "20", "1 000"). */
   function frpLabel(frp) {
@@ -476,7 +516,12 @@ export function createQueries({
         layerState._orbitalQuiet = orbitalQuiet;
         components.cards?.rebuildAmbientLabels?.();
       }
-      const pushFire = (fire, position, halfExtent = 0) => {
+      const pushFire = (
+        fire,
+        position,
+        halfExtent = 0,
+        allowOrbitalLabel = false,
+      ) => {
         const slot = result.length;
         const key = (fire._detKey ??= fireDetectionKey(fire));
         const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
@@ -520,12 +565,68 @@ export function createQueries({
         entry.salience = frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
         entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
         entry.cardEntryId = cardEntryId;
-        entry.skipLabel = isSelected || orbitalQuiet;
+        entry.skipLabel = isSelected || (orbitalQuiet && !allowOrbitalLabel);
         result.push(entry);
       };
       if (orbitalQuiet) {
+        let emittedSelected = false;
         if (selectedFire && fires.includes(selectedFire)) {
           pushFire(selectedFire);
+          emittedSelected = true;
+        }
+        // Admit only bounded visible Spotlight matches in spotlight/isolate
+        // mode so highlighted fires remain visibly badged from globe altitude
+        // without surfacing ambient fires, flooding exclude mode, or spending
+        // the cap on far-side fires that horizon-culling discards.
+        if (
+          layerMatchesSpotlightTarget(id) &&
+          getSpotlightMode() !== 'exclude'
+        ) {
+          const { query } = components.rendering?.scenePorts?.() ?? {};
+          const canvas = layerState._viewer
+            ? canvasOf(layerState._viewer)
+            : null;
+          const vpW = Number(canvas?.clientWidth) || 0;
+          const vpH = Number(canvas?.clientHeight) || 0;
+          const project =
+            typeof query?.project === 'function' && vpW > 0 && vpH > 0
+              ? query.project
+              : null;
+          const matches = orbitalSpotlightMatches();
+          let admitted = 0;
+          for (
+            let i = 0;
+            i < matches.length &&
+            admitted < ORBITAL_SPOTLIGHT_MAX_FIRES &&
+            result.length < maxCount;
+            i++
+          ) {
+            const fire = matches[i];
+            if (emittedSelected && fire === selectedFire) continue;
+            const pos = components.model.firePosition(fire);
+            const cullPos = components.model.fireCullPosition?.(fire) ?? pos;
+            if (query?.isOccluded?.(cullPos)) continue;
+            if (project) {
+              const screen = project(pos);
+              if (
+                !screen ||
+                !Number.isFinite(screen.x) ||
+                !Number.isFinite(screen.y) ||
+                screen.x < 0 ||
+                screen.x > vpW ||
+                screen.y < 0 ||
+                screen.y > vpH
+              ) {
+                continue;
+              }
+            }
+            const spotId = fire?.id ?? fireId(fire);
+            if (!isSpotlightMatch(id, spotId, fire)) continue;
+            pushFire(fire, pos, 0, true);
+            admitted += 1;
+          }
+        } else if (Array.isArray(fires)) {
+          orbitalSpotlightCache.delete(fires);
         }
         return result;
       }

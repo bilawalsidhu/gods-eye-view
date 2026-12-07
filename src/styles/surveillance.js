@@ -1,26 +1,82 @@
 import { msg } from '../i18n/marker.js';
+import { SENSOR_WARP_GLSL } from './sensorWarp.js';
 
 /**
- * Night Vision / NVG — PVS-14 Image Intensifier Emulation
- * P43 phosphor green, intensifier tube bloom, circular vignette,
- * scintillation noise, honeycomb pattern, auto-gain, HUD overlay.
+ * Night Vision / NVG — Gen-3 image intensifier tube.
+ *
+ * A GaAs photocathode (more sensitive to red and near-infrared than the eye),
+ * a micro-channel plate that multiplies the signal and a P43 phosphor screen
+ * that lights it back up in yellow-green. The picture keeps deep blacks and
+ * readable midtones, and only point sources (fires, runway lights, aircraft
+ * strobes) bloom into the tube's halation. The intensifier's scintillation is
+ * fine per-pixel grain that steps 15 times a second (the style's `timeHz`),
+ * heavier in the dark where the tube has fewer photons to work with. The
+ * eyepiece's barrel lens and the round aperture come from `sensorWarp.js`,
+ * which the overlays and the click pick read too.
  *
  * Exposed uniforms:
- *   gain (0-1)        — intensifier gain (bloom + noise balance)
- *   bloom (0-1)       — bloom/halo intensity around bright sources
- *   scanlineStr (0-1) — scanline intensity (kept for compatibility)
- *   pixelation (1-6)  — intensifier tube resolution pixelation
+ *   gain (0-1)        — intensifier gain: brightness, and grain with it
+ *   bloom (0-1)       — halation around bright sources
+ *   scanlineStr (0-1) — the eyepiece display's faint raster lines
+ *   pixelation (1-6)  — tube resolution (1 = full detail)
  */
+
+/**
+ * Halation is an 11x11 Gaussian over samples four texels apart. Its weight
+ * exp(-(x² + y²) / 18) is a row weight times a column weight and the stage
+ * reads its input with nearest sampling, so this pass sums each row once per
+ * texel and the main pass sums eleven of those rows: 22 reads where one
+ * pass took 121, with the same result. The row sum is written across two
+ * 8-bit channels (whole 255ths in red, the remainder in green) so the pass
+ * keeps the default render target.
+ */
+const NVG_BLOOM_ROWS_SHADER = /* glsl */ `
+    uniform sampler2D colorTexture;
+    uniform vec2 colorTextureDimensions;
+    uniform float gain;
+    in vec2 v_textureCoordinates;
+
+    void main() {
+      vec2 texel = 1.0 / colorTextureDimensions;
+      float exposure = mix(1.1, 3.4, gain);
+      float rowSum = 0.0;
+      float rowW = 0.0;
+      for (int x = -5; x <= 5; x++) {
+        vec2 offset = vec2(float(x), 0.0) * texel * 4.0;
+        vec3 s = texture(colorTexture, v_textureCoordinates + offset).rgb;
+        float lum = dot(s, vec3(0.42, 0.45, 0.13)) * exposure;
+        float bright = smoothstep(0.55, 1.15, lum);
+        float w = exp(-float(x * x) / 18.0);
+        rowSum += bright * w;
+        rowW += w;
+      }
+      float scaled = rowSum / rowW * 255.0;
+      out_FragColor = vec4(floor(scaled) / 255.0, fract(scaled), 0.0, 1.0);
+    }
+  `;
+
 export const nightVisionShader = {
   name: 'surveillance',
+  // The grain and scintillation step at this rate, and an idle scene is
+  // redrawn at it while the style draws.
+  timeHz: 15,
+  passes: [
+    {
+      name: 'bloomRows',
+      texture: 'bloomRowsTexture',
+      uniforms: ['gain'],
+      fragmentShader: NVG_BLOOM_ROWS_SHADER,
+    },
+  ],
   uniforms: {
-    gain: { default: 0.55, min: 0, max: 1, label: msg('Gain') },
-    bloom: { default: 0.3, min: 0, max: 1, label: msg('Bloom') },
-    scanlineStr: { default: 1.0, min: 0, max: 1, label: msg('Scanlines') },
-    pixelation: { default: 2.5, min: 1, max: 6, label: msg('Pixelation') },
+    gain: { default: 0.5, min: 0, max: 1, label: msg('Gain') },
+    bloom: { default: 0.4, min: 0, max: 1, label: msg('Bloom') },
+    scanlineStr: { default: 0.15, min: 0, max: 1, label: msg('Scanlines') },
+    pixelation: { default: 1.0, min: 1, max: 6, label: msg('Pixelation') },
   },
   fragmentShader: /* glsl */ `
     uniform sampler2D colorTexture;
+    uniform sampler2D bloomRowsTexture;
     uniform vec2 colorTextureDimensions;
     uniform float intensity;
     uniform float time;
@@ -29,257 +85,109 @@ export const nightVisionShader = {
     uniform float scanlineStr;
     uniform float pixelation;
     in vec2 v_textureCoordinates;
-
-    // ── Noise functions ───────────────────────────────────
+${SENSOR_WARP_GLSL}
     float hash(vec2 p) {
       vec3 p3 = fract(vec3(p.xyx) * 0.1031);
       p3 += dot(p3, p3.yzx + 33.33);
       return fract((p3.x + p3.y) * p3.z);
     }
 
-    float valueNoise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      f = f * f * (3.0 - 2.0 * f);
-      float a = hash(i);
-      float b = hash(i + vec2(1.0, 0.0));
-      float c = hash(i + vec2(0.0, 1.0));
-      float d = hash(i + vec2(1.0, 1.0));
-      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    }
-
-    // ── Barrel distortion (NVG lens) ──────────────────────
-    vec2 barrelDistort(vec2 uv, float strength) {
-      vec2 c = uv * 2.0 - 1.0;
-      float r2 = dot(c, c);
-      float distort = 1.0 + r2 * strength * 0.5 + r2 * r2 * strength * 0.15;
-      c *= distort;
-      return c * 0.5 + 0.5;
-    }
-
-    // ── Honeycomb pattern (fiber optic plate texture) ─────
-    float honeycomb(vec2 uv) {
-      vec2 dims = colorTextureDimensions;
-      float scale = min(dims.x, dims.y) * 0.008;
-      vec2 p = uv * dims * scale;
-      // Hex grid
+    // The micro-channel plate's hexagonal fibre bundle, a few pixels across.
+    float channelPlate(vec2 px) {
       vec2 r = vec2(1.0, 1.732);
-      vec2 h = r * 0.5;
-      vec2 a = mod(p, r) - h;
-      vec2 b = mod(p - h, r) - h;
-      vec2 gv = dot(a, a) < dot(b, b) ? a : b;
-      float d = max(abs(gv.x), abs(gv.y * 0.577 + abs(gv.x) * 0.5));
-      return smoothstep(0.4, 0.45, d);
-    }
-
-    // ── 7-segment digit renderer ──────────────────────────
-    float segment(vec2 p, int seg) {
-      float s = 0.0;
-      if (seg == 0) s = step(0.2, p.x) * step(p.x, 0.8) * step(0.85, p.y) * step(p.y, 1.0);
-      if (seg == 1) s = step(0.7, p.x) * step(p.x, 0.9) * step(0.5, p.y) * step(p.y, 0.95);
-      if (seg == 2) s = step(0.7, p.x) * step(p.x, 0.9) * step(0.05, p.y) * step(p.y, 0.5);
-      if (seg == 3) s = step(0.2, p.x) * step(p.x, 0.8) * step(0.0, p.y) * step(p.y, 0.15);
-      if (seg == 4) s = step(0.1, p.x) * step(p.x, 0.3) * step(0.05, p.y) * step(p.y, 0.5);
-      if (seg == 5) s = step(0.1, p.x) * step(p.x, 0.3) * step(0.5, p.y) * step(p.y, 0.95);
-      if (seg == 6) s = step(0.2, p.x) * step(p.x, 0.8) * step(0.42, p.y) * step(p.y, 0.58);
-      return s;
-    }
-
-    float digit(vec2 p, int d) {
-      int masks[10] = int[10](0x7E, 0x30, 0x6D, 0x79, 0x33, 0x5B, 0x5F, 0x70, 0x7F, 0x7B);
-      int m = masks[d];
-      float s = 0.0;
-      for (int i = 0; i < 7; i++) {
-        if ((m >> (6 - i) & 1) == 1) s += segment(p, i);
-      }
-      return clamp(s, 0.0, 1.0);
-    }
-
-    // Render HH:MM:SS timestamp
-    float renderTimestamp(vec2 uv) {
-      vec2 tsOrigin = vec2(0.02, 0.03);
-      vec2 tsSize = vec2(0.22, 0.035);
-      vec2 p = (uv - tsOrigin) / tsSize;
-      if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 0.0;
-
-      int totalSec = int(mod(time, 86400.0));
-      int hours = totalSec / 3600;
-      int minutes = (totalSec % 3600) / 60;
-      int seconds = totalSec % 60;
-
-      float charWidth = 1.0 / 8.5;
-      int charIdx = int(p.x / charWidth);
-      float localX = mod(p.x, charWidth) / charWidth;
-      vec2 localP = vec2(localX, p.y);
-
-      int dv = -1;
-      if (charIdx == 0) dv = hours / 10;
-      else if (charIdx == 1) dv = hours % 10;
-      else if (charIdx == 2) return (step(0.3, localP.x) * step(localP.x, 0.7)) *
-                                    (step(0.2, localP.y) * step(localP.y, 0.4) + step(0.6, localP.y) * step(localP.y, 0.8));
-      else if (charIdx == 3) dv = minutes / 10;
-      else if (charIdx == 4) dv = minutes % 10;
-      else if (charIdx == 5) return (step(0.3, localP.x) * step(localP.x, 0.7)) *
-                                    (step(0.2, localP.y) * step(localP.y, 0.4) + step(0.6, localP.y) * step(localP.y, 0.8));
-      else if (charIdx == 6) dv = seconds / 10;
-      else if (charIdx == 7) dv = seconds % 10;
-
-      if (dv < 0 || dv > 9) return 0.0;
-      return digit(localP, dv);
-    }
-
-    // ── Crosshair (thin, subtle NVG reticle) ──────────────
-    float crosshair(vec2 uv) {
-      vec2 c = uv - 0.5;
-      float h = smoothstep(0.001, 0.0004, abs(c.y)) *
-                step(0.01, abs(c.x)) * step(abs(c.x), 0.025);
-      float v = smoothstep(0.001, 0.0004, abs(c.x)) *
-                step(0.01, abs(c.y)) * step(abs(c.y), 0.025);
-      return clamp(h + v, 0.0, 1.0);
+      vec2 p = px / 3.0;
+      vec2 a = mod(p, r) - r * 0.5;
+      vec2 b = mod(p - r * 0.5, r) - r * 0.5;
+      vec2 g = dot(a, a) < dot(b, b) ? a : b;
+      return smoothstep(0.18, 0.32, dot(g, g));
     }
 
     void main() {
       vec2 uv = v_textureCoordinates;
       vec2 dims = colorTextureDimensions;
       vec2 texel = 1.0 / dims;
+      vec3 original = texture(colorTexture, uv).rgb;
 
-      // ── Barrel distortion (NVG lens distortion) ─────────
-      float dist = 0.5 * intensity;
-      vec2 distUV = barrelDistort(uv, dist);
-
-      // ── Circular vignette mask (NVG tube field of view) ──
-      vec2 centered = uv * 2.0 - 1.0;
-      float aspect = dims.x / dims.y;
-      centered.x *= aspect;
-      float radius = length(centered);
-      float tubeMask = pow(1.0 - smoothstep(0.6, 1.05, radius), 0.7);
-      // Tube brightness falloff (center brightest)
-      float tubeShading = 1.0 - radius * radius * 0.3;
-      tubeShading = max(tubeShading, 0.0);
-
-      // If outside tube, render black
-      if (tubeMask < 0.001) {
-        out_FragColor = vec4(vec3(0.0), 1.0);
+      // ── Eyepiece lens and tube aperture (sensorWarp.js) ──
+      vec2 distUV = sensorBarrel(uv, SENSOR_NVG_K1 * intensity, SENSOR_NVG_K2 * intensity);
+      float radius = sensorApertureRadius(uv, dims);
+      float tubeMask = sensorTubeMask(radius);
+      if (tubeMask <= 0.0 || distUV.x < 0.0 || distUV.x > 1.0 || distUV.y < 0.0 || distUV.y > 1.0) {
+        out_FragColor = vec4(original * (1.0 - intensity), 1.0);
         return;
       }
 
-      // Black outside distorted area
-      if (distUV.x < 0.0 || distUV.x > 1.0 || distUV.y < 0.0 || distUV.y > 1.0) {
-        out_FragColor = vec4(vec3(0.0), 1.0);
-        return;
-      }
-
-      // ── Intensifier tube resolution pixelation ────────────
+      // ── Tube resolution ──
       float pixSize = mix(1.0, pixelation, intensity);
       vec2 snappedUV = floor(distUV * dims / pixSize) * pixSize / dims;
-      distUV = mix(distUV, snappedUV, intensity);
+      vec2 sampleUV = mix(distUV, snappedUV, intensity);
+      vec3 scene = texture(colorTexture, sampleUV).rgb;
 
-      vec4 original = texture(colorTexture, distUV);
+      // ── Photocathode: GaAs sees red and near-IR better than the eye ──
+      float lum = dot(scene, vec3(0.42, 0.45, 0.13));
+      float exposure = mix(0.65, 2.15, gain);
 
-      // ── Luminance ───────────────────────────────────────
-      float luma = dot(original.rgb, vec3(0.299, 0.587, 0.114));
+      // ── Tube response: a toe that keeps the blacks deep, a long linear
+      //    midtone and an exponential shoulder, so lit terrain stays textured
+      //    instead of clipping into flat neon ──
+      float signal = lum * exposure;
+      float response = 1.0 - exp(-1.25 * signal);
+      response = pow(response, 1.32);
 
-      // ── Auto-gain response ──────────────────────────────
-      // Higher gain = more amplification, more noise, more bloom
-      float gainLevel = mix(0.8, 2.5, gain);
-      float amplified = clamp(luma * gainLevel, 0.0, 1.0);
+      // Local contrast: a light unsharp step keeps the phosphor crisp.
+      float lumN = dot(texture(colorTexture, sampleUV + vec2(0.0, texel.y)).rgb, vec3(0.42, 0.45, 0.13));
+      float lumS = dot(texture(colorTexture, sampleUV - vec2(0.0, texel.y)).rgb, vec3(0.42, 0.45, 0.13));
+      float lumE = dot(texture(colorTexture, sampleUV + vec2(texel.x, 0.0)).rgb, vec3(0.42, 0.45, 0.13));
+      float lumW = dot(texture(colorTexture, sampleUV - vec2(texel.x, 0.0)).rgb, vec3(0.42, 0.45, 0.13));
+      float detail = lum - 0.25 * (lumN + lumS + lumE + lumW);
+      response = clamp(response + detail * exposure * 0.35, 0.0, 1.2);
 
-      // Slight contrast curve for gain response
-      amplified = pow(amplified, mix(1.2, 0.7, gain));
-
-      // ── Intensifier tube bloom (THE key NVG visual) ─────
-      // Bloom around bright sources — wider kernel for realistic halos
-      float bloomAccum = 0.0;
-      float bloomW = 0.0;
+      // ── Halation: the rows pass summed each row, the columns sum here ──
+      float halo = 0.0;
+      float haloW = 0.0;
       for (int y = -5; y <= 5; y++) {
-        for (int x = -5; x <= 5; x++) {
-          vec2 offset = vec2(float(x), float(y)) * texel * 4.0;
-          float sLuma = dot(texture(colorTexture, distUV + offset).rgb, vec3(0.299, 0.587, 0.114));
-          float bright = smoothstep(0.4, 0.9, sLuma * gainLevel);
-          float w = exp(-float(x * x + y * y) / 18.0);
-          bloomAccum += bright * w;
-          bloomW += w;
-        }
+        vec2 rows = texture(bloomRowsTexture, distUV + vec2(0.0, float(y)) * texel * 4.0).rg;
+        float w = exp(-float(y * y) / 18.0);
+        halo += (rows.r + rows.g / 255.0) * w;
+        haloW += w;
       }
-      bloomAccum /= bloomW;
+      halo /= haloW;
+      response += halo * bloom * 1.25 * (1.0 - 0.45 * clamp(response, 0.0, 1.0));
 
-      // Edge glow / corona on bright objects
-      float corona = bloomAccum * bloom * 1.5;
+      // ── Scintillation: photon-limited grain, strongest in the shadows,
+      //    re-rolled each clock step; plus rare single-pixel sparkles ──
+      // The clock's step, wrapped so the hash seeds stay precise for hours.
+      float frame = mod(floor(time * 15.0), 251.0);
+      vec2 grainPx = floor(gl_FragCoord.xy);
+      float grain = hash(grainPx + frame * vec2(37.0, 17.0)) +
+                    hash(grainPx * 1.618 + frame * vec2(11.0, 53.0)) - 1.0;
+      float shadow = 1.0 - smoothstep(0.0, 0.85, response);
+      response += grain * mix(0.055, 0.135, gain) * (0.4 + 0.6 * shadow) * intensity;
+      float sparkle = step(0.9988 - 0.0008 * gain, hash(grainPx * 0.731 + frame * vec2(91.0, 7.0)));
+      response += sparkle * shadow * 0.45 * gain * intensity;
+      response = max(response, 0.0);
 
-      // ── P43 phosphor green (530nm) with soft highlight shoulder ──
-      // Soft shoulder compression prevents sunlit terrain and bright urban roofs
-      // from clipping into solid neon green, preserving midtone map texture.
-      vec3 phosphor = vec3(0.16, 1.0, 0.22);
-      float tubeSignal = amplified + corona;
-      float compressed = tubeSignal / (1.0 + 0.42 * tubeSignal);
-      vec3 nvgColor = phosphor * compressed;
+      // ── Micro-channel plate and the eyepiece display's raster ──
+      response *= 1.0 - channelPlate(gl_FragCoord.xy) * 0.045 * intensity;
+      float raster = mod(floor(gl_FragCoord.y), 2.0);
+      response *= 1.0 - raster * scanlineStr * 0.22 * intensity;
 
-      // ── Scintillation (image intensifier sparkle noise) ──
-      // Base tube grain (slow, coherent)
-      vec2 grainCoord = uv * 120.0 + vec2(time * 0.5, time * 0.3);
-      float tubeGrain = valueNoise(grainCoord);
-      tubeGrain = (tubeGrain - 0.5) * mix(0.06, 0.2, gain) * intensity;
-      nvgColor += phosphor * tubeGrain;
+      // ── P43 phosphor: near-black green in the shadows, yellow-green
+      //    midtones, pale mint only where the screen genuinely saturates ──
+      vec3 phosphor = vec3(0.24, 1.0, 0.30);
+      vec3 phosphorHot = vec3(0.72, 1.0, 0.62);
+      float hot = smoothstep(0.76, 1.25, response);
+      vec3 nvg = response * mix(phosphor, phosphorHot, hot);
+      nvg = nvg / (1.0 + 0.18 * nvg);
+      nvg += vec3(0.004, 0.014, 0.007); // the screen's own faint glow
 
-      // More noise in dark areas (real gain response)
-      float darkNoise = (1.0 - amplified) * hash(uv * dims + vec2(time * 200.0, time * 300.0));
-      nvgColor += phosphor * darkNoise * 0.08 * gain * intensity;
+      // ── Tube shading: the centre is brightest, the rim vignettes out ──
+      nvg *= 1.0 - radius * radius * 0.12;
+      nvg *= tubeMask;
 
-      // ── Honeycomb fiber optic plate ─────────────────────
-      float hc = honeycomb(distUV);
-      nvgColor *= 1.0 - hc * 0.04 * intensity; // very subtle
-
-      // ── Scanlines (subtle, from the display) ────────────
-      float scanline = sin(distUV.y * dims.y * 1.2 + time * 2.0) * 0.5 + 0.5;
-      scanline = pow(scanline, 2.5);
-      nvgColor *= 1.0 - scanline * scanlineStr * 0.15 * intensity;
-
-      // ── Tube shading (brightness falloff from center) ───
-      nvgColor *= tubeShading;
-
-      // ── Circular vignette (dark edges, NVG tube shape) ──
-      nvgColor *= tubeMask;
-
-      // ── HUD Overlay ─────────────────────────────────────
-
-      // Top-left: "NVG" / "I²" label marker
-      vec2 labelArea = (uv - vec2(0.03, 0.92)) / vec2(0.06, 0.03);
-      if (labelArea.x >= 0.0 && labelArea.x <= 1.0 && labelArea.y >= 0.0 && labelArea.y <= 1.0) {
-        float lbl = step(0.1, labelArea.x) * step(labelArea.x, 0.9) *
-                    step(0.2, labelArea.y) * step(labelArea.y, 0.8);
-        nvgColor += phosphor * lbl * 0.3 * intensity;
-      }
-
-      // Gain indicator below label: "AUTO" marker (i18n-ignore: shader comment, not UI)
-      vec2 gainArea = (uv - vec2(0.03, 0.88)) / vec2(0.05, 0.025);
-      if (gainArea.x >= 0.0 && gainArea.x <= 1.0 && gainArea.y >= 0.0 && gainArea.y <= 1.0) {
-        float gLbl = step(0.1, gainArea.x) * step(gainArea.x, 0.9) *
-                     step(0.2, gainArea.y) * step(gainArea.y, 0.8);
-        nvgColor += phosphor * gLbl * 0.2 * intensity;
-      }
-
-      // Center crosshair (thin, subtle)
-      float ch = crosshair(uv);
-      nvgColor += phosphor * ch * 0.4 * intensity;
-
-      // Bottom-left: Timestamp (7-segment)
-      float ts = renderTimestamp(uv);
-      nvgColor += phosphor * ts * 0.6 * intensity;
-
-      // REC indicator — top-right (blinking)
-      vec2 recPos = uv - vec2(0.95, 0.94);
-      float recDot = smoothstep(0.008, 0.004, length(recPos));
-      float blink = step(0.5, fract(time * 0.8));
-      // REC dot in slightly warmer green
-      nvgColor += vec3(0.3, 1.0, 0.2) * recDot * blink * intensity;
-
-      // ── Final composite ─────────────────────────────────
-      nvgColor = clamp(nvgColor, 0.0, 1.0);
-
-      // Keep NVG output fully tube-masked at full intensity to avoid color bleed at the lens edge.
-      vec3 finalColor = mix(original.rgb, nvgColor * tubeMask, intensity);
-
-      out_FragColor = vec4(finalColor, 1.0);
+      // Blend against the same warped scene coordinate so fades never double-image.
+      vec3 warpedOriginal = texture(colorTexture, distUV).rgb;
+      out_FragColor = vec4(mix(warpedOriginal, clamp(nvg, 0.0, 1.0), intensity), 1.0);
     }
   `,
 };

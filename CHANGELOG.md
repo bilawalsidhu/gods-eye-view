@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- No more "an image is a URL, SVG, blob, canvas or atlas slot" in the console
+  while transit vehicles turn into views of their models: a vehicle draws its
+  flat glyph until the icons have moved to the GPU (Sameh Khamis,
+  @samehkhamis, #2176).
+- A tracked aircraft's trail no longer stalls the globe for up to a second
+  every few seconds: as it grows, only its newest line is drawn again, not the
+  whole trail. A dense trail (a fix every few seconds over hours) rebuilt all
+  its lines each time the aircraft passed a report or its track was read again
+  (Sameh Khamis, @samehkhamis, #2174).
+
 ## [0.4.0] — 2026-12-03 — Ask the Globe, Ride a Satellite, Tell a Story
 
 - A helicopter's box keeps its shape as its rotor turns, instead of being sized

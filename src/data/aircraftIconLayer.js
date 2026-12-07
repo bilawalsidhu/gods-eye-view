@@ -48,7 +48,10 @@ import { cssMetersPerPixel, iconDrawnPx } from './iconTrueSize.js';
 import { aircraftRecedeSpec } from './aircraftRecession.js';
 import { TIMELINE_UNSEEN_MS } from '../time/timelineFixes.js';
 import { fleetColor } from './fleetModelDraw.js';
-import { placeAircraftAt } from '../layers/flights/placed.js';
+import {
+  forgetPlacedAircraft,
+  placeAircraftAt,
+} from '../layers/flights/placed.js';
 import { fnv1a } from './fnv1a.js';
 import { isEmergency } from './aircraftEmergency.js';
 import {
@@ -611,7 +614,15 @@ export function createAircraftIcons({
   // A live contact's placed position at a wall time, or null.
   const placeAt = placement
     ? (icao24, wallMs, info, history, out) =>
-        placeAircraftAt(placement, icao24, wallMs, info, history, out)
+        placeAircraftAt(
+          placement,
+          icao24,
+          wallMs,
+          info,
+          history,
+          out,
+          services.groundFloor?.cachedGroundFloor,
+        )
     : null;
   /** The focus pass's scratch position. */
   const focusPosition = { x: 0, y: 0, z: 0 };
@@ -1683,7 +1694,7 @@ export function createAircraftIcons({
     parts.rendering._releaseModel(icao24);
     state.records.forget(icao24);
     // The host-supplied placement, if any, forgets it as well.
-    services.placement?.forget(icao24);
+    forgetPlacedAircraft(services.placement, [icao24]);
     state._positionHistory.delete(icao24);
     state._displayCourse.delete(icao24);
     state._groundSnap.forget(icao24);

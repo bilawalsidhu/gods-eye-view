@@ -75,11 +75,17 @@ import { fakeSceneQuery } from '../testSupport/fakeCesiumScene.mjs';
 import { bindRenderer, cameraOf } from '../render/rendererOf.js';
 import { entityFollowTarget, isFollowing } from '../data/followed.js';
 import {
+  beginSpotlightReconcile,
   clearSpotlight,
+  endSpotlightReconcile,
+  getSpotlightLiveCount,
   getSpotlightState,
   isSpotlightActive,
   isSpotlightMatch,
+  spotlightVisit,
 } from '../data/spotlight.js';
+import { formatResultCardView } from './voiceCardPresentation.js';
+import { worldClock } from '../time/worldClock.js';
 import { installPlacePick } from '../ui/placePick.js';
 import { _setAirportsFetchForTest } from '../data/airports.js';
 import {
@@ -12607,16 +12613,28 @@ test('the Spotlight chip translates generated labels at render time and preserve
   assert.equal(badRegion.ok, false);
   assert.match(badRegion.error, /resolve_area/);
 
-  // Scoped (non-anywhere) analyst_query spotlights tag spec.idScopedOnly = true
-  // so history restoration never widens them globally.
+  // Scoped (non-anywhere) analyst_query spotlights compile a live spatial
+  // region into spec.region (so every matching contact highlights without
+  // truncating to the top-N rows and history restoration preserves scope),
+  // while followUp queries tag spec.idScopedOnly = true.
   await runner('analyst_query', {
     layers: ['flights'],
-    scope: { kind: 'radius', lat: 10, lon: 20, radiusKm: 100 },
+    scope: { kind: 'radius', center: { lat: 10, lon: 20 }, km: 100 },
     spotlight: true,
   });
   const scopedSpot = getSpotlightState();
   assert.equal(scopedSpot.active, true);
-  assert.equal(scopedSpot.spec?.idScopedOnly, true);
+  assert.deepEqual(scopedSpot.spec?.region, {
+    center: { lat: 10, lon: 20 },
+    radiusKm: 100,
+  });
+  await runner('analyst_query', {
+    followUp: true,
+    spotlight: true,
+  });
+  const followUpSpot = getSpotlightState();
+  assert.equal(followUpSpot.active, true);
+  assert.equal(followUpSpot.spec?.idScopedOnly, true);
 });
 
 function pendingPanelRead(
@@ -12939,4 +12957,1150 @@ test('a wildlife item card coarsened by its source during the read does not expo
       (item?.approximateCellCenter && item.lat !== 45.123),
     `panel.item keeps the earlier point: ${JSON.stringify(ctx.panel)}`,
   );
+});
+
+const HORMUZ_SCOPE = {
+  name: 'Strait of Hormuz',
+  center: { lat: 26.56, lon: 56.25 },
+  radiusKm: 130,
+  source: 'curated-places',
+  approximate: true,
+};
+const SF_BBOX = { south: 36, west: -124, north: 39, east: -121 };
+
+const vesselRow = (id, mmsi, extra = {}) => ({
+  id,
+  vesselId: mmsi,
+  mmsi,
+  name: id,
+  lat: 26.56,
+  lon: 56.25,
+  speedKts: 11,
+  courseDeg: 110,
+  shipType: 'Tanker',
+  vesselCategory: 'tankers',
+  flag: 'HK',
+  ...extra,
+});
+
+function flyingVoiceViewer({
+  lat = 37.77,
+  lon = -122.42,
+  height = 500_000,
+} = {}) {
+  const flights = [];
+  const positionCartographic = {
+    latitude: Cesium.Math.toRadians(lat),
+    longitude: Cesium.Math.toRadians(lon),
+    height,
+  };
+  const syncCarto = (cartesian, nextHeight) => {
+    const carto = cartesian && Cesium.Cartographic.fromCartesian(cartesian);
+    if (!carto) return;
+    positionCartographic.latitude = carto.latitude;
+    positionCartographic.longitude = carto.longitude;
+    positionCartographic.height = nextHeight ?? carto.height;
+  };
+  return bindFakeCesiumCamera({
+    flights,
+    clock: { onTick: { addEventListener: () => () => {} } },
+    scene: {
+      globe: null,
+      canvas: {
+        clientWidth: 1280,
+        clientHeight: 720,
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    },
+    camera: {
+      positionCartographic,
+      moveEnd: { addEventListener: () => () => {} },
+      cancelFlight() {},
+      computeViewRectangle() {
+        const half = Math.max(
+          1,
+          Math.min(20, positionCartographic.height / 100_000),
+        );
+        const cLat = Cesium.Math.toDegrees(positionCartographic.latitude);
+        const cLon = Cesium.Math.toDegrees(positionCartographic.longitude);
+        return Cesium.Rectangle.fromDegrees(
+          cLon - half,
+          cLat - half,
+          cLon + half,
+          cLat + half,
+        );
+      },
+      flyTo(opts) {
+        flights.push(opts);
+        syncCarto(opts?.destination);
+        opts?.complete?.();
+      },
+      flyToBoundingSphere(sphere, opts) {
+        flights.push({ sphere, ...opts });
+        syncCarto(
+          sphere?.center,
+          opts?.offset?.range || Math.max(200_000, (sphere?.radius || 0) * 2),
+        );
+        opts?.complete?.();
+      },
+      lookAt() {},
+      lookAtTransform() {},
+    },
+  });
+}
+
+function makeSpotlightRunner(
+  t,
+  {
+    modules,
+    camera,
+    styleManager = {},
+    region = null,
+    resolveNamedScope = region ? async () => region : null,
+    onToggle = null,
+    withActivity = false,
+  } = {},
+) {
+  clearSpotlight();
+  const toggled = [];
+  const listeners = new Set();
+  const defs = Object.fromEntries(
+    Object.entries(modules).map(([id, raw]) => [
+      id,
+      raw === false
+        ? {
+            enabled: false,
+            getStats: () => ({ count: 0 }),
+            getAnalystRecords: () => [],
+          }
+        : Array.isArray(raw)
+          ? {
+              getStats: () => ({ count: raw.length, lastUpdate: Date.now() }),
+              getAnalystRecords: () => raw,
+            }
+          : raw,
+    ]),
+  );
+  const enabledSet = new Set(
+    Object.entries(defs)
+      .filter(([, def]) => def.enabled !== false)
+      .map(([id]) => id),
+  );
+  const dataManager = fakeVoiceManager(
+    Object.entries(defs).map(([id, def]) => [id, { module: def }]),
+    {
+      isEnabled: (id) => enabledSet.has(id),
+      getAll: () =>
+        Object.entries(defs).map(([id, def]) => ({
+          id,
+          name: id,
+          enabled: enabledSet.has(id),
+          stats: def.getStats?.() || {},
+        })),
+      async setEnabled(id, on) {
+        if (on) enabledSet.add(id);
+        else enabledSet.delete(id);
+        toggled.push([id, on]);
+        onToggle?.(id, on);
+        return true;
+      },
+      ...(withActivity
+        ? {
+            subscribeActivity: (fn) => {
+              listeners.add(fn);
+              return () => listeners.delete(fn);
+            },
+          }
+        : {}),
+    },
+  );
+  const viewer = flyingVoiceViewer(camera);
+  const run = createActionRunner({
+    viewer,
+    styleManager,
+    dataManager,
+    ...(resolveNamedScope ? { areaOptions: { resolveNamedScope } } : {}),
+  });
+  t.after(() => {
+    run.dispose();
+    clearSpotlight();
+    worldClock.goLive();
+  });
+  return {
+    run,
+    viewer,
+    toggled,
+    emitActivity: (change) => {
+      for (const fn of [...listeners]) fn(change);
+    },
+  };
+}
+
+function makeAisCoverageRunner(
+  t,
+  {
+    appliedArea,
+    region = HORMUZ_SCOPE,
+    resolveNamedScope,
+    camera,
+    lastUpdate = Date.now(),
+    appliedGeneration = 1,
+    loading,
+    rows = [],
+    extraModules = {},
+    withActivity = false,
+  } = {},
+) {
+  let currentRows = rows;
+  let currentStats = {
+    count: rows.length,
+    lastUpdate,
+    appliedArea,
+    appliedGeneration,
+    appliedAtMs: null,
+    ...(loading !== undefined ? { loading } : {}),
+  };
+  const ctx = makeSpotlightRunner(t, {
+    camera:
+      camera ??
+      (region?.center ? { ...region.center, height: 300_000 } : undefined),
+    region,
+    resolveNamedScope,
+    withActivity,
+    modules: {
+      'ais-live-vessels': {
+        getStats: () => currentStats,
+        getAnalystRecords: () => currentRows,
+      },
+      ...extraModules,
+    },
+  });
+  return {
+    ...ctx,
+    setSnapshot(nextStats, nextRows = currentRows) {
+      currentRows = nextRows;
+      currentStats = { ...currentStats, count: nextRows.length, ...nextStats };
+    },
+  };
+}
+
+test('analyst_query show=highlight ranks top 5 rows while highlighting all matches and exposing full card counts', async (t) => {
+  const vessels = Array.from({ length: 8 }, (_, index) =>
+    vesselRow(`TANKER-${index + 1}`, `47700000${index + 1}`, {
+      lat: 26.5 + index * 0.02,
+      lon: 56.2 + index * 0.02,
+      speedKts: 10 + index,
+    }),
+  );
+  const cargo = vesselRow('CARGO-1', '477999001', {
+    lat: 26.51,
+    lon: 56.25,
+    shipType: 'Cargo',
+    vesselCategory: 'cargo',
+  });
+  const all = [...vessels, cargo];
+  const { run } = makeAisCoverageRunner(t, {
+    appliedArea: { south: 25, west: 55, north: 28, east: 58 },
+    camera: { lat: 26.55, lon: 56.25, height: 400_000 },
+    region: null,
+    rows: all,
+  });
+
+  const result = await run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'radius', center: { lat: 26.55, lon: 56.25 }, km: 100 },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+    show: 'highlight',
+    limit: 5,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.show, 'highlight');
+  assert.equal(result.count, 8);
+  assert.equal(result.items.length, 5);
+  assert.equal(result.complete, true);
+  assert.equal(result.coverageStatus, 'ready');
+
+  beginSpotlightReconcile('ais-live-vessels');
+  for (const row of all) {
+    spotlightVisit(
+      'ais-live-vessels',
+      row.vesselId,
+      {
+        id: row.vesselId,
+        mmsi: row.mmsi,
+        name: row.name,
+        lat: row.lat,
+        lon: row.lon,
+        speed: row.speedKts,
+        course: row.courseDeg,
+        type: row.shipType,
+      },
+      row.id,
+    );
+  }
+  endSpotlightReconcile('ais-live-vessels');
+  assert.equal(getSpotlightLiveCount(), 8);
+  assert.equal(isSpotlightMatch('ais-live-vessels', 'CARGO-1', cargo), false);
+
+  const card = formatResultCardView(presentResult('analyst_query', result));
+  assert.equal(card.totalCount, 8);
+  assert.equal(card.shownCount, 5);
+  assert.equal(card.complete, true);
+  assert.equal(card.coverageStatus, 'ready');
+  assert.equal(card.show, 'highlight');
+  assert.equal(card.referents.length, 5);
+  for (const row of card.referents) {
+    assert.equal(row.layerId, 'ais-live-vessels');
+    assert.ok(typeof row.id === 'string' && row.id.startsWith('47700000'));
+    assert.equal(Number.isFinite(row.lat), true);
+    assert.equal(Number.isFinite(row.lon), true);
+  }
+});
+
+test('outsideView diagnostic stays read-only and never overwrites Spotlight or follow-up memory', async (t) => {
+  const farFlight = {
+    id: 'DAL999',
+    icao24: 'a99999',
+    callsign: 'DAL999',
+    operator: 'Delta Air Lines',
+    aircraftClass: 'airliner',
+    lat: 51.5,
+    lon: -0.1,
+  };
+  const { run } = makeSpotlightRunner(t, {
+    camera: { lat: 37.77, lon: -122.42, height: 400_000 },
+    modules: { flights: [farFlight] },
+  });
+
+  const first = await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'callsign', op: 'eq', value: 'DAL999' }],
+    show: 'highlight',
+  });
+  assert.equal(first.ok, true);
+  assert.equal(first.count, 1);
+  const beforeSpec = getSpotlightState().spec;
+
+  const inView = await run('analyst_query', {
+    layers: ['flights'],
+    scope: { kind: 'view' },
+    filters: [{ field: 'callsign', op: 'eq', value: 'DAL999' }],
+    show: 'only',
+  });
+  assert.equal(inView.ok, true);
+  assert.equal(inView.count, 0);
+  assert.equal(inView.outsideView?.count, 1);
+  assert.equal(getSpotlightState().mode, 'isolate');
+  assert.notEqual(getSpotlightState().spec, beforeSpec);
+  assert.equal(isSpotlightMatch('flights', 'DAL999', farFlight), false);
+
+  const followUp = await run('analyst_query', { followUp: true, show: 'list' });
+  assert.equal(followUp.ok, true);
+  assert.equal(followUp.count, 0);
+});
+
+test('analyst_query atomically refuses Cockpit camera lock before touching layers or Spotlight', async (t) => {
+  const { run, toggled } = makeSpotlightRunner(t, {
+    styleManager: { getCockpitState: () => ({ active: true }) },
+    resolveNamedScope: async (name) =>
+      /hormuz/i.test(name) ? HORMUZ_SCOPE : null,
+    modules: { 'ais-live-vessels': false },
+  });
+
+  const refused = await run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+    show: 'highlight',
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.code, 'COCKPIT_CAMERA_LOCKED');
+  assert.deepEqual(toggled, []);
+  assert.equal(isSpotlightActive(), false);
+});
+
+test('analyst_query refuses invalid semantic enums and broad only/hide before side effects', async (t) => {
+  const { run, toggled } = makeSpotlightRunner(t, {
+    modules: { 'ais-live-vessels': false, flights: false, satellites: false },
+  });
+
+  const cases = [
+    [
+      'ais-live-vessels',
+      ['vesselCategory', 'submarines'],
+      'highlight',
+      'BAD_VALUE',
+      'tankers',
+    ],
+    [
+      'flights',
+      ['aircraftClass', 'spaceship'],
+      'highlight',
+      'BAD_VALUE',
+      'helicopter',
+    ],
+    [
+      'satellites',
+      ['satelliteClass', 'deathstar'],
+      'highlight',
+      'BAD_VALUE',
+      'starlink',
+    ],
+    ['ais-live-vessels', ['flag', 'Atlantisian'], 'highlight', 'BAD_VALUE'],
+    ['flights', null, 'blink'],
+    ['flights', null, 'only', 'BROAD_VISIBILITY_CHANGE'],
+    ['flights', null, 'hide', 'BROAD_VISIBILITY_CHANGE'],
+  ];
+
+  for (const [layer, pair, show, code, expectAllowed] of cases) {
+    const res = await run('analyst_query', {
+      layers: [layer],
+      scope: { kind: 'anywhere' },
+      show,
+      ...(pair
+        ? { filters: [{ field: pair[0], op: 'eq', value: pair[1] }] }
+        : {}),
+    });
+    assert.equal(res.ok, false);
+    if (code) assert.equal(res.code, code);
+    if (expectAllowed) {
+      assert.ok(
+        Array.isArray(res.allowed) && res.allowed.includes(expectAllowed),
+      );
+    }
+  }
+  assert.deepEqual(toggled, []);
+  assert.equal(isSpotlightActive(), false);
+});
+
+test('multi-layer show=only and show=hide keep explicit layers and emit a clean wire spec', async (t) => {
+  const { run } = makeSpotlightRunner(t, {
+    camera: { lat: 38.9, lon: -77.0, height: 400_000 },
+    modules: {
+      flights: [
+        {
+          id: 'DAL1',
+          callsign: 'DAL1',
+          aircraftClass: 'helicopter',
+          lat: 38.9,
+          lon: -77.0,
+        },
+      ],
+      military: [
+        {
+          id: 'PAT1',
+          callsign: 'PAT1',
+          aircraftClass: 'helicopter',
+          military: true,
+          lat: 38.9,
+          lon: -77.0,
+        },
+      ],
+    },
+  });
+
+  for (const [show, expectedMode] of [
+    ['only', 'isolate'],
+    ['hide', 'exclude'],
+  ]) {
+    const res = await run('analyst_query', {
+      layers: ['flights', 'military'],
+      scope: { kind: 'radius', center: { lat: 38.9, lon: -77.0 }, km: 50 },
+      show,
+    });
+    assert.equal(res.ok, true);
+    const state = getSpotlightState();
+    assert.equal(state.mode, expectedMode);
+    assert.deepEqual(state.spec?.layers, ['flights', 'military']);
+    assert.equal(state.spec?.filters, undefined);
+    assert.equal(state.spec?.coverageStatus, undefined);
+    assert.equal(state.spec?.complete, undefined);
+  }
+});
+
+test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination coverage, and reports loading on timeout', async (t) => {
+  const query = {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+    show: 'highlight',
+  };
+  const { run, viewer, setSnapshot, emitActivity } = makeAisCoverageRunner(t, {
+    camera: { lat: 37.77, lon: -122.42, height: 500_000 },
+    appliedArea: SF_BBOX,
+    withActivity: true,
+    rows: [
+      vesselRow('SF-1', '366000001', { lat: 37.77, lon: -122.42, flag: 'US' }),
+    ],
+  });
+
+  const pending = run('analyst_query', query);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(viewer.flights.length >= 1, 'auto-fly moves camera to Hormuz');
+
+  setSnapshot({ lastUpdate: Date.now(), appliedGeneration: 2 });
+  emitActivity({ type: 'data-updated', layerId: 'ais-live-vessels' });
+  let settledEarly = false;
+  pending.then(() => {
+    settledEarly = true;
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(settledEarly, false, 'stale SF snapshot must not settle Hormuz');
+
+  setSnapshot(
+    {
+      lastUpdate: Date.now(),
+      appliedArea: { south: 24.5, west: 54.0, north: 28.5, east: 58.5 },
+      appliedGeneration: 3,
+    },
+    [vesselRow('HORMUZ-1', '477111222')],
+  );
+  emitActivity({ type: 'data-updated', layerId: 'ais-live-vessels' });
+
+  const ready = await pending;
+  assert.equal(ready.ok, true);
+  assert.equal(ready.coverageStatus, 'ready');
+  assert.equal(ready.complete, true);
+  assert.equal(ready.count, 1);
+  assert.equal(ready.items[0].id, 'HORMUZ-1');
+
+  const cold = makeAisCoverageRunner(t, {
+    camera: { lat: 37.77, lon: -122.42, height: 500_000 },
+    appliedArea: SF_BBOX,
+  });
+  const loading = await cold.run('analyst_query', query);
+  assert.equal(loading.ok, true);
+  assert.equal(loading.coverageStatus, 'loading');
+  assert.equal(loading.complete, false);
+  assert.equal(loading.count, null);
+  assert.equal(isSpotlightActive(), true);
+  const card = formatResultCardView(presentResult('analyst_query', loading));
+  assert.match(card.title, /Loading/i);
+  assert.doesNotMatch(card.title, /\b0\b/);
+  assert.equal(card.totalCount, null);
+  assert.equal(card.coverageStatus, 'loading');
+});
+
+test('clear_spotlight during a pending analyst_query loading wait cancels cleanly even when Spotlight was inactive', async (t) => {
+  const { run } = makeAisCoverageRunner(t, {
+    camera: { lat: 37.77, lon: -122.42, height: 500_000 },
+    appliedArea: SF_BBOX,
+    withActivity: true,
+  });
+
+  assert.equal(isSpotlightActive(), false);
+  const pending = run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+    show: 'highlight',
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await run('clear_spotlight', {})).ok, true);
+
+  const cancelled = await pending;
+  assert.equal(cancelled.ok, false);
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(isSpotlightActive(), false);
+});
+
+test('analyst_query checks production circle AIS footprint, rejects unsupported visual layers, and compacts large polygons in tool output', async (t) => {
+  const { run } = makeAisCoverageRunner(t, {
+    camera: { lat: 40, lon: -100, height: 6_000_000 },
+    appliedArea: { lat: 40, lon: -100, radiusKm: 400 },
+    loading: true,
+    extraModules: { bikeshare: [{}] },
+  });
+
+  const badVisual = await run('analyst_query', {
+    layers: ['bikeshare'],
+    show: 'only',
+    filters: [{ field: 'bikesAvailable', op: 'gt', value: 1 }],
+  });
+  assert.equal(badVisual.ok, false);
+  assert.equal(badVisual.code, 'UNSUPPORTED_SPOTLIGHT_LAYER');
+  assert.equal(isSpotlightActive(), false);
+
+  const outcome = await run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+    show: 'highlight',
+  });
+  assert.equal(outcome.ok, true);
+  assert.equal(outcome.autoFlew, true);
+  assert.equal(outcome.coverageStatus, 'loading');
+  assert.equal(outcome.count, null);
+  await run('clear_spotlight', {});
+
+  const bigRing = Array.from({ length: 400 }, (_, i) => {
+    const a = (i / 400) * Math.PI * 2;
+    return [56.25 + Math.cos(a) * 0.8, 26.56 + Math.sin(a) * 0.8];
+  });
+  bigRing.push(bigRing[0]);
+  const poly = makeAisCoverageRunner(t, {
+    camera: { lat: 26.56, lon: 56.25, height: 400_000 },
+    appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 300 },
+    appliedGeneration: 2,
+    region: {
+      name: 'Big Polygon Region',
+      geometry: { type: 'Polygon', coordinates: [bigRing] },
+      bbox: [55.4, 25.7, 57.1, 27.4],
+      center: { lat: 26.56, lon: 56.25 },
+      source: 'curated-places',
+    },
+    rows: [vesselRow('T1', '477111222', { name: 'GULF TANKER' })],
+  });
+  const polyRes = await poly.run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Big Polygon Region' },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+    show: 'highlight',
+  });
+  assert.equal(polyRes.ok, true);
+  assert.equal(polyRes.count, 1);
+  assert.equal(polyRes.spotlight.active, true);
+  assert.equal('spec' in polyRes.spotlight, false);
+  assert.ok(JSON.stringify(polyRes.spotlight).length < 512);
+});
+
+test('analyst_query AIS coverage footprint: circle radius, Suez polygon, radial precedence over gazetteer bbox, and healthy empty snapshot', async (t) => {
+  // 1) Circle footprint & named radial precedence over gazetteer bbox:
+  //    - 10 km snapshot vs 100 km Hormuz -> loading
+  //    - Bosphorus (50 km radius, smaller bbox) vs 30 km snapshot -> loading
+  //    - Hormuz (91 km radius, larger bbox) vs 110 km snapshot -> ready/0
+  const hormuz91 = {
+    name: 'Strait of Hormuz',
+    center: { lat: 26.5667, lon: 56.25 },
+    radiusKm: 91,
+    bbox: [55.2, 25.8, 57.3, 27.2],
+    source: 'approximate',
+    approximate: true,
+  };
+  const radialCases = [
+    {
+      appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 10 },
+      region: {
+        name: 'Strait of Hormuz',
+        center: { lat: 26.56, lon: 56.25 },
+        radiusKm: 100,
+        source: 'curated-places',
+      },
+      status: 'loading',
+      complete: false,
+      count: null,
+    },
+    {
+      appliedArea: { lat: 41.12, lon: 29.08, radiusKm: 30 },
+      region: {
+        name: 'Bosphorus Strait',
+        center: { lat: 41.12, lon: 29.08 },
+        radiusKm: 50,
+        bbox: [28.9, 40.96, 29.22, 41.28],
+        source: 'approximate',
+        approximate: true,
+      },
+      status: 'loading',
+      complete: false,
+      count: null,
+    },
+    {
+      appliedArea: { lat: 26.5667, lon: 56.25, radiusKm: 110 },
+      region: hormuz91,
+      status: 'ready',
+      complete: true,
+      count: 0,
+    },
+  ];
+  for (const { appliedArea, region, status, complete, count } of radialCases) {
+    const { run } = makeAisCoverageRunner(t, { appliedArea, region });
+    const res = await run('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'region', name: region.name },
+      show: 'highlight',
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.coverageStatus, status);
+    assert.equal(res.complete, complete);
+    assert.equal(res.count, count);
+  }
+
+  // 2) Suez Canal polygon (bbox without radiusKm) rejects a 10 km midpoint snapshot
+  //    in both show:'highlight' and show:'list' (without moving the camera on list).
+  const suez = makeAisCoverageRunner(t, {
+    camera: { lat: 30.585, lon: 32.34, height: 300_000 },
+    appliedArea: { lat: 30.585, lon: 32.34, radiusKm: 10 },
+    region: {
+      name: 'Suez Canal',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [32.2, 29.9],
+            [32.5, 29.9],
+            [32.5, 31.27],
+            [32.2, 31.27],
+            [32.2, 29.9],
+          ],
+        ],
+      },
+      bbox: [32.2, 29.9, 32.5, 31.27],
+      source: 'curated-places',
+    },
+  });
+  const suezHighlight = await suez.run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Suez Canal' },
+    show: 'highlight',
+  });
+  assert.equal(suezHighlight.ok, true);
+  assert.equal(suezHighlight.coverageStatus, 'loading');
+  assert.equal(suezHighlight.complete, false);
+  assert.equal(suezHighlight.count, null);
+  await suez.run('clear_spotlight', {});
+
+  const flightsBeforeList = suez.viewer.flights.length;
+  const suezList = await suez.run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Suez Canal' },
+    show: 'list',
+  });
+  assert.equal(suezList.ok, false);
+  assert.equal(suezList.code, 'NOT_READY');
+  assert.equal(suezList.coverageStatus, 'loading');
+  assert.equal(suezList.complete, false);
+  assert.equal(suezList.count, null);
+  assert.equal(suez.viewer.flights.length, flightsBeforeList);
+
+  // 3) Healthy empty AIS snapshot (`lastUpdate: null`, `appliedGeneration: 1`)
+  //    reports ready/0 in both list and highlight.
+  const emptyHealthy = makeAisCoverageRunner(t, {
+    lastUpdate: null,
+    appliedGeneration: 1,
+    appliedArea: { lat: 26.5667, lon: 56.25, radiusKm: 110 },
+    region: hormuz91,
+  });
+  for (const show of ['list', 'highlight']) {
+    const res = await emptyHealthy.run('analyst_query', {
+      layers: ['ais-live-vessels'],
+      scope: { kind: 'region', name: 'Strait of Hormuz' },
+      show,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.coverageStatus, 'ready');
+    assert.equal(res.complete, true);
+    assert.equal(res.count, 0);
+  }
+});
+
+test('analyst_query mixed-layer historical exclusion, paused worldClock earthquake ageHours, and fire key preservation', async (t) => {
+  // 1) Mixed-layer historical query excludes enabled live-only AIS and preserves
+  //    partial coverage across immediate followUp (with omitted or repeated layers).
+  const historicalMs = Date.now() - 48 * 3_600_000;
+  worldClock.seek(historicalMs);
+  worldClock.pause();
+  let eqEnabled = false;
+  const mixed = makeSpotlightRunner(t, {
+    camera: { lat: 35.68, lon: 139.76, height: 400_000 },
+    region: {
+      name: 'Tokyo Bay',
+      center: { lat: 35.68, lon: 139.76 },
+      radiusKm: 200,
+      source: 'curated-places',
+    },
+    onToggle: (id, on) => {
+      if (id === 'earthquakes') eqEnabled = on;
+    },
+    modules: {
+      'ais-live-vessels': {
+        getStats: () => ({
+          count: 1,
+          lastUpdate: Date.now(),
+          appliedArea: { lat: 35.68, lon: 139.76, radiusKm: 500 },
+          appliedGeneration: 1,
+          appliedAtMs: null,
+          timelineKnowsAt: () => false,
+        }),
+        getAnalystRecords: () => [
+          vesselRow('STALE LIVE', '431000111', { lat: 35.68, lon: 139.76 }),
+        ],
+      },
+      earthquakes: {
+        enabled: false,
+        getStats: () => ({
+          count: eqEnabled ? 1 : 0,
+          lastUpdate: eqEnabled ? Date.now() : null,
+        }),
+        getAnalystRecords: () =>
+          eqEnabled
+            ? [
+                {
+                  id: 'us-hist-1',
+                  place: 'Near Tokyo',
+                  lat: 35.7,
+                  lon: 139.8,
+                  magnitude: 5.4,
+                  time: historicalMs - 30 * 60_000,
+                },
+              ]
+            : [],
+      },
+    },
+  });
+  const mixedRes = await mixed.run('analyst_query', {
+    layers: ['ais-live-vessels', 'earthquakes'],
+    scope: { kind: 'region', name: 'Tokyo Bay' },
+    show: 'list',
+    enableLayers: true,
+  });
+  assert.equal(mixedRes.ok, true);
+  assert.equal(mixedRes.partial, true);
+  assert.equal(mixedRes.coverageStatus, 'partial');
+  assert.ok(mixedRes.unanswered?.includes('ais-live-vessels'));
+  assert.equal(mixedRes.count, 1);
+  assert.deepEqual(
+    mixedRes.items.map((item) => item.layerKey),
+    ['earthquakes'],
+  );
+
+  for (const extra of [{}, { layers: ['ais-live-vessels', 'earthquakes'] }]) {
+    const followUp = await mixed.run('analyst_query', {
+      ...extra,
+      followUp: true,
+      show: 'list',
+    });
+    assert.equal(followUp.ok, true);
+    assert.equal(followUp.partial, true);
+    assert.equal(followUp.complete, false);
+    assert.equal(followUp.coverageStatus, 'partial');
+    assert.ok(followUp.unanswered?.includes('ais-live-vessels'));
+    assert.equal(followUp.count, 1);
+  }
+
+  // 2) Paused worldClock earthquake ageHours parity (30m before paused clock < 1h).
+  const fiveHoursAgo = Date.now() - 5 * 3_600_000;
+  worldClock.seek(fiveHoursAgo + 30 * 60_000);
+  worldClock.pause();
+  const quake = makeSpotlightRunner(t, {
+    camera: { lat: 35.7, lon: 139.8, height: 400_000 },
+    modules: {
+      earthquakes: [
+        {
+          id: 'us-age-1',
+          place: '30m Before Clock',
+          lat: 35.7,
+          lon: 139.8,
+          magnitude: 6.1,
+          timeMs: fiveHoursAgo,
+        },
+      ],
+    },
+  });
+  const quakeRes = await quake.run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'ageHours', op: 'lt', value: 1 }],
+    show: 'highlight',
+  });
+  assert.equal(quakeRes.ok, true);
+  assert.equal(quakeRes.count, 1);
+  assert.equal(quakeRes.items[0].id, 'us-age-1');
+  worldClock.goLive();
+
+  // 3) Fire detection key (`firms:...`) survives compactAnalystItem and card rows.
+  const fireKey = 'firms:VIIRS_SNPP:34.1234:-118.5678:2026-12-05';
+  const fire = makeSpotlightRunner(t, {
+    camera: { lat: 34.12, lon: -118.57, height: 300_000 },
+    modules: {
+      'local-firms': [
+        {
+          id: 'FIRE-00012',
+          key: fireKey,
+          lat: 34.1234,
+          lon: -118.5678,
+          frp: 82.4,
+          brightness: 345,
+          confidence: 'high',
+        },
+      ],
+    },
+  });
+  const fireRes = await fire.run('analyst_query', {
+    layers: ['local-firms'],
+    scope: { kind: 'anywhere' },
+    show: 'list',
+  });
+  assert.equal(fireRes.ok, true);
+  assert.equal(fireRes.items[0].key, fireKey);
+  const card = formatResultCardView({
+    display: fireRes.display,
+    referents: fireRes.items,
+  });
+  assert.equal(card.referents[0].layerId, 'local-firms');
+  assert.equal(card.referents[0].id, fireKey);
+  assert.equal(card.referents[0].label, '82 MW fire');
+});
+
+test('unified spotlight labels preserve numeric units, ranges, and avoid duplicated vessel nouns; Clear All invalidates spotlight epoch', async (t) => {
+  const { getSpotlightClearEpoch, clearSpotlight } =
+    await import('../data/spotlight.js');
+  const runner = makeSpotlightRunner(t, {
+    camera: { lat: 36, lon: 138, height: 1_500_000 },
+    modules: {
+      'local-firms': [
+        {
+          id: 'FIRE-00965',
+          key: 'firms:test:1',
+          lat: 36.1,
+          lon: 138.1,
+          frp: 214,
+        },
+      ],
+      earthquakes: [
+        {
+          id: 'us6000ug01',
+          lat: 36.2,
+          lon: 140.1,
+          magnitude: 4.8,
+          place: 'Honshu, Japan',
+        },
+      ],
+      'ais-live-vessels': [
+        {
+          id: '477111001',
+          name: 'RAMONA I',
+          shipType: 'Tanker',
+          lat: 26.5,
+          lon: 56.2,
+        },
+      ],
+    },
+  });
+
+  const fireRes = await runner.run('analyst_query', {
+    layers: ['local-firms'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'frp', op: 'gt', value: 100 }],
+    show: 'highlight',
+  });
+  assert.equal(fireRes.spotlight?.label, 'Fires >100 MW');
+
+  const quakeRes = await runner.run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+    filters: [
+      { field: 'magnitude', op: 'gte', value: 4 },
+      { field: 'magnitude', op: 'lte', value: 6 },
+    ],
+    show: 'highlight',
+  });
+  assert.equal(quakeRes.spotlight?.label, 'M4–M6 earthquakes');
+
+  const tankerRes = await runner.run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tankers' }],
+    show: 'highlight',
+  });
+  assert.equal(tankerRes.spotlight?.label, 'Tankers');
+
+  const directQuake = await runner.run('spotlight_entities', {
+    layer: 'earthquakes',
+    minMagnitude: 4,
+    maxMagnitude: 6,
+  });
+  assert.equal(directQuake.label, 'M4–M6 earthquakes');
+
+  clearSpotlight();
+  const epochBefore = getSpotlightClearEpoch();
+  assert.equal(clearSpotlight(), false);
+  assert.equal(getSpotlightClearEpoch(), epochBefore + 1);
+});
+
+test('unified spotlight labels preserve negated/comparison filters and emit localized labelWords', async (t) => {
+  const { setLocale, getLocale } = await import('../i18n/index.js');
+  const { sayWords } = await import('../ui/stores/entityCard.js');
+  const { getSpotlightState } = await import('../data/spotlight.js');
+  const prevLocale = getLocale();
+  t.after(() => setLocale(prevLocale));
+
+  const runner = makeSpotlightRunner(t, {
+    camera: { lat: 36, lon: 138, height: 1_500_000 },
+    modules: {
+      'local-firms': [
+        {
+          id: 'FIRE-1',
+          key: 'firms:1',
+          lat: 36.1,
+          lon: 138.1,
+          frp: 214,
+          confidence: 0.8,
+        },
+      ],
+      earthquakes: [
+        {
+          id: 'us6000ug01',
+          lat: 36.2,
+          lon: 140.1,
+          magnitude: 5.2,
+          place: 'Honshu, Japan',
+        },
+      ],
+      'ais-live-vessels': [
+        {
+          id: '477111001',
+          name: 'CARGO I',
+          shipType: 'Cargo',
+          lat: 26.5,
+          lon: 56.2,
+        },
+        {
+          id: '477111002',
+          name: 'RAMONA I',
+          shipType: 'Tanker',
+          lat: 26.6,
+          lon: 56.3,
+        },
+      ],
+    },
+  });
+
+  // Negated filters must never label the opposite cohort.
+  const notTanker = await runner.run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'vesselCategory', op: 'neq', value: 'tanker' }],
+    show: 'highlight',
+  });
+  assert.equal(notTanker.spotlight?.label, '!= tanker vessels');
+
+  const notFrp = await runner.run('analyst_query', {
+    layers: ['local-firms'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'frp', op: 'neq', value: 100 }],
+    show: 'highlight',
+  });
+  assert.equal(notFrp.spotlight?.label, 'Fires !=100 MW');
+
+  const notMag = await runner.run('analyst_query', {
+    layers: ['earthquakes'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'magnitude', op: 'neq', value: 4 }],
+    show: 'highlight',
+  });
+  assert.equal(notMag.spotlight?.label, '!=M4 earthquakes');
+
+  const confGt = await runner.run('analyst_query', {
+    layers: ['local-firms'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'confidence', op: 'gt', value: 0.5 }],
+    show: 'highlight',
+  });
+  assert.equal(confGt.spotlight?.label, 'confidence >0.5 fires');
+
+  const confEq = await runner.run('analyst_query', {
+    layers: ['local-firms'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'confidence', op: 'eq', value: 0.125 }],
+    show: 'highlight',
+  });
+  assert.equal(confEq.spotlight?.label, 'confidence =0.125 fires');
+
+  const multiNeqFrp = await runner.run('analyst_query', {
+    layers: ['local-firms'],
+    scope: { kind: 'anywhere' },
+    filters: [
+      { field: 'frp', op: 'neq', value: 100.001 },
+      { field: 'frp', op: 'neq', value: 100.002 },
+    ],
+    show: 'highlight',
+  });
+  assert.equal(
+    multiNeqFrp.spotlight?.label,
+    'Fires !=100.001 MW, !=100.002 MW',
+  );
+
+  const tugRes = await runner.run('spotlight_entities', {
+    layer: 'ais-live-vessels',
+    vesselCategory: 'tug',
+  });
+  assert.equal(tugRes.label, 'Service vessels');
+
+  // Generated fire, tanker, and military vessel pills must carry labelWords so non-English locales translate.
+  await setLocale('fr');
+  await runner.run('analyst_query', {
+    layers: ['local-firms'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'frp', op: 'gt', value: 100 }],
+    show: 'highlight',
+  });
+  const frFire = getSpotlightState();
+  assert.equal(
+    sayWords(frFire.labelWords, frFire.label),
+    'Incendies · >100 MW',
+  );
+
+  await runner.run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'anywhere' },
+    filters: [{ field: 'vesselCategory', op: 'eq', value: 'tanker' }],
+    show: 'highlight',
+  });
+  const frTanker = getSpotlightState();
+  assert.equal(sayWords(frTanker.labelWords, frTanker.label), 'Pétroliers');
+
+  await runner.run('spotlight_entities', {
+    layer: 'ais-live-vessels',
+    vesselCategory: 'military',
+  });
+  const frMilitary = getSpotlightState();
+  assert.equal(
+    sayWords(frMilitary.labelWords, frMilitary.label),
+    'Navires · Militaire',
+  );
+});
+
+test('fly_to_location suppresses gev:place-pick when announcePlacePick is false', async (t) => {
+  const prevDoc = globalThis.document;
+  const picks = [];
+  const doc = {
+    dispatchEvent(event) {
+      if (event?.type === 'gev:place-pick') picks.push(event.detail);
+      return true;
+    },
+  };
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = prevDoc;
+  });
+
+  const viewer = fakeVoiceViewer();
+  const runner = createGevActionRunner({
+    viewer,
+    styleManager: {},
+    dataManager: fakeVoiceManager(),
+    searchNavigation: async (_viewer, q) => ({
+      latitude: 26.57,
+      longitude: 56.25,
+      label: q,
+      query: q,
+    }),
+  });
+
+  const suppressed = await runner('fly_to_location', {
+    query: 'Strait of Hormuz',
+    announcePlacePick: false,
+  });
+  assert.equal(suppressed.ok, true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(picks.length, 0);
+
+  const normal = await runner('fly_to_location', {
+    query: 'Strait of Hormuz',
+  });
+  assert.equal(normal.ok, true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(picks.length, 1);
 });
