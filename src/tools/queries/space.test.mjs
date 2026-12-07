@@ -335,7 +335,7 @@ test('a name not in the group asked for is looked for in the others; a failed gr
   assert.equal(source.calls[0], 'stations');
   assert.ok(source.calls.includes('resource'));
   const down = {
-    satellites: grouped(['resource', 'weather', 'planet', 'sar']),
+    satellites: grouped(['resource', 'weather', 'planet', 'sar', 'classified']),
     clock: CLOCK,
   };
   await assert.rejects(
@@ -662,4 +662,46 @@ test('satellite passes: "all" adds dark passes and satellites with no sensor dat
   assert.equal(bare.data.show, 'all');
   assert.equal(bare.data.no_sensor_data, true);
   assert.equal(bare.data.searched, 1);
+});
+
+test('a classified satellite from the amateur observers is found by name and is imaging', async () => {
+  // The ISS orbit under another name and number, served only by `classified`.
+  const usa = TLE.split('\n')
+    .slice(0, 3)
+    .join('\n')
+    .replace('ISS (ZARYA)', 'USA 224')
+    .replaceAll('25544', '37348');
+  const source = {
+    calls: [],
+    async readGroup(group) {
+      this.calls.push(group);
+      return group === 'classified'
+        ? { ok: true, status: 200, text: usa }
+        : { ok: true, status: 200, text: TLE };
+    },
+  };
+  const catalog = composeCatalog({
+    tools: coreTools,
+    services: { satellites: source, clock: CLOCK },
+  });
+  const byName = await catalog.call('next_satellite_pass', {
+    location: { lat: 0, lon: 0 },
+    satellite: 'USA 224',
+  });
+  assert.equal(byName.data.norad, 37348);
+  assert.ok(source.calls.includes('classified'));
+  source.calls.length = 0;
+  const byGroup = await catalog.call('next_satellite_pass', {
+    location: { lat: 0, lon: 0 },
+    satellite: 'USA 224',
+    group: 'classified',
+  });
+  assert.equal(byGroup.data.norad, 37348);
+  assert.deepEqual(source.calls, ['classified']);
+  source.calls.length = 0;
+  await catalog.call('next_satellite_pass', {
+    location: { lat: 0, lon: 0 },
+    category: 'imaging',
+  });
+  assert.ok(source.calls.includes('classified'), 'imaging reads it too');
 });
