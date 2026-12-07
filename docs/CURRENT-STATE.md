@@ -10,7 +10,7 @@ District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle (2.6 s long dwell
 for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
 viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
 measured session heap budgets (400 MB / max 10 automatic layers on desktop;
-130 MB / max 5 excluding Active Fires and Cameras on constrained devices).
+130 MB / max 6 excluding Active Fires and Cameras on constrained devices).
 Automatic layer changes use the non-explicit origin `'smart'`
 (`SMART_LAYER_ORIGIN`), never write `gev:layer-state:v2`, never appear in share
 links, never touch layers explicitly chosen by the user, and suppress failure /
