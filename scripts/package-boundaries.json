@@ -573,6 +573,7 @@
       "src/render/cesium/applicationViewer.js",
       "src/render/cesium/imageryLookAhead.js",
       "src/render/cesium/starrySky.js",
+      "src/render/cesium/tileRequests.js",
       "src/renderGovernor.js",
       "src/renderPace.js",
       "src/sky/assets.js",
