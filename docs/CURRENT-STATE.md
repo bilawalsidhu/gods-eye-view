@@ -3362,6 +3362,9 @@ fix times, sticky fields and partial-feed retention. A row without track or
 speed holds the last known value, as civil records do; a grounded row without
 speed reads 0. Rendering owns the ground model, motion history, military
 registration and tracking cleanup.
+The tracked descriptor (Cockpit, voice) and the analyst record give the sticky
+barometric `altitudeFt` in metres. On the ground they give only an altitude
+reported there, or null.
 
 `gods-eye-view/aircraft` exports the existing shared classification, icon,
 metadata, motion, altitude, model-anchor, proximity and selection calculations.
@@ -3387,6 +3390,15 @@ scene application. The record owner keeps sticky metadata, geoid cache and
 bounded missing-poll state; ingestion owns cancellation, source freshness and
 backoff. The snapshot renderer owns Cartesian history, billboard/model changes
 and follow transitions. Aviation altitude remains separate from render height.
+A contact that has never reported a barometric altitude reads "Alt unknown", and
+the Cockpit shows its altitude as unavailable, until it reports one. While it is
+seen on the ground with none, its altitude is 0 m; that 0 m is not kept once it
+is airborne again. The 10 km default applies only to the render height. The
+analyst record carries that height as
+`renderAltitudeM`. When the reported altitude is unknown, Context card framing,
+the cockpit preview, the In view list, the Overhead anchor, the Nearby ring, the
+airport traffic ceiling and the 3D model's landing-gear rule use the render
+height. The civil follow camera and the Cockpit airline list always use it.
 
 Civil and military flight records check each position before using it
 (`src/data/positionPlausibility.js`). An ADS-B surface position fixes longitude

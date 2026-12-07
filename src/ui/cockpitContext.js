@@ -93,11 +93,11 @@ function canListAirlines(info) {
 /** Every loaded passenger flight, nearest first, the ridden one included
  * (Previous needs it eligible). Called only after canListAirlines. */
 function readEligibleAirlines(info) {
-  const position = fromDegrees(
-    info.longitude,
-    info.latitude,
-    info.altitudeM || 0,
-  );
+  // Measure from the ridden aircraft's drawn position to the others.
+  const heightM = Number.isFinite(info.renderAltitudeM)
+    ? info.renderAltitudeM
+    : info.altitudeM || 0;
+  const position = fromDegrees(info.longitude, info.latitude, heightM);
   return this.services.flightsLayer.getNearby(position, Infinity, Infinity, {
     passengerOnly: true,
     includeHidden: true,

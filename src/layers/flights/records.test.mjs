@@ -194,6 +194,15 @@ test('civil emergency status follows the latest poll instead of sticking', () =>
   assert.equal(next.meta.emergency, null);
 });
 
+test('an airborne contact with only a GPS altitude keeps its aviation altitude unknown and renders at that height', () => {
+  const { meta } = records().receive(
+    observation({ baroAltitudeM: null, ellipsoidAltitudeM: 3048 }),
+    view(),
+  );
+  assert.equal(meta.altitude, null);
+  assert.equal(meta.renderAltitudeM, 3048);
+});
+
 test('a route belongs to its callsign: a new callsign drops it, a blank one keeps it', () => {
   const store = records();
   store.geoidReady = true;
@@ -253,6 +262,43 @@ test('a contact that has never reported a height stays invented while the height
     view(),
   );
   assert.equal(held.meta.renderAltitudeInvented, true);
+});
+
+test('the invented ground 0 m is dropped on takeoff; a reported height is kept', () => {
+  // TEST1, the default callsign, is a ground transmitter while on the ground.
+  const altitudes = (fixes) => {
+    const store = records();
+    return fixes.map(
+      (fields, i) =>
+        store.receive(
+          observation({
+            callsign: 'UAL9',
+            positionTimeMs: 1700000000000 + i * 5000,
+            ...fields,
+          }),
+          view(),
+        ).meta.altitude,
+    );
+  };
+  const noBaro = { baroAltitudeM: null, ellipsoidAltitudeM: null };
+  assert.deepEqual(
+    altitudes([
+      noBaro,
+      { ...noBaro, onGround: true },
+      { baroAltitudeM: null, ellipsoidAltitudeM: 800 },
+    ]),
+    [null, 0, null],
+  );
+  for (const groundM of [0, 30]) {
+    assert.deepEqual(
+      altitudes([{ baroAltitudeM: groundM, onGround: true }, noBaro]),
+      [groundM, groundM],
+    );
+  }
+  assert.deepEqual(
+    altitudes([{}, { ...noBaro, onGround: true }, noBaro]),
+    [1000, 1000, 1000],
+  );
 });
 
 test('the tracked contact is stale from its first missed update and kept until ten minutes after its newest fix', () => {
@@ -345,14 +391,15 @@ test('a ground vehicle or station with no altitude stands on the ground; an airc
   ).meta;
   assert.equal(mast.onGround, true);
   assert.equal(mast.typeCode, 'GRND');
-  // An airliner with no altitude keeps the airborne default, and its feed
-  // type from the first fix.
+  // An airliner with no altitude is drawn at the airborne default with its
+  // aviation altitude unknown, and keeps its feed type from the first fix.
   const plane = store.receive(
     observation({ id: 'p1', typeCode: 'A320', ...noAltitude }),
     view(),
   ).meta;
   assert.equal(plane.onGround, false);
-  assert.equal(plane.altitude, 10000);
+  assert.equal(plane.renderAltitudeM, 10000);
+  assert.equal(plane.altitude, null);
   assert.equal(plane.typeCode, 'A320');
   // An "airport vehicle" reported airborne is no vehicle (a drone, a test
   // transponder): it is placed by its altitude and classed as an aircraft.
