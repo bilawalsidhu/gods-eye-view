@@ -1,6 +1,5 @@
 import { fromDegrees } from '../../geo/index.js';
 import { destinationPoint } from '../../geoDistance.js';
-import { nearFarScalarValueAtDistance } from '../../data/focusDeemphasis.js';
 import { lookupAlprModelSpec } from './modelSpecs.js';
 import { specSummary } from '../cctv/modelSpecs.js';
 import {
@@ -12,24 +11,27 @@ import {
 } from './policy.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 
-const SCALE_CURVE = Object.freeze({
-  near: MARKER_SCALE_BY_DISTANCE[0],
-  nearValue: MARKER_SCALE_BY_DISTANCE[1],
-  far: MARKER_SCALE_BY_DISTANCE[2],
-  farValue: MARKER_SCALE_BY_DISTANCE[3],
-});
+const [SCALE_NEAR, SCALE_NEAR_VALUE, SCALE_FAR, SCALE_FAR_VALUE] =
+  MARKER_SCALE_BY_DISTANCE;
+const SCALE_NEAR_SQ = SCALE_NEAR * SCALE_NEAR;
+const SCALE_SPAN_SQ = SCALE_FAR * SCALE_FAR - SCALE_NEAR_SQ;
 
 /**
  * Badge scale at a camera distance, matching Cesium's `czm_nearFarScalar`
- * curve used by native GPU icons and billboards so handoff has zero size pop.
+ * curve (`((d² - near²) / (far² - near²))^0.2`) used by native GPU icons and
+ * billboards so handoff has zero size pop.
  * @param {number} distanceM Camera-to-marker distance.
  * @returns {number} Scale factor.
  */
 export function markerScale(distanceM) {
-  if (!Number.isFinite(distanceM) || distanceM <= SCALE_CURVE.near)
-    return SCALE_CURVE.nearValue;
-  if (distanceM >= SCALE_CURVE.far) return SCALE_CURVE.farValue;
-  return nearFarScalarValueAtDistance(SCALE_CURVE, distanceM);
+  if (!Number.isFinite(distanceM) || distanceM <= SCALE_NEAR)
+    return SCALE_NEAR_VALUE;
+  if (distanceM >= SCALE_FAR) return SCALE_FAR_VALUE;
+  const t = Math.pow(
+    (distanceM * distanceM - SCALE_NEAR_SQ) / SCALE_SPAN_SQ,
+    0.2,
+  );
+  return SCALE_NEAR_VALUE + (SCALE_FAR_VALUE - SCALE_NEAR_VALUE) * t;
 }
 
 /**
