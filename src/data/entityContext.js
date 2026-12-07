@@ -19,7 +19,8 @@ import {
 import { pointInPreparedArea, prepareArea } from './areaGeometry.js';
 import { msg } from '../i18n/marker.js';
 import { GNSS_BAND_WORDS, NEWS_SEVERITY_WORDS } from './layerCodeWords.js';
-import { formatNumber, t } from '../i18n/index.js';
+import { formatNumber, getLocale, t } from '../i18n/index.js';
+import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { AIRCRAFT_CLASS_LABELS } from './aircraftClass.js';
 import { aircraftEmergency } from './aircraftEmergency.js';
 import {
@@ -29,7 +30,10 @@ import {
 import { vesselCategory } from './vesselTypes.js';
 import { vesselFacts, vesselSizeFact, vesselTypeFact } from './vesselFacts.js';
 import { fireDetectionKey } from './firmsLabels.js';
-import { UNNAMED_PLACE_NAMES } from './installationNames.js';
+import {
+  UNNAMED_PLACE_NAMES,
+  installationShownName,
+} from './installationNames.js';
 import { fromDegrees, fromRadians } from '../geo/ellipsoid.js';
 import { unitVector } from '../geo/vector.js';
 import { horizonFrom } from '../geo/horizon.js';
@@ -276,10 +280,14 @@ const HIDDEN_FACTS = new Set([
   'key',
   // Read with the depth it qualifies.
   'depthQuality',
+  // A mapped site's names by language: its title is the UI language's.
+  'localNames',
 ]);
 
 /** Facts that lead the list when a record has them, in this order. */
 const FACT_ORDER = [
+  // A site's name as mapped, when the title is another language's.
+  'originalName',
   'callsign',
   'registration',
   'operator',
@@ -328,6 +336,7 @@ const FACT_ORDER = [
 
 /** Plain labels for record fields. Unlisted fields are spelled out. */
 const FACT_LABELS = Object.freeze({
+  originalName: msg('Original name'),
   flightsCount: msg('Flights'),
   militaryAircraftCount: msg('Military aircraft'),
   vesselsCount: msg('AIS vessels'),
@@ -496,8 +505,16 @@ const IDENTITY_NUMBER_FIELDS = ['mmsi', 'icao24', 'noradId'];
 
 /** An unnamed item or bare numeric ID uses its translated kind. A numeric fleet label is a name. */
 function kindTitle(layerId, record, own) {
-  if (layerId === 'military-installations' && UNNAMED_PLACE_NAMES.includes(own))
-    return { title: own, titleWords: words(own) };
+  // A site with names by language is titled in the UI language; it keeps its
+  // English placeholder only when that is the name it is shown under.
+  const unnamed = record?.localNames
+    ? text(installationShownName(record, getLocale()))
+    : own;
+  if (
+    layerId === 'military-installations' &&
+    UNNAMED_PLACE_NAMES.includes(unnamed)
+  )
+    return { title: unnamed, titleWords: words(unnamed) };
   const kind = KINDS[layerId]?.kind;
   if (
     !kind ||
@@ -560,10 +577,17 @@ export function recordPosition(record) {
   return lat === null || lon === null ? null : { lat, lon };
 }
 
-/** The name a person would use for a record. */
+/**
+ * The name a person would use for a record. A record that carries its names
+ * by language (a mapped site's `localNames`) goes by the UI language's.
+ */
 export function recordTitle(record) {
   for (const field of TITLE_FIELDS) {
-    const value = text(record?.[field]);
+    const value = text(
+      field === 'name' && record?.localNames
+        ? installationDisplayName(record)
+        : record?.[field],
+    );
     if (value) return value;
   }
   // An unnamed site goes by its operator before a bare database number.
@@ -571,6 +595,23 @@ export function recordTitle(record) {
   const operator = text(record?.operator);
   if (operator && (!id || /^\d+$/.test(id))) return operator;
   return id;
+}
+
+/**
+ * A mapped site's other names, for search: the title it is shown under, its
+ * name as mapped and its names by language. None for other records.
+ * @param {object} record
+ * @returns {string[]}
+ */
+export function siteNames(record) {
+  if (!record?.localNames) return [];
+  return [
+    recordTitle(record),
+    record.originalName,
+    ...Object.values(record.localNames),
+  ]
+    .map(text)
+    .filter(Boolean);
 }
 
 const isGeoJsonKey = (value) =>
@@ -932,9 +973,17 @@ export function formatFact(
       context: CODE_CONTEXTS[field] ?? CODE_CONTEXTS[`${field}:${raw}`],
     });
   // Identifiers and names stay exactly as the feed gives them.
-  const verbatim = KEY_FIELDS.includes(field) || TITLE_FIELDS.includes(field);
+  const verbatim =
+    KEY_FIELDS.includes(field) ||
+    TITLE_FIELDS.includes(field) ||
+    field === 'originalName';
   const shown = verbatim ? raw : plainWord(raw);
-  return { value: shown.length > 80 ? `${shown.slice(0, 77)}…` : shown };
+  if (shown.length <= 80) return { value: shown };
+  // A name as mapped keeps its whole text for the title check and tooltip.
+  return {
+    value: `${shown.slice(0, 77)}…`,
+    ...(field === 'originalName' && { full: shown }),
+  };
 }
 
 /** Record fields vesselCardFacts shows. The generic fact list leaves these out. */
@@ -1040,6 +1089,7 @@ export function recordFacts(
           FACT_LABELS[field] ||
           spellOut(field),
         value: formatted.value,
+        ...(formatted.full ? { full: formatted.full } : {}),
         ...(formatted.words ? { words: formatted.words } : {}),
       });
   }
@@ -1296,7 +1346,11 @@ const sameText = (a, b) =>
  * @param {{layerId: string, id?: string, label?: string, lat?: number|null, lon?: number|null, usesGeoJsonKey?: boolean}} identity
  * @returns {object|null}
  */
-export function findRecord(dataManager, identity) {
+export function findRecord(
+  dataManager,
+  identity,
+  { throwOnReadError = false } = {},
+) {
   const { layerId } = identity || {};
   if (!layerId) return null;
   const id = text(identity.id);
@@ -1325,7 +1379,9 @@ export function findRecord(dataManager, identity) {
     // null denotes a known identity that has left its feed.
     if (exact !== undefined) return exact;
   }
-  const records = layerRecords(dataManager, layerId);
+  const records = layerRecords(dataManager, layerId, ALL_RECORDS, {
+    throwOnReadError,
+  });
   if (!records.length) return null;
   // Each wildlife observation has its own identity and location policy.
   if (wildlife)
@@ -1653,6 +1709,33 @@ function cardReading(dataManager, layerId, record) {
 }
 
 /**
+ * The degrees box round an item's outline, `{west, south, east, north, at}`
+ * (west > east across the dateline; `at` when it was mapped, or null): its
+ * drawn area, else its layer's `contextOutline(record)`. Null without one.
+ * @param {object} dataManager
+ * @param {string} layerId
+ * @param {object|null} record
+ * @returns {object|null}
+ */
+function cardOutline(dataManager, layerId, record) {
+  if (!record) return null;
+  let outline = record[CONTEXT_AREA]
+    ? { area: record[CONTEXT_AREA], at: null }
+    : null;
+  try {
+    outline ??= dataManager?.layers
+      ?.get?.(layerId)
+      ?.module?.contextOutline?.(record);
+  } catch {
+    return null;
+  }
+  const bbox = outline?.area && preparedContextArea(outline.area)?.bbox;
+  if (!bbox?.every(Number.isFinite)) return null;
+  const [west, south, east, north] = bbox;
+  return { west, south, east, north, at: finite(outline.at) };
+}
+
+/**
  * What picks the fleet model an item is drawn with (`fleet` names the
  * table: aircraft, vessel or transit), from its layer's record; null for
  * an item drawn without one.
@@ -1696,7 +1779,8 @@ function modelSubject(layerId, kind, record) {
     return {
       fleet: 'transit',
       railCategory: text(record.category) || null,
-      railMode: text(record.mode) || null,
+      // A train naming no mode is still a train (resolveTransit).
+      railMode: text(record.mode) || 'rail',
     };
   return null;
 }
@@ -1712,12 +1796,13 @@ function modelSubject(layerId, kind, record) {
 export function describeEntity(
   dataManager,
   identity,
-  { nowMs = Date.now() } = {},
+  { nowMs = Date.now(), throwOnReadError = false } = {},
 ) {
   if (!identity?.layerId) return null;
   const { layerId } = identity;
   const wildlife = layerId === 'wildlife-sightings';
-  const record = identity.record || findRecord(dataManager, identity);
+  const record =
+    identity.record || findRecord(dataManager, identity, { throwOnReadError });
   const kind = entityKind(layerId, record);
   const vesselId = vesselIdOf(layerId, record) || vesselIdOf(layerId, identity);
   // GeoJSON tags belong to the exact feature. Line parts do not register
@@ -1828,6 +1913,9 @@ export function describeEntity(
     // The fields that lead the card as its big figures.
     headline: kind.headline || [],
     title,
+    // A mapped site's data name (English first), for the AI; `title` is the
+    // UI language's.
+    dataName: record?.localNames ? text(record.name) || null : null,
     // The kind's own name, when the item goes by it, for the UI to translate.
     titleWords:
       (named?.title === title && named.titleWords) ||
@@ -1835,8 +1923,9 @@ export function describeEntity(
     lat: at?.lat ?? null,
     lon: at?.lon ?? null,
     altitudeM: finite(record?.altitudeM ?? identity.altitudeM),
-    // A landed aircraft's ring lies on the ground whatever height it last reported.
-    ...(record?.onGround === true && { onGround: true }),
+    // A landed aircraft reads so on the card, as in the Cockpit, and its ring
+    // lies on the ground whatever height it last reported.
+    onGround: record?.onGround === true,
     ...(layerId === 'bhote-koshi-locator' &&
       Number.isFinite(record?.pinHeightM) && {
         pinHeightM: record.pinHeightM,
@@ -1845,7 +1934,7 @@ export function describeEntity(
       wildlife && (record?.obscured ?? stored?.properties?.obscured) === true,
     positionUnconfirmed:
       (wildlife && !record) || record?.positionUnconfirmed === true,
-    facts: facts.filter((fact) => fact.value !== title),
+    facts: facts.filter((fact) => (fact.full ?? fact.value) !== title),
     warnings: warnings.map((entry) => entry.value),
     // The same warnings for the UI to show: words, or null to show as given.
     warningWords: warnings.map((entry) => entry.words),
@@ -1862,6 +1951,8 @@ export function describeEntity(
     // A reading on its layer's banded scale, which leads the card in place
     // of the headline figures.
     reading: cardReading(dataManager, layerId, record),
+    // The box round its outline, for imagery of the whole site.
+    outline: cardOutline(dataManager, layerId, record),
     // Its class's English name, for the UI to translate; null when unknown.
     aircraftClassName: AIRCRAFT_CLASS_LABELS[aircraftClass] || null,
     // The country it is registered in (ISO code), when that can be told.
@@ -2661,6 +2752,8 @@ export function recordMatches(record, needle, layerLabel = '', layerId) {
     if (typeof value === 'string' && value.toLowerCase().includes(needle))
       return true;
   }
+  if (siteNames(record).some((name) => name.toLowerCase().includes(needle)))
+    return true;
   return generatedSearchTitles(layerId, record).some((title) =>
     title.toLowerCase().includes(needle),
   );
@@ -2699,6 +2792,8 @@ export function searchEntities(
       let score = 0;
       for (const field of fields)
         score = Math.max(score, scoreValue(record[field]));
+      for (const name of siteNames(record))
+        score = Math.max(score, scoreValue(name));
       if (layer.id === 'street-level') {
         for (const title of generatedSearchTitles(layer.id, record))
           score = Math.max(score, scoreValue(title));

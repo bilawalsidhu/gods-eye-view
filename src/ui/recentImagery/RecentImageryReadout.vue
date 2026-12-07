@@ -2,12 +2,14 @@
 import { computed } from 'vue';
 import { t } from '../../i18n/index.js';
 import ContextListCard from '../kit/ContextListCard.vue';
+import CityFilterChips from '../views/panels/CityFilterChips.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiCloseButton from '../kit/UiCloseButton.vue';
 import UiSegmented from '../kit/UiSegmented.vue';
 import RailCardBlocks from '../rail/RailCardBlocks.vue';
 import RailCards from '../rail/RailCards.vue';
 import RecentImageryCard from './RecentImageryCard.vue';
+import { RI_BUTTON_LABELS } from './buttonLabels.js';
 import UiSlider from '../kit/UiSlider.js';
 
 // Every block exists from the start, in its final order. The owner computes
@@ -18,6 +20,8 @@ const props = defineProps({
   onOpenDetails: { type: Function, default: () => {} },
   onDrawArea: { type: Function, default: () => {} },
   onSetMode: { type: Function, default: () => {} },
+  // A satellite chip, by its name; '' is All.
+  onSetSatellite: { type: Function, default: () => {} },
 });
 const modeOptions = computed(() =>
   props.modes.map(([mode, label]) => ({
@@ -34,6 +38,9 @@ const modeOptions = computed(() =>
     :aria-label="t('Recent imagery')"
     :hidden="view.hidden"
     :data-mode="view.mode"
+    :data-days="view.days ?? undefined"
+    :data-day-pick="view.dayPick"
+    :data-day-pick-shown="view.dayPickShown || undefined"
     :data-owns-escape="view.ownsEscape || undefined"
     ><div id="ri-actions" class="ri-block ri-actions-row"
       ><RailCardBlocks :blocks="view.actions" card-id="recent-imagery" /></div
@@ -63,7 +70,7 @@ const modeOptions = computed(() =>
         :title="t('Fly in until the view fits the 1,000 km limit')"
         :disabled="!view.notice.fit"
         :aria-hidden="String(!view.notice.fit)"
-        >{{ t('ZOOM IN') }}</UiButton
+        >{{ t(RI_BUTTON_LABELS.zoomIn) }}</UiButton
       ></div
     ><ContextListCard
       id="recent-imagery"
@@ -83,6 +90,14 @@ const modeOptions = computed(() =>
       "
       :row-button="false"
       :page-size="6"
+      ><template #filter
+        ><CityFilterChips
+          v-if="view.satellite"
+          class="ri-satellites"
+          :cities="view.satellite.names"
+          :model-value="view.satellite.chosen"
+          :label="t('Satellite')"
+          @update:model-value="onSetSatellite" /></template
       ><template #row="{ item }"><RecentImageryCard :card="item" /></template
       ><template #loading>{{ t('Searching') }}</template
       ><template #empty
@@ -94,6 +109,14 @@ const modeOptions = computed(() =>
           @click="onDrawArea"
           >{{ view.strip.draw.label }}</UiButton
         ><template v-else>{{ view.strip.empty }}</template></template
+      ><template #footer
+        ><div
+          v-if="view.strip.narrow"
+          class="ri-narrow-row"
+          aria-disabled="true"
+          :title="view.strip.narrow"
+          >{{ view.strip.narrow }}</div
+        ></template
       ></ContextListCard
     ><div id="ri-hint" class="ri-block ri-line ri-hint" :title="view.hint">{{
       view.hint

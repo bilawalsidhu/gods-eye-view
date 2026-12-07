@@ -415,24 +415,30 @@ test('a live contact a placement places is drawn along where it places it', (t) 
  */
 function clockSetup(world) {
   const fields = { speed: 'velocity', track: 'true_track' };
+  const planned = { count: 0 };
   const { flightState, icons, set } = setup({
     motion: {
       _displayTimeAt: (ms) => julianFromEpochMs(ms),
       _fixEpochMs: fixEpochMs,
       _deadReckon: () => null,
-      _motionRegime: (history, info, renderTime) =>
-        aircraftMotionRegime(
+      _motionRegime: (history, info, renderTime) => {
+        planned.count += 1;
+        return aircraftMotionRegime(
           history,
           info,
           renderTime,
           fields,
           createMotionRegime(),
-        ),
+          {
+            knowsAt: (ms) => flightState.timeline?.knowsAt?.(ms) !== false,
+          },
+        );
+      },
     },
   });
   flightState.timeline = { active: () => true };
   flightState.now = () => world.ms;
-  return { flightState, icons, set };
+  return { flightState, icons, set, planned };
 }
 
 /** A contact's row, never planned, and its own fixes at `times` (ms). */
@@ -472,7 +478,7 @@ function onFixes(flightState, set, id, times) {
 test('following the clock, a contact is not drawn before it was there, and is from its warm-up on', () => {
   const first = Date.UTC(2026, 10, 9, 12);
   const world = { ms: first - 10 * 60_000 };
-  const { flightState, icons, set } = clockSetup(world);
+  const { flightState, icons, set, planned } = clockSetup(world);
   onFixes(flightState, set, 'c', [first, first + 60_000]);
   icons._planIcon('c');
   assert.equal(set.shown('c'), false, 'ten minutes before its first fix');
@@ -487,6 +493,21 @@ test('following the clock, a contact is not drawn before it was there, and is fr
   world.ms = first - 5 * 60_000;
   icons._replanExpired(world.ms);
   assert.equal(set.shown('c'), false);
+
+  // Further back within the snapshots loaded, it is not planned again.
+  flightState.timeline = { active: () => true, knowsAt: () => true };
+  const before = planned.count;
+  world.ms = first - 8 * 60_000;
+  icons._replanExpired(world.ms);
+  assert.equal(planned.count, before, 'an unseen row stays as planned');
+  assert.equal(set.shown('c'), false);
+
+  // Further back, past the snapshots loaded: held, not hidden, until the
+  // snapshot for the time lands.
+  flightState.timeline = { active: () => true, knowsAt: () => false };
+  world.ms = first - 20 * 60_000;
+  icons._replanExpired(world.ms);
+  assert.equal(set.shown('c'), true);
 });
 
 test('following the clock, a move back within the fixes draws a contact where it was then', () => {

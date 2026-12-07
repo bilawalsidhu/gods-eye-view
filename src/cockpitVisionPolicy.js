@@ -1,19 +1,4 @@
-export const COCKPIT_VISION_MODES = Object.freeze([
-  'optical',
-  'crt',
-  'nvg',
-  'thermal',
-  'anime',
-  'noir',
-]);
-
-const TARGET_STYLE_BY_MODE = Object.freeze({
-  crt: 'retro',
-  nvg: 'surveillance',
-  thermal: 'thermal',
-  anime: 'anime',
-  noir: 'noir',
-});
+import { STYLE_ORDER } from './ui/styleOrder.js';
 
 const COCKPIT_MODE_BY_STYLE = Object.freeze({
   normal: 'optical',
@@ -23,6 +8,22 @@ const COCKPIT_MODE_BY_STYLE = Object.freeze({
   anime: 'anime',
   noir: 'noir',
 });
+
+const TARGET_STYLE_BY_MODE = Object.freeze(
+  Object.fromEntries(
+    Object.entries(COCKPIT_MODE_BY_STYLE)
+      .filter(([style]) => style !== 'normal')
+      .map(([style, mode]) => [mode, style]),
+  ),
+);
+
+/**
+ * Cockpit's vision modes in the map styles' one order (`STYLE_ORDER`), so
+ * < PREV | NEXT > steps through them as the Look panel and the 1-6 keys do.
+ */
+export const COCKPIT_VISION_MODES = Object.freeze(
+  STYLE_ORDER.map((style) => COCKPIT_MODE_BY_STYLE[style]),
+);
 
 /** Normalize a requested Cockpit vision mode to the unfiltered Normal entry. */
 export function normalizeCockpitVisionMode(mode) {
@@ -46,8 +47,14 @@ export function captureCockpitVisionBaseline(stages, transitions) {
   return baseline;
 }
 
+/** The map style a Cockpit vision mode draws, or null for Normal. */
+export function cockpitVisionTargetStyle(mode) {
+  return TARGET_STYLE_BY_MODE[normalizeCockpitVisionMode(mode)] || null;
+}
+
 /**
- * Apply Cockpit-only stage intensities without changing any shader parameters.
+ * Apply Cockpit-only stage intensities without changing any shader parameters
+ * (the caller applies the style's canonical ones, as the map styles do).
  * Returns the temporary style whose parameters should be shown, or null.
  */
 export function applyCockpitVisionStageIntensities(stages, mode) {

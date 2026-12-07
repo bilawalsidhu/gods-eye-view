@@ -109,7 +109,9 @@ export function createLabels({ state: layerState, services, parts, source }) {
       layerState._trackedNorad !== ISS_NORAD &&
       !layerState._dockedCompanions.has(ISS_NORAD) &&
       layerState._catalog.has(ISS_NORAD) &&
-      parts.controls._classVisible(ISS_NORAD) &&
+      (typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(ISS_NORAD)
+        : parts.controls._classVisible(ISS_NORAD)) &&
       _issDisplayCached();
     if (!visible) {
       layerState._overlayHost.clearSource(ISS_OVERLAY_SOURCE_ID);

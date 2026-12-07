@@ -1,7 +1,10 @@
 import { nextTick } from 'vue';
 import { useOmnibarStore } from '../ui/stores/omnibar.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
-import { bindAssistantPanelLayout } from './panelLayout.js';
+import {
+  bindAssistantPanelLayout,
+  createAssistantPanelPlacement,
+} from './panelLayout.js';
 import { bindChatControl } from './chatControl.js';
 import { bindVoiceMiniPreview } from './voiceMiniPreview.js';
 import { createVoiceControl, voiceStatusLabel } from './control.js';
@@ -292,17 +295,33 @@ export function createVoiceCommands({
           ?.focus?.({ focusVisible: false }),
       );
   }
+  // Voice and chat share one spot: docked at the bottom-start corner, or
+  // where the person dragged either of them.
+  const placement = panelMount ? createAssistantPanelPlacement({ ui }) : null;
   const layouts = panelMount
     ? [
-        bindAssistantPanelLayout({ ui, name: 'chatPanel' }),
-        bindAssistantPanelLayout({ ui, name: 'voicePanel' }),
+        bindAssistantPanelLayout({
+          ui,
+          name: 'chatPanel',
+          placement,
+          handle:
+            '.gev-chat-header, #gev-chat-mini-reply > header, #gev-chat-panel[data-minimized="true"] #gev-chat-form',
+        }),
+        bindAssistantPanelLayout({
+          ui,
+          name: 'voicePanel',
+          placement,
+          handle: '.gev-voice-panel-header',
+        }),
+        () => placement.destroy(),
         ui.on('voice-minimize', () => {
           if (ui.state.voicePanel.minimized)
             ui.update('voicePanel', { minimized: false });
           else minimizeVoicePanel();
         }),
       ]
-    : [];
+    : // The card floating on the control docks at the same corner.
+      [bindAssistantPanelLayout({ ui, name: 'card' })];
   // The Context card generation each selection was asked at, by call, so a
   // slow selection never replaces a card picked since.
   const askedAt = new Map();

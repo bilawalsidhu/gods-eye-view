@@ -47,6 +47,7 @@ export function createFirmsState({ services, config }) {
     _contextIds: new Set(),
     _clickSubscription: null,
     _moveEndRemover: null,
+    _spotlightUnsub: null,
     _selectedFire: null,
     // A fire kept drawn past the filter (picked from Context's outside list).
     _revealedKey: null,

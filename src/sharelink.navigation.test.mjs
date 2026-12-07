@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { applySpotlight, clearSpotlight, getSpotlightState, isSpotlightHidden } from './data/spotlight.js';
 import { ShareLinkManager } from './sharelink.js';
 import { ShareRestoration } from './ui/shareRestoration.js';
 import { DataLayerManager } from './testSupport/dataLayerManager.mjs';
@@ -607,4 +608,218 @@ test('restore forwards an optional layerOrigin on the navigated state', (t) => {
     [undefined, undefined],
   ]);
   manager.destroy();
+});
+
+test('copying and opening a Spotlight applies the predicate before the layer is enabled', async (t) => {
+  installTab(t);
+  const timers = installManualTimers(t);
+  t.after(clearSpotlight);
+  const sharer = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  sharer.setLayerStateProvider(() => ({ enabledLayerIds: ['earthquakes'] }));
+  const stamp = { nowMs: Date.UTC(2026, 0, 1) };
+  const plain = sharer.buildLink(stamp);
+  const spec = {
+    mode: 'isolate',
+    layers: ['earthquakes'],
+    minMagnitude: 4,
+    region: { bbox: [0, 0, 10, 10] },
+    label: 'Regional earthquakes',
+  };
+  applySpotlight(spec);
+  const link = sharer.buildLink(stamp);
+  assert.notEqual(link, plain);
+  sharer.destroy();
+  clearSpotlight();
+
+  const opener = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()), {
+    initialShareCode: new URL(link).pathname.split('/').at(-1),
+  });
+  const owner = new ShareRestoration({
+    viewer: { canvas: new EventTarget() },
+    navigation: {
+      _beginDeferredNavigation: () => 1,
+      _reassertNavigationHandoff: () => false,
+    },
+    syncShareState() {},
+    syncModels3d() {},
+    showStatus() {},
+  });
+  t.after(() => owner.destroy());
+  owner.attachLinks(opener);
+  owner.start();
+
+  let observed;
+  const data = new DataLayerManager({});
+  data.register({
+    id: 'earthquakes',
+    name: 'Earthquakes',
+    icon: '',
+    source: 'test',
+    async enable() {
+      observed = getSpotlightState().spec;
+      return true;
+    },
+    async init() {
+      return true;
+    },
+    async update() {
+      return true;
+    },
+    async disable() {
+      return true;
+    },
+  });
+  data.finalizeRegistrations(
+    LAYER_STATE_REGISTRY.filter((entry) => entry.id === 'earthquakes'),
+  );
+  owner.connect(data);
+  const flightTimer = timers.get(owner._initialShareRestoreTimeout);
+  flightTimer();
+  const result = await owner.initialRestorePromise;
+  assert.equal(result.status, 'settled');
+  assert.deepEqual(observed, { ...spec, layerKey: 'earthquakes' });
+  assert.equal(
+    isSpotlightHidden('earthquakes', 'q1', { mag: 5, lat: 5, lon: 5 }),
+    false,
+  );
+  assert.equal(
+    isSpotlightHidden('earthquakes', 'q2', { mag: 5, lat: 20, lon: 5 }),
+    true,
+  );
+  assert.equal(
+    isSpotlightHidden('earthquakes', 'q3', { mag: 2, lat: 5, lon: 5 }),
+    true,
+  );
+});
+
+test('an unavailable or denied filter target reports failure and never opens a global view', async (t) => {
+  t.after(clearSpotlight);
+  const { owner, layerCalls, restores } = restorationHarness(t, '');
+  let notices = 0;
+  owner._presentAfterStartupCover = () => {
+    notices++;
+  };
+  owner._dataManager = { layers: new Map(), isEnabled: () => false };
+  const state = {
+    restoreToken: 1,
+    spotlight: { mode: 'isolate', layers: ['earthquakes'], minMagnitude: 4 },
+    layerState: { enabledLayerIds: ['earthquakes'] },
+  };
+  const results = [];
+  window.addEventListener('gev:share-navigation-restore-settled', (e) =>
+    results.push(e.detail.status),
+  );
+  await owner._restoreNavigatedShare(state);
+  assert.deepEqual(results, ['failed']);
+  assert.equal(layerCalls.length, 0);
+  assert.equal(restores.length, 0);
+  owner._dataManager.layers.set('earthquakes', {});
+  owner._layerStateCoordinator.applyShareLayerState = async () => {
+    assert.equal(getSpotlightState().spec.minMagnitude, 4);
+    return [{ layerId: 'earthquakes', targetEnabled: true, succeeded: false }];
+  };
+  await owner._restoreNavigatedShare(state);
+  assert.deepEqual(results, ['failed', 'failed']);
+  assert.equal(notices, 2);
+  assert.equal(restores.length, 0);
+  assert.equal(getSpotlightState().active, false);
+});
+
+test('non-replayable or oversized active scopes cannot produce an unfiltered link', (t) => {
+  installTab(t);
+  const manager = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+  t.after(() => {
+    clearSpotlight();
+    manager.destroy();
+  });
+  for (const constraints of [
+    { idScopedOnly: true },
+    { region: { bbox: [0, 0, 1, 1], label: 'x'.repeat(250) } },
+  ]) {
+    applySpotlight({
+      layers: ['earthquakes'],
+      mode: 'isolate',
+      minMagnitude: 3,
+      ...constraints,
+    });
+    assert.equal(manager.buildLink(), null);
+  }
+});
+
+test('tankers, military helicopters and Starlink Spotlights survive copy, open and restore', (t) => {
+  installTab(t);
+  t.after(clearSpotlight);
+  const hormuz = {
+    center: { lat: 26.57, lon: 56.25 },
+    radiusKm: 120,
+    label: 'Strait of Hormuz',
+  };
+  for (const [spec, match, miss] of [
+    [
+      {
+        mode: 'exclude',
+        layers: ['ais-live-vessels'],
+        layerKey: 'ais-live-vessels',
+        vesselCategory: 'tankers',
+        region: hormuz,
+        label: 'Oil tankers',
+      },
+      { shipType: 80, lat: 26.6, lon: 56.3 },
+      { shipType: 70, lat: 26.6, lon: 56.3 },
+    ],
+    [
+      {
+        mode: 'isolate',
+        layers: ['military'],
+        layerKey: 'military',
+        aircraftClass: 'helicopters',
+      },
+      { typeCode: 'H60' },
+      { typeCode: 'C17' },
+    ],
+    [
+      {
+        mode: 'isolate',
+        layers: ['satellites'],
+        layerKey: 'satellites',
+        satelliteClass: 'starlink',
+      },
+      { satelliteClass: 'starlink' },
+      { satelliteClass: 'imaging' },
+    ],
+  ]) {
+    const [layer] = spec.layers;
+    const sharer = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()));
+    sharer.setLayerStateProvider(() => ({ enabledLayerIds: [layer] }));
+    applySpotlight(spec);
+    const link = sharer.buildLink({ nowMs: Date.UTC(2026, 0, 1) });
+    sharer.destroy();
+    clearSpotlight();
+    assert.ok(link, layer);
+
+    const opener = new ShareLinkManager(bindFakeCesiumCamera(fakeViewer()), {
+      initialShareCode: new URL(link).pathname.split('/').at(-1),
+    });
+    const state = opener.parseInitialHash();
+    opener.destroy();
+    const { layerKey: _layerKey, ...shared } = spec;
+    assert.deepEqual(state.spotlight, shared);
+    assert.ok(state.layerState.enabledLayerIds.includes(layer));
+
+    const owner = new ShareRestoration({
+      viewer: { canvas: new EventTarget() },
+      syncShareState() {},
+      syncModels3d() {},
+      showStatus() {},
+    });
+    owner._dataManager = { layers: new Map([[layer, {}]]) };
+    assert.equal(owner._prepareSpotlight(state), true);
+    owner.destroy();
+    assert.equal(getSpotlightState().mode, spec.mode);
+    // Exclude hides the match; isolate hides everything else.
+    const hidden = spec.mode === 'exclude' ? match : miss;
+    const shown = spec.mode === 'exclude' ? miss : match;
+    assert.equal(isSpotlightHidden(layer, 'a', hidden), true, layer);
+    assert.equal(isSpotlightHidden(layer, 'b', shown), false, layer);
+  }
 });

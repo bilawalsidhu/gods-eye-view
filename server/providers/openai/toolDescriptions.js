@@ -653,7 +653,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   find_imagery: {
     description:
-      'Recent satellite imagery (Sentinel-2/Landsat 30 m, VIIRS daily; last 30 days): pins the best acquisition in the Recent Imagery panel. areaId from resolve_area; area=pointer for "this spot"; omit for the view. BOX_REFUSED: offer to zoom in. DISPLACED: leave it.',
+      'Recent satellite imagery (Sentinel-2 10 m ≤200 km, Sentinel-2/Landsat 30 m, VIIRS daily; 30 days): pins the best day in Recent Imagery. areaId from resolve_area; area=pointer for "this spot"; omit for the view. source s2 = 10 m only. BOX_REFUSED: offer to zoom in. DISPLACED: leave it. SOURCES_OFF: ask which detail.',
     $position: 1,
     parameters: {
       properties: {
@@ -671,7 +671,7 @@ export const ACTION_DESCRIPTIONS = {
   },
   analyst_query: {
     description:
-      'Counts, lists, superlatives and attribute filters over records loaded by ENABLED layers — "how many flights over Texas", "biggest fire near LA", "ships headed to Oakland", "next rocket launch". A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. Off layers: layersOff. ok:false codes: LAYER_OFF (all off), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
+      'Counts, lists, superlatives, attribute filters, and map spotlighting over layer records — "how many flights over Texas", "biggest fire near LA", "highlight tankers in the Strait of Hormuz", "only Starlink satellites", "hide tankers". Use show="highlight"|"only"|"hide" to spotlight, isolate, or hide matches on the map (turning off layers on and framing an out-of-view named place when needed); show="list" (default) answers without moving the camera. A requested list or ranking requires this tool even after set_context_mode returned a Contacts count; that count alone has no requested items. complete:false means the count is a floor ("at least") and rankings cover the records examined; partial names unanswered layers. Items carry lat/lon for a follow-up fly_to_location. Off layers: layersOff. ok:false codes: LAYER_OFF (all off), NOT_READY (loading), NEEDS_CLARIFICATION (ask which), FOLLOW_UP_MISMATCH (ask again without followUp), UNKNOWN_FIELD/UNKNOWN_SCOPE/BAD_VALUE (retry with the allowed values). Aircraft emergency fields describe broadcasts, not confirmed incidents: narrate emergencyBroadcast with emergencySource. emergencyKind values are general, unlawful, nordo, downed, minfuel and lifeguard; GEV treats the last two as priorities (emergency:false). lastContactAtMs says when the transponder was last heard, not when the status arrived.',
     $position: 1,
     parameters: {
       properties: {
@@ -682,12 +682,12 @@ export const ACTION_DESCRIPTIONS = {
         },
         scope: {
           description:
-            'Always set it (see WHERE). Explicit "in view" uses view; "nearby" uses view when Contacts is off. Around the active Contacts subject uses radius with the requested km and center omitted, never view: the five closest within 250 km use scope:{kind:"radius",km:250}, sortBy:"distance", limit:5. For another requested radius use its actual km, not 250. pointer = "around here/this" while pointing (radius at the cursor); region = "over Texas"; radius with center {lat, lon} = "near <place>" or explicit coordinates; anywhere = no place ("biggest anywhere", "today"); area + areaId from resolve_area; drawn = "the area I drew"; annotation = "the area you outlined". Preserve explicit view, named place, pointer and explicit center even while Contacts is active; never invent coordinates.',
+            'Always set it (see WHERE). Explicit "in view" uses view; "nearby" uses view when Contacts is off. Around the active Contacts subject uses radius with the requested km and center omitted, never view: the five closest within 250 km use scope:{kind:"radius",km:250}, sortBy:"distance", limit:5. For another requested radius use its actual km, not 250. pointer = "around here/this" while pointing (radius at the cursor); region = named area with name ("over Texas", "in Washington DC", "Strait of Hormuz"); radius = explicit center {lat, lon} with km (from resolve_area/search_places for a named radius, or omitted center around the active Contacts subject; radius never geocodes by name); anywhere = no place ("biggest anywhere", "today"); area + areaId from resolve_area; drawn = "the area I drew"; annotation = "the area you outlined". Preserve explicit view, named place, pointer and explicit center even while Contacts is active; never invent coordinates.',
           $position: 2,
           properties: {
             name: {
               description:
-                'For kind=region: a state/country ("Texas", "France") or a named natural region ("the Alps", "Gulf of Mexico").',
+                'For kind=region: a city, state, country, or named natural region ("Washington DC", "Texas", "France", "the Alps", "Strait of Hormuz").',
               $position: 1,
             },
             km: {
@@ -708,7 +708,7 @@ export const ACTION_DESCRIPTIONS = {
         },
         sortBy: {
           description:
-            'Field to rank by, or "distance" (nearest first unless sortDir=desc).',
+            'Exact layer field to rank by (e.g. speedKts for vessels, speedMps for flights/satellites, altitudeM, magnitude, frp), or "distance" (nearest first unless sortDir=desc).',
           $position: 1,
         },
         followUp: {
@@ -720,45 +720,9 @@ export const ACTION_DESCRIPTIONS = {
           description: 'true = turn off layers on, then answer.',
           $position: 1,
         },
-        spotlight: {
-          description: 'True also spotlights matches.',
-          $position: 1,
-        },
-      },
-    },
-  },
-  spotlight_entities: {
-    description:
-      'Highlight matching live contacts and dim the rest ("highlight all Delta flights").',
-    $position: 1,
-    parameters: {
-      properties: {
-        query: {
-          description: 'Request text.',
-          $position: 1,
-        },
-        layer: {
-          description: 'Layer id.',
-          $position: 1,
-        },
-        operator: {
-          description: 'Airline or operator.',
-          $position: 1,
-        },
-        callsignPrefix: {
-          description: 'Callsign prefix.',
-          $position: 1,
-        },
-        aircraftClass: {
-          description: 'Aircraft class.',
-          $position: 1,
-        },
-        filters: {
-          description: 'ANDed filters, as analyst_query.',
-          $position: 1,
-        },
-        label: {
-          description: 'HUD chip label.',
+        show: {
+          description:
+            'list (default): count/list without moving the camera. highlight: spotlight matches on the map. only: isolate matches and hide non-matches on those layers. hide: hide matches while keeping the rest visible. Non-list modes turn off layers on and frame an out-of-view named place when needed.',
           $position: 1,
         },
       },
@@ -796,5 +760,22 @@ export const ACTION_DESCRIPTIONS = {
     description:
       'Predict the next pass in 24 hours for one satellite in the loaded catalog, identified by exact NORAD ID or name. Ambiguous names return candidates: ask for a choice rather than selecting one. Defaults to geometric passes; visibleOnly requires estimated illumination and a dark observer sky, which does not guarantee naked-eye visibility. Uses camera location unless coordinates are supplied.',
     $position: 1,
+  },
+  run_workflow: {
+    description:
+      'Analysis workflow by name at a place: "live cameras in Austin" (live_cameras), "next satellite pass over Kyiv" (satellite_pass). Shows in Context ▸ Runs; say its summary.',
+    $position: 1,
+    parameters: {
+      properties: {
+        place: {
+          description: 'Place or coordinates as said; omit for here.',
+          $position: 1,
+        },
+        where: {
+          description: 'here: selected item, else drawn shape, else view.',
+          $position: 1,
+        },
+      },
+    },
   },
 };

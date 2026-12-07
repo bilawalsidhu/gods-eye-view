@@ -8,24 +8,27 @@ import { msg, t } from '../i18n/index.js';
 /** Ticks on each altitude and speed rim. */
 const COCKPIT_RIM_TICKS = 9;
 
-/** The vision selector's short label for each mode. */
+/**
+ * The vision selector's short label for each mode, in the modes' one order
+ * (`COCKPIT_VISION_MODES`). NOIR keeps its name: classic monochrome film.
+ */
 const COCKPIT_VISION_LABELS = Object.freeze({
   optical: msg('NORMAL'),
-  crt: msg('CRT'),
-  nvg: msg('NVG'),
   thermal: msg('FLIR'),
-  anime: msg('ANIME'),
+  nvg: msg('NVG'),
+  crt: msg('CRT'),
   noir: msg('NOIR'),
+  anime: msg('ANIME'),
 });
 
 /** The name each mode is announced and titled with. */
 const COCKPIT_VISION_NAMES = Object.freeze({
   optical: msg('Normal'),
-  crt: msg('CRT'),
-  nvg: msg('Night vision'),
   thermal: msg('Thermal'),
-  anime: msg('Anime'),
+  nvg: msg('Night vision'),
+  crt: msg('CRT'),
   noir: msg('Noir'),
+  anime: msg('Anime'),
 });
 
 /** A rim before any reading: its ticks shown but unplaced and unlabelled. */

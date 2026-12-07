@@ -236,6 +236,7 @@ export function createMotion({
         info,
         history,
         out,
+        cachedGroundFloor,
       )
     )
       return out;
@@ -292,6 +293,11 @@ export function createMotion({
    * (`aircraftMotionRegime`). The result is a reused scratch: read it before
    * the next call.
    */
+  /** Whether the snapshots loaded tell who was there at `epochMs`
+   * (snapshotTimeline's `knowsAt`): true when not following the clock. */
+  const knowsAt = (epochMs) =>
+    flightState.timeline?.knowsAt?.(epochMs) !== false;
+
   function _motionRegime(history, info, renderTime) {
     return aircraftMotionRegime(
       history,
@@ -299,7 +305,7 @@ export function createMotion({
       renderTime,
       RECORD_FIELDS,
       regime,
-      { cachedGroundFloor },
+      { cachedGroundFloor, knowsAt },
     );
   }
 
@@ -444,6 +450,8 @@ export function createMotion({
     const raw = _deadReckon(icao24, flightState._scratchDrRaw);
     flightState._cachedDRPlaced =
       Boolean(raw) && flightState._drSpeedPlaced === true;
+    flightState._cachedDRPlacedPast =
+      flightState._cachedDRPlaced && flightState._drExtrapolating === true;
     flightState._cachedDRCourse = flightState._drCourseDeg;
     flightState._cachedDRSpeedMps = flightState._drSpeedMps;
     flightState._cachedDRHold = flightState._drCourseHold;
@@ -596,6 +604,13 @@ export function createMotion({
     return (
       _trackedDisplayCached() !== null && flightState._cachedDRPlaced === true
     );
+  }
+
+  /** Whether that placement drew the tracked aircraft past its newest fix
+   *  this frame (coasting on from it, or holding at it). */
+
+  function _trackedPlacedPast() {
+    return _trackedPlaced() && flightState._cachedDRPlacedPast === true;
   }
 
   function _trackedDisplayCached() {
@@ -1242,6 +1257,7 @@ export function createMotion({
     _trackedDisplayPosition,
     _trackedDisplayCached,
     _trackedPlaced,
+    _trackedPlacedPast,
     _trackedVisualCached,
     _trackedModelCenterWorld,
     _trackedModelEnvelopeM,

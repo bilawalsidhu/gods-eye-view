@@ -18,7 +18,7 @@ export const MOBILE_SHEET_PANELS = Object.freeze({
  * @returns {string|null} The sheet that presents `panelId`.
  */
 export function sheetForPanelId(panelId) {
-  // The Layers sheet also contains Utilities and preserves its disclosure.
+  // The Layers sheet also contains Tools and preserves its disclosure.
   if (panelId === 'utilities-panel') return 'layers';
   for (const [sheet, ids] of Object.entries(MOBILE_SHEET_PANELS)) {
     if (ids.includes(panelId)) return sheet;
@@ -34,6 +34,20 @@ export function isContextRailModeCovered(body = globalThis.document?.body) {
     body?.classList.contains('stories-mode') ||
     body?.classList.contains('ui-embed'),
   );
+}
+
+/**
+ * Body modes in which Context cannot show a selection (embed, Cockpit,
+ * recording, stories, scene playback): `exitContextSelectionView` refuses.
+ */
+export function isContextSelectionBlocked(body = globalThis.document?.body) {
+  return [
+    'ui-embed',
+    'cockpit-mode',
+    'recording-mode',
+    'stories-mode',
+    'scene-playback-mode',
+  ].some((mode) => body?.classList.contains(mode));
 }
 
 /** Whether a body mode or the event panel covers the Context rail. */

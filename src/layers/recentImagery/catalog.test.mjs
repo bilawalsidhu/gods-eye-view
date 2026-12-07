@@ -108,6 +108,7 @@ test('umm_json granules carry id, times, scene cloud and a footprint ring', () =
     timeStart: '2026-09-18T17:12:01.000Z',
     timeEnd: '2026-09-18T17:12:31.000Z',
     cloud: 12,
+    satellite: null,
     footprint: [
       [-98, 30],
       [-97, 30],
@@ -191,6 +192,7 @@ test('both HLS collections fold with the VIIRS days; one failing product is repo
     { product: 'L30', message: 'HTTP 503 from CMR' },
   ]);
   assert.equal(result.truncated, false);
+  assert.deepEqual(result.truncatedProducts, []);
   assert.equal(calls[0].init.signal, signal);
   assert.match(
     calls[0].url,
@@ -226,6 +228,7 @@ test('both HLS collections fold with the VIIRS days; one failing product is repo
     { product: 'S30', message: 'network down' },
   ]);
   assert.equal(thrown.truncated, true, 'CMR has more hits than were read');
+  assert.deepEqual(thrown.truncatedProducts, ['L30']);
   assert.deepEqual(
     thrown.candidates.map((c) => c.key),
     ['VIIRS:2026-09-21', 'VIIRS:2026-09-20', 'L30:2026-09-18'],
@@ -418,4 +421,26 @@ test('malformed rows discarded under the cap leave a fully examined result untru
   assert.equal(calls, 2);
   assert.equal(result.granules.length, 250);
   assert.equal(result.truncated, false);
+});
+
+test('an HLS granule keeps the satellite that took it, as CMR names it', () => {
+  const withPlatform = (ShortName) => {
+    const raw = ummItem();
+    raw.umm.Platforms = [{ ShortName, Instruments: [{ ShortName: 'OLI' }] }];
+    return raw;
+  };
+  const { granules } = parseCmrUmm(
+    {
+      items: [
+        withPlatform('LANDSAT-9'),
+        withPlatform('Sentinel-2A'),
+        ummItem(),
+      ],
+    },
+    'L30',
+  );
+  assert.deepEqual(
+    granules.map((granule) => granule.satellite),
+    ['L9', 'S2A', null],
+  );
 });

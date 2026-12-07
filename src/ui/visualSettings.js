@@ -1,5 +1,9 @@
 import { clampScopeFeatherPct } from '../scopeMaskPolicy.js';
-import { STYLE_STATUS_LABELS } from './visualPresets.js';
+import {
+  STYLE_STATUS_LABELS,
+  canonicalStyleParams,
+  resolveStyleParams,
+} from './visualPresets.js';
 import { RETIRED_STYLES } from '../view/index.js';
 import { useDisplayStore } from './stores/display.js';
 import { applicationPinia } from './vueRuntime.js';
@@ -36,6 +40,7 @@ import {
 import {
   applyCockpitVisionStageIntensities,
   captureCockpitVisionBaseline,
+  cockpitVisionTargetStyle,
   normalizeCockpitVisionMode,
 } from '../cockpitVisionPolicy.js';
 import {
@@ -115,6 +120,7 @@ export class VisualSettings {
       for (const [uniformName, uniformValue] of Object.entries(styleParams)) {
         if (!Object.hasOwn(STYLES[style].uniforms, uniformName)) continue;
         this.stages[style].uniforms[uniformName] = uniformValue;
+        this._recordStyleParamOverride(style, uniformName, uniformValue);
       }
       this._updateSliderPanel(style, { reveal: false });
     }
@@ -256,6 +262,9 @@ export class VisualSettings {
     this._detectionUserOverridden = false;
     this._cockpitVisionMode = 'optical';
     this._cockpitVisionRestore = null;
+    // Style parameters the user set by hand this session (a slider, a share
+    // link), by style: entering a style keeps them over its canonical ones.
+    this._styleParamOverrides = new Map();
     this._contactsDetectionRestore = null;
     let storedDetectionAllocation = null;
     try {
@@ -426,6 +435,10 @@ export class VisualSettings {
       this._revealCockpitStyleParameters({ openDisplay: revealParameters });
       return;
     }
+    // The same canonical parameters (and hand-set values) the Look panel and
+    // the 1-6 keys give the style, so Cockpit draws it identically.
+    const entering = cockpitVisionTargetStyle(next);
+    if (entering) this._applyCanonicalStyleParams(entering);
     const target = applyCockpitVisionStageIntensities(this.stages, next);
     this._syncStagesEnabledFromIntensity();
     this._cockpitVisionMode = next;
@@ -825,23 +838,57 @@ export class VisualSettings {
     return next;
   }
 
+  /**
+   * Put a style's canonical parameters (`canonicalStyleParams`) on its stage,
+   * keeping the values the user set by hand. Every way into a style runs it:
+   * the Look panel, the 1-6 keys, a share link's style and Cockpit's vision
+   * selector, so none of them can leave another's values behind.
+   * @param {string} styleName
+   * @returns {boolean} Whether a value changed.
+   */
+  _applyCanonicalStyleParams(styleName) {
+    const stage = this.stages?.[styleName];
+    if (!stage || !STYLES[styleName]?.uniforms) return false;
+    const params = resolveStyleParams(
+      styleName,
+      this._styleParamOverrides?.get(styleName),
+    );
+    let changed = false;
+    for (const [uniformName, value] of Object.entries(params)) {
+      if (stage.uniforms[uniformName] === value) continue;
+      stage.uniforms[uniformName] = value;
+      changed = true;
+    }
+    if (changed) this.services?.governorRequestRender?.('style-param');
+    return changed;
+  }
+
+  /** Remember (or forget, back at its default) a hand-set style value. */
+  _recordStyleParamOverride(styleName, uniformName, value) {
+    const canonical = canonicalStyleParams(styleName);
+    if (!Object.hasOwn(canonical, uniformName)) return;
+    this._styleParamOverrides ??= new Map();
+    let overrides = this._styleParamOverrides.get(styleName);
+    if (value === canonical[uniformName] || !Number.isFinite(value)) {
+      if (overrides) delete overrides[uniformName];
+      return;
+    }
+    if (!overrides) this._styleParamOverrides.set(styleName, (overrides = {}));
+    overrides[uniformName] = value;
+  }
+
+  /** Every style back on its canonical parameters (Visual's reset). */
+  _resetStyleParams() {
+    this._styleParamOverrides?.clear();
+    for (const styleName of Object.keys(STYLES))
+      this._applyCanonicalStyleParams(styleName);
+    this._refreshParameters();
+  }
+
   _applyStylePresetDefaults(styleName) {
-    const { governorRequestRender } = this.services;
+    if (this._applyCanonicalStyleParams(styleName)) this._refreshParameters();
     const preset = STYLE_PRESET_DEFAULTS[styleName];
     if (!preset) return;
-
-    if (preset.styleParams && typeof preset.styleParams === 'object') {
-      for (const [targetStyle, params] of Object.entries(preset.styleParams)) {
-        const stage = this.stages[targetStyle];
-        if (!stage || !params || typeof params !== 'object') continue;
-        for (const [uniformName, uniformValue] of Object.entries(params)) {
-          if (stage.uniforms[uniformName] === undefined) continue;
-          stage.uniforms[uniformName] = uniformValue;
-          governorRequestRender('style-param');
-        }
-      }
-      this._refreshParameters();
-    }
 
     const bloomInput = preset.bloom || {};
     if (typeof bloomInput.intensity === 'number') {
@@ -1417,6 +1464,7 @@ export class VisualSettings {
         for (const [uniformName, uniformValue] of Object.entries(params)) {
           if (stage.uniforms[uniformName] === undefined) continue;
           stage.uniforms[uniformName] = uniformValue;
+          this._recordStyleParamOverride(styleName, uniformName, uniformValue);
         }
       }
       this._updateSliderPanel(this.activeStyle);
@@ -1463,6 +1511,7 @@ export class VisualSettings {
     if (!parameters?.rows.some((row) => row.name === name)) return;
     this.shareLinkManager?.claimRestoreLane?.('visual');
     this.stages[parameters.style].uniforms[name] = value;
+    this._recordStyleParamOverride(parameters.style, name, value);
     this._publishParameters({
       ...parameters,
       rows: withParameterValue(parameters.rows, name, value),

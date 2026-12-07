@@ -16,7 +16,9 @@ import { minPlaceChars } from '../search/placeSuggestions.js';
 import { shownLayerName } from './layerNames.js';
 import { featureGuideFor } from './omnibarGuide.js';
 import { enterDefault, isPlaceWord, orderForEnter } from './omnibarEnter.js';
+import { workflowAsk, workflowRow } from './omnibarWorkflows.js';
 import {
+  RECENT_WORDS,
   hasActionVerb,
   isPanelText,
   isRealQuestion,
@@ -212,6 +214,25 @@ export const ALIASES = Object.freeze({
   buses: ['transit'],
   'radio stations': ['radio'],
   'radio station': ['radio'],
+  'satellite images': ['recent-imagery'],
+  sentinel: ['recent-imagery'],
+  'sentinel-2': ['recent-imagery'],
+  landsat: ['recent-imagery'],
+  hls: ['recent-imagery'],
+  'landsat 8': ['recent-imagery'],
+  'landsat 9': ['recent-imagery'],
+  'landsat 8/9': ['recent-imagery'],
+  'sentinel 2': ['recent-imagery'],
+  // "Satellite imagery" alone is the Esri map (STACKS in omnibarIntent.js);
+  // "recent", "latest" or "new" before it asks for the pictures.
+  ...Object.fromEntries(
+    RECENT_WORDS.flatMap((word) =>
+      ['imagery', 'satellite imagery', 'satellite images'].map((what) => [
+        `${word} ${what}`,
+        ['recent-imagery'],
+      ]),
+    ),
+  ),
 });
 
 export const escapeRegExp = (text) =>
@@ -294,14 +315,18 @@ function createLayerIndex(layers = []) {
       .trim()
       .toLowerCase();
     if (!needle) return [];
-    // Synonyms match as they are typed: "cam" already means cameras.
+    // Synonyms match as they are typed: "cam" already means cameras. A
+    // multi-word synonym only matches once the text has a space:
+    // "satellite" stays Satellites, "new" is not "new imagery".
     const aliased = [
       ...new Set(
         Object.entries(ALIASES)
           .filter(
             ([word]) =>
               word === needle ||
-              (needle.length >= 3 && word.startsWith(needle)),
+              (needle.length >= 3 &&
+                word.startsWith(needle) &&
+                (needle.includes(' ') || !word.includes(' '))),
           )
           .flatMap(([, ids]) => ids),
       ),
@@ -490,15 +515,15 @@ const COMMANDS = Object.freeze([
   ),
   cmd(
     'open-utilities',
-    msg('Open Utilities'),
-    'utilities tools panel open',
+    msg('Open Tools'),
+    'tools utilities analysis workflows panel open',
     'handyman',
     {
       kind: 'panel',
       action: 'open',
       side: 'left',
       item: 'utilities-panel',
-      name: 'Utilities',
+      name: 'Tools',
     },
   ),
   cmd(
@@ -931,6 +956,17 @@ const layerRow = (layer, enabled = !layer.enabled, { best = false } = {}) => ({
         ? t('Turn on')
         : t('Turn off'),
 });
+/**
+ * A workflow's row: first when the line asks for it outright, else after the
+ * other rows and before Ask GEV.
+ */
+function withWorkflow(rows, row) {
+  if (row.asked) return [row, ...rows];
+  const ask = rows.findIndex((item) => item.kind === 'ask');
+  return ask === -1
+    ? [...rows, row]
+    : [...rows.slice(0, ask), row, ...rows.slice(ask)];
+}
 const commandRow = (command, line = '') => ({
   key: `cmd:${command.id}`,
   command: command.id,
@@ -943,8 +979,9 @@ const commandRow = (command, line = '') => ({
   hint: t('Command'),
 });
 /**
- * A guided walk. `loose`: found by forgiving a typo; `titled`: the line is
- * written as a title. Either way it is offered, never run on Enter.
+ * A guided walk; `guide.title` (required) is shown as "Guide · {topic}".
+ * `loose`: found by forgiving a typo; `titled`: the line is written as a
+ * title. Either way it is offered, never run on Enter.
  */
 const guideRow = (key, guide, label, icon = 'east', flags = {}) => ({
   key: `guide:${key}`,
@@ -1209,7 +1246,7 @@ export function createOmnibar({
         return [
           guideRow(
             `settings:${layer.id}`,
-            { settings: layer },
+            { settings: layer, title: layer.shown },
             t('Show me {thing} settings', { thing: layer.shown }),
             'tune',
             { loose: !matchLayers(term).length, titled },
@@ -1245,12 +1282,13 @@ export function createOmnibar({
       const commandLoose = !content.every((word) => commandWords.has(word));
       const guides = [];
       const topic = guideTopic(subject);
-      if (topic)
+      if (topic) {
+        const thing = t(GUIDE_LABELS[topic]);
         guides.push(
           guideRow(
             `feature:${topic}`,
-            { feature: topic },
-            t('Show me how: {thing}', { thing: t(GUIDE_LABELS[topic]) }),
+            { feature: topic, title: thing },
+            t('Show me how: {thing}', { thing }),
             'east',
             { titled },
           ),
@@ -1260,6 +1298,7 @@ export function createOmnibar({
             ? [commandRow(command, line)]
             : []),
         );
+      }
       // A feature's own walk wins over a layer the words only resemble
       // ("tilt the camera" is no CCTV walk, "change the map" no layer's).
       const layerNamed = named(matchLayers(subject)[0]);
@@ -1267,7 +1306,7 @@ export function createOmnibar({
         const layerGuides = [
           guideRow(
             `layer:${layer.id}`,
-            { layer },
+            { layer, title: layer.shown },
             t('Show me how: {thing}', { thing: layer.shown }),
             'east',
             { loose: !matchLayers(subject).length, titled },
@@ -1284,21 +1323,20 @@ export function createOmnibar({
         )
           guides.unshift(...layerGuides);
         else guides.push(...layerGuides);
-      } else if (command && !topic)
+      } else if (command && !topic) {
+        const feature = featureGuideFor(command.id);
+        const thing = t(GUIDE_LABELS[feature] || command.label);
         guides.push(
           guideRow(
             `feature:${command.id}`,
-            { feature: featureGuideFor(command.id) },
-            t('Show me how: {thing}', {
-              thing: t(
-                GUIDE_LABELS[featureGuideFor(command.id)] || command.label,
-              ),
-            }),
+            { feature, title: thing },
+            t('Show me how: {thing}', { thing }),
             'east',
             { titled, loose: commandLoose },
           ),
           commandRow(command, line),
         );
+      }
       return [...guides, ask];
     }
 
@@ -1412,6 +1450,17 @@ export function createOmnibar({
       ...steps
         .filter((step) => step.kind === 'layer')
         .map((step) => layerRow(step.layer, step.enabled)),
+      // "satellite im" can start a synonym even when parsed as a layer
+      // beside a place.
+      ...matchLayers(line)
+        .filter(
+          (layer) =>
+            !steps.some(
+              (step) => step.kind === 'layer' && step.layer.id === layer.id,
+            ),
+        )
+        .slice(0, 1)
+        .map((layer) => layerRow(layer)),
     ];
     // "Thermal, California", "Tilt Cove", "tokyo traffic": one keyword
     // without a verb may be part of the place's name, so the whole line as a
@@ -1561,9 +1610,12 @@ export function createOmnibar({
    *   viewPlace?: ?{name: string, state?: string, country?: string},
    *   counted?: ?{count: number, what: string, placeName: string, place: object, layer: object},
    *   airport?: ?object,
+   *   workflows?: Array<object>,
    * }} context
    *   `airport`: the airport the line is the code of (airports.js
    *   `findAirportByCode`). See `airportLeads` for Enter priority.
+   *   `workflows`: the registered workflows a line may ask for
+   *   (omnibarWorkflows.js).
    * @returns {{rows: Array<object>, defaultIndex: number}}
    */
   function rows(typed, context = {}) {
@@ -1577,7 +1629,9 @@ export function createOmnibar({
     const line = readLine(text);
     const { parsed } = read(line);
     const enterContext = { named: Boolean(exactCommand(line)) };
-    const finish = (list) => {
+    const workflow = workflowAsk(text, context.workflows);
+    const finish = (rows) => {
+      const list = workflow ? withWorkflow(rows, workflowRow(workflow)) : rows;
       const ordered = orderForEnter(
         withLookup(withPlaceWord(list, line), line, context.found),
         line,
@@ -1649,7 +1703,7 @@ export function createOmnibar({
           kind: 'open-draw',
           icon: 'draw',
           label: t('Open draw options'),
-          hint: t('Utilities'),
+          hint: t('Tools'),
         },
         ...list.filter((item) => item.kind !== 'place').slice(0, 3),
         ...list.filter((item) => item.kind === 'place').slice(0, 1),

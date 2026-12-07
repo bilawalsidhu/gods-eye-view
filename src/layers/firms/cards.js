@@ -8,7 +8,12 @@ import {
   LABEL_VIEW_MARGIN_PX,
   isFirmsOrbitalQuiet,
 } from './policy.js';
+import { isSpotlightActive, isSpotlightHidden } from '../../data/spotlight.js';
 import { canvasOf } from '../../render/rendererOf.js';
+
+function fireSpotlightId(fire) {
+  return fire?.id ?? `FIRE-${String(fire?.index ?? 0).padStart(5, '0')}`;
+}
 
 export function createCards({
   layerState,
@@ -18,6 +23,7 @@ export function createCards({
   feed,
 }) {
   const { overlayHost } = config;
+  const spotlightLayerId = 'firms';
 
   /**
    * Rebuild the card entries for the shared world-overlay host: the
@@ -92,9 +98,20 @@ export function createCards({
     layerState._orbitalQuiet = orbitalQuiet;
     const candidates =
       layerState._standIn || orbitalQuiet ? [] : layerState._labelCandidates;
+    const spotlightActive = isSpotlightActive();
     for (const candidate of candidates) {
       if (ambientCount >= MAX_AMBIENT_LABELS) break;
       if (candidate.fire && candidate.fire === layerState._selectedFire)
+        continue;
+      if (
+        spotlightActive &&
+        candidate.fire &&
+        isSpotlightHidden(
+          spotlightLayerId,
+          fireSpotlightId(candidate.fire),
+          candidate.fire,
+        )
+      )
         continue;
       // Spend the bounded cohort only on the visible hemisphere. At global
       // LOD, far-side cells can still project on-canvas; accepting those first

@@ -1,3 +1,4 @@
+import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { isStationClass, VEHICLE_TINT_CSS } from '../../data/aircraftClass.js';
 import { aircraftIcon } from '../../data/aircraftIcons.js';
 import {
@@ -777,7 +778,7 @@ export function createLocalAdsbLayer({
       },
     );
     clickSubscription = inputFor(viewer).onClick((event) => {
-      if (!enabled) return;
+      if (!enabled || cockpitHoldsCamera()) return;
       // Another layer's card or label painted on top takes the click: the item
       // under it does not act, and the click is not empty space either.
       if (services.picking.isUnderOtherCard?.(event)) return;

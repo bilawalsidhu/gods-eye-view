@@ -14,8 +14,10 @@ import {
   FEED_STALE_AFTER_MS,
   MISSED_POLLS_TO_DROP,
   isStaleVehicleFix,
+  isTimetablePosition,
 } from '../../data/transitPolicy.js';
 import {
+  isDrawnTransitPositionSource,
   transitModeFor,
   transitModeResolved,
   transitModelRouteType,
@@ -198,7 +200,10 @@ export function createIngestion({ state, services, parts, source }) {
     }
 
     for (const record of records) {
+      // A position from a source this layer does not know is not drawn.
+      if (!isDrawnTransitPositionSource(record)) continue;
       if (isStaleVehicleFix(record, now, fetchedAt)) continue;
+      const timetable = isTimetablePosition(record);
       const key = transitVehicleKey(feed.id, record.id);
       const mode = transitModeFor(
         feed,
@@ -239,8 +244,12 @@ export function createIngestion({ state, services, parts, source }) {
         // set before the mode repaints it, and repainted when only it changed.
         const routeTypeChanged = entry.routeType !== routeType;
         entry.routeType = routeType;
+        // A vehicle placed from its timetable is drawn apart (rendering.js).
+        const timetableChanged = entry.timetable !== timetable;
+        entry.timetable = timetable;
         if (entry.mode !== mode) parts.rendering.paintMode(entry, mode);
-        else if (routeTypeChanged) parts.rendering.applySpriteStyle(entry);
+        else if (routeTypeChanged || timetableChanged)
+          parts.rendering.applySpriteStyle(entry);
         entry.modeInferred = modeInferred;
         updatePlayback(entry, now, monoNow);
         parts.rendering.schedulePlayback(entry);
@@ -308,6 +317,8 @@ export function createIngestion({ state, services, parts, source }) {
           mode,
           // The GTFS route type its model is chosen by, when it has one.
           routeType,
+          // Placed from its timetable by the server, not reported.
+          timetable,
           modeInferred,
           heightM: prior === null ? 0 : prior,
           heightCell: height.cell,

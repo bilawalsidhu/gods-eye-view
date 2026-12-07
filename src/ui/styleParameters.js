@@ -68,19 +68,20 @@ export function snapToStep(value, { min, max, step }) {
  * @param {(name: string) => number} readValue A uniform's current value.
  */
 export function styleParameterRows(uniforms, readValue) {
-  return Object.entries(uniforms).map(([name, metadata]) =>
-    withValue(
+  return Object.entries(uniforms).map(([name, metadata]) => {
+    const digits = metadata.digits ?? (metadata.max <= 1 ? 2 : 1);
+    return withValue(
       {
         name,
         label: t(metadata.label),
         min: metadata.min,
         max: metadata.max,
-        step: metadata.max <= 1 ? '0.01' : '0.1',
-        digits: metadata.max <= 1 ? 2 : 1,
+        step: String(10 ** -digits),
+        digits,
       },
       readValue(name),
-    ),
-  );
+    );
+  });
 }
 
 /**

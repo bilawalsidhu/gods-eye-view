@@ -38,6 +38,7 @@ import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import * as context from '../data/contextStore.js';
+import { createVehicleFollow } from '../data/followed.js';
 import { createEarthquakesLayer } from '../layers/earthquakes/index.js';
 import { gnssAreaRecord } from '../layers/gnss/records.js';
 import {
@@ -2013,6 +2014,221 @@ test('the card Follow toggle releases its own camera follow without closing the 
   );
 });
 
+test('a train or transit card follows through its own layer, under the navigation owner', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+    },
+  });
+  const trackedBy = [];
+  const layerOf = (id, record, { tracks = true } = {}) => ({
+    id,
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [record],
+      ...(tracks && {
+        trackById(key) {
+          trackedBy.push([id, key]);
+          findCamera(viewer).follow({
+            key: `${id}:${key}`,
+            position: () => null,
+          });
+          return true;
+        },
+      }),
+    },
+  });
+  const train = { id: 'mbta-rail:T1', name: 'T1', lat: 42.36, lon: -71.06 };
+  const bus = { id: '7', key: 'mbta:bus-7', lat: 42.37, lon: -71.05 };
+  const bike = { id: 'dock-1', name: 'Dock', lat: 42.35, lon: -71.07 };
+  const layers = [
+    layerOf('rail', train),
+    layerOf('transit', bus),
+    layerOf('bikeshare', bike, { tracks: false }),
+  ];
+  const dm = {
+    layers: new Map(layers.map((layer) => [layer.id, layer])),
+    getAll: () => layers,
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const navigations = [];
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+    navigateToSelection: (navigate) => {
+      navigations.push('target');
+      return navigate();
+    },
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  const commands = [];
+  useOmnibarStore(pinia).connectRunner((name) => commands.push(name));
+
+  assert.ok(
+    store.select({
+      layerId: 'rail',
+      id: train.id,
+      lat: train.lat,
+      lon: train.lon,
+    }),
+  );
+  assert.equal(store.canFollow(), true, 'Follow is offered for a train');
+  store.toggleFollow();
+  await setImmediate();
+  assert.deepEqual(trackedBy, [['rail', train.id]]);
+  assert.deepEqual(navigations, ['target'], 'under the navigation owner');
+  assert.deepEqual(commands, [], 'not through the tracking action');
+  assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null, 'Following again lets go');
+  assert.equal(store.card.identity.id, train.id, 'and keeps the card');
+
+  assert.ok(
+    store.select({
+      layerId: 'transit',
+      id: bus.key,
+      lat: bus.lat,
+      lon: bus.lon,
+    }),
+  );
+  assert.equal(store.canFollow(), true, 'Follow is offered for a bus');
+  store.toggleFollow();
+  await setImmediate();
+  assert.deepEqual(trackedBy.at(-1), ['transit', store.card.identity.id]);
+  assert.equal(Boolean(store.isFollowing()), true);
+
+  assert.ok(
+    store.select({
+      layerId: 'bikeshare',
+      id: bike.id,
+      lat: bike.lat,
+      lon: bike.lon,
+    }),
+  );
+  assert.equal(
+    store.canFollow(),
+    false,
+    'a layer that cannot follow is not offered it',
+  );
+});
+
+// The duplicate filter hands a followed train to another feed's copy: the
+// camera goes on with the same target, still named after the first copy. The
+// card of the copy now followed says Following, and its button stops it.
+test('the card of the copy a follow moved to says Following and stops it', async (t) => {
+  const viewer = { scene: {} };
+  const input = fakeInput(viewer);
+  let followed = null;
+  const listeners = new Set();
+  const unbind = bindRenderer(viewer, {
+    camera: {
+      pose: () => ({ heading: 0 }),
+      on: (name, cb) => {
+        if (name !== 'followChanged') return () => {};
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      },
+      get followed() {
+        return followed;
+      },
+      follow(target) {
+        followed = target;
+        for (const cb of [...listeners]) cb();
+      },
+      flyToBounds: () => {},
+    },
+  });
+  const first = {
+    id: 'renfe-cercanias:A1',
+    name: '4073',
+    lat: 40.4,
+    lon: -3.7,
+  };
+  const copy = { id: 'renfe-ld:B1', name: '4073', lat: 40.41, lon: -3.7 };
+  const tracking = createVehicleFollow({
+    layerId: 'rail',
+    viewerOf: () => viewer,
+    positionOf: () => null,
+    rangeM: 2000,
+    minRange: 100,
+  });
+  let selected = null;
+  const layer = {
+    id: 'rail',
+    enabled: true,
+    module: {
+      getAnalystRecords: () => [first, copy],
+      trackById(id) {
+        selected = id;
+        return tracking.follow(id);
+      },
+      isFollowed: () => selected !== null && tracking.isFollowed(),
+      isSelected: (id) => selected === String(id),
+    },
+  };
+  const dm = {
+    layers: new Map([[layer.id, layer]]),
+    getAll: () => [layer],
+    isEnabled: () => true,
+  };
+  const pinia = createPinia();
+  const disconnect = installEntityContext({
+    viewer,
+    pinia,
+    getDataManager: () => dm,
+  });
+  const store = useEntityCardStore(pinia);
+  t.after(() => {
+    store.clear();
+    disconnect();
+    input.destroy();
+    unbind();
+  });
+  assert.ok(store.select({ layerId: 'rail', id: first.id }));
+  store.toggleFollow();
+  await setImmediate();
+  assert.equal(Boolean(store.isFollowing()), true, 'Following');
+  const target = findCamera(viewer).followed;
+
+  // The duplicate filter moves the selection and the follow to the copy.
+  selected = copy.id;
+  assert.equal(tracking.retarget(copy.id), true);
+  assert.equal(findCamera(viewer).followed, target, 'the same follow goes on');
+
+  // A click on the copy drawn now opens its card.
+  assert.ok(store.select({ layerId: 'rail', id: copy.id }, { follow: false }));
+  await nextTick();
+  assert.equal(Boolean(store.isFollowing()), true, "the copy's card follows");
+  store.toggleFollow();
+  assert.equal(findCamera(viewer).followed, null, 'and its button stops it');
+  assert.equal(Boolean(store.isFollowing()), false);
+});
+
 test('a row its layer cannot select now is still framed', (t) => {
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
@@ -3703,4 +3919,82 @@ test('Esc on the globe steps back from a mission opened from another mission', (
   );
   assert.equal(missions.mission.id, 'm1');
   assert.equal(dismiss.mock.callCount(), 0);
+});
+
+test('exiting Orbital View after hopping satellites advances the Context card to the new satellite without reopening a closed panel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { claimSelection, _resetSelectionForTest } =
+    await import('../data/clickSelect.js');
+  const satellites = [
+    {
+      noradId: 32283,
+      id: '32283',
+      name: 'SAR-LUPE 2',
+      latitude: 12,
+      longitude: 20,
+      altitudeM: 500_000,
+    },
+    {
+      noradId: 68485,
+      id: '68485',
+      name: 'CAPELLA-20 (ACADIA-10)',
+      latitude: 14,
+      longitude: 25,
+      altitudeM: 607_000,
+    },
+  ];
+  let selectedId = '32283';
+  const modules = new Map([
+    [
+      'satellites',
+      {
+        module: {
+          getAnalystRecords: () => satellites,
+          isSelected: (id) => String(id) === selectedId,
+          getTrackedInfo: () =>
+            satellites.find((s) => s.id === selectedId) ?? null,
+        },
+      },
+    ],
+  ]);
+  const { store, pinia } = selectionFixture(t, modules);
+  const cockpit = useCockpitStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const setCollapsed = t.mock.fn();
+  const owner = chrome.connect({ setCollapsed });
+  chrome.publish(owner, 'global-context-panel', { collapsed: true });
+  t.after(() => {
+    store.clear();
+    chrome.detach(owner);
+    _resetSelectionForTest();
+  });
+
+  claimSelection('satellites', '32283', () => {});
+  store.select({ layerId: 'satellites', id: '32283' });
+  assert.equal(store.card?.identity?.id, '32283');
+  const openCallsBefore = setCollapsed.mock.callCount();
+
+  // Enter Orbital View, hop via Next to CAPELLA-20, then exit Orbital View.
+  cockpit.publishPresence({ active: true });
+  await nextTick();
+  selectedId = '68485';
+  claimSelection('satellites', '68485', () => {});
+  assert.equal(
+    store.card?.identity?.id,
+    '32283',
+    'card stays frozen in cockpit',
+  );
+
+  cockpit.publishPresence({ active: false });
+  await nextTick();
+  assert.equal(
+    store.card?.identity?.id,
+    '68485',
+    'card reconciles to the hopped satellite on Orbital View exit',
+  );
+  assert.equal(
+    setCollapsed.mock.callCount(),
+    openCallsBefore,
+    'reconciling the card must not open a closed panel',
+  );
 });

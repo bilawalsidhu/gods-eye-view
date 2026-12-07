@@ -188,6 +188,7 @@ const marks = () =>
   page.evaluate(() =>
     window.__gevAnnotations.list().map((mark) => ({
       type: mark.type,
+      name: mark.name ?? null,
       label: mark.label,
       color: mark.color,
       source: mark.source ?? null,
@@ -418,11 +419,12 @@ try {
   await page.keyboard.press('Enter');
   await wait(300);
   const areaMark = (await marks()).find(
-    (mark) => mark.label === 'Civic Center block',
+    (mark) => mark.name === 'Civic Center block',
   );
   check(
     'the name typed in its row and the colour picked before drawing are what is drawn',
-    areaMark?.color === 'amber',
+    areaMark?.color === 'amber' &&
+      /^Civic Center block — \S/.test(areaMark.label),
     JSON.stringify(areaMark),
   );
   check(

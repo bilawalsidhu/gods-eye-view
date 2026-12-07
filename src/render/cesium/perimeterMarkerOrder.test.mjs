@@ -1,4 +1,4 @@
-// The perimeter flame markers stack under the flights sprite set (pick
+// The perimeter thermal markers stack under the flights sprite set (pick
 // and paint order), whichever is drawn first.
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
@@ -22,7 +22,7 @@ function scene() {
 }
 
 for (const flightsFirst of [true, false])
-  test(`flame markers stay under flights (flights drawn ${flightsFirst ? 'first' : 'last'})`, async () => {
+  test(`perimeter markers stay under flights (flights drawn ${flightsFirst ? 'first' : 'last'})`, async () => {
     const { createFirePerimetersLayer } =
       await import('../../layers/perimeters/index.js');
     const s = scene();
@@ -64,7 +64,7 @@ for (const flightsFirst of [true, false])
     const f = order.indexOf('flights');
     const m = order.findIndex((id) => String(id).endsWith(':markers'));
     // Sprite sets: an earlier host draws (and picks) on top.
-    assert.ok(f < m, 'flights over the flame markers');
+    assert.ok(f < m, 'flights over the perimeter markers');
     layer.destroy();
     flights.dispose();
   });

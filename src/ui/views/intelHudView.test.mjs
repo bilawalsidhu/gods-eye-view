@@ -1,9 +1,6 @@
 // src/ui/views/intelHudView.test.mjs — the Intel HUD view renders what
-// IntelHUD publishes: its readouts, visibility, layout variant and colors.
-//
-// hud.js imports `mgrs`, which Node's ESM loader cannot read named exports
-// from, so a module hook swaps it for a stub before the import (the same
-// setup as hudPageVisibility.test.mjs).
+// IntelHUD publishes: strictly 2 top-left lines (clearance + telemetry),
+// visibility, layout variant, visual styles, replay state, and colors.
 import '../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -13,12 +10,17 @@ import { createPinia } from 'pinia';
 import { registerHooks } from 'node:module';
 import { presentSelectedVessel } from '../../hudReadouts.js';
 import { useHudStore } from '../stores/hud.js';
-import { setLocale, t as t_ } from '../../i18n/index.js';
+import { setLocale } from '../../i18n/index.js';
 import IntelHudView from './IntelHudView.vue';
-import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
+import {
+  bindFakeCesiumCamera,
+  fakeCameraPort,
+  followEntity,
+} from '../../testSupport/fakeCameraPort.mjs';
 import { toDegrees as deg } from '../../geo/index.js';
 import { assertSameNode } from '../../testSupport/domAssert.mjs';
 import { worldClock } from '../../time/worldClock.js';
+import { entityRecord } from '../../data/entityRecords.js';
 import {
   DEFAULT_HUD_STYLE,
   HUD_STYLES,
@@ -49,21 +51,21 @@ registerHooks({
 
 const { IntelHUD } = await import('../../hud.js');
 
-function mount(t) {
+function mount(t, options = {}) {
   document.body.replaceChildren();
   const pinia = createPinia();
   const store = useHudStore(pinia);
   const app = createApp(IntelHudView).use(pinia);
   app.mount(document.body.appendChild(document.createElement('div')));
+  const camera = fakeCameraPort({
+    pose: { lat: deg(0.7), lon: deg(-1.2), height: 500 },
+  });
   const hud = new IntelHUD(
     {},
     {
-      camera: fakeCameraPort({
-        pose: { lat: deg(0.7), lon: deg(-1.2), height: 500 },
-      }).port,
-      // No AI summary: the readouts are what this test renders.
-      summaryService: { configured: async () => false },
+      camera: camera.port,
       publish: (view) => store.publish(view),
+      ...options,
     },
   );
   t.after(() => {
@@ -71,7 +73,7 @@ function mount(t) {
     presentSelectedVessel(null);
     app.unmount();
   });
-  return { hud, store, root: document.getElementById('intel-hud') };
+  return { hud, camera, store, root: document.getElementById('intel-hud') };
 }
 
 test('the corners are in the document from mount, before IntelHUD presents them', (t) => {
@@ -91,7 +93,7 @@ test('the corners are in the document from mount, before IntelHUD presents them'
   assert.equal(root.querySelector('.hud-rec').textContent, '●');
 });
 
-test('the first view renders the corners, edges and bottom bar', async (t) => {
+test('the first view renders strictly 2 top-left lines with universal amber clearance and zero fake props', async (t) => {
   const { root } = mount(t);
   await nextTick();
   assert.equal(root.className, '');
@@ -109,32 +111,49 @@ test('the first view renders the corners, edges and bottom bar', async (t) => {
       'hud-bottom-bar',
     ],
   );
-  const text = (id) => document.getElementById(id).textContent;
-  assert.equal(text('hud-mode'), 'NORMAL');
-  assert.equal(text('hud-summary'), 'Awaiting telemetry...');
-  assert.equal(text('hud-mgrs'), 'MGRS: ---');
-  assert.equal(text('hud-ais-vessel'), 'AIS: --');
+  // Two-tone single-line header + 2-line telemetry body (.hud-where + #hud-summary).
+  const topLeft = root.querySelector('.hud-top-left');
+  assert.equal(topLeft.querySelector('.hud-system'), null);
+  assert.equal(topLeft.querySelector('#hud-mode'), null);
+  assert.equal(topLeft.querySelector('.hud-summary-label'), null);
+  assert.equal(
+    topLeft.querySelector('.hud-clearance-tier').textContent,
+    'ALL-SOURCE',
+  );
+  assert.equal(
+    topLeft.querySelector('.hud-clearance-handle').textContent,
+    'OSINT',
+  );
+  assert.equal(
+    topLeft.querySelector('.hud-classification').textContent.trim(),
+    'ALL-SOURCE // OSINT',
+  );
+  assert.equal(
+    document.getElementById('hud-summary').textContent,
+    '▸ BUS: 3D-TILES EO · PASSIVE COLLECT',
+  );
+  // Universal amber accent is ON by default for Open Core OSS.
+  assert.equal(root.dataset.identityAccent, 'on');
+
+  assert.equal(document.getElementById('hud-mgrs').textContent, 'MGRS: ---');
+  assert.equal(document.getElementById('hud-gsd').textContent, 'VIEW: ---');
+  assert.equal(
+    document.getElementById('hud-ais-vessel').textContent,
+    'AIS: --',
+  );
   assert.equal(
     root.querySelector('.hud-rec').textContent,
     '● LIVE  2026-01-01 00:00:00Z',
   );
+  // No fake ORB: 47xxx or BAND: PAN / BITS: 11 / LVL: 1A props.
+  assert.equal(root.querySelector('.hud-orbital'), null);
+  assert.equal(root.querySelectorAll('.hud-right-edge .hud-readout').length, 0);
   assert.equal(root.dataset.hudStyle, DEFAULT_HUD_STYLE);
   assert.equal(root.dataset.timeState, 'live');
   assert.equal(root.hasAttribute('data-recording'), false);
-  assert.equal(root.hasAttribute('data-identity-accent'), false);
   assert.equal(
     document.getElementById('hud-rec-dot').getAttribute('style'),
     null,
-  );
-  assert.match(
-    root.querySelector('.hud-system').textContent,
-    /^KH11-\d+ {2}OPS-\d+$/,
-  );
-  assert.deepEqual(
-    [...root.querySelectorAll('.hud-right-edge .hud-readout')].map(
-      (line) => line.textContent,
-    ),
-    ['BAND: PAN', 'BITS: 11', 'LVL: 1A'],
   );
 });
 
@@ -147,7 +166,10 @@ test('visibility, variant, style colors and readouts follow IntelHUD', async (t)
   assert.equal(root.classList.contains('active'), true);
   assert.equal(root.dataset.variant, 'minimal');
   assert.notEqual(root.style.getPropertyValue('--hud-color'), '');
-  assert.equal(document.getElementById('hud-mode').textContent, hud._view.mode);
+  assert.equal(
+    document.getElementById('hud-summary').textContent,
+    '▸ BUS: 3D-TILES NVG · PASSIVE COLLECT',
+  );
   assert.match(document.getElementById('hud-alt').textContent, /^ALT: \d+m/);
   hud._present({ recShown: false });
   await nextTick();
@@ -160,7 +182,7 @@ test('visibility, variant, style colors and readouts follow IntelHUD', async (t)
   assert.equal(root.classList.contains('active'), false);
 });
 
-test('the HUD corner reserves the same space for short and wrapped text', async (t) => {
+test('the HUD corner reserves fixed compact 2-line space for short and 44-char text', async (t) => {
   const { hud, root } = mount(t);
   const sheet = document.createElement('style');
   sheet.textContent = readFileSync(
@@ -171,7 +193,7 @@ test('the HUD corner reserves the same space for short and wrapped text', async 
   t.after(() => sheet.remove());
   for (const variant of ['tactical', 'minimal']) {
     hud.setVariant(variant);
-    hud._present({ mode: 'Globe', summary: 'Clear' });
+    hud._present({ summary: '▸ FUSION: SYNCING…' });
     await nextTick();
 
     const corner = root.querySelector('.hud-top-left');
@@ -183,11 +205,9 @@ test('the HUD corner reserves the same space for short and wrapped text', async 
     assert.ok(short.every((value) => value && value !== 'auto'));
 
     hud._present({
-      mode: 'A long translated mode name that can wrap in the HUD',
-      summary: 'A longer weather and traffic summary '.repeat(12),
+      summary: '▸ EO-3D · SLEW 31°/S · AZM 284° · RNG 14.2KM',
     });
     await nextTick();
-    assert.match(corner.querySelector('#hud-mode').textContent, /translated/);
     assert.deepEqual(size(), short);
   }
 });
@@ -209,8 +229,11 @@ test('the selected vessel readout shows while a vessel is selected', async (t) =
  * IntelHUD over a fake camera, with every publish counted. Mock timers are
  * on, so the cadences run when the test ticks them.
  */
-function countedHud(t, { summaryService } = {}) {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+function countedHud(t, options = {}) {
+  t.mock.timers.enable({
+    apis: ['setInterval', 'setTimeout', 'Date'],
+    now: 1_760_000_000_000,
+  });
   const camera = fakeCameraPort({
     pose: { lat: deg(0.7), lon: deg(-1.2), height: 500 },
   });
@@ -219,8 +242,8 @@ function countedHud(t, { summaryService } = {}) {
     {},
     {
       camera: camera.port,
-      summaryService: summaryService ?? { configured: async () => false },
       publish: (view) => published.push(view),
+      ...options,
     },
   );
   t.after(() => hud.destroy());
@@ -238,18 +261,7 @@ function countPresents(hud) {
   return counted;
 }
 
-/** Let pending promise work run. */
-async function flush() {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-}
-
-const TIMERS = [
-  '_timestampInterval',
-  '_recBlinkInterval',
-  '_updateInterval',
-  '_summaryInterval',
-  '_summaryTypingInterval',
-];
+const TIMERS = ['_timestampInterval', '_recBlinkInterval', '_updateInterval'];
 
 test('a HUD that is not displayed works out and publishes no readouts', (t) => {
   const { hud, camera, published } = countedHud(t);
@@ -262,7 +274,7 @@ test('a HUD that is not displayed works out and publishes no readouts', (t) => {
     return pose();
   };
   const before = published.length;
-  // Every cadence: the clock, the REC blink, telemetry and the summary.
+  // Every cadence: the clock, the REC blink, and telemetry.
   t.mock.timers.tick(60_000);
   camera.setPose({ height: 900 });
   camera.emit('moveStart');
@@ -301,71 +313,22 @@ test('a HUD shown while not displayed refreshes when it is displayed', (t) => {
   assert.match(published.at(-1).alt, /^ALT: 700m/);
 });
 
-test('a HUD not displayed runs no timers, and a reply typing out is shown whole', (t) => {
+test('a HUD not displayed stops all timers and resumes cleanly when displayed again', (t) => {
   const { hud, published } = countedHud(t);
   hud.setMode('on');
-  const reply = 'Over the river, the old town and its bridges.';
-  hud._setSummaryText(reply, true);
-  t.mock.timers.tick(48);
-  assert.ok(published.at(-1).summary.length < reply.length, 'typing out');
   hud.setDisplayed(false);
   for (const timer of TIMERS)
     assert.equal(hud[timer], null, `${timer} stopped`);
+  assert.equal(hud._caretTimeout, null, '_caretTimeout stopped');
   const counted = countPresents(hud);
   const before = published.length;
   t.mock.timers.tick(60_000);
   assert.equal(counted.calls, 0, 'no timer works out a readout');
   assert.equal(published.length, before, 'nothing is published');
   hud.setDisplayed(true);
-  assert.equal(published.at(-1).summary, reply, 'the whole reply at once');
   const after = published.length;
   t.mock.timers.tick(1_000);
-  assert.ok(published.slice(after).every((view) => view.summary === reply));
   assert.ok(published.length > after, 'the timers run again');
-});
-
-test('a summary being worked out when the HUD goes is dropped and asked again', async (t) => {
-  const replies = [];
-  const { hud, published } = countedHud(t, {
-    summaryService: {
-      configured: async () => true,
-      summarize: () => new Promise((resolve) => replies.push(resolve)),
-    },
-  });
-  const contexts = [];
-  hud._summaryContext = () => new Promise((resolve) => contexts.push(resolve));
-  const context = { placeLabels: ['Paris'], locale: 'en' };
-  hud.setMode('on');
-  await flush();
-  assert.equal(contexts.length, 1, 'shown: a summary is worked out');
-  // Its context arrives after the HUD went: no request, nothing shown.
-  hud.setDisplayed(false);
-  const counted = countPresents(hud);
-  const before = published.length;
-  contexts[0](context);
-  await flush();
-  assert.equal(replies.length, 0, 'no request for a view not displayed');
-  assert.equal(counted.calls, 0);
-  assert.equal(published.length, before);
-  hud.setDisplayed(true);
-  await flush();
-  assert.equal(contexts.length, 2, 'asked again once displayed');
-  contexts[1](context);
-  await flush();
-  assert.equal(replies.length, 1);
-  // Its reply arrives after the HUD went: nothing typed or shown.
-  hud.setDisplayed(false);
-  const presents = counted.calls;
-  const count = published.length;
-  replies[0]({ ok: true, status: 200, data: { summary: 'Over Paris.' } });
-  await flush();
-  t.mock.timers.tick(1_000);
-  assert.equal(counted.calls, presents, 'the dropped reply is not presented');
-  assert.equal(published.length, count);
-  assert.equal(hud._summaryTypingInterval, null);
-  hud.setDisplayed(true);
-  await flush();
-  assert.equal(contexts.length, 3, 'asked again once displayed');
 });
 
 test('the vessel and language wait while the HUD is not displayed', (t) => {
@@ -388,7 +351,6 @@ test('the vessel and language wait while the HUD is not displayed', (t) => {
   hud.setDisplayed(true);
   const view = published.at(-1);
   assert.equal(view.vessel.text, 'AIS: TEST');
-  assert.equal(view.summaryLabel, t_('SUMMARY'));
   presentSelectedVessel(null);
 });
 
@@ -430,7 +392,6 @@ test('a view unmounted leaves the HUD at rest until a mounted view says', async 
     {
       camera: fakeCameraPort({ pose: { lat: 0.1, lon: 0.1, height: 500 } })
         .port,
-      summaryService: { configured: async () => false },
       publish: (next) => store.publish(next),
     },
   );
@@ -481,8 +442,6 @@ test('the HUD store accepts a supplied HUD without visibility notifications', ()
 });
 
 test('the view reports whether #intel-hud is displayed, and IntelHUD follows', async (t) => {
-  // happy-dom lays nothing out: a stand-in observer reports the box, and
-  // getClientRects() answers as the stylesheet would.
   const observers = [];
   const previous = globalThis.window.ResizeObserver;
   globalThis.window.ResizeObserver = class {
@@ -574,40 +533,166 @@ test('HUD visual styles normalize, persist and update #intel-hud[data-hud-style]
   assert.equal(root.dataset.hudStyle, DEFAULT_HUD_STYLE);
 });
 
-test('setIdentity overrides and restores classification, system and accent lines', async (t) => {
-  const { hud, root } = mount(t);
+test('setIdentity overrides and restores two-tone header and $0 local geography line', async (t) => {
+  const { hud, root } = mount(t, {
+    cityLookup: async () => ({
+      name: 'San Francisco',
+      country: 'US',
+      distanceKm: 1.5,
+      lat: 37.79,
+      lon: -122.39,
+    }),
+  });
   await nextTick();
-  const initialClass = root.querySelector('.hud-classification').textContent;
-  const initialSystem = root.querySelector('.hud-system').textContent;
+  assert.equal(
+    root.querySelector('.hud-classification').textContent.trim(),
+    'ALL-SOURCE // OSINT',
+  );
+  assert.equal(root.dataset.identityAccent, 'on');
+
   hud.setIdentity({
-    classification: 'FRONTIER // RX',
+    classification: 'FRONTIER',
     system: '@OPERATOR',
     accent: true,
   });
   await nextTick();
   assert.equal(
-    root.querySelector('.hud-classification').textContent,
-    'FRONTIER // RX',
+    root.querySelector('.hud-clearance-tier').textContent,
+    'FRONTIER',
   );
-  assert.equal(root.querySelector('.hud-system').textContent, '@OPERATOR');
+  assert.equal(
+    root.querySelector('.hud-clearance-handle').textContent,
+    '@OPERATOR',
+  );
+  assert.equal(
+    root.querySelector('.hud-classification').textContent.trim(),
+    'FRONTIER // @OPERATOR',
+  );
   assert.equal(root.dataset.identityAccent, 'on');
+
+  hud.setMode('on');
+  await new Promise((r) => setTimeout(r, 0));
+  await nextTick();
+  assert.equal(
+    root.querySelector('.hud-where-primary')?.textContent,
+    'SAN FRANCISCO, US',
+  );
+  assert.equal(
+    root.querySelector('.hud-where-secondary')?.textContent,
+    ' · NORTH AMERICA',
+  );
 
   hud.setIdentity(null);
   await nextTick();
   assert.equal(
-    root.querySelector('.hud-classification').textContent,
-    initialClass,
+    root.querySelector('.hud-classification').textContent.trim(),
+    'ALL-SOURCE // OSINT',
   );
-  assert.equal(root.querySelector('.hud-system').textContent, initialSystem);
-  assert.equal(root.hasAttribute('data-identity-accent'), false);
+  assert.equal(root.dataset.identityAccent, 'on');
 });
 
-test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC', async (t) => {
+test('Line 2 transitions cleanly between Fusion Bus (with 1 Hz Δ tick), Kinetic Turret slew, and Target Lock', async (t) => {
+  let monoMs = 10_000;
+  let listener = null;
+  const { hud, camera, published } = countedHud(t, {
+    monotonicNow: () => monoMs,
+  });
+  let lastRefreshAt = Date.now();
+  const dataManager = {
+    getAll: () => [
+      {
+        id: 'flights',
+        name: 'Live Flights',
+        enabled: true,
+        stats: { count: 42, lastUpdate: lastRefreshAt },
+      },
+      {
+        id: 'ais-live-vessels',
+        name: 'Live AIS Vessels',
+        enabled: true,
+        stats: { count: 12, lastUpdate: lastRefreshAt - 4_000 },
+      },
+    ],
+    subscribe(fn) {
+      listener = fn;
+      return () => {
+        listener = null;
+      };
+    },
+  };
+
+  hud.attachDataManager(dataManager);
+  hud.setMode('on');
+  assert.equal(published.at(-1).summary, '▸ FUSION: ADS-B · AIS · Δ 00S');
+
+  // 1 Hz tick advances Δ 00S -> Δ 01S -> Δ 02S, then refresh snaps back to Δ 00S.
+  t.mock.timers.tick(2_000);
+  assert.equal(published.at(-1).summary, '▸ FUSION: ADS-B · AIS · Δ 02S');
+  lastRefreshAt = Date.now();
+  listener({ type: 'refresh', layerId: 'flights' });
+  assert.equal(published.at(-1).summary, '▸ FUSION: ADS-B · AIS · Δ 00S');
+
+  // Panning (moveStart -> camera slew -> moveEnd) switches to Kinetic Turret then settles back.
+  camera.setPose({
+    heading: (284 * Math.PI) / 180,
+    direction: { x: 1, y: 0, z: 0 },
+  });
+  camera.emit('moveStart');
+  monoMs += 500;
+  const rad15 = (15 * Math.PI) / 180;
+  camera.setPose({
+    heading: (284 * Math.PI) / 180,
+    direction: { x: Math.cos(rad15), y: Math.sin(rad15), z: 0 },
+  });
+  hud._updateCameraData();
+  assert.match(
+    published.at(-1).summary,
+    /^▸ EO-3D · SLEW 30°\/S · AZM 284° · RNG —$/,
+  );
+
+  camera.emit('moveEnd');
+  assert.match(published.at(-1).summary, /^▸ FUSION: ADS-B · AIS · Δ \d{2}S$/);
+});
+
+test('Target Lock takes top priority when camera follows an entity', () => {
+  const viewer = {
+    canvas: { clientWidth: 1000, clientHeight: 800 },
+    entities: { contains: () => false },
+    trackedEntityChanged: { addEventListener: () => () => {} },
+    camera: {
+      heading: (42 * Math.PI) / 180,
+      pitch: -0.5,
+      positionCartographic: { latitude: 0.65, longitude: -2.1, height: 1500 },
+      positionWC: { x: 6_378_000, y: 0, z: 0 },
+      directionWC: { x: 0, y: 0, z: -1 },
+    },
+  };
+  bindFakeCesiumCamera(viewer);
+  const entity = {
+    id: 'flights:a1b2c3',
+    position: { getValue: () => ({ x: 6_379_800, y: 0, z: 0 }) },
+  };
+  entityRecord(entity).labelModel = { title: 'UAL863 · FL350', details: [] };
+  entityRecord(entity).displayPosition = () => ({ x: 6_379_800, y: 0, z: 0 });
+  followEntity(viewer, entity);
+
+  let latest = null;
+  const hud = new IntelHUD(viewer, { publish: (v) => (latest = v) });
+  try {
+    hud.setMode('on');
+    assert.equal(latest.summary, '▲ LOCK UAL863 · AZM 042° · RNG 1.8KM');
+  } finally {
+    hud.destroy();
+  }
+});
+
+test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC without fake ORB props', async (t) => {
   const { hud, root } = mount(t);
   t.after(() => worldClock.goLive());
   await nextTick();
   assert.equal(root.dataset.timeState, 'live');
   assert.equal(root.querySelector('.hud-rec-label').textContent, 'LIVE');
+  assert.equal(root.querySelector('.hud-orbital'), null);
 
   const twoHoursAgo = Date.now() - 2 * 3600 * 1000 - 14 * 60 * 1000;
   worldClock.seek(twoHoursAgo);
@@ -631,10 +716,7 @@ test('worldClock replay and recording shift the HUD between LIVE, REPLAY and REC
   await nextTick();
   assert.equal(root.dataset.timeState, 'live');
   assert.equal(root.querySelector('.hud-rec-label').textContent, 'REC');
-  assert.match(
-    root.querySelector('.hud-orbital').textContent,
-    /^ORB: \d+ {2}PASS: DESC-\d+$/,
-  );
+  assert.equal(root.querySelector('.hud-orbital'), null);
 
   hud.setRecording(false);
   await nextTick();

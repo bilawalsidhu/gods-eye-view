@@ -119,6 +119,7 @@ function trackedHarness({
   floor,
   head = null,
   placed = false,
+  placedPast = false,
   warmingUp = false,
   source = null,
   groundFloor = null,
@@ -162,6 +163,7 @@ function trackedHarness({
       motion: {
         _isTrackWarmingUp: () => warmingUp,
         _trackedPlaced: () => placed,
+        _trackedPlacedPast: () => placed && placedPast,
         _trackedDisplayCached: () => head,
         _trackedTrailCached: () => head,
         _trackedDisplayPosition: () => head,
@@ -504,6 +506,89 @@ test('while tracked, the track is read again each TRAIL_REFRESH_MS and replaces 
   );
 });
 
+test('the track read on selection replaces the reports seeded from the polls, up to its newest fix', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  // Where the aircraft was drawn at each poll, 20 s apart over the last two
+  // minutes: not the source's fixes.
+  const polls = Array.from({ length: 7 }, (_, i) => ({
+    timeMs: t0 + 8 * MINUTE + i * 20 * SEC,
+    lat: 10.001,
+    lon: -100 + (8 * 60 + i * 20) * 0.002,
+  }));
+  // The source's track: a fix every 5 s for ten minutes, through the polls'
+  // span.
+  const fixes = Array.from({ length: 121 }, (_, i) =>
+    waypoint(t0 + i * 5 * SEC, 10, -100 + i * 5 * 0.002),
+  );
+  const h = trackedHarness({
+    liveFixes: polls,
+    nowMs: t0 + 10 * MINUTE,
+    source: {
+      label: 'Fixture aircraft',
+      async getTrack() {
+        return { records: fixes };
+      },
+    },
+  });
+  h.tracking._startTrail('abc123');
+  assert.equal(h.flightState._trailFixes.length, polls.length);
+  await settle();
+  const times = h.flightState._trailFixes.map((fix) => fix.timeMs);
+  assert.deepEqual(
+    times,
+    fixes.map((fix) => fix.observedAtMs),
+  );
+});
+
+test('a track read overtaken by a newer selection leaves that selection its own read', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  const pending = [];
+  const h = trackedHarness({
+    liveFixes: [{ timeMs: t0 + 9 * MINUTE, lat: 10, lon: -99 }],
+    nowMs: t0 + 10 * MINUTE,
+    source: {
+      label: 'Fixture aircraft',
+      getTrack() {
+        return new Promise((resolve) => pending.push(resolve));
+      },
+    },
+  });
+  h.tracking._startTrail('abc123');
+  // Selected again before the first read answers.
+  h.tracking._startTrail('abc123');
+  assert.equal(pending.length, 2);
+  const newer = Array.from({ length: 5 }, (_, i) =>
+    waypoint(t0 + i * MINUTE, 10, -100 + i * 0.12),
+  );
+  pending[1]({ records: newer });
+  await settle();
+  // The first read answers last, with another track.
+  pending[0]({
+    records: [waypoint(t0, 20, -50), waypoint(t0 + MINUTE, 20, -49)],
+  });
+  await settle();
+  assert.deepEqual(
+    h.flightState._trailFixes.map((fix) => fix.timeMs),
+    [...newer.map((fix) => fix.observedAtMs), t0 + 9 * MINUTE],
+  );
+});
+
+test('a track read on selection that fails keeps the reports seeded from the polls', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 12, 0);
+  const polls = Array.from({ length: 3 }, (_, i) => ({
+    timeMs: t0 + i * 20 * SEC,
+    lat: 10,
+    lon: -100 + i * 0.04,
+  }));
+  const h = trackedHarness({ liveFixes: polls, nowMs: t0 + MINUTE });
+  h.tracking._startTrail('abc123');
+  await settle();
+  assert.deepEqual(
+    h.flightState._trailFixes.map((fix) => fix.timeMs),
+    polls.map((fix) => fix.timeMs),
+  );
+});
+
 /** A trail of `count` reports one minute apart flying east from (50, 1). */
 function eastTrail(t0, count) {
   const fixes = [];
@@ -604,6 +689,89 @@ test('a placed aircraft drawn ahead of the display delay keeps its trail joined 
   own.tracking._startTrail('abc123');
   assert.deepEqual(own.trail.last(), []);
   assert.deepEqual(headPositions(own), []);
+});
+
+test('a placed aircraft coasting past its newest fix over an earlier lap keeps its whole trail', () => {
+  // Circuits: east along 50 N, a turn back, then east along the same line
+  // again; the second pass's newest report is partway along the first.
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  const liveFixes = [
+    [1.0, 50],
+    [1.02, 50],
+    [1.04, 50],
+    [1.06, 50],
+    [1.03, 50.02],
+    [0.98, 50],
+    [1.0, 50],
+    [1.02, 50],
+  ].map(([lon, lat], i) => ({ timeMs: t0 + i * MINUTE, lat, lon }));
+  // Coasting on, the aircraft is right over the first pass's fourth report.
+  const over = Cesium.Cartesian3.fromDegrees(1.06, 50, 10_000);
+  const newest = Cesium.Cartesian3.fromDegrees(1.02, 50, 10_000);
+  const lastBodyPoint = (h) => {
+    const segments = h.trail.last();
+    const body = segments[segments.length - 1];
+    return body[body.length - 1];
+  };
+  const options = {
+    liveFixes,
+    nowMs: t0 + 9 * MINUTE,
+    head: over,
+    placed: true,
+  };
+  // The placement says it is past the newest fix: the body runs to the
+  // newest report and the head joins that to the aircraft.
+  const h = trackedHarness({ ...options, placedPast: true });
+  h.flightState._displayDelay = { currentMs: 0 };
+  h.tracking._startTrail('abc123');
+  assert.ok(Cesium.Cartesian3.distance(lastBodyPoint(h), newest) < 1);
+  const drawn = headPositions(h);
+  assert.ok(Cesium.Cartesian3.distance(drawn[0], newest) < 1);
+  assert.ok(Cesium.Cartesian3.distance(drawn[drawn.length - 1], over) < 1);
+  // Read only by where it is drawn, it would be taken for the first pass.
+  const byPosition = trackedHarness(options);
+  byPosition.flightState._displayDelay = { currentMs: 0 };
+  byPosition.tracking._startTrail('abc123');
+  assert.ok(Cesium.Cartesian3.distance(lastBodyPoint(byPosition), over) < 1);
+});
+
+test('a placed aircraft past its newest fix has no trail from a later track report ahead of it', async () => {
+  const t0 = Date.UTC(2026, 10, 8, 0, 0);
+  const path = [0, 1, 2, 3].map((i) => ({
+    timeMs: t0 + i * MINUTE,
+    lat: 50,
+    lon: 1 + i * 0.12,
+  }));
+  // The track already has the fourth report; the aircraft's own fixes, which
+  // the placement goes by, end at the third, and it is drawn just past it.
+  const past = Cesium.Cartesian3.fromDegrees(1.26, 50, 10_000);
+  const h = trackedHarness({
+    liveFixes: path.slice(0, 3),
+    waypoints: path.map((fix) => ({
+      observedAtMs: fix.timeMs,
+      latitude: fix.lat,
+      longitude: fix.lon,
+      baroAltitudeM: 10_000,
+      courseDeg: 90,
+      onGround: false,
+    })),
+    nowMs: t0 + 3.5 * MINUTE,
+    head: past,
+    placed: true,
+    placedPast: true,
+  });
+  h.flightState._displayDelay = { currentMs: 0 };
+  h.tracking._startTrail('abc123');
+  await settle();
+  assert.equal(h.flightState._trailFixes.length, 4);
+  const segments = h.trail.last();
+  const body = segments[segments.length - 1];
+  assert.ok(
+    Cesium.Cartesian3.distance(
+      body[body.length - 1],
+      Cesium.Cartesian3.fromDegrees(1.24, 50, 10_000),
+    ) < 1,
+  );
 });
 
 test('a placed aircraft drawn behind the display delay has no trail ahead of it', () => {
