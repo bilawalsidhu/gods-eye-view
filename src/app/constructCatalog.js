@@ -74,6 +74,7 @@ export function createApplicationCatalog({
   vesselOptions,
   newsOptions,
   perimeterOptions,
+  layerPresentation = null,
   resolveAsset,
   nepalBoundaryResolver,
   streetLevelProviders,
@@ -152,7 +153,10 @@ export function createApplicationCatalog({
           displayParams: () => flights.getParams(),
           ...(resolveAsset ? { resolveAsset } : {}),
         }),
-        createApplicationEarthquakes({ source: sources.earthquakes }),
+        createApplicationEarthquakes({
+          source: sources.earthquakes,
+          ...(layerPresentation?.earthquakes || {}),
+        }),
         createApplicationAirQuality({
           source: sources['air-quality'],
           // Optional: a host's model field (src/layers/airQuality/field.js).
@@ -247,7 +251,10 @@ export function createApplicationCatalog({
           feed: sources.cyclones,
         }),
         ...createOsmOverlayLayers(),
-        ...createInfrastructureLayers(localGeoJsonServices),
+        ...createInfrastructureLayers(
+          localGeoJsonServices,
+          layerPresentation?.infrastructure,
+        ),
         createApplicationCables({ source: sources.cables }),
         createApplicationRail({
           surface,

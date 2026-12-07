@@ -1,5 +1,6 @@
 import {
   CCTV_CARD_FETCH_BURST_LIMIT,
+  CCTV_HOVER_CARD_FADE_END_M,
   frameFetchDue,
 } from '../../data/cctvCards.js';
 import { staticFrameRefreshMs } from '../../data/cctvLod.js';
@@ -26,6 +27,13 @@ export function createHover({ state: layerState, services, parts, source }) {
     )
       return;
     if (!layerState._viewer || layerState._viewer.isDestroyed()) return;
+    // Skip hover-card fetches above the pinned card's altitude fade ceiling
+    // so hovering an ungrouped camera at high altitude never fetches a 0-alpha card.
+    const eyeHeight = parts.model.eyePose?.()?.height;
+    if (Number.isFinite(eyeHeight) && eyeHeight > CCTV_HOVER_CARD_FADE_END_M) {
+      if (layerState._hoverCardId) scheduleHoverRelease();
+      return;
+    }
     const now = Date.now();
     if (now - layerState._hoverLastPickAt < HOVER_PICK_THROTTLE_MS) return;
     layerState._hoverLastPickAt = now;

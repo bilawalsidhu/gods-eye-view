@@ -318,3 +318,138 @@ const stampKey = (symbol) =>
 /** Whether a symbol is an icon (anything but a single-character string). */
 const isIconSymbol = (symbol) =>
   hasSymbol(symbol) && !(typeof symbol === 'string' && symbol.length === 1);
+
+/* ------------------------------------------------------------------ *
+ * Shared cached tactical badge & micro-dot SVG sprites (48 px source,
+ * rasterised once per unique visual key into the shared GPU icon atlas).
+ * ------------------------------------------------------------------ */
+
+const BADGE_SVG_CACHE = new Map();
+const BADGE_DISC_FILL = '#08121a';
+const BADGE_DISC_ALPHA = 0.92;
+const BADGE_HALO_STROKE = 'rgba(4,12,16,0.96)';
+
+function badgeGlyphMarkup(glyph, color, discFill) {
+  if (glyph === 'datacenter') {
+    // Three crisp filled 22x4 server-rack bars with 3.5 source px gaps
+    // (1.75 px drawn at 24 px) and knocked-out LED dots in discFill.
+    return (
+      `<rect x="13" y="14.5" width="22" height="4" rx="1.5" fill="${color}"/>` +
+      `<circle cx="31.5" cy="16.5" r="1.3" fill="${discFill}"/>` +
+      `<rect x="13" y="22" width="22" height="4" rx="1.5" fill="${color}"/>` +
+      `<circle cx="31.5" cy="24" r="1.3" fill="${discFill}"/>` +
+      `<rect x="13" y="29.5" width="22" height="4" rx="1.5" fill="${color}"/>` +
+      `<circle cx="31.5" cy="31.5" r="1.3" fill="${discFill}"/>`
+    );
+  }
+  if (glyph === 'dam') {
+    // Curved hydro arch, three crisp vertical gate bars clear of arch and waterline.
+    return (
+      `<path d="M14 16 Q24 22.5 34 16" fill="none" stroke="${color}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<line x1="18.5" y1="22" x2="18.5" y2="27.5" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>` +
+      `<line x1="24" y1="23" x2="24" y2="27.5" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>` +
+      `<line x1="29.5" y1="22" x2="29.5" y2="27.5" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>` +
+      `<line x1="15" y1="32" x2="33" y2="32" stroke="${color}" stroke-width="2.6" stroke-linecap="round" opacity="0.9"/>`
+    );
+  }
+  if (glyph === 'earthquake') {
+    // Concentric seismic ring with solid epicenter core.
+    return (
+      `<circle cx="24" cy="24" r="9.5" fill="none" stroke="${color}" stroke-width="2.6" opacity="0.78"/>` +
+      `<circle cx="24" cy="24" r="4.5" fill="${color}"/>`
+    );
+  }
+  // Default crisp geometric dot for generic surface sites.
+  return `<circle cx="24" cy="24" r="5" fill="${color}"/>`;
+}
+
+/**
+ * Shared cached dark circular tactical badge SVG (48x48 source for crisp 24 px
+ * display at 2x DPR). Disc r=19.5 inside r=22.8 dark halo gives ~0.9 px of
+ * dark outer separation over sunlit roofs and reservoir water alike.
+ * @param {object} options
+ * @param {string} [options.glyph='site']
+ * @param {string} [options.accent='#c9a36a']
+ * @param {string} [options.glyphColor]
+ * @param {string} [options.discFill='#08121a']
+ * @returns {{svg: string}}
+ */
+export function tacticalBadgeSvg({
+  glyph = 'site',
+  accent = '#c9a36a',
+  glyphColor = accent,
+  discFill = BADGE_DISC_FILL,
+} = {}) {
+  const key = `badge:${glyph}:${accent}:${glyphColor}:${discFill}`;
+  let cached = BADGE_SVG_CACHE.get(key);
+  if (!cached) {
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
+      `<circle cx="24" cy="24" r="22.8" fill="${BADGE_HALO_STROKE}"/>` +
+      `<circle cx="24" cy="24" r="19.5" fill="${discFill}" fill-opacity="${BADGE_DISC_ALPHA}" stroke="${accent}" stroke-opacity="0.92" stroke-width="2.5"/>` +
+      badgeGlyphMarkup(glyph, glyphColor, discFill) +
+      `</svg>`;
+    cached = Object.freeze({ svg });
+    BADGE_SVG_CACHE.set(key, cached);
+  }
+  return cached;
+}
+
+/**
+ * Shared cached solid micro-dot SVG (48x48 source, rasterised once per fill).
+ * Scaled down by `scaleByDistance` with a crisp dark halo.
+ * @param {object} [options]
+ * @param {string} [options.fill='#ffffff']
+ * @param {number} [options.fillOpacity=1]
+ * @param {number} [options.radius=12]
+ * @returns {{svg: string}}
+ */
+export function microDotSvg({
+  fill = '#ffffff',
+  fillOpacity = 1,
+  radius = 12,
+} = {}) {
+  const key = `dot:${fill}:${fillOpacity}:${radius}`;
+  let cached = BADGE_SVG_CACHE.get(key);
+  if (!cached) {
+    const haloRadius = Math.min(23, radius + 3.5);
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
+      `<circle cx="24" cy="24" r="${haloRadius}" fill="${BADGE_HALO_STROKE}"/>` +
+      `<circle cx="24" cy="24" r="${radius}" fill="${fill}" fill-opacity="${fillOpacity}"/>` +
+      `</svg>`;
+    cached = Object.freeze({ svg });
+    BADGE_SVG_CACHE.set(key, cached);
+  }
+  return cached;
+}
+
+/**
+ * Shared cached hollow ring micro-dot SVG (48x48 source) for unknown feed states
+ * so shape — not just muted colour — separates unknown from confirmed video/still.
+ * @param {object} [options]
+ * @param {string} [options.stroke='#7d8b99']
+ * @param {number} [options.strokeOpacity=0.75]
+ * @param {number} [options.radius=12]
+ * @returns {{svg: string}}
+ */
+export function hollowDotSvg({
+  stroke = '#7d8b99',
+  strokeOpacity = 0.75,
+  radius = 12,
+} = {}) {
+  const key = `hollow:${stroke}:${strokeOpacity}:${radius}`;
+  let cached = BADGE_SVG_CACHE.get(key);
+  if (!cached) {
+    const strokeWidth = radius <= 9 ? 3.2 : radius <= 13 ? 4.2 : 5.5;
+    const haloWidth = strokeWidth + 3.6;
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
+      `<circle cx="24" cy="24" r="${radius}" fill="none" stroke="${BADGE_HALO_STROKE}" stroke-width="${haloWidth}"/>` +
+      `<circle cx="24" cy="24" r="${radius}" fill="#08121a" fill-opacity="0.45" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="${strokeWidth}"/>` +
+      `</svg>`;
+    cached = Object.freeze({ svg });
+    BADGE_SVG_CACHE.set(key, cached);
+  }
+  return cached;
+}

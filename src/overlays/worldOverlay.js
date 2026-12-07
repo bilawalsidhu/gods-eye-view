@@ -40,8 +40,10 @@ import {
   paintOverlayEntry,
   placementVariants,
   setWorldOverlayDrawTheme,
+  setWorldOverlayGlassWeight,
   truncateOverlayTitle,
 } from './worldOverlayDraw.js';
+import { overlayGlassWeight } from '../data/spatialHierarchy.js';
 import {
   MAX_SOURCE_COHORT_LIMIT,
   NATIVE_CARD_STYLE,
@@ -66,8 +68,10 @@ import {
 const ROOT_ID = 'world-overlay-root';
 const CANVAS_ID = 'world-overlay-canvas';
 const DETECTION_SURFACE_ID = 'world-overlay-detection-surface';
+const SURFACE_CANVAS_ID = 'world-overlay-surface-canvas';
 const PAINT_TARGET_SHARED = 'shared';
 const PAINT_TARGET_DETECTION = 'detection';
+const PAINT_TARGET_SURFACE = 'surface';
 const OCCLUDER_PADDING_PX = 6;
 const OCCLUDER_REFRESH_MS = 100;
 const DEFAULT_COHORT_LIMIT = 256;
@@ -91,6 +95,7 @@ const VALID_VARIANTS = new Set([
 
 /** Stable logical bottom-to-top paint order across the host-owned surfaces. */
 export const WORLD_OVERLAY_PAINT_LANES = Object.freeze([
+  'surface-marker',
   'detection',
   'ambient-label',
   'ambient-track',
@@ -103,6 +108,8 @@ export const WORLD_OVERLAY_PAINT_LANES = Object.freeze([
 const PAINT_LANE_INDEX = new Map(
   WORLD_OVERLAY_PAINT_LANES.map((lane, index) => [lane, index]),
 );
+const SURFACE_MARKER_LANE = PAINT_LANE_INDEX.get('surface-marker');
+const DETECTION_LANE = PAINT_LANE_INDEX.get('detection');
 
 /** @typedef {{x:number,y:number,w:number,h:number}} OverlayRect */
 /**
@@ -165,6 +172,10 @@ let _actions = null;
 const _actionsListeners = new Set();
 let _accessibilitySignature = '';
 const _accessibleActivatorByKey = new Map();
+/** @type {HTMLCanvasElement|null} Host-owned surface-marker canvas (z4, below detection z5 & shared z6). */
+let _surfaceCanvas = null;
+/** @type {CanvasRenderingContext2D|null} */
+let _surfaceCtx = null;
 /** @type {HTMLCanvasElement|null} Host-owned detection blend-isolation surface. */
 let _detectionSurface = null;
 /** @type {CanvasRenderingContext2D|null} */
@@ -199,6 +210,7 @@ let _occludersDirty = true;
 let _solveDirty = true;
 let _canvasNeedsClear = true;
 let _detectionSurfaceNeedsClear = true;
+let _surfaceCanvasNeedsClear = true;
 let _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
 let _canvasWidth = 0;
 let _canvasHeight = 0;
@@ -358,9 +370,9 @@ const _calloutUiRects = [];
 const _emptyAnnotationRects = Object.freeze([]);
 const _annotationCalloutRects = { rects: _emptyAnnotationRects, count: 0 };
 const _uiOcclusionRectPool = [];
-const AMBIENT_LABEL_LANE = 1;
-const AMBIENT_TRACK_LANE = 2;
-const AMBIENT_CARD_LANE = 3;
+const AMBIENT_LABEL_LANE = PAINT_LANE_INDEX.get('ambient-label');
+const AMBIENT_TRACK_LANE = PAINT_LANE_INDEX.get('ambient-track');
+const AMBIENT_CARD_LANE = PAINT_LANE_INDEX.get('ambient-card');
 const OBSTACLE_INFLATE_PX = 6;
 const OBSTACLE_ALPHA_MIN = 0.35;
 const YIELD_FADE_MS = 150;
@@ -803,6 +815,10 @@ export function normalizeOverlayEntry(sourceId, entry) {
     thumbnailRadius: entry.thumbnailRadius,
     _overlayTacticalAccentColors: null,
     _overlayNativeCache: null,
+    _overlayGlassAccentKey: null,
+    _overlayGlassSolidAccent: '',
+    _overlayGlassTitleAccent: null,
+    _overlayGlassTitleColor: '',
     _overlayMorphFromRect: false,
     _overlayTrackDisplayTitle: null,
     _overlayTrackDisplayDetail: null,
@@ -1024,7 +1040,11 @@ function getOrCreateDomain(domainId) {
 function rebuildSourceCohorts(source) {
   const groups = new Map();
   source.demandByDomain.clear();
+  let surfaceMarkerCount = 0;
   for (const entry of source.entries.values()) {
+    if (paintLaneForOverlayEntry(entry) === SURFACE_MARKER_LANE) {
+      surfaceMarkerCount++;
+    }
     if (!groups.has(entry.collisionGroup)) groups.set(entry.collisionGroup, []);
     groups.get(entry.collisionGroup).push(entry);
     if (!isProtected(entry)) {
@@ -1034,6 +1054,7 @@ function rebuildSourceCohorts(source) {
       );
     }
   }
+  source.surfaceMarkerCount = surfaceMarkerCount;
   let index = 0;
   for (const [domainId, entries] of groups) {
     const incumbentKeys = getOrCreateDomain(domainId).arbiter.selectedKeys;
@@ -1060,6 +1081,7 @@ function getOrCreateSource(sourceId, options = {}) {
       cohortDomainIds: [],
       cohortLists: [],
       cohortCount: 0,
+      surfaceMarkerCount: 0,
       demandByDomain: new Map(),
       visibleIds: new Set(),
       options: normalizeSourceOptions(options),
@@ -1128,7 +1150,9 @@ export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
     target:
       options.target === PAINT_TARGET_DETECTION
         ? PAINT_TARGET_DETECTION
-        : PAINT_TARGET_SHARED,
+        : options.target === PAINT_TARGET_SURFACE
+          ? PAINT_TARGET_SURFACE
+          : PAINT_TARGET_SHARED,
     shouldPaint:
       typeof options.shouldPaint === 'function' ? options.shouldPaint : null,
   };
@@ -1148,7 +1172,9 @@ export function registerWorldOverlayPaintLane(laneId, painter, options = {}) {
     get surface() {
       return record.target === PAINT_TARGET_DETECTION
         ? _detectionSurface
-        : _canvas;
+        : record.target === PAINT_TARGET_SURFACE
+          ? _surfaceCanvas
+          : _canvas;
     },
     setActive(active) {
       if (_destroyed || _customPaintLanes.get(id) !== record) return;
@@ -1208,6 +1234,7 @@ export function clearOverlaySource(sourceId) {
   source.cohortDomainIds.length = 0;
   source.cohortLists.length = 0;
   source.cohortCount = 0;
+  source.surfaceMarkerCount = 0;
   source.demandByDomain.clear();
   updateEntryDiagnostics();
   invalidateHost();
@@ -1515,6 +1542,16 @@ function ensureOverlayDom() {
   // `'screen'`. Paint order is expressed purely by z-index: this surface is
   // z5, the shared card canvas inside the root is z6.
   const detectionParent = _viewer?.container || document.body;
+  _surfaceCanvas =
+    detectionParent.querySelector?.(`#${SURFACE_CANVAS_ID}`) ||
+    document.getElementById(SURFACE_CANVAS_ID);
+  if (!_surfaceCanvas) {
+    _surfaceCanvas = document.createElement('canvas');
+    _surfaceCanvas.id = SURFACE_CANVAS_ID;
+  }
+  if (_surfaceCanvas.parentElement !== detectionParent) {
+    detectionParent.appendChild(_surfaceCanvas);
+  }
   _detectionSurface =
     detectionParent.querySelector?.(`#${DETECTION_SURFACE_ID}`) ||
     document.getElementById(DETECTION_SURFACE_ID);
@@ -1527,6 +1564,7 @@ function ensureOverlayDom() {
   }
   _root.setAttribute('aria-hidden', 'true');
   _canvas.setAttribute('aria-hidden', 'true');
+  _surfaceCanvas.setAttribute('aria-hidden', 'true');
   _detectionSurface.setAttribute('aria-hidden', 'true');
   // Each host owns its action list; a click from an earlier host's list is
   // ignored.
@@ -1536,10 +1574,11 @@ function ensureOverlayDom() {
   // earlier buffer after a frame that only clears, so cards that left stay
   // on screen until something paints over them.
   _ctx = _canvas.getContext('2d', { alpha: true });
+  _surfaceCtx = _surfaceCanvas.getContext('2d', { alpha: true });
   _detectionCtx = _detectionSurface.getContext('2d', { alpha: true });
   // A browser's canvas is 300x150 until sized, the page's or a new one: a new
   // host holds no pixels until its first paint sizes them.
-  for (const surface of [_canvas, _detectionSurface]) {
+  for (const surface of [_canvas, _surfaceCanvas, _detectionSurface]) {
     if (surface.width !== 0) surface.width = 0;
     if (surface.height !== 0) surface.height = 0;
   }
@@ -1559,6 +1598,41 @@ function sizeCanvasSurface(canvas, ctx, width, height, dpr) {
   canvas.style.height = `${height}px`;
   ctx?.setTransform?.(dpr, 0, 0, dpr, 0, 0);
   return changed;
+}
+
+function hasActiveSurfaceMarkerEntries() {
+  for (let i = 0; i < _sourceList.length; i++) {
+    const source = _sourceList[i];
+    if (source.surfaceMarkerCount > 0 && sourceActive(source)) return true;
+  }
+  return false;
+}
+
+function surfaceCanvasNeeded() {
+  return (
+    activeCustomPaintLaneCount(PAINT_TARGET_SURFACE) > 0 ||
+    hasActiveSurfaceMarkerEntries()
+  );
+}
+
+function surfaceCanvasSize(width, height) {
+  return surfaceCanvasNeeded() ? { width, height } : { width: 0, height: 0 };
+}
+
+function surfaceCanvasStale() {
+  if (!_surfaceCanvas) return false;
+  const sized = _surfaceCanvas.width > 0 && _surfaceCanvas.height > 0;
+  const wanted = surfaceCanvasNeeded() && _canvasWidth > 0 && _canvasHeight > 0;
+  return sized !== wanted;
+}
+
+function releaseSurfaceCanvas() {
+  if (!_surfaceCanvas) return;
+  if (surfaceCanvasNeeded()) return;
+  if (_surfaceCanvas.width === 0 && _surfaceCanvas.height === 0) return;
+  _surfaceCanvas.width = 0;
+  _surfaceCanvas.height = 0;
+  _surfaceCanvasNeedsClear = false;
 }
 
 /**
@@ -1612,9 +1686,13 @@ function ensureCanvasSize() {
   // CSS pixels on a touch-only device, as the globe is drawn; else the display's.
   const dpr = overlayPixelRatio(globalThis.window);
   const detection = detectionSurfaceSize(width, height);
+  const surface = surfaceCanvasSize(width, height);
   const changed =
     _canvas.width !== Math.round(width * dpr) ||
     _canvas.height !== Math.round(height * dpr) ||
+    (_surfaceCanvas &&
+      (_surfaceCanvas.width !== Math.round(surface.width * dpr) ||
+        _surfaceCanvas.height !== Math.round(surface.height * dpr))) ||
     (_detectionSurface &&
       (_detectionSurface.width !== Math.round(detection.width * dpr) ||
         _detectionSurface.height !== Math.round(detection.height * dpr))) ||
@@ -1623,6 +1701,13 @@ function ensureCanvasSize() {
     _canvasDpr !== dpr;
   _resizeDirty = false;
   if (!changed) return false;
+  sizeCanvasSurface(
+    _surfaceCanvas,
+    _surfaceCtx,
+    surface.width,
+    surface.height,
+    dpr,
+  );
   sizeCanvasSurface(
     _detectionSurface,
     _detectionCtx,
@@ -1640,6 +1725,7 @@ function ensureCanvasSize() {
   _solveDirty = true;
   _canvasNeedsClear = true;
   // Resizing a canvas clears its backing store by definition.
+  _surfaceCanvasNeedsClear = false;
   _detectionSurfaceNeedsClear = false;
   _layoutRevision++;
   return true;
@@ -1999,8 +2085,12 @@ function clearCanvasSurface(canvas, ctx) {
   ctx.setTransform?.(_canvasDpr, 0, 0, _canvasDpr, 0, 0);
 }
 
-/** Clear either or both host-owned surfaces through the single frame path. */
-function clearCanvas(clearMain = true, clearDetection = true) {
+/** Clear host-owned surfaces through the single frame path. */
+function clearCanvas(
+  clearMain = true,
+  clearDetection = true,
+  clearSurface = true,
+) {
   if (clearMain) {
     clearCanvasSurface(_canvas, _ctx);
     _canvasNeedsClear = false;
@@ -2008,6 +2098,10 @@ function clearCanvas(clearMain = true, clearDetection = true) {
   if (clearDetection) {
     clearCanvasSurface(_detectionSurface, _detectionCtx);
     _detectionSurfaceNeedsClear = false;
+  }
+  if (clearSurface) {
+    clearCanvasSurface(_surfaceCanvas, _surfaceCtx);
+    _surfaceCanvasNeedsClear = false;
   }
 }
 
@@ -3321,6 +3415,7 @@ function syncAccessibleActions() {
 }
 
 let _detectionSurfacePrepared = false;
+let _surfaceCanvasPrepared = false;
 
 /** Clip a context to the tube's aperture while an NVG / FLIR tube draws. */
 function clipToSensorAperture(ctx) {
@@ -3340,16 +3435,29 @@ function paintCustomLane(lane) {
     const record = _customPaintLaneList[i];
     if (!record.active || record.lane !== lane) continue;
     const detectionTarget = record.target === PAINT_TARGET_DETECTION;
-    const surface = detectionTarget ? _detectionSurface : _canvas;
-    const ctx = detectionTarget ? _detectionCtx : _ctx;
+    const surfaceTarget = record.target === PAINT_TARGET_SURFACE;
+    const surface = detectionTarget
+      ? _detectionSurface
+      : surfaceTarget
+        ? _surfaceCanvas
+        : _canvas;
+    const ctx = detectionTarget
+      ? _detectionCtx
+      : surfaceTarget
+        ? _surfaceCtx
+        : _ctx;
     if (!surface || !ctx) continue;
     _customPaintFrame.surface = surface;
     _customPaintFrame.ctx = ctx;
     if (record.shouldPaint && record.shouldPaint(_customPaintFrame) === false)
       continue;
     if (detectionTarget && !_detectionSurfacePrepared) {
-      clearCanvas(false, true);
+      clearCanvas(false, true, false);
       _detectionSurfacePrepared = true;
+    }
+    if (surfaceTarget && !_surfaceCanvasPrepared) {
+      clearCanvas(false, false, true);
+      _surfaceCanvasPrepared = true;
     }
     ctx.save();
     clipToSensorAperture(ctx);
@@ -3358,6 +3466,7 @@ function paintCustomLane(lane) {
       // Detection clips bracket strokes against HUD text on the shared lane.
       record.painter(_customPaintFrame);
       if (detectionTarget) _detectionSurfaceNeedsClear = true;
+      if (surfaceTarget) _surfaceCanvasNeedsClear = true;
     } finally {
       ctx.restore();
     }
@@ -3500,10 +3609,22 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
       morphFromRectActive = true;
     }
   }
+  const useSurfaceCanvas =
+    item.lane === SURFACE_MARKER_LANE && Boolean(_surfaceCtx);
+  const paintCtx = useSurfaceCanvas ? _surfaceCtx : _ctx;
+  if (useSurfaceCanvas && !_surfaceCanvasPrepared) {
+    clearCanvas(false, false, true);
+    _surfaceCanvasPrepared = true;
+  }
+  if (useSurfaceCanvas) {
+    paintCtx.save();
+    clipToSensorAperture(paintCtx);
+    _surfaceCanvasNeedsClear = true;
+  }
   if (morphFromRectActive) entry._overlayMorphFromRect = true;
   if (record.paintScale === 1) {
     paintOverlayEntry(
-      _ctx,
+      paintCtx,
       entry,
       activePlacement,
       finalAlpha,
@@ -3518,11 +3639,11 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
       record.paintScale,
       record.scaledPaintPlacement,
     );
-    _ctx.save();
-    _ctx.translate(activePlacement.rect.x, activePlacement.rect.y);
-    _ctx.scale(record.paintScale, record.paintScale);
+    paintCtx.save();
+    paintCtx.translate(activePlacement.rect.x, activePlacement.rect.y);
+    paintCtx.scale(record.paintScale, record.paintScale);
     paintOverlayEntry(
-      _ctx,
+      paintCtx,
       entry,
       scaled,
       finalAlpha,
@@ -3531,8 +3652,9 @@ function paintEntryItem(item, keyhole, sonar, timestamp) {
       morphProgress,
       detailAlpha,
     );
-    _ctx.restore();
+    paintCtx.restore();
   }
+  if (useSurfaceCanvas) paintCtx.restore();
   if (morphFromRectActive) entry._overlayMorphFromRect = false;
   publishPaintRect(item);
   if (_paintedBySource[entry.source] === undefined) {
@@ -3746,7 +3868,11 @@ function declutterYieldingEntries(timestamp, keyhole) {
   if (activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) > 0) {
     for (let i = 0; i < _paintCount; i++) {
       const item = _paintQueue[i];
-      if (item.lane < 1 || item.collisionHidden || item.yieldAlpha <= 0.001)
+      if (
+        item.lane <= DETECTION_LANE ||
+        item.collisionHidden ||
+        item.yieldAlpha <= 0.001
+      )
         continue;
       const rec = item.record;
       const alpha =
@@ -3799,13 +3925,17 @@ function paintFrame(keyhole, timestamp) {
   const sonar = isCyberSonarActive()
     ? createCyberSonarSampler(_canvasWidth, _canvasHeight, started)
     : null;
-  clearCanvas(true, false);
+  setWorldOverlayGlassWeight(overlayGlassWeight(_eyeHeight, _canvasHeight));
+  clearCanvas(true, false, false);
   _detectionSurfacePrepared = false;
+  _surfaceCanvasPrepared = false;
   if (
     activeCustomPaintLaneCount(PAINT_TARGET_DETECTION) === 0 &&
     _detectionSurfaceNeedsClear
   )
-    clearCanvas(false, true);
+    clearCanvas(false, true, false);
+  if (!surfaceCanvasNeeded() && _surfaceCanvasNeedsClear)
+    clearCanvas(false, false, true);
   _paintRectCount = 0;
   _hitRectCount = 0;
   _activeMorphCount = 0;
@@ -3828,6 +3958,14 @@ function paintFrame(keyhole, timestamp) {
     }
   }
   _ctx.restore();
+  // Clear stale pixels on secondary surfaces when they held pixels from a
+  // prior frame but every item/lane on them was culled, alpha=0, or clipped.
+  if (_surfaceCanvasNeedsClear && !_surfaceCanvasPrepared) {
+    clearCanvas(false, false, true);
+  }
+  if (_detectionSurfaceNeedsClear && !_detectionSurfacePrepared) {
+    clearCanvas(false, true, false);
+  }
   _diagnostics.paintedCount = _paintRectCount;
   _diagnostics.hitRectCount = _hitRectCount;
   _diagnostics.paintItemPoolSize = _paintItemPool.length;
@@ -3888,17 +4026,24 @@ function drawWorldOverlay() {
     _solveDirty = false;
     _pendingCameraMoveEnd = false;
     clearOverlayCooldownTimer();
-    if (_canvasNeedsClear || _detectionSurfaceNeedsClear) clearCanvas();
-    // A detection lane that went inactive gives its backing store back; the
+    if (
+      _canvasNeedsClear ||
+      _detectionSurfaceNeedsClear ||
+      _surfaceCanvasNeedsClear
+    )
+      clearCanvas();
+    // Inactive secondary surfaces give their backing stores back; the
     // shared canvas is left as it is (a dormant host never sizes it).
     releaseDetectionSurface();
+    releaseSurfaceCanvas();
     // Nothing is painted now, so nothing can be hit.
     _hitRectCount = 0;
     if (_accessibilitySignature) syncAccessibleActions();
     syncPaintVisibility(false);
     return;
   }
-  if (_resizeDirty || detectionSurfaceStale()) ensureCanvasSize();
+  if (_resizeDirty || detectionSurfaceStale() || surfaceCanvasStale())
+    ensureCanvasSize();
   if (_canvasWidth <= 0 || _canvasHeight <= 0) return;
   _frameStamp++;
   refreshUiOccluders(
@@ -4028,6 +4173,7 @@ export function initWorldOverlay(viewer) {
   _solveDirty = true;
   _canvasNeedsClear = true;
   _detectionSurfaceNeedsClear = true;
+  _surfaceCanvasNeedsClear = true;
   updateEntryDiagnostics();
   createDevFacade();
 }
@@ -4081,9 +4227,9 @@ export function destroyWorldOverlay() {
   if (_occluderRefreshTimer != null) clearTimeout(_occluderRefreshTimer);
   _occluderRefreshTimer = null;
   _root?.remove?.();
-  // The detection surface is not a child of `_root` (it lives in the Cesium
-  // container so its `screen` blend reaches the scene), so it has to be torn
-  // down explicitly rather than by the root's removal.
+  // The secondary surfaces are not children of `_root` (they live in the Cesium
+  // container for z4/z5 stacking), so they are torn down explicitly.
+  _surfaceCanvas?.remove?.();
   _detectionSurface?.remove?.();
   if (
     typeof window !== 'undefined' &&
@@ -4152,6 +4298,8 @@ export function destroyWorldOverlay() {
   _canvas = null;
   _ctx = null;
   if (_actions) presentActions(null);
+  _surfaceCanvas = null;
+  _surfaceCtx = null;
   _detectionSurface = null;
   _detectionCtx = null;
   _occluder = null;
@@ -4173,7 +4321,9 @@ export function destroyWorldOverlay() {
   _solveDirty = true;
   _canvasNeedsClear = true;
   _detectionSurfaceNeedsClear = true;
+  _surfaceCanvasNeedsClear = true;
   _detectionSurfacePrepared = false;
+  _surfaceCanvasPrepared = false;
   _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
   _canvasWidth = 0;
   _canvasHeight = 0;

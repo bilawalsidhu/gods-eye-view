@@ -1,7 +1,11 @@
 /** Bottom-to-top order of the sprite layers' icon and dot sets. */
 export const SPRITE_LAYER_ORDER = Object.freeze([
   'shipwrecks',
+  'wildlife-density',
   'cctv',
+  'local-dams',
+  'local-datacenters',
+  'earthquakes',
   'firms',
   'fire-perimeters',
   'wildlife-sightings',

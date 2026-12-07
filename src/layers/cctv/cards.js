@@ -2,6 +2,7 @@ import { greatCircleKm } from '../../geoDistance.js';
 import { findFrame } from '../../render/rendererOf.js';
 import {
   createFrameSlot,
+  CCTV_AMBIENT_CARD_FADE_END_M,
   CCTV_OVERLAY_SOURCE_ID,
   declutterCctvCards,
   planFrameCachePrune,
@@ -34,10 +35,24 @@ export function createCards({ state: layerState, services, parts, source }) {
     activeCameraCardEnabled = false,
   } = {}) {
     layerState._activeCameraCardEnabled = activeCameraCardEnabled === true;
-    if (layerState._enabled) pushAmbientCardEntries();
+    if (layerState._enabled) {
+      pushAmbientCardEntries();
+      syncCardFrameLoop();
+    }
     findFrame(layerState._viewer)?.requestRender('cctv-cards');
 
     return { activeCameraCardEnabled: layerState._activeCameraCardEnabled };
+  }
+
+  /** Arm the frame-fetch pacer only when live cards actually need refreshing. */
+  function syncCardFrameLoop() {
+    const needed =
+      layerState._enabled &&
+      (layerState._cardIds.size > 0 ||
+        (layerState._activeCameraCardEnabled &&
+          Boolean(layerState._activeCameraId)));
+    if (needed) startCardFrameLoop();
+    else stopCardFrameTimer();
   }
 
   // ---------------------------------------------------------------------------
@@ -80,10 +95,36 @@ export function createCards({ state: layerState, services, parts, source }) {
         [],
         CCTV_OVERLAY_SOURCE_OPTIONS,
       );
+      stopCardFrameLoop();
       return;
     }
     // An eye with no geographic position (the earth's centre) measures from 0, 0.
     const pose = parts.model.eyePose();
+    // Ambient CCTV thumbnails live strictly at deep street zoom (<= 2 km).
+    // Above the street ceiling, clear ambient slots immediately and disarm the
+    // background fetch timer so regional/orbit views spend zero idle ticks.
+    if (
+      Number.isFinite(pose?.height) &&
+      pose.height > CCTV_AMBIENT_CARD_FADE_END_M
+    ) {
+      layerState._cardIds.clear();
+      layerState._cardGraceState.clear();
+      const keepFrames = new Set();
+      if (layerState._hoverCardId) keepFrames.add(layerState._hoverCardId);
+      if (layerState._activeCameraCardEnabled && layerState._activeCameraId)
+        keepFrames.add(layerState._activeCameraId);
+      const drops = planFrameCachePrune(
+        [...layerState._cardFrameSlots].map(([id, slot]) => ({
+          id,
+          stamp: slot.stamp,
+        })),
+        keepFrames,
+      );
+      for (const id of drops) layerState._cardFrameSlots.delete(id);
+      pushAmbientCardEntries();
+      syncCardFrameLoop();
+      return;
+    }
     const viewerLat = pose ? pose.lat : 0;
     const viewerLon = pose ? pose.lon : 0;
     // The active camera is excluded from ambient selection ALWAYS (not just
@@ -211,6 +252,7 @@ export function createCards({ state: layerState, services, parts, source }) {
     for (const id of drops) layerState._cardFrameSlots.delete(id);
 
     pushAmbientCardEntries();
+    syncCardFrameLoop();
   }
 
   /**
@@ -346,13 +388,20 @@ export function createCards({ state: layerState, services, parts, source }) {
     );
   }
 
-  /** Stops the pacer and detaches all in-flight fetch handlers. */
+  /** Disarms only the periodic pacer timer, preserving any in-flight hover fetch. */
 
-  function stopCardFrameLoop() {
+  function stopCardFrameTimer() {
     if (layerState._cardFetchTimer) {
       clearInterval(layerState._cardFetchTimer);
       layerState._cardFetchTimer = 0;
     }
+    layerState._cardFetchMode = 'steady';
+  }
+
+  /** Stops the pacer and detaches all in-flight fetch handlers. */
+
+  function stopCardFrameLoop() {
+    stopCardFrameTimer();
     for (const image of layerState._cardFetchImages) {
       image.onload = null;
       image.onerror = null;
@@ -361,7 +410,6 @@ export function createCards({ state: layerState, services, parts, source }) {
     layerState._cardFetchImages.clear();
     layerState._cardFetchPendingIds.clear();
     layerState._cardFetchInFlightCount = 0;
-    layerState._cardFetchMode = 'steady';
   }
 
   /**
@@ -401,6 +449,8 @@ export function createCards({ state: layerState, services, parts, source }) {
     pushAmbientCardEntries,
     fetchCardFrame,
     startCardFrameLoop,
+    stopCardFrameLoop,
+    syncCardFrameLoop,
     teardownAmbientCards,
   };
 }

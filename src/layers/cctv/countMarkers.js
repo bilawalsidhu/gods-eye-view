@@ -7,7 +7,8 @@ import {
 } from '../../data/cctvCellCounts.js';
 import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
 import {
-  CAMERA_GREEN,
+  CCTV_COUNT_RING_HEX,
+  CCTV_COUNT_TEXT_HEX,
   COUNT_CAMERA_ICON,
   CAMERA_ICON_PX,
   COUNT_MERGE_GAP_PX,
@@ -15,42 +16,45 @@ import {
 import { liftedForHorizon } from '../../geo/horizon.js';
 
 // Diameter at one camera before applying the size limits, in CSS pixels.
-const COUNT_BASE_PX = 38;
+const COUNT_BASE_PX = 24;
 
 // Extra diameter for each tenfold increase in camera count.
-const COUNT_PX_PER_DECADE = 5;
+const COUNT_PX_PER_DECADE = 3;
 
 // Minimum height of a count marker in CSS pixels.
-const COUNT_MIN_HEIGHT_PX = 40;
+const COUNT_MIN_HEIGHT_PX = 24;
 
 // Maximum height of a count marker in CSS pixels.
-const COUNT_MAX_HEIGHT_PX = 58;
+const COUNT_MAX_HEIGHT_PX = 34;
 
 // Clear fill between the count and the inside of the ring, in CSS pixels.
-const COUNT_TEXT_PADDING_PX = 6;
+const COUNT_TEXT_PADDING_PX = 5;
 
-// Height of the camera glyph in the smallest and the largest marker.
-const COUNT_GLYPH_MIN_PX = 7.5;
-const COUNT_GLYPH_MAX_PX = 10;
+// Camera glyph renders only on larger pills so compact regional counts stay legible.
+const COUNT_GLYPH_MIN_HEIGHT_PX = 28;
 
-// Clear fill above the glyph in the smallest and the largest marker.
-const COUNT_GLYPH_TOP_MIN_PX = 3;
-const COUNT_GLYPH_TOP_MAX_PX = 4;
+// Height of the camera glyph in the smallest glyphed pill and the largest pill.
+const COUNT_GLYPH_MIN_PX = 6;
+const COUNT_GLYPH_MAX_PX = 7.5;
+
+// Clear fill above the glyph in the smallest glyphed pill and the largest pill.
+const COUNT_GLYPH_TOP_MIN_PX = 2;
+const COUNT_GLYPH_TOP_MAX_PX = 3;
 
 // Clear fill between the glyph's top corners and the inside of the ring.
 const COUNT_GLYPH_PADDING_PX = 2;
 
 // The middle of the digits sits this share of the inner radius below the
-// marker's centre, which leaves the glyph clear of the count.
-const COUNT_LABEL_DROP = 0.2;
+// marker's centre when a glyph is present, which leaves the glyph clear of the count.
+const COUNT_LABEL_DROP = 0.24;
 
 // Merge passes per view. A merged centre and wider label can reach a further
 // marker. The cap bounds work on motion ticks.
 const COUNT_MERGE_PASSES = 3;
-const FONT = WORLD_OVERLAY_STYLE.fontTitle;
+const FONT = WORLD_OVERLAY_STYLE.fontTrack;
 // Reserve the camera's landscape slot even while the map sprite is loading.
 const GLYPH_ASPECT = 1.5;
-const RING_PX = 2;
+const RING_PX = 1.25;
 const RIM_PX = 1;
 const STROKE_INSET = RIM_PX + RING_PX / 2;
 // Painted bounds of the camera art, scaled from its viewBox to source pixels.
@@ -73,10 +77,12 @@ export function createCountMarkers(
   const fonts = globalThis.document?.fonts;
   let measureCtx;
   let hitCount = 0;
-  const lane = registerPaintLane?.('ambient-label', paint, {
+  // Paint on the lazy z4 surface canvas so CCTV counts stay strictly below
+  // detection brackets (z5) and Flights/Vessels/Satellites callouts (z6).
+  const lane = registerPaintLane?.('surface-marker', paint, {
     id,
     active: false,
-    target: 'shared',
+    target: 'surface',
   });
   function loadSprite() {
     if (sprite || typeof Image === 'undefined') return;
@@ -116,29 +122,38 @@ export function createCountMarkers(
       Math.min(COUNT_MAX_HEIGHT_PX, diameter),
     );
     const height = 2 * Math.round(clamped / 2);
+    const showGlyph = height >= COUNT_GLYPH_MIN_HEIGHT_PX;
     const grown =
-      (height - COUNT_MIN_HEIGHT_PX) /
-      (COUNT_MAX_HEIGHT_PX - COUNT_MIN_HEIGHT_PX);
-    const glyphHeight =
-      COUNT_GLYPH_MIN_PX + (COUNT_GLYPH_MAX_PX - COUNT_GLYPH_MIN_PX) * grown;
+      (height - COUNT_GLYPH_MIN_HEIGHT_PX) /
+      Math.max(1, COUNT_MAX_HEIGHT_PX - COUNT_GLYPH_MIN_HEIGHT_PX);
+    const glyphHeight = showGlyph
+      ? COUNT_GLYPH_MIN_PX +
+        (COUNT_GLYPH_MAX_PX - COUNT_GLYPH_MIN_PX) * Math.max(0, grown)
+      : 0;
     const radius = height / 2 - RIM_PX - RING_PX;
-    const glyphTop =
-      COUNT_GLYPH_TOP_MIN_PX +
-      (COUNT_GLYPH_TOP_MAX_PX - COUNT_GLYPH_TOP_MIN_PX) * grown -
-      radius;
+    const glyphTop = showGlyph
+      ? COUNT_GLYPH_TOP_MIN_PX +
+        (COUNT_GLYPH_TOP_MAX_PX - COUNT_GLYPH_TOP_MIN_PX) * Math.max(0, grown) -
+        radius
+      : 0;
     const ascent = metrics.actualBoundingBoxAscent;
     const descent = metrics.actualBoundingBoxDescent;
-    const labelY = COUNT_LABEL_DROP * radius + (ascent - descent) / 2;
+    const labelY = showGlyph
+      ? COUNT_LABEL_DROP * radius + (ascent - descent) / 2
+      : (ascent - descent) / 2;
     // Each row must clear the ring at the edge where the circle is narrowest.
     const chordAt = (y) => 2 * Math.sqrt(Math.max(0, radius ** 2 - y ** 2));
+    const glyphExtra = showGlyph
+      ? glyphHeight * GLYPH_ASPECT +
+        2 * COUNT_GLYPH_PADDING_PX -
+        chordAt(glyphTop)
+      : 0;
     const extra = Math.max(
       0,
       Math.ceil(
         Math.max(
           metrics.width + 2 * COUNT_TEXT_PADDING_PX - chordAt(labelY + descent),
-          glyphHeight * GLYPH_ASPECT +
-            2 * COUNT_GLYPH_PADDING_PX -
-            chordAt(glyphTop),
+          glyphExtra,
         ),
       ),
     );
@@ -354,16 +369,16 @@ export function createCountMarkers(
           height - 2 * STROKE_INSET,
           height / 2 - STROKE_INSET,
         );
-        ctx.strokeStyle = 'rgba(8, 14, 20, 0.85)';
+        ctx.strokeStyle = 'rgba(4, 12, 16, 0.92)';
         ctx.lineWidth = RING_PX + 2 * RIM_PX;
         ctx.stroke();
-        ctx.fillStyle = '#0e1720';
+        ctx.fillStyle = 'rgba(14, 23, 32, 0.8)';
         ctx.fill();
-        ctx.strokeStyle = CAMERA_GREEN;
+        ctx.strokeStyle = CCTV_COUNT_RING_HEX;
         ctx.lineWidth = RING_PX;
         ctx.stroke();
-        ctx.fillStyle = CAMERA_GREEN;
-        if (spriteReady) {
+        ctx.fillStyle = CCTV_COUNT_TEXT_HEX;
+        if (spriteReady && marker.glyphHeight > 0) {
           const width = marker.glyphHeight * GLYPH_SOURCE_ASPECT;
           ctx.drawImage(
             sprite,

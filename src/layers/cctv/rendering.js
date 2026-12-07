@@ -5,11 +5,15 @@ import {
   ACTIVE_CAMERA_COLOR,
   CAMERA_ICON,
   CAMERA_ICON_PX,
+  CAMERA_LOD_SWITCH_PX,
+  CCTV_HOLLOW_DOT_ICON,
+  CCTV_SOLID_DOT_ICON,
   COUNT_MERGE_GAP_PX,
   VIEW_SITE_M,
   IDLE_CAMERA_ICON,
   IDLE_CAMERA_COLOR,
   LIVE_CAMERA_COLOR,
+  UNKNOWN_CAMERA_COLOR,
   ACTIVE_COVERAGE_CENTER,
   IDLE_COVERAGE_CENTER_MUTED,
   ACTIVE_COVERAGE_CENTER_DEPTHFAIL,
@@ -44,9 +48,30 @@ import { poseProjector } from '../../geo/frustum.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { add, distance, dot, scale, sub } from '../../geo/vector.js';
 
-const IDLE_ICON_STYLE = { image: IDLE_CAMERA_ICON, color: IDLE_CAMERA_COLOR };
-const ACTIVE_ICON_STYLE = { image: CAMERA_ICON, color: ACTIVE_CAMERA_COLOR };
-const LIVE_ICON_STYLE = { image: CAMERA_ICON, color: LIVE_CAMERA_COLOR };
+const CAMERA_NEAR_LOD = Object.freeze({
+  near: IDLE_CAMERA_ICON,
+  switchPx: CAMERA_LOD_SWITCH_PX,
+});
+const STILL_ICON_STYLE = Object.freeze({
+  image: CCTV_SOLID_DOT_ICON,
+  imageLod: CAMERA_NEAR_LOD,
+  color: IDLE_CAMERA_COLOR,
+});
+const UNKNOWN_ICON_STYLE = Object.freeze({
+  image: CCTV_HOLLOW_DOT_ICON,
+  imageLod: CAMERA_NEAR_LOD,
+  color: UNKNOWN_CAMERA_COLOR,
+});
+const LIVE_ICON_STYLE = Object.freeze({
+  image: CCTV_SOLID_DOT_ICON,
+  imageLod: CAMERA_NEAR_LOD,
+  color: LIVE_CAMERA_COLOR,
+});
+const ACTIVE_ICON_STYLE = Object.freeze({
+  image: CAMERA_ICON,
+  imageLod: undefined,
+  color: ACTIVE_CAMERA_COLOR,
+});
 
 /** An RGBA colour with another alpha. */
 const withAlpha = (color, alpha) => [color[0], color[1], color[2], alpha];
@@ -216,12 +241,32 @@ export function createRendering({
     icons.put({ ...item, pos: copyPoint(pos) });
   }
 
-  /** Select the sprite and tint together when a camera changes state. */
+  /**
+   * Presentation-only classification of a camera's upstream feed kind:
+   * - `'video'` when upstream explicitly reports `'video'` (`hls`/`mjpeg`) or
+   *   the direct Core feed is a video stream (`isVideoFeedCamera`).
+   * - `'still'` when upstream explicitly reports `'still'` (`jpeg_still`).
+   * - `'unknown'` when neither is known — never fabricated as still or video.
+   *
+   * Playback, frame URLs, hover, and projection continue to consult
+   * `parts.model.isVideoFeedCamera(camera)` directly so shared JPEG-served
+   * cameras retain `feedType: 'image'`.
+   */
+  function cctvVisualFeedKind(camera) {
+    if (camera?.feedKind === 'video' || parts.model.isVideoFeedCamera(camera))
+      return 'video';
+    if (camera?.feedKind === 'still') return 'still';
+    return 'unknown';
+  }
+
+  /** Select the sprite, LOD target, and tint together when a camera changes state. */
   function cameraIconStyleFor(record) {
     if (record.camera.id === layerState._activeCameraId)
       return ACTIVE_ICON_STYLE;
-    if (parts.model.isVideoFeedCamera(record.camera)) return LIVE_ICON_STYLE;
-    return IDLE_ICON_STYLE;
+    const kind = cctvVisualFeedKind(record.camera);
+    if (kind === 'video') return LIVE_ICON_STYLE;
+    if (kind === 'still') return STILL_ICON_STYLE;
+    return UNKNOWN_ICON_STYLE;
   }
 
   const {
