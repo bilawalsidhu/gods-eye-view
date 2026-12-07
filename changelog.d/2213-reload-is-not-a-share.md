@@ -6,6 +6,7 @@
   counts as the link it is, and switching language or saving a first Google key
   no longer clears the history entry's state (@bilawalsidhu, #2213).
 - A reload after choosing Explore asks Smart Layers to settle the view again,
-  so its feeds come back with your camera left exactly where it was. The feeds
-  stay at the non-explicit origin, so your saved layers are still only the ones
-  you switched on yourself (@bilawalsidhu, #2213).
+  so its feeds come back with your camera left exactly where it was, and a layer
+  you switched off in this tab stays off. The feeds stay at the non-explicit
+  origin, so your saved layers are still only the ones you switched on yourself
+  (@bilawalsidhu, #2213).

@@ -6281,7 +6281,11 @@ the session. The full table is a comment block in the module and is pinned by
 is remembered for the tab (`sessionStorage['gev:first-run-mission-choice:v1']`),
 and a later load asks Smart Layers to settle the view it is looking at again
 (`gev:smart-layers-rearm`, handled in `app/tools.js`): the feeds come back at
-whatever band the visitor's camera restored to, and the camera never moves. No
+whatever band the visitor's camera restored to, and the camera never moves. A
+re-arm is **not** a Full Reset: `notifyMissionRearm()` settles the view and keeps
+the choices this tab made, so a layer the visitor switched off here stays off —
+only `gev:globe-reset` (the Full Reset button, `notifyGlobeReset()`) releases
+`sessionLockedOff` and settles afresh. No
 re-arm into an authored share, whose link owns the layer state, and none while
 the launcher is up — it pauses Smart Layers, which settles by itself when the
 card closes. Nothing about the feeds is persisted — they are Smart Layers'

@@ -6601,6 +6601,45 @@ test('Full Reset (notifyGlobeReset) clears sessionLockedOff and re-populates Glo
   }
 });
 
+test('a first-run mission re-arm settles the view without releasing the layers this tab turned off', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 500_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels'],
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+
+  // The visitor turns flights off on this visit.
+  await fm.manager.setEnabled('flights', false, { origin: 'user' });
+  assert.ok(ctrl.getState().sessionLockedOff.includes('flights'));
+
+  // A reload re-arms the mission: the feeds come back at the restored band,
+  // but the layer this tab switched off is not part of them.
+  fc.setPose({ height: 23_000_000 });
+  ctrl.notifyMissionRearm();
+  await advance(10);
+  assert.ok(ctrl.getState().sessionLockedOff.includes('flights'));
+  assert.equal(
+    fm.manager.isEnabled('flights'),
+    false,
+    'the tab’s OFF choice survives the re-arm',
+  );
+  assert.equal(
+    fm.manager.isEnabled('ais-live-vessels'),
+    true,
+    'the re-arm still settles the restored view’s band',
+  );
+  assert.equal(fm.manager.isEnabled('satellites'), true);
+  ctrl.destroy();
+});
+
 test('stale sessionLockedOn after an empty share restore does not block Smart Layers OFF->ON or Full Reset', async () => {
   // Case 1: Pin globe defaults -> empty share restore turns them off -> OFF->ON repopulates cleanly.
   {

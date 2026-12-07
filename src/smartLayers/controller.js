@@ -3453,6 +3453,36 @@ export function createSmartLayersController({
         }
       }
     },
+    /**
+     * A first-run mission re-arm asks for the settle a globe reset asks for,
+     * but it is not a reset: it settles the view the visitor is looking at and
+     * leaves every switch this tab made alone, so a layer turned off here stays
+     * off through a reload. Only a Full Reset releases those choices.
+     */
+    notifyMissionRearm() {
+      if (destroyed) return;
+      const prunedLockOn = pruneInactiveLockedOn();
+      const wasDormant = smartEnabled && phase === 'dormant';
+      band = null;
+      generation += 1;
+      clearAllTimers();
+      suppressNextResumeEval = false;
+      suppressCurrentMotionEnd = false;
+      clearMotionPose = null;
+      if (wasDormant) {
+        phase = 'active';
+        dormantBaselineReady = true;
+      }
+      if (wasDormant || prunedLockOn) emitChange();
+      if (smartEnabled && !isPaused() && !isClearAllActive()) {
+        if (!cameraMoving && camera?.flying !== true) {
+          lastActivityAt = timers.now();
+          void evaluate('camera');
+        } else {
+          scheduleSettle('camera');
+        }
+      }
+    },
     notifyInitialShareRestoreSettled() {
       if (destroyed) return;
       initialSessionRestorePending = false;

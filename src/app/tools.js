@@ -181,10 +181,14 @@ export function createApplicationTools({
           : detail?.layerOrigin !== LAYER_RESTORE_ORIGINS.local;
       smartLayersController.notifyNavigationRestoreSettled({ isShare });
     };
-    // A globe reset and a first-run re-arm ask the same thing: settle the view
-    // the controller is looking at now. The re-arm never moves the camera.
-    const onSettleRequest = () => {
+    // A Full Reset discards this session's layer choices and settles afresh; a
+    // first-run re-arm only settles the view the controller is looking at now,
+    // so the layers this tab switched off survive it. Neither moves the camera.
+    const onGlobeReset = () => {
       smartLayersController.notifyGlobeReset();
+    };
+    const onMissionRearm = () => {
+      smartLayersController.notifyMissionRearm();
     };
     void Promise.resolve(styleManager.initialRestorePromise).finally(
       onInitialShareSettled,
@@ -197,8 +201,8 @@ export function createApplicationTools({
       'gev:share-navigation-restore-settled',
       onNavShareSettled,
     );
-    window.addEventListener('gev:globe-reset', onSettleRequest);
-    window.addEventListener('gev:smart-layers-rearm', onSettleRequest);
+    window.addEventListener('gev:globe-reset', onGlobeReset);
+    window.addEventListener('gev:smart-layers-rearm', onMissionRearm);
     const stopCorePauseObservers = observeCoreSmartLayersPause({
       doc: document,
       pinia: applicationPinia(),
@@ -214,8 +218,8 @@ export function createApplicationTools({
         'gev:share-navigation-restore-settled',
         onNavShareSettled,
       );
-      window.removeEventListener('gev:globe-reset', onSettleRequest);
-      window.removeEventListener('gev:smart-layers-rearm', onSettleRequest);
+      window.removeEventListener('gev:globe-reset', onGlobeReset);
+      window.removeEventListener('gev:smart-layers-rearm', onMissionRearm);
       stopCorePauseObservers();
       smartLayersPresenter.destroy();
       smartLayersController.destroy();
