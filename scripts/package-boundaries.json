@@ -573,7 +573,10 @@
       "src/time/ageUnit.js",
       "src/ui/useAgeTick.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/ui/stores/solunar.js",
+      "src/ui/views/panels/SolunarPanel.vue",
+      "src/solunar/format.js"
     ],
     "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
@@ -2231,7 +2234,14 @@
       "src/time/ageUnit.js",
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/solunar/format.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
+      "src/ui/stores/solunar.js"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -2240,7 +2250,9 @@
       "pbf",
       "pinia",
       "vue",
-      "vue-i18n"
+      "vue-i18n",
+      "astronomy-engine",
+      "tz-lookup"
     ]
   },
   "ui-styles": {
@@ -6967,7 +6979,14 @@
       "src/ui/ageTick.js",
       "src/layers/flights/trackedCues.js",
       "src/ui/worldAgeWatch.js",
-      "src/time/timedReads.js"
+      "src/time/timedReads.js",
+      "src/solunar/format.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
+      "src/ui/stores/solunar.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -6988,7 +7007,9 @@
       "pinia",
       "satellite.js",
       "vue",
-      "vue-i18n"
+      "vue-i18n",
+      "astronomy-engine",
+      "tz-lookup"
     ]
   },
   "application-catalog": {

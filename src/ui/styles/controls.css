@@ -160,6 +160,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
       .data-panel-inner,
       .utilities-panel-inner,
       .scene-panel-inner,
+      .solunar-panel-inner,
       .global-context-panel-inner,
       #pp-toggles:not(.collapsed),
       #pp-toggles.collapsed > .pp-header-row
@@ -173,6 +174,7 @@ html:not([lang='en']):not(:lang(zh)):not(:lang(ja))
       .data-panel-inner,
       .utilities-panel-inner,
       .scene-panel-inner,
+      .solunar-panel-inner,
       .global-context-panel-inner,
       #pp-toggles:not(.collapsed),
       #pp-toggles.collapsed > .pp-header-row
