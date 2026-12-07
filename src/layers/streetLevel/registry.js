@@ -34,10 +34,11 @@ export function filtersOf(provider) {
  * @property {() => {pano: string, sinceMs: number|null}} getFilter   Filter resolved against now; read it on every use so "since N days" keeps up.
  * @property {() => boolean} isActive  Layer enabled and this provider switched on.
  * @property {() => void} notify       Ask the core to publish a new UI snapshot.
- * @property {{openImage: (imageId: string, options?: {frame?: boolean}) => Promise<boolean>, openNearest: (point: {lon: number, lat: number}, sequenceId?: string) => Promise<boolean>, cancelNearest: () => void, reportError: (message: string|null, imageId?: string) => void}} actions
+ * @property {{openImage: (imageId: string, options?: {frame?: boolean}) => Promise<boolean>, openNearest: (point: {lon: number, lat: number}, sequenceId?: string) => Promise<boolean>, cancelNearest: () => void, reportError: (message: string|null, imageId?: string) => void, closeViewer: () => void}} actions
  *   `openNearest` opens this provider's image nearest a point the user picked
  *   (needs `nearestImage`); `cancelNearest` withdraws an overtaken pick.
  *   An image id on `reportError` limits the error to that displayed image.
+ *   `closeViewer` closes this provider's image and destroys its viewer.
  *
  * @typedef {object} ProviderInstance
  * @property {(options?: {signal?: AbortSignal}) => Promise<{configured: boolean}>} status   Whether a usable key is set; the core gives up on a hung answer through `signal`.

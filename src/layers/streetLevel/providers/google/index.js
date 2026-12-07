@@ -57,8 +57,6 @@ function settleWithin(promise, { ms, signal, loader }) {
 export function createGoogleProvider({
   getApiKey,
   loader = createMapsLoader({ getApiKey, getLanguage: getLocale }),
-  isAllowed = () => externalMediaAllowed('google'),
-  onAllowedChange = onExternalMediaChange,
 }) {
   if (typeof getApiKey !== 'function')
     throw new TypeError('Google Street View needs getApiKey');
@@ -102,8 +100,15 @@ export function createGoogleProvider({
           context.actions.reportError(KEY_REJECTED_MESSAGE);
         context.notify();
       });
-      // An allow (here, on another embed or in the host's settings) lights it.
-      const stopConsentWatch = onAllowedChange(() => context.notify());
+      // Redraw the row when Google is allowed or refused, here or elsewhere;
+      // a refusal also closes its panorama.
+      const stopConsentWatch = onExternalMediaChange(() => {
+        if (!externalMediaAllowed('google')) {
+          context.actions.closeViewer?.();
+          viewer.unmount();
+        }
+        context.notify();
+      });
 
       return {
         async status() {
@@ -133,7 +138,7 @@ export function createGoogleProvider({
 
         coverageStats() {
           const keyRejected = loader.authFailed();
-          const consentRequired = !isAllowed();
+          const consentRequired = !externalMediaAllowed('google');
           return {
             count: 0,
             loading: false,

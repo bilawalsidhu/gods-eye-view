@@ -15,16 +15,13 @@ const READY_CALLBACK = '__gevGoogleMapsReady';
 const PAGE_LOAD = Symbol.for('gev.googleMapsLoad');
 
 /**
- * @param {{getApiKey: () => string|null|undefined, getLanguage?: () => string|null|undefined, isAllowed?: () => boolean, document?: Document, global?: object}} options
+ * @param {{getApiKey: () => string|null|undefined, getLanguage?: () => string|null|undefined, document?: Document, global?: object}} options
  *   `getLanguage` names the UI language; Google's own controls (Terms,
  *   Report a problem) follow it. English adds nothing, as before.
- *   `isAllowed` says whether Google may be asked now (default: the host's
- *   external media policy).
  */
 export function createMapsLoader({
   getApiKey,
   getLanguage,
-  isAllowed = () => externalMediaAllowed('google'),
   document = globalThis.document,
   global = globalThis,
 }) {
@@ -54,7 +51,7 @@ export function createMapsLoader({
     const key = getApiKey?.();
     if (!key)
       return Promise.reject(new Error(msg('GOOGLE_MAPS_API_KEY is not set')));
-    if (!isAllowed())
+    if (!externalMediaAllowed('google'))
       return Promise.reject(new Error(CONSENT_REQUIRED_MESSAGE));
     installAuthHandler();
     if (global[PAGE_LOAD]) return global[PAGE_LOAD];

@@ -1,25 +1,14 @@
 /**
- * Third-party embeds and the host's say over them. Some media comes in the
- * provider's own player or script, which can set the provider's cookies and
- * sees the viewer's IP address: YouTube (the LIVE player and event clips),
- * Facebook's video player, X posts, and Google's Maps JavaScript API behind
- * Google Street View. A host that must ask before any of these loads (a site
- * under the EU ePrivacy rules) gives a policy with `configureExternalMedia`.
- * Each embed then shows a notice with Load and Always allow in its place
- * until its provider is allowed, and loads nothing from the provider before.
- * Without a policy every provider is allowed, as before.
- *
- * Load allows the provider for the rest of the page; Always allow asks the
- * host to remember it, and from then on the host's answer decides (Load for
- * the page only if the host could not remember it). The host has the last
- * word: when it reports a change, a provider it refuses loses its Load too,
- * so a withdrawal holds from then on. Embeds follow `onExternalMediaChange`:
- * one that waits loads as soon as its provider is allowed, and one that
- * plays gives way to its notice once its provider is refused.
+ * A host's say over third-party players and scripts (YouTube, Facebook, X,
+ * Google's Maps JavaScript API); the contract is in
+ * docs/APPLICATION.md#third-party-media. No policy: everything is allowed.
+ * Load allows a provider for this page; Always allow hands it to the host,
+ * whose `allowed` then decides. When the host reports a change, a provider it
+ * refuses loses its page Load too.
  */
 
 /** The providers an embed names, and the name each notice shows. */
-export const EXTERNAL_MEDIA_PROVIDERS = Object.freeze({
+const EXTERNAL_MEDIA_PROVIDERS = Object.freeze({
   youtube: 'YouTube',
   facebook: 'Facebook',
   x: 'X',
@@ -28,8 +17,8 @@ export const EXTERNAL_MEDIA_PROVIDERS = Object.freeze({
 
 /**
  * @typedef {object} ExternalMediaPolicy
- * @property {(provider: string) => boolean} allowed Whether `provider` may
- *   load now without asking.
+ * @property {(provider: string) => boolean} allowed `true` when `provider`
+ *   may load now without asking; any other value, or a throw, refuses.
  * @property {(provider: string) => (void|Promise<void>)} [allowAlways]
  *   Remember that `provider` may always load (the viewer pressed Always allow).
  * @property {(listener: () => void) => (() => void)} [subscribe] Calls
@@ -43,13 +32,16 @@ let stopPolicy = null;
 /** Providers the viewer loaded on this page. */
 const loaded = new Set();
 const listeners = new Set();
+/** Always allow calls in flight: what the host reports meanwhile answers them. */
+let asking = 0;
 
 function notify() {
   for (const listener of [...listeners]) {
+    // One embed's listener never stops the others.
     try {
       listener();
-    } catch {
-      // One embed's listener never stops the others.
+    } catch (error) {
+      console.warn('[externalMedia] listener failed', error);
     }
   }
 }
@@ -66,8 +58,11 @@ function hostAllows(provider) {
 // now is refused on this page too, Load or not.
 function hostChanged(from) {
   if (policy !== from) return;
-  for (const provider of [...loaded])
-    if (!hostAllows(provider)) loaded.delete(provider);
+  // A change the host reports while it remembers an Always allow answers
+  // that allow: it withdraws no other provider's Load.
+  if (!asking)
+    for (const provider of [...loaded])
+      if (!hostAllows(provider)) loaded.delete(provider);
   notify();
 }
 
@@ -79,9 +74,13 @@ function hostChanged(from) {
 export function configureExternalMedia(next) {
   if (typeof next?.allowed !== 'function')
     throw new TypeError('An external media policy needs allowed(provider)');
+  // Subscribed first: if that throws, the policy in place stays.
+  const stop = next.subscribe?.(() => hostChanged(next));
   stopPolicy?.();
+  stopPolicy = typeof stop === 'function' ? stop : null;
   policy = next;
-  stopPolicy = next.subscribe?.(() => hostChanged(next)) ?? null;
+  // A new policy starts afresh: the old one's page Loads go with it.
+  loaded.clear();
   notify();
   return () => {
     if (policy !== next) return;
@@ -95,7 +94,7 @@ export function configureExternalMedia(next) {
 
 /**
  * Whether `provider`'s player or script may load now.
- * @param {string} provider A key of `EXTERNAL_MEDIA_PROVIDERS`.
+ * @param {string} provider youtube, facebook, x or google.
  * @returns {boolean}
  */
 export function externalMediaAllowed(provider) {
@@ -116,13 +115,17 @@ export async function allowExternalMedia(provider, { always = false } = {}) {
   if (!Object.hasOwn(EXTERNAL_MEDIA_PROVIDERS, provider))
     throw new TypeError(`Unknown external media provider: ${provider}`);
   if (always && policy?.allowAlways) {
+    asking += 1;
     try {
       await policy.allowAlways(provider);
     } catch {
       // The host could not remember it: this page still loads it.
+    } finally {
+      asking -= 1;
     }
   }
-  // Remembered by the host, a later withdrawal there must hold: no Load.
+  // A page Load only while the host refuses: once the host allows it, a
+  // later withdrawal there must hold.
   if (policy && !hostAllows(provider)) loaded.add(provider);
   notify();
 }
@@ -137,7 +140,11 @@ export function onExternalMediaChange(listener) {
   return () => listeners.delete(listener);
 }
 
-/** The name a notice shows for `provider`. */
+/**
+ * The name a notice shows for `provider`.
+ * @param {string} provider youtube, facebook, x or google.
+ * @returns {string|undefined}
+ */
 export function externalMediaProviderName(provider) {
-  return EXTERNAL_MEDIA_PROVIDERS[provider] ?? String(provider ?? '');
+  return EXTERNAL_MEDIA_PROVIDERS[provider];
 }

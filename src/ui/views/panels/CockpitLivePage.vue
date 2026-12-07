@@ -60,7 +60,7 @@ onBeforeUnmount(() => act('hideLive', 'cockpit'));
         <strong>{{ offline ? t('Stream is offline') : t('This stream cannot play here') }}</strong>
         <UiButton v-if="offline" id="cockpit-live-retry" @click="act('retryLive')">{{ t('Try again') }}</UiButton>
       </div>
-      <ExternalMediaNotice v-if="consent" provider="youtube" kind="video" id-prefix="cockpit-live-consent" @load="act('allowLive', false)" @always="act('allowLive', true)" />
+      <ExternalMediaNotice v-if="consent" provider="youtube" id-prefix="cockpit-live-consent" />
     </div>
     <p id="cockpit-live-status" class="cockpit-live-status" role="status" aria-live="polite">{{ statusText }}</p>
     <p class="cockpit-live-credit"><a :href="view.current.ownerUrl" target="_blank" rel="noopener noreferrer">{{ view.current.owner }}</a> · <a id="cockpit-live-watch-link" :href="view.current.watchUrl" target="_blank" rel="noopener noreferrer">{{ t('Open on YouTube') }}</a></p>

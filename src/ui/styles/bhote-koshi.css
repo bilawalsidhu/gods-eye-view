@@ -108,7 +108,7 @@
   background: #03080d;
 }
 
-/* A provider waiting for the viewer's permission: its notice fills the box. */
+/* The notice is absolutely positioned and gives the box no height. */
 .bhote-embedded-callout-player.is-consent {
   position: relative;
   min-height: 150px;

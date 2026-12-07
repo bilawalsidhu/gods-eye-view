@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMapsLoader } from './mapsLoader.js';
+import { configureExternalMedia } from '../../../../privacy/externalMedia.js';
 
 /** A document whose appended scripts the test loads or fails. */
 function fakePage() {
@@ -159,14 +160,15 @@ test('Google controls follow the UI language; English adds no parameter', async 
   assert.equal(language('en'), null);
 });
 
-test('nothing is asked of Google until the viewer allows it', async () => {
+test('nothing is asked of Google until the viewer allows it', async (t) => {
   const page = fakePage();
   let allowed = false;
-  const loader = createMapsLoader({
-    getApiKey: () => 'k',
-    isAllowed: () => allowed,
-    ...page,
-  });
+  t.after(
+    configureExternalMedia({
+      allowed: (provider) => provider === 'google' && allowed,
+    }),
+  );
+  const loader = createMapsLoader({ getApiKey: () => 'k', ...page });
   await assert.rejects(
     loader.importLibrary('streetView'),
     /loads only after you allow Google/,

@@ -438,7 +438,6 @@ test("Google waiting for the viewer's permission puts its notice, Load and Alway
   const notice =
     'Street View is from Google. Loading it lets Google set cookies.';
   assert.deepEqual(view.consent, {
-    providerId: 'google',
     provider: 'google',
     text: notice,
   });

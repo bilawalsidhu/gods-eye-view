@@ -9,6 +9,7 @@ import {
 } from '../i18n/index.js';
 import { keyGuidanceText, keyRequirementText } from './keyGuidance.js';
 import { roundHeadingDegrees } from '../data/headingDegrees.js';
+import { externalMediaProviderName } from '../privacy/externalMedia.js';
 
 const DAY_MS = 86_400_000;
 
@@ -192,17 +193,16 @@ function presentViewer(state) {
  */
 function presentConsent(state) {
   if (state.enabled !== true) return null;
-  const waiting = (state.providers || []).find(
+  const waiting = (state.providers || []).some(
     (provider) => provider.on && provider.consentRequired === true,
   );
   if (!waiting) return null;
   // Google Street View is the one provider whose media comes from a third party's script.
   return {
-    providerId: waiting.id,
     provider: 'google',
     text: t(
       'Street View is from {provider}. Loading it lets {provider} set cookies.',
-      { provider: 'Google' },
+      { provider: externalMediaProviderName('google') },
     ),
   };
 }

@@ -17,8 +17,8 @@ defineProps({
    * The cards in insertion order: `{id, provider, portrait, entering,
    * leaving, unavailable, consent, label, title, status, url, frame, bind}`;
    * `frame` is `{src, title, onLoad}` for a YouTube card and null otherwise,
-   * `consent` is `{provider, kind, onLoad, onAlways}` while the provider waits
-   * for the viewer's permission (the notice shows in the player's place), and
+   * `consent` is true while the provider waits for the viewer's permission
+   * (the notice shows in the player's place), and
    * `bind(name, element)` hands the owner the elements it places and fills.
    */
   cards: { type: Array, default: () => [] },
@@ -73,12 +73,7 @@ defineProps({
         :ref="(el) => card.bind('player', el)"
         class="bhote-embedded-callout-player is-consent"
       >
-        <ExternalMediaNotice
-          :provider="card.consent.provider"
-          :kind="card.consent.kind"
-          @load="card.consent.onLoad"
-          @always="card.consent.onAlways"
-        />
+        <ExternalMediaNotice :provider="card.provider" />
       </div>
       <div
         v-else-if="card.frame"

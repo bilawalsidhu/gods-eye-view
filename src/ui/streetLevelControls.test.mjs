@@ -31,6 +31,11 @@ import {
   providerSnapshot,
 } from '../testSupport/streetLevelFakes.mjs';
 import { registerStreetLevelViewerHome } from './streetLevelViewerPlacement.js';
+import {
+  configureExternalMedia,
+  externalMediaAllowed,
+} from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 /* ── The photo viewer, mounted on a happy-dom page ─────────────────────── */
 
@@ -585,6 +590,27 @@ async function stubViewer(dom, state, extraActions = {}) {
     chip: (index = 0) => layer.row().chips[index],
   };
 }
+
+test("the Street Level row's Load allows Google through the host's policy", (t) =>
+  withDom(async (dom) => {
+    t.after(configureExternalMedia(fakeExternalMediaHost().policy));
+    const state = uiState();
+    state.providers = [
+      providerSnapshot({
+        id: 'google',
+        name: 'Google Street View',
+        label: 'GOOGLE STREET VIEW',
+        requiresKeyId: 'google-maps',
+        groundClick: true,
+        consentRequired: true,
+      }),
+    ];
+    const { press, controls } = await stubViewer(dom, state);
+    press('sl-consent-load');
+    await settle();
+    assert.equal(externalMediaAllowed('google'), true);
+    controls.destroy();
+  }));
 
 test('darkening the only lit chip turns the layer off and keeps the provider switched on', () =>
   withDom(async (dom) => {

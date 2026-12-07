@@ -88,7 +88,10 @@ export function createStreetLevelLayer({
   parts.openAtGround = createGroundClick({
     state,
     openNearest: (point, options) => layer.openNearest(point, options),
-    isAvailable: (entry) => providerAvailable(entry),
+    // A provider waiting for the viewer's permission takes no click: its row offers Load.
+    isAvailable: (entry) =>
+      providerAvailable(entry) &&
+      entry.instance.coverageStats().consentRequired !== true,
   });
 
   /** Who presents the layer row's filters (the UI), and the panels' handle. */
@@ -174,6 +177,19 @@ export function createStreetLevelLayer({
             entry.reportedError = null;
           }
           notify();
+        },
+        /**
+         * This provider's media was refused (src/privacy/externalMedia.js): close
+         * the image it shows and destroy its viewer, as leaving its map stack does.
+         */
+        closeViewer: () => {
+          if (cardPhotoRequest?.providerId === entry.def.id)
+            releaseCardPhotoOwner();
+          if (state.street.open && state.street.providerId === entry.def.id) {
+            if (dockReplacement) dockReplacement.controller.abort();
+            else layer.closeViewer();
+          }
+          parts.viewerHost.unmount(entry.def.id);
         },
       },
     });
@@ -955,7 +971,6 @@ export function createStreetLevelLayer({
       // A rejected key gates the provider exactly like a missing one.
       keyRequired: stats.keyRequired === true || stats.keyRejected === true,
       keyRejected: stats.keyRejected === true,
-      // Its media waits for the viewer's permission (src/privacy/externalMedia.js).
       consentRequired: stats.consentRequired === true,
       groundClick: entry.def.groundClick === true,
       error: stats.error || null,

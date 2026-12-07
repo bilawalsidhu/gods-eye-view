@@ -28,26 +28,19 @@ export function streetLevelRowControls(view, handlers) {
     });
   const consent = view.consent ?? null;
   if (consent && handlers.allowExternalMedia)
-    chips.push(
-      {
-        id: 'sl-consent-load',
-        label: t('Load'),
+    for (const [id, label, always] of [
+      ['load', t('Load'), false],
+      ['always', t('Always allow'), true],
+    ])
+      chips.push({
+        id: `sl-consent-${id}`,
+        label,
         title: consent.text,
         action: true,
         disabled: false,
         state: 'idle',
-        onClick: () => handlers.allowExternalMedia(consent.provider, false),
-      },
-      {
-        id: 'sl-consent-always',
-        label: t('Always allow'),
-        title: consent.text,
-        action: true,
-        disabled: false,
-        state: 'idle',
-        onClick: () => handlers.allowExternalMedia(consent.provider, true),
-      },
-    );
+        onClick: () => handlers.allowExternalMedia(consent.provider, always),
+      });
   const filtersOff = Boolean(view.controlsDisabled);
   const pano = view.filter.pano || 'all';
   const segmented = view.filterControls.pano

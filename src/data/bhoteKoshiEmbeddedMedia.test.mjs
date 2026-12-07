@@ -13,6 +13,7 @@ import {
 } from './bhoteKoshiEmbeddedMedia.js';
 import { bindRenderer } from '../render/rendererOf.js';
 import { configureExternalMedia } from '../privacy/externalMedia.js';
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 // The cards draw provider frames; the tests never load their pages, and the
 // page's note that each one is not loaded is dropped.
@@ -576,14 +577,10 @@ test('a shown card follows its anchor through the renderer ports', () => {
 });
 
 /** A host that asks first and allows nothing until the viewer does. */
-function askingHost(t) {
-  const remembered = [];
-  const release = configureExternalMedia({
-    allowed: () => false,
-    allowAlways: (provider) => remembered.push(provider),
-  });
-  t.after(release);
-  return { remembered };
+function askingHost(t, options) {
+  const host = fakeExternalMediaHost(options);
+  t.after(configureExternalMedia(host.policy));
+  return host;
 }
 
 test('where the host asks first, a card shows the notice and reaches no provider', async (t) => {
@@ -651,24 +648,13 @@ test('Always allow on a card\'s notice asks the host to remember the provider', 
 });
 
 test('a withdrawal at the host turns a playing card back into its notice', async (t) => {
-  let granted = true;
-  const listeners = new Set();
-  t.after(
-    configureExternalMedia({
-      allowed: () => granted,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    }),
-  );
+  const host = askingHost(t, { allowed: ['youtube'] });
   const { media, root } = domFixture();
   t.after(() => media.destroy());
   const sourceUrl = 'https://youtu.be/DbqRexFxv3k';
   media.show({ observation: { media: { sourceUrl } }, anchor: {} });
   assert.ok(root.querySelector('iframe'), 'allowed: the player is there');
-  granted = false;
-  for (const listener of [...listeners]) listener();
+  host.change('youtube', false);
   await new Promise((resolve) => setTimeout(resolve));
   const cards = root.querySelectorAll('section');
   assert.equal(cards.length, 1);
@@ -676,7 +662,7 @@ test('a withdrawal at the host turns a playing card back into its notice', async
   assert.ok(cards[0].querySelector('.external-media-notice'));
 });
 
-test('a refused card keeps its notice when shown again paused, or paused', async (t) => {
+test('a refused card keeps its notice when it is shown again or paused', async (t) => {
   askingHost(t);
   const { media, root } = domFixture();
   t.after(() => media.destroy());

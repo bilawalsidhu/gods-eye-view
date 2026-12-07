@@ -155,32 +155,48 @@ and the Bhote Koshi event clips), Facebook's video player, X posts, and
 Google's Maps JavaScript API behind Google Street View. Core loads them as
 before unless the host says otherwise. A host that must ask first (a site under
 the EU ePrivacy rules) gives a policy from `gods-eye-view/privacy/external-media`
-before the application starts:
+before the application starts. Import it only from there: a second copy of the
+module (a path alias into Core's sources) does not see the policy and allows
+everything.
 
 ```js
-import { configureExternalMedia } from '<core package>/privacy/external-media';
+import { configureExternalMedia } from 'gods-eye-view/privacy/external-media';
 
 const release = configureExternalMedia({
-  allowed: (provider) => consent.allows('externalMedia'), // youtube, facebook, x or google
-  allowAlways: (provider) => consent.grant('externalMedia'), // the viewer pressed Always allow
-  subscribe: (listener) => consent.onChoice(listener), // the viewer chose again
+  // youtube, facebook, x or google; only `true` allows
+  allowed: (provider) => consent.allows(`media:${provider}`),
+  // the viewer pressed Always allow on this provider's notice
+  allowAlways: (provider) => consent.grant(`media:${provider}`),
+  // the viewer chose again
+  subscribe: (listener) => consent.onChoice(listener),
 });
 ```
 
 Each embed then asks `allowed(provider)` before it requests anything from the
-provider, a preconnect included. While the answer is no it shows a notice in
-the player's place ("This video is from YouTube. Loading it lets YouTube set
-cookies.") with Load, which allows the provider on this page, and Always
-allow, which calls `allowAlways` and from then on leaves the answer to
-`allowed` (Load for this page only if `allowAlways` throws). The host has the
-last word: on each `subscribe` call a provider `allowed` refuses loses its
-Load too, so a withdrawal holds at once, and a player that plays gives way to
-its notice. Call the listener on every choice the viewer makes, even one that
-changes nothing (Decline all with nothing allowed still withdraws a Load). An
-embed waiting on a notice loads as soon as the provider is allowed, by its own
-notice, another embed's or a `subscribe` call. Google Street View, switched on while Google waits,
-shows the notice on its Street Level row and opens nothing until then. The
-returned `release` removes the policy.
+provider, a preconnect included. Only `true` allows: any other answer, or an
+exception, refuses. While the answer is no the embed shows a notice in the
+player's place ("This video is from YouTube. Loading it lets YouTube set
+cookies.") with Load and Always allow. Load allows the provider on this page.
+Always allow calls `allowAlways(provider)`, which should remember that
+provider alone: the notice names one, and an Always allow on a YouTube video
+is no answer for X. From then on `allowed` decides; if it still refuses (no
+`allowAlways`, or it threw), the provider loads on this page only.
+
+The host has the last word. Each time it calls the listener, a provider
+`allowed` refuses loses its page Load too, so a withdrawal holds at once: a
+player gives way to its notice and an open Street View panorama closes. Call
+the listener on every choice the viewer makes, even one that changes nothing
+(Decline all with nothing allowed still withdraws a Load). A call made while
+`allowAlways` runs answers that Always allow and withdraws no other
+provider's Load. An embed waiting on a notice loads as soon as its provider
+is allowed, by its own notice, another embed's or the listener. Google Street
+View, switched on while Google waits, shows the notice on its Street Level
+row and opens nothing until then.
+
+A withdrawal stops new requests, but a provider script that already ran
+(YouTube's IFrame API, Facebook's SDK, X's widgets, the Maps JavaScript API)
+and the cookies it set stay until the page reloads: a host that needs a clean
+page reloads it after a withdrawal. The returned `release` removes the policy.
 
 ## Height queries
 

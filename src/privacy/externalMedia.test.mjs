@@ -4,48 +4,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  EXTERNAL_MEDIA_PROVIDERS,
   allowExternalMedia,
   configureExternalMedia,
   externalMediaAllowed,
-  externalMediaProviderName,
   onExternalMediaChange,
 } from './externalMedia.js';
-
-function hostPolicy(allowed = []) {
-  const granted = new Set(allowed);
-  const listeners = new Set();
-  const remembered = [];
-  return {
-    granted,
-    remembered,
-    policy: {
-      allowed: (provider) => granted.has(provider),
-      allowAlways: (provider) => {
-        remembered.push(provider);
-        granted.add(provider);
-      },
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    },
-    change(provider, on) {
-      if (on) granted.add(provider);
-      else granted.delete(provider);
-      for (const listener of [...listeners]) listener();
-    },
-    listening: () => listeners.size,
-  };
-}
+import { fakeExternalMediaHost } from '../testSupport/fakeExternalMediaHost.mjs';
 
 test('without a policy every provider loads, as before', () => {
-  for (const provider of Object.keys(EXTERNAL_MEDIA_PROVIDERS))
+  for (const provider of ['youtube', 'facebook', 'x', 'google'])
     assert.equal(externalMediaAllowed(provider), true);
 });
 
 test('a policy decides, and its release allows everything again', () => {
-  const host = hostPolicy(['x']);
+  const host = fakeExternalMediaHost({ allowed: ['x'] });
   const release = configureExternalMedia(host.policy);
   try {
     assert.equal(externalMediaAllowed('youtube'), false);
@@ -58,7 +30,7 @@ test('a policy decides, and its release allows everything again', () => {
 });
 
 test('Load allows the provider for this page only; the host remembers nothing', async () => {
-  const host = hostPolicy();
+  const host = fakeExternalMediaHost();
   const release = configureExternalMedia(host.policy);
   try {
     await allowExternalMedia('youtube');
@@ -68,7 +40,7 @@ test('Load allows the provider for this page only; the host remembers nothing', 
   } finally {
     release();
   }
-  const again = configureExternalMedia(hostPolicy().policy);
+  const again = configureExternalMedia(fakeExternalMediaHost().policy);
   try {
     assert.equal(
       externalMediaAllowed('youtube'),
@@ -81,7 +53,7 @@ test('Load allows the provider for this page only; the host remembers nothing', 
 });
 
 test('Always allow asks the host to remember the provider', async () => {
-  const host = hostPolicy();
+  const host = fakeExternalMediaHost();
   const release = configureExternalMedia(host.policy);
   try {
     await allowExternalMedia('google', { always: true });
@@ -93,7 +65,7 @@ test('Always allow asks the host to remember the provider', async () => {
 });
 
 test('after Always allow the host decides: its withdrawal holds on this page', async () => {
-  const host = hostPolicy();
+  const host = fakeExternalMediaHost();
   const release = configureExternalMedia(host.policy);
   try {
     await allowExternalMedia('youtube', { always: true });
@@ -110,7 +82,7 @@ test('after Always allow the host decides: its withdrawal holds on this page', a
 });
 
 test("the host's latest word withdraws a Load given on this page", async () => {
-  const host = hostPolicy();
+  const host = fakeExternalMediaHost();
   const release = configureExternalMedia(host.policy);
   try {
     await allowExternalMedia('youtube');
@@ -137,7 +109,7 @@ test('a host that cannot remember still lets this page load the provider', async
 });
 
 test('embeds hear every change: a policy, an allow, the host changing its mind', async () => {
-  const host = hostPolicy();
+  const host = fakeExternalMediaHost();
   let heard = 0;
   const off = onExternalMediaChange(() => (heard += 1));
   const release = configureExternalMedia(host.policy);
@@ -170,7 +142,26 @@ test('a policy that throws refuses; an unknown provider cannot be allowed', asyn
   assert.throws(() => configureExternalMedia({}), TypeError);
 });
 
-test('notices name each provider', () => {
-  assert.equal(externalMediaProviderName('youtube'), 'YouTube');
-  assert.equal(externalMediaProviderName('google'), 'Google');
+test("a host's notice during Always allow withdraws no other Load", async () => {
+  const host = fakeExternalMediaHost();
+  // A host that keeps consent per provider tells its listeners as it remembers.
+  const allowAlways = host.policy.allowAlways;
+  host.policy.allowAlways = (provider) => {
+    allowAlways(provider);
+    host.change(provider, true);
+  };
+  const release = configureExternalMedia(host.policy);
+  try {
+    await allowExternalMedia('youtube');
+    await allowExternalMedia('x', { always: true });
+    assert.equal(externalMediaAllowed('youtube'), true, 'Load holds');
+    host.change('x', true);
+    assert.equal(
+      externalMediaAllowed('youtube'),
+      false,
+      'a plain notice still has the last word',
+    );
+  } finally {
+    release();
+  }
 });
