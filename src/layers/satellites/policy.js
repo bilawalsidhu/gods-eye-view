@@ -1,4 +1,8 @@
-import { satelliteClassColor } from '../../data/satelliteClass.js';
+import {
+  isGnssConstellation,
+  satelliteClassColor,
+  satelliteClassOf,
+} from '../../data/satelliteClass.js';
 import { cssColor, hexColor } from '../../render/color.js';
 import { SATELLITE_CLASS_DISPLAY, SATELLITE_CLASS_IDS } from './classes.js';
 
@@ -477,18 +481,33 @@ const CLASS_COLORS = Object.fromEntries(
 );
 const _classStyles = new Map();
 
+/** Distinct navigation mint-teal for live GNSS constellations (GPS, Galileo, GLONASS, BeiDou). */
+export const GNSS_NAV_COLOR_HEX = '#3ef0c8';
+const GNSS_NAV_COLOR = Object.freeze(cssColor(GNSS_NAV_COLOR_HEX));
+
 /**
  * A satellite's point style: its group's size and outline, in its class's
  * colour (src/layers/satellites/classes.js), so the dots match the class legend and
- * toggles. Styles are shared per group and class.
+ * toggles. Live GNSS navigation satellites (GPS, Galileo, GLONASS, BeiDou) draw
+ * in `GNSS_NAV_COLOR` so they separate cleanly from lavender telecom comsats.
+ * Styles are shared per group, class, and GNSS flag.
  * @param {string|undefined} group Catalog group tag.
  * @param {string|undefined} satelliteClass Class id.
+ * @param {{ constellation?: string|null }} [options]
  */
-export function classPointStyle(group, satelliteClass) {
+export function classPointStyle(
+  group,
+  satelliteClass,
+  { constellation = null } = {},
+) {
   const base = POINT_STYLES[group] || POINT_STYLES.visual;
-  const color = CLASS_COLORS[satelliteClass];
+  const isGnss =
+    satelliteClass !== 'debris' &&
+    (isGnssConstellation(constellation) ||
+      satelliteClassOf(group).klass === 'nav');
+  const color = isGnss ? GNSS_NAV_COLOR : CLASS_COLORS[satelliteClass];
   if (!color) return base;
-  const key = `${group}|${satelliteClass}`;
+  const key = `${group}|${satelliteClass}|${isGnss ? 'gnss' : ''}`;
   let style = _classStyles.get(key);
   if (!style) {
     style = Object.freeze({

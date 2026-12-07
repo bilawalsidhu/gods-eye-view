@@ -561,7 +561,7 @@ test('a GNSS satellite carries its class and an orbital speed', async (t) => {
   const f = await fixture(t);
   f.track(GPS);
   const subject = f.methods.getCockpitSubject();
-  assert.equal(subject.classLabel, 'TELECOM · GPS');
+  assert.equal(subject.classLabel, 'NAV · GPS');
   assert.ok(subject.altitudeM > 19e6 && subject.altitudeM < 21.5e6);
   assert.ok(subject.velocityMps > 3500 && subject.velocityMps < 4200);
   assert.equal(

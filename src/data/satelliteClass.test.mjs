@@ -14,7 +14,11 @@ import {
   satelliteOrbitClass,
 } from './satelliteClass.js';
 import satellitesLayer from './satellites.js';
-import { CATALOG_GROUPS } from '../layers/satellites/policy.js';
+import {
+  CATALOG_GROUPS,
+  GNSS_NAV_COLOR_HEX,
+  classPointStyle,
+} from '../layers/satellites/policy.js';
 import { SATELLITE_CLASS_DISPLAY } from '../layers/satellites/classes.js';
 import { buildSpotlightPredicate } from './spotlight.js';
 
@@ -363,8 +367,8 @@ test('every class but Starlink shows by default; each class chip turns its class
   }
 });
 
-test('the shown class is the six-class one, with a subtype that says more', () => {
-  assert.equal(satelliteClassText('telecom', 'gps-ops'), 'TELECOM · GPS');
+test('the shown class is the six-class one, with NAV for GNSS and a subtype that says more', () => {
+  assert.equal(satelliteClassText('telecom', 'gps-ops'), 'NAV · GPS');
   assert.equal(
     satelliteClassText('stations', 'visual', { isIss: true }),
     'STATIONS · ISS',
@@ -379,16 +383,24 @@ test('the shown class is the six-class one, with a subtype that says more', () =
   assert.equal(satelliteClassText(null, 'gps-ops'), 'NAV · GPS');
   assert.equal(
     satelliteClassText('telecom', 'gps-ops', { localize: false }),
-    'TELECOM · GPS',
+    'NAV · GPS',
   );
-  // Explicit constellation survives dedupe under `visual` or `geo`.
+  // Live GNSS constellations read NAV · <CONSTELLATION> even when deduped under visual/geo.
   assert.equal(
     satelliteClassText('telecom', 'visual', {
       constellation: 'beidou',
       localize: false,
     }),
-    'TELECOM · BEIDOU',
+    'NAV · BEIDOU',
   );
+  assert.equal(
+    satelliteClassText('telecom', 'geo', {
+      constellation: 'beidou',
+      localize: false,
+    }),
+    'NAV · BEIDOU',
+  );
+  // Non-GNSS telecom constellations keep TELECOM · <CONSTELLATION>.
   assert.equal(
     satelliteClassText('telecom', 'geo', {
       constellation: 'oneweb',
@@ -396,7 +408,7 @@ test('the shown class is the six-class one, with a subtype that says more', () =
     }),
     'TELECOM · ONEWEB',
   );
-  // Debris never appends a constellation subtype.
+  // Debris never appends a constellation subtype or NAV prefix.
   assert.equal(
     satelliteClassText('debris', 'beidou', {
       constellation: 'beidou',
@@ -404,6 +416,23 @@ test('the shown class is the six-class one, with a subtype that says more', () =
     }),
     'DEBRIS',
   );
+  // Live GNSS dots draw in distinct navigation mint-teal instead of lavender telecom.
+  const beidouStyle = classPointStyle('visual', 'telecom', {
+    constellation: 'beidou',
+  });
+  const gpsStyle = classPointStyle('gps-ops', 'telecom', {
+    constellation: 'gps',
+  });
+  const kuiperStyle = classPointStyle('kuiper', 'telecom', {
+    constellation: 'kuiper',
+  });
+  const debrisBeidouStyle = classPointStyle('beidou', 'debris', {
+    constellation: 'beidou',
+  });
+  assert.deepEqual(beidouStyle.color, gpsStyle.color);
+  assert.notDeepEqual(beidouStyle.color, kuiperStyle.color);
+  assert.notDeepEqual(debrisBeidouStyle.color, gpsStyle.color);
+  assert.match(GNSS_NAV_COLOR_HEX, /^#[0-9a-f]{6}$/);
 });
 
 test('multi-constellation metadata helpers resolve GNSS, LEO comms, weather, orbit class, and country code', () => {

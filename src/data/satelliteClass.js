@@ -422,15 +422,20 @@ export function satelliteClassText(
   const base = localize ? t(display.label) : display.label;
   // Dead/debris objects show DEBRIS alone without a live constellation subtype.
   if (satelliteClass === 'debris') return base;
-  const groupSubtype = satelliteClassOf(
-    group,
-    isIss ? IS_ISS : NOT_ISS,
-  ).subtype;
+  const groupInfo = satelliteClassOf(group, isIss ? IS_ISS : NOT_ISS);
   const subtype =
     (isIss ? 'ISS' : null) ||
-    groupSubtype ||
+    groupInfo.subtype ||
     (constellation ? (CONSTELLATION_SUBTYPE[constellation] ?? null) : null);
-  return subtype && subtype !== display.label
-    ? joinedClassText(base, subtype)
+  const isGnss =
+    !isIss && (isGnssConstellation(constellation) || groupInfo.klass === 'nav');
+  const displayLabel = isGnss ? CLASS_DISPLAY_KEYS.nav.label : display.label;
+  const displayBase = isGnss
+    ? localize
+      ? t(displayLabel)
+      : displayLabel
     : base;
+  return subtype && subtype !== displayLabel
+    ? joinedClassText(displayBase, subtype)
+    : displayBase;
 }

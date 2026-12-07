@@ -81,10 +81,12 @@ const TRACKED_DOT = Object.freeze({
 });
 
 /** Selection-triggered GNSS sibling highlight (GPS / Galileo / GLONASS / BeiDou). */
-const GNSS_SIBLING_SCALE_FACTOR = 1.35;
-const GNSS_SIBLING_OUTLINE_RGBA = Object.freeze([0.72, 0.95, 1, 0.95]);
-const GNSS_SIBLING_OUTLINE_WIDTH = 1.5;
-const GNSS_SIBLING_FOCUS_FLOOR = 0.95;
+const GNSS_SIBLING_SCALE_FACTOR = 1.85;
+const GNSS_SIBLING_COLOR_RGBA = Object.freeze([0.24, 0.96, 0.8, 1]);
+const GNSS_SIBLING_OUTLINE_RGBA = Object.freeze([0.85, 1, 0.96, 0.98]);
+const GNSS_SIBLING_OUTLINE_WIDTH = 2.5;
+const GNSS_SIBLING_FOCUS_FLOOR = 1;
+const GNSS_NON_SIBLING_DIM_ALPHA = 0.28;
 
 /** An orbit ring's colour when none is given (cyan). */
 const DEFAULT_RING_COLOR = Object.freeze([0, 1, 1, 1]);
@@ -371,19 +373,31 @@ export function createRendering({
   function _isConstellationSibling(noradId) {
     const active = layerState._constellationHighlight;
     if (!active || noradId === layerState._trackedNorad) return false;
-    return layerState._catalog?.get(noradId)?.constellation === active;
+    const entry = layerState._catalog?.get(noradId);
+    return (
+      entry?.satelliteClass !== 'debris' && entry?.constellation === active
+    );
   }
 
   /**
    * Compose a dot's style colour, outline, and size with spotlight highlight,
-   * GNSS sibling emphasis, focus, station, and sprite-fade factors.
+   * GNSS sibling emphasis (and gentle non-constellation dimming while active),
+   * focus, station, and sprite-fade factors.
    */
   function _applyPointAlpha(noradId, point) {
+    const activeGnss = layerState._constellationHighlight ?? null;
     const highlighted = Boolean(point._spotlightHighlighted);
     const sibling = !highlighted && Boolean(point._constellationHighlighted);
+    const gnssDimmed =
+      activeGnss !== null &&
+      !highlighted &&
+      !sibling &&
+      noradId !== layerState._trackedNorad;
     const base = highlighted
       ? SPOTLIGHT_MATCH_RGBA
-      : (point._baseColor ?? point.color);
+      : sibling
+        ? GNSS_SIBLING_COLOR_RGBA
+        : (point._baseColor ?? point.color);
     const baseOutline = point._baseOutline ?? point.outlineColor;
     const baseOutlineWidth = point._baseOutlineWidth ?? point.outlineWidth ?? 0;
     const basePx = point._basePixelSize ?? point.pixelSize;
@@ -397,7 +411,9 @@ export function createRendering({
     const focusFactor = point._focusAlpha ?? 1;
     const effectiveFocus = sibling
       ? Math.max(focusFactor, GNSS_SIBLING_FOCUS_FLOOR)
-      : focusFactor;
+      : gnssDimmed
+        ? Math.min(focusFactor, GNSS_NON_SIBLING_DIM_ALPHA)
+        : focusFactor;
     const stationFactor = point._stationAlphaFactor ?? 1;
     const spriteFactor = point._spriteAlphaFactor ?? 1;
     const fadeFactor = stationFactor * spriteFactor;
@@ -406,38 +422,48 @@ export function createRendering({
       point.color =
         fillFactor === 1 ? base : withAlpha(base, (base[3] ?? 1) * fillFactor);
     const outlineBase = sibling ? GNSS_SIBLING_OUTLINE_RGBA : baseOutline;
+    const outlineFade = gnssDimmed
+      ? fadeFactor * GNSS_NON_SIBLING_DIM_ALPHA
+      : fadeFactor;
     point.outlineWidth = sibling
       ? Math.max(baseOutlineWidth, GNSS_SIBLING_OUTLINE_WIDTH)
       : baseOutlineWidth;
     if (outlineBase)
       point.outlineColor =
-        fadeFactor === 1
+        outlineFade === 1
           ? outlineBase
-          : withAlpha(outlineBase, (outlineBase[3] ?? 1) * fadeFactor);
+          : withAlpha(outlineBase, (outlineBase[3] ?? 1) * outlineFade);
     _markDirty(noradId);
   }
 
   /**
-   * Highlight visible same-constellation GNSS siblings when a GPS, Galileo,
-   * GLONASS, or BeiDou satellite is selected; pass `null` (or non-GNSS) to clear.
+   * Highlight visible same-constellation GNSS siblings (and gently dim
+   * non-constellation dots so the constellation pops cleanly) when a GPS,
+   * Galileo, GLONASS, or BeiDou satellite is selected; pass `null` (or
+   * non-GNSS) to restore every satellite cleanly.
    * @param {string|null|undefined} constellation
    */
   function _setConstellationHighlight(constellation) {
     const next = isGnssConstellation(constellation) ? constellation : null;
     const prev = layerState._constellationHighlight ?? null;
     layerState._constellationHighlight = next;
+    const modeChanged = prev !== next;
     let changed = false;
     for (const [noradId, point] of layerState._points) {
+      const entry = layerState._catalog?.get(noradId);
       const sibling =
         next !== null &&
         noradId !== layerState._trackedNorad &&
-        layerState._catalog?.get(noradId)?.constellation === next;
-      if (Boolean(point._constellationHighlighted) === sibling) continue;
+        entry?.satelliteClass !== 'debris' &&
+        entry?.constellation === next;
+      const siblingChanged =
+        Boolean(point._constellationHighlighted) !== sibling;
+      if (!siblingChanged && !modeChanged) continue;
       point._constellationHighlighted = sibling;
       _applyPointAlpha(noradId, point);
       changed = true;
     }
-    if (changed || prev !== next) {
+    if (changed || modeChanged) {
       _flushPoints();
       services.render?.governorRequestRender?.('satellites-constellation');
     }
@@ -721,19 +747,13 @@ export function createRendering({
       isSpotlightHighlighted('satellites', noradId, satRecord);
     const sibling = !hidden && !highlighted && _isConstellationSibling(noradId);
     const baseOutlineWidth = style.outlineWidth ?? 0;
-    layerState._points.set(noradId, {
+    const point = {
       id: String(noradId),
       pos: { x: position.x, y: position.y, z: position.z },
-      pixelSize: highlighted
-        ? style.pixelSize * SPOTLIGHT_MATCH_SCALE_FACTOR
-        : sibling
-          ? style.pixelSize * GNSS_SIBLING_SCALE_FACTOR
-          : style.pixelSize,
-      color: highlighted ? SPOTLIGHT_MATCH_RGBA : style.color,
-      outlineColor: sibling ? GNSS_SIBLING_OUTLINE_RGBA : style.outlineColor,
-      outlineWidth: sibling
-        ? Math.max(baseOutlineWidth, GNSS_SIBLING_OUTLINE_WIDTH)
-        : baseOutlineWidth,
+      pixelSize: style.pixelSize,
+      color: style.color,
+      outlineColor: style.outlineColor,
+      outlineWidth: baseOutlineWidth,
       _baseColor: style.color,
       _baseOutline: style.outlineColor,
       _baseOutlineWidth: baseOutlineWidth,
@@ -748,8 +768,9 @@ export function createRendering({
       disableDepthTest: 0,
       show: show && !hidden,
       meta: { noradId },
-    });
-    _markDirty(noradId);
+    };
+    layerState._points.set(noradId, point);
+    _applyPointAlpha(noradId, point);
   }
 
   /** Move a drawn dot to ECEF `position`; false when it has none. */
@@ -1759,16 +1780,26 @@ export function createRendering({
       point._baseColor = base;
       point._basePixelSize = basePx;
       point._focusAlpha = focus.factor;
+      const activeGnss = layerState._constellationHighlight ?? null;
       const highlighted = isSpotlightHighlighted(
         'satellites',
         noradId,
         satRecord,
       );
       const sibling = !highlighted && Boolean(point._constellationHighlighted);
+      const gnssDimmed =
+        activeGnss !== null &&
+        !highlighted &&
+        !sibling &&
+        noradId !== trackedId;
       const highlightFlipped =
         Boolean(point._spotlightHighlighted) !== highlighted;
       point._spotlightHighlighted = highlighted;
-      const effectiveBase = highlighted ? SPOTLIGHT_MATCH_RGBA : base;
+      const effectiveBase = highlighted
+        ? SPOTLIGHT_MATCH_RGBA
+        : sibling
+          ? GNSS_SIBLING_COLOR_RGBA
+          : base;
       const nextPx = highlighted
         ? basePx * SPOTLIGHT_MATCH_SCALE_FACTOR
         : sibling
@@ -1776,7 +1807,9 @@ export function createRendering({
           : basePx;
       const effectiveFocus = sibling
         ? Math.max(focus.factor, GNSS_SIBLING_FOCUS_FLOOR)
-        : focus.factor;
+        : gnssDimmed
+          ? Math.min(focus.factor, GNSS_NON_SIBLING_DIM_ALPHA)
+          : focus.factor;
       const alpha =
         effectiveBase[3] *
         effectiveFocus *
@@ -1801,12 +1834,15 @@ export function createRendering({
         point.outlineWidth = nextOutlineWidth;
         const fadeFactor =
           (point._stationAlphaFactor ?? 1) * (point._spriteAlphaFactor ?? 1);
+        const outlineFade = gnssDimmed
+          ? fadeFactor * GNSS_NON_SIBLING_DIM_ALPHA
+          : fadeFactor;
         const outlineBase = sibling ? GNSS_SIBLING_OUTLINE_RGBA : baseOutline;
         if (outlineBase) {
           point.outlineColor =
-            fadeFactor === 1
+            outlineFade === 1
               ? outlineBase
-              : withAlpha(outlineBase, (outlineBase[3] ?? 1) * fadeFactor);
+              : withAlpha(outlineBase, (outlineBase[3] ?? 1) * outlineFade);
         }
         if (points === layerState._points) _markDirty(noradId);
         writes += 1;
