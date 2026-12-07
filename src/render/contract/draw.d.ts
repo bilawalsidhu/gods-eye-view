@@ -661,6 +661,15 @@ export interface ModelItem extends Placed {
    */
   focus?: number;
   /**
+   * The name of one of the model's glTF animations, looped for as long as
+   * the item has it, timed by the wall clock (it plays on while the scene's
+   * clock is paused or moved). Required of every renderer, under no
+   * capability: a data layer shows its data with it. A renderer that cannot
+   * play glTF animations, or a model without that animation, draws the
+   * model still, as its file draws it. Can change live.
+   */
+  animation?: string;
+  /**
    * `modelParts`: how the model's moving parts are posed. Applies to a
    * model whose mesh carries a `_PART` vertex attribute (each vertex's part
    * index) and whose root node's glTF `extras.parts` is its part table;

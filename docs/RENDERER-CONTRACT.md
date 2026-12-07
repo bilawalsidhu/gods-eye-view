@@ -307,6 +307,15 @@ optional:
   nothing, a move stretches with `axisScale`, and a slide and a hinge stop
   at their limits. The live layers drive it from each vehicle's record
   (`src/data/modelPartDrivers.js`).
+- `ModelItem.animation` names one of a model's glTF animations, looped by
+  the wall clock for as long as the item has it, so it plays on while the
+  scene's clock is paused or moved. Every renderer reads it, under no
+  capability; one that cannot play glTF animations, and any model without
+  that animation, draws the model still, as its file draws it. The Cesium
+  port adds it to the model's `activeAnimations` once the model is ready
+  (`loopAnimation`, `src/render/cesium/drawModels.js`), playing while the
+  scene's time is paused, and asks for frames while an animated model is in
+  view.
 - `DrawPort.views(id, sheet)` (capability `viewSheets`, type `ViewSheet`)
   registers a grey sheet of views. Registering the same id again replaces it
   unless a live view icon's frames would run past the new layout. In that case
