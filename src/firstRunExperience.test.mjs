@@ -624,21 +624,29 @@ test('Explore replays its globe framing, which is what wakes Smart Layers', asyn
   const flyToGlobe = async () => {
     flights += 1;
   };
-  assert.equal(await replayFirstRunFraming({ choice: 'explore', flyToGlobe }), true);
+  assert.equal(
+    await replayFirstRunFraming({ choice: 'explore', atGlobeBand: true, flyToGlobe }),
+    true,
+  );
   assert.equal(flights, 1, 'the pull-out is the replay');
 });
 
-test('the replay never fights a link, the launcher, or another mission', async () => {
+test('the replay never fights a link, the launcher, an altitude, or another mission', async () => {
   let flights = 0;
   const flyToGlobe = async () => {
     flights += 1;
   };
   const skipped = [
-    { choice: 'explore', isAuthoredShare: true },
-    { choice: 'explore', launcherVisible: true },
-    { choice: 'environmental' },
-    { choice: 'space-missions' },
-    { choice: null },
+    { choice: 'explore', atGlobeBand: true, isAuthoredShare: true },
+    { choice: 'explore', atGlobeBand: true, launcherVisible: true },
+    // A restore that came back at another altitude is the visitor's own view:
+    // the pull-out would override it, and the feeds return there anyway.
+    { choice: 'explore', atGlobeBand: false },
+    // A caller that forgets the guard replays nothing.
+    { choice: 'explore' },
+    { choice: 'environmental', atGlobeBand: true },
+    { choice: 'space-missions', atGlobeBand: true },
+    { choice: null, atGlobeBand: true },
   ];
   for (const options of skipped)
     assert.equal(

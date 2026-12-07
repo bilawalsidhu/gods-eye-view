@@ -3,6 +3,8 @@ import {
   readFirstRunChoice,
   replayFirstRunFraming,
 } from '../firstRunExperience.js';
+import { bandFor } from '../data/viewBands.js';
+import { findCamera } from '../render/rendererOf.js';
 
 /**
  * Reveal welcome controls only after restoration and the loading transition.
@@ -19,6 +21,9 @@ export function startApplicationChrome({
   playOpening = null,
   readChosenMission = () => readFirstRunChoice(),
   replayChosenFraming = replayFirstRunFraming,
+  // The render camera's own pose, as the address writer reads it; Cesium's
+  // `viewer.camera` has no pose().
+  readCameraHeight = (viewer) => findCamera(viewer)?.pose?.()?.height,
 }) {
   let disposed = false;
   let firstRun;
@@ -35,16 +40,19 @@ export function startApplicationChrome({
   const generationAtStart = styleManager._navigationGeneration;
   /**
    * Replay the framing of the mission this tab chose, after the welcome step
-   * has decided whether the card is up. A link owns the camera, and the card
-   * pauses Smart Layers, so neither replays.
+   * has decided whether the card is up. A link owns the camera, the card pauses
+   * Smart Layers, and a restore at any other altitude is the visitor's own
+   * view, so none of those replay.
    */
   const replayChosenMission = () => {
     if (disposed || signal.aborted) return;
     const launcher =
       loadingScreen.ownerDocument?.getElementById?.('first-run-launcher');
+    const heightM = readCameraHeight(styleManager.viewer);
     void replayChosenFraming({
       choice: readChosenMission(),
       isAuthoredShare: Boolean(styleManager.hasAuthoredShareState),
+      atGlobeBand: bandFor(heightM) === 0,
       launcherVisible: Boolean(
         launcher && !launcher.hidden && launcher.getClientRects?.().length,
       ),

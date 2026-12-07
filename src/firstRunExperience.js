@@ -270,19 +270,24 @@ export function readFirstRunChoice(sessionStorageRef) {
  * `gev:layer-state:v2`. Without the replay a reload restores the camera and
  * settles nothing, so it lands with no feeds.
  *
- * Never replays into an authored share (the link owns the camera) and never
- * under the launcher (Smart Layers is paused there and the pull-out would fight
- * the card the visitor is reading).
+ * Never replays into an authored share (the link owns the camera), never under
+ * the launcher (Smart Layers is paused there and the pull-out would fight the
+ * card the visitor is reading), and never over a restore that landed at another
+ * altitude: that camera is the visitor's own, and the feeds come back there
+ * without this. Only the globe framing is Explore's. The guard is opt-in —
+ * `atGlobeBand` defaults to false, so a caller that forgets it replays nothing.
  * @returns {Promise<boolean>} Whether the framing was replayed.
  */
 export async function replayFirstRunFraming({
   choice,
   isAuthoredShare = false,
   launcherVisible = false,
+  atGlobeBand = false,
   flyToGlobe,
 } = {}) {
   if (choice !== 'explore') return false;
   if (isAuthoredShare || launcherVisible) return false;
+  if (!atGlobeBand) return false;
   if (typeof flyToGlobe !== 'function') return false;
   await flyToGlobe();
   return true;

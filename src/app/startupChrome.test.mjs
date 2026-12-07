@@ -11,6 +11,7 @@ function fixture({
   navigationGeneration,
   readChosenMission,
   replayChosenFraming,
+  cameraHeightM = 23_000_000,
 } = {}) {
   const timers = new Map();
   const listeners = new Map();
@@ -54,6 +55,7 @@ function fixture({
     signal: controller.signal,
     readChosenMission,
     replayChosenFraming,
+    readCameraHeight: () => cameraHeightM,
   });
   return {
     events,
@@ -117,7 +119,33 @@ test('the mission this tab chose is replayed once welcome is up', async () => {
   assert.equal(replays[0].choice, 'explore');
   assert.equal(replays[0].launcherVisible, false);
   assert.equal(replays[0].isAuthoredShare, false);
+  assert.equal(replays[0].atGlobeBand, true);
   assert.equal(typeof replays[0].flyToGlobe, 'function');
+  await f.stop();
+});
+
+test('a restore at another altitude is reported as not the globe band', async () => {
+  const replays = [];
+  const f = fixture({
+    readChosenMission: () => 'explore',
+    cameraHeightM: 46_693,
+    replayChosenFraming: async (options) => {
+      replays.push(options);
+      return false;
+    },
+  });
+  f.restored();
+  f.fire(1000);
+  await flush();
+  f.fire(900);
+  f.fire(0);
+  await flush();
+  assert.equal(replays.length, 1);
+  assert.equal(
+    replays[0].atGlobeBand,
+    false,
+    'a deep restored camera must not be pulled back out',
+  );
   await f.stop();
 });
 
