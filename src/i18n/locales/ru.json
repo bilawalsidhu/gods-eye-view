@@ -2803,6 +2803,7 @@
   "SIG": "СИГН.",
   "SIGHTING": "НАБЛЮДЕНИЕ",
   "SIGNAL LOST · {time}": "СИГНАЛ ПОТЕРЯН · {time}",
+  "SIM TRACK": "СИМ. ТРЕК",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "СИМУЛЯЦИЯ · Дороги: OpenStreetMap · Поток: TomTom (нет совпадений)",
   "SIMULATED · Roads: {source} · Flow {percent}%": "СИМУЛЯЦИЯ · Дороги: {source} · Поток {percent}%",
   "SIMULATED — add TomTom key for live": "СИМУЛЯЦИЯ — добавьте ключ TomTom для режима онлайн",

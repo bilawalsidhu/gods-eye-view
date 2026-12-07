@@ -2785,6 +2785,7 @@
   "SIG": "אותות",
   "SIGHTING": "תצפית",
   "SIGNAL LOST · {time}": "האות אבד · {time}",
+  "SIM TRACK": "מסלול מדומה",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "מדומה · כבישים: OpenStreetMap · זרימה: TomTom (אין התאמות)",
   "SIMULATED · Roads: {source} · Flow {percent}%": "מדומה · כבישים: {source} · זרימה {percent}%",
   "SIMULATED — add TomTom key for live": "מדומה — הוסף מפתח TomTom לנתונים חיים",

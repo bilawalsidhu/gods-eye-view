@@ -2749,6 +2749,7 @@
   "SIG": "信号",
   "SIGHTING": "目击",
   "SIGNAL LOST · {time}": "信号丢失 · {time}",
+  "SIM TRACK": "模拟航迹",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "模拟 · 道路：OpenStreetMap · 路况：TomTom（无匹配）",
   "SIMULATED · Roads: {source} · Flow {percent}%": "模拟 · 道路：{source} · 路况 {percent}%",
   "SIMULATED — add TomTom key for live": "模拟——添加 TomTom 密钥以获取实时数据",

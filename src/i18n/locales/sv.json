@@ -2767,6 +2767,7 @@
   "SIG": "SIG",
   "SIGHTING": "OBSERVATION",
   "SIGNAL LOST · {time}": "SIGNAL FÖRLORAD · {time}",
+  "SIM TRACK": "SIM-SPÅR",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "SIMULERAT · Vägar: OpenStreetMap · Flöde: TomTom (inga träffar)",
   "SIMULATED · Roads: {source} · Flow {percent}%": "SIMULERAT · Vägar: {source} · Flöde {percent} %",
   "SIMULATED — add TomTom key for live": "SIMULERAT – lägg till TomTom-nyckel för livedata",

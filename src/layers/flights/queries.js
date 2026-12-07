@@ -391,6 +391,11 @@ export function createQueries({
       ...(info?.positionUnconfirmed === true && { positionUnconfirmed: true }),
       // Not a real aircraft: its card says the track is simulated.
       ...(isSimulated(info) && { trackSource: 'simulated' }),
+      // A model of its own the layer draws it with (`contactModels`), for
+      // the card's turning model; absent for one drawn by its type.
+      ...(parts.rendering?._ownModelSpec?.(info) && {
+        ownModel: info.model,
+      }),
       // Latest known general aircraft-message contact, retained if a poll
       // has no time. This is not the receipt time of the current status.
       lastContactAtMs: num(info?.lastContactEpochMs),
@@ -1265,6 +1270,17 @@ export function createQueries({
      */
     getAircraftPhotoStatus(icao24) {
       return parts.enrichment._aircraftPhotoStatus(icao24);
+    },
+
+    /**
+     * The spec of a model a contact brings of its own, by its key
+     * (`contactModelSpecs`), as the globe draws it: its GLB bytes (`gltf`),
+     * clip (`animation`) and length; null for a key the layer was not given.
+     * @param {string} key
+     * @returns {?object}
+     */
+    getContactModelSpec(key) {
+      return parts.rendering._ownModelSpec({ model: key });
     },
 
     /**

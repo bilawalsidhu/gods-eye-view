@@ -2785,6 +2785,7 @@
   "SIG": "SIG",
   "SIGHTING": "AVISTAMIENTO",
   "SIGNAL LOST · {time}": "SEÑAL PERDIDA · {time}",
+  "SIM TRACK": "TRAZA SIMULADA",
   "SIMULATED · Roads: OpenStreetMap · Flow: TomTom (no matches)": "SIMULADO · Vías: OpenStreetMap · Flujo: TomTom (sin coincidencias)",
   "SIMULATED · Roads: {source} · Flow {percent}%": "SIMULADO · Vías: {source} · Flujo {percent}%",
   "SIMULATED — add TomTom key for live": "SIMULADO — añade una clave de TomTom para datos en vivo",
