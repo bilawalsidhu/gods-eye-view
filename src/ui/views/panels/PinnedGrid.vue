@@ -12,6 +12,8 @@ import { cameraCredit } from '../../cameraCredit.js';
 import { useDockedStore } from '../../stores/docked.js';
 import { stationFailureText, stationPlayback, useRadioLayer } from '../../radioContext.js';
 import { pinnedStationMiss, playPinnedStation } from '../../pinnedStation.js';
+import { missionCardControl } from '../../cardFocus.js';
+import { CONTEXT_SHOW_VIEW_EVENT } from '../../contextEvents.js';
 import CardMapCanvas from './CardMapCanvas.vue';
 import EntityMark from './EntityMark.vue';
 import FeedDot from './FeedDot.vue';
@@ -155,8 +157,9 @@ function clearAll(event) {
   void focusAfter(event, 0);
 }
 // Opening a pin from the keyboard: Inspect takes the grid's place, the
-// focused tile with it, so focus moves to the card's first action, or with
-// no card (a pinned view, a station) to Context's body. A tile still there
+// focused tile with it, so focus moves to the card's first action (a pinned
+// mission's card: its Back or close), or with no card (a pinned view, a
+// station) to Context's body. A tile still there
 // (a station played with Radio off) keeps it; a pointer open leaves focus be.
 async function focusOpened(event) {
   const tile = event?.currentTarget;
@@ -165,6 +168,17 @@ async function focusOpened(event) {
   // After the change the open made has rendered.
   await nextTick();
   if (tile.isConnected) return;
+  const mission = missionCardControl(tile.ownerDocument);
+  if (mission) {
+    mission.focus({ preventScroll: true });
+    return;
+  }
+  // The overview a pinned view opened over a mission: its Back to it.
+  const aside = tile.ownerDocument.querySelector('#context-tab-view > [data-missions-back]');
+  if (aside) {
+    aside.focus({ preventScroll: true });
+    return;
+  }
   const card = tile.ownerDocument.getElementById('entity-card');
   (card?.querySelector('.entity-card__actions button:not(:disabled)') ?? card?.querySelector('button:not(:disabled)') ?? body)?.focus({ preventScroll: true });
 }
@@ -174,8 +188,10 @@ function open(pin, event) {
     if (!playStation(pin)) return;
   } else {
     if (pin.kind === 'view') {
-      cards.clear();
+      cards.clearForView();
       cards.flyToPose(pin.pose);
+      // A mission shown over Inspect steps aside for the view, with Back to it.
+      globalThis.dispatchEvent?.(new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { inspect: true, overview: true } }));
     } else if (!cards.open(pin.identity, { fromPin: true })) {
       refused.value = { key: pin.key, street: pin.kind === 'street' && docked.view?.kind === 'street' };
       return;

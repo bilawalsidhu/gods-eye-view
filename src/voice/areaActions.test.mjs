@@ -89,16 +89,23 @@ function fakeAnnotations() {
     async annotate(specs) {
       this.calls.push(specs);
       const results = specs.map((spec) => {
+        const origin = spec.manual
+          ? spec.origin === 'area'
+            ? 'area'
+            : 'drawn'
+          : 'voice';
         const mark = {
           id: `anno-${(seq += 1)}`,
           ring: spec.ring,
-          label: spec.label,
+          // As the engine does: a drawn area's label carries its size after
+          // the person's own name.
+          name: spec.manual ? spec.label || null : null,
+          label:
+            origin === 'drawn'
+              ? [spec.label, '1.2 ha'].filter(Boolean).join(' — ')
+              : spec.label,
           areaId: spec.areaId || null,
-          origin: spec.manual
-            ? spec.origin === 'area'
-              ? 'area'
-              : 'drawn'
-            : 'voice',
+          origin,
           synthesized: spec.approximate === true,
           createdAt: seq,
         };
@@ -293,6 +300,11 @@ test('"the area I drew" is the newest hand-drawn outline, never a voice outline'
     id: 'anno-99',
   });
   assert.equal(unknown.ok, false);
+  await annotations.annotate([
+    { type: 'area', manual: true, ring: square(2, 2, 3, 3), label: 'Depot' },
+  ]);
+  const named = await areas.resolveAreaScope({ kind: 'drawn' });
+  assert.equal(named.area.name, 'Depot', 'its name, not its size label');
   const expired = await areas.resolveAreaScope({
     kind: 'area',
     areaId: 'area-99',
@@ -926,4 +938,79 @@ test('a US city from its bundled Census place is the city a natural ask names', 
   });
   assert.equal(state.ok, false);
   assert.equal(state.code, 'AREA_IDENTITY_MISMATCH');
+});
+
+test('resolve_area honors explicit draw: false with around: true while keeping default draw for around', async () => {
+  for (const [extra, expectedDrawn, expectedCalls] of [
+    [{ draw: false }, undefined, 0],
+    [{}, true, 1],
+  ]) {
+    const h = makeAreas();
+    const res = await h.areas.resolveAreaAction({
+      query: 'Bagmati',
+      around: true,
+      ...extra,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.drawn, expectedDrawn);
+    assert.equal(h.annotations.calls.length, expectedCalls);
+  }
+});
+
+test('resolveNamedScope silently resolves strategic places without overriding Natural Earth polygons or ambiguity', async () => {
+  const strategicCalls = [];
+  const { areas, annotations } = makeAreas({
+    findAdminCandidates: async (name) => {
+      if (/^punjab$/i.test(name)) return PUNJABS;
+      if (/^texas$/i.test(name)) {
+        return [
+          {
+            kind: 'state',
+            name: 'Texas',
+            country: 'United States',
+            source: 'natural-earth',
+            polygons: [[square(-106, 26, -94, 36)]],
+          },
+        ];
+      }
+      return [];
+    },
+    resolveNamedScope: async (name) => {
+      strategicCalls.push(name);
+      return /hormuz/i.test(name)
+        ? {
+            name: 'Strait of Hormuz',
+            kind: 'strait',
+            center: { lat: 26.56, lon: 56.25 },
+            radiusKm: 130,
+            source: 'curated-places',
+            approximate: true,
+          }
+        : null;
+    },
+  });
+
+  const texas = await areas.resolveRegion('Texas');
+  assert.equal(texas?.name, 'Texas');
+  assert.equal(texas?.source, 'natural-earth');
+  assert.deepEqual(strategicCalls, []);
+
+  assert.equal((await areas.resolveRegion('Punjab')).needsClarification, true);
+  assert.deepEqual(strategicCalls, []);
+
+  const hormuz = await areas.resolveRegion('Strait of Hormuz');
+  assert.equal(hormuz?.name, 'Strait of Hormuz');
+  assert.deepEqual(hormuz?.center, { lat: 26.56, lon: 56.25 });
+  assert.equal(hormuz?.radiusKm, 130);
+  assert.equal(annotations.calls.length, 0);
+  assert.deepEqual(strategicCalls, ['Strait of Hormuz']);
+
+  const scope = await areas.resolveAreaScope({
+    kind: 'area',
+    areaId: hormuz.areaId,
+  });
+  assert.equal(scope.ok, true);
+  assert.deepEqual(scope.area.center, { lat: 26.56, lon: 56.25 });
+  assert.equal(scope.area.radiusKm, 130);
+  assert.ok(Array.isArray(scope.area.bbox));
 });

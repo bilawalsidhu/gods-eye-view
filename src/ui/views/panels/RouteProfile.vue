@@ -92,8 +92,8 @@ const note = computed(() => [level.value, props.eta ? t('{time} left', { time: t
     </div>
     <p v-if="note" class="route-profile__note">{{ note }}</p>
     <div class="route-profile__ends">
-      <AirportLink :code="from" class="route-profile__end"><strong>{{ from }}</strong><small v-if="fromPlace">{{ fromPlace }}</small></AirportLink>
-      <AirportLink :code="to" class="route-profile__end"><strong>{{ to }}</strong><small v-if="toPlace">{{ toPlace }}</small></AirportLink>
+      <AirportLink :code="from" flag class="route-profile__end"><strong>{{ from }}</strong><small v-if="fromPlace">{{ fromPlace }}</small></AirportLink>
+      <AirportLink :code="to" flag class="route-profile__end"><strong>{{ to }}</strong><small v-if="toPlace">{{ toPlace }}</small></AirportLink>
     </div>
   </section>
 </template>

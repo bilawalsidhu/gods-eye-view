@@ -55,6 +55,7 @@ function shortcuts() {
     'toggleLayers',
     'cycleDetection',
     'toggleCctv',
+    'copyCursorPoint',
   ];
   const actions = Object.fromEntries(
     names.map((name) => [name, (...args) => calls.push([name, ...args])]),
@@ -65,13 +66,14 @@ function shortcuts() {
   return { documentRef, calls, controller, press };
 }
 
-test('number keys retain the six style mappings', () => {
+test('number keys select the six styles in the one mode order', () => {
   const f = shortcuts();
   for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', 'Space'])
     f.press(key);
+  // Normal, FLIR, NVG, CRT, Noir, Anime.
   assert.deepEqual(
     f.calls,
-    ['normal', 'retro', 'surveillance', 'thermal', 'anime', 'noir'].map(
+    ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'].map(
       (style) => ['setStyle', style],
     ),
   );
@@ -107,6 +109,16 @@ test('a held key still repeats its shortcut, and Shift is not a chord', () => {
   f.press('h', new Element(), { repeat: true });
   f.press('C', new Element(), { shiftKey: true });
   assert.deepEqual(f.calls, [['toggleHud'], ['toggleCctv']]);
+});
+
+test('P copies the point under the mouse once per press, not while held', () => {
+  const f = shortcuts();
+  f.press('p');
+  f.press('P', new Element(), { shiftKey: true });
+  f.press('p', new Element(), { repeat: true });
+  f.press('p', new Element('INPUT'));
+  f.press('p', new Element(), { ctrlKey: true });
+  assert.deepEqual(f.calls, [['copyCursorPoint'], ['copyCursorPoint']]);
 });
 
 test('browser and system chords on a shortcut key run no shortcut', () => {

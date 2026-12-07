@@ -171,6 +171,11 @@ export function switchOrbitalSatellite(noradId) {
   state.previousUp = null;
   state.place = undefined;
   state.placeTracker?.reset?.();
+  if (state.geo) {
+    state.geo.landfall = null;
+    state.geo.landfallAt = null;
+    state.geo.landfallAtMs = -Infinity;
+  }
   this.lastHudUpdateMs = 0;
   this.lastContextUpdateMs = 0;
   this.dispatchCockpitModeChanged(true, info);

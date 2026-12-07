@@ -775,6 +775,39 @@ test('failed cancelled-disable compensation preserves manager/module coherence a
   assert.equal(mgr.isEnabled('radio'), true, 'same-state retry performs real lifecycle work');
 });
 
+test('module enable receives the visibility origin, and a cancelled-disable compensation says so', async () => {
+  const mgr = new DataLayerManager({});
+  const layer = makeSlowLayer('radio', { updateInterval: -1 });
+  const options = [];
+  let releaseDisable;
+  let announceDisable;
+  let disableAttempts = 0;
+  const disableStarted = new Promise((resolve) => { announceDisable = resolve; });
+  layer.module.enable = (_viewer, opts) => { options.push(opts); };
+  layer.module.disable = async () => {
+    disableAttempts++;
+    if (disableAttempts > 1) return;
+    announceDisable();
+    await new Promise((resolve) => { releaseDisable = resolve; });
+  };
+  mgr.register(layer.module);
+  await mgr.setEnabled('radio', true, { origin: 'context-restore' });
+  assert.equal(options.at(-1).visibilityOrigin, 'context-restore');
+  assert.ok('signal' in options.at(-1));
+
+  const controller = new AbortController();
+  const disabling = mgr.setEnabled('radio', false, {
+    origin: 'user',
+    signal: controller.signal,
+  });
+  await disableStarted;
+  controller.abort();
+  releaseDisable();
+  await disabling;
+  assert.deepEqual(options.at(-1), { compensation: true });
+  assert.equal(mgr.isEnabled('radio'), true);
+});
+
 test('cancelled Space Missions entry exposes the owning manager intent epoch', async () => {
   const mgr = new DataLayerManager({});
   const changes = [];

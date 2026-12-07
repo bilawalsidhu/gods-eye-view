@@ -47,6 +47,7 @@ import {
 import {
   getRecentLaunches,
   nextSatellitePass,
+  satellitePasses,
   satellitesOverhead,
 } from './queries/space.js';
 
@@ -91,6 +92,7 @@ export const coreTools = Object.freeze([
   findVessel,
   getVesselTrack,
   nextSatellitePass,
+  satellitePasses,
   satellitesOverhead,
   findCctvCameras,
   getCctvSnapshot,

@@ -7,6 +7,7 @@ import { HEAT_RASTER } from './policy.js';
 function harness() {
   const layers = [];
   const removed = [];
+  const painted = [];
   // The renderer's globe port, reduced to its imagery.
   const globe = {
     imagery: {
@@ -26,17 +27,19 @@ function harness() {
     },
   };
   let host = { globe, kind: 'globe' };
-  const createCanvas = (w, h) => ({
-    width: w,
-    height: h,
-    getContext: () => ({
-      createImageData: (cw, ch) => ({
-        data: new Uint8ClampedArray(cw * ch * 4),
+  const createCanvas = (w, h) => {
+    const canvas = {
+      width: w,
+      height: h,
+      getContext: () => ({
+        createImageData: (cw, ch) => ({
+          data: new Uint8ClampedArray(cw * ch * 4),
+        }),
+        putImageData: (image) => painted.push({ canvas, image }),
       }),
-      putImageData() {},
-    }),
-    toDataURL: () => 'data:image/png;base64,AAAA',
-  });
+    };
+    return canvas;
+  };
   const imagery = createHeatImagery({
     getHost: () => host,
     createCanvas,
@@ -45,12 +48,17 @@ function harness() {
     imagery,
     layers,
     removed,
+    painted,
     globe,
     setHost: (h) => (host = h),
   };
 }
 
-const raster = { width: 4, height: 2, rgba: new Uint8ClampedArray(32) };
+const raster = {
+  width: 4,
+  height: 2,
+  rgba: Uint8ClampedArray.from({ length: 32 }, (_, i) => i),
+};
 
 test('setRaster drapes one full-globe tile and replaces it on the next build', () => {
   const h = harness();
@@ -63,7 +71,10 @@ test('setRaster drapes one full-globe tile and replaces it on the next build', (
     east: 180,
     north: 90,
   });
-  assert.equal(h.layers[0].spec.url, 'data:image/png;base64,AAAA');
+  // The canvas itself, so its layer is ready at once rather than loading.
+  assert.equal(h.layers[0].spec.image, h.painted.at(-1).canvas);
+  assert.deepEqual(h.painted.at(-1).image.data, raster.rgba);
+  assert.equal(h.layers[0].spec.url, undefined);
   assert.equal(h.layers[0].spec.zOrder, 0.5, 'over the other imagery');
   const first = h.layers[0];
   h.imagery.setRaster(raster);

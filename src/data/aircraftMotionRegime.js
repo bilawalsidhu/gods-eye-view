@@ -171,15 +171,19 @@ export function createMotionRegime() {
  *   per report), and a chain of synthetic fixes never coasts further than
  *   the real report they were built from would. Following the clock, a
  *   warm-up well before a contact's own first fix is `unseen`: it was not
- *   there yet, and is not drawn (`historyUnseenAt`).
+ *   there yet, and is not drawn (`historyUnseenAt`), where the snapshots
+ *   loaded tell who was there (`knowsAt`); past them it is held, not hidden,
+ *   until the snapshot for the time lands.
  *
  * @param {Array<object>} history Non-empty, oldest first.
  * @param {object|undefined} info The contact's record.
  * @param {{dayNumber: number, secondsOfDay: number}} renderTime A Julian date (geo/julian).
  * @param {AircraftRecordFields} fields
  * @param {object} result From `createMotionRegime`; returned filled in.
- * @param {{cachedGroundFloor?: (latDeg: number, lonDeg: number) => number|null}} [options]
- *   The ground under a report, where known, for the hold decision.
+ * @param {{cachedGroundFloor?: (latDeg: number, lonDeg: number) => number|null,
+ *   knowsAt?: (epochMs: number) => boolean}} [options]
+ *   The ground under a report, where known, for the hold decision; whether
+ *   the snapshots loaded tell who was there at a time.
  */
 export function aircraftMotionRegime(
   history,
@@ -187,7 +191,7 @@ export function aircraftMotionRegime(
   renderTime,
   fields,
   result,
-  { cachedGroundFloor } = {},
+  { cachedGroundFloor, knowsAt } = {},
 ) {
   // A synthetic fix a later report superseded is not on the path: the
   // contact is drawn report to report, as its trail is.
@@ -245,7 +249,10 @@ export function aircraftMotionRegime(
   result.kind = 'fix';
   result.piece = null;
   result.fix = warming ? history[0] : newest;
-  result.unseen = warming && historyUnseenAt(history, renderTime);
+  result.unseen =
+    warming &&
+    historyUnseenAt(history, renderTime) &&
+    knowsAt?.(julianToEpochMs(renderTime)) !== false;
   result.speed = fixSpeedMps(result.fix, info, fields);
   result.heading = fixTrackDeg(result.fix, info, fields);
   // Past the newest report it flies straight on along its course: a turn

@@ -71,6 +71,7 @@ export function createSatellitesLayer({
       getAnalystRecords: parts.records.getAnalystRecords,
       getViewRecords: parts.records.getViewRecords,
       describeSatellite: parts.records.describeSatellite,
+      groundTrack: parts.records.describeGroundTrack,
       findSatelliteOrbitTrackInTle: parts.orbits.findSatelliteOrbitTrackInTle,
       getSatelliteOrbitTrack: parts.orbits.getSatelliteOrbitTrack,
     },

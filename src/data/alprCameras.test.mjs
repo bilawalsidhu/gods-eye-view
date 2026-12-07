@@ -1539,3 +1539,33 @@ test('ALPR display tags collapse controls and cap final text without erasing Uni
   assert.equal(record.cameraType, null);
   assert.equal(record.zone, 'traffic zone');
 });
+
+test('a Context pick selects the camera on the map as its marker click does', async () => {
+  const h = cameraHarness();
+  try {
+    await alprCamerasLayer.update();
+    const unselectedSize = h.icon('alpr:42').size[0];
+    assert.equal(alprCamerasLayer.selectById('alpr:404'), false);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    assert.equal(getSelectedEntityContext()?.id, 'alpr:42');
+    assert.equal(h.icon('alpr:42').size[0], 60);
+    assert.equal(alprCamerasLayer.selectById('alpr:42'), true);
+    const record = alprCamerasLayer
+      .getAnalystRecords()
+      .find((r) => r.id === 'alpr:42');
+    assert.equal(record.name, 'ALPR-0042');
+    assert.equal(record.ref, null);
+    assert.equal(
+      getSelectedEntityContext().source,
+      'OSM mapped · Public map data',
+    );
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), true);
+    assert.equal(alprCamerasLayer.isSelected('alpr:404'), false);
+    alprCamerasLayer.clearSelection();
+    assert.equal(alprCamerasLayer.isSelected('alpr:42'), false);
+    assert.equal(h.icon('alpr:42').size[0], unselectedSize);
+    assert.notEqual(getSelectedEntityContext()?.id, 'alpr:42');
+  } finally {
+    h.restore();
+  }
+});

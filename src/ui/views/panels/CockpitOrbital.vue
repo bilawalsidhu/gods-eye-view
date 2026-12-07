@@ -7,11 +7,7 @@ import {
   formatTleEpochUtc,
   tleAgeParts,
 } from '../../cockpitPresentation.js';
-import {
-  ownerMark,
-  preloadOwnerFlags,
-  shownOwnerMark,
-} from '../../ownerFlag.js';
+import OwnerFlag, { useShownOwnerMark } from './OwnerFlag.vue';
 import { countryName } from '../../../data/wikidataCities.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
@@ -252,36 +248,31 @@ const placeText = computed(() => {
     : region;
 });
 
-// The owner's flag, or a text badge for an owner without one.
-const mark = computed(() =>
-  ownerMark(orbital.value?.owner, { locale: getLocale() }),
-);
-// The flag sheet loads at startup; a sheet that would not load (offline, a
-// stale asset after a deploy) is asked again for the next flag, and until it
-// comes the code shows as a badge, never no owner at all.
-const flagsReady = ref(false);
-const flagsFailed = ref(false);
-watch(
-  // Keyed on the satellite too: after a failed load, the next ride asks
-  // again even when its owner is the same country.
-  () =>
-    mark.value?.kind === 'flag'
-      ? `${mark.value.code}:${orbital.value?.noradId ?? ''}`
-      : null,
-  async (key) => {
-    if (!key || flagsReady.value) return;
-    const ready = await preloadOwnerFlags();
-    flagsReady.value = ready;
-    flagsFailed.value = !ready;
-  },
-  { immediate: true },
-);
-const shownMark = computed(() =>
-  shownOwnerMark(mark.value, {
-    ready: flagsReady.value,
-    failed: flagsFailed.value,
-  }),
-);
+// Over water, the first land along the ground track: its country in the
+// reader's language (an island it names first), how far and how soon.
+const landfallText = computed(() => {
+  const landfall = orbital.value?.landfall;
+  if (!landfall || !finite(landfall.distanceKm)) return '';
+  const country =
+    (landfall.countryCode &&
+      countryName(landfall.countryCode, getLocale(), null)) ||
+    landfall.name ||
+    '';
+  const where = landfall.island
+    ? t('{division}, {country}', { division: landfall.island, country })
+    : country;
+  return [
+    where,
+    t('{value} KM', {
+      value: formatNumber(Math.round(landfall.distanceKm)),
+    }),
+    landfall.eta || '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+});
+
+const shownMark = useShownOwnerMark(() => orbital.value?.owner, () => orbital.value?.noradId);
 
 // NORAD · COSPAR · TLE epoch, and the two element lines on request.
 const identParts = computed(() => {
@@ -345,6 +336,9 @@ const lensStyle = computed(() => {
   <section id="cockpit-orbital" class="cockpit-orbital" :class="{ 'cockpit-orbital-focusing': transition.active }" :style="lensStyle" :aria-label="t('Orbital view')" :hidden="!orbital">
     <template v-if="orbital">
       <div class="cockpit-orbital-lens" aria-hidden="true"></div>
+      <!-- The map overlay: outlines and callouts the Cockpit paints after each frame (src/ui/cockpitOrbitalGeoOverlay.js). -->
+      <canvas v-if="mount === null" id="cockpit-orbital-geo" class="cockpit-orbital-geo" aria-hidden="true"></canvas>
+      <div v-if="mount === null" id="cockpit-orbital-geo-labels" class="cockpit-orbital-geo-labels" aria-hidden="true"></div>
       <!-- The nadir reticle and its north pointer; a view from the station has no ground point at its centre. -->
       <div v-if="mount === null" class="cockpit-orbital-reticle" :class="{ 'cockpit-orbital-reticle-lock': transition.lockTick }" aria-hidden="true">
         <span class="cockpit-orbital-bracket cockpit-orbital-bracket-tl"></span>
@@ -359,7 +353,7 @@ const lensStyle = computed(() => {
         </span>
       </div>
       <!-- Under the vision selector: where the ground track is. -->
-      <p v-if="placeText" id="cockpit-orbital-over" class="cockpit-orbital-over"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></p>
+      <p v-if="placeText || landfallText" id="cockpit-orbital-over" class="cockpit-orbital-over"><template v-if="placeText"><span>{{ t('CURRENTLY OVER') }}</span> <strong>{{ placeText }}</strong></template> <span v-if="landfallText" class="cockpit-orbital-landfall"><span>{{ t('LAND AHEAD') }}</span> <em>{{ landfallText }}</em></span></p>
       <aside id="cockpit-orbital-readout" class="cockpit-orbital-readout cockpit-context-window" :aria-label="t('Satellite')" :data-collapsed="String(readoutCollapsed)">
         <header class="cockpit-card-header cockpit-orbital-summary">
           <p class="cockpit-orbital-kicker">{{ mount !== null ? t('STATION VIEW · {name}', { name: mount }) : look.offset ? t('ORBITAL VIEW · OFF-NADIR') : t('ORBITAL VIEW · NADIR') }}</p>
@@ -377,8 +371,7 @@ const lensStyle = computed(() => {
         </header>
         <div v-show="!readoutCollapsed" id="cockpit-orbital-details">
           <div class="cockpit-orbital-title">
-            <span v-if="shownMark?.kind === 'flag'" class="cockpit-orbital-flag" role="img" :aria-label="shownMark.label" :title="shownMark.label" :style="shownMark.style"></span>
-            <span v-else-if="shownMark?.kind === 'badge'" class="cockpit-orbital-owner-badge" :title="shownMark.title">{{ shownMark.label }}</span>
+            <OwnerFlag :mark="shownMark" picture-class="cockpit-orbital-flag" badge-class="cockpit-orbital-owner-badge" :badge-as-image="false" />
             <p class="cockpit-orbital-name">{{ orbital.name }}</p>
           </div>
           <p v-if="orbital.operator" class="cockpit-orbital-operator">{{ orbital.operator }}</p>

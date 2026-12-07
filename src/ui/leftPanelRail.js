@@ -80,14 +80,17 @@ export function layoutLeftPanelRail({
   // Keep this desktop lane engine from fighting those dedicated rules.
   const isMobile = windowRef.matchMedia('(max-width: 720px)').matches;
   if (isMobile) {
-    stack.classList.remove('layout-focus');
-    stack.classList.remove('layout-tail');
+    // toggle(…, false) writes only on a change; remove() rewrites the class
+    // every time, and the controller lays the rail out again on any class
+    // write in it, so it would run on every frame.
+    stack.classList.toggle('layout-focus', false);
+    stack.classList.toggle('layout-tail', false);
     stack.style.removeProperty('--left-stack-safe-top');
     stack.style.removeProperty('--left-stack-safe-bottom');
     stack.style.removeProperty('--left-stack-centered-height');
     stack.style.removeProperty('--panel-rail-offset');
     stack.style.removeProperty('--panel-rail-lift');
-    stack.classList.remove('layout-exclusive');
+    stack.classList.toggle('layout-exclusive', false);
     stack.dataset.layoutMode = 'mobile';
     settleSideAccordion({ panels, enabled: false, onCollapse });
     for (const panel of panels) {

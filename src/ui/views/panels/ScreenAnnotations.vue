@@ -1,10 +1,35 @@
 <script setup>
+import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
+import { t } from '../../../i18n/index.js';
+import UiButton from '../../kit/UiButton.vue';
+import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useScreenAnnotationsStore } from '../../stores/screenAnnotations.js';
+import { useVoiceStore } from '../../stores/voice.js';
 
 // The screen-space annotation board over the page, as the screen annotation
 // renderer (src/annotations/screenAnnotationRenderer.js) presents it.
-const { board, controls } = storeToRefs(useScreenAnnotationsStore());
+const { board, controls, hud, hudActions } = storeToRefs(
+  useScreenAnnotationsStore(),
+);
+const voice = useVoiceStore();
+
+const showHud = computed(
+  () =>
+    Boolean(hud.value) &&
+    ((hud.value.totalCount ?? 0) > 0 || (hud.value.undoCount ?? 0) > 0),
+);
+const assistantOpen = computed(() => {
+  const v = voice.view;
+  if (!v) return false;
+  return Boolean(
+    v.root?.assistantMode === 'voice' ||
+      v.root?.chatOpen ||
+      v.chat?.open ||
+      v.voicePanel?.hidden === false ||
+      v.card?.visible,
+  );
+});
 
 // Each element goes to the renderer it was rendered for, which measures it.
 const vAnnoElement = {
@@ -25,10 +50,186 @@ const drawStyle = (mark, child) =>
   mark.drawn && child.attrs.class?.includes('gev-draw')
     ? { strokeDasharray: 'none', ...display(child.display) }
     : display(child.display);
+const cardStyle = (child) =>
+  child.selected ? { stroke: child.fill } : undefined;
 </script>
 
 <template>
   <Teleport v-if="board" to="body">
-    <div class="gev-screen-whiteboard"><svg class="gev-screen-whiteboard-svg" preserveAspectRatio="none" :viewBox="board.viewBox ?? undefined"><defs><filter id="gev-sketch" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.014" numOctaves="2" seed="7" result="n" /><feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G" /></filter><marker v-for="marker in board.markers" :id="`gev-arrow-${marker.key}`" :key="marker.key" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" :fill="marker.fill" /></marker></defs><g v-for="mark in board.marks" :key="mark.key" v-anno-element="{ owner: board.owner, key: mark.key, kind: 'group' }" :class="mark.className" :opacity="mark.opacity" :style="display(mark.display)" :onTransitionend="onTransitionEnd(board.owner, mark.key)"><template v-for="child in mark.children" :key="child.key"><path v-if="child.tag === 'path'" v-bind="child.attrs" :style="drawStyle(mark, child)" /><circle v-else-if="child.tag === 'circle'" v-bind="child.attrs" :style="display(child.display)" /><line v-else-if="child.tag === 'line'" v-bind="child.attrs" :style="display(child.display)" /><g v-else-if="child.tag === 'callout'" class="gev-anno-callout" :transform="child.transform ?? undefined"><rect rx="5" class="gev-anno-card" v-bind="child.card" /><rect class="gev-anno-accent" width="3" rx="1.5" :fill="child.fill" v-bind="child.accent" /><text v-anno-element="{ owner: board.owner, key: mark.key, kind: 'text' }" class="gev-anno-text" x="9" y="16">{{ child.text }}</text></g></template></g></svg></div>
+    <div class="gev-screen-whiteboard" :style="board.themeVars">
+      <svg
+        class="gev-screen-whiteboard-svg"
+        preserveAspectRatio="none"
+        :viewBox="board.viewBox ?? undefined"
+      >
+        <defs>
+          <marker
+            v-for="marker in board.markers"
+            :id="`gev-arrow-${marker.key}`"
+            :key="marker.key"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6.5"
+            markerHeight="6.5"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 0 L 10 5 L 0 10 z" :fill="marker.fill" />
+          </marker>
+        </defs>
+        <g
+          v-for="mark in board.marks"
+          :key="mark.key"
+          v-anno-element="{ owner: board.owner, key: mark.key, kind: 'group' }"
+          :class="mark.className"
+          :opacity="mark.opacity"
+          :style="display(mark.display)"
+          :onTransitionend="onTransitionEnd(board.owner, mark.key)"
+        >
+          <template v-for="child in mark.children" :key="child.key">
+            <path
+              v-if="child.tag === 'path'"
+              v-bind="child.attrs"
+              :style="drawStyle(mark, child)"
+            />
+            <circle
+              v-else-if="child.tag === 'circle'"
+              v-bind="child.attrs"
+              :style="display(child.display)"
+            />
+            <line
+              v-else-if="child.tag === 'line'"
+              v-bind="child.attrs"
+              :style="display(child.display)"
+            />
+            <g
+              v-else-if="child.tag === 'callout'"
+              class="gev-anno-callout"
+              :class="{
+                'is-selected': child.selected,
+                'is-transient': child.transient,
+              }"
+              :transform="child.transform ?? undefined"
+            >
+              <rect
+                rx="2.5"
+                class="gev-anno-card"
+                :style="cardStyle(child)"
+                v-bind="child.card"
+              />
+              <circle
+                v-if="child.transient"
+                class="gev-anno-transient-dot"
+                cx="7.5"
+                :cy="child.midY"
+                r="2.8"
+                fill="none"
+                :stroke="child.fill"
+                stroke-width="1.35"
+              />
+              <rect
+                v-else
+                class="gev-anno-accent"
+                width="2.5"
+                rx="1"
+                :fill="child.fill"
+                v-bind="child.accent"
+              />
+              <text
+                v-anno-element="{
+                  owner: board.owner,
+                  key: mark.key,
+                  kind: 'text',
+                }"
+                class="gev-anno-text"
+                :x="child.textX"
+                y="14.5"
+              >
+                {{ child.text }}
+              </text>
+            </g>
+          </template>
+        </g>
+      </svg>
+    </div>
+    <div
+      v-if="showHud"
+      class="gev-anno-hud-bar"
+      :class="{ 'is-assistant-open': assistantOpen }"
+      :style="board.themeVars"
+      :data-world-overlay-occluder="assistantOpen ? undefined : ''"
+      role="status"
+      aria-live="polite"
+      @mouseenter="hudActions?.pauseUndoTimer?.()"
+      @mouseleave="hudActions?.resumeUndoTimer?.()"
+      @focusin="hudActions?.pauseUndoTimer?.()"
+      @focusout="hudActions?.resumeUndoTimer?.()"
+    >
+      <template v-if="hud.totalCount === 0 && hud.undoCount > 0">
+        <span class="gev-anno-hud-seg">
+          <span>{{ t('Cleared {count}', { count: hud.undoCount }) }}</span>
+          <span class="gev-anno-hud-div" aria-hidden="true" />
+          <UiButton
+            class="gev-anno-hud-btn is-primary"
+            id="gev-anno-undo"
+            @click="hudActions?.undoClear?.()"
+          >
+            {{ t('Undo') }}
+          </UiButton>
+        </span>
+      </template>
+      <template v-else>
+        <span v-if="hud.transientMark" class="gev-anno-hud-seg">
+          <span
+            class="gev-anno-hud-cue is-transient"
+            :style="{ color: hud.transientMark.colorCss }"
+            aria-hidden="true"
+          />
+          <span class="gev-anno-hud-label">{{
+            hud.transientMark.label || t('Search outline')
+          }}</span>
+          <span class="gev-anno-hud-div" aria-hidden="true" />
+          <UiButton
+            class="gev-anno-hud-btn is-primary"
+            id="gev-anno-keep"
+            :title="t('Keep this outline on the board (K)')"
+            @click="hudActions?.keep?.(hud.transientMark.id)"
+          >
+            {{ t('Keep') }}
+          </UiButton>
+          <UiCloseButton
+            v-if="hud.keptCount === 0"
+            bare
+            class="gev-anno-hud-btn is-danger"
+            id="gev-anno-dismiss"
+            :label="t('Dismiss')"
+            :title="t('Clear outline (Shift+Esc)')"
+            @click="hudActions?.dismissTransient?.(hud.transientMark.id)"
+          />
+        </span>
+        <span
+          v-if="hud.transientMark && hud.keptCount > 0"
+          class="gev-anno-hud-sep"
+          aria-hidden="true"
+        />
+        <span v-if="hud.keptCount > 0" class="gev-anno-hud-seg">
+          <span
+            class="gev-anno-hud-cue is-kept"
+            :style="{ color: hud.keptColorCss }"
+            aria-hidden="true"
+          />
+          <span>{{ hud.keptCount }}</span>
+          <span class="gev-anno-hud-div" aria-hidden="true" />
+          <UiButton
+            class="gev-anno-hud-btn is-danger"
+            id="gev-anno-clear"
+            :title="t('Clear all annotations (Shift+Esc)')"
+            @click="hudActions?.clearAll?.()"
+          >
+            {{ t('Clear') }}
+          </UiButton>
+        </span>
+      </template>
+    </div>
   </Teleport>
 </template>

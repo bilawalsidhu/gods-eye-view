@@ -131,6 +131,55 @@ export async function checkPackageBoundaries(root, { local = false } = {}) {
       return path.resolve(root, target);
     });
     const seen = new Set();
+    const ownership = (worker) => ({
+      name: 'check-package-ownership',
+      resolveId: worker && {
+        order: 'pre',
+        async handler(id, importer) {
+          if (
+            !importer ||
+            importer.includes('/node_modules/') ||
+            importer.startsWith('\0') ||
+            id.startsWith('.') ||
+            id.startsWith('\0') ||
+            path.isAbsolute(id)
+          )
+            return null;
+          if (
+            !group.external.some(
+              (pkg) => id === pkg || id.startsWith(pkg + '/'),
+            )
+          )
+            throw Error(
+              'Package boundary ' +
+                name +
+                ' imports an undeclared dependency: ' +
+                id,
+            );
+          return this.resolve(id, importer, { skipSelf: true });
+        },
+      },
+      moduleParsed(info) {
+        // Plugin helpers are virtual; a single-file component's style and
+        // template blocks belong to the component file itself. In a worker,
+        // __vite-browser-external is Vite's stub for a Node built-in named
+        // by a dependency. For files in node_modules, resolveId above
+        // already checked the owning package name.
+        if (
+          info.id.startsWith('\0') ||
+          (worker && info.id === '__vite-browser-external')
+        )
+          return;
+        const id = info.id.split('?')[0];
+        if (worker && id.includes('/node_modules/')) return;
+        if (!allowed.has(id)) {
+          throw new Error(
+            `Package boundary ${name} imports an unowned module: ${path.relative(root, id)}`,
+          );
+        }
+        seen.add(id);
+      },
+    });
     await build({
       root,
       // Keep this gate out of a running dev server's dependency cache
@@ -142,24 +191,12 @@ export async function checkPackageBoundaries(root, { local = false } = {}) {
       publicDir: false,
       ssr: node ? { noExternal: true } : undefined,
       logLevel: 'silent',
-      plugins: [
-        vue(VUE_PLUGIN_OPTIONS),
-        {
-          name: 'check-package-ownership',
-          moduleParsed(info) {
-            // Plugin helpers are virtual; a single-file component's style and
-            // template blocks belong to the component file itself.
-            if (info.id.startsWith('\0')) return;
-            const id = info.id.split('?')[0];
-            if (!allowed.has(id)) {
-              throw new Error(
-                `Package boundary ${name} imports an unowned module: ${path.relative(root, id)}`,
-              );
-            }
-            seen.add(id);
-          },
-        },
-      ],
+      plugins: [vue(VUE_PLUGIN_OPTIONS), ownership(false)],
+      // As the app build: the COG worker cannot split code in the iife format.
+      worker: {
+        plugins: () => [ownership(true)],
+        rollupOptions: { output: { inlineDynamicImports: true } },
+      },
       build: {
         ssr: node,
         lib: { entry: input, formats: ['es'] },

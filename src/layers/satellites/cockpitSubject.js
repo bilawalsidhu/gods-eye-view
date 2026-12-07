@@ -108,6 +108,10 @@ export function satelliteCockpitInfo(noradId, sat, fix) {
     groundTrackDeg: Number.isFinite(fix.groundTrackDeg)
       ? fix.groundTrackDeg
       : null,
+    // Earth-relative horizontal sub-satellite ground speed, m/s.
+    groundSpeedMps: Number.isFinite(fix.groundSpeedMps)
+      ? fix.groundSpeedMps
+      : null,
     stale: false,
     // src/layers/satellites/classes.js: 'stations'|'imaging'|'telecom'|'starlink'|
     // 'probes'|'debris'.
@@ -152,11 +156,12 @@ export function createCockpitSubject({ state: layerState, parts }) {
   }
 
   function _setPointShown(noradId, show) {
-    // Released points go back to their class's visibility.
-    parts.rendering._setPointShown(
-      noradId,
-      show && parts.controls._classVisible(noradId),
-    );
+    // Released points go back to their class + Spotlight visibility.
+    const visible =
+      typeof parts.controls._pointVisible === 'function'
+        ? parts.controls._pointVisible(noradId)
+        : parts.controls._classVisible(noradId);
+    parts.rendering._setPointShown(noradId, show && visible);
   }
 
   /**
@@ -275,15 +280,28 @@ export function createCockpitSubject({ state: layerState, parts }) {
      * cache the dot and follow camera read, never a separate propagation.
      * @param {{x: number, y: number, z: number}} [result] Receives the
      *   position.
+     * @param {{drawnFor: string|number, ground?: object}} [drawn] For a
+     *   render overlay, read the dot already drawn for this NORAD id. The
+     *   camera cache can already be prepared for the next frame. If supplied,
+     *   ground receives lat, lon, altitudeM and headingDeg at the dot's epoch.
      * @returns {{x: number, y: number, z: number}|null} Null while the layer is off, nothing
      *   is tracked or no sample has propagated.
      */
-    getCockpitPosition(result) {
+    getCockpitPosition(result, drawn) {
       if (!layerState._enabled || layerState._trackedNorad === null)
         return null;
-      if (!parts.tracking._getTrackedFramePosition()) return null;
-      layerState._trackedCameraReadFrame = parts.rendering._drawnFrameNumber();
-      const { x, y, z } = layerState._trackedFrameCartesian;
+      let position;
+      if (drawn) {
+        if (Number(drawn.drawnFor) !== layerState._trackedNorad) return null;
+        position = parts.rendering._trackedDrawnPosition(drawn.ground);
+        if (!position) return null;
+      } else {
+        if (!parts.tracking._getTrackedFramePosition()) return null;
+        layerState._trackedCameraReadFrame =
+          parts.rendering._drawnFrameNumber();
+        position = layerState._trackedFrameCartesian;
+      }
+      const { x, y, z } = position;
       const out = result ?? {};
       out.x = x;
       out.y = y;
@@ -338,10 +356,11 @@ export function createCockpitSubject({ state: layerState, parts }) {
     },
 
     /**
-     * Where the Cockpit camera sits and looks when the subject is the
-     * station: a view from a point on the ISS model (issMounts.js) in place
-     * of the straight-down picture. The station offers several (from Nauka,
-     * from Zarya, from a docked vehicle), whichever of its entries is ridden.
+     * Where the Cockpit camera sits and looks when the subject is a
+     * station: a view from a point on its model (issMounts.js,
+     * tiangongMounts.js) in place of the straight-down picture. Each station
+     * offers several (on the ISS from Nauka, from Zarya, from a docked
+     * vehicle), whichever of its entries is ridden.
      * @param {string|null} [key] The view asked for; the first on offer when
      *   it is not given or not on offer.
      * @returns {{position: object, direction: object, up: object,
@@ -353,8 +372,8 @@ export function createCockpitSubject({ state: layerState, parts }) {
      */
     getCockpitMount(key = null) {
       if (!_cockpitHeld()) return null;
-      // The station the subject belongs to; a station without views on its
-      // model (Tiangong) answers null, and the Cockpit keeps the nadir picture.
+      // The station the subject belongs to; until its model has loaded it
+      // answers null, and the Cockpit keeps the nadir picture.
       return (
         trackedStation(layerState, parts)?.model?._cockpitMount?.(key) ?? null
       );

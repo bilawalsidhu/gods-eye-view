@@ -4,6 +4,14 @@ import { unitVector } from '../geo/vector.js';
 const ENTER_ELEVATION = Math.tan((10 * Math.PI) / 180);
 const LEAVE_ELEVATION = Math.tan((8 * Math.PI) / 180);
 
+// Inspect ranks layers with rows in range first, then those with rows only beyond the range.
+export const cardScopeRank = (scope, beyondRows = 0) =>
+  scope === 'closest' || (scope === 'none' && beyondRows > 0)
+    ? 1
+    : scope === 'none'
+      ? 2
+      : 0;
+
 export const isOverheadLayer = (id) =>
   id === 'satellites' || id === 'flights' || id === 'local-adsb';
 /** An aircraft layer read with the 10°/8° overhead test. */
@@ -42,6 +50,11 @@ export function aircraftOverheadTest(observer) {
 export const overheadUnlisted = (overhead) =>
   Math.max(0, (overhead?.count ?? 0) - (overhead?.items?.length ?? 0));
 
+/** Counted items past the listed rows in the view and its overhead group. */
+export const unlistedInScope = ({ inScope, count, shown, overhead }) =>
+  (inScope && Number.isFinite(count) ? Math.max(0, count - shown) : 0) +
+  overheadUnlisted(overhead);
+
 /**
  * What a folded layer card counts beside its Overhead group. With nothing
  * in its own scope, the overhead aircraft alone, under the Overhead label
@@ -69,4 +82,29 @@ export function overheadFold({
     both,
     count: overheadOnly ? above : both ? count + above : count,
   };
+}
+
+/**
+ * Nothing in view, rows past it: a layer card's head counts those rows
+ * (unless the layer's own summary leads).
+ */
+export function beyondOnlyHead({
+  globe,
+  settled,
+  count,
+  rows,
+  beyond,
+  fold,
+  headline,
+}) {
+  return (
+    !globe &&
+    settled &&
+    !count &&
+    !rows &&
+    beyond > 0 &&
+    !fold.overheadOnly &&
+    !fold.both &&
+    !headline
+  );
 }

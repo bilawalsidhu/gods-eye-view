@@ -14,6 +14,12 @@ import {
   storiesOpener,
 } from '../stories/boot.js';
 import { t } from '../i18n/index.js';
+import {
+  imageryInInspect,
+  lastLoadedCounts,
+  showImageryInInspect,
+} from '../ui/contextLists.js';
+import { showPassImagery } from '../ui/imageryHere.js';
 import { useStoriesStore } from '../ui/stores/stories.js';
 import { SceneDirector } from '../scenes/director.js';
 import { initAnnotations } from '../annotations/index.js';
@@ -26,6 +32,8 @@ import {
 import { initGeoFileImport } from '../ui/geoFileImport.js';
 import { useDisplayStore } from '../ui/stores/display.js';
 import { applicationPinia } from '../ui/vueRuntime.js';
+import { viewBounds as viewBoundsOf } from '../voice/viewBounds.js';
+import { installWorkflows, viewOf } from './workflows.js';
 import { createContextCardOpener } from '../ui/stores/entityCard.js';
 import { initImageryBoxTool } from '../ui/imageryBoxTool.js';
 import { createRecentImageryPanel } from '../ui/recentImagery.js';
@@ -82,6 +90,7 @@ export function createApplicationTools({
   drawMarkActions = [],
   library = {},
   smartLayers = undefined,
+  workflowCatalog = null,
   signal,
   defer,
 }) {
@@ -240,6 +249,25 @@ export function createApplicationTools({
     if (window.__gevAnnotations === annotations) delete window.__gevAnnotations;
     annotations.destroy();
   });
+  // Analysis workflows, when the app supplies the catalog their tools run
+  // through: Core's own (src/workflows/coreWorkflows.js) and any a host
+  // registers on `workflows.registry`.
+  const workflows = workflowCatalog
+    ? installWorkflows({
+        pinia: applicationPinia(),
+        annotations,
+        catalog: () =>
+          workflowCatalog({ viewBounds: () => viewBoundsOf(viewer) }),
+        run: (name, args) => voiceCommands.runner(name, args, { signal }),
+        currentView: () => viewOf(viewBoundsOf(viewer)),
+        showImagery: async (place, pick) => {
+          const shown = await showPassImagery(place, pick, dataManager);
+          if (shown) void showImageryInInspect();
+          return shown;
+        },
+      })
+    : null;
+  if (workflows) defer(() => workflows.destroy());
   const displayStore = useDisplayStore(applicationPinia());
   // The Display panel's controls answer through the store; returns the
   // disconnect.
@@ -247,7 +275,7 @@ export function createApplicationTools({
     const token = displayStore.connect(actions);
     return () => displayStore.detach(token);
   };
-  // UTILITIES ▸ Draw: the same whiteboard, drawn by hand. It claims the pointer
+  // TOOLS ▸ Draw: the same whiteboard, drawn by hand. It claims the pointer
   // while a session is open, so its teardown belongs to the application
   // lifetime rather than to whoever last pressed the button. A row's fly-to
   // goes through the shell's navigation policy, as Import's does.
@@ -262,7 +290,7 @@ export function createApplicationTools({
     markActions: drawMarkActions,
   });
   defer(() => drawTool?.destroy());
-  // UTILITIES ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
+  // TOOLS ▸ Import: the person's own GeoJSON/KML/KMZ/GPX files, each its
   // own data source. They live for the page session, so the application
   // lifetime removes them and the drop listeners on the viewer container.
   const geoFileImport = initGeoFileImport({
@@ -288,6 +316,8 @@ export function createApplicationTools({
       // An application's own tile and dataset fetches, when it keeps them in
       // its own cache.
       fetchImpl: library.fetchImpl ?? undefined,
+      // A removed entry's kept count goes, its layer registered or not.
+      onRemoved: (layerId) => lastLoadedCounts.drop(layerId),
       fetchTile: library.fetchTile ?? null,
       fetchData: library.fetchData ?? null,
       requireCatalog: library.requireCatalog === true,
@@ -334,6 +364,7 @@ export function createApplicationTools({
   const recentImagery = dataManager.layers.get('recent-imagery')?.module;
   if (recentImagery) {
     recentImagery.attachTileset(tileset);
+    let imageryPanel = null;
     const imageryBoxTool = initImageryBoxTool({
       viewer,
       onBox: (box) => recentImagery.setBox(box),
@@ -343,17 +374,23 @@ export function createApplicationTools({
       onActive: (active) => recentImagery.setToolActive(active),
       // The tool takes Escape in a capture listener, so the panel's order
       // (clear a preview before cancelling the tool) is applied here.
-      onEscape: () => recentImagery.clearPreview(),
+      onEscape: () => {
+        imageryPanel?.cancelPendingShow();
+        return recentImagery.clearPreview();
+      },
     });
-    // The readout mounts in its rail body through the layer panel, like the
-    // weather readout.
-    data.presentation.attachRecentImagery((container) =>
-      createRecentImageryPanel({
-        container,
-        viewer,
-        layer: recentImagery,
-        tool: imageryBoxTool,
-      }),
+    // It shows in Inspect, not a tab of its own.
+    data.presentation.attachRecentImagery(
+      (container) =>
+        (imageryPanel = createRecentImageryPanel({
+          container,
+          viewer,
+          layer: recentImagery,
+          tool: imageryBoxTool,
+          onPresence: (state) => {
+            imageryInInspect.value = Boolean(state);
+          },
+        })),
     );
     // The live gate's handle (scripts/qa-recent-imagery.mjs).
     const recentImageryHandle = { layer: recentImagery, tool: imageryBoxTool };
@@ -362,6 +399,7 @@ export function createApplicationTools({
       if (window.__gevRecentImagery === recentImageryHandle)
         delete window.__gevRecentImagery;
       data.presentation.attachRecentImagery(null);
+      imageryPanel = null;
       imageryBoxTool?.destroy();
     });
   }
@@ -470,6 +508,7 @@ export function createApplicationTools({
     dataManager,
     sceneDirector,
     annotations,
+    workflows,
     // A voice or chat selection opens its card in Context, as a click does.
     contextCard: createContextCardOpener(applicationPinia()),
   });
@@ -499,6 +538,7 @@ export function createApplicationTools({
     sceneDirector,
     annotations,
     voiceCommands,
+    workflows,
     smartLayers: smartLayersController,
     pointer: {
       claim: claimPointer,

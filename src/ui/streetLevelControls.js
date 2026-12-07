@@ -3,6 +3,7 @@ import { presentStreetLevel } from './streetLevelPresentation.js';
 import { streetLevelRowControls } from './streetLevelRowControls.js';
 import { useStreetLevelStore } from './stores/streetLevel.js';
 import { placeStreetLevelViewer } from './streetLevelViewerPlacement.js';
+import { createSurfaceKeyboard } from './surfaceKeyboard.js';
 import { applicationPinia } from './vueRuntime.js';
 import {
   isContextRailCovered,
@@ -17,6 +18,13 @@ const PANEL_HIDING_MODES = ['ui-clean-view', 'recording-mode', 'cockpit-mode'];
 /** True on an embedded page (`?embed=1` or the inline panel). */
 function isEmbedPage() {
   return globalThis.document?.body?.classList?.contains('ui-embed') === true;
+}
+
+/** Stops a pointer or key event here: the expanded photo's outside press closes it and goes no further. */
+function swallow(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  event.stopImmediatePropagation?.();
 }
 
 /**
@@ -101,6 +109,7 @@ export class StreetLevelControls {
 
   _bind() {
     const el = this._elements;
+    // A photo card repeats the imagery filters and coverage status from this row.
     this.layer.presentRowControls?.(() =>
       streetLevelRowControls(this._view, {
         toggleProvider: (id) => this._toggleProvider(id),
@@ -112,31 +121,104 @@ export class StreetLevelControls {
       prepare: (requestId) => this._preparePaidPhoto(requestId),
       isVisible: () => this._paidPhotoVisible(),
     });
-    // EXPAND is the browser's fullscreen. iPhone Safari has no element
-    // fullscreen, so there it is a top-layer popover; with neither, no button.
+    // EXPAND opens the photo in a popup over the page, as a camera's bigger
+    // view does (a top-layer popover); without popovers it is the browser's
+    // fullscreen, and with neither there is no button.
     this._expandMode =
-      typeof el.viewerWrap?.requestFullscreen === 'function'
-        ? 'fullscreen'
-        : typeof el.viewerWrap?.showPopover === 'function'
-          ? 'popover'
+      typeof el.viewerWrap?.showPopover === 'function'
+        ? 'popover'
+        : typeof el.viewerWrap?.requestFullscreen === 'function'
+          ? 'fullscreen'
           : null;
     this._popoverOpen = false;
+    this._expandedShown = false;
     if (this._expandMode) {
       this.listen(el.viewerExpand, 'click', () => this._toggleExpanded());
       if (this._expandMode === 'fullscreen')
         this.listen(document, 'fullscreenchange', () => this._syncExpanded());
-      else
+      else {
         this.listen(el.viewerWrap, 'toggle', (event) =>
           this._onPopoverToggle(event),
         );
+        // A press outside the popup closes it and goes no further: the map
+        // under it must not take the click and drop the selection.
+        const outside = (event) => {
+          if (!this._popoverOpen || el.viewerWrap.contains(event.target))
+            return false;
+          swallow(event);
+          return true;
+        };
+        const samePointer = (event) =>
+          !Number.isFinite(event.pointerId) ||
+          !Number.isFinite(this._dismissing?.pointerId) ||
+          event.pointerId === this._dismissing.pointerId;
+        this.listen(
+          window,
+          'pointercancel',
+          (event) => {
+            if (samePointer(event)) this._dismissing = null;
+          },
+          { capture: true },
+        );
+        this.listen(
+          window,
+          'pointerdown',
+          (event) => {
+            if (outside(event)) {
+              this._dismissing = { pointerId: event.pointerId };
+              this._exitExpanded();
+            } else if (this._dismissing && samePointer(event))
+              // A new press of the same pointer ends the guard; another
+              // pointer pressing while the dismissing one is still down
+              // keeps it.
+              this._dismissing = null;
+          },
+          { capture: true },
+        );
+        for (const type of ['pointerup', 'mousedown', 'mouseup', 'click'])
+          this.listen(
+            window,
+            type,
+            (event) => {
+              if (
+                !this._dismissing ||
+                !samePointer(event) ||
+                el.viewerWrap.contains(event.target)
+              )
+                return;
+              swallow(event);
+              if (type === 'pointerup') {
+                // The press's own mouseup and click follow in this task; a
+                // drag gives none.
+                const guard = this._dismissing;
+                setTimeout(() => {
+                  if (this._dismissing === guard) this._dismissing = null;
+                }, 0);
+              }
+              if (type === 'click') this._dismissing = null;
+            },
+            { capture: true },
+          );
+      }
       // Esc shrinks the photo before Context's own Esc can close its card,
-      // in a browser that hands the key to the page while full screen too.
-      this.listen(el.viewerWrap, 'keydown', (event) => {
-        if (event.key !== 'Escape' || !this.isViewerExpanded()) return;
-        event.preventDefault();
-        event.stopPropagation();
-        this._exitExpanded();
+      // in a browser that hands the key to the page while full screen too;
+      // Tab cycles through the photo's own controls.
+      this._expandKeyboard = createSurfaceKeyboard({
+        root: el.viewerWrap,
+        isActive: () => this.isViewerExpanded(),
+        onEscape: () => this._exitExpanded(),
       });
+      // Focus leaving the expanded photo (a click or a screen reader moving
+      // it to the dimmed page) comes back to it.
+      this.listen(
+        document,
+        'focusin',
+        (event) => {
+          if (this.isViewerExpanded() && !el.viewerWrap.contains(event.target))
+            el.viewerExpand?.focus({ preventScroll: true });
+        },
+        { capture: true },
+      );
     }
     this.store.setExpandAvailable(Boolean(this._expandMode));
     // Embed mode: Esc closes an open photo, since the rail it would go back to
@@ -425,8 +507,11 @@ export class StreetLevelControls {
 
   _onPopoverToggle(event) {
     this._popoverOpen = event.newState === 'open';
-    if (!this._popoverOpen)
+    if (!this._popoverOpen) {
       this._elements.viewerWrap.removeAttribute('popover');
+      // A sequence playing in the popup pauses as it closes.
+      this.layer.stopPlayback?.();
+    }
     this._syncExpanded();
   }
 
@@ -465,6 +550,17 @@ export class StreetLevelControls {
     const on = this.isViewerExpanded();
     this._watchPanelHidingModes(on);
     this.store.setExpanded(on);
+    if (on && !this._expandedShown) this._expandKeyboard?.activate();
+    else if (!on && this._expandedShown) this._expandKeyboard?.deactivate();
+    // Closing hands focus back to EXPAND unless it already went elsewhere.
+    const active = document.activeElement;
+    if (
+      this._expandedShown &&
+      !on &&
+      (active === document.body || this._elements.viewerWrap?.contains(active))
+    )
+      this._elements.viewerExpand?.focus({ preventScroll: true });
+    this._expandedShown = on;
     this._requestResize();
   }
 
@@ -573,6 +669,7 @@ export class StreetLevelControls {
       this._elements.viewerWrap?.removeAttribute('popover');
     this._watchPanelHidingModes(false);
     this._syncEmbedOverlay(false);
+    this._expandKeyboard?.destroy();
     this.listeners.abort();
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;

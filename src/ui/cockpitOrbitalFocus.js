@@ -8,6 +8,7 @@
  * (src/ui/cockpitOrbitalView.js); its state lives on the orbital session, so
  * it ends with the session.
  */
+import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { fromDegrees } from '../geo/ellipsoid.js';
 import { inputFor } from '../input/dispatcher.js';
 import { isUnderOtherCard } from '../data/pickRegistry.js';
@@ -158,11 +159,12 @@ function startFocus(site) {
   if (state.focusFrame && !focusInReach(look)) return false;
   state.focus = {
     key: String(site.id),
-    label: String(site.name || site.id),
     // Where the site is, kept while the layer reloads around it.
     site: {
       id: site.id,
       name: site.name,
+      originalName: site.originalName,
+      localNames: site.localNames,
       class: site.class,
       position: sitePosition(site),
     },
@@ -406,7 +408,7 @@ export function orbitalFocusReadout() {
   if (!focus?.look) return null;
   return {
     key: focus.key,
-    label: focus.label,
+    label: installationDisplayName(focus.site) || focus.key,
     offNadirDeg: focus.look.offNadirDeg,
     yawDeg: focus.look.yawDeg,
     pitchDeg: focus.look.pitchDeg,

@@ -7,15 +7,12 @@
 
 .cockpit-context-window,
 .cockpit-signal-window {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--glass-border);
   border-radius: 16px;
-  background: rgba(12, 12, 20, 0.72);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-elevation);
+  backdrop-filter: var(--glass-backdrop);
+  -webkit-backdrop-filter: var(--glass-backdrop);
   text-shadow: none;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
@@ -25,6 +22,14 @@
 .cockpit-signal-window:not([data-collapsed='true']) {
   width: min(280px, 23vw);
   height: min(27vh, 260px);
+}
+
+/* In Orbital View the cards grow to fit their telemetry, switcher and weather
+   tiles cleanly instead of clipping the bottom row at 27vh. */
+body.cockpit-orbit .cockpit-context-window:not([data-collapsed='true']),
+body.cockpit-orbit .cockpit-signal-window:not([data-collapsed='true']) {
+  height: auto;
+  max-height: min(46vh, 420px);
 }
 
 #cockpit-context[data-state='contact-standby'] {
@@ -62,9 +67,8 @@
   }
 }
 
-/* Airline flights, standby and Contact data unavailable all use a single
-   right-aligned footer control; the airline list also has a compact row per
-   flight. */
+/* Airline flights, standby and Contact data unavailable use a single
+   right-aligned footer control. The airline list has a compact row per flight. */
 .cockpit-context-window[data-state='civilian'] .cockpit-context-footer,
 .cockpit-context-window[data-state='standby'] .cockpit-context-footer,
 .cockpit-context-window[data-state='contact-standby'] .cockpit-context-footer {
@@ -259,7 +263,7 @@
 
 /* ── Cockpit uses the main page's rails ───────────────────────────────
    The left rail shows Data Layers only (Authoring has no place in first
-   person, Utilities has nothing to do there, and the cockpit's own Display
+   person, Tools has nothing to do there, and the cockpit's own Display
    panel stands in for Visual), one panel opens beside it, and the collapsed
    header strips the cockpit used instead are hidden. */
 :root
@@ -305,7 +309,7 @@
   border-radius: 14px;
 }
 
-/* Authoring, Utilities or Visual may still be open underneath; its hidden icon must
+/* Authoring, Tools or Visual may still be open underneath; its hidden icon must
    not split the rail into islands. */
 :root
   body.cockpit-mode:not(.mobile-shell)

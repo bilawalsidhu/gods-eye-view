@@ -1,5 +1,6 @@
 /** Compose UI controls with the application's existing engines and layer instances. */
 import { StyleManager as ApplicationShell } from './applicationShell.js';
+import { createChartTileSources } from './cockpitChartSources.js';
 import { LocationSearch } from './location.js';
 import { CITY_POIS } from '../cityPois.js';
 import {
@@ -16,6 +17,7 @@ import {
   manualCameraInputCount,
 } from '../cameraVerbs.js';
 import { IntelHUD } from '../hud.js';
+import { trackHudCursor } from '../hudCursor.js';
 import { ShareLinkManager } from '../sharelink.js';
 import { OrbitController } from '../orbit.js';
 import {
@@ -27,6 +29,7 @@ import {
 import {
   destroyTrackedReadout,
   initTrackedReadout,
+  setTrackedReadoutActivation,
 } from '../data/trackedReadout.js';
 import {
   activateWorldOverlayAction,
@@ -97,6 +100,7 @@ export class StyleManager extends ApplicationShell {
         manualCameraInputCount,
         interruptGlobeRotation,
         IntelHUD,
+        trackHudCursor,
         ShareLinkManager,
         OrbitController,
         CelestialRing,
@@ -105,6 +109,7 @@ export class StyleManager extends ApplicationShell {
         setKeyholeFadeTuning,
         destroyTrackedReadout,
         initTrackedReadout,
+        setTrackedReadoutActivation,
         destroyWorldOverlay,
         initWorldOverlay,
         subscribeWorldOverlayActions,
@@ -141,6 +146,9 @@ export class StyleManager extends ApplicationShell {
         regionalDistanceM,
         weatherCodeLabel,
         LocationSearch,
+        // The bridge radar chart's tile fetchers; nothing is fetched until a
+        // bridge asks for a tile.
+        bridgeChartSources: createChartTileSources(),
         fetchSpotWeather:
           weather?.getConditions?.bind(weather) ??
           (hasRegionalOverride ? undefined : fetchSpotWeather),

@@ -291,17 +291,34 @@
   border-radius: 0;
 }
 
+/* The popup: a card centred over a dimmed page, as a camera's bigger view. */
 .sl-viewer-wrap:popover-open {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100dvh;
+  box-sizing: border-box;
+  width: min(960px, calc(100vw - 2 * clamp(0.75rem, 5vw, 2rem)));
+  height: min(640px, calc(100dvh - 2 * clamp(0.75rem, 5vw, 2rem)));
   max-width: none;
   max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
+  margin: auto;
+  padding: 0.7rem;
+  background: rgba(12, 12, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  animation: cctv-popup-in 160ms ease;
+}
+
+.sl-viewer-wrap:popover-open::backdrop {
+  background: rgba(2, 4, 8, 0.55);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.sl-viewer-wrap:popover-open .sl-viewer-stage,
+.sl-viewer-wrap:popover-open .sl-viewer {
+  border-radius: 10px;
+  overflow: hidden;
 }
 
 .sl-viewer-wrap:is(:fullscreen, :popover-open) .sl-viewer-stage,

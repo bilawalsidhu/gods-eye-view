@@ -150,6 +150,38 @@
   display: none;
 }
 
+.gev-guide-callout[data-side='below']::before,
+.gev-guide-callout[data-side='above']::before {
+  left: var(--gev-guide-arrow-x, 50%);
+  width: 1px;
+  height: 18px;
+}
+
+.gev-guide-callout[data-side='below']::after,
+.gev-guide-callout[data-side='above']::after {
+  left: var(--gev-guide-arrow-x, 50%);
+  margin-top: 0;
+  margin-left: -2px;
+}
+
+.gev-guide-callout[data-side='below']::before {
+  top: auto;
+  bottom: 100%;
+}
+
+.gev-guide-callout[data-side='below']::after {
+  top: auto;
+  bottom: calc(100% + 15px);
+}
+
+.gev-guide-callout[data-side='above']::before {
+  top: 100%;
+}
+
+.gev-guide-callout[data-side='above']::after {
+  top: calc(100% + 15px);
+}
+
 /* The edge the line leaves from picks up the accent. */
 .gev-guide-callout[data-side='right'] {
   border-left-color: rgba(255, 159, 67, 0.55);
@@ -157,6 +189,14 @@
 
 .gev-guide-callout[data-side='left'] {
   border-right-color: rgba(255, 159, 67, 0.55);
+}
+
+.gev-guide-callout[data-side='below'] {
+  border-top-color: rgba(255, 159, 67, 0.55);
+}
+
+.gev-guide-callout[data-side='above'] {
+  border-bottom-color: rgba(255, 159, 67, 0.55);
 }
 
 /* Header: what this walk is about, how far along, and a close. */

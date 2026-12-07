@@ -150,3 +150,8 @@ test('places are depth-tested past close range, so they never show through the g
     `depth test off only within ${distance} m`,
   );
 });
+
+test('the layer has no row to switch on: only a search draws on it', () => {
+  const layer = createOsmPlacesLayer({ overlayHost: fakeOverlayHost() });
+  assert.equal(layer.showInTogglePanel, false);
+});

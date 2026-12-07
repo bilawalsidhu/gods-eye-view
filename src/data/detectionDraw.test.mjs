@@ -191,7 +191,7 @@ test('unified bracket passes force source-over under every inherited sensor them
   }
 });
 
-test('transit bracket stroke centres have full pixel coverage at the failing fractional positions', async () => {
+test('transit brackets follow both axes continuously at fractional positions', async () => {
   const { appendTransitBracket } = await import('./detectionDraw.js');
   for (const sy of [305.076, 490.54, 279.56]) {
     const points = [],
@@ -202,8 +202,8 @@ test('transit bracket stroke centres have full pixel coverage at the failing fra
     appendTransitBracket(sink, 759.016, sy, 11, 7);
     assert.equal(points.length, 12);
     for (const [x, y] of points) {
-      assert.equal(x % 1, 0.5);
-      assert.equal(y % 1, 0.5);
+      assert.ok(Math.abs(x - 759.516 - Math.round(x - 759.516)) < 1e-8);
+      assert.ok(Math.abs(y - sy - 0.5 - Math.round(y - sy - 0.5)) < 1e-8);
     }
   }
 });

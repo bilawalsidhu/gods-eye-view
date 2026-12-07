@@ -207,13 +207,29 @@ function shownAnalystHeadline(result) {
   const keys = (result?.coverage?.layersQueried || []).map(
     (layer) => layer.layerKey,
   );
-  const count = Number(result?.count) || 0;
-  const counted = shownCount(count, analystNounFor(keys));
+  const noun = analystNounFor(keys);
+  const scope = shownScope(result?.scopeLabel);
+  const rawCount = result?.count;
+  const hasCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount));
+  if (!hasCount || result?.coverageStatus === 'loading') {
+    const loadingItems = t('Loading {feeds}', { feeds: noun });
+    return boundedLabel(
+      scope
+        ? t('{items} {scope}', { items: loadingItems, scope })
+        : loadingItems,
+      getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
+    );
+  }
+  const count = Number(rawCount);
+  const counted = shownCount(count, noun);
   const items =
     result?.complete === false
       ? t('At least {items}', { items: counted })
       : counted;
-  const scope = shownScope(result?.scopeLabel);
   return boundedLabel(
     scope ? t('{items} {scope}', { items, scope }) : items,
     getLocale() === 'en' ? MAX_ANALYST_HEADLINE : SHOWN_HEADLINE_MAX,
@@ -467,6 +483,14 @@ function analystCard(result, args = {}) {
         .filter(Boolean),
     ),
   ].map((label) => ({ label }));
+  const rawCount = result.count;
+  const totalCount =
+    rawCount !== null &&
+    rawCount !== undefined &&
+    rawCount !== '' &&
+    Number.isFinite(Number(rawCount))
+      ? Number(rawCount)
+      : null;
   return {
     display: {
       title: shownAnalystHeadline(result),
@@ -500,6 +524,10 @@ function analystCard(result, args = {}) {
       sources: sources.map(({ label }) => ({ label: sourceLabel(label) })),
     },
     referents: Array.isArray(result.items) ? result.items : [],
+    totalCount,
+    complete: result.complete !== false,
+    ...(result.coverageStatus ? { coverageStatus: result.coverageStatus } : {}),
+    ...(result.show ? { show: result.show } : {}),
     resultSet: true,
   };
 }
@@ -613,6 +641,8 @@ function osmCard(result) {
       sources: display.source ? [{ label: display.source }] : [],
     },
     referents: Array.isArray(result.referents) ? result.referents : [],
+    totalCount: Number.isFinite(count) ? count : null,
+    complete: result.complete !== false,
     resultSet: true,
   };
 }
