@@ -6282,17 +6282,29 @@ is remembered for the tab (`sessionStorage['gev:first-run-mission-choice:v1']`),
 and a later load asks Smart Layers to settle the view it is looking at again
 (`gev:smart-layers-rearm`, handled in `app/tools.js`): the feeds come back at
 whatever band the visitor's camera restored to, and the camera never moves. A
-re-arm is **not** a Full Reset: `notifyMissionRearm()` settles the view and keeps
-the choices this tab made, so a layer the visitor switched off here stays off —
-only `gev:globe-reset` (the Full Reset button, `notifyGlobeReset()`) releases
-`sessionLockedOff` and settles afresh. No
+re-arm is **not** a Full Reset: both requests run one settle path
+(`settleAfterRequest({ releaseSessionChoices })`) in the controller, so they
+cannot drift apart, and that flag is the whole difference. A re-arm settles the
+view and keeps the choices this tab made; only `gev:globe-reset` (the Full Reset
+button, `notifyGlobeReset()`) releases `sessionLockedOff` and the failure
+cooldowns and settles afresh. A reload's own layer payload restores passively,
+so the fresh controller never saw the visitor's switch behind an OFF: a
+configured start layer restored off is locked off where that restore lands
+(`lockRestoredStartLayerOff`), before the first settle can adopt it, so neither
+that settle nor the re-arm turns it back on. Layers the address merely omits are
+not locked — they were never on in this load — so Smart Layers still brings its
+own feeds on at their band. No
 re-arm into an authored share, whose link owns the layer state, and none while
 the launcher is up — it pauses Smart Layers, which settles by itself when the
 card closes. Nothing about the feeds is persisted — they are Smart Layers'
 automatic set at the `'smart'` origin — and `src/data/missionShareOwnership.test.mjs`
-pins that an automatic enable never writes `gev:layer-state:v2`. The four owners
-that read an entry (the parser, first launch, the pause gate and this re-arm) are
-pinned together for every entry kind in `src/app/entryBoot.test.mjs`.
+pins that an automatic enable never writes `gev:layer-state:v2`.
+`src/smartLayers/controller.test.mjs` pins a switch made in the tab and a
+reload-shaped one (the address's restore applies the layer off before the first
+settle), including that an omitted feed still comes back at its band, so a reload
+neither revives a switched-off start layer nor freezes Smart Layers' own feeds. The four owners that read an entry (the parser, first launch, the pause gate
+and this re-arm) are pinned together for every entry kind in
+`src/app/entryBoot.test.mjs`.
 
 **Voice is instruction-only.** Both globe missions are expressible with
 shipped tools (`set_layer_visibility`'s enum carries

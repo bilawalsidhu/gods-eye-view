@@ -6640,6 +6640,65 @@ test('a first-run mission re-arm settles the view without releasing the layers t
   ctrl.destroy();
 });
 
+test('a reload keeps the start layer the address restored off off, without locking feeds it merely omitted', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 23_000_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels'],
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'ais-live-vessels'],
+  });
+
+  // The reload's own layer payload arrives before the first settle and names
+  // only ais; every other registered layer is restored off through the passive
+  // restore origin, as src/ui/shareRestoration.js does on start-up.
+  await fm.manager.setEnabled('flights', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('earthquakes', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+
+  // The start settle must not adopt and switch the restored-off start layer
+  // back on, and neither may the mission re-arm.
+  await advance(SETTLE_MS);
+  assert.equal(
+    fm.manager.isEnabled('flights'),
+    false,
+    'the load’s first settle revived a layer the address restored off',
+  );
+  ctrl.notifyMissionRearm();
+  await advance(10);
+  assert.equal(
+    fm.manager.isEnabled('flights'),
+    false,
+    'the re-arm revived a layer the address restored off',
+  );
+  assert.equal(
+    fm.manager.isEnabled('ais-live-vessels'),
+    true,
+    'the re-arm still settles the restored view’s band',
+  );
+
+  // A layer the address merely omitted was never on in this load, so it is not
+  // a switch: Smart Layers still brings its own feed on at the band that wants
+  // it. Locking every restored-off id would freeze the feeds the mission is
+  // supposed to bring back.
+  fc.moveTo({ height: 3_500_000 });
+  await advance(SETTLE_MS);
+  assert.equal(
+    fm.manager.isEnabled('earthquakes'),
+    true,
+    'an omitted feed must stay free for Smart Layers',
+  );
+  ctrl.destroy();
+});
+
 test('stale sessionLockedOn after an empty share restore does not block Smart Layers OFF->ON or Full Reset', async () => {
   // Case 1: Pin globe defaults -> empty share restore turns them off -> OFF->ON repopulates cleanly.
   {

@@ -7,6 +7,7 @@
   no longer clears the history entry's state (@bilawalsidhu, #2213).
 - A reload after choosing Explore asks Smart Layers to settle the view again,
   so its feeds come back with your camera left exactly where it was, and a layer
-  you switched off in this tab stays off. The feeds stay at the non-explicit
-  origin, so your saved layers are still only the ones you switched on yourself
-  (@bilawalsidhu, #2213).
+  you switched off stays off — including one you switched off before reloading.
+  Feeds the reload's own layer state never had still come back at their zoom,
+  and the feeds stay at the non-explicit origin, so your saved layers are still
+  only the ones you switched on yourself (@bilawalsidhu, #2213).
