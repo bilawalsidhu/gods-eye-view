@@ -38,7 +38,11 @@ import {
   shownAt,
   videoProvider,
 } from './imageryFrames.js';
-import { withTileRequestHook } from './tileRequests.js';
+import {
+  isLookAhead,
+  scheduleFetch,
+  withTileRequestHook,
+} from './tileRequests.js';
 import { createIonImagery } from './mapImagery.js';
 
 const SPLITS = { none: 'NONE', left: 'LEFT', right: 'RIGHT' };
@@ -281,6 +285,12 @@ function guarded(run) {
  * with none in flight (`busy`), the one `retrySoon` asks for. So layers
  * whose shared budget is full never keep the scene drawing while they
  * wait.
+ *
+ * A `fetchTile` tile is fetched through Cesium's request scheduler and
+ * holds one of its server's slots until it settles, while it defers too;
+ * one the scheduler declines is asked again on a later frame
+ * (`retrySoon`). A look-ahead request (`lookAheadRequest`) to a
+ * `fetchTile` layer only fetches its tile and settles to `undefined`.
  * @param {object} provider
  * @param {import('../contract/globe').ImagerySpec} spec
  * @param {{started: () => void, settled: () => void, retrySoon: () => void,
@@ -292,12 +302,7 @@ export function hookProvider(provider, spec, ctx) {
   const limit =
     spec.maxConcurrentRequests > 0 ? spec.maxConcurrentRequests : Infinity;
   let inFlight = 0;
-  async function fetchVia(
-    tile,
-    controller = new AbortController(),
-    url = xyzTileUrl(spec, provider.tilingScheme, tile),
-    decode = true,
-  ) {
+  async function fetchVia(tile, url, controller, cacheOnly) {
     ctx.signals.add(controller);
     try {
       for (;;) {
@@ -308,9 +313,7 @@ export function hookProvider(provider, spec, ctx) {
         });
         controller.signal.throwIfAborted();
         if (answer?.defer) {
-          // Its budget slot is free while it waits; a scheduled tile keeps
-          // its server's slot in Cesium's request scheduler until it
-          // settles.
+          // Frees its budget slot while it waits; it keeps its server slot.
           inFlight -= 1;
           try {
             await ctx.laterFrame();
@@ -326,8 +329,7 @@ export function hookProvider(provider, spec, ctx) {
           continue;
         }
         if (!answer || answer.missing) throw new MissingTile();
-        // Pre-loaded: the bytes are in the browser's cache now; nothing to draw.
-        if (!decode) return undefined;
+        if (cacheOnly) return undefined;
         const blob = new Blob(
           [answer.bytes],
           answer.contentType ? { type: answer.contentType } : undefined,
@@ -339,27 +341,20 @@ export function hookProvider(provider, spec, ctx) {
     }
   }
 
-  /**
-   * Fetches through RequestScheduler, holding one of the server's slots
-   * (`maximumRequestsPerServer`). Cancelling aborts the fetch. Undefined
-   * when declined; the caller asks again on a later frame. `cacheOnly`
-   * fetches the bytes without decoding them.
-   */
+  /** Undefined when the scheduler declines the tile: asked again on a later frame. */
   function scheduled(tile, request, cacheOnly) {
-    const controller = new AbortController();
-    request.url = xyzTileUrl(spec, provider.tilingScheme, tile);
-    request.requestFunction = () =>
-      fetchVia(tile, controller, request.url, !cacheOnly);
-    request.cancelFunction = () => controller.abort();
-    return Cesium.RequestScheduler.request(request);
+    const url = xyzTileUrl(spec, provider.tilingScheme, tile);
+    return scheduleFetch(request, url, (controller) =>
+      fetchVia(tile, url, controller, cacheOnly),
+    );
   }
 
   return withTileRequestHook(provider, {
     requestImage({ x, y, level, request }, ask) {
       const tile = { x, y, level };
-      // A throttled request (the orbital look-ahead) only fills the
-      // browser's cache: its bytes are neither decoded nor transformed.
-      const cacheOnly = Boolean(spec.fetchTile && request?.throttle);
+      // A look-ahead request only warms the cache (the browser's or the
+      // host's): its bytes are neither decoded nor transformed.
+      const cacheOnly = Boolean(spec.fetchTile) && isLookAhead(request);
       // Deferred by the budget: the request in flight asks for a frame as
       // it settles, so none is asked for here.
       let waitsOnBudget = false;
@@ -369,11 +364,20 @@ export function hookProvider(provider, spec, ctx) {
           return undefined;
         }
         waitsOnBudget = false;
-        const started = !spec.fetchTile
-          ? guarded(ask)
-          : request
-            ? scheduled(tile, request, cacheOnly)
-            : fetchVia(tile);
+        const started = spec.fetchTile
+          ? guarded(() =>
+              scheduled(
+                tile,
+                request ??
+                  new Cesium.Request({
+                    throttle: false,
+                    throttleByServer: true,
+                    type: Cesium.RequestType.IMAGERY,
+                  }),
+                cacheOnly,
+              ),
+            )
+          : guarded(ask);
         if (!started) {
           // Cesium's own request limits deferred it: one later frame asks
           // again.
