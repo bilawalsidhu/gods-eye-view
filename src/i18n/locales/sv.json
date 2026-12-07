@@ -3560,6 +3560,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "Användningen är ofullständig eftersom ett svar fortfarande var på väg när sessionen avslutades.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Använd OPENAI_API_KEY för nästa röstsession i molnet",
   "Use an empty JSON token request": "Använd en tom JSON-tokenbegäran",
+  "Shared layer selection could not be restored": "Det delade lagervalet kunde inte återställas",
   "Use ordinary flight": "Använd vanlig flygning",
   "Use the current view as the Stories card image": "Använd den aktuella vyn som bild på Stories-kortet",
   "Use the current view as the box": "Använd aktuell vy som område",

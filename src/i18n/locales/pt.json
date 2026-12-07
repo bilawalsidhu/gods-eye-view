@@ -3583,6 +3583,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "O uso está incompleto porque uma resposta ainda estava em andamento quando a sessão terminou.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Usar OPENAI_API_KEY na próxima sessão de voz na nuvem",
   "Use an empty JSON token request": "Use uma requisição de token com um objeto JSON vazio",
+  "Shared layer selection could not be restored": "Não foi possível restaurar a seleção de camadas compartilhada",
   "Use ordinary flight": "Usar voo comum",
   "Use the current view as the Stories card image": "Usar a vista atual como imagem do cartão no Stories",
   "Use the current view as the box": "Usar a vista atual como área",

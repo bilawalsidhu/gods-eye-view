@@ -3606,6 +3606,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "Дані про використання неповні: на момент завершення сеансу одну з відповідей ще не було отримано.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Використати OPENAI_API_KEY для наступного хмарного голосового сеансу",
   "Use an empty JSON token request": "Використовуйте запит токена з порожнім обʼєктом JSON",
+  "Shared layer selection could not be restored": "Не вдалося відновити вибір шарів за посиланням",
   "Use ordinary flight": "Використати звичайний переліт",
   "Use the current view as the Stories card image": "Використати поточний вигляд як зображення картки в Stories",
   "Use the current view as the box": "Вибрати видиму область карти",
