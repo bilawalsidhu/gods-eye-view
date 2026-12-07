@@ -35,8 +35,8 @@ export const FIRST_RUN_STORAGE_KEY = 'gev:first-run-mission:v1';
 export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
 /**
  * The mission this tab's visitor chose. Session-scoped on purpose: a reload
- * replays the mission's framing, a new tab starts clean, and nobody is pinned
- * to a camera they did not ask for again.
+ * re-arms the mission, a new tab starts clean, and no visitor is pinned to a
+ * view they did not ask for again.
  */
 export const FIRST_RUN_CHOICE_KEY = 'gev:first-run-mission-choice:v1';
 
@@ -257,27 +257,24 @@ export function readFirstRunChoice(sessionStorageRef) {
 }
 
 /**
- * Replay the framing of the mission this tab's visitor chose. Explore is the
- * globe pull-out, and that pull-out is also what settles Smart Layers into its
- * automatic feed set; nothing about those feeds is durable.
+ * Re-arm the mission this tab's visitor chose. Explore's feeds are Smart
+ * Layers' automatic set at whatever band the view came back to, so asking that
+ * controller to evaluate again brings them back without touching the camera.
  *
- * Never into an authored share (the link owns the camera), never under the
- * launcher (Smart Layers is paused there and the pull-out would fight the card),
- * and never over a restore that came back at another altitude, which is the
- * visitor's own view. `atGlobeBand` defaults to false, so a caller that forgets
- * it replays nothing.
- * @returns {Promise<boolean>} Whether the framing was replayed.
+ * Never into an authored share (the link's own layer state owns the view) and
+ * never under the launcher, which pauses Smart Layers and settles by itself
+ * when it closes, so a re-arm there would only fight the caller.
+ * @returns {boolean} Whether the re-arm was requested.
  */
-export async function replayFirstRunFraming({
+export function rearmFirstRunMission({
   choice,
   isAuthoredShare = false,
   launcherVisible = false,
-  atGlobeBand = false,
-  flyToGlobe,
+  rearm,
 } = {}) {
   if (choice !== 'explore') return false;
-  if (isAuthoredShare || launcherVisible || !atGlobeBand) return false;
-  await flyToGlobe();
+  if (isAuthoredShare || launcherVisible) return false;
+  rearm();
   return true;
 }
 

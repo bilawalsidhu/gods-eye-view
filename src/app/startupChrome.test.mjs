@@ -10,8 +10,8 @@ function fixture({
   shareLink,
   navigationGeneration,
   readChosenMission,
-  replayChosenFraming,
-  cameraHeightM = 23_000_000,
+  rearmChosenMission,
+  rearmSmartLayers = null,
 } = {}) {
   const timers = new Map();
   const listeners = new Map();
@@ -54,8 +54,8 @@ function fixture({
     dataManager: {},
     signal: controller.signal,
     readChosenMission,
-    replayChosenFraming,
-    readCameraHeight: () => cameraHeightM,
+    rearmChosenMission,
+    rearmSmartLayers: rearmSmartLayers ?? (() => events.push('rearm:layers')),
   });
   return {
     events,
@@ -95,12 +95,12 @@ test('welcome waits for restoration, minimum delay, and the cover transition', a
   assert.equal(f.timers.size, 0);
 });
 
-test('the mission this tab chose is replayed once welcome is up', async () => {
-  const replays = [];
+test('the mission this tab chose is re-armed once welcome is up', async () => {
+  const rearms = [];
   const f = fixture({
     readChosenMission: () => 'explore',
-    replayChosenFraming: async (options) => {
-      replays.push(options);
+    rearmChosenMission: (options) => {
+      rearms.push(options);
       return true;
     },
   });
@@ -109,42 +109,20 @@ test('the mission this tab chose is replayed once welcome is up', async () => {
   await flush();
   f.fire(900);
   assert.equal(
-    replays.length,
+    rearms.length,
     0,
-    'nothing replays before the welcome step ends',
+    'nothing re-arms before the welcome step ends',
   );
   f.fire(0);
   await flush();
-  assert.equal(replays.length, 1);
-  assert.equal(replays[0].choice, 'explore');
-  assert.equal(replays[0].launcherVisible, false);
-  assert.equal(replays[0].isAuthoredShare, false);
-  assert.equal(replays[0].atGlobeBand, true);
-  assert.equal(typeof replays[0].flyToGlobe, 'function');
-  await f.stop();
-});
-
-test('a restore at another altitude is reported as not the globe band', async () => {
-  const replays = [];
-  const f = fixture({
-    readChosenMission: () => 'explore',
-    cameraHeightM: 46_693,
-    replayChosenFraming: async (options) => {
-      replays.push(options);
-      return false;
-    },
-  });
-  f.restored();
-  f.fire(1000);
-  await flush();
-  f.fire(900);
-  f.fire(0);
-  await flush();
-  assert.equal(replays.length, 1);
+  assert.equal(rearms.length, 1);
+  assert.equal(rearms[0].choice, 'explore');
+  assert.equal(rearms[0].launcherVisible, false);
+  assert.equal(rearms[0].isAuthoredShare, false);
   assert.equal(
-    replays[0].atGlobeBand,
-    false,
-    'a deep restored camera must not be pulled back out',
+    typeof rearms[0].rearm,
+    'function',
+    'the caller decides how the settle is requested',
   );
   await f.stop();
 });

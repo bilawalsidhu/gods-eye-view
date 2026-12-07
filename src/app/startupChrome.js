@@ -1,10 +1,8 @@
 import {
   initFirstRunExperience,
   readFirstRunChoice,
-  replayFirstRunFraming,
+  rearmFirstRunMission,
 } from '../firstRunExperience.js';
-import { bandFor } from '../data/viewBands.js';
-import { findCamera } from '../render/rendererOf.js';
 
 /**
  * Reveal welcome controls only after restoration and the loading transition.
@@ -20,16 +18,17 @@ export function startApplicationChrome({
   initializeSettings,
   playOpening = null,
   readChosenMission = () => readFirstRunChoice(),
-  replayChosenFraming = replayFirstRunFraming,
-  // The render camera's own pose, as the address writer reads it; Cesium's
-  // `viewer.camera` has no pose().
-  readCameraHeight = (viewer) => findCamera(viewer)?.pose?.()?.height,
+  rearmChosenMission = rearmFirstRunMission,
+  // Smart Layers listens for this and settles the view it is looking at; no
+  // camera flight is involved, so the visit's own altitude survives.
+  rearmSmartLayers = () =>
+    globalThis.dispatchEvent?.(new Event('gev:smart-layers-rearm')),
 }) {
   let disposed = false;
   let firstRun;
   let opening = null;
   let revealTimer;
-  let replayTimer;
+  let rearmTimer;
   let resolveDelay;
   const minimumDelay = new Promise((resolve) => {
     resolveDelay = resolve;
@@ -39,26 +38,22 @@ export function startApplicationChrome({
   // owns the camera: the opening must not take it back.
   const generationAtStart = styleManager._navigationGeneration;
   /**
-   * Replay the framing of the mission this tab chose, after the welcome step
-   * has decided whether the card is up. A link owns the camera, the card pauses
-   * Smart Layers, and a restore at any other altitude is the visitor's own
-   * view, so none of those replay.
+   * Re-arm the mission this tab chose, after the welcome step has decided
+   * whether the card is up: Smart Layers settles at the restored view's band
+   * again, so its feeds come back with the camera left where it is. A link
+   * owns the view and the card pauses the controller, so neither re-arms.
    */
-  const replayChosenMission = () => {
+  const rearmChosenLayers = () => {
     if (disposed || signal.aborted) return;
     const launcher =
       loadingScreen.ownerDocument?.getElementById?.('first-run-launcher');
-    const heightM = readCameraHeight(styleManager.viewer);
-    void replayChosenFraming({
+    rearmChosenMission({
       choice: readChosenMission(),
       isAuthoredShare: Boolean(styleManager.hasAuthoredShareState),
-      atGlobeBand: bandFor(heightM) === 0,
       launcherVisible: Boolean(
         launcher && !launcher.hidden && launcher.getClientRects?.().length,
       ),
-      flyToGlobe: () => styleManager.resetToGlobeView?.(),
-    }).catch(() => {
-      /* Framing is a nicety; the mission itself already ran. */
+      rearm: rearmSmartLayers,
     });
   };
   const revealFirstRun = () => {
@@ -66,7 +61,7 @@ export function startApplicationChrome({
     firstRun = initializeWelcome?.({ styleManager, dataManager });
     clearTimeout(revealTimer);
     loadingScreen.removeEventListener('transitionend', revealFirstRun);
-    replayTimer = setTimeout(replayChosenMission, 0);
+    rearmTimer = setTimeout(rearmChosenLayers, 0);
   };
   // Welcome waits for the cover's fade, or for 900 ms where none ends.
   const revealAfterCover = () => {
@@ -142,7 +137,7 @@ export function startApplicationChrome({
     opening?.cancel();
     clearTimeout(delayTimer);
     clearTimeout(revealTimer);
-    clearTimeout(replayTimer);
+    clearTimeout(rearmTimer);
     resolveDelay();
     loadingScreen.removeEventListener('transitionend', revealFirstRun);
     firstRun?.destroy();

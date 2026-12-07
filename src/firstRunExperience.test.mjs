@@ -15,9 +15,9 @@ import {
   FIRST_RUN_SESSION_KEY,
   FIRST_RUN_STORAGE_KEY,
   readFirstRunChoice,
+  rearmFirstRunMission,
   rememberFirstRunChoice,
   rememberFirstRunSessionDismissed,
-  replayFirstRunFraming,
   runFirstRunChoice,
   setFirstRunSuppressed,
   shouldShowFirstRun,
@@ -611,46 +611,38 @@ test('choosing a mission records it for the replay', () => {
   assert.match(module, /rememberFirstRunChoice\(choice, sessionStorageRef\)/);
 });
 
-// A reload replays the chosen mission's framing instead of its layers: the
-// feeds Explore shows are Smart Layers' automatic set at the globe band, at the
-// non-explicit 'smart' origin, so nothing about them is durable and the
-// pull-out is what settles the band again.
-test('Explore replays its globe framing, which is what wakes Smart Layers', async () => {
-  let flights = 0;
-  const flyToGlobe = async () => {
-    flights += 1;
+// A reload re-arms the chosen mission's layers instead of replaying its
+// framing: the feeds Explore shows are Smart Layers' automatic set at whatever
+// band the view came back to, and asking it to settle again wakes them without
+// the camera moving.
+test('Explore is re-armed without moving the camera', () => {
+  let rearms = 0;
+  const rearm = () => {
+    rearms += 1;
   };
-  assert.equal(
-    await replayFirstRunFraming({ choice: 'explore', atGlobeBand: true, flyToGlobe }),
-    true,
-  );
-  assert.equal(flights, 1, 'the pull-out is the replay');
+  assert.equal(rearmFirstRunMission({ choice: 'explore', rearm }), true);
+  assert.equal(rearms, 1, 'the settle request is the whole re-arm');
 });
 
-test('the replay never fights a link, the launcher, an altitude, or another mission', async () => {
-  let flights = 0;
-  const flyToGlobe = async () => {
-    flights += 1;
+test('the re-arm never fights a link, the launcher, or another mission', () => {
+  let rearms = 0;
+  const rearm = () => {
+    rearms += 1;
   };
   const skipped = [
-    { choice: 'explore', atGlobeBand: true, isAuthoredShare: true },
-    { choice: 'explore', atGlobeBand: true, launcherVisible: true },
-    // A restore that came back at another altitude is the visitor's own view:
-    // the pull-out would override it, and the feeds return there anyway.
-    { choice: 'explore', atGlobeBand: false },
-    // A caller that forgets the guard replays nothing.
-    { choice: 'explore' },
-    { choice: 'environmental', atGlobeBand: true },
-    { choice: 'space-missions', atGlobeBand: true },
-    { choice: null, atGlobeBand: true },
+    { choice: 'explore', isAuthoredShare: true },
+    { choice: 'explore', launcherVisible: true },
+    { choice: 'environmental' },
+    { choice: 'space-missions' },
+    { choice: null },
   ];
   for (const options of skipped)
     assert.equal(
-      await replayFirstRunFraming({ ...options, flyToGlobe }),
+      rearmFirstRunMission({ ...options, rearm }),
       false,
       JSON.stringify(options),
     );
-  assert.equal(flights, 0);
+  assert.equal(rearms, 0);
 });
 
 test('the tile is the FULLY CONFIGURED experience: quakes and fires together', () => {

@@ -181,7 +181,9 @@ export function createApplicationTools({
           : detail?.layerOrigin !== LAYER_RESTORE_ORIGINS.local;
       smartLayersController.notifyNavigationRestoreSettled({ isShare });
     };
-    const onGlobeReset = () => {
+    // A globe reset and a first-run re-arm ask the same thing: settle the view
+    // the controller is looking at now. The re-arm never moves the camera.
+    const onSettleRequest = () => {
       smartLayersController.notifyGlobeReset();
     };
     void Promise.resolve(styleManager.initialRestorePromise).finally(
@@ -195,7 +197,8 @@ export function createApplicationTools({
       'gev:share-navigation-restore-settled',
       onNavShareSettled,
     );
-    window.addEventListener('gev:globe-reset', onGlobeReset);
+    window.addEventListener('gev:globe-reset', onSettleRequest);
+    window.addEventListener('gev:smart-layers-rearm', onSettleRequest);
     const stopCorePauseObservers = observeCoreSmartLayersPause({
       doc: document,
       pinia: applicationPinia(),
@@ -211,7 +214,8 @@ export function createApplicationTools({
         'gev:share-navigation-restore-settled',
         onNavShareSettled,
       );
-      window.removeEventListener('gev:globe-reset', onGlobeReset);
+      window.removeEventListener('gev:globe-reset', onSettleRequest);
+      window.removeEventListener('gev:smart-layers-rearm', onSettleRequest);
       stopCorePauseObservers();
       smartLayersPresenter.destroy();
       smartLayersController.destroy();
