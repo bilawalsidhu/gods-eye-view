@@ -261,11 +261,11 @@ export function createQueries({
       origin:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? info.route.origin.code
-          : null,
+          : (info?.ownOrigin ?? null),
       destination:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? info.route.destination.code
-          : null,
+          : (info?.ownDestination ?? null),
       route:
         info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
           ? {
@@ -300,7 +300,8 @@ export function createQueries({
    * @param {Object|null|undefined} info - `_flightData` record for this aircraft.
    * @param {{military?: boolean, routeOk?: boolean}} [flags] - Shared-registry
    *   military flag + route-plausibility verdict.
-   * @returns {{id: string, icao24: string, callsign: string|null, lat: number|null,
+   * @returns {{id: string, icao24: string, callsign: string|null,
+   *   registration: string|null, lat: number|null,
    *   lon: number|null, altitudeM: number|null, measuredHeightM: number|null,
    *   renderAltitudeM: number|null, speedMps: number|null, heading: number|null,
    *   verticalRateMps: number|null, onGround: boolean,
@@ -343,6 +344,8 @@ export function createQueries({
       id: callsign || text(info?.registration) || icao24,
       icao24,
       callsign,
+      // A looked-up registration, else the record's own.
+      registration: text(info?.registration),
       lat: num(info?.rawLat),
       lon: num(info?.rawLon),
       // Barometric/MSL, the aviation field, not the render height. On the
@@ -391,8 +394,13 @@ export function createQueries({
       // Latest known general aircraft-message contact, retained if a poll
       // has no time. This is not the receipt time of the current status.
       lastContactAtMs: num(info?.lastContactEpochMs),
-      routeOrigin: routeOk ? text(info?.route?.origin?.code) : null,
-      routeDestination: routeOk ? text(info?.route?.destination?.code) : null,
+      // A looked-up route that fits, else the record's own route ends.
+      routeOrigin: routeOk
+        ? text(info?.route?.origin?.code)
+        : text(info?.ownOrigin),
+      routeDestination: routeOk
+        ? text(info?.route?.destination?.code)
+        : text(info?.ownDestination),
       // The airports themselves, for the context card's route globe.
       routeFrom: routeOk ? routeEnd(info?.route?.origin) : null,
       routeTo: routeOk ? routeEnd(info?.route?.destination) : null,
@@ -1130,11 +1138,11 @@ export function createQueries({
           origin:
             info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
               ? info.route.origin.code
-              : null,
+              : (info?.ownOrigin ?? null),
           destination:
             info?.route && parts.tracking._routeIsPlausible(icao24, info.route)
               ? info.route.destination.code
-              : null,
+              : (info?.ownDestination ?? null),
         });
         if (result.length >= limit) break;
       }

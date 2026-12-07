@@ -418,6 +418,30 @@ export class FlightRecords {
       Boolean(airframe?.routeCallsign) &&
       airframe.routeCallsign === nextCallsign.toUpperCase();
     const fixEpochMs = positionHeld ? judged.accepted.ms : reportedFixMs;
+    // The record's own identity and route ends, held like its callsign: they
+    // show until a lookup answers with its own, which then stays (a
+    // looked-up route wins in queries.js).
+    const ownRegistration =
+      stickyText(observation.registration, airframe?.ownRegistration) || null;
+    const ownOperator =
+      stickyText(observation.operator, airframe?.ownOperator) || null;
+    const ownOrigin =
+      stickyText(airportCode(observation.origin), airframe?.ownOrigin) || null;
+    const ownDestination =
+      stickyText(
+        airportCode(observation.destination),
+        airframe?.ownDestination,
+      ) || null;
+    // What a lookup wrote: the value carried, unless it is the own one.
+    const lookedUpRegistration =
+      airframe?.registration &&
+      airframe.registration !== airframe.ownRegistration
+        ? airframe.registration
+        : null;
+    const lookedUpAirline =
+      routeHeld && airframe.airline && airframe.airline !== airframe.ownOperator
+        ? airframe.airline
+        : null;
     const course = positionHeld
       ? { courseDeg: null, anchor: prevMeta?.courseAnchor ?? null }
       : courseFromFixes(prevMeta?.courseAnchor, {
@@ -520,8 +544,12 @@ export class FlightRecords {
       typeCode,
       typeLookedUp,
       typeName: airframe?.typeName ?? null,
-      registration: airframe?.registration ?? null,
-      airline: routeHeld ? (airframe.airline ?? null) : null,
+      registration: lookedUpRegistration ?? ownRegistration,
+      airline: lookedUpAirline ?? ownOperator,
+      ownRegistration,
+      ownOperator,
+      ownOrigin,
+      ownDestination,
       route: routeHeld ? (airframe.route ?? null) : null,
       routeCallsign: routeHeld ? airframe.routeCallsign : null,
       // Planespotters photo of the tracked airframe (Core asks it directly).
@@ -708,12 +736,21 @@ function airframeFacts(meta) {
     typeName: meta.typeName,
     registration: meta.registration,
     airline: meta.airline,
+    ownRegistration: meta.ownRegistration,
+    ownOperator: meta.ownOperator,
+    ownOrigin: meta.ownOrigin,
+    ownDestination: meta.ownDestination,
     route: meta.route,
     routeCallsign: meta.routeCallsign,
     photo: meta.photo,
     // A station is fixed: its feed's station type is kept across a reset too.
     stationType: meta.stationType ?? null,
   };
+}
+
+/** An airport as a record gives it, a code or `{code}`, by its code. */
+function airportCode(airport) {
+  return typeof airport === 'string' ? airport : airport?.code;
 }
 
 /** An ADS-B emitter category as a feed gives it ("A3", "C1"). */
