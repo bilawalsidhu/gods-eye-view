@@ -109,6 +109,7 @@ test('flights analyst record: full record maps every contract field', () => {
     id: 'SWA696',
     icao24: 'a1b2c3',
     callsign: 'SWA696',
+    registration: null,
     lat: 30.1945,
     lon: -97.6699,
     altitudeM: 1234.5,
