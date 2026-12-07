@@ -30,6 +30,37 @@ const SHAPE_NAMES = Object.freeze({
   pin: msg('Pin'),
 });
 
+// A new shape's name: its kind and a number.
+const NUMBERED_NAMES = Object.freeze({
+  area: msg('Area {n}'),
+  route: msg('Line {n}'),
+  pin: msg('Point {n}'),
+});
+
+/**
+ * A new shape's name, "Area 3", "Line 1", "Point 2": its kind and one past
+ * the highest number among the board's shapes of that kind so named, so no
+ * two shapes share a name and the map never shows a blank label.
+ * @param {'area'|'route'|'pin'} type
+ * @param {object[]} marks The board's marks.
+ * @returns {string}
+ */
+export function nextDrawMarkName(type, marks = []) {
+  const pattern = NUMBERED_NAMES[type] || NUMBERED_NAMES.pin;
+  // The name around its number in the page's language: "Area " and "".
+  const [before, after = ''] = t(pattern, { n: '\u0000' }).split('\u0000');
+  let highest = 0;
+  for (const mark of marks) {
+    if (mark?.type !== type) continue;
+    const name = String(mark.name ?? mark.label ?? '');
+    if (!name.startsWith(before) || !name.endsWith(after)) continue;
+    const digits = name.slice(before.length, name.length - after.length);
+    if (/^[0-9]{1,6}$/.test(digits))
+      highest = Math.max(highest, Number(digits));
+  }
+  return t(pattern, { n: String(highest + 1) });
+}
+
 /** What a row calls a shape that has no name of its own: its kind. Its size is on the row's measure line. */
 export function drawMarkFallbackName(mark) {
   return t(SHAPE_NAMES[mark?.type] || SHAPE_NAMES.pin);
