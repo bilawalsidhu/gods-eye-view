@@ -108,7 +108,7 @@ test('a count on ground below the ellipsoid stays painted while its mounts are a
 test('a lone camera clear of the HUD keeps its icon when the count beside it is hidden', async () => {
   const hud = { overlapsHardUi: (rect) => rect.x < 200 };
   for (const paintedFirst of [true, false]) {
-    const cells = [cellAt('a', 200, 2), cellAt('b', 224, 1)];
+    const cells = [cellAt('a', 200, 2), cellAt('b', 234, 1)];
     const m = counts(() => m.update(cells, project));
     if (paintedFirst) paint(hud);
     m.update(cells, project);
@@ -127,8 +127,8 @@ test('a lone camera clear of the HUD keeps its icon when the count beside it is 
 });
 
 test('a count stays visible when a lone camera would move it under the HUD', async () => {
-  const cells = [cellAt('a', 200, 2), cellAt('b', 226, 1)];
-  const hud = { overlapsHardUi: (rect) => rect.x + rect.w > 218 };
+  const cells = [cellAt('a', 200, 2), cellAt('b', 234, 1)];
+  const hud = { overlapsHardUi: (rect) => rect.x + rect.w > 225 };
   const m = counts(() => m.update(cells, project));
   paint(hud);
   m.update(cells, project);
@@ -147,7 +147,7 @@ test('a count stays visible when a lone camera would move it under the HUD', asy
 
 test('a restored count includes the lone camera it still covers at the HUD edge', async () => {
   const cells = [cellAt('a', 200, 2), cellAt('b', 206, 1)];
-  const hud = { overlapsHardUi: (rect) => rect.x + rect.w > 214 };
+  const hud = { overlapsHardUi: (rect) => rect.x + rect.w > 221 };
   const scratch = {};
   const update = () =>
     m.update(cells, (p) => Object.assign(scratch, project(p)));
@@ -169,7 +169,7 @@ test('a restored count includes the lone camera it still covers at the HUD edge'
   m.dispose();
 });
 
-test('counts paint on the z4 surface-marker lane and stay within compact 24..34 px bounds', () => {
+test('counts paint on the z4 surface-marker lane and compact mode stays within 24..34 px bounds', () => {
   let registered = null;
   const m = createCountMarkers(
     (lane, paintFn, options) => {
@@ -179,6 +179,8 @@ test('counts paint on the z4 surface-marker lane and stay within compact 24..34 
     },
     'counts-compact',
     () => {},
+    undefined,
+    { compact: true },
   );
   assert.equal(registered.lane, 'surface-marker');
   assert.equal(registered.options.target, 'surface');

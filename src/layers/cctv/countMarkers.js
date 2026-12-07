@@ -7,59 +7,69 @@ import {
 } from '../../data/cctvCellCounts.js';
 import { WORLD_OVERLAY_STYLE } from '../../overlays/worldOverlayTokens.js';
 import {
+  CAMERA_GREEN,
   CCTV_COUNT_RING_HEX,
   CCTV_COUNT_TEXT_HEX,
+  COMPACT_COUNT_CAMERA_ICON,
   COUNT_CAMERA_ICON,
   CAMERA_ICON_PX,
   COUNT_MERGE_GAP_PX,
 } from './policy.js';
 import { liftedForHorizon } from '../../geo/horizon.js';
 
-// Diameter at one camera before applying the size limits, in CSS pixels.
-const COUNT_BASE_PX = 24;
-
-// Extra diameter for each tenfold increase in camera count.
-const COUNT_PX_PER_DECADE = 3;
-
-// Minimum height of a count marker in CSS pixels.
-const COUNT_MIN_HEIGHT_PX = 24;
-
-// Maximum height of a count marker in CSS pixels.
-const COUNT_MAX_HEIGHT_PX = 34;
-
-// Clear fill between the count and the inside of the ring, in CSS pixels.
-const COUNT_TEXT_PADDING_PX = 5;
-
-// Camera glyph renders only on larger pills so compact regional counts stay legible.
-const COUNT_GLYPH_MIN_HEIGHT_PX = 28;
-
-// Height of the camera glyph in the smallest glyphed pill and the largest pill.
-const COUNT_GLYPH_MIN_PX = 6;
-const COUNT_GLYPH_MAX_PX = 7.5;
-
-// Clear fill above the glyph in the smallest glyphed pill and the largest pill.
-const COUNT_GLYPH_TOP_MIN_PX = 2;
-const COUNT_GLYPH_TOP_MAX_PX = 3;
-
-// Clear fill between the glyph's top corners and the inside of the ring.
-const COUNT_GLYPH_PADDING_PX = 2;
-
-// The middle of the digits sits this share of the inner radius below the
-// marker's centre when a glyph is present, which leaves the glyph clear of the count.
-const COUNT_LABEL_DROP = 0.24;
-
 // Merge passes per view. A merged centre and wider label can reach a further
 // marker. The cap bounds work on motion ticks.
 const COUNT_MERGE_PASSES = 3;
-const FONT = WORLD_OVERLAY_STYLE.fontTrack;
 // Reserve the camera's landscape slot even while the map sprite is loading.
 const GLYPH_ASPECT = 1.5;
-const RING_PX = 1.25;
 const RIM_PX = 1;
-const STROKE_INSET = RIM_PX + RING_PX / 2;
 // Painted bounds of the camera art, scaled from its viewBox to source pixels.
 const GLYPH_SOURCE = [3.4, 13.4, 28.1, 19.5].map((v) => (v * 48) / 36);
 const GLYPH_SOURCE_ASPECT = 28.1 / 19.5;
+
+const DEFAULT_COUNT_STYLE = Object.freeze({
+  basePx: 38,
+  pxPerDecade: 5,
+  minHeightPx: 40,
+  maxHeightPx: 58,
+  textPaddingPx: 6,
+  glyphMinHeightPx: 0,
+  glyphMinPx: 7.5,
+  glyphMaxPx: 10,
+  glyphTopMinPx: 3,
+  glyphTopMaxPx: 4,
+  glyphPaddingPx: 2,
+  labelDrop: 0.2,
+  font: WORLD_OVERLAY_STYLE.fontTitle,
+  ringPx: 2,
+  rimStroke: 'rgba(8, 14, 20, 0.85)',
+  fill: '#0e1720',
+  ringStroke: CAMERA_GREEN,
+  textFill: CAMERA_GREEN,
+  spriteUrl: COUNT_CAMERA_ICON,
+});
+
+const COMPACT_COUNT_STYLE = Object.freeze({
+  basePx: 24,
+  pxPerDecade: 3,
+  minHeightPx: 24,
+  maxHeightPx: 34,
+  textPaddingPx: 5,
+  glyphMinHeightPx: 28,
+  glyphMinPx: 6,
+  glyphMaxPx: 7.5,
+  glyphTopMinPx: 2,
+  glyphTopMaxPx: 3,
+  glyphPaddingPx: 2,
+  labelDrop: 0.24,
+  font: WORLD_OVERLAY_STYLE.fontTrack,
+  ringPx: 1.25,
+  rimStroke: 'rgba(4, 12, 16, 0.92)',
+  fill: 'rgba(14, 23, 32, 0.8)',
+  ringStroke: CCTV_COUNT_RING_HEX,
+  textFill: CCTV_COUNT_TEXT_HEX,
+  spriteUrl: COMPACT_COUNT_CAMERA_ICON,
+});
 
 /** Merged camera groups and their last painted hit rectangles in CSS pixels. */
 export function createCountMarkers(
@@ -67,7 +77,12 @@ export function createCountMarkers(
   id,
   refreshView,
   keyholeAlpha,
+  styleOptions = null,
 ) {
+  const style = styleOptions?.compact
+    ? COMPACT_COUNT_STYLE
+    : DEFAULT_COUNT_STYLE;
+  const strokeInset = RIM_PX + style.ringPx / 2;
   let hardUi = null;
   let sprite = null;
   let spriteReady = false;
@@ -91,7 +106,7 @@ export function createCountMarkers(
       spriteReady = true;
       if (markers.length) lane?.requestPaint();
     };
-    sprite.src = COUNT_CAMERA_ICON;
+    sprite.src = style.spriteUrl;
   }
   fonts?.addEventListener?.('loadingdone', fontsLoaded);
 
@@ -111,48 +126,48 @@ export function createCountMarkers(
       measureCtx ??= globalThis.document
         .createElement('canvas')
         .getContext('2d');
-      measureCtx.font = FONT;
+      measureCtx.font = style.font;
       measureCtx.textBaseline = 'middle';
       metrics = measureCtx.measureText(text);
       textMetrics.set(text, metrics);
     }
-    const diameter = COUNT_BASE_PX + COUNT_PX_PER_DECADE * Math.log10(count);
+    const diameter = style.basePx + style.pxPerDecade * Math.log10(count);
     const clamped = Math.max(
-      COUNT_MIN_HEIGHT_PX,
-      Math.min(COUNT_MAX_HEIGHT_PX, diameter),
+      style.minHeightPx,
+      Math.min(style.maxHeightPx, diameter),
     );
     const height = 2 * Math.round(clamped / 2);
-    const showGlyph = height >= COUNT_GLYPH_MIN_HEIGHT_PX;
+    const showGlyph = height >= style.glyphMinHeightPx;
+    const glyphFloor = Math.max(style.minHeightPx, style.glyphMinHeightPx);
     const grown =
-      (height - COUNT_GLYPH_MIN_HEIGHT_PX) /
-      Math.max(1, COUNT_MAX_HEIGHT_PX - COUNT_GLYPH_MIN_HEIGHT_PX);
+      (height - glyphFloor) / Math.max(1, style.maxHeightPx - glyphFloor);
     const glyphHeight = showGlyph
-      ? COUNT_GLYPH_MIN_PX +
-        (COUNT_GLYPH_MAX_PX - COUNT_GLYPH_MIN_PX) * Math.max(0, grown)
+      ? style.glyphMinPx +
+        (style.glyphMaxPx - style.glyphMinPx) * Math.max(0, grown)
       : 0;
-    const radius = height / 2 - RIM_PX - RING_PX;
+    const radius = height / 2 - RIM_PX - style.ringPx;
     const glyphTop = showGlyph
-      ? COUNT_GLYPH_TOP_MIN_PX +
-        (COUNT_GLYPH_TOP_MAX_PX - COUNT_GLYPH_TOP_MIN_PX) * Math.max(0, grown) -
+      ? style.glyphTopMinPx +
+        (style.glyphTopMaxPx - style.glyphTopMinPx) * Math.max(0, grown) -
         radius
       : 0;
     const ascent = metrics.actualBoundingBoxAscent;
     const descent = metrics.actualBoundingBoxDescent;
     const labelY = showGlyph
-      ? COUNT_LABEL_DROP * radius + (ascent - descent) / 2
+      ? style.labelDrop * radius + (ascent - descent) / 2
       : (ascent - descent) / 2;
     // Each row must clear the ring at the edge where the circle is narrowest.
     const chordAt = (y) => 2 * Math.sqrt(Math.max(0, radius ** 2 - y ** 2));
     const glyphExtra = showGlyph
       ? glyphHeight * GLYPH_ASPECT +
-        2 * COUNT_GLYPH_PADDING_PX -
+        2 * style.glyphPaddingPx -
         chordAt(glyphTop)
       : 0;
     const extra = Math.max(
       0,
       Math.ceil(
         Math.max(
-          metrics.width + 2 * COUNT_TEXT_PADDING_PX - chordAt(labelY + descent),
+          metrics.width + 2 * style.textPaddingPx - chordAt(labelY + descent),
           glyphExtra,
         ),
       ),
@@ -317,7 +332,7 @@ export function createCountMarkers(
     let refresh = false;
     ctx.save();
     try {
-      ctx.font = FONT;
+      ctx.font = style.font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let i = 0; i < markers.length; i++) {
@@ -363,21 +378,21 @@ export function createCountMarkers(
         ctx.globalAlpha = marker.focus * fade;
         ctx.beginPath();
         ctx.roundRect(
-          rect.x + STROKE_INSET,
-          rect.y + STROKE_INSET,
-          rect.w - 2 * STROKE_INSET,
-          height - 2 * STROKE_INSET,
-          height / 2 - STROKE_INSET,
+          rect.x + strokeInset,
+          rect.y + strokeInset,
+          rect.w - 2 * strokeInset,
+          height - 2 * strokeInset,
+          height / 2 - strokeInset,
         );
-        ctx.strokeStyle = 'rgba(4, 12, 16, 0.92)';
-        ctx.lineWidth = RING_PX + 2 * RIM_PX;
+        ctx.strokeStyle = style.rimStroke;
+        ctx.lineWidth = style.ringPx + 2 * RIM_PX;
         ctx.stroke();
-        ctx.fillStyle = 'rgba(14, 23, 32, 0.8)';
+        ctx.fillStyle = style.fill;
         ctx.fill();
-        ctx.strokeStyle = CCTV_COUNT_RING_HEX;
-        ctx.lineWidth = RING_PX;
+        ctx.strokeStyle = style.ringStroke;
+        ctx.lineWidth = style.ringPx;
         ctx.stroke();
-        ctx.fillStyle = CCTV_COUNT_TEXT_HEX;
+        ctx.fillStyle = style.textFill;
         if (spriteReady && marker.glyphHeight > 0) {
           const width = marker.glyphHeight * GLYPH_SOURCE_ASPECT;
           ctx.drawImage(

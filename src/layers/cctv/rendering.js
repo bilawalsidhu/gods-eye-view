@@ -135,6 +135,7 @@ export function createRendering({
   services,
   parts,
   source,
+  presentation = null,
 }) {
   /**
    * The catalog's camera icons: an icon draw set, and the book the layer reads
@@ -169,6 +170,7 @@ export function createRendering({
       `cctv:${iconSets}:counts`,
       refreshViewFromCounts,
       services.overlays?.keyholeAlpha,
+      presentation?.countMarkers,
     );
     return set.id;
   }

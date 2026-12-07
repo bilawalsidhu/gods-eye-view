@@ -209,7 +209,11 @@ export function createApplicationCatalog({
           groundFloor: surface.groundFloor,
         }),
         createApplicationTraffic({ source: sources.traffic, surface }),
-        createApplicationCctv({ surface, source: sources.cctv }),
+        createApplicationCctv({
+          surface,
+          source: sources.cctv,
+          presentation: layerPresentation?.cctv ?? null,
+        }),
         createApplicationRadio({ surface, source: sources.radio }),
         createApplicationTransit({
           surface,
