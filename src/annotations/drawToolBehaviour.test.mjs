@@ -715,8 +715,8 @@ test('each drawn shape is a row whose actions reach the board, and fly-to is a n
         placeholder,
         hidden,
       })),
-      [{ id: 'a1', placeholder: 'Line · 950 m', hidden: false }],
-      'only hand-drawn marks are listed, an unnamed line by its length',
+      [{ id: 'a1', placeholder: 'Line', hidden: false }],
+      'only hand-drawn marks are listed, an unnamed one by its kind',
     );
     h.act('renameDrawMark', 'a1', 'Ridge walk');
     h.act('recolorDrawMark', 'a1', 'green');
@@ -811,7 +811,7 @@ test("row actions given to the tool show on the shapes they are for and run with
             { id: 'measure', icon: 'straighten', label: 'Measure Strait' },
           ],
         ],
-        ['l1', [{ id: 'tag', icon: 'sell', label: 'Tag Line · 9 km' }]],
+        ['l1', [{ id: 'tag', icon: 'sell', label: 'Tag Line' }]],
         ['p1', []],
       ],
     );
@@ -831,7 +831,7 @@ test("row actions given to the tool show on the shapes they are for and run with
           id: 'l1',
           shape: 'line',
           name: '',
-          title: 'Line · 9 km',
+          title: 'Line',
           geometry: {
             type: 'LineString',
             coordinates: [

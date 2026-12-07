@@ -202,7 +202,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
   assert.ok(directG6.enable.includes('rail'));
   assert.equal(directG6.enable.includes('bikeshare'), false);
 
-  // Constrained descent from G0 through G6 (max 5, 130 MB budget, no cctv).
+  // Constrained descent from G0 through G6 (max 6, 130 MB budget, no cctv).
   owned = new Set();
   const constrainedHydrated = new Set();
   const constrainedExpected = [
@@ -219,24 +219,41 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       'ais-live-vessels',
       'satellites',
       'weather-cyclones',
+      'earthquakes',
     ],
     [
       'flights',
       'military',
       'ais-live-vessels',
-      'earthquakes',
       'weather-cyclones',
+      'earthquakes',
+      'weather-radar',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'weather-radar',
+      'fire-perimeters',
+      'rail',
+    ],
+    [
+      'flights',
+      'military',
+      'ais-live-vessels',
+      'weather-radar',
+      'fire-perimeters',
+      'rail',
     ],
     [
       'flights',
       'military',
       'ais-live-vessels',
       'fire-perimeters',
-      'weather-radar',
+      'rail',
+      'transit',
     ],
-    ['flights', 'military', 'ais-live-vessels', 'fire-perimeters', 'rail'],
-    ['flights', 'military', 'ais-live-vessels', 'transit', 'rail'],
-    ['flights', 'military', 'ais-live-vessels', 'traffic', 'transit'],
+    ['flights', 'military', 'ais-live-vessels', 'rail', 'transit', 'traffic'],
   ];
   for (let band = 0; band <= 6; band++) {
     const plan = planSmartLayers({
@@ -260,7 +277,7 @@ test('desktop and constrained band sets match the policy tables over Boston', ()
       [...constrainedExpected[band]].sort(),
       `constrained band G${band}`,
     );
-    assert.ok(owned.size <= 5);
+    assert.ok(owned.size <= 6);
     assert.equal(owned.has('cctv'), false);
   }
 
@@ -605,7 +622,7 @@ test('keep-only roles never start, locked-off layers stay off, and allowlist exc
 });
 
 test('selected auto layer reserves a cap slot on constrained devices and allowCctvProbe suppresses repeat probes', () => {
-  // #13: With Satellites selected at G5 constrained (cap 5), total auto stays <= 5.
+  // #13: With Satellites selected at G5 constrained (cap 6), total auto stays <= 6.
   const constrainedWithSelectedSat = planSmartLayers({
     band: 5,
     profile: 'constrained',
@@ -621,8 +638,12 @@ test('selected auto layer reserves a cap slot on constrained devices and allowCc
     false,
     'selected satellite layer stays on',
   );
-  // 3 already owned (satellites + flights + vessels) + 2 enabled (military + transit) = 5.
-  assert.deepEqual(constrainedWithSelectedSat.enable, ['military', 'transit']);
+  // 3 already owned (satellites + flights + vessels) + 3 enabled (military + transit + rail) = 6.
+  assert.deepEqual(constrainedWithSelectedSat.enable, [
+    'military',
+    'transit',
+    'rail',
+  ]);
 
   // #16: When allowCctvProbe is false and catalog is still cold, do not probe again.
   const noRepeatProbe = planSmartLayers({

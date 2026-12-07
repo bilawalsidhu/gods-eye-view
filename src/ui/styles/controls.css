@@ -697,8 +697,9 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
 .draw-mark-row.hidden-mark .draw-mark-swatch {
   opacity: 0.45;
 }
-/* What an application's row action said (a measurement, a confirmation), under
-   the row; empty, it takes no room. */
+/* Under the row: the shape's own size, then what an application's row action
+   said (a count, a confirmation); an empty note takes no room. */
+.draw-mark-measure,
 .draw-mark-note {
   order: 2;
   flex-basis: 100%;

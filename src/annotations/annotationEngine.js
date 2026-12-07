@@ -15,13 +15,13 @@ import {
   resolveAnnotationTarget,
   sampleGroundHeight,
 } from './annotationResolver.js';
-import { ringCentroid } from './drawMode.js';
+import { pathLengthM, ringAreaM2, ringCentroid } from './drawMode.js';
 import {
   createWorkTrace,
   phaseTiming,
   recordWorkSlice,
 } from '../sources/phaseTiming.js';
-import { formatDistanceText } from '../data/distanceFormat.js';
+import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 import { ANNOTATION_COLORS } from './annotationPalette.js';
 
 /**
@@ -1601,8 +1601,26 @@ export function createAnnotationEngine({
       };
     }
 
+    // A hand-drawn area is measured once, from the ring as drawn, and keeps
+    // its size on its label as a drawn line keeps its length. A voice area
+    // handle (a state, a country) is not: its outline came from a boundary,
+    // often in parts with holes, and the main ring alone would mis-state it.
+    const measure =
+      type === 'area' &&
+      spec?.manual === true &&
+      spec.origin !== 'area' &&
+      Array.isArray(resolved.ring)
+        ? measureDrawnRing(resolved.ring)
+        : null;
     return {
       ...base,
+      ...(measure
+        ? {
+            label: composeAreaLabel(base.label, measure.areaM2),
+            areaM2: measure.areaM2,
+            perimeterM: measure.perimeterM,
+          }
+        : {}),
       anchor: { lon: resolved.lon, lat: resolved.lat, height: resolved.height },
       to: null,
       ring: resolved.ring || null,
@@ -1909,7 +1927,9 @@ export function createAnnotationEngine({
       anno.label =
         anno.type === 'route'
           ? composeRouteLabel(anno.name, anno.distanceM, null, 'manual', false)
-          : anno.name;
+          : Number.isFinite(anno.areaM2)
+            ? composeAreaLabel(anno.name, anno.areaM2)
+            : anno.name;
     }
     if (color !== undefined && COLORS.has(color)) anno.color = color;
     renderer.remove(anno);
@@ -2759,8 +2779,9 @@ function greatCircleM(a, b) {
   return greatCircleMeters(a, b);
 }
 
+/** Whole metres below 100 m (a 3 m line is not "0 m"), tens to 1 km. */
 function formatDistance(m) {
-  return formatDistanceText(m, { metreStep: 10 });
+  return formatDistanceText(m, { metreStep: 10, exactBelowM: 100 });
 }
 
 function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {
@@ -2780,6 +2801,31 @@ function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {
   if (fallback) metrics = `${dist} · direct line (no route)`;
   else metrics = min != null ? `${dist} · ${min} min ${word}` : dist;
   return baseLabel ? `${baseLabel} — ${metrics}` : metrics;
+}
+
+/** A drawn area's label: its name, then its size; the size alone when unnamed. */
+function composeAreaLabel(baseLabel, areaM2) {
+  const size = formatAreaText(areaM2);
+  if (!size) return baseLabel;
+  return baseLabel ? `${baseLabel} — ${size}` : size;
+}
+
+/**
+ * Size and perimeter of a drawn ring of [lon, lat] pairs, closing vertex or
+ * not. The size is `ringAreaM2`'s, the figure the person saw while drawing.
+ * @returns {{areaM2: number, perimeterM: number}|null}
+ */
+function measureDrawnRing(ring) {
+  const points = closedRingWithoutRepeat(ring).map(([lon, lat]) => ({
+    lon,
+    lat,
+  }));
+  if (points.length < 3) return null;
+  const areaM2 = ringAreaM2(points);
+  const perimeterM = pathLengthM([...points, points[0]]);
+  return Number.isFinite(areaM2) && Number.isFinite(perimeterM)
+    ? { areaM2, perimeterM }
+    : null;
 }
 
 function appendDistance(baseLabel, distM) {
