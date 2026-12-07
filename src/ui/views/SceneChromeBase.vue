@@ -21,6 +21,7 @@ import GlobeActions from './panels/GlobeActions.vue';
 import { useGlobeActionsStore } from '../stores/globeActions.js';
 import RenderFailure from './panels/RenderFailure.vue';
 import WorldTimeline from './panels/WorldTimeline.vue';
+import NavControl from './panels/NavControl.vue';
 
 defineProps({
   // false: the page draws its own world-time controls over the world
@@ -262,4 +263,5 @@ function onToastLeave(kind, event) {
   <ScreenAnnotations />
   <AwarenessDirection />
   <WorldTimeline :controls="worldTimelineControls" />
+  <NavControl />
 </template>
