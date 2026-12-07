@@ -5063,5 +5063,19 @@
   "That rectangle has no area — drag further.": "Esse retângulo não tem área — arraste mais longe.",
   "Rectangle": "Retângulo",
   "Freehand": "Mão livre",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Desenhe no mundo: clique em pontos (clique duplo ou Enter termina) ou arraste um retângulo ou um contorno à mão livre; Esc cancela"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Desenhe no mundo: clique em pontos (clique duplo ou Enter termina) ou arraste um retângulo ou um contorno à mão livre; Esc cancela",
+  "USGS Lakes & Reservoirs": "USGS: lagos e reservatórios",
+  "Water": "Água",
+  "USGS Rivers & Streams": "USGS: rios e riachos",
+  "Zoom in to a region to load river gauges": "Aproxime uma região para carregar os medidores de rios",
+  "USGS Springs": "USGS: nascentes",
+  "Discharge": "Vazão",
+  "USGS Water Data · refreshed hourly": "Dados hídricos do USGS · atualizados a cada hora",
+  "as of {time}": "em {time}",
+  "Gage height": "Altura linimétrica",
+  "Lake elevation above NGVD29": "Elevação do lago acima do NGVD29",
+  "Reading": "Leitura",
+  "Lake elevation above NAVD88": "Elevação do lago acima do NAVD88",
+  "Lake/reservoir stage": "Nível do lago/reservatório",
+  "No current reading": "Sem leitura atual"
 }

@@ -473,7 +473,7 @@ Layers and map sources. **Most have a keyless path, and most of those need no co
 
 **Weather, keyless.** **Wind** animates 10 m forecast flow from NOAA GFS or ECMWF IFS, with an optional color field and a reading at map center. **Rain radar**, **Satellite clouds** and **Lightning density** are observations on one history timeline: the world timeline moves through them (drag back, **Play**, **Live**), and Inspect's Weather card shows each reading and its age; **Cyclone advisories** draw NHC and CPHC positions, forecast tracks and cones, and JTWC warnings with their 34-knot wind danger areas for the other basins. On Google 3D Tiles the observed layers float above the city as translucent shells, sharpened around your view.
 
-In the app, **Data Layers** groups them as Movement, Cameras, Infrastructure, Events, Weather and Audio; Directions sits in the separate **Tools** panel with Draw, Import and Workflows. OSM Places has no row: the voice search turns it on.
+In the app, **Data Layers** groups them as Movement, Cameras, Infrastructure, Water, Events, Weather and Audio; Directions sits in the separate **Tools** panel with Draw, Import and Workflows. OSM Places has no row: the voice search turns it on.
 
 **The basemap ladder — what each tier buys you:**
 

@@ -5390,5 +5390,19 @@
   "That rectangle has no area — drag further.": "هذا المستطيل بلا مساحة — اسحب أبعد.",
   "Rectangle": "مستطيل",
   "Freehand": "رسم حر",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء",
+  "Zoom in to a region to load river gauges": "قرّب إلى منطقة لتحميل محطات قياس الأنهار",
+  "Water": "المياه",
+  "USGS Springs": "USGS: الينابيع",
+  "USGS Lakes & Reservoirs": "USGS: البحيرات والخزانات",
+  "USGS Rivers & Streams": "USGS: الأنهار والجداول",
+  "Discharge": "التصريف",
+  "USGS Water Data · refreshed hourly": "بيانات المياه من USGS · تُحدَّث كل ساعة",
+  "as of {time}": "عند {time}",
+  "Gage height": "ارتفاع المقياس",
+  "Lake elevation above NGVD29": "ارتفاع البحيرة فوق NGVD29",
+  "Reading": "القراءة",
+  "Lake elevation above NAVD88": "ارتفاع البحيرة فوق NAVD88",
+  "Lake/reservoir stage": "منسوب البحيرة/الخزان",
+  "No current reading": "لا توجد قراءة حالية"
 }

@@ -5172,5 +5172,19 @@
   "That rectangle has no area — drag further.": "У этого прямоугольника нет площади — тяните дальше.",
   "Rectangle": "Прямоугольник",
   "Freehand": "От руки",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена",
+  "Water": "Вода",
+  "USGS Springs": "USGS: родники",
+  "Zoom in to a region to load river gauges": "Приблизьте регион, чтобы загрузить речные датчики",
+  "USGS Lakes & Reservoirs": "USGS: озёра и водохранилища",
+  "USGS Rivers & Streams": "USGS: реки и ручьи",
+  "Discharge": "Расход воды",
+  "USGS Water Data · refreshed hourly": "Данные USGS о воде · обновляются ежечасно",
+  "as of {time}": "на {time}",
+  "Gage height": "Уровень воды",
+  "Lake elevation above NGVD29": "Высота озера над NGVD29",
+  "Reading": "Показание",
+  "Lake elevation above NAVD88": "Высота озера над NAVD88",
+  "Lake/reservoir stage": "Уровень озера/водохранилища",
+  "No current reading": "Нет текущих показаний"
 }

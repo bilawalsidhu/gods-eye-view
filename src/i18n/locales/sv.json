@@ -4954,5 +4954,19 @@
   "That rectangle has no area — drag further.": "Den rektangeln har ingen yta – dra längre.",
   "Rectangle": "Rektangel",
   "Freehand": "Frihand",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter",
+  "USGS Lakes & Reservoirs": "USGS sjöar och reservoarer",
+  "Zoom in to a region to load river gauges": "Zooma in på en region för att läsa in flodmätare",
+  "USGS Rivers & Streams": "USGS floder och vattendrag",
+  "USGS Springs": "USGS källor",
+  "Water": "Vatten",
+  "Discharge": "Flöde",
+  "USGS Water Data · refreshed hourly": "USGS vattendata · uppdateras varje timme",
+  "as of {time}": "per {time}",
+  "Gage height": "Vattenstånd",
+  "Lake elevation above NGVD29": "Sjöns höjd över NGVD29",
+  "Reading": "Avläsning",
+  "Lake elevation above NAVD88": "Sjöns höjd över NAVD88",
+  "Lake/reservoir stage": "Sjö-/magasinsnivå",
+  "No current reading": "Ingen aktuell avläsning"
 }
