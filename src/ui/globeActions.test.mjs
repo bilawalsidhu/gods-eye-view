@@ -76,6 +76,56 @@ test('the tilt and compass buttons show the published camera', async (t) => {
   assert.equal(north.style.getPropertyValue('--camera-heading'), '');
 });
 
+test('the compass renders north-lock states, padlock SVG, ARIA, and routes toggleNorthLock', async (t) => {
+  const { calls, store } = mount(t);
+  const toggleToken = store.connect({
+    toggleNorthLock: () => calls.push('toggleNorthLock'),
+  });
+  t.after(() => store.detach(toggleToken));
+  const north = $('north-up-view');
+
+  // Before northLocked publishes: no aria-pressed, no padlock SVG.
+  assert.equal(north.hasAttribute('aria-pressed'), false);
+  assert.equal(north.hasAttribute('data-north-locked'), false);
+  assert.equal(north.querySelector('.camera-compass-lock'), null);
+
+  // Locked at 0°
+  store.publishCamera({ tilted: false, heading: 0, northLocked: true });
+  await nextTick();
+  assert.equal(north.getAttribute('aria-pressed'), 'true');
+  assert.equal(north.getAttribute('data-north-locked'), 'true');
+  assert.equal(north.getAttribute('data-north-up'), 'true');
+  assert.equal(north.getAttribute('aria-label'), 'North lock');
+  assert.equal(north.getAttribute('title'), 'Unlock map rotation');
+  assert.ok(north.querySelector('.camera-compass-lock'));
+
+  // Unlocked at 0° (distinct from locked!)
+  store.publishCamera({ tilted: false, heading: 0, northLocked: false });
+  await nextTick();
+  assert.equal(north.getAttribute('aria-pressed'), 'false');
+  assert.equal(north.getAttribute('data-north-locked'), 'false');
+  assert.equal(north.getAttribute('data-north-up'), 'true');
+  assert.equal(north.getAttribute('aria-label'), 'North lock');
+  assert.equal(north.getAttribute('title'), 'Snap to north and lock');
+
+  // Unlocked and rotated to 47°
+  store.publishCamera({ tilted: false, heading: 47, northLocked: false });
+  await nextTick();
+  assert.equal(north.getAttribute('aria-pressed'), 'false');
+  assert.equal(north.getAttribute('data-north-locked'), 'false');
+  assert.equal(north.getAttribute('data-north-up'), 'false');
+  assert.equal(north.style.getPropertyValue('--camera-heading'), '47deg');
+  assert.equal(
+    north.getAttribute('aria-label'),
+    'North lock. Current heading 47 degrees',
+  );
+  assert.equal(north.getAttribute('title'), 'Snap to north and lock');
+
+  // Clicking routes through toggleNorthLock when connected.
+  north.click();
+  assert.deepEqual(calls, ['toggleNorthLock']);
+});
+
 test('a clear under way marks the button busy and keeps it focusable', async (t) => {
   const { store, token } = mount(t);
   const clear = $('clear-selected-layers');

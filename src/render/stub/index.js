@@ -269,6 +269,7 @@ export function createStubRenderer(options = {}) {
     drawnPosition: (ref, aheadMs) => drawnPosition(ref, aheadMs),
     thresholds: capabilities.has('cameraChangeThreshold'),
     framing: capabilities.has('keepEarthFramed'),
+    northLock: capabilities.has('northLock'),
   });
   camera.setViewRectangle(viewRectangle);
   if (capabilities.has('followFrame'))
