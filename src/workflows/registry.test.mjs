@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CORE_WORKFLOWS } from './coreWorkflows.js';
 import {
+  cleanControlValue,
   createWorkflowRegistry,
+  defaultParams,
   defineWorkflow,
   scopeFits,
   workflowApplies,
@@ -272,4 +274,62 @@ test('a workflow applies by scope, then by geometry and layers when it names the
     true,
     'no geometry or layers named: any',
   );
+});
+
+test('chips, segmented and slider controls pick among their options; a chips default is a list, copied', () => {
+  const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
+  const control = (extra) =>
+    defineWorkflow(cctv({ controls: [{ param: 'x', options, ...extra }] }))
+      .controls[0];
+  const initial = ['a', 'c'];
+  const chips = control({ kind: 'chips', default: initial });
+  initial.push('b');
+  assert.deepEqual(chips.default, ['a', 'c']);
+  assert.equal(Object.isFrozen(chips.default), true);
+  const def = defineWorkflow(
+    cctv({
+      controls: [{ param: 'x', kind: 'chips', options, default: ['a'] }],
+    }),
+  );
+  const params = defaultParams(def);
+  params.x.push('b');
+  assert.deepEqual(defaultParams(def).x, ['a'], 'each Setup gets its own list');
+
+  assert.throws(() => control({ kind: 'chips', default: 'a' }), /list/);
+  assert.throws(() => control({ kind: 'chips', default: ['z'] }), /list/);
+  assert.throws(
+    () => control({ kind: 'segmented', default: 'z' }),
+    /one of its options/,
+  );
+  assert.throws(
+    () => control({ kind: 'slider', default: 'z' }),
+    /one of its options/,
+  );
+  assert.throws(() => control({ kind: 'segmented', options: [] }), /options/);
+  assert.throws(
+    () => control({ kind: 'slider', options: [{ value: 'a' }] }),
+    /two or more/,
+  );
+  assert.doesNotThrow(() => control({ kind: 'slider', default: 'b' }));
+});
+
+test('a run takes each control’s value cleaned: numbers in range, choices among the options', () => {
+  const options = [{ value: 'a' }, { value: 'b' }, { value: 'c' }];
+  const number = { kind: 'number', min: 1, max: 9, default: 5 };
+  assert.equal(cleanControlValue(number, 50), 9);
+  assert.equal(cleanControlValue(number, ''), 5);
+  assert.equal(cleanControlValue(number, 'x'), 5);
+  const chips = { kind: 'chips', options, default: ['a'] };
+  assert.deepEqual(cleanControlValue(chips, ['c', 'z', 'a']), ['a', 'c']);
+  assert.deepEqual(cleanControlValue(chips, 'a'), [], 'a list or nothing');
+  const slider = { kind: 'slider', options, default: 'b' };
+  assert.equal(cleanControlValue(slider, 'c'), 'c');
+  assert.equal(cleanControlValue(slider, 'z'), 'b');
+  const select = { kind: 'select', options, default: 'b' };
+  assert.equal(
+    cleanControlValue(select, 'z'),
+    'z',
+    'a select keeps what it holds',
+  );
+  assert.equal(cleanControlValue({ kind: 'text' }, ' x '), ' x ');
 });

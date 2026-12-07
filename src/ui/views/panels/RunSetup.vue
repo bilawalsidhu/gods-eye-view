@@ -6,8 +6,11 @@
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { t, translateKnown } from '../../../i18n/index.js';
-import { scopeFits } from '../../../workflows/registry.js';
+import { cleanControlValue, scopeFits } from '../../../workflows/registry.js';
 import { useRunsStore } from '../../stores/runs.js';
+import RowSlider from '../../layerPanel/RowSlider.vue';
+import RowSwitch from '../../layerPanel/RowSwitch.vue';
+import RailChips from '../../rail/RailChips.vue';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
@@ -26,6 +29,46 @@ const running = computed(() => runs.value.some((run) => run.workflowId === setup
 // A control with `when` shows only while the control it names holds that value.
 const shownControls = computed(() => (def.value?.controls ?? []).filter((control) => !control.when || values.value[control.when.param] === control.when.value));
 const choicesOf = (control) => control.options.map((option) => ({ value: option.value, label: translateKnown(option.label ?? option.value) }));
+const labelOf = (control) => translateKnown(control.label ?? control.param);
+// Chips, segmented and slider controls wear the Data Layers rows' look.
+const ROW_KINDS = ['chips', 'segmented', 'slider'];
+
+// Chips pick any number of options, kept in the options' order; they wrap
+// onto new lines rather than scroll sideways.
+function chipsOf(control) {
+  const picked = values.value[control.param] ?? [];
+  const group = labelOf(control);
+  return choicesOf(control).map((option) => ({ id: option.value, label: option.label, active: picked.includes(option.value), group }));
+}
+function toggleChip(control, value) {
+  const picked = new Set(values.value[control.param] ?? []);
+  if (picked.has(value)) picked.delete(value);
+  else picked.add(value);
+  values.value[control.param] = control.options.map((option) => option.value).filter((v) => picked.has(v));
+}
+function segmentedOf(control) {
+  const label = labelOf(control);
+  return { id: control.param, label, ariaLabel: label, options: choicesOf(control).map((option) => ({ id: option.value, label: option.label, active: values.value[control.param] === option.value })) };
+}
+// A slider steps through its options; the value shown is the chosen option's.
+function sliderOf(control) {
+  const choices = choicesOf(control);
+  const last = choices.length - 1;
+  let index = choices.findIndex((option) => option.value === values.value[control.param]);
+  if (index < 0) index = Math.max(0, choices.findIndex((option) => option.value === control.default));
+  const label = labelOf(control);
+  return {
+    id: control.param,
+    label,
+    ariaLabel: label,
+    valueText: choices[index]?.label ?? '',
+    min: 0,
+    max: last,
+    step: 1,
+    value: index,
+    ticks: choices.map((option, at) => ({ at: at / last, label: option.label })),
+  };
+}
 
 // The select shows the place a run uses: when the chosen one goes, the first.
 watch(
@@ -38,17 +81,6 @@ watch(
 watch(setupWorkflowId, () => {
   message.value = '';
 });
-
-function clamp(control, value) {
-  if (control.kind !== 'number') return value;
-  // An emptied field asks for nothing: the control's default.
-  if (value === '' || value == null) return control.default;
-  let number = Number(value);
-  if (!Number.isFinite(number)) return control.default;
-  if (control.min !== undefined) number = Math.max(control.min, number);
-  if (control.max !== undefined) number = Math.min(control.max, number);
-  return number;
-}
 
 function run() {
   const workflow = def.value;
@@ -63,7 +95,7 @@ function run() {
     return;
   }
   const params = values.value;
-  const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, clamp(c, params[c.param])]));
+  const clean = Object.fromEntries(workflow.controls.filter((c) => params[c.param] !== undefined).map((c) => [c.param, cleanControlValue(c, params[c.param])]));
   const { error } = store.start({ workflowId: workflow.workflowId, params: clean, scope, origin: 'ui' });
   if (error?.code === 'busy') message.value = t('{name} is already running.', { name: translateKnown(workflow.title) });
   else if (error) message.value = t('{name} could not start.', { name: translateKnown(workflow.title) });
@@ -90,6 +122,11 @@ function run() {
           <UiCheckbox v-if="control.kind === 'toggle'" v-model="values[control.param]" class="run-setup__field" :data-param="control.param" trailing>
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
           </UiCheckbox>
+          <div v-else-if="ROW_KINDS.includes(control.kind)" class="data-toggle-controls run-setup__options" :data-param="control.param" :data-control-kind="control.kind">
+            <RailChips v-if="control.kind === 'chips'" :chips="chipsOf(control)" :on-select="(chip) => toggleChip(control, chip.id)" />
+            <RowSwitch v-else-if="control.kind === 'segmented'" :segmented="segmentedOf(control)" :on-select="(value) => (values[control.param] = value)" />
+            <RowSlider v-else :slider="sliderOf(control)" :on-input="(index) => (values[control.param] = control.options[index]?.value ?? control.default)" />
+          </div>
           <label v-else class="run-setup__field" :data-param="control.param">
             <span>{{ translateKnown(control.label ?? control.param) }}</span>
             <input v-if="control.kind === 'number'" v-model.number="values[control.param]" type="number" :min="control.min" :max="control.max" :step="control.step ?? 'any'" />

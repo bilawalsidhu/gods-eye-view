@@ -163,8 +163,16 @@ test('the newest shown hand-drawn shape is the drawn scope, by its name or its k
       { lat: 0, lon: 0 },
       { lat: 1, lon: 1 },
     ],
+    outline: {
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [1, 1],
+      ],
+    },
     name: 'Fence',
     drawn: true,
+    markId: 'l1',
   });
   const scope = drawnScope([
     area({ name: 'Depot' }),
@@ -295,8 +303,10 @@ test('a dropped pin is the drawn place, as a point, and the newest drawing wins'
       kind: 'aoi',
       geometry: 'point',
       positions: [{ lat: 50, lon: 30 }],
+      outline: { type: 'Point', coordinates: [30, 50] },
       name: 'Spot',
       drawn: true,
+      markId: 'p',
     },
   });
   assert.equal(drawnScope([area(), pin]).geometry, 'point');

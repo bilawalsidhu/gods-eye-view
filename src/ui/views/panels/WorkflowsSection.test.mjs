@@ -84,8 +84,8 @@ function mountBoth(t, pinia) {
   t.after(() => app.unmount());
 }
 
-function mount(t, { scopes = [SELECTED, VIEW] } = {}) {
-  const registry = registryWith([DARK_SHIPS]);
+function mount(t, { scopes = [SELECTED, VIEW], extra = [] } = {}) {
+  const registry = registryWith([DARK_SHIPS, ...extra]);
   const runs = createRuns({
     registry,
     catalog: composeCatalog({
@@ -329,4 +329,123 @@ test('a drawn shape’s card opens Setup on that shape, with its size under the 
   assert.equal($('.run-setup__place-detail').textContent, '26.8 ha · perimeter 2.1 km');
   await run('dark_ships');
   assert.equal(runs.list()[0].resolvedInput.scope.name, 'Yard');
+});
+
+// Recent Imagery's settings as Setup controls: the Data Layers rows' chips,
+// segmented switch and stepped slider.
+const IMAGERY = {
+  workflowId: 'imagery_here',
+  tool: 'find_cctv_cameras',
+  title: 'Imagery here',
+  group: 'detect',
+  appliesTo: { scopes: ['scene', 'entity'] },
+  controls: [
+    {
+      param: 'satellites',
+      kind: 'chips',
+      label: 'Satellites',
+      options: [{ value: 's2', label: 'S2' }, { value: 'l8', label: 'L8' }, { value: 's1', label: 'S1' }],
+      default: ['s2', 's1'],
+    },
+    {
+      param: 'detail',
+      kind: 'segmented',
+      label: 'Detail',
+      options: [{ value: '10m', label: '10 m' }, { value: '30m', label: '30 m' }, { value: '250m', label: '250 m' }],
+      default: '30m',
+    },
+    {
+      param: 'maxCloud',
+      kind: 'slider',
+      label: 'Max cloud',
+      options: [{ value: 'any', label: 'Any' }, { value: '80', label: '80' }, { value: '50', label: '50' }, { value: '20', label: '20' }],
+      default: 'any',
+    },
+  ],
+};
+
+test('chips, segmented and slider controls wear the Data Layers rows’ look and run with what they show', async (t) => {
+  const { runs, store } = mount(t, { extra: [IMAGERY] });
+  await choose('imagery_here');
+  const form = setup('imagery_here');
+  const chips = form.querySelector('[data-param="satellites"]');
+  assert.equal(chips.dataset.controlKind, 'chips');
+  assert.ok(chips.classList.contains('data-toggle-controls'), 'the rows’ wrapping container, never a sideways scroll');
+  const group = chips.querySelector('[role="group"]');
+  assert.equal(document.getElementById(group.getAttribute('aria-labelledby')).textContent, 'Satellites');
+  const pressed = () => [...chips.querySelectorAll('.data-toggle-chip')].map((chip) => `${chip.textContent}:${chip.getAttribute('aria-pressed')}`);
+  assert.deepEqual(pressed(), ['S2:true', 'L8:false', 'S1:true']);
+  chips.querySelector('[data-chip-id="l8"]').click();
+  chips.querySelector('[data-chip-id="s2"]').click();
+  await nextTick();
+  assert.deepEqual(pressed(), ['S2:false', 'L8:true', 'S1:true']);
+
+  const detail = form.querySelector('[data-param="detail"]');
+  assert.equal(detail.querySelector('.gev-segment.active').textContent, '30 m');
+  detail.querySelector('[data-chip-id="10m"]').click();
+  await nextTick();
+  assert.equal(detail.querySelector('.gev-segment.active').textContent, '10 m');
+
+  const cloud = form.querySelector('[data-param="maxCloud"]');
+  const slider = cloud.querySelector('input[type="range"]');
+  assert.deepEqual([slider.min, slider.max, slider.value], ['0', '3', '0']);
+  assert.equal(cloud.querySelector('.data-toggle-slider-value').textContent, 'Any');
+  assert.deepEqual([...cloud.querySelectorAll('.data-toggle-slider-tick')].map((tick) => tick.textContent), ['Any', '80', '50', '20']);
+  slider.value = '2';
+  slider.dispatchEvent(new Event('input'));
+  await nextTick();
+  assert.equal(cloud.querySelector('.data-toggle-slider-value').textContent, '50');
+
+  await run('imagery_here');
+  assert.deepEqual(runs.list()[0].resolvedInput.params, { satellites: ['l8', 's1'], detail: '10m', maxCloud: '50' });
+  assert.deepEqual(IMAGERY.controls[0].default, ['s2', 's1'], 'a default list is never changed in place');
+  assert.deepEqual(store.settingsOf({ workflowId: 'imagery_here' }).satellites, ['l8', 's1'], 'Setup keeps what was picked');
+});
+
+test('a chips value from elsewhere runs as its options, in their order', async (t) => {
+  const { runs, store } = mount(t, { extra: [IMAGERY] });
+  store.openSetup('imagery_here', { params: { satellites: ['s1', 'gone', 's2'], detail: 'gone' } });
+  await nextTick();
+  await run('imagery_here');
+  const { params } = runs.list()[0].resolvedInput;
+  assert.deepEqual(params.satellites, ['s2', 's1']);
+  assert.equal(params.detail, '30m', 'a choice that is not an option runs as the default');
+});
+
+test('Setup opened on a place the app does not list shows it first, runs on it, and drops it on close', async (t) => {
+  const { runs, store } = mount(t);
+  const shared = {
+    kind: 'scene',
+    bounds: { west: 10, south: 50, east: 11, north: 51 },
+    name: 'Shared area',
+  };
+  store.openSetup('live_cameras', {
+    place: { label: 'Shared area', scope: shared },
+  });
+  await nextTick();
+  const places = () =>
+    [...document.querySelectorAll('.workflow-scope__select option')].map(
+      (o) => o.textContent,
+    );
+  assert.deepEqual(places(), [
+    'Shared area',
+    'Selected: Congress at 6th',
+    'This view',
+  ]);
+  assert.equal($('.workflow-scope__select').value, 'given');
+  await run('live_cameras');
+  assert.deepEqual(runs.list()[0].resolvedInput.scope.bounds, shared.bounds);
+  assert.deepEqual(
+    store.scopeOptions.map((option) => option.key),
+    ['selected', 'view'],
+    'the run took Setup’s place, and the given place went with it',
+  );
+  store.openSetup('live_cameras', {
+    place: { label: 'Shared area', scope: shared },
+  });
+  store.closeSetup();
+  assert.equal(
+    store.scopes().some((option) => option.key === 'given'),
+    false,
+  );
 });

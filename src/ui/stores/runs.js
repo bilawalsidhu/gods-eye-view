@@ -8,6 +8,9 @@ import { defaultParams, scopeFits } from '../../workflows/registry.js';
  * flies the camera or opens an item, and where a run can start (`scopes`).
  * Records are the runs' own frozen objects, held as they are.
  */
+/** The key of a place Setup was opened on that the app does not list. */
+export const GIVEN_PLACE_KEY = 'given';
+
 export const useRunsStore = defineStore('gev-runs', () => {
   /** Runs, newest first. */
   const runs = shallowRef([]);
@@ -34,6 +37,14 @@ export const useRunsStore = defineStore('gev-runs', () => {
   const setupScopeKey = ref('');
   /** Each workflow's settings as Setup last showed them, for the page's life. */
   const settings = reactive({});
+  /**
+   * A place Setup was opened on that the app does not list (a shared area,
+   * a site's outline, a run's own place): `{key, label, detail, scope}`,
+   * first among the places while that Setup shows.
+   */
+  const givenPlace = shallowRef(null);
+  // The places the app last published, without the given one.
+  let listed = [];
   let host = null;
   let offs = [];
 
@@ -58,19 +69,28 @@ export const useRunsStore = defineStore('gev-runs', () => {
       host.registry.subscribe((list) => {
         workflows.value = list;
         if (!list.some((def) => def.workflowId === setupWorkflowId.value))
-          setupWorkflowId.value = null;
+          closeSetup();
       }),
     ];
   }
 
+  const optionOf = ({ key, label, detail, markId }) => ({
+    key,
+    label,
+    detail: detail || '',
+    markId: markId ?? null,
+  });
+
   /** Replace the listed places a run can start from, when they changed. */
   function publishScopes(list) {
-    const next = (list ?? []).map(({ key, label, detail, markId }) => ({
-      key,
-      label,
-      detail: detail || '',
-      markId: markId ?? null,
-    }));
+    listed = (list ?? []).map(optionOf);
+    showPlaces();
+  }
+
+  function showPlaces() {
+    const next = givenPlace.value
+      ? [optionOf(givenPlace.value), ...listed]
+      : listed;
     const same =
       next.length === scopeOptions.value.length &&
       next.every((option, i) =>
@@ -96,13 +116,26 @@ export const useRunsStore = defineStore('gev-runs', () => {
   /**
    * Show a workflow's Setup in Context ▸ Runs. `params` (a run's, to set it
    * up again) replace its settings; `scopeKey` picks where it runs, or
-   * `markId` the drawn shape it runs on.
+   * `markId` the drawn shape it runs on, or `place` (`{label, scope,
+   * detail?}`, a scope the app does not list) is added first and picked.
    */
-  function openSetup(workflowId, { params, scopeKey, markId } = {}) {
+  function openSetup(workflowId, { params, scopeKey, markId, place } = {}) {
     const def = workflows.value.find((item) => item.workflowId === workflowId);
     if (!def) return false;
     if (params) settings[workflowId] = { ...defaultParams(def), ...params };
     else settingsOf(def);
+    const given =
+      place?.scope && typeof place.label === 'string' && place.label
+        ? {
+            key: GIVEN_PLACE_KEY,
+            label: place.label,
+            detail: place.detail || '',
+            scope: place.scope,
+          }
+        : null;
+    givenPlace.value = given;
+    showPlaces();
+    if (given) scopeKey = GIVEN_PLACE_KEY;
     if (markId) {
       // The places as they are now: a shape drawn a moment ago is listed.
       publishScopes(host?.scopes?.() ?? []);
@@ -118,6 +151,10 @@ export const useRunsStore = defineStore('gev-runs', () => {
 
   function closeSetup() {
     setupWorkflowId.value = null;
+    if (givenPlace.value) {
+      givenPlace.value = null;
+      showPlaces();
+    }
   }
 
   /** The workflows that can run on drawn shape `markId`, as it is now. */
@@ -138,7 +175,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
     try {
       const run = host.runs.start(request);
       // The run shows in place of its Setup.
-      setupWorkflowId.value = null;
+      closeSetup();
       reveal(run.runId);
       return { run };
     } catch (error) {
@@ -176,7 +213,7 @@ export const useRunsStore = defineStore('gev-runs', () => {
       shown.value = false;
     },
     select: (runId) => {
-      setupWorkflowId.value = null;
+      closeSetup();
       selectedRunId.value = runId;
     },
     cancel: (runId) => host?.runs.cancel(runId) ?? false,
@@ -208,7 +245,11 @@ export const useRunsStore = defineStore('gev-runs', () => {
     /** Open an evidence item: `{layerId, id}`. */
     open: (target) => host?.open?.(target),
     /** Where a run can start now: `[{key, label, scope}]`, best first. */
-    scopes: () => host?.scopes?.() ?? [],
+    /** Where a run can start now, the given place first. */
+    scopes: () => [
+      ...(givenPlace.value ? [givenPlace.value] : []),
+      ...(host?.scopes?.() ?? []),
+    ],
     available: () => Boolean(host),
   };
 });
