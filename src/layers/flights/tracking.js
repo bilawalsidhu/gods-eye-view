@@ -1,4 +1,5 @@
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
+import { selectedGroundPoints } from './placed.js';
 import {
   entityFollowTarget,
   followedOf,
@@ -1261,6 +1262,12 @@ export function createTracking({
     const iconPosition = icons.position(icao24, t, vec());
     const iconCourse = icons.course(icao24, t);
     flightState._displayCourse.set(icao24, iconCourse);
+    // The ground under it is asked for now, on its own: the next poll would
+    // ask only when it comes in, behind every other contact's cells, and
+    // until then nothing keeps a low aircraft over the ground.
+    services.groundFloor.resolveGroundFloorCells?.(
+      selectedGroundPoints(info, iconPosition),
+    );
     flightState._trackedIcao = icao24;
     parts.icons?._applyIconPresentation?.(icao24);
     _resetTrackedSelectionState(); // fresh selection: enter at the ENTER ceiling, full load-retry budget

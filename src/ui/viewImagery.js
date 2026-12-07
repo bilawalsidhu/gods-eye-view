@@ -1,7 +1,8 @@
 /**
- * Context's Recent Imagery row: whether the view has a clear 30 m day in the
- * layer's recent window, read while Context shows the view and the layer is
- * off. The row only offers the layer; a tap on it is what turns it on.
+ * Context's Recent Imagery row: whether the view has a clear 10 m or 30 m
+ * day in the layer's recent window, read while Context shows the view and
+ * the layer is off. The row only offers the layer; a tap on it is what turns
+ * it on.
  * @module ui/viewImagery
  */
 import { createLru } from '../data/lru.js';
@@ -9,6 +10,7 @@ import {
   boxFromDegrees,
   boxKey,
   lonSpanDeg,
+  tenMetreAllowed,
   validateBox,
 } from '../layers/recentImagery/model.js';
 
@@ -42,11 +44,13 @@ export function viewImageryBox(view, tier) {
  * The box the catalog is asked about: the view snapped outward to a
  * power-of-two degree grid, 1/16 to 1/8 of its larger side, so a small pan
  * keeps the same query. A finer grid when that box exceeds the layer's
- * limit; the view itself when every grid does.
+ * limit, or the 10 m limit the view is within (Sentinel-2 is searched only
+ * within it); the view itself when every grid does.
  * @param {object} box A valid degrees box.
  * @returns {object}
  */
 export function imageryQueryBox(box) {
+  const tenMetre = tenMetreAllowed(box);
   const span = Math.max(lonSpanDeg(box.west, box.east), box.north - box.south);
   for (
     let step = 2 ** Math.floor(Math.log2(span / GRID_CELLS));
@@ -59,7 +63,8 @@ export function imageryQueryBox(box) {
       east: Math.ceil(box.east / step) * step,
       north: Math.ceil(box.north / step) * step,
     });
-    if (result.ok) return result.box;
+    if (result.ok && (!tenMetre || tenMetreAllowed(result.box)))
+      return result.box;
   }
   return box;
 }
@@ -136,8 +141,8 @@ export function createViewImagery({ search, rank, publish, clock = Date.now }) {
   }
 
   /**
-   * @param {{ shown: boolean, layerOn: boolean, moving: boolean, view: object | null, tier: object | null, windowDay: string | null }} input
-   *   `windowDay`: the UTC day the layer's window ends on (`clearDayWindow`).
+   * @param {{ shown: boolean, layerOn: boolean, moving: boolean, view: object | null, tier: object | null, clearWindow: string | null }} input
+   *   `clearWindow`: the layer's window day and sources (`clearDayWindow`).
    */
   function update(input) {
     const view =
@@ -151,7 +156,7 @@ export function createViewImagery({ search, rank, publish, clock = Date.now }) {
       return;
     }
     const query = imageryQueryBox(view);
-    const key = `${input.windowDay} ${boxKey(query)}`;
+    const key = `${input.clearWindow} ${boxKey(query)}`;
     // A failed view is read again once the view has been elsewhere.
     if (current?.key !== key) failedKey = null;
     current = { key, view, moving: input.moving };

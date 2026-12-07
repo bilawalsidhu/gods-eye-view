@@ -15,13 +15,13 @@ import {
   resolveAnnotationTarget,
   sampleGroundHeight,
 } from './annotationResolver.js';
-import { ringCentroid } from './drawMode.js';
+import { pathLengthM, ringAreaM2, ringCentroid } from './drawMode.js';
 import {
   createWorkTrace,
   phaseTiming,
   recordWorkSlice,
 } from '../sources/phaseTiming.js';
-import { formatDistanceText } from '../data/distanceFormat.js';
+import { formatAreaText, formatDistanceText } from '../data/distanceFormat.js';
 import { ANNOTATION_COLORS } from './annotationPalette.js';
 
 /**
@@ -425,6 +425,10 @@ export function createAnnotationEngine({
    * @param {boolean} [opts.flyTo]    Frame the first resolved annotation.
    * @param {AbortSignal} [opts.signal] Caller lifetime for this mutation.
    * @param {() => boolean} [opts.isCurrent] Whether the caller still owns the board mutation.
+   * @param {string} [opts.owner] Marks that belong to a feature, not to the
+   *   person (a workflow run's results): they have their own mark limit, stay
+   *   out of `list()`, `count()`, clear and undo, and never move the camera.
+   *   The owner removes them by id.
    * @returns {Promise<{ok, drawn, failed, ids, results}>}
    */
   async function annotate(requests, opts = {}) {
@@ -440,7 +444,9 @@ export function createAnnotationEngine({
     const list = (Array.isArray(requests) ? requests : [requests]).map(
       promoteStreetHighlight,
     );
-    if (opts.clearPrevious) clear({ recordUndo: false }); // bumps generation + aborts older pending work
+    const owner =
+      typeof opts.owner === 'string' && opts.owner ? opts.owner : null;
+    if (opts.clearPrevious && !owner) clear({ recordUndo: false }); // bumps generation + aborts older pending work
 
     const persist = opts.persist !== false;
     // Per-call cancellation: bumped/aborted by any later clear() or destroy().
@@ -554,7 +560,7 @@ export function createAnnotationEngine({
             );
             continue;
           }
-          const anno = buildAnnotation(spec, resolved, persist);
+          const anno = buildAnnotation(spec, resolved, persist, owner);
           // De-dup: the voice model re-narrates the same places across turns, and
           // annotations now accumulate by default — so without this, "Presidio" / "Marina"
           // pile up into duplicate stacked labels. A live mark that is semantically the SAME
@@ -816,12 +822,12 @@ export function createAnnotationEngine({
           }
           // NEW mark — enforce the HARD live cap here, synchronously immediately before the
           // set (no await in between), so overlapping annotate() calls can't both slip past.
-          if (annotations.size >= MAX_LIVE_ANNOTATIONS) {
+          if (liveCount(owner) >= MAX_LIVE_ANNOTATIONS) {
             capped = true;
             results.push(failResult(spec, 'annotation limit reached'));
             continue;
           }
-          undoSnapshot = null;
+          if (!owner) undoSnapshot = null;
           annotations.set(anno.id, anno);
           syncAnnotationHold();
           try {
@@ -925,7 +931,7 @@ export function createAnnotationEngine({
       notifyChange();
     }
     if (opts.flyTo && firstAnchor) frameAnnotation(firstAnchor);
-    else if (ids.length) ensureMarksVisible(ids);
+    else if (ids.length && !owner) ensureMarksVisible(ids);
 
     const drawn = results.filter((r) => r.ok).length;
     return {
@@ -1516,7 +1522,7 @@ export function createAnnotationEngine({
     return null;
   }
 
-  function buildAnnotation(spec, resolved, persist) {
+  function buildAnnotation(spec, resolved, persist, owner = null) {
     const type = normalizeType(spec?.type);
     const id = `anno-${++_seq}`;
     const color = COLORS.has(spec?.color) ? spec.color : 'primary';
@@ -1541,6 +1547,7 @@ export function createAnnotationEngine({
       // there. `name` is the person's own label, before any distance is added.
       manual: spec?.manual === true,
       name: spec?.manual === true ? cleanLabel(spec?.label) || null : null,
+      owner,
       hidden: false,
       // Single-focus automatic search outlines set `transient: true` so the UI
       // renders a hollow-circle cue and offers 1-click Keep; promoting via
@@ -1594,8 +1601,26 @@ export function createAnnotationEngine({
       };
     }
 
+    // A hand-drawn area is measured once, from the ring as drawn, and keeps
+    // its size on its label as a drawn line keeps its length. A voice area
+    // handle (a state, a country) is not: its outline came from a boundary,
+    // often in parts with holes, and the main ring alone would mis-state it.
+    const measure =
+      type === 'area' &&
+      spec?.manual === true &&
+      spec.origin !== 'area' &&
+      Array.isArray(resolved.ring)
+        ? measureDrawnRing(resolved.ring)
+        : null;
     return {
       ...base,
+      ...(measure
+        ? {
+            label: composeAreaLabel(base.label, measure.areaM2),
+            areaM2: measure.areaM2,
+            perimeterM: measure.perimeterM,
+          }
+        : {}),
       anchor: { lon: resolved.lon, lat: resolved.lat, height: resolved.height },
       to: null,
       ring: resolved.ring || null,
@@ -1634,9 +1659,22 @@ export function createAnnotationEngine({
     };
   }
 
+  /** The person's own marks: everything but marks an owner placed. */
+  function boardMarks() {
+    return Array.from(annotations.values()).filter((anno) => !anno.owner);
+  }
+
+  /** How many live marks share an ownership: the person's, or owned ones. */
+  function liveCount(owner) {
+    let n = 0;
+    for (const anno of annotations.values())
+      if (Boolean(anno.owner) === Boolean(owner)) n += 1;
+    return n;
+  }
+
   function snapshotForUndo() {
     const out = [];
-    for (const anno of annotations.values()) {
+    for (const anno of boardMarks()) {
       const clone = { ...anno };
       clone.selected = false;
       clone.expiring = false;
@@ -1658,7 +1696,9 @@ export function createAnnotationEngine({
     abortPending();
     dropQueuedOutlineUpgrades();
     const recordUndo = opts?.recordUndo !== false && !destroyed;
-    if (!annotations.size) {
+    // Owned marks stay: their owner removes them. Destroy takes them all.
+    const doomed = destroyed ? Array.from(annotations.values()) : boardMarks();
+    if (!doomed.length) {
       if (!recordUndo && undoSnapshot) {
         undoSnapshot = null;
         notifyChange();
@@ -1668,9 +1708,9 @@ export function createAnnotationEngine({
     undoSnapshot = recordUndo ? snapshotForUndo() : null;
     const prevSelected = selectedId;
     selectedId = null;
+    for (const anno of annotations.values()) anno.selected = false;
     let failure;
-    for (const anno of annotations.values()) {
-      anno.selected = false;
+    for (const anno of doomed) {
       try {
         removeRendered(anno);
         annotations.delete(anno.id);
@@ -1697,7 +1737,7 @@ export function createAnnotationEngine({
     const controller = new AbortController();
     let restored = 0;
     for (const saved of snapshot) {
-      if (annotations.size >= MAX_LIVE_ANNOTATIONS) break;
+      if (liveCount(null) >= MAX_LIVE_ANNOTATIONS) break;
       const anno = {
         ...saved,
         alpha: 1,
@@ -1887,7 +1927,9 @@ export function createAnnotationEngine({
       anno.label =
         anno.type === 'route'
           ? composeRouteLabel(anno.name, anno.distanceM, null, 'manual', false)
-          : anno.name;
+          : Number.isFinite(anno.areaM2)
+            ? composeAreaLabel(anno.name, anno.areaM2)
+            : anno.name;
     }
     if (color !== undefined && COLORS.has(color)) anno.color = color;
     renderer.remove(anno);
@@ -1939,7 +1981,7 @@ export function createAnnotationEngine({
   /** Begin a graceful fade-out of everything, then remove. */
   function fadeOutAll() {
     const now = performance.now();
-    for (const anno of annotations.values()) {
+    for (const anno of boardMarks()) {
       anno.expiring = true;
       anno.ttlMs = 0;
       anno.fadeStart = now;
@@ -2118,14 +2160,14 @@ export function createAnnotationEngine({
       }
     },
     fadeOutAll,
-    count: () => annotations.size,
+    count: () => liveCount(null),
     /**
      * The board generation: advanced by every clear. A caller that resolves
      * something before drawing captures it first and draws only while it is
      * unchanged, so a clear during a slow lookup is never undone.
      */
     generation: () => generation,
-    list: () => Array.from(annotations.values()),
+    list: boardMarks,
 
     /**
      * Subscribe to deferred-outline outcomes. Listener receives
@@ -2737,8 +2779,9 @@ function greatCircleM(a, b) {
   return greatCircleMeters(a, b);
 }
 
+/** Whole metres below 100 m (a 3 m line is not "0 m"), tens to 1 km. */
 function formatDistance(m) {
-  return formatDistanceText(m, { metreStep: 10 });
+  return formatDistanceText(m, { metreStep: 10, exactBelowM: 100 });
 }
 
 function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {
@@ -2758,6 +2801,31 @@ function composeRouteLabel(baseLabel, distM, durS, mode, fallback) {
   if (fallback) metrics = `${dist} · direct line (no route)`;
   else metrics = min != null ? `${dist} · ${min} min ${word}` : dist;
   return baseLabel ? `${baseLabel} — ${metrics}` : metrics;
+}
+
+/** A drawn area's label: its name, then its size; the size alone when unnamed. */
+function composeAreaLabel(baseLabel, areaM2) {
+  const size = formatAreaText(areaM2);
+  if (!size) return baseLabel;
+  return baseLabel ? `${baseLabel} — ${size}` : size;
+}
+
+/**
+ * Size and perimeter of a drawn ring of [lon, lat] pairs, closing vertex or
+ * not. The size is `ringAreaM2`'s, the figure the person saw while drawing.
+ * @returns {{areaM2: number, perimeterM: number}|null}
+ */
+function measureDrawnRing(ring) {
+  const points = closedRingWithoutRepeat(ring).map(([lon, lat]) => ({
+    lon,
+    lat,
+  }));
+  if (points.length < 3) return null;
+  const areaM2 = ringAreaM2(points);
+  const perimeterM = pathLengthM([...points, points[0]]);
+  return Number.isFinite(areaM2) && Number.isFinite(perimeterM)
+    ? { areaM2, perimeterM }
+    : null;
 }
 
 function appendDistance(baseLabel, distM) {

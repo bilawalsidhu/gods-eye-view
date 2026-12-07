@@ -35,7 +35,7 @@ If it's bigger, link to it instead.
 <!--
 Which layer-panel group should it sit in? The current groups are in PANEL_GROUPS
 in src/ui/layerPanel.js: Movement, Cameras, Infrastructure, Events, Weather, Audio,
-and Utilities (its rows render in the separate UTILITIES panel).
+and Tools (its rows render in the separate TOOLS panel).
 If none fits, propose a new group and say why.
 -->
 

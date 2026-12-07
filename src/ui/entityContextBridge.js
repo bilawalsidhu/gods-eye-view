@@ -1544,19 +1544,19 @@ export function installEntityContext({
           const row = store.inspectorRows.find(
             ({ id }) => id === 'recent-imagery',
           );
-          const windowDay = imageryModule()?.clearDayWindow?.() ?? null;
+          const clearWindow = imageryModule()?.clearDayWindow?.() ?? null;
           imagery.update({
             shown:
               store.readViewContextShown() &&
               !store.card &&
               !contextNeedle.value &&
               layerOfferable(row) &&
-              windowDay !== null,
+              clearWindow !== null,
             layerOn: Boolean(row?.enabled),
             moving: motionPending.value,
             view: hasCameraSnapshot ? store.view : null,
             tier: store.scopeTier,
-            windowDay,
+            clearWindow,
           });
         },
         { immediate: true, flush: 'post' },
