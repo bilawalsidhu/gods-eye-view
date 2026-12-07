@@ -11,9 +11,13 @@ import {
   POINT_STYLES,
   TIANGONG_MODEL_URL,
   TIANGONG_NORAD,
+  TRACK_VIEW_FROM_HIGH_SCALE,
+  TRACK_VIEW_FROM_IMAGING,
+  TRACK_VIEW_FROM_LEO,
 } from './policy.js';
 import { createRendering } from './rendering.js';
 import { createStationModel, stationModelShouldShow } from './stationModel.js';
+import { createTracking } from './tracking.js';
 import { tiangongIsModule, tiangongModelSpec } from './tiangongModel.js';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
 import { fakeCameraPort } from '../../testSupport/fakeCameraPort.mjs';
@@ -414,4 +418,134 @@ test('getDetectableObjects omits unrelated background satellites while a GNSS co
     restored.map((o) => o.sourceId).sort((a, b) => a - b),
     [36287, 36585, 43001, 44804, 53355],
   );
+});
+
+test('LEO imaging satellites use wider downward follow framing (~2.2 Mm) while stations and MEO/GEO keep their own framing', () => {
+  const captured = new Map();
+  const state = {
+    now: () => Date.UTC(2026, 4, 1, 12, 0, 0),
+    _enabled: true,
+    _params: { showOrbits: false, showPoints: true },
+    _catalog: new Map([
+      [
+        40115,
+        {
+          name: 'WORLDVIEW-3 (WV-3)',
+          group: 'earth-obs',
+          satelliteClass: 'imaging',
+          satrec: { kind: 'wv3' },
+        },
+      ],
+      [
+        25544,
+        {
+          name: 'ISS (ZARYA)',
+          group: 'stations',
+          satelliteClass: 'stations',
+          satrec: { kind: 'iss' },
+        },
+      ],
+      [
+        43001,
+        {
+          name: 'BEIDOU-3 M1',
+          group: 'beidou',
+          constellation: 'beidou',
+          satelliteClass: 'telecom',
+          satrec: { kind: 'beidou' },
+        },
+      ],
+    ]),
+    _points: new Map([
+      [40115, {}],
+      [25544, {}],
+      [43001, {}],
+    ]),
+    _orbitPaths: new Map(),
+    _viewer: null,
+    _trackedNorad: null,
+    _dockedCompanions: new Set(),
+  };
+  const altitudes = { wv3: 617_000, iss: 420_000, beidou: 21_500_000 };
+  const parts = {
+    orbits: {
+      propagatePosition: (satrec) => ({
+        latitude: 30,
+        longitude: -97,
+        altitude: altitudes[satrec.kind],
+      }),
+    },
+    labels: {
+      _syncIssOverlay() {},
+      _dockedCompanionNames: () => [],
+    },
+    controls: {
+      _pointStyleFor: () => ({ color: [1, 1, 1, 1] }),
+      satelliteVisualsVisible: () => false,
+      _classVisible: () => true,
+    },
+    rendering: {
+      _hidePoint() {},
+      _restorePoint() {},
+      _showOrbitPath() {},
+      _hideOrbitPath() {},
+      _setOrbitPathShown() {},
+      _setPointShown() {},
+      _setConstellationHighlight() {},
+      _removeTrackedEntity() {},
+      _pointPosition: () => ({ x: 6_378_000, y: 0, z: 0 }),
+      _drawnFrameNumber: () => 1,
+      _addTrackedEntity: ({ viewFrom }) => {
+        captured.set(state._trackedNorad, viewFrom);
+        return { id: `sat:${state._trackedNorad}` };
+      },
+    },
+    stationModels: [],
+    cockpit: { _syncCockpitSubjectVisuals() {} },
+  };
+  const tracking = createTracking({
+    state,
+    services: {
+      focus: { clearFocusTarget() {} },
+      context: {
+        clearTrackedSubjectContext() {},
+        getContextStore: () => null,
+        refreshTrackedSubjectContext() {},
+        selectTrackedSubjectContext() {},
+      },
+      readout: { refreshTrackedReadout() {} },
+    },
+    parts,
+    source: {},
+  });
+
+  tracking._trackSatellite(40115, { follow: false, center: false });
+  tracking._trackSatellite(25544, { follow: false, center: false });
+  tracking._trackSatellite(43001, { follow: false, center: false });
+
+  const wv3View = captured.get(40115);
+  assert.deepEqual(wv3View, TRACK_VIEW_FROM_IMAGING);
+  const wv3RangeM = Math.hypot(wv3View.x, wv3View.y, wv3View.z);
+  assert.ok(
+    wv3RangeM >= 2_100_000 && wv3RangeM <= 2_350_000,
+    `expected ~2.2 Mm imaging range, got ${Math.round(wv3RangeM)} m`,
+  );
+  // Verify the nadir ground footprint at 617 km projects cleanly above the
+  // bottom dock (y < 75% even at a 45° vertical FOV).
+  const horiz = Math.hypot(wv3View.x, wv3View.y);
+  const elev = Math.atan2(wv3View.z, horiz);
+  const nadirTan =
+    (617_000 * Math.cos(elev)) / (wv3RangeM + 617_000 * Math.sin(elev));
+  const yPct45Fov = 50 + (nadirTan / Math.tan((22.5 * Math.PI) / 180)) * 50;
+  assert.ok(
+    yPct45Fov < 75,
+    `expected nadir footprint above bottom dock (y < 75%), got ${yPct45Fov.toFixed(1)}%`,
+  );
+
+  assert.deepEqual(captured.get(25544), TRACK_VIEW_FROM_LEO);
+  assert.deepEqual(captured.get(43001), {
+    x: TRACK_VIEW_FROM_LEO.x * TRACK_VIEW_FROM_HIGH_SCALE,
+    y: TRACK_VIEW_FROM_LEO.y * TRACK_VIEW_FROM_HIGH_SCALE,
+    z: TRACK_VIEW_FROM_LEO.z * TRACK_VIEW_FROM_HIGH_SCALE,
+  });
 });

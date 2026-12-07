@@ -340,6 +340,18 @@ export const TRACK_VIEW_FROM_LEO = Object.freeze({
   z: 350000,
 });
 
+/**
+ * Tracked-entity camera offset for LEO imaging satellites, east-north-up
+ * meters. Magnitude ≈ 2.21 Mm at ~43° elevation so both the spacecraft and
+ * its nadir 3D imaging sensor cone / ground footprint sit cleanly above the
+ * bottom timeline dock.
+ */
+export const TRACK_VIEW_FROM_IMAGING = Object.freeze({
+  x: -1_150_000,
+  y: -1_150_000,
+  z: 1_500_000,
+});
+
 /** The tracked satellite's orbit ring. */
 export const TRACKED_ORBIT_COLOR = Object.freeze([1, 1, 0, 1]);
 
