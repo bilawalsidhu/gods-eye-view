@@ -801,10 +801,10 @@ test('cables, flush coastal micro-nodes and close-zoom references draw cleanly',
 
   const [line] = env.set('lines').items.values();
   assert.equal(line.mode, 'draped');
-  assert.equal(line.widthPx, 1.9);
+  assert.equal(line.widthPx, 2.4);
   assert.deepEqual(line.style, {
     kind: 'solid',
-    color: [0x3a / 255, 0xa0 / 255, 1, 0.86],
+    color: [0x3a / 255, 0xa0 / 255, 1, 0.88],
   });
   assert.equal(line.clampTo, undefined, 'cable lines follow the stack');
   // Along the rhumb line, as GeoJSON lines were, in steps under 10 km.
@@ -1408,9 +1408,9 @@ test('multipart cables keep their own styling, picking and culling on every segm
       ((hex >> 16) & 255) / 255,
       ((hex >> 8) & 255) / 255,
       (hex & 255) / 255,
-      0.86,
+      0.88,
     ]);
-    assert.equal(line.widthPx, 1.9);
+    assert.equal(line.widthPx, 2.4);
   }
   assert.deepEqual(picksOf(env, 'lines'), [
     { lon: -40, lat: 35 },
@@ -1820,12 +1820,12 @@ test('geometry_quality defaults and source.cableStyle hook differentiate surveye
   const [surveyed, partial, stylized] = [
     ...coreEnv.set('lines').items.values(),
   ];
-  assert.equal(surveyed.widthPx, 1.9);
-  assert.equal(surveyed.style.color[3], 0.86);
-  assert.equal(partial.widthPx, 1.6);
-  assert.equal(partial.style.color[3], 0.6);
-  assert.equal(stylized.widthPx, 1.2);
-  assert.equal(stylized.style.color[3], 0.32);
+  assert.equal(surveyed.widthPx, 2.4);
+  assert.equal(surveyed.style.color[3], 0.88);
+  assert.equal(partial.widthPx, 2.2);
+  assert.equal(partial.style.color[3], 0.68);
+  assert.equal(stylized.widthPx, 2.0);
+  assert.equal(stylized.style.color[3], 0.44);
   // All-solid line sets skip setOptions({ alpha }) traversals.
   coreEnv.setEye(-40, 35, 9_000_000);
   coreEnv.moveEnd();
@@ -1979,5 +1979,105 @@ test('paintRect gating suppresses naked unlabeled poles and skewered below-place
   );
   const bude = entries.find((e) => e.id.includes('above-ok'));
   assert.equal(bude?.title, 'Bude, United Kingdom');
+
+  // Transient 1-2 frame paintRect misses and viewport-clamped above pills never
+  // collapse an already-active close-up stem (prevents Bude 11-17 km snap).
+  rects.delete('landing-point-reference-0-above-ok');
+  env.setEye(-4.55, 50.83, 13_500);
+  env.raiseSweep();
+  env.setEye(-4.55, 50.83, 11_000);
+  env.raiseSweep();
+  assert.equal(
+    env.set('stems').items.has('landing-point-reference-0-above-ok'),
+    true,
+    'transient 1-2 frame paintRect misses do not collapse an active stem',
+  );
+  // Restoring a viewport-top-clamped above rect keeps the stem rock-solid.
+  rects.set('landing-point-reference-0-above-ok', {
+    anchorX: 400,
+    anchorY: 22,
+    x: 350,
+    y: 4,
+    w: 100,
+    h: 22,
+  });
+  env.setEye(-4.55, 50.83, 15_000);
+  env.raiseSweep();
+  assert.equal(
+    env.set('stems').items.has('landing-point-reference-0-above-ok'),
+    true,
+    'viewport-top-clamped above pill keeps its stem without collapsing',
+  );
+  env.layer.destroy();
+});
+
+test('transatlantic cables stay visible at close coastal zoom over Bude (11-27 km) and NY (50-350 km)', async () => {
+  const transatlantic = [
+    {
+      type: 'Feature',
+      properties: {
+        id: 'tat-bude-ny',
+        name: 'TAT Bude-NY',
+        quality: 'surveyed',
+      },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [-72.87, 40.77], // Shirley, NY
+          [-50.0, 45.0],
+          [-25.0, 49.0],
+          [-4.55, 50.83], // Bude, UK
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: {
+        id: 'pacific-far',
+        name: 'Far Pacific',
+        quality: 'surveyed',
+      },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [140.0, -35.0],
+          [145.0, -35.0],
+        ],
+      },
+    },
+  ];
+  const env = createCableHarness({ source: geometrySource(transatlantic) });
+  await env.load();
+
+  // Over Bude at 27 km and 11 km (mid-Atlantic centroid is ~2,700 km away, far past horizon!).
+  for (const alt of [45_000, 27_300, 11_000, 102_000]) {
+    env.setEye(-4.55, 50.83, alt);
+    env.moveEnd();
+    env.raiseSweep();
+    const [tat, pacific] = env.set('lines').items.values();
+    assert.equal(
+      tat.show,
+      true,
+      `Bude transatlantic cable stays visible at ${alt} m`,
+    );
+    assert.equal(
+      pacific.show,
+      false,
+      `antipodal Pacific cable stays culled at ${alt} m`,
+    );
+  }
+
+  // Over Shirley, NY at 350 km and 50 km (no single-frame dropout crossing 350 km).
+  for (const alt of [600_000, 350_000, 180_000, 50_000]) {
+    env.setEye(-72.87, 40.77, alt);
+    env.moveEnd();
+    env.raiseSweep();
+    const [tat] = env.set('lines').items.values();
+    assert.equal(
+      tat.show,
+      true,
+      `NY transatlantic cable stays visible at ${alt} m`,
+    );
+  }
   env.layer.destroy();
 });

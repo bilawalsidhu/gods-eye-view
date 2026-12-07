@@ -40,6 +40,8 @@ export function createState({ sweepClock, overlayHost }) {
     _closeStemCandidates: [],
     /** Records whose label was placed below its anchor; kept flush until next sweep to avoid oscillation. */
     _stemSuppressedIds: new Set(),
+    /** Consecutive frames an already-active stem saw a transient null paintRect (prevents 1-frame collapse). */
+    _stemMissCounts: new Map(),
     /** Last camera eye synced for continuous active-stem height tracking. */
     _lastActiveStemEye: null,
     /** Last selected-stretch stem tip ECEF so unchanged orbital sweeps skip upserts. */
