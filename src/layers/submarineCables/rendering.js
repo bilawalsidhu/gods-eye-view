@@ -1,5 +1,10 @@
 import { claimSelection, releaseSelection } from '../../data/clickSelect.js';
-import { fromDegrees, fromRadians, toLonLatH } from '../../geo/ellipsoid.js';
+import {
+  WGS84,
+  fromDegrees,
+  fromRadians,
+  toLonLatH,
+} from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { densifyRhumb } from '../../geo/rhumb.js';
 import { clone, distance, toRadians } from '../../geo/vector.js';
@@ -86,6 +91,49 @@ const LOG_FAR_H = Math.log(CABLE_LINE_ALPHA_FAR_HEIGHT_M);
 /** Camera motion threshold (m) for continuous active-stem height tracking. */
 const ACTIVE_STEM_CAMERA_EPSILON_SQ = 10 ** 2;
 
+/** Minimum WGS84 semi-minor radius squared, for conservative O(1) horizon chord bounds. */
+const WGS84_MIN_RADIUS_SQ = WGS84.radii.z * WGS84.radii.z;
+
+/** Sample a line probe roughly every 15 densified points (~150 km), always including both ends. */
+const LINE_HORIZON_PROBE_STEP = 15;
+
+/** Consecutive missing paintRect frames tolerated before dropping an already-active stem. */
+const ACTIVE_STEM_MISS_GRACE_FRAMES = 3;
+
+/**
+ * Whether a painted overlay pill was placed directly below its anchor over the
+ * vertical stem (skewered). Side-placed or viewport-clamped above pills return false.
+ */
+function isPillSkeweredBelow(rect) {
+  return (
+    rect.y >= rect.anchorY + 2 &&
+    rect.x <= rect.anchorX + 2 &&
+    rect.x + rect.w >= rect.anchorX - 2
+  );
+}
+
+/**
+ * Sample evenly spaced ECEF probes along a densified line plus its bounding
+ * radius from midpoint so multi-thousand-km transoceanic cables stay visible
+ * whenever ANY stretch (including coastal landings at close zoom) is above the
+ * horizon, while far-side cables still cull cleanly in O(1).
+ */
+function buildLineHorizonBounds(positions) {
+  const probes = [];
+  const last = positions.length - 1;
+  for (let i = 0; i < last; i += LINE_HORIZON_PROBE_STEP) {
+    probes.push(positions[i]);
+  }
+  probes.push(positions[last]);
+  const center = positions[Math.floor(positions.length / 2)];
+  let maxRadiusM = 0;
+  for (const p of probes) {
+    const d = distance(center, p);
+    if (d > maxRadiusM) maxRadiusM = d;
+  }
+  return { center, probes, maxRadiusM };
+}
+
 /** A feature's CSS colour property, or null when absent or unreadable. */
 const propColor = (value) =>
   value === undefined || value === null ? null : cssColor(String(value));
@@ -110,9 +158,9 @@ function rgbaToHex(rgba) {
  * context)` to provide custom palette or glow styling per route quality.
  */
 const CORE_QUALITY_STYLES = Object.freeze({
-  surveyed: Object.freeze({ widthPx: 1.9, alpha: 0.86, smooth: 'surveyed' }),
-  partial: Object.freeze({ widthPx: 1.6, alpha: 0.6, smooth: 'partial' }),
-  stylized: Object.freeze({ widthPx: 1.2, alpha: 0.32, smooth: 'stylized' }),
+  surveyed: Object.freeze({ widthPx: 2.4, alpha: 0.88, smooth: 'surveyed' }),
+  partial: Object.freeze({ widthPx: 2.2, alpha: 0.68, smooth: 'partial' }),
+  stylized: Object.freeze({ widthPx: 2.0, alpha: 0.44, smooth: 'stylized' }),
 });
 
 /**
@@ -297,6 +345,7 @@ export function createRendering({ state, source = null }) {
     state._activeStemIds.clear();
     state._closeStemCandidates = [];
     state._stemSuppressedIds.clear();
+    state._stemMissCounts.clear();
     state._lastActiveStemEye = null;
     state._selectedAnchorTip = null;
     state._hasGlowLines = false;
@@ -369,10 +418,22 @@ export function createRendering({ state, source = null }) {
         recordId: null,
       };
       const base = reference && fromDegrees(reference.lon, reference.lat, 0);
-      const keep = (set, item) => {
+      const keep = (set, item, bounds = null) => {
         if (!reference) return;
         out.picks[set].set(item.id, info);
-        if (set !== 'pins') out.surface.push({ set, item, base });
+        if (set !== 'pins') {
+          out.surface.push(
+            bounds
+              ? {
+                  set,
+                  item,
+                  base: bounds.center,
+                  probes: bounds.probes,
+                  maxRadiusM: bounds.maxRadiusM,
+                }
+              : { set, item, base },
+          );
+        }
       };
       const key = `${kind}:${index}`;
       parts.lines.forEach((coordinates, part) => {
@@ -401,7 +462,7 @@ export function createRendering({ state, source = null }) {
           show: true,
         };
         out.lines.push(item);
-        keep('lines', item);
+        keep('lines', item, buildLineHorizonBounds(positions));
       });
       parts.polygons.forEach((rings, part) => {
         const fill = polygonFill(props, cable, baseColor);
@@ -584,6 +645,7 @@ export function createRendering({ state, source = null }) {
     state._activeStemIds.clear();
     state._closeStemCandidates = [];
     state._stemSuppressedIds.clear();
+    state._stemMissCounts.clear();
     state._lastActiveStemEye = null;
     state._selectedAnchorTip = null;
     state._hasGlowLines = out.hasGlowLines;
@@ -709,13 +771,28 @@ export function createRendering({ state, source = null }) {
       if (canInspectPaint) {
         if (state._stemSuppressedIds.has(record.id)) continue;
         const rect = state._overlayPublisher.paintRect(record.id);
-        if (!rect) continue;
-        // If collision resolution placed the pill below its anchor, suppress
-        // its vertical stem so the pill sits cleanly beneath the coastal node
-        // instead of being skewered by its own stem.
-        if (rect.y + rect.h > rect.anchorY + 2) {
-          state._stemSuppressedIds.add(record.id);
-          continue;
+        if (!rect) {
+          // Absorb transient 1–2 frame paintRect misses on already-active stems
+          // during fast close-up orbits so stems never collapse and snap back.
+          if (state._activeStemRecords.has(record)) {
+            const misses = (state._stemMissCounts.get(record.id) ?? 0) + 1;
+            if (misses < ACTIVE_STEM_MISS_GRACE_FRAMES) {
+              state._stemMissCounts.set(record.id, misses);
+            } else {
+              state._stemMissCounts.delete(record.id);
+              continue;
+            }
+          } else {
+            continue;
+          }
+        } else {
+          state._stemMissCounts.delete(record.id);
+          // Only suppress when the pill is genuinely placed below its anchor
+          // across the vertical stem (never false-trigger on side or clamped-top pills).
+          if (isPillSkeweredBelow(rect)) {
+            state._stemSuppressedIds.add(record.id);
+            continue;
+          }
         }
       }
       rankByRecord.set(record, rank);
@@ -919,10 +996,11 @@ export function createRendering({ state, source = null }) {
     const fovy = pose.fovy || Math.PI / 3;
     const horizon = horizonFrom(cameraPos);
 
+    const eyeHeightM = Math.max(1, toLonLatH(cameraPos).height);
+
     // Distance-attenuated line alpha applies only to glow-material sets;
     // all-solid ground batches store per-instance RGBA and skip this work.
     if (state._hasGlowLines) {
-      const eyeHeightM = Math.max(1, toLonLatH(cameraPos).height);
       const logH = Math.log(eyeHeightM);
       if (
         !Number.isFinite(state._lastLineAlphaLogH) ||
@@ -971,9 +1049,37 @@ export function createRendering({ state, source = null }) {
       draw,
     });
 
+    const eyeDistSq =
+      cameraPos.x * cameraPos.x +
+      cameraPos.y * cameraPos.y +
+      cameraPos.z * cameraPos.z;
+    const horizonChordM = Math.sqrt(
+      Math.max(0, eyeDistSq - WGS84_MIN_RADIUS_SQ),
+    );
     const surface = { lines: [], fills: [] };
     for (const entry of state._surfaceItems) {
-      const visible = horizon.isPointVisible(entry.base);
+      let visible;
+      if (entry.probes) {
+        const bound = horizonChordM + entry.maxRadiusM + 50_000;
+        if (distance(cameraPos, entry.base) > bound) {
+          visible = false;
+        } else if (eyeHeightM < 150_000) {
+          // At close coastal altitude, any line whose bounding sphere reaches
+          // the horizon stays enabled so Cesium's GPU frustum/depth handles it
+          // without transoceanic spans ever vanishing near their landings.
+          visible = true;
+        } else {
+          visible = false;
+          for (let i = 0; i < entry.probes.length; i++) {
+            if (horizon.isPointVisible(entry.probes[i])) {
+              visible = true;
+              break;
+            }
+          }
+        }
+      } else {
+        visible = horizon.isPointVisible(entry.base);
+      }
       if (entry.item.show === visible) continue;
       entry.item.show = visible;
       surface[entry.set].push(entry.item);
