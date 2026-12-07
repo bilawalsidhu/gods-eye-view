@@ -36,6 +36,15 @@ export function createRendering({
     return (typeof key === 'string' && ownModels.get(key)) || null;
   }
 
+  /** The view sheets contacts' own models draw from, to register with a
+   *  draw port: `[{id, sheet}]`. */
+  const ownViewSheets = Object.freeze(
+    [...ownModels.values()]
+      .filter((spec) => spec.views)
+      .map(({ views }) => Object.freeze({ id: views.id, sheet: views.sheet })),
+  );
+  const _ownViewSheets = () => ownViewSheets;
+
   /** True while this contact's latest poll broadcast an emergency code. */
 
   function _isEmergency(icao24, info = flightState.records.data.get(icao24)) {
@@ -156,6 +165,7 @@ export function createRendering({
     _cockpitContactColor,
     _modelSpec,
     _ownModelSpec,
+    _ownViewSheets,
     _iconKind,
     _modelColor,
     ...models,

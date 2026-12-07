@@ -178,6 +178,7 @@ function fleetFixture(
   return {
     models,
     state,
+    parts,
     draw: base,
     fleet: () => base.set(fleetId),
     fleetId,
@@ -1152,4 +1153,18 @@ test('a contact with no reported altitude poses its gear by the height it is dra
   assert.equal(partsAltitudeM({ altitude: null, renderAltitudeM: 10_000 }), 10_000);
   assert.equal(partsAltitudeM({ altitude: 3_000, renderAltitudeM: 10_000 }), 3_000);
   assert.equal(partsAltitudeM({ altitude: null, renderAltitudeM: null }), null);
+});
+
+test('the pace draws as often as the fastest frames in view step: a rotor, or a contact’s own views', () => {
+  const f = fleetFixture(new Map([['a1', far(1)]]), { eyeM: 3_000_000 });
+  f.state._icons.shown = () => true;
+  f.state._icons.expires = () => -Infinity;
+  const nowMs = Date.now();
+  const still = f.models._paceHz(nowMs);
+  assert.ok(Number.isFinite(still) && still < 5, `still: ${still} Hz`);
+  f.parts.icons._rotorDrawnAtMs = () => nowMs;
+  f.parts.icons._rotorDrawnFps = () => 25;
+  assert.equal(f.models._paceHz(nowMs), 25);
+  // Long since a frame was drawn: the pace rests.
+  assert.equal(f.models._paceHz(nowMs + 5_000), still);
 });

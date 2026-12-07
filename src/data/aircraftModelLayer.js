@@ -250,10 +250,11 @@ export function createAircraftModels({
     }
     let hz = paceHzForSpeed(pacePxPerSec);
     if (state._iconFocusFading > 0 && hz < PACE_FADE_HZ) hz = PACE_FADE_HZ;
-    // A helicopter in view turns its rotor `frames.fps` times a second.
+    // A helicopter in view turns its rotor `frames.fps` times a second, as
+    // a contact drawn from its own views steps through their frames.
     const rotorAtMs = parts.icons._rotorDrawnAtMs?.() ?? -Infinity;
-    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < HELICOPTER_FPS)
-      hz = HELICOPTER_FPS;
+    const rotorFps = parts.icons._rotorDrawnFps?.() || HELICOPTER_FPS;
+    if (nowMs - rotorAtMs < PACE_ROTOR_SEEN_MS && hz < rotorFps) hz = rotorFps;
     return hz;
   }
   /** The ground sample's exclusions, kept while the sets they name live. */

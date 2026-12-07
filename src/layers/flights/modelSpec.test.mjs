@@ -104,9 +104,92 @@ test('an unknown key falls back to the type’s model', async () => {
 test('a contact model in its own colours is drawn untinted, whatever its state', () => {
   const r = rendering();
   const info = { model: 'glider9', emergency: { severity: 'emergency' } };
-  assert.deepEqual(r._fleetBillboardColor('sim1', info), r._fleetBillboardColor('x', {}));
+  assert.deepEqual(
+    r._fleetBillboardColor('sim1', info),
+    r._fleetBillboardColor('x', {}),
+  );
   assert.notDeepEqual(
     r._fleetBillboardColor('sim2', { emergency: info.emergency }),
     r._fleetBillboardColor('x', {}),
   );
+});
+
+/** A small sheet of views: 2 frames of a 4-cell block, in colour. */
+const SHEET = Object.freeze({
+  image: '/test/glider-views.webp',
+  cellPx: 16,
+  columns: 4,
+  rows: 3,
+  ringStepDeg: 60,
+  rings: [1, 2, 1],
+  fill: 0.8,
+  colour: true,
+});
+
+const VIEWED = Object.freeze({
+  glider9: {
+    ...CONTACT_MODELS.glider9,
+    views: {
+      id: 'glider-views',
+      sheet: SHEET,
+      subject: { first: 4, radiusM: 8, frames: { count: 2, fps: 5 } },
+    },
+  },
+});
+
+test('a contact model’s views: its sheet to register, a ref for each frame, its quad’s true size', () => {
+  const spec = contactModelSpecs(VIEWED).get('glider9');
+  const { views } = spec;
+  assert.equal(views.id, 'glider-views');
+  assert.equal(views.sheet.image, SHEET.image);
+  assert.equal(views.sheet.colour, true);
+  assert.equal(views.fps, 5);
+  assert.equal(views.still, 1, 'the middle frame of two');
+  assert.deepEqual(
+    views.refs.map((ref) => ref.first),
+    [4, 8],
+    'each frame a block of four cells on',
+  );
+  for (const ref of views.refs) {
+    assert.equal(ref.views, 'glider-views');
+    assert.equal(ref.fallback, CONTACT_MODELS.glider9.icon);
+    assert.equal(ref.upright, true);
+    assert.ok(Object.isFrozen(ref));
+  }
+  // The subject spans `fill` of its cell: the quad is 2 * radius / fill.
+  assert.equal(views.sizeM, 20);
+  assert.ok(Object.isFrozen(views));
+});
+
+test('a contact model’s views are checked: a known layout, a block that fits', () => {
+  const broken = (views) => ({
+    glider9: {
+      ...VIEWED.glider9,
+      views: { ...VIEWED.glider9.views, ...views },
+    },
+  });
+  assert.throws(() => contactModelSpecs(broken({ id: '' })), TypeError);
+  assert.throws(
+    () => contactModelSpecs(broken({ sheet: { ...SHEET, rings: [2] } })),
+    TypeError,
+  );
+  assert.throws(
+    () =>
+      contactModelSpecs(
+        broken({ subject: { first: 8, frames: { count: 2, fps: 5 } } }),
+      ),
+    /run past its sheet/,
+  );
+  // A grey sheet for a contact in its own colours is drawn in colour too.
+  const grey = contactModelSpecs(
+    broken({ sheet: { ...SHEET, colour: undefined } }),
+  ).get('glider9');
+  assert.equal(grey.views.sheet.colour, true);
+  // No frames: one view, frame 0; no radius: the model's length.
+  const single = contactModelSpecs(broken({ subject: { first: 0 } })).get(
+    'glider9',
+  );
+  assert.equal(single.views.refs.length, 1);
+  assert.equal(single.views.still, 0);
+  assert.equal(single.views.sizeM, 17);
 });
