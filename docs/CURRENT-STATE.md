@@ -11193,11 +11193,14 @@ Cesium's multipart suffixes. Each segment gets its own feature's styling, click
 destination and horizon-culling reference, and each source feature has one
 reference stem. The source collections are not modified.
 
-Landing pins without a height are ground-clamped billboards, and Cesium
-reads the terrain height as it creates each one. A load adds the pins to
-their set `CABLE_LANDING_REVEALS_PER_FRAME` per rendered frame, those in
-view from the camera first, so switching the layer on does not do every
-read in one task; a disable drops the ones still waiting.
+Cables lie on the sea: their lines are drawn over the terrain and 3D tiles
+(`clampTo: 'overlay'`), never draped into them, and dropped past the horizon
+as they draw, so a line never dips under the water or blinks out while tiles
+load. A set with many such lines draws them in one primitive. Landing pins
+without a height stand at sea level, drawn over the surface there, so no
+ground height is read for them and a load adds them all at once. A cable
+with no label point of its own takes the point halfway along its longest
+part, so its stem and label stand on the line.
 
 Natural Earth regions and neighborhood polygon lookup are package exports,
 with lazy loaders, retry behavior, bundled datasets and attribution. The cable
