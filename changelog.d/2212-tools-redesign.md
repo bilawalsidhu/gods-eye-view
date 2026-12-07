@@ -18,4 +18,4 @@
   day's satellites and filters its days by satellite. Draw adds Rectangle
   (drag or two clicks) and Freehand (draw with the button held down), and
   leaves clearing the board to the map's marks chip (Denis Groshev, @ZloyS,
-  #0000).
+  #2212).
