@@ -56,6 +56,7 @@ import SdrCard from './panels/SdrCard.vue';
 import CameraList from './panels/CameraList.vue';
 import LivePanel from './panels/LivePanel.vue';
 import StationPanel from './panels/StationPanel.vue';
+import SolunarPanel from './panels/SolunarPanel.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiIcon from '../kit/UiIcon.vue';
 import UiSearchField from '../kit/UiSearchField.vue';
@@ -1130,6 +1131,12 @@ watch(contextOpen, (open) => open || pinned.releaseNotice());
 <template>
   <!-- Global Context is deliberately independent from the left layer accordion. -->
   <aside id="right-context-rail" class="ui-scroll" v-class-toggle="{ 'bhote-event-active': !!bhotePanel }" @keydown.capture="onEscape">
+    <!-- The SOLUNAR card (src/solunar/panel.js owns the week; the view
+         renders what it publishes): the next 7 days of hunting and fishing
+         windows, sun and moon times and the day rating for a map spot. -->
+    <RailPanel id="solunar-panel" start-collapsed :title="t('SOLUNAR')" sideways rail-scroller>
+      <SolunarPanel />
+    </RailPanel>
     <RailPanel id="global-context-panel" :title="t('CONTEXT')" :data-context-moving="contextOpen && showInspect && entityCards.viewMoving ? 'true' : undefined" sideways scroll rail-scroller>
         <!-- Folded, the name opens the panel too, not only the ◀ button. -->
         <template #title>

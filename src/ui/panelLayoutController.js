@@ -88,6 +88,7 @@ export class PanelLayoutController {
     this._leftPanelStack = document.getElementById('left-panel-stack');
     this._rightPanelStack = document.getElementById('right-context-rail');
     this._ppToggles = document.getElementById('pp-toggles');
+    this._solunarPanel = document.getElementById('solunar-panel');
   }
   _scheduleAdaptivePanelLayout({ settle = false } = {}) {
     if (this.destroyed) return;
@@ -116,15 +117,24 @@ export class PanelLayoutController {
       this._leftPanelStack.append(this._ppToggles);
     else stack.prepend(this._ppToggles);
     const globalContextPanel = document.getElementById('global-context-panel');
-    // Context leads the right column: it is the panel for whatever is picked,
-    // with list tabs for Weather, News and Recent Imagery. Missions uses Inspect.
+    // Context leads the right column below the SOLUNAR card: it is the panel
+    // for whatever is picked, with list tabs for Weather, News and Recent
+    // Imagery. Missions uses Inspect.
     if (globalContextPanel) stack.prepend(globalContextPanel);
+    // SOLUNAR sits directly above Context, the order the rail catalog, the
+    // Context view and the shell test all use.
+    if (this._solunarPanel)
+      stack.insertBefore(this._solunarPanel, globalContextPanel);
     if (typeof ResizeObserver !== 'undefined') {
       this._rightStackResizeObserver = new ResizeObserver(() => {
         this._scheduleRightPanelLayout();
       });
       this._rightStackResizeObserver.observe(stack);
-      for (const panel of [this._ppToggles, globalContextPanel]) {
+      for (const panel of [
+        this._ppToggles,
+        this._solunarPanel,
+        globalContextPanel,
+      ]) {
         if (panel) this._rightStackResizeObserver.observe(panel);
       }
       document

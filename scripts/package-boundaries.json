@@ -355,6 +355,7 @@
       "src/ui/stores/layerFinder.js",
       "src/ui/stores/live.js",
       "src/ui/stores/locale.js",
+      "src/ui/stores/solunar.js",
       "src/ui/stores/location.js",
       "src/ui/stores/missionReplay.js",
       "src/ui/stores/omnibar.js",
@@ -397,6 +398,8 @@
       "src/ui/views/CockpitView.vue",
       "src/ui/views/CommandDockView.vue",
       "src/ui/views/ContextView.vue",
+      "src/ui/views/panels/SolunarPanel.vue",
+      "src/solunar/format.js",
       "src/ui/views/DisplayControlsView.vue",
       "src/ui/views/IntelHudView.vue",
       "src/ui/views/LayerPanelsView.vue",
@@ -1635,6 +1638,12 @@
   "ui-shell": {
     "exports": ["./ui/shell"],
     "modules": [
+      "src/solunar/format.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
       "src/app/stateChannel.js",
       "src/bloom.js",
       "src/browserStorage.js",
@@ -2055,6 +2064,7 @@
       "src/ui/stores/layerCounts.js",
       "src/ui/stores/live.js",
       "src/ui/stores/locale.js",
+      "src/ui/stores/solunar.js",
       "src/ui/stores/location.js",
       "src/ui/stores/missionReplay.js",
       "src/ui/stores/omnibar.js",
@@ -2104,6 +2114,8 @@
       "src/worldFocus.js"
     ],
     "external": [
+      "astronomy-engine",
+      "tz-lookup",
       "cesium",
       "vue",
       "pinia",
@@ -4906,6 +4918,12 @@
       "./voice/actions"
     ],
     "modules": [
+      "src/solunar/format.js",
+      "src/solunar/panel.js",
+      "src/solunar/rating.js",
+      "src/solunar/solunarDay.js",
+      "src/solunar/solunarShell.js",
+      "src/solunar/zone.js",
       "src/voice/workflowActions.js",
       "src/app/workflows.js",
       "src/tools/catalog.js",
@@ -6359,6 +6377,7 @@
       "src/ui/stores/layerFinder.js",
       "src/ui/stores/live.js",
       "src/ui/stores/locale.js",
+      "src/ui/stores/solunar.js",
       "src/ui/stores/location.js",
       "src/ui/stores/missionReplay.js",
       "src/ui/stores/omnibar.js",
@@ -6508,6 +6527,8 @@
       "src/maps/labelNames.js"
     ],
     "external": [
+      "astronomy-engine",
+      "tz-lookup",
       "hls.js",
       "@mapbox/vector-tile",
       "cesium",
