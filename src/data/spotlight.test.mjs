@@ -43,6 +43,14 @@ import {
 import { createContactIcons } from './aircraftIconLayer.js';
 import { spotlightSpriteAlpha } from './focusDeemphasis.js';
 import { fromDegrees, toLonLatH, toLonLatInto } from '../geo/ellipsoid.js';
+import { createAnalystEngine } from './analystEngine.js';
+import { VOICE_LAYER_MANIFEST } from '../voice/layerManifest.js';
+import { mapAnalystRecord as mapFlightAnalystRecord } from './flights.js';
+import { mapAnalystRecord as mapMilitaryAnalystRecord } from './militaryFlights.js';
+import aisLiveVesselsLayer from './aisLiveVessels.js';
+import { mapAnalystRecord as mapEarthquakeAnalystRecord } from '../layers/earthquakes/model.js';
+import { mapAnalystRecord as mapSatelliteAnalystRecord } from '../layers/satellites/records.js';
+import { createModel as createFirmsModel } from '../layers/firms/model.js';
 
 afterEach(() => {
   clearSpotlight();
@@ -690,6 +698,30 @@ test('live reconcile updates subscribeSpotlightCount without bumping revision or
   unsubCount();
 });
 
+test('a layer first counted at zero still notifies subscribeSpotlightCount, once per revision', () => {
+  applySpotlight({
+    mode: 'spotlight',
+    layers: ['flights'],
+    operator: 'Nobody Air',
+    label: 'Nobody Air flights',
+  });
+  let countEvents = 0;
+  const unsubCount = subscribeSpotlightCount(() => {
+    countEvents += 1;
+  });
+  assert.equal(hasReconciledSpotlight('flights'), false);
+  beginSpotlightReconcile('flights');
+  spotlightVisit('flights', 'b1', { callsign: 'UAL303' });
+  endSpotlightReconcile('flights');
+  assert.equal(hasReconciledSpotlight('flights'), true);
+  assert.equal(getSpotlightLiveCount(), 0);
+  assert.equal(countEvents, 1, 'the first zero count reads as counted');
+  beginSpotlightReconcile('flights');
+  endSpotlightReconcile('flights');
+  assert.equal(countEvents, 1, 'a repeated zero is a no-op');
+  unsubCount();
+});
+
 test('createContactIcons spotlightHidden is independent of setThinned', () => {
   const icons = createContactIcons(null);
   icons.put({ id: 'a1', pos: { x: 1, y: 2, z: 3 }, show: true });
@@ -1197,7 +1229,11 @@ test('reconciled spotlight parity holds across all 6 layers x 3 modes even on sl
       },
       matchId: 'ae0001',
       missId: 'ae0002',
-      matchFull: { military: true, aircraftClass: 'helicopter', typeCode: 'H60' },
+      matchFull: {
+        military: true,
+        aircraftClass: 'helicopter',
+        typeCode: 'H60',
+      },
       missFull: { military: true, aircraftClass: 'fighter', typeCode: 'F16' },
       slimStub: { id: 'STUB' },
     },
@@ -1256,12 +1292,22 @@ test('reconciled spotlight parity holds across all 6 layers x 3 modes even on sl
       applySpotlight({ ...fx.spec, mode });
       beginSpotlightReconcile(fx.layerId);
       assert.equal(
-        spotlightVisit(fx.layerId, fx.matchId, fx.matchFull, fx.matchAlias ?? null),
+        spotlightVisit(
+          fx.layerId,
+          fx.matchId,
+          fx.matchFull,
+          fx.matchAlias ?? null,
+        ),
         true,
         `${fx.layerId}/${mode} match full`,
       );
       assert.equal(
-        spotlightVisit(fx.layerId, fx.missId, fx.missFull, fx.missAlias ?? null),
+        spotlightVisit(
+          fx.layerId,
+          fx.missId,
+          fx.missFull,
+          fx.missAlias ?? null,
+        ),
         false,
         `${fx.layerId}/${mode} miss full`,
       );
@@ -1276,7 +1322,10 @@ test('reconciled spotlight parity holds across all 6 layers x 3 modes even on sl
 
       // Reconciled readers must agree with full-record evaluation on BOTH primary
       // and alias IDs, even when given a slim stub missing every predicate field.
-      for (const lookupId of [fx.matchId, ...(fx.matchAlias ? [fx.matchAlias] : [])]) {
+      for (const lookupId of [
+        fx.matchId,
+        ...(fx.matchAlias ? [fx.matchAlias] : []),
+      ]) {
         assert.equal(
           isSpotlightReconciledMatch(fx.layerId, lookupId, fx.slimStub),
           mode !== 'exclude',
@@ -1294,7 +1343,10 @@ test('reconciled spotlight parity holds across all 6 layers x 3 modes even on sl
         );
       }
 
-      for (const lookupId of [fx.missId, ...(fx.missAlias ? [fx.missAlias] : [])]) {
+      for (const lookupId of [
+        fx.missId,
+        ...(fx.missAlias ? [fx.missAlias] : []),
+      ]) {
         assert.equal(
           isSpotlightReconciledMatch(fx.layerId, lookupId, fx.slimStub),
           false,
@@ -1325,10 +1377,7 @@ test('reconciled spotlight updates moving contacts, falls back for unvisited con
 
   // Pass 1: flight starts outside bbox.
   beginSpotlightReconcile('flights');
-  assert.equal(
-    spotlightVisit('flights', 'fl-1', { lat: 40, lon: -95 }),
-    false,
-  );
+  assert.equal(spotlightVisit('flights', 'fl-1', { lat: 40, lon: -95 }), false);
   endSpotlightReconcile('flights');
   assert.equal(
     isSpotlightReconciledMatch('flights', 'fl-1', { lat: 33, lon: -95 }),
@@ -1345,10 +1394,7 @@ test('reconciled spotlight updates moving contacts, falls back for unvisited con
 
   // Pass 2: fl-1 flies into bbox — spotlightVisit ALWAYS evaluates fresh full record.
   beginSpotlightReconcile('flights');
-  assert.equal(
-    spotlightVisit('flights', 'fl-1', { lat: 33, lon: -95 }),
-    true,
-  );
+  assert.equal(spotlightVisit('flights', 'fl-1', { lat: 33, lon: -95 }), true);
   endSpotlightReconcile('flights');
   assert.equal(
     isSpotlightReconciledMatch('flights', 'fl-1', { id: 'STUB' }),
@@ -1461,4 +1507,370 @@ test('canonical class names are what the predicate understands', () => {
   assert.equal(canonicalSpotlightSatelliteClass('DEBRIS'), 'debris');
   assert.equal(canonicalSpotlightSatelliteClass('spy'), null);
   assert.equal(canonicalSpotlightSatelliteClass(7), null);
+});
+
+test('group filter matches multi-group satellite records via record.groups', () => {
+  const gps = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'group', op: 'eq', value: 'gps-ops' }],
+  });
+  // First accepted tag was 'visual', while 'gps-ops' is carried in `groups`.
+  assert.equal(
+    gps('satellites', { group: 'visual', groups: ['visual', 'gps-ops'] }),
+    true,
+  );
+  assert.equal(
+    gps('satellites', { group: 'galileo', groups: ['galileo'] }),
+    false,
+  );
+  const notGps = buildSpotlightPredicate({
+    layers: ['satellites'],
+    filters: [{ field: 'group', op: 'neq', value: 'gps-ops' }],
+  });
+  assert.equal(
+    notGps('satellites', { group: 'visual', groups: ['visual', 'gps-ops'] }),
+    false,
+  );
+  assert.equal(
+    notGps('satellites', { group: 'galileo', groups: ['galileo'] }),
+    true,
+  );
+});
+
+test('field-accessor parity: Spotlight on raw render records matches Analyst on mapped records for every manifest field', async () => {
+  const mapVesselAnalystRecord =
+    aisLiveVesselsLayer.testing.parts.queries.mapAnalystRecord;
+  const mapFirmsAnalystRecord = createFirmsModel({
+    layerState: { glowSpriteCache: new Map() },
+    services: { anchors: { fireAnchorHeight: () => 0 } },
+    parts: {},
+  }).mapAnalystRecord;
+
+  const t1 = Date.UTC(2026, 4, 1, 10, 0, 0);
+  const t2 = Date.UTC(2026, 4, 1, 14, 0, 0);
+  const sqk = (squawk, kind) => ({
+    severity: 'emergency',
+    kind,
+    source: 'squawk',
+    squawk,
+  });
+  const rte = (o, d) => ({ origin: { code: o }, destination: { code: d } });
+  const ship = (id, mmsi, name, speed, course, type, destination) => ({
+    id,
+    mmsi,
+    name,
+    lat: 26.5,
+    lon: 56.3,
+    speed,
+    course,
+    type,
+    destination,
+  });
+  const sat = (id, noradId, altitudeM, speedMps, group) => ({
+    id,
+    noradId,
+    name: id,
+    lat: 48,
+    lon: 10,
+    altitudeM,
+    speedMps,
+    satelliteClass: group,
+    group,
+  });
+  const eq = (usgsId, mag, depthKm, time, place) => ({
+    usgsId,
+    mag,
+    depthKm,
+    lat: 36,
+    lon: 140,
+    time,
+    place,
+  });
+  const fire = (index, frp, confidence, satellite, sensor, acqMs) => ({
+    index,
+    lat: 38,
+    lon: 23,
+    frp,
+    confidence,
+    satellite,
+    sensor,
+    acqMs,
+  });
+
+  const fixtures = {
+    flights: {
+      raw: [
+        {
+          id: 'DAL101',
+          icao24: 'a11111',
+          callsign: 'DAL101',
+          rawLat: 37.6,
+          rawLon: -122.4,
+          altitude: 10_500,
+          velocity: 245,
+          verticalRate: 5.5,
+          true_track: 270,
+          originCountry: 'United States',
+          airline: 'Delta Air Lines',
+          klass: 'airliner',
+          military: false,
+          onGround: false,
+          squawk: '7700',
+          emergency: sqk('7700', 'general'),
+          lastContactEpochMs: t2,
+          route: rte('KSFO', 'KJFK'),
+        },
+        {
+          id: 'UAL202',
+          icao24: 'a22222',
+          callsign: 'UAL202',
+          rawLat: 37.7,
+          rawLon: -122.3,
+          altitude: 0,
+          velocity: 12,
+          verticalRate: 0,
+          true_track: 90,
+          originCountry: 'Canada',
+          airline: 'United Airlines',
+          klass: 'helicopter',
+          military: true,
+          onGround: true,
+          squawk: '1200',
+          emergency: null,
+          lastContactEpochMs: t1,
+          route: rte('CYYZ', 'KORD'),
+        },
+      ],
+      map: (r) =>
+        mapFlightAnalystRecord(r.icao24, r, {
+          military: r.military,
+          routeOk: true,
+        }),
+      filters: [
+        ['altitudeM', 'gt', 5000],
+        ['speedMps', 'gt', 100],
+        ['verticalRateMps', 'gt', 1],
+        ['heading', 'gt', 180],
+        ['callsign', 'contains', 'DAL'],
+        ['icao24', 'eq', 'a11111'],
+        ['originCountry', 'eq', 'United States'],
+        ['flag', 'eq', 'US'],
+        ['operator', 'eq', 'Delta'],
+        ['aircraftClass', 'eq', 'helicopters'],
+        ['military', 'eq', true],
+        ['onGround', 'eq', true],
+        ['squawk', 'eq', '7700'],
+        ['emergency', 'eq', true],
+        ['emergencyKind', 'eq', 'general'],
+        ['emergencySource', 'eq', 'squawk'],
+        ['emergencyBroadcast', 'contains', '7700'],
+        ['lastContactAtMs', 'gt', t1 + 1000],
+        ['routeOrigin', 'eq', 'KSFO'],
+        ['routeDestination', 'eq', 'KJFK'],
+      ],
+    },
+    military: {
+      raw: [
+        {
+          id: 'RCH01',
+          icao24: 'ae1111',
+          callsign: 'RCH01',
+          rawLat: 38.9,
+          rawLon: -77.0,
+          altitudeFt: 32_000,
+          speedMps: 230,
+          verticalRateMps: -2.5,
+          track: 45,
+          originCountry: null,
+          operator: 'USAF',
+          klass: 'fastjet',
+          onGround: false,
+          squawk: '7600',
+          emergency: sqk('7600', 'nordo'),
+          lastContactEpochMs: t2,
+        },
+        {
+          id: 'PAT02',
+          icao24: 'ae2222',
+          callsign: 'PAT02',
+          rawLat: 38.8,
+          rawLon: -77.1,
+          altitudeFt: 0,
+          groundAltitudeM: 120,
+          speedMps: 40,
+          verticalRateMps: 0,
+          track: 220,
+          originCountry: null,
+          operator: 'US Army',
+          klass: 'helicopter',
+          onGround: true,
+          squawk: '1200',
+          emergency: null,
+          lastContactEpochMs: t1,
+        },
+      ],
+      map: (r) => mapMilitaryAnalystRecord(r.icao24, r),
+      filters: [
+        ['altitudeM', 'gt', 5000],
+        ['speedMps', 'gt', 100],
+        ['verticalRateMps', 'lt', 0],
+        ['heading', 'lt', 90],
+        ['callsign', 'contains', 'RCH'],
+        ['icao24', 'eq', 'ae1111'],
+        ['originCountry', 'eq', 'US'],
+        ['flag', 'eq', 'US'],
+        ['operator', 'contains', 'USAF'],
+        ['aircraftClass', 'eq', 'fighter'],
+        ['military', 'eq', true],
+        ['onGround', 'eq', true],
+        ['squawk', 'eq', '7600'],
+        ['emergency', 'eq', true],
+        ['emergencyKind', 'eq', 'nordo'],
+        ['emergencySource', 'eq', 'squawk'],
+        ['emergencyBroadcast', 'contains', 'radio failure'],
+        ['lastContactAtMs', 'gt', t1 + 1000],
+      ],
+    },
+    'ais-live-vessels': {
+      raw: [
+        ship('v1', '273456789', 'NEVA SPIRIT', 14.5, 115, '80', 'FUJAIRAH'),
+        ship('v2', '353136000', 'EVER GIVEN', 8.2, 295, 'Cargo', 'ROTTERDAM'),
+        // SART beacon carries shipType 'Cargo' but projects vesselCategory 'service'.
+        ship('b1', '970123456', 'SART', 0, 0, 'Cargo', 'SART'),
+      ],
+      map: (r) => mapVesselAnalystRecord(r),
+      filters: [
+        ['speedKts', 'gt', 10],
+        ['courseDeg', 'lt', 180],
+        ['name', 'contains', 'NEVA'],
+        ['mmsi', 'eq', '273456789'],
+        ['shipType', 'contains', 'Cargo'],
+        ['vesselCategory', 'eq', 'tankers'],
+        ['vesselCategory', 'eq', 'cargo', ['EVER GIVEN']],
+        ['vesselCategory', 'eq', 'service', ['SART']],
+        ['flag', 'eq', 'Russian'],
+        ['destination', 'eq', 'FUJAIRAH'],
+      ],
+    },
+    satellites: {
+      raw: [
+        sat('STARLINK-1007', 44713, 550_000, 7580, 'starlink'),
+        sat('ISS (ZARYA)', 25544, 420_000, 7660, 'stations'),
+      ],
+      map: (r) => mapSatelliteAnalystRecord(r),
+      filters: [
+        ['altitudeM', 'gt', 500_000],
+        ['speedMps', 'gt', 7600],
+        ['name', 'contains', 'STARLINK'],
+        ['noradId', 'eq', '44713'],
+        ['satelliteClass', 'eq', 'stations'],
+        ['group', 'eq', 'starlink'],
+      ],
+    },
+    earthquakes: {
+      raw: [
+        eq('us7000a', 5.8, 42, t2, 'Honshu, Japan'),
+        eq('us7000b', 2.9, 10, t1, 'Izu, Japan'),
+      ],
+      map: (r, idx) => mapEarthquakeAnalystRecord(r, idx),
+      filters: [
+        ['magnitude', 'gte', 5],
+        ['depthKm', 'gt', 20],
+        ['place', 'contains', 'Honshu'],
+        ['timeMs', 'gt', t1 + 1000],
+      ],
+    },
+    'local-firms': {
+      raw: [
+        fire(1, 48.5, 0.9, 'N20', 'VIIRS', t2),
+        fire(2, 8.0, 0.4, '', 'MODIS', t1),
+      ],
+      map: (r) => mapFirmsAnalystRecord(r),
+      filters: [
+        ['frp', 'gt', 20],
+        ['confidence', 'gte', 0.8],
+        ['satellite', 'eq', 'MODIS'],
+        ['sensor', 'eq', 'VIIRS'],
+        ['acqTime', 'gt', t1 + 1000],
+      ],
+    },
+  };
+
+  for (const [layerId, fixture] of Object.entries(fixtures)) {
+    const manifestEntry = VOICE_LAYER_MANIFEST.find(
+      (entry) => entry.id === layerId,
+    );
+    assert.ok(manifestEntry?.query?.fields, `${layerId} manifest entry`);
+    const declaredFields = Object.keys(manifestEntry.query.fields).sort();
+    const testedFields = [
+      ...new Set(fixture.filters.map(([field]) => field)),
+    ].sort();
+    assert.deepEqual(
+      testedFields,
+      declaredFields,
+      `${layerId} parity fixture must cover every manifest query field`,
+    );
+
+    const mapped = fixture.raw.map((r, i) => fixture.map(r, i));
+    const engine = createAnalystEngine({
+      getRecords: (key) => (key === layerId ? mapped : []),
+    });
+
+    for (const [field, op, value, expectedIds] of fixture.filters) {
+      const filter = { field, op, value };
+      const pred = buildSpotlightPredicate({
+        layers: [layerId],
+        filters: [filter],
+      });
+      const rawMatchedIds = fixture.raw
+        .map((r, i) => ({ raw: r, mappedId: mapped[i].id }))
+        .filter(({ raw }) => pred(layerId, raw))
+        .map(({ mappedId }) => mappedId);
+      const mappedSpotlightIds = mapped
+        .filter((row) => pred(layerId, row))
+        .map((row) => row.id);
+      const analystResult = await engine.query({
+        layers: [layerId],
+        scope: { kind: 'anywhere' },
+        filters: [filter],
+        limit: 50,
+      });
+      assert.equal(analystResult.ok, true, `${layerId}.${field}`);
+      const analystIds = analystResult.items.map((item) => item.id);
+      if (expectedIds) {
+        assert.deepEqual(
+          analystIds,
+          expectedIds,
+          `${layerId}.${field}=${value}: explicit membership`,
+        );
+      }
+      assert.deepEqual(
+        rawMatchedIds,
+        analystIds,
+        `${layerId}.${field}=${value}: raw Spotlight predicate must match Analyst`,
+      );
+      assert.deepEqual(
+        mappedSpotlightIds,
+        analystIds,
+        `${layerId}.${field}=${value}: mapped Spotlight predicate must match Analyst`,
+      );
+    }
+  }
+});
+
+test('ageHours earthquake spotlight predicate derives age from event time and shared clock', () => {
+  const nowMs = Date.UTC(2026, 5, 1, 12, 0, 0);
+  const pred = buildSpotlightPredicate({
+    layers: ['earthquakes'],
+    filters: [{ field: 'ageHours', op: 'lte', value: 4 }],
+    clockNow: () => nowMs,
+  });
+  assert.equal(
+    pred('earthquakes', { id: 'eq-recent', time: nowMs - 2 * 3_600_000 }),
+    true,
+  );
+  assert.equal(
+    pred('earthquakes', { id: 'eq-old', time: nowMs - 10 * 3_600_000 }),
+    false,
+  );
 });

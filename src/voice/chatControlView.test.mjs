@@ -817,3 +817,144 @@ test('view-changing actions auto-minimize expanded chat once per turn and reset 
   session.emit({ type: 'completion', status: 'completed' });
   assert.equal(ui.state.chat.miniReply, '');
 });
+
+test('typed chat attaches structured presentResult cards to assistant entries and preserves referent identities across turns', async (t) => {
+  const { ui, session, send, reply } = chat(t);
+  const emitAnalyst = (callId, layerKey, count, scopeLabel, items) => {
+    session.emit({
+      type: 'action-call',
+      callId,
+      name: 'analyst_query',
+      args: { layers: [layerKey], show: 'highlight' },
+    });
+    session.emit({
+      type: 'action-result',
+      callId,
+      name: 'analyst_query',
+      result: {
+        ok: true,
+        action: 'analyst_query',
+        show: 'highlight',
+        count,
+        complete: true,
+        coverageStatus: 'ready',
+        scopeLabel,
+        coverage: { layersQueried: [{ layerKey, count }] },
+        items,
+      },
+    });
+  };
+
+  await send('Highlight tankers in Hormuz');
+  emitAnalyst('call-1', 'ais-live-vessels', 8, 'in Strait of Hormuz', [
+    {
+      layerKey: 'ais-live-vessels',
+      id: '477111001',
+      name: 'AL ZUBARAH',
+      shipType: 'Tanker',
+      lat: 26.52,
+      lon: 56.28,
+    },
+    {
+      layerKey: 'ais-live-vessels',
+      id: '477111002',
+      name: 'GULF HORIZON',
+      shipType: 'Tanker',
+      lat: 26.48,
+      lon: 56.35,
+    },
+  ]);
+  await reply('Highlighted 8 tankers in the Strait of Hormuz.', {
+    itemId: 'reply-1',
+  });
+  await flush();
+
+  const firstReply = ui.chatMessages.find((e) => e.role === 'assistant');
+  assert.equal(firstReply?.results?.length, 1);
+  const firstCard = firstReply.results[0];
+  assert.ok(firstCard);
+  assert.equal(firstCard.tool, 'analyst_query');
+  assert.equal(firstCard.callId, 'call-1');
+  assert.equal(firstCard.totalCount, 8);
+  assert.equal(firstCard.shownCount, 2);
+  assert.equal(firstCard.complete, true);
+  assert.equal(firstCard.coverageStatus, 'ready');
+  assert.equal(firstCard.show, 'highlight');
+  assert.deepEqual(
+    firstCard.referents.map(({ n, layerId, id, lat, lon }) => [
+      n,
+      layerId,
+      id,
+      lat,
+      lon,
+    ]),
+    [
+      [1, 'ais-live-vessels', '477111001', 26.52, 56.28],
+      [2, 'ais-live-vessels', '477111002', 26.48, 56.35],
+    ],
+  );
+  session.emit({ type: 'completion', status: 'completed' });
+
+  // Turn 2 produces its own card without mutating Turn 1's historical referents.
+  await send('Now highlight earthquakes above M4');
+  emitAnalyst('call-2', 'earthquakes', 1, 'anywhere', [
+    {
+      layerKey: 'earthquakes',
+      id: 'us7000eq1',
+      magnitude: 5.4,
+      place: 'Honshu, Japan',
+      lat: 36.2,
+      lon: 140.1,
+    },
+  ]);
+  await reply('Highlighted 1 earthquake above M4.', { itemId: 'reply-2' });
+  await flush();
+
+  const assistantMessages = ui.chatMessages.filter(
+    (entry) => entry.role === 'assistant',
+  );
+  assert.equal(assistantMessages.length, 2);
+  assert.equal(assistantMessages[0].results[0].referents[0].id, '477111001');
+  assert.equal(assistantMessages[1].results[0].referents[0].id, 'us7000eq1');
+  assert.equal(assistantMessages[1].results[0].totalCount, 1);
+  assert.equal(assistantMessages[1].results[0].shownCount, 1);
+});
+
+test('assistant chat text and minimized reply render **bold** spans cleanly and stack results beneath prose', async (t) => {
+  const frames = manualFrames(t);
+  const { pinia, settle } = mountVoiceView(t);
+  const { ui, session, send, reply } = chat(t, { pinia });
+  ui.emit('chat-button');
+  await settle();
+  await send('Only show helicopters near DC');
+  reply('One helicopter is loaded: **N33PP** near **DCA**.', {
+    final: true,
+  });
+  session.emit({ type: 'completion', status: 'completed' });
+  while (frames.pending) frames.step();
+  await settle();
+
+  const assistantBubble = $(
+    '#gev-chat-messages .gev-chat-message[data-role="assistant"] > span',
+  );
+  assert.ok(assistantBubble);
+  assert.equal(
+    assistantBubble.textContent,
+    'One helicopter is loaded: N33PP near DCA.',
+  );
+  assert.deepEqual(
+    [...assistantBubble.querySelectorAll('strong')].map((el) => el.textContent),
+    ['N33PP', 'DCA'],
+  );
+
+  const miniText = $('#gev-chat-mini-text');
+  assert.ok(miniText);
+  assert.equal(
+    miniText.textContent,
+    'One helicopter is loaded: N33PP near DCA.',
+  );
+  assert.deepEqual(
+    [...miniText.querySelectorAll('strong')].map((el) => el.textContent),
+    ['N33PP', 'DCA'],
+  );
+});

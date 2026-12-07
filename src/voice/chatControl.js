@@ -1,7 +1,9 @@
 import { bindChatAttachments } from './chatAttachments.js';
 import { bindChatPreferences } from './chatPreferences.js';
 import { readStoredCloudVoiceAuthMode } from './cloudVoiceAuth.js';
+import { presentResult } from './resultDisplay.js';
 import { isStoppable } from './session.js';
+import { formatResultCardView } from './voiceCardPresentation.js';
 import { t } from '../i18n/index.js';
 import { prefersReducedMotion } from '../reducedMotion.js';
 
@@ -52,6 +54,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
   let messages = [];
   const replies = new Map();
   const typing = new Set();
+  const activeCallArgs = new Map();
+  let pendingTurnResults = [];
   let latestReply;
   let typingFrame = 0;
   let lastTypingTime = 0;
@@ -161,13 +165,31 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     void ui.focus(['chatButton']);
   }
   const publishMessages = () => ui.setChatMessages([...messages]);
-  function message(role, text) {
-    const entry = { id: ++nextId, role, text };
+  function message(role, text, extra = null) {
+    const entry = {
+      id: ++nextId,
+      role,
+      text,
+      ...(extra && typeof extra === 'object' ? extra : {}),
+    };
     // Keep this transient conversation bounded; no browser persistence.
     messages = [...messages, entry].slice(-60);
     ui.update('chat', { empty: false });
     publishMessages();
     return entry;
+  }
+  function attachTurnResult(card) {
+    if (latestReply?.entry) {
+      latestReply.entry.results = [
+        ...(Array.isArray(latestReply.entry.results)
+          ? latestReply.entry.results
+          : []),
+        card,
+      ];
+      publishMessages();
+      return;
+    }
+    pendingTurnResults = [...pendingTurnResults, card];
   }
   const preview = (text) => ui.update('chat', { miniReply: text });
   // The reveal writes only the message list each frame. The minimized bar's
@@ -228,7 +250,16 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
       const id = event.itemId || event.responseId || 'current';
       let reply = replies.get(id);
       if (!reply) {
-        reply = { entry: message('assistant', ''), text: '' };
+        const results = pendingTurnResults.length ? pendingTurnResults : null;
+        pendingTurnResults = [];
+        reply = {
+          entry: message(
+            'assistant',
+            '',
+            results ? { results: [...results] } : null,
+          ),
+          text: '',
+        };
         replies.set(id, reply);
       }
       latestReply = reply;
@@ -243,30 +274,63 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
         startReveal();
       }
     }
-    if (event.type === 'action-call' && busy) {
-      setStatus(() => t('Working on the map…'));
-      preview(t('Working on the map…'));
-      if (
-        typed &&
-        !autoMinimizedThisTurn &&
-        chat().open &&
-        !chat().minimized &&
-        VIEW_CHANGING_ACTIONS.has(event.name)
-      ) {
-        autoMinimizedThisTurn = true;
-        const isMobile = Boolean(
-          globalThis.document?.body?.classList?.contains?.('mobile-shell'),
-        );
-        minimize({ focus: isMobile });
+    if (event.type === 'action-call') {
+      if (typed && !stopping) {
+        activeCallArgs.set(event.callId || event.name, event.arguments || {});
+      }
+      if (busy) {
+        setStatus(() => t('Working on the map…'));
+        preview(t('Working on the map…'));
+        if (
+          typed &&
+          !autoMinimizedThisTurn &&
+          chat().open &&
+          !chat().minimized &&
+          VIEW_CHANGING_ACTIONS.has(event.name)
+        ) {
+          autoMinimizedThisTurn = true;
+          const isMobile = Boolean(
+            globalThis.document?.body?.classList?.contains?.('mobile-shell'),
+          );
+          minimize({ focus: isMobile });
+        }
       }
     }
-    if (event.type === 'action-result' && busy && typed) {
-      setStatus(() => t('Thinking…'));
-      if (!latestReply) preview(t('Thinking…'));
+    if (event.type === 'action-result' && typed) {
+      if (!stopping) {
+        const key = event.callId || event.name;
+        const callArgs = activeCallArgs.get(key) || {};
+        activeCallArgs.delete(key);
+        const shown = presentResult(event.name, event.result, callArgs);
+        if (shown) {
+          const card = {
+            tool: event.name,
+            callId: event.callId || null,
+            ...formatResultCardView({
+              ...shown,
+              wholeLines: event.result?.ok === false,
+            }),
+          };
+          attachTurnResult(card);
+        }
+      }
+      if (busy) {
+        setStatus(() => t('Thinking…'));
+        if (!latestReply) preview(t('Thinking…'));
+      }
     }
     if (typed && event.type === 'completion' && !event.intermediate) {
       busy = false;
       const completed = event.status === 'completed';
+      if (pendingTurnResults.length && !stopping) {
+        const results = pendingTurnResults;
+        pendingTurnResults = [];
+        const entry = message('assistant', '', { results: [...results] });
+        latestReply = { entry, text: '' };
+      } else {
+        pendingTurnResults = [];
+      }
+      activeCallArgs.clear();
       // A turn the person stopped keeps its "Reply stopped." status.
       if (stopping) stopping = false;
       else {
@@ -291,6 +355,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     ) {
       revision++;
       busy = false;
+      pendingTurnResults = [];
+      activeCallArgs.clear();
       restoreUnsentQuestion();
       const text =
         event.state === 'error'
@@ -364,6 +430,8 @@ export function bindChatControl({ ui, session, onOpen, dataManager }) {
     autoMinimizedThisTurn = false;
     finishTyping();
     replies.clear();
+    activeCallArgs.clear();
+    pendingTurnResults = [];
     latestReply = undefined;
     sync();
     setStatus(() => t('Connecting…'));

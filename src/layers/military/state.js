@@ -251,6 +251,16 @@ export function createFlightState({ source, services }) {
 
   flightState._cachedDRPlaced = false;
 
+  /** Sibling of `_cachedDRPlaced`: whether that placement drew it past its
+   *  newest fix, so its trail runs whole to its newest report. */
+
+  flightState._cachedDRPlacedPast = false;
+
+  /** Whether a placement drew the aircraft last placed past its newest fix
+   *  (`placeLiveAircraft`). */
+
+  flightState._drExtrapolating = false;
+
   flightState._drCourseHold = false;
 
   /** Set by `_deadReckon`: following the clock, the time drawn is well

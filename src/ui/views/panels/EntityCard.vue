@@ -53,7 +53,7 @@ import UiIcon from '../../kit/UiIcon.vue';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import { rideFaceFor } from '../../rideFace.js';
 import { IMAGERY_LAYER, offersImageryHere } from '../../imageryHere.js';
-import { localizeNotice } from '../../recentImagery/notices.js';
+import { clearDayNote, localizeNotice } from '../../recentImagery/notices.js';
 
 // The Context panel's card for one thing on the map. Every card is the same
 // card, in one order: its top image, then its name with one small line on
@@ -155,6 +155,34 @@ function openImageryHere() {
   const snapshot = store.layerModule(IMAGERY_LAYER)?.getSnapshot?.();
   const said = snapshot?.boxError || (snapshot?.notice === SITE_CENTRED ? SITE_CENTRED : '');
   setFlyNote(said ? { text: localizeNotice(said) } : '');
+  stopClearDay?.();
+  clearDayText.value = '';
+  // A refused site has no box of its own: the layer still holds the last one.
+  if (snapshot?.box && !snapshot.boxError) watchClearDay(store.layerModule(IMAGERY_LAYER), snapshot.box);
+}
+
+// Once the site's search settles, the card says when no clear day was found
+// (or how old the clear one is), for as long as the site's box is the one
+// shown. It shows whenever no passing fly note does, so Fly to keeps it.
+const clearDayText = ref('');
+let stopClearDay = null;
+function watchClearDay(layer, box) {
+  if (typeof layer?.subscribe !== 'function') return;
+  const site = JSON.stringify(box);
+  const check = (snapshot) => {
+    if (JSON.stringify(snapshot?.box ?? null) !== site) {
+      stopClearDay?.();
+      clearDayText.value = '';
+      return;
+    }
+    clearDayText.value = clearDayNote(snapshot);
+  };
+  const unsubscribe = layer.subscribe((snapshot) => check(snapshot ?? layer.getSnapshot()));
+  stopClearDay = () => {
+    unsubscribe();
+    stopClearDay = null;
+  };
+  check(layer.getSnapshot());
 }
 
 // A matching frame can supply a label for the camera card.
@@ -193,9 +221,16 @@ function setFlyNote(text) {
 const flyTo = () => setFlyNote(FLY_HELD[store.flyTo()] || '');
 watch(
   () => card.value?.key,
-  () => setFlyNote(''),
+  () => {
+    stopClearDay?.();
+    clearDayText.value = '';
+    setFlyNote('');
+  },
 );
-onBeforeUnmount(() => clearTimeout(flyNoteTimer));
+onBeforeUnmount(() => {
+  stopClearDay?.();
+  clearTimeout(flyNoteTimer);
+});
 
 // Plays the store's controls cue, also when the card mounts after it.
 const actions = ref(null);
@@ -725,7 +760,7 @@ watch(
               <UiIcon name="satellite_alt" :size="null" />{{ imageryHereLabel }}
             </UiButton>
           </div>
-          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : '' }}</p>
+          <p class="entity-card__fly-note" role="status">{{ flyNote ? flyNote.text ?? t(flyNote) : clearDayText }}</p>
           <div v-if="isPlace && !contextNeedle" ref="placeAfterEl" class="place-details place-details--ordered place-details__after"></div>
           <HazardSummary v-if="hazard && !contextNeedle" :model="hazard" part="rows" />
           <!-- A wildfire incident's record reads as rows under the actions. -->

@@ -80,10 +80,15 @@ test('dropping an unavailable shared pin leaves the saved layer state alone', as
       coordinator.start({ shareLayerState: share }),
       new Promise((resolve) => setTimeout(resolve, 1500)),
     ]);
-    // The pinned day is no longer in the catalog window.
+    // The pinned day is older than the catalog window: its own day is
+    // searched, and the catalog no longer has it.
     catalog.searches
       .at(-1)
       .resolve({ candidates: [T.candidate('S30', '2026-09-18')], errors: [] });
+    await T.settle();
+    catalog.searches
+      .find((search) => search.request.days === 1)
+      .resolve({ candidates: [], errors: [] });
     await T.settle();
     assert.equal(layer.getParams().a, null);
     assert.equal(storage.writes.length, 0, 'no user action, no write');

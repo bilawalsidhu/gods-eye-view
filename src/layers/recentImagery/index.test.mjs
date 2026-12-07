@@ -315,7 +315,13 @@ test('a valid box searches and previews the START HERE day alone in IMAGE mode',
   assert.equal(snapshot.mode, 'image');
   assert.equal(snapshot.candidates.length, 4);
   assert.deepEqual(snapshot.auto, { key: S18, reason: 'clear', certain: true });
-  assert.deepEqual(snapshot.recommended, { key: S18, reason: 'clear' });
+  assert.deepEqual(snapshot.recommended, {
+    key: S18,
+    reason: 'clear',
+    day: '2026-09-18',
+    ageDays: 3,
+    cloud: 12,
+  });
   assert.equal(snapshot.focus.key, S18, 'focus starts on it');
   assert.equal(snapshot.preview.key, S18);
   assert.equal(snapshot.preview.slot, 'a');
@@ -379,7 +385,13 @@ test('a catalog of partial-coverage days still yields a START HERE day, labelled
     ),
   );
   assert.equal(f.snap().auto.reason, 'partial');
-  assert.deepEqual(f.snap().recommended, { key: S18, reason: 'partial' });
+  assert.deepEqual(f.snap().recommended, {
+    key: S18,
+    reason: 'partial',
+    day: '2026-09-18',
+    ageDays: 3,
+    cloud: 12,
+  });
 });
 
 test('IMAGE: SHOW pins a day, focus stops moving the map, a second SHOW moves the pin and unpinning drops the layer at once', async () => {

@@ -46,6 +46,10 @@ import {
   MAX_CLOUD_STEPS,
   maxCloudPercent,
   withinMaxCloud,
+  LOOKBACK_DAYS,
+  lookbackWindow,
+  olderClearDays,
+  daysBetween,
 } from './model.js';
 import { msg, t } from '../../i18n/index.js';
 import { exportGeometry } from './cogTiles.js';
@@ -60,6 +64,7 @@ import { heightsOf } from '../../queries/heights.js';
  * burst of key presses drapes only the day it lands on.
  */
 export const FOCUS_DEBOUNCE_MS = 250;
+const DAY_MS = 86_400_000;
 
 /** Quiet time after the last divider move before the split is published. */
 export const SPLIT_PUBLISH_MS = 400;
@@ -185,7 +190,22 @@ export function createRecentImageryLayer({
   /** The Max cloud limit in percent, or null for Any. */
   let _maxCloud = null;
   let _truncated = false;
+  /** The final answer's Sentinel-2 cutoff: days on or before it may be missing. */
+  let _s2Cutoff = null;
+  /** The catalog window's final answer for this box has landed. */
+  let _answered = false;
   let _catalogErrors = [];
+  /**
+   * The search before the catalog window, for a box with no clear day in it:
+   * 'none' | 'searching' | 'done' | 'failed' | 'incomplete' (the 30-day
+   * answer failed, was capped or cut off) | 'skipped' (no optical source).
+   */
+  let _lookbackState = 'none';
+  let _lookbackAbort = null;
+  /** The last look-back answer, so a Max cloud change filters it again. */
+  let _lookbackAnswer = null;
+  /** Searches for pinned days from before the catalog window, by key. */
+  const _pinSearches = new Map();
   let _catalogError = null;
   let _searching = false;
   let _searchAbort = null;
@@ -376,8 +396,13 @@ export function createRecentImageryLayer({
       return;
     }
     if (focusIndexIn(list) >= 0) return;
-    // A pin restored before its day is listed keeps focus while the search runs.
-    if (_searching && activeSlotOf(_focusKey) && !candidateFor(_focusKey))
+    // A pin restored before its day is listed keeps focus while the search
+    // (or its own day's search) runs.
+    if (
+      (_searching || _pinSearches.has(_focusKey)) &&
+      activeSlotOf(_focusKey) &&
+      !candidateFor(_focusKey)
+    )
       return;
     const previous = _candidates.findIndex((c) => c.key === _focusKey);
     let best = list[0];
@@ -781,6 +806,10 @@ export function createRecentImageryLayer({
   }
 
   function resetCatalog() {
+    _answered = false;
+    _s2Cutoff = null;
+    _lookbackState = 'none';
+    _lookbackAnswer = null;
     _autoHeld = false;
     _s2Found = false;
     _nasaListed = false;
@@ -806,7 +835,176 @@ export function createRecentImageryLayer({
     if (needS2 || needNasa) void runSearch();
   }
 
+  function cancelLookback() {
+    _lookbackAbort?.abort();
+    _lookbackAbort = null;
+    if (_lookbackState === 'searching') _lookbackState = 'none';
+  }
+
+  /** The clear days of a look-back answer that may join the list. */
+  function clearOlderDays(candidates) {
+    return olderClearDays(
+      candidates.filter(
+        (candidate) =>
+          !PRODUCTS[candidate.product]?.overview && sourceOn(candidate),
+      ),
+      { maxCloud: _maxCloud === null ? undefined : Math.min(20, _maxCloud) },
+    );
+  }
+
+  /**
+   * Replace the listed older days with `older`. Pinned older days stay: a
+   * rule never takes a pick away. A pending, focused, followed or previewed
+   * day that is still listed keeps its place; the automatic pick is decided
+   * again only when the older days changed.
+   */
+  function setOlderDays(older) {
+    const keysBefore = olderKeys();
+    const pinned = new Set([_assigned.a, _assigned.b].filter(Boolean));
+    _candidates = mergeCandidates([
+      _candidates.filter((c) => !c.older || pinned.has(c.key)),
+      older,
+    ]);
+    if (olderKeys() === keysBefore) return;
+    if (!candidateFor(_pending?.key)) clearPending();
+    if (!candidateFor(_focusKey)) _focusKey = null;
+    if (!candidateFor(_followKey)) _followKey = null;
+    if (!candidateFor(_previewKey)) {
+      _previewKey = null;
+      _autoHeld = false;
+    }
+    if (!_autoHeld) updateAutoPreview();
+  }
+
+  const olderKeys = () =>
+    _candidates
+      .filter((c) => c.older)
+      .map((c) => c.key)
+      .join();
+
+  const lookbackSignature = () =>
+    `${boxSignature(_box)}|${s2Eligible()}|${_sources.hls}`;
+
+  /**
+   * With no clear day in the catalog window, look before it for up to
+   * LOOKBACK_KEEP clear ones; only on the window's final answer while the
+   * layer is on, and never after a failed, capped or cut-off answer, which
+   * says nothing of older days.
+   */
+  function reconsiderLookback() {
+    cancelLookback();
+    let older = [];
+    if (_enabled && _answered && !_searching && _box) {
+      const askS2 = s2Eligible();
+      const askHls = _sources.hls;
+      const inWindow = sourcedCandidates().filter((c) => !c.older);
+      if (rank(inWindow).reason === 'clear') _lookbackState = 'none';
+      else if (
+        _catalogError ||
+        _catalogErrors.length ||
+        _truncated ||
+        _s2Cutoff
+      )
+        _lookbackState = 'incomplete';
+      else if (!askS2 && !askHls) _lookbackState = 'skipped';
+      else if (_lookbackAnswer?.signature === lookbackSignature()) {
+        older = clearOlderDays(_lookbackAnswer.candidates);
+        _lookbackState = _lookbackAnswer.failed ? 'failed' : 'done';
+      } else void runLookback(askS2, askHls);
+    }
+    setOlderDays(older);
+  }
+
+  async function runLookback(askS2, askHls) {
+    const abort = new AbortController();
+    const signature = lookbackSignature();
+    _lookbackAbort = abort;
+    _lookbackState = 'searching';
+    let result = null;
+    try {
+      result = await search({
+        box: _box,
+        ...lookbackWindow(now()),
+        signal: abort.signal,
+        s2: askS2,
+        nasa: askHls,
+      });
+    } catch {
+      // Reported as a failed look-back below, unless it was cancelled.
+    }
+    if (abort.signal.aborted) return;
+    _lookbackAbort = null;
+    const failed =
+      !result ||
+      Boolean(result.errors?.length || result.truncated || result.s2Cutoff);
+    _lookbackAnswer = {
+      signature,
+      candidates: result?.candidates || [],
+      failed,
+    };
+    _lookbackState = failed ? 'failed' : 'done';
+    setOlderDays(clearOlderDays(_lookbackAnswer.candidates));
+    if (_enabled) {
+      syncRender();
+      requestThumbnails();
+    }
+    notify();
+  }
+
+  /** The first UTC day of the catalog window. */
+  const windowStart = () =>
+    utcDay(new Date(now().getTime() - (CATALOG_DAYS - 1) * DAY_MS));
+
+  /**
+   * A pinned day from before the catalog window (a shared link's) is
+   * searched on its own day: found, it joins the list as an older day;
+   * answered without it, the pin goes; a failed search keeps the pin.
+   */
+  async function searchPinnedDay(key) {
+    if (_pinSearches.has(key)) return;
+    const { product, day } = parseCandidateKey(key);
+    const abort = new AbortController();
+    _pinSearches.set(key, abort);
+    let result = null;
+    try {
+      result = await search({
+        box: _box,
+        now: new Date(`${day}T23:59:59Z`),
+        days: 1,
+        signal: abort.signal,
+        s2: product === 'S2',
+        nasa: product !== 'S2',
+      });
+    } catch {
+      // A failed search keeps the pin, as an unanswered catalog does.
+    }
+    if (abort.signal.aborted) return;
+    _pinSearches.delete(key);
+    if (!result) return;
+    const found = result.candidates?.find((c) => c.key === key);
+    if (found) {
+      _candidates = mergeCandidates([_candidates, [{ ...found, older: true }]]);
+      if (!_focusKey) _focusKey = key;
+    } else if (!(result.errors || []).some((e) => e.product === product)) {
+      let dropped = false;
+      for (const slot of SLOT_IDS)
+        if (_assigned[slot] === key) {
+          _assigned[slot] = null;
+          dropped = true;
+        }
+      if (dropped) publish(['a', 'b'], 'programmatic');
+    } else return;
+    if (_enabled) {
+      syncRender();
+      requestThumbnails();
+    }
+    notify();
+  }
+
   function cancelSearch() {
+    cancelLookback();
+    for (const abort of _pinSearches.values()) abort.abort();
+    _pinSearches.clear();
     _searchAbort?.abort();
     _searchAbort = null;
     _searching = false;
@@ -855,8 +1053,19 @@ export function createRecentImageryLayer({
       refresh && (!askedS2 || !final || !answered('S2'))
         ? _candidates.filter((c) => c.product === 'S2')
         : [];
-    _candidates = mergeCandidates([result?.candidates || [], keptS2]);
+    const pinnedOlder = _candidates.filter(
+      (c) => c.older && (c.key === _assigned.a || c.key === _assigned.b),
+    );
+    _candidates = mergeCandidates([
+      result?.candidates || [],
+      keptS2,
+      pinnedOlder,
+    ]);
     _truncated = Boolean(result?.truncated);
+    if (final) {
+      _s2Cutoff = cutoff;
+      _answered = true;
+    }
     _catalogErrors = result?.errors || [];
     _lastUpdate = Date.now();
     if (final && askedS2 && answered('S2')) _s2Found = true;
@@ -865,6 +1074,11 @@ export function createRecentImageryLayer({
       const key = _assigned[slot];
       if (!key || candidateFor(key)) continue;
       const { product, day } = parseCandidateKey(key);
+      // An early answer cannot rule out a day from before the window.
+      if (day < windowStart() && (product !== 'S2' || tenMetreAllowed(_box))) {
+        if (final) void searchPinnedDay(key);
+        continue;
+      }
       if (
         product === 'S2'
           ? final &&
@@ -935,6 +1149,7 @@ export function createRecentImageryLayer({
         _searching = false;
       }
     }
+    if (_searchAbort === null) reconsiderLookback();
     syncRender();
     requestThumbnails();
     notify();
@@ -1717,6 +1932,7 @@ export function createRecentImageryLayer({
       }
       updateAutoPreview();
       searchForMissing();
+      reconsiderLookback();
       publish(['detail', 'viirs']);
       if (_enabled) {
         syncRender();
@@ -1878,9 +2094,16 @@ export function createRecentImageryLayer({
           ? {
               key: ranked.candidate.key,
               reason: ranked.reason,
+              day: ranked.candidate.day,
+              ageDays: daysBetween(ranked.candidate.day, now()),
+              cloud: ranked.candidate.cloud?.max ?? null,
               ...(ranked.finer && { finer: true }),
             }
           : null,
+        lookback: {
+          state: _lookbackState,
+          days: _lookbackState === 'done' ? LOOKBACK_DAYS : CATALOG_DAYS,
+        },
         mode: _mode,
         pins: { a: imageSnapshot(_assigned.a), b: imageSnapshot(_assigned.b) },
         preview: {
@@ -2042,6 +2265,7 @@ export function createRecentImageryLayer({
         if (incomingBox && applyBox(incomingBox)) _boxOrigin = origin;
         if (changed) updateAutoPreview();
         searchForMissing();
+        if (changed) reconsiderLookback();
         // Read before the pins so a link's framing is in place when its
         // comparison first renders. Local storage never keeps the split, so
         // only a non-default value can have come from a link.

@@ -8,6 +8,10 @@ import { msg } from '../../i18n/marker.js';
 
 /** How far back the catalog looks, in UTC days. */
 export const CATALOG_DAYS = 30;
+/** How far back a box with no clear day in CATALOG_DAYS looks for one. */
+export const LOOKBACK_DAYS = 90;
+/** At most this many clear days from before CATALOG_DAYS join the list. */
+export const LOOKBACK_KEEP = 3;
 
 const MAX_BOX_SIDE_KM = 1000;
 /** ZOOM IN lands where the top-down view is this wide, well inside the cap. */
@@ -951,6 +955,74 @@ export function withinMaxCloud(candidate, limit) {
   return Number.isFinite(max) && Math.round(max) <= limit;
 }
 
+/** A present optical day (not the overview) with at least one scene. */
+function isOpticalDay(candidate) {
+  const product = PRODUCTS[candidate?.product];
+  return Boolean(
+    product &&
+    !product.overview &&
+    candidate.availability !== 'empty' &&
+    candidate.granules?.length > 0,
+  );
+}
+
+/** Every scene of the day has a known cloud figure at or under `maxCloud`. */
+function isClearSky(candidate, maxCloud) {
+  return candidate.granules.every((granule) => {
+    const cloud = cloudOf(granule);
+    return cloud !== null && cloud <= maxCloud;
+  });
+}
+
+/**
+ * The `clear` tier of `rankLatest`: a present optical day covering the box
+ * whose every scene is at or under `maxCloud` percent.
+ * @param {object} candidate
+ * @param {number} [maxCloud]
+ * @returns {boolean}
+ */
+export function isClearDay(candidate, maxCloud = MAX_CLOUD_FOR_CLEAR) {
+  return (
+    isOpticalDay(candidate) &&
+    candidate.coverage !== 'partial' &&
+    isClearSky(candidate, maxCloud)
+  );
+}
+
+/**
+ * The catalog window before the CATALOG_DAYS one, out to LOOKBACK_DAYS, as
+ * the `now` and `days` of a search. It ends 1 ms before the first UTC
+ * midnight of the CATALOG_DAYS window, so no hour falls between the two.
+ * @param {Date} now
+ * @returns {{ now: Date, days: number }}
+ */
+export function lookbackWindow(now) {
+  const firstDay = Math.floor(
+    (new Date(now).getTime() - (CATALOG_DAYS - 1) * DAY_MS) / DAY_MS,
+  );
+  return {
+    now: new Date(firstDay * DAY_MS - 1),
+    days: LOOKBACK_DAYS - CATALOG_DAYS,
+  };
+}
+
+/**
+ * The newest `keep` clear optical days of a look-back answer, newest first,
+ * each copied with `older: true`.
+ * @param {object[]} candidates
+ * @param {{ maxCloud?: number, keep?: number }} [options]
+ * @returns {object[]}
+ */
+export function olderClearDays(
+  candidates,
+  { maxCloud = MAX_CLOUD_FOR_CLEAR, keep = LOOKBACK_KEEP } = {},
+) {
+  return mergeCandidates([candidates])
+    .filter((candidate) => isClearDay(candidate, maxCloud))
+    .slice(0, keep)
+    .map((candidate) => ({ ...candidate, older: true }));
+}
+
 /**
  * Pick the START HERE day. Coverage first: a present optical day (Sentinel-2
  * 10 m or HLS, with S2 first on the same day) that covers the
@@ -973,20 +1045,12 @@ export function rankLatest(
 ) {
   const sorted = mergeCandidates([candidates]);
   const certain = !truncated;
-  const present = (c) => c.availability !== 'empty';
-  const opticalDay = (c) =>
-    PRODUCTS[c.product] &&
-    !PRODUCTS[c.product].overview &&
-    present(c) &&
-    c.granules.length > 0;
+  const opticalDay = isOpticalDay;
   const coversBox = (c) => c.coverage !== 'partial';
-  const clearSky = (c) =>
-    c.granules.every((granule) => {
-      const cloud = cloudOf(granule);
-      return cloud !== null && cloud <= maxCloud;
-    });
+  const clearSky = (c) => isClearSky(c, maxCloud);
+  const present = (c) => c.availability !== 'empty';
   const tiers = [
-    [(c) => opticalDay(c) && coversBox(c) && clearSky(c), 'clear'],
+    [(c) => isClearDay(c, maxCloud), 'clear'],
     [(c) => opticalDay(c) && coversBox(c), 'cloudy'],
     [(c) => opticalDay(c) && clearSky(c), 'partial'],
     [opticalDay, 'partial'],
@@ -1012,7 +1076,7 @@ export function rankLatest(
 }
 
 /** Whole UTC days from `day` to the day of `now`; null when either is invalid. */
-function daysBetween(day, now) {
+export function daysBetween(day, now) {
   const today = utcDay(now);
   if (!today) return null;
   return Math.round(

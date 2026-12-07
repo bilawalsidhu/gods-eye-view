@@ -872,11 +872,11 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar h1 {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-family: var(--font-mono);
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: 8px;
+  letter-spacing: 6px;
   color: var(--text-primary);
   text-shadow: 0 0 30px var(--accent-glow);
   position: relative;
@@ -885,7 +885,7 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar .title-logo {
   position: relative;
   display: block;
-  width: 52px;
+  width: 44px;
   height: auto;
   filter: drop-shadow(0 0 12px rgba(0, 246, 255, 0.5));
 }
@@ -978,15 +978,15 @@ body.cockpit-mode #cockpit-cloud-effects.active {
 #title-bar .title-accent,
 .loader-content .title-accent {
   color: var(--accent);
-  font-weight: 300;
+  font-weight: inherit;
 }
 
 #title-bar .subtitle {
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 5px;
-  color: var(--text-dim);
-  margin-top: 8px;
+  font-size: 10px;
+  letter-spacing: 4px;
+  color: rgba(232, 234, 237, 0.58);
+  margin-top: 6px;
   text-transform: uppercase;
 }
 

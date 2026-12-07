@@ -370,7 +370,10 @@ export function createStationModel(
       enabled: layerState._enabled,
       showPoints: layerState._params.showPoints,
       hasStation: layerState._catalog.has(norad),
-      classVisible: parts.controls._classVisible(norad),
+      classVisible:
+        typeof parts.controls._pointVisible === 'function'
+          ? parts.controls._pointVisible(norad)
+          : parts.controls._classVisible(norad),
       tracked: layerState._trackedNorad === norad,
     });
   }
