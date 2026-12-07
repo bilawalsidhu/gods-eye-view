@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as Cesium from 'cesium';
 import { createAlprOverlay } from './overlay.js';
-import { createAlprCamerasLayer } from './index.js';
+import { createAlprCamerasLayer, createOverpassAlprSource } from './index.js';
 import { createAlprPresentation } from './presentation.js';
 import {
   alprIconPosition,
@@ -1017,4 +1017,190 @@ test('transient depth miss on no-lane selected readout retries after 1 s and loc
     Math.abs(afterFocusH - 187) < 0.05,
     `readout kept accepted 187 m depth height after focusNearest (got ${afterFocusH})`,
   );
+});
+
+test('camera moves during active Overpass backoff do not issue new fetches or bump retryAt upward', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  let box = { south: 30.25, west: -97.76, north: 30.29, east: -97.72 };
+  let fetches = 0;
+  let succeed = false;
+  const moveEnd = new Cesium.Event();
+  const viewer = {
+    camera: {
+      positionWC: Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 5_000),
+      moveEnd,
+      computeViewRectangle: () =>
+        box
+          ? Cesium.Rectangle.fromDegrees(
+              box.west,
+              box.south,
+              box.east,
+              box.north,
+            )
+          : null,
+    },
+    scene: {
+      canvas: { clientWidth: 800, clientHeight: 600 },
+      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
+      postRender: new Cesium.Event(),
+      pick: () => null,
+    },
+    trackedEntityChanged: new Cesium.Event(),
+  };
+  const ports = bindFakeCesiumScene(viewer, { draw: fakeDrawPort() });
+  const input = fakeInput(viewer);
+  const noop = () => {};
+  const layer = createAlprCamerasLayer({
+    source: createOverpassAlprSource({
+      fetchImpl: async () => {
+        fetches += 1;
+        if (!succeed) {
+          return {
+            ok: false,
+            status: 429,
+            headers: new Headers({ 'Retry-After': '240' }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            elements: [
+              {
+                type: 'node',
+                id: 1,
+                lat: 30.27,
+                lon: -97.74,
+                tags: { 'surveillance:type': 'ALPR' },
+              },
+            ],
+          }),
+        };
+      },
+    }),
+    services: {
+      render: { governorRequestRender: noop },
+      picking: { registerPickOwner: noop, unregisterPickOwner: noop },
+      groundFloor: { cachedGroundFloor: () => 150 },
+      context: {
+        clearSelectedEntityContextForLayer: noop,
+        getSelectedEntityContext: () => null,
+        registerEntityContext: noop,
+        removeEntityContextsForLayer: noop,
+        selectEntityContext: noop,
+      },
+    },
+  });
+  layer.init(viewer);
+  layer.enable();
+  t.after(() => {
+    layer.destroy(viewer);
+    input.destroy();
+    ports.unbind();
+  });
+
+  // Initial load hits Overpass 429 with 240 s Retry-After.
+  await layer.update();
+  assert.equal(fetches, 1);
+  const initialRetryAt = layer.getStats().retryAt;
+  assert.equal(layer.getStats().status, 'unavailable');
+  assert.equal(layer.getStats().retryInSec, 240);
+
+  // Advance 17 s -> countdown at 223 s, then pan/orbit and settle twice.
+  t.mock.timers.tick(17_000);
+  assert.equal(layer.getStats().retryInSec, 223);
+  box = { south: 30.26, west: -97.75, north: 30.3, east: -97.71 };
+  moveEnd.raiseEvent();
+  t.mock.timers.tick(3_000);
+  assert.equal(fetches, 1, 'moveEnd during cooldown must not fire a new fetch');
+  assert.equal(
+    layer.getStats().retryAt,
+    initialRetryAt,
+    'retryAt must not jump upward on camera settle',
+  );
+  assert.equal(layer.getStats().retryInSec, 220, 'countdown decreases monotonically');
+
+  // Another pan mid-countdown still fires zero fetches and keeps retryAt unchanged.
+  box = { south: 30.24, west: -97.77, north: 30.28, east: -97.73 };
+  moveEnd.raiseEvent();
+  t.mock.timers.tick(5_000);
+  assert.equal(fetches, 1);
+  assert.equal(layer.getStats().retryAt, initialRetryAt);
+  assert.equal(layer.getStats().retryInSec, 215);
+
+  // When the remaining 215 s cooldown expires, the scheduled retry fires once.
+  succeed = true;
+  t.mock.timers.tick(215_000);
+  await new Promise(setImmediate);
+  assert.equal(fetches, 2, 'scheduled retry fires once cooldown ends');
+  assert.equal(layer.getStats().status, 'ready');
+  assert.equal(layer.getStats().count, 1);
+});
+
+test('zooming out past detail range during active backoff still exits cooldown to zoom-in', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 2_000_000 });
+  let box = { south: 30.25, west: -97.76, north: 30.29, east: -97.72 };
+  const moveEnd = new Cesium.Event();
+  const viewer = {
+    camera: {
+      positionWC: Cesium.Cartesian3.fromDegrees(-97.74, 30.27, 5_000),
+      moveEnd,
+      computeViewRectangle: () =>
+        box
+          ? Cesium.Rectangle.fromDegrees(
+              box.west,
+              box.south,
+              box.east,
+              box.north,
+            )
+          : null,
+    },
+    scene: {
+      canvas: { clientWidth: 800, clientHeight: 600 },
+      globe: { ellipsoid: Cesium.Ellipsoid.WGS84 },
+      postRender: new Cesium.Event(),
+      pick: () => null,
+    },
+    trackedEntityChanged: new Cesium.Event(),
+  };
+  const ports = bindFakeCesiumScene(viewer, { draw: fakeDrawPort() });
+  const input = fakeInput(viewer);
+  const noop = () => {};
+  const layer = createAlprCamerasLayer({
+    source: {
+      fetch: async () => {
+        throw new Error('Overpass rate-limited');
+      },
+    },
+    services: {
+      render: { governorRequestRender: noop },
+      picking: { registerPickOwner: noop, unregisterPickOwner: noop },
+      groundFloor: { cachedGroundFloor: () => 150 },
+      context: {
+        clearSelectedEntityContextForLayer: noop,
+        getSelectedEntityContext: () => null,
+        registerEntityContext: noop,
+        removeEntityContextsForLayer: noop,
+        selectEntityContext: noop,
+      },
+    },
+  });
+  layer.init(viewer);
+  layer.enable();
+  t.after(() => {
+    layer.destroy(viewer);
+    input.destroy();
+    ports.unbind();
+  });
+
+  await layer.update();
+  assert.equal(layer.getStats().status, 'unavailable');
+  assert.ok(layer.getStats().retryAt > Date.now());
+
+  // Zoom out past detail bounds: clears retry timer and enters zoom-in.
+  box = null;
+  moveEnd.raiseEvent();
+  assert.equal(layer.getStats().status, 'zoom-in');
+  assert.equal(layer.getStats().retryAt, 0);
 });
