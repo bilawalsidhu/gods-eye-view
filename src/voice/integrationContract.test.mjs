@@ -714,16 +714,16 @@ test('without an operator Overpass the prompt never offers place search', () => 
 });
 
 test('the Realtime prompt stays within its size budget', () => {
-  // Instructions plus tool schemas, in characters, under the same 61,300
+  // Instructions plus tool schemas, in characters, under the same 61,500
   // ceiling as the deixis prompt lint. Voice geometry adds resolve_area,
   // find_imagery and the analyst area scopes (osm_query only with an
   // operator Overpass); show_street_level adds its tool and routing rule;
   // control_time and filter_flights add their tools and routing rules;
   // semantic spotlight adds spotlight_entities, clear_spotlight, and
-  // analyst_query.spotlight. Raised to 61,300 for run_workflow (581 chars).
+  // analyst_query.spotlight. Raised to 61,300 for run_workflow (581 chars), then to 61,500 for the USGS water layers (+176 chars: three enum ids and two spoken names).
   const size = (overpass) =>
     realtimeInstructions(undefined, { overpass }).length +
     JSON.stringify(realtimeTools({ overpass })).length;
-  assert.ok(size(false) <= 61_300, `default prompt ${size(false)} chars`);
-  assert.ok(size(true) <= 61_300, `with Overpass ${size(true)} chars`);
+  assert.ok(size(false) <= 61_500, `default prompt ${size(false)} chars`);
+  assert.ok(size(true) <= 61_500, `with Overpass ${size(true)} chars`);
 });
