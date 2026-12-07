@@ -7,7 +7,12 @@ import { createIcons } from './icons.js';
 import { createContactIcons } from '../../data/aircraftIconLayer.js';
 import { FlightRecords } from './records.js';
 import { isSimulated } from './recordPolicy.js';
-import { findRecord, recordFacts } from '../../data/entityContext.js';
+import {
+  findRecord,
+  layerRecords,
+  recordFacts,
+  searchEntities,
+} from '../../data/entityContext.js';
 
 const REAL = 'abc123';
 const SIM = 'sim001';
@@ -203,4 +208,32 @@ test('a card asks for its record with simulated records kept', () => {
   });
   assert.equal(found?.icao24, SIM);
   assert.equal(found?.trackSource, 'simulated');
+});
+
+test('search finds it by its callsign, while counts and answers still leave it out', () => {
+  const { queries } = fixture();
+  const layer = { id: 'flights', enabled: true, module: queries };
+  const dataManager = {
+    isEnabled: () => true,
+    getAll: () => [layer],
+    layers: new Map([['flights', layer]]),
+  };
+  const found = searchEntities(dataManager, 'SIM1');
+  assert.deepEqual(
+    found.map((item) => item.identity.id),
+    [SIM],
+  );
+  assert.equal(found[0].identity.record.trackSource, 'simulated');
+  assert.deepEqual(
+    searchEntities(dataManager, 'TEST123').map((item) => item.identity.id),
+    [REAL],
+  );
+  assert.deepEqual(
+    layerRecords(dataManager, 'flights').map((record) => record.icao24),
+    [REAL],
+  );
+  assert.deepEqual(
+    queries.getAnalystRecords().map((record) => record.icao24),
+    [REAL],
+  );
 });

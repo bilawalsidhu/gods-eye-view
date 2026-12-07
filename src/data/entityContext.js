@@ -2793,7 +2793,9 @@ export function recordMatches(record, needle, layerLabel = '', layerId) {
 
 /**
  * Items in enabled layers whose name or id starts with the typed text, best
- * first. A whole-word match beats a match inside a word.
+ * first. A whole-word match beats a match inside a word. Simulated items are
+ * found too (`SIMULATED_LAYERS`): finding one by name opens its card, which
+ * says it is simulated.
  * @param {object} dataManager
  * @param {string} query
  * @param {object} [options]
@@ -2820,7 +2822,10 @@ export function searchEntities(
   }
   const found = [];
   for (const layer of enabledLayers(dataManager)) {
-    for (const record of layerRecords(dataManager, layer.id)) {
+    const records = layerRecords(dataManager, layer.id, ALL_RECORDS, {
+      includeSimulated: SIMULATED_LAYERS.has(layer.id),
+    });
+    for (const record of records) {
       let score = 0;
       for (const field of fields)
         score = Math.max(score, scoreValue(record[field]));
