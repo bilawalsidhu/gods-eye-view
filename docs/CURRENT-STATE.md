@@ -11215,7 +11215,14 @@ unless its plugin hands the application a map engine of its own
 - Esri World Imagery as `xyz` imagery to its deepest level (23); Esri's "Map
   data not yet available" picture is answered as a missing tile, so the
   parent's imagery stays, and a refused tile counts toward the fallback to
-  OSM. OSM as `xyz` imagery to level 19.
+  OSM. OSM as `xyz` imagery to level 19. On Cesium, an imagery layer with
+  `fetchTile` (keyless Esri, a host's weather frames, a host's library tiles
+  through `library.fetchTile`) fetches through Cesium's request scheduler, as
+  Cesium's own map tiles do. Each tile holds one of its URL's server slots (18
+  per server by default) until it settles, while it `defer`s too. A tile
+  declined for want of a slot is asked again on a later frame. The orbital
+  look-ahead only fetches such a layer's tiles: they are not decoded or
+  passed to `tileTransform`.
 - Cesium ion's world imagery as `world` imagery; on Cesium that is Bing
   through ion, its tiles over HTTPS on any page, with ion's credits
   (`src/render/cesium/mapImagery.js`).
