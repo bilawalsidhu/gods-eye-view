@@ -1,4 +1,8 @@
-import { initFirstRunExperience } from '../firstRunExperience.js';
+import {
+  initFirstRunExperience,
+  readFirstRunChoice,
+  replayFirstRunFraming,
+} from '../firstRunExperience.js';
 
 /**
  * Reveal welcome controls only after restoration and the loading transition.
@@ -13,11 +17,14 @@ export function startApplicationChrome({
   initializeWelcome = initFirstRunExperience,
   initializeSettings,
   playOpening = null,
+  readChosenMission = () => readFirstRunChoice(),
+  replayChosenFraming = replayFirstRunFraming,
 }) {
   let disposed = false;
   let firstRun;
   let opening = null;
   let revealTimer;
+  let replayTimer;
   let resolveDelay;
   const minimumDelay = new Promise((resolve) => {
     resolveDelay = resolve;
@@ -26,11 +33,32 @@ export function startApplicationChrome({
   // A navigation stamped after this (a search, a posted view, a later link)
   // owns the camera: the opening must not take it back.
   const generationAtStart = styleManager._navigationGeneration;
+  /**
+   * Replay the framing of the mission this tab chose, after the welcome step
+   * has decided whether the card is up. A link owns the camera, and the card
+   * pauses Smart Layers, so neither replays.
+   */
+  const replayChosenMission = () => {
+    if (disposed || signal.aborted) return;
+    const launcher =
+      loadingScreen.ownerDocument?.getElementById?.('first-run-launcher');
+    void replayChosenFraming({
+      choice: readChosenMission(),
+      isAuthoredShare: Boolean(styleManager.hasAuthoredShareState),
+      launcherVisible: Boolean(
+        launcher && !launcher.hidden && launcher.getClientRects?.().length,
+      ),
+      flyToGlobe: () => styleManager.resetToGlobeView?.(),
+    }).catch(() => {
+      /* Framing is a nicety; the mission itself already ran. */
+    });
+  };
   const revealFirstRun = () => {
     if (disposed || signal.aborted || firstRun) return;
     firstRun = initializeWelcome?.({ styleManager, dataManager });
     clearTimeout(revealTimer);
     loadingScreen.removeEventListener('transitionend', revealFirstRun);
+    replayTimer = setTimeout(replayChosenMission, 0);
   };
   // Welcome waits for the cover's fade, or for 900 ms where none ends.
   const revealAfterCover = () => {
@@ -106,6 +134,7 @@ export function startApplicationChrome({
     opening?.cancel();
     clearTimeout(delayTimer);
     clearTimeout(revealTimer);
+    clearTimeout(replayTimer);
     resolveDelay();
     loadingScreen.removeEventListener('transitionend', revealFirstRun);
     firstRun?.destroy();

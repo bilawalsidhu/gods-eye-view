@@ -6277,6 +6277,16 @@ detection" and would silently disable the CRT/NVG/FLIR auto-preset contract for
 the session. The full table is a comment block in the module and is pinned by
 `src/firstRunExperience.test.mjs`.
 
+**A reload replays the mission's framing, not its layers.** Choosing a mission is
+remembered for the tab (`sessionStorage['gev:first-run-mission-choice:v1']`), and
+a later load replays Explore's globe pull-out — never into an authored share,
+and never while the launcher is up, where Smart Layers is paused and the
+pull-out would fight the card. Nothing about the feeds is persisted: they are
+Smart Layers' automatic set at the globe band, at the non-explicit `'smart'`
+origin, so they never write `gev:layer-state:v2`, and the replay is what wakes
+them by settling the band again (a test pins that a smart enable is not
+durable).
+
 **Voice is instruction-only.** Both globe missions are expressible with
 shipped tools (`set_layer_visibility`'s enum carries
 `local-datacenters`, `local-dams`, `telegeography-submarine-cables`,

@@ -10,10 +10,14 @@ import {
   exclusiveSurfaceActive,
 } from './exclusiveSurfaces.js';
 import {
+  FIRST_RUN_CHOICE_KEY,
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
   FIRST_RUN_STORAGE_KEY,
+  readFirstRunChoice,
+  rememberFirstRunChoice,
   rememberFirstRunSessionDismissed,
+  replayFirstRunFraming,
   runFirstRunChoice,
   setFirstRunSuppressed,
   shouldShowFirstRun,
@@ -584,6 +588,65 @@ test('Environmental enables BOTH its feeds and pulls out to the globe', async ()
   assert.equal(outcome.ok, true);
   assert.deepEqual(spy.calls.layerIds, ['earthquakes', 'local-firms']);
   assert.equal(spy.calls.globeFlights, 1);
+});
+
+test('the mission a tab chose is remembered for that tab only', () => {
+  const session = memoryStorage(FIRST_RUN_CHOICE_KEY);
+  assert.equal(rememberFirstRunChoice('explore', session), true);
+  assert.equal(session.read(), 'explore');
+  assert.equal(readFirstRunChoice(session), 'explore');
+
+  // A mission this build no longer offers never replays anything.
+  assert.equal(
+    readFirstRunChoice(memoryStorage(FIRST_RUN_CHOICE_KEY, 'infrastructure')),
+    null,
+  );
+  assert.equal(
+    rememberFirstRunChoice('infrastructure', memoryStorage(FIRST_RUN_CHOICE_KEY)),
+    false,
+  );
+});
+
+test('choosing a mission records it for the replay', () => {
+  const module = fs.readFileSync(
+    new URL('./firstRunExperience.js', import.meta.url),
+    'utf8',
+  );
+  assert.match(module, /rememberFirstRunChoice\(choice, sessionStorageRef\)/);
+});
+
+// A reload replays the chosen mission's framing instead of its layers: the
+// feeds Explore shows are Smart Layers' automatic set at the globe band, at the
+// non-explicit 'smart' origin, so nothing about them is durable and the
+// pull-out is what settles the band again.
+test('Explore replays its globe framing, which is what wakes Smart Layers', async () => {
+  let flights = 0;
+  const flyToGlobe = async () => {
+    flights += 1;
+  };
+  assert.equal(await replayFirstRunFraming({ choice: 'explore', flyToGlobe }), true);
+  assert.equal(flights, 1, 'the pull-out is the replay');
+});
+
+test('the replay never fights a link, the launcher, or another mission', async () => {
+  let flights = 0;
+  const flyToGlobe = async () => {
+    flights += 1;
+  };
+  const skipped = [
+    { choice: 'explore', isAuthoredShare: true },
+    { choice: 'explore', launcherVisible: true },
+    { choice: 'environmental' },
+    { choice: 'space-missions' },
+    { choice: null },
+  ];
+  for (const options of skipped)
+    assert.equal(
+      await replayFirstRunFraming({ ...options, flyToGlobe }),
+      false,
+      JSON.stringify(options),
+    );
+  assert.equal(flights, 0);
 });
 
 test('the tile is the FULLY CONFIGURED experience: quakes and fires together', () => {

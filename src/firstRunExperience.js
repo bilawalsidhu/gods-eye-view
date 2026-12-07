@@ -33,6 +33,12 @@ const initializedLaunchers = new WeakSet();
 export const FIRST_RUN_STORAGE_KEY = 'gev:first-run-mission:v1';
 /** Per-session dismissal. Written by every close path; scoped to sessionStorage. */
 export const FIRST_RUN_SESSION_KEY = 'gev:first-run-mission-session:v1';
+/**
+ * The mission this tab's visitor chose. Session-scoped on purpose: a reload
+ * replays the mission's framing, a new tab starts clean, and nobody is pinned
+ * to a camera they did not ask for again.
+ */
+export const FIRST_RUN_CHOICE_KEY = 'gev:first-run-mission-choice:v1';
 
 /*
  * MISSION → APP STATE, AND WHAT IT IS ALLOWED TO PERSIST
@@ -226,6 +232,60 @@ export function setFirstRunSuppressed(suppressed, storage) {
  */
 export function rememberFirstRunSessionDismissed(sessionStorageRef) {
   writeStored('session', sessionStorageRef, FIRST_RUN_SESSION_KEY, 'dismissed');
+}
+
+/**
+ * Remember the mission this tab's visitor chose, so a reload can replay it.
+ * @param {string} choice Key of FIRST_RUN_MISSIONS.
+ * @param {{setItem: Function}|null} [sessionStorageRef]
+ * @returns {boolean} Whether the choice was recorded.
+ */
+export function rememberFirstRunChoice(choice, sessionStorageRef) {
+  if (!FIRST_RUN_MISSIONS[choice]) return false;
+  return writeStored(
+    'session',
+    sessionStorageRef,
+    FIRST_RUN_CHOICE_KEY,
+    choice,
+  );
+}
+
+/**
+ * The mission this tab's visitor chose, or null for one this build no longer
+ * offers (a mission dropped between visits must not replay anything).
+ * @param {{getItem: Function}|null} [sessionStorageRef]
+ * @returns {string|null}
+ */
+export function readFirstRunChoice(sessionStorageRef) {
+  const stored = readStored('session', sessionStorageRef, FIRST_RUN_CHOICE_KEY);
+  return stored && FIRST_RUN_MISSIONS[stored] ? stored : null;
+}
+
+/**
+ * Replay the framing of the mission this tab's visitor chose.
+ *
+ * Explore is the globe view, and its pull-out is also what wakes Smart Layers:
+ * the feeds it "turns on" are that controller's automatic set at the globe
+ * band, enabled at the non-explicit `'smart'` origin, which never writes
+ * `gev:layer-state:v2`. Without the replay a reload restores the camera and
+ * settles nothing, so it lands with no feeds.
+ *
+ * Never replays into an authored share (the link owns the camera) and never
+ * under the launcher (Smart Layers is paused there and the pull-out would fight
+ * the card the visitor is reading).
+ * @returns {Promise<boolean>} Whether the framing was replayed.
+ */
+export async function replayFirstRunFraming({
+  choice,
+  isAuthoredShare = false,
+  launcherVisible = false,
+  flyToGlobe,
+} = {}) {
+  if (choice !== 'explore') return false;
+  if (isAuthoredShare || launcherVisible) return false;
+  if (typeof flyToGlobe !== 'function') return false;
+  await flyToGlobe();
+  return true;
 }
 
 /**
@@ -447,6 +507,7 @@ export function initFirstRunExperience({
     }
     if (closing) return;
     if (outcome?.ok) {
+      rememberFirstRunChoice(choice, sessionStorageRef);
       dismiss();
       return;
     }

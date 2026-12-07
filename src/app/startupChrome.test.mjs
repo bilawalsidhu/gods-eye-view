@@ -9,6 +9,8 @@ function fixture({
   hasShareState = false,
   shareLink,
   navigationGeneration,
+  readChosenMission,
+  replayChosenFraming,
 } = {}) {
   const timers = new Map();
   const listeners = new Map();
@@ -50,6 +52,8 @@ function fixture({
     styleManager,
     dataManager: {},
     signal: controller.signal,
+    readChosenMission,
+    replayChosenFraming,
   });
   return {
     events,
@@ -87,6 +91,34 @@ test('welcome waits for restoration, minimum delay, and the cover transition', a
   await f.stop();
   assert.deepEqual(f.events.slice(-2), ['welcome:destroy', 'settings:destroy']);
   assert.equal(f.timers.size, 0);
+});
+
+test('the mission this tab chose is replayed once welcome is up', async () => {
+  const replays = [];
+  const f = fixture({
+    readChosenMission: () => 'explore',
+    replayChosenFraming: async (options) => {
+      replays.push(options);
+      return true;
+    },
+  });
+  f.restored();
+  f.fire(1000);
+  await flush();
+  f.fire(900);
+  assert.equal(
+    replays.length,
+    0,
+    'nothing replays before the welcome step ends',
+  );
+  f.fire(0);
+  await flush();
+  assert.equal(replays.length, 1);
+  assert.equal(replays[0].choice, 'explore');
+  assert.equal(replays[0].launcherVisible, false);
+  assert.equal(replays[0].isAuthoredShare, false);
+  assert.equal(typeof replays[0].flyToGlobe, 'function');
+  await f.stop();
 });
 
 test('reduced motion uses the bounded fallback after the cover hides', async () => {
