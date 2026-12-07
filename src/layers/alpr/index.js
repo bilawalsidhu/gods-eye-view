@@ -3,6 +3,7 @@ import { createUnavailableRetry } from '../../data/unavailableRetry.js';
 import { isUnavailableCapability } from '../../sources/capability.js';
 import {
   cameraOf,
+  drawCapabilitiesOf,
   drawOf,
   findCredits,
   findFrame,
@@ -123,6 +124,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
   const {
     initOverlay,
     destroyOverlay,
+    refreshOverlayCohort,
     viewportBox,
     clearRendered,
     renderRecords,
@@ -213,6 +215,9 @@ export function createAlprCamerasLayer({ source, services } = {}) {
       loadCameras();
       return;
     }
+    // Recompute the close-in overlay cohort from retained records right away
+    // on moveEnd, before any fetch debounce or floor wait.
+    refreshOverlayCohort();
     state.debounceTimer = setTimeout(() => {
       state.debounceTimer = null;
       loadCameras();
@@ -392,7 +397,11 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         drawOf(viewer).icons({
           id: `${LAYER_ID}:${++instances}:markers`,
           show: state.enabled,
+          // Cold-floor placeholders clamp to terrain only so GPU icons never
+          // trigger city-wide Cesium depth passes; the overlay owns close-in sampling.
+          clampTo: 'terrain',
         }),
+        { gpuLod: drawCapabilitiesOf(viewer).has('iconTrueSize') },
       );
       state.moveEndRemove = cameraOf(viewer).on('moveEnd', scheduleLoad);
       state.postRenderRemove =
