@@ -673,8 +673,8 @@ export function installEntityContext({
     length: 10,
     pattern16: 0xff00,
   });
-  const SENSOR_RAY_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.55]);
-  const SENSOR_WALL_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.08]);
+  const SENSOR_RAY_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.72]);
+  const SENSOR_WALL_COLOR = Object.freeze([1, 176 / 255, 32 / 255, 0.14]);
   let ringCentre = null;
   // The item `ringCentre` was for: a bearing is never taken across items.
   let ringCentreKey = null;
