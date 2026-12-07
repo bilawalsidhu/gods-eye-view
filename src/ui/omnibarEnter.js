@@ -25,7 +25,10 @@
 //     need (b);
 //   - a layer row runs only when the line names that layer before any
 //     other (the row's `best`): "show flights" with Flights already on
-//     offers Flights, never Military Flights.
+//     offers Flights, never Military Flights;
+//   - a workflow row runs on "run …", or when the line names the workflow
+//     in more than one word with a place or "here" ("live cameras in
+//     Austin"; omnibarWorkflows.js).
 // Only the first row can be the default, and the pointer never makes one:
 // a hovered row is chosen by a click, and the arrow keys choose any row.
 
@@ -143,6 +146,10 @@ export function mayRunOnEnter(item, text, parsed, context) {
       return Boolean(item.named);
     case 'open-draw':
       return verb;
+    case 'workflow':
+      // "run …", or a workflow named in full with a place or "here"
+      // (omnibarWorkflows.js).
+      return Boolean(item.asked);
     case 'plan':
       // A plan the whole line asked for in so many words ("hide everything
       // except flights") runs.

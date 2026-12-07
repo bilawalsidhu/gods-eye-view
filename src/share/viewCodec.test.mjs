@@ -2237,3 +2237,16 @@ test('v2 share links round-trip multi-value OR satellite filters, military typeC
   const cargoCode = assertRoundTrip({ ...place, spotlight: cargo });
   assert.deepEqual(decodeOk(cargoCode).state.spotlight, cargo);
 });
+
+test('a Recent Imagery link keeps the satellite filter; without one it opens as Any', () => {
+  const code = encodeShareView(imageryLinkState({ satellite: 'S2B' }));
+  const { state } = decodeShareView(code);
+  assert.equal(state.layerState.options['recent-imagery'].satellite, 'S2B');
+  const spec = optionSpecs('recent-imagery').find((s) => s.key === 'satellite');
+  assert.equal(spec.decode('2x'), null);
+  assert.equal(
+    decodeShareView(encodeShareView(imageryLinkState())).state.layerState
+      .options['recent-imagery'].satellite,
+    'any',
+  );
+});

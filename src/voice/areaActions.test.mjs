@@ -89,16 +89,23 @@ function fakeAnnotations() {
     async annotate(specs) {
       this.calls.push(specs);
       const results = specs.map((spec) => {
+        const origin = spec.manual
+          ? spec.origin === 'area'
+            ? 'area'
+            : 'drawn'
+          : 'voice';
         const mark = {
           id: `anno-${(seq += 1)}`,
           ring: spec.ring,
-          label: spec.label,
+          // As the engine does: a drawn area's label carries its size after
+          // the person's own name.
+          name: spec.manual ? spec.label || null : null,
+          label:
+            origin === 'drawn'
+              ? [spec.label, '1.2 ha'].filter(Boolean).join(' — ')
+              : spec.label,
           areaId: spec.areaId || null,
-          origin: spec.manual
-            ? spec.origin === 'area'
-              ? 'area'
-              : 'drawn'
-            : 'voice',
+          origin,
           synthesized: spec.approximate === true,
           createdAt: seq,
         };
@@ -293,6 +300,11 @@ test('"the area I drew" is the newest hand-drawn outline, never a voice outline'
     id: 'anno-99',
   });
   assert.equal(unknown.ok, false);
+  await annotations.annotate([
+    { type: 'area', manual: true, ring: square(2, 2, 3, 3), label: 'Depot' },
+  ]);
+  const named = await areas.resolveAreaScope({ kind: 'drawn' });
+  assert.equal(named.area.name, 'Depot', 'its name, not its size label');
   const expired = await areas.resolveAreaScope({
     kind: 'area',
     areaId: 'area-99',

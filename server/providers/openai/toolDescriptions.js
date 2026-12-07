@@ -761,4 +761,21 @@ export const ACTION_DESCRIPTIONS = {
       'Predict the next pass in 24 hours for one satellite in the loaded catalog, identified by exact NORAD ID or name. Ambiguous names return candidates: ask for a choice rather than selecting one. Defaults to geometric passes; visibleOnly requires estimated illumination and a dark observer sky, which does not guarantee naked-eye visibility. Uses camera location unless coordinates are supplied.',
     $position: 1,
   },
+  run_workflow: {
+    description:
+      'Analysis workflow by name at a place: "live cameras in Austin" (live_cameras), "next satellite pass over Kyiv" (satellite_pass). Shows in Context ▸ Runs; say its summary.',
+    $position: 1,
+    parameters: {
+      properties: {
+        place: {
+          description: 'Place or coordinates as said; omit for here.',
+          $position: 1,
+        },
+        where: {
+          description: 'here: selected item, else drawn shape, else view.',
+          $position: 1,
+        },
+      },
+    },
+  },
 };

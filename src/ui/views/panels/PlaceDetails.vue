@@ -97,8 +97,12 @@ const now = useNow(60_000);
 const time = computed(() => clockLine(zone.value, now.value, pending.value));
 const daylight = computed(() => durationText(dayLengthMinutes(props.card.lat, now.value, { lon: props.card.lon, zone: zone.value })));
 
+// A drawn shape leads with its own size (the card's strip): no weather or
+// daylight above it.
 const tiles = computed(() =>
-  airport.value
+  props.card.place?.drawn
+    ? []
+    : airport.value
     ? [
         flightsOff.value
           ? { field: 'arriving', label: t('Arriving'), number: '—', title: flightsOffHint.value }
@@ -165,13 +169,13 @@ function openSuggestions() {
 <template>
   <div class="place-details place-details--ordered" :class="{ 'place-details--airport': airport }">
     <PlaceLine :lat="card.lat" :lon="card.lon" :name="card.title" :from="card.place?.from || 'search'" :airport="airport" :headed="false" :time="time" />
-    <div class="entity-card__tiles place-details__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
+    <div v-if="tiles.length" class="entity-card__tiles place-details__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
       <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :data-field="tile.field" :title="tile.title || undefined">
         <span>{{ tile.label }}</span>
         <strong><abbr v-if="tile.marked" class="place-details__estimate" :title="tile.title">{{ tile.number }}</abbr><template v-else>{{ tile.number }}</template></strong>
       </div>
     </div>
-    <a v-if="weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
+    <a v-if="tiles.length && weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>
     <Teleport :to="after" :disabled="!after">
       <UiButton v-if="flightsOff" class="place-details__flights-off" @click="openLayers(['flights'])">{{ flightsOffHint }}</UiButton>
       <NearbyLists v-if="airport" estimate-note :lists="flightsOff ? [] : trafficLists" :title="t('Flights at {code}', { code: airportCode })" @focus-lost="focusCardTitle()" />

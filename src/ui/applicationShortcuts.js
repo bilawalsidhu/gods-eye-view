@@ -28,6 +28,8 @@ export function bindApplicationShortcuts({ documentRef, actions }) {
     if (key === 'f') actions.toggleLayers();
     if (key === 'd') actions.cycleDetection();
     if (key === 'c') actions.toggleCctv();
+    // P copies the point under the mouse; a held P does not copy again.
+    if (key === 'p' && !event.repeat) actions.copyCursorPoint?.();
   };
   documentRef.addEventListener('keydown', onKeyDown);
   return {

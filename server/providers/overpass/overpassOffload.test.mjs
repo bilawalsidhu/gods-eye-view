@@ -176,6 +176,12 @@ test('zero egress: every Overpass consumer reaches real default handlers, and re
 
 test('the installations proxy refuses cross-site and forwarded requests before any Overpass work', async (t) => {
   env(t);
+  const trustedProxies = process.env.GEV_TRUSTED_PROXY_IPS;
+  delete process.env.GEV_TRUSTED_PROXY_IPS;
+  t.after(() => {
+    if (trustedProxies !== undefined)
+      process.env.GEV_TRUSTED_PROXY_IPS = trustedProxies;
+  });
   t.mock.method(globalThis, 'fetch', () =>
     assert.fail('unexpected upstream fetch'),
   );

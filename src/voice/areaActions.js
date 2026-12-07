@@ -542,7 +542,10 @@ export function createVoiceAreas({
     return (
       store.put({
         geometry,
-        name: anno.label || (drawn ? 'the drawn area' : 'the outlined area'),
+        // A drawn area's label carries its size; its name is the person's own.
+        name: drawn
+          ? anno.name || 'the drawn area'
+          : anno.label || 'the outlined area',
         source: drawn ? 'drawn' : 'annotation',
         level: drawn ? 'drawn' : null,
         sourceId: `anno:${anno.id}`,

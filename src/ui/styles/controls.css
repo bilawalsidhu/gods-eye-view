@@ -604,7 +604,7 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   min-width: 0;
 }
 
-/* UTILITIES ▸ Draw: shape icons and colour swatches for the next shape, the
+/* TOOLS ▸ Draw: shape icons and colour swatches for the next shape, the
    hint with Clear, then one row per drawn shape (named and recoloured there) */
 #draw-mode-row {
   flex-wrap: wrap;
@@ -697,8 +697,9 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
 .draw-mark-row.hidden-mark .draw-mark-swatch {
   opacity: 0.45;
 }
-/* What an application's row action said (a measurement, a confirmation), under
-   the row; empty, it takes no room. */
+/* Under the row: the shape's own size, then what an application's row action
+   said (a count, a confirmation); an empty note takes no room. */
+.draw-mark-measure,
 .draw-mark-note {
   order: 2;
   flex-basis: 100%;
@@ -723,12 +724,6 @@ html:not([lang='en']) .pp-slider-row > .pp-slider-mini-label {
   flex-basis: 100%;
   padding: 2px 0 4px 16px;
 }
-.draw-clear-btn {
-  flex: 0 0 auto;
-  padding: 0 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
-}
 .draw-hint {
   flex-basis: 100%;
   font-family: var(--font-mono);
@@ -741,7 +736,7 @@ body.gev-drawing #cesiumContainer canvas {
   cursor: crosshair;
 }
 
-/* UTILITIES ▸ Import: one row per imported file, and the drop-target outline */
+/* TOOLS ▸ Import: one row per imported file, and the drop-target outline */
 .geo-import-list {
   display: none;
   flex-direction: column;

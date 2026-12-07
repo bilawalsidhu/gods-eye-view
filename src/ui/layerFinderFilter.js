@@ -16,12 +16,13 @@ export function layerFinderFor(container) {
   return findersByContainer.get(container)?.finder;
 }
 
-/** Look for a registered layer in Data Layers or Utilities. */
+/** Look for a registered layer in Data Layers or Tools (its own rows, or Recent Imagery's). */
 export function findDataLayerRow(doc, escapedId) {
   const selector = `[data-layer-id="${escapedId}"]`;
   return (
     doc?.querySelector?.(`#data-toggles ${selector}`) ??
-    doc?.querySelector?.(`#utilities-toggles ${selector}`)
+    doc?.querySelector?.(`#utilities-toggles ${selector}`) ??
+    doc?.querySelector?.(`#tools-imagery-toggles ${selector}`)
   );
 }
 

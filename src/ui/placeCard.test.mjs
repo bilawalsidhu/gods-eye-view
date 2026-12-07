@@ -23,10 +23,13 @@ import {
 import {
   airportTraffic,
   groundSpeedTrend,
+  guessTraffic,
   describePlace,
+  drawnPlaceIdentity,
   placeIdentity,
   PLACE_LAYER,
 } from './placeCard.js';
+import { presentDrawMarks } from '../annotations/drawMarks.js';
 import { NavigationController } from './navigationController.js';
 import { suggestLayers } from './layerSuggestions.js';
 import { layerFinderFor } from './layerFinderFilter.js';
@@ -218,6 +221,40 @@ test('a place found by search opens its card: close-up map on top, place line, w
   await settle();
   assert.equal(cards.card, null);
   assert.equal($('.context-spot'), null);
+});
+
+test('a drawn area’s card leads with its own figures: no weather or daylight strip above them', async (t) => {
+  useAirports(t, []);
+  const { $, cards } = fixture(t);
+  const [row] = presentDrawMarks([
+    {
+      id: 'a1',
+      type: 'area',
+      manual: true,
+      name: 'Yard',
+      ring: [
+        [30, 50],
+        [30.02, 50],
+        [30.02, 50.01],
+        [30, 50.01],
+      ],
+      areaM2: 268_000,
+      perimeterM: 2_100,
+      color: 'primary',
+    },
+  ]);
+  cards.select(drawnPlaceIdentity(row), { explicit: true });
+  await settle();
+  assert.equal($('.entity-card__title').textContent, 'Yard');
+  assert.equal(
+    Boolean($('.place-details__tiles')),
+    false,
+    'no weather or daylight strip',
+  );
+  const tiles = [
+    ...document.querySelectorAll('#entity-card .entity-card__tile span'),
+  ].map((label) => label.textContent);
+  assert.deepEqual(tiles, ['Area', 'Perimeter', 'Points']);
 });
 
 test('a place card uses the same Oslo civil date across UTC midnight', async (t) => {
@@ -1761,4 +1798,20 @@ test('saved map views relabel their tiles and controls on locale change and keep
   document.querySelectorAll('.pinned-grid__open')[1].click();
   await settle();
   assert.deepEqual(flown.at(-1), pose);
+});
+
+test('a flight with no reported altitude is judged airport traffic by the height it is drawn at', () => {
+  const airport = { lat: 30.19, lon: -97.67, elevationFt: 0 };
+  const flight = (renderAltitudeM) => ({
+    record: {
+      onGround: false,
+      altitudeM: null,
+      renderAltitudeM,
+      verticalRateMps: null,
+    },
+    km: 10,
+  });
+  const slowing = () => false;
+  assert.equal(guessTraffic(flight(10_000), airport, slowing), null);
+  assert.equal(guessTraffic(flight(1_000), airport, slowing), 'unknown');
 });
