@@ -844,7 +844,7 @@ test('a hidden placed contact, or one the placement has no end for, is drawn whe
  */
 function viewsFixture(
   records,
-  { viewSheets = true, kinds = {}, resolveAsset } = {},
+  { viewSheets = true, kinds = {}, resolveAsset, ownModels = {} } = {},
 ) {
   const viewer = {};
   const { draw, unbind } = bindFakeDraw(viewer, {
@@ -863,6 +863,7 @@ function viewsFixture(
     parts: {
       rendering: {
         _iconKind: (id, klass) => kinds[id] ?? klass,
+        _ownModelSpec: (info) => ownModels[info?.model] ?? null,
         _fleetBillboardColor: () => [1, 1, 1, 1],
         _fleetBillboardScale: () => 1.25,
         _cockpitContactColor: () => [1, 0, 0, 1],
@@ -955,6 +956,31 @@ test('with view sheets, the TR-3B and ground stations stay flat and an airport v
   assert.equal(mast.image, aircraftIcon('station', FLEET_ICON_PX));
   assert.equal(mast.rotationMode, 'screen');
   assert.equal(mast.rotation, 0);
+});
+
+test('a contact with a model of its own draws its own icon, upright', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: WORLD_MS });
+  const icon = { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  const records = new Map([
+    // Its type would turn a rotor: its own icon turns none.
+    ['s1', { klass: 'helicopter', model: 'glider9', velocity: 80 }],
+    ['p1', { klass: 'airliner', model: 'nothing' }],
+  ]);
+  const { state, icons, unbind } = viewsFixture(records, {
+    ownModels: { glider9: { icon, length: 17 } },
+  });
+  t.after(unbind);
+  const own = state._icons.item('s1');
+  assert.equal(own.image, icon);
+  assert.equal(own.imageLod, undefined);
+  assert.equal(own.rotationMode, 'screen');
+  assert.equal(own.rotation, 0);
+  assert.equal(icons._fleetLook('s1').image, icon);
+  assert.equal(icons._rotorsTurning(), false);
+  // An unknown key draws its type's icon.
+  assert.equal(state._icons.item('p1').rotationMode, 'course');
+  assert.notEqual(state._icons.item('p1').image, icon);
+  icons._disposeIcons();
 });
 
 test('with view sheets, an airborne helicopter turns its rotor through the sheet’s three blocks', async (t) => {

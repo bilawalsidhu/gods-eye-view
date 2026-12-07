@@ -445,6 +445,12 @@ export class FlightRecords {
       // Not a real aircraft: drawn, but left out of counts and answers
       // (`isSimulated`).
       simulated: observation.simulated === true,
+      // A model of its own, by the layer's `contactModels` key: drawn with
+      // it instead of its type's (an unknown key draws by its type).
+      model:
+        typeof observation.model === 'string' && observation.model
+          ? observation.model
+          : null,
       groundM: Number.isFinite(groundM) ? groundM : null,
       onGround,
       // Sticky airborne history: the landed fast-cull only applies to contacts that flew

@@ -1421,7 +1421,9 @@ export function createAircraftIcons({
    * tracked contact's own icon is drawn with this too, so selecting a contact
    * changes only its alpha. On a renderer with view sheets, a kind with
    * rendered views draws from the aircraft sheet with no near image.
-   * Otherwise it draws the flat glyph.
+   * Otherwise it draws the flat glyph. A contact with a model of its own
+   * that brings an icon (`rendering._ownModelSpec`) draws that icon, as
+   * large as its model is long.
    * @param {string} icao24
    * @param {object} [info] Its record.
    * @param {number} [frame] A helicopter's rotor frame.
@@ -1435,6 +1437,8 @@ export function createAircraftIcons({
     frame = _rotorFrameOf(icao24, info, Date.now()),
   ) {
     const rendering = parts.rendering;
+    const own = rendering._ownModelSpec?.(info);
+    if (own?.icon) return _ownLook(icao24, own);
     const kind = rendering._iconKind(icao24, info?.klass);
     const view = views ? aircraftViewRef(kind, frame) : null;
     const trueSizeM = trueSize
@@ -1457,6 +1461,19 @@ export function createAircraftIcons({
         ? (scaleCurves.byClass[kind] ?? scaleCurves.normal)
         : scaleCurves.normal,
       ...(trueSizeM > 0 ? { trueSizeM } : {}),
+    };
+  }
+
+  /** The look of a contact drawing the icon its own model brings. */
+  function _ownLook(icao24, own) {
+    return {
+      image: own.icon,
+      imageLod: undefined,
+      pickProxy: undefined,
+      size: FLEET_ICON_SIZE,
+      scale: parts.rendering._fleetBillboardScale(icao24),
+      scaleByDistance: scaleCurves.normal,
+      ...(trueSize && own.length > 0 ? { trueSizeM: own.length } : {}),
     };
   }
 
@@ -1488,6 +1505,8 @@ export function createAircraftIcons({
   function _rotorFrameOf(icao24, info, nowMs) {
     if (parts.rendering._iconKind(icao24, info?.klass) !== 'helicopter')
       return undefined;
+    // An icon of its own has no rotor frames.
+    if (parts.rendering._ownModelSpec?.(info)?.icon) return undefined;
     return spriteFrame(
       HELICOPTER_VIEW,
       icao24,
@@ -1569,9 +1588,11 @@ export function createAircraftIcons({
     else spotlightHighlighted.delete(icao24);
     // A helicopter's rotor frame, chosen once for its look and its rotor.
     const heliFrame = _rotorFrameOf(icao24, info, Date.now());
-    // A ground station's mast stands upright; every other glyph turns
-    // along its course.
-    const station = isStationClass(info?.klass);
+    // A ground station's mast stands upright, as does an icon a contact's
+    // own model brings; every other glyph turns along its course.
+    const upright =
+      isStationClass(info?.klass) ||
+      Boolean(rendering._ownModelSpec?.(info)?.icon);
     const cockpitDot =
       state._cockpitContactMode &&
       !tracked &&
@@ -1609,7 +1630,7 @@ export function createAircraftIcons({
         look.trueSizeM,
       );
     }
-    if (!cockpitDot && station) {
+    if (!cockpitDot && upright) {
       look.rotationMode = 'screen';
       look.rotation = 0;
     }

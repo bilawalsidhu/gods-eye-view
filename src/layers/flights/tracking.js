@@ -1343,8 +1343,13 @@ export function createTracking({
         const pos = getTrackedPosition();
         if (!tracked || !pos || !flightState._viewer)
           return flightState._lastTrackedRotation;
-        // A ground station's mast stands upright.
-        if (isStationClass(tracked.klass)) return 0;
+        // A ground station's mast stands upright, as does an icon a
+        // contact's own model brings.
+        if (
+          isStationClass(tracked.klass) ||
+          parts.rendering._ownModelSpec?.(tracked)?.icon
+        )
+          return 0;
         const projected = courseScreenRotation(
           _pose(),
           pos,

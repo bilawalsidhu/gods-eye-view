@@ -40,6 +40,7 @@ function fleetFixture(
     trackedRegime = false,
     isTr3b = () => false,
     policy = POLICY,
+    spec = SPEC,
   } = {},
 ) {
   const base = fakeDrawPort();
@@ -169,7 +170,7 @@ function fleetFixture(
     logLabel: 'Test',
     setPrefix: 'flights',
     policy,
-    modelSpec: () => SPEC,
+    modelSpec: () => spec,
     modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
   });
   models._createModelSets(viewer);
@@ -531,6 +532,32 @@ test('Cockpit only ever lowers the model cap', () => {
     }
   }
   assert.deepEqual(caps, [40, 40, POLICY.MODEL_MAX_ALL, 60]);
+});
+
+test('a contact model is drawn from its own bytes, its animation looping, and the icon hands over to it', () => {
+  const gltf = new Uint8Array([1, 2, 3]);
+  const f = fleetFixture(new Map([['s1', near(1)]]), {
+    spec: {
+      ...SPEC,
+      model: null,
+      url: 'contact-models/glider9.glb',
+      gltf,
+      animation: 'run',
+    },
+  });
+  f.tick();
+  const item = f.fleet().items.get('s1');
+  assert.equal(item.url, 'contact-models/glider9.glb');
+  assert.equal(item.gltf, gltf);
+  assert.equal(item.animation, 'run');
+  assert.equal(item.scale, 1);
+  f.draw.ready(f.fleetId, 's1');
+  f.tick();
+  assert.equal(f.shown.get('s1'), false);
+  // A fleet model plays no animation.
+  const g = fleetFixture(new Map([['a1', near(1)]]));
+  g.tick();
+  assert.equal('animation' in g.fleet().items.get('a1'), false);
 });
 
 test('models are drawn at their true size, with no minimum pixel size', () => {

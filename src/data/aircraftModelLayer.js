@@ -136,7 +136,9 @@ export function partsAltitudeM(meta) {
  *   category): the model's url, scale, geometry, tint blend and spec `key`;
  *   `headingOffsetDeg` overrides the policy's. A spec without a `url` (the
  *   fleet set not loaded yet) keeps the aircraft an icon. A spec naming a
- *   `model` of the fleet set is drawn from the set's bytes (`gltf`).
+ *   `model` of the fleet set is drawn from the set's bytes (`gltf`); one
+ *   with `gltf` bytes of its own (a contact's own model) from those, looping
+ *   its glTF `animation` when it names one.
  * @param {(icao24: string) => object} options.modelColor Model tint
  *   (`{red, green, blue, alpha}`), including the tracked contact's.
  * @param {(icao24: string) => void} [options.onModelEligible] Runs when a
@@ -549,7 +551,7 @@ export function createAircraftModels({
 
   /** The record's item, as its set draws it. */
   function _itemOf(id, record) {
-    return {
+    const item = {
       id,
       pos: { x: record.position.x, y: record.position.y, z: record.position.z },
       url: record.url,
@@ -567,6 +569,9 @@ export function createAircraftModels({
       ...(record.parts ? { parts: record.parts } : {}),
       show: record.show,
     };
+    // A contact model's own clip, looped.
+    if (record.animation) item.animation = record.animation;
+    return item;
   }
 
   /** Send a record's item when anything it draws changed. */
@@ -706,8 +711,7 @@ export function createAircraftModels({
         bellyM: spec.bellyM,
         scale: spec.scale,
       });
-      record.url = resolveAsset(spec.url);
-      record.gltf = _gltfOf(spec);
+      _drawSpec(record, spec);
       record.tint = WHITE;
       placeModel(record, pos, 0);
       record.show = false;
@@ -894,9 +898,19 @@ export function createAircraftModels({
     return spec.key ?? `${spec.url}@${spec.scale}`;
   };
 
-  /** A spec's bytes in the fleet model set loaded up front, if any. */
+  /** A spec's bytes: a contact model's own, else the fleet model set's,
+   *  loaded up front, if any. */
   const _gltfOf = (spec) =>
-    spec.model ? (fleetModelSet()?.bytes?.get(spec.model) ?? null) : null;
+    spec.gltf ??
+    (spec.model ? (fleetModelSet()?.bytes?.get(spec.model) ?? null) : null);
+
+  /** What a record draws of its spec: the model's url, bytes and the
+   *  animation it loops. */
+  function _drawSpec(record, spec) {
+    record.url = resolveAsset(spec.url);
+    record.gltf = _gltfOf(spec);
+    record.animation = spec.animation ?? null;
+  }
 
   /** Type-change model sync (enrichment AND poll-path type/category updates): when the
    *  aircraft's model no longer matches its type's spec, drop it so the
@@ -968,8 +982,7 @@ export function createAircraftModels({
       bellyM: spec.bellyM,
       scale: spec.scale,
     });
-    record.url = resolveAsset(spec.url);
-    record.gltf = _gltfOf(spec);
+    _drawSpec(record, spec);
     record.tint = state._irBoost ? WHITE : fleetColor(_modelColor(icao24));
     // Admitted, not yet the visual: the handoff places and shows it, and the
     // set loads it from its first write.
@@ -1332,8 +1345,7 @@ export function createAircraftModels({
             scale: spec.scale,
           });
           record.id = icao24;
-          record.url = resolveAsset(spec.url);
-          record.gltf = _gltfOf(spec);
+          _drawSpec(record, spec);
           state._trackedModel = record;
         }
         const record = state._trackedModel;
@@ -1387,8 +1399,7 @@ export function createAircraftModels({
         scale: spec.scale,
       });
       record.id = icao24;
-      record.url = resolveAsset(spec.url);
-      record.gltf = _gltfOf(spec);
+      _drawSpec(record, spec);
       state._trackedModel = record;
     }
     const record = state._trackedModel;
