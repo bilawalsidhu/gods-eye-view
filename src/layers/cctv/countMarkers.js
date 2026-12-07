@@ -372,9 +372,6 @@ export function createCountMarkers(
             marker.cell.lone?.some((cell) => cell.absorbed === hidden);
         }
         if (hidden) continue;
-        // Yield to live air/orbital contacts so a static CCTV count pill never
-        // covers an aircraft icon or targeting reticle directly underneath.
-        if (frame.overlapsLiveContact?.(rect)) continue;
         const fade =
           frame.keyhole && keyholeAlpha ? keyholeAlpha(x, y, frame.keyhole) : 1;
         if (!(fade > 0)) continue;
@@ -408,6 +405,7 @@ export function createCountMarkers(
           );
         }
         ctx.fillText(marker.text, x, y + marker.labelY);
+        frame.recordSurfaceRect?.(rect.x, rect.y, rect.w, rect.h);
         rect.cell = marker.cell;
         hitCount++;
       }

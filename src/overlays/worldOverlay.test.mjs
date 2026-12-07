@@ -51,6 +51,7 @@ import {
   setOverlayTheme,
   setLiveContactLookup,
   setProtectedBracketLookup,
+  setSurfaceFlyOverAperture,
 } from './worldOverlay.js';
 import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
 import { NATIVE_CARD_THEME_PLATES } from './worldOverlayTokens.js';
@@ -4511,6 +4512,35 @@ test('setLiveContactLookup yields ambient z4 surface-marker entries and exposes 
     lane.unregister();
   } finally {
     setLiveContactLookup(null);
+    env.cleanup();
+  }
+});
+
+test('setSurfaceFlyOverAperture runs post-paint on the z4 surface canvas with painted rects', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  let apertureCalls = 0;
+  let lastCount = 0;
+  try {
+    initWorldOverlay(env.viewer);
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        frame.recordSurfaceRect?.(180, 120, 26, 20);
+      },
+      { id: 'test-counts-aperture', active: true, target: 'surface' },
+    );
+    setSurfaceFlyOverAperture((ctx, rects, count) => {
+      assert.ok(ctx);
+      assert.ok(rects[0].w === 26 && rects[0].h === 20);
+      apertureCalls++;
+      lastCount = count;
+    });
+    env.postRender.raise();
+    assert.equal(apertureCalls, 1);
+    assert.equal(lastCount, 1);
+    lane.unregister();
+  } finally {
+    setSurfaceFlyOverAperture(null);
     env.cleanup();
   }
 });
