@@ -509,6 +509,20 @@ test('a layer whose row is in TOOLS walks to TOOLS, with no Data layers search',
     'TOOLS has no finder',
   );
   assertSameNode(steps[1].targets()[0], $('[data-layer-id="recent-imagery"]'));
+  // On a phone the rail is hidden: TOOLS is in the Layers sheet.
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<nav id="mobile-tab-bar"><button data-mobile-sheet="layers"></button></nav>`,
+  );
+  document.body.classList.add('mobile-shell');
+  t.after(() => {
+    document.body.classList.remove('mobile-shell');
+    $('#mobile-tab-bar')?.remove();
+  });
+  assertSameNode(
+    imageryWalk(false)[0].targets()[0],
+    $('#mobile-tab-bar [data-mobile-sheet="layers"]'),
+  );
 });
 
 test('a refused Use view keeps the walk there; Zoom in, then Use view, leads to a day', async (t) => {

@@ -29,6 +29,8 @@ const LEFT_RAIL = '.ui-rail--left .ui-rail__item';
 const RIGHT_RAIL = '.ui-rail--right .ui-rail__item';
 const MOBILE_PANELS = {
   'data-panel': 'layers',
+  // The Layers sheet holds TOOLS too (src/ui/mobileSheets.js).
+  'utilities-panel': 'layers',
   'pp-toggles': 'more',
   'global-context-panel': 'context',
 };
