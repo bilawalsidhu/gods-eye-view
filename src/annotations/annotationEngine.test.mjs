@@ -1579,7 +1579,9 @@ test('"mark the Capitol" over Austin reports the far match without placing it', 
     renderer,
     resolveTarget: farPlacesResolver(CAPITOL, received),
   });
-  const result = await engine.annotate([{ type: 'pin', target: 'the Capitol' }]);
+  const result = await engine.annotate([
+    { type: 'pin', target: 'the Capitol' },
+  ]);
   assert.equal(result.ok, false);
   assert.equal(result.drawn, 0);
   assert.equal(engine.count(), 0);
@@ -1593,9 +1595,12 @@ test('"mark the Capitol" over Austin reports the far match without placing it', 
   ]);
 
   received.length = 0;
-  const placed = await engine.annotate([{ type: 'pin', target: 'the Capitol' }], {
-    flyTo: true,
-  });
+  const placed = await engine.annotate(
+    [{ type: 'pin', target: 'the Capitol' }],
+    {
+      flyTo: true,
+    },
+  );
   assert.equal(placed.drawn, 1);
   assert.equal(placed.results[0].farMatches, undefined);
   assert.deepEqual(received, [['the Capitol', true]]);
@@ -1813,6 +1818,112 @@ test('hand-drawn marks: one mark can be hidden, renamed, recoloured, framed and 
     { persist: true },
   );
   assert.equal(changes, seen, 'an unsubscribed listener hears nothing');
+});
+
+test('a short drawn line is labelled in whole metres, never 0 m', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  // 0.00003° of latitude: about 3.3 m.
+  await engine.annotate(
+    [
+      {
+        type: 'route',
+        manual: true,
+        path: [
+          [-97.75, 30.26],
+          [-97.75, 30.26003],
+        ],
+        label: '',
+      },
+    ],
+    { persist: true },
+  );
+  assert.equal(engine.list()[0].label, '3 m');
+});
+
+// A finished hand-drawn area keeps its size on the map, as a line keeps its
+// length: the size is measured once, from the ring as drawn, and a rename
+// puts it back after the new name.
+test('hand-drawn areas: the size stays on the label, named or not', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  // 0.005° square at 30° N: about 482 m × 557 m.
+  const square = [
+    [-97.75, 30.26],
+    [-97.745, 30.26],
+    [-97.745, 30.265],
+    [-97.75, 30.265],
+    [-97.75, 30.26],
+  ];
+  const result = await engine.annotate(
+    [{ type: 'area', manual: true, ring: square, label: '' }],
+    { persist: true },
+  );
+  assert.equal(result.drawn, 1);
+  const [area] = engine.list();
+  assert.equal(area.name, null);
+  assert.ok(
+    area.areaM2 > 266_000 && area.areaM2 < 270_000,
+    `measured ${area.areaM2} m²`,
+  );
+  assert.ok(
+    area.perimeterM > 2070 && area.perimeterM < 2090,
+    `measured ${area.perimeterM} m`,
+  );
+  assert.equal(
+    area.label,
+    '26.8 ha',
+    'an unnamed area is labelled by its size',
+  );
+
+  assert.equal(engine.restyle(area.id, { name: 'Depot' }), true);
+  assert.equal(area.label, 'Depot — 26.8 ha', 'a named area keeps its size');
+  assert.equal(engine.restyle(area.id, { name: '' }), true);
+  assert.equal(area.label, '26.8 ha', 'clearing the name leaves the size');
+  engine.clear();
+});
+
+// A voice area handle (a state, a country) is listed under Draw too, but its
+// outline came from a boundary, often in several parts with holes: no size is
+// put on it from the main ring alone.
+test('voice area handles get no size on their label', async (t) => {
+  installAnimationFrameStubs(t);
+  _resetRenderGovernorForTest();
+  t.after(() => _resetRenderGovernorForTest());
+  const { renderer } = fakeRenderer();
+  const engine = createAnnotationEngine({ viewer: {}, renderer });
+  const outer = [
+    [10, 50],
+    [11, 50],
+    [11, 51],
+    [10, 51],
+    [10, 50],
+  ];
+  await engine.annotate(
+    [
+      {
+        type: 'area',
+        manual: true,
+        origin: 'area',
+        polygons: [[outer]],
+        label: 'Region',
+      },
+    ],
+    { persist: true },
+  );
+  const [area] = engine.list();
+  assert.equal(area.origin, 'area');
+  assert.equal(area.label, 'Region');
+  assert.equal(area.areaM2 ?? null, null);
+  engine.restyle(area.id, { name: 'Renamed' });
+  assert.equal(area.label, 'Renamed');
+  engine.clear();
 });
 
 // The list trusts these calls to change the globe, not just the list: each
