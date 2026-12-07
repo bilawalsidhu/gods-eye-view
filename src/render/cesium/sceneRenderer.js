@@ -84,6 +84,11 @@ export async function createCesiumSceneRenderer({
     ...(cameraController ? { cameraController } : {}),
     ...(now ? { now } : {}),
   });
+  if (
+    capabilities.has('northLock') &&
+    !(ports.camera.controls && 'northLocked' in ports.camera.controls)
+  )
+    capabilities.delete('northLock');
   const input = createCesiumInput(widget, {
     query: ports.query,
     report: ports.report,

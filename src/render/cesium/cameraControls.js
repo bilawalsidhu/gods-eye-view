@@ -39,6 +39,7 @@ import { acquireCameraInput } from './cameraInput.js';
 import { installCommandDrag } from './commandDrag.js';
 import { installTrackpadPinchRelay } from './ctrlWheelZoom.js';
 import { followZoomBase, setFollowZoomBase } from './follow.js';
+import { installNorthLockGuard } from './northLockGuard.js';
 import { installZoomOutGuard } from './zoomOutGuard.js';
 
 const HALF_PI = Math.PI / 2;
@@ -113,6 +114,7 @@ export function createCesiumControls({
   pinchRelay = installTrackpadPinchRelay,
   onCommand,
   zoomOutGuard = installZoomOutGuard,
+  northLockGuard = installNorthLockGuard,
   commandDrag = installCommandDrag,
 }) {
   const ownController = scene.screenSpaceCameraController;
@@ -144,10 +146,14 @@ export function createCesiumControls({
   // `keepEarthFramed`, and the guard's disposer while it is installed.
   let framed = false;
   let releaseGuard = null;
+  // `northLocked`, and its guard's disposer while it is installed.
+  let northLocked = false;
+  let releaseNorthLock = null;
   const guardable = () =>
     Boolean(
       ownController && widget?.camera && widget?.canvas && scene.preRender,
     );
+  const northLockGuardable = () => Boolean(guardable() && scene.postUpdate);
 
   const controls = {
     // Read without taking over `enableInputs`: once any user holds input,
@@ -293,6 +299,26 @@ export function createCesiumControls({
         releaseGuard = null;
       }
     },
+    get northLocked() {
+      return northLocked;
+    },
+    set northLocked(value) {
+      northLocked = Boolean(value);
+      if (northLocked && !releaseNorthLock && !disposed && northLockGuardable())
+        releaseNorthLock = northLockGuard(widget, {
+          requestRender: () => scene.requestRender?.(),
+          // Every camera command (including programmatic setView) ends any
+          // gesture inertia and resnapshots the camera pose.
+          subscribeCameraHandoff: (listener) => onCommand?.(listener),
+          onPolarUnlock: () => {
+            controls.northLocked = false;
+          },
+        });
+      else if (!northLocked && releaseNorthLock) {
+        releaseNorthLock();
+        releaseNorthLock = null;
+      }
+    },
   };
   // A controller that already binds Ctrl+wheel relays pinches from the start.
   relayPinches(controls.zoomInputs.includes('ctrlWheel'));
@@ -307,6 +333,8 @@ export function createCesiumControls({
       releaseCommandDrag = null;
       releaseGuard?.();
       releaseGuard = null;
+      releaseNorthLock?.();
+      releaseNorthLock = null;
       disposed = true;
       cameraInput?.release();
       cameraInput = null;
