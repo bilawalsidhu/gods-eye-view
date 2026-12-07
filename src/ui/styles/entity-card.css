@@ -1751,11 +1751,6 @@
   color: rgba(199, 214, 222, 0.7);
 }
 
-.run-detail__item-actions .ui-button--pressed {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
 .run-detail__steps summary {
   color: rgba(199, 214, 222, 0.7);
   font-size: 0.62rem;
