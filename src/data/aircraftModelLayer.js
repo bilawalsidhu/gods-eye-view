@@ -90,6 +90,20 @@ export function paceSpanMs(t, endsAt) {
 }
 
 /**
+ * The altitude a contact's gear, doors and flaps are posed by: its reported
+ * altitude, else the height it is drawn at; null when neither is known.
+ * @param {object} meta The contact's record.
+ * @returns {number|null}
+ */
+export function partsAltitudeM(meta) {
+  return (
+    [meta?.altitude, meta?.altitudeM, meta?.renderAltitudeM].find(
+      (v) => typeof v === 'number' && Number.isFinite(v),
+    ) ?? null
+  );
+}
+
+/**
  * An aircraft layer's 3D models: the fleet regime and its gap-proof handoff
  * from the icon set (`createAircraftIcons`), the standalone tracked model, and
  * the ~12 Hz fleet tick that drives both. Shared by the flights and military
@@ -520,7 +534,7 @@ export function createAircraftModels({
       klass: meta.klass,
       onGround: meta.onGround === true,
       heightAboveGroundM: _heightAboveGround(meta),
-      altitudeM: _finite(meta.altitude, meta.altitudeM),
+      altitudeM: partsAltitudeM(meta),
       verticalRateMps: _finite(meta.verticalRate, meta.verticalRateMps),
       speedMps: _finite(meta.velocity, meta.speedMps),
     });
