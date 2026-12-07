@@ -10,7 +10,7 @@ District < 9 km) with ±12 % hysteresis, a 1.3 s camera settle (2.6 s long dwell
 for heavy/slow `local-firms` and `cctv`), a 1.5 s live/replay settle, pure
 viewport coverage checks (plus a one-shot `cctv.hasCamerasNear` probe), and
 measured session heap budgets (400 MB / max 10 automatic layers on desktop;
-130 MB / max 5 excluding Active Fires and Cameras on constrained devices).
+130 MB / max 6 excluding Active Fires and Cameras on constrained devices).
 Automatic layer changes use the non-explicit origin `'smart'`
 (`SMART_LAYER_ORIGIN`), never write `gev:layer-state:v2`, never appear in share
 links, never touch layers explicitly chosen by the user, and suppress failure /
@@ -483,7 +483,9 @@ ask it. A tracked aircraft or military aircraft the provider places keeps its
 trail joined to it: the trail runs up to the time read off its own reports
 where the aircraft is drawn, not the layer's display delay, so it neither
 stops short of the aircraft nor runs on ahead of it, and it is drawn from the
-first report behind the aircraft. Transit and rail vehicles a provider places are advanced every frame
+first report behind the aircraft. One the provider draws past its newest fix
+(coasting on, or holding there) keeps its trail whole up to that fix, however
+close an earlier lap of the same path passes under it. Transit and rail vehicles a provider places are advanced every frame
 in view while their placed position changes; one it holds still lets the
 render loop idle and is asked again each second, moving on once its placement
 does. A placed transit vehicle is drawn at its placed point, and a placed

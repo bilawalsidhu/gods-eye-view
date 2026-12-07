@@ -1,4 +1,5 @@
 import { cameraOf, findCamera, findFrame } from '../../render/rendererOf.js';
+import { selectedGroundPoints } from '../flights/placed.js';
 import {
   entityFollowTarget,
   followedOf,
@@ -55,6 +56,7 @@ import {
   trailBodySegments,
   trailHeadCurvePoints,
   trailHeadStartFix,
+  trailNewestMs,
   trailTimeAt,
 } from '../../data/trailContinuity.js';
 import {
@@ -705,11 +707,25 @@ export function createTracking({
    * The time on its trail at which a host-supplied placement draws the
    * aircraft, read off the trail where it is drawn (`trailTimeAt`): such a
    * placement draws at a delay of its own, not this layer's. NaN when this
-   * layer's own motion draws it, or the trail has no pair to read.
+   * layer's own motion draws it, or the trail has no pair to read. A
+   * placement past the aircraft's newest fix is at that fix's time, or the
+   * trail's newest report when that is earlier.
    * @returns {number} Epoch ms or NaN.
    */
   function _placedTrailMs() {
     if (!parts.motion._trackedPlaced?.()) return NaN;
+    // Past its newest fix the aircraft is past every report up to that fix:
+    // where it is drawn says nothing more, and an earlier lap passing under
+    // it would be read as where it is. A report the track has from after
+    // that fix is still ahead of the aircraft.
+    if (parts.motion._trackedPlacedPast?.()) {
+      const history = flightState._positionHistory.get(
+        flightState._trackedIcao,
+      );
+      const fixMs = historyFixEpochMs(history?.[history.length - 1]);
+      const newestMs = trailNewestMs(flightState._trailFixes);
+      return Number.isFinite(fixMs) ? Math.min(newestMs, fixMs) : newestMs;
+    }
     return trailTimeAt(
       flightState._trailFixes,
       parts.motion._trackedDisplayCached(),
@@ -1183,6 +1199,12 @@ export function createTracking({
     const iconPosition = icons.position(icao24, t, vec());
     const iconCourse = icons.course(icao24, t);
     flightState._displayCourse.set(icao24, iconCourse);
+    // The ground under it, and under where it is drawn, is asked for now,
+    // on its own: a poll asks behind every other contact's cells, and until
+    // it is known nothing keeps a low aircraft over the ground.
+    services.groundFloor.resolveGroundFloorCells?.(
+      selectedGroundPoints(info, iconPosition),
+    );
     flightState._trackedIcao = icao24;
     parts.icons?._applyIconPresentation?.(icao24);
     _resetTrackedSelectionState(); // fresh selection: enter at the ENTER ceiling, full load-retry budget
