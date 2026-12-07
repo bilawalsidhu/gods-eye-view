@@ -395,7 +395,8 @@ export function createRecentImageryLayer({
    * by the satellite filter, or pinned: a filter never takes a pick away.
    */
   const filterListed = (candidate) =>
-    (withinMaxCloud(withSite(candidate), _maxCloud) && satelliteOn(candidate)) ||
+    (withinMaxCloud(withSite(candidate), _maxCloud) &&
+      satelliteOn(candidate)) ||
     candidate.key === _assigned.a ||
     candidate.key === _assigned.b;
   const sourcedCandidates = () =>
