@@ -1735,6 +1735,7 @@ export function createRecentImageryLayer({
       const days = hlsDaysOver(answer, view).filter(
         (c) =>
           withinMaxCloud(c, _maxCloud) &&
+          satelliteOn(c) &&
           (!PRODUCTS[c.product].cog || tenMetreView),
       );
       const rules = rankRules(tenMetreView);
@@ -1747,10 +1748,12 @@ export function createRecentImageryLayer({
       const resolutionM = PRODUCTS[candidate.product].resolutionM;
       // A 10 m day START HERE would take over this one may lie on or before
       // the Earth Search cut: in automatic detail any clear one, else one
-      // within a day of this day.
+      // within a day of this day. None can while a Landsat or VIIRS
+      // satellite is chosen.
       const cut = answer.s2Cutoff;
       const tenMetreUnread =
         tenMetreView &&
+        (_satellite === null || _satellite.startsWith('S2')) &&
         resolutionM > 10 &&
         cut &&
         (rules.tenMetre === 'prefer' ||

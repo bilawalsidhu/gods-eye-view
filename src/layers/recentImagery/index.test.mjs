@@ -3371,6 +3371,48 @@ test('clearDayIn hides a 30 m day when an older clear 10 m day may lie past the 
   });
 });
 
+// A day the one satellite took, as the catalog lists it (per granule).
+const takenBy = (product, day, cloud, satellite) => {
+  const c = candidate(product, day, cloud);
+  return { ...c, granules: c.granules.map((g) => ({ ...g, satellite })) };
+};
+
+test('clearDayIn names only a day the chosen satellite took', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const answer = {
+    candidates: [
+      takenBy('S2', '2026-09-20', 3, 'S2B'),
+      takenBy('S30', '2026-09-18', 4, 'S2C'),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  layer.setParams({ satellite: 'S2C' });
+  assert.deepEqual(layer.clearDayIn(answer, BOX), {
+    day: '2026-09-18',
+    resolutionM: 30,
+  });
+});
+
+test('with a Landsat satellite chosen, a capped Earth Search page does not hide the 30 m day', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const answer = {
+    ...CAPPED_PAGE,
+    candidates: [
+      takenBy('S2', '2026-09-20', 80, 'S2B'),
+      takenBy('L30', '2026-09-12', 4, 'L9'),
+    ],
+  };
+  assert.equal(layer.clearDayIn(answer, BOX), null);
+  // No 10 m day can win while only Landsat 9's days count.
+  layer.setParams({ satellite: 'L9' });
+  assert.deepEqual(layer.clearDayIn(answer, BOX), {
+    day: '2026-09-12',
+    resolutionM: 30,
+  });
+});
+
 test('clearDayIn cannot tell when Earth Search failed and a 30 m day is clear', async () => {
   const { layer } = fixture({ detail: 'auto' });
   const failed = {

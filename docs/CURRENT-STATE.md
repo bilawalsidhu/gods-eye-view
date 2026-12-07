@@ -1395,7 +1395,7 @@ its place. A local view shows weather, daylight, available ground elevation
 and camera height. While Recent Imagery is off and offered, with its 10 m or
 30 m source on, a view at bands 3–6 inside the layer's 1,000 km limit shows a
 Recent Imagery row when the layer's own rules find a clear day for it, picked
-by START HERE's rules and its Max cloud: in automatic detail a clear 10 m day
+by START HERE's rules, its Max cloud and its satellite: in automatic detail a clear 10 m day
 over a view within the 200 km 10 m limit comes first (`readClearDays`,
 `clearDayIn`); when its Earth Search page was cut short and a 30 m day would win, the row
 stays hidden, as START HERE may open an older 10 m day past the cut. Context makes one read per settled, grid-snapped view and source set,
