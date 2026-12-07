@@ -36,6 +36,12 @@ export function createState({ sweepClock, overlayHost }) {
     _activeStemRecords: new Set(),
     /** Active stem/reference ids (including optional selected stretch stem). */
     _activeStemIds: new Set(),
+    /** Close-zoom candidate records with valid named labels (for live stem sync). */
+    _closeStemCandidates: [],
+    /** Records whose label was placed below its anchor; kept flush until next sweep to avoid oscillation. */
+    _stemSuppressedIds: new Set(),
+    /** Last camera eye synced for continuous active-stem height tracking. */
+    _lastActiveStemEye: null,
     /** Last selected-stretch stem tip ECEF so unchanged orbital sweeps skip upserts. */
     _selectedAnchorTip: null,
     /** Whether any drawn line uses a glow material (supports live set alpha). */

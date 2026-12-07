@@ -17,6 +17,64 @@ import {
   CABLE_STEM_TIP_EPSILON_SQ,
 } from './policy.js';
 
+/** Raw coordinate fallback strings emitted for unnamed route ends (e.g. `52.31°N 6.10°W`). */
+const COORDINATE_FALLBACK_RE =
+  /^\s*\d+(?:\.\d+)?°\s*[NS]\s+\d+(?:\.\d+)?°\s*[EW](?:\s*,.*)?$/i;
+
+/** Bare decimal coordinate pairs (e.g. `52.31, -6.10`). */
+const BARE_LATLON_RE = /^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/;
+
+/** Redundant country abbreviation suffixes before full country names. */
+const REDUNDANT_COUNTRY_SUFFIXES = [
+  [/,\s*UK,\s*United Kingdom$/i, ', United Kingdom'],
+  [/,\s*U\.?S\.?A?\.?,\s*United States$/i, ', United States'],
+  [/,\s*UAE,\s*United Arab Emirates$/i, ', United Arab Emirates'],
+];
+
+/**
+ * Whether a label is a raw coordinate fallback (e.g. `52.31°N 6.10°W`) rather
+ * than a named station or cable. Coordinate fallbacks are suppressed from
+ * ambient labels and never receive elevated stems.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isCoordinateFallbackLabel(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return false;
+  return COORDINATE_FALLBACK_RE.test(text) || BARE_LATLON_RE.test(text);
+}
+
+/**
+ * Clean duplicate country suffixes (e.g. `Oxwich Bay, UK, United Kingdom` ->
+ * `Oxwich Bay, United Kingdom`) and repeated comma-separated tokens.
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function cleanCableLabel(value) {
+  let text = String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  for (const [pattern, replacement] of REDUNDANT_COUNTRY_SUFFIXES) {
+    text = text.replace(pattern, replacement);
+  }
+  const parts = text
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const deduped = [];
+  for (const part of parts) {
+    if (
+      deduped.length &&
+      deduped[deduped.length - 1].toLowerCase() === part.toLowerCase()
+    ) {
+      continue;
+    }
+    deduped.push(part);
+  }
+  return deduped.join(', ');
+}
+
 /**
  * Smoothstep stem elevation factor in `[0, 1]` from camera distance to a
  * reference point: 0 at or beyond `CABLE_STEM_MAX_DISTANCE_M` (flush/hidden at
@@ -35,8 +93,9 @@ export function stemElevationFactor(distanceM) {
 }
 
 /**
- * Select the nearest visible cable references without exceeding the bounded
- * cohort cap the shared host is offered.
+ * Select the nearest visible named cable/landing references without exceeding
+ * the bounded cohort cap the shared host is offered. Suppresses raw coordinate
+ * fallback labels so unnamed stations never clutter the map.
  * @param {object[]} records Records annotated with `visible` and `distanceM`.
  * @param {number} [limit]
  * @returns {object[]}
@@ -55,6 +114,8 @@ export function selectCableReferenceLabelWinners(
       (record) =>
         record?.visible === true &&
         record.label &&
+        !record.coordinateFallback &&
+        !isCoordinateFallbackLabel(record.label) &&
         Number.isFinite(record.distanceM) &&
         record.distanceM <= CABLE_REFERENCE_LABEL_MAX_DISTANCE_M,
     )
@@ -84,9 +145,9 @@ export function cableReferencePriority(distanceM) {
  * Build one shared-host ambient label for a cable or landing-point reference.
  * The entry stays attached to the record's mutable tip Cartesian and is
  * created once per record; only `priority` is refreshed per sweep.
- * `interactive: false` follows the infrastructure precedent — the depth-tested
- * native point/stem/line remains the click surface, and a non-interactive
- * label keeps the host's per-frame accessibility/hit sync allocation-free.
+ * `verticalOnly: false` allows horizontal deconfliction (`right`/`left`) when
+ * neighboring labels collide, and stems are suppressed whenever the overlay
+ * arbiter places a label below its anchor so pills are never skewered.
  * @param {object} record Reference record ({ id, kind, label, tip }).
  * @returns {object}
  */
@@ -114,8 +175,8 @@ export function createCableOverlayEntry(record) {
     edgeFade: 'keyhole',
     horizonCull: true,
     terrainOcclusion: false,
-    gapPx: 14,
-    verticalOnly: true,
+    gapPx: 10,
+    verticalOnly: false,
     placement: 'above',
   };
 }
@@ -125,7 +186,7 @@ export function createCableOverlayEntry(record) {
  * the click met it: always shown (past the label cap and at any distance)
  * and ahead of every label, until a click lands elsewhere. `selected` picks
  * the paint lane and collision protection.
- * @param {{id: string, kind: string, label: string, position: object}} named
+ * @param {{id: string, kind: string, label: string, position: object, accent?: string}} named
  *   `id` names this selection; `position` is ECEF.
  * @returns {object}
  */
@@ -153,13 +214,12 @@ export function createCableNameCard({ id, kind, label, position, accent }) {
 
 /**
  * Bind the cable layer's host visibility and entry lifecycle to the shared
- * world overlay (same contract as the infrastructure publisher). The layer's
- * destroy calls hide(); there is no destroy here, so a re-init reuses the
- * publisher, and a hidden one drops late publishes until show().
+ * world overlay (same contract as the infrastructure publisher). Also exposes
+ * `paintRect(entryId)` when the host provides it so stems strictly track
+ * painted, non-skewered labels.
  * @param {object} [options]
  * @param {string} [options.sourceId]
- * @param {object} [options.host] Test seam for the three host lifecycle calls.
- * @returns {{show:function():void,publish:function(object[]):void,hide:function():void}}
+ * @param {object} [options.host] Test seam for the host lifecycle calls.
  */
 export function createCableOverlayPublisher({
   sourceId = CABLE_OVERLAY_SOURCE_ID,
@@ -189,6 +249,16 @@ export function createCableOverlayPublisher({
       if (visible) host.setVisible(sourceId, false);
       visible = false;
       published = false;
+    },
+    /** Whether the host can report which labels actually painted this frame. */
+    hasPaintRect() {
+      return typeof host?.paintRect === 'function';
+    },
+    /** Current frame's painted screen rect for `entryId`, or null if hidden. */
+    paintRect(entryId) {
+      return typeof host?.paintRect === 'function'
+        ? host.paintRect(sourceId, entryId)
+        : null;
     },
   };
 }
@@ -259,23 +329,24 @@ export function createCableReferenceSweepGate({
 }
 
 /**
- * Recompute one stem tip in place on the sweep cadence. When `factor <= 0`,
- * the tip returns to `record.base` in place so any overlay label attached to
- * `record.tip` settles cleanly back to sea level without dangling at its
- * previous elevated altitude.
+ * Recompute one stem tip in place using the camera's VERTICAL field of view
+ * (`fovy`) and canvas height so screen-space pixel height stays strictly
+ * bounded at every zoom range (never inflated by viewport aspect ratio and
+ * never ballooning on close approach). When `factor <= 0`, the tip returns to
+ * `record.base` in place.
  * @param {object} record Reference record with base/tip/reference.
  * @param {{x: number, y: number, z: number}} cameraPositionWC ECEF eye.
  * @param {number} canvasHeight CSS-pixel canvas height.
- * @param {number} fov Camera field of view (radians).
- * @param {{targetPx?: number, factor?: number, distanceM?: number}} [options]
+ * @param {number} fovy Vertical camera field of view (radians).
+ * @param {{targetPx?: number, factor?: number, distanceM?: number, maxHeightM?: number}} [options]
  * @returns {boolean} True when the tip moved beyond the settle epsilon.
  */
 export function updateCableReferenceStem(
   record,
   cameraPositionWC,
   canvasHeight,
-  fov,
-  { targetPx = STEM_TARGET_PX, factor = 1, distanceM, maxHeightM = 85000 } = {},
+  fovy,
+  { targetPx = STEM_TARGET_PX, factor = 1, distanceM, maxHeightM = 45000 } = {},
 ) {
   let nextTip;
   if (!(factor > 0)) {
@@ -284,11 +355,11 @@ export function updateCableReferenceStem(
     const range = Number.isFinite(distanceM)
       ? distanceM
       : distance(cameraPositionWC, record.base);
-    const effectiveDistance = Math.max(range, 5000);
+    const effectiveDistance = Math.max(range, 1500);
     const height = canvasHeight || 1080;
-    const fieldOfView = fov || Math.PI / 3;
+    const fieldOfView = fovy || Math.PI / 3;
     const metersPerPixelFactor = (2 * Math.tan(fieldOfView / 2)) / height;
-    const minHeight = Math.max(150, 700 * factor);
+    const minHeight = Math.max(40, 120 * factor);
     const maxHeight = Math.max(minHeight, maxHeightM * factor);
     const tipHeight = Math.max(
       minHeight,
@@ -314,9 +385,7 @@ const distanceSquared = (a, b) => distance(a, b) ** 2;
 const copyInto = (from, to) => Object.assign(to, clone(from));
 
 export function clampLabel(value, maxLength = 34) {
-  const text = String(value || '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const text = cleanCableLabel(value);
   if (!text) return '';
   if (text.length <= maxLength) return text;
   return `${text.slice(0, Math.max(1, maxLength - 3))}...`;

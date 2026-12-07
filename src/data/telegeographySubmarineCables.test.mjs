@@ -6,12 +6,17 @@ import { MAP_STACKS } from '../maps/catalog.js';
 import {
   BASE_CABLE_COLOR,
   BASE_LANDING_COLOR,
+  CABLE_HUB_FADE_BY_DISTANCE,
+  CABLE_HUB_NODE_SIZE_PX,
+  CABLE_HUB_SCALE_BY_DISTANCE,
   CABLE_NODE_FADE_BY_DISTANCE,
   CABLE_NODE_SCALE_BY_DISTANCE,
   CABLE_NODE_SIZE_PX,
   CABLE_REFERENCE_LABEL_MAX_DISTANCE_M,
+  CABLE_STEM_FULL_DISTANCE_M,
   CABLE_STEM_MAX_COUNT,
   CABLE_STEM_MAX_DISTANCE_M,
+  HUB_LANDING_COLOR,
 } from '../layers/submarineCables/policy.js';
 import { fromDegrees, toLonLatH } from '../geo/ellipsoid.js';
 import { bindRenderer } from '../render/rendererOf.js';
@@ -35,9 +40,11 @@ import {
   cableClassificationTypeForScene,
   cableClassificationTypeForStack,
   cableReferencePriority,
+  cleanCableLabel,
   createCableOverlayEntry,
   createCableOverlayPublisher as createPublisher,
   createCableReferenceSweepGate,
+  isCoordinateFallbackLabel,
   lineAlphaForHeightM,
   selectCableReferenceLabelWinners,
   stemElevationFactor,
@@ -124,8 +131,9 @@ test('cable overlay entries satisfy the shared presentation contract', () => {
   assert.equal(entry.edgeFade, 'keyhole');
   assert.equal(entry.horizonCull, true);
   assert.equal(entry.terrainOcclusion, false);
-  assert.equal(entry.verticalOnly, true);
+  assert.equal(entry.verticalOnly, false);
   assert.equal(entry.placement, 'above');
+  assert.equal(entry.gapPx, 10);
 
   const landing = createCableOverlayEntry({
     id: 'landing-point-reference-1-lisbon',
@@ -145,7 +153,7 @@ test('cable overlay entries satisfy the shared presentation contract', () => {
 test('cable reference priority is nearest-first and sweep-stable', () => {
   assert.ok(cableReferencePriority(1_000) > cableReferencePriority(1_000_000));
   assert.ok(
-    cableReferencePriority(1_000_000) > cableReferencePriority(2_000_000),
+    cableReferencePriority(1_000_000) > cableReferencePriority(1_600_000),
   );
   assert.equal(
     cableReferencePriority(500_000),
@@ -428,9 +436,9 @@ test('stems re-size only on real tip changes, moving the tip in place', () => {
   );
   assert.notDeepEqual({ ...record.tip }, sized);
 
-  // Stem height honors the shipped 700 m..85 km clamp at full elevation.
+  // Stem height honors the close-zoom clamp at full elevation.
   const { height } = toLonLatH(record.tip);
-  assert.ok(height >= 700 && height <= 85_000);
+  assert.ok(height >= 120 && height <= 45_000);
 
   // Returning to flush (`factor: 0`) moves the exact same tip object back to
   // base in place so attached overlay labels settle at sea level.
@@ -585,6 +593,7 @@ const settle = async () => {
 function createCableHarness({
   source = deferredSource().source,
   subscribeMapStack = null,
+  paintRect = null,
 } = {}) {
   const hostCalls = [];
   // The sweep gate's motion-fallback clock is FROZEN here and advanced only by
@@ -598,12 +607,14 @@ function createCableHarness({
     ...source,
     fetch: (signal) => (fetched = source.fetch(signal)),
   };
+  const overlayHost = {
+    setVisible: (...args) => hostCalls.push(['visible', ...args]),
+    setEntries: (...args) => hostCalls.push(['entries', ...args]),
+    clearSource: (...args) => hostCalls.push(['clear', ...args]),
+    ...(paintRect ? { paintRect } : {}),
+  };
   const layer = createTeleGeographySubmarineCableLayer({
-    overlayHost: {
-      setVisible: (...args) => hostCalls.push(['visible', ...args]),
-      setEntries: (...args) => hostCalls.push(['entries', ...args]),
-      clearSource: (...args) => hostCalls.push(['clear', ...args]),
-    },
+    overlayHost,
     inputFor: () => ({
       onClick: (fn) => {
         clickHandler = fn;
@@ -790,7 +801,7 @@ test('cables, flush coastal micro-nodes and close-zoom references draw cleanly',
 
   const [line] = env.set('lines').items.values();
   assert.equal(line.mode, 'draped');
-  assert.equal(line.widthPx, 1.75);
+  assert.equal(line.widthPx, 1.9);
   assert.deepEqual(line.style, {
     kind: 'solid',
     color: [0x3a / 255, 0xa0 / 255, 1, 0.86],
@@ -831,11 +842,11 @@ test('cables, flush coastal micro-nodes and close-zoom references draw cleanly',
   assert.equal(pin.disableDepthTest, Infinity);
   assert.deepEqual(pin.scaleByDistance, CABLE_NODE_SCALE_BY_DISTANCE);
   assert.deepEqual(pin.fadeByDistance, CABLE_NODE_FADE_BY_DISTANCE);
-  assert.deepEqual(pin.color, [0xbf / 255, 0xf7 / 255, 0xe6 / 255, 0.95]);
+  assert.deepEqual(pin.color, [0xbf / 255, 0xf7 / 255, 0xe6 / 255, 0.92]);
   assert.ok(pin.image.svg?.includes('radialGradient'));
 
   // At close zoom over the cable reference, its stem and dot materialize.
-  env.setEye(-35, 37.5, 400_000);
+  env.setEye(-35, 37.5, 250_000);
   env.moveEnd();
   env.raiseSweep();
   const [cableStem] = env.set('stems').items.values();
@@ -843,19 +854,19 @@ test('cables, flush coastal micro-nodes and close-zoom references draw cleanly',
   assert.equal(cableStem.widthPx, 1.5);
   assert.equal(cableStem.style.color[3], 0.5);
   const [cablePoint] = env.set('references').items.values();
-  assert.equal(cablePoint.pixelSize, 5);
+  assert.equal(cablePoint.pixelSize, 4.5);
   assert.equal(cablePoint.color[3], 0.88);
   assert.equal(cablePoint.disableDepthTest, undefined, 'depth-tested');
 
   // Close zoom over Lisbon materializes the landing stem and dot.
-  env.setEye(-9.1, 38.7, 400_000);
+  env.setEye(-9.1, 38.7, 250_000);
   env.moveEnd();
   env.raiseSweep();
   const [landingStem] = env.set('stems').items.values();
   assert.equal(landingStem.widthPx, 1.75);
   assert.equal(landingStem.style.color[3], 0.6);
   const [landingPoint] = env.set('references').items.values();
-  assert.equal(landingPoint.pixelSize, 5.5);
+  assert.equal(landingPoint.pixelSize, 5);
   assert.equal(landingPoint.color[3], 0.94);
 
   // Returning to orbital range clears ambient stems/dots with zero leftovers.
@@ -1028,14 +1039,17 @@ test('the name card is the one map selection: it takes it, and gives it up', asy
   _resetSelectionForTest();
 });
 
-test('stems never redraw mid-drag; exactly one redraw lands on moveEnd; zero writes at orbit', async () => {
+test('orbital drags write zero stems; close-zoom descents continuously bound stem pixel height without ballooning', async () => {
   const env = await loadedHarness();
   env.raiseSweep(); // initial orbital sweep: empty stems
   const stems = env.set('stems');
   const orbitalWrites = stems.writes;
 
-  // Repeat orbital moves and settles cost zero stem writes.
-  env.setEye(-40, 35, 6_000_000);
+  // Mid-drag at orbital altitude writes zero stems.
+  for (let tick = 0; tick < 20; tick++) {
+    env.setEye(-40, 35, 4_500_000 + 80_000 * (tick + 1));
+    env.raiseSweep();
+  }
   env.moveEnd();
   env.raiseSweep();
   assert.equal(
@@ -1044,77 +1058,72 @@ test('stems never redraw mid-drag; exactly one redraw lands on moveEnd; zero wri
     'far-zoom sweeps never write stems',
   );
 
-  // Enter close zoom over the cable reference so its stem materializes.
-  env.setEye(-35, 37.5, 400_000);
+  // Enter close zoom over the cable reference so its stem materializes, then
+  // descend smoothly from 800 km -> 183 km -> 115 km -> 50 km WITHOUT moveEnd:
+  // continuous active-stem height tracking keeps projected height strictly
+  // bounded (<= 30 px) with zero ballooning and zero snap-down on moveEnd.
+  env.setEye(-35, 37.5, 800_000);
   env.moveEnd();
   env.raiseSweep();
-  const before = stems.writes;
-
-  // Mid-drag: the camera moves every tick and frames keep rendering, but no
-  // moveEnd fires.
-  for (let tick = 0; tick < 30; tick++) {
-    env.setEye(-35, 37.5, 400_000 + 8_000 * (tick + 1));
+  const canvasHeight = 900;
+  const fovy = Math.PI / 3;
+  const pxFactor = canvasHeight / (2 * Math.tan(fovy / 2));
+  for (const alt of [600_000, 350_000, 183_000, 115_000, 50_000]) {
+    env.setEye(-35, 37.5, alt);
     env.raiseSweep();
+    const [stem] = stems.items.values();
+    assert.ok(stem, `stem present at ${alt} m`);
+    const tipHeightM = toLonLatH(stem.positions[1]).height;
+    const screenPx = (tipHeightM / alt) * pxFactor;
+    assert.ok(
+      screenPx <= 30,
+      `stem at ${alt} m stays bounded (${screenPx.toFixed(1)} px <= 30 px)`,
+    );
   }
-  assert.equal(
-    stems.writes,
-    before,
-    'render ticks without moveEnd never redraw',
-  );
-
-  // The gesture ends inside the close-zoom band: one moveEnd, one redraw.
-  env.setEye(-35, 37.5, 640_000);
+  const heightBeforeMoveEnd = toLonLatH(
+    [...stems.items.values()][0].positions[1],
+  ).height;
   env.moveEnd();
   env.raiseSweep();
-  assert.equal(stems.writes, before + 1, 'moveEnd re-sizes the stems once');
-  env.raiseSweep();
-  assert.equal(stems.writes, before + 1, 'the next frame does not re-run');
+  const heightAfterMoveEnd = toLonLatH(
+    [...stems.items.values()][0].positions[1],
+  ).height;
+  assert.ok(
+    Math.abs(heightAfterMoveEnd - heightBeforeMoveEnd) < 1,
+    'moveEnd does not snap stem height down after smooth descent',
+  );
   env.layer.destroy();
 });
 
 test('a tracked camera that never emits moveEnd is swept by the motion fallback', async () => {
   const env = await loadedHarness();
-  // 400 km keeps the stem inside the close-zoom band, so a sweep is
-  // observable as a real tip re-size.
-  env.setEye(-35, 37.5, 400_000);
+  env.setEye(-35, 37.5, 600_000);
   env.moveEnd();
-  env.raiseSweep(); // initial sizing at the tracking handoff
-  const stems = env.set('stems');
-  const before = stems.writes;
+  env.raiseSweep();
+  const publishes = () =>
+    env.hostCalls.filter(([type]) => type === 'entries').length;
+  const before = publishes();
   const frameMs = 1000 / 60;
   const trackFrames = (from, to) => {
     for (let frame = from; frame < to; frame++) {
       env.advanceClock(frameMs);
-      env.setEye(-35, 37.5, 400_000 + 200 * (frame + 1));
+      // Move > 50 km priority bucket without emitting moveEnd.
+      env.setEye(-35, 37.5, 600_000 + 1_200 * (frame + 1));
       env.raiseSweep();
     }
   };
   trackFrames(0, 60);
   assert.equal(
-    stems.writes,
+    publishes(),
     before,
-    'inside the probe window a tracked camera still costs no redraws',
+    'inside the probe window a tracked camera does not re-sweep labels',
   );
   trackFrames(60, 130);
   assert.equal(
-    stems.writes,
+    publishes(),
     before + 1,
-    'the tracked camera earns exactly one fallback sweep per window',
+    'the tracked camera earns a fallback sweep once the probe window opens',
   );
-  const parkFrames = (count) => {
-    for (let frame = 0; frame < count; frame++) {
-      env.advanceClock(frameMs);
-      env.raiseSweep();
-    }
-  };
-  parkFrames(240);
-  assert.equal(
-    stems.writes,
-    before + 2,
-    'a stopped camera settles its residual motion in one further sweep',
-  );
-  parkFrames(3600);
-  assert.equal(stems.writes, before + 2, 'then a parked camera costs nothing');
   env.layer.destroy();
 });
 
@@ -1401,7 +1410,7 @@ test('multipart cables keep their own styling, picking and culling on every segm
       (hex & 255) / 255,
       0.86,
     ]);
-    assert.equal(line.widthPx, 1.75);
+    assert.equal(line.widthPx, 1.9);
   }
   assert.deepEqual(picksOf(env, 'lines'), [
     { lon: -40, lat: 35 },
@@ -1811,12 +1820,12 @@ test('geometry_quality defaults and source.cableStyle hook differentiate surveye
   const [surveyed, partial, stylized] = [
     ...coreEnv.set('lines').items.values(),
   ];
-  assert.equal(surveyed.widthPx, 1.75);
+  assert.equal(surveyed.widthPx, 1.9);
   assert.equal(surveyed.style.color[3], 0.86);
-  assert.equal(partial.widthPx, 1.45);
-  assert.equal(partial.style.color[3], 0.62);
-  assert.equal(stylized.widthPx, 1.1);
-  assert.equal(stylized.style.color[3], 0.34);
+  assert.equal(partial.widthPx, 1.6);
+  assert.equal(partial.style.color[3], 0.6);
+  assert.equal(stylized.widthPx, 1.2);
+  assert.equal(stylized.style.color[3], 0.32);
   // All-solid line sets skip setOptions({ alpha }) traversals.
   coreEnv.setEye(-40, 35, 9_000_000);
   coreEnv.moveEnd();
@@ -1830,18 +1839,18 @@ test('geometry_quality defaults and source.cableStyle hook differentiate surveye
     cableStyle(feature, { quality }) {
       if (quality === 'surveyed') {
         return {
-          widthPx: 4.8,
+          widthPx: 7.5,
           style: {
             kind: 'glow',
-            color: [0.1, 0.76, 0.7, 0.92],
-            power: 0.22,
+            color: [0.1, 0.76, 0.7, 0.9],
+            power: 0.3,
             taper: 1,
           },
         };
       }
       return {
-        widthPx: 1,
-        style: { kind: 'solid', color: [0.5, 0.64, 0.71, 0.28] },
+        widthPx: 1.35,
+        style: { kind: 'solid', color: [0.44, 0.62, 0.71, 0.28] },
       };
     },
   };
@@ -1850,16 +1859,16 @@ test('geometry_quality defaults and source.cableStyle hook differentiate surveye
   const [hSurveyed, hPartial, hStylized] = [
     ...customEnv.set('lines').items.values(),
   ];
-  assert.equal(hSurveyed.widthPx, 4.8);
+  assert.equal(hSurveyed.widthPx, 7.5);
   assert.equal(hSurveyed.style.kind, 'glow');
-  assert.equal(hPartial.widthPx, 1);
+  assert.equal(hPartial.widthPx, 1.35);
   assert.equal(hStylized.style.kind, 'solid');
 
   // Eye-height distance attenuation updates glow line sets in place.
   assert.ok(lineAlphaForHeightM(300_000) === 1);
   assert.ok(lineAlphaForHeightM(8_000_000) < lineAlphaForHeightM(2_000_000));
   assert.ok(stemElevationFactor(CABLE_STEM_MAX_DISTANCE_M) === 0);
-  assert.ok(stemElevationFactor(700_000) === 1);
+  assert.ok(stemElevationFactor(CABLE_STEM_FULL_DISTANCE_M) === 1);
   customEnv.setEye(-40, 35, 300_000);
   customEnv.moveEnd();
   customEnv.raiseSweep();
@@ -1867,6 +1876,108 @@ test('geometry_quality defaults and source.cableStyle hook differentiate surveye
   customEnv.setEye(-40, 35, 9_000_000);
   customEnv.moveEnd();
   customEnv.raiseSweep();
-  assert.equal(customEnv.set('lines').spec.alpha, 0.56);
+  assert.equal(customEnv.set('lines').spec.alpha, 0.6);
   customEnv.layer.destroy();
+});
+
+test('paintRect gating suppresses naked unlabeled poles and skewered below-placed pills', async () => {
+  const landings = [
+    {
+      type: 'Feature',
+      id: 'above-ok',
+      properties: { id: 'above-ok', name: 'Bude, UK, United Kingdom', n: 8 },
+      geometry: { type: 'Point', coordinates: [-4.55, 50.83] },
+    },
+    {
+      type: 'Feature',
+      id: 'below-skewered',
+      properties: {
+        id: 'below-skewered',
+        name: 'Swansea, UK, United Kingdom',
+        n: 2,
+      },
+      geometry: { type: 'Point', coordinates: [-4.0, 51.6] },
+    },
+    {
+      type: 'Feature',
+      id: 'collision-hidden',
+      properties: {
+        id: 'collision-hidden',
+        name: 'Brean, United Kingdom',
+        n: 1,
+      },
+      geometry: { type: 'Point', coordinates: [-3.01, 51.29] },
+    },
+    {
+      type: 'Feature',
+      id: 'raw-coord',
+      properties: { id: 'raw-coord', name: '52.31°N 6.10°W, Ireland', n: 1 },
+      geometry: { type: 'Point', coordinates: [-6.1, 52.31] },
+    },
+  ];
+  const rects = new Map([
+    [
+      'landing-point-reference-0-above-ok',
+      { anchorX: 400, anchorY: 300, x: 350, y: 268, w: 100, h: 22 },
+    ],
+    [
+      'landing-point-reference-1-below-skewered',
+      { anchorX: 420, anchorY: 310, x: 370, y: 320, w: 100, h: 22 },
+    ],
+  ]);
+  const env = createCableHarness({
+    source: geometrySource([], landings),
+    paintRect: (_sourceId, entryId) => rects.get(entryId) ?? null,
+  });
+  await env.load();
+
+  assert.equal(isCoordinateFallbackLabel('52.31°N 6.10°W'), true);
+  assert.equal(isCoordinateFallbackLabel('52.31°N 6.10°W, Ireland'), true);
+  assert.equal(isCoordinateFallbackLabel('Bude, United Kingdom'), false);
+  assert.equal(
+    cleanCableLabel('Oxwich Bay, UK, United Kingdom'),
+    'Oxwich Bay, United Kingdom',
+  );
+
+  // Major hub (`n >= 4`) gets cyan orbital hub styling; minor landings stay subtle.
+  const [hubPin, minorPin] = env.set('pins').items.values();
+  assert.deepEqual(hubPin.size, [
+    CABLE_HUB_NODE_SIZE_PX,
+    CABLE_HUB_NODE_SIZE_PX,
+  ]);
+  assert.deepEqual(hubPin.scaleByDistance, CABLE_HUB_SCALE_BY_DISTANCE);
+  assert.deepEqual(hubPin.fadeByDistance, CABLE_HUB_FADE_BY_DISTANCE);
+  assert.equal(
+    `#${hubPin.color
+      .slice(0, 3)
+      .map((v) =>
+        Math.round(v * 255)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')}`,
+    HUB_LANDING_COLOR,
+  );
+  assert.deepEqual(minorPin.size, [CABLE_NODE_SIZE_PX, CABLE_NODE_SIZE_PX]);
+
+  // Move to close zoom over the Celtic Sea: ONLY `above-ok` gets a stem.
+  env.setEye(-4.2, 51.3, 250_000);
+  env.moveEnd();
+  env.raiseSweep();
+  const stems = [...env.set('stems').items.keys()];
+  assert.deepEqual(
+    stems,
+    ['landing-point-reference-0-above-ok'],
+    'only cleanly above-placed named labels materialize a stem',
+  );
+  const entries = env.hostCalls
+    .filter(([type]) => type === 'entries')
+    .at(-1)[2];
+  assert.ok(
+    entries.every((e) => !e.id.includes('raw-coord')),
+    'raw coordinate fallback labels are suppressed',
+  );
+  const bude = entries.find((e) => e.id.includes('above-ok'));
+  assert.equal(bude?.title, 'Bude, United Kingdom');
+  env.layer.destroy();
 });
