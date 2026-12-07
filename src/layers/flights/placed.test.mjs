@@ -2,8 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { COAST_FLOOR_LIFT_M } from '../../data/motionModel.js';
-import { toCartographicRadians } from '../../geo/ellipsoid.js';
-import { placeAircraftAt, placeLiveAircraft } from './placed.js';
+import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
+import {
+  forgetPlacedAircraft,
+  placeAircraftAt,
+  placeLiveAircraft,
+  selectedGroundPoints,
+} from './placed.js';
+import { GROUND_FLOOR_WARM_MAX_ALT_M } from './recordPolicy.js';
 
 const placing = (altitudeM) => ({
   place: () => ({
@@ -122,4 +128,74 @@ test('a live placement raises the aircraft over the ground it is given', () => {
   );
   near(toCartographicRadians(out).height, -26.9 + COAST_FLOOR_LIFT_M);
   assert.equal(flightState._drSpeedMps, 38);
+});
+
+test('a placed aircraft over cells not read yet is kept over the ground last known under it', () => {
+  const placement = { ...placing(-20), forget() {} };
+  let groundM = 5;
+  const height = (info) => {
+    const out = { x: 0, y: 0, z: 0 };
+    placeAircraftAt(placement, 'abc123', 0, info, [], out, () => groundM);
+    return toCartographicRadians(out).height;
+  };
+  const info = { rawLat: 38.2, rawLon: -122.28 };
+  assert.ok(Math.abs(height(info) - (5 + COAST_FLOOR_LIFT_M)) < 0.01);
+  // A new report (a new record) in a cell not read yet, and the placed
+  // point in another: still over the ground it was last known over.
+  groundM = null;
+  assert.ok(
+    Math.abs(
+      height({ rawLat: 38.21, rawLon: -122.27 }) - (5 + COAST_FLOOR_LIFT_M),
+    ) < 0.01,
+  );
+  // Another aircraft knows nothing of it.
+  const other = { x: 0, y: 0, z: 0 };
+  placeAircraftAt(placement, 'def456', 0, info, [], other, () => null);
+  assert.ok(Math.abs(toCartographicRadians(other).height + 20) < 0.01);
+  // Nor does this one once it has left the layer.
+  forgetPlacedAircraft(placement, ['abc123']);
+  assert.ok(Math.abs(height(info) + 20) < 0.01);
+});
+
+test('a low contact selected has the ground asked under its report and where it is drawn', () => {
+  const points = selectedGroundPoints(
+    { rawLat: 38.2, rawLon: -122.28, renderAltitudeM: -20, onGround: false },
+    fromDegrees(-122.27, 38.21, -20),
+  );
+  assert.equal(points.length, 2);
+  assert.deepEqual(points[0], { lat: 38.2, lon: -122.28 });
+  assert.ok(
+    Math.abs(points[1].lat - 38.21) < 1e-6 &&
+      Math.abs(points[1].lon + 122.27) < 1e-6,
+  );
+});
+
+test('a contact on the ground is asked for whatever its height reads', () => {
+  const points = selectedGroundPoints(
+    { rawLat: 1, rawLon: 2, renderAltitudeM: NaN, onGround: true },
+    null,
+  );
+  assert.deepEqual(points, [{ lat: 1, lon: 2 }]);
+});
+
+test('a contact high in the air, or with no record, is asked for nothing', () => {
+  assert.deepEqual(
+    selectedGroundPoints(
+      {
+        rawLat: 1,
+        rawLon: 2,
+        renderAltitudeM: GROUND_FLOOR_WARM_MAX_ALT_M,
+        onGround: false,
+      },
+      fromDegrees(2, 1, GROUND_FLOOR_WARM_MAX_ALT_M),
+    ),
+    [],
+  );
+  assert.deepEqual(selectedGroundPoints(null, fromDegrees(2, 1, 0)), []);
+  // A record without a position still asks where it is drawn.
+  assert.equal(
+    selectedGroundPoints({ renderAltitudeM: 100 }, fromDegrees(2, 1, 100))
+      .length,
+    1,
+  );
 });

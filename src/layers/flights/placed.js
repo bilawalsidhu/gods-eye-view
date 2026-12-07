@@ -1,10 +1,28 @@
-import { fromDegreesInto, toCartographicRadians } from '../../geo/ellipsoid.js';
+import {
+  fromDegreesInto,
+  toCartographicRadians,
+  toLonLatH,
+} from '../../geo/ellipsoid.js';
 import {
   COAST_FLOOR_LIFT_M,
   COURSE_HOLD_SPEED_MPS,
 } from '../../data/motionModel.js';
 import { followsClock } from './policy.js';
 import { GROUND_FLOOR_WARM_MAX_ALT_M } from './recordPolicy.js';
+
+/** The ground last known under each aircraft a placement drew, by the
+ *  placement and the aircraft's id, ellipsoidal metres: what keeps it up
+ *  while the cells under it now are not read yet. Let go with the aircraft
+ *  (`forgetPlacedAircraft`).
+ *  @type {WeakMap<object, Map<string, number>>} */
+const lastGroundM = new WeakMap();
+
+/** The ground last known under the aircraft `placement` draws. */
+function lastGroundOf(placement) {
+  let known = lastGroundM.get(placement);
+  if (!known) lastGroundM.set(placement, (known = new Map()));
+  return known;
+}
 
 /**
  * Where the host-supplied placement (`services.placement`,
@@ -14,7 +32,8 @@ import { GROUND_FLOOR_WARM_MAX_ALT_M } from './recordPolicy.js';
  * aircraft's newest drawn height, and one without a course or speed the
  * record's own. An aircraft is never drawn under the ground: where the
  * ground under the placed point, or failing that under its own report, is
- * known (`cachedGroundFloor`), a lower height is raised to COAST_FLOOR_LIFT_M over it, as the layer's
+ * known (`cachedGroundFloor`), or failing that where it was last known under
+ * this aircraft, a lower height is raised to COAST_FLOOR_LIFT_M over it, as the layer's
  * own coast is (`floorCoastedPosition`). A placement's heights come from
  * reported altitudes, and a barometric one near a runway can read tens of
  * metres under the field.
@@ -48,9 +67,14 @@ export function placeAircraftAt(
   // whose cell the layer warms. An aircraft on the ground is raised too: a
   // layer that stands it on its surface does so from here.
   if (cachedGroundFloor && heightM < GROUND_FLOOR_WARM_MAX_ALT_M) {
-    const groundM =
+    // Failing both, the ground last known under this aircraft: it crosses
+    // into a cell not yet read every second or two, and a new report's cell
+    // is read only after it comes in.
+    let groundM =
       cachedGroundFloor(placed.lat, placed.lon) ??
       cachedGroundFloor(info?.rawLat, info?.rawLon);
+    if (Number.isFinite(groundM)) lastGroundOf(placement).set(icao24, groundM);
+    else groundM = lastGroundM.get(placement)?.get(icao24);
     if (Number.isFinite(groundM) && heightM < groundM + COAST_FLOOR_LIFT_M)
       heightM = groundM + COAST_FLOOR_LIFT_M;
   }
@@ -121,7 +145,11 @@ export function placeLiveAircraft(
  */
 export function forgetPlacedAircraft(placement, ids) {
   if (!placement) return;
-  for (const id of ids) placement.forget(id);
+  const known = lastGroundM.get(placement);
+  for (const id of ids) {
+    placement.forget(id);
+    known?.delete(id);
+  }
 }
 
 /**
@@ -162,4 +190,32 @@ export function observeLiveAircraft(
     headingDeg: NaN,
     onGround: meta.onGround === true,
   });
+}
+
+/**
+ * The points whose ground a contact needs known at the moment it is selected:
+ * under its newest report and under where it is drawn. A poll asks for a
+ * selected contact's ground only when the next one comes in, and for other
+ * contacts only near the view, so one selected from far away would be drawn
+ * at its reported height, which near a runway can be under the field, until
+ * then. None for a contact in the air above GROUND_FLOOR_WARM_MAX_ALT_M.
+ * @param {{rawLat?: number, rawLon?: number, renderAltitudeM?: number,
+ *   onGround?: boolean}|null|undefined} info The contact's record.
+ * @param {{x: number, y: number, z: number}|null|undefined} drawn Where it is drawn.
+ * @returns {Array<{lat: number, lon: number}>}
+ */
+export function selectedGroundPoints(info, drawn) {
+  if (!info) return [];
+  if (
+    info.onGround !== true &&
+    !(info.renderAltitudeM < GROUND_FLOOR_WARM_MAX_ALT_M)
+  )
+    return [];
+  const points = [];
+  if (Number.isFinite(info.rawLat) && Number.isFinite(info.rawLon))
+    points.push({ lat: info.rawLat, lon: info.rawLon });
+  const at = drawn ? toLonLatH(drawn) : null;
+  if (at && Number.isFinite(at.lat) && Number.isFinite(at.lon))
+    points.push({ lat: at.lat, lon: at.lon });
+  return points;
 }
