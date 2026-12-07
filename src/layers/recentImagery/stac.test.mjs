@@ -327,6 +327,7 @@ test('a search asks only for the fields a granule reads, on every page', async (
       'collection',
       'properties.datetime',
       'properties.eo:cloud_cover',
+      'properties.platform',
       'properties.proj:epsg',
       'properties.proj:code',
       'assets.visual.href',
@@ -556,4 +557,14 @@ test('an asset binds only to the item named by its folder', () => {
   for (const id of ['2026', '39', 'sentinel-s2-l2a-cogs', 'TCI.tif'])
     assert.equal(parseStacItem({ ...item(), id }, 'S2'), null);
   assert.ok(parseStacItem(item(), 'S2'));
+});
+
+test('a granule keeps the satellite that took it, as Earth Search names it', () => {
+  const raw = item();
+  raw.properties.platform = 'sentinel-2c';
+  assert.equal(parseStacItem(raw, 'S2').satellite, 'S2C');
+  raw.properties.platform = 'sentinel-1a';
+  assert.equal(parseStacItem(raw, 'S2').satellite, null);
+  delete raw.properties.platform;
+  assert.equal(parseStacItem(raw, 'S2').satellite, null);
 });

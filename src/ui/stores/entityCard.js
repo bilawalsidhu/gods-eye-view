@@ -176,6 +176,11 @@ export const cardFactText = (card, field) =>
  */
 export function factLabel(fact) {
   if (fact?.label === 'Country') return t('Country', { context: 'place' });
+  // A drawn shape's size: plain "Area" and "Length" name other things too.
+  if (fact?.measure === true && fact.label === 'Area')
+    return t('Area', { context: 'measure' });
+  if (fact?.measure === true && fact.label === 'Length')
+    return t('Length', { context: 'measure' });
   return t(fact?.label || '', fact?.labelValues);
 }
 

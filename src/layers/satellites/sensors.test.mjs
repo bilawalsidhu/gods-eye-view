@@ -93,8 +93,11 @@ const NEW_FIELDS = [
   'usualLookSide',
   'incidenceDeg',
   'standardMode',
+  'usualOffNadirDeg',
+  'usualIncidenceDeg',
   'tasked',
   'needsDaylight',
+  'constellation',
 ];
 
 const IMAGING_FIELDS = {
@@ -104,8 +107,11 @@ const IMAGING_FIELDS = {
   usualLookSide: 'right',
   incidenceDeg: [20, 46],
   standardMode: 1,
+  usualOffNadirDeg: 35.2,
+  usualIncidenceDeg: [25, 40],
   tasked: false,
   needsDaylight: false,
+  constellation: 'RADARSAT',
 };
 
 const twoModes = (fields) => ({
@@ -160,8 +166,11 @@ test('invalid imaging fields become null', () => {
       usualLookSide: 'both',
       incidenceDeg: [45, 20],
       standardMode: 9,
+      usualOffNadirDeg: 95,
+      usualIncidenceDeg: [40, 25],
       tasked: 'yes',
       needsDaylight: 1,
+      constellation: '  ',
     }),
   );
   for (const field of Object.keys(IMAGING_FIELDS))

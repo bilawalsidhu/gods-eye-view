@@ -1598,6 +1598,165 @@
   white-space: nowrap;
 }
 
+/* Context's Runs (RunDetail.vue): one run's title, place and state, its
+   actions, then its notes and what it found, each with Fly to and Open. */
+.run-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.2rem 0.4rem 0.4rem;
+  color: rgba(225, 236, 242, 0.88);
+  font-size: 0.68rem;
+}
+
+.run-detail__title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.run-detail__scope,
+.run-detail__meta,
+.run-detail__steps li {
+  margin: 0;
+  color: rgba(199, 214, 222, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+.run-detail__status {
+  margin: 0;
+  color: #36dcff;
+}
+
+.run-detail__status[data-status='failed'],
+.run-detail__steps li[data-status='failed'] {
+  color: #ffb86b;
+}
+
+.run-detail__actions,
+.run-detail__item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.run-detail__item-actions .ui-button--action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.run-detail__notes,
+.run-detail__evidence,
+.run-detail__steps ol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-detail__notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.62rem;
+}
+
+.run-detail__notes .ui-icon {
+  flex: none;
+  margin-top: 0.05rem;
+}
+
+.run-detail__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.run-detail__label {
+  overflow-wrap: anywhere;
+}
+
+/* A constellation's heading in a run's list: it opens to every satellite. */
+.run-detail__cluster {
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.run-detail__cluster-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.15rem 0;
+  color: rgba(225, 236, 242, 0.92);
+  font: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.run-detail__cluster-toggle:hover,
+.run-detail__cluster-toggle:focus-visible {
+  color: #fff;
+}
+
+.run-detail__cluster-name {
+  font-weight: 600;
+}
+
+.run-detail__cluster-count {
+  margin-inline-start: auto;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  color: rgba(199, 214, 222, 0.7);
+}
+
+.run-detail__item--member {
+  padding-inline-start: 0.7rem;
+  border-top-color: transparent;
+}
+
+/* A section of a run's list (a passes list's coming up and recent). */
+.run-detail__when {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.run-detail__countdown {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.run-detail__countdown--now {
+  color: var(--accent, #36dcff);
+}
+
+.run-detail__section {
+  margin: 0.4rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(199, 214, 222, 0.7);
+}
+
+.run-detail__steps summary {
+  color: rgba(199, 214, 222, 0.7);
+  font-size: 0.62rem;
+  cursor: pointer;
+}
+
 /* A list card in Context (kit/ContextListCard.vue): a layer's block, its
    head a heading in the block head's look, then its rows, a pager under
    them. */
@@ -5260,8 +5419,12 @@ button.airport-link:focus-visible {
   display: contents;
 }
 
+/* minmax(0, 1fr) and min-width: 0 keep a wide row, such as the satellite
+   chips, scrolling inside the card instead of widening it. */
 .view-context__imagery {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 0.45rem;
   margin-bottom: 0.6rem;
   padding: 0.55rem;

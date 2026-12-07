@@ -1,0 +1,435 @@
+// Context ▸ Runs: analysis runs (src/workflows/) as a tab of their own.
+import '../testSupport/registerDom.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createPinia } from 'pinia';
+import { createApp, nextTick } from 'vue';
+import ContextView from './views/ContextView.vue';
+import { useEntityCardStore } from './stores/entityCard.js';
+import { usePanelChromeStore } from './stores/panelChrome.js';
+import { usePinnedStore } from './stores/pinned.js';
+import { useRunsStore } from './stores/runs.js';
+import { resetContextLists } from './contextLists.js';
+import { composeCatalog, defineTool } from '../tools/catalog.js';
+import { createWorkflowRegistry } from '../workflows/registry.js';
+import { createRunArtifacts } from '../workflows/artifacts.js';
+import { createRuns } from '../workflows/runs.js';
+
+const settle = async () => {
+  for (let i = 0; i < 4; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    await nextTick();
+  }
+};
+
+function fixture(t) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('', { status: 503 });
+  resetContextLists();
+  document.body.replaceChildren();
+  const host = document.body.appendChild(document.createElement('div'));
+  const pinia = createPinia();
+  const app = createApp(ContextView).use(pinia);
+  app.mount(host);
+  const cards = useEntityCardStore(pinia);
+  const chrome = usePanelChromeStore(pinia);
+  const reveals = [];
+  const owner = chrome.connect({ reveal: (id) => reveals.push(id) });
+  const manager = {
+    layers: new Map(),
+    isEnabled: () => false,
+    getAll: () => [],
+    subscribe: () => () => {},
+  };
+  cards.connect({
+    dataManager: () => manager,
+    regionalBrief: async () => null,
+    previews: () => null,
+    canFollow: () => false,
+    follow() {},
+    flyTo() {},
+    ask() {},
+  });
+  const pending = [];
+  const tool = defineTool({
+    name: 'find_cctv_cameras',
+    title: 'Public cameras in an area',
+    description: 'Cameras.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    run: () => new Promise((resolve) => pending.push(resolve)),
+  });
+  const registry = createWorkflowRegistry();
+  registry.register({
+    workflowId: 'live_cameras',
+    tool: 'find_cctv_cameras',
+    title: 'Live cameras here',
+    group: 'verify',
+    appliesTo: { scopes: ['scene', 'entity'] },
+  });
+  const drawn = [];
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [tool] }),
+    artifacts: createRunArtifacts({
+      apply: (artifact) => {
+        drawn.push(artifact);
+        return () => drawn.splice(drawn.indexOf(artifact), 1);
+      },
+    }),
+  });
+  const flown = [];
+  const opened = [];
+  const imaged = [];
+  const store = useRunsStore(pinia);
+  store.connect({
+    runs,
+    registry,
+    flyTo: (at) => flown.push(at),
+    framePath: (runId, index) => ({ lat: 30.5, lon: -97.5, rangeM: index + 1 }),
+    showImagery: async (runId, index) => imaged.push(index) > 0,
+    open: (target) => opened.push(target),
+  });
+  t.after(() => {
+    store.connect(null);
+    cards.connect(null);
+    chrome.detach(owner);
+    app.unmount();
+    resetContextLists();
+    globalThis.fetch = realFetch;
+  });
+  chrome.publish(owner, 'global-context-panel', { collapsed: false });
+  const $ = (selector) => document.querySelector(selector);
+  const tabs = () =>
+    [
+      ...document.querySelectorAll(
+        '#context-body > [role="tablist"] [role="tab"]',
+      ),
+    ].map((tab) => tab.id);
+  const selected = () =>
+    document.querySelector(
+      '#context-body > [role="tablist"] [aria-selected="true"]',
+    )?.id;
+  return {
+    $,
+    tabs,
+    selected,
+    store,
+    pinia,
+    pending,
+    drawn,
+    flown,
+    opened,
+    imaged,
+    reveals,
+  };
+}
+
+const view = {
+  kind: 'scene',
+  name: 'This view',
+  bounds: { west: -98, south: 30, east: -97, north: 31 },
+};
+
+const answer = {
+  summary: '1 public camera in this view.',
+  data: {
+    evidence: [
+      {
+        label: 'Congress at 6th',
+        detail: 'Austin',
+        at: { lat: 30.27, lon: -97.74 },
+        open: { layerId: 'cctv', id: 'austin-1' },
+      },
+    ],
+    fallbacks: [
+      {
+        text: 'Showing the nearest {returned} of {total} cameras.',
+        values: { returned: 1, total: 4 },
+      },
+    ],
+    artifacts: [
+      {
+        kind: 'marker',
+        position: { lat: 30.27, lon: -97.74 },
+        label: 'Congress at 6th',
+      },
+    ],
+  },
+};
+
+test('the Runs tab appears with the first run, and a start shows that run in Context', async (t) => {
+  const f = fixture(t);
+  await settle();
+  assert.deepEqual(f.tabs(), [], 'one tab: no tab row');
+  const { run } = f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  assert.deepEqual(f.tabs(), ['context-tab-inspect', 'context-tab-runs']);
+  assert.equal(f.selected(), 'context-tab-runs');
+  assert.equal(f.$('#context-tab-runs').textContent.trim(), 'Runs · 1');
+  assert.deepEqual(
+    f.reveals,
+    ['global-context-panel'],
+    'the phone sheet opens',
+  );
+  assert.equal(f.$('.run-detail').dataset.run, run.runId);
+  assert.equal(f.$('.run-detail__status').textContent.trim(), 'Running');
+  f.pending[0](answer);
+  await settle();
+  assert.equal(
+    f.$('.run-detail__status').textContent.trim(),
+    '1 public camera in this view.',
+  );
+  assert.equal(
+    f.$('.run-detail__note').textContent.trim(),
+    'Showing the nearest 1 of 4 cameras.',
+  );
+  assert.equal(f.drawn.length, 1, 'its marker is on the map');
+});
+
+test('evidence flies the camera and opens its item; the overlay toggle hides and shows the markers', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  f.pending[0](answer);
+  await settle();
+  f.$('[data-run-action="fly"]').click();
+  f.$('[data-run-action="open"]').click();
+  assert.deepEqual(f.flown, [{ lat: 30.27, lon: -97.74 }]);
+  assert.deepEqual(f.opened, [{ layerId: 'cctv', id: 'austin-1' }]);
+  const toggle = f.$('[data-run-action="overlays"]');
+  assert.equal(toggle.textContent.trim(), 'Hide on map');
+  toggle.click();
+  await settle();
+  assert.equal(f.drawn.length, 0);
+  assert.equal(
+    f.$('[data-run-action="overlays"]').textContent.trim(),
+    'Show on map',
+  );
+  f.$('[data-run-action="overlays"]').click();
+  await settle();
+  assert.equal(f.drawn.length, 1);
+});
+
+test('Inspect leaves Runs, the tab brings it back, and removing the last run takes the tab away', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  f.pending[0](answer);
+  await settle();
+  f.$('#context-tab-inspect').click();
+  await settle();
+  assert.equal(f.selected(), 'context-tab-inspect');
+  assert.equal(f.$('.run-detail'), null);
+  f.$('#context-tab-runs').click();
+  await settle();
+  assert.equal(f.selected(), 'context-tab-runs');
+  assert.ok(f.$('.run-detail'), 'the run picked before is still open');
+  f.$('[data-run-action="clear"]').click();
+  await settle();
+  assert.deepEqual(f.tabs(), []);
+  assert.equal(f.drawn.length, 0, 'its marker went with it');
+});
+
+test('a pick that shows Inspect leaves Runs', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  usePinnedStore(f.pinia).show('inspect');
+  await settle();
+  assert.equal(f.selected(), 'context-tab-inspect');
+});
+
+test('a running run can be cancelled from its detail', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  f.$('[data-run-action="cancel"]').click();
+  await settle();
+  assert.equal(f.$('.run-detail__status').textContent.trim(), 'Cancelled');
+  assert.equal(f.$('[data-run-action="cancel"]'), null);
+});
+
+test('evidence in sections reads under a heading each, and Path draws that item’s track with the overlays', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  const track = [
+    { lat: 30.0, lon: -98.2 },
+    { lat: 30.5, lon: -97.5 },
+    { lat: 31.0, lon: -96.8 },
+  ];
+  f.pending[0]({
+    summary:
+      '2 satellites pass over in the next 24 h; 1 passed in the last 24 h',
+    data: {
+      evidence: [
+        {
+          section: 'upcoming',
+          label: 'SENTINEL-2A',
+          detail: 'Peak 62°',
+          track,
+        },
+        { section: 'upcoming', label: 'LANDSAT 9', detail: 'Peak 40°' },
+        { section: 'recent', label: 'SENTINEL-2B', detail: 'Peak 55°', track },
+      ],
+      artifacts: [],
+    },
+  });
+  await settle();
+  const headings = [...document.querySelectorAll('.run-detail__section')].map(
+    (h) => h.textContent.trim(),
+  );
+  assert.deepEqual(headings, ['Coming up · 2', 'Recent · 1']);
+  const lists = [...document.querySelectorAll('.run-detail__evidence')];
+  assert.deepEqual(
+    lists.map((list) => list.querySelectorAll('.run-detail__item').length),
+    [2, 1],
+  );
+  const paths = () => [
+    ...document.querySelectorAll('[data-run-action="path"]'),
+  ];
+  assert.equal(paths().length, 2, 'only items with a track have Path');
+  assert.equal(f.drawn.length, 0);
+  paths()[0].click();
+  await settle();
+  assert.equal(f.drawn.length, 1);
+  assert.equal(f.drawn[0].kind, 'track');
+  assert.deepEqual(
+    f.flown,
+    [{ lat: 30.5, lon: -97.5, rangeM: 1 }],
+    'the camera frames the place with the path',
+  );
+  assert.deepEqual(f.drawn[0].positions, track);
+  assert.equal(paths()[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(paths()[1].getAttribute('aria-pressed'), 'false');
+  paths()[0].click();
+  await settle();
+  assert.equal(f.drawn.length, 0, 'pressing it again takes the path away');
+  assert.equal(f.flown.length, 1, 'and leaves the camera where it is');
+  assert.equal(paths()[0].getAttribute('aria-pressed'), 'false');
+});
+
+test('a pass row counts down to its start, shows what is left while it lasts, then its age', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  f.pending[0]({
+    summary: 'Passes.',
+    data: {
+      evidence: [
+        {
+          section: 'upcoming',
+          label: 'SENTINEL-2A',
+          time: iso(now - 60_000),
+          window: { from: iso(now - 60_000), to: iso(now + 600_000) },
+        },
+        {
+          section: 'recent',
+          label: 'LANDSAT 9',
+          time: iso(now - 3 * 3_600_000),
+          window: {
+            from: iso(now - 3 * 3_600_000 - 30_000),
+            to: iso(now - 3 * 3_600_000),
+          },
+        },
+      ],
+      artifacts: [],
+    },
+  });
+  await settle();
+  const counts = [...document.querySelectorAll('.run-detail__countdown')];
+  assert.match(counts[0].textContent, /^Up now · (9|10):\d\d left$/);
+  assert.ok(counts[0].classList.contains('run-detail__countdown--now'));
+  assert.equal(counts[1].textContent, '3 h ago');
+  assert.equal(
+    counts[1].classList.contains('run-detail__countdown--now'),
+    false,
+  );
+});
+
+test('a past pass with an open archive offers Image, which shows that day in Recent Imagery', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  f.pending[0]({
+    summary: 'Passes.',
+    data: {
+      evidence: [
+        { section: 'recent', label: 'ICEYE-X37' },
+        {
+          section: 'recent',
+          label: 'SENTINEL-2B',
+          imagery: { satellite: 'S2B', day: '2026-12-06' },
+        },
+      ],
+      artifacts: [],
+    },
+  });
+  await settle();
+  const buttons = [...document.querySelectorAll('[data-run-action="imagery"]')];
+  assert.equal(buttons.length, 1, 'only the pass with an archive has Image');
+  assert.match(buttons[0].title, /SENTINEL-2B took on 2026-12-06/);
+  buttons[0].click();
+  await settle();
+  assert.deepEqual(f.imaged, [1], 'the store asks the host for that item');
+  assert.equal(
+    f.selected(),
+    'context-tab-inspect',
+    'Context turns to Inspect, where Recent Imagery lists its days',
+  );
+});
+
+test('a constellation’s passes fold under its name until it is opened, and Path still draws the right one', async (t) => {
+  const f = fixture(t);
+  f.store.start({ workflowId: 'live_cameras', scope: view });
+  await settle();
+  const track = [
+    { lat: 30.0, lon: -98.2 },
+    { lat: 31.0, lon: -96.8 },
+  ];
+  f.pending[0]({
+    summary: 'Passes.',
+    data: {
+      evidence: [
+        { section: 'upcoming', label: 'CSG-3', group: 'COSMO-SkyMed', track },
+        { section: 'upcoming', label: 'CSG-1', group: 'COSMO-SkyMed', track },
+        { section: 'upcoming', label: 'ICEYE-X65', group: 'ICEYE', track },
+        { section: 'upcoming', label: 'NONAME-1' },
+      ],
+      artifacts: [],
+    },
+  });
+  await settle();
+  const labels = () =>
+    [...document.querySelectorAll('.run-detail__item .run-detail__label')].map(
+      (node) => node.textContent.trim(),
+    );
+  const toggles = () => [
+    ...document.querySelectorAll('[data-run-action="group"]'),
+  ];
+  // Only a constellation with two or more passes folds.
+  assert.equal(toggles().length, 1);
+  assert.match(toggles()[0].textContent, /COSMO-SkyMed\s*2 satellites/);
+  assert.equal(toggles()[0].getAttribute('aria-expanded'), 'false');
+  assert.deepEqual(labels(), ['CSG-3', 'ICEYE-X65', 'NONAME-1']);
+  assert.equal(
+    document.querySelector('.run-detail__section').textContent.trim(),
+    'Coming up · 4',
+    'the section still counts every satellite',
+  );
+  toggles()[0].click();
+  await settle();
+  assert.equal(toggles()[0].getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(labels(), ['CSG-3', 'CSG-1', 'ICEYE-X65', 'NONAME-1']);
+  // The second COSMO-SkyMed pass's Path draws its own item.
+  const paths = [...document.querySelectorAll('[data-run-action="path"]')];
+  paths[1].click();
+  await settle();
+  assert.equal(f.drawn.length, 1);
+  assert.equal(paths[1].getAttribute('aria-pressed'), 'true');
+  toggles()[0].click();
+  await settle();
+  assert.deepEqual(labels(), ['CSG-3', 'ICEYE-X65', 'NONAME-1']);
+});
