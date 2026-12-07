@@ -24,6 +24,10 @@ import {
 } from '../layers/recentImagery/model.js';
 import { displayDay, displayMetres } from '../layers/recentImagery/display.js';
 import {
+  ARCHIVE_SATELLITES,
+  ARCHIVE_SATELLITE_IDS,
+} from '../data/archiveSatellites.js';
+import {
   ESRI_NOTE,
   clearDayNote,
   localizeNotice,
@@ -83,10 +87,20 @@ const KEY_STEPS = {
   End: (index, total) => total - 1,
 };
 
-const sensorLine = (product) =>
-  PRODUCTS[product]
-    ? `${t(PRODUCTS[product].name)} · ${displayMetres(PRODUCTS[product].resolutionM)}`
-    : product || '';
+const satelliteName = (id) => ARCHIVE_SATELLITES[id]?.name ?? id;
+/**
+ * A day's satellites and detail ("Sentinel-2B · 10 m"); the product's name
+ * when they are unknown, and for the daily overview.
+ */
+const sensorLine = (candidate) => {
+  const spec = PRODUCTS[candidate?.product];
+  if (!spec) return candidate?.product || '';
+  const names =
+    candidate.product === 'VIIRS'
+      ? []
+      : (candidate.satellites ?? []).map(satelliteName);
+  return `${names.length ? names.join(' + ') : t(spec.name)} · ${displayMetres(spec.resolutionM)}`;
+};
 const utcTime = (iso) => (hhmm(iso) ? `${hhmm(iso)}Z` : '');
 const longerSideKm = (size) =>
   Math.max(Number(size?.width) || 0, Number(size?.height) || 0);
@@ -255,6 +269,12 @@ export function createRecentImageryPanel({
         onOpenDetails,
         onDrawArea,
         onSetMode: (mode) => layer.setMode(mode),
+        onSetSatellite: (name) =>
+          layer.setParams({
+            satellite:
+              ARCHIVE_SATELLITE_IDS.find((id) => satelliteName(id) === name) ??
+              'any',
+          }),
       }),
       container,
     );
@@ -407,12 +427,12 @@ export function createRecentImageryPanel({
           )
         : '',
       date: day,
-      sensor: sensorLine(candidate.product),
+      sensor: sensorLine(candidate),
       cloud: cloudText(candidate),
       chips,
       ariaLabel: [
         day,
-        sensorLine(candidate.product),
+        sensorLine(candidate),
         cloudText(candidate),
         ...[recommended ? t('start here') : '', state].filter(Boolean),
       ].join(' · '),
@@ -452,15 +472,34 @@ export function createRecentImageryPanel({
         : null,
       empty: !snapshot.box
         ? t('Drag a box on the map (Esc cancels)')
-        : snapshot.cloudHiddenCount
-          ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenCount })}`
-          : snapshot.hiddenCount
-            ? t('Every day is empty here')
-            : !snapshot.sources.s2 &&
-                !snapshot.sources.hls &&
-                !snapshot.sources.viirs
-              ? t('Sources off')
-              : t('No imagery'),
+        : snapshot.satelliteHiddenCount
+          ? `${satelliteName(snapshot.satellite)} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.satelliteHiddenCount })}`
+          : snapshot.cloudHiddenCount
+            ? `${t('Max cloud')} · ${t('{shown} of {total} days shown', { shown: 0, total: snapshot.cloudHiddenCount })}`
+            : snapshot.hiddenCount
+              ? t('Every day is empty here')
+              : !snapshot.sources.s2 &&
+                  !snapshot.sources.hls &&
+                  !snapshot.sources.viirs
+                ? t('Sources off')
+                : t('No imagery'),
+    };
+  }
+
+  /**
+   * The satellite chips above the days, as the camera list's city chips:
+   * All and the satellites the days came from, by name; none while the days
+   * come from one satellite and none is chosen.
+   */
+  function satelliteView() {
+    const chosen = snapshot.satellite ?? null;
+    const ids = snapshot.satellites ?? [];
+    if (!chosen && ids.length < 2) return null;
+    return {
+      names: (chosen && !ids.includes(chosen) ? [...ids, chosen] : ids).map(
+        satelliteName,
+      ),
+      chosen: chosen ? satelliteName(chosen) : '',
     };
   }
 
@@ -719,6 +758,7 @@ export function createRecentImageryPanel({
       dayPickShown: dayPick && pickedKey === dayPick.key,
       actions: actionsView(),
       notice: noticeView(),
+      satellite: satelliteView(),
       strip: stripView(),
       hint: hintText(snapshot),
       slots: slotsView(),
@@ -749,7 +789,7 @@ export function createRecentImageryPanel({
     const swapped = Boolean(snapshot.swapped);
     const a = snapshot.candidates.find((c) => c.key === snapshot.shown.a);
     const b = snapshot.candidates.find((c) => c.key === snapshot.shown.b);
-    const describe = (c) => (c ? `${sensorLine(c.product)} · ${c.day}` : '');
+    const describe = (c) => (c ? `${sensorLine(c)} · ${c.day}` : '');
     // The two sides as [label, title, spoken name]; SWAP trades them.
     const sides = [
       basemap ? [t('IMAGE'), describe(a), t('image')] : ['A', describe(a), 'A'],

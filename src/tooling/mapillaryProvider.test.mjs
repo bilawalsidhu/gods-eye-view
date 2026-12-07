@@ -196,7 +196,7 @@ test('a tile is trimmed, served with browser caching, then from memory', async (
       const res = await call('/api/mapillary/tiles', '/coverage/14/9/9');
       assert.equal(res.statusCode, 200);
       assert.equal(res.headers['content-type'], 'application/x-protobuf');
-      assert.equal(res.headers['cache-control'], 'public, max-age=3600');
+      assert.equal(res.headers['cache-control'], 'private, max-age=3600');
       assert.equal(res.headers['x-gev-cache'], 'upstream');
       assert.deepEqual(res.body, SEQUENCE, 'the image layer is dropped');
       assert.doesNotMatch(leakText(res), /MLY\|/);

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
-import { getLocale, t, tn } from '../../../i18n/index.js';
+import { getLocale, t, tn, translateKnown } from '../../../i18n/index.js';
 import { exclusiveSurfaceActive } from '../../../exclusiveSurfaces.js';
 import { airportCanLead, CALLSIGN, createOmnibar, drawAsked, escapeRegExp, readLine, VILLAGES } from '../../omnibarRows.js';
 import { RETIRED_PANEL_TARGETS } from '../../omnibarIntent.js';
@@ -19,6 +19,10 @@ import { sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { useGlobeActionsStore } from '../../stores/globeActions.js';
 import { useLocationStore } from '../../stores/location.js';
 import { useOmnibarStore } from '../../stores/omnibar.js';
+import { useRunsStore } from '../../stores/runs.js';
+import { defaultParams, scopeFits } from '../../../workflows/registry.js';
+import { workflowRefusal } from '../../omnibarWorkflows.js';
+import { placeScope, typedCoordinates } from '../../../workflows/placeScope.js';
 import UiCloseButton from '../../kit/UiCloseButton.vue';
 import { useVoiceStore } from '../../stores/voice.js';
 import { worldClock } from '../../../time/worldClock.js';
@@ -35,6 +39,9 @@ import { vRootClass } from '../../rail/rootClass.js';
 // controls, layers through the shell's omnibar actions, and anything else can
 // go to GEV's typed chat. The mic starts voice, as the dock's button does.
 const { controls, runner } = storeToRefs(useOmnibarStore());
+// Analysis workflows a line may ask for at a place (omnibarWorkflows.js).
+const runsStore = useRunsStore();
+const { workflows } = storeToRefs(runsStore);
 const entityTitle = (item) => sayWords(item.titleWords, item.title);
 
 // A bundled city in the shape the place chips use, keyed by its Wikidata id
@@ -560,7 +567,7 @@ function chooseChip(chip, { viaKey = false } = {}) {
     return;
   }
   if (chip.kind === 'draw') {
-    // Turn drawing on with that shape; the hint in Utilities explains the rest.
+    // Turn drawing on with that shape; the hint in Tools explains the rest.
     if (!drawView.value?.active) display.act('toggleDraw');
     display.act('setDrawShape', chip.shape);
     reset();
@@ -620,7 +627,7 @@ function onStripWheel(event) {
 
 // ── Tools by name ────────────────────────────────────────────────────
 // "draw" (or the start of it) offers the draw shapes in the strip and a row
-// that opens Draw's options in Utilities.
+// that opens Draw's options in Tools.
 const display = useDisplayStore();
 const { draw: drawView } = storeToRefs(display);
 
@@ -696,6 +703,7 @@ const built = computed(() => {
       : null,
     viewPlace: viewPlace.value,
     counted: text ? countQuery.value : null,
+    workflows: workflows.value,
   });
 });
 const items = computed(() => built.value.rows);
@@ -772,7 +780,7 @@ async function findVillages(asked) {
     }
 }
 
-/** Open Utilities and bring Draw's options into view. */
+/** Open Tools and bring Draw's options into view. */
 function openDrawOptions() {
   if (!togglePanel({ action: 'open', side: 'left', item: 'utilities-panel' })) throw new ActionFailed();
   setTimeout(() => {
@@ -881,12 +889,51 @@ function settled(result) {
  * languages get the translated message alone.
  */
 class ActionFailed extends Error {
-  constructor(say) {
-    const english = /^en\b/i.test(getLocale() || 'en');
+  // `translated`: the reason is in the page language already, not an
+  // action's English answer.
+  constructor(say, { translated = false } = {}) {
+    const english = translated || /^en\b/i.test(getLocale() || 'en');
     const reason = english && typeof say === 'string' && say.length <= 160 && !/[\r\n<>]/.test(say) ? say.trim() : '';
     super(reason);
     this.reason = reason;
   }
+}
+
+/**
+ * Start a workflow row's run on the place it names (typed coordinates, else
+ * the place service, else the bundled cities), on the view when the line
+ * asked for it, or else on the first place TOOLS ▸ Workflows offers that the
+ * workflow takes: the selected item, the newest drawn shape or the view. A
+ * named place is flown to, so the run's marks are in sight.
+ */
+async function runWorkflowRow(item, signal, current) {
+  const def = workflows.value.find((entry) => entry.workflowId === item.workflowId);
+  const name = translateKnown(def?.title ?? '');
+  const refuse = (text) => new ActionFailed(text, { translated: true });
+  let place = null;
+  let scope = null;
+  if (item.place) {
+    place = typedCoordinates(item.place);
+    if (!place && suggester.enabled) {
+      const [suggested] = await suggester.suggest(item.place, { signal }).catch(() => []);
+      place = suggested ?? null;
+    }
+    if (!place) {
+      const center = entityCard.view?.center;
+      place = await findPlace(item.place, { includeSmallPlaces: true, near: center ? { latitude: center.lat, longitude: center.lon } : null }).catch(() => null);
+    }
+    if (current !== generation || signal.aborted) return;
+    if (!place) throw refuse(workflowRefusal('no_place', { place: item.place }));
+    scope = placeScope({ ...place, name: place.name || item.place });
+  } else {
+    const options = runsStore.scopes();
+    const chosen = item.where === 'view' ? options.find((option) => option.key === 'view') : options.find((option) => scopeFits(def, option.scope));
+    scope = chosen?.scope ?? null;
+  }
+  if (!scope) throw refuse(workflowRefusal('nowhere'));
+  const { error } = runsStore.start({ workflowId: item.workflowId, params: defaultParams(def), scope, origin: 'omnibar' });
+  if (error) throw refuse(workflowRefusal(error.code === 'busy' ? 'busy' : 'not_started', { name }));
+  if (place && runner.value) await runner.value('fly_to_location', { latitude: place.latitude, longitude: place.longitude, ...framingOf(place) });
 }
 
 /** Run a plan's steps in order; the camera travels before layers load. */
@@ -1072,6 +1119,7 @@ async function choose(item, { viaKey = false } = {}) {
       if (!shown && !found.picked) throw new Error();
     }
     else if (item.kind === 'plan') await runPlan(item.steps, current);
+    else if (item.kind === 'workflow') await runWorkflowRow(item, signal, current);
     else if (item.kind === 'mic') {
       // No voice connected: the row fails rather than passing for done.
       if (!voice.controls) throw new Error();

@@ -253,6 +253,41 @@ const declining = (asked) =>
     'aircraft',
   );
 
+/** Build the descriptor for one aircraft, by default drawn at a fixed point. */
+function describeRecord(
+  queriesOf,
+  record,
+  {
+    flightState = {
+      feed: {},
+      records: { data: new Map(), missingPolls: new Map() },
+    },
+    motion = { _deadReckon: () => null },
+    iconPosition = () => Cesium.Cartesian3.fromDegrees(-77, 39, 2000),
+  } = {},
+) {
+  flightState.records.data.set('abc123', record);
+  return queriesOf({
+    flightState,
+    services: {
+      aircraftPresentation: {
+        tr3bTypeLabel: (_, label) => label,
+        tr3bAircraftClass: () => null,
+      },
+      labels: { formatFlightLevel: String },
+      militaryRegistry: {},
+      focus: {},
+      recession: {},
+    },
+    parts: {
+      motion,
+      icons: { _iconPosition: iconPosition },
+      tracking: { _routeIsPlausible: () => false },
+      testing: {},
+    },
+  })._describeFlight('abc123');
+}
+
 // Each kind's record carries only its own kinematics fields.
 for (const [name, create, record, queriesOf] of [
   [
@@ -294,28 +329,12 @@ for (const [name, create, record, queriesOf] of [
     flightState.now = () => start + 2000;
     flightState.feed = {};
     flightState.records.missingPolls = new Map();
-    const describe = (kinematics) => {
-      flightState.records.data.set('abc123', { ...record, ...kinematics });
-      return queriesOf({
-        flightState,
-        services: {
-          aircraftPresentation: {
-            tr3bTypeLabel: (_, label) => label,
-            tr3bAircraftClass: () => null,
-          },
-          labels: { formatFlightLevel: String },
-          militaryRegistry: {},
-          focus: {},
-          recession: {},
-        },
-        parts: {
-          motion,
-          icons: { _iconPosition: () => null },
-          tracking: { _routeIsPlausible: () => false },
-          testing: {},
-        },
-      })._describeFlight('abc123');
-    };
+    const describe = (kinematics) =>
+      describeRecord(
+        queriesOf,
+        { ...record, ...kinematics },
+        { flightState, motion, iconPosition: () => null },
+      );
     const waiting = describe({});
     assert.equal(flightState._drSpeedMps, 0);
     assert.equal(waiting.velocityMps, 100);
@@ -388,6 +407,27 @@ for (const [name, create, record, queriesOf] of [
     const own = motion._deadReckon('abc123', new Cesium.Cartesian3());
     assert.equal(asked.length, before);
     assert.ok(Cesium.Cartesian3.distance(own, out) > 1000);
+  });
+
+  test(`${name} descriptor reports the reported altitude, never the height it is drawn at`, () => {
+    const field = name === 'civil' ? 'altitude' : 'altitudeFt';
+    const altitudeOf = (value) =>
+      describeRecord(queriesOf, { ...record, [field]: value }).altitudeM;
+    assert.equal(altitudeOf(name === 'civil' ? 3048 : 10000), 3048);
+    assert.equal(altitudeOf(0), 0);
+    assert.equal(altitudeOf(null), null);
+    if (name === 'military') {
+      // On the ground only an altitude reported there counts.
+      const grounded = (groundAltitudeM) =>
+        describeRecord(queriesOf, {
+          ...record,
+          onGround: true,
+          altitudeFt: 5000,
+          groundAltitudeM,
+        }).altitudeM;
+      assert.equal(grounded(null), null);
+      assert.equal(grounded(320), 320);
+    }
   });
 }
 
