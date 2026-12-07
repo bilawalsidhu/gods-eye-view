@@ -18324,3 +18324,36 @@ test('a search with Recent Imagery in Inspect adds no Recent Imagery item card',
   const search = ids();
   assert.equal(search.includes('recent-imagery'), false);
 });
+
+test('an airborne aircraft with no reported altitude keeps its ring at the height it is drawn at', async (t) => {
+  const draw = fakeDrawPort();
+  const plane = {
+    ...flight('gps01', 30, 10),
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const live = {
+    icao24: 'gps01',
+    latitude: 30,
+    longitude: 10,
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const { cards } = fixture(
+    t,
+    [{ ...flightsOn([plane]), module: { getTrackedInfo: () => live } }],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'draped');
+  assert.ok(Math.abs(toLonLatH(ring.positions[0]).height - 3000) < 1);
+});
