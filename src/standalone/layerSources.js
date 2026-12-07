@@ -96,9 +96,7 @@ export function createStandaloneLayerSources(
     wind: createWindSource(),
     weather: createWeatherSource(),
     cyclones: createCycloneSource(),
-    mapillary: createMapillarySource({
-      token: import.meta.env?.MAPILLARY_CLIENT_TOKEN || '',
-    }),
+    mapillary: createMapillarySource(),
     // Same-origin /api/air-quality/field: a local folder of baked model
     // grids when the server is given one (AIR_QUALITY_FIELD_DIR); without
     // it the server answers "not configured" and the layer shows stations
