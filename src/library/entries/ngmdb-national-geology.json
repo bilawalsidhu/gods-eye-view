@@ -6,7 +6,7 @@
   "provider": "USGS NGMDB",
   "description": "National Geologic Map Database map units for the United States, from the National Earth Surface compilation, with each unit's symbol, age and identity confidence. Loads the units in view once you zoom in below 15 km.",
   "icon": "◭",
-  "maintainer": "github:djshem",
+  "maintainer": "github:aishotthesheriff",
   "coverage": {
     "countries": ["US"]
   },

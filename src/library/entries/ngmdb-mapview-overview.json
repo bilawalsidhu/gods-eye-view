@@ -6,7 +6,7 @@
   "provider": "USGS NGMDB",
   "description": "Scanned USGS geologic map sheets at 1:500,000 from the NGMDB MapView collection, draped over the globe for the continental-scale picture. The 1:24,000 sheets take over as you zoom in.",
   "icon": "▧",
-  "maintainer": "github:djshem",
+  "maintainer": "github:aishotthesheriff",
   "coverage": {
     "countries": ["US"],
     "bbox": [-180, 13, -64, 72]
