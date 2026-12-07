@@ -5172,5 +5172,8 @@
   "That rectangle has no area — drag further.": "У цього прямокутника немає площі — тягніть далі.",
   "Rectangle": "Прямокутник",
   "Freehand": "Від руки",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати",
+  "Clean view: hide the controls": "Чистий інтерфейс: сховати елементи керування",
+  "Exit clean view: show the controls": "Повернути інтерфейс: показати елементи керування",
+  "{label} (V)": "{label} (V)"
 }

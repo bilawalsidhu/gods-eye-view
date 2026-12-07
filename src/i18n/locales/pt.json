@@ -5063,5 +5063,8 @@
   "That rectangle has no area — drag further.": "Esse retângulo não tem área — arraste mais longe.",
   "Rectangle": "Retângulo",
   "Freehand": "Mão livre",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Desenhe no mundo: clique em pontos (clique duplo ou Enter termina) ou arraste um retângulo ou um contorno à mão livre; Esc cancela"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Desenhe no mundo: clique em pontos (clique duplo ou Enter termina) ou arraste um retângulo ou um contorno à mão livre; Esc cancela",
+  "Clean view: hide the controls": "Vista limpa: ocultar os controles",
+  "Exit clean view: show the controls": "Sair da vista limpa: mostrar os controles",
+  "{label} (V)": "{label} (V)"
 }
