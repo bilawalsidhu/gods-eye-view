@@ -4,6 +4,8 @@ import { t } from '../../i18n/index.js';
 import {
   CABLE_REFERENCE_LABEL_WINNER_CAP,
   CABLE_REFERENCE_LABEL_MAX_DISTANCE_M,
+  CABLE_STEM_FULL_DISTANCE_M,
+  CABLE_STEM_MAX_DISTANCE_M,
   BASE_CABLE_COLOR,
   BASE_LANDING_COLOR,
   CABLE_OVERLAY_SOURCE_ID,
@@ -16,13 +18,29 @@ import {
 } from './policy.js';
 
 /**
+ * Smoothstep stem elevation factor in `[0, 1]` from camera distance to a
+ * reference point: 0 at or beyond `CABLE_STEM_MAX_DISTANCE_M` (flush/hidden at
+ * orbit) ramping smoothly to 1 at or below `CABLE_STEM_FULL_DISTANCE_M`.
+ * @param {number} distanceM
+ * @returns {number}
+ */
+export function stemElevationFactor(distanceM) {
+  if (!Number.isFinite(distanceM) || distanceM >= CABLE_STEM_MAX_DISTANCE_M) {
+    return 0;
+  }
+  if (distanceM <= CABLE_STEM_FULL_DISTANCE_M) return 1;
+  const span = CABLE_STEM_MAX_DISTANCE_M - CABLE_STEM_FULL_DISTANCE_M;
+  const u = (CABLE_STEM_MAX_DISTANCE_M - distanceM) / span;
+  return u * u * (3 - 2 * u);
+}
+
+/**
  * Select the nearest visible cable references without exceeding the bounded
  * cohort cap the shared host is offered.
  * @param {object[]} records Records annotated with `visible` and `distanceM`.
  * @param {number} [limit]
  * @returns {object[]}
  */
-
 export function selectCableReferenceLabelWinners(
   records,
   limit = CABLE_REFERENCE_LABEL_WINNER_CAP,
@@ -55,17 +73,16 @@ export function selectCableReferenceLabelWinners(
  * @param {number} distanceM
  * @returns {number}
  */
-
 export function cableReferencePriority(distanceM) {
-  const distance = Number.isFinite(distanceM)
+  const dist = Number.isFinite(distanceM)
     ? Math.max(0, distanceM)
     : CABLE_REFERENCE_LABEL_MAX_DISTANCE_M;
-  return 1000 - Math.round(distance / 50000);
+  return 1000 - Math.round(dist / 50000);
 }
 
 /**
  * Build one shared-host ambient label for a cable or landing-point reference.
- * The entry stays attached to the record's mutable stem-tip Cartesian and is
+ * The entry stays attached to the record's mutable tip Cartesian and is
  * created once per record; only `priority` is refreshed per sweep.
  * `interactive: false` follows the infrastructure precedent — the depth-tested
  * native point/stem/line remains the click surface, and a non-interactive
@@ -73,7 +90,6 @@ export function cableReferencePriority(distanceM) {
  * @param {object} record Reference record ({ id, kind, label, tip }).
  * @returns {object}
  */
-
 export function createCableOverlayEntry(record) {
   const kind = record?.kind === 'landing-point' ? 'landing-point' : 'cable';
   return {
@@ -88,14 +104,12 @@ export function createCableOverlayEntry(record) {
     interactive: false,
     minDistance: 0,
     maxDistance: CABLE_REFERENCE_LABEL_MAX_DISTANCE_M,
-    distanceFadeStartRatio: 0.7,
-    // Former native scaleByDistance curve, unchanged: 1.0× at 250 km → 0.62×
-    // at 9,000 km.
+    distanceFadeStartRatio: 0.65,
     distanceScale: {
-      near: 250000,
+      near: 150000,
       nearValue: 1,
-      far: 9000000,
-      farValue: 0.62,
+      far: CABLE_REFERENCE_LABEL_MAX_DISTANCE_M,
+      farValue: 0.68,
     },
     edgeFade: 'keyhole',
     horizonCull: true,
@@ -115,8 +129,7 @@ export function createCableOverlayEntry(record) {
  *   `id` names this selection; `position` is ECEF.
  * @returns {object}
  */
-
-export function createCableNameCard({ id, kind, label, position }) {
+export function createCableNameCard({ id, kind, label, position, accent }) {
   const landing = kind === 'landing-point';
   const name = String(label || '');
   return {
@@ -127,7 +140,7 @@ export function createCableNameCard({ id, kind, label, position }) {
     title: landing
       ? t('LANDING POINT · {name}', { name })
       : t('CABLE · {name}', { name }),
-    accent: landing ? BASE_LANDING_COLOR : BASE_CABLE_COLOR,
+    accent: accent || (landing ? BASE_LANDING_COLOR : BASE_CABLE_COLOR),
     priority: Number.MAX_SAFE_INTEGER,
     edgeFade: 'keyhole',
     horizonCull: true,
@@ -148,7 +161,6 @@ export function createCableNameCard({ id, kind, label, position }) {
  * @param {object} [options.host] Test seam for the three host lifecycle calls.
  * @returns {{show:function():void,publish:function(object[]):void,hide:function():void}}
  */
-
 export function createCableOverlayPublisher({
   sourceId = CABLE_OVERLAY_SOURCE_ID,
   host,
@@ -185,48 +197,28 @@ export function createCableOverlayPublisher({
  * Dirty gate for the reference sweep. TWO dirty conditions, no timer:
  *
  * 1. EVENT (primary): sweep on the first frame after moveEnd, layer enable or
- *    load completion. A sweep mid-motion would rebuild the 2,629-instance stem
- *    primitive on every stem resize, so stem lengths, reference visibility and
- *    label winners stay stale while the camera moves and settle on release.
- *    The shared host reprojects the published positions every frame.
- * 2. MOTION FALLBACK: `moveEnd` covers drags, one-shot `setView`, and voice
- *    `flyTo`, but a TRACKED-entity follow camera or an orbit never emits it,
- *    so condition 1 alone starves those sessions forever (frozen horizon
- *    visibility, frozen stems, stale label winners for as long as tracking
- *    lasts). While frames render, the gate therefore samples the camera at
- *    most once per `CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS` and re-arms itself
- *    only when the camera has actually travelled past
- *    `CABLE_SWEEP_MOTION_EPSILON_M` since the last sweep.
+ *    load completion.
+ * 2. MOTION FALLBACK: while frames render on a tracked/orbit camera that never
+ *    emits `moveEnd`, sample camera displacement at most once per
+ *    `CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS` and sweep only past
+ *    `CABLE_SWEEP_MOTION_EPSILON_M`.
  *
- * A PARKED camera still costs exactly zero sweeps: the probe compares against
- * the last swept position (never the previous frame), so neither a frozen
- * camera nor sub-epsilon numeric jitter ever accumulates into a sweep, and
- * the per-frame cost of the fallback is one clock read plus one subtraction.
- * Position is the only motion channel because it is the only camera input the
- * sweep consumes — the horizon occluder, the reference distances, the stem
- * sizing, and the winner ranks all derive from `positionWC` alone, so a
- * heading-only rotation cannot change a single sweep output and deliberately
- * does not spend one.
  * @param {object} [options]
  * @param {function():number} [options.now] Monotonic clock (test seam).
  * @param {number} [options.probeIntervalMs]
  * @param {number} [options.motionEpsilonM]
  */
-
 export function createCableReferenceSweepGate({
   now = defaultSweepClock,
   probeIntervalMs = CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS,
   motionEpsilonM = CABLE_SWEEP_MOTION_EPSILON_M,
 } = {}) {
   const motionEpsilonSq = motionEpsilonM ** 2;
-  // Preallocated: the probe copies into it, so a moving camera allocates
-  // nothing per frame.
   const lastSweptPosition = { x: 0, y: 0, z: 0 };
   let hasSweptPosition = false;
   let dirty = true;
   let lastProbeAt = -Infinity;
 
-  /** Arm the next probe window and adopt the camera position being swept. */
   function accept(camera, time) {
     lastProbeAt = time;
     const position = camera?.positionWC;
@@ -239,21 +231,12 @@ export function createCableReferenceSweepGate({
     markDirty() {
       dirty = true;
     },
-    /**
-     * @param {{positionWC?: {x: number, y: number, z: number}}} [camera]
-     *   Live camera (its ECEF eye as `positionWC`); omit to disable the motion
-     *   fallback entirely (pure dirty-only gate).
-     * @returns {boolean}
-     */
     shouldRun(camera) {
       if (dirty) {
         dirty = false;
         return accept(camera, now());
       }
       if (!camera) return false;
-      // Cheapest possible per-frame path: a clock read and a subtraction. The
-      // camera getter is only touched once the probe window has actually
-      // opened, and the window re-arms whether or not the probe sweeps.
       const time = now();
       if (time - lastProbeAt < probeIntervalMs) return false;
       lastProbeAt = time;
@@ -276,39 +259,50 @@ export function createCableReferenceSweepGate({
 }
 
 /**
- * Recompute one stem on the sweep cadence: its tip rises with the camera's
- * distance so the stem keeps about `STEM_TARGET_PX` on screen. The tip is
- * moved in place (the overlay entry anchors to the same object) only when it
- * moved beyond the settle epsilon, so the caller redraws only stems that
- * really changed.
+ * Recompute one stem tip in place on the sweep cadence. When `factor <= 0`,
+ * the tip returns to `record.base` in place so any overlay label attached to
+ * `record.tip` settles cleanly back to sea level without dangling at its
+ * previous elevated altitude.
  * @param {object} record Reference record with base/tip/reference.
  * @param {{x: number, y: number, z: number}} cameraPositionWC ECEF eye.
  * @param {number} canvasHeight CSS-pixel canvas height.
- * @param {number} fov Camera field of view (radians): horizontal on a wide
- *   canvas, vertical on a tall one.
- * @returns {boolean} True when the tip moved.
+ * @param {number} fov Camera field of view (radians).
+ * @param {{targetPx?: number, factor?: number, distanceM?: number}} [options]
+ * @returns {boolean} True when the tip moved beyond the settle epsilon.
  */
-
 export function updateCableReferenceStem(
   record,
   cameraPositionWC,
   canvasHeight,
   fov,
+  { targetPx = STEM_TARGET_PX, factor = 1, distanceM, maxHeightM = 85000 } = {},
 ) {
-  const range = distance(cameraPositionWC, record.base);
-  const effectiveDistance = Math.max(range, 5000);
-  const height = canvasHeight || 1080;
-  const fieldOfView = fov || Math.PI / 3;
-  const metersPerPixelFactor = (2 * Math.tan(fieldOfView / 2)) / height;
-  const tipHeight = Math.max(
-    700,
-    Math.min(85000, effectiveDistance * metersPerPixelFactor * STEM_TARGET_PX),
-  );
-  const nextTip = fromDegrees(
-    record.reference.lon,
-    record.reference.lat,
-    tipHeight,
-  );
+  let nextTip;
+  if (!(factor > 0)) {
+    nextTip = record.base;
+  } else {
+    const range = Number.isFinite(distanceM)
+      ? distanceM
+      : distance(cameraPositionWC, record.base);
+    const effectiveDistance = Math.max(range, 5000);
+    const height = canvasHeight || 1080;
+    const fieldOfView = fov || Math.PI / 3;
+    const metersPerPixelFactor = (2 * Math.tan(fieldOfView / 2)) / height;
+    const minHeight = Math.max(150, 700 * factor);
+    const maxHeight = Math.max(minHeight, maxHeightM * factor);
+    const tipHeight = Math.max(
+      minHeight,
+      Math.min(
+        maxHeight,
+        effectiveDistance * metersPerPixelFactor * targetPx * factor,
+      ),
+    );
+    nextTip = fromDegrees(
+      record.reference.lon,
+      record.reference.lat,
+      tipHeight,
+    );
+  }
   if (distanceSquared(record.tip, nextTip) <= CABLE_STEM_TIP_EPSILON_SQ) {
     return false;
   }

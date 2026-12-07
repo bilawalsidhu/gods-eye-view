@@ -1,33 +1,51 @@
 import { claimSelection, releaseSelection } from '../../data/clickSelect.js';
-import { fromDegrees, fromRadians } from '../../geo/ellipsoid.js';
+import { fromDegrees, fromRadians, toLonLatH } from '../../geo/ellipsoid.js';
 import { horizonFrom } from '../../geo/horizon.js';
 import { densifyRhumb } from '../../geo/rhumb.js';
-import { distance, toRadians } from '../../geo/vector.js';
+import { clone, distance, toRadians } from '../../geo/vector.js';
 import { cssColor, withAlpha } from '../../render/color.js';
-import {
-  cameraOf,
-  canvasOf,
-  drawOf,
-  findFrame,
-} from '../../render/rendererOf.js';
+import { cameraOf, canvasOf, drawOf } from '../../render/rendererOf.js';
 import {
   clampLabel,
   createCableNameCard,
   createCableOverlayEntry,
+  stemElevationFactor,
   updateCableReferenceStem,
   selectCableReferenceLabelWinners,
   cableReferencePriority,
 } from './overlay.js';
-import { featureLabel, featureReference, geometryParts } from './geometry.js';
-import { cablePinImage } from './pin.js';
+import {
+  featureGeometryQuality,
+  featureLabel,
+  featureReference,
+  geometryParts,
+  smoothCablePath,
+} from './geometry.js';
+import { cableNodeImage, cablePinImage } from './pin.js';
 import {
   BASE_CABLE_COLOR,
   BASE_LANDING_COLOR,
-  CABLE_LANDING_REVEALS_PER_FRAME,
   CABLE_LAYER_ID,
+  CABLE_LINE_ALPHA_FAR,
+  CABLE_LINE_ALPHA_FAR_HEIGHT_M,
+  CABLE_LINE_ALPHA_LOG_EPSILON,
+  CABLE_LINE_ALPHA_MID,
+  CABLE_LINE_ALPHA_MID_HEIGHT_M,
+  CABLE_LINE_ALPHA_NEAR,
+  CABLE_LINE_ALPHA_NEAR_HEIGHT_M,
   CABLE_LINE_GRANULARITY_M,
-  CABLE_PIN_SIZE_PX,
+  CABLE_NODE_FADE_BY_DISTANCE,
+  CABLE_NODE_SCALE_BY_DISTANCE,
+  CABLE_NODE_SIZE_PX,
   CABLE_PIN_SIZES,
+  CABLE_STEM_FULL_DISTANCE_M,
+  CABLE_STEM_MAX_COUNT,
+  CABLE_STEM_MAX_DISTANCE_M,
+  CABLE_STEM_RANK_FADE_SLOTS,
+  CABLE_STEM_TIP_EPSILON_SQ,
+  STEM_SELECTED_MAX_HEIGHT_M,
+  STEM_SELECTED_TARGET_PX,
+  STEM_TARGET_PX,
 } from './policy.js';
 
 const CABLE_RGBA = cssColor(BASE_CABLE_COLOR);
@@ -41,10 +59,22 @@ const LANDING_RGBA = cssColor(BASE_LANDING_COLOR);
 const CABLE_SET_PREFIX = 'submarine-cables';
 let layers = 0;
 
-const BLACK_OUTLINE = [0, 0, 0, 0.65];
-
 /** A polygon's edges are placed along rhumb lines a degree apart at most. */
 const POLYGON_GRANULARITY_M = (6378137 * Math.PI) / 180;
+
+/** GPU-smooth fade curve for close-zoom ambient reference dots. */
+const REFERENCE_DOT_FADE = Object.freeze({
+  near: CABLE_STEM_FULL_DISTANCE_M,
+  nearValue: 1,
+  far: CABLE_STEM_MAX_DISTANCE_M,
+  farValue: 0,
+});
+const REFERENCE_DOT_RANGE = Object.freeze([0, CABLE_STEM_MAX_DISTANCE_M]);
+const SELECTED_STEM_ID = 'selected-cable-reference';
+
+const LOG_NEAR_H = Math.log(CABLE_LINE_ALPHA_NEAR_HEIGHT_M);
+const LOG_MID_H = Math.log(CABLE_LINE_ALPHA_MID_HEIGHT_M);
+const LOG_FAR_H = Math.log(CABLE_LINE_ALPHA_FAR_HEIGHT_M);
 
 /** A feature's CSS colour property, or null when absent or unreadable. */
 const propColor = (value) =>
@@ -53,31 +83,94 @@ const propColor = (value) =>
 /** Whether a GeoJSON property is set, as the GeoJSON loader asked. */
 const given = (value) => value !== undefined && value !== null;
 
-/**
- * A cable is drawn as a thin line in its own colour, as cable maps draw them;
- * a click finds it within `CABLE_CLICK_WINDOW_PX` (interaction.js).
- */
-const CABLE_WIDTH_PX = 2;
+/** Format a normalized renderer RGBA triple `[r, g, b, ...]` as `#rrggbb`. */
+function rgbaToHex(rgba) {
+  if (!Array.isArray(rgba) || rgba.length < 3) return null;
+  const channel = (v) =>
+    Math.max(0, Math.min(255, Math.round(v * 255)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${channel(rgba[0])}${channel(rgba[1])}${channel(rgba[2])}`;
+}
 
 /**
- * How a line draws. A cable with a reference takes the cable's own colour
- * (or the base colour) and one width, whatever the feature asks; every other
- * line keeps the GeoJSON styling it always had: the source's colour,
- * overridable by the feature's simplestyle `stroke`, `stroke-opacity` and
- * `stroke-width`, draped on every surface.
+ * Default Open Core line widths and opacities by route geometry quality.
+ * All default lines stay `solid` draped so they batch into one
+ * `GroundPolylinePrimitive`. Sources may supply `source.cableStyle(feature,
+ * context)` to provide custom palette or glow styling per route quality.
  */
-function lineStyle(props, cable, styled, baseColor) {
+const CORE_QUALITY_STYLES = Object.freeze({
+  surveyed: Object.freeze({ widthPx: 1.75, alpha: 0.86, smooth: null }),
+  partial: Object.freeze({ widthPx: 1.45, alpha: 0.62, smooth: null }),
+  stylized: Object.freeze({ widthPx: 1.1, alpha: 0.34, smooth: 'stylized' }),
+});
+
+/**
+ * Distance-attenuated line set opacity multiplier from eye height above the
+ * ellipsoid (m), interpolated linearly in log-height between near, mid and
+ * far breakpoints. Quantized to 2 decimals to keep set-option writes rare.
+ * Applies to glow-material line sets; skipped on all-solid sets.
+ * @param {number} heightM
+ * @returns {number}
+ */
+export function lineAlphaForHeightM(heightM) {
+  if (!Number.isFinite(heightM) || heightM <= CABLE_LINE_ALPHA_NEAR_HEIGHT_M) {
+    return CABLE_LINE_ALPHA_NEAR;
+  }
+  if (heightM >= CABLE_LINE_ALPHA_FAR_HEIGHT_M) return CABLE_LINE_ALPHA_FAR;
+  const logH = Math.log(heightM);
+  let alpha;
+  if (logH <= LOG_MID_H) {
+    const t = (logH - LOG_NEAR_H) / (LOG_MID_H - LOG_NEAR_H);
+    alpha =
+      CABLE_LINE_ALPHA_NEAR +
+      (CABLE_LINE_ALPHA_MID - CABLE_LINE_ALPHA_NEAR) * t;
+  } else {
+    const t = (logH - LOG_MID_H) / (LOG_FAR_H - LOG_MID_H);
+    alpha =
+      CABLE_LINE_ALPHA_MID + (CABLE_LINE_ALPHA_FAR - CABLE_LINE_ALPHA_MID) * t;
+  }
+  return Math.round(alpha * 100) / 100;
+}
+
+/**
+ * How a line draws. A referenced cable consults `source.cableStyle` when
+ * supplied, else applies Open Core's `geometry_quality`-aware defaults;
+ * every other line keeps the GeoJSON simplestyle `stroke`, `stroke-opacity`
+ * and `stroke-width`, draped on every surface.
+ */
+function lineStyle(feature, props, cable, styled, baseColor, source) {
   if (cable && styled) {
+    const quality = featureGeometryQuality(props);
+    if (typeof source?.cableStyle === 'function') {
+      const custom = source.cableStyle(feature, { quality, baseColor });
+      if (custom && custom.style) {
+        return {
+          widthPx: custom.widthPx ?? CORE_QUALITY_STYLES.surveyed.widthPx,
+          style: custom.style,
+          ...(custom.clampTo ? { clampTo: custom.clampTo } : {}),
+          smooth:
+            custom.smooth !== undefined
+              ? custom.smooth
+              : quality === 'stylized'
+                ? 'stylized'
+                : null,
+        };
+      }
+    }
+    const spec = CORE_QUALITY_STYLES[quality] ?? CORE_QUALITY_STYLES.surveyed;
     const color = propColor(props.color) ?? baseColor;
     return {
-      widthPx: CABLE_WIDTH_PX,
-      style: { kind: 'solid', color: withAlpha(color, 0.92) },
+      widthPx: spec.widthPx,
+      style: { kind: 'solid', color: withAlpha(color, spec.alpha) },
+      smooth: spec.smooth,
     };
   }
   return {
     widthPx: props['stroke-width'] ?? 2,
     clampTo: 'both',
     style: { kind: 'solid', color: strokeColor(props, cable, baseColor) },
+    smooth: null,
   };
 }
 
@@ -116,19 +209,26 @@ function lonLat(coordinate) {
   return { lon: toRadians(lon), lat: toRadians(lat) };
 }
 
-/** A path's points along rhumb lines, as ECEF, the way GeoJSON drew them. */
-function rhumbPath(coordinates, granularity = CABLE_LINE_GRANULARITY_M) {
+/** A path's points along rhumb lines (optionally corner-smoothed first), as ECEF. */
+function rhumbPath(
+  coordinates,
+  granularity = CABLE_LINE_GRANULARITY_M,
+  smoothMode = null,
+) {
   const points = [];
   for (const coordinate of coordinates ?? []) {
     const point = lonLat(coordinate);
     if (point) points.push(point);
   }
-  return densifyRhumb(points, granularity).map((p) =>
+  const shaped = smoothMode
+    ? smoothCablePath(points, { mode: smoothMode, granularity })
+    : points;
+  return densifyRhumb(shaped, granularity).map((p) =>
     fromRadians(p.lon, p.lat),
   );
 }
 
-export function createRendering({ state }) {
+export function createRendering({ state, source = null }) {
   /** Make the layer's draw sets on the viewer's renderer (once). */
   function attach(viewer) {
     if (state._sets || !viewer) return;
@@ -142,11 +242,11 @@ export function createRendering({ state }) {
         show,
       }),
       fills: draw.shapes({ id: `${prefix}:fills`, clampTo: 'both', show }),
-      // Pins cull past the horizon each frame, as the sweep culled them;
-      // the globe hides them there anyway.
+      // Flush glowing coastal micro-nodes anchored at absolute sea level
+      // (`height: 'absolute'`) to avoid synchronous Cesium terrain-clamp
+      // stalls; horizonCull hides nodes past the limb.
       pins: draw.icons({
         id: `${prefix}:pins`,
-        clampTo: 'both',
         blend: 'translucent',
         horizonCull: true,
         show,
@@ -185,13 +285,21 @@ export function createRendering({ state }) {
   function releaseDrawing({ clearSets = true } = {}) {
     state._referenceRecords = [];
     state._surfaceItems = [];
-    state._pendingLandingReveals = [];
+    state._activeStemRecords.clear();
+    state._activeStemIds.clear();
+    state._selectedAnchorTip = null;
+    state._hasGlowLines = false;
+    state._lastLineAlphaLogH = NaN;
+    state._lastLineAlpha = 1;
     state._referenceLabelCount = 0;
     state._publishScratch.length = 0;
     state._loaded = false;
     state._referenceSweepGate.reset();
     if (!state._sets) return;
-    if (clearSets) for (const set of Object.values(state._sets)) set.clear();
+    if (clearSets) {
+      for (const set of Object.values(state._sets)) set.clear();
+      state._sets.lines.setOptions({ alpha: 1 });
+    }
     for (const picks of state._picks.values()) picks.clear();
   }
 
@@ -205,7 +313,6 @@ export function createRendering({ state }) {
    * rebuild per stack switch — never per frame.
    * @param {'tiles'|'terrain'|'both'} next
    */
-
   function applyCableClassification(next) {
     if (next === undefined || next === state._clampTo) return;
     state._clampTo = next;
@@ -213,23 +320,38 @@ export function createRendering({ state }) {
   }
 
   /**
-   * The items one source's features draw, by set: lines, fills and pins,
-   * each culled by its feature's reference, and a reference stem and point
-   * per feature. `kind` is `cable` or `landing-point`.
+   * The items one source's features draw, by set: lines, fills and flush
+   * coastal micro-nodes, plus reference records whose stems materialize only
+   * inside the bounded close-zoom cohort or on selection.
    */
   function buildFeatures(features, kind, out) {
     const cable = kind === 'cable';
     const baseColor = cable ? CABLE_RGBA : LANDING_RGBA;
+    const nodeSprite = cableNodeImage();
     features.forEach((feature, index) => {
       // A feature with no reference still draws, as the GeoJSON loader drew
       // it: unstyled, not picked and never culled.
       const reference = featureReference(feature);
       const label = featureLabel(feature);
+      const props = feature?.properties || {};
+      const parts = geometryParts(feature.geometry);
+      const resolvedFeatureStyle =
+        cable && reference && parts.lines.length > 0
+          ? lineStyle(feature, props, true, true, baseColor, source)
+          : null;
+      const featureColor = resolvedFeatureStyle?.style?.color
+        ? withAlpha(resolvedFeatureStyle.style.color, 1)
+        : cable
+          ? (propColor(props.color) ?? baseColor)
+          : baseColor;
       const info = reference && {
         kind,
         reference,
         label,
         featureId: feature?.id || feature?.properties?.id || null,
+        color: featureColor,
+        accent: rgbaToHex(featureColor),
+        recordId: null,
       };
       const base = reference && fromDegrees(reference.lon, reference.lat, 0);
       const keep = (set, item) => {
@@ -237,17 +359,30 @@ export function createRendering({ state }) {
         out.picks[set].set(item.id, info);
         if (set !== 'pins') out.surface.push({ set, item, base });
       };
-      const props = feature?.properties || {};
-      const parts = geometryParts(feature.geometry);
       const key = `${kind}:${index}`;
       parts.lines.forEach((coordinates, part) => {
-        const positions = rhumbPath(coordinates);
+        const { smooth, ...resolvedStyle } =
+          resolvedFeatureStyle ??
+          lineStyle(
+            feature,
+            props,
+            cable,
+            Boolean(reference),
+            baseColor,
+            source,
+          );
+        if (resolvedStyle.style?.kind === 'glow') out.hasGlowLines = true;
+        const positions = rhumbPath(
+          coordinates,
+          CABLE_LINE_GRANULARITY_M,
+          smooth,
+        );
         if (positions.length < 2) return;
         const item = {
           id: `${key}:line:${part}`,
           positions,
           mode: 'draped',
-          ...lineStyle(props, cable, Boolean(reference), baseColor),
+          ...resolvedStyle,
           show: true,
         };
         out.lines.push(item);
@@ -255,9 +390,6 @@ export function createRendering({ state }) {
       });
       parts.polygons.forEach((rings, part) => {
         const fill = polygonFill(props, cable, baseColor);
-        // Polygons with heights stand at them, outlined, as the GeoJSON
-        // loader drew them; flat ones lie on the surface, edges along
-        // rhumb lines.
         const raised = rings[0]?.[0]?.length > 2;
         const drawn = rings
           .map((ring) =>
@@ -284,10 +416,8 @@ export function createRendering({ state }) {
           ...(raised
             ? {
                 height: 'absolute',
-                // WebGL draws the loader's outline one pixel wide.
                 outline: strokeColor(props, cable, baseColor),
                 outlineWidth: 1,
-                // The loader's entities drew a raised polygon lit by the sun.
                 lit: true,
               }
             : { height: 'clampGround' }),
@@ -302,21 +432,40 @@ export function createRendering({ state }) {
         const color =
           (given(props['marker-color']) && cssColor(props['marker-color'])) ||
           baseColor;
-        const size = CABLE_PIN_SIZES[props['marker-size']] ?? CABLE_PIN_SIZE_PX;
+        const explicitSize = CABLE_PIN_SIZES[props['marker-size']];
         const raised =
           coordinate.length > 2 && Number.isFinite(Number(coordinate[2]));
-        const item = {
-          id: `${key}:pin:${part}`,
-          pos: {
-            lon: Number(coordinate[0]),
-            lat: Number(coordinate[1]),
-            height: raised ? Number(coordinate[2]) : 0,
-          },
-          height: raised ? 'absolute' : 'clampGround',
-          image: cablePinImage(color, size),
-          size: [size, size],
-          anchor: 'bottom',
+        const pos = {
+          lon: Number(coordinate[0]),
+          lat: Number(coordinate[1]),
+          height: raised ? Number(coordinate[2]) : 0,
         };
+        // Absolute sea-level height (HeightReference.NONE) eliminates the
+        // 40-frame synchronous Cesium terrain-clamp stall; disableDepthTest
+        // keeps coastal nodes visible over local 3D tiles/terrain while
+        // horizonCull hides nodes past the globe's limb.
+        const item = explicitSize
+          ? {
+              id: `${key}:pin:${part}`,
+              pos,
+              height: 'absolute',
+              image: cablePinImage(color, explicitSize),
+              size: [explicitSize, explicitSize],
+              anchor: 'bottom',
+              disableDepthTest: Infinity,
+            }
+          : {
+              id: `${key}:pin:${part}`,
+              pos,
+              height: 'absolute',
+              image: nodeSprite,
+              color: withAlpha(color, 0.95),
+              size: [CABLE_NODE_SIZE_PX, CABLE_NODE_SIZE_PX],
+              anchor: 'center',
+              scaleByDistance: CABLE_NODE_SCALE_BY_DISTANCE,
+              fadeByDistance: CABLE_NODE_FADE_BY_DISTANCE,
+              disableDepthTest: Infinity,
+            };
         out.pins.push(item);
         keep('pins', item);
       });
@@ -325,7 +474,7 @@ export function createRendering({ state }) {
         reference,
         label,
         kind,
-        color: baseColor,
+        color: featureColor,
         info,
         base,
       });
@@ -334,15 +483,18 @@ export function createRendering({ state }) {
 
   function addReference(out, { reference, label, kind, color, info, base }) {
     const cable = kind === 'cable';
-    const tip = fromDegrees(reference.lon, reference.lat, 2500);
+    // Flush at sea level until the camera enters the close-zoom cohort or
+    // selects this reference; moved in place so the overlay entry tracks it.
+    const tip = clone(base);
     const id = `${kind}-reference-${out.references.length}-${info.featureId || 'feature'}`;
+    info.recordId = id;
     const record = {
       id,
       base,
-      // Moved in place: the overlay entry anchors to this object.
       tip,
       reference,
       kind,
+      baseColor: color,
       featureId: info.featureId,
       label: clampLabel(label),
       visible: true,
@@ -351,21 +503,21 @@ export function createRendering({ state }) {
       stem: {
         id,
         positions: [base, { ...tip }],
-        widthPx: cable ? 2 : 2.4,
+        widthPx: cable ? 1.5 : 1.75,
         mode: '3d',
         style: {
           kind: 'solid',
-          color: withAlpha(color, cable ? 0.58 : 0.68),
+          color: withAlpha(color, cable ? 0.5 : 0.6),
         },
         show: true,
       },
       point: {
         id,
         pos: { ...tip },
-        pixelSize: cable ? 7 : 8,
-        color: withAlpha(color, cable ? 0.84 : 0.94),
-        outlineColor: BLACK_OUTLINE,
-        outlineWidth: 1,
+        pixelSize: cable ? 5 : 5.5,
+        color: withAlpha(color, cable ? 0.88 : 0.94),
+        fadeByDistance: REFERENCE_DOT_FADE,
+        displayRange: REFERENCE_DOT_RANGE,
         show: true,
       },
     };
@@ -376,9 +528,9 @@ export function createRendering({ state }) {
   }
 
   /**
-   * Draw both sources' features, replacing what was drawn. Items start
-   * culled for the camera as it is, so the first sweep has nothing to redo.
-   * Landing pins go in one batch now and the rest over the next frames.
+   * Draw both sources' features, replacing what was drawn. Every landing
+   * micro-node goes in one instant batch (no terrain-clamp trickle), and stems
+   * start empty at orbital range until close zoom or selection.
    */
   function drawFeatures(cableFeatures, landingFeatures) {
     // Redrawn features are new records: a card from before puts itself away.
@@ -389,6 +541,7 @@ export function createRendering({ state }) {
       pins: [],
       references: [],
       surface: [],
+      hasGlowLines: false,
       picks: {
         lines: new Map(),
         fills: new Map(),
@@ -401,7 +554,13 @@ export function createRendering({ state }) {
     buildFeatures(landingFeatures, 'landing-point', out);
     state._referenceRecords = out.references;
     state._surfaceItems = out.surface;
-    sweep({ draw: false });
+    state._activeStemRecords.clear();
+    state._activeStemIds.clear();
+    state._selectedAnchorTip = null;
+    state._hasGlowLines = out.hasGlowLines;
+    state._lastLineAlphaLogH = NaN;
+    state._lastLineAlpha = 1;
+    const initial = sweep({ draw: false });
     if (!state._sets) return;
     const sets = state._sets;
     for (const [name, picks] of Object.entries(out.picks)) {
@@ -410,40 +569,13 @@ export function createRendering({ state }) {
       for (const [id, info] of picks) map.set(id, info);
     }
     sets.lines.set(out.lines);
-    sets.fills.set(out.fills);
-    state._pendingLandingReveals = inViewFirst(out.pins);
-    sets.pins.set(
-      state._pendingLandingReveals.splice(0, CABLE_LANDING_REVEALS_PER_FRAME),
-    );
-    sets.stems.set(out.references.map((record) => record.stem));
-    sets.references.set(out.references.map((record) => record.point));
-  }
-
-  /** In view first, judged once from the camera at draw time; later moves do not reorder. */
-  function inViewFirst(pins) {
-    const eye = state._viewer && cameraOf(state._viewer).pose()?.position;
-    if (!eye) return pins;
-    const horizon = horizonFrom(eye);
-    const near = [];
-    const far = [];
-    for (const pin of pins) {
-      const base = fromDegrees(pin.pos.lon, pin.pos.lat, 0);
-      (horizon.isPointVisible(base) ? near : far).push(pin);
+    if (state._hasGlowLines && state._lastLineAlpha !== 1) {
+      sets.lines.setOptions({ alpha: state._lastLineAlpha });
     }
-    return near.concat(far);
-  }
-
-  /**
-   * Add the next few landing pins to their set, once per rendered frame. The
-   * scene renders on demand, so while any are left this asks for the next
-   * frame; otherwise a parked camera would stop the reveal.
-   */
-  function revealLandingMarkers() {
-    const pending = state._pendingLandingReveals;
-    if (!pending.length || !state._sets) return;
-    state._sets.pins.upsert(pending.splice(0, CABLE_LANDING_REVEALS_PER_FRAME));
-    if (pending.length)
-      findFrame(state._viewer)?.requestRender('submarine-cables');
+    sets.fills.set(out.fills);
+    sets.pins.set(out.pins);
+    sets.stems.set(initial ? initial.stems : []);
+    sets.references.set(initial ? initial.points : []);
   }
 
   /**
@@ -463,45 +595,252 @@ export function createRendering({ state }) {
     return state._picks.get(hit.set)?.get(hit.id) ?? null;
   }
 
+  /** Build the dedicated selected-stretch stem & glowing tip at the click anchor. */
+  function buildSelectedAnchorItems(
+    selected,
+    cameraPos,
+    canvasHeight,
+    fov,
+    horizon,
+  ) {
+    if (!selected?.position || !horizon.isPointVisible(selected.position)) {
+      state._selectedAnchorTip = null;
+      return null;
+    }
+    const base = selected.position;
+    const anchor = toLonLatH(base);
+    const range = distance(cameraPos, base);
+    const effectiveDistance = Math.max(range, 5000);
+    const height = canvasHeight || 1080;
+    const fieldOfView = fov || Math.PI / 3;
+    const metersPerPixelFactor = (2 * Math.tan(fieldOfView / 2)) / height;
+    const tipHeight = Math.max(
+      700,
+      Math.min(
+        STEM_SELECTED_MAX_HEIGHT_M,
+        effectiveDistance * metersPerPixelFactor * STEM_SELECTED_TARGET_PX,
+      ),
+    );
+    const tip = fromDegrees(anchor.lon, anchor.lat, tipHeight);
+    const prevTip = state._selectedAnchorTip;
+    const moved =
+      !prevTip || distance(prevTip, tip) ** 2 > CABLE_STEM_TIP_EPSILON_SQ;
+    if (moved) state._selectedAnchorTip = tip;
+    const color =
+      selected.color ??
+      (selected.kind === 'landing-point' ? LANDING_RGBA : CABLE_RGBA);
+    return {
+      moved,
+      stem: {
+        id: SELECTED_STEM_ID,
+        positions: [base, state._selectedAnchorTip],
+        widthPx: 2,
+        mode: '3d',
+        style: { kind: 'solid', color: withAlpha(color, 0.85) },
+        show: true,
+        pickable: false,
+      },
+      point: {
+        id: SELECTED_STEM_ID,
+        pos: state._selectedAnchorTip,
+        pixelSize: 6.5,
+        color: withAlpha(color, 0.98),
+        show: true,
+        pickable: false,
+      },
+    };
+  }
+
   /**
-   * One sweep: cull references and surface items by whether their
-   * reference is past the horizon, re-size visible stems, and redraw only
-   * what changed (`draw: false` changes the items without drawing them).
-   * Returns false when there is no camera to sweep from.
+   * One sweep: cull surface items by horizon, attenuate glow line opacity by
+   * eye height (skipped on all-solid sets), and materialize stems/reference
+   * dots ONLY for the bounded close-zoom cohort (`<= CABLE_STEM_MAX_COUNT`)
+   * plus any active selection.
+   * Returns `{ stems, points }` when a camera pose was available, else null.
    */
   function sweep({ draw = true } = {}) {
     const viewer = state._viewer;
-    if (!viewer) return false;
+    if (!viewer) return null;
     const pose = cameraOf(viewer).pose();
     const cameraPos = pose?.position;
-    if (!cameraPos) return false;
+    if (!cameraPos) return null;
     const canvasHeight = canvasOf(viewer)?.clientHeight || 1080;
-    // The field of view along the canvas's longer side.
     const fov =
       pose.aspectRatio > 1
         ? 2 * Math.atan(Math.tan(pose.fovy / 2) * pose.aspectRatio)
         : pose.fovy;
     const horizon = horizonFrom(cameraPos);
-    const stems = [];
-    const points = [];
+
+    // Distance-attenuated line alpha applies only to glow-material sets;
+    // all-solid ground batches store per-instance RGBA and skip this work.
+    if (state._hasGlowLines) {
+      const eyeHeightM = Math.max(1, toLonLatH(cameraPos).height);
+      const logH = Math.log(eyeHeightM);
+      if (
+        !Number.isFinite(state._lastLineAlphaLogH) ||
+        Math.abs(logH - state._lastLineAlphaLogH) > CABLE_LINE_ALPHA_LOG_EPSILON
+      ) {
+        state._lastLineAlphaLogH = logH;
+        const nextAlpha = lineAlphaForHeightM(eyeHeightM);
+        if (nextAlpha !== state._lastLineAlpha) {
+          state._lastLineAlpha = nextAlpha;
+          if (draw && state._sets) {
+            state._sets.lines.setOptions({ alpha: nextAlpha });
+          }
+        }
+      }
+    }
+
+    const candidates = [];
     for (const record of state._referenceRecords) {
       const visible = horizon.isPointVisible(record.base);
-      const flipped = record.visible !== visible;
       record.visible = visible;
       record.distanceM = distance(cameraPos, record.base);
-      // Hidden stems keep their last geometry; this same sweep refreshes them
-      // in the pass where they turn visible again.
-      const moved =
-        visible &&
-        updateCableReferenceStem(record, cameraPos, canvasHeight, fov);
-      if (!flipped && !moved) continue;
-      record.stem.positions = [record.base, { ...record.tip }];
-      record.stem.show = visible;
-      record.point.pos = { ...record.tip };
-      record.point.show = visible;
-      stems.push(record.stem);
-      points.push(record.point);
+      if (visible && record.distanceM < CABLE_STEM_MAX_DISTANCE_M) {
+        candidates.push(record);
+      }
     }
+    candidates.sort(
+      (a, b) =>
+        a.distanceM - b.distanceM ||
+        String(a.id || '').localeCompare(String(b.id || '')),
+    );
+    const capOverflow = candidates.length > CABLE_STEM_MAX_COUNT;
+    const closeCohort = candidates.slice(0, CABLE_STEM_MAX_COUNT);
+    const rankByRecord = new Map();
+    for (let rank = 0; rank < closeCohort.length; rank++) {
+      rankByRecord.set(closeCohort[rank], rank);
+    }
+    const nextActiveRecords = new Set(closeCohort);
+
+    const sel = state._selected;
+    const matchedSelected = sel ? selectedRecord() : null;
+    // Reuse the exact picked feature's reference stem when the click sits at
+    // its reference; otherwise anchor a dedicated stem at the clicked stretch.
+    const selectedUsesRecord = Boolean(
+      matchedSelected &&
+      sel?.position &&
+      (sel.kind === 'landing-point' ||
+        distance(sel.position, matchedSelected.base) < 100),
+    );
+    const selectedOwnedRecord = selectedUsesRecord ? matchedSelected : null;
+    if (selectedOwnedRecord && selectedOwnedRecord.visible) {
+      nextActiveRecords.add(selectedOwnedRecord);
+    }
+
+    // Any record leaving the active stem cohort settles its mutable tip back
+    // to `record.base` in place so overlay labels never float at stale height.
+    for (const prev of state._activeStemRecords) {
+      if (nextActiveRecords.has(prev)) continue;
+      updateCableReferenceStem(prev, cameraPos, canvasHeight, fov, {
+        factor: 0,
+      });
+    }
+
+    const nextIds = new Set();
+    const allStems = [];
+    const allPoints = [];
+    const movedStems = [];
+    const movedPoints = [];
+    const rankFadeStart = CABLE_STEM_MAX_COUNT - CABLE_STEM_RANK_FADE_SLOTS;
+
+    for (const record of nextActiveRecords) {
+      const isSelected = record === selectedOwnedRecord;
+      let factor = isSelected ? 1 : stemElevationFactor(record.distanceM);
+      // Ease out the trailing slots when > 32 references sit inside close zoom
+      // so dense hubs never hard-pop stems while panning.
+      if (!isSelected && capOverflow) {
+        const rank = rankByRecord.get(record);
+        if (rank !== undefined && rank >= rankFadeStart) {
+          factor *=
+            (CABLE_STEM_MAX_COUNT - rank) / (CABLE_STEM_RANK_FADE_SLOTS + 1);
+        }
+      }
+      const targetPx = isSelected ? STEM_SELECTED_TARGET_PX : STEM_TARGET_PX;
+      const moved = updateCableReferenceStem(
+        record,
+        cameraPos,
+        canvasHeight,
+        fov,
+        {
+          targetPx,
+          factor,
+          distanceM: record.distanceM,
+          maxHeightM: isSelected ? STEM_SELECTED_MAX_HEIGHT_M : 85000,
+        },
+      );
+      const nextStemAlpha = isSelected
+        ? 0.85
+        : Math.round((record.kind === 'cable' ? 0.5 : 0.6) * factor * 100) /
+          100;
+      const alphaChanged = record.stem.style.color[3] !== nextStemAlpha;
+      const wasActive = state._activeStemRecords.has(record);
+      if (moved || alphaChanged || !wasActive) {
+        record.stem.positions = [record.base, { ...record.tip }];
+        record.stem.style = {
+          kind: 'solid',
+          color: withAlpha(record.baseColor, nextStemAlpha),
+        };
+        record.stem.show = true;
+        record.point.pos = { ...record.tip };
+        record.point.color = withAlpha(
+          record.baseColor,
+          isSelected ? 0.98 : record.kind === 'cable' ? 0.88 : 0.94,
+        );
+        if (isSelected) {
+          delete record.point.fadeByDistance;
+          delete record.point.displayRange;
+        } else {
+          record.point.fadeByDistance = REFERENCE_DOT_FADE;
+          record.point.displayRange = REFERENCE_DOT_RANGE;
+        }
+        record.point.show = true;
+        if (wasActive) {
+          movedStems.push(record.stem);
+          movedPoints.push(record.point);
+        }
+      }
+      nextIds.add(record.id);
+      allStems.push(record.stem);
+      allPoints.push(record.point);
+    }
+
+    // Selected cable stretches away from the feature's reference anchor their
+    // own elevated stem at the exact clicked ground position, even across
+    // multi-feature partial/stylized cables and at orbital distances.
+    if (sel && !selectedOwnedRecord) {
+      const anchorItems = buildSelectedAnchorItems(
+        sel,
+        cameraPos,
+        canvasHeight,
+        fov,
+        horizon,
+      );
+      if (anchorItems) {
+        nextIds.add(SELECTED_STEM_ID);
+        allStems.push(anchorItems.stem);
+        allPoints.push(anchorItems.point);
+        if (anchorItems.moved && state._activeStemIds.has(SELECTED_STEM_ID)) {
+          movedStems.push(anchorItems.stem);
+          movedPoints.push(anchorItems.point);
+        }
+      }
+    } else {
+      state._selectedAnchorTip = null;
+    }
+
+    let membershipChanged = nextIds.size !== state._activeStemIds.size;
+    if (!membershipChanged) {
+      for (const id of nextIds) {
+        if (!state._activeStemIds.has(id)) {
+          membershipChanged = true;
+          break;
+        }
+      }
+    }
+    state._activeStemRecords = nextActiveRecords;
+    state._activeStemIds = nextIds;
+
     const surface = { lines: [], fills: [] };
     for (const entry of state._surfaceItems) {
       const visible = horizon.isPointVisible(entry.base);
@@ -510,12 +849,17 @@ export function createRendering({ state }) {
       surface[entry.set].push(entry.item);
     }
     if (draw && state._sets) {
-      if (stems.length) state._sets.stems.upsert(stems);
-      if (points.length) state._sets.references.upsert(points);
+      if (membershipChanged) {
+        state._sets.stems.set(allStems);
+        state._sets.references.set(allPoints);
+      } else if (movedStems.length) {
+        state._sets.stems.upsert(movedStems);
+        state._sets.references.upsert(movedPoints);
+      }
       if (surface.lines.length) state._sets.lines.upsert(surface.lines);
       if (surface.fills.length) state._sets.fills.upsert(surface.fills);
     }
-    return true;
+    return { stems: allStems, points: allPoints };
   }
 
   function updateReferenceVisibility() {
@@ -549,10 +893,19 @@ export function createRendering({ state }) {
     state._lastPublishedPriorities.length = count;
   }
 
-  /** The reference record of the selected cable or landing point, or null. */
+  /**
+   * The exact picked reference record when known (handles multi-feature split
+   * cables cleanly), else the first record matching kind and featureId.
+   */
   function selectedRecord() {
     const selected = state._selected;
     if (!selected) return null;
+    if (selected.recordId) {
+      const exact = state._referenceRecords.find(
+        (record) => record.id === selected.recordId,
+      );
+      if (exact) return exact;
+    }
     return (
       state._referenceRecords.find(
         (record) =>
@@ -571,36 +924,35 @@ export function createRendering({ state }) {
   function select(info, position = null) {
     if (!info && !state._selected) return;
     const previous = state._selected;
+    state._selectedAnchorTip = null;
     state._selected =
       info?.featureId != null && position
         ? {
             kind: info.kind,
             featureId: info.featureId,
+            recordId: info.recordId ?? null,
+            color: info.color ?? null,
+            position,
             card: createCableNameCard({
               id: `${info.kind}:${info.featureId}:${++selections}`,
               kind: info.kind,
               label: clampLabel(info.label),
               position,
+              accent: info.accent ?? undefined,
             }),
           }
         : null;
-    // The one map selection: naming a cable makes every other layer let its
-    // selected thing go; putting the card away lets the cable's go.
     if (state._selected)
       claimSelection(CABLE_LAYER_ID, selectionId(state._selected));
     else if (previous) releaseSelection(CABLE_LAYER_ID, selectionId(previous));
-    // The card may move along the same cable: publish it whatever the ids.
     resetPublishSignature();
     updateReferenceVisibility();
   }
-  /**
-   * What the selection is named by: the selected item's record id
-   * (records.js), `cable:<id>` or `landing:<id>`, the id Nearby and search
-   * know it by.
-   */
+
   function selectionId({ kind, featureId }) {
     return `${kind === 'landing-point' ? 'landing' : 'cable'}:${featureId}`;
   }
+
   return {
     attach,
     detach,
@@ -611,7 +963,6 @@ export function createRendering({ state }) {
     drawFeatures,
     onSurface,
     pickInfo,
-    revealLandingMarkers,
     select,
     updateReferenceVisibility,
   };
