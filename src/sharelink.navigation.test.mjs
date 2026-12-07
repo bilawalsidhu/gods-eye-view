@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { applySpotlight, clearSpotlight, getSpotlightState, isSpotlightHidden } from './data/spotlight.js';
 import { ShareLinkManager } from './sharelink.js';
 import { ShareRestoration } from './ui/shareRestoration.js';
@@ -846,4 +849,64 @@ test('tankers, military helicopters and Starlink Spotlights survive copy, open a
     assert.equal(isSpotlightHidden(layer, 'a', hidden), true, layer);
     assert.equal(isSpotlightHidden(layer, 'b', shown), false, layer);
   }
+});
+
+// Guard: the live writer stamps every entry it writes with `gevLiveView`, and a
+// reload of a stamped entry is the live view, not an authored share. A writer
+// that clears the state drops that stamp, and the next reload reads the app's
+// own address as a share again: first launch disappears and Smart Layers stands
+// down. Nothing stops a future owner from calling replaceState(null, …) — this
+// walks the runtime and fails on one.
+const STATE_WRITE = /\.(?:replaceState|pushState)\s*\(/g;
+const SRC_ROOT = fileURLToPath(new URL('.', import.meta.url));
+
+// The panel's embed host mounts this document at a link's view, and that view
+// is an authored one of the host's choosing, so the stamp must not claim it.
+const MAY_CLEAR_STATE = new Set(['src/app/globePanelRuntime.js']);
+
+function runtimeSources(dir = SRC_ROOT, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'testSupport') runtimeSources(path, out);
+    } else if (/\.(?:js|vue)$/.test(entry.name) && !entry.name.includes('.test.')) {
+      out.push(path);
+    }
+  }
+  return out;
+}
+
+/** The text between a call's opening parenthesis and its first top-level comma. */
+function firstArgument(text, open) {
+  let depth = 1;
+  let arg = '';
+  for (let i = open + 1; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    else if (char === ')' || char === ']' || char === '}') depth -= 1;
+    if (depth === 0 || (depth === 1 && char === ',')) break;
+    arg += char;
+  }
+  return arg;
+}
+
+test('every writer of the address keeps the state the marker rides in', () => {
+  const offenders = [];
+  for (const path of runtimeSources()) {
+    const name = 'src/' + relative(SRC_ROOT, path).split(sep).join('/');
+    if (MAY_CLEAR_STATE.has(name)) continue;
+    const text = readFileSync(path, 'utf8');
+    for (const match of text.matchAll(STATE_WRITE)) {
+      const arg = firstArgument(text, match.index + match[0].length - 1).trim();
+      const clears = arg === 'null' || arg === 'undefined';
+      const literal = /^[[{]/.test(arg) && !arg.includes('history.state');
+      if (clears || literal) offenders.push(`${name}: ${arg.split('\n')[0]}`);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    'a writer clears the history entry state, dropping the gevLiveView marker (keep ' +
+      '`history.state`, or list the file in MAY_CLEAR_STATE with the reason)',
+  );
 });

@@ -6246,6 +6246,14 @@ it returns each fresh browser session until the visitor ticks the box; clearing
 storage un-ticks it, which is accepted. Both stores fail open — an unreadable
 store still shows the launcher rather than silently swallowing first launch.
 
+**"A share link never sees it" means an authored share.** The address bar
+follows the live view, so a reload of the app's own address is not a link and
+shows the launcher again while the visitor has not dismissed it. An address
+counts as authored only as a share code, a long form carrying its `at` stamp, or
+an entry the app did not write itself — it stamps its own entries with
+`gevLiveView`, and an owner that rewrites the address has to keep that state
+(docs/SHARE-LINK-FORMAT.md, "What counts as an authored share").
+
 **The header Skip button is the keyboardless ESC.** Phones and tablets have
 no ESC key, so the header action is a `data-first-run-dismiss` button that calls
 the same `dismiss()` as ESC. It stays visible at every width (hidden on phones,
