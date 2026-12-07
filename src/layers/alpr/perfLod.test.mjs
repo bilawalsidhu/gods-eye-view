@@ -334,16 +334,16 @@ test('live zoom-out handoff preserves checked surface height, releases markers, 
   assert.equal(depthCalls, 2);
   const checkedPos = { ...alprIconPosition(h.carrier('camera:0')) };
 
-  // Zoom camera out past 2,500 m during an active frame without waiting for moveEnd.
+  // Zoom camera out past 4,000 m during an active frame without waiting for moveEnd.
   h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
     -97,
     30,
-    4_000,
+    5_000,
   );
   h.draw.length = 0;
   h.paint();
   assert.equal(h.active, false, 'lane deactivates when all cameras zoom out');
-  assert.equal(h.draw.length, 0, 'nothing painted on canvas past 2.5 km');
+  assert.equal(h.draw.length, 0, 'nothing painted on canvas past 4 km');
   assert.equal(h.overlay.pick({ x: 100, y: 100 }), null, 'overlay hits cleared');
   assert.equal(h.pendingFrames(), 0, 'no leaked animation frames');
   assert.equal(h.frame(), false);
@@ -375,8 +375,12 @@ test('late floor resolution reconciles a roof sample even after the marker went 
   ).height;
   assert.ok(Math.abs(roofHeight - 401.5) < 0.05);
 
-  // Hand back to native (e.g. zoom out past 2.5 km).
-  h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-97, 30, 4_000);
+  // Hand back to native (e.g. zoom out past 4 km).
+  h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+    -97,
+    30,
+    5_000,
+  );
   h.paint();
   assert.equal(h.icon('camera:0').color, undefined, 'now native');
 
@@ -498,15 +502,50 @@ test('zoom-tiered GPU LOD, distance attenuation, pick proxy, and WebGL 1 billboa
   assert.equal(fb.pickProxy, undefined);
   assert.ok(fb.fadeByDistance, 'billboards still get smooth distance fade');
 
-  // Wedge distance attenuation curve.
+  // Wedge distance attenuation curve (visible through 3.5-4 km slant range).
   assert.equal(wedgeDistanceAlpha(500), 1);
   assert.equal(wedgeDistanceAlpha(OVERLAY_WEDGE_FADE_START_M), 1);
-  const mid = wedgeDistanceAlpha(
-    (OVERLAY_WEDGE_FADE_START_M + OVERLAY_WEDGE_MAX_DISTANCE_M) / 2,
+  assert.ok(
+    wedgeDistanceAlpha(3_200) > 0.4 && wedgeDistanceAlpha(3_200) < 0.6,
+    `smooth midpoint fade at 3.2 km: ${wedgeDistanceAlpha(3_200)}`,
   );
-  assert.ok(mid > 0.4 && mid < 0.6, `smooth midpoint fade: ${mid}`);
+  assert.ok(
+    wedgeDistanceAlpha(3_600) > 0.1,
+    'wedges remain visible through 3.5+ km low-oblique slant range',
+  );
   assert.equal(wedgeDistanceAlpha(OVERLAY_WEDGE_MAX_DISTANCE_M), 0);
-  assert.equal(wedgeDistanceAlpha(DEPTH_SAMPLE_MAX_DISTANCE_M + 500), 0);
+  assert.equal(wedgeDistanceAlpha(OVERLAY_WEDGE_MAX_DISTANCE_M + 500), 0);
+  assert.ok(
+    OVERLAY_WEDGE_MAX_DISTANCE_M > DEPTH_SAMPLE_MAX_DISTANCE_M,
+    'wedges extend past the 2.5 km depth-sampling cutoff without extra depth passes',
+  );
+});
+
+test('low-oblique 2.5-4 km slant range renders directional wedges with zero Cesium depth passes', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const records = [
+    { id: 'camera:0', latitude: 30, longitude: -97, directionDeg: 90 },
+  ];
+  // 3,200 m above 150 m floor => ~3,050 m slant range (inside 4 km wedges, outside 2.5 km depth).
+  const h = overlayHarness(t, records, {
+    eye: Cesium.Cartesian3.fromDegrees(-97, 30, 3_200),
+    floor: 150,
+  });
+  let depthCalls = 0;
+  h.state.viewer.scene.sampleHeight = () => {
+    depthCalls += 1;
+    return 172;
+  };
+  h.overlay.sync(records);
+  assert.equal(h.active, true, 'overlay stays active through 3.5-4 km slant range');
+  h.paint();
+  settle(t, h);
+  assert.ok(h.draw.includes('wedge'), 'directional wedge paints at 3 km slant range');
+  assert.equal(
+    depthCalls,
+    0,
+    'zero Cesium depth passes between 2.5 km and 4 km slant range',
+  );
 });
 
 test('real Cesium draw port with cold clamped ALPR GPU rows triggers zero scene.sampleHeight depth passes', async (t) => {
@@ -735,7 +774,11 @@ test('map-stack change after zoom-out flushes native icon in draw set from stale
   h.paint();
   settle(t, h);
   // Zoom out so the marker becomes native at 173.5 m.
-  h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-97, 30, 4_000);
+  h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+    -97,
+    30,
+    5_000,
+  );
   h.paint();
   const before = Cesium.Cartographic.fromCartesian(h.icon('camera:0').pos).height;
   assert.ok(Math.abs(before - 173.5) < 0.05);
@@ -792,7 +835,11 @@ test('sampling cancellation cancels queued animation-frame handles on zoom-out a
   h.paint();
   assert.equal(h.pendingFrames(), 1);
   // Zoom out immediately while the frame callback is still queued.
-  h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(-97, 30, 4_000);
+  h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+    -97,
+    30,
+    5_000,
+  );
   h.paint();
   assert.equal(h.pendingFrames(), 0, 'queued rAF handle cancelled on zoom-out');
   assert.equal(h.cancelledFrames.length, 1);
@@ -818,8 +865,8 @@ test('late floor resolution in a high-elevation city activates the overlay cohor
     naturalWidth = 128;
   };
   Cesium.SceneTransforms.worldToWindowCoordinates = () => ({ x: 100, y: 100 });
-  // Denver: eye at 2,800 m ellipsoid; cold marker at 0 m -> 2,800 m > 2,500 m.
-  // Once floor resolves to 1,600 m -> distance is 1,200 m <= 2,500 m!
+  // Denver: eye at 4,800 m ellipsoid; cold marker at 0 m -> 4,800 m > 4,000 m.
+  // Once floor resolves to 1,600 m -> distance is 3,200 m <= 4,000 m!
   const record = {
     id: 'denver:cold',
     latitude: 39.7392,
@@ -833,7 +880,7 @@ test('late floor resolution in a high-elevation city activates the overlay cohor
   markers.attach(drawPort.icons({ id: 'alpr-cameras:denver:markers' }));
   const viewer = {
     camera: {
-      positionWC: Cesium.Cartesian3.fromDegrees(-104.9903, 39.7392, 2_800),
+      positionWC: Cesium.Cartesian3.fromDegrees(-104.9903, 39.7392, 4_800),
       pickEllipsoid: () => Cesium.Cartesian3.fromDegrees(-104.9903, 39.7392),
     },
     scene: {

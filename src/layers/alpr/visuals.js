@@ -150,7 +150,7 @@ export function directionWedgePositions(record, heightM = 0, heightAt = null) {
   ];
 }
 
-/** Paint the original cyan/coral gradient with a crisp V-shaped boundary. */
+/** Paint the tactical cyan/coral gradient with a subtle dark casing for daytime legibility. */
 export function paintDirectionWedge(ctx, origin, left, right, selected) {
   const rgb = selected ? '255, 100, 116' : '82, 212, 255';
   const gradient = ctx.createLinearGradient(
@@ -159,7 +159,7 @@ export function paintDirectionWedge(ctx, origin, left, right, selected) {
     (left.x + right.x) / 2,
     (left.y + right.y) / 2,
   );
-  const alpha = selected ? [0.8, 0.48, 0.22, 0.06] : [0.34, 0.2, 0.09, 0.025];
+  const alpha = selected ? [0.84, 0.54, 0.26, 0.08] : [0.48, 0.3, 0.15, 0.04];
   [0, 0.36, 0.72, 1].forEach((stop, i) =>
     gradient.addColorStop(stop, `rgba(${rgb}, ${alpha[i]})`),
   );
@@ -174,9 +174,14 @@ export function paintDirectionWedge(ctx, origin, left, right, selected) {
   ctx.moveTo(left.x, left.y);
   ctx.lineTo(origin.x, origin.y);
   ctx.lineTo(right.x, right.y);
-  ctx.strokeStyle = `rgba(${rgb}, ${selected ? 0.98 : 0.76})`;
-  ctx.lineWidth = selected ? 2.5 : 1.5;
   ctx.lineJoin = 'round';
+  // Subtle dark casing holds crisp V-edge contrast on bright daytime satellite
+  // roofs and roads while staying invisible on dark/night basemaps.
+  ctx.strokeStyle = `rgba(5, 10, 16, ${selected ? 0.52 : 0.36})`;
+  ctx.lineWidth = selected ? 4 : 2.8;
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(${rgb}, ${selected ? 0.98 : 0.88})`;
+  ctx.lineWidth = selected ? 2.5 : 1.75;
   ctx.stroke();
 }
 

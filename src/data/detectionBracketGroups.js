@@ -520,7 +520,8 @@ export class DetectionBracketGroups {
     }
     for (let i = 0; i < this.badges.length; i++) {
       const c = this.badges[i];
-      if (c.code && c.alpha < 0.78) c.alpha = 0.78;
+      const minAlpha = c.code ? 0.82 : 0.78;
+      if (c.alpha < minAlpha) c.alpha = minAlpha;
       append(c.color, c.alpha, c.x, c.y, c.hw, c.hh, 0, false);
       boxesByLayer.set(c.layerId, (boxesByLayer.get(c.layerId) || 0) + 1);
     }

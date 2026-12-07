@@ -79,15 +79,15 @@ export const SELECTED_MARKER_ICON_SIZE = 60;
 export const MAX_CANVAS_FRUSTUMS = 64;
 
 /**
- * Maximum eye-to-marker 3D distance (m) for close-in directional wedges and
- * bounded Cesium depth-pass refinement. Beyond this range markers sit on
- * cached groundFloor (Mapterhorn / Re:Earth Terrain) with zero depth passes.
+ * Maximum eye-to-marker 3D distance (m) for bounded Cesium depth-pass
+ * refinement. Beyond this range markers sit on cached groundFloor
+ * (Mapterhorn / Re:Earth Terrain) with zero depth passes.
  */
 export const DEPTH_SAMPLE_MAX_DISTANCE_M = 2_500;
-/** Eye-to-marker distance (m) where bearing wedges begin fading out. */
-export const OVERLAY_WEDGE_FADE_START_M = 1_400;
-/** Eye-to-marker distance (m) beyond which bearing wedges and overlay badges hand back to native GPU icons. */
-export const OVERLAY_WEDGE_MAX_DISTANCE_M = DEPTH_SAMPLE_MAX_DISTANCE_M;
+/** Eye-to-marker slant distance (m) where bearing wedges begin fading out. */
+export const OVERLAY_WEDGE_FADE_START_M = 2_400;
+/** Eye-to-marker slant distance (m) beyond which bearing wedges and overlay badges hand back to native GPU icons. */
+export const OVERLAY_WEDGE_MAX_DISTANCE_M = 4_000;
 
 /** Metres a marker sits above its floor cell or the sampled surface. */
 export const MARKER_FLOOR_LIFT_M = 1.5;
