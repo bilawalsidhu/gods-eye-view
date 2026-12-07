@@ -4,7 +4,6 @@ import {
   aircraftCountryCode,
   countryCodeForIcao24,
   countryCodeForName,
-  flagEmoji,
 } from './aircraftCountry.js';
 
 test('an aircraft’s country comes from its ICAO address block, else its reported origin', () => {
@@ -29,12 +28,6 @@ test('an aircraft’s country comes from its ICAO address block, else its report
     'FR',
   );
   assert.equal(aircraftCountryCode({}), null);
-});
-
-test('a flag is drawn only for a two-letter code', () => {
-  assert.equal(flagEmoji('us'), '🇺🇸');
-  assert.equal(flagEmoji('USA'), '');
-  assert.equal(flagEmoji(null), '');
 });
 
 test('feed country names resolve to current codes when Intl also names a retired alias', () => {

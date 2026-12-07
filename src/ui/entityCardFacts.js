@@ -1,5 +1,5 @@
 import { formatDate, formatNumber, t, translateKnown } from '../i18n/index.js';
-import { flagEmoji } from '../data/aircraftCountry.js';
+import { flagEmoji } from './flagEmoji.js';
 import { compassName } from '../data/compass.js';
 import { roundHeadingDegrees } from '../data/headingDegrees.js';
 import { cardFactText } from './stores/entityCard.js';
