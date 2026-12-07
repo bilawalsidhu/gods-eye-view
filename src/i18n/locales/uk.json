@@ -5821,5 +5821,6 @@
   "Show news from everywhere": "Показати новини звідусіль",
   "Hotspot": "Гаряча точка",
   "All hotspots": "Усі гарячі точки",
-  "Draw or select a shape first.": "Спочатку намалюйте або виберіть фігуру."
+  "Draw or select a shape first.": "Спочатку намалюйте або виберіть фігуру.",
+  "{name} opacity": "Непрозорість: {name}"
 }

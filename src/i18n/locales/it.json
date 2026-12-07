@@ -5641,5 +5641,6 @@
   "Show news from everywhere": "Mostra notizie da ovunque",
   "Hotspot": "Focolaio",
   "All hotspots": "Tutti i focolai",
-  "Draw or select a shape first.": "Prima disegna o seleziona una forma."
+  "Draw or select a shape first.": "Prima disegna o seleziona una forma.",
+  "{name} opacity": "Opacità di {name}"
 }
