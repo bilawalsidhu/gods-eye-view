@@ -1686,6 +1686,8 @@ test('a valid pick leaves Clean View and brings even its existing card forward',
     toggleCleanView: StyleManager.prototype.toggleCleanView,
     contextSelectionCover: StyleManager.prototype.contextSelectionCover,
     _scheduleLeftPanelLayout() {},
+    // toggleCleanView holds the rail layout; this shell has no rails.
+    _panelChrome: { holdPanelLayout() {} },
   };
   const { store, request, announce, setContextOpen } = bridge(t, {
     exitContextSelectionView: (cover) =>

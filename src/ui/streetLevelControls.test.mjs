@@ -469,6 +469,8 @@ test('a delayed row OPEN leaves newer Clean View alone, and a fresh OPEN can rev
       toggleCleanView: StyleManager.prototype.toggleCleanView,
       exitContextSelectionView: StyleManager.prototype.exitContextSelectionView,
       contextSelectionCover: StyleManager.prototype.contextSelectionCover,
+      // toggleCleanView holds the rail layout; this shell has no rails.
+      _panelChrome: { holdPanelLayout() {} },
       _scheduleLeftPanelLayout() {},
     };
     const reveals = [];
