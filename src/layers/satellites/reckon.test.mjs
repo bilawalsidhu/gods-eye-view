@@ -327,14 +327,16 @@ test('selecting a GNSS satellite emphasizes visible same-constellation siblings 
     parts: {},
   });
 
-  // Track GPS #1 -> GPS #2 highlighted, tracked #1 excluded, hidden stays hidden, Spotlight retains precedence.
+  // Track GPS #1 -> GPS #2 highlighted (bold scale + luminous halo), non-constellation
+  // satellites gently dimmed (~0.28 alpha), tracked #1 excluded, hidden stays hidden,
+  // Spotlight retains precedence.
   rendering._setConstellationHighlight('gps');
   assert.equal(state._constellationHighlight, 'gps');
   assert.equal(Boolean(gps1._constellationHighlighted), false);
   assert.equal(gps2._constellationHighlighted, true);
-  assert.ok(gps2.pixelSize > 4, 'sibling dot scales up');
-  assert.ok(gps2.color[3] >= 0.95, 'sibling resists focus de-emphasis');
-  assert.ok(gps2.outlineWidth >= 1.5, 'sibling gains cyan-white outline');
+  assert.ok(gps2.pixelSize >= 4 * 1.8, 'sibling dot scales prominently');
+  assert.equal(gps2.color[3], 1, 'sibling shines at full alpha');
+  assert.ok(gps2.outlineWidth >= 2.5, 'sibling gains crisp halo outline');
   assert.equal(gpsHidden.show, false, 'hidden sibling stays hidden');
   assert.equal(
     gpsSpotlight.pixelSize,
@@ -352,21 +354,45 @@ test('selecting a GNSS satellite emphasizes visible same-constellation siblings 
     'Spotlight highlight keeps its gold color over GNSS sibling emphasis',
   );
   assert.equal(Boolean(beidou1._constellationHighlighted), false);
+  assert.ok(
+    starlink1.color[3] <= 0.35 && starlink1.color[3] >= 0.2,
+    `non-constellation satellite gently dimmed while GNSS active (got ${starlink1.color[3]})`,
+  );
+  assert.ok(
+    beidou1.color[3] <= 0.35 && beidou1.color[3] >= 0.2,
+    'other GNSS constellations dim while GPS is selected',
+  );
 
-  // Switch to BeiDou #5 -> GPS #2 clears, BeiDou #6 highlights.
+  // Switch to BeiDou #5 -> GPS #2 dims, BeiDou #6 highlights.
   state._trackedNorad = 5;
   rendering._setConstellationHighlight('beidou');
   assert.equal(Boolean(gps2._constellationHighlighted), false);
   assert.equal(gps2.pixelSize, 4);
   assert.equal(gps2.outlineWidth, 0);
+  assert.ok(
+    gps2.color[3] <= 0.35,
+    'former GPS sibling dims when switching to BeiDou',
+  );
   assert.equal(Boolean(beidou1._constellationHighlighted), false);
   assert.equal(beidou2._constellationHighlighted, true);
-  assert.ok(beidou2.pixelSize > 4);
+  assert.ok(beidou2.pixelSize >= 4 * 1.8);
+  assert.equal(beidou2.color[3], 1);
 
-  // Switch to non-GNSS (Starlink #7) -> clears completely.
+  // Switch to non-GNSS (Starlink #7) -> clears completely and restores full alpha on all points.
   state._trackedNorad = 7;
   rendering._setConstellationHighlight('starlink');
   assert.equal(state._constellationHighlight, null);
   assert.equal(Boolean(beidou2._constellationHighlighted), false);
   assert.equal(beidou2.pixelSize, 4);
+  assert.equal(beidou2.outlineWidth, 0);
+  assert.equal(
+    beidou2.color[3],
+    0.4,
+    'restores point to its exact prior focus alpha on deselect',
+  );
+  assert.equal(
+    starlink1.color[3],
+    0.4,
+    'non-constellation satellites restore cleanly on deselect',
+  );
 });

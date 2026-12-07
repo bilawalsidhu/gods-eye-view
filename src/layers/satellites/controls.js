@@ -33,10 +33,10 @@ export function createControls({ state: layerState, services, parts, source }) {
 
   function _pointStyleFor(noradId, group) {
     if (noradId === ISS_NORAD) return POINT_STYLES.iss;
-    return classPointStyle(
-      group,
-      layerState._catalog.get(noradId)?.satelliteClass,
-    );
+    const sat = layerState._catalog.get(noradId);
+    return classPointStyle(group, sat?.satelliteClass, {
+      constellation: sat?.constellation ?? null,
+    });
   }
 
   /** The class-visibility choice, defaults filled in. */

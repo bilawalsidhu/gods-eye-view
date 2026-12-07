@@ -2146,6 +2146,11 @@ export function buildSpotlightPredicate(spec = {}) {
                 ? record.constellation.toLowerCase()
                 : '';
             if (constellation && constellation.includes(lowerVal)) return true;
+            if (
+              (lowerVal === 'nav' || lowerVal === 'gnss') &&
+              ['gps', 'galileo', 'glonass', 'beidou'].includes(constellation)
+            )
+              return true;
             const groups = Array.isArray(record.groups)
               ? record.groups
               : typeof record.group === 'string'
