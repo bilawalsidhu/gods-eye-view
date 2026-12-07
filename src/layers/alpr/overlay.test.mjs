@@ -18,7 +18,6 @@ import {
   provideUnboundQuery,
 } from '../../render/rendererOf.js';
 import { MAX_CANVAS_FRUSTUMS, REMEMBERED_SURFACE_ANSWERS } from './policy.js';
-import { nearFarScalarValueAtDistance } from '../../data/focusDeemphasis.js';
 
 /** An unbound-port factory that serves `port` for `viewer` only. */
 const only = (viewer, port) => (host) =>
@@ -325,10 +324,8 @@ test('overlay glyphs and native badges shrink alike with distance', () => {
   assert.equal(markerScale(100), 1.15);
   assert.equal(markerScale(40_000), 0.45);
   assert.equal(markerScale(90_000), 0.45);
-  const expectedMid = nearFarScalarValueAtDistance(
-    { near: 500, nearValue: 1.15, far: 40_000, farValue: 0.45 },
-    20_250,
-  );
+  const t = Math.pow((20_250 ** 2 - 500 ** 2) / (40_000 ** 2 - 500 ** 2), 0.2);
+  const expectedMid = 1.15 + (0.45 - 1.15) * t;
   assert.ok(Math.abs(markerScale(20_250) - expectedMid) < 1e-9);
 });
 
