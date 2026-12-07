@@ -6277,18 +6277,17 @@ detection" and would silently disable the CRT/NVG/FLIR auto-preset contract for
 the session. The full table is a comment block in the module and is pinned by
 `src/firstRunExperience.test.mjs`.
 
-**A reload replays the mission's framing, not its layers.** Choosing a mission is
-remembered for the tab (`sessionStorage['gev:first-run-mission-choice:v1']`), and
-a later load replays Explore's globe pull-out — never into an authored share,
-never while the launcher is up (Smart Layers is paused there and the pull-out
-would fight the card), and **never over a restore that came back at another
-altitude**: any band below the globe is the visitor's own view, the feeds return
-there on their own, and the guard defaults to off so a caller that forgets it
-replays nothing. Nothing about the feeds is persisted: they are Smart Layers'
-automatic set at the globe band, at the non-explicit `'smart'` origin, so they
-never write `gev:layer-state:v2`, and the replay is what wakes them by settling
-the band again (a test pins that a smart enable is not durable, and another that
-a deep restore is left alone).
+**A reload replays the mission's framing, never its layers.** Choosing a mission
+is remembered for the tab (`sessionStorage['gev:first-run-mission-choice:v1']`),
+and a later load replays Explore's globe pull-out — but only when the view came
+back at the globe band, never into an authored share, and never while the
+launcher is up (Smart Layers is paused there and the pull-out would fight the
+card). A restore at any other altitude is the visitor's own camera, the feeds
+return there on their own, and `atGlobeBand` defaults to off so a caller that
+forgets it replays nothing. Nothing about the feeds is persisted — they are
+Smart Layers' automatic set at the `'smart'` origin — and
+`src/data/missionShareOwnership.test.mjs` pins that an automatic enable never
+writes `gev:layer-state:v2`.
 
 **Voice is instruction-only.** Both globe missions are expressible with
 shipped tools (`set_layer_visibility`'s enum carries

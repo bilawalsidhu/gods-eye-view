@@ -592,7 +592,7 @@ test('Environmental enables BOTH its feeds and pulls out to the globe', async ()
 
 test('the mission a tab chose is remembered for that tab only', () => {
   const session = memoryStorage(FIRST_RUN_CHOICE_KEY);
-  assert.equal(rememberFirstRunChoice('explore', session), true);
+  rememberFirstRunChoice('explore', session);
   assert.equal(session.read(), 'explore');
   assert.equal(readFirstRunChoice(session), 'explore');
 
@@ -600,10 +600,6 @@ test('the mission a tab chose is remembered for that tab only', () => {
   assert.equal(
     readFirstRunChoice(memoryStorage(FIRST_RUN_CHOICE_KEY, 'infrastructure')),
     null,
-  );
-  assert.equal(
-    rememberFirstRunChoice('infrastructure', memoryStorage(FIRST_RUN_CHOICE_KEY)),
-    false,
   );
 });
 

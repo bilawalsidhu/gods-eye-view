@@ -236,18 +236,13 @@ export function rememberFirstRunSessionDismissed(sessionStorageRef) {
 
 /**
  * Remember the mission this tab's visitor chose, so a reload can replay it.
+ * `readFirstRunChoice` owns the validation, so a mission this build drops
+ * between visits replays nothing.
  * @param {string} choice Key of FIRST_RUN_MISSIONS.
  * @param {{setItem: Function}|null} [sessionStorageRef]
- * @returns {boolean} Whether the choice was recorded.
  */
 export function rememberFirstRunChoice(choice, sessionStorageRef) {
-  if (!FIRST_RUN_MISSIONS[choice]) return false;
-  return writeStored(
-    'session',
-    sessionStorageRef,
-    FIRST_RUN_CHOICE_KEY,
-    choice,
-  );
+  writeStored('session', sessionStorageRef, FIRST_RUN_CHOICE_KEY, choice);
 }
 
 /**
@@ -262,20 +257,15 @@ export function readFirstRunChoice(sessionStorageRef) {
 }
 
 /**
- * Replay the framing of the mission this tab's visitor chose.
+ * Replay the framing of the mission this tab's visitor chose. Explore is the
+ * globe pull-out, and that pull-out is also what settles Smart Layers into its
+ * automatic feed set; nothing about those feeds is durable.
  *
- * Explore is the globe view, and its pull-out is also what wakes Smart Layers:
- * the feeds it "turns on" are that controller's automatic set at the globe
- * band, enabled at the non-explicit `'smart'` origin, which never writes
- * `gev:layer-state:v2`. Without the replay a reload restores the camera and
- * settles nothing, so it lands with no feeds.
- *
- * Never replays into an authored share (the link owns the camera), never under
- * the launcher (Smart Layers is paused there and the pull-out would fight the
- * card the visitor is reading), and never over a restore that landed at another
- * altitude: that camera is the visitor's own, and the feeds come back there
- * without this. Only the globe framing is Explore's. The guard is opt-in —
- * `atGlobeBand` defaults to false, so a caller that forgets it replays nothing.
+ * Never into an authored share (the link owns the camera), never under the
+ * launcher (Smart Layers is paused there and the pull-out would fight the card),
+ * and never over a restore that came back at another altitude, which is the
+ * visitor's own view. `atGlobeBand` defaults to false, so a caller that forgets
+ * it replays nothing.
  * @returns {Promise<boolean>} Whether the framing was replayed.
  */
 export async function replayFirstRunFraming({
@@ -286,9 +276,7 @@ export async function replayFirstRunFraming({
   flyToGlobe,
 } = {}) {
   if (choice !== 'explore') return false;
-  if (isAuthoredShare || launcherVisible) return false;
-  if (!atGlobeBand) return false;
-  if (typeof flyToGlobe !== 'function') return false;
+  if (isAuthoredShare || launcherVisible || !atGlobeBand) return false;
   await flyToGlobe();
   return true;
 }
