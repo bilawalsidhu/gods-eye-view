@@ -202,6 +202,28 @@ export function prepareArea(coordinates) {
   return { parts, bbox, vertexCount, crossesAntimeridian: crosses };
 }
 
+/**
+ * Index an axis-aligned geographic bounding box `[west, south, east, north]`
+ * for repeated containment tests (polar-safe, antimeridian-safe, and >180°
+ * longitude spans without four-corner ring inversion).
+ * @param {number[]} bbox `[west, south, east, north]` in degrees.
+ * @returns {{parts: Array, bbox: number[], bboxOnly: true, vertexCount: number, crossesAntimeridian: boolean}|null}
+ */
+export function prepareBboxArea(bbox) {
+  if (!Array.isArray(bbox) || bbox.length !== 4) return null;
+  const [west, south, east, north] = bbox.map(Number);
+  if (![west, south, east, north].every(Number.isFinite)) return null;
+  if (south < -90 || north > 90 || south > north) return null;
+  if (west < -180 || west > 180 || east < -180 || east > 180) return null;
+  return {
+    parts: [],
+    bbox: [west, south, east, north],
+    bboxOnly: true,
+    vertexCount: 0,
+    crossesAntimeridian: west > east,
+  };
+}
+
 function inPart(part, lon, lat) {
   const [w, s, e, n] = part.bbox;
   if (lat < s || lat > n || lon < w || lon > e) return false;
@@ -213,15 +235,23 @@ function inPart(part, lon, lat) {
 
 /**
  * Whether a point lies inside the area: inside some part's outer ring and in
- * none of that part's holes. Points exactly on an edge follow the ray-cast
+ * none of that part's holes (or inside the rectangular envelope for a
+ * `bboxOnly` prepared area). Points exactly on an edge follow the ray-cast
  * convention and may land either side.
- * @param {object} prepared From prepareArea.
+ * @param {object} prepared From prepareArea or prepareBboxArea.
  * @param {number} lat
  * @param {number} lon
  * @returns {boolean}
  */
 export function pointInPreparedArea(prepared, lat, lon) {
   if (!prepared || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+  if (prepared.bboxOnly && Array.isArray(prepared.bbox)) {
+    const [w, s, e, n] = prepared.bbox;
+    if (lat < s || lat > n) return false;
+    return prepared.crossesAntimeridian
+      ? lon >= w || lon <= e
+      : lon >= w && lon <= e;
+  }
   for (const part of prepared.parts) {
     if (inPart(part, lon, lat)) return true;
     if (inPart(part, lon + 360, lat)) return true;

@@ -530,6 +530,9 @@ export function geocodeNavigationMode(types) {
   const values = new Set(types);
   if (
     values.has('country') ||
+    values.has('continent') ||
+    values.has('macro_region') ||
+    values.has('maritime_basin') ||
     values.has('administrative_area_level_1') ||
     values.has('administrative_area_level_2')
   ) {
@@ -602,11 +605,14 @@ function viewportMetrics(viewport) {
   }
 
   const latSpanDeg = northeast.lat - southwest.lat;
+  const rawLonDiff = northeast.lng - southwest.lng;
   // Longitude span measured the short way round so an antimeridian-crossing box
-  // (Pacific features) doesn't read as ~340° wide.
-  const lonSpanDeg = (((northeast.lng - southwest.lng) % 360) + 360) % 360;
+  // (Pacific features) doesn't read as ~340° wide, while preserving full 360°
+  // polar/global bands ([-180, 180]) instead of collapsing them modulo 360 to 0°.
+  const lonSpanDeg =
+    rawLonDiff >= 360 - 1e-6 ? 360 : ((rawLonDiff % 360) + 360) % 360;
   const centerLat = (southwest.lat + northeast.lat) / 2;
-  let centerLng = southwest.lng + lonSpanDeg / 2;
+  let centerLng = lonSpanDeg >= 360 - 1e-6 ? 0 : southwest.lng + lonSpanDeg / 2;
   if (centerLng > 180) centerLng -= 360;
 
   const latSpanKm = Math.abs(latSpanDeg) * KM_PER_DEGREE;
@@ -690,7 +696,14 @@ export function placeFramingViewport(
   anchorLng,
   types = [],
 ) {
-  if (Array.isArray(types) && types.includes('country')) return viewport;
+  if (
+    Array.isArray(types) &&
+    (types.includes('country') ||
+      types.includes('continent') ||
+      types.includes('macro_region') ||
+      types.includes('maritime_basin'))
+  )
+    return viewport;
   const metrics = viewportMetrics(viewport);
   if (!metrics || metrics.spanKm <= PLACE_VIEWPORT_MAX_SPAN_KM) return viewport;
   if (!Number.isFinite(anchorLat) || !Number.isFinite(anchorLng))
