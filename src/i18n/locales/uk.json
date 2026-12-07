@@ -5850,6 +5850,7 @@
   "Hotspot": "Гаряча точка",
   "All hotspots": "Усі гарячі точки",
   "Draw or select a shape first.": "Спочатку намалюйте або виберіть фігуру.",
+  "{name} opacity": "Непрозорість: {name}",
   "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Цей файл — частина Shapefile: імпортуйте його разом із файлом .shp або запакуйте їх разом у zip.",
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Імпортувати можна лише файли GeoJSON, KML, KMZ, GPX і Shapefile.",
   "That zip holds no KML document or Shapefile.": "У цьому zip немає ні документа KML, ні Shapefile.",

@@ -5490,6 +5490,7 @@
   "Hotspot": "Oroshärd",
   "All hotspots": "Alla oroshärdar",
   "Draw or select a shape first.": "Rita eller välj en form först.",
+  "{name} opacity": "Opacitet för {name}",
   "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Filen ingår i en Shapefile: importera den tillsammans med sin .shp-fil, eller packa dem tillsammans i en zip.",
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Endast GeoJSON-, KML-, KMZ-, GPX- och Shapefile-filer kan importeras.",
   "That zip holds no KML document or Shapefile.": "Zip-filen innehåller varken ett KML-dokument eller en Shapefile.",

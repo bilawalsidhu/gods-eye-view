@@ -1441,7 +1441,9 @@
       "src/geo/vector.js",
       "src/ui/ageTick.js",
       "src/time/worldClock.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/data/layerOpacity.js",
+      "src/ui/layerPanel/LayerOpacityRow.vue"
     ],
     "external": ["vue"]
   },
@@ -2307,7 +2309,9 @@
       "src/geo/lowPrecisionSun.js",
       "src/ui/ageTick.js",
       "src/ui/followAboveSheet.js",
-      "src/ui/worldAgeWatch.js"
+      "src/ui/worldAgeWatch.js",
+      "src/data/layerOpacity.js",
+      "src/ui/layerPanel/LayerOpacityRow.vue"
     ],
     "external": [
       "@mapbox/vector-tile",
@@ -7236,7 +7240,11 @@
       "src/time/timedReads.js",
       "src/app/composeCatalog.js",
       "src/app/toolsCore.js",
-      "src/layers/gnss/model.js"
+      "src/layers/gnss/model.js",
+      "src/data/layerOpacity.js",
+      "src/layers/sceneOpacity.js",
+      "src/ui/layerOpacity.js",
+      "src/ui/layerPanel/LayerOpacityRow.vue"
     ],
     "external": [
       "@jtarrio/signals",
@@ -8279,7 +8287,8 @@
       "src/layers/usTfr/source.js",
       "src/time/timedReads.js",
       "src/app/composeCatalog.js",
-      "src/layers/gnss/model.js"
+      "src/layers/gnss/model.js",
+      "src/layers/sceneOpacity.js"
     ],
     "external": [
       "@jtarrio/signals",
@@ -10100,7 +10109,8 @@
       "src/sources/httpBody.js",
       "src/sources/proxyRows.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/layers/sceneOpacity.js"
     ],
     "external": ["cesium"]
   },
@@ -10403,7 +10413,8 @@
       "src/sources/httpBody.js",
       "src/sources/proxyRows.js",
       "src/styles/sensorWarp.js",
-      "src/styles/styleStages.js"
+      "src/styles/styleStages.js",
+      "src/layers/sceneOpacity.js"
     ],
     "external": ["cesium"]
   },
@@ -12939,7 +12950,8 @@
       "src/ui/stores/windInspection.js",
       "src/ui/unitLabels.js",
       "src/ui/vueRuntime.js",
-      "src/worldFocus.js"
+      "src/worldFocus.js",
+      "src/layers/sceneOpacity.js"
     ],
     "external": [
       "@jtarrio/signals",

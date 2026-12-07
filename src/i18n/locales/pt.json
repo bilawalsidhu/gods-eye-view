@@ -5670,6 +5670,7 @@
   "Hotspot": "Foco",
   "All hotspots": "Todos os focos",
   "Draw or select a shape first.": "Primeiro desenhe ou selecione uma forma.",
+  "{name} opacity": "Opacidade de {name}",
   "That file is part of a Shapefile: import it with its .shp file, or zip them together.": "Esse arquivo faz parte de um Shapefile: importe-o junto com o arquivo .shp ou compacte-os juntos em um zip.",
   "Only GeoJSON, KML, KMZ, GPX and Shapefile files can be imported.": "Só é possível importar arquivos GeoJSON, KML, KMZ, GPX e Shapefile.",
   "That zip holds no KML document or Shapefile.": "Esse zip não contém nenhum documento KML nem Shapefile.",
