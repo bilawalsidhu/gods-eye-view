@@ -32,7 +32,10 @@
  * `findDraw` for one (`rendererOf.js`).
  */
 import * as Cesium from 'cesium';
-import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
+import {
+  CARTOGRAPHIC_BORDER_DRAW_ORDER,
+  TRAIL_DRAW_ORDER,
+} from '../../data/spriteOrder.js';
 import { temeToPseudoFixed } from '../../geo/celestial.js';
 import { alongLength } from '../../geo/polyline.js';
 import { clusterScreenPoints } from '../../geo/screenCluster.js';
@@ -1122,6 +1125,7 @@ export function createCesiumDraw({
         // in-place colour/material alpha update on billboards, points, shapes
         // and lines — never rebuilds geometry.
         if (Object.keys(options).every((key) => key === 'alpha')) {
+          if (Object.is(options.alpha, spec.alpha)) return;
           spec.alpha = options.alpha;
           applySetAlpha(record);
           requestRender();
@@ -1178,6 +1182,7 @@ export function createCesiumDraw({
         return spec.show !== false;
       },
       set show(value) {
+        if (Boolean(value) === (spec.show !== false)) return;
         spec.show = value;
         showHosts(record);
         requestRender();
@@ -1504,23 +1509,27 @@ export function createCesiumDraw({
   }
 
   /**
-   * Whether a line set draws beneath contact sprites and 3D models: lines at
-   * or below `TRAIL_DRAW_ORDER` with default blend (`blend === undefined`)
-   * route trails and orbital paths into the post-globe/3D-tile, pre-opaque
-   * pass (`'under'`), without touching ordinary negative-order shape outlines
-   * or explicit-blend line sets.
+   * Under-sprite blend for a line set with default blend (`blend === undefined`):
+   * - `drawOrder < CARTOGRAPHIC_BORDER_DRAW_ORDER`: `'under-casing'` (draws first
+   *   in `Pass.VOXELS`, beneath hairline borders)
+   * - `drawOrder < TRAIL_DRAW_ORDER`: `'under-base'` (draws in `Pass.VOXELS`
+   *   strictly behind trails and labels)
+   * - `drawOrder <= TRAIL_DRAW_ORDER`: `'under'` (trails and orbital paths,
+   *   after globe/3D tiles and before `Pass.OPAQUE` sprites and 3D models)
    */
-  const underSprites = (record) =>
-    record.kind === 'lines' &&
-    record.spec.blend === undefined &&
-    (record.spec.drawOrder ?? 0) <= TRAIL_DRAW_ORDER;
+  const underSpriteBlend = (record) => {
+    if (record.kind !== 'lines' || record.spec.blend !== undefined)
+      return undefined;
+    const order = record.spec.drawOrder ?? 0;
+    if (order < CARTOGRAPHIC_BORDER_DRAW_ORDER) return 'under-casing';
+    if (order < TRAIL_DRAW_ORDER) return 'under-base';
+    if (order <= TRAIL_DRAW_ORDER) return 'under';
+    return undefined;
+  };
 
   /** A set's host drawn in the set's `blend`, as it is each frame. */
   function blendSetHost(record, host) {
-    blendHost(
-      host,
-      () => record.spec.blend ?? (underSprites(record) ? 'under' : undefined),
-    );
+    blendHost(host, () => record.spec.blend ?? underSpriteBlend(record));
   }
 
   /**
@@ -2279,13 +2288,16 @@ export function createCesiumDraw({
         if (part.deep && !part.deep.isDestroyed?.()) {
           if (part.deep.appearance?.material && item.style?.kind !== 'pattern')
             paintLine(part.deep.appearance.material, item.style, setAlpha);
+          const depthStyle =
+            item.depthFail ?? (part.overlaid ? item.style : null);
           if (
             part.deep.depthFailAppearance?.material &&
-            item.depthFail?.kind !== 'pattern'
+            depthStyle &&
+            depthStyle.kind !== 'pattern'
           )
             paintLine(
               part.deep.depthFailAppearance.material,
-              item.depthFail,
+              depthStyle,
               setAlpha,
             );
         }
@@ -3538,6 +3550,60 @@ export function createCesiumDraw({
     positions.some((p) => !Cesium.Cartesian3.equals(p, positions[0]));
 
   /**
+   * Whether a broken overlaid line can batch all of its runs into a single
+   * `Cesium.Primitive` (one draw call per spatial bucket instead of one per
+   * ring/run): static, solid, Earth-fixed, unpicked `clampTo: 'overlay'` lines.
+   */
+  const canBatchOverlayRuns = (record, item) =>
+    item.overlaid === true &&
+    record.spec.pickable === false &&
+    item.frame !== 'inertial' &&
+    item.style.kind === 'solid' &&
+    !item.style.outline &&
+    !segmented(item) &&
+    !revealed(item) &&
+    !aged(item) &&
+    broken(item);
+
+  /**
+   * Build one `Cesium.Primitive` holding every drawable run of a broken
+   * overlaid line item, with horizon-culled `overlayLineAppearance` and
+   * matching `depthFailAppearance` so the set draws in one command per bucket.
+   */
+  function batchedOverlayLine(record, item, id) {
+    const points = linePositions({ ...item, mode: '3d' });
+    if (points.length < 2) return null;
+    const spans = pieceSpans(item, points.length, false);
+    const instances = [];
+    for (let i = 0; i < spans.length; i++) {
+      const run = points.slice(spans[i].a, spans[i].b + 1);
+      if (!drawable(run)) continue;
+      instances.push(
+        new Cesium.GeometryInstance({
+          geometry: new Cesium.PolylineGeometry({
+            positions: run,
+            width: item.widthPx,
+            vertexFormat: Cesium.PolylineMaterialAppearance.VERTEX_FORMAT,
+            arcType: Cesium.ArcType.GEODESIC,
+          }),
+          id,
+        }),
+      );
+    }
+    if (!instances.length) return null;
+    const material = lineMaterial(record, item.style);
+    const depthMaterial = lineMaterial(record, item.depthFail ?? item.style);
+    return new Cesium.Primitive({
+      geometryInstances: instances,
+      appearance: overlayLineAppearance(material),
+      depthFailAppearance: overlayLineAppearance(depthMaterial),
+      show: item.show !== false,
+      asynchronous: false,
+      allowPicking: false,
+    });
+  }
+
+  /**
    * A line not draped that has a `depthFail` style: a primitive of its own,
    * drawn in that style where the surface hides it. Built at once, so one
    * built anew where it moves draws in the frame it replaces the old one.
@@ -4040,10 +4106,15 @@ export function createCesiumDraw({
     // An aged one may have new times: built anew.
     if (!item.overlaid || !deep || revealed(item) || aged(item)) return false;
     if (!flatEquals(item.positions, part.overlayFrom)) return false;
-    // Only its colour may have changed (`patchLines` checked its look).
-    paintLine(deep.appearance.material, item.style);
-    styleMaterial(deep.depthFailAppearance.material).uniforms.color = toColor(
-      item.style.color,
+    if (part.batchedRuns && !sameList(item.breaks, part.breaksFrom))
+      return false;
+    // Only its colour/show may have changed (`patchLines` checked its look).
+    const alpha = setAlphaOf(record);
+    paintLine(deep.appearance.material, item.style, alpha);
+    paintLine(
+      deep.depthFailAppearance.material,
+      item.depthFail ?? item.style,
+      alpha,
     );
     const line = record.overlayLines.find((entry) => entry.part === part);
     if (line) line.shown = item.show !== false;
@@ -4092,10 +4163,10 @@ export function createCesiumDraw({
    * evenly spread, and between each two the point on the surface's curve
    * halfway (so a long arc under the eye is not taken as past the horizon).
    */
-  function overlayEnds(positions) {
+  function overlayEnds(positions, maxPicks = 16) {
     const all = linePositions({ positions });
     if (!all.length) return [];
-    const picks = Math.min(all.length, 16);
+    const picks = Math.min(all.length, maxPicks);
     const probes = [];
     let previous = null;
     for (let k = 0; k < picks; k++) {
@@ -4176,6 +4247,28 @@ export function createCesiumDraw({
     const groundPieces = [];
     record.inertialPieces = [];
     for (const item of items) {
+      if (canBatchOverlayRuns(record, item)) {
+        deep ??= new Cesium.PrimitiveCollection();
+        const id = pickId(record, item);
+        const primitive = batchedOverlayLine(record, item, id);
+        if (primitive) deep.add(primitive);
+        const part = {
+          look: lineLook(item),
+          id,
+          deep: primitive,
+          overlaid: true,
+          batchedRuns: true,
+          overlayFrom: flatPositions(item.positions),
+          breaksFrom: item.breaks ? Array.from(item.breaks) : undefined,
+          overlayShape: overlayShape(item),
+        };
+        parts.set(item.id, part);
+        // Batched multi-run buckets rely on Cesium's BoundingSphere frustum
+        // culling plus `overlayLineAppearance`'s per-fragment ellipsoid
+        // horizon discard (never coarse 16/32-point endpoint probes that could
+        // falsely cull a visible run inside a broad bucket).
+        continue;
+      }
       if (piecewise(item)) {
         if (item.mode !== 'draped') pieces ??= new Cesium.PrimitiveCollection();
         parts.set(
@@ -4229,6 +4322,7 @@ export function createCesiumDraw({
         if (primitive) deep.add(primitive);
         const part = { look: lineLook(item), id, deep: primitive };
         if (item.overlaid) {
+          part.overlaid = true;
           part.overlayFrom = flatPositions(item.positions);
           part.overlayShape = overlayShape(item);
         }
@@ -4314,7 +4408,9 @@ export function createCesiumDraw({
     record.settleStage = SETTLE_SHORT;
     if (!draped.size && !glows.size && !alone.length && !groundPieces.length) {
       noteFlows(record);
-      return replaceHost(record, own);
+      replaceHost(record, own);
+      if (setAlphaOf(record) < 1) applySetAlpha(record);
+      return;
     }
     // Draped lines drape as the entities' clamped polylines do.
     const byClamp = new Map();
@@ -4740,10 +4836,33 @@ export function createCesiumDraw({
           dropFlow(record, old.appearance.material, item.style);
           dropFlow(record, old.depthFailAppearance.material, item.style);
         }
-        was.deep = depthFailLine(record, item, was.id);
-        if (was.deep) deep.add(was.deep);
+        const batched = canBatchOverlayRuns(record, item);
+        was.deep = batched
+          ? batchedOverlayLine(record, item, was.id)
+          : depthFailLine(record, item, was.id);
+        was.batchedRuns = batched;
+        was.breaksFrom =
+          batched && item.breaks ? Array.from(item.breaks) : undefined;
+        if (was.deep) {
+          deep.add(was.deep);
+          const alpha = setAlphaOf(record);
+          if (alpha < 1) {
+            paintLine(was.deep.appearance.material, item.style, alpha);
+            if (was.deep.depthFailAppearance?.material) {
+              paintLine(
+                was.deep.depthFailAppearance.material,
+                item.depthFail ?? (item.overlaid ? item.style : null),
+                alpha,
+              );
+            }
+          }
+        }
         if (old) deep.remove(old);
-        if (item.overlaid) overlayMoved(record, was, item);
+        if (batched) {
+          was.overlayFrom = flatPositions(item.positions);
+          was.overlayShape = overlayShape(item);
+          overlayLeft(record, was);
+        } else if (item.overlaid) overlayMoved(record, was, item);
         else if (was.overlayFrom) overlayLeft(record, was);
         continue;
       }

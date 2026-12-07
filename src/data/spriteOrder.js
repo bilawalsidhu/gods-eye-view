@@ -37,3 +37,16 @@ export function spriteDrawOrder(layerId) {
  * satellite sprites always draw cleanly on top of trails in every renderer.
  */
 export const TRAIL_DRAW_ORDER = -(SPRITE_LAYER_ORDER.length + 1);
+
+/**
+ * The draw order (`SetSpec.drawOrder`) for cartographic base-plane labels:
+ * strictly below `TRAIL_DRAW_ORDER` and every sprite layer so live entities,
+ * trails, and HUD callouts always draw on top of geographic names.
+ */
+export const CARTOGRAPHIC_LABEL_DRAW_ORDER = TRAIL_DRAW_ORDER - 1;
+
+/**
+ * The draw order (`SetSpec.drawOrder`) for cartographic base-plane borders:
+ * strictly below `CARTOGRAPHIC_LABEL_DRAW_ORDER`, trails, and all live sprites.
+ */
+export const CARTOGRAPHIC_BORDER_DRAW_ORDER = TRAIL_DRAW_ORDER - 2;
