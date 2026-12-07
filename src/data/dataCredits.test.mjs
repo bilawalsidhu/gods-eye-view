@@ -155,6 +155,15 @@ test('the Ontario 511 camera credit carries the licence attribution statement', 
   assert.match(credit.html, /Provided as is, without warranty/);
 });
 
+test('the Wisconsin 511 camera credit names 511WI and the Wisconsin DOT', () => {
+  const credit = DATA_CREDITS.find(
+    (entry) => entry.key === 'wisconsin-511-cctv',
+  );
+  assert.ok(credit, 'Wisconsin 511 camera frames must be credited');
+  assert.match(credit.html, />511WI<\/a>/);
+  assert.match(credit.html, /Wisconsin Department of Transportation/);
+});
+
 test("the Houston camera credit names TranStar's terms and the permission they require", () => {
   const credit = DATA_CREDITS.find((entry) => entry.key === 'houston-cctv');
   assert.ok(credit, 'Houston TranStar camera frames must be credited');

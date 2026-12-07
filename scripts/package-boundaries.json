@@ -817,6 +817,7 @@
       "server/providers/cctv/sources.js",
       "server/providers/cctv/stream.js",
       "server/providers/cctv/taiwan.js",
+      "server/providers/cctv/wisconsin511.js",
       "server/providers/cctv/worldCameras.js",
       "server/providers/common/geo.js",
       "server/providers/common/http.js",

@@ -39,6 +39,7 @@ import {
   loadHoustonSourcesFromOpenData,
   loadA22SourcesFromOpenDataHub,
 } from './sources.js';
+import { loadWisconsinSourcesFromOpenData } from './wisconsin511.js';
 
 /** Env kill switch: unset or anything but "0" means enabled. */
 const envEnabled = (name) => String(process.env[name] || '1').trim() !== '0';
@@ -72,6 +73,14 @@ const LIVE_PACKS = [
     name: 'ontario',
     enabled: () => envEnabled('CCTV_ONTARIO_ENABLED'),
     load: loadOntarioSourcesFromOpenData,
+  },
+  {
+    // 511WI's developer key terms are not yet confirmed, so the pack is off
+    // unless the operator opts in AND supplies WISCONSIN_511_API_KEY (see
+    // DATA_SOURCES.md).
+    name: 'wisconsin',
+    enabled: () => envOptIn('CCTV_WISCONSIN_ENABLED'),
+    load: loadWisconsinSourcesFromOpenData,
   },
   {
     name: 'fintraffic',

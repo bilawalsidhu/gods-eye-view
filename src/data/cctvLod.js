@@ -32,6 +32,7 @@ const PROVIDER_STATIC_REFRESH_MS = Object.freeze({
   'transport for london': 3 * 60 * 1000,
   caltrans: 3 * 60 * 1000,
   'ontario 511': 3 * 60 * 1000,
+  'wisconsin 511': 3 * 60 * 1000,
   // TxDOT publishes roughly once a minute; 3 min matches the other highway packs.
   txdot: 3 * 60 * 1000,
   // TranStar says snapshots update about every 3 minutes.

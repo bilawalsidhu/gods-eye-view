@@ -282,6 +282,14 @@ export const DATA_CREDITS = [
       'Provided as is, without warranty; actual road conditions may differ.',
   },
   {
+    key: 'wisconsin-511-cctv',
+    html:
+      'CCTV cameras &amp; frames (Wisconsin): ' +
+      '<a href="https://511wi.gov/" target="_blank" rel="noopener">511WI</a>, ' +
+      'Wisconsin Department of Transportation. ' +
+      'Use of the 511WI developer API is subject to its developer key terms.',
+  },
+  {
     key: 'fintraffic-cctv',
     html:
       'CCTV cameras &amp; frames (Finland): Fintraffic / ' +
