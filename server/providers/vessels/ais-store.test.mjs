@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { WebSocketServer } from 'ws';
 import * as store from './ais-store.js';
-import { aisLiveProxy } from './ais-live.js';
+import { aisCountScope, aisLiveProxy } from './ais-live.js';
+import { createVesselSource } from '../../../src/sources/live/standalone.js';
 
 const {
   AISSTREAM_CACHE_MAX,
@@ -912,4 +915,121 @@ test('a full cache gives up the row heard longest ago, station or ship', async (
   assert.ok(rows.has('002320002'), 'a recently heard station stays');
   assert.equal(own.aisStreamCacheStats().stations, 1);
   assert.equal(own.aisStreamCacheStats().vessels, AISSTREAM_CACHE_MAX);
+});
+
+test('a response cut to maxRows is not certified worldwide', async (t) => {
+  useClock(t);
+  store.pruneAisStreamCache();
+  // A local stand-in for AISStream, so the proxy subscribes to the default
+  // world box and only the cut decides the scope.
+  const upstream = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(upstream, 'listening');
+  const sockets = [];
+  let subscribed;
+  const subscription = new Promise((resolve) => (subscribed = resolve));
+  upstream.on('connection', (socket) => {
+    sockets.push(socket);
+    socket.on('message', (raw) => subscribed(JSON.parse(raw)));
+  });
+  const environment = {
+    AISSTREAM_API_KEY: 'fixture-key',
+    AISSTREAM_URL: `ws://127.0.0.1:${upstream.address().port}`,
+    AISSTREAM_BOUNDING_BOXES: undefined,
+    AISSTREAM_MESSAGE_TYPES: undefined,
+    AISSTREAM_SILENCE_TIMEOUT_MS: '0',
+  };
+  const saved = {};
+  for (const [name, value] of Object.entries(environment)) {
+    saved[name] = process.env[name];
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let handler;
+  const plugin = aisLiveProxy();
+  t.after(async () => {
+    plugin.closeBundle();
+    for (const socket of sockets) socket.terminate();
+    await new Promise((resolve) => upstream.close(resolve));
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  plugin.configureServer({
+    middlewares: {
+      use(_path, fn) {
+        handler = fn;
+      },
+    },
+  });
+  const request = async (url) => {
+    let body = '';
+    const res = {
+      statusCode: 0,
+      setHeader() {},
+      end(text) {
+        body = text;
+      },
+    };
+    await handler({ url, method: 'GET' }, res, () => {});
+    return body;
+  };
+  // The first request opens the socket; the proxy subscribes on open.
+  await request('/?maxRows=10');
+  assert.deepEqual((await subscription).BoundingBoxes, [
+    [
+      [-90, -180],
+      [90, 180],
+    ],
+  ]);
+  // 10 older vessels at Singapore, 20 newer ones in the North Sea.
+  for (let index = 0; index < 30; index++) {
+    now += 1;
+    position(
+      mmsiAt(index),
+      index < 10 ? 1.29 : 53.4,
+      index < 10 ? { longitude: 103.85 } : {},
+    );
+  }
+  const whole = JSON.parse(await request('/?maxRows=30'));
+  assert.equal(whole.rows.length, 30);
+  assert.equal(whole.countScope, 'worldwide');
+  const body = await request('/?maxRows=10&lat=1.29&lon=103.85&radius_km=25');
+  assert.equal(JSON.parse(body).countScope, 'truncated');
+  const source = createVesselSource({
+    fetchImpl: async () => new Response(body, { status: 200 }),
+  });
+  const snapshot = await source.getSnapshot({
+    area: { lat: 1.29, lon: 103.85, radiusKm: 25 },
+    maxRows: 10,
+  });
+  assert.notEqual(snapshot.loadedCountArea, null);
+});
+
+test('aisStreamRowCount counts the rows aisStreamRows chooses from, not expired ones', (t) => {
+  useClock(t);
+  position('211000201');
+  position('211000202');
+  position('211000203');
+  now += AISSTREAM_STALE_MS + 1;
+  position('211000204');
+  position('211000205');
+  assert.equal(store.aisStreamRowCount(), 2);
+  assert.equal(aisStreamRows(AISSTREAM_CACHE_MAX).length, 2);
+});
+
+test('aisCountScope certifies only the world box and an uncut response', () => {
+  assert.equal(
+    aisCountScope({ worldwide: true, sent: 10, held: 10 }),
+    'worldwide',
+  );
+  assert.equal(
+    aisCountScope({ worldwide: true, sent: 10, held: 30 }),
+    'truncated',
+  );
+  assert.equal(
+    aisCountScope({ worldwide: false, sent: 10, held: 10 }),
+    'configured-region',
+  );
 });

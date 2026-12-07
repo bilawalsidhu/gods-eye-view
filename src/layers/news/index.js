@@ -264,7 +264,10 @@ export function createNewsLayer({
   let feed = emptyFeed();
   let inView = emptyInView();
   let filters = normalizeFilters();
-  let requestedHotspot = null;
+  // A hotspot asked for before the server's list was read (openHotspot):
+  // applied once by the next update when the list has it, else dropped.
+  let pendingHotspot = null;
+  let hotspotsRead = false;
   let selectedId = null,
     selectedPin = 0;
   let shownDetail = null;
@@ -1531,6 +1534,40 @@ export function createNewsLayer({
     };
   }
 
+  /** Drop a selected report that is not in hotspot `id`. */
+  function keepSelectionIn(id) {
+    if (
+      selectedId &&
+      !(selected()?.hotspotIds ?? [selected()?.hotspotId]).includes(id)
+    )
+      select(null);
+  }
+
+  /** Apply the asked filters; `fly` frames a newly chosen hotspot. */
+  function applyFilters(asked, { fly }) {
+    const next = normalizeFilters(asked, hotspots, filters);
+    // The severity floor and the section change what is shown, not what
+    // the Conflicts feed reads.
+    const readKey = ({ hotspot, category }) => `${hotspot}|${category}`;
+    const reread = readKey(next) !== readKey(filters);
+    const sectionChanged = next.section !== filters.section;
+    filters = next;
+    const previousWindowMs = windowMs;
+    windowMs = shownWindowMs();
+    if (fly && Object.hasOwn(asked, 'hotspot') && next.hotspot !== 'all') {
+      const hotspot = hotspots.find((h) => h.id === next.hotspot);
+      // The catch-all spans the world: choosing it filters, it does not fly.
+      if (hotspot && !hotspot.catchAll) focusRectangle(hotspot.bbox);
+    }
+    if (reread) feed = emptyFeed();
+    render();
+    if (reread) void loadFeed('replace');
+    if (sectionChanged) void refreshInView({ force: true });
+    // The hotspot counts are the server's, so a new window reads them again.
+    if (windowMs !== previousWindowMs) void layer.update(viewer);
+    notify();
+  }
+
   const layer = {
     id: NEWS_LAYER_ID,
     name: 'News',
@@ -1612,7 +1649,8 @@ export function createNewsLayer({
     },
     disable() {
       enabled = false;
-      requestedHotspot = null;
+      pendingHotspot = null;
+      hotspotsRead = false;
       listOrder = null;
       listOrderFor = '';
       unavailable = false;
@@ -1688,6 +1726,7 @@ export function createNewsLayer({
         if (!enabled || controller.signal.aborted || request !== controller)
           return false;
         hotspots = index.hotspots;
+        hotspotsRead = true;
         needs = { ...needs, conflicts: null };
         loadOutlines();
         lastRunAt = index.lastRunAt;
@@ -1702,8 +1741,13 @@ export function createNewsLayer({
         mapReports = todays.reports.filter((r) =>
           withinNewsWindow(r, now(), maxWindowMs),
         );
-        if (!requestedHotspot)
-          filters = normalizeFilters({}, hotspots, filters);
+        const pending = pendingHotspot;
+        pendingHotspot = null;
+        if (pending && hotspots.some((h) => h.id === pending)) {
+          filters = normalizeFilters({ hotspot: pending }, hotspots, filters);
+          keepSelectionIn(pending);
+          feed = emptyFeed();
+        } else filters = normalizeFilters({}, hotspots, filters);
         error = null;
         lastUpdate = now();
         render();
@@ -1717,6 +1761,9 @@ export function createNewsLayer({
           // Conflicts has no key: nothing of its own, and Local still reads.
           needs = { ...needs, conflicts: need };
           hotspots = [];
+          // An empty list is an answer: no hotspot to open.
+          hotspotsRead = true;
+          pendingHotspot = null;
           mapReports = [];
           feed = emptyFeed();
           filters = normalizeFilters({}, hotspots, filters);
@@ -1725,6 +1772,7 @@ export function createNewsLayer({
           void refreshInView({ force: inView.active });
           return true;
         }
+        pendingHotspot = null;
         unavailable = cause?.unavailable === true;
         error = cause?.message || FEED_UNAVAILABLE;
         // Local is read apart: Conflicts failing leaves it reading.
@@ -1739,21 +1787,30 @@ export function createNewsLayer({
         }
       }
     },
-    openHormuzFeed() {
-      if (!enabled || destroyed) return;
-      requestedHotspot = 'iran-hormuz';
-      if (
-        selectedId &&
-        !(selected()?.hotspotIds ?? [selected()?.hotspotId]).includes(
-          requestedHotspot,
-        )
-      )
-        select(null);
-      filters = { ...filters, section: 'conflicts', hotspot: requestedHotspot };
-      feed = emptyFeed();
-      render();
-      void loadFeed('replace');
-      notify();
+    /**
+     * Open the Conflicts feed on hotspot `id` with the default category,
+     * severity floor and window, without flying. False when the server's
+     * list does not have it; before the list is read, the next update
+     * applies it if it does.
+     */
+    openHotspot(id) {
+      if (!enabled || destroyed) return false;
+      const asked = {
+        section: 'conflicts',
+        category: 'all',
+        minSeverity: null,
+        hours: null,
+      };
+      if (!hotspotsRead) {
+        pendingHotspot = id;
+        applyFilters(asked, { fly: false });
+        return true;
+      }
+      pendingHotspot = null;
+      if (!hotspots.some((h) => h.id === id)) return false;
+      keepSelectionIn(id);
+      applyFilters({ ...asked, hotspot: id }, { fly: false });
+      return true;
     },
     getSelectedFeedCard() {
       const report = selected();
@@ -1768,7 +1825,14 @@ export function createNewsLayer({
         seen.add(key);
         grouped.push({ title: entry.title, publisher: entry.publisher });
       }
-      return { ...feedCardView(report, at), grouped };
+      const card = feedCardView(report, at);
+      return {
+        title: card.title,
+        publisher: card.publisher,
+        published: card.published,
+        sources: card.sources,
+        grouped,
+      };
     },
     setParams(params = {}) {
       if (!enabled || destroyed) return;
@@ -1776,34 +1840,8 @@ export function createNewsLayer({
         select(null);
         return;
       }
-      if (params.filters && typeof params.filters === 'object') {
-        if (Object.hasOwn(params.filters, 'hotspot')) requestedHotspot = null;
-        const next = normalizeFilters(params.filters, hotspots, filters);
-        if (requestedHotspot) next.hotspot = requestedHotspot;
-        // The severity floor and the section change what is shown, not what
-        // the Conflicts feed reads.
-        const readKey = ({ hotspot, category }) => `${hotspot}|${category}`;
-        const reread = readKey(next) !== readKey(filters);
-        const sectionChanged = next.section !== filters.section;
-        filters = next;
-        const previousWindowMs = windowMs;
-        windowMs = shownWindowMs();
-        if (
-          Object.hasOwn(params.filters, 'hotspot') &&
-          next.hotspot !== 'all'
-        ) {
-          const hotspot = hotspots.find((h) => h.id === next.hotspot);
-          // The catch-all spans the world: choosing it filters, it does not fly.
-          if (hotspot && !hotspot.catchAll) focusRectangle(hotspot.bbox);
-        }
-        if (reread) feed = emptyFeed();
-        render();
-        if (reread) void loadFeed('replace');
-        if (sectionChanged) void refreshInView({ force: true });
-        // The hotspot counts are the server's, so a new window reads them again.
-        if (windowMs !== previousWindowMs) void layer.update(viewer);
-        notify();
-      }
+      if (params.filters && typeof params.filters === 'object')
+        applyFilters(params.filters, { fly: true });
       if (params.loadMore === true) void loadFeed('append');
       if (Array.isArray(params.listOrder)) {
         listOrder = params.listOrder;

@@ -333,5 +333,3 @@ export function weatherFacts(now) {
     });
   return facts;
 }
-
-export { SATELLITE_NEARBY_LAYERS } from './contextNearby.js';

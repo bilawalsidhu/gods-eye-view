@@ -367,13 +367,19 @@ test('vessel count coverage respects the returned subscription over the requeste
   const source = createVesselSource({
     fetchImpl: async () => response({ countScope, status: 'live', rows: [] }),
   });
-  for (const unknown of [undefined, 'configured-region', 'unexpected']) {
+  for (const unknown of [
+    undefined,
+    'configured-region',
+    'truncated',
+    'requested-area',
+    'unexpected',
+  ]) {
     countScope = unknown;
-    assert.equal((await source.getSnapshot({ area })).loadedCountArea, false);
+    assert.equal(
+      (await source.getSnapshot({ area })).loadedCountArea,
+      undefined,
+    );
   }
-  countScope = 'requested-area';
-  assert.deepEqual((await source.getSnapshot({ area })).loadedCountArea, area);
-  assert.equal((await source.getSnapshot()).loadedCountArea, false);
   countScope = 'worldwide';
   assert.equal((await source.getSnapshot({ area })).loadedCountArea, null);
 });

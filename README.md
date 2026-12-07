@@ -215,9 +215,10 @@ When you widen the publish, also set `GEV_KEY_SETUP_TRUSTED_PEERS=none` so the l
 GEV_KEY_SETUP_TRUSTED_PEERS=none docker compose up
 ```
 
-Compose forwards `GEV_KEY_SETUP_TRUSTED_PEERS` and `GEV_ALLOWED_HOSTS` from your
-shell or the project's `.env`; an exported shell value takes precedence. You can
-also put `GEV_KEY_SETUP_TRUSTED_PEERS=none` in `.env` for a persistent setting.
+Compose forwards `GEV_KEY_SETUP_TRUSTED_PEERS`, `GEV_ALLOWED_HOSTS` and
+`GEV_TRUSTED_PROXY_IPS` from your shell or the project's `.env`; an exported
+shell value takes precedence. You can also put
+`GEV_KEY_SETUP_TRUSTED_PEERS=none` in `.env` for a persistent setting.
 Unset or blank trusted peers retain automatic gateway discovery; `none` explicitly
 disables it. The startup log confirms that no additional peers are trusted.
 
@@ -243,7 +244,7 @@ Keep the `env`: bash treats `UID` as read-only, so a plain `UID=1026` in front o
 
 On SELinux hosts (Fedora, RHEL), compose mounts the checkout with `:z` so the container may read it; Docker may relabel the checkout for container access, which can take a moment on a large checkout. Without that, the start fails with `Cannot find module '/app/scripts/docker-start.mjs'`.
 
-Behind a reverse proxy, put your keys in `.env` or pass them as environment variables - Provider Settings and the News layer refuse proxied requests on purpose - and add the hostname you serve it on, for example `GEV_ALLOWED_HOSTS=globe.example.lan` (see [Sharing an instance](#-sharing-an-instance)). The map routes compare the browser's `Origin` with the `Host` the server sees, so the proxy must pass the original `Host` and, when it terminates TLS, `X-Forwarded-Proto`. Caddy does both by default; for nginx add `proxy_set_header Host $http_host;`, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. On an install outside Docker, that forwarding header also rate-limits the proxy's users apart from your own browser. Under the default Docker bridge network every client on the host, your browser included, reaches the container from its gateway address and shares one Overpass bucket.
+Behind a reverse proxy, put your keys in `.env` or pass them as environment variables - Provider Settings refuses proxied requests on purpose, and so do the News layer, API-key voice and the other key-spending routes unless you list the proxy's address in `GEV_TRUSTED_PROXY_IPS` (ChatGPT OAuth voice and the CCTV Street View fallback stay direct-only) - and add the hostname you serve it on, for example `GEV_ALLOWED_HOSTS=globe.example.lan` (see [Sharing an instance](#-sharing-an-instance)). Under Docker a proxy on the host reaches the container from the Compose network's gateway address, not from `127.0.0.1`, so list that gateway address: the container log prints it at start, `[Docker] Provider Settings trusts the container gateway (…)`. Compose picks the network's subnet, so the address can change when the network is recreated (`docker compose down`); update the list then, or pin the subnet in a `compose.override.yaml`. The map routes compare the browser's `Origin` with the `Host` the server sees, so the proxy must pass the original `Host` and, when it terminates TLS, `X-Forwarded-Proto`. Caddy does both by default; for nginx add `proxy_set_header Host $http_host;`, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Forwarded-For $remote_addr;`. A proxy listed in `GEV_TRUSTED_PROXY_IPS` may send one `X-Forwarded-For` address and one `X-Forwarded-Proto` and no other forwarding header, so with Caddy add `header_up -X-Forwarded-Host` and `header_up -Via` inside `reverse_proxy` (Caddy 2.10 and later always adds `Via`; see [SECURITY.md](SECURITY.md)). On an install outside Docker, a forwarding header also keys the proxy's users apart from your own browser in the rate limits. Under the default Docker bridge network every client on the host, your browser included, reaches the container from its gateway address and shares the same rate-limit buckets.
 
 </details>
 
@@ -675,7 +676,7 @@ Everything above is the deliberately cheap baseline — enough to get a real tas
 
 ### 🔒 Sharing an instance
 
-By default nobody else can reach your server — it binds to localhost. To share on your LAN, opt in explicitly (`npm run dev -- --host 0.0.0.0 --port 4173`, or `HOST=0.0.0.0 ./scripts/dev-fresh.sh` on macOS/Linux). IP addresses work as they are; if you use a LAN hostname, add it with `GEV_ALLOWED_HOSTS=globe.lan`, since binding to `0.0.0.0` does not trust arbitrary Host headers. But know that ⚠️ **a LAN-visible server brokers your configured API keys to anyone who can reach it.** Per-IP throttles on the cost-bearing endpoints are on by default (`GEV_RATELIMIT_OPENAI_PER_MIN`, `GEV_RATELIMIT_GOOGLE_PER_MIN` — see `.env.example` to tune them), but before anything else, **configure provider quotas, usage limits, and billing alerts**: app-level throttles are not billing caps, and a budget alert alone does not stop spending. Full threat model in [SECURITY.md](SECURITY.md).
+By default nobody else can reach your server — it binds to localhost. To share on your LAN, opt in explicitly (`npm run dev -- --host 0.0.0.0 --port 4173`, or `HOST=0.0.0.0 ./scripts/dev-fresh.sh` on macOS/Linux). IP addresses work as they are; if you use a LAN hostname, add it with `GEV_ALLOWED_HOSTS=globe.lan`, since binding to `0.0.0.0` does not trust arbitrary Host headers. But know that ⚠️ **a LAN-visible server brokers your configured API keys to anyone who can reach it.** Per-IP throttles on the cost-bearing endpoints are on by default (`GEV_RATELIMIT_OPENAI_PER_MIN`, `GEV_RATELIMIT_GOOGLE_PER_MIN` — see `.env.example` to tune them), but before anything else, **configure provider quotas, usage limits, and billing alerts**: app-level throttles are not billing caps, and a budget alert alone does not stop spending. Behind a reverse proxy listed in `GEV_TRUSTED_PROXY_IPS`, everyone it forwards shares one bucket, and the proxy must authenticate them. Full threat model in [SECURITY.md](SECURITY.md).
 
 Provider Settings is disabled when the server is shared, so remote users cannot
 access the key-entry panel.

@@ -3564,6 +3564,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "Användningen är ofullständig eftersom ett svar fortfarande var på väg när sessionen avslutades.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Använd OPENAI_API_KEY för nästa röstsession i molnet",
   "Use an empty JSON token request": "Använd en tom JSON-tokenbegäran",
+  "Shared layer selection could not be restored": "Det delade lagervalet kunde inte återställas",
   "Use ordinary flight": "Använd vanlig flygning",
   "Use the current view as the Stories card image": "Använd den aktuella vyn som bild på Stories-kortet",
   "Use the current view as the box": "Använd aktuell vy som område",
@@ -4320,10 +4321,6 @@
     "one": "{count} filter på",
     "other": "{count} filter på"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "{count} flygning inom {radius} km från {place}",
-    "other": "{count} flygningar inom {radius} km från {place}"
-  },
   "{count} heard": {
     "one": "{count} hört",
     "other": "{count} hörda"
@@ -4966,5 +4963,7 @@
   "That rectangle has no area — drag further.": "Den rektangeln har ingen yta – dra längre.",
   "Rectangle": "Rektangel",
   "Freehand": "Frihand",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Rita på världen: klicka punkter (dubbelklick eller Enter avslutar), eller dra en rektangel eller en frihandskontur; Esc avbryter",
+  "Select a report first": "Välj en rapport först",
+  "Published {time}": "Publicerad {time}"
 }

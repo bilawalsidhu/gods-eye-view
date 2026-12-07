@@ -680,18 +680,30 @@ function setDocked(next) {
 }
 const railCovered = ref(isContextRailModeCovered());
 const pageVisible = ref(globalThis.document?.visibilityState !== 'hidden');
+function openContextPanel() {
+  if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
+  chrome.act('reveal', 'global-context-panel');
+}
+/** A camera list's place from an event: a name and a spot on the globe, or null. */
+function camerasNearPlace(near) {
+  const name = typeof near?.name === 'string' ? near.name.trim().slice(0, 200) : '';
+  const lat = near?.lat;
+  const lon = near?.lon;
+  if (!name || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180) return null;
+  return { name, lat, lon };
+}
 function showView(event) {
   if (event?.detail?.camerasNear) {
-    cameraListScope.value = event.detail.camerasNear;
+    const near = camerasNearPlace(event.detail.camerasNear);
+    if (!near) return;
+    cameraListScope.value = near;
     showView({ detail: { inspect: true, overview: true } });
-    if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
-    chrome.act('reveal', 'global-context-panel');
+    openContextPanel();
     return;
   }
   if (event?.detail?.list === 'news') {
     showContextList('news');
-    if (chromePanels.value['global-context-panel']?.collapsed) chrome.act('toggle', 'global-context-panel');
-    chrome.act('reveal', 'global-context-panel');
+    openContextPanel();
   } else if (event?.detail?.inspect === true) {
     if (event.detail.overview === true) {
       const doc = globalThis.document;
@@ -731,6 +743,9 @@ function revealSection(section) {
   return true;
 }
 watch(() => entityCards.view?.manualInputCount, () => { cameraListScope.value = null; });
+// A navigation (fly-to, voice, Omnibar) or Cameras turning off ends the scope.
+watch(() => entityCards.viewCommandRevision, () => { cameraListScope.value = null; });
+watch(() => entityCards.layerOff('cctv'), (off) => { if (off) cameraListScope.value = null; });
 watch(() => entityCard.value?.key, () => {
   if (entityCard.value && entityCard.value.layerId !== 'cctv') cameraListScope.value = null;
 });

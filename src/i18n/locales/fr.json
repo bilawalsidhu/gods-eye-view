@@ -3587,6 +3587,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "L'utilisation est incomplète, car une réponse était encore en cours à la fin de la session.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Utiliser OPENAI_API_KEY pour la prochaine session vocale cloud",
   "Use an empty JSON token request": "Utilisez une demande de jeton avec un objet JSON vide",
+  "Shared layer selection could not be restored": "Impossible de restaurer la sélection de couches partagée",
   "Use ordinary flight": "Utiliser un vol normal",
   "Use the current view as the Stories card image": "Utiliser la vue actuelle comme image de la carte Stories",
   "Use the current view as the box": "Utiliser la vue actuelle comme zone",
@@ -4372,11 +4373,6 @@
     "many": "{count} filtres actifs",
     "other": "{count} filtres actifs"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "{count} vol dans un rayon de {radius} km autour de {place}",
-    "other": "{count} vols dans un rayon de {radius} km autour de {place}",
-    "many": "{count} vols dans un rayon de {radius} km autour de {place}"
-  },
   "{count} heard": {
     "one": "{count} aéronef capté",
     "many": "{count} d'aéronefs captés",
@@ -5077,5 +5073,7 @@
   "That rectangle has no area — drag further.": "Ce rectangle n’a pas de surface — tirez plus loin.",
   "Rectangle": "Rectangle",
   "Freehand": "Main levée",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dessinez sur le monde : cliquez des points (double-clic ou Entrée termine), ou faites glisser un rectangle ou un contour à main levée ; Échap annule",
+  "Select a report first": "Sélectionnez d’abord un article",
+  "Published {time}": "Publié le {time}"
 }

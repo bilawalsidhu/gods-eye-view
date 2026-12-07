@@ -3656,6 +3656,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "بيانات الاستخدام غير مكتملة لأن استجابة كانت ما تزال قيد الإرسال عند انتهاء الجلسة.",
   "Use OPENAI_API_KEY for the next cloud voice session": "استخدام OPENAI_API_KEY في الجلسة الصوتية السحابية التالية",
   "Use an empty JSON token request": "استخدم طلب رمز بكائن JSON فارغ",
+  "Shared layer selection could not be restored": "تعذّرت استعادة تحديد الطبقات من الرابط المشترك",
   "Use ordinary flight": "استخدام انتقال عادي",
   "Use the current view as the Stories card image": "استخدم العرض الحالي صورةً لبطاقة القصص",
   "Use the current view as the box": "استخدام العرض الحالي كمنطقة",
@@ -4527,14 +4528,6 @@
     "few": "{count} مرشحات مفعّلة",
     "many": "{count} مرشحًا مفعّلًا",
     "other": "{count} مرشح مفعّل"
-  },
-  "{count} flights within {radius} km of {place}": {
-    "zero": "الرحلات الجوية ضمن {radius} كم من {place} · {count}",
-    "one": "رحلة جوية ضمن {radius} كم من {place} · {count}",
-    "two": "رحلتان جويتان ضمن {radius} كم من {place} · {count}",
-    "few": "{count} رحلات جوية ضمن {radius} كم من {place}",
-    "many": "{count} رحلة جوية ضمن {radius} كم من {place}",
-    "other": "{count} رحلة جوية ضمن {radius} كم من {place}"
   },
   "{count} heard": {
     "zero": "الملتقطة: {count}",
@@ -5410,5 +5403,7 @@
   "That rectangle has no area — drag further.": "هذا المستطيل بلا مساحة — اسحب أبعد.",
   "Rectangle": "مستطيل",
   "Freehand": "رسم حر",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء",
+  "Select a report first": "حدّد تقريرًا أولًا",
+  "Published {time}": "نُشر في {time}"
 }

@@ -4,7 +4,7 @@
 
 import { greatCircleKm, pointInRing } from '../../geoDistance.js';
 import { fnv1a } from '../../data/fnv1a.js';
-import { getLocale, msg, t, tn } from '../../i18n/index.js';
+import { formatDate, getLocale, msg, t, tn } from '../../i18n/index.js';
 import { NEWS_SEVERITY_WORDS } from '../../data/layerCodeWords.js';
 
 export const NEWS_LAYER_ID = 'news';
@@ -533,6 +533,22 @@ function placeLine(report) {
   );
 }
 
+/** "Published Sep 22, 2026, 10:15 AM UTC", or '' for an unreadable date. */
+function publishedLine(publishedAt) {
+  const ms = Date.parse(publishedAt);
+  if (!Number.isFinite(ms)) return '';
+  const time = formatDate(ms, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
+  });
+  return t('Published {time}', { time });
+}
+
 /**
  * One event card in the News panel: picture,
  * headline, a mono meta line (severity, category, place, sources, age, the
@@ -565,6 +581,7 @@ export function feedCardView(report, now = Date.now()) {
     age: ageWords(report.event?.lastAt || report.publishedAt, now),
     publisher: report.publisher,
     publishedAt: report.publishedAt,
+    published: publishedLine(report.publishedAt),
     via: attributionLabel(report),
     sides: sidesLine(report, now),
     sourceLink: sourceLinkLabel(report.url),

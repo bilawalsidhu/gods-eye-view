@@ -450,6 +450,15 @@ export function aisStreamRows(maxRows) {
     .map(({ _updatedAt, _worldwide, _kind, ...row }) => row);
 }
 
+/** How many rows aisStreamRows chooses from: every row not yet expired. */
+export function aisStreamRowCount() {
+  const cutoff = aisExpiryCutoffMs();
+  let count = 0;
+  for (const row of _aisStreamVessels.values())
+    if (row._updatedAt >= cutoff) count++;
+  return count;
+}
+
 /**
  * Drop expired vessels, then trim static entries without a vessel row to the
  * cap. This walks every row, so it runs on the AIS watchdog tick (ais-live.js)

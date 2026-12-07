@@ -211,15 +211,10 @@ export function createIngestion({
         feed.appliedAtMs = timed ? atMs : null;
         feed.appliedGeneration = (feed.appliedGeneration || 0) + 1;
       }
-      if (applied.reconciled) {
-        feed.loadedCountArea =
-          snapshot.loadedCountArea === undefined
-            ? false
-            : snapshot.loadedCountArea;
-      } else if (replace && applied.acceptedRowCount === 0) {
+      if (applied.reconciled) feed.loadedCountArea = snapshot.loadedCountArea;
+      else if (replace && applied.acceptedRowCount === 0)
         // An empty replay replacement cleared the previous snapshot's records.
-        feed.loadedCountArea = false;
-      }
+        feed.loadedCountArea = undefined;
       // Back at live, a snapshot that placed no vessel could not take over.
       if (takesOver) return applied.reconciled;
       // At a time, what the clock's follower is told of it.
@@ -455,7 +450,7 @@ export function createVesselFeed() {
     appliedAtMs: null,
     /** Monotonic counter bumped only when a snapshot is applied to records. */
     appliedGeneration: 0,
-    /** The applied snapshot’s area. Null means worldwide, undefined means unknown. */
+    /** Count coverage of the applied snapshot: null for worldwide, undefined when unknown (Context counts then show Unavailable). */
     loadedCountArea: undefined,
     /** Stops listening for camera moves. */
     removeViewListener: null,

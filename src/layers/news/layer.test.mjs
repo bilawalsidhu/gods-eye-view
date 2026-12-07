@@ -277,17 +277,80 @@ test('headlines stay out of the analyst records, also while reports are on the m
   );
 });
 
+// A news server that lists an Iran–Hormuz hotspot and filters by hotspot.
+const withHormuz = () => ({
+  getHotspots: async () => ({
+    ...hotspotsPayload,
+    hotspots: [
+      ...hotspotsPayload.hotspots,
+      {
+        id: 'iran-hormuz',
+        name: 'Iran–Hormuz',
+        bbox: [48, 23, 60, 30],
+        focus: { lat: 26.6, lon: 56.3 },
+        last24h: 1,
+        parties: ['IR'],
+      },
+    ],
+  }),
+  getFeed: async (query) => ({
+    reports: [
+      report('gulf', {
+        severity: 3,
+        hotspotId: 'iran-hormuz',
+        hotspotIds: ['iran-hormuz'],
+      }),
+      report('front', { severity: 3 }),
+    ].filter(
+      (item) =>
+        !query.hotspot ||
+        query.hotspot === 'all' ||
+        item.hotspotIds.includes(query.hotspot),
+    ),
+    nextBefore: null,
+  }),
+});
+
 test('opening the Hormuz feed preserves scope through the initial refresh without flying', async (t) => {
-  const { layer, calls, flights } = fixture(t);
+  const source = withHormuz();
+  const asked = [];
+  const { layer, flights } = fixture(t, {
+    source: {
+      ...source,
+      getFeed: (query) => {
+        asked.push(query);
+        return source.getFeed(query);
+      },
+    },
+  });
   layer.enable();
-  layer.openHormuzFeed();
+  assert.equal(layer.openHotspot('iran-hormuz'), true);
   await layer.update();
   await settle();
   assert.equal(layer.getRowControls().feed.filters.hotspot, 'iran-hormuz');
   assert.equal(
-    calls.feed.filter((query) => !query.geo).at(-1).hotspot,
+    asked.filter((query) => !query.geo).at(-1).hotspot,
     'iran-hormuz',
   );
+  assert.deepEqual(
+    layer.getRowControls().feed.items.map((item) => item.id),
+    ['gulf'],
+  );
+  assert.deepEqual(flights, []);
+});
+
+test('opening the Hormuz feed after the list is read resets the other filters without flying', async (t) => {
+  const { layer, flights } = fixture(t, { source: withHormuz() });
+  layer.enable();
+  await layer.update();
+  await settle();
+  layer.setParams({ filters: { minSeverity: 3, category: 'strike' } });
+  assert.equal(layer.openHotspot('iran-hormuz'), true);
+  await settle();
+  const { filters } = layer.getRowControls().feed;
+  assert.equal(filters.hotspot, 'iran-hormuz');
+  assert.equal(filters.category, 'all');
+  assert.equal(filters.minSeverity, 2);
   assert.deepEqual(flights, []);
 });
 
@@ -1616,4 +1679,116 @@ test('zoomed out, a hotspot is one beacon; off, nothing draws; destroyed, the se
   assert.deepEqual(items('points'), []);
   layer.destroy();
   assert.deepEqual(items('points'), []);
+});
+
+const WORLDWIDE_ONLY = {
+  hotspots: [
+    {
+      id: 'worldwide',
+      name: 'Worldwide',
+      bbox: [-180, -90, 180, 90],
+      focus: { lat: 0, lon: 0 },
+      last24h: 2,
+      parties: [],
+    },
+  ],
+  categories: [],
+  lastRunAt: null,
+};
+// A keyed backend lists only `worldwide` and filters the feed by hotspot.
+const keyedLike = (ids) => async (query) => ({
+  reports: ids
+    .map((id) =>
+      report(id, {
+        severity: 3,
+        hotspotId: 'worldwide',
+        hotspotIds: ['worldwide'],
+      }),
+    )
+    .filter(
+      (item) =>
+        !query.hotspot ||
+        query.hotspot === 'all' ||
+        item.hotspotIds.includes(query.hotspot),
+    ),
+  nextBefore: null,
+});
+
+test('a hotspot the news server does not list leaves the feed unfiltered', async (t) => {
+  const { layer } = fixture(t, {
+    source: { getHotspots: async () => WORLDWIDE_ONLY, getFeed: keyedLike(['a', 'b']) },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  const ids = () => layer.getRowControls().feed.items.map((item) => item.id);
+  assert.deepEqual(ids(), ['a', 'b']);
+  assert.equal(layer.openHotspot('iran-hormuz'), false);
+  await layer.update();
+  await settle();
+  assert.equal(layer.getRowControls().feed.filters.hotspot, 'all');
+  assert.deepEqual(ids(), ['a', 'b']);
+});
+
+test('a hotspot asked for before the list is read is dropped when the server does not list it', async (t) => {
+  const { layer } = fixture(t, {
+    source: { getHotspots: async () => WORLDWIDE_ONLY, getFeed: keyedLike(['a', 'b']) },
+  });
+  layer.enable();
+  assert.equal(layer.openHotspot('iran-hormuz'), true);
+  await layer.update();
+  await settle();
+  assert.equal(layer.getRowControls().feed.filters.hotspot, 'all');
+  assert.deepEqual(
+    layer.getRowControls().feed.items.map((item) => item.id),
+    ['a', 'b'],
+  );
+});
+
+test('the selected report answers with its publication time and one report per other side', async (t) => {
+  const side = (id, extra = {}) => ({
+    url: `https://example.com/${id}`,
+    title: `Side ${id}`,
+    publisher: `Publisher ${id}`,
+    publishedAt: '2026-10-28T08:00:00.000Z',
+    side: 'RU',
+    ...extra,
+  });
+  const lead = report('lead', {
+    event: {
+      size: 6,
+      severity: 2,
+      status: 'both-sides',
+      lastAt: '2026-10-28T09:30:00.000Z',
+      sides: [
+        side('lead', { url: 'https://example.com/lead' }),
+        // Two reports with the same title and no link are one.
+        side('one', { url: '' }),
+        side('again', { title: 'Side one', url: '' }),
+        side('two'),
+        side('old', { publishedAt: '2026-10-20T08:00:00.000Z' }),
+      ],
+      image: null,
+    },
+  });
+  let at = NOW;
+  const { layer } = fixture(t, {
+    now: () => at,
+    source: { getFeed: async () => ({ reports: [lead], nextBefore: null }) },
+  });
+  layer.enable();
+  await layer.update();
+  await settle();
+  assert.equal(layer.getSelectedFeedCard(), null);
+  layer.setParams({ reportId: 'lead' });
+  const card = layer.getSelectedFeedCard();
+  assert.match(card.published, /^Published .*UTC$/);
+  assert.equal(card.sources, '6 sources');
+  assert.deepEqual(
+    card.grouped.map((entry) => entry.title),
+    ['Side one', 'Side two'],
+  );
+  // The selected report has left the window.
+  at = NOW + 3 * 86_400_000;
+  assert.equal(layer.getSelectedFeedCard(), null);
 });

@@ -1485,6 +1485,7 @@ test('count questions use the local layer index and keep the entire place name',
       ...layers(),
       { id: 'ais-live-vessels', name: 'Live Vessels' },
       { id: 'satellites', name: 'Satellites' },
+      { id: 'news', name: 'News' },
     ],
   });
   for (const [line, id, place, enable] of [
@@ -1515,7 +1516,7 @@ test('count questions use the local layer index and keep the entire place name',
     const { rows, defaultIndex } = reader.rows(line);
     assert.deepEqual(
       rows.map(({ kind }) => kind),
-      ['count-near-resolve'],
+      ['count-near-resolve', 'ask'],
     );
     assert.equal(defaultIndex, 0);
     const offer = reader.rows(line, {
@@ -1531,8 +1532,29 @@ test('count questions use the local layer index and keep the entire place name',
     'how far is Austin',
     'how many airports near Austin',
     'flights above Austin',
+    'how many flights around UAL2110',
+    // Layers whose count is always Unavailable stay questions.
+    'how many cameras near Austin?',
+    'count radio near Austin',
+    'count news near Austin',
   ])
     assert.equal(reader.countNearRequest(line), null, line);
+  assert.equal(
+    reader.countNearRequest('how many vessels at anchor near Singapore').place,
+    'Singapore',
+  );
+  assert.ok(
+    reader
+      .rows('how many cameras near Austin?')
+      .rows.some(({ kind }) => kind === 'ask'),
+  );
+  // Coordinates are counted around the point, never looked up as a name.
+  const point = 'how many flights near 30.27, -97.74?';
+  assert.deepEqual(reader.countNearRequest(point).point, {
+    lat: 30.27,
+    lon: -97.74,
+  });
+  assert.equal(reader.placeQuery(point), null);
 
   for (const line of [
     'how many flights near ' + 'Austin '.repeat(10),
@@ -1571,7 +1593,7 @@ test('Context queries share the resolved place and preserve each layer result', 
   });
   assert.equal(
     rows.find(({ key }) => key === 'count-near:flights').label,
-    '3 flights within 25 km of San Francisco',
+    'Live Flights: 3 items within 25 km of San Francisco',
   );
   assert.equal(
     rows.find(({ key }) => key === 'count-near:ais-live-vessels').hint,
@@ -1589,37 +1611,48 @@ test('Context queries share the resolved place and preserve each layer result', 
   assert.equal(
     reader.countNearRequest(
       'Show only high-confidence fire detections above 20 MW near Fresno.',
-    ).strictFire,
-    true,
+    ).minFrp,
+    20,
   );
 });
 
 test('News queries resolve Hormuz and use the selected report’s own publication time and grouping', () => {
-  const reader = createOmnibar();
-  assert.equal(
-    reader.rows('What are the latest developments on the striat of Hormuz?')
-      .rows[0].kind,
-    'news-hormuz',
+  const news = (enabled) =>
+    createOmnibar({ layers: [{ id: 'news', name: 'News', enabled }] });
+  const reader = news(true);
+  const hormuz = 'What are the latest developments on the striat of Hormuz?';
+  const on = reader.rows(hormuz);
+  assert.deepEqual(
+    on.rows.map(({ kind }) => kind),
+    ['news-hormuz', 'ask'],
   );
+  assert.equal(on.rows[0].hotspot, 'iran-hormuz');
+  assert.equal(on.defaultIndex, 0);
+  // With News off Enter only offers it.
+  assert.equal(news(false).rows(hormuz).defaultIndex, -1);
   const newsReport = () => ({
     title: 'First report',
     publisher: 'First publisher',
-    publishedAt: '2026-09-22T10:15:00Z',
+    published: 'Published Sep 22, 2026, 10:15 AM UTC',
+    sources: '6 sources',
     grouped: [{ title: 'Grouped report', publisher: 'Second publisher' }],
   });
-  assert.match(
-    reader.rows('When was the selected story published?', { newsReport })
-      .rows[0].hint,
-    /UTC$/,
-  );
-  assert.deepEqual(
-    reader
-      .rows('Which reports share this event grouping?', { newsReport })
-      .rows.map(({ label }) => label),
-    ['First report', 'Grouped report'],
-  );
+  const publication = reader.rows('When was the selected story published?', {
+    newsReport,
+  }).rows;
+  assert.match(publication[0].label, /UTC$/);
+  assert.equal(publication[0].hint, 'First report');
+  const grouping = reader.rows('Which reports share this event grouping?', {
+    newsReport,
+  }).rows;
+  assert.deepEqual(grouping.map(({ label }) => label).slice(0, 2), [
+    'First report',
+    'Grouped report',
+  ]);
+  assert.equal(grouping[0].hint, 'First publisher · 6 sources');
+  assert.equal(grouping.at(-1).kind, 'ask');
   assert.equal(
     reader.rows('When was the selected story published?').rows[0].label,
-    'Unavailable',
+    'Select a report first',
   );
 });

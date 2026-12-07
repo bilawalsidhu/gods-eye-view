@@ -3610,6 +3610,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "Дані про використання неповні: на момент завершення сеансу одну з відповідей ще не було отримано.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Використати OPENAI_API_KEY для наступного хмарного голосового сеансу",
   "Use an empty JSON token request": "Використовуйте запит токена з порожнім обʼєктом JSON",
+  "Shared layer selection could not be restored": "Не вдалося відновити вибір шарів за посиланням",
   "Use ordinary flight": "Використати звичайний переліт",
   "Use the current view as the Stories card image": "Використати поточний вигляд як зображення картки в Stories",
   "Use the current view as the box": "Вибрати видиму область карти",
@@ -4424,12 +4425,6 @@
     "many": "{count} фільтрів увімкнено",
     "other": "{count} фільтра увімкнено"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "{count} рейс у радіусі {radius} км від точки «{place}»",
-    "few": "{count} рейси у радіусі {radius} км від точки «{place}»",
-    "many": "{count} рейсів у радіусі {radius} км від точки «{place}»",
-    "other": "{count} рейсу у радіусі {radius} км від точки «{place}»"
-  },
   "{count} heard": {
     "one": "чутно бортів: {count}",
     "few": "чутно бортів: {count}",
@@ -5188,5 +5183,7 @@
   "That rectangle has no area — drag further.": "У цього прямокутника немає площі — тягніть далі.",
   "Rectangle": "Прямокутник",
   "Freehand": "Від руки",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Малюйте на мапі світу: клацайте точки (подвійне клацання або Enter завершує) або протягніть прямокутник чи контур від руки; Esc — скасувати",
+  "Select a report first": "Спершу виберіть повідомлення",
+  "Published {time}": "Опубліковано {time}"
 }

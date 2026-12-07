@@ -9,6 +9,7 @@ import {
   ingestAisStreamEnvelope,
   readAisTrack,
   aisStreamRows,
+  aisStreamRowCount,
   newestAisPositionAt,
   aisStreamVesselCount,
   pruneAisStreamCache,
@@ -60,6 +61,8 @@ const AISSTREAM_TICK_MS = 15_000;
  * restart across a dev-server reload (see ais-stream-adapter.js ownership rules).
  */
 let _aisAdapter = null;
+/** Whether the subscription in use is the default world box. */
+let _aisSubscriptionWorldwide = false;
 /** @type {{silenceWatch:boolean,reportMs:number,recycleMs:number,url:string}|null} */
 let _aisWatchdogPolicy = null;
 /** @type {number|null} */
@@ -68,6 +71,17 @@ let _aisStreamTickTimer = null;
 let _aisNeedsRearm = false;
 /** @type {Function|null|undefined} `ws` constructor; null = unavailable, undefined = not yet probed. */
 let _aisWebSocketImpl;
+
+/**
+ * The `countScope` of a vessels response. A count is certified only for the
+ * default world box and a response nothing was cut from.
+ * @param {{worldwide: boolean, sent: number, held: number}} scope
+ * @returns {'worldwide'|'truncated'|'configured-region'}
+ */
+export function aisCountScope({ worldwide, sent, held }) {
+  if (!worldwide) return 'configured-region';
+  return held > sent ? 'truncated' : 'worldwide';
+}
 
 /**
  * Vite plugin: AISStream live vessel cache.
@@ -132,15 +146,11 @@ export function aisLiveProxy() {
           JSON.stringify({
             rows,
             source: 'AISStream',
-            countScope: aisSubscriptionIsWorldwide(
-              parseJsonEnv(
-                'AISSTREAM_BOUNDING_BOXES',
-                AISSTREAM_DEFAULT_BBOXES,
-                { warn: false },
-              ),
-            )
-              ? 'worldwide'
-              : 'configured-region',
+            countScope: aisCountScope({
+              worldwide: _aisSubscriptionWorldwide,
+              sent: rows.length,
+              held: aisStreamRowCount(),
+            }),
             status: feed.status,
             error: feed.error,
             refreshing: feed.status !== 'live',
@@ -272,7 +282,6 @@ function aisWatchdogPolicy() {
  */
 function aisAdapter() {
   if (_aisAdapter) return _aisAdapter;
-  let worldwide = false;
   _aisAdapter = createAisStreamAdapter({
     createSocket: (url) => {
       const WebSocketCtor = aisWebSocketImpl();
@@ -283,10 +292,13 @@ function aisAdapter() {
     buildSubscription: () => {
       const subscription = aisStreamSubscription();
       // A reload may change the box while earlier positions remain in the store.
-      worldwide = aisSubscriptionIsWorldwide(subscription.BoundingBoxes);
+      _aisSubscriptionWorldwide = aisSubscriptionIsWorldwide(
+        subscription.BoundingBoxes,
+      );
       return subscription;
     },
-    ingestEnvelope: (envelope) => ingestAisStreamEnvelope(envelope, worldwide),
+    ingestEnvelope: (envelope) =>
+      ingestAisStreamEnvelope(envelope, _aisSubscriptionWorldwide),
     warn: (message) => console.warn(message),
   });
   _aisAdapter.setWatchdogOptions(aisWatchdogBudgets());

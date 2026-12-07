@@ -3587,6 +3587,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "השימוש חסר כי תשובה עוד הייתה בעיצומה כשההפעלה הסתיימה.",
   "Use OPENAI_API_KEY for the next cloud voice session": "שימוש ב-OPENAI_API_KEY להפעלת הקול בענן הבאה",
   "Use an empty JSON token request": "שימוש בבקשת אסימון JSON ריקה",
+  "Shared layer selection could not be restored": "לא ניתן לשחזר את בחירת השכבות המשותפת",
   "Use ordinary flight": "שימוש בטיסה רגילה",
   "Use the current view as the Stories card image": "להשתמש בתצוגה הנוכחית כתמונת הכרטיס בסיפורים",
   "Use the current view as the box": "שימוש בתצוגה הנוכחית כתיבה",
@@ -4372,11 +4373,6 @@
     "two": "{count} מסננים פעילים",
     "other": "{count} מסננים פעילים"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "טיסה ברדיוס {radius} ק״מ מ-{place} · {count}",
-    "two": "{count} טיסות ברדיוס {radius} ק״מ מ-{place}",
-    "other": "{count} טיסות ברדיוס {radius} ק״מ מ-{place}"
-  },
   "{count} heard": {
     "one": "{count} נשמע",
     "two": "{count} נשמעו",
@@ -5077,5 +5073,7 @@
   "That rectangle has no area — drag further.": "למלבן הזה אין שטח — גררו רחוק יותר.",
   "Rectangle": "מלבן",
   "Freehand": "יד חופשית",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל",
+  "Select a report first": "יש לבחור קודם דיווח",
+  "Published {time}": "פורסם ב־{time}"
 }

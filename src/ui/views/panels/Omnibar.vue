@@ -162,6 +162,8 @@ function isEntity(text) {
 
 const places = ref([]);
 const placesFor = ref('');
+// Whether the last lookup failed (the place service down), not found nothing.
+const placesFailed = ref(false);
 const nearRequest = computed(() => reader.value.countNearRequest(query.value));
 const nearSelection = ref(null);
 let placesAbort = null;
@@ -172,13 +174,15 @@ watch([query, voiceOn], ([value]) => {
   placesAbort?.abort();
   // Only text that may name a place goes to the place service, and only the
   // part that names it: never a question, a sentence, a command, a
-  // switch, coordinates or an aircraft code (see placeQuery).
+  // switch, coordinates or an aircraft code (see placeQuery); a count
+  // question sends its place, never coordinates, a callsign or "me".
   // Nothing is looked up for a field hidden under voice.
   const near = nearRequest.value;
   const asked = !voiceOn.value && (suggester.enabled || near) ? reader.value.placeQuery(text) : null;
   if (!asked) {
     places.value = [];
     placesFor.value = '';
+    placesFailed.value = false;
     return;
   }
   placesTimer = setTimeout(async () => {
@@ -195,10 +199,12 @@ watch([query, voiceOn], ([value]) => {
         ? await findPlace(asked).catch(() => null) : null;
       if (controller.signal.aborted) return;
       places.value = local ? [asPlace(local)] : found.slice(0, 3);
+      placesFailed.value = !local && !found.length && Boolean(near) && suggester.paused();
       placesFor.value = text;
     } catch {
       if (!controller.signal.aborted) {
         places.value = [];
+        placesFailed.value = true;
         placesFor.value = text;
       }
     }
@@ -651,22 +657,28 @@ const { card: selected } = storeToRefs(entityCard);
 const selectedNearby = computed(() => !query.value.trim() && focused.value ? entityCard.nearbySelected() : null);
 
 // ── Count and filter ─────────────────────────────────────────────────
-// "flights over Texas", "quakes above M5 in Japan": with that layer on, how
-// many of its items are in the place (and pass the filter), the nearest of
-// them in the strip, and a row that goes there.
-// A magnitude floor ("above M5") is read for earthquakes only.
+// A count is about an area: a country, state or city beats a building that
+// merely has the name in it.
 const AREA_TYPES = ['country', 'state', 'province', 'region', 'county', 'city', 'town'];
+// Places whose own name labels a count; any other result (a building, a
+// shop) is labelled with the words typed.
+const NAMED_PLACE_TYPES = [...AREA_TYPES, 'village', 'hamlet', 'suburb', 'neighbourhood', 'quarter', 'district', 'borough', 'locality', 'island'];
 function countPlace(text) {
   const found = placesFor.value === text ? places.value : [];
   return found.find((place) => AREA_TYPES.includes(place.type)) || found[0];
 }
 
+// "how many X near Y": 'ready' until Enter selects Y in Context, then the count around it.
 const nearCount = computed(() => {
   const request = nearRequest.value;
   if (!request?.place) return null;
   const text = query.value.trim();
-  const place = countPlace(text);
-  if (!place) return { state: placesFor.value === text ? 'missing' : 'loading' };
+  const found = request.point
+    ? { name: request.place, latitude: request.point.lat, longitude: request.point.lon }
+    : countPlace(text);
+  if (!found)
+    return { state: placesFor.value === text ? (placesFailed.value ? 'unavailable' : 'missing') : 'loading' };
+  const place = found.type && !NAMED_PLACE_TYPES.includes(found.type) ? { ...found, name: request.place } : found;
   const selection = nearSelection.value;
   if (selection?.text !== text || selection.generation !== entityCard.selectionGeneration())
     return { state: 'ready', place };
@@ -675,7 +687,7 @@ const nearCount = computed(() => {
   const records = entityCard.allLayers();
   const read = (layer) => records.find(({ id }) => id === layer.id)?.enabled === false
     ? { state: 'off' }
-    : entityCard.countNear(entityCard.card, layer.id, request.strictFire ? { minFrpExclusive: 20 } : undefined);
+    : entityCard.countNear(layer.id, request.minFrp !== undefined ? { minFrpExclusive: request.minFrp } : undefined);
   if (request.layers) return {
     place,
     results: request.layers.map((layer) => ({ layer, result: read(layer) })),
@@ -683,13 +695,15 @@ const nearCount = computed(() => {
   return { ...read(request.layer), place };
 });
 
+// "flights over Texas", "quakes above M5 in Japan": with that layer on, how
+// many of its items are in the place (and pass the filter), the nearest of
+// them in the strip, and a row that goes there.
+// A magnitude floor ("above M5") is read for earthquakes only.
 const countQuery = computed(() => {
   const text = query.value.trim();
   const asked = reader.value.countRequest(text);
   if (!asked) return null;
   const { layer, minMagnitude: minMag } = asked;
-  // A count is about an area: a country, state or city beats a building
-  // that merely has the name in it.
   const best = countPlace(text);
   if (!best) return null;
   const rect = Array.isArray(best.extent)
@@ -1105,8 +1119,15 @@ const keepsFocus = (viaKey) =>
   // A phone's Go key is an Enter too: there the field always lets go.
   !globalThis.document?.body.classList.contains('mobile-shell');
 
+/** Turn layer `id` on unless it is on; throws when it cannot be. */
+async function ensureLayer(id) {
+  if (!controls.value) throw new Error();
+  if (entityCard.allLayers().find((layer) => layer.id === id)?.enabled) return;
+  if (await controls.value.setLayer(id, true) === false) throw new Error();
+}
+
 async function choose(item, { viaKey = false } = {}) {
-  if (!item || item.kind === 'none' || item.kind === 'count-near-status' || exclusiveSurfaceActive()) return;
+  if (!item || item.kind === 'none' || item.kind === 'count-near-status' || item.kind === 'news-inspect' || exclusiveSurfaceActive()) return;
   supersede();
   const current = generation;
   const controller = new AbortController();
@@ -1121,14 +1142,10 @@ async function choose(item, { viaKey = false } = {}) {
     else if (item.kind === 'sel-cockpit') entityCard.cockpit();
     else if (item.kind === 'sel-ask') entityCard.ask();
     else if (item.kind === 'sel-close') entityCard.clear({ dismiss: true });
-    else if (item.kind === 'news-hormuz' || item.kind === 'news-inspect') {
-      if (item.kind === 'news-hormuz') {
-        if (!controls.value) throw new Error();
-        if (!entityCard.allLayers().find(({ id }) => id === 'news')?.enabled &&
-            await controls.value.setLayer('news', true) === false) throw new Error();
-        if (current !== generation || signal.aborted) return;
-        entityCard.layerModule('news')?.openHormuzFeed?.();
-      }
+    else if (item.kind === 'news-hormuz') {
+      await ensureLayer('news');
+      if (current !== generation || signal.aborted) return;
+      if (entityCard.layerModule('news')?.openHotspot?.(item.hotspot) === false) throw new Error();
       globalThis.dispatchEvent(new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { list: 'news' } }));
     }
     else if (item.kind === 'count-near-resolve') {
@@ -1138,34 +1155,31 @@ async function choose(item, { viaKey = false } = {}) {
       const request = nearRequest.value;
       const { name, latitude: lat, longitude: lon } = item.where;
       if (request.cameraList) {
+        // The list opens at once, in its loading state while Cameras turns on.
         if (!controls.value) throw new Error();
-        if (!entityCard.allLayers().find(({ id }) => id === 'cctv')?.enabled &&
-            await controls.value.setLayer('cctv', true) === false) throw new Error();
-        if (current !== generation || signal.aborted) return;
+        const enabling = ensureLayer('cctv');
         globalThis.dispatchEvent(new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, { detail: { camerasNear: { name, lat, lon } } }));
+        await enabling;
+        if (current !== generation || signal.aborted) return;
       } else {
-      // The phone sheet takes focus from the Omnibar. Keep the selection ready
-      // in Context while the answer and its navigation action remain visible.
-      const reveal = !globalThis.document?.body.classList.contains('mobile-shell');
-      if (!entityCard.select(placeIdentity({ name, lat, lon }), { fly: false, reveal })) throw new Error();
-      nearSelection.value = { text: query.value.trim(), generation: entityCard.selectionGeneration() };
-      if (request.enable) {
-        const layers = entityCard.allLayers();
-        for (const layer of request.layers ?? [request.layer]) {
-          if (layers.find(({ id }) => id === layer.id)?.enabled !== false) continue;
-          if (!controls.value || await controls.value.setLayer(layer.id, true) === false) throw new Error();
-          if (current !== generation || signal.aborted) return;
+        // On phones, revealing Context opens a sheet that takes focus from the Omnibar; select without it so the answer row stays tappable.
+        const reveal = !globalThis.document?.body.classList.contains('mobile-shell');
+        if (!entityCard.select(placeIdentity({ name, lat, lon }), { fly: false, reveal })) throw new Error();
+        nearSelection.value = { text: query.value.trim(), generation: entityCard.selectionGeneration() };
+        if (request.enable) {
+          for (const layer of request.layers ?? [request.layer]) {
+            await ensureLayer(layer.id);
+            if (current !== generation || signal.aborted) return;
+          }
         }
-      }
-      if (request.strictFire) entityCard.setLayerParams('local-firms', { confidence: 'high', minFrp: 20 });
-      return;
+        if (request.minFrp !== undefined) entityCard.setLayerParams('local-firms', { confidence: 'high', minFrp: request.minFrp });
+        return;
       }
     } else if (item.kind === 'count-near-enable') {
-      if (!controls.value || await controls.value.setLayer(item.id, true) === false) throw new Error();
+      await ensureLayer(item.id);
       return;
     } else if (item.kind === 'count-near-open') {
-      const { type, ...where } = item.where;
-      if (!await goTo({ ...where, placeTypes: type ? [type] : [] })) return;
+      if (!await goTo({ ...item.where, placeTypes: item.where.types })) return;
       if (item.needsCoverage) return;
     } else if (item.kind === 'count-show' || item.kind === 'place') {
       const { coords, place } = item;
@@ -1517,7 +1531,7 @@ watch(
         class="omnibar-item"
         :class="[`omnibar-item--${item.kind}`, { active: !inStrip && index === active }]"
         :aria-selected="String(!inStrip && index === active)"
-        :aria-disabled="item.kind === 'count-near-status' ? 'true' : undefined"
+        :aria-disabled="item.kind === 'count-near-status' || item.kind === 'news-inspect' ? 'true' : undefined"
         :aria-live="item.key.startsWith('count-near') ? 'polite' : undefined"
         @mousedown.prevent
         @click="choose(item)"

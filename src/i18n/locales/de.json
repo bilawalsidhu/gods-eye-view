@@ -3564,6 +3564,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "Die Nutzung ist unvollständig, weil beim Sitzungsende noch eine Antwort unterwegs war.",
   "Use OPENAI_API_KEY for the next cloud voice session": "OPENAI_API_KEY für die nächste Cloud-Sprachsitzung verwenden",
   "Use an empty JSON token request": "Eine leere JSON-Token-Anfrage verwenden",
+  "Shared layer selection could not be restored": "Geteilte Ebenenauswahl konnte nicht wiederhergestellt werden",
   "Use ordinary flight": "Normalen Flug verwenden",
   "Use the current view as the Stories card image": "Die aktuelle Ansicht als Bild der Stories-Karte verwenden",
   "Use the current view as the box": "Die aktuelle Ansicht als Bereich verwenden",
@@ -4320,10 +4321,6 @@
     "one": "{count} Filter aktiv",
     "other": "{count} Filter aktiv"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "{count} Flug im Umkreis von {radius} km um {place}",
-    "other": "{count} Flüge im Umkreis von {radius} km um {place}"
-  },
   "{count} heard": {
     "one": "{count} empfangen",
     "other": "{count} empfangen"
@@ -4966,5 +4963,7 @@
   "That rectangle has no area — drag further.": "Dieses Rechteck hat keine Fläche – weiter ziehen.",
   "Rectangle": "Rechteck",
   "Freehand": "Freihand",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Auf der Welt zeichnen: Punkte anklicken (Doppelklick oder Enter beendet) oder ein Rechteck bzw. einen Freihandumriss ziehen; Esc bricht ab"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Auf der Welt zeichnen: Punkte anklicken (Doppelklick oder Enter beendet) oder ein Rechteck bzw. einen Freihandumriss ziehen; Esc bricht ab",
+  "Select a report first": "Zuerst eine Meldung auswählen",
+  "Published {time}": "Veröffentlicht am {time}"
 }

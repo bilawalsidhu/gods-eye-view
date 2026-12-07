@@ -1352,6 +1352,14 @@ function inspectorListMatches(cards, query) {
       ...(list === 'cameras' && {
         scope: current.scope,
         loadedCount: current.loadedCount,
+        ...(current.near && {
+          near: {
+            name: text(current.near.name),
+            lat: round(current.near.lat, 4),
+            lon: round(current.near.lon, 4),
+            radiusKm: round(current.near.radiusKm),
+          },
+        }),
       }),
       items: current.items.slice(0, PANEL_LIST_CAP).map((row) => ({
         layerId,

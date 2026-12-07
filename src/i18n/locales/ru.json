@@ -3610,6 +3610,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "Данные об использовании неполные: к моменту завершения сессии один из ответов ещё не был получен.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Использовать OPENAI_API_KEY для следующей облачной голосовой сессии",
   "Use an empty JSON token request": "Используйте запрос токена с пустым объектом JSON",
+  "Shared layer selection could not be restored": "Не удалось восстановить выбор слоёв по ссылке",
   "Use ordinary flight": "Использовать обычный перелёт",
   "Use the current view as the Stories card image": "Использовать текущий вид как изображение карточки в Stories",
   "Use the current view as the box": "Использовать текущий вид как область",
@@ -4424,12 +4425,6 @@
     "many": "{count} фильтров включено",
     "other": "{count} фильтра включено"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "{count} рейс в радиусе {radius} км от точки «{place}»",
-    "few": "{count} рейса в радиусе {radius} км от точки «{place}»",
-    "many": "{count} рейсов в радиусе {radius} км от точки «{place}»",
-    "other": "{count} рейса в радиусе {radius} км от точки «{place}»"
-  },
   "{count} heard": {
     "one": "слышно бортов: {count}",
     "few": "слышно бортов: {count}",
@@ -5188,5 +5183,7 @@
   "That rectangle has no area — drag further.": "У этого прямоугольника нет площади — тяните дальше.",
   "Rectangle": "Прямоугольник",
   "Freehand": "От руки",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Рисуйте на карте мира: щёлкайте точки (двойной щелчок или Enter завершает) или протяните прямоугольник или контур от руки; Esc — отмена",
+  "Select a report first": "Сначала выберите сообщение",
+  "Published {time}": "Опубликовано {time}"
 }

@@ -34,7 +34,7 @@ import {
   DEFAULT_CONTEXT_RADIUS_KM,
   overheadRangeKm,
 } from '../contextRadius.js';
-import { NEARBY_PAGE_SIZE, SATELLITE_NEARBY_LAYERS } from '../contextNearby.js';
+import { NEARBY_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
 import { showImageryHere } from '../imageryHere.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
@@ -82,37 +82,22 @@ const LOCAL_SCOPE_LAYERS = new Set([
   'osm-places',
 ]);
 export const supportsLocalScopes = (id) => LOCAL_SCOPE_LAYERS.has(id);
+/** Whether a layer's Nearby comes from Inspect's local-scope reader. */
+export const readsLocalScope = (id) =>
+  supportsLocalScopes(id) || isOverheadAircraftLayer(id);
 
-// Snapshots that can answer for a point without loading a camera window.
-// Flights may instead publish a regional ADS-B fallback.
-const WORLDWIDE = new Set([
-  'flights',
-  'military',
-  'satellites',
-  'earthquakes',
-  'weather-cyclones',
-  'local-firms',
-]);
-
-/** A camera rectangle alone says nothing about which data finished loading. */
-function nearbyCountCoverage(id, stats, center, radius) {
+/** null when loaded data covers the whole radius; 'not-loaded' when opening the place would load it; else 'unavailable'. The layer's loadedCountArea decides ({lat, lon, radiusKm}: that circle; null: worldwide); without one only WORLDWIDE_COUNT_LAYERS count, never the camera rectangle. */
+function nearbyCountCoverage(id, stats, center, radius, tone) {
   const area = stats?.loadedCountArea;
   if (area === null) return null;
-  if (area === false) return 'unavailable';
   if (area) {
     if (!Number.isFinite(area.radiusKm) || radius > area.radiusKm)
       return 'unavailable';
     const distance = greatCircleKm(center, area);
     return distance + radius <= area.radiusKm ? null : 'not-loaded';
   }
-  if (
-    id === 'flights' &&
-    /regional|adsb\.lol/i.test(
-      `${stats?.coverage || ''} ${stats?.source || ''}`,
-    )
-  )
-    return 'not-loaded';
-  return WORLDWIDE.has(id) ? null : 'unavailable';
+  if (id === 'flights' && tone === 'fallback') return 'not-loaded';
+  return WORLDWIDE_COUNT_LAYERS.has(id) ? null : 'unavailable';
 }
 
 /** How Nearby presents an empty layer when its feed is unavailable or loading. */
@@ -1789,7 +1774,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   // Each keeps one latest projection per layer, independent of the other reader.
   const nearbyCard = { cache: new Map(), last: null };
   const nearbyFiltered = { cache: new Map(), last: null };
-  const nearbyScopes = [nearbyCard, nearbyFiltered];
+  // countNear's reads, so a count and the satellite card keep their own.
+  const nearbyCounted = { cache: new Map(), last: null };
+  const nearbyScopes = [nearbyCard, nearbyFiltered, nearbyCounted];
   /**
    * What each layer that is on has within a radius (see nearbyForLayer),
    * remembered per layer as the in-view answer is (readLayers): the centre,
@@ -1799,7 +1786,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    * @param {number} lon
    * @param {{radiusKm?: number, limit?: number, query?: string, excludeKey?: string, excludeLayers?: string[], onlyLayers?: string[], breakdown?: boolean, overheadRange?: boolean, closestFlights?: boolean, beyondLayers?: string[]|null, footprint?: object|null, cache?: boolean}} [options]
    *   `closestFlights` lists Flights' closest three when its radius is empty;
-   *   `cache: false` reads without replacing the remembered answer.
+   *   `cache: false` reads without replacing the remembered answer; `scope`
+   *   (internal) is the remembered answer to read and replace instead of
+   *   the card's or the filtered one.
    * @param {string[]|null} [options.beyondLayers] Layers allowed to return rows outside the radius.
    * @param {object|null} [options.footprint] The view (`corners`, `rect`,
    *   `heightM`) whose ground distance the radius is measured from, instead
@@ -1815,6 +1804,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       beyondLayers = null,
       footprint = null,
       cache = true,
+      scope: ownScope = null,
       ...asked
     } = options;
     // A hemisphere or whole-globe stand-in has no ground footprint: measure
@@ -1827,9 +1817,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const scope =
       cache === false
         ? { cache: new Map(), last: null }
-        : onlyLayers
-          ? nearbyFiltered
-          : nearbyCard;
+        : ownScope || (onlyLayers ? nearbyFiltered : nearbyCard);
     const rows = liveLayers(dm).filter(
       (row) =>
         (!onlyLayers || onlyLayers.includes(row.id)) &&
@@ -1892,11 +1880,13 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
   }
 
   /**
-   * Count the layer's loaded items within Context's Nearby radius. The target
-   * can be a search result, a card/identity, or the current view ('view').
-   * This read neither changes selection nor moves the camera.
+   * Count a layer's loaded items within Context's Nearby radius of the
+   * selected card, as Context's Nearby reads them. Returns {state:
+   * 'unavailable'|'loading'|'not-loaded'}, or {state: 'count', value,
+   * radius, label} ({…, items} for a strict FIRMS count). Never selects or
+   * moves the camera.
    */
-  function countNear(target, layerId, { minFrpExclusive } = {}) {
+  function countNear(layerId, { minFrpExclusive } = {}) {
     void managerVersion.value;
     void layerRevision.value;
     void inspectorPulse.value;
@@ -1911,7 +1901,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     )
       return unavailable;
     const stats = row.stats;
-    const tone = layerFeedState(stats);
+    // A feed refreshing over loaded data still counts what it has.
+    const loaded =
+      Number(stats?.count) > 0 || Number.isFinite(stats?.lastUpdate);
+    const tone = layerFeedState(loaded ? { ...stats, loading: false } : stats);
     if (
       ['unavailable', 'degraded', 'stale'].includes(tone) ||
       stats?.keyRequired ||
@@ -1921,56 +1914,28 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       Number(stats?.status) >= 400
     )
       return unavailable;
-    if (
-      tone === 'loading' ||
-      (!stats?.count && !Number.isFinite(stats?.lastUpdate))
-    )
-      return loading;
+    if (tone === 'loading' || !loaded) return loading;
+    // A partial feed's count is no count of the radius.
+    if (stats?.partial === true) return unavailable;
 
-    const currentView = target === 'view';
-    const subject = currentView
-      ? null
-      : target === card.value || target === card.value?.identity
-        ? card.value
-        : target?.layerId && !target.key
-          ? describe(target)
-          : target;
-    if (
-      subject &&
-      (subject === card.value
-        ? locationWithheld.value
-        : subject.positionUnconfirmed ||
-          privatePositionWithheld(subject.layerId))
-    )
+    const subject = card.value;
+    if (!subject || locationWithheld.value) return unavailable;
+    const center = {
+      lat: subject.lat ?? subject.latitude,
+      lon: subject.lon ?? subject.longitude,
+      altitudeM: overheadAnchorAltitudeM(subject),
+    };
+    if (!Number.isFinite(center.lat) || !Number.isFinite(center.lon))
       return unavailable;
-    const center = currentView
-      ? view.value?.center
-      : {
-          lat: subject?.lat ?? subject?.latitude,
-          lon: subject?.lon ?? subject?.longitude,
-          altitudeM: overheadAnchorAltitudeM(subject),
-        };
-    if (!Number.isFinite(center?.lat) || !Number.isFinite(center?.lon))
-      return unavailable;
-
-    const isSatellite = subject?.layerId === 'satellites';
-    const swathKm = isSatellite
-      ? satellite(subject.identity?.id)?.sensor?.swathKm
-      : null;
-    const radius =
-      Number.isFinite(swathKm) && swathKm > 0
-        ? swathKm / 2
-        : contextRadiusKm.value;
-    const coverage = nearbyCountCoverage(layerId, stats, center, radius);
+    const radius = contextRadiusKm.value;
+    const coverage = nearbyCountCoverage(layerId, stats, center, radius, tone);
     if (coverage) return { state: coverage };
+
+    const excludeKey = subject.key || '';
     if (minFrpExclusive !== undefined) {
       const filter = module.getParams?.();
       if (filter?.confidence !== 'high' || filter?.minFrp !== minFrpExclusive)
         return unavailable;
-    }
-
-    const excludeKey = subject?.key || '';
-    if (minFrpExclusive !== undefined) {
       try {
         const group = nearbyForLayer(dataManager(), row, center, {
           radiusKm: radius,
@@ -1979,8 +1944,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
           excludeKey,
           throwOnReadError: true,
         });
-        if (!Number.isFinite(group?.count) || (!group.count && stats?.partial))
-          return unavailable;
+        if (!Number.isFinite(group?.count)) return unavailable;
         return {
           state: 'count',
           value: group.count,
@@ -1991,11 +1955,10 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         return unavailable;
       }
     }
-    const indexed =
-      !isSatellite && view.value?.center && selectedScopeOwner.value?.();
     const group =
-      indexed &&
-      (supportsLocalScopes(layerId) || isOverheadAircraftLayer(layerId))
+      view.value?.center &&
+      selectedScopeOwner.value?.() &&
+      readsLocalScope(layerId)
         ? inspectorGroup(layerId, radius, {
             row,
             anchor: center,
@@ -2010,9 +1973,9 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
             radiusKm: radius,
             excludeKey,
             limit: LIST_ROWS,
-            beyond: isSatellite ? NEARBY_PAGE_SIZE : LIST_BEYOND_ROWS,
-            beyondLayers: isSatellite ? SATELLITE_NEARBY_LAYERS : null,
-            closestFlights: !isSatellite,
+            beyond: LIST_BEYOND_ROWS,
+            closestFlights: true,
+            scope: nearbyCounted,
           })[0];
     if (group?.loading) return loading;
     if (!group || group.readFailed || !Number.isFinite(group.count))
@@ -2021,18 +1984,14 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       center,
       radiusKm: radius,
       pageSize: NEARBY_PAGE_SIZE,
-      remembers: !isSatellite || SATELLITE_NEARBY_LAYERS.includes(layerId),
+      remembers: true,
       excludeKey,
     });
-    const value = count + (group.overhead?.nearbyCount ?? 0);
-    if (value === 0 && stats?.partial) return unavailable;
     return {
       state: 'count',
-      value,
+      value: count + (group.overhead?.nearbyCount ?? 0),
       radius,
-      label: currentView
-        ? t('This view')
-        : subject?.title || subject?.name || '',
+      label: subject.title || subject.name || '',
     };
   }
 

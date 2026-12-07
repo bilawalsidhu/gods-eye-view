@@ -84,6 +84,7 @@ test('a military contact that lands with no altitude sits on the ground, not at 
       assert.equal(landed.meta.renderAltitudeM, expected);
       // The aviation readout keeps the last reported altitude, as before.
       assert.equal(landed.meta.altitudeFt, 1539 / 0.3048);
+      assert.equal(landed.meta.groundAltitudeM, null);
     }
   }
 });
@@ -100,6 +101,7 @@ test('a grounded military contact holds a ground altitude it reported earlier', 
       context({ modelOwnsVisual: true }),
     );
     assert.equal(next.meta.renderAltitudeM, 320);
+    assert.equal(next.meta.groundAltitudeM, 320);
   }
   // Airborne again: that ground altitude is forgotten, so the next landing
   // without an altitude starts from the ground, not from it.

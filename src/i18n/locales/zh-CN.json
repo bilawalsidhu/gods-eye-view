@@ -2953,6 +2953,7 @@
   "Shared satellite is unavailable": "分享的卫星不可用",
   "Shared vessel is unavailable": "分享的船舶不可用",
   "Shared {subject} could not be restored — feed unavailable": "无法恢复分享的 {subject}——数据源不可用",
+  "Shared layer selection could not be restored": "无法恢复分享链接中的图层选择",
   "Shared {subject} follow expired": "分享的 {subject} 跟随已过期",
   "Shared {subject} is unavailable": "分享的 {subject} 不可用",
   "Sharing this view": "共享此视图",
@@ -4268,9 +4269,6 @@
   "{count} filters on": {
     "other": "已启用 {count} 个筛选"
   },
-  "{count} flights within {radius} km of {place}": {
-    "other": "{place}周边{radius}公里内有{count}个航班"
-  },
   "{count} heard": {
     "other": "已接收 {count} 架飞机的信号"
   },
@@ -4855,5 +4853,7 @@
   "That rectangle has no area — drag further.": "这个矩形没有面积——再拖远一些。",
   "Rectangle": "矩形",
   "Freehand": "手绘",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "在地图上绘制：点击各点（双击或按 Enter 完成），或拖出矩形或手绘轮廓；按 Esc 取消",
+  "Select a report first": "请先选择一条报道",
+  "Published {time}": "发布于 {time}"
 }

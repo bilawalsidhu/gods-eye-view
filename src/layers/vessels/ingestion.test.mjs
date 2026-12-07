@@ -83,8 +83,9 @@ test('vessel ingestion converts source units once and retains warm records on a 
     complete: false,
     transportStatus: 'live',
   };
-  const loaded = { lat: 51.93, lon: 4.05, radiusKm: 250 };
-  let area = loaded;
+  // Worldwide coverage.
+  const loaded = null;
+  let area = { lat: 51.93, lon: 4.05, radiusKm: 250 };
   const records = snapshot.records;
   snapshot.loadedCountArea = loaded;
   const probe = setup(
@@ -117,13 +118,13 @@ test('vessel ingestion converts source units once and retains warm records on a 
 
   await probe.loadAt(1700000000000, { replace: true });
   assert.equal(probe.feed.count, 0);
-  assert.equal(probe.feed.loadedCountArea, false);
+  assert.equal(probe.feed.loadedCountArea, undefined);
 
   snapshot = { ...snapshot, records };
   delete snapshot.loadedCountArea;
   await probe.methods.update();
   assert.equal(probe.applied.length, 3);
-  assert.equal(probe.feed.loadedCountArea, false);
+  assert.equal(probe.feed.loadedCountArea, undefined);
 });
 
 test('vessels are asked for by the area in view, and again only when the view moves away', async () => {

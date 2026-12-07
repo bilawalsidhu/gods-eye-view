@@ -664,8 +664,9 @@ redirects and off-manifest hosts, cap dataset bodies at the manifest's
 manifest's `cacheSeconds` (60 s – 24 h; at most 512 tiles), serve the last good
 dataset as stale on failure, rate-limit per client, and never return upstream
 text. A keyed entry must be proxied; its key comes from the server environment
-through the key registry and its routes use the strict cross-site gate, while
-keyless routes use the keyless gate so they work behind a reverse proxy.
+through the key registry and its routes use the strict cross-site gate (reachable
+behind a reverse proxy only when `GEV_TRUSTED_PROXY_IPS` lists it), while keyless
+routes use the keyless gate so they work behind any reverse proxy.
 Operators opt entries in with `GEV_LIBRARY_ENABLE` and remove them with
 `GEV_LIBRARY_DISABLE`. A static build with no server still serves every
 browser-direct, non-opt-in entry; proxied ones say they need the app's server.
@@ -1392,12 +1393,17 @@ leads with [last-known worldwide counts](#worldwide-count-tiles) for eligible
 feeds at every zoom, with or without layers on, without starting billed
 requests; the layers' own cards follow it, and a selection shows its card in
 its place. A local view shows weather, daylight, available ground elevation
-and camera height. While Recent Imagery is off and offered, with its 30 m
-source on, a view at bands 3–6 inside the layer's 1,000 km limit shows a
-Recent Imagery row when the layer's own rules find a clear 30 m day for it
-(`readClearDays`, `clearDayIn`). Context makes one CMR read per settled,
-grid-snapped view, one page per collection, cached for 30 minutes
-(`src/ui/viewImagery.js`). The row hides while the camera moves, a Context search
+and camera height. While Recent Imagery is off and offered, with its 10 m or
+30 m source on, a view at bands 3–6 inside the layer's 1,000 km limit shows a
+Recent Imagery row when the layer's own rules find a clear day for it, picked
+by START HERE's rules, its Max cloud and its satellite: in automatic detail a clear 10 m day
+over a view within the 200 km 10 m limit comes first (`readClearDays`,
+`clearDayIn`); when its Earth Search page was cut short and a 30 m day would win, the row
+stays hidden, as START HERE may open an older 10 m day past the cut. Context makes one read per settled, grid-snapped view and source set,
+cached for 30 minutes (`src/ui/viewImagery.js`): one Earth Search page (up to
+100 scenes) while the 10 m source is on and the view is within 200 km, and one
+CMR page per
+collection while the 30 m source is on. The row hides while the camera moves, a Context search
 is typed, or an item is selected. Only a tap or Enter on the row turns the layer on from
 Context, using the view as its box. Globe view shows the share of Earth in
 daylight. Layer suggestions are switched off (`SUGGESTED_LAYERS_SHOWN` in
@@ -1609,7 +1615,8 @@ The Cameras, News and Recent Imagery readouts use
 bar, filters, and a caret pager (five rows a page, six for Recent Imagery)
 that remembers the page for the session. A selected item's details can take the list's place; Back returns focus to
 its row. Camera and news controls use the visible order. Recentering preserves
-the camera list’s walking order. With Context
+the camera list’s walking order. A camera list scoped to a place by the
+Omnibar walks the cameras around that place. With Context
 closed, the camera walk falls back to cameras nearest the view. Recent Imagery
 shows days as rows or offers Draw an area.
 The Labels and 3D aircraft settings stay in Visual.
@@ -3356,6 +3363,9 @@ fix times, sticky fields and partial-feed retention. A row without track or
 speed holds the last known value, as civil records do; a grounded row without
 speed reads 0. Rendering owns the ground model, motion history, military
 registration and tracking cleanup.
+The tracked descriptor (Cockpit, voice) and the analyst record give the sticky
+barometric `altitudeFt` in metres. On the ground they give only an altitude
+reported there, or null.
 
 `gods-eye-view/aircraft` exports the existing shared classification, icon,
 metadata, motion, altitude, model-anchor, proximity and selection calculations.
@@ -3381,6 +3391,15 @@ scene application. The record owner keeps sticky metadata, geoid cache and
 bounded missing-poll state; ingestion owns cancellation, source freshness and
 backoff. The snapshot renderer owns Cartesian history, billboard/model changes
 and follow transitions. Aviation altitude remains separate from render height.
+A contact that has never reported a barometric altitude reads "Alt unknown", and
+the Cockpit shows its altitude as unavailable, until it reports one. While it is
+seen on the ground with none, its altitude is 0 m; that 0 m is not kept once it
+is airborne again. The 10 km default applies only to the render height. The
+analyst record carries that height as
+`renderAltitudeM`. When the reported altitude is unknown, Context card framing,
+the cockpit preview, the In view list, the Overhead anchor, the Nearby ring, the
+airport traffic ceiling and the 3D model's landing-gear rule use the render
+height. The civil follow camera and the Cockpit airline list always use it.
 
 Civil and military flight records check each position before using it
 (`src/data/positionPlausibility.js`). An ADS-B surface position fixes longitude
@@ -4274,9 +4293,11 @@ swath reads. A swath is
 confirmed only on the operator's, an agency's (ESA's eoPortal included) or
 an academic page for its platform. From
 16×, with flat imagery on the globe (not Google 3D tiles) and the view at
-nadir, every 2 s the Cesium renderer asks the base imagery layer for the
-tiles the view will need 5 to 20 s ahead along the ground track, so the
-browser has them cached when the view arrives. The renderer works this from
+nadir, every 2 s the Cesium renderer asks the base imagery layer (except
+the public OpenStreetMap tile server, whose usage policy forbids fetching
+tiles ahead of the view beyond a browser's short look-ahead) for the tiles the view will need 5 to 20 s ahead
+along the ground track, so the browser has them cached when the view
+arrives. The renderer works this from
 its own camera (`preloadImageryAhead` in
 `src/render/cesium/imageryLookAhead.js`): a vertical field of view as narrow
 as an orbital view's at 16× for the camera's height, a look straight down,
@@ -5283,8 +5304,13 @@ Left unset, each takes its provider's resolved cap — `GEV_RATELIMIT_OPENAI_PER
 or `GEV_RATELIMIT_GEMINI_PER_MIN`, both 30 by default — so lowering a provider
 throttle lowers chat too; an explicit chat value, including `0`, wins. Its
 over-limit reply carries `Retry-After: 60`.
-The client key is the socket peer address only — a forwarded-for header is not
-trusted, so a proxied deployment shares one bucket per upstream hop.
+The client key is the socket peer address — a forwarded-for header is never
+trusted, so a proxied deployment shares one bucket per proxy address; a
+loopback socket that carries forwarding headers (a local reverse proxy) is
+keyed `proxied:<address>`, apart from the owner's direct requests. The
+cost-bearing routes admit forwarding headers only from a proxy whose socket
+address `GEV_TRUSTED_PROXY_IPS` lists, and then only one `X-Forwarded-For` and
+one `X-Forwarded-Proto`.
 
 CCTV media waits at most 15 seconds for upstream response headers and returns
 504 on timeout. Its timer stops when headers arrive, so live bodies can continue
@@ -5502,8 +5528,9 @@ rate limiting, cache access or upstream work: a `Sec-Fetch-Site` other than
 `Origin`, gets `403`. The per-client limiter keys on the socket address, which
 for such a request is the visitor's own browser, so without the gate any page
 could spend the visitor's 90/min quota and leave the app's own lookups on
-`429`. Unlike the cost-bearing routes, the terrain gate does not refuse
-reverse-proxy forwarding headers: terrain is keyless and needed for rendering,
+`429`. Unlike the cost-bearing routes, which admit forwarding headers only from
+a proxy listed in `GEV_TRUSTED_PROXY_IPS`, the terrain gate admits them from
+any peer: terrain is keyless and needed for rendering,
 and a `403` there would send every chunk to the geoid fallback for an instance
 served behind the documented reverse proxy. Same-origin app requests,
 non-browser local callers and proxied same-origin requests keep working.
@@ -8771,9 +8798,10 @@ answers; untagged entries stop serving once an instance is configured.
 The shared transport guards `/api/overpass` and `/api/military-installations`.
 Both query handlers refuse cross-site browser requests before any rate-limit,
 cache or upstream work: `/api/military-installations` through the shared
-local-request gate, which also refuses forwarded requests, and `/api/overpass`
-through the keyless same-site gate, which admits reverse-proxy forwarding
-headers, as for `/api/terrain/heights`.
+local-request gate, which refuses forwarded requests unless
+`GEV_TRUSTED_PROXY_IPS` lists the proxy, and `/api/overpass` through the keyless
+same-site gate, which admits reverse-proxy forwarding headers, as for
+`/api/terrain/heights`.
 With no configured upstream, each route serves existing cache data (including
 expired entries, marked stale with the original cache/retrieval date) without
 refresh. An annotation miss returns HTTP 503, `OVERPASS_NOT_CONFIGURED`,
@@ -8909,7 +8937,11 @@ and unreachable upstream (502/504) separately from road geometry.
   enabled-layer tokens reject the whole layer payload (`l=` alone is the valid
   explicit-empty form); unknown option tokens are ignored. Restoration
   settles independently per layer so one failed or unavailable source cannot
-  block its siblings.
+  block its siblings. A start-up link whose `l=` payload is rejected this way
+  skips that layer selection, and the top-center status banner says `Shared
+  layer selection could not be restored` once the restore settles and the
+  start-up cover is gone. Teardown or another link opened in the tab withdraws it, and a
+  rejected link opened later in the tab gets none.
 - An application that registers fewer layers (an embedder with a smaller
   catalog) keeps only its own: `LayerStateCoordinator` drops enabled-layer ids
   the application did not register before it normalizes a share, saved state or
@@ -9639,13 +9671,43 @@ to enable it, and a direct "count" command enables it on Enter. Counts are for
 the current layer data and filters. A feed that is still loading, unavailable,
 or has no loaded coverage for the full radius shows a status. A view-dependent
 feed can offer to open the place and wait for coverage there. The standalone
-vessel adapter accepts coverage when the provider reports `countScope` as
-`worldwide` or confirms the requested bounds with `requested-area`.
+vessel adapter certifies a count only when the provider reports `countScope`
+`worldwide`. The bundled AISStream proxy sends it only for the default world
+box and only when `maxRows` cut nothing (else `truncated`); a custom
+`AISSTREAM_BOUNDING_BOXES` sends `configured-region`. Vessel counts then show
+Unavailable.
 
 The high-confidence fire question with "above 20 MW" checks the raw FRP and
 confidence of each detection. Its answer excludes 20 MW and detections held in
 view outside the active filter. Context's minimum-FRP slider includes its exact
 threshold, and a selected fire can stay visible outside the filter.
+
+The count's place is the words after the preposition ("in the air near Austin"
+reads Austin). A tail that names no place (me, here, the view, a time, a
+height, a callsign) or a magnitude floor leaves the line an ordinary question
+for Ask GEV. Coordinates are counted around the point. Only layers that can
+certify the whole radius count: Live Flights, Military Flights, Satellites,
+Earthquakes, Cyclones, Active Fires, and Live Vessels when its source
+certifies coverage. Other layers stay questions. Two layers ("flights and
+vessels") give one row each, and every answer also offers Ask GEV.
+
+"Open the public camera list near X" turns Cameras on and opens Context's
+camera list scoped to X and the Nearby radius without moving the map. A search
+lists the whole catalog. The scope ends on manual camera input, a navigation
+(fly-to, voice, Omnibar), a non-camera card, an explicit card request, Cameras
+off or Context closing.
+
+"What are the latest developments on the Strait of Hormuz?" opens News on the
+Iran–Hormuz hotspot with the default category, severity floor and window,
+without flying. With News off, Enter only offers it. When the news server does
+not list that hotspot, a News layer that is just turning on shows all
+hotspots; a News layer that has already read the list keeps its filters, and
+the row reports that the action could not be completed.
+
+"When was the selected story published?" and "Which reports share this event
+grouping?" answer from the selected report: its publication time in UTC, or
+one report per other side of its event with the event's source count. Without
+one selected: "Select a report first".
 
 A host that passes `entityLookup` to `createApplicationControls`
 (docs/CODE-BOUNDARIES.md, "Entity lookup provider") also has aircraft,
@@ -9692,7 +9754,10 @@ more than eight words, or ten with a number): at most one request every
 500 ms per tab,
 and none for a minute after a refusal. Photon is the keyless geocoder the
 place search already uses; a submitted search is not part of this spacing.
-A line that may be one name ("Satellite Beach") is looked up whole. While
+A line that may be one name ("Satellite Beach") is looked up whole. The place
+of a count question ("how many flights near Austin?") is sent too, never
+coordinates (counted around the point itself), a callsign or words such as
+"me", "here" or "the last hour". While
 its suggestions show, or a recent-place chip that came from them, the
 OpenStreetMap credit shows too; recent chips from the bundled packs credit
 Wikidata. A suggested house is named by its number and its street (or,
@@ -9958,7 +10023,7 @@ request viewbox and continues searching without that geographic preference.
 
 - **What it shows.** Events ▸ **News**: the last 24 hours only, or the fewer hours a server names. Zoomed out, one beacon per hotspot with its count for the window and its trend, and a breathing beacon per developing situation (still under reduced motion). Below 2,500 km (7,500 km with a hotspot chosen), the hotspot outlines with disputed areas dotted and named, and every placed report as a ground-clamped marker: fill is severity (0 grey no physical event, 1 yellow minor, 2 orange significant, 3 red major), the icon is the category, the rim is attestation (solid confirmed, dashed claim, thin single), size grows with sources and the marker fades over the day. Colour never marks a side. Up to ten picture cards (physical events with two or more sources, major or pressing) stand over their markers without overlapping. An app built on Core may draw the picture cards itself: `createApplicationCatalog({ newsOptions: { pictureCards } })` calls `pictureCards(cards, { selectedId })` on each redraw with one card per event on the map that has a picture, single source or not, at every height (zoomed out, where a hotspot stands as one beacon, its reports' pictures still come), most severe then newest first (`{ id, title, lat, lon, publishedAt, severity, color, image, video, credit }`, at the marker), and the selected report's id or null (its own card still stands at its marker); with no cards when the layer turns off; the layer then paints none of its own, and a click on one is `setParams({ reportId, focus: true })`. A selected report's card reads "Source: host ↗" and opens the article.
 - **Time.** The layer reads its time from the world clock (`worldClock.timeFor('news')`, passed as `now` in `src/app/constructCatalog.js`): report ages, the 24-hour window, "today", fading and the pressing and card rules all count from it. Core does not follow the clock for the layer, so this is the wall clock. A host whose news source can answer a past time may follow it for `news`; the layer then shows that time's news as it was then, with ages counted from the timeline.
-- **List.** News's list in Context (`src/ui/newsPanel.js`, `src/ui/news/`; a tab while the layer is on) has two sections and one folded **Filters** row under their chips that reads what is chosen ("Last 24 h · Significant and above · All categories") and opens to its selects: the time window (the server's 24 h, or 12, 6, 3 or 1 h; the hotspot counts are read for the chosen window), the severity floor (Conflicts only; significant and above by default) and the category. The News tab counts the reports currently shown on the map (`feed.mapCount`). In a local view, the News tile in Inspect shows the overlay's status or update age with the caption “On the map”. **Conflicts**: hotspot chips with counts, the chosen event, and a continuous feed, newest first. **Local**, while the camera is below 3,000 km: every report in the area at the view centre, newest first, named at the top ("News from …") and outlined on the globe, which then shows those reports instead of the hotspots' news; at sea, reports within 500 km. A disputed area of the bundled list (11, see `src/data/local_data/natural_earth/README.md`), or a territory Natural Earth gives no country code (Somaliland, Northern Cyprus and others), is named as itself and read from no country's outlets; elsewhere Natural Earth's default country lines apply. Each card shows the publisher's picture when the event has one (hotlinked, no referrer, publisher credited), the headline (a model's English headline marked as such), a mono meta line (severity marker, category, place, sources, age), who reported it, attestation and media chips, and the service it came through ("via GDELT Project"). Open, a card plays the post's clip on request. A click flies the camera straight down from 150 km and selects the report.
+- **List.** News's list in Context (`src/ui/newsPanel.js`, `src/ui/news/`; a tab while the layer is on) has two sections and one folded **Filters** row under their chips that reads what is chosen ("Last 24 h · Significant and above · All categories") and opens to its selects: the time window (the server's 24 h, or 12, 6, 3 or 1 h; the hotspot counts are read for the chosen window), the severity floor (Conflicts only; significant and above by default) and the category. The News tab counts the reports currently shown on the map (`feed.mapCount`). In a local view, the News tile in Inspect shows the overlay's status or update age with the caption “On the map”. **Conflicts**: hotspot chips with counts, the chosen event, and a continuous feed, newest first. **Local**, while the camera is below 3,000 km: every report in the area at the view centre, newest first, named at the top ("News from …") and outlined on the globe, which then shows those reports instead of the hotspots' news; at sea, reports within 500 km. A disputed area of the bundled list (11, see `src/data/local_data/natural_earth/README.md`), or a territory Natural Earth gives no country code (Somaliland, Northern Cyprus and others), is named as itself and read from no country's outlets; elsewhere Natural Earth's default country lines apply. Each card shows the publisher's picture when the event has one (hotlinked, no referrer, publisher credited), the headline (a model's English headline marked as such), a mono meta line (severity marker, category, place, sources, age), who reported it, when it was published (UTC), attestation and media chips, and the service it came through ("via GDELT Project"). Open, a card plays the post's clip on request. A click flies the camera straight down from 150 km and selects the report.
 - **Notices.** A section whose key the server lacks says "{provider} key required" and names the variable; a refused key says "{provider} refused its key"; a spent daily allowance says "{provider} limit reached for today". The other section keeps working.
 - **Source.** `sources.news` (`createNewsSource`, export `./layers/news/source`) reads same-origin `/api/news/*` with a 15 s timeout, a 4 MiB cap and record-by-record validation; `newsQueryAllowed` lets a host admit exactly the client's requests. Core's local server (`server/providers/news.js`) forwards only those GET requests to `GEV_NEWS_ORIGIN` when it is set.
 - **Built-in backend.** With `GEV_NEWS_ORIGIN` unset, Core answers the same routes itself (`server/providers/news/keyed.js`). **Conflicts** needs no key: the last 24 h of GDELT 2.0 event exports (15-minute files on `data.gdeltproject.org`, about 100 KB each), physical violence only (CAMEO roots 18–20), one report per story with copies of one agency story merged, placed at GDELT's location for it (a town the article's words name beats a bare country). Titles are the article's page title from GDELT's GKG export of the same quarter hour (about 6 MB each) for the newest 3 h, else the words of the article's address; GDELT's actor coding is never shown. With `LIVEUAMAP_API_KEY`, Liveuamap's mapped items stand beside GDELT's. **Local** reads World News API (`WORLDNEWSAPI_KEY`) by the source country at the view centre, once per country every 30 minutes (about 1.5 points a read, at most `WORLDNEWSAPI_DAILY_READS` reads a day, default 30), plus the Conflicts reports placed inside the area. A country's own stories keep World News API's category (politics, business, else other) and no severity: the rules read fighting and crises, and everyday headlines mislead them. Areas come from the bundled Natural Earth countries and disputed areas (`server/providers/news/areas.js`). Conflicts' categories, relevance and severity are bundled rules (`categorize.js`); a news server may replace them. A read with nothing current to serve (GDELT's, Liveuamap's or a country's) is waited for at most 10 s, under the client's 15 s timeout, and goes on past that for the next refresh. Meanwhile GDELT serves the exports read so far and Conflicts serves GDELT without Liveuamap; Local in a country answers unavailable (502) until its outlets' read lands, and serves them without the Conflicts reports while those are missing. A section left with nothing answers unavailable, and a refused key stays refused. A country's World News API news is kept for at most 1 hour and then deleted; a request that never reached World News API is not counted against the day's reads. A story with neither a page title nor words in its address is minor (GDELT's code alone), so it is not listed under Conflicts, and the hotspot counts leave minor reports out. The routes sit behind the cross-site gate for key-spending routes (`sameSiteGated`), a request line that is no URL answers 400, and a news server's 503 key states (`no_key`, `key_rejected`, `key_quota`) and `news_not_configured` are relayed as they are.
@@ -10015,7 +10080,7 @@ chosen area, or its matching half at the date line. The tile marks coverage
 at the view center as unknown.
 
 - The layer sits in the Data Layers panel's Cameras group beside Cameras (CCTV); Mapped ALPR Cameras is in the Infrastructure group.
-- DATA ▸ **Recent Imagery** (`recent-imagery`, `src/layers/recentImagery/`) lists the last 30 UTC days of imagery for a selected box and drapes the days you pick: HLS S30 (Sentinel-2) and L30 (Landsat 8/9) at 30 m, and the VIIRS NOAA-21 daily overview at 250 m. Keyless and browser-direct: NASA CMR for which days have HLS granules in the box (`catalog.js`, both collections concurrently, paged with `CMR-Search-After` up to 2,000 records each, `truncated` against CMR `hits`, and `truncatedProducts` naming the capped collections), GIBS WMTS for tiles, Worldview Snapshots for thumbnails and exports. While the layer is off, Context also reads CMR for the view, one page per collection (see the Context paragraph). CMR gets a box across the dateline as one bounding box with west > east and reads it as the short box. NASA days use Worldview's `Data-Present` header because GIBS answers an empty tile with HTTP 200 and an empty JPEG overview would drape black. Sentinel-2 uses scene footprints and decoded previews to confirm coverage. A day confirmed empty never drapes.
+- DATA ▸ **Recent Imagery** (`recent-imagery`, `src/layers/recentImagery/`) lists the last 30 UTC days of imagery for a selected box and drapes the days you pick: HLS S30 (Sentinel-2) and L30 (Landsat 8/9) at 30 m, and the VIIRS NOAA-21 daily overview at 250 m. Keyless and browser-direct: NASA CMR for which days have HLS granules in the box (`catalog.js`, both collections concurrently, paged with `CMR-Search-After` up to 2,000 records each, `truncated` against CMR `hits`, and `truncatedProducts` naming the capped collections), GIBS WMTS for tiles, Worldview Snapshots for thumbnails and exports. While the layer is off, Context also reads the view: one CMR page per collection and, within 200 km, one Earth Search page (see the Context paragraph). CMR gets a box across the dateline as one bounding box with west > east and reads it as the short box. NASA days use Worldview's `Data-Present` header because GIBS answers an empty tile with HTTP 200 and an empty JPEG overview would drape black. Sentinel-2 uses scene footprints and decoded previews to confirm coverage. A day confirmed empty never drapes.
 - **Looking back for a clear day.** When the final 30-day answer holds no clear day (`rankLatest`'s first tier: an optical day covering the box with every scene at or under min(20 %, Max cloud) known cloud), one more search covers days 31–90 with the same optical sources, never VIIRS (`lookbackWindow`, ending 1 ms before the 30-day window's first UTC midnight). Up to three clear older days join the list (`older: true`), and START HERE takes the newest of them. It runs only while the layer is on, and never after a failed, capped or cut-off 30-day answer, which says nothing of older days. A new box, DETAIL or source change searches again; a Max cloud change filters the cached answer again without a request, and keeps a drape or pick that still qualifies. Pinned older days stay listed. Voice `find_imagery` uses the 30-day days only. START HERE's line, and the card of a site opened with **Recent imagery here**, say how old the clear day is (`newest clear day · 31 days ago`) or that none was found in the window actually searched (`no clear day in 90 days · newest shown, 43% cloud`, or `30 days` after a failed look-back; nothing after an incomplete 30-day answer). The sentence is empty while either search runs, and a partial day or a 10 m day picked over a newer 30 m one keeps its own reason.
 - **Sentinel-2 at 10 m.** The DETAIL switch in the data-panel row sets the coarsest resolution listed. The 10 m tier lists Sentinel-2 only, 30 m adds HLS, and 250 m adds the VIIRS overview. A pick holds for the session, and voice `setSources` counts as a pick. Earth Search lists Sentinel-2 L2A for boxes up to 200 km across while the S2 source is on (every DETAIL tier; voice can turn it off). NASA days can appear while Earth Search is still running. The 10 m tier asks Earth Search only; picking 30 m or 250 m then searches NASA. A deadline of 10 seconds bounds the search, which keeps complete days from earlier pages on failure. The search stops at 400 scenes or 10 pages and drops its oldest, possibly incomplete, day when complete newer days are available.
 - **Sentinel-2 images.** The worker places each scene's `preview.jpg` by its raster grid. It reads true-colour GeoTIFF ranges to draw map tiles and export the box in row bands, at native 10 m up to about 4,000 px a side. The footer gives the credit and pixel scale. The PNG also carries the credit in its Copyright text. The Copernicus credit, like the NASA credit, is in the Data attribution list, not on the map's credit line. The imagery tool names the newest 10 m day beside the NASA image. Voice accepts `source: s2`.
@@ -11218,7 +11283,14 @@ unless its plugin hands the application a map engine of its own
 - Esri World Imagery as `xyz` imagery to its deepest level (23); Esri's "Map
   data not yet available" picture is answered as a missing tile, so the
   parent's imagery stays, and a refused tile counts toward the fallback to
-  OSM. OSM as `xyz` imagery to level 19.
+  OSM. OSM as `xyz` imagery to level 19. On Cesium, an imagery layer with
+  `fetchTile` (keyless Esri, a host's weather frames, a host's library tiles
+  through `library.fetchTile`) fetches through Cesium's request scheduler, as
+  Cesium's own map tiles do. Each tile holds one of its URL's server slots (18
+  per server by default) until it settles, while it `defer`s too. A tile
+  declined for want of a slot is asked again on a later frame. The orbital
+  look-ahead only fetches such a layer's tiles: they are not decoded or
+  passed to `tileTransform`.
 - Cesium ion's world imagery as `world` imagery; on Cesium that is Bing
   through ion, its tiles over HTTPS on any page, with ion's credits
   (`src/render/cesium/mapImagery.js`).

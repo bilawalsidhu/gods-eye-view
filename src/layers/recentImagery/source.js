@@ -163,7 +163,8 @@ export function createRecentImagerySource({
      * search is an error entry. s2Cutoff is the day on or before which a cap,
      * failure or timeout may have left days out, or null. onEarly receives the
      * NASA days first when Sentinel-2 is still searching. Pass nasa: false to
-     * skip the NASA catalogs.
+     * skip the NASA catalogs, s2MaxItems to cap the Sentinel-2 read, and
+     * preconnect: false when no file will be read from it.
      */
     async search({
       box,
@@ -173,6 +174,8 @@ export function createRecentImagerySource({
       s2: wantS2 = true,
       nasa: wantNasa = true,
       maxRecords,
+      s2MaxItems,
+      preconnect: wantPreconnect = true,
       onEarly,
     } = {}) {
       const validated = validateBox(box);
@@ -182,7 +185,7 @@ export function createRecentImagerySource({
         tenMetreAllowed(validated.box) &&
         Number.isFinite(new Date(now).getTime());
       const searchNasa = Boolean(wantNasa);
-      if (searchS2)
+      if (searchS2 && wantPreconnect)
         try {
           preconnect(PRODUCTS.S2.stac.assetOrigin);
         } catch {
@@ -196,6 +199,7 @@ export function createRecentImagerySource({
             fetchImpl: stacFetchImpl,
             signal,
             deadlineMs: s2DeadlineMs,
+            maxItems: s2MaxItems,
             setTimeoutImpl,
             clearTimeoutImpl,
           })
@@ -220,6 +224,7 @@ export function createRecentImagerySource({
       return {
         candidates: mergeCandidates([found.candidates, candidates]),
         truncated: found.truncated,
+        truncatedProducts: found.truncatedProducts,
         s2Cutoff: stac.cutoff,
         errors: stac.error
           ? [...found.errors, { product: 'S2', message: stac.error }]

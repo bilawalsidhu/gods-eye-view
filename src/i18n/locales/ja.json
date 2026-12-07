@@ -3541,6 +3541,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "セッション終了時に処理中の応答があったため、使用量は不完全です。",
   "Use OPENAI_API_KEY for the next cloud voice session": "次回のクラウド音声セッションでOPENAI_API_KEYを使用",
   "Use an empty JSON token request": "空のJSONトークンリクエストを使用してください",
+  "Shared layer selection could not be restored": "共有されたレイヤー選択を復元できませんでした",
   "Use ordinary flight": "通常の飛行を使用",
   "Use the current view as the Stories card image": "現在の表示をストーリーカードの画像にする",
   "Use the current view as the box": "現在のビューを範囲として使用",
@@ -4268,9 +4269,6 @@
   "{count} filters on": {
     "other": "{count}件のフィルター適用中"
   },
-  "{count} flights within {radius} km of {place}": {
-    "other": "{place}から半径{radius} km以内に{count}便"
-  },
   "{count} heard": {
     "other": "受信 {count}機"
   },
@@ -4855,5 +4853,7 @@
   "That rectangle has no area — drag further.": "この長方形には面積がありません。もっと離してドラッグしてください。",
   "Rectangle": "長方形",
   "Freehand": "フリーハンド",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "地図上に描く：点をクリック（ダブルクリックかEnterで完了）、または長方形やフリーハンドの輪郭をドラッグ。Escで取り消し"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "地図上に描く：点をクリック（ダブルクリックかEnterで完了）、または長方形やフリーハンドの輪郭をドラッグ。Escで取り消し",
+  "Select a report first": "先に記事を選択してください",
+  "Published {time}": "公開日時 {time}"
 }

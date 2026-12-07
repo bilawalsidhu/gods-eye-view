@@ -10,21 +10,17 @@ import { countryName } from '../data/wikidataCities.js';
 // src/ui/omnibarRows.test.mjs.
 
 import { isAirportCountryCode } from '../data/airports.js';
-import {
-  formatDate,
-  formatNumber,
-  getLocale,
-  msg,
-  t,
-  tn,
-} from '../i18n/index.js';
+import { formatNumber, getLocale, msg, t, tn } from '../i18n/index.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
 import { minPlaceChars } from '../search/placeSuggestions.js';
+import { frpNumber } from './contextTime.js';
+import { distanceText } from './distanceText.js';
 import { shownLayerName } from './layerNames.js';
 import { featureGuideFor } from './omnibarGuide.js';
 import { enterDefault, isPlaceWord, orderForEnter } from './omnibarEnter.js';
 import { workflowAsk, workflowRow } from './omnibarWorkflows.js';
 import {
+  CALLSIGN,
   RECENT_WORDS,
   hasActionVerb,
   isPanelText,
@@ -813,8 +809,7 @@ const LOOKUP_ICONS = {
   camera: 'videocam',
 };
 
-export const CALLSIGN =
-  /^(?:[a-z]{2,3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}|[0-9a-f]{6})$/i;
+export { CALLSIGN };
 
 // "villages near Manor", "towns around here": answered from the bundled packs.
 export const VILLAGES =
@@ -1019,10 +1014,11 @@ function countNearRow(request, result) {
       kind: 'count-near-select',
       label: request.cameraList
         ? t('Cameras')
-        : request.strictFire
+        : request.minFrp !== undefined
           ? layer.shown
           : t('Count near {place}', { place }),
-      hint: request.cameraList || request.strictFire ? place : undefined,
+      hint:
+        request.cameraList || request.minFrp !== undefined ? place : undefined,
     };
   if (result?.state === 'off')
     return {
@@ -1043,31 +1039,24 @@ function countNearRow(request, result) {
     };
 
   const value = result.value;
+  const floor = request.minFrp;
   const labels = {
     count: formatNumber(value),
     radius: formatNumber(result.radius),
     place,
   };
-  const label =
-    layer.id === 'flights'
-      ? tn(
-          value,
-          '{count} flight within {radius} km of {place}',
-          '{count} flights within {radius} km of {place}',
-          labels,
-        )
-      : tn(
-          value,
-          '{layer}: {count} item within {radius} km of {place}',
-          '{layer}: {count} items within {radius} km of {place}',
-          { ...labels, layer: layer.shown },
-        );
+  const label = tn(
+    value,
+    '{layer}: {count} item within {radius} km of {place}',
+    '{layer}: {count} items within {radius} km of {place}',
+    { ...labels, layer: layer.shown },
+  );
   return {
     ...row,
     where,
     kind: 'count-near-open',
     label,
-    hint: request.strictFire ? `> ${formatNumber(20)} MW` : t('Go there'), // i18n-ignore: comparison operator and SI unit
+    hint: floor === undefined ? t('Go there') : `> ${formatNumber(floor)} MW`, // i18n-ignore: comparison operator and SI unit
   };
 }
 
@@ -1098,7 +1087,11 @@ export function createOmnibar({
         line,
         plain,
         minMagnitude,
-        parsed: parseOmnibar(plain, matchLayers, { isEntity }),
+        // A line with an earthquake magnitude floor is no count-near question.
+        parsed: parseOmnibar(plain, matchLayers, {
+          isEntity,
+          countNear: minMagnitude === null,
+        }),
       });
     }
     return cache.get(line);
@@ -1687,7 +1680,8 @@ export function createOmnibar({
    *   selection?: ?{title: string, layerName: string, canFollow: boolean, canCockpit: boolean},
    *   viewPlace?: ?{name: string, state?: string, country?: string},
    *   counted?: ?{count: number, what: string, placeName: string, place: object, layer: object},
-   *   nearCount?: ?{state: string, place?: object, value?: number, radius?: number, label?: string},
+   *   nearCount?: ?{state?: 'loading'|'missing'|'ready'|'off'|'unavailable'|'not-loaded'|'count', place?: object, value?: number, radius?: number, label?: string, items?: Array<object>, results?: Array<{layer: object, result: object}>},
+   *   newsReport?: () => ?{title: string, publisher: string, published: string, sources: string, grouped: Array<{title: string, publisher: string}>},
    *   airport?: ?object,
    *   workflows?: Array<object>,
    * }} context
@@ -1722,68 +1716,52 @@ export function createOmnibar({
         defaultIndex: enterDefault(ordered, line, parsed, enterContext),
       };
     };
+    const news = all().find(({ id }) => id === 'news');
     if (
+      news &&
       /^(?:what are the latest|any new|what(?:'s| is) new)(?: developments?)? (?:on|in|around|near) (?:the )?str(?:ait|iat) of hormuz[?？؟]*$/i.test(
         line,
       )
-    ) {
-      return {
-        rows: [
-          {
-            key: 'news-hormuz',
-            kind: 'news-hormuz',
-            icon: 'newspaper',
-            label: t('Iran–Hormuz'),
-            hint: t('News'),
-          },
-        ],
-        defaultIndex: 0,
-      };
-    }
+    )
+      return finish([
+        {
+          key: 'news-hormuz',
+          kind: 'news-hormuz',
+          icon: 'newspaper',
+          label: t('Iran–Hormuz'),
+          hint: t('News'),
+          hotspot: 'iran-hormuz',
+          enabled: Boolean(news.enabled),
+        },
+        askRow(text),
+      ]);
     const reportQuestion =
       /^(when was the selected (?:story|report) published|which reports share this event grouping)[?？؟]*$/i.exec(
         line,
       );
-    const selectedReport = reportQuestion && context.newsReport?.();
-    if (reportQuestion && !selectedReport)
-      return {
-        rows: [
-          {
-            key: 'news-unavailable',
-            kind: 'count-near-status',
-            icon: 'newspaper',
-            label: t('Unavailable'),
-          },
-        ],
-        defaultIndex: -1,
-      };
     if (reportQuestion) {
-      const report = selectedReport;
-      const date = Date.parse(report.publishedAt);
-      const publication = reportQuestion[1].toLowerCase().startsWith('when');
-      const reports = publication ? [report] : [report, ...report.grouped];
-      const rows = reports.map((entry, index) => ({
+      const report = context.newsReport?.();
+      const answer = (label, hint, index = 0) => ({
         key: `news-report:${index}`,
         kind: 'news-inspect',
         icon: 'newspaper',
-        label:
-          publication && !Number.isFinite(date)
-            ? t('Unavailable')
-            : entry.title,
-        hint:
-          publication && Number.isFinite(date)
-            ? formatDate(date, {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-                hour: 'numeric',
-                minute: 'numeric',
-                timeZone: 'UTC',
-                timeZoneName: 'short',
-              })
-            : entry.publisher,
-      }));
-      return { rows, defaultIndex: 0 };
+        label,
+        hint,
+      });
+      const answers = !report
+        ? [answer(t('Select a report first'))]
+        : reportQuestion[1].toLowerCase().startsWith('when')
+          ? [answer(report.published || t('Unavailable'), report.title)]
+          : [
+              answer(
+                report.title,
+                [report.publisher, report.sources].filter(Boolean).join(' · '),
+              ),
+              ...report.grouped.map((entry, index) =>
+                answer(entry.title, entry.publisher, index + 1),
+              ),
+            ];
+      return finish([...answers, askRow(text)]);
     }
     if (parsed.countNear) {
       const request = parsed.countNear;
@@ -1801,19 +1779,32 @@ export function createOmnibar({
             };
           })
         : [countNearRow(request, answer)];
-      if (request.strictFire && Array.isArray(answer?.items)) {
+      if (request.minFrp !== undefined && Array.isArray(answer?.items)) {
         list.push(
-          ...answer.items.map((item) => ({
-            key: `fire-near:${item.key}`,
-            kind: 'entity',
-            icon: 'local_fire_department',
-            identity: item.identity,
-            label:
-              item.identity.label || item.identity.name || request.layer.shown,
-          })),
+          ...answer.items.map((item) => {
+            const frp = item.identity.record?.frp;
+            return {
+              key: `fire-near:${item.key}`,
+              kind: 'entity',
+              icon: 'local_fire_department',
+              identity: item.identity,
+              label: entityTitle(item) || request.layer.shown,
+              hint: [
+                Number.isFinite(frp)
+                  ? t('{n} MW', { n: frpNumber(frp) })
+                  : null,
+                Number.isFinite(item.distanceKm)
+                  ? distanceText(item.distanceKm)
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            };
+          }),
         );
       }
-      return finish(list);
+      // The count rows stay first: Enter and a pending selection run them.
+      return finish([...list, askRow(text)]);
     }
     const coordinates = placeCoordinates(text, parsed);
     const onlyPlace = parsed.steps.length === 1 && coordinates;
@@ -1996,7 +1987,9 @@ export function createOmnibar({
    * that names a place, or the whole line when it may be one name
    * ("Satellite Beach", "Home, Washington"). Never a question,
    * a pasted sentence, a command, coordinates, a callsign, a switch or
-   * "villages near …".
+   * "villages near …". The place part of a count question goes too
+   * (countNearIntent): never coordinates, a callsign or a word such as "me"
+   * or "here".
    */
   function placeQuery(typed) {
     const text = String(typed || '').trim();
@@ -2006,7 +1999,7 @@ export function createOmnibar({
     if (/^[0-9a-f]{6}$/i.test(line) || CALLSIGN.test(line.replace(/\s+/g, '')))
       return null;
     const near = read(line).parsed.countNear;
-    if (near) return near.place;
+    if (near) return near.point ? null : near.place;
     if (line.includes('?')) return null;
     if (VILLAGES.test(line) || exactCommand(line) || coordinateTarget(line))
       return null;

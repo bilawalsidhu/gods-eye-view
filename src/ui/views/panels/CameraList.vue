@@ -115,7 +115,7 @@ const matchesCity = computed(() => {
 const searching = computed(() => Boolean(contextNeedle.value));
 const scoped = computed(() => {
   const items = catalog.value.items;
-  if (props.near) return {
+  if (props.near && !searching.value) return {
     scope: 'near',
     items: ranked(items, (camera) => greatCircleKm(props.near, camera))
       .filter(({ distanceKm }) => distanceKm <= contextRadiusKm.value),
@@ -162,7 +162,7 @@ const scopeText = computed(() => {
     context: 'Cameras list',
     n: formatNumber(scope === 'near' ? scoped.value.items.length : catalog.value.items.length),
   });
-  if (scope === 'near') return `${props.near.name} · ${formatNumber(contextRadiusKm.value)} km · ${loaded}`;
+  if (scope === 'near') return [props.near.name, distanceText(contextRadiusKm.value), loaded].join(' · ');
   return scope === 'search' ? loaded : [inspectorScopeLabel(scope), loaded].join(' · ');
 });
 const catalogCities = computed(() => cityChoices(catalog.value.items));
@@ -197,6 +197,9 @@ watch(
     return {
       state,
       scope: scoped.value.scope,
+      ...(scoped.value.scope === 'near' && {
+        near: { name: props.near.name, lat: props.near.lat, lon: props.near.lon, radiusKm: contextRadiusKm.value },
+      }),
       loadedCount: catalog.value.items.length,
       count: inView ? ids.filter((id) => inView.has(id)).length : ids.length,
       items: (list.value?.visiblePageRows ?? []).slice(0, 5).map((camera) => {

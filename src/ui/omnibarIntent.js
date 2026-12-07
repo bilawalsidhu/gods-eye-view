@@ -14,6 +14,7 @@ import {
   resolveAirlinePrefixes,
 } from '../data/spotlight.js';
 import { parseCoordinateQuery } from '../search/coordinateParser.js';
+import { countsNear } from './contextNearby.js';
 
 /** Visual styles, by the words people use for them. */
 const STYLES = [
@@ -614,43 +615,73 @@ function takeFirst(clause, table) {
   return null;
 }
 
-// The target after the preposition is a single name. Its words never
-// become commands, even in places such as Clear Lake or Show Low.
+/** A flight's callsign or a hex transponder code, as typed. */
+export const CALLSIGN =
+  /^(?:[a-z]{2,3}\d{1,4}[a-z]{0,2}|n\d{1,5}[a-z]{0,2}|[0-9a-f]{6})$/i;
+
+// The words after the preposition (or after a filler such as "in the air
+// near") are one place name; they never become commands (Clear Lake, Show
+// Low). A tail that names no place (the asker, the view, a time, a height,
+// a callsign) leaves the line to the usual reading and Ask GEV.
 const COUNT_NEAR =
-  /^(how many|number of|count) (.+?) (?:near|around|above|over|in|at) (.+?)[?？؟]*$/i;
+  /^(how many|number of|count) (.+?) (?:near|around|above|over|in|at) (.+)$/i;
+const COUNT_FILLER =
+  /^(?:the air|the sky|orbit|space|anchor|port|sea)(?: right now| now)? (?:near|around|above|over|in|at) (.+)$/i;
+const NO_PLACE =
+  /^(?:me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water)\b.*|orbit|space|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now)$/i;
+const MEASURE =
+  /^\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)$/i;
+
+/**
+ * The place a count question's tail names: `{place, point?}` (`point` for
+ * coordinates), or null when it names none.
+ */
+function countPlace(tail) {
+  const place = tail.trim().replace(COUNT_FILLER, '$1').trim();
+  const point = parseCoordinateQuery(place);
+  if (point) return { place, point: { lat: point.lat, lon: point.lon } };
+  if (
+    NO_PLACE.test(place) ||
+    MEASURE.test(place) ||
+    CALLSIGN.test(place.replace(/\s+/g, ''))
+  )
+    return null;
+  return { place };
+}
 
 function countNearIntent(raw, matchLayers) {
+  const line = tidy(raw).replace(/[?？؟]+$/, '');
+  // A place that fits in a name: not too long, no question, some letter.
+  const placeFits = (place) =>
+    raw.length <= 200 &&
+    place.split(' ').length <= placeWordLimit(place) &&
+    !/[?？؟]/.test(place) &&
+    /[\p{L}\p{N}]/u.test(place);
   const camera =
-    /^(?:can you )?open (?:the )?(?:public )?(?:camera|cctv) list near (.+?)[?？؟]*$/i.exec(
-      tidy(raw),
+    /^(?:can you )?open (?:the )?(?:public )?(?:camera|cctv) list near (.+)$/i.exec(
+      line,
     );
   const fire =
-    /^show only high-confidence fire detections above 20 mw near (.+?)[?？؟]*$/i.exec(
-      tidy(raw),
+    /^show only high-confidence fire detections above (20) mw near (.+)$/i.exec(
+      line,
     );
   if (camera || fire) {
     const id = camera ? 'cctv' : 'local-firms';
     const layer = matchLayers(camera ? 'cctv' : 'fire').find(
       (match) => match.id === id,
     );
-    const place = (camera || fire)[1].trim();
-    if (
-      !layer ||
-      raw.length > 200 ||
-      place.split(' ').length > placeWordLimit(place) ||
-      /[?？؟]/.test(place)
-    )
-      return null;
+    const where = countPlace(camera ? camera[1] : fire[2]);
+    if (!layer || !where || !placeFits(where.place)) return null;
     return {
       layer,
-      place,
+      ...where,
       enable: true,
-      ...(camera ? { cameraList: true } : { strictFire: true }),
+      ...(camera ? { cameraList: true } : { minFrp: Number(fire[1]) }),
     };
   }
-  const match = COUNT_NEAR.exec(tidy(raw));
+  const match = COUNT_NEAR.exec(line);
   if (!match) return null;
-  const [, verb, what, where] = match;
+  const [, verb, what, tail] = match;
   const subject = lowerEach(what.replace(/^the | (?:are|is)$/gi, ''));
   const [layer] = matchLayers(subject);
   const terms = subject.split(/\s+and\s+/);
@@ -661,16 +692,21 @@ function countNearIntent(raw, matchLayers) {
       : [];
   if (!layers.length || !layers.every(named)) return null;
   if (layers.length === 2 && layers[0].id === layers[1].id) return null;
-  const place = where.trim();
-  const valid =
-    raw.length <= 200 &&
-    place.split(' ').length <= placeWordLimit(place) &&
-    !/[?？؟]/.test(place) &&
-    /[\p{L}\p{N}]/u.test(place);
+  // Only layers whose loaded data can certify a count; others stay questions.
+  if (!layers.every((each) => countsNear(each.id))) return null;
+  // "quakes above M5 in Japan" is a magnitude floor, read as on main.
+  if (
+    layers.some((each) => MAGNITUDE_LAYERS.test(String(each.id))) &&
+    MAGNITUDE.test(line)
+  )
+    return null;
+  const where = countPlace(tail);
+  if (!where) return null;
   return {
     layer: layers[0],
     ...(layers.length === 2 && { layers }),
-    place: valid ? place : null,
+    ...where,
+    place: placeFits(where.place) ? where.place : null,
     enable: verb.toLowerCase() === 'count',
   };
 }
@@ -679,19 +715,21 @@ function countNearIntent(raw, matchLayers) {
  * Read one line into a plan.
  * @param {string} text What was typed.
  * @param {(term: string) => Array<{id: string, shown: string, enabled: boolean, score: number}>} matchLayers
+ * @param {{isEntity?: (text: string) => boolean, countNear?: boolean}} [options]
+ *   `countNear: false` skips the count question ("how many X near Y").
  * @returns {{steps: Array<object>, question: boolean}}
  */
 export function parseOmnibar(
   text,
   matchLayers,
-  { isEntity = () => false } = {},
+  { isEntity = () => false, countNear: readsCount = true } = {},
 ) {
   const raw = String(text || '').trim();
   const line = tidy(lowerEach(raw)).replace(
     /\b(black[- ]and[- ]white|b ?& ?w)\b/g,
     'noir',
   );
-  const countNear = countNearIntent(raw, matchLayers);
+  const countNear = readsCount ? countNearIntent(raw, matchLayers) : null;
   if (countNear)
     return {
       steps: [],
@@ -1236,9 +1274,9 @@ export function magnitudeFloor(text, matchLayers) {
   const match = raw.match(MAGNITUDE);
   if (!match) return { text: raw, minMagnitude: null };
   const plain = tidy(raw.replace(match[0], ' '));
-  const layer = parseOmnibar(plain, matchLayers).steps.find(
-    (step) => step.kind === 'layer',
-  )?.layer;
+  const layer = parseOmnibar(plain, matchLayers, {
+    countNear: false,
+  }).steps.find((step) => step.kind === 'layer')?.layer;
   return layer && MAGNITUDE_LAYERS.test(String(layer.id))
     ? { text: plain, minMagnitude: Number(match[1]) }
     : { text: raw, minMagnitude: null };

@@ -60,6 +60,8 @@ import {
   CONTEXT_SHOW_VIEW_EVENT,
 } from './contextEvents.js';
 import { placeIdentity, placePin } from './placeCard.js';
+import { photonResultTypes } from '../keylessGeocoder.js';
+import { resetPlaceSuggestions } from '../search/placeSuggestions.js';
 import { useSpaceMissionsStore } from './stores/spaceMissions.js';
 import { useLayerCountsStore } from './stores/layerCounts.js';
 import { createLayerCounts } from './layerCounts.js';
@@ -16036,7 +16038,7 @@ test('a folded Flights card with only overhead aircraft counts them under Overhe
   assert.equal(block.querySelector('strong').textContent, '1');
   assert.match(block.getAttribute('aria-label'), /Overhead within 50 km · 1$/);
   assert.doesNotMatch(block.getAttribute('aria-label'), /None nearby/);
-  const nearby = cards.countNear(cards.card, 'flights');
+  const nearby = cards.countNear('flights');
   assert.equal(nearby.radius, 25);
   assert.equal(nearby.value, 0);
 });
@@ -18330,7 +18332,6 @@ test('a search with Recent Imagery in Inspect adds no Recent Imagery item card',
 });
 
 test('countNear reports settled zero, loading, unavailable and uncovered feeds separately', async (t) => {
-  const target = { name: 'Austin', latitude: HERE.lat, longitude: HERE.lon };
   const flights = flightsOn([], { lastUpdate: null });
   const ships = {
     id: 'ais-live-vessels',
@@ -18344,7 +18345,8 @@ test('countNear reports settled zero, loading, unavailable and uncovered feeds s
   };
   const { cards, notifyLayers } = fixture(t, [flights, ships]);
   setContextRadiusKm(25);
-  const count = () => cards.countNear(target, 'flights');
+  assert.ok(cards.select(placeIdentity({ name: 'Austin', ...HERE })));
+  const count = () => cards.countNear('flights');
   assert.equal(count().state, 'loading');
   flights.stats = { count: 0, status: 503 };
   notifyLayers();
@@ -18361,32 +18363,30 @@ test('countNear reports settled zero, loading, unavailable and uncovered feeds s
     radius: 25,
     label: 'Austin',
   });
-  cards.setView(localView());
-  assert.equal(cards.countNear('view', ships.id).state, 'not-loaded');
+  // The vessels' loaded area is at Singapore, not around Austin.
+  assert.equal(cards.countNear(ships.id).state, 'not-loaded');
   ships.stats.keyRequired = true;
-  assert.equal(cards.countNear(target, ships.id).state, 'unavailable');
+  assert.equal(cards.countNear(ships.id).state, 'unavailable');
   ships.stats.keyRequired = false;
   ships.stats.loadedCountArea = { ...HERE, radiusKm: 10 };
   assert.equal(
-    cards.countNear(target, ships.id).state,
+    cards.countNear(ships.id).state,
     'unavailable',
     'moving cannot make the loaded radius larger than the requested radius',
   );
   ships.stats.loadedCountArea = { ...HERE, lat: HERE.lat + 0.2, radiusKm: 30 };
   assert.equal(
-    cards.countNear(target, ships.id).state,
+    cards.countNear(ships.id).state,
     'not-loaded',
     'the whole circle must be covered',
   );
   ships.stats.loadedCountArea = { ...HERE, radiusKm: 30 };
-  assert.equal(cards.countNear(target, ships.id).value, 0);
-  ships.stats.loadedCountArea = false;
-  assert.equal(cards.countNear(target, ships.id).state, 'unavailable');
+  assert.equal(cards.countNear(ships.id).value, 0);
   ships.stats.loadedCountArea = undefined;
-  assert.equal(cards.countNear(target, ships.id).state, 'unavailable');
+  assert.equal(cards.countNear(ships.id).state, 'unavailable');
   ships.stats.loadedCountArea = { ...HERE, radiusKm: 30 };
   ships.stats.partial = true;
-  assert.equal(cards.countNear(target, ships.id).state, 'unavailable');
+  assert.equal(cards.countNear(ships.id).state, 'unavailable');
   flights.stats = {
     ...flights.stats,
     source: 'adsb.lol',
@@ -18413,10 +18413,9 @@ test('countNear reports settled zero, loading, unavailable and uncovered feeds s
     source: 'OpenSky',
     loadedCountArea: undefined,
   };
-  const selected = placeIdentity({ name: 'Austin', ...HERE });
-  assert.ok(cards.select(selected));
+  cards.setView(localView());
   await settleInspectorIndex();
-  assert.equal(cards.countNear(selected, 'flights').value, 0);
+  assert.equal(cards.countNear('flights').value, 0);
 });
 
 test('a strict FIRMS count checks raw confidence and excludes the FRP boundary and unknown readings', (t) => {
@@ -18434,6 +18433,7 @@ test('a strict FIRMS count checks raw confidence and excludes the FRP boundary a
     ].map((record, index) => ({ ...HERE, id: String(index), ...record })),
   };
   const { cards } = fixture(t, [fires]);
+  assert.ok(cards.select(placeIdentity({ name: 'Austin', ...HERE })));
   const layer = cards.layerModule(fires.id);
   layer.getParams = () => ({ confidence: 'high', minFrp: 20 });
   layer.getNearbyContextPoints = () => ({
@@ -18441,7 +18441,7 @@ test('a strict FIRMS count checks raw confidence and excludes the FRP boundary a
     recordForPoint: (point) => ({ ...point, confidence: 'Display label' }),
   });
   setContextRadiusKm(25);
-  const report = cards.countNear(HERE, fires.id, { minFrpExclusive: 20 });
+  const report = cards.countNear(fires.id, { minFrpExclusive: 20 });
   assert.equal(report.state, 'count');
   assert.equal(report.value, 1);
   assert.equal(report.items[0].identity.record.frp, 20.1);
@@ -18451,7 +18451,7 @@ test('a strict FIRMS count checks raw confidence and excludes the FRP boundary a
     throw new Error('read failed');
   };
   assert.equal(
-    cards.countNear(HERE, fires.id, { minFrpExclusive: 20 }).state,
+    cards.countNear(fires.id, { minFrpExclusive: 20 }).state,
     'unavailable',
   );
 });
@@ -18464,7 +18464,7 @@ test('countNear uses a selected entity as the center and leaves it out of its ow
   const { cards } = fixture(t, [flights]);
   setContextRadiusKm(25);
   assert.ok(cards.select({ layerId: 'flights', id: 'alpha' }));
-  assert.equal(cards.countNear(cards.card.identity, 'flights').value, 1);
+  assert.equal(cards.countNear('flights').value, 1);
   assert.equal(cards.card.identity.id, 'alpha');
 });
 
@@ -18481,6 +18481,10 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
   );
   flights.enabled = false;
   const asks = [];
+  let photonAsked;
+  const asked = new Promise((resolve) => {
+    photonAsked = resolve;
+  });
   const { $, cards, pinia, flown, notifyLayers } = fixture(t, [flights], {
     useInspector: false,
     openPanel({ reveal }) {
@@ -18490,6 +18494,7 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
       const q = new URL(String(url), 'http://localhost').searchParams.get('q');
       if (!q) return new Response('', { status: 503 });
       asks.push(q);
+      photonAsked();
       return Response.json({
         features: [
           {
@@ -18498,6 +18503,7 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
               name: 'Austin',
               country: 'United States',
               countrycode: 'us',
+              osm_key: 'place',
               osm_value: 'city',
             },
           },
@@ -18535,8 +18541,11 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
     new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
   );
   const row = () => $('#gev-omnibar-list .omnibar-item');
-  for (let tries = 0; tries < 100 && !cards.card; tries++)
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  await asked;
+  for (let tries = 0; tries < 20 && !cards.card; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  }
   assert.equal(cards.card?.title, 'Austin');
   assert.equal(document.activeElement, input);
   assert.deepEqual(asks, ['Austin']);
@@ -18572,7 +18581,9 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
   assert.equal(tile?.textContent, '2');
   assert.match(
     row().textContent,
-    new RegExp(tile.textContent + ' flights within 25 km of Austin'),
+    new RegExp(
+      `Live Flights: ${tile.textContent} items within 25 km of Austin`,
+    ),
   );
   assert.equal(navigate.mock.callCount(), 1);
   row().click();
@@ -18582,4 +18593,287 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
   ]);
   assert.equal(navigate.mock.calls[1].arguments[1].latitude, HERE.lat);
   assert.equal(navigate.mock.calls[1].arguments[1].longitude, HERE.lon);
+  // Framed as the city it is, at its own scale.
+  const types = photonResultTypes({ osm_key: 'place', osm_value: 'city' });
+  assert.ok(types.length);
+  assert.deepEqual(navigate.mock.calls[1].arguments[1].placeTypes, types);
+});
+
+/**
+ * Photon's answer for Austin, as the Omnibar's place lookup reads it;
+ * `asked` settles once the lookup was sent.
+ */
+function austinPhoton() {
+  let sent;
+  const asked = new Promise((resolve) => {
+    sent = resolve;
+  });
+  const fetchImpl = async (url) => {
+    const q = new URL(String(url), 'http://localhost').searchParams.get('q');
+    if (!q) return new Response('', { status: 503 });
+    sent();
+    return Response.json({
+      features: [
+        {
+          geometry: { type: 'Point', coordinates: [HERE.lon, HERE.lat] },
+          properties: {
+            name: 'Austin',
+            country: 'United States',
+            countrycode: 'us',
+            osm_key: 'place',
+            osm_value: 'city',
+          },
+        },
+      ],
+    });
+  };
+  return { fetchImpl, asked };
+}
+
+/** The Omnibar mounted over a Context fixture; `type` enters a line. */
+function mountOmnibar(t, { $, pinia }, controls) {
+  resetPlaceSuggestions();
+  const omnibar = useOmnibarStore(pinia);
+  omnibar.connect(controls);
+  omnibar.connectRunner(async () => ({ ok: true }));
+  const host = document.body.appendChild(document.createElement('div'));
+  const app = createApp(Omnibar).use(pinia);
+  app.mount(host);
+  t.after(() => app.unmount());
+  const input = $('#gev-omnibar-input');
+  return async (line) => {
+    input.focus();
+    input.value = line;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+  };
+}
+
+/** Zero-delay ticks until `done()` holds, at most 40. */
+async function ticksUntil(done) {
+  for (let tries = 0; tries < 40 && !done(); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  }
+}
+
+test('the Omnibar opens the public camera list near Austin before Cameras finish turning on', async (t) => {
+  const cameras = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: false,
+    records: [{ id: 'cam1', name: 'I-35 @ 12th', ...HERE }],
+  };
+  const photon = austinPhoton();
+  const context = fixture(t, [cameras], {
+    useInspector: false,
+    fetchImpl: photon.fetchImpl,
+  });
+  const shown = [];
+  const listen = (event) => {
+    if (event.detail?.camerasNear) shown.push(event.detail.camerasNear);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const switches = [];
+  let finish;
+  const type = mountOmnibar(t, context, {
+    layers: () => [cameras],
+    setLayer(id, enabled) {
+      switches.push([id, enabled]);
+      return new Promise((resolve) => {
+        finish = () => {
+          cameras.enabled = enabled;
+          context.notifyLayers();
+          resolve(true);
+        };
+      });
+    },
+  });
+  await type('Open the public camera list near Austin');
+  await photon.asked;
+  await ticksUntil(() => shown.length);
+  assert.deepEqual(switches, [['cctv', true]]);
+  assert.deepEqual(shown, [{ name: 'Austin', lat: HERE.lat, lon: HERE.lon }]);
+  finish();
+  await ticksUntil(() => cameras.enabled);
+  assert.equal(cameras.enabled, true);
+  assert.equal(shown.length, 1);
+});
+
+test('the Omnibar filters high-confidence fire detections above 20 MW near Austin and lists them', async (t) => {
+  const params = {};
+  const fires = {
+    id: 'local-firms',
+    name: 'Active Fires',
+    enabled: false,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: {
+      getParams: () => ({ ...params }),
+      setParams: (next) => Object.assign(params, next),
+    },
+  };
+  const photon = austinPhoton();
+  const context = fixture(t, [fires], {
+    useInspector: false,
+    fetchImpl: photon.fetchImpl,
+  });
+  setContextRadiusKm(25);
+  const type = mountOmnibar(t, context, {
+    layers: () => [fires],
+    setLayer(id, enabled) {
+      fires.enabled = enabled;
+      context.notifyLayers();
+      return true;
+    },
+  });
+  await type(
+    'Show only high-confidence fire detections above 20 MW near Austin',
+  );
+  await photon.asked;
+  await ticksUntil(() => params.minFrp !== undefined);
+  assert.equal(fires.enabled, true);
+  assert.deepEqual(params, { confidence: 'high', minFrp: 20 });
+  fires.records = [
+    { id: 'hot', ...HERE, frp: 42, confidence: 0.9 },
+    { id: 'weak', ...HERE, frp: 12, confidence: 0.9 },
+  ];
+  fires.stats = { count: 2, lastUpdate: Date.now() };
+  context.notifyLayers();
+  const rows = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
+      (row) => row.textContent,
+    );
+  await ticksUntil(() => rows().some((text) => /items? within/.test(text)));
+  assert.match(rows()[0], /Active Fires: 1 item within 25 km of Austin/);
+  assert.equal(
+    rows().filter((text) => /42 MW/.test(text)).length,
+    1,
+    'one fire-near row for the detection above 20 MW',
+  );
+});
+
+test('a camerasNear request scopes the camera list until a reset ends it', async (t) => {
+  const near = { name: 'Austin', lat: HERE.lat, lon: HERE.lon };
+  const cameras = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: true,
+    records: [
+      { id: 'cam1', name: 'I-35 @ 12th', lat: HERE.lat, lon: HERE.lon + 0.01 },
+      { id: 'cam2', name: 'Far away', lat: HERE.lat + 5, lon: HERE.lon },
+    ],
+  };
+  const flights = flightsOn([flight('alpha', HERE.lat, HERE.lon)]);
+  const { cards, close, open, notifyLayers } = fixture(t, [cameras, flights]);
+  setContextRadiusKm(25);
+  cards.setView(localView());
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) await nextTick();
+  };
+  const scope = () => cards.inspectorLists.cameras?.scope;
+  const scopeTo = async (detail = near) => {
+    globalThis.dispatchEvent(
+      new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+        detail: { camerasNear: detail },
+      }),
+    );
+    await settle();
+  };
+  await scopeTo();
+  assert.equal(scope(), 'near');
+  assert.deepEqual(
+    { ...cards.inspectorLists.cameras.near, radiusKm: 25 },
+    { ...near, radiusKm: 25 },
+  );
+  assert.deepEqual(
+    cards.inspectorLists.cameras.items.map(({ id }) => id),
+    ['cam1'],
+  );
+  const resets = [
+    [
+      'manual camera input',
+      () => cards.setView({ ...localView(), manualInputCount: 1 }),
+    ],
+    ['a navigation', () => cards.noteViewCommand()],
+    [
+      'a non-camera card',
+      () => cards.select({ layerId: 'flights', id: 'alpha' }, { fly: false }),
+    ],
+    [
+      'an explicit card request',
+      () =>
+        globalThis.dispatchEvent(
+          new CustomEvent(CONTEXT_SHOW_VIEW_EVENT, {
+            detail: { inspect: true, card: true },
+          }),
+        ),
+    ],
+    ['Context closing', () => close()],
+    [
+      'Cameras turning off',
+      () => {
+        cameras.enabled = false;
+        notifyLayers();
+      },
+    ],
+  ];
+  for (const [what, reset] of resets) {
+    cards.clear?.();
+    cameras.enabled = true;
+    notifyLayers();
+    open();
+    await settle();
+    await scopeTo();
+    assert.equal(scope(), 'near', `scoped before ${what}`);
+    reset();
+    await settle();
+    cameras.enabled = true;
+    notifyLayers();
+    open();
+    await settle();
+    assert.notEqual(scope(), 'near', `${what} ends the scope`);
+  }
+  // A malformed request scopes nothing.
+  await scopeTo({ name: 1, lat: 'x' });
+  assert.notEqual(scope(), 'near');
+});
+
+test('an airborne aircraft with no reported altitude keeps its ring at the height it is drawn at', async (t) => {
+  const draw = fakeDrawPort();
+  const plane = {
+    ...flight('gps01', 30, 10),
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const live = {
+    icao24: 'gps01',
+    latitude: 30,
+    longitude: 10,
+    altitudeM: null,
+    renderAltitudeM: 3000,
+    onGround: false,
+  };
+  const { cards } = fixture(
+    t,
+    [{ ...flightsOn([plane]), module: { getTrackedInfo: () => live } }],
+    { useInspector: true, draw },
+  );
+  contextRadiusVisible.value = true;
+  setContextRadiusKm(100);
+  cards.select(
+    { layerId: 'flights', id: plane.id },
+    { fly: false, follow: false },
+  );
+  await nextTick();
+  const ring = draw.set('context-radius-ring').items.get('radius');
+  assert.equal(ring.mode, 'draped');
+  assert.ok(Math.abs(toLonLatH(ring.positions[0]).height - 3000) < 1);
 });

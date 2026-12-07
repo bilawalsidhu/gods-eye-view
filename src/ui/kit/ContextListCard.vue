@@ -6,8 +6,6 @@ import { reactive } from 'vue';
 
 import { NEARBY_PAGE_SIZE } from '../contextNearby.js';
 
-export const LIST_PAGE_SIZE = NEARBY_PAGE_SIZE;
-
 /** How many groups the bar names before "Other". */
 export const GROUPS_NAMED = 3;
 
@@ -21,7 +19,7 @@ const memory = reactive({});
  * @param {number} size The page size.
  * @returns {{page: number, size: number}}
  */
-export function listCardMemory(id, size = LIST_PAGE_SIZE) {
+export function listCardMemory(id, size = NEARBY_PAGE_SIZE) {
   if (!memory[id]) memory[id] = { page: 0, size };
   return memory[id];
 }
@@ -103,7 +101,7 @@ const props = defineProps({
   toneText: { type: String, default: '' },
   items: { type: Array, default: () => [] },
   pageWindow: { type: Object, default: null },
-  pageSize: { type: Number, default: LIST_PAGE_SIZE },
+  pageSize: { type: Number, default: NEARBY_PAGE_SIZE },
   /** An item's key, unique in `items`. */
   itemKey: { type: Function, default: (item) => item.id },
   /** The items in list order; their own order when not given. */

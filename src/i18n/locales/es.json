@@ -3587,6 +3587,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "El uso está incompleto porque una respuesta seguía en curso cuando terminó la sesión.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Usar OPENAI_API_KEY en la próxima sesión de voz en la nube",
   "Use an empty JSON token request": "Usa una solicitud de credencial con un objeto JSON vacío",
+  "Shared layer selection could not be restored": "No se pudo restaurar la selección de capas del enlace compartido",
   "Use ordinary flight": "Usar vuelo normal",
   "Use the current view as the Stories card image": "Usar la vista actual como imagen de la tarjeta de Stories",
   "Use the current view as the box": "Usar la vista actual como recuadro",
@@ -4372,11 +4373,6 @@
     "many": "{count} de filtros activos",
     "other": "{count} filtros activos"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "{count} vuelo en un radio de {radius} km de {place}",
-    "other": "{count} vuelos en un radio de {radius} km de {place}",
-    "many": "{count} vuelos en un radio de {radius} km de {place}"
-  },
   "{count} heard": {
     "one": "{count} aeronave captada",
     "many": "{count} de aeronaves captadas",
@@ -5077,5 +5073,7 @@
   "That rectangle has no area — drag further.": "Ese rectángulo no tiene área: arrastra más lejos.",
   "Rectangle": "Rectángulo",
   "Freehand": "Mano alzada",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dibuja sobre el mundo: haz clic en puntos (doble clic o Enter termina) o arrastra un rectángulo o un contorno a mano alzada; Esc cancela"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Dibuja sobre el mundo: haz clic en puntos (doble clic o Enter termina) o arrastra un rectángulo o un contorno a mano alzada; Esc cancela",
+  "Select a report first": "Selecciona primero un informe",
+  "Published {time}": "Publicado el {time}"
 }

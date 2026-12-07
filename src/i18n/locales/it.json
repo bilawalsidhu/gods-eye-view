@@ -3587,6 +3587,7 @@
   "Usage is incomplete because a response was still in flight when the session ended.": "L'utilizzo è incompleto perché una risposta era ancora in corso quando la sessione è terminata.",
   "Use OPENAI_API_KEY for the next cloud voice session": "Usa OPENAI_API_KEY per la prossima sessione vocale cloud",
   "Use an empty JSON token request": "Usa una richiesta di token JSON vuota",
+  "Shared layer selection could not be restored": "Impossibile ripristinare la selezione dei livelli condivisa",
   "Use ordinary flight": "Usa il volo normale",
   "Use the current view as the Stories card image": "Usa la vista attuale come immagine della scheda nelle Stories",
   "Use the current view as the box": "Usa la vista attuale come riquadro",
@@ -4372,11 +4373,6 @@
     "many": "{count} di filtri attivi",
     "other": "{count} filtri attivi"
   },
-  "{count} flights within {radius} km of {place}": {
-    "one": "{count} volo entro {radius} km da {place}",
-    "other": "{count} voli entro {radius} km da {place}",
-    "many": "{count} voli entro {radius} km da {place}"
-  },
   "{count} heard": {
     "one": "{count} ricevuto",
     "many": "{count} ricevuti",
@@ -5077,5 +5073,7 @@
   "That rectangle has no area — drag further.": "Quel rettangolo non ha area: trascina più lontano.",
   "Rectangle": "Rettangolo",
   "Freehand": "Mano libera",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Disegna sul mondo: fai clic sui punti (doppio clic o Invio per finire) oppure trascina un rettangolo o un contorno a mano libera; Esc annulla"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Disegna sul mondo: fai clic sui punti (doppio clic o Invio per finire) oppure trascina un rettangolo o un contorno a mano libera; Esc annulla",
+  "Select a report first": "Seleziona prima un articolo",
+  "Published {time}": "Pubblicato il {time}"
 }
