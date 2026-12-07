@@ -621,28 +621,70 @@ export const CALLSIGN =
 
 // The words after the preposition (or after a filler such as "in the air
 // near") are one place name; they never become commands (Clear Lake, Show
-// Low). A tail that names no place (the asker, the view, a time, a height,
-// a callsign) leaves the line to the usual reading and Ask GEV.
+// Low). "right now", "now", "currently" or "at the moment" after the place
+// are dropped. A tail that names no place (the asker, the view, orbit, a
+// vessel status such as "at anchor", a callsign) or that carries a time, a
+// measure, a floor, a year or another clause leaves the line to the usual
+// reading and Ask GEV.
 const COUNT_NEAR =
   /^(how many|number of|count) (.+?) (?:near|around|above|over|in|at) (.+)$/i;
 const COUNT_FILLER =
-  /^(?:the air|the sky|orbit|space|anchor|port|sea)(?: right now| now)? (?:near|around|above|over|in|at) (.+)$/i;
+  /^(?:the air|the sky|orbit|space)(?: right now| now)? (?:near|around|above|over|in|at) (.+)$/i;
 const NO_PLACE =
-  /^(?:me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water)\b.*|orbit|space|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now)$/i;
+  /^(?:me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water|globe|ground|horizon)\b.*|(?:(?:low|medium|high|geostationary|polar) )?(?:earth )?orbit|space|(?:the )?earth|sea|port|anchor|night|general|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now)$/i;
 const MEASURE =
   /^\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)$/i;
+// Words after the place that change nothing for a count of the current data.
+const NOW_AFTER = /\s+(?:right now|now|currently|at the moment|at present)$/i;
+// A time, a measure, a floor or a year anywhere in the tail: no place name.
+const NOT_A_NAME = new RegExp(
+  [
+    String.raw`\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)\b`,
+    String.raw`\b(?:above|over|below|under|more than|less than|at least|at most)\s+\d`,
+    String.raw`\b(?:today|tonight|tomorrow|yesterday|now|currently|ago)\b`,
+    String.raw`\b(?:this|last|past|next)\s+(?:\d+\s+)?(?:seconds?|minutes?|hours?|days?|nights?|weeks?|weekends?|months?|years?|seasons?|morning|afternoon|evening)\b`,
+    String.raw`\bat\s+(?:night|noon|midnight|dawn|dusk)\b`,
+    String.raw`^\d[\d,.]*$`,
+    String.raw`\b\d+\s*(?:s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?)\b`,
+    String.raw`\b(?:in|during|since|before|after)\s+(?:19|20)\d\d\b`,
+  ].join('|'),
+  'i',
+);
+// A word of another clause after the first word of the place ("Austin and is
+// my flight delayed"). Not "and" (Trinidad and Tobago), "am" (Frankfurt am
+// Main), "may" (Cape May), "in" (Burton in Kendal) or "do" (Rio Grande do
+// Sul).
+const CLAUSE_WORD =
+  /^(?:then|since|when|while|because|but|that|which|who|whom|whose|is|are|was|were|be|been|my|your|our|their|his|her|its|what|why|how|if|so|or|does|did|will|would|can|could|should|has|have|had|we|you|they|he|she|it|me|us|them|please)$/;
+// A qualifier before an inner preposition ("anchor near Rotterdam").
+const INNER = /^(.+?) (?:near|around|above|over|in|at) /i;
+/** The fire question's only floor, in MW. */
+const FIRE_FLOOR_MW = 20;
 
 /**
  * The place a count question's tail names: `{place, point?}` (`point` for
  * coordinates), or null when it names none.
  */
 function countPlace(tail) {
-  const place = tail.trim().replace(COUNT_FILLER, '$1').trim();
+  const place = tail
+    .trim()
+    .replace(COUNT_FILLER, '$1')
+    .trim()
+    .replace(NOW_AFTER, '')
+    .trim();
   const point = parseCoordinateQuery(place);
   if (point) return { place, point: { lat: point.lat, lon: point.lon } };
+  const inner = INNER.exec(place);
+  const later = lowerEach(place)
+    .split(/\s+/)
+    .slice(1)
+    .map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''));
   if (
     NO_PLACE.test(place) ||
     MEASURE.test(place) ||
+    NOT_A_NAME.test(place) ||
+    (inner && NO_PLACE.test(inner[1])) ||
+    later.some((word) => CLAUSE_WORD.test(word)) ||
     CALLSIGN.test(place.replace(/\s+/g, ''))
   )
     return null;
@@ -651,7 +693,7 @@ function countPlace(tail) {
 
 function countNearIntent(raw, matchLayers) {
   const line = tidy(raw).replace(/[?？؟]+$/, '');
-  // A place that fits in a name: not too long, no question, some letter.
+  // A place that fits in a name: not too long, no question mark, a letter or digit.
   const placeFits = (place) =>
     raw.length <= 200 &&
     place.split(' ').length <= placeWordLimit(place) &&
@@ -662,7 +704,7 @@ function countNearIntent(raw, matchLayers) {
       line,
     );
   const fire =
-    /^show only high-confidence fire detections above (20) mw near (.+)$/i.exec(
+    /^show only high-confidence fire detections above 20 mw near (.+)$/i.exec(
       line,
     );
   if (camera || fire) {
@@ -670,13 +712,13 @@ function countNearIntent(raw, matchLayers) {
     const layer = matchLayers(camera ? 'cctv' : 'fire').find(
       (match) => match.id === id,
     );
-    const where = countPlace(camera ? camera[1] : fire[2]);
+    const where = countPlace(camera ? camera[1] : fire[1]);
     if (!layer || !where || !placeFits(where.place)) return null;
     return {
       layer,
       ...where,
       enable: true,
-      ...(camera ? { cameraList: true } : { minFrp: Number(fire[1]) }),
+      ...(camera ? { cameraList: true } : { minFrp: FIRE_FLOOR_MW }),
     };
   }
   const match = COUNT_NEAR.exec(line);
@@ -694,7 +736,7 @@ function countNearIntent(raw, matchLayers) {
   if (layers.length === 2 && layers[0].id === layers[1].id) return null;
   // Only layers whose loaded data can certify a count; others stay questions.
   if (!layers.every((each) => countsNear(each.id))) return null;
-  // "quakes above M5 in Japan" is a magnitude floor, read as on main.
+  // "quakes above M5 in Japan" is a magnitude floor (magnitudeFloor), not a count.
   if (
     layers.some((each) => MAGNITUDE_LAYERS.test(String(each.id))) &&
     MAGNITUDE.test(line)
@@ -717,7 +759,8 @@ function countNearIntent(raw, matchLayers) {
  * @param {(term: string) => Array<{id: string, shown: string, enabled: boolean, score: number}>} matchLayers
  * @param {{isEntity?: (text: string) => boolean, countNear?: boolean}} [options]
  *   `countNear: false` skips the count question ("how many X near Y").
- * @returns {{steps: Array<object>, question: boolean}}
+ * @returns {{steps: Array<object>, question: boolean, countNear?: {layer: object, layers?: Array<object>, place: ?string, point?: {lat: number, lon: number}, enable: boolean, cameraList?: true, minFrp?: number}}}
+ *   `countNear.place` is null for a place too long to look up.
  */
 export function parseOmnibar(
   text,

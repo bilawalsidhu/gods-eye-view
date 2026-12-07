@@ -9,7 +9,6 @@ import {
   ingestAisStreamEnvelope,
   readAisTrack,
   aisStreamRows,
-  aisStreamRowCount,
   newestAisPositionAt,
   aisStreamVesselCount,
   pruneAisStreamCache,
@@ -63,6 +62,8 @@ const AISSTREAM_TICK_MS = 15_000;
 let _aisAdapter = null;
 /** Whether the subscription in use is the default world box. */
 let _aisSubscriptionWorldwide = false;
+/** When the subscription in use was sent (ms); a reconnect sends it again. */
+let _aisSubscribedAt = null;
 /** @type {{silenceWatch:boolean,reportMs:number,recycleMs:number,url:string}|null} */
 let _aisWatchdogPolicy = null;
 /** @type {number|null} */
@@ -74,13 +75,16 @@ let _aisWebSocketImpl;
 
 /**
  * The `countScope` of a vessels response. A count is certified only for the
- * default world box and a response nothing was cut from.
- * @param {{worldwide: boolean, sent: number, held: number}} scope
- * @returns {'worldwide'|'truncated'|'configured-region'}
+ * default world box, heard for the store's whole retention window (the store
+ * keeps AISSTREAM_STALE_MS of rows, so only that much listening fills it), and
+ * a response nothing was cut from.
+ * @param {{worldwide: boolean, truncated: boolean, listeningMs: number}} scope
+ * @returns {'worldwide'|'truncated'|'configured-region'|'warming-up'}
  */
-export function aisCountScope({ worldwide, sent, held }) {
+export function aisCountScope({ worldwide, truncated, listeningMs }) {
   if (!worldwide) return 'configured-region';
-  return held > sent ? 'truncated' : 'worldwide';
+  if (!(listeningMs >= AISSTREAM_STALE_MS)) return 'warming-up';
+  return truncated ? 'truncated' : 'worldwide';
 }
 
 /**
@@ -135,7 +139,7 @@ export function aisLiveProxy() {
           AISSTREAM_CACHE_MAX,
           AISSTREAM_CACHE_MAX,
         );
-        const rows = aisStreamRows(maxRows);
+        const { rows, truncated } = aisStreamRows(maxRows);
 
         const feed = aisStreamStatusSnapshot();
 
@@ -148,8 +152,9 @@ export function aisLiveProxy() {
             source: 'AISStream',
             countScope: aisCountScope({
               worldwide: _aisSubscriptionWorldwide,
-              sent: rows.length,
-              held: aisStreamRowCount(),
+              truncated,
+              listeningMs:
+                _aisSubscribedAt === null ? 0 : Date.now() - _aisSubscribedAt,
             }),
             status: feed.status,
             error: feed.error,
@@ -295,6 +300,7 @@ function aisAdapter() {
       _aisSubscriptionWorldwide = aisSubscriptionIsWorldwide(
         subscription.BoundingBoxes,
       );
+      _aisSubscribedAt = Date.now();
       return subscription;
     },
     ingestEnvelope: (envelope) =>

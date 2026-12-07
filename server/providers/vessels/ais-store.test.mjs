@@ -46,7 +46,7 @@ const feed = (target) => {
       Message: { ShipStaticData: { UserID: Number(mmsi), ...body } },
       MetaData: { MMSI: mmsi },
     });
-  const rows = () => target.aisStreamRows(AISSTREAM_CACHE_MAX);
+  const rows = () => target.aisStreamRows(AISSTREAM_CACHE_MAX).rows;
   const rowFor = (mmsi) => rows().find((row) => row.mmsi === mmsi);
   return { position, staticData, rows, rowFor };
 };
@@ -663,14 +663,14 @@ test('a capped row request keeps every vessel ahead of aids to navigation', () =
       time_utc: '2026-09-17 20:00:00.000000000 +0000 UTC',
     },
   });
-  const rows = aisStreamRows(50000);
+  const rows = aisStreamRows(50000).rows;
   const firstAid = rows.findIndex((row) => row.mmsi.startsWith('99'));
   const lastVessel = rows.findLastIndex((row) => !row.mmsi.startsWith('99'));
   assert.ok(firstAid > lastVessel, `${firstAid} > ${lastVessel}`);
   const vesselCount =
     rows.length - rows.filter((row) => row.mmsi.startsWith('99')).length;
   assert.ok(
-    aisStreamRows(vesselCount).every((row) => !row.mmsi.startsWith('99')),
+    aisStreamRows(vesselCount).rows.every((row) => !row.mmsi.startsWith('99')),
   );
 });
 
@@ -756,7 +756,7 @@ test('a one-row request gives its row to a ship, not a beacon', (t) => {
   now += 1000;
   position('974123457');
   assert.deepEqual(
-    store.aisStreamRows(1).map((row) => row.mmsi),
+    store.aisStreamRows(1).rows.map((row) => row.mmsi),
     [mmsiAt(1)],
   );
 });
@@ -788,7 +788,7 @@ test('a static report that changes what a row is moves it to its run, and the ru
   now += 1000;
   worldwide(mmsiAt(11));
   assert.deepEqual(
-    store.aisStreamRows(2).map((row) => row.mmsi),
+    store.aisStreamRows(2).rows.map((row) => row.mmsi),
     [mmsiAt(11), mmsiAt(10)],
   );
   assert.equal(store.aisStreamVesselCount().count, 2);
@@ -798,7 +798,7 @@ test('a static report that changes what a row is moves it to its run, and the ru
   staticData(mmsiAt(11), { Destination: 'STEADY OBJECT' });
   assert.deepEqual(order(), [mmsiAt(10), mmsiAt(11)]);
   assert.deepEqual(
-    store.aisStreamRows(1).map((row) => row.mmsi),
+    store.aisStreamRows(1).rows.map((row) => row.mmsi),
     [mmsiAt(10)],
   );
   assert.equal(store.aisStreamVesselCount().count, 1);
@@ -841,7 +841,7 @@ test('at most AISSTREAM_STATION_MAX base stations are kept, the oldest dropped f
   assert.equal(stats.stations, AISSTREAM_STATION_MAX);
   assert.equal(stats.vessels, AISSTREAM_STATION_MAX + 3);
   const kept = new Set(
-    own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi),
+    own.aisStreamRows(AISSTREAM_CACHE_MAX).rows.map((row) => row.mmsi),
   );
   // The ships stay, however long since they were heard; the stations heard
   // longest ago go.
@@ -855,7 +855,7 @@ test('at most AISSTREAM_STATION_MAX base stations are kept, the oldest dropped f
   now += 1;
   report(own, 'BaseStationReport', stationAt(0));
   const after = new Set(
-    own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi),
+    own.aisStreamRows(AISSTREAM_CACHE_MAX).rows.map((row) => row.mmsi),
   );
   assert.ok(after.has(stationAt(5)));
   assert.equal(after.has(stationAt(6)), false);
@@ -898,7 +898,7 @@ test('a full cache gives up the row heard longest ago, station or ship', async (
     report(own, 'BaseStationReport', mmsi);
   };
   const kept = () =>
-    new Set(own.aisStreamRows(AISSTREAM_CACHE_MAX).map((row) => row.mmsi));
+    new Set(own.aisStreamRows(AISSTREAM_CACHE_MAX).rows.map((row) => row.mmsi));
   station('002320001');
   for (let index = 0; index < AISSTREAM_CACHE_MAX - 2; index++) ship(index);
   station('002320002');
@@ -917,7 +917,7 @@ test('a full cache gives up the row heard longest ago, station or ship', async (
   assert.equal(own.aisStreamCacheStats().vessels, AISSTREAM_CACHE_MAX);
 });
 
-test('a response cut to maxRows is not certified worldwide', async (t) => {
+test('a fresh or cut response is not certified worldwide', async (t) => {
   useClock(t);
   store.pruneAisStreamCache();
   // A local stand-in for AISStream, so the proxy subscribes to the default
@@ -983,6 +983,12 @@ test('a response cut to maxRows is not certified worldwide', async (t) => {
       [90, 180],
     ],
   ]);
+  // Just subscribed: the store cannot hold the retention window yet.
+  assert.equal(
+    JSON.parse(await request('/?maxRows=30')).countScope,
+    'warming-up',
+  );
+  now += AISSTREAM_STALE_MS;
   // 10 older vessels at Singapore, 20 newer ones in the North Sea.
   for (let index = 0; index < 30; index++) {
     now += 1;
@@ -1007,29 +1013,20 @@ test('a response cut to maxRows is not certified worldwide', async (t) => {
   assert.notEqual(snapshot.loadedCountArea, null);
 });
 
-test('aisStreamRowCount counts the rows aisStreamRows chooses from, not expired ones', (t) => {
-  useClock(t);
-  position('211000201');
-  position('211000202');
-  position('211000203');
-  now += AISSTREAM_STALE_MS + 1;
-  position('211000204');
-  position('211000205');
-  assert.equal(store.aisStreamRowCount(), 2);
-  assert.equal(aisStreamRows(AISSTREAM_CACHE_MAX).length, 2);
-});
-
-test('aisCountScope certifies only the world box and an uncut response', () => {
+test('aisCountScope certifies only the world box, heard for the retention window, uncut', () => {
+  const heard = { worldwide: true, listeningMs: AISSTREAM_STALE_MS };
+  assert.equal(aisCountScope({ ...heard, truncated: false }), 'worldwide');
+  assert.equal(aisCountScope({ ...heard, truncated: true }), 'truncated');
   assert.equal(
-    aisCountScope({ worldwide: true, sent: 10, held: 10 }),
-    'worldwide',
+    aisCountScope({
+      ...heard,
+      truncated: false,
+      listeningMs: AISSTREAM_STALE_MS - 1,
+    }),
+    'warming-up',
   );
   assert.equal(
-    aisCountScope({ worldwide: true, sent: 10, held: 30 }),
-    'truncated',
-  );
-  assert.equal(
-    aisCountScope({ worldwide: false, sent: 10, held: 10 }),
+    aisCountScope({ ...heard, worldwide: false, truncated: false }),
     'configured-region',
   );
 });

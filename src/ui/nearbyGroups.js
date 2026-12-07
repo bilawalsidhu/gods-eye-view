@@ -1,8 +1,6 @@
 import { overheadRangeKm } from './contextRadius.js';
-import { SATELLITE_NEARBY_LAYERS } from './contextNearby.js';
+import { SATELLITE_NEARBY_LAYERS } from './spotConditions.js';
 import { readsLocalScope } from './stores/entityCard.js';
-
-export { readsLocalScope };
 
 /** Nearby groups with the item's own layer first, the rest in their order. */
 export const ownLayerFirst = (groups, ownLayer) => [

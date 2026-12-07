@@ -311,39 +311,13 @@ const withHormuz = () => ({
   }),
 });
 
-test('opening the Hormuz feed preserves scope through the initial refresh without flying', async (t) => {
-  const source = withHormuz();
-  const asked = [];
-  const { layer, flights } = fixture(t, {
-    source: {
-      ...source,
-      getFeed: (query) => {
-        asked.push(query);
-        return source.getFeed(query);
-      },
-    },
-  });
-  layer.enable();
-  assert.equal(layer.openHotspot('iran-hormuz'), true);
-  await layer.update();
-  await settle();
-  assert.equal(layer.getRowControls().feed.filters.hotspot, 'iran-hormuz');
-  assert.equal(
-    asked.filter((query) => !query.geo).at(-1).hotspot,
-    'iran-hormuz',
-  );
-  assert.deepEqual(
-    layer.getRowControls().feed.items.map((item) => item.id),
-    ['gulf'],
-  );
-  assert.deepEqual(flights, []);
-});
-
 test('opening the Hormuz feed after the list is read resets the other filters without flying', async (t) => {
   const { layer, flights } = fixture(t, { source: withHormuz() });
   layer.enable();
+  assert.equal(layer.openHotspot('iran-hormuz'), false);
   await layer.update();
   await settle();
+  assert.equal(layer.hasHotspot('iran-hormuz'), true);
   layer.setParams({ filters: { minSeverity: 3, category: 'strike' } });
   assert.equal(layer.openHotspot('iran-hormuz'), true);
   await settle();
@@ -1723,6 +1697,7 @@ test('a hotspot the news server does not list leaves the feed unfiltered', async
   await settle();
   const ids = () => layer.getRowControls().feed.items.map((item) => item.id);
   assert.deepEqual(ids(), ['a', 'b']);
+  assert.equal(layer.hasHotspot('iran-hormuz'), false);
   assert.equal(layer.openHotspot('iran-hormuz'), false);
   await layer.update();
   await settle();
@@ -1730,22 +1705,7 @@ test('a hotspot the news server does not list leaves the feed unfiltered', async
   assert.deepEqual(ids(), ['a', 'b']);
 });
 
-test('a hotspot asked for before the list is read is dropped when the server does not list it', async (t) => {
-  const { layer } = fixture(t, {
-    source: { getHotspots: async () => WORLDWIDE_ONLY, getFeed: keyedLike(['a', 'b']) },
-  });
-  layer.enable();
-  assert.equal(layer.openHotspot('iran-hormuz'), true);
-  await layer.update();
-  await settle();
-  assert.equal(layer.getRowControls().feed.filters.hotspot, 'all');
-  assert.deepEqual(
-    layer.getRowControls().feed.items.map((item) => item.id),
-    ['a', 'b'],
-  );
-});
-
-test('the selected report answers with its publication time and one report per other side', async (t) => {
+test('the selected report answers with its publication time and the card\'s other sides', async (t) => {
   const side = (id, extra = {}) => ({
     url: `https://example.com/${id}`,
     title: `Side ${id}`,
@@ -1762,7 +1722,6 @@ test('the selected report answers with its publication time and one report per o
       lastAt: '2026-10-28T09:30:00.000Z',
       sides: [
         side('lead', { url: 'https://example.com/lead' }),
-        // Two reports with the same title and no link are one.
         side('one', { url: '' }),
         side('again', { title: 'Side one', url: '' }),
         side('two'),
@@ -1786,7 +1745,7 @@ test('the selected report answers with its publication time and one report per o
   assert.equal(card.sources, '6 sources');
   assert.deepEqual(
     card.grouped.map((entry) => entry.title),
-    ['Side one', 'Side two'],
+    ['Side one', 'Side one', 'Side two'],
   );
   // The selected report has left the window.
   at = NOW + 3 * 86_400_000;

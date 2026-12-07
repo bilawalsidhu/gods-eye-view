@@ -34,7 +34,7 @@ import {
   DEFAULT_CONTEXT_RADIUS_KM,
   overheadRangeKm,
 } from '../contextRadius.js';
-import { NEARBY_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
+import { LIST_PAGE_SIZE, WORLDWIDE_COUNT_LAYERS } from '../contextNearby.js';
 import { showImageryHere } from '../imageryHere.js';
 import { shownLayerName, layerSourceText } from '../layerNames.js';
 import {
@@ -86,7 +86,13 @@ export const supportsLocalScopes = (id) => LOCAL_SCOPE_LAYERS.has(id);
 export const readsLocalScope = (id) =>
   supportsLocalScopes(id) || isOverheadAircraftLayer(id);
 
-/** null when loaded data covers the whole radius; 'not-loaded' when opening the place would load it; else 'unavailable'. The layer's loadedCountArea decides ({lat, lon, radiusKm}: that circle; null: worldwide); without one only WORLDWIDE_COUNT_LAYERS count, never the camera rectangle. */
+/**
+ * null when loaded data covers the radius; 'not-loaded' when opening the place
+ * would load it; else 'unavailable'. The layer's loadedCountArea decides: a
+ * circle must contain the radius, null is worldwide. Without one, Flights under
+ * its regional fallback is 'not-loaded' and other layers count only if in
+ * WORLDWIDE_COUNT_LAYERS.
+ */
 function nearbyCountCoverage(id, stats, center, radius, tone) {
   const area = stats?.loadedCountArea;
   if (area === null) return null;
@@ -1109,11 +1115,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
         changed = true;
       }
     for (const row of rows) {
-      const area = row.stats?.loadedCountArea;
-      const coverage = area
-        ? `${area.lat},${area.lon},${area.radiusKm}`
-        : (area ?? '');
-      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}:${coverage}`;
+      const revision = `${row.stats?.lastUpdate ?? ''}:${row.stats?.count ?? ''}:${row.stats?.recordsRevision ?? ''}`;
       const kept = cache.get(row.id);
       const refreshByAge =
         entityKind(row.id).moving || row.id === 'wildlife-sightings';
@@ -1251,7 +1253,6 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       row.stats?.recordsRevision,
       row.stats?.lastUpdate,
       row.stats?.count,
-      row.stats?.loadedCountArea,
       options.revision,
     ]);
     const settings = [
@@ -1939,7 +1940,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       try {
         const group = nearbyForLayer(dataManager(), row, center, {
           radiusKm: radius,
-          limit: NEARBY_PAGE_SIZE,
+          limit: LIST_PAGE_SIZE,
           minFrpExclusive,
           excludeKey,
           throwOnReadError: true,
@@ -1983,7 +1984,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     const { count } = composeNearbyRows(module, group, {
       center,
       radiusKm: radius,
-      pageSize: NEARBY_PAGE_SIZE,
+      pageSize: LIST_PAGE_SIZE,
       remembers: true,
       excludeKey,
     });
@@ -2826,7 +2827,11 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     return shell.value.flyTo(target, { explicit: true });
   }
   /** Fly back to a pinned view: the camera as it was (see setView's pose). */
-  const flyToPose = (pose) => shell.value?.flyToPose?.(pose);
+  function flyToPose(pose) {
+    if (!shell.value?.flyToPose) return;
+    noteViewCommand();
+    return shell.value.flyToPose(pose);
+  }
   /** `owned`: whether an open Context view keeps the ring on the item. */
   const setRadiusRing = (centre, radiusKm, options) =>
     shell.value?.setRadiusRing?.(centre, radiusKm, options);

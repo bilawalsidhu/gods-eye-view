@@ -2346,7 +2346,6 @@ export function nearbyByKind(
   return groups;
 }
 
-/** The confidence cut of a strict FIRMS count (nearbyForLayer `minFrpExclusive`). */
 const HIGH_CONFIDENCE_ONLY = Object.freeze({ confidence: 'high' });
 
 /**
@@ -2367,6 +2366,7 @@ const HIGH_CONFIDENCE_ONLY = Object.freeze({ confidence: 'high' });
  * @param {(name: string, id: string) => string} [options.shownLayerName] A display alias to match.
  * @param {boolean} [options.throwOnReadError] Let a caller with a retry policy handle a reader error.
  * @param {() => void} [options.onSnapshotFallback] Use ordinary records and report an optional reader failure.
+ * @param {number} [options.minFrpExclusive] FIRMS only: count points whose raw FRP is above this and whose raw confidence is high.
  * @returns {?{layerId: string, layerName: string, icon: string, count: number, items: Array<object>}}
  */
 export function nearbyForLayer(
@@ -3338,6 +3338,7 @@ export function viewSummaryForLayer(
     const overheadGroup = inspector?.overhead
       ? {
           count: overheadKeys.size,
+          // Overhead aircraft inside the Nearby radius; countNear adds them to the count.
           ...(dual && { nearbyCount: overheadNearbyCount }),
           items: overheadBest.map(({ point, at, score }) =>
             spatialRow(layerId, name, read(point), at, -score),

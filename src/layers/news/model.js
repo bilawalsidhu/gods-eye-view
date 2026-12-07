@@ -4,7 +4,7 @@
 
 import { greatCircleKm, pointInRing } from '../../geoDistance.js';
 import { fnv1a } from '../../data/fnv1a.js';
-import { formatDate, getLocale, msg, t, tn } from '../../i18n/index.js';
+import { formatUtcStamp, getLocale, msg, t, tn } from '../../i18n/index.js';
 import { NEWS_SEVERITY_WORDS } from '../../data/layerCodeWords.js';
 
 export const NEWS_LAYER_ID = 'news';
@@ -537,22 +537,13 @@ function placeLine(report) {
 function publishedLine(publishedAt) {
   const ms = Date.parse(publishedAt);
   if (!Number.isFinite(ms)) return '';
-  const time = formatDate(ms, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'UTC',
-    timeZoneName: 'short',
-  });
-  return t('Published {time}', { time });
+  return t('Published {time}', { time: formatUtcStamp(ms) });
 }
 
 /**
  * One event card in the News panel: picture,
  * headline, a mono meta line (severity, category, place, sources, age, the
- * service it came through), the sides line, then attestation and media chips. Labels and colours are
+ * service it came through), the publication time (UTC), the sides line, then attestation and media chips. Labels and colours are
  * resolved here so the panel imports no layer code.
  */
 export function feedCardView(report, now = Date.now()) {

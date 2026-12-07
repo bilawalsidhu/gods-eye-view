@@ -16,7 +16,7 @@ import { contextNeedle, matchesContextSearch } from '../../contextSearch.js';
 import { LIST_BEYOND_ROWS, LIST_ROWS, composeNearbyRows, rememberedRows, sayWords, useEntityCardStore } from '../../stores/entityCard.js';
 import { nearbyGroups, ownLayerFirst, remembersSeen } from '../../nearbyGroups.js';
 import UiButton from '../../kit/UiButton.vue';
-import { NEARBY_PAGE_SIZE } from '../../contextNearby.js';
+import { LIST_PAGE_SIZE } from '../../contextNearby.js';
 import UiIcon from '../../kit/UiIcon.vue';
 import LayerCard from './LayerCard.vue';
 import LayerFilters from './LayerFilters.vue';
@@ -84,7 +84,7 @@ const nearby = computed(() => {
     lat: props.lat, lon: props.lon, live: store.liveLayers(), radiusKm: radiusKm.value,
     ownLayer: props.ownLayer, excludeKey: listExcludeKey.value, query: contextNeedle.value, satellite: isSatellite.value,
     scopedRead: Boolean(store.view?.center), anchorAltitudeM: overheadAnchorAltitudeM(subjectCard.value),
-    limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS, page: NEARBY_PAGE_SIZE,
+    limit: LIST_ROWS, beyond: LIST_BEYOND_ROWS, page: LIST_PAGE_SIZE,
   });
 });
 // The layers read through Inspect's local scopes.
@@ -185,7 +185,7 @@ const nearCards = computed(() => {
   const seenAlone = new Map();
   const remembered = (list) => {
     if (!remembers(list.layerId)) return false;
-    const seen = rememberedRows(store.layerModule(list.layerId), list.layerId, at, [], NEARBY_PAGE_SIZE, listExcludeKey.value);
+    const seen = rememberedRows(store.layerModule(list.layerId), list.layerId, at, [], LIST_PAGE_SIZE, listExcludeKey.value);
     seenAlone.set(list.layerId, seen);
     return seen.length > 0;
   };
@@ -213,7 +213,7 @@ const nearCards = computed(() => {
   return ownLayerFirst(cards, props.ownLayer).map((group) => {
     const { rows, beyond, count } = composeNearbyRows(
       store.layerModule(group.layerId), group, {
-        center: at, radiusKm: radiusKm.value, pageSize: NEARBY_PAGE_SIZE,
+        center: at, radiusKm: radiusKm.value, pageSize: LIST_PAGE_SIZE,
         remembers: remembers(group.layerId), excludeKey: listExcludeKey.value,
         seen: seenAlone.get(group.layerId),
       },

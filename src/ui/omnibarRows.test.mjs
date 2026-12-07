@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOmnibar, readLine } from './omnibarRows.js';
-import { normalizeLine } from './omnibarIntent.js';
+import { isRealQuestion, normalizeLine } from './omnibarIntent.js';
 
 const LAYERS = [
   { id: 'flights', name: 'Live Flights', enabled: false },
@@ -1522,8 +1522,14 @@ test('count questions use the local layer index and keep the entire place name',
     const offer = reader.rows(line, {
       nearCount: { state: 'off', place: { name: place } },
     });
-    assert.equal(offer.rows[0].kind, 'count-near-enable');
-    assert.equal(offer.defaultIndex, enable ? 0 : -1);
+    // An offer that cannot run gives way to a real question's Ask GEV.
+    const asksFirst = !enable && isRealQuestion(line);
+    assert.deepEqual(
+      offer.rows.map(({ kind }) => kind),
+      asksFirst ? ['ask', 'count-near-enable'] : ['count-near-enable', 'ask'],
+      line,
+    );
+    assert.equal(offer.defaultIndex, enable || asksFirst ? 0 : -1, line);
   }
   for (const line of [
     'How Hill',
@@ -1540,8 +1546,8 @@ test('count questions use the local layer index and keep the entire place name',
   ])
     assert.equal(reader.countNearRequest(line), null, line);
   assert.equal(
-    reader.countNearRequest('how many vessels at anchor near Singapore').place,
-    'Singapore',
+    reader.countNearRequest('how many vessels at anchor near Singapore'),
+    null,
   );
   assert.ok(
     reader
@@ -1561,9 +1567,161 @@ test('count questions use the local layer index and keep the entire place name',
     'how many flights near ' + 'A'.repeat(201),
   ]) {
     assert.equal(reader.placeQuery(line), null);
-    assert.equal(reader.rows(line).rows[0].kind, 'count-near-status');
-    assert.equal(reader.rows(line).defaultIndex, -1);
+    const { rows, defaultIndex } = reader.rows(line);
+    assert.equal(rows[0].kind, 'ask');
+    assert.equal(rows[1].kind, 'count-near-status');
+    assert.equal(rows[1].label, 'Place not found');
+    assert.equal(defaultIndex, 0);
   }
+});
+
+// Count-near questions must not take time, deictic, unit or magnitude tails as
+// a place, and a count-near answer keeps a way to Ask GEV.
+const COUNT_LAYERS = [
+  { id: 'flights', name: 'Live Flights', enabled: true },
+  { id: 'earthquakes', name: 'Earthquakes', enabled: true },
+  { id: 'satellites', name: 'Satellites', enabled: true },
+  { id: 'ais-live-vessels', name: 'Live Vessels', enabled: true },
+  { id: 'local-firms', name: 'Active Fires', enabled: true },
+];
+
+test('count questions without a real place keep the Ask GEV row', () => {
+  const reader = createOmnibar({ layers: COUNT_LAYERS });
+  for (const line of [
+    'how many flights near me?',
+    'how many flights around here?',
+    'how many flights in view?',
+    'how many flights in the last hour?',
+    'how many flights are in the air right now?',
+    'how many satellites in orbit?',
+    'how many flights over 30000 feet?',
+    'how many quakes above M5 in Japan?',
+  ]) {
+    const place = reader.countNearRequest(line)?.place ?? null;
+    assert.equal(
+      reader.placeQuery(line),
+      null,
+      `${line}: "${place}" is sent to the place service`,
+    );
+    assert.ok(
+      reader.rows(line).rows.some(({ kind }) => kind === 'ask'),
+      `${line}: no Ask GEV row`,
+    );
+  }
+  // A real place still counts, and the place is the last clause.
+  assert.equal(
+    reader.countNearRequest('how many flights near Austin?').place,
+    'Austin',
+  );
+  assert.equal(
+    reader.countNearRequest('how many flights in the air near Austin').place,
+    'Austin',
+  );
+});
+
+test('an Unavailable count answer still offers Ask GEV', () => {
+  const reader = createOmnibar({ layers: COUNT_LAYERS });
+  const line = 'how many flights near Austin?';
+  const { rows } = reader.rows(line, {
+    nearCount: { state: 'unavailable', place: { name: 'Austin' } },
+  });
+  assert.ok(
+    rows.some(({ kind }) => kind === 'ask'),
+    'no Ask GEV row beside Unavailable',
+  );
+});
+
+test('a time, height or floor qualifier never becomes part of a count place', () => {
+  const reader = createOmnibar({ layers: COUNT_LAYERS });
+  // A trailing time phrase is stripped or the line declines.
+  for (const [line, place] of [
+    ['how many flights near Austin right now?', 'Austin'],
+    ['how many flights near Austin today?', 'Austin'],
+    ['how many earthquakes in Japan this week?', 'Japan'],
+    ['how many flights over Texas at the moment?', 'Texas'],
+  ]) {
+    const asked = reader.placeQuery(line);
+    assert.ok(
+      asked === null || asked === place,
+      `${line}: "${asked}" is looked up as the place`,
+    );
+  }
+  // A tail that is no place, or that carries a measure/floor, stays a question.
+  for (const line of [
+    'how many flights above 10000 feet near Austin?',
+    'how many flights near Austin in the last hour?',
+    'how many fires near Fresno above 20 MW?',
+    'how many flights at night',
+    'how many flights in 5 minutes',
+    'how many flights in general',
+    'how many satellites in low earth orbit',
+    'how many vessels at sea',
+  ]) {
+    assert.equal(
+      reader.placeQuery(line),
+      null,
+      `${line}: "${reader.placeQuery(line)}" is looked up as a place`,
+    );
+    const { rows, defaultIndex } = reader.rows(line);
+    assert.equal(
+      rows[defaultIndex]?.kind,
+      'ask',
+      `${line}: Enter does not run Ask GEV`,
+    );
+  }
+  // Not a question: read as a place line, but never as a count.
+  const year = 'number of flights in 2024';
+  assert.equal(reader.countNearRequest(year), null);
+  assert.ok(
+    !reader.rows(year).rows.some(({ kind }) => kind.startsWith('count-near')),
+  );
+  // Controls that keep counting.
+  assert.equal(
+    reader.countNearRequest('how many flights near Austin?').place,
+    'Austin',
+  );
+  assert.equal(
+    reader.countNearRequest('how many flights in the air near Austin').place,
+    'Austin',
+  );
+});
+
+test('a vessel status qualifier is not dropped from a count', () => {
+  const reader = createOmnibar({ layers: COUNT_LAYERS });
+  for (const line of [
+    'how many vessels at anchor near Rotterdam?',
+    'how many vessels in port at Rotterdam?',
+    'how many ships are at sea near Singapore?',
+  ]) {
+    assert.equal(
+      reader.countNearRequest(line),
+      null,
+      `${line}: counted as every vessel near the place`,
+    );
+  }
+  assert.equal(
+    reader.countNearRequest('how many flights in the air near Austin').place,
+    'Austin',
+  );
+});
+
+test('a count tail that goes on into another clause is no place', () => {
+  const reader = createOmnibar({ layers: COUNT_LAYERS });
+  for (const line of [
+    'how many flights near Austin and is my flight UA123 delayed',
+    'how many vessels near Rotterdam since my colleague Anna left',
+  ]) {
+    assert.equal(reader.placeQuery(line), null, line);
+    assert.equal(reader.countNearRequest(line), null, line);
+  }
+  assert.equal(
+    reader.countNearRequest('how many flights near Trinidad and Tobago').place,
+    'Trinidad and Tobago',
+  );
+  assert.equal(
+    reader.countNearRequest('how many flights near Rio Grande do Sul').place,
+    'Rio Grande do Sul',
+  );
 });
 
 test('Context queries share the resolved place and preserve each layer result', () => {
@@ -1628,8 +1786,13 @@ test('News queries resolve Hormuz and use the selected report’s own publicatio
   );
   assert.equal(on.rows[0].hotspot, 'iran-hormuz');
   assert.equal(on.defaultIndex, 0);
-  // With News off Enter only offers it.
-  assert.equal(news(false).rows(hormuz).defaultIndex, -1);
+  // With News off Enter asks GEV, and the row follows it.
+  const off = news(false).rows(hormuz);
+  assert.deepEqual(
+    off.rows.map(({ kind }) => kind),
+    ['ask', 'news-hormuz'],
+  );
+  assert.equal(off.defaultIndex, 0);
   const newsReport = () => ({
     title: 'First report',
     publisher: 'First publisher',

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onBeforeUpdate, onUpdated, ref, shallowRef, watch } from 'vue';
 import { formatNumber, t } from '../../../i18n/index.js';
 import { listCardMemory } from '../../kit/ContextListCard.vue';
-import { NEARBY_PAGE_SIZE } from '../../contextNearby.js';
+import { LIST_PAGE_SIZE } from '../../contextNearby.js';
 import { clearCardShown, setCardShown } from '../../cardsShown.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
@@ -74,12 +74,12 @@ const afterCount = ref(0);
 const afterShown = shallowRef([]);
 const countAfter = (n, rows = []) => { afterCount.value = n; afterShown.value = rows; };
 const total = computed(() => entries.value.length + afterCount.value);
-const pages = computed(() => Math.max(1, Math.ceil(total.value / NEARBY_PAGE_SIZE)));
+const pages = computed(() => Math.max(1, Math.ceil(total.value / LIST_PAGE_SIZE)));
 const page = computed(() => Math.min(memory.page, pages.value - 1));
-const first = computed(() => page.value * NEARBY_PAGE_SIZE);
-const shown = computed(() => entries.value.slice(first.value, first.value + NEARBY_PAGE_SIZE));
+const first = computed(() => page.value * LIST_PAGE_SIZE);
+const shown = computed(() => entries.value.slice(first.value, first.value + LIST_PAGE_SIZE));
 const afterFrom = computed(() => Math.max(0, first.value - entries.value.length));
-const afterTo = computed(() => Math.max(0, first.value + NEARBY_PAGE_SIZE - entries.value.length));
+const afterTo = computed(() => Math.max(0, first.value + LIST_PAGE_SIZE - entries.value.length));
 const rowsEnd = computed(() => first.value + shown.value.length >= entries.value.length);
 const split = computed(() => Math.max(0, props.rows.length - first.value));
 const above = computed(() => shown.value.slice(0, split.value));
@@ -92,7 +92,7 @@ const lastPage = computed(() => page.value === pages.value - 1);
 const rangeText = computed(() =>
   t('{from}–{to} of {total}', {
     from: formatNumber(total.value ? first.value + 1 : 0),
-    to: formatNumber(Math.min(total.value, first.value + NEARBY_PAGE_SIZE)),
+    to: formatNumber(Math.min(total.value, first.value + LIST_PAGE_SIZE)),
     total: formatNumber(total.value),
   }),
 );

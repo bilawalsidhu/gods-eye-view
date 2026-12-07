@@ -9673,23 +9673,37 @@ or has no loaded coverage for the full radius shows a status. A view-dependent
 feed can offer to open the place and wait for coverage there. The standalone
 vessel adapter certifies a count only when the provider reports `countScope`
 `worldwide`. The bundled AISStream proxy sends it only for the default world
-box and only when `maxRows` cut nothing (else `truncated`); a custom
-`AISSTREAM_BOUNDING_BOXES` sends `configured-region`. Vessel counts then show
-Unavailable.
-
-The high-confidence fire question with "above 20 MW" checks the raw FRP and
-confidence of each detection. Its answer excludes 20 MW and detections held in
-view outside the active filter. Context's minimum-FRP slider includes its exact
-threshold, and a selected fire can stay visible outside the filter.
+box, only after that subscription has been heard for the 30-minute retention
+window (`warming-up` before, and again after every reconnect), and only when
+`maxRows` cut nothing (else `truncated`); a custom `AISSTREAM_BOUNDING_BOXES`
+sends `configured-region`. Vessel counts then show Unavailable. With the
+default `VITE_AIS_LIVE_MAX_ROWS` (12,000) a warm worldwide store is usually
+cut, so vessel counts need a row limit as large as the store (50,000).
 
 The count's place is the words after the preposition ("in the air near Austin"
-reads Austin). A tail that names no place (me, here, the view, a time, a
-height, a callsign) or a magnitude floor leaves the line an ordinary question
-for Ask GEV. Coordinates are counted around the point. Only layers that can
-certify the whole radius count: Live Flights, Military Flights, Satellites,
-Earthquakes, Cyclones, Active Fires, and Live Vessels when its source
-certifies coverage. Other layers stay questions. Two layers ("flights and
-vessels") give one row each, and every answer also offers Ask GEV.
+reads Austin); "right now", "now", "currently" or "at the moment" after it are
+dropped. A tail that names no place (me, here, the view, the sea, orbit, a
+vessel status such as "at anchor", a callsign), a tail that carries a time, a
+height, a fire-power floor, a year or another clause, and a magnitude floor
+leave the line an ordinary question for Ask GEV. So does a place name holding
+such words after its first word ("Truth or Consequences"). A looked-up result
+counts only when it is a settlement or area, or its name shares a word with
+the typed place. Coordinates are counted around the point. Only layers that
+can certify the whole radius count: Live Flights, Military Flights,
+Satellites, Earthquakes, Cyclones, Active Fires, and Live Vessels when its
+source certifies coverage. Other layers stay questions. Two layers ("flights
+and vessels") give one row each, and every answer also offers Ask GEV. A count
+status that ends the answer (Unavailable, Place not found) or an offer to turn
+a layer on puts Ask GEV first, so Enter asks GEV.
+
+"Show only high-confidence fire detections above 20 MW near X" (only this
+wording and 20 MW) turns Active Fires on and sets its filter to high confidence
+and 20 MW; the filter stays until changed in the layer's Filters and is part of
+a shared link. The answer counts detections with raw FRP above 20 MW and high
+raw confidence, lists up to five, and shows Unavailable while the filter
+differs. The filter's slider keeps 20 MW itself, and a selected fire can stay
+visible outside the filter, so the map may show detections the count leaves
+out.
 
 "Open the public camera list near X" turns Cameras on and opens Context's
 camera list scoped to X and the Nearby radius without moving the map. A search
@@ -9699,10 +9713,12 @@ off or Context closing.
 
 "What are the latest developments on the Strait of Hormuz?" opens News on the
 Iran–Hormuz hotspot with the default category, severity floor and window,
-without flying. With News off, Enter only offers it. When the news server does
-not list that hotspot, a News layer that is just turning on shows all
-hotspots; a News layer that has already read the list keeps its filters, and
-the row reports that the action could not be completed.
+without flying. The row is offered unless the News layer has read its hotspot
+list and it lacks Iran–Hormuz (Core's built-in news backend lists only
+`worldwide`, so there the question goes to Ask GEV). With News off, Enter asks
+GEV and the row follows it; choosing it turns News on, and if the list then
+lacks the hotspot the row reports "Iran–Hormuz · Unavailable" and turns News
+off again.
 
 "When was the selected story published?" and "Which reports share this event
 grouping?" answer from the selected report: its publication time in UTC, or

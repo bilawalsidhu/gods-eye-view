@@ -422,6 +422,8 @@ export function aisStreamVesselCount() {
  * first, up to a tenth of the request; then every vessel; then the rest of
  * those, then aids to navigation, stations and platforms. A capped request
  * keeps a distress signal and never gives up a ship for a buoy.
+ * @returns {{rows: Array<object>, truncated: boolean}} `truncated`: the cap
+ *   left out unexpired rows.
  */
 export function aisStreamRows(maxRows) {
   const cutoff = aisExpiryCutoffMs();
@@ -444,19 +446,13 @@ export function aisStreamRows(maxRows) {
   );
   if (head.length + vessels.length + safety.length < maxRows)
     fixed.sort(newestFirst);
-  return head
+  const truncated =
+    head.length + vessels.length + safety.length + fixed.length > maxRows;
+  const rows = head
     .concat(vessels, safety, fixed)
     .slice(0, maxRows)
     .map(({ _updatedAt, _worldwide, _kind, ...row }) => row);
-}
-
-/** How many rows aisStreamRows chooses from: every row not yet expired. */
-export function aisStreamRowCount() {
-  const cutoff = aisExpiryCutoffMs();
-  let count = 0;
-  for (const row of _aisStreamVessels.values())
-    if (row._updatedAt >= cutoff) count++;
-  return count;
+  return { rows, truncated };
 }
 
 /**

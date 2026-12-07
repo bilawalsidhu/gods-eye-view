@@ -29,8 +29,11 @@
 //   - a workflow row runs on "run …", or when the line names the workflow
 //     in more than one word with a place or "here" ("live cameras in
 //     Austin"; omnibarWorkflows.js).
-// A local answer to a question runs on Enter (count rows, the Hormuz news
-// with News on); one that would turn a layer on is only offered.
+// A local answer runs on Enter (count rows; the Hormuz news only with News
+// on). It turns a layer on only for "count …", the camera-list and the fire
+// question; "how many …" only offers it. When the answer cannot run (a status
+// that ends the count, or an offer to turn a layer on), Ask GEV moves first
+// (orderForEnter).
 // Only the first row can be the default, and the pointer never makes one:
 // a hovered row is chosen by a click, and the arrow keys choose any row.
 
@@ -173,8 +176,18 @@ export function mayRunOnEnter(item, text, parsed, context) {
 }
 
 /**
+ * Whether a first row that may not run on Enter gives way to Ask GEV: an offer
+ * to turn a layer on, or a count status that ends the answer.
+ */
+const givesWay = (item) =>
+  item.kind === 'count-near-enable' ||
+  (item.kind === 'news-hormuz' && !item.enabled) ||
+  (item.kind === 'count-near-status' && Boolean(item.ended));
+
+/**
  * The rows in the order shown: when the first may not run on Enter, the
- * first place row moves ahead of it, so Enter searches the place.
+ * first place row moves ahead of it, so Enter searches the place; without
+ * one, a real question's Ask GEV row moves ahead of an answer that gives way.
  */
 export function orderForEnter(items, text, parsed, context) {
   const first = items[0];
@@ -186,8 +199,16 @@ export function orderForEnter(items, text, parsed, context) {
   const place = items.findIndex(
     (item) => item.kind === 'place' && !item.explicit,
   );
-  if (place <= 0) return items;
-  return [items[place], ...items.slice(0, place), ...items.slice(place + 1)];
+  if (place > 0)
+    return [items[place], ...items.slice(0, place), ...items.slice(place + 1)];
+  const ask = items.findIndex((item) => item.kind === 'ask');
+  if (
+    ask > 0 &&
+    givesWay(first) &&
+    mayRunOnEnter(items[ask], text, parsed, context)
+  )
+    return [items[ask], ...items.slice(0, ask), ...items.slice(ask + 1)];
+  return items;
 }
 
 /** The row Enter runs before one is chosen with the keyboard, or -1. */

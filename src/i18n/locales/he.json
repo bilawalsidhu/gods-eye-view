@@ -4592,7 +4592,7 @@
   "{layer} options. {options}": "אפשרויות {layer}: ‏{options}",
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "פריטי {layer} פרוסים על פני שטח רחב, ולכן רק מעטים נראים בתקריב הזה. התרחקו או עברו לתצוגת הגלובוס.",
   "{layer}: {count} items within {radius} km of {place}": {
-    "one": "{layer}, פריט ברדיוס {radius} ק״מ מ-{place} · {count}",
+    "one": "{layer} · פריט אחד ({count}) ברדיוס {radius} ק״מ מ-{place}",
     "two": "{layer} · {count} פריטים ברדיוס {radius} ק״מ מ-{place}",
     "other": "{layer} · {count} פריטים ברדיוס {radius} ק״מ מ-{place}"
   },

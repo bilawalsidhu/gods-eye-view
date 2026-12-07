@@ -1,21 +1,10 @@
-/** Rows on a page of every Context list. */
-export const NEARBY_PAGE_SIZE = 5;
+/** Default rows on a page of a Context list. */
+export const LIST_PAGE_SIZE = 5;
 
-export const SATELLITE_NEARBY_LAYERS = Object.freeze([
-  'satellites',
-  'flights',
-  'bikeshare',
-  'rail',
-  'transit',
-  'air-quality',
-  'earthquakes',
-  'weather-cyclones',
-  'fire-perimeters',
-  'local-firms',
-  'rocket-launches',
-]);
-
-// Layers whose snapshot is worldwide when it reports no loadedCountArea. A flights regional ADS-B fallback is checked first.
+/**
+ * Layers whose snapshot is worldwide when it reports no loadedCountArea.
+ * Flights' regional ADS-B fallback is checked before this set (nearbyCountCoverage).
+ */
 export const WORLDWIDE_COUNT_LAYERS = new Set([
   'flights',
   'military',

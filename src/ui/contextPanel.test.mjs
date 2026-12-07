@@ -18540,7 +18540,11 @@ test('the phone Omnibar selects Austin without giving up focus, then shows the s
   input.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
   );
-  const row = () => $('#gev-omnibar-list .omnibar-item');
+  // The count row; Ask GEV leads while the answer only offers a layer.
+  const row = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].find(
+      (item) => !item.classList.contains('omnibar-item--ask'),
+    );
   await asked;
   for (let tries = 0; tries < 20 && !cards.card; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -18660,7 +18664,7 @@ async function ticksUntil(done) {
   }
 }
 
-test('the Omnibar opens the public camera list near Austin before Cameras finish turning on', async (t) => {
+test('the Omnibar shows Loading while Cameras turn on, then opens the camera list near Austin', async (t) => {
   const cameras = {
     id: 'cctv',
     name: 'Cameras',
@@ -18697,13 +18701,51 @@ test('the Omnibar opens the public camera list near Austin before Cameras finish
   });
   await type('Open the public camera list near Austin');
   await photon.asked;
-  await ticksUntil(() => shown.length);
+  await ticksUntil(() => switches.length);
+  await nextTick();
   assert.deepEqual(switches, [['cctv', true]]);
-  assert.deepEqual(shown, [{ name: 'Austin', lat: HERE.lat, lon: HERE.lon }]);
+  assert.deepEqual(shown, []);
+  assert.match(
+    document.querySelector('#gev-omnibar-list .omnibar-item--count-near-select')
+      ?.textContent ?? '',
+    /Loading/,
+  );
   finish();
-  await ticksUntil(() => cameras.enabled);
+  await ticksUntil(() => shown.length);
   assert.equal(cameras.enabled, true);
-  assert.equal(shown.length, 1);
+  assert.deepEqual(shown, [{ name: 'Austin', lat: HERE.lat, lon: HERE.lon }]);
+});
+
+test('a refused Cameras switch opens no camera list', async (t) => {
+  const cameras = {
+    id: 'cctv',
+    name: 'Cameras',
+    enabled: false,
+    records: [{ id: 'cam1', name: 'I-35 @ 12th', ...HERE }],
+  };
+  const photon = austinPhoton();
+  const context = fixture(t, [cameras], {
+    useInspector: false,
+    fetchImpl: photon.fetchImpl,
+  });
+  const shown = [];
+  const listen = (event) => {
+    if (event.detail?.camerasNear) shown.push(event.detail.camerasNear);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const type = mountOmnibar(t, context, {
+    layers: () => [cameras],
+    setLayer: () => false,
+  });
+  await type('Open the public camera list near Austin');
+  await photon.asked;
+  const error = () => document.getElementById('omnibar-error')?.textContent;
+  await ticksUntil(() => error());
+  assert.deepEqual(shown, []);
+  assert.equal(error(), 'Unable to complete this action. Please try again.');
 });
 
 test('the Omnibar filters high-confidence fire detections above 20 MW near Austin and lists them', async (t) => {
@@ -18876,4 +18918,220 @@ test('an airborne aircraft with no reported altitude keeps its ring at the heigh
   const ring = draw.set('context-radius-ring').items.get('radius');
   assert.equal(ring.mode, 'draped');
   assert.ok(Math.abs(toLonLatH(ring.positions[0]).height - 3000) < 1);
+});
+
+test('a count question with a time qualifier is not counted around an unrelated place', async (t) => {
+  const POI = { lat: 50.0409525, lon: 18.6981318 };
+  const flights = flightsOn(
+    [{ ...flight('pl1', POI.lat, POI.lon), onGround: false }],
+    { count: 1 },
+  );
+  const asks = [];
+  const context = fixture(t, [flights], {
+    useInspector: false,
+    fetchImpl: async (url) => {
+      const q = new URL(String(url), 'http://localhost').searchParams.get('q');
+      if (!q) return new Response('', { status: 503 });
+      asks.push(q);
+      const city = q.trim().toLowerCase() === 'austin';
+      return Response.json({
+        features: [
+          city
+            ? {
+                geometry: { type: 'Point', coordinates: [HERE.lon, HERE.lat] },
+                properties: {
+                  name: 'Austin',
+                  country: 'United States',
+                  countrycode: 'us',
+                  osm_key: 'place',
+                  osm_value: 'city',
+                },
+              }
+            : {
+                geometry: { type: 'Point', coordinates: [POI.lon, POI.lat] },
+                properties: {
+                  name: 'Right NOW',
+                  country: 'Polska',
+                  countrycode: 'pl',
+                  osm_key: 'amenity',
+                  osm_value: 'language_school',
+                },
+              },
+        ],
+      });
+    },
+  });
+  setContextRadiusKm(25);
+  const type = mountOmnibar(t, context, {
+    layers: () => [flights],
+    setLayer: () => true,
+  });
+  await type('how many flights near Austin right now?');
+  const rows = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
+      (row) => row.textContent,
+    );
+  for (
+    let i = 0;
+    i < 30 && !rows().some((text) => /items? within/.test(text));
+    i++
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await nextTick();
+  }
+  const card = context.cards.card;
+  assert.ok(
+    !rows().some((text) => /within 25 km of Austin right now/.test(text)),
+    `counted around the Polish POI: ${rows()[0]}`,
+  );
+  assert.ok(
+    !(card && Math.abs(card.lat - POI.lat) < 0.01),
+    'the Polish POI was selected in Context',
+  );
+});
+
+/** A voice connection that records Ask GEV questions in `asked`. */
+function askGevStub(t, { pinia }) {
+  const asked = [];
+  const voice = useVoiceStore(pinia);
+  voice.connect({
+    emit(event, text, done) {
+      if (event === 'chat-ask') {
+        asked.push(text);
+        done?.(true);
+      }
+    },
+  });
+  t.after(() => voice.connect(null));
+  return asked;
+}
+
+test('the Hormuz question on a news server without the hotspot keeps Ask GEV', async (t) => {
+  const calls = [];
+  const news = {
+    id: 'news',
+    name: 'News',
+    enabled: true,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: {
+      openHotspot(id) {
+        calls.push(id);
+        return false;
+      },
+      hasHotspot: () => false,
+    },
+  };
+  const context = fixture(t, [news], { useInspector: false });
+  const asked = askGevStub(t, context);
+  const type = mountOmnibar(t, context, {
+    layers: () => [news],
+    setLayer: () => true,
+  });
+  const question = 'What are the latest developments on the Strait of Hormuz?';
+  await type(question);
+  await ticksUntil(
+    () =>
+      calls.length ||
+      asked.length ||
+      document.getElementById('omnibar-error')?.textContent,
+  );
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await nextTick();
+  }
+  const error = document.getElementById('omnibar-error');
+  assert.ok(
+    !/Unable to complete this action/.test(error?.textContent || ''),
+    `generic retry error after openHotspot(${JSON.stringify(calls)}) returned false`,
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(asked, [question]);
+});
+
+test('choosing Iran–Hormuz opens the News list on the hotspot', async (t) => {
+  const calls = [];
+  const news = {
+    id: 'news',
+    name: 'News',
+    enabled: true,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: {
+      openHotspot: (id) => (calls.push(id), true),
+      hasHotspot: () => true,
+    },
+  };
+  const context = fixture(t, [news], { useInspector: false });
+  askGevStub(t, context);
+  const lists = [];
+  const listen = (event) => {
+    if (event.detail?.list) lists.push(event.detail.list);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const type = mountOmnibar(t, context, {
+    layers: () => [news],
+    setLayer: () => true,
+  });
+  await type('What are the latest developments on the Strait of Hormuz?');
+  await ticksUntil(() => lists.length);
+  assert.deepEqual(calls, ['iran-hormuz']);
+  assert.deepEqual(lists, ['news']);
+});
+
+test('Iran–Hormuz on a news server without it turns News off again', async (t) => {
+  const news = {
+    id: 'news',
+    name: 'News',
+    enabled: false,
+    records: [],
+    stats: { count: 0, lastUpdate: null },
+    module: { openHotspot: () => false, hasHotspot: () => null },
+  };
+  const context = fixture(t, [news], { useInspector: false });
+  askGevStub(t, context);
+  const lists = [];
+  const listen = (event) => {
+    if (event.detail?.list) lists.push(event.detail.list);
+  };
+  globalThis.addEventListener(CONTEXT_SHOW_VIEW_EVENT, listen);
+  t.after(() =>
+    globalThis.removeEventListener(CONTEXT_SHOW_VIEW_EVENT, listen),
+  );
+  const switches = [];
+  mountOmnibar(t, context, {
+    layers: () => [news],
+    setLayer(id, enabled) {
+      switches.push([id, enabled]);
+      news.enabled = enabled;
+      context.notifyLayers();
+      return true;
+    },
+  });
+  // Typed without Enter, which would ask GEV (Ask GEV leads with News off).
+  const input = document.getElementById('gev-omnibar-input');
+  input.focus();
+  input.value = 'What are the latest developments on the Strait of Hormuz?';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const row = () => document.querySelector('.omnibar-item--news-hormuz');
+  await ticksUntil(() => row());
+  assert.ok(
+    document
+      .querySelector('#gev-omnibar-list .omnibar-item')
+      .classList.contains('omnibar-item--ask'),
+    'Ask GEV leads with News off',
+  );
+  await ticksUntil(() => row());
+  row().click();
+  const error = () => document.getElementById('omnibar-error')?.textContent;
+  await ticksUntil(() => error());
+  assert.deepEqual(switches, [
+    ['news', true],
+    ['news', false],
+  ]);
+  assert.equal(error(), 'Iran–Hormuz · Unavailable');
+  assert.deepEqual(lists, []);
 });

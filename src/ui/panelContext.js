@@ -47,12 +47,7 @@ import { approximatePosition } from './distanceText.js';
 import { cardShown } from './cardsShown.js';
 import { contextRadiusKm, overheadRangeKm } from './contextRadius.js';
 import { imageryInInspect, lastLoadedCounts } from './contextLists.js';
-import {
-  nearbyGroups,
-  ownLayerFirst,
-  readsLocalScope,
-  remembersSeen,
-} from './nearbyGroups.js';
+import { nearbyGroups, ownLayerFirst, remembersSeen } from './nearbyGroups.js';
 import {
   frameMissing,
   layerColorScale,
@@ -97,6 +92,7 @@ import {
   factValue,
   LIST_BEYOND_ROWS,
   LIST_ROWS,
+  readsLocalScope,
   viewMeasure,
   sayWords,
 } from './stores/entityCard.js';

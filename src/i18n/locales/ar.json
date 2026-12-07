@@ -4839,8 +4839,8 @@
   "{layer} spread over a wide area, so few are in view this close. Zoom out, or press the globe view.": "تنتشر عناصر {layer} على مساحة واسعة، فلا يظهر منها إلا القليل عند هذا التقريب. أبعد العرض أو انتقل إلى عرض الكرة الأرضية.",
   "{layer}: {count} items within {radius} km of {place}": {
     "zero": "{layer} · {count} عناصر ضمن {radius} كم من {place}",
-    "one": "{layer}، عنصر ضمن {radius} كم من {place} · {count}",
-    "two": "{layer}، عنصران ضمن {radius} كم من {place} · {count}",
+    "one": "{layer} · عنصر واحد ({count}) ضمن {radius} كم من {place}",
+    "two": "{layer} · عنصران ({count}) ضمن {radius} كم من {place}",
     "few": "{layer} · {count} عناصر ضمن {radius} كم من {place}",
     "many": "{layer} · {count} عنصرًا ضمن {radius} كم من {place}",
     "other": "{layer} · {count} عنصر ضمن {radius} كم من {place}"

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assistantLocation } from './assistantLocation.js';
-import { SATELLITE_NEARBY_LAYERS } from './contextNearby.js';
+import { SATELLITE_NEARBY_LAYERS } from './spotConditions.js';
 import {
   fitPanel,
   PANEL_MAX_BYTES,
@@ -1435,7 +1435,7 @@ test('remembered rows inside the radius count as the card counts them when four 
   });
   const panel = await readPanelContext(c, opts({ radiusKm: 25 }));
   const list = panel.conditions.nearby[0];
-  // The card's nearCards (composeNearbyRows with a page of NEARBY_PAGE_SIZE, so rememberedRows fills up to 5) considers 5 remembered candidates: both bases are inside 25 km.
+  // The card's nearCards (composeNearbyRows with a page of LIST_PAGE_SIZE, so rememberedRows fills up to 5) considers 5 remembered candidates: both bases are inside 25 km.
   assert.equal(list.count, 2, JSON.stringify(list));
   assert.deepEqual(
     list.items.map((r) => r.id),

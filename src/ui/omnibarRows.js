@@ -801,15 +801,12 @@ export function stepLabel(step) {
   }
 }
 
-/** A callsign (UAL2110, BAW15K, N123AB) or a hex transponder code (a12b2e). */
 /** The icon of a row the host's entity lookup found, by kind. */
 const LOOKUP_ICONS = {
   aircraft: 'flight',
   vessel: 'directions_boat',
   camera: 'videocam',
 };
-
-export { CALLSIGN };
 
 // "villages near Manor", "towns around here": answered from the bundled packs.
 export const VILLAGES =
@@ -999,11 +996,15 @@ function countNearRow(request, result) {
   const row = { key: 'count-near', icon: 'search', kind: 'count-near-status' };
   const where = result?.place;
   const place = result?.label || where?.name || request.place;
-  if (!request.place || result?.state === 'unavailable')
-    return { ...row, label: t('Unavailable') };
+  // A status row runs nothing; `ended`: the count cannot go on, so Ask GEV
+  // moves ahead of it (orderForEnter).
+  const ended = { ...row, inert: true, ended: true };
+  if (!request.place) return { ...ended, label: t('Place not found') };
+  if (result?.state === 'unavailable')
+    return { ...ended, label: t('Unavailable') };
   if (!where)
     return result?.state === 'missing'
-      ? { ...row, label: t('Place not found') }
+      ? { ...ended, label: t('Place not found') }
       : { ...row, kind: 'count-near-resolve', label: t('Looking up place') };
 
   const { layer } = request;
@@ -1028,7 +1029,8 @@ function countNearRow(request, result) {
       kind: 'count-near-enable',
       label: t('Turn on {layer} to count', { layer: layer.shown }),
     };
-  if (result.state === 'loading') return { ...row, label: t('Loading') };
+  if (result.state === 'loading')
+    return { ...row, inert: true, label: t('Loading') };
   if (result.state === 'not-loaded')
     return {
       ...row,
@@ -1056,7 +1058,10 @@ function countNearRow(request, result) {
     where,
     kind: 'count-near-open',
     label,
-    hint: floor === undefined ? t('Go there') : `> ${formatNumber(floor)} MW`, // i18n-ignore: comparison operator and SI unit
+    hint:
+      floor === undefined
+        ? t('Go there')
+        : `> ${t('{n} MW', { n: formatNumber(floor) })}`,
   };
 }
 
@@ -1684,11 +1689,14 @@ export function createOmnibar({
    *   newsReport?: () => ?{title: string, publisher: string, published: string, sources: string, grouped: Array<{title: string, publisher: string}>},
    *   airport?: ?object,
    *   workflows?: Array<object>,
+   *   hasHotspot?: (id: string) => ?boolean,
    * }} context
    *   `airport`: the airport the line is the code of (airports.js
    *   `findAirportByCode`). See `airportLeads` for Enter priority.
    *   `workflows`: the registered workflows a line may ask for
    *   (omnibarWorkflows.js).
+   *   `hasHotspot`: whether the News layer's hotspot list has an id; null
+   *   while it is not read.
    * @returns {{rows: Array<object>, defaultIndex: number}}
    */
   function rows(typed, context = {}) {
@@ -1719,6 +1727,7 @@ export function createOmnibar({
     const news = all().find(({ id }) => id === 'news');
     if (
       news &&
+      context.hasHotspot?.('iran-hormuz') !== false &&
       /^(?:what are the latest|any new|what(?:'s| is) new)(?: developments?)? (?:on|in|around|near) (?:the )?str(?:ait|iat) of hormuz[?？؟]*$/i.test(
         line,
       )
@@ -1747,6 +1756,7 @@ export function createOmnibar({
         icon: 'newspaper',
         label,
         hint,
+        inert: true,
       });
       const answers = !report
         ? [answer(t('Select a report first'))]

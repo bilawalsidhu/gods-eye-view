@@ -264,9 +264,6 @@ export function createNewsLayer({
   let feed = emptyFeed();
   let inView = emptyInView();
   let filters = normalizeFilters();
-  // A hotspot asked for before the server's list was read (openHotspot):
-  // applied once by the next update when the list has it, else dropped.
-  let pendingHotspot = null;
   let hotspotsRead = false;
   let selectedId = null,
     selectedPin = 0;
@@ -1649,7 +1646,6 @@ export function createNewsLayer({
     },
     disable() {
       enabled = false;
-      pendingHotspot = null;
       hotspotsRead = false;
       listOrder = null;
       listOrderFor = '';
@@ -1741,13 +1737,7 @@ export function createNewsLayer({
         mapReports = todays.reports.filter((r) =>
           withinNewsWindow(r, now(), maxWindowMs),
         );
-        const pending = pendingHotspot;
-        pendingHotspot = null;
-        if (pending && hotspots.some((h) => h.id === pending)) {
-          filters = normalizeFilters({ hotspot: pending }, hotspots, filters);
-          keepSelectionIn(pending);
-          feed = emptyFeed();
-        } else filters = normalizeFilters({}, hotspots, filters);
+        filters = normalizeFilters({}, hotspots, filters);
         error = null;
         lastUpdate = now();
         render();
@@ -1763,7 +1753,6 @@ export function createNewsLayer({
           hotspots = [];
           // An empty list is an answer: no hotspot to open.
           hotspotsRead = true;
-          pendingHotspot = null;
           mapReports = [];
           feed = emptyFeed();
           filters = normalizeFilters({}, hotspots, filters);
@@ -1772,7 +1761,6 @@ export function createNewsLayer({
           void refreshInView({ force: inView.active });
           return true;
         }
-        pendingHotspot = null;
         unavailable = cause?.unavailable === true;
         error = cause?.message || FEED_UNAVAILABLE;
         // Local is read apart: Conflicts failing leaves it reading.
@@ -1790,48 +1778,42 @@ export function createNewsLayer({
     /**
      * Open the Conflicts feed on hotspot `id` with the default category,
      * severity floor and window, without flying. False when the server's
-     * list does not have it; before the list is read, the next update
-     * applies it if it does.
+     * list is not read yet or does not have it.
      */
     openHotspot(id) {
-      if (!enabled || destroyed) return false;
-      const asked = {
-        section: 'conflicts',
-        category: 'all',
-        minSeverity: null,
-        hours: null,
-      };
-      if (!hotspotsRead) {
-        pendingHotspot = id;
-        applyFilters(asked, { fly: false });
-        return true;
-      }
-      pendingHotspot = null;
+      if (!enabled || destroyed || !hotspotsRead) return false;
       if (!hotspots.some((h) => h.id === id)) return false;
       keepSelectionIn(id);
-      applyFilters({ ...asked, hotspot: id }, { fly: false });
+      applyFilters(
+        {
+          section: 'conflicts',
+          category: 'all',
+          minSeverity: null,
+          hours: null,
+          hotspot: id,
+        },
+        { fly: false },
+      );
       return true;
+    },
+    /** Whether the server's hotspot list has `id`; null while it is not read. */
+    hasHotspot(id) {
+      return enabled && hotspotsRead ? hotspots.some((h) => h.id === id) : null;
     },
     getSelectedFeedCard() {
       const report = selected();
       const at = now();
       if (!report || !withinNewsWindow(report, at, windowMs)) return null;
-      const seen = new Set([report.url || report.title]);
-      const grouped = [];
-      for (const entry of report.event?.sides ?? []) {
-        const key = entry.url || entry.title;
-        if (!key || seen.has(key) || !withinNewsWindow(entry, at, windowMs))
-          continue;
-        seen.add(key);
-        grouped.push({ title: entry.title, publisher: entry.publisher });
-      }
       const card = feedCardView(report, at);
       return {
         title: card.title,
         publisher: card.publisher,
         published: card.published,
         sources: card.sources,
-        grouped,
+        grouped: card.others.map(({ title, publisher }) => ({
+          title,
+          publisher,
+        })),
       };
     },
     setParams(params = {}) {

@@ -139,9 +139,10 @@ export function createIngestion({
         : handover
           ? applySnapshot(snapshot, viewer, { handover: true })
           : applySnapshot(snapshot, viewer);
-      // Mirror the server's 0.25° snap of the ADS-B fallback anchor (opensky.js
-      // fetchAdsbLolPointFallback). Read the request, not the camera, which may
-      // have moved since. nm to km.
+      // Mirror the request (lat/lon to 4 decimals, standalone.js) and the
+      // server's 0.25° snap of the ADS-B fallback anchor (opensky.js
+      // fetchAdsbLolPointFallback). Read the request, not the camera, which
+      // may have moved since. nm to km.
       const regional = /^(\d+)nm regional fallback$/.exec(snapshot.coverage);
       feed._loadedCountArea =
         regional &&
