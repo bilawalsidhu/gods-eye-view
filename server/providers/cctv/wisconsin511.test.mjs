@@ -312,12 +312,12 @@ const restoreEnv = (saved) => {
   Object.assign(process.env, saved);
 };
 
-test('with the flag and a key the Wisconsin lane is wired into the catalog', async (t) => {
+test('with a key and no flag set the Wisconsin lane is wired into the catalog', async (t) => {
   const saved = { ...process.env };
   try {
     delete process.env.CCTV_SOURCES_FILE;
     delete process.env.CCTV_SOURCES_JSON;
-    process.env.CCTV_WISCONSIN_ENABLED = '1';
+    delete process.env.CCTV_WISCONSIN_ENABLED;
     process.env.WISCONSIN_511_API_KEY = 'test-key';
     const { requested, sources } = await runCatalog(t);
     assert.equal(
@@ -333,18 +333,40 @@ test('with the flag and a key the Wisconsin lane is wired into the catalog', asy
   }
 });
 
-test('the Wisconsin lane makes no request unless CCTV_WISCONSIN_ENABLED=1', async (t) => {
+test('the Wisconsin lane makes no request without WISCONSIN_511_API_KEY', async (t) => {
   const saved = { ...process.env };
   try {
     delete process.env.CCTV_SOURCES_FILE;
     delete process.env.CCTV_SOURCES_JSON;
     delete process.env.CCTV_WISCONSIN_ENABLED;
+    delete process.env.WISCONSIN_511_API_KEY;
+    const { requested, sources } = await runCatalog(t);
+    assert.equal(
+      requested.some((h) => h.includes('511wi.gov')),
+      false,
+      'a keyless lane never reaches 511wi.gov',
+    );
+    assert.deepEqual(
+      sources.filter((s) => s.cityId === 'wisconsin'),
+      [],
+    );
+  } finally {
+    restoreEnv(saved);
+  }
+});
+
+test('CCTV_WISCONSIN_ENABLED=0 turns the Wisconsin lane off even with a key', async (t) => {
+  const saved = { ...process.env };
+  try {
+    delete process.env.CCTV_SOURCES_FILE;
+    delete process.env.CCTV_SOURCES_JSON;
+    process.env.CCTV_WISCONSIN_ENABLED = '0';
     process.env.WISCONSIN_511_API_KEY = 'test-key';
     const { requested, sources } = await runCatalog(t);
     assert.equal(
       requested.some((h) => h.includes('511wi.gov')),
       false,
-      'the disabled lane never reaches 511wi.gov, even with a key set',
+      'the switched-off lane never reaches 511wi.gov, even with a key set',
     );
     assert.deepEqual(
       sources.filter((s) => s.cityId === 'wisconsin'),

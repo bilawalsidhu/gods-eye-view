@@ -287,7 +287,8 @@ export const DATA_CREDITS = [
       'CCTV cameras &amp; frames (Wisconsin): ' +
       '<a href="https://511wi.gov/" target="_blank" rel="noopener">511WI</a>, ' +
       'Wisconsin Department of Transportation. ' +
-      'Use of the 511WI developer API is subject to its developer key terms.',
+      'Provided "as is" under the <a href="https://wisconsindot.gov/Pages/global-footer/Legal-notices.aspx" ' +
+      'target="_blank" rel="noopener">WisDOT legal notices</a>.',
   },
   {
     key: 'fintraffic-cctv',

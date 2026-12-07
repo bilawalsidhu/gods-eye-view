@@ -75,11 +75,10 @@ const LIVE_PACKS = [
     load: loadOntarioSourcesFromOpenData,
   },
   {
-    // 511WI's developer key terms are not yet confirmed, so the pack is off
-    // unless the operator opts in AND supplies WISCONSIN_511_API_KEY (see
-    // DATA_SOURCES.md).
+    // Keyed like Ontario: the loader makes no request without
+    // WISCONSIN_511_API_KEY; CCTV_WISCONSIN_ENABLED=0 is the kill switch.
     name: 'wisconsin',
-    enabled: () => envOptIn('CCTV_WISCONSIN_ENABLED'),
+    enabled: () => envEnabled('CCTV_WISCONSIN_ENABLED'),
     load: loadWisconsinSourcesFromOpenData,
   },
   {
