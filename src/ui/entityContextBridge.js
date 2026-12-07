@@ -287,13 +287,20 @@ export function installEntityContext({
     // A point item with no height of its own (a list row read before its
     // card) frames from the ground under it, not sea level, so a city on a
     // plateau or its 3D tiles never swallow the camera. An aircraft with no
-    // reported altitude frames from the height it is drawn at.
+    // reported altitude frames from the height it is drawn at. A landed
+    // aircraft's record reads 0 m, as the Cockpit does, so it frames from the
+    // ground under it instead, else the height it is drawn at; an altitude
+    // above 0 beside a stale on-ground flag (a lost aircraft found airborne)
+    // still wins.
+    const landed = card.onGround === true && !(card.altitudeM > 0);
     const known =
       card.pinHeightM ??
-      card.altitudeM ??
-      card.identity?.record?.altitudeM ??
-      card.renderAltitudeM ??
-      groundUnder(card.lat, card.lon);
+      (landed
+        ? (groundUnder(card.lat, card.lon) ?? card.renderAltitudeM)
+        : (card.altitudeM ??
+          card.identity?.record?.altitudeM ??
+          card.renderAltitudeM ??
+          groundUnder(card.lat, card.lon)));
     const height = known ?? 0;
     const framing = card.obscured ? WORLD_FOCUS_FRAMING['sighting-area'] : null;
     const pitch = framing?.pitchDeg ?? (card.kind === 'satellite' ? -90 : -45);
