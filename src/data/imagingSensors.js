@@ -14,12 +14,16 @@ import { indexImagingSensors } from '../layers/satellites/sensors.js';
 import { loadBundledJson } from './bundledJson.js';
 import { createRetryableLoader } from './retryableLoad.js';
 
-const PACK_URL = new URL(
-  './local_data/imaging_sensors/imaging_sensors.json',
-  import.meta.url,
-);
-
-/** The pack, loaded and indexed once. */
+/** The pack, loaded and indexed once. Its URL is made only when it loads:
+ * where modules have no file URL, building it at import would fail the
+ * import of everything that reaches this module. */
 export const loadImagingSensors = createRetryableLoader(async () =>
-  indexImagingSensors(await loadBundledJson(PACK_URL)),
+  indexImagingSensors(
+    await loadBundledJson(
+      new URL(
+        './local_data/imaging_sensors/imaging_sensors.json',
+        import.meta.url,
+      ),
+    ),
+  ),
 );
