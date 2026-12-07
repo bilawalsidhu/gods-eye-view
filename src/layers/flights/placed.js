@@ -7,21 +7,45 @@ import {
   COAST_FLOOR_LIFT_M,
   COURSE_HOLD_SPEED_MPS,
 } from '../../data/motionModel.js';
+import { approxDistanceKm } from '../../data/approxDistance.js';
 import { followsClock } from './policy.js';
 import { GROUND_FLOOR_WARM_MAX_ALT_M } from './recordPolicy.js';
 
-/** The ground last known under each aircraft a placement drew, by the
- *  placement and the aircraft's id, ellipsoidal metres: what keeps it up
- *  while the cells under it now are not read yet. Let go with the aircraft
- *  (`forgetPlacedAircraft`).
- *  @type {WeakMap<object, Map<string, number>>} */
-const lastGroundM = new WeakMap();
+/** How far from where it was read (km), and how long after (ms), the ground
+ *  last known under an aircraft still keeps it up: the cells it crosses in
+ *  the time a read takes, not ground from another place or time. */
+const LAST_GROUND_MAX_KM = 2;
+const LAST_GROUND_MAX_MS = 60_000;
 
-/** The ground last known under the aircraft `placement` draws. */
-function lastGroundOf(placement) {
-  let known = lastGroundM.get(placement);
-  if (!known) lastGroundM.set(placement, (known = new Map()));
-  return known;
+/** The ground last known under each aircraft a placement drew, by the
+ *  placement and the aircraft's id: what keeps it up while the cells under
+ *  it now are not read yet. Let go with the aircraft (`forgetPlacedAircraft`).
+ *  @type {WeakMap<object, Map<string, {groundM: number, lat: number,
+ *    lon: number, wallMs: number}>>} */
+const lastGround = new WeakMap();
+
+/** Note the ground just read under the aircraft `placement` draws. */
+function noteLastGround(placement, icao24, groundM, placed, wallMs) {
+  let known = lastGround.get(placement);
+  if (!known) lastGround.set(placement, (known = new Map()));
+  let at = known.get(icao24);
+  if (!at) known.set(icao24, (at = { groundM, lat: 0, lon: 0, wallMs }));
+  at.groundM = groundM;
+  at.lat = placed.lat;
+  at.lon = placed.lon;
+  at.wallMs = wallMs;
+}
+
+/** The ground last read under that aircraft, where it is still near and
+ *  recent enough to stand for the ground under it now; else undefined. */
+function lastGroundNear(placement, icao24, placed, wallMs) {
+  const at = lastGround.get(placement)?.get(icao24);
+  if (!at) return undefined;
+  if (!(Math.abs(wallMs - at.wallMs) <= LAST_GROUND_MAX_MS)) return undefined;
+  return approxDistanceKm(at.lat, at.lon, placed.lat, placed.lon) <=
+    LAST_GROUND_MAX_KM
+    ? at.groundM
+    : undefined;
 }
 
 /**
@@ -33,7 +57,7 @@ function lastGroundOf(placement) {
  * record's own. An aircraft is never drawn under the ground: where the
  * ground under the placed point, or failing that under its own report, is
  * known (`cachedGroundFloor`), or failing that where it was last known under
- * this aircraft, a lower height is raised to COAST_FLOOR_LIFT_M over it, as the layer's
+ * this aircraft nearby and moments ago, a lower height is raised to COAST_FLOOR_LIFT_M over it, as the layer's
  * own coast is (`floorCoastedPosition`). A placement's heights come from
  * reported altitudes, and a barometric one near a runway can read tens of
  * metres under the field.
@@ -73,8 +97,9 @@ export function placeAircraftAt(
     let groundM =
       cachedGroundFloor(placed.lat, placed.lon) ??
       cachedGroundFloor(info?.rawLat, info?.rawLon);
-    if (Number.isFinite(groundM)) lastGroundOf(placement).set(icao24, groundM);
-    else groundM = lastGroundM.get(placement)?.get(icao24);
+    if (Number.isFinite(groundM))
+      noteLastGround(placement, icao24, groundM, placed, wallMs);
+    else groundM = lastGroundNear(placement, icao24, placed, wallMs);
     if (Number.isFinite(groundM) && heightM < groundM + COAST_FLOOR_LIFT_M)
       heightM = groundM + COAST_FLOOR_LIFT_M;
   }
@@ -145,7 +170,7 @@ export function placeLiveAircraft(
  */
 export function forgetPlacedAircraft(placement, ids) {
   if (!placement) return;
-  const known = lastGroundM.get(placement);
+  const known = lastGround.get(placement);
   for (const id of ids) {
     placement.forget(id);
     known?.delete(id);
@@ -218,4 +243,25 @@ export function selectedGroundPoints(info, drawn) {
   if (at && Number.isFinite(at.lat) && Number.isFinite(at.lon))
     points.push({ lat: at.lat, lon: at.lon });
   return points;
+}
+
+/**
+ * Ask for the ground under the tracked aircraft's new report on its own, one
+ * request at a time: a poll that comes in while the last one is still out
+ * asks nothing (its cell is in the poll's own batch as well).
+ * @param {object} flightState The civil or military flight state.
+ * @param {object} groundFloor The floor service.
+ * @param {object|undefined} info The tracked aircraft's record.
+ */
+export function askTrackedGround(flightState, groundFloor, info) {
+  if (flightState._trackedGroundAsking) return;
+  const points = selectedGroundPoints(info, null);
+  const asking = points.length
+    ? groundFloor.resolveGroundFloorCells?.(points)
+    : null;
+  if (!asking) return;
+  flightState._trackedGroundAsking = true;
+  asking.finally(() => {
+    flightState._trackedGroundAsking = false;
+  });
 }

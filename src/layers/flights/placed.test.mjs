@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { COAST_FLOOR_LIFT_M } from '../../data/motionModel.js';
 import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
 import {
+  askTrackedGround,
   forgetPlacedAircraft,
   placeAircraftAt,
   placeLiveAircraft,
@@ -148,6 +149,21 @@ test('a placed aircraft over cells not read yet is kept over the ground last kno
       height({ rawLat: 38.21, rawLon: -122.27 }) - (5 + COAST_FLOOR_LIFT_M),
     ) < 0.01,
   );
+  // Not from far away, nor from long ago.
+  const far = { x: 0, y: 0, z: 0 };
+  placeAircraftAt(
+    { ...placement, place: () => ({ ...placing(-20).place(), lat: 38.3 }) },
+    'abc123',
+    0,
+    info,
+    [],
+    far,
+    () => null,
+  );
+  assert.ok(Math.abs(toCartographicRadians(far).height + 20) < 0.01);
+  const late = { x: 0, y: 0, z: 0 };
+  placeAircraftAt(placement, 'abc123', 120_000, info, [], late, () => null);
+  assert.ok(Math.abs(toCartographicRadians(late).height + 20) < 0.01);
   // Another aircraft knows nothing of it.
   const other = { x: 0, y: 0, z: 0 };
   placeAircraftAt(placement, 'def456', 0, info, [], other, () => null);
@@ -198,4 +214,31 @@ test('a contact high in the air, or with no record, is asked for nothing', () =>
       .length,
     1,
   );
+});
+
+test("the tracked aircraft's ground is asked for one request at a time", async () => {
+  const asked = [];
+  let answer;
+  const groundFloor = {
+    resolveGroundFloorCells(points) {
+      asked.push(points);
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    },
+  };
+  const state = {};
+  const low = { rawLat: 38.2, rawLon: -122.28, renderAltitudeM: 30 };
+  askTrackedGround(state, groundFloor, low);
+  // A poll while that one is out asks nothing.
+  askTrackedGround(state, groundFloor, { ...low, rawLat: 38.21 });
+  assert.deepEqual(asked, [[{ lat: 38.2, lon: -122.28 }]]);
+  answer();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  askTrackedGround(state, groundFloor, { ...low, rawLat: 38.22 });
+  assert.equal(asked.length, 2);
+  // One at cruise asks nothing, nor does a floor service that cannot.
+  askTrackedGround({}, groundFloor, { ...low, renderAltitudeM: 9000 });
+  askTrackedGround({}, {}, low);
+  assert.equal(asked.length, 2);
 });
