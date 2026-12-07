@@ -3310,7 +3310,7 @@ test("after a capped Earth Search read, clearDayIn names START HERE's day", asyn
   assert.deepEqual(row, { day: '2026-09-19', resolutionM: 10 });
 });
 
-// A capped first page: one cloudy 10 m day after the cutoff, a clear 30 m day.
+// A capped page: one cloudy 10 m day after the cutoff, a clear 30 m day.
 const CAPPED_PAGE = Object.freeze({
   candidates: [
     candidate('S2', '2026-09-20', 80),
@@ -3321,86 +3321,69 @@ const CAPPED_PAGE = Object.freeze({
   errors: [],
 });
 
-test('a capped clear-day read with no clear 10 m day reads the rest of the window from Earth Search', async () => {
+test('a capped clear-day read takes one Earth Search page and no more', async () => {
   const f = fixture({ detail: 'auto' });
   const reading = f.layer.readClearDays(BOX);
   f.catalog.searches[0].resolve({ ...CAPPED_PAGE });
-  await settle();
-  assert.equal(f.catalog.searches.length, 2, 'a second read');
-  const { request } = f.catalog.searches[1];
-  assert.equal(request.nasa, false, 'the NASA days are already read');
-  assert.equal(request.s2, true);
-  assert.equal(request.s2MaxItems, undefined, "START HERE's cap");
-  assert.equal(request.preconnect, false);
-  assert.equal(request.now, NOW);
-  f.catalog.searches[1].resolve({
-    candidates: [
-      candidate('S2', '2026-09-20', 80),
-      candidate('S2', '2026-09-10', 3),
-    ],
-    truncated: false,
-    s2Cutoff: null,
-    errors: [],
-  });
-  const answer = await reading;
-  assert.equal(answer.s2Cutoff, null);
-  assert.deepEqual(
-    answer.candidates.map((c) => c.key),
-    ['S2:2026-09-20', 'S30:2026-09-12', 'S2:2026-09-10'],
-  );
-  // START HERE in automatic detail opens the older 10 m day; so does the row.
-  assert.deepEqual(f.layer.clearDayIn(answer, BOX), {
-    day: '2026-09-10',
-    resolutionM: 10,
-  });
+  assert.deepEqual(await reading, { ...CAPPED_PAGE });
+  assert.equal(f.catalog.searches.length, 1);
 });
 
-test('a capped clear-day read that holds a clear 10 m day reads Earth Search once', async () => {
-  const f = fixture({ detail: 'auto' });
-  const reading = f.layer.readClearDays(BOX);
-  f.catalog.searches[0].resolve({
+test('clearDayIn hides a 30 m day when an older clear 10 m day may lie past the Earth Search cap', async () => {
+  // Automatic detail: START HERE opens the newest clear 10 m day in the
+  // whole window, which may be one the capped page did not reach.
+  const auto = fixture({ detail: 'auto' });
+  assert.equal(auto.layer.clearDayIn({ ...CAPPED_PAGE }, BOX), null);
+  // A clear 10 m day after the cut is the newest one: the row names it.
+  const clear10 = {
     ...CAPPED_PAGE,
     candidates: [
       candidate('S2', '2026-09-20', 6),
       candidate('S30', '2026-09-12', 4),
     ],
-  });
-  const answer = await reading;
-  assert.equal(f.catalog.searches.length, 1);
-  assert.deepEqual(f.layer.clearDayIn(answer, BOX), {
+  };
+  assert.deepEqual(auto.layer.clearDayIn(clear10, BOX), {
     day: '2026-09-20',
     resolutionM: 10,
   });
-});
-
-test('a failed second Earth Search read keeps the first page', async () => {
-  const f = fixture({ detail: 'auto' });
-  const reading = f.layer.readClearDays(BOX);
-  f.catalog.searches[0].resolve({ ...CAPPED_PAGE });
-  await settle();
-  f.catalog.searches[1].resolve({
-    candidates: [],
-    truncated: false,
-    s2Cutoff: '2026-09-21',
-    errors: [{ product: 'S2', message: 'timeout' }],
+  // Chosen detail takes a 10 m day only within a day of the newest clear
+  // day, so a 30 m day more than a day after the cut stands.
+  const manual = fixture();
+  assert.equal(manual.layer.clearDayIn({ ...CAPPED_PAGE }, BOX), null);
+  const late = {
+    ...CAPPED_PAGE,
+    candidates: [candidate('S30', '2026-09-20', 4)],
+  };
+  assert.equal(manual.layer.clearDayIn(late, BOX), null);
+  const later = {
+    ...CAPPED_PAGE,
+    candidates: [candidate('S30', '2026-09-21', 4)],
+  };
+  assert.deepEqual(manual.layer.clearDayIn(later, BOX), {
+    day: '2026-09-21',
+    resolutionM: 30,
   });
-  const answer = await reading;
-  assert.deepEqual(answer, { ...CAPPED_PAGE });
-  assert.deepEqual(f.layer.clearDayIn(answer, BOX), {
+  // Past the 10 m limit no 10 m day counts: the 30 m day stands.
+  const wide = { west: -99, south: 30, east: -96, north: 32 };
+  assert.deepEqual(auto.layer.clearDayIn({ ...CAPPED_PAGE }, wide), {
     day: '2026-09-12',
     resolutionM: 30,
   });
 });
 
-test('a clear-day read whose Earth Search failed is not read again', async () => {
-  const f = fixture({ detail: 'auto' });
-  const reading = f.layer.readClearDays(BOX);
-  f.catalog.searches[0].resolve({
-    ...CAPPED_PAGE,
-    errors: [{ product: 'S2', message: 'timeout' }],
-  });
-  await reading;
-  assert.equal(f.catalog.searches.length, 1);
+test('clearDayIn cannot tell when Earth Search failed and a 30 m day is clear', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const failed = {
+    candidates: [candidate('S30', '2026-09-12', 4)],
+    truncated: false,
+    s2Cutoff: '2026-09-21',
+    errors: [{ product: 'S2', message: 'STAC search timed out' }],
+  };
+  // A throw is a failed read: the row drops it and reads again later.
+  assert.throws(
+    () => layer.clearDayIn(failed, BOX),
+    /Imagery catalog unavailable/,
+  );
 });
 
 test('a clear-day read with Earth Search keeps which NASA collection was capped', async () => {

@@ -38,7 +38,6 @@ import {
   formatCandidateReadout,
   mergeCandidates,
   hlsDaysOver,
-  isClearDay,
   parseCandidateKey,
   quantizeBox,
   rankLatest,
@@ -72,29 +71,6 @@ export const FOCUS_DEBOUNCE_MS = 250;
 const DAY_MS = 86_400_000;
 /** Context's clear-day read takes one Earth Search page (stac.js PAGE_SIZE). */
 const CLEAR_DAY_S2_ITEMS = 100;
-/** The strictest Max cloud stop, in percent. */
-const STRICTEST_MAX_CLOUD = Math.min(
-  ...MAX_CLOUD_STEPS.map(maxCloudPercent).filter((p) => p !== null),
-);
-
-/**
- * Whether a clear-day read's scene cap cut its Sentinel-2 days short and left
- * no 10 m day after the cut that is clear over the whole box at the strictest
- * Max cloud. Such a day is clear over every view in the box under any Max
- * cloud, so it outranks any older 10 m day; without one, an older day START
- * HERE would open may lie past the cut. A failed read is not retried.
- * @param {{ candidates: Array<object>, s2Cutoff?: string | null, errors?: Array<object> }} answer
- * @returns {boolean}
- */
-function s2DaysCutShort({ candidates, s2Cutoff, errors = [] }) {
-  if (!s2Cutoff || errors.some((e) => e.product === 'S2')) return false;
-  return !candidates.some(
-    (c) =>
-      c.product === 'S2' &&
-      c.day > s2Cutoff &&
-      isClearDay(c, STRICTEST_MAX_CLOUD),
-  );
-}
 
 /** Quiet time after the last divider move before the split is published. */
 export const SPLIT_PUBLISH_MS = 400;
@@ -1712,14 +1688,10 @@ export function createRecentImageryLayer({
 
     /**
      * The catalog read behind `clearDayIn`, over `box` in the layer's window,
-     * without choosing the box or changing what the layer shows: up to 100
-     * Earth Search scenes while Sentinel-2 is on (the search skips boxes past
-     * the 10 m limit), and one CMR page per HLS collection while HLS is on.
-     * When the scene cap cut the Sentinel-2 days short and none of those read
-     * is clear over the box at the strictest Max cloud, Earth Search is read
-     * again with START HERE's cap, so an older clear 10 m day START HERE
-     * would open is not missed. No connection is opened to the Sentinel-2
-     * files, which only a tap reads.
+     * without choosing the box or changing what the layer shows: one Earth
+     * Search page while Sentinel-2 is on (the search skips boxes past the
+     * 10 m limit), and one CMR page per HLS collection while HLS is on. No
+     * connection is opened to the Sentinel-2 files, which only a tap reads.
      * @param {object} box Degrees box.
      * @param {{ signal?: AbortSignal }} [options]
      * @returns {Promise<object | null>} The catalog answer, or null when the
@@ -1728,35 +1700,19 @@ export function createRecentImageryLayer({
     async readClearDays(box, { signal } = {}) {
       const result = validateBox(box);
       if (!result.ok) return null;
-      const at = now();
-      const read = (request) =>
-        search({
-          box: result.box,
-          days: CATALOG_DAYS,
-          now: at,
-          signal,
-          preconnect: false,
-          ...request,
-        });
-      const found = await read({
+      const found = await search({
+        box: result.box,
+        days: CATALOG_DAYS,
+        now: now(),
+        signal,
         s2: s2Supported && _sources.s2,
         nasa: _sources.hls,
         maxRecords: CMR_PAGE_SIZE,
         s2MaxItems: CLEAR_DAY_S2_ITEMS,
+        preconnect: false,
       });
       signal?.throwIfAborted();
-      if (!s2DaysCutShort(found)) return found;
-      const rest = await read({ s2: true, nasa: false });
-      signal?.throwIfAborted();
-      if (rest.errors?.length) return found;
-      return {
-        ...found,
-        candidates: mergeCandidates([
-          found.candidates.filter((c) => c.product !== 'S2'),
-          rest.candidates,
-        ]),
-        s2Cutoff: rest.s2Cutoff,
-      };
+      return found;
     },
 
     /**
@@ -1766,10 +1722,12 @@ export function createRecentImageryLayer({
      * @param {object | null} answer
      * @param {object} view Degrees box.
      * @returns {{ day: string, resolutionM: number } | null} Null when no day
-     *   is clear, or none among the days a capped read holds whole. When a
-     *   collection failed, the day comes from the one that answered.
-     * @throws {Error} When a collection failed and no day is clear: nothing
-     *   is known then.
+     *   is clear, none among the days a capped read holds whole, or a 30 m day
+     *   would win while the capped Earth Search page may have left out the
+     *   10 m day START HERE opens on. When a NASA collection failed, the day
+     *   comes from the one that answered.
+     * @throws {Error} When a collection failed and no day is clear, or Earth
+     *   Search failed and a 30 m day would win: nothing is known then.
      */
     clearDayIn(answer, view) {
       if (!answer) return null;
@@ -1779,14 +1737,29 @@ export function createRecentImageryLayer({
           withinMaxCloud(c, _maxCloud) &&
           (!PRODUCTS[c.product].cog || tenMetreView),
       );
-      const { candidate, reason } = rankLatest(days, rankRules(tenMetreView));
-      if (reason === 'clear')
-        return {
-          day: candidate.day,
-          resolutionM: PRODUCTS[candidate.product].resolutionM,
-        };
-      if (answer.errors?.length) throw new Error('Imagery catalog unavailable');
-      return null;
+      const rules = rankRules(tenMetreView);
+      const { candidate, reason } = rankLatest(days, rules);
+      const failed = () => new Error('Imagery catalog unavailable');
+      if (reason !== 'clear') {
+        if (answer.errors?.length) throw failed();
+        return null;
+      }
+      const resolutionM = PRODUCTS[candidate.product].resolutionM;
+      // A 10 m day START HERE would take over this one may lie on or before
+      // the Earth Search cut: in automatic detail any clear one, else one
+      // within a day of this day.
+      const cut = answer.s2Cutoff;
+      const tenMetreUnread =
+        tenMetreView &&
+        resolutionM > 10 &&
+        cut &&
+        (rules.tenMetre === 'prefer' ||
+          dayTime(candidate.day) - DAY_MS <= dayTime(cut));
+      if (tenMetreUnread) {
+        if (answer.errors?.some((e) => e.product === 'S2')) throw failed();
+        return null;
+      }
+      return { day: candidate.day, resolutionM };
     },
 
     /**
