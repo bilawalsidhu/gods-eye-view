@@ -693,7 +693,7 @@ test('cables, landing pins and references draw as their entities did', async () 
     color: [0x39 / 255, 0xd5 / 255, 1, 0.92],
   });
   assert.equal(line.clampTo, undefined, "cable lines take the set's overlay");
-  // Along the rhumb line, as GeoJSON lines were, in steps under 10 km.
+  // Along the rhumb line, as GeoJSON lines were, in steps under 50 km.
   const ends = [line.positions[0], line.positions.at(-1)].map(toLonLatH);
   assert.ok(
     Math.abs(ends[0].lon + 40) < 1e-9 && Math.abs(ends[0].lat - 35) < 1e-9,
@@ -701,7 +701,7 @@ test('cables, landing pins and references draw as their entities did', async () 
   assert.ok(
     Math.abs(ends[1].lon + 30) < 1e-9 && Math.abs(ends[1].lat - 40) < 1e-9,
   );
-  assert.ok(line.positions.length > 100);
+  assert.ok(line.positions.length > 20);
   const rhumb = new Cesium.EllipsoidRhumbLine(
     Cesium.Cartographic.fromDegrees(-40, 35),
     Cesium.Cartographic.fromDegrees(-30, 40),

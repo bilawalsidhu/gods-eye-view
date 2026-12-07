@@ -67,10 +67,12 @@ export const CABLE_PIN_SIZES = Object.freeze({
 
 /**
  * Lines are placed along rhumb lines, as GeoJSON lines always were, at
- * points no farther apart than this (metres); the renderer joins them.
+ * points no farther apart than this (metres); the renderer joins them. At
+ * 50 km a leg stays within metres of its rhumb line, with a fifth of the
+ * points 10 km steps made, so the map's cables build that much sooner.
  */
 
-export const CABLE_LINE_GRANULARITY_M = 9999;
+export const CABLE_LINE_GRANULARITY_M = 50000;
 
 /**
  * Monotonic clock for the sweep gate's motion probe.
