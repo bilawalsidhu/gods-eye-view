@@ -1680,9 +1680,10 @@ export function createRecentImageryLayer({
     },
 
     /**
-     * The catalog read behind `clearDayIn`: both HLS collections over `box`
-     * in the layer's window, one CMR page each, without choosing the box or
-     * changing what the layer shows.
+     * The catalog read behind `clearDayIn`, over `box` in the layer's window,
+     * without choosing the box or changing what the layer shows: Earth
+     * Search while Sentinel-2 is on (the search skips boxes past the 10 m
+     * limit), and both HLS collections, one CMR page each, while HLS is on.
      * @param {object} box Degrees box.
      * @param {{ signal?: AbortSignal }} [options]
      * @returns {Promise<object | null>} The catalog answer, or null when the
@@ -1696,8 +1697,8 @@ export function createRecentImageryLayer({
         days: CATALOG_DAYS,
         now: now(),
         signal,
-        s2: false,
-        nasa: true,
+        s2: s2Supported && _sources.s2,
+        nasa: _sources.hls,
         maxRecords: CMR_PAGE_SIZE,
       });
       signal?.throwIfAborted();
@@ -1705,8 +1706,10 @@ export function createRecentImageryLayer({
     },
 
     /**
-     * The newest clear day over `view` in a `readClearDays` answer for a box
-     * that holds it, by the layer's coverage and cloud rules.
+     * The clear day over `view` in a `readClearDays` answer for a box that
+     * holds it, by the layer's coverage and cloud rules, picked as START
+     * HERE picks: 10 m days count only over a view within the 10 m limit
+     * and after the answer's Sentinel-2 cutoff.
      * @param {object | null} answer
      * @param {object} view Degrees box.
      * @returns {{ day: string, resolutionM: number } | null} Null when no day
@@ -1717,7 +1720,14 @@ export function createRecentImageryLayer({
      */
     clearDayIn(answer, view) {
       if (!answer) return null;
-      const { candidate, reason } = rankLatest(hlsDaysOver(answer, view));
+      const tenMetreView = tenMetreAllowed(view);
+      const cutoff = answer.s2Cutoff ?? '';
+      const days = hlsDaysOver(answer, view).filter(
+        (c) => !PRODUCTS[c.product].cog || (tenMetreView && c.day > cutoff),
+      );
+      const { candidate, reason } = rankLatest(days, {
+        tenMetre: !_detailManual && tenMetreView ? 'prefer' : 'near',
+      });
       if (reason === 'clear')
         return {
           day: candidate.day,
@@ -1728,12 +1738,17 @@ export function createRecentImageryLayer({
     },
 
     /**
-     * The UTC day the clear-day window ends on, or null while the HLS source
-     * is off: no 30 m day can be offered then.
+     * The clear-day window: the UTC day it ends on and the sources it reads,
+     * as one key ("2026-12-03 s2+hls"), or null while neither the 10 m nor
+     * the 30 m source is on: no clear day can be offered then.
      * @returns {string | null}
      */
     clearDayWindow() {
-      return _sources.hls ? utcDay(now()) : null;
+      const read = [
+        s2Supported && _sources.s2 && 's2',
+        _sources.hls && 'hls',
+      ].filter(Boolean);
+      return read.length ? `${utcDay(now())} ${read.join('+')}` : null;
     },
 
     /** A 10 km box centred on a point. */

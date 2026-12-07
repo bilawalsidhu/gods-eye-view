@@ -3091,13 +3091,21 @@ test('a same-box retry probes new scenes on a previously hidden empty day', asyn
   f.layer.destroy();
 });
 
-test("clearDayWindow is the window's last day, null while the HLS source is off", () => {
+test("clearDayWindow is the window's last day and its sources, null while neither 10 m nor 30 m is on", () => {
   const { layer } = fixture();
-  assert.equal(layer.clearDayWindow(), '2026-09-21');
+  assert.equal(layer.clearDayWindow(), '2026-09-21 s2+hls');
   layer.setSources({ hls: false, viirs: true });
+  assert.equal(layer.clearDayWindow(), '2026-09-21 s2');
+  layer.setSources({ s2: false });
   assert.equal(layer.clearDayWindow(), null);
   layer.setSources({ hls: true });
-  assert.equal(layer.clearDayWindow(), '2026-09-21');
+  assert.equal(layer.clearDayWindow(), '2026-09-21 hls');
+  // A catalog that cannot draw 10 m days never offers them.
+  const hlsOnly = createRecentImageryLayer({
+    catalog: { searchHls: () => new Promise(() => {}) },
+    now: () => NOW,
+  });
+  assert.equal(hlsOnly.clearDayWindow(), '2026-09-21 hls');
 });
 
 function sliver(product, day, cloud) {
@@ -3177,6 +3185,90 @@ test('clearDayIn answers null for no clear day or a refused box, and throws when
   assert.equal(f.catalog.searches.at(-1).request.signal, controller.signal);
   controller.abort();
   await assert.rejects(aborted);
+});
+
+test('readClearDays asks Earth Search while Sentinel-2 is on and the NASA catalogs while HLS is on', async () => {
+  const f = fixture();
+  void f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.at(-1).request.s2, true);
+  assert.equal(f.catalog.searches.at(-1).request.nasa, true);
+  f.layer.setSources({ s2: false });
+  void f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.at(-1).request.s2, false);
+  assert.equal(f.catalog.searches.at(-1).request.nasa, true);
+  f.layer.setSources({ s2: true, hls: false });
+  void f.layer.readClearDays(BOX);
+  assert.equal(f.catalog.searches.at(-1).request.s2, true);
+  assert.equal(f.catalog.searches.at(-1).request.nasa, false);
+});
+
+test('clearDayIn names the clear 10 m day START HERE would open on', async () => {
+  const auto = fixture({ detail: 'auto' });
+  const answer = {
+    candidates: [
+      candidate('S30', '2026-09-20', 2),
+      candidate('S2', '2026-09-17', 3),
+      candidate('L30', '2026-09-16', 4),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  // Auto detail prefers the newest clear 10 m day, as START HERE does.
+  assert.deepEqual(auto.layer.clearDayIn(answer, BOX), {
+    day: '2026-09-17',
+    resolutionM: 10,
+  });
+  // A detail the person chose takes 10 m only within a day of the newest.
+  const manual = fixture();
+  assert.deepEqual(manual.layer.clearDayIn(answer, BOX), {
+    day: '2026-09-20',
+    resolutionM: 30,
+  });
+  const near = {
+    ...answer,
+    candidates: [...answer.candidates, candidate('S2', '2026-09-19', 1)],
+  };
+  assert.deepEqual(manual.layer.clearDayIn(near, BOX), {
+    day: '2026-09-19',
+    resolutionM: 10,
+  });
+});
+
+test('clearDayIn leaves out 10 m days over a view past the 10 m limit or on or before the Sentinel-2 cutoff', async () => {
+  const { layer } = fixture({ detail: 'auto' });
+  const answer = {
+    candidates: [
+      candidate('S2', '2026-09-19', 1),
+      candidate('S2', '2026-09-18', 1),
+      candidate('S30', '2026-09-15', 4),
+    ],
+    truncated: false,
+    s2Cutoff: null,
+    errors: [],
+  };
+  // About 290 km across: within the layer's limit, past the 10 m one.
+  const wide = { west: -99, south: 30, east: -96, north: 32 };
+  assert.deepEqual(layer.clearDayIn(answer, wide), {
+    day: '2026-09-15',
+    resolutionM: 30,
+  });
+  const capped = { ...answer, s2Cutoff: '2026-09-19' };
+  assert.deepEqual(layer.clearDayIn(capped, BOX), {
+    day: '2026-09-15',
+    resolutionM: 30,
+  });
+  // Earth Search failing with no clear day left is not "no clear day".
+  const failed = {
+    candidates: [candidate('S30', '2026-09-15', 70)],
+    truncated: false,
+    s2Cutoff: '2026-09-21',
+    errors: [{ product: 'S2', message: 'STAC search failed (HTTP 503)' }],
+  };
+  assert.throws(
+    () => layer.clearDayIn(failed, BOX),
+    /Imagery catalog unavailable/,
+  );
 });
 
 test('the clear-day read takes one CMR page per collection', async () => {

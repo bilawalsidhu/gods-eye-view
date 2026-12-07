@@ -1392,12 +1392,16 @@ leads with [last-known worldwide counts](#worldwide-count-tiles) for eligible
 feeds at every zoom, with or without layers on, without starting billed
 requests; the layers' own cards follow it, and a selection shows its card in
 its place. A local view shows weather, daylight, available ground elevation
-and camera height. While Recent Imagery is off and offered, with its 30 m
-source on, a view at bands 3–6 inside the layer's 1,000 km limit shows a
-Recent Imagery row when the layer's own rules find a clear 30 m day for it
-(`readClearDays`, `clearDayIn`). Context makes one CMR read per settled,
-grid-snapped view, one page per collection, cached for 30 minutes
-(`src/ui/viewImagery.js`). The row hides while the camera moves, a Context search
+and camera height. While Recent Imagery is off and offered, with its 10 m or
+30 m source on, a view at bands 3–6 inside the layer's 1,000 km limit shows a
+Recent Imagery row when the layer's own rules find a clear day for it, picked
+as START HERE picks: a clear 10 m day over a view within the 200 km 10 m limit
+comes first (`readClearDays`, `clearDayIn`). The day is judged by the tile's
+cloud figure, so START HERE can still move once the layer measures cloud over
+the box. Context makes one read per settled, grid-snapped view and source set,
+cached for 30 minutes (`src/ui/viewImagery.js`): one Earth Search query while
+the 10 m source is on and the view is within 200 km, and one CMR page per
+collection while the 30 m source is on. The row hides while the camera moves, a Context search
 is typed, or an item is selected. Only a tap or Enter on the row turns the layer on from
 Context, using the view as its box. Globe view shows the share of Earth in
 daylight. Layer suggestions are switched off (`SUGGESTED_LAYERS_SHOWN` in
