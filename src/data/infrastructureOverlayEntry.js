@@ -12,12 +12,14 @@ export function createInfrastructureOverlayEntry({
   details = [],
   accent,
   priority,
+  cardStyle = null,
 }) {
   return {
     id: String(id),
     source: source,
     position,
     variant: 'card',
+    ...(cardStyle ? { cardStyle } : {}),
     title: title,
     details: details,
     accent,

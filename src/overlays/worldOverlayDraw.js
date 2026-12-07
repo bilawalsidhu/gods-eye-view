@@ -6,6 +6,8 @@
  */
 
 import {
+  GLASS_CALLOUT_THEME_PLATES,
+  glassCalloutPlateForTheme,
   mixColorTowardWhite,
   NATIVE_CARD_STYLE,
   NATIVE_CARD_THEME_PLATES,
@@ -33,16 +35,31 @@ let _fontInvalidationGeneration = 0;
 let _observedFontSet = null;
 let _activeThemeName = 'normal';
 let _activeNativeCardPlate = NATIVE_CARD_THEME_PLATES._default;
+let _activeGlassCalloutPlate = GLASS_CALLOUT_THEME_PLATES._default;
+let _activeGlassWeight = 0;
 
 /**
- * Update the active visual theme used by `paintNativeCard` so selected/tracked
- * cards share the exact `calloutPlate` hue family as `paintDetectionCallout`.
+ * Update the active visual theme used by `paintNativeCard` and glass callouts
+ * so selected cards and harmonized ambient callouts share the exact
+ * `calloutPlate` hue family as `paintDetectionCallout`.
  * @param {string|null|undefined} themeName
  */
 export function setWorldOverlayDrawTheme(themeName) {
   const normalized = String(themeName || 'normal').trim() || 'normal';
   _activeThemeName = normalized;
   _activeNativeCardPlate = nativeCardPlateForTheme(normalized);
+  _activeGlassCalloutPlate = glassCalloutPlateForTheme(normalized);
+}
+
+/**
+ * Set the frame-level zoom-adaptive Cockpit Glass weight [0, 1] used by
+ * harmonized `cardStyle: 'glass'` ambient labels and cards.
+ * @param {number} weight
+ */
+export function setWorldOverlayGlassWeight(weight) {
+  _activeGlassWeight = Number.isFinite(weight)
+    ? Math.max(0, Math.min(1, weight))
+    : 0;
 }
 
 /** @returns {string} Currently active overlay theme name. */
@@ -151,6 +168,8 @@ export function destroyWorldOverlayDraw() {
   _fontInvalidationInstalled = false;
   _activeThemeName = 'normal';
   _activeNativeCardPlate = NATIVE_CARD_THEME_PLATES._default;
+  _activeGlassCalloutPlate = GLASS_CALLOUT_THEME_PLATES._default;
+  _activeGlassWeight = 0;
   clearWorldOverlayTextMeasureCache();
 }
 
@@ -538,11 +557,20 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
   }
 
   const tactical = entry?.cardStyle === 'tactical';
-  const titleFont = WORLD_OVERLAY_STYLE.fontTitle;
+  const glass = entry?.cardStyle === 'glass';
+  const titleFont = glass
+    ? variant === 'label'
+      ? WORLD_OVERLAY_STYLE.fontTrack
+      : WORLD_OVERLAY_STYLE.fontTitle
+    : WORLD_OVERLAY_STYLE.fontTitle;
   let titleWidth = measureWorldOverlayText(
     ctx,
     entry?.title || '',
-    variant === 'label' ? WORLD_OVERLAY_STYLE.fontLabel : titleFont,
+    glass
+      ? titleFont
+      : variant === 'label'
+        ? WORLD_OVERLAY_STYLE.fontLabel
+        : titleFont,
   );
   if (variant === 'track' && details[0]) {
     titleWidth = measureWorldOverlayText(
@@ -559,13 +587,28 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
     );
   }
 
-  out.padX = variant === 'label' || variant === 'track' ? 6 : 9;
-  out.padY = variant === 'label' || variant === 'track' ? 4 : 6;
-  out.titleH = tactical
-    ? 12
-    : variant === 'label' || variant === 'track'
-      ? 11
-      : 13;
+  if (glass && variant === 'label') {
+    // 15 px compact HUD callout silhouette matching `paintDetectionCallout`.
+    out.padX = 5;
+    out.padY = 2;
+    out.titleH = 11;
+    out.lineH = 13;
+    out.dividerH = 0;
+    out.thumbW = 0;
+    out.thumbH = 0;
+    out.w = Math.max(8, Math.ceil(titleWidth) + out.padX * 2);
+    out.h = 15;
+    return out;
+  }
+
+  out.padX = variant === 'label' || variant === 'track' ? 6 : glass ? 8 : 9;
+  out.padY = variant === 'label' || variant === 'track' ? 4 : glass ? 5 : 6;
+  out.titleH =
+    tactical || glass
+      ? 12
+      : variant === 'label' || variant === 'track'
+        ? 11
+        : 13;
   out.lineH = 13;
   out.dividerH = 0;
   out.thumbW = 0;
@@ -1730,8 +1773,245 @@ export function paintTacticalCard(
   return placement.rect;
 }
 
+function cachedGlassAccent(entry) {
+  const raw = entry.accent || WORLD_OVERLAY_STYLE.accent;
+  if (entry._overlayGlassSolidAccent && entry._overlayGlassAccentKey === raw) {
+    return entry._overlayGlassSolidAccent;
+  }
+  const normalized = normalizeOverlayColor(raw);
+  entry._overlayGlassAccentKey = raw;
+  entry._overlayGlassSolidAccent = normalized;
+  return normalized;
+}
+
+/**
+ * Paint a harmonized translucent Cockpit Glass ambient label (`cardStyle: 'glass'`,
+ * `variant: 'label'`), sharing `paintDetectionCallout`'s 15 px silhouette, theme
+ * `calloutPlate`, zoom-adaptive `glassWeight`, `drawShelfAndTickChrome` T-junction,
+ * and subtle dark optical text casing. Allocation-free on steady frames.
+ */
+export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
+  const { x, y, w, h } = placement.rect;
+  const accent = cachedGlassAccent(entry);
+  const paintScale = placement.paintScale || 1;
+  const glassWeight = _activeGlassWeight;
+
+  ctx.save();
+  if (entry?.emphasis === 'spotlight') {
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1 / paintScale;
+    ctx.stroke();
+    ctx.fillStyle = '#06130b';
+    ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(String(entry.title || ''), x + 5, y + h - 4);
+    ctx.restore();
+    return placement.rect;
+  }
+
+  // 1. Translucent theme-matched smoked glass plate (deepens close-in).
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
+  ctx.fillStyle = _activeGlassCalloutPlate;
+  ctx.fill();
+  if (glassWeight > 0.04) {
+    ctx.globalAlpha = alpha * 0.68 * glassWeight;
+    ctx.fillStyle = '#050a12';
+    ctx.fill();
+    ctx.globalAlpha = alpha * 0.24 * glassWeight;
+    ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
+    ctx.lineWidth = 0.85 / paintScale;
+    ctx.stroke();
+  }
+
+  // 2. Target-facing tier hairline shelf + cardinal tick T-junction.
+  const hasLeadCoords =
+    Number.isFinite(placement.leadFromX) &&
+    Number.isFinite(placement.leadFromY) &&
+    Number.isFinite(placement.leadToX) &&
+    Number.isFinite(placement.leadToY);
+  const corner = placement.corner || 'above';
+  let startX = hasLeadCoords ? placement.leadFromX : x + w * 0.5;
+  let startY = hasLeadCoords ? placement.leadFromY : y + h;
+  if (hasLeadCoords && placement.leaderOffset) {
+    if (corner === 'above' || corner === 'below')
+      startY += placement.leaderOffset;
+    else startX += placement.leaderOffset;
+  }
+  drawShelfAndTickChrome(
+    ctx,
+    x,
+    y,
+    w,
+    h,
+    corner,
+    startX,
+    startY,
+    hasLeadCoords ? placement.leadToX : startX,
+    hasLeadCoords ? placement.leadToY : startY,
+    accent,
+    alpha,
+    NATIVE_CARD_STYLE.shelfCasingAlpha,
+    NATIVE_CARD_STYLE.shelfCasingWidth,
+    0.78 + 0.16 * glassWeight,
+    1.05 + 0.3 * glassWeight,
+    paintScale,
+    hasLeadCoords,
+    true,
+    1,
+  );
+
+  // 3. Crisp white-tinted monospace label with dark optical casing.
+  let titleColor = entry._overlayGlassTitleColor;
+  if (!titleColor || entry._overlayGlassTitleAccent !== accent) {
+    titleColor = mixColorTowardWhite(accent, 0.65);
+    entry._overlayGlassTitleAccent = accent;
+    entry._overlayGlassTitleColor = titleColor;
+  }
+  const text = String(entry.title || '');
+  const textX = x + 5;
+  const baseline = y + h - 4;
+  ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  if (typeof ctx.strokeText === 'function') {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.2 / paintScale;
+    ctx.strokeStyle = '#04080e';
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.strokeText(text, textX, baseline);
+  }
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = titleColor;
+  ctx.fillText(text, textX, baseline);
+  ctx.restore();
+  return placement.rect;
+}
+
+/**
+ * Paint a harmonized translucent Cockpit Glass ambient card (`cardStyle: 'glass'`,
+ * `variant: 'card'`) for infrastructure facilities (Datacenters, Dams), sharing
+ * the same smoked-glass plate + target-facing tier shelf + cardinal tick grammar.
+ */
+export function paintGlassCard(ctx, entry, placement, alpha = 1) {
+  if (entry.selected || entry.variant === 'selected') {
+    return paintNativeCard(ctx, entry, placement, alpha);
+  }
+  const details = Array.isArray(entry.details) ? entry.details : [];
+  const layout = entry._overlayLayout || {};
+  const x = placement.rect.x;
+  const y = placement.rect.y;
+  const w = Math.round(placement.rect.w);
+  const h = Math.round(placement.rect.h);
+  const corner = placement.corner || 'above';
+  const paintScale = placement.paintScale || 1;
+  const glassWeight = _activeGlassWeight;
+  const accent = cachedGlassAccent(entry);
+
+  const hasLeadCoords =
+    Number.isFinite(placement.leadFromX) &&
+    Number.isFinite(placement.leadFromY) &&
+    Number.isFinite(placement.leadToX) &&
+    Number.isFinite(placement.leadToY);
+  let startX = hasLeadCoords ? placement.leadFromX : x + w * 0.5;
+  let startY = hasLeadCoords ? placement.leadFromY : y + h;
+  if (hasLeadCoords && placement.leaderOffset) {
+    if (corner === 'above' || corner === 'below')
+      startY += placement.leaderOffset;
+    else startX += placement.leaderOffset;
+  }
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
+  ctx.fillStyle = _activeGlassCalloutPlate;
+  ctx.fill();
+  if (glassWeight > 0.04) {
+    ctx.globalAlpha = alpha * 0.68 * glassWeight;
+    ctx.fillStyle = '#050a12';
+    ctx.fill();
+  }
+  ctx.globalAlpha = alpha * (0.14 + 0.2 * glassWeight);
+  ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
+  ctx.lineWidth = NATIVE_CARD_STYLE.borderWidth / paintScale;
+  ctx.stroke();
+
+  drawShelfAndTickChrome(
+    ctx,
+    x,
+    y,
+    w,
+    h,
+    corner,
+    startX,
+    startY,
+    hasLeadCoords ? placement.leadToX : startX,
+    hasLeadCoords ? placement.leadToY : startY,
+    accent,
+    alpha,
+    NATIVE_CARD_STYLE.shelfCasingAlpha,
+    NATIVE_CARD_STYLE.shelfCasingWidth,
+    0.8 + 0.14 * glassWeight,
+    1.05 + 0.25 * glassWeight,
+    paintScale,
+    hasLeadCoords,
+    true,
+    1,
+  );
+
+  const padX = Number.isFinite(layout.padX) ? layout.padX : 8;
+  const padY = Number.isFinite(layout.padY) ? layout.padY : 5;
+  const titleH = Number.isFinite(layout.titleH) ? layout.titleH : 12;
+  const lineH = Number.isFinite(layout.lineH) ? layout.lineH : 13;
+  const titleBaseline = y + padY + titleH - 2;
+  const canStroke = typeof ctx.strokeText === 'function';
+  if (canStroke) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 2.0 / paintScale;
+    ctx.strokeStyle = '#04080e';
+  }
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = WORLD_OVERLAY_STYLE.fontTitle;
+  const titleText = String(entry.title || '');
+  if (canStroke) {
+    ctx.globalAlpha = alpha * 0.72;
+    ctx.strokeText(titleText, x + padX, titleBaseline);
+  }
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
+  ctx.fillText(titleText, x + padX, titleBaseline);
+
+  ctx.fillStyle = WORLD_OVERLAY_STYLE.detail;
+  ctx.font = WORLD_OVERLAY_STYLE.fontDetail;
+  for (let i = 0; i < details.length; i++) {
+    const detailText = String(details[i]);
+    const detailY = titleBaseline + (i + 1) * lineH;
+    if (canStroke) {
+      ctx.lineWidth = 1.8 / paintScale;
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.strokeText(detailText, x + padX, detailY);
+      ctx.globalAlpha = alpha;
+    }
+    ctx.fillText(detailText, x + padX, detailY);
+  }
+  ctx.restore();
+  return placement.rect;
+}
+
 /** Paint a compact ambient label. */
 export function paintLabel(ctx, entry, placement, alpha = 1) {
+  if (entry?.cardStyle === 'glass') {
+    return paintGlassLabel(ctx, entry, placement, alpha);
+  }
   ctx.save();
   ctx.globalAlpha = alpha;
   if (entry?.emphasis === 'spotlight') {
@@ -2247,6 +2527,9 @@ export function paintOverlayEntry(
     );
   }
   if (entry.variant === 'card') {
+    if (entry.cardStyle === 'glass') {
+      return paintGlassCard(ctx, entry, placement, alpha);
+    }
     return paintCard(
       ctx,
       entry,

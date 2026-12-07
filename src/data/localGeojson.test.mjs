@@ -483,28 +483,43 @@ test('a real enabled local layer has no native label graphics at runtime', async
   env.cleanup();
 });
 
-for (const [heightM, minStemM, maxStemM] of [
-  [500, 45, 90],
-  [10000, 1100, 1400],
-]) {
-  test(`local infrastructure keeps stems proportional at ${heightM} m`, async (t) => {
-    const env = await createRealLocalLayerHarness();
-    t.after(() => {
-      env.layer.destroy(env.viewer);
-      env.cleanup();
-    });
-    const base = toLonLatH(targetPositionOf(env));
+test('local infrastructure attenuates stems flush at street & orbit zoom and lifts proportionally at city/regional zoom', async (t) => {
+  const env = await createRealLocalLayerHarness();
+  t.after(() => {
+    env.layer.destroy(env.viewer);
+    env.cleanup();
+  });
+  const base = toLonLatH(targetPositionOf(env));
+  const measureStem = (heightM) => {
     env.fake.setEye(base.lon, base.lat, heightM);
+    env.moveEnd.raise();
     env.preRender.raise();
     const [stem] = env.fake.set('stems').items.values();
     const [from, to] = stem.positions;
-    const stemM = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
-    assert.ok(
-      stemM >= minStemM && stemM <= maxStemM,
-      `a ${heightM} m close-up must not inherit a globe-sized stem: ${stemM.toFixed(1)} m`,
-    );
-  });
-}
+    return {
+      stemM: Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z),
+      show: stem.show,
+    };
+  };
+
+  // Deep street zoom (500 m <= 1,500 m): stem is 0 px flush and hidden.
+  const street = measureStem(500);
+  assert.equal(street.stemM, 0, 'street zoom stem must sit flush on anchor');
+  assert.equal(street.show, false, 'flush street stem hides zero-length line');
+
+  // City approach (10 km): smooth attenuated stem (~500 m, never a 65 px spike).
+  const city = measureStem(10_000);
+  assert.ok(
+    city.stemM >= 350 && city.stemM <= 750,
+    `city zoom stem should be gracefully attenuated: ${city.stemM.toFixed(1)} m`,
+  );
+  assert.equal(city.show, true);
+
+  // Far orbit (5,000 km >= 2,200 km): stem is 0 px flush and hidden.
+  const orbit = measureStem(5_000_000);
+  assert.equal(orbit.stemM, 0, 'orbit zoom stem must sit flush on globe');
+  assert.equal(orbit.show, false, 'flush orbit stem hides zero-length line');
+});
 
 test('local infrastructure draws through the renderer, with no per-frame geometry callbacks', () => {
   const source = readFileSync(
@@ -1531,10 +1546,12 @@ async function createMultiFeatureLodHarness({
     setCameraHeight: setPos,
     /** The stems drawn, by item. */
     stems: () => [...fake.set('stems').items.values()],
+    /** The tip markers drawn, by item (remain shown when orbit stems sit flush). */
+    markers: () => [...fake.set('dots').items.values()],
     shownIds() {
-      return this.stems()
-        .filter((stem) => stem.show !== false)
-        .map((stem) => stem.id);
+      return this.markers()
+        .filter((marker) => marker.show !== false)
+        .map((marker) => marker.id);
     },
     shownCount() {
       return this.shownIds().length;

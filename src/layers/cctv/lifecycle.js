@@ -3,7 +3,10 @@ import { distance, dot } from '../../geo/vector.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
-import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
+import {
+  CCTV_AMBIENT_CARD_FADE_END_M,
+  CCTV_OVERLAY_SOURCE_ID,
+} from '../../data/cctvCards.js';
 import { GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
 import { ownsCctvPick } from './pickIds.js';
 import { inputFor } from '../../input/dispatcher.js';
@@ -87,6 +90,12 @@ export function createLifecycle({
     if (parts.rendering.refreshHorizonCulling())
       layerState._viewUnpublished = true;
     noteViewPose();
+    if (layerState._cardIds.size > 0) {
+      const height = findCamera(layerState._viewer)?.pose()?.height;
+      if (Number.isFinite(height) && height > CCTV_AMBIENT_CARD_FADE_END_M) {
+        parts.cards.refreshAmbientCards();
+      }
+    }
     parts.geometryQueue.enqueueViewGeometry();
     layerState._viewMotionPass = { at: now, ms: performance.now() - now };
   }
@@ -533,10 +542,10 @@ export function createLifecycle({
       layerState._removeFocusAppearListener = onFocusTargetAppear(() =>
         parts.projection.startProjectionLoop(),
       );
-      // Ambient card tier: shared host source + policy-gated frame pacer + the
-      // initial selection pass (moveEnd drives every later reselection).
+      // Ambient card tier: shared host source + initial selection pass (which
+      // arms the frame pacer only when street-zoom ambient cards or an active
+      // card actually exist; moveEnd drives every later reselection).
       layerState._cctvOverlayHost.setVisible(CCTV_OVERLAY_SOURCE_ID, true);
-      parts.cards.startCardFrameLoop();
       parts.cards.refreshAmbientCards();
       parts.presentation.notifyListeners();
     },

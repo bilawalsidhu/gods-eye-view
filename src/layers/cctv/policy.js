@@ -1,6 +1,7 @@
 export { ACTIVE_FRAME_REFRESH_MS } from './sourcePolicy.js';
 import { CCTV_CARD_FETCH_BURST_SPACING_MS } from '../../data/cctvCards.js';
 import { CCTV_AMBIENT_CARD_MAX } from '../../data/cctvLod.js';
+import { hollowDotSvg, microDotSvg } from '../../data/geojsonPins.js';
 import { hexColor } from '../../render/color.js';
 
 // ---------------------------------------------------------------------------
@@ -242,6 +243,27 @@ export const CAMERA_ICON = cameraIcon();
 export const IDLE_CAMERA_ICON = cameraIcon('#ffffff');
 
 /**
+ * Neutral white micro-dot sprites tinted per row in IconSetPrimitive.
+ * On Cesium's `czm_nearFarScalar` (`pow(t, 0.2)`) over `CAMERA_SCALE_BY_DISTANCE`
+ * (near 350 m @ 1.25x -> far 4,000 km @ 0.42x), quad size crosses 26.7 px at
+ * ~44.7 km. With `radius: 7.5` in the 48 px viewBox, the visible dot renders at
+ * ~8.3 px at 45 km, ~6.5 px at 600 km regional, and ~4.5 px (+ dark halo) at
+ * 2,200 km orbit before GPU `imageLod` swaps cleanly to `IDLE_CAMERA_ICON`.
+ */
+export const CCTV_SOLID_DOT_ICON = microDotSvg({
+  fill: '#ffffff',
+  radius: 7.5,
+});
+export const CCTV_HOLLOW_DOT_ICON = hollowDotSvg({
+  stroke: '#ffffff',
+  strokeOpacity: 1,
+  radius: 7.5,
+});
+
+/** CSS pixel threshold where GPU `imageLod` switches micro-dot -> camera icon (~44.7 km). */
+export const CAMERA_LOD_SWITCH_PX = 26.7;
+
+/**
  * Seed camera definitions used when no live sources are available.
  * Each seed references a city from CITY_POIS and a POI index within that city,
  * plus offsets to place the camera near the POI.
@@ -477,15 +499,22 @@ export const CAMERA_SEEDS = [
 // Visual style constants: renderer colours, [r, g, b, a] in 0..1
 // ---------------------------------------------------------------------------
 
-/** Shared accent for idle still cameras and grouped cameras. */
+/** Shared accent tokens for harmonized CCTV multi-zoom dots and count pills. */
 export const CAMERA_GREEN = '#5dff8f';
-export const COUNT_CAMERA_ICON = cameraIcon(CAMERA_GREEN);
+export const CCTV_VIDEO_HEX = '#ff8f7d';
+export const CCTV_STILL_HEX = '#a9d4ee';
+export const CCTV_UNKNOWN_HEX = '#7d8b99';
+export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.72)';
+export const CCTV_COUNT_TEXT_HEX = 'rgba(210, 236, 244, 0.95)';
+export const COUNT_CAMERA_ICON = cameraIcon(CCTV_STILL_HEX);
 
-export const IDLE_CAMERA_COLOR = hexColor(CAMERA_GREEN);
+export const IDLE_CAMERA_COLOR = hexColor(CCTV_STILL_HEX, 0.92);
 
 export const ACTIVE_CAMERA_COLOR = hexColor('#ffd97a', 0.95);
 
-export const LIVE_CAMERA_COLOR = hexColor('#b48cff', 0.88);
+export const LIVE_CAMERA_COLOR = hexColor(CCTV_VIDEO_HEX, 0.92);
+
+export const UNKNOWN_CAMERA_COLOR = hexColor(CCTV_UNKNOWN_HEX, 0.85);
 
 export const IDLE_COVERAGE_COLOR = hexColor('#2fe0ff', 0.24);
 

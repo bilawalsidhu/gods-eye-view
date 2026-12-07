@@ -174,6 +174,7 @@ function installMockEnvironment({
   const contextRequests = [];
   const ctx = mockContext('shared', paintTrace);
   const detectionCtx = mockContext('detection', paintTrace);
+  const surfaceCtx = mockContext('surface', paintTrace);
   const layoutReads = {
     canvasWidth: 0,
     canvasHeight: 0,
@@ -258,7 +259,9 @@ function installMockEnvironment({
     getContext(type, options) {
       if (this.tagName !== 'CANVAS') return null;
       contextRequests.push({ id: this.id, type, options });
-      return this.id === 'world-overlay-detection-surface' ? detectionCtx : ctx;
+      if (this.id === 'world-overlay-detection-surface') return detectionCtx;
+      if (this.id === 'world-overlay-surface-canvas') return surfaceCtx;
+      return ctx;
     }
 
     querySelector(selector) {
@@ -512,6 +515,7 @@ function installMockEnvironment({
     ports,
     ctx,
     detectionCtx,
+    surfaceCtx,
     paintTrace,
     contextRequests,
     document,
@@ -1602,12 +1606,13 @@ test('viewport and horizon culling obey explicit policy inputs', () => {
   );
 });
 
-test('paint lanes are deterministic across all seven binding lanes', () => {
+test('paint lanes are deterministic across all eight binding lanes', () => {
   const env = installMockEnvironment();
   initWorldOverlay(env.viewer);
   assert.deepEqual(
     WORLD_OVERLAY_PAINT_LANES,
     [
+      'surface-marker',
       'detection',
       'ambient-label',
       'ambient-track',
@@ -1619,6 +1624,7 @@ test('paint lanes are deterministic across all seven binding lanes', () => {
     'the exported lane array order is the binding contract',
   );
   const laneEntries = [
+    selectedEntry('SURFACE', { variant: 'label', paintLane: 'surface-marker' }),
     selectedEntry('DETECTION', { variant: 'label', paintLane: 'detection' }),
     selectedEntry('LABEL', { variant: 'label', paintLane: 'ambient-label' }),
     selectedEntry('TRACK', { variant: 'track', paintLane: 'ambient-track' }),
@@ -1632,27 +1638,23 @@ test('paint lanes are deterministic across all seven binding lanes', () => {
   ].reverse();
   setOverlayEntries('lanes', laneEntries);
   env.postRender.raise();
+  // Surface-marker entries paint on the z4 surface canvas (below z5 detection
+  // brackets and z6 shared callouts); the remaining seven paint in order on z6.
   const textOrder = env.ctx.calls
     .filter(([name]) => name === 'fillText')
     .map(([, value]) => value);
-  assert.deepEqual(
-    textOrder.slice(-7),
-    WORLD_OVERLAY_PAINT_LANES.map(
-      (lane) =>
-        ({
-          detection: 'DETECTION',
-          'ambient-label': 'LABEL',
-          'ambient-track': 'TRACK',
-          'ambient-card': 'CARD',
-          thumbnail: 'THUMBNAIL',
-          selected: 'SELECTED',
-          tracked: 'TRACKED',
-        })[lane],
-    ),
-  );
+  assert.deepEqual(textOrder.slice(-7), [
+    'DETECTION',
+    'LABEL',
+    'TRACK',
+    'CARD',
+    'THUMBNAIL',
+    'SELECTED',
+    'TRACKED',
+  ]);
   assert.deepEqual(
     laneEntries.map(paintLaneForOverlayEntry).sort((a, b) => a - b),
-    [0, 1, 2, 3, 4, 5, 6],
+    [0, 1, 2, 3, 4, 5, 6, 7],
   );
   env.cleanup();
 });
@@ -2955,9 +2957,17 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   assert.equal(hit?.entryId, 'cam-a');
   assert.equal(hit?.entry.interactive, true);
   assert.ok(
+    env.surfaceCtx.calls.some(
+      (call) => call[0] === 'drawImage' && call[1] === firstFrame,
+    ),
+    'ambient CCTV thumbnail paints on the z4 surface canvas',
+  );
+  assert.equal(
     env.ctx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === firstFrame,
     ),
+    false,
+    'ambient CCTV thumbnail never paints on the z6 shared canvas',
   );
 
   const secondFrame = { name: 'frame-two' };
@@ -2966,10 +2976,22 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   env.advanceTime(16);
   env.postRender.raise();
   assert.ok(
-    env.ctx.calls.some(
+    env.surfaceCtx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === secondFrame,
     ),
     'slot mutation reaches paint without republishing the entry',
+  );
+
+  // When a surface-marker entry fades to alpha 0 while its source remains
+  // active, the z4 surface canvas must still clear the prior frame's pixels.
+  env.surfaceCtx.calls.length = 0;
+  setOverlaySourceAlpha('cctv', 0);
+  env.advanceTime(16);
+  env.postRender.raise();
+  assert.equal(getWorldOverlayDiagnostics().hitRectCount, 0);
+  assert.ok(
+    env.surfaceCtx.calls.some((call) => call[0] === 'clearRect'),
+    'z4 surface clears stale pixels when all surface entries are transparent',
   );
   env.cleanup();
 });
@@ -3863,7 +3885,7 @@ test('the queued-card index stays bounded while card identities churn', () => {
   }
 });
 
-test('both overlay surfaces draw on synchronized 2D contexts', () => {
+test('all overlay surfaces draw on synchronized 2D contexts', () => {
   // A desynchronized context can show an earlier buffer after a frame that
   // only clears: a card removed from its source stayed on screen until
   // something painted over it.
@@ -3874,11 +3896,44 @@ test('both overlay surfaces draw on synchronized 2D contexts', () => {
     assert.deepEqual(ids, [
       'world-overlay-canvas',
       'world-overlay-detection-surface',
+      'world-overlay-surface-canvas',
     ]);
     for (const request of env.contextRequests) {
       assert.equal(request.type, '2d');
       assert.notEqual(request.options?.desynchronized, true, request.id);
     }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('surface-marker lane paints on the lazy z4 surface canvas and releases its backing store when inactive', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 2 });
+  try {
+    initWorldOverlay(env.viewer);
+    const calls = [];
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        calls.push(frame.surface.id);
+      },
+      { id: 'cctv:counts', active: false, target: 'surface' },
+    );
+    assert.equal(lane.surface.id, 'world-overlay-surface-canvas');
+    assert.equal(lane.surface.width, 0);
+    assert.equal(lane.surface.height, 0);
+
+    lane.setActive(true);
+    env.postRender.raise();
+    assert.deepEqual(calls, ['world-overlay-surface-canvas']);
+    assert.equal(lane.surface.width, 800);
+    assert.equal(lane.surface.height, 600);
+
+    lane.setActive(false);
+    env.postRender.raise();
+    assert.equal(lane.surface.width, 0);
+    assert.equal(lane.surface.height, 0);
+    lane.unregister();
   } finally {
     env.cleanup();
   }

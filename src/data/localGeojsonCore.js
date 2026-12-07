@@ -26,7 +26,11 @@ import {
   parseGeojsonLines,
 } from '../sources/infrastructureData.js';
 import { createInfrastructureOverlayEntry } from './infrastructureOverlayEntry.js';
-import { createGeojsonPins } from './geojsonPins.js';
+import {
+  createGeojsonPins,
+  microDotSvg,
+  tacticalBadgeSvg,
+} from './geojsonPins.js';
 import { inputFor as defaultInputFor } from '../input/dispatcher.js';
 import { isUnderOtherCard } from './pickRegistry.js';
 import {
@@ -34,6 +38,14 @@ import {
   applyInfraEvictionGrace,
   shouldRecomputeInfraLod,
 } from './localGeojsonLod.js';
+import {
+  SPATIAL_FACILITY_LOD_SWITCH_PX,
+  SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+  SPATIAL_STEM_WIDTH_PX,
+  attenuatedStemMetrics,
+} from './spatialHierarchy.js';
+import { spriteDrawOrder } from './spriteOrder.js';
 import { analystRecordLimit } from './analystRecordLimit.js';
 
 const DEFAULT_LABEL_MAX = 900;
@@ -142,6 +154,7 @@ export function createLocalInfrastructureOverlayEntry({
   properties,
   priority,
   accent,
+  cardStyle = null,
 }) {
   const copy = localInfrastructureOverlayCopy(properties, layerId);
   return createInfrastructureOverlayEntry({
@@ -152,6 +165,7 @@ export function createLocalInfrastructureOverlayEntry({
     details: copy.details,
     accent,
     priority,
+    cardStyle,
   });
 }
 
@@ -324,11 +338,12 @@ export function localDatasetError(error) {
 let layerInstances = 0;
 
 /** The stem's starting height above the ellipsoid, until the first walk sizes it. */
-const INITIAL_TIP_HEIGHT_M = 2000;
+const INITIAL_TIP_HEIGHT_M = 0;
 /** A polygon's fill alpha, and the line widths, as the GeoJSON loader drew them. */
 const FILL_ALPHA = 0.3;
 const FEATURE_LINE_WIDTH_PX = 2;
-const STEM_WIDTH_PX = 3.5;
+const STEM_WIDTH_PX = SPATIAL_STEM_WIDTH_PX;
+const STEM_ALPHA = 0.72;
 const PIN_SIZE_PX = 8;
 const BLACK = Object.freeze([0, 0, 0, 1]);
 
@@ -665,6 +680,12 @@ export function createLocalGeoJsonLayer(
     labelGridPx = DEFAULT_LABEL_GRID_PX,
     loadFeatures = null,
     featureColor = null,
+    markerStyle = 'pin',
+    badgeGlyph = 'site',
+    badgeGlyphColor = null,
+    badgeDiscFill = '#08121a',
+    cardStyle = null,
+    stemConfig = null,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
       findQuery(viewer)?.project(position) ?? null,
@@ -679,6 +700,8 @@ export function createLocalGeoJsonLayer(
     governorRequestRender,
   },
 ) {
+  const useBadgeMarkers = markerStyle === 'badge';
+  const layerDrawOrder = spriteDrawOrder(id);
   const setPrefix = `${id}:${++layerInstances}`;
   /** Builds made so far: each draws under set ids of its own. */
   let builds = 0;
@@ -893,9 +916,22 @@ export function createLocalGeoJsonLayer(
       // place only in a set of ground fills.
       sets.raised = draw.shapes({ id: `${prefix}:raised`, show: false });
       sets.lines = draw.lines({ id: `${prefix}:lines`, show: false });
-      sets.pins = draw.icons({ id: `${prefix}:pins`, show: false });
-      sets.stems = draw.lines({ id: `${prefix}:stems`, show: false });
-      sets.dots = draw.points({ id: `${prefix}:dots`, show: false });
+      sets.pins = draw.icons({
+        id: `${prefix}:pins`,
+        show: false,
+        ...(useBadgeMarkers ? { horizonCull: true } : {}),
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      sets.stems = draw.lines({
+        id: `${prefix}:stems`,
+        show: false,
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      sets.dots = draw.points({
+        id: `${prefix}:dots`,
+        show: false,
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
 
       const fills = [];
       const lines = [];
@@ -975,12 +1011,14 @@ export function createLocalGeoJsonLayer(
           lat = part.coordinates[1];
           part.pinClamped = part.coordinates.length <= 2;
           part.pinPos = { lon, lat };
-          const marker = markerOf(style, own.rgba);
-          part.pin = pinMaker.pin({
-            ...marker,
-            symbol: style?.['marker-symbol'],
-          });
-          part.pinSize = marker.size;
+          if (!useBadgeMarkers) {
+            const marker = markerOf(style, own.rgba);
+            part.pin = pinMaker.pin({
+              ...marker,
+              symbol: style?.['marker-symbol'],
+            });
+            part.pinSize = marker.size;
+          }
         }
 
         const groundHeight = 0; // Ellipsoid surface until a scene sample lands
@@ -1000,9 +1038,20 @@ export function createLocalGeoJsonLayer(
           groundHeight,
           groundSampled: false,
           lastGroundSampleMs: 0,
+          stemFlush: true,
           priority,
           properties,
           rgba: own.rgba,
+          cssColor: own.css,
+          badgeDot: useBadgeMarkers ? microDotSvg({ fill: own.css }) : null,
+          badgeIcon: useBadgeMarkers
+            ? tacticalBadgeSvg({
+                glyph: badgeGlyph,
+                accent: own.css,
+                glyphColor: badgeGlyphColor ?? own.css,
+                discFill: badgeDiscFill,
+              })
+            : null,
           visible: true,
           entry: labels
             ? createLocalInfrastructureOverlayEntry({
@@ -1012,6 +1061,7 @@ export function createLocalGeoJsonLayer(
                 properties,
                 priority,
                 accent: own.css,
+                cardStyle,
               })
             : null,
           context: {
@@ -1036,14 +1086,16 @@ export function createLocalGeoJsonLayer(
         });
         built.records.push(record);
         if (part.kind === 'polygon') fills.push(fillItem(record));
-        else pins.push(pinItem(record));
+        else if (!useBadgeMarkers) pins.push(pinItem(record));
       }
       sets.fills.set(fills.filter((item) => item.height === 'clampGround'));
       sets.raised.set(fills.filter((item) => item.height !== 'clampGround'));
       sets.lines.set(lines);
-      sets.pins.set(pins);
+      sets.pins.set(
+        useBadgeMarkers ? built.records.map(badgeMarkerItem) : pins,
+      );
       sets.stems.set(built.records.map(stemItem));
-      sets.dots.set(built.records.map(dotItem));
+      sets.dots.set(useBadgeMarkers ? [] : built.records.map(dotItem));
     } catch (error) {
       disposeSets(sets);
       throw error;
@@ -1052,22 +1104,28 @@ export function createLocalGeoJsonLayer(
   }
 
   /**
-   * Write what a walk changed: the stems and dots that moved or showed or
-   * hid, the fills and pins that showed or hid (changed in place), and the
-   * pins standing on a tip that moved.
+   * Write what a walk changed: the stems and tip markers (dots or GPU-instanced
+   * badges) that moved or showed or hid, the fills and pins that showed or hid
+   * (changed in place), and the pins standing on a tip that moved.
    */
   function writeChanges(drawn, moved, shown) {
     if (!moved.size && !shown.size) return;
     const stems = new Set([...moved, ...shown]);
     drawn.sets.stems.upsert([...stems].map(stemItem));
-    drawn.sets.dots.upsert([...stems].map(dotItem));
+    if (useBadgeMarkers) {
+      drawn.sets.pins.upsert([...stems].map(badgeMarkerItem));
+    } else {
+      drawn.sets.dots.upsert([...stems].map(dotItem));
+    }
     const fills = [];
     const pins = [];
     for (const record of stems) {
       const { kind, pinClamped } = record.part;
-      if (!shown.has(record) && (kind !== 'point' || pinClamped)) continue;
-      if (kind === 'polygon') fills.push(fillItem(record));
-      else pins.push(pinItem(record));
+      if (kind === 'polygon') {
+        if (shown.has(record)) fills.push(fillItem(record));
+      } else if (!useBadgeMarkers && (shown.has(record) || !pinClamped)) {
+        pins.push(pinItem(record));
+      }
     }
     const ground = fills.filter((item) => item.height === 'clampGround');
     const raised = fills.filter((item) => item.height !== 'clampGround');
@@ -1542,7 +1600,9 @@ export function createLocalGeoJsonLayer(
                 record,
               );
               if (refreshStemGeometry || terrainFloorChanged) {
-                if (updateLocalStemGeometry(sizing, record, now))
+                if (
+                  updateLocalStemGeometry(sizing, record, now, null, stemConfig)
+                )
                   moved.add(record);
               } else if (
                 canSampleGround &&
@@ -1555,7 +1615,7 @@ export function createLocalGeoJsonLayer(
                 if (
                   away < GROUND_SAMPLE_MAX_DISTANCE_M &&
                   sampleLocalGroundHeight(sizing, record, now) &&
-                  updateLocalStemGeometry(sizing, record, now, away)
+                  updateLocalStemGeometry(sizing, record, now, away, stemConfig)
                 )
                   moved.add(record);
               }
@@ -1835,15 +1895,38 @@ const pinItem = (record) => ({
   show: record.visible,
 });
 
-/** A record's stem, from its base to its tip, in the feature's colour. */
+/**
+ * GPU-instanced facility marker (`IconSetPrimitive` via `imageLod`): draws a
+ * shared cached micro-dot at orbit/regional zoom and transitions in the GPU
+ * shader to the shared dark circular tactical badge on close approach, with
+ * one row and one pick identity per feature (zero per-frame JS swaps).
+ */
+const badgeMarkerItem = (record) => ({
+  id: record.id,
+  pos: copy(record.tip),
+  image: record.badgeDot,
+  imageLod: {
+    near: record.badgeIcon,
+    switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
+  },
+  size: [SPATIAL_FACILITY_MARKER_SIZE_PX, SPATIAL_FACILITY_MARKER_SIZE_PX],
+  scale: 1,
+  scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+  anchor: 'center',
+  disableDepthTest: Number.POSITIVE_INFINITY,
+  meta: record.carrier,
+  show: record.visible,
+});
+
+/** A record's distance-attenuated stem, hidden when flush at orbit or street zoom. */
 const stemItem = (record) => ({
   id: record.id,
   positions: [copy(record.base), copy(record.tip)],
   widthPx: STEM_WIDTH_PX,
   mode: '3d',
-  style: { kind: 'solid', color: record.rgba },
+  style: { kind: 'solid', color: withAlpha(record.rgba, STEM_ALPHA) },
   meta: record.carrier,
-  show: record.visible,
+  show: record.visible && !record.stemFlush,
 });
 
 /**
@@ -2007,33 +2090,43 @@ function setLocalGroundHeight(record, height) {
 }
 
 /**
- * Size a record's stem to the camera: its tip stands where the stem spans
- * about 65 px on screen. False when the tip moved less than the epsilon,
- * which leaves it where it was.
+ * Size a record's stem to the camera using the shared distance-attenuated
+ * spatial hierarchy curve: flush 0 px at deep street and far orbit zoom,
+ * rising smoothly to the city/regional plateaus in between. False when neither
+ * the tip nor base/flush state changed beyond the epsilon.
  */
-function updateLocalStemGeometry(sizing, record, now, knownDistance = null) {
+function updateLocalStemGeometry(
+  sizing,
+  record,
+  now,
+  knownDistance = null,
+  stemConfig = null,
+) {
   const away = Number.isFinite(knownDistance)
     ? knownDistance
     : distance(sizing.pose.position, record.base);
   if (away < GROUND_SAMPLE_MAX_DISTANCE_M)
     sampleLocalGroundHeight(sizing, record, now);
-  // Keep the intended screen-size scaling in close-up views too. A 5 km
-  // minimum made a marker hundreds of metres tall beside a nearby building.
-  const effectiveDistance = Math.max(away, 1);
   const fov = wideFov(sizing.pose);
-  const targetPx = 65;
-  const fovFactor = 2 * Math.tan(fov / 2) * (targetPx / sizing.canvasHeight);
-  const tipHeight = record.groundHeight + effectiveDistance * fovFactor;
+  const metrics = attenuatedStemMetrics(
+    away,
+    fov,
+    sizing.canvasHeight,
+    stemConfig ?? undefined,
+  );
+  const tipHeight = record.groundHeight + metrics.heightM;
   fromDegreesInto(record.lon, record.lat, tipHeight, record.nextTip);
-  // A base that moved moves the stem, whatever its tip does.
   const baseMoved = record.drawnBaseHeight !== record.groundHeight;
+  const flushChanged = record.stemFlush !== metrics.flush;
   if (
     !baseMoved &&
+    !flushChanged &&
     distanceSquared(record.tip, record.nextTip) <= LOCAL_STEM_TIP_EPSILON_SQ
   ) {
     return false;
   }
   record.drawnBaseHeight = record.groundHeight;
+  record.stemFlush = metrics.flush;
   Object.assign(record.tip, record.nextTip);
   return true;
 }
