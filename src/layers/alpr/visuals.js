@@ -1,28 +1,62 @@
 import { fromDegrees } from '../../geo/index.js';
 import { destinationPoint } from '../../geoDistance.js';
+import { nearFarScalarValueAtDistance } from '../../data/focusDeemphasis.js';
 import { lookupAlprModelSpec } from './modelSpecs.js';
 import { specSummary } from '../cctv/modelSpecs.js';
 import {
   DIRECTION_CONE_M,
   DIRECTION_CONE_HALF_ANGLE_DEG,
   MARKER_SCALE_BY_DISTANCE,
+  OVERLAY_WEDGE_FADE_START_M,
+  OVERLAY_WEDGE_MAX_DISTANCE_M,
 } from './policy.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 
+const SCALE_CURVE = Object.freeze({
+  near: MARKER_SCALE_BY_DISTANCE[0],
+  nearValue: MARKER_SCALE_BY_DISTANCE[1],
+  far: MARKER_SCALE_BY_DISTANCE[2],
+  farValue: MARKER_SCALE_BY_DISTANCE[3],
+});
+
 /**
- * Badge scale at a camera distance, matching the native badges'
- * scale-by-distance (linear between near and far, clamped outside).
+ * Badge scale at a camera distance, matching Cesium's `czm_nearFarScalar`
+ * curve used by native GPU icons and billboards so handoff has zero size pop.
  * @param {number} distanceM Camera-to-marker distance.
  * @returns {number} Scale factor.
  */
 export function markerScale(distanceM) {
-  const [near, nearScale, far, farScale] = MARKER_SCALE_BY_DISTANCE;
-  if (!Number.isFinite(distanceM) || distanceM <= near) return nearScale;
-  if (distanceM >= far) return farScale;
-  return (
-    nearScale + ((distanceM - near) / (far - near)) * (farScale - nearScale)
-  );
+  if (!Number.isFinite(distanceM) || distanceM <= SCALE_CURVE.near)
+    return SCALE_CURVE.nearValue;
+  if (distanceM >= SCALE_CURVE.far) return SCALE_CURVE.farValue;
+  return nearFarScalarValueAtDistance(SCALE_CURVE, distanceM);
 }
+
+/**
+ * Smooth attenuation for close-in bearing wedges: full opacity inside
+ * `OVERLAY_WEDGE_FADE_START_M`, easing smoothly to 0 at `OVERLAY_WEDGE_MAX_DISTANCE_M`.
+ * @param {number} distanceM Eye-to-marker distance in metres.
+ * @returns {number} Alpha multiplier in [0, 1].
+ */
+export function wedgeDistanceAlpha(distanceM) {
+  if (!Number.isFinite(distanceM) || distanceM <= OVERLAY_WEDGE_FADE_START_M)
+    return 1;
+  if (distanceM >= OVERLAY_WEDGE_MAX_DISTANCE_M) return 0;
+  const t =
+    (distanceM - OVERLAY_WEDGE_FADE_START_M) /
+    (OVERLAY_WEDGE_MAX_DISTANCE_M - OVERLAY_WEDGE_FADE_START_M);
+  return 1 - t * t * (3 - 2 * t);
+}
+
+// Lightweight wide-city micro-dot: a ~quarter-width cyan core with dark halo
+// inside a 32x32 transparent square, reading as a crisp ~5-7 px dot from city
+// altitude before GPU imageLod swaps to the full ALPR badge artwork.
+const MICRO_DOT_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' +
+  '<circle cx="16" cy="16" r="4.2" fill="#52d4ff" stroke="#08131c" stroke-opacity="0.85" stroke-width="1.4"/>' +
+  '<circle cx="16" cy="16" r="1.6" fill="#d9f7ff"/>' +
+  '</svg>';
+export const MICRO_DOT_IMAGE = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(MICRO_DOT_SVG)}`;
 
 // Camera artwork and visual treatment contributed by Manjunath (@manjunath22466).
 // Module-relative assets also resolve when the layer is consumed by another app.
