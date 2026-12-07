@@ -3958,13 +3958,12 @@ function paintFrame(keyhole, timestamp) {
     }
   }
   _ctx.restore();
-  // Clear stale pixels on secondary surfaces when they held pixels from a
-  // prior frame but every item/lane on them was culled, alpha=0, or clipped.
+  // Clear stale pixels on the z4 surface canvas when it held pixels from a
+  // prior frame but every surface entry was culled, alpha=0, or clipped.
+  // The detection surface (z5) intentionally preserves pixels across held
+  // frames when an active detection lane skips via `shouldPaint`.
   if (_surfaceCanvasNeedsClear && !_surfaceCanvasPrepared) {
     clearCanvas(false, false, true);
-  }
-  if (_detectionSurfaceNeedsClear && !_detectionSurfacePrepared) {
-    clearCanvas(false, true, false);
   }
   _diagnostics.paintedCount = _paintRectCount;
   _diagnostics.hitRectCount = _hitRectCount;
