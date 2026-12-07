@@ -11189,15 +11189,15 @@ entities after teardown.
 
 Every Cesium entity from multipart cable or landing-point geometry stays tied
 to its source feature, including generated IDs and IDs that collide with
-Cesium's multipart suffixes. Each segment gets its own feature's styling, click
-destination and horizon-culling reference, and each source feature has one
-reference stem. The source collections are not modified.
+Cesium's multipart suffixes. Each segment gets its own feature's styling and click
+destination (areas also its horizon-culling reference), and each source
+feature has one reference stem. The source collections are not modified.
 
-Cables lie on the sea: their lines are drawn over the terrain and 3D tiles
+Cables lie on the ellipsoid (about sea level): their lines are drawn over the terrain and 3D tiles
 (`clampTo: 'overlay'`), never draped into them, and dropped past the horizon
 as they draw, so a line never dips under the water or blinks out while tiles
 load. A set with many such lines draws them in one primitive. Landing pins
-without a height stand at sea level, drawn over the surface there, so no
+without a height stand on the ellipsoid, drawn over the surface there, so no
 ground height is read for them and a load adds them all at once. A cable
 with no label point of its own takes the point halfway along its longest
 part, so its stem and label stand on the line.

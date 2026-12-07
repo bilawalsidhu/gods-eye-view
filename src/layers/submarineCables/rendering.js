@@ -130,16 +130,18 @@ export function createRendering({ state }) {
     const prefix = `${CABLE_SET_PREFIX}:${++layers}`;
     const show = state._enabled;
     state._sets = {
-      // Cables lie on the sea, drawn over the terrain and 3D tiles and
-      // never into them, and hidden past the horizon (`overlay`).
+      // Cables lie on the ellipsoid (about sea level), drawn over the
+      // terrain and 3D tiles and never into them, and hidden past the
+      // horizon (`overlay`).
       lines: draw.lines({
         id: `${prefix}:lines`,
         clampTo: 'overlay',
         show,
       }),
       fills: draw.shapes({ id: `${prefix}:fills`, clampTo: 'both', show }),
-      // Pins stand at sea level, drawn over the surface (`disableDepthTest`),
-      // so they cull past the horizon each frame.
+      // Pins stand on the ellipsoid (about sea level), drawn over the
+      // surface (`disableDepthTest`), so they cull past the horizon each
+      // frame.
       pins: draw.icons({
         id: `${prefix}:pins`,
         clampTo: 'both',
@@ -220,7 +222,7 @@ export function createRendering({ state }) {
         out.picks[set].set(item.id, info);
         // Areas hide with their reference past the horizon; lines drop
         // what is past it as they draw.
-        if (set === 'fills') out.surface.push({ set, item, base });
+        if (set === 'fills') out.surface.push({ item, base });
       };
       const props = feature?.properties || {};
       const parts = geometryParts(feature.geometry);
@@ -297,8 +299,9 @@ export function createRendering({ state }) {
             lat: Number(coordinate[1]),
             height: raised ? Number(coordinate[2]) : 0,
           },
-          // One without a height stands at sea level, drawn over the land
-          // and 3D tiles there, as the cables reaching it are.
+          // One without a height stands on the ellipsoid (about sea level),
+          // drawn over the land and 3D tiles there, as the cables reaching
+          // it are.
           height: 'absolute',
           ...(raised ? {} : { disableDepthTest: Infinity }),
           image: cablePinImage(color, size),
@@ -461,18 +464,17 @@ export function createRendering({ state }) {
       stems.push(record.stem);
       points.push(record.point);
     }
-    const surface = { lines: [], fills: [] };
+    const fills = [];
     for (const entry of state._surfaceItems) {
       const visible = horizon.isPointVisible(entry.base);
       if (entry.item.show === visible) continue;
       entry.item.show = visible;
-      surface[entry.set].push(entry.item);
+      fills.push(entry.item);
     }
     if (draw && state._sets) {
       if (stems.length) state._sets.stems.upsert(stems);
       if (points.length) state._sets.references.upsert(points);
-      if (surface.lines.length) state._sets.lines.upsert(surface.lines);
-      if (surface.fills.length) state._sets.fills.upsert(surface.fills);
+      if (fills.length) state._sets.fills.upsert(fills);
     }
     return true;
   }

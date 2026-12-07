@@ -6501,6 +6501,41 @@ test('many plain overlay lines draw in one primitive, each in its colour, built 
     assert.equal(scene.added.length, 0);
   }));
 
+test('lines drawn over the surface only because the scene cannot drape keep a primitive each', () =>
+  withImageClasses(() => {
+    const scene = fakeScene();
+    scene.frameState.context = { depthTexture: false };
+    const { draw } = drawOver(scene);
+    const set = draw.lines({ id: 'roads', clampTo: 'tiles' });
+    const at = (lon, lat) => Cesium.Cartesian3.fromDegrees(lon, lat, 0);
+    set.set(
+      Array.from({ length: 40 }, (_, i) => ({
+        id: `road-${i}`,
+        positions: [at(i, 0), at(i + 0.5, 1)],
+        widthPx: 2,
+        mode: 'draped',
+        style: { kind: 'solid', color: [0, 1, 0, 1] },
+      })),
+    );
+    const all = [];
+    const walk = (p) => {
+      all.push(p);
+      if (typeof p?.get === 'function' && Number.isFinite(p.length))
+        for (let i = 0; i < p.length; i++) walk(p.get(i));
+    };
+    walk(scene.added[0]);
+    const deep = all.filter(
+      (p) => p instanceof Cesium.Primitive && p.depthFailAppearance,
+    );
+    assert.equal(deep.length, 40);
+    assert.ok(
+      deep.every(
+        (p) => p.appearance instanceof Cesium.PolylineMaterialAppearance,
+      ),
+    );
+    set.dispose();
+  }));
+
 test('a dashed overlay line is solid where the surface hides it unless it asks to keep its dash', () =>
   withImageClasses(() => {
     const scene = fakeScene();

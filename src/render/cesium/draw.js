@@ -4271,10 +4271,17 @@ export function createCesiumDraw({
     const items = [...record.items.values()].map((item) =>
       overlaidLine(record, item),
     );
-    // Many plain lines drawn over the surface draw in one primitive
-    // (`overlayBatch`), not one each.
+    // Many plain lines clamped as an overlay draw in one primitive
+    // (`overlayBatch`), not one each. Draped lines drawn over the surface
+    // only because the scene cannot drape keep a primitive each, patched in
+    // place.
+    const asOverlay = new Set();
+    for (const item of record.items.values())
+      if ((item.clampTo ?? record.spec.clampTo) === 'overlay')
+        asOverlay.add(item.id);
+    const batches = (item) => asOverlay.has(item.id) && overlayBatchable(item);
     const batchOverlay =
-      items.reduce((n, item) => n + (overlayBatchable(item) ? 1 : 0), 0) >=
+      items.reduce((n, item) => n + (batches(item) ? 1 : 0), 0) >=
       OVERLAY_BATCH_MIN;
     const overlayBatched = [];
     record.overlayLines = [];
@@ -4351,7 +4358,7 @@ export function createCesiumDraw({
         draped.get(clampTo).push(drapedInstance(item, part, true));
         continue;
       }
-      if (batchOverlay && overlayBatchable(item)) {
+      if (batchOverlay && batches(item)) {
         const part = {
           look: lineLook(item),
           id: pickId(record, item),
