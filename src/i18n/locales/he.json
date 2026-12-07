@@ -5063,5 +5063,8 @@
   "That rectangle has no area — drag further.": "למלבן הזה אין שטח — גררו רחוק יותר.",
   "Rectangle": "מלבן",
   "Freehand": "יד חופשית",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ציור על העולם: לחצו על נקודות (לחיצה כפולה או Enter מסיימות), או גררו מלבן או קו מתאר ביד חופשית; Esc מבטל",
+  "Clean view: hide the controls": "תצוגה נקייה: הסתרת הפקדים",
+  "Exit clean view: show the controls": "יציאה מהתצוגה הנקייה: הצגת הפקדים",
+  "{label} (V)": "{label} (V)"
 }

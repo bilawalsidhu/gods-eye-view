@@ -5390,5 +5390,8 @@
   "That rectangle has no area — drag further.": "هذا المستطيل بلا مساحة — اسحب أبعد.",
   "Rectangle": "مستطيل",
   "Freehand": "رسم حر",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء",
+  "Clean view: hide the controls": "العرض النظيف: إخفاء عناصر التحكم",
+  "Exit clean view: show the controls": "الخروج من العرض النظيف: إظهار عناصر التحكم",
+  "{label} (V)": "{label} (V)"
 }

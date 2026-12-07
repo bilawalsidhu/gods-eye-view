@@ -22,7 +22,7 @@ import VisualPresets from './VisualPresets.vue';
 // and each publishes them; until they do, the panel shows its initial markup.
 // Draw and Import live in TOOLS (LayerPanelsView).
 const display = useDisplayStore();
-const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate, quality } = storeToRefs(display);
+const { view, models3d, parameters, cockpitPortal, groups, sky, frameRate, quality, cleanView } = storeToRefs(display);
 // Cockpit borrows these controls while it is open; otherwise they stay here.
 const detectionTarget = computed(() => cockpitPortal.value?.detection ?? null);
 const modelsTarget = computed(() => cockpitPortal.value?.models3d ?? null);
@@ -243,7 +243,7 @@ const allocationOptions = computed(() => [
       <span class="pp-slider-value" id="scope-opacity-value">{{ pct(scopeOpacity) }}</span>
     </div>
   </div>
-  <UiButton class="pp-toggle-btn" id="clean-view-toggle" @click="act('toggleCleanView')" :title="t('Hide UI chrome')">
+  <UiButton class="pp-toggle-btn" id="clean-view-toggle" :pressed="cleanView" @click="act('toggleCleanView')" :title="t('Hide UI chrome')">
     <span class="pp-icon">&#x25A1;</span>
     <span class="pp-label">{{ t('Clean UI') }}</span>
   </UiButton>
