@@ -7,3 +7,8 @@
 - Simulated contacts (`simulated: true`) are drawn and followable, their
   card says "Track: Simulated", and they are left out of counts and answers
   unless asked for with `includeSimulated` (#2216).
+- A simulated contact a snapshot leaves out is removed at once, with no
+  missed-poll grace or tracked hold (#2216).
+- A Flights record may carry its own `registration`, `operator`, `origin`
+  and `destination`, shown when the layer's lookups give none; a lookup's
+  answer wins. The flights analyst record lists `registration` (#2216).
