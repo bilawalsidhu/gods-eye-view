@@ -5,6 +5,7 @@ import {
   drawOf,
   findCamera,
 } from '../../render/rendererOf.js';
+import { clampOpacity } from '../sceneOpacity.js';
 import {
   PERIMETER_LABEL_ID_PREFIX,
   PERIMETER_LABEL_SOURCE_ID,
@@ -173,6 +174,8 @@ export function createFirePerimetersLayer({
   let _lastError = null;
   let _enabled = false;
   let _clickSubscription = null;
+  // The layer-panel opacity slider; kept across disable and re-init.
+  let _opacity = 1;
   let _selectedId = null;
   let _selectedLink = null;
   let _selectedCardId = null;
@@ -510,6 +513,8 @@ export function createFirePerimetersLayer({
         gpuMarkers: capabilities.has('iconTrueSize'),
         setDrawn: capabilities.has('setDrawn'),
       });
+      // A slider moved before the layer started is honoured by its draws.
+      _drawing.setOpacity(_opacity);
       _viewer = viewer;
       _lastUpdate = null;
       _lastError = null;
@@ -635,6 +640,9 @@ export function createFirePerimetersLayer({
               );
             }
           }
+          // The sets drawn again are in the colours this layer draws them
+          // in at the slider's opacity (none drawn: nothing to repaint).
+          _drawing.setOpacity(_opacity);
           _drawing.drawMarkers(fires);
         } catch (e) {
           // Retry the snapshot even if its revision has not changed.
@@ -663,6 +671,12 @@ export function createFirePerimetersLayer({
         signal?.removeEventListener('abort', abort);
         if (_request === request) _request = null;
       }
+    },
+
+    /** Dim the fills and outlines: the colours this layer draws them in. */
+    setOpacity(fraction) {
+      _opacity = clampOpacity(fraction);
+      _drawing?.setOpacity(_opacity);
     },
 
     destroy() {

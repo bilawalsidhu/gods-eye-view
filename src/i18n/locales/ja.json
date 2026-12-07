@@ -4845,5 +4845,6 @@
   "That rectangle has no area — drag further.": "この長方形には面積がありません。もっと離してドラッグしてください。",
   "Rectangle": "長方形",
   "Freehand": "フリーハンド",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "地図上に描く：点をクリック（ダブルクリックかEnterで完了）、または長方形やフリーハンドの輪郭をドラッグ。Escで取り消し"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "地図上に描く：点をクリック（ダブルクリックかEnterで完了）、または長方形やフリーハンドの輪郭をドラッグ。Escで取り消し",
+  "{name} opacity": "{name}の不透明度"
 }

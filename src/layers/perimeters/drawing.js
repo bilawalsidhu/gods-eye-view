@@ -5,6 +5,7 @@
  */
 import { fromDegrees } from '../../geo/ellipsoid.js';
 import { hexColor } from '../../render/color.js';
+import { clampOpacity, dimColor } from '../sceneOpacity.js';
 import { msg } from '../../i18n/index.js';
 import { spriteDrawOrder } from '../../data/spriteOrder.js';
 import { outerEdges } from './edges.js';
@@ -37,6 +38,15 @@ const PERIMETER_DRAW_ORDER = Object.freeze({
   fills: 0,
   halos: 1,
   lines: 2,
+});
+
+/**
+ * An edge look (`{widthPx, style}`, as PERIMETER_EDGE and PERIMETER_HALO) with
+ * its colour at `fraction` of the layer's opacity.
+ */
+const dimLook = (look, fraction) => ({
+  widthPx: look.widthPx,
+  style: { ...look.style, color: dimColor(look.style.color, fraction) },
 });
 const EDGE_KINDS = ['halos', 'lines'];
 
@@ -251,6 +261,22 @@ export function createPerimeterDrawing({
   const parkedChunks = new Set();
   /** `drawAll` or `drawChanges`: which drew the sets; null after a throw. */
   let mode = null;
+  /**
+   * The layer-panel opacity: what the items made from now on are drawn in, and
+   * `colors` the colours made at it (null once it moves).
+   */
+  let opacity = 1;
+  let colors = null;
+
+  /** The fill and the two edge looks at `opacity`. */
+  function colorsAt() {
+    colors ??= {
+      fill: dimColor(PERIMETER_FILL, opacity),
+      halo: dimLook(PERIMETER_HALO, opacity),
+      line: dimLook(PERIMETER_EDGE, opacity),
+    };
+    return colors;
+  }
 
   /** A fill or edge set. */
   function makeSet(kind) {
@@ -282,7 +308,7 @@ export function createPerimeterDrawing({
       id: nextId(base),
       meta,
       geometry: { kind: 'polygon', rings: rings.map(ringDegrees) },
-      fill: PERIMETER_FILL,
+      fill: colorsAt().fill,
       height: 'clampGround',
     }));
     let vertices = 0;
@@ -308,6 +334,7 @@ export function createPerimeterDrawing({
     const runs = outerEdges(list);
     const lines = [];
     const halos = [];
+    const { halo, line: edgeLook } = colorsAt();
     let vertices = 0;
     for (const [index, part] of list.entries()) {
       const meta = { fireId: part.fireId };
@@ -315,8 +342,8 @@ export function createPerimeterDrawing({
         const positions = run.map(([lon, lat]) => fromDegrees(lon, lat));
         vertices += positions.length;
         for (const [into, look, kind] of [
-          [halos, PERIMETER_HALO, 'halo:'],
-          [lines, PERIMETER_EDGE, 'line:'],
+          [halos, halo, 'halo:'],
+          [lines, edgeLook, 'line:'],
         ])
           into.push({
             id: nextId(`${part.base}${kind}`),
@@ -355,8 +382,12 @@ export function createPerimeterDrawing({
       for (const kind of EDGE_KINDS) if (group[kind]) fn(group[kind]);
   }
 
-  /** A chunk's fills: its pieces', and those it keeps for a hand-off. */
+  /**
+   * A chunk's fills: the whole set `drawAll` wrote (`fills`), its pieces', and
+   * those it keeps for a hand-off.
+   */
   const fillsOf = (chunk) => [
+    ...(chunk.fills ?? []),
     ...[...chunk.pieces.values()].flatMap(({ fills }) => fills),
     ...chunk.held,
   ];
@@ -467,7 +498,8 @@ export function createPerimeterDrawing({
         pieces: new Map(),
         held: [],
       });
-    chunks[0].set.set(parts.flatMap(({ fills }) => fills));
+    chunks[0].fills = parts.flatMap(({ fills }) => fills);
+    chunks[0].set.set(chunks[0].fills);
     if (!groups.length)
       groups.push({
         fires: new Set(),
@@ -802,11 +834,45 @@ export function createPerimeterDrawing({
     markersKey = joined;
   }
 
+  /**
+   * Draw what is already drawn at the slider's opacity: each fill, edge and
+   * halo is given the colour this layer draws it in at `opacity` and its set
+   * is written again, so a repeated move is exact. A move before the first
+   * draw has nothing to repaint: `colorsAt` dims the next one.
+   */
+  function paintOpacity() {
+    const { fill, halo, line } = colorsAt();
+    const recolour = (edge) => {
+      for (const item of edge.lines) item.style = line.style;
+      for (const item of edge.halos) item.style = halo.style;
+    };
+    for (const part of drawn.values())
+      for (const item of part.fills) item.fill = fill;
+    for (const edge of edges.values()) recolour(edge);
+    for (const chunk of [...chunks, ...parkedChunks]) {
+      for (const item of chunk.fills ?? []) item.fill = fill;
+      for (const item of chunk.held) item.fill = fill;
+      chunk.set?.set(fillsOf(chunk));
+    }
+    for (const group of groups) {
+      for (const { edge } of group.held) recolour(edge);
+      writeGroup(group);
+    }
+  }
+
   return {
     drawAll,
     drawChanges,
     drawMarkers,
     eachSet,
+    /** Dim the fills, edges and halos by `fraction`; 1 is as drawn. */
+    setOpacity(fraction) {
+      const next = clampOpacity(fraction);
+      if (next === opacity) return;
+      opacity = next;
+      colors = null;
+      paintOpacity();
+    },
     /** Let go of every set, the markers too. */
     dispose() {
       dropPerimeters();
