@@ -82,10 +82,10 @@ opposed to the app's own place — only when one of these holds:
 - it is a short link (`<app>/share/<code>`), or a host handed the code to the
   app as `initialShareCode`;
 - the long form carries the link's created-at stamp (`at`);
-- the history entry it arrived in is not one the app wrote. The app stamps
-  every entry whose address it writes with `gevLiveView: true`
-  (`liveViewEntry` in `src/sharelink.js`), so a reload of a stamped entry is the
-  live view coming back, not a link.
+- the history entry it arrived in is not one the app wrote: the app stamps
+  every address it writes with `gevLiveView: true` (`liveViewEntry` in
+  `src/sharelink.js`), so a reload of a stamped entry is the live view, not a
+  link.
 
 `parseInitialHash` reports this as `authoredShare`, and
 `hasAuthoredShareState` (`src/ui/shareRestoration.js`) carries it to the two
@@ -101,14 +101,12 @@ Two rules follow for anyone who rewrites the address.
    then reads the app's own address as an authored share. Pass the state
    through — `history.replaceState(liveViewEntry(history.state), '', url)` to
    keep the stamp, `history.state ?? null` where the marker cannot matter. A
-   test in `src/sharelink.navigation.test.mjs` fails on a writer that clears
-   it.
+   test in `src/sharelink.navigation.test.mjs` fails on a writer that clears it;
+   the one exception is the panel embed host (`src/app/globePanelRuntime.js`),
+   which mounts this document at a link's view of the host's choosing.
 2. **Never stamp a link's entry.** A hash read from the address bar, or
    forwarded by another document, is what the visitor asked for; only the
-   app's own writes claim an entry. The panel embed host
-   (`src/app/globePanelRuntime.js`) is the one writer that may clear the state:
-   it mounts this document at a link's view, which is an authored view of the
-   host's choosing.
+   app's own writes claim an entry.
 
 ## Street-level photos (`sl`)
 

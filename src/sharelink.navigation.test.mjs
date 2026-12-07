@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applySpotlight, clearSpotlight, getSpotlightState, isSpotlightHidden } from './data/spotlight.js';
 import { ShareLinkManager } from './sharelink.js';
@@ -858,46 +857,41 @@ test('tankers, military helicopters and Starlink Spotlights survive copy, open a
 // down. Nothing stops a future owner from calling replaceState(null, …) — this
 // walks the runtime and fails on one.
 const STATE_WRITE = /\.(?:replaceState|pushState)\s*\(/g;
-const SRC_ROOT = fileURLToPath(new URL('.', import.meta.url));
 
 // The panel's embed host mounts this document at a link's view, and that view
 // is an authored one of the host's choosing, so the stamp must not claim it.
-const MAY_CLEAR_STATE = new Set(['src/app/globePanelRuntime.js']);
+const MAY_CLEAR_STATE = new Set(['app/globePanelRuntime.js']);
 
-function runtimeSources(dir = SRC_ROOT, out = []) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== 'testSupport') runtimeSources(path, out);
-    } else if (/\.(?:js|vue)$/.test(entry.name) && !entry.name.includes('.test.')) {
-      out.push(path);
-    }
-  }
-  return out;
-}
-
-/** The text between a call's opening parenthesis and its first top-level comma. */
+/** A call's first argument: up to its first comma outside brackets. */
 function firstArgument(text, open) {
-  let depth = 1;
-  let arg = '';
-  for (let i = open + 1; i < text.length; i += 1) {
-    const char = text[i];
-    if (char === '(' || char === '[' || char === '{') depth += 1;
-    else if (char === ')' || char === ']' || char === '}') depth -= 1;
-    if (depth === 0 || (depth === 1 && char === ',')) break;
-    arg += char;
+  let depth = 0;
+  let end = open + 1;
+  for (; end < text.length; end += 1) {
+    const char = text[end];
+    if ('([{'.includes(char)) depth += 1;
+    else if (')]}'.includes(char)) {
+      if (depth === 0) break;
+      depth -= 1;
+    } else if (char === ',' && depth === 0) break;
   }
-  return arg;
+  return text.slice(open + 1, end).trim();
 }
 
 test('every writer of the address keeps the state the marker rides in', () => {
   const offenders = [];
-  for (const path of runtimeSources()) {
-    const name = 'src/' + relative(SRC_ROOT, path).split(sep).join('/');
+  const names = readdirSync(fileURLToPath(new URL('.', import.meta.url)), {
+    recursive: true,
+  }).filter(
+    (name) =>
+      /\.(?:js|vue)$/.test(name) &&
+      !name.includes('.test.') &&
+      !name.startsWith('testSupport/'),
+  );
+  for (const name of names) {
     if (MAY_CLEAR_STATE.has(name)) continue;
-    const text = readFileSync(path, 'utf8');
+    const text = readFileSync(new URL(name, import.meta.url), 'utf8');
     for (const match of text.matchAll(STATE_WRITE)) {
-      const arg = firstArgument(text, match.index + match[0].length - 1).trim();
+      const arg = firstArgument(text, match.index + match[0].length - 1);
       const clears = arg === 'null' || arg === 'undefined';
       const literal = /^[[{]/.test(arg) && !arg.includes('history.state');
       if (clears || literal) offenders.push(`${name}: ${arg.split('\n')[0]}`);
@@ -906,7 +900,7 @@ test('every writer of the address keeps the state the marker rides in', () => {
   assert.deepEqual(
     offenders,
     [],
-    'a writer clears the history entry state, dropping the gevLiveView marker (keep ' +
-      '`history.state`, or list the file in MAY_CLEAR_STATE with the reason)',
+    'a writer cleared the history entry state, dropping gevLiveView (keep ' +
+      '`history.state`, or add the file to MAY_CLEAR_STATE with its reason)',
   );
 });
