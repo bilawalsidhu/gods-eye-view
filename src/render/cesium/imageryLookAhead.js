@@ -41,6 +41,7 @@ import {
   orbitalBaseFovRad,
   tilesForPoints,
 } from '../../cockpitOrbital.js';
+import { lookAheadRequest } from './tileRequests.js';
 
 /** Tiles remembered as asked for while the view stays narrow. */
 const PREFETCH_MEMORY = 512;
@@ -309,12 +310,7 @@ export function preloadImageryAhead(viewer, { now = () => Date.now() } = {}) {
             tile.x,
             tile.y,
             tile.level,
-            (request = new Cesium.Request({
-              throttle: true,
-              throttleByServer: true,
-              priority: Number.MAX_VALUE,
-              type: Cesium.RequestType.IMAGERY,
-            })),
+            (request = lookAheadRequest()),
           );
         } catch {
           continue;

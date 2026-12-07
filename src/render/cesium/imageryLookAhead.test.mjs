@@ -13,7 +13,7 @@ import { globeMapEngine } from '../../maps/globeEngine.js';
 import { hookProvider, providerFor } from './imagery.js';
 import { preloadImageryAhead } from './imageryLookAhead.js';
 import { createOsmImagery } from './mapImagery.js';
-import { withTileRequestHook } from './tileRequests.js';
+import { isLookAhead, withTileRequestHook } from './tileRequests.js';
 
 /** A WorldView-3 pass: 617 km up, heading 52° over the ground, at 30° N. */
 const ALTITUDE_M = 617_000;
@@ -197,6 +197,7 @@ test('the pre-load is throttled, at the level Cesium draws, and waits out a tilt
   // Every request may be declined while Cesium is busy with the screen.
   for (const request of view.requestObjects) {
     assert.ok(request instanceof Cesium.Request);
+    assert.ok(isLookAhead(request), 'marked as a look-ahead');
     assert.equal(request.throttle, true);
     assert.equal(request.throttleByServer, true);
     assert.equal(
