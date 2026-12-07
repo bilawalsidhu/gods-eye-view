@@ -1094,6 +1094,9 @@ export function createLocalGeoJsonLayer(
       sets.pins.set(
         useBadgeMarkers ? built.records.map(badgeMarkerItem) : pins,
       );
+      if (useBadgeMarkers) {
+        for (const record of built.records) record.stemAlpha = STEM_ALPHA;
+      }
       sets.stems.set(built.records.map(stemItem));
       sets.dots.set(useBadgeMarkers ? [] : built.records.map(dotItem));
     } catch (error) {
@@ -1924,7 +1927,10 @@ const stemItem = (record) => ({
   positions: [copy(record.base), copy(record.tip)],
   widthPx: STEM_WIDTH_PX,
   mode: '3d',
-  style: { kind: 'solid', color: withAlpha(record.rgba, STEM_ALPHA) },
+  style: {
+    kind: 'solid',
+    color: withAlpha(record.rgba, record.stemAlpha ?? 1),
+  },
   meta: record.carrier,
   show: record.visible && !record.stemFlush,
 });

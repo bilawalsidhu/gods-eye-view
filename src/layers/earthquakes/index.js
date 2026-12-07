@@ -391,18 +391,34 @@ export function createEarthquakesLayer({
     const canvasHeight = canvasOf(_viewer)?.clientHeight || 1080;
     const changedStems = [];
     const changedMarkers = [];
+    let anyFlushTransition = false;
     for (let i = 0; i < _events.length; i += 1) {
       const event = _events[i];
       if (!event.visible) continue;
+      const wasFlush = event.stemFlush === true;
       if (sizeEventStem(event, pose, canvasHeight) || force) {
-        changedStems.push(stemItem(event, event.dimmed, event.highlighted));
+        if ((event.stemFlush === true) !== wasFlush) anyFlushTransition = true;
+        if (!event.stemFlush) {
+          changedStems.push(stemItem(event, event.dimmed, event.highlighted));
+        }
         changedMarkers.push(markerItem(event, event.dimmed, event.highlighted));
       }
     }
     Object.assign(_lastStemCameraPos, copyPoint(pose.position));
     _hasStemCameraPos = true;
-    if (changedStems.length) {
+    if (anyFlushTransition || force) {
+      const activeStems = [];
+      for (let i = 0; i < _events.length; i += 1) {
+        const event = _events[i];
+        if (event.visible && !event.stemFlush) {
+          activeStems.push(stemItem(event, event.dimmed, event.highlighted));
+        }
+      }
+      _stems?.set?.(activeStems);
+    } else if (changedStems.length) {
       _stems?.upsert?.(changedStems);
+    }
+    if (changedMarkers.length) {
       _markers?.upsert?.(changedMarkers);
     }
   }
@@ -493,7 +509,9 @@ export function createEarthquakesLayer({
       nextDiscs.push(
         discItem(event, Boolean(ripples) && isSelected, dimmed, highlighted),
       );
-      nextStems.push(stemItem(event, dimmed, highlighted));
+      if (!event.stemFlush) {
+        nextStems.push(stemItem(event, dimmed, highlighted));
+      }
       nextMarkers.push(markerItem(event, dimmed, highlighted));
       const label = createEarthquakeOverlayEntry({
         id,
