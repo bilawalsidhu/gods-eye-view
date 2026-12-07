@@ -1312,3 +1312,51 @@ test('a camera drag ending over a perimeter neither selects it nor opens Context
   h.clicks.handler({ position: { x: 10, y: 10 } });
   assert.equal(contextPicks.length, 1, 'a plain click still opens Context');
 });
+
+const fillAlpha = (item) => item.fill[3];
+const lineAlpha = (item) => item.style.color[3];
+/** The alphas the layer draws the fill and the edge in at 100 %. */
+const FILL_ALPHA = PERIMETER_FILL[3];
+const LINE_ALPHA = PERIMETER_EDGE.style.color[3];
+const fillOf = (h) => [...h.fills().items.values()][0];
+const lineOf = (h) => [...h.lines().items.values()][0];
+
+test('setOpacity dims the fill and the outline and 100 % restores them', async () => {
+  const h = harness({ getSnapshot: async () => snap([fire]) });
+  await h.layer.update(h.viewer);
+  assert.equal(fillAlpha(fillOf(h)), FILL_ALPHA);
+  assert.equal(lineAlpha(lineOf(h)), LINE_ALPHA);
+
+  h.layer.setOpacity(0.4);
+  assert.ok(Math.abs(fillAlpha(fillOf(h)) - FILL_ALPHA * 0.4) < 1e-9);
+  assert.ok(Math.abs(lineAlpha(lineOf(h)) - LINE_ALPHA * 0.4) < 1e-9);
+
+  h.layer.setOpacity(1);
+  assert.equal(fillAlpha(fillOf(h)), FILL_ALPHA);
+  assert.equal(lineAlpha(lineOf(h)), LINE_ALPHA);
+});
+
+test('a refresh that redraws the perimeters keeps the opacity', async () => {
+  let snapshot = snap([fire]);
+  const h = harness({ getSnapshot: async () => snapshot });
+  await h.layer.update(h.viewer);
+  h.layer.setOpacity(0.4);
+  snapshot = snap([fire, { ...fire, id: 'second' }], { revision: 'r2' });
+  await h.layer.update(h.viewer);
+  assert.equal(h.fills().items.size, 2);
+  for (const fill of h.fills().items.values())
+    assert.ok(Math.abs(fillAlpha(fill) - FILL_ALPHA * 0.4) < 1e-9, fill.id);
+  for (const line of h.lines().items.values())
+    assert.ok(Math.abs(lineAlpha(line) - LINE_ALPHA * 0.4) < 1e-9, line.id);
+});
+
+test('an opacity set before the layer starts is honoured by its first draw', async () => {
+  const h = harness({ getSnapshot: async () => snap([fire]) });
+  h.layer.destroy(h.viewer);
+  h.layer.setOpacity(0.5); // no draw sets yet: must not throw
+  h.layer.init(h.viewer);
+  h.layer.enable(h.viewer);
+  await h.layer.update(h.viewer);
+  assert.ok(Math.abs(fillAlpha(fillOf(h)) - FILL_ALPHA * 0.5) < 1e-9);
+  assert.ok(Math.abs(lineAlpha(lineOf(h)) - LINE_ALPHA * 0.5) < 1e-9);
+});
