@@ -285,6 +285,7 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
     services: { isScopeMaskEnabled: () => true, cycleDetectionMode: () => {} },
     operations: {
       setStyle: (style, options) => calls.push(['style', style, options]),
+      _resetStyleParams: () => calls.push(['styleParams']),
       _applyGlobalPostDefaults: (options) =>
         calls.push(['postDefaults', options]),
       _setDetectionAllocation: (value) => calls.push(['allocation', value]),
@@ -317,6 +318,7 @@ test('DisplayBindings sets the scope opacity and resets Visual to its defaults',
   assert.deepEqual(calls, [
     ['claim', 'visual'],
     ['style', 'normal', undefined],
+    ['styleParams'],
     ['postDefaults', { keepHudVariant: true }],
     ['allocation', 'WEIGHTED'],
     ['scope', { enabled: true, featherPct: 100, opacityPct: 100 }],

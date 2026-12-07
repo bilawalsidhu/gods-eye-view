@@ -945,6 +945,7 @@ test('the guide is a non-modal dialog that takes focus and only Escape', async (
   await nextTick();
   await nextTick();
   const dialog = $('.gev-guide [role="dialog"]');
+  assert.equal($('.gev-guide-title').textContent, 'Guide · Live Flights');
   assert.equal(dialog.getAttribute('aria-modal'), 'false');
   // Steps are announced from a status line, not the whole dialog.
   assert.equal(dialog.getAttribute('aria-live'), null);

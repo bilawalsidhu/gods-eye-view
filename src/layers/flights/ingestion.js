@@ -73,19 +73,24 @@ export function createIngestion({
      * whether it was applied: `{ reachMs }`, the newest fix its records
      * carry, when they carry fixes; else true, or false when it was not.
      * @param {number} atMs
-     * @param {{signal?: AbortSignal|null, replace?: boolean, viewer?: object}} [options]
+     * @param {{signal?: AbortSignal|null, replace?: boolean, viewer?: object,
+     *   applying?: () => void}} [options] `applying` is called just before
+     *   the snapshot's rows replace the drawn ones (snapshotTimeline).
      * @returns {Promise<boolean|{reachMs: number}>}
      */
-    async loadAt(atMs, { signal = null, replace = false, viewer = null } = {}) {
+    async loadAt(
+      atMs,
+      { signal = null, replace = false, viewer = null, applying = null } = {},
+    ) {
       // Whatever polls or loads for another time no longer applies.
       if (replace) abortActiveUpdates();
-      return acquire(viewer, { signal, atMs, replace });
+      return acquire(viewer, { signal, atMs, replace, applying });
     },
   };
 
   async function acquire(
     viewer,
-    { signal = null, atMs, replace = false, handover = false },
+    { signal = null, atMs, replace = false, handover = false, applying = null },
   ) {
     const nowMs = Date.now();
     const timed = atMs !== undefined;
@@ -128,6 +133,7 @@ export function createIngestion({
       feed._lastSource = snapshot.source;
       feed._lastCoverage = snapshot.coverage;
       setSourceLabel(feed._lastSource);
+      if (timed) applying?.();
       const accepted = timed
         ? applySnapshot(snapshot, viewer, { replace })
         : handover

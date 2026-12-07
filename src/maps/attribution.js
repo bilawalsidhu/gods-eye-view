@@ -16,7 +16,7 @@ export const ESRI_IMAGERY_CARD_CREDIT =
   'Powered by Esri · Vantor, Earthstar Geographics, GIS User Community';
 /**
  * Esri's World Boundaries and Places reference tiles: place names and
- * borders, drawn over World Imagery on a satellite card's ground view.
+ * borders, drawn over World Imagery on hazard close-ups.
  */
 export const ESRI_PLACES_TILES =
   'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';

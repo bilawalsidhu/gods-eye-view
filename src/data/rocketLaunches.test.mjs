@@ -330,7 +330,7 @@ test('restores the complete standalone Satellite style after mission mode', () =
   };
   assert.deepEqual(satelliteParamsForSpaceMissions(standalone), {
     ...standalone,
-    showPoints: false,
+    showPoints: true,
     showOrbits: false,
   });
   assert.deepEqual(

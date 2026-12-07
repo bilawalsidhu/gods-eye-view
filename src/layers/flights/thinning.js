@@ -252,6 +252,12 @@ export function createThinning({
         icons.setThinned(id, false);
         continue;
       }
+      // Spotlight-hidden contacts (`isolate`/`exclude`) are suppressed by their
+      // own visibility flag and must not consume visible thinning slots.
+      if (icons.spotlightHidden?.(id)) {
+        icons.setThinned(id, false);
+        continue;
+      }
       // Refresh expired hidden flights from live dead-reckoning without writing
       // to GPU/Cesium so departing contacts reappear cleanly once clear.
       let position;

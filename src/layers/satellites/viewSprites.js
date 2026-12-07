@@ -7,6 +7,10 @@ import {
   satelliteViewRef,
   satelliteViewSubject,
 } from '../../data/satelliteViews.js';
+import {
+  getSpotlightRevision,
+  isSpotlightHidden,
+} from '../../data/spotlight.js';
 import { fromRadians } from '../../geo/ellipsoid.js';
 import { distance, smoothstep, vec } from '../../geo/vector.js';
 import {
@@ -274,7 +278,9 @@ export function satelliteSpriteSizePx({
             (Math.log(NEARBY_PAYLOAD_MAX_M) - Math.log(distanceM)) /
               (Math.log(NEARBY_PAYLOAD_MAX_M) - Math.log(NEARBY_DENSE_MAX_M)),
           );
-  px = basePx * (1 + 0.25 * nearT) * (tracked ? TRACKED_SPRITE_SCALE : 1);
+  // A selected item stays readable at any orbit. Dense unselected classes retain their small bases.
+  const symbolicBase = tracked ? Math.max(48, basePx) : basePx;
+  px = symbolicBase * (1 + 0.25 * nearT) * (tracked ? TRACKED_SPRITE_SCALE : 1);
   // Perspective growth for close flybys (e.g. Cockpit approach) using nominal
   // spanM / mpp smooth-maxed onto the symbolic size, capped at 64 CSS px.
   if (meta?.spanM > 0 && Number.isFinite(mpp) && mpp > 0) {
@@ -503,6 +509,7 @@ export function createSatelliteViewSprites({
       id: `satellites:${++instances}:views`,
       blend: 'translucent',
       horizonCull: true,
+      positionBoundsPaddingPx: MAX_STATION_FALLBACK_PX,
       // Satellites own their adaptive render cadence (`rendering.js` pace +
       // dissolve `requestRender`); upserts must never force display-rate spin.
       motionClock: { kind: 'live', frames: 'owner' },
@@ -606,7 +613,7 @@ export function createSatelliteViewSprites({
   function _cardClearPx(noradId) {
     const rec = active.get(noradId);
     if (rec && rec.lastAlpha > 0.05) {
-      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 10;
+      return rec.isStation ? Math.round(rec.sizePx * 0.88) : rec.sizePx + 26;
     }
     // On the exact zoom-out frame when a station's 3D GLB hands back to its
     // sprite, `_updateTrackedSatelliteLabelModel` runs before `_updateViewSprites`:
@@ -823,6 +830,7 @@ export function createSatelliteViewSprites({
       sig.lastReckonMs !== lastSig.lastReckonMs ||
       sig.activeFocusCount !== lastSig.activeFocusCount ||
       sig.classSig !== lastSig.classSig ||
+      sig.spotlightRev !== lastSig.spotlightRev ||
       sig.glbMask !== lastSig.glbMask
     ) {
       return false;
@@ -952,6 +960,7 @@ export function createSatelliteViewSprites({
         : -1,
       activeFocusCount: layerState._activeFocusCount ?? 0,
       classSig: _classVisibilitySig(),
+      spotlightRev: getSpotlightRevision(),
       glbMask,
     };
     if (_stationaryCheck(sig)) return;
@@ -999,19 +1008,18 @@ export function createSatelliteViewSprites({
       // companion (including when tracked).
       const owningModel = modelFor(parts, noradId);
       if (owningModel && stationGlbActive.has(owningModel.norad)) continue;
-      // Hide station sprite while Cockpit rides it if the station hides in Cockpit.
-      if (
-        isStation &&
-        cockpitHeld &&
-        owningModel?._trackedOnStation?.() &&
-        owningModel?.spec?.hideInCockpit
-      )
-        continue;
 
       const dotPos = isTracked
         ? trackedPos
         : parts.rendering._pointPosition(noradId);
       if (!dotPos) continue;
+      if (!isTracked) {
+        const satRecord =
+          typeof parts.controls?._spotlightRecord === 'function'
+            ? parts.controls._spotlightRecord(noradId, dotPos)
+            : sat;
+        if (isSpotlightHidden('satellites', noradId, satRecord)) continue;
+      }
       const distM = distance(eye, dotPos);
 
       // Cheap range reject before sampling/projecting.
@@ -1339,11 +1347,18 @@ export function createSatelliteViewSprites({
         (noradId === trackedNorad && cockpitHeld) ||
         layerState._cockpitHiddenPoints?.has(noradId) ||
         (noradId !== trackedNorad && !parts.controls._classVisible(noradId)) ||
+        (noradId !== trackedNorad &&
+          isSpotlightHidden(
+            'satellites',
+            noradId,
+            typeof parts.controls?._spotlightRecord === 'function'
+              ? parts.controls._spotlightRecord(
+                  noradId,
+                  parts.rendering._pointPosition(noradId),
+                )
+              : sat,
+          )) ||
         (prev.isStation && suppressedStations.has(noradId)) ||
-        (prev.isStation &&
-          cockpitHeld &&
-          owningModel?._trackedOnStation?.() &&
-          owningModel?.spec?.hideInCockpit) ||
         (!prev.isStation &&
           Boolean(owningModel) &&
           stationGlbActive.has(owningModel.norad));

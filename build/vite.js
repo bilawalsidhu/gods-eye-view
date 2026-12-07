@@ -174,6 +174,9 @@ export function createBrowserViteConfig({
     // A production build must not clean the dependency cache a running dev
     // server is still serving optimized module URLs from.
     ...(command === 'build' ? { cacheDir: 'node_modules/.vite-build' } : {}),
+    // One file per bundled worker: the 'iife' worker format cannot split
+    // code, and the COG worker's geotiff loads its decoders by import().
+    worker: { rollupOptions: { output: { inlineDynamicImports: true } } },
     optimizeDeps: {
       // First reached through the SDR worker or a dynamic import. Pre-bundle
       // them at startup so first use cannot invalidate already-transformed
@@ -183,6 +186,8 @@ export function createBrowserViteConfig({
         '@jtarrio/signals/demod/modes.js',
         '@jtarrio/webrtlsdr/rtlsdr.js',
         'egm96-universal',
+        // Reached first through the Recent Imagery COG worker.
+        'geotiff',
         // Loaded on demand when the first street-level image opens.
         'mapillary-js',
       ],

@@ -64,11 +64,17 @@ onBeforeUnmount(() => {
     <div class="hud-corner hud-top-left">
       <div class="hud-bracket">┌</div>
       <div class="hud-content">
-        <div class="hud-readout"><div class="hud-classification">{{ view.classification }}</div></div>
-        <div class="hud-readout"><div class="hud-system">{{ view.system }}</div></div>
-        <div class="hud-readout"><div class="hud-mode" id="hud-mode" v-text-data="view.mode"></div></div>
+        <div class="hud-readout">
+          <div class="hud-classification">
+            <span class="hud-clearance-tier">{{ view.classification }}</span><template v-if="view.system">{{ ' ' }}<span class="hud-clearance-sep" aria-hidden="true">//</span>{{ ' ' }}<span class="hud-clearance-handle">{{ view.system }}</span></template>
+          </div>
+        </div>
         <div class="hud-summary-wrap">
-          <div class="hud-readout"><div class="hud-summary-label">{{ view.summaryLabel }}</div></div>
+          <div v-if="view.wherePrimary" class="hud-readout">
+            <div class="hud-where" id="hud-where">
+              <span class="hud-where-primary">{{ view.wherePrimary }}</span><span v-if="view.whereSecondary" class="hud-where-secondary">{{ ' · ' }}{{ view.whereSecondary }}</span>
+            </div>
+          </div>
           <div class="hud-readout"><div class="hud-summary" id="hud-summary" v-text-data="view.summary"></div></div>
         </div>
       </div>
@@ -76,7 +82,7 @@ onBeforeUnmount(() => {
     <div class="hud-corner hud-top-right">
       <div class="hud-content" style="text-align: right">
         <div class="hud-readout"><div class="hud-rec"><span id="hud-rec-dot" :style="view.recShown === null ? undefined : { visibility: view.recShown ? 'visible' : 'hidden' }">●</span><template v-if="view.rec">{{ ' ' }}<span class="hud-rec-label">{{ view.rec }}</span>{{ '  ' }}</template><span id="hud-timestamp" v-text-data="view.timestamp"></span></div></div>
-        <div class="hud-readout"><div class="hud-orbital">{{ view.orbital }}</div></div>
+        <div v-if="view.orbital" class="hud-readout"><div class="hud-orbital">{{ view.orbital }}</div></div>
       </div>
       <div class="hud-bracket">┐</div>
     </div>

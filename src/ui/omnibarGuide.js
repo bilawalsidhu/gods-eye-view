@@ -18,6 +18,7 @@ import { h, nextTick, render as renderVue } from 'vue';
 import { t } from '../i18n/index.js';
 import { exclusiveSurfaceActive } from '../exclusiveSurfaces.js';
 import { LABEL_LAYERS } from './labelLayers.js';
+import { RI_BUTTON_LABELS } from './recentImagery/buttonLabels.js';
 import {
   CAMERA_SETTINGS_EVENT,
   ESCAPE_OWNING_DIALOGS,
@@ -252,15 +253,126 @@ export function layerGuide(
         !VIEW_ALTITUDE[layer.id] || readAltitude() >= VIEW_ALTITUDE[layer.id],
       done: () => readAltitude() >= VIEW_ALTITUDE[layer.id],
     },
+    // The end: Recent Imagery's controls are its section in Context's
+    // Inspect; other layers offer the settings that shape them.
+    ...(layer.id === 'recent-imagery'
+      ? imageryListSteps(() => isEnabled(layer.id))
+      : [
+          {
+            text: () =>
+              t('{layer} is on. Want to fine-tune what it shows?', {
+                layer: layer.shown,
+              }),
+            offer: {
+              label: () => t('Show settings'),
+              steps: () => layerSettingsGuide(layer),
+            },
+          },
+        ]),
+  ];
+}
+
+function imageryListSteps(isOn) {
+  const off = () => !isOn();
+  const inspectTab = () => $('#context-tab-inspect');
+  // Its readout is a section of Inspect, there while Inspect shows the view.
+  const inInspect = () =>
+    Boolean($('.view-context__imagery #recent-imagery-panel-body'));
+  const inList = (selector) => $(`#recent-imagery-panel-body ${selector}`);
+  const useView = () => inList('[data-action-id="use-view"]');
+  const zoomIn = () => inList('#ri-zoom-in');
+  // Zoom in is offered while the view is refused as too wide.
+  const zoomOffered = () => zoomIn()?.disabled === false;
+  const hasDay = () => Boolean(inList('.ri-card'));
+  const readout = () => inList('.recent-imagery-readout');
+  // A search that settled with no day to show: the list's own reason.
+  const noDayReason = () =>
+    readout()?.dataset.days === '0' && !zoomOffered()
+      ? inList('.ri-strip .context-list-card__state')?.textContent.trim()
+      : '';
+  const withReason = (text) =>
+    [noDayReason(), text].filter(Boolean).join(' · ');
+  // After an empty search the same view would search the same way.
+  const pressUseView = () =>
+    noDayReason()
+      ? t('Move or zoom the map, then press {action}', {
+          action: t(RI_BUTTON_LABELS.useView),
+        })
+      : t('Press {action} to look for images of the area in view', {
+          action: t(RI_BUTTON_LABELS.useView),
+        });
+  let pickOnEntry;
+  // With the mode's slots pinned, clicking a day only focuses it.
+  const slotsFull = () =>
+    Boolean(inList('#ri-slot-a[data-state="pinned"]')) &&
+    (readout()?.dataset.mode !== 'ab' ||
+      Boolean(inList('#ri-slot-b[data-state="pinned"]')));
+  // A pinned day's chip would hide it, or end the A / B comparison.
+  const otherDayChip = () =>
+    inList('.ri-card:not(.pinned) .ri-chip[data-slot="a"]:not([disabled])');
+  // Outside A / B a day's tile shows it as A, and Inspect hides the chips.
+  const otherDay = () =>
+    readout()?.dataset.mode === 'ab'
+      ? otherDayChip()
+      : otherDayChip()?.closest('.ri-card').querySelector('.ri-card-open');
+  const pager = () => inList('.context-list-card__pager--paged');
+  return [
+    ...openPanelSteps(RIGHT_RAIL, 'global-context-panel', t('Context')),
     {
-      // The end: offer the settings that shape this layer.
+      targets: () => [inspectTab()],
+      text: () => t('Open {panel}', { panel: t('Inspect') }),
+      skip: () => off() || !inspectTab() || inInspect(),
+      done: inInspect,
+    },
+    {
+      prepare: () => useView()?.scrollIntoView?.({ block: 'center' }),
+      targets: () => [useView()],
+      text: () => withReason(pressUseView()),
+      liveText: true,
+      skip: () => off() || !useView(),
+      done: () => hasDay() || zoomOffered(),
+    },
+    {
+      // Zoomed in, still no day: zoom in is spent; back to the view button.
+      targets: () => (noDayReason() ? [useView()] : [zoomIn(), useView()]),
       text: () =>
-        t('{layer} is on. Want to fine-tune what it shows?', {
-          layer: layer.shown,
-        }),
-      offer: {
-        label: () => t('Show settings'),
-        steps: () => layerSettingsGuide(layer),
+        withReason(
+          noDayReason()
+            ? pressUseView()
+            : t('Press {zoom}, then {action} again', {
+                zoom: t(RI_BUTTON_LABELS.zoomIn),
+                action: t(RI_BUTTON_LABELS.useView),
+              }),
+        ),
+      liveText: true,
+      skip: () => off() || !zoomOffered(),
+      done: hasDay,
+    },
+    {
+      prepare: () => {
+        pickOnEntry = readout()?.dataset.dayPick;
+      },
+      // The days' rows (the strip itself draws no box in Inspect); with the
+      // slots pinned, another day, or the next page. When every day goes
+      // (all found empty), back to the view button.
+      targets: () => [
+        !hasDay() && noDayReason()
+          ? useView()
+          : slotsFull()
+            ? otherDay() || pager()
+            : inList('.ri-strip ul'),
+      ],
+      text: () =>
+        !hasDay() && noDayReason()
+          ? withReason(pressUseView())
+          : t('Pick a day to show it on the map'),
+      liveText: true,
+      skip: () => off() || !hasDay(),
+      done: () => {
+        // The day shown is the only one to pick.
+        if (slotsFull() && hasDay() && !otherDayChip() && !pager()) return true;
+        const state = readout()?.dataset;
+        return state?.dayPickShown === 'true' && state.dayPick !== pickOnEntry;
       },
     },
   ];
@@ -660,6 +772,13 @@ export function startGuide(steps, { title = '' } = {}) {
     if (exclusiveSurfaceActive(doc)) return stop();
     if (!current) return;
     if (current.done?.()) advance();
+    // A step's words may follow the state it waits on (an empty search).
+    // Only the callout follows: the status line says each step once.
+    const text = current.liveText ? current.text() : view.text;
+    if (text !== view.text) {
+      view.text = text;
+      paint();
+    }
     const targets = (current.targets?.() || []).filter(Boolean);
     const [main, ...rest] = targets.map((element) =>
       element.getBoundingClientRect(),
@@ -707,7 +826,33 @@ export function startGuide(steps, { title = '' } = {}) {
     const gap = 18;
     const right = main.right + pad + gap;
     const onRight = right + width < innerWidth - 12;
-    const left = onRight ? right : Math.max(12, main.left - pad - gap - width);
+    const besideLeft = main.left - pad - gap - width;
+    if (!onRight && besideLeft < 12) {
+      // When neither side fits, leave the control clear above or below.
+      const below = main.bottom + pad + gap;
+      const above = main.top - pad - gap - height;
+      const under =
+        below + height <= innerHeight - 12 ||
+        innerHeight - main.bottom >= main.top;
+      const middle = main.left + main.width / 2;
+      const left = Math.max(
+        12,
+        Math.min(innerWidth - width - 12, middle - width / 2),
+      );
+      const top = Math.max(
+        12,
+        Math.min(innerHeight - height - 12, under ? below : above),
+      );
+      callout.dataset.side = under ? 'below' : 'above';
+      callout.style.setProperty(
+        '--gev-guide-arrow-x',
+        `${Math.min(width - 18, Math.max(18, middle - left))}px`,
+      );
+      callout.style.left = `${left}px`;
+      callout.style.top = `${top}px`;
+      return;
+    }
+    const left = onRight ? right : besideLeft;
     const centre = main.top + main.height / 2;
     const top = Math.max(
       12,

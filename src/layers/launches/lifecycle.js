@@ -283,6 +283,14 @@ export function createLifecycle({ state: layerState, services, parts }) {
       parts.launchPad.initLaunchPadZonePrimitive();
     },
 
+    borrowRestoredSatellites() {
+      parts.ingestion.borrowRestoredSatellites();
+    },
+
+    keepRestoredSatellites() {
+      parts.ingestion.keepRestoredSatellites();
+    },
+
     async enable() {
       layerState._sourceController.abort();
       layerState._sourceController = new AbortController();
@@ -324,6 +332,7 @@ export function createLifecycle({ state: layerState, services, parts }) {
       if (followed) layerState._cameraReleased = true;
       const flying =
         !followed &&
+        !layerState._holdEntryFlight?.() &&
         parts.selection.focusFullGlobe(layerState._viewer, {
           complete: () => {
             if (token === layerState._lifecycleToken)

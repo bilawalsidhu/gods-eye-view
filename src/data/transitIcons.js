@@ -120,6 +120,16 @@ export function transitIconCacheSize() {
 const _pipCache = new Map();
 
 /**
+ * The hollow halo a vehicle placed from its timetable wears: an open ring
+ * round the glyph, white (so the mode tint colours it) on a dark edge, inside
+ * the 96-unit box so the billboard keeps its size. Drawn under the body, so
+ * a long glyph's ends sit over it.
+ */
+export const TIMETABLE_RING =
+  '<circle cx="0" cy="0" r="42" fill="none" stroke="rgba(4,12,20,0.6)" stroke-width="8"/>' +
+  '<circle cx="0" cy="0" r="42" fill="none" stroke="white" stroke-width="4.5"/>';
+
+/**
  * Compact circular corridor pip used above silhouette range (`imageLod` far
  * image). White fill with a restrained dark edge so mode-colour tinting works
  * identically to `transitIcon` and reads crisply at 5–7 px without jagged
@@ -162,9 +172,11 @@ export function transitPipIcon(style = 'normal') {
  * @param {string} kind One of TRANSIT_ICON_KINDS; anything else draws `unknown`.
  * @param {number} [px] Raster size.
  * @param {{haloScreenPx?: number, screenPx?: number, style?: string,
- *   heading?: boolean}} [options] `heading: false` draws the symmetric outline
- *   for a vehicle whose course is unknown (its billboard is not rotated, so a
- *   front would point north for no reason).
+ *   heading?: boolean, timetable?: boolean}} [options] `heading: false` draws
+ *   the symmetric outline for a vehicle whose course is unknown (its
+ *   billboard is not rotated, so a front would point north for no reason).
+ *   `timetable: true` rings the glyph with a hollow halo, for a vehicle placed
+ *   from its timetable rather than reported ({@link TIMETABLE_RING}).
  * @returns {string} `data:image/svg+xml;base64,...`
  */
 export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
@@ -185,8 +197,9 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
   const displayPx = FLEET_SCREEN_PX * presetSpriteScale(style, selected);
   const frame = haloFrame(presetSpriteOutlinePx(style, selected), displayPx);
   const heading = options.heading !== false;
+  const timetable = options.timetable === true;
   const bodies = heading ? HEADING_BODIES : NEUTRAL_BODIES;
-  const key = `${k}:${selected ? 1 : 0}:${profile}:${heading ? 'h' : 'n'}`;
+  const key = `${k}:${selected ? 1 : 0}:${profile}:${heading ? 'h' : 'n'}${timetable ? ':t' : ''}`;
   let uri = _iconCache.get(key);
   if (!uri) {
     const size = VIEW + 2 * frame.pad;
@@ -208,7 +221,7 @@ export function transitIcon(kind, px = FLEET_RASTER_PX, options = {}) {
         : '';
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(px * frame.ratio)}" height="${Math.round(px * frame.ratio)}" viewBox="${-frame.pad} ${-frame.pad} ${size} ${size}">` +
-      `<g transform="translate(${C},${C})">${halo}${body}</g></svg>`;
+      `<g transform="translate(${C},${C})">${timetable ? TIMETABLE_RING : ''}${halo}${body}</g></svg>`;
     uri = 'data:image/svg+xml;base64,' + _b64(svg);
     _iconCache.set(key, uri);
   }

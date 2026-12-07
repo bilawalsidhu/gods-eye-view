@@ -1939,7 +1939,7 @@ try {
 
   // ---- Context modes -------------------------------------------------------
   console.log('\n== context modes ==');
-  // The CONTEXT panel starts collapsed; a user expands it before choosing a mode.
+  // Open the CONTEXT panel if a stored state shut it.
   await page.$eval(
     '[data-collapse-target="global-context-panel"]',
     (button) => {

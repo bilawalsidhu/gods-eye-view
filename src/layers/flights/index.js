@@ -96,8 +96,8 @@ export function createCivilFlightLayer({
     id: 'flights',
     clock: worldClock,
     source: () => flightState.feed._source,
-    load: (atMs, { signal, replace }) =>
-      parts.ingestion.methods.loadAt(atMs, { signal, replace }),
+    load: (atMs, { signal, replace, applying }) =>
+      parts.ingestion.methods.loadAt(atMs, { signal, replace, applying }),
     clear: () => parts.clockFollow.clear(),
     resumeLive: () => parts.ingestion.methods.resumeLive(flightState._viewer),
   });

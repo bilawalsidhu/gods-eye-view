@@ -65,13 +65,14 @@ function shortcuts() {
   return { documentRef, calls, controller, press };
 }
 
-test('number keys retain the six style mappings', () => {
+test('number keys select the six styles in the one mode order', () => {
   const f = shortcuts();
   for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', 'Space'])
     f.press(key);
+  // Normal, FLIR, NVG, CRT, Noir, Anime.
   assert.deepEqual(
     f.calls,
-    ['normal', 'retro', 'surveillance', 'thermal', 'anime', 'noir'].map(
+    ['normal', 'thermal', 'surveillance', 'retro', 'noir', 'anime'].map(
       (style) => ['setStyle', style],
     ),
   );

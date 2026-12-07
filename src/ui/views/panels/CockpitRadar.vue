@@ -1,17 +1,20 @@
 <script setup>
 import { storeToRefs } from 'pinia';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { formatNumber, t, tn } from '../../../i18n/index.js';
+import { createChartPainter } from '../../cockpitChartPainter.js';
 import { useCockpitStore } from '../../stores/cockpit.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
-// The bridge radar: a heading-up scope of nearby AIS vessels, with a line
-// where the bridge view looks when it is turned off the bow. The Cockpit
-// controller presents them as positions on the range circle and keeps the
-// range button's listener; this view draws them. The sweep and each
-// contact's afterglow are compositor animations sharing one clock, so a
-// contact brightens as the sweep crosses its bearing without a frame loop.
+// The bridge radar: a heading-up scope of nearby AIS vessels over a chart
+// of water and land, with a line where the bridge view looks when it is
+// turned off the bow. The Cockpit controller presents them as positions on
+// the range circle, says when the chart must be painted again and keeps
+// the range, CHART and NAMES listeners; this view draws them. The sweep
+// and each contact's afterglow are compositor animations sharing one clock,
+// so a contact brightens as the sweep crosses its bearing without a frame
+// loop.
 
 /** One sweep turn, in milliseconds. */
 const SWEEP_MS = 4000;
@@ -139,6 +142,57 @@ const contactStyle = (contact) => ({
 });
 const rotate = (deg) => ({ transform: `rotate(${deg}deg)` });
 
+// The chart canvas is painted when it mounts, when the controller presents
+// a new chart (see src/ui/cockpitRadarChart.js) and when the scope resizes;
+// not while it has no size.
+const chartCanvas = ref(null);
+const paintChart = createChartPainter();
+function paintChartCanvas() {
+  const canvas = chartCanvas.value;
+  if (!canvas) return;
+  const pixelRatio = window.devicePixelRatio || 1;
+  const size = Math.round((canvas.clientWidth || 0) * pixelRatio);
+  if (!size) return;
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return;
+  if (canvas.width !== size) canvas.width = size;
+  if (canvas.height !== size) canvas.height = size;
+  paintChart(ctx, { size, pixelRatio, chart: radar.value?.chart ?? null });
+}
+watch(() => radar.value?.chart ?? null, paintChartCanvas, { flush: 'post' });
+const resizeObserver =
+  typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => paintChartCanvas())
+    : null;
+onMounted(() => {
+  if (chartCanvas.value) resizeObserver?.observe(chartCanvas.value);
+  paintChartCanvas();
+});
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  paintChart.clear();
+});
+
+// The named contacts, as the controller chose them (nearest, not crowded,
+// inside the scope), each with the side of its echo the label is on.
+const namedContacts = computed(() => {
+  const sides = new Map(
+    (radar.value?.names ?? []).map((name) => [name.id, name.side]),
+  );
+  return sides.size
+    ? radar.value.contacts
+        .filter((contact) => sides.has(contact.id))
+        .map((contact) => ({ ...contact, side: sides.get(contact.id) }))
+    : [];
+});
+const nameStyle = (contact) => ({
+  left: percent(0.5 + contact.x / 2),
+  top: percent(0.5 - contact.y / 2),
+});
+const creditLabel = computed(() =>
+  radar.value?.credit?.length ? `© ${radar.value.credit.join(' · ')}` : '',
+);
+
 const rangeLabel = computed(() => radar.value?.rangeLabel ?? '');
 const ringFractions = computed(() =>
   radar.value
@@ -181,24 +235,31 @@ const rangeAction = computed(() =>
       </nav>
     </header>
     <div class="cockpit-radar-scope" aria-hidden="true">
+      <canvas ref="chartCanvas" class="cockpit-radar-chart-canvas"></canvas>
       <template v-if="radar">
         <span v-for="fraction in ringFractions" :key="fraction" class="cockpit-radar-ring" :style="{ width: percent(fraction), height: percent(fraction) }"></span>
         <span v-for="tick in RIM_TICKS" :key="tick" class="cockpit-radar-tick" :class="{ 'cockpit-radar-tick-major': tick % 90 === 0 }" :style="rotate(tick)"></span>
         <span v-if="!reducedMotion" v-sweep class="cockpit-radar-sweep"></span>
         <span class="cockpit-radar-heading-line"></span>
         <span v-if="lookDeg !== null" class="cockpit-radar-look" :style="rotate(lookDeg)"></span>
-        <span v-for="contact in radar.contacts" :key="contact.id" v-afterglow="glowPhase(contact.relativeBearingDeg)" class="cockpit-radar-contact" :class="{ 'cockpit-radar-contact-stale': contact.stale }" :style="contactStyle(contact)">
+        <span v-for="contact in radar.contacts" :key="contact.id" v-afterglow="glowPhase(contact.relativeBearingDeg)" class="cockpit-radar-contact" :class="{ 'cockpit-radar-contact-stale': contact.stale }" :style="contactStyle(contact)" :title="contact.name">
           <span v-if="contact.relativeCourseDeg !== null" class="cockpit-radar-vector" :style="rotate(contact.relativeCourseDeg)"></span>
         </span>
         <span class="cockpit-radar-own">
           <span v-if="radar.ownRelativeCourseDeg !== null && radar.ownRelativeCourseDeg !== undefined" class="cockpit-radar-vector cockpit-radar-own-vector" :style="rotate(radar.ownRelativeCourseDeg)"></span>
         </span>
+        <span v-for="contact in namedContacts" :key="contact.id" class="cockpit-radar-name" :class="{ 'cockpit-radar-name-left': contact.side === 'left' }" :style="nameStyle(contact)">{{ contact.name }}</span>
       </template>
     </div>
     <div class="cockpit-radar-readout">
       <UiButton id="cockpit-radar-range" class="cockpit-radar-range" :aria-label="rangeAction" :title="rangeAction">{{ rangeLabel }}</UiButton>
-      <span class="cockpit-radar-rings">{{ ringLabel }}</span>
+      <UiButton id="cockpit-radar-chart" class="cockpit-radar-switch" :pressed="Boolean(radar?.chartOn ?? true)" :aria-label="t('Chart under the radar')" :title="t('Water and land under the radar, with Sea Marks and Submarine Cables while those layers are on')">{{ t('CHART') }}</UiButton>
+      <UiButton id="cockpit-radar-names" class="cockpit-radar-switch" :pressed="Boolean(radar?.namesOn)" :aria-label="t('Contact names on the radar')" :title="t('Names of the nearest contacts on the radar; hover an echo for its name')">{{ t('NAMES') }}</UiButton>
       <span class="cockpit-radar-count">{{ countLabel }}</span>
+    </div>
+    <div class="cockpit-radar-footer">
+      <span class="cockpit-radar-rings">{{ ringLabel }}</span>
+      <span v-if="creditLabel" class="cockpit-radar-credit" :title="creditLabel">{{ creditLabel }}</span>
     </div>
     <section v-if="radar?.beyond?.length" class="cockpit-radar-beyond" :aria-label="t('Beyond radar range')">
       <h3>{{ t('Beyond radar range') }}</h3>

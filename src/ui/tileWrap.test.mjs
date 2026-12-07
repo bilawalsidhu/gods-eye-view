@@ -39,7 +39,7 @@ test('layer names and card figures wrap to two lines and the full figure remains
     'utf8',
   );
   for (const selector of [
-    '.view-context__tile-name > span:last-child',
+    '.view-context__tile-name > .view-context__tile-label',
     '.entity-card__tile strong',
   ]) {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

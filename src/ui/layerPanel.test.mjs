@@ -270,7 +270,7 @@ test('Street Level row keeps keyboard focus and announces errors separately from
   }
 });
 
-test('the Recent Imagery readout mounts in its rail body like the weather readout and is rebuilt or released with the panel', async () => {
+test('the Recent Imagery readout mounts in its rail body and is rebuilt or released with the panel', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   document.body.replaceChildren();
   const container = document.body.appendChild(document.createElement('div'));
@@ -388,34 +388,6 @@ test('the unavailable chip may abbreviate, but its accessible name keeps the ful
   assert.equal(toggle.text, 'UNAVAILABLE');
   assert.equal(toggle.feedState, 'unavailable');
   assert.match(toggle.ariaLabel, /^Active Fires: UNAVAILABLE\./);
-});
-
-test('the Weather readout receives enabled air-quality alongside weather layers', async () => {
-  const { LayerPanel } = await import('./layerPanel.js');
-  const layers = ['wind', 'air-quality', 'other'].map((id) => ({
-    id,
-    icon: '*',
-    enabled: true,
-  }));
-  layers.push({ id: 'weather-radar', icon: '*', enabled: false });
-  const panel = new LayerPanel({
-    getLayers: () => layers,
-    getRowControls: (id) => ({ readout: true, summary: { label: id } }),
-  });
-  let entries = null;
-  panel._weatherPanel = {
-    update: (next) => {
-      entries = next;
-    },
-  };
-  panel._refreshWeatherPanel();
-  assert.deepEqual(
-    entries.map(({ id, summary }) => [id, summary.label]),
-    [
-      ['wind', 'wind'],
-      ['air-quality', 'air-quality'],
-    ],
-  );
 });
 
 // Directions renders in the Utilities panel's list; Data Layers keeps the rest.
@@ -1264,4 +1236,285 @@ test('AUTO chip appears only when owned and on, calls pinLayer on click, and rep
     'chip disappears after pin invalidates row',
   );
   panel.destroy();
+});
+
+test('the official cyclone advisory is an external link in Data Layers', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  const container = document.body.appendChild(document.createElement('div'));
+  const id = 'weather-cyclones';
+  const href = 'https://www.nhc.noaa.gov/text/MIATCMEP5.shtml';
+  const panel = new LayerPanel({
+    getLayers: () => [
+      {
+        id,
+        name: 'Cyclones',
+        enabled: true,
+        showInTogglePanel: true,
+        stats: {},
+      },
+    ],
+    isEnabled: () => true,
+    hasRowControls: () => true,
+    getRowControls: () => ({
+      readout: true,
+      summary: {
+        actions: [{ id: 'advisory', label: 'Official advisory ↗', href }],
+      },
+    }),
+  });
+  try {
+    panel.mount(container);
+    const link = container.querySelector('a[data-chip-id="advisory"]');
+    assert.equal(link?.getAttribute('href'), href);
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.ok(link.relList.contains('noopener'));
+  } finally {
+    panel.destroy();
+    container.remove();
+  }
+});
+
+test('a JTWC storm row explains its warning; an NHC storm row does not', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  const container = document.body.appendChild(document.createElement('div'));
+  const id = 'weather-cyclones';
+  const href = 'https://www.metoc.navy.mil/jtwc/products/wp2826web.txt';
+  const note =
+    'JTWC warning: the regional centre’s warning is official. JTWC winds are 1-minute averages.';
+  let summary = {
+    actions: [{ id: 'advisory', label: 'JTWC warning ↗', href }],
+    lines: [
+      { id: 'position', text: 'Position as of 06:00' },
+      { id: 'note', text: note },
+    ],
+  };
+  const panel = new LayerPanel({
+    getLayers: () => [
+      {
+        id,
+        name: 'Cyclones',
+        enabled: true,
+        showInTogglePanel: true,
+        stats: {},
+      },
+    ],
+    isEnabled: () => true,
+    hasRowControls: () => true,
+    getRowControls: () => ({ readout: true, summary }),
+  });
+  try {
+    panel.mount(container);
+    const row = container.querySelector(`[data-layer-id="${id}"]`);
+    assert.equal(
+      row.querySelector('.data-toggle-controls-info').textContent,
+      note,
+    );
+    assert.ok(row.querySelector('a[data-chip-id="advisory"]'));
+    summary = {
+      actions: [{ id: 'advisory', label: 'Official advisory ↗', href }],
+      lines: [{ id: 'position', text: 'Position as of 06:00' }],
+    };
+    panel._refreshTogglePanel();
+    await nextTick();
+    const info = row.querySelector('.data-toggle-controls-info');
+    assert.ok(!info || info.hidden || info.textContent === '');
+  } finally {
+    panel.destroy();
+    container.remove();
+  }
+});
+
+test('weather product controls apply their options from Data Layers', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  const container = document.body.appendChild(document.createElement('div'));
+  const layers = ['wind', 'air-quality', 'weather-satellite'].map((id) => ({
+    id,
+    name: id,
+    enabled: true,
+    showInTogglePanel: true,
+    stats: {},
+  }));
+  const controls = {
+    wind: {
+      summary: {
+        actions: [
+          { id: 'read-wind', label: 'Read wind', params: { inspect: true } },
+        ],
+        settings: [
+          { chips: [{ id: 'ifs', label: 'ECMWF', params: { model: 'ifs' } }] },
+          {
+            chips: ['pressure', 'temperature'].map((overlay) => ({
+              id: overlay,
+              label: overlay,
+              params: { overlay },
+            })),
+          },
+        ],
+      },
+    },
+    'air-quality': {
+      summary: {
+        toggles: [
+          {
+            id: 'stations',
+            label: 'Stations',
+            on: true,
+            params: { stations: false },
+          },
+        ],
+      },
+      sublists: [
+        { tiles: [{ id: 'pm25', label: 'PM2.5', params: { view: 'pm25' } }] },
+      ],
+    },
+    'weather-satellite': {
+      summary: {
+        settings: [
+          {
+            range: {
+              id: 'cloud-filter',
+              min: 0,
+              max: 100,
+              value: 20,
+              label: 'Filter',
+              unit: '%',
+              param: 'infrared',
+              commitOnChange: true,
+            },
+          },
+        ],
+      },
+    },
+  };
+  const applied = [];
+  const windResult = {
+    id: 'reading',
+    label: 'WIND AT 10°N 20°E',
+    lines: [
+      { id: 'wind', text: '12 km/h from NW' },
+      { id: 'meta', text: 'GFS · valid 12:00' },
+      { id: 'scalar', text: 'Sea-level pressure · 1013 hPa' },
+      { id: 'explanation', text: 'Forecast, not an observation' },
+    ],
+    clear: { params: { inspect: false } },
+  };
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => true,
+    setLayerParams: (id, params) => {
+      applied.push([id, params]);
+      if (id === 'wind' && 'inspect' in params)
+        controls.wind.summary.result = params.inspect ? windResult : null;
+    },
+    hasRowControls: () => true,
+    getRowControls: (id) => ({ readout: true, ...controls[id] }),
+  });
+  try {
+    panel.mount(container);
+    const readWind = container.querySelector('[data-chip-id="read-wind"]');
+    assert.equal(readWind.hasAttribute('aria-pressed'), false);
+    readWind.click();
+    panel.rerender();
+    const reading = () =>
+      container.querySelector('.data-toggle-controls-info:not([hidden])');
+    // The model and valid time show inline; the explanation is the title.
+    assert.equal(
+      reading().textContent,
+      'WIND AT 10°N 20°E · Sea-level pressure · 1013 hPa · 12 km/h from NW · GFS · valid 12:00',
+    );
+    assert.equal(
+      reading().getAttribute('title'),
+      'Forecast, not an observation',
+    );
+    container.querySelector('[data-chip-id="clear-result"]').click();
+    panel.rerender();
+    assert.equal(reading(), null);
+    assert.equal(
+      container.querySelector('[data-chip-id="clear-result"]'),
+      null,
+    );
+    assert.ok(container.querySelector('[data-chip-id="read-wind"]'));
+    for (const label of [
+      'ECMWF',
+      'pressure',
+      'temperature',
+      'PM2.5',
+      'Stations',
+    ]) {
+      const chip = [...container.querySelectorAll('.data-toggle-chip')].find(
+        (node) => node.textContent.trim() === label,
+      );
+      assert.ok(chip, label);
+      chip.click();
+    }
+    const filter = container.querySelector(
+      'input[data-slider-id="cloud-filter"]',
+    );
+    assert.ok(filter);
+    filter.value = 45;
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.deepEqual(applied, [
+      ['wind', { inspect: true }],
+      ['wind', { inspect: false }],
+      ['wind', { model: 'ifs' }],
+      ['wind', { overlay: 'pressure' }],
+      ['wind', { overlay: 'temperature' }],
+      ['air-quality', { view: 'pm25' }],
+      ['air-quality', { stations: false }],
+      ['weather-satellite', { infrared: 45 }],
+    ]);
+  } finally {
+    panel.destroy();
+    container.remove();
+  }
+});
+
+test('a weather setting names its chips as a group', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  const container = document.body.appendChild(document.createElement('div'));
+  const panel = new LayerPanel({
+    getLayers: () => [
+      {
+        id: 'weather-satellite',
+        name: 'Weather Satellite',
+        enabled: true,
+        showInTogglePanel: true,
+        stats: {},
+      },
+    ],
+    isEnabled: () => true,
+    setLayerParams: () => {},
+    hasRowControls: () => true,
+    getRowControls: () => ({
+      readout: true,
+      summary: {
+        settings: [
+          {
+            label: 'Image',
+            chips: [
+              { id: 'full', label: 'Full' },
+              { id: 'soft', label: 'Soft' },
+            ],
+          },
+          { label: 'Opacity', chips: [{ id: 'o50', label: '50%' }] },
+        ],
+      },
+    }),
+  });
+  try {
+    panel.mount(container);
+    const row = container.querySelector('[data-layer-id="weather-satellite"]');
+    const groups = row.querySelectorAll('[role="group"]');
+    assert.equal(groups.length, 2);
+    const label = (group) =>
+      document.getElementById(group.getAttribute('aria-labelledby'))
+        ?.textContent;
+    assert.equal(label(groups[0]), 'Image');
+    assert.ok(groups[0].querySelector('[data-chip-id="full"]'));
+    assert.ok(groups[0].querySelector('[data-chip-id="soft"]'));
+    assert.equal(label(groups[1]), 'Opacity');
+  } finally {
+    panel.destroy();
+    container.remove();
+  }
 });

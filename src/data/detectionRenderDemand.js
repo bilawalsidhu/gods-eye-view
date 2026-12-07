@@ -82,17 +82,20 @@ export const DETECTION_PAINT_SKIP_THRESHOLD_MS = 22;
  * deferral, so the caller must request another frame for every skip.
  * @param {object} input
  * @param {boolean} input.layoutChanged - The host's layout revision moved this frame.
+ * @param {boolean} [input.movingGlyphs] - Live positions need a fresh projection on every paint.
  * @param {number} input.lastPaintMs - Cost of the previous detection paint.
  * @param {number} input.frameCount - Monotonic detection frame counter.
  * @returns {boolean}
  */
 export function shouldSkipDetectionPaint({
   layoutChanged,
+  movingGlyphs = false,
   lastPaintMs,
   frameCount,
 } = {}) {
   return (
     !layoutChanged &&
+    !movingGlyphs &&
     Number(lastPaintMs) > DETECTION_PAINT_SKIP_THRESHOLD_MS &&
     Number(frameCount) % 2 !== 0
   );

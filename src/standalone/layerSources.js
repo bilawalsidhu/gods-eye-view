@@ -26,7 +26,27 @@ import { createShipwrecksSource } from '../layers/shipwrecks/source.js';
 import { createMapillarySource } from '../layers/streetLevel/providers/mapillary/source.js';
 import { createReferenceSources } from '../sources/reference.js';
 import { createLocalAirQualityFieldSource } from '../layers/airQuality/fieldSource.js';
+import { createAirQualitySpotModelSource } from '../layers/airQuality/spotModel.js';
 export { createReferenceSources as createStandaloneReferenceSources } from '../sources/reference.js';
+
+/**
+ * Asks the browser to open a connection to `origin`, which the COG worker
+ * reads cross-origin without credentials, through a preconnect link.
+ * Reinsert the link on each call because browsers act on insertion and
+ * close unused connections after a few seconds. Does nothing without a document.
+ * @param {string} origin
+ * @param {Document} [documentRef]
+ */
+export function preconnectOrigin(origin, documentRef = globalThis.document) {
+  const head = documentRef?.head;
+  if (!head || typeof documentRef.createElement !== 'function') return;
+  head.querySelector?.(`link[rel="preconnect"][href="${origin}"]`)?.remove();
+  const link = documentRef.createElement('link');
+  link.rel = 'preconnect';
+  link.href = origin;
+  link.crossOrigin = 'anonymous';
+  head.append(link);
+}
 
 /** Select standalone providers without starting their acquisition. */
 export function createStandaloneLayerSources(
@@ -44,7 +64,10 @@ export function createStandaloneLayerSources(
   const defaults = {
     ...createReferenceSources(),
     directions: createDirectionsSource(),
-    'recent-imagery': createRecentImagerySource(),
+    'recent-imagery': createRecentImagerySource({
+      // Opens the connection to the COG bucket while a Sentinel-2 search runs.
+      preconnect: (origin) => preconnectOrigin(origin),
+    }),
     flights: createFlightSource(),
     military: createMilitarySource(),
     vessels: createVesselSource({
@@ -81,6 +104,9 @@ export function createStandaloneLayerSources(
     // it the server answers "not configured" and the layer shows stations
     // only, asking once.
     'air-quality-field': createLocalAirQualityFieldSource(),
+    // Same-origin /api/air-quality/model: the CAMS model's value at a spot
+    // from Open-Meteo, keyless, where no station is near.
+    'air-quality-model': createAirQualitySpotModelSource(),
   };
   for (const name of Object.keys(overrides)) {
     if (!Object.hasOwn(defaults, name))

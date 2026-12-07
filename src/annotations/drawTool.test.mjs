@@ -56,7 +56,7 @@ test('the engine resolves manual geometry before any name resolution', () => {
   );
   assert.match(
     engine,
-    /if \(mode === 'manual'\) return baseLabel \? `\$\{baseLabel\} — \$\{dist\}` : dist;/,
+    /if \(mode === 'manual'\) \{[\s\S]*?return baseLabel \? `\$\{baseLabel\} — \$\{dist\}` : dist;\s*\}/,
     'a drawn line reports length, never a walk time',
   );
 });

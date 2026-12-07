@@ -1164,6 +1164,9 @@ export function createLocalGeoJsonLayer(
       computed: _lodComputed,
     }),
 
+    /** Its analyst records are every item it holds, for the nearest beyond the view. */
+    listsSeen: true,
+
     /**
      * Snapshot in-memory infrastructure features as plain JSON-safe objects
      * for the analyst query engine. On-demand only (called at most once per

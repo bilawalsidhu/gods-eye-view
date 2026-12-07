@@ -35,7 +35,7 @@ export const LIGHT_FLOOR_MB = 12;
 
 export const MAX_AUTO = Object.freeze({
   desktop: 10,
-  constrained: 5,
+  constrained: 6,
 });
 
 export const UNKNOWN_LAYER_COST_MB = 20;
