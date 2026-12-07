@@ -170,7 +170,8 @@ function fleetFixture(
     logLabel: 'Test',
     setPrefix: 'flights',
     policy,
-    modelSpec: () => spec,
+    // A spec, or the spec of a contact's record.
+    modelSpec: typeof spec === 'function' ? spec : () => spec,
     modelColor: () => ({ red: 1, green: 1, blue: 1, alpha: 1 }),
   });
   models._createModelSets(viewer);
@@ -559,6 +560,34 @@ test('a contact model is drawn from its own bytes, its animation looping, and th
   const g = fleetFixture(new Map([['a1', near(1)]]));
   g.tick();
   assert.equal('animation' in g.fleet().items.get('a1'), false);
+});
+
+test('a contact whose own model key changes, its type the same, is drawn with the new model', () => {
+  const own = (key, animation) => ({
+    ...SPEC,
+    model: null,
+    url: `contact-models/${key}.glb`,
+    gltf: new Uint8Array([key.length]),
+    animation,
+    key: `contact:${key}`,
+  });
+  const specs = { glider9: own('glider9', 'run'), kite2: own('kite2', 'fly') };
+  const f = fleetFixture(new Map([['s1', near(1)]]), {
+    spec: (meta) => specs[meta?.model] ?? SPEC,
+  });
+  f.state.records.data.set('s1', { klass: 'airliner', model: 'glider9' });
+  f.tick();
+  assert.equal(f.fleet().items.get('s1').url, 'contact-models/glider9.glb');
+  f.draw.ready(f.fleetId, 's1');
+  f.tick();
+  // The same type, another model of its own.
+  f.state.records.data.set('s1', { klass: 'airliner', model: 'kite2' });
+  f.models._syncModelToClass('s1');
+  f.tick();
+  const item = f.fleet().items.get('s1');
+  assert.equal(item.url, 'contact-models/kite2.glb');
+  assert.equal(item.animation, 'fly');
+  assert.equal(item.gltf, specs.kite2.gltf);
 });
 
 test('models are drawn at their true size, with no minimum pixel size', () => {

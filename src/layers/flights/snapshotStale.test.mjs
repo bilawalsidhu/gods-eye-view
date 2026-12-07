@@ -26,6 +26,8 @@ function harness({
   floor = {},
   realRecords = false,
   placement = null,
+  // Whether `prevMeta` is the record as the poll before left it, not this one.
+  previousMeta = false,
 }) {
   const appended = [];
   const history = [];
@@ -68,13 +70,16 @@ function harness({
   };
   parts.motion = createMotion({ flightState, services, parts, layer: {} });
   let meta = null;
+  let lastMeta = null;
   let fixEpochMs = 0;
   const contexts = [];
   const records = stub({
     receive: (observation, context) => {
       contexts.push(context);
       flightState.records.data.set(ICAO, meta);
-      return { prevMeta: meta, meta, groundFlipped: false, fixEpochMs };
+      const prevMeta = previousMeta ? lastMeta : meta;
+      lastMeta = meta;
+      return { prevMeta, meta, groundFlipped: false, fixEpochMs };
     },
     absence: () => 'retain',
   });
@@ -414,4 +419,21 @@ test('a simulated contact a snapshot leaves out but the layer keeps drawing stay
   t.mock.timers.tick(10 * SEC);
   h.poll(lightAircraft(40, 90), t0 + 20 * SEC);
   assert.equal(h.flightState._simulatedIds.has(ICAO), false);
+});
+
+test('a contact whose own model key changes, its type the same, has its model synced again', (t) => {
+  const t0 = Date.UTC(2026, 10, 9, 20, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 });
+  const synced = [];
+  const h = harness({
+    rendering: { _syncModelToClass: (id) => synced.push(id) },
+    previousMeta: true,
+  });
+  h.poll({ ...lightAircraft(40, 90), model: 'glider9' }, t0);
+  t.mock.timers.tick(10 * SEC);
+  h.poll({ ...lightAircraft(40, 90), model: 'glider9' }, t0 + 10 * SEC);
+  assert.deepEqual(synced, [], 'the same model: nothing to sync');
+  t.mock.timers.tick(10 * SEC);
+  h.poll({ ...lightAircraft(40, 90), model: 'kite2' }, t0 + 20 * SEC);
+  assert.deepEqual(synced, [ICAO]);
 });

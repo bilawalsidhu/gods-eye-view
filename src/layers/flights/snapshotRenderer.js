@@ -312,12 +312,14 @@ export function createFlightSnapshotRenderer({
         // style; motion re-plans from the updated history.
         icons._applyIconPresentation(icao24);
         icons._planIcon(icao24, handover ? { handover } : undefined);
-        // Poll-path type or category change: same model resync rule as the
-        // enrichment path — the fleet model or its scale may have changed.
+        // Poll-path type, category or own-model change: same model resync
+        // rule as the enrichment path — the fleet model or its scale, or the
+        // model the contact brings of its own, may have changed.
         if (
           prevMeta?.klass !== meta.klass ||
           prevMeta?.category !== meta.category ||
-          prevMeta?.typeCode !== meta.typeCode
+          prevMeta?.typeCode !== meta.typeCode ||
+          prevMeta?.model !== meta.model
         )
           rendering._syncModelToClass(icao24);
       } else {
