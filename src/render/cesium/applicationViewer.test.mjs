@@ -6,6 +6,7 @@ import * as Cesium from 'cesium';
 import {
   guardDegenerateRotation,
   limitZoomOut,
+  resetViewportBeforeRender,
   zoomOutLimit,
 } from './applicationViewer.js';
 import { headlessCamera } from './cameraGoldens.js';
@@ -130,4 +131,45 @@ test('an ordinary rotation is exactly what Cesium does unguarded', () => {
     turn(camera);
     assert.deepEqual(pose(camera), pose(plain));
   }
+});
+
+// A height probe draws into a 1×1 viewport; the next frame must not work
+// out its uniforms from it (CesiumGS/cesium#12017).
+test('every frame starts with the canvas’s viewport, even after a probe in a preRender listener', () => {
+  const uniformState = new Cesium.UniformState();
+  const scene = {
+    preRender: new Cesium.Event(),
+    context: {
+      uniformState,
+      drawingBufferWidth: 1280,
+      drawingBufferHeight: 720,
+    },
+  };
+  const probe = () => {
+    uniformState.viewport = new Cesium.BoundingRectangle(0, 0, 1, 1);
+  };
+  const stop = resetViewportBeforeRender(scene);
+  const seen = [];
+  scene.preRender.addEventListener((s, time) => seen.push([s, time]));
+  // A listener added later, that probes, still runs before the reset.
+  scene.preRender.addEventListener(probe);
+  probe();
+  scene.preRender.raiseEvent(scene, 'now');
+  assert.deepEqual(
+    seen,
+    [[scene, 'now']],
+    'listeners get what they always got',
+  );
+  const { x, y, width, height } = uniformState.viewport;
+  assert.deepEqual([x, y, width, height], [0, 0, 1280, 720]);
+  scene.context.drawingBufferWidth = 640;
+  scene.preRender.raiseEvent(scene, 'later');
+  assert.equal(
+    uniformState.viewport.width,
+    640,
+    'a resized canvas is followed',
+  );
+  stop();
+  scene.preRender.raiseEvent(scene, 'after');
+  assert.equal(uniformState.viewport.width, 1, 'stopped, Cesium’s own again');
 });
