@@ -516,3 +516,17 @@ test('outage text counts CelesTrak groups and never calls the observers CelesTra
     '2 CelesTrak groups unavailable',
   );
 });
+
+test('where a CelesTrak set wins, the classified group neither joins its groups nor classes it', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const { state, update } = ingestionFor((path) =>
+    path === 'geo' || path === 'classified' ? tleSet('ZZ COMSAT', '50030') : '',
+  );
+  await update();
+  const sat = state._catalog.get(50030);
+  assert.equal(sat.group, 'geo');
+  assert.deepEqual(sat.groups, ['geo']);
+  assert.equal(sat.satelliteClass, 'telecom', 'not imaging');
+  assert.equal(sat.source, undefined);
+});

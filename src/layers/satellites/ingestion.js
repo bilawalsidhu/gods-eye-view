@@ -354,9 +354,15 @@ export function createIngestion({
           const launchYear = elementsLaunchYear(entry);
           const ucs = layerState._ucs?.get(noradId) || null;
           const satcat = layerState._satcat.get(noradId) || null;
-          const groups = groupsByNumber.get(elementsCatalogNumber(entry)) || [
-            entry.group,
-          ];
+          // The amateur observers' group says something only of the
+          // satellites it alone carries: where a CelesTrak set won, its
+          // CelesTrak groups classify it (`classified` would make a
+          // geostationary comsat imaging).
+          const groups = (
+            groupsByNumber.get(elementsCatalogNumber(entry)) || [entry.group]
+          ).filter(
+            (group) => group !== 'classified' || entry.group === 'classified',
+          );
           layerState._catalog.set(noradId, {
             name: entry.name,
             satrec,
