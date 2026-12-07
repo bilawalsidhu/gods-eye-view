@@ -4955,5 +4955,6 @@
   "That rectangle has no area — drag further.": "Dieses Rechteck hat keine Fläche – weiter ziehen.",
   "Rectangle": "Rechteck",
   "Freehand": "Freihand",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Auf der Welt zeichnen: Punkte anklicken (Doppelklick oder Enter beendet) oder ein Rechteck bzw. einen Freihandumriss ziehen; Esc bricht ab"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "Auf der Welt zeichnen: Punkte anklicken (Doppelklick oder Enter beendet) oder ein Rechteck bzw. einen Freihandumriss ziehen; Esc bricht ab",
+  "The application could not start.": "Die Anwendung konnte nicht gestartet werden."
 }

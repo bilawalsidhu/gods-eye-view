@@ -3,6 +3,7 @@
  * @description Google Photorealistic 3D Tiles for the Cesium renderer, by
  * the routes `selectMapStartupRoute` (`src/maps/startupRoute.js`) names.
  */
+import { ionRequestOptions } from '../../sources/serverKeys.js';
 import { unloadFailedTiles } from './internals.js';
 import { attachTileTreePruning } from './photorealTilePruning.js';
 
@@ -318,9 +319,10 @@ export async function createGoogleIonTileset(
   if (!accessToken)
     throw new Error('Google 3D through ion requires an explicit token');
   signal?.throwIfAborted();
-  const resource = await Cesium.IonResource.fromAssetId(2275207, {
-    accessToken,
-  });
+  const resource = await Cesium.IonResource.fromAssetId(
+    2275207,
+    ionRequestOptions(accessToken),
+  );
   signal?.throwIfAborted();
   // The settings the key route gives Cesium's Google helper.
   return Cesium.Cesium3DTileset.fromUrl(resource, {
