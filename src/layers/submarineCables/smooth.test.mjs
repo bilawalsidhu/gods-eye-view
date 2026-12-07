@@ -9,14 +9,33 @@ import { toRadians } from '../../geo/vector.js';
 
 const deg = (lon, lat) => ({ lon: toRadians(lon), lat: toRadians(lat) });
 
-test('surveyed and partial paths pass through untouched', () => {
-  const path = [deg(-40, 35), deg(-39.75, 35), deg(-39.75, 35.25)];
-  assert.equal(smoothCablePath(path, { mode: null }), path);
-  assert.equal(smoothCablePath(path, { mode: 'surveyed' }), path);
-  assert.equal(smoothCablePath(path, { mode: 'partial' }), path);
+test('null mode and two-point straight segments pass through untouched', () => {
+  const bent = [deg(-40, 35), deg(-39.75, 35), deg(-39.75, 35.25)];
+  assert.equal(smoothCablePath(bent, { mode: null }), bent);
+  const straight = [deg(-40, 35), deg(-30, 40)];
+  assert.equal(smoothCablePath(straight, { mode: 'surveyed' }), straight);
+  assert.equal(smoothCablePath(straight, { mode: 'partial' }), straight);
 });
 
-test('stylized sea-grid right-angle bends are smoothed with exact endpoints and bounded vertices', () => {
+test('surveyed and partial modes gently round acute doglegs while preserving smooth spans and endpoints', () => {
+  const gentle = [deg(-40, 35), deg(-39, 35.05), deg(-38, 35.1)];
+  const gentleOut = smoothCablePath(gentle, { mode: 'surveyed' });
+  assert.equal(
+    gentleOut.length,
+    gentle.length,
+    'shallow turns (< 20 deg) on surveyed routes stay untouched',
+  );
+
+  const dogleg = [deg(-40, 35), deg(-39.5, 35), deg(-39.5, 35.5)];
+  for (const mode of ['surveyed', 'partial']) {
+    const out = smoothCablePath(dogleg, { mode, granularity: 9999 });
+    assert.deepEqual(out[0], dogleg[0]);
+    assert.deepEqual(out.at(-1), dogleg.at(-1));
+    assert.ok(out.length > dogleg.length, `${mode} rounds 90-degree dogleg`);
+  }
+});
+
+test('stylized sea-grid right-angle bends get smooth 2-pass curves with exact endpoints and bounded vertices', () => {
   const raw = [
     deg(-40.0, 35.0),
     deg(-39.75, 35.0),
@@ -27,11 +46,11 @@ test('stylized sea-grid right-angle bends are smoothed with exact endpoints and 
   const smoothed = smoothCablePath(raw, { mode: 'stylized', granularity: 9999 });
   assert.deepEqual(smoothed[0], raw[0], 'start endpoint is exact');
   assert.deepEqual(smoothed.at(-1), raw.at(-1), 'end endpoint is exact');
-  assert.ok(smoothed.length > raw.length, 'corners are chamfered/rounded');
+  assert.ok(smoothed.length > raw.length, 'corners are smoothly rounded');
   const baseline = rhumbPositionCount(raw, 9999);
   const actual = rhumbPositionCount(smoothed, 9999);
   assert.ok(
-    actual <= Math.floor(baseline * 1.12) + 4,
+    actual <= Math.floor(baseline * 1.18) + 6,
     `densified positions (${actual}) stay within budget of baseline (${baseline})`,
   );
 });

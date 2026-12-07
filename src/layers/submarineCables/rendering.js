@@ -9,6 +9,7 @@ import {
   clampLabel,
   createCableNameCard,
   createCableOverlayEntry,
+  isCoordinateFallbackLabel,
   stemElevationFactor,
   updateCableReferenceStem,
   selectCableReferenceLabelWinners,
@@ -25,6 +26,10 @@ import { cableNodeImage, cablePinImage } from './pin.js';
 import {
   BASE_CABLE_COLOR,
   BASE_LANDING_COLOR,
+  CABLE_HUB_FADE_BY_DISTANCE,
+  CABLE_HUB_MIN_CABLES,
+  CABLE_HUB_NODE_SIZE_PX,
+  CABLE_HUB_SCALE_BY_DISTANCE,
   CABLE_LAYER_ID,
   CABLE_LINE_ALPHA_FAR,
   CABLE_LINE_ALPHA_FAR_HEIGHT_M,
@@ -43,6 +48,7 @@ import {
   CABLE_STEM_MAX_DISTANCE_M,
   CABLE_STEM_RANK_FADE_SLOTS,
   CABLE_STEM_TIP_EPSILON_SQ,
+  HUB_LANDING_COLOR,
   STEM_SELECTED_MAX_HEIGHT_M,
   STEM_SELECTED_TARGET_PX,
   STEM_TARGET_PX,
@@ -50,6 +56,7 @@ import {
 
 const CABLE_RGBA = cssColor(BASE_CABLE_COLOR);
 const LANDING_RGBA = cssColor(BASE_LANDING_COLOR);
+const HUB_LANDING_RGBA = cssColor(HUB_LANDING_COLOR);
 
 /**
  * The layer's draw sets start with this; each layer has its own
@@ -76,6 +83,9 @@ const LOG_NEAR_H = Math.log(CABLE_LINE_ALPHA_NEAR_HEIGHT_M);
 const LOG_MID_H = Math.log(CABLE_LINE_ALPHA_MID_HEIGHT_M);
 const LOG_FAR_H = Math.log(CABLE_LINE_ALPHA_FAR_HEIGHT_M);
 
+/** Camera motion threshold (m) for continuous active-stem height tracking. */
+const ACTIVE_STEM_CAMERA_EPSILON_SQ = 10 ** 2;
+
 /** A feature's CSS colour property, or null when absent or unreadable. */
 const propColor = (value) =>
   value === undefined || value === null ? null : cssColor(String(value));
@@ -100,9 +110,9 @@ function rgbaToHex(rgba) {
  * context)` to provide custom palette or glow styling per route quality.
  */
 const CORE_QUALITY_STYLES = Object.freeze({
-  surveyed: Object.freeze({ widthPx: 1.75, alpha: 0.86, smooth: null }),
-  partial: Object.freeze({ widthPx: 1.45, alpha: 0.62, smooth: null }),
-  stylized: Object.freeze({ widthPx: 1.1, alpha: 0.34, smooth: 'stylized' }),
+  surveyed: Object.freeze({ widthPx: 1.9, alpha: 0.86, smooth: 'surveyed' }),
+  partial: Object.freeze({ widthPx: 1.6, alpha: 0.6, smooth: 'partial' }),
+  stylized: Object.freeze({ widthPx: 1.2, alpha: 0.32, smooth: 'stylized' }),
 });
 
 /**
@@ -152,9 +162,7 @@ function lineStyle(feature, props, cable, styled, baseColor, source) {
           smooth:
             custom.smooth !== undefined
               ? custom.smooth
-              : quality === 'stylized'
-                ? 'stylized'
-                : null,
+              : (CORE_QUALITY_STYLES[quality]?.smooth ?? 'surveyed'),
         };
       }
     }
@@ -287,6 +295,9 @@ export function createRendering({ state, source = null }) {
     state._surfaceItems = [];
     state._activeStemRecords.clear();
     state._activeStemIds.clear();
+    state._closeStemCandidates = [];
+    state._stemSuppressedIds.clear();
+    state._lastActiveStemEye = null;
     state._selectedAnchorTip = null;
     state._hasGlowLines = false;
     state._lastLineAlphaLogH = NaN;
@@ -322,7 +333,8 @@ export function createRendering({ state, source = null }) {
   /**
    * The items one source's features draw, by set: lines, fills and flush
    * coastal micro-nodes, plus reference records whose stems materialize only
-   * inside the bounded close-zoom cohort or on selection.
+   * for painted, above-placed labels inside the bounded close-zoom cohort or
+   * on selection.
    */
   function buildFeatures(features, kind, out) {
     const cable = kind === 'cable';
@@ -335,6 +347,7 @@ export function createRendering({ state, source = null }) {
       const label = featureLabel(feature);
       const props = feature?.properties || {};
       const parts = geometryParts(feature.geometry);
+      const isMajorHub = !cable && Number(props.n) >= CABLE_HUB_MIN_CABLES;
       const resolvedFeatureStyle =
         cable && reference && parts.lines.length > 0
           ? lineStyle(feature, props, true, true, baseColor, source)
@@ -343,7 +356,9 @@ export function createRendering({ state, source = null }) {
         ? withAlpha(resolvedFeatureStyle.style.color, 1)
         : cable
           ? (propColor(props.color) ?? baseColor)
-          : baseColor;
+          : isMajorHub
+            ? HUB_LANDING_RGBA
+            : baseColor;
       const info = reference && {
         kind,
         reference,
@@ -429,9 +444,10 @@ export function createRendering({ state, source = null }) {
       parts.points.forEach((coordinate, part) => {
         const point = lonLat(coordinate);
         if (!point) return;
+        const customColor =
+          given(props['marker-color']) && cssColor(props['marker-color']);
         const color =
-          (given(props['marker-color']) && cssColor(props['marker-color'])) ||
-          baseColor;
+          customColor || (isMajorHub ? HUB_LANDING_RGBA : baseColor);
         const explicitSize = CABLE_PIN_SIZES[props['marker-size']];
         const raised =
           coordinate.length > 2 && Number.isFinite(Number(coordinate[2]));
@@ -440,6 +456,9 @@ export function createRendering({ state, source = null }) {
           lat: Number(coordinate[1]),
           height: raised ? Number(coordinate[2]) : 0,
         };
+        const nodeSize = isMajorHub
+          ? CABLE_HUB_NODE_SIZE_PX
+          : CABLE_NODE_SIZE_PX;
         // Absolute sea-level height (HeightReference.NONE) eliminates the
         // 40-frame synchronous Cesium terrain-clamp stall; disableDepthTest
         // keeps coastal nodes visible over local 3D tiles/terrain while
@@ -459,11 +478,15 @@ export function createRendering({ state, source = null }) {
               pos,
               height: 'absolute',
               image: nodeSprite,
-              color: withAlpha(color, 0.95),
-              size: [CABLE_NODE_SIZE_PX, CABLE_NODE_SIZE_PX],
+              color: withAlpha(color, isMajorHub ? 0.96 : 0.92),
+              size: [nodeSize, nodeSize],
               anchor: 'center',
-              scaleByDistance: CABLE_NODE_SCALE_BY_DISTANCE,
-              fadeByDistance: CABLE_NODE_FADE_BY_DISTANCE,
+              scaleByDistance: isMajorHub
+                ? CABLE_HUB_SCALE_BY_DISTANCE
+                : CABLE_NODE_SCALE_BY_DISTANCE,
+              fadeByDistance: isMajorHub
+                ? CABLE_HUB_FADE_BY_DISTANCE
+                : CABLE_NODE_FADE_BY_DISTANCE,
               disableDepthTest: Infinity,
             };
         out.pins.push(item);
@@ -483,6 +506,8 @@ export function createRendering({ state, source = null }) {
 
   function addReference(out, { reference, label, kind, color, info, base }) {
     const cable = kind === 'cable';
+    const coordinateFallback = isCoordinateFallbackLabel(label);
+    const cleaned = coordinateFallback ? '' : clampLabel(label);
     // Flush at sea level until the camera enters the close-zoom cohort or
     // selects this reference; moved in place so the overlay entry tracks it.
     const tip = clone(base);
@@ -496,7 +521,8 @@ export function createRendering({ state, source = null }) {
       kind,
       baseColor: color,
       featureId: info.featureId,
-      label: clampLabel(label),
+      label: cleaned,
+      coordinateFallback,
       visible: true,
       distanceM: Infinity,
       entry: null,
@@ -514,7 +540,7 @@ export function createRendering({ state, source = null }) {
       point: {
         id,
         pos: { ...tip },
-        pixelSize: cable ? 5 : 5.5,
+        pixelSize: cable ? 4.5 : 5,
         color: withAlpha(color, cable ? 0.88 : 0.94),
         fadeByDistance: REFERENCE_DOT_FADE,
         displayRange: REFERENCE_DOT_RANGE,
@@ -556,6 +582,9 @@ export function createRendering({ state, source = null }) {
     state._surfaceItems = out.surface;
     state._activeStemRecords.clear();
     state._activeStemIds.clear();
+    state._closeStemCandidates = [];
+    state._stemSuppressedIds.clear();
+    state._lastActiveStemEye = null;
     state._selectedAnchorTip = null;
     state._hasGlowLines = out.hasGlowLines;
     state._lastLineAlphaLogH = NaN;
@@ -600,7 +629,7 @@ export function createRendering({ state, source = null }) {
     selected,
     cameraPos,
     canvasHeight,
-    fov,
+    fovy,
     horizon,
   ) {
     if (!selected?.position || !horizon.isPointVisible(selected.position)) {
@@ -610,12 +639,12 @@ export function createRendering({ state, source = null }) {
     const base = selected.position;
     const anchor = toLonLatH(base);
     const range = distance(cameraPos, base);
-    const effectiveDistance = Math.max(range, 5000);
+    const effectiveDistance = Math.max(range, 1500);
     const height = canvasHeight || 1080;
-    const fieldOfView = fov || Math.PI / 3;
+    const fieldOfView = fovy || Math.PI / 3;
     const metersPerPixelFactor = (2 * Math.tan(fieldOfView / 2)) / height;
     const tipHeight = Math.max(
-      700,
+      120,
       Math.min(
         STEM_SELECTED_MAX_HEIGHT_M,
         effectiveDistance * metersPerPixelFactor * STEM_SELECTED_TARGET_PX,
@@ -643,7 +672,7 @@ export function createRendering({ state, source = null }) {
       point: {
         id: SELECTED_STEM_ID,
         pos: state._selectedAnchorTip,
-        pixelSize: 6.5,
+        pixelSize: 6,
         color: withAlpha(color, 0.98),
         show: true,
         pickable: false,
@@ -652,66 +681,46 @@ export function createRendering({ state, source = null }) {
   }
 
   /**
-   * One sweep: cull surface items by horizon, attenuate glow line opacity by
-   * eye height (skipped on all-solid sets), and materialize stems/reference
-   * dots ONLY for the bounded close-zoom cohort (`<= CABLE_STEM_MAX_COUNT`)
-   * plus any active selection.
-   * Returns `{ stems, points }` when a camera pose was available, else null.
+   * Recompute stem/dot geometry for the bounded close-zoom candidates (at most
+   * `CABLE_STEM_MAX_COUNT` items) plus any active selection. When the overlay
+   * host exposes `paintRect`, ambient stems materialize ONLY for labels that
+   * actually painted cleanly ABOVE their anchor — eliminating both naked
+   * unlabeled poles and pills skewered across their own stems.
    */
-  function sweep({ draw = true } = {}) {
-    const viewer = state._viewer;
-    if (!viewer) return null;
-    const pose = cameraOf(viewer).pose();
-    const cameraPos = pose?.position;
-    if (!cameraPos) return null;
-    const canvasHeight = canvasOf(viewer)?.clientHeight || 1080;
-    const fov =
-      pose.aspectRatio > 1
-        ? 2 * Math.atan(Math.tan(pose.fovy / 2) * pose.aspectRatio)
-        : pose.fovy;
-    const horizon = horizonFrom(cameraPos);
+  function syncStemCohort({
+    cameraPos,
+    canvasHeight,
+    fovy,
+    horizon,
+    capOverflow,
+    draw = true,
+  }) {
+    const canInspectPaint = state._overlayPublisher.hasPaintRect();
+    const closeCohort = state._closeStemCandidates;
+    const rankByRecord = new Map();
+    const nextActiveRecords = new Set();
 
-    // Distance-attenuated line alpha applies only to glow-material sets;
-    // all-solid ground batches store per-instance RGBA and skip this work.
-    if (state._hasGlowLines) {
-      const eyeHeightM = Math.max(1, toLonLatH(cameraPos).height);
-      const logH = Math.log(eyeHeightM);
-      if (
-        !Number.isFinite(state._lastLineAlphaLogH) ||
-        Math.abs(logH - state._lastLineAlphaLogH) > CABLE_LINE_ALPHA_LOG_EPSILON
-      ) {
-        state._lastLineAlphaLogH = logH;
-        const nextAlpha = lineAlphaForHeightM(eyeHeightM);
-        if (nextAlpha !== state._lastLineAlpha) {
-          state._lastLineAlpha = nextAlpha;
-          if (draw && state._sets) {
-            state._sets.lines.setOptions({ alpha: nextAlpha });
-          }
+    for (let rank = 0; rank < closeCohort.length; rank++) {
+      const record = closeCohort[rank];
+      if (!record.visible || !record.label || record.coordinateFallback) {
+        continue;
+      }
+      if (record.distanceM >= CABLE_STEM_MAX_DISTANCE_M) continue;
+      if (canInspectPaint) {
+        if (state._stemSuppressedIds.has(record.id)) continue;
+        const rect = state._overlayPublisher.paintRect(record.id);
+        if (!rect) continue;
+        // If collision resolution placed the pill below its anchor, suppress
+        // its vertical stem so the pill sits cleanly beneath the coastal node
+        // instead of being skewered by its own stem.
+        if (rect.y + rect.h > rect.anchorY + 2) {
+          state._stemSuppressedIds.add(record.id);
+          continue;
         }
       }
+      rankByRecord.set(record, rank);
+      nextActiveRecords.add(record);
     }
-
-    const candidates = [];
-    for (const record of state._referenceRecords) {
-      const visible = horizon.isPointVisible(record.base);
-      record.visible = visible;
-      record.distanceM = distance(cameraPos, record.base);
-      if (visible && record.distanceM < CABLE_STEM_MAX_DISTANCE_M) {
-        candidates.push(record);
-      }
-    }
-    candidates.sort(
-      (a, b) =>
-        a.distanceM - b.distanceM ||
-        String(a.id || '').localeCompare(String(b.id || '')),
-    );
-    const capOverflow = candidates.length > CABLE_STEM_MAX_COUNT;
-    const closeCohort = candidates.slice(0, CABLE_STEM_MAX_COUNT);
-    const rankByRecord = new Map();
-    for (let rank = 0; rank < closeCohort.length; rank++) {
-      rankByRecord.set(closeCohort[rank], rank);
-    }
-    const nextActiveRecords = new Set(closeCohort);
 
     const sel = state._selected;
     const matchedSelected = sel ? selectedRecord() : null;
@@ -732,7 +741,7 @@ export function createRendering({ state, source = null }) {
     // to `record.base` in place so overlay labels never float at stale height.
     for (const prev of state._activeStemRecords) {
       if (nextActiveRecords.has(prev)) continue;
-      updateCableReferenceStem(prev, cameraPos, canvasHeight, fov, {
+      updateCableReferenceStem(prev, cameraPos, canvasHeight, fovy, {
         factor: 0,
       });
     }
@@ -747,8 +756,6 @@ export function createRendering({ state, source = null }) {
     for (const record of nextActiveRecords) {
       const isSelected = record === selectedOwnedRecord;
       let factor = isSelected ? 1 : stemElevationFactor(record.distanceM);
-      // Ease out the trailing slots when > 32 references sit inside close zoom
-      // so dense hubs never hard-pop stems while panning.
       if (!isSelected && capOverflow) {
         const rank = rankByRecord.get(record);
         if (rank !== undefined && rank >= rankFadeStart) {
@@ -761,12 +768,12 @@ export function createRendering({ state, source = null }) {
         record,
         cameraPos,
         canvasHeight,
-        fov,
+        fovy,
         {
           targetPx,
           factor,
           distanceM: record.distanceM,
-          maxHeightM: isSelected ? STEM_SELECTED_MAX_HEIGHT_M : 85000,
+          maxHeightM: isSelected ? STEM_SELECTED_MAX_HEIGHT_M : 45000,
         },
       );
       const nextStemAlpha = isSelected
@@ -813,7 +820,7 @@ export function createRendering({ state, source = null }) {
         sel,
         cameraPos,
         canvasHeight,
-        fov,
+        fovy,
         horizon,
       );
       if (anchorItems) {
@@ -840,6 +847,129 @@ export function createRendering({ state, source = null }) {
     }
     state._activeStemRecords = nextActiveRecords;
     state._activeStemIds = nextIds;
+    state._lastActiveStemEye = clone(cameraPos);
+
+    if (draw && state._sets) {
+      if (membershipChanged) {
+        state._sets.stems.set(allStems);
+        state._sets.references.set(allPoints);
+      } else if (movedStems.length) {
+        state._sets.stems.upsert(movedStems);
+        state._sets.references.upsert(movedPoints);
+      }
+    }
+    return { stems: allStems, points: allPoints };
+  }
+
+  /**
+   * Lightweight per-frame continuous stem height sync for the bounded close-zoom
+   * cohort (`<= 24` items). Keeps stems locked smoothly to screen-space pixel
+   * height during zoom descents so they never balloon or snap down, and syncs
+   * paintRect gating once overlay labels paint. Zero work at orbital range.
+   */
+  function syncActiveStems() {
+    if (!state._enabled || !state._viewer || !state._sets) return;
+    if (
+      state._closeStemCandidates.length === 0 &&
+      state._activeStemRecords.size === 0 &&
+      !state._selected
+    ) {
+      return;
+    }
+    const pose = cameraOf(state._viewer).pose();
+    const cameraPos = pose?.position;
+    if (!cameraPos) return;
+    const moved =
+      !state._lastActiveStemEye ||
+      distance(cameraPos, state._lastActiveStemEye) ** 2 >
+        ACTIVE_STEM_CAMERA_EPSILON_SQ;
+    const canInspectPaint = state._overlayPublisher.hasPaintRect();
+    if (!moved && !canInspectPaint) return;
+
+    const canvasHeight = canvasOf(state._viewer)?.clientHeight || 1080;
+    const fovy = pose.fovy || Math.PI / 3;
+    const horizon = horizonFrom(cameraPos);
+    for (const record of state._closeStemCandidates) {
+      record.visible = horizon.isPointVisible(record.base);
+      record.distanceM = distance(cameraPos, record.base);
+    }
+    syncStemCohort({
+      cameraPos,
+      canvasHeight,
+      fovy,
+      horizon,
+      capOverflow: state._closeStemCandidates.length >= CABLE_STEM_MAX_COUNT,
+      draw: true,
+    });
+  }
+
+  /**
+   * One sweep: cull surface items by horizon, attenuate glow line opacity by
+   * eye height (skipped on all-solid sets), refresh the bounded close-zoom
+   * stem candidate list, and sync materialized stems/reference dots.
+   * Returns `{ stems, points }` when a camera pose was available, else null.
+   */
+  function sweep({ draw = true } = {}) {
+    const viewer = state._viewer;
+    if (!viewer) return null;
+    const pose = cameraOf(viewer).pose();
+    const cameraPos = pose?.position;
+    if (!cameraPos) return null;
+    const canvasHeight = canvasOf(viewer)?.clientHeight || 1080;
+    const fovy = pose.fovy || Math.PI / 3;
+    const horizon = horizonFrom(cameraPos);
+
+    // Distance-attenuated line alpha applies only to glow-material sets;
+    // all-solid ground batches store per-instance RGBA and skip this work.
+    if (state._hasGlowLines) {
+      const eyeHeightM = Math.max(1, toLonLatH(cameraPos).height);
+      const logH = Math.log(eyeHeightM);
+      if (
+        !Number.isFinite(state._lastLineAlphaLogH) ||
+        Math.abs(logH - state._lastLineAlphaLogH) > CABLE_LINE_ALPHA_LOG_EPSILON
+      ) {
+        state._lastLineAlphaLogH = logH;
+        const nextAlpha = lineAlphaForHeightM(eyeHeightM);
+        if (nextAlpha !== state._lastLineAlpha) {
+          state._lastLineAlpha = nextAlpha;
+          if (draw && state._sets) {
+            state._sets.lines.setOptions({ alpha: nextAlpha });
+          }
+        }
+      }
+    }
+
+    const candidates = [];
+    for (const record of state._referenceRecords) {
+      const visible = horizon.isPointVisible(record.base);
+      record.visible = visible;
+      record.distanceM = distance(cameraPos, record.base);
+      if (
+        visible &&
+        record.label &&
+        !record.coordinateFallback &&
+        record.distanceM < CABLE_STEM_MAX_DISTANCE_M
+      ) {
+        candidates.push(record);
+      }
+    }
+    candidates.sort(
+      (a, b) =>
+        a.distanceM - b.distanceM ||
+        String(a.id || '').localeCompare(String(b.id || '')),
+    );
+    const capOverflow = candidates.length > CABLE_STEM_MAX_COUNT;
+    state._closeStemCandidates = candidates.slice(0, CABLE_STEM_MAX_COUNT);
+    state._stemSuppressedIds.clear();
+
+    const result = syncStemCohort({
+      cameraPos,
+      canvasHeight,
+      fovy,
+      horizon,
+      capOverflow,
+      draw,
+    });
 
     const surface = { lines: [], fills: [] };
     for (const entry of state._surfaceItems) {
@@ -849,17 +979,10 @@ export function createRendering({ state, source = null }) {
       surface[entry.set].push(entry.item);
     }
     if (draw && state._sets) {
-      if (membershipChanged) {
-        state._sets.stems.set(allStems);
-        state._sets.references.set(allPoints);
-      } else if (movedStems.length) {
-        state._sets.stems.upsert(movedStems);
-        state._sets.references.upsert(movedPoints);
-      }
       if (surface.lines.length) state._sets.lines.upsert(surface.lines);
       if (surface.fills.length) state._sets.fills.upsert(surface.fills);
     }
-    return { stems: allStems, points: allPoints };
+    return result;
   }
 
   function updateReferenceVisibility() {
@@ -964,6 +1087,7 @@ export function createRendering({ state, source = null }) {
     onSurface,
     pickInfo,
     select,
+    syncActiveStems,
     updateReferenceVisibility,
   };
 }

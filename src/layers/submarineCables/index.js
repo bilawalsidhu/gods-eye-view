@@ -35,9 +35,11 @@ export function createSubmarineCableLayer({
 export {
   selectCableReferenceLabelWinners,
   cableReferencePriority,
+  cleanCableLabel,
   createCableOverlayEntry,
   createCableOverlayPublisher,
   createCableReferenceSweepGate,
+  isCoordinateFallbackLabel,
   stemElevationFactor,
   updateCableReferenceStem,
 } from './overlay.js';

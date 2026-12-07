@@ -41,8 +41,14 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
           // never emit moveEnd — reach the motion fallback. No render is
           // requested for a fallback sweep: it only fires while the camera is
           // already moving, so frames are flowing by construction.
-          if (!state._referenceSweepGate.shouldRun(eye)) return;
-          parts.rendering.updateReferenceVisibility();
+          if (state._referenceSweepGate.shouldRun(eye)) {
+            parts.rendering.updateReferenceVisibility();
+          } else {
+            // Keep the tiny close-zoom active stem cohort (<= 24 items) locked
+            // continuously to screen-space pixel height during smooth zoom
+            // descents so stems never balloon or snap down; zero cost at orbit.
+            parts.rendering.syncActiveStems();
+          }
         });
       }
       if (!state._moveEndRemover) {
