@@ -504,8 +504,8 @@ export const CAMERA_GREEN = '#5dff8f';
 export const CCTV_VIDEO_HEX = '#ff8f7d';
 export const CCTV_STILL_HEX = '#a9d4ee';
 export const CCTV_UNKNOWN_HEX = '#7d8b99';
-export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.72)';
-export const CCTV_COUNT_TEXT_HEX = 'rgba(210, 236, 244, 0.95)';
+export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.52)';
+export const CCTV_COUNT_TEXT_HEX = 'rgba(205, 232, 244, 0.88)';
 export const COUNT_CAMERA_ICON = cameraIcon(CAMERA_GREEN);
 export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CCTV_STILL_HEX);
 

@@ -18,9 +18,9 @@
 /** Canonical stem-attenuation breakpoints (metres) and target screen heights (CSS px). */
 export const SPATIAL_STEM_DEFAULTS = Object.freeze({
   /** At or below this distance (m), the stem is flush on the ground (0 px). */
-  streetFlushM: 1_500,
+  streetFlushM: 4_000,
   /** Distance (m) where the stem finishes rising to the city/close plateau. */
-  cityRiseEndM: 12_000,
+  cityRiseEndM: 16_000,
   /** Distance (m) where the city plateau hands off toward the regional plateau. */
   cityPlateauEndM: 35_000,
   /** Distance (m) where the regional plateau begins (badge -> dot crossfade ends). */

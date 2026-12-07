@@ -215,6 +215,41 @@ test('local infrastructure entries satisfy the shared presentation contract', ()
   assert.equal(entry.terrainOcclusion, false);
 });
 
+test('local infrastructure entries support single-line surface-marker glass overlay overrides', () => {
+  const position = fromDegrees(-122.4, 37.79, 50);
+  const entry = createLocalInfrastructureOverlayEntry({
+    id: 'dc-sf-1',
+    layerId: 'local-datacenters',
+    position,
+    properties: { tags: { name: '360 Spear Street', operator: 'Digital Realty' } },
+    priority: 1200,
+    accent: '#c9a36a',
+    cardStyle: 'glass',
+    overlayOptions: {
+      variant: 'label',
+      paintLane: 'surface-marker',
+      maxDistance: 90_000,
+      altitudeFadeStart: 38_000,
+      altitudeFadeEnd: 65_000,
+      minAnchorSeparationPx: 116,
+      gapPx: 20,
+      leaderOffsetPx: 13,
+      includeDetails: false,
+    },
+  });
+  assert.equal(entry.variant, 'label');
+  assert.equal(entry.paintLane, 'surface-marker');
+  assert.equal(entry.collisionGroup, 'ambient-label');
+  assert.deepEqual(entry.details, []);
+  assert.equal(entry.maxDistance, 90_000);
+  assert.equal(entry.altitudeFadeStart, 38_000);
+  assert.equal(entry.altitudeFadeEnd, 65_000);
+  assert.equal(entry.minAnchorSeparationPx, 116);
+  assert.equal(entry.gapPx, 20);
+  assert.equal(entry.leaderOffsetPx, 13);
+  assert.equal(entry.zIndex, 5);
+});
+
 test('shipped local cohorts keep one grid winner plus bounded surplus contenders', () => {
   const makeRecord = (id, priority, x, y = 20) => ({
     id,

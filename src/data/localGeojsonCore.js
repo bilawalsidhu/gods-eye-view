@@ -155,6 +155,7 @@ export function createLocalInfrastructureOverlayEntry({
   priority,
   accent,
   cardStyle = null,
+  overlayOptions = null,
 }) {
   const copy = localInfrastructureOverlayCopy(properties, layerId);
   return createInfrastructureOverlayEntry({
@@ -166,6 +167,7 @@ export function createLocalInfrastructureOverlayEntry({
     accent,
     priority,
     cardStyle,
+    ...(overlayOptions || {}),
   });
 }
 
@@ -685,6 +687,7 @@ export function createLocalGeoJsonLayer(
     badgeGlyphColor = null,
     badgeDiscFill = '#08121a',
     cardStyle = null,
+    overlayOptions = null,
     stemConfig = null,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
@@ -1024,6 +1027,7 @@ export function createLocalGeoJsonLayer(
         const groundHeight = 0; // Ellipsoid surface until a scene sample lands
         const base = fromDegrees(lon, lat, groundHeight);
         const tip = fromDegrees(lon, lat, INITIAL_TIP_HEIGHT_M);
+        const displayTip = useBadgeMarkers ? copy(tip) : tip;
         const recordId = part.id;
         const priority = labelPriorityFromProperties(properties, id);
         const record = {
@@ -1034,6 +1038,7 @@ export function createLocalGeoJsonLayer(
           lat,
           base,
           tip,
+          displayTip,
           nextTip: copy(tip),
           groundHeight,
           groundSampled: false,
@@ -1057,11 +1062,12 @@ export function createLocalGeoJsonLayer(
             ? createLocalInfrastructureOverlayEntry({
                 id: recordId,
                 layerId: id,
-                position: tip,
+                position: displayTip,
                 properties,
                 priority,
                 accent: own.css,
                 cardStyle,
+                overlayOptions,
               })
             : null,
           context: {
@@ -1645,25 +1651,55 @@ export function createLocalGeoJsonLayer(
               if (isVisible && record.entry) visibleOverlayRecords.push(record);
             }
             _stemGeometryDirty = false;
+            const canvas = canvasOf(viewer);
+            const canvasWidth = canvas?.clientWidth || canvas?.width || 0;
+            const canvasHeight = canvas?.clientHeight || canvas?.height || 0;
+            // At close city/street zoom, separate adjacent 24 px badge markers
+            // laterally along the camera's right vector so close-neighbor
+            // facilities (e.g. 360 Spear & 365 Main) never stack on top of each
+            // other. At higher altitudes, snap displayTip cleanly back to tip.
+            if (useBadgeMarkers) {
+              spreadCloseBadgeNeighbors(
+                visibleOverlayRecords,
+                viewer,
+                pose,
+                canvasWidth,
+                canvasHeight,
+                projectToWindow,
+                moved,
+              );
+            }
             writeChanges(drawn, moved, shown);
             // Tiles ARE streaming in: real progress re-opens the give-up budget
             // so the records still waiting get their own bounded run of retries.
             if (groundSampleProgress) _groundRetryArms = 0;
             if (groundRetryPending) scheduleGroundRetryRender(viewer);
 
-            const canvas = canvasOf(viewer);
-            const cohort = selectLocalInfrastructureOverlayCohort(
-              visibleOverlayRecords,
-              {
-                maxEntries: labelMax,
-                gridPx: labelGridPx,
-                width: canvas?.clientWidth || canvas?.width || 0,
-                height: canvas?.clientHeight || canvas?.height || 0,
-                cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
-                project: (record) => projectToWindow(viewer, record.tip),
-              },
-            );
-            _overlayPublisher.publish(cohort);
+            const overlayAltitudeCutoff = Number.isFinite(
+              overlayOptions?.altitudeFadeEnd,
+            )
+              ? overlayOptions.altitudeFadeEnd * 1.15
+              : Number.POSITIVE_INFINITY;
+            if (
+              Number.isFinite(pose.height) &&
+              pose.height > overlayAltitudeCutoff
+            ) {
+              _overlayPublisher.publish([]);
+            } else {
+              const cohort = selectLocalInfrastructureOverlayCohort(
+                visibleOverlayRecords,
+                {
+                  maxEntries: labelMax,
+                  gridPx: labelGridPx,
+                  width: canvasWidth,
+                  height: canvasHeight,
+                  cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
+                  project: (record) =>
+                    projectToWindow(viewer, record.displayTip ?? record.tip),
+                },
+              );
+              _overlayPublisher.publish(cohort);
+            }
           }) ?? null;
       }
       if (_enabled && !_cameraMoveEndRemover) {
@@ -1906,7 +1942,7 @@ const pinItem = (record) => ({
  */
 const badgeMarkerItem = (record) => ({
   id: record.id,
-  pos: copy(record.tip),
+  pos: copy(record.displayTip ?? record.tip),
   image: record.badgeDot,
   imageLod: {
     near: record.badgeIcon,
@@ -1924,7 +1960,7 @@ const badgeMarkerItem = (record) => ({
 /** A record's distance-attenuated stem, hidden when flush at orbit or street zoom. */
 const stemItem = (record) => ({
   id: record.id,
-  positions: [copy(record.base), copy(record.tip)],
+  positions: [copy(record.base), copy(record.displayTip ?? record.tip)],
   widthPx: STEM_WIDTH_PX,
   mode: '3d',
   style: {
@@ -2134,7 +2170,144 @@ function updateLocalStemGeometry(
   record.drawnBaseHeight = record.groundHeight;
   record.stemFlush = metrics.flush;
   Object.assign(record.tip, record.nextTip);
+  if (record.displayTip && record.displayTip !== record.tip) {
+    Object.assign(record.displayTip, record.tip);
+  }
   return true;
+}
+
+const BADGE_SPREAD_MAX_ALTITUDE_M = 12_000;
+const BADGE_MIN_SEPARATION_PX = 28;
+const BADGE_MAX_SHIFT_PX = 28;
+
+/**
+ * Separate adjacent badge-mode facility markers laterally along the camera's
+ * right axis at close city/street zoom so neighboring 24 px badges never stack
+ * on top of each other. Resets `displayTip` cleanly to `tip` above 12 km.
+ */
+function spreadCloseBadgeNeighbors(
+  records,
+  viewer,
+  pose,
+  canvasWidth,
+  canvasHeight,
+  projectToWindow,
+  moved,
+) {
+  const right = pose?.right;
+  const direction = pose?.direction;
+  const eye = pose?.position;
+  const closeZoom =
+    Number.isFinite(pose?.height) &&
+    pose.height <= BADGE_SPREAD_MAX_ALTITUDE_M &&
+    right &&
+    direction &&
+    eye &&
+    canvasWidth > 0 &&
+    canvasHeight > 0;
+  if (!closeZoom) {
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      if (
+        record.displayTip &&
+        record.displayTip !== record.tip &&
+        distanceSquared(record.displayTip, record.tip) >
+          LOCAL_STEM_TIP_EPSILON_SQ
+      ) {
+        Object.assign(record.displayTip, record.tip);
+        moved.add(record);
+      }
+    }
+    return;
+  }
+
+  const fovy = Number.isFinite(pose.fovy) ? pose.fovy : Math.PI / 3;
+  const mppPerMetre = (2 * Math.tan(fovy / 2)) / canvasHeight;
+  const onScreen = [];
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    const screen = projectToWindow(viewer, record.tip);
+    if (
+      !screen ||
+      !Number.isFinite(screen.x) ||
+      !Number.isFinite(screen.y) ||
+      screen.x < -64 ||
+      screen.x > canvasWidth + 64 ||
+      screen.y < -64 ||
+      screen.y > canvasHeight + 64
+    ) {
+      if (
+        record.displayTip &&
+        record.displayTip !== record.tip &&
+        distanceSquared(record.displayTip, record.tip) >
+          LOCAL_STEM_TIP_EPSILON_SQ
+      ) {
+        Object.assign(record.displayTip, record.tip);
+        moved.add(record);
+      }
+      continue;
+    }
+    onScreen.push({ record, x: screen.x, y: screen.y });
+  }
+  onScreen.sort((a, b) => compareLocalOverlayRecords(a.record, b.record));
+
+  const minSq = BADGE_MIN_SEPARATION_PX * BADGE_MIN_SEPARATION_PX;
+  const placed = [];
+  for (let i = 0; i < onScreen.length; i++) {
+    const item = onScreen[i];
+    let sx = item.x;
+    const sy = item.y;
+    for (let pass = 0; pass < 2; pass++) {
+      let shifted = false;
+      for (let j = 0; j < placed.length; j++) {
+        const other = placed[j];
+        const dx = sx - other.x;
+        const dy = sy - other.y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq >= minSq) continue;
+        const needX = Math.sqrt(Math.max(0, minSq - dy * dy));
+        const sign = dx > 0.5 ? 1 : dx < -0.5 ? -1 : i % 2 === 0 ? 1 : -1;
+        const targetX = other.x + sign * needX;
+        const clamped = Math.max(
+          item.x - BADGE_MAX_SHIFT_PX,
+          Math.min(item.x + BADGE_MAX_SHIFT_PX, targetX),
+        );
+        if (Math.abs(clamped - sx) > 0.25) {
+          sx = clamped;
+          shifted = true;
+        }
+      }
+      if (!shifted) break;
+    }
+    placed.push({ x: sx, y: sy });
+
+    const shiftPx = sx - item.x;
+    const record = item.record;
+    let targetX = record.tip.x;
+    let targetY = record.tip.y;
+    let targetZ = record.tip.z;
+    if (Math.abs(shiftPx) > 0.5) {
+      const depth = Math.max(
+        1,
+        (record.tip.x - eye.x) * direction.x +
+          (record.tip.y - eye.y) * direction.y +
+          (record.tip.z - eye.z) * direction.z,
+      );
+      const offsetM = shiftPx * depth * mppPerMetre;
+      targetX += right.x * offsetM;
+      targetY += right.y * offsetM;
+      targetZ += right.z * offsetM;
+    }
+    const dx = record.displayTip.x - targetX;
+    const dy = record.displayTip.y - targetY;
+    const dz = record.displayTip.z - targetZ;
+    if (dx * dx + dy * dy + dz * dz > LOCAL_STEM_TIP_EPSILON_SQ) {
+      record.displayTip.x = targetX;
+      record.displayTip.y = targetY;
+      record.displayTip.z = targetZ;
+      moved.add(record);
+    }
+  }
 }
 
 function featureLabelFromProperties(props, layerId) {

@@ -27,6 +27,7 @@ import {
   getOverlayProjectedAnchor,
   getQueuedOverlayEntryAlpha,
   registerWorldOverlayPaintLane,
+  setLiveContactLookup,
   setOverlayTheme,
   setProtectedBracketLookup,
 } from '../overlays/worldOverlay.js';
@@ -750,6 +751,15 @@ let _boxSolveStamp = 0;
 const _paintCheckRect = { x: 0, y: 0, w: 0, h: 0 };
 /** Pooled entity-icon spatial hash for 4-corner fanning & icon avoidance. */
 const _iconObstacleHash = new SpatialHash(64);
+/** Pooled spatial hash of live moving air/maritime/orbital contacts so static surface markers yield. */
+const _liveContactObstacleHash = new SpatialHash(64);
+const LIVE_CONTACT_LAYER_IDS = new Set([
+  'flights',
+  'military',
+  'local-adsb',
+  'ais-live-vessels',
+  'satellites',
+]);
 const _iconRectPool = [];
 let _iconRectCount = 0;
 const _neighborScratch = { dx: 0, dy: 0, magnitude: 0, count: 0 };
@@ -1204,6 +1214,7 @@ function _clearBoxStates() {
   _boxActiveList.length = 0;
   _boxActiveDirty = true;
   _boxStatePool.length = 0;
+  _liveContactObstacleHash.clear();
   _paintedCallouts.clear();
   _calloutPool.length = 0;
   _protectedBracketByEntity.clear();
@@ -1470,6 +1481,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   });
 
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
+  setLiveContactLookup(_overlapsLiveContact);
   setDetectionStyle('normal');
   _syncSurfaceVisibility();
   console.log('[Detection] Initialized');
@@ -1709,6 +1721,7 @@ function _releaseKeptPaintState() {
   _selectedIdentities.clear();
   _renderIdentities.clear();
   _iconObstacleHash.clear();
+  _liveContactObstacleHash.clear();
   _iconRectCount = 0;
   _protectedIconCount = 0;
   _protectedIconLayerIds.length = 0;
@@ -1756,6 +1769,15 @@ function _addIconObstacle(sx, sy, halfW, halfH, layerId, sourceId) {
   rect.w = hw * 2;
   rect.h = hh * 2;
   _iconObstacleHash.addTagged(rect, layerId, sourceId);
+  if (LIVE_CONTACT_LAYER_IDS.has(layerId)) {
+    _liveContactObstacleHash.add(rect);
+  }
+}
+
+/** Zero-allocation overlap query for static z4 surface markers yielding to live moving contacts. */
+function _overlapsLiveContact(rect) {
+  if (_mode === MODE_OFF || _suspended || !rect) return false;
+  return _liveContactObstacleHash.collides(rect, 3);
 }
 
 /** Release the host lane and all retained detection runtime state. */
@@ -1763,6 +1785,7 @@ export function destroyDetection() {
   stopGroupClicks();
   _clearCyberSonarRenderTimer();
   setProtectedBracketLookup(null);
+  setLiveContactLookup(null);
   if (_unsubscribeSpotlight) {
     _unsubscribeSpotlight();
     _unsubscribeSpotlight = null;
@@ -5917,6 +5940,7 @@ function _drawOverlay(frame) {
     // 4. Populate visible entity-icon obstacles for 4-corner fanning and build
     // the label cohort strictly from selected box members (T1 ⊂ box set).
     _iconObstacleHash.reset();
+    _liveContactObstacleHash.reset();
     _iconRectCount = 0;
     for (let p = 0; p < _protectedIconCount; p++) {
       _addIconObstacle(

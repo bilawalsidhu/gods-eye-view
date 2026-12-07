@@ -22,10 +22,15 @@ test('attenuatedStemPx is 0 px flush at deep street zoom and far orbit zoom', ()
 });
 
 test('attenuatedStemPx rises smoothly to the city plateau, steps down to regional, and tapers to orbit', () => {
-  const streetMid = attenuatedStemPx(4_500);
+  assert.equal(
+    attenuatedStemPx(3_200),
+    0,
+    '3.2 km street zoom keeps badges flush (0 px stem)',
+  );
+  const streetMid = attenuatedStemPx(8_000);
   assert.ok(
     streetMid > 0 && streetMid < SPATIAL_STEM_DEFAULTS.cityPeakPx,
-    `expected smooth rise at 4.5 km, got ${streetMid}`,
+    `expected smooth rise at 8 km, got ${streetMid}`,
   );
   assert.equal(attenuatedStemPx(20_000), SPATIAL_STEM_DEFAULTS.cityPeakPx);
   assert.equal(attenuatedStemPx(35_000), SPATIAL_STEM_DEFAULTS.cityPeakPx);
@@ -54,7 +59,7 @@ test('attenuatedStemPx rises smoothly to the city plateau, steps down to regiona
 });
 
 test('attenuatedStemPx is strictly monotonic within each transition band', () => {
-  const rise = [1_600, 3_000, 6_000, 10_000, 12_000].map((d) =>
+  const rise = [4_200, 6_000, 9_000, 12_500, 16_000].map((d) =>
     attenuatedStemPx(d),
   );
   for (let i = 1; i < rise.length; i++) {
