@@ -37,7 +37,6 @@ export function createLifecycle({ state, parts, source, subscribeMapStack }) {
       if (!state._preRenderRemover) {
         state._preRenderRemover = frameOf(viewer).on('preRender', () => {
           if (!state._enabled || !state._loaded) return;
-          parts.rendering.revealLandingMarkers();
           // The camera is handed to the gate so tracked/orbit cameras — which
           // never emit moveEnd — reach the motion fallback. No render is
           // requested for a fallback sweep: it only fires while the camera is

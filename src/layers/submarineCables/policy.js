@@ -1,9 +1,11 @@
 /** The layer's id: what it claims the one map selection as (data/clickSelect.js). */
 export const CABLE_LAYER_ID = 'telegeography-submarine-cables';
 
-export const BASE_CABLE_COLOR = '#39d5ff';
+/** Refined ocean cerulean fallback (keeps bright cyan free for flights/vessels). */
+export const BASE_CABLE_COLOR = '#3aa0ff';
 
-export const BASE_LANDING_COLOR = '#8fffd2';
+/** Soft sea-glass coastal pearl tint for flush landing micro-nodes. */
+export const BASE_LANDING_COLOR = '#bff7e6';
 
 /**
  * CSS px square a click searches for a cable when none is under the pointer
@@ -11,24 +13,40 @@ export const BASE_LANDING_COLOR = '#8fffd2';
  */
 export const CABLE_CLICK_WINDOW_PX = 9;
 
-export const STEM_TARGET_PX = 66;
+/** Close-zoom stem height (CSS px); stems stay flush beyond `CABLE_STEM_MAX_DISTANCE_M`. */
+export const STEM_TARGET_PX = 36;
 
-export const CABLE_REFERENCE_LABEL_MAX_DISTANCE_M = 9000000;
+/** Selected cable or landing stem height (CSS px), shown at any distance. */
+export const STEM_SELECTED_TARGET_PX = 48;
+
+/** Maximum altitude (m) for the selected stem tip so it stays legible from orbit. */
+export const STEM_SELECTED_MAX_HEIGHT_M = 450_000;
+
+/** Distance (m) beyond which ambient stems and reference dots stay flush/hidden. */
+export const CABLE_STEM_MAX_DISTANCE_M = 1_200_000;
+
+/** Distance (m) at which ambient stems reach full close-zoom elevation. */
+export const CABLE_STEM_FULL_DISTANCE_M = 700_000;
+
+/** Bounded close-zoom cohort cap for materialized stems and reference tip dots. */
+export const CABLE_STEM_MAX_COUNT = 32;
+
+/** Trailing rank slots eased down to avoid popping when > 32 references sit inside close zoom. */
+export const CABLE_STEM_RANK_FADE_SLOTS = 8;
+
+/** Distance (m) within which ambient cable/landing labels are offered to the overlay host. */
+export const CABLE_REFERENCE_LABEL_MAX_DISTANCE_M = 2_200_000;
 
 /** Bounded nearest-visible cohort the layer offers the shared host. */
-
-export const CABLE_REFERENCE_LABEL_WINNER_CAP = 160;
+export const CABLE_REFERENCE_LABEL_WINNER_CAP = 48;
 
 /** Shared world-overlay source id (matches the layer id). */
-
 export const CABLE_OVERLAY_SOURCE_ID = 'telegeography-submarine-cables';
 
 /** Shared ambient-label paint budget, matching the infrastructure sources. */
-
 export const CABLE_OVERLAY_COLLISION_CAPACITY = 96;
 
 /** Ignore sub-metre camera-derived stem-tip noise at camera settle. */
-
 export const CABLE_STEM_TIP_EPSILON_M = 0.5;
 
 export const CABLE_STEM_TIP_EPSILON_SQ = CABLE_STEM_TIP_EPSILON_M ** 2;
@@ -38,26 +56,14 @@ export const CABLE_STEM_TIP_EPSILON_SQ = CABLE_STEM_TIP_EPSILON_M ** 2;
  * entities, orbits) would otherwise starve the dirty-only sweep forever, so
  * the gate samples camera motion at most this often while frames render.
  */
-
 export const CABLE_SWEEP_MOTION_PROBE_INTERVAL_MS = 2000;
 
 /**
- * Camera displacement that counts as meaningful motion for that probe. Stem
- * tip height is ~8.5% of camera distance at the shipped 66 px target, so
- * 250 m of camera travel moves a tip ~21 m; below that the frozen sweep is
- * visually indistinguishable and `moveEnd` settles it exactly.
+ * Camera displacement that counts as meaningful motion for that probe. Below
+ * this threshold the frozen sweep is visually indistinguishable and `moveEnd`
+ * settles it exactly.
  */
-
 export const CABLE_SWEEP_MOTION_EPSILON_M = 250;
-
-/**
- * Landing pins added to their set per rendered frame. A pin without a
- * height is a ground-clamped billboard, and Cesium reads the terrain height
- * synchronously as it creates one, so adding every pin at once is one long
- * task. The bundled ~1,900 pins take about 40 frames.
- */
-
-export const CABLE_LANDING_REVEALS_PER_FRAME = 48;
 
 /**
  * `MAP_STACKS` ids that render imagery on the SHOWN Cesium globe (the ion
@@ -69,20 +75,55 @@ export const CABLE_LANDING_REVEALS_PER_FRAME = 48;
  * every surface) instead of vanishing — and the per-stack unit test walks the
  * real `MAP_STACKS` so the omission is caught loudly.
  */
-
 export const CABLE_GLOBE_STACK_IDS = Object.freeze(
   new Set(['bing-aerial', 'bing-labels', 'esri-imagery', 'osm']),
 );
 
-/** Landing-point pins: CSS pixels square, anchored at the bottom tip. */
+/** Coastal landing micro-node sprite size (CSS px square, centered). */
+export const CABLE_NODE_SIZE_PX = 16;
 
-export const CABLE_PIN_SIZE_PX = 6;
+/** Alias kept for callers referencing the default landing pin size. */
+export const CABLE_PIN_SIZE_PX = CABLE_NODE_SIZE_PX;
+
+/**
+ * Native GPU scale curve for coastal landing micro-nodes: crisp ~6 px glowing
+ * ring at coastal zoom tapering cleanly to a ~2 px pearl by 6,000 km.
+ */
+export const CABLE_NODE_SCALE_BY_DISTANCE = Object.freeze({
+  near: 50_000,
+  nearValue: 1.15,
+  far: 6_000_000,
+  farValue: 0.36,
+});
+
+/**
+ * Native GPU translucency curve for coastal landing micro-nodes: gently dims
+ * above 1,500 km so dense coastal hubs stay calm at regional and orbital views.
+ */
+export const CABLE_NODE_FADE_BY_DISTANCE = Object.freeze({
+  near: 1_500_000,
+  nearValue: 0.9,
+  far: 6_000_000,
+  farValue: 0.36,
+});
+
+/**
+ * Eye-height breakpoints (m) for live distance-attenuated line set opacity
+ * (applied in place via `setOptions({ alpha })` on glow-material line sets;
+ * skipped automatically when a source uses only per-instance solid lines).
+ */
+export const CABLE_LINE_ALPHA_NEAR_HEIGHT_M = 300_000;
+export const CABLE_LINE_ALPHA_MID_HEIGHT_M = 2_000_000;
+export const CABLE_LINE_ALPHA_FAR_HEIGHT_M = 8_000_000;
+export const CABLE_LINE_ALPHA_NEAR = 1;
+export const CABLE_LINE_ALPHA_MID = 0.82;
+export const CABLE_LINE_ALPHA_FAR = 0.56;
+export const CABLE_LINE_ALPHA_LOG_EPSILON = 0.04;
 
 /**
  * Pin sizes a GeoJSON feature may ask for (`marker-size`), the simplestyle
  * names the map pins have always honoured.
  */
-
 export const CABLE_PIN_SIZES = Object.freeze({
   small: 24,
   medium: 48,
@@ -93,14 +134,12 @@ export const CABLE_PIN_SIZES = Object.freeze({
  * Lines are placed along rhumb lines, as GeoJSON lines always were, at
  * points no farther apart than this (metres); the renderer joins them.
  */
-
 export const CABLE_LINE_GRANULARITY_M = 9999;
 
 /**
  * Monotonic clock for the sweep gate's motion probe.
  * @returns {number}
  */
-
 export function defaultSweepClock() {
   return typeof performance === 'object' &&
     typeof performance.now === 'function'

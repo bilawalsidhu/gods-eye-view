@@ -18,7 +18,8 @@ export function createState({ sweepClock, overlayHost }) {
     _loadGeneration: 0,
     /**
      * The layer's draw sets, made at init: cable and landing lines (draped),
-     * pins (landing points), fills (polygons), stems and reference points.
+     * pins (flush glowing coastal micro-nodes), fills (polygons), stems and
+     * reference points (bounded close-zoom + selection cohort only).
      */
     _sets: null,
     /** Set ids this layer made, for matching picks. */
@@ -27,14 +28,22 @@ export function createState({ sweepClock, overlayHost }) {
     _picks: new Map(),
     /** Drawn surface items, culled by their feature's reference each sweep. */
     _surfaceItems: [],
-    /** Landing pins drawn but not in their set yet, in view first. */
-    _pendingLandingReveals: [],
     /** Fetched JSON kept across disable/enable (see releaseDrawing). */
     _cachedCableJson: null,
     _cachedLandingJson: null,
     _referenceRecords: [],
-    /** The cable or landing point a click named, `{ kind, featureId }`, or null:
-     * its name card shows until a click lands elsewhere. */
+    /** Bounded set of reference records whose stems are currently materialized. */
+    _activeStemRecords: new Set(),
+    /** Active stem/reference ids (including optional selected stretch stem). */
+    _activeStemIds: new Set(),
+    /** Last selected-stretch stem tip ECEF so unchanged orbital sweeps skip upserts. */
+    _selectedAnchorTip: null,
+    /** Whether any drawn line uses a glow material (supports live set alpha). */
+    _hasGlowLines: false,
+    /** Last eye log-height and set alpha applied to `sets.lines` (hysteresis). */
+    _lastLineAlphaLogH: NaN,
+    _lastLineAlpha: 1,
+    /** The cable or landing point a click named, or null. */
     _selected: null,
     _clickSubscription: null,
     /** Off for the name card's side of the one map selection. */
@@ -47,7 +56,7 @@ export function createState({ sweepClock, overlayHost }) {
     _referenceLabelCount: 0,
     _referenceSweepGate: createCableReferenceSweepGate({ now: sweepClock }),
     _overlayPublisher: createCableOverlayPublisher({ host: overlayHost }),
-    /** Reused winner→entry scratch so a 2 Hz sweep allocates no arrays. */
+    /** Reused winner→entry scratch so a sweep allocates no arrays. */
     _publishScratch: [],
     /**
      * Last published cohort signature (ids + quantized priorities). A parked

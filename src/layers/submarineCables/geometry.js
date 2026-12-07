@@ -1,3 +1,18 @@
+import { WGS84 } from '../../geo/ellipsoid.js';
+import { rhumbLine } from '../../geo/rhumb.js';
+import { negativePiToPi } from '../../geo/vector.js';
+
+const EARTH_RADIUS_M = WGS84.radii.x;
+const MAX_SMOOTH_LAT_RAD = (85 * Math.PI) / 180;
+const MIN_TURN_RAD = (8 * Math.PI) / 180;
+const MAX_TURN_RAD = (165 * Math.PI) / 180;
+const MIDPOINT_TURN_RAD = (35 * Math.PI) / 180;
+const MIN_LEG_M = 50;
+const CORNER_TRIM_FRACTION = 0.24;
+const CORNER_TRIM_MAX_M = 8_000;
+const MIDPOINT_MIN_TRIM_M = 2_500;
+const DEDUPE_EPSILON_RAD = 1e-9;
+
 export function featureReference(feature) {
   const geometry = feature?.geometry;
   if (!geometry) return null;
@@ -59,6 +74,22 @@ export function featureLabel(feature) {
   return String(props.name || props.id || feature?.id || '').trim();
 }
 
+/**
+ * Per-feature route geometry quality (`'surveyed'`, `'partial'`, `'stylized'`,
+ * or `null` when untagged). Reads per-feature `quality` first so a partially
+ * charted cable keeps its charted (`partial`) and inferred (`stylized`)
+ * stretches distinct, falling back to `geometry_quality`.
+ * @param {Record<string, unknown>|null|undefined} props
+ * @returns {'surveyed'|'partial'|'stylized'|null}
+ */
+export function featureGeometryQuality(props) {
+  const raw = props?.quality ?? props?.geometry_quality;
+  if (raw === 'surveyed' || raw === 'partial' || raw === 'stylized') {
+    return raw;
+  }
+  return null;
+}
+
 export function normalizeFeatures(json, kind) {
   const features = Array.isArray(json?.features) ? json.features : [];
   return features.map((feature, index) => {
@@ -108,4 +139,178 @@ export function geometryParts(
       break;
   }
   return out;
+}
+
+/**
+ * Unwrap a sequence of `{lon, lat}` radian points across the antimeridian so
+ * consecutive longitudes never jump by more than π radians. Keeps `points[0]`
+ * unnormalized so an exact ±π leg on already-unwrapped input resolves in the
+ * same direction as the source path.
+ * @param {Array<{lon: number, lat: number}>} points
+ * @returns {Array<{lon: number, lat: number}>}
+ */
+export function unwrapLongitudes(points) {
+  if (!points.length) return [];
+  const out = [{ lon: points[0].lon, lat: points[0].lat }];
+  for (let i = 1; i < points.length; i++) {
+    const prev = out[out.length - 1];
+    const dLon = negativePiToPi(points[i].lon - prev.lon);
+    const lat = points[i].lat;
+    if (
+      Math.abs(dLon) <= DEDUPE_EPSILON_RAD &&
+      Math.abs(lat - prev.lat) <= DEDUPE_EPSILON_RAD
+    ) {
+      continue;
+    }
+    out.push({ lon: prev.lon + dLon, lat });
+  }
+  return out;
+}
+
+/** Exact densified rhumb position count for a radian path without ECEF allocation. */
+export function rhumbPositionCount(points, granularity) {
+  if (points.length < 2) return points.length;
+  let total = 1;
+  for (let i = 1; i < points.length; i++) {
+    const dist = rhumbLine(points[i - 1], points[i]).distance;
+    total +=
+      Number.isFinite(dist) && dist >= granularity
+        ? Math.ceil(dist / granularity)
+        : 1;
+  }
+  return total;
+}
+
+function cutCorners(unwrapped, { includeMidpoint = true } = {}) {
+  if (unwrapped.length < 3) return unwrapped;
+  const out = [unwrapped[0]];
+  for (let i = 1; i < unwrapped.length - 1; i++) {
+    const prev = unwrapped[i - 1];
+    const curr = unwrapped[i];
+    const next = unwrapped[i + 1];
+
+    if (
+      Math.abs(curr.lat) > MAX_SMOOTH_LAT_RAD ||
+      Math.abs(prev.lat) > MAX_SMOOTH_LAT_RAD ||
+      Math.abs(next.lat) > MAX_SMOOTH_LAT_RAD ||
+      Math.abs(Math.abs(curr.lon - prev.lon) - Math.PI) < 1e-6 ||
+      Math.abs(Math.abs(next.lon - curr.lon) - Math.PI) < 1e-6
+    ) {
+      out.push(curr);
+      continue;
+    }
+
+    const cosLat = Math.max(1e-4, Math.cos(curr.lat));
+    const inX = (curr.lon - prev.lon) * cosLat * EARTH_RADIUS_M;
+    const inY = (curr.lat - prev.lat) * EARTH_RADIUS_M;
+    const outX = (next.lon - curr.lon) * cosLat * EARTH_RADIUS_M;
+    const outY = (next.lat - curr.lat) * EARTH_RADIUS_M;
+    const lenIn = Math.hypot(inX, inY);
+    const lenOut = Math.hypot(outX, outY);
+
+    if (lenIn < MIN_LEG_M || lenOut < MIN_LEG_M) {
+      out.push(curr);
+      continue;
+    }
+
+    const dot = Math.max(
+      -1,
+      Math.min(1, (inX * outX + inY * outY) / (lenIn * lenOut)),
+    );
+    const turn = Math.acos(dot);
+    if (turn < MIN_TURN_RAD || turn > MAX_TURN_RAD) {
+      out.push(curr);
+      continue;
+    }
+
+    const trimM = Math.min(
+      CORNER_TRIM_FRACTION * Math.min(lenIn, lenOut),
+      CORNER_TRIM_MAX_M,
+    );
+    if (trimM < MIN_LEG_M) {
+      out.push(curr);
+      continue;
+    }
+
+    const tIn = trimM / lenIn;
+    const tOut = trimM / lenOut;
+    const before = {
+      lon: curr.lon - (curr.lon - prev.lon) * tIn,
+      lat: curr.lat - (curr.lat - prev.lat) * tIn,
+    };
+    const after = {
+      lon: curr.lon + (next.lon - curr.lon) * tOut,
+      lat: curr.lat + (next.lat - curr.lat) * tOut,
+    };
+
+    out.push(before);
+    if (
+      includeMidpoint &&
+      trimM >= MIDPOINT_MIN_TRIM_M &&
+      turn >= MIDPOINT_TURN_RAD
+    ) {
+      out.push({
+        lon: 0.25 * before.lon + 0.5 * curr.lon + 0.25 * after.lon,
+        lat: 0.25 * before.lat + 0.5 * curr.lat + 0.25 * after.lat,
+      });
+    }
+    out.push(after);
+  }
+  out.push(unwrapped[unwrapped.length - 1]);
+  return out;
+}
+
+function rewrapPreservingEndpoints(smoothed, originalFirst, originalLast) {
+  const result = new Array(smoothed.length);
+  result[0] = originalFirst;
+  for (let i = 1; i < smoothed.length - 1; i++) {
+    result[i] = {
+      lon: negativePiToPi(smoothed[i].lon),
+      lat: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, smoothed[i].lat)),
+    };
+  }
+  result[smoothed.length - 1] = originalLast;
+  return result;
+}
+
+/**
+ * Smooth a cable path (radian `{lon, lat}` points) for visual display when
+ * `mode === 'stylized'`, keeping the final rhumb-densified vertex count within
+ * a strict budget (`<= floor(1.12 * baseline) + 4`). Charted paths pass through
+ * unchanged so surveyed coordinates and hit geometry stay exact.
+ * @param {Array<{lon: number, lat: number}>} points
+ * @param {{mode?: 'stylized'|null, granularity?: number}} [options]
+ * @returns {Array<{lon: number, lat: number}>}
+ */
+export function smoothCablePath(
+  points,
+  { mode = null, granularity = 9999 } = {},
+) {
+  if (mode !== 'stylized' || !Array.isArray(points) || points.length < 3) {
+    return points;
+  }
+  const first = points[0];
+  const last = points[points.length - 1];
+  const unwrapped = unwrapLongitudes(points);
+  if (unwrapped.length < 3) return points;
+
+  const baseline = rhumbPositionCount(points, granularity);
+  const budget = Math.floor(baseline * 1.12) + 4;
+
+  const withMid = rewrapPreservingEndpoints(
+    cutCorners(unwrapped, { includeMidpoint: true }),
+    first,
+    last,
+  );
+  if (rhumbPositionCount(withMid, granularity) <= budget) return withMid;
+
+  const chamferOnly = rewrapPreservingEndpoints(
+    cutCorners(unwrapped, { includeMidpoint: false }),
+    first,
+    last,
+  );
+  if (rhumbPositionCount(chamferOnly, granularity) <= budget)
+    return chamferOnly;
+
+  return points;
 }
