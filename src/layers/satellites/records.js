@@ -126,13 +126,18 @@ export function createRecords({ state, parts }) {
       result.push(catalogRecord(noradId, sat, pos));
       return result.length < limit;
     };
+    const trackedId = state._trackedNorad;
+    if (trackedId !== null && trackedId !== undefined) {
+      const trackedSat = state._catalog.get(trackedId);
+      if (trackedSat) emit(trackedId, trackedSat);
+    }
     for (const [noradId, sat] of state._catalog) {
-      if (sat?.group === 'dense') continue;
+      if (noradId === trackedId || sat?.group === 'dense') continue;
       if (!emit(noradId, sat)) break;
     }
     if (result.length < limit) {
       for (const [noradId, sat] of state._catalog) {
-        if (sat?.group !== 'dense') continue;
+        if (noradId === trackedId || sat?.group !== 'dense') continue;
         if (!emit(noradId, sat)) break;
       }
     }

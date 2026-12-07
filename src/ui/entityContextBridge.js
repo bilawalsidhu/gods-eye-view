@@ -1667,8 +1667,31 @@ export function installEntityContext({
     { flush: 'sync' },
   );
 
-  // Custom layers open the card through ui/contextCard.js.
-  const offSelection = onSelectionChanged(_mapSelectionChanged);
+  // Custom layers open the card through ui/contextCard.js. Also passively adopt
+  // direct satellite selections (e.g. trackById / pickById / voice / Omnibar)
+  // into entityCardStore without forcing a collapsed Context panel open so 3D
+  // imaging sensor cones hydrate reliably on every tracking entry path.
+  const offSelection = onSelectionChanged((selection, previous) => {
+    _mapSelectionChanged(selection, previous);
+    if (
+      !inCockpit() &&
+      !cockpitStore.presence?.active &&
+      selection?.layerId === 'satellites' &&
+      selection.id !== null &&
+      selection.id !== undefined
+    ) {
+      const id = String(selection.id);
+      if (
+        store.card?.layerId !== 'satellites' ||
+        String(store.card?.identity?.id ?? '') !== id
+      ) {
+        store.select(
+          { layerId: 'satellites', id },
+          { fly: false, follow: false, reveal: false, openPanel: false },
+        );
+      }
+    }
+  });
   const offCard = _connectContextCard({
     // Nothing opens in Cockpit, as for a click.
     select: (item) => !inCockpit() && store.select(item),

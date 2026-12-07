@@ -295,3 +295,123 @@ test('Tiangong suppresses docked Shenzhou/Wentian companion dots at 20 Mm globe 
   assert.doesNotThrow(() => detectableIds());
   parts.stationModels = origModels;
 });
+
+test('getDetectableObjects omits unrelated background satellites while a GNSS constellation highlight is active', (t) => {
+  const AT_MS = Date.UTC(2024, 0, 1, 12, 30, 0);
+  const pos = { x: 20_000_000, y: 0, z: 0 };
+  const viewer = { canvas: { clientHeight: 1000 } };
+  const { unbind } = bindFakeDraw(viewer, {
+    camera: fakeCameraPort({
+      pose: { position: { x: 40_000_000, y: 0, z: 0 } },
+    }).port,
+  });
+  const state = {
+    now: () => AT_MS,
+    _enabled: true,
+    _params: {
+      showPoints: true,
+      showOrbits: false,
+      classes: { stations: true, imaging: true, telecom: true, probes: true },
+    },
+    _points: new Map(),
+    _orbitPaths: new Map(),
+    _catalog: new Map([
+      [
+        36287,
+        {
+          group: 'beidou',
+          constellation: 'beidou',
+          satelliteClass: 'telecom',
+          name: 'BEIDOU-2 G1',
+        },
+      ],
+      [
+        43001,
+        {
+          group: 'beidou',
+          constellation: 'beidou',
+          satelliteClass: 'telecom',
+          name: 'BEIDOU-3 M1',
+        },
+      ],
+      [
+        44804,
+        {
+          group: 'geo',
+          constellation: null,
+          satelliteClass: 'telecom',
+          name: 'JCSAT-17',
+        },
+      ],
+      [
+        36585,
+        {
+          group: 'gps-ops',
+          constellation: 'gps',
+          satelliteClass: 'telecom',
+          name: 'GPS BIIF-1',
+        },
+      ],
+      [
+        53355,
+        {
+          group: 'military',
+          constellation: null,
+          satelliteClass: 'probes',
+          name: 'SBIRS GEO-6',
+        },
+      ],
+    ]),
+    _viewer: viewer,
+    _trackedNorad: 36287,
+    _constellationHighlight: 'beidou',
+    _dockedCompanions: new Set(),
+    _detectionObjects: new Map(),
+    _denseIds: [],
+  };
+  const parts = {
+    cockpit: { _cockpitHeld: () => false },
+    stationModels: [],
+  };
+  parts.rendering = createRendering({
+    state,
+    services: { focus: {} },
+    parts,
+  });
+  parts.controls = createControls({
+    state,
+    services: { layerState: { isExplicitLayerStateOrigin: () => false } },
+    parts,
+    source: {},
+  });
+  t.after(() => {
+    parts.rendering._detach();
+    unbind();
+  });
+  parts.rendering._attach(viewer);
+  for (const id of state._catalog.keys()) {
+    parts.rendering._addPoint(id, pos, POINT_STYLES.visual);
+  }
+
+  // While BeiDou highlight is active, ONLY BeiDou satellites emit detection
+  // labels/brackets — unrelated JCSAT-17 / GPS / SBIRS are omitted cleanly.
+  const active = parts.controls.methods.getDetectableObjects({ maxCount: 2 });
+  assert.deepEqual(
+    active.map((o) => o.sourceId).sort((a, b) => a - b),
+    [36287, 43001],
+  );
+  assert.equal(
+    active.find((o) => o.sourceId === 43001)?.salience,
+    2,
+    'highlighted GNSS siblings carry elevated salience',
+  );
+
+  // Clearing constellation highlight restores normal whole-sky detection labels.
+  state._constellationHighlight = null;
+  state._trackedNorad = null;
+  const restored = parts.controls.methods.getDetectableObjects();
+  assert.deepEqual(
+    restored.map((o) => o.sourceId).sort((a, b) => a - b),
+    [36287, 36585, 43001, 44804, 53355],
+  );
+});
