@@ -263,9 +263,13 @@ export const satellitePassWorkflow = defineWorkflow({
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
     // No setting given (a host's own start) is the ISS; an emptied box is not.
-    const satellite = String(params.satellite ?? 'ISS').trim();
+    const typed = String(params.satellite ?? 'ISS').trim();
     const category =
       params.category && params.category !== 'any' ? params.category : null;
+    // Setup's ISS left in the box when a category is picked: the ISS is in
+    // no category but stations, so the category is what was asked for.
+    const satellite =
+      category && category !== 'stations' && /^iss$/i.test(typed) ? '' : typed;
     if (!satellite && !category)
       throw new ToolError(
         'invalid_arguments',
@@ -372,10 +376,11 @@ export const satellitePassWorkflow = defineWorkflow({
   },
 });
 
-// A passes list searches a whole category; Starlink's thousands and "any"
-// are left to Next satellite pass.
+// A passes list searches a whole category in low orbit; Starlink's
+// thousands and "any" are left to Next satellite pass, and Telecom (GPS,
+// Galileo, GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
-  (option) => option.value !== 'any' && option.value !== 'starlink',
+  (option) => !['any', 'starlink', 'telecom'].includes(option.value),
 );
 
 /** What a pass row says it can do for the place, by its coverage. */
@@ -422,13 +427,24 @@ function scopeRadiusKm(scope) {
   return Number.isFinite(km) ? Math.min(1000, Math.round(km * 10) / 10) : 0;
 }
 
+/**
+ * The sun's lowest angle for a daylight picture, in degrees: the pass
+ * list's own (DAYLIGHT_SUN_DEG, src/data/satellitePasses.js), kept here so
+ * workflows don't load the orbit library.
+ */
+const IMAGE_SUN_DEG = 5;
+
 /** One pass row of a Satellite passes run, and the path it draws. */
 function passEvidence(row, section) {
   const covered = COVERAGE_TEXT[row.coverage];
   // A past daylight pass with the place in the swath of a satellite whose
-  // images are open: Recent Imagery can show that day's image.
+  // images are open: Recent Imagery can show that day's image. A sensor that
+  // also images at night (VIIRS) is in its swath in the dark too, but the
+  // picture Recent Imagery shows is the day one.
   const archive =
-    section === 'recent' && row.coverage === 'swath'
+    section === 'recent' &&
+    row.coverage === 'swath' &&
+    row.sun_elevation_deg >= IMAGE_SUN_DEG
       ? archiveSatelliteByNorad(row.norad)
       : null;
   return {

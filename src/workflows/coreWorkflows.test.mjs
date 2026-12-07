@@ -330,6 +330,26 @@ test('a run with no settings is for the ISS; an emptied name with Any category i
   });
 });
 
+test('Setup’s ISS left in the box with a category other than stations searches the category', () => {
+  const [def] = CORE_WORKFLOWS.filter(
+    (item) => item.workflowId === 'satellite_pass',
+  );
+  const scope = { kind: 'aoi', geometry: 'point', positions: [austin] };
+  const named = (params) => def.toArgs(params, scope).satellite ?? null;
+  assert.equal(named({ category: 'imaging', satellite: 'ISS' }), null);
+  assert.equal(named({ category: 'starlink', satellite: ' iss ' }), null);
+  assert.equal(
+    def.toArgs({ category: 'imaging', satellite: 'ISS' }, scope).category,
+    'imaging',
+  );
+  assert.equal(named({ category: 'stations', satellite: 'ISS' }), 'ISS');
+  assert.equal(named({ category: 'any', satellite: 'ISS' }), 'ISS');
+  assert.equal(
+    named({ category: 'imaging', satellite: 'Sentinel-2' }),
+    'Sentinel-2',
+  );
+});
+
 test('no pass in the window is a note, not a failure', async () => {
   const runs = setup();
   const run = runs.start({
@@ -438,29 +458,35 @@ test('satellite passes over a drawn point: coming up and recent rows, each with 
   );
 });
 
-test('satellite passes asks for a category it can list; Starlink and Any are left to Next satellite pass', async () => {
+test('satellite passes asks for a category it can list; Starlink and Any are left to Next satellite pass, Telecom has none low enough', async () => {
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',
   );
   const options = def.controls
     .find((control) => control.param === 'category')
     .options.map((option) => option.value);
-  assert.deepEqual(options, ['stations', 'imaging', 'telecom', 'probes']);
+  assert.deepEqual(options, ['stations', 'imaging', 'probes']);
   const scope = {
     kind: 'aoi',
     geometry: 'point',
     positions: [{ lat: 1, lon: 2 }],
   };
   assert.equal(def.toArgs({ category: 'starlink' }, scope).category, 'imaging');
+  assert.equal(def.toArgs({ category: 'telecom' }, scope).category, 'imaging');
   assert.deepEqual(
     def.toArgs(
-      { category: 'telecom', satellite: ' GPS ', hoursAhead: 6, hoursBack: 0 },
+      {
+        category: 'stations',
+        satellite: ' Tiangong ',
+        hoursAhead: 6,
+        hoursBack: 0,
+      },
       scope,
     ),
     {
       location: { lat: 1, lon: 2 },
-      category: 'telecom',
-      satellite: 'GPS',
+      category: 'stations',
+      satellite: 'Tiangong',
       hours_ahead: 6,
       hours_back: 0,
       min_elevation_deg: 10,
@@ -642,7 +668,7 @@ test('a past pass in the swath of an open-archive satellite offers its picture o
   const [def] = CORE_WORKFLOWS.filter(
     (item) => item.workflowId === 'satellite_passes',
   );
-  const row = (satellite, norad, coverage, closest) => ({
+  const row = (satellite, norad, coverage, closest, sun = 30) => ({
     satellite,
     norad,
     coverage,
@@ -656,7 +682,7 @@ test('a past pass in the swath of an open-archive satellite offers its picture o
     set_direction: 'S',
     closest_km: 40,
     off_nadir_deg: 3,
-    sun_elevation_deg: 30,
+    sun_elevation_deg: sun,
     track: [],
   });
   const recent = [
@@ -664,6 +690,8 @@ test('a past pass in the swath of an open-archive satellite offers its picture o
     row('LANDSAT 9', 49260, 'swath-dark', '2026-12-06T03:00:00Z'),
     row('ICEYE-X37', 52762, 'reach', '2026-12-06T09:00:00Z'),
     row('NOAA 21 (JPSS-2)', 54234, 'swath', '2026-12-05T11:00:00Z'),
+    // VIIRS images at night too, but Recent Imagery shows its day picture.
+    row('NOAA 21 (JPSS-2)', 54234, 'swath', '2026-12-05T01:00:00Z', -30),
   ];
   const { evidence } = def.collect(
     {
@@ -687,6 +715,7 @@ test('a past pass in the swath of an open-archive satellite offers its picture o
       null,
       null,
       { satellite: 'N21', day: '2026-12-05' },
+      null,
     ],
     'only past daylight passes in the swath, never one still to come',
   );

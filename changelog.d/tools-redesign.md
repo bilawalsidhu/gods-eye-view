@@ -12,7 +12,8 @@
   counts down to the pass, and has Path, which draws its ground track on the
   map. A constellation's passes sit together under its name, folded to the
   first. The sensor data adds MetOp, FengYun-3, StriX, QPS-SAR, PAZ,
-  RADARSAT-2, SAOCOM, Gaofen-6, -7 and -14 and four geostationary imagers. A recent pass of Sentinel-2, Landsat 8/9 or NOAA-21 has Image, which
+  RADARSAT-2, SAOCOM, Gaofen-6, -7 and -14 and four geostationary imagers. A
+  recent daylight pass of Sentinel-2, Landsat 8/9 or NOAA-21 has Image, which
   opens Recent Imagery on that satellite's day. Recent Imagery names each
   day's satellites and filters its days by satellite. Draw adds Rectangle
   (drag or two clicks) and Freehand (draw with the button held down), and

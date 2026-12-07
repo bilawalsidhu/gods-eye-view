@@ -86,6 +86,31 @@ test('an outline becomes a drawn-style area ring in lon, lat order', async () =>
   ]);
 });
 
+test('a pass path across the antimeridian is drawn whole, its longitudes wrapped', async () => {
+  const board = fakeBoard();
+  annotationOverlay(board)({
+    kind: 'track',
+    // satellitePasses keeps a track's longitudes continuous: past 180.
+    positions: [
+      { lat: -20, lon: 178.6 },
+      { lat: -18, lon: 180.2 },
+      { lat: -16, lon: 181.0 },
+      { lat: -14, lon: 190.5 },
+    ],
+  });
+  await settle();
+  const tenths = (x) => Math.round(x * 10) / 10;
+  assert.deepEqual(
+    board.calls[0].specs[0].path.map((p) => p.map(tenths)),
+    [
+      [178.6, -20],
+      [-179.8, -18],
+      [-179, -16],
+      [-169.5, -14],
+    ],
+  );
+});
+
 test("a pin the board matched to someone else's mark is not removed with the run", async () => {
   const board = fakeBoard({ duplicateOf: 'users-pin' });
   const remove = annotationOverlay(board)({
@@ -223,6 +248,32 @@ test('every shown drawn shape is a place to run on, newest first, with its size'
   );
   assert.match(drawn[0].detail, /^5.?000.m² · perimeter 290.m$/u);
   assert.match(drawn[1].detail, /^26.8.ha · perimeter 2.1.km$/u);
+});
+
+test('a drawn shape whose card is open is first, as the shape, not its centre point', () => {
+  const view = { rect: { west: 0, south: 0, east: 2, north: 2 } };
+  const older = area({ id: 'a1', name: 'Yard' });
+  const newer = area({ id: 'a2', name: 'Depot' });
+  const scopes = runScopes({
+    // Its card on Inspect (src/ui/placeCard.js drawnPlaceIdentity).
+    card: {
+      title: 'Yard',
+      identity: { layerId: 'place', id: 'drawn:a1', lat: 11, lon: 22 },
+    },
+    marks: [older, newer],
+    view,
+  });
+  assert.deepEqual(
+    scopes.map(({ key, selected = false }) => [key, selected]),
+    [
+      ['drawn:a1', true],
+      ['drawn', false],
+      ['view', false],
+    ],
+    'no "Selected" point; the newest keeps its key',
+  );
+  assert.equal(scopes[0].scope.geometry, 'polygon');
+  assert.equal(scopes[0].label, 'Drawn: Yard');
 });
 
 test('a dropped pin is the drawn place, as a point, and the newest drawing wins', () => {

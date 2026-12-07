@@ -97,7 +97,9 @@ export async function runWorkflowAction(
     // observer for a satellite pass).
     scope = (
       where
-        ? options.find((o) => o.key === where)
+        ? options.find(
+            (o) => o.key === where || (where === 'selected' && o.selected),
+          )
         : options.find((o) => scopeFits(def, o.scope))
     )?.scope;
     if (!scope)

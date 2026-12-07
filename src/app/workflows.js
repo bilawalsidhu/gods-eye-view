@@ -12,6 +12,7 @@ import {
   drawMarkGeometry,
 } from '../annotations/drawMarks.js';
 import { entityKind } from '../data/entityContext.js';
+import { wrapLon } from '../geoDistance.js';
 import {
   CORE_WORKFLOWS,
   pathFrame,
@@ -59,7 +60,9 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
             ? {
                 type: 'route',
                 manual: true,
-                path: artifact.positions.map((p) => [p.lon, p.lat]),
+                // A pass's track runs past ±180° to stay continuous; the
+                // board takes only [-180, 180] and draws the short way.
+                path: artifact.positions.map((p) => [wrapLon(p.lon), p.lat]),
                 label: artifact.label || '',
                 color: 'amber',
               }
@@ -150,14 +153,21 @@ export function drawnScope(marks = []) {
  * in it is no place.
  * @param {{card?: object, view?: object, marks?: object[]}} now
  * @returns {{key: string, label: string, detail?: string, markId?: string,
- *   scope: object}[]}
+ *   selected?: boolean, scope: object}[]}
  */
 export function runScopes({ card, view, marks } = {}) {
   const scopes = [];
   const identity = card?.identity;
   const lat = identity?.lat ?? card?.lat;
   const lon = identity?.lon ?? card?.lon;
+  // A drawn shape's own card (src/ui/placeCard.js drawnPlaceIdentity): the
+  // shape is the place, listed first below, not a point at its centre.
+  const selectedMarkId =
+    typeof identity?.id === 'string' && identity.id.startsWith('drawn:')
+      ? identity.id.slice('drawn:'.length)
+      : null;
   if (
+    !selectedMarkId &&
     identity?.layerId &&
     identity.id != null &&
     Number.isFinite(lat) &&
@@ -177,16 +187,20 @@ export function runScopes({ card, view, marks } = {}) {
       },
     });
   }
-  // Every drawn shape, the newest first under its own key `drawn`; each
-  // carries its size for Setup to show.
-  drawnScopes(marks).forEach(({ mark, scope }, index) =>
-    scopes.push({
-      key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
-      label: t('Drawn: {name}', { name: scope.name }),
-      detail: drawMarkMeasure(mark),
-      markId: mark.id,
-      scope,
-    }),
+  // Every drawn shape, the newest under its own key `drawn`: the one whose
+  // card is open first, marked `selected`, then newest first; each carries
+  // its size for Setup to show.
+  const drawn = drawnScopes(marks).map(({ mark, scope }, index) => ({
+    key: index === 0 ? 'drawn' : `drawn:${mark.id}`,
+    label: t('Drawn: {name}', { name: scope.name }),
+    detail: drawMarkMeasure(mark),
+    markId: mark.id,
+    ...(mark.id === selectedMarkId ? { selected: true } : {}),
+    scope,
+  }));
+  scopes.push(
+    ...drawn.filter((option) => option.selected),
+    ...drawn.filter((option) => !option.selected),
   );
   const rect = view?.rect;
   if (
