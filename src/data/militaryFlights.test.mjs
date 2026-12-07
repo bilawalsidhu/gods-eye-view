@@ -673,6 +673,36 @@ test('real military track path creates no native label and publishes every cache
       militaryFlightsLayer.getParams().selectedMilitaryTrackingId,
       'late005',
     );
+
+    // A low aircraft selected: the ground under it is asked for at once.
+    const asked = [];
+    globalThis.fetch = async (...request) => {
+      asked.push(JSON.stringify(request));
+      return { ok: false };
+    };
+    _addMilitaryTrackingCandidateForTest({
+      icao24: 'low001',
+      icon: {
+        ...billboard,
+        position: Cesium.Cartesian3.fromDegrees(-80.321, 26.654, 30),
+      },
+      meta: {
+        ...FULL_INFO,
+        callsign: 'LOW1',
+        rawLat: 26.654,
+        rawLon: -80.321,
+        renderAltitudeM: 30,
+      },
+      history: [],
+    });
+    assert.equal(
+      militaryFlightsLayer.trackById('low001', { origin: 'user' }),
+      true,
+    );
+    assert.ok(
+      asked.some((request) => /26\.654/.test(request)),
+      `the ground under a low selected aircraft is asked for: ${asked}`,
+    );
   } finally {
     militaryFlightsLayer.stopTracking();
     viewer.scene.preUpdate.raiseEvent();
