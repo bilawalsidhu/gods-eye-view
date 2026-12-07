@@ -38,6 +38,8 @@ export function createState({ sweepClock, overlayHost }) {
     _activeStemIds: new Set(),
     /** Close-zoom candidate records with valid named labels (for live stem sync). */
     _closeStemCandidates: [],
+    /** Whether the latest sweep had more close-zoom candidates than `CABLE_STEM_MAX_COUNT`. */
+    _closeStemCapOverflow: false,
     /** Records whose label was placed below its anchor; kept flush until next sweep to avoid oscillation. */
     _stemSuppressedIds: new Set(),
     /** Consecutive frames an already-active stem saw a transient null paintRect (prevents 1-frame collapse). */

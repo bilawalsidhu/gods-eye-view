@@ -9,12 +9,18 @@ import { horizonFrom } from '../../geo/horizon.js';
 import { densifyRhumb } from '../../geo/rhumb.js';
 import { clone, distance, toRadians } from '../../geo/vector.js';
 import { cssColor, withAlpha } from '../../render/color.js';
-import { cameraOf, canvasOf, drawOf } from '../../render/rendererOf.js';
+import {
+  cameraOf,
+  canvasOf,
+  drawOf,
+  findFrame,
+} from '../../render/rendererOf.js';
 import {
   clampLabel,
   createCableNameCard,
   createCableOverlayEntry,
   isCoordinateFallbackLabel,
+  isPillSkeweredBelow,
   stemElevationFactor,
   updateCableReferenceStem,
   selectCableReferenceLabelWinners,
@@ -99,18 +105,6 @@ const LINE_HORIZON_PROBE_STEP = 15;
 
 /** Consecutive missing paintRect frames tolerated before dropping an already-active stem. */
 const ACTIVE_STEM_MISS_GRACE_FRAMES = 3;
-
-/**
- * Whether a painted overlay pill was placed directly below its anchor over the
- * vertical stem (skewered). Side-placed or viewport-clamped above pills return false.
- */
-function isPillSkeweredBelow(rect) {
-  return (
-    rect.y >= rect.anchorY + 2 &&
-    rect.x <= rect.anchorX + 2 &&
-    rect.x + rect.w >= rect.anchorX - 2
-  );
-}
 
 /**
  * Sample evenly spaced ECEF probes along a densified line plus its bounding
@@ -285,6 +279,40 @@ function rhumbPath(
 }
 
 export function createRendering({ state, source = null }) {
+  /**
+   * Request a single render when the host's post-render painted visibility
+   * snapshot changes a close-zoom stem's eligibility (so a settled camera
+   * immediately syncs newly painted or newly hidden stems, with zero idle spin).
+   */
+  function onPaintedVisibilityChange() {
+    if (!state._enabled || !state._loaded || !state._viewer || !state._sets) {
+      return;
+    }
+    const candidates = state._closeStemCandidates;
+    if (!candidates.length) return;
+    const selId = state._selected ? (selectedRecord()?.id ?? null) : null;
+    for (let i = 0; i < candidates.length; i++) {
+      const record = candidates[i];
+      if (
+        record.id === selId ||
+        !record.visible ||
+        !record.label ||
+        record.coordinateFallback ||
+        record.distanceM >= CABLE_STEM_MAX_DISTANCE_M
+      ) {
+        continue;
+      }
+      const wantsStem =
+        state._overlayPublisher.isPainted(record.id) &&
+        !state._overlayPublisher.isSkewered(record.id) &&
+        !state._stemSuppressedIds.has(record.id);
+      if (wantsStem !== state._activeStemIds.has(record.id)) {
+        findFrame(state._viewer)?.requestRender('submarine-cables');
+        return;
+      }
+    }
+  }
+
   /** Make the layer's draw sets on the viewer's renderer (once). */
   function attach(viewer) {
     if (state._sets || !viewer) return;
@@ -316,10 +344,12 @@ export function createRendering({ state, source = null }) {
     };
     state._setIds = new Set(Object.values(state._sets).map((set) => set.id));
     state._picks = new Map([...state._setIds].map((id) => [id, new Map()]));
+    state._overlayPublisher.setVisibilityListener(onPaintedVisibilityChange);
   }
 
   /** Dispose the draw sets (destroy); `attach` makes new ones. */
   function detach() {
+    state._overlayPublisher.setVisibilityListener(null);
     if (!state._sets) return;
     for (const set of Object.values(state._sets)) set.dispose();
     state._sets = null;
@@ -344,6 +374,7 @@ export function createRendering({ state, source = null }) {
     state._activeStemRecords.clear();
     state._activeStemIds.clear();
     state._closeStemCandidates = [];
+    state._closeStemCapOverflow = false;
     state._stemSuppressedIds.clear();
     state._stemMissCounts.clear();
     state._lastActiveStemEye = null;
@@ -644,6 +675,7 @@ export function createRendering({ state, source = null }) {
     state._activeStemRecords.clear();
     state._activeStemIds.clear();
     state._closeStemCandidates = [];
+    state._closeStemCapOverflow = false;
     state._stemSuppressedIds.clear();
     state._stemMissCounts.clear();
     state._lastActiveStemEye = null;
@@ -757,7 +789,10 @@ export function createRendering({ state, source = null }) {
     capOverflow,
     draw = true,
   }) {
-    const canInspectPaint = state._overlayPublisher.hasPaintRect();
+    const canInspectPaint =
+      state._overlayPublisher.hasPaintRect() ||
+      state._overlayPublisher.hasPaintedVisibility();
+    const hasVisibility = state._overlayPublisher.hasPaintedVisibility();
     const closeCohort = state._closeStemCandidates;
     const rankByRecord = new Map();
     const nextActiveRecords = new Set();
@@ -771,21 +806,7 @@ export function createRendering({ state, source = null }) {
       if (canInspectPaint) {
         if (state._stemSuppressedIds.has(record.id)) continue;
         const rect = state._overlayPublisher.paintRect(record.id);
-        if (!rect) {
-          // Absorb transient 1–2 frame paintRect misses on already-active stems
-          // during fast close-up orbits so stems never collapse and snap back.
-          if (state._activeStemRecords.has(record)) {
-            const misses = (state._stemMissCounts.get(record.id) ?? 0) + 1;
-            if (misses < ACTIVE_STEM_MISS_GRACE_FRAMES) {
-              state._stemMissCounts.set(record.id, misses);
-            } else {
-              state._stemMissCounts.delete(record.id);
-              continue;
-            }
-          } else {
-            continue;
-          }
-        } else {
+        if (rect) {
           state._stemMissCounts.delete(record.id);
           // Only suppress when the pill is genuinely placed below its anchor
           // across the vertical stem (never false-trigger on side or clamped-top pills).
@@ -793,6 +814,31 @@ export function createRendering({ state, source = null }) {
             state._stemSuppressedIds.add(record.id);
             continue;
           }
+        } else if (hasVisibility) {
+          // `worldOverlay.invalidateHost()` clears `_paintRectByKey` between
+          // postRender and preRender (on `moveEnd`, `LOAD COMPLETE`, UI chrome
+          // resize, or any layer's `setOverlayEntries`). Trust the host's
+          // durable `onVisibilityChange` snapshot so settled close-zoom stems
+          // never collapse when the per-frame paint-rect cache is invalidated.
+          state._stemMissCounts.delete(record.id);
+          if (!state._overlayPublisher.isPainted(record.id)) continue;
+          if (state._overlayPublisher.isSkewered(record.id)) {
+            state._stemSuppressedIds.add(record.id);
+            continue;
+          }
+        } else if (state._activeStemRecords.has(record)) {
+          // Fallback for hosts exposing only `paintRect` (without
+          // `onVisibilityChange`): absorb transient 1–2 frame misses on
+          // already-active stems so they never collapse and snap back.
+          const misses = (state._stemMissCounts.get(record.id) ?? 0) + 1;
+          if (misses < ACTIVE_STEM_MISS_GRACE_FRAMES) {
+            state._stemMissCounts.set(record.id, misses);
+          } else {
+            state._stemMissCounts.delete(record.id);
+            continue;
+          }
+        } else {
+          continue;
         }
       }
       rankByRecord.set(record, rank);
@@ -960,7 +1006,9 @@ export function createRendering({ state, source = null }) {
       !state._lastActiveStemEye ||
       distance(cameraPos, state._lastActiveStemEye) ** 2 >
         ACTIVE_STEM_CAMERA_EPSILON_SQ;
-    const canInspectPaint = state._overlayPublisher.hasPaintRect();
+    const canInspectPaint =
+      state._overlayPublisher.hasPaintRect() ||
+      state._overlayPublisher.hasPaintedVisibility();
     if (!moved && !canInspectPaint) return;
 
     const canvasHeight = canvasOf(state._viewer)?.clientHeight || 1080;
@@ -975,7 +1023,7 @@ export function createRendering({ state, source = null }) {
       canvasHeight,
       fovy,
       horizon,
-      capOverflow: state._closeStemCandidates.length >= CABLE_STEM_MAX_COUNT,
+      capOverflow: state._closeStemCapOverflow,
       draw: true,
     });
   }
@@ -1038,6 +1086,7 @@ export function createRendering({ state, source = null }) {
     );
     const capOverflow = candidates.length > CABLE_STEM_MAX_COUNT;
     state._closeStemCandidates = candidates.slice(0, CABLE_STEM_MAX_COUNT);
+    state._closeStemCapOverflow = capOverflow;
     state._stemSuppressedIds.clear();
 
     const result = syncStemCohort({
