@@ -93,7 +93,8 @@ const modeOptions = computed(() =>
       ><template #filter
         ><CityFilterChips
           v-if="view.satellite"
-          class="ri-satellites"
+          class="ri-satellites ri-satellites--wrap"
+          wrap
           :cities="view.satellite.names"
           :model-value="view.satellite.chosen"
           :label="t('Satellite')"
