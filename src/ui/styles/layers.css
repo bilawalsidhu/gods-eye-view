@@ -814,28 +814,29 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-family: var(--font-sans);
+  gap: 8px;
 }
-/* Sizes as the Runs mockup: a 17px heading, 13px fields and words. */
+/* Text at Context's sizes: the heading as a card's title. */
 .run-setup .run-setup__head {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: rgba(240, 247, 250, 0.96);
-  font-size: 17px;
+  font-family: var(--font-mono);
+  font-size: 1rem;
   font-weight: 600;
+  letter-spacing: 0.02rem;
 }
 .run-setup__close-word {
   margin-inline-start: auto;
-  min-height: 28px;
-  padding: 4px;
+  padding: 2px 4px;
   border: 0;
   background: none;
-  color: #7ce3f2;
-  font-family: var(--font-sans);
-  font-size: 13px;
+  color: rgba(199, 214, 222, 0.75);
+  font-family: var(--font-mono);
+  font-size: 9px;
   font-weight: 400;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
   cursor: pointer;
 }
 .run-setup__close-word:hover,
@@ -851,8 +852,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__new-area-label {
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  font-size: 9px;
+  letter-spacing: 1.2px;
   text-transform: uppercase;
 }
 .run-setup__new-area-shapes {
@@ -863,21 +864,21 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 /* Draw's pictograms, one row: each a square, named by its tooltip. */
 .run-setup .run-setup__new-area-shapes .ui-button--action {
   flex: 0 0 auto;
-  width: 36px;
-  min-height: 36px;
+  width: 1.9rem;
+  min-height: 1.9rem;
   padding: 0;
   justify-content: center;
 }
 .run-setup__new-area-shapes .material-symbols-outlined {
-  font-size: 20px;
+  font-size: 1.05rem;
 }
 /* New area's colour: a circle after the shapes; open, Draw's five colours
    in a line under the row. */
 .run-setup .run-setup__color {
   flex: 0 0 auto;
   align-self: center;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   margin-inline-start: 4px;
   padding: 0;
   border: 2px solid rgba(255, 255, 255, 0.55);
@@ -916,20 +917,20 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__drawing {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px;
   border: 1px solid rgba(0, 212, 255, 0.45);
-  border-radius: 8px;
-  background: rgba(0, 212, 255, 0.08);
+  border-radius: 7px;
+  background: rgba(0, 212, 255, 0.06);
 }
 .run-setup__drawing-head {
   margin: 0;
-  font-size: 14px;
+  color: var(--accent);
+  font-size: 0.7rem;
   font-weight: 600;
 }
 .run-setup .run-setup__cancel-drawing {
   align-self: flex-start;
-  min-height: 32px;
 }
 .run-setup__summary,
 .run-setup__place-detail,
@@ -950,9 +951,9 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__fields {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   padding: 4px 0 8px;
-  font-size: 13px;
+  font-size: 0.7rem;
   color: var(--text-secondary);
 }
 .run-setup__field {
@@ -977,8 +978,8 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  padding: 8px 10px;
+  border-radius: 6px;
+  padding: 4px 6px;
 }
 .run-setup__foot {
   position: sticky;
@@ -1003,20 +1004,21 @@ body.recording-mode #right-context-rail > [data-panel-id] {
   justify-content: center;
   gap: 6px;
   width: 100%;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 8px;
-  font-family: var(--font-sans);
-  font-size: 13px;
+  min-height: 1.9rem;
+  padding: 0 0.6rem;
+  border-radius: var(--gev-tool-radius);
+  font-family: var(--font-mono);
+  font-size: var(--gev-tool-font-size);
   font-weight: 600;
-  letter-spacing: normal;
+  letter-spacing: var(--gev-tool-tracking);
+  text-transform: uppercase;
   color: var(--accent);
   border-color: rgba(0, 212, 255, 0.45);
   background: rgba(0, 212, 255, 0.08);
 }
 #global-context-panel .run-setup__run .ui-icon,
 #global-context-panel .run-setup__run .material-symbols-outlined {
-  font-size: 18px;
+  font-size: 0.95rem;
 }
 
 /* A drawn shape's card: the workflows that fit it, under its actions. */
