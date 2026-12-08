@@ -201,6 +201,47 @@ test('a successful nearby recovery resolves after a geocoder miss', async () => 
   assert.equal(viewer.flights.length, 1);
 });
 
+test('a fallback administrative region is not replaced by near-view recovery', async () => {
+  const viewer = stubViewer();
+  let recoveries = 0;
+
+  const result = await searchAndFlyTo(viewer, 'California', {
+    placeSearch: {
+      async geocode() {
+        return {
+          place: {
+            lat: 36.7014631,
+            lng: -118.755997,
+            label: 'California, United States',
+            types: ['administrative_area_level_1', 'political'],
+            viewport: {
+              southwest: { lat: 32.5295236, lng: -124.482003 },
+              northeast: { lat: 42.009499, lng: -114.1307816 },
+            },
+          },
+          answered: true,
+          fallbackUsed: true,
+        };
+      },
+    },
+    recoverNearView: async () => {
+      recoveries += 1;
+      return {
+        lat: 37.8115,
+        lon: -122.4889,
+        label: 'Nearby precise place',
+        types: ['point_of_interest'],
+      };
+    },
+  });
+
+  assert.equal(recoveries, 0);
+  assert.equal(result.label, 'California, United States');
+  assert.equal(result.navigationMode, 'region-overview');
+  assert.equal(result.outlineUnavailable, undefined);
+  assert.equal(viewer.flights.length, 1);
+});
+
 test('a geocoder miss returns null even over a namesake region', async () => {
   for (const answered of [true, false]) {
     const viewer = alpsViewer();

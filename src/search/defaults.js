@@ -61,14 +61,14 @@ export function createDefaultPlaceSearch({
                 );
               },
             }),
-            createPhotonGeocoder({ fetchImpl, endpoint: endpoints.photon }),
-            // Last resort: the local Nominatim route, which answers with no key when
-            // neither of the two above did. It speaks the same result shape, so it
-            // rides the existing Google adapter rather than needing its own.
+            // Prefer the local Nominatim proxy before the public Photon service.
+            // Photon can become unreachable and consume the search timeout.
             createGoogleGeocoder({
-              request(query, { bias, signal }) {
+              request(query, { signal }) {
+                // Nominatim treats bounds as a hard geographic restriction.
+                // This final fallback must remain global so a search for a
+                // distant country, state, or city can leave the current view.
                 const params = new URLSearchParams({ q: query });
-                if (bias) params.set('bounds', bias);
                 return fetchImpl(
                   `${endpoints.nominatim || '/api/geocode'}?${params}`,
                   {
@@ -77,6 +77,8 @@ export function createDefaultPlaceSearch({
                 );
               },
             }),
+            // Keep Photon as the final courtesy-service fallback.
+            createPhotonGeocoder({ fetchImpl, endpoint: endpoints.photon }),
           ]),
     ],
   });

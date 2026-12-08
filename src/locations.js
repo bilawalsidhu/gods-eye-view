@@ -328,15 +328,20 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   // geocoder read too broadly; a typed coordinate or a bundled name has no
   // ambiguity to rescue, and letting a nearby Places hit win would send an
   // operator who typed "43.1731, -79.0384" to whatever is closest instead.
-  const recovered = result?.exact
-    ? null
-    : await (options.recoverNearView || placesNearViewRecovery)(
-        viewer,
-        query,
-        result && !outcome.fallbackUsed ? { lat, lon: lng } : null,
-        signal,
-        placeSearch,
-      );
+  const resolvedNavigationMode = geocodeNavigationMode(result?.types || []);
+  // A valid country/state/county answer is already authoritative. Nearby
+  // recovery is for ambiguous landmarks and misses, and must not replace a
+  // distant administrative region with something near the current camera.
+  const recovered =
+    result?.exact || resolvedNavigationMode === 'region-overview'
+      ? null
+      : await (options.recoverNearView || placesNearViewRecovery)(
+          viewer,
+          query,
+          result && !outcome.fallbackUsed ? { lat, lon: lng } : null,
+          signal,
+          placeSearch,
+        );
   signal?.throwIfAborted();
   if (recovered) {
     lat = recovered.lat;
