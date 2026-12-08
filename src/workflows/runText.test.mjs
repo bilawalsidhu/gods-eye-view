@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setLocale } from '../i18n/index.js';
-import { runName, runStatusText } from './runText.js';
+import { nextPassOf, runName, runSettingsText, runStatusText } from './runText.js';
 
 const failed = (code, message) => ({
   status: 'failed',
@@ -46,4 +46,38 @@ test('a run’s name: the person’s own, else its place and workflow', () => {
   assert.equal(runName(run), 'Area 3 · Satellite passes');
   assert.equal(runName({ ...run, name: 'Port watch' }), 'Port watch');
   assert.equal(runName({ ...run, placeName: null }), 'Drawn area · Satellite passes');
+});
+
+test('the next pass is the first coming-up pass not over yet', () => {
+  const pass = (label, from, to, section = 'upcoming') => ({ label, section, window: { from, to } });
+  const run = {
+    evidence: [
+      pass('OLD', '2026-12-08T09:00:00Z', '2026-12-08T09:10:00Z', 'recent'),
+      pass('DONE', '2026-12-08T10:00:00Z', '2026-12-08T10:10:00Z'),
+      pass('S2C', '2026-12-08T13:40:00Z', '2026-12-08T13:50:00Z'),
+      pass('L9', '2026-12-08T16:00:00Z', '2026-12-08T16:10:00Z'),
+    ],
+  };
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  assert.equal(nextPassOf(run, now).label, 'S2C');
+  assert.equal(nextPassOf(run, Date.parse('2026-12-08T13:45:00Z')).label, 'S2C', 'under way');
+  assert.equal(nextPassOf({ evidence: [] }, now), null);
+});
+
+test('a run’s settings in words, in its controls’ order, only those shown', () => {
+  const def = {
+    controls: [
+      { param: 'category', kind: 'select', options: [{ value: 'imaging', label: 'Imaging' }, { value: 'radar', label: 'Radar' }] },
+      { param: 'hoursAhead', kind: 'number', label: 'Hours ahead' },
+      { param: 'night', kind: 'toggle', label: 'At night too' },
+      { param: 'kinds', kind: 'chips', options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] },
+      { param: 'minPeak', kind: 'number', label: 'Lowest peak', when: { param: 'category', value: 'radar' } },
+    ],
+  };
+  assert.equal(
+    runSettingsText(def, { category: 'imaging', hoursAhead: 24, night: false, kinds: ['b', 'a'], minPeak: 30 }),
+    'Imaging, Hours ahead 24, Alpha, Beta',
+  );
+  assert.equal(runSettingsText(def, { category: 'radar', night: true }), 'Radar, At night too');
+  assert.equal(runSettingsText(null, {}), '');
 });

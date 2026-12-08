@@ -1,6 +1,6 @@
 // src/ui/views/panels/RunDetailLive.test.mjs — a live workflow's run in
 // Context ▸ Runs: its own results panel in place of the evidence list, a
-// Live tag while it holds the map, and Edit and Remove.
+// Live tag while it holds the map, and the buttons every run has.
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,7 +95,7 @@ async function mount(t) {
 
 const $ = (selector) => document.querySelector(selector);
 
-test('a live run shows its panel, Live, Edit and Remove', async (t) => {
+test('a live run shows its panel, Live, and the same buttons as any run', async (t) => {
   const { run } = await mount(t);
   const panel = $(`[data-stub-panel="${run.runId}"]`);
   assert.equal(Boolean(panel), true, 'the workflow’s own panel shows');
@@ -103,8 +103,9 @@ test('a live run shows its panel, Live, Edit and Remove', async (t) => {
   assert.equal(Boolean($('.run-detail [data-run-live]')), true);
   assert.equal(Boolean($('[data-run-action="edit"]')), true);
   assert.equal(Boolean($('[data-run-action="clear"]')), true);
-  for (const action of ['again', 'setup', 'overlays'])
-    assert.equal(Boolean($(`[data-run-action="${action}"]`)), false, action);
+  for (const action of ['again', 'overlays'])
+    assert.equal(Boolean($(`[data-run-action="${action}"]`)), true, action);
+  assert.equal(Boolean($('[data-run-action="setup"]')), false);
 });
 
 test('Edit opens Setup on the run’s own place', async (t) => {

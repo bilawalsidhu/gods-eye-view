@@ -1654,11 +1654,145 @@
   color: #ffb86b;
 }
 
-.run-detail__actions,
 .run-detail__item-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
+}
+
+/* "‹ All runs": back to the list, in words. */
+.run-detail__back {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: rgba(199, 214, 222, 0.75);
+  font-size: 0.64rem;
+  cursor: pointer;
+}
+.run-detail__back:hover,
+.run-detail__back:focus-visible {
+  color: var(--accent);
+}
+
+/* The run's name with Rename beside it; renaming, a field in its place. */
+.run-detail__head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.run-detail__rename input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+/* Run again on a row of its own; Edit, Hide on map and Remove below it, each
+   a full-size button with its word. */
+.run-detail__buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.run-detail__again .ui-button--action {
+  width: 100%;
+  min-height: 30px;
+}
+.run-detail__actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.run-detail__actions[data-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.run-detail__actions .ui-button--action {
+  min-height: 30px;
+  padding-inline: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-detail__actions [data-run-action='clear']:not(:hover) {
+  color: #ff9a9a;
+  border-color: rgba(255, 114, 114, 0.45);
+}
+
+/* A passes run's next pass, above the list. */
+.run-detail__next {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid rgba(0, 212, 255, 0.3);
+  border-radius: 7px;
+  background: rgba(0, 212, 255, 0.06);
+}
+.run-detail__next .run-detail__section {
+  margin: 0;
+}
+.run-detail__next-head {
+  margin: 0;
+  font-size: 0.72rem;
+}
+
+/* The list: each row's name over one line about it, and Clear all. */
+.workflow-runs__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  text-align: start;
+}
+.workflow-runs__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.workflow-runs__line[data-status='failed'] {
+  color: #ffb86b;
+}
+.workflow-runs__tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 6px 6px;
+}
+.workflow-runs__confirm {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 114, 114, 0.45);
+  border-radius: 7px;
+  background: rgba(255, 88, 88, 0.06);
+  font-size: 0.66rem;
+}
+.workflow-runs__confirm p {
+  margin: 0;
+}
+.workflow-runs__confirm-ask {
+  font-weight: 500;
+}
+.workflow-runs__confirm-note {
+  color: rgba(199, 214, 222, 0.7);
+}
+.workflow-runs__confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 2px;
+}
+.workflow-runs__confirm-actions [data-runs-action='remove-all']:not(:hover) {
+  color: #ff9a9a;
+  border-color: rgba(255, 114, 114, 0.45);
 }
 
 .run-detail__item-actions .ui-button--action {

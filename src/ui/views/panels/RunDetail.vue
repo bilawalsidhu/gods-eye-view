@@ -1,18 +1,21 @@
 <script setup>
-// One run: what it started from, its state, its notes and steps, and the
-// evidence it found, each item with Fly to, Open, Path (its track drawn
-// with the run's overlays) and Image (that pass's picture in Recent Imagery)
-// where it has them, under a heading per section
-// (a passes list's coming up and recent). Within a section, a
-// constellation's items fold into its first, whose row ends in the
-// constellation's toggle; opened, the others follow as rows of their own,
-// each marked with its name. Every item starts at the same edge. All of it
-// reads the run's record; nothing here calls the workflow again. A live
-// workflow's run (registry.js `live`) shows its own panel instead, with Live
-// while it holds the map, Edit and Remove.
-import { computed, ref } from 'vue';
-import { formatNumber, t, tn, translateKnown } from '../../../i18n/index.js';
-import { formatRunTime, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
+// One run: "‹ All runs" back to the list, its name (Rename), its place,
+// time and settings in words, its state, then Run again on a row of its
+// own with Edit, Hide on map and Remove below; Cancel takes Run again's
+// place while it runs. A live workflow's run (registry.js `live`) shows its
+// own panel under them; Hide on map lets go of the map and Show on map
+// takes it again. A tool run shows a passes list's next pass, then its
+// notes and the evidence it found, each item with Fly to, Open, Path (its
+// track drawn with the run's overlays) and Image (that pass's picture in
+// Recent Imagery) where it has them, under a heading per section (a passes
+// list's coming up and recent). Within a section, a constellation's items
+// fold into its first, whose row ends in the constellation's toggle;
+// opened, the others follow as rows of their own, each marked with its
+// name. Every item starts at the same edge. All of it reads the run's
+// record; nothing here calls the workflow again.
+import { computed, nextTick, ref } from 'vue';
+import { formatNumber, t, tn } from '../../../i18n/index.js';
+import { formatRunTime, nextPassOf, runName, runSettingsText, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
 import { placeOf } from '../../../workflows/place.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
@@ -21,13 +24,12 @@ import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 
 const props = defineProps({ run: { type: Object, required: true } });
-defineEmits(['close']);
+const emit = defineEmits(['close']);
 const store = useRunsStore();
 
 const active = computed(() => props.run.status === 'queued' || props.run.status === 'running');
-const live = computed(() =>
-  props.run.live ? store.workflows.find((def) => def.workflowId === props.run.workflowId)?.live ?? null : null,
-);
+const def = computed(() => store.workflows.find((item) => item.workflowId === props.run.workflowId) ?? null);
+const live = computed(() => (props.run.live ? def.value?.live ?? null : null));
 const place = computed(() => (live.value ? placeOf(props.run.resolvedInput.scope) : null));
 const status = computed(() => runText(runStatusText(props.run)));
 const hasOverlays = computed(() => props.run.mapArtifacts.length > 0);
@@ -36,6 +38,43 @@ const busy = computed(() =>
     (other) => other.workflowId === props.run.workflowId && (other.status === 'queued' || other.status === 'running'),
   ),
 );
+const name = computed(() => runName(props.run));
+const placeText = computed(() => (props.run.placeName ? runText(props.run.placeName) : scopeLabel(props.run.resolvedInput.scope)));
+const settingsText = computed(() => runSettingsText(def.value, props.run.resolvedInput.params));
+// On the map: a live run while it holds it, a tool run while its overlays show.
+const onMap = computed(() => (props.run.live ? Boolean(props.run.liveOn) : Boolean(props.run.artifactsShown)));
+const mapToggle = computed(() => props.run.live || hasOverlays.value);
+
+// Rename in place: Enter keeps the name, Esc or leaving the field does not.
+const renaming = ref(false);
+const draft = ref('');
+const field = ref(null);
+async function startRename() {
+  draft.value = name.value;
+  renaming.value = true;
+  await nextTick();
+  field.value?.focus();
+  field.value?.select();
+}
+function saveRename() {
+  if (!renaming.value) return;
+  renaming.value = false;
+  const next = draft.value.trim();
+  // The default name typed back gives the run its default again, which
+  // follows its drawn shape's renames.
+  const fallback = runName({ ...props.run, name: null });
+  store.rename(props.run.runId, next === fallback ? '' : next);
+}
+function onRenameKey(event) {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    saveRename();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    renaming.value = false;
+  }
+}
 
 // Consecutive items of one section under its heading, and within it
 // consecutive items of one constellation (`group`) as one cluster.
@@ -85,57 +124,51 @@ const upNow = (item) => {
   return from <= now.value && now.value <= to;
 };
 
-function toggleOverlays() {
-  if (props.run.artifactsShown) store.hideArtifacts(props.run.runId);
-  else store.showArtifacts(props.run.runId);
-}
-// Setup again from this run's settings, to change one and run.
-function setupAgain() {
-  store.openSetup(props.run.workflowId, { params: props.run.resolvedInput.params });
-}
-// Setup on this run's own place and settings; its Run updates this run.
-function edit() {
-  const { workflowId, runId, resolvedInput } = props.run;
-  store.openSetup(workflowId, {
-    params: resolvedInput.params,
-    place: { label: scopeLabel(resolvedInput.scope), scope: resolvedInput.scope },
-    editRunId: runId,
-  });
-}
-function runAgain() {
-  const { workflowId, resolvedInput } = props.run;
-  store.start({ workflowId, params: resolvedInput.params, scope: resolvedInput.scope });
-}
+// A passes run's next pass, for the card above the list.
+const nextPass = computed(() => (props.run.status === 'succeeded' ? nextPassOf(props.run, now.value) : null));
 </script>
 
 <template>
   <div class="run-detail" :data-run="run.runId" :data-status="run.status">
-    <h4 class="run-detail__title">{{ translateKnown(run.title) }}</h4>
-    <p class="run-detail__scope">{{ scopeLabel(run.resolvedInput.scope) }} · <span dir="ltr">{{ formatRunTime(new Date(run.createdAt).toISOString()) }}</span></p>
+    <UiButton class="run-detail__back" data-run-action="back" data-list-back @click="emit('close')"><span aria-hidden="true">‹</span> {{ t('All runs') }}</UiButton>
+    <div v-if="renaming" class="run-detail__rename">
+      <input ref="field" v-model="draft" type="text" spellcheck="false" :aria-label="t('Run name')" @keydown="onRenameKey" @blur="renaming = false" />
+    </div>
+    <div v-else class="run-detail__head-row">
+      <h4 class="run-detail__title">{{ name }}</h4>
+      <UiButton variant="action" size="compact" class="run-detail__rename-button" data-run-action="rename" :title="t('Rename this run')" @click="startRename">{{ t('Rename') }}</UiButton>
+    </div>
+    <p class="run-detail__scope">{{ placeText }} · <span dir="ltr">{{ formatRunTime(new Date(run.createdAt).toISOString()) }}</span><template v-if="settingsText"> · {{ settingsText }}</template></p>
     <p class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">
       <span v-if="run.liveOn" class="run-detail__live" data-run-live>{{ t('Live') }}</span>{{ status }}
     </p>
-    <div v-if="live" class="run-detail__actions">
-      <UiButton variant="action" size="compact" data-run-action="edit" @click="edit">{{ t('Edit') }}</UiButton>
-      <UiButton variant="action" size="compact" data-run-action="clear" @click="store.clear(run.runId)">{{ t('Remove') }}</UiButton>
+    <div class="run-detail__buttons">
+      <div class="run-detail__again">
+        <UiButton v-if="active" variant="action" data-run-action="cancel" @click="store.cancel(run.runId)">{{ t('Cancel') }}</UiButton>
+        <UiButton v-else variant="action" data-run-action="again" :disabled="busy" @click="store.runAgain(run.runId)">{{ t('Run again') }}</UiButton>
+      </div>
+      <div class="run-detail__actions" :data-count="mapToggle ? 3 : 2">
+        <UiButton variant="action" data-run-action="edit" @click="store.editRun(run.runId)">{{ t('Edit') }}</UiButton>
+        <UiButton
+          v-if="mapToggle"
+          variant="action"
+          data-run-action="overlays"
+          :disabled="run.live && active"
+          @click="store.toggleOnMap(run.runId)"
+          >{{ onMap ? t('Hide on map') : t('Show on map') }}</UiButton
+        >
+        <UiButton variant="action" tone="danger" data-run-action="clear" @click="store.clear(run.runId)">{{ t('Remove') }}</UiButton>
+      </div>
     </div>
     <component :is="live.panel" v-if="live" :run="run" :place="place" />
     <template v-else>
-    <div class="run-detail__actions">
-      <UiButton v-if="active" variant="action" size="compact" data-run-action="cancel" @click="store.cancel(run.runId)">{{ t('Cancel') }}</UiButton>
-      <UiButton
-        v-if="hasOverlays"
-        variant="action"
-        size="compact"
-        data-run-action="overlays"
-        :pressed="Boolean(run.artifactsShown)"
-        @click="toggleOverlays"
-        >{{ run.artifactsShown ? t('Hide on map') : t('Show on map') }}</UiButton
-      >
-      <UiButton v-if="!active" variant="action" size="compact" data-run-action="again" :disabled="busy" @click="runAgain">{{ t('Run again') }}</UiButton>
-      <UiButton v-if="!active" variant="action" size="compact" data-run-action="setup" @click="setupAgain">{{ t('Setup') }}</UiButton>
-      <UiButton variant="action" size="compact" data-run-action="clear" @click="store.clear(run.runId)">{{ t('Remove') }}</UiButton>
-    </div>
+    <section v-if="nextPass" class="run-detail__next" data-run-next-pass :aria-label="t('Next pass')">
+      <h5 class="run-detail__section">{{ t('Next pass') }}</h5>
+      <p class="run-detail__next-head">
+        <span class="run-detail__label">{{ runText(nextPass.label) }}</span> · <span class="run-detail__countdown" :class="{ 'run-detail__countdown--now': upNow(nextPass) }">{{ countdownOf(nextPass) }}</span>
+      </p>
+      <p class="run-detail__meta"><span v-if="nextPass.time" dir="ltr">{{ formatRunTime(nextPass.time) }}</span><template v-if="nextPass.time && nextPass.detail"> · </template>{{ runText(nextPass.detail) }}</p>
+    </section>
     <ul v-if="run.fallbacks.length" class="run-detail__notes" :aria-label="t('Notes')">
       <li v-for="(note, index) in run.fallbacks" :key="index"><UiIcon name="info" :size="14" /><span class="run-detail__note">{{ runText(note) }}</span></li>
     </ul>
