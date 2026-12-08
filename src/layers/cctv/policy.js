@@ -508,64 +508,71 @@ export const CAMERA_SEEDS = [
 /** Shared accent tokens for harmonized CCTV luminous glow dots. */
 export const CAMERA_GREEN = '#5dff8f';
 export const CCTV_VIDEO_HEX = '#5dff8f';
-export const CCTV_STILL_HEX = '#a9d4ee';
-export const CCTV_UNKNOWN_HEX = '#7d8b99';
+export const CCTV_STILL_HEX = '#60c8ff';
+export const CCTV_UNKNOWN_HEX = '#b8c7d9';
 export const CCTV_COUNT_RING_HEX = 'rgba(169, 212, 238, 0.52)';
 export const CCTV_COUNT_TEXT_HEX = 'rgba(205, 232, 244, 0.88)';
 export const COUNT_CAMERA_ICON = cameraIcon(CAMERA_GREEN);
 export const COMPACT_COUNT_CAMERA_ICON = cameraIcon(CCTV_STILL_HEX);
 
 /**
- * Baked WebGL glow sprites for zero-numeral CCTV rendering:
- * - Video: #5dff8f emerald 6 px core + 14 px soft radial halo + 2 px white-hot center pip
- * - Still: #a9d4ee ice-blue 6 px core + 14 px soft radial halo, no pip
- * - Unknown: #7d8b99 hollow ring (1.25 px stroke, no fill, no halo)
- * - Macro (> 3,000 km): crisp 3 px dot at 0.55 alpha, no halo
+ * Baked WebGL glow sprites for zero-numeral CCTV rendering (48x48 drawn at 24 px):
+ * - Video: #5dff8f emerald core (r=9.5) + dark contrast backing + soft halo (r=19) + white pip (r=3.4)
+ * - Still: #60c8ff sky-cyan core (r=9.5) + dark contrast backing + soft halo (r=19), no pip
+ * - Unknown: #b8c7d9 hollow ring (r=8.5, stroke=3.2) over a dark contrast backing stroke
+ * - Macro (> 3,000 km): crisp dot (r=8.0, alpha=0.94) over a dark contrast backing disc
  */
 export const CCTV_VIDEO_GLOW_ICON = glowDotSvg({
   core: CCTV_VIDEO_HEX,
   halo: CCTV_VIDEO_HEX,
   pip: true,
+  coreRadius: 9.5,
+  haloRadius: 19,
 });
 export const CCTV_STILL_GLOW_ICON = glowDotSvg({
   core: CCTV_STILL_HEX,
   halo: CCTV_STILL_HEX,
   pip: false,
+  coreRadius: 9.5,
+  haloRadius: 19,
 });
 export const CCTV_UNKNOWN_RING_ICON = cleanRingSvg({
   stroke: CCTV_UNKNOWN_HEX,
-  strokeOpacity: 0.9,
-  radius: 4.75,
-  strokeWidth: 2.5,
+  strokeOpacity: 0.95,
+  radius: 8.5,
+  strokeWidth: 3.2,
 });
 export const CCTV_VIDEO_CRISP_ICON = crispDotSvg({
   fill: CCTV_VIDEO_HEX,
-  fillOpacity: 0.55,
-  radius: 3.2,
+  fillOpacity: 0.94,
+  radius: 8.0,
+  backing: true,
 });
 export const CCTV_STILL_CRISP_ICON = crispDotSvg({
   fill: CCTV_STILL_HEX,
-  fillOpacity: 0.55,
-  radius: 3.2,
+  fillOpacity: 0.94,
+  radius: 8.0,
+  backing: true,
 });
 export const CCTV_UNKNOWN_CRISP_ICON = crispDotSvg({
   fill: CCTV_UNKNOWN_HEX,
-  fillOpacity: 0.55,
-  radius: 3.2,
+  fillOpacity: 0.94,
+  radius: 8.0,
+  backing: true,
 });
 
 /** Deterministic altitude thinning bands for WebGL CCTV glow dots. */
 export const GLOW_BAND_MACRO_M = 3_000_000;
 export const GLOW_BAND_REGIONAL_M = 300_000;
-export const GLOW_BAND_CITY_M = 20_000;
-export const GLOW_BAND_MACRO_CELL_PX = 24;
-export const GLOW_BAND_REGIONAL_CELL_PX = 16;
-export const GLOW_BAND_CITY_MIN_SEP_PX = 10;
-export const GLOW_BAND_CITY_MAX_MARKS = 250;
+export const GLOW_BAND_CITY_M = 25_000;
+export const GLOW_BAND_MACRO_CELL_PX = 14;
+export const GLOW_BAND_REGIONAL_CELL_PX = 12;
+export const GLOW_BAND_CITY_MIN_SEP_PX = 7;
+export const GLOW_BAND_CITY_MAX_MARKS = 400;
 
 /**
  * Resolve CCTV glow-dot altitude band (0 = macro > 3,000 km, 1 = regional
- * 300-3,000 km, 2 = city 20-300 km, 3 = street < 20 km) with +/-10% hysteresis
+ * 300-3,000 km, 2 = city 25-300 km, 3 = street < 25 km) with +/-10% hysteresis
  * around each threshold so zooming near a boundary never flickers.
  * @param {number} eyeHeightM
  * @param {number} [previousBand=-1]

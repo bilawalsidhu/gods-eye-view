@@ -239,10 +239,10 @@ test('resolveGlowAltitudeBand switches cleanly across all 4 bands with +/-10% hy
   assert.equal(resolveGlowAltitudeBand(2_600_000, 0), 1);
   assert.equal(resolveGlowAltitudeBand(3_150_000, 1), 1);
   assert.equal(resolveGlowAltitudeBand(3_400_000, 1), 0);
-  assert.equal(resolveGlowAltitudeBand(21_000, 3), 3);
-  assert.equal(resolveGlowAltitudeBand(23_000, 3), 2);
-  assert.equal(resolveGlowAltitudeBand(19_000, 2), 2);
-  assert.equal(resolveGlowAltitudeBand(17_000, 2), 3);
+  assert.equal(resolveGlowAltitudeBand(26_000, 3), 3);
+  assert.equal(resolveGlowAltitudeBand(28_000, 3), 2);
+  assert.equal(resolveGlowAltitudeBand(23_500, 2), 2);
+  assert.equal(resolveGlowAltitudeBand(21_000, 2), 3);
 });
 
 test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count pills, and feed filter chips', async (t) => {
@@ -394,9 +394,13 @@ test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count
     'street band switches to camera glyphs',
   );
 
-  // Verify Band 2 (80 km) respects the 250-mark cap cleanly.
-  assert.equal(GLOW_BAND_CITY_MAX_MARKS, 250);
+  // Verify Band 2 (80 km) respects the 400-mark cap and daylight contrast backing.
+  assert.equal(GLOW_BAND_CITY_MAX_MARKS, 400);
   assert.notEqual(CCTV_STILL_CRISP_ICON, CCTV_VIDEO_CRISP_ICON);
+  assert.ok(CCTV_VIDEO_CRISP_ICON.svg.includes('fill="#070b12"'));
+  assert.ok(CCTV_VIDEO_GLOW_ICON.svg.includes('fill="#070b12"'));
+  assert.ok(CCTV_STILL_GLOW_ICON.svg.includes('fill="#070b12"'));
+  assert.ok(CCTV_UNKNOWN_RING_ICON.svg.includes('stroke="#070b12"'));
   h.layer.destroy(h.viewer);
 });
 
