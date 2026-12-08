@@ -26,7 +26,7 @@ const LAYER_NOTICES = new Set([
 ]);
 // Refusals with a value in them (layers/recentImagery/model.js and
 // imageryBoxTool.js); fixed refusals there are msg() text for translateKnown.
-const TOO_LARGE = /^(Box|View) is ([\d,]+) km wide · limit ([\d,]+) km$/;
+const TOO_LARGE = /^(Box|View|Area) is ([\d,]+) km wide · limit ([\d,]+) km$/;
 const POLAR = /^Imagery stops at ±([\d.]+)° latitude$/;
 
 /**
@@ -56,9 +56,11 @@ export function localizeNotice(text) {
       useGrouping: true,
     }),
   };
-  return tooLarge[1] === 'Box'
-    ? t('Box is {size} wide · limit {limit}', values)
-    : t('View is {size} wide · limit {limit}', values);
+  if (tooLarge[1] === 'Box')
+    return t('Box is {size} wide · limit {limit}', values);
+  if (tooLarge[1] === 'Area')
+    return t('Area is {size} wide · limit {limit}', values);
+  return t('View is {size} wide · limit {limit}', values);
 }
 
 /**

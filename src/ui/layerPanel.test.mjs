@@ -161,6 +161,43 @@ test('readout rows contain only toggles and metadata; ordinary rows retain contr
   }
 });
 
+test('a hidden row leaves the panel and comes back', async () => {
+  const { LayerPanel } = await import('./layerPanel.js');
+  document.body.replaceChildren();
+  const container = document.body.appendChild(document.createElement('div'));
+  const shown = (id) =>
+    Boolean(container.querySelector(`[data-layer-id="${id}"]`));
+  const layers = ['recent-imagery', 'other'].map((id) => ({
+    id,
+    name: id,
+    icon: '*',
+    source: 'Source',
+    enabled: false,
+    showInTogglePanel: true,
+    stats: {},
+  }));
+  const panel = new LayerPanel({
+    getLayers: () => layers,
+    isEnabled: () => false,
+    setEnabled: () => {},
+    setLayerParams: () => {},
+    hasRowControls: () => false,
+    getRowControls: () => null,
+  });
+  try {
+    panel.mount(container);
+    assert.equal(shown('recent-imagery'), true);
+    panel.setRowHidden('recent-imagery', true);
+    assert.equal(shown('recent-imagery'), false);
+    assert.equal(shown('other'), true);
+    panel.setRowHidden('recent-imagery', false);
+    assert.equal(shown('recent-imagery'), true);
+  } finally {
+    panel.destroy();
+    document.body.replaceChildren();
+  }
+});
+
 test('Street Level row keeps keyboard focus and announces errors separately from coverage', async () => {
   const { LayerPanel } = await import('./layerPanel.js');
   const host = document.body.appendChild(document.createElement('div'));

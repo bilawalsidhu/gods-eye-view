@@ -205,6 +205,29 @@ export const useRunsStore = defineStore('gev-runs', () => {
     }
   }
 
+  /**
+   * Start `workflowId` at once on `scope` with Setup's last settings for it,
+   * `params` over them: an entry point that skips Setup (Context's imagery
+   * row, a site card, a pass's Image). Null when the workflow is not
+   * registered; else as `start`.
+   */
+  function startWith(workflowId, scope, params = {}) {
+    const def = workflows.value.find((item) => item.workflowId === workflowId);
+    if (!def || !scope) return null;
+    return start({
+      workflowId,
+      params: { ...settingsOf(def), ...params },
+      scope,
+      origin: 'ui',
+    });
+  }
+
+  /** `startWith` on the place listed under `scopeKey` now; null without it. */
+  function startOn(workflowId, scopeKey, params = {}) {
+    const option = host?.scopes?.().find((entry) => entry.key === scopeKey);
+    return option ? startWith(workflowId, option.scope, params) : null;
+  }
+
   return {
     runs,
     workflows,
@@ -216,6 +239,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
     setupScopeKey,
     editingRunId,
     settings,
+    startWith,
+    startOn,
     settingsOf,
     openSetup,
     closeSetup,

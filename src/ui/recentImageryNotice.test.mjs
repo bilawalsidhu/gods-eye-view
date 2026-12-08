@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import { setLocale } from '../i18n/index.js';
 import { validateBox } from '../layers/recentImagery/model.js';
+import { areaForPlace } from '../layers/recentImagery/placeArea.js';
 import { localizeNotice } from './recentImagery.js';
 import { clearDayNote } from './recentImagery/notices.js';
 
@@ -15,6 +16,20 @@ const REFUSALS = [
   'That point cannot anchor a box', // layers/recentImagery/index.js
   'That outline cannot anchor a box', // layers/recentImagery/index.js
   'Site is larger than one box covers · showing its centre', // the same, a notice
+  // A workflow's drawn shape (layers/recentImagery/placeArea.js): too large,
+  // and across the dateline.
+  ...[
+    { west: 0, south: 0, east: 12, north: 1 },
+    { west: 179, south: 0, east: -179, north: 1 },
+  ].map(
+    (bbox) =>
+      areaForPlace({
+        kind: 'shape',
+        bbox,
+        outline: { type: 'Polygon', coordinates: [] },
+        crossesAntimeridian: bbox.west > bbox.east,
+      }).refused,
+  ),
   ...[
     { west: 170, south: 10, east: -170, north: 20 }, // dateline, over the size cap
     { west: 10, south: 84, east: 20, north: 89 }, // polar, under the size cap
