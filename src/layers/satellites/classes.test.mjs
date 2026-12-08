@@ -375,6 +375,7 @@ test('every ingested group names the class its unnamed members fall back to', ()
     planet: 'imaging',
     sar: 'imaging',
     science: 'probes',
+    classified: 'imaging',
   };
   assert.deepEqual(
     Object.fromEntries(
@@ -616,4 +617,29 @@ test('regional satellite Spotlight re-evaluates dot visibility as satellites cro
   clockMs = t0 + 10_000;
   parts.rendering._reckonPoints(clockMs);
   assert.equal(state._points.get(2001).show, true, 'scrubs back in -> shown');
+});
+
+test("the observers' rocket bodies and covers are debris; their payloads are imaging", () => {
+  const of = (name, group = 'classified') =>
+    classify({ noradId: 90001, name, group });
+  for (const name of [
+    'USA 89 r',
+    'Jumpseat 3 Rk',
+    'DSP F7 Cover',
+    'USA 144 Deb',
+    'VULCAN CENTAUR',
+  ])
+    assert.equal(of(name), 'debris', name);
+  for (const name of [
+    'USA 224',
+    'NOSS 3-8 (A)',
+    'Mentor 4',
+    'Trumpet 2',
+    'USA 653 StarSh',
+    'Unknown 110623',
+  ])
+    assert.equal(of(name), 'imaging', name);
+  assert.equal(of('Sicral 2'), 'telecom');
+  // Outside the observers' group a trailing letter means nothing.
+  assert.equal(of('ZZ SAT R', 'science'), 'probes');
 });

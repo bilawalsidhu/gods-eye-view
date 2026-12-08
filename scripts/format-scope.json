@@ -749,7 +749,6 @@
   "src/layers/submarineCables/policy.js",
   "src/layers/submarineCables/rendering.js",
   "src/layers/submarineCables/state.js",
-  "src/layers/submarineCables/surface.js",
   "src/data/telegeographySubmarineCables.test.mjs",
   "src/data/naturalEarthRegions.js",
   "src/data/neighborhoodPolygons.js",
@@ -1941,5 +1940,6 @@
   "src/app/workflows.test.mjs",
   "src/ui/contextRuns.test.mjs",
   "src/ui/omnibarWorkflows.test.mjs",
-  "src/voice/workflowActions.test.mjs"
+  "src/voice/workflowActions.test.mjs",
+  "server/providers/space/amateurSatellites.test.mjs"
 ]
