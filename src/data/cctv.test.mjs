@@ -85,9 +85,13 @@ import {
 import {
   ACTIVE_CAMERA_COLOR,
   CAMERA_ICON,
+  CAMERA_LOD_SWITCH_PX,
+  CCTV_HOLLOW_DOT_ICON,
+  CCTV_SOLID_DOT_ICON,
   IDLE_CAMERA_COLOR,
   IDLE_CAMERA_ICON,
   LIVE_CAMERA_COLOR,
+  UNKNOWN_CAMERA_COLOR,
 } from '../layers/cctv/policy.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
 import { FAKE_EVENT_TYPES, fakeInput } from '../input/testDoubles.mjs';
@@ -354,16 +358,24 @@ test('default COVERAGE refresh materializes the active and visible camera frustu
   }
 });
 
-test('camera icons are violet for video feeds, green for stills, amber when active', () => {
-  const record = (id, feedType) => ({
-    camera: { ...UNCLAMPED_CAMERA, id, feedType, groundElevationM: 0 },
+test('camera icons distinguish coral-red video, ice-blue still, hollow-slate unknown, and amber active with GPU imageLod', () => {
+  const record = (id, feedType, feedKind = undefined) => ({
+    camera: {
+      ...UNCLAMPED_CAMERA,
+      id,
+      feedType,
+      ...(feedKind ? { feedKind } : {}),
+      groundElevationM: 0,
+    },
     // Every catalog record is placed as it is made, and drawn there.
     position: { x: 6378137, y: 0, z: 0 },
     coverageEntities: [],
     projection: null,
   });
   const idleVideo = record('idle-hls', 'hls');
-  const idleStill = record('idle-image', 'image');
+  const sharedVideo = record('shared-video', 'image', 'video');
+  const idleStill = record('idle-image', 'image', 'still');
+  const idleUnknown = record('idle-unknown', 'image');
   const activeVideo = record('active-hls', 'hls');
   const viewer = {};
   const { unbind } = bindFakeDraw(viewer);
@@ -373,7 +385,7 @@ test('camera icons are violet for video feeds, green for stills, amber when acti
     // icon colors are assigned either way.
     _setCctvCoverageStateForTest({
       viewer,
-      records: [idleVideo, idleStill, activeVideo],
+      records: [idleVideo, sharedVideo, idleStill, idleUnknown, activeVideo],
       activeCameraId: activeVideo.camera.id,
       enabled: false,
       coverageMode: 'off',
@@ -382,21 +394,36 @@ test('camera icons are violet for video feeds, green for stills, amber when acti
     const icons = _cctvIconsForTest();
     const color = (record) => icons.item(record.camera.id).color;
     assert.deepEqual(color(idleVideo), LIVE_CAMERA_COLOR);
+    assert.deepEqual(color(sharedVideo), LIVE_CAMERA_COLOR);
     assert.deepEqual(color(idleStill), IDLE_CAMERA_COLOR);
+    assert.deepEqual(color(idleUnknown), UNKNOWN_CAMERA_COLOR);
     assert.deepEqual(color(activeVideo), ACTIVE_CAMERA_COLOR);
     assert.equal(icons.item(activeVideo.camera.id).scale, 1.25);
     assert.equal(icons.item(idleVideo.camera.id).scale, 1);
     const image = (record) => icons.item(record.camera.id).image;
-    const idleImage = image(idleStill);
-    assert.equal(idleImage, IDLE_CAMERA_ICON);
+    const lod = (record) => icons.item(record.camera.id).imageLod;
+    assert.equal(image(idleStill), CCTV_SOLID_DOT_ICON);
+    assert.equal(image(idleVideo), CCTV_SOLID_DOT_ICON);
+    assert.equal(image(sharedVideo), CCTV_SOLID_DOT_ICON);
+    assert.equal(image(idleUnknown), CCTV_HOLLOW_DOT_ICON);
+    assert.deepEqual(lod(idleStill), {
+      near: IDLE_CAMERA_ICON,
+      switchPx: CAMERA_LOD_SWITCH_PX,
+    });
+    assert.deepEqual(lod(idleUnknown), {
+      near: IDLE_CAMERA_ICON,
+      switchPx: CAMERA_LOD_SWITCH_PX,
+    });
     assert.equal(image(activeVideo), CAMERA_ICON);
-    assert.equal(image(idleVideo), CAMERA_ICON);
-    idleStill.camera.feedType = 'hls';
+    assert.equal(lod(activeVideo), undefined);
+    idleUnknown.camera.feedType = 'hls';
     refreshCoverageStyles();
-    assert.equal(image(idleStill), CAMERA_ICON);
-    idleStill.camera.feedType = 'image';
+    assert.equal(image(idleUnknown), CCTV_SOLID_DOT_ICON);
+    assert.deepEqual(color(idleUnknown), LIVE_CAMERA_COLOR);
+    idleUnknown.camera.feedType = 'image';
     refreshCoverageStyles();
-    assert.equal(image(idleStill), idleImage);
+    assert.equal(image(idleUnknown), CCTV_HOLLOW_DOT_ICON);
+    assert.deepEqual(color(idleUnknown), UNKNOWN_CAMERA_COLOR);
   } finally {
     _setCctvCoverageStateForTest({ enabled: false });
     unbind();

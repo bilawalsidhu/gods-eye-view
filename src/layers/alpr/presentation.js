@@ -2,7 +2,7 @@ import { cockpitHoldsCamera } from '../../data/inputOwnership.js';
 import { isFollowing } from '../../data/followed.js';
 import { inputFor } from '../../input/dispatcher.js';
 import { isUnderOtherCard } from '../../data/pickRegistry.js';
-import { distance, fromDegrees } from '../../geo/index.js';
+import { distance, fromDegrees, toLonLatH } from '../../geo/index.js';
 import {
   LAYER_ID,
   MAX_VIEWPORT_DEGREES,
@@ -15,7 +15,11 @@ import {
 import { boxContains, nearestToCentre } from './model.js';
 import { msg } from '../../i18n/index.js';
 import { createAlprFloorResolver } from './floors.js';
-import { createAlprOverlay, heightUnder } from './overlay.js';
+import {
+  createAlprOverlay,
+  heightUnder,
+  isWithinDepthRange,
+} from './overlay.js';
 import { lookupAlprModelSpec } from './modelSpecs.js';
 import { specSummary } from '../cctv/modelSpecs.js';
 import {
@@ -60,15 +64,13 @@ export function createAlprPresentation({ state, services, source }) {
   const floors = createAlprFloorResolver(services.groundFloor);
 
   /**
-   * The ground under a camera: the rendered surface, else the terrain,
-   * else the cached floor; null when none is plausible.
+   * Fast ground elevation under a camera without triggering a Cesium depth
+   * render pass: cached floor cell first, else loaded globe terrain.
    */
-  function groundHeight(record) {
-    let height = heightUnder(state, record);
+  function fastGroundHeight(record) {
+    let height = cachedGroundFloor(record.latitude, record.longitude);
     if (!validAlprGroundHeight(height))
       height = heightUnder(state, record, 'terrain');
-    if (!validAlprGroundHeight(height))
-      height = cachedGroundFloor(record.latitude, record.longitude);
     return validAlprGroundHeight(height) ? height : null;
   }
 
@@ -219,12 +221,25 @@ export function createAlprPresentation({ state, services, source }) {
         for (const carrier of batch) {
           if (clampedMarkers.get(carrier.id) !== carrier) continue;
           clampedMarkers.delete(carrier.id);
-          const { position, clamped } = markerPlacement(
-            alprMarkers.read(carrier)?.record,
-          );
+          const record = alprMarkers.read(carrier)?.record;
+          const { position, clamped } = markerPlacement(record);
           if (clamped) continue;
           setMarkerPosition(carrier, position, false);
+          if (record) overlay.reconcileFloor(record, carrier);
           moved = true;
+        }
+        // Reconcile any marker depth-sampled before its floor resolved, even
+        // if it has already handed back to native rendering.
+        for (const carrier of markers.values()) {
+          const marker = alprMarkers.read(carrier);
+          if (marker?.sampledBeforeFloor != null && marker.record) {
+            if (overlay.reconcileFloor(marker.record, carrier)) moved = true;
+          }
+        }
+        if (moved) {
+          // A resolved floor can bring a previously cold high-elevation camera
+          // inside the 2.5 km close-in range, so refresh the overlay cohort.
+          overlay.sync(visibleRecords);
         }
         markers.flush();
         if (moved) governorRequestRender('alpr-floor');
@@ -357,6 +372,11 @@ export function createAlprPresentation({ state, services, source }) {
         ) {
           setMarkerPosition(carrier, position, clamped);
           marker.canvasPosition = null;
+          marker.surfacePosition = null;
+          marker.surfaceCheckedFor = null;
+          marker.sampledBeforeFloor = null;
+          marker.selectedSurfaceChecked = false;
+          marker.selectedDepthMisses = 0;
           marker.displayPosition = null;
         }
         if (
@@ -468,9 +488,20 @@ export function createAlprPresentation({ state, services, source }) {
     }
     if (!nearest) return false;
     const record = state.recordById.get(nearest.id);
-    const height = groundHeight(record);
+    // Reuse the accepted surface height, checked readout height, cached floor,
+    // or loaded terrain — never force a synchronous depth pass before flying in.
+    const nearestMarker = alprMarkers.read(nearest);
+    const existingSurface =
+      nearestMarker?.surfacePosition ??
+      (nearestMarker?.selectedSurfaceChecked
+        ? nearestMarker.displayPosition
+        : null);
+    const height = existingSurface
+      ? toLonLatH(existingSurface)?.height
+      : fastGroundHeight(record);
     const center = fromDegrees(record.longitude, record.latitude, height ?? 0);
-    if (!selectRecord(nearest.id)) return false;
+    if (!selectRecord(nearest.id, { deferDepth: true, initialHeight: height }))
+      return false;
     port.flyToBounds(
       { center, radius: 30 },
       {
@@ -486,16 +517,34 @@ export function createAlprPresentation({ state, services, source }) {
     return true;
   }
 
-  function selectRecord(id) {
+  const MAX_SELECTED_DEPTH_MISSES = 15;
+
+  function selectRecord(id, { deferDepth = false, initialHeight = null } = {}) {
     const carrier = markers.get(id);
     if (!carrier || !state.recordById.has(id)) return false;
     clearSelection();
     state.selectedId = id;
     selectionStartedAt = globalThis.performance?.now?.() ?? Date.now();
+    const record = state.recordById.get(id);
+    const writable = alprMarkers.write(carrier);
+    writable.selectedDepthMisses = 0;
+    if (
+      deferDepth &&
+      initialHeight != null &&
+      !writable.canvasPosition &&
+      !writable.surfacePosition &&
+      !(writable.selectedSurfaceChecked && writable.displayPosition)
+    ) {
+      writable.displayPosition = fromDegrees(
+        record.longitude,
+        record.latitude,
+        initialHeight,
+      );
+    }
     updateAppearance(carrier, true);
-    state.lastAnchorSampleAt = 0;
+    state.lastAnchorSampleAt = deferDepth ? Date.now() : 0;
     selectEntityContext(carrier);
-    updateSelectedAnchor();
+    updateSelectedAnchor({ allowDepth: !deferDepth });
     overlay.sync(visibleRecords);
     markers.flush();
     governorRequestRender('alpr-selection');
@@ -514,7 +563,7 @@ export function createAlprPresentation({ state, services, source }) {
     governorRequestRender('alpr-selection');
   }
 
-  function updateSelectedAnchor() {
+  function updateSelectedAnchor({ allowDepth = true } = {}) {
     if (!state.enabled || !state.selectedId) return;
     const selected = getSelectedEntityContext();
     if (selected?.id !== state.selectedId) {
@@ -524,21 +573,45 @@ export function createAlprPresentation({ state, services, source }) {
     const carrier = markers.get(state.selectedId);
     const record = state.recordById.get(state.selectedId);
     const marker = alprMarkers.read(carrier);
-    if (marker?.canvasPosition) {
-      marker.displayPosition = marker.canvasPosition;
+    if (marker?.canvasPosition || marker?.surfacePosition) {
+      marker.displayPosition = marker.canvasPosition ?? marker.surfacePosition;
       return;
     }
-    if (!carrier || !record || Date.now() - state.lastAnchorSampleAt < 1000)
+    if (!carrier || !record) return;
+    // When the overlay paint lane is active, it owns close-in bounded depth
+    // refinement (with selection prioritized first); populate an immediate
+    // floor/terrain readout anchor here without triggering a depth pass.
+    const applyDisplayHeight = (height) => {
+      if (height === null) return;
+      const next = fromDegrees(record.longitude, record.latitude, height);
+      const shown = marker?.displayPosition;
+      if (!shown || distance(next, shown) > 0.1) {
+        alprMarkers.write(carrier).displayPosition = next;
+        governorRequestRender('alpr-anchor');
+      }
+    };
+    if (marker?.selectedSurfaceChecked && marker?.displayPosition) return;
+    if (overlay.hasLane() || !allowDepth) {
+      applyDisplayHeight(fastGroundHeight(record));
       return;
+    }
+    if (Date.now() - state.lastAnchorSampleAt < 1000) return;
     state.lastAnchorSampleAt = Date.now();
-    const height = groundHeight(record);
-    if (height === null) return;
-    const next = fromDegrees(record.longitude, record.latitude, height);
-    const shown = marker?.displayPosition;
-    if (!shown || distance(next, shown) > 0.1) {
-      alprMarkers.write(carrier).displayPosition = next;
-      governorRequestRender('alpr-anchor');
+    const pose = cameraOf(state.viewer).pose();
+    const placed = alprIconPosition(carrier);
+    const closeIn = isWithinDepthRange(pose, placed);
+    const misses = marker?.selectedDepthMisses ?? 0;
+    if (closeIn && misses < MAX_SELECTED_DEPTH_MISSES) {
+      const depthSample = heightUnder(state, record);
+      if (validAlprGroundHeight(depthSample)) {
+        alprMarkers.write(carrier).selectedSurfaceChecked = true;
+        applyDisplayHeight(depthSample);
+        return;
+      }
+      // Keep fallback anchor eligible for bounded retries until depth answers.
+      alprMarkers.write(carrier).selectedDepthMisses = misses + 1;
     }
+    applyDisplayHeight(fastGroundHeight(record));
   }
 
   function installInteraction(viewer) {
@@ -567,6 +640,9 @@ export function createAlprPresentation({ state, services, source }) {
   return {
     initOverlay: () => overlay.init(),
     destroyOverlay: () => overlay.destroy(),
+    refreshOverlayCohort: () => {
+      if (visibleRecords.length) overlay.sync(visibleRecords);
+    },
     viewportBox,
     clearRendered,
     renderRecords,

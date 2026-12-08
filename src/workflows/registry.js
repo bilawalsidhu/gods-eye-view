@@ -21,14 +21,23 @@ export const WORKFLOW_SCOPES = Object.freeze([
 export const WORKFLOW_GROUPS = Object.freeze(['verify', 'detect', 'monitor']);
 /** The drawn shapes an `aoi` run can start from. */
 export const WORKFLOW_GEOMETRY = Object.freeze(['point', 'line', 'polygon']);
-/** The Setup form's control kinds. */
+/**
+ * The Setup form's control kinds. `chips` picks any number of its options
+ * (its value is a list), `segmented` and `slider` one of them, the slider
+ * stepping through them in order.
+ */
 export const CONTROL_KINDS = Object.freeze([
   'number',
   'select',
   'toggle',
   'text',
   'date',
+  'chips',
+  'segmented',
+  'slider',
 ]);
+/** The control kinds that pick among their `options`. */
+const OPTION_KINDS = Object.freeze(['select', 'chips', 'segmented', 'slider']);
 
 const fail = (id, what) => {
   throw new TypeError(`Workflow ${id}: ${what}`);
@@ -82,16 +91,38 @@ function defineControl(id, control) {
       typeof when.value !== 'string')
   )
     fail(id, `control ${param} when needs another control's param and a value`);
-  if (kind === 'select') {
+  if (OPTION_KINDS.includes(kind)) {
     if (
       !Array.isArray(options) ||
       !options.length ||
       options.some((o) => typeof o?.value !== 'string')
     )
       fail(id, `control ${param} needs options with a value`);
+    // A slider steps between its options: one option has nowhere to go.
+    if (kind === 'slider' && options.length < 2)
+      fail(id, `control ${param} needs two or more options`);
+    const values = options.map((o) => o.value);
+    if (kind === 'chips') {
+      if (
+        initial !== undefined &&
+        (!Array.isArray(initial) || initial.some((v) => !values.includes(v)))
+      )
+        fail(id, `control ${param} default must list its options' values`);
+    } else if (kind !== 'select' && initial !== undefined) {
+      if (!values.includes(initial))
+        fail(id, `control ${param} default must be one of its options`);
+    }
   }
+  // A switch or a slider always shows one of its options, so a run takes
+  // one too: the first, when the definition names none.
+  const shownFirst =
+    (kind === 'segmented' || kind === 'slider') && initial === undefined
+      ? { default: options[0].value }
+      : {};
   return Object.freeze({
     ...control,
+    ...shownFirst,
+    ...(Array.isArray(initial) ? { default: Object.freeze([...initial]) } : {}),
     ...(options
       ? { options: Object.freeze(options.map((o) => Object.freeze({ ...o }))) }
       : {}),
@@ -237,13 +268,45 @@ export function scopeFits(def, scope) {
   return !(scope.moving === true && def.appliesTo.moving === false);
 }
 
-/** A workflow's params as its controls start: each control's `default`. */
+/**
+ * A workflow's params as its controls start: each control's `default` (a
+ * list as a copy the form may replace).
+ */
 export function defaultParams(def) {
   return Object.fromEntries(
     (def?.controls ?? [])
       .filter((control) => control.default !== undefined)
-      .map((control) => [control.param, control.default]),
+      .map((control) => [
+        control.param,
+        Array.isArray(control.default) ? [...control.default] : control.default,
+      ]),
   );
+}
+
+/**
+ * A control's value as a run takes it: a number clamped to its range (an
+ * emptied field gives its default), a segmented or slider choice kept only
+ * if it is one of the control's options, a chips list kept to its options in
+ * their order.
+ */
+export function cleanControlValue(control, value) {
+  if (control.kind === 'number') {
+    if (value === '' || value == null) return control.default;
+    let number = Number(value);
+    if (!Number.isFinite(number)) return control.default;
+    if (control.min !== undefined) number = Math.max(control.min, number);
+    if (control.max !== undefined) number = Math.min(control.max, number);
+    return number;
+  }
+  // A select keeps what it holds, as it always has.
+  if (!OPTION_KINDS.includes(control.kind) || control.kind === 'select')
+    return value;
+  const values = control.options.map((option) => option.value);
+  if (control.kind === 'chips') {
+    const picked = new Set(Array.isArray(value) ? value : []);
+    return values.filter((v) => picked.has(v));
+  }
+  return values.includes(value) ? value : control.default;
 }
 
 /**

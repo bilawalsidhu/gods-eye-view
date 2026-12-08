@@ -42,16 +42,17 @@ export const useGlobeActionsStore = defineStore('gev-globe-actions', () => {
   const publishResetting = resetting.publish;
 
   /**
-   * Whether the map reads as tilted and the camera's whole-degree heading;
+   * Whether the map reads as tilted, the camera's whole-degree heading, and
+   * (when the renderer supports north-lock) whether north-lock is engaged;
    * null until the camera controls first say.
-   * @type {import('vue').Ref<{ tilted: boolean, heading: number } | null>}
+   * @type {import('vue').Ref<{ tilted: boolean, heading: number, northLocked?: boolean } | null>}
    */
   const camera = ref(null);
 
   /**
    * Take the camera's state; the same state again changes nothing, so its
    * owner can publish it on every frame the camera draws.
-   * @param {{ tilted: boolean, heading: number } | null} state
+   * @param {{ tilted: boolean, heading: number, northLocked?: boolean, blockedPulse?: boolean } | null} state
    */
   function publishCamera(state) {
     const current = camera.value;
@@ -60,8 +61,21 @@ export const useGlobeActionsStore = defineStore('gev-globe-actions', () => {
       return;
     }
     const tilted = Boolean(state.tilted);
-    if (current?.tilted === tilted && current.heading === state.heading) return;
-    camera.value = { tilted, heading: state.heading };
+    const northLocked =
+      typeof state.northLocked === 'boolean' ? state.northLocked : undefined;
+    const blockedPulse =
+      northLocked === undefined ? undefined : Boolean(state.blockedPulse);
+    if (
+      current?.tilted === tilted &&
+      current.heading === state.heading &&
+      current.northLocked === northLocked &&
+      current.blockedPulse === blockedPulse
+    )
+      return;
+    camera.value =
+      northLocked === undefined
+        ? { tilted, heading: state.heading }
+        : { tilted, heading: state.heading, northLocked, blockedPulse };
   }
 
   /** @param {Record<string, Function>} actions */

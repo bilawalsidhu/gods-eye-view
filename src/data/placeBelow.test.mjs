@@ -10,8 +10,11 @@ import {
   PLACE_LOOKUP_MIN_MOVE_KM,
   PLACE_LOOKUP_MIN_MS,
   createPlaceTracker,
+  divisionPolygons,
+  landPolygons,
   nearPlaceRadiusKm,
   placeBelow,
+  placePolygons,
 } from './placeBelow.js';
 
 const PLACES_PACK = new URL(
@@ -285,4 +288,31 @@ test('a failed lookup hides the old place and looks again on the next update', a
   assert.equal(tracker.update(45 + movedDeg, 0, PLACE_LOOKUP_MIN_MS + 1), true);
   await flush();
   assert.deepEqual(places.at(-1), { kind: 'sea', name: 'Bay of Biscay' });
+});
+
+test('landPolygons honors per-feature decimal precision (Gibraltar/Vatican) and divisionPolygons loads admin-1 metadata', async () => {
+  const land = await landPolygons();
+  const gibraltar = land.find((c) => c.name === 'Gibraltar');
+  assert.ok(gibraltar, 'Gibraltar present');
+  const [lon, lat] = gibraltar.parts[0][0][0];
+  assert.ok(
+    lon > -6 && lon < -5 && lat > 35.5 && lat < 36.5,
+    `Gibraltar decoded at (${lon}, ${lat})`,
+  );
+
+  const divisions = await divisionPolygons();
+  assert.ok(divisions.length > 4000, 'admin-1 pack loaded');
+  const texas = divisions.find((d) => d.name === 'Texas' && d.iso2 === 'US');
+  assert.ok(texas, 'Texas present');
+  assert.ok(texas.rank <= 4.0, 'Texas has macro prominence rank');
+  assert.ok(Array.isArray(texas.label) && texas.label.length === 2);
+
+  const { water } = await placePolygons();
+  const strait = water.find(
+    (w) => w.featurecla === 'strait' || w.featurecla === 'bay',
+  );
+  assert.ok(
+    strait,
+    'placePolygons preserves marine featurecla (strait/bay) for minor-marine labels',
+  );
 });

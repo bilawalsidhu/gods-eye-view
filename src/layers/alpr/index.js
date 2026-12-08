@@ -3,6 +3,7 @@ import { createUnavailableRetry } from '../../data/unavailableRetry.js';
 import { isUnavailableCapability } from '../../sources/capability.js';
 import {
   cameraOf,
+  drawCapabilitiesOf,
   drawOf,
   findCredits,
   findFrame,
@@ -123,6 +124,7 @@ export function createAlprCamerasLayer({ source, services } = {}) {
   const {
     initOverlay,
     destroyOverlay,
+    refreshOverlayCohort,
     viewportBox,
     clearRendered,
     renderRecords,
@@ -201,21 +203,42 @@ export function createAlprCamerasLayer({ source, services } = {}) {
     );
   }
 
+  /** Whether an upstream backoff or provider hold is currently active. */
+  function cooldownActive() {
+    const now = Date.now();
+    return Boolean(
+      (state.retryAt > now && state.retryTimer) || state.holdUntil > now,
+    );
+  }
+
   function scheduleLoad() {
     if (!state.enabled) return;
-    retry.clear({ resetBackoff: false });
     clearTimeout(state.debounceTimer);
+    state.debounceTimer = null;
     // A view the accepted tiles already cover is a local filter: show it now.
-    // Only a view that needs a request waits out the debounce.
+    // Zooming out past detail range also exits any city-level cooldown at once.
     const box = viewportBox(state.viewer);
-    if (box && canReuse(box)) {
-      state.debounceTimer = null;
+    if (!box || canReuse(box)) {
       loadCameras();
       return;
     }
+    // Recompute the close-in overlay cohort from retained records right away
+    // on moveEnd, before any fetch debounce or floor wait.
+    refreshOverlayCohort();
+    // Strictly honor any active cooldown/backoff gate on camera settle: do not
+    // cancel or bump the countdown or fire a new upstream fetch while cooling
+    // down. When the scheduled retry fires, it reads the current viewport.
+    if (cooldownActive()) {
+      const now = Date.now();
+      if (!state.retryTimer && state.holdUntil > now) {
+        retry.schedule(state.holdUntil - now, { grow: false });
+      }
+      return;
+    }
+    retry.clear({ resetBackoff: false });
     state.debounceTimer = setTimeout(() => {
       state.debounceTimer = null;
-      loadCameras();
+      if (!cooldownActive()) loadCameras();
     }, REQUEST_DEBOUNCE_MS);
   }
 
@@ -392,7 +415,11 @@ export function createAlprCamerasLayer({ source, services } = {}) {
         drawOf(viewer).icons({
           id: `${LAYER_ID}:${++instances}:markers`,
           show: state.enabled,
+          // Cold-floor placeholders clamp to terrain only so GPU icons never
+          // trigger city-wide Cesium depth passes; the overlay owns close-in sampling.
+          clampTo: 'terrain',
         }),
+        { gpuLod: drawCapabilitiesOf(viewer).has('iconTrueSize') },
       );
       state.moveEndRemove = cameraOf(viewer).on('moveEnd', scheduleLoad);
       state.postRenderRemove =

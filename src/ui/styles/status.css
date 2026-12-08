@@ -64,6 +64,11 @@
   position: relative;
 }
 
+#north-up-view[aria-pressed='true'] {
+  border-color: rgba(0, 212, 255, 0.45);
+  color: var(--accent);
+}
+
 .camera-compass-n {
   position: absolute;
   top: 2px;
@@ -74,10 +79,77 @@
   line-height: 1;
 }
 
+#north-up-view[aria-pressed='false'] .camera-compass-n {
+  color: var(--text-secondary);
+}
+
+#north-up-view[data-north-up='false'] .camera-compass-n {
+  color: var(--accent);
+}
+
 #north-up-view .camera-compass-needle {
-  font-size: 17px;
+  font-size: 15px;
   transform: rotate(calc(-1 * var(--camera-heading)));
   transition: transform var(--transition-fast);
+}
+
+#north-up-view[data-north-up='false'] .camera-compass-needle {
+  color: var(--text-primary);
+}
+
+.camera-compass-lock {
+  position: absolute;
+  bottom: 3px;
+  width: 7px;
+  height: 8px;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+
+#north-up-view[aria-pressed='true'] .camera-compass-lock {
+  opacity: 1;
+}
+
+/* Ghost padlock at 0.5 opacity on hover/focus in State B (unlocked & north-up). */
+#north-up-view[aria-pressed='false'][data-north-up='true']:is(
+    :hover,
+    :focus-visible
+  )
+  .camera-compass-lock,
+#north-up-view[aria-pressed='true']:is(:hover, :focus-visible)
+  .camera-compass-lock {
+  opacity: 0.5;
+}
+
+@keyframes north-lock-blocked-pulse {
+  0% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 0 rgba(0, 212, 255, 0.48);
+  }
+  40% {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 5px rgba(0, 212, 255, 0.22);
+  }
+  100% {
+    border-color: rgba(0, 212, 255, 0.45);
+    box-shadow: 0 0 0 0 rgba(0, 212, 255, 0);
+  }
+}
+
+#north-up-view.is-blocked-pulse {
+  animation: north-lock-blocked-pulse 600ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #north-up-view .camera-compass-needle,
+  .camera-compass-lock {
+    transition: none;
+  }
+
+  #north-up-view.is-blocked-pulse {
+    animation: none;
+    border-color: var(--accent);
+  }
 }
 
 #global-loading-status {

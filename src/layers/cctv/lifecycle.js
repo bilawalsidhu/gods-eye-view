@@ -3,7 +3,10 @@ import { distance, dot } from '../../geo/vector.js';
 import { greatCircleKm } from '../../geoDistance.js';
 import { canvasOf, findCamera, findGlobe } from '../../render/rendererOf.js';
 import { viewshedColors, cameraHue } from '../../data/cctvViewshed.js';
-import { CCTV_OVERLAY_SOURCE_ID } from '../../data/cctvCards.js';
+import {
+  CCTV_AMBIENT_CARD_FADE_END_M,
+  CCTV_OVERLAY_SOURCE_ID,
+} from '../../data/cctvCards.js';
 import { GIZMO_ID_PREFIX } from '../../data/cctvGizmo.js';
 import { ownsCctvPick } from './pickIds.js';
 import { inputFor } from '../../input/dispatcher.js';
@@ -23,6 +26,7 @@ export function createLifecycle({
   services,
   parts,
   source,
+  presentation = null,
 }) {
   const { activateCctvCameraFromWorldClick } = services.activation;
   const {
@@ -87,6 +91,12 @@ export function createLifecycle({
     if (parts.rendering.refreshHorizonCulling())
       layerState._viewUnpublished = true;
     noteViewPose();
+    if (layerState._cardIds.size > 0) {
+      const height = findCamera(layerState._viewer)?.pose()?.height;
+      if (Number.isFinite(height) && height > CCTV_AMBIENT_CARD_FADE_END_M) {
+        parts.cards.refreshAmbientCards();
+      }
+    }
     parts.geometryQueue.enqueueViewGeometry();
     layerState._viewMotionPass = { at: now, ms: performance.now() - now };
   }
@@ -222,6 +232,11 @@ export function createLifecycle({
     // The applied-regime tracker is record-set-scoped — a fresh init
     // recomputes it against the then-current scene.
     layerState._lastAppliedRegime = null;
+    layerState._glowBand = -1;
+    layerState._glowCellLevel = -1;
+    layerState._glowBucketCache = null;
+    layerState._glowClusters = new Map();
+    layerState._feedTallyCache = null;
   }
   const methods = {
     /**
@@ -372,6 +387,9 @@ export function createLifecycle({
 
       layerState._count = layerState._records.length;
       layerState._catalogLoaded = true;
+      layerState._glowBucketCache = null;
+      layerState._feedTallyCache = null;
+      layerState._panel?.invalidate();
       // No camera is picked here: enable() opens on the one nearest the
       // viewer, unless restored params selected one first.
 
@@ -443,6 +461,13 @@ export function createLifecycle({
           const top = clickCard?.(event) ?? null;
           if (top && top.sourceId !== CCTV_OVERLAY_SOURCE_ID) return;
           if (top) {
+            if (presentation?.markerMode === 'glow') {
+              const cluster = layerState._glowClusters?.get(top.entryId);
+              if (cluster && cluster.count > 1 && cluster.cell) {
+                parts.navigation.zoomToCell(cluster.cell);
+                return;
+              }
+            }
             // A card of ours that is going away is still not the scene.
             if (layerState._recordById.has(top.entryId))
               activateCctvCameraFromWorldClick(
@@ -453,6 +478,13 @@ export function createLifecycle({
           }
           const cameraId = parts.selection.extractPickedCameraId(event.hit);
           if (cameraId) {
+            if (presentation?.markerMode === 'glow') {
+              const cluster = layerState._glowClusters?.get(cameraId);
+              if (cluster && cluster.count > 1 && cluster.cell) {
+                parts.navigation.zoomToCell(cluster.cell);
+                return;
+              }
+            }
             activateCctvCameraFromWorldClick(
               cameraId,
               parts.selection.setActiveCamera,
@@ -533,10 +565,10 @@ export function createLifecycle({
       layerState._removeFocusAppearListener = onFocusTargetAppear(() =>
         parts.projection.startProjectionLoop(),
       );
-      // Ambient card tier: shared host source + policy-gated frame pacer + the
-      // initial selection pass (moveEnd drives every later reselection).
+      // Ambient card tier: shared host source + initial selection pass (which
+      // arms the frame pacer only when street-zoom ambient cards or an active
+      // card actually exist; moveEnd drives every later reselection).
       layerState._cctvOverlayHost.setVisible(CCTV_OVERLAY_SOURCE_ID, true);
-      parts.cards.startCardFrameLoop();
       parts.cards.refreshAmbientCards();
       parts.presentation.notifyListeners();
     },

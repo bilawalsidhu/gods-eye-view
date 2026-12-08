@@ -815,29 +815,64 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
    */
   const lastDirectOn = shallowRef(null);
 
+  const recentParamsChangeAt = new Map();
+  const pendingPanelRefreshes = new Set();
+  const PARAMS_REFILL_WINDOW_MS = 10_000;
+
+  function invalidateLayerCaches(layerId, { preserveScopedKey = false } = {}) {
+    if (!layerId) return;
+    inViewLayers.delete(layerId);
+    viewportLayers.delete(layerId);
+    inspectorLayers.delete(layerId);
+    scopeIndex.invalidate(layerId);
+    const previous = scopedAnswers.get(layerId);
+    if (preserveScopedKey && previous) {
+      previous.key = null;
+    } else {
+      scopedAnswers.delete(layerId);
+    }
+    inViewSearchLayers.delete(layerId);
+    for (const scope of nearbyScopes) scope.cache.delete(layerId);
+  }
+
+  /** Force an immediate breakdown/context recompute for a layer (e.g. after filter refill). */
+  function refreshLayer(layerId) {
+    if (!layerId) return;
+    recentParamsChangeAt.delete(layerId);
+    pendingPanelRefreshes.delete(layerId);
+    invalidateLayerCaches(layerId);
+    layerRevision.value++;
+    pulseInspector();
+  }
+
   function onLayerChange(change) {
+    const isMoving = Boolean(
+      change?.layerId && entityKind(change.layerId).moving,
+    );
+    const isParamsRefillRefresh =
+      change?.type === 'refresh' &&
+      isMoving &&
+      recentParamsChangeAt.has(change.layerId) &&
+      Date.now() - recentParamsChangeAt.get(change.layerId) <
+        PARAMS_REFILL_WINDOW_MS;
+    if (change?.type === 'params' && isMoving) {
+      recentParamsChangeAt.set(change.layerId, Date.now());
+    }
     if (
       change?.type === 'params' ||
       change?.type === 'registrations' ||
-      (change?.type === 'refresh' && !entityKind(change.layerId).moving) ||
+      (change?.type === 'refresh' && (!isMoving || isParamsRefillRefresh)) ||
       (change?.type === 'visibility' && change.enabled === false)
     ) {
-      inViewLayers.delete(change.layerId);
-      viewportLayers.delete(change.layerId);
-      inspectorLayers.delete(change.layerId);
-      scopeIndex.invalidate(change.layerId);
-      const previous = scopedAnswers.get(change.layerId);
-      if (change.type === 'refresh' && previous) {
-        previous.key = null;
-      } else {
-        scopedAnswers.delete(change.layerId);
-      }
-      inViewSearchLayers.delete(change.layerId);
-      for (const scope of nearbyScopes) scope.cache.delete(change.layerId);
+      if (isParamsRefillRefresh) recentParamsChangeAt.delete(change.layerId);
+      invalidateLayerCaches(change.layerId, {
+        preserveScopedKey: change?.type === 'refresh',
+      });
     }
     if (!change?.layerId || change.layerId === BASES_LAYER)
       baseCatalogRevision.value++;
     layerRevision.value++;
+    if (isParamsRefillRefresh) pulseInspector();
     if (
       change?.type === 'visibility' &&
       change.enabled &&
@@ -877,17 +912,45 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       scope.last = null;
     }
     inViewMemo.clear();
+    recentParamsChangeAt.clear();
+    pendingPanelRefreshes.clear();
     try {
       next.off = manager?.subscribe?.((change) => {
         if (subscription === next) onLayerChange(change);
       });
       next.offActivity = manager?.subscribeActivity?.(({ type, layerId }) => {
+        if (subscription !== next) return;
+        // When a moving layer (e.g. Flights) widens/clears a filter and finishes
+        // its out-of-band refill, `panel.invalidate()` publishes `type: 'panel'`.
+        // Schedule a coalesced cache invalidation + Context recompute so the
+        // Flights breakdown bar updates immediately without waiting for the next
+        // periodic telemetry refresh (and never re-entering synchronous renders).
         if (
-          subscription !== next ||
-          type !== 'registrations' ||
-          manager.layers.has(layerId)
-        )
+          type === 'panel' &&
+          layerId &&
+          entityKind(layerId).moving &&
+          recentParamsChangeAt.has(layerId)
+        ) {
+          if (
+            Date.now() - recentParamsChangeAt.get(layerId) <
+            PARAMS_REFILL_WINDOW_MS
+          ) {
+            if (!pendingPanelRefreshes.has(layerId)) {
+              pendingPanelRefreshes.add(layerId);
+              queueMicrotask(() => {
+                pendingPanelRefreshes.delete(layerId);
+                if (subscription !== next) return;
+                invalidateLayerCaches(layerId);
+                layerRevision.value++;
+                pulseInspector();
+              });
+            }
+          } else {
+            recentParamsChangeAt.delete(layerId);
+          }
           return;
+        }
+        if (type !== 'registrations' || manager.layers.has(layerId)) return;
         // Removal retires all answers for this registration, even while
         // Inspector is closed and before the id can be added again.
         onLayerChange({ type, layerId });
@@ -2076,6 +2139,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
       follow: autoFollow = false,
       explicit = false,
       reveal = true,
+      openPanel = true,
       fromPin: pinned = false,
       keepHistory = false,
       keepMissionView = false,
@@ -2141,7 +2205,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     replaceContextRecordRelease(
       layerOf(identity.layerId)?.retainContextRecord?.(card.value.identity.id),
     );
-    shell.value?.openPanel?.({ reveal });
+    if (openPanel) shell.value?.openPanel?.({ reveal });
     // A station, camera or zone picked in Context shows on the map as a click on it would:
     // highlighted, with its card.
     // A map click selected it already (its layer's own handler); a second
@@ -2871,6 +2935,7 @@ export const useEntityCardStore = defineStore('gev-entity-card', () => {
     readViewContextShown,
     setSelectedScopeOwner,
     pulseInspector,
+    refreshLayer,
     publishInspectorRows,
     publishViewWeather,
     publishViewImagery,

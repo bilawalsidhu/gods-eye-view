@@ -310,11 +310,10 @@ test('a name several satellites share, a constellation or a category gives the o
 
 test('a satellite in a high orbit is never the first of a category to rise', async () => {
   const services = { satellites: grouped(), clock: CLOCK };
-  const telecom = await passOf(services, { category: 'telecom' });
-  assert.equal(telecom.data.searched, 2, 'the two Galileo, not the GEO one');
-  const geoOnly = { satellites: grouped(['galileo']), clock: CLOCK };
+  const nav = await passOf(services, { category: 'nav' });
+  assert.equal(nav.data.searched, 2, 'the two Galileo MEO satellites');
   await assert.rejects(
-    passOf(geoOnly, { category: 'telecom' }),
+    passOf(services, { category: 'telecom' }),
     /No satellite in the telecom category passes over a place/,
   );
   assert.equal(
@@ -664,7 +663,7 @@ test('satellite passes: "all" adds dark passes and satellites with no sensor dat
   assert.equal(bare.data.searched, 1);
 });
 
-test('a classified satellite from the amateur observers is found by name and is imaging', async () => {
+test('a classified satellite from the amateur observers is found by name and in its own category', async () => {
   // The ISS orbit under another name and number, served only by `classified`.
   const usa = TLE.split('\n')
     .slice(0, 3)
@@ -697,11 +696,104 @@ test('a classified satellite from the amateur observers is found by name and is 
     group: 'classified',
   });
   assert.equal(byGroup.data.norad, 37348);
-  assert.deepEqual(source.calls, ['classified']);
+  assert.ok(source.calls.includes('classified'));
   source.calls.length = 0;
-  await catalog.call('next_satellite_pass', {
+  // Imaging no longer holds it: this catalog has no imaging satellite left.
+  await assert.rejects(
+    catalog.call('next_satellite_pass', {
+      location: { lat: 0, lon: 0 },
+      category: 'imaging',
+    }),
+    /No satellite in the imaging category/,
+  );
+  assert.ok(!source.calls.includes('classified'), 'imaging does not read it');
+  source.calls.length = 0;
+  const byCategory = await catalog.call('next_satellite_pass', {
     location: { lat: 0, lon: 0 },
-    category: 'imaging',
+    category: 'classified',
   });
-  assert.ok(source.calls.includes('classified'), 'imaging reads it too');
+  assert.ok(source.calls.includes('classified'));
+  assert.equal(byCategory.data.norad, 37348);
+
+  // One a CelesTrak group carries too is that group's, as on the globe.
+  const both = composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: {
+        async readGroup(group) {
+          return {
+            ok: true,
+            status: 200,
+            text: group === 'classified' || group === 'geo' ? usa : TLE,
+          };
+        },
+      },
+      clock: CLOCK,
+    },
+  });
+  await assert.rejects(
+    both.call('next_satellite_pass', {
+      location: { lat: 0, lon: 0 },
+      category: 'classified',
+    }),
+    /No satellite in the classified category/,
+  );
+
+  // Their rocket bodies are debris, not classified, in the category too.
+  const rocket = usa.replace('USA 224', 'USA 224 r');
+  const withRocket = composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: {
+        async readGroup(group) {
+          return {
+            ok: true,
+            status: 200,
+            text: group === 'classified' ? rocket : TLE,
+          };
+        },
+      },
+      clock: CLOCK,
+    },
+  });
+  await assert.rejects(
+    withRocket.call('next_satellite_pass', {
+      location: { lat: 0, lon: 0 },
+      category: 'classified',
+      satellite: 'USA 224',
+    }),
+    /No satellite matching "USA 224" is in the classified category/,
+  );
+
+  // A name in the category is looked up among the observers' alone.
+  await assert.rejects(
+    catalog.call('next_satellite_pass', {
+      location: { lat: 0, lon: 0 },
+      category: 'classified',
+      satellite: 'ISS',
+    }),
+    /No satellite matching "ISS" is in the classified category/,
+  );
+
+  // Their catalog down is an outage, not an empty sky.
+  const down = composeCatalog({
+    tools: coreTools,
+    services: {
+      satellites: {
+        async readGroup(group) {
+          return group === 'classified'
+            ? { ok: false, status: 502, text: '' }
+            : { ok: true, status: 200, text: TLE };
+        },
+      },
+      clock: CLOCK,
+    },
+  });
+  await assert.rejects(
+    down.call('next_satellite_pass', {
+      location: { lat: 0, lon: 0 },
+      category: 'classified',
+    }),
+    /classified satellite catalog is unavailable/,
+  );
 });
