@@ -1855,8 +1855,11 @@ by identifier, and tracks), satellites (next
 pass over a point, and those overhead now), public cameras (including a
 camera's current image), license plate reader cameras, radio stations, place search, routing, bike-share
 stations, transit vehicles, road traffic flow, weather, weather map images
-(radar, satellite, lightning), wind, the most recent satellite image of an
-area, submarine cables, datacenters and dams, the Bhote Koshi flood event pack, regional briefs, tropical cyclones, fire
+(radar, satellite, lightning), wind, air quality (stations with the US AQI
+computed from OpenAQ), GNSS navigation integrity (low reported navigation accuracy
+or GPS loss in one adsb.lol aircraft snapshot, which does not prove interference),
+the most recent satellite image of an area, submarine cables, datacenters and
+dams, the Bhote Koshi flood event pack, regional briefs, tropical cyclones, fire
 perimeters, terrain height, military installations and map features, plus a
 combined situation brief, military awareness around a point, the app's heads-up display caption, and a link that
 opens the app over an area. Tools reuse the layers' portable source factories, take a
@@ -1874,7 +1877,9 @@ destination filter) that finds nothing or is still loading adds
 `loadedAroundView`, which says so and names the exact `aircraft_in_area` or
 `vessels_in_area` call for that area. Voice offers the same queries next to its app
 actions: the session lists them, and the browser runs them through the same
-catalog, loaded on first use. See [tools and the MCP server](TOOLS.md).
+catalog, loaded on first use. `get_air_quality` and `get_gnss_integrity` are
+MCP only for now because voice's Realtime prompt is at its size budget.
+See [tools and the MCP server](TOOLS.md).
 Aircraft altitude-band queries require a reported barometric or geometric altitude
 for each match, so a grounded contact that reports none is left out of a band too.
 Queries without an altitude band retain unknown-altitude contacts.

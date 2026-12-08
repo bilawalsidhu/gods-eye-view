@@ -856,8 +856,14 @@ body.recording-mode #right-context-rail > [data-panel-id] {
 .run-setup__field > span {
   flex: 0 1 50%;
 }
+/* Chips, segmented and slider options: the Data Layers rows' controls, set
+   flush with the card's other fields. */
+.run-setup__options {
+  padding-left: 0;
+  margin-top: 0;
+}
 .workflow-scope__select,
-.run-setup__field :is(select, input:not([type='checkbox'])) {
+.run-setup__field :is(select, input:not([type='checkbox'], [type='range'])) {
   flex: 1 1 auto;
   min-width: 0;
   font: inherit;

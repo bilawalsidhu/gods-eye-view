@@ -92,34 +92,40 @@ export function annotationOverlay(annotations, { color = 'cyan' } = {}) {
 
 /**
  * A pin or shape drawn by hand as an `aoi` scope, or null for a voice mark,
- * a run's own mark, a hidden one, or one with no usable geometry.
+ * a run's own mark, a hidden one, or one with no usable geometry. The scope
+ * keeps the mark's id and its GeoJSON `outline` ([lon, lat], each polygon's
+ * rings apart), which `positions` flattens.
  */
 export function drawnScopeOf(mark) {
   if (mark?.manual !== true || mark.hidden || mark.owner) return null;
   const name = mark.name || drawMarkFallbackName(mark);
+  const own = (scope) => ({
+    ...scope,
+    name,
+    drawn: true,
+    ...(typeof mark.id === 'string' ? { markId: mark.id } : {}),
+  });
   if (mark.type === 'pin') {
     const { lat, lon } = mark.anchor ?? {};
     return Number.isFinite(lat) && Number.isFinite(lon)
-      ? {
+      ? own({
           kind: 'aoi',
           geometry: 'point',
           positions: [{ lat, lon }],
-          name,
-          drawn: true,
-        }
+          outline: { type: 'Point', coordinates: [lon, lat] },
+        })
       : null;
   }
   const geometry = drawMarkGeometry(mark);
   if (!geometry) return null;
   const toPoint = ([lon, lat]) => ({ lat, lon });
   if (geometry.type === 'LineString')
-    return {
+    return own({
       kind: 'aoi',
       geometry: 'line',
       positions: geometry.coordinates.map(toPoint),
-      name,
-      drawn: true,
-    };
+      outline: geometry,
+    });
   const rings =
     geometry.type === 'Polygon'
       ? [geometry.coordinates[0]]
@@ -127,7 +133,7 @@ export function drawnScopeOf(mark) {
   // A ring repeats its first point at the end.
   const positions = rings.flatMap((ring) => ring.slice(0, -1).map(toPoint));
   return positions.length >= 3
-    ? { kind: 'aoi', geometry: 'polygon', positions, name, drawn: true }
+    ? own({ kind: 'aoi', geometry: 'polygon', positions, outline: geometry })
     : null;
 }
 
@@ -174,6 +180,12 @@ export function runScopes({ card, view, marks } = {}) {
     Number.isFinite(lon)
   ) {
     const name = card.title || identity.label || String(identity.id);
+    // A site's outline as its degrees box (src/data/entityContext.js).
+    const box = card.outline;
+    const bounds =
+      box && [box.west, box.south, box.east, box.north].every(Number.isFinite)
+        ? { west: box.west, south: box.south, east: box.east, north: box.north }
+        : null;
     scopes.push({
       key: 'selected',
       label: t('Selected: {name}', { name }),
@@ -183,6 +195,7 @@ export function runScopes({ card, view, marks } = {}) {
         id: String(identity.id),
         position: { lat, lon },
         name,
+        ...(bounds ? { bounds } : {}),
         ...(entityKind(identity.layerId).moving ? { moving: true } : {}),
       },
     });
