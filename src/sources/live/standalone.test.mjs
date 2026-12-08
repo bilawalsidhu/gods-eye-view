@@ -2,12 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVesselSource, fetchCommonsVesselPhoto } from './standalone.js';
 
-const answering = (status, payload) => async () => ({
-  ok: status < 400,
-  status,
-  headers: { get: () => null },
-  json: async () => payload,
-});
+const answering = (status, payload) => async () =>
+  Response.json(payload, { status });
 
 test('a vessels server with no AISStream key refuses as key-required, a down feed as unavailable', async () => {
   const keyless = createVesselSource({
@@ -46,8 +42,8 @@ const licensed = (title) => ({
 
 /**
  * A fetch answering Wikidata searches from `found` (`P458=<imo>` or
- * `P587=<mmsi>` → Q-id), Wikidata items from `items` (Q-id → `{P18?,
- * P373?}`), Commons category listings from `categories` (title → members)
+ * `P587=<mmsi>` → Q-id or list of Q-ids), Wikidata items from `items`
+ * (Q-id → claims), Commons category listings from `categories` (title → members)
  * and image info for every file in `files` (title → page, or a licensed page
  * when true). `status` answers a service ('wikidata' or 'commons') with that
  * HTTP status instead. Records each request.
@@ -72,8 +68,10 @@ function wikimedia({
         const statement = params
           .get('srsearch')
           .replace(/^haswbstatement:/, '');
-        const id = found[statement];
-        return answer(200, { query: { search: id ? [{ title: id }] : [] } });
+        const search = [found[statement]].flat().filter(Boolean);
+        return answer(200, {
+          query: { search: search.map((title) => ({ title })) },
+        });
       }
       if (params.get('action') === 'wbgetentities') {
         const id = params.get('ids');
@@ -184,7 +182,11 @@ test("when the IMO item's image is no photo, the MMSI item's image and category 
     found: { 'P458=9811000': 'Q1', 'P587=353136000': 'Q2' },
     items: {
       Q1: { P18: 'Deck plan.svg' },
-      Q2: { P18: 'Unlicensed.jpg', P373: 'Ever Given (ship, 2018)' },
+      Q2: {
+        P18: 'Unlicensed.jpg',
+        P373: 'Ever Given (ship, 2018)',
+        P458: '9811000',
+      },
     },
     categories: { 'Category:Ever Given (ship, 2018)': ['File:Hull.jpg'] },
     files: {
@@ -209,6 +211,33 @@ test("when the IMO item's image is no photo, the MMSI item's image and category 
   ]);
 });
 
+test('an item found by the MMSI that names another IMO is another hull: no photo from it', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P587=353136000': 'Q2' },
+    items: {
+      Q2: {
+        P18: 'Former holder.jpg',
+        P373: 'Former holder',
+        P458: '9000001',
+      },
+    },
+    files: { 'File:Former holder.jpg': true },
+  });
+  assert.deepEqual(
+    await fetchCommonsVesselPhoto(fetchImpl, {
+      imo: '9811000',
+      mmsi: '353136000',
+    }),
+    { found: false },
+  );
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'haswbstatement:P587=353136000',
+    'Q2',
+    'Category:IMO 9811000',
+  ]);
+});
+
 test('an MMSI search that finds the same item as the IMO is not read twice', async () => {
   const { fetchImpl, requests } = wikimedia({
     found: { 'P458=9811000': 'Q1', 'P587=353136000': 'Q1' },
@@ -230,35 +259,107 @@ test('an MMSI search that finds the same item as the IMO is not read twice', asy
 });
 
 test('an answer that is not JSON is a failure, so the vessel is asked again later', async () => {
-  const { fetchImpl } = wikimedia({});
-  const truncated = async (url, init) => {
-    const response = await fetchImpl(url, init);
-    return {
-      ...response,
-      json: async () => JSON.parse('{"query":{"sea'),
-    };
-  };
+  const truncated = async () => new Response('{"query":{"sea');
   await assert.rejects(fetchCommonsVesselPhoto(truncated, { imo: '9811000' }), {
     code: 'unavailable',
   });
-  const empty = async (url, init) => ({
-    ...(await fetchImpl(url, init)),
-    json: async () => null,
-  });
+  const empty = async () => Response.json(null);
   await assert.rejects(fetchCommonsVesselPhoto(empty, { imo: '9811000' }), {
     code: 'unavailable',
   });
 });
 
+test('an oversized Wikimedia answer fails instead of becoming a final miss', async () => {
+  const oversized = async () =>
+    Response.json({ query: { search: [] }, padding: ' '.repeat(512 * 1024) });
+  await assert.rejects(
+    fetchCommonsVesselPhoto(oversized, { mmsi: '353136000' }),
+    {
+      code: 'unavailable',
+    },
+  );
+});
+
+test('aborting a Wikimedia lookup stops it before the next request', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const lookup = fetchCommonsVesselPhoto(
+    async () => {
+      calls += 1;
+      controller.abort();
+      return Response.json({ query: { search: [{ title: 'Q2' }] } });
+    },
+    { imo: '9811000', mmsi: '353136000' },
+    controller.signal,
+  );
+  await assert.rejects(lookup, { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
 test('a vessel known only by its MMSI is searched by its MMSI alone', async () => {
   const { fetchImpl, requests } = wikimedia({
     found: { 'P587=353136000': 'Q2' },
-    items: { Q2: { P18: 'By MMSI.jpg' } },
+    items: { Q2: { P18: 'By MMSI.jpg', P458: '9811000' } },
     files: { 'File:By MMSI.jpg': true },
   });
   const photo = await fetchCommonsVesselPhoto(fetchImpl, { mmsi: '353136000' });
   assert.match(photo.src, /By%20MMSI\.jpg$/);
+  assert.equal(photo.confirmedImo, '9811000');
   assert.equal(asked(requests)[0], 'haswbstatement:P587=353136000');
+});
+
+test('a shared MMSI is ambiguous even when only one ship has a photo', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P587=353136000': ['Q1', 'Q2'] },
+    items: { Q2: { P18: 'Former holder.jpg' } },
+    files: { 'File:Former holder.jpg': true },
+  });
+  assert.deepEqual(
+    await fetchCommonsVesselPhoto(fetchImpl, { mmsi: '353136000' }),
+    {
+      found: false,
+    },
+  );
+  assert.deepEqual(asked(requests), ['haswbstatement:P587=353136000']);
+});
+
+test('a reassigned MMSI cannot supply the former hull’s photo or Commons category', async () => {
+  const { fetchImpl, requests } = wikimedia({
+    found: { 'P587=353136000': 'Q2' },
+    items: {
+      Q2: { P458: '9000001', P18: 'Former hull.jpg', P373: 'Former hull' },
+    },
+    categories: { 'Category:Former hull': ['File:Former hull.jpg'] },
+    files: { 'File:Former hull.jpg': true },
+  });
+  assert.deepEqual(
+    await fetchCommonsVesselPhoto(fetchImpl, {
+      imo: '9811000',
+      mmsi: '353136000',
+    }),
+    { found: false },
+  );
+  assert.deepEqual(asked(requests), [
+    'haswbstatement:P458=9811000',
+    'haswbstatement:P587=353136000',
+    'Q2',
+    'Category:IMO 9811000',
+  ]);
+});
+
+test('an imageless IMO match cannot be replaced by an unrelated MMSI item', async () => {
+  const { fetchImpl } = wikimedia({
+    found: { 'P458=9811000': 'Q1', 'P587=353136000': 'Q2' },
+    items: { Q2: { P18: 'Other hull.jpg' } },
+    files: { 'File:Other hull.jpg': true },
+  });
+  assert.deepEqual(
+    await fetchCommonsVesselPhoto(fetchImpl, {
+      imo: '9811000',
+      mmsi: '353136000',
+    }),
+    { found: false },
+  );
 });
 
 test('without an item image, a JPEG of the IMO category is taken, else of its first subcategory', async () => {

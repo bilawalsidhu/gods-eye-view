@@ -1,5 +1,8 @@
 import { VESSEL_OVERLAY_SOURCE_ID } from '../../data/vesselLabels.js';
-import { subscribeSpotlight } from '../../data/spotlight.js';
+import {
+  clearSpotlightLayerCount,
+  subscribeSpotlight,
+} from '../../data/spotlight.js';
 import { msg, t } from '../../i18n/index.js';
 import { findCamera } from '../../render/rendererOf.js';
 import { AIS_FIRST_CONNECT_GRACE_MS, AIS_HEALTHY_STATUSES } from './policy.js';
@@ -111,6 +114,9 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     state.feed.firstConnectDeadline = null;
     state.feed.firstConnectTimer = null;
     state.feed.abort = null;
+    state.feed.lastArea = null;
+    state.feed.appliedArea = undefined;
+    state.feed.appliedAtMs = null;
     state.icons = null;
     if (services.placement)
       for (const id of state.records.byId.keys()) services.placement.forget(id);
@@ -199,6 +205,8 @@ export function createLifecycle({ vesselState, services, parts: components }) {
           components.ingestion.refreshIfMoved(activeViewer);
           components.rendering.updateVisibility(true);
         });
+      // Vessels are drawn on the surface the globe shows: at 0 on a flat one.
+      components.tracking.watchSurface(activeViewer);
       if (!vesselState._spotlightUnsub) {
         vesselState._spotlightUnsub = subscribeSpotlight(() => {
           if (state.feed.enabled) components.rendering.updateVisibility(true);
@@ -211,10 +219,12 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     disable() {
       vesselState.timeline?.stop();
       removeViewListener();
+      components.tracking.unwatchSurface();
       if (vesselState._spotlightUnsub) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('ais-live-vessels');
       vesselState._thinner.begin(0);
       vesselState._thinner.clear();
       vesselState._thinHigh = false;
@@ -241,10 +251,12 @@ export function createLifecycle({ vesselState, services, parts: components }) {
     destroy(viewer) {
       vesselState.timeline?.stop();
       removeViewListener();
+      components.tracking.unwatchSurface();
       if (vesselState._spotlightUnsub) {
         vesselState._spotlightUnsub();
         vesselState._spotlightUnsub = null;
       }
+      clearSpotlightLayerCount('ais-live-vessels');
       vesselState._thinner.begin(0);
       vesselState._thinner.clear();
       vesselState._thinHigh = false;

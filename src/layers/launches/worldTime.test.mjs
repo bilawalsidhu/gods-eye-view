@@ -3,8 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindFakeDraw } from '../../testSupport/fakeDrawPort.mjs';
+import { fromDegrees } from '../../geo/ellipsoid.js';
 import { worldClock } from '../../time/worldClock.js';
 import { createState } from './state.js';
+import { createPaths } from './paths.js';
 import { createRendering } from './rendering.js';
 import { createSelection } from './selection.js';
 
@@ -45,7 +47,7 @@ function scene(t) {
   const parts = {
     model: { missionMarkerColor: () => [1, 1, 1, 1] },
     policyHelpers: { launchStatusAllowsOrbit: () => false },
-    paths: { surfaceSafePath: (positions) => positions },
+    paths: createPaths(),
     panel: { updateMissionTelemetry: noop },
     overlays: {
       missionHoverReticleImage: () => ({}),
@@ -85,8 +87,16 @@ function scene(t) {
       path: item(`rocket-trajectory:${launch.id}:0`).show,
     };
   };
-  return { state, rendering, launch, syncs, shown, draw, parts, flights };
+  return { state, rendering, launch, syncs, shown, draw, parts, flights, item };
 }
+
+test('two supplied fixes in one stage draw a trajectory with both endpoints', (t) => {
+  const { launch, item } = scene(t);
+  const path = item(`rocket-trajectory:${launch.id}:0`);
+  assert.ok(path.positions.length > 2, 'the stage is interpolated');
+  assert.deepEqual(path.positions[0], fromDegrees(0, 0, 0));
+  assert.deepEqual(path.positions.at(-1), fromDegrees(1, 1, 0));
+});
 
 test('live shows every launch in the window, lifted off or not', (t) => {
   const { state, launch, shown } = scene(t);

@@ -1173,6 +1173,15 @@ test('Street View lit hides the imagery filters on the row; Mapillary lit shows 
     assert.deepEqual(shown(), { pano: true, since: true });
   }));
 
+test('with the photo viewer on the page the Data Layers row keeps the Street Level filters', () =>
+  withDom(async (dom) => {
+    const { layer } = await stubViewer(dom, uiState());
+    const row = layer.row();
+    assert.ok(row.segmented);
+    assert.ok(row.slider);
+    assert.ok(!row.filtersInCard);
+  }));
+
 test('the row line counts the coverage in view', () =>
   withDom(async (dom) => {
     const { layer } = await stubViewer(dom, uiState());

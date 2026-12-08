@@ -49,10 +49,12 @@ import {
   setOverlaySourceAlpha,
   setOverlaySourceVisible,
   setOverlayTheme,
+  setLiveContactLookup,
   setProtectedBracketLookup,
 } from './worldOverlay.js';
 import { getWorldOverlayDrawTheme } from './worldOverlayDraw.js';
 import { NATIVE_CARD_THEME_PLATES } from './worldOverlayTokens.js';
+import { registerStyleStages } from '../styles/styleStages.js';
 
 class MockEvent {
   constructor() {
@@ -140,6 +142,9 @@ function mockContext(target, trace) {
     closePath() {
       record('closePath');
     },
+    arc(...args) {
+      record('arc', ...args);
+    },
     fill() {
       record('fill');
     },
@@ -170,6 +175,7 @@ function installMockEnvironment({
   const contextRequests = [];
   const ctx = mockContext('shared', paintTrace);
   const detectionCtx = mockContext('detection', paintTrace);
+  const surfaceCtx = mockContext('surface', paintTrace);
   const layoutReads = {
     canvasWidth: 0,
     canvasHeight: 0,
@@ -254,7 +260,9 @@ function installMockEnvironment({
     getContext(type, options) {
       if (this.tagName !== 'CANVAS') return null;
       contextRequests.push({ id: this.id, type, options });
-      return this.id === 'world-overlay-detection-surface' ? detectionCtx : ctx;
+      if (this.id === 'world-overlay-detection-surface') return detectionCtx;
+      if (this.id === 'world-overlay-surface-canvas') return surfaceCtx;
+      return ctx;
     }
 
     querySelector(selector) {
@@ -508,6 +516,7 @@ function installMockEnvironment({
     ports,
     ctx,
     detectionCtx,
+    surfaceCtx,
     paintTrace,
     contextRequests,
     document,
@@ -1538,6 +1547,16 @@ test('accessible actions announce only accepted focus and expose selected state'
     'a refused focus announces nothing',
   );
   assert.equal(actions.announced, 2);
+  // An entry with its own status announces that instead.
+  setOverlayEntries('accessible-actions', [selectedEntry('tracked:1', {
+    interactive: true,
+    accessibilityLabel: 'Open card for UAL123',
+    activationStatus: 'Opening card for UAL123',
+    activate: () => true,
+  })]);
+  env.postRender.raise();
+  activateWorldOverlayAction(owner, actions.items[0].key);
+  assert.equal(actions.status, 'Opening card for UAL123');
   env.cleanup();
   assert.equal(actions, null, 'teardown withdraws the list');
   unsubscribe();
@@ -1588,12 +1607,13 @@ test('viewport and horizon culling obey explicit policy inputs', () => {
   );
 });
 
-test('paint lanes are deterministic across all seven binding lanes', () => {
+test('paint lanes are deterministic across all eight binding lanes', () => {
   const env = installMockEnvironment();
   initWorldOverlay(env.viewer);
   assert.deepEqual(
     WORLD_OVERLAY_PAINT_LANES,
     [
+      'surface-marker',
       'detection',
       'ambient-label',
       'ambient-track',
@@ -1605,6 +1625,7 @@ test('paint lanes are deterministic across all seven binding lanes', () => {
     'the exported lane array order is the binding contract',
   );
   const laneEntries = [
+    selectedEntry('SURFACE', { variant: 'label', paintLane: 'surface-marker' }),
     selectedEntry('DETECTION', { variant: 'label', paintLane: 'detection' }),
     selectedEntry('LABEL', { variant: 'label', paintLane: 'ambient-label' }),
     selectedEntry('TRACK', { variant: 'track', paintLane: 'ambient-track' }),
@@ -1618,27 +1639,23 @@ test('paint lanes are deterministic across all seven binding lanes', () => {
   ].reverse();
   setOverlayEntries('lanes', laneEntries);
   env.postRender.raise();
+  // Surface-marker entries paint on the z4 surface canvas (below z5 detection
+  // brackets and z6 shared callouts); the remaining seven paint in order on z6.
   const textOrder = env.ctx.calls
     .filter(([name]) => name === 'fillText')
     .map(([, value]) => value);
-  assert.deepEqual(
-    textOrder.slice(-7),
-    WORLD_OVERLAY_PAINT_LANES.map(
-      (lane) =>
-        ({
-          detection: 'DETECTION',
-          'ambient-label': 'LABEL',
-          'ambient-track': 'TRACK',
-          'ambient-card': 'CARD',
-          thumbnail: 'THUMBNAIL',
-          selected: 'SELECTED',
-          tracked: 'TRACKED',
-        })[lane],
-    ),
-  );
+  assert.deepEqual(textOrder.slice(-7), [
+    'DETECTION',
+    'LABEL',
+    'TRACK',
+    'CARD',
+    'THUMBNAIL',
+    'SELECTED',
+    'TRACKED',
+  ]);
   assert.deepEqual(
     laneEntries.map(paintLaneForOverlayEntry).sort((a, b) => a - b),
-    [0, 1, 2, 3, 4, 5, 6],
+    [0, 1, 2, 3, 4, 5, 6, 7],
   );
   env.cleanup();
 });
@@ -2941,9 +2958,17 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   assert.equal(hit?.entryId, 'cam-a');
   assert.equal(hit?.entry.interactive, true);
   assert.ok(
+    env.surfaceCtx.calls.some(
+      (call) => call[0] === 'drawImage' && call[1] === firstFrame,
+    ),
+    'ambient CCTV thumbnail paints on the z4 surface canvas',
+  );
+  assert.equal(
     env.ctx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === firstFrame,
     ),
+    false,
+    'ambient CCTV thumbnail never paints on the z6 shared canvas',
   );
 
   const secondFrame = { name: 'frame-two' };
@@ -2952,10 +2977,22 @@ test('CCTV stable frame slots gate ambient chrome and wire the exact host hit re
   env.advanceTime(16);
   env.postRender.raise();
   assert.ok(
-    env.ctx.calls.some(
+    env.surfaceCtx.calls.some(
       (call) => call[0] === 'drawImage' && call[1] === secondFrame,
     ),
     'slot mutation reaches paint without republishing the entry',
+  );
+
+  // When a surface-marker entry fades to alpha 0 while its source remains
+  // active, the z4 surface canvas must still clear the prior frame's pixels.
+  env.surfaceCtx.calls.length = 0;
+  setOverlaySourceAlpha('cctv', 0);
+  env.advanceTime(16);
+  env.postRender.raise();
+  assert.equal(getWorldOverlayDiagnostics().hitRectCount, 0);
+  assert.ok(
+    env.surfaceCtx.calls.some((call) => call[0] === 'clearRect'),
+    'z4 surface clears stale pixels when all surface entries are transparent',
   );
   env.cleanup();
 });
@@ -3849,7 +3886,7 @@ test('the queued-card index stays bounded while card identities churn', () => {
   }
 });
 
-test('both overlay surfaces draw on synchronized 2D contexts', () => {
+test('all overlay surfaces draw on synchronized 2D contexts', () => {
   // A desynchronized context can show an earlier buffer after a frame that
   // only clears: a card removed from its source stayed on screen until
   // something painted over it.
@@ -3860,11 +3897,44 @@ test('both overlay surfaces draw on synchronized 2D contexts', () => {
     assert.deepEqual(ids, [
       'world-overlay-canvas',
       'world-overlay-detection-surface',
+      'world-overlay-surface-canvas',
     ]);
     for (const request of env.contextRequests) {
       assert.equal(request.type, '2d');
       assert.notEqual(request.options?.desynchronized, true, request.id);
     }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('surface-marker lane paints on the lazy z4 surface canvas and releases its backing store when inactive', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 2 });
+  try {
+    initWorldOverlay(env.viewer);
+    const calls = [];
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        calls.push(frame.surface.id);
+      },
+      { id: 'cctv:counts', active: false, target: 'surface' },
+    );
+    assert.equal(lane.surface.id, 'world-overlay-surface-canvas');
+    assert.equal(lane.surface.width, 0);
+    assert.equal(lane.surface.height, 0);
+
+    lane.setActive(true);
+    env.postRender.raise();
+    assert.deepEqual(calls, ['world-overlay-surface-canvas']);
+    assert.equal(lane.surface.width, 800);
+    assert.equal(lane.surface.height, 600);
+
+    lane.setActive(false);
+    env.postRender.raise();
+    assert.equal(lane.surface.width, 0);
+    assert.equal(lane.surface.height, 0);
+    lane.unregister();
   } finally {
     env.cleanup();
   }
@@ -3946,9 +4016,18 @@ test('[Visual-1] cross-continent 6,000 km camera teleport immediately flushes fa
   }
 });
 
+test('the timeline occluder is the element the World Timeline renders', () => {
+  const view = readFileSync(
+    new URL('../ui/views/panels/WorldTimeline.vue', import.meta.url),
+    'utf8',
+  );
+  assert.ok(view.includes('id="world-timeline"'));
+  assert.ok(WORLD_OVERLAY_OCCLUDER_SELECTORS.includes('#world-timeline'));
+});
+
 test('[Visual-2] ambient cards treat timeline bar, corner actions, command dock, and open drawers as hard exclusions', () => {
   for (const selector of [
-    '.gev-globe-timeline',
+    '#world-timeline',
     '#corner-actions',
     '#key-setup-chip',
     '.panel-collapsible:not(.collapsed)',
@@ -3965,7 +4044,7 @@ test('[Visual-2] ambient cards treat timeline bar, corner actions, command dock,
     dpr: 1,
     occluders: [
       {
-        selector: '.gev-globe-timeline',
+        id: 'world-timeline',
         rect: { left: 100, top: 520, width: 600, height: 56 },
       },
       {
@@ -4280,6 +4359,155 @@ test('setOverlayTheme and style/vision events keep native card plates aligned wi
     assert.equal(env.window.listenerCount('gev:vision-change'), 0);
     assert.equal(getWorldOverlayDrawTheme(), 'normal');
   } finally {
+    env.cleanup();
+  }
+});
+
+test('under an NVG or FLIR tube cards show, paint and hit only inside the aperture', () => {
+  for (const style of ['surveillance', 'thermal']) {
+    const env = installMockEnvironment({ width: 600, height: 300, dpr: 1 });
+    initWorldOverlay(env.viewer);
+    const forget = registerStyleStages(env.viewer, {
+      [style]: { enabled: true, uniforms: { intensity: 1, distortion: 0 } },
+    });
+    let laneFrame = null;
+    const lane = registerWorldOverlayPaintLane(
+      'detection',
+      (frame) => {
+        laneFrame = frame;
+      },
+      { id: 'detection', active: true, target: 'detection' },
+    );
+    setOverlayEntries('tube', [
+      selectedEntry('centre', {
+        interactive: true,
+        position: positionAtScreen(300, 150, 600, 300),
+      }),
+      selectedEntry('band', {
+        interactive: true,
+        title: 'I',
+        position: positionAtScreen(style === 'thermal' ? 467 : 483, 150, 600, 300),
+      }),
+      // The corner falls beyond the overlay anchor radius in both lenses.
+      selectedEntry('corner', {
+        interactive: true,
+        edgeFade: 'none',
+        position: positionAtScreen(3, 3, 600, 300),
+      }),
+    ]);
+    env.postRender.raise();
+    assert.ok(getOverlayPaintRect('tube', 'centre'), `${style}: inside paints`);
+    assert.equal(getOverlayPaintRect('tube', 'corner'), null, `${style}: outside is gone`);
+    assert.equal(hitTestWorldOverlay(3, 3), null);
+    const band = getOverlayPaintRect('tube', 'band');
+    assert.ok(band, `${style}: card in the widened band paints`);
+    const x = band.x + band.w / 2;
+    const y = band.y + band.h / 2;
+    assert.ok(Math.hypot(x - 300, y - 150) > 157.5, 'card centre is past the old keyhole');
+    assert.equal(hitTestWorldOverlay(x, y)?.entryId, 'band');
+    assert.equal(getWorldOverlayDiagnostics().hitRectCount, 2);
+    // Both surfaces are clipped to the visible tube aperture circle (1.31 half-heights).
+    for (const ctx of [env.ctx, env.detectionCtx]) {
+      const arc = ctx.calls.find(([name]) => name === 'arc');
+      assert.deepEqual(arc.slice(1, 4), [300, 150, 196.5], style);
+      assert.ok(ctx.calls.some(([name]) => name === 'clip'));
+    }
+    assert.equal(laneFrame.sensor.tube, true);
+    lane.unregister?.();
+    forget();
+    env.cleanup();
+  }
+});
+
+test('with no sensor tube the same corner card paints and is hit', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  initWorldOverlay(env.viewer);
+  setOverlayEntries('plain', [
+    selectedEntry('corner', {
+      interactive: true,
+      edgeFade: 'none',
+      position: positionAtScreen(60, 40),
+    }),
+  ]);
+  env.postRender.raise();
+  assert.ok(getOverlayPaintRect('plain', 'corner'));
+  assert.equal(
+    env.ctx.calls.some(([name]) => name === 'arc'),
+    false,
+    'no aperture clip',
+  );
+  env.cleanup();
+});
+
+test('under the CRT lens an anchor is drawn where the curved glass shows it', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  initWorldOverlay(env.viewer);
+  const at = positionAtScreen(360, 40);
+  setOverlayEntries('crt', [selectedEntry('edge', { position: at })]);
+  env.postRender.raise();
+  const straight = { ...getOverlayProjectedAnchor('crt', 'edge', at) };
+  assert.ok(Math.abs(straight.x - 360) < 1e-6);
+  const forget = registerStyleStages(env.viewer, {
+    retro: { enabled: true, uniforms: { intensity: 1, distortion: 1 } },
+  });
+  setOverlayEntries('crt', [selectedEntry('edge', { position: at })]);
+  env.postRender.raise();
+  const warped = getOverlayProjectedAnchor('crt', 'edge', at);
+  // Barrel glass draws the scene's edge closer to the centre.
+  assert.ok(warped.x < straight.x - 5 && warped.y > straight.y + 5);
+  // And the click there maps back onto the same scene point.
+  const cx = (warped.x / 400) * 2 - 1;
+  const cy = (warped.y / 300) * 2 - 1;
+  const gain = 1 + 0.4 * (cx * cx + cy * cy);
+  assert.ok(Math.abs(((cx * gain + 1) / 2) * 400 - 360) < 0.01);
+  assert.ok(Math.abs(((cy * gain + 1) / 2) * 300 - 40) < 0.01);
+  forget();
+  env.cleanup();
+});
+
+test('setLiveContactLookup dims ambient z4 surface-marker labels to 0.35 alpha instead of punching holes', () => {
+  const env = installMockEnvironment({ width: 400, height: 300, dpr: 1 });
+  let customSawOverlap = false;
+  try {
+    initWorldOverlay(env.viewer);
+    const lane = registerWorldOverlayPaintLane(
+      'surface-marker',
+      (frame) => {
+        customSawOverlap = Boolean(
+          frame.overlapsLiveContact?.({ x: 180, y: 120, w: 30, h: 30 }),
+        );
+      },
+      { id: 'test-counts', active: true, target: 'surface' },
+    );
+    setLiveContactLookup(() => true);
+    setOverlayEntries('infra-z4', [
+      {
+        id: 'dc-1',
+        position: positionAtScreen(200, 150),
+        variant: 'label',
+        paintLane: 'surface-marker',
+        title: '360 Spear',
+        accent: '#c9a36a',
+        edgeFade: 'none',
+        horizonCull: false,
+        stateless: true,
+      },
+    ]);
+    env.advanceTime(250);
+    env.postRender.raise();
+    assert.equal(customSawOverlap, true);
+    assert.ok(
+      getOverlayPaintRect('infra-z4', 'dc-1'),
+      'ambient z4 surface label remains painted (dimmed to 0.35 alpha) instead of hard-vanishing',
+    );
+    setLiveContactLookup(() => false);
+    env.advanceTime(250);
+    env.postRender.raise();
+    assert.equal(customSawOverlap, false);
+    assert.ok(getOverlayPaintRect('infra-z4', 'dc-1'));
+    lane.unregister();
+  } finally {
+    setLiveContactLookup(null);
     env.cleanup();
   }
 });

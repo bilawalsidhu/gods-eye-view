@@ -1,11 +1,13 @@
 /* Ship bridge
-   A vessel's bridge reads as a wheelhouse window rather than an aircraft
-   visor: straight mullions, a straight speed tape and heading tape, square
-   panels, and a radar console in the bottom-left corner. Every rule is
-   scoped to the bridge, so the aircraft cockpit keeps its keyhole. */
+   A vessel's bridge reads as a wheelhouse rather than an aircraft visor: a
+   straight speed tape and heading tape, square panels, and a radar console
+   in the bottom-left corner. Every rule is scoped to the bridge, so the
+   aircraft cockpit keeps its keyhole. */
 #cockpit-hud[data-subject='vessel'] {
   --cockpit-radar-size: 240px;
-  --cockpit-radar-label-height: 28px;
+  /* Above and below the scope: the Previous and Next row, the range and
+     switches, then the ring spacing and the chart credit, a line each. */
+  --cockpit-radar-label-height: 52px;
   /* Side margin of the bridge's corner controls. */
   --cockpit-bridge-edge: clamp(24px, 4vw, 58px);
   /* Look-around sits above the position readout, which sits above the
@@ -16,19 +18,6 @@
 :root body.cockpit-bridge {
   --panel-radius: 2px;
   --btn-radius: 2px;
-}
-#cockpit-hud[data-subject='vessel'] .cockpit-bridge-frame {
-  display: block;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  color: color-mix(in srgb, var(--cockpit-accent) 32%, transparent);
-  stroke-width: 1;
-}
-#cockpit-hud[data-subject='vessel'] .cockpit-bridge-frame path {
-  vector-effect: non-scaling-stroke;
 }
 #cockpit-hud[data-subject='vessel'] .cockpit-reticle {
   width: 36px;
@@ -56,7 +45,7 @@
   transform: none;
 }
 
-/* Speed over ground: a straight vertical tape beside the left pane post. */
+/* Speed over ground: a straight vertical tape left of centre. */
 #cockpit-hud[data-subject='vessel'] .cockpit-speed-rim {
   top: 22vh;
   right: auto;
@@ -286,13 +275,13 @@ body.cockpit-bridge #view-switcher button {
 @media (max-width: 1280px), (max-height: 820px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 192px;
-    --cockpit-radar-label-height: 24px;
+    --cockpit-radar-label-height: 48px;
   }
 }
 @media (max-width: 960px) {
   #cockpit-hud[data-subject='vessel'] {
     --cockpit-radar-size: 152px;
-    --cockpit-radar-label-height: 22px;
+    --cockpit-radar-label-height: 46px;
   }
 }
 /* Too small for a scope: the console keeps only its Previous and Next row. */
@@ -313,6 +302,12 @@ body.cockpit-bridge #view-switcher button {
   #cockpit-hud[data-subject='vessel']
     .cockpit-radar-console
     :is(.cockpit-radar-scope, .cockpit-radar-readout, .cockpit-radar-beyond) {
+    display: none;
+  }
+  /* The ring spacing and the chart credit go with the scope. */
+  #cockpit-hud[data-subject='vessel']
+    .cockpit-radar-console
+    .cockpit-radar-footer {
     display: none;
   }
 }

@@ -30,6 +30,14 @@ import { bindRenderer } from '../render/rendererOf.js';
 import { HEAT_REBUILD_MS } from '../layers/firms/policy.js';
 import { registerStyleStages } from '../styles/styleStages.js';
 import { sensorPickPosition } from '../input/sensorPick.js';
+import {
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
+  buildSpotlightPredicate,
+  clearSpotlight,
+  getSpotlightState,
+  isSpotlightHidden,
+  setSpotlight,
+} from './spotlight.js';
 
 const LAYER_SOURCE = readLayerSource(
   new URL('../layers/firms/ingestion.js', import.meta.url),
@@ -267,12 +275,12 @@ test('selection restoration uses the same key the cards and focus use', () => {
   // the wrong record. Reachable only through the 30-minute refetch, so this is
   // a source contract; the key's own behavior is proven above.
   const match = LAYER_SOURCE.match(
-    /function findMatchingFire\(previous\) \{([\s\S]*?)\n  \}\n/,
+    /const previousKey =([\s\S]*?const reselected =[\s\S]*?\|\|\s*null;)/,
   );
-  assert.ok(match, 'findMatchingFire is missing');
-  assert.match(match[1], /fireDetectionKey\(previous\)/);
-  assert.match(match[1], /fireDetectionKey\(fire\) === key/);
-  assert.doesNotMatch(match[1], /fire\.acqMs === previous\.acqMs/);
+  assert.ok(match, 'the reselection in loadHeatmap is missing');
+  assert.match(match[1], /fireDetectionKey\(previousSelection\)/);
+  assert.match(match[1], /fireDetectionKey\(fire\) === previousKey/);
+  assert.doesNotMatch(match[1], /acqMs/);
 });
 
 test('painted detection cards are keyed by the stable detection key', () => {
@@ -1020,5 +1028,224 @@ test("a sibling layer's item over a stand-in fire wins the click", () => {
   } finally {
     h.cleanup();
     unregisterPickOwner('flights');
+  }
+});
+
+test("a fire revealed past the filter is drawn past the close band's cap", (t) => {
+  const fires = Array.from({ length: 3001 }, (_, i) => makeFire({
+    index: i, lat: 30.51 + i * 0.001, frp: 5000 - i, acqMs: 1_753_600_000_000 + i,
+  }));
+  const priorDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => null }) };
+  t.after(() => {
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
+  });
+  const h = harness({ fires, withDataSource: true });
+  t.after(() => { h.layer.destroy(h.viewer); h.cleanup(); });
+  const weak = fires.at(-1);
+  h.layer.revealFire(fireDetectionKey(weak));
+  h.layer._renderLodForTest('close');
+  assert.ok(h.layer.getContextRecord(`firms-${weak.index}`));
+});
+
+test('FIRMS spotlight exclude hides <2 MW markers, labels, heat imagery, and stand-in fires while reporting exact count', async () => {
+  clearSpotlight();
+  const priorDocument = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() {},
+        createRadialGradient: () => ({ addColorStop() {} }),
+        fillRect() {},
+      }),
+      toDataURL: () => 'data:image/png;base64,AAAA',
+    }),
+  };
+  const weak1 = makeFire({ index: 1, lat: 41.9, lon: 12.5, frp: 0.6 });
+  const weak2 = makeFire({ index: 2, lat: 42.1, lon: 12.6, frp: 1.9 });
+  const strong = makeFire({ index: 3, lat: 42.4, lon: 13.0, frp: 30.0 });
+  const h = harness({
+    fires: [weak1, weak2, strong],
+    withDataSource: true,
+    withGlobe: true,
+    cameraPosition: Cesium.Cartesian3.fromDegrees(12.6, 42.1, 12_000_000),
+  });
+  const standInUpdates = [];
+  try {
+    await h.layer.enable(h.viewer);
+    h.layer._renderLodForTest('global');
+
+    const pred = buildSpotlightPredicate({
+      layers: ['local-firms'],
+      maxFrpMw: 2,
+      maxFrpExclusive: true,
+    });
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['local-firms'],
+      spec: { maxFrpMw: 2, maxFrpExclusive: true },
+      predicate: pred,
+      label: 'Fires <2 MW',
+    });
+
+    assert.equal(
+      getSpotlightState().matchCount,
+      2,
+      'spotlight reconcile counts the 2 excluded <2 MW fires',
+    );
+    const drawnIds = [...h.icons().items.keys()];
+    assert.deepEqual(
+      drawnIds,
+      ['firms-3'],
+      'only >=2 MW fire glow remains drawn under exclude <2 MW',
+    );
+    assert.equal(
+      h.icons().show,
+      true,
+      'filtered fire markers stay visible even at far zoom when heatmap is suppressed',
+    );
+    if (h.globe.added.length > 0) {
+      assert.equal(
+        h.globe.added[0].show,
+        false,
+        'unfiltered heat imagery is suppressed under exclude mode',
+      );
+    }
+    const recentTitles = h.published.slice(-3).map((e) => e.title);
+    assert.ok(
+      recentTitles.every((title) => !/0\.6|1\.9/.test(title)),
+      `ambient labels must exclude <2 MW fires, got: ${JSON.stringify(recentTitles)}`,
+    );
+
+    // Stand-in receives only non-hidden fires when spotlight exclude is active,
+    // and receives all fires again once spotlight is cleared.
+    h.layer.setMarkerStandIn({
+      hitTest: () => null,
+      onFires: (fires) => standInUpdates.push(fires.map((f) => f.index)),
+    });
+    h.layer._renderLodForTest('close');
+    assert.deepEqual(standInUpdates.at(-1), [3]);
+
+    // P1-2: Clearing stand-in after it skipped rendering immediately rebuilds
+    // markers and ambient labels while honoring the active exclude spotlight.
+    h.layer.setMarkerStandIn(null);
+    assert.deepEqual(
+      [...h.icons().items.keys()],
+      ['firms-3'],
+      'clearing stand-in must immediately restore spotlight-filtered markers without waiting for another LOD tick',
+    );
+    assert.equal(h.icons().show, true);
+
+    // P1-1: Pooled FIRMS detection rows carry lat/lon/frp so regional spotlight
+    // predicates evaluate accurately in detection.js (tested below orbital quiet altitude)!
+    h.viewer.camera.positionCartographic.height = 500_000;
+    const italyRegion = {
+      polygons: [
+        [
+          [
+            [6.6, 36.6],
+            [18.5, 36.6],
+            [18.5, 47.1],
+            [6.6, 47.1],
+            [6.6, 36.6],
+          ],
+        ],
+      ],
+    };
+    const regionalPred = buildSpotlightPredicate({
+      layers: ['local-firms'],
+      maxFrpMw: 2,
+      maxFrpExclusive: true,
+      region: italyRegion,
+    });
+    setSpotlight({
+      mode: 'exclude',
+      layers: ['local-firms'],
+      spec: { maxFrpMw: 2, maxFrpExclusive: true, region: italyRegion },
+      predicate: regionalPred,
+      label: 'Fires <2 MW · Italy',
+    });
+    const detRows = h.layer.getDetectableObjects(20);
+    assert.equal(detRows.length, 3);
+    const weakRow = detRows.find((r) => r.frp < 1);
+    const strongRow = detRows.find((r) => r.frp >= 20);
+    assert.ok(
+      weakRow && Number.isFinite(weakRow.lat) && Number.isFinite(weakRow.lon),
+    );
+    assert.equal(
+      isSpotlightHidden('local-firms', weakRow.sourceId, weakRow),
+      true,
+      'regional <2 MW fire detection row inside Italy must be hidden by isSpotlightHidden',
+    );
+    assert.equal(
+      isSpotlightHidden('local-firms', strongRow.sourceId, strongRow),
+      false,
+      'regional >=2 MW fire detection row inside Italy must stay visible',
+    );
+
+    // P2: Spotlight mode (not only isolate/exclude) routes through marker path,
+    // dims non-matching glows, and applies electric-mint glow + subtle scale lift
+    // to matched unselected glows (and never in isolate mode).
+    const baseStrongScale = h.icons().items.get('firms-3').scale;
+    const gt10Pred = buildSpotlightPredicate({
+      layers: ['local-firms'],
+      minFrpMw: 10,
+      minFrpExclusive: true,
+    });
+    setSpotlight({
+      mode: 'spotlight',
+      layers: ['local-firms'],
+      spec: { minFrpMw: 10, minFrpExclusive: true },
+      predicate: gt10Pred,
+      label: 'Fires >10 MW',
+    });
+    assert.equal(h.icons().show, true);
+    assert.ok(
+      h.icons().items.get('firms-1').alpha < 0.5,
+      'non-matching fire glow dims in spotlight mode',
+    );
+    assert.equal(
+      h.icons().items.get('firms-3').alpha,
+      1,
+      'matching fire glow stays full alpha in spotlight mode',
+    );
+    assert.ok(
+      Math.abs(
+        h.icons().items.get('firms-3').scale -
+          baseStrongScale * SPOTLIGHT_MATCH_SCALE_FACTOR,
+      ) < 1e-6,
+      'matching fire glow receives subtle spotlight scale lift in spotlight mode',
+    );
+
+    // Isolate mode does NOT apply spotlight scale lift (native thermal styling stays).
+    setSpotlight({
+      mode: 'isolate',
+      layers: ['local-firms'],
+      spec: { minFrpMw: 10, minFrpExclusive: true },
+      predicate: gt10Pred,
+      label: 'Fires >10 MW',
+    });
+    assert.ok(
+      Math.abs(h.icons().items.get('firms-3').scale - baseStrongScale) < 1e-6,
+      'isolate mode keeps native unboosted scale on matched fire',
+    );
+
+    // Re-attach stand-in then clear spotlight -> stand-in receives all 3 fires.
+    h.layer.setMarkerStandIn({
+      hitTest: () => null,
+      onFires: (fires) => standInUpdates.push(fires.map((f) => f.index)),
+    });
+    clearSpotlight();
+    assert.deepEqual(standInUpdates.at(-1), [1, 2, 3]);
+  } finally {
+    clearSpotlight();
+    h.layer.destroy(h.viewer);
+    h.cleanup();
+    if (priorDocument === undefined) delete globalThis.document;
+    else globalThis.document = priorDocument;
   }
 });

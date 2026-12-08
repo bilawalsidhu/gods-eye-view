@@ -21,16 +21,29 @@ import { worldClock } from '../../time/worldClock.js';
 import { createTimelineRecords } from '../../data/timelineRecord.js';
 import { followsClock, noteGrounded, writeTimelineState } from './policy.js';
 
-/** Compose one civil-flight layer with application-owned scene services. */
+/**
+ * Compose one civil-flight layer with application-owned scene services.
+ * `contactModels`: the models a contact may bring of its own, by key
+ * (`contactModelSpecs` in ./modelSpec.js); a record whose `model` names one
+ * is drawn with it.
+ */
 export function createCivilFlightLayer({
   source,
   services,
   resolveAsset = (url) => url,
+  contactModels = null,
 } = {}) {
   const flightState = createFlightState({ source, services });
   const parts = {};
   const layer = {};
-  const context = { flightState, services, parts, layer, resolveAsset };
+  const context = {
+    flightState,
+    services,
+    parts,
+    layer,
+    resolveAsset,
+    contactModels,
+  };
   parts.rendering = createRendering(context);
   parts.icons = createIcons(context);
   parts.motion = createMotion(context);
@@ -96,8 +109,8 @@ export function createCivilFlightLayer({
     id: 'flights',
     clock: worldClock,
     source: () => flightState.feed._source,
-    load: (atMs, { signal, replace }) =>
-      parts.ingestion.methods.loadAt(atMs, { signal, replace }),
+    load: (atMs, { signal, replace, applying }) =>
+      parts.ingestion.methods.loadAt(atMs, { signal, replace, applying }),
     clear: () => parts.clockFollow.clear(),
     resumeLive: () => parts.ingestion.methods.resumeLive(flightState._viewer),
   });

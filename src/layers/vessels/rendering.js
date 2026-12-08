@@ -90,7 +90,187 @@ import {
   computeVesselThinningRank,
   contactThinningHash,
 } from '../../data/contactThinning.js';
-import { hasLayerSpotlight, isSpotlightMatch } from '../../data/spotlight.js';
+import {
+  SPOTLIGHT_MATCH_RGBA,
+  SPOTLIGHT_MATCH_SCALE_FACTOR,
+  beginSpotlightReconcile,
+  clearSpotlightLayerCount,
+  endSpotlightReconcile,
+  getSpotlightState,
+  hasLayerSpotlight,
+  isSpotlightHidden,
+  isSpotlightHighlighted,
+  isSpotlightMatch,
+  layerMatchesSpotlightTarget,
+  spotlightVisit,
+} from '../../data/spotlight.js';
+
+function haversineKm(aLat, aLon, bLat, bLon) {
+  const rad = Math.PI / 180;
+  const dLat = (bLat - aLat) * rad;
+  const dLon = (bLon - aLon) * rad;
+  const sinLat = Math.sin(dLat / 2);
+  const sinLon = Math.sin(dLon / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(aLat * rad) * Math.cos(bLat * rad) * sinLon * sinLon;
+  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function spotlightRegionBbox(region) {
+  const polys = [];
+  if (region?.geometry?.type === 'Polygon') {
+    polys.push(region.geometry.coordinates);
+  } else if (region?.geometry?.type === 'MultiPolygon') {
+    polys.push(...region.geometry.coordinates);
+  } else if (Array.isArray(region?.polygons)) {
+    polys.push(...region.polygons);
+  }
+  if (polys.length > 0) {
+    const wrapLon = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+    let west = Infinity;
+    let south = Infinity;
+    let east = -Infinity;
+    let north = -Infinity;
+    let prevLon = null;
+    for (const poly of polys) {
+      const outer = Array.isArray(poly?.[0]) ? poly[0] : [];
+      for (const pt of outer) {
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        let lon = Number(pt[0]);
+        const lat = Number(pt[1]);
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+        if (prevLon !== null) {
+          while (lon - prevLon > 180) lon -= 360;
+          while (lon - prevLon < -180) lon += 360;
+        }
+        prevLon = lon;
+        if (lon < west) west = lon;
+        if (lon > east) east = lon;
+        if (lat < south) south = lat;
+        if (lat > north) north = lat;
+      }
+    }
+    if ([west, south, east, north].every(Number.isFinite)) {
+      if (east - west >= 360) return [-180, south, 180, north];
+      return [wrapLon(west), south, wrapLon(east), north];
+    }
+  }
+  if (
+    Array.isArray(region?.bbox) &&
+    region.bbox.length === 4 &&
+    region.bbox.every((n) => Number.isFinite(Number(n)))
+  ) {
+    return region.bbox.map(Number);
+  }
+  return null;
+}
+
+/**
+ * Whether the applied AIS viewport snapshot covers the active Spotlight's
+ * spatial region (preventing an undersized or stale prior-viewport snapshot
+ * from committing a premature reconciled 0 count to the pill).
+ */
+function feedCoversActiveSpotlight(feed) {
+  const region = getSpotlightState()?.spec?.region;
+  if (!region || typeof region !== 'object') return true;
+  if (!feed) return false;
+  const area = feed.appliedArea;
+  // Explicit null means a global AIS snapshot covering every vessel.
+  if (area === null) return true;
+  if (!area || typeof area !== 'object') return false;
+  const regionBbox = spotlightRegionBbox(region);
+  const center =
+    region.center &&
+    Number.isFinite(Number(region.center.lat)) &&
+    Number.isFinite(Number(region.center.lon))
+      ? { lat: Number(region.center.lat), lon: Number(region.center.lon) }
+      : regionBbox
+        ? {
+            lat: (regionBbox[1] + regionBbox[3]) / 2,
+            lon:
+              regionBbox[0] <= regionBbox[2]
+                ? (regionBbox[0] + regionBbox[2]) / 2
+                : (((((regionBbox[0] + regionBbox[2] + 360) / 2 + 180) % 360) +
+                    360) %
+                    360) -
+                  180,
+          }
+        : null;
+  if (!center) return true;
+  const needRadiusKm = Number.isFinite(Number(region.radiusKm))
+    ? Number(region.radiusKm)
+    : Number.isFinite(Number(region.radiusM))
+      ? Number(region.radiusM) / 1000
+      : 0;
+  const useCircle = Boolean(region.center) && needRadiusKm > 0;
+  const aLat = Number(area.lat);
+  const aLon = Number(area.lon);
+  const aRad = Number(area.radiusKm);
+  if (
+    area.lat !== undefined &&
+    area.lon !== undefined &&
+    area.radiusKm !== undefined &&
+    Number.isFinite(aLat) &&
+    Number.isFinite(aLon) &&
+    Number.isFinite(aRad) &&
+    aRad > 0
+  ) {
+    if (!useCircle && regionBbox) {
+      const [w, s, e, n] = regionBbox;
+      return [
+        center,
+        { lat: s, lon: w },
+        { lat: s, lon: e },
+        { lat: n, lon: w },
+        { lat: n, lon: e },
+      ].every((pt) => haversineKm(aLat, aLon, pt.lat, pt.lon) <= aRad);
+    }
+    return (
+      haversineKm(aLat, aLon, center.lat, center.lon) + needRadiusKm <= aRad
+    );
+  }
+  const west = Number(area.west);
+  const south = Number(area.south);
+  const east = Number(area.east);
+  const north = Number(area.north);
+  if (
+    area.west !== undefined &&
+    area.south !== undefined &&
+    area.east !== undefined &&
+    area.north !== undefined &&
+    [west, south, east, north].every(Number.isFinite)
+  ) {
+    const span = west > east ? 360 - west + east : east - west;
+    const wrapLon = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+    const inLon = (x) =>
+      west > east ? x >= west || x <= east : x >= west && x <= east;
+    if (!useCircle && regionBbox) {
+      const [tw, ts, te, tn] = regionBbox;
+      if (ts < south || tn > north) return false;
+      const tSpan = tw > te ? 360 - tw + te : te - tw;
+      if (span < tSpan) return false;
+      return (
+        inLon(wrapLon(center.lon)) && inLon(wrapLon(tw)) && inLon(wrapLon(te))
+      );
+    }
+    const padLat = needRadiusKm > 0 ? needRadiusKm / 111.32 : 0;
+    const padLon =
+      needRadiusKm > 0
+        ? needRadiusKm /
+          (111.32 * Math.max(0.1, Math.cos((center.lat * Math.PI) / 180)))
+        : 0;
+    if (center.lat - padLat < south || center.lat + padLat > north)
+      return false;
+    if (span < 2 * padLon) return false;
+    return (
+      inLon(wrapLon(center.lon)) &&
+      inLon(wrapLon(center.lon - padLon)) &&
+      inLon(wrapLon(center.lon + padLon))
+    );
+  }
+  return false;
+}
 
 /** Reusable solve summary for zero-alloc screen-space vessel thinning. */
 const _vesselThinOut = { kept: 0, thinned: 0 };
@@ -219,11 +399,12 @@ const FIXED_MARKS = new Set(['aid', 'station', 'platform', 'beacon']);
 const recordClasses = new WeakMap();
 
 /**
- * What a record is (`nonVesselKind`) and its category (`vesselCategory`),
- * worked out again only when a field they read changes: the layer asks
- * several times per record on every poll and visibility pass.
+ * What a record is (`nonVesselKind`), its category (`vesselCategory`),
+ * whether it is a fixed mark and its ship kind (`vesselKind`), worked out
+ * again only when a field they read changes: the layer asks several times
+ * per record on every poll and visibility pass.
  * @param {Object} record - Vessel record.
- * @returns {{kind: ?string, category: string}}
+ * @returns {{kind: ?string, category: string, fixed: boolean, shipKind: string}}
  */
 function recordClass(record) {
   let entry = recordClasses.get(record);
@@ -243,7 +424,10 @@ function recordClass(record) {
       virtual: record.virtual,
       kind: nonVesselKind(record),
       category: vesselCategory(record),
+      fixed: false,
+      shipKind: vesselKind(record.type),
     };
+    entry.fixed = FIXED_MARKS.has(entry.kind);
     recordClasses.set(record, entry);
   }
   return entry;
@@ -257,7 +441,7 @@ function recordClass(record) {
  * @returns {boolean}
  */
 export function isFixedMark(record) {
-  return FIXED_MARKS.has(recordClass(record).kind);
+  return recordClass(record).fixed;
 }
 
 export function createRendering({
@@ -312,7 +496,7 @@ export function createRendering({
     }
     const { lat, lon } = drawnAt(record);
     visual.position = anchorAt(lat, lon, VESSEL_LIFT_M, record);
-    // A ship model's origin is its waterline: the sea surface, unlifted.
+    // A ship model's origin is its waterline: the water surface, unlifted.
     visual.waterline = anchorAt(lat, lon, 0, record);
     noteGround(record, visual, lat, lon);
     visual.drawnLat = lat;
@@ -377,7 +561,8 @@ export function createRendering({
 
   /**
    * The ellipsoidal height an icon at `lat`/`lon` is drawn at: `liftM`
-   * above the sea surface (the geoid, once its grid has loaded). A station
+   * above the water surface (a lake's or river's own level where the terrain
+   * shows one, else the sea: the geoid, once its grid has loaded). A station
    * stands `liftM` above the drawn ground (`groundFloor`), below the sea
    * surface too where the ground is; while that is not known its cell is
    * asked for and the station is not drawn (`noteGround`). A
@@ -387,13 +572,19 @@ export function createRendering({
    * @param {number} lon
    * @param {number} liftM
    * @param {Object|null} record
+   * @param {boolean} [remember] For a vessel, keep the water level read as
+   *   its stand-in (false for a reader that is not drawing it, the bridge).
    * @returns {number}
    */
-  function anchorHeightM(lat, lon, liftM, record) {
+  function anchorHeightM(lat, lon, liftM, record, remember = true) {
+    const kind = record ? recordClass(record).kind : null;
+    if (kind !== 'station' && kind !== 'aircraft')
+      return components.queries.vesselDatumHeightM(
+        components.tracking.currentWaterSurfaceM(lat, lon, record, remember),
+        liftM,
+      );
     const geoidN = components.tracking.currentGeoidN(lat, lon);
     const seaM = components.queries.vesselDatumHeightM(geoidN, liftM);
-    const kind = record ? recordClass(record).kind : null;
-    if (kind !== 'station' && kind !== 'aircraft') return seaM;
     const aircraft = kind === 'aircraft';
     const airM =
       aircraft && Number.isFinite(record.altitudeM)
@@ -500,14 +691,16 @@ export function createRendering({
   }
 
   /**
-   * Where an icon at `lat`/`lon` is anchored: VESSEL_LIFT_M above the sea
-   * surface (the geoid, once its grid has loaded), or for `record` above
+   * Where an icon at `lat`/`lon` is anchored: VESSEL_LIFT_M above the water
+   * surface (a lake's or river's own level where the terrain shows one, else
+   * the sea: the geoid, once its grid has loaded), or for `record` above
    * what it stands or flies over (`anchorHeightM`).
    * @param {number} lat
    * @param {number} lon
-   * @param {number} [liftM] Height above the sea surface (the icon's lift by
-   *   default; 0 for a ship model's waterline).
-   * @param {Object|null} [record] The record drawn there.
+   * @param {number} [liftM] Height above the water surface (the icon's lift
+   *   by default; 0 for a ship model's waterline).
+   * @param {Object|null} [record] The record drawn there: for a vessel where
+   *   the terrain is not fetched yet, its last known water level stands in.
    * @returns {{x: number, y: number, z: number}} ECEF metres: icon items,
    *   focus and the layer's queries take it as it is.
    */
@@ -518,7 +711,7 @@ export function createRendering({
   /**
    * Where a record's icon is anchored (see drawnAt and anchorAt).
    * @param {Object} record - Vessel record with a finite lat/lon.
-   * @param {number} [liftM] Height above the sea surface.
+   * @param {number} [liftM] Height above the water surface.
    * @returns {{x: number, y: number, z: number}} ECEF metres.
    */
   function anchorPosition(record, liftM = VESSEL_LIFT_M) {
@@ -793,11 +986,14 @@ export function createRendering({
    * is not shown either (`noteGround`). A hidden one draws no icon, model or
    * card and is not picked.
    */
-  function categoryShown(record) {
+  function categoryShown(
+    record,
+    visual = getVisual(record),
+    cls = recordClass(record),
+  ) {
     // A station whose ground is not known yet is drawn nowhere.
-    if (getVisual(record).groundUnknown === true) return false;
-    if (vesselState.categories[recordClass(record).category] !== false)
-      return true;
+    if (visual.groundUnknown === true) return false;
+    if (vesselState.categories[cls.category] !== false) return true;
     const id = record?.id;
     return (
       Boolean(id) &&
@@ -900,8 +1096,12 @@ export function createRendering({
   let lastAidsHidden = false;
 
   /** Whether `record` is hidden as a wide-altitude unselected aid/buoy. */
-  function isAidCulled(record, aidsHidden = lastAidsHidden) {
-    return aidsHidden && isFixedMark(record) && record !== state.selectedRecord;
+  function isAidCulled(record, aidsHidden = lastAidsHidden, cls = null) {
+    return (
+      aidsHidden &&
+      (cls ?? recordClass(record)).fixed &&
+      record !== state.selectedRecord
+    );
   }
 
   /** The icon item a record draws, as it now is. */
@@ -917,16 +1117,20 @@ export function createRendering({
     visual.plan = plan;
     const trueSizeM = vesselTrueSizeM(record);
     const dissolve = visual.dissolve;
+    const spotlightHighlighted = vesselSpotlightHighlighted(record);
+    visual.spotlightHighlighted = spotlightHighlighted;
     return {
       id: visual.iconId,
       // Hidden while the bridge camera rides it, its model owns the visual
       // (past any active 180 ms dissolve), it is a wide-view buoy, altitude
-      // thinning hid it, it is not there yet, or its category is hidden.
+      // thinning hid it, spotlight isolate/exclude hid it, it is not there
+      // yet, or its category is hidden.
       show:
         !isCockpitSubject(record) &&
         (!visual.modelOwnsVisual || Boolean(dissolve)) &&
         !visual.aidHidden &&
         !visual.thinned &&
+        !visual.spotlightHidden &&
         visual.seen &&
         categoryShown(record),
       pos: plan?.pos ?? visual.position,
@@ -936,9 +1140,12 @@ export function createRendering({
       // by an upright square a little larger than its icon, larger on touch;
       // a fixed mark stands upright and is picked as drawn.
       ...(fixed ? {} : { pickProxy: vesselPickProxy() }),
-      // Tinted by type; selection changes neither the colour nor the size.
-      color: shipTint(record),
-      scale: shipScale(record),
+      // Tinted by type, or electric-mint when spotlight-highlighted in
+      // `spotlight` mode; selection always restores native tint & scale.
+      color: spotlightHighlighted ? SPOTLIGHT_MATCH_RGBA : shipTint(record),
+      scale:
+        shipScale(record) *
+        (spotlightHighlighted ? SPOTLIGHT_MATCH_SCALE_FACTOR : 1),
       scaleByDistance: VESSEL_SCALE_BY_DISTANCE,
       // A fixed mark stands upright on screen; a vessel turns with course.
       rotationMode: fixed ? 'screen' : 'course',
@@ -967,11 +1174,14 @@ export function createRendering({
     const visual = getVisual(record);
     // The pick meta, and the key of the vessel's focus emphasis.
     visual.meta = { layer: 'ais-live-vessels', id: visual.iconId };
+    visual.spotlightHidden = vesselSpotlightHidden(record);
     iconRecords.set(visual.iconId, record);
     putIcon(visual, { ...iconItem(record, visual), focus: 1 });
     if (visual.position)
       visual.cullPosition = liftedForHorizon(visual.position);
-    visual.visible = isVisible(visual.cullPosition, occluder, record);
+    visual.visible =
+      !visual.spotlightHidden &&
+      isVisible(visual.cullPosition, occluder, record);
   }
 
   /**
@@ -1026,10 +1236,9 @@ export function createRendering({
   }
 
   function shipScale(record) {
-    if (isFixedMark(record)) return AID_SCALE;
-    return (
-      VESSEL_KIND_SCALE[vesselKind(record?.type)] ?? VESSEL_KIND_SCALE.other
-    );
+    const { fixed, shipKind } = recordClass(record);
+    if (fixed) return AID_SCALE;
+    return VESSEL_KIND_SCALE[shipKind] ?? VESSEL_KIND_SCALE.other;
   }
 
   const bracketFrame = new Float64Array(16);
@@ -1173,6 +1382,36 @@ export function createRendering({
     });
   }
 
+  function vesselSpotlightHidden(record) {
+    if (!record) return false;
+    if (
+      record === state.selectedRecord ||
+      record.id === state.cockpitSubjectId
+    ) {
+      return false;
+    }
+    return (
+      isSpotlightHidden('ais-live-vessels', record.id, record) ||
+      (record.mmsi != null &&
+        isSpotlightHidden('ais-live-vessels', record.mmsi, record))
+    );
+  }
+
+  function vesselSpotlightHighlighted(record) {
+    if (!record) return false;
+    if (
+      record === state.selectedRecord ||
+      record.id === state.cockpitSubjectId
+    ) {
+      return false;
+    }
+    return (
+      isSpotlightHighlighted('ais-live-vessels', record.id, record) ||
+      (record.mmsi != null &&
+        isSpotlightHighlighted('ais-live-vessels', record.mmsi, record))
+    );
+  }
+
   /**
    * The model item for `record`, its spec rebuilt only when its type or size
    * changes. Null for a virtual aid to navigation, which keeps its disc: no
@@ -1180,7 +1419,12 @@ export function createRendering({
    * ship model is one (vesselModelSpec); and for a hidden category.
    */
   function modelItem(record, set) {
-    if (record.virtual === true || !categoryShown(record)) return null;
+    if (
+      record.virtual === true ||
+      !categoryShown(record) ||
+      vesselSpotlightHidden(record)
+    )
+      return null;
     const mark = recordClass(record).kind;
     if (mark === 'station' || mark === 'aircraft') return null;
     let item = modelItems.get(record.id);
@@ -1911,6 +2155,20 @@ export function createRendering({
         if (pose) vesselState._lastCamPoseSig = poseSignature(pose);
         updateClusteredLabels([]);
         setCategoryCounts(new Map());
+        if (
+          layerMatchesSpotlightTarget('ais-live-vessels') &&
+          !state.feed?.loading
+        ) {
+          if (
+            (state.feed?.appliedGeneration || 0) > 0 &&
+            feedCoversActiveSpotlight(state.feed)
+          ) {
+            beginSpotlightReconcile('ais-live-vessels');
+            endSpotlightReconcile('ais-live-vessels');
+          } else {
+            clearSpotlightLayerCount('ais-live-vessels');
+          }
+        }
       }
       if (focusPass) {
         state.activeFocusCount = 0;
@@ -1987,14 +2245,16 @@ export function createRendering({
 
         for (let i = 0; i < total; i += 1) {
           const record = all[i];
+          const visual = getVisual(record);
+          const cls = recordClass(record);
           if (
-            !categoryShown(record) ||
+            !categoryShown(record, visual, cls) ||
             !seenYet(record) ||
-            isAidCulled(record, lastAidsHidden)
+            isAidCulled(record, lastAidsHidden, cls) ||
+            vesselSpotlightHidden(record)
           ) {
             continue;
           }
-          const visual = getVisual(record);
           let pos = visual.position;
           let cullPos = visual.cullPosition;
           // Hidden/thinned vessels are skipped by placement & clock passes:
@@ -2030,7 +2290,8 @@ export function createRendering({
               thinMovedLon[i] = liveLon;
             }
           }
-          if (!pos || !isVisible(cullPos, occluder, record)) {
+          // Shown and seen were checked above: only the horizon is left.
+          if (!pos || !isVisible(cullPos, occluder)) {
             continue;
           }
           const p3 = projCount * 3;
@@ -2082,8 +2343,8 @@ export function createRendering({
                 isSpotlightMatch('vessels', record.id, record) ||
                 (record.mmsi &&
                   isSpotlightMatch('vessels', record.mmsi, record))));
-          const fixed = isFixedMark(record);
-          const kind = fixed ? 'other' : vesselKind(record.type);
+          const { fixed, shipKind } = recordClass(record);
+          const kind = fixed ? 'other' : shipKind;
           // Exempt naval/military vessels, primary shipping classes, and large
           // hulls (>= 100 m) from moored small-craft hiding at orbital height.
           const isLargeOrPrimary =
@@ -2130,11 +2391,28 @@ export function createRendering({
       }
       const keepMask = thinner.keepMask;
 
+      const spotlightTargeted = layerMatchesSpotlightTarget('ais-live-vessels');
+      const canReconcileSpotlight = spotlightTargeted && !state.feed?.loading;
+      let spotlightMatchedCount = 0;
+      if (canReconcileSpotlight) beginSpotlightReconcile('ais-live-vessels');
+      let anySpotlightVisibilityFlip = false;
+
       for (let i = 0; i < total; i += 1) {
         const record = all[i];
-        const { category } = recordClass(record);
+        const cls = recordClass(record);
+        const { category } = cls;
         categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1);
         const visual = getVisual(record);
+        if (canReconcileSpotlight) {
+          const primaryId = record.id ?? record.mmsi;
+          const aliasId =
+            record.mmsi != null && record.mmsi !== primaryId
+              ? record.mmsi
+              : null;
+          if (spotlightVisit('ais-live-vessels', primaryId, record, aliasId)) {
+            spotlightMatchedCount += 1;
+          }
+        }
         // The ground under it changed since it was placed (its cell arrived,
         // or a reading of the drawn tiles replaced the bare earth): it moves
         // onto it now, not at the next poll.
@@ -2147,19 +2425,34 @@ export function createRendering({
           syncRecordIcon(record);
         }
         const wasVisible = visual.visible;
-        const aidHidden = isAidCulled(record, lastAidsHidden);
+        const aidHidden = isAidCulled(record, lastAidsHidden, cls);
+        const spotlightHidden = vesselSpotlightHidden(record);
+        const spotlightHiddenFlipped =
+          Boolean(visual.spotlightHidden) !== spotlightHidden;
+        visual.spotlightHidden = spotlightHidden;
+        if (spotlightHiddenFlipped) anySpotlightVisibilityFlip = true;
+        const spotlightHighlighted = vesselSpotlightHighlighted(record);
+        const spotlightHighlightedFlipped =
+          Boolean(visual.spotlightHighlighted) !== spotlightHighlighted;
+        visual.spotlightHighlighted = spotlightHighlighted;
         const thinned = thinActive && keepMask[i] === 0;
         const thinFlipped = Boolean(visual.thinned) !== thinned;
         visual.thinned = thinned;
         let movedOnReveal = false;
-        if (!thinned && thinActive && thinMovedMask[i] === 1) {
+        if (
+          !thinned &&
+          !spotlightHidden &&
+          thinActive &&
+          thinMovedMask[i] === 1
+        ) {
           moveRecordVisual(record, visual, thinMovedLat[i], thinMovedLon[i]);
           movedOnReveal = !segmentsOn();
         }
         visual.visible =
           !aidHidden &&
           !thinned &&
-          isVisible(visual.cullPosition, occluder, record);
+          !spotlightHidden &&
+          isVisible(visual.cullPosition, occluder, record, visual, cls);
         // One that comes into view was not placed while hidden.
         if (visual.visible && wasVisible === false) cameIntoView = true;
         // One in view that the clock passes have not moved to the time yet
@@ -2173,19 +2466,33 @@ export function createRendering({
           visual.visible =
             !aidHidden &&
             !thinned &&
+            !spotlightHidden &&
             isVisible(visual.cullPosition, occluder, record);
         // A vessel the time drawn reaches (or leaves), a buoy crossing the
-        // 45 km altitude ceiling, or a contact crossing an altitude-thinning
-        // tier shows (or hides) its icon.
+        // 45 km altitude ceiling, a contact crossing an altitude-thinning
+        // tier, or a spotlight isolate/exclude flip shows (or hides) its icon.
         if (
           !movedOnReveal &&
           (visual.seen !== seenYet(record) ||
             visual.aidHidden !== aidHidden ||
-            thinFlipped)
+            thinFlipped ||
+            spotlightHiddenFlipped ||
+            spotlightHighlightedFlipped)
         )
           syncRecordIcon(record);
         if (visual.visible) labelCandidates.push(record);
       }
+      if (canReconcileSpotlight) {
+        if (
+          spotlightMatchedCount > 0 ||
+          feedCoversActiveSpotlight(state.feed)
+        ) {
+          endSpotlightReconcile('ais-live-vessels');
+        } else {
+          clearSpotlightLayerCount('ais-live-vessels');
+        }
+      }
+      if (anySpotlightVisibilityFlip) modelCandidatesAtMs = -Infinity;
       if (cameIntoView) placeNow();
       setCategoryCounts(categoryCounts);
       updateClusteredLabels(labelCandidates);
@@ -2234,6 +2541,10 @@ export function createRendering({
     let writes = 0;
     let transitioning = false;
     let activeCount = 0;
+    // The eye and the canvas are the same for every vessel in the pass: read
+    // once, not per vessel (the height read can force a layout).
+    const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
+    const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
     for (const record of records || []) {
       const visual = getVisual(record);
       const id = visual?.iconId;
@@ -2251,8 +2562,6 @@ export function createRendering({
         !focusAlphaNeedsWrite(icons.focus(id), 1, params)
       )
         continue;
-      const pose = state.viewer ? findCamera(state.viewer)?.pose() : null;
-      const viewportHeight = Number(canvasOf(state.viewer)?.clientHeight) || 0;
       // The sprite's size as drawn at its range from the eye: its scale by
       // distance, then grown to the hull's true size when that is larger.
       const cameraDistance = cameraDistanceFor(position);
@@ -2301,20 +2610,24 @@ export function createRendering({
     return pose?.position ? horizonFrom(pose.position) : null;
   }
 
-  function isVisible(cullPosition, occluder, record) {
-    if (record && (!seenYet(record) || !categoryShown(record))) return false;
+  function isVisible(cullPosition, occluder, record, visual, cls) {
+    if (record && (!seenYet(record) || !categoryShown(record, visual, cls)))
+      return false;
     if (!cullPosition || !occluder) return true;
     return occluder.isPointVisible(cullPosition);
   }
 
   /** Whether a vessel is there at the time drawn: following the clock, not
-   * more than TIMELINE_UNSEEN_MS before its first fix. */
+   * more than TIMELINE_UNSEEN_MS before its first fix, where the snapshots
+   * loaded tell (`knowsAt`); past them it is held at its first fix until
+   * the snapshot for the time lands. */
   function seenYet(record) {
     const first = record.fixes?.[0];
+    if (!first || !followsClock(vesselState)) return true;
+    const nowMs = vesselState.worldNow();
     return (
-      !first ||
-      !followsClock(vesselState) ||
-      vesselState.worldNow() >= first.atMs - TIMELINE_UNSEEN_MS
+      nowMs >= first.atMs - TIMELINE_UNSEEN_MS ||
+      vesselState.timeline?.knowsAt?.(nowMs) === false
     );
   }
 
@@ -2389,8 +2702,7 @@ export function createRendering({
           activate: () => {
             const record = state.records.byId.get(id);
             if (!record || !categoryShown(record)) return false;
-            components.selection.selectAndFocusVessel(record);
-            return true;
+            return components.selection.selectAndFocusVessel(record);
           },
         };
       }),

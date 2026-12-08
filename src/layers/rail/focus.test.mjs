@@ -1,8 +1,9 @@
 // The selected train's camera and its visibility from far out: a click on a
 // train, moving or not, selects it and centres it once through the shared
-// world-focus request (src/data/clickSelect.js); the camera never follows it,
-// a drag afterwards keeps the selection, and the selected train's feed stays
-// polled at any distance while the rest of the network hides as before.
+// world-focus request (src/data/clickSelect.js); the camera follows it only
+// when asked to (a second click, its card's Follow), a drag afterwards keeps
+// the selection, and the selected train's feed stays polled at any distance
+// while the rest of the network hides as before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fromDegrees } from '../../geo/ellipsoid.js';
@@ -13,7 +14,8 @@ import {
   currentSelection,
 } from '../../data/clickSelect.js';
 import { distance } from '../../geo/vector.js';
-import { RAIL_POLL_MS, railTrainKey } from './policy.js';
+import { RAIL_POLL_MS, STOP_REFRESH_MS, railTrainKey } from './policy.js';
+import { RAIL_STOP_OVERLAY_SOURCE_ID } from './stopLabels.js';
 import {
   BOSTON,
   railLayerHarness,
@@ -83,10 +85,11 @@ test('a click on a moving train selects it and centres it once; nothing is follo
   assert.equal(app.camera.followed, null);
   assert.equal(app.focusRequests.length, 1);
 
-  // Clicking it again centres it again, once.
+  // Clicking it again follows it, as its card's Follow does; no new flight.
   app.click({ set: icons.spec.id, id: key, surface: false });
-  assert.equal(app.focusRequests.length, 2);
-  assert.equal(app.camera.followed, null);
+  assert.equal(app.focusRequests.length, 1);
+  assert.equal(app.camera.followed?.key, `rail:${key}`);
+  assert.equal(app.state()._selectedKey, key, 'and it stays selected');
 });
 
 test('a click on a train selects it; a click on the map lets it go', async (t) => {
@@ -352,4 +355,293 @@ test('a pick selects the train its card names; its card answers for that train o
   assert.equal(currentSelection(), null);
   assert.equal(app.layer.pickById(key), true);
   assert.equal(app.focusRequests.length, 1, 'centred, as a click');
+});
+
+test('its card’s Follow follows the train where it is drawn, and keeps it selected', async (t) => {
+  const app = harness(t);
+  const key = await bringToMotion(app, 'mbta-rail', 'T1', BOSTON);
+  assert.equal(app.layer.trackById(key), true);
+  assert.equal(app.state()._selectedKey, key);
+  const target = app.camera.followed;
+  assert.equal(target?.key, `rail:${key}`);
+  assert.equal(app.layer.isFollowed(), true);
+  // Its own follow does not take the scene from it, as another's would.
+  assert.equal(app.state()._selectedKey, key, 'the selection is not dropped');
+  assert.deepEqual(
+    { layerId: currentSelection()?.layerId, id: currentSelection()?.id },
+    { layerId: 'rail', id: key },
+  );
+  assert.equal(app.focusRequests.length, 0, 'no centring flight');
+  assert.equal(app.layer.trackById(key), true, 'followed already');
+  assert.equal(app.camera.followed, target, 'and the same follow goes on');
+
+  // Frame by frame the camera's target is the marker as drawn between
+  // reports, gliding, never jumping to the next report.
+  const marker = app.entry(key).marker;
+  let worst = 0;
+  let longest = 0;
+  let previous = null;
+  for (let f = 0; f < 40; f += 1) {
+    app.run(16, 16);
+    const at = app.trackedPosition();
+    worst = Math.max(worst, distance(at, marker.position));
+    if (previous) longest = Math.max(longest, distance(at, previous));
+    previous = at;
+  }
+  assert.ok(railTrainMoving(app.entry(key)), 'still moving');
+  assert.ok(worst < 1e-6, `on the drawn marker (worst gap ${worst} m)`);
+  assert.ok(
+    longest > 0 && longest < 10,
+    `smoothly (longest step ${longest} m)`,
+  );
+  assert.notEqual(app.trackedPosition(), marker.position, 'a copy');
+
+  // Another train's card follows its own train; this one is let go.
+  const parked = railTrainKey('mbta-rail', 'T1-parked');
+  assert.equal(app.layer.trackById(parked), true);
+  assert.equal(app.camera.followed?.key, `rail:${parked}`);
+  assert.equal(app.state()._selectedKey, parked);
+  assert.equal(app.layer.trackById('nowhere:T9'), false);
+});
+
+test('Escape, another train, the map or another layer’s selection ends the follow', async (t) => {
+  const app = harness(t);
+  const key = await bringToMotion(app, 'mbta-rail', 'T1', BOSTON);
+  const parked = railTrainKey('mbta-rail', 'T1-parked');
+  const icons = app.drawn('icons');
+  const follow = () => {
+    assert.equal(app.layer.trackById(key), true);
+    assert.equal(app.camera.followed?.key, `rail:${key}`);
+  };
+
+  follow();
+  globalThis.document.dispatchEvent(
+    Object.assign(new Event('keydown'), { key: 'Escape' }),
+  );
+  assert.equal(app.state()._selectedKey, null);
+  assert.equal(app.camera.followed, null, 'Escape');
+
+  follow();
+  app.click({ set: icons.spec.id, id: parked, surface: false });
+  assert.equal(app.state()._selectedKey, parked);
+  assert.equal(app.camera.followed, null, 'another train');
+
+  follow();
+  app.click(null);
+  assert.equal(app.state()._selectedKey, null);
+  assert.equal(app.camera.followed, null, 'the map');
+
+  follow();
+  claimSelection('ais-live-vessels', '123');
+  assert.equal(app.state()._selectedKey, null);
+  assert.equal(app.camera.followed, null, 'another layer');
+
+  // A navigation that only stops the follow keeps the train selected.
+  follow();
+  app.camera.follow(null);
+  assert.equal(app.state()._selectedKey, key);
+  assert.equal(app.layer.isFollowed(), false);
+});
+
+test('a followed train that leaves its feed is let go', async (t) => {
+  const app = harness(t);
+  const key = await bringToMotion(app, 'mbta-rail', 'T1', BOSTON);
+  assert.equal(app.layer.trackById(key), true);
+  app.feeds.set('mbta-rail', () => [
+    train('T1-parked', BOSTON.lat - 0.05, BOSTON.lon - 0.05),
+  ]);
+  for (let i = 0; i < 3 && app.entry(key); i += 1) {
+    app.run(RAIL_POLL_MS);
+    await app.poll();
+  }
+  assert.equal(app.entry(key), undefined, 'the train is gone');
+  assert.equal(app.state()._selectedKey, null);
+  assert.equal(app.camera.followed, null, 'the camera lets go');
+});
+
+test('the follow moves with the selection to the copy another feed now draws', async (t) => {
+  const app = harness(t, { at: MADRID });
+  let step = 0;
+  let gpsCopy = false;
+  const near = (offset) => ({
+    lat: MADRID.lat + offset + step * 0.003,
+    lon: MADRID.lon,
+  });
+  app.feeds.set('renfe-cercanias', () => [
+    train('A1', near(0).lat, near(0).lon, {
+      label: 'ALVIA 4073',
+      positionSource: 'event',
+    }),
+  ]);
+  app.feeds.set('renfe-larga-distancia', () =>
+    gpsCopy
+      ? [
+          train('B1', near(0.01).lat, near(0.01).lon, {
+            label: '4073',
+            positionSource: 'gps',
+          }),
+        ]
+      : [],
+  );
+  await app.enable();
+  const a = railTrainKey('renfe-cercanias', 'A1');
+  const b = railTrainKey('renfe-larga-distancia', 'B1');
+  for (let i = 0; i < 12 && !railTrainMoving(app.entry(a)); i += 1) {
+    step += 1;
+    app.run(RAIL_POLL_MS);
+    await app.poll();
+  }
+  assert.equal(app.layer.trackById(a), true);
+  const followed = app.camera.followed;
+
+  gpsCopy = true;
+  step += 1;
+  app.run(RAIL_POLL_MS);
+  await app.poll();
+  assert.equal(app.state()._selectedKey, b, 'the selection moved');
+  assert.equal(app.camera.followed, followed, 'and the follow, unbroken');
+  assert.equal(
+    app.camera.followed.key,
+    `rail:${a}`,
+    'named as the open card names it',
+  );
+  assert.ok(
+    distance(app.trackedPosition(), app.entry(b).marker.position) < 1e-6,
+  );
+});
+
+const M_PER_DEG = 111_320;
+const LINE_LAT = 42.36;
+const KX = M_PER_DEG * Math.cos((LINE_LAT * Math.PI) / 180);
+const LON0 = -71.08;
+
+test('a followed train keeps its line and its passed, next and upcoming stops', async (t) => {
+  // A line due east, one vertex per 100 m, in the feed's path pack.
+  const line = [];
+  for (let d = 0; d <= 6000; d += 100) line.push(LINE_LAT, LON0 + d / KX);
+  const stop = (name, km, state) => ({
+    stopId: name,
+    name,
+    lat: LINE_LAT,
+    lon: LON0 + (km * 1000) / KX,
+    state,
+  });
+  const stops = [
+    stop('Alpha', 0, 'passed'),
+    stop('Bravo', 2, 'next'),
+    stop('Charlie', 4, 'upcoming'),
+    stop('Delta', 6, 'upcoming'),
+  ];
+  const app = harness(t, {
+    at: BOSTON,
+    paths: {
+      'mbta-rail': {
+        version: 1,
+        feedId: 'mbta-rail',
+        builtAt: '2026-09-09T00:00:00.000Z',
+        shapes: [line],
+        dist: [[]],
+        shapeSources: ['operator'],
+        trips: { 'trip-T1': 0 },
+        routes: { R1: [0] },
+      },
+    },
+    stops: { stopsFor: () => ({ stops, headsign: 'Delta' }) },
+  });
+  let step = 0;
+  app.feeds.set('mbta-rail', () => [
+    train('T1', LINE_LAT, LON0 + (1000 + step * 150) / KX, { speedMps: 15 }),
+  ]);
+  await app.enable();
+  for (let i = 0; i < 4; i += 1) {
+    step += 1;
+    app.run(RAIL_POLL_MS);
+    await app.poll();
+  }
+  const key = railTrainKey('mbta-rail', 'T1');
+  assert.equal(app.layer.trackById(key), true);
+  const routeShown = () =>
+    [...app.draw.sets.values()].find(
+      (set) =>
+        !set.disposed &&
+        set.kind === 'lines' &&
+        /:route:\d+$/.test(set.spec.id),
+    )?.show;
+  const roles = () =>
+    (app.overlayEntries.get(RAIL_STOP_OVERLAY_SOURCE_ID) ?? []).map(
+      (entry) => entry.metadata.role,
+    );
+  // Followed, through polls and frames: its line and stops stay.
+  for (let i = 0; i < 2; i += 1) {
+    step += 1;
+    app.run(RAIL_POLL_MS);
+    await app.poll();
+  }
+  app.run(STOP_REFRESH_MS);
+  assert.equal(app.camera.followed?.key, `rail:${key}`, 'still followed');
+  assert.equal(routeShown(), true, 'its line is drawn');
+  assert.deepEqual(roles(), ['previous', 'next', 'afterNext', 'terminus']);
+  assert.deepEqual(
+    app.layer.getSelectedTrain().stops.map((s) => s.state),
+    ['passed', 'next', 'upcoming', 'upcoming'],
+  );
+  // Let go with Escape: the line and the stops go with the selection.
+  globalThis.document.dispatchEvent(
+    Object.assign(new Event('keydown'), { key: 'Escape' }),
+  );
+  assert.equal(app.camera.followed, null);
+  assert.deepEqual(roles(), []);
+});
+
+test('the follow moves to the other copy without a new framing', async (t) => {
+  const app = harness(t, { at: MADRID });
+  let step = 0;
+  let gpsCopy = false;
+  const near = (offset) => ({
+    lat: MADRID.lat + offset + step * 0.003,
+    lon: MADRID.lon,
+  });
+  app.feeds.set('renfe-cercanias', () => [
+    train('A1', near(0).lat, near(0).lon, {
+      label: 'ALVIA 4073',
+      positionSource: 'event',
+    }),
+  ]);
+  app.feeds.set('renfe-larga-distancia', () =>
+    gpsCopy
+      ? [
+          train('B1', near(0.01).lat, near(0.01).lon, {
+            label: '4073',
+            positionSource: 'gps',
+          }),
+        ]
+      : [],
+  );
+  await app.enable();
+  const a = railTrainKey('renfe-cercanias', 'A1');
+  const b = railTrainKey('renfe-larga-distancia', 'B1');
+  for (let i = 0; i < 12 && !railTrainMoving(app.entry(a)); i += 1) {
+    step += 1;
+    app.run(RAIL_POLL_MS);
+    await app.poll();
+  }
+  assert.equal(app.layer.trackById(a), true);
+  const first = app.camera.followed;
+  const before = app.follows.length;
+  gpsCopy = true;
+  step += 1;
+  app.run(RAIL_POLL_MS);
+  await app.poll();
+  assert.equal(app.state()._selectedKey, b);
+  assert.equal(app.camera.followed, first, 'the same follow goes on');
+  assert.equal(
+    app.follows.length,
+    before,
+    'no new follow: the camera keeps its framing',
+  );
+  // Stopped and started again on the copy now selected, the follow takes
+  // that copy's key, so its card reads Following.
+  app.camera.follow(null);
+  assert.equal(app.layer.trackById(b), true);
+  assert.equal(app.camera.followed.key, `rail:${b}`);
 });

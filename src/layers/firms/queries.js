@@ -1,3 +1,6 @@
+import { insertRanked } from '../../data/insertRanked.js';
+import { greatCircleKm } from '../../geoDistance.js';
+import { fireId } from './model.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
@@ -6,7 +9,7 @@ import {
 import {
   FIRMS_CONFIDENCE_MODES,
   FRP_SLIDER_TICKS,
-  firePassesFilter,
+  FRP_RAMP,
   frpForSliderPosition,
   normalizeFireFilter,
   rampTrackGradient,
@@ -20,9 +23,22 @@ import {
   isFirmsOrbitalQuiet,
 } from './policy.js';
 import { analystRecordLimit } from '../../data/analystRecordLimit.js';
+import { canvasOf } from '../../render/rendererOf.js';
+import {
+  getSpotlightMode,
+  getSpotlightRevision,
+  isSpotlightMatch,
+  layerMatchesSpotlightTarget,
+} from '../../data/spotlight.js';
 
 /** Slider resolution: whole-percent positions along the log axis. */
 const SLIDER_STEPS = 1000;
+/**
+ * Upper bound on Spotlight-matched fires admitted to the detection-callout
+ * path while FIRMS is in orbital quiet (> 3,150 km). Keeps global fire
+ * spotlights visibly highlighted without flooding orbital view.
+ */
+const ORBITAL_SPOTLIGHT_MAX_FIRES = 24;
 
 export function createQueries({
   layerState,
@@ -32,6 +48,33 @@ export function createQueries({
   feed,
 }) {
   const { id, name, icon, source } = config;
+
+  // WeakMap keyed by FRP-sorted feed array so replaced feeds remain
+  // immediately GC-eligible. Invalidated on Spotlight revision or 1-second
+  // clock bucket (for time-dependent `ageHours` predicates), and keeps all
+  // FRP-sorted matches so the 24-fire cap is applied after horizon culling.
+  const orbitalSpotlightCache = new WeakMap();
+
+  function orbitalSpotlightMatches() {
+    const sorted = layerState._firesByFrp;
+    if (!Array.isArray(sorted) || !sorted.length) return [];
+    const rev = getSpotlightRevision();
+    const sec = Math.floor(Date.now() / 1000);
+    const cached = orbitalSpotlightCache.get(sorted);
+    if (cached && cached.rev === rev && cached.sec === sec) {
+      return cached.matches;
+    }
+    const matches = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const fire = sorted[i];
+      const spotId = fire?.id ?? fireId(fire);
+      if (isSpotlightMatch(id, spotId, fire)) {
+        matches.push(fire);
+      }
+    }
+    orbitalSpotlightCache.set(sorted, { rev, sec, matches });
+    return matches;
+  }
 
   /** Whole-megawatt label for a slider value or tick ("0", "20", "1 000"). */
   function frpLabel(frp) {
@@ -52,13 +95,143 @@ export function createQueries({
     high: t('High confidence detections only'),
   });
 
+  const numericConfidence = (fire) =>
+    (fire.confidenceIsNumeric ?? fire.sensor === 'MODIS') &&
+    Number.isFinite(fire.confidence)
+      ? fire.confidence
+      : null;
+
   function contextRecord(fire, withDetectionKey = true) {
     const record = components.model.mapAnalystRecord(fire);
     if (withDetectionKey) record.key = fireDetectionKey(fire);
+    const confidenceWord = Number.isFinite(fire.confidence)
+      ? components.model.confidenceLabel(
+          components.model.confidenceBucket(fire.confidence),
+        )
+      : '';
+    const confidence = numericConfidence(fire);
+    record.confidence = confidence ?? confidenceWord;
+    Object.defineProperty(record, 'presentation', {
+      enumerable: false,
+      value: {
+        numericConfidence: confidence,
+        confidenceWord,
+        frpAt: Number.isFinite(record.frp)
+          ? sliderPositionForFrp(record.frp)
+          : null,
+      },
+    });
     return record;
   }
 
+  /** A light record (id, position); its detection key is formatted when read. */
+  function seenRecord(fire) {
+    const id = fireId(fire);
+    let key;
+    return {
+      id,
+      get key() {
+        return (key ??= fireDetectionKey(fire));
+      },
+      lat: fire.lat,
+      lon: fire.lon,
+      name: id,
+    };
+  }
+
+  // Context rereads these on every refresh: built once per shown set.
+  const seenMemo = { of: null, records: [] };
+  const outMemo = { of: null, out: [], key: '', value: { rows: [], total: 0 } };
+  const byDistance = (a, b) => a.distanceKm - b.distanceKm;
+
+  function excludedFires() {
+    if (outMemo.of !== layerState._fires) {
+      const shown = new Set(layerState._fires);
+      outMemo.of = layerState._fires;
+      outMemo.out = layerState._allFires.filter((fire) => !shown.has(fire));
+      outMemo.key = '';
+    }
+    return outMemo.out;
+  }
+
   const methods = {
+    /**
+     * Every fire the filter shows, so Context lists the nearest past the view
+     * when few are in it. Records are built only for this read.
+     */
+    getSeenRecords() {
+      if (!layerState._enabled) return [];
+      if (seenMemo.of === layerState._firesByFrp) return seenMemo.records;
+      seenMemo.of = layerState._firesByFrp;
+      // Light records (id, position): the list measures every one.
+      seenMemo.records = layerState._firesByFrp.map(seenRecord);
+      return seenMemo.records;
+    },
+
+    /**
+     * Keep one fire drawn past the filter and the band's cap (a pick from the
+     * "Outside the filter" list) so its marker and card show; null lets it go.
+     * @param {?string} key A fire detection key.
+     */
+    revealFire(key) {
+      const next = key || null;
+      if (next && !components.ingestion.firesWithKeys(new Set([next])).size)
+        return false;
+      if (next === layerState._revealedKey) return true;
+      layerState._revealedKey = next;
+      if (!layerState._allFires.length) return true;
+      components.ingestion.applyFilter();
+      if (layerState._enabled) components.rendering.renderCurrentLod(true);
+      layerState._panel?.invalidate();
+      return true;
+    },
+
+    /** The fire kept drawn past the filter, or null. */
+    revealedFireKey() {
+      return layerState._revealedKey;
+    },
+
+    getFilteredOutCount() {
+      return layerState._enabled
+        ? layerState._allFires.length - layerState._fires.length
+        : 0;
+    },
+
+    /**
+     * The fires the filter leaves out, nearest to a point first, for Context
+     * to list past the shown ones. Light records with their fire power.
+     */
+    getFilteredOutNearest(lat, lon, limit = 5) {
+      if (
+        !layerState._enabled ||
+        !Number.isFinite(lat) ||
+        !Number.isFinite(lon)
+      )
+        return { rows: [], total: 0 };
+      const excluded = excludedFires();
+      const memoKey = `${lat},${lon},${limit}`;
+      if (outMemo.key === memoKey) return outMemo.value;
+      const center = { lat, lon };
+      // The `limit` nearest, kept in order in one pass.
+      const nearest = [];
+      if (limit > 0)
+        for (const fire of excluded) {
+          const distanceKm = greatCircleKm(center, fire);
+          insertRanked(nearest, { fire, distanceKm }, limit, byDistance);
+        }
+      const rows = nearest.map(({ fire, distanceKm }) => ({
+        id: fireId(fire),
+        frp: Number.isFinite(fire.frp) ? fire.frp : null,
+        key: fireDetectionKey(fire),
+        lat: fire.lat,
+        lon: fire.lon,
+        distanceKm,
+      }));
+      outMemo.key = memoKey;
+      outMemo.value = { rows, total: excluded.length };
+      return outMemo.value;
+    },
+
     // Nearby needs every shown position, even when many stronger fires lie
     // elsewhere. Only its retained rows and text matches need analyst fields.
     getNearbyContextPoints() {
@@ -96,6 +269,7 @@ export function createQueries({
     getSelectedInfo() {
       const fire = layerState._selectedFire;
       if (!fire) return null;
+      const confidence = numericConfidence(fire);
       return {
         id: fireDetectionKey(fire),
         // i18n-ignore: English entity label; the voice card translates it (shownEntityLabel)
@@ -103,9 +277,7 @@ export function createQueries({
         latitude: fire.lat,
         longitude: fire.lon,
         frp: fire.frp,
-        confidencePct: Number.isFinite(fire.confidence)
-          ? fire.confidence * 100
-          : null,
+        confidencePct: confidence === null ? null : confidence * 100,
         observedAt:
           Number.isFinite(fire.acqMs) && fire.acqMs > 0 ? fire.acqMs : null,
         source: fire.sensor || fire.satellite || null,
@@ -144,7 +316,8 @@ export function createQueries({
      * Apply a (partial) intensity filter. Invalid fields keep their current
      * value. The filter runs in one place (ingestion.applyFilter) and the LOD
      * rebuild re-derives markers, cells, cards and context registrations from
-     * the shown set; a selected fire that no longer passes is deselected.
+     * the shown set. The selected fire and one picked from Context's
+     * outside-the-filter list stay drawn past it.
      * @param {{minFrp?: number, confidence?: string}} params
      * @returns {boolean} True — the request is always accepted.
      */
@@ -158,19 +331,14 @@ export function createQueries({
       layerState._filter = next;
       if (!layerState._allFires.length) return true;
       components.ingestion.applyFilter();
-      if (
-        layerState._selectedFire &&
-        !firePassesFilter(layerState._selectedFire, next)
-      ) {
-        components.selection.clearFireSelection();
-      }
+      // The selected fire stays shown past the filter (ingestion.applyFilter).
       if (layerState._enabled) components.rendering.renderCurrentLod(true);
       layerState._panel?.invalidate();
       return true;
     },
 
     /**
-     * Row controls under the Active Fires row: the log-scale minimum-FRP
+     * Filters on the Active Fires layer and item cards in Context: the minimum-FRP
      * slider whose track is painted with the intensity ramp (so it doubles as
      * the legend), the All / Nominal+ / High confidence switch, and the
      * "N of M shown" counter.
@@ -182,6 +350,7 @@ export function createQueries({
       const shown = layerState._count;
       const total = layerState._totalCount;
       return {
+        filtersInCard: true,
         slider: {
           id: 'min-frp',
           label: t('Fire intensity (FRP)'),
@@ -193,8 +362,21 @@ export function createQueries({
           min: 0,
           max: SLIDER_STEPS,
           step: 1,
-          value: Math.round(sliderPositionForFrp(minFrp) * SLIDER_STEPS),
+          value:
+            minFrp > 0
+              ? Math.max(
+                  1,
+                  Math.round(sliderPositionForFrp(minFrp) * SLIDER_STEPS),
+                )
+              : 0,
           track: rampTrackGradient(),
+          // Colour band positions (0..1) for the stepped ramp.
+          bands: FRP_RAMP.map((stop, i) => [
+            sliderPositionForFrp(stop.minFrp),
+            i + 1 < FRP_RAMP.length
+              ? sliderPositionForFrp(FRP_RAMP[i + 1].minFrp)
+              : 1,
+          ]),
           ticks: FRP_SLIDER_TICKS.map((frp) => ({
             at: sliderPositionForFrp(frp),
             label: frpLabel(frp),
@@ -334,7 +516,12 @@ export function createQueries({
         layerState._orbitalQuiet = orbitalQuiet;
         components.cards?.rebuildAmbientLabels?.();
       }
-      const pushFire = (fire, position, halfExtent = 0) => {
+      const pushFire = (
+        fire,
+        position,
+        halfExtent = 0,
+        allowOrbitalLabel = false,
+      ) => {
         const slot = result.length;
         const key = (fire._detKey ??= fireDetectionKey(fire));
         const frp = Number.isFinite(fire.frp) && fire.frp > 0 ? fire.frp : 0;
@@ -351,6 +538,8 @@ export function createQueries({
           entry = {
             sourceId: '',
             position: null,
+            lat: 0,
+            lon: 0,
             id: 'FIRE',
             metric: '',
             type: 'FIRE',
@@ -365,6 +554,8 @@ export function createQueries({
         }
         entry.sourceId = key;
         entry.position = position ?? components.model.firePosition(fire);
+        entry.lat = fire.lat;
+        entry.lon = fire.lon;
         entry.bracketHalfWidth = entry.bracketHalfHeight = halfExtent;
         entry.id = 'FIRE';
         entry.metric = metric;
@@ -374,12 +565,68 @@ export function createQueries({
         entry.salience = frp >= 1000 ? 3 : frp >= 300 ? 2 : frp >= 100 ? 1 : 0;
         entry.cardSourceId = FIRMS_OVERLAY_SOURCE_ID;
         entry.cardEntryId = cardEntryId;
-        entry.skipLabel = isSelected || orbitalQuiet;
+        entry.skipLabel = isSelected || (orbitalQuiet && !allowOrbitalLabel);
         result.push(entry);
       };
       if (orbitalQuiet) {
+        let emittedSelected = false;
         if (selectedFire && fires.includes(selectedFire)) {
           pushFire(selectedFire);
+          emittedSelected = true;
+        }
+        // Admit only bounded visible Spotlight matches in spotlight/isolate
+        // mode so highlighted fires remain visibly badged from globe altitude
+        // without surfacing ambient fires, flooding exclude mode, or spending
+        // the cap on far-side fires that horizon-culling discards.
+        if (
+          layerMatchesSpotlightTarget(id) &&
+          getSpotlightMode() !== 'exclude'
+        ) {
+          const { query } = components.rendering?.scenePorts?.() ?? {};
+          const canvas = layerState._viewer
+            ? canvasOf(layerState._viewer)
+            : null;
+          const vpW = Number(canvas?.clientWidth) || 0;
+          const vpH = Number(canvas?.clientHeight) || 0;
+          const project =
+            typeof query?.project === 'function' && vpW > 0 && vpH > 0
+              ? query.project
+              : null;
+          const matches = orbitalSpotlightMatches();
+          let admitted = 0;
+          for (
+            let i = 0;
+            i < matches.length &&
+            admitted < ORBITAL_SPOTLIGHT_MAX_FIRES &&
+            result.length < maxCount;
+            i++
+          ) {
+            const fire = matches[i];
+            if (emittedSelected && fire === selectedFire) continue;
+            const pos = components.model.firePosition(fire);
+            const cullPos = components.model.fireCullPosition?.(fire) ?? pos;
+            if (query?.isOccluded?.(cullPos)) continue;
+            if (project) {
+              const screen = project(pos);
+              if (
+                !screen ||
+                !Number.isFinite(screen.x) ||
+                !Number.isFinite(screen.y) ||
+                screen.x < 0 ||
+                screen.x > vpW ||
+                screen.y < 0 ||
+                screen.y > vpH
+              ) {
+                continue;
+              }
+            }
+            const spotId = fire?.id ?? fireId(fire);
+            if (!isSpotlightMatch(id, spotId, fire)) continue;
+            pushFire(fire, pos, 0, true);
+            admitted += 1;
+          }
+        } else if (Array.isArray(fires)) {
+          orbitalSpotlightCache.delete(fires);
         }
         return result;
       }

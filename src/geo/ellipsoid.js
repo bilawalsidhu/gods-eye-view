@@ -256,6 +256,36 @@ export function toLonLatH(p, ellipsoid) {
   return { lon: toDegrees(c.lon), lat: toDegrees(c.lat), height: c.height };
 }
 
+const BOWRING_A = WGS84.radii.x;
+const BOWRING_B = WGS84.radii.z;
+const BOWRING_E2 = 1 - (BOWRING_B * BOWRING_B) / (BOWRING_A * BOWRING_A);
+const BOWRING_EP2 = (BOWRING_A * BOWRING_A) / (BOWRING_B * BOWRING_B) - 1;
+const RAD_TO_DEG = 180 / Math.PI;
+
+/**
+ * Zero-allocation ECEF to WGS84 geodetic degrees written into `out.lon` and
+ * `out.lat` (Bowring closed-form; sub-millimetre accuracy from sea level to GEO).
+ * @param {{x: number, y: number, z: number}} p
+ * @param {{lon?: number, lat?: number}} out
+ */
+export function toLonLatInto(p, out) {
+  const r = Math.hypot(p.x, p.y);
+  if (r === 0 && p.z === 0) {
+    out.lon = Number.NaN;
+    out.lat = Number.NaN;
+    return;
+  }
+  out.lon = Math.atan2(p.y, p.x) * RAD_TO_DEG;
+  const theta = Math.atan2(p.z * BOWRING_A, r * BOWRING_B);
+  const sinT = Math.sin(theta);
+  const cosT = Math.cos(theta);
+  out.lat =
+    Math.atan2(
+      p.z + BOWRING_EP2 * BOWRING_B * sinT * sinT * sinT,
+      r - BOWRING_E2 * BOWRING_A * cosT * cosT * cosT,
+    ) * RAD_TO_DEG;
+}
+
 /**
  * Where a ray first meets the ellipsoid ahead of its origin, as Cesium's
  * `camera.pickEllipsoid` takes the hit, or null when it misses; on

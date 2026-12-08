@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { inLocale } from '../../testSupport/inLocale.mjs';
+import { baladSite } from '../../testSupport/baladInstallation.mjs';
 import { createPanel } from './panel.js';
 import { createSubject } from './subject.js';
 
@@ -103,6 +105,30 @@ function photoView(subject, subjectPhoto) {
   state.offPanelLocale?.();
   return state.panelView;
 }
+
+test('the Contacts heading names a mapped site in the UI language', () => {
+  const site = baladSite();
+  const { subjectFromContext } = createSubject({
+    state: {},
+    services: { flights: {}, military: {}, vessels: {}, installations: {} },
+    parts: {},
+  });
+  const subject = subjectFromContext({
+    layerId: 'military-installations',
+    id: site.id,
+    label: site.name,
+    latitude: site.latitude,
+    longitude: site.longitude,
+    properties: { localNames: site.localNames, originalName: site.originalName },
+  });
+  // The subject's label stays the data name.
+  assert.equal(subject.label, 'Balad Air Base');
+  assert.match(photoView(subject, null).subject, /^Balad Air Base · /);
+  assert.match(
+    inLocale('ru', () => photoView(subject, null).subject),
+    /^Авиабаза Балад · /,
+  );
+});
 
 const FLIGHT = Object.freeze({
   layerId: 'flights',

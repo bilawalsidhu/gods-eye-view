@@ -20,6 +20,8 @@ export const TOOL_SURFACES = Object.freeze({
   panel_request: voiceOff,
   // Voice has an app action of the same name.
   next_satellite_pass: voiceOff,
+  // Voice runs it as the Satellite passes workflow (run_workflow).
+  satellite_passes: voiceOff,
   // Voice receives text only, so tools that answer with an image are off.
   get_weather_map: voiceOff,
   get_recent_imagery: voiceOff,

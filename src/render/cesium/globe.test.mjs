@@ -7,6 +7,7 @@ import {
   markBaseTileset,
 } from './globe.js';
 import { hookProvider, TILE_RETRY_DELAY_MS, xyzTileUrl } from './imagery.js';
+import { lookAheadRequest } from './tileRequests.js';
 
 const ALL = new Set([
   'imageHooks',
@@ -16,6 +17,19 @@ const ALL = new Set([
   'globeVisibility',
 ]);
 const url = (name) => `https://${name}.invalid/{z}/{x}/{y}.png`;
+/** A request as Cesium's ImageryLayer makes one for a tile on screen. */
+const visible = () =>
+  new Cesium.Request({
+    throttle: false,
+    throttleByServer: true,
+    type: Cesium.RequestType.IMAGERY,
+  });
+
+/** Runs a test on an empty request scheduler and empties it after. */
+function freshScheduler(t) {
+  Cesium.RequestScheduler.clearForSpecs();
+  t.after(() => Cesium.RequestScheduler.clearForSpecs());
+}
 
 function fakeScene() {
   const primitives = [];
@@ -42,6 +56,8 @@ function fakeScene() {
       },
     },
     preUpdate: new Cesium.Event(),
+    preRender: new Cesium.Event(),
+    postRender: new Cesium.Event(),
     fog: { enabled: true },
     sun: { show: true },
     moon: { show: false },
@@ -211,6 +227,379 @@ test('an unmarked tileset is not a base, and without imageryOnTiles nothing drap
   assert.equal(other.scene.imageryLayers.length, 0);
 });
 
+/** Single-image providers as promises the test settles, one per load. */
+function heldProviders(t) {
+  const held = [];
+  t.mock.method(Cesium.SingleTileImageryProvider, 'fromUrl', () => {
+    const next = Promise.withResolvers();
+    held.push(next);
+    return next.promise;
+  });
+  return held;
+}
+const loaded = () => new Promise((resolve) => setImmediate(resolve));
+const readyProvider = (name) =>
+  new Cesium.UrlTemplateImageryProvider({ url: url(name) });
+const imageUrl = (name) => `https://image.invalid/${name}.png`;
+
+const FRAMES = new Set([...ALL, 'imageryFrames']);
+/** One scene update followed by a draw. */
+function renderFrame(scene) {
+  scene.preUpdate.raiseEvent(scene);
+  scene.preRender.raiseEvent(scene);
+  scene.postRender.raiseEvent(scene);
+}
+/** The collection's layers by the host name of their URL. */
+const order = (collection) =>
+  Array.from({ length: collection.length }, (_, i) =>
+    providerUrl(collection.get(i)).split('.')[0].slice(8),
+  );
+
+/**
+ * Cesium draping a tileset's imagery on a model whose imagery mapping is
+ * ready: it reads the provider of every layer on the tileset. The stub shapes
+ * match Cesium 1.138's ImageryPipelineStage; recheck them after an upgrade.
+ */
+function drape(tileset) {
+  Cesium.ImageryPipelineStage.process(
+    { model: { imageryLayers: tileset.imageryLayers } },
+    {
+      modelPrimitiveImagery: {
+        ready: true,
+        mappedPositionsForImageryLayer: () => ({}),
+        coveragesForImageryLayer: () => [],
+      },
+    },
+    {},
+  );
+}
+
+function hideGlobeOverTileset(scene) {
+  const tileset = fakeTileset();
+  markBaseTileset(tileset);
+  scene.primitives.add(tileset);
+  scene.globe.show = false;
+  return tileset;
+}
+
+/** A base tileset drawn under a hidden globe, a ready layer draped on it. */
+function onTiles(ports) {
+  const tileset = hideGlobeOverTileset(ports.scene);
+  ports.port.imagery.add({ kind: 'xyz', url: url('ready') });
+  assert.equal(tileset.imageryLayers.length, 1);
+  return tileset;
+}
+
+test('a layer still loading waits off the base tileset; the globe takes it at once', async (t) => {
+  const held = heldProviders(t);
+  const ports = setup();
+  const { scene, port, tick } = ports;
+  const tileset = onTiles(ports);
+  port.imagery.add({ kind: 'single-image', url: imageUrl('heat') });
+  assert.equal(tileset.imageryLayers.length, 1, 'not on the tiles yet');
+  assert.doesNotThrow(() => drape(tileset));
+
+  scene.globe.show = true;
+  tick();
+  assert.equal(scene.imageryLayers.length, 2, 'on the globe while it loads');
+  scene.globe.show = false;
+  tick();
+  assert.equal(scene.imageryLayers.length, 0);
+  assert.equal(tileset.imageryLayers.length, 1);
+
+  held[0].resolve(readyProvider('heat'));
+  await loaded();
+  tick();
+  assert.equal(tileset.imageryLayers.length, 2, 'on the tiles once loaded');
+  assert.ok(providerUrl(tileset.imageryLayers.get(1)).includes('heat'));
+  assert.doesNotThrow(() => drape(tileset));
+});
+
+test('a layer that loads after the globe is hidden is told shown only while the globe holds it', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port, tick } = setup();
+  const tileset = fakeTileset();
+  markBaseTileset(tileset);
+  scene.primitives.add(tileset);
+  tick();
+  const handle = port.imagery.add({ kind: 'single-image', url: imageUrl('ov') });
+  const globe = scene.imageryLayers;
+  assert.equal(globe.length, 1);
+  const layer = globe.get(0);
+  const stale = [];
+  globe.layerShownOrHidden.addEventListener((changed, _index, show) => {
+    if (changed === layer && show && !globe.contains(layer)) stale.push(layer);
+  });
+  scene.globe.show = false;
+  held[0].resolve(readyProvider('ov'));
+  await loaded();
+  tick();
+  assert.deepEqual(stale, [], 'globe told a departed layer is shown');
+  assert.ok(tileset.imageryLayers.contains(layer));
+  handle.remove();
+});
+
+test('a layer whose provider failed never drapes on a base tileset', async (t) => {
+  const held = heldProviders(t);
+  // Cesium logs the layer's failure itself.
+  t.mock.method(console, 'error', () => {});
+  const ports = setup();
+  const { scene, port, tick } = ports;
+  const tileset = onTiles(ports);
+  const failed = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('gone'),
+  });
+  const errors = [];
+  failed.on('tileError', (error) => errors.push(error));
+  held[0].reject(Object.assign(new Error('gone'), { statusCode: 404 }));
+  await loaded();
+  tick();
+  assert.equal(tileset.imageryLayers.length, 1);
+  assert.deepEqual(errors, [{ tile: { x: 0, y: 0, level: 0 }, status: 404 }]);
+  assert.doesNotThrow(() => drape(tileset));
+
+  // Nor on the next base tileset drawn.
+  scene.primitives.remove(tileset);
+  const next = fakeTileset();
+  markBaseTileset(next);
+  scene.primitives.add(next);
+  tick();
+  assert.equal(next.imageryLayers.length, 1);
+  assert.doesNotThrow(() => drape(next));
+});
+
+test('a loading layer removed or replaced before it loads stays off the tiles', async (t) => {
+  const held = heldProviders(t);
+  const ports = setup();
+  const { scene, port, tick } = ports;
+  const tileset = onTiles(ports);
+  const old = port.imagery.add({ kind: 'single-image', url: imageUrl('old') });
+  old.remove();
+  const replacement = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('new'),
+  });
+  assert.equal(tileset.imageryLayers.length, 1);
+  held[0].resolve(readyProvider('old'));
+  await loaded();
+  tick();
+  assert.equal(tileset.imageryLayers.length, 1, 'the removed layer stays gone');
+
+  // The base tileset changes while it loads: it drapes on the one drawn now.
+  scene.primitives.remove(tileset);
+  const next = fakeTileset();
+  markBaseTileset(next);
+  scene.primitives.add(next);
+  tick();
+  assert.equal(next.imageryLayers.length, 1);
+  held[1].resolve(readyProvider('new'));
+  await loaded();
+  tick();
+  assert.equal(next.imageryLayers.length, 2);
+  assert.ok(providerUrl(next.imageryLayers.get(1)).includes('new'));
+  assert.doesNotThrow(() => drape(next));
+  replacement.remove();
+  assert.equal(next.imageryLayers.length, 1);
+});
+
+function setSingleFrame(layer) {
+  layer.setFrames(
+    { kind: 'frames', frames: [{ time: 0, url: imageUrl('frame') }] },
+    { clock: 'own', prefetch: 0 },
+  );
+  layer.setFrameTime(0);
+}
+
+test('a timed frame still loading waits off the base tileset', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port, renders, tick } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
+  const layer = port.imagery.add({
+    kind: 'single-image',
+    url: imageUrl('own'),
+  });
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  tick();
+  assert.equal(tileset.imageryLayers.length, 1);
+
+  setSingleFrame(layer);
+  renderFrame(scene);
+  assert.equal(held.length, 2, 'the frame is loading');
+  assert.equal(tileset.imageryLayers.length, 1, 'not on the tiles yet');
+  assert.doesNotThrow(() => drape(tileset));
+
+  renders.length = 0;
+  held[1].resolve(readyProvider('frame'));
+  await loaded();
+  assert.deepEqual(renders, ['imagery'], 'the loaded frame asks for a frame');
+  renderFrame(scene);
+  assert.equal(tileset.imageryLayers.length, 2);
+  assert.ok(providerUrl(tileset.imageryLayers.get(1)).includes('frame'));
+  assert.doesNotThrow(() => drape(tileset));
+});
+
+function pendingFrameBetweenNeighbours(t) {
+  const held = heldProviders(t);
+  const { scene, port } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
+  port.imagery.add({ kind: 'xyz', url: url('below') });
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  port.imagery.add({ kind: 'xyz', url: url('above') });
+  const ready = [];
+  layer.on('frameReady', (time) => ready.push(time));
+  setSingleFrame(layer);
+  renderFrame(scene);
+  assert.equal(held.length, 2);
+  return { scene, tileset, ready, held };
+}
+
+test('a ready timed frame drapes while its parent loads, and after the parent fails', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { scene, tileset, ready, held } = pendingFrameBetweenNeighbours(t);
+  held[1].resolve(readyProvider('frame'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(
+    order(tileset.imageryLayers),
+    ['below', 'frame', 'above'],
+    'between its neighbours while the parent loads',
+  );
+  assert.doesNotThrow(() => drape(tileset));
+  held[0].reject(Object.assign(new Error('gone'), { statusCode: 404 }));
+  await loaded();
+  renderFrame(scene);
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['below', 'frame', 'above']);
+  assert.doesNotThrow(() => drape(tileset));
+  assert.deepEqual(ready, [0]);
+});
+
+test('a frame placed before its parent loads moves just above it once it does', async (t) => {
+  const { scene, tileset, held } = pendingFrameBetweenNeighbours(t);
+  held[1].resolve(readyProvider('frame'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['below', 'frame', 'above']);
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), [
+    'below', 'own', 'frame', 'above',
+  ]);
+});
+
+function setTwoFrames(layer) {
+  layer.setFrames(
+    {
+      kind: 'frames',
+      frames: [
+        { time: 0, url: imageUrl('f0') },
+        { time: 1, url: imageUrl('f1') },
+      ],
+    },
+    { clock: 'own', prefetch: 1 },
+  );
+  layer.setFrameTime(0);
+}
+
+test('ready frames keep their places while their parent loads', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port } = setup(FRAMES);
+  const collection = hideGlobeOverTileset(scene).imageryLayers;
+  port.imagery.add({ kind: 'xyz', url: url('below') });
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  port.imagery.add({ kind: 'xyz', url: url('above') });
+  setTwoFrames(layer);
+  renderFrame(scene);
+  held[1].resolve(readyProvider('f0'));
+  held[2].resolve(readyProvider('f1'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(collection), ['below', 'f0', 'f1', 'above']);
+
+  const changed = t.mock.fn();
+  collection.layerAdded.addEventListener(changed);
+  collection.layerRemoved.addEventListener(changed);
+  for (let i = 0; i < 5; i++) renderFrame(scene);
+  assert.equal(
+    changed.mock.callCount(),
+    0,
+    'idle draws keep both frames in place',
+  );
+
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(collection), ['below', 'own', 'f0', 'f1', 'above']);
+});
+
+for (const [name, lowerReady, base] of [
+  ['the lower parent ready', true, []],
+  ['both parents loading over a base', false, ['base']],
+]) {
+  test(`two timed layers keep their frames in port order, ${name}`, async (t) => {
+    const held = heldProviders(t);
+    const { scene, port } = setup(FRAMES);
+    const collection = hideGlobeOverTileset(scene).imageryLayers;
+    if (base.length) port.imagery.add({ kind: 'xyz', url: url('base') });
+    const lower = port.imagery.add({
+      kind: 'single-image',
+      url: imageUrl('l'),
+    });
+    const upper = port.imagery.add({
+      kind: 'single-image',
+      url: imageUrl('u'),
+    });
+    if (lowerReady) held[0].resolve(readyProvider('l'));
+    await loaded();
+    setSingleFrame(lower);
+    setSingleFrame(upper);
+    renderFrame(scene);
+    assert.equal(held.length, 4);
+    held[2].resolve(readyProvider('lf'));
+    held[3].resolve(readyProvider('uf'));
+    await loaded();
+    renderFrame(scene);
+    const parents = lowerReady ? ['l'] : [];
+    assert.deepEqual(order(collection), [...base, ...parents, 'lf', 'uf']);
+
+    const changed = t.mock.fn();
+    collection.layerAdded.addEventListener(changed);
+    collection.layerRemoved.addEventListener(changed);
+    for (let i = 0; i < 5; i++) renderFrame(scene);
+    assert.equal(changed.mock.callCount(), 0, 'idle draws keep the frames');
+
+    if (!lowerReady) held[0].resolve(readyProvider('l'));
+    held[1].resolve(readyProvider('u'));
+    await loaded();
+    renderFrame(scene);
+    assert.deepEqual(order(collection), [...base, 'l', 'lf', 'u', 'uf']);
+  });
+}
+
+test('frames loading out of order sit above their layer in time order', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  port.imagery.add({ kind: 'xyz', url: url('above') });
+  held[0].resolve(readyProvider('own'));
+  await loaded();
+  setTwoFrames(layer);
+  renderFrame(scene);
+  assert.equal(held.length, 3);
+  held[2].resolve(readyProvider('f1'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['own', 'f1', 'above']);
+  held[1].resolve(readyProvider('f0'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), ['own', 'f0', 'f1', 'above']);
+});
+
 test('without imageHooks a spec with main-thread hooks throws', () => {
   const { port } = setup(new Set());
   assert.throws(
@@ -378,6 +767,7 @@ test('a single-image layer can take its canvas itself', async () => {
 });
 
 test('fetchTile fetches in place of the provider, with the URL it would fetch', async (t) => {
+  freshScheduler(t);
   const asked = [];
   const answers = [{ defer: true }, { missing: true }];
   const provider = {
@@ -404,7 +794,16 @@ test('fetchTile fetches in place of the provider, with the URL it would fetch', 
     },
     ctx,
   );
-  await assert.rejects(hooked.requestImage(1, 0, 1), { name: 'MissingTile' });
+  const request = visible();
+  await assert.rejects(hooked.requestImage(1, 0, 1, request), {
+    name: 'MissingTile',
+  });
+  assert.equal(request.url, 'https://p.tiles.invalid/1/1/1.png');
+  assert.equal(
+    request.state,
+    Cesium.RequestState.FAILED,
+    'it ran in the request scheduler',
+  );
   assert.deepEqual(asked, [
     'https://p.tiles.invalid/1/1/1.png',
     'https://p.tiles.invalid/1/1/1.png',
@@ -602,6 +1001,29 @@ test('a disposed port stops following the scene', () => {
   assert.throws(() => port.imagery.add({ kind: 'xyz', url: url('b') }));
 });
 
+test('layers loading when the port is disposed place nothing once loaded', async (t) => {
+  const held = heldProviders(t);
+  const { scene, port, dispose, renders } = setup(FRAMES);
+  const tileset = hideGlobeOverTileset(scene);
+  port.imagery.add({ kind: 'single-image', url: imageUrl('late') });
+  const layer = port.imagery.add({ kind: 'single-image', url: imageUrl('own') });
+  held[1].resolve(readyProvider('own'));
+  await loaded();
+  setSingleFrame(layer);
+  renderFrame(scene);
+  assert.equal(held.length, 3);
+  const before = order(tileset.imageryLayers);
+  assert.deepEqual(before, ['own']);
+  dispose();
+  renders.length = 0;
+  held[0].resolve(readyProvider('late'));
+  held[2].resolve(readyProvider('frame'));
+  await loaded();
+  renderFrame(scene);
+  assert.deepEqual(order(tileset.imageryLayers), before);
+  assert.deepEqual(renders, []);
+});
+
 test('a layer with no zOrder counts as 0', () => {
   const { port } = setup();
   const top = port.imagery.add({ kind: 'xyz', url: url('a'), zOrder: 5 });
@@ -609,7 +1031,8 @@ test('a layer with no zOrder counts as 0', () => {
   assert.deepEqual(port.imagery.list(), [plain, top]);
 });
 
-test('a deferred fetch frees its budget slot while it waits', async () => {
+test('a deferred fetch frees its budget slot while it waits', async (t) => {
+  freshScheduler(t);
   let release;
   const waiting = new Promise((resolve) => (release = resolve));
   const asked = [];
@@ -636,9 +1059,15 @@ test('a deferred fetch frees its budget slot while it waits', async () => {
     },
     ctx,
   );
-  const first = hooked.requestImage(0, 0, 1);
+  const firstRequest = visible();
+  const first = hooked.requestImage(0, 0, 1, firstRequest);
   await new Promise((resolve) => setImmediate(resolve));
-  const second = hooked.requestImage(1, 0, 1);
+  assert.equal(
+    firstRequest.state,
+    Cesium.RequestState.ACTIVE,
+    'the deferred tile keeps its server slot',
+  );
+  const second = hooked.requestImage(1, 0, 1, visible());
   assert.ok(second, 'issued while the first waits');
   await assert.rejects(second, { name: 'MissingTile' });
   for (const controller of ctx.signals) controller.abort();
@@ -646,7 +1075,186 @@ test('a deferred fetch frees its budget slot while it waits', async () => {
   await assert.rejects(first, { name: 'AbortError' });
 });
 
-test('a hook that throws fails its tile, never the frame', async () => {
+test('a look-ahead fetchTile request fills the cache without decoding', async (t) => {
+  freshScheduler(t);
+  const saved = globalThis.createImageBitmap;
+  let decodes = 0;
+  globalThis.createImageBitmap = async () => {
+    decodes += 1;
+    return { close() {} };
+  };
+  t.after(() => {
+    if (saved === undefined) delete globalThis.createImageBitmap;
+    else globalThis.createImageBitmap = saved;
+  });
+  let transforms = 0;
+  const ctx = {
+    started() {},
+    settled() {},
+    retrySoon() {},
+    laterFrame: () => Promise.resolve(),
+    signals: new Set(),
+  };
+  const hooked = hookProvider(
+    { tilingScheme: new Cesium.WebMercatorTilingScheme() },
+    {
+      kind: 'xyz',
+      url: url('c'),
+      fetchTile: async () => ({
+        bytes: new Uint8Array([1]),
+        contentType: 'image/png',
+      }),
+      tileTransform: (tile, image) => {
+        transforms += 1;
+        return image;
+      },
+    },
+    ctx,
+  );
+  const lookAhead = hooked.requestImage(0, 0, 1, lookAheadRequest());
+  assert.ok(lookAhead, 'queued in the scheduler');
+  Cesium.RequestScheduler.update();
+  assert.equal(await lookAhead, undefined);
+  assert.equal(decodes, 0);
+  assert.equal(transforms, 0);
+  await hooked.requestImage(1, 0, 1, visible());
+  assert.ok(decodes >= 1, 'a visible tile is decoded');
+  assert.equal(transforms, 1);
+});
+
+test('cancelling a fetchTile request aborts its fetch and frees its server slot', async (t) => {
+  freshScheduler(t);
+  let seen;
+  let settled = 0;
+  const ctx = {
+    started() {},
+    settled: () => (settled += 1),
+    retrySoon() {},
+    laterFrame: () => Promise.resolve(),
+    signals: new Set(),
+  };
+  const hooked = hookProvider(
+    { tilingScheme: new Cesium.WebMercatorTilingScheme() },
+    {
+      kind: 'xyz',
+      url: url('a'),
+      fetchTile: ({ signal }) => {
+        seen = signal;
+        return new Promise((resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        );
+      },
+    },
+    ctx,
+  );
+  const request = visible();
+  const tile = hooked.requestImage(0, 0, 1, request);
+  assert.ok(tile);
+  const key = Cesium.RequestScheduler.getServerKey(url('a'));
+  const max = Cesium.RequestScheduler.maximumRequestsPerServer;
+  assert.equal(
+    Cesium.RequestScheduler.serverHasOpenSlots(key, max),
+    false,
+    'one slot taken',
+  );
+  request.cancel();
+  Cesium.RequestScheduler.update();
+  assert.equal(seen.aborted, true);
+  assert.equal(Cesium.RequestScheduler.serverHasOpenSlots(key, max), true);
+  await assert.rejects(tile);
+  assert.equal(settled, 1);
+  assert.equal(ctx.signals.size, 0);
+});
+
+test('tiles that defer keep their server’s slots; a tile declined for one is asked again later', async (t) => {
+  freshScheduler(t);
+  let fetched = 0;
+  let started = 0;
+  let retrySoon = 0;
+  const ctx = {
+    started: () => (started += 1),
+    settled() {},
+    retrySoon: () => (retrySoon += 1),
+    laterFrame: () => new Promise(() => {}),
+    signals: new Set(),
+  };
+  const hooked = hookProvider(
+    { tilingScheme: new Cesium.WebMercatorTilingScheme() },
+    {
+      kind: 'xyz',
+      url: url('a'),
+      fetchTile: async () => {
+        fetched += 1;
+        return { defer: true };
+      },
+    },
+    ctx,
+  );
+  const max = Cesium.RequestScheduler.maximumRequestsPerServer;
+  for (let x = 0; x < max; x += 1)
+    hooked.requestImage(x, 0, 1, visible()).catch(() => {});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fetched, max);
+  assert.equal(started, max);
+  assert.equal(
+    Cesium.RequestScheduler.serverHasOpenSlots(
+      Cesium.RequestScheduler.getServerKey(url('a')),
+    ),
+    false,
+  );
+  assert.equal(hooked.requestImage(max, 0, 1, visible()), undefined);
+  assert.equal(retrySoon, 1);
+  assert.equal(fetched, max);
+  assert.equal(started, max);
+});
+
+test('a fetchTile layer starts at most maximumRequestsPerServer fetches per server', async (t) => {
+  freshScheduler(t);
+  let fetched = 0;
+  let retrySoon = 0;
+  const ctx = {
+    started() {},
+    settled() {},
+    retrySoon: () => (retrySoon += 1),
+    laterFrame: () => new Promise(() => {}),
+    signals: new Set(),
+  };
+  const hooked = hookProvider(
+    { tilingScheme: new Cesium.WebMercatorTilingScheme() },
+    {
+      kind: 'xyz',
+      url: url('a'),
+      fetchTile: () => {
+        fetched += 1;
+        return new Promise(() => {});
+      },
+    },
+    ctx,
+  );
+  const max = Cesium.RequestScheduler.maximumRequestsPerServer;
+  const tiles = [];
+  for (let x = 0; x < max + 2; x += 1) {
+    const tile = hooked.requestImage(x, 0, 1, visible());
+    tile?.catch(() => {});
+    tiles.push(tile);
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fetched, max);
+  assert.deepEqual(
+    tiles.map((tile) => tile === undefined),
+    [...Array(max).fill(false), true, true],
+  );
+  assert.equal(retrySoon, 2);
+  assert.equal(
+    Cesium.RequestScheduler.serverHasOpenSlots(
+      Cesium.RequestScheduler.getServerKey(url('a')),
+    ),
+    false,
+  );
+});
+
+test('a hook that throws fails its tile, never the frame', async (t) => {
+  freshScheduler(t);
   const ctx = {
     started() {},
     settled() {},
@@ -673,6 +1281,16 @@ test('a hook that throws fails its tile, never the frame', async () => {
   );
   await assert.rejects(hooked.requestImage(1, 0, 1), /admit/);
   await assert.rejects(hooked.requestImage(0, 0, 1), /provider/);
+  const badUrl = hookProvider(
+    { tilingScheme: new Cesium.WebMercatorTilingScheme() },
+    {
+      kind: 'xyz',
+      url: 'https://[bad/{z}/{x}/{y}.png',
+      fetchTile: async () => ({ missing: true }),
+    },
+    ctx,
+  );
+  await assert.rejects(badUrl.requestImage(0, 0, 1, visible()), TypeError);
 });
 
 test('a scene with no globe drapes on its base tileset', () => {
@@ -807,4 +1425,101 @@ test('photoreal turned off is kept hidden, and the same spec shows it without lo
   assert.equal(loads.length, 2, 'another spec loads its own');
   assert.equal(first.isDestroyed(), true, 'the kept one goes');
   assert.notEqual(cesiumPhotorealOf(scene), first);
+});
+
+test('decoded timed layer retains last drawn slot across scrubs until incoming slot draws', () => {
+  const { scene, port, renders } = setup(
+    new Set(['imageryFrames', 'imageryDecoded']),
+  );
+  const readyStates = new WeakMap();
+  // One globe tile whose imagery entries reflect each added Cesium frame layer.
+  const tile = {
+    rectangle: Cesium.Rectangle.MAX_VALUE,
+    data: { imagery: [] },
+  };
+  scene.globe._surface = { _tilesToRender: [tile] };
+  const syncTileImagery = () => {
+    tile.data.imagery = [];
+    for (let i = 0; i < scene.imageryLayers.length; i += 1) {
+      const layer = scene.imageryLayers.get(i);
+      const state = readyStates.get(layer) ?? Cesium.ImageryState.TRANSITIONING;
+      const entry = { imageryLayer: layer, state };
+      tile.data.imagery.push({
+        loadingImagery: entry,
+        readyImagery: state === Cesium.ImageryState.READY ? entry : undefined,
+      });
+    }
+  };
+  const layerForIndex = (i) => scene.imageryLayers.get(i);
+  const frameLayers = () => {
+    const out = [];
+    for (let i = 1; i < scene.imageryLayers.length; i += 1)
+      out.push(layerForIndex(i));
+    return out;
+  };
+  const readyEvents = [];
+  const source = {
+    kind: 'decoded',
+    slotAt: (ms) => (ms >= 0 ? Math.floor(ms / 600_000) * 600_000 : null),
+    prefetch: () => [],
+    tile: async () => ({ image: { width: 256, height: 256 } }),
+  };
+  const layer = port.imagery.add({
+    kind: 'xyz',
+    url: '',
+    tiling: 'webMercator',
+    maxLevel: 7,
+  });
+  layer.on('frameReady', (slot) => readyEvents.push(slot));
+  layer.setFrames(source, { clock: 'own', prefetch: 0 });
+
+  // Cold start at slot 0: slot 0 renders at alpha 1 and announces once ready.
+  layer.setFrameTime(0);
+  scene.preRender.raiseEvent(scene);
+  const [slot0] = frameLayers();
+  assert.equal(slot0.alpha, 1);
+  readyStates.set(slot0, Cesium.ImageryState.READY);
+  syncTileImagery();
+  scene.postRender.raiseEvent(scene);
+  assert.deepEqual(readyEvents, [0]);
+
+  // Scrub forward to slot 600_000: slot 0 stays visible at alpha 1 while slot 1 stages at alpha 0.
+  layer.setFrameTime(600_000);
+  scene.preRender.raiseEvent(scene);
+  assert.equal(frameLayers().length, 2);
+  const slot1 = frameLayers().find((l) => l !== slot0);
+  assert.equal(slot0.alpha, 1, 'previous slot stays visible while staging');
+  assert.equal(slot1.alpha, 0, 'incoming slot stages invisibly');
+  syncTileImagery();
+  scene.postRender.raiseEvent(scene);
+  assert.deepEqual(readyEvents, [0], 'does not announce before staging finishes');
+
+  // Rapid scrub to slot 1_200_000 before slot 1 finishes: slot 1 drops, slot 0 stays visible.
+  layer.setFrameTime(1_200_000);
+  scene.preRender.raiseEvent(scene);
+  assert.equal(slot1.isDestroyed(), true, 'superseded candidate dropped');
+  const slot2 = frameLayers().find((l) => l !== slot0);
+  assert.equal(slot0.alpha, 1, 'retained slot still visible');
+  assert.equal(slot2.alpha, 0, 'newest candidate stages at alpha 0');
+
+  // Once slot 2 finishes loading: postRender requests a swap frame; next preRender promotes slot 2 and drops slot 0.
+  readyStates.set(slot2, Cesium.ImageryState.READY);
+  syncTileImagery();
+  renders.length = 0;
+  scene.postRender.raiseEvent(scene);
+  assert.ok(renders.includes('imagery'), 'swap render requested');
+  assert.deepEqual(readyEvents, [0], 'announces after the visible swap frame');
+
+  scene.preRender.raiseEvent(scene);
+  assert.equal(slot0.isDestroyed(), true, 'old slot retired on swap');
+  assert.equal(slot2.alpha, 1, 'promoted slot visible at alpha 1');
+  syncTileImagery();
+  scene.postRender.raiseEvent(scene);
+  assert.deepEqual(readyEvents, [0, 1_200_000]);
+
+  // Scrubbing into an archive gap clears the retained slot.
+  layer.setFrameTime(-1);
+  scene.preRender.raiseEvent(scene);
+  assert.equal(slot2.isDestroyed(), true, 'gap clears retained slot');
+  assert.equal(frameLayers().length, 0);
 });

@@ -609,7 +609,7 @@ html:not([lang='en'])
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 4px 5px;
   padding-left: 26px;
   margin-top: 5px;
 }
@@ -634,6 +634,24 @@ html:not([lang='en'])
     color var(--transition-fast),
     opacity var(--transition-fast);
   outline: none;
+}
+
+.data-toggle-chip-group {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  color: var(--text-secondary);
+}
+/* RailChips.vue: chips with no group sit in the parent's row; a named
+   group keeps its label and chips together and wraps inside. */
+.data-toggle-chip-run {
+  display: contents;
+}
+.data-toggle-chip-run[role='group'] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 
 /* An icon action chip (RailChips.vue `icon`): a square button sized to the
@@ -679,7 +697,9 @@ html:not([lang='en'])
 .data-toggle-chip.chip-keyed {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  padding: 2px 6px;
+  letter-spacing: 0.8px;
 }
 
 /* Async sub-controls: a chip must never read ACTIVE before the data it turns

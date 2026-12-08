@@ -1869,7 +1869,7 @@ test('R3 #3 #4 #5: production LayerLifecycle kept enable adoption, refused-retir
     ctrl.destroy();
   }
 
-  // R3 #4: Constrained cap (5) holds when a retirement is refused by a lifecycle guard.
+  // R3 #4: Constrained cap (6) holds when a retirement is refused by a lifecycle guard.
   {
     const { timers, advance } = fakeTimers();
     const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
@@ -1895,29 +1895,33 @@ test('R3 #3 #4 #5: production LayerLifecycle kept enable adoption, refused-retir
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await advance(SETTLE_MS);
-    // Country: tries to retire Satellites (refused by guard!) to make room for Earthquakes.
+    // Country: tries to retire Satellites (refused by guard!) to make room for Weather Radar.
+    // Earthquakes takes the sixth slot.
     fc.moveTo({ height: 1_500_000 });
     await advance(SETTLE_MS);
     assert.equal(manager.isEnabled('satellites'), true);
+    assert.equal(manager.isEnabled('earthquakes'), true);
     assert.equal(
-      manager.isEnabled('earthquakes'),
+      manager.isEnabled('weather-radar'),
       false,
-      'Earthquakes skipped so constrained cap stays <= 5 when Satellites retirement is refused',
+      'Weather Radar skipped so constrained cap stays <= 6 when Satellites retirement is refused',
     );
-    assert.equal(ctrl.getState().autoActiveIds.length, 5);
+    assert.equal(ctrl.getState().autoActiveIds.length, 6);
 
-    // Regional retires weather-cyclones (1 slot freed), Satellites stays refused, so
-    // Fire Perimeters takes the single freed slot and Weather Radar is skipped to hold cap <= 5.
+    // Regional retires weather-cyclones and earthquakes (2 slots freed), Satellites stays
+    // refused, so Weather Radar and Fire Perimeters take the freed slots and Rail is skipped
+    // to hold cap <= 6.
     fc.moveTo({ height: 500_000 });
     await advance(LONG_DWELL_MS);
     assert.equal(manager.isEnabled('satellites'), true);
     assert.equal(manager.isEnabled('fire-perimeters'), true);
+    assert.equal(manager.isEnabled('weather-radar'), true);
     assert.equal(
-      manager.isEnabled('weather-radar'),
+      manager.isEnabled('rail'),
       false,
-      'Weather Radar skipped so constrained cap stays <= 5 when Satellites retirement is refused',
+      'Rail skipped so constrained cap stays <= 6 when Satellites retirement is refused',
     );
-    assert.ok(ctrl.getState().autoActiveIds.length <= 5);
+    assert.ok(ctrl.getState().autoActiveIds.length <= 6);
     ctrl.destroy();
   }
 
@@ -6447,7 +6451,11 @@ test('mid-ascent silent retirement re-reads live ownership when a visibility lis
   // Synchronously pin CCTV when Traffic's mid-ascent disable fires.
   let pinResult = null;
   fm.manager.subscribe((change) => {
-    if (change?.type === 'visibility' && change.layerId === 'traffic' && change.enabled === false) {
+    if (
+      change?.type === 'visibility' &&
+      change.layerId === 'traffic' &&
+      change.enabled === false
+    ) {
       pinResult = ctrl.pin('cctv');
     }
   });
@@ -6679,4 +6687,71 @@ test('stale sessionLockedOn after an empty share restore does not block Smart La
     assert.equal(fm.manager.isEnabled('satellites'), true);
     ctrl.destroy();
   }
+});
+
+test('beginTourSession owns Step 1 satellites through District retirement, preserves user-pinned traffic, and restores Smart Layers OFF on skip', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 2_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'ais-live-vessels', 'traffic'],
+  });
+  const storage = memoryStorage();
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage,
+    startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  // Turn Smart Layers OFF and explicitly pin traffic ON before starting the tour.
+  ctrl.setEnabled(false);
+  const storedBeforeTour = storage.getItem('gev_smart_layers_enabled_v1');
+  await fm.manager.setEnabled('traffic', true, { origin: 'user' });
+  assert.equal(ctrl.getState().enabled, false);
+  assert.equal(fm.manager.isEnabled('satellites'), false);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+
+  // Begin temporary tour session: activates Smart Layers in-memory without writing storage.
+  const session = ctrl.beginTourSession();
+  assert.equal(ctrl.getState().enabled, true);
+  assert.equal(
+    storage.getItem('gev_smart_layers_enabled_v1'),
+    storedBeforeTour,
+  );
+
+  // Step 1: snap to Globe and ensure orbital layers -> satellites is AUTO-owned.
+  fc.moveTo({ height: 24_000_000 });
+  session.ensureAutoLayers(['satellites', 'flights', 'ais-live-vessels']);
+  await advance(20);
+  assert.equal(fm.manager.isEnabled('satellites'), true);
+  assert.equal(ctrl.isAuto('satellites'), true);
+
+  // Step 2: descend to District -> Smart Layers retires AUTO-owned satellites automatically!
+  fc.moveTo({ height: 1_900 });
+  fc.emit('moveEnd');
+  await advance(SETTLE_MS + LONG_DWELL_MS + 600);
+  assert.equal(
+    fm.manager.isEnabled('satellites'),
+    false,
+    'District settlement retires tour-ensured AUTO satellites cleanly',
+  );
+
+  // Step 3: releasing district traffic MUST preserve user-pinned traffic!
+  session.releaseAutoLayers(['traffic', 'cctv']);
+  await advance(20);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+
+  // Skip: ends session, restores Smart Layers OFF without mutating storage,
+  // keeps user-pinned traffic ON, and leaves satellites OFF.
+  session.end({ restoreVisibility: true });
+  await advance(20);
+  assert.equal(ctrl.getState().enabled, false);
+  assert.equal(
+    storage.getItem('gev_smart_layers_enabled_v1'),
+    storedBeforeTour,
+  );
+  assert.equal(fm.manager.isEnabled('satellites'), false);
+  assert.equal(fm.manager.isEnabled('traffic'), true);
+
+  ctrl.destroy();
 });

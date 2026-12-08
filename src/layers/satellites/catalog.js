@@ -1,4 +1,5 @@
 import { gstime } from 'satellite.js';
+import { satelliteOrbitClass } from '../../data/satelliteClass.js';
 import { noradIdFromSatnum } from '../../sources/tle.js';
 import {
   elementsCosparId,
@@ -137,6 +138,10 @@ export function createCatalog({ state: layerState, services, parts, source }) {
             name: entry.name,
             satrec,
             group: 'dense',
+            groups: ['starlink'],
+            constellation: 'starlink',
+            countryCode: 'US',
+            orbitClass: satelliteOrbitClass(satrec),
             launchYear: elementsLaunchYear(entry),
             line1: entry.line1,
             cosparId: elementsCosparId(entry),
@@ -179,6 +184,7 @@ export function createCatalog({ state: layerState, services, parts, source }) {
 
       layerState._count = layerState._points.size;
       layerState._catalogRevision++;
+      parts.rendering?._syncSpotlight?.();
       layerState.coverageChanged();
       layerState._denseStatus = 'ready';
       console.log(
@@ -187,6 +193,9 @@ export function createCatalog({ state: layerState, services, parts, source }) {
       // The panel would otherwise keep the pre-load count and legend until the
       // next natural refresh — up to the 5-minute catalog interval.
       parts.controls._notifyRowControls();
+      // After a core rebuild a tracked Starlink is added again here, its dot
+      // shown and its ring gone: its dot is hidden again and its ring drawn.
+      parts.tracking._reconcileTrackedMarks();
       parts.tracking._applyPendingTrackingRestore();
       return { status: 'ready', added };
     } catch (e) {
@@ -252,6 +261,7 @@ export function createCatalog({ state: layerState, services, parts, source }) {
     layerState._denseCursor = 0;
     layerState._count = layerState._points.size;
     layerState._catalogRevision++;
+    parts.rendering?._syncSpotlight?.();
     layerState.coverageChanged();
   }
   return {

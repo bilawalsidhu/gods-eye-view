@@ -15,7 +15,11 @@ import EntityCard from './EntityCard.vue';
 import ContextListCard from '../../kit/ContextListCard.vue';
 import CityFilterChips from './CityFilterChips.vue';
 
-const props = defineProps({ shown: { type: Boolean, default: false }, selected: { type: String, default: null } });
+const props = defineProps({
+  shown: { type: Boolean, default: false },
+  selected: { type: String, default: null },
+  held: { type: String, default: null },
+});
 
 const emit = defineEmits(['has-matches']);
 const store = useEntityCardStore();
@@ -80,11 +84,8 @@ const catalogTone = computed(() => ({ ready: 'nominal', failed: 'unavailable', l
 // In-view cameras lead the list, nearest the centre first. The rest of the
 // catalog follows, ranked from the view edge. Globe keeps the source order.
 const CLOSEST_CITY_SAMPLE = 3;
-const settledView = computed((previous) =>
-  store.viewMoving && previous ? previous : store.view,
-);
 const localView = computed(() => {
-  const where = settledView.value;
+  const where = store.settledView;
   return where?.center && store.scopeTier && !store.scopeTier.globe ? where : null;
 });
 const ranked = (cameras, distanceKm) =>
@@ -178,6 +179,28 @@ const listQuery = computed(() => JSON.stringify([contextNeedle.value, selectedCi
 const noMatches = () => t('Nothing matches “{text}”.', { text: contextSearchText.value.trim() });
 const providerOf = (camera) => camera.provider || t('Other');
 const order = shallowRef([]);
+const list = shallowRef(null);
+watch(
+  () => {
+    if (!layer.value || !props.shown || props.selected !== null) return null;
+    const state = catalogState.value;
+    const ids = order.value;
+    const inView = scoped.value.inViewIds;
+    return {
+      state,
+      scope: scoped.value.scope,
+      loadedCount: catalog.value.items.length,
+      count: inView ? ids.filter((id) => inView.has(id)).length : ids.length,
+      items: (list.value?.visiblePageRows ?? []).slice(0, 5).map((camera) => {
+        const id = String(camera.id);
+        return { id, title: camera.name, distanceKm: camera.distanceKm, inView: inView?.has(id) };
+      }),
+    };
+  },
+  (list) => store.setInspectorList('cameras', list),
+  { immediate: true, flush: 'sync' },
+);
+onBeforeUnmount(() => store.setInspectorList('cameras', null));
 // Expanding the paged catalog does not widen the layer's camera walk.
 const walkOrder = computed(() => {
   const ids = order.value;
@@ -247,6 +270,7 @@ function openCamera(camera) {
 <template>
   <ContextListCard
     v-if="layer"
+    ref="list"
     id="cctv"
     :class="{ 'camera-list--detail': selected !== null }"
     detail-close
@@ -254,6 +278,7 @@ function openCamera(camera) {
     :force-open="searching"
     allow-unlisted
     :selected="selected"
+    :held-key="held"
     @back="store.clear({ dismiss: true })"
     :title="t('Cameras')"
     icon="videocam"
@@ -274,7 +299,7 @@ function openCamera(camera) {
   >
     <template #filter><CityFilterChips v-model="selectedCity" :cities="cities" /></template>
     <!-- The enlarged frame lives over the map, including while another phone sheet is open. -->
-    <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected))" embedded :embedded-close="close" /></template>
+    <template #detail="{ close }"><EntityCard v-if="shown || (contextOpen && cctvView.previewPopups.includes(selected ?? held))" embedded :embedded-close="close" /></template>
     <template #row="{ item: camera }">
       <i v-if="String(camera.id) === openId" class="view-context__dot" :class="playing ? 'view-context__dot--nominal' : 'view-context__dot--stale'" role="img" :aria-label="liveText" :title="liveText"></i>
       <span class="camera-list__text">

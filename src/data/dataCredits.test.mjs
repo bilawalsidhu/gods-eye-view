@@ -11,6 +11,7 @@ import { bindFakeCesiumCredits } from '../testSupport/fakeCreditsPort.mjs';
 
 test('every credit carries a unique key and some markup to render', () => {
   const keys = DATA_CREDITS.map((entry) => entry.key);
+  assert.ok(keys.includes('copernicus-sentinel'));
   assert.equal(
     new Set(keys).size,
     keys.length,
@@ -343,4 +344,14 @@ test('the OpenAQ credit says where each station names its network and licence', 
     credit.html,
     /The originating network and its licence are named in each station’s details\.$/,
   );
+});
+
+test('the classified satellites credit the amateur observers and their keeper', () => {
+  const credit = DATA_CREDITS.find(
+    (entry) => entry.key === 'amateur-optical-tracking',
+  );
+  assert.ok(credit, 'the classified satellites come from amateur observers');
+  assert.match(credit.html, /Amateur Optical Tracking \(SeeSat-L\)/);
+  assert.match(credit.html, /Mike McCants/);
+  assert.match(credit.html, /href="https:\/\/www\.mmccants\.org\/"/);
 });

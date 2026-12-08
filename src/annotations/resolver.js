@@ -2421,7 +2421,9 @@ export function createAnnotationResolver({
       const clamped = heights.clampNow(fromDegrees(lon, lat, 0));
       if (clamped) {
         const h = toLonLatH(clamped)?.height;
-        if (Number.isFinite(h)) return h;
+        // Coarse globe-scale 3D tiles can clamp onto a chord kilometres underground;
+        // accept only plausible Earth surface elevations (Dead Sea .. Everest).
+        if (Number.isFinite(h) && h > -430 && h < 9000) return h;
       }
     }
     const globeHeight = heights.now({ lon, lat }, { against: 'terrain' });

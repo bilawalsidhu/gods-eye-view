@@ -2041,6 +2041,82 @@ body.cockpit-mode #intel-hud .hud-right-edge {
   right: 22px;
 }
 
+/* The global loading line (status.css) sits top-centre, where the Cockpit
+   keeps its vision selector and, in orbit, CURRENTLY OVER. Routine states
+   (loading, LOAD COMPLETE, a silent cancel, an acquiring share) wait until
+   Cockpit closes; a failure, a retry, a missing key and a last-known notice
+   still show, above the Cockpit HUD and clear of the centre line's
+   readouts. */
+body.cockpit-mode
+  #global-loading-status:not(
+    :is(
+      [data-state='error'],
+      [data-state='key-required'],
+      [data-state='retry'],
+      [data-state='last-known']
+    )
+  ) {
+  display: none !important;
+}
+body.cockpit-mode #global-loading-status {
+  /* Clear of the aircraft roll arc (~66–120px from top at 720p). */
+  top: calc(clamp(62px, 9vh, 90px) + 72px);
+  z-index: 148;
+}
+body.cockpit-bridge #global-loading-status {
+  top: calc(clamp(18px, 3vh, 34px) + 50px);
+}
+body.cockpit-orbit #global-loading-status {
+  top: calc(clamp(18px, 3vh, 34px) + 88px);
+}
+
+/* In orbit the Intel HUD's corners are the console's own telemetry: full
+   size and contrast rather than the aircraft visor's dimmed 0.78 scale, with
+   the region line at a readable size. The aircraft cockpit and the bridge
+   keep the subordinate treatment above. */
+body.cockpit-orbit #intel-hud.active {
+  opacity: 0.94;
+}
+body.cockpit-orbit #intel-hud :is(.hud-top-left, .hud-top-right) {
+  top: clamp(108px, 14vh, 142px);
+  transform: none;
+}
+body.cockpit-orbit #intel-hud :is(.hud-bottom-left, .hud-bottom-right) {
+  transform: scale(0.9);
+}
+body.cockpit-orbit #intel-hud .hud-content {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+body.cockpit-orbit #intel-hud .hud-classification {
+  font-size: 11px;
+  letter-spacing: 0.2em;
+}
+body.cockpit-orbit #intel-hud .hud-summary-wrap {
+  max-width: min(32vw, 420px);
+}
+body.cockpit-orbit #intel-hud .hud-where {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+body.cockpit-orbit #intel-hud .hud-summary {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+@media (max-width: 1100px) {
+  body.cockpit-orbit #intel-hud :is(.hud-top-left, .hud-top-right) {
+    transform: scale(0.88);
+  }
+  body.cockpit-orbit #intel-hud .hud-top-left {
+    transform-origin: left top;
+  }
+  body.cockpit-orbit #intel-hud .hud-top-right {
+    transform-origin: right top;
+  }
+}
+
 @media (max-width: 760px) {
   #view-switcher {
     right: 16px;

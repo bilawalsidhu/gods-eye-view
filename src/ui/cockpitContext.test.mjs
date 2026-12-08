@@ -621,6 +621,27 @@ test('collapsing the card publishes once per change', async (t) => {
   );
 });
 
+test('the Cockpit Contact heading and CONTACT LOST name a mapped site in the UI language', async (t) => {
+  t.after(() => setLocale('en'));
+  setLocale('ru');
+  const subject = {
+    layerId: 'military-installations',
+    id: 'osm:way:1',
+    label: 'Balad Air Base',
+    localNames: { en: 'Balad Air Base', ru: 'Авиабаза Балад' },
+  };
+  const { text, owner, signals } = fixture(t, snapshot({ subject }));
+  updateContext.call(owner, INFO, 0);
+  await nextTick();
+  const heading = text('#cockpit-context-subject');
+  owner.snapshot = { ...snapshot({ subject }), subjectPresent: false };
+  updateContext.call(owner, INFO, 0);
+  await nextTick();
+  const lost = signals.filter((s) => s[0] === 'context-status').at(-1);
+  assert.match(heading, /^Авиабаза Балад · /);
+  assert.match(lost[2], /Авиабаза Балад/);
+});
+
 function airlineOwner(t, positionsKm) {
   const { $, owner } = fixture(t);
   let info = { ...INFO, icao24: Object.keys(positionsKm)[0] };
@@ -818,4 +839,42 @@ test('airline Previous never offers the flight being ridden', async (t) => {
   assert.equal($('#cockpit-context-previous').disabled, true);
   assert.equal(navigateContext.call(owner, -1, { origin: 'user' }), false);
   assert.equal(current(), 'a');
+});
+
+test('the airline list measures from the height an aircraft with no reported altitude is drawn at', async (t) => {
+  const { $, owner } = fixture(t);
+  const lat = 30;
+  const lon = -97;
+  const subject = fromDegrees(lon, lat, 10000);
+  const info = {
+    ...INFO,
+    altitudeM: null,
+    renderAltitudeM: 10000,
+    position: { x: subject.x, y: subject.y, z: subject.z },
+  };
+  owner.active = true;
+  owner.subjectKind = 'aircraft';
+  owner.readAircraftInfo = () => info;
+  owner._adoptTrackedEntity = () => true;
+  owner.services.isLayerEnabled = (id) => id === 'flights';
+  // A: 1 km east at the same height. B: parked directly underneath.
+  const drawn = {
+    a: fromDegrees(lon + 1 / (111.32 * Math.cos((lat * Math.PI) / 180)), lat, 10000),
+    b: fromDegrees(lon, lat, 0),
+  };
+  const getNearby = (centre, range, max) => {
+    return Object.entries(drawn)
+      .map(([id, p]) => ({
+        icao24: id,
+        callsign: id.toUpperCase(),
+        distance: Math.hypot(p.x - centre.x, p.y - centre.y, p.z - centre.z),
+      }))
+      .sort((x, y) => x.distance - y.distance)
+      .slice(0, max);
+  };
+  owner.services.flightsLayer = { getNearby, trackById: () => true };
+  updateContext.call(owner, info, 0);
+  await nextTick();
+  const first = $('.cockpit-context-airlines button')?.dataset.cockpitFlightId;
+  assert.equal(first, 'a');
 });

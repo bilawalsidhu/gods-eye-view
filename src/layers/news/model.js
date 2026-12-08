@@ -5,6 +5,7 @@
 import { greatCircleKm, pointInRing } from '../../geoDistance.js';
 import { fnv1a } from '../../data/fnv1a.js';
 import { getLocale, msg, t, tn } from '../../i18n/index.js';
+import { NEWS_SEVERITY_WORDS } from '../../data/layerCodeWords.js';
 
 export const NEWS_LAYER_ID = 'news';
 export const NEWS_OVERLAY_SOURCE_ID = 'news';
@@ -210,10 +211,10 @@ export const NEWS_CATEGORIES = Object.freeze({
 // a dark disc, so from minor up lightness falls as severity rises and the
 // ramp still reads under colour blindness and in greyscale.
 export const NEWS_SEVERITY = Object.freeze([
-  { label: msg('No physical event'), color: '#7c878d' },
-  { label: msg('Minor incident'), color: '#e8eaed' },
-  { label: msg('Significant'), color: '#ffb800' },
-  { label: msg('Major'), color: '#ff4444' },
+  { label: NEWS_SEVERITY_WORDS[0], color: '#7c878d' },
+  { label: NEWS_SEVERITY_WORDS[1], color: '#e8eaed' },
+  { label: NEWS_SEVERITY_WORDS[2], color: '#ffb800' },
+  { label: NEWS_SEVERITY_WORDS[3], color: '#ff4444' },
 ]);
 /** The feed's default floor: significant and major events. */
 export const NEWS_DEFAULT_MIN_SEVERITY = 2;

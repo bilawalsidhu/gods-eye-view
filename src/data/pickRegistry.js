@@ -148,6 +148,19 @@ let _overlayHitTest = null;
 /** @type {WeakMap<object, {sourceId: string, entryId: string}|null>} */
 const clickCards = new WeakMap();
 const _clickClaims = new Map();
+/** @type {Map<string, (card: object, click: object) => boolean>} */
+const _passThroughs = new Map();
+
+/**
+ * Let the cards of overlay source `sourceId` leave a click to what is
+ * drawn under them where `passes(card, click)` says so; null removes it.
+ * @param {string} sourceId
+ * @param {((card: {sourceId: string, entryId: string}, click: object) => boolean)|null} passes
+ */
+export function setClickCardPassThrough(sourceId, passes) {
+  if (typeof passes === 'function') _passThroughs.set(sourceId, passes);
+  else _passThroughs.delete(sourceId);
+}
 
 /**
  * Register a target drawn outside the world overlay's entries, such as a CCTV
@@ -193,6 +206,7 @@ export function clickCard(click) {
     clickCards.set(click, null);
     return null;
   }
+  if (card && _passThroughs.get(card.sourceId)?.(card, click)) card = null;
   if (!card) {
     // A claim that reads this click again cannot re-enter the claims loop.
     clickCards.set(click, null);

@@ -406,10 +406,12 @@ test('observed history labels wind as a forecast without changing its data or pa
   assert.equal(layer.getRowControls().summary.status, null, 'history does not mask source status');
   assert.equal(changes, 0, 'a time step is read by the panel, not pushed');
   assert.match(layer.getRowControls().info, /Forecast · does not follow history/);
+  assert.deepEqual(layer.getRowControls().summary.lines, [{ id: 'history', text: 'Forecast · does not follow history' }]);
   assert.deepEqual(layer.getParams(), params);
   world.goLive();
   await Promise.resolve();
   assert.equal(layer.getRowControls().summary.status, null);
+  assert.deepEqual(layer.getRowControls().summary.lines, []);
   layer.destroy();
   const before = changes;
   world.seek(Date.parse('2026-09-14T12:00:00.000Z'));

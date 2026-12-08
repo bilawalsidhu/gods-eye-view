@@ -324,7 +324,9 @@ test('overlay glyphs and native badges shrink alike with distance', () => {
   assert.equal(markerScale(100), 1.15);
   assert.equal(markerScale(40_000), 0.45);
   assert.equal(markerScale(90_000), 0.45);
-  assert.ok(Math.abs(markerScale(20_250) - 0.8) < 1e-9);
+  const t = Math.pow((20_250 ** 2 - 500 ** 2) / (40_000 ** 2 - 500 ** 2), 0.2);
+  const expectedMid = 1.15 + (0.45 - 1.15) * t;
+  assert.ok(Math.abs(markerScale(20_250) - expectedMid) < 1e-9);
 });
 
 /** A photoreal scene: the globe hidden, the rendered surface read by depth samples. */
@@ -389,7 +391,7 @@ test('a still view replaces floor anchors with the rendered surface, within the 
   assert.equal(sampled.length, 2, 'each anchor is checked once');
 });
 
-test('a paint never samples the surface; frames take one sample each', (t) => {
+test('a paint never samples the surface; settled frames take one sample each', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness(t, 8);
   const sampled = photoreal(h);
@@ -399,9 +401,13 @@ test('a paint never samples the surface; frames take one sample each', (t) => {
   assert.equal(sampled.length, 0, 'no sample inside a paint');
   assert.equal(h.draw.length, 0, 'unanchored cameras keep their native badge');
   const paints = h.paints;
+  // First sampling frame records camera pose without taking a depth sample.
+  assert.equal(h.frame(), true);
+  assert.equal(sampled.length, 0, 'no depth sample before camera proves still');
+  t.mock.timers.tick(250);
   for (let taken = 1; taken <= 8; taken++) {
     assert.equal(h.frame(), true);
-    assert.equal(sampled.length, taken, 'one sample per frame');
+    assert.equal(sampled.length, taken, 'one sample per settled frame');
   }
   for (const record of h.records) assertAnchor(h, record.id, 173.5);
   assert.ok(h.paints > paints, 'a found anchor asks for a paint');
@@ -538,26 +544,31 @@ test('without height sampling no sample is spent, and the terrain anchors only w
   }
 });
 
-test('only a sample taken in a still view is remembered', (t) => {
+test('a moving camera takes no depth samples even without a floor; once still it samples and remembers', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness(t, 1);
   const sampled = photoreal(h);
   h.overlay.sync(h.records);
   h.paint();
   assert.equal(h.frame(), true);
-  assert.equal(sampled.length, 1);
-  assertAnchor(h, 'camera:0', 173.5, 'anchored by the sample');
-  toggle(h);
-  assert.ok(
-    !alprMarkers.read(h.carrier('camera:0'))?.canvasPosition,
-    'a sample taken while the camera may move is not kept',
+  assert.equal(sampled.length, 0, 'no sample before camera proves still');
+  // Camera moves between frames: still zero depth passes.
+  h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+    -97.0005,
+    30,
+    500,
   );
+  t.mock.timers.tick(250);
+  assert.equal(h.frame(), true);
+  assert.equal(sampled.length, 0, 'no sample while camera is moving');
+  assert.ok(!alprMarkers.read(h.carrier('camera:0'))?.canvasPosition);
+  // Camera stops moving: now it samples once, anchors, and remembers.
   settle(t, h);
-  assert.equal(sampled.length, 2, 'sampled again, and that is its check');
+  assert.equal(sampled.length, 1, 'sampled once still');
   assertAnchor(h, 'camera:0', 173.5);
   toggle(h);
   settle(t, h);
-  assert.equal(sampled.length, 2, 'restored');
+  assert.equal(sampled.length, 1, 'restored from remembered surface answers');
   assertAnchor(h, 'camera:0', 173.5);
 });
 
@@ -566,6 +577,12 @@ test('surface answers keep the cameras used last', (t) => {
   const h = harness(t, REMEMBERED_SURFACE_ANSWERS + 1, { floor: 150 });
   const sampled = photoreal(h);
   const answer = (from, to) => {
+    // Reposition eye over each batch so cameras sit within the 2.5 km close-in range.
+    h.state.viewer.camera.positionWC = Cesium.Cartesian3.fromDegrees(
+      -97,
+      h.records[from].latitude,
+      500,
+    );
     h.overlay.sync(h.records.slice(from, to));
     h.paint();
     settle(t, h, 2 * MAX_CANVAS_FRUSTUMS);

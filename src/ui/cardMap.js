@@ -42,13 +42,14 @@ export function setCardMapSource(next) {
 
 const THEME_KEY = 'gev.cardMapTheme';
 
+// The light (toner) map is the default; a saved choice of dark stays.
 function savedTone() {
   try {
-    return globalThis.localStorage?.getItem(THEME_KEY) === 'toner'
-      ? 'toner'
-      : 'dark';
+    return globalThis.localStorage?.getItem(THEME_KEY) === 'dark'
+      ? 'dark'
+      : 'toner';
   } catch {
-    return 'dark';
+    return 'toner';
   }
 }
 

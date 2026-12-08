@@ -119,13 +119,19 @@ export function createCesiumRendererPlugin({
         if (Number.isFinite(time))
           viewer.clock.currentTime = Cesium.JulianDate.fromDate(new Date(time));
         const now = clock ? () => clock.now() : undefined;
-        capabilities = new ReadonlySet(cesiumCapabilities(viewer.scene));
+        const caps = new Set(cesiumCapabilities(viewer.scene));
         ports = createCesiumPorts(viewer, {
-          capabilities,
+          capabilities: caps,
           credentials: { googleApiKey, googleTokens, worldDataToken },
           ...(cameraController ? { cameraController } : {}),
           ...(clock ? { now, date: () => clock.date() } : {}),
         });
+        if (
+          caps.has('northLock') &&
+          !(ports.camera.controls && 'northLocked' in ports.camera.controls)
+        )
+          caps.delete('northLock');
+        capabilities = new ReadonlySet(caps);
         input = createCesiumInput(viewer, {
           query: ports.query,
           report: ports.report,

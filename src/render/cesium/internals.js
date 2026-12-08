@@ -335,8 +335,74 @@ export function groundHeightUnderCamera(scene) {
 }
 
 /** Cesium's `Cesium3DTileContentState`, which it does not export. */
-const TILE_UNLOADED = 0;
-const TILE_FAILED = 5;
+export const TILE_CONTENT_STATE = Object.freeze({
+  UNLOADED: 0,
+  LOADING: 1,
+  PROCESSING: 2,
+  READY: 3,
+  EXPIRED: 4,
+  FAILED: 5,
+});
+const TILE_UNLOADED = TILE_CONTENT_STATE.UNLOADED;
+const TILE_FAILED = TILE_CONTENT_STATE.FAILED;
+
+/**
+ * A 3D tile's content state (`TILE_CONTENT_STATE`).
+ * @param {object} tile Cesium3DTile.
+ * @returns {number}
+ */
+export function tileContentState(tile) {
+  return tile._contentState;
+}
+
+/**
+ * The frame number a tileset traversal last reached a 3D tile in. Every
+ * traversal, the pick and preload passes' too, marks each tile it asks for,
+ * keeps loaded or selects with it in the frame that does so.
+ * @param {object} tile Cesium3DTile.
+ * @returns {number}
+ */
+export function tileTouchedFrame(tile) {
+  return tile._touchedFrame;
+}
+
+/**
+ * The tileset's lists of tiles that last between frames: the requests in
+ * flight, the tiles being processed, and those the last traversal asked for,
+ * selected, styled or passed through. `photorealTilePruning.js` never
+ * prunes a tile any of them holds.
+ * @param {object} tileset Cesium3DTileset.
+ * @returns {object[][]} Arrays of Cesium3DTiles.
+ */
+export function tilesetTileLists(tileset) {
+  return [
+    tileset._requestedTilesInFlight,
+    tileset._processingQueue,
+    tileset._requestedTiles,
+    tileset._selectedTiles,
+    tileset._selectedTilesToStyle,
+    tileset._emptyTiles,
+  ].filter(Array.isArray);
+}
+
+/**
+ * Put a tile whose content is an external tileset back as it was before
+ * that tileset loaded: no content, no children, unloaded, and taken for a
+ * tile with content of its own, as Cesium takes every tile with a content
+ * address until it loads. Cesium then asks for the tileset again when a
+ * traversal needs the tile (`hasUnloadedRenderableContent`), and puts what
+ * loads under it. Cesium itself never unloads one (`unloadContent` returns
+ * early for a tile without renderable content). The caller destroys the
+ * tiles it held.
+ * @param {object} tile Cesium3DTile.
+ */
+export function unloadExternalTileset(tile) {
+  tile._content = tile._content && tile._content.destroy();
+  tile._contentState = TILE_UNLOADED;
+  tile.hasTilesetContent = false;
+  tile.hasRenderableContent = true;
+  tile.children = [];
+}
 
 /**
  * Put a tileset's failed tiles back to unloaded, so Cesium asks for the ones

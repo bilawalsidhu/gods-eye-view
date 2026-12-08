@@ -77,6 +77,9 @@ export class DisplayBindings {
         toggleLayers: () => this._togglePanel('data-panel'),
         cycleDetection,
         toggleCctv: () => this._toggleCctvEnabled(),
+        copyCursorPoint: () => this._copyCursorPoint?.(),
+        toggleNorthLock: () =>
+          this._cameraOrientationControls?.toggleNorthLockDirect?.(),
       },
     });
 
@@ -153,6 +156,8 @@ export class DisplayBindings {
       // feather and opacity, 3D aircraft on in Proximity.
       resetVisual: visual(() => {
         this.setStyle('normal');
+        // Every style's parameters back on their canonical values.
+        this._resetStyleParams();
         // The HUD layout and the Sonar style stay as the viewer set them.
         this._applyGlobalPostDefaults({ keepHudVariant: true });
         this._setDetectionAllocation(
