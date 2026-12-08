@@ -536,9 +536,9 @@ export function initDrawTool({
   };
   const onKey = (event) => {
     if (!active || destroyed || typingElsewhere(event)) return;
-    // Keys on the shape list's own controls are the list's (Esc closes a
+    // Keys on a shape's own controls in Context are theirs (Esc closes a
     // colour picker there), not the drawing's.
-    if (event.target?.closest?.('#draw-mark-list')) return;
+    if (event.target?.closest?.('.drawn-shape-controls')) return;
     // Enter goes to finish() once a shape has been started; finish() owns the
     // decision and says WHY it refused. Swallowing the key on a degenerate
     // shape left the person pressing Enter at a silent panel. A focused button

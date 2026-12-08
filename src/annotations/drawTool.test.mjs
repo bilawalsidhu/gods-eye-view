@@ -62,23 +62,19 @@ test('the engine resolves manual geometry before any name resolution', () => {
 });
 
 test('the Draw control markup carries the ids the tool binds to', () => {
-  // TOOLS ▸ Draw is a Vue view (DrawControls, with DrawMarkList for the
-  // drawn shapes' rows), rendered into the Tools panel.
+  // TOOLS ▸ Draw is its toggle (DrawControls); the rest lives in Context:
+  // Draw's settings (DrawSettings), the shapes' list (DrawnObjects) and
+  // each shape's card (DrawnShapeControls, EntityCard's Fly to).
   const html = [
     read('src/ui/views/panels/DrawControls.vue'),
-    // The shape and colour for the next shape, in Context.
     read('src/ui/views/panels/DrawSettings.vue'),
-    read('src/ui/views/panels/DrawMarkList.vue'),
-    // A name typed in a row or on a shape's card.
+    read('src/ui/views/panels/DrawnObjects.vue'),
+    read('src/ui/views/panels/DrawnShapeControls.vue'),
+    read('src/ui/views/panels/EntityCard.vue'),
+    // A name typed on a shape's card.
     read('src/ui/drawMarkNaming.js'),
   ].join('\n');
-  const ids = [
-    'draw-toggle',
-    'draw-mode-row',
-    'draw-colors',
-    'draw-hint',
-    'draw-mark-list',
-  ];
+  const ids = ['draw-toggle', 'draw-mode-row', 'draw-colors', 'draw-hint'];
   for (const id of ids) {
     assert.match(
       html,
@@ -121,10 +117,11 @@ test('the Draw control markup carries the ids the tool binds to', () => {
     "act('setDrawShape', $event)",
     "act('setDrawColor', $event)",
     "act('renameDrawMark', row.id, next)",
-    "act('recolorDrawMark', row.id, color)",
+    "act('recolorDrawMark', props.markId, color)",
     "act('toggleDrawMark', row.id)",
-    "act('flyToDrawMark', row.id)",
+    "act('flyToDrawMark', markId)",
     "act('removeDrawMark', row.id)",
+    "act('runDrawMarkAction', row.id, action.id)",
   ]) {
     assert.ok(html.includes(action), `the Draw views must call ${action}`);
     const name = /act\('([a-zA-Z]+)'/.exec(action)[1];

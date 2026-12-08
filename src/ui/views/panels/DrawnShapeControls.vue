@@ -1,7 +1,9 @@
 <script setup>
-// A drawn shape's own controls on its card: its colour (the swatch opens
-// the five colours), its name typed in place, Hide on map or Show on map,
-// and Remove. The draw tool answers them as it answers Draw's rows; a
+// A drawn shape's own controls on its card, where all of a shape's controls
+// live: its colour (the swatch opens the five colours), its name typed in
+// place, Hide on map or Show on map, Remove, then the application's own
+// actions on it (Hosted counts vessels or aircraft in an area) with what
+// the last one said. The draw tool publishes the shape and answers them; a
 // removed shape's card closes (drawnShapeCards.js). Card's Fly to frames
 // the whole shape (EntityCard.vue).
 import { computed, nextTick, ref } from 'vue';
@@ -60,5 +62,12 @@ function onKey(event) {
         <UiIcon name="delete" :size="null" />{{ t('Remove') }}
       </UiButton>
     </div>
+    <template v-if="row.actions.length">
+      <!-- Busy, but focusable: disabling the pressed button would drop focus. -->
+      <UiButton v-for="action in row.actions" :key="action.id" class="entity-card__action draw-mark-action drawn-shape-controls__action" :data-control="`action-${action.id}`" :data-action="action.id" :aria-disabled="String(row.busy)" @click="display.act('runDrawMarkAction', row.id, action.id)">
+        <UiIcon :name="action.icon" :size="null" />{{ action.label }}
+      </UiButton>
+      <p class="draw-mark-note drawn-shape-controls__note" role="status" :aria-busy="String(row.busy)">{{ row.busy ? '…' : row.note }}</p>
+    </template>
   </section>
 </template>
