@@ -706,6 +706,8 @@ function showView(event) {
     showContextList('news');
     openContextPanel();
   } else if (event?.detail?.inspect === true) {
+    // A tool whose settings live here (Draw) opens the panel too.
+    if (event.detail.reveal === true) openContextPanel();
     if (event.detail.overview === true) {
       const doc = globalThis.document;
       const focused = doc?.activeElement;

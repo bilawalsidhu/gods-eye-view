@@ -198,8 +198,14 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
   ])
     assert.equal($(id).classList.contains('visible'), true, id);
   assert.equal($('detection-density-slider').value, '75', 'nearest stop');
-  assert.equal($('detection-density-slider').getAttribute('aria-label'), 'Detection density');
-  assert.equal($('detection-density-slider').getAttribute('aria-valuetext'), 'Dense');
+  assert.equal(
+    $('detection-density-slider').getAttribute('aria-label'),
+    'Detection density',
+  );
+  assert.equal(
+    $('detection-density-slider').getAttribute('aria-valuetext'),
+    'Dense',
+  );
   assert.equal(
     $('detection-density-slider').getAttribute('title'),
     'How many contacts get a box, and how many of those get a label',
@@ -229,7 +235,9 @@ test('detection renders its mode, rows, sliders and allocation', async (t) => {
     'Every layer gets an equal share of boxes and labels',
   );
   assert.equal(
-    $('detection-allocation-row').querySelector('[role="radiogroup"]').getAttribute('aria-label'),
+    $('detection-allocation-row')
+      .querySelector('[role="radiogroup"]')
+      .getAttribute('aria-label'),
     'Detection allocation',
   );
   assert.deepEqual(owner.getDetectionState(), {
@@ -486,23 +494,10 @@ test('DISPLAY no longer holds Draw or Import', (t) => {
     assert.equal($(id), null, `${id} moved to TOOLS`);
 });
 
-test('the Draw controls render what the draw tool publishes', async (t) => {
+test('TOOLS ▸ Draw is its toggle and rows; the shape and colour are in Context', async (t) => {
   const { store, $ } = fixture(t, UtilitiesTools);
   const toggle = $('draw-toggle');
-  const segment = (shape) =>
-    document.querySelector(`#draw-mode-row [data-shape="${shape}"]`);
   assert.equal(toggle.getAttribute('aria-pressed'), 'false');
-  assert.equal(segment('area').getAttribute('aria-checked'), 'true');
-  // Shapes are icons, named for screen readers and tooltips.
-  assert.equal(segment('area').getAttribute('aria-label'), 'Area');
-  assert.equal(segment('area').title, 'Area');
-  assert.equal(segment('area').textContent, 'pentagon');
-  const swatch = (color) =>
-    document.querySelector(`#draw-colors [data-color="${color}"]`);
-  assert.equal(swatch('primary').getAttribute('aria-checked'), 'true');
-  assert.equal(swatch('amber').getAttribute('aria-label'), 'Amber');
-  assert.equal($('draw-hint').textContent, '');
-
   store.publishDraw({
     active: true,
     shape: 'line',
@@ -510,22 +505,14 @@ test('the Draw controls render what the draw tool publishes', async (t) => {
     hint: 'Click to add points.',
   });
   await nextTick();
-  assert.equal(swatch('amber').getAttribute('aria-checked'), 'true');
-  assert.equal(swatch('primary').classList.contains('active'), false);
   assert.equal(coreClasses(toggle), 'pp-toggle-btn active');
   assert.equal(toggle.getAttribute('aria-pressed'), 'true');
-  assert.equal($('draw-mode-row').classList.contains('visible'), true);
-  assert.equal($('draw-label-row').classList.contains('visible'), true);
-  assert.equal(segment('line').getAttribute('aria-checked'), 'true');
-  assert.equal(segment('line').classList.contains('active'), true);
-  assert.equal(segment('area').classList.contains('active'), false);
-  assert.equal($('draw-hint').textContent, 'Click to add points.');
+  for (const id of ['draw-mode-row', 'draw-colors', 'draw-hint'])
+    assert.equal($(id), null, `${id} is in Context (DrawSettings)`);
 
   store.publishDraw({ active: false, shape: 'line', hint: '' });
   await nextTick();
   assert.equal(coreClasses(toggle), 'pp-toggle-btn');
-  assert.equal($('draw-mode-row').classList.contains('visible'), false);
-  assert.equal($('draw-label-row').classList.contains('visible'), false);
 });
 
 test('the imported files render what the file import publishes and keep focus', async (t) => {

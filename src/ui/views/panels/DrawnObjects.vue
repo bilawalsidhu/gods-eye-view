@@ -1,10 +1,11 @@
 <script setup>
-// Inspect's list of the shapes the person drew, as a Nearby card lists a
-// layer's items: each shape's colour, kind, name and distance from the view
-// centre, nearest first, five to a page; a row opens the shape's card
-// (drawnShapeCards.js). Chips filter by kind once there are two kinds.
-// Remove all asks once before it removes every drawn shape: Draw has no
-// undo for that. Context's search narrows the rows by name.
+// Inspect's Drawn shapes: while Draw is on, its settings (DrawSettings);
+// then the shapes the person drew, as a Nearby card lists a layer's items:
+// each shape's colour, kind, name and distance from the view centre, nearest
+// first, five to a page; a row opens the shape's card (drawnShapeCards.js).
+// Chips filter by kind once there are two kinds. Remove all asks once before
+// it removes every drawn shape: Draw has no undo for that. Context's search
+// narrows the rows by name.
 import { computed, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { formatNumber, msg, t } from '../../../i18n/index.js';
@@ -19,6 +20,7 @@ import UiButton from '../../kit/UiButton.vue';
 import UiIcon from '../../kit/UiIcon.vue';
 import { useDisplayStore } from '../../stores/display.js';
 import { useEntityCardStore } from '../../stores/entityCard.js';
+import DrawSettings from './DrawSettings.vue';
 
 const KIND_WORDS = Object.freeze({ area: msg('Areas'), line: msg('Lines'), point: msg('Points') });
 
@@ -66,8 +68,11 @@ function turn(step) {
   const next = page.value + step;
   if (next >= 0 && next < pages.value) wantedPage.value = next;
 }
-// Searching shows the list only when a shape matches.
-const visible = computed(() => total.value > 0 && (!contextNeedle.value || list.value.rows.length > 0));
+const drawing = computed(() => draw.value?.active === true);
+// Drawing shows the block; searching shows it only when a shape matches.
+const visible = computed(
+  () => drawing.value || (total.value > 0 && (!contextNeedle.value || list.value.rows.length > 0)),
+);
 
 function toggleKind(chip) {
   const next = new Set(hidden.value);
@@ -94,10 +99,11 @@ watch(total, () => (confirming.value = false));
     <div class="view-context__block-head">
       <UiIcon class="drawn-objects__mark" name="draw" :size="null" />
       <span class="view-context__block-name">{{ t('Drawn shapes') }}</span>
-      <strong>{{ formatNumber(total) }}</strong>
+      <strong v-if="total">{{ formatNumber(total) }}</strong>
     </div>
+    <DrawSettings v-if="drawing" />
     <div v-if="chips.length" class="data-toggle-controls drawn-objects__kinds"><RailChips :chips="chips" :on-select="toggleKind" /></div>
-    <div class="view-context__block-rows">
+    <div v-if="shown.length" class="view-context__block-rows">
       <ul class="drawn-objects__rows" :aria-label="t('Nearest to the view centre')">
         <li v-for="row in shown" :key="row.id" :class="{ 'drawn-objects__row--hidden': row.hidden }">
           <UiButton class="drawn-objects__row" :data-mark-id="row.id" :data-kind="row.kind" @click="open(row)">
@@ -114,7 +120,7 @@ watch(total, () => (confirming.value = false));
       <span class="context-list-card__range" data-list-range>{{ rangeText }}</span>
       <UiButton class="context-list-card__page-button" data-list-next :label="t('Next')" :aria-disabled="String(lastPage)" @click="turn(1)"><UiIcon name="chevron_right" :size="null" /></UiButton>
     </nav>
-    <div class="drawn-objects__clear" role="group" :aria-label="t('Remove all')">
+    <div v-if="total" class="drawn-objects__clear" role="group" :aria-label="t('Remove all')">
       <template v-if="confirming">
         <span class="drawn-objects__ask">{{ t('Remove all drawn shapes?') }}</span>
         <UiButton class="entity-card__action drawn-objects__confirm" data-drawn-remove-all @click="removeAll">{{ t('Remove all') }}</UiButton>
