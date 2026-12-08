@@ -18990,6 +18990,96 @@ test('a count question with a time qualifier is not counted around an unrelated 
   );
 });
 
+/** Types a count line whose place lookup returns one non-settlement `properties` result at a POI with one flight; waits for the count or "Place not found". */
+async function countNearOneResult(t, line, properties) {
+  const POI = { lat: 50.0409525, lon: 18.6981318 };
+  const flights = flightsOn(
+    [{ ...flight('pl1', POI.lat, POI.lon), onGround: false }],
+    { count: 1 },
+  );
+  const context = fixture(t, [flights], {
+    useInspector: false,
+    fetchImpl: async (url) => {
+      const q = new URL(String(url), 'http://localhost').searchParams.get('q');
+      if (!q) return new Response('', { status: 503 });
+      return Response.json({
+        features: [
+          {
+            geometry: { type: 'Point', coordinates: [POI.lon, POI.lat] },
+            properties,
+          },
+        ],
+      });
+    },
+  });
+  setContextRadiusKm(25);
+  const type = mountOmnibar(t, context, {
+    layers: () => [flights],
+    setLayer: () => true,
+  });
+  await type(line);
+  const rows = () =>
+    [...document.querySelectorAll('#gev-omnibar-list .omnibar-item')].map(
+      (row) => row.textContent,
+    );
+  for (
+    let i = 0;
+    i < 30 &&
+    !rows().some(
+      (text) => /Place not found/.test(text) || /items? within/.test(text),
+    );
+    i++
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await nextTick();
+  }
+  return { rows: rows(), card: context.cards.card, POI };
+}
+
+test('a count place is not matched by a result that shares only a joining word', async (t) => {
+  const { rows, card, POI } = await countNearOneResult(
+    t,
+    'how many flights near Isle of Wight?',
+    {
+      name: 'Garden of Eden',
+      country: 'Polska',
+      countrycode: 'pl',
+      osm_key: 'tourism',
+      osm_value: 'artwork',
+    },
+  );
+  assert.ok(
+    !rows.some((text) => /within 25 km of Isle of Wight/.test(text)),
+    `counted around the artwork: ${rows[0]}`,
+  );
+  assert.ok(
+    !(card && Math.abs(card.lat - POI.lat) < 0.01),
+    'the artwork was selected in Context',
+  );
+  assert.ok(
+    rows.some((text) => text.includes('Place not found')),
+    `no Place not found row: ${rows.join(' | ')}`,
+  );
+});
+
+test('a count place typed with its city still matches the landmark', async (t) => {
+  const { rows } = await countNearOneResult(
+    t,
+    'how many flights near Central Park NYC?',
+    {
+      name: 'Central Park',
+      country: 'United States',
+      countrycode: 'us',
+      osm_key: 'leisure',
+      osm_value: 'park',
+    },
+  );
+  assert.ok(
+    rows.some((text) => /1 item within 25 km of Central Park NYC/.test(text)),
+    `Central Park was not counted: ${rows.join(' | ')}`,
+  );
+});
+
 /** A voice connection that records Ask GEV questions in `asked`. */
 function askGevStub(t, { pinia }) {
   const asked = [];

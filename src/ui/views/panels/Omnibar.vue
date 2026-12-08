@@ -671,15 +671,20 @@ function bestAreaPlace(text) {
   const found = placesFor.value === text ? places.value : [];
   return found.find((place) => AREA_TYPES.includes(place.type)) || found[0];
 }
+// Joining words a result's name may share with any typed tail.
+const JOINING_WORDS = new Set(['the', 'a', 'an', 'in', 'on', 'at', 'of', 'to', 'from', 'with', 'and', 'or', 'for', 'by', 'near', 'over', 'around', 'above', 'during']);
 const nameWords = (name) =>
-  String(name || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 2);
-/** The first result that is a place or named like the typed words; a shop "Right NOW" for "Austin right now" is not the place. */
+  String(name || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+    .split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 2 && !JOINING_WORDS.has(word));
+/** The first result that is a place, or whose name shares a typed word other than a joining word; an artwork "Garden of Eden" for "Isle of Wight" is not the place. */
 function nearPlace(text, typed) {
   const found = placesFor.value === text ? places.value : [];
   const wanted = nameWords(typed);
-  return found.find((place) =>
-    !place.type || NAMED_PLACE_TYPES.includes(place.type) ||
-    nameWords(place.name).some((word) => wanted.includes(word)));
+  return found.find((place) => {
+    if (!place.type || NAMED_PLACE_TYPES.includes(place.type)) return true;
+    const words = nameWords(place.name);
+    return wanted.length > 0 && wanted.some((word) => words.includes(word));
+  });
 }
 
 // "how many X near Y": 'ready' until Enter selects Y in Context, then the count around it.

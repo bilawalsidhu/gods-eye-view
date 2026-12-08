@@ -184,10 +184,19 @@ const givesWay = (item) =>
   (item.kind === 'news-hormuz' && !item.enabled) ||
   (item.kind === 'count-near-status' && Boolean(item.ended));
 
+/** Whether every count row gives way (two layers: both), or the first row when there is none. */
+const countsGiveWay = (items) => {
+  const counts = items.filter((item) =>
+    String(item.kind).startsWith('count-near'),
+  );
+  return (counts.length ? counts : items.slice(0, 1)).every(givesWay);
+};
+
 /**
  * The rows in the order shown: when the first may not run on Enter, the
  * first place row moves ahead of it, so Enter searches the place; without
- * one, a real question's Ask GEV row moves ahead of an answer that gives way.
+ * one, a real question's Ask GEV row moves ahead when every count answer
+ * gives way (or the first row does).
  */
 export function orderForEnter(items, text, parsed, context) {
   const first = items[0];
@@ -204,7 +213,7 @@ export function orderForEnter(items, text, parsed, context) {
   const ask = items.findIndex((item) => item.kind === 'ask');
   if (
     ask > 0 &&
-    givesWay(first) &&
+    countsGiveWay(items) &&
     mayRunOnEnter(items[ask], text, parsed, context)
   )
     return [items[ask], ...items.slice(0, ask), ...items.slice(ask + 1)];

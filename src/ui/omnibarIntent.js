@@ -624,29 +624,40 @@ export const CALLSIGN =
 // Low). "right now", "now", "currently" or "at the moment" after the place
 // are dropped. A tail that names no place (the asker, the view, orbit, a
 // vessel status such as "at anchor", a callsign) or that carries a time, a
-// measure, a floor, a year or another clause leaves the line to the usual
-// reading and Ask GEV.
+// measure, a floor, a year, a route or condition ("to Dallas", "on the
+// ground") or another clause leaves the line to the usual reading and Ask GEV.
 const COUNT_NEAR =
   /^(how many|number of|count) (.+?) (?:near|around|above|over|in|at) (.+)$/i;
 const COUNT_FILLER =
   /^(?:the air|the sky|orbit|space)(?: right now| now)? (?:near|around|above|over|in|at) (.+)$/i;
 const NO_PLACE =
-  /^(?:me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water|globe|ground|horizon)\b.*|(?:(?:low|medium|high|geostationary|polar) )?(?:earth )?orbit|space|(?:the )?earth|sea|port|anchor|night|general|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now)$/i;
+  /^(?:me|us|here|there|view|the view|(?:this|that|my|our|your)\b.*|the (?:air|sky|area|region|world|map|water|globe|ground|horizon)\b.*|(?:(?:low|medium|high|geostationary|polar) )?(?:earth )?orbit|space|(?:the )?earth|sea|port|anchor|night|general|total|(?:the )?(?:last|past|next)\b.*|today|tonight|now|right now|home|downtown|(?:the )?(?:selected|chosen|current|nearest|closest)\b.*|the (?:airport|station|port|harbou?r|city|town|coast|border|base))$/i;
 const MEASURE =
   /^\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)$/i;
 // Words after the place that change nothing for a count of the current data.
 const NOW_AFTER = /\s+(?:right now|now|currently|at the moment|at present)$/i;
-// A time, a measure, a floor or a year anywhere in the tail: no place name.
+const UNITS = String.raw`(?:seconds?|minutes?|hours?|days?|nights?|weeks?|weekends?|months?|years?|seasons?|morning|afternoon|evening)`;
+const MONTHS = String.raw`(?:january|february|march|april|may|june|july|august|september|october|november|december)`;
+// A time (of day, weekday, month, a recent span), a measure, a floor, a
+// condition (on the ground, at low altitude) or a year anywhere in the tail:
+// no place name.
 const NOT_A_NAME = new RegExp(
   [
     String.raw`\d[\d,.]*k?\s*(?:ft|feet|foot|m|meters?|metres?|km|kilometers?|kilometres?|mi|miles?|nm|knots?|kts?|mph|km\/h|kph|mw|megawatts?)\b`,
-    String.raw`\b(?:above|over|below|under|more than|less than|at least|at most)\s+\d`,
-    String.raw`\b(?:today|tonight|tomorrow|yesterday|now|currently|ago)\b`,
-    String.raw`\b(?:this|last|past|next)\s+(?:\d+\s+)?(?:seconds?|minutes?|hours?|days?|nights?|weeks?|weekends?|months?|years?|seasons?|morning|afternoon|evening)\b`,
-    String.raw`\bat\s+(?:night|noon|midnight|dawn|dusk)\b`,
+    String.raw`\b(?:above|over|below|under|more than|less than|at least|at most|(?:larger|greater|bigger|stronger|higher|lower|smaller|weaker|faster|slower) than)\s+\d`,
+    String.raw`\b(?:today|tonight|tomorrow|yesterday|now|currently|ago|lately|recently)\b`,
+    String.raw`\b(?:this|last|past|next)\s+(?:(?:\d+|few|couple(?:\s+of)?|several)\s+)?${UNITS}\b`,
+    String.raw`\bat\s+(?:night|noon|midnight|dawn|dusk|\d)`,
     String.raw`^\d[\d,.]*$`,
     String.raw`\b\d+\s*(?:s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?)\b`,
     String.raw`\b(?:in|during|since|before|after)\s+(?:19|20)\d\d\b`,
+    String.raw`\b(?:in|during|over|for)\s+the\s+(?:morning|afternoon|evening|night|day|week|weekend|month|year)\b`,
+    String.raw`\b(?:on|over|at)\s+(?:the\s+)?weekends?\b`,
+    String.raw`\bon\s+(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b`,
+    String.raw`\b(?:in|during|since|before|after|until|by)\s+${MONTHS}\b`,
+    String.raw`\b\d{1,2}(?::\d\d)?\s*(?:am|pm)\b`,
+    String.raw`\bat\s+(?:low|high|cruising)\s+altitudes?\b`,
+    String.raw`\bon\s+the\s+ground\b`,
   ].join('|'),
   'i',
 );
@@ -656,6 +667,9 @@ const NOT_A_NAME = new RegExp(
 // Sul).
 const CLAUSE_WORD =
   /^(?:then|since|when|while|because|but|that|which|who|whom|whose|is|are|was|were|be|been|my|your|our|their|his|her|its|what|why|how|if|so|or|does|did|will|would|can|could|should|has|have|had|we|you|they|he|she|it|me|us|them|please)$/;
+// A route, a cargo or a heading after the first word of the place ("Austin to
+// Dallas", "Rotterdam with cargo").
+const ROUTE_WORD = /^(?:to|from|with|without|heading|towards?|during|via)$/;
 // A qualifier before an inner preposition ("anchor near Rotterdam").
 const INNER = /^(.+?) (?:near|around|above|over|in|at) /i;
 /** The fire question's only floor, in MW. */
@@ -684,7 +698,7 @@ function countPlace(tail) {
     MEASURE.test(place) ||
     NOT_A_NAME.test(place) ||
     (inner && NO_PLACE.test(inner[1])) ||
-    later.some((word) => CLAUSE_WORD.test(word)) ||
+    later.some((word) => CLAUSE_WORD.test(word) || ROUTE_WORD.test(word)) ||
     CALLSIGN.test(place.replace(/\s+/g, ''))
   )
     return null;

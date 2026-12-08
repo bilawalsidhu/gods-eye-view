@@ -265,6 +265,9 @@ export function createNewsLayer({
   let inView = emptyInView();
   let filters = normalizeFilters();
   let hotspotsRead = false;
+  // The ids of the last hotspot list read this session: kept when the layer
+  // turns off, so a hotspot the server lacks is not offered again.
+  let knownHotspotIds = null;
   let selectedId = null,
     selectedPin = 0;
   let shownDetail = null;
@@ -1723,6 +1726,7 @@ export function createNewsLayer({
           return false;
         hotspots = index.hotspots;
         hotspotsRead = true;
+        knownHotspotIds = hotspots.map((h) => h.id);
         needs = { ...needs, conflicts: null };
         loadOutlines();
         lastRunAt = index.lastRunAt;
@@ -1753,6 +1757,7 @@ export function createNewsLayer({
           hotspots = [];
           // An empty list is an answer: no hotspot to open.
           hotspotsRead = true;
+          knownHotspotIds = [];
           mapReports = [];
           feed = emptyFeed();
           filters = normalizeFilters({}, hotspots, filters);
@@ -1796,9 +1801,13 @@ export function createNewsLayer({
       );
       return true;
     },
-    /** Whether the server's hotspot list has `id`; null while it is not read. */
+    /**
+     * Whether the server's hotspot list has `id`: the list read now, else the
+     * last one read this session; null before any is read.
+     */
     hasHotspot(id) {
-      return enabled && hotspotsRead ? hotspots.some((h) => h.id === id) : null;
+      if (enabled && hotspotsRead) return hotspots.some((h) => h.id === id);
+      return knownHotspotIds ? knownHotspotIds.includes(id) : null;
     },
     getSelectedFeedCard() {
       const report = selected();

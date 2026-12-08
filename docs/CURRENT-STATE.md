@@ -9694,19 +9694,23 @@ cut, so vessel counts need a row limit as large as the store (50,000).
 
 The count's place is the words after the preposition ("in the air near Austin"
 reads Austin); "right now", "now", "currently" or "at the moment" after it are
-dropped. A tail that names no place (me, here, the view, the sea, orbit, a
-vessel status such as "at anchor", a callsign), a tail that carries a time, a
-height, a fire-power floor, a year or another clause, and a magnitude floor
-leave the line an ordinary question for Ask GEV. So does a place name holding
-such words after its first word ("Truth or Consequences"). A looked-up result
-counts only when it is a settlement or area, or its name shares a word with
-the typed place. Coordinates are counted around the point. Only layers that
+dropped. A tail that names no place (me, here, home, downtown, the view, the
+airport, the selected flight, the sea, orbit, a vessel status such as "at
+anchor", a callsign), a tail that carries a time (of day, weekday, month, a
+recent span), a height, a fire-power floor, a comparison ("larger than 5"), a
+year, a route or condition ("to Dallas", "with cargo", "on the ground") or
+another clause, and a magnitude floor leave the line an ordinary question for
+Ask GEV. So does a place name holding such words after its first word ("Truth
+or Consequences"). A looked-up result counts only when it is a settlement or
+area, or its name shares a word of the typed place other than a joining word
+(the, of, in…). Coordinates are counted around the point. Only layers that
 can certify the whole radius count: Live Flights, Military Flights,
 Satellites, Earthquakes, Cyclones, Active Fires, and Live Vessels when its
 source certifies coverage. Other layers stay questions. Two layers ("flights
 and vessels") give one row each, and every answer also offers Ask GEV. A count
 status that ends the answer (Unavailable, Place not found) or an offer to turn
-a layer on puts Ask GEV first, so Enter asks GEV.
+a layer on puts Ask GEV first, so Enter asks GEV; with two layers, only when
+both rows do.
 
 "Show only high-confidence fire detections above 20 MW near X" (only this
 wording and 20 MW) turns Active Fires on and sets its filter to high confidence
@@ -9730,7 +9734,9 @@ list and it lacks Iran–Hormuz (Core's built-in news backend lists only
 `worldwide`, so there the question goes to Ask GEV). With News off, Enter asks
 GEV and the row follows it; choosing it turns News on, and if the list then
 lacks the hotspot the row reports "Iran–Hormuz · Unavailable" and turns News
-off again.
+off again. The layer remembers the last hotspot list it read in the session,
+so once News has been on (or the row has failed once), the row is not offered
+while that list lacks Iran–Hormuz.
 
 "When was the selected story published?" and "Which reports share this event
 grouping?" answer from the selected report: its publication time in UTC, or

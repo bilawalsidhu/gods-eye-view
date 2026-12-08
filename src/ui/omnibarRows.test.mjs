@@ -1724,6 +1724,47 @@ test('a count tail that goes on into another clause is no place', () => {
   );
 });
 
+test('a time, route or condition after a count place never reaches the place service', () => {
+  const reader = createOmnibar({ layers: COUNT_LAYERS });
+  for (const line of [
+    'how many flights near Austin in the morning?',
+    'how many flights near Austin on Monday?',
+    'how many flights near Austin at 5pm?',
+    'how many flights near Austin in December?',
+    'how many flights near Austin in the last few hours?',
+    'how many flights near Austin over the weekend?',
+    'how many flights near Austin lately?',
+    'how many flights near Austin during rush hour?',
+    'how many flights near Austin at low altitude?',
+    'how many flights near Austin on the ground?',
+    'how many flights near Austin to Dallas?',
+    'how many flights near Austin from United?',
+    'how many vessels near Rotterdam with cargo?',
+    'how many quakes in Japan larger than 5?',
+    'how many flights near the selected flight?',
+    'how many flights near the airport?',
+    'how many flights near home?',
+    'how many flights near downtown?',
+  ]) {
+    assert.equal(reader.countNearRequest(line), null, line);
+    assert.equal(reader.placeQuery(line), null, line);
+    assert.ok(
+      reader.rows(line).rows.some((row) => row.kind === 'ask'),
+      `${line}: no Ask GEV row`,
+    );
+  }
+  for (const [line, place] of [
+    ['how many flights near Cape May', 'Cape May'],
+    ['how many flights near the City of London', 'the City of London'],
+    ['how many flights near the Hague', 'the Hague'],
+    ['how many flights near downtown Austin', 'downtown Austin'],
+    ['how many flights near Burton in Kendal', 'Burton in Kendal'],
+    ['how many flights near Isle of Wight', 'Isle of Wight'],
+  ]) {
+    assert.equal(reader.countNearRequest(line)?.place, place, line);
+  }
+});
+
 test('Context queries share the resolved place and preserve each layer result', () => {
   const reader = createOmnibar({
     layers: [
