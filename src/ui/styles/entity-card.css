@@ -1697,45 +1697,51 @@
   overflow-wrap: anywhere;
 }
 
-/* A constellation's heading in a run's list: it opens to every satellite. */
-.run-detail__cluster {
-  padding-top: 0.3rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+/* An item's name, then at the line's end its constellation: on the first
+   item a toggle that opens to every satellite, on the others its name. */
+.run-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.run-detail__head .run-detail__label {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .run-detail__cluster-toggle {
-  display: flex;
+  display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 0.35rem;
-  width: 100%;
-  padding: 0.15rem 0;
-  color: rgba(225, 236, 242, 0.92);
-  font: inherit;
-  text-align: start;
-  background: none;
-  border: 0;
+  gap: 0.25rem;
+  padding: 0.05rem 0.4rem 0.05rem 0.15rem;
+  color: rgba(199, 214, 222, 0.78);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
   cursor: pointer;
 }
 
 .run-detail__cluster-toggle:hover,
-.run-detail__cluster-toggle:focus-visible {
+.run-detail__cluster-toggle:focus-visible,
+.run-detail__cluster-toggle[aria-expanded='true'] {
   color: #fff;
+  border-color: rgba(54, 220, 255, 0.45);
 }
 
 .run-detail__cluster-name {
   font-weight: 600;
 }
 
-.run-detail__cluster-count {
-  margin-inline-start: auto;
+.run-detail__cluster-tag {
+  flex: none;
+  color: rgba(199, 214, 222, 0.55);
   font-family: var(--font-mono);
   font-size: 0.58rem;
-  color: rgba(199, 214, 222, 0.7);
-}
-
-.run-detail__item--member {
-  padding-inline-start: 0.7rem;
-  border-top-color: transparent;
 }
 
 /* A section of a run's list (a passes list's coming up and recent). */

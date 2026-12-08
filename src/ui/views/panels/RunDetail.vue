@@ -3,11 +3,13 @@
 // evidence it found, each item with Fly to, Open, Path (its track drawn
 // with the run's overlays) and Image (that pass's picture in Recent Imagery)
 // where it has them, under a heading per section
-// (a passes list's coming up and recent). Within a section, the items of one
-// constellation sit under its own heading, folded to the first until it is
-// opened. All of it reads the run's record; nothing here calls the workflow
-// again. A live workflow's run (registry.js `live`) shows its own panel
-// instead, with Live while it holds the map, Edit and Remove.
+// (a passes list's coming up and recent). Within a section, a
+// constellation's items fold into its first, whose row ends in the
+// constellation's toggle; opened, the others follow as rows of their own,
+// each marked with its name. Every item starts at the same edge. All of it
+// reads the run's record; nothing here calls the workflow again. A live
+// workflow's run (registry.js `live`) shows its own panel instead, with Live
+// while it holds the map, Edit and Remove.
 import { computed, ref } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../../../i18n/index.js';
 import { formatRunTime, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
@@ -141,26 +143,26 @@ function runAgain() {
     <h5 v-if="group.heading" class="run-detail__section" :data-section="group.key">{{ group.heading }}</h5>
     <ul class="run-detail__evidence" :data-section="group.key || undefined" :aria-label="group.heading || t('Found')">
       <template v-for="cluster in group.clusters" :key="cluster.key">
-      <li v-if="folds(cluster)" class="run-detail__cluster">
-        <UiButton
-          class="run-detail__cluster-toggle"
-          data-run-action="group"
-          :data-run-group="cluster.name"
-          :aria-expanded="String(isOpen(group, cluster))"
-          :title="isOpen(group, cluster) ? t('Show only the first {name} satellite', { name: cluster.name }) : t('Show every {name} satellite', { name: cluster.name })"
-          @click="toggleCluster(group, cluster)"
-          ><UiIcon :name="isOpen(group, cluster) ? 'arrow_drop_down' : 'arrow_right'" :size="14" /><span class="run-detail__cluster-name">{{ cluster.name }}</span
-          ><span class="run-detail__cluster-count">{{ tn(cluster.entries.length, '{n} satellites', '{n} satellites', { n: formatNumber(cluster.entries.length) }) }}</span></UiButton
-        >
-      </li>
       <li
-        v-for="{ item, index } in shownEntries(group, cluster)"
+        v-for="({ item, index }, position) in shownEntries(group, cluster)"
         :key="index"
         class="run-detail__item"
-        :class="{ 'run-detail__item--member': folds(cluster) }"
         :data-run-group="cluster.name || undefined"
       >
-        <span class="run-detail__label">{{ runText(item.label) }}</span>
+        <span class="run-detail__head"
+          ><span class="run-detail__label">{{ runText(item.label) }}</span
+          ><UiButton
+            v-if="folds(cluster) && position === 0"
+            class="run-detail__cluster-toggle"
+            data-run-action="group"
+            :data-run-group="cluster.name"
+            :aria-expanded="String(isOpen(group, cluster))"
+            :title="isOpen(group, cluster) ? t('Show only the first {name} satellite', { name: cluster.name }) : t('Show every {name} satellite', { name: cluster.name })"
+            @click="toggleCluster(group, cluster)"
+            ><UiIcon :name="isOpen(group, cluster) ? 'arrow_drop_down' : 'arrow_right'" :size="14" /><span class="run-detail__cluster-name">{{ cluster.name }}</span
+            ><span class="run-detail__cluster-count">{{ tn(cluster.entries.length, '{n} satellites', '{n} satellites', { n: formatNumber(cluster.entries.length) }) }}</span></UiButton
+          ><span v-else-if="folds(cluster)" class="run-detail__cluster-tag">{{ cluster.name }}</span></span
+        >
         <span v-if="item.time" class="run-detail__meta run-detail__when"
           ><span dir="ltr">{{ formatRunTime(item.time) }}</span
           ><span v-if="item.window" class="run-detail__countdown" :class="{ 'run-detail__countdown--now': upNow(item) }">{{ countdownOf(item) }}</span></span

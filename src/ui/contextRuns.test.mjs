@@ -419,10 +419,33 @@ test('a constellation’s passes fold under its name until it is opened, and Pat
     'Coming up · 4',
     'the section still counts every satellite',
   );
+  // Every pass is a row of its own, at one edge: the toggle ends the first
+  // pass's line rather than heading the constellation on a row above it.
+  const rows = () => [
+    ...document.querySelectorAll('.run-detail__evidence > li'),
+  ];
+  assert.ok(rows().every((row) => row.matches('.run-detail__item')));
+  assert.equal(
+    toggles()[0]
+      .closest('.run-detail__item')
+      .querySelector('.run-detail__label')
+      .textContent.trim(),
+    'CSG-3',
+  );
   toggles()[0].click();
   await settle();
   assert.equal(toggles()[0].getAttribute('aria-expanded'), 'true');
   assert.deepEqual(labels(), ['CSG-3', 'CSG-1', 'ICEYE-X65', 'NONAME-1']);
+  assert.ok(rows().every((row) => row.matches('.run-detail__item')));
+  // The opened pass is marked with its constellation where the toggle is.
+  assert.deepEqual(
+    [...document.querySelectorAll('.run-detail__cluster-tag')].map((tag) => [
+      tag.closest('.run-detail__item').querySelector('.run-detail__label')
+        .textContent,
+      tag.textContent,
+    ]),
+    [['CSG-1', 'COSMO-SkyMed']],
+  );
   // The second COSMO-SkyMed pass's Path draws its own item.
   const paths = [...document.querySelectorAll('[data-run-action="path"]')];
   paths[1].click();
