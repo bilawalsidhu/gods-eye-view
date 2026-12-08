@@ -6,10 +6,12 @@
 // (a passes list's coming up and recent). Within a section, the items of one
 // constellation sit under its own heading, folded to the first until it is
 // opened. All of it reads the run's record; nothing here calls the workflow
-// again.
+// again. A live workflow's run (registry.js `live`) shows its own panel
+// instead, with Live while it holds the map, Edit and Remove.
 import { computed, ref } from 'vue';
 import { formatNumber, t, tn, translateKnown } from '../../../i18n/index.js';
 import { formatRunTime, runStatusText, runText, scopeLabel } from '../../../workflows/runText.js';
+import { placeOf } from '../../../workflows/place.js';
 import { useRunsStore } from '../../stores/runs.js';
 import { countdownText } from '../../contextTime.js';
 import { useNow } from '../../useNow.js';
@@ -21,6 +23,10 @@ defineEmits(['close']);
 const store = useRunsStore();
 
 const active = computed(() => props.run.status === 'queued' || props.run.status === 'running');
+const live = computed(() =>
+  props.run.live ? store.workflows.find((def) => def.workflowId === props.run.workflowId)?.live ?? null : null,
+);
+const place = computed(() => (live.value ? placeOf(props.run.resolvedInput.scope) : null));
 const status = computed(() => runText(runStatusText(props.run)));
 const hasOverlays = computed(() => props.run.mapArtifacts.length > 0);
 const busy = computed(() =>
@@ -85,6 +91,15 @@ function toggleOverlays() {
 function setupAgain() {
   store.openSetup(props.run.workflowId, { params: props.run.resolvedInput.params });
 }
+// Setup on this run's own place and settings; its Run updates this run.
+function edit() {
+  const { workflowId, runId, resolvedInput } = props.run;
+  store.openSetup(workflowId, {
+    params: resolvedInput.params,
+    place: { label: scopeLabel(resolvedInput.scope), scope: resolvedInput.scope },
+    editRunId: runId,
+  });
+}
 function runAgain() {
   const { workflowId, resolvedInput } = props.run;
   store.start({ workflowId, params: resolvedInput.params, scope: resolvedInput.scope });
@@ -95,7 +110,15 @@ function runAgain() {
   <div class="run-detail" :data-run="run.runId" :data-status="run.status">
     <h4 class="run-detail__title">{{ translateKnown(run.title) }}</h4>
     <p class="run-detail__scope">{{ scopeLabel(run.resolvedInput.scope) }} · <span dir="ltr">{{ formatRunTime(new Date(run.createdAt).toISOString()) }}</span></p>
-    <p class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">{{ status }}</p>
+    <p class="run-detail__status" role="status" aria-live="polite" :data-status="run.status">
+      <span v-if="run.liveOn" class="run-detail__live" data-run-live>{{ t('Live') }}</span>{{ status }}
+    </p>
+    <div v-if="live" class="run-detail__actions">
+      <UiButton variant="action" size="compact" data-run-action="edit" @click="edit">{{ t('Edit') }}</UiButton>
+      <UiButton variant="action" size="compact" data-run-action="clear" @click="store.clear(run.runId)">{{ t('Remove') }}</UiButton>
+    </div>
+    <component :is="live.panel" v-if="live" :run="run" :place="place" />
+    <template v-else>
     <div class="run-detail__actions">
       <UiButton v-if="active" variant="action" size="compact" data-run-action="cancel" @click="store.cancel(run.runId)">{{ t('Cancel') }}</UiButton>
       <UiButton
@@ -176,5 +199,6 @@ function runAgain() {
         <li v-for="(step, index) in run.steps" :key="index" :data-status="step.status">{{ runText(step.label) }}</li>
       </ol>
     </details>
+    </template>
   </div>
 </template>

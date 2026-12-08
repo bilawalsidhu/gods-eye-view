@@ -98,7 +98,7 @@ onBeforeUnmount(() => stopOpenClass?.());
 
   <!-- TOOLS (id kept from its old name, Utilities), in sections like Data
        Layers: Vectors (Import, Draw, and Directions, whose row LayerPanel
-       renders), Imagery (Recent Imagery's row), Workflows. -->
+       renders), Imagery (Recent Imagery's workflow row), Workflows. -->
   <RailPanel id="utilities-panel" start-collapsed :title="t('TOOLS')" :hint="t('Your own files and drawings, imagery and workflows')" scroll>
     <section class="tools-section" data-section="vectors" :aria-label="t('Vectors')">
       <h3 class="data-layer-group-heading tools-heading" data-group="vectors">{{ t('Vectors') }}</h3>
@@ -107,6 +107,7 @@ onBeforeUnmount(() => stopOpenClass?.());
     </section>
     <section class="tools-section" data-section="imagery" :aria-label="t('Imagery')">
       <h3 class="data-layer-group-heading tools-heading" data-group="imagery">{{ t('Imagery') }}</h3>
+      <WorkflowsSection section="imagery" />
       <div id="tools-imagery-toggles" class="data-toggle-list utilities-list"></div>
     </section>
     <WorkflowsSection />

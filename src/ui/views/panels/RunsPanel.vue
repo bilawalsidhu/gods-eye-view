@@ -50,6 +50,7 @@ const toneText = computed(() => (active.value ? t('Running') : failedCount.value
     <template #row="{ item }">
       <UiIcon class="workflow-runs__status" :name="statusIcon(item.status)" :size="16" />
       <span class="nearby-lists__name" :title="runText(runStatusText(item))">{{ translateKnown(item.title) }}</span>
+      <span v-if="item.liveOn" class="workflow-runs__live" data-run-live>{{ t('Live') }}</span>
       <span class="nearby-lists__meta">{{ scopeLabel(item.resolvedInput.scope) }}</span>
       <span class="nearby-lists__meta" dir="ltr">{{ formatRunTime(new Date(item.createdAt).toISOString()) }}</span>
     </template>
