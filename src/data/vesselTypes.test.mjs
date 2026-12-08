@@ -519,11 +519,17 @@ test('SAR aircraft and helicopters with non-standard MMSIs or Message 9 altitude
     { type: 'Search and Rescue Aircraft' },
     { type: 'Search & Rescue Aircraft' },
     { type: 'SAR Helicopter' },
+    { type: 'Support Helicopter' },
+    { type: 'Air Support Helicopter' },
+    { type: 'Supply Helicopter' },
+    { type: 'Recovery Helicopter' },
     { type: 'Rescue Helicopter' },
     { type: 'Helicopter' },
     { type: 'SAR Rotorcraft' },
     { type: 'Aircraft' },
-    // AIS Message 9 altitude fallback when MMSI and type are missing/non-standard.
+    // AIS Message 9 identity flag and altitude fallback when MMSI and type are missing/non-standard.
+    { mmsi: '31937', sarAircraft: true },
+    { mmsi: '31937', type: '', sarAircraft: true, altitudeM: null },
     { mmsi: '31937', altitudeM: 320 },
     { mmsi: '31937', type: '', altitudeM: 0 },
     { mmsi: '31937', type: 'Unknown', altitudeM: 120 },
@@ -538,7 +544,10 @@ test('SAR aircraft and helicopters with non-standard MMSIs or Message 9 altitude
   for (const vessel of [
     { type: 'Aircraft Carrier' },
     { type: 'Helicopter Carrier' },
+    { type: 'Anti-Aircraft Warship' },
+    { type: 'Anti-Aircraft Cruiser' },
     { type: 'Helicopter Support Vessel' },
+    { type: 'Helicopter Support' },
     { type: 'Helicopter Landing Vessel' },
     { type: 'Landing Helicopter Dock' },
     { type: 'Landing Helicopter Assault' },
@@ -556,7 +565,11 @@ test('SAR aircraft and helicopters with non-standard MMSIs or Message 9 altitude
     { mmsi: '31937', altitudeM: Number.POSITIVE_INFINITY },
     { mmsi: '31937', altitudeM: -1 },
     { mmsi: '31937', altitudeM: '' },
-    // Numeric AIS ship-type codes keep ships as vessels even with altitudeM.
+    // Numeric AIS ship-type codes keep ships as vessels even with aircraft text, sarAircraft or altitudeM.
+    { type: '70', typeBroad: 'Aircraft' },
+    { type: 'SAR Aircraft', typeBroad: '70' },
+    { type: '51', typeBroad: 'SAR Aircraft' },
+    { mmsi: '31937', type: '70', sarAircraft: true },
     { mmsi: '31937', type: '51', altitudeM: 450 },
     { mmsi: '31937', type: '70', altitudeM: 450 },
     { mmsi: '31937', typeBroad: '70', altitudeM: 450 },

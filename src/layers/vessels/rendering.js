@@ -415,6 +415,7 @@ function recordClass(record) {
     entry.mmsi !== record.mmsi ||
     entry.destination !== record.destination ||
     entry.virtual !== record.virtual ||
+    entry.sarAircraft !== record.sarAircraft ||
     entry.altitudeM !== record.altitudeM
   ) {
     entry = {
@@ -423,6 +424,7 @@ function recordClass(record) {
       mmsi: record.mmsi,
       destination: record.destination,
       virtual: record.virtual,
+      sarAircraft: record.sarAircraft,
       altitudeM: record.altitudeM,
       kind: nonVesselKind(record),
       category: vesselCategory(record),
@@ -1317,7 +1319,7 @@ export function createRendering({
 
   function shipIcon(record) {
     const mark = recordClass(record).kind;
-    if (mark) return nonVesselSprite(mark, record.type || record.typeBroad);
+    if (mark) return nonVesselSprite(mark, record);
     const kind = vesselKind(record.type);
     return iconViews
       ? vesselViewRef(vesselShape(record.type), kind)

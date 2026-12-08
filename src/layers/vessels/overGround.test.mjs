@@ -11,6 +11,13 @@ import { STATION_FLOOR_MAX_REFUSALS, VESSEL_LIFT_M } from './policy.js';
 import { headlessCamera } from '../../render/cesium/cameraGoldens.js';
 import { createCesiumCamera } from '../../render/cesium/camera.js';
 import { nonVesselSprite } from '../../data/vesselSprites.js';
+import { createVesselLayer } from './index.js';
+import { bindRenderer } from '../../render/rendererOf.js';
+import { describeEntity, layerBreakdown } from '../../data/entityContext.js';
+import {
+  matchesVesselCategory,
+  resolveVesselCategoryForRecord,
+} from '../../data/spotlight.js';
 
 /** The real ground-floor service over a terrain whose heights the test sets. */
 function scriptedGround() {
@@ -252,6 +259,14 @@ test('a non-standard MMSI SAR aircraft or helicopter lifts over land and renders
         altitudeM: 420,
         altitudeDatum: 'gnss',
       }),
+      observation('31941', {
+        name: 'BROAD HELI',
+        type: 'Unknown',
+        typeBroad: 'Helicopter',
+        latitude: 54.5,
+        longitude: 10.2,
+        speedMps: 45,
+      }),
     ],
     { groundFloor: ground.groundFloor },
   );
@@ -277,9 +292,43 @@ test('a non-standard MMSI SAR aircraft or helicopter lifts over land and renders
     icons.item('31938').image,
     nonVesselSprite('aircraft', 'SAR Helicopter'),
   );
+  // Broad type 'Helicopter' behind 'Unknown' detailed type still uses helicopter glyph.
+  assert.equal(icons.item('31941').image, nonVesselSprite('helicopter'));
   // Message 9 altitudeM fallback classifies untyped non-standard MMSI as aircraft.
   near(heightOf(icons.item('31939').pos), 420, 'Message 9 altitudeM fallback');
   assert.equal(icons.item('31939').image, nonVesselSprite('aircraft'));
+  // Cross-path consistency: altitude-only aircraft is Service in layer, Context and Spotlight.
+  const analyst = layer.getAnalystRecords();
+  const msg9Analyst = analyst.find((r) => r.vesselId === '31939');
+  assert.equal(msg9Analyst?.vesselCategory, 'service');
+  assert.equal(msg9Analyst?.altitudeM, 420);
+  const layerEntry = {
+    id: 'ais-live-vessels',
+    name: 'Vessels',
+    enabled: true,
+    module: { getAnalystRecords: () => [msg9Analyst] },
+  };
+  const fakeManager = {
+    getLayer: (id) => (id === 'ais-live-vessels' ? layerEntry : null),
+    getLayerEntries: () => [['ais-live-vessels', layerEntry]],
+    layers: new Map([['ais-live-vessels', layerEntry]]),
+  };
+  const breakdown = layerBreakdown(fakeManager, 'ais-live-vessels');
+  assert.deepEqual(
+    breakdown.splits[0].parts.map((part) => [part.label, part.count]),
+    [['Service', 1]],
+  );
+  const card = describeEntity(fakeManager, {
+    layerId: 'ais-live-vessels',
+    id: 'SAR MSG9',
+  });
+  assert.equal(card?.modelSubject?.altitudeM, 420);
+  const detectable = layer
+    .getDetectableObjects()
+    .find((item) => item.sourceId === '31939');
+  assert.equal(resolveVesselCategoryForRecord(detectable), 'service');
+  assert.equal(matchesVesselCategory(detectable, 'service'), true);
+  assert.equal(matchesVesselCategory(detectable, 'other'), false);
   // Cached classification invalidates when altitudeM arrives on a later refresh.
   const { layer: refreshedLayer, icons: refreshedIcons, refresh } =
     await setupVesselLayer(
@@ -313,6 +362,109 @@ test('a non-standard MMSI SAR aircraft or helicopter lifts over land and renders
   );
   near(heightOf(refreshedIcons.item('31940').pos), 380, 'refreshed altitudeM');
   assert.equal(refreshedIcons.item('31940').image, nonVesselSprite('aircraft'));
+});
+
+test('with iconTrueSize enabled a length-bearing SAR aircraft keeps its symbol while a ship takes a hull quad', async () => {
+  const noop = () => {};
+  const drawn = new Map();
+  const viewer = {};
+  bindRenderer(viewer, {
+    capabilities: new Set(['iconTrueSize']),
+    draw: {
+      icons: () => ({
+        id: 'true-size-icons',
+        show: true,
+        upsert: (item) => drawn.set(item.id, item),
+        upsertMany: (items) => {
+          for (const item of items) drawn.set(item.id, item);
+        },
+        remove: (id) => drawn.delete(id),
+        dispose: noop,
+      }),
+    },
+    frame: { on: () => noop },
+  });
+  const fleet = [
+    observation('31937', {
+      name: 'SAR 31937',
+      type: 'SAR Aircraft',
+      lengthM: 20,
+    }),
+    observation('366000002', {
+      name: 'CARGO SHIP',
+      type: '70',
+      lengthM: 200,
+    }),
+  ];
+  const layer = createVesselLayer({
+    source: {
+      async getSnapshot() {
+        return {
+          records: fleet,
+          source: 'Fixture vessels',
+          complete: true,
+          stale: false,
+          freshness: 'current',
+          observedAtMs: 500,
+          transportStatus: 'live',
+          rawRowCount: fleet.length,
+        };
+      },
+    },
+    services: {
+      context: {
+        clearSelectedEntityContextForLayer: noop,
+        registerEntityContext: () => null,
+      },
+      trails: {
+        createTrail: () => ({
+          setPositions: noop,
+          setHead: noop,
+          clear: noop,
+          destroy: noop,
+          setVisible: noop,
+        }),
+      },
+      labels: { formatKnots: (knots) => `${knots} kt` },
+      picking: { unregisterPickOwner: noop },
+      overlay: {
+        setOverlayEntries: noop,
+        setOverlaySourceVisible: noop,
+        clearOverlaySource: noop,
+      },
+      geoid: {},
+      sprites: {},
+      focus: {
+        focusNowMs: (now) => now,
+        getFocusTarget: () => null,
+        focusPassIsNeeded: () => false,
+        forgetSpriteFocus: noop,
+      },
+      worldFocus: { requestWorldFocus: noop },
+      render: {
+        holdContinuousRender: noop,
+        releaseContinuousRender: noop,
+        governorRequestRender: noop,
+      },
+    },
+  });
+  layer.testing._setVesselStateForTest({ viewer, icons: null });
+  layer.testing._setAisRuntimeForTest({
+    now: () => 1000,
+    setTimeout,
+    clearTimeout,
+  });
+  layer.testing.parts.rendering.ensureCollections(viewer);
+  await layer.update();
+  const shipItem = layer.testing.vesselState.state.icons.item('366000002');
+  const sarItem = layer.testing.vesselState.state.icons.item('31937');
+  assert.ok(
+    shipItem?.trueSizeM > 200,
+    `ship trueSizeM=${shipItem?.trueSizeM}`,
+  );
+  assert.equal(shipItem?.alignGroundPlane, true);
+  assert.equal(sarItem?.trueSizeM, undefined);
+  assert.equal(sarItem?.alignGroundPlane, undefined);
 });
 
 /** The heights (metres) of the drawn trail's vertices. */

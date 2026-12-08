@@ -136,6 +136,7 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
 
   const staticData = _aisStreamStatic.get(mmsi) || {};
   const aidReport = messageType === 'AidsToNavigationReport';
+  const sarReport = messageType === 'StandardSearchAndRescueAircraftReport';
   // Delete then set: a Map keeps insertion order, so the cap evicts the least
   // recently updated vessel first.
   _aisStreamVessels.delete(mmsi);
@@ -156,9 +157,9 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     destination: stringValue(message.Destination ?? staticData.destination),
     length: staticData.length ?? null,
     beam: staticData.beam ?? null,
-    speed: (messageType === 'StandardSearchAndRescueAircraftReport'
-      ? aircraftSpeedOverGround
-      : normalizedSpeedOverGround)(message.Sog ?? message.SOG),
+    speed: (sarReport ? aircraftSpeedOverGround : normalizedSpeedOverGround)(
+      message.Sog ?? message.SOG,
+    ),
     course: normalizedCourseOverGround(message.Cog ?? message.COG),
     heading: normalizedHeading(message.TrueHeading ?? message.Heading),
     last_position_UTC: normalizeAisTimestamp(
@@ -170,10 +171,12 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     // A virtual aid is broadcast where nothing physical stands. Only such a
     // row carries the field, so ship rows stay their size.
     ...(aidReport && message.VirtualAtoN === true && { virtual: true }),
+    // A Message 9 SAR aircraft report keeps its aircraft identity even when
+    // altitude is reported unavailable (4095); only such a row carries it.
+    ...(sarReport && { sarAircraft: true }),
     // A SAR aircraft's altitude (metres) and whether its barometer gave it
     // rather than its GNSS receiver; only such a row carries them.
-    ...(messageType === 'StandardSearchAndRescueAircraftReport' &&
-      aircraftAltitude(message)),
+    ...(sarReport && aircraftAltitude(message)),
     _updatedAt: Date.now(),
     _worldwide: worldwide,
   };
@@ -348,6 +351,7 @@ function rowKind(row) {
     mmsi: row.mmsi,
     destination: row.destination,
     virtual: row.virtual,
+    sarAircraft: row.sarAircraft,
     altitudeM: row.altitude,
   });
 }

@@ -76,6 +76,8 @@ export function normalizeVesselObservation(row, reference = null, id = null) {
     ...observationAltitude(row),
     // A virtual aid to navigation: a mark broadcast with nothing there.
     virtual: row.virtual === true,
+    // A Message 9 SAR aircraft report, independent of whether altitude is available.
+    ...(row.sarAircraft === true && { sarAircraft: true }),
   };
 }
 

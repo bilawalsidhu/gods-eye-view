@@ -79,24 +79,44 @@ export function aidSprite() {
 const HELICOPTER_TYPE_TEXT = /\b(helicopters?|rotorcraft)\b/i;
 
 /**
+ * Which aircraft glyph draws an AIS aircraft record: `'helicopter'` when its
+ * detailed or broad type names a helicopter or rotorcraft, else `'turboprop'`.
+ * @param {string|{type?: string|number|null, shipType?: string|number|null,
+ *   typeBroad?: string|null}|null|undefined} [vessel]
+ * @returns {'helicopter'|'turboprop'}
+ */
+export function nonVesselAircraftGlyph(vessel = null) {
+  const fields =
+    vessel && typeof vessel === 'object'
+      ? [vessel.type, vessel.shipType, vessel.typeBroad]
+      : [vessel];
+  return fields.some(
+    (value) => typeof value === 'string' && HELICOPTER_TYPE_TEXT.test(value),
+  )
+    ? 'helicopter'
+    : 'turboprop';
+}
+
+/**
  * The sprite of a record that is not a vessel (`nonVesselKind` in
  * vesselTypes.js): a station is the ground-station mast of aircraftIcons.js,
  * drawn upright; a search-and-rescue aircraft is its helicopter glyph when
- * `type` names a helicopter or rotorcraft, else its turboprop, turned with
+ * `kind` is `'helicopter'` or its type / broad type names a helicopter or
+ * rotorcraft ({@link nonVesselAircraftGlyph}), else its turboprop, turned with
  * its course; an aid to navigation, a platform and a distress beacon are
  * the aids' buoy, upright (the layer tints a beacon's red).
- * @param {string} kind `aid`, `station`, `platform`, `aircraft` or `beacon`.
- * @param {string|null} [type] Optional AIS type text to distinguish rotorcraft.
+ * @param {string} kind `aid`, `station`, `platform`, `aircraft`, `helicopter`
+ *   or `beacon`.
+ * @param {string|{type?: string|number|null, shipType?: string|number|null,
+ *   typeBroad?: string|null}|null} [vessel] Optional type string or record
+ *   carrying `type` / `shipType` / `typeBroad`.
  * @returns {string} SVG data URI.
  */
-export function nonVesselSprite(kind, type = null) {
+export function nonVesselSprite(kind, vessel = null) {
   if (kind === 'station') return aircraftIcon('station', VESSEL_SPRITE_PX);
+  if (kind === 'helicopter')
+    return aircraftIcon('helicopter', VESSEL_SPRITE_PX);
   if (kind === 'aircraft')
-    return aircraftIcon(
-      typeof type === 'string' && HELICOPTER_TYPE_TEXT.test(type)
-        ? 'helicopter'
-        : 'turboprop',
-      VESSEL_SPRITE_PX,
-    );
+    return aircraftIcon(nonVesselAircraftGlyph(vessel), VESSEL_SPRITE_PX);
   return aidSprite();
 }

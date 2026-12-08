@@ -233,6 +233,8 @@ export function createQueries({
     object.shipType = record.type;
     object.typeBroad = record.typeBroad;
     object.virtual = Boolean(record.virtual);
+    object.sarAircraft = Boolean(record.sarAircraft);
+    object.altitudeM = record.altitudeM;
     object.mmsi = record.mmsi;
     object.flagCode = record.flagCode;
     object.flag = record.flag;
@@ -448,7 +450,8 @@ export function createQueries({
    *   lat: number|null, lon: number|null, speedKts: number|null,
    *   courseDeg: number|null, shipType: string|null, typeBroad: string|null,
    *   length: number|null, beam: number|null, destination: string|null,
-   *   virtual: boolean, navStatus: null}}
+   *   virtual: boolean, sarAircraft?: boolean, altitudeM?: number,
+   *   navStatus: null}}
    */
 
   function mapAnalystRecord(record) {
@@ -480,6 +483,7 @@ export function createQueries({
       beam: num(record?.beam),
       destination: text(record?.destination),
       virtual: record?.virtual === true,
+      ...(record?.sarAircraft === true && { sarAircraft: true }),
       ...(num(record?.altitudeM) !== null && {
         altitudeM: num(record?.altitudeM),
       }),

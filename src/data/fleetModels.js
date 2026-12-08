@@ -469,8 +469,8 @@ export function aircraftModelSpec(
  * @param {{catalog: object, types: object}} set
  * @param {{type?: string|number|null, typeBroad?: string|null,
  *   mmsi?: string|number|null, destination?: string|null,
- *   virtual?: boolean, altitudeM?: number|null, length?: number|null,
- *   beam?: number|null, name?: string|null}} vessel
+ *   virtual?: boolean, sarAircraft?: boolean, altitudeM?: number|null,
+ *   length?: number|null, beam?: number|null, name?: string|null}} vessel
  * @returns {object|null} {@link fleetModelSpec}, with `fixed` for a fixed
  *   mark; null for a virtual aid, a platform no aid report names, a station
  *   and a SAR aircraft
@@ -483,6 +483,7 @@ export function vesselModelSpec(
     mmsi,
     destination,
     virtual,
+    sarAircraft,
     altitudeM,
     length,
     beam,
@@ -490,7 +491,14 @@ export function vesselModelSpec(
   } = {},
 ) {
   if (virtual === true) return null;
-  const mark = nonVesselKind({ type, typeBroad, mmsi, destination, altitudeM });
+  const mark = nonVesselKind({
+    type,
+    typeBroad,
+    mmsi,
+    destination,
+    sarAircraft,
+    altitudeM,
+  });
   if (mark === 'beacon' || (mark === 'platform' && isPlatformAid(type))) {
     const model = mark === 'beacon' ? BEACON_MODEL : PLATFORM_AID_MODEL;
     if (!set.catalog[model]) return null;

@@ -42,6 +42,8 @@ export function normalizeVessel(row) {
     heading: finiteNumber(row.heading),
     // A virtual aid to navigation: a mark with nothing physical there.
     virtual: row.virtual === true,
+    // A Message 9 SAR aircraft report, independent of whether altitude is available.
+    sarAircraft: row.sarAircraft === true,
     // A search-and-rescue aircraft's altitude (metres above the sea surface)
     // and what gave it; null and `sea-surface` for everything on the sea.
     altitudeM: finiteNumber(row.altitudeM),
@@ -202,6 +204,7 @@ export class VesselRecords {
         record.course = next.course;
         record.heading = next.heading;
         record.virtual = next.virtual;
+        record.sarAircraft = next.sarAircraft;
         record.altitudeM = next.altitudeM;
         record.altitudeDatum = next.altitudeDatum;
         record.lastPositionEpoch = next.lastPositionEpoch;

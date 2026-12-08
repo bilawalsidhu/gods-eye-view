@@ -1794,6 +1794,7 @@ function modelSubject(layerId, kind, record) {
       mmsi: text(record.mmsi) || null,
       destination: text(record.destination) || null,
       virtual: record.virtual === true,
+      ...(record.sarAircraft === true && { sarAircraft: true }),
       ...(finite(record.altitudeM) !== null && { altitudeM: record.altitudeM }),
       length: finite(record.length),
       beam: finite(record.beam),
@@ -2694,6 +2695,8 @@ function recordBreakdown(kind, records) {
               mmsi: record.mmsi,
               destination: record.destination,
               virtual: record.virtual,
+              sarAircraft: record.sarAircraft,
+              altitudeM: record.altitudeM,
             })
           ],
         // Every category its own row, as its chip: a folded tail would join
