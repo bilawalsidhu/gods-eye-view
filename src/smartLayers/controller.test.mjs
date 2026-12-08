@@ -6642,6 +6642,66 @@ test('a first-run mission re-arm settles the view without releasing the layers t
   ctrl.destroy();
 });
 
+test('a mission re-arm does not resume Smart Layers while an authored share is open', async () => {
+  const { timers, advance } = fakeTimers();
+  const fc = fakeCamera({ ...BOSTON, height: 10_000_000 });
+  const fm = fakeManager({
+    enabled: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  const ctrl = createSmartLayersController({
+    manager: fm.manager,
+    camera: fc.camera,
+    timers,
+    storage: memoryStorage(),
+    startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
+  });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'active');
+
+  // An authored share opened in the tab: Satellites only.
+  fc.setPose({ height: 500_000 });
+  await fm.manager.setEnabled('flights', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', false, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  await fm.manager.setEnabled('satellites', true, {
+    origin: LAYER_RESTORE_ORIGINS.share,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: true });
+  assert.equal(ctrl.getState().phase, 'dormant');
+
+  // A first-run re-arm arriving now must leave the share and the phase alone.
+  ctrl.notifyMissionRearm();
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'dormant');
+  assert.deepEqual(ctrl.getState().autoActiveIds, []);
+  assert.equal(
+    fm.manager.isEnabled('flights'),
+    false,
+    'the re-arm added a layer under the share',
+  );
+  assert.equal(fm.manager.isEnabled('ais-live-vessels'), false);
+  assert.equal(fm.manager.isEnabled('satellites'), true);
+  await advance(LONG_DWELL_MS);
+  assert.equal(ctrl.getState().phase, 'dormant');
+  assert.equal(fm.manager.isEnabled('flights'), false);
+
+  // Closing the share still resumes Smart Layers, so the guard is dormant-only.
+  await fm.manager.setEnabled('flights', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  await fm.manager.setEnabled('ais-live-vessels', true, {
+    origin: LAYER_RESTORE_ORIGINS.local,
+  });
+  ctrl.notifyNavigationRestoreSettled({ isShare: false });
+  await advance(SETTLE_MS);
+  assert.equal(ctrl.getState().phase, 'active');
+  assert.equal(fm.manager.isEnabled('flights'), true);
+  ctrl.destroy();
+});
+
 test('a reload keeps only the layer this tab switched off off, without freezing the feeds its passive restore omits', async () => {
   const tab = memoryStorage();
   const startLayerIds = ['flights', 'ais-live-vessels'];

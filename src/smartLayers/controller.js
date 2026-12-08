@@ -3500,6 +3500,9 @@ export function createSmartLayersController({
      * own record kept off. Only a Full Reset releases those choices.
      */
     notifyMissionRearm() {
+      // An authored share is open: its link owns the layer state, so a re-arm
+      // waits for the share to close, whose local restore resumes on its own.
+      if (phase === 'dormant') return;
       settleAfterRequest({ releaseSessionChoices: false });
     },
     notifyInitialShareRestoreSettled() {

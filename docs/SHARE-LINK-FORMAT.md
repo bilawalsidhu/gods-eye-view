@@ -99,11 +99,12 @@ Two rules follow for anyone who rewrites the address.
 1. **Keep the entry's state.** `history.replaceState(null, …)` clears
    `gevLiveView` along with whatever another owner stored, and the next reload
    then reads the app's own address as an authored share. Pass the state
-   through — `history.replaceState(liveViewEntry(history.state), '', url)` to
-   keep the stamp, `history.state ?? null` where the marker cannot matter. A
-   test in `src/sharelink.navigation.test.mjs` fails on a writer that clears it;
-   the one exception is the panel embed host (`src/app/globePanelRuntime.js`),
-   which mounts this document at a link's view of the host's choosing.
+   through — `history.replaceState(history.state ?? null, '', url)`. The stamp
+   itself is private to `src/sharelink.js`: a writer only has to carry it, never
+   build it. A test in `src/sharelink.navigation.test.mjs` fails on a writer
+   that clears it; the one exception is the panel embed host
+   (`src/app/globePanelRuntime.js`), which mounts this document at a link's view
+   of the host's choosing.
 2. **Never stamp a link's entry.** A hash read from the address bar, or
    forwarded by another document, is what the visitor asked for; only the
    app's own writes claim an entry.

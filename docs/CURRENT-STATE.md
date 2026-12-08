@@ -6296,12 +6296,12 @@ whose payload merely omits it. Only the layers the visitor actually switched off
 are locked; the feeds the address omits stay free for Smart Layers to bring back
 at their band, and the re-arm keeps the locks. An authored share opened later
 in the tab releases the record — the link owns the layer state, and the tab's
-layers stay free once the share closes. No
-re-arm into an authored share, whose link owns the layer state, and none while
-the launcher is up — it pauses Smart Layers, which settles by itself when the
-card closes. Nothing about the feeds is persisted — they are Smart Layers'
-automatic set at the `'smart'` origin — and `src/data/missionShareOwnership.test.mjs`
-pins that an automatic enable never writes `gev:layer-state:v2`. Only the
+layers stay free once the share closes. A re-arm never runs into an authored
+share, whose link owns the layer state, and never while the launcher is up — it
+pauses Smart Layers, which settles by itself when the card closes. Nothing about
+the feeds is persisted — they are Smart Layers' automatic set at the `'smart'`
+origin — and `src/data/missionShareOwnership.test.mjs` pins that an automatic
+enable never writes `gev:layer-state:v2`. Only the
 visitor's own OFF switches are remembered, for the tab's lifetime, so a reload
 keeps them without writing the durable layer state. `src/smartLayers/controller.test.mjs`
 pins a switch made in the tab and a reload-shaped one (a fresh controller reads
@@ -8998,7 +8998,7 @@ and unreachable upstream (502/504) separately from road geometry.
   settles independently per layer so one failed or unavailable source cannot
   block its siblings. A start-up link whose `l=` payload is rejected this way
   skips that layer selection, and the top-center status banner says `Shared
-layer selection could not be restored` once the restore settles and the
+  layer selection could not be restored` once the restore settles and the
   start-up cover is gone. Teardown or another link opened in the tab withdraws it, and a
   rejected link opened later in the tab gets none.
 - An application that registers fewer layers (an embedder with a smaller
