@@ -220,8 +220,8 @@ export const useRunsStore = defineStore('gev-runs', () => {
 
   /**
    * New area: Draw takes one `shape` (Draw's own name for it), then Setup
-   * shows again with that shape picked. Esc or Cancel drawing gives back
-   * the place picked before. Resolves to the drawn shape's id, or null.
+   * shows again with that shape picked (a phone's Context sheet opens
+   * again). Esc or Cancel drawing gives back the place picked before. Resolves to the drawn shape's id, or null.
    */
   async function drawNewArea(shape) {
     const workflowId = setupWorkflowId.value;
@@ -239,6 +239,9 @@ export const useRunsStore = defineStore('gev-runs', () => {
     if (seq !== drawSeq) return null;
     drawing.value = null;
     if (setupWorkflowId.value !== workflowId) return null;
+    // On a phone the first tap on the map closed the Context sheet: Setup
+    // shows again, drawn or not.
+    reveal(null);
     if (markId) {
       // The places as they are now: the new shape is listed.
       publishScopes(host?.scopes?.() ?? []);

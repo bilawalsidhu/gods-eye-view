@@ -28,7 +28,11 @@ const AREA = {
 const VIEW = {
   key: 'view',
   label: 'This view',
-  scope: { kind: 'scene', bounds: { west: 4, south: 51, east: 5, north: 52 }, name: 'This view' },
+  scope: {
+    kind: 'scene',
+    bounds: { west: 4, south: 51, east: 5, north: 52 },
+    name: 'This view',
+  },
 };
 
 const answered = defineTool({
@@ -38,7 +42,12 @@ const answered = defineTool({
   inputSchema: { type: 'object', properties: {}, additionalProperties: true },
   run: async () => ({
     summary: 'Found 1',
-    data: { evidence: [], artifacts: [{ kind: 'marker', position: { lat: 51.9, lon: 4.1 }, label: 'x' }] },
+    data: {
+      evidence: [],
+      artifacts: [
+        { kind: 'marker', position: { lat: 51.9, lon: 4.1 }, label: 'x' },
+      ],
+    },
   }),
 });
 
@@ -76,7 +85,11 @@ function setup() {
     shown: () => drawn.at(-1) === 'show',
     clear() {},
   };
-  const runs = createRuns({ registry, catalog: composeCatalog({ tools: [answered] }), artifacts });
+  const runs = createRuns({
+    registry,
+    catalog: composeCatalog({ tools: [answered] }),
+    artifacts,
+  });
   const pinia = createPinia();
   const store = useRunsStore(pinia);
   const display = useDisplayStore(pinia);
@@ -104,9 +117,17 @@ function setup() {
 
 test('rename gives a run the person’s name; Clear all removes every run and takes live ones off the map', async () => {
   const { store, runs, stops } = setup();
-  const live = store.start({ workflowId: 'recent_imagery', params: {}, scope: AREA }).run;
+  const live = store.start({
+    workflowId: 'recent_imagery',
+    params: {},
+    scope: AREA,
+  }).run;
   await runs.done(live.runId);
-  const tool = store.start({ workflowId: 'things', params: {}, scope: VIEW.scope }).run;
+  const tool = store.start({
+    workflowId: 'things',
+    params: {},
+    scope: VIEW.scope,
+  }).run;
   await runs.done(tool.runId);
   store.rename(tool.runId, 'Port watch');
   assert.equal(runs.get(tool.runId).name, 'Port watch');
@@ -117,7 +138,11 @@ test('rename gives a run the person’s name; Clear all removes every run and ta
 
 test('a run opened from the list shows its detail and frames the camera; selected elsewhere it does not', async () => {
   const { store, runs, framed } = setup();
-  const run = store.start({ workflowId: 'things', params: {}, scope: VIEW.scope }).run;
+  const run = store.start({
+    workflowId: 'things',
+    params: {},
+    scope: VIEW.scope,
+  }).run;
   await runs.done(run.runId);
   store.select(null);
   store.openRun(run.runId);
@@ -129,7 +154,11 @@ test('a run opened from the list shows its detail and frames the camera; selecte
 
 test('Run again: a tool run runs anew, a live run searches its place again; Hide on map works for both', async () => {
   const { store, runs, starts, stops, drawn } = setup();
-  const live = store.start({ workflowId: 'recent_imagery', params: {}, scope: AREA }).run;
+  const live = store.start({
+    workflowId: 'recent_imagery',
+    params: {},
+    scope: AREA,
+  }).run;
   await runs.done(live.runId);
   assert.equal(runs.get(live.runId).liveOn, true);
   store.toggleOnMap(live.runId);
@@ -144,7 +173,11 @@ test('Run again: a tool run runs anew, a live run searches its place again; Hide
   assert.equal(starts.length, 3, 'searched again');
   assert.equal(store.runs.length, 1, 'the same run, not a new one');
 
-  const tool = store.start({ workflowId: 'things', params: {}, scope: VIEW.scope }).run;
+  const tool = store.start({
+    workflowId: 'things',
+    params: {},
+    scope: VIEW.scope,
+  }).run;
   await runs.done(tool.runId);
   assert.equal(runs.get(tool.runId).artifactsShown, true);
   store.toggleOnMap(tool.runId);
@@ -158,7 +191,11 @@ test('Run again: a tool run runs anew, a live run searches its place again; Hide
 
 test('Edit opens Setup on the run; Back to the results shows that run as it was, not run again', async () => {
   const { store, runs, starts } = setup();
-  const live = store.start({ workflowId: 'recent_imagery', params: {}, scope: AREA }).run;
+  const live = store.start({
+    workflowId: 'recent_imagery',
+    params: {},
+    scope: AREA,
+  }).run;
   await runs.done(live.runId);
   store.editRun(live.runId);
   assert.equal(store.setupWorkflowId, 'recent_imagery');
@@ -172,7 +209,10 @@ test('Edit opens Setup on the run; Back to the results shows that run as it was,
 
 test('New area offers the shapes the workflow can run on', () => {
   const { store } = setup();
-  const shapes = (id) => store.newAreaShapes(store.workflows.find((def) => def.workflowId === id)).map((s) => s.shape);
+  const shapes = (id) =>
+    store
+      .newAreaShapes(store.workflows.find((def) => def.workflowId === id))
+      .map((s) => s.shape);
   assert.deepEqual(shapes('recent_imagery'), ['rect', 'area', 'free']);
   assert.deepEqual(shapes('things'), ['rect', 'area', 'free', 'line', 'pin']);
 });
@@ -192,22 +232,38 @@ test('New area draws one shape and comes back to Setup with it picked; Esc goes 
   store.openSetup('things');
   // Setup's select shows the first place.
   store.setupScopeKey = 'view';
+  const revealed = store.revealRevision;
   const drawing = store.drawNewArea('rect');
   assert.deepEqual(store.drawing, { workflowId: 'things', shape: 'rect' });
   assert.deepEqual(asked, [{ shape: 'rect', openCard: false }]);
-  setPlaces([{ key: 'drawn', label: 'Drawn: Area 4', markId: 'm4', scope: { ...AREA, markId: 'm4', name: 'Area 4' } }, VIEW]);
+  setPlaces([
+    {
+      key: 'drawn',
+      label: 'Drawn: Area 4',
+      markId: 'm4',
+      scope: { ...AREA, markId: 'm4', name: 'Area 4' },
+    },
+    VIEW,
+  ]);
   finish('m4');
   await drawing;
   assert.equal(store.drawing, null);
   assert.equal(store.setupWorkflowId, 'things');
   assert.equal(store.setupScopeKey, 'drawn');
   assert.equal(store.justDrawnMarkId, 'm4');
+  // A phone's first tap on the map closes the Context sheet: Setup opens it again.
+  assert.equal(store.revealRevision, revealed + 1, 'Setup shows again');
 
   const again = store.drawNewArea('area');
   finish(null);
   await again;
   assert.equal(store.setupScopeKey, 'drawn', 'Esc: the place before');
   assert.equal(store.drawing, null);
+  assert.equal(
+    store.revealRevision,
+    revealed + 2,
+    'Setup shows again after Esc too',
+  );
 });
 
 test('Cancel drawing switches Draw off; Setup closing while drawing does too', async () => {
