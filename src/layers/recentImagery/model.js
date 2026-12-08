@@ -328,7 +328,8 @@ const formatKm = (km) => Math.round(Number(km) || 0).toLocaleString('en-US');
 
 /**
  * One short line; the panel's hint says what to do about it. `noun` is 'Box'
- * or 'View' (USE VIEW), as src/ui/recentImagery.js reads it back.
+ * or 'View' (USE VIEW) or 'Area' (a workflow's drawn shape, placeArea.js), as
+ * src/ui/recentImagery/notices.js reads it back.
  */
 export function sizeRefusal(noun, sideKm) {
   return `${noun} is ${formatKm(sideKm)} km wide · limit ${formatKm(MAX_BOX_SIDE_KM)} km`;
