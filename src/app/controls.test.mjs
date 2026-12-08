@@ -24,7 +24,7 @@ test('the application controls start and stop with the host weather service', ()
     constructor(_viewer, { services }) {
       shellServices = services;
     }
-    hasShareState = true;
+    hasAuthoredShareState = true;
     orbitController = { stop() {} };
     hud = { destroy() {} };
     dispose() {}
@@ -61,7 +61,7 @@ test("the host's entity lookup reaches the shell beside its place search", () =>
     constructor(_viewer, given) {
       options = given;
     }
-    hasShareState = true;
+    hasAuthoredShareState = true;
     orbitController = { stop() {} };
     hud = { destroy() {} };
     dispose() {}

@@ -114,7 +114,7 @@ function orderByPriority(layerIds, bandIndex) {
  * @param {() => (string|Iterable<string>|null)} [ports.selectionLayerId]
  * @param {() => ('desktop'|'constrained')} [ports.profile]
  * @param {Iterable<string>} [ports.startLayerIds]
- * @param {() => boolean} [ports.hasShareState]
+ * @param {() => boolean} [ports.hasAuthoredShareState]
  * @param {object} [ports.host] Host policy hooks (`eligible`, `available`, `timeCapable`, `coverage`, `paused`, `onEvent`, `session`, `setLayerOpacity`).
  * @param {(layerId: string, alpha: number) => (boolean|void)} [ports.setLayerOpacity] Optional opacity hook overriding the default module/draw-port resolver.
  * @param {(cb: (ts: number) => void) => number} [ports.requestAnimationFrame]
@@ -132,7 +132,7 @@ export function createSmartLayersController({
   selectionLayerId = () => null,
   profile = () => profileOf(),
   startLayerIds = [],
-  hasShareState = () => false,
+  hasAuthoredShareState = () => false,
   host = {},
   setLayerOpacity = null,
   requestAnimationFrame = null,
@@ -2485,7 +2485,7 @@ export function createSmartLayersController({
           pendingResumeAutoIds.add(id);
         }
       }
-    } else if (!hasShareState?.()) {
+    } else if (!hasAuthoredShareState?.()) {
       for (const id of startLayerSet) {
         if (isLayerEnabledOrEnabling(id)) startupOwnedIds.add(id);
       }
@@ -2510,7 +2510,7 @@ export function createSmartLayersController({
       phase = 'active';
       pendingSessionResume = true;
     }
-  } else if (hasShareState?.()) {
+  } else if (hasAuthoredShareState?.()) {
     phase = 'dormant';
   } else {
     phase = 'starting';
@@ -3461,10 +3461,8 @@ export function createSmartLayersController({
         // An authored share owns the layer state it carries: this tab's earlier
         // OFF switches do not suppress the link now, nor the layers the tab
         // restores once the share closes, so the record goes with the switch.
-        if (sessionLockedOff.size > 0) {
-          sessionLockedOff.clear();
-          persistSessionOffChoices();
-        }
+        sessionLockedOff.clear();
+        persistSessionOffChoices();
         autoActiveIds.clear();
         startupOwnedIds.clear();
         if (smartEnabled) {

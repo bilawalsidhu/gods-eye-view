@@ -108,7 +108,7 @@ export function createApplicationControls({
   const viewQuality = createViewQuality({ store, quality: renderer?.quality });
   defer(() => viewQuality.destroy());
 
-  loaderStatus.textContent = styleManager.hasShareState
+  loaderStatus.textContent = styleManager.hasAuthoredShareState
     ? t('Restoring shared view...')
     : t('Loading');
 

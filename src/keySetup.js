@@ -439,16 +439,17 @@ export async function initKeySetup({
       state.generation += 1;
       render(payload.status);
       if (googleWasUnset && payload.saved?.includes('GOOGLE_MAPS_API_KEY')) {
-        const strip = () => {
-          stripKeylessBasemapFromAddress();
-        };
-        strip();
+        stripKeylessBasemapFromAddress();
         // The live share writer may re-serialize the still-OSM stack before
         // the restart's reload lands, so strip again at the door.
-        globalThis.addEventListener?.('pagehide', strip, {
-          once: true,
-          signal: lifetime.signal,
-        });
+        globalThis.addEventListener?.(
+          'pagehide',
+          stripKeylessBasemapFromAddress,
+          {
+            once: true,
+            signal: lifetime.signal,
+          },
+        );
       }
       say(t(doneMessageKey, { store: storeLabel() }));
     } catch (error) {

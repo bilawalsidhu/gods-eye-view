@@ -123,8 +123,7 @@ export function createApplicationTools({
     // A reload of this app's own live address parses as a share state but was
     // not authored elsewhere, so Smart Layers keeps adapting there instead of
     // standing down.
-    const hasRealShareState = () => Boolean(styleManager.hasAuthoredShareState);
-    let initialSharePending = hasRealShareState();
+    let initialSharePending = Boolean(styleManager.hasAuthoredShareState);
     const isCorePaused = () =>
       isCoreSmartLayersPaused({
         doc: document,
@@ -158,7 +157,7 @@ export function createApplicationTools({
       paused: isCorePaused,
       selectionLayerId: protectedLayerIds,
       startLayerIds: styleManager._shareRestoration?._startLayers ?? [],
-      hasShareState: hasRealShareState,
+      hasAuthoredShareState: () => Boolean(styleManager.hasAuthoredShareState),
       host: smartLayers && typeof smartLayers === 'object' ? smartLayers : {},
     });
     const smartLayersPresenter = createSmartLayersPresenter({

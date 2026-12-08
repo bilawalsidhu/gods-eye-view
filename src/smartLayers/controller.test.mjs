@@ -461,7 +461,7 @@ test('fresh share link starts dormant until band changes and never retires share
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
   });
   ctrl.subscribe((e) => {
     if (e.type === 'transition') transitions.push(e.transition);
@@ -605,7 +605,7 @@ test('selected layer is never retired, failed enable cools down, switch off/on a
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session: exported },
   });
   assert.equal(ctrl2.getState().phase, 'active', 'session skips dormant');
@@ -796,7 +796,7 @@ test('renderer switch restores keep-only auto layers even across a paused Storie
     timers,
     storage: memoryStorage(),
     paused: () => true,
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session: session1 },
   });
   await advance(SETTLE_MS * 2);
@@ -813,7 +813,7 @@ test('renderer switch restores keep-only auto layers even across a paused Storie
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     host: { session: session2 },
   });
@@ -1081,7 +1081,7 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
       timers,
       storage: memoryStorage(),
       paused: () => paused,
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
       host: {
         session: {
@@ -1123,7 +1123,7 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
     });
     await fm.manager.setEnabled('satellites', true, {
@@ -1153,7 +1153,7 @@ test('#5 #6 #7 renderer-switch late share-restore adoption, switch-cycle share p
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
     });
     ctrl.subscribe((e) => {
       if (e.type === 'transition') transitions.push(e.transition);
@@ -1536,7 +1536,7 @@ test('#14 #15 #16 Cameras probe: no disable on pause/motion, no announce before 
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: { session: exported },
     });
     await advance(LONG_DWELL_MS);
@@ -2044,7 +2044,7 @@ test('R3 #6 #7: renderer switch retires handedView Satellites at District and re
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session: exported },
   });
   ctrl2.subscribe((e) => {
@@ -2618,7 +2618,7 @@ test('R4 #1–#7: Undo vs concurrent pin, post-retire heap budget, non-overlappi
       timers,
       storage,
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: {
         session,
         available: (id) => (id === 'local-firms' ? true : undefined),
@@ -2962,7 +2962,7 @@ test('R5 #1–#5: Undo vs share navigation, direct selection adoption, cancelled
       timers,
       storage: memoryStorage({ 'gev:smart-layers:v1': '0' }),
       startLayerIds: ['flights', 'satellites', 'ais-live-vessels'],
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: { session },
     });
     ctrl2.notifyInitialShareRestoreSettled();
@@ -3059,7 +3059,7 @@ test('R6 #1–#4: renderer handoff vs second share, direct adoption during retir
       storage: memoryStorage(),
       paused: () => paused,
       host: { session },
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
     });
     await initial;
     paused = false;
@@ -5309,7 +5309,7 @@ test('R23: renderer switch preserves dormant share phase without enabling extra 
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
   });
   await advance(SETTLE_MS);
   assert.equal(ctrl1.getState().phase, 'dormant');
@@ -5326,7 +5326,7 @@ test('R23: renderer switch preserves dormant share phase without enabling extra 
     camera: fc.camera,
     timers,
     storage: memoryStorage(),
-    hasShareState: () => true,
+    hasAuthoredShareState: () => true,
     host: { session },
   });
   ctrl2.notifyInitialShareRestoreSettled();
@@ -5377,7 +5377,7 @@ test('heavy cold hydrates serialize instead of starting concurrently, while ligh
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: {
         session: {
           autoActiveIds: ['flights', 'local-firms'],
@@ -5638,7 +5638,7 @@ for (const finishDuringMotion of [true, false]) {
       camera: fc.camera,
       timers,
       storage: memoryStorage(),
-      hasShareState: () => true,
+      hasAuthoredShareState: () => true,
       host: {
         available: (id) =>
           ['ais-live-vessels', 'local-firms', 'weather-radar'].includes(id),
