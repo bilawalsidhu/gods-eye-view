@@ -110,10 +110,11 @@ const GROUPS = [
 // The Satellites layer's categories and the groups their members come in.
 const CATEGORY_GROUPS = Object.freeze({
   stations: ['stations'],
-  imaging: ['resource', 'weather', 'planet', 'sar', 'classified'],
+  imaging: ['resource', 'weather', 'planet', 'sar'],
   telecom: ['gps-ops', 'glo-ops', 'galileo', 'geo'],
   probes: ['science'],
   starlink: ['starlink'],
+  classified: ['classified'],
 });
 // A constellation's name, typed as the satellite, means its whole group.
 const CONSTELLATIONS = Object.freeze({
@@ -221,6 +222,26 @@ async function readCatalogs(services, groups, signal) {
       entries.push(entry);
     }
   return { entries, stale: read.some(({ value }) => value.stale) };
+}
+
+/**
+ * The amateur observers' entries CelesTrak does not also carry: as in the
+ * Satellites layer, where a CelesTrak set wins, one it carries is that group's
+ * satellite, not a classified one. CelesTrak groups that fail to read are
+ * skipped, so their satellites stay.
+ */
+async function withoutCelesTrak(services, entries, signal) {
+  const reads = await Promise.allSettled(
+    NAME_GROUPS.filter((group) => group !== 'classified').map((group) =>
+      readCatalog(services, group, signal),
+    ),
+  );
+  if (signal?.aborted) throw signal.reason;
+  const carried = new Set();
+  for (const outcome of reads)
+    if (outcome.status === 'fulfilled')
+      for (const entry of outcome.value.entries) carried.add(entry.norad);
+  return entries.filter((entry) => !carried.has(entry.norad));
 }
 
 // "Sentinel-2", "sentinel 2" and "SENTINEL-2A" compare as SENTINEL2…
@@ -345,6 +366,8 @@ async function candidatesFor(args, services, signal) {
       ? 'any group'
       : `the ${groups.join(' and ')} group${groups.length > 1 ? 's' : ''}`;
   let { entries, stale } = await readCatalogs(services, groups, signal);
+  if (groups.length === 1 && groups[0] === 'classified')
+    entries = await withoutCelesTrak(services, entries, signal);
   if (anyOf) {
     const inCategory = category
       ? entries.filter(
@@ -373,6 +396,16 @@ async function candidatesFor(args, services, signal) {
       missing: 'The ISS is not in the stations catalog right now',
     };
   let found = matchSatellites(entries, wanted);
+  // The observers' rocket bodies and covers are debris, as on the globe.
+  if (category === 'classified')
+    found = found.filter(
+      (entry) =>
+        classifySatellite({
+          noradId: entry.norad,
+          name: entry.name,
+          group: entry.group,
+        }) === 'classified',
+    );
   // Not in the group asked for: the name may well be in another.
   if (!found.length && args.group && !category) {
     const wider = await readCatalogs(

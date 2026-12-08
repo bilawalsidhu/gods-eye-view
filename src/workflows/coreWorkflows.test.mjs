@@ -465,7 +465,7 @@ test('satellite passes asks for a category it can list; Starlink and Any are lef
   const options = def.controls
     .find((control) => control.param === 'category')
     .options.map((option) => option.value);
-  assert.deepEqual(options, ['stations', 'imaging', 'probes']);
+  assert.deepEqual(options, ['stations', 'imaging', 'probes', 'classified']);
   const scope = {
     kind: 'aoi',
     geometry: 'point',
