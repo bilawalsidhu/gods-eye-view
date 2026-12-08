@@ -233,6 +233,8 @@ export function createLifecycle({
     // recomputes it against the then-current scene.
     layerState._lastAppliedRegime = null;
     layerState._glowBand = -1;
+    layerState._glowCellLevel = -1;
+    layerState._glowBucketCache = null;
     layerState._glowClusters = new Map();
     layerState._feedTallyCache = null;
   }
@@ -385,6 +387,7 @@ export function createLifecycle({
 
       layerState._count = layerState._records.length;
       layerState._catalogLoaded = true;
+      layerState._glowBucketCache = null;
       layerState._feedTallyCache = null;
       layerState._panel?.invalidate();
       // No camera is picked here: enable() opens on the one nearest the

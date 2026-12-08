@@ -277,9 +277,11 @@ export function createState({ services }) {
   layerState._sourceAbort = null;
 
   // Glow-dot mode: user feed-kind filter pills, hysteresis altitude band,
-  // per-winner cluster summaries for hover & click zoom-in, and tally cache.
+  // quantized world-cell bucket cache, cluster summaries, and tally cache.
   layerState._feedFilters = { video: true, still: true, unknown: true };
   layerState._glowBand = -1;
+  layerState._glowCellLevel = -1;
+  layerState._glowBucketCache = null;
   layerState._glowClusters = new Map();
   layerState._feedTallyCache = null;
   return layerState;
