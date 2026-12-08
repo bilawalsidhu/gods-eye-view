@@ -138,6 +138,7 @@ export function createApplicationCatalog({
     const installations = createApplicationInstallations({
       surface,
       source: sources.installations,
+      presentation: layerPresentation?.installations ?? null,
     });
     const satellites = createApplicationSatellites({
       source: sources.satellites,

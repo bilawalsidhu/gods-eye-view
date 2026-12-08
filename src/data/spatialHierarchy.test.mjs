@@ -23,16 +23,16 @@ test('attenuatedStemPx is 0 px flush at deep street zoom and far orbit zoom', ()
 
 test('attenuatedStemPx rises smoothly to the city plateau, steps down to regional, and tapers to orbit', () => {
   assert.equal(
-    attenuatedStemPx(3_200),
+    attenuatedStemPx(12_000),
     0,
-    '3.2 km street zoom keeps badges flush (0 px stem)',
+    '12 km and below keeps badges flush (0 px stem)',
   );
-  const streetMid = attenuatedStemPx(8_000);
+  const streetMid = attenuatedStemPx(16_000);
   assert.ok(
     streetMid > 0 && streetMid < SPATIAL_STEM_DEFAULTS.cityPeakPx,
-    `expected smooth rise at 8 km, got ${streetMid}`,
+    `expected smooth rise at 16 km, got ${streetMid}`,
   );
-  assert.equal(attenuatedStemPx(20_000), SPATIAL_STEM_DEFAULTS.cityPeakPx);
+  assert.equal(attenuatedStemPx(22_000), SPATIAL_STEM_DEFAULTS.cityPeakPx);
   assert.equal(attenuatedStemPx(35_000), SPATIAL_STEM_DEFAULTS.cityPeakPx);
 
   const crossfade = attenuatedStemPx(42_000);
@@ -59,7 +59,7 @@ test('attenuatedStemPx rises smoothly to the city plateau, steps down to regiona
 });
 
 test('attenuatedStemPx is strictly monotonic within each transition band', () => {
-  const rise = [4_200, 6_000, 9_000, 12_500, 16_000].map((d) =>
+  const rise = [12_500, 14_500, 17_000, 19_500, 22_000].map((d) =>
     attenuatedStemPx(d),
   );
   for (let i = 1; i < rise.length; i++) {
@@ -101,7 +101,7 @@ test('overlayGlassWeight deepens smoothly from wide orbit (0) to city/street (1)
   assert.equal(overlayGlassWeight(NaN, 900), 0);
 });
 
-test('facility imageLod switch lands inside the 35-50 km crossfade band under Cesium pow(t, 0.2)', () => {
+test('facility imageLod switch lands around ~200 km regional approach under Cesium pow(t, 0.2)', () => {
   const { near, nearValue, far, farValue } = SPATIAL_FACILITY_SCALE_BY_DISTANCE;
   const drawnPxAt = (d) => {
     const t = Math.max(
@@ -119,11 +119,11 @@ test('facility imageLod switch lands inside the 35-50 km crossfade band under Ce
     'full 24 px badge across entire city plateau',
   );
   assert.ok(
-    drawnPxAt(40_000) > SPATIAL_FACILITY_LOD_SWITCH_PX,
-    'badge active inside 40 km',
+    drawnPxAt(150_000) > SPATIAL_FACILITY_LOD_SWITCH_PX,
+    'unified circular badge active inside 150 km regional view',
   );
   assert.ok(
-    drawnPxAt(50_000) < SPATIAL_FACILITY_LOD_SWITCH_PX,
-    'micro-dot active from 50 km regional plateau outward',
+    drawnPxAt(300_000) < SPATIAL_FACILITY_LOD_SWITCH_PX,
+    'crisp micro-dot active from 300 km outward',
   );
 });

@@ -30,7 +30,6 @@ import {
   setLiveContactLookup,
   setOverlayTheme,
   setProtectedBracketLookup,
-  setSurfaceFlyOverAperture,
 } from '../overlays/worldOverlay.js';
 import {
   DETECTION_STYLE,
@@ -598,76 +597,6 @@ function _overlapsAirBadge(cx, cy, hw, hh) {
   _airCheckRect.w = hw * 2;
   _airCheckRect.h = hh * 2;
   return _airScreenHash.collides(_airCheckRect, 2);
-}
-
-/**
- * Punch tight feathered `destination-out` fly-over apertures for every live
- * aircraft (and orbital satellite) overlapping any painted z4 surface rect
- * (CCTV count pills, ambient infrastructure labels) so WebGL aircraft icons
- * always visually fly ON TOP of ground-level 2D overlays.
- */
-function _punchSurfaceFlyOverAperture(ctx, surfaceRects, surfaceRectCount) {
-  if (
-    _mode === MODE_OFF ||
-    _suspended ||
-    surfaceRectCount <= 0 ||
-    (_airScreenCount === 0 && _orbitalScreenCount === 0) ||
-    typeof ctx?.createRadialGradient !== 'function'
-  )
-    return;
-  let saved = false;
-  const punchList = (xs, ys, rs, count, innerPad, outerPad) => {
-    for (let s = 0; s < count; s++) {
-      const ox = xs[s];
-      const oy = ys[s];
-      const r = rs[s];
-      const outerR = r + outerPad;
-      let hitsSurface = false;
-      for (let i = 0; i < surfaceRectCount; i++) {
-        const rect = surfaceRects[i];
-        if (
-          ox >= rect.x - outerR &&
-          ox <= rect.x + rect.w + outerR &&
-          oy >= rect.y - outerR &&
-          oy <= rect.y + rect.h + outerR
-        ) {
-          hitsSurface = true;
-          break;
-        }
-      }
-      if (!hitsSurface) continue;
-      if (!saved) {
-        ctx.save?.();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.globalAlpha = 1;
-        saved = true;
-      }
-      const grad = ctx.createRadialGradient(
-        ox,
-        oy,
-        r + innerPad,
-        ox,
-        oy,
-        outerR,
-      );
-      grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(ox, oy, outerR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  };
-  punchList(_airScreenX, _airScreenY, _airScreenR, _airScreenCount, 1.0, 3.8);
-  punchList(
-    _orbitalScreenX,
-    _orbitalScreenY,
-    _orbitalScreenR,
-    _orbitalScreenCount,
-    1.2,
-    4.2,
-  );
-  if (saved) ctx.restore?.();
 }
 
 // Keep the last painted geometry and fade clock by identity, independent of
@@ -1634,7 +1563,6 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
 
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
   setLiveContactLookup(_overlapsLiveContact);
-  setSurfaceFlyOverAperture(_punchSurfaceFlyOverAperture);
   setDetectionStyle('normal');
   _syncSurfaceVisibility();
   console.log('[Detection] Initialized');
@@ -1950,7 +1878,6 @@ export function destroyDetection() {
   _clearCyberSonarRenderTimer();
   setProtectedBracketLookup(null);
   setLiveContactLookup(null);
-  setSurfaceFlyOverAperture(null);
   if (_unsubscribeSpotlight) {
     _unsubscribeSpotlight();
     _unsubscribeSpotlight = null;
@@ -3151,10 +3078,9 @@ function _paintCalloutLane(frame) {
     _calloutPool[j + 1] = cur;
   }
 
-  // Pass 1: Airport/metro cluster badges first, with a tight feathered
-  // Aircraft Fly-Over Aperture carved wherever a live WebGL aircraft fuselage
-  // sits under a cluster badge (`SFO 10`, `SJC 17`, `BUR 2`), followed by
-  // sub-orbital brackets (Surface / Sea / Air) and callouts cleanly ON TOP.
+  // Pass 1: Airport/metro cluster badges first (stepped off live aircraft
+  // fuselages via DetectionBracketGroups), followed by sub-orbital brackets
+  // (Surface / Sea / Air) and callouts cleanly ON TOP.
   const groupBadges = _bracketGroups.badges;
   for (const c of groupBadges) {
     ctx.globalAlpha = c.alpha * _bracketPresentationAlpha;
@@ -3170,47 +3096,6 @@ function _paintCalloutLane(frame) {
     ctx.fillRect(c.x - c.hw + 1, c.y - c.hh + 1, c.hw * 2 - 2, c.hh * 2 - 2);
     ctx.fillStyle = c.color;
     ctx.fillText(c.text, c.x, c.y);
-  }
-  if (
-    groupBadges.length > 0 &&
-    _airScreenCount > 0 &&
-    typeof ctx.createRadialGradient === 'function'
-  ) {
-    let savedAir = false;
-    for (let s = 0; s < _airScreenCount; s++) {
-      const ox = _airScreenX[s];
-      const oy = _airScreenY[s];
-      const r = _airScreenR[s];
-      const outerR = r + 3.8;
-      let hitsBadge = false;
-      for (let i = 0; i < groupBadges.length; i++) {
-        const b = groupBadges[i];
-        if (
-          ox >= b.x - b.hw - outerR &&
-          ox <= b.x + b.hw + outerR &&
-          oy >= b.y - b.hh - outerR &&
-          oy <= b.y + b.hh + outerR
-        ) {
-          hitsBadge = true;
-          break;
-        }
-      }
-      if (!hitsBadge) continue;
-      if (!savedAir) {
-        ctx.save?.();
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.globalAlpha = 1;
-        savedAir = true;
-      }
-      const grad = ctx.createRadialGradient(ox, oy, r + 1.0, ox, oy, outerR);
-      grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(ox, oy, outerR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (savedAir) ctx.restore?.();
   }
   _paintBracketMap(ctx, _ambientBracketPaths, 1.05);
   ctx.globalAlpha = 1;
@@ -5203,7 +5088,7 @@ function _drawOverlay(frame) {
     let incumbentCount = 0;
     _protectedIconCount = 0;
     _airCacheCount = 0;
-    const trackAirAperture = groupBrackets || frame.hasSurfaceCanvas === true;
+    const trackAirAperture = groupBrackets || Boolean(frame.hasSurfaceMarkers);
     let earliestInsideCooldown = Number.POSITIVE_INFINITY;
     let earliestOutsideCooldown = Number.POSITIVE_INFINITY;
     let boxStateLayerId;
@@ -7620,7 +7505,7 @@ function _drawOverlay(frame) {
   if (
     !didSolve &&
     _airCacheCount > 0 &&
-    (groupBrackets || frame.hasSurfaceCanvas === true)
+    (groupBrackets || Boolean(frame.hasSurfaceMarkers))
   ) {
     let cachedLayerId = '';
     let cachedLayerEnabled = true;

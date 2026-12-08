@@ -5,10 +5,10 @@
  *
  * Pure, renderer-independent, and allocation-free so every layer shares one
  * cohesive spatial rhythm across orbit, regional, city, and street views:
- *   - Orbit / Macro (>= 2,200 km): flush 0 px stem, crisp 5 px micro-dot.
- *   - Regional plateau (50..600 km): sleek 18 px stem, 6.4 px tip dot.
- *   - City / Close plateau (12..35 km): 28 px stem carrying a 24 px badge.
- *   - Deep street (<= 1.5 km): stem smoothly lowers back to 0 px flush on the
+ *   - Orbit / Macro (>= 2,200 km): flush 0 px stem, GPU globe dots (> 1,500 km).
+ *   - Regional plateau (50..600 km): sleek 24 px stem, dot -> circular badge at ~200 km.
+ *   - City / Close plateau (22..35 km): 28 px stem carrying a 24 px dark-glass badge.
+ *   - Street (<= 12 km): stem smoothly lowers back to 0 px flush on the
  *     anchor so nothing floats awkwardly beside buildings.
  *
  * All transitions run in log10(distance) with smoothstep easing and plateaus
@@ -18,9 +18,9 @@
 /** Canonical stem-attenuation breakpoints (metres) and target screen heights (CSS px). */
 export const SPATIAL_STEM_DEFAULTS = Object.freeze({
   /** At or below this distance (m), the stem is flush on the ground (0 px). */
-  streetFlushM: 4_000,
+  streetFlushM: 12_000,
   /** Distance (m) where the stem finishes rising to the city/close plateau. */
-  cityRiseEndM: 16_000,
+  cityRiseEndM: 22_000,
   /** Distance (m) where the city plateau hands off toward the regional plateau. */
   cityPlateauEndM: 35_000,
   /** Distance (m) where the regional plateau begins (badge -> dot crossfade ends). */
@@ -32,7 +32,7 @@ export const SPATIAL_STEM_DEFAULTS = Object.freeze({
   /** Stem height (CSS px) on the city/close-approach plateau (badge tier). */
   cityPeakPx: 28,
   /** Stem height (CSS px) on the regional plateau (dot tier). */
-  regionalPeakPx: 18,
+  regionalPeakPx: 24,
 });
 
 /** Refined hairline stem width (CSS px): crisp at 1x DPR without neon-pipe bulk. */
@@ -47,19 +47,19 @@ export const SPATIAL_FACILITY_MARKER_SIZE_PX = 24;
 /**
  * Shared GPU `scaleByDistance` curve for facility dot-to-badge `imageLod`,
  * tuned against Cesium's `czm_nearFarScalar` (`pow((d^2 - n^2) / (f^2 - n^2), 0.2)`):
- *   - Near (<= 35 km, street + entire city plateau): 24.0 px circular badge
- *   - ~43 km (centre of 35-50 km crossfade band): crosses `switchPx` (20.6 px)
- *   - Regional (50..600 km): quad eases 20.1 -> 12.0 px (micro-dot ~10 -> 6 px)
- *   - Orbit (>= 1,200 km): 8.2 px quad (crisp ~5 px micro-dot with dark halo)
+ *   - Near (<= 35 km, street + city plateau): 24.0 px unified dark-glass circular badge
+ *   - ~200 km (regional basin approach): crosses `switchPx` (18.0 px)
+ *   - Far regional (200..1,500 km): crisp rimless micro-dot easing 18 -> 10.8 px
+ *   - Orbit (>= 1,500 km): Data Centers / Dams switch to full-breadth GPU globe dots
  */
 export const SPATIAL_FACILITY_SCALE_BY_DISTANCE = Object.freeze({
   near: 35_000,
   nearValue: 1.0,
-  far: 1_200_000,
-  farValue: 0.34,
+  far: 1_500_000,
+  farValue: 0.45,
 });
 
-export const SPATIAL_FACILITY_LOD_SWITCH_PX = 20.6;
+export const SPATIAL_FACILITY_LOD_SWITCH_PX = 18.0;
 
 /** Smoothstep [0, 1] -> [0, 1]. */
 function smoothstep01(t) {

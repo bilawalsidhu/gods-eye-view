@@ -26,6 +26,7 @@ export function createLifecycle({
   services,
   parts,
   source,
+  presentation = null,
 }) {
   const { activateCctvCameraFromWorldClick } = services.activation;
   const {
@@ -231,6 +232,9 @@ export function createLifecycle({
     // The applied-regime tracker is record-set-scoped — a fresh init
     // recomputes it against the then-current scene.
     layerState._lastAppliedRegime = null;
+    layerState._glowBand = -1;
+    layerState._glowClusters = new Map();
+    layerState._feedTallyCache = null;
   }
   const methods = {
     /**
@@ -381,6 +385,8 @@ export function createLifecycle({
 
       layerState._count = layerState._records.length;
       layerState._catalogLoaded = true;
+      layerState._feedTallyCache = null;
+      layerState._panel?.invalidate();
       // No camera is picked here: enable() opens on the one nearest the
       // viewer, unless restored params selected one first.
 
@@ -452,6 +458,13 @@ export function createLifecycle({
           const top = clickCard?.(event) ?? null;
           if (top && top.sourceId !== CCTV_OVERLAY_SOURCE_ID) return;
           if (top) {
+            if (presentation?.markerMode === 'glow') {
+              const cluster = layerState._glowClusters?.get(top.entryId);
+              if (cluster && cluster.count > 1 && cluster.cell) {
+                parts.navigation.zoomToCell(cluster.cell);
+                return;
+              }
+            }
             // A card of ours that is going away is still not the scene.
             if (layerState._recordById.has(top.entryId))
               activateCctvCameraFromWorldClick(
@@ -462,6 +475,13 @@ export function createLifecycle({
           }
           const cameraId = parts.selection.extractPickedCameraId(event.hit);
           if (cameraId) {
+            if (presentation?.markerMode === 'glow') {
+              const cluster = layerState._glowClusters?.get(cameraId);
+              if (cluster && cluster.count > 1 && cluster.cell) {
+                parts.navigation.zoomToCell(cluster.cell);
+                return;
+              }
+            }
             activateCctvCameraFromWorldClick(
               cameraId,
               parts.selection.setActiveCamera,

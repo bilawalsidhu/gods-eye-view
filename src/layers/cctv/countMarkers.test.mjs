@@ -169,7 +169,7 @@ test('a restored count includes the lone camera it still covers at the HUD edge'
   m.dispose();
 });
 
-test('counts paint on the z4 surface-marker lane, stay compact (18..26 px), and record z4 rects for fly-over apertures', () => {
+test('counts paint on the z4 surface-marker lane and stay compact (18..26 px)', () => {
   let registered = null;
   const m = createCountMarkers(
     (lane, paintFn, options) => {
@@ -191,18 +191,7 @@ test('counts paint on the z4 surface-marker lane, stay compact (18..26 px), and 
   assert.equal(small.glyphHeight, 0, 'compact numeric pill stays clean');
   assert.ok(large.height >= 24 && large.height <= 26);
   assert.equal(large.glyphHeight, 0, 'compact pill omits tiny glyph clutter');
-  const recorded = [];
-  assert.equal(
-    paint({
-      recordSurfaceRect: (x, y, w, h) => recorded.push({ x, y, w, h }),
-    }).length,
-    2,
-  );
-  assert.equal(
-    recorded.length,
-    2,
-    'each painted count pill reports its z4 rect for live aircraft fly-over cutouts',
-  );
+  assert.equal(paint().length, 2);
   m.dispose();
 });
 

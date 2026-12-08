@@ -8,7 +8,17 @@ import {
   CAMERA_LOD_SWITCH_PX,
   CCTV_HOLLOW_DOT_ICON,
   CCTV_SOLID_DOT_ICON,
+  CCTV_STILL_CRISP_ICON,
+  CCTV_STILL_GLOW_ICON,
+  CCTV_UNKNOWN_CRISP_ICON,
+  CCTV_UNKNOWN_RING_ICON,
+  CCTV_VIDEO_CRISP_ICON,
+  CCTV_VIDEO_GLOW_ICON,
   COUNT_MERGE_GAP_PX,
+  GLOW_BAND_CITY_MAX_MARKS,
+  GLOW_BAND_CITY_MIN_SEP_PX,
+  GLOW_BAND_MACRO_CELL_PX,
+  GLOW_BAND_REGIONAL_CELL_PX,
   VIEW_SITE_M,
   IDLE_CAMERA_ICON,
   IDLE_CAMERA_COLOR,
@@ -26,6 +36,7 @@ import {
   VIEW_MIN_CELL_M,
   VIEW_SITE_SPREAD_PX,
   VIEW_GROUND_READS,
+  resolveGlowAltitudeBand,
 } from './policy.js';
 import { createIconBook } from '../../render/motion/iconBook.js';
 import { frustumVolumeGeometryData } from '../../data/cctvViewshed.js';
@@ -72,6 +83,53 @@ const ACTIVE_ICON_STYLE = Object.freeze({
   imageLod: undefined,
   color: ACTIVE_CAMERA_COLOR,
 });
+const STREET_VIDEO_STYLE = Object.freeze({
+  image: IDLE_CAMERA_ICON,
+  imageLod: undefined,
+  color: LIVE_CAMERA_COLOR,
+});
+const STREET_STILL_STYLE = Object.freeze({
+  image: IDLE_CAMERA_ICON,
+  imageLod: undefined,
+  color: IDLE_CAMERA_COLOR,
+});
+const STREET_UNKNOWN_STYLE = Object.freeze({
+  image: IDLE_CAMERA_ICON,
+  imageLod: undefined,
+  color: UNKNOWN_CAMERA_COLOR,
+});
+/** Pre-allocated quantized white-alpha RGBA tuples (0.05 steps) for baked glow sprites. */
+const WHITE_ALPHA_CACHE = Object.freeze(
+  Array.from({ length: 21 }, (_, i) => Object.freeze([1, 1, 1, i / 20])),
+);
+const whiteAlpha = (alpha) =>
+  WHITE_ALPHA_CACHE[
+    Math.max(0, Math.min(20, Math.round((Number(alpha) || 0) * 20)))
+  ];
+
+function glowSpriteForKind(kind, crisp) {
+  if (crisp) {
+    if (kind === 'video') return CCTV_VIDEO_CRISP_ICON;
+    if (kind === 'still') return CCTV_STILL_CRISP_ICON;
+    return CCTV_UNKNOWN_CRISP_ICON;
+  }
+  if (kind === 'video') return CCTV_VIDEO_GLOW_ICON;
+  if (kind === 'still') return CCTV_STILL_GLOW_ICON;
+  return CCTV_UNKNOWN_RING_ICON;
+}
+
+function majorityFeedKind(videoCount, stillCount, unknownCount) {
+  if (videoCount > 0 && videoCount >= stillCount && videoCount >= unknownCount)
+    return 'video';
+  if (stillCount > 0 && stillCount >= unknownCount) return 'still';
+  return 'unknown';
+}
+
+function feedKindPriority(kind) {
+  if (kind === 'video') return 2;
+  if (kind === 'still') return 1;
+  return 0;
+}
 
 /** An RGBA colour with another alpha. */
 const withAlpha = (color, alpha) => [color[0], color[1], color[2], alpha];
@@ -165,13 +223,18 @@ export function createRendering({
     // with its first camera.
     set.setColumns?.({ ids: [] });
     layerState._icons = createIconBook(set);
-    layerState._counts = createCountMarkers(
-      services.overlays?.registerWorldOverlayPaintLane,
-      `cctv:${iconSets}:counts`,
-      refreshViewFromCounts,
-      services.overlays?.keyholeAlpha,
-      presentation?.countMarkers,
-    );
+    // Glow-dot mode renders every CCTV mark natively in WebGL with zero
+    // 2D-canvas cluster numerals on the globe.
+    layerState._counts =
+      presentation?.markerMode === 'glow'
+        ? null
+        : createCountMarkers(
+            services.overlays?.registerWorldOverlayPaintLane,
+            `cctv:${iconSets}:counts`,
+            refreshViewFromCounts,
+            services.overlays?.keyholeAlpha,
+            presentation?.countMarkers,
+          );
     return set.id;
   }
 
@@ -266,6 +329,20 @@ export function createRendering({
     if (record.camera.id === layerState._activeCameraId)
       return ACTIVE_ICON_STYLE;
     const kind = cctvVisualFeedKind(record.camera);
+    if (presentation?.markerMode === 'glow') {
+      if (record._glowImage) {
+        return {
+          image: record._glowImage,
+          imageLod: undefined,
+          color: record._glowColor ?? WHITE_ALPHA_CACHE[20],
+        };
+      }
+      return {
+        image: glowSpriteForKind(kind, false),
+        imageLod: undefined,
+        color: WHITE_ALPHA_CACHE[20],
+      };
+    }
     if (kind === 'video') return LIVE_ICON_STYLE;
     if (kind === 'still') return STILL_ICON_STYLE;
     return UNKNOWN_ICON_STYLE;
@@ -416,6 +493,9 @@ export function createRendering({
       return false;
     const pose = findCamera(layerState._viewer)?.pose();
     if (!pose?.position) return false;
+    if (presentation?.markerMode === 'glow') {
+      return refreshGlowHorizonCulling(pose);
+    }
     const canvas = canvasOf(layerState._viewer);
     const width = canvas?.clientWidth || canvas?.width || 0;
     const height = canvas?.clientHeight || canvas?.height || 0;
@@ -624,6 +704,482 @@ export function createRendering({
           fields.pos = copyPoint(record.spreadPosition);
       } else if (record.spreadPosition) {
         // No longer beside a mount mate: back onto its own position.
+        record.spreadOffset = null;
+        record.spreadPosition = null;
+        fields.pos = copyPoint(record.position);
+      }
+      const item = patchedCameraIcon(record.camera.id, fields);
+      if (item) writes.push(item);
+    }
+    writeCameraIcons(writes);
+    if (regrounded.length) queueMicrotask(() => reground(regrounded));
+    const previous = layerState._viewRecords;
+    const changed =
+      previous.length !== shown.length ||
+      previous.some((record) => record.viewPass !== pass);
+    if (changed) layerState._viewRecords = shown;
+    if (coverageChanged) refreshCoverageStyles();
+    if (cardsChanged) parts.cards.pushAmbientCardEntries();
+    return changed;
+  }
+
+  /**
+   * Pure WebGL glow-dot thinning pass (zero 2D-canvas numerals on the globe).
+   * Four deterministic altitude bands with +/-10% hysteresis:
+   * - Band 0 (> 3,000 km): 1 crisp 3 px dot per occupied 24 px screen cell (alpha 0.55, no halo).
+   * - Band 1 (300 - 3,000 km): 1 glow dot per occupied 16 px cell; core scales 5 -> 8 px by log count.
+   * - Band 2 (20 - 300 km): per-camera glow dots (10 px min spacing, <= 250 marks),
+   *   oblique distance-scaling (1.0 -> 0.45) and alpha fade to 0.25 beyond 2.5x focus range.
+   * - Band 3 (< 20 km): street-level camera glyphs + coverage cones + shared-mount spread.
+   */
+  function refreshGlowHorizonCulling(pose) {
+    layerState._counts?.hide();
+    const canvas = canvasOf(layerState._viewer);
+    const width = canvas?.clientWidth || canvas?.width || 0;
+    const height = canvas?.clientHeight || canvas?.height || 0;
+    const minX = -width * VIEW_ICON_MARGIN;
+    const maxX = width * (1 + VIEW_ICON_MARGIN);
+    const minY = -height * VIEW_ICON_MARGIN;
+    const maxY = height * (1 + VIEW_ICON_MARGIN);
+    const fovy = Number.isFinite(pose.fovy) ? pose.fovy : Math.PI / 3;
+    const metresPerPixelPerMetre =
+      (2 * Math.tan(fovy / 2)) / Math.max(1, height);
+    const viewer = pose.position;
+    const inverseRadii = WGS84.oneOverRadii;
+    const cx = viewer.x * inverseRadii.x;
+    const cy = viewer.y * inverseRadii.y;
+    const cz = viewer.z * inverseRadii.z;
+    const limbSquared = cx * cx + cy * cy + cz * cz - 1;
+    const activeId = layerState._activeCameraId;
+    const project = screenProjector(pose, width, height);
+    const pass = (layerState._viewPassId = (layerState._viewPassId || 0) + 1);
+    const band = resolveGlowAltitudeBand(pose.height, layerState._glowBand);
+    layerState._glowBand = band;
+    const filters = layerState._feedFilters;
+    const clusters = layerState._glowClusters;
+    clusters.clear();
+
+    // Drawn terrain probe when zoomed into city/street bands on a globe stack.
+    const heights = heightsOf(layerState._viewer);
+    const globe = findGlobe(layerState._viewer);
+    const groundHeight =
+      band >= 2 &&
+      findQuery(layerState._viewer) &&
+      globe?.isGlobeVisible?.() === true
+        ? (lon, lat) => heights.now({ lon, lat }, { against: 'terrain' })
+        : null;
+    const surface = globe?.surfaceVersion?.() ?? 0;
+    const terrainSettled = globe?.isSettled?.('terrain') ?? true;
+    let groundReads = groundHeight ? VIEW_GROUND_READS : 0;
+    let offscreenReads = groundReads / 2;
+    const regrounded = [];
+
+    const shown = [];
+    const focusRange = Math.max(
+      20_000,
+      Number.isFinite(pose.height) ? pose.height : 50_000,
+    );
+
+    if (band === 0 || band === 1) {
+      const cellPx =
+        band === 0 ? GLOW_BAND_MACRO_CELL_PX : GLOW_BAND_REGIONAL_CELL_PX;
+      const cellMap = new Map();
+      const cellList = [];
+      for (const record of layerState._records) {
+        const position = record.position;
+        if (!position) continue;
+        const kind = cctvVisualFeedKind(record.camera);
+        if (filters[kind] === false) continue;
+        const vx = position.x * inverseRadii.x - cx;
+        const vy = position.y * inverseRadii.y - cy;
+        const vz = position.z * inverseRadii.z - cz;
+        const vtDotVc = -(vx * cx + vy * cy + vz * cz);
+        if (
+          limbSquared < 0
+            ? vtDotVc > 0
+            : vtDotVc > limbSquared &&
+              (vtDotVc * vtDotVc) / (vx * vx + vy * vy + vz * vz) > limbSquared
+        )
+          continue;
+        const screen = project(position);
+        if (
+          !screen ||
+          screen.x < minX ||
+          screen.x > maxX ||
+          screen.y < minY ||
+          screen.y > maxY
+        )
+          continue;
+        const range = distance(position, viewer);
+        const col = Math.floor(screen.x / cellPx);
+        const row = Math.floor(screen.y / cellPx);
+        const key = (row + 4096) * 16384 + (col + 4096);
+        let bucket = cellMap.get(key);
+        if (!bucket) {
+          bucket = {
+            winner: record,
+            winnerRank:
+              record.camera.id === activeId ? 99 : feedKindPriority(kind),
+            winnerRange: range,
+            count: 0,
+            videoCount: 0,
+            stillCount: 0,
+            unknownCount: 0,
+            cell: createCameraCell(`glow:${band}:${col}:${row}`),
+          };
+          cellMap.set(key, bucket);
+          cellList.push(bucket);
+        } else {
+          const rank =
+            record.camera.id === activeId ? 99 : feedKindPriority(kind);
+          if (
+            rank > bucket.winnerRank ||
+            (rank === bucket.winnerRank && range < bucket.winnerRange)
+          ) {
+            bucket.winner = record;
+            bucket.winnerRank = rank;
+            bucket.winnerRange = range;
+          }
+        }
+        bucket.count++;
+        if (kind === 'video') bucket.videoCount++;
+        else if (kind === 'still') bucket.stillCount++;
+        else bucket.unknownCount++;
+        addCellCamera(bucket.cell, record.camera);
+      }
+
+      for (const bucket of cellList) {
+        const winner = bucket.winner;
+        const majorityKind = majorityFeedKind(
+          bucket.videoCount,
+          bucket.stillCount,
+          bucket.unknownCount,
+        );
+        winner.viewPass = pass;
+        shown.push(winner);
+        clusters.set(winner.camera.id, {
+          count: bucket.count,
+          videoCount: bucket.videoCount,
+          stillCount: bucket.stillCount,
+          unknownCount: bucket.unknownCount,
+          majorityKind,
+          cell: bucket.cell,
+        });
+        if (band === 0) {
+          winner._glowImage = glowSpriteForKind(majorityKind, true);
+          winner._glowColor = WHITE_ALPHA_CACHE[20];
+          winner._glowScale = 1.0;
+          winner._glowScaleByDistance = undefined;
+        } else {
+          // Regional 300-3,000 km: core scales 5 -> 8 px by log10(count)
+          // (base core is 6 px at scale 1.0 -> 5/6=0.833 .. 8/6=1.333).
+          const countFactor = Math.min(
+            1,
+            Math.log10(Math.max(1, bucket.count)) / 2.5,
+          );
+          const ratio = bucket.winnerRange / focusRange;
+          const alpha =
+            ratio <= 2.5
+              ? 1.0
+              : Math.max(0.35, 1.0 - ((ratio - 2.5) / 2.2) * 0.65);
+          winner._glowImage = glowSpriteForKind(majorityKind, false);
+          winner._glowColor = whiteAlpha(alpha);
+          winner._glowScale = Math.round((0.833 + countFactor * 0.5) * 20) / 20;
+          winner._glowScaleByDistance = undefined;
+        }
+      }
+    } else if (band === 2) {
+      // City / metro (20 - 300 km): per-camera glow dots with 10 px min spacing,
+      // capped at GLOW_BAND_CITY_MAX_MARKS, with oblique distance scaling & fade.
+      const candidates = [];
+      for (const record of layerState._records) {
+        const position = record.position;
+        if (!position) continue;
+        const kind = cctvVisualFeedKind(record.camera);
+        if (filters[kind] === false) continue;
+        const vx = position.x * inverseRadii.x - cx;
+        const vy = position.y * inverseRadii.y - cy;
+        const vz = position.z * inverseRadii.z - cz;
+        const vtDotVc = -(vx * cx + vy * cy + vz * cz);
+        if (
+          limbSquared < 0
+            ? vtDotVc > 0
+            : vtDotVc > limbSquared &&
+              (vtDotVc * vtDotVc) / (vx * vx + vy * vy + vz * vz) > limbSquared
+        )
+          continue;
+        let screen = project(position);
+        if (
+          !screen ||
+          screen.x < minX ||
+          screen.x > maxX ||
+          screen.y < minY ||
+          screen.y > maxY
+        )
+          continue;
+        let range = distance(position, viewer);
+        if (groundReads > 0 && !record.regroundPending) {
+          const prior = record.groundPrior;
+          const drawn = prior?.source === 'drawn-terrain';
+          const unanswered =
+            !Number.isFinite(prior?.ellipsoid) ||
+            prior.source === 'geoid-fallback';
+          if (
+            unanswered ||
+            (drawn &&
+              (prior.rangeM > 2 * range ||
+                prior.surface !== surface ||
+                (!prior.settled && terrainSettled)))
+          ) {
+            const onScreen =
+              screen.x >= 0 &&
+              screen.x <= width &&
+              screen.y >= 0 &&
+              screen.y <= height;
+            if (onScreen || offscreenReads > 0) {
+              groundReads--;
+              if (!onScreen) offscreenReads--;
+              const ground = groundHeight(record.camera.lon, record.camera.lat);
+              if (Number.isFinite(ground)) {
+                const read = {
+                  rangeM: range,
+                  surface,
+                  settled: terrainSettled,
+                };
+                if (drawn && Math.abs(ground - prior.ellipsoid) < 1)
+                  Object.assign(prior, read);
+                else if (record.frustumGeometry) {
+                  record.regroundPending = true;
+                  regrounded.push([record, ground, read]);
+                } else parts.ground.adoptDrawnGround(record, ground, read);
+                screen = project(position) || screen;
+                range = distance(position, viewer);
+              }
+            }
+          }
+        }
+        candidates.push({
+          record,
+          kind,
+          x: screen.x,
+          y: screen.y,
+          range,
+          isActive: record.camera.id === activeId,
+        });
+      }
+      candidates.sort(
+        (a, b) =>
+          (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0) ||
+          a.range - b.range ||
+          a.record.camera.id.localeCompare(b.record.camera.id),
+      );
+      const minSep = GLOW_BAND_CITY_MIN_SEP_PX;
+      const minSepSq = minSep * minSep;
+      const grid = new Map();
+      const accepted = [];
+      for (const cand of candidates) {
+        const gx = Math.floor(cand.x / minSep);
+        const gy = Math.floor(cand.y / minSep);
+        let collider = null;
+        for (let dx = -1; dx <= 1 && !collider; dx++) {
+          for (let dy = -1; dy <= 1 && !collider; dy++) {
+            const bucket = grid.get(
+              (gy + dy + 4096) * 16384 + (gx + dx + 4096),
+            );
+            if (!bucket) continue;
+            for (const other of bucket) {
+              const ox = cand.x - other.x;
+              const oy = cand.y - other.y;
+              if (ox * ox + oy * oy < minSepSq) {
+                collider = other;
+                break;
+              }
+            }
+          }
+        }
+        if (collider) {
+          collider.count++;
+          if (cand.kind === 'video') collider.videoCount++;
+          else if (cand.kind === 'still') collider.stillCount++;
+          else collider.unknownCount++;
+          addCellCamera(collider.cell, cand.record.camera);
+          continue;
+        }
+        if (accepted.length >= GLOW_BAND_CITY_MAX_MARKS) continue;
+        const entry = {
+          record: cand.record,
+          kind: cand.kind,
+          x: cand.x,
+          y: cand.y,
+          range: cand.range,
+          isActive: cand.isActive,
+          count: 1,
+          videoCount: cand.kind === 'video' ? 1 : 0,
+          stillCount: cand.kind === 'still' ? 1 : 0,
+          unknownCount: cand.kind === 'unknown' ? 1 : 0,
+          cell: createCameraCell(`city:${cand.record.camera.id}`),
+        };
+        addCellCamera(entry.cell, cand.record.camera);
+        accepted.push(entry);
+        const gKey = (gy + 4096) * 16384 + (gx + 4096);
+        let bucket = grid.get(gKey);
+        if (!bucket) {
+          bucket = [];
+          grid.set(gKey, bucket);
+        }
+        bucket.push(entry);
+      }
+      for (const entry of accepted) {
+        const record = entry.record;
+        record.viewPass = pass;
+        shown.push(record);
+        const majorityKind = majorityFeedKind(
+          entry.videoCount,
+          entry.stillCount,
+          entry.unknownCount,
+        );
+        clusters.set(record.camera.id, {
+          count: entry.count,
+          videoCount: entry.videoCount,
+          stillCount: entry.stillCount,
+          unknownCount: entry.unknownCount,
+          majorityKind,
+          cell: entry.cell,
+        });
+        if (entry.isActive) {
+          record._glowImage = CAMERA_ICON;
+          record._glowColor = ACTIVE_CAMERA_COLOR;
+          record._glowScale = 1.15;
+          record._glowScaleByDistance = undefined;
+        } else {
+          // Oblique distance-scaling (1.0 -> 0.45 across 1x..4x eye height)
+          // and alpha fade down to 0.25 beyond 2.5x focus range so oblique
+          // city approaches never stack into a horizon bubble wall.
+          const ratio = entry.range / focusRange;
+          const tScale = Math.min(1, Math.max(0, (ratio - 1) / 3));
+          const markScale = Math.round((1.0 - tScale * 0.55) * 20) / 20;
+          const alpha =
+            ratio <= 2.5
+              ? 1.0
+              : Math.max(0.25, 1.0 - ((ratio - 2.5) / 2.0) * 0.75);
+          record._glowImage = glowSpriteForKind(entry.kind, false);
+          record._glowColor = whiteAlpha(alpha);
+          record._glowScale = markScale;
+          record._glowScaleByDistance = undefined;
+        }
+      }
+    } else {
+      // Band 3 (< 20 km): street-level camera glyphs + coverage cone + shared mounts.
+      for (const record of layerState._records) {
+        const position = record.position;
+        if (!position) continue;
+        const kind = cctvVisualFeedKind(record.camera);
+        if (filters[kind] === false) continue;
+        const vx = position.x * inverseRadii.x - cx;
+        const vy = position.y * inverseRadii.y - cy;
+        const vz = position.z * inverseRadii.z - cz;
+        const vtDotVc = -(vx * cx + vy * cy + vz * cz);
+        if (
+          limbSquared < 0
+            ? vtDotVc > 0
+            : vtDotVc > limbSquared &&
+              (vtDotVc * vtDotVc) / (vx * vx + vy * vy + vz * vz) > limbSquared
+        )
+          continue;
+        let screen = project(position);
+        if (
+          !screen ||
+          screen.x < minX ||
+          screen.x > maxX ||
+          screen.y < minY ||
+          screen.y > maxY
+        )
+          continue;
+        if (groundReads > 0 && !record.regroundPending) {
+          const range = distance(position, viewer);
+          const prior = record.groundPrior;
+          const drawn = prior?.source === 'drawn-terrain';
+          const unanswered =
+            !Number.isFinite(prior?.ellipsoid) ||
+            prior.source === 'geoid-fallback';
+          if (
+            unanswered ||
+            (drawn &&
+              (prior.rangeM > 2 * range ||
+                prior.surface !== surface ||
+                (!prior.settled && terrainSettled)))
+          ) {
+            const onScreen =
+              screen.x >= 0 &&
+              screen.x <= width &&
+              screen.y >= 0 &&
+              screen.y <= height;
+            if (onScreen || offscreenReads > 0) {
+              groundReads--;
+              if (!onScreen) offscreenReads--;
+              const ground = groundHeight(record.camera.lon, record.camera.lat);
+              if (Number.isFinite(ground)) {
+                const read = {
+                  rangeM: range,
+                  surface,
+                  settled: terrainSettled,
+                };
+                if (drawn && Math.abs(ground - prior.ellipsoid) < 1)
+                  Object.assign(prior, read);
+                else if (record.frustumGeometry) {
+                  record.regroundPending = true;
+                  regrounded.push([record, ground, read]);
+                } else parts.ground.adoptDrawnGround(record, ground, read);
+              }
+            }
+          }
+        }
+        record.viewPass = pass;
+        shown.push(record);
+        const isActive = record.camera.id === activeId;
+        const streetStyle = isActive
+          ? ACTIVE_ICON_STYLE
+          : kind === 'video'
+            ? STREET_VIDEO_STYLE
+            : kind === 'still'
+              ? STREET_STILL_STYLE
+              : STREET_UNKNOWN_STYLE;
+        record._glowImage = streetStyle.image;
+        record._glowColor = streetStyle.color;
+        record._glowScale = isActive ? 1.25 : 1.0;
+        record._glowScaleByDistance = CAMERA_SCALE_BY_DISTANCE;
+      }
+      spreadSharedMounts(shown, pose, metresPerPixelPerMetre, pass);
+    }
+
+    const writes = [];
+    let coverageChanged = false;
+    let cardsChanged = false;
+    for (const record of layerState._records) {
+      const visible = record.viewPass === pass;
+      const grouped = !visible;
+      if (grouped !== !!record.viewGrouped) {
+        const id = record.camera.id;
+        coverageChanged ||= layerState._coverageCohort?.has(id);
+        cardsChanged ||=
+          layerState._cardIds?.has(id) || layerState._hoverCardId === id;
+      }
+      record.viewGrouped = grouped;
+      const fields = visible
+        ? {
+            show: true,
+            image: record._glowImage,
+            imageLod: undefined,
+            color: record._glowColor,
+            scale: record._glowScale,
+            scaleByDistance: record._glowScaleByDistance,
+          }
+        : { show: false };
+      if (record.spreadPass === pass) {
+        const drawn = layerState._icons?.item(record.camera.id)?.pos;
+        if (!drawn || !samePoint(drawn, record.spreadPosition))
+          fields.pos = copyPoint(record.spreadPosition);
+      } else if (record.spreadPosition) {
         record.spreadOffset = null;
         record.spreadPosition = null;
         fields.pos = copyPoint(record.position);
@@ -882,13 +1438,33 @@ export function createRendering({
     }
     // Only changed icons are written, in one go after the pass, so across a
     // large catalog only the changed rows upload.
+    const glowMode = presentation?.markerMode === 'glow';
     const restyled = [];
     for (const record of layerState._records) {
       const isActive = record.camera.id === activeId;
-      const icon = patchedCameraIcon(record.camera.id, {
-        ...cameraIconStyleFor(record),
-        scale: isActive ? 1.25 : 1.0,
-      });
+      // Match refreshGlowHorizonCulling: Bands 0 & 1 (> 300 km) remain a pure
+      // dot/glow field; Bands 2 & 3 (< 300 km) render the active camera glyph.
+      const showActiveGlyph =
+        isActive && (!glowMode || layerState._glowBand >= 2);
+      const iconFields = glowMode
+        ? showActiveGlyph
+          ? {
+              ...ACTIVE_ICON_STYLE,
+              scale: layerState._glowBand === 3 ? 1.25 : 1.15,
+            }
+          : record._glowImage
+            ? {
+                image: record._glowImage,
+                imageLod: undefined,
+                color: record._glowColor ?? WHITE_ALPHA_CACHE[20],
+                scale: record._glowScale ?? 1.0,
+              }
+            : { ...cameraIconStyleFor(record), scale: 1.0 }
+        : {
+            ...cameraIconStyleFor(record),
+            scale: isActive ? 1.25 : 1.0,
+          };
+      const icon = patchedCameraIcon(record.camera.id, iconFields);
       if (icon) restyled.push(icon);
 
       if (
@@ -1300,5 +1876,6 @@ export function createRendering({
     hideCctvRecordVisuals,
     hideCctvVisuals,
     refreshCoverageStyles,
+    cctvVisualFeedKind,
   };
 }

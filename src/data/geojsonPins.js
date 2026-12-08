@@ -325,9 +325,9 @@ const isIconSymbol = (symbol) =>
  * ------------------------------------------------------------------ */
 
 const BADGE_SVG_CACHE = new Map();
-const BADGE_DISC_FILL = '#08121a';
-const BADGE_DISC_ALPHA = 0.92;
-const BADGE_HALO_STROKE = 'rgba(4,12,16,0.96)';
+const BADGE_DISC_FILL = '#0a0e12';
+const BADGE_DISC_ALPHA = 0.85;
+const BADGE_HALO_STROKE = 'rgba(4,10,14,0.68)';
 
 function badgeGlyphMarkup(glyph, color, discFill) {
   if (glyph === 'datacenter') {
@@ -352,6 +352,38 @@ function badgeGlyphMarkup(glyph, color, discFill) {
       `<line x1="15" y1="32" x2="33" y2="32" stroke="${color}" stroke-width="2.6" stroke-linecap="round" opacity="0.9"/>`
     );
   }
+  if (glyph === 'airfield') {
+    // Minimalist upward delta jet silhouette for military airfields.
+    return `<path d="M24 12 L27 21 L35 26 L35 29 L26.6 26.8 L26.2 32.5 L29.5 34.5 L29.5 36.5 L24 35 L18.5 36.5 L18.5 34.5 L21.8 32.5 L21.4 26.8 L13 29 L13 26 L21 21 Z" fill="${color}"/>`;
+  }
+  if (glyph === 'naval_base') {
+    // Minimalist naval anchor glyph (ring, stem, crossbar, curved fluke).
+    return (
+      `<circle cx="24" cy="14.5" r="2.6" fill="none" stroke="${color}" stroke-width="2.4"/>` +
+      `<line x1="24" y1="17.2" x2="24" y2="34" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>` +
+      `<line x1="18" y1="21.5" x2="30" y2="21.5" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>` +
+      `<path d="M15.5 28.5 Q18.5 35 24 35 Q29.5 35 32.5 28.5" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>`
+    );
+  }
+  if (glyph === 'range') {
+    // Minimalist tactical target reticle (ring + 4 cardinal ticks + center pip).
+    return (
+      `<circle cx="24" cy="24" r="7.5" fill="none" stroke="${color}" stroke-width="2.4"/>` +
+      `<line x1="24" y1="12.5" x2="24" y2="16.5" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>` +
+      `<line x1="24" y1="31.5" x2="24" y2="35.5" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>` +
+      `<line x1="12.5" y1="24" x2="16.5" y2="24" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>` +
+      `<line x1="31.5" y1="24" x2="35.5" y2="24" stroke="${color}" stroke-width="2.4" stroke-linecap="round"/>` +
+      `<circle cx="24" cy="24" r="2.4" fill="${color}"/>`
+    );
+  }
+  if (glyph === 'military_land') {
+    // Minimalist tactical 5-point star for military bases and installations.
+    return `<polygon points="24,13 27.1,19.8 34.5,20.7 29,25.8 30.5,33.2 24,29.5 17.5,33.2 19,25.8 13.5,20.7 20.9,19.8" fill="${color}"/>`;
+  }
+  if (glyph === 'places_candidate') {
+    // Minimalist hollow diamond waypoint for candidate defense sites.
+    return `<polygon points="24,14.5 33.5,24 24,33.5 14.5,24" fill="none" stroke="${color}" stroke-width="2.6" stroke-linejoin="round"/>`;
+  }
   if (glyph === 'earthquake') {
     // Concentric seismic ring with solid epicenter core.
     return (
@@ -365,13 +397,14 @@ function badgeGlyphMarkup(glyph, color, discFill) {
 
 /**
  * Shared cached dark circular tactical badge SVG (48x48 source for crisp 24 px
- * display at 2x DPR). Disc r=19.5 inside r=22.8 dark halo gives ~0.9 px of
- * dark outer separation over sunlit roofs and reservoir water alike.
+ * display at 2x DPR). Unified dark-glass circle (`rgba(10,14,18,0.85)`, 1.5 px
+ * drawn colored ring, crisp inner glyph) shared across Data Centers, Dams, and
+ * Mapped Military Installations.
  * @param {object} options
  * @param {string} [options.glyph='site']
  * @param {string} [options.accent='#c9a36a']
  * @param {string} [options.glyphColor]
- * @param {string} [options.discFill='#08121a']
+ * @param {string} [options.discFill='#0a0e12']
  * @returns {{svg: string}}
  */
 export function tacticalBadgeSvg({
@@ -385,9 +418,110 @@ export function tacticalBadgeSvg({
   if (!cached) {
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
-      `<circle cx="24" cy="24" r="22.8" fill="${BADGE_HALO_STROKE}"/>` +
-      `<circle cx="24" cy="24" r="19.5" fill="${discFill}" fill-opacity="${BADGE_DISC_ALPHA}" stroke="${accent}" stroke-opacity="0.92" stroke-width="2.5"/>` +
+      `<circle cx="24" cy="24" r="22.4" fill="${BADGE_HALO_STROKE}"/>` +
+      `<circle cx="24" cy="24" r="19.5" fill="${discFill}" fill-opacity="${BADGE_DISC_ALPHA}" stroke="${accent}" stroke-opacity="0.94" stroke-width="3"/>` +
       badgeGlyphMarkup(glyph, glyphColor, discFill) +
+      `</svg>`;
+    cached = Object.freeze({ svg });
+    BADGE_SVG_CACHE.set(key, cached);
+  }
+  return cached;
+}
+
+/**
+ * Shared cached rimless luminous alpha-glow dot SVG (48x48 source drawn at
+ * 24 px -> 2 source units = 1 CSS px). Renders a soft 14 px radial halo
+ * (`alpha 0.35 -> 0`) behind a 6 px solid core and optional 2 px white-hot
+ * center pip, with zero dark bead rim.
+ * @param {object} [options]
+ * @param {string} [options.core='#5dff8f']
+ * @param {string} [options.halo]
+ * @param {boolean} [options.pip=false]
+ * @param {number} [options.coreRadius=6]
+ * @param {number} [options.haloRadius=14]
+ * @returns {{svg: string}}
+ */
+export function glowDotSvg({
+  core = '#5dff8f',
+  halo = core,
+  pip = false,
+  coreRadius = 6,
+  haloRadius = 14,
+} = {}) {
+  const key = `glow:${core}:${halo}:${pip ? 1 : 0}:${coreRadius}:${haloRadius}`;
+  let cached = BADGE_SVG_CACHE.get(key);
+  if (!cached) {
+    const gradId = 'gd';
+    const pipEl = pip
+      ? `<circle cx="24" cy="24" r="2.2" fill="#ffffff" fill-opacity="0.95"/>`
+      : '';
+    const corePct = Math.round((coreRadius / Math.max(1, haloRadius)) * 100);
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
+      `<defs><radialGradient id="${gradId}" cx="50%" cy="50%" r="50%">` +
+      `<stop offset="0%" stop-color="${halo}" stop-opacity="0.35"/>` +
+      `<stop offset="${corePct}%" stop-color="${halo}" stop-opacity="0.35"/>` +
+      `<stop offset="100%" stop-color="${halo}" stop-opacity="0"/>` +
+      `</radialGradient></defs>` +
+      `<circle cx="24" cy="24" r="${haloRadius}" fill="url(#${gradId})"/>` +
+      `<circle cx="24" cy="24" r="${coreRadius}" fill="${core}"/>` +
+      pipEl +
+      `</svg>`;
+    cached = Object.freeze({ svg });
+    BADGE_SVG_CACHE.set(key, cached);
+  }
+  return cached;
+}
+
+/**
+ * Shared cached rimless crisp micro-dot SVG (48x48 source, zero dark rim,
+ * zero halo) for macro orbital coverage fields.
+ * @param {object} [options]
+ * @param {string} [options.fill='#a9d4ee']
+ * @param {number} [options.fillOpacity=0.55]
+ * @param {number} [options.radius=3.2]
+ * @returns {{svg: string}}
+ */
+export function crispDotSvg({
+  fill = '#a9d4ee',
+  fillOpacity = 0.55,
+  radius = 3.2,
+} = {}) {
+  const key = `crisp:${fill}:${fillOpacity}:${radius}`;
+  let cached = BADGE_SVG_CACHE.get(key);
+  if (!cached) {
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
+      `<circle cx="24" cy="24" r="${radius}" fill="${fill}" fill-opacity="${fillOpacity}"/>` +
+      `</svg>`;
+    cached = Object.freeze({ svg });
+    BADGE_SVG_CACHE.set(key, cached);
+  }
+  return cached;
+}
+
+/**
+ * Shared cached rimless hollow ring SVG (48x48 source, zero fill, zero halo,
+ * zero dark bead rim) for unverified/unknown CCTV feed kinds.
+ * @param {object} [options]
+ * @param {string} [options.stroke='#7d8b99']
+ * @param {number} [options.strokeOpacity=0.9]
+ * @param {number} [options.radius=6]
+ * @param {number} [options.strokeWidth=2.5]
+ * @returns {{svg: string}}
+ */
+export function cleanRingSvg({
+  stroke = '#7d8b99',
+  strokeOpacity = 0.9,
+  radius = 6,
+  strokeWidth = 2.5,
+} = {}) {
+  const key = `ring:${stroke}:${strokeOpacity}:${radius}:${strokeWidth}`;
+  let cached = BADGE_SVG_CACHE.get(key);
+  if (!cached) {
+    const svg =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">` +
+      `<circle cx="24" cy="24" r="${radius}" fill="none" stroke="${stroke}" stroke-opacity="${strokeOpacity}" stroke-width="${strokeWidth}"/>` +
       `</svg>`;
     cached = Object.freeze({ svg });
     BADGE_SVG_CACHE.set(key, cached);

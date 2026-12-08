@@ -405,7 +405,6 @@ export function createCountMarkers(
           );
         }
         ctx.fillText(marker.text, x, y + marker.labelY);
-        frame.recordSurfaceRect?.(rect.x, rect.y, rect.w, rect.h);
         rect.cell = marker.cell;
         hitCount++;
       }

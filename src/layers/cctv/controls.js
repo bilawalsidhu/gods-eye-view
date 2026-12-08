@@ -3,6 +3,9 @@ import { findCamera } from '../../render/rendererOf.js';
 import { stepChips } from '../../data/layerSteps.js';
 import {
   ACTIVE_FRAME_REFRESH_MS,
+  CCTV_STILL_HEX,
+  CCTV_UNKNOWN_HEX,
+  CCTV_VIDEO_HEX,
   DEFAULT_UPDATE_INTERVAL_MS,
   MIN_AUTO_HOP_SEC,
   MAX_AUTO_HOP_SEC,
@@ -171,6 +174,23 @@ export function createControls({
         layerState._gizmo?.setEnabled(false);
       }
     }
+    if (params.feedFilters && typeof params.feedFilters === 'object') {
+      let filterChanged = false;
+      for (const kind of ['video', 'still', 'unknown']) {
+        if (
+          typeof params.feedFilters[kind] === 'boolean' &&
+          layerState._feedFilters[kind] !== params.feedFilters[kind]
+        ) {
+          layerState._feedFilters[kind] = params.feedFilters[kind];
+          filterChanged = true;
+        }
+      }
+      if (filterChanged) {
+        parts.rendering.refreshHorizonCulling();
+        parts.cards.refreshAmbientCards();
+        layerState._panel?.invalidate();
+      }
+    }
     if (params.focusSelected && layerState._activeCameraId) {
       parts.navigation.focusCamera(
         layerState._activeCameraId,
@@ -236,6 +256,9 @@ export function createControls({
         calibrationMode: layerState._calibrationMode,
         autoHop: layerState._autoHop,
         autoHopSec: layerState._autoHopSec,
+        ...(presentation?.feedFilterChips
+          ? { feedFilters: { ...layerState._feedFilters } }
+          : {}),
         selectedCameraId: active?.camera.id || null,
         calibration: active?.camera
           ? {
@@ -674,18 +697,88 @@ export function createControls({
     },
 
     /**
-     * Prev and Next on the Data Layers row use navigation.stepNearbyCamera.
+     * Feed-kind filter pills (Hosted glow-dot mode) and Prev/Next step chips
+     * on the Data Layers row.
      */
     getRowControls() {
-      if (!stepsOffered()) return null;
-      return {
-        chips: stepChips(
-          'camera',
-          t('Previous camera'),
-          t('Next camera'),
-          parts.navigation.stepNearbyCamera,
-        ),
-      };
+      const chips = [];
+      if (presentation?.feedFilterChips === true) {
+        const records = layerState._records;
+        let tally = layerState._feedTallyCache;
+        if (
+          !tally ||
+          tally.records !== records ||
+          tally.length !== records.length
+        ) {
+          let video = 0;
+          let still = 0;
+          let unknown = 0;
+          for (const record of records) {
+            const kind = parts.rendering.cctvVisualFeedKind(record.camera);
+            if (kind === 'video') video++;
+            else if (kind === 'still') still++;
+            else unknown++;
+          }
+          tally = { records, length: records.length, video, still, unknown };
+          layerState._feedTallyCache = tally;
+        }
+        const filters = layerState._feedFilters;
+        const specs = [
+          {
+            kind: 'video',
+            label: t('VIDEO'),
+            title: t('Toggle live video camera feeds'),
+            swatch: CCTV_VIDEO_HEX,
+            swatchHollow: false,
+            count: tally.video,
+          },
+          {
+            kind: 'still',
+            label: t('STILL'),
+            title: t('Toggle periodic still-image camera feeds'),
+            swatch: CCTV_STILL_HEX,
+            swatchHollow: false,
+            count: tally.still,
+          },
+          {
+            kind: 'unknown',
+            label: t('UNKNOWN'),
+            title: t('Toggle cameras with unverified feed type'),
+            swatch: CCTV_UNKNOWN_HEX,
+            swatchHollow: true,
+            count: tally.unknown,
+          },
+        ];
+        for (const spec of specs) {
+          const active = filters[spec.kind] !== false;
+          const chip = {
+            id: `feed-${spec.kind}`,
+            label: spec.label,
+            active,
+            state: active ? 'active' : 'idle',
+            title: spec.title,
+            params: { feedFilters: { [spec.kind]: !active } },
+          };
+          if (active) {
+            chip.swatch = spec.swatch;
+            if (spec.swatchHollow) chip.swatchHollow = true;
+            if (spec.count > 0) chip.count = spec.count;
+          }
+          chips.push(chip);
+        }
+      }
+      if (stepsOffered()) {
+        chips.push(
+          ...stepChips(
+            'camera',
+            t('Previous camera'),
+            t('Next camera'),
+            parts.navigation.stepNearbyCamera,
+          ),
+        );
+      }
+      if (chips.length === 0) return null;
+      return { chips };
     },
 
     /**
