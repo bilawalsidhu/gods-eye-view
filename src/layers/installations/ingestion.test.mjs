@@ -145,64 +145,80 @@ test('a Places result under any name of a mapped site at its spot is not added a
   );
 });
 
-test('transient Overpass 429/503 renders tile sites immediately and preserves retry metadata if tiles also fail', async () => {
-  const box = { south: 30.3, west: -97.77, north: 30.32, east: -97.75 };
-  const tile = decodeOpenFreeMapMilitaryTile(
-    readFileSync(
-      new URL(
-        '../../data/fixtures/ofm-camp-mabry-12-935-1685.pbf',
-        import.meta.url,
+test(
+  'transient Overpass 429 and 503 render tile sites immediately and ' +
+    'preserve retry metadata on double failure',
+  async () => {
+    const box = { south: 30.3, west: -97.77, north: 30.32, east: -97.75 };
+    const tile = decodeOpenFreeMapMilitaryTile(
+      readFileSync(
+        new URL(
+          '../../data/fixtures/ofm-camp-mabry-12-935-1685.pbf',
+          import.meta.url,
+        ),
       ),
-    ),
-    12,
-    935,
-    1685,
-  );
-  let failTiles = false;
-  const scheduled = [];
-  const state = { enabled: true, viewer: {}, records: [] };
-  const source = createInstallationSource({
-    fetchImpl: async () =>
-      Response.json(
-        { reason: 'rate_limited', retryAfterMs: 15000 },
-        { status: 429 },
-      ),
-    mapTiles: {
-      clear() {},
-      async fetchBounds() {
-        if (failTiles) throw new Error('tile server down');
-        return { tiles: [tile], partial: false };
+      12,
+      935,
+      1685,
+    );
+    const cases = [
+      {
+        status: 429,
+        reason: 'rate_limited',
+        retryAfterMs: 15000,
       },
-    },
-  });
-  const ingestion = createIngestion({
-    state,
-    source,
-    services: {
-      render: { governorRequestRender() {} },
-      ground: { resolveGroundFloorCellsBounded: async () => {} },
-    },
-    parts: {
-      viewport: {
-        loadArea: () => ({ box, coverage: { kind: 'viewport' } }),
-        clearUnavailableRetry() {},
-        scheduleUnavailableRetry(ms) {
-          scheduled.push(ms);
+      {
+        status: 503,
+        reason: 'timeout',
+        retryAfterMs: 20000,
+      },
+    ];
+    for (const { status, reason, retryAfterMs } of cases) {
+      let failTiles = false;
+      const scheduled = [];
+      const state = { enabled: true, viewer: {}, records: [] };
+      const source = createInstallationSource({
+        fetchImpl: async () =>
+          Response.json({ reason, retryAfterMs }, { status }),
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            if (failTiles) throw new Error('tile server down');
+            return { tiles: [tile], partial: false };
+          },
         },
-      },
-      rendering: { renderRecords() {}, warmInstallationFloors() {} },
-    },
-  });
+      });
+      const ingestion = createIngestion({
+        state,
+        source,
+        services: {
+          render: { governorRequestRender() {} },
+          ground: { resolveGroundFloorCellsBounded: async () => {} },
+        },
+        parts: {
+          viewport: {
+            loadArea: () => ({ box, coverage: { kind: 'viewport' } }),
+            clearUnavailableRetry() {},
+            scheduleUnavailableRetry(ms) {
+              scheduled.push(ms);
+            },
+          },
+          rendering: { renderRecords() {}, warmInstallationFloors() {} },
+        },
+      });
 
-  await ingestion.loadInstallations();
-  assert.equal(state.status, 'ready');
-  assert.equal(state.failureReason, null);
-  assert.ok(state.records.length > 0);
-  assert.deepEqual(scheduled, []);
+      await ingestion.loadInstallations();
+      assert.equal(state.status, 'ready');
+      assert.equal(state.error, null);
+      assert.equal(state.failureReason, null);
+      assert.ok(state.records.length > 0);
+      assert.deepEqual(scheduled, []);
 
-  failTiles = true;
-  await ingestion.loadInstallations();
-  assert.equal(state.status, 'unavailable');
-  assert.equal(state.failureReason, 'rate_limited');
-  assert.deepEqual(scheduled, [15000]);
-});
+      failTiles = true;
+      await ingestion.loadInstallations();
+      assert.equal(state.status, 'unavailable');
+      assert.equal(state.failureReason, reason);
+      assert.deepEqual(scheduled, [retryAfterMs]);
+    }
+  },
+);

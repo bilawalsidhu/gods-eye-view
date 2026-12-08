@@ -284,84 +284,136 @@ const campMabryTile = decodeOpenFreeMapMilitaryTile(
   1685,
 );
 
-test('transient Overpass failures fall back to tiles without latching unavailability and recover on healthy requests', async () => {
-  const transientFailures = [
-    {
-      label: '429 rate_limited',
-      fail: async () =>
-        Response.json(
-          { reason: 'rate_limited', retryAfterMs: 5000 },
-          { status: 429 },
-        ),
-    },
-    {
-      label: '429 without reason',
-      fail: async () =>
-        Response.json(
-          { error: 'Rate limit exceeded' },
-          { status: 429, headers: { 'Retry-After': '5' } },
-        ),
-    },
-    {
-      label: '503 timeout',
-      fail: async () => Response.json({ reason: 'timeout' }, { status: 503 }),
-    },
-    {
-      label: '503 query_failed',
-      fail: async () =>
-        Response.json({ reason: 'query_failed' }, { status: 503 }),
-    },
-    {
-      label: '502 HTML gateway error',
-      fail: async () =>
-        new Response('<html>Bad Gateway</html>', {
-          status: 502,
-          headers: { 'Content-Type': 'text/html' },
+test(
+  'transient Overpass failures fall back to tiles without latching ' +
+    'unavailability and recover on healthy requests',
+  async () => {
+    const transientFailures = [
+      {
+        label: '429 rate_limited',
+        fail: async () =>
+          Response.json(
+            { reason: 'rate_limited', retryAfterMs: 5000 },
+            { status: 429 },
+          ),
+      },
+      {
+        label: '429 without reason',
+        fail: async () =>
+          Response.json(
+            { error: 'Rate limit exceeded' },
+            { status: 429, headers: { 'Retry-After': '5' } },
+          ),
+      },
+      {
+        label: '503 timeout',
+        fail: async () => Response.json({ reason: 'timeout' }, { status: 503 }),
+      },
+      {
+        label: '503 query_failed',
+        fail: async () =>
+          Response.json({ reason: 'query_failed' }, { status: 503 }),
+      },
+      {
+        label: '502 HTML gateway error',
+        fail: async () =>
+          new Response('<html>Bad Gateway</html>', {
+            status: 502,
+            headers: { 'Content-Type': 'text/html' },
+          }),
+      },
+      {
+        label: '504 empty gateway timeout',
+        fail: async () => new Response('', { status: 504 }),
+      },
+      {
+        label: '500 with query_failed reason',
+        fail: async () =>
+          Response.json({ reason: 'query_failed' }, { status: 500 }),
+      },
+      {
+        label: 'network TypeError',
+        fail: async () => {
+          throw new TypeError('fetch failed');
+        },
+      },
+      {
+        label: 'TimeoutError',
+        fail: async () => {
+          throw new DOMException('timed out', 'TimeoutError');
+        },
+      },
+      {
+        label: 'HTTP 200 body stream disconnect',
+        fail: async () => ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => {
+            throw new TypeError('terminated');
+          },
         }),
-    },
-    {
-      label: '504 empty gateway timeout',
-      fail: async () => new Response('', { status: 504 }),
-    },
-    {
-      label: '500 with query_failed reason',
-      fail: async () =>
-        Response.json({ reason: 'query_failed' }, { status: 500 }),
-    },
-    {
-      label: 'network TypeError',
-      fail: async () => {
-        throw new TypeError('fetch failed');
       },
-    },
-    {
-      label: 'TimeoutError',
-      fail: async () => {
-        throw new DOMException('timed out', 'TimeoutError');
-      },
-    },
-  ];
+    ];
 
-  for (const { label, fail } of transientFailures) {
-    let apiCalls = 0;
+    for (const { label, fail } of transientFailures) {
+      let apiCalls = 0;
+      let tileCalls = 0;
+      const source = createInstallationSource({
+        fetchImpl: async () => {
+          apiCalls += 1;
+          if (apiCalls === 1) return fail();
+          return Response.json({
+            elements: [
+              {
+                type: 'node',
+                id: 42,
+                lat: 30.31,
+                lon: -97.76,
+                tags: { military: 'base', name: 'Live Overpass Base' },
+              },
+            ],
+            status: 'ready',
+            retrievedAt: '2026-01-01T00:00:00Z',
+          });
+        },
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            tileCalls += 1;
+            return { tiles: [campMabryTile], partial: false };
+          },
+        },
+      });
+
+      const fallback = await source.getMappedSites(campMabryBox);
+      assert.equal(apiCalls, 1, `${label}: queried Overpass once`);
+      assert.equal(tileCalls, 1, `${label}: fell back to tiles`);
+      assert.equal(fallback.tileSource, true, `${label}: marked as tileSource`);
+      assert.equal(fallback.status, 'ready', `${label}: status ready`);
+      assert.ok(fallback.records.length > 0, `${label}: returned tile records`);
+
+      const recovered = await source.getMappedSites(campMabryBox);
+      assert.equal(
+        apiCalls,
+        2,
+        `${label}: did not latch overpassUnavailable permanently`,
+      );
+      assert.equal(tileCalls, 1, `${label}: recovered without calling tiles`);
+      assert.equal(recovered.tileSource, undefined, `${label}: live response`);
+      assert.equal(recovered.records[0].name, 'Live Overpass Base');
+    }
+  },
+);
+
+test('Hosted access denials and malformed 200 JSON reject with zero tile requests', async () => {
+  // 1. Thrown sign-in / auth Error must not fall back to tiles.
+  {
     let tileCalls = 0;
+    const authError = new Error('Sign in to access layer data');
     const source = createInstallationSource({
       fetchImpl: async () => {
-        apiCalls += 1;
-        if (apiCalls === 1) return fail();
-        return Response.json({
-          elements: [
-            {
-              type: 'node',
-              id: 42,
-              lat: 30.31,
-              lon: -97.76,
-              tags: { military: 'base', name: 'Live Overpass Base' },
-            },
-          ],
-          status: 'ready',
-          retrievedAt: '2026-01-01T00:00:00Z',
-        });
+        throw authError;
       },
       mapTiles: {
         clear() {},
@@ -371,27 +423,65 @@ test('transient Overpass failures fall back to tiles without latching unavailabi
         },
       },
     });
-
-    const fallback = await source.getMappedSites(campMabryBox);
-    assert.equal(apiCalls, 1, `${label}: queried Overpass once`);
-    assert.equal(tileCalls, 1, `${label}: fell back to tiles`);
-    assert.equal(fallback.tileSource, true, `${label}: marked as tileSource`);
-    assert.equal(fallback.status, 'ready', `${label}: status ready`);
-    assert.ok(fallback.records.length > 0, `${label}: returned tile records`);
-
-    const recovered = await source.getMappedSites(campMabryBox);
-    assert.equal(
-      apiCalls,
-      2,
-      `${label}: did not latch overpassUnavailable permanently`,
+    await assert.rejects(
+      source.getMappedSites(campMabryBox),
+      (error) => error === authError,
     );
-    assert.equal(tileCalls, 1, `${label}: recovered without calling tiles`);
-    assert.equal(recovered.tileSource, undefined, `${label}: live response`);
-    assert.equal(recovered.records[0].name, 'Live Overpass Base');
+    assert.equal(tileCalls, 0);
   }
-});
 
-test('non-transient HTTP denials reject without falling back to tiles', async () => {
+  // 2. HTTP 403 carrying reason: 'timeout' must not fall back to tiles.
+  {
+    let tileCalls = 0;
+    const source = createInstallationSource({
+      fetchImpl: async () =>
+        Response.json({ reason: 'timeout' }, { status: 403 }),
+      mapTiles: {
+        clear() {},
+        async fetchBounds() {
+          tileCalls += 1;
+          return { tiles: [campMabryTile], partial: false };
+        },
+      },
+    });
+    await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
+      assert.equal(error.status, 403);
+      assert.equal(error.failureReason, 'unavailable');
+      return true;
+    });
+    assert.equal(tileCalls, 0);
+  }
+
+  // 3. Hosted 503 VIEWER_PASS_UNAVAILABLE must not fall back to tiles.
+  {
+    let tileCalls = 0;
+    const source = createInstallationSource({
+      fetchImpl: async () =>
+        Response.json(
+          {
+            error: 'Viewing is unavailable right now',
+            code: 'VIEWER_PASS_UNAVAILABLE',
+          },
+          { status: 503 },
+        ),
+      mapTiles: {
+        clear() {},
+        async fetchBounds() {
+          tileCalls += 1;
+          return { tiles: [campMabryTile], partial: false };
+        },
+      },
+    });
+    await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
+      assert.equal(error.status, 503);
+      assert.equal(error.code, 'VIEWER_PASS_UNAVAILABLE');
+      assert.equal(error.failureReason, 'unavailable');
+      return true;
+    });
+    assert.equal(tileCalls, 0);
+  }
+
+  // 4. Plain non-transient HTTP denials still reject without tile fallback.
   for (const status of [400, 401, 403, 500]) {
     let tileCalls = 0;
     const source = createInstallationSource({
@@ -406,22 +496,17 @@ test('non-transient HTTP denials reject without falling back to tiles', async ()
     });
     await assert.rejects(
       source.getMappedSites(campMabryBox),
-      (error) => error.failureReason === 'unavailable',
+      (error) =>
+        error.status === status && error.failureReason === 'unavailable',
     );
     assert.equal(tileCalls, 0, `HTTP ${status} must not fall back to tiles`);
   }
-});
 
-test('AbortError propagates cleanly without masking cancellation before or during tile fallback', async () => {
-  // 1. Cancelled during Overpass fetch.
+  // 5. Malformed HTTP 200 JSON stays a SyntaxError without tile fallback.
   {
     let tileCalls = 0;
-    const controller = new AbortController();
     const source = createInstallationSource({
-      fetchImpl: async (_url, { signal }) => {
-        controller.abort();
-        signal.throwIfAborted();
-      },
+      fetchImpl: async () => new Response('{bad json', { status: 200 }),
       mapTiles: {
         clear() {},
         async fetchBounds() {
@@ -430,127 +515,261 @@ test('AbortError propagates cleanly without masking cancellation before or durin
         },
       },
     });
-    await assert.rejects(
-      source.getMappedSites(campMabryBox, { signal: controller.signal }),
-      { name: 'AbortError' },
-    );
-    assert.equal(tileCalls, 0);
-  }
-
-  // 2. Cancelled while parsing a transient error response body.
-  {
-    let tileCalls = 0;
-    const controller = new AbortController();
-    const source = createInstallationSource({
-      fetchImpl: async () => ({
-        ok: false,
-        status: 503,
-        headers: new Headers(),
-        json: async () => {
-          controller.abort();
-          return { reason: 'timeout' };
-        },
-      }),
-      mapTiles: {
-        clear() {},
-        async fetchBounds() {
-          tileCalls += 1;
-          return { tiles: [campMabryTile], partial: false };
-        },
-      },
+    await assert.rejects(source.getMappedSites(campMabryBox), {
+      name: 'SyntaxError',
     });
-    await assert.rejects(
-      source.getMappedSites(campMabryBox, { signal: controller.signal }),
-      { name: 'AbortError' },
-    );
     assert.equal(tileCalls, 0);
-  }
-
-  // 3. Cancelled while tile fallback is in flight.
-  {
-    const controller = new AbortController();
-    const source = createInstallationSource({
-      fetchImpl: async () =>
-        Response.json({ reason: 'timeout' }, { status: 503 }),
-      mapTiles: {
-        clear() {},
-        async fetchBounds(_box, { signal }) {
-          controller.abort();
-          signal.throwIfAborted();
-        },
-      },
-    });
-    await assert.rejects(
-      source.getMappedSites(campMabryBox, { signal: controller.signal }),
-      { name: 'AbortError' },
-    );
   }
 });
 
-test('if tile fallback also fails after a transient Overpass error, the original error surfaces with honest metadata', async () => {
-  // 1. Structured Overpass 503 timeout + retryAfterMs.
-  {
-    const source = createInstallationSource({
-      fetchImpl: async () =>
-        Response.json(
-          { reason: 'timeout', retryAfterMs: 12000 },
-          { status: 503 },
-        ),
-      mapTiles: {
-        clear() {},
-        async fetchBounds() {
-          throw new Error('tile server down');
+test(
+  'cancellation preserves caller abort reason, cancels unread bodies, ' +
+    'and keeps independent AbortErrors',
+  async () => {
+    // 1. Caller aborts with a custom reason while fetch rejects with TypeError.
+    {
+      let tileCalls = 0;
+      const controller = new AbortController();
+      const customReason = new Error('viewport superseded');
+      const source = createInstallationSource({
+        fetchImpl: async () => {
+          controller.abort(customReason);
+          throw new TypeError('fetch failed');
         },
-      },
-    });
-    await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
-      assert.equal(error.message, 'Installation context unavailable');
-      assert.equal(error.failureReason, 'timeout');
-      assert.equal(error.retryAfterMs, 12000);
-      assert.equal(error.retryable, true);
-      return true;
-    });
-  }
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            tileCalls += 1;
+            return { tiles: [campMabryTile], partial: false };
+          },
+        },
+      });
+      await assert.rejects(
+        source.getMappedSites(campMabryBox, { signal: controller.signal }),
+        (error) => error === customReason,
+      );
+      assert.equal(tileCalls, 0);
+    }
 
-  // 2. Proxy 429 rate-limit with Retry-After header and no body.reason.
-  {
-    const source = createInstallationSource({
-      fetchImpl: async () =>
-        Response.json(
-          { error: 'Rate limit exceeded' },
-          { status: 429, headers: { 'Retry-After': '5' } },
-        ),
-      mapTiles: {
-        clear() {},
-        async fetchBounds() {
-          throw new Error('tile server down');
+    // 2. Caller aborts after response headers arrive: body is cancelled.
+    {
+      let tileCalls = 0;
+      let bodyCancelled = false;
+      const controller = new AbortController();
+      const customReason = new Error('aborted before body');
+      const source = createInstallationSource({
+        fetchImpl: async () => {
+          controller.abort(customReason);
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            body: {
+              cancel: async () => {
+                bodyCancelled = true;
+              },
+            },
+            json: async () => assert.fail('must not read abandoned body'),
+          };
         },
-      },
-    });
-    await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
-      assert.equal(error.failureReason, 'rate_limited');
-      assert.equal(error.retryAfterMs, 5000);
-      return true;
-    });
-  }
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            tileCalls += 1;
+            return { tiles: [campMabryTile], partial: false };
+          },
+        },
+      });
+      await assert.rejects(
+        source.getMappedSites(campMabryBox, { signal: controller.signal }),
+        (error) => error === customReason,
+      );
+      assert.equal(bodyCancelled, true);
+      assert.equal(tileCalls, 0);
+    }
 
-  // 3. Transient network error from fetchImpl.
-  {
-    const networkError = new TypeError('fetch failed');
-    const source = createInstallationSource({
-      fetchImpl: async () => {
-        throw networkError;
-      },
-      mapTiles: {
-        clear() {},
-        async fetchBounds() {
-          throw new Error('tile server down');
+    // 3. Cancelled while parsing a transient error response body.
+    {
+      let tileCalls = 0;
+      let bodyCancelled = false;
+      const controller = new AbortController();
+      const source = createInstallationSource({
+        fetchImpl: async () => ({
+          ok: false,
+          status: 503,
+          headers: new Headers(),
+          body: {
+            cancel: async () => {
+              bodyCancelled = true;
+            },
+          },
+          json: async () => {
+            controller.abort();
+            return { reason: 'timeout' };
+          },
+        }),
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            tileCalls += 1;
+            return { tiles: [campMabryTile], partial: false };
+          },
         },
-      },
-    });
-    await assert.rejects(
-      source.getMappedSites(campMabryBox),
-      (error) => error === networkError,
-    );
-  }
-});
+      });
+      await assert.rejects(
+        source.getMappedSites(campMabryBox, { signal: controller.signal }),
+        { name: 'AbortError' },
+      );
+      assert.equal(bodyCancelled, true);
+      assert.equal(tileCalls, 0);
+    }
+
+    // 4. Caller aborts while tile fallback is in flight (even if tiles throw TypeError).
+    {
+      const controller = new AbortController();
+      const customReason = new Error('aborted during fallback');
+      const source = createInstallationSource({
+        fetchImpl: async () =>
+          Response.json({ reason: 'timeout' }, { status: 503 }),
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            controller.abort(customReason);
+            throw new TypeError('tile socket closed');
+          },
+        },
+      });
+      await assert.rejects(
+        source.getMappedSites(campMabryBox, { signal: controller.signal }),
+        (error) => error === customReason,
+      );
+    }
+
+    // 5. Independent AbortError without caller signal propagates cleanly.
+    {
+      let tileCalls = 0;
+      const independentAbort = new DOMException('aborted', 'AbortError');
+      const source = createInstallationSource({
+        fetchImpl: async () => {
+          throw independentAbort;
+        },
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            tileCalls += 1;
+            return { tiles: [campMabryTile], partial: false };
+          },
+        },
+      });
+      await assert.rejects(
+        source.getMappedSites(campMabryBox),
+        (error) => error === independentAbort,
+      );
+      assert.equal(tileCalls, 0);
+    }
+  },
+);
+
+test(
+  'double failure surfaces original Overpass status, reason, ' +
+    'and Retry-After metadata',
+  async () => {
+    // 1. Structured Overpass 503 timeout + body retryAfterMs vs delta-seconds header.
+    {
+      const source = createInstallationSource({
+        fetchImpl: async () =>
+          Response.json(
+            { reason: 'timeout', retryAfterMs: 12000 },
+            { status: 503, headers: { 'Retry-After': '5' } },
+          ),
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            throw new Error('tile server down');
+          },
+        },
+      });
+      await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
+        assert.equal(error.message, 'Installation context unavailable');
+        assert.equal(error.status, 503);
+        assert.equal(error.failureReason, 'timeout');
+        assert.equal(error.retryAfterMs, 12000);
+        assert.equal(error.retryable, true);
+        return true;
+      });
+    }
+
+    // 2. HTML 503 gateway failure preserves status and HTTP-date Retry-After.
+    {
+      const retryDate = new Date(Date.now() + 30_000).toUTCString();
+      const source = createInstallationSource({
+        fetchImpl: async () =>
+          new Response('<html>Service Unavailable</html>', {
+            status: 503,
+            headers: {
+              'Content-Type': 'text/html',
+              'Retry-After': retryDate,
+            },
+          }),
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            throw new Error('tile server down');
+          },
+        },
+      });
+      await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
+        assert.equal(error.status, 503);
+        assert.equal(error.failureReason, 'unavailable');
+        assert.ok(
+          error.retryAfterMs >= 25_000 && error.retryAfterMs <= 35_000,
+          `expected HTTP-date Retry-After near 30s, got ${error.retryAfterMs}`,
+        );
+        return true;
+      });
+    }
+
+    // 3. Proxy 429 rate-limit with delta-seconds Retry-After and smaller bodyMs.
+    {
+      const source = createInstallationSource({
+        fetchImpl: async () =>
+          Response.json(
+            { error: 'Rate limit exceeded', retryAfterMs: 2000 },
+            { status: 429, headers: { 'Retry-After': '5' } },
+          ),
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            throw new Error('tile server down');
+          },
+        },
+      });
+      await assert.rejects(source.getMappedSites(campMabryBox), (error) => {
+        assert.equal(error.status, 429);
+        assert.equal(error.failureReason, 'rate_limited');
+        assert.equal(error.retryAfterMs, 5000);
+        return true;
+      });
+    }
+
+    // 4. Transient network error from fetchImpl.
+    {
+      const networkError = new TypeError('fetch failed');
+      const source = createInstallationSource({
+        fetchImpl: async () => {
+          throw networkError;
+        },
+        mapTiles: {
+          clear() {},
+          async fetchBounds() {
+            throw new Error('tile server down');
+          },
+        },
+      });
+      await assert.rejects(
+        source.getMappedSites(campMabryBox),
+        (error) => error === networkError,
+      );
+    }
+  },
+);
