@@ -91,7 +91,6 @@ import orStatewideImagery from './entries/or-statewide-imagery.json' with { type
 import paStatewideImagery from './entries/pa-statewide-imagery.json' with { type: 'json' };
 import plOrtofotomapa from './entries/pl-ortofotomapa.json' with { type: 'json' };
 import pnoaMa from './entries/pnoa-ma.json' with { type: 'json' };
-import pnoaTrueOrtho from './entries/pnoa-true-ortho.json' with { type: 'json' };
 import portlandMetroOr from './entries/portland-metro-or.json' with { type: 'json' };
 import ptDgtOrtos from './entries/pt-dgt-ortos.json' with { type: 'json' };
 import riStatewideImagery from './entries/ri-statewide-imagery.json' with { type: 'json' };
@@ -191,7 +190,6 @@ export const LIBRARY_MANIFESTS = Object.freeze([
   paStatewideImagery,
   plOrtofotomapa,
   pnoaMa,
-  pnoaTrueOrtho,
   portlandMetroOr,
   ptDgtOrtos,
   riStatewideImagery,
