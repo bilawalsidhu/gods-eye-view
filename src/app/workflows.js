@@ -251,18 +251,28 @@ export function viewOf(bounds) {
 }
 
 /**
- * Where Recent Imagery looks for a run's place: a drawn line or shape's box
- * or the view's (`bounds`), or the point it runs on (`lat`, `lon`).
+ * Where Recent Imagery looks for a run's place: a drawn line or shape's box,
+ * the view's, or a selected site's outline (`bounds`), or the point it runs
+ * on (`lat`, `lon`).
  * @param {?object} scope
  * @returns {?({bounds: object} | {lat: number, lon: number})}
  */
 export function imageryPlace(scope) {
   if (!scope) return null;
-  const bounds = scopeBox(scope);
+  const bounds = scopeBox(scope) ?? outlineOf(scope);
   if (bounds) return { bounds };
   const at = scopePoint(scope);
   return at && Number.isFinite(at.lat) && Number.isFinite(at.lon)
     ? { lat: at.lat, lon: at.lon }
+    : null;
+}
+
+/** A selected site's outline box (runScopes' `bounds`), or null. */
+function outlineOf(scope) {
+  const box = scope.kind === 'entity' ? scope.bounds : null;
+  return box &&
+    [box.west, box.south, box.east, box.north].every(Number.isFinite)
+    ? { west: box.west, south: box.south, east: box.east, north: box.north }
     : null;
 }
 

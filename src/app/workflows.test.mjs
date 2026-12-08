@@ -472,6 +472,29 @@ test('Recent Imagery looks at a drawn shape’s box, the view, or the point a ru
   assert.equal(imageryPlace(null), null);
 });
 
+test('Recent Imagery looks at a selected site’s whole outline, not a box at its centre', () => {
+  const bounds = { west: -120.6, south: 39.7, east: -120.1, north: 40.1 };
+  assert.deepEqual(
+    imageryPlace({
+      kind: 'entity',
+      layer: 'wildfires',
+      id: 'park',
+      position: { lat: 39.9, lon: -120.35 },
+      bounds,
+    }),
+    { bounds },
+  );
+  // An outline with a missing edge is no box: the point stays.
+  assert.deepEqual(
+    imageryPlace({
+      kind: 'entity',
+      position: { lat: 3, lon: 4 },
+      bounds: { west: 1, south: 2, east: 5 },
+    }),
+    { lat: 3, lon: 4 },
+  );
+});
+
 test('Image on a past pass shows that satellite’s day over the run’s own place', async (t) => {
   const pinia = createPinia();
   const shown = [];
