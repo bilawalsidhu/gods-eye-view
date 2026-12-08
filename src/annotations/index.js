@@ -19,6 +19,53 @@ function isEditableTarget(target) {
 }
 
 /**
+ * A click on a mark's label: it selects the mark, and on a shape the person
+ * drew it also opens the shape's card in Context, as Draw's details button
+ * does.
+ * @param {{select?: (id: string) => boolean, list: () => object[]}|null} engine
+ * @param {string} id
+ * @param {Document|undefined} [doc]
+ */
+export function selectMarkFromLabel(engine, id, doc = globalThis.document) {
+  if (!engine?.select?.(id)) return;
+  if (engine.list().some((mark) => mark.id === id && mark.manual === true))
+    doc?.dispatchEvent?.(
+      new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id } }),
+    );
+}
+
+/**
+ * What the annotation pill by the search bar shows for the visible marks:
+ * the transient search outline (Keep or Dismiss), and how many outlines
+ * from search or voice are kept, in the last one's colour. Shapes drawn by
+ * hand are not counted: Context lists them (Inspect's Drawn shapes).
+ * @param {object[]} visible The board's marks that are not hidden.
+ */
+export function annotationPill(visible) {
+  let transientMark = null;
+  let keptCount = 0;
+  let keptColorCss = annotationColorCss('primary');
+  for (const anno of visible) {
+    if (anno.transient) {
+      transientMark = {
+        id: anno.id,
+        label: anno.label || '',
+        colorCss: annotationColorCss(anno.color),
+      };
+    } else if (!anno.manual) {
+      keptCount += 1;
+      keptColorCss = annotationColorCss(anno.color);
+    }
+  }
+  return {
+    totalCount: keptCount + (transientMark ? 1 : 0),
+    keptCount,
+    keptColorCss,
+    transientMark,
+  };
+}
+
+/**
  * Create the map-annotation engine over the hybrid renderer (world-space footprints,
  * screen-space callouts) and expose it as `window.__gevAnnotations`.
  *
@@ -37,17 +84,7 @@ export function initAnnotations({
   let engine = null;
   const renderer = createHybridAnnotationRenderer(viewer, {
     screen: {
-      // A click on a mark's label selects it; on a shape the person drew it
-      // also opens the shape's card in Context, as Draw's details button does.
-      onSelectMark: (id) => {
-        if (!engine?.select?.(id)) return;
-        if (
-          engine.list().some((mark) => mark.id === id && mark.manual === true)
-        )
-          globalThis.document?.dispatchEvent?.(
-            new CustomEvent(DRAW_MARK_DETAILS_EVENT, { detail: { id } }),
-          );
-      },
+      onSelectMark: (id) => selectMarkFromLabel(engine, id),
     },
   });
   engine = createAnnotationEngine({
@@ -79,30 +116,13 @@ export function initAnnotations({
 
   const publishHud = () => {
     const visible = engine.list().filter((anno) => !anno.hidden);
-    let transientMark = null;
-    let keptCount = 0;
-    let keptColorCss = annotationColorCss('primary');
-    for (const anno of visible) {
-      if (anno.transient) {
-        transientMark = {
-          id: anno.id,
-          label: anno.label || '',
-          colorCss: annotationColorCss(anno.color),
-        };
-      } else {
-        keptCount += 1;
-        keptColorCss = annotationColorCss(anno.color);
-      }
-    }
-    lastTransientId = transientMark?.id ?? null;
+    const pill = annotationPill(visible);
+    lastTransientId = pill.transientMark?.id ?? null;
     const undoCount = visible.length === 0 ? engine.undoCount() : 0;
     if (undoCount > 0) armUndoTimer();
     else stopUndoTimer();
     store.publishHud({
-      totalCount: visible.length,
-      keptCount,
-      keptColorCss,
-      transientMark,
+      ...pill,
       selectedId: engine.getSelectedId(),
       undoCount,
     });

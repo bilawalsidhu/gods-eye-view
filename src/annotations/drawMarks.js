@@ -407,9 +407,13 @@ function actionLabel(action, title) {
   }
 }
 
+/** A mark's type as a drawn shape's kind: `area`, `line` or `point`. */
+const DRAWN_KIND = Object.freeze({ area: 'area', route: 'line', pin: 'point' });
+
 /**
- * The rows for the hand-drawn marks on the board, in board order. Text is
- * worded here, in the current language; the view only lays it out.
+ * The rows for the hand-drawn marks on the board, in board order, each with
+ * its kind (`area`, `line`, `point`). Text is worded here, in the current
+ * language; the view only lays it out.
  * @param {object[]} marks The engine's `list()`.
  * @param {ReturnType<typeof drawMarkActions>} [actions] The application's row actions.
  * @param {Map<string, {busy: boolean, text: string}>} [notes] What an action said on a shape.
@@ -424,6 +428,7 @@ export function presentDrawMarks(marks = [], actions = [], notes = new Map()) {
       const offered = drawMarkActionsFor(mark, actions).actions;
       return {
         id: mark.id,
+        kind: DRAWN_KIND[mark.type] || 'point',
         title,
         name: mark.name || '',
         placeholder: fallback,
