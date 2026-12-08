@@ -339,7 +339,12 @@ test('a pass row counts down to its start, shows what is left while it lasts, th
     },
   });
   await settle();
-  const counts = [...document.querySelectorAll('.run-detail__countdown')];
+  // The next-pass card on top counts down too; the rows follow it.
+  const card = document.querySelector('[data-run-next-pass]');
+  assert.match(card.textContent, /Up now · (9|10):\d\d left/);
+  const counts = [
+    ...document.querySelectorAll('.run-detail__countdown'),
+  ].filter((el) => !el.closest('[data-run-next-pass]'));
   assert.match(counts[0].textContent, /^Up now · (9|10):\d\d left$/);
   assert.ok(counts[0].classList.contains('run-detail__countdown--now'));
   assert.equal(counts[1].textContent, '3 h ago');
