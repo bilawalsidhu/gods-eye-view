@@ -264,7 +264,7 @@ export function createApplicationCatalog({
           localGeoJsonServices,
           layerPresentation?.infrastructure,
         ),
-        createApplicationCables({ source: sources.cables }),
+        createApplicationCables({ source: sources.cables, surface }),
         createApplicationRail({
           surface,
           source: sources.rail,
