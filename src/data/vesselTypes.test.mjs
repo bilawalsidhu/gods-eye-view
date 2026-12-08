@@ -668,3 +668,16 @@ test('a bulk carrier and an accommodation barge are not tankers', () => {
     'other',
   );
 });
+
+test('AIS unavailable altitude sentinel 4095 does not classify a vessel as aircraft, while sarAircraft stays aircraft', () => {
+  assert.equal(nonVesselKind({ mmsi: '31937', altitudeM: 4095 }), null);
+  assert.equal(isVessel({ mmsi: '31937', altitudeM: 4095 }), true);
+  assert.equal(nonVesselKind({ mmsi: '31937', altitudeM: 4094 }), 'aircraft');
+  assert.equal(nonVesselKind({ mmsi: '31937', altitudeM: 0 }), 'aircraft');
+  assert.equal(
+    nonVesselKind({ mmsi: '31937', sarAircraft: true, altitudeM: 4095 }),
+    'aircraft',
+  );
+  assert.equal(nonVesselKind({ type: 'Helicopter  Support', mmsi: SHIP }), null);
+  assert.equal(nonVesselKind({ type: 'Landing  Helicopter', mmsi: SHIP }), null);
+});

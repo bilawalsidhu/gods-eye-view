@@ -1795,7 +1795,9 @@ function modelSubject(layerId, kind, record) {
       destination: text(record.destination) || null,
       virtual: record.virtual === true,
       ...(record.sarAircraft === true && { sarAircraft: true }),
-      ...(finite(record.altitudeM) !== null && { altitudeM: record.altitudeM }),
+      ...(finite(record.altitudeM) !== null &&
+        record.altitudeM >= 0 &&
+        record.altitudeM < 4095 && { altitudeM: record.altitudeM }),
       length: finite(record.length),
       beam: finite(record.beam),
       name: text(record.name) || null,

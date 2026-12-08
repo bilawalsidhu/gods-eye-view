@@ -417,6 +417,9 @@ function typeNamesVessel(text) {
  *   virtual?: boolean, sarAircraft?: boolean, altitudeM?: number|null}} [vessel]
  * @returns {'aid'|'station'|'platform'|'aircraft'|'beacon'|null}
  */
+/** AIS Message 9 unavailable-altitude sentinel (ITU-R M.1371-5: 4095 m). */
+const AIS_ALTITUDE_UNAVAILABLE_M = 4095;
+
 export function nonVesselKind({
   type,
   typeBroad,
@@ -440,7 +443,8 @@ export function nonVesselKind({
     (sarAircraft === true ||
       (typeof altitudeM === 'number' &&
         Number.isFinite(altitudeM) &&
-        altitudeM >= 0))
+        altitudeM >= 0 &&
+        altitudeM < AIS_ALTITUDE_UNAVAILABLE_M))
   )
     return 'aircraft';
   for (const value of [type, typeBroad]) {

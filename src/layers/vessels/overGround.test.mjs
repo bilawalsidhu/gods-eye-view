@@ -4,7 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { observation, setupVesselLayer } from './vesselLayerFixture.mjs';
 import { createGroundFloor } from '../../services/groundFloor.js';
-import { vesselSnapshot } from '../../sources/live/vessels.js';
+import {
+  normalizeVesselObservation,
+  vesselSnapshot,
+} from '../../sources/live/vessels.js';
+import { nonVesselKind } from '../../data/vesselTypes.js';
 import { toLonLatH } from '../../geo/ellipsoid.js';
 import * as Cesium from 'cesium';
 import { STATION_FLOOR_MAX_REFUSALS, VESSEL_LIFT_M } from './policy.js';
@@ -839,4 +843,75 @@ test("the follow camera holds while a followed station's ground is not known, no
     Cesium.Cartesian3.equals(followedAt(), provisional),
     'at its drawn item',
   );
+});
+
+test('AIS altitude sentinel 4095 is rejected at the snapshot boundary and analyst record while sarAircraft survives independently', async () => {
+  const sentinelObs = normalizeVesselObservation({
+    mmsi: '31937',
+    name: 'SHIP 31937',
+    lat: 54.5,
+    lon: 10.2,
+    type: '',
+    altitude: 4095,
+    last_position_epoch: 500,
+  });
+  assert.equal(sentinelObs.altitudeM, null);
+  assert.equal(sentinelObs.altitudeDatum, 'sea-surface');
+  assert.equal(nonVesselKind(sentinelObs), null);
+
+  const sarNoAltObs = normalizeVesselObservation({
+    mmsi: '31938',
+    name: 'SAR 31938',
+    lat: 54.6,
+    lon: 10.3,
+    type: '',
+    altitude: 4095,
+    sarAircraft: true,
+    last_position_epoch: 500,
+  });
+  assert.equal(sarNoAltObs.altitudeM, null);
+  assert.equal(sarNoAltObs.sarAircraft, true);
+  assert.equal(nonVesselKind(sarNoAltObs), 'aircraft');
+
+  const { layer, record } = await setupVesselLayer([sentinelObs, sarNoAltObs]);
+  // Also simulate a raw 4095 injected onto a stored record to verify queries/context reject it.
+  const storedSentinel = record('31937');
+  storedSentinel.altitudeM = 4095;
+
+  const layerEntry = {
+    id: 'ais-live-vessels',
+    name: 'Vessels',
+    enabled: true,
+    module: layer,
+  };
+  const fakeManager = {
+    getLayer: (id) => (id === 'ais-live-vessels' ? layerEntry : null),
+    getLayerEntries: () => [['ais-live-vessels', layerEntry]],
+    layers: new Map([['ais-live-vessels', layerEntry]]),
+  };
+  const analyst = layer.getAnalystRecords();
+  const sentinelAnalyst = analyst.find((r) => r.mmsi === '31937');
+  assert.equal(sentinelAnalyst.altitudeM, undefined);
+  assert.equal(sentinelAnalyst.vesselCategory, 'other');
+  assert.equal(resolveVesselCategoryForRecord(sentinelAnalyst), 'other');
+  assert.equal(matchesVesselCategory(sentinelAnalyst, 'service'), false);
+  const sentinelCard = describeEntity(fakeManager, {
+    layerId: 'ais-live-vessels',
+    id: 'SHIP 31937',
+  });
+  assert.equal(sentinelCard?.modelSubject?.altitudeM, undefined);
+  assert.equal(nonVesselKind(sentinelCard?.modelSubject), null);
+
+  const sarAnalyst = analyst.find((r) => r.mmsi === '31938');
+  assert.equal(sarAnalyst.altitudeM, undefined);
+  assert.equal(sarAnalyst.sarAircraft, true);
+  assert.equal(sarAnalyst.vesselCategory, 'service');
+  assert.equal(matchesVesselCategory(sarAnalyst, 'service'), true);
+  const sarCard = describeEntity(fakeManager, {
+    layerId: 'ais-live-vessels',
+    id: 'SAR 31938',
+  });
+  assert.equal(sarCard?.modelSubject?.altitudeM, undefined);
+  assert.equal(sarCard?.modelSubject?.sarAircraft, true);
+  assert.equal(nonVesselKind(sarCard?.modelSubject), 'aircraft');
 });
