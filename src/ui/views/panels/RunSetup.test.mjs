@@ -176,6 +176,35 @@ test('Runs on offers New area with the shapes that fit; it draws one and comes b
   assert.equal(Boolean($('[data-new-area-shape]')), false, 'the shapes fold away');
 });
 
+test('New area’s colour: a circle at the end of the shapes opens Draw’s colours in a line; one picked closes it', async (t) => {
+  const { store, display } = mount(t);
+  display.publishDraw({ active: false, color: 'primary' });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const select = $('.workflow-scope__select');
+  select.value = '__new_area';
+  select.dispatchEvent(new Event('change'));
+  await nextTick();
+  const circle = $('.run-setup__new-area-shapes [data-new-area-color]');
+  assert.equal(Boolean(circle), true, 'in the shapes’ row');
+  assert.equal(circle.getAttribute('aria-label'), 'Colour of the new area');
+  assert.equal(circle.getAttribute('aria-expanded'), 'false');
+  assert.equal(Boolean($('.run-setup__colors')), false);
+  circle.click();
+  await nextTick();
+  assert.equal(circle.getAttribute('aria-expanded'), 'true');
+  const swatches = $$('.run-setup__colors [role="radio"]');
+  assert.deepEqual(
+    swatches.map((el) => el.dataset.color),
+    ['primary', 'amber', 'cyan', 'green', 'red'],
+  );
+  $('.run-setup__colors [data-color="green"]').click();
+  await nextTick();
+  assert.equal(store.newAreaColor, 'green');
+  assert.equal(Boolean($('.run-setup__colors')), false, 'the line closes');
+  assert.equal($('[data-new-area-color]').dataset.color, 'green');
+});
+
 test('Cancel drawing puts Setup back on the place it had', async (t) => {
   const { store, display } = mount(t);
   let finish;

@@ -79,16 +79,25 @@ export function runName(run) {
 }
 
 /**
- * A passes run's next pass: its first coming-up pass that is not over at
- * `now` (the list keeps them soonest first), or null.
+ * A passes run's next pass: of its coming-up passes not over at `now`, the
+ * one that starts soonest (a pass under way first), or null. The list groups
+ * a constellation's satellites, so its order is not always the passes'.
  */
 export function nextPassOf(run, now = Date.now()) {
+  let best = null;
+  let bestFrom = Infinity;
   for (const item of run?.evidence ?? []) {
     if (item.section !== 'upcoming' || !item.window) continue;
     const to = Date.parse(item.window.to);
-    if (!Number.isFinite(to) || to >= now) return item;
+    if (Number.isFinite(to) && to < now) continue;
+    const parsed = Date.parse(item.window.from);
+    const from = Number.isFinite(parsed) ? parsed : Infinity;
+    if (!best || from < bestFrom) {
+      best = item;
+      bestFrom = from;
+    }
   }
-  return null;
+  return best;
 }
 
 /**
