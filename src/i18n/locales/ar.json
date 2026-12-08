@@ -5401,5 +5401,20 @@
   "That rectangle has no area — drag further.": "هذا المستطيل بلا مساحة — اسحب أبعد.",
   "Rectangle": "مستطيل",
   "Freehand": "رسم حر",
-  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء"
+  "Draw on the world: click points (double-click or Enter finishes), or drag a rectangle or a freehand outline; Esc cancels": "ارسم على العالم: انقر النقاط (النقر المزدوج أو Enter للإنهاء)، أو اسحب مستطيلًا أو مخططًا حرًا؛ Esc للإلغاء",
+  "CLASSIFIED": "سرية",
+  "Military and intelligence satellites no official catalog lists, tracked by amateur observers": "أقمار صناعية عسكرية واستخباراتية لا يدرجها أي فهرس رسمي، يرصدها هواة",
+  "Classified": "سرية",
+  "{count} video": "{count} فيديو",
+  "{count} still": "{count} ثابتة",
+  "{count} unknown": "{count} غير معروف",
+  "Click to zoom in": "انقر للتقريب",
+  "Live video feed": "بث فيديو مباشر",
+  "Still snapshot feed": "بث لقطات ثابتة",
+  "Feed type unverified": "نوع البث غير مؤكد",
+  "VIDEO": "فيديو",
+  "Toggle live video camera feeds": "تبديل بث كاميرات الفيديو المباشر",
+  "STILL": "ثابتة",
+  "Toggle periodic still-image camera feeds": "تبديل بث الكاميرات ذات الصور الثابتة الدورية",
+  "Toggle cameras with unverified feed type": "تبديل الكاميرات ذات نوع البث غير المؤكد"
 }

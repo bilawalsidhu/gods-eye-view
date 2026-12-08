@@ -1,5 +1,10 @@
 import { fromDegrees, fromDegreesInto } from '../../geo/ellipsoid.js';
-import { drawOf, findCamera } from '../../render/rendererOf.js';
+import {
+  canvasOf,
+  drawOf,
+  findCamera,
+  findFrame,
+} from '../../render/rendererOf.js';
 import { heightsOf } from '../../queries/heights.js';
 import { worldClock } from '../../time/worldClock.js';
 import {
@@ -11,11 +16,23 @@ import {
   isTrackingSelectionGesture,
 } from '../../data/trackingClickGesture.js';
 import {
+  SPATIAL_FACILITY_LOD_SWITCH_PX,
+  SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+  SPATIAL_STEM_WIDTH_PX,
+  attenuatedStemMetrics,
+} from '../../data/spatialHierarchy.js';
+import { microDotSvg, tacticalBadgeSvg } from '../../data/geojsonPins.js';
+import { spriteDrawOrder } from '../../data/spriteOrder.js';
+import { shouldRecomputeInfraLod } from '../../data/localGeojsonLod.js';
+import {
   EARTHQUAKE_OVERLAY_SOURCE_ID,
   EARTHQUAKE_OVERLAY_COHORT_LIMIT,
   EARTHQUAKE_OVERLAY_COLLISION_CAPACITY,
   depthColor,
   depthAccent,
+  depthHudAccent,
+  depthHudRgba,
   createEarthquakeOverlayEntry,
   selectEarthquakeOverlayCohort,
   mapAnalystRecord,
@@ -67,6 +84,9 @@ const EQ_HEIGHT_OPTS = Object.freeze({});
 const EQ_HEIGHT_TERRAIN_OPTS = Object.freeze({ against: 'terrain' });
 const EQ_HEIGHT_SAMPLE_MAX_CAM_ALT_M = 1_000_000;
 const EQ_HEIGHT_RETRY_MS = 5_000;
+const EQ_STEM_MOTION_WALK_MS = 450;
+const EQ_STEM_TIP_EPSILON_SQ = 0.25;
+const EQ_STEM_ALPHA = 0.78;
 /** The pose fields the view's bounds follow from. */
 const VIEW_POSE_KEYS = [
   'lon',
@@ -80,6 +100,25 @@ const VIEW_POSE_KEYS = [
 ];
 const _heightQueryPoint = { lon: 0, lat: 0 };
 let instances = 0;
+
+function copyPoint(p) {
+  return { x: p.x, y: p.y, z: p.z };
+}
+
+function distanceSquared(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  return dx * dx + dy * dy + dz * dz;
+}
+
+function wideFov(pose) {
+  const fovy = Number.isFinite(pose?.fovy) ? pose.fovy : Math.PI / 3;
+  const aspect = pose?.aspectRatio;
+  return Number.isFinite(aspect) && aspect > 1
+    ? 2 * Math.atan(Math.tan(fovy / 2) * aspect)
+    : fovy;
+}
 
 /**
  * Whether `lon`, `lat` (degrees) lie in `rect`, one that crosses the
@@ -143,6 +182,8 @@ export function createEarthquakesLayer({
   ripples = null,
   groundHeight = null,
   text = undefined,
+  cardStyle = 'label',
+  stemConfig = null,
 } = {}) {
   if (typeof source?.getSnapshot !== 'function')
     throw new TypeError('Earthquakes require a snapshot source');
@@ -150,6 +191,16 @@ export function createEarthquakesLayer({
   let _viewer = null;
   let _request = null;
   let _discs = null;
+  let _stems = null;
+  let _markers = null;
+  let _stemMoveEndRemover = null;
+  let _stemPreRenderRemover = null;
+  let _lastStemWalkMs = Number.NEGATIVE_INFINITY;
+  let _lastStemProbeMs = Number.NEGATIVE_INFINITY;
+  let _hasStemCameraPos = false;
+  const _lastStemCameraPos = { x: 0, y: 0, z: 0 };
+  const _scratchBase = { x: 0, y: 0, z: 0 };
+  const _scratchTip = { x: 0, y: 0, z: 0 };
   let _count = 0;
   let _lastUpdate = null;
   let _lastError = null;
@@ -222,13 +273,219 @@ export function createEarthquakesLayer({
     };
   }
 
+  function markerItem(event, dimmed = false, highlighted = false) {
+    const accent = highlighted
+      ? SPOTLIGHT_MATCH_COLOR_CSS
+      : depthHudAccent(event.depthKm);
+    return {
+      id: `${PICK_PREFIX}${event.stableId}`,
+      pos: copyPoint(event.tip || event.basePos || event.position),
+      image: microDotSvg({ fill: accent }),
+      imageLod: {
+        near: tacticalBadgeSvg({
+          glyph: 'earthquake',
+          accent,
+          glyphColor: accent,
+        }),
+        switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
+      },
+      size: [SPATIAL_FACILITY_MARKER_SIZE_PX, SPATIAL_FACILITY_MARKER_SIZE_PX],
+      scale: 1,
+      scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+      color: [1, 1, 1, dimmed ? 0.25 : 1],
+      anchor: 'center',
+      disableDepthTest: Number.POSITIVE_INFINITY,
+      show: event.visible !== false,
+    };
+  }
+
+  function stemItem(event, dimmed = false, highlighted = false) {
+    const [r, g, b] = highlighted
+      ? SPOTLIGHT_MATCH_RGBA
+      : depthHudRgba(event.depthKm);
+    const base = event.basePos || event.position;
+    return {
+      id: `${PICK_PREFIX}${event.stableId}`,
+      positions: [copyPoint(base), copyPoint(event.tip || base)],
+      widthPx: SPATIAL_STEM_WIDTH_PX,
+      mode: '3d',
+      style: {
+        kind: 'solid',
+        color: [r, g, b, dimmed ? EQ_STEM_ALPHA * 0.25 : EQ_STEM_ALPHA],
+      },
+      show: event.visible !== false && event.stemFlush !== true,
+    };
+  }
+
+  function resolveEventGroundHeight(event, away) {
+    if (Number.isFinite(event._detHeight)) return event._detHeight;
+    if (groundHeight && _viewer && !(away > 1_000_000)) {
+      try {
+        const sampled = groundHeight(_viewer, event.lon, event.lat);
+        if (Number.isFinite(sampled) && sampled >= -500 && sampled <= 9000) {
+          event._detHeight = sampled;
+          if (event._detPos && Math.abs(sampled) > 0.5) {
+            fromDegreesInto(event.lon, event.lat, sampled, event._detPos);
+          }
+          return sampled;
+        }
+      } catch {
+        // Fall back to ellipsoid height 0 while terrain is unavailable.
+      }
+    }
+    return 0;
+  }
+
+  function sizeEventStem(event, pose, canvasHeight) {
+    const base = (event.basePos ??= copyPoint(event.position));
+    const tip = (event.tip ??= copyPoint(base));
+    if (!pose?.position) {
+      const baseHeightM = Number.isFinite(event._detHeight)
+        ? event._detHeight
+        : 0;
+      fromDegreesInto(event.lon, event.lat, baseHeightM, _scratchBase);
+      const changed =
+        event.stemFlush !== true ||
+        distanceSquared(base, _scratchBase) > EQ_STEM_TIP_EPSILON_SQ;
+      event.stemFlush = true;
+      Object.assign(base, _scratchBase);
+      Object.assign(tip, _scratchBase);
+      return changed;
+    }
+    const away = Math.sqrt(distanceSquared(pose.position, base));
+    const baseHeightM = resolveEventGroundHeight(event, away);
+    fromDegreesInto(event.lon, event.lat, baseHeightM, _scratchBase);
+    const metrics = attenuatedStemMetrics(
+      away,
+      wideFov(pose),
+      canvasHeight,
+      stemConfig ?? undefined,
+    );
+    fromDegreesInto(
+      event.lon,
+      event.lat,
+      baseHeightM + metrics.heightM,
+      _scratchTip,
+    );
+    const flushChanged = event.stemFlush !== metrics.flush;
+    const baseChanged =
+      distanceSquared(base, _scratchBase) > EQ_STEM_TIP_EPSILON_SQ;
+    if (
+      !flushChanged &&
+      !baseChanged &&
+      distanceSquared(tip, _scratchTip) <= EQ_STEM_TIP_EPSILON_SQ
+    ) {
+      return false;
+    }
+    event.stemFlush = metrics.flush;
+    Object.assign(base, _scratchBase);
+    Object.assign(tip, _scratchTip);
+    return true;
+  }
+
+  function refreshStemsForCurrentPose({ force = false } = {}) {
+    if (!_enabled || !_viewer || !_events.length || (!_stems && !_markers))
+      return;
+    const pose = findCamera(_viewer)?.pose?.();
+    if (!pose?.position) return;
+    const canvasHeight = canvasOf(_viewer)?.clientHeight || 1080;
+    const changedStems = [];
+    const changedMarkers = [];
+    let anyFlushTransition = false;
+    for (let i = 0; i < _events.length; i += 1) {
+      const event = _events[i];
+      if (!event.visible) continue;
+      const wasFlush = event.stemFlush === true;
+      if (sizeEventStem(event, pose, canvasHeight) || force) {
+        if ((event.stemFlush === true) !== wasFlush) anyFlushTransition = true;
+        if (!event.stemFlush) {
+          changedStems.push(stemItem(event, event.dimmed, event.highlighted));
+        }
+        changedMarkers.push(markerItem(event, event.dimmed, event.highlighted));
+      }
+    }
+    Object.assign(_lastStemCameraPos, copyPoint(pose.position));
+    _hasStemCameraPos = true;
+    if (anyFlushTransition || force) {
+      const activeStems = [];
+      for (let i = 0; i < _events.length; i += 1) {
+        const event = _events[i];
+        if (event.visible && !event.stemFlush) {
+          activeStems.push(stemItem(event, event.dimmed, event.highlighted));
+        }
+      }
+      _stems?.set?.(activeStems);
+    } else if (changedStems.length) {
+      _stems?.upsert?.(changedStems);
+    }
+    if (changedMarkers.length) {
+      _markers?.upsert?.(changedMarkers);
+    }
+  }
+
+  function detachStemListeners() {
+    _stemMoveEndRemover?.();
+    _stemMoveEndRemover = null;
+    _stemPreRenderRemover?.();
+    _stemPreRenderRemover = null;
+    _hasStemCameraPos = false;
+    _lastStemWalkMs = Number.NEGATIVE_INFINITY;
+    _lastStemProbeMs = Number.NEGATIVE_INFINITY;
+  }
+
+  function syncStemListeners() {
+    if (!_enabled || !_viewer || !_events.length || (!_stems && !_markers)) {
+      detachStemListeners();
+      return;
+    }
+    if (!_stemMoveEndRemover) {
+      _stemMoveEndRemover =
+        findCamera(_viewer)?.on?.('moveEnd', () => {
+          if (!_enabled || !_events.length) return;
+          _lastStemWalkMs = Number.NEGATIVE_INFINITY;
+          _lastStemProbeMs = performance.now();
+          refreshStemsForCurrentPose();
+        }) ?? null;
+    }
+    if (!_stemPreRenderRemover) {
+      _stemPreRenderRemover =
+        findFrame(_viewer)?.on?.('preRender', () => {
+          if (!_enabled || !_events.length) return;
+          const now = performance.now();
+          if (now - _lastStemWalkMs < EQ_STEM_MOTION_WALK_MS) return;
+          _lastStemWalkMs = now;
+          const pose = findCamera(_viewer)?.pose?.();
+          if (!pose?.position) return;
+          if (!_hasStemCameraPos) {
+            refreshStemsForCurrentPose();
+            _lastStemProbeMs = now;
+            return;
+          }
+          const probe = shouldRecomputeInfraLod({
+            nowMs: now,
+            lastProbeMs: _lastStemProbeMs,
+            movedSqM: distanceSquared(pose.position, _lastStemCameraPos),
+            cameraHeightM: pose.height,
+          });
+          _lastStemProbeMs = probe.lastProbeMs;
+          if (probe.recompute) refreshStemsForCurrentPose();
+        }) ?? null;
+    }
+  }
+
   function rebuildDisplay() {
     if (!_discs) return;
     const spotlightTargeted = layerMatchesSpotlightTarget(EARTHQUAKES_LAYER_ID);
     const spotlightDims = hasLayerSpotlight(EARTHQUAKES_LAYER_ID);
     if (spotlightTargeted) beginSpotlightReconcile(EARTHQUAKES_LAYER_ID);
 
+    const pose = _viewer ? (findCamera(_viewer)?.pose?.() ?? null) : null;
+    const canvasHeight = _viewer
+      ? canvasOf(_viewer)?.clientHeight || 1080
+      : 1080;
     const nextDiscs = [];
+    const nextStems = [];
+    const nextMarkers = [];
     const overlayEntries = [];
     for (let i = 0; i < _events.length; i += 1) {
       const event = _events[i];
@@ -236,6 +493,7 @@ export function createEarthquakesLayer({
       const isSelected = id === _selectedId;
       if (spotlightTargeted) spotlightVisit(EARTHQUAKES_LAYER_ID, id, event);
       if (!isSelected && isSpotlightHidden(EARTHQUAKES_LAYER_ID, id, event)) {
+        event.visible = false;
         continue;
       }
       const highlighted =
@@ -244,16 +502,25 @@ export function createEarthquakesLayer({
         spotlightDims &&
         !isSelected &&
         !isSpotlightMatch(EARTHQUAKES_LAYER_ID, id, event);
+      event.visible = true;
+      event.highlighted = highlighted;
+      event.dimmed = dimmed;
+      sizeEventStem(event, pose, canvasHeight);
       nextDiscs.push(
         discItem(event, Boolean(ripples) && isSelected, dimmed, highlighted),
       );
+      if (!event.stemFlush) {
+        nextStems.push(stemItem(event, dimmed, highlighted));
+      }
+      nextMarkers.push(markerItem(event, dimmed, highlighted));
       const label = createEarthquakeOverlayEntry({
         id,
-        position: event.position,
+        position: event.tip,
         magnitude: event.mag,
         accent: highlighted
           ? SPOTLIGHT_MATCH_COLOR_CSS
-          : depthAccent(event.depthKm),
+          : depthHudAccent(event.depthKm),
+        cardStyle,
       });
       if (highlighted) label.emphasis = 'spotlight';
       if (dimmed) label.sourceAlpha = 0.25;
@@ -273,6 +540,13 @@ export function createEarthquakesLayer({
     // drawn, and picked, on top of it.
     nextDiscs.sort((a, b) => b.geometry.semiMajor - a.geometry.semiMajor);
     _discs.set(nextDiscs);
+    _stems?.set?.(nextStems);
+    _markers?.set?.(nextMarkers);
+    if (pose?.position) {
+      Object.assign(_lastStemCameraPos, copyPoint(pose.position));
+      _hasStemCameraPos = true;
+    }
+    syncStemListeners();
     if (_enabled) {
       overlayHost.setEntries(
         EARTHQUAKE_OVERLAY_SOURCE_ID,
@@ -340,9 +614,10 @@ export function createEarthquakesLayer({
     return record;
   }
 
-  /** The drawn event a click's draw hit is on: an item of this layer's set. */
+  /** The drawn event a click's draw hit is on: an item of this layer's sets. */
   function pickedEvent(hit) {
-    if (!hit || hit.surface || !_discs || hit.set !== _discs.id) return null;
+    if (!hit || hit.surface || !_discs) return null;
+    if (hit.set !== _discs.id && hit.set !== _markers?.id) return null;
     return eventOfPickId(hit.id);
   }
 
@@ -589,10 +864,26 @@ export function createEarthquakesLayer({
 
     init(viewer) {
       if (_viewer) throw new Error('Earthquake layer is already initialized');
-      _discs = drawOf(viewer).shapes({
-        id: `${EARTHQUAKE_DISC_SET_ID}:${++instances}`,
+      const draw = drawOf(viewer);
+      const idNum = ++instances;
+      const eqOrder = spriteDrawOrder('earthquakes');
+      _discs = draw.shapes({
+        id: `${EARTHQUAKE_DISC_SET_ID}:${idNum}`,
         show: false,
       });
+      _stems =
+        draw.lines?.({
+          id: `${EARTHQUAKE_DISC_SET_ID}:${idNum}:stems`,
+          show: false,
+          drawOrder: eqOrder,
+        }) ?? null;
+      _markers =
+        draw.icons?.({
+          id: `${EARTHQUAKE_DISC_SET_ID}:${idNum}:markers`,
+          show: false,
+          horizonCull: true,
+          drawOrder: eqOrder,
+        }) ?? null;
       _viewer = viewer;
       // While on, the strong quakes are marks on the world clock's timeline.
       // Registered once; off, the layer has no time to show.
@@ -603,9 +894,11 @@ export function createEarthquakesLayer({
 
     enable(viewer) {
       _enabled = true;
-      // No continuous-render hold: the discs are static geometry now, so the
-      // layer has no per-frame animator to keep the render loop alive for.
+      // No continuous-render hold: discs are static geometry, and attenuated
+      // stems refresh only on camera settle or throttled in-flight poses.
       if (_discs) _discs.show = true;
+      if (_stems) _stems.show = true;
+      if (_markers) _markers.show = true;
       overlayHost.setVisible(EARTHQUAKE_OVERLAY_SOURCE_ID, true);
       installClickHandler();
       if (!_spotlightUnsub) {
@@ -621,12 +914,15 @@ export function createEarthquakesLayer({
       _request?.abort();
       _request = null;
       _enabled = false;
+      detachStemListeners();
       if (_spotlightUnsub) {
         _spotlightUnsub();
         _spotlightUnsub = null;
       }
       clearSpotlightLayerCount(EARTHQUAKES_LAYER_ID);
       if (_discs) _discs.show = false;
+      if (_stems) _stems.show = false;
+      if (_markers) _markers.show = false;
       removeClickHandler();
       clearSelection();
       overlayHost.clearSource(EARTHQUAKE_CARD_SOURCE_ID);
@@ -713,6 +1009,7 @@ export function createEarthquakesLayer({
         _spotlightUnsub = null;
       }
       clearSpotlightLayerCount(EARTHQUAKES_LAYER_ID);
+      detachStemListeners();
       removeClickHandler();
       clearSelection();
       ripples?.dispose?.();
@@ -724,6 +1021,10 @@ export function createEarthquakesLayer({
       overlayHost.setVisible(EARTHQUAKE_OVERLAY_SOURCE_ID, false);
       _discs?.dispose();
       _discs = null;
+      _stems?.dispose?.();
+      _stems = null;
+      _markers?.dispose?.();
+      _markers = null;
       _events = [];
       _eventsByMag = [];
       _detectResult.length = 0;

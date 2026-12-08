@@ -1,0 +1,591 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createCctvLayer } from './index.js';
+import {
+  CCTV_STILL_CRISP_ICON,
+  CCTV_STILL_GLOW_ICON,
+  CCTV_UNKNOWN_HEX,
+  CCTV_UNKNOWN_RING_ICON,
+  CCTV_VIDEO_CRISP_ICON,
+  CCTV_VIDEO_GLOW_ICON,
+  CCTV_VIDEO_HEX,
+  GLOW_BAND_CITY_MAX_MARKS,
+  IDLE_CAMERA_ICON,
+  resolveGlowAltitudeBand,
+} from './policy.js';
+import { fakeDrawPort } from '../../testSupport/fakeDrawPort.mjs';
+import { bindRenderer } from '../../render/rendererOf.js';
+import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
+import {
+  addCellCamera,
+  cellBounds,
+  createCameraCell,
+} from '../../data/cctvCellCounts.js';
+
+function nadirPose(lon, lat, height) {
+  const position = fromDegrees(lon, lat, height);
+  const len = Math.hypot(position.x, position.y, position.z) || 1;
+  const direction = {
+    x: -position.x / len,
+    y: -position.y / len,
+    z: -position.z / len,
+  };
+  const lonRad = (lon * Math.PI) / 180;
+  const right = { x: -Math.sin(lonRad), y: Math.cos(lonRad), z: 0 };
+  const up = {
+    x: right.y * direction.z - right.z * direction.y,
+    y: right.z * direction.x - right.x * direction.z,
+    z: right.x * direction.y - right.y * direction.x,
+  };
+  return {
+    position,
+    direction,
+    up,
+    right,
+    height,
+    fovy: Math.PI / 3,
+    aspectRatio: 16 / 9,
+  };
+}
+
+function createGlowTestHarness(
+  cameras,
+  { eyeHeightM = 4_000_000, lon = -122.4, lat = 37.78 } = {},
+) {
+  const fake = fakeDrawPort();
+  const upsertBatchSizes = [];
+  const rawIcons = fake.icons;
+  fake.icons = (spec) => {
+    const set = rawIcons(spec);
+    const rawUpsert = set.upsert;
+    set.upsert = (items) => {
+      upsertBatchSizes.push(items.length);
+      return rawUpsert(items);
+    };
+    return set;
+  };
+  let currentLon = lon;
+  let currentLat = lat;
+  let currentHeight = eyeHeightM;
+  const pose = () => nadirPose(currentLon, currentLat, currentHeight);
+  const screenByPos = new Map();
+  const viewer = {
+    isDestroyed: () => false,
+    canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
+  };
+  bindRenderer(viewer, {
+    draw: fake,
+    camera: {
+      pose,
+      on: () => () => {},
+      flyToBounds: () => {},
+    },
+    query: {
+      project: (p) => screenByPos.get(p) ?? { x: 640, y: 360 },
+      pick: () => null,
+    },
+    globe: {
+      isGlobeVisible: () => false,
+      isSettled: () => true,
+      surfaceVersion: () => 1,
+      on: () => () => {},
+    },
+    frame: {
+      requestRender: () => {},
+      on: () => () => {},
+    },
+    input: {
+      on: () => () => {},
+      setCameraInputEnabled: () => {},
+    },
+  });
+  let publishedEntries = [];
+  const overlayHost = {
+    clearSource: () => {
+      publishedEntries = [];
+    },
+    hitTest: () => null,
+    setEntries: (_id, entries) => {
+      publishedEntries = entries;
+    },
+    setVisible: () => {},
+  };
+  let panelInvalidations = 0;
+  const services = {
+    overlays: {
+      clearOverlaySource: overlayHost.clearSource,
+      hitTestWorldOverlay: overlayHost.hitTest,
+      setOverlayEntries: overlayHost.setEntries,
+      setOverlaySourceVisible: overlayHost.setVisible,
+      registerWorldOverlayPaintLane: () => {
+        throw new Error(
+          'glow-dot mode must never register a 2D countMarkers paint lane',
+        );
+      },
+    },
+    render: {
+      holdContinuousRender: () => {},
+      releaseContinuousRender: () => {},
+      governorRequestRender: () => {},
+    },
+    activation: {
+      CCTV_ACTIVATION_RESULT: {
+        ACTIVATED: 'activated',
+        UNCHANGED: 'unchanged',
+        NOT_FOUND: 'not-found',
+      },
+      activateCctvCameraFromWorldClick: () => {},
+    },
+    picking: {
+      resolvePickId: () => null,
+      findPickOwner: () => null,
+      registerPickOwner: () => {},
+      unregisterPickOwner: () => {},
+      registerClickClaim: () => {},
+      unregisterClickClaim: () => {},
+      clickCard: () => null,
+      isOwnedByOtherLayer: () => false,
+      isUnderOtherCard: () => false,
+    },
+    focus: {
+      focusNowMs: () => 0,
+      getFocusTarget: () => null,
+      focusPassIsNeeded: () => false,
+      advanceSpriteFocus: () => ({
+        factor: 1,
+        active: false,
+        transitioning: false,
+      }),
+      focusAlphaNeedsWrite: () => false,
+      onFocusTargetAppear: () => () => {},
+    },
+    sprites: {
+      spriteDrawOrder: () => -15,
+    },
+    credits: {
+      addDataCredit: () => {},
+      removeDataCredit: () => {},
+      syncLayerCredits: () => {},
+    },
+    locations: { CITY_POIS: {} },
+    terrain: {
+      resolveEllipsoidalGround: () => 0,
+      geoidUndulationAt: () => 0,
+    },
+    mesh: {
+      sampleMeshFloor: () => null,
+      cachedMeshFloor: () => null,
+      resetMeshFloorCache: () => {},
+    },
+    ground: {
+      resolveGroundFloorCells: async () => new Map(),
+      cachedGroundFloor: () => null,
+      floorAltitudeM: () => 0,
+      warmGroundFloor: async () => {},
+    },
+    context: {
+      selectEntityContext: () => {},
+      clearSelectedEntityContextForLayer: () => {},
+    },
+  };
+  const source = {
+    getCatalog: async () => ({ sources: cameras }),
+    getHealth: async () => ({}),
+    getFrameUrl: (cam) => `https://example.test/frame/${cam.id}`,
+    getMediaUrl: (cam) => `https://example.test/media/${cam.id}`,
+  };
+  const layer = createCctvLayer({
+    services,
+    source,
+    presentation: {
+      markerMode: 'glow',
+      feedFilterChips: true,
+      detectMaxAltitudeM: 8_000,
+      detectMaxCount: 8,
+      compactDetectIds: true,
+    },
+  });
+  return {
+    layer,
+    viewer,
+    fake,
+    setHeight: (h) => {
+      currentHeight = h;
+    },
+    setPose: ({ lon: nextLon, lat: nextLat, height: nextHeight } = {}) => {
+      if (Number.isFinite(nextLon)) currentLon = nextLon;
+      if (Number.isFinite(nextLat)) currentLat = nextLat;
+      if (Number.isFinite(nextHeight)) currentHeight = nextHeight;
+    },
+    upsertBatchSizes,
+    publishedEntries: () => publishedEntries,
+    panel: {
+      invalidate: () => {
+        panelInvalidations++;
+      },
+    },
+    panelInvalidations: () => panelInvalidations,
+  };
+}
+
+test('resolveGlowAltitudeBand switches cleanly across all 4 bands with +/-10% hysteresis', () => {
+  assert.equal(resolveGlowAltitudeBand(4_000_000), 0);
+  assert.equal(resolveGlowAltitudeBand(1_000_000), 1);
+  assert.equal(resolveGlowAltitudeBand(80_000), 2);
+  assert.equal(resolveGlowAltitudeBand(5_000), 3);
+
+  // Hysteresis holds current band inside +/-10% deadband.
+  assert.equal(resolveGlowAltitudeBand(2_850_000, 0), 0);
+  assert.equal(resolveGlowAltitudeBand(2_600_000, 0), 1);
+  assert.equal(resolveGlowAltitudeBand(3_150_000, 1), 1);
+  assert.equal(resolveGlowAltitudeBand(3_400_000, 1), 0);
+  assert.equal(resolveGlowAltitudeBand(26_000, 3), 3);
+  assert.equal(resolveGlowAltitudeBand(28_000, 3), 2);
+  assert.equal(resolveGlowAltitudeBand(23_500, 2), 2);
+  assert.equal(resolveGlowAltitudeBand(21_000, 2), 3);
+});
+
+test('glow-dot CCTV renders pure WebGL dots across altitude bands, zero 2D count pills, and feed filter chips', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  globalThis.Image = class {
+    removeAttribute() {}
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        fillRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        strokeRect: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevImage === undefined) delete globalThis.Image;
+    else globalThis.Image = prevImage;
+  });
+  const cameras = [
+    {
+      id: 'cam-v1',
+      name: 'Embarcadero Video 1',
+      lat: 37.78,
+      lon: -122.4,
+      feedType: 'image',
+      feedKind: 'video',
+      groundHeights: { mount: 0 },
+    },
+    {
+      id: 'cam-v2',
+      name: 'Embarcadero Video 2',
+      lat: 37.7801,
+      lon: -122.4001,
+      feedType: 'image',
+      feedKind: 'video',
+      groundHeights: { mount: 0 },
+    },
+    {
+      id: 'cam-s1',
+      name: 'Bay Bridge Still',
+      lat: 37.7802,
+      lon: -122.4002,
+      feedType: 'image',
+      feedKind: 'still',
+      groundHeights: { mount: 0 },
+    },
+    {
+      id: 'cam-u1',
+      name: 'Unverified Cam',
+      lat: 37.7803,
+      lon: -122.4003,
+      feedType: 'image',
+      feedKind: 'unknown',
+      groundHeights: { mount: 0 },
+    },
+  ];
+  const h = createGlowTestHarness(cameras, { eyeHeightM: 4_000_000 });
+  h.layer.setParams({ showProjection: false });
+  await h.layer.init(h.viewer, { panel: h.panel });
+  await h.layer.enable(h.viewer);
+
+  // Verify filter chips expose real counts and hollow swatch for UNKNOWN
+  // alongside Prev/Next camera step chips.
+  const controls = h.layer.getRowControls();
+  const feedChips = controls.chips.filter((c) => c.id.startsWith('feed-'));
+  assert.equal(feedChips.length, 3);
+  assert.equal(feedChips[0].id, 'feed-video');
+  assert.equal(feedChips[0].swatch, CCTV_VIDEO_HEX);
+  assert.equal(feedChips[0].count, 2);
+  assert.equal(feedChips[1].id, 'feed-still');
+  assert.equal(feedChips[1].count, 1);
+  assert.equal(feedChips[2].id, 'feed-unknown');
+  assert.equal(feedChips[2].swatch, CCTV_UNKNOWN_HEX);
+  assert.equal(feedChips[2].swatchHollow, true);
+  assert.equal(feedChips[2].count, 1);
+
+  // Band 0 (> 3,000 km): all 4 cameras collapse into 1 crisp emerald macro dot (majority = video).
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  const shownMacro = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(shownMacro.length, 1);
+  assert.equal(shownMacro[0].image, CCTV_VIDEO_CRISP_ICON);
+
+  // Band 1 (1,000 km): 1 glow dot scaled by log(count), majority = video glow sprite.
+  h.setHeight(1_000_000);
+  h.layer.refreshHorizonCulling();
+  const shownRegional = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(shownRegional.length, 1);
+  assert.equal(shownRegional[0].image, CCTV_VIDEO_GLOW_ICON);
+  assert.ok(shownRegional[0].scale >= 0.85 && shownRegional[0].scale <= 1.35);
+
+  // Toggle VIDEO filter OFF -> video cameras hidden, cell flips to STILL glow dot,
+  // and getParams() round-trips feedFilters cleanly.
+  h.layer.setParams({ feedFilters: { video: false } });
+  assert.deepEqual(h.layer.getParams().feedFilters, {
+    video: false,
+    still: true,
+    unknown: true,
+  });
+  const shownNoVideo = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(shownNoVideo.length, 1);
+  assert.equal(shownNoVideo[0].image, CCTV_STILL_GLOW_ICON);
+
+  // Toggle STILL filter OFF too -> only UNKNOWN remains as hollow ring,
+  // and refreshCoverageStyles keeps the exact same Band 1 ring sprite (no flip-flop).
+  h.layer.setParams({ feedFilters: { still: false } });
+  h.layer.refreshCoverageStyles();
+  const shownUnknownOnly = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(shownUnknownOnly.length, 1);
+  assert.equal(shownUnknownOnly[0].image, CCTV_UNKNOWN_RING_ICON);
+
+  // Restore filters and drop into Band 3 (< 20 km): street camera glyphs appear.
+  h.layer.setParams({ feedFilters: { video: true, still: true } });
+  h.setHeight(5_000);
+  h.layer.refreshHorizonCulling();
+  const shownStreet = [...iconSet.items.values()].filter(
+    (item) => item.show !== false,
+  );
+  assert.equal(shownStreet.length, 4);
+  assert.ok(
+    shownStreet.some((item) => item.image === IDLE_CAMERA_ICON),
+    'street band switches to camera glyphs',
+  );
+
+  // Verify Band 2 respects the 320-mark cap and pure rimless luminous SVGs (no dark backing).
+  assert.equal(GLOW_BAND_CITY_MAX_MARKS, 320);
+  assert.notEqual(CCTV_STILL_CRISP_ICON, CCTV_VIDEO_CRISP_ICON);
+  assert.ok(CCTV_VIDEO_CRISP_ICON.svg.includes('<radialGradient'));
+  assert.ok(CCTV_VIDEO_GLOW_ICON.svg.includes('<radialGradient'));
+  for (const icon of [
+    CCTV_VIDEO_CRISP_ICON,
+    CCTV_STILL_CRISP_ICON,
+    CCTV_VIDEO_GLOW_ICON,
+    CCTV_STILL_GLOW_ICON,
+    CCTV_UNKNOWN_RING_ICON,
+  ]) {
+    assert.ok(
+      !icon.svg.includes('#070b12'),
+      'CCTV glow sprites must stay rimless with zero dark backing',
+    );
+  }
+  h.layer.destroy(h.viewer);
+});
+
+test('addCellCamera unwraps antimeridian longitudes so cluster zoom stays local', () => {
+  const cell = createCameraCell('glow:1:antimeridian');
+  addCellCamera(cell, { lat: -16.8, lon: 179.9, absoluteHeightM: 20 });
+  addCellCamera(cell, { lat: -16.8, lon: -179.9, absoluteHeightM: 20 });
+  const bounds = cellBounds(cell);
+  const center = toLonLatH(bounds.center);
+  assert.ok(
+    Math.abs(Math.abs(center.lon) - 180) < 0.05,
+    `expected antimeridian center near +/-180 deg, got ${center.lon}`,
+  );
+  assert.ok(
+    bounds.radius < 20_000,
+    `expected tight cluster radius (< 20 km), got ${bounds.radius} m`,
+  );
+});
+
+test('glow-dot steady-altitude pan keeps stable world-cell winners and emits zero redundant icon writes', async (t) => {
+  const prevDocument = globalThis.document;
+  const prevImage = globalThis.Image;
+  globalThis.Image = class {
+    removeAttribute() {}
+  };
+  globalThis.document = {
+    hidden: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({
+        fillStyle: '',
+        strokeStyle: '',
+        font: '',
+        fillRect: () => {},
+        clearRect: () => {},
+        drawImage: () => {},
+        fillText: () => {},
+        strokeRect: () => {},
+        beginPath: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        stroke: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+      }),
+    }),
+  };
+  t.after(() => {
+    if (prevDocument === undefined) delete globalThis.document;
+    else globalThis.document = prevDocument;
+    if (prevImage === undefined) delete globalThis.Image;
+    else globalThis.Image = prevImage;
+  });
+
+  // 120 cameras spread across 6 distinct Bay Area / California clusters so
+  // every altitude band (0, 1, 2) has multi-camera cells and clear boundaries.
+  const hubs = [
+    { name: 'sf', lon: -122.42, lat: 37.78 },
+    { name: 'sf2', lon: -122.47, lat: 37.76 },
+    { name: 'oak', lon: -122.27, lat: 37.8 },
+    { name: 'sj', lon: -121.89, lat: 37.33 },
+    { name: 'sac', lon: -121.49, lat: 38.58 },
+    { name: 'la', lon: -118.24, lat: 34.05 },
+  ];
+  const cameras = [];
+  for (const hub of hubs) {
+    for (let i = 0; i < 20; i++) {
+      cameras.push({
+        id: `${hub.name}-${String(i).padStart(2, '0')}`,
+        name: `${hub.name.toUpperCase()} Cam ${i}`,
+        lat: hub.lat + (i % 5) * 0.0005,
+        lon: hub.lon + Math.floor(i / 5) * 0.0005,
+        feedType: 'image',
+        feedKind: i % 3 === 0 ? 'video' : i % 3 === 1 ? 'still' : 'unknown',
+        groundHeights: { mount: 0 },
+      });
+    }
+  }
+
+  const h = createGlowTestHarness(cameras, {
+    lon: -121.5,
+    lat: 38.0,
+    eyeHeightM: 8_500_000,
+  });
+  t.after(() => h.layer.destroy(h.viewer));
+  h.layer.setParams({ showProjection: false });
+  await h.layer.init(h.viewer, { panel: h.panel });
+  await h.layer.enable(h.viewer);
+
+  const iconSet = [...h.fake.sets.values()].find((s) => s.kind === 'icons');
+  const shownIds = () =>
+    [...iconSet.items.values()]
+      .filter((item) => item.show !== false)
+      .map((item) => item.id)
+      .sort();
+
+  // Band 0 (8,500 km): panning across North America keeps identical world-cell
+  // winner IDs and triggers ZERO icon writes when the visible set stays fixed.
+  const band0Initial = shownIds();
+  assert.ok(band0Initial.length >= 1 && band0Initial.length <= hubs.length);
+  const writesAfterBand0 = iconSet.writes;
+  for (const step of [
+    { lon: -121.0, lat: 38.2, height: 8_600_000 },
+    { lon: -120.2, lat: 37.9, height: 8_400_000 },
+    { lon: -119.5, lat: 37.6, height: 8_550_000 },
+  ]) {
+    h.setPose(step);
+    h.layer.refreshHorizonCulling();
+    assert.deepEqual(shownIds(), band0Initial);
+  }
+  assert.equal(
+    iconSet.writes,
+    writesAfterBand0,
+    'steady-altitude Band 0 pan must emit zero redundant icon writes',
+  );
+
+  // Band 1 (1,000 km): GPU scaleByDistance & fadeByDistance handle oblique falloff;
+  // panning across California keeps identical winners with zero icon writes.
+  h.setPose({ lon: -121.8, lat: 37.8, height: 1_000_000 });
+  h.layer.refreshHorizonCulling();
+  const band1Initial = shownIds();
+  assert.ok(band1Initial.length >= 2);
+  for (const id of band1Initial) {
+    const item = iconSet.items.get(id);
+    assert.ok(item.scaleByDistance, 'Band 1 uses GPU scaleByDistance');
+    assert.ok(item.fadeByDistance, 'Band 1 uses GPU fadeByDistance');
+  }
+  const writesAfterBand1 = iconSet.writes;
+  for (const step of [
+    { lon: -121.7, lat: 37.85, height: 1_020_000 },
+    { lon: -121.6, lat: 37.9, height: 980_000 },
+  ]) {
+    h.setPose(step);
+    h.layer.refreshHorizonCulling();
+    assert.deepEqual(shownIds(), band1Initial);
+  }
+  assert.equal(
+    iconSet.writes,
+    writesAfterBand1,
+    'steady-altitude Band 1 pan must emit zero redundant icon writes',
+  );
+
+  // Band 2 (28 km over SF): steady pan emits zero writes when same cells stay in view,
+  // and only touches exiting/entering winners (never all 120 cameras) when panning across the Bay.
+  h.setPose({ lon: -122.44, lat: 37.77, height: 28_000 });
+  h.layer.refreshHorizonCulling();
+  const sfWinners = shownIds();
+  assert.ok(sfWinners.length >= 2 && sfWinners.length < 20);
+  const nonActiveSfWinners = sfWinners.filter((id) => id !== 'sf-00');
+  assert.ok(nonActiveSfWinners.length >= 1);
+  for (const id of nonActiveSfWinners) {
+    const item = iconSet.items.get(id);
+    assert.ok(item.scaleByDistance, 'Band 2 uses GPU scaleByDistance');
+    assert.ok(item.fadeByDistance, 'Band 2 uses GPU fadeByDistance');
+  }
+  const writesAfterSf = iconSet.writes;
+  h.setPose({ lon: -122.435, lat: 37.772, height: 28_400 });
+  h.layer.refreshHorizonCulling();
+  assert.deepEqual(shownIds(), sfWinners);
+  assert.equal(
+    iconSet.writes,
+    writesAfterSf,
+    'Band 2 pan within viewport must emit zero redundant icon writes',
+  );
+
+  // Pan from SF across the Bay to Oakland: diff-only write touches <= (SF + OAK winners), never 120.
+  h.upsertBatchSizes.length = 0;
+  h.setPose({ lon: -122.27, lat: 37.8, height: 28_000 });
+  h.layer.refreshHorizonCulling();
+  const oakWinners = shownIds();
+  assert.ok(oakWinners.some((id) => id.startsWith('oak-')));
+  assert.ok(
+    h.upsertBatchSizes.every((n) => n < 20),
+    `expected diff-only upsert (< 20 items), saw batches: ${h.upsertBatchSizes}`,
+  );
+});

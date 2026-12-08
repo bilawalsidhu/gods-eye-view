@@ -26,7 +26,11 @@ import {
   parseGeojsonLines,
 } from '../sources/infrastructureData.js';
 import { createInfrastructureOverlayEntry } from './infrastructureOverlayEntry.js';
-import { createGeojsonPins } from './geojsonPins.js';
+import {
+  createGeojsonPins,
+  crispDotSvg,
+  tacticalBadgeSvg,
+} from './geojsonPins.js';
 import { inputFor as defaultInputFor } from '../input/dispatcher.js';
 import { isUnderOtherCard } from './pickRegistry.js';
 import {
@@ -34,6 +38,14 @@ import {
   applyInfraEvictionGrace,
   shouldRecomputeInfraLod,
 } from './localGeojsonLod.js';
+import {
+  SPATIAL_FACILITY_LOD_SWITCH_PX,
+  SPATIAL_FACILITY_MARKER_SIZE_PX,
+  SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+  SPATIAL_STEM_WIDTH_PX,
+  attenuatedStemMetrics,
+} from './spatialHierarchy.js';
+import { spriteDrawOrder } from './spriteOrder.js';
 import { analystRecordLimit } from './analystRecordLimit.js';
 
 const DEFAULT_LABEL_MAX = 900;
@@ -142,6 +154,8 @@ export function createLocalInfrastructureOverlayEntry({
   properties,
   priority,
   accent,
+  cardStyle = null,
+  overlayOptions = null,
 }) {
   const copy = localInfrastructureOverlayCopy(properties, layerId);
   return createInfrastructureOverlayEntry({
@@ -152,6 +166,8 @@ export function createLocalInfrastructureOverlayEntry({
     details: copy.details,
     accent,
     priority,
+    cardStyle,
+    ...(overlayOptions || {}),
   });
 }
 
@@ -324,11 +340,12 @@ export function localDatasetError(error) {
 let layerInstances = 0;
 
 /** The stem's starting height above the ellipsoid, until the first walk sizes it. */
-const INITIAL_TIP_HEIGHT_M = 2000;
+const INITIAL_TIP_HEIGHT_M = 0;
 /** A polygon's fill alpha, and the line widths, as the GeoJSON loader drew them. */
 const FILL_ALPHA = 0.3;
 const FEATURE_LINE_WIDTH_PX = 2;
-const STEM_WIDTH_PX = 3.5;
+const STEM_WIDTH_PX = SPATIAL_STEM_WIDTH_PX;
+const STEM_ALPHA = 0.72;
 const PIN_SIZE_PX = 8;
 const BLACK = Object.freeze([0, 0, 0, 1]);
 
@@ -665,6 +682,18 @@ export function createLocalGeoJsonLayer(
     labelGridPx = DEFAULT_LABEL_GRID_PX,
     loadFeatures = null,
     featureColor = null,
+    markerStyle = 'pin',
+    badgeGlyph = 'site',
+    badgeGlyphColor = null,
+    badgeDiscFill = '#0a0e12',
+    cardStyle = null,
+    overlayOptions = null,
+    stemConfig = null,
+    globeDotsLimit = 0,
+    globeDotColor = null,
+    globeDotSizePx = 3.5,
+    globeDotAlpha = 0.85,
+    globeDotMinHeightM = 1_500_000,
     inputFor = defaultInputFor,
     projectToWindow = (viewer, position) =>
       findQuery(viewer)?.project(position) ?? null,
@@ -679,6 +708,11 @@ export function createLocalGeoJsonLayer(
     governorRequestRender,
   },
 ) {
+  const useBadgeMarkers = markerStyle === 'badge';
+  const hasGlobeDots =
+    (Number.isFinite(globeDotsLimit) && globeDotsLimit > 0) ||
+    globeDotsLimit === Number.POSITIVE_INFINITY;
+  const layerDrawOrder = spriteDrawOrder(id);
   const setPrefix = `${id}:${++layerInstances}`;
   /** Builds made so far: each draws under set ids of its own. */
   let builds = 0;
@@ -691,6 +725,8 @@ export function createLocalGeoJsonLayer(
   /** What this layer draws while built: its sets and parts, or null. */
   let _drawn = null;
   let _enabled = false;
+  let _inGlobeDotBand = false;
+  let _globeDotBandInit = false;
   let _clickSubscription = null;
   let _count = 0;
   /** @type {number|null} Timestamp of the last successful dataset load. */
@@ -826,8 +862,35 @@ export function createLocalGeoJsonLayer(
     disposeSets(drawn.sets);
   };
 
+  const syncGlobeDotBand = (drawn, poseHeight, { force = false } = {}) => {
+    if (!hasGlobeDots || !drawn?.sets?.globeDots) return false;
+    const h = Number.isFinite(poseHeight) ? poseHeight : 0;
+    const nextInBand = !_globeDotBandInit
+      ? h >= globeDotMinHeightM
+      : _inGlobeDotBand
+        ? h >= globeDotMinHeightM * 0.92
+        : h >= globeDotMinHeightM * 1.08;
+    const wasInit = _globeDotBandInit;
+    const wasInBand = _inGlobeDotBand;
+    _globeDotBandInit = true;
+    _inGlobeDotBand = nextInBand;
+    if (wasInBand && !nextInBand) _stemGeometryDirty = true;
+    if (!wasInit || wasInBand !== nextInBand || force) {
+      drawn.sets.globeDots.show = nextInBand;
+      drawn.sets.pins.show = !nextInBand;
+      drawn.sets.stems.show = !nextInBand;
+      drawn.sets.fills.show = !nextInBand;
+      drawn.sets.raised.show = !nextInBand;
+      drawn.sets.lines.show = !nextInBand;
+      drawn.sets.dots.show = !nextInBand;
+    }
+    return nextInBand;
+  };
+
   const disableLayer = (viewer) => {
     _enabled = false;
+    _inGlobeDotBand = false;
+    _globeDotBandInit = false;
     clearGroundRetryRender();
     _activeLodIds = new Set();
     _lodGraceState = new Map();
@@ -893,9 +956,30 @@ export function createLocalGeoJsonLayer(
       // place only in a set of ground fills.
       sets.raised = draw.shapes({ id: `${prefix}:raised`, show: false });
       sets.lines = draw.lines({ id: `${prefix}:lines`, show: false });
-      sets.pins = draw.icons({ id: `${prefix}:pins`, show: false });
-      sets.stems = draw.lines({ id: `${prefix}:stems`, show: false });
-      sets.dots = draw.points({ id: `${prefix}:dots`, show: false });
+      sets.pins = draw.icons({
+        id: `${prefix}:pins`,
+        show: false,
+        ...(useBadgeMarkers ? { horizonCull: true } : {}),
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      sets.stems = draw.lines({
+        id: `${prefix}:stems`,
+        show: false,
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      sets.dots = draw.points({
+        id: `${prefix}:dots`,
+        show: false,
+        ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+      });
+      if (hasGlobeDots) {
+        sets.globeDots = draw.points({
+          id: `${prefix}:globe-dots`,
+          show: false,
+          horizonCull: true,
+          ...(layerDrawOrder < 0 ? { drawOrder: layerDrawOrder } : {}),
+        });
+      }
 
       const fills = [];
       const lines = [];
@@ -975,12 +1059,14 @@ export function createLocalGeoJsonLayer(
           lat = part.coordinates[1];
           part.pinClamped = part.coordinates.length <= 2;
           part.pinPos = { lon, lat };
-          const marker = markerOf(style, own.rgba);
-          part.pin = pinMaker.pin({
-            ...marker,
-            symbol: style?.['marker-symbol'],
-          });
-          part.pinSize = marker.size;
+          if (!useBadgeMarkers) {
+            const marker = markerOf(style, own.rgba);
+            part.pin = pinMaker.pin({
+              ...marker,
+              symbol: style?.['marker-symbol'],
+            });
+            part.pinSize = marker.size;
+          }
         }
 
         const groundHeight = 0; // Ellipsoid surface until a scene sample lands
@@ -1000,9 +1086,30 @@ export function createLocalGeoJsonLayer(
           groundHeight,
           groundSampled: false,
           lastGroundSampleMs: 0,
+          baseStemHeightM: 0,
+          baseStemFlush: true,
+          stemFlush: true,
+          staggerTier: 0,
+          staggerHidden: false,
           priority,
           properties,
           rgba: own.rgba,
+          cssColor: own.css,
+          badgeDot: useBadgeMarkers
+            ? crispDotSvg({
+                fill: globeDotColor || own.css,
+                fillOpacity: 0.92,
+                radius: 7.5,
+              })
+            : null,
+          badgeIcon: useBadgeMarkers
+            ? tacticalBadgeSvg({
+                glyph: badgeGlyph,
+                accent: own.css,
+                glyphColor: badgeGlyphColor ?? own.css,
+                discFill: badgeDiscFill,
+              })
+            : null,
           visible: true,
           entry: labels
             ? createLocalInfrastructureOverlayEntry({
@@ -1012,6 +1119,8 @@ export function createLocalGeoJsonLayer(
                 properties,
                 priority,
                 accent: own.css,
+                cardStyle,
+                overlayOptions,
               })
             : null,
           context: {
@@ -1036,14 +1145,45 @@ export function createLocalGeoJsonLayer(
         });
         built.records.push(record);
         if (part.kind === 'polygon') fills.push(fillItem(record));
-        else pins.push(pinItem(record));
+        else if (!useBadgeMarkers) pins.push(pinItem(record));
       }
       sets.fills.set(fills.filter((item) => item.height === 'clampGround'));
       sets.raised.set(fills.filter((item) => item.height !== 'clampGround'));
       sets.lines.set(lines);
-      sets.pins.set(pins);
+      sets.pins.set(
+        useBadgeMarkers ? built.records.map(badgeMarkerItem) : pins,
+      );
+      if (useBadgeMarkers) {
+        for (const record of built.records) record.stemAlpha = STEM_ALPHA;
+      }
       sets.stems.set(built.records.map(stemItem));
-      sets.dots.set(built.records.map(dotItem));
+      sets.dots.set(useBadgeMarkers ? [] : built.records.map(dotItem));
+      if (hasGlobeDots && sets.globeDots) {
+        const dotRgba = withAlpha(
+          (globeDotColor && cssColor(globeDotColor)) || rgba,
+          globeDotAlpha,
+        );
+        const ordered =
+          globeDotsLimit === Number.POSITIVE_INFINITY ||
+          built.records.length <= globeDotsLimit
+            ? built.records
+            : built.records
+                .slice()
+                .sort(compareLocalOverlayRecords)
+                .slice(0, Math.floor(globeDotsLimit));
+        sets.globeDots.set(
+          ordered.map((record) => ({
+            id: record.id,
+            pos: copy(record.base),
+            pixelSize: globeDotSizePx,
+            color: dotRgba,
+            outlineWidth: 0,
+            disableDepthTest: Number.POSITIVE_INFINITY,
+            meta: record.carrier,
+            show: true,
+          })),
+        );
+      }
     } catch (error) {
       disposeSets(sets);
       throw error;
@@ -1052,22 +1192,28 @@ export function createLocalGeoJsonLayer(
   }
 
   /**
-   * Write what a walk changed: the stems and dots that moved or showed or
-   * hid, the fills and pins that showed or hid (changed in place), and the
-   * pins standing on a tip that moved.
+   * Write what a walk changed: the stems and tip markers (dots or GPU-instanced
+   * badges) that moved or showed or hid, the fills and pins that showed or hid
+   * (changed in place), and the pins standing on a tip that moved.
    */
   function writeChanges(drawn, moved, shown) {
     if (!moved.size && !shown.size) return;
     const stems = new Set([...moved, ...shown]);
     drawn.sets.stems.upsert([...stems].map(stemItem));
-    drawn.sets.dots.upsert([...stems].map(dotItem));
+    if (useBadgeMarkers) {
+      drawn.sets.pins.upsert([...stems].map(badgeMarkerItem));
+    } else {
+      drawn.sets.dots.upsert([...stems].map(dotItem));
+    }
     const fills = [];
     const pins = [];
     for (const record of stems) {
       const { kind, pinClamped } = record.part;
-      if (!shown.has(record) && (kind !== 'point' || pinClamped)) continue;
-      if (kind === 'polygon') fills.push(fillItem(record));
-      else pins.push(pinItem(record));
+      if (kind === 'polygon') {
+        if (shown.has(record)) fills.push(fillItem(record));
+      } else if (!useBadgeMarkers && (shown.has(record) || !pinClamped)) {
+        pins.push(pinItem(record));
+      }
     }
     const ground = fills.filter((item) => item.height === 'clampGround');
     const raised = fills.filter((item) => item.height !== 'clampGround');
@@ -1425,6 +1571,10 @@ export function createLocalGeoJsonLayer(
             const pose = cameraOf(viewer).pose();
             const cameraPos = pose?.position;
             if (!cameraPos) return;
+            if (hasGlobeDots && syncGlobeDotBand(drawn, pose.height)) {
+              _overlayPublisher.publish([]);
+              return;
+            }
             const query = findQuery(viewer);
             const inView = (position) => !query?.isOccluded(position);
 
@@ -1542,7 +1692,9 @@ export function createLocalGeoJsonLayer(
                 record,
               );
               if (refreshStemGeometry || terrainFloorChanged) {
-                if (updateLocalStemGeometry(sizing, record, now))
+                if (
+                  updateLocalStemGeometry(sizing, record, now, null, stemConfig)
+                )
                   moved.add(record);
               } else if (
                 canSampleGround &&
@@ -1555,7 +1707,7 @@ export function createLocalGeoJsonLayer(
                 if (
                   away < GROUND_SAMPLE_MAX_DISTANCE_M &&
                   sampleLocalGroundHeight(sizing, record, now) &&
-                  updateLocalStemGeometry(sizing, record, now, away)
+                  updateLocalStemGeometry(sizing, record, now, away, stemConfig)
                 )
                   moved.add(record);
               }
@@ -1582,25 +1734,55 @@ export function createLocalGeoJsonLayer(
               if (isVisible && record.entry) visibleOverlayRecords.push(record);
             }
             _stemGeometryDirty = false;
+            const canvas = canvasOf(viewer);
+            const canvasWidth = canvas?.clientWidth || canvas?.width || 0;
+            const canvasHeight = canvas?.clientHeight || canvas?.height || 0;
+            // Strictly world-vertical Y-only stagger for colliding adjacent
+            // facility badges (up to 3 tiers on the exact same (lon, lat), or
+            // lower-priority suppression) — stems NEVER tilt laterally.
+            if (useBadgeMarkers && visibleOverlayRecords.length > 0) {
+              staggerBadgeRecordsVertically(
+                visibleOverlayRecords,
+                viewer,
+                projectToWindow,
+                sizing,
+                moved,
+                shown,
+              );
+            }
             writeChanges(drawn, moved, shown);
             // Tiles ARE streaming in: real progress re-opens the give-up budget
             // so the records still waiting get their own bounded run of retries.
             if (groundSampleProgress) _groundRetryArms = 0;
             if (groundRetryPending) scheduleGroundRetryRender(viewer);
 
-            const canvas = canvasOf(viewer);
-            const cohort = selectLocalInfrastructureOverlayCohort(
-              visibleOverlayRecords,
-              {
-                maxEntries: labelMax,
-                gridPx: labelGridPx,
-                width: canvas?.clientWidth || canvas?.width || 0,
-                height: canvas?.clientHeight || canvas?.height || 0,
-                cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
-                project: (record) => projectToWindow(viewer, record.tip),
-              },
-            );
-            _overlayPublisher.publish(cohort);
+            const overlayAltitudeCutoff = Number.isFinite(
+              overlayOptions?.altitudeFadeEnd,
+            )
+              ? overlayOptions.altitudeFadeEnd * 1.15
+              : Number.POSITIVE_INFINITY;
+            if (
+              Number.isFinite(pose.height) &&
+              pose.height > overlayAltitudeCutoff
+            ) {
+              _overlayPublisher.publish([]);
+            } else {
+              const labelCandidates = useBadgeMarkers
+                ? visibleOverlayRecords.filter((r) => !r.staggerHidden)
+                : visibleOverlayRecords;
+              const cohort = selectLocalInfrastructureOverlayCohort(
+                labelCandidates,
+                {
+                  maxEntries: labelMax,
+                  gridPx: labelGridPx,
+                  width: canvasWidth,
+                  height: canvasHeight,
+                  cohortLimit: LOCAL_OVERLAY_COHORT_LIMIT,
+                  project: (record) => projectToWindow(viewer, record.tip),
+                },
+              );
+              _overlayPublisher.publish(cohort);
+            }
           }) ?? null;
       }
       if (_enabled && !_cameraMoveEndRemover) {
@@ -1625,7 +1807,14 @@ export function createLocalGeoJsonLayer(
         releaseDrawn();
         return;
       }
-      if (_drawn) for (const set of Object.values(_drawn.sets)) set.show = true;
+      if (_drawn) {
+        if (hasGlobeDots) {
+          _globeDotBandInit = false;
+          syncGlobeDotBand(_drawn, findCamera(viewer)?.pose()?.height);
+        } else {
+          for (const set of Object.values(_drawn.sets)) set.show = true;
+        }
+      }
       findFrame(viewer)?.requestRender('local-geojson');
     },
 
@@ -1757,7 +1946,13 @@ export function createLocalGeoJsonLayer(
       removeEntityContextsForLayer(id, {
         retainIds: new Set(built.records.map((record) => record.context.id)),
       });
-      for (const set of Object.values(built.sets)) set.show = true;
+      if (hasGlobeDots) {
+        syncGlobeDotBand(built, findCamera(viewer)?.pose()?.height, {
+          force: true,
+        });
+      } else {
+        for (const set of Object.values(built.sets)) set.show = true;
+      }
       disposeSets(outgoing.sets);
       findFrame(viewer)?.requestRender('local-geojson');
     },
@@ -1835,15 +2030,41 @@ const pinItem = (record) => ({
   show: record.visible,
 });
 
-/** A record's stem, from its base to its tip, in the feature's colour. */
+/**
+ * GPU-instanced facility marker (`IconSetPrimitive` via `imageLod`): draws a
+ * shared cached micro-dot at orbit/regional zoom and transitions in the GPU
+ * shader to the shared dark circular tactical badge on close approach, with
+ * one row and one pick identity per feature (zero per-frame JS swaps).
+ */
+const badgeMarkerItem = (record) => ({
+  id: record.id,
+  pos: copy(record.tip),
+  image: record.badgeDot,
+  imageLod: {
+    near: record.badgeIcon,
+    switchPx: SPATIAL_FACILITY_LOD_SWITCH_PX,
+  },
+  size: [SPATIAL_FACILITY_MARKER_SIZE_PX, SPATIAL_FACILITY_MARKER_SIZE_PX],
+  scale: 1,
+  scaleByDistance: SPATIAL_FACILITY_SCALE_BY_DISTANCE,
+  anchor: 'center',
+  disableDepthTest: Number.POSITIVE_INFINITY,
+  meta: record.carrier,
+  show: record.visible && !record.staggerHidden,
+});
+
+/** A record's distance-attenuated stem, hidden when flush at orbit or street zoom. */
 const stemItem = (record) => ({
   id: record.id,
   positions: [copy(record.base), copy(record.tip)],
   widthPx: STEM_WIDTH_PX,
   mode: '3d',
-  style: { kind: 'solid', color: record.rgba },
+  style: {
+    kind: 'solid',
+    color: withAlpha(record.rgba, record.stemAlpha ?? 1),
+  },
   meta: record.carrier,
-  show: record.visible,
+  show: record.visible && !record.stemFlush && !record.staggerHidden,
 });
 
 /**
@@ -2007,35 +2228,186 @@ function setLocalGroundHeight(record, height) {
 }
 
 /**
- * Size a record's stem to the camera: its tip stands where the stem spans
- * about 65 px on screen. False when the tip moved less than the epsilon,
- * which leaves it where it was.
+ * Size a record's stem to the camera using the shared distance-attenuated
+ * spatial hierarchy curve: flush 0 px at deep street and far orbit zoom,
+ * rising smoothly to the city/regional plateaus in between. False when neither
+ * the tip nor base/flush state changed beyond the epsilon.
  */
-function updateLocalStemGeometry(sizing, record, now, knownDistance = null) {
+function updateLocalStemGeometry(
+  sizing,
+  record,
+  now,
+  knownDistance = null,
+  stemConfig = null,
+) {
   const away = Number.isFinite(knownDistance)
     ? knownDistance
     : distance(sizing.pose.position, record.base);
   if (away < GROUND_SAMPLE_MAX_DISTANCE_M)
     sampleLocalGroundHeight(sizing, record, now);
-  // Keep the intended screen-size scaling in close-up views too. A 5 km
-  // minimum made a marker hundreds of metres tall beside a nearby building.
-  const effectiveDistance = Math.max(away, 1);
   const fov = wideFov(sizing.pose);
-  const targetPx = 65;
-  const fovFactor = 2 * Math.tan(fov / 2) * (targetPx / sizing.canvasHeight);
-  const tipHeight = record.groundHeight + effectiveDistance * fovFactor;
+  const metrics = attenuatedStemMetrics(
+    away,
+    fov,
+    sizing.canvasHeight,
+    stemConfig ?? undefined,
+  );
+  const tipHeight = record.groundHeight + metrics.heightM;
+  record.baseStemHeightM = metrics.heightM;
+  record.baseStemFlush = metrics.flush;
   fromDegreesInto(record.lon, record.lat, tipHeight, record.nextTip);
-  // A base that moved moves the stem, whatever its tip does.
   const baseMoved = record.drawnBaseHeight !== record.groundHeight;
+  const flushChanged = record.stemFlush !== metrics.flush;
   if (
     !baseMoved &&
+    !flushChanged &&
     distanceSquared(record.tip, record.nextTip) <= LOCAL_STEM_TIP_EPSILON_SQ
   ) {
     return false;
   }
   record.drawnBaseHeight = record.groundHeight;
+  record.stemFlush = metrics.flush;
   Object.assign(record.tip, record.nextTip);
   return true;
+}
+
+const BADGE_STAGGER_COLLISION_PX = 26;
+const BADGE_STAGGER_STEP_PX = 28;
+const BADGE_STAGGER_MAX_TIERS = 3;
+/** Only engage 24 px badge staggering while markers render as circular badges (<= 220 km). */
+const BADGE_STAGGER_MAX_ALTITUDE_M = 220_000;
+const staggerScratchTip = { x: 0, y: 0, z: 0 };
+
+/**
+ * Resolve colliding adjacent facility badges strictly via world-vertical
+ * Y-only stagger (up to 3 tiers on the exact same geodetic `(lon, lat)`
+ * vertical) or lower-priority suppression. Each candidate tier's actual
+ * world-vertical tip is projected before acceptance so both oblique views
+ * (where height lifts on screen) and straight-down nadir views (where height
+ * projects onto the same pixel) behave cleanly. Stems NEVER tilt laterally.
+ */
+function staggerBadgeRecordsVertically(
+  records,
+  viewer,
+  projectToWindow,
+  sizing,
+  moved,
+  shown,
+) {
+  const ordered = records.slice().sort(compareLocalOverlayRecords);
+  const eyeHeight = sizing.pose?.height;
+  const inBadgeBand =
+    !Number.isFinite(eyeHeight) || eyeHeight <= BADGE_STAGGER_MAX_ALTITUDE_M;
+
+  if (!inBadgeBand) {
+    // Above the badge band (micro-dots): clear any prior vertical stagger or suppression.
+    for (let i = 0; i < ordered.length; i++) {
+      const record = ordered[i];
+      const baseTipHeight = record.groundHeight + (record.baseStemHeightM || 0);
+      const prevHidden = record.staggerHidden;
+      const prevTier = record.staggerTier;
+      record.staggerHidden = false;
+      record.staggerTier = 0;
+      if (prevHidden) shown.add(record);
+      if (prevTier > 0 || prevHidden) {
+        const desiredFlush = Boolean(record.baseStemFlush);
+        fromDegreesInto(record.lon, record.lat, baseTipHeight, record.nextTip);
+        if (
+          record.stemFlush !== desiredFlush ||
+          distanceSquared(record.tip, record.nextTip) >
+            LOCAL_STEM_TIP_EPSILON_SQ
+        ) {
+          record.stemFlush = desiredFlush;
+          Object.assign(record.tip, record.nextTip);
+          moved.add(record);
+        }
+      }
+    }
+    return;
+  }
+
+  const placed = [];
+  const fov = wideFov(sizing.pose);
+  const tanHalfFov = Math.tan(fov / 2);
+  const canvasHeight = Math.max(1, sizing.canvasHeight || 1080);
+  const cameraPos = sizing.pose.position;
+
+  for (let i = 0; i < ordered.length; i++) {
+    const record = ordered[i];
+    const baseTipHeight = record.groundHeight + (record.baseStemHeightM || 0);
+    const away = Math.max(1, distance(cameraPos, record.base));
+    const metresPerPx = (away * 2 * tanHalfFov) / canvasHeight;
+    let chosenTier = 0;
+    let chosenExtraM = 0;
+    let hidden = false;
+    let projectedAny = false;
+
+    let found = -1;
+    for (let tier = 0; tier < BADGE_STAGGER_MAX_TIERS; tier++) {
+      const extraM = tier * BADGE_STAGGER_STEP_PX * metresPerPx;
+      fromDegreesInto(
+        record.lon,
+        record.lat,
+        baseTipHeight + extraM,
+        staggerScratchTip,
+      );
+      const candScreen = projectToWindow(viewer, staggerScratchTip);
+      if (
+        !candScreen ||
+        !Number.isFinite(candScreen.x) ||
+        !Number.isFinite(candScreen.y)
+      ) {
+        if (tier === 0) break;
+        continue;
+      }
+      projectedAny = true;
+      let collides = false;
+      for (let j = 0; j < placed.length; j++) {
+        const other = placed[j];
+        if (
+          Math.abs(candScreen.x - other.x) < BADGE_STAGGER_COLLISION_PX &&
+          Math.abs(candScreen.y - other.y) < BADGE_STAGGER_COLLISION_PX
+        ) {
+          collides = true;
+          break;
+        }
+      }
+      if (!collides) {
+        found = tier;
+        chosenExtraM = extraM;
+        placed.push({ x: candScreen.x, y: candScreen.y });
+        break;
+      }
+    }
+
+    if (projectedAny) {
+      if (found < 0) {
+        hidden = true;
+      } else {
+        chosenTier = found;
+      }
+    }
+
+    const prevHidden = record.staggerHidden;
+    const prevTier = record.staggerTier;
+    record.staggerHidden = hidden;
+    record.staggerTier = chosenTier;
+    if (prevHidden !== hidden) shown.add(record);
+    if (hidden) continue;
+
+    const desiredHeight = baseTipHeight + chosenExtraM;
+    const desiredFlush = chosenTier > 0 ? false : Boolean(record.baseStemFlush);
+    fromDegreesInto(record.lon, record.lat, desiredHeight, record.nextTip);
+    if (
+      prevTier !== chosenTier ||
+      record.stemFlush !== desiredFlush ||
+      distanceSquared(record.tip, record.nextTip) > LOCAL_STEM_TIP_EPSILON_SQ
+    ) {
+      record.stemFlush = desiredFlush;
+      Object.assign(record.tip, record.nextTip);
+      moved.add(record);
+    }
+  }
 }
 
 function featureLabelFromProperties(props, layerId) {

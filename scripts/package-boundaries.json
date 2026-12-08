@@ -23,6 +23,7 @@
       "src/data/motionModel.js",
       "src/data/pickRegistry.js",
       "src/data/scenePick.js",
+      "src/data/spatialHierarchy.js",
       "src/data/spriteOrder.js",
       "src/data/viewSheet.js",
       "src/geo/celestial.js",
@@ -84,15 +85,6 @@
   "application": {
     "exports": ["./application"],
     "modules": [
-      "src/ui/omnibarWorkflows.js",
-      "src/ui/stores/runs.js",
-      "src/ui/views/panels/RunDetail.vue",
-      "src/ui/views/panels/RunsPanel.vue",
-      "src/ui/views/panels/RunSetup.vue",
-      "src/ui/views/panels/WorkflowsSection.vue",
-      "src/workflows/placeScope.js",
-      "src/workflows/registry.js",
-      "src/workflows/runText.js",
       "src/annotations/annotationPalette.js",
       "src/annotations/drawMarks.js",
       "src/app/application.js",
@@ -110,6 +102,7 @@
       "src/data/aircraftLayerIds.js",
       "src/data/airports.js",
       "src/data/approxDistance.js",
+      "src/data/archiveSatellites.js",
       "src/data/areaGeometry.js",
       "src/data/bundledJson.js",
       "src/data/compass.js",
@@ -127,10 +120,12 @@
       "src/data/fleetModels.js",
       "src/data/fleetTrailAnchors.js",
       "src/data/headingDegrees.js",
+      "src/data/insertRanked.js",
       "src/data/installationFeedback.js",
       "src/data/installationNames.js",
       "src/data/layerCodeWords.js",
       "src/data/layerOfferable.js",
+      "src/data/localOnlyLayers.js",
       "src/data/local_data/wikidata_places/files.js",
       "src/data/lru.js",
       "src/data/missionsByTime.js",
@@ -177,7 +172,6 @@
       "src/i18n/marker.js",
       "src/i18n/shippedLocales.js",
       "src/keylessGeocoder.js",
-      "src/search/osmIdentity.js",
       "src/layers/cyclones/source.js",
       "src/layers/earthquakes/records.js",
       "src/layers/earthquakes/source.js",
@@ -199,6 +193,7 @@
       "src/sdr/gain.js",
       "src/search/coordinateParser.js",
       "src/search/gridReference.js",
+      "src/search/osmIdentity.js",
       "src/search/photonSetting.js",
       "src/search/placeSuggestions.js",
       "src/search/plusCode.js",
@@ -217,8 +212,8 @@
       "src/sources/phaseTiming.js",
       "src/sources/proxyRows.js",
       "src/sources/requestDeadline.js",
-      "src/sources/sourceSlot.js",
       "src/sources/retryAfter.js",
+      "src/sources/sourceSlot.js",
       "src/sources/vectorTiles.js",
       "src/splitFlap.js",
       "src/stories/format.js",
@@ -240,12 +235,12 @@
       "src/ui/cardMapStyle.js",
       "src/ui/cardView.js",
       "src/ui/cardsShown.js",
-      "src/ui/entityCardFacts.js",
       "src/ui/cctv/CctvCalValue.vue",
       "src/ui/cctvEvents.js",
       "src/ui/cctvToolsPlacement.js",
       "src/ui/cctvVideo.js",
       "src/ui/cockpitBriefPages.js",
+      "src/ui/cockpitChartPainter.js",
       "src/ui/cockpitContextState.js",
       "src/ui/cockpitInstrumentState.js",
       "src/ui/cockpitLauncherFocus.js",
@@ -253,15 +248,13 @@
       "src/ui/cockpitRollingValue.js",
       "src/ui/contextEvents.js",
       "src/ui/contextLists.js",
-      "src/ui/drawnShapeCards.js",
-      "src/ui/imageryHere.js",
-      "src/data/archiveSatellites.js",
-      "src/data/localOnlyLayers.js",
       "src/ui/contextRadius.js",
       "src/ui/contextSearch.js",
       "src/ui/contextTime.js",
       "src/ui/distanceText.js",
       "src/ui/dockedCamera.js",
+      "src/ui/drawnShapeCards.js",
+      "src/ui/entityCardFacts.js",
       "src/ui/entityHeroViews.js",
       "src/ui/entityLookup.js",
       "src/ui/entityMark.js",
@@ -271,6 +264,7 @@
       "src/ui/hazardSources.js",
       "src/ui/hazardSummary.js",
       "src/ui/i18n.js",
+      "src/ui/imageryHere.js",
       "src/ui/inspectorOverhead.js",
       "src/ui/inspectorSpatialIndex.js",
       "src/ui/kit/ContextListCard.vue",
@@ -304,10 +298,12 @@
       "src/ui/localePicker.js",
       "src/ui/mapTiles.js",
       "src/ui/mobileSheets.js",
+      "src/ui/nearbyGroups.js",
       "src/ui/omnibarEnter.js",
       "src/ui/omnibarGuide.js",
       "src/ui/omnibarIntent.js",
       "src/ui/omnibarRows.js",
+      "src/ui/omnibarWorkflows.js",
       "src/ui/ownerFlag.js",
       "src/ui/ownerFlagSheet.js",
       "src/ui/panelEdge.js",
@@ -335,9 +331,6 @@
       "src/ui/satelliteSwath.js",
       "src/ui/scenePresentation.js",
       "src/ui/spotConditions.js",
-      "src/ui/nearbyGroups.js",
-      "src/ui/styleOrder.js",
-      "src/ui/viewGroups.js",
       "src/ui/statusText.js",
       "src/ui/stores/awarenessDirection.js",
       "src/ui/stores/bhoteKoshiPanel.js",
@@ -350,7 +343,6 @@
       "src/ui/stores/display.js",
       "src/ui/stores/docked.js",
       "src/ui/stores/entityCard.js",
-      "src/data/insertRanked.js",
       "src/ui/stores/firstRun.js",
       "src/ui/stores/globeActions.js",
       "src/ui/stores/hud.js",
@@ -370,6 +362,7 @@
       "src/ui/stores/providerSettings.js",
       "src/ui/stores/radio.js",
       "src/ui/stores/recording.js",
+      "src/ui/stores/runs.js",
       "src/ui/stores/sceneInteractions.js",
       "src/ui/stores/sceneSharing.js",
       "src/ui/stores/scenes.js",
@@ -388,6 +381,7 @@
       "src/ui/streetLevelEvents.js",
       "src/ui/streetLevelViewerPlacement.js",
       "src/ui/streetPhotoCredit.js",
+      "src/ui/styleOrder.js",
       "src/ui/styleParameters.js",
       "src/ui/styles/stories.css",
       "src/ui/suggestionCoverage.js",
@@ -396,6 +390,7 @@
       "src/ui/unitLabels.js",
       "src/ui/useCardWeather.js",
       "src/ui/useNow.js",
+      "src/ui/viewGroups.js",
       "src/ui/viewImagery.js",
       "src/ui/viewWeather.js",
       "src/ui/views/CockpitView.vue",
@@ -433,7 +428,6 @@
       "src/ui/views/panels/CockpitOrbital.vue",
       "src/ui/views/panels/CockpitProgress.vue",
       "src/ui/views/panels/CockpitRadar.vue",
-      "src/ui/cockpitChartPainter.js",
       "src/ui/views/panels/CockpitRollingValue.vue",
       "src/ui/views/panels/CockpitRoute.vue",
       "src/ui/views/panels/CockpitSignalList.vue",
@@ -450,9 +444,8 @@
       "src/ui/views/panels/DrawControls.vue",
       "src/ui/views/panels/DrawMarkList.vue",
       "src/ui/views/panels/DrawSwatches.vue",
-      "src/ui/views/panels/EntityCard.vue",
       "src/ui/views/panels/DrawnShapeWorkflows.vue",
-      "src/ui/views/panels/OwnerFlag.vue",
+      "src/ui/views/panels/EntityCard.vue",
       "src/ui/views/panels/EntityMark.vue",
       "src/ui/views/panels/EntityPreview.vue",
       "src/ui/views/panels/FeedDot.vue",
@@ -480,6 +473,7 @@
       "src/ui/views/panels/NearbyMissions.vue",
       "src/ui/views/panels/Omnibar.vue",
       "src/ui/views/panels/OmnibarGuide.vue",
+      "src/ui/views/panels/OwnerFlag.vue",
       "src/ui/views/panels/PanelLayoutButtons.vue",
       "src/ui/views/panels/PausedChip.vue",
       "src/ui/views/panels/PhoneTabBar.vue",
@@ -497,6 +491,9 @@
       "src/ui/views/panels/RenderFailure.vue",
       "src/ui/views/panels/RouteGlobe.vue",
       "src/ui/views/panels/RouteProfile.vue",
+      "src/ui/views/panels/RunDetail.vue",
+      "src/ui/views/panels/RunSetup.vue",
+      "src/ui/views/panels/RunsPanel.vue",
       "src/ui/views/panels/SatelliteGroundView.vue",
       "src/ui/views/panels/SceneDialog.vue",
       "src/ui/views/panels/SceneInteractions.vue",
@@ -519,6 +516,7 @@
       "src/ui/views/panels/VoiceResultRows.vue",
       "src/ui/views/panels/VoiceVisualizer.vue",
       "src/ui/views/panels/WindInspectionMarker.vue",
+      "src/ui/views/panels/WorkflowsSection.vue",
       "src/ui/views/panels/WorldTimeline.vue",
       "src/ui/views/stories/ExploreScreen.vue",
       "src/ui/views/stories/StoriesHeader.vue",
@@ -529,9 +527,12 @@
       "src/ui/visualPresets.js",
       "src/ui/vueRuntime.js",
       "src/voice/control.js",
-      "src/voice/resultRows.js"
+      "src/voice/resultRows.js",
+      "src/workflows/placeScope.js",
+      "src/workflows/registry.js",
+      "src/workflows/runText.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n", "pbf", "@mapbox/vector-tile"]
+    "external": ["@mapbox/vector-tile", "pbf", "pinia", "vue", "vue-i18n"]
   },
   "i18n": {
     "exports": ["./i18n"],
@@ -597,7 +598,7 @@
       "build/vueLoader.js",
       "build/vueOptions.js"
     ],
-    "external": ["vite-plugin-cesium", "@vitejs/plugin-vue", "vue"]
+    "external": ["@vitejs/plugin-vue", "vite-plugin-cesium", "vue"]
   },
   "live-providers": {
     "runtime": "node",
@@ -937,6 +938,7 @@
     "runtime": "node",
     "exports": ["./server/providers/regional"],
     "modules": [
+      "server/providers/common/boundedCache.js",
       "server/providers/common/http.js",
       "server/providers/common/query.js",
       "server/providers/common/rate-limit.js",
@@ -944,7 +946,6 @@
       "server/providers/common/source-root.js",
       "server/providers/regional.js",
       "server/providers/regional/air-quality-model.js",
-      "server/providers/common/boundedCache.js",
       "server/providers/regional/briefing.js",
       "server/providers/regional/http.js",
       "server/providers/regional/news.js",
@@ -1082,7 +1083,6 @@
       "src/geoDistance.js",
       "src/i18n/marker.js",
       "src/keylessGeocoder.js",
-      "src/search/osmIdentity.js",
       "src/nominatimGeocode.js",
       "src/search/alpsGeocoder.js",
       "src/search/coordinateGeocoder.js",
@@ -1094,6 +1094,7 @@
       "src/search/http.js",
       "src/search/index.js",
       "src/search/nominatim.js",
+      "src/search/osmIdentity.js",
       "src/search/placeSearch.js",
       "src/search/plusCode.js",
       "src/search/presetGeocoder.js",
@@ -1186,7 +1187,7 @@
       "src/ui/stores/presented.js",
       "src/ui/vueRuntime.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n"]
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "weather-effects": {
     "exports": ["./render/weather", "./weather/effects"],
@@ -1375,7 +1376,7 @@
       "src/ui/stores/radio.js",
       "src/ui/vueRuntime.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n"]
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "cctv-controls": {
     "exports": ["./ui/cctv"],
@@ -1425,7 +1426,7 @@
       "src/ui/views/panels/QuebecCctvOverlay.vue",
       "src/ui/vueRuntime.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n", "cesium"]
+    "external": ["cesium", "pinia", "vue", "vue-i18n"]
   },
   "context-controls": {
     "exports": ["./ui/context", "./ui/context/policy"],
@@ -1645,7 +1646,7 @@
       "src/ui/views/SceneShotList.vue",
       "src/ui/vueRuntime.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n"]
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "ui-shell": {
     "exports": ["./ui/shell"],
@@ -1654,7 +1655,6 @@
       "src/bloom.js",
       "src/browserStorage.js",
       "src/cctvFocusRequest.js",
-      "src/cockpitChart.js",
       "src/cockpitChart.js",
       "src/cockpitLook.js",
       "src/cockpitMath.js",
@@ -1912,7 +1912,6 @@
       "src/ui/cockpitBriefing.js",
       "src/ui/cockpitCamera.js",
       "src/ui/cockpitChartTiles.js",
-      "src/ui/cockpitChartTiles.js",
       "src/ui/cockpitContext.js",
       "src/ui/cockpitContextState.js",
       "src/ui/cockpitController.js",
@@ -1931,7 +1930,6 @@
       "src/ui/cockpitOrbitalSwath.js",
       "src/ui/cockpitOrbitalView.js",
       "src/ui/cockpitPresentation.js",
-      "src/ui/cockpitRadarChart.js",
       "src/ui/cockpitRadarChart.js",
       "src/ui/cockpitRollingValue.js",
       "src/ui/cockpitSignals.js",
@@ -2121,13 +2119,13 @@
       "src/worldFocus.js"
     ],
     "external": [
-      "cesium",
-      "vue",
-      "pinia",
-      "vue-i18n",
-      "pbf",
       "@mapbox/vector-tile",
-      "kdbush"
+      "cesium",
+      "kdbush",
+      "pbf",
+      "pinia",
+      "vue",
+      "vue-i18n"
     ]
   },
   "ui-styles": {
@@ -2338,7 +2336,7 @@
       "src/ui/vueRuntime.js",
       "src/view/index.js"
     ],
-    "external": ["cesium", "vue", "pinia", "vue-i18n", "kdbush"]
+    "external": ["cesium", "kdbush", "pinia", "vue", "vue-i18n"]
   },
   "live-observations": {
     "exports": ["./sources/live"],
@@ -3056,7 +3054,7 @@
       "src/sources/retryAfter.js",
       "src/time/frameWait.js"
     ],
-    "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
+    "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
   "render-cesium-unbound": {
     "exports": ["./render/cesium/unbound"],
@@ -3158,15 +3156,24 @@
       "src/sources/retryAfter.js",
       "src/time/frameWait.js"
     ],
-    "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
+    "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
   "earthquakes": {
     "exports": ["./layers/earthquakes"],
     "modules": [
+      "src/data/aircraftClass.js",
+      "src/data/aircraftCountry.js",
+      "src/data/aircraftLayerIds.js",
       "src/data/ambientLabelOverlay.js",
       "src/data/analystRecordLimit.js",
       "src/data/fnv1a.js",
+      "src/data/geojsonPins.js",
+      "src/data/localGeojsonLod.js",
+      "src/data/spatialHierarchy.js",
+      "src/data/spotlight.js",
+      "src/data/spriteOrder.js",
       "src/data/trackingClickGesture.js",
+      "src/data/vesselTypes.js",
       "src/geo/ellipsoid.js",
       "src/geo/vector.js",
       "src/i18n/marker.js",
@@ -3177,18 +3184,14 @@
       "src/overlays/worldOverlayTokens.js",
       "src/queries/heights.js",
       "src/render/rendererOf.js",
-      "src/time/worldClock.js",
-      "src/data/spotlight.js",
-      "src/data/aircraftClass.js",
-      "src/data/aircraftLayerIds.js",
-      "src/data/aircraftCountry.js",
-      "src/data/vesselTypes.js"
+      "src/time/worldClock.js"
     ],
     "external": ["cesium"]
   },
   "recent-imagery": {
     "exports": ["./layers/recent-imagery"],
     "modules": [
+      "src/data/archiveSatellites.js",
       "src/data/areaGeometry.js",
       "src/data/lru.js",
       "src/data/tileBudget.js",
@@ -3217,15 +3220,14 @@
       "src/layers/recentImagery/cogSource.js",
       "src/layers/recentImagery/cogTiles.js",
       "src/layers/recentImagery/cogWorker.js",
-      "src/layers/recentImagery/tone.js",
       "src/layers/recentImagery/display.js",
       "src/layers/recentImagery/index.js",
       "src/layers/recentImagery/model.js",
       "src/layers/recentImagery/rendering.js",
       "src/layers/recentImagery/source.js",
       "src/layers/recentImagery/stac.js",
-      "src/data/archiveSatellites.js",
       "src/layers/recentImagery/thumbnails.js",
+      "src/layers/recentImagery/tone.js",
       "src/layers/recentImagery/utm.js",
       "src/library/relief.js",
       "src/maps/attribution.js",
@@ -3233,10 +3235,10 @@
       "src/maps/globeEngine.js",
       "src/maps/imageryHost.js",
       "src/maps/keylessTerrain.js",
+      "src/queries/heights.js",
       "src/render/applicationHooks.js",
       "src/render/rendererOf.js",
       "src/render/viewCentre.js",
-      "src/queries/heights.js",
       "src/sources/httpBody.js",
       "src/sources/requestDeadline.js",
       "src/ui/unitLabels.js"
@@ -3511,7 +3513,7 @@
       "src/time/worldClock.js",
       "src/ui/unitLabels.js"
     ],
-    "external": ["cesium", "satellite.js", "kdbush"]
+    "external": ["cesium", "kdbush", "satellite.js"]
   },
   "launches-layer": {
     "exports": ["./layers/launches"],
@@ -3635,6 +3637,7 @@
       "src/data/detectionOcclusion.js",
       "src/data/entityRecords.js",
       "src/data/followed.js",
+      "src/data/geojsonPins.js",
       "src/data/iconAtlas.js",
       "src/data/iconSegment.js",
       "src/data/iconSet.js",
@@ -3651,6 +3654,7 @@
       "src/data/retryableLoad.js",
       "src/data/scenePick.js",
       "src/data/sentenceCase.js",
+      "src/data/spatialHierarchy.js",
       "src/data/spriteOrder.js",
       "src/data/tileBudget.js",
       "src/data/tomtomTiles.js",
@@ -3749,7 +3753,7 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
-    "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
+    "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
   "awareness-layer": {
     "exports": ["./layers/awareness"],
@@ -3974,7 +3978,7 @@
       "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js"
     ],
-    "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
+    "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
   "bikeshare-layer": {
     "exports": ["./layers/bikeshare"],
@@ -4062,6 +4066,7 @@
       "src/data/entityRecords.js",
       "src/data/fnv1a.js",
       "src/data/followed.js",
+      "src/data/geojsonPins.js",
       "src/data/headingDegrees.js",
       "src/data/iconAtlas.js",
       "src/data/iconOrientation.js",
@@ -4187,7 +4192,7 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
-    "external": ["hls.js", "cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
+    "external": ["@mapbox/vector-tile", "cesium", "hls.js", "kdbush", "pbf"]
   },
   "street-level-layer": {
     "exports": [
@@ -4338,11 +4343,11 @@
       "src/time/worldClock.js"
     ],
     "external": [
-      "cesium",
-      "pbf",
       "@mapbox/vector-tile",
+      "cesium",
+      "kdbush",
       "mapillary-js",
-      "kdbush"
+      "pbf"
     ]
   },
   "alpr-cameras": {
@@ -4450,7 +4455,7 @@
       "src/styles/sensorWarp.js",
       "src/styles/styleStages.js"
     ],
-    "external": ["cesium", "@mapbox/vector-tile", "pbf", "kdbush"]
+    "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
   "radio-layer": {
     "exports": ["./layers/radio"],
@@ -4816,7 +4821,7 @@
       "src/render/rendererOf.js",
       "src/sources/retryAfter.js"
     ],
-    "external": ["cesium", "pbf", "@mapbox/vector-tile", "kdbush"]
+    "external": ["@mapbox/vector-tile", "cesium", "kdbush", "pbf"]
   },
   "voice-connection": {
     "exports": [
@@ -4918,7 +4923,7 @@
       "src/voice/voiceCost.js",
       "src/voice/voiceMiniPreview.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n"]
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "application-components": {
     "exports": [
@@ -5234,6 +5239,7 @@
       "src/data/screenRotation.js",
       "src/data/selectionSlide.js",
       "src/data/sentenceCase.js",
+      "src/data/spatialHierarchy.js",
       "src/data/spotlight.js",
       "src/data/spriteFrames.js",
       "src/data/spriteOrder.js",
@@ -6243,7 +6249,6 @@
       "src/ui/contextPresentation.js",
       "src/ui/contextRadius.js",
       "src/ui/contextSearch.js",
-      "src/ui/contextSearch.js",
       "src/ui/contextSession.js",
       "src/ui/contextSubscriptions.js",
       "src/ui/contextTime.js",
@@ -6546,24 +6551,24 @@
       "src/worldFocus.js"
     ],
     "external": [
-      "hls.js",
+      "@jtarrio/signals",
+      "@jtarrio/webrtlsdr",
       "@mapbox/vector-tile",
       "cesium",
       "egm96-universal",
+      "fzstd",
+      "geotiff",
+      "h3-js",
+      "hls.js",
+      "hyparquet",
+      "kdbush",
+      "mapillary-js",
       "mgrs",
       "pbf",
-      "satellite.js",
-      "mapillary-js",
-      "@jtarrio/webrtlsdr",
-      "hyparquet",
-      "fzstd",
-      "h3-js",
-      "vue",
       "pinia",
-      "vue-i18n",
-      "kdbush",
-      "geotiff",
-      "@jtarrio/signals"
+      "satellite.js",
+      "vue",
+      "vue-i18n"
     ]
   },
   "application-catalog": {
@@ -6792,6 +6797,7 @@
       "src/data/screenRotation.js",
       "src/data/selectionSlide.js",
       "src/data/sentenceCase.js",
+      "src/data/spatialHierarchy.js",
       "src/data/spotlight.js",
       "src/data/spriteFrames.js",
       "src/data/spriteOrder.js",
@@ -7513,22 +7519,22 @@
       "src/worldFocus.js"
     ],
     "external": [
-      "hls.js",
+      "@jtarrio/signals",
+      "@jtarrio/webrtlsdr",
+      "@mapbox/vector-tile",
       "cesium",
       "egm96-universal",
-      "satellite.js",
-      "@mapbox/vector-tile",
-      "pbf",
-      "mgrs",
-      "mapillary-js",
-      "@jtarrio/webrtlsdr",
-      "h3-js",
-      "vue",
-      "pinia",
-      "vue-i18n",
-      "kdbush",
       "geotiff",
-      "@jtarrio/signals"
+      "h3-js",
+      "hls.js",
+      "kdbush",
+      "mapillary-js",
+      "mgrs",
+      "pbf",
+      "pinia",
+      "satellite.js",
+      "vue",
+      "vue-i18n"
     ]
   },
   "application-operations": {
@@ -7681,13 +7687,13 @@
       "src/sources/vectorTiles.js"
     ],
     "external": [
+      "@mapbox/vector-tile",
       "cesium",
       "egm96-universal",
-      "satellite.js",
-      "@mapbox/vector-tile",
-      "pbf",
+      "kdbush",
       "mgrs",
-      "kdbush"
+      "pbf",
+      "satellite.js"
     ]
   },
   "entity-records": {
@@ -7698,10 +7704,10 @@
   "spotlight": {
     "exports": ["./data/spotlight"],
     "modules": [
-      "src/data/spotlight.js",
       "src/data/aircraftClass.js",
-      "src/data/aircraftLayerIds.js",
       "src/data/aircraftCountry.js",
+      "src/data/aircraftLayerIds.js",
+      "src/data/spotlight.js",
       "src/data/vesselTypes.js",
       "src/i18n/marker.js"
     ],
@@ -7932,7 +7938,7 @@
       "src/ui/vueRuntime.js",
       "src/view/index.js"
     ],
-    "external": ["cesium", "vue", "pinia", "vue-i18n"]
+    "external": ["cesium", "pinia", "vue", "vue-i18n"]
   },
   "ui-panel-chrome": {
     "exports": ["./ui/panel-chrome"],
@@ -7972,7 +7978,7 @@
       "src/ui/uiLifetime.js",
       "src/ui/vueRuntime.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n"]
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "civil-flight-records": {
     "exports": ["./layers/flights/records"],
@@ -8060,6 +8066,7 @@
   "recent-imagery-source": {
     "exports": ["./layers/recent-imagery/source"],
     "modules": [
+      "src/data/archiveSatellites.js",
       "src/data/areaGeometry.js",
       "src/data/lru.js",
       "src/data/tileBudget.js",
@@ -8071,11 +8078,10 @@
       "src/layers/recentImagery/cogSource.js",
       "src/layers/recentImagery/cogTiles.js",
       "src/layers/recentImagery/cogWorker.js",
-      "src/layers/recentImagery/tone.js",
       "src/layers/recentImagery/model.js",
       "src/layers/recentImagery/source.js",
       "src/layers/recentImagery/stac.js",
-      "src/data/archiveSatellites.js",
+      "src/layers/recentImagery/tone.js",
       "src/layers/recentImagery/utm.js",
       "src/library/relief.js",
       "src/sources/httpBody.js",
@@ -8230,7 +8236,7 @@
       "src/voice/voiceCardPresentation.js",
       "src/voice/voiceMiniPreview.js"
     ],
-    "external": ["vue", "pinia", "vue-i18n"]
+    "external": ["pinia", "vue", "vue-i18n"]
   },
   "alpr-source": {
     "exports": ["./layers/alpr/source"],
@@ -8398,8 +8404,8 @@
       "src/nominatimGeocode.js",
       "src/search/geospatial.js",
       "src/search/google.js",
-      "src/search/osmIdentity.js",
       "src/search/nominatim.js",
+      "src/search/osmIdentity.js",
       "src/sources/httpBody.js",
       "src/sources/nominatim.js"
     ],
@@ -8522,7 +8528,7 @@
       "src/localRequestGate.mjs",
       "src/sources/httpBody.js"
     ],
-    "external": ["hyparquet", "fzstd"]
+    "external": ["fzstd", "hyparquet"]
   },
   "overpass-lexer": {
     "exports": ["./sources/overpass"],
@@ -8562,7 +8568,6 @@
     "modules": [
       "server/providers/common/http.js",
       "server/providers/common/rate-limit.js",
-      "src/localRequestGate.mjs",
       "server/providers/transit.js",
       "server/providers/transitHistory.js",
       "src/data/gtfsRealtime.js",
@@ -8572,6 +8577,7 @@
       "src/data/transitProxy.js",
       "src/geoDistance.js",
       "src/i18n/marker.js",
+      "src/localRequestGate.mjs",
       "src/sources/httpBody.js",
       "src/sources/rateLimit.js",
       "src/sources/transitHistory.js",
@@ -8636,6 +8642,7 @@
       "src/data/scenePick.js",
       "src/data/screenRotation.js",
       "src/data/selectionSlide.js",
+      "src/data/spatialHierarchy.js",
       "src/data/spriteOrder.js",
       "src/data/terrainHeights.js",
       "src/data/trackedCamera.js",
@@ -8774,7 +8781,7 @@
       "src/styles/styleStages.js",
       "src/time/worldClock.js"
     ],
-    "external": ["cesium", "egm96-universal", "pbf", "kdbush"]
+    "external": ["cesium", "egm96-universal", "kdbush", "pbf"]
   },
   "transit-layer": {
     "exports": ["./layers/transit"],
@@ -8926,7 +8933,7 @@
       "src/styles/styleStages.js",
       "src/time/worldClock.js"
     ],
-    "external": ["cesium", "pbf", "kdbush"]
+    "external": ["cesium", "kdbush", "pbf"]
   },
   "transit-source-factory": {
     "exports": ["./layers/transit/source"],
@@ -9484,6 +9491,7 @@
     "modules": [
       "src/data/aircraftEmergency.js",
       "src/data/approxDistance.js",
+      "src/data/archiveSatellites.js",
       "src/data/bundledJson.js",
       "src/data/commonsVesselPhoto.js",
       "src/data/displayText.js",
@@ -9525,7 +9533,6 @@
       "src/layers/recentImagery/catalog.js",
       "src/layers/recentImagery/model.js",
       "src/layers/recentImagery/stac.js",
-      "src/data/archiveSatellites.js",
       "src/layers/satellites/classes.js",
       "src/layers/satellites/classify.js",
       "src/layers/satellites/sensors.js",
@@ -9562,9 +9569,9 @@
       "src/sources/phaseTiming.js",
       "src/sources/proxyRows.js",
       "src/sources/requestDeadline.js",
+      "src/sources/retryAfter.js",
       "src/sources/sourceSlot.js",
       "src/sources/transitHistory.js",
-      "src/sources/retryAfter.js",
       "src/sources/vectorTiles.js",
       "src/sources/windBody.js",
       "src/tools/catalog.js",
@@ -9838,7 +9845,7 @@
       "src/render/stub/viewRectangle.js",
       "src/render/weather.js"
     ],
-    "external": ["pbf", "@mapbox/vector-tile", "kdbush"]
+    "external": ["@mapbox/vector-tile", "kdbush", "pbf"]
   },
   "wildlife-sightings": {
     "exports": ["./layers/wildlife-sightings"],

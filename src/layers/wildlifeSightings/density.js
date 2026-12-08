@@ -155,7 +155,7 @@ function createGlowIcons(viewer, { image }) {
   const set = drawOf(viewer).icons({
     id: `wildlife-sightings:${++glowSets}:density`,
     pickable: false,
-    drawOrder: spriteDrawOrder('cctv') - 1,
+    drawOrder: spriteDrawOrder('wildlife-density'),
   });
   const points = createWildlifeIconCollection(set);
   let ids = 0;
