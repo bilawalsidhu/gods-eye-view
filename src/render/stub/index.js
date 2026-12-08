@@ -42,6 +42,9 @@ import {
   vec,
 } from './math.js';
 
+/** View sheets one icon set draws from (the contract's `IconItem.image`). */
+const MAX_SET_SHEETS = 2;
+
 const FRAME_MS = 1000 / 60;
 
 /**
@@ -497,9 +500,26 @@ export function createStubRenderer(options = {}) {
         else deliver(record.readyListeners, id);
       }
     };
+    // An icon set's view sheets, the first two its views name; a write
+    // naming a third is refused whole, as a renderer refuses it.
+    const takeSheets = (items) => {
+      if (kind !== 'icons') return;
+      let sheets = record.sheets ?? [];
+      for (const item of items) {
+        if (!isViewRef(item.image) || sheets.includes(item.image.views))
+          continue;
+        if (sheets.length >= MAX_SET_SHEETS)
+          throw new TypeError(
+            `Icon set ${spec.id} draws views from more than ${MAX_SET_SHEETS} sheets`,
+          );
+        sheets = [...sheets, item.image.views];
+      }
+      record.sheets = sheets;
+    };
     const handle = {
       id: spec.id,
       set(items) {
+        takeSheets(items);
         const loading = loads(items);
         record.items.clear();
         for (const item of items)
@@ -508,6 +528,7 @@ export function createStubRenderer(options = {}) {
         ready(loading);
       },
       upsert(items) {
+        takeSheets(items);
         const loading = loads(items);
         for (const item of items)
           record.items.set(String(item.id), { ...item });

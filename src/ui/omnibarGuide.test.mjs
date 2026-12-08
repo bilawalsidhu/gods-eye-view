@@ -481,6 +481,50 @@ test('the Recent Imagery walk ends on its section in Context: Inspect, Use view,
   assert.ok(flights.at(-1).offer);
 });
 
+test('a layer whose row is in TOOLS walks to TOOLS, with no Data layers search', (t) => {
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<nav class="ui-rail--left" id="tmp-rail">
+       <button class="ui-rail__item" data-rail-item="data-panel"></button>
+       <button class="ui-rail__item" data-rail-item="utilities-panel"></button>
+     </nav>
+     <section id="utilities-panel" data-panel-id="utilities-panel">
+       <div id="tools-imagery-toggles">
+         <div data-layer-id="recent-imagery"><button class="data-toggle-btn"></button></div>
+       </div>
+     </section>`,
+  );
+  t.after(() => {
+    $('#tmp-rail')?.remove();
+    $('#utilities-panel')?.remove();
+  });
+  const steps = imageryWalk(false);
+  assertSameNode(
+    steps[0].targets()[0],
+    $('[data-rail-item="utilities-panel"]'),
+  );
+  assert.match(steps[0].text(), /Tools/);
+  assert.ok(
+    steps.every((step) => !/search|Type/.test(step.text?.() ?? '')),
+    'TOOLS has no finder',
+  );
+  assertSameNode(steps[1].targets()[0], $('[data-layer-id="recent-imagery"]'));
+  // On a phone the rail is hidden: TOOLS is in the Layers sheet.
+  document.body.insertAdjacentHTML(
+    'beforeend',
+    `<nav id="mobile-tab-bar"><button data-mobile-sheet="layers"></button></nav>`,
+  );
+  document.body.classList.add('mobile-shell');
+  t.after(() => {
+    document.body.classList.remove('mobile-shell');
+    $('#mobile-tab-bar')?.remove();
+  });
+  assertSameNode(
+    imageryWalk(false)[0].targets()[0],
+    $('#mobile-tab-bar [data-mobile-sheet="layers"]'),
+  );
+});
+
 test('a refused Use view keeps the walk there; Zoom in, then Use view, leads to a day', async (t) => {
   const { useView, zoomIn, addDay } = contextWithImagery(t);
   const steps = imageryWalk();

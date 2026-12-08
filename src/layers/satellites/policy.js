@@ -219,13 +219,22 @@ export const ORBIT_REBAKE_MS = 30 * 60_000;
 export const RING_ROTATION_MS = 1000;
 // re-align baked orbit rings to current GMST every 1s
 
+/** Who the `classified` group's element sets come from, as cards credit it. */
+export const AMATEUR_TRACKING_SOURCE = 'Amateur Optical Tracking (SeeSat-L)';
+
 /**
- * CelesTrak groups loaded as the core catalog, in dedupe-priority order:
- * a satellite that appears in multiple groups keeps the FIRST (most specific)
- * tag. `path` is the upstream GROUP name forwarded by the /api/celestrak
- * proxy; `tag` is the internal group key used for POINT_STYLES lookup.
+ * Groups loaded as the satellite catalog, in dedupe-priority order: a satellite
+ * that appears in multiple groups keeps the FIRST (most specific) tag. `path`
+ * is the upstream GROUP name forwarded by the /api/celestrak proxy; `tag` is
+ * the internal group key used for POINT_STYLES lookup.
  * Note: CelesTrak's GLONASS group is named 'glo-ops' (not
  * 'glonass-operational' — that name 404s upstream).
+ *
+ * `classified` is not a CelesTrak group: classified satellites CelesTrak
+ * leaves out, from amateur observers' element sets (/api/satellites/classified,
+ * server/providers/space/amateurSatellites.js). It comes last, so CelesTrak's
+ * elements win for any object both carry. It has no SATCAT records
+ * (`satcat: false`), and its satellites carry `source` for their cards.
  */
 
 export const CATALOG_GROUPS = [
@@ -242,6 +251,12 @@ export const CATALOG_GROUPS = [
   { tag: 'planet', path: 'planet' },
   { tag: 'sar', path: 'sar' },
   { tag: 'science', path: 'science' },
+  {
+    tag: 'classified',
+    path: 'classified',
+    satcat: false,
+    source: AMATEUR_TRACKING_SOURCE,
+  },
 ];
 
 // Dense-catalog mode (setParams({ catalog: 'dense' })): Starlink shell as
